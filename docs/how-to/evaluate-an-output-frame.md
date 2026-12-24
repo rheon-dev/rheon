@@ -144,7 +144,7 @@ for spec in (mean_fit, q90_fit):
 ridge coverage_y 0.901, mae_y 0.795, pinball_q0.5_y 0.398, pinball_q0.9_y 0.404, width_y 3.245, winkler_y 4.069
 q90 mae_y 1.348, pinball_y 0.173
 ridge after the run: mae 0.798, pinball_q0.9 0.402, d2_pinball_q0.9 -0.534
-q90   after the run: mae 1.371, pinball_q0.9 0.174, d2_pinball_q0.9 +0.335
+q90   after the run: mae 1.368, pinball_q0.9 0.174, d2_pinball_q0.9 +0.335
 ```
 
 `ridge` wins on MAE (`0.795` vs. `1.348`), while `q90` wins decisively on 0.9 pinball loss (`0.173` vs. `0.404`). `ridge`'s `d2_pinball_q0.9` of `−0.534` shows that its mean prediction performs worse at the 90th percentile than a constant target quantile. Final-row online metrics agree within `0.03` with second-half post-run metrics, and `ridge`'s conformal interval holds `90.1%` coverage at width `3.245`.

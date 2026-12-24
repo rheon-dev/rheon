@@ -1330,6 +1330,11 @@ def switched_signature() -> dict[str, float | str | None]:
 #: changes. ``tests/test_bandit.py``'s numpy oracle holds ``linucb`` and
 #: ``epsilon_greedy`` to their definition; ``lints`` draws around the same
 #: posterior, and its scores have no oracle of their own.
+#: PLAN 889 (2026-12-24) moved 6: ``quantile``'s ``pred`` and ``resid`` at all
+#: three rows, whose level is read from the held rows' residuals at the standing
+#: fit, and whose band has a new width (the largest 4.6e-2 of ``1 + |v|``).
+#: ``tests/test_second_opinion_quantile_warmup.py`` holds the held rows' level to
+#: numpy's weighted quantiles and the served line to exact quantile fits.
 GOLDEN: dict[str, float | str | None] = {
     "ridge.pred_y0__r0.000001@25": -4.684371132566456,
     "ridge.pred_y0__r0.000001@60": -0.25563207972202284,
@@ -1451,12 +1456,12 @@ GOLDEN: dict[str, float | str | None] = {
     "huber.withheld_reason@25": None,
     "huber.withheld_reason@60": None,
     "huber.withheld_reason@119": None,
-    "quantile.pred_y0@25": -4.684371132566456,
-    "quantile.pred_y0@60": -0.25688389323472394,
-    "quantile.pred_y0@119": -0.11413418495522266,
-    "quantile.resid_y0@25": -0.1672346916682601,
-    "quantile.resid_y0@60": -0.215157235582354,
-    "quantile.resid_y0@119": 0.06343541399699383,
+    "quantile.pred_y0@25": -4.639927250439245,
+    "quantile.pred_y0@60": -0.20151581309473265,
+    "quantile.pred_y0@119": -0.11088730993468607,
+    "quantile.resid_y0@25": -0.21167857379547161,
+    "quantile.resid_y0@60": -0.2705253157223453,
+    "quantile.resid_y0@119": 0.060188538976457234,
     "quantile.weight_sum@25": 7.999488060097996,
     "quantile.weight_sum@60": 12.473100285951407,
     "quantile.weight_sum@119": 15.110060335371337,
