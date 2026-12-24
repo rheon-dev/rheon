@@ -618,3 +618,4 @@ crates/rheon-core/src/kalman/smooth.rs:831:65: replace > with >= in Smoother::re
 crates/rheon-core/src/kalman/smooth.rs:844:25: replace * with / in Smoother::repair_discount_gain
 crates/rheon-core/src/kalman/smooth.rs:852:22: replace == with != in Smoother::repair_discount_gain
 crates/rheon-core/src/kalman/smooth.rs:853:25: replace += with -= in Smoother::repair_discount_gain
+crates/rheon-core/src/kalman/smooth.rs:892:25: replace * with / in Smoother::repair_discount_gain
