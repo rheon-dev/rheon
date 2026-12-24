@@ -119,6 +119,15 @@ fn the_log_of_a_far_student_tail_is_mpmaths() {
     ] {
         assert!(ln_student_t_sf(t, df).is_nan(), "{t} {df}");
     }
+    // Where the tail is a normal number it is the log of the tail, to the
+    // bit, on each of the tail's forms.
+    for (t, df) in [(10.0, 5e5), (5.0, 4.0), (3.0, 1e4), (12.0, 30.0)] {
+        assert_eq!(
+            ln_student_t_sf(t, df),
+            libm::log(student_t_sf(t, df)),
+            "{t} {df}"
+        );
+    }
     assert_eq!(ln_student_t_sf(f64::INFINITY, 3.0), f64::NEG_INFINITY);
     assert_eq!(ln_student_t_sf(0.0, 3.0), libm::log(0.5));
     // With an infinite df, the normal tail, which underflows to −∞.
@@ -179,13 +188,20 @@ fn the_student_quantile_is_mpmaths() {
         (1e-4, 1e7, 3.719_017_864_382_25),
         (0.9, 3e5, -1.281_554_387_500_167_6),
         (1e-6, 100_002.0, 4.753_704_710_782_96),
+        // Far enough out that each term of the third-order polynomial of
+        // the series in `1/df` counts to some ulps.
+        (1e-20, 100_002.0, 9.264_350_136_071_13),
         (0.025, 9e4, 1.959_990_343_457_74),
         (1e-10, 0.7, 36_370_146_906_967.47),
     ];
     for &(q, df, want) in ROWS {
         // At `df = 9·10⁴` the quantile is read through the beta inverse at
         // a shape of 45,000, whose own error is some `4·10⁻¹³`.
-        let tol = if df == 9e4 { 1e-12 } else { 2e-14 };
+        let tol = match df {
+            9e4 => 1e-12,
+            100_002.0 => 1e-15,
+            _ => 2e-14,
+        };
         near(student_t_isf(q, df), want, tol, (q, df));
     }
     assert_eq!(student_t_isf(0.0, 3.0), f64::INFINITY);
@@ -221,5 +237,10 @@ fn the_expansion_sums_to_its_third_term() {
         1e-15,
         7.0,
     );
-    near(student_t_sf(-7.0, 5e5), 0.999_999_999_998_718_6, 1e-16, -7.0);
+    near(
+        student_t_sf(-7.0, 5e5),
+        0.999_999_999_998_718_6,
+        1e-16,
+        -7.0,
+    );
 }

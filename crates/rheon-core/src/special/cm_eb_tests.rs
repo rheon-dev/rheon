@@ -151,7 +151,10 @@ fn the_bisection_stops_at_its_width() {
         costs::take_steps();
         let b = cm_eb_bound(v, v_opt, 0.05);
         let steps = costs::take_steps();
-        assert!(b > 0.0 && (30..=50).contains(&steps), "{v} {v_opt}: {steps}");
+        assert!(
+            b > 0.0 && (30..=50).contains(&steps),
+            "{v} {v_opt}: {steps}"
+        );
     }
 }
 
