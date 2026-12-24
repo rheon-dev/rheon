@@ -1354,3 +1354,103 @@ crates/rheon-core/src/lincon.rs:355:39: replace + with - in ConstraintProj::proj
 crates/rheon-core/src/lincon.rs:381:33: replace * with / in ConstraintProj::projected_quad_from_whitened_in
 crates/rheon-core/src/lincon.rs:410:33: replace * with / in ConstraintProj::projected_solve_spd
 crates/rheon-core/src/lincon.rs:415:33: replace * with / in ConstraintProj::projected_solve_spd
+crates/rheon-core/src/lincon.rs:465:64: replace * with / in ConstraintProj::projected_inverse_diagonal_spd
+crates/rheon-core/src/lincon.rs:465:77: replace * with + in ConstraintProj::projected_inverse_diagonal_spd
+crates/rheon-core/src/lincon.rs:465:77: replace * with / in ConstraintProj::projected_inverse_diagonal_spd
+crates/rheon-core/src/lincon.rs:465:72: replace + with - in ConstraintProj::projected_inverse_diagonal_spd
+crates/rheon-core/src/lincon.rs:465:72: replace + with * in ConstraintProj::projected_inverse_diagonal_spd
+crates/rheon-core/src/lincon.rs:471:9: replace ConstraintProj::projected_inverse_diagonal_upper -> Vec<f64> with vec![0.0]
+crates/rheon-core/src/lincon.rs:471:9: replace ConstraintProj::projected_inverse_diagonal_upper -> Vec<f64> with vec![-1.0]
+crates/rheon-core/src/lincon.rs:548:9: replace ConstraintProj::oblique_proj_diag -> Vec<f64> with vec![]
+crates/rheon-core/src/lincon.rs:548:9: replace ConstraintProj::oblique_proj_diag -> Vec<f64> with vec![0.0]
+crates/rheon-core/src/lincon.rs:548:9: replace ConstraintProj::oblique_proj_diag -> Vec<f64> with vec![1.0]
+crates/rheon-core/src/lincon.rs:554:53: replace / with % in ConstraintProj::oblique_proj_diag
+crates/rheon-core/src/lincon.rs:554:53: replace / with * in ConstraintProj::oblique_proj_diag
+crates/rheon-core/src/lincon.rs:554:48: replace + with - in ConstraintProj::oblique_proj_diag
+crates/rheon-core/src/lincon.rs:554:48: replace + with * in ConstraintProj::oblique_proj_diag
+crates/rheon-core/src/lincon.rs:554:44: replace * with + in ConstraintProj::oblique_proj_diag
+crates/rheon-core/src/lincon.rs:556:25: replace -= with /= in ConstraintProj::oblique_proj_diag
+crates/rheon-core/src/lincon.rs:556:48: replace * with + in ConstraintProj::oblique_proj_diag
+crates/rheon-core/src/lincon.rs:556:48: replace * with / in ConstraintProj::oblique_proj_diag
+crates/rheon-core/src/lincon.rs:556:43: replace + with - in ConstraintProj::oblique_proj_diag
+crates/rheon-core/src/lincon.rs:556:43: replace + with * in ConstraintProj::oblique_proj_diag
+crates/rheon-core/src/lincon.rs:556:39: replace * with + in ConstraintProj::oblique_proj_diag
+crates/rheon-core/src/lincon.rs:556:39: replace * with / in ConstraintProj::oblique_proj_diag
+crates/rheon-core/src/lincon.rs:556:64: replace + with - in ConstraintProj::oblique_proj_diag
+crates/rheon-core/src/lincon.rs:556:64: replace + with * in ConstraintProj::oblique_proj_diag
+crates/rheon-core/src/lincon.rs:556:60: replace * with + in ConstraintProj::oblique_proj_diag
+crates/rheon-core/src/lincon.rs:556:60: replace * with / in ConstraintProj::oblique_proj_diag
+crates/rheon-core/src/lincon.rs:558:31: replace + with - in ConstraintProj::oblique_proj_diag
+crates/rheon-core/src/lincon.rs:558:31: replace + with * in ConstraintProj::oblique_proj_diag
+crates/rheon-core/src/lincon.rs:558:27: replace * with + in ConstraintProj::oblique_proj_diag
+crates/rheon-core/src/lincon.rs:558:27: replace * with / in ConstraintProj::oblique_proj_diag
+crates/rheon-core/src/lincon.rs:558:42: replace / with % in ConstraintProj::oblique_proj_diag
+crates/rheon-core/src/lincon.rs:558:42: replace / with * in ConstraintProj::oblique_proj_diag
+crates/rheon-core/src/lincon.rs:558:59: replace + with - in ConstraintProj::oblique_proj_diag
+crates/rheon-core/src/lincon.rs:558:59: replace + with * in ConstraintProj::oblique_proj_diag
+crates/rheon-core/src/lincon.rs:558:55: replace * with + in ConstraintProj::oblique_proj_diag
+crates/rheon-core/src/lincon.rs:558:55: replace * with / in ConstraintProj::oblique_proj_diag
+crates/rheon-core/src/lincon.rs:565:49: replace * with + in ConstraintProj::oblique_proj_diag
+crates/rheon-core/src/lincon.rs:565:49: replace * with / in ConstraintProj::oblique_proj_diag
+crates/rheon-core/src/lincon.rs:565:44: replace + with - in ConstraintProj::oblique_proj_diag
+crates/rheon-core/src/lincon.rs:565:44: replace + with * in ConstraintProj::oblique_proj_diag
+crates/rheon-core/src/lincon.rs:565:40: replace * with + in ConstraintProj::oblique_proj_diag
+crates/rheon-core/src/lincon.rs:565:40: replace * with / in ConstraintProj::oblique_proj_diag
+crates/rheon-core/src/lincon.rs:565:66: replace + with - in ConstraintProj::oblique_proj_diag
+crates/rheon-core/src/lincon.rs:565:66: replace + with * in ConstraintProj::oblique_proj_diag
+crates/rheon-core/src/lincon.rs:565:62: replace * with + in ConstraintProj::oblique_proj_diag
+crates/rheon-core/src/lincon.rs:565:62: replace * with / in ConstraintProj::oblique_proj_diag
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with None
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![], vec![], vec![]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![], vec![], vec![0.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![], vec![], vec![1.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![], vec![], vec![-1.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![], vec![0.0], vec![]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![], vec![0.0], vec![0.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![], vec![0.0], vec![1.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![], vec![0.0], vec![-1.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![], vec![1.0], vec![]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![], vec![1.0], vec![0.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![], vec![1.0], vec![1.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![], vec![1.0], vec![-1.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![], vec![-1.0], vec![]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![], vec![-1.0], vec![0.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![], vec![-1.0], vec![1.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![], vec![-1.0], vec![-1.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![0.0], vec![], vec![]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![0.0], vec![], vec![0.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![0.0], vec![], vec![1.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![0.0], vec![], vec![-1.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![0.0], vec![0.0], vec![]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![0.0], vec![0.0], vec![0.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![0.0], vec![0.0], vec![1.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![0.0], vec![0.0], vec![-1.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![0.0], vec![1.0], vec![]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![0.0], vec![1.0], vec![0.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![0.0], vec![1.0], vec![1.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![0.0], vec![1.0], vec![-1.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![0.0], vec![-1.0], vec![]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![0.0], vec![-1.0], vec![0.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![0.0], vec![-1.0], vec![1.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![0.0], vec![-1.0], vec![-1.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![1.0], vec![], vec![]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![1.0], vec![], vec![0.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![1.0], vec![], vec![1.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![1.0], vec![], vec![-1.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![1.0], vec![0.0], vec![]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![1.0], vec![0.0], vec![0.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![1.0], vec![0.0], vec![1.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![1.0], vec![0.0], vec![-1.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![1.0], vec![1.0], vec![]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![1.0], vec![1.0], vec![0.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![1.0], vec![1.0], vec![1.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![1.0], vec![1.0], vec![-1.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![1.0], vec![-1.0], vec![]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![1.0], vec![-1.0], vec![0.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![1.0], vec![-1.0], vec![1.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![1.0], vec![-1.0], vec![-1.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![-1.0], vec![], vec![]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![-1.0], vec![], vec![0.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![-1.0], vec![], vec![1.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![-1.0], vec![], vec![-1.0]))
+crates/rheon-core/src/lincon.rs:580:5: replace orthonormalize_whitened -> Option<(Vec<f64>, Vec<f64>, Vec<f64>)> with Some((vec![-1.0], vec![0.0], vec![]))
