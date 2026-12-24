@@ -264,3 +264,28 @@ fn an_order_without_its_coefficients_deflates_nothing() {
     assert!(m.spread_inflation_into(&mut out));
     assert!(out.iter().all(|v| v.is_infinite()), "{out:?}");
 }
+
+/// The copy that runs the due solve reads it as the model's own settle does:
+/// the tests and the order move with the solve.
+#[test]
+fn a_solved_copy_reads_its_solve() {
+    let (_, y) = series(40, 269);
+    let mut m = VectorAr::new(VectorArCfg {
+        window: Some(15.0),
+        causality: vec![VectorArTest {
+            caused: vec![0],
+            causing: vec![1],
+        }],
+        ..cfg(2, 1, 0, INF)
+    })
+    .unwrap();
+    for yt in &y {
+        m.step(&[], &row(yt, 2), 1.0, 1.0);
+    }
+    assert_eq!(m.fit.fit_age(), Some(crate::FitAge::Due));
+    let copy = m.solved_copy().expect("a solve is due");
+    let mut settled = m.clone();
+    settled.settle(m.fit.next_stamp(0.0).unwrap());
+    assert_eq!(copy.last, settled.last);
+    assert_ne!(copy.last.wald, m.last.wald);
+}

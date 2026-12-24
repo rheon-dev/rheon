@@ -12,52 +12,10 @@ crates/rheon-core/src/vector_ar/fit.rs:411:28: replace || with && in criterion
 crates/rheon-core/src/vector_ar/fit.rs:506:19: replace * with / in wald_on
 crates/rheon-core/src/vector_ar/fit.rs:569:20: replace || with && in coef_variances
 crates/rheon-core/src/vector_ar/reads.rs:184:26: replace > with >= in fit_now
-crates/rheon-core/src/vector_ar/reads.rs:535:29: replace * with + in VectorArFit::eigenvalues
-crates/rheon-core/src/vector_ar/reads.rs:535:29: replace * with / in VectorArFit::eigenvalues
-crates/rheon-core/src/vector_ar/reads.rs:535:33: replace + with * in VectorArFit::eigenvalues
-crates/rheon-core/src/vector_ar/reads.rs:535:33: replace + with - in VectorArFit::eigenvalues
-crates/rheon-core/src/vector_ar/reads.rs:536:25: replace + with * in VectorArFit::eigenvalues
-crates/rheon-core/src/vector_ar/reads.rs:536:25: replace + with - in VectorArFit::eigenvalues
-crates/rheon-core/src/vector_ar/reads.rs:536:29: replace == with != in VectorArFit::eigenvalues
-crates/rheon-core/src/vector_ar/reads.rs:557:9: replace VectorArFit::mean -> Option<Vec<f64>> with None
-crates/rheon-core/src/vector_ar/reads.rs:557:9: replace VectorArFit::mean -> Option<Vec<f64>> with Some(vec![1.0])
-crates/rheon-core/src/vector_ar/reads.rs:557:9: replace VectorArFit::mean -> Option<Vec<f64>> with Some(vec![])
-crates/rheon-core/src/vector_ar/reads.rs:557:9: replace VectorArFit::mean -> Option<Vec<f64>> with Some(vec![0.0])
-crates/rheon-core/src/vector_ar/reads.rs:557:9: replace VectorArFit::mean -> Option<Vec<f64>> with Some(vec![-1.0])
-crates/rheon-core/src/vector_ar/reads.rs:557:19: replace > with < in VectorArFit::mean
-crates/rheon-core/src/vector_ar/reads.rs:557:19: replace > with == in VectorArFit::mean
-crates/rheon-core/src/vector_ar/reads.rs:557:19: replace > with >= in VectorArFit::mean
-crates/rheon-core/src/vector_ar/reads.rs:563:17: replace * with + in VectorArFit::mean
-crates/rheon-core/src/vector_ar/reads.rs:563:17: replace * with / in VectorArFit::mean
-crates/rheon-core/src/vector_ar/reads.rs:563:21: replace + with * in VectorArFit::mean
-crates/rheon-core/src/vector_ar/reads.rs:563:21: replace + with - in VectorArFit::mean
-crates/rheon-core/src/vector_ar/reads.rs:567:20: replace -= with += in VectorArFit::mean
-crates/rheon-core/src/vector_ar/reads.rs:567:20: replace -= with /= in VectorArFit::mean
-crates/rheon-core/src/vector_ar/reads.rs:578:9: replace VectorArFit::info_criteria -> Vec<[f64; 5]> with vec![[-1.0; 5]]
-crates/rheon-core/src/vector_ar/reads.rs:578:9: replace VectorArFit::info_criteria -> Vec<[f64; 5]> with vec![]
-crates/rheon-core/src/vector_ar/reads.rs:578:9: replace VectorArFit::info_criteria -> Vec<[f64; 5]> with vec![[0.0; 5]]
-crates/rheon-core/src/vector_ar/reads.rs:578:9: replace VectorArFit::info_criteria -> Vec<[f64; 5]> with vec![[1.0; 5]]
-crates/rheon-core/src/vector_ar/reads.rs:589:22: replace > with == in VectorArFit::info_criteria
-crates/rheon-core/src/vector_ar/reads.rs:589:22: replace > with >= in VectorArFit::info_criteria
-crates/rheon-core/src/vector_ar/reads.rs:589:22: replace > with < in VectorArFit::info_criteria
-crates/rheon-core/src/vector_ar/reads.rs:615:9: replace VectorArFit::test -> [f64; 4] with [0.0; 4]
-crates/rheon-core/src/vector_ar/reads.rs:615:9: replace VectorArFit::test -> [f64; 4] with [-1.0; 4]
-crates/rheon-core/src/vector_ar/reads.rs:615:9: replace VectorArFit::test -> [f64; 4] with [1.0; 4]
 crates/rheon-core/src/vector_ar/reads.rs:628:29: replace * with / in VectorArFit::test
 crates/rheon-core/src/vector_ar/reads.rs:628:29: replace * with + in VectorArFit::test
-crates/rheon-core/src/vector_ar/reads.rs:628:44: replace * with / in VectorArFit::test
 crates/rheon-core/src/vector_ar/reads.rs:628:44: replace * with + in VectorArFit::test
-crates/rheon-core/src/vector_ar/settle.rs:12:9: replace VectorAr::settle_at with ()
-crates/rheon-core/src/vector_ar/settle.rs:17:30: replace != with == in VectorAr::settle_at
-crates/rheon-core/src/vector_ar/settle.rs:24:9: replace VectorAr::settle_for_step with ()
-crates/rheon-core/src/vector_ar/settle.rs:31:9: replace VectorAr::with_fit -> Self with Default::default()
-crates/rheon-core/src/vector_ar/settle.rs:45:9: replace VectorAr::read_solved -> Self with Default::default()
 crates/rheon-core/src/vector_ar/settle.rs:45:35: replace != with == in VectorAr::read_solved
-crates/rheon-core/src/vector_ar/settle.rs:55:9: replace VectorAr::copy_read_at -> Option<Self> with Some(Default::default())
-crates/rheon-core/src/vector_ar/settle.rs:55:9: replace VectorAr::copy_read_at -> Option<Self> with None
-crates/rheon-core/src/vector_ar/settle.rs:55:12: delete ! in VectorAr::copy_read_at
-crates/rheon-core/src/vector_ar/settle.rs:63:9: replace VectorAr::copy_solved -> Option<Self> with Some(Default::default())
-crates/rheon-core/src/vector_ar/settle.rs:63:9: replace VectorAr::copy_solved -> Option<Self> with None
 crates/rheon-core/src/warmup.rs:114:42: replace * with /
 crates/rheon-core/src/warmup.rs:114:42: replace * with +
 crates/rheon-core/src/warmup.rs:129:5: replace level_unsettled -> bool with true

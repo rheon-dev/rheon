@@ -386,12 +386,12 @@ fn each_table_parses_from_its_name() {
 fn a_test_asked_after_the_fact_is_the_rows() {
     let (_, y) = series(200, 197);
     let test = VectorArTest {
-        caused: vec![0],
-        causing: vec![1, 2],
+        caused: vec![0, 2],
+        causing: vec![1],
     };
     let mut m = VectorAr::new(VectorArCfg {
         causality: vec![test.clone()],
-        ..cfg(3, 2, 0, INF)
+        ..cfg(3, 3, 0, INF)
     })
     .unwrap();
     for yt in &y {
@@ -404,8 +404,10 @@ fn a_test_asked_after_the_fact_is_the_rows() {
         .fit_now()
         .unwrap()
         .test(&test.caused, &test.causing, CausalityKind::F);
-    assert_eq!(got[2], 4.0);
-    assert_eq!(got[3], 3.0 * (198.0 - 7.0));
+    // Three lags of one causing series in two equations: 6 restrictions, on
+    // `k (n − 10)` degrees of freedom.
+    assert_eq!(got[2], 6.0);
+    assert_eq!(got[3], 3.0 * (197.0 - 10.0));
     assert!((got[0] - values[0]).abs() < 1e-12 * values[0]);
     assert!((got[1] - values[1]).abs() < 1e-12);
 }
