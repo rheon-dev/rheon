@@ -575,3 +575,12 @@ crates/rheon-core/src/streampca.rs:1135:69: replace >= with < in <impl OnlineMod
 crates/rheon-core/src/streampca.rs:1136:24: delete ! in <impl OnlineModel for StreamPca>::restore_owned
 crates/rheon-core/src/streampca.rs:1137:21: replace || with && in <impl OnlineModel for StreamPca>::restore_owned
 crates/rheon-core/src/streampca.rs:1137:24: delete ! in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:972:25: replace / with % in orthogonalize_rows_with_norms
+crates/rheon-core/src/streampca.rs:1133:40: replace && with || in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:1135:63: replace && with || in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:1136:21: replace || with && in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:1154:9: replace <impl OnlineModel for StreamPca>::n_targets -> usize with 1
+crates/rheon-core/src/streampca.rs:1158:9: replace <impl OnlineModel for StreamPca>::n_features -> usize with 1
+crates/rheon-core/src/streampca.rs:1158:9: replace <impl OnlineModel for StreamPca>::n_features -> usize with 0
+crates/rheon-core/src/streampca.rs:1162:9: replace <impl OnlineModel for StreamPca>::n_outputs -> usize with 1
+crates/rheon-core/src/streampca.rs:1162:9: replace <impl OnlineModel for StreamPca>::n_outputs -> usize with 0
