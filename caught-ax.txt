@@ -464,3 +464,71 @@ crates/rheon-core/src/sarima/series.rs:192:52: replace * with / in Series::slot
 crates/rheon-core/src/sarima/series.rs:208:9: replace Series::push with ()
 crates/rheon-core/src/sarima/series.rs:208:18: replace == with != in Series::push
 crates/rheon-core/src/sarima/series.rs:211:26: replace == with != in Series::push
+crates/rheon-core/src/sarima/transform.rs:43:5: replace constrain_into with ()
+crates/rheon-core/src/sarima/transform.rs:49:22: replace * with + in constrain_into
+crates/rheon-core/src/sarima/transform.rs:49:22: replace * with / in constrain_into
+crates/rheon-core/src/sarima/transform.rs:51:23: replace * with + in constrain_into
+crates/rheon-core/src/sarima/transform.rs:51:23: replace * with / in constrain_into
+crates/rheon-core/src/sarima/transform.rs:57:22: replace + with - in constrain_into
+crates/rheon-core/src/sarima/transform.rs:57:22: replace + with * in constrain_into
+crates/rheon-core/src/sarima/transform.rs:44:24: delete - in constrain_into
+crates/rheon-core/src/sarima/transform.rs:57:29: replace * with / in constrain_into
+crates/rheon-core/src/sarima/transform.rs:57:29: replace * with + in constrain_into
+crates/rheon-core/src/sarima/transform.rs:58:22: replace / with % in constrain_into
+crates/rheon-core/src/sarima/transform.rs:58:22: replace / with * in constrain_into
+crates/rheon-core/src/sarima/transform.rs:59:22: replace / with * in constrain_into
+crates/rheon-core/src/sarima/transform.rs:59:22: replace / with % in constrain_into
+crates/rheon-core/src/sarima/transform.rs:59:31: replace * with + in constrain_into
+crates/rheon-core/src/sarima/transform.rs:59:31: replace * with / in constrain_into
+crates/rheon-core/src/sarima/transform.rs:59:27: replace * with + in constrain_into
+crates/rheon-core/src/sarima/transform.rs:59:27: replace * with / in constrain_into
+crates/rheon-core/src/sarima/transform.rs:61:27: replace - with + in constrain_into
+crates/rheon-core/src/sarima/transform.rs:61:27: replace - with / in constrain_into
+crates/rheon-core/src/sarima/transform.rs:61:23: replace - with + in constrain_into
+crates/rheon-core/src/sarima/transform.rs:61:23: replace - with / in constrain_into
+crates/rheon-core/src/sarima/transform.rs:62:26: replace + with - in constrain_into
+crates/rheon-core/src/sarima/transform.rs:62:26: replace + with * in constrain_into
+crates/rheon-core/src/sarima/transform.rs:62:30: replace * with + in constrain_into
+crates/rheon-core/src/sarima/transform.rs:62:30: replace * with / in constrain_into
+crates/rheon-core/src/sarima/transform.rs:64:27: replace + with - in constrain_into
+crates/rheon-core/src/sarima/transform.rs:64:27: replace + with * in constrain_into
+crates/rheon-core/src/sarima/transform.rs:64:23: replace * with + in constrain_into
+crates/rheon-core/src/sarima/transform.rs:64:23: replace * with / in constrain_into
+crates/rheon-core/src/sarima/transform.rs:64:48: replace + with - in constrain_into
+crates/rheon-core/src/sarima/transform.rs:64:48: replace + with * in constrain_into
+crates/rheon-core/src/sarima/transform.rs:64:43: replace + with - in constrain_into
+crates/rheon-core/src/sarima/transform.rs:64:43: replace + with * in constrain_into
+crates/rheon-core/src/sarima/transform.rs:64:39: replace * with + in constrain_into
+crates/rheon-core/src/sarima/transform.rs:64:39: replace * with / in constrain_into
+crates/rheon-core/src/sarima/transform.rs:64:52: replace * with + in constrain_into
+crates/rheon-core/src/sarima/transform.rs:64:52: replace * with / in constrain_into
+crates/rheon-core/src/sarima/transform.rs:64:63: replace + with - in constrain_into
+crates/rheon-core/src/sarima/transform.rs:64:59: replace * with + in constrain_into
+crates/rheon-core/src/sarima/transform.rs:66:28: replace += with -= in constrain_into
+crates/rheon-core/src/sarima/transform.rs:66:28: replace += with *= in constrain_into
+crates/rheon-core/src/sarima/transform.rs:66:23: replace + with - in constrain_into
+crates/rheon-core/src/sarima/transform.rs:66:19: replace * with / in constrain_into
+crates/rheon-core/src/sarima/transform.rs:66:34: replace * with + in constrain_into
+crates/rheon-core/src/sarima/transform.rs:66:34: replace * with / in constrain_into
+crates/rheon-core/src/sarima/transform.rs:70:23: replace + with - in constrain_into
+crates/rheon-core/src/sarima/transform.rs:70:23: replace + with * in constrain_into
+crates/rheon-core/src/sarima/transform.rs:70:19: replace * with + in constrain_into
+crates/rheon-core/src/sarima/transform.rs:70:19: replace * with / in constrain_into
+crates/rheon-core/src/sarima/transform.rs:72:19: replace + with - in constrain_into
+crates/rheon-core/src/sarima/transform.rs:72:19: replace + with * in constrain_into
+crates/rheon-core/src/sarima/transform.rs:72:15: replace * with + in constrain_into
+crates/rheon-core/src/sarima/transform.rs:74:22: replace * with + in constrain_into
+crates/rheon-core/src/sarima/transform.rs:72:15: replace * with / in constrain_into
+crates/rheon-core/src/sarima/transform.rs:74:17: replace + with - in constrain_into
+crates/rheon-core/src/sarima/transform.rs:74:22: replace * with / in constrain_into
+crates/rheon-core/src/sarima/transform.rs:74:17: replace + with * in constrain_into
+crates/rheon-core/src/sarima/transform.rs:74:58: replace * with + in constrain_into
+crates/rheon-core/src/sarima/transform.rs:74:53: replace + with - in constrain_into
+crates/rheon-core/src/sarima/transform.rs:74:58: replace * with / in constrain_into
+crates/rheon-core/src/sarima/transform.rs:74:53: replace + with * in constrain_into
+crates/rheon-core/src/sarima/transform.rs:77:12: replace *= with += in constrain_into
+crates/rheon-core/src/sarima/transform.rs:80:12: replace *= with += in constrain_into
+crates/rheon-core/src/sarima/transform.rs:86:5: replace partials -> impl Iterator<Item = f64>+'_ with ::std::iter::empty()
+crates/rheon-core/src/sarima/transform.rs:86:5: replace partials -> impl Iterator<Item = f64>+'_ with ::std::iter::once(0.0)
+crates/rheon-core/src/sarima/transform.rs:86:5: replace partials -> impl Iterator<Item = f64>+'_ with ::std::iter::once(1.0)
+crates/rheon-core/src/sarima/transform.rs:86:5: replace partials -> impl Iterator<Item = f64>+'_ with ::std::iter::once(-1.0)
