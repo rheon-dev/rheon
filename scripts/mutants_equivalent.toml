@@ -6020,3 +6020,12 @@ mutation = "replace - with /"
 line_has = "self.entries.reserve(target - self.entries.len());"
 why = """`reserve` sets spare capacity alone, and the pushes after it fill the table \
 to the same length"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bocpd.rs"
+function = "scale_settled"
+mutation = "replace + with -"
+line_has = "let (v1, v2) = weights.fold((0.0f64, 0.0f64), |(a, b), &w| (a + w, b + w * w));"
+columns = [67]
+why = """the first sum is negated, and Kish's size is `v1 / v2 * v1`, the same \
+for `−v1`"""
