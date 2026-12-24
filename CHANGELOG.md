@@ -1603,8 +1603,9 @@ functions or window operators, outside the `Moves:` grammar.
   over a whole step. At the defaults, on Poisson arrivals with noise of 1,
   the forecast missed by 3 to 540 and on bursty arrivals by numbers past
   1e300, against about 1.1 on a clock of even steps, with nothing withheld.
-  A slope now counts by its step and not by its row's weight, `V' = lam_b *
-  V + s` and `b' = (lam_b * V * b + (l' - l)) / V'`: the trend is the
+  A slope now counts by its step, up to a cap given below, and not by its
+  row's weight, `V' = lam_b * V + s` and
+  `b' = (lam_b * V * b + (l' - l)) / V'`: the trend is the
   level's total move over the total clock it took, and a row's weight counts
   in how far it moves the level. That is the slope's share of a row in the
   exact filter of a wandering level and a drifting slope. A row at the last
@@ -1619,13 +1620,13 @@ functions or window operators, outside the `Moves:` grammar.
   part them. At lognormal weights of log standard deviation 1 and 2 it is
   1.00 and 1.20 times the exact filter's on even steps, where it was 1.22
   and 17, and 1.03 and 1.31 on Poisson arrivals, where it ran away.
-  The cost is late, after a very long gap. A slope read over the gap counts
-  for all of it, and is forgotten only at the trend's half-life. Over the 50
+  A slope counts at most `sqrt(3) / log(2)`, about 2.5, trend half-lives of
+  clock. That is the longest stretch over which a mean slope tells more of
+  the slope now, for the drift any two half-lives describe. Over the 50
   forecasts after a gap of 30 trend half-lives or more the error is about half
-  the old one or less. Over forecasts 201 to 600 it is larger: 1.1, 1.3 and
-  1.5 times at 30, 100 and 1,000 trend half-lives where the series stood still
-  over the gap, and 1.3, 2.0 and 7.7 times where its trend drifted on through
-  it. At 1,000 that begins by forecast 51, at 2.2 times.
+  the old one or less, and over forecasts 201 to 600 it is within 3% of it. The
+  one cost left is after a gap of 1,000 trend half-lives through which the
+  trend itself drifted: 1.4 times the old error from forecast 51 to 600.
   On even steps at one weight the default start keeps every bit where the
   step is one unit and the weight 1, rows without a clock included, and
   moves by rounding elsewhere. Even steps at uneven weights move by what the
@@ -1665,8 +1666,8 @@ functions or window operators, outside the `Moves:` grammar.
   A state saved by an earlier release loads and serves the same next
   forecast. It goes on from the weight it was saved with, read as `A / u`,
   and a known start's weight above what its rows can hold is cut to that at
-  the load. Its trend's clock is the clock its rows covered over the share of
-  the slope that is theirs, at most a steady-state one, so a slope a few rows
+  the load. Its trend's clock is the clock its rows covered, from that target's
+  first value, over the share of the slope that is theirs, at most a steady-state one, so a slope a few rows
   old is not held as a long history's. Where the old start had been given up,
   at sixty rows a clock unit or weights of 1,000, a state saved after 15 rows
   or more then forecasts within 1% of the old release going on. Saved after
