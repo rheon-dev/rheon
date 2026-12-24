@@ -1804,7 +1804,10 @@ impl Kalman {
                 self.anchor_slot_here(i);
             }
             let a = self.map_a[i];
-            let open = self.open::<false>(pi);
+            // `open` is the linear filter's alone: here the intercept waits
+            // for the observation that starts the level, and a slope's
+            // variance on it would read as a level already started, at 0.
+            let open = self.level_open(pi);
             let cc = (off == 1 && !open).then(|| self.map_c[i] / a);
             self.add_slot_as::<false>(pi, i, v, a, cc);
             self.live[i] = true;
