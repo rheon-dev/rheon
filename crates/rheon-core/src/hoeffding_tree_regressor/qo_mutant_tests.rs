@@ -754,3 +754,23 @@ fn a_restored_observer_is_held_to_what_updates_build() {
         spoil(&frozen, &radius(r));
     }
 }
+
+/// A variance past the doubles reads as 0, and two sides whose cross term
+/// overflows only as `d^2 n_a n_b` still combine to `d^2 n_a n_b / n`.
+#[test]
+fn a_variance_or_cross_term_past_the_doubles_is_held() {
+    let t = TargetVar {
+        n: 1.5,
+        mean: 0.0,
+        s: f64::MAX,
+    };
+    assert_eq!(t.var(), 0.0);
+    let side = |mean| TargetVar {
+        n: 1e10,
+        mean,
+        s: 0.0,
+    };
+    let got = side(1e145).add(side(0.0));
+    let want = 1e290 * 5e9;
+    assert!((got.s - want).abs() <= 1e-12 * want, "{:e}", got.s);
+}

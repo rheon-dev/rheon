@@ -5259,3 +5259,19 @@ line_has = "let full = half * 2.0;"
 why = """this branch runs only where `|b - a|` rounds past `f64::MAX`, so `half`, \
 its half, is at least `2^1023`: `half * 2.0` is infinite and `half` returned, and \
 `half + 2.0` is `half`, returned too"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "TargetVar::update_with"
+mutation = "replace > with >="
+line_has = "if c > 0.0 {"
+why = """the two part only at `c == 0`, where the mutant adds a zero to `s`, a \
+finite number at least 0, and leaves it as it was"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "TargetVar::var"
+mutation = "replace > with >="
+line_has = "if self.n > 1.0 {"
+why = """the two part only at `n == 1`, where `s / 0.0` is infinite or NaN, which \
+the finite check reads as 0.0, what the other arm returns"""
