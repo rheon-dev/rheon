@@ -600,3 +600,81 @@ fn a_history_with_no_atom_is_kept() {
     m.step(&row(1), &[Some(1.0); 3], 1.0, 1.0);
     assert_eq!(m.n_eff(), 3.0);
 }
+
+/// A row of four bounded features.
+fn bounded(i: usize) -> [f64; 4] {
+    let t = i as f64;
+    [
+        (t * 0.7).sin(),
+        (t * 1.3).cos(),
+        (t * 2.1).sin(),
+        (t * 0.4).cos(),
+    ]
+}
+
+/// The learned weight a scaled dictionary keeps is the decayed sum of the
+/// rows it has learned since its scales froze: a row with no target, or one
+/// whose kernel is past a double, ages it and adds nothing.
+#[test]
+fn the_learned_weight_counts_the_rows_taught_since_the_freeze() {
+    let c = KrlsCfg {
+        kernel: Poly,
+        scale_precision: Some(5.0),
+        decay: Decay::Halflife(1.0),
+        ..cfg()
+    };
+    let mut m = Krls::new(c).unwrap();
+    let learned = |m: &Krls| match &m.mode {
+        Mode::Ald(a) => a.w_learned,
+        Mode::Window(_) => unreachable!("a dictionary"),
+    };
+    let mut at = 0;
+    while !m.scale_frozen() {
+        m.step(&bounded(at), &[Some(1.0); 3], 1.0, 1.0);
+        at += 1;
+        assert!(at < 5000, "the scales never froze");
+    }
+    // The freezing row is the first learned.
+    assert_eq!(learned(&m), Some(1.0));
+    m.step(&bounded(at), &[Some(1.0); 3], 1.0, 2.0);
+    assert_eq!(learned(&m), Some(0.5 + 2.0));
+    m.step(&bounded(at + 1), &[None; 3], 1.0, 2.0);
+    assert_eq!(learned(&m), Some(1.25));
+    m.step(&[1e100; 4], &[Some(1.0); 3], 1.0, 2.0);
+    assert_eq!(learned(&m), Some(0.625));
+}
+
+/// Where one row of a clock window holds more than the cap, the row that
+/// would freeze its scales is refused and the group says so; where the cap
+/// holds one row, the freeze takes it.
+#[test]
+fn a_freeze_that_would_hold_a_row_past_the_cap_is_refused() {
+    let base = KrlsCfg {
+        n_targets: 1500,
+        window_clock: Some(1e9),
+        scale_precision: Some(5.0),
+        ..cfg()
+    };
+    let warm = base.header_bytes() + base.scale_warming_bytes();
+    let one = base.window_bytes(1);
+    assert!(one > warm + 1, "one row {one} against warming {warm}");
+    let y = vec![Some(1.0); 1500];
+    let run = |cap: u64| {
+        let mut m = Krls::new(KrlsCfg {
+            max_state_bytes: Some(cap),
+            ..base.clone()
+        })
+        .unwrap();
+        for i in 0..5000 {
+            m.stamp_next(Stamp::from(i as f64));
+            m.step(&bounded(i), &y, 1.0, 1.0);
+            assert!(m.state_over_cap().is_none() || cap < one, "row {i}");
+            if m.scale_frozen() || m.state_over_cap().is_some() {
+                return (m.scale_frozen(), m.state_over_cap().is_some(), m.n_atoms());
+            }
+        }
+        panic!("the scales never froze");
+    };
+    assert_eq!(run(one - 1), (false, true, 0));
+    assert_eq!(run(one), (true, false, 1));
+}
