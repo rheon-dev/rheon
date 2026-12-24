@@ -1676,3 +1676,20 @@ mutation = "replace - with +"
 line_has = "db_max = db_max.max((xb - mb).abs());"
 kind = "rounding"
 why = """as for `da0`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::read_into"
+mutation = "replace > with >="
+line_has = "if flagged.is_nan() || v > flagged {"
+kind = "tie"
+why = """parts only where two pairs' statistics are equal to the bit with \
+different argmaxes, which no rows can be built to give; the flag is the same"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::monitor_holm"
+mutation = "replace > with >="
+line_has = "if flagged.is_nan() || v > flagged {"
+kind = "tie"
+why = """as in `read_into`"""
