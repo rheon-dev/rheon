@@ -187,3 +187,41 @@ fn rows_leaving_the_span_make_room_under_the_cap() {
     assert_eq!(ks.state_over_cap(), None);
     assert_eq!(ks.state_bytes(), cap);
 }
+
+/// A p-value is computed once for a pair of sizes and a statistic, and read
+/// back until one of them changes.
+#[test]
+fn a_p_value_is_computed_once_for_its_sizes_and_statistic() {
+    let mut ks = FeatureHealthKs::new(1, 6, 3);
+    for v in [1.0, 2.0, 3.0, 7.0, 8.0, 9.0] {
+        ks.update(&[v], 1.0);
+    }
+    let count = || P_VALUES.with(|t| t.get());
+    let before = count();
+    let first = ks.read(0).unwrap();
+    assert_eq!(count() - before, 1);
+    assert_eq!(ks.read(0), Some(first));
+    assert_eq!(count() - before, 1);
+    // Another statistic is another p-value.
+    ks.update(&[2.5], 1.0);
+    let second = ks.read(0).unwrap();
+    assert_ne!(second.0, first.0);
+    assert_eq!(count() - before, 2);
+}
+
+/// Bounds taken before later rows still read their rows; bounds the held rows
+/// no longer reach read nothing.
+#[test]
+fn stale_bounds_read_their_rows_or_nothing() {
+    let mut ks = FeatureHealthKs::new_clock(1, span(100.0), span(2.0), u64::MAX);
+    for t in 0..6 {
+        ks.update_at(&[f64::from(t)], 1.0, 1.0, None);
+    }
+    let bounds = ks.bounds_at(1.0, None).unwrap();
+    let then = ks.read_at(0, bounds).expect("two samples");
+    ks.update_at(&[10.0], 1.0, 1.0, None);
+    assert_eq!(ks.read_at(0, bounds), Some(then));
+    // A gap empties the window: the old bounds reach past what is held.
+    ks.update_at(&[11.0], 1.0, 1_000.0, None);
+    assert_eq!(ks.read_at(0, bounds), None);
+}

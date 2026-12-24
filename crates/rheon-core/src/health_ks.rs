@@ -685,6 +685,8 @@ impl FeatureHealthKs {
         let p = match sc.cache[i] {
             Some((c1, c2, ch, cp)) if (c1, c2, ch) == (n1, n2, h) => cp,
             _ => {
+                #[cfg(test)]
+                P_VALUES.with(|t| t.set(t.get() + 1));
                 let p = ks_2samp_pvalue_in(n1, n2, h, lcm, &mut sc.row, &mut sc.nxt);
                 sc.cache[i] = Some((n1, n2, h, p));
                 p
@@ -692,6 +694,13 @@ impl FeatureHealthKs {
         };
         (d, p)
     }
+}
+
+// How many p-values this thread has computed: a cached one has the same
+// bits, so only the count tells that the cache was read.
+#[cfg(test)]
+thread_local! {
+    static P_VALUES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]

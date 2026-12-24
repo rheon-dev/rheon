@@ -81,55 +81,8 @@ crates/rheon-core/src/health_ks.rs:527:39: replace && with || in FeatureHealthKs
 crates/rheon-core/src/health_ks.rs:534:40: replace > with >= in FeatureHealthKs::has_shape_clock
 crates/rheon-core/src/health_ks.rs:578:37: replace - with + in FeatureHealthKs::update_at
 crates/rheon-core/src/health_ks.rs:615:9: replace FeatureHealthKs::bounds_at -> Option<KsBounds> with Some(Default::default())
-crates/rheon-core/src/health_ks.rs:634:9: replace FeatureHealthKs::read_at -> Option<(f64, f64)> with None
-crates/rheon-core/src/health_ks.rs:634:9: replace FeatureHealthKs::read_at -> Option<(f64, f64)> with Some((0.0, 0.0))
-crates/rheon-core/src/health_ks.rs:634:9: replace FeatureHealthKs::read_at -> Option<(f64, f64)> with Some((0.0, 1.0))
-crates/rheon-core/src/health_ks.rs:634:9: replace FeatureHealthKs::read_at -> Option<(f64, f64)> with Some((0.0, -1.0))
-crates/rheon-core/src/health_ks.rs:634:9: replace FeatureHealthKs::read_at -> Option<(f64, f64)> with Some((1.0, 0.0))
-crates/rheon-core/src/health_ks.rs:634:9: replace FeatureHealthKs::read_at -> Option<(f64, f64)> with Some((1.0, 1.0))
-crates/rheon-core/src/health_ks.rs:634:9: replace FeatureHealthKs::read_at -> Option<(f64, f64)> with Some((1.0, -1.0))
-crates/rheon-core/src/health_ks.rs:634:9: replace FeatureHealthKs::read_at -> Option<(f64, f64)> with Some((-1.0, 0.0))
-crates/rheon-core/src/health_ks.rs:634:9: replace FeatureHealthKs::read_at -> Option<(f64, f64)> with Some((-1.0, 1.0))
-crates/rheon-core/src/health_ks.rs:634:9: replace FeatureHealthKs::read_at -> Option<(f64, f64)> with Some((-1.0, -1.0))
-crates/rheon-core/src/health_ks.rs:636:31: replace || with && in FeatureHealthKs::read_at
-crates/rheon-core/src/health_ks.rs:636:20: replace || with && in FeatureHealthKs::read_at
-crates/rheon-core/src/health_ks.rs:636:15: replace == with != in FeatureHealthKs::read_at
-crates/rheon-core/src/health_ks.rs:636:26: replace == with != in FeatureHealthKs::read_at
-crates/rheon-core/src/health_ks.rs:636:45: replace > with == in FeatureHealthKs::read_at
 crates/rheon-core/src/health_ks.rs:636:45: replace > with < in FeatureHealthKs::read_at
-crates/rheon-core/src/health_ks.rs:636:45: replace > with >= in FeatureHealthKs::read_at
-crates/rheon-core/src/health_ks.rs:651:9: replace FeatureHealthKs::read -> Option<(f64, f64)> with None
-crates/rheon-core/src/health_ks.rs:651:9: replace FeatureHealthKs::read -> Option<(f64, f64)> with Some((0.0, 0.0))
-crates/rheon-core/src/health_ks.rs:651:9: replace FeatureHealthKs::read -> Option<(f64, f64)> with Some((0.0, 1.0))
-crates/rheon-core/src/health_ks.rs:651:9: replace FeatureHealthKs::read -> Option<(f64, f64)> with Some((0.0, -1.0))
-crates/rheon-core/src/health_ks.rs:651:9: replace FeatureHealthKs::read -> Option<(f64, f64)> with Some((1.0, 0.0))
-crates/rheon-core/src/health_ks.rs:651:9: replace FeatureHealthKs::read -> Option<(f64, f64)> with Some((1.0, 1.0))
-crates/rheon-core/src/health_ks.rs:651:9: replace FeatureHealthKs::read -> Option<(f64, f64)> with Some((1.0, -1.0))
-crates/rheon-core/src/health_ks.rs:651:9: replace FeatureHealthKs::read -> Option<(f64, f64)> with Some((-1.0, 0.0))
-crates/rheon-core/src/health_ks.rs:651:9: replace FeatureHealthKs::read -> Option<(f64, f64)> with Some((-1.0, 1.0))
-crates/rheon-core/src/health_ks.rs:651:9: replace FeatureHealthKs::read -> Option<(f64, f64)> with Some((-1.0, -1.0))
-crates/rheon-core/src/health_ks.rs:652:33: replace || with && in FeatureHealthKs::read
-crates/rheon-core/src/health_ks.rs:652:47: replace < with == in FeatureHealthKs::read
-crates/rheon-core/src/health_ks.rs:652:47: replace < with > in FeatureHealthKs::read
-crates/rheon-core/src/health_ks.rs:652:47: replace < with <= in FeatureHealthKs::read
-crates/rheon-core/src/health_ks.rs:655:33: replace - with + in FeatureHealthKs::read
-crates/rheon-core/src/health_ks.rs:655:33: replace - with / in FeatureHealthKs::read
-crates/rheon-core/src/health_ks.rs:660:18: replace <= with > in FeatureHealthKs::read
-crates/rheon-core/src/health_ks.rs:666:31: replace - with + in FeatureHealthKs::read
-crates/rheon-core/src/health_ks.rs:666:31: replace - with / in FeatureHealthKs::read
-crates/rheon-core/src/health_ks.rs:676:9: replace FeatureHealthKs::test -> (f64, f64) with (0.0, 0.0)
-crates/rheon-core/src/health_ks.rs:676:9: replace FeatureHealthKs::test -> (f64, f64) with (0.0, 1.0)
-crates/rheon-core/src/health_ks.rs:676:9: replace FeatureHealthKs::test -> (f64, f64) with (0.0, -1.0)
-crates/rheon-core/src/health_ks.rs:676:9: replace FeatureHealthKs::test -> (f64, f64) with (1.0, 0.0)
-crates/rheon-core/src/health_ks.rs:676:9: replace FeatureHealthKs::test -> (f64, f64) with (1.0, 1.0)
-crates/rheon-core/src/health_ks.rs:676:9: replace FeatureHealthKs::test -> (f64, f64) with (1.0, -1.0)
-crates/rheon-core/src/health_ks.rs:676:9: replace FeatureHealthKs::test -> (f64, f64) with (-1.0, 0.0)
-crates/rheon-core/src/health_ks.rs:676:9: replace FeatureHealthKs::test -> (f64, f64) with (-1.0, 1.0)
-crates/rheon-core/src/health_ks.rs:676:9: replace FeatureHealthKs::test -> (f64, f64) with (-1.0, -1.0)
-crates/rheon-core/src/health_ks.rs:678:27: replace != with == in FeatureHealthKs::test
-crates/rheon-core/src/health_ks.rs:686:39: replace match guard (c1, c2, ch) == (n1, n2, h) with true in FeatureHealthKs::test
 crates/rheon-core/src/health_ks.rs:686:39: replace match guard (c1, c2, ch) == (n1, n2, h) with false in FeatureHealthKs::test
-crates/rheon-core/src/health_ks.rs:686:52: replace == with != in FeatureHealthKs::test
 crates/rheon-core/src/gw_metrics.rs:16:37: replace * with +
 crates/rheon-core/src/gw_metrics.rs:26:5: replace gw_checked_state_bytes -> Option<u64> with None
 crates/rheon-core/src/gw_metrics.rs:26:5: replace gw_checked_state_bytes -> Option<u64> with Some(0)
