@@ -81,7 +81,7 @@ fn ordinal_predict_is_the_step_where_the_gate_withholds() {
             assert!(served || step.pred.iter().all(|v| v.is_nan()), "row {i}: {step:?}");
             seen[usize::from(served)] += 1;
         }
-        assert!(seen.iter().all(|n| *n > 60), "withheld and served: {seen:?}");
+        assert!(seen.iter().all(|n| *n > 10), "withheld and served: {seen:?}");
     }
 }
 

@@ -657,8 +657,8 @@ fn ordinal_golden() {
         }
     }
     check("ordinal", &got, GOLDEN_ORDINAL);
-    // The default gate withholds the first and the last of these rows under
-    // the logit and serves the rest at the same numbers.
+    // The default gate serves the last of these rows under the logit, at the
+    // same numbers, and withholds the others.
     let by_default: Vec<f64> = [OrdinalLink::Logit, OrdinalLink::Cloglog]
         .into_iter()
         .flat_map(|link| (1..4).map(move |pick| (link, pick)))
@@ -675,13 +675,10 @@ fn ordinal_golden() {
             signature_on(&mut m, pick, rows.clone())
         })
         .collect();
-    println!("{by_default:?}");
-    let withheld = by_default.iter().filter(|v| v.is_nan()).count();
-    assert!(
-        0 < withheld && withheld < got.len(),
-        "{withheld} of {}",
-        got.len()
-    );
+    let served: Vec<usize> = (0..got.len())
+        .filter(|i| !by_default[*i].is_nan())
+        .collect();
+    assert_eq!(served, [2, 5, 8]);
     for (d, v) in by_default.iter().zip(&got) {
         assert!(d.is_nan() || d.to_bits() == v.to_bits(), "{d} against {v}");
     }
