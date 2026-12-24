@@ -49,6 +49,11 @@ impl Stream {
         // `embargo` holds are learned in this chunk at the most. A shadow
         // copies its ring, so it is formed only where one could refuse.
         let most = rows.len() + self.persisted.pending.len();
+        // What the rows can do to a snapshot is read from them, so only where
+        // the most they could do would matter.
+        if !self.could_refuse_window(rows.len()) {
+            return Prepass::Fits;
+        }
         let growth = self.growth(spec, targets, weight, rows, base, formulas.is_some());
         let outgrow = self
             .models

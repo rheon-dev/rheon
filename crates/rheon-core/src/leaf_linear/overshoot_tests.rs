@@ -119,24 +119,29 @@ fn a_step_never_passes_the_rows_own_target() {
     assert!(capped > 200 && free > 200, "{capped} capped, {free} free");
 }
 
-/// One target `wild` off after 200 rows: the worst error over the next 100.
-fn worst<M: OnlineModel>(mut m: M, wild: f64) -> f64 {
-    let mut r = Draw(0x9E37_79B9_7F4A_7C15);
-    let mut worst = 0.0f64;
-    for i in 0..300 {
-        let x = [r.normal(), r.normal(), r.normal()];
-        let truth = 1.0 + 2.0 * x[0] - x[1];
-        if i > 200 {
-            worst = worst.max((m.predict(&x, 1.0).pred[0] - truth).abs());
+/// One target `$wild` off after 200 rows: the worst error over the next 100.
+/// A macro, since the bagging wrapper has the models' methods and not their
+/// trait.
+macro_rules! worst {
+    ($model:expr, $wild:expr) => {{
+        let mut m = $model;
+        let mut r = Draw(0x9E37_79B9_7F4A_7C15);
+        let mut worst = 0.0f64;
+        for i in 0..300 {
+            let x = [r.normal(), r.normal(), r.normal()];
+            let truth = 1.0 + 2.0 * x[0] - x[1];
+            if i > 200 {
+                worst = worst.max((m.predict(&x, 1.0).pred[0] - truth).abs());
+            }
+            let y = if i == 200 {
+                $wild
+            } else {
+                truth + 0.5 * r.normal()
+            };
+            m.step(&x, &[Some(y)], 1.0, 1.0);
         }
-        let y = if i == 200 {
-            wild
-        } else {
-            truth + 0.5 * r.normal()
-        };
-        m.step(&x, &[Some(y)], 1.0, 1.0);
-    }
-    worst
+        worst
+    }};
 }
 
 /// Each model that holds the leaf errs by no more than a few times the wild
@@ -145,7 +150,7 @@ fn worst<M: OnlineModel>(mut m: M, wild: f64) -> f64 {
 #[test]
 fn every_model_with_the_leaf_errs_in_proportion_to_a_wild_target() {
     let leaf_prediction = RegLeafPrediction::Model;
-    let tree = || {
+    let tree = move || {
         HoeffdingTreeRegressor::new(HoeffdingTreeRegressorCfg {
             n_features: 3,
             n_targets: 1,
@@ -158,7 +163,7 @@ fn every_model_with_the_leaf_errs_in_proportion_to_a_wild_target() {
     let models: [(&str, Run); 5] = [
         (
             "hoeffding_tree_regressor",
-            Box::new(move |y| worst(tree(), y)),
+            Box::new(move |y| worst!(tree(), y)),
         ),
         (
             "hat_regressor",
@@ -169,7 +174,7 @@ fn every_model_with_the_leaf_errs_in_proportion_to_a_wild_target() {
                     leaf_prediction,
                     ..Default::default()
                 };
-                worst(HatRegressor::new(cfg).unwrap(), y)
+                worst!(HatRegressor::new(cfg).unwrap(), y)
             }),
         ),
         (
@@ -181,14 +186,14 @@ fn every_model_with_the_leaf_errs_in_proportion_to_a_wild_target() {
                     pred_type: leaf_prediction,
                     ..Default::default()
                 };
-                worst(AmRules::new(cfg).unwrap(), y)
+                worst!(AmRules::new(cfg).unwrap(), y)
             }),
         ),
         (
             "online_bagging_regressor",
             Box::new(move |y| {
                 let cfg = OnlineBaggingRegressorCfg::adwin(1);
-                worst(OnlineBaggingRegressor::new(cfg, tree()).unwrap(), y)
+                worst!(OnlineBaggingRegressor::new(cfg, tree()).unwrap(), y)
             }),
         ),
         (
@@ -200,7 +205,7 @@ fn every_model_with_the_leaf_errs_in_proportion_to_a_wild_target() {
                     leaf_prediction,
                     ..Default::default()
                 };
-                worst(ArfRegressor::new(cfg).unwrap(), y)
+                worst!(ArfRegressor::new(cfg).unwrap(), y)
             }),
         ),
     ];
