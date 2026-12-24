@@ -886,3 +886,22 @@ fn a_rows_window_does_not_warn_when_its_scales_freeze() {
     assert!(m.scale_frozen() && m.n_atoms() == 1);
     assert_eq!(m.take_state_warning(), None);
 }
+
+/// A full window gives up its oldest row only for a row it can take.
+#[test]
+fn a_full_window_keeps_its_row_past_one_it_cannot_hold() {
+    let poly = KrlsCfg {
+        kernel: Poly,
+        ..rows_window(1)
+    };
+    let heavy = KrlsCfg {
+        ridge: 1e308,
+        ..rows_window(1)
+    };
+    for (c, x, w) in [(poly, [1e100; 4], 1.0), (heavy, row(1), 0.5)] {
+        let mut m = Krls::new(c).unwrap();
+        m.step(&row(0), &[Some(1.0); 3], 1.0, 1.0);
+        m.step(&x, &[Some(1.0); 3], 1.0, w);
+        assert_eq!((m.n_atoms(), m.n_eff()), (1, 1.0), "{x:?} at weight {w}");
+    }
+}
