@@ -5252,3 +5252,11 @@ line_has = "_ if n > 1023 => sum * pow(1023) * pow((n - 1023).min(1023)),"
 why = """for `n` in 1024..=2100 the second factor's exponent is `n / 1023`, 1 or \
 2, at least 1 either way, so the product is infinite as the original's is \
 (`sum >= 1`)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ddsketch.rs"
+function = "Slot::code"
+mutation = "replace | with ^"
+line_has = "Slot::Neg(k) => (k << 2) | 1,"
+why = """`k << 2` has its two low bits clear, so or-ing and xor-ing 1 into it \
+give the same word"""
