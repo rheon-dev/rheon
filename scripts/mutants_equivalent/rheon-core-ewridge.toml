@@ -201,3 +201,156 @@ line_has = "if count > 0.0 && m.is_finite() && m > 0.0 {"
 columns = [18]
 why = """the two part only at a `count` of 0, where `m = (w - f * w_old) / count` \
 is infinite or NaN and `m.is_finite()` refuses it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "<impl Clone for StepPrior>::clone"
+mutation = "replace <impl Clone for StepPrior>::clone -> Self with Default::default()"
+line_has = "Self::default()"
+why = """the body is Self::default(), the same call as Default::default()"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "<impl Clone for SystemKept>::clone"
+mutation = "replace <impl Clone for SystemKept>::clone -> Self with Default::default()"
+line_has = "Self::default()"
+why = """the body is Self::default(), the same call as Default::default()"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "<impl Clone for CachedTrace>::clone"
+mutation = "replace <impl Clone for CachedTrace>::clone -> Self with Default::default()"
+line_has = "Self::default()"
+why = """the body is Self::default(), the same call as Default::default()"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "<impl Clone for CachedInvDiag>::clone"
+mutation = "replace <impl Clone for CachedInvDiag>::clone -> Self with Default::default()"
+line_has = "Self::default()"
+why = """the body is Self::default(), the same call as Default::default()"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "EwRidge::merge_acc"
+mutation = "replace || with &&"
+line_has = "self.cfg.window.is_some() || self.win.is_some()"
+why = """a model has a ring exactly when its cfg has a window (new, and restore refuses the rest), so the two sides are equal"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "EwRidge::merge_acc"
+mutation = "replace || with &&"
+line_has = "self.slow.is_some() || self.cfg.long_half_life.is_some()"
+why = """a model has the slow sums exactly when cfg.session_shrink is set, and validate requires long_half_life with it and only with it, so the two sides are equal"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "EwRidge::absorb_late_row"
+mutation = "replace > with >="
+line_has = "weight > 0.0 && pred[j * nc].is_finite()"
+why = """it differs only at weight 0, where RidgeMoments::absorb returns before it reads a residual"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "EwRidge::solve_in"
+mutation = "delete !"
+line_has = "} else if !factor_projs.is_empty() {"
+why = """projections are pushed and resized only under cfg.constraints, which one model never changes, so without constraints the list is empty and clearing it is nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "EwRidge::solve_in"
+mutation = "delete !"
+line_has = """        if !keep_factor {
+            ready.systems.clear();
+            factors.clear();
+            if !factor_projs.is_empty() {"""
+why = """it guards the clearing of projections no solve adds without keep_factor: turning it off drops the kept factors, projections with them"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "EwRidge::fill_zbuf"
+mutation = "replace != with =="
+line_has = "if zbuf.len() != k_total {"
+why = """new and restore size zbuf to k_total wherever a row is built in it, and copies clone it, so the resize never changes its length"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "EwRidge::solve_centred"
+mutation = "replace && with ||"
+line_has = "} else if scaled && kk < kf {"
+why = """with every column kept, each entry of the list is written below (the intercept and every slope), or the solve is ill and the list is never read; an unscaled solve keeps every column"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "EwRidge::solve_centred"
+mutation = "replace < with <="
+line_has = "} else if scaled && kk < kf {"
+why = """with every column kept, each entry of the list is written below (the intercept and every slope), or the solve is ill and the list is never read; an unscaled solve keeps every column"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "EwRidge::solve_centred"
+mutation = "replace && with ||"
+line_has = "let flat = if keep_factor && kk < kf {"
+why = """the columns dropped are the ones listed, so none where all are kept, and the list is read only for the system a solve keeps under keep_factor"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "EwRidge::solve_centred"
+mutation = "replace < with <="
+line_has = "let flat = if keep_factor && kk < kf {"
+why = """the columns dropped are the ones listed, so none where all are kept, and the list is read only for the system a solve keeps under keep_factor"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/bounded.rs"
+function = "EwRidge::solve_bounded"
+mutation = "replace + with *"
+line_has = "parts.scale.extend((0..kf).map(|i| cov.raw(i + 1, i + 1)));"
+why = """the raw second moments are only handed to variance_is_usable, which reads the centred variance alone, so which moments fill the list moves nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "EwRidge::pairwise_sizes_into"
+mutation = "replace > with >="
+line_has = "Some(n as f64).filter(|&n| n > 0.0)"
+why = """reached only with the target's window weight above 0, which the window view keeps only where the target's row count grew since the snapshot, so n is at least 1"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/bounded.rs"
+function = "EwRidge::solve_bounded"
+mutation = "replace * with /"
+line_has = "let mut proj_scratch = ProjScratch::default();\n\n        for (jj, &j) in readers.iter().enumerate() {\n            let slot = j * nc + ci;"
+columns = [26]
+why = """this loop runs only under ridge_scale, which takes one ridge and one feature set, so nc is 1 and ci 0: `j / 1 + 0` is `j * 1 + 0`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/bounded.rs"
+function = "EwRidge::solve_bounded"
+mutation = "replace + with -"
+line_has = "let mut proj_scratch = ProjScratch::default();\n\n        for (jj, &j) in readers.iter().enumerate() {\n            let slot = j * nc + ci;"
+columns = [31]
+why = """this loop runs only under ridge_scale, which takes one ridge and one feature set, so ci is 0 and subtracting it is adding it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/bread_penalty.rs"
+function = "EwRidge::bread_penalty"
+mutation = "replace || with &&"
+line_has = "if nc == 0 || nr == 0 || slot >= self.cfg.n_targets * nc {"
+columns = [20]
+why = """nc is the count of ridges times that of feature sets, at least 1, so nc is 0 only where nr is, and then `slot >= n_targets * nc` holds for every slot: the two return false on the same inputs"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/unread.rs"
+function = "EwRidge::solve_is_unread"
+mutation = "replace || with &&"
+line_has = "if self.cfg.prior_weight.is_some() || !self.some_slot_unfit() {"
+why = """the two differ only where one side holds, and there the rest returns false too: under a prior every Gram meets the Kish floor, and with every slot fit some slot has a fit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "EwRidge::predict_evidence_extra"
+mutation = "replace > with >="
+line_has = "if w_j > 0.0 {"
+why = """a target of weight 0 has NaN predictions, which `pred[slot].is_finite()` leaves out, and a weight is never below 0"""

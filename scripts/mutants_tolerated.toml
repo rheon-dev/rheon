@@ -1270,18 +1270,22 @@ file = "crates/rheon-core/src/bandit.rs"
 function = "<impl OnlineModel for Bandit>::step_row_into"
 mutation = "replace < with <="
 line_has = "eq.arm_w[a] = if prev_aw < f64::MIN_POSITIVE {"
-kind = "input-bound"
-why = """a weight of at least `WEIGHT_FLOOR` (1e-100, a smaller one is missing) \
-absorbs any `prev_aw` at or below the smallest normal number to the bit"""
+kind = "below-error"
+why = """a weight of at least `WEIGHT_FLOOR` (1e-100) absorbs any such \
+`prev_aw` to the bit, but a row learned late is handed `w·age`, which the floor does not bound \
+(an age of 2^-1000 gives 1e-301). There at `prev_aw == MIN_POSITIVE` the mutant drops it, and `arm_w` moves by at most 2.3e-308 \
+absolute: nothing beside `ridge` (1 unless set) or the other arms' weights, so it moves no score"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/bandit.rs"
 function = "<impl OnlineModel for Bandit>::step_row_into"
 mutation = "replace < with =="
 line_has = "eq.arm_w[a] = if prev_aw < f64::MIN_POSITIVE {"
-kind = "input-bound"
-why = """a weight of at least `WEIGHT_FLOOR` (1e-100, a smaller one is missing) \
-absorbs any `prev_aw` at or below the smallest normal number to the bit"""
+kind = "below-error"
+why = """a weight of at least `WEIGHT_FLOOR` (1e-100) absorbs any such \
+`prev_aw` to the bit, but a row learned late is handed `w·age`, which the floor does not bound \
+(an age of 2^-1000 gives 1e-301). There the mutant adds a `prev_aw` below the smallest normal number and drops one equal to it, and `arm_w` moves by at most 2.3e-308 \
+absolute: nothing beside `ridge` (1 unless set) or the other arms' weights, so it moves no score"""
 
 # cap_words.rs, survivors worked by hand (batch J).
 
@@ -1292,10 +1296,11 @@ mutation = "replace > with >="
 line_has = "if limit > 0 && bytes > limit as u128 {"
 columns = [18]
 kind = "test-build"
-why = """`limit` is 0 only where the host's memory cannot be read (neither \
-Linux nor macOS, or `/proc/meminfo` unreadable), where the mutant refuses every \
-reservation past 1 GiB; `a_reservation_past_a_gib_is_held_to_the_hosts_memory` \
-holds that on such a platform, which no mutation run is on"""
+why = """`limit` is 0 only where the host's memory cannot be read: on Windows, which \
+ships, or any platform but Linux and macOS, and on Linux where `/proc/meminfo` is unreadable. \
+There the mutant refuses every reservation past 1 GiB, and \
+`a_reservation_past_a_gib_is_held_to_the_hosts_memory` (`cap_words_alloc_tests.rs`), an \
+essential test that CI runs on Windows, fails; no mutation run is on such a platform"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/expectile.rs"
@@ -1600,3 +1605,135 @@ line_has = '''
                     if v > val {'''
 kind = "below-error"
 why = """a step that leaves the objective where it is is then taken too. The first step by which the two part is at most 7.8e-8 standard errors, under the step's own stopping tolerance, over 68 streams of 1500 rows (Johnson's SU and the NIG, continuous and at a `resolution` of 0.25, weights 1e-3 to 1e12). Later rows drift apart on fewer streams than one ulp on every input value moves the original itself: 6 of 68 pass 1e-3 standard errors, against 11"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ddsketch.rs"
+function = "Store::scale"
+mutation = "replace += with *="
+line_has = "i += 1;"
+kind = "loop"
+why = """`i` starts at 0 and stays there, so a store whose first bucket is kept \
+while a later one underflows to 0 never ends \
+(`decay_scales_every_weight_and_drops_what_underflows` times out)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ddsketch.rs"
+function = "DdSketch::collapse_outside_band"
+mutation = "replace < with <="
+line_has = "if p_lo_outer > 0.0 && p_lo_outer < 1.0 && b < p_lo_outer * BOUND_GUARD {"
+columns = [58]
+kind = "tie"
+why = """the two part only where a pair's cumulative share is exactly the guarded \
+edge `p_lo_outer (1 - 1e-9)`. An input can be built to meet it, the weights and the levels \
+being the caller's: a negative store of weights 1-v, v/2, v/2 by ascending magnitude with \
+v = 0.5 (1 - 1e-9), bands (0.5, 0.5, 1, 1), where the original takes the plain collapse and \
+the mutant merges the two buckets farthest from 0. Kept as a convention: the slack 1e-9 is chosen by hand, and \
+which side its edge falls on says nothing of the sketch"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ddsketch.rs"
+function = "DdSketch::collapse_outside_band"
+mutation = "replace < with <="
+line_has = "if p_hi_outer > 0.0 && hi_room > 0.0 && (1.0 - a) < hi_room * BOUND_GUARD {"
+kind = "tie"
+why = """as the lower tail's: the two part only where the share above a pair is \
+exactly the guarded edge `(1 - p_hi_outer)(1 - 1e-9)`, which an input can be built to meet \
+(a positive store of weights 1-g, g/2, g/2 by ascending magnitude, bands (0, 0, p, p), \
+p = 0.7499999997499778, g = (1 - p)(1 - 1e-9): the mutant merges the top pair). A convention \
+at a slack chosen by hand, as that one is"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ddsketch.rs"
+function = "DdSketch::collapse_outside_band"
+mutation = "replace > with >="
+line_has = "if d > 0.0 {"
+kind = "below-error"
+why = """`d` is 0 above the inner band's edge only where the divergence rounds \
+away, a pair's share within 5e-9 of `p_lo_inner` or `p_hi_inner` (measured at \
+levels 0.05 and 0.25); there the original falls back and the mutant takes a pair \
+scored 0, a choice made below the score's own rounding"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/amrules.rs"
+function = "AmRule::find_expansion_literal"
+mutation = "replace + with *"
+line_has = "let tot = left.n + right.n;"
+kind = "rounding"
+why = """`tot` divides both sides of `vr0 <= vr1` alike, so the branch taken \
+differs only where the two weighted variances are within a rounding of each \
+other (or both underflow, with weights and spreads past 1e200 apart)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "left_bin_series"
+mutation = "replace * with /"
+line_has = "if term <= 1e-16 * s0 {"
+kind = "below-error"
+why = """the stop is taken later, at terms under 1e-16 of 1 instead of 1e-16 of the sum: over 200,000 (a, z) with a in [0.02, 1e4] and z <= a + 1, ln s0 moves by at most 9e-16 and d_a by at most 5.4e-15"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "gamma_positive_bin_gl"
+mutation = "replace + with -"
+line_has = "for &(node, wt) in &GL8 {\n            for sign in [-1.0, 1.0] {\n                let u = mid + sign * half * node;"
+columns = [29]
+kind = "rounding"
+why = """sign runs over -1 and 1, so the same nodes and weights are summed in another order; over 30,000 bins the three results move by at most 2.7e-15 of their size"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "solve_shape"
+mutation = "replace > with <"
+line_has = "u_hi > 2.0 * u_lo"
+columns = [35]
+kind = "rounding"
+why = """the safeguard runs only where Newton's step leaves the bracket, which from \
+Minka's start happens only where the step rounds to nothing, the bracket then a few \
+ulps wide. There the mutant takes the geometric mean where the original takes the \
+midpoint: `solve_shape(0.047775648351038806)` is 10.629534073677256, the mutant's \
+10.629534073677258. 13 of 4.5 million s from 1e-300 to 1e300 differ, by at most \
+2.4e-16 of the shape"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "solve_shape"
+mutation = "replace && with ||"
+line_has = "if u_lo > 0.0 && u_hi > 2.0 * u_lo {"
+kind = "rounding"
+why = """the safeguard runs only where Newton's step leaves the bracket, which from \
+Minka's start happens only where the step rounds to nothing, the bracket then a few \
+ulps wide. There the mutant takes the geometric mean where the original takes the \
+midpoint: `solve_shape(0.047775648351038806)` is 10.629534073677256, the mutant's \
+10.629534073677258. 13 of 4.5 million s from 1e-300 to 1e300 differ, by at most \
+2.4e-16 of the shape"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "<impl Family2 for GammaLattice>::eval"
+mutation = "replace + with *"
+line_has = "let zm = zb.min(a + 1.0);"
+kind = "below-error"
+why = """the split between the series and the quadrature moves from a + 1 to a. Over 400 bins with a in [0.02, 1e3] and zb past a + 1, g_lna agrees to 2e-15 for a <= 1, 1.2e-12 for a <= 10 and 7e-9 for a <= 30; past that the two part by up to 8.8e-3 where the quadrature itself is off by as much or more (0.22 at a = 763, zb = 5211, where the true g_lna is 0), and each is the closer in some (57 and 79 of the 136 that differ by more than 1e-12)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/fit2.rs"
+function = "chol2_solve"
+mutation = "replace >= with <"
+line_has = "let x = if m00 >= m11 {"
+kind = "rounding"
+why = """pivots on the smaller diagonal: either order solves a positive definite 2x2 to within 2.5 kappa u (100,000 random systems against exact rationals, diagonals 1e-8 to 1e8, scales 2^-664 to 2^500); the two differ only in the last bits"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/fit2.rs"
+function = "Fit2::learn"
+mutation = "replace > with >="
+line_has = "if v > val {"
+kind = "below-error"
+why = """the mutant accepts a step that leaves the computed objective where it \
+was to the bit, which ordinary streams reach. 50 streams of 756 rows (the four \
+lattice forms and the continuous Weibull): from the same state, 282 rows took \
+such a step; there the original stops up to 2.1e-8 from the maximum (found by \
+Newton on the gradient alone), the mutant up to 1.9e-8, the two at most 2.1e-8 \
+apart, their objectives within 1.5e-14 a unit of weight: under what the line \
+search resolves, which is what stops these rows. Carried along whole streams, \
+the outputs differ by at most 1.2e-7 of their size"""
