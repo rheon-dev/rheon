@@ -1584,3 +1584,66 @@ line_has = "*best_m > 0.0 && (second_m / best_m < 1.0 - eps || eps < cfg.tau)"
 columns = [49]
 kind = "tie"
 why = """the two part only where the ratio of the two best merits equals `1 - eps` to the bit, two continuous statistics"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/krls.rs"
+function = "KrlsCfg::largest_fitting"
+mutation = "replace *= with /="
+line_has = "hi *= 2;"
+columns = [16]
+kind = "loop"
+why = """`hi` falls to 0, whose bytes are within any cap that reaches the loop, and stays there: the doubling never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/krls.rs"
+function = "KrlsCfg::largest_fitting"
+mutation = "replace < with <="
+line_has = "while lo + 1 < hi {"
+columns = [22]
+kind = "loop"
+why = """at `hi == lo + 1` the midpoint is `lo`, which fits, so `lo` is set to itself for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/krls.rs"
+function = "KrlsCfg::largest_fitting"
+mutation = "replace + with -"
+line_has = "while lo + 1 < hi {"
+columns = [18]
+kind = "loop"
+why = """`lo - 1 < hi` holds at `hi == lo + 1`, where the midpoint is `lo`: nothing changes again"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/krls.rs"
+function = "KrlsCfg::largest_fitting"
+mutation = "replace + with *"
+line_has = "while lo + 1 < hi {"
+columns = [18]
+kind = "loop"
+why = """`lo * 1 < hi` holds at `hi == lo + 1`, where the midpoint is `lo`: nothing changes again"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/krls.rs"
+function = "KrlsCfg::largest_fitting"
+mutation = "replace / with %"
+line_has = "let mid = lo + (hi - lo) / 2;"
+columns = [38]
+kind = "loop"
+why = """where `hi - lo` is even the midpoint is `lo`, which fits, so the search stops moving"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/krls.rs"
+function = "KrlsCfg::largest_fitting"
+mutation = "replace - with +"
+line_has = "let mid = lo + (hi - lo) / 2;"
+columns = [32]
+kind = "loop"
+why = """`lo + (hi + lo) / 2` is past `hi`, which the next step sets to it: the bracket never closes"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/krls.rs"
+function = "KrlsCfg::largest_fitting"
+mutation = "replace - with /"
+line_has = "let mid = lo + (hi - lo) / 2;"
+columns = [32]
+kind = "loop"
+why = """where `hi / lo` is 1 the midpoint is `lo`, which fits, so the search stops moving"""

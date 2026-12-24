@@ -27,3 +27,25 @@ crates/rheon-core/src/krls.rs:355:38: replace / with * in KrlsCfg::largest_fitti
 crates/rheon-core/src/krls.rs:375:12: delete ! in KrlsCfg::validate
 crates/rheon-core/src/krls.rs:375:37: replace && with || in KrlsCfg::validate
 crates/rheon-core/src/krls.rs:375:51: replace > with == in KrlsCfg::validate
+crates/rheon-core/src/krls.rs:375:51: replace > with < in KrlsCfg::validate
+crates/rheon-core/src/krls.rs:375:51: replace > with >= in KrlsCfg::validate
+crates/rheon-core/src/krls.rs:423:24: delete ! in KrlsCfg::validate
+crates/rheon-core/src/krls.rs:423:40: replace && with || in KrlsCfg::validate
+crates/rheon-core/src/krls.rs:423:45: replace > with == in KrlsCfg::validate
+crates/rheon-core/src/krls.rs:423:45: replace > with >= in KrlsCfg::validate
+crates/rheon-core/src/krls.rs:439:24: delete ! in KrlsCfg::validate
+crates/rheon-core/src/krls.rs:439:40: replace && with || in KrlsCfg::validate
+crates/rheon-core/src/krls.rs:439:45: replace > with == in KrlsCfg::validate
+crates/rheon-core/src/krls.rs:439:45: replace > with < in KrlsCfg::validate
+crates/rheon-core/src/krls.rs:439:45: replace > with >= in KrlsCfg::validate
+crates/rheon-core/src/krls.rs:460:35: replace || with && in KrlsCfg::validate
+crates/rheon-core/src/krls.rs:460:40: replace <= with > in KrlsCfg::validate
+crates/rheon-core/src/krls.rs:484:24: delete ! in KrlsCfg::validate
+crates/rheon-core/src/krls.rs:484:45: replace > with == in KrlsCfg::validate
+crates/rheon-core/src/krls.rs:484:45: replace > with < in KrlsCfg::validate
+crates/rheon-core/src/krls.rs:500:24: delete ! in KrlsCfg::validate
+crates/rheon-core/src/krls.rs:500:45: replace > with == in KrlsCfg::validate
+crates/rheon-core/src/krls.rs:500:45: replace > with < in KrlsCfg::validate
+crates/rheon-core/src/krls.rs:530:26: replace == with != in KrlsCfg::validate
+crates/rheon-core/src/krls.rs:538:24: delete ! in KrlsCfg::validate
+crates/rheon-core/src/krls.rs:538:41: replace && with || in KrlsCfg::validate
