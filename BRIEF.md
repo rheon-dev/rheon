@@ -1,14 +1,14 @@
-# Brief: find and settle surviving mutants, batch E
+# Brief: find and settle surviving mutants, batch AN
 
-This file is the session's instructions, and `survivors-c.diff` its input. Delete both in the branch's last
-commit; they are not for merging.
+This file is the session's instructions, and `survivors-an.txt` its input, with `strip_tests.py` as a tool. Delete all three, and `caught-an.txt`,
+in the branch's last commit; they are not for merging.
 
 `cargo mutants` changes one operator at a time and runs the tests; a change that no test notices is a
 survivor. Each needs a test that fails when the change is made, or a proof that no input can tell the two
-apart. All must be settled before release 2.3.0. CI finds survivors file by file and reaches these files
-last, so this session finds them itself and settles them. A coordinator reviews this branch, merges it, and
-alone runs the full gate and pushes `main`. The branch is cut from `main` of `rheon-dev/rheon`; work on it as
-it is. Two other sessions have other files.
+apart. All must be settled before release 2.3.0. `survivors-an.txt` lists 1084 mutants that NO run has
+tested yet, so most of them will be caught by the tests in place: this session finds the survivors itself, by the steps
+below, then settles them. Measure the first run and choose the size of the next from it, at about 15 minutes a run. A coordinator reviews this branch, merges it, and
+alone runs the full gate and pushes `main`. The earlier batches of this branch are received; keep their tests as they are. Twenty-five other sessions have other files.
 The container may restart at any time and lose what is running or not pushed: work in small parts, push each.
 
 **Model:** the work is done by Sonnet at high effort (a subagent, if the session runs on another model),
@@ -19,28 +19,39 @@ and mutation traps; commits `97206bfc5` and `35fe48c66` for the pattern.
 
 ## The files, in this order
 
-Mutants to test in each: `tobit/gate.rs` 411, `tobit/refit.rs` 212, `tobit.rs` 193, `tobit/fit.rs` 476,
-`rcov/spot.rs` 179, `sarima/est.rs` 376, `hoeffding_tree_regressor/drift.rs` 158,
-`hoeffding_tree_regressor.rs` 169; all under `crates/rheon-core/src/`.
+By top module: `dist_fit` 1051, `multinomial` 33;
+all under `crates/rheon-core/src/`. Take a module at a time, in the list's order. Line numbers are those of `main` at 0ab74ae5b. Other sessions may have settled known survivors in
+these modules: none is in this list. Put your tests in files of your own.
+A sweep on GitHub works towards these files from the other end of the alphabet. If it reaches one of yours, the coordinator
+pushes its results here as `swept-caught.txt` and `swept-missed.txt`: fetch before each run and leave those out of it.
 
-## Finding the survivors of a file
+## Which still survive
 
-1. Install the version CI uses, once: `cargo install --locked cargo-mutants --version 27.1.0`.
-2. Run the file's mutants against its own module's tests, in parts of about 15 minutes, in the background:
+1. Once: `cargo install --locked cargo-mutants --version 27.1.0`.
+2. For each module make a copy of the tree without the unit tests the run never selects, which cuts a build from
+   about 45 s to 10 s: `python3 strip_tests.py /tmp/copy-NAME '^NAME(::|$)'` (its head says how it chooses). The copy's
+   `cargo test -p rheon-core --profile mutants --lib -- NAME::` must pass; its time sets the limit below.
+3. Run the listed mutants there, at most 100 a run, in the background, one `--re` for each line of the list, escaped
+   and anchored (`re.escape` in a short script):
 
    ```
-   cargo mutants --in-diff survivors-c.diff --package rheon-core --file crates/rheon-core/src/tobit/gate.rs \
-     --profile mutants --baseline skip --timeout 120 --shard 0/16 \
-     --output .claude/coord/survivors-c/gate-0 -- --lib tobit
+   cargo mutants --dir /tmp/copy-NAME --package rheon-core --file crates/rheon-core/src/FILE --re '^LINE$' ... \
+     --profile mutants --baseline skip --timeout 120 -j 2 --cargo-arg=--lib --output /tmp/out-NAME -- NAME::
    ```
 
-   Measure the first part and choose the number of shards from it. Run the filtered tests once on the
-   unmutated tree first: they must pass, and take far less than the timeout. Use one job, or two if memory and cores allow.
-3. After each part add its `missed.txt` lines to `survivors-c.txt` at the root of the branch and push, with
-   the parts done, so that a restart repeats nothing. A timeout is not a survivor; list it apart.
-4. A mutant missed by the module's own tests may be caught by another. Before writing a test, make the
-   mutation by hand and run `cargo test -p rheon-core --lib` and the integration tests that use the model
-   (`-- --include-ignored`); several mutants can share one such run only if made one at a time.
+   Two jobs, no more: four run out of memory, and a build killed for memory reads as "unviable". cargo-mutants may add
+   a few "delete field" mutants nobody asked for; pass over them.
+   **A run is worth something only if its tests ran.** Two filters after `--`, or a misspelt one, make cargo test refuse or run
+   nothing, and every mutant then reads as caught or as missed. Run the same command without a mutant first and see the number
+   of tests; afterwards no log of a caught mutant may lack a failing test (`grep -L 'test result: FAILED' .../log/*`).
+4. Move the caught ones to `caught-an.txt` at the root, keep those still missed in `survivors-an.txt`, and push, so that a
+   restart repeats nothing.
+5. A mutant missed by the module's own tests may be caught by another. Before writing a test, make the
+   mutation by hand and run `cargo test -p rheon-core --lib`; several mutants can share one such run only
+   if made one at a time. A test in the module's own file is still worth having, since CI runs those first.
+
+Look at the list before you run it: many mutants of one function that replace its whole return value fall to one test that states the
+value. Write that test first, prove it on a sample, and say how the rest follow.
 
 ## Settling them
 
@@ -48,10 +59,12 @@ Mutants to test in each: `tobit/gate.rs` 411, `tobit/refit.rs` 212, `tobit.rs` 1
    `crate::oracle`, never a copy of the code. Test both sides of every threshold. One test for mutants of one cause.
 2. Prove it: make the mutation by hand, see the test fail, restore the source, see it pass. Never commit a mutated source.
 3. If no input can tell the two apart, after you have tried to find one, add an entry with the reason to
-   `scripts/mutants_equivalent.toml`, in its neighbours' form. A broken fast path with an exact fallback is not
+   `scripts/mutants_equivalent.toml`, in its neighbours' form. A tie, a difference by rounding or below the computation's own
+   error, or a loop made endless goes to `scripts/mutants_tolerated.toml` with its measured size. Correct the counts in
+   `docs/TESTING.md` and run `tests/test_mutants_report.py`. A broken fast path with an exact fallback is not
    equivalent: hold it with a `cfg(test)` counter, as `crates/rheon-core/src/glm/cost_tests.rs` does.
-4. Commit and push after each group of mutants or each hour, whichever is sooner. The message lists the
-   mutants settled and how; mark unfinished work `(wip)`.
+4. Commit and push after each group of mutants and at least every 30 minutes, whichever is sooner. The message lists the
+   mutants settled and how, and the minutes taken; mark unfinished work `(wip)`.
 
 ## Rules
 
