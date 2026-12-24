@@ -397,7 +397,7 @@ crates/rheon-core/src/ewclass.rs:1380:27: replace <= with > in EwClass::shrink_p
 crates/rheon-core/src/ewclass.rs:1404:28: replace match guard n > 0.0 with true in EwClass::shrink_pooled
 crates/rheon-core/src/ewclass.rs:1404:30: replace > with >= in EwClass::shrink_pooled
 crates/rheon-core/src/ewclass.rs:1405:27: replace += with -= in EwClass::shrink_pooled
-crates/rheon-core/src/ewclass.rs:1405:78: replace - with + in EwClass::shrink_pooled
+crates/rheon-core/src/ewclass.rs:1413:78: replace - with + in EwClass::shrink_pooled
 crates/rheon-core/src/ewclass.rs:1419:24: delete ! in EwClass::shrink_pooled
 crates/rheon-core/src/ewclass.rs:1421:34: replace += with *= in EwClass::shrink_pooled
 crates/rheon-core/src/ewclass.rs:1421:34: replace += with -= in EwClass::shrink_pooled
@@ -448,42 +448,42 @@ crates/rheon-core/src/ewclass.rs:1663:38: replace += with -= in EwClass::score
 crates/rheon-core/src/ewclass.rs:1663:38: replace += with *= in EwClass::score
 crates/rheon-core/src/ewclass.rs:1663:43: replace + with - in EwClass::score
 crates/rheon-core/src/ewclass.rs:1663:43: replace + with * in EwClass::score
-crates/rheon-core/src/ewclass.rs:1684:33: replace match guard vs > 0.0 with true in EwClass::score
-crates/rheon-core/src/ewclass.rs:1684:36: replace > with >= in EwClass::score
-crates/rheon-core/src/ewclass.rs:1689:47: replace > with >= in EwClass::score
-crates/rheon-core/src/ewclass.rs:1695:47: replace > with >= in EwClass::score
-crates/rheon-core/src/ewclass.rs:1700:38: replace > with >= in EwClass::score
+crates/rheon-core/src/ewclass.rs:1692:33: replace match guard vs > 0.0 with true in EwClass::score
+crates/rheon-core/src/ewclass.rs:1692:36: replace > with >= in EwClass::score
+crates/rheon-core/src/ewclass.rs:1697:47: replace > with >= in EwClass::score
+crates/rheon-core/src/ewclass.rs:1703:47: replace > with >= in EwClass::score
+crates/rheon-core/src/ewclass.rs:1708:38: replace > with >= in EwClass::score
 crates/rheon-core/src/ewclass.rs:1705:88: replace * with + in EwClass::score
-crates/rheon-core/src/ewclass.rs:1716:40: replace - with / in EwClass::score
-crates/rheon-core/src/ewclass.rs:1716:40: replace - with + in EwClass::score
-crates/rheon-core/src/ewclass.rs:1717:37: replace + with * in EwClass::score
-crates/rheon-core/src/ewclass.rs:1717:37: replace + with - in EwClass::score
-crates/rheon-core/src/ewclass.rs:1718:54: replace * with + in EwClass::score
-crates/rheon-core/src/ewclass.rs:1718:54: replace * with / in EwClass::score
-crates/rheon-core/src/ewclass.rs:1718:67: replace + with * in EwClass::score
-crates/rheon-core/src/ewclass.rs:1718:67: replace + with - in EwClass::score
-crates/rheon-core/src/ewclass.rs:1719:66: replace > with >= in EwClass::score
-crates/rheon-core/src/ewclass.rs:1719:66: replace > with < in EwClass::score
-crates/rheon-core/src/ewclass.rs:1719:66: replace > with == in EwClass::score
-crates/rheon-core/src/ewclass.rs:1730:47: replace + with - in EwClass::score
-crates/rheon-core/src/ewclass.rs:1730:47: replace + with * in EwClass::score
-crates/rheon-core/src/ewclass.rs:1732:37: replace += with *= in EwClass::score
-crates/rheon-core/src/ewclass.rs:1732:37: replace += with -= in EwClass::score
-crates/rheon-core/src/ewclass.rs:1733:31: replace += with -= in EwClass::score
-crates/rheon-core/src/ewclass.rs:1733:31: replace += with *= in EwClass::score
-crates/rheon-core/src/ewclass.rs:1733:36: replace * with + in EwClass::score
-crates/rheon-core/src/ewclass.rs:1733:36: replace * with / in EwClass::score
-crates/rheon-core/src/ewclass.rs:1733:40: replace / with % in EwClass::score
-crates/rheon-core/src/ewclass.rs:1733:40: replace / with * in EwClass::score
-crates/rheon-core/src/ewclass.rs:1735:47: replace - with + in EwClass::score
-crates/rheon-core/src/ewclass.rs:1735:47: replace - with / in EwClass::score
-crates/rheon-core/src/ewclass.rs:1735:53: replace * with / in EwClass::score
-crates/rheon-core/src/ewclass.rs:1735:53: replace * with + in EwClass::score
-crates/rheon-core/src/ewclass.rs:1735:63: replace - with / in EwClass::score
-crates/rheon-core/src/ewclass.rs:1735:63: replace - with + in EwClass::score
-crates/rheon-core/src/ewclass.rs:1735:69: replace * with / in EwClass::score
-crates/rheon-core/src/ewclass.rs:1735:69: replace * with + in EwClass::score
-crates/rheon-core/src/ewclass.rs:1748:51: replace + with * in EwClass::score
+crates/rheon-core/src/ewclass.rs:1724:40: replace - with / in EwClass::score
+crates/rheon-core/src/ewclass.rs:1724:40: replace - with + in EwClass::score
+crates/rheon-core/src/ewclass.rs:1725:37: replace + with * in EwClass::score
+crates/rheon-core/src/ewclass.rs:1725:37: replace + with - in EwClass::score
+crates/rheon-core/src/ewclass.rs:1726:54: replace * with + in EwClass::score
+crates/rheon-core/src/ewclass.rs:1726:54: replace * with / in EwClass::score
+crates/rheon-core/src/ewclass.rs:1726:67: replace + with * in EwClass::score
+crates/rheon-core/src/ewclass.rs:1726:67: replace + with - in EwClass::score
+crates/rheon-core/src/ewclass.rs:1727:66: replace > with >= in EwClass::score
+crates/rheon-core/src/ewclass.rs:1727:66: replace > with < in EwClass::score
+crates/rheon-core/src/ewclass.rs:1727:66: replace > with == in EwClass::score
+crates/rheon-core/src/ewclass.rs:1740:47: replace + with - in EwClass::score
+crates/rheon-core/src/ewclass.rs:1740:47: replace + with * in EwClass::score
+crates/rheon-core/src/ewclass.rs:1742:37: replace += with *= in EwClass::score
+crates/rheon-core/src/ewclass.rs:1742:37: replace += with -= in EwClass::score
+crates/rheon-core/src/ewclass.rs:1743:31: replace += with -= in EwClass::score
+crates/rheon-core/src/ewclass.rs:1743:31: replace += with *= in EwClass::score
+crates/rheon-core/src/ewclass.rs:1743:36: replace * with + in EwClass::score
+crates/rheon-core/src/ewclass.rs:1743:36: replace * with / in EwClass::score
+crates/rheon-core/src/ewclass.rs:1743:40: replace / with % in EwClass::score
+crates/rheon-core/src/ewclass.rs:1743:40: replace / with * in EwClass::score
+crates/rheon-core/src/ewclass.rs:1745:47: replace - with + in EwClass::score
+crates/rheon-core/src/ewclass.rs:1745:47: replace - with / in EwClass::score
+crates/rheon-core/src/ewclass.rs:1745:53: replace * with / in EwClass::score
+crates/rheon-core/src/ewclass.rs:1745:53: replace * with + in EwClass::score
+crates/rheon-core/src/ewclass.rs:1745:63: replace - with / in EwClass::score
+crates/rheon-core/src/ewclass.rs:1745:63: replace - with + in EwClass::score
+crates/rheon-core/src/ewclass.rs:1745:69: replace * with / in EwClass::score
+crates/rheon-core/src/ewclass.rs:1745:69: replace * with + in EwClass::score
+crates/rheon-core/src/ewclass.rs:1758:51: replace + with * in EwClass::score
 crates/rheon-core/src/ewclass.rs:1749:31: replace + with * in EwClass::score
 crates/rheon-core/src/ewclass.rs:1758:51: replace + with - in EwClass::score
 crates/rheon-core/src/ewclass.rs:1761:92: replace + with - in EwClass::score
@@ -532,9 +532,9 @@ crates/rheon-core/src/ewclass.rs:1892:64: replace || with && in <impl OnlineMode
 crates/rheon-core/src/ewclass.rs:1892:67: delete ! in <impl OnlineModel for EwClass>::target_n_eff_into
 crates/rheon-core/src/ewclass.rs:1914:9: replace <impl OnlineModel for EwClass>::window_bytes -> u64 with 0
 crates/rheon-core/src/ewclass.rs:1914:9: replace <impl OnlineModel for EwClass>::window_bytes -> u64 with 1
-crates/rheon-core/src/ewclass.rs:1963:27: replace && with || in <impl OnlineModel for EwClass>::step_row_into
-crates/rheon-core/src/ewclass.rs:1963:37: replace > with >= in <impl OnlineModel for EwClass>::step_row_into
-crates/rheon-core/src/ewclass.rs:1963:43: replace && with || in <impl OnlineModel for EwClass>::step_row_into
+crates/rheon-core/src/ewclass.rs:1975:27: replace && with || in <impl OnlineModel for EwClass>::step_row_into
+crates/rheon-core/src/ewclass.rs:1975:37: replace > with >= in <impl OnlineModel for EwClass>::step_row_into
+crates/rheon-core/src/ewclass.rs:1975:43: replace && with || in <impl OnlineModel for EwClass>::step_row_into
 crates/rheon-core/src/ewclass.rs:1982:25: replace match guard label.is_some() && nb.transforms() with true in <impl OnlineModel for EwClass>::step_row_into
 crates/rheon-core/src/ewclass.rs:1982:41: replace && with || in <impl OnlineModel for EwClass>::step_row_into
 crates/rheon-core/src/ewclass.rs:2008:32: replace / with % in <impl OnlineModel for EwClass>::step_row_into
