@@ -28,16 +28,6 @@ crates/rheon-core/src/tdigest_model.rs:294:11: replace += with *= in rows_to_ide
 crates/rheon-core/src/tdigest_model.rs:296:13: replace > with >= in rows_to_identify
 crates/rheon-core/src/tdigest_model.rs:297:11: replace -= with += in rows_to_identify
 crates/rheon-core/src/tdigest_model.rs:297:11: replace -= with /= in rows_to_identify
-crates/rheon-core/src/tdigest_model.rs:465:9: replace <impl OnlineModel for TDigestModel>::own_reason -> crate::Reason with Default::default()
-crates/rheon-core/src/tdigest_model.rs:547:9: replace <impl OnlineModel for TDigestModel>::n_targets -> usize with 0
-crates/rheon-core/src/tdigest_model.rs:547:9: replace <impl OnlineModel for TDigestModel>::n_targets -> usize with 1
-crates/rheon-core/src/tdigest_model.rs:552:9: replace <impl OnlineModel for TDigestModel>::n_features -> usize with 1
-crates/rheon-core/src/tdigest_model.rs:556:9: replace <impl OnlineModel for TDigestModel>::n_outputs -> usize with 0
-crates/rheon-core/src/tdigest_model.rs:556:9: replace <impl OnlineModel for TDigestModel>::n_outputs -> usize with 1
-crates/rheon-core/src/tdigest_model.rs:556:28: replace * with / in <impl OnlineModel for TDigestModel>::n_outputs
-crates/rheon-core/src/tdigest_model.rs:556:28: replace * with + in <impl OnlineModel for TDigestModel>::n_outputs
-crates/rheon-core/src/tdigest_model.rs:556:32: replace * with / in <impl OnlineModel for TDigestModel>::n_outputs
-crates/rheon-core/src/tdigest_model.rs:556:32: replace * with + in <impl OnlineModel for TDigestModel>::n_outputs
 crates/rheon-core/src/stl.rs:132:5: replace odd_at_least_3 -> Result<(), String> with Ok(())
 crates/rheon-core/src/stl.rs:132:10: replace < with <= in odd_at_least_3
 crates/rheon-core/src/stl.rs:132:10: replace < with > in odd_at_least_3
