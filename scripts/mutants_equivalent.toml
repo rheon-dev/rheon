@@ -4893,3 +4893,21 @@ mutation = "replace * with /"
 line_has = "} else if (held && old.w.abs() >= f64::MAX * f64::EPSILON)"
 why = """as above: `held` is false for every window a stream of rows makes, \
 so what stands beside it is never read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/realized/series.rs"
+function = "Series::read"
+mutation = "replace > with >="
+line_has = "let z = if rv > 0.0 && bv > 0.0 && bv < f64::INFINITY {"
+columns = [23]
+why = """they part only at `rv = 0` with `bv > 0`, where `1 − bv/0` is \
+`−inf`, so `z` is not finite and is read as `NaN`, what the guard gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/realized/series.rs"
+function = "Series::read"
+mutation = "replace < with <="
+line_has = "let z = if rv > 0.0 && bv > 0.0 && bv < f64::INFINITY {"
+why = """they part only at `bv = inf` (`π/2` times a sum near the largest \
+double), where `rv`, a sum held at that double, is finite: `1 − inf/rv` is \
+`−inf`, so `z` is not finite and is read as `NaN`, what the guard gives"""

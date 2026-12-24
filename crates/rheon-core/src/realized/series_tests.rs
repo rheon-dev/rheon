@@ -378,3 +378,70 @@ fn the_sums_of_squared_weights_forget_the_old_weights_entirely() {
         );
     }
 }
+
+/// A sum is summed again only where taking a term back loses it: not as
+/// ordinary returns leave, and as returns of 1e20 and 1e10 leave three small
+/// ones, whose squares then sum to exactly `0.25 + 0.0625 + 0.015625`.
+#[test]
+fn a_window_sum_is_summed_again_only_where_the_term_leaving_outweighs_the_rest() {
+    let rebuilds = || REBUILDS.with(std::cell::Cell::get);
+    // Eight returns, so that every sum keeps terms after two have left.
+    let eight: Vec<(f64, f64)> = (1..=8).map(|i| (f64::from(i), 1.0)).collect();
+    let mut s = windowed(&eight);
+    let start = rebuilds();
+    s.drop_front(0);
+    s.drop_front(1);
+    assert_eq!(rebuilds(), start, "ordinary terms");
+    let mut s = windowed(&[
+        (1e20, 1.0),
+        (1e10, 1.0),
+        (0.5, 1.0),
+        (0.25, 1.0),
+        (0.125, 1.0),
+    ]);
+    s.drop_front(0);
+    s.drop_front(1);
+    assert!(rebuilds() > start);
+    assert_eq!(s.sum(RV), 0.25 + 0.0625 + 0.015625);
+}
+
+/// A restored series whose window returns are out of order, held twice, of
+/// no row the window holds or with more than two products is refused.
+#[test]
+fn a_window_of_returns_of_the_wrong_shape_is_refused_each_way_alone() {
+    let rows: VecDeque<Held> = (0..4)
+        .map(|seq| Held {
+            seq,
+            w: 1.0,
+            stamp: None,
+        })
+        .collect();
+    let good = windowed(&[(0.1, 1.0), (0.2, 1.0), (0.3, 1.0), (0.4, 1.0)]);
+    assert!(good.has_shape(None, Some(&rows)));
+    let wrong = |edit: &dyn Fn(&mut Series)| {
+        let mut s = good.clone();
+        edit(&mut s);
+        !s.has_shape(None, Some(&rows))
+    };
+    assert!(wrong(&|s| s.held.swap(1, 2)), "out of order");
+    assert!(wrong(&|s| s.held[2].seq = s.held[1].seq), "a row twice");
+    assert!(wrong(&|s| s.held[3].seq = 9), "a row the window lacks");
+    assert!(wrong(&|s| s.held[1].links = 3), "three products");
+}
+
+/// A bipower sum whose products' weight has decayed to nothing, the sum of
+/// returns near the bound having outlived it, is read without the
+/// weight-ratio factor, finite.
+#[test]
+fn a_bipower_sum_that_outlives_its_weight_is_read_without_the_ratio() {
+    let mut s = Series::new(None);
+    s.learn(1e100, 1.0, None, None);
+    s.learn(1e100, 1.0, None, None);
+    s.decay(libm::scalbn(1.0, -1000));
+    s.decay(libm::scalbn(1.0, -75));
+    assert_eq!(s.sum(PW), 0.0);
+    assert!(s.sum(BV) > 0.0);
+    let mut out = Vec::new();
+    s.read(None, 0.0, s.weight(), 0.99, true, &mut out);
+    assert_eq!(out[1], BV_SCALE * s.sum(BV));
+}

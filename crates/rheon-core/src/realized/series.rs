@@ -417,6 +417,8 @@ impl Series {
     /// from each it holds, a product from each whose return before it is
     /// held too, a triple from each whose two returns before it are.
     fn rebuild(&mut self, k: usize) {
+        #[cfg(test)]
+        REBUILDS.with(|c| c.set(c.get() + 1));
         let (mut hi, mut lo) = (0.0, 0.0);
         for (i, e) in self.held.iter().enumerate() {
             let x = match k {
@@ -549,10 +551,12 @@ impl Series {
     }
 }
 
-// How often this thread has summed Lee and Mykland's window again.
+// How often this thread has summed Lee and Mykland's window again, and how
+// often a window's sum.
 #[cfg(test)]
 thread_local! {
     static RESUMS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static REBUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]
