@@ -1670,3 +1670,40 @@ crates/rheon-core/src/isotonic.rs:1143:20: delete ! in <impl OnlineModel for Iso
 crates/rheon-core/src/isotonic.rs:1160:9: replace <impl OnlineModel for Isotonic>::n_targets -> usize with 0
 crates/rheon-core/src/isotonic.rs:1160:9: replace <impl OnlineModel for Isotonic>::n_targets -> usize with 1
 crates/rheon-core/src/isotonic.rs:1165:9: replace <impl OnlineModel for Isotonic>::n_features -> usize with 0
+crates/rheon-core/src/isotonic/fit.rs:20:5: replace pava with ()
+crates/rheon-core/src/isotonic/fit.rs:21:10: replace == with != in pava
+crates/rheon-core/src/isotonic/fit.rs:25:10: replace > with == in pava
+crates/rheon-core/src/isotonic/fit.rs:25:10: replace > with < in pava
+crates/rheon-core/src/isotonic/fit.rs:32:13: replace < with == in pava
+crates/rheon-core/src/isotonic/fit.rs:32:13: replace < with > in pava
+crates/rheon-core/src/isotonic/fit.rs:32:13: replace < with <= in pava
+crates/rheon-core/src/isotonic/fit.rs:33:11: replace += with -= in pava
+crates/rheon-core/src/isotonic/fit.rs:33:11: replace += with *= in pava
+crates/rheon-core/src/isotonic/fit.rs:36:20: replace >= with < in pava
+crates/rheon-core/src/isotonic/fit.rs:37:15: replace -= with += in pava
+crates/rheon-core/src/isotonic/fit.rs:37:15: replace -= with /= in pava
+crates/rheon-core/src/isotonic/fit.rs:38:44: replace + with - in pava
+crates/rheon-core/src/isotonic/fit.rs:38:44: replace + with * in pava
+crates/rheon-core/src/isotonic/fit.rs:38:34: replace * with + in pava
+crates/rheon-core/src/isotonic/fit.rs:38:34: replace * with / in pava
+crates/rheon-core/src/isotonic/fit.rs:38:49: replace * with + in pava
+crates/rheon-core/src/isotonic/fit.rs:38:49: replace * with / in pava
+crates/rheon-core/src/isotonic/fit.rs:39:16: replace += with -= in pava
+crates/rheon-core/src/isotonic/fit.rs:39:16: replace += with *= in pava
+crates/rheon-core/src/isotonic/fit.rs:40:21: replace / with % in pava
+crates/rheon-core/src/isotonic/fit.rs:40:21: replace / with * in pava
+crates/rheon-core/src/isotonic/fit.rs:41:29: replace && with || in pava
+crates/rheon-core/src/isotonic/fit.rs:41:21: replace < with == in pava
+crates/rheon-core/src/isotonic/fit.rs:41:21: replace < with <= in pava
+crates/rheon-core/src/isotonic/fit.rs:41:25: replace - with + in pava
+crates/rheon-core/src/isotonic/fit.rs:41:25: replace - with / in pava
+crates/rheon-core/src/isotonic/fit.rs:41:35: replace >= with < in pava
+crates/rheon-core/src/isotonic/fit.rs:41:42: replace + with - in pava
+crates/rheon-core/src/isotonic/fit.rs:41:42: replace + with * in pava
+crates/rheon-core/src/isotonic/fit.rs:42:19: replace += with -= in pava
+crates/rheon-core/src/isotonic/fit.rs:43:20: replace += with -= in pava
+crates/rheon-core/src/isotonic/fit.rs:43:20: replace += with *= in pava
+crates/rheon-core/src/isotonic/fit.rs:43:28: replace * with + in pava
+crates/rheon-core/src/isotonic/fit.rs:43:28: replace * with / in pava
+crates/rheon-core/src/isotonic/fit.rs:44:20: replace += with -= in pava
+crates/rheon-core/src/isotonic/fit.rs:41:21: replace < with > in pava

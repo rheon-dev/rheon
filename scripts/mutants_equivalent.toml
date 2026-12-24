@@ -6167,3 +6167,10 @@ function = "Isotonic::has_shape"
 mutation = "replace - with /"
 line_has = "(1..n).all(|i| (t.x[i - 1], t.v[i - 1]) <= (t.x[i], t.v[i]))"
 why = """a windowed state's rows are also held to the ring's rows sorted by `(x, y)`, to the bit, which refuses whatever order this clause would"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/isotonic/fit.rs"
+function = "pava"
+mutation = "replace > with >="
+line_has = "if n > 1 {"
+why = "`n` of 0 has returned, and at `n` of 1 the write to `r[1]` is in bounds (`r` holds `n + 1`) and never read: the backward fill reads `r[0]` alone"

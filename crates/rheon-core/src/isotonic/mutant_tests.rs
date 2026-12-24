@@ -588,3 +588,121 @@ fn the_smallest_normal_weight_is_a_row() {
     m.step(&[1.0], &[Some(1.0)], 1.0, f64::MIN_POSITIVE);
     assert_eq!(m.held(0), 1);
 }
+
+fn lcg(s: &mut u64) -> u64 {
+    *s = s
+        .wrapping_mul(6364136223846793005)
+        .wrapping_add(1442695040888963407);
+    *s >> 33
+}
+
+/// The isotonic fit by its min-max formula (Barlow et al. 1972):
+/// `f_i = max_{s <= i} min_{t >= i} mean_w(y[s..=t])`.
+fn min_max(y: &[f64], w: &[f64]) -> Vec<f64> {
+    let mean = |s: usize, t: usize| {
+        let num: f64 = (s..=t).map(|k| w[k] * y[k]).sum();
+        num / (s..=t).map(|k| w[k]).sum::<f64>()
+    };
+    let n = y.len();
+    (0..n)
+        .map(|i| {
+            (0..=i)
+                .map(|s| (i..n).map(|t| mean(s, t)).fold(f64::INFINITY, f64::min))
+                .fold(f64::NEG_INFINITY, f64::max)
+        })
+        .collect()
+}
+
+/// Pool-adjacent-violators over weighted values is the min-max fit, both
+/// directions and under either clip, on runs with ties and long violations.
+#[test]
+fn the_pooled_fit_is_the_min_max_formula() {
+    let mut s = 11u64;
+    for n in [1usize, 2, 3, 5, 9, 14, 23] {
+        for round in 0..60u64 {
+            let levels = 1 + round % 7;
+            let y: Vec<f64> = (0..n)
+                .map(|_| (lcg(&mut s) % levels) as f64 - 2.0)
+                .collect();
+            let w: Vec<f64> = (0..n).map(|_| 1.0 + (lcg(&mut s) % 4) as f64).collect();
+            let (lo, hi) = match round % 3 {
+                0 => (f64::NEG_INFINITY, f64::INFINITY),
+                1 => (-0.5, f64::INFINITY),
+                _ => (f64::NEG_INFINITY, 0.5),
+            };
+            for increasing in [true, false] {
+                let mut fit = y.clone();
+                let mut wf = w.clone();
+                super::fit::isotonic(&mut fit, &mut wf, &mut Vec::new(), increasing, lo, hi);
+                let want: Vec<f64> = if increasing {
+                    min_max(&y, &w)
+                } else {
+                    let back: Vec<f64> = y.iter().rev().copied().collect();
+                    let wb: Vec<f64> = w.iter().rev().copied().collect();
+                    min_max(&back, &wb).into_iter().rev().collect()
+                };
+                for (i, (g, e)) in fit.iter().zip(&want).enumerate() {
+                    let e = e.max(lo).min(hi);
+                    assert!(
+                        (g - e).abs() < 1e-12,
+                        "n {n} round {round} {increasing} at {i}: {g} {e} for {y:?} {w:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Rows of one `x` pool to their weighted mean and total weight, rows of no
+/// weight left out.
+#[test]
+fn rows_of_one_x_pool_to_their_weighted_mean() {
+    let x = [1.0, 1.0, 1.0, 2.0, 3.0, 3.0, 4.0];
+    let y = [1.0, 5.0, 100.0, 7.0, 2.0, 4.0, 9.0];
+    let w = [1.0, 3.0, 0.0, 2.0, 1.0, 1.0, -1.0];
+    let (mut ux, mut uy, mut uw) = (vec![], vec![], vec![]);
+    super::fit::pool_rows(&x, &y, &w, &mut ux, &mut uy, &mut uw);
+    assert_eq!(ux, vec![1.0, 2.0, 3.0]);
+    assert_eq!(uy, vec![4.0, 7.0, 3.0]);
+    assert_eq!(uw, vec![4.0, 2.0, 2.0]);
+}
+
+/// `pava` sums a violating run forward before pooling backward, so its blocks
+/// carry scipy's bits: the expected values are
+/// `scipy.optimize.isotonic_regression(y, weights=w).x` (scipy 1.18.1).
+/// Pooling one row at a time gives the neighbouring double on each.
+#[test]
+fn the_pooled_fit_is_scipys_to_the_bit() {
+    let cases: [(&[f64], &[f64], &[f64]); 3] = [
+        (&[0.7, 0.1, 0.1], &[2.0, 3.0, 3.0], &[0.25; 3]),
+        (
+            &[0.7, 0.7, 0.7, 0.7],
+            &[2.0, 3.0, 1.0, 1.0],
+            &[
+                0.6999999999999998,
+                0.6999999999999998,
+                0.6999999999999998,
+                0.7,
+            ],
+        ),
+        (
+            &[0.7, 0.8, 0.3, 0.1, 0.5],
+            &[1.0, 1.0, 3.0, 2.0, 1.0],
+            &[
+                0.3714285714285714,
+                0.3714285714285714,
+                0.3714285714285714,
+                0.3714285714285714,
+                0.5,
+            ],
+        ),
+    ];
+    for (y, w, want) in cases {
+        let mut fit = y.to_vec();
+        let mut wf = w.to_vec();
+        let mut r = vec![0; y.len() + 1];
+        super::fit::pava(&mut fit, &mut wf, &mut r);
+        let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+        assert_eq!(bits(&fit), bits(want), "{y:?} {w:?}: {fit:?}");
+    }
+}
