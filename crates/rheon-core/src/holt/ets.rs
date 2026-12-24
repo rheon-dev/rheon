@@ -10,7 +10,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{HOLT_MAX_STATE_BYTES, Holt, HoltCfg, HoltSeason, HoltStart, on_clock};
+use super::{HOLT_MAX_STATE_BYTES, Holt, HoltCfg, HoltSeason, HoltStart, gathered_over};
 use crate::ClockValue;
 
 /// The buckets the heuristic start holds for a target, until it has the
@@ -174,30 +174,31 @@ fn cadence_gain(lam: f64, w: f64, held: f64) -> (f64, f64) {
 }
 
 /// The trend's gain under a fixed form, and it a clock unit, for a slope
-/// measured over a step of `s`: a weighted mean's as [`cadence_gain`] is, with
-/// the slope weighed by the clock it was measured over, `h = w·s/(λ·V + w·s)`,
-/// and the weight then held. The weight starts saturated at the first learned
-/// step, `s/(1 − λ)`, which is about `half-life/ln 2` whatever that step is; a
-/// first step of no clock sets none, and moves no trend. The gain a clock unit,
-/// `w/(λ·V + w·s)`, is what the level's move is multiplied by: it stays in
-/// range where the slope, a move over a step as small as `1e-300`, does not.
-fn slope_gain(lam: f64, w: f64, s: f64, held: f64) -> (f64, f64, f64) {
+/// measured over a step of `s`: `h = s/(λ·V + s)`, `V` the clock the trend's
+/// slopes were measured over, decayed, and the clock then held. No weight is
+/// in it: a row's is in how far it moved the level. The clock starts
+/// saturated at the first learned step, `s/(1 − λ)`, which is about
+/// `half-life/ln 2` whatever that step is, so steps of one size read `1 − λ`
+/// to the bit; a first step of no clock sets none, and moves no trend. The
+/// gain a clock unit, `1/(λ·V + s)`, is what the level's move is multiplied
+/// by: it stays in range where the slope, a move over a step as small as
+/// `1e-300`, does not.
+fn slope_gain(lam: f64, s: f64, held: f64) -> (f64, f64, f64) {
     if held.is_nan() && lam >= 1.0 {
         return (0.0, 0.0, held);
     }
     let sat = s / (1.0 - lam);
     let held = if held.is_nan() { sat } else { held };
-    if w == 1.0 && held.to_bits() == sat.to_bits() {
-        let h = fixed_gain(lam, w);
+    if held.to_bits() == sat.to_bits() {
+        let h = 1.0 - lam;
         return (h, h / s, held);
     }
-    let next = lam * held + w * s;
-    if !next.is_finite() || next <= 0.0 {
-        // Nothing is learned from a weight past the doubles, and the weight
-        // held stays one.
+    let next = lam * held + s;
+    if !next.is_finite() {
+        // A step past the doubles teaches nothing, and the clock held stays.
         return (0.0, 0.0, held);
     }
-    (w * s / next, w / next, next)
+    (s / next, 1.0 / next, next)
 }
 
 /// The values the heuristic start reads for a season of `m`: statsmodels'
@@ -851,11 +852,11 @@ impl Holt {
                 // Below 0 it is a weight a release before counted by rows,
                 // saturated as every fixed form's is.
                 let held = if held < 0.0 {
-                    on_clock(-held, w, s, f64::INFINITY, self.cfg.trend_half_life)
+                    gathered_over(f64::INFINITY, s, self.cfg.trend_half_life)
                 } else {
                     held
                 };
-                let (h, a_unit, gw_b) = slope_gain(lam_b, w, s, held);
+                let (h, a_unit, gw_b) = slope_gain(lam_b, s, held);
                 self.gain_w[j][1] = gw_b;
                 if s > 0.0 {
                     self.w_trend[j] = lam_b * self.w_trend[j] + w;

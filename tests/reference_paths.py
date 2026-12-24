@@ -1893,7 +1893,7 @@ def holt_ref(
 
         pred = l + b * s
         g_t  = w / (lam_l * W + w)                 W' = lam_l * W + w
-        h_t  = w * g / (lam_b * V + w * s)         V' = lam_b * V + w * s
+        h_t  = g / (lam_b * V + s)                 V' = lam_b * V + s
         g_f  = w * (1 / S0 + a**2 / Q)             h_f = w * a / Q
         l'   = pred + max(g_f, g_t) * e            b' = b + max(h_f, h_t) * e
 
@@ -1961,9 +1961,9 @@ def holt_ref(
                 g = max(g_f, g_t)
                 W[j] = ll * W[j] + w[i]
                 h = h_f
-                V[j] = lam(s, th) * V[j] + w[i] * s
+                V[j] = lam(s, th) * V[j] + s
                 if V[j] > 0.0 and not np.isinf(th):
-                    h = max(h_f, w[i] * g / V[j])
+                    h = max(h_f, g / V[j])
                 level[j] = p + g * e
                 trend[j] += h * e
             seen[j] += 1

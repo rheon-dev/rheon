@@ -227,8 +227,7 @@ fn starts(half_life: f64) -> [(&'static str, HoltCfg); 4] {
 }
 
 /// A row at the last row's clock, or a step after it however short, moves the
-/// trend by the level's move at its weight over the clock gathered, `w·(l' −
-/// l)/V`, under every start: the same at a step of 0, at the shortest double,
+/// trend by the level's move over the clock gathered, `(l' − l)/V`, under every start: the same at a step of 0, at the shortest double,
 /// on each side of `2⁻¹⁰²⁴`, whose reciprocal is the first not to be finite,
 /// and at `1e-300`, where the slope over the step alone would be past `1e300`.
 /// The clock gathered does not move by more than the step.
@@ -251,10 +250,10 @@ fn a_row_at_the_last_ones_clock_or_a_moment_after_moves_the_trend_the_same() {
             for w in [0.5, 3.0] {
                 let mut m = m.clone();
                 m.step(&[], &[Some(500.0)], s, w);
-                let want = unit * w * (m.level()[0] - level) / clock;
+                let want = unit * (m.level()[0] - level) / clock;
                 let got = m.trend()[0] - trend;
                 assert!(
-                    want > 0.5 && (got - want).abs() < 1e-12 * want,
+                    want > 0.1 && (got - want).abs() < 1e-12 * want,
                     "{what}, step {s:e}, weight {w}: moved {got} against {want}"
                 );
                 assert!((gathered(&m) - clock).abs() <= 1e-15 * clock, "{what}");
@@ -422,73 +421,70 @@ fn a_row_not_learned_from_lengthens_the_step_the_next_slope_is_weighed_by() {
     }
 }
 
-/// The trend's weight past the doubles at either end leaves the trend a
-/// number and the fit able to learn: a weight and a step whose product is
-/// past the largest, and one below the smallest before any other is
-/// gathered, where the slope itself is in range and is taken.
+/// A clock past the doubles, or a first step whose reciprocal is, leaves the
+/// trend a number and the fit able to learn: a step that would take the
+/// clock gathered past the largest double is not kept in it, and the first
+/// slope over a step below `2⁻¹⁰²⁴` is not taken while one just above is.
 #[test]
-fn a_slopes_weight_out_of_range_leaves_the_trend_finite() {
-    let mut m = Holt::new(warm(1e250)).unwrap();
-    m.step(&[], &[Some(0.0)], 0.0, 1e100);
-    m.step(&[], &[Some(1e90)], 1e220, 1e100);
-    assert_eq!(m.w_trend[0], 0.0, "no weight past the doubles is kept");
-    let slope = m.level()[0] / 1e220;
-    assert!(slope > 1e-131, "{slope:e}");
-    assert!(
-        (m.trend()[0] / slope - 1.0).abs() < 1e-12,
-        "{:?}",
-        m.trend()
-    );
-
-    // The textbook gains alone, whose first slope this is.
-    let mut m = Holt::new(warm(10.0)).unwrap();
+fn a_clock_out_of_range_leaves_the_trend_finite() {
+    let mut m = Holt::new(warm(f64::INFINITY)).unwrap();
     m.fit_weight.clear();
     m.fit_age.clear();
     m.fit_spread.clear();
-    m.step(&[], &[Some(0.0)], 0.0, 1e-300);
-    m.step(&[], &[Some(1e-20)], 1e-20, 1e-300);
-    let slope = m.level()[0] / 1e-20;
-    assert!(slope > 0.4, "{slope:e}");
-    assert!(
-        (m.trend()[0] / slope - 1.0).abs() < 1e-12,
-        "{:?}",
-        m.trend()
-    );
-    for i in 0..200 {
-        m.step(&[], &[Some(3.0 * f64::from(i))], 1.0, 1.0);
-    }
-    assert!((m.trend()[0] - 3.0).abs() < 0.01, "{:?}", m.trend());
+    let big = 0.6 * f64::MAX;
+    m.step(&[], &[Some(0.0)], 0.0, 1.0);
+    m.step(&[], &[Some(1.0)], big, 1.0);
+    assert_eq!(m.w_trend[0], big);
+    m.step(&[], &[Some(2.0)], big, 1.0);
+    assert_eq!(m.w_trend[0], big, "no clock past the doubles is kept");
+    assert!(m.trend()[0].is_finite() && m.level()[0].is_finite());
 
-    // A fixed form keeps the weight it held.
-    let [_, _, known] = fixed(1e250);
+    let edge = f64::MIN_POSITIVE / 4.0;
+    for (s, taken) in [(edge, false), (f64::from_bits(edge.to_bits() + 1), true)] {
+        let mut m = Holt::new(warm(10.0)).unwrap();
+        m.fit_weight.clear();
+        m.fit_age.clear();
+        m.fit_spread.clear();
+        m.step(&[], &[Some(0.0)], 0.0, 1.0);
+        m.step(&[], &[Some(6.0 * edge)], s, 1.0);
+        assert_eq!(m.trend()[0] > 0.0, taken, "{s:e}: {:?}", m.trend());
+        assert!(m.trend()[0].is_finite());
+        for i in 0..200 {
+            m.step(&[], &[Some(3.0 * f64::from(i))], 1.0, 1.0);
+        }
+        assert!((m.trend()[0] - 3.0).abs() < 0.01, "{:?}", m.trend());
+    }
+
+    // A fixed form keeps the clock it held.
+    let [_, _, known] = fixed(f64::MAX);
     let mut m = Holt::new(known).unwrap();
-    m.step(&[], &[Some(1.0)], 1.0, 1.0);
-    m.gain_w[0][1] = 5.0;
-    let before = m.trend()[0];
-    m.step(&[], &[Some(2.0)], 1e220, 1e100);
-    assert_eq!((m.gain_w[0][1], m.trend()[0]), (5.0, before));
+    m.gain_w[0][1] = big;
+    m.step(&[], &[Some(2.0)], big, 1.0);
+    assert_eq!((m.gain_w[0][1], m.trend()[0]), (big, 0.0));
 }
 
 /// What release 2.2.0 (schema 75) would have saved of a model on rows at one
 /// step `s`: the same numbers, but for the weight the trend's gain reads,
-/// which it counted by rows, so `1/s` of what is kept now.
-fn as_saved_by_rows(m: &Holt, s: f64) -> State {
+/// which it counted by rows: `w/s` of what is kept now on rows of weight `w`.
+fn as_saved_by_rows(m: &Holt, s: f64, w: f64) -> State {
     let mut old = m.clone();
     if old.cfg.fixed() {
-        old.gain_w[0][1] /= s;
+        old.gain_w[0][1] *= w / s;
     } else {
-        old.w_trend[0] /= s;
+        old.w_trend[0] *= w / s;
     }
     let mut state = old.state();
     state.schema_version = 75;
     state
 }
 
-/// On an even clock at one weight a state whose trend weight was counted by
-/// rows goes on as the model that never stopped, to rounding, whatever the
-/// clock's unit, the weight, and how long it had run: in its first rows,
-/// under a half-life or none, and under each fixed start. Saved again before
-/// it has learned a row, or after one, it loads as itself.
+/// On an even clock a state whose trend weight was counted by rows goes on
+/// as the model that never stopped, to rounding, whatever the clock's unit,
+/// the weight, and how long it had run: in its first rows, under a half-life
+/// or none, and under each fixed start; and at uneven weights (`w` 0 here)
+/// once the clock before its first rows is forgotten, the next row's weight
+/// read for nothing. Saved again before it has learned a row, or after one,
+/// it loads as itself.
 #[test]
 fn a_state_that_counted_slopes_by_rows_goes_on_an_even_clock_as_if_never_stopped() {
     let [damped, heuristic, known] = fixed(1.0);
@@ -505,10 +501,8 @@ fn a_state_that_counted_slopes_by_rows_goes_on_an_even_clock_as_if_never_stopped
             (3600.0, 1.0, 3),
             (3600.0, 2.5, 40),
             (1e-3, 0.5, 700),
+            (1.0, 0.0, 5000),
         ] {
-            // A fixed start's weight is one of unit rows until it is
-            // forgotten, so only unit rows read it as rows of one weight.
-            let w = if base.fixed() { 1.0 } else { w };
             let hl = 20.0 * unit;
             let cfg = HoltCfg {
                 level_half_life: hl * base.level_half_life,
@@ -519,16 +513,17 @@ fn a_state_that_counted_slopes_by_rows_goes_on_an_even_clock_as_if_never_stopped
             let mut r = Draw(11);
             let mut never = Holt::new(cfg).unwrap();
             let mut row = |i: usize| (0.1 * i as f64 + r.normal(), if i == 0 { 0.0 } else { unit });
+            let weight = |i: usize| if w > 0.0 { w } else { [0.01, 3.0, 40.0][i % 3] };
             for i in 0..rows {
                 let (y, d) = row(i);
-                never.step(&[], &[Some(y)], d, w);
+                never.step(&[], &[Some(y)], d, weight(i));
             }
             // A known start stands one clock unit before its first row, so
             // on another unit its weight began at another step.
             if never.cfg.fixed() && unit != 1.0 {
                 continue;
             }
-            let mut loaded = Holt::restore(&as_saved_by_rows(&never, unit)).unwrap();
+            let mut loaded = Holt::restore(&as_saved_by_rows(&never, unit, weight(0))).unwrap();
             let mut again = Holt::restore(&loaded.state()).unwrap();
             assert_eq!(
                 format!("{loaded:?}"),
@@ -537,11 +532,11 @@ fn a_state_that_counted_slopes_by_rows_goes_on_an_even_clock_as_if_never_stopped
             );
             for i in rows..rows + 200 {
                 let (y, d) = row(i);
-                let want = never.step(&[], &[Some(y)], d, w).pred[0];
-                let got = loaded.step(&[], &[Some(y)], d, w).pred[0];
+                let want = never.step(&[], &[Some(y)], d, weight(i)).pred[0];
+                let got = loaded.step(&[], &[Some(y)], d, weight(i)).pred[0];
                 assert_eq!(
                     got.to_bits(),
-                    again.step(&[], &[Some(y)], d, w).pred[0].to_bits()
+                    again.step(&[], &[Some(y)], d, weight(i)).pred[0].to_bits()
                 );
                 assert!(
                     got == want || got.is_nan() && want.is_nan() || (got - want).abs() < 1e-11,
@@ -587,26 +582,87 @@ fn a_state_that_counted_slopes_by_rows_is_read_near_its_clock_on_arrivals() {
     }
 }
 
-/// The weight put on the clock, on each side of what it turns on: a row
-/// lighter than all before it, one that outweighs them, one so much lighter
-/// that its share is below a double's resolution, and no half-life with and
-/// without the clock the fit has seen.
+/// The clock a history of even steps gathers, against its slopes summed one
+/// by one, and its limit at a step of 0, met from just above and below the
+/// smallest normal double the closed form is read at.
 #[test]
-fn a_weight_by_rows_is_put_on_the_clock_at_every_size() {
-    let (h, inf) = (30.0, f64::INFINITY);
+fn the_clock_gathered_is_the_sum_of_its_steps() {
+    let h = 30.0;
     let whole = h / std::f64::consts::LN_2;
-    let near = |a: f64, b: f64| (a - b).abs() < 1e-12 * b;
-    // Even steps of 2 at weight 3, 25 slopes in: `Σ 3·λ^(2i)`, and twice it.
-    let rows = sum((0..25).map(|i| 3.0 * 0.5f64.powf(2.0 * f64::from(i) / h)));
-    assert!(near(on_clock(rows, 3.0, 9.0, 50.0, h), 2.0 * rows));
-    // The next row heavier than every one before.
-    assert!(near(on_clock(2.0, 7.0, 9.0, inf, h), 2.0 * whole));
-    // Lighter than their last bit.
-    assert!(near(on_clock(1e30, 7.0, 9.0, inf, h), 7.0 * whole));
-    assert!(near(on_clock(inf, 7.0, 9.0, inf, h), 7.0 * whole));
-    // Nothing decays.
-    assert_eq!(on_clock(40.0, 1.0, 9.0, 80.0, inf), 80.0);
-    assert_eq!(on_clock(40.0, 1.0, 9.0, inf, inf), 360.0);
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-14 * b;
+    for (steps, s) in [(1, 2.0), (25, 2.0), (4, 90.0), (3000, 0.7)] {
+        let want = sum((0..steps).map(|i| s * 0.5f64.powf(s * f64::from(i) / h)));
+        let got = gathered_over(f64::from(steps) * s, s, h);
+        assert!(near(got, want), "{steps} of {s}: {got} against {want}");
+    }
+    for s in [0.0, 5e-324, 1e-307, 1e-306, 1e-20] {
+        assert!(near(gathered_over(f64::INFINITY, s, h), whole), "{s:e}");
+        assert!(near(gathered_over(h, s, h), whole / 2.0), "{s:e}");
+    }
+}
+
+/// With no half-life on the trend its clock is the whole history's: the line
+/// fit's where the state keeps one, else its rows at the weight the level's
+/// gives them, else at weight 1. Each is exact on even steps at one weight,
+/// or for the last at weight 1.
+#[test]
+fn a_trend_that_forgets_nothing_is_put_on_the_whole_historys_clock() {
+    for (level, line_fit, w) in [
+        (6.0, true, 3.0),
+        (6.0, false, 3.0),
+        (f64::INFINITY, true, 3.0),
+        (f64::INFINITY, false, 1.0),
+    ] {
+        let mut m = Holt::new(HoltCfg {
+            level_half_life: level,
+            trend_half_life: f64::INFINITY,
+            ..Default::default()
+        })
+        .unwrap();
+        for i in 0..400 {
+            m.step(
+                &[],
+                &[Some(f64::from(i % 5))],
+                if i == 0 { 0.0 } else { 2.5 },
+                w,
+            );
+        }
+        let clock = m.w_trend[0];
+        assert_eq!(clock, 399.0 * 2.5);
+        m.w_trend[0] = -399.0 * w;
+        if !line_fit {
+            m.fit_weight.clear();
+            m.fit_age.clear();
+            m.fit_spread.clear();
+        }
+        let mut tied = m.clone();
+        m.put_slopes_on_the_clock(0, 2.5);
+        let got = m.w_trend[0];
+        assert!(
+            (got / clock - 1.0).abs() < 1e-12,
+            "{level}, {line_fit}: {got}"
+        );
+        tied.put_slopes_on_the_clock(0, 0.0);
+        assert!(
+            tied.w_trend[0] > 0.0,
+            "a tie reads no step of 0 as no clock"
+        );
+    }
+}
+
+/// A trend weight that is not a number is a damaged state, refused; a
+/// negative one is a weight kept by rows, and loads.
+#[test]
+fn a_trend_weight_that_is_not_a_number_is_refused() {
+    let mut m = Holt::new(warm(5.0)).unwrap();
+    for (y, d, w) in arrivals(2) {
+        m.step(&[], &[Some(y)], d, w);
+    }
+    for (v, ok) in [(f64::NAN, false), (f64::INFINITY, false), (-3.0, true)] {
+        let mut m = m.clone();
+        m.w_trend[0] = v;
+        assert_eq!(Holt::restore(&m.state()).is_ok(), ok, "{v}");
+    }
 }
 
 /// How the rows' weights run in [`weighted_error`].

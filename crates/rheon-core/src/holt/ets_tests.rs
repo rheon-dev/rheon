@@ -172,7 +172,7 @@ fn written_out(cfg: &HoltCfg, rows: &[(Option<f64>, f64, f64)]) -> (Vec<f64>, f6
         };
         let level = cadence(big_l, deseason, half(s, cfg.level_half_life), &mut wl);
         if cfg.trend {
-            // The level's move over the clock it took: `w·s` times the slope
+            // The level's move over the clock it took: `s` times the slope
             // `(l' − l)·φ^s/φ_s`, whose `s/φ_s` at `s = 0` is its limit.
             let phi = half(1.0, cfg.damping_half_life);
             let (kept, unit) = match (cfg.damping_half_life.is_finite(), s > 0.0) {
@@ -187,8 +187,8 @@ fn written_out(cfg: &HoltCfg, rows: &[(Option<f64>, f64, f64)]) -> (Vec<f64>, f6
             b *= kept;
             if !wb.is_nan() {
                 let before = lam * wb;
-                wb = before + w * s;
-                b = (before * b + w * (level - l) * kept * unit) / wb;
+                wb = before + s;
+                b = (before * b + (level - l) * kept * unit) / wb;
             }
         }
         if seasonal {
