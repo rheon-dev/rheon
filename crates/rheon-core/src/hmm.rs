@@ -3314,6 +3314,8 @@ mod tests_factor;
 mod tests_stabilized;
 
 #[cfg(test)]
+mod tests_restore_span;
+#[cfg(test)]
 mod tests_shape;
 
 #[cfg(test)]

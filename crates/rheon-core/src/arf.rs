@@ -21,6 +21,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::drift::{Adwin, AdwinCfg, AdwinRange};
 
+#[cfg(test)]
+mod budget_tests;
 pub mod classifier;
 pub mod regressor;
 

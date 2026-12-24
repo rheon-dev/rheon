@@ -135,6 +135,8 @@ impl FeatureHealth {
 }
 
 #[cfg(test)]
+mod late_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 

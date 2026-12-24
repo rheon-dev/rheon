@@ -53,14 +53,39 @@ fn close(a: GradHessStats, b: GradHessStats, tol: f64) {
     }
 }
 
+/// The two agree to `ulps` last places of the larger value, in every field.
+fn within_ulps(a: GradHessStats, b: GradHessStats, ulps: f64) {
+    let apart = |x: f64, y: f64| {
+        let top = x.abs().max(y.abs());
+        (x - y).abs() / (top.next_up() - top)
+    };
+    let worst = [
+        ("n", apart(a.n, b.n)),
+        ("w2", apart(a.w2, b.w2)),
+        ("g_mean", apart(a.g_mean, b.g_mean)),
+        ("h_mean", apart(a.h_mean, b.h_mean)),
+        ("g_mean2", apart(a.g_mean2, b.g_mean2)),
+        ("h_mean2", apart(a.h_mean2, b.h_mean2)),
+        ("g_var2", apart(a.g_var2, b.g_var2)),
+        ("h_var2", apart(a.h_var2, b.h_var2)),
+        ("gh_cov2", apart(a.gh_cov2, b.gh_cov2)),
+    ];
+    assert!(
+        worst.iter().all(|(_, off)| *off <= ulps),
+        "ulps apart: {worst:?}\n{a:?}\n{b:?}"
+    );
+}
+
+/// The two are the same sums, folded from one side or merged from two, so
+/// each value may round apart in its last places.
 #[test]
 fn a_bin_without_hessians_holds_the_moments_of_one_that_has_them() {
     let one_h: Vec<_> = rows(0.3).iter().map(|r| (r.0, 0.21, r.2)).collect();
     let (l, r) = one_h.split_at(23);
     let small = of::<GradStats>(l).merge(of(r));
     let full = of::<GradHessStats>(l).merge(of(r));
-    close(small.full(0.21), full, 1e-14);
-    close(small.full(0.21), of(&one_h), 1e-14);
+    within_ulps(small.full(0.21), full, 0.0);
+    within_ulps(small.full(0.21), of(&one_h), 0.0);
 }
 
 #[test]

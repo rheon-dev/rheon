@@ -734,6 +734,8 @@ pub fn sequential_crit(alpha: f64, gamma: f64, ratio: f64) -> f64 {
 }
 
 #[cfg(test)]
+mod far_tail_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 
