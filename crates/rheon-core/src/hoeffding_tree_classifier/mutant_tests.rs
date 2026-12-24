@@ -2482,7 +2482,7 @@ fn the_class_means_statistic_without_spread_or_rows() {
         stat(&[spread.clone(), spread.clone()]),
         Some((0.0, 1.0, 2.0))
     );
-    assert_eq!(stat(&[spread.clone()]), None, "one class");
+    assert_eq!(stat(std::slice::from_ref(&spread)), None, "one class");
     assert_eq!(stat(&[spread, Vec::new()]), None, "one class seen");
     assert_eq!(
         stat(&[vec![(0.0, 1.0)], vec![(1.0, 1.0)]]),
