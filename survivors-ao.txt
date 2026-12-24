@@ -208,33 +208,12 @@ crates/rheon-core/src/dist_fit/lattice.rs:536:31: replace + with * in positive_l
 crates/rheon-core/src/dist_fit/lattice.rs:536:47: replace * with + in positive_lattice_info
 crates/rheon-core/src/dist_fit/lattice.rs:536:47: replace * with / in positive_lattice_info
 crates/rheon-core/src/dist_fit/lattice.rs:538:21: replace && with || in positive_lattice_info
-crates/rheon-core/src/dist_fit/lattice.rs:562:9: replace <impl Family2 for NormalLattice>::eval -> Option<(f64, [f64; 2])> with Some((-1.0, [-1.0; 2]))
-crates/rheon-core/src/dist_fit/lattice.rs:564:12: delete ! in <impl Family2 for NormalLattice>::eval
 crates/rheon-core/src/dist_fit/lattice.rs:564:22: replace && with || in <impl Family2 for NormalLattice>::eval
-crates/rheon-core/src/dist_fit/lattice.rs:564:16: replace > with == in <impl Family2 for NormalLattice>::eval
-crates/rheon-core/src/dist_fit/lattice.rs:564:16: replace > with < in <impl Family2 for NormalLattice>::eval
 crates/rheon-core/src/dist_fit/lattice.rs:564:16: replace > with >= in <impl Family2 for NormalLattice>::eval
-crates/rheon-core/src/dist_fit/lattice.rs:567:24: replace * with + in <impl Family2 for NormalLattice>::eval
 crates/rheon-core/src/dist_fit/lattice.rs:567:24: replace * with / in <impl Family2 for NormalLattice>::eval
-crates/rheon-core/src/dist_fit/lattice.rs:568:35: replace / with % in <impl Family2 for NormalLattice>::eval
-crates/rheon-core/src/dist_fit/lattice.rs:568:35: replace / with * in <impl Family2 for NormalLattice>::eval
-crates/rheon-core/src/dist_fit/lattice.rs:568:28: replace - with + in <impl Family2 for NormalLattice>::eval
-crates/rheon-core/src/dist_fit/lattice.rs:568:28: replace - with / in <impl Family2 for NormalLattice>::eval
-crates/rheon-core/src/dist_fit/lattice.rs:568:21: replace - with + in <impl Family2 for NormalLattice>::eval
-crates/rheon-core/src/dist_fit/lattice.rs:568:21: replace - with / in <impl Family2 for NormalLattice>::eval
-crates/rheon-core/src/dist_fit/lattice.rs:569:35: replace / with % in <impl Family2 for NormalLattice>::eval
-crates/rheon-core/src/dist_fit/lattice.rs:569:35: replace / with * in <impl Family2 for NormalLattice>::eval
-crates/rheon-core/src/dist_fit/lattice.rs:569:28: replace - with + in <impl Family2 for NormalLattice>::eval
-crates/rheon-core/src/dist_fit/lattice.rs:569:28: replace - with / in <impl Family2 for NormalLattice>::eval
-crates/rheon-core/src/dist_fit/lattice.rs:569:21: replace + with - in <impl Family2 for NormalLattice>::eval
-crates/rheon-core/src/dist_fit/lattice.rs:569:21: replace + with * in <impl Family2 for NormalLattice>::eval
 crates/rheon-core/src/dist_fit/lattice.rs:571:21: replace / with % in <impl Family2 for NormalLattice>::eval
 crates/rheon-core/src/dist_fit/lattice.rs:571:21: replace / with * in <impl Family2 for NormalLattice>::eval
 crates/rheon-core/src/dist_fit/lattice.rs:572:25: replace && with || in <impl Family2 for NormalLattice>::eval
-crates/rheon-core/src/dist_fit/lattice.rs:576:9: replace <impl Family2 for NormalLattice>::info -> Option<[f64; 3]> with None
-crates/rheon-core/src/dist_fit/lattice.rs:576:9: replace <impl Family2 for NormalLattice>::info -> Option<[f64; 3]> with Some([0.0; 3])
-crates/rheon-core/src/dist_fit/lattice.rs:576:9: replace <impl Family2 for NormalLattice>::info -> Option<[f64; 3]> with Some([1.0; 3])
-crates/rheon-core/src/dist_fit/lattice.rs:576:9: replace <impl Family2 for NormalLattice>::info -> Option<[f64; 3]> with Some([-1.0; 3])
 crates/rheon-core/src/dist_fit/lattice.rs:578:12: delete ! in <impl Family2 for NormalLattice>::info
 crates/rheon-core/src/dist_fit/lattice.rs:578:22: replace && with || in <impl Family2 for NormalLattice>::info
 crates/rheon-core/src/dist_fit/lattice.rs:578:16: replace > with == in <impl Family2 for NormalLattice>::info
