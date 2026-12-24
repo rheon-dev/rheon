@@ -5765,3 +5765,18 @@ function = "ArfClfTree::has_shape"
 mutation = "replace || with &&"
 line_has = "if !seen_branch.iter().all(|&s| s) || !seen_leaf.iter().all(|&s| s) {"
 why = """past the count check, a walk that met every branch once met every leaf, and the reverse, so the two tests agree"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/classifier.rs"
+function = "ArfClassifier::parse_label"
+mutation = "replace || with &&"
+line_has = "if !v.is_finite() || v < 0.0 {"
+why = """an early return: a negative, infinite or NaN label casts to a class it does not equal, or past the classes, and the next check refuses it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/classifier.rs"
+function = "ArfClassifier::score_into"
+mutation = "replace > with >="
+line_has = "let floor_ready = self.labeled_weight >= self.cfg.min_weight && self.labeled_weight > 0.0;"
+columns = [93]
+why = """with a labeled weight of 0 no row has reached a tree, so none answers (`ready_count` is 0) and the outputs are withheld either way"""
