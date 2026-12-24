@@ -128,92 +128,17 @@ crates/rheon-core/src/hst.rs:1314:28: replace += with -= in <impl OnlineModel fo
 crates/rheon-core/src/hst.rs:1314:28: replace += with *= in <impl OnlineModel for HalfSpaceTrees>::step_row_into
 crates/rheon-core/src/hst.rs:1315:32: replace += with -= in <impl OnlineModel for HalfSpaceTrees>::step_row_into
 crates/rheon-core/src/hst.rs:1315:32: replace += with *= in <impl OnlineModel for HalfSpaceTrees>::step_row_into
-crates/rheon-core/src/hst.rs:1321:27: replace > with < in <impl OnlineModel for HalfSpaceTrees>::step_row_into
 crates/rheon-core/src/hst.rs:1321:27: replace > with >= in <impl OnlineModel for HalfSpaceTrees>::step_row_into
-crates/rheon-core/src/hst.rs:1325:23: replace > with == in <impl OnlineModel for HalfSpaceTrees>::step_row_into
-crates/rheon-core/src/hst.rs:1325:23: replace > with < in <impl OnlineModel for HalfSpaceTrees>::step_row_into
-crates/rheon-core/src/hst.rs:1325:23: replace > with >= in <impl OnlineModel for HalfSpaceTrees>::step_row_into
-crates/rheon-core/src/hst.rs:1328:28: replace += with -= in <impl OnlineModel for HalfSpaceTrees>::step_row_into
-crates/rheon-core/src/hst.rs:1328:28: replace += with *= in <impl OnlineModel for HalfSpaceTrees>::step_row_into
-crates/rheon-core/src/hst.rs:1329:32: replace += with -= in <impl OnlineModel for HalfSpaceTrees>::step_row_into
-crates/rheon-core/src/hst.rs:1329:32: replace += with *= in <impl OnlineModel for HalfSpaceTrees>::step_row_into
-crates/rheon-core/src/hst.rs:1331:34: replace += with -= in <impl OnlineModel for HalfSpaceTrees>::step_row_into
-crates/rheon-core/src/hst.rs:1331:34: replace += with *= in <impl OnlineModel for HalfSpaceTrees>::step_row_into
-crates/rheon-core/src/hst.rs:1332:37: replace == with != in <impl OnlineModel for HalfSpaceTrees>::step_row_into
-crates/rheon-core/src/hst.rs:1345:19: replace > with == in <impl OnlineModel for HalfSpaceTrees>::step_row_into
-crates/rheon-core/src/hst.rs:1345:19: replace > with < in <impl OnlineModel for HalfSpaceTrees>::step_row_into
-crates/rheon-core/src/hst.rs:1345:19: replace > with >= in <impl OnlineModel for HalfSpaceTrees>::step_row_into
-crates/rheon-core/src/hst.rs:1357:24: replace += with -= in <impl OnlineModel for HalfSpaceTrees>::step_row_into
-crates/rheon-core/src/hst.rs:1357:24: replace += with *= in <impl OnlineModel for HalfSpaceTrees>::step_row_into
-crates/rheon-core/src/hst.rs:1358:28: replace += with -= in <impl OnlineModel for HalfSpaceTrees>::step_row_into
 crates/rheon-core/src/hst.rs:1358:28: replace += with *= in <impl OnlineModel for HalfSpaceTrees>::step_row_into
-crates/rheon-core/src/hst.rs:1360:30: replace += with -= in <impl OnlineModel for HalfSpaceTrees>::step_row_into
-crates/rheon-core/src/hst.rs:1360:30: replace += with *= in <impl OnlineModel for HalfSpaceTrees>::step_row_into
-crates/rheon-core/src/hst.rs:1361:33: replace == with != in <impl OnlineModel for HalfSpaceTrees>::step_row_into
-crates/rheon-core/src/hst.rs:1376:9: replace <impl OnlineModel for HalfSpaceTrees>::predict -> Step with Default::default()
-crates/rheon-core/src/hst.rs:1384:9: replace <impl OnlineModel for HalfSpaceTrees>::stamp_next with ()
 crates/rheon-core/src/hst.rs:1390:9: replace <impl OnlineModel for HalfSpaceTrees>::n_features -> usize with 0
 crates/rheon-core/src/hst.rs:1390:9: replace <impl OnlineModel for HalfSpaceTrees>::n_features -> usize with 1
 crates/rheon-core/src/hst.rs:1394:9: replace <impl OnlineModel for HalfSpaceTrees>::n_targets -> usize with 1
 crates/rheon-core/src/hst.rs:1398:9: replace <impl OnlineModel for HalfSpaceTrees>::n_outputs -> usize with 0
 crates/rheon-core/src/hst.rs:1402:9: replace <impl OnlineModel for HalfSpaceTrees>::state -> State with Default::default()
 crates/rheon-core/src/hst.rs:1406:9: replace <impl OnlineModel for HalfSpaceTrees>::restore -> Result<Self, StateError> with Ok(Default::default())
-crates/rheon-core/src/hst.rs:1423:31: replace || with && in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1423:22: replace != with == in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1423:44: replace != with == in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1429:56: replace >= with < in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1435:30: replace != with == in <impl OnlineModel for HalfSpaceTrees>::restore
 crates/rheon-core/src/hst.rs:1442:13: replace && with || in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1444:17: replace || with && in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1443:17: replace || with && in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1442:27: replace != with == in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1443:44: delete ! in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1444:20: delete ! in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1451:12: delete ! in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1451:34: replace && with || in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1451:45: replace >= with < in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1458:13: replace || with && in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1457:12: delete ! in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1457:47: replace && with || in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1457:52: replace >= with < in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1458:16: delete ! in <impl OnlineModel for HalfSpaceTrees>::restore
 crates/rheon-core/src/hst.rs:1458:51: replace && with || in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1458:56: replace >= with < in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1465:12: delete ! in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1466:16: delete ! in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1478:21: replace || with && in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1477:21: replace || with && in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1478:24: delete ! in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1478:51: replace && with || in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1478:67: replace >= with < in <impl OnlineModel for HalfSpaceTrees>::restore
 crates/rheon-core/src/hst.rs:1488:13: replace && with || in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1488:16: delete ! in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1488:44: replace && with || in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1506:64: replace && with || in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1506:89: replace > with == in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1506:89: replace > with < in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1506:89: replace > with >= in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1514:32: replace == with != in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1515:51: replace || with && in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1515:54: delete ! in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1532:25: replace || with && in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1529:25: replace || with && in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1528:37: replace != with == in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1529:28: delete ! in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1531:79: replace && with || in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1531:61: replace && with || in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1531:85: replace <= with > in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1543:20: delete ! in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1556:21: replace || with && in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1555:33: replace != with == in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1556:24: delete ! in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1558:75: replace && with || in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1558:57: replace && with || in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1558:81: replace < with == in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1558:81: replace < with > in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1558:81: replace < with <= in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1576:43: replace || with && in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/hst.rs:1576:46: delete ! in <impl OnlineModel for HalfSpaceTrees>::restore
 crates/rheon-core/src/hst.rs:1593:13: replace && with || in <impl OnlineModel for HalfSpaceTrees>::restore
 crates/rheon-core/src/hst.rs:1603:17: replace || with && in <impl OnlineModel for HalfSpaceTrees>::restore
 crates/rheon-core/src/hst.rs:1602:17: replace || with && in <impl OnlineModel for HalfSpaceTrees>::restore

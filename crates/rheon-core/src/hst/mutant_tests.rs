@@ -797,3 +797,80 @@ fn a_tenth_of_the_mass_is_not_a_small_node() {
     let want = 1.0 - (10.0 + 1.0 * 2.0 + 1.0 * 4.0) / (1.0 * 10.0 * 7.0);
     assert!((got - want).abs() < 1e-15, "{got} {want}");
 }
+
+/// The walk stops at a node below the size limit, not at it: at
+/// `0.1·m - 1e-9·m` of the reference's mass `m` it goes on.
+#[test]
+fn the_walk_stops_below_the_size_limit_and_not_at_it() {
+    let mut cfg = explicit();
+    cfg.n_trees = 1;
+    cfg.height = 2;
+    let h = HalfSpaceTrees::new(cfg).unwrap();
+    let (feature, split) = ([0u32; 3], [0.5; 3]);
+    let score = |node: f64| {
+        let r = [10.0, node, 9.0, 0.25, 0.0, 0.0, 9.0];
+        h.score_with(&feature, &split, &r, &[0.0, 0.0])
+    };
+    let of = |total: f64| 1.0 - total / (1.0 * 10.0 * 7.0);
+    let limit = 0.1 * 10.0 - 1.0e-9 * 10.0;
+    assert!((score(0.5) - of(10.0 + 0.5 * 2.0)).abs() < 1e-15);
+    assert!((score(limit) - of(10.0 + limit * 2.0 + 0.25 * 4.0)).abs() < 1e-15);
+}
+
+/// The model says its shape and why it withholds in its first window.
+#[test]
+fn the_shape_and_the_warm_up() {
+    let mut cfg = explicit();
+    cfg.window_rows = Some(4);
+    let mut h = HalfSpaceTrees::new(cfg).unwrap();
+    assert_eq!((h.n_features(), h.n_targets(), h.n_outputs()), (2, 0, 1));
+    assert_eq!(h.own_reason(), crate::Reason::WarmRows);
+    for _ in 0..4 {
+        h.step(&[0.5, 0.5], &[], 1.0, 1.0);
+    }
+    assert_eq!(h.own_reason(), crate::Reason::None);
+    let mut three = explicit();
+    three.n_features = 3;
+    three.limits = vec![Some((0.0, 1.0)); 3];
+    assert_eq!(HalfSpaceTrees::new(three).unwrap().n_features(), 3);
+}
+
+/// A row of weight 0 past the first period neither closes it nor starts its
+/// clock, and the learned row that closes it counts its weight.
+#[test]
+fn a_row_of_no_weight_leaves_the_first_period_open() {
+    let mut h = HalfSpaceTrees::new(cfg_on_clock(learned())).unwrap();
+    let mut step = |h: &mut HalfSpaceTrees, t: f64, w: f64| {
+        h.stamp_next(Stamp::Raw(t, 0.0));
+        h.step(&[t % 13.0, t % 7.0], &[], 1.0, w);
+    };
+    step(&mut h, 0.0, 0.0);
+    assert!(h.clock.as_ref().unwrap().start.is_none());
+    for i in 1..=40 {
+        step(&mut h, f64::from(i), 1.0);
+    }
+    assert_eq!(h.clock.as_ref().unwrap().start, Some(Stamp::Raw(1.0, 0.0)));
+    step(&mut h, 1000.0, 0.0);
+    assert!(h.first_window);
+    assert_eq!((h.n_learned(), h.w_sum), (40, 40.0));
+    step(&mut h, 1001.0, 2.0);
+    assert!(!h.first_window);
+    assert_eq!((h.n_learned(), h.w_sum), (41, 42.0));
+    assert_eq!(h.l[0], 2.0);
+}
+
+/// A restored mass below 0 or past the doubles is refused, in the reference
+/// as in the working profile.
+#[test]
+fn a_restored_mass_is_a_weight() {
+    let h = fed(explicit(), 20);
+    assert!(!refused(&h));
+    for v in [-1.0, f64::INFINITY] {
+        let mut l = h.clone();
+        l.l[2] = v;
+        assert!(refused(&l), "l {v}");
+        let mut r = h.clone();
+        r.r[2] = v;
+        assert!(refused(&r), "r {v}");
+    }
+}
