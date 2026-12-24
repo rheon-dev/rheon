@@ -28,3 +28,36 @@ fn the_state_bytes_are_the_words_the_state_holds() {
     assert_eq!(gw_state_bytes(usize::MAX, 1, 0, 1), usize::MAX);
     assert_eq!(GW_CAP_BYTES, 262_144);
 }
+
+/// Without instrument lags no differential is held back: every row is counted
+/// from the first, whatever the horizon.
+#[test]
+fn without_instrument_lags_every_row_counts() {
+    for horizon in [1, 3] {
+        let mut runner = GwRunner::new(0, 2, 0, horizon, 1.0).unwrap();
+        for t in 0..5 {
+            runner.step_group(0, f64::from(t) + 0.5, &[]);
+        }
+        assert_eq!(runner.summary(1), [(0, 5, None)], "horizon {horizon}");
+    }
+    // With one instrument lag at horizon 3 the first three rows wait.
+    let mut runner = GwRunner::new(0, 2, 1, 3, 1.0).unwrap();
+    for t in 0..5 {
+        runner.step_group(0, f64::from(t) + 0.5, &[]);
+    }
+    assert_eq!(runner.summary(1), [(0, 2, None)]);
+}
+
+/// The statistic of a long decayed stream is finite: every sum decays, so none
+/// grows past the doubles.
+#[test]
+fn a_long_decayed_stream_keeps_a_finite_statistic() {
+    let mut runner = GwRunner::new(0, 0, 0, 1, 0.9).unwrap();
+    let mut last = None;
+    for t in 0..20_000u32 {
+        let d = f64::from(t % 7) - 2.0;
+        last = runner.step_and_stat(0, d, &[], 1);
+    }
+    let stat = last.expect("live");
+    assert!(stat.is_finite() && stat >= 0.0, "{stat}");
+}

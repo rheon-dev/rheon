@@ -1782,3 +1782,13 @@ line_has = "while j < b.len() && b[j] == v {\n            j += 1;"
 kind = "loop"
 why = """a cursor no longer advances past the value the scan stands at, so the outer \
 loop repeats for ever and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/gw_metrics.rs"
+function = "GwState::step_with"
+mutation = "replace *= with +="
+line_has = "            self.w *= lam;"
+kind = "rounding"
+why = """`w` cancels from the statistic (`w²/q · (s/w)' Ω⁻¹ (s/w)`), so any \
+finite `w > 0` gives it to rounding: over 116,160 decayed statistics the two \
+differ by at most 1.3e-15 of it (6 ulp). `/=` overflows and is caught"""
