@@ -1,0 +1,20 @@
+crates/rheon-core/src/ddsketch.rs:99:27: replace < with <= in split
+crates/rheon-core/src/ddsketch.rs:106:59: replace | with ^ in split
+crates/rheon-core/src/ddsketch.rs:108:25: replace + with - in split
+crates/rheon-core/src/ddsketch.rs:157:14: replace match guard n > 1023 with false in exp2
+crates/rheon-core/src/ddsketch.rs:157:14: replace match guard n > 1023 with true in exp2
+crates/rheon-core/src/ddsketch.rs:157:16: replace > with < in exp2
+crates/rheon-core/src/ddsketch.rs:157:16: replace > with == in exp2
+crates/rheon-core/src/ddsketch.rs:157:16: replace > with >= in exp2
+crates/rheon-core/src/ddsketch.rs:157:30: replace * with + in exp2
+crates/rheon-core/src/ddsketch.rs:157:30: replace * with / in exp2
+crates/rheon-core/src/ddsketch.rs:157:42: replace * with + in exp2
+crates/rheon-core/src/ddsketch.rs:157:42: replace * with / in exp2
+crates/rheon-core/src/ddsketch.rs:157:51: replace - with + in exp2
+crates/rheon-core/src/ddsketch.rs:157:51: replace - with / in exp2
+crates/rheon-core/src/ddsketch.rs:158:18: replace * with + in exp2
+crates/rheon-core/src/ddsketch.rs:158:18: replace * with / in exp2
+crates/rheon-core/src/ddsketch.rs:158:24: delete - in exp2
+crates/rheon-core/src/ddsketch.rs:158:31: replace * with + in exp2
+crates/rheon-core/src/ddsketch.rs:158:31: replace * with / in exp2
+crates/rheon-core/src/ddsketch.rs:158:40: replace + with * in exp2

@@ -5198,3 +5198,57 @@ mutation = "replace && with ||"
 line_has = "let (m_r, m_r_lo) = if fit_icpt && has_ctx {"
 why = """without context every arm returns before `m_r` is read, and through the \
 origin nothing reads it"""
+
+# ddsketch.rs, survivors worked by hand (batch L).
+
+[[equivalent]]
+file = "crates/rheon-core/src/ddsketch.rs"
+function = "split"
+mutation = "replace < with <="
+line_has = "let (x, shift) = if x < f64::MIN_POSITIVE {"
+why = """at `x == MIN_POSITIVE` the mutant scales a normal by 2^54 and takes 54 \
+off its exponent: the same mantissa and exponent to the bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ddsketch.rs"
+function = "split"
+mutation = "replace | with ^"
+line_has = "let m = f64::from_bits((bits & 0x000f_ffff_ffff_ffff) | 0x3ff0_0000_0000_0000);"
+why = """the masked mantissa bits and the exponent bits of 1.0 share none, so \
+`|` and `^` give the same bits"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ddsketch.rs"
+function = "exp2"
+mutation = "replace > with >="
+line_has = "_ if n > 1023 => sum * pow(1023) * pow((n - 1023).min(1023)),"
+why = """`n == 1023` is taken by the first arm, so the guard sees no `n` where the \
+two differ"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ddsketch.rs"
+function = "exp2"
+mutation = "replace * with +"
+line_has = "_ if n > 1023 => sum * pow(1023) * pow((n - 1023).min(1023)),"
+columns = [30]
+why = """the arm runs for `n >= 1024`, where `pow(1023) * pow(..)` alone is \
+`2^1024` or more, infinite, and so is `sum` added to it, as the original's \
+product is (`sum >= 1`)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ddsketch.rs"
+function = "exp2"
+mutation = "replace - with +"
+line_has = "_ if n > 1023 => sum * pow(1023) * pow((n - 1023).min(1023)),"
+why = """for `n >= 1024` the second factor's exponent is at least 1 either way \
+(`(n + 1023).min(1023)` is 1023), so `sum * 2^1023` times it is infinite in \
+both (`sum >= 1`)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ddsketch.rs"
+function = "exp2"
+mutation = "replace - with /"
+line_has = "_ if n > 1023 => sum * pow(1023) * pow((n - 1023).min(1023)),"
+why = """for `n` in 1024..=2100 the second factor's exponent is `n / 1023`, 1 or \
+2, at least 1 either way, so the product is infinite as the original's is \
+(`sum >= 1`)"""
