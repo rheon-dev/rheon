@@ -1478,3 +1478,29 @@ fn a_start_whose_observed_curvature_has_no_factor_still_reaches_the_optimum() {
         near(*a, *b, 1e-7, "the optimum");
     }
 }
+
+/// The floor under a closing gap is the rounding of `θ` and of the mean row's
+/// index `η̄ = ō + x̄'β`: a gap of 1e-8 goes on closing where the mean offset
+/// cancels the mean features' part (`η̄ = 0` from two terms of 2e6).
+#[test]
+fn a_closing_gaps_floor_reads_the_mean_rows_index() {
+    let big = 1e6;
+    let mut m = Ordinal::new(OrdinalCfg {
+        n_features: 1,
+        n_classes: 3,
+        offset: true,
+        ..OrdinalCfg::default()
+    })
+    .unwrap();
+    let gap = 1e-8_f64;
+    m.params = vec![0.0, gap.ln(), 2.0];
+    m.mean = vec![big, -2.0 * big];
+    m.spread = vec![1.0];
+    m.gram = vec![100.0, 0.0, 100.0, 0.0, 0.0, 100.0];
+    // The prior's own gradient cancels, leaving the row's.
+    m.prior_grad(1.0, true);
+    // The top class, above both thresholds: its row closes the gap.
+    m.step_fit(&[big + 0.25], -2.0 * big, 2, 1.0, 1.0, 1.0);
+    let after = m.params[1].exp();
+    assert!(after < gap && after > 0.1 * gap, "{after:e}");
+}

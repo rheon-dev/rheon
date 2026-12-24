@@ -69,3 +69,28 @@ settled: 1643:20 delete ! (Problem::fit's fallback to the expected information, 
 equivalent: 1536:22 (slope_at); 1731:10, 1735:10 (along); 1827:34 (exact_scale)
 
 ordinal/fit.rs is done: all 1295 mutants run.
+
+## ordinal.rs (393 mutants, four parts of ~99)
+
+### shard 0/4: running. So far 43 caught; missed:
+ordinal.rs:1346:18: replace > with >= in Ordinal::step_fit
+ordinal.rs:1350:56: replace + with - in Ordinal::step_fit
+ordinal.rs:1350:56: replace + with * in Ordinal::step_fit
+ordinal.rs:1350:61: replace * with + in Ordinal::step_fit
+ordinal.rs:1350:61: replace * with / in Ordinal::step_fit
+ordinal.rs:1354:53: replace * with / in Ordinal::step_fit
+ordinal.rs:1354:71: replace + with - in Ordinal::step_fit
+ordinal.rs:1354:71: replace + with * in Ordinal::step_fit
+ordinal.rs:1354:60: replace + with * in Ordinal::step_fit
+ordinal.rs:1355:58: replace && with || in Ordinal::step_fit
+ordinal.rs:1355:37: replace && with || in Ordinal::step_fit
+ordinal.rs:1355:31: replace < with <= in Ordinal::step_fit
+ordinal.rs:1355:77: replace < with <= in Ordinal::step_fit
+ordinal.rs:1358:24: replace += with -= in Ordinal::step_fit
+ordinal.rs:1358:24: replace += with *= in Ordinal::step_fit
+ordinal.rs:1759:9: replace Ordinal::replay -> f64 with 0.0
+ordinal.rs:1759:9: replace Ordinal::replay -> f64 with -1.0
+ordinal.rs:1931:15: replace || with && in apply_second_order
+settled so far: 1350:56 + with - and + with * ; 1350:61 * with + and * with / (step_fit's floor reads the mean row's index)
+equivalent: 1346:18 > with >= (q == 1 has no gap)
+in hand: 1354, 1355, 1358 (the gap floor itself)

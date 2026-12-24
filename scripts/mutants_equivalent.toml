@@ -5139,3 +5139,11 @@ mutation = "replace > with >="
 line_has = "let held = prior.top_up() > 0.0;"
 why = """at no top-up every `κ_c` is 0: `ko`, `k0` and each `top_up_slope` are sums over \
 no class, the zeros the other arm gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "Ordinal::step_fit"
+mutation = "replace > with >="
+line_has = "if q > 1 {"
+why = """at `q == 1` the loop over `1..q` is empty: the block only computes `η̄` and a \
+threshold that nothing reads"""
