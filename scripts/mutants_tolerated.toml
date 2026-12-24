@@ -1566,3 +1566,11 @@ mutation = "replace < with <="
 line_has = "} else if xj < lo {"
 kind = "tie"
 why = """the two part only at `xj == lo`, where the mutant marks a feature of no extension as chosen; the cumulative sum does not move, so it is taken only where `target = u * eta` is 0, `u == 0` exactly, one draw in `2^53`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/amf/classifier.rs"
+function = "AmfClfTree::learn"
+mutation = "replace < with <="
+line_has = "split_time.is_finite() && split_time < child_t"
+kind = "tie"
+why = """the two part only where the drawn `time + E` equals the children's split time exactly, a tie of two continuous statistics that no stream reaches"""
