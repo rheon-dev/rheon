@@ -1,0 +1,4 @@
+crates/rheon-core/src/spectral.rs:336:18: replace > with >= in shift_due
+crates/rheon-core/src/spectral.rs:336:26: replace * with + in shift_due
+crates/rheon-core/src/spectral.rs:349:15: replace * with / in resolved_under_guard
+crates/rheon-core/src/spectral.rs:350:12: replace && with || in resolved_under_guard

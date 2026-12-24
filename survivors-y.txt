@@ -1,13 +1,9 @@
 crates/rheon-core/src/spectral.rs:329:19: replace || with && in shift_due
 crates/rheon-core/src/spectral.rs:334:15: replace * with + in shift_due
 crates/rheon-core/src/spectral.rs:335:21: replace > with >= in shift_due
-crates/rheon-core/src/spectral.rs:336:18: replace > with >= in shift_due
-crates/rheon-core/src/spectral.rs:336:26: replace * with + in shift_due
 crates/rheon-core/src/spectral.rs:348:19: replace > with >= in resolved_under_guard
 crates/rheon-core/src/spectral.rs:348:38: replace * with / in resolved_under_guard
 crates/rheon-core/src/spectral.rs:349:15: replace * with + in resolved_under_guard
-crates/rheon-core/src/spectral.rs:349:15: replace * with / in resolved_under_guard
-crates/rheon-core/src/spectral.rs:350:12: replace && with || in resolved_under_guard
 crates/rheon-core/src/spectral.rs:350:6: delete ! in resolved_under_guard
 crates/rheon-core/src/spectral.rs:350:33: replace == with != in resolved_under_guard
 crates/rheon-core/src/spectral.rs:350:54: replace != with == in resolved_under_guard
