@@ -27,7 +27,6 @@
 - ewridge/sweep_af_variance_tests.rs:108: exactly equal columns at ridge 0 read `IllConditioned` only if the second Cholesky pivot is a positive rounding residue; otherwise the factor takes jitter (delta >= 1e-12 mean diag), is inside the limit, and the reason is `None`. Use x1 = x0 + 1e-11*b and loop to the first withheld solve, as sweep_af_accessor_tests.rs does; optional (run it on macOS before merge)
 
 ## Kind 5: weak
-- ddsketch/model_state_tests.rs:271: claims weight and Kish size are retaken, but subtracting instead of retaking moves Kish by about 6e-15 (rows 1e12; 0.1, 1e11, 1), under `close`'s tolerance. Only the bucket assertion can fail. Use a heavy row of about 1e20 (or compare target_w/target_w2 to the bit); must
 - ddsketch/model_state_tests.rs:83: per-target bytes asserted `>= sizeof(DdSketch)+24`; the code charges +32; assert equality or say why not; optional
 - dist_fit/gamma/sweep_a_lattice_tests.rs:277: 35% tolerance on the six-wide-bin tail rule; the lna entry is within 35% even with no tail; also check the six-bin sum from its definition; optional
 - dist_fit/gamma/sweep_a_special_tests.rs:129: `is_none_or` passes if `solve_shape` returns None always; assert Some where a root exists as a double; optional
