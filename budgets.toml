@@ -276,15 +276,15 @@ budget = 7342026
 
 [instructions.quantile]
 what = "quantile, the median, 20 features, half-life 1000: AnyModel::step_into, into one kept Step"
-budget = 17208406
+budget = 17903506
 
 [instructions.quantile_refit]
 what = "quantile, the median, 20 features, half-life 1000, the refit of the first 2,500 rows on the block's 500th row: AnyModel::step_into, into one kept Step"
-budget = 59356724
+budget = 60775349
 
 [instructions.quantile_start]
 what = "quantile, the median, 20 features, half-life 1000, a stream's first 1,000 rows, the first 500 of them held: AnyModel::step_into, into one kept Step"
-budget = 58897133
+budget = 53036953
 
 [instructions.ftrl]
 what = "ftrl, 20 features, logistic loss, half-life 1000: AnyModel::step_into, into one kept Step"
@@ -5522,4 +5522,20 @@ from = 57981940
 to = 58897133
 date = 2026-12-24
 reason = "PLAN 889, the level read whole on every settled row and its rows let go where the fit's steps add up in one direction, for a check loss 0.92 of 2.2.0's after a break and 0.60 after a jump of the level; provisional: this build's arm64 block at the ratio of the `quantile` case's Linux budget to its arm64 block, until CI's first Linux count corrects it"
+changelog = "`quantile` pays for the level it serves"
+
+[[raised]]
+key = "instructions.quantile"
+from = 17208406
+to = 17903506
+date = 2026-12-24
+reason = "PLAN 889, the level's rows weighed down by each solve's step across the features and let go by a bet kept at every row, for a check loss 0.88 of 2.2.0's after a break and 0.28 after a jump of the level; provisional: main's budget times the arm64 ratio of the two builds' blocks (+24.1% over main), nothing added, until CI's first Linux count corrects it"
+changelog = "`quantile` pays for the level it serves"
+
+[[raised]]
+key = "instructions.quantile_refit"
+from = 59356724
+to = 60775349
+date = 2026-12-24
+reason = "PLAN 889, the level's rows weighed down by each solve's step across the features and let go by a bet kept at every row, for a check loss 0.88 of 2.2.0's after a break and 0.28 after a jump of the level; provisional: main's budget times the arm64 ratio of the two builds' blocks (+18.1% over main), nothing added, until CI's first Linux count corrects it"
 changelog = "`quantile` pays for the level it serves"

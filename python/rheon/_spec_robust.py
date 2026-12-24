@@ -524,10 +524,25 @@ def quantile(
     means, one row's pull on them at most one standard error, so a residual is
     read against the fit that stands and not the one it was scored by. There is
     no level while ``omega`` is itself within ``c`` of the ``tau``-quantile.
-    While the steps of the fit add up in one direction, each solve weighs the
-    rows kept by ``1 / (1 + x)``, ``x`` how far their mean step is past two
-    standard errors of steps in random directions, in standard errors of the
-    level. The fit learns from ``z' * beta``, without the level.
+    The fit learns from ``z' * beta``, without the level.
+
+    The values kept lose weight at a solve that moves the slopes by ``d``, by
+    what it leaves unknown of each, and are let go once the targets fall on
+    either side of the prediction in other shares than ``tau`` allows:
+
+    .. code-block:: text
+
+        keep   1 / (1 + V * phi(q)^2 / (tau * (1 - tau) * s^2)) of the weight,
+               V = d' * Cov(x) * d
+        W     <- max(1, W * (1 + u * (f - 1))),   u = min(1, w / mean weight)
+        f      = p_hat / p0 under the prediction,
+                 (1 - p_hat) / (1 - p0) over it
+        p0     = (tau * m + 1/2) / (m + 1),   m rows kept
+        W > n / 0.05:  let them go
+
+    with ``p_hat`` the share under the prediction since ``W`` was last 1 and
+    ``n`` the rows of the fit. While the level is right that happens at most
+    once in ``20 * n`` rows, though ``W`` is read at every one.
 
     .. rubric:: Examples
 
@@ -611,11 +626,12 @@ def quantile(
     residual.
 
     **After a change.** With no half-life the slopes weigh every row alike,
-    and the level is read from the rows since the fit last moved. After a jump
-    of the target's level the predictions are back on ``tau`` of the new rows
-    once the fit has moved to them, before an exact fit of every row would be,
-    and ``coef``'s intercept is not that fit's. Give a stream whose level or
-    slopes jump a half-life.
+    and the level is read from the rows since the last jump. After one of the
+    target's level the predictions are back on ``tau`` of the new rows once
+    those before it are let go, some tens of rows on at the median and about a
+    hundred in a tail, where an exact fit of every row stays off for thousands;
+    and ``coef``'s intercept is not that fit's. Give a stream whose slopes
+    change a half-life.
 
     **When predictions are null.** A fit is known to within the noise once
     Kish's size reaches about ``2k`` rows, and predictions are withheld as

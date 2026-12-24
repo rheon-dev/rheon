@@ -161,19 +161,29 @@ functions or window operators, outside the `Moves:` grammar.
     whole. It is one number for every row: coverage is right on average over
     rows, not at each feature value under noise whose spread varies with the
     features.
-  - The sketch lets go of rows the fit has moved away from. While its steps,
-    averaged over the rows held, are more than two standard errors from what
-    steps in random directions give, each solve weighs those rows by
-    `1/(1 + x)`, `x` the excess in standard errors of the level. On 100,000
-    rows with no change and no half-life that took at most 0.3% of the weight
-    at once and 0.2% in all. So with no half-life the slopes weigh every row
-    alike, and the level is read from the rows since the fit last moved:
-    8,000 rows after a change of regime the intercept is 0.038 from the new
-    one at worst over 50 seeds, where a level held by the fit's own band was
-    0.133, and it is no longer that of `statsmodels.QuantReg` on all rows
-    (0.22 from it 6,000 rows on, for 0.07).
+  - The sketch lets go of its rows once the targets show that the level read
+    from them is wrong. A bet against the share of targets that should fall
+    under the prediction is kept at every row; it gains nothing in expectation
+    while the level is right, so it is wrong at most once in 20 times the rows
+    the fit holds, however often it is read. Over 100 streams of 5,000 rows a
+    cell, of normal, exponential and Student-t(4) noise at 0.5, 0.9 and 0.99,
+    with a half-life of 500 rows and none, 0 to 6% of the streams ever held
+    less than nine tenths of their rows' weight, and at the end 97.3% to
+    99.9% of it was held on average (95.1% to 99.9% on Student-t(2), where at
+    0.99 a third of the streams ever held less than nine tenths). A drop of
+    20 noise deviations is made good about 20 rows on at the median and 100 at
+    `quantile=0.9`, where the bet, which reads only the side a target falls
+    on, sees a drop late.
+  - So with no half-life the slopes weigh every row alike, and the level is
+    read from the rows since the last jump: 8,000 rows after a change of
+    regime the intercept is 0.036 from the new one at worst over 50 seeds,
+    where 2.2.0's was 0.64, and it is no longer that of
+    `statsmodels.QuantReg` on all rows.
   - One wild value in a feature does not carry the level off: the features'
-    mean its moves are read at takes at most one standard error from a row.
+    mean its moves are read at takes at most one standard error from a row, at
+    the variance the feature has had in the fit's rows. Each solve also weighs
+    the rows down by what its step of the slopes leaves unknown of their
+    level, `1/(1 + V κ²/σ²)`, `V` the variance of the step across the rows.
   - The level carries the rounding of the data further than a fit does: where a
     residual is close to the fit it moves by some tens of times what the fit
     does. On a target near 1e9, whose doubles are 1.2e-7 apart, a prediction
@@ -200,53 +210,69 @@ functions or window operators, outside the `Moves:` grammar.
   Measured against 2.2.0 on streams of normal, Student-t(4), skewed and
   heteroscedastic noise (2 to 20 features, levels 0.02 to 0.99, half-lives
   from 8 rows to none), as the geometric mean of the check loss over 2.2.0's:
-  0.67 on first rows (168 cells), 0.79 on settled ones (118), 0.78 with uneven
-  weights and gaps (15), 0.92 after a change of level, slope or spread or
-  under a drift (432), and 0.60 after a large jump of the level under a memory
+  0.67 on first rows (168 cells), 0.80 on settled ones (118), 0.78 with uneven
+  weights and gaps (15), 0.88 after a change of level, slope or spread or
+  under a drift (432), and 0.28 after a large jump of the level under a memory
   of 1,000 rows or none (48, the worst 1.00). The mean distance of the share of
   targets under the prediction from `τ` goes from 0.165 to 0.019 on first rows
-  and from 0.074 to 0.004 on settled ones. Settled coverage at `quantile=0.9`
-  is 0.893 to 0.895 at a half-life of 20 rows, 0.897 to 0.898 at 50 and 0.898
+  and from 0.074 to 0.005 on settled ones. Settled coverage at `quantile=0.9`
+  is 0.890 to 0.893 at a half-life of 20 rows, 0.896 to 0.898 at 50 and 0.898
   to 0.901 from 100 on, where 2.2.0's was 0.887 to 0.927, 0.889 to 0.902 and
   0.890 to 0.905. Single cells are worse: up to 21% on settled rows (at 0.99 on
-  heteroscedastic noise), 17% after a break (at 0.99 and a half-life of 30),
+  heteroscedastic noise), 16% after a break (at 0.99 and a half-life of 30),
   and in a further 1,110 cells of first rows at levels down to 0.02, 0.69 as a
-  whole, one at 2.9 times 2.2.0's over its first 30. After a drop of 20 noise
-  deviations at row 2,000, at `quantile=0.9`, the prediction is within one of
-  them of its new level from about row 3,100 at a half-life of 1,000 rows, and
-  4,300 with none, where 2.2.0's was from about row 4,500, and not by row
-  10,000. An explicit
+  whole, one at 2.9 times 2.2.0's over its first 30. An explicit
   `quantile_eps` stays a floor on the band.
 
+  On a stream whose law does not change, the wider band takes the fit further
+  from `statsmodels.QuantReg` on the same rows, by 1.1 to 1.9 times what it
+  was, and leaves it as far from the truth: 0.99 to 1.03 times as far, over 50
+  seeds a case.
+
+  Against the build before this change, by simulation with known truth, what
+  is lost: at 5% to 20% of the rows contaminated one-sidedly the error of a
+  prediction is 0.7% to 1.7% larger (the slopes' 1.3% to 3.2%), since the
+  wider band holds more of the contaminated rows; on three classic data sets
+  with their outliers fed first, the check loss over the exact median
+  regression's goes from 0.02% to 0.12% above it (`hbk`), 0.37% to 0.68%
+  (`stackloss`) and 0.056% to 0.075% (`starsCYG`); and with no half-life the
+  slopes 8,000 rows after a change of regime are 1.45 times as far from the
+  new ones (0.112 against 0.077), where the intercept is a fifth as far (0.016
+  against 0.084) and the prediction as far (1.04, 95% interval 0.93 to 1.14).
+
   *Performance*: under *Performance* below. A target holds one more sketch a
-  group, 5.4 to 7.7 KiB up to 20 features: 18,297 bytes against 11,596 at 4
-  features and no half-life. Each feature is 27 of those bytes, which is 2.7
-  KB at 100 features, beside a state of about 120 KB. So does each member of an
+  group, 4.6 to 7.7 KiB up to 20 features: 14,258 bytes against 7,624 at 4
+  features, the median and no half-life. Each feature is about 17 of those
+  bytes, so at 100 features it is 7.8 to 9.3 KiB beside a state of about 106.
+  So does each member of an
   `online_bagging_regressor` over `quantile`, which counts it in the least
   `max_state_bytes` it takes.
 
   *Saved states*: one saved by 1.4.0 to 2.2.0 goes on under the new
-  definition from its next prediction. Where its refit still waits, the held
-  rows are read as a new stream's are, and 58 to 80% of the first predictions
-  after a load move, by 0.06 of the noise's scale at the median and up to 1.9
-  at 0.99 (medians). Where it is past, a state on Newton rows predicts what it
-  did until it learns, and one on least-squares rows is served its level at
-  once. The level starts from the sizes of the residuals the state holds, which
-  have no sign: a share `τ` of them is taken to lie under a fit made on
-  smoothed rows, and half under a least-squares one. Kish's size is exact for
-  rows of one weight a unit of the clock apart; under uneven weights it is so
-  only where the state holds every row, and otherwise right on average. Over
-  60,750 states of 2.2.0 saved from row 5 to row 3,000 the check loss of the
-  next 100 rows is 0.45 to 0.86 of 2.2.0's own continuation (geometric mean by
-  save row). Against a run that never stopped it is within 1% at equal weights,
-  8% at log-normal ones and 26% where one row in a hundred is a thousand times
-  as heavy, and with `quantile_refit_rows=0` within 2%, 10% and 47%. The worst
-  stream is 4.7 times 2.2.0's over 100 rows, at 0.02 with heavy rows, saved at
-  row 5; the worst under log-normal weights 3.5 times, at 0.02. 329 states, all
-  of them under uneven weights, turn null for some rows where neither 2.2.0 nor
-  a run that never stopped does. One saved
-  by 1.0.0 to 1.3.0 keeps its old scale and never takes the level. A group
-  first met after a load starts as a new stream does.
+  definition. Where its refit still waits, the held rows are read as a new
+  stream's are, and 58 to 80% of the first predictions after a load move, by
+  0.06 of the noise's scale at the median and up to 1.9 at 0.99 (medians).
+  Where the refit is past, or there is none, the state holds no residual with
+  its sign, so it predicts what it did until it learns, and the level comes
+  in as the rows since the load outweigh those before it: slowly with no
+  half-life. Kish's size is exact for rows of one weight a unit of the clock
+  apart; under uneven weights it is so only where the state holds every row,
+  and otherwise right on average. Over 60,750 states of 2.2.0 saved from row
+  5 to row 3,000 the check loss of the next 100 rows is 0.45 to 0.88 of
+  2.2.0's own continuation (geometric means by save row, the Cauchy streams
+  apart). Against a run that never stopped it is within 4% at equal weights,
+  10% at log-normal ones and 32% where one row in a hundred is a thousand
+  times as heavy, and with `quantile_refit_rows=0` within 13%, 35% and 44%.
+  The worst stream is 5.7 times 2.2.0's over 100 rows (at 0.99 under
+  log-normal weights, saved at row 500) and 10 times the run that never
+  stopped (at 0.99 with heavy rows); on Cauchy noise, over the 1,000 rows, 11
+  and 15 times. 92 states, 85 of them on Cauchy noise, are on some row more
+  than 20 noise deviations off and three times as far as either other run;
+  2.2.0's own continuation is so in 669. 329 states, all of them under uneven
+  weights, turn null for some rows where neither 2.2.0 nor a run that never
+  stopped does. One saved by 1.0.0 to 1.3.0 keeps its old scale and never
+  takes the level. A group first met after a load starts as a new stream
+  does.
   Moves: `quantile.*`, `ewridge.*`, `online_bagging_regressor.*`, `seqtest.*`.
 
 - **`quantile`'s windowed `cusum_<t>` is of its size beside any band** (PLAN
@@ -2619,29 +2645,31 @@ functions or window operators, outside the `Moves:` grammar.
 
   | rows | features, `quantile`, `half_life` | 2.2.0 | before | now |
   |---|---|---|---|---|
-  | settled | 20, 0.5, 1,000 | 14,349 | 15,132 | 17,528 |
-  | settled, `quantile_refit_rows=2500` | 20, 0.5, 1,000 | 14,503 | 15,906 | 17,753 |
-  | settled | 4, 0.9, 1,000 | 5,353 | 5,882 | 7,380 |
-  | settled | 1, 0.5, 1,000 | 4,573 | 5,734 | 6,527 |
-  | settled | 10, 0.99, none | 18,272 | 18,549 | 20,619 |
-  | least squares for good | 10, 0.9, 10 | 17,547 | 23,069 | 28,203 |
-  | least squares for good | 4, 0.99, 6 | 9,917 | 17,946 | 28,275 |
-  | a group's first 480 | 10, 0.9, 100 | 15,922 | 18,429 | 63,100 |
-  | a group's first 480 | 10, 0.99, 10 | 18,917 | 21,292 | 104,178 |
-  | a group's first 480 | 4, 0.5, 1,000 | 8,837 | 11,292 | 42,933 |
-  | a group's first 480 | 4, 0.99, 5 | 10,787 | 13,252 | 87,385 |
+  | settled | 20, 0.5, 1,000 | 14,693 | 15,864 | 18,552 |
+  | settled, `quantile_refit_rows=2500` | 20, 0.5, 1,000 | 15,011 | 16,278 | 18,614 |
+  | settled | 4, 0.9, 1,000 | 5,757 | 6,278 | 7,900 |
+  | settled | 1, 0.5, 1,000 | 5,012 | 5,777 | 7,128 |
+  | settled | 10, 0.99, none | 18,357 | 19,148 | 22,824 |
+  | least squares for good | 10, 0.9, 10 | 17,536 | 23,240 | 29,847 |
+  | least squares for good | 4, 0.99, 6 | 10,019 | 18,476 | 28,986 |
+  | a group's first 480 | 10, 0.9, 100 | 16,430 | 18,699 | 58,763 |
+  | a group's first 480 | 10, 0.99, 10 | 18,408 | 21,115 | 110,553 |
+  | a group's first 480 | 4, 0.5, 1,000 | 8,989 | 10,694 | 38,520 |
+  | a group's first 480 | 4, 0.99, 5 | 11,113 | 13,056 | 96,340 |
 
-  So a settled row costs 11% to 25% more than before and 13% to 43% more than
-  in 2.2.0, a row at a half-life too short for a band 22% to 58% more than
-  before, and a row while its group's first 500 are held 3.4 to 6.6 times as
+  So a settled row costs 14% to 26% more than before and 24% to 42% more than
+  in 2.2.0, a row at a half-life too short for a band 28% to 57% more than
+  before, and a row while its group's first 500 are held 3.1 to 7.4 times as
   much. That last cost grows with the rows held: at 20 features and
   0.9, about 5 µs a row near row 50 and 10 µs near row 490, where it was 2.4
   and 3, and the refit's own row 1.1 ms where it was 0.7. A bank of many groups
   shorter than 500 rows pays it on every row; `quantile_refit_rows=0` holds
   none, at the price of weaker first predictions. What it buys is under
   *Changed*: a check loss a third lower on first rows and a fifth lower on
-  settled ones. The bench cases `quantile` and `quantile_refit` go up by 19.2%
-  and 15.3%, and `quantile_start`, a stream's first 1,000 rows, is new.
+  settled ones. The bench cases `quantile` and `quantile_refit` go up by 24.1%
+  and 18.1%, and `quantile_start`, a stream's first 1,000 rows, is new.
+  `huber`, which shares the row step and keeps no level, goes up by 1.8% (100
+  instructions a row at 20 features); its results do not move.
 
   The refit of the first rows takes more passes on short streams with a
   shifted level, since its wider band and its fit pull on each other more: over

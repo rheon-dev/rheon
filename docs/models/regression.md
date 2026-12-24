@@ -663,9 +663,18 @@ The window `[τ − c, τ + c]` is one row's worth of weight wide. At equal weig
 \end{aligned}
 ```
 
-with `Q` of the values kept. `α` is left out because these are errors on rows the fit had not seen, so what they say of its level is what the next row will find. Shrunk, a fit on a short memory would stay part of the way to its level on every row, always on the mean's side. There is no level while `ω` is itself within half a row of the `τ`-quantile. One row's pull on `x̄` is at most one standard error of `x̄`, so a single wild feature value does not carry the level off. Without `ω`, a fit that has moved to a new level would still be served the distance its old residuals say it is off by, and count the move twice. The values are in a signed sketch of fixed size, within 2.2% of a residual's distance from the fit. The refit starts it from the held rows' residuals at the refitted coefficients. Reading held rows costs a pass over them for every prediction, so while they are held (at most 500, or 10 a coefficient) a row costs several times what a later one does.
+with `Q` of the values kept. `α` is left out because these are errors on rows the fit had not seen, so what they say of its level is what the next row will find. Shrunk, a fit on a short memory would stay part of the way to its level on every row, always on the mean's side. There is no level while `ω` is itself within half a row of the `τ`-quantile. One row's pull on `x̄` is at most one standard error of `x̄`, at the variance the feature has had in the fit's own rows, so a single wild feature value does not carry the level off. A feature that has been constant so far has no such variance: `x̄` stays at the constant until the fit has answered a change, and follows from there. Without `ω`, a fit that has moved to a new level would still be served the distance its old residuals say it is off by, and count the move twice. The values are in a signed sketch of fixed size, within 2.2% of a residual's distance from the fit. The refit starts it from the held rows' residuals at the refitted coefficients. Reading held rows costs a pass over them for every prediction, so while they are held (at most 500, or 10 a coefficient) a row costs several times what a later one does.
 
-**Residuals the fit has moved away from are let go.** `ω` corrects a residual for how far the fit has moved, not for the lag that made it large: rows scored while the fit was on its way to a new level all lie to one side of it. So the steps of the fit are averaged over the rows held. While that mean is more than two standard errors from what steps in random directions would give, each solve multiplies the weight of the rows held by `1/(1 + x)`, `x` the excess in standard errors of the level. A row has lost a factor `e` once the fit has gone one such error since the row was scored. On a stream that does not change this almost never happens: over 100,000 such rows with no half-life, it happened on at most 181, took at most 0.3% of the weight at once, and at the end had left over 99.8% of it.
+**Residuals that no longer say where the targets are weigh less, or are let go.** `ω` corrects a residual for what the fit has moved by at `x̄`, and leaves it unknown by the slopes' step across the features, of the variance `V = δ'Cδ` for a step `δ` and the features' covariance `C`. So each solve multiplies the weight of the residuals kept by `1/(1 + V κ²/σ²)`, `κ² = φ(q)²/(τ(1 − τ))`: a step that is small against the noise costs nothing.
+
+`ω` also does not say why the fit moved. After a jump of the target the old rows lie to one side of the new ones, and with no half-life they would never be forgotten. What shows it is the prediction served. While its level is right, the next target is under it with the chance `p₀ = (τm + ½)/(m + 1)`, that of a quantile read of `m` rows, whatever the noise. So the rows are bet against that chance, at the share `p̂` of them that has been under it since the bet began:
+
+```math
+f = \begin{cases} \hat p / p_0 & \text{under the prediction} \\ (1 - \hat p)/(1 - p_0) & \text{over it} \end{cases}
+\qquad W \leftarrow \max\bigl(1,\; W (1 + u\,(f - 1))\bigr)
+```
+
+`u` is the row's weight over a typical one's, 1 at most. While the level is right the bet gains nothing in expectation, so `W` passes `n/0.05` at most once in twenty times the `n` rows the fit holds, however often it is looked at (Ville's inequality). Once it does, the residuals kept are let go and the store begins again. At the median a jump is seen within about 20 rows. The bet reads only which side a target fell on, so at `τ = 0.9` a drop, which puts every target on the side nine in ten were on already, takes about 100.
 
 Where a residual is close to the fit, the level moves by some tens of times what the fit does, and carries the rounding of the data that much further. On a target near `1e9`, whose doubles are `1.2e-7` apart, a prediction may be off by about `2e-5`. With features near `1e9` it is typically off by under `1e-6`, and by about `1e-4` for some rows while the level crosses a jump. Subtract a level that large first if the last digits matter.
 
@@ -673,12 +682,12 @@ Where a residual is close to the fit, the level moves by some tens of times what
 
 | `quantile` | `half_life` | rows 30 to 100 | rows 100 to 400 | rows 1,000 to 3,000 |
 |---|---|---|---|---|
-| 0.5 | 10 | 0.500 / 1.28 | 0.499 / 1.26 | 0.500 / 1.26 |
+| 0.5 | 10 | 0.500 / 1.28 | 0.499 / 1.26 | 0.499 / 1.27 |
 | 0.5 | none | 0.499 / 1.18 | 0.499 / 1.04 | 0.500 / 1.00 |
-| 0.9 | 10 | 0.903 / 1.25 | 0.902 / 1.24 | 0.888 / 1.23 |
+| 0.9 | 10 | 0.903 / 1.25 | 0.902 / 1.24 | 0.885 / 1.24 |
 | 0.9 | 100 | 0.881 / 1.20 | 0.874 / 1.05 | 0.899 / 1.04 |
 | 0.9 | none | 0.883 / 1.20 | 0.886 / 1.05 | 0.900 / 1.01 |
-| 0.99 | 10 | 0.988 / 1.22 | 0.990 / 1.18 | 0.976 / 1.26 |
+| 0.99 | 10 | 0.988 / 1.22 | 0.990 / 1.18 | 0.975 / 1.27 |
 | 0.99 | 100 | 0.982 / 1.21 | 0.988 / 1.08 | 0.989 / 1.05 |
 | 0.99 | none | 0.982 / 1.21 | 0.988 / 1.06 | 0.989 / 1.03 |
 
@@ -688,11 +697,11 @@ At a half-life of 10 rows every row here is a least-squares row, and the level a
 
 | `half_life` | 20 | 50 | 100 | 200 | 1,000 |
 |---|---|---|---|---|---|
-| share at or under | 0.893 to 0.895 | 0.897 to 0.898 | 0.898 to 0.899 | 0.899 to 0.900 | 0.900 to 0.901 |
+| share at or under | 0.890 to 0.893 | 0.896 to 0.898 | 0.898 to 0.899 | 0.899 to 0.900 | 0.900 to 0.901 |
 
-At `quantile=0.98` it was 0.972 to 0.980 up to a half-life of 200, and at 0.5 within 0.002 of the level. A longer half-life brings it closer, and where the share itself must hold, as for an interval, [`conformal`](../how-to/put-an-interval-on-a-prediction.md) corrects for the errors it sees.
+At `quantile=0.98` it was 0.971 to 0.980 up to a half-life of 200, and at 0.5 within 0.002 of the level. A longer half-life brings it closer, and where the share itself must hold, as for an interval, [`conformal`](../how-to/put-an-interval-on-a-prediction.md) corrects for the errors it sees.
 
-**With no half-life the slopes weigh every row alike, and the level is read from the rows since the fit last moved.** The slopes are those of the check loss on every row in memory, whatever regime it came from. The level follows the rows as they are now. Take a drop of 20 noise deviations at row 2,000, at `quantile=0.9`. The prediction stays on the old level until enough new rows are in memory for the fit itself to move. It is then within a noise deviation of the new one, from about row 3,100 with a half-life of 1,000 rows and from about row 4,300 with none. An exact fit of the same rows, `statsmodels.QuantReg`'s, stays above every new target until the old rows are under a tenth of the weight. So `coef`'s intercept after a change is not `QuantReg`'s on all rows. Give a stream whose level or slopes jump a half-life: the slopes and the wait both follow it. `weight_sum` counts the rows the slopes are fitted on, not the fewer the level may be read from.
+**With no half-life the slopes weigh every row alike, and the level is read from the rows since the last jump.** The slopes are those of the check loss on every row in memory, whatever regime it came from. The level follows the rows as they are now. Take a drop of 20 noise deviations at row 2,000, at `quantile=0.9`. Over 20 streams the prediction is on average 0.4 of a noise deviation from the new level from the 100th row on, whatever the half-life, and at the median from the 20th. The fit itself moves later, once enough new rows are in memory. While it does, the prediction is off by up to 0.8 on average: from row 1,000 to 3,000 after the jump at a half-life of 1,000 rows, and for thousands more with none. An exact fit of the same rows, `statsmodels.QuantReg`'s, stays above every new target until the old rows are under a tenth of the weight. So `coef`'s intercept after a change is not `QuantReg`'s on all rows. Give a stream whose slopes change a half-life, which they follow. `weight_sum` counts the rows the slopes are fitted on, not the fewer the level may be read from.
 
 The level is one number for every row, so it gives the asked share of targets on average over rows that are alike and leaves the shape of the fit alone. Under noise whose spread varies with the features, a least-squares fit's lines at two values of `quantile` are parallel, where a fit on enough rows for a band spreads them: coverage is then right on average and wrong at each end of the feature. Few rows cannot place an extreme level either: past `1 − 1/(2n)` the level nears the largest residual held.
 
