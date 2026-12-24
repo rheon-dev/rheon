@@ -5068,3 +5068,12 @@ mutation = "replace * with /"
 line_has = "self.syy[j * k + i] = v;"
 why = """as `self.s` above with `k` for `d`: `syy`'s upper triangle is \
 overwritten from the lower by `Factor::sse`, the one reader of `syy`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/vector_ar/fit.rs"
+function = "Factor::of"
+mutation = "replace > with >="
+line_has = "if !(a0 > 0.0 && a > DEFINITE * a0) {"
+columns = [29]
+why = """`a0 >= 0` differs only at `a0 == 0`, where `a = a0 - s` is `-s <= 0` \
+and `a > DEFINITE * a0` refuses the pivot all the same"""

@@ -432,3 +432,77 @@ fn an_unidentified_fit_refuses_its_reads_with_the_reason() {
     }
     assert!(s.fit_now().unwrap_err().contains("order 1"));
 }
+
+/// Under a ridge, the fit as read solves `(S + ridge I) B = S_zy` on the
+/// centred moments, the constant left unpenalized.
+#[test]
+fn the_fit_as_read_under_a_ridge_penalizes_the_diagonal() {
+    let (x, y) = series(200, 199);
+    let ridge = 0.7;
+    let mut m = VectorAr::new(VectorArCfg {
+        ridge,
+        ..cfg(2, 1, 1, INF)
+    })
+    .unwrap();
+    for t in 0..y.len() {
+        m.step(&x[t..=t], &row(&y[t], 2), 1.0, 1.0);
+    }
+    let fit = m.fit_now().unwrap();
+    let rows: Vec<usize> = (1..y.len()).collect();
+    let zs: Vec<Vec<f64>> = rows
+        .iter()
+        .map(|&t| design(&x, &y, t, 2, 1, 1)[1..].to_vec())
+        .collect();
+    let (d, n) = (zs[0].len(), rows.len() as f64);
+    let mean: Vec<f64> = (0..d)
+        .map(|i| zs.iter().map(|z| z[i]).sum::<f64>() / n)
+        .collect();
+    let mut s = vec![0.0; d * d];
+    for i in 0..d {
+        for j in 0..d {
+            s[i * d + j] = zs
+                .iter()
+                .map(|z| (z[i] - mean[i]) * (z[j] - mean[j]))
+                .sum::<f64>()
+                / n;
+        }
+        s[i * d + i] += ridge;
+    }
+    for e in 0..2 {
+        let ybar = rows.iter().map(|&t| y[t][e]).sum::<f64>() / n;
+        let szy: Vec<f64> = (0..d)
+            .map(|i| {
+                zs.iter()
+                    .zip(&rows)
+                    .map(|(z, &t)| (z[i] - mean[i]) * (y[t][e] - ybar))
+                    .sum::<f64>()
+                    / n
+            })
+            .collect();
+        let b = oracle::solve(&s, &szy);
+        for j in 0..2 {
+            let got = fit.coefs[e * 2 + j];
+            assert!((got - b[1 + j]).abs() < 1e-10, "{e} {j}: {got} {}", b[1 + j]);
+        }
+        let c = ybar - (0..d).map(|i| b[i] * mean[i]).sum::<f64>();
+        assert!((fit.intercept[e] - c).abs() < 1e-10, "{e}");
+    }
+}
+
+/// Identification is relative to each regressor's own spread: series in small
+/// units are identified as the same series in unit ones are.
+#[test]
+fn a_fit_in_small_units_is_identified() {
+    let (_, y) = series(100, 211);
+    let fit = |scale: f64| {
+        let mut m = VectorAr::new(cfg(2, 2, 0, INF)).unwrap();
+        for v in &y {
+            m.step(&[], &[Some(scale * v[0]), Some(scale * v[1])], 1.0, 1.0);
+        }
+        m.fit_now().unwrap().coefs
+    };
+    let (unit, small) = (fit(1.0), fit(1e-5));
+    for (a, b) in unit.iter().zip(&small) {
+        assert!((a - b).abs() < 1e-9, "{unit:?} {small:?}");
+    }
+}
