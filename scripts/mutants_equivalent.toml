@@ -4912,11 +4912,3 @@ line_has = "while f_new > f_old + f_old.max(f_floor) * 8.0 * eps && h > 1e-6 {"
 columns = [71]
 why = """`h` is 1 halved, so a power of two, and 1e-6 is none: the two never \
 meet"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/audit/hll.rs"
-function = "count_from_rank_counts"
-mutation = "replace > with >="
-line_has = "if zeros > 0 {"
-why = """with no empty register, linear counting's `m ln(m / 0)` is infinite, \
-above every threshold, so the raw estimate is read as before"""
