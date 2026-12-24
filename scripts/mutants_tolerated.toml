@@ -1710,3 +1710,28 @@ mutation = "replace - with /"
 line_has = "let k = *lb - 1;"
 kind = "loop"
 why = """a block is merged with itself, which leaves `lb` where it was; the run timed out at 120 s. Run alone, `isotonic::blocks`' deadline tests fail, but beside the model's tests, which hang on it, the run does not end"""
+
+# Survivors of batch O's sweep of 2026-12-24, garch's parts.
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/dist.rs"
+function = "log_density"
+mutation = "replace > with >="
+line_has = """
+fn log_density(z: f64, nu: f64, lam: f64) -> f64 {
+    let (a, b, c) = consts(nu, lam);
+    let sg = if z > -a / b { 1.0 } else { -1.0 };"""
+kind = "tie"
+why = "they part only at `z = -a/b`, where `b z + a` is 0 to rounding and either side of the skew reads it: measured at that `z` over `ν` 2.5 to 30 and `λ` -0.7 to 0.9, at most 7e-15 relative"
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/dist.rs"
+function = "scores"
+mutation = "replace > with >="
+line_has = """
+        return (w, s_nu, 0.0);
+    }
+    let (a, b, c) = consts(nu, lam);
+    let sg = if z > -a / b { 1.0 } else { -1.0 };"""
+kind = "tie"
+why = "they part only at `z = -a/b`, where `b z + a` is 0 to rounding and either side of the skew reads it: measured at that `z` over `ν` 2.5 to 30 and `λ` -0.7 to 0.9, at most 7e-15 relative"

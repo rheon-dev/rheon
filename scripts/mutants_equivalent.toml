@@ -5803,3 +5803,40 @@ mutation = "replace && with ||"
 line_has = "if DECAY && d != 1.0 {"
 why = """without a decay `d` is 1, so both sides of the `||` are false; with one, a \
 factor of 1 multiplies the weight by 1"""
+
+# Survivors of batch O's sweep of 2026-12-24, garch's parts.
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/filter.rs"
+function = "Filter::push"
+mutation = "replace < with <="
+line_has = "self.lag = [e2, if e < 0.0 { e2 } else { 0.0 }, s];"
+why = "the two part only at `e = 0`, where `e2` is 0 on both sides"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "likelihood_eval"
+mutation = "replace > with >="
+line_has = "if !(s > 0.0 && s.is_finite() && dl.iter().all(|d| d.is_finite())) {"
+why = "a variance of 0 gives `ln s = -inf` and `z²` infinite or not a number, so the likelihood is not finite and the check after the loop refuses it with the same answer"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "likelihood_eval"
+mutation = "replace > with >="
+line_has = "if m > 1 {"
+why = "for `m = 1` the mutant writes `row[k + 1]`, which no loop reads: they run to `p = k + m`"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "targeted_eval"
+mutation = "replace * with /"
+line_has = "-v * c[j]"
+why = "the one caller passes `c = [1, 1]` (variance targeting's `ω = v (1 − α − β)`), and `v · 1` is `v / 1`"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/guard.rs"
+function = "cut"
+mutation = "replace > with >="
+line_has = "while hi - lo > 1e-12 {"
+why = "both bisections start at `[0, 1]` and halve, so `hi − lo` is exactly `2^-k`, never `1e-12`"
