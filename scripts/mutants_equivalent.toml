@@ -5849,3 +5849,24 @@ function = "GarchCfg::refuses_inputs"
 mutation = "replace > with >="
 line_has = "self.n_inputs > 0"
 why = "with no inputs `inputs_of` is empty, so no input is below 0 and the answer is the same"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/decay.rs"
+function = "split"
+mutation = "replace < with <="
+line_has = "if x < f64::MIN_POSITIVE"
+why = "at `MIN_POSITIVE` the scaled path gives the same `(m, e)`: the ceiling is `2^64` and the shift 64"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/decay.rs"
+function = "split"
+mutation = "replace | with ^"
+line_has = "f64::from_bits((bits &"
+why = "the exponent bits were just cleared, so `|` and `^` set the same bits"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/linalg.rs"
+function = "HalfSpaces::dykstra"
+mutation = "replace < with <="
+line_has = "if v < 0.0 {"
+why = "at `v = 0` the mutant subtracts `0 · a`, in the sweep and in the cleanup, which changes at most the sign of a zero"

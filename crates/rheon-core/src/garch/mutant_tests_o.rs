@@ -350,3 +350,130 @@ fn a_fit_starts_from_the_first_of_the_best_grid_points() {
     let fit = optim::maximize(&obj, &project, &grid, &[1.0], None).expect("a fit");
     assert_eq!(fit.theta, [-1.0]);
 }
+
+/// A t's `ν` is read from a started series; a normal, a series before its
+/// start and a target past the last have none.
+#[test]
+fn nu_is_a_started_t_series_own() {
+    let mut m = Garch::new(cfg(GarchVol::Garch, GarchDist::T, 2)).unwrap();
+    for s in &mut m.series {
+        s.theta = vec![0.1, 0.1, 0.8, 6.0];
+    }
+    m.series[0].started = true;
+    assert_eq!([m.nu(0), m.nu(1), m.nu(2)], [Some(6.0), None, None]);
+    let mut m = Garch::new(cfg(GarchVol::Garch, GarchDist::Normal, 1)).unwrap();
+    m.series[0].started = true;
+    m.series[0].theta = vec![0.1, 0.1, 0.8];
+    assert_eq!(m.nu(0), None);
+}
+
+/// Under a start of a span, a buffer grows after a try only while the whole
+/// state, the other targets' buffers included, holds a row more under the cap.
+#[test]
+fn a_buffer_grows_only_while_the_whole_state_holds_a_row_more() {
+    let mut c = cfg(GarchVol::Garch, GarchDist::Normal, 2);
+    c.warm_span = Some(1000.0);
+    let empty = Garch::series_bytes(&c, 0);
+    // 20 rows between them, and a share of 10 each
+    c.max_state_bytes = Some(16 + 2 * empty + 16 * 20);
+    let mut m = Garch::new(c).unwrap();
+    for (s, rows) in m.series.iter_mut().zip([4, 16]) {
+        s.buffer = vec![[0.5, 1.0]; rows];
+        s.w_sum = rows as f64;
+    }
+    m.series[0].tried = 100;
+    assert_eq!(m.bytes(), m.cfg().cap());
+    m.step(&[], &[Some(0.5), None], 1.0, 1.0);
+    assert_eq!((m.series[0].buffer.len(), m.series[0].dropped), (4, 1));
+    assert_eq!(m.bytes(), m.cfg().cap());
+}
+
+/// A report withheld for want of weight withholds the standardized residual
+/// too.
+#[test]
+fn a_withheld_variance_withholds_the_standardized_residual() {
+    let mut c = cfg(GarchVol::Garch, GarchDist::Normal, 1);
+    c.min_weight = 10.0;
+    let mut m = Garch::new(c).unwrap();
+    m.series[0].started = true;
+    m.series[0].theta = vec![0.1, 0.1, 0.8];
+    m.series[0].w_sum = 1.0;
+    let mut out = [0.0; 2];
+    m.report::<false>(0, 2.0, Some(1.0), &mut out);
+    assert!(out[0].is_nan() && out[1].is_nan(), "{out:?}");
+}
+
+/// The horizons' forecasts are variances, taken back to the returns' units as
+/// the variance is.
+#[test]
+fn the_forecasts_are_in_the_returns_units() {
+    let report = |unit: i32| {
+        let mut c = cfg(GarchVol::Garch, GarchDist::Normal, 1);
+        c.horizons = vec![1, 3];
+        let mut m = Garch::new(c).unwrap();
+        m.series[0].started = true;
+        m.series[0].theta = vec![0.1, 0.1, 0.8];
+        m.series[0].w_sum = 1.0;
+        m.series[0].unit = unit;
+        let mut out = vec![0.0; m.cfg().slots()];
+        m.report::<false>(0, 2.0, None, &mut out);
+        out
+    };
+    let (plain, scaled) = (report(0), report(2));
+    for i in [0, 2, 3, 4, 5] {
+        assert!(plain[i] > 0.0);
+        assert_eq!(scaled[i], plain[i] / 16.0, "slot {i}");
+    }
+}
+
+/// The cap set on a model is the cap it holds its state to, and the bytes it
+/// reports against it are those of a start of a span.
+#[test]
+fn the_held_state_is_reported_under_a_start_of_a_span() {
+    let mut m = Garch::new(cfg(GarchVol::Garch, GarchDist::Normal, 2)).unwrap();
+    assert_eq!((m.held_state(), m.state_row_bytes()), (None, None));
+    m.set_state_cap(Some(999_999));
+    assert_eq!(m.cfg().max_state_bytes, Some(999_999));
+    let mut c = cfg(GarchVol::Garch, GarchDist::Normal, 2);
+    c.warm_span = Some(1000.0);
+    let mut m = Garch::new(c).unwrap();
+    m.set_state_cap(Some(999_999));
+    for s in &mut m.series {
+        s.buffer = vec![[0.5, 1.0]; 3];
+    }
+    assert_eq!(m.held_state(), Some((m.bytes(), 999_999)));
+    // a row of 16 bytes to each buffer still starting
+    assert_eq!(m.state_row_bytes(), Some(32));
+    m.series[0].started = true;
+    m.series[0].buffer.clear();
+    assert_eq!(m.state_row_bytes(), Some(16));
+}
+
+/// The inputs are the model's features.
+#[test]
+fn the_features_are_the_inputs() {
+    let mut c = cfg(GarchVol::Garch, GarchDist::Normal, 1);
+    assert_eq!(Garch::new(c.clone()).unwrap().n_features(), 0);
+    c.n_inputs = 2;
+    assert_eq!(Garch::new(c).unwrap().n_features(), 2);
+}
+
+/// A load refuses a weight below 0 or not finite, and takes a state exactly at
+/// its cap.
+#[test]
+fn a_load_holds_the_weight_and_the_cap() {
+    let mut c = cfg(GarchVol::Garch, GarchDist::Normal, 1);
+    c.warm_rows = 10;
+    c.max_state_bytes = Some(Garch::state_bytes(&c, 10));
+    let mut m = Garch::new(c).unwrap();
+    m.series[0].buffer = vec![[0.5, 1.0]; 10];
+    m.series[0].w_sum = 10.0;
+    m.series[0].tried = 10;
+    m.w_sum = 10.0;
+    assert_eq!(m.bytes(), m.cfg().cap());
+    assert_eq!(Garch::restore(&m.state()).unwrap().bytes(), m.cfg().cap());
+    for w in [-1.0, f64::INFINITY] {
+        m.w_sum = w;
+        assert!(Garch::restore(&m.state()).is_err(), "{w}");
+    }
+}
