@@ -4935,3 +4935,53 @@ why = """they differ only where `d.steps = 0`, and then `d.max_step` is 0, its \
 start, since only a counted step writes it: with `c.steps > 0` the mutant \
 takes `c.max_step.max(0)`, a step being 0 or more, and with `c.steps = 0` \
 it copies 0 over 0"""
+
+# Special functions (survivors batch i).
+[[equivalent]]
+file = "crates/rheon-core/src/special/beta.rs"
+function = "ln_front"
+mutation = "replace > with >="
+line_has = "let lx = if x > 0.5 {"
+why = """at exactly a half the two forms are the same double: `libm::log1p(-0.5)` and \
+`libm::log(0.5)` agree to the bit, and every other input takes the same arm either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special/beta.rs"
+function = "ln_front"
+mutation = "replace > with >="
+line_has = "let ly = if y > 0.5 {"
+why = """at exactly a half the two forms are the same double: `libm::log1p(-0.5)` and \
+`libm::log(0.5)` agree to the bit, and every other input takes the same arm either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special/beta.rs"
+function = "beta_cf"
+mutation = "replace < with <="
+line_has = "if d.abs() < TINY {"
+why = """the two part only for a value of exactly ±1e-300, and none is: `d` and `c` \
+are `1 + z`, which in doubles is 0 or at least 2^-53 in size"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special/beta.rs"
+function = "beta_cf"
+mutation = "replace < with <="
+line_has = "if c.abs() < TINY {"
+why = """the two part only for a value of exactly ±1e-300, and none is: `d` and `c` \
+are `1 + z`, which in doubles is 0 or at least 2^-53 in size"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "ln_prefix"
+mutation = "replace < with <="
+line_has = "} else if a < 1.0 {"
+why = """at `a = 1` both arms subtract 0 (`ln_gamma(1)` and `ln_gamma_1p(1)` are \
+exactly 0, and `ln 1` is 0), so they give the same bits"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "gamma_pq"
+mutation = "replace < with =="
+line_has = "if c.abs() < TINY {"
+why = """the floor never applies: in this arm `x >= a + 1`, where by induction every \
+`c_i = b_i + a_i / c_(i-1)` is at least `x - a + i + 1 >= i + 2` (`b_i = x - a + 2i + 1`; \
+`a_i = -i(i - a)` is at least 0 up to `i = a`, and past it `|a_i| / c_(i-1) <= i`)"""

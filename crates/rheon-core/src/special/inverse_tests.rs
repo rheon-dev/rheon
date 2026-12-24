@@ -53,6 +53,34 @@ fn the_gamma_inverses_start_near_their_roots() {
     }
 }
 
+/// Points where the small shapes' power-law start and `a = 1`'s exponential
+/// one decide the count.
+#[test]
+fn a_small_shape_is_inverted_from_its_power_law() {
+    // (a, p, upper tail, steps)
+    const BUDGET: &[(f64, f64, bool, u32)] = &[
+        (0.01, 0.7, false, 4),
+        (0.01, 0.7, true, 4),
+        (0.01, 0.8, true, 4),
+        (0.01, 0.9, true, 7),
+        (0.010_964_781_961_431_85, 0.7, true, 4),
+        (1.0, 0.02, false, 6),
+    ];
+    for &(a, p, upper, budget) in BUDGET {
+        costs::take_steps();
+        let _ = if upper {
+            gamma_q_inv(a, p)
+        } else {
+            gamma_p_inv(a, p)
+        };
+        let steps = costs::take_steps();
+        assert!(
+            steps <= budget,
+            "{a} {p} {upper}: {steps} steps of {budget}"
+        );
+    }
+}
+
 #[test]
 fn the_beta_inverse_starts_near_its_roots() {
     // (a, b, steps)
@@ -120,5 +148,29 @@ fn the_beta_inverse_starts_near_its_roots() {
         }
         let steps = costs::take_steps();
         assert!(steps <= budget, "{a} {b}: {steps} steps of {budget}");
+    }
+}
+
+/// Newton from `√(−2 lp)` with the bracket's own derivative reaches the root
+/// of the log tail in a few steps: each point's count is its budget.
+#[test]
+fn the_log_quantile_newton_takes_few_steps() {
+    // (lp, steps)
+    const BUDGET: &[(f64, u32)] = &[
+        (-764.656_157_517_228, 4),
+        (-9_703.578_481_967_594, 3),
+        (-9_769.597_507_031_838, 3),
+        (-10_272.159_823_457_821, 3),
+        (-10_349.529_836_426_169, 3),
+    ];
+    let mut out = Vec::new();
+    for &(lp, _) in BUDGET {
+        costs::take_steps();
+        let z = ndtri_ln(lp);
+        out.push((lp, costs::take_steps()));
+        assert!(z < -37.0, "{lp}: {z}");
+    }
+    for ((lp, steps), &(_, budget)) in out.iter().zip(BUDGET) {
+        assert!(*steps <= budget, "{lp}: {steps} steps of {budget}: {out:?}");
     }
 }

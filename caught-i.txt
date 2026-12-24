@@ -1,0 +1,227 @@
+crates/rheon-core/src/special/gamma.rs:204:29: replace + with - in ln_gamma_1p
+crates/rheon-core/src/special/gamma.rs:204:29: replace + with * in ln_gamma_1p
+crates/rheon-core/src/special/gamma.rs:224:25: replace / with * in ln_prefix
+crates/rheon-core/src/special/gamma.rs:224:20: replace - with + in ln_prefix
+crates/rheon-core/src/special/gamma.rs:231:29: replace - with + in ln_prefix
+crates/rheon-core/src/special/gamma.rs:231:29: replace - with / in ln_prefix
+crates/rheon-core/src/special/gamma.rs:231:21: replace * with + in ln_prefix
+crates/rheon-core/src/special/gamma.rs:232:17: replace < with == in ln_prefix
+crates/rheon-core/src/special/gamma.rs:232:17: replace < with > in ln_prefix
+crates/rheon-core/src/special/gamma.rs:234:40: replace + with - in ln_prefix
+crates/rheon-core/src/special/gamma.rs:234:40: replace + with * in ln_prefix
+crates/rheon-core/src/special/gamma.rs:234:23: replace - with + in ln_prefix
+crates/rheon-core/src/special/gamma.rs:234:11: replace * with + in ln_prefix
+crates/rheon-core/src/special/gamma.rs:234:11: replace * with / in ln_prefix
+crates/rheon-core/src/special/gamma.rs:236:23: replace - with / in ln_prefix
+crates/rheon-core/src/special/gamma.rs:236:19: replace - with + in ln_prefix
+crates/rheon-core/src/special/gamma.rs:246:18: replace && with || in prefix
+crates/rheon-core/src/special/gamma.rs:246:10: replace < with <= in prefix
+crates/rheon-core/src/special/gamma.rs:249:27: replace && with || in prefix
+crates/rheon-core/src/special/gamma.rs:278:9: delete -
+crates/rheon-core/src/special/gamma.rs:280:9: delete -
+crates/rheon-core/src/special/gamma.rs:281:9: delete -
+crates/rheon-core/src/special/gamma.rs:283:9: delete -
+crates/rheon-core/src/special/gamma.rs:286:9: delete -
+crates/rheon-core/src/special/gamma.rs:288:9: delete -
+crates/rheon-core/src/special/gamma.rs:294:9: delete -
+crates/rheon-core/src/special/gamma.rs:296:9: delete -
+crates/rheon-core/src/special/gamma.rs:297:9: delete -
+crates/rheon-core/src/special/gamma.rs:299:9: delete -
+crates/rheon-core/src/special/gamma.rs:302:9: delete -
+crates/rheon-core/src/special/gamma.rs:304:9: delete -
+crates/rheon-core/src/special/gamma.rs:305:9: delete -
+crates/rheon-core/src/special/gamma.rs:310:9: delete -
+crates/rheon-core/src/special/gamma.rs:313:9: delete -
+crates/rheon-core/src/special/gamma.rs:315:9: delete -
+crates/rheon-core/src/special/gamma.rs:318:9: delete -
+crates/rheon-core/src/special/gamma.rs:320:9: delete -
+crates/rheon-core/src/special/gamma.rs:321:9: delete -
+crates/rheon-core/src/special/gamma.rs:323:9: delete -
+crates/rheon-core/src/special/gamma.rs:329:9: delete -
+crates/rheon-core/src/special/gamma.rs:331:9: delete -
+crates/rheon-core/src/special/gamma.rs:332:9: delete -
+crates/rheon-core/src/special/gamma.rs:334:9: delete -
+crates/rheon-core/src/special/gamma.rs:336:9: delete -
+crates/rheon-core/src/special/gamma.rs:337:9: delete -
+crates/rheon-core/src/special/gamma.rs:339:9: delete -
+crates/rheon-core/src/special/gamma.rs:342:9: delete -
+crates/rheon-core/src/special/gamma.rs:358:19: replace || with && in log1pmx
+crates/rheon-core/src/special/gamma.rs:359:31: replace - with + in log1pmx
+crates/rheon-core/src/special/gamma.rs:359:31: replace - with / in log1pmx
+crates/rheon-core/src/special/gamma.rs:362:16: replace * with / in log1pmx
+crates/rheon-core/src/special/gamma.rs:369:13: replace += with -= in log1pmx
+crates/rheon-core/src/special/gamma.rs:373:13: replace *= with += in log1pmx
+crates/rheon-core/src/special/gamma.rs:471:34: replace > with >= in temme_pq
+crates/rheon-core/src/special/gamma.rs:484:54: replace * with / in temme_pq
+crates/rheon-core/src/special/gamma.rs:491:10: replace < with <= in temme_pq
+crates/rheon-core/src/special/gamma.rs:526:10: replace < with == in gamma_pq
+crates/rheon-core/src/special/gamma.rs:530:10: replace < with > in gamma_pq
+crates/rheon-core/src/special/gamma.rs:598:41: replace * with / in gamma_pq
+crates/rheon-core/src/special/gamma.rs:644:28: replace && with || in gamma_inv
+crates/rheon-core/src/special/gamma.rs:644:22: replace > with == in gamma_inv
+crates/rheon-core/src/special/gamma.rs:644:22: replace > with < in gamma_inv
+crates/rheon-core/src/special/gamma.rs:644:34: replace < with == in gamma_inv
+crates/rheon-core/src/special/gamma.rs:644:34: replace < with > in gamma_inv
+crates/rheon-core/src/special/gamma.rs:644:34: replace < with <= in gamma_inv
+crates/rheon-core/src/special/gamma.rs:647:18: delete - in gamma_inv
+crates/rheon-core/src/special/gamma.rs:650:21: replace + with - in gamma_inv
+crates/rheon-core/src/special/gamma.rs:650:33: replace * with + in gamma_inv
+crates/rheon-core/src/special/gamma.rs:650:26: replace - with + in gamma_inv
+crates/rheon-core/src/special/gamma.rs:650:26: replace - with / in gamma_inv
+crates/rheon-core/src/special/gamma.rs:653:17: replace > with == in gamma_inv
+crates/rheon-core/src/special/gamma.rs:653:17: replace > with < in gamma_inv
+crates/rheon-core/src/special/gamma.rs:655:23: replace * with / in gamma_inv
+crates/rheon-core/src/special/gamma.rs:655:18: delete - in gamma_inv
+crates/rheon-core/src/special/gamma.rs:656:83: replace - with + in gamma_inv
+crates/rheon-core/src/special/gamma.rs:656:83: replace - with / in gamma_inv
+crates/rheon-core/src/special/gamma.rs:656:45: replace / with % in gamma_inv
+crates/rheon-core/src/special/gamma.rs:656:30: replace + with - in gamma_inv
+crates/rheon-core/src/special/gamma.rs:656:30: replace + with * in gamma_inv
+crates/rheon-core/src/special/gamma.rs:656:56: replace * with + in gamma_inv
+crates/rheon-core/src/special/gamma.rs:656:56: replace * with / in gamma_inv
+crates/rheon-core/src/special/gamma.rs:656:71: replace * with + in gamma_inv
+crates/rheon-core/src/special/gamma.rs:657:15: replace < with <= in gamma_inv
+crates/rheon-core/src/special/gamma.rs:658:17: delete - in gamma_inv
+crates/rheon-core/src/special/gamma.rs:660:21: replace - with + in gamma_inv
+crates/rheon-core/src/special/gamma.rs:660:34: replace * with + in gamma_inv
+crates/rheon-core/src/special/gamma.rs:660:50: replace * with + in gamma_inv
+crates/rheon-core/src/special/gamma.rs:661:14: replace > with == in gamma_inv
+crates/rheon-core/src/special/gamma.rs:662:19: replace * with + in gamma_inv
+crates/rheon-core/src/special/gamma.rs:662:19: replace * with / in gamma_inv
+crates/rheon-core/src/special/gamma.rs:662:15: replace * with + in gamma_inv
+crates/rheon-core/src/special/gamma.rs:662:15: replace * with / in gamma_inv
+crates/rheon-core/src/special/gamma.rs:665:46: replace / with % in gamma_inv
+crates/rheon-core/src/special/gamma.rs:665:38: replace + with * in gamma_inv
+crates/rheon-core/src/special/gamma.rs:668:21: replace - with + in gamma_inv
+crates/rheon-core/src/special/gamma.rs:668:25: replace * with + in gamma_inv
+crates/rheon-core/src/special/gamma.rs:670:26: replace / with * in gamma_inv
+crates/rheon-core/src/special/gamma.rs:672:25: replace / with % in gamma_inv
+crates/rheon-core/src/special/gamma.rs:741:18: replace > with == in bisect
+crates/rheon-core/src/special/gamma.rs:741:18: replace > with < in bisect
+crates/rheon-core/src/special/gamma.rs:741:18: replace > with >= in bisect
+crates/rheon-core/src/special/gamma.rs:741:24: replace * with + in bisect
+crates/rheon-core/src/special/gamma.rs:741:24: replace * with / in bisect
+crates/rheon-core/src/special/gamma.rs:742:21: replace * with + in bisect
+crates/rheon-core/src/special/gamma.rs:742:21: replace * with / in bisect
+crates/rheon-core/src/special/gamma.rs:743:19: replace && with || in bisect
+crates/rheon-core/src/special/gamma.rs:743:14: replace > with == in bisect
+crates/rheon-core/src/special/gamma.rs:743:14: replace > with < in bisect
+crates/rheon-core/src/special/gamma.rs:743:24: replace < with == in bisect
+crates/rheon-core/src/special/gamma.rs:743:24: replace < with > in bisect
+crates/rheon-core/src/special/gamma.rs:746:16: replace * with + in bisect
+crates/rheon-core/src/special/gamma.rs:746:16: replace * with / in bisect
+crates/rheon-core/src/special/gamma.rs:746:22: replace / with % in bisect
+crates/rheon-core/src/special/gamma.rs:746:22: replace / with * in bisect
+crates/rheon-core/src/special/beta.rs:86:49: replace - with + in ln_beta
+crates/rheon-core/src/special/beta.rs:86:49: replace - with / in ln_beta
+crates/rheon-core/src/special/beta.rs:86:30: replace + with - in ln_beta
+crates/rheon-core/src/special/beta.rs:86:30: replace + with * in ln_beta
+crates/rheon-core/src/special/beta.rs:97:5: replace ln_front -> f64 with 0.0
+crates/rheon-core/src/special/beta.rs:97:5: replace ln_front -> f64 with -1.0
+crates/rheon-core/src/special/beta.rs:97:19: replace > with == in ln_front
+crates/rheon-core/src/special/beta.rs:97:19: replace > with < in ln_front
+crates/rheon-core/src/special/beta.rs:97:39: delete - in ln_front
+crates/rheon-core/src/special/beta.rs:98:19: replace > with == in ln_front
+crates/rheon-core/src/special/beta.rs:98:19: replace > with < in ln_front
+crates/rheon-core/src/special/beta.rs:98:39: delete - in ln_front
+crates/rheon-core/src/special/beta.rs:99:21: replace - with + in ln_front
+crates/rheon-core/src/special/beta.rs:115:41: replace && with || in front
+crates/rheon-core/src/special/beta.rs:115:23: replace && with || in front
+crates/rheon-core/src/special/beta.rs:143:22: replace + with - in inv_beta
+crates/rheon-core/src/special/beta.rs:143:22: replace + with * in inv_beta
+crates/rheon-core/src/special/beta.rs:342:9: replace BetaPair::inv -> f64 with 0.0
+crates/rheon-core/src/special/beta.rs:363:59: replace || with && in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:363:47: replace || with && in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:363:33: replace || with && in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:363:19: replace || with && in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:366:56: replace || with && in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:366:34: replace || with && in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:379:23: replace * with / in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:380:83: replace - with + in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:380:83: replace - with / in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:380:45: replace / with % in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:380:30: replace + with - in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:380:30: replace + with * in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:380:34: replace * with + in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:380:34: replace * with / in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:380:52: replace + with - in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:380:52: replace + with * in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:380:56: replace * with + in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:380:56: replace * with / in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:380:67: replace + with - in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:380:67: replace + with * in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:380:71: replace * with + in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:380:71: replace * with / in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:381:14: replace < with == in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:381:14: replace < with > in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:381:14: replace < with <= in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:382:17: delete - in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:384:32: replace / with % in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:384:32: replace / with * in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:384:25: replace - with + in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:384:25: replace - with / in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:384:21: replace * with + in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:384:21: replace * with / in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:385:46: replace + with * in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:385:28: replace / with % in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:385:39: replace - with + in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:385:39: replace - with / in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:385:35: replace * with + in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:385:52: replace / with % in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:385:63: replace - with + in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:385:63: replace - with / in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:385:59: replace * with + in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:386:19: replace * with + in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:387:38: replace - with / in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:387:20: replace / with % in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:387:20: replace / with * in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:387:31: replace - with + in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:387:31: replace - with / in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:387:27: replace * with + in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:387:27: replace * with / in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:387:55: replace - with / in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:387:51: replace * with / in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:387:81: replace - with + in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:387:81: replace - with / in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:387:69: replace + with - in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:387:87: replace / with % in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:387:87: replace / with * in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:387:94: replace * with + in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:387:94: replace * with / in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:388:11: replace / with % in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:388:20: replace * with / in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:388:30: replace * with + in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:393:25: replace / with % in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:393:30: replace + with * in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:394:30: replace / with * in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:395:23: replace * with + in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:435:41: replace * with / in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:435:58: replace - with + in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:435:54: replace / with % in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:435:54: replace / with * in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:435:47: replace - with / in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:435:70: replace / with % in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:435:70: replace / with * in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:435:63: replace - with + in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:435:63: replace - with / in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:443:19: replace > with == in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:443:19: replace > with >= in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:443:32: replace < with == in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:443:32: replace < with <= in beta_inc_inv
+crates/rheon-core/src/special/beta.rs:447:15: replace - with / in beta_inc_inv
+crates/rheon-core/src/special/normal.rs:26:19: replace || with && in ln_basic
+crates/rheon-core/src/special/normal.rs:26:24: replace < with <= in ln_basic
+crates/rheon-core/src/special/normal.rs:39:12: replace * with / in ln_basic
+crates/rheon-core/src/special/normal.rs:39:41: replace << with >> in ln_basic
+crates/rheon-core/src/special/normal.rs:39:49: delete - in ln_basic
+crates/rheon-core/src/special/normal.rs:59:13: replace += with -= in ln_basic
+crates/rheon-core/src/special/normal.rs:59:21: replace / with * in ln_basic
+crates/rheon-core/src/special/normal.rs:120:36: replace - with / in norm_ppf
+crates/rheon-core/src/special/normal.rs:142:10: replace > with >= in ndtri
+crates/rheon-core/src/special.rs:54:5: replace ln_1p_minus_u -> f64 with 0.0
+crates/rheon-core/src/special.rs:54:5: replace ln_1p_minus_u -> f64 with 1.0
+crates/rheon-core/src/special.rs:54:5: replace ln_1p_minus_u -> f64 with -1.0
+crates/rheon-core/src/special.rs:314:19: replace || with && in ln_gammainc
+crates/rheon-core/src/special.rs:320:15: replace + with - in ln_gammainc
+crates/rheon-core/src/special/bessel.rs:109:23: replace * with + in bessel_k01e
+crates/rheon-core/src/special/bessel.rs:112:15: replace += with *= in bessel_k01e
