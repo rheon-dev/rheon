@@ -2104,6 +2104,8 @@ impl EwRidge {
         // parked on this thread.
         if !had_own_scratch && beta.capacity() > slots && slots <= 4 {
             beta = Vec::new();
+            #[cfg(test)]
+            OVERSIZE_DROPPED.set(OVERSIZE_DROPPED.get() + 1);
         }
         let has_feature_sets = !self.cfg.feature_sets.is_empty();
         if beta.len() != slots {
@@ -2292,6 +2294,8 @@ impl EwRidge {
             let mr = readers.len();
             // The uncentred right-hand sides, formed only where they are read.
             if !centred && self.cfg.evidence.is_none() {
+                #[cfg(test)]
+                UNCENTRED_FORMED.set(UNCENTRED_FORMED.get() + 1);
                 r.resize_with(mr, Vec::new);
                 for (rj, &j) in r.iter_mut().zip(readers.iter()) {
                     cross.raw_into(j, rj);
@@ -4333,6 +4337,14 @@ thread_local! {
 
 #[cfg(test)]
 thread_local! {
+    /// Coefficient lists from the thread dropped as too large, and solves
+    /// that formed the uncentred right-hand sides.
+    static OVERSIZE_DROPPED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    static UNCENTRED_FORMED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+thread_local! {
     /// Every list a solve on this thread is lent ([`SOLVE_BUFS`]) and the
     /// model's spare fit filled with NaN, or `usize::MAX`, to its length
     /// before each solve (review 584, M9-13): a list read before it is
@@ -5988,3 +6000,12 @@ mod sweep_af_support_tests;
 
 #[cfg(test)]
 mod sweep_af_accessor_tests;
+
+#[cfg(test)]
+mod sweep_af_state_tests;
+
+#[cfg(test)]
+mod sweep_af_solve_tests;
+
+#[cfg(test)]
+mod sweep_af_evidence_tests;

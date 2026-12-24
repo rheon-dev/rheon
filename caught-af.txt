@@ -57,3 +57,72 @@ crates/rheon-core/src/ewridge.rs:5056:9: replace <impl OnlineModel for EwRidge>:
 crates/rheon-core/src/ewridge.rs:5056:9: replace <impl OnlineModel for EwRidge>::window_bytes -> u64 with 1
 crates/rheon-core/src/ewridge.rs:5778:9: replace <impl OnlineModel for EwRidge>::window_emptied -> bool with false
 crates/rheon-core/src/ewridge.rs:5778:9: replace <impl OnlineModel for EwRidge>::window_emptied -> bool with true
+crates/rheon-core/src/ewridge.rs:1126:21: replace || with && in RidgeMoments::absorb
+crates/rheon-core/src/ewridge.rs:1140:29: replace * with + in RidgeMoments::absorb
+crates/rheon-core/src/ewridge.rs:1140:29: replace * with / in RidgeMoments::absorb
+crates/rheon-core/src/ewridge.rs:1140:35: replace + with * in RidgeMoments::absorb
+crates/rheon-core/src/ewridge.rs:1140:35: replace + with - in RidgeMoments::absorb
+crates/rheon-core/src/ewridge.rs:1140:39: replace * with + in RidgeMoments::absorb
+crates/rheon-core/src/ewridge.rs:1140:39: replace * with / in RidgeMoments::absorb
+crates/rheon-core/src/ewridge.rs:1140:43: replace * with + in RidgeMoments::absorb
+crates/rheon-core/src/ewridge.rs:1140:43: replace * with / in RidgeMoments::absorb
+crates/rheon-core/src/ewridge.rs:1140:48: replace / with * in RidgeMoments::absorb
+crates/rheon-core/src/ewridge.rs:1400:25: replace || with && in EwRidge::set_dynamic_prior
+crates/rheon-core/src/ewridge.rs:1428:43: replace * with / in EwRidge::set_dynamic_prior_flat
+crates/rheon-core/src/ewridge.rs:1434:9: replace EwRidge::dynamic_prior -> Option<&[Vec<f64>]> with None
+crates/rheon-core/src/ewridge.rs:1449:9: replace EwRidge::clear_step_priors with ()
+crates/rheon-core/src/ewridge.rs:1457:44: replace || with && in EwRidge::cold_prior_for
+crates/rheon-core/src/ewridge.rs:1497:9: replace EwRidge::forget_coefficients with ()
+crates/rheon-core/src/ewridge.rs:1521:9: replace EwRidge::adopt_cfg with ()
+crates/rheon-core/src/ewridge.rs:1528:12: delete ! in EwRidge::merge_acc
+crates/rheon-core/src/ewridge.rs:1535:38: replace || with && in EwRidge::merge_acc
+crates/rheon-core/src/ewridge.rs:1540:32: replace || with && in EwRidge::merge_acc
+crates/rheon-core/src/ewridge.rs:1547:41: replace || with && in EwRidge::merge_acc
+crates/rheon-core/src/ewridge.rs:4082:33: delete ! in EwRidge::absorb_late_row
+crates/rheon-core/src/ewridge.rs:4082:39: replace && with || in EwRidge::absorb_late_row
+crates/rheon-core/src/ewridge.rs:4082:49: replace > with < in EwRidge::absorb_late_row
+crates/rheon-core/src/ewridge.rs:4082:49: replace > with == in EwRidge::absorb_late_row
+crates/rheon-core/src/ewridge.rs:4082:49: replace > with >= in EwRidge::absorb_late_row
+crates/rheon-core/src/ewridge.rs:4082:55: replace && with || in EwRidge::absorb_late_row
+crates/rheon-core/src/ewridge.rs:4083:34: replace - with + in EwRidge::absorb_late_row
+crates/rheon-core/src/ewridge.rs:4083:34: replace - with / in EwRidge::absorb_late_row
+crates/rheon-core/src/ewridge.rs:4083:43: replace * with / in EwRidge::absorb_late_row
+crates/rheon-core/src/ewridge.rs:984:9: replace StepPrior::has_any -> bool with true
+crates/rheon-core/src/ewridge.rs:1732:38: replace && with || in EwRidge::system
+crates/rheon-core/src/ewridge.rs:2105:12: delete ! in EwRidge::solve_in
+crates/rheon-core/src/ewridge.rs:2105:29: replace && with || in EwRidge::solve_in
+crates/rheon-core/src/ewridge.rs:2105:48: replace > with < in EwRidge::solve_in
+crates/rheon-core/src/ewridge.rs:2105:48: replace > with == in EwRidge::solve_in
+crates/rheon-core/src/ewridge.rs:2105:48: replace > with >= in EwRidge::solve_in
+crates/rheon-core/src/ewridge.rs:2105:56: replace && with || in EwRidge::solve_in
+crates/rheon-core/src/ewridge.rs:2105:65: replace <= with > in EwRidge::solve_in
+crates/rheon-core/src/ewridge.rs:2118:33: replace == with != in EwRidge::solve_in
+crates/rheon-core/src/ewridge.rs:2131:12: delete ! in EwRidge::solve_in
+crates/rheon-core/src/ewridge.rs:2131:35: replace && with || in EwRidge::solve_in
+crates/rheon-core/src/ewridge.rs:2235:16: delete ! in EwRidge::solve_in
+crates/rheon-core/src/ewridge.rs:2260:23: delete ! in EwRidge::solve_in
+crates/rheon-core/src/ewridge.rs:2274:55: delete ! in EwRidge::solve_in
+crates/rheon-core/src/ewridge.rs:2285:32: replace * with + in EwRidge::solve_in
+crates/rheon-core/src/ewridge.rs:2285:32: replace * with / in EwRidge::solve_in
+crates/rheon-core/src/ewridge.rs:2285:37: replace + with * in EwRidge::solve_in
+crates/rheon-core/src/ewridge.rs:2285:37: replace + with - in EwRidge::solve_in
+crates/rheon-core/src/ewridge.rs:2286:39: replace * with + in EwRidge::solve_in
+crates/rheon-core/src/ewridge.rs:2286:39: replace * with / in EwRidge::solve_in
+crates/rheon-core/src/ewridge.rs:2286:44: replace + with * in EwRidge::solve_in
+crates/rheon-core/src/ewridge.rs:2286:44: replace + with - in EwRidge::solve_in
+crates/rheon-core/src/ewridge.rs:2294:25: replace && with || in EwRidge::solve_in
+crates/rheon-core/src/ewridge.rs:2430:17: replace && with || in EwRidge::solve_in
+crates/rheon-core/src/ewridge.rs:2431:17: replace && with || in EwRidge::solve_in
+crates/rheon-core/src/ewridge.rs:2458:16: delete ! in EwRidge::solve_in
+crates/rheon-core/src/ewridge.rs:2516:9: replace EwRidge::solve_evidence_combo_into with ()
+crates/rheon-core/src/ewridge.rs:2526:34: replace == with != in EwRidge::solve_evidence_combo_into
+crates/rheon-core/src/ewridge.rs:2532:26: replace * with + in EwRidge::solve_evidence_combo_into
+crates/rheon-core/src/ewridge.rs:2532:26: replace * with / in EwRidge::solve_evidence_combo_into
+crates/rheon-core/src/ewridge.rs:2532:31: replace + with * in EwRidge::solve_evidence_combo_into
+crates/rheon-core/src/ewridge.rs:2532:31: replace + with - in EwRidge::solve_evidence_combo_into
+crates/rheon-core/src/ewridge.rs:2535:27: replace += with *= in EwRidge::solve_evidence_combo_into
+crates/rheon-core/src/ewridge.rs:2535:27: replace += with -= in EwRidge::solve_evidence_combo_into
+crates/rheon-core/src/ewridge.rs:4082:65: replace * with / in EwRidge::absorb_late_row
+crates/rheon-core/src/ewridge.rs:4373:9: replace SolveBufs::return_pending with ()
+crates/rheon-core/src/ewridge.rs:4377:16: delete ! in SolveBufs::return_pending
+crates/rheon-core/src/ewridge.rs:4382:12: delete ! in SolveBufs::return_pending

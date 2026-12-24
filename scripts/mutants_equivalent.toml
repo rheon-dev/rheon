@@ -5809,3 +5809,41 @@ function = "<impl Clone for CachedInvDiag>::clone"
 mutation = "replace <impl Clone for CachedInvDiag>::clone -> Self with Default::default()"
 line_has = "Self::default()"
 why = """the body is Self::default(), the same call as Default::default()"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "EwRidge::merge_acc"
+mutation = "replace || with &&"
+line_has = "self.cfg.window.is_some() || self.win.is_some()"
+why = """a model has a ring exactly when its cfg has a window (new, and restore refuses the rest), so the two sides are equal"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "EwRidge::merge_acc"
+mutation = "replace || with &&"
+line_has = "self.slow.is_some() || self.cfg.long_half_life.is_some()"
+why = """a model has the slow sums exactly when cfg.session_shrink is set, and validate requires long_half_life with it and only with it, so the two sides are equal"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "EwRidge::absorb_late_row"
+mutation = "replace > with >="
+line_has = "weight > 0.0 && pred[j * nc].is_finite()"
+why = """it differs only at weight 0, where RidgeMoments::absorb returns before it reads a residual"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "EwRidge::solve_in"
+mutation = "delete !"
+line_has = "} else if !factor_projs.is_empty() {"
+why = """projections are pushed and resized only under cfg.constraints, which one model never changes, so without constraints the list is empty and clearing it is nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "EwRidge::solve_in"
+mutation = "delete !"
+line_has = """        if !keep_factor {
+            ready.systems.clear();
+            factors.clear();
+            if !factor_projs.is_empty() {"""
+why = """it guards the clearing of projections no solve adds without keep_factor: turning it off drops the kept factors, projections with them"""
