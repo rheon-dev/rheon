@@ -117,3 +117,139 @@ fn the_pooled_correlation_moves_at_a_quarter_of_tau() {
     }
     assert!(most > 0.8 * due, "{most}");
 }
+
+/// A valid prior of the 13-feature model, its parts read back as a restore
+/// reads them, and the model.
+fn loaded() -> (Stabilized, Hmm) {
+    let m = fed(120);
+    let bytes = rmp_serde::to_vec_named(m.stabilized.as_deref().unwrap()).unwrap();
+    (rmp_serde::from_slice(&bytes).unwrap(), m)
+}
+
+fn rebuild(s: &mut Stabilized, pooled_cfg: bool, shape: Option<Shape>) -> bool {
+    s.rebuild(13.0, 13, Decay::Halflife(200.0), 1.0, shape, pooled_cfg)
+}
+
+/// A restore takes a prior that fits its model, and refuses each part that
+/// cannot be this model's.
+#[test]
+fn a_prior_of_another_model_is_refused() {
+    let (good, _) = loaded();
+    assert!(good.pooled && !good.held.is_empty());
+    assert!(rebuild(&mut good.clone(), true, None));
+    let changes: [(&str, fn(&mut Stabilized)); 13] = [
+        ("scale's length", |s| s.scale.push(1.0)),
+        ("held's length", |s| s.held.truncate(3)),
+        ("scale below 0", |s| s.scale[2] = -1.0),
+        ("held not finite", |s| s.held[2] = f64::INFINITY),
+        ("weight below 0", |s| s.scale_w = -1.0),
+        ("shaped with no shape", |s| s.shaped = true),
+        ("cross's length", |s| s.cross.truncate(2)),
+        ("cross not finite", |s| s.cross[1] = f64::NAN),
+        ("correlation's length", |s| s.held_corr.truncate(5)),
+        ("correlation not finite", |s| s.held_corr[1] = f64::INFINITY),
+        ("drift below 0", |s| s.drift = -1.0),
+        ("drift not finite", |s| s.drift = f64::NAN),
+        ("correlation's weight below 0", |s| s.corr_w = -1.0),
+    ];
+    for (what, change) in changes {
+        let mut s = good.clone();
+        change(&mut s);
+        assert!(!rebuild(&mut s, true, None), "{what}");
+    }
+    assert!(!rebuild(&mut good.clone(), false, None), "no pooled target");
+    let shape = Shape::of(&[2.0, 0.0, 0.0, 1.0].repeat(2), 2, 2, false);
+    assert!(
+        !rebuild(&mut good.clone(), true, shape),
+        "pooled with a shape"
+    );
+    // Without held factors a correlation is kept in no form.
+    let mut s = good.clone();
+    s.held.clear();
+    s.held_corr.clear();
+    assert!(rebuild(&mut s, true, None));
+}
+
+/// `R_ij = k S_ij / sqrt(psi_i psi_j)` with `k = V / (V + P0)`, and the target
+/// `P0 k S_ij` beside `P0 psi_i` on the diagonal.
+#[test]
+fn the_correlation_and_its_target_come_from_the_pooled_products() {
+    let (mut s, _) = loaded();
+    assert!(rebuild(&mut s, true, None));
+    for v in [0.0, 7.5] {
+        s.corr_w = v;
+        s.refresh_corr();
+        s.refresh_target();
+        let keep = v / (v + s.prior_rows);
+        let d = s.scale.len();
+        for i in 0..d {
+            for j in 0..i {
+                let c = s.cross[strict_at(i) + j];
+                let want = keep * c / (s.psi[i] * s.psi[j]).sqrt();
+                let got = s.corr[crate::ewcov::row_at(i) + j];
+                assert!((got - want).abs() <= 1e-12 * want.abs(), "{v} {i} {j}");
+                let want = s.prior_rows * keep * c;
+                let got = s.target[crate::ewcov::row_at(i) + j];
+                assert!((got - want).abs() <= 1e-12 * want.abs(), "{v} {i} {j}");
+            }
+            assert_eq!(s.corr[crate::ewcov::row_at(i) + i], 1.0);
+            assert_eq!(s.target[crate::ewcov::row_at(i) + i], s.p0psi[i]);
+        }
+    }
+}
+
+/// A move is due past a spread of `2 tau / sqrt(kappa)`, `kappa` the factored
+/// correlation's eigenvalue ratio: at every row where it has no positive
+/// least one, never where none is factored.
+#[test]
+fn the_spread_cut_is_read_from_the_factored_correlation_s_condition() {
+    let (mut s, _) = loaded();
+    assert!(rebuild(&mut s, true, None));
+    let d = s.scale.len();
+    let full = |tri: &[f64]| -> Vec<f64> {
+        (0..d * d)
+            .map(|ij| {
+                let (i, j) = (ij / d, ij % d);
+                let (hi, lo) = (i.max(j), i.min(j));
+                tri[crate::ewcov::row_at(hi) + lo]
+            })
+            .collect()
+    };
+    let values = crate::oracle::sym_eigen(&full(&s.held_corr)).0;
+    let hi = values.iter().cloned().fold(f64::MIN, f64::max);
+    let lo = values.iter().cloned().fold(f64::MAX, f64::min);
+    assert!(lo > 0.0 && hi > 1.2 * lo, "{lo} {hi}");
+    let want = 2.0 * TAU / (hi / lo).sqrt();
+    s.set_spread_cut();
+    assert!(
+        (s.spread_cut - want).abs() <= 1e-9 * want,
+        "{} {want}",
+        s.spread_cut
+    );
+    // A correlation of 2 between two coordinates: no positive least value.
+    let mut bad = s.clone();
+    bad.held_corr[crate::ewcov::row_at(1)] = 2.0;
+    bad.set_spread_cut();
+    assert_eq!(bad.spread_cut, 0.0);
+    let mut none = s.clone();
+    none.held_corr.clear();
+    none.set_spread_cut();
+    assert_eq!(none.spread_cut, f64::INFINITY);
+    let mut off = s.clone();
+    off.pooled = false;
+    off.set_spread_cut();
+    assert_eq!(off.spread_cut, f64::INFINITY);
+}
+
+#[test]
+fn the_prior_says_whether_it_bounds_and_how_far_it_has_drifted() {
+    let (mut s, _) = loaded();
+    s.bounded = true;
+    assert!(s.bounded());
+    s.bounded = false;
+    assert!(!s.bounded());
+    for d in [0.0, 0.25, 7.0] {
+        s.drift = d;
+        assert_eq!(s.drift(), d);
+    }
+}
