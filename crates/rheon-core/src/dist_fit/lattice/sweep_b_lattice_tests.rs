@@ -459,3 +459,26 @@ fn a_step_or_scale_out_of_range_has_no_information() {
         assert_eq!(normal_info(0.0, s, h, cont), None, "s={s} h={h}");
     }
 }
+
+/// A wide bin far out in a tail, over which the density falls by hundreds of
+/// orders of magnitude, has the tail's log probability, `−z²/2 − ln(z√(2π))`
+/// at its near end `z`, and that end's score. The rule's panels are too coarse
+/// there for more than a few digits.
+#[test]
+fn a_wide_bin_far_out_is_read_at_its_near_end() {
+    for (za, zb, near, slack) in [
+        (-116.0_f64, -100.0_f64, -100.0_f64, 10.0),
+        (100.0, 116.0, 100.0, 10.0),
+        (-40.5, -38.0, -38.0, 0.1),
+        (-501.9, -500.0, -500.0, 30.0),
+    ] {
+        let (ll, gc, _) = normal_interval_ll_score(za, zb).unwrap();
+        let z = near.abs();
+        let tail = -0.5 * z * z - libm::log(z) - HALF_LN_TAU;
+        assert!((ll - tail).abs() < slack, "[{za}, {zb}]: {ll} vs {tail}");
+        assert!(
+            (gc - near).abs() < 0.1 * slack.min(1.0) + 1.0,
+            "[{za}, {zb}]: {gc}"
+        );
+    }
+}
