@@ -1810,3 +1810,12 @@ line_has = "return true;\n        }\n        i += 1;"
 kind = "loop"
 why = """the index stays 0, so the search for any released schema but the first \
 never ends and the test that loads one hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/drift.rs"
+function = "PageHinkley::update"
+mutation = "replace == with !="
+line_has = "if self.cum == f64::NEG_INFINITY {"
+kind = "loop"
+why = """the excess is set back to 0 on every row, so no drift is ever detected \
+and a test that feeds rows until one is does not end"""
