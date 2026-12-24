@@ -5405,3 +5405,40 @@ line_has = "Some((pm, px)) if mid > pm => {"
 columns = [35]
 why = """interpolation runs only for a bucket whose middle reaches the target while no \
 earlier one did, so `pm < target <= mid` and the guard is always true"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "weighted_quantile_scale"
+mutation = "replace && with ||"
+line_has = "if !(q_lo.is_finite() && q_hi.is_finite() && q_hi > q_lo) {"
+columns = [27]
+why = """whatever this check lets through that it would not have, a `q_hi` at or \
+below `q_lo` or a value not finite, leaves `half` at most 0 or not finite, which \
+the last line reads as no scale"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "weighted_quantile_scale"
+mutation = "replace && with ||"
+line_has = "if !(q_lo.is_finite() && q_hi.is_finite() && q_hi > q_lo) {"
+columns = [47]
+why = """whatever this check lets through that it would not have, a `q_hi` at or \
+below `q_lo` or a value not finite, leaves `half` at most 0 or not finite, which \
+the last line reads as no scale"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "weighted_quantile_scale"
+mutation = "replace > with >="
+line_has = "if !(q_lo.is_finite() && q_hi.is_finite() && q_hi > q_lo) {"
+columns = [55]
+why = """whatever this check lets through that it would not have, a `q_hi` at or \
+below `q_lo` or a value not finite, leaves `half` at most 0 or not finite, which \
+the last line reads as no scale"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "slot_index"
+mutation = "replace < with <="
+line_has = "if q.abs() < EXACT_INT_BOUND {"
+why = """the two part only at `|q| == 2^52`, an integer, whose floor both arms give exactly"""

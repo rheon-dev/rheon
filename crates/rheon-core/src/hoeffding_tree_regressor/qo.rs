@@ -547,8 +547,8 @@ pub(crate) struct QoObserver {
 #[inline(never)]
 fn slot_index_large(q: f64) -> i64 {
     let q = q.floor();
-    // `i64::MAX as f64` rounds up to 2^63; guard with `<` against it so
-    // `q as i64` is exact across the full `i64` range.
+    #[cfg(test)]
+    switches::SLOW_INDEX.with(|c| c.set(c.get() + 1)); // `i64::MAX as f64` rounds up to 2^63.
     const MAX_F: f64 = 9_223_372_036_854_775_808.0; // 2^63
     const MIN_F: f64 = -9_223_372_036_854_775_808.0; // -2^63
     if !q.is_finite() {
@@ -1421,11 +1421,14 @@ impl QoObserver {
 #[path = "qo_mutant_tests.rs"]
 mod mutant_tests;
 
-/// Counts the rescaling arm of [`weighted_quantile_scale`], which gives the
-/// same quantiles to rounding, so that a test can tell it was not taken.
+/// Counts the arms that give the same answers as the fast ones beside them,
+/// so that a test can tell they were not taken: the rescaling of
+/// [`weighted_quantile_scale`], and the saturating bucket index.
 #[cfg(test)]
 pub(crate) mod switches {
     thread_local! {
         pub static RESCALES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+        /// Rows [`super::slot_index`] sent past its fast arm.
+        pub static SLOW_INDEX: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
     }
 }

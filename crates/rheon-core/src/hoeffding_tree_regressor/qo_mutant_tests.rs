@@ -831,3 +831,44 @@ fn a_quantile_between_the_ends_of_the_doubles_is_interpolated() {
     let want = m * (1.0 - t);
     assert!((got - want).abs() <= 1e-12 * want, "{got:e} {want:e}");
 }
+
+/// An index inside `+-2^52` takes the fast arm.
+#[test]
+fn an_ordinary_bucket_index_takes_the_fast_arm() {
+    let slow = || switches::SLOW_INDEX.with(std::cell::Cell::get);
+    let at = slow();
+    for x in [0.0, 2.5, -7.25, two(51), -two(51)] {
+        slot_index(x, 1.0);
+    }
+    assert_eq!(slow(), at);
+    slot_index(two(60), 1.0);
+    assert_eq!(slow(), at + 1);
+}
+
+/// A scale that halves to 0, two values one subnormal apart, is no scale.
+#[test]
+fn a_scale_that_halves_to_zero_is_none() {
+    let xs = [(0.0, 1.0), (f64::from_bits(1), 1.0)];
+    assert_eq!(weighted_quantile_scale(&xs, |s| s.0, |s| s.1), None);
+}
+
+/// Two neighbouring slots of one bucket become one.
+#[test]
+fn neighbouring_slots_of_one_bucket_are_merged() {
+    let slot = |idx| new_slot(idx, 1.0, 0.0, 1.0, 1.0);
+    let mut two_alike = vec![slot(3), slot(3)];
+    merge_adjacent_equal_idx(&mut two_alike);
+    assert_eq!(two_alike.len(), 1);
+    assert_eq!(two_alike[0].y_var.n, 2.0);
+    let mut mixed = vec![slot(1), slot(2), slot(2), slot(4)];
+    merge_adjacent_equal_idx(&mut mixed);
+    assert_eq!(mixed.iter().map(|s| s.idx).collect::<Vec<_>>(), [1, 2, 4]);
+}
+
+/// A new adaptive observer is provisional before its first row.
+#[test]
+fn a_new_adaptive_observer_is_provisional() {
+    let o = QoObserver::new_adaptive_provisional();
+    assert!(o.is_provisional());
+    assert_eq!(o.adaptive.map(|a| a.radius), Some(0.0));
+}
