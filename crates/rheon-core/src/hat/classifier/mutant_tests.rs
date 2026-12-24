@@ -1211,11 +1211,11 @@ fn thresholds_step_across_a_span_past_the_floats() {
     };
     let mut m = fed(c, &apart(100, |_, _| 3.0));
     let obs = m.leaves[0].obs.as_mut().unwrap();
-    (obs[0].min, obs[0].max) = (-1e308, -0.9e308);
+    (obs[0].min, obs[0].max) = (-1e308, 0.05e308);
     (obs[1].min, obs[1].max) = (0.9e308, 1e308);
     let best = m.best_candidate_of(&m.leaves[0], 0, &[50.0, 50.0]).unwrap();
-    // One step of 11 from -1e308 towards 1e308: -9e308/11.
-    assert!((best.threshold / (-1e308 / 11.0 * 9.0) - 1.0).abs() < 1e-12);
+    // Steps of 2e308/11 from -1e308: the sixth is the first past 0.05e308.
+    assert!((best.threshold / (1e308 / 11.0) - 1.0).abs() < 1e-12);
     assert_eq!((best.left, best.right), (vec![50.0, 0.0], vec![0.0, 50.0]));
 }
 
@@ -1315,4 +1315,99 @@ fn a_leaf_counts_the_rows_it_got_wrong() {
     assert_eq!((m.leaves[0].err_n, m.leaves[0].err_sum), (4, 0.0));
     m.step(&[1.0, 0.0], &[Some(1.0)], 1.0, 1.0);
     assert_eq!((m.leaves[0].err_n, m.leaves[0].err_sum), (5, 1.0));
+}
+
+/// A leaf's error counts restart when its detector finds the error fell, and
+/// only then: not when it rose, and not for a fall the detector let pass.
+#[test]
+fn a_leafs_error_counts_restart_when_its_error_fell() {
+    let mut m = fed(cfg(), &[]);
+    let mut det = m.cfg.new_adwin();
+    let mut counts = [0.0_f64; 2];
+    let (mut n, mut sum, mut fell, mut rose) = (0u64, 0.0, 0, 0);
+    for i in 0..3000 {
+        // Class 0, then class 1 until it is the majority.
+        let c = usize::from(i >= 600);
+        let pred = usize::from(counts[1] > counts[0]);
+        if i > 0 {
+            let wrong = if pred == c { 0.0 } else { 1.0 };
+            let before = det.estimation();
+            let (changed, after) = det.update_estimated(wrong);
+            (n, sum) = (n + 1, sum + wrong);
+            if changed && after < before {
+                (n, sum, fell) = (0, 0.0, fell + 1);
+            } else if changed {
+                rose += 1;
+            }
+        }
+        counts[c] += 1.0;
+        m.step(&[0.0, 0.0], &[Some(c as f64)], 1.0, 1.0);
+        assert_eq!(
+            (m.leaves[0].err_n, m.leaves[0].err_sum),
+            (n, sum),
+            "row {i}"
+        );
+    }
+    assert!(fell > 0 && rose > 0, "{fell} {rose}");
+}
+
+/// An adaptive leaf counts the weight of the rows each of its two answers got
+/// right: the majority's (the first of the largest counts, and any answer
+/// while nothing is counted) and naive Bayes'. Other leaves count neither.
+#[test]
+fn an_adaptive_leaf_scores_its_two_answers() {
+    let tree = |leaf_prediction| {
+        HatClassifier::new(HatClassifierCfg {
+            n_classes: 3,
+            grace_period: 1e18,
+            bootstrap_sampling: false,
+            leaf_prediction,
+            ..cfg()
+        })
+        .unwrap()
+    };
+    let classes = [2usize, 0, 0, 1, 2, 2, 1, 0, 1, 2, 0, 0, 1, 1, 1, 2, 2, 0];
+    let x = |i: usize, c: usize| [9.0 * c as f64 + (i % 4) as f64, (i % 3) as f64];
+    let mut m = tree(LeafPrediction::NaiveBayesAdaptive);
+    let mut counts = [0.0; 3];
+    let (mut mc, mut nb) = (0.0, 0.0);
+    for (i, &c) in classes.iter().cycle().take(60).enumerate() {
+        let w = 1.0 + (i % 2) as f64;
+        let maj = (0..3)
+            .rev()
+            .max_by(|&a, &b| f64::total_cmp(&counts[a], &counts[b]));
+        if counts == [0.0; 3] || maj == Some(c) {
+            mc += w;
+        }
+        if m.nb_class(&m.leaves[0], &x(i, c)) == Some(c) {
+            nb += w;
+        }
+        counts[c] += w;
+        m.step(&x(i, c), &[Some(c as f64)], 1.0, w);
+        let l = &m.leaves[0];
+        assert_eq!((l.mc_correct, l.nb_correct), (mc, nb), "row {i}");
+    }
+    assert!(nb > 0.0 && mc > 0.0 && mc != nb);
+    for other in [LeafPrediction::MajorityClass, LeafPrediction::NaiveBayes] {
+        let mut m = tree(other);
+        for (i, &c) in classes.iter().enumerate() {
+            m.step(&x(i, c), &[Some(c as f64)], 1.0, 1.0);
+        }
+        assert_eq!((m.leaves[0].mc_correct, m.leaves[0].nb_correct), (0.0, 0.0));
+    }
+}
+
+/// A leaf's marks of its last split attempt never stay above the weight its
+/// observers hold.
+#[test]
+fn an_attempts_marks_come_down_to_the_weight_held() {
+    let mut m = fed(cfg(), &apart(10, |_, _| 3.0));
+    m.leaves[0].last_split_attempt = 1e9;
+    m.leaves[0].last_split_attempt_w2 = 1e9;
+    m.step(&[0.0, 3.0], &[Some(0.0)], 1.0, 2.0);
+    let l = &m.leaves[0];
+    assert_eq!(
+        (l.last_split_attempt, l.last_split_attempt_w2),
+        (12.0, 14.0)
+    );
 }
