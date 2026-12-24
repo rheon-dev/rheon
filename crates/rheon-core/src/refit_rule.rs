@@ -633,3 +633,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod behaviour_tests;
