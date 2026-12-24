@@ -390,7 +390,9 @@ def warmed_streams(
 #: learned reaches a row per coefficient: under decay, ``k`` rows read a hair
 #: under ``k``, so the fourth warm row of three coefficients is not yet
 #: fitted.
-WARMED_UNTIL_SCORED = frozenset({"sarima", "glm", "ewridge", "ar", "vector_ar", "tobit"})
+WARMED_UNTIL_SCORED = frozenset(
+    {"sarima", "glm", "ewridge", "ar", "vector_ar", "tobit", "quantile"}
+)
 #: The rows past a warm-up's first prediction it keeps, so the drawn rows
 #: after it follow a start already stepping.
 PAST_THE_FIRST = 5

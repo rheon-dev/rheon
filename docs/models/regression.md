@@ -598,7 +598,7 @@ Exponentially weighted quantile regression targeting the conditional `quantile` 
 | **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>`, `coef`, `support_coef`. |
 | **Cost & state** | $O(k^2)$ per-target Newton step + scheduled solve; $O(k^2)$ per target (+ temporary refit buffer). |
 | **Decay & window** | `half_life` decays per-target sums and centered MAD scale; refuses `window_size`. |
-| **Warm-up & gates** | Omitted default `min_weight` equals unknowns (`k + fit_intercept`) checked against each target's Kish size (explicit `min_weight` reads raw weight); one-time exact refit at `quantile_refit_rows` (default 500 up to 100 features). |
+| **Warm-up & gates** | Omitted default `min_weight` equals unknowns (`k + fit_intercept`) checked against each target's Kish size (explicit `min_weight` reads raw weight); withholds `not_identified` until about two rows a coefficient by Kish's size of the decayed weights; one-time exact refit at `quantile_refit_rows` (default 500 up to 100 features). |
 
 Use `quantile` for a conditional median immune to extreme targets, or for conditional tails such as the `0.9` quantile of returns where a conditional mean misses tail behavior. Use [`huber`](#huber--robust-regression) for a robust mean, and [`sgd`](#sgd--stochastic-gradient-descent) with `loss="quantile"` when `O(k)` per-row updates are required instead of `O(k²)`.
 
@@ -617,7 +617,26 @@ w_h &= \max\!\left(\text{quantile\_eps},\; \min\!\left(1,\; \left(\frac{k + \ln\
 \end{aligned}
 ```
 
-Dividing both sides of the smoothed Newton equation by `2 w_h` keeps every row at unit weight `w` in the objective even as `w_h` shrinks with `n`, while preserving exact target-scale and weight-scale equivariance. The leverage cap ensures no single row moves its own prediction past its target residual. Rows fall back to plain least squares until `σ > 0` and while out-of-sample predictive variance `σ²(1/n + (k − 1)/(n − k − 1))` exceeds `σ²` (roughly two rows per coefficient). As in [`ewridge`](#ewridge--exponentially-weighted-ridge-regression), omitting `ridge` under `standardize=False` uses variance-relative penalties `ridge_factor * c_ii` (default `1e-6 * c_ii`), and columns without usable spread inside the smoothing band are dropped from the solve (coefficient `0`) rather than divided by tiny `ridge`. During the initial exact refit (triggered at `quantile_refit_rows`), if a smoothing band holds an active feature constant, the refit falls back to a majorizer pass. Omitting `min_weight` checks the default floor (`k + fit_intercept`) against each target's Kish effective sample size, while an explicit `min_weight` checks raw decayed weight. Under `emit_robust_se`, penalized quantile bread matrices preserve target-scale equivariance without double-dividing by band width and residual density. See *Warm-up and rebuilding*, *The band*, and *The refit of the first rows* in the docstring's Notes.
+Dividing both sides of the smoothed Newton equation by `2 w_h` keeps every row at unit weight `w` in the objective even as `w_h` shrinks with `n`, while preserving exact target-scale and weight-scale equivariance. The leverage cap ensures no single row moves its own prediction past its target residual. Rows fall back to plain least squares until `σ > 0` and while out-of-sample predictive variance `σ²(1/n + (k − 1)/(n − k − 1))` exceeds `σ²`, `n` here the decayed count of rows (roughly two rows per coefficient). As in [`ewridge`](#ewridge--exponentially-weighted-ridge-regression), omitting `ridge` under `standardize=False` uses variance-relative penalties `ridge_factor * c_ii` (default `1e-6 * c_ii`), and columns without usable spread inside the smoothing band are dropped from the solve (coefficient `0`) rather than divided by tiny `ridge`. During the initial exact refit (triggered at `quantile_refit_rows`), if a smoothing band holds an active feature constant, the refit falls back to a majorizer pass. Omitting `min_weight` checks the default floor (`k + fit_intercept`) against each target's Kish effective sample size, while an explicit `min_weight` checks raw decayed weight. Under `emit_robust_se`, penalized quantile bread matrices preserve target-scale equivariance without double-dividing by band width and residual density. See *Warm-up and rebuilding*, *The band*, and *The refit of the first rows* in the docstring's Notes.
+
+**After a least-squares row the fit is of the mean, so the prediction adds the quantile of the fit's own past residuals.** With `e_(1) ≤ e_(2) ≤ …` the out-of-sample residuals of the rows so far, `v_(i)` their decayed weights and `V` the sum of those:
+
+```math
+\hat y = z^\top \beta + c, \qquad c = \text{the value at } \tau V \text{ of } e_{(i)} \text{ placed at } \sum_{l<i} v_{(l)} + \tfrac{1}{2} v_{(i)}
+```
+
+linear between two residuals, and the end residual's value past either end. The decayed count tops out near `1.44 · half_life` rows, so under a half-life of less than about `1.45` rows a coefficient the least-squares rows never end. Without the level such a spec serves the conditional mean for good. On three streams of 6,000 rows with Student-t(4) noise, 10 features and `quantile=0.9`, read at 1,929 rows past the first 1,500, beside scikit-learn's `QuantileRegressor` fitted afresh at each of them on the same rows and decayed weights:
+
+| `half_life` (rows) | share of targets at or below the fit alone | `pred` | `QuantileRegressor` | check loss, the fit alone | `pred` | `QuantileRegressor` |
+|---:|---:|---:|---:|---:|---:|---:|
+| 8 | 0.493 | 0.885 | 0.751 | 0.662 | 0.328 | 0.424 |
+| 10 | 0.497 | 0.884 | 0.773 | 0.632 | 0.312 | 0.391 |
+| 12 | 0.496 | 0.888 | 0.786 | 0.611 | 0.301 | 0.362 |
+| 14 | 0.491 | 0.893 | 0.801 | 0.596 | 0.292 | 0.345 |
+
+The level is one number for every row, so where the noise's shape favors a quantile fit it can lose to one: at `quantile=0.1` under exponential noise and a half-life of 10, its check loss is 0.171 against the fresh fit's 0.146. At the median on symmetric noise there is nothing to add, and estimating it costs about 2% of the check loss (0.627 against 0.614).
+
+`pred` is served once Kish's size of the decayed weights, `(Σ v)² / Σ v²`, reaches about two rows a coefficient, and is null with `not_identified` before that; under a half-life below about `0.71` rows a coefficient it never is. `coef`'s intercept includes `c`, so the last `coef` applied to a row is its prediction, and `c` moves with each new residual, between two solves too. The level is served while the last row learned was a least-squares row, whatever the clock step to the row predicted. With `fit_intercept=False` there is no intercept to hold `c`: `pred` includes it and `coef` does not. What the fit learns never includes `c`.
 
 #### Example
 

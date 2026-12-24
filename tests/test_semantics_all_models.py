@@ -178,10 +178,13 @@ HOLD_BACK = {"ar": 1, "vector_ar": 1}
 #: region, which on a few rows it is not; ``glm``'s default ``standardize=True``
 #: withholds rows whose linear-index variance ``s²(x) = ρ q(x) > 1`` as
 #: ``not_identified`` (PLAN 693), so 2 or 3 rows of 0/1 counts do not open
-#: a 3-coefficient fit. Where a test counts the rows a ``min_weight`` holds,
+#: a 3-coefficient fit; ``quantile`` withholds its least-squares fit as
+#: ``not_identified`` until its rows' Kish size is past ``k + 1`` by enough to
+#: know the fit to within the noise, 6.4 rows at three coefficients, whatever
+#: the spec says. Where a test counts the rows a ``min_weight`` holds,
 #: it switches off that extra wait (``GIVEN``), while the ``withheld_reason``
 #: check on ``below_min_weight`` still runs on the default spec.
-START_WAIT = {"sarima", "glm", "tobit"}
+START_WAIT = {"sarima", "glm", "tobit", "quantile"}
 #: ``sarima`` at given parameters, statsmodels' order for two features: the
 #: features' coefficients, ``phi``, then ``sigma2``; ``glm`` unstandardized
 #: so ``min_weight`` is its only wait.
@@ -437,7 +440,7 @@ class TestWarmup:
         want = [i < opens for i in range(4)]
         assert below == want, f"{model}: {why[:4]}, weight_sum {neff[:4]}"
         preds = slot(out, "pred_", model)
-        if model not in ("huber", "quantile") and model not in START_WAIT:
+        if model != "huber" and model not in START_WAIT:
             assert preds[opens] is not None, f"{model}: no prediction on row {opens}"
 
 

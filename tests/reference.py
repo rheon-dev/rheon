@@ -1605,6 +1605,12 @@ class SignedEwIqr:
                 return _sketch_representative32(k) * self.pos_anchor
         return None
 
+    def rows(self) -> list[tuple[float, float]]:
+        """Each bucket's representative and weight."""
+        neg = [(-_sketch_representative32(k) * self.neg_anchor, w) for k, w in self.neg.items()]
+        pos = [(_sketch_representative32(k) * self.pos_anchor, w) for k, w in self.pos.items()]
+        return [*neg, (0.0, self.zero), *pos]
+
     def scale(self) -> float | None:
         m = self.quantile(0.5)
         if m is None:
@@ -1737,6 +1743,18 @@ class HeldMedian:
         return None
 
 
+def _midpoint_quantile(rows: list[tuple[float, float]], tau: float) -> float:
+    """The weighted ``tau``-quantile of ``(value, weight)`` rows, each value at
+    the midpoint of its own weight, linear between two and the end value past
+    either end, equal values in the order they came; NaN of none."""
+    kept = sorted(((e, v) for e, v in rows if v > 0.0), key=lambda r: r[0])
+    if not kept:
+        return math.nan
+    e, v = np.array(kept).T
+    c = np.cumsum(v)
+    return float(np.interp(tau * c[-1], c - 0.5 * v, e))
+
+
 def robust_ref(
     X: np.ndarray,
     Y: np.ndarray,
@@ -1777,6 +1795,13 @@ def robust_ref(
     from the fit solved after every row from the first, is what its
     statistics fold, from the row its target has been present on a row per
     coefficient with weight, the model's own floor, on (task 278, D10).
+
+    A quantile row that is a least-squares row (:func:`_row_update`: the
+    warm-up, a band with too few rows, no scale) fits the conditional mean, so
+    what is emitted is the fit's prediction plus the weighted ``quantile`` of
+    the out-of-sample residuals held, each at the midpoint of its weight, and
+    NaN until the fit is known to within the noise at the rows' Kish size
+    ``(Σ λᵃ ω)² / Σ (λᵃ ω)²``. ``coef`` here is the solve's own, without it.
 
     Both losses read each row's *prior* residual, so both stay out-of-sample;
     what they do with it is :func:`_row_update`'s. Because the weights are per
@@ -1885,6 +1910,26 @@ def robust_ref(
         raw = st["svar"][j] + st["smean"][j] ** 2
         return np.where(raw > 0.0, np.sqrt(np.maximum(raw, 0.0)), 0.0)
 
+    def served(j):
+        """What a quantile's emitted prediction adds to its fit's: 0 after a
+        Newton row, the residuals' quantile after a least-squares row, NaN
+        where that fit is not known to within the noise. The last row learned
+        read ``nobs - 1`` rows, and the sums at that share of what they are."""
+        n = st["nobs"][j]
+        lam = max(0.0, (n - 1.0) / n)
+        present, rows = lam * st["wobs"][j], lam * n
+        squares, v_squares = lam * st["wsq"][j], lam * lam * st["vsq"][j]
+        count = min(rows, present * (present / squares)) if squares > 0.0 else rows
+        kish = present * (present / v_squares) if v_squares > 0.0 else count
+        held = st["held"][j] if refit_rows > 0 else st["iqr"][j]
+        band = lam * st["wband"][j] * (kish / present) if present > 0.0 else 0.0
+        if _leans(count, kt, fit_intercept) and band >= kt and held.scale() is not None:
+            return 0.0
+        v = st["vsq"][j]
+        if not _leans(st["wobs"][j] ** 2 / v if v > 0.0 else rows, kt, fit_intercept):
+            return np.nan
+        return _midpoint_quantile(held.rows if refit_rows > 0 else held.rows(), quantile)
+
     st = init()
     for i in range(n):
         if reset[i]:
@@ -1911,7 +1956,7 @@ def robust_ref(
                 if st["wj"][j] >= np.finfo(float).tiny and st["seen"][j] >= kt:
                     p_own[j] = z @ st["beta"][j]
                     if ready and st["wobs"][j] >= min_weight:
-                        pred[i, j] = p_own[j]
+                        pred[i, j] = p_own[j] + (served(j) if is_quantile else 0.0)
                         if not np.isnan(Y[i, j]):
                             resid[i, j] = Y[i, j] - pred[i, j]
 

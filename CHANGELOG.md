@@ -132,6 +132,52 @@ functions or window operators, outside the `Moves:` grammar.
   while full-stream `sarima.pred_y` moves by up to `6.29e-2` vs `2.2.0`.
   Moves: `sarima.*`.
 
+- **`quantile` serves a quantile while it still takes least-squares rows**
+  (PLAN 889). A fit takes ordinary least-squares rows until it holds about
+  two rows a coefficient, counted with decay, and those rows fit the
+  conditional mean, which is what it served. Under a half-life of less than
+  about 1.45 rows a coefficient the count never gets there: at 10 features,
+  `quantile=0.9` and half-lives of 8 to 14 rows, 0.49 to 0.50 of targets fell
+  at or below the prediction, for good. 2.2.0 has it.
+  - While the last row learned was such a row, the prediction is now the fit's
+    plus the weighted `quantile` of the fit's own out-of-sample residuals, each
+    at the midpoint of its own weight: 0.88 to 0.89 of targets on the same
+    streams, with the check loss halved (0.632 to 0.312 at a half-life of 10,
+    where scikit-learn's `QuantileRegressor` fitted afresh on the same rows and
+    weights has 0.391). At the median of symmetric noise the check loss is 2%
+    higher (0.627 against 0.614).
+  - It is null, with `withheld_reason` `not_identified`, until the
+    least-squares fit is known to within the noise: about two rows a
+    coefficient by Kish's size of the decayed weights, `(Σv)² / Σv²`. The
+    first rows of every stream wait a few rows longer than they did, and
+    under a half-life below about 0.71 rows a coefficient the wait does not
+    end.
+  - `coef`'s intercept includes the level meanwhile, so a prediction is still
+    the last coefficients applied to the row, and it moves between solves too.
+    With `fit_intercept=False` `pred` includes it and `coef` does not. An
+    `ewridge` with `prior_from` a `quantile` spec shrinks toward the
+    coefficients with the level in them, and an `online_bagging_regressor` over
+    `quantile` combines its members' predictions as served.
+  - What the fit learns does not move, to the bit, nor does the prediction
+    of a row after a quantile step. Past the warm-up it still takes a
+    least-squares row where its band has emptied, 1 to 3 rows in 2,500 at
+    `quantile=0.95`, and serves the level there too. The diagnostics formed
+    from the predictions, `sigma` and `zscore` among them, follow the
+    predictions served.
+  - A row learned late under `label_clock` counts by its age in the warm-up's
+    sums, as in its weight. It entered whole, so late rows ended the warm-up
+    early.
+
+  A row past the warm-up takes 1.6% more instructions at 20 features (12,826
+  against 12,627, on macOS arm64) and 3% at one feature. A row in the warm-up
+  takes 4 to 11% more.
+
+  A state saved by 2.2.0 or before kept no sign of its residuals. It is served
+  as 2.2.0 served it, and predicting alone never changes that; one that goes on
+  learning takes the level once its new residuals hold more than half of its
+  rows' weight, one half-life of rows, or at its refit where that still waits.
+  Moves: `quantile.*`, `ewridge.*`, `online_bagging_regressor.*`.
+
 - **`quantile` uses centered MAD residual scale, vanishing *conquer*
   bandwidth, and unit-score Newton weighting** (PLAN 821; Rule 5 tier (c)
   exception #93, granted by the user 2026-12-21; against the policy on

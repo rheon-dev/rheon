@@ -356,8 +356,8 @@ def quantile(
     ``min_weight``, ``group``, ``weight``, and diagnostics) are documented in
     :mod:`rheon.spec`. ``min_weight`` checks each target's own decayed raw row
     weights (not band weight) and withholds output only; each target waits for
-    one learned row per coefficient before its first prediction and uses
-    ordinary least squares during initial Kish warm-up.
+    two learned rows or so per coefficient, by Kish's size of their weights,
+    before its first prediction (``not_identified`` until then).
 
     ``targets``
         Target columns to fit independently.
@@ -428,15 +428,16 @@ def quantile(
 
     ``pred_<t>``, ``resid_<t>``
         Per-target out-of-sample quantile prediction and signed residual
-        ``y - pred_<t>`` (about a fraction ``tau`` of residuals are negative
-        once converged).
+        ``y - pred_<t>`` (about a fraction ``tau`` of residuals are negative).
     ``weight_sum``
         Accumulated weight before the row and before its decay.
     ``settled_frac``, ``withheld_reason``
         Standard readiness fields (:mod:`rheon.spec`).
     ``coef``
         Flat ``List(Float64)`` of coefficients per target, intercept first when
-        ``fit_intercept=True`` (:func:`coef_index`).
+        ``fit_intercept=True`` (:func:`coef_index`). On least-squares rows the
+        intercept includes the level the prediction is served with (below),
+        which moves between solves too.
     ``support_coef``
         Per-coefficient data share ``1 - ridge * (S^-1)_jj`` on ``coef`` rows
         (:mod:`rheon.spec`).
@@ -473,7 +474,20 @@ def quantile(
 
     During initial warm-up, while ``s == 0``, or whenever the band Gram holds
     fewer than one row per coefficient, rows enter as ordinary least-squares
-    rows to keep the Hessian well-defined.
+    rows to keep the Hessian well-defined. The fit is then of the conditional
+    mean, so while the last row learned was such a row a prediction is the
+    fit's plus a level ``c``, the weighted ``tau``-quantile of the fit's own
+    past out-of-sample residuals:
+
+    .. code-block:: text
+
+        pred = z' * beta + c
+        c    = value at tau * V of the residuals e_(1) <= e_(2) <= ...,
+               e_(i) placed at v_(1) + ... + v_(i-1) + v_(i) / 2,
+               linear in between and the end residual's value past either end
+
+    with ``v_i`` each row's decayed weight and ``V`` their sum. The fit learns
+    from ``z' * beta``, without the level.
 
     .. rubric:: Examples
 
@@ -530,11 +544,27 @@ def quantile(
     band populated under short half-lives. Dividing both sides of each row's
     Newton equation by ``2 * w_h`` keeps every row at unit weight in the
     smoothed objective even as ``w_h`` shrinks. Warm-up uses ordinary least
-    squares until Kish's effective sample size reaches about ``2k`` rows (where
+    squares until the decayed count of rows reaches about ``2k`` (where
     unseen-row prediction variance matches noise variance). If an extreme row
     or gap later empties the band below one raw-weight row per coefficient,
     rows temporarily fall back to ordinary least squares until the band Gram
     refills.
+
+    **The level on least-squares rows.** The decayed count of rows tops out
+    near ``1.44 * half_life / d`` for rows ``d`` apart, so under a half-life of
+    less than about ``1.45 * k`` rows, ``k`` coefficients, it never reaches
+    ``2k`` and every row is a least-squares row. The level is what makes those
+    predictions quantiles: at 10 features, ``quantile=0.9`` and half-lives of 8
+    to 14 rows, 0.88 to 0.89 of targets fall at or below the prediction, where
+    the fit alone covers 0.50. A least-squares fit is known to within the
+    noise once Kish's size of the *decayed* weights, ``(sum v)^2 / sum v^2``,
+    reaches the same ``2k`` rows, and predictions are withheld as
+    ``not_identified`` before that. That size levels off at about
+    ``2.9 * half_life / d``, so a half-life below about ``0.71 * k`` rows never
+    serves. The quantile is exact while the refit's buffer waits, and read from
+    the signed sketch (within 2.2% of a residual) after it. With
+    ``fit_intercept=False`` the coefficients have no place for the level:
+    ``pred_<t>`` includes it and ``coef`` does not.
 
     **Initial refit and memory.** At ``quantile_refit_rows`` (or
     ``quantile_refit_span``), Newton steps with backtracking line search

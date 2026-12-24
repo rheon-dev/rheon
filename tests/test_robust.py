@@ -10,7 +10,7 @@ import polars as pl
 import pytest
 
 from data import synthetic
-from reference import SignedEwIqr
+from reference import SignedEwIqr, _midpoint_quantile
 from rheon import polars as rp
 
 TIER = "mixed"
@@ -435,10 +435,13 @@ class TestTheQuantileFitsDefinition:
         coef = np.array([c if c is not None else [np.nan] * 3 for c in out["coef"].to_list()])
         return pred, coef
 
-    def rows(self, x, y, pred, tau, half_life):
+    def rows(self, x, y, pred, coef, tau, half_life):
         """Each row's part by the module doc's rules, from the rows and the
         bank's own predictions: ``"ols"``, ``"band"`` (with ``h``) or
-        ``"nudge"`` (with its step, as the sum form takes it)."""
+        ``"nudge"`` (with its step, as the sum form takes it). The residuals
+        are of the fit's own prediction: on a least-squares row the
+        coefficients before the row less the level in their intercept, the
+        weighted quantile of the residuals so far."""
         n = len(y)
         Z = np.column_stack([np.ones(n), x])
         k = Z.shape[1]
@@ -464,7 +467,12 @@ class TestTheQuantileFitsDefinition:
             # (1 + (k - 1) n / (n - k - 1)) / n, is at most 1 (review 584, X2-1)
             dof = rows - k - 1.0
             warm = dof <= 0.0 or 1.0 + (k - 1) * rows / dof > rows
-            if not np.isfinite(pred[t]) or warm or aged_rows < k or scale is None:
+            # What the last row learned as decides what the fit is served with.
+            own = pred[t]
+            if not kinds or kinds[-1] == "ols":
+                level = _midpoint_quantile(iqr.rows(), tau)
+                own = coef[t - 1] @ Z[t] - (0.0 if np.isnan(level) else level) if t >= k else np.nan
+            if not np.isfinite(own) or warm or aged_rows < k or scale is None:
                 kinds.append("ols")
                 fit_rows.append(t)
                 fit_w.append(1.0)
@@ -473,7 +481,7 @@ class TestTheQuantileFitsDefinition:
                 rate = min(1.0, ((k + math.log(max(bw_n, 1.0))) / bw_n) ** 0.4)
                 width = max(self.EPS, rate)
                 h = scale * width
-                r = y[t] - pred[t]
+                r = y[t] - own
                 h_at[t] = h
                 if abs(r) < h:
                     kinds.append("band")
@@ -493,8 +501,8 @@ class TestTheQuantileFitsDefinition:
                     most = abs(r) / (1.0 + leverage)
                     step = np.copysign(most, raw) if abs(raw) > most else raw
                     nudge[t] = band_w * step * Z[t]
-            if np.isfinite(pred[t]):
-                iqr.add(y[t] - pred[t], 1.0)
+            if np.isfinite(own):
+                iqr.add(y[t] - own, 1.0)
         return Z, lam, kinds, h_at, w_at, nudge
 
     @pytest.mark.parametrize(("half_life", "tau"), [(float("inf"), 0.5), (300.0, 0.9)])
@@ -508,7 +516,7 @@ class TestTheQuantileFitsDefinition:
         the last solve."""
         x, y = self.stream()
         pred, coef = self.fit(x, y, tau, half_life)
-        Z, lam, kinds, h_at, w_at, nudge = self.rows(x, y, pred, tau, half_life)
+        Z, lam, kinds, h_at, w_at, nudge = self.rows(x, y, pred, coef, tau, half_life)
         beta = coef[-1]
         T = len(y) - 1
         g, size = np.zeros(3), np.zeros(3)
@@ -545,7 +553,7 @@ class TestTheQuantileFitsDefinition:
         # fit tracks the true line closely.
         y[glitch] = 1.0 + 0.8 + 0.4 + 0.5
         pred, coef = self.fit(x, y, 0.5, 500.0)
-        Z, _, kinds, _, _, _ = self.rows(x, y, pred, 0.5, 500.0)
+        Z, _, kinds, _, _, _ = self.rows(x, y, pred, coef, 0.5, 500.0)
         nudged = [t for t in range(len(y)) if kinds[t] == "nudge"]
         worst = max((abs(coef[t] @ Z[t] - pred[t]) / abs(y[t] - pred[t]), t) for t in nudged)
         # Bound (task 273): where the bound binds, at the glitch rows, the
@@ -937,9 +945,14 @@ class TestTheQuantileSolveEvery:
         df = self.frame()
         out = rp.ModelBank([self.spec()]).fit_predict(df).unnest("m")
         t, ws = df["t"].to_numpy(), out["weight_sum"].to_numpy()
+        # A solve moves the slopes; the intercept also takes in the level the
+        # fit is served with on least-squares rows, which moves with each.
         coef = out["coef"].to_list()
+        slopes = [c and c[1:] for c in coef]
         moved = [
-            i for i in range(self.N) if coef[i] is not None and (i == 0 or coef[i] != coef[i - 1])
+            i
+            for i in range(self.N)
+            if slopes[i] is not None and (i == 0 or slopes[i] != slopes[i - 1])
         ]
         # The first period ends on the first row `EVERY` past the first's,
         # and solves before it on the default weight-share schedule: once
@@ -1053,7 +1066,9 @@ def test_on_the_row_clock_solve_every_is_its_row_cap(loss):
 
     clock = run(solve_every=7.0)
     assert clock.equals(run(solve_every=1e9, max_rows_between_solves=7), null_equal=True)
-    c = clock["coef"].to_list()
+    # The slopes: `quantile`'s intercept takes in the level it is served with
+    # while it warms up, which moves with each residual and not with a solve.
+    c = [c and c[1:] for c in clock["coef"].to_list()]
     assert [i for i in range(1, n) if c[i] != c[i - 1]] == [1, 2, 3, 4, 5, *range(6, n, 7)]
 
 

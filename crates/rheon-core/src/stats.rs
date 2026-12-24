@@ -18,6 +18,21 @@ use std::collections::VecDeque;
 
 use serde::{Deserialize, Serialize};
 
+/// A weighted quantile read between the rows either side of `target`, each
+/// given as its value and its midpoint on the running weight, `under`'s below
+/// `target` and `over`'s at or past it: linear between the two, and the one
+/// there is where the target lies past the sample's first or last midpoint.
+pub(crate) fn between_midpoints(
+    under: Option<(f64, f64)>,
+    over: Option<(f64, f64)>,
+    target: f64,
+) -> Option<f64> {
+    match (under, over) {
+        (Some((a, at_a)), Some((b, at_b))) => Some(a + (b - a) * ((target - at_a) / (at_b - at_a))),
+        (end, None) | (None, end) => end.map(|(e, _)| e),
+    }
+}
+
 mod signed;
 pub use signed::{IQR_BAND_OCTAVES, SignedEwQuantile};
 

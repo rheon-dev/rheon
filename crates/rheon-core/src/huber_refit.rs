@@ -694,6 +694,18 @@ impl RefitBuf {
         Some((s > 0.0 && s.is_finite()).then_some(s))
     }
 
+    /// Whether the buffer holds its rows' signed residuals and its refit
+    /// waits: the target's sketch takes none meanwhile.
+    pub(crate) fn reads_signed(&self) -> bool {
+        self.signed && self.reads_resid()
+    }
+
+    /// The weighted `p`-quantile of the residuals the buffer holds, exact at
+    /// the scale's weights to now ([`HeldMedian::midpoint_quantile`]).
+    pub(crate) fn midpoint_quantile(&self, p: f64) -> Option<f64> {
+        self.median.midpoint_quantile(0, p)
+    }
+
     /// The tree of the residuals held, built again from the rows and runs in
     /// their order, each decay as the stream took it: what a restored
     /// buffer reads from, the weights the live buffer reached, to the bit.

@@ -476,6 +476,10 @@ def test_inf_and_any_value_past_the_threshold_never_solve(model, extra, cap):
     inner = next(iter(state.values()))
     assert inner["first_period_by_share"] is False
     coef = inf["coef"].to_list()
+    if model == "quantile":
+        # Its intercept takes in the level it is served with while it warms
+        # up, which moves with each residual; a solve moves the slopes.
+        coef = [c and c[1:] for c in coef]
     moved = [i for i in range(1, df.height) if coef[i] != coef[i - 1]]
     print(f"{model}, cap {cap}: the fit moved on {moved[:6]}... ({len(moved)} rows)")
     if cap is None:
