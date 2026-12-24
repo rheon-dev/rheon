@@ -76,3 +76,7 @@ crates/rheon-core/src/knn/classifier.rs:295:21: replace || with && in <impl Onli
 crates/rheon-core/src/knn/classifier.rs:294:20: delete ! in <impl OnlineModel for KnnClassifier>::restore
 crates/rheon-core/src/knn/classifier.rs:295:24: delete ! in <impl OnlineModel for KnnClassifier>::restore
 crates/rheon-core/src/knn/classifier.rs:298:45: replace || with && in <impl OnlineModel for KnnClassifier>::restore
+crates/rheon-core/src/knn/classifier.rs:298:51: replace >= with < in <impl OnlineModel for KnnClassifier>::restore
+crates/rheon-core/src/knn/classifier.rs:298:71: replace == with != in <impl OnlineModel for KnnClassifier>::restore
+crates/rheon-core/src/knn/classifier.rs:298:83: replace < with == in <impl OnlineModel for KnnClassifier>::restore
+crates/rheon-core/src/knn/classifier.rs:298:83: replace < with > in <impl OnlineModel for KnnClassifier>::restore
