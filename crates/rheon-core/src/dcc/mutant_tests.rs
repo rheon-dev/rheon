@@ -960,3 +960,20 @@ fn delta_is_the_generalized_eigenvalue_at_more_series() {
         }
     }
 }
+
+/// Weights whose squares underflow give no count of the rows, so no fit,
+/// where a count read as `(Σw)²/0` would be infinite.
+#[test]
+fn weights_whose_squares_underflow_fit_nothing() {
+    let mut c = cfg(2, false, None);
+    c.warm_rows = 64;
+    let mut m = Dcc::new(c).unwrap();
+    let w = 1e-162;
+    assert!(w > 0.0 && w * w == 0.0);
+    for z in dcc_rows(2, 64, 0.5, 40) {
+        m.step(&[], &ys(&z), 1.0, w);
+    }
+    assert!(!m.started());
+    assert_eq!(m.refits(), 1);
+    assert!(m.start_lr().is_nan(), "{}", m.start_lr());
+}

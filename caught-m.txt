@@ -689,3 +689,19 @@ crates/rheon-core/src/dcc/region.rs:245:13: replace * with / in identity
 crates/rheon-core/src/dcc/region.rs:245:17: replace + with - in identity
 crates/rheon-core/src/dcc/rows.rs:65:16: replace > with >= in read
 crates/rheon-core/src/dcc/rows.rs:65:22: replace && with || in read
+crates/rheon-core/src/dcc.rs:548:9: replace Stage::has_values -> bool with true
+crates/rheon-core/src/dcc.rs:550:13: replace && with || in Stage::has_values
+crates/rheon-core/src/dcc.rs:551:13: replace && with || in Stage::has_values
+crates/rheon-core/src/dcc.rs:552:13: replace && with || in Stage::has_values
+crates/rheon-core/src/dcc.rs:555:38: replace && with || in Stage::has_values
+crates/rheon-core/src/dcc.rs:555:74: replace && with || in Stage::has_values
+crates/rheon-core/src/dcc.rs:556:13: replace && with || in Stage::has_values
+crates/rheon-core/src/dcc.rs:557:13: replace && with || in Stage::has_values
+crates/rheon-core/src/dcc.rs:558:13: replace && with || in Stage::has_values
+crates/rheon-core/src/dcc.rs:559:13: replace && with || in Stage::has_values
+crates/rheon-core/src/dcc.rs:560:13: replace && with || in Stage::has_values
+crates/rheon-core/src/dcc.rs:561:13: replace && with || in Stage::has_values
+crates/rheon-core/src/dcc.rs:1344:9: replace <impl OnlineModel for Dcc>::grown_bytes -> Option<u64> with None
+crates/rheon-core/src/dcc.rs:1344:9: replace <impl OnlineModel for Dcc>::grown_bytes -> Option<u64> with Some(0)
+crates/rheon-core/src/dcc.rs:1344:9: replace <impl OnlineModel for Dcc>::grown_bytes -> Option<u64> with Some(1)
+crates/rheon-core/src/dcc.rs:1133:34: replace > with >= in Dcc::try_start

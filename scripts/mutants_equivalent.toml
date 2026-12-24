@@ -5796,3 +5796,19 @@ mutation = "replace < with <="
 line_has = "let neg = |v: f64| if v < 0.0 { v } else { 0.0 };"
 why = """only `v = ±0` differs, giving a zero of the other sign: the product enters `N̄` \
 as `r (±0 − N̄)` added to `N̄`, which starts at +0.0, so both signs give the same bits"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dcc.rs"
+function = "Dcc::try_start"
+mutation = "replace + with -"
+line_has = "let (w_sum_d, w2_sum_d) = wts.iter().fold((0.0, 0.0), |(a, b), &w| (a + w, b + w * w));"
+columns = [79]
+why = """`a - w` gives `-Σw` to the bit, and `w_sum_d` is read only squared"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dcc.rs"
+function = "Dcc::try_start"
+mutation = "replace > with >="
+line_has = "if !(big_w > 0.0 && kish_ok && mat::definite(&qbar, k, &mut chol)) {"
+why = """every buffered row has a weight above 0 and `big_w = f big_w + w` ends at or \
+above the last of them, so it is never 0"""
