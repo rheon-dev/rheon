@@ -1534,6 +1534,31 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **A bounded or fixed-sum fit no longer depends on the fit before it where
+  features are collinear.** `ewridge` under `coef_min`, `coef_max` or
+  `coef_sum` starts each solve from its last fit. Between two equal columns,
+  or nearly equal ones, the rows do not say how to split a slope, and the
+  solver kept the split it was started with. With `y = 2a` for 200 rows and
+  `0.1a` for 200 more, two equal features and `coef_max=[0.1, 10]`,
+  `ridge_scale="sum"` read `(0.1, 0.002)`, left over from the first 200
+  rows; `rheon.gram.solve` of the same moments reads `(0.051, 0.051)`, and
+  now so does the model.
+  - The last fit is the start only where the features' smallest curvature,
+    each scaled to 1, is above `6.3e-6`: about where two features'
+    correlation is below 0.99999. There the start can move the answer by no
+    more than about that much. Elsewhere the solve starts where the ridge
+    and the priors pull to, or from zero.
+  - The rule is one for every path: both `ridge_scale`s, with `prior_from`
+    or a `coef_prior`, standardized or not. With `ridge_scale="sum"` and a
+    ridge of 0, a solve of exactly collinear features now counts in
+    `solve_failures()`, as it did under `"mean"`.
+  - A fit of features that are not so close keeps its bits: 28,800 solves of
+    3 to 50 features correlated up to 0.75 gave the same ones.
+
+  What moves is the split between nearly collinear features, by up to all of
+  it; their predictions move only where the features part. Moves:
+  `ewridge.*` under `coef_min`, `coef_max` or `coef_sum`.
+
 - **`window_budget` counts what a row adds to the snapshots already held.**
   Under `label_clock` a row whose label comes late joins the snapshots after
   it. Where one of its targets is null and another is not, a snapshot whose
