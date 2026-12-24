@@ -5606,3 +5606,14 @@ mutation = "replace > with >="
 line_has = "if v.is_finite() && v > 0.0 {"
 columns = [35]
 why = """the two differ at `v = 0`, where both give 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/observer.rs"
+function = "gini_impurity"
+mutation = "replace += with -="
+line_has = """
+let mut t = 0.0;
+    for &c in counts {
+        t += c;"""
+columns = [11]
+why = """`t` is then the exact negative of the total: it is read by `t == 0.0` and by `p = c / t`, which is squared, so every bit of the result is the same"""

@@ -2026,3 +2026,58 @@ fn the_mean_of_rows_past_the_range_apart_is_taken_by_shares() {
     o.update(-1e308, 3.0);
     assert!((o.mean / -5e307 - 1.0).abs() < 1e-15, "{}", o.mean);
 }
+
+/// An observer's sums are finite, its weight and squares not negative, and
+/// while it has rows its least value is not past its most.
+#[test]
+fn an_observers_damaged_field_is_not_valid() {
+    let good = GaussianObs {
+        n: 2.0,
+        mean: 1.0,
+        s: 2.0,
+        min: 0.0,
+        max: 2.0,
+    };
+    assert!(good.is_valid());
+    let damaged: [fn(&mut GaussianObs); 9] = [
+        |o| o.n = f64::INFINITY,
+        |o| o.n = -1.0,
+        |o| o.mean = f64::NAN,
+        |o| o.s = f64::INFINITY,
+        |o| o.s = -1.0,
+        |o| o.min = f64::NEG_INFINITY,
+        |o| o.max = f64::INFINITY,
+        |o| o.min = 3.0,
+        |o| o.n = f64::NAN,
+    ];
+    for (i, damage) in damaged.iter().enumerate() {
+        let mut bad = good;
+        damage(&mut bad);
+        assert!(!bad.is_valid(), "damage {i}");
+    }
+}
+
+/// An observer whose rows are all one value has no spread to read a share
+/// from, and puts none of its weight below a point.
+#[test]
+fn an_observer_without_spread_has_no_share_below_a_point() {
+    let mut o = GaussianObs::default();
+    o.update(1.0, 1.0);
+    o.update(1.0, 1.0);
+    assert_eq!(o.cdf_w2(2.0, 2.0), 0.0);
+}
+
+/// Under Gini a split's merit is the fall in impurity, `1 − Σ p²`: from
+/// 1/2 at four rows a class to 3/8 on each side of a 3 to 1 split.
+#[test]
+fn a_gini_merit_is_the_fall_in_impurity() {
+    let merit = split_merit(
+        &[4.0, 4.0],
+        &[3.0, 1.0],
+        &[1.0, 3.0],
+        4.0,
+        4.0,
+        SplitCriterion::Gini,
+    );
+    assert_eq!(merit, 0.125);
+}
