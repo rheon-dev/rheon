@@ -318,6 +318,8 @@ fn each_member_is_charged_the_row_it_named() {
     let members = &m.targets[0].members;
     assert!((members[0].sq_err_sum - 32.0).abs() < 1e-6);
     assert!((members[1].sq_err_sum - 12.0).abs() < 1e-6);
+    // Each row a target learns moves its draws on.
+    assert_eq!(m.targets[0].rows_learned, 2);
 }
 
 #[test]
