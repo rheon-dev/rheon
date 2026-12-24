@@ -5977,3 +5977,19 @@ mutation = "replace < with <="
 line_has = "if s < p && c * s * s <= tol {"
 why = """at `s = p`, `c·s² = s`, which is above `tol` here (`s <= tol` returned \
 above), so the second test refuses as the first did"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/cd.rs"
+function = "young"
+mutation = "replace match guard prior_scale < 1.0 with true"
+line_has = "Some(n) if prior_scale < 1.0 => {"
+why = """`prior_scale` is at most 1, and at 1 the arm gives a limit of \
+`n·2/0 = ∞` (or `0/0` at `n = 1`), which `warming_up` reads as not warming \
+up, so `young` is true as under the other arm"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/cd.rs"
+function = "young"
+mutation = "replace < with <="
+line_has = "Some(n) if prior_scale < 1.0 => {"
+why = """as above: at `prior_scale = 1` both arms give true"""
