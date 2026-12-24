@@ -147,6 +147,8 @@ fn rank_one_rows(c: &mut [f64], k: usize, d: &[f64], a: f64, b: f64) {
 /// than a square's rows at 20 features on arm64, with no statistic read).
 #[cfg(test)]
 thread_local! {
+    /// The rank-one steps taken on the resolved-deviation path.
+    static RESOLVED_STEPS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     /// The diagonally shrunk reads this thread has taken without a copy.
     static INLINE_SHRUNK_READS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     /// The precision inverses this thread has solved.
@@ -1809,6 +1811,8 @@ impl EwCov {
     #[cold]
     #[inline(never)]
     fn rank_one_resolved<S: CoStep>(&mut self, x: &[f64], a: f64, b: f64, step: &mut S) {
+        #[cfg(test)]
+        RESOLVED_STEPS.with(|n| n.set(n.get() + 1));
         let k = self.k;
         if step.settle(self.c.packed_mut(), k) {
             self.merged.forget();

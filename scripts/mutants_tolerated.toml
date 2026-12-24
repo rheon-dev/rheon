@@ -1719,3 +1719,12 @@ line_has = """.map(|((&xi, &mi), &li)| crate::comp::dev(xi, mi, li)),
 kind = "tie"
 why = """the two part only where the history's share is `FORGOTTEN` (2⁻⁵²) to \
 the bit, and there differ by the rounding of `b·d`, about `2⁻⁵³·|m − x|`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCov::update_by"
+mutation = "replace < with <="
+line_has = "if b > 0.0 && a < crate::comp::FORGOTTEN {"
+kind = "tie"
+why = """the two part only where the history's share is `FORGOTTEN` (2⁻⁵²) to \
+the bit, and there differ by the rounding of `b·d`, about `2⁻⁵³·|m − x|`"""

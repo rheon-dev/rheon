@@ -1487,8 +1487,10 @@ mod tests {
             }
             t
         };
-        let t = filled(1e-200);
-        for lam in [1.0, 0.5] {
+        for (t, lam) in [1e-200, 3.0]
+            .into_iter()
+            .flat_map(|w| [(filled(w), 1.0), (filled(w), 0.5)])
+        {
             let want = t.decayed(lam);
             let mut p = Packer::default();
             t.write_decayed(lam, &mut p);
@@ -1503,12 +1505,14 @@ mod tests {
             over.unpack_into(&mut from(&p));
             assert_eq!(over, want, "{lam}");
             let mut shaped = want.clone();
-            shaped.age(0, 0.5);
+            shaped.learn(0, 99.0, 0.5, 0.5, 1.0, 1.0);
+            assert_ne!(shaped, want, "{lam}");
             shaped.refill(&mut from(&p));
             assert_eq!(shaped, want, "{lam}");
             let mut q = Packer::default();
             want.pack(&mut q);
             assert_eq!(q.words, p.words, "{lam}");
+
             assert_eq!(q.dims, p.dims, "{lam}");
         }
     }

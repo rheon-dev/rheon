@@ -972,3 +972,32 @@ fn a_first_co_moment_only_step_moves_every_pair() {
         }
     }
 }
+
+/// A row whose values are exactly at the means takes the ordinary step, and
+/// one a rounding from them the resolved one.
+#[test]
+fn a_value_at_its_mean_takes_the_ordinary_step() {
+    let mut c = EwCov::new(2);
+    c.update(&[2.0, 8.0], 1.0, 1.0);
+    c.update(&[2.0, 8.0], 1.0, 1.0);
+    let taken = |c: &mut EwCov, x: [f64; 2]| {
+        let before = RESOLVED_STEPS.with(std::cell::Cell::get);
+        c.update(&x, 1.0, 1.0);
+        RESOLVED_STEPS.with(std::cell::Cell::get) - before
+    };
+    assert_eq!(taken(&mut c, [2.0, 8.0]), 0);
+    assert_eq!(taken(&mut c, [2.0, 9.0]), 0);
+    let mean = c.m[0];
+    assert_eq!(taken(&mut c, [mean * (1.0 + f64::EPSILON), 9.0]), 1);
+}
+
+/// Forgetting the runs leaves no held value until a new one starts.
+#[test]
+fn forgetting_the_runs_leaves_none_held() {
+    let mut c = EwCov::new(1);
+    c.update(&[3.0], 1.0, 1.0);
+    c.update(&[3.0], 1.0, 1.0);
+    assert_eq!(c.held_from(0, 1), Some(3.0));
+    c.forget_runs();
+    assert_eq!(c.held_from(0, 1), None);
+}
