@@ -82,6 +82,12 @@ fn a_two_product_is_the_rounded_product_and_its_exact_error() {
         pairs.push((big_one, big_one / 1.0e160));
     }
     pairs.push((7.7e151, -6.6e151));
+    // Past `2^996`, where splitting without scaling down overflows, on
+    // either side.
+    for huge in [1.5e300, 9.876_543_21e305, 1.7e308] {
+        pairs.push((huge, 0.123_456_789_012_345_6));
+        pairs.push((-1.000_000_123_456e-9, huge));
+    }
     pairs.retain(|&(a, b)| (a * b).is_finite());
     assert!(pairs.len() > 400);
     for (a, b) in pairs {
@@ -323,4 +329,17 @@ fn an_accumulator_rounds_ties_to_even_once() {
         sum(&[f64::MIN_POSITIVE, -5e-324]),
         f64::MIN_POSITIVE - 5e-324
     );
+}
+
+#[test]
+fn only_a_half_life_of_plus_infinity_or_a_lambda_of_one_is_undecayed() {
+    assert!(is_undecayed(Decay::Halflife(f64::INFINITY)));
+    assert!(is_undecayed(Decay::Lam(1.0)));
+    for d in [
+        Decay::Halflife(f64::NEG_INFINITY),
+        Decay::Halflife(5.0),
+        Decay::Lam(0.5),
+    ] {
+        assert!(!is_undecayed(d), "{d:?}");
+    }
 }

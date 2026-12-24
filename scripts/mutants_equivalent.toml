@@ -6013,3 +6013,34 @@ line_has = "if qt > 0.0 {"
 why = """`Q = 0` means no part has weight for the target (`w = 0`) or every \
 weight is subnormal (`w²` is 0 at the scale 1), so the mutant's `(w/s)²/0` is \
 `0/0`, the NaN the guard gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "two_prod"
+mutation = "replace || with &&"
+line_has = "if !p.is_finite() || p == 0.0 {"
+why = """let through, an infinite or NaN `p` splits to a NaN error that the last \
+line turns into `(p, 0)`, and a `p` of 0 (an underflow takes every partial \
+product to 0) gives an error of 0, of either sign, which no caller tells from 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "two_prod"
+mutation = "replace > with >="
+line_has = "let (sa, sb, unscale) = if a.abs() > THRESH || b.abs() > THRESH {"
+why = """at exactly 1e150 both paths are exact: scaling by `2^-53` and back is \
+exact there, so the split and its error are the same numbers"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "two_prod"
+mutation = "replace > with >="
+line_has = "let (a2, s1) = if a.abs() > THRESH {"
+why = """as above"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "two_prod"
+mutation = "replace > with >="
+line_has = "let (b2, s2) = if b.abs() > THRESH {"
+why = """as above"""
