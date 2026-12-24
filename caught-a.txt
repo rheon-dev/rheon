@@ -1,0 +1,18 @@
+crates/rheon-core/src/conformal.rs:636:9: replace Conformal::update_against_emitted with ()
+crates/rheon-core/src/conformal.rs:640:38: replace && with || in Conformal::update_against_emitted
+crates/rheon-core/src/conformal.rs:641:26: delete - in Conformal::update_against_emitted
+crates/rheon-core/src/conformal.rs:642:26: delete - in Conformal::update_against_emitted
+crates/rheon-core/src/conformal.rs:643:28: replace && with || in Conformal::update_against_emitted
+crates/rheon-core/src/conformal.rs:643:19: replace >= with < in Conformal::update_against_emitted
+crates/rheon-core/src/conformal.rs:643:37: replace <= with > in Conformal::update_against_emitted
+crates/rheon-core/src/conformal_variants.rs:503:36: replace && with || in SignedConformal::update_against_inner_as
+crates/rheon-core/src/conformal_variants.rs:505:34: delete - in SignedConformal::update_against_inner_as
+crates/rheon-core/src/conformal_variants.rs:506:36: replace && with || in SignedConformal::update_against_inner_as
+crates/rheon-core/src/conformal_variants.rs:710:51: replace * with + in ConformalSlot::update_against_hits
+crates/rheon-core/src/conformal_variants.rs:710:51: replace * with / in ConformalSlot::update_against_hits
+crates/rheon-core/src/conformal_variants.rs:716:53: replace * with + in ConformalSlot::update_against_hits
+crates/rheon-core/src/conformal_variants.rs:716:53: replace * with / in ConformalSlot::update_against_hits
+crates/rheon-core/src/conformal_variants.rs:716:69: replace + with - in ConformalSlot::update_against_hits
+crates/rheon-core/src/conformal_variants.rs:716:69: replace + with * in ConformalSlot::update_against_hits
+crates/rheon-core/src/conformal_variants.rs:716:64: replace * with + in ConformalSlot::update_against_hits
+crates/rheon-core/src/conformal_variants.rs:716:64: replace * with / in ConformalSlot::update_against_hits
