@@ -380,3 +380,11 @@ Shards 1-10 were not run by cargo mutants. What is left in them:
 - 9 others (held_information 516, slide 559 and 583): all put in by hand, all
   caught by the new tests.
 (The stopped shard 0 stage 2, on replay_of's constants, was not finished.)
+
+## Status 2026-12-24 16:52 UTC
+The lines above are the record of what each run missed; a line stays after it
+is settled. All six files with lines above, and adaptive.rs, have been
+settled: by a new test, or in scripts/mutants_equivalent.toml (32 entries
+added). Now running: `scripts/quick.sh --extended` on 4b9cfdcf. Next: every
+line above (missed and TIMEOUT) is put into the current tree again, one at a
+time, and its verdict recorded here, so that nothing rests on an earlier run.
