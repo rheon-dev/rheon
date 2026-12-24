@@ -161,3 +161,15 @@ crates/rheon-core/src/dist_fit/skewt_fit.rs:598:61: replace * with / in SkewTFit
 crates/rheon-core/src/dist_fit/skewt_fit.rs:602:26: replace > with == in SkewTFit::learn
 crates/rheon-core/src/dist_fit/skewt_fit.rs:602:26: replace > with < in SkewTFit::learn
 crates/rheon-core/src/dist_fit/skewt_fit.rs:612:16: delete ! in SkewTFit::learn
+crates/rheon-core/src/dist_fit/skewt_fit.rs:777:12: delete ! in SkewTFit::status
+crates/rheon-core/src/dist_fit/skewt_fit.rs:813:9: replace SkewTFit::sound -> bool with true
+crates/rheon-core/src/dist_fit/skewt_fit.rs:813:9: replace SkewTFit::sound -> bool with false
+crates/rheon-core/src/dist_fit/skewt_fit.rs:815:13: replace && with || in SkewTFit::sound
+crates/rheon-core/src/dist_fit/skewt_fit.rs:814:13: replace && with || in SkewTFit::sound
+crates/rheon-core/src/dist_fit/skewt_fit.rs:813:20: replace + with - in SkewTFit::sound
+crates/rheon-core/src/dist_fit/skewt_fit.rs:813:20: replace + with * in SkewTFit::sound
+crates/rheon-core/src/dist_fit/skewt_fit.rs:819:21: replace && with || in SkewTFit::sound
+crates/rheon-core/src/dist_fit/skewt_fit.rs:818:21: replace && with || in SkewTFit::sound
+crates/rheon-core/src/dist_fit/skewt_fit.rs:817:21: replace && with || in SkewTFit::sound
+crates/rheon-core/src/dist_fit/skewt_fit.rs:817:25: delete - in SkewTFit::sound
+crates/rheon-core/src/dist_fit/skewt_fit.rs:818:30: replace >= with < in SkewTFit::sound
