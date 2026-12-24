@@ -5523,7 +5523,9 @@ why = """the loop never runs: with a later snapshot held the newest block is \
 not empty. A write ends in the newest block (`put` writes after `room`), a \
 block left empty by a record that overflowed it precedes the block the \
 record moved to, and neither `pop_back` nor `pop_front` leaves an empty block \
-at the end"""
+at the end (an `assert!` in its place did not fire in 5,520 of rheon-core's \
+5,522 tests, extended included; the other two, of `garch` and `solve`, were \
+stopped unfinished and build no window)"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/window/flat.rs"
@@ -5534,7 +5536,9 @@ why = """the loop never runs: with a later snapshot held the newest block is \
 not empty. A write ends in the newest block (`put` writes after `room`), a \
 block left empty by a record that overflowed it precedes the block the \
 record moved to, and neither `pop_back` nor `pop_front` leaves an empty block \
-at the end"""
+at the end (an `assert!` in its place did not fire in 5,520 of rheon-core's \
+5,522 tests, extended included; the other two, of `garch` and `solve`, were \
+stopped unfinished and build no window)"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/window/flat.rs"
@@ -5545,7 +5549,9 @@ why = """the loop never runs: with a later snapshot held the newest block is \
 not empty. A write ends in the newest block (`put` writes after `room`), a \
 block left empty by a record that overflowed it precedes the block the \
 record moved to, and neither `pop_back` nor `pop_front` leaves an empty block \
-at the end"""
+at the end (an `assert!` in its place did not fire in 5,520 of rheon-core's \
+5,522 tests, extended included; the other two, of `garch` and `solve`, were \
+stopped unfinished and build no window)"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/window/flat.rs"
