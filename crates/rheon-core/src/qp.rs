@@ -90,6 +90,11 @@ use crate::constraint::{Constraint, Scratch as ProjScratch};
 /// from (`QpWork::g_abs`).
 const GRAD_TOL: f64 = 4e-11;
 
+/// The slope, relative to the terms it is summed from, that says a problem
+/// whose descent nothing ends is unbounded. Between this and [`GRAD_TOL`] it
+/// may be the rounding of the moments, and is no evidence.
+const STEEP: f64 = 100.0 * GRAD_TOL;
+
 /// The rounding of a bound taken through a scale and back, relative to it.
 const BOUND_ROUNDING: f64 = 4.0 * f64::EPSILON;
 
@@ -980,9 +985,13 @@ pub fn solve_qp(
     // Whether `g` is the gradient at `y`: a solved target needs none until
     // it is reached.
     let mut fresh = false;
-    // Whether a slope too slight to say the problem is unbounded was found
-    // to have no end on this free set, and is left alone.
-    let mut flat = false;
+    let mut met = false;
+    // The slope, relative to its terms, under which a direction the Hessian
+    // does not curve is left where it is. A slope is spread over several
+    // entries, and where one of them alone is past its own tolerance this is
+    // cut to a quarter; where nothing ends the descent and the slope is too
+    // slight to say the problem is unbounded, it is raised to `STEEP`.
+    let mut slight = GRAD_TOL;
     // Whether a step was taken, or the start is itself as low as one gets.
     let mut improved = false;
 
@@ -1024,7 +1033,7 @@ pub fn solve_qp(
         let mut mu = 0.0;
         let mut at_minimum = work.free.is_empty() || (pinned && is_stationary(work, false, 0.0));
         if !at_minimum {
-            let sub = solve_subproblem(work, d, eq_free, rhs_eq, refining.is_some(), flat);
+            let sub = solve_subproblem(work, d, eq_free, rhs_eq, refining.is_some(), slight);
             let SubResult::Step {
                 mu: mu_new,
                 direct_target,
@@ -1054,7 +1063,7 @@ pub fn solve_qp(
                     if ray.is_some_and(|r| r.clear) {
                         return failed(out, iters);
                     }
-                    flat = true;
+                    slight = STEEP;
                     improved = true;
                     continue;
                 }
@@ -1079,7 +1088,7 @@ pub fn solve_qp(
                     work.held[b_idx] = !moved && last_dropped.contains(&Some(b_idx));
                     last_dropped = [None; 2];
                     refining = None;
-                    flat = false;
+                    slight = GRAD_TOL;
                     continue;
                 }
                 last_dropped = [None; 2];
@@ -1089,6 +1098,11 @@ pub fn solve_qp(
                     // Refine from here, unless the last step gained nothing.
                     let left = distance(work, eq_free, rhs_eq, mu);
                     if refining.is_none_or(|w| left < w && left <= 0.5 * w) {
+                        refining = Some(left);
+                        continue;
+                    }
+                    if slight == GRAD_TOL && !is_stationary(work, eq_free, rhs_eq) {
+                        slight = 0.25 * GRAD_TOL;
                         refining = Some(left);
                         continue;
                     }
@@ -1102,11 +1116,13 @@ pub fn solve_qp(
         // `GRAD_TOL`, one wrong by more than its rounding is still tried,
         // each bound once: two moments that agree to eleven figures hold a
         // vertex by a multiplier that small, and part it by the rest.
-        let fine = is_optimal(work, d, has_eq, GRAD_TOL);
-        let tol = if fine { sum_rounding(d, 1.0) } else { GRAD_TOL };
-        if fine && is_optimal(work, d, has_eq, tol) {
+        let rounding = sum_rounding(d, 1.0);
+        if is_optimal(work, d, has_eq, rounding) {
+            met = !has_eq || on_sum(work, rhs_eq);
             break;
         }
+        let fine = is_optimal(work, d, has_eq, GRAD_TOL);
+        let tol = if fine { rounding } else { GRAD_TOL };
         let mut dropped = [None; 2];
         if !pinned {
             dropped[0] = pick_drop(work, d, Some(mu), tol, bland);
@@ -1141,14 +1157,14 @@ pub fn solve_qp(
             work.state[i] = BoundState::Free;
         }
         last_dropped = dropped;
-        flat = false;
+        slight = GRAD_TOL;
     }
     // Every way out of the loop is judged by the same conditions, the ones
     // the status promises (the module docs).
     if !fresh {
         recompute_grad(work, d);
     }
-    let status = if settle(work, d, has_eq, rhs_eq) {
+    let status = if settle(work, d, has_eq, rhs_eq, met) {
         QpStatus::Converged
     } else if improved && (!has_eq || on_sum(work, rhs_eq)) {
         QpStatus::MaxIter
@@ -1236,10 +1252,10 @@ fn recompute_grad(work: &mut QpWork, d: usize) {
 /// point stands, it is put at 0 and they are asked again, first by each
 /// coordinate's own size and then by the largest, which an eigenvector's
 /// step rounds them all to.
-fn settle(work: &mut QpWork, d: usize, has_eq: bool, rhs_eq: f64) -> bool {
+fn settle(work: &mut QpWork, d: usize, has_eq: bool, rhs_eq: f64, met: bool) -> bool {
     let meets =
         |work: &QpWork| (!has_eq || on_sum(work, rhs_eq)) && is_optimal(work, d, has_eq, GRAD_TOL);
-    let met = meets(work);
+    let met = met || meets(work);
     let largest = work.y_max.iter().copied().fold(0.0f64, f64::max);
     for shared in [false, true] {
         let mut put: Vec<(usize, f64, BoundState)> = Vec::new();
@@ -1573,7 +1589,7 @@ fn solve_subproblem(
     has_eq: bool,
     rhs_eq: f64,
     refine: bool,
-    flat: bool,
+    slight: f64,
 ) -> SubResult {
     let nf = work.free.len();
     work.p.fill(0.0);
@@ -1698,7 +1714,7 @@ fn solve_subproblem(
     recompute_grad(work, d);
     work.g_f.clear();
     work.g_f.extend(work.free.iter().map(|&i| work.g[i]));
-    solve_subproblem_psd(work, has_eq && eq_norm2 > 0.0, rhs_eq, eq_norm2, flat)
+    solve_subproblem_psd(work, has_eq && eq_norm2 > 0.0, rhs_eq, eq_norm2, slight)
 }
 
 /// PSD / rank-deficient subproblem solver for `min 0.5 p^T H_FF p + g_F^T p`
@@ -1708,7 +1724,7 @@ fn solve_subproblem_psd(
     has_eq: bool,
     rhs_eq: f64,
     eq_norm2: f64,
-    flat: bool,
+    slight: f64,
 ) -> SubResult {
     let nf = work.free.len();
     let r_eq = if has_eq {
@@ -1875,13 +1891,11 @@ fn solve_subproblem_psd(
         let mut null_norm2 = 0.0;
         let mut clear = false;
         for j in (0..nz).filter(|j| !curved(j)) {
-            let tol = GRAD_TOL * size(j) + mixed;
-            let slope = proj[j].abs();
-            let steep = slope > 100.0 * tol + leaked;
-            if slope <= tol + leaked || (flat && !steep) {
+            let (slope, size) = (proj[j].abs(), size(j));
+            if slope <= slight * size + mixed + leaked {
                 continue;
             }
-            clear |= steep;
+            clear |= slope > STEEP * size + mixed + leaked;
             let coeff = -proj[j];
             null_norm2 += coeff * coeff;
             for r in 0..nz {
