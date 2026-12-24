@@ -312,3 +312,47 @@ fn the_rotation_counts_its_sweeps() {
     orthogonalize_rows(&mut s, 2, 2);
     assert_eq!(SVD_SWEEPS.with(std::cell::Cell::get), 2);
 }
+
+/// A small row beside a far longer one, so far apart that the rotation angle
+/// is below `1 / 1e154` and its tangent is read as `1 / (2 zeta)`: the rows
+/// come out orthogonal in one rotation, each still where it was.
+#[test]
+fn rows_of_very_different_lengths_are_made_orthogonal() {
+    let a = 2e-154;
+    let mut s = vec![a, a, 1e5, 0.0];
+    SVD_SWEEPS.with(|c| c.set(0));
+    orthogonalize_rows(&mut s, 2, 2);
+    assert!(SVD_SWEEPS.with(std::cell::Cell::get) <= 3);
+    assert!((s[0] / a).abs() < 1e-9, "{s:?}");
+    assert!((s[1] / a - 1.0).abs() < 1e-9, "{s:?}");
+    assert!(
+        (s[2] / 1e5 - 1.0).abs() < 1e-15 && s[3].abs() < 1e-9 * a,
+        "{s:?}"
+    );
+}
+
+/// A component the rows have not told apart from its neighbour is withheld
+/// with that reason named, on the step and on the read without it.
+#[test]
+fn a_withheld_component_is_named_as_not_separated() {
+    let mut m = StreamPca::new(cfg(3, 2, PcaMethod::Svd)).unwrap();
+    let step = m.step(&[1.0, 2.0, 3.0], &[], 1.0, 1.0);
+    assert!(step.pred.iter().all(|v| v.is_nan()));
+    assert_eq!(step.withheld, crate::Reason::NotSeparated);
+    let read = m.predict_reported(&[1.0, 2.0, 3.0], &[], 1.0);
+    assert_eq!(read.withheld, crate::Reason::NotSeparated);
+}
+
+/// A weight below the smallest normal double is a weight of 0; the smallest
+/// normal double itself is not.
+#[test]
+fn a_subnormal_weight_is_a_weight_of_zero() {
+    for (weight, seen) in [
+        (f64::MIN_POSITIVE, f64::MIN_POSITIVE),
+        (f64::MIN_POSITIVE / 2.0, 0.0),
+    ] {
+        let mut m = StreamPca::new(cfg(3, 2, PcaMethod::Svd)).unwrap();
+        m.step(&[1.0, 2.0, 3.0], &[], 1.0, weight);
+        assert_eq!(m.n_eff(), seen, "{weight:e}");
+    }
+}

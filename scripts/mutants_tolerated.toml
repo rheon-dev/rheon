@@ -1680,3 +1680,22 @@ why = """the two part only where `(N - 1) ln(((l + m) / 2)^2 / (l m))` equals \
 `(1 + kappa) * 9.2103` to the bit, a tie of two continuous statistics (Kish's count, \
 two variances and the rows' kurtosis) that no stream reaches; the level is 1% and \
 the gate's size is measured either side of it"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/streampca.rs"
+function = "orthogonalize_rows_with_norms"
+mutation = "replace > with >="
+line_has = "if beta_new > start[r] {"
+kind = "tie"
+why = """the two part only where a rotated row's squared length equals its \
+retirement floor to the bit, a tie of two computed quantities that no stream \
+reaches; either arm leaves the row at the rounding of the deflation"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/streampca.rs"
+function = "orthogonalize_rows_with_norms"
+mutation = "replace > with >="
+line_has = "if alpha_new > start[p] {"
+kind = "tie"
+why = """as `if beta_new > start[r]` below it: a tie of a rotated row's squared \
+length with its retirement floor, which no stream reaches"""

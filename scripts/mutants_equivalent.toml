@@ -5056,3 +5056,13 @@ why = """the mutant's slice `started * k..(started * 1) * k` is empty, so `all` 
 true; the original's is true too, always: the loop above sets `started = j + 1` \
 for every direction it keeps and zeroes every other, so the row at `started` \
 (read only while `started < q`) is zeros"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/streampca.rs"
+function = "orthogonalize_rows_with_norms"
+mutation = "replace > with >="
+line_has = "let t = if zeta.abs() > 1e150 {"
+why = """the two part only at `|zeta| == 1e150`, where both arms are the same to \
+the bit: `zeta * zeta` is `1e300`, so `1.0 + zeta * zeta == zeta * zeta` and its \
+`sqrt` is `|zeta|` exactly (binary64), so the second arm is \
+`sgn / (2 |zeta|)`, the correctly rounded `1 / (2 zeta)` that `0.5 / zeta` is"""
