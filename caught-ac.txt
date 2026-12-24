@@ -27,3 +27,48 @@ crates/rheon-core/src/knn.rs:289:17: replace > with == in KnnCfg::validate
 crates/rheon-core/src/knn.rs:289:17: replace > with < in KnnCfg::validate
 crates/rheon-core/src/knn.rs:304:9: replace KnnCfg::fixed_bytes -> u64 with 0
 crates/rheon-core/src/knn.rs:304:9: replace KnnCfg::fixed_bytes -> u64 with 1
+crates/rheon-core/src/knn/classifier.rs:32:9: replace KnnClassifierCfg::validate -> Result<(), String> with Ok(())
+crates/rheon-core/src/knn/classifier.rs:32:27: replace < with == in KnnClassifierCfg::validate
+crates/rheon-core/src/knn/classifier.rs:32:27: replace < with > in KnnClassifierCfg::validate
+crates/rheon-core/src/knn/classifier.rs:32:27: replace < with <= in KnnClassifierCfg::validate
+crates/rheon-core/src/knn/classifier.rs:66:9: replace KnnClassifier::n_eff -> f64 with 0.0
+crates/rheon-core/src/knn/classifier.rs:66:9: replace KnnClassifier::n_eff -> f64 with 1.0
+crates/rheon-core/src/knn/classifier.rs:66:9: replace KnnClassifier::n_eff -> f64 with -1.0
+crates/rheon-core/src/knn/classifier.rs:71:9: replace KnnClassifier::labeled_weight -> f64 with 0.0
+crates/rheon-core/src/knn/classifier.rs:71:9: replace KnnClassifier::labeled_weight -> f64 with 1.0
+crates/rheon-core/src/knn/classifier.rs:71:9: replace KnnClassifier::labeled_weight -> f64 with -1.0
+crates/rheon-core/src/knn/classifier.rs:91:9: replace KnnClassifier::label -> Option<usize> with None
+crates/rheon-core/src/knn/classifier.rs:91:9: replace KnnClassifier::label -> Option<usize> with Some(0)
+crates/rheon-core/src/knn/classifier.rs:91:9: replace KnnClassifier::label -> Option<usize> with Some(1)
+crates/rheon-core/src/knn/classifier.rs:92:28: replace < with == in KnnClassifier::label
+crates/rheon-core/src/knn/classifier.rs:92:28: replace < with > in KnnClassifier::label
+crates/rheon-core/src/knn/classifier.rs:92:28: replace < with <= in KnnClassifier::label
+crates/rheon-core/src/knn/classifier.rs:92:47: replace != with == in KnnClassifier::label
+crates/rheon-core/src/knn/classifier.rs:92:59: replace >= with < in KnnClassifier::label
+crates/rheon-core/src/knn/classifier.rs:109:9: replace KnnClassifier::read with ()
+crates/rheon-core/src/knn/classifier.rs:111:27: replace + with - in KnnClassifier::read
+crates/rheon-core/src/knn/classifier.rs:111:27: replace + with * in KnnClassifier::read
+crates/rheon-core/src/knn/classifier.rs:114:32: replace < with > in KnnClassifier::read
+crates/rheon-core/src/knn/classifier.rs:117:32: replace || with && in KnnClassifier::read
+crates/rheon-core/src/knn/classifier.rs:117:22: replace <= with > in KnnClassifier::read
+crates/rheon-core/src/knn/classifier.rs:119:13: delete ! in KnnClassifier::read
+crates/rheon-core/src/knn/classifier.rs:124:12: delete ! in KnnClassifier::read
+crates/rheon-core/src/knn/classifier.rs:133:57: replace += with -= in KnnClassifier::read
+crates/rheon-core/src/knn/classifier.rs:133:57: replace += with *= in KnnClassifier::read
+crates/rheon-core/src/knn/classifier.rs:133:24: replace + with - in KnnClassifier::read
+crates/rheon-core/src/knn/classifier.rs:133:24: replace + with * in KnnClassifier::read
+crates/rheon-core/src/knn/classifier.rs:134:17: replace += with -= in KnnClassifier::read
+crates/rheon-core/src/knn/classifier.rs:134:17: replace += with *= in KnnClassifier::read
+crates/rheon-core/src/knn/classifier.rs:138:29: replace /= with %= in KnnClassifier::read
+crates/rheon-core/src/knn/classifier.rs:138:29: replace /= with *= in KnnClassifier::read
+crates/rheon-core/src/knn/classifier.rs:138:24: replace + with - in KnnClassifier::read
+crates/rheon-core/src/knn/classifier.rs:138:24: replace + with * in KnnClassifier::read
+crates/rheon-core/src/knn/classifier.rs:139:32: replace > with == in KnnClassifier::read
+crates/rheon-core/src/knn/classifier.rs:139:32: replace > with < in KnnClassifier::read
+crates/rheon-core/src/knn/classifier.rs:139:32: replace > with >= in KnnClassifier::read
+crates/rheon-core/src/knn/classifier.rs:139:27: replace + with - in KnnClassifier::read
+crates/rheon-core/src/knn/classifier.rs:139:27: replace + with * in KnnClassifier::read
+crates/rheon-core/src/knn/classifier.rs:139:45: replace + with * in KnnClassifier::read
+crates/rheon-core/src/knn/classifier.rs:169:9: replace KnnClassifier::read_ahead with ()
+crates/rheon-core/src/knn/classifier.rs:187:9: replace <impl OnlineModel for KnnClassifier>::step_row_into with ()
+crates/rheon-core/src/knn/classifier.rs:206:9: replace <impl OnlineModel for KnnClassifier>::predict -> Step with Default::default()
