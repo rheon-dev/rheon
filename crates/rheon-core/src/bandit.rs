@@ -1720,8 +1720,8 @@ mod tests;
 mod equi_tests;
 
 #[cfg(test)]
-#[path = "bandit/survivor_tests.rs"]
-mod survivor_tests;
-#[cfg(test)]
 #[path = "bandit/choice_tests.rs"]
 mod choice_tests;
+#[cfg(test)]
+#[path = "bandit/survivor_tests.rs"]
+mod survivor_tests;

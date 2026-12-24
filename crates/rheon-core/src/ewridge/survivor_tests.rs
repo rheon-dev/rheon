@@ -592,7 +592,7 @@ fn a_late_rows_residual_joins_a_windows_variance_at_its_weight() {
         m.stamp_next(Stamp::from(at));
         let step = if at < newest {
             let age = 0.5f64.powf((newest - at) / half_life);
-            m.hold_row_age(age);
+            m.hold_row_age(age, newest - at);
             m.step(&x, &[Some(y)], 0.0, w * age)
         } else {
             let d = if newest.is_finite() { at - newest } else { 0.0 };
