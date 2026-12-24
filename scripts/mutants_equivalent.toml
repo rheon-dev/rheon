@@ -6407,3 +6407,34 @@ mutation = "replace > with >="
 line_has = "let (tw, y_hi, y_lo) = exact_weighted_mean(&y_buf);\n        target_weights[t] = tw;\n        target_means[t] = y_hi;\n        if tw > 0.0 {"
 why = """the two part only at a target of no weight: its comoments and means come \
 back 0 and its Kish size stays NaN, the values the arrays start at"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_isotonic"
+mutation = "replace > with >="
+line_has = "let w = we.value();\n            if w > 0.0 {"
+why = """every key has had a positive weight added, so its sum is above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge/open.rs"
+function = "OpenEwCov::of_moments"
+mutation = "replace && with ||"
+line_has = "if x != 0.0 && y != 0.0 {"
+why = """the two part only where one of `x`, `y` is 0, and `add_prod3` of a 0 \
+adds nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge/open.rs"
+function = "OpenEwCov::to_ewcov"
+mutation = "replace * with /"
+line_has = "full[j * k + i] = packed[slot];"
+why = """`j / k` is 0, so the mirrored write lands in row 0, in the upper \
+triangle, which `EwCov` drops on reading (entry `(0, 0)` gets its own value)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge/open.rs"
+function = "OpenEwCov::to_ewcov"
+mutation = "replace > with >="
+line_has = "if self.block_rows > 0 {"
+why = """the two part only at a block of 0, where `set_block_rows(0)` on a state \
+just read, with nothing pending, changes nothing"""

@@ -1774,3 +1774,32 @@ kind = "tie"
 why = """needs two successive Newton steps equal to the bit and within ulps of `tol`:
 `c = s/(p*p)` then `c*s*s` at `s = p` is `s` within 3 ulps, so there the mutant
 could stop one step early"""
+
+# Batch AG: gramfit's exact shard merges.
+
+[[tolerated]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_audit_moments"
+mutation = "replace + with -"
+line_has = "let d_val = d + d_lo;"
+kind = "rounding"
+why = """`(d, d_lo)` is a normalized two-sum pair, so `d + d_lo` is `d`, and \
+`d - d_lo` differs only where `d` is a power of two: over 20,000 random merges, \
+55 differed, `m2`, `m3` and `m4` by at most 1.6e-16 of `m2`, `m2^1.5`, `m2^2`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/gramfit/shard_merge/open.rs"
+function = "div_rn"
+mutation = "replace || with &&"
+line_has = "if sign(&rb) <= 0 || !b.is_finite() {"
+kind = "loop"
+why = """the walk up no longer stops at the sign change: it steps to infinity, \
+about `2^62` doubles away"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/gramfit/shard_merge/open.rs"
+function = "div_rn"
+mutation = "replace || with &&"
+line_has = "if sign(&ra) >= 0 || !a.is_finite() {"
+kind = "loop"
+why = """as for the walk up: the walk down no longer stops at the sign change"""

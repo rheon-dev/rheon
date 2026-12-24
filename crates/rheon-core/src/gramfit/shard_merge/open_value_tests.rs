@@ -423,3 +423,48 @@ fn a_sum_past_the_largest_double_saves_and_reads_back() {
         assert_eq!(back, a, "{doublings}");
     }
 }
+
+/// The remainder of a quotient is `num - q * den` exactly, part by part.
+#[test]
+fn a_remainder_is_the_numerator_less_the_quotient_times_the_denominator() {
+    let num = expansion(&[3.0, 2f64.powi(-60)]);
+    let den = [2f64.powi(-70), 1.0 + f64::EPSILON];
+    for q in [0.1, -3.0, 1.0 + 2f64.powi(-40)] {
+        let got = residual(&num, q, &den);
+        let want = den
+            .iter()
+            .fold(big(3.0) + big(2f64.powi(-60)), |s, &d| s - big(q) * big(d));
+        let sum = got.parts().iter().fold(big(0.0), |s, &p| s + big(p));
+        assert_eq!(sum, want, "q {q}");
+    }
+}
+
+/// A quotient whose numerator and denominator are both huge, or divide
+/// without remainder, is found from the rounded quotient.
+#[test]
+fn a_quotient_of_huge_or_exactly_dividing_sums_is_exact() {
+    for (num, den, want) in [(1e200, 1e200, 1.0), (6.0, 3.0, 2.0), (1e-200, 4e-200, 0.25)] {
+        assert_eq!(
+            div_rn(&expansion(&[num]), &[den], den),
+            want,
+            "{num} / {den}"
+        );
+    }
+}
+
+/// The prior's scale is the first shard's weight over the merged weight, and 1
+/// where that is not a positive finite number.
+#[test]
+fn the_priors_scale_is_the_first_weight_over_the_merged_weight() {
+    let open = |first: Option<f64>| {
+        let mut o = OpenEwCov::of_ewcov(&EwCov::new(2).without_runs()).unwrap();
+        o.first_weight = first;
+        o
+    };
+    assert_eq!(open(Some(2.0)).precision_scale(8.0), 0.25);
+    assert_eq!(open(Some(8.0)).precision_scale(2.0), 4.0);
+    assert_eq!(open(Some(1e-200)).precision_scale(2e-200), 0.5);
+    assert_eq!(open(Some(1e-300)).precision_scale(1e300), 1.0);
+    assert_eq!(open(Some(2.0)).precision_scale(0.0), 1.0);
+    assert_eq!(open(None).precision_scale(2.0), 1.0);
+}

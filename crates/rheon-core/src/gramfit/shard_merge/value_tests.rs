@@ -1185,3 +1185,30 @@ fn merged_isotonic_shards_fit_all_the_rows() {
     }
     near(got.target_weight(0), one.target_weight(0), "weight");
 }
+
+/// A shard of small values merged with one of huge ones keeps its low parts in
+/// the merged scale.
+#[test]
+fn merged_audit_moments_rescale_a_small_shard_to_a_huge_one() {
+    let above = 1.0 + f64::EPSILON;
+    let shards: [Vec<f64>; 2] = [vec![1.0, above, above], vec![1e280, 2.5e280]];
+    let moments: Vec<Moments> = shards
+        .iter()
+        .map(|s| {
+            let mut m = Moments::default();
+            s.iter().for_each(|&a| m.add(a));
+            m
+        })
+        .collect();
+    assert!(moments[0].mean_lo != 0.0 && moments[0].scale == 1.0);
+    let got = merge_audit_moments(&moments.iter().collect::<Vec<_>>());
+    let all = shards.concat();
+    let mean = all.iter().fold(zero(), |s, &v| s + big(v)) / big(all.len() as f64);
+    near(got.mean * got.scale, mean.to_f64().value(), "mean");
+    let low = (mean / big(got.scale) - big(got.mean)).to_f64().value();
+    assert!(
+        (got.mean_lo - low).abs() <= 1e-9 * got.mean.abs() * f64::EPSILON,
+        "{} {low}",
+        got.mean_lo
+    );
+}
