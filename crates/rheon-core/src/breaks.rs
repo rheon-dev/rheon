@@ -109,6 +109,8 @@ mod pit;
 #[cfg(test)]
 mod pit_tests;
 mod read;
+#[cfg(test)]
+mod sums_tests;
 
 pub use factor::{factor_width, wald_on_chi2};
 pub use pit::{chi2_as_normal, shrunk_excess, slow_kish, t_as_normal};

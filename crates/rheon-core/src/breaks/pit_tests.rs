@@ -781,6 +781,19 @@ fn the_transform_is_mpmaths_on_both_sides_of_each_cut() {
                 sign * x,
                 sign * want
             );
+            // The breaks' read with its pairs kept is the same quantile; from
+            // `ν = 5·10⁵` it takes the tail from `student_t_sf`'s expansion,
+            // which holds this bound to `x = 8`.
+            if nu < 5e5 || (x < 8.0 && 128.0 * x.powi(4) <= nu) {
+                let got = super::read::t_exact(sign * x, nu);
+                let err = (got - sign * want).abs() / want.abs();
+                assert!(
+                    err <= BOUND,
+                    "kept: nu {nu} x {}: z {got} vs mpmath {}, relative {err:e}",
+                    sign * x,
+                    sign * want
+                );
+            }
         }
     }
 }
@@ -1085,5 +1098,14 @@ fn a_variance_fall_is_detected_at_short_memory() {
             rate >= min_power,
             "h={h}: detection rate {rate:.3} < {min_power}"
         );
+    }
+}
+
+/// The transform keeps the sign of a zero: `Φ⁻¹(F_ν(±0)) = ±0`, not the
+/// `-0` of `-Φ⁻¹(½)`.
+#[test]
+fn the_transform_keeps_the_sign_of_zero() {
+    for x in [0.0, -0.0] {
+        assert_eq!(t_as_normal(x, 5.0).to_bits(), x.to_bits(), "{x}");
     }
 }
