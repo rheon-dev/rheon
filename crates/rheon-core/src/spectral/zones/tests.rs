@@ -209,3 +209,48 @@ fn a_rebuilt_window_writes_its_total_afresh() {
     assert_eq!(total.x[0], [1.5, 0.0]);
     assert_eq!(total.u[0], [0.5, 0.0]);
 }
+
+/// A block turned by a unit of clock at a quarter of a cycle a unit (`V` at
+/// twice the frequency, half a turn), decayed by a half: `X`, `U` and `V`
+/// turned and halved, `A`, `B` and `S` halved, and `Q` halved twice.
+#[test]
+fn a_turned_block_is_turned_and_decayed_as_it_is_added() {
+    let cfg = SpectralCfg {
+        method: SpectralMethod::LombScargle,
+        detrend: true,
+        window: Some(10.0),
+        ..crate::spectral::tests::cfg(vec![0.25], Decay::Halflife(1.0))
+    };
+    let mut src = Sums::new(1, true);
+    (src.x[0], src.u[0], src.v[0]) = ([2.0, 4.0], [6.0, 8.0], [10.0, 12.0]);
+    (src.a, src.b, src.q, src.s) = (16.0, 18.0, 20.0, 22.0);
+    let mut dst = Sums::new(1, true);
+    (dst.x[0], dst.a, dst.q) = ([1.0, 1.0], 1.0, 1.0);
+    add_turned_one(&mut dst, &src, &cfg, 1.0, 0.5, 1.0);
+    let close = |got: [f64; 2], want: [f64; 2]| {
+        assert!(
+            (got[0] - want[0]).abs() < 1e-12 && (got[1] - want[1]).abs() < 1e-12,
+            "{got:?} {want:?}"
+        );
+    };
+    // `e^{−iπ/2} (2 + 4i) = 4 − 2i`.
+    close(dst.x[0], [1.0 + 2.0, 1.0 - 1.0]);
+    close(dst.u[0], [4.0, -3.0]);
+    close(dst.v[0], [-5.0, -6.0]);
+    assert_eq!((dst.a, dst.b, dst.q, dst.s), (9.0, 9.0, 1.0 + 5.0, 11.0));
+}
+
+/// A state saved without counts starts from `a (n + 1)/2`, `n` Kish's rows
+/// (`a²/q`, 1 where that is under 1 or not finite), and 0 without weight.
+#[test]
+fn a_count_loaded_from_weight_and_squared_weight() {
+    assert_eq!(loaded_count(4.0, 4.0), 10.0);
+    assert_eq!(loaded_count(1.0, 4.0), 1.0, "fewer than a row is a row");
+    assert_eq!(
+        loaded_count(2.0, 0.0),
+        2.0,
+        "a weight whose square vanished"
+    );
+    assert_eq!(loaded_count(0.0, 0.0), 0.0);
+    assert_eq!(loaded_count(f64::NAN, 1.0), 0.0);
+}

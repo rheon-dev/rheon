@@ -1310,3 +1310,11 @@ crates/rheon-core/src/spectral/zones.rs:105:28: replace - with / in Spectral::se
 crates/rheon-core/src/spectral/zones.rs:110:17: replace > with == in Spectral::several_apart
 crates/rheon-core/src/spectral/zones.rs:110:17: replace > with < in Spectral::several_apart
 crates/rheon-core/src/spectral/zones.rs:110:17: replace > with >= in Spectral::several_apart
+crates/rheon-core/src/spectral/zones.rs:154:59: replace + with - in add_turned_one
+crates/rheon-core/src/spectral/zones.rs:165:11: replace += with *= in add_turned_one
+crates/rheon-core/src/spectral/zones.rs:165:20: replace * with + in add_turned_one
+crates/rheon-core/src/spectral/zones.rs:165:20: replace * with / in add_turned_one
+crates/rheon-core/src/spectral/zones.rs:165:16: replace * with + in add_turned_one
+crates/rheon-core/src/spectral/zones.rs:165:16: replace * with / in add_turned_one
+crates/rheon-core/src/spectral/zones.rs:180:10: replace > with >= in loaded_count
+crates/rheon-core/src/spectral/zones.rs:182:34: replace && with || in loaded_count

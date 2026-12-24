@@ -28,11 +28,3 @@ crates/rheon-core/src/spectral/settle.rs:90:9: replace Spectral::cut_key_holds -
 crates/rheon-core/src/spectral/settle.rs:90:9: replace Spectral::cut_key_holds -> bool with false
 crates/rheon-core/src/spectral/settle.rs:92:55: replace && with || in Spectral::cut_key_holds
 crates/rheon-core/src/spectral/settle.rs:97:9: replace Spectral::predict_settled -> Step with Default::default()
-crates/rheon-core/src/spectral/zones.rs:154:59: replace + with - in add_turned_one
-crates/rheon-core/src/spectral/zones.rs:165:11: replace += with *= in add_turned_one
-crates/rheon-core/src/spectral/zones.rs:165:20: replace * with + in add_turned_one
-crates/rheon-core/src/spectral/zones.rs:165:20: replace * with / in add_turned_one
-crates/rheon-core/src/spectral/zones.rs:165:16: replace * with + in add_turned_one
-crates/rheon-core/src/spectral/zones.rs:165:16: replace * with / in add_turned_one
-crates/rheon-core/src/spectral/zones.rs:180:10: replace > with >= in loaded_count
-crates/rheon-core/src/spectral/zones.rs:182:34: replace && with || in loaded_count
