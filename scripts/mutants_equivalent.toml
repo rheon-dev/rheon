@@ -4793,7 +4793,7 @@ why = """the two part only at `held == 0`, where the next operand, `held + weigh
 file = "crates/rheon-core/src/ordinal/fit.rs"
 function = "density_deriv_diff"
 mutation = "replace < with <="
-line_has = "OrdinalLink::Cloglog => mid < 7.0 && mid.exp() * (0.5 * d) < 1.0,"
+line_has = "OrdinalLink::Probit => d * mid.abs().max(1.0) < 1.0,\n            OrdinalLink::Cloglog => mid < 7.0 && mid.exp() * (0.5 * d) < 1.0,"
 columns = [41]
 why = """the two part only at `mid == 7`, where every `u` within 0.05 of it has `e^u` \
 past 745, so `f`, `f'` and `f''` are 0 in the doubles: the quadrature and the \
@@ -4827,7 +4827,7 @@ why = "as `replace && with ||` on this line: `den` is never 0 there"
 file = "crates/rheon-core/src/ordinal/fit.rs"
 function = "b_minus_a"
 mutation = "replace < with <="
-line_has = "if d < 0.1 && mid < 700.0 {"
+line_has = "// preserves 1e-15 accuracy on `logp`-finite sub-underflow rows.\n            if d < 0.1 && mid < 700.0 {"
 columns = [31]
 why = """at `mid == 700` a gap between two thresholds is at least `ulp(700) = 1.1e-13`, so \
 `e^mid d/2` is past 1 and the block's inner test refuses: both take `b − a`"""
