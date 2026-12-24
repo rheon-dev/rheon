@@ -307,3 +307,23 @@ fn a_lattice_guess_with_no_spread_in_the_logs_takes_the_shape_one() {
     let want = libm::log(0.5) + 0.577_215_664_901_532_9;
     assert!((ln_s - want).abs() < 1e-12, "{ln_s} {want}");
 }
+
+/// The information is relative to the floor: moved with it, it is unchanged,
+/// on a lattice whose tail past the summed cells holds mass.
+#[test]
+fn the_lattice_information_moves_with_the_floor() {
+    let theta = [libm::log(100.0), libm::log(0.5)];
+    let at = |floc: f64| WeibullLattice { floc, h: 1.0 }.info(&theta).unwrap();
+    assert_eq!(at(0.0), at(64.0));
+}
+
+/// A value at the mean does not end the guess.
+#[test]
+fn a_lattice_guess_takes_a_value_at_the_mean() {
+    let fam = WeibullLattice { floc: 0.0, h: 1.0 };
+    let mut start = Start::default();
+    for y in [1.0, 3.0, 5.0] {
+        start.push(y, 1.0, 10);
+    }
+    assert!(fam.initial_guess(&start, 3.0, 1.0, None).is_some());
+}

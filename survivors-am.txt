@@ -26,106 +26,28 @@ crates/rheon-core/src/dist_fit/weibull.rs:220:18: replace > with >= in eval_inte
 crates/rheon-core/src/dist_fit/weibull.rs:236:22: replace && with || in eval_interval
 crates/rheon-core/src/dist_fit/weibull.rs:236:16: replace > with >= in eval_interval
 crates/rheon-core/src/dist_fit/weibull.rs:302:25: replace || with && in <impl Family2 for WeibullCont>::initial_guess
-crates/rheon-core/src/dist_fit/weibull.rs:322:9: replace <impl Family2 for WeibullCont>::pinned -> Vec<Theta2> with vec![]
-crates/rheon-core/src/dist_fit/weibull.rs:326:9: replace <impl Family2 for WeibullCont>::theta_in_bounds -> bool with true
-crates/rheon-core/src/dist_fit/weibull.rs:327:30: replace && with || in <impl Family2 for WeibullCont>::theta_in_bounds
-crates/rheon-core/src/dist_fit/weibull.rs:346:27: replace - with + in <impl Family2 for WeibullLattice>::eval
-crates/rheon-core/src/dist_fit/weibull.rs:354:54: replace && with || in <impl Family2 for WeibullLattice>::info
-crates/rheon-core/src/dist_fit/weibull.rs:354:39: replace && with || in <impl Family2 for WeibullLattice>::info
-crates/rheon-core/src/dist_fit/weibull.rs:354:22: replace && with || in <impl Family2 for WeibullLattice>::info
-crates/rheon-core/src/dist_fit/weibull.rs:354:16: replace > with >= in <impl Family2 for WeibullLattice>::info
-crates/rheon-core/src/dist_fit/weibull.rs:354:48: replace > with >= in <impl Family2 for WeibullLattice>::info
-crates/rheon-core/src/dist_fit/weibull.rs:358:34: replace * with + in <impl Family2 for WeibullLattice>::info
-crates/rheon-core/src/dist_fit/weibull.rs:358:34: replace * with / in <impl Family2 for WeibullLattice>::info
-crates/rheon-core/src/dist_fit/weibull.rs:359:32: replace >= with < in <impl Family2 for WeibullLattice>::info
-crates/rheon-core/src/dist_fit/weibull.rs:362:19: replace / with % in <impl Family2 for WeibullLattice>::info
-crates/rheon-core/src/dist_fit/weibull.rs:362:19: replace / with * in <impl Family2 for WeibullLattice>::info
 crates/rheon-core/src/dist_fit/weibull.rs:370:26: replace - with + in <impl Family2 for WeibullLattice>::info
 crates/rheon-core/src/dist_fit/weibull.rs:370:26: replace - with / in <impl Family2 for WeibullLattice>::info
 crates/rheon-core/src/dist_fit/weibull.rs:371:29: replace - with + in <impl Family2 for WeibullLattice>::info
 crates/rheon-core/src/dist_fit/weibull.rs:371:29: replace - with / in <impl Family2 for WeibullLattice>::info
-crates/rheon-core/src/dist_fit/weibull.rs:382:9: replace <impl Family2 for WeibullLattice>::initial_guess -> Option<Theta2> with Some(Default::default())
-crates/rheon-core/src/dist_fit/weibull.rs:383:28: replace * with + in <impl Family2 for WeibullLattice>::initial_guess
-crates/rheon-core/src/dist_fit/weibull.rs:383:28: replace * with / in <impl Family2 for WeibullLattice>::initial_guess
-crates/rheon-core/src/dist_fit/weibull.rs:388:27: replace - with + in <impl Family2 for WeibullLattice>::initial_guess
-crates/rheon-core/src/dist_fit/weibull.rs:389:20: replace += with -= in <impl Family2 for WeibullLattice>::initial_guess
-crates/rheon-core/src/dist_fit/weibull.rs:389:20: replace += with *= in <impl Family2 for WeibullLattice>::initial_guess
-crates/rheon-core/src/dist_fit/weibull.rs:389:26: replace * with + in <impl Family2 for WeibullLattice>::initial_guess
-crates/rheon-core/src/dist_fit/weibull.rs:389:26: replace * with / in <impl Family2 for WeibullLattice>::initial_guess
-crates/rheon-core/src/dist_fit/weibull.rs:390:20: replace += with -= in <impl Family2 for WeibullLattice>::initial_guess
-crates/rheon-core/src/dist_fit/weibull.rs:390:20: replace += with *= in <impl Family2 for WeibullLattice>::initial_guess
-crates/rheon-core/src/dist_fit/weibull.rs:390:26: replace * with + in <impl Family2 for WeibullLattice>::initial_guess
-crates/rheon-core/src/dist_fit/weibull.rs:390:26: replace * with / in <impl Family2 for WeibullLattice>::initial_guess
-crates/rheon-core/src/dist_fit/weibull.rs:396:27: replace - with + in <impl Family2 for WeibullLattice>::initial_guess
-crates/rheon-core/src/dist_fit/weibull.rs:397:24: replace - with + in <impl Family2 for WeibullLattice>::initial_guess
-crates/rheon-core/src/dist_fit/weibull.rs:397:24: replace - with / in <impl Family2 for WeibullLattice>::initial_guess
-crates/rheon-core/src/dist_fit/weibull.rs:398:30: replace * with + in <impl Family2 for WeibullLattice>::initial_guess
 crates/rheon-core/src/dist_fit/weibull.rs:398:30: replace * with / in <impl Family2 for WeibullLattice>::initial_guess
-crates/rheon-core/src/dist_fit/weibull.rs:398:25: replace * with + in <impl Family2 for WeibullLattice>::initial_guess
 crates/rheon-core/src/dist_fit/weibull.rs:398:25: replace * with / in <impl Family2 for WeibullLattice>::initial_guess
-crates/rheon-core/src/dist_fit/weibull.rs:399:48: replace - with + in <impl Family2 for WeibullLattice>::initial_guess
-crates/rheon-core/src/dist_fit/weibull.rs:399:48: replace - with / in <impl Family2 for WeibullLattice>::initial_guess
-crates/rheon-core/src/dist_fit/weibull.rs:405:27: replace > with >= in <impl Family2 for WeibullLattice>::initial_guess
-crates/rheon-core/src/dist_fit/start.rs:212:37: replace * with + in Likelihood::initial_guess
-crates/rheon-core/src/dist_fit/start.rs:212:32: replace / with % in Likelihood::initial_guess
-crates/rheon-core/src/dist_fit/start.rs:212:32: replace / with * in Likelihood::initial_guess
-crates/rheon-core/src/dist_fit/start.rs:212:45: replace - with + in Likelihood::initial_guess
-crates/rheon-core/src/dist_fit/start.rs:214:28: replace * with + in Likelihood::initial_guess
-crates/rheon-core/src/dist_fit/start.rs:214:28: replace * with / in Likelihood::initial_guess
-crates/rheon-core/src/dist_fit/start.rs:227:9: replace Likelihood::cusp -> bool with true
 crates/rheon-core/src/dist_fit/start.rs:235:9: replace Likelihood::limit_edges -> Vec<(usize, bool, bool)> with vec![]
-crates/rheon-core/src/dist_fit/start.rs:235:9: replace Likelihood::limit_edges -> Vec<(usize, bool, bool)> with vec![(0, false, false)]
-crates/rheon-core/src/dist_fit/start.rs:235:9: replace Likelihood::limit_edges -> Vec<(usize, bool, bool)> with vec![(1, true, true)]
-crates/rheon-core/src/dist_fit/start.rs:235:9: replace Likelihood::limit_edges -> Vec<(usize, bool, bool)> with vec![(1, true, false)]
-crates/rheon-core/src/dist_fit/start.rs:235:9: replace Likelihood::limit_edges -> Vec<(usize, bool, bool)> with vec![(1, false, true)]
-crates/rheon-core/src/dist_fit/start.rs:235:9: replace Likelihood::limit_edges -> Vec<(usize, bool, bool)> with vec![(1, false, false)]
-crates/rheon-core/src/dist_fit/start.rs:248:29: replace * with / in Likelihood::total
 crates/rheon-core/src/dist_fit/start.rs:251:25: replace && with || in Likelihood::total
-crates/rheon-core/src/dist_fit/start.rs:285:9: replace Start::decay with ()
-crates/rheon-core/src/dist_fit/start.rs:285:16: replace == with != in Start::decay
-crates/rheon-core/src/dist_fit/start.rs:289:18: replace *= with += in Start::decay
-crates/rheon-core/src/dist_fit/start.rs:289:18: replace *= with /= in Start::decay
-crates/rheon-core/src/dist_fit/start.rs:292:16: replace *= with += in Start::decay
 crates/rheon-core/src/dist_fit/start.rs:292:16: replace *= with /= in Start::decay
-crates/rheon-core/src/dist_fit/start.rs:299:9: replace Start::total_weight -> f64 with 0.0
-crates/rheon-core/src/dist_fit/start.rs:299:9: replace Start::total_weight -> f64 with 1.0
-crates/rheon-core/src/dist_fit/start.rs:299:9: replace Start::total_weight -> f64 with -1.0
-crates/rheon-core/src/dist_fit/start.rs:309:9: replace Start::push with ()
-crates/rheon-core/src/dist_fit/start.rs:310:41: replace + with - in Start::push
-crates/rheon-core/src/dist_fit/start.rs:310:41: replace + with * in Start::push
 crates/rheon-core/src/dist_fit/start.rs:314:13: replace || with && in Start::push
 crates/rheon-core/src/dist_fit/start.rs:313:31: replace > with == in Start::push
-crates/rheon-core/src/dist_fit/start.rs:313:31: replace > with < in Start::push
 crates/rheon-core/src/dist_fit/start.rs:313:31: replace > with >= in Start::push
-crates/rheon-core/src/dist_fit/start.rs:317:60: replace && with || in Start::push
 crates/rheon-core/src/dist_fit/start.rs:317:39: replace < with == in Start::push
-crates/rheon-core/src/dist_fit/start.rs:317:39: replace < with > in Start::push
 crates/rheon-core/src/dist_fit/start.rs:317:39: replace < with <= in Start::push
-crates/rheon-core/src/dist_fit/start.rs:317:52: replace * with + in Start::push
-crates/rheon-core/src/dist_fit/start.rs:317:52: replace * with / in Start::push
 crates/rheon-core/src/dist_fit/start.rs:317:79: replace > with == in Start::push
 crates/rheon-core/src/dist_fit/start.rs:317:79: replace > with < in Start::push
 crates/rheon-core/src/dist_fit/start.rs:317:79: replace > with >= in Start::push
 crates/rheon-core/src/dist_fit/start.rs:320:19: replace -= with += in Start::push
 crates/rheon-core/src/dist_fit/start.rs:320:19: replace -= with /= in Start::push
-crates/rheon-core/src/dist_fit/start.rs:340:9: replace Start::sound -> bool with true
-crates/rheon-core/src/dist_fit/start.rs:340:9: replace Start::sound -> bool with false
-crates/rheon-core/src/dist_fit/start.rs:346:13: replace && with || in Start::sound
-crates/rheon-core/src/dist_fit/start.rs:345:13: replace && with || in Start::sound
-crates/rheon-core/src/dist_fit/start.rs:344:13: replace && with || in Start::sound
-crates/rheon-core/src/dist_fit/start.rs:343:13: replace && with || in Start::sound
 crates/rheon-core/src/dist_fit/start.rs:342:59: replace && with || in Start::sound
 crates/rheon-core/src/dist_fit/start.rs:342:39: replace && with || in Start::sound
-crates/rheon-core/src/dist_fit/start.rs:342:67: replace >= with < in Start::sound
 crates/rheon-core/src/dist_fit/start.rs:343:56: replace && with || in Start::sound
-crates/rheon-core/src/dist_fit/start.rs:343:61: replace >= with < in Start::sound
-crates/rheon-core/src/dist_fit/start.rs:344:38: replace || with && in Start::sound
-crates/rheon-core/src/dist_fit/start.rs:344:57: replace == with != in Start::sound
-crates/rheon-core/src/dist_fit/start.rs:352:9: replace Start::median -> Option<f64> with None
-crates/rheon-core/src/dist_fit/start.rs:352:9: replace Start::median -> Option<f64> with Some(0.0)
-crates/rheon-core/src/dist_fit/start.rs:352:9: replace Start::median -> Option<f64> with Some(1.0)
-crates/rheon-core/src/dist_fit/start.rs:352:9: replace Start::median -> Option<f64> with Some(-1.0)
-crates/rheon-core/src/dist_fit/start.rs:355:48: replace - with + in Start::median
 crates/rheon-core/src/dist_fit/start.rs:355:48: replace - with / in Start::median
 crates/rheon-core/src/dist_fit/start.rs:361:17: replace += with -= in Start::median
 crates/rheon-core/src/dist_fit/start.rs:361:17: replace += with *= in Start::median
