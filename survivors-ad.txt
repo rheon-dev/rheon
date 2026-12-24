@@ -172,65 +172,14 @@ crates/rheon-core/src/kalman/smooth.rs:1157:31: replace * with + in Smoother::pa
 crates/rheon-core/src/kalman/smooth.rs:1157:31: replace * with / in Smoother::pass
 crates/rheon-core/src/kalman/smooth.rs:1158:30: replace * with + in Smoother::pass
 crates/rheon-core/src/kalman/smooth.rs:1158:30: replace * with / in Smoother::pass
-crates/rheon-core/src/kalman/smooth.rs:1180:9: replace Kalman::with_smoother -> Result<Self, String> with Ok(Default::default())
-crates/rheon-core/src/kalman/smooth.rs:1180:16: replace == with != in Kalman::with_smoother
 crates/rheon-core/src/kalman/smooth.rs:1202:9: replace Kalman::smooth_lag -> Option<usize> with None
-crates/rheon-core/src/kalman/smooth.rs:1202:9: replace Kalman::smooth_lag -> Option<usize> with Some(0)
-crates/rheon-core/src/kalman/smooth.rs:1202:9: replace Kalman::smooth_lag -> Option<usize> with Some(1)
-crates/rheon-core/src/kalman/smooth.rs:1210:9: replace Kalman::smooth_se -> bool with true
 crates/rheon-core/src/kalman/smooth.rs:1210:9: replace Kalman::smooth_se -> bool with false
-crates/rheon-core/src/kalman/smooth.rs:1215:9: replace Kalman::smoothed -> Option<&Smoothed> with None
-crates/rheon-core/src/kalman/smooth.rs:1215:9: replace Kalman::smoothed -> Option<&Smoothed> with Some(Box::leak(Box::new(Default::default())))
-crates/rheon-core/src/kalman/smooth.rs:1224:9: replace Kalman::smoothed_tail -> Option<Vec<SmoothedRow>> with None
-crates/rheon-core/src/kalman/smooth.rs:1224:9: replace Kalman::smoothed_tail -> Option<Vec<SmoothedRow>> with Some(vec![])
-crates/rheon-core/src/kalman/smooth.rs:1256:9: replace Kalman::smooth_targets -> std::ops::Range<usize> with Range::new()
-crates/rheon-core/src/kalman/smooth.rs:1256:9: replace Kalman::smooth_targets -> std::ops::Range<usize> with Range::from_iter([0])
-crates/rheon-core/src/kalman/smooth.rs:1256:9: replace Kalman::smooth_targets -> std::ops::Range<usize> with Range::new(0)
-crates/rheon-core/src/kalman/smooth.rs:1256:9: replace Kalman::smooth_targets -> std::ops::Range<usize> with Range::from(0)
-crates/rheon-core/src/kalman/smooth.rs:1256:9: replace Kalman::smooth_targets -> std::ops::Range<usize> with Range::from_iter([1])
-crates/rheon-core/src/kalman/smooth.rs:1256:9: replace Kalman::smooth_targets -> std::ops::Range<usize> with Range::new(1)
-crates/rheon-core/src/kalman/smooth.rs:1256:9: replace Kalman::smooth_targets -> std::ops::Range<usize> with Range::from(1)
-crates/rheon-core/src/kalman/smooth.rs:1259:20: replace + with - in Kalman::smooth_targets
-crates/rheon-core/src/kalman/smooth.rs:1259:20: replace + with * in Kalman::smooth_targets
-crates/rheon-core/src/kalman/smooth.rs:1266:9: replace Kalman::smooth_informs -> bool with true
-crates/rheon-core/src/kalman/smooth.rs:1266:9: replace Kalman::smooth_informs -> bool with false
-crates/rheon-core/src/kalman/smooth.rs:1266:22: replace && with || in Kalman::smooth_informs
-crates/rheon-core/src/kalman/smooth.rs:1266:16: replace > with == in Kalman::smooth_informs
-crates/rheon-core/src/kalman/smooth.rs:1266:16: replace > with < in Kalman::smooth_informs
 crates/rheon-core/src/kalman/smooth.rs:1266:16: replace > with >= in Kalman::smooth_informs
-crates/rheon-core/src/kalman/smooth.rs:1290:9: replace Kalman::smooth_link with ()
 crates/rheon-core/src/kalman/smooth.rs:1305:9: replace Kalman::smooth_link_one with ()
-crates/rheon-core/src/kalman/smooth.rs:1313:9: replace Kalman::smooth_link_in with ()
-crates/rheon-core/src/kalman/smooth.rs:1346:9: replace Kalman::smooth_observe with ()
 crates/rheon-core/src/kalman/smooth.rs:1362:9: replace Kalman::smooth_observe_one with ()
-crates/rheon-core/src/kalman/smooth.rs:1371:9: replace Kalman::smooth_observe_in with ()
-crates/rheon-core/src/kalman/smooth.rs:1376:12: delete ! in Kalman::smooth_observe_in
-crates/rheon-core/src/kalman/smooth.rs:1379:29: replace && with || in Kalman::smooth_observe_in
-crates/rheon-core/src/kalman/smooth.rs:1379:56: replace == with != in Kalman::smooth_observe_in
-crates/rheon-core/src/kalman/smooth.rs:1395:28: replace * with + in Kalman::smooth_observe_in
-crates/rheon-core/src/kalman/smooth.rs:1395:28: replace * with / in Kalman::smooth_observe_in
-crates/rheon-core/src/kalman/smooth.rs:1395:41: replace * with + in Kalman::smooth_observe_in
-crates/rheon-core/src/kalman/smooth.rs:1395:41: replace * with / in Kalman::smooth_observe_in
-crates/rheon-core/src/kalman/smooth.rs:1395:36: replace + with - in Kalman::smooth_observe_in
-crates/rheon-core/src/kalman/smooth.rs:1395:36: replace + with * in Kalman::smooth_observe_in
-crates/rheon-core/src/kalman/smooth.rs:1397:31: replace * with + in Kalman::smooth_observe_in
-crates/rheon-core/src/kalman/smooth.rs:1397:31: replace * with / in Kalman::smooth_observe_in
-crates/rheon-core/src/kalman/smooth.rs:1397:44: replace * with + in Kalman::smooth_observe_in
-crates/rheon-core/src/kalman/smooth.rs:1397:44: replace * with / in Kalman::smooth_observe_in
-crates/rheon-core/src/kalman/smooth.rs:1397:39: replace + with - in Kalman::smooth_observe_in
-crates/rheon-core/src/kalman/smooth.rs:1397:39: replace + with * in Kalman::smooth_observe_in
-crates/rheon-core/src/kalman/smooth.rs:1408:31: replace <= with > in Kalman::smooth_observe_in
-crates/rheon-core/src/kalman/smooth.rs:1410:27: delete ! in Kalman::smooth_observe_in
-crates/rheon-core/src/kalman/smooth.rs:1429:48: replace != with == in Kalman::smooth_observe_in
 crates/rheon-core/src/kalman/smooth.rs:1429:43: replace + with - in Kalman::smooth_observe_in
-crates/rheon-core/src/kalman/smooth.rs:1429:43: replace + with * in Kalman::smooth_observe_in
-crates/rheon-core/src/kalman/smooth.rs:1429:39: replace * with + in Kalman::smooth_observe_in
 crates/rheon-core/src/kalman/smooth.rs:1429:39: replace * with / in Kalman::smooth_observe_in
-crates/rheon-core/src/kalman/smooth.rs:1434:41: replace < with == in Kalman::smooth_observe_in
-crates/rheon-core/src/kalman/smooth.rs:1434:41: replace < with > in Kalman::smooth_observe_in
 crates/rheon-core/src/kalman/smooth.rs:1434:41: replace < with <= in Kalman::smooth_observe_in
-crates/rheon-core/src/kalman/smooth.rs:1442:22: replace || with && in Kalman::smooth_observe_in
-crates/rheon-core/src/kalman/smooth.rs:1463:9: replace Kalman::smooth_rows -> Vec<SmoothedRow> with vec![]
 crates/rheon-core/src/kalman/smooth.rs:1463:9: replace Kalman::smooth_rows -> Vec<SmoothedRow> with vec![Default::default()]
 crates/rheon-core/src/kalman/smooth.rs:1481:9: replace Kalman::push_smooth_rows with ()
 crates/rheon-core/src/kalman/smooth.rs:1486:47: replace * with + in Kalman::push_smooth_rows
