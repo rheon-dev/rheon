@@ -5678,3 +5678,53 @@ function = "CorrChange::read_into"
 mutation = "replace > with >="
 line_has = "if flag && at > 0 {"
 why = """as above: with a flag `at >= 1`"""
+
+# clock_hac.rs's strict 2x2 Cholesky: every value a guard rejects is
+# rejected again by a later one, so widening an earlier guard changes nothing.
+[[equivalent]]
+file = "crates/rheon-core/src/calibration/clock_hac.rs"
+function = "chol2"
+mutation = "replace > with >="
+line_has = "if !(m00 > 0.0 && m00.is_finite() && m01.is_finite() && m11.is_finite()) {"
+why = """at `m00 = 0` `l10 = m01/0` is NaN or infinite, so `d11 = m11 - l10²` is NaN or -inf and the next guard returns None"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/calibration/clock_hac.rs"
+function = "chol2"
+mutation = "replace && with ||"
+line_has = "if !(m00 > 0.0 && m00.is_finite() && m01.is_finite() && m11.is_finite()) {"
+why = """a `||` only lets more through, and each value the line rejects returns None below: \
+a negative, zero or NaN `m00` or a non-finite `m01` leaves `d11` NaN or -inf, an infinite \
+`m00` fails `l00.is_finite()` in the last guard, and a non-finite `m11` leaves `d11` \
+non-finite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/calibration/clock_hac.rs"
+function = "chol2"
+mutation = "replace > with >="
+line_has = "if !(d11 > 0.0 && d11.is_finite()) {"
+why = """at `d11 = 0`, `l11 = 0` fails the last guard's `l11 > 0.0`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/calibration/clock_hac.rs"
+function = "chol2"
+mutation = "replace && with ||"
+line_has = "if !(d11 > 0.0 && d11.is_finite()) {"
+why = """a negative finite `d11` gives `l11 = NaN` and an infinite one `l11 = inf`, \
+each refused by the last guard"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/calibration/clock_hac.rs"
+function = "chol2"
+mutation = "replace > with >="
+line_has = "(l00 > 0.0 && l11 > 0.0 && l00.is_finite() && l10.is_finite() && l11.is_finite())"
+why = """here `l00 = sqrt(m00)` of a finite `m00 > 0` and `l11 = sqrt(d11)` of a finite \
+`d11 > 0`, both above 0, so `>` and `>=` agree"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/calibration/clock_hac.rs"
+function = "chol2"
+mutation = "replace && with ||"
+line_has = "(l00 > 0.0 && l11 > 0.0 && l00.is_finite() && l10.is_finite() && l11.is_finite())"
+why = """every term holds here: `l00` and `l11` are square roots of finite positives, and \
+`l10` is finite, since an infinite or NaN one left `d11` non-finite two lines up"""
