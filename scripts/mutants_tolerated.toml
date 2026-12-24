@@ -1308,3 +1308,14 @@ kind = "loop"
 why = """`i` starts at 0 and stays there, so a store whose first bucket is kept \
 while a later one underflows to 0 never ends \
 (`decay_scales_every_weight_and_drops_what_underflows` times out)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ddsketch.rs"
+function = "DdSketch::collapse_outside_band"
+mutation = "replace < with <="
+line_has = "if p_lo_outer > 0.0 && p_lo_outer < 1.0 && b < p_lo_outer * BOUND_GUARD {"
+columns = [58]
+kind = "tie"
+why = """the two part only where a pair's cumulative share is exactly the guarded \
+edge `p_lo_outer (1 - 1e-9)`, a value inside the guard's own slack that no \
+caller sets a band by"""

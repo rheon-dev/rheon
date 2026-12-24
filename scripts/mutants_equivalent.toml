@@ -5260,3 +5260,21 @@ mutation = "replace | with ^"
 line_has = "Slot::Neg(k) => (k << 2) | 1,"
 why = """`k << 2` has its two low bits clear, so or-ing and xor-ing 1 into it \
 give the same word"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ddsketch.rs"
+function = "DdSketch::collapse_outside_band"
+mutation = "replace > with >="
+line_has = "if !(total > 0.0 && total.is_finite()) {"
+why = """the two differ at a total of 0 alone, where every weight is 0 (none is \
+below it): let through, each cumulative share is `0 * inf`, a NaN, which fails \
+every band test, so no pair is chosen and `collapse_once` runs as the guard \
+runs it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ddsketch.rs"
+function = "DdSketch::collapse_outside_band"
+mutation = "replace > with >="
+line_has = "if p_lo_outer > 0.0 && p_lo_outer < 1.0 && b < p_lo_outer * BOUND_GUARD {"
+why = """the two differ at `p_lo_outer == 0` alone, where the last test asks for \
+`b < 0` and `b` is clamped to `[0, 1]`, so the arm returns nothing either way"""
