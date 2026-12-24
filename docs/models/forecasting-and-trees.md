@@ -811,7 +811,7 @@ A stochastic gradient tree for each target (Gouk, Pfahringer and Frank, 2019) wh
 |---|---|
 | **Use when** | The target is a nonlinear function of the features and you want the loss itself, not a proxy such as variance reduction, to decide each split; use [`hoeffding_tree_regressor`](#hoeffding_tree_regressor--incremental-regression-tree) for linear leaves or leaf intervals, [`hat_regressor`](#hat_regressor--hoeffding-adaptive-tree-regression) when the relationship drifts. |
 | **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>` (one tree per target; no `coef`). |
-| **Cost & state** | A row walks one path a target and updates its leaf's statistics and one bin a feature. Each leaf holds `83 + 8 k` bytes on $k$ features and each branch `20`; an active leaf adds `34 + 72 * max_bins` bytes a feature (`2,338` at the default 32 bins), within `max_state_bytes / T` for each of $T$ targets (default 256 KiB). |
+| **Cost & state** | A row walks one path a target and updates its leaf's statistics and one bin a feature. Each leaf holds `155 + 8 k` bytes on $k$ features and each branch `20`; an active leaf adds `34 + 56 * max_bins` bytes a feature (`1,826` at the default 32 bins), within `max_state_bytes / T` for each of $T$ targets (default 256 KiB). |
 | **Decay & window** | Refuses `half_life`, `lam`, and `window_size`: the tree accumulates its gradients over every row alike. |
 | **Warm-up & gates** | Default `min_weight=0`; a target is predicted from its first non-null row: at the weighted mean of its rows until the first split, or from `init_pred` where it is given. |
 
@@ -826,14 +826,16 @@ v = -\frac{\bar g}{\bar h + \lambda}, \qquad
 \Delta L = \sum_j \frac{W_j}{W} \left[ (v_j - v_0)\,\bar g_j + \tfrac{1}{2} (v_j^2 - v_0^2)\,\bar h_j \right]
 ```
 
-with $\lambda$ = `lambda_value`. The cut of least $\Delta L$ splits $L$ when $\Delta L + 2 \gamma s^2 / n < 0$ ($\gamma$ = `gamma`, $s^2$ the leaf's variance of $g$) and its test passes at `delta` over the number of cuts scored. Otherwise the leaf moves its value by $v_0$ and starts its statistics again, when that step's test passes at `delta`. Both tests are of the slope of a row's loss at the start of the change, $d = (v_j - v_0)(g + v_0 h)$ for a cut and $d = v_0 g$ for the step:
+with $\lambda$ = `lambda_value`. The cut of least $\Delta L$ splits $L$ when $\Delta L + 2 \gamma s^2 / n < 0$ ($\gamma$ = `gamma`, $s^2$ the leaf's variance of $g$) and its test passes at `delta` over the number of cuts scored. Otherwise the leaf moves its value by $v_0$, when that step's test passes at `delta` on the rows since its last step. Both tests are of the slope of a row's loss at the start of the change, $d = (v_j - v_0)(g + v_0 h)$ for a cut and $d = v_0 g$ for the step:
 
 ```math
 F = \frac{\bar d^{\,2}}{\mathop{\mathrm{Var}}\nolimits(\bar d)}, \qquad
-\mathop{\mathrm{Var}}\nolimits(\bar d) = \frac{1}{W^2 (1 - 1/n)} \sum_j \frac{\sum_{i \in j} w_i^2}{W_j} \sum_{i \in j} w_i (d_i - \bar d)^2
+\mathop{\mathrm{Var}}\nolimits(\bar d) = \frac{\sum_i w_i^2 (d_i - \bar d)^2}{W^2 (1 - 1/n)}
 ```
 
-A test passes when $\bar d < 0$ and $P(F_{1, n-1} > F)$ is under its level. At unit weights the step's is the $t$ test that the leaf's mean error is 0.
+A test passes when $\bar d < 0$ and $P(F_{1, n-1} > F)$ is under its level. At unit weights the step's is the $t$ test that the leaf's mean error is 0. The variance takes each row's own squared deviation, so the level holds whether heavier rows are noisier, quieter or neither.
+
+A step of the leaf's value moves both sides of a cut alike and leaves the evidence for the cut as it was. So the bins outlast it, every gradient in them moved by $v_0$, and only the leaf's own statistics start again. First, Welch's test at `delta` compares the rows since the last test with the leaf's earlier ones. If their mean errors differ, the target has moved, and the bins start again too.
 
 #### Example
 
@@ -873,7 +875,9 @@ plain tail MAE: 0.081 (the noise's own: 0.050)
 
 **Units.** Multiplying every weight by a constant changes no output, since $n$, the means and the variances do not move. Multiplying a target by a constant, or adding one to it, does the same to its predictions and changes no split: `gamma` is counted in the leaf's variance, `lambda_value` against a Hessian of 1, and the root starts from its rows' mean. A given `init_pred` is in the target's unit.
 
-**Against the paper.** Gouk et al. test the split against leaving the leaf as it is. Any cut of a leaf whose value is off its rows' mean passes that test, so on `y = 0.2` plus noise their rule splits the root in every run. Here a cut must beat the leaf's own step, and such a stream is left whole.
+**What `delta` asks.** It is the level of one test, and a leaf tests every `grace_period`. On the smaller side of a cut $F$ is at most about the number of rows there, however clean the cut. At the defaults a split therefore needs about 40 rows on its smaller side.
+
+**Against the paper.** Two rules differ. Gouk et al. test the split against leaving the leaf as it is, so once the leaf's value is significantly off, a cut that adds nothing passes. On `y = 0.2` plus unit noise and four features their rule split 91 of 100 runs of 20,000 rows; here a cut must beat the leaf's own step, and none was split. They also test the change of loss, not its slope. At a fitted step the change has half the slope's mean, so their test asks for twice the $t$ that `delta` names.
 
 **Against river.** Over 50 seeds of the four regions above, the tail MAE averages 6% below that of river 0.26.1's `SGTRegressor`, and is never more than 1% above it. River tests splits as the paper does, and after a leaf moves its value it keeps the weight of its last test, so its tests come further apart each time.
 

@@ -629,7 +629,7 @@ A stochastic gradient tree (Gouk, Pfahringer and Frank, 2019) of logits: one tre
 |---|---|
 | **Use when** | Class boundaries are nonlinear and you want the log-loss itself, not a proxy such as information gain, to decide each split; use [`hoeffding_tree_classifier`](#hoeffding_tree_classifier--incremental-classification-tree) for a tree of class counts, [`amf_classifier`](#amf_classifier--aggregated-mondrian-forest-classification) for calibrated probabilities from a forest. |
 | **Inputs & outputs** | `features`, `label`, `classes` → `class`, `p_<label>` (no `coef`). |
-| **Cost & state** | A row walks one path a tree and updates its leaf's statistics and one bin a feature. Each leaf holds `83 + 8 k` bytes on $k$ features and each branch `20`; an active leaf adds `34 + 72 * max_bins` bytes a feature (`2,338` at the default 32 bins), the trees together within `max_state_bytes` (default 256 KiB). |
+| **Cost & state** | A row walks one path a tree and updates its leaf's statistics and one bin a feature. Each leaf holds `155 + 8 k` bytes on $k$ features and each branch `20`; an active leaf adds `34 + 56 * max_bins` bytes a feature (`1,826` at the default 32 bins) for two classes, `34 + 88 * max_bins` (`2,850`) for more, the trees together within `max_state_bytes` (default 256 KiB). |
 | **Decay & window** | Refuses `half_life`, `lam`, and `window_size`: the trees accumulate their gradients over every row alike. |
 | **Warm-up & gates** | Default `min_weight=0`; the first labeled row gives the first probabilities. |
 
@@ -644,7 +644,9 @@ v = -\frac{\bar g}{\bar h + \lambda}, \qquad
 \Delta L = \sum_j \frac{W_j}{W} \left[ (v_j - v_0)\,\bar g_j + \tfrac{1}{2} (v_j^2 - v_0^2)\,\bar h_j \right]
 ```
 
-with $v_0$ the step of the leaf as it stands and $v_j$ those of a cut's two sides. The cut of least $\Delta L$ splits the leaf when $\Delta L + 2\gamma / n < 0$, $n = W^2 / \sum w^2$ being Kish's count of its rows, and the F-test of its slope passes at `delta` over the cuts scored; otherwise the leaf moves by $v_0$ when that step's test passes. Every count of rows is Kish's, so multiplying the weights by a constant changes no output. A row's logit is the sum of the step values on its path from `init_pred`.
+with $v_0$ the step of the leaf as it stands and $v_j$ those of a cut's two sides. The cut of least $\Delta L$ splits the leaf when $\Delta L + 2\gamma / n < 0$, $n = W^2 / \sum w^2$ being Kish's count of its rows, and the F-test of its slope passes at `delta` over the cuts scored. Otherwise the leaf moves by $v_0$ when that step's test passes on the rows since its last step. The slope of a cut is $d = (v_j - v_0)(g + v_0 h)$, tested as on that page.
+
+The bins outlast a step of the leaf. Of two classes the rows of a leaf share one $p$, so each gradient moves by the change of $p$, exactly. Under a softmax each moves by $v_0 h$, its change to first order. Every count of rows is Kish's, so multiplying the weights by a constant changes no output. A row's logit is the sum of the step values on its path from `init_pred`.
 
 #### Example
 
@@ -679,13 +681,17 @@ for name in ("sgt", "plain"):
 ```
 
 ```text
-sgt   tail accuracy 0.898, log-loss 0.304
+sgt   tail accuracy 0.902, log-loss 0.300
 plain tail accuracy 0.815, log-loss 0.448
 ```
 
 #### Notes
 
 **At the cap.** The leaves of least promise give up their bins and stop splitting, and go on moving their values. Loading a saved tree under a smaller `max_state_bytes` sheds bins to fit; trees whose structure alone is larger are refused.
+
+**What `delta` asks.** It is the level of one test, and a leaf tests every `grace_period`. A split needs about 40 rows on its smaller side at the defaults, however clean the cut.
+
+**Against the paper.** Gouk et al. test a split against leaving the leaf as it is, and test the change of loss, not its slope. The notes of [`sgt_regressor`](forecasting-and-trees.md#sgt_regressor--stochastic-gradient-tree-regression) say what each costs.
 
 **Against river.** river 0.26.1's `SGTClassifier` passes its sigmoid's output through the sigmoid again before it takes the gradient, so it is a second opinion only: on 6 seeds of a two-level rule with 5% of labels flipped, tail accuracy `0.92` against its `0.73`.
 

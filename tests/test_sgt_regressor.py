@@ -150,6 +150,36 @@ def test_a_leaf_steps_where_scipys_t_test_of_its_errors_passes(side: float):
     assert got == pytest.approx(want, rel=1e-12)
 
 
+@pytest.mark.parametrize("side", [1.0 - 1e-6, 1.0 + 1e-6])
+def test_a_leaf_splits_where_scipys_t_test_of_its_rows_slopes_passes(side: float):
+    # A feature of two values has one cut. A row's slope is the change of its
+    # side's step times its own error, d = v g with g = mean - y and v the
+    # side's step -mean(g) / 1.25: scipy tests that its mean is 0. A level a
+    # millionth above that p splits the leaf, a millionth below leaves it.
+    r = np.random.default_rng(21)
+    x = np.tile([0.0, 1.0, 1.0], 20)
+    y = np.append(3.0 + 0.9 * x + r.normal(0.0, 1.0, 60), 0.0)
+    x = np.append(x, 1.0)
+    g = y[:60].mean() - y[:60]
+    step = {v: -g[x[:60] == v].mean() / 1.25 for v in (0.0, 1.0)}
+    d = np.where(x[:60] == 1.0, step[1.0], step[0.0]) * g
+    p = stats.ttest_1samp(d, 0.0).pvalue
+    assert d.mean() < 0.0 and 1e-3 < p < 0.2
+    df = pl.DataFrame({"x0": x, "y": y})
+    spec = rp.spec.sgt_regressor(
+        "m",
+        targets=["y"],
+        features=["x0"],
+        delta=p * side,
+        grace_period=60.0,
+        lambda_value=0.25,
+        gamma=0.0,
+    )
+    got = _pred(df, spec)[60]
+    want = y[:60].mean() + (step[1.0] if side > 1.0 else 0.0)
+    assert got == pytest.approx(want, rel=1e-12)
+
+
 def test_a_stream_with_nothing_to_find_is_left_at_its_mean():
     for seed in range(5):
         rng = np.random.default_rng(900 + seed)

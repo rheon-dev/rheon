@@ -113,7 +113,7 @@ impl SgtRegressorCfg {
     /// Minimum bytes needed for one active root leaf per target.
     pub fn min_state_bytes(&self) -> u64 {
         let per_tree = sgt_tree_struct_bytes(self.n_features, 1, 0)
-            .saturating_add(sgt_obs_reserve(self.n_features, self.max_bins));
+            .saturating_add(sgt_obs_reserve(self.n_features, self.max_bins, false));
         self.fixed_overhead_bytes()
             .saturating_add(per_tree.saturating_mul(self.n_targets as u64))
     }
@@ -271,10 +271,7 @@ impl SgtRegressor {
     /// `max_bins` (`<= cfg.cap()`).
     pub fn reserved_bytes(&self) -> u64 {
         let tb = self.targets.iter().fold(0u64, |acc, t| {
-            acc.saturating_add(
-                t.tree
-                    .reserved_bytes(self.cfg.n_features, self.cfg.max_bins),
-            )
+            acc.saturating_add(t.tree.reserved_bytes(self.cfg.tree_params()))
         });
         self.cfg.fixed_overhead_bytes().saturating_add(tb)
     }
@@ -314,10 +311,9 @@ impl SgtRegressor {
     fn apply_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
         self.cfg.max_state_bytes = cap;
         let budget = self.cfg.per_tree_budget();
+        let p = self.cfg.tree_params();
         for target in &mut self.targets {
-            target
-                .tree
-                .enforce_cap(self.cfg.n_features, self.cfg.max_bins, budget);
+            target.tree.enforce_cap(p, budget);
         }
         Ok(())
     }
@@ -437,8 +433,8 @@ impl SgtRegressor {
         }
         self.w_sum += weight;
 
-        let p = self.cfg.tree_params();
         let budget = self.cfg.per_tree_budget();
+        let p = self.cfg.tree_params();
         for (ti, target) in self.targets.iter_mut().enumerate() {
             let Some(yv) = y[ti] else {
                 continue;

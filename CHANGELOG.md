@@ -758,7 +758,7 @@ functions or window operators, outside the `Moves:` grammar.
   `offset`, `exposure` and `emit_se_eta`, `huber`'s `emit_huber_scale`. On four
   features and one target a fresh copy reserves 1.3 KB (`lasso`), 6.3 KB
   (`glm`, `expectile`, their refits at 100 rows), 28.5 KB (`huber` and
-  `quantile`, at 100 rows), 9.5 KB (`sgt_regressor`) and 8.6 KB (`amrules`).
+  `quantile`, at 100 rows), 7.6 KB (`sgt_regressor`) and 8.6 KB (`amrules`).
 
 - **`knn_regressor` and `knn_classifier`, k nearest neighbors over a
   window** (PLAN 810, with 743's neighbor-only RBF). Each row's estimate is
@@ -1168,8 +1168,10 @@ functions or window operators, outside the `Moves:` grammar.
   of each feature the steps of its two sides. It splits at the best cut when
   that lowers a row's loss, below what the leaf's own step reaches, by more
   than `2 gamma / n` and a one-sided F-test of the loss's slope passes at
-  `delta` over the cuts scored; else it moves its value by its own step and
-  starts its statistics again, when that step's test passes at `delta`. A
+  `delta` over the cuts scored; else it moves its value by its own step,
+  when that step's test passes at `delta`. A step moves both sides of a cut
+  alike, so the bins outlast it, moved to the new value, unless Welch's test
+  at `delta` finds that the rows since the last test have changed. A
   prediction sums the step values on the row's path. Two classes take one
   tree of logits, more one a class under a softmax; the regressor grows one
   tree a target. Parameter names are river's.
@@ -1179,18 +1181,21 @@ functions or window operators, outside the `Moves:` grammar.
   leaf's variance of the target and the regressor's root predicts its rows'
   weighted mean until it splits (`init_pred=None`), so a factor on the
   target, or a shift of it, carries to the predictions and changes no split.
-  Two rules leave the paper's. It tests a split against leaving the leaf as
-  it is, which any cut of a leaf whose value is off passes: on `y = 0.2`
-  plus noise its rule split in each of 20 runs of 20,000 rows, this one in
-  none. And it tests the change of loss, whose mean at a fitted step is half
-  its slope's, so it asks for twice the `t`. Against the paper's rule the
-  regressor's error to the truth fell by 5 to 48% on seven simulated streams
-  of 20,000 rows with structure in them, and by more on a weak signal and on
-  none; the classifier's excess log loss fell on four of five streams and
-  rose from 0.020 to 0.025 on the fifth, a gap gone at 100,000 rows. The
-  cost is a later first split where a leaf moves its value first: over 50
-  seeds of 2,000 rows of the two-level rule below, the classifier's tail
-  accuracy is 0.3 points lower than under the paper's rule.
+  The test's variance takes each row's own squared deviation, so its level
+  holds whether or not a weight tells of its row's noise.
+
+  Three rules leave the paper's. It tests a split against leaving the leaf
+  as it is, so once the leaf's value is significantly off, a cut that adds
+  nothing passes: on `y = 0.2` plus unit noise and four features its rule
+  split 91 of 100 runs of 20,000 rows, this one none. It tests the change of
+  loss, whose mean at a fitted step is half its slope's, so it asks for
+  twice the `t`. And it starts every statistic again at a step. Against the
+  paper's rule the regressor's error to the truth fell by 6 to 48% on seven
+  simulated streams of 20,000 rows with structure in them, and by more on a
+  weak signal and on none. The classifier's excess log loss fell on four of
+  five streams. On the fifth it is 0.0213 against 0.0205, and 0.0076 against
+  0.0087 at 100,000 rows. `delta` is the level of one test, and a split
+  needs about 40 rows on its smaller side at the defaults.
 
   Two faults of river 0.26.1 are left behind. Its `SGTClassifier` takes the
   gradient of the sigmoid applied twice, and both its trees keep a leaf's
@@ -1199,16 +1204,17 @@ functions or window operators, outside the `Moves:` grammar.
   river's 0.73; on a piecewise-constant target the regressor's tail MAE
   averages 6% below river's over 50 seeds and is never more than 1% above
   it. The state is bounded by `max_state_bytes` (default 256 KiB, the
-  regressor's split over its targets): `83 + 8 k` bytes a leaf on `k`
-  features and `20` a branch, and an active leaf `34 + 72 * max_bins` bytes
-  a feature (`2,338` at the default 32 bins); at the cap the leaves of least
+  regressor's split over its targets): `155 + 8 k` bytes a leaf on `k`
+  features and `20` a branch, and an active leaf `34 + 56 * max_bins` bytes
+  a feature (`1,826` at the default 32 bins), `34 + 88 * max_bins` under a
+  softmax, whose rows differ in their Hessian; at the cap the leaves of least
   promise give up their bins and stop splitting, and a bank loaded under a
   smaller cap sheds bins. Neither decays. A row costs about 215 ns for the
   regressor and 275 ns for the binary classifier on four features through
   the bank (dev build), beside `hoeffding_tree_regressor`'s 207. A tree's
   nodes are saved as columns, each field written once with a value a node:
   after 100,000 rows of a planted rule on four features the regressor's
-  state is 169 KB and the classifier's 108 KB. `SCHEMA_VERSION` stays `76`
+  state is 167 KB and the classifier's 97 KB. `SCHEMA_VERSION` stays `76`
   (unreleased): the new `ModelState` variants `SgtClassifier` and
   `SgtRegressor` are frozen in fixtures of every form (binary and softmax,
   fixed and adaptive radii, provisional and settled bins, capped leaves, a

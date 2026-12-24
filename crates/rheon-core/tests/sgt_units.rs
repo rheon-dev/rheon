@@ -560,3 +560,123 @@ fn one_effective_row_is_no_test() {
     let (_, f) = GradHessStats::slope_f(&[(alike, -2.0)], 0.0).unwrap();
     assert!(f.is_infinite());
 }
+
+#[test]
+fn a_cut_keeps_its_rows_through_the_leafs_own_step() {
+    // Two values of a feature with rates 10% and 35%, in the same pattern every
+    // 40 rows. At 200 rows the rate of the whole is far from the start's 1/2
+    // and the leaf steps; the cut, short of its level there, passes at 400 on
+    // all 400 rows. On the last 200 alone it would not.
+    let mut m = SgtClassifier::new(SgtClassifierCfg {
+        n_features: 1,
+        grace_period: 200.0,
+        ..Default::default()
+    })
+    .unwrap();
+    for i in 0..400 {
+        assert_eq!(m.n_splits(), 0, "row {i}");
+        assert_eq!(m.n_node_updates(), u64::from(i >= 200), "row {i}");
+        let (side, k) = (i % 2, (i / 2) % 20);
+        let ones = if side == 0 { k % 10 == 3 } else { k % 20 < 7 };
+        let x = [f64::from(side)];
+        m.step(&x, &[Some(f64::from(u8::from(ones)))], 1.0, 1.0);
+    }
+    assert_eq!((m.n_splits(), m.n_node_updates()), (1, 1));
+    // The leaf stepped from a logit of 0 on the first 200 rows' rate, 45 ones in
+    // 200; each side steps from there, on its own rate read at the new value.
+    let p = |f: f64| 1.0 / (1.0 + (-f).exp());
+    let v = -(0.5 - 0.225) / (0.25 + 0.1);
+    for (x, rate) in [(0.0, 0.1), (1.0, 0.35)] {
+        let want = p(v - (p(v) - rate) / (p(v) * (1.0 - p(v)) + 0.1));
+        let got = m.predict(&[x], 1.0).pred[2];
+        assert!((got - want).abs() < 1e-12, "{x}: {got} {want}");
+    }
+}
+
+/// Root mean squared distance to the truth over the second half, whose first
+/// row the law changes at.
+fn after_a_change(truth: impl Fn(&[f64; K], bool) -> f64) -> f64 {
+    let n = 20_000;
+    let mut total = 0.0;
+    for seed in 0..4 {
+        let mut r = Rng(40 + seed);
+        let mut m = SgtRegressor::new(reg_cfg()).unwrap();
+        let mut s = 0.0;
+        for i in 0..n {
+            let x = [r.normal(), r.normal(), r.normal(), r.normal()];
+            let f = truth(&x, i >= n / 2);
+            let p = m.step(&x, &[Some(f + 0.5 * r.normal())], 1.0, 1.0).pred[0];
+            if i >= n / 2 {
+                s += (p - f).powi(2);
+            }
+        }
+        total += (s / (n / 2) as f64).sqrt() / 4.0;
+    }
+    total
+}
+
+fn sign(x: f64) -> f64 {
+    if x > 0.0 { 1.0 } else { -1.0 }
+}
+
+#[test]
+fn a_leaf_that_steps_starts_its_own_statistics_again() {
+    // The one split's sides swap and the level rises by 2: each leaf must
+    // follow by steps. A leaf that kept its old rows, moved to its new value,
+    // would hold ten thousand of them against the change, at 2.0.
+    let e = after_a_change(|x, late| if late { 2.0 - sign(x[0]) } else { sign(x[0]) });
+    assert!(e < 1.0, "{e}");
+}
+
+#[test]
+fn a_leaf_whose_rows_changed_starts_its_bins_again() {
+    // The structure moves to another feature. Bins that kept the old law's
+    // rows would weigh them against every cut of the new one, at 0.91.
+    let e = after_a_change(|x, late| if late { 2.0 + sign(x[1]) } else { sign(x[0]) });
+    assert!(e < 0.8, "{e}");
+}
+
+#[test]
+fn the_test_holds_its_level_whatever_a_weight_says_of_the_noise() {
+    // 400 rows with nothing to find, tested as one leaf and as two sides of a
+    // cut. A row's noise has variance `w^e`: heavier rows noisier (1), apart
+    // (0), or a weight that is a precision (-1).
+    let runs = 4_000;
+    for (what, e) in [("noisier", 1.0), ("apart", 0.0), ("a precision", -1.0)] {
+        for (law, heavy) in [("exp(Z)", false), ("1 or 10", true)] {
+            let mut r = Rng(77);
+            let mut rejected = [0usize; 2];
+            for _ in 0..runs {
+                let mut side = [GradHessStats::default(); 2];
+                for i in 0..400 {
+                    let w = match heavy {
+                        true => [1.0, 10.0][usize::from(r.u01() < 0.1)],
+                        false => r.normal().exp(),
+                    };
+                    side[usize::from(i % 4 == 0)].update(r.normal() * w.powf(e / 2.0), 1.0, w);
+                }
+                let all = side[0].merge(side[1]);
+                let n = all.kish_n();
+                for (k, sides) in [
+                    vec![(all, 1.0)],
+                    // Along one direction on both sides, a mean of 0 in truth.
+                    vec![(side[0], 1.0), (side[1], 1.0)],
+                ]
+                .iter()
+                .enumerate()
+                {
+                    let (_, f) = GradHessStats::slope_f(sides, 0.0).unwrap();
+                    rejected[k] += usize::from(rheon_core::special::f_sf(f, 1.0, n - 1.0) < 0.05);
+                }
+            }
+            for (k, r) in rejected.iter().enumerate() {
+                let rate = *r as f64 / runs as f64;
+                assert!(
+                    (0.035..0.068).contains(&rate),
+                    "{what}, {law}, {} sides: {rate}",
+                    k + 1
+                );
+            }
+        }
+    }
+}

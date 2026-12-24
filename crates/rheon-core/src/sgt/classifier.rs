@@ -107,8 +107,9 @@ impl SgtClassifierCfg {
 
     /// Minimum bytes needed for one active root leaf per logit tree.
     pub fn min_state_bytes(&self) -> u64 {
-        let per_tree = sgt_tree_struct_bytes(self.n_features, 1, 0)
-            .saturating_add(sgt_obs_reserve(self.n_features, self.max_bins));
+        let per_tree = sgt_tree_struct_bytes(self.n_features, 1, 0).saturating_add(
+            sgt_obs_reserve(self.n_features, self.max_bins, self.n_classes > 2),
+        );
         SGT_CLF_HEADER_BYTES.saturating_add(per_tree.saturating_mul(self.n_trees() as u64))
     }
 
@@ -124,7 +125,11 @@ impl SgtClassifierCfg {
             delta: self.delta,
             grace_period: self.grace_period,
             init_pred: Some(self.init_pred),
-            loss: SgtLoss::Log,
+            loss: if self.n_classes == 2 {
+                SgtLoss::Logistic
+            } else {
+                SgtLoss::Softmax
+            },
             max_depth: self.max_depth.unwrap_or(DEFAULT_MAX_DEPTH),
             lambda_value: self.lambda_value,
             gamma: self.gamma,
@@ -173,7 +178,7 @@ impl SgtClassifierCfg {
 
 /// Numerically stable logistic sigmoid `1 / (1 + exp(-z))` via pure-Rust `libm`.
 #[inline]
-fn sigmoid(z: f64) -> f64 {
+pub(super) fn sigmoid(z: f64) -> f64 {
     if z >= 0.0 {
         if z > 709.0 {
             1.0
@@ -297,7 +302,7 @@ impl SgtClassifier {
     /// `max_bins` (`<= cfg.cap()`).
     pub fn reserved_bytes(&self) -> u64 {
         let tb = self.trees.iter().fold(0u64, |acc, t| {
-            acc.saturating_add(t.reserved_bytes(self.cfg.n_features, self.cfg.max_bins))
+            acc.saturating_add(t.reserved_bytes(self.cfg.tree_params()))
         });
         SGT_CLF_HEADER_BYTES.saturating_add(tb)
     }
@@ -337,8 +342,9 @@ impl SgtClassifier {
     fn apply_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
         self.cfg.max_state_bytes = cap;
         let budget = self.cfg.per_tree_budget();
+        let p = self.cfg.tree_params();
         for tree in &mut self.trees {
-            tree.enforce_cap(self.cfg.n_features, self.cfg.max_bins, budget);
+            tree.enforce_cap(p, budget);
         }
         Ok(())
     }

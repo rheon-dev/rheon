@@ -30,6 +30,7 @@ import polars as pl
 import pytest
 from river.tree import SGTClassifier
 from river.tree.splitter import DynamicQuantizer
+from scipy import stats
 
 import ledger
 from rheon import polars as rp
@@ -117,6 +118,39 @@ def test_a_factor_on_the_weights_changes_nothing(wrapper: str | None):
     for c in (1e-6, 1e-3, 0.3, 7.0, 1e3, 1e6):
         got = probs(df.with_columns(pl.col("w") * c))
         np.testing.assert_allclose(got, one, rtol=0.0, atol=1e-12)
+
+
+@pytest.mark.parametrize("side", [1.0 - 1e-6, 1.0 + 1e-6])
+def test_a_leaf_splits_where_scipys_t_test_of_its_rows_slopes_passes(side: float):
+    # At a logit of 0 a row has g = 1/2 - label and h = 1/4. The leaf's own step
+    # is u, a side's v, and the slope of a row's loss from the one to the other
+    # d = (v - u)(g + u h). A level a millionth above the p of scipy's test that
+    # d averages 0 splits the leaf, a millionth below leaves it one step.
+    x = np.tile([0.0, 1.0, 1.0], 20)
+    label = np.where(x == 1.0, np.arange(60) % 7 < 5, np.arange(60) % 10 < 4).astype(int)
+    lam, g = 0.25, 0.5 - label
+    u = -g.mean() / (0.25 + lam)
+    step = {v: -g[x == v].mean() / (0.25 + lam) for v in (0.0, 1.0)}
+    d = (np.where(x == 1.0, step[1.0], step[0.0]) - u) * (g + 0.25 * u)
+    p = stats.ttest_1samp(d, 0.0).pvalue
+    assert d.mean() < 0.0 and 1e-3 < p < 0.2
+    # The leaf's own test fails at either level, so what is left stays at 0.
+    assert stats.ttest_1samp(g, 0.0).pvalue > p * 1.1
+    names = np.where(np.append(label, 0) == 1, "yes", "no")
+    df = pl.DataFrame({"x0": np.append(x, 1.0), "lab": names})
+    spec = rp.spec.sgt_classifier(
+        "m",
+        features=["x0"],
+        label="lab",
+        classes=["no", "yes"],
+        delta=p * side,
+        grace_period=60.0,
+        lambda_value=lam,
+        gamma=0.0,
+    )
+    got = rp.ModelBank([spec]).fit_predict(df)["m"].struct.field("p_yes")[60]
+    logit = step[1.0] if side > 1.0 else 0.0
+    assert got == pytest.approx(1.0 / (1.0 + np.exp(-logit)), rel=1e-12)
 
 
 def test_chunks_nulls_and_zero_weights_change_nothing():

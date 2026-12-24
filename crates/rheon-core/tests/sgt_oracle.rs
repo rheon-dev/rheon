@@ -55,15 +55,21 @@ fn grad_hess_stats_and_chan_merge_match_exact_sample_moments() {
     assert!((merged.n - all.n).abs() < 1e-12);
     assert!((merged.g_mean - all.g_mean).abs() < 1e-13);
     assert!((merged.h_mean - all.h_mean).abs() < 1e-13);
-    assert!((merged.g_s - all.g_s).abs() < 1e-11);
-    assert!((merged.h_s - all.h_s).abs() < 1e-11);
-    assert!((merged.gh_c - all.gh_c).abs() < 1e-11);
+    for (m, o) in [
+        (merged.g_mean2, all.g_mean2),
+        (merged.h_mean2, all.h_mean2),
+        (merged.g_var2, all.g_var2),
+        (merged.h_var2, all.h_var2),
+        (merged.gh_cov2, all.gh_cov2),
+    ] {
+        assert!((m - o).abs() < 1e-13, "{m} {o}");
+    }
 
     assert!((merged.w2 - all.w2).abs() < 1e-11);
 
     // Direct two-pass sums over the rows, side by side: the leaf's Newton step
     // (Gouk et al. Eq. 5), the mean loss change of a change of step, and the
-    // F statistic of its slope, each side's mean counted by its own weights.
+    // F statistic of its slope, whose variance is the rows' own w^2 (d - mean)^2.
     let g_bar = |p: &[(f64, f64, f64)]| {
         p.iter().map(|r| r.0 * r.2).sum::<f64>() / p.iter().map(|r| r.2).sum::<f64>()
     };
@@ -104,13 +110,13 @@ fn grad_hess_stats_and_chan_merge_match_exact_sample_moments() {
             })
             .collect();
         let mean = d.iter().flatten().map(|r| r.0 * r.1).sum::<f64>() / w_tot;
-        let mut var = 0.0;
-        for rows in &d {
-            let w: f64 = rows.iter().map(|r| r.1).sum();
-            let w2: f64 = rows.iter().map(|r| r.1 * r.1).sum();
-            var += rows.iter().map(|r| r.1 * (r.0 - mean).powi(2)).sum::<f64>() * w2 / w;
-        }
-        var /= w_tot * w_tot * (1.0 - 1.0 / n);
+        // Each row's own squared weight on its own squared deviation.
+        let var = d
+            .iter()
+            .flatten()
+            .map(|r| (r.1 * (r.0 - mean)).powi(2))
+            .sum::<f64>()
+            / (w_tot * w_tot * (1.0 - 1.0 / n));
         let with_steps: Vec<_> = stats.iter().copied().zip(steps).collect();
         let (got_mean, got_f) = GradHessStats::slope_f(&with_steps, u).unwrap();
         assert!((got_mean - mean).abs() < 1e-14, "{got_mean} {mean}");
@@ -429,7 +435,7 @@ fn sgt_validation_and_tight_memory_cap_deactivation() {
         max_bins: 16,
         ..Default::default()
     };
-    let cap = cfg.min_state_bytes() + sgt_obs_reserve(4, 16) + 2048;
+    let cap = cfg.min_state_bytes() + sgt_obs_reserve(4, 16, false) + 2048;
     cfg.max_state_bytes = Some(cap);
     let mut m = SgtRegressor::new(cfg).unwrap();
     let mut rng = SplitMix64::new(888);

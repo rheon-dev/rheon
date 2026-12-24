@@ -194,6 +194,43 @@ fn the_sgt_forms_are_written() {
             );
         }
     }
+    // Weights that are no counts, in the rows of either side of the last
+    // attempt; bins with their rows' Hessians (softmax) and without.
+    for name in names {
+        let v = decoded(name);
+        let floats = |tail: &[&str]| -> Vec<f64> {
+            sgt_trees(&v, name, tail[0])
+                .iter()
+                .flat_map(|p| {
+                    let path: Vec<&str> = strs(p)
+                        .into_iter()
+                        .chain(tail[1..].iter().copied())
+                        .collect();
+                    col(&v, &path)
+                        .iter()
+                        .filter_map(|x| x.as_f64())
+                        .collect::<Vec<_>>()
+                })
+                .collect()
+        };
+        for part in ["stats", "since", "slot_gh"] {
+            let (n, w2) = (floats(&[part, "n"]), floats(&[part, "w2"]));
+            assert!(
+                n.iter().zip(&w2).any(|(n, w2)| *n > 0.0 && n != w2),
+                "{name}: {part} of weights other than 1"
+            );
+            assert_eq!(n.len(), floats(&[part, "g_var2"]).len(), "{name}: {part}");
+            let hessians = part != "slot_gh" || name.ends_with("softmax");
+            let want = if hessians { n.len() } else { 0 };
+            for f in ["h_mean", "h_mean2", "h_var2", "gh_cov2"] {
+                assert_eq!(floats(&[part, f]).len(), want, "{name}: {part}.{f}");
+            }
+        }
+        for p in sgt_trees(&v, name, "hessians") {
+            let got = at(&v, &strs(&p)).and_then(rmpv::Value::as_bool);
+            assert_eq!(got, Some(name.ends_with("softmax")), "{name}");
+        }
+    }
     let first = decoded("sgt_regressor_first_grid");
     for p in sgt_trees(&first, "sgt_regressor_first_grid", "obs_provisional") {
         let (t, f) = bools(&first, &strs(&p));
