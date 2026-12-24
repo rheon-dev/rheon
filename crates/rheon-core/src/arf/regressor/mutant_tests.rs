@@ -869,3 +869,242 @@ fn the_draws_follow_the_seed_the_group_and_the_slot() {
         assert_ne!(base, other);
     }
 }
+
+/// A leaf of two features of weight `n` whose values are a step of `y` at 0.
+fn fed(c: &ArfRegressorCfg, rows: usize, y: &dyn Fn(f64) -> f64) -> ArfRegTree {
+    let c = ArfRegressorCfg {
+        grace_period: 1e12,
+        ..c.clone()
+    };
+    let (mut seq, stream) = (0, c.draw_stream());
+    let mut tree = ArfRegTree::new(&c, stream, 0, &mut seq);
+    for i in 0..rows {
+        let v = (i % 8) as f64 - 3.5;
+        tree.learn(&[v, v], y(v), 1.0, 1.0, u64::MAX, &c, stream, 0, &mut seq);
+    }
+    tree
+}
+
+fn split(c: &ArfRegressorCfg, tree: &ArfRegTree) -> bool {
+    let mut t = tree.clone();
+    let (mut seq, stream) = (0, c.draw_stream());
+    t.try_split(0, None, false, u64::MAX, c, stream, 0, &mut seq)
+}
+
+fn step(v: f64) -> f64 {
+    f64::from(v > 0.0)
+}
+
+/// Two features that repeat each other tie for the best merit, so the leaf
+/// splits where `tau` is above the bound `sqrt(ln(1/delta) / 2n)` alone, and
+/// not on a target that never changes.
+#[test]
+fn a_split_needs_merit_and_a_tie_broken_past_the_bound() {
+    let base = ArfRegressorCfg {
+        radius: Some(0.5),
+        delta: 1e-9,
+        merit_preprune: false,
+        ..plain()
+    };
+    let eps = (libm::log(1e9) / (2.0 * 64.0)).sqrt();
+    let tree = fed(&base, 64, &step);
+    for (tau, splits) in [(eps, false), (eps.next_up(), true), (1.0, true)] {
+        let c = ArfRegressorCfg {
+            tau,
+            ..base.clone()
+        };
+        assert_eq!(split(&c, &tree), splits, "tau {tau}");
+    }
+    let c = ArfRegressorCfg { tau: 1.0, ..base };
+    assert!(!split(&c, &fed(&c, 64, &|_| 1.0)));
+}
+
+#[test]
+fn a_tree_grows_only_while_the_next_split_fits_the_cap() {
+    let c = plain();
+    let lf = || {
+        ArfRegLeaf::new(
+            1,
+            TargetVar::default(),
+            0.0,
+            9,
+            vec![0, 1],
+            None,
+            true,
+            Vec::new(),
+        )
+    };
+    let tree = split_tree(vec![lf(), lf(), lf()]);
+    let next = tree_bytes(2, 4, 3, 0);
+    assert!(tree.may_grow(&c, next));
+    assert!(!tree.may_grow(&c, next - 1));
+}
+
+/// A tree's bytes are its structure's, its observers' and, where a split
+/// has seeded radii and no row has come, 8 a radius.
+#[test]
+fn a_tree_counts_its_observers_and_seeded_radii() {
+    let c = ArfRegressorCfg {
+        max_features: ArfMaxFeatures::All,
+        ..plain()
+    };
+    let mut tree = ArfRegTree::new(&c, c.draw_stream(), 0, &mut 0);
+    let bare = tree_bytes(2, 1, 0, 0);
+    assert_eq!(tree.state_bytes(&c), bare);
+    tree.leaves[0].pending_radii = vec![1.0; 2];
+    assert_eq!(tree.state_bytes(&c), bare + 16);
+    tree.leaves[0].pending_radii.clear();
+    let obs = vec![QoObserver::new_adaptive_provisional(); 2];
+    let want: u64 = obs.iter().map(|o| o.bytes_for(true)).sum();
+    tree.leaves[0].obs = Some(obs);
+    assert!(want > 0);
+    assert_eq!(tree.state_bytes(&c), bare + want);
+}
+
+/// A leaf noted past the weight its observers hold is brought back to it,
+/// and one noted below it keeps its note until a whole grace period is past.
+#[test]
+fn the_attempt_schedule_follows_the_observers_weight() {
+    let c = ArfRegressorCfg {
+        grace_period: 1e12,
+        radius: Some(0.5),
+        ..plain()
+    };
+    let (mut seq, stream) = (0, c.draw_stream());
+    let mut tree = ArfRegTree::new(&c, stream, 0, &mut seq);
+    let lf = &mut tree.leaves[0];
+    (lf.last_split_attempt, lf.last_split_attempt_w2) = (1e9, 1e9);
+    tree.learn(
+        &[1.0, 1.0],
+        1.0,
+        2.0,
+        4.0,
+        u64::MAX,
+        &c,
+        stream,
+        0,
+        &mut seq,
+    );
+    let noted = |t: &ArfRegTree| {
+        (
+            t.leaves[0].last_split_attempt,
+            t.leaves[0].last_split_attempt_w2,
+        )
+    };
+    assert_eq!(noted(&tree), (2.0, 4.0));
+    let mut tree = ArfRegTree::new(&c, stream, 0, &mut seq);
+    tree.learn(
+        &[1.0, 1.0],
+        1.0,
+        2.0,
+        4.0,
+        u64::MAX,
+        &c,
+        stream,
+        0,
+        &mut seq,
+    );
+    assert_eq!(noted(&tree), (0.0, 0.0));
+    // The attempt comes at the grace period's weight and is noted there.
+    let c = ArfRegressorCfg {
+        grace_period: 10.0,
+        ..c
+    };
+    let mut tree = ArfRegTree::new(&c, stream, 0, &mut seq);
+    for row in 1..=10 {
+        tree.learn(
+            &[1.0, 1.0],
+            1.0,
+            1.0,
+            1.0,
+            u64::MAX,
+            &c,
+            stream,
+            0,
+            &mut seq,
+        );
+        let want = if row < 10 { 0.0 } else { 10.0 };
+        assert_eq!(noted(&tree), (want, want), "row {row}");
+    }
+    assert!(tree.branches.is_empty());
+}
+
+/// Between attempts a row costs no scan of the observers' weights. A change
+/// of the first feature's grid makes the next row scan again, and one of
+/// another feature's does not.
+#[test]
+fn a_leaf_scans_its_weight_again_only_where_the_first_grid_changes() {
+    let c = ArfRegressorCfg {
+        grace_period: 10_000.0,
+        ..plain()
+    };
+    let scans = |x: &dyn Fn(usize) -> [f64; 2]| {
+        let (mut seq, stream) = (0, c.draw_stream());
+        let mut tree = ArfRegTree::new(&c, stream, 0, &mut seq);
+        let before = EXACT_SCANS.with(std::cell::Cell::get);
+        for i in 0..300 {
+            tree.learn(&x(i), 1.0, 1.0, 1.0, u64::MAX, &c, stream, 0, &mut seq);
+        }
+        EXACT_SCANS.with(std::cell::Cell::get) - before
+    };
+    // One feature whose range grows, so that its grid coarsens, and one of a
+    // single value, whose grid never changes.
+    let first = scans(&|i| [i as f64, 0.0]);
+    let second = scans(&|i| [0.0, i as f64]);
+    assert!(first > second, "{first} against {second}");
+    assert!(first < 100, "{first} scans in 300 rows");
+}
+
+/// An active leaf's observers cost a member its budget: one that fits half of
+/// it each leaves the active tree the other half.
+#[test]
+fn a_background_tree_is_spawned_where_the_budget_holds_one() {
+    let c = ArfRegressorCfg {
+        radius: Some(0.5),
+        max_slots: 4,
+        ..plain()
+    };
+    let stream = c.draw_stream();
+    let mut base = ArfRegMember::new(&c, stream, 0);
+    let reserve = c.obs_reserve();
+    let mut lf = base.tree.leaves[0].clone();
+    lf.obs = Some(vec![QoObserver::default(); 2]);
+    base.tree.leaves = vec![lf.clone(); 4];
+    let active = base.tree.struct_bytes(&c);
+    let spawn = |budget: u64| {
+        let mut x = base.clone();
+        x.try_spawn_background(&c, budget, stream, 0);
+        let held = x.tree.leaves.iter().filter(|l| l.obs.is_some()).count();
+        (x.background.is_some(), held)
+    };
+    assert_eq!(spawn(2 * (active + 2 * reserve)), (true, 2));
+    let min = c.min_tree_bytes();
+    assert_eq!(spawn(active + min - 1), (false, 4));
+    assert_eq!(spawn(active + min), (true, 0));
+    base.tree.leaves = vec![lf];
+    let mut x = base.clone();
+    x.try_spawn_background(&c, 2 * min - 1, stream, 0);
+    assert!(x.background.is_some() && x.tree.leaves[0].obs.is_none());
+}
+
+#[test]
+fn a_background_tree_past_the_budget_is_dropped() {
+    let c = ArfRegressorCfg {
+        radius: Some(0.5),
+        max_slots: 4,
+        ..plain()
+    };
+    let stream = c.draw_stream();
+    let mut member = ArfRegMember::new(&c, stream, 0);
+    member.background = Some(ArfRegTree::new(&c, stream, 0, &mut 0));
+    let both = member.tree.struct_bytes(&c) * 2;
+    let mut kept = member.clone();
+    kept.enforce_budget(&c, both);
+    assert!(kept.background.is_some());
+    member.enforce_budget(&c, both - 1);
+    assert!(member.background.is_none());
+    let mut lone = ArfRegMember::new(&c, stream, 0);
+    lone.tree.leaves[0].obs = Some(vec![QoObserver::default(); 2]);
+    lone.enforce_budget(&c, lone.tree.struct_bytes(&c));
+    assert!(lone.tree.leaves[0].obs.is_none() && lone.tree.leaves[0].capped);
+}
