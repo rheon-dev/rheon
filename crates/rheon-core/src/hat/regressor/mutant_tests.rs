@@ -536,3 +536,204 @@ fn a_leafs_sums_must_be_finite_and_at_least_0() {
         }
     }
 }
+
+/// A root leaf fed `n` rows of `y = ±1` on two features, never yet trying a
+/// split.
+fn fed(c: HatRegressorCfg, n: usize, second: impl Fn(f64) -> f64) -> HatRegressor {
+    let mut m = HatRegressor::new(HatRegressorCfg {
+        grace_period: 1e18,
+        bootstrap_sampling: false,
+        leaf_prediction: RegLeafPrediction::Mean,
+        radius: Some(0.25),
+        ..c
+    })
+    .unwrap();
+    for i in 0..n {
+        let x0 = (i % 2) as f64 + 0.01 * (i % 7) as f64;
+        let y = if i % 2 == 0 { -1.0 } else { 1.0 } + 0.01 * (i % 5) as f64;
+        m.step(&[x0, second(x0)], &[Some(y)], 1.0, 1.0);
+    }
+    assert_eq!(m.total_branches(), 0);
+    m
+}
+
+/// Whether the root leaf splits when asked.
+fn splits(mut m: HatRegressor) -> bool {
+    let cfg = m.cfg.clone();
+    let cap = cfg.per_target_budget();
+    let took = m.trees[0].try_split(0, ParentLink::Root, &cfg, cap);
+    assert_eq!(took, m.total_branches() == 1);
+    took
+}
+
+/// Two features that split alike are tied: a split only once the bound
+/// `√(ln(1/δ) / 2n)` is under `tau`. One feature that splits needs no bound.
+#[test]
+fn a_tie_splits_once_the_bound_is_under_tau() {
+    for preprune in [true, false] {
+        let eps = ((1.0 / 0.01f64).ln() / 200.0).sqrt();
+        for (tau, want) in [(eps * 1.001, true), (eps * 0.999, false)] {
+            let c = HatRegressorCfg {
+                delta: 0.01,
+                tau,
+                merit_preprune: preprune,
+                ..cfg()
+            };
+            assert_eq!(splits(fed(c, 100, |x| x)), want, "{preprune} {tau}");
+        }
+        let c = HatRegressorCfg {
+            delta: 1e-90,
+            tau: 0.0,
+            merit_preprune: preprune,
+            ..cfg()
+        };
+        assert!(splits(fed(c, 100, |_| 3.0)), "{preprune}");
+    }
+}
+
+/// No split at the depth cap or without room for two more nodes.
+#[test]
+fn a_leaf_that_may_not_split_does_not() {
+    let base = || HatRegressorCfg {
+        delta: 0.01,
+        ..cfg()
+    };
+    assert!(splits(fed(base(), 100, |_| 3.0)));
+    let c = base();
+    let need = hat_reg_struct_bytes(
+        2,
+        2,
+        1,
+        c.adwin_max_width,
+        RegLeafPrediction::Mean,
+        &c.leaf_model,
+    );
+    for (room, want) in [(need, true), (need - 1, false)] {
+        let mut m = fed(base(), 100, |_| 3.0);
+        let cfg = m.cfg.clone();
+        assert_eq!(
+            m.trees[0].try_split(0, ParentLink::Root, &cfg, room),
+            want,
+            "{room}"
+        );
+    }
+}
+
+/// A branch over two leaves and an alternate, with chosen absolute-error
+/// statistics, stepped one row the main leaf misses by `miss`.
+fn contest(cur: (f64, f64, f64), alt: (f64, f64, f64), miss: f64) -> HatRegressor {
+    let mut m = HatRegressor::new(HatRegressorCfg {
+        drift_window_threshold: 100,
+        bootstrap_sampling: false,
+        switch_significance: 0.05,
+        grace_period: 1e18,
+        leaf_prediction: RegLeafPrediction::Mean,
+        ..cfg()
+    })
+    .unwrap();
+    let cfg = m.cfg.clone();
+    let stats = |(n, mean, s): (f64, f64, f64)| TargetVar { n, mean, s };
+    let leaf = |depth: u16| {
+        let mut l = HatRegLeaf::new(
+            depth,
+            TargetVar::default(),
+            0.0,
+            65_535,
+            None,
+            cfg.new_adwin(),
+            true,
+            Vec::new(),
+        );
+        l.stats = TargetVar {
+            n: 10.0,
+            mean: 0.0,
+            s: 1.0,
+        };
+        l.stats_w2 = 10.0;
+        l
+    };
+    let t = &mut m.trees[0];
+    t.leaves = vec![leaf(1), leaf(1), leaf(0)];
+    t.leaves[2].err_stats = stats(alt);
+    t.branches = vec![HatRegBranch {
+        feature: 0,
+        threshold: 0.0,
+        depth: 0,
+        left: NodeRef::Leaf(0),
+        right: NodeRef::Leaf(1),
+        alternate: Some(NodeRef::Leaf(2)),
+        drift_detector: cfg.new_adwin(),
+        err_stats: stats(cur),
+    }];
+    t.root = NodeRef::Branch(0);
+    let mut compact = false;
+    t.learn_node(
+        NodeRef::Branch(0),
+        ParentLink::Root,
+        &[-1.0, 0.0],
+        miss,
+        1.0,
+        0,
+        &cfg,
+        1 << 30,
+        &mut compact,
+    );
+    m
+}
+
+/// One more observation by Welford's recursion.
+fn welford((n, mean, s): (f64, f64, f64), v: f64) -> (f64, f64, f64) {
+    let m = mean + (v - mean) / (n + 1.0);
+    (n + 1.0, m, s + (v - mean) * (v - m))
+}
+
+/// The alternate swaps in where its mean absolute error is below the
+/// branch's with a two-sided Welch `z`-test at `switch_significance`, is
+/// pruned where above, and stays otherwise; zero variance tests nothing but
+/// whether the means differ; both need more than the threshold rows.
+#[test]
+fn the_alternate_swaps_or_is_pruned_by_welchs_test() {
+    let (mut swaps, mut prunes, mut stays) = (0, 0, 0);
+    for step in -60..=60 {
+        let gap = f64::from(step) * 0.005;
+        let cur = (400.0, 1.0, 400.0 * 0.25);
+        let alt = (401.0, 1.0 + gap, 400.0 * 0.36);
+        let m = contest(cur, alt, 1.0);
+        let (n, mean, s) = welford(cur, 1.0);
+        let se = ((s / (n - 1.0)) / n + (alt.2 / (alt.0 - 1.0)) / alt.0).sqrt();
+        let p = libm::erfc((alt.1 - mean).abs() / se / std::f64::consts::SQRT_2);
+        if (p - 0.05).abs() < 1e-6 {
+            continue;
+        }
+        let (sw, pr) = (m.n_switch_alternate_trees(), m.n_pruned_alternate_trees());
+        if p <= 0.05 && alt.1 < mean {
+            assert_eq!((sw, pr), (1, 0), "{gap}");
+            swaps += 1;
+        } else if p <= 0.05 {
+            assert_eq!((sw, pr), (0, 1), "{gap}");
+            prunes += 1;
+        } else {
+            assert_eq!((sw, pr), (0, 0), "{gap}");
+            stays += 1;
+        }
+    }
+    assert!(
+        swaps > 5 && prunes > 5 && stays > 5,
+        "{swaps} {prunes} {stays}"
+    );
+    // No spread on either side: any difference is significant, none is not.
+    for (alt_mean, want) in [(0.5, (1, 0)), (1.5, (0, 1)), (1.0, (0, 0))] {
+        let m = contest((200.0, 1.0, 0.0), (200.0, alt_mean, 0.0), 1.0);
+        let got = (m.n_switch_alternate_trees(), m.n_pruned_alternate_trees());
+        assert_eq!(got, want, "{alt_mean}");
+    }
+    // Each side must be past the threshold of 100, strictly.
+    for (cur_n, alt_n, tested) in [
+        (100.0, 101.0, true),
+        (100.0, 100.0, false),
+        (99.0, 200.0, false),
+    ] {
+        let m = contest((cur_n, 1.0, 0.0), (alt_n, 0.0, 0.0), 1.0);
+        assert_eq!(m.n_switch_alternate_trees() == 1, tested, "{cur_n} {alt_n}");
+    }
+}
