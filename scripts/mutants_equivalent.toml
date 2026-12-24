@@ -5728,3 +5728,11 @@ mutation = "replace && with ||"
 line_has = "(l00 > 0.0 && l11 > 0.0 && l00.is_finite() && l10.is_finite() && l11.is_finite())"
 why = """every term holds here: `l00` and `l11` are square roots of finite positives, and \
 `l10` is finite, since an infinite or NaN one left `d11` non-finite two lines up"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/calibration/clock_hac.rs"
+function = "ClockHac::try_update"
+mutation = "replace * with /"
+line_has = "let u = [we * z[0], we * z[1]];"
+columns = [21]
+why = """`z[0]` is 1.0, so `we * z[0]` and `we / z[0]` are both `we`"""
