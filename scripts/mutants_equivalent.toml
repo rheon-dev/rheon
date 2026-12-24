@@ -4984,3 +4984,37 @@ mutation = "replace + with -"
 line_has = "let z = mu + s * t;"
 why = """the nodes are `±t` in pairs of equal weight, so `mu - s t` reads the same pair \
 swapped, and `at(t) + at(-t)` is the same double either way; `at(0)` is unchanged"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/risk.rs"
+function = "wide"
+mutation = "replace / with %"
+line_has = "let mid = (mu / STEP).round().clamp(lo, hi);"
+why = """`mid` is only the node the density's recurrence starts from: clamped into \
+`[lo, hi]`, it is within 8.5 standard deviations of the mean whatever it is computed as, \
+and any such start gives the same sum to rounding, under 2.1e-15 of `1 + R` over 200000 \
+draws of `eta` and `mu` in ±30 and `s` in [1, 40], inside the module's 3e-14"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/risk.rs"
+function = "wide"
+mutation = "replace / with *"
+line_has = "let mid = (mu / STEP).round().clamp(lo, hi);"
+why = """as for `%` on the same line: another starting node inside `[lo, hi]`, the same sum \
+to rounding"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/risk.rs"
+function = "wide"
+mutation = "delete !"
+line_has = "if i > 0 || !skip {"
+why = """the mid node is added by the second side's loop in place of the first's, once \
+either way: the same terms in another order, under 2e-15 of `1 + R` over 200000 draws"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/risk.rs"
+function = "wide"
+mutation = "replace < with <="
+line_has = "let d = if k < 0.0 { -d } else { d };"
+why = """differs only at `k == 0`, where `D(0) = Phi(0) - 1/2` is 0 to the bit, and `-0` \
+adds to `h` as `0` does"""
