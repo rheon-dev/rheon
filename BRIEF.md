@@ -83,3 +83,10 @@ value. Write that test first, prove it on a sample, and say how the rest follow.
   `cargo clippy --workspace --all-targets -- -D warnings` on the last commit. If restarts keep that from
   finishing, say so in a last commit message, with what did pass; the coordinator will run it.
 - Finish with a summary in the last commit message: settled, equivalent, timeouts, faults found, not checked.
+
+## Answers (2026-12-24)
+
+- `check_psd_prior` with a zero diagonal and nonzero off-diagonals: a real fault, filed as PLAN 999, to be fixed on the coordinator's
+  side. Leave the code and the mutant's line as they are; the fix brings its test.
+- `scripts/mutants_equivalent.toml` over 260,000 bytes: known (PLAN 994). The coordinator splits it before the branches merge. Leave the
+  limit and the file, and go on adding entries.
