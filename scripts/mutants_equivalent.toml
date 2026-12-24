@@ -6125,3 +6125,10 @@ function = "KnnRegressor::read"
 mutation = "replace > with >="
 line_has = "let searched = win.len() > v.from;"
 why = """at `len == from` no row is in: the mutant searches nothing, `select` finds fewer than `k >= 1` candidates and withholds as warming, as the original does without searching"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/knn/window.rs"
+function = "KnnWindow::cut_at"
+mutation = "replace > with >="
+line_has = "if gone > 0 {"
+why = "at `gone == 0` the mutant copies the present counts and subtracts no row"

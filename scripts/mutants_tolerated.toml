@@ -1811,3 +1811,11 @@ mutation = "replace KnnWindow::pop_oldest with ()"
 line_has = "if self.len() == 0 {"
 kind = "loop"
 why = """`trim` pops the oldest row while it has left; the mutant leaves the test true with nothing popped, or pops nothing, so it repeats for ever and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/knn/window.rs"
+function = "KnnWindow::pop_oldest"
+mutation = "replace == with !="
+line_has = "if self.len() == 0 {"
+kind = "loop"
+why = """`pop_oldest` returns early on every window that holds a row, so `trim`, which pops while the oldest has left, repeats for ever and the test hangs at the time limit"""

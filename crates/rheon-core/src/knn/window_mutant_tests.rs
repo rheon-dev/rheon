@@ -279,7 +279,7 @@ fn scales_of(x: &[Vec<f64>], w: &[f64]) -> (Vec<f64>, Vec<f64>) {
 #[test]
 fn the_window_scale_is_each_features_weighted_spread() {
     for unit in [1.0, 1e200, 1e-200] {
-        let x: Vec<Vec<f64>> = (0..7u32)
+        let mut x: Vec<Vec<f64>> = (0..7u32)
             .map(|i| {
                 (0..10u32)
                     .map(|j| match j {
@@ -292,6 +292,8 @@ fn the_window_scale_is_each_features_weighted_spread() {
             .collect();
         let mut w: Vec<f64> = (0..7).map(|i| unit * (0.1 + 0.1 * f64::from(i))).collect();
         w[0] = 0.0;
+        // The dead first row differs where the live rows agree.
+        x[0][3] = 5.0;
         let want = scales_by_definition(&x, &w);
         let (got, inv) = scales_of(&x, &w);
         assert_eq!(got[3], 1.0, "a constant column");
