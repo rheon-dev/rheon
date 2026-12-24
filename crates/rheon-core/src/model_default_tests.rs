@@ -127,3 +127,10 @@ fn a_model_with_no_floor_predicts_as_it_does() {
     let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
     assert_eq!((bits(&got.pred), got.n_eff), (bits(&want.pred), want.n_eff));
 }
+
+/// A message names one feature alone, and more than one by their count.
+#[test]
+fn a_count_of_features_reads_as_words() {
+    assert_eq!(per_feature(1), "feature");
+    assert_eq!(per_feature(3), "of the 3 features");
+}
