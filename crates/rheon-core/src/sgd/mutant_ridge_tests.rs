@@ -48,3 +48,15 @@ fn the_ridge_is_relative_to_the_spread_the_fit_is_solved_on() {
         }
     }
 }
+
+/// A column with no spread -- a constant one with an intercept, a zero one
+/// without -- takes the ridge itself, not a ridge of 0.
+#[test]
+fn a_column_without_spread_takes_the_ridge_itself() {
+    let rows: [(&[f64], f64); 3] = [(&[4.0, 0.0], 1.0), (&[4.0, 0.0], 2.0), (&[4.0, 0.0], 5.0)];
+    let buf = buffer(&rows);
+    let view = Rows::new(&buf, &[], 2);
+    assert_eq!(refit_ridge(&view, 2, true), [REFIT_RIDGE, REFIT_RIDGE]);
+    let without = refit_ridge(&view, 2, false);
+    assert_eq!(without[1], REFIT_RIDGE);
+}
