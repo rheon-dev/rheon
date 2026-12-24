@@ -909,3 +909,46 @@ fn a_full_window_keeps_its_row_past_one_it_cannot_hold() {
         assert_eq!((m.n_atoms(), m.n_eff()), (1, 1.0), "{x:?} at weight {w}");
     }
 }
+
+/// `S + ridge I` factors only where every pivot is above 0.
+#[test]
+fn a_factor_with_a_pivot_of_zero_is_refused() {
+    let mut out = Vec::new();
+    assert!(ald::cholesky_lower_ridge(&[4.0], 0.0, 1, &mut out));
+    assert_eq!(out, [2.0]);
+    assert!(!ald::cholesky_lower_ridge(&[0.0], 0.0, 1, &mut out));
+    // Two equal rows: the second pivot is 0 without a ridge.
+    assert!(!ald::cholesky_lower_ridge(
+        &[1.0, 1.0, 1.0],
+        0.0,
+        2,
+        &mut out
+    ));
+    assert!(ald::cholesky_lower_ridge(
+        &[1.0, 1.0, 1.0],
+        1.0,
+        2,
+        &mut out
+    ));
+}
+
+/// A rank-1 update of a factor of one entry `l` by `v` is `hypot(l, v)`, and
+/// its right side the rotation of `u` and `y`, at any magnitude a double
+/// holds; past one, the row is left out.
+#[test]
+fn a_rank_one_update_holds_at_any_magnitude() {
+    let update = |l: f64, v: f64| {
+        let (mut l, mut v, mut u, mut yv) = ([l], [v], [1.0], [1.0]);
+        ald::givens_rank1_update(&mut l, 1, &mut v, &mut u, &mut yv, 1);
+        (l[0], v[0], u[0], yv[0])
+    };
+    let root_two = std::f64::consts::SQRT_2;
+    for big in [1.0, 1e200, 1e-200] {
+        let (l, v, u, yv) = update(big, big);
+        assert!((l / big - root_two).abs() < 1e-15, "{big}: {l}");
+        assert!((u - root_two).abs() < 1e-15, "{big}: {u}");
+        assert!(v == 0.0 && yv.abs() < 1e-15, "{big}: {v} {yv}");
+    }
+    let (l, v, u, yv) = update(f64::MAX, f64::MAX);
+    assert_eq!((l, v, u, yv), (f64::MAX, f64::MAX, 1.0, 1.0));
+}

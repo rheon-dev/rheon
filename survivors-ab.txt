@@ -1,91 +1,8 @@
-crates/rheon-core/src/krls.rs:1444:20: delete ! in <impl OnlineModel for Krls>::restore
 crates/rheon-core/src/krls.rs:1476:9: replace <impl OnlineModel for Krls>::n_targets -> usize with 0
 crates/rheon-core/src/krls.rs:1476:9: replace <impl OnlineModel for Krls>::n_targets -> usize with 1
 crates/rheon-core/src/krls.rs:1480:9: replace <impl OnlineModel for Krls>::n_features -> usize with 0
 crates/rheon-core/src/krls.rs:1480:9: replace <impl OnlineModel for Krls>::n_features -> usize with 1
-crates/rheon-core/src/krls/ald.rs:58:5: replace tri_len -> usize with 0
-crates/rheon-core/src/krls/ald.rs:58:5: replace tri_len -> usize with 1
-crates/rheon-core/src/krls/ald.rs:58:17: replace / with % in tri_len
-crates/rheon-core/src/krls/ald.rs:58:17: replace / with * in tri_len
-crates/rheon-core/src/krls/ald.rs:58:7: replace * with + in tri_len
-crates/rheon-core/src/krls/ald.rs:58:7: replace * with / in tri_len
-crates/rheon-core/src/krls/ald.rs:58:12: replace + with - in tri_len
-crates/rheon-core/src/krls/ald.rs:58:12: replace + with * in tri_len
-crates/rheon-core/src/krls/ald.rs:64:5: replace tri_row -> usize with 0
-crates/rheon-core/src/krls/ald.rs:64:5: replace tri_row -> usize with 1
-crates/rheon-core/src/krls/ald.rs:64:17: replace / with % in tri_row
-crates/rheon-core/src/krls/ald.rs:64:17: replace / with * in tri_row
-crates/rheon-core/src/krls/ald.rs:64:7: replace * with + in tri_row
-crates/rheon-core/src/krls/ald.rs:64:7: replace * with / in tri_row
-crates/rheon-core/src/krls/ald.rs:64:12: replace + with - in tri_row
-crates/rheon-core/src/krls/ald.rs:64:12: replace + with * in tri_row
-crates/rheon-core/src/krls/ald.rs:70:5: replace forward_solve_lower with ()
-crates/rheon-core/src/krls/ald.rs:73:49: replace + with - in forward_solve_lower
-crates/rheon-core/src/krls/ald.rs:73:49: replace + with * in forward_solve_lower
-crates/rheon-core/src/krls/ald.rs:73:45: replace + with - in forward_solve_lower
-crates/rheon-core/src/krls/ald.rs:73:45: replace + with * in forward_solve_lower
-crates/rheon-core/src/krls/ald.rs:76:15: replace -= with += in forward_solve_lower
-crates/rheon-core/src/krls/ald.rs:76:15: replace -= with /= in forward_solve_lower
-crates/rheon-core/src/krls/ald.rs:76:22: replace * with + in forward_solve_lower
-crates/rheon-core/src/krls/ald.rs:76:22: replace * with / in forward_solve_lower
-crates/rheon-core/src/krls/ald.rs:78:20: replace / with % in forward_solve_lower
-crates/rheon-core/src/krls/ald.rs:78:20: replace / with * in forward_solve_lower
-crates/rheon-core/src/krls/ald.rs:85:5: replace back_solve_lower_t_in_place with ()
-crates/rheon-core/src/krls/ald.rs:86:49: replace + with - in back_solve_lower_t_in_place
-crates/rheon-core/src/krls/ald.rs:86:49: replace + with * in back_solve_lower_t_in_place
-crates/rheon-core/src/krls/ald.rs:86:45: replace + with - in back_solve_lower_t_in_place
-crates/rheon-core/src/krls/ald.rs:86:45: replace + with * in back_solve_lower_t_in_place
-crates/rheon-core/src/krls/ald.rs:87:23: replace / with % in back_solve_lower_t_in_place
-crates/rheon-core/src/krls/ald.rs:87:23: replace / with * in back_solve_lower_t_in_place
-crates/rheon-core/src/krls/ald.rs:90:17: replace -= with += in back_solve_lower_t_in_place
-crates/rheon-core/src/krls/ald.rs:90:17: replace -= with /= in back_solve_lower_t_in_place
-crates/rheon-core/src/krls/ald.rs:90:24: replace * with + in back_solve_lower_t_in_place
-crates/rheon-core/src/krls/ald.rs:90:24: replace * with / in back_solve_lower_t_in_place
-crates/rheon-core/src/krls/ald.rs:99:5: replace cholesky_lower_ridge -> bool with true
-crates/rheon-core/src/krls/ald.rs:99:5: replace cholesky_lower_ridge -> bool with false
-crates/rheon-core/src/krls/ald.rs:105:35: replace + with - in cholesky_lower_ridge
-crates/rheon-core/src/krls/ald.rs:105:35: replace + with * in cholesky_lower_ridge
-crates/rheon-core/src/krls/ald.rs:107:21: replace -= with += in cholesky_lower_ridge
-crates/rheon-core/src/krls/ald.rs:107:21: replace -= with /= in cholesky_lower_ridge
-crates/rheon-core/src/krls/ald.rs:107:41: replace * with + in cholesky_lower_ridge
-crates/rheon-core/src/krls/ald.rs:107:41: replace * with / in cholesky_lower_ridge
-crates/rheon-core/src/krls/ald.rs:107:36: replace + with - in cholesky_lower_ridge
-crates/rheon-core/src/krls/ald.rs:107:36: replace + with * in cholesky_lower_ridge
-crates/rheon-core/src/krls/ald.rs:107:55: replace + with - in cholesky_lower_ridge
-crates/rheon-core/src/krls/ald.rs:107:55: replace + with * in cholesky_lower_ridge
-crates/rheon-core/src/krls/ald.rs:109:25: replace + with - in cholesky_lower_ridge
-crates/rheon-core/src/krls/ald.rs:109:25: replace + with * in cholesky_lower_ridge
-crates/rheon-core/src/krls/ald.rs:109:36: replace / with % in cholesky_lower_ridge
-crates/rheon-core/src/krls/ald.rs:109:36: replace / with * in cholesky_lower_ridge
-crates/rheon-core/src/krls/ald.rs:109:50: replace + with - in cholesky_lower_ridge
-crates/rheon-core/src/krls/ald.rs:109:50: replace + with * in cholesky_lower_ridge
-crates/rheon-core/src/krls/ald.rs:111:37: replace + with - in cholesky_lower_ridge
-crates/rheon-core/src/krls/ald.rs:111:37: replace + with * in cholesky_lower_ridge
-crates/rheon-core/src/krls/ald.rs:111:32: replace + with - in cholesky_lower_ridge
-crates/rheon-core/src/krls/ald.rs:111:32: replace + with * in cholesky_lower_ridge
-crates/rheon-core/src/krls/ald.rs:113:33: replace + with - in cholesky_lower_ridge
-crates/rheon-core/src/krls/ald.rs:113:33: replace + with * in cholesky_lower_ridge
-crates/rheon-core/src/krls/ald.rs:114:18: replace -= with += in cholesky_lower_ridge
-crates/rheon-core/src/krls/ald.rs:114:18: replace -= with /= in cholesky_lower_ridge
-crates/rheon-core/src/krls/ald.rs:114:23: replace * with + in cholesky_lower_ridge
-crates/rheon-core/src/krls/ald.rs:114:23: replace * with / in cholesky_lower_ridge
-crates/rheon-core/src/krls/ald.rs:116:12: delete ! in cholesky_lower_ridge
-crates/rheon-core/src/krls/ald.rs:116:25: replace && with || in cholesky_lower_ridge
-crates/rheon-core/src/krls/ald.rs:116:19: replace > with == in cholesky_lower_ridge
-crates/rheon-core/src/krls/ald.rs:116:19: replace > with < in cholesky_lower_ridge
 crates/rheon-core/src/krls/ald.rs:116:19: replace > with >= in cholesky_lower_ridge
-crates/rheon-core/src/krls/ald.rs:119:21: replace + with - in cholesky_lower_ridge
-crates/rheon-core/src/krls/ald.rs:119:21: replace + with * in cholesky_lower_ridge
-crates/rheon-core/src/krls/ald.rs:142:5: replace givens_rank1_update with ()
-crates/rheon-core/src/krls/ald.rs:144:15: replace == with != in givens_rank1_update
-crates/rheon-core/src/krls/ald.rs:147:35: replace + with - in givens_rank1_update
-crates/rheon-core/src/krls/ald.rs:147:35: replace + with * in givens_rank1_update
-crates/rheon-core/src/krls/ald.rs:149:28: replace + with - in givens_rank1_update
-crates/rheon-core/src/krls/ald.rs:149:28: replace + with * in givens_rank1_update
-crates/rheon-core/src/krls/ald.rs:149:22: replace * with + in givens_rank1_update
-crates/rheon-core/src/krls/ald.rs:149:22: replace * with / in givens_rank1_update
-crates/rheon-core/src/krls/ald.rs:149:33: replace * with + in givens_rank1_update
-crates/rheon-core/src/krls/ald.rs:149:33: replace * with / in givens_rank1_update
 crates/rheon-core/src/krls/ald.rs:151:12: delete ! in givens_rank1_update
 crates/rheon-core/src/krls/ald.rs:151:38: replace && with || in givens_rank1_update
 crates/rheon-core/src/krls/ald.rs:151:17: replace >= with < in givens_rank1_update
@@ -94,10 +11,6 @@ crates/rheon-core/src/krls/ald.rs:153:28: replace && with || in givens_rank1_upd
 crates/rheon-core/src/krls/ald.rs:153:22: replace > with == in givens_rank1_update
 crates/rheon-core/src/krls/ald.rs:153:22: replace > with < in givens_rank1_update
 crates/rheon-core/src/krls/ald.rs:153:22: replace > with >= in givens_rank1_update
-crates/rheon-core/src/krls/ald.rs:157:21: replace / with % in givens_rank1_update
-crates/rheon-core/src/krls/ald.rs:157:21: replace / with * in givens_rank1_update
-crates/rheon-core/src/krls/ald.rs:158:20: replace / with % in givens_rank1_update
-crates/rheon-core/src/krls/ald.rs:158:20: replace / with * in givens_rank1_update
 crates/rheon-core/src/krls/ald.rs:164:30: replace + with - in givens_rank1_update
 crates/rheon-core/src/krls/ald.rs:164:30: replace + with * in givens_rank1_update
 crates/rheon-core/src/krls/ald.rs:165:44: replace + with - in givens_rank1_update
