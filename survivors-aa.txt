@@ -1,35 +1,14 @@
-crates/rheon-core/src/ftrl.rs:446:21: replace match guard self.cfg.loss == FtrlLoss::Logistic && self.forgets() with false in Ftrl::effective_max_step
 crates/rheon-core/src/ftrl.rs:463:24: replace > with >= in Ftrl::target_scale
 crates/rheon-core/src/ftrl.rs:463:30: replace && with || in Ftrl::target_scale
 crates/rheon-core/src/ftrl.rs:507:47: replace && with || in Ftrl::coefficients
-crates/rheon-core/src/ftrl.rs:524:9: replace Ftrl::coefficient_row_into -> bool with false
-crates/rheon-core/src/ftrl.rs:524:9: replace Ftrl::coefficient_row_into -> bool with true
-crates/rheon-core/src/ftrl.rs:526:14: replace >= with < in Ftrl::coefficient_row_into
-crates/rheon-core/src/ftrl.rs:526:36: replace || with && in Ftrl::coefficient_row_into
-crates/rheon-core/src/ftrl.rs:526:45: replace != with == in Ftrl::coefficient_row_into
-crates/rheon-core/src/ftrl.rs:526:58: replace || with && in Ftrl::coefficient_row_into
-crates/rheon-core/src/ftrl.rs:526:63: replace < with <= in Ftrl::coefficient_row_into
-crates/rheon-core/src/ftrl.rs:526:63: replace < with == in Ftrl::coefficient_row_into
 crates/rheon-core/src/ftrl.rs:526:63: replace < with > in Ftrl::coefficient_row_into
-crates/rheon-core/src/ftrl.rs:536:20: replace *= with += in Ftrl::coefficient_row_into
-crates/rheon-core/src/ftrl.rs:536:20: replace *= with /= in Ftrl::coefficient_row_into
 crates/rheon-core/src/ftrl.rs:538:39: replace && with || in Ftrl::coefficient_row_into
-crates/rheon-core/src/ftrl.rs:538:42: delete ! in Ftrl::coefficient_row_into
-crates/rheon-core/src/ftrl.rs:539:24: replace += with *= in Ftrl::coefficient_row_into
-crates/rheon-core/src/ftrl.rs:539:24: replace += with -= in Ftrl::coefficient_row_into
 crates/rheon-core/src/ftrl.rs:633:34: replace && with || in Ftrl::ensure_buffers
 crates/rheon-core/src/ftrl.rs:681:31: replace > with >= in Ftrl::teach
 crates/rheon-core/src/ftrl.rs:681:37: replace && with || in Ftrl::teach
 crates/rheon-core/src/ftrl.rs:681:51: replace / with % in Ftrl::teach
 crates/rheon-core/src/ftrl.rs:681:51: replace / with * in Ftrl::teach
 crates/rheon-core/src/ftrl.rs:681:65: replace + with * in Ftrl::teach
-crates/rheon-core/src/ftrl.rs:681:65: replace + with - in Ftrl::teach
-crates/rheon-core/src/ftrl.rs:686:32: replace + with * in Ftrl::teach
-crates/rheon-core/src/ftrl.rs:692:36: replace / with % in Ftrl::teach
-crates/rheon-core/src/ftrl.rs:697:30: replace <= with > in Ftrl::teach
-crates/rheon-core/src/ftrl.rs:701:32: replace / with % in Ftrl::teach
-crates/rheon-core/src/ftrl.rs:701:32: replace / with * in Ftrl::teach
-crates/rheon-core/src/ftrl.rs:702:31: replace + with - in Ftrl::teach
 crates/rheon-core/src/ftrl.rs:704:37: replace && with || in Ftrl::teach
 crates/rheon-core/src/ftrl.rs:733:32: replace * with + in Ftrl::teach
 crates/rheon-core/src/ftrl.rs:733:32: replace * with / in Ftrl::teach
@@ -45,13 +24,6 @@ crates/rheon-core/src/ftrl.rs:739:29: replace * with / in Ftrl::teach
 crates/rheon-core/src/ftrl.rs:739:39: replace + with * in Ftrl::teach
 crates/rheon-core/src/ftrl.rs:742:51: replace / with % in Ftrl::teach
 crates/rheon-core/src/ftrl.rs:742:51: replace / with * in Ftrl::teach
-crates/rheon-core/src/ftrl.rs:778:34: replace * with + in Ftrl::teach
-crates/rheon-core/src/ftrl.rs:778:34: replace * with / in Ftrl::teach
-crates/rheon-core/src/ftrl.rs:779:33: replace * with / in Ftrl::teach
-crates/rheon-core/src/ftrl.rs:780:48: replace * with / in Ftrl::teach
-crates/rheon-core/src/ftrl.rs:780:54: replace * with + in Ftrl::teach
-crates/rheon-core/src/ftrl.rs:780:54: replace * with / in Ftrl::teach
-crates/rheon-core/src/ftrl.rs:784:42: replace * with + in Ftrl::teach
 crates/rheon-core/src/ftrl.rs:793:18: replace > with >= in Ftrl::teach
 crates/rheon-core/src/ftrl.rs:811:22: replace - with + in Ftrl::teach
 crates/rheon-core/src/ftrl.rs:811:22: replace - with / in Ftrl::teach
@@ -59,15 +31,6 @@ crates/rheon-core/src/ftrl.rs:811:28: replace >= with < in Ftrl::teach
 crates/rheon-core/src/ftrl.rs:818:22: replace - with + in Ftrl::teach
 crates/rheon-core/src/ftrl.rs:818:22: replace - with / in Ftrl::teach
 crates/rheon-core/src/ftrl.rs:818:28: replace >= with < in Ftrl::teach
-crates/rheon-core/src/ftrl.rs:841:43: replace * with / in Ftrl::teach
-crates/rheon-core/src/ftrl.rs:843:51: replace / with * in Ftrl::teach
-crates/rheon-core/src/ftrl.rs:850:38: replace * with + in Ftrl::teach
-crates/rheon-core/src/ftrl.rs:850:38: replace * with / in Ftrl::teach
-crates/rheon-core/src/ftrl.rs:852:39: replace - with + in Ftrl::teach
-crates/rheon-core/src/ftrl.rs:852:43: replace * with + in Ftrl::teach
-crates/rheon-core/src/ftrl.rs:852:43: replace * with / in Ftrl::teach
-crates/rheon-core/src/ftrl.rs:856:18: replace > with < in Ftrl::teach
-crates/rheon-core/src/ftrl.rs:856:18: replace > with == in Ftrl::teach
 crates/rheon-core/src/ftrl.rs:856:18: replace > with >= in Ftrl::teach
 crates/rheon-core/src/ftrl.rs:875:22: replace - with + in Ftrl::teach
 crates/rheon-core/src/ftrl.rs:875:22: replace - with / in Ftrl::teach
@@ -76,36 +39,6 @@ crates/rheon-core/src/ftrl.rs:882:22: replace - with / in Ftrl::teach
 crates/rheon-core/src/ftrl.rs:882:28: replace >= with < in Ftrl::teach
 crates/rheon-core/src/ftrl.rs:906:14: replace >= with < in Ftrl::teach
 crates/rheon-core/src/ftrl.rs:913:14: replace >= with < in Ftrl::teach
-crates/rheon-core/src/ftrl.rs:975:43: replace == with != in <impl pulp::WithSimd for FtrlTeachFisherLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1118:29: replace == with != in <impl pulp::WithSimd for FtrlTeachCappedLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1119:40: replace && with || in <impl pulp::WithSimd for FtrlTeachCappedLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1119:52: replace == with != in <impl pulp::WithSimd for FtrlTeachCappedLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1119:59: replace && with || in <impl pulp::WithSimd for FtrlTeachCappedLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1119:65: replace == with != in <impl pulp::WithSimd for FtrlTeachCappedLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1253:35: replace * with + in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1253:35: replace * with / in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1254:37: replace * with + in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1254:37: replace * with / in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1255:36: replace * with + in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1255:36: replace * with / in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1256:29: replace * with + in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1256:29: replace * with / in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1256:37: replace * with + in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1256:37: replace * with / in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1257:35: replace + with * in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1257:35: replace + with - in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1257:39: replace * with + in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1257:39: replace * with / in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1258:39: replace - with + in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1258:39: replace - with / in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1258:55: replace / with % in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1258:55: replace / with * in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1259:33: replace + with * in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1259:33: replace + with - in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1259:38: replace - with + in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1259:38: replace - with / in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1259:42: replace * with + in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1259:42: replace * with / in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
 crates/rheon-core/src/gaps.rs:1654:28: replace > with < in Held::put_scratch
 crates/rheon-core/src/gaps.rs:1654:28: replace > with == in Held::put_scratch
 crates/rheon-core/src/gaps.rs:1654:28: replace > with >= in Held::put_scratch

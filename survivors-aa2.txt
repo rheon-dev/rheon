@@ -28,52 +28,10 @@ crates/rheon-core/src/exact.rs:401:41: replace - with + in Expansion::floor_div
 crates/rheon-core/src/exact.rs:408:15: replace -= with += in Expansion::floor_div
 crates/rheon-core/src/exact.rs:90:9: replace <impl TryFrom<Vec<f64>> for Expansion>::try_from -> Result<Self, String> with Ok(Default::default())
 crates/rheon-core/src/exact.rs:96:9: replace <impl From<Expansion> for Vec<f64>>::from -> Self with Default::default()
-crates/rheon-core/src/ftrl.rs:1261:32: replace + with * in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1261:32: replace + with - in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1278:29: replace * with + in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1278:29: replace * with / in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1278:37: replace * with + in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1278:37: replace * with / in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1279:35: replace + with * in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1279:35: replace + with - in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1279:39: replace * with + in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1279:39: replace * with / in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1280:39: replace - with + in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1280:39: replace - with / in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1280:55: replace / with % in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1280:55: replace / with * in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1281:24: replace += with *= in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1281:24: replace += with -= in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1281:29: replace - with + in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1281:29: replace - with / in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1281:33: replace * with + in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1281:33: replace * with / in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1283:23: replace += with *= in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1283:23: replace += with -= in <impl pulp::WithSimd for FtrlTeachLanes<'_>>::with_simd
 crates/rheon-core/src/ftrl.rs:1296:19: replace >= with < in ftrl_max_abs_n
 crates/rheon-core/src/ftrl.rs:1305:17: replace ftrl_max_abs_n::<impl pulp::WithSimd for MaxLanes<'_>>::with_simd -> Self::Output with Default::default()
-crates/rheon-core/src/ftrl.rs:1361:15: replace == with != in <impl pulp::WithSimd for FtrlWeightsForgetsLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1361:22: replace && with || in <impl pulp::WithSimd for FtrlWeightsForgetsLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1361:28: replace == with != in <impl pulp::WithSimd for FtrlWeightsForgetsLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1375:24: replace / with % in <impl pulp::WithSimd for FtrlWeightsForgetsLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1385:39: delete - in <impl pulp::WithSimd for FtrlWeightsForgetsLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1397:24: replace <= with > in <impl pulp::WithSimd for FtrlWeightsForgetsLanes<'_>>::with_simd
 crates/rheon-core/src/ftrl.rs:1400:32: replace < with <= in <impl pulp::WithSimd for FtrlWeightsForgetsLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1400:32: replace < with == in <impl pulp::WithSimd for FtrlWeightsForgetsLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1400:32: replace < with > in <impl pulp::WithSimd for FtrlWeightsForgetsLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1400:40: delete - in <impl pulp::WithSimd for FtrlWeightsForgetsLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1401:34: replace + with * in <impl pulp::WithSimd for FtrlWeightsForgetsLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1401:34: replace + with - in <impl pulp::WithSimd for FtrlWeightsForgetsLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1402:33: replace > with < in <impl pulp::WithSimd for FtrlWeightsForgetsLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1402:33: replace > with == in <impl pulp::WithSimd for FtrlWeightsForgetsLanes<'_>>::with_simd
 crates/rheon-core/src/ftrl.rs:1402:33: replace > with >= in <impl pulp::WithSimd for FtrlWeightsForgetsLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1403:21: delete - in <impl pulp::WithSimd for FtrlWeightsForgetsLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1403:25: replace - with + in <impl pulp::WithSimd for FtrlWeightsForgetsLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1403:25: replace - with / in <impl pulp::WithSimd for FtrlWeightsForgetsLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1403:31: replace * with + in <impl pulp::WithSimd for FtrlWeightsForgetsLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1403:31: replace * with / in <impl pulp::WithSimd for FtrlWeightsForgetsLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1403:37: replace / with % in <impl pulp::WithSimd for FtrlWeightsForgetsLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1403:37: replace / with * in <impl pulp::WithSimd for FtrlWeightsForgetsLanes<'_>>::with_simd
 crates/rheon-core/src/ftrl.rs:1441:9: replace <impl OnlineModel for Ftrl>::min_weight_kish -> bool with false
 crates/rheon-core/src/ftrl.rs:1441:9: replace <impl OnlineModel for Ftrl>::min_weight_kish -> bool with true
 crates/rheon-core/src/ftrl.rs:1445:9: replace <impl OnlineModel for Ftrl>::set_min_weight_kish with ()
@@ -85,9 +43,7 @@ crates/rheon-core/src/ftrl.rs:1568:33: replace >= with < in <impl OnlineModel fo
 crates/rheon-core/src/ftrl.rs:1595:48: replace < with <= in <impl OnlineModel for Ftrl>::step_row_into
 crates/rheon-core/src/ftrl.rs:1597:46: replace > with >= in <impl OnlineModel for Ftrl>::step_row_into
 crates/rheon-core/src/ftrl.rs:1612:44: replace < with <= in <impl OnlineModel for Ftrl>::step_row_into
-crates/rheon-core/src/ftrl.rs:1613:67: replace + with - in <impl OnlineModel for Ftrl>::step_row_into
 crates/rheon-core/src/ftrl.rs:1614:42: replace > with >= in <impl OnlineModel for Ftrl>::step_row_into
-crates/rheon-core/src/ftrl.rs:1615:43: replace * with + in <impl OnlineModel for Ftrl>::step_row_into
 crates/rheon-core/src/ftrl.rs:1655:33: replace > with >= in <impl OnlineModel for Ftrl>::step_row_into
 crates/rheon-core/src/ftrl.rs:1814:25: replace && with || in <impl OnlineModel for Ftrl>::restore
 crates/rheon-core/src/ftrl.rs:1815:25: replace && with || in <impl OnlineModel for Ftrl>::restore
