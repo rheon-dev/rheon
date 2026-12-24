@@ -1,8 +1,4 @@
-crates/rheon-core/src/vector_ar.rs:115:9: replace CausalityKind::single_equation -> bool with false
 crates/rheon-core/src/vector_ar.rs:115:9: replace CausalityKind::single_equation -> bool with true
-crates/rheon-core/src/vector_ar.rs:123:9: replace CausalityKind::read -> [f64; 4] with [1.0; 4]
-crates/rheon-core/src/vector_ar.rs:123:9: replace CausalityKind::read -> [f64; 4] with [-1.0; 4]
-crates/rheon-core/src/vector_ar.rs:123:9: replace CausalityKind::read -> [f64; 4] with [0.0; 4]
 crates/rheon-core/src/vector_ar.rs:125:32: replace / with * in CausalityKind::read
 crates/rheon-core/src/vector_ar.rs:125:32: replace / with % in CausalityKind::read
 crates/rheon-core/src/vector_ar.rs:126:50: replace * with + in CausalityKind::read
@@ -19,45 +15,10 @@ crates/rheon-core/src/vector_ar.rs:138:27: replace * with / in CausalityKind::re
 crates/rheon-core/src/vector_ar.rs:138:27: replace * with + in CausalityKind::read
 crates/rheon-core/src/vector_ar.rs:138:37: replace / with * in CausalityKind::read
 crates/rheon-core/src/vector_ar.rs:138:37: replace / with % in CausalityKind::read
-crates/rheon-core/src/vector_ar.rs:204:9: replace VectorArCfg::n_regressors -> usize with 0
-crates/rheon-core/src/vector_ar.rs:204:9: replace VectorArCfg::n_regressors -> usize with 1
-crates/rheon-core/src/vector_ar.rs:204:25: replace + with - in VectorArCfg::n_regressors
-crates/rheon-core/src/vector_ar.rs:204:25: replace + with * in VectorArCfg::n_regressors
-crates/rheon-core/src/vector_ar.rs:204:42: replace * with / in VectorArCfg::n_regressors
-crates/rheon-core/src/vector_ar.rs:204:42: replace * with + in VectorArCfg::n_regressors
-crates/rheon-core/src/vector_ar.rs:210:9: replace VectorArCfg::k_total -> usize with 1
-crates/rheon-core/src/vector_ar.rs:210:9: replace VectorArCfg::k_total -> usize with 0
-crates/rheon-core/src/vector_ar.rs:210:29: replace + with - in VectorArCfg::k_total
-crates/rheon-core/src/vector_ar.rs:210:29: replace + with * in VectorArCfg::k_total
-crates/rheon-core/src/vector_ar.rs:215:9: replace VectorArCfg::cap -> u64 with 1
-crates/rheon-core/src/vector_ar.rs:215:9: replace VectorArCfg::cap -> u64 with 0
-crates/rheon-core/src/vector_ar.rs:220:9: replace VectorArCfg::shape -> Shape with Default::default()
-crates/rheon-core/src/vector_ar.rs:229:9: replace VectorArCfg::check_test with ()
-crates/rheon-core/src/vector_ar.rs:237:57: replace >= with < in VectorArCfg::check_test
-crates/rheon-core/src/vector_ar.rs:245:45: replace == with != in VectorArCfg::check_test
 crates/rheon-core/src/vector_ar.rs:258:50: replace && with || in VectorArCfg::check_test
-crates/rheon-core/src/vector_ar.rs:258:68: replace != with == in VectorArCfg::check_test
-crates/rheon-core/src/vector_ar.rs:272:27: replace == with != in VectorArCfg::validate
-crates/rheon-core/src/vector_ar.rs:278:22: replace == with != in VectorArCfg::validate
-crates/rheon-core/src/vector_ar.rs:290:12: delete ! in VectorArCfg::validate
 crates/rheon-core/src/vector_ar.rs:290:37: replace && with || in VectorArCfg::validate
-crates/rheon-core/src/vector_ar.rs:290:51: replace >= with < in VectorArCfg::validate
-crates/rheon-core/src/vector_ar.rs:297:23: replace != with == in VectorArCfg::validate
-crates/rheon-core/src/vector_ar.rs:297:30: replace && with || in VectorArCfg::validate
-crates/rheon-core/src/vector_ar.rs:304:23: replace != with == in VectorArCfg::validate
-crates/rheon-core/src/vector_ar.rs:304:30: replace && with || in VectorArCfg::validate
-crates/rheon-core/src/vector_ar.rs:304:33: delete ! in VectorArCfg::validate
-crates/rheon-core/src/vector_ar.rs:330:28: replace match guard bytes > self.cap() with false in VectorArCfg::validate
-crates/rheon-core/src/vector_ar.rs:330:28: replace match guard bytes > self.cap() with true in VectorArCfg::validate
-crates/rheon-core/src/vector_ar.rs:330:34: replace > with < in VectorArCfg::validate
-crates/rheon-core/src/vector_ar.rs:330:34: replace > with >= in VectorArCfg::validate
-crates/rheon-core/src/vector_ar.rs:330:34: replace > with == in VectorArCfg::validate
-crates/rheon-core/src/vector_ar.rs:359:9: replace VectorArCfg::try_ridge_cfg -> Result<EwRidgeCfg, String> with Ok(Default::default())
 crates/rheon-core/src/vector_ar.rs:477:9: replace <impl Clone for Work>::clone -> Self with Default::default()
 crates/rheon-core/src/vector_ar.rs:483:9: replace <impl PartialEq for Work>::eq -> bool with false
-crates/rheon-core/src/vector_ar.rs:525:9: replace VectorAr::cfg -> &VectorArCfg with Box::leak(Box::new(Default::default()))
-crates/rheon-core/src/vector_ar.rs:531:9: replace VectorAr::set_keep_factor with ()
-crates/rheon-core/src/vector_ar.rs:537:9: replace VectorAr::checked_state_bytes -> Option<u64> with Some(0)
 crates/rheon-core/src/vector_ar.rs:537:9: replace VectorAr::checked_state_bytes -> Option<u64> with Some(1)
 crates/rheon-core/src/vector_ar.rs:537:9: replace VectorAr::checked_state_bytes -> Option<u64> with None
 crates/rheon-core/src/vector_ar.rs:569:9: replace VectorAr::state_bytes -> u64 with 0

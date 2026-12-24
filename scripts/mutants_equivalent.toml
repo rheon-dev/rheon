@@ -5020,3 +5020,10 @@ mutant draws as the next centre takes no row of weight (a row goes to a new \
 centre only where strictly closer), the M-step finds a component of no mass \
 and the start is `None` either way. The extra draw moves only the later \
 starts of the same call, and every one of them ends the same way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/vector_ar.rs"
+function = "<impl Clone for Work>::clone"
+mutation = "replace <impl Clone for Work>::clone -> Self with Default::default()"
+line_has = "Self::default()"
+why = "`Self::default()` and `Default::default()` in a function returning `Self` are the same call"
