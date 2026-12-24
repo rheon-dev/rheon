@@ -6139,3 +6139,10 @@ function = "Work::mono"
 mutation = "replace > with >="
 line_has = "if e > 0 {"
 why = "at `e == 0` the mutant multiplies by `x.powi(0)`, which is 1 for every `x`, infinity and NaN included"
+
+[[equivalent]]
+file = "crates/rheon-core/src/knn/rbf.rs"
+function = "solve"
+mutation = "replace || with &&"
+line_has = "if !top.is_finite() || top == 0.0 {"
+why = """let through, a zero matrix has `tol == 0` and a first pivot of 0, an infinite one has `tol == inf`, and both fail the pivot test and return `false` the same (`n >= 1`, a neighbor at least)"""
