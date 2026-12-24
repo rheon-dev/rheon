@@ -1,0 +1,6 @@
+Mutation survivors, batch d. One section per part; timeouts apart from survivors.
+Mutants to test (cargo-mutants 27.1.0, --in-diff): ordinal/fit.rs 1295, ordinal.rs 393, ordinal/link.rs 72.
+
+Setup (no mutants run yet): 4 cores, 15 GiB, 60 GB free.
+Unmutated tree, `cargo test -p rheon-core --profile mutants --lib ordinal`: 68 pass, tests 31 s,
+first build (dependencies and tests) 4.5 min.
