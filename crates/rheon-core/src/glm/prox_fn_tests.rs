@@ -1129,6 +1129,17 @@ fn a_newton_step_outside_the_rule_is_replaced_by_a_split() {
     let (u, t) = trace(524_288.0, 0.25, 4_194_304.0, |_| 1.0);
     assert_eq!(u, 524_288.0);
     assert_eq!(t, [1024.0, 65_536.0, 524_288.0]);
+    // From 256, on [1, 256], the step reaches 4, the start of the middle half:
+    // the geometric mean 16 is tried first.
+    let (u, t) = trace(4.0, 1.0, 65_536.0, |_| 1.0);
+    assert_eq!((u, t), (4.0, vec![256.0, 16.0, 4.0]));
+    // A step that rounds to nothing probes `4 t eps` further on, which from
+    // 1.40625 is 6 doubles, onto the upper end itself: no probe is made there,
+    // and the point is the root.
+    let (at, ulp) = (1.40625, f64::EPSILON);
+    let slope = |t: f64| if t == at { 1e30 } else { 0.0 };
+    let (u, t) = trace(at + 3.0 * ulp, at - 6.0 * ulp, at + 6.0 * ulp, slope);
+    assert_eq!((u, t), (at, vec![at]));
     // A step of 8, half of the initial 16 exactly, is not under half: the
     // midpoint is taken.
     let slope = |t: f64| {
