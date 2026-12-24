@@ -531,6 +531,8 @@ DECLARED: dict[tuple[str, str], str] = {
     # A 2.2.0 `expectile` state saved after a decaying refit moves in its
     # last bits against this build's own (`expectile` 1.8e-16, `full_expectile`
     # 3.3e-13 in diagnostics), inside `GOLDEN = 1e-12` (`WITHIN`).
+    ("hoeffding_tree_regressor", "2.2.0"): "the next release, Fixed: a tree's perceptron leaf "
+    "never steps past the row's own target",
     ("expectile", "2.2.0"): "the next release, Performance: `expectile` and `glm` age "
     "their refit buffers in O(1) via one running decay factor (1.8e-16 here)",
     ("full_expectile", "2.2.0"): "the next release, Performance: `expectile` and `glm` age "

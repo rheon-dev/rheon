@@ -1557,7 +1557,8 @@ functions or window operators, outside the `Moves:` grammar.
     grow the snapshots, so the fit from there on is read from other
     snapshots. Nothing else moves, and no saved byte.
 
-  Moves: `ewridge.*`, `lasso.*` under a `window_budget` that thins, with
+  What moves is the fit past a thinning, now some rows sooner. Moves:
+  `ewridge.*`, `lasso.*` under a `window_budget` that thins, with
   `label_clock` and targets null on different rows.
 
 - **A wild target no longer throws a tree's linear leaf by its square.** The
@@ -1579,7 +1580,9 @@ functions or window operators, outside the `Moves:` grammar.
   - Nothing saved changes. A state saved by 2.2.0 or earlier loads and goes
     on under the new step from the fit it holds.
 
-  Moves: `hoeffding_tree_regressor.*`, `hat_regressor.*`, `amrules.*`,
+  Predictions move from the first row a leaf overshot on, by the overshoot,
+  and with them what is read from their errors. Moves:
+  `hoeffding_tree_regressor.*`, `hat_regressor.*`, `amrules.*`,
   `arf_regressor.*`, `online_bagging_regressor.*`.
 
 - **A bounded or fixed-sum fit is called solved only where it is**:
@@ -2418,6 +2421,14 @@ functions or window operators, outside the `Moves:` grammar.
   `huber.*`, `quantile.*`, `glm.*`.
 
 ### Performance
+
+- **Counting a window's growth** costs nothing on rows learned in order, 1.0
+  to 1.2% on a stream half of whose labels come late, and 0.4 to 0.6% on rows
+  fed one to a chunk (Linux x86-64 Callgrind instructions of
+  `ModelBank.fit_predict`: `ewridge` and `lasso`, 5 features, 2 targets, a
+  window of 200 rows, 1,000 rows). A group near a refusing budget whose rows
+  could still split a snapshot is run on a copy first, as one near
+  `max_state_bytes` is.
 
 - **The bounded solver's check of its own answer** costs a warm-started
   solve 8 to 20% at 3 and 8 features (70 to 170 ns) and up to 5% at 20 and
