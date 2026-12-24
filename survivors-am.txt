@@ -1,6 +1,3 @@
-crates/rheon-core/src/dist_fit/ged/fit.rs:161:26: replace && with || in inv3
-crates/rheon-core/src/dist_fit/ged/fit.rs:169:23: replace * with / in inv3
-crates/rheon-core/src/dist_fit/ged/fit.rs:186:21: replace && with || in eval
 crates/rheon-core/src/dist_fit/ged/fit.rs:203:17: replace || with && in obs_at
 crates/rheon-core/src/dist_fit/ged/fit.rs:262:9: replace <impl Likelihood<3, 6> for GedLikelihood>::limit_edges -> Vec<(usize, bool, bool)> with vec![]
 crates/rheon-core/src/dist_fit/ged/fit.rs:262:9: replace <impl Likelihood<3, 6> for GedLikelihood>::limit_edges -> Vec<(usize, bool, bool)> with vec![(0, false, false)]
@@ -15,67 +12,22 @@ crates/rheon-core/src/dist_fit/ged/fit.rs:269:31: replace - with + in <impl Like
 crates/rheon-core/src/dist_fit/ged/fit.rs:269:31: replace - with / in <impl Likelihood<3, 6> for GedLikelihood>::cusp
 crates/rheon-core/src/dist_fit/ged/fit.rs:278:18: replace && with || in eval_lattice
 crates/rheon-core/src/dist_fit/ged/fit.rs:278:12: replace > with >= in eval_lattice
-crates/rheon-core/src/dist_fit/ged/fit.rs:281:20: replace * with + in eval_lattice
-crates/rheon-core/src/dist_fit/ged/fit.rs:281:20: replace * with / in eval_lattice
-crates/rheon-core/src/dist_fit/ged/fit.rs:283:11: replace - with + in eval_lattice
-crates/rheon-core/src/dist_fit/ged/fit.rs:283:11: replace - with / in eval_lattice
-crates/rheon-core/src/dist_fit/ged/fit.rs:284:11: replace + with - in eval_lattice
-crates/rheon-core/src/dist_fit/ged/fit.rs:284:11: replace + with * in eval_lattice
-crates/rheon-core/src/dist_fit/ged/fit.rs:287:37: replace / with % in eval_lattice
-crates/rheon-core/src/dist_fit/ged/fit.rs:287:37: replace / with * in eval_lattice
 crates/rheon-core/src/dist_fit/ged/fit.rs:287:30: replace - with + in eval_lattice
-crates/rheon-core/src/dist_fit/ged/fit.rs:287:30: replace - with / in eval_lattice
-crates/rheon-core/src/dist_fit/ged/fit.rs:295:5: replace info_lattice -> Option<[f64; 6]> with None
-crates/rheon-core/src/dist_fit/ged/fit.rs:295:5: replace info_lattice -> Option<[f64; 6]> with Some([0.0; 6])
-crates/rheon-core/src/dist_fit/ged/fit.rs:295:5: replace info_lattice -> Option<[f64; 6]> with Some([1.0; 6])
-crates/rheon-core/src/dist_fit/ged/fit.rs:295:5: replace info_lattice -> Option<[f64; 6]> with Some([-1.0; 6])
-crates/rheon-core/src/dist_fit/ged/fit.rs:297:8: delete ! in info_lattice
 crates/rheon-core/src/dist_fit/ged/fit.rs:297:18: replace && with || in info_lattice
-crates/rheon-core/src/dist_fit/ged/fit.rs:297:12: replace > with == in info_lattice
-crates/rheon-core/src/dist_fit/ged/fit.rs:297:12: replace > with < in info_lattice
 crates/rheon-core/src/dist_fit/ged/fit.rs:297:12: replace > with >= in info_lattice
-crates/rheon-core/src/dist_fit/ged/fit.rs:307:37: replace / with % in info_lattice
 crates/rheon-core/src/dist_fit/ged/fit.rs:307:37: replace / with * in info_lattice
 crates/rheon-core/src/dist_fit/ged/fit.rs:307:30: replace - with + in info_lattice
 crates/rheon-core/src/dist_fit/ged/fit.rs:307:30: replace - with / in info_lattice
-crates/rheon-core/src/dist_fit/ged/fit.rs:318:9: replace <impl Likelihood<3, 6> for GedLatticeLikelihood>::ll_score -> Option<(f64, [f64; 3])> with None
-crates/rheon-core/src/dist_fit/ged/fit.rs:318:9: replace <impl Likelihood<3, 6> for GedLatticeLikelihood>::ll_score -> Option<(f64, [f64; 3])> with Some((0.0, [0.0; 3]))
-crates/rheon-core/src/dist_fit/ged/fit.rs:318:9: replace <impl Likelihood<3, 6> for GedLatticeLikelihood>::ll_score -> Option<(f64, [f64; 3])> with Some((0.0, [1.0; 3]))
-crates/rheon-core/src/dist_fit/ged/fit.rs:318:9: replace <impl Likelihood<3, 6> for GedLatticeLikelihood>::ll_score -> Option<(f64, [f64; 3])> with Some((0.0, [-1.0; 3]))
-crates/rheon-core/src/dist_fit/ged/fit.rs:318:9: replace <impl Likelihood<3, 6> for GedLatticeLikelihood>::ll_score -> Option<(f64, [f64; 3])> with Some((1.0, [0.0; 3]))
-crates/rheon-core/src/dist_fit/ged/fit.rs:318:9: replace <impl Likelihood<3, 6> for GedLatticeLikelihood>::ll_score -> Option<(f64, [f64; 3])> with Some((1.0, [1.0; 3]))
-crates/rheon-core/src/dist_fit/ged/fit.rs:318:9: replace <impl Likelihood<3, 6> for GedLatticeLikelihood>::ll_score -> Option<(f64, [f64; 3])> with Some((1.0, [-1.0; 3]))
-crates/rheon-core/src/dist_fit/ged/fit.rs:318:9: replace <impl Likelihood<3, 6> for GedLatticeLikelihood>::ll_score -> Option<(f64, [f64; 3])> with Some((-1.0, [0.0; 3]))
-crates/rheon-core/src/dist_fit/ged/fit.rs:318:9: replace <impl Likelihood<3, 6> for GedLatticeLikelihood>::ll_score -> Option<(f64, [f64; 3])> with Some((-1.0, [1.0; 3]))
-crates/rheon-core/src/dist_fit/ged/fit.rs:318:9: replace <impl Likelihood<3, 6> for GedLatticeLikelihood>::ll_score -> Option<(f64, [f64; 3])> with Some((-1.0, [-1.0; 3]))
-crates/rheon-core/src/dist_fit/ged/fit.rs:322:9: replace <impl Likelihood<3, 6> for GedLatticeLikelihood>::info -> Option<[f64; 6]> with None
-crates/rheon-core/src/dist_fit/ged/fit.rs:322:9: replace <impl Likelihood<3, 6> for GedLatticeLikelihood>::info -> Option<[f64; 6]> with Some([0.0; 6])
-crates/rheon-core/src/dist_fit/ged/fit.rs:322:9: replace <impl Likelihood<3, 6> for GedLatticeLikelihood>::info -> Option<[f64; 6]> with Some([1.0; 6])
-crates/rheon-core/src/dist_fit/ged/fit.rs:322:9: replace <impl Likelihood<3, 6> for GedLatticeLikelihood>::info -> Option<[f64; 6]> with Some([-1.0; 6])
-crates/rheon-core/src/dist_fit/ged/fit.rs:326:9: replace <impl Likelihood<3, 6> for GedLatticeLikelihood>::shape_box -> ([f64; 3], [f64; 3]) with ([0.0; 3], [0.0; 3])
-crates/rheon-core/src/dist_fit/ged/fit.rs:326:9: replace <impl Likelihood<3, 6> for GedLatticeLikelihood>::shape_box -> ([f64; 3], [f64; 3]) with ([0.0; 3], [1.0; 3])
-crates/rheon-core/src/dist_fit/ged/fit.rs:326:9: replace <impl Likelihood<3, 6> for GedLatticeLikelihood>::shape_box -> ([f64; 3], [f64; 3]) with ([0.0; 3], [-1.0; 3])
-crates/rheon-core/src/dist_fit/ged/fit.rs:326:9: replace <impl Likelihood<3, 6> for GedLatticeLikelihood>::shape_box -> ([f64; 3], [f64; 3]) with ([1.0; 3], [0.0; 3])
-crates/rheon-core/src/dist_fit/ged/fit.rs:326:9: replace <impl Likelihood<3, 6> for GedLatticeLikelihood>::shape_box -> ([f64; 3], [f64; 3]) with ([1.0; 3], [1.0; 3])
-crates/rheon-core/src/dist_fit/ged/fit.rs:326:9: replace <impl Likelihood<3, 6> for GedLatticeLikelihood>::shape_box -> ([f64; 3], [f64; 3]) with ([1.0; 3], [-1.0; 3])
-crates/rheon-core/src/dist_fit/ged/fit.rs:326:9: replace <impl Likelihood<3, 6> for GedLatticeLikelihood>::shape_box -> ([f64; 3], [f64; 3]) with ([-1.0; 3], [0.0; 3])
-crates/rheon-core/src/dist_fit/ged/fit.rs:326:9: replace <impl Likelihood<3, 6> for GedLatticeLikelihood>::shape_box -> ([f64; 3], [f64; 3]) with ([-1.0; 3], [1.0; 3])
-crates/rheon-core/src/dist_fit/ged/fit.rs:326:9: replace <impl Likelihood<3, 6> for GedLatticeLikelihood>::shape_box -> ([f64; 3], [f64; 3]) with ([-1.0; 3], [-1.0; 3])
-crates/rheon-core/src/dist_fit/ged/fit.rs:330:9: replace <impl Likelihood<3, 6> for GedLatticeLikelihood>::guess -> Option<[f64; 3]> with None
 crates/rheon-core/src/dist_fit/ged/fit.rs:330:9: replace <impl Likelihood<3, 6> for GedLatticeLikelihood>::guess -> Option<[f64; 3]> with Some([0.0; 3])
 crates/rheon-core/src/dist_fit/ged/fit.rs:330:9: replace <impl Likelihood<3, 6> for GedLatticeLikelihood>::guess -> Option<[f64; 3]> with Some([1.0; 3])
 crates/rheon-core/src/dist_fit/ged/fit.rs:330:9: replace <impl Likelihood<3, 6> for GedLatticeLikelihood>::guess -> Option<[f64; 3]> with Some([-1.0; 3])
-crates/rheon-core/src/dist_fit/ged/fit.rs:330:12: delete ! in <impl Likelihood<3, 6> for GedLatticeLikelihood>::guess
 crates/rheon-core/src/dist_fit/ged/fit.rs:330:23: replace && with || in <impl Likelihood<3, 6> for GedLatticeLikelihood>::guess
-crates/rheon-core/src/dist_fit/ged/fit.rs:330:17: replace > with == in <impl Likelihood<3, 6> for GedLatticeLikelihood>::guess
-crates/rheon-core/src/dist_fit/ged/fit.rs:330:17: replace > with < in <impl Likelihood<3, 6> for GedLatticeLikelihood>::guess
 crates/rheon-core/src/dist_fit/ged/fit.rs:330:17: replace > with >= in <impl Likelihood<3, 6> for GedLatticeLikelihood>::guess
 crates/rheon-core/src/dist_fit/ged/fit.rs:333:29: replace * with + in <impl Likelihood<3, 6> for GedLatticeLikelihood>::guess
 crates/rheon-core/src/dist_fit/ged/fit.rs:333:29: replace * with / in <impl Likelihood<3, 6> for GedLatticeLikelihood>::guess
 crates/rheon-core/src/dist_fit/ged/fit.rs:334:37: replace + with - in <impl Likelihood<3, 6> for GedLatticeLikelihood>::guess
 crates/rheon-core/src/dist_fit/ged/fit.rs:334:37: replace + with * in <impl Likelihood<3, 6> for GedLatticeLikelihood>::guess
 crates/rheon-core/src/dist_fit/ged/fit.rs:339:9: replace <impl Likelihood<3, 6> for GedLatticeLikelihood>::pinned -> Vec<[f64; 3]> with vec![]
-crates/rheon-core/src/dist_fit/ged/fit.rs:339:9: replace <impl Likelihood<3, 6> for GedLatticeLikelihood>::pinned -> Vec<[f64; 3]> with vec![[0.0; 3]]
 crates/rheon-core/src/dist_fit/ged/fit.rs:339:9: replace <impl Likelihood<3, 6> for GedLatticeLikelihood>::pinned -> Vec<[f64; 3]> with vec![[1.0; 3]]
 crates/rheon-core/src/dist_fit/ged/fit.rs:339:9: replace <impl Likelihood<3, 6> for GedLatticeLikelihood>::pinned -> Vec<[f64; 3]> with vec![[-1.0; 3]]
 crates/rheon-core/src/dist_fit/ged/fit.rs:343:9: replace <impl Likelihood<3, 6> for GedLatticeLikelihood>::limit_edges -> Vec<(usize, bool, bool)> with vec![]
@@ -87,30 +39,7 @@ crates/rheon-core/src/dist_fit/ged/fit.rs:343:9: replace <impl Likelihood<3, 6> 
 crates/rheon-core/src/dist_fit/ged/fit.rs:343:9: replace <impl Likelihood<3, 6> for GedLatticeLikelihood>::limit_edges -> Vec<(usize, bool, bool)> with vec![(1, true, false)]
 crates/rheon-core/src/dist_fit/ged/fit.rs:343:9: replace <impl Likelihood<3, 6> for GedLatticeLikelihood>::limit_edges -> Vec<(usize, bool, bool)> with vec![(1, false, true)]
 crates/rheon-core/src/dist_fit/ged/fit.rs:343:9: replace <impl Likelihood<3, 6> for GedLatticeLikelihood>::limit_edges -> Vec<(usize, bool, bool)> with vec![(1, false, false)]
-crates/rheon-core/src/dist_fit/ged/fit.rs:368:9: replace GedFit::started -> bool with false
-crates/rheon-core/src/dist_fit/ged/fit.rs:373:9: replace GedFit::params -> Option<(f64, f64, f64)> with None
-crates/rheon-core/src/dist_fit/ged/fit.rs:373:9: replace GedFit::params -> Option<(f64, f64, f64)> with Some((0.0, 0.0, -1.0))
-crates/rheon-core/src/dist_fit/ged/fit.rs:373:9: replace GedFit::params -> Option<(f64, f64, f64)> with Some((0.0, 1.0, 0.0))
-crates/rheon-core/src/dist_fit/ged/fit.rs:373:9: replace GedFit::params -> Option<(f64, f64, f64)> with Some((0.0, 1.0, 1.0))
-crates/rheon-core/src/dist_fit/ged/fit.rs:373:9: replace GedFit::params -> Option<(f64, f64, f64)> with Some((0.0, 1.0, -1.0))
-crates/rheon-core/src/dist_fit/ged/fit.rs:373:9: replace GedFit::params -> Option<(f64, f64, f64)> with Some((0.0, -1.0, -1.0))
-crates/rheon-core/src/dist_fit/ged/fit.rs:373:9: replace GedFit::params -> Option<(f64, f64, f64)> with Some((1.0, 0.0, 0.0))
-crates/rheon-core/src/dist_fit/ged/fit.rs:373:9: replace GedFit::params -> Option<(f64, f64, f64)> with Some((1.0, 0.0, -1.0))
-crates/rheon-core/src/dist_fit/ged/fit.rs:373:9: replace GedFit::params -> Option<(f64, f64, f64)> with Some((1.0, 1.0, 0.0))
-crates/rheon-core/src/dist_fit/ged/fit.rs:373:9: replace GedFit::params -> Option<(f64, f64, f64)> with Some((1.0, 1.0, 1.0))
-crates/rheon-core/src/dist_fit/ged/fit.rs:373:9: replace GedFit::params -> Option<(f64, f64, f64)> with Some((1.0, -1.0, 1.0))
-crates/rheon-core/src/dist_fit/ged/fit.rs:373:9: replace GedFit::params -> Option<(f64, f64, f64)> with Some((1.0, -1.0, -1.0))
-crates/rheon-core/src/dist_fit/ged/fit.rs:373:9: replace GedFit::params -> Option<(f64, f64, f64)> with Some((-1.0, 0.0, 1.0))
-crates/rheon-core/src/dist_fit/ged/fit.rs:373:9: replace GedFit::params -> Option<(f64, f64, f64)> with Some((-1.0, 0.0, -1.0))
-crates/rheon-core/src/dist_fit/ged/fit.rs:373:9: replace GedFit::params -> Option<(f64, f64, f64)> with Some((-1.0, 1.0, 0.0))
-crates/rheon-core/src/dist_fit/ged/fit.rs:373:9: replace GedFit::params -> Option<(f64, f64, f64)> with Some((-1.0, 1.0, -1.0))
-crates/rheon-core/src/dist_fit/ged/fit.rs:373:9: replace GedFit::params -> Option<(f64, f64, f64)> with Some((-1.0, -1.0, 0.0))
-crates/rheon-core/src/dist_fit/ged/fit.rs:373:9: replace GedFit::params -> Option<(f64, f64, f64)> with Some((-1.0, -1.0, 1.0))
 crates/rheon-core/src/dist_fit/ged/fit.rs:381:9: replace GedFit::decay with ()
-crates/rheon-core/src/dist_fit/ged/fit.rs:390:9: replace GedFit::count with ()
-crates/rheon-core/src/dist_fit/ged/fit.rs:403:9: replace GedFit::try_start -> bool with true
-crates/rheon-core/src/dist_fit/ged/fit.rs:403:9: replace GedFit::try_start -> bool with false
-crates/rheon-core/src/dist_fit/ged/fit.rs:422:9: replace GedFit::learn with ()
 crates/rheon-core/src/dist_fit/ged/fit.rs:428:59: replace - with + in GedFit::learn
 crates/rheon-core/src/dist_fit/ged/fit.rs:428:59: replace - with / in GedFit::learn
 crates/rheon-core/src/dist_fit/ged/fit.rs:432:20: replace - with + in GedFit::learn
