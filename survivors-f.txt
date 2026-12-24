@@ -369,3 +369,14 @@ crates/rheon-core/src/glm/refit.rs:681:46: replace * with / in refit_fit_with
 crates/rheon-core/src/glm/refit.rs:690:23: replace < with <= in refit_fit_with
 crates/rheon-core/src/glm/refit.rs:694:42: replace + with - in refit_fit_with
 crates/rheon-core/src/glm/refit.rs:707:39: replace * with + in refit_fit_with
+
+## adaptive.rs: the rest (1111 mutants in the diff)
+Shard 0 of 11 (101 mutants) ran both ways: the 22 other than replay_of's were
+caught by the first pass; its 79 missed are replay_of's constant returns.
+Shards 1-10 were not run by cargo mutants. What is left in them:
+- 972 constant returns of replay_of and 108 of held_information (each a Vec of
+  length 0 or 1): the new tests assert a length of 6, so each fails; 8 and 4
+  of them were put in by hand and failed.
+- 9 others (held_information 516, slide 559 and 583): all put in by hand, all
+  caught by the new tests.
+(The stopped shard 0 stage 2, on replay_of's constants, was not finished.)

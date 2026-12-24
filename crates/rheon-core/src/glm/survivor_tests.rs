@@ -915,3 +915,308 @@ fn a_fit_beside_frozen_rows_converges_by_its_slopes() {
     let (b, passes, converged) = refit_fit_with(&cfg, &rows, 2, 1.0, Some(frozen), None).unwrap();
     assert!(converged, "{passes} passes, {b:?}");
 }
+
+/// A target whose refit buffer holds `rows` of `[x0, x1, y, v]`, each at
+/// `v · decay`, beside frozen rows' information `G_f` where there is one.
+fn buffered(family: GlmFamily, rows: &[f64], decay: f64, frozen: Option<&[f64; 6]>) -> Glm {
+    let cfg = GlmCfg {
+        standardize: Some(true),
+        ..cfg_of(family, 2, 0)
+    };
+    let cfg = GlmCfg {
+        adaptive_refit: true,
+        ..cfg
+    };
+    let mut m = Glm::new(cfg).unwrap();
+    m.work.x = vec![1.0; 3];
+    let r = &mut m.refit[0];
+    r.rows = rows.to_vec();
+    r.decay = decay;
+    r.learned = (rows.len() / 4) as u32;
+    if let Some(g) = frozen {
+        r.frozen = 3;
+        r.learned += 3;
+        r.frozen_gram = g.to_vec();
+        r.frozen_score = vec![0.0; 3];
+    }
+    m
+}
+
+/// Rows of two features and a positive target; the last one, at a feature of
+/// 1000, is one the log link clips.
+const HELD: [f64; 24] = [
+    0.3, -1.2, 2.0, 1.0, //
+    -0.7, 0.4, 0.5, 2.0, //
+    1.1, 0.9, 4.0, 1.0, //
+    0.2, -0.3, 1.5, 0.5, //
+    -1.4, 0.8, 0.8, 1.0, //
+    1000.0, 0.0, 1.0, 1.5,
+];
+const FROZEN: [f64; 6] = [4.0, 0.5, 3.0, -0.25, 0.75, 2.0];
+const AT: [f64; 3] = [0.2, 0.6, -0.4];
+
+/// `[G, Pearson, deviance, Σv]` of [`HELD`] at [`AT`] under the log link,
+/// from the family's definitions: the Gamma's working weight 1, variance
+/// `μ²` and unit deviance `2((y − μ)/μ − ln(y/μ))`, the Poisson's weight
+/// and variance `μ`. The clipped row gives its weight alone.
+fn information(family: GlmFamily, rows: &[f64], decay: f64) -> (Vec<f64>, f64, f64, f64) {
+    let (mut g, mut pearson, mut deviance, mut w_sum) = (vec![0.0; 9], 0.0, 0.0, 0.0);
+    for r in rows.chunks_exact(4) {
+        let (x, y, v) = ([1.0, r[0], r[1]], r[2], r[3] * decay);
+        w_sum += v;
+        if r[0] > 100.0 {
+            continue;
+        }
+        let mu = (AT[0] + AT[1] * r[0] + AT[2] * r[1]).exp();
+        let (weight, variance) = match family {
+            GlmFamily::Gamma => (1.0, mu * mu),
+            _ => (mu, mu),
+        };
+        pearson += v * (y - mu) * (y - mu) / variance;
+        if family == GlmFamily::Gamma {
+            deviance += v * 2.0 * ((y - mu) / mu - (y / mu).ln());
+        }
+        for i in 0..3 {
+            for j in 0..3 {
+                g[i * 3 + j] += v * weight * x[i] * x[j];
+            }
+        }
+    }
+    (g, pearson, deviance, w_sum)
+}
+
+fn packed(full: &[f64]) -> Vec<f64> {
+    (0..3)
+        .flat_map(|i| (0..=i).map(move |j| full[i * 3 + j]))
+        .collect()
+}
+
+fn near(a: f64, b: f64) -> bool {
+    (a - b).abs() <= 1e-12 * (1.0 + b.abs())
+}
+
+/// The information of a buffer's rows at a fit is the frozen rows' `G_f`
+/// plus `Σ v W x̃x̃'`, with Pearson's sum, the deviance's (kept for a family
+/// whose dispersion the gate reads) and the weight `Σv` of the rows held, at
+/// their decayed weights; a row the link clips gives only its weight.
+#[test]
+fn a_buffers_information_is_its_rows_beside_the_frozen_rows() {
+    for family in [GlmFamily::Gamma, GlmFamily::Poisson] {
+        for frozen in [None, Some(&FROZEN)] {
+            let mut m = buffered(family, &HELD, 0.5, frozen);
+            let (g, pearson, deviance, w_sum) = m.held_information(0, &AT);
+            let (mut want_g, want_p, want_d, want_w) = information(family, &HELD, 0.5);
+            if let Some(f) = frozen {
+                for i in 0..3 {
+                    for j in 0..3 {
+                        want_g[i * 3 + j] += f[i.max(j) * (i.max(j) + 1) / 2 + i.min(j)];
+                    }
+                }
+            }
+            let want_g = packed(&want_g);
+            assert_eq!(g.len(), 6);
+            assert!(
+                g.iter().zip(&want_g).all(|(a, b)| near(*a, *b)),
+                "{g:?} against {want_g:?}"
+            );
+            assert!(near(pearson, want_p), "{pearson} {want_p}");
+            assert!(near(deviance, want_d), "{deviance} {want_d}");
+            assert!(near(w_sum, want_w), "{w_sum} {want_w}");
+        }
+    }
+}
+
+/// The replay of a recursion's `β_rec` against a try's fit `b`,
+/// `L² = (β_rec − b)'(G + P)(β_rec − b) / φ` with `φ` 1 for the Poisson and
+/// Pearson's `P/(Σv − edf)` for the Gamma, `edf = tr((G + P)⁻¹G)` and `P`
+/// the ridge times each feature's spread about its mean; infinite where the
+/// rows leave no degree of freedom for `φ`.
+fn replay_by_hand(family: GlmFamily, rows: &[f64], decay: f64, b_rec: &[f64]) -> (f64, f64, f64) {
+    let (g, pearson, _, w_sum) = information(family, rows, decay);
+    let sv: f64 = rows.chunks_exact(4).map(|r| r[3]).sum();
+    let mut a = g.clone();
+    for f in 0..2 {
+        let mean: f64 = rows.chunks_exact(4).map(|r| r[3] * r[f]).sum::<f64>() / sv;
+        let spread: f64 = rows
+            .chunks_exact(4)
+            .map(|r| r[3] * (r[f] - mean).powi(2))
+            .sum::<f64>()
+            / sv;
+        a[(f + 1) * 4] += spread;
+    }
+    let edf: f64 = (0..3)
+        .map(|i| oracle::solve(&a, &[g[i], g[3 + i], g[6 + i]])[i])
+        .sum();
+    let phi = match family {
+        GlmFamily::Gamma => pearson / (w_sum - edf),
+        _ => 1.0,
+    };
+    let d: Vec<f64> = b_rec.iter().zip(&AT).map(|(r, f)| r - f).collect();
+    let q: f64 = (0..9).map(|i| d[i / 3] * a[i] * d[i % 3]).sum();
+    let l = if phi > 0.0 {
+        (q / phi).sqrt()
+    } else {
+        f64::INFINITY
+    };
+    (l, edf, w_sum)
+}
+
+/// Four of [`HELD`]'s rows, so few that the Gamma's dispersion has degrees
+/// of freedom only at a weight above its `edf`.
+const FEW: [f64; 16] = [
+    0.3, -1.2, 2.0, 1.0, //
+    -0.7, 0.4, 0.5, 1.0, //
+    1.1, 0.9, 4.0, 1.0, //
+    0.2, -0.3, 1.5, 1.0,
+];
+
+/// A try's replay, the information it installs and the sums it seeds the
+/// dispersion with, on rows of no frozen part; and on [`FEW`], on both sides
+/// of `Σv = edf`, where the dispersion loses its degrees of freedom.
+#[test]
+fn a_tries_replay_is_read_in_the_batch_fits_standard_errors() {
+    let b_rec = [0.25, 0.5, -0.45];
+    let mut sides = [0, 0];
+    for family in [GlmFamily::Gamma, GlmFamily::Poisson] {
+        for (rows, decay) in [
+            (&HELD[..20], 1.0),
+            (&HELD[..], 0.5),
+            (&FEW[..], 1.0),
+            (&FEW[..], 0.8),
+            (&FEW[..], 0.5),
+        ] {
+            let mut m = buffered(family, rows, decay, None);
+            m.beta[0] = b_rec.to_vec();
+            let cfg = m.cfg.clone();
+            let (replay, g, (pearson, deviance, w_sum, edf)) = m.replay_of(0, &cfg, &AT);
+            let (want, want_edf, want_w) = replay_by_hand(family, rows, decay, &b_rec);
+            let (want_g, want_p, want_d, _) = information(family, rows, decay);
+            assert_eq!(g.len(), 6);
+            assert!(g.iter().zip(&packed(&want_g)).all(|(a, b)| near(*a, *b)));
+            assert!(near(pearson, want_p) && near(deviance, want_d));
+            assert!(near(w_sum, want_w), "{w_sum} {want_w}");
+            assert!((edf - want_edf).abs() < 1e-9, "{edf} {want_edf}");
+            if want.is_finite() {
+                assert!((replay - want).abs() < 1e-9 * want, "{replay} {want}");
+            } else {
+                assert!(replay.is_infinite(), "{replay}");
+            }
+            if family == GlmFamily::Gamma {
+                sides[usize::from(want.is_finite())] += 1;
+                // Within one row's weight of the line, where a sum in place
+                // of the product `u edf` would read the other side.
+                if want.is_finite() && want_w < want_edf + 1.0 {
+                    sides[0] += 100;
+                }
+            }
+        }
+    }
+    assert!(sides[0] > 100 && sides[1] >= 2, "{sides:?}");
+}
+
+/// A try while the buffer slides commits where its replay is at most a
+/// quarter of a standard error or the plateau holds, reads no replay at the
+/// first try, installs its fit and `G` either way, and on a commit frees the
+/// rows.
+#[test]
+fn a_sliding_try_commits_on_its_replay_or_the_plateau() {
+    let close = [0.21, 0.6, -0.4];
+    let far = [1.4, 0.6, -0.4];
+    for (b_rec, had_check, plateau, commits) in [
+        (close, true, false, true),
+        (far, true, false, false),
+        (close, false, false, false),
+        (far, true, true, true),
+        (close, false, true, true),
+    ] {
+        let mut m = buffered(GlmFamily::Poisson, &HELD, 1.0, Some(&FROZEN));
+        m.beta[0] = b_rec.to_vec();
+        let cfg = m.cfg.clone();
+        let (commit, replay) = m.sliding_check(0, &cfg, AT.to_vec(), 4, had_check, plateau);
+        assert_eq!(commit, commits, "{b_rec:?} {had_check} {plateau}: {replay}");
+        if had_check {
+            assert_eq!(replay <= 0.25, b_rec == close, "{replay}");
+            assert!(replay > 0.0 && replay.is_finite(), "{replay}");
+        } else {
+            assert!(replay.is_infinite(), "{replay}");
+        }
+        assert_eq!(m.beta[0], AT);
+        assert_eq!(m.refit[0].done, commits);
+        assert_eq!(m.refit[0].rows.is_empty(), commits);
+        if commits {
+            assert_eq!(m.refit[0].passes, 4);
+        }
+    }
+}
+
+/// The buffer at the room is latched once, and the first target to reach it
+/// is the one the bank is told of.
+#[test]
+fn the_first_target_at_the_room_is_the_one_reported() {
+    let cfg = GlmCfg {
+        n_targets: 2,
+        adaptive_refit: true,
+        ..cfg_of(GlmFamily::Poisson, 2, 0)
+    };
+    let mut m = Glm::new(cfg).unwrap();
+    m.reached_room(1);
+    m.reached_room(0);
+    assert!(m.refit[1].at_room && m.refit[0].at_room);
+    assert_eq!(m.room_notice, Some(1));
+    m.room_notice = None;
+    m.reached_room(1);
+    assert_eq!(m.room_notice, None, "said once");
+}
+
+/// A slide moves the oldest block of rows into the frozen sums, their
+/// information `Σ v W x̃x̃'` and working score `Σ v (W x̃'b + s) x̃` at the
+/// try's fit (`s` the row's score in `η`: `y − μ` for the Poisson), and
+/// keeps the rest; a second slide adds to them.
+#[test]
+fn a_slide_moves_the_oldest_rows_into_the_frozen_sums() {
+    let rows: Vec<f64> = (0..6).flat_map(|_| HELD).collect();
+    let cfg = GlmCfg {
+        max_state_bytes: Some(1200),
+        adaptive_refit: true,
+        ..cfg_of(GlmFamily::Poisson, 2, 0)
+    };
+    let block = crate::refit_rule::slide_block(cfg.adaptive_cap_rows()) as usize;
+    assert!(block >= 2 && 2 * block < rows.len() / 4, "{block}");
+    let mut m = Glm::new(cfg.clone()).unwrap();
+    m.work.x = vec![1.0; 3];
+    m.refit[0].rows = rows.clone();
+    m.refit[0].decay = 0.5;
+    let (mut g, mut h) = (vec![0.0; 9], vec![0.0; 3]);
+    for slid in 1..=2 {
+        m.slide(0, &cfg, &AT);
+        for r in rows[(slid - 1) * block * 4..slid * block * 4].chunks_exact(4) {
+            let (x, v) = ([1.0, r[0], r[1]], r[3] * 0.5);
+            if r[0] > 100.0 {
+                continue;
+            }
+            let lin = AT[0] + AT[1] * r[0] + AT[2] * r[1];
+            let mu = lin.exp();
+            for i in 0..3 {
+                h[i] += v * (mu * lin + (r[2] - mu)) * x[i];
+                for j in 0..3 {
+                    g[i * 3 + j] += v * mu * x[i] * x[j];
+                }
+            }
+        }
+        let r = &m.refit[0];
+        assert_eq!(r.frozen as usize, slid * block);
+        assert_eq!(r.rows, rows[slid * block * 4..]);
+        let got: Vec<f64> = r
+            .frozen_gram
+            .iter()
+            .chain(&r.frozen_score)
+            .copied()
+            .collect();
+        let want: Vec<f64> = packed(&g).into_iter().chain(h.iter().copied()).collect();
+        assert_eq!(got.len(), want.len());
+        assert!(
+            got.iter().zip(&want).all(|(a, b)| near(*a, *b)),
+            "{got:?} against {want:?}"
+        );
+    }
+}
