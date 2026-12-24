@@ -582,3 +582,31 @@ fn a_fit_of_one_row_is_saved_and_loaded() {
         assert!(DistFit::restore(&m.state()).is_ok(), "{family:?}");
     }
 }
+
+/// A row's objective scales with its weight and the weight before it alike, so
+/// its step depends only on their ratio.
+#[test]
+fn a_rows_step_is_the_same_at_any_scale_of_the_weights() {
+    fn check<F: Family4>() {
+        for (y, w, w_before) in [(3.0, 2.0, 9.0), (-2.5, 2.0, 9.0), (1.0, 1.0, 100.0)] {
+            for scale in [1e-9, 1e9] {
+                for h in [None, Some(0.7)] {
+                    let step = |k: f64| {
+                        let mut g = started_at::<F>(THETA0);
+                        match h {
+                            None => g.learn::<F>(y, k * w, k * w_before, false),
+                            Some(h) => g.learn_lattice::<F>(y, k * w, k * w_before, false, h),
+                        }
+                        g.theta().unwrap()
+                    };
+                    let (plain, scaled) = (step(1.0), step(scale));
+                    for i in 0..4 {
+                        close(scaled[i], plain[i], 1e-6, "theta");
+                    }
+                }
+            }
+        }
+    }
+    check::<Nig>();
+    check::<Jsu>();
+}
