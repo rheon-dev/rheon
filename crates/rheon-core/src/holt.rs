@@ -155,6 +155,8 @@ mod ets;
 #[cfg(test)]
 mod ets_tests;
 #[cfg(test)]
+mod start_tests;
+#[cfg(test)]
 mod uneven_tests;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -8,10 +8,10 @@ use crate::oracle::sum;
 
 /// A uniform in `(0, 1)`, and from it the draws the tests need: seeded, and
 /// the same on every platform up to the last bits of `ln` and `cos`.
-struct Draw(u64);
+pub(super) struct Draw(pub(super) u64);
 
 impl Draw {
-    fn uniform(&mut self) -> f64 {
+    pub(super) fn uniform(&mut self) -> f64 {
         self.0 = self
             .0
             .wrapping_mul(6_364_136_223_846_793_005)
@@ -19,11 +19,11 @@ impl Draw {
         ((self.0 >> 11) as f64 + 0.5) / (1u64 << 53) as f64
     }
 
-    fn exponential(&mut self) -> f64 {
+    pub(super) fn exponential(&mut self) -> f64 {
         -self.uniform().ln()
     }
 
-    fn normal(&mut self) -> f64 {
+    pub(super) fn normal(&mut self) -> f64 {
         let r = (2.0 * self.exponential()).sqrt();
         r * (std::f64::consts::TAU * self.uniform()).cos()
     }
@@ -84,7 +84,7 @@ fn error(cfg: &HoltCfg, clock: Clock, slope: f64, rows: usize, seeds: u64) -> f6
     (squares / n as f64).sqrt()
 }
 
-fn warm(half_life: f64) -> HoltCfg {
+pub(super) fn warm(half_life: f64) -> HoltCfg {
     HoltCfg {
         level_half_life: half_life,
         trend_half_life: 4.0 * half_life,
@@ -94,7 +94,7 @@ fn warm(half_life: f64) -> HoltCfg {
 
 /// The fixed starts a trend is learned under: known, known and damped, and
 /// the heuristic.
-fn fixed(half_life: f64) -> [HoltCfg; 3] {
+pub(super) fn fixed(half_life: f64) -> [HoltCfg; 3] {
     let known = HoltCfg {
         start: HoltStart::Known,
         initial_level: vec![0.0],
@@ -190,7 +190,7 @@ fn the_trend_is_the_levels_move_over_the_clock_it_took() {
 }
 
 /// A stream of 300 rows at Poisson steps and uneven weights.
-fn arrivals(seed: u64) -> Vec<(f64, f64, f64)> {
+pub(super) fn arrivals(seed: u64) -> Vec<(f64, f64, f64)> {
     let mut r = Draw(seed);
     let mut t = 0.0;
     (0..300)
