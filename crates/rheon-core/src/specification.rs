@@ -2080,3 +2080,7 @@ mod review_2026_11_23_diag7 {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "specification/mutant_tests.rs"]
+mod mutant_tests;
