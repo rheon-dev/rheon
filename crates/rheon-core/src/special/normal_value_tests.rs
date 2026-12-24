@@ -39,6 +39,13 @@ fn the_normal_quantile_is_mpmaths() {
         near(norm_ppf(p), want, 1.2e-9, p);
         near(ndtri(p), want, 4.0 * EPS, p);
     }
+    // At the switch itself the centre serves (Acklam's `p_low ≤ p`), and
+    // its bits are the same on every platform: its rational in `q = p − ½`,
+    // evaluated outside this crate.
+    assert_eq!(
+        norm_ppf(0.02425).to_bits(),
+        (-1.972_961_049_084_871_2_f64).to_bits()
+    );
     for p in [0.0, 1.0, -0.1, 1.1, f64::NAN] {
         assert!(norm_ppf(p).is_nan(), "{p}");
     }
@@ -79,7 +86,12 @@ fn the_log_quantile_steps_to_its_root() {
     assert_eq!(ndtri_ln(f64::NEG_INFINITY), f64::NEG_INFINITY);
     assert!(ndtri_ln(0.5).is_nan() && ndtri_ln(f64::NAN).is_nan());
     assert_eq!(ndtri_ln(0.0), f64::INFINITY);
-    near(ndtri_ln(-1.0), ndtri(libm::exp(-1.0)), 0.0, "within the range");
+    near(
+        ndtri_ln(-1.0),
+        ndtri(libm::exp(-1.0)),
+        0.0,
+        "within the range",
+    );
 }
 
 /// `(K₀ eˣ, K₁ eˣ)` by Temme's series below 2, by Steed's fraction from 2
@@ -94,7 +106,11 @@ fn the_scaled_bessel_pair_is_mpmaths_on_each_form() {
         (0.9, 1.197_163_380_251_850_9, 1.762_388_219_605_919_7),
         (1.0, 1.144_463_079_806_895, 1.636_153_486_263_258_3),
         (1.5, 0.958_210_053_294_896_5, 1.243_165_873_552_553),
-        (1.999_999_99, 0.841_568_216_989_857_7, 1.033_476_850_316_986_4),
+        (
+            1.999_999_99,
+            0.841_568_216_989_857_7,
+            1.033_476_850_316_986_4,
+        ),
         (2.0, 0.841_568_215_070_771_4, 1.033_476_847_068_688_6),
         (2.000_001, 0.841_568_023_162_205_8, 1.033_476_522_239_041),
         (5.0, 0.547_807_564_313_519, 0.600_273_858_788_312_6),
@@ -102,7 +118,11 @@ fn the_scaled_bessel_pair_is_mpmaths_on_each_form() {
         (100.0, 0.125_175_621_659_126_57, 0.125_799_950_479_578_54),
         (1e4, 0.012_532_984_717_699_286, 0.012_533_611_351_270_506),
         (1e7, 3.963_327_248_064_422_4e-4, 3.963_327_446_230_78e-4),
-        (99_999_000.0, 1.253_320_402_366_520_4e-4, 1.253_320_408_633_185e-4),
+        (
+            99_999_000.0,
+            1.253_320_402_366_520_4e-4,
+            1.253_320_408_633_185e-4,
+        ),
         (1e8, 1.253_314_135_748_857_5e-4, 1.253_314_142_015_428e-4),
         (3e8, 7.236_012_542_567_671e-5, 7.236_012_554_627_693e-5),
         (1e15, 3.963_327_297_606_01e-8, 3.963_327_297_606_012e-8),

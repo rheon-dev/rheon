@@ -6066,3 +6066,12 @@ mutation = "replace > with >="
 line_has = "if err > 0.0 {"
 why = """an `err` of 0 has left the loop on the line before, and a NaN fails \
 both comparisons"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special/normal.rs"
+function = "ndtri"
+mutation = "replace || with &&"
+line_has = "if p.is_nan() || !(0.0..=1.0).contains(&p) {"
+why = """a NaN is in no range, so it is refused all the same; a `p` outside \
+`[0, 1]` goes on to `norm_ppf`, which returns NaN, and the Halley steps keep \
+it"""
