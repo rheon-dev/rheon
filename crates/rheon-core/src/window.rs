@@ -5168,4 +5168,140 @@ mod tests {
             }
         }
     }
+
+    /// A row is reported as taken for a snapshot exactly on the rows the
+    /// ring keeps one for: every third row here, and none once a refusing
+    /// budget stops the ring, on a row that was due.
+    #[test]
+    fn a_ring_says_whether_the_last_row_took_a_snapshot() {
+        let mut r: Snapshots<usize> = Snapshots::new(1e9, 3).unwrap();
+        r.set_budget(Some(WindowBudget::Refuse(TEN)));
+        let mut clock = 0.0;
+        let mut taken = Vec::new();
+        for i in 0..40 {
+            let before = r.len();
+            r.learn(&mut clock, 1.0, || i);
+            assert_eq!(r.took_last(), r.len() > before, "row {i}");
+            taken.push(r.took_last());
+        }
+        assert_eq!(taken[..7], [true, false, false, true, false, false, true]);
+        // Ten snapshots of eight bytes fit; the eleventh, on row 30, does
+        // not.
+        assert!(r.over_budget().is_some());
+        assert_eq!(taken.iter().filter(|t| **t).count(), 10);
+    }
+
+    /// The running product is none before the first learned row, and the
+    /// product of its factors after.
+    #[test]
+    fn a_ring_has_no_running_product_before_its_first_row() {
+        let mut r: Snapshots<usize> = Snapshots::new(5.0, 1).unwrap();
+        assert_eq!(r.product(0), None);
+        let mut clock = 0.0;
+        r.learn_decayed(&mut clock, 1.0, &[0.5], || 0);
+        assert!(r.product(0).is_some());
+        assert_eq!(r.product(1), None, "one decay, one product");
+    }
+
+    /// A copy of the ring at a read's time holds the oldest snapshot still
+    /// inside the window, the boundary itself where it is inside and an
+    /// empty one where none is, whether made new or written over an earlier
+    /// copy.
+    #[test]
+    fn a_copy_cuts_at_the_oldest_snapshot_inside_the_window() {
+        let mut ring: Snapshots<usize> = Snapshots::new(10.0, 1).unwrap();
+        let mut old: Snapshots<usize> = Snapshots::new(10.0, 1).unwrap();
+        old.offer(100.0, || 7);
+        let empty: Snapshots<usize> = Snapshots::new(10.0, 1).unwrap();
+        for i in 0..5 {
+            ring.offer(f64::from(i), || 10 + i as usize);
+        }
+        // At 12.5 the snapshots at 0, 1 and 2 are a window old.
+        for (source, now, want) in [
+            (&ring, 1.0, 10),
+            (&ring, 12.5, 13),
+            (&ring, 50.0, 99),
+            (&empty, 50.0, 99),
+        ] {
+            let case = format!("now {now}, {} held", source.len());
+            let at = Stamp::from(now);
+            let copy = source.cut_copy_at(at, now, || 99);
+            assert_eq!(copy.iter().collect::<Vec<_>>(), [want], "{case}");
+            let mut into = old.clone();
+            source.cut_copy_into(at, now, || 99, &mut into);
+            assert_eq!(into, copy, "{case}: written over an earlier copy");
+        }
+    }
+
+    /// Whether a learned row would take a snapshot is what learning it does:
+    /// on a spacing of 5 clock units, the row 5 past the newest snapshot
+    /// does and the row 4 past it does not.
+    #[test]
+    fn a_ring_says_whether_the_next_row_would_take_a_snapshot() {
+        let cadence = Cadence {
+            spacing: 5.0,
+            rows: usize::MAX,
+        };
+        let mut r: Snapshots<usize> = Snapshots::with_cadence(100.0, cadence).unwrap();
+        let mut clock = 0.0;
+        r.learn(&mut clock, 1.0, || 0);
+        for d in [1.0, 4.0, 5.0, 6.0] {
+            let would = r.takes_next(clock, d);
+            assert_eq!(would, d >= 5.0, "{d}");
+            let (mut ring, mut at) = (r.clone(), clock);
+            let before = ring.len();
+            ring.learn(&mut at, d, || 1);
+            assert_eq!(would, ring.len() > before, "{d}");
+        }
+    }
+
+    /// The newest learned row's stamp is kept as the newest of the rows
+    /// learned, also when a row learned after a read emptied the window is
+    /// older than it: a row between the two is then late.
+    #[test]
+    fn a_ring_keeps_the_newest_learned_stamp_through_an_older_row() {
+        let cadence = Cadence {
+            spacing: f64::INFINITY,
+            rows: usize::MAX,
+        };
+        let mut r: Snapshots<usize> = Snapshots::with_cadence(10.0, cadence).unwrap();
+        let mut clock = 0.0;
+        for i in 0..4 {
+            r.stamp_next(Stamp::from(f64::from(i)));
+            r.learn(&mut clock, 1.0, || 0);
+        }
+        assert!(r.settle(Stamp::from(100.0), clock, || 1));
+        assert!(r.is_emptied());
+        r.stamp_next(Stamp::from(2.5));
+        assert!(!r.next_is_late(), "an emptied ring takes the row");
+        r.learn(&mut clock, 1.0, || 2);
+        r.stamp_next(Stamp::from(2.7));
+        assert!(r.next_is_late(), "older than the row at 3");
+    }
+
+    /// A late row older than every snapshot gets one of its own before
+    /// them; one stamped as a snapshot is gets none, since that snapshot
+    /// already holds the rows older than it.
+    #[test]
+    fn a_late_row_before_or_on_a_snapshot_is_placed_once() {
+        let ring = || {
+            let mut r: Snapshots<usize> = Snapshots::new(100.0, 1).unwrap();
+            let mut clock = 0.0;
+            for i in 5..9 {
+                r.stamp_next(Stamp::from(f64::from(i)));
+                r.learn(&mut clock, 1.0, || i as usize);
+            }
+            r
+        };
+        let mut r = ring();
+        r.stamp_next(Stamp::from(3.0));
+        assert!(r.next_is_late());
+        assert!(r.absorb_late(&[], |n, _| *n += 100));
+        assert_eq!(r.iter().collect::<Vec<_>>(), [5, 105, 106, 107, 108]);
+        let mut r = ring();
+        r.stamp_next(Stamp::from(6.0));
+        assert!(r.next_is_late());
+        assert!(!r.absorb_late(&[], |n, _| *n += 100));
+        assert_eq!(r.iter().collect::<Vec<_>>(), [5, 6, 107, 108]);
+    }
 }
