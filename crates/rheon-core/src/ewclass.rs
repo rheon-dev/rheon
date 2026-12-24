@@ -2,8 +2,9 @@
 //! moments (docs/ENHANCEMENTS.md E39; docs/PLAN.md task 27). One
 //! [`EwCov`] accumulator per class holds the EW mean and centered co-moments
 //! of the rows labelled with it, and a row is scored — before it is learned —
-//! by the posterior of every class under a Gaussian with those moments, in
-//! one of three covariance shapes: `full` (quadratic discriminant analysis),
+//! by the posterior of every class under the density its rows predict for the
+//! next one, a multivariate t that is the Gaussian at those moments once they
+//! hold many rows ([`predictive`]), in one of three covariance shapes: `full` (quadratic discriminant analysis),
 //! `shared` (linear discriminant analysis, the classes pooled) or `diagonal`
 //! (Gaussian naive Bayes).
 //!
@@ -11,11 +12,18 @@
 //! class c     μ_c, C_c = EW mean and centered co-moments of the rows labelled c
 //!             n_c = their EW weight,  π_c = n_c / Σ_c' n_c'
 //! ridge       r_c = precision_prior · s_c    (s_c: the class's decaying prior scale)
+//! rows        n̂_c = n_c² / Σ w²,  N the same over every class's rows (Kish)
+//! share       π̃_c = (N π_c + 1/C) / (N + 1)
 //! full        M_c = C_c + r_c I
 //! shared      M   = Σ_c π_c (C_c + r_c I)    (one factorization scores every class)
 //! diagonal    M_c = diag(v_ci + r_c),  v_ci = C_c[i, i]
-//! score       ℓ_c = ln π_c − ½ ln det M_c − ½ (x − μ_c)ᵀ M_c⁻¹ (x − μ_c)    n_c > 0
-//!             ℓ_c = −∞                                                          n_c = 0
+//! prior       h = k + 2,  P = (N M + h diag M) / (N + h)
+//!             τ_c = (n̂_c t_c + 3) / (n̂_c + 2),  t_c = mean_i v_ci / Σ_c' π_c' v_c'i
+//! density     full      ν = n̂_c + 2,        S_c = (n̂_c M_c + h τ_c P)/ν · (1 + 1/n̂_c)
+//!             shared    ν = N − Σ_c π_c N/n̂_c + 3,  S_c = (N + h) P/ν · (1 + 1/n̂_c)
+//!             diagonal  `full` at k = 1 (h = 3), a feature at a time
+//! score       ℓ_c = ln π̃_c + ln t_ν(x; μ_c, S_c)         n_c > 0
+//!             p_c = π̃_c exactly                          n_c = 0
 //! outputs     p_c = softmax(ℓ)_c,   class = argmax_c p_c    (first maximum wins)
 //! learn       C_y ← update(x, lam, w);  every other class decays by lam
 //!             n_eff ← lam · n_eff + w    on every accepted row, labelled or not
@@ -29,8 +37,12 @@
 //! the clock and the feature history, so `min_weight` means the same number
 //! of rows here as everywhere else. The class weights `n_c` count only the
 //! labelled rows and are what the priors `π_c` are read from; a class no row
-//! has carried yet has posterior exactly zero, and until some row has, every
-//! output is null.
+//! has carried yet has its share alone, a part `1/C` of one row's, and until
+//! some row has, every output is null.
+//!
+//! Under `reg_param` or `var_smoothing`, scikit-learn's estimators, the score
+//! is its plug-in Gaussian, `ℓ_c = ln π_c − ½ ln det M_c − ½ (x − μ_c)ᵀ M_c⁻¹
+//! (x − μ_c)`, and a class not yet seen has posterior zero.
 //!
 //! Under the `diagonal` shape a class keeps its variances alone
 //! ([`EwCovDiag`]), `O(k)` a row and held where a whole matrix is `O(k²)`:
