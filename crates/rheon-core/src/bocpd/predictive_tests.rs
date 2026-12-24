@@ -244,3 +244,22 @@ fn the_length_terms_room_is_four_entries_a_run() {
         assert_eq!(t.slots.len(), room, "{runs}");
     }
 }
+
+/// The table keyed on `ν` holds half its room and no more: that many are
+/// all held, and one past empties it.
+#[test]
+fn the_terms_keyed_on_nu_fill_to_half_the_room() {
+    let mut t = LengthTerms::default();
+    t.begin(0, 1.0, false);
+    let half = t.slots.len() / 2;
+    for round in 0..2 {
+        for k in 0..half {
+            t.gamma(1.5 + k as f64, 1.0);
+        }
+        assert_eq!(t.misses, half as u64, "round {round}");
+        assert_eq!(t.filled, half);
+    }
+    assert_eq!(t.hits, half as u64);
+    t.gamma(1.5 + half as f64, 1.0);
+    assert_eq!(t.filled, 1);
+}
