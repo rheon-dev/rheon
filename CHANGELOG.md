@@ -1615,7 +1615,7 @@ functions or window operators, outside the `Moves:` grammar.
   Against the exact filter, given the true variances of the model the
   half-lives describe, the forecast's error at one weight is within 1% on
   even, uniform, lognormal, Poisson and bursty steps and on five rows a
-  stamp, and 3 to 9% above it where the rows a stamp vary or long gaps
+  stamp, and 1 to 9% above it where the rows a stamp vary or long gaps
   part them. At lognormal weights of log standard deviation 1 and 2 it is
   1.00 and 1.20 times the exact filter's on even steps, where it was 1.22
   and 17, and 1.03 and 1.31 on Poisson arrivals, where it ran away.
