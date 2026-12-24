@@ -1022,3 +1022,280 @@ fn a_first_mix_is_told_by_a_class_with_rows() {
     assert_eq!(mixes(&obs, 1, 2.0), (true, 1));
     assert_eq!(mixes(&obs, 1, 0.0), (false, 1));
 }
+
+/// Feature `f`'s best cut in `leaf` by its definition: `n_splits` cuts
+/// equally spaced between the cut bounds, each class's weight below a cut
+/// its Gaussian share (all or none past the values it saw), a cut kept when
+/// both sides hold more than `min_branch_fraction`, and the first of the
+/// greatest merit.
+fn best_cut_by_definition(
+    cfg: &HoeffdingTreeClassifierCfg,
+    leaf: &ClfLeaf,
+    f: usize,
+    parent: &[f64],
+    legacy: bool,
+) -> Option<(f64, f64, Vec<f64>, Vec<f64>)> {
+    let nc = cfg.n_classes;
+    let obs = &leaf.obs.as_deref()?[f * nc..(f + 1) * nc];
+    let seen = || obs.iter().filter(|o| o.n > 0.0);
+    let lo = seen().map(|o| o.min).fold(f64::INFINITY, f64::min);
+    let hi = seen().map(|o| o.max).fold(f64::NEG_INFINITY, f64::max);
+    if seen().count() == 0 || hi <= lo {
+        return None;
+    }
+    let preprune = cfg.merit_preprune;
+    let (a, b) = split::cut_bounds(obs, &leaf.w2, lo, hi, preprune && !legacy);
+    let cuts = cfg.n_splits;
+    let mut best: Option<(f64, f64, Vec<f64>, Vec<f64>)> = None;
+    for i in 1..=cuts {
+        let step = (b - a) / (cuts + 1) as f64;
+        let t = if step.is_finite() {
+            a + step * i as f64
+        } else {
+            let r = i as f64 / (cuts + 1) as f64;
+            a * (1.0 - r) + b * r
+        };
+        let left: Vec<f64> = obs
+            .iter()
+            .enumerate()
+            .map(|(c, o)| {
+                if o.n == 0.0 || t < o.min {
+                    0.0
+                } else if t >= o.max {
+                    o.n
+                } else {
+                    let var = variance(o, if preprune { leaf.w2[c] } else { o.n }, true);
+                    let z = (t - o.mean) / var.sqrt() / std::f64::consts::SQRT_2;
+                    let share = if var > 0.0 {
+                        0.5 * (1.0 + libm::erf(z))
+                    } else {
+                        0.0
+                    };
+                    share * o.n
+                }
+            })
+            .collect();
+        let right: Vec<f64> = obs.iter().zip(&left).map(|(o, l)| o.n - l).collect();
+        let (lw, rw) = (left.iter().sum::<f64>(), right.iter().sum::<f64>());
+        let tot = lw + rw;
+        let floor = cfg.min_branch_fraction;
+        if tot <= 0.0 || lw / tot <= floor || rw / tot <= floor {
+            continue;
+        }
+        let merit = observer::split_merit(parent, &left, &right, lw, rw, cfg.split_criterion);
+        if merit.is_finite() && best.as_ref().is_none_or(|b| merit > b.0) {
+            best = Some((merit, t, left, right));
+        }
+    }
+    best
+}
+
+/// The cut a feature offers is its definition's, whatever the leaf holds:
+/// classes without rows, constant features, values all of one sign, values
+/// whose range is past the doubles, ties between cuts, and each setting.
+#[test]
+fn a_features_best_cut_is_its_definition() {
+    let mut s = 0x0bad_cafeu64;
+    let mut cuts_found = 0usize;
+    for trial in 0..3000 {
+        let nc = 2 + pick(&mut s, 3);
+        let huge = pick(&mut s, 6) == 0;
+        let shift = [0.0, 10.0, -10.0][pick(&mut s, 3)];
+        let constant = pick(&mut s, 8) == 0;
+        let mut obs = vec![GaussianObs::default(); nc];
+        let mut w2 = vec![0.0; nc];
+        for c in 0..nc {
+            if huge {
+                // Point masses at values the plumbing would refuse, whose
+                // range is past the largest double.
+                if pick(&mut s, 4) > 0 {
+                    let v = [-1.5e308, -1e308, 0.6e308, 1.5e308][pick(&mut s, 4)];
+                    obs[c] = GaussianObs {
+                        n: 2.0,
+                        mean: v,
+                        s: 0.0,
+                        min: v,
+                        max: v,
+                    };
+                    w2[c] = 2.0;
+                }
+                continue;
+            }
+            for _ in 0..[0, 1, 2, 5, 9][pick(&mut s, 5)] {
+                let x = if constant {
+                    1.5
+                } else {
+                    // A few values only, so cuts tie.
+                    shift + [-2.0, -1.0, 0.25, 1.0, 2.0][pick(&mut s, 5)] + c as f64 * 0.5
+                };
+                let w = [0.5, 1.0, 2.0][pick(&mut s, 3)];
+                obs[c].update(x, w);
+                w2[c] += w * w;
+            }
+        }
+        let mut leaf = ClfLeaf::new(1, vec![1.0; nc], true);
+        let parent: Vec<f64> = obs.iter().map(|o| o.n).collect();
+        leaf.obs = Some(obs);
+        leaf.w2 = w2;
+        let merit_preprune = pick(&mut s, 2) == 0;
+        let mut m = HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
+            merit_preprune,
+            n_splits: [1, 2, 3, 10][pick(&mut s, 4)],
+            min_branch_fraction: [0.0, 0.01, 0.3, 0.45][pick(&mut s, 4)],
+            split_criterion: [SplitCriterion::InfoGain, SplitCriterion::Gini][pick(&mut s, 2)],
+            ..cfg(1, nc)
+        })
+        .unwrap();
+        m.legacy_v210_split_rules = pick(&mut s, 2) == 0;
+        let want = best_cut_by_definition(&m.cfg, &leaf, 0, &parent, m.legacy_v210_split_rules);
+        let got = m.best_candidate_of(&leaf, 0, &parent);
+        let what = format!("trial {trial}");
+        match (got, want) {
+            (None, None) => {}
+            (Some(got), Some((merit, t, left, right))) => {
+                cuts_found += 1;
+                assert_eq!(got.feature, 0, "{what}");
+                assert!((got.merit - merit).abs() < 1e-11, "{what}");
+                assert!(
+                    (got.threshold - t).abs() <= 1e-12 * t.abs().max(1.0),
+                    "{what}: {} {t}",
+                    got.threshold
+                );
+                close(&got.left, &left, &what);
+                close(&got.right, &right, &what);
+            }
+            (got, want) => panic!("{what}: {} {}", got.is_some(), want.is_some()),
+        }
+    }
+    assert!(cuts_found > 500, "{cuts_found}");
+}
+
+/// A leaf of one feature that two classes' values split cleanly: `n0` rows of
+/// the first below `-1`, `n1` of the second above 1.
+fn separable_leaf(n0: usize, n1: usize) -> ClfLeaf {
+    let mut rows = Vec::new();
+    for i in 0..n0 {
+        rows.push((0, -2.0 + (i % 7) as f64 / 7.0));
+    }
+    for i in 0..n1 {
+        rows.push((1, 1.0 + (i % 7) as f64 / 7.0));
+    }
+    leaf_of(2, 1.0, &rows, false)
+}
+
+/// A leaf whose largest class holds more than `max_share_to_split` of its
+/// weight is not split at this attempt; one under it is.
+#[test]
+fn a_share_past_the_most_allowed_skips_the_attempt() {
+    for (counts, most, split) in [
+        ((900, 100), 0.95, true),
+        ((900, 100), 0.8, false),
+        ((100, 900), 0.8, false),
+        ((100, 900), 0.9, true),
+    ] {
+        let mut m = HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
+            max_share_to_split: most,
+            ..cfg(1, 2)
+        })
+        .unwrap();
+        m.leaves[0] = separable_leaf(counts.0, counts.1);
+        let got = m.attempt_split(0, Link::Root, false);
+        assert_eq!(got, split, "{counts:?} {most}");
+    }
+}
+
+/// A tree grows while a split's leaf and branch fit under the cap, to the
+/// byte; with alternates their observers' share counts too.
+#[test]
+fn a_tree_may_grow_while_the_growth_fits_the_cap() {
+    for alternates in [None, Some(AlternateCfg::with_share(0.25))] {
+        let mut m = HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
+            alternates,
+            ..cfg(2, 2)
+        })
+        .unwrap();
+        let mut grown = m.struct_bytes_with(1, 1, 0);
+        if m.cfg.alternates.is_some() {
+            grown += m.alt_bytes().1;
+        }
+        for (cap, grows) in [(grown, true), (grown - 1, false)] {
+            m.cfg.max_state_bytes = Some(cap);
+            assert_eq!(m.may_grow(), grows, "{cap}");
+        }
+    }
+}
+
+/// Leaves stay active while their observers fit under the cap, to the byte.
+#[test]
+fn leaves_stay_active_while_they_fit_the_cap() {
+    let mut m = HoeffdingTreeClassifier::new(cfg(2, 2)).unwrap();
+    let leaf = m.leaves[0].clone();
+    m.leaves = vec![leaf; 3];
+    let fit = m.struct_bytes_with(0, 0, 0) + 3 * clf_obs_reserve(2, 2);
+    for (cap, active) in [(fit, 3), (fit - 1, 2)] {
+        let mut capped = m.clone();
+        capped.cfg.max_state_bytes = Some(cap);
+        capped.enforce_cap();
+        assert_eq!(
+            capped.leaves.iter().filter(|l| l.active).count(),
+            active,
+            "{cap}"
+        );
+    }
+}
+
+/// A feature's nonzero statistics start from its observers: all of them
+/// where the rows so far are nonzero, whichever class has the rows.
+#[test]
+fn a_mix_starts_from_what_the_observers_hold() {
+    for zero_so_far in [false, true] {
+        let mut obs = vec![GaussianObs::default(); 2];
+        let v = if zero_so_far { 0.0 } else { 3.0 };
+        obs[1].update(v, 2.0);
+        let (mut mixed, mut nz) = (Vec::new(), Vec::new());
+        HoeffdingTreeClassifier::mix(&obs, &mut mixed, &mut nz, 2, 0, 0);
+        assert_eq!(mixed, [0]);
+        let want = if zero_so_far {
+            NzObs::default()
+        } else {
+            NzObs::of_full(&obs[1])
+        };
+        assert_eq!(format!("{:?}", nz[1]), format!("{want:?}"), "{zero_so_far}");
+        assert_eq!(format!("{:?}", nz[0]), format!("{:?}", NzObs::default()));
+    }
+}
+
+/// A leaf that splits or not by what its observers saw: under the pre-prune
+/// the rows alone, and the bound's range is of the classes among them; under
+/// river's rule the leaf's whole weight, what a split handed down included.
+#[test]
+fn a_split_is_weighed_on_the_rows_its_rule_reads() {
+    let attempt = |nc: usize, leaf: &ClfLeaf, merit_preprune: bool| {
+        let mut m = HoeffdingTreeClassifier::new(HoeffdingTreeClassifierCfg {
+            merit_preprune,
+            split_test: SplitTest::Hoeffding,
+            ..cfg(1, nc)
+        })
+        .unwrap();
+        m.leaves[0] = leaf.clone();
+        m.attempt_split(0, Link::Root, false)
+    };
+    // Every row seen is of one class; the other's weight was handed down.
+    let rows: Vec<(usize, f64)> = (0..100).map(|i| (0, f64::from(i % 7))).collect();
+    let mut handed = leaf_of(2, 1.0, &rows, false);
+    handed.counts = vec![100.0, 100.0];
+    assert!(!attempt(2, &handed, true));
+    assert!(attempt(2, &handed, false));
+    // Two of three classes, twelve rows cleanly apart: a gain of 1 bit is
+    // past the bound for two classes, 0.82, and short of it for three, 1.3.
+    let rows: Vec<(usize, f64)> = (0..12)
+        .map(|i| {
+            (
+                i % 2,
+                f64::from(i as u32 % 2) * 4.0 + f64::from(i as u32) / 24.0,
+            )
+        })
+        .collect();
+    let apart = leaf_of(3, 1.0, &rows, false);
+    assert!(attempt(3, &apart, true));
+}

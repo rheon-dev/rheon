@@ -5411,3 +5411,37 @@ mutation = "replace && with ||"
 line_has = "let zero_so_far = o.min == 0.0 && o.max == 0.0;"
 why = """until a feature is mixed its rows are all zeros or all nonzero, so an \
 observer with rows has both ends 0 or neither: one test says what both do"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
+function = "HoeffdingTreeClassifier::attempt_split"
+mutation = "replace > with >="
+line_has = "if v > maj {"
+why = """at `v = maj` the assignment changes nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
+function = "HoeffdingTreeClassifier::attempt_split"
+mutation = "replace > with >="
+line_has = "if v > 0.0 {"
+why = """every class then counts as seen, and the test of `seen` passes; a leaf of \
+one class is refused all the same by the test of `classes` below, or by the \
+share or the missing observers before it, and nothing is changed on the way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
+function = "HoeffdingTreeClassifier::attempt_split"
+mutation = "replace || with &&"
+line_has = "if n_obs <= 0.0 || classes < 2 {"
+why = """with one class observed every merit is exactly 0 (the parent is pure), \
+which no rule splits on, so the attempt ends the same way further down; and \
+`n_obs` is 0 only with observers of no squared weight, which rows cannot \
+leave (a weight is at least `1e-100`), where the bound is infinite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
+function = "HoeffdingTreeClassifier::mix"
+mutation = "replace && with ||"
+line_has = ".is_some_and(|o| o.min == 0.0 && o.max == 0.0);"
+why = """before a feature is mixed its rows are all zeros or all nonzero, so an \
+observer with rows has both ends 0 or neither"""
