@@ -966,3 +966,32 @@ crates/rheon-core/src/rcov.rs:1843:21: replace && with || in <impl crate::Online
 crates/rheon-core/src/rcov.rs:1842:37: replace < with > in <impl crate::OnlineModel for Rcov>::restore
 crates/rheon-core/src/rcov.rs:1881:21: replace || with && in <impl crate::OnlineModel for Rcov>::restore
 crates/rheon-core/src/rcov.rs:1881:24: delete ! in <impl crate::OnlineModel for Rcov>::restore
+crates/rheon-core/src/rcov.rs:740:26: replace == with != in RcovCfg::validate_within
+crates/rheon-core/src/rcov.rs:747:51: replace && with || in RcovCfg::validate_within
+crates/rheon-core/src/rcov.rs:747:36: replace && with || in RcovCfg::validate_within
+crates/rheon-core/src/rcov.rs:747:45: replace > with >= in RcovCfg::validate_within
+crates/rheon-core/src/rcov.rs:820:34: replace <= with > in RcovCfg::validate_within
+crates/rheon-core/src/rcov.rs:821:31: replace <= with > in RcovCfg::validate_within
+crates/rheon-core/src/rcov.rs:1165:45: replace / with % in Rcov::fused
+crates/rheon-core/src/rcov.rs:1165:45: replace / with * in Rcov::fused
+crates/rheon-core/src/rcov.rs:1165:33: replace - with / in Rcov::fused
+crates/rheon-core/src/rcov.rs:1165:29: replace * with + in Rcov::fused
+crates/rheon-core/src/rcov.rs:1167:20: replace += with -= in Rcov::fused
+crates/rheon-core/src/rcov.rs:1167:20: replace += with *= in Rcov::fused
+crates/rheon-core/src/rcov.rs:1167:25: replace * with / in Rcov::fused
+crates/rheon-core/src/rcov.rs:1437:61: replace + with - in Rcov::parzen_diag
+crates/rheon-core/src/rcov.rs:1437:61: replace + with * in Rcov::parzen_diag
+crates/rheon-core/src/rcov.rs:1437:57: replace * with / in Rcov::parzen_diag
+crates/rheon-core/src/rcov.rs:1439:25: replace * with + in Rcov::parzen_diag
+crates/rheon-core/src/rcov.rs:1439:57: replace + with - in Rcov::parzen_diag
+crates/rheon-core/src/rcov.rs:1439:57: replace + with * in Rcov::parzen_diag
+crates/rheon-core/src/rcov.rs:1440:33: replace * with / in Rcov::parzen_diag
+crates/rheon-core/src/rcov.rs:1440:29: replace * with / in Rcov::parzen_diag
+crates/rheon-core/src/rcov.rs:1442:47: replace + with - in Rcov::parzen_diag
+crates/rheon-core/src/rcov.rs:1442:47: replace + with * in Rcov::parzen_diag
+crates/rheon-core/src/rcov.rs:1442:39: replace + with - in Rcov::parzen_diag
+crates/rheon-core/src/rcov.rs:1442:43: replace * with / in Rcov::parzen_diag
+crates/rheon-core/src/rcov.rs:1493:26: replace * with + in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1493:26: replace * with / in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1505:34: replace == with != in Rcov::bandwidth
+crates/rheon-core/src/rcov.rs:1510:47: replace * with + in Rcov::bandwidth
