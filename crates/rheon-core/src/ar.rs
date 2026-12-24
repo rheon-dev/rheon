@@ -1554,8 +1554,8 @@ impl OnlineModel for Ar {
     }
 }
 
+#[cfg(test)]
+mod definite_tests;
 mod settle;
 #[cfg(test)]
 mod tests;
-#[cfg(test)]
-mod definite_tests;

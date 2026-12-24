@@ -138,7 +138,10 @@ fn a_pivot_of_exactly_the_share_is_not_definite() {
     assert_eq!(d - v * v, Ar::DEFINITE * d);
     for intercept in [true, false] {
         let a = [1.0, v, v, d];
-        assert!(!definite(&a, 2, 0, intercept, &[0.0; 2], 0.0), "{intercept}");
+        assert!(
+            !definite(&a, 2, 0, intercept, &[0.0; 2], 0.0),
+            "{intercept}"
+        );
         let a = [1.0, v, v, d * (1.0 + 1e-9)];
         assert!(definite(&a, 2, 0, intercept, &[0.0; 2], 0.0), "{intercept}");
     }
@@ -252,7 +255,11 @@ fn aicc_takes_its_least_order_with_that_orders_variances() {
         let m_ = 2 + q;
         let n = n as f64;
         let quad: f64 = (0..m_)
-            .map(|i| (0..m_).map(|j| mean[i] * inv[i * m_ + j] * mean[j]).sum::<f64>())
+            .map(|i| {
+                (0..m_)
+                    .map(|j| mean[i] * inv[i * m_ + j] * mean[j])
+                    .sum::<f64>()
+            })
             .sum();
         let close = |a: f64, b: f64| {
             assert!((a - b).abs() <= 1e-9 * b.abs(), "{a} {b}, seed {seed}");
