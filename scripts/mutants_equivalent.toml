@@ -5020,3 +5020,69 @@ mutant draws as the next centre takes no row of weight (a row goes to a new \
 centre only where strictly closer), the M-step finds a component of no mass \
 and the start is `None` either way. The extra draw moves only the later \
 starts of the same call, and every one of them ends the same way"""
+
+# Batch P: the ewcov survivors.
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "window_precision_scale"
+mutation = "replace > with >="
+line_has = "&& w_window > 0.0"
+why = """at `w_window = ±0` the mutant computes `f / ±0`, an infinity (`f > 0` \
+is tested next), which is not finite, so it keeps `s` as the guard does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "<impl pulp::WithSimd for RankOneLowerLanes<'_>>::with_simd"
+mutation = "replace > with >="
+line_has = "if n > 0 {"
+why = """at `n == 0` the lane chunks are empty, so every loop under the guard \
+runs no time"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "CoStep::settle"
+mutation = "replace CoStep::settle -> bool with true"
+line_has = """fn settle(&mut self, _c: &mut [f64], _k: usize) -> bool {
+        false"""
+why = """only `EachRow` takes the default, and only in `rank_one_resolved` on \
+an accumulator with no block rows, where the answer only forgets a merge \
+bound that is absent and not read (`set_block_rows` forgets it when blocking \
+stops, and `merge_rounding` returns `None` without blocking)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "<impl Clone for Scratch>::clone"
+mutation = "replace <impl Clone for Scratch>::clone -> Self with Default::default()"
+line_has = "Self(self.0.clone())"
+why = """`Scratch` is a working buffer, ignored by `PartialEq` and by the state \
+file, that every reader sizes and overwrites before it reads: a clone with an \
+empty buffer reads the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "<impl Clone for Scratch>::clone_from"
+mutation = "replace <impl Clone for Scratch>::clone_from with ()"
+line_has = "self.0.clone_from(&source.0);"
+why = """as above: the destination keeps its own buffer, which its reader \
+sizes and overwrites before it reads"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCov::mixing"
+mutation = "replace * with +"
+line_has = """pub(crate) fn mixing(&self, lam: f64, w: f64) -> Option<(f64, f64)> {
+        if w == 0.0 && lam * self.w_sum == 0.0 {"""
+why = """at `w = 0` and `lam·W = 0` the step's new weight is 0 and \
+`step_factors` returns `None` too, so the guard only returns early and \
+changing which rows reach it changes no answer"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCov::flush_riding"
+mutation = "replace || with &&"
+line_has = "if ui <= 0.0 || ui.is_nan() {"
+why = """a held row's weight is a product of weights and decays, finite and \
+not negative, so `ui` is never NaN and the guard only decides which loop a \
+row of weight 0 takes; both leave the sums unchanged, its terms being \
+products with 0"""

@@ -1669,3 +1669,21 @@ kind = "rounding"
 why = """both counts' `p` move by the same constant, so the difference of the two \
 BICs that `delta_bic` is compared with is the same but for the rounding of \
 `p ln n`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCov::flush_riding"
+mutation = "replace || with &&"
+line_has = "if self.pending.x.len() != n * k || self.pending.w.len() != n {"
+kind = "test-build"
+why = """the `debug_assert_eq!`s of both lengths just above panic first in any \
+test build; in a release build only a damaged state file reaches the line"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCov::flush_riding"
+mutation = "replace || with &&"
+line_has = "if w_new <= 0.0 || w_new.is_nan() {"
+kind = "test-build"
+why = """`debug_assert!(w_new > 0.0)` just above panics first in any test \
+build, and `step_factors` refuses a row that would leave no weight"""

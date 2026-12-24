@@ -409,3 +409,118 @@ fn a_history_mean_within_a_rounding_reads_as_the_blocks() {
         assert!((got - want).abs() <= 1e-9 * want, "w {w}: {got} {want}");
     }
 }
+
+/// Rows of two features: value, decay factor and weight.
+fn partial_rows() -> Vec<([f64; 2], f64, f64)> {
+    vec![
+        ([1.0, -2.0], 1.0, 2.0),
+        ([3.0, 0.5], 0.9, 1.0),
+        ([-4.0, 7.0], 0.8, 0.0),
+        ([0.25, 1.0], 0.5, 3.0),
+    ]
+}
+
+/// The mean-only step moves the means, the weights and the prior's scale as
+/// a full step does, leaving the co-moments, and counts a row of weight
+/// above 0 alone for the runs.
+#[test]
+fn a_mean_only_step_moves_all_but_the_co_moments() {
+    let mut full = EwCov::new(2);
+    let mut only = EwCov::new(2);
+    let fixed = only.c.packed().to_vec();
+    for (x, lam, w) in partial_rows() {
+        full.update(&x, lam, w);
+        only.update_mean_only(&x, lam, w);
+        assert_eq!(only.m, full.m);
+        assert_eq!(
+            (only.w_sum, only.prior_scale, only.q_sum),
+            (full.w_sum, full.prior_scale, full.q_sum)
+        );
+    }
+    assert_eq!(only.c.packed(), fixed);
+    assert_eq!(only.rows_learned, 3);
+    assert_eq!(full.rows_learned, 3);
+}
+
+/// The co-moment step is `C' = a·C + b·δδᵀ` about frozen means.
+#[test]
+fn a_co_moment_only_step_keeps_the_means() {
+    let mut c = EwCov::new(2);
+    c.update(&[1.0, -2.0], 1.0, 2.0);
+    c.update(&[3.0, 0.5], 1.0, 1.0);
+    for (x, lam, w) in partial_rows() {
+        let (before, m, w_sum) = (c.c.to_full(), c.m.clone(), c.w_sum);
+        let learned = c.rows_learned;
+        c.update_cov_only(&x, lam, w);
+        assert_eq!(c.m, m);
+        let w_new = lam * w_sum + w;
+        let (a, b) = (lam * w_sum / w_new, w / w_new);
+        assert_eq!(c.w_sum, w_new);
+        assert_eq!(c.rows_learned, learned + u64::from(w > 0.0));
+        let d = [x[0] - m[0], x[1] - m[1]];
+        let after = c.c.to_full();
+        for i in 0..2 {
+            for j in 0..2 {
+                let want = a * before[i * 2 + j] + b * d[i] * d[j];
+                let got = after[i * 2 + j];
+                assert!((got - want).abs() < 1e-12, "{i}{j}: {got} {want}");
+            }
+        }
+    }
+}
+
+/// A row of weight 0 with no weight left to age is the decay alone: the
+/// weight stays 0 and the prior's scale ages.
+#[test]
+fn a_partial_step_with_no_weight_to_age_is_the_decay() {
+    type Step = fn(&mut EwCov, &[f64], f64, f64);
+    let steps: [Step; 2] = [EwCov::update_mean_only, EwCov::update_cov_only];
+    for step in steps {
+        // No history: the decay is all there is.
+        let mut empty = EwCov::new(1);
+        step(&mut empty, &[1.0], 0.5, 0.0);
+        assert_eq!((empty.w_sum, empty.prior_scale), (0.0, 0.5));
+        // A decay that takes the whole history.
+        let mut full = EwCov::new(1);
+        full.update(&[1.0], 1.0, 3.0);
+        step(&mut full, &[2.0], 0.0, 0.0);
+        assert_eq!((full.w_sum, full.prior_scale), (0.0, 0.0));
+    }
+}
+
+/// A row of weight 0 takes no step of the means, not even one of 0, which
+/// would round the pair afresh.
+#[test]
+fn a_zero_weight_row_leaves_the_means_pair() {
+    let step: [fn(&mut EwCov); 2] = [
+        |c| c.update_mean_only(&[5.0], 1.0, 0.0),
+        |c| c.update(&[5.0], 1.0, 0.0),
+    ];
+    for f in step {
+        let mut c = EwCov::new(1);
+        c.update(&[1.0], 1.0, 1.0);
+        // A low part past half a rounding step, as a step larger than the
+        // mean leaves one.
+        c.m_lo[0] = 0.9 * f64::EPSILON;
+        let pair = (c.m.clone(), c.m_lo.clone());
+        f(&mut c);
+        assert_eq!((c.m.clone(), c.m_lo.clone()), pair);
+    }
+}
+
+/// A history all but forgotten by the row's decay leaves the mean at the row
+/// with its small share of the history's mean, `x − a·(x − m)`.
+#[test]
+fn a_forgotten_historys_mean_is_taken_from_the_row() {
+    let step: [fn(&mut EwCov, f64); 2] = [
+        |c, lam| c.update_mean_only(&[1.0], lam, 1.0),
+        |c, lam| c.update(&[1.0], lam, 1.0),
+    ];
+    for f in step {
+        let mut c = EwCov::new(1);
+        c.update(&[1e16], 1.0, 1.0);
+        f(&mut c, 1e-20);
+        // `a = 1e-20` of 1e16 is 1e-4.
+        assert!((c.m[0] - 1.0001).abs() < 1e-12, "{}", c.m[0]);
+    }
+}
