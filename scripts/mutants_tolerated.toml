@@ -1377,7 +1377,7 @@ why = """the stop is taken later, at terms under 1e-16 of 1 instead of 1e-16 of 
 file = "crates/rheon-core/src/dist_fit/gamma.rs"
 function = "gamma_positive_bin_gl"
 mutation = "replace + with -"
-line_has = "let u = mid + sign * half * node;"
+line_has = "for &(node, wt) in &GL8 {\n            for sign in [-1.0, 1.0] {\n                let u = mid + sign * half * node;"
 columns = [29]
 kind = "rounding"
 why = """sign runs over -1 and 1, so the same nodes and weights are summed in another order; over 30,000 bins the three results move by at most 2.7e-15 of their size"""
@@ -1391,3 +1391,21 @@ mutation = "replace + with *"
 line_has = "let zm = zb.min(a + 1.0);"
 kind = "below-error"
 why = """the split between the series and the quadrature moves from a + 1 to a. Over 400 bins with a in [0.02, 1e3] and zb past a + 1, g_lna agrees to 2e-15 for a <= 1, 1.2e-12 for a <= 10 and 7e-9 for a <= 30; past that the two part by up to 8.8e-3 where the quadrature itself is off by as much or more (0.22 at a = 763, zb = 5211, where the true g_lna is 0), and each is the closer in some (57 and 79 of the 136 that differ by more than 1e-12)"""
+
+# dist_fit's two-parameter fit (batch X).
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/fit2.rs"
+function = "chol2_solve"
+mutation = "replace >= with <"
+line_has = "let x = if m00 >= m11 {"
+kind = "rounding"
+why = """pivots on the smaller diagonal: either order solves a positive definite 2x2 to within 2.5 kappa u (100,000 random systems against exact rationals, diagonals 1e-8 to 1e8, scales 2^-664 to 2^500); the two differ only in the last bits"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/fit2.rs"
+function = "Fit2::learn"
+mutation = "replace > with >="
+line_has = "if v > val {"
+kind = "tie"
+why = """accepts a step that leaves the objective where it was to the bit; over 756 rows of the five families the fits then differ by at most 4e-7, and wherever the code's own fit is within 1e-12 of the maximum so is this one"""

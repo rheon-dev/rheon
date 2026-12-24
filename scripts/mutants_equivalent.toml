@@ -5718,3 +5718,47 @@ mutation = "replace > with >="
 line_has = "if !(var_x > 0.0 && mean_x > 0.0) {"
 columns = [36]
 why = """x is at least 0 and the weights above 0, so a variance above 0 gives a mean above 0"""
+
+# dist_fit's two-parameter fit (batch X).
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/fit2.rs"
+function = "chol2_solve"
+mutation = "replace > with >="
+line_has = "if !(m00 > 0.0 && m11 > 0.0 && m00.is_finite()"
+why = """a diagonal of 0 let through leaves a Schur complement of 0 or less, or NaN, which the next check refuses"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/fit2.rs"
+function = "chol2_solve"
+mutation = "replace > with >="
+line_has = "if !(schur > 0.0 && schur.is_finite()) {"
+why = """a Schur complement of 0 divides into an infinity or a NaN, which the finite check at the end refuses"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/fit2.rs"
+function = "chol2_solve"
+mutation = "replace > with >="
+line_has = "if !(m00 > 0.0 && m00.is_finite()) {"
+why = """b / 0 is infinite or NaN, which the finite check below refuses"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/fit2.rs"
+function = "chol2_solve"
+mutation = "replace > with >="
+line_has = "if !(m11 > 0.0 && m11.is_finite()) {"
+why = """b / 0 is infinite or NaN, which the finite check below refuses"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/fit2.rs"
+function = "<impl Likelihood<2, 3> for Likelihood2<'_, F>>::shape_box"
+mutation = "replace <impl Likelihood<2, 3> for Likelihood2<'_, F>>::shape_box -> (Theta2, Theta2) with (Default::default(), Default::default())"
+line_has = "self.0.param_box(None)"
+why = """never called: only the trait's own param_box reads it, and Likelihood2 overrides that"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/fit2.rs"
+function = "<impl Likelihood<2, 3> for Likelihood2<'_, F>>::guess"
+mutation = "replace <impl Likelihood<2, 3> for Likelihood2<'_, F>>::guess -> Option<Theta2> with Some(Default::default())"
+line_has = "fn guess(&self, _loc: f64, _sd: f64) -> Option<Theta2> {\n        None"
+why = """never called: only the trait's own initial_guess calls it, and Likelihood2 overrides that"""
