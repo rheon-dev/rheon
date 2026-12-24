@@ -3,7 +3,6 @@
 //! saved state has, and a state reads back to itself.
 
 use super::*;
-use crate::OnlineModel;
 use crate::hmm::options::{HmmCfgExtras, HmmExtras};
 
 fn cfg() -> HmmCfg {

@@ -261,3 +261,94 @@ fn the_m_step_is_the_joint_ridge_regression() {
         }
     }
 }
+
+/// A regression of `k` regimes over an intercept and one feature, learning
+/// where `learn`.
+fn regression(k: usize, learn: bool) -> crate::hmm::HmmCfg {
+    use crate::{Decay, HmmCovariance, SeedRule};
+    crate::hmm::HmmCfg {
+        n_features: 1,
+        k,
+        decay: Decay::Halflife(f64::INFINITY),
+        covariance: HmmCovariance::Full,
+        precision_prior: 1e-6,
+        min_weight: 0.0,
+        learn,
+        transition_prior: 1.0,
+        transition: None,
+        means: None,
+        covs: None,
+        warm_rows: 6,
+        seed_rule: SeedRule::First,
+        seed: 0,
+        tvtp: None,
+        prior_rows: None,
+        warm_clock: None,
+        extras: Some(Box::new(crate::hmm::HmmCfgExtras {
+            switching: Some(Box::new(SwitchingCfg {
+                intercept: true,
+                order: 0,
+                switching: vec![true; 2],
+                switching_variance: true,
+                coefs: (!learn).then(|| vec![0.5; k * 2]),
+                variances: (!learn).then(|| vec![1.0; k]),
+            })),
+            ..Default::default()
+        })),
+    }
+}
+
+#[test]
+fn the_prior_variance_weighs_as_prior_rows_rows_and_1_by_default() {
+    let mut c = regression(2, true);
+    assert_eq!(Hmm::new(c.clone()).unwrap().sw_p0(), 1.0);
+    c.prior_rows = Some(3.0);
+    assert_eq!(Hmm::new(c).unwrap().sw_p0(), 3.0);
+}
+
+#[test]
+fn a_model_with_a_target_shows_its_regressions_settings() {
+    let m = Hmm::new(regression(2, true)).unwrap();
+    assert_eq!(m.switching_cfg().map(|c| c.switching.len()), Some(2));
+    let mut plain = regression(2, true);
+    plain.extras = None;
+    assert!(Hmm::new(plain).unwrap().switching_cfg().is_none());
+}
+
+/// A model that learns no transitions, fixed or given by an exogenous
+/// column, holds no statistics for them, and so restores.
+#[test]
+fn a_regression_that_learns_no_transitions_restores() {
+    use crate::{ModelState, OnlineModel, State};
+    let restores = |c: crate::hmm::HmmCfg| {
+        let m = Hmm::new(c).unwrap();
+        Hmm::restore(&State::new(ModelState::Hmm(Box::new(m)))).map(|_| ())
+    };
+    restores(regression(2, false)).unwrap();
+    let mut t = regression(2, true);
+    t.tvtp = Some((vec![0.0; 4], vec![0.0; 4]));
+    restores(t).unwrap();
+}
+
+#[test]
+fn the_expected_statistics_mix_each_previous_regimes_block_by_its_chance() {
+    let (k, d) = (3, 2);
+    let c = regression(k, true);
+    let mut sw = *Hmm::switching_state(&c).unwrap();
+    let d_all = sw.rho_e.len() / (k * k);
+    assert!(d_all >= d);
+    for (i, v) in sw.rho_e.iter_mut().enumerate() {
+        *v = 1.0 + i as f64;
+    }
+    let p = [0.5, 0.3, 0.2];
+    let lam = 0.5;
+    let mut got = vec![9.0; 1];
+    Hmm::sw_expected(&sw, &p, k, lam, &mut got);
+    assert_eq!(got.len(), k * d_all);
+    for (at, g) in got.iter().enumerate() {
+        let want: f64 = (0..k)
+            .map(|kk| p[kk] * (lam * sw.rho_e[kk * k * d_all + at]))
+            .sum();
+        assert!((g - want).abs() < 1e-12 * want, "{at}: {g} {want}");
+    }
+}
