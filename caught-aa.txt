@@ -403,3 +403,33 @@ crates/rheon-core/src/ftrl.rs:1403:37: replace / with % in <impl pulp::WithSimd 
 crates/rheon-core/src/ftrl.rs:1403:37: replace / with * in <impl pulp::WithSimd for FtrlWeightsForgetsLanes<'_>>::with_simd
 crates/rheon-core/src/ftrl.rs:1613:67: replace + with - in <impl OnlineModel for Ftrl>::step_row_into
 crates/rheon-core/src/ftrl.rs:1615:43: replace * with + in <impl OnlineModel for Ftrl>::step_row_into
+crates/rheon-core/src/ftrl.rs:681:37: replace && with || in Ftrl::teach
+crates/rheon-core/src/ftrl.rs:681:51: replace / with % in Ftrl::teach
+crates/rheon-core/src/ftrl.rs:681:51: replace / with * in Ftrl::teach
+crates/rheon-core/src/ftrl.rs:681:65: replace + with * in Ftrl::teach
+crates/rheon-core/src/ftrl.rs:733:32: replace * with / in Ftrl::teach
+crates/rheon-core/src/ftrl.rs:734:24: replace * with / in Ftrl::teach
+crates/rheon-core/src/ftrl.rs:734:45: replace * with / in Ftrl::teach
+crates/rheon-core/src/ftrl.rs:734:54: replace * with / in Ftrl::teach
+crates/rheon-core/src/ftrl.rs:736:40: replace * with + in Ftrl::teach
+crates/rheon-core/src/ftrl.rs:739:29: replace * with + in Ftrl::teach
+crates/rheon-core/src/ftrl.rs:739:29: replace * with / in Ftrl::teach
+crates/rheon-core/src/ftrl.rs:739:39: replace + with * in Ftrl::teach
+crates/rheon-core/src/ftrl.rs:742:51: replace / with % in Ftrl::teach
+crates/rheon-core/src/ftrl.rs:742:51: replace / with * in Ftrl::teach
+crates/rheon-core/src/ftrl.rs:811:22: replace - with / in Ftrl::teach
+crates/rheon-core/src/ftrl.rs:875:22: replace - with / in Ftrl::teach
+crates/rheon-core/src/ftrl.rs:1305:17: replace ftrl_max_abs_n::<impl pulp::WithSimd for MaxLanes<'_>>::with_simd -> Self::Output with Default::default()
+crates/rheon-core/src/ftrl.rs:1402:33: replace > with >= in <impl pulp::WithSimd for FtrlWeightsForgetsLanes<'_>>::with_simd
+crates/rheon-core/src/ftrl.rs:1441:9: replace <impl OnlineModel for Ftrl>::min_weight_kish -> bool with false
+crates/rheon-core/src/ftrl.rs:1441:9: replace <impl OnlineModel for Ftrl>::min_weight_kish -> bool with true
+crates/rheon-core/src/ftrl.rs:1445:9: replace <impl OnlineModel for Ftrl>::set_min_weight_kish with ()
+crates/rheon-core/src/ftrl.rs:1449:9: replace <impl OnlineModel for Ftrl>::target_kish_into -> bool with false
+crates/rheon-core/src/ftrl.rs:1449:9: replace <impl OnlineModel for Ftrl>::target_kish_into -> bool with true
+crates/rheon-core/src/ftrl.rs:1517:24: replace == with != in <impl OnlineModel for Ftrl>::step_row_into
+crates/rheon-core/src/ftrl.rs:1597:46: replace > with >= in <impl OnlineModel for Ftrl>::step_row_into
+crates/rheon-core/src/ftrl.rs:1614:42: replace > with >= in <impl OnlineModel for Ftrl>::step_row_into
+crates/rheon-core/src/ftrl.rs:1814:25: replace && with || in <impl OnlineModel for Ftrl>::restore
+crates/rheon-core/src/ftrl.rs:1815:25: replace && with || in <impl OnlineModel for Ftrl>::restore
+crates/rheon-core/src/ftrl.rs:1816:25: replace && with || in <impl OnlineModel for Ftrl>::restore
+crates/rheon-core/src/ftrl.rs:1818:61: replace && with || in <impl OnlineModel for Ftrl>::restore

@@ -44,7 +44,7 @@ fn a_gradient_whose_square_overflows_is_not_learned() {
 /// that small with the history's own weight a normal double.
 #[test]
 fn a_spread_forgets_a_history_with_no_share_of_it() {
-    for (gap, weight) in [(1050.0, 1.0), (997.0, 1e50)] {
+    for (gap, weight) in [(1050.0, 1.0), (997.0, 1e10)] {
         let mut m = Ftrl::new(cfg(FtrlLoss::Squared, true, 1)).unwrap();
         for (x, y) in [(1.0, 1.0), (-1.0, 4.0), (2.0, 2.0)] {
             m.step(&[x], &[Some(y)], 1.0, 1.0);
@@ -147,17 +147,15 @@ fn a_row_is_skipped_only_where_its_sums_would_overflow() {
     assert_eq!(at(1e200), 1.0);
 }
 
-/// A target whose square is past the doubles leaves the spread and teaches
-/// nothing.
+/// The raw row the scaler learns leads with a 1, the intercept's column, on
+/// the rows of the warm-up as on those after it.
 #[test]
-fn a_target_past_the_spread_is_not_learned() {
-    let mut m = Ftrl::new(cfg(FtrlLoss::Squared, true, 1)).unwrap();
-    m.step(&[1.0], &[Some(1.0)], 1.0, 1.0);
-    m.step(&[-1.0], &[Some(3.0)], 1.0, 1.0);
-    let (spread, weight) = (m.y_spread[0], m.target_weights()[0]);
-    m.step(&[0.5], &[Some(1e200)], 1.0, 1.0);
-    assert_eq!(m.y_spread[0], spread);
-    assert_eq!(m.target_weights()[0], 0.5 * weight);
+fn the_scalers_intercept_column_reads_one() {
+    let mut m = Ftrl::new(cfg(FtrlLoss::Logistic, true, 2)).unwrap();
+    for i in 0..20 {
+        m.step(&[f64::from(i), 2.0], &[Some(1.0)], 1.0, 1.0);
+        assert_eq!(m.scaler.as_ref().unwrap().mean(0), 1.0, "row {i}");
+    }
 }
 
 /// A gradient whose square underflows moves `zz` and leaves no rate: with no

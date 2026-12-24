@@ -5989,3 +5989,130 @@ mutation = "replace && with ||"
 line_has = "if !(s > 0.0 && s.is_finite()) {"
 why = """`wls` asks for this solve only where a row of positive weight was counted, so \
 `s` is above 0 here, and finite since each weight is at most 1e100: both forms let it through"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ftrl.rs"
+function = "Ftrl::target_scale"
+mutation = "replace > with >="
+line_has = "let sy = if vy > 0.0 && vy.is_finite() {"
+why = """`vy` is a variance that `teach` and `restore` keep finite and not below 0, and sqrt(0) is 0 either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ftrl.rs"
+function = "Ftrl::target_scale"
+mutation = "replace && with ||"
+line_has = "let sy = if vy > 0.0 && vy.is_finite() {"
+why = """`vy` is a variance that `teach` and `restore` keep finite and not below 0, and sqrt(0) is 0 either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ftrl.rs"
+function = "Ftrl::coefficients"
+mutation = "replace && with ||"
+line_has = "if self.cfg.fit_intercept && !row.is_empty() {"
+why = """a row has a coefficient or more, and without an intercept `target_scale`'s mean is 0: the mutant adds 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ftrl.rs"
+function = "Ftrl::coefficient_row_into"
+mutation = "replace && with ||"
+line_has = "if self.cfg.fit_intercept && !dst.is_empty() {"
+why = """a row has a coefficient or more, and without an intercept `target_scale`'s mean is 0: the mutant adds 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ftrl.rs"
+function = "Ftrl::coefficient_row_into"
+mutation = "replace < with >"
+line_has = "if j >= self.cfg.n_targets || width != dst.len() || k < width {"
+columns = [63]
+why = """`width` is `k`, or the scaler's width, which `new` and `restore` hold at `k`: neither side is ever true"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ftrl.rs"
+function = "Ftrl::ensure_buffers"
+mutation = "replace && with ||"
+line_has = "if self.scaler.is_some() && self.rawbuf.len() != k {"
+why = """`rawbuf` is scratch, read only beside a scaler and written before it is read: the mutant allocates it where it is not read, or anew where it is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ftrl.rs"
+function = "Ftrl::teach"
+mutation = "replace > with >="
+line_has = "if w_prev_raw > 0.0 && w_prev_raw / (w_prev_raw + weight) >= f64::MIN_POSITIVE {"
+why = """at a history weight of 0 its share is 0, below the smallest normal double, so the second test refuses it too"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ftrl.rs"
+function = "Ftrl::teach"
+mutation = "replace * with +"
+line_has = "(err.abs() * zw_max,"
+why = """the first of the pair is only asked whether it is finite, and `|err| <= 1` under logistic loss: the sum is finite exactly where the product is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ftrl.rs"
+function = "Ftrl::teach"
+mutation = "replace > with >="
+line_has = "if k > off {"
+why = """`k` is `off` plus the features, one or more (`check_dims`): both hold"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ftrl.rs"
+function = "Ftrl::teach"
+mutation = "replace >= with <"
+line_has = "if k - off >= 8"
+why = """only which kernel runs, vectorized or one element at a time: each does every operation in the same order, to the same bits"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ftrl.rs"
+function = "Ftrl::teach"
+mutation = "replace - with +"
+line_has = "if k - off >= 8"
+why = """only which kernel runs, vectorized or one element at a time: each does every operation in the same order, to the same bits"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ftrl.rs"
+function = "Ftrl::teach"
+mutation = "replace >= with <"
+line_has = "if k >= 8"
+why = """only which kernel runs, vectorized or one element at a time: each does every operation in the same order, to the same bits"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ftrl.rs"
+function = "ftrl_max_abs_n"
+mutation = "replace >= with <"
+line_has = "if zbuf.len() >= 8 && zbuf.len() == n.len() {"
+why = """picks the vector maximum or the fold, equal on the finite values both are given"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ftrl.rs"
+function = "<impl pulp::WithSimd for FtrlWeightsForgetsLanes<'_>>::with_simd"
+mutation = "replace < with <="
+line_has = "let sgn = if z < 0.0 { -1.0 } else { 1.0 };"
+why = """the line runs only where `|z| > l1 >= 0`, so `z` is not 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ftrl.rs"
+function = "<impl OnlineModel for Ftrl>::step_row_into"
+mutation = "replace - with +"
+line_has = "let n_slopes = k - off;"
+why = """only which kernel runs, vectorized or one element at a time: each does every operation in the same order, to the same bits (`n_slopes` picks nothing else)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ftrl.rs"
+function = "<impl OnlineModel for Ftrl>::step_row_into"
+mutation = "replace >= with <"
+line_has = "if n_slopes >= 8 {"
+why = """only which kernel runs, vectorized or one element at a time: each does every operation in the same order, to the same bits"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ftrl.rs"
+function = "<impl OnlineModel for Ftrl>::step_row_into"
+mutation = "replace < with <="
+line_has = "let sgn = if z < 0.0 { -1.0 } else { 1.0 };"
+why = """the line runs only where `|z| > l1 >= 0`, so `z` is not 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ftrl.rs"
+function = "<impl OnlineModel for Ftrl>::step_row_into"
+mutation = "replace > with >="
+line_has = "if taught && weight > 0.0 {"
+why = """`teach` returns false at a weight of 0 or below, so where `taught` the weight is above 0"""

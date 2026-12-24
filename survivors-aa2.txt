@@ -28,27 +28,6 @@ crates/rheon-core/src/exact.rs:401:41: replace - with + in Expansion::floor_div
 crates/rheon-core/src/exact.rs:408:15: replace -= with += in Expansion::floor_div
 crates/rheon-core/src/exact.rs:90:9: replace <impl TryFrom<Vec<f64>> for Expansion>::try_from -> Result<Self, String> with Ok(Default::default())
 crates/rheon-core/src/exact.rs:96:9: replace <impl From<Expansion> for Vec<f64>>::from -> Self with Default::default()
-crates/rheon-core/src/ftrl.rs:1296:19: replace >= with < in ftrl_max_abs_n
-crates/rheon-core/src/ftrl.rs:1305:17: replace ftrl_max_abs_n::<impl pulp::WithSimd for MaxLanes<'_>>::with_simd -> Self::Output with Default::default()
-crates/rheon-core/src/ftrl.rs:1400:32: replace < with <= in <impl pulp::WithSimd for FtrlWeightsForgetsLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1402:33: replace > with >= in <impl pulp::WithSimd for FtrlWeightsForgetsLanes<'_>>::with_simd
-crates/rheon-core/src/ftrl.rs:1441:9: replace <impl OnlineModel for Ftrl>::min_weight_kish -> bool with false
-crates/rheon-core/src/ftrl.rs:1441:9: replace <impl OnlineModel for Ftrl>::min_weight_kish -> bool with true
-crates/rheon-core/src/ftrl.rs:1445:9: replace <impl OnlineModel for Ftrl>::set_min_weight_kish with ()
-crates/rheon-core/src/ftrl.rs:1449:9: replace <impl OnlineModel for Ftrl>::target_kish_into -> bool with false
-crates/rheon-core/src/ftrl.rs:1449:9: replace <impl OnlineModel for Ftrl>::target_kish_into -> bool with true
-crates/rheon-core/src/ftrl.rs:1517:24: replace == with != in <impl OnlineModel for Ftrl>::step_row_into
-crates/rheon-core/src/ftrl.rs:1564:34: replace - with + in <impl OnlineModel for Ftrl>::step_row_into
-crates/rheon-core/src/ftrl.rs:1568:33: replace >= with < in <impl OnlineModel for Ftrl>::step_row_into
-crates/rheon-core/src/ftrl.rs:1595:48: replace < with <= in <impl OnlineModel for Ftrl>::step_row_into
-crates/rheon-core/src/ftrl.rs:1597:46: replace > with >= in <impl OnlineModel for Ftrl>::step_row_into
-crates/rheon-core/src/ftrl.rs:1612:44: replace < with <= in <impl OnlineModel for Ftrl>::step_row_into
-crates/rheon-core/src/ftrl.rs:1614:42: replace > with >= in <impl OnlineModel for Ftrl>::step_row_into
-crates/rheon-core/src/ftrl.rs:1655:33: replace > with >= in <impl OnlineModel for Ftrl>::step_row_into
-crates/rheon-core/src/ftrl.rs:1814:25: replace && with || in <impl OnlineModel for Ftrl>::restore
-crates/rheon-core/src/ftrl.rs:1815:25: replace && with || in <impl OnlineModel for Ftrl>::restore
-crates/rheon-core/src/ftrl.rs:1816:25: replace && with || in <impl OnlineModel for Ftrl>::restore
-crates/rheon-core/src/ftrl.rs:1818:61: replace && with || in <impl OnlineModel for Ftrl>::restore
 crates/rheon-core/src/gaps.rs:1360:24: replace == with != in Acc::window_weight
 crates/rheon-core/src/gaps.rs:1360:9: replace Acc::window_weight -> Option<f64> with None
 crates/rheon-core/src/gaps.rs:1360:9: replace Acc::window_weight -> Option<f64> with Some(-1.0)

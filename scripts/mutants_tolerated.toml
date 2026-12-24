@@ -1719,3 +1719,76 @@ line_has = "let replayed = replay <= crate::refit_rule::REPLAY_CUT || plateau;"
 kind = "test-build"
 why = """the line under `cfg(not(test))`: a test build compiles its twin just \
 above, which a test's flag can force, and whose own `||`s the tests catch"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ftrl.rs"
+function = "Ftrl::teach"
+mutation = "replace * with +"
+line_has = "let zw_max = z_max * weight;"
+kind = "input-bound"
+why = """`z + w` for `z w`, read only to ask whether a square of it is finite: the two part only where the product `z w` overflows its square, a feature past the input bound of 1e100"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ftrl.rs"
+function = "Ftrl::teach"
+mutation = "replace * with +"
+line_has = "fisher_var * zw_max * zw_max)"
+columns = [45, 54]
+kind = "input-bound"
+why = """read only to ask whether the sum is finite: the two part only where the product `z w` overflows its square, a feature past the input bound of 1e100"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ftrl.rs"
+function = "Ftrl::teach"
+mutation = "replace && with ||"
+line_has = "if !(new_my.is_finite() && new_vy.is_finite()) {"
+kind = "input-bound"
+why = """a mean or variance that is not finite needs a target past the input bound of 1e100, which is missing before it gets here"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ftrl.rs"
+function = "Ftrl::teach"
+mutation = "replace - with /"
+line_has = """
+                    apply_owed,
+                    zbuf: &zbuf[off..],
+                    coef: &coef[off..],
+                    n: &mut n_j[off..],
+                    zz: &mut zz_j[off..],
+                    prox: &mut prox_j[off..],
+                };
+                #[cfg(target_arch = "x86_64")]
+                if k - off >= 8
+                    && let Some(simd) = crate::sgd::x86_v3()
+                {
+                    pulp::Simd::vectorize(simd, lanes);
+                    return true;
+                }
+                #[cfg(target_arch = "aarch64")]
+                if k - off >= 8"""
+kind = "test-build"
+why = """an aarch64 line, which this x86-64 test build does not compile; there the reference test runs without an intercept, where `k / 0` panics"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ftrl.rs"
+function = "Ftrl::teach"
+mutation = "replace - with /"
+line_has = """
+                    forgets,
+                    zbuf: &zbuf[off..],
+                    coef: &coef[off..],
+                    n: &mut n_j[off..],
+                    zz: &mut zz_j[off..],
+                    prox: &mut prox_j[off..],
+                };
+                #[cfg(target_arch = "x86_64")]
+                if k - off >= 8
+                    && let Some(simd) = crate::sgd::x86_v3()
+                {
+                    pulp::Simd::vectorize(simd, lanes);
+                    return true;
+                }
+                #[cfg(target_arch = "aarch64")]
+                if k - off >= 8"""
+kind = "test-build"
+why = """an aarch64 line, which this x86-64 test build does not compile; there the reference test runs without an intercept, where `k / 0` panics"""
