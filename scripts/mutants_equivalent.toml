@@ -4787,3 +4787,12 @@ function = "<impl OnlineModel for Multinomial>::step_row_into"
 mutation = "replace > with >="
 line_has = "scale_pre = if held > 0.0"
 why = """the two part only at `held == 0`, where the next operand, `held + weight != weight`, is `weight != weight`: false for the finite weight above 0 of a row that teaches, so both take `unit_old`"""
+
+# The breaks' reads under a horizon (survivors batch h).
+[[equivalent]]
+file = "crates/rheon-core/src/breaks/read.rs"
+function = "t_as_normal_kept"
+mutation = "replace < with <="
+line_has = "if x < 0.0 { -z } else { z }"
+why = """`x == 0.0` returns at the top of the function, so `x < 0.0` and `x <= 0.0` \
+agree wherever the line runs"""
