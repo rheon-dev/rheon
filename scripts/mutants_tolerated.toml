@@ -1362,3 +1362,22 @@ kind = "rounding"
 why = """`tot` divides both sides of `vr0 <= vr1` alike, so the branch taken \
 differs only where the two weighted variances are within a rounding of each \
 other (or both underflow, with weights and spreads past 1e200 apart)"""
+
+# dist_fit's gamma (batch X).
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "left_bin_series"
+mutation = "replace * with /"
+line_has = "if term <= 1e-16 * s0 {"
+kind = "below-error"
+why = """the stop is taken later, at terms under 1e-16 of 1 instead of 1e-16 of the sum: over 200,000 (a, z) with a in [0.02, 1e4] and z <= a + 1, ln s0 moves by at most 9e-16 and d_a by at most 5.4e-15"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "gamma_positive_bin_gl"
+mutation = "replace + with -"
+line_has = "let u = mid + sign * half * node;"
+columns = [29]
+kind = "rounding"
+why = """sign runs over -1 and 1, so the same nodes and weights are summed in another order; over 30,000 bins the three results move by at most 2.7e-15 of their size"""

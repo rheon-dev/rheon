@@ -588,4 +588,6 @@ mod tests {
 }
 
 #[cfg(test)]
+mod sweep_a_density_tests;
+#[cfg(test)]
 mod sweep_a_special_tests;
