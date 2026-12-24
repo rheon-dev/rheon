@@ -1534,6 +1534,54 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **`window_budget` counts what a row adds to the snapshots already held.**
+  Under `label_clock` a row whose label comes late joins the snapshots after
+  it. Where one of its targets is null and another is not, a snapshot whose
+  targets shared a Gram takes a second, and the budget went on counting the
+  old size, though a load counts the ring afresh. So under `{"refuse": ...}`
+  a bank could save a state that it then refused to load, and under
+  `{"thin": ...}` a loaded bank thinned at once and its predictions parted
+  from those of the bank that saved it.
+  - The growth is counted on the row that brings it. Every state a bank saves
+    under its budget loads under it, and goes on to the bit.
+  - A chunk is refused before any of it is learned, on the row whose growth
+    would pass the budget, and names the same row however the rows are cut
+    into chunks. Such growth used to be found, if at all, with part of the
+    chunk learned, and the bank then refused every later call. So was a first
+    chunk without decay (`half_life=inf`) within a few bytes of the budget.
+  - Under `embargo` or `label_clock`, a chunk that fits is no longer refused:
+    the check beforehand left out that scoring a waiting row already drops
+    the snapshots that have left the window. A refusal on a row released from
+    its wait names the row that released it, where it named none that exists.
+  - A thinning budget is reached some rows sooner than before where late rows
+    grow the snapshots, so the fit from there on is read from other
+    snapshots. Nothing else moves, and no saved byte.
+
+  Moves: `ewridge.*`, `lasso.*` under a `window_budget` that thins, with
+  `label_clock` and targets null on different rows.
+
+- **A wild target no longer throws a tree's linear leaf by its square.** The
+  perceptron leaf (`leaf_model="perceptron"` with `leaf_standardize`, the
+  default) took each row's step in the target's spread before the row and
+  read it in the spread after. One target `1e6` off sent
+  `hoeffding_tree_regressor`'s predictions to `1e9`, and `1e9` off to `1e15`.
+  The same step overshot on ordinary rows while a leaf was a few rows old.
+  - The step is cut, on a row where it would carry the prediction past the
+    row's own target, to the one that reaches it. The error a wild target
+    leaves is in proportion to it: under `1e6` for one `1e6` off. The leaf
+    still learns such a target; it is not a robust fit.
+  - Every other row takes the step it took, to the bit. On clean streams
+    (three features, noise 0.5 on a signal of spread 2.3) more than half of
+    2,000 leaves never move, and nine in ten are within 0.09 of the
+    target's spread at row 30, 0.02 at row 100 and 6e-4 at row 300, and all
+    are within 1e-13 by row 2,000. In the five models the median error over a
+    stream's first 300 rows is the old one's or up to 6% less.
+  - Nothing saved changes. A state saved by 2.2.0 or earlier loads and goes
+    on under the new step from the fit it holds.
+
+  Moves: `hoeffding_tree_regressor.*`, `hat_regressor.*`, `amrules.*`,
+  `arf_regressor.*`, `online_bagging_regressor.*`.
+
 - **A bounded or fixed-sum fit is called solved only where it is**:
   `ewridge` under `coef_min`, `coef_max` or `coef_sum`, and
   `rheon.gram.solve` with the same. The solver took a coefficient for one on
