@@ -28,3 +28,8 @@ tolerated (scripts/mutants_tolerated.toml):
 ### shard 1/16 (81 mutants, shards 2 and 3 of 32): done. 74 caught, 4 equivalent, 3 tolerated.
 equivalent (b_minus_a): 218:34 > with >= ; 220:24 > with >= ; 220:30 && with || ; 230:31 < with <=
 tolerated (b_minus_a): 204:39 < with <= ; 230:18 < with <= ; 233:27 < with <=
+
+### shard 2/16 (81 mutants): done. 75 caught, 2 equivalent, 1 tolerated, 3 settled.
+settled: 242:58 + with - ; 242:80 + with - and + with * (the cloglog's sinh series)
+equivalent (b_minus_a, cloglog): 255:28 > with >= ; 255:34 && with ||
+tolerated: 244:37 <= with >

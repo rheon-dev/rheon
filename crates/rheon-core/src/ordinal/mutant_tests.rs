@@ -28,7 +28,8 @@ fn density(link: OrdinalLink, u: f64) -> (f64, f64, f64) {
         OrdinalLink::Cloglog => {
             let e = u.exp();
             let f = (u - e).exp();
-            (f, (1.0 - e) * f, (1.0 - 3.0 * e + e * e) * f)
+            // `1 - e^u` by `expm1`, to its digits near 0.
+            (f, -u.exp_m1() * f, (1.0 - 3.0 * e + e * e) * f)
         }
     }
 }
@@ -1104,5 +1105,29 @@ fn a_logit_class_far_in_a_tail_scores_one() {
             1e-12,
             &format!("({lo}, {hi}]"),
         );
+    }
+}
+
+/// A narrow class about the mode: its `B − A` is small against `A` and `B`,
+/// and holds its own digits, not only theirs (under the cloglog from the
+/// series of `sinh`, to its third term at a gap near 0.1).
+#[test]
+fn a_narrow_class_about_the_mode_keeps_the_digits_of_its_score() {
+    for link in LINKS {
+        for mid in [-0.03, 0.0, 0.01, 0.5, -1.5] {
+            for d in [0.02, 0.0999] {
+                let (lo, hi) = (mid - 0.5 * d, mid + 0.5 * d);
+                let theta = [lo, hi];
+                let mut cats = Cats::default();
+                cats.eval(link, &theta, 0.0);
+                let want = class(link, lo, hi).bma;
+                near(
+                    fit::b_minus_a(link, &theta, 0.0, &cats, 1),
+                    want,
+                    1e-13 * want.abs() + 1e-17,
+                    &format!("{link:?} mid {mid} d {d}"),
+                );
+            }
+        }
     }
 }

@@ -1290,3 +1290,13 @@ line_has = "if em * h < 1.0 {"
 kind = "tie"
 why = """the two part only at `e^mid d/2 == 1` to the bit, between the quadrature and \
 `b − a`, each at its digits there"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "b_minus_a"
+mutation = "replace <= with >"
+line_has = "let num = if dp <= 0.0 {"
+kind = "rounding"
+why = """the two forms, `e^lo (e^dp − 1)` and `−e^hi (e^−dp − 1)`, are one number, \
+`hi = lo + dp`, and `|dp|` is under 3 here: they differ under 1e-13 of the value \
+(`a_narrow_class_about_the_mode_keeps_the_digits_of_its_score` holds either)"""
