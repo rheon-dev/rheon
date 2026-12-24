@@ -62,12 +62,6 @@ crates/rheon-core/src/knn/classifier.rs:268:35: replace == with != in <impl Onli
 crates/rheon-core/src/knn/classifier.rs:275:9: replace <impl OnlineModel for KnnClassifier>::row_writes_weights -> bool with false
 crates/rheon-core/src/knn/classifier.rs:279:9: replace <impl OnlineModel for KnnClassifier>::target_n_eff_into -> bool with true
 crates/rheon-core/src/knn/classifier.rs:279:9: replace <impl OnlineModel for KnnClassifier>::target_n_eff_into -> bool with false
-crates/rheon-core/src/knn/classifier.rs:284:9: replace <impl OnlineModel for KnnClassifier>::state -> State with Default::default()
-crates/rheon-core/src/knn/classifier.rs:288:9: replace <impl OnlineModel for KnnClassifier>::restore -> Result<Self, StateError> with Ok(Default::default())
-crates/rheon-core/src/knn/classifier.rs:295:21: replace || with && in <impl OnlineModel for KnnClassifier>::restore
-crates/rheon-core/src/knn/classifier.rs:294:20: delete ! in <impl OnlineModel for KnnClassifier>::restore
-crates/rheon-core/src/knn/classifier.rs:295:24: delete ! in <impl OnlineModel for KnnClassifier>::restore
-crates/rheon-core/src/knn/classifier.rs:298:45: replace || with && in <impl OnlineModel for KnnClassifier>::restore
 crates/rheon-core/src/knn/classifier.rs:298:78: replace && with || in <impl OnlineModel for KnnClassifier>::restore
 crates/rheon-core/src/knn/classifier.rs:298:58: replace && with || in <impl OnlineModel for KnnClassifier>::restore
 crates/rheon-core/src/knn/classifier.rs:298:51: replace >= with < in <impl OnlineModel for KnnClassifier>::restore

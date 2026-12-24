@@ -72,3 +72,7 @@ crates/rheon-core/src/knn/classifier.rs:139:45: replace + with * in KnnClassifie
 crates/rheon-core/src/knn/classifier.rs:169:9: replace KnnClassifier::read_ahead with ()
 crates/rheon-core/src/knn/classifier.rs:187:9: replace <impl OnlineModel for KnnClassifier>::step_row_into with ()
 crates/rheon-core/src/knn/classifier.rs:206:9: replace <impl OnlineModel for KnnClassifier>::predict -> Step with Default::default()
+crates/rheon-core/src/knn/classifier.rs:295:21: replace || with && in <impl OnlineModel for KnnClassifier>::restore
+crates/rheon-core/src/knn/classifier.rs:294:20: delete ! in <impl OnlineModel for KnnClassifier>::restore
+crates/rheon-core/src/knn/classifier.rs:295:24: delete ! in <impl OnlineModel for KnnClassifier>::restore
+crates/rheon-core/src/knn/classifier.rs:298:45: replace || with && in <impl OnlineModel for KnnClassifier>::restore

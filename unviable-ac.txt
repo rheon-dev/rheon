@@ -2,3 +2,5 @@ crates/rheon-core/src/knn.rs:271:13: replace && with || in KnnCfg::validate
 crates/rheon-core/src/knn.rs:280:13: replace && with || in KnnCfg::validate
 crates/rheon-core/src/knn/classifier.rs:81:9: replace KnnClassifier::last_stamp -> Option<crate::Stamp> with Some(Default::default())
 crates/rheon-core/src/knn/classifier.rs:264:9: replace <impl OnlineModel for KnnClassifier>::state_clock_span -> Option<crate::ClockSpanBound> with Some(Default::default())
+crates/rheon-core/src/knn/classifier.rs:284:9: replace <impl OnlineModel for KnnClassifier>::state -> State with Default::default()
+crates/rheon-core/src/knn/classifier.rs:288:9: replace <impl OnlineModel for KnnClassifier>::restore -> Result<Self, StateError> with Ok(Default::default())
