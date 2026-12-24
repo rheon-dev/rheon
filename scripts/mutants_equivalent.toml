@@ -4871,3 +4871,66 @@ function = "Kalman::apply_discount_eigen"
 mutation = "replace > with >="
 line_has = "let f_lim = if row_max > 0.0 {"
 why = """at `row_max = 0` the other branch gives `1e280 / 0 = inf`, and its `min(1e140)` is the same 1e140"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace > with >="
+line_has = "&& f2 > 0.0"
+why = """`f` is 2 to a finite or infinite power above 0, so `f2` is above 0 and `>` and `>=` agree"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace > with >="
+line_has = "if row_sum > inf_norm {"
+why = """at a tie the branch assigns the value `inf_norm` already holds"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace && with ||"
+line_has = "} else if w.f_vec.iter().all(|&f| f.is_finite() && f > 0.0) {"
+why = """every `f` is above 0, so `||` admits only an infinite one more, whose row sum is then infinite or NaN and passes no finite cap; the cap is infinite only while the noise is unsized, when no slot is active"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace > with >="
+line_has = "} else if w.f_vec.iter().all(|&f| f.is_finite() && f > 0.0) {"
+why = """every `f` is 2 to a power above 0, so `> 0` and `>= 0` agree"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace || with &&"
+line_has = "if w.evd_a.nrows() != r_f || w.evd_a.ncols() != r_f {"
+why = """`evd_a` is only ever built square, `r_f` by `r_f`, so its two comparisons are equal"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace > with >="
+line_has = "let f_lim = if diag_max > 0.0 {"
+why = """at `diag_max = 0` the other branch gives `sqrt(1e280 / 0) = inf`, and its `min(1e70)` is the same 1e70"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace + with *"
+line_has = "for q_i in (p_i + 1)..r {"
+why = """`p_i * 1` adds only the diagonal to the averaging loop, and `0.5 (a + a)` is `a` exactly"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_legacy_elapsed"
+mutation = "delete !"
+line_has = "if !uniform && let Some(s) = self.smoother.as_deref_mut() {"
+why = """the only caller loads a state, whose smoother has no per-row scratch yet, and `mark_nonuniform` writes only that scratch: nothing either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_legacy_elapsed"
+mutation = "replace > with >="
+line_has = "if !elapsed.iter().any(|&e| e > 0.0) || self.cfg.validate().is_err() {"
+why = """with every span 0 the mutant goes on to the loop, which skips each, after building scratch the next step builds again"""
