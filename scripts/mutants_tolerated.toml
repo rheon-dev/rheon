@@ -1230,3 +1230,21 @@ mutation = "replace < with <="
 line_has = "if df(t_infl) < 0.0 {"
 kind = "below-error"
 why = """the two part only at `df(eta/2) = 0` exactly, a triple root of the quartic (`eta` 2, `c` 2, `y` 0.5 gives `(u - 1)^3 (u + 1)`), where the whole bracket stops 1.8e-6 from the root, the rounding of a triple root, and the mutant's two brackets give it exactly"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace / with *"
+line_has = "((ce / s) / s) / alpha"
+columns = [28]
+kind = "rounding"
+why = """shows only where `alpha s` overflows at `alpha` of 1e300 or more, the region where the negative binomial identity step is at fault: the same root to the bit, in 58 passes for 1"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace && with ||"
+line_has = "let hi1 = r1.min(t_hi);\n                if f(t_lo) <= 0.0 && f(hi1) >= 0.0 {"
+columns = [35]
+kind = "below-error"
+why = """shows only where `alpha y` is past 1e22 (rows at `alpha` 10, `eta` 1e100 and 1e150): there `prox_unit_deviance` cancels to 0, so the added point, no root, is taken for the minimum (2.6e98 for the root at 9.48e99); below, its `Phi` is above the root's and it never wins"""

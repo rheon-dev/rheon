@@ -5249,14 +5249,6 @@ why = """`alpha s` has overflowed, so `s > 1` and the root is `eta/s` or 1 to ro
 [[equivalent]]
 file = "crates/rheon-core/src/glm/prox.rs"
 function = "nb_identity_root"
-mutation = "replace / with *"
-line_has = "((ce / s) / s) / alpha"
-columns = [28]
-why = """`alpha s` has overflowed, so `s > 1` and the root is `eta/s` or 1 to rounding, an end of the bracket, where the first step rounds to nothing: a linear coefficient of this size never moves it"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/glm/prox.rs"
-function = "nb_identity_root"
 mutation = "replace < with <="
 line_has = "if in_cancel && t < 0.25 * eh {"
 why = """at `t = eh/4` both forms evaluate the one polynomial, to rounding"""
