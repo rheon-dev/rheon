@@ -88,3 +88,70 @@ fn the_slides_expansion_centre_is_firths_under_the_whole_prior_curvature() {
         assert!((got[e] + got[2 + e]).abs() < 1e-12, "centred: {got:?}");
     }
 }
+
+/// The factor of `G + P` is kept from row to row: a step of the recursion
+/// writes into the matrix the row before factored, allocating none. A new
+/// matrix is made while the old one is alive, so it could not sit where the
+/// old one did.
+#[test]
+fn a_row_of_the_recursion_factors_into_the_matrix_it_holds() {
+    let mut m = Multinomial::new(MultinomialCfg {
+        n_features: 1,
+        n_classes: 3,
+        ..MultinomialCfg::default()
+    })
+    .unwrap();
+    let row = |i: usize| (((i * 7 % 11) as f64) / 3.0 - 1.5, (i * 5 % 3) as f64);
+    // Past the try at 32 learned rows and short of the one at 64, which
+    // installs a batch fit in place of a step.
+    for i in 0..34 {
+        let (x, y) = row(i);
+        m.step(&[x], &[Some(y)], 1.0, 1.0);
+    }
+    assert!(m.start.installed && m.work.read_ok);
+    let held = m.work.ld.as_ref().as_ptr();
+    for i in 34..60 {
+        let (x, y) = row(i);
+        m.step(&[x], &[Some(y)], 1.0, 1.0);
+        assert!(m.work.read_ok);
+        assert_eq!(m.work.ld.as_ref().as_ptr(), held, "row {i}");
+    }
+}
+
+/// Every pivot of the dense factor is held to `1e-12` of its own diagonal,
+/// at any scale: a column as far from the one before as `1 - c^2 = 1e-13`
+/// is refused on a diagonal of `1e8`, and one at `1 - c^2 = 1/2` is taken on
+/// a diagonal of `1e-8`.
+#[test]
+fn the_dense_factors_pivot_floor_is_a_share_of_the_pivots_own_diagonal() {
+    let mut work = crate::solve::CholWork::default();
+    let mut factors = |d: f64, gap: f64| {
+        let c = (1.0 - gap).sqrt();
+        let mut ld = faer::Mat::from_fn(2, 2, |i, j| if i == j { d } else { d * c });
+        fit::factor_dense_in_place(&mut ld, &mut Vec::new(), &mut work)
+    };
+    assert!(!factors(1e8, 1e-13), "a pivot under the floor at a large scale");
+    assert!(factors(1e-8, 0.5), "a sound pivot at a small scale");
+}
+
+/// The columns a triangular solve of order `f` takes at once: as many as
+/// keep the recursion's products `(f/2) strip (f/2)` within 4096, one at
+/// least and never more than there are; past order 128, all of them, `faer`'s
+/// blocked product taking over.
+#[test]
+fn a_solves_strip_is_the_widest_inside_the_small_product() {
+    for f in 1..=200usize {
+        for ncols in 1..=40usize {
+            let half = f.div_ceil(2);
+            let want = if f > 128 {
+                ncols
+            } else {
+                (1..=ncols)
+                    .rev()
+                    .find(|s| half * half * s <= 4096)
+                    .unwrap_or(1)
+            };
+            assert_eq!(fit::tri_strip(f, ncols), want, "f {f}, {ncols} columns");
+        }
+    }
+}

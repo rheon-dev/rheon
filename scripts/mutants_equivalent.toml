@@ -4806,3 +4806,53 @@ why = """an early exit only: a diagonal `d` let through is at most 0 or `+inf`, 
 values the two part at; `+inf` fails the check of the largest diagonal below, and a column \
 with `d <= 0` has no positive pivot (a pivot is `d` less squares), so the Cholesky or the \
 check of its factor's diagonal returns the same `false`; the factor is read only on `true`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial/fit.rs"
+function = "factor_dense"
+mutation = "replace || with &&"
+line_has = "if ld.nrows() != f || ld.ncols() != f {"
+why = """`ld` is square always: empty from `Mat::new`, or `f × f` from this line or from \
+`firth_freeze`'s own `zeros(f, f)`; so both dimensions differ from `f` or neither does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial/fit.rs"
+function = "factor_dense_in_place"
+mutation = "replace > with >="
+line_has = "if !(d > 0.0 && d.is_finite()) {"
+why = """an early exit only: the two part at a diagonal of exactly 0, which has no positive \
+pivot, so the Cholesky or the check of its factor's diagonal returns the same `false`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial/fit.rs"
+function = "factor_dense_in_place"
+mutation = "replace > with >="
+line_has = "if !(top > 0.0 && top.is_finite()) {"
+why = """every diagonal that reaches `top` passed the check above, finite and above 0, and \
+`f >= 1` (`C >= 2`, a coefficient a class), so `top` is finite and above 0 wherever the \
+line runs"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial/fit.rs"
+function = "factor_dense_in_place"
+mutation = "replace && with ||"
+line_has = "if !(top > 0.0 && top.is_finite()) {"
+why = """as above: `top > 0` and `top.is_finite()` are both true wherever the line runs, so \
+`&&` and `||` agree"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial/fit.rs"
+function = "factor_dense_in_place"
+mutation = "replace > with >="
+line_has = "if !(li > 0.0 && li.is_finite() && s > 0.0 && s >= PIVOT_FLOOR * d) {"
+columns = [17]
+why = """the first `>`: `li == 0` makes `s == 0`, which `s > 0.0` on the same line refuses"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial/fit.rs"
+function = "factor_dense_in_place"
+mutation = "replace > with >="
+line_has = "if !(li > 0.0 && li.is_finite() && s > 0.0 && s >= PIVOT_FLOOR * d) {"
+columns = [46]
+why = """the second `>`: at `s == 0` the next operand, `s >= PIVOT_FLOOR * d`, is false for \
+a diagonal `d` above 0, which every one here is"""
