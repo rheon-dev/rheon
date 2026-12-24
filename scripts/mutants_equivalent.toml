@@ -5568,3 +5568,30 @@ function = "pair_corr"
 mutation = "replace > with >="
 line_has = "if p.is_normal() && p > 0.0 {"
 why = """they differ only at `p == 0`, and a normal `p` is never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tree_drift.rs"
+function = "parted"
+mutation = "replace > with >="
+line_has = "d > 0.0 && d * d >= half * (1.0 / ne + 1.0 / nl)"
+why = """at `d == 0` the square is not at or above the bound, which is above 0: \
+`half = ln(1 / delta) / 2` with `delta` below 1, over sizes a stream cannot \
+make large enough to underflow it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tree_drift.rs"
+function = "AltRace::add"
+mutation = "replace > with >="
+line_has = "if lead > 0.0 {"
+why = """the branch is reached only where `lead * lead >= eps2`, and `eps2` is \
+above 0 (`ln(2 t (t + 1) / alpha)` is, with `alpha` below 1), so `lead` is \
+not 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tree_drift.rs"
+function = "AltRace::leads"
+mutation = "replace > with >="
+line_has = "self.w > 0.0 && self.wins > 0.5 * self.w"
+columns = [16]
+why = """`>=` differs only at `w == 0`, where the wins, never above the weight \
+(`is_valid`), are 0 and not above half of it"""

@@ -434,3 +434,58 @@ fn a_restored_watch_and_its_counters_are_read_whole() {
         assert!(!c.is_zero(), "count {i}");
     }
 }
+
+/// The alternate leads while it is right on more than half the discordant
+/// weight: not on none, nor on a tie. A row whose sums pass a double's range
+/// changes nothing.
+#[test]
+fn the_alternate_leads_on_more_than_half_the_discordant_weight() {
+    let race = |w, wins| AltRace {
+        w,
+        w2: w,
+        wins,
+        looks: w,
+    };
+    for (w, wins, leads) in [
+        (0.0, 0.0, false),
+        (2.0, 0.0, false),
+        (2.0, 1.0, false),
+        (2.0, 1.5, true),
+        (2.0, 2.0, true),
+        (8.0, 4.0, false),
+        (8.0, 5.0, true),
+    ] {
+        assert_eq!(race(w, wins).leads(), leads, "{wins} of {w}");
+    }
+    let mut r = race(4.0, 3.0);
+    assert_eq!(r.add(true, 1.0, f64::INFINITY, 0.05), Verdict::Wait);
+    assert_eq!(r, race(4.0, 3.0));
+}
+
+/// A race read from a state is valid where its sums are finite and at least
+/// 0, the wins within the weight, and the weight above 0 exactly where its
+/// square and the count of looks are.
+#[test]
+fn a_restored_race_is_read_whole() {
+    let race = |w, w2, wins, looks| AltRace { w, w2, wins, looks };
+    for good in [
+        race(0.0, 0.0, 0.0, 0.0),
+        race(2.0, 4.0, 2.0, 1.0),
+        race(2.0, 4.0, 0.0, 1.0),
+    ] {
+        assert!(good.is_valid(), "{good:?}");
+    }
+    for bad in [
+        race(f64::INFINITY, 4.0, 1.0, 1.0),
+        race(2.0, f64::NAN, 1.0, 1.0),
+        race(2.0, 4.0, -1.0, 1.0),
+        race(2.0, 4.0, 1.0, f64::INFINITY),
+        race(2.0, 4.0, 3.0, 1.0),
+        race(2.0, 0.0, 1.0, 1.0),
+        race(0.0, 4.0, 0.0, 0.0),
+        race(2.0, 4.0, 1.0, 0.0),
+        race(0.0, 0.0, 0.0, 1.0),
+    ] {
+        assert!(!bad.is_valid(), "{bad:?}");
+    }
+}

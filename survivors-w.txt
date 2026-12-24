@@ -45,7 +45,6 @@ crates/rheon-core/src/window/flat.rs:1104:9: replace Ring<S>::nth_entry -> Optio
 crates/rheon-core/src/window/flat.rs:1104:14: replace == with != in Ring<S>::nth_entry
 crates/rheon-core/src/window/flat.rs:1108:20: replace - with + in Ring<S>::nth_entry
 crates/rheon-core/src/window/flat.rs:1108:20: replace - with / in Ring<S>::nth_entry
-crates/rheon-core/src/tree_drift.rs:236:7: replace > with >= in parted
 crates/rheon-core/src/tree_drift.rs:246:60: replace && with || in ErrorRise::add
 crates/rheon-core/src/tree_drift.rs:246:35: replace && with || in ErrorRise::add
 crates/rheon-core/src/tree_drift.rs:259:34: replace >= with < in ErrorRise::add
@@ -57,13 +56,11 @@ crates/rheon-core/src/tree_drift.rs:279:13: replace && with || in ErrorRise::is_
 crates/rheon-core/src/tree_drift.rs:297:9: replace DriftCounts::is_zero -> bool with true
 crates/rheon-core/src/tree_drift.rs:297:9: replace DriftCounts::is_zero -> bool with false
 crates/rheon-core/src/tree_drift.rs:328:29: replace && with || in AltRace::add
-crates/rheon-core/src/tree_drift.rs:345:21: replace > with >= in AltRace::add
 crates/rheon-core/src/tree_drift.rs:360:9: replace AltRace::leads -> bool with true
 crates/rheon-core/src/tree_drift.rs:360:9: replace AltRace::leads -> bool with false
 crates/rheon-core/src/tree_drift.rs:360:22: replace && with || in AltRace::leads
 crates/rheon-core/src/tree_drift.rs:360:16: replace > with == in AltRace::leads
 crates/rheon-core/src/tree_drift.rs:360:16: replace > with < in AltRace::leads
-crates/rheon-core/src/tree_drift.rs:360:16: replace > with >= in AltRace::leads
 crates/rheon-core/src/tree_drift.rs:360:35: replace > with == in AltRace::leads
 crates/rheon-core/src/tree_drift.rs:360:35: replace > with < in AltRace::leads
 crates/rheon-core/src/tree_drift.rs:360:35: replace > with >= in AltRace::leads
