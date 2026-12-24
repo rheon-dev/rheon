@@ -1,0 +1,299 @@
+crates/rheon-core/src/ewridge.rs:5172:48: replace && with || in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5760:83: replace && with || in <impl OnlineModel for EwRidge>::hold_row_age
+crates/rheon-core/src/ewridge.rs:5760:70: replace && with || in <impl OnlineModel for EwRidge>::hold_row_age
+crates/rheon-core/src/ewridge.rs:5760:77: replace > with >= in <impl OnlineModel for EwRidge>::hold_row_age
+crates/rheon-core/src/ewridge.rs:5760:90: replace < with <= in <impl OnlineModel for EwRidge>::hold_row_age
+crates/rheon-core/src/ewridge.rs:649:37: replace || with && in EwRidgeCfg::validate
+crates/rheon-core/src/ewridge.rs:649:33: replace > with < in EwRidgeCfg::validate
+crates/rheon-core/src/ewridge.rs:984:53: replace || with && in StepPrior::has_any
+crates/rheon-core/src/ewridge.rs:996:29: replace && with || in StepPrior::set
+crates/rheon-core/src/ewridge.rs:1027:9: replace StepPrior::clear with ()
+crates/rheon-core/src/ewridge.rs:1126:14: replace <= with > in RidgeMoments::absorb
+crates/rheon-core/src/ewridge.rs:1139:30: replace + with - in RidgeMoments::absorb
+crates/rheon-core/src/ewridge.rs:1139:30: replace + with * in RidgeMoments::absorb
+crates/rheon-core/src/ewridge.rs:1140:48: replace / with % in RidgeMoments::absorb
+crates/rheon-core/src/ewridge.rs:1635:56: replace || with && in EwRidge::capped
+crates/rheon-core/src/ewridge.rs:1654:27: replace && with || in EwRidge::own_first_solve
+crates/rheon-core/src/ewridge.rs:1654:21: replace > with >= in EwRidge::own_first_solve
+crates/rheon-core/src/ewridge.rs:1665:48: replace > with >= in EwRidge::own_first_solve
+crates/rheon-core/src/ewridge.rs:1671:25: replace * with + in EwRidge::own_first_solve
+crates/rheon-core/src/ewridge.rs:1671:25: replace * with / in EwRidge::own_first_solve
+crates/rheon-core/src/ewridge.rs:1814:9: replace EwRidge::evidence_alpha -> Option<Vec<f64>> with Some(vec![])
+crates/rheon-core/src/ewridge.rs:1814:9: replace EwRidge::evidence_alpha -> Option<Vec<f64>> with Some(vec![0.0])
+crates/rheon-core/src/ewridge.rs:1814:9: replace EwRidge::evidence_alpha -> Option<Vec<f64>> with Some(vec![1.0])
+crates/rheon-core/src/ewridge.rs:1814:9: replace EwRidge::evidence_alpha -> Option<Vec<f64>> with Some(vec![-1.0])
+crates/rheon-core/src/ewridge.rs:1815:40: replace * with + in EwRidge::evidence_alpha
+crates/rheon-core/src/ewridge.rs:1815:40: replace * with / in EwRidge::evidence_alpha
+crates/rheon-core/src/ewridge.rs:1831:9: replace EwRidge::evidence_lambda -> Option<Vec<f64>> with Some(vec![])
+crates/rheon-core/src/ewridge.rs:1831:9: replace EwRidge::evidence_lambda -> Option<Vec<f64>> with Some(vec![0.0])
+crates/rheon-core/src/ewridge.rs:1831:9: replace EwRidge::evidence_lambda -> Option<Vec<f64>> with Some(vec![1.0])
+crates/rheon-core/src/ewridge.rs:1831:9: replace EwRidge::evidence_lambda -> Option<Vec<f64>> with Some(vec![-1.0])
+crates/rheon-core/src/ewridge.rs:1832:40: replace * with + in EwRidge::evidence_lambda
+crates/rheon-core/src/ewridge.rs:1832:40: replace * with / in EwRidge::evidence_lambda
+crates/rheon-core/src/ewridge.rs:2140:37: replace * with + in EwRidge::solve_in
+crates/rheon-core/src/ewridge.rs:2439:84: replace > with >= in EwRidge::solve_in
+crates/rheon-core/src/ewridge.rs:2867:49: replace == with != in EwRidge::solve_prior_combo_into
+crates/rheon-core/src/ewridge.rs:2879:37: replace + with * in EwRidge::solve_prior_combo_into
+crates/rheon-core/src/ewridge.rs:2887:25: replace && with || in EwRidge::solve_prior_combo_into
+crates/rheon-core/src/ewridge.rs:2886:25: replace && with || in EwRidge::solve_prior_combo_into
+crates/rheon-core/src/ewridge.rs:2887:39: replace || with && in EwRidge::solve_prior_combo_into
+crates/rheon-core/src/ewridge.rs:2887:29: delete ! in EwRidge::solve_prior_combo_into
+crates/rheon-core/src/ewridge.rs:2887:42: delete ! in EwRidge::solve_prior_combo_into
+crates/rheon-core/src/ewridge.rs:2913:24: replace > with >= in EwRidge::solve_prior_combo_into
+crates/rheon-core/src/ewridge.rs:3114:22: replace > with == in EwRidge::run_solve
+crates/rheon-core/src/ewridge.rs:3114:22: replace > with < in EwRidge::run_solve
+crates/rheon-core/src/ewridge.rs:3114:22: replace > with >= in EwRidge::run_solve
+crates/rheon-core/src/ewridge.rs:3509:43: replace * with / in EwRidge::solve_centred
+crates/rheon-core/src/ewridge.rs:3650:65: replace && with || in EwRidge::fit_has_shape
+crates/rheon-core/src/ewridge.rs:3650:72: replace > with >= in EwRidge::fit_has_shape
+crates/rheon-core/src/ewridge.rs:3797:23: delete ! in EwRidge::centre_coords_into
+crates/rheon-core/src/ewridge.rs:3797:56: replace && with || in EwRidge::centre_coords_into
+crates/rheon-core/src/ewridge.rs:3797:59: delete ! in EwRidge::centre_coords_into
+crates/rheon-core/src/ewridge.rs:4096:60: replace / with % in EwRidge::absorb_late_row
+crates/rheon-core/src/ewridge.rs:4163:54: replace * with +
+crates/rheon-core/src/ewridge.rs:4163:54: replace * with /
+crates/rheon-core/src/ewridge.rs:4171:5: replace quad_for -> &mut QuadWork with Box::leak(Box::new(Default::default()))
+crates/rheon-core/src/ewridge.rs:4171:67: replace == with != in quad_for
+crates/rheon-core/src/ewridge.rs:4174:28: replace >= with < in quad_for
+crates/rheon-core/src/ewridge.rs:4249:9: replace Parts::reclaim with ()
+crates/rheon-core/src/ewridge.rs:4260:13: replace Parts::reclaim::put with ()
+crates/rheon-core/src/ewridge.rs:4260:32: replace >= with < in Parts::reclaim::put
+crates/rheon-core/src/ewridge.rs:4284:29: replace > with >= in Parts::release
+crates/rheon-core/src/ewridge.rs:4289:29: replace > with == in Parts::release
+crates/rheon-core/src/ewridge.rs:4289:29: replace > with < in Parts::release
+crates/rheon-core/src/ewridge.rs:4289:29: replace > with >= in Parts::release
+crates/rheon-core/src/ewridge.rs:4606:9: delete match arm [] in fill_nan
+crates/rheon-core/src/ewridge.rs:4607:9: delete match arm [a] in fill_nan
+crates/rheon-core/src/ewridge.rs:4608:9: delete match arm [a, b] in fill_nan
+crates/rheon-core/src/ewridge.rs:4609:9: delete match arm [a, b, c] in fill_nan
+crates/rheon-core/src/ewridge.rs:4610:9: delete match arm [a, b, c, d] in fill_nan
+crates/rheon-core/src/ewridge.rs:4783:32: replace && with || in EwRidge::predict_evidence_extra
+crates/rheon-core/src/ewridge.rs:5103:17: replace && with || in <impl OnlineModel for EwRidge>::error_inflation_gate_into
+crates/rheon-core/src/ewridge.rs:5145:29: replace * with / in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5155:51: replace || with && in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5155:66: replace && with || in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5155:60: replace > with >= in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5166:34: replace * with / in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5167:37: replace * with / in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5175:25: replace && with || in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5180:52: replace + with - in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5180:52: replace + with * in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5180:47: replace * with / in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5193:34: replace && with || in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5193:28: replace > with >= in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5199:39: replace + with - in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5199:39: replace + with * in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5199:34: replace * with / in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5227:34: replace * with / in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5232:41: replace * with / in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5244:75: replace * with / in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5249:73: replace / with % in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5249:73: replace / with * in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5249:82: replace * with + in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5249:82: replace * with / in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5262:53: replace / with % in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5262:53: replace / with * in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5262:43: replace * with + in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5262:43: replace * with / in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5262:74: replace * with + in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5262:74: replace * with / in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5262:62: replace * with + in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5262:62: replace * with / in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5270:40: replace += with -= in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5270:40: replace += with *= in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5270:58: replace * with + in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5270:58: replace * with / in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5270:46: replace * with + in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5270:46: replace * with / in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5273:65: replace / with % in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5273:65: replace / with * in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5273:55: replace - with + in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5273:55: replace - with / in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5279:34: replace * with + in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5279:34: replace * with / in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5281:64: replace / with % in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5281:64: replace / with * in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5281:58: replace + with - in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5281:58: replace + with * in <impl OnlineModel for EwRidge>::row_gram_leverage_into
+crates/rheon-core/src/ewridge.rs:5321:31: replace || with && in <impl OnlineModel for EwRidge>::coef_variance
+crates/rheon-core/src/ewridge.rs:5321:36: replace <= with > in <impl OnlineModel for EwRidge>::coef_variance
+crates/rheon-core/src/ewridge.rs:5325:39: replace + with - in <impl OnlineModel for EwRidge>::coef_variance
+crates/rheon-core/src/ewridge.rs:5325:39: replace + with * in <impl OnlineModel for EwRidge>::coef_variance
+crates/rheon-core/src/ewridge.rs:5325:34: replace * with + in <impl OnlineModel for EwRidge>::coef_variance
+crates/rheon-core/src/ewridge.rs:5325:34: replace * with / in <impl OnlineModel for EwRidge>::coef_variance
+crates/rheon-core/src/ewridge.rs:5342:53: replace + with - in <impl OnlineModel for EwRidge>::coef_variance
+crates/rheon-core/src/ewridge.rs:5413:9: replace <impl OnlineModel for EwRidge>::support_coef_into -> bool with true
+crates/rheon-core/src/ewridge.rs:5413:9: replace <impl OnlineModel for EwRidge>::support_coef_into -> bool with false
+crates/rheon-core/src/ewridge.rs:5418:37: replace != with == in <impl OnlineModel for EwRidge>::support_coef_into
+crates/rheon-core/src/ewridge.rs:5418:42: replace * with + in <impl OnlineModel for EwRidge>::support_coef_into
+crates/rheon-core/src/ewridge.rs:5418:42: replace * with / in <impl OnlineModel for EwRidge>::support_coef_into
+crates/rheon-core/src/ewridge.rs:5421:33: replace * with + in <impl OnlineModel for EwRidge>::support_coef_into
+crates/rheon-core/src/ewridge.rs:5421:33: replace * with / in <impl OnlineModel for EwRidge>::support_coef_into
+crates/rheon-core/src/ewridge.rs:5422:23: replace * with + in <impl OnlineModel for EwRidge>::support_coef_into
+crates/rheon-core/src/ewridge.rs:5422:23: replace * with / in <impl OnlineModel for EwRidge>::support_coef_into
+crates/rheon-core/src/ewridge.rs:5794:9: replace <impl OnlineModel for EwRidge>::predict_settled_into with ()
+crates/rheon-core/src/ewridge.rs:5843:55: replace && with || in <impl OnlineModel for EwRidge>::restore_owned
+crates/rheon-core/src/ewridge/identify.rs:63:42: replace || with && in EwRidge::fold_row_gate
+crates/rheon-core/src/ewridge/identify.rs:63:45: delete ! in EwRidge::fold_row_gate
+crates/rheon-core/src/ewridge/identify.rs:72:21: replace && with || in EwRidge::fold_row_gate
+crates/rheon-core/src/ewridge/identify.rs:71:23: replace < with > in EwRidge::fold_row_gate
+crates/rheon-core/src/ewridge/identify.rs:94:42: replace || with && in EwRidge::adopt_identification
+crates/rheon-core/src/ewridge/identify.rs:97:41: replace && with || in EwRidge::adopt_identification
+crates/rheon-core/src/ewridge/inflation.rs:37:17: replace && with || in EwRidge::gate_unless_moot
+crates/rheon-core/src/ewridge/inflation.rs:66:44: replace && with || in EwRidge::inflation_unless_moot
+crates/rheon-core/src/ewridge/inflation.rs:68:33: replace && with || in EwRidge::inflation_unless_moot
+crates/rheon-core/src/ewridge/inflation.rs:70:36: replace + with - in EwRidge::inflation_unless_moot
+crates/rheon-core/src/ewridge/inflation.rs:70:36: replace + with * in EwRidge::inflation_unless_moot
+crates/rheon-core/src/ewridge/inflation.rs:78:45: replace == with != in EwRidge::inflation_unless_moot
+crates/rheon-core/src/ewridge/prior.rs:727:31: replace * with + in EwRidge::solve_origin_unstd_prior
+crates/rheon-core/src/ewridge/prior.rs:727:31: replace * with / in EwRidge::solve_origin_unstd_prior
+crates/rheon-core/src/ewridge/prior.rs:1072:69: replace + with - in EwRidge::solve_bounded_with_prior
+crates/rheon-core/src/ewridge/prior.rs:1072:69: replace + with * in EwRidge::solve_bounded_with_prior
+crates/rheon-core/src/ewridge/prior.rs:1072:36: replace * with + in EwRidge::solve_bounded_with_prior
+crates/rheon-core/src/ewridge/prior.rs:1487:58: replace && with || in EwRidge::prior_gram_read
+crates/rheon-core/src/ewridge/prior.rs:1487:43: replace && with || in EwRidge::prior_gram_read
+crates/rheon-core/src/ewridge/prior.rs:1487:24: replace && with || in EwRidge::prior_gram_read
+crates/rheon-core/src/ewridge/prior.rs:1487:18: replace > with >= in EwRidge::prior_gram_read
+crates/rheon-core/src/ewridge/prior.rs:1487:52: replace > with >= in EwRidge::prior_gram_read
+crates/rheon-core/src/ewridge/prior.rs:1497:28: replace || with && in EwRidge::prior_gram_read
+crates/rheon-core/src/ewridge/prior.rs:1625:28: replace == with != in EwRidge::prior_cold_read
+crates/rheon-core/src/ewridge/prior.rs:1625:39: replace / with % in EwRidge::prior_cold_read
+crates/rheon-core/src/ewridge/prior.rs:1625:39: replace / with * in EwRidge::prior_cold_read
+crates/rheon-core/src/ewridge/prior.rs:1629:24: replace == with != in EwRidge::prior_cold_read
+crates/rheon-core/src/ewridge/prior.rs:1630:33: replace / with % in EwRidge::prior_cold_read
+crates/rheon-core/src/ewridge/prior.rs:1630:33: replace / with * in EwRidge::prior_cold_read
+crates/rheon-core/src/ewridge/prior.rs:1631:33: replace / with % in EwRidge::prior_cold_read
+crates/rheon-core/src/ewridge/prior.rs:1631:33: replace / with * in EwRidge::prior_cold_read
+crates/rheon-core/src/ewridge/prior.rs:1648:54: replace / with % in EwRidge::prior_cold_read
+crates/rheon-core/src/ewridge/prior.rs:1648:54: replace / with * in EwRidge::prior_cold_read
+crates/rheon-core/src/ewridge/prior.rs:1648:36: replace * with + in EwRidge::prior_cold_read
+crates/rheon-core/src/ewridge/prior.rs:1648:36: replace * with / in EwRidge::prior_cold_read
+crates/rheon-core/src/ewridge/prior.rs:1655:21: replace + with - in EwRidge::prior_cold_read
+crates/rheon-core/src/ewridge/prior.rs:1655:21: replace + with * in EwRidge::prior_cold_read
+crates/rheon-core/src/ewridge/prior.rs:1655:17: replace * with + in EwRidge::prior_cold_read
+crates/rheon-core/src/ewridge/prior.rs:1655:17: replace * with / in EwRidge::prior_cold_read
+crates/rheon-core/src/ewridge/prior.rs:1662:50: replace * with + in EwRidge::prior_cold_read
+crates/rheon-core/src/ewridge/prior.rs:1662:50: replace * with / in EwRidge::prior_cold_read
+crates/rheon-core/src/ewridge/settle.rs:251:44: replace + with - in EwRidge::prior_share_moved
+crates/rheon-core/src/ewridge/settle.rs:252:23: replace - with + in EwRidge::prior_share_moved
+crates/rheon-core/src/ewridge/settle.rs:252:23: replace - with / in EwRidge::prior_share_moved
+crates/rheon-core/src/ewridge/settle.rs:254:22: replace > with >= in EwRidge::prior_share_moved
+crates/rheon-core/src/ewridge/settle.rs:720:9: replace EwRidge::predict_at with ()
+crates/rheon-core/src/ewridge/settle.rs:728:9: replace EwRidge::emptied -> bool with true
+crates/rheon-core/src/ewridge/settle.rs:728:9: replace EwRidge::emptied -> bool with false
+crates/rheon-core/src/ewridge/settle.rs:798:5: replace same_copy with ()
+crates/rheon-core/src/ewridge/settle.rs:806:65: replace == with != in same_copy
+crates/rheon-core/src/ewridge/sum_unit.rs:88:41: replace && with || in EwRidge::prior_unit
+crates/rheon-core/src/ewridge/sum_unit.rs:88:24: replace && with || in EwRidge::prior_unit
+crates/rheon-core/src/ewridge/sum_unit.rs:88:18: replace > with >= in EwRidge::prior_unit
+crates/rheon-core/src/ewridge/sum_unit.rs:88:46: replace > with >= in EwRidge::prior_unit
+crates/rheon-core/src/ewridge/unread.rs:207:22: replace < with <= in EwRidge::solve_is_unread
+crates/rheon-core/src/ewridge/unread.rs:207:60: replace * with / in EwRidge::solve_is_unread
+crates/rheon-core/src/ewridge/unread.rs:207:67: replace - with + in EwRidge::solve_is_unread
+crates/rheon-core/src/ewridge/warmup.rs:69:53: replace * with / in EwRidge::kish_floor_met
+crates/rheon-core/src/ewridge/warmup.rs:69:60: replace - with + in EwRidge::kish_floor_met
+crates/rheon-core/src/ewridge/warmup.rs:76:9: replace EwRidge::target_kish_acc -> Option<f64> with None
+crates/rheon-core/src/ewridge/warmup.rs:76:9: replace EwRidge::target_kish_acc -> Option<f64> with Some(0.0)
+crates/rheon-core/src/ewridge/warmup.rs:76:9: replace EwRidge::target_kish_acc -> Option<f64> with Some(1.0)
+crates/rheon-core/src/expectile.rs:870:33: replace || with && in Refit::age_weights
+crates/rheon-core/src/expectile.rs:879:50: replace * with + in Refit::age_weights
+crates/rheon-core/src/expectile.rs:879:50: replace * with / in Refit::age_weights
+crates/rheon-core/src/expectile.rs:893:26: replace && with || in Refit::scaled_weight
+crates/rheon-core/src/expectile.rs:898:32: replace *= with += in Refit::scaled_weight
+crates/rheon-core/src/expectile.rs:898:32: replace *= with /= in Refit::scaled_weight
+crates/rheon-core/src/expectile.rs:2088:9: replace Expectile::refit_give_up with ()
+crates/rheon-core/src/expectile.rs:2642:48: replace * with + in Expectile::slide
+crates/rheon-core/src/expectile.rs:2642:48: replace * with / in Expectile::slide
+crates/rheon-core/src/expectile.rs:2984:67: delete ! in Expectile::step_row
+crates/rheon-core/src/expectile.rs:2985:43: replace + with - in Expectile::step_row
+crates/rheon-core/src/expectile.rs:2985:43: replace + with * in Expectile::step_row
+crates/rheon-core/src/expectile.rs:3002:39: replace + with * in Expectile::step_row
+crates/rheon-core/src/expectile.rs:3007:53: replace + with * in Expectile::step_row
+crates/rheon-core/src/expectile.rs:363:25: replace + with - in default_expectile_adaptive_refit
+crates/rheon-core/src/expectile.rs:363:25: replace + with * in default_expectile_adaptive_refit
+crates/rheon-core/src/expectile.rs:574:32: replace && with || in ExpectileCfg::validate
+crates/rheon-core/src/expectile.rs:583:18: replace < with <= in ExpectileCfg::validate
+crates/rheon-core/src/expectile.rs:608:32: replace && with || in ExpectileCfg::validate
+crates/rheon-core/src/expectile.rs:608:37: replace > with >= in ExpectileCfg::validate
+crates/rheon-core/src/expectile.rs:692:48: replace > with >= in ExpectileCfg::validate
+crates/rheon-core/src/expectile.rs:712:9: replace ExpectileCfg::bytes_said -> String with String::new()
+crates/rheon-core/src/expectile.rs:712:9: replace ExpectileCfg::bytes_said -> String with "xyzzy".into()
+crates/rheon-core/src/expectile.rs:718:28: replace > with == in ExpectileCfg::bytes_said
+crates/rheon-core/src/expectile.rs:718:28: replace > with < in ExpectileCfg::bytes_said
+crates/rheon-core/src/expectile.rs:718:28: replace > with >= in ExpectileCfg::bytes_said
+crates/rheon-core/src/expectile.rs:862:9: replace Refit::age_frozen with ()
+crates/rheon-core/src/expectile.rs:862:53: replace *= with /= in Refit::age_frozen
+crates/rheon-core/src/expectile.rs:863:54: replace *= with /= in Refit::age_frozen
+crates/rheon-core/src/expectile.rs:976:13: replace && with || in Refit::fits
+crates/rheon-core/src/expectile.rs:1011:9: replace RowWindow::has_shape -> bool with true
+crates/rheon-core/src/expectile.rs:1015:13: replace && with || in RowWindow::has_shape
+crates/rheon-core/src/expectile.rs:1014:13: replace && with || in RowWindow::has_shape
+crates/rheon-core/src/expectile.rs:1013:13: replace && with || in RowWindow::has_shape
+crates/rheon-core/src/expectile.rs:1019:9: replace RowWindow::pop_front with ()
+crates/rheon-core/src/expectile.rs:1206:9: replace <impl PartialEq for Work>::eq -> bool with false
+crates/rheon-core/src/expectile.rs:1286:20: replace && with || in chol_factor_floor
+crates/rheon-core/src/expectile.rs:1286:14: replace > with >= in chol_factor_floor
+crates/rheon-core/src/expectile.rs:1389:9: replace Fit::loss -> f64 with 1.0
+crates/rheon-core/src/expectile.rs:1444:22: replace && with || in Fit::moments_into
+crates/rheon-core/src/expectile.rs:1444:16: replace > with >= in Fit::moments_into
+crates/rheon-core/src/expectile.rs:1518:36: replace > with >= in Fit::wls
+crates/rheon-core/src/expectile.rs:1636:72: replace > with >= in Fit::refit
+crates/rheon-core/src/expectile.rs:1642:13: replace * with + in Fit::refit
+crates/rheon-core/src/expectile.rs:1642:13: replace * with / in Fit::refit
+crates/rheon-core/src/expectile.rs:1644:48: replace * with + in Fit::refit
+crates/rheon-core/src/expectile.rs:1644:48: replace * with / in Fit::refit
+crates/rheon-core/src/expectile.rs:1644:36: replace * with + in Fit::refit
+crates/rheon-core/src/expectile.rs:1644:36: replace * with / in Fit::refit
+crates/rheon-core/src/expectile.rs:1668:67: replace - with + in Fit::refit
+crates/rheon-core/src/expectile.rs:1671:25: replace > with == in Fit::refit
+crates/rheon-core/src/expectile.rs:1671:25: replace > with >= in Fit::refit
+crates/rheon-core/src/expectile.rs:1671:33: replace + with - in Fit::refit
+crates/rheon-core/src/expectile.rs:1671:60: replace * with + in Fit::refit
+crates/rheon-core/src/expectile.rs:1671:60: replace * with / in Fit::refit
+crates/rheon-core/src/expectile.rs:1671:54: replace * with + in Fit::refit
+crates/rheon-core/src/expectile.rs:1671:54: replace * with / in Fit::refit
+crates/rheon-core/src/expectile.rs:1671:71: replace > with == in Fit::refit
+crates/rheon-core/src/expectile.rs:1671:71: replace > with < in Fit::refit
+crates/rheon-core/src/expectile.rs:1671:71: replace > with >= in Fit::refit
+crates/rheon-core/src/expectile.rs:1672:19: replace *= with += in Fit::refit
+crates/rheon-core/src/expectile.rs:1674:28: replace + with - in Fit::refit
+crates/rheon-core/src/expectile.rs:1674:28: replace + with * in Fit::refit
+crates/rheon-core/src/expectile.rs:1674:32: replace * with + in Fit::refit
+crates/rheon-core/src/expectile.rs:1686:21: replace += with -= in Fit::refit
+crates/rheon-core/src/expectile.rs:1686:21: replace += with *= in Fit::refit
+crates/rheon-core/src/expectile.rs:1686:38: replace * with + in Fit::refit
+crates/rheon-core/src/expectile.rs:1686:38: replace * with / in Fit::refit
+crates/rheon-core/src/expectile.rs:1687:34: replace > with >= in Fit::refit
+crates/rheon-core/src/expectile.rs:1689:30: replace / with % in Fit::refit
+crates/rheon-core/src/expectile.rs:1689:30: replace / with * in Fit::refit
+crates/rheon-core/src/expectile.rs:1695:22: replace < with == in Fit::refit
+crates/rheon-core/src/expectile.rs:1695:22: replace < with > in Fit::refit
+crates/rheon-core/src/expectile.rs:1695:22: replace < with <= in Fit::refit
+crates/rheon-core/src/expectile.rs:1715:65: replace == with != in Fit::refit
+crates/rheon-core/src/expectile.rs:1716:26: replace >= with < in Fit::refit
+crates/rheon-core/src/expectile.rs:1716:36: replace - with / in Fit::refit
+crates/rheon-core/src/expectile.rs:1716:63: replace * with + in Fit::refit
+crates/rheon-core/src/expectile.rs:1716:63: replace * with / in Fit::refit
+crates/rheon-core/src/expectile.rs:1716:57: replace * with + in Fit::refit
+crates/rheon-core/src/expectile.rs:1716:57: replace * with / in Fit::refit
+crates/rheon-core/src/expectile.rs:1899:69: replace * with + in sums_at_frozen
+crates/rheon-core/src/expectile.rs:1911:29: replace -= with += in sums_at_frozen
+crates/rheon-core/src/expectile.rs:1997:9: replace Expectile::has_fit -> bool with true
+crates/rheon-core/src/expectile.rs:2012:9: replace Expectile::target_weights -> Vec<f64> with vec![0.0]
+crates/rheon-core/src/expectile.rs:2012:9: replace Expectile::target_weights -> Vec<f64> with vec![1.0]
+crates/rheon-core/src/expectile.rs:2012:9: replace Expectile::target_weights -> Vec<f64> with vec![-1.0]
+crates/rheon-core/src/expectile.rs:2021:9: replace Expectile::solve_failures -> u64 with 1
+crates/rheon-core/src/expectile.rs:2088:51: delete ! in Expectile::refit_give_up
+crates/rheon-core/src/expectile.rs:2110:15: replace + with * in Expectile::sums_bytes
+crates/rheon-core/src/expectile.rs:2200:13: delete match arm (Some((now, false)), Some(last)) in Expectile::gap
+crates/rheon-core/src/expectile.rs:2324:21: replace || with && in Expectile::learn
+crates/rheon-core/src/expectile.rs:2385:41: replace < with == in Expectile::solve
+crates/rheon-core/src/expectile.rs:2385:41: replace < with <= in Expectile::solve
+crates/rheon-core/src/expectile.rs:2489:33: replace += with -= in Expectile::run_refit
+crates/rheon-core/src/expectile.rs:2489:33: replace += with *= in Expectile::run_refit
+crates/rheon-core/src/expectile.rs:2494:33: replace += with *= in Expectile::run_refit
+crates/rheon-core/src/expectile.rs:2876:36: replace - with + in Expectile::step_row
+crates/rheon-core/src/expectile.rs:3111:9: replace <impl OnlineModel for Expectile>::predict_with_floor -> Step with Default::default()
+crates/rheon-core/src/expectile.rs:3273:46: replace + with * in <impl OnlineModel for Expectile>::restore
+crates/rheon-core/src/expectile.rs:3303:33: replace && with || in <impl OnlineModel for Expectile>::restore
+crates/rheon-core/src/expectile.rs:3325:29: replace && with || in <impl OnlineModel for Expectile>::restore
