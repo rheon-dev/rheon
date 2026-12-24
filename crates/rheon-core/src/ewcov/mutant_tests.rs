@@ -100,7 +100,12 @@ fn a_targets_kish_size_is_read_from_its_weight() {
 /// `2^19` entries or more, and with more than one thread to give.
 #[test]
 fn a_rank_one_step_is_split_for_a_large_matrix_alone() {
-    for (k, threads, large) in [(8, 4, false), (725, 1, false), (725, 4, true)] {
+    for (k, threads, large) in [
+        (8, 4, false),
+        (724, 4, false),
+        (725, 1, false),
+        (725, 4, true),
+    ] {
         let mut c = EwCov::new(k);
         c.set_threads(threads);
         let x: Vec<f64> = (0..k).map(|i| i as f64).collect();

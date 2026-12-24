@@ -137,15 +137,18 @@ fn a_bin_of_no_mass_adds_nothing_to_the_information() {
 }
 
 /// A wide interval far out in a tail, where nearly all the mass sits at its
-/// near end, still has a mass: the logarithm of it is near
-/// `ln(φ(a)/a) = −a²/2 − ln √2π − ln a`, the quadrature's error being a few
-/// units in a number of half a million.
+/// near end, still has a mass. Its scores are within `10⁻⁴` of the normal's,
+/// by mpmath at 60 digits. Its logarithm is below the normal's, by 35 here:
+/// one 8-point rule spans a mass that falls by half every `7·10⁻⁴`, and
+/// Gauss's rule puts an exponential fall low.
 #[test]
 fn a_wide_interval_far_out_has_a_mass() {
-    for (za, zb) in [(1000.0, 1002.0), (-1002.0, -1000.0)] {
+    for (za, zb, side) in [(1000.0, 1002.0, 1.0), (-1002.0, -1000.0, -1.0)] {
         let (ll, gc, gs) = normal_interval_ll_score(za, zb).expect("a mass");
-        let want = -0.5 * 1000.0_f64 * 1000.0 - HALF_LN_TAU - libm::log(1000.0);
-        assert!((ll - want).abs() < 100.0, "{ll} {want}");
-        assert!(gc.is_finite() && gs.is_finite(), "{gc} {gs}");
+        let want = -500_007.826_694_812_2;
+        assert!((want - 40.0..want + 1e-6).contains(&ll), "{ll} {want}");
+        for (got, want) in [(gc, side * 1_000.000_999_998), (gs, 1_000_000.999_998)] {
+            assert!((got - want).abs() < 1e-4 * want.abs(), "{got} {want}");
+        }
     }
 }

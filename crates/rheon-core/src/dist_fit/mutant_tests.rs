@@ -25,6 +25,10 @@ fn fit_numbers(p: u64, info: bool) -> u64 {
     3 * p + p * (p + 1) / 2 + 1 + if info { p * (p + 1) / 2 } else { 0 }
 }
 
+/// The counts are [`DistFitCfg::target_bytes`]' own account of the fields a
+/// target holds, a ceiling on the state in memory rather than the size of a
+/// saved one, which packs each number with a tag of its own.
+///
 /// A target's state outside its start's buffer is its moments (the weight, a
 /// mean, its low part and a second moment: 32 bytes) and, for a fit by
 /// likelihood, eight bytes per number of its family: the Kish ratio (and, for

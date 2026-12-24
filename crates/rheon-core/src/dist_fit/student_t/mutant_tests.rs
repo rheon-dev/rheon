@@ -78,7 +78,7 @@ fn the_shortfall_of_a_vanishing_level_is_just_below_its_quantile() {
         );
         let es = lower_es(alpha, eta);
         assert!(es < t, "{eta}: {es} {t}");
-        assert!(es > 1.1 * t, "{eta}: {es} {t}");
+        assert!(es > 1.002 * t, "{eta}: {es} {t}");
     }
 }
 

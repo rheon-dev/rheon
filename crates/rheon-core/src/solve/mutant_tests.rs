@@ -138,7 +138,7 @@ fn the_loops_factorize_the_matrix() {
 /// two-lane unit's, whose passes hold up to sixteen vectors, at column
 /// lengths that fill them and leave a remainder.
 #[test]
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 fn the_lanes_factorize_the_matrix_two_at_a_time() {
     struct Lanes<'a>(MatMut<'a, f64, usize, usize, faer::ContiguousFwd>);
     impl pulp::WithSimd for Lanes<'_> {
@@ -149,7 +149,10 @@ fn the_lanes_factorize_the_matrix_two_at_a_time() {
         }
     }
     ends(|| {
+        #[cfg(target_arch = "x86_64")]
         let simd = pulp::x86::V2::try_new().expect("an x86-64 test machine has SSE4.2");
+        #[cfg(target_arch = "aarch64")]
+        let simd = pulp::aarch64::Neon::try_new().expect("an arm64 machine has NEON");
         for n in [1, 2, 3, 5, 31, 32, 33, 34, 35, 47, 63, 64] {
             let a = spd(n, n as u64 + 1);
             let mut l = square(&a, n);
