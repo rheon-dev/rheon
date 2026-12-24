@@ -323,3 +323,42 @@ fn a_read_copy_is_the_model_settled_there_and_reuses_the_last() {
         );
     }
 }
+
+/// A model stepped with no stamps settles a read all the same: far enough
+/// on, the data's share is gone and the fit is the prior's.
+#[test]
+fn an_unstamped_read_solves_a_moved_share() {
+    let mut m = EwRidge::new(cfg()).unwrap();
+    m.set_dynamic_prior(Some(vec![vec![0.5, 1.0]; 3])).unwrap();
+    for i in 0..12i32 {
+        let x = f64::from(i % 4) - 1.5;
+        let d = if i == 0 { 0.0 } else { 1.0 };
+        m.step(&[x], &[Some(1.0 + x), Some(2.0 - x), None], d, 1.0);
+    }
+    assert!(m.next_stamp(1.0).is_none());
+    let read = |d_clock: f64| {
+        let mut out = crate::Step::default();
+        m.read_into(&[2.0], d_clock, &mut out);
+        out.pred
+    };
+    // The prior at x = 2: 0.5 + 1.0 · 2.
+    let (near, far) = (read(0.0), read(1e4));
+    assert!((far[0] - 2.5).abs() < 1e-6, "{far:?}");
+    assert!((far[1] - 2.5).abs() < 1e-6, "{far:?}");
+    assert!((near[1] - 2.5).abs() > 0.1, "{near:?}");
+}
+
+/// Where `min_weight` holds learning back, a read at a lower floor still
+/// judges the row by the model's own `min_weight`, settled or not.
+#[test]
+fn a_floored_read_keeps_the_learning_floor() {
+    let read = |min_weight: f64| {
+        let mut c = cfg();
+        c.min_weight = min_weight;
+        let mut m = model(c);
+        m.set_identify_limit(Some(1e12));
+        m.predict_with_floor(&[2.0], &[None, None, None], 1e4, 0.0).pred[0]
+    };
+    assert!(read(0.0).is_finite());
+    assert!(read(1e9).is_nan());
+}

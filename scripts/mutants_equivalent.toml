@@ -5291,3 +5291,26 @@ function = "EwRidge::cut_copy_reusing"
 mutation = "replace match guard old.win.is_none() with true"
 line_has = "Some(mut old) if old.win.is_none() => {"
 why = """as above: with no window on the model, the copy passed back has none"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/settle.rs"
+function = "EwRidge::read_lam_at"
+mutation = "replace > with >="
+line_has = "if dt > 0.0 && dt.is_finite() {"
+why = """the two differ at `dt == 0` only, where `Decay::factor` is exactly 1 \
+for a half-life (which is positive) and for a lambda, the value of the other arm"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/settle.rs"
+function = "EwRidge::read_lam_step"
+mutation = "replace > with >="
+line_has = "if d_clock > 0.0 && d_clock.is_finite() {"
+why = """as above: at `d_clock == 0` the decay factor is exactly 1"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/identify.rs"
+function = "EwRidge::row_identification_into"
+mutation = "replace > with >="
+line_has = "if self.cfg.min_weight > 0.0 {"
+why = """they differ at a `min_weight` of 0, where the block returns only for a \
+weight below 0 (none is) and otherwise writes a list this call does not read"""

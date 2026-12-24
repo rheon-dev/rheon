@@ -327,3 +327,28 @@ fn a_row_off_a_dropped_column_is_not_identified() {
     assert!(!m.off_flat(sys, &[0.5, 3.0]));
     assert!(m.off_flat(sys, &[0.5, 2.5]));
 }
+
+/// One ratio per target and ridge, infinite where there is no fit to read,
+/// whatever systems are kept.
+#[test]
+fn there_is_a_ratio_per_slot_and_none_without_a_fit() {
+    let x = [0.0, 1.0];
+    let mut c = cfg(None);
+    c.ridge = vec![RHO, 1.0];
+    c.n_targets = 3;
+    let fresh = EwRidge::new(c).unwrap();
+    let mut out = Vec::new();
+    assert!(fresh.row_identification_into(&x, &mut out, 2.0));
+    assert_eq!(out, vec![f64::INFINITY; 6]);
+
+    let mut c = cfg(None);
+    c.ridge = vec![RHO, 1.0];
+    let mut m = model(c, Some(std::f64::consts::SQRT_2));
+    assert!(m.row_identification_into(&x, &mut out, f64::NEG_INFINITY));
+    assert_eq!(out.len(), 2);
+    close(out[0], ratios(&x).0, "the first ridge");
+    assert!(out[1].is_finite() && out[1] < out[0], "{out:?}");
+    m.beta = None;
+    assert!(m.row_identification_into(&x, &mut out, f64::NEG_INFINITY));
+    assert_eq!(out, vec![f64::INFINITY; 2]);
+}
