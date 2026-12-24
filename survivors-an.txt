@@ -405,86 +405,15 @@ crates/rheon-core/src/dist_fit/nig.rs:769:9: replace <impl Family4 for NigFamily
 crates/rheon-core/src/dist_fit/nig.rs:769:9: replace <impl Family4 for NigFamily<MEAN>>::start -> Option<Theta> with Some(Default::default())
 crates/rheon-core/src/dist_fit/nig.rs:769:29: replace * with + in <impl Family4 for NigFamily<MEAN>>::start
 crates/rheon-core/src/dist_fit/nig.rs:769:29: replace * with / in <impl Family4 for NigFamily<MEAN>>::start
-crates/rheon-core/src/dist_fit/t_fit.rs:200:20: delete ! in chol_solve
 crates/rheon-core/src/dist_fit/t_fit.rs:200:30: replace && with || in chol_solve
-crates/rheon-core/src/dist_fit/t_fit.rs:200:24: replace > with == in chol_solve
-crates/rheon-core/src/dist_fit/t_fit.rs:213:15: replace -= with /= in chol_solve
-crates/rheon-core/src/dist_fit/t_fit.rs:213:26: replace * with + in chol_solve
-crates/rheon-core/src/dist_fit/t_fit.rs:282:36: replace / with % in eval
-crates/rheon-core/src/dist_fit/t_fit.rs:282:36: replace / with * in eval
-crates/rheon-core/src/dist_fit/t_fit.rs:282:46: replace / with % in eval
-crates/rheon-core/src/dist_fit/t_fit.rs:282:46: replace / with * in eval
-crates/rheon-core/src/dist_fit/t_fit.rs:283:23: replace * with + in eval
-crates/rheon-core/src/dist_fit/t_fit.rs:286:9: replace && with || in eval
-crates/rheon-core/src/dist_fit/t_fit.rs:296:9: replace <impl Likelihood<3, 6> for TLikelihood>::ll_score -> Option<(f64, [f64; 3])> with None
-crates/rheon-core/src/dist_fit/t_fit.rs:296:9: replace <impl Likelihood<3, 6> for TLikelihood>::ll_score -> Option<(f64, [f64; 3])> with Some((0.0, [0.0; 3]))
-crates/rheon-core/src/dist_fit/t_fit.rs:296:9: replace <impl Likelihood<3, 6> for TLikelihood>::ll_score -> Option<(f64, [f64; 3])> with Some((0.0, [1.0; 3]))
-crates/rheon-core/src/dist_fit/t_fit.rs:296:9: replace <impl Likelihood<3, 6> for TLikelihood>::ll_score -> Option<(f64, [f64; 3])> with Some((0.0, [-1.0; 3]))
-crates/rheon-core/src/dist_fit/t_fit.rs:296:9: replace <impl Likelihood<3, 6> for TLikelihood>::ll_score -> Option<(f64, [f64; 3])> with Some((1.0, [0.0; 3]))
-crates/rheon-core/src/dist_fit/t_fit.rs:296:9: replace <impl Likelihood<3, 6> for TLikelihood>::ll_score -> Option<(f64, [f64; 3])> with Some((1.0, [1.0; 3]))
-crates/rheon-core/src/dist_fit/t_fit.rs:296:9: replace <impl Likelihood<3, 6> for TLikelihood>::ll_score -> Option<(f64, [f64; 3])> with Some((1.0, [-1.0; 3]))
-crates/rheon-core/src/dist_fit/t_fit.rs:296:9: replace <impl Likelihood<3, 6> for TLikelihood>::ll_score -> Option<(f64, [f64; 3])> with Some((-1.0, [0.0; 3]))
-crates/rheon-core/src/dist_fit/t_fit.rs:296:9: replace <impl Likelihood<3, 6> for TLikelihood>::ll_score -> Option<(f64, [f64; 3])> with Some((-1.0, [1.0; 3]))
-crates/rheon-core/src/dist_fit/t_fit.rs:296:9: replace <impl Likelihood<3, 6> for TLikelihood>::ll_score -> Option<(f64, [f64; 3])> with Some((-1.0, [-1.0; 3]))
-crates/rheon-core/src/dist_fit/t_fit.rs:298:27: replace / with % in <impl Likelihood<3, 6> for TLikelihood>::ll_score
-crates/rheon-core/src/dist_fit/t_fit.rs:298:27: replace / with * in <impl Likelihood<3, 6> for TLikelihood>::ll_score
-crates/rheon-core/src/dist_fit/t_fit.rs:298:20: replace - with + in <impl Likelihood<3, 6> for TLikelihood>::ll_score
-crates/rheon-core/src/dist_fit/t_fit.rs:298:20: replace - with / in <impl Likelihood<3, 6> for TLikelihood>::ll_score
-crates/rheon-core/src/dist_fit/t_fit.rs:299:49: replace - with + in <impl Likelihood<3, 6> for TLikelihood>::ll_score
-crates/rheon-core/src/dist_fit/t_fit.rs:299:49: replace - with / in <impl Likelihood<3, 6> for TLikelihood>::ll_score
-crates/rheon-core/src/dist_fit/t_fit.rs:301:21: replace / with % in <impl Likelihood<3, 6> for TLikelihood>::ll_score
-crates/rheon-core/src/dist_fit/t_fit.rs:301:21: replace / with * in <impl Likelihood<3, 6> for TLikelihood>::ll_score
 crates/rheon-core/src/dist_fit/t_fit.rs:302:25: replace && with || in <impl Likelihood<3, 6> for TLikelihood>::ll_score
-crates/rheon-core/src/dist_fit/t_fit.rs:306:9: replace <impl Likelihood<3, 6> for TLikelihood>::info -> Option<[f64; 6]> with None
-crates/rheon-core/src/dist_fit/t_fit.rs:306:9: replace <impl Likelihood<3, 6> for TLikelihood>::info -> Option<[f64; 6]> with Some([0.0; 6])
-crates/rheon-core/src/dist_fit/t_fit.rs:306:9: replace <impl Likelihood<3, 6> for TLikelihood>::info -> Option<[f64; 6]> with Some([1.0; 6])
-crates/rheon-core/src/dist_fit/t_fit.rs:306:9: replace <impl Likelihood<3, 6> for TLikelihood>::info -> Option<[f64; 6]> with Some([-1.0; 6])
-crates/rheon-core/src/dist_fit/t_fit.rs:311:9: replace <impl Likelihood<3, 6> for TLikelihood>::shape_box -> ([f64; 3], [f64; 3]) with ([0.0; 3], [0.0; 3])
 crates/rheon-core/src/dist_fit/t_fit.rs:311:9: replace <impl Likelihood<3, 6> for TLikelihood>::shape_box -> ([f64; 3], [f64; 3]) with ([0.0; 3], [1.0; 3])
-crates/rheon-core/src/dist_fit/t_fit.rs:311:9: replace <impl Likelihood<3, 6> for TLikelihood>::shape_box -> ([f64; 3], [f64; 3]) with ([0.0; 3], [-1.0; 3])
-crates/rheon-core/src/dist_fit/t_fit.rs:311:9: replace <impl Likelihood<3, 6> for TLikelihood>::shape_box -> ([f64; 3], [f64; 3]) with ([1.0; 3], [0.0; 3])
-crates/rheon-core/src/dist_fit/t_fit.rs:311:9: replace <impl Likelihood<3, 6> for TLikelihood>::shape_box -> ([f64; 3], [f64; 3]) with ([1.0; 3], [1.0; 3])
-crates/rheon-core/src/dist_fit/t_fit.rs:311:9: replace <impl Likelihood<3, 6> for TLikelihood>::shape_box -> ([f64; 3], [f64; 3]) with ([1.0; 3], [-1.0; 3])
-crates/rheon-core/src/dist_fit/t_fit.rs:311:9: replace <impl Likelihood<3, 6> for TLikelihood>::shape_box -> ([f64; 3], [f64; 3]) with ([-1.0; 3], [0.0; 3])
-crates/rheon-core/src/dist_fit/t_fit.rs:311:9: replace <impl Likelihood<3, 6> for TLikelihood>::shape_box -> ([f64; 3], [f64; 3]) with ([-1.0; 3], [1.0; 3])
-crates/rheon-core/src/dist_fit/t_fit.rs:311:9: replace <impl Likelihood<3, 6> for TLikelihood>::shape_box -> ([f64; 3], [f64; 3]) with ([-1.0; 3], [-1.0; 3])
-crates/rheon-core/src/dist_fit/t_fit.rs:316:9: replace <impl Likelihood<3, 6> for TLikelihood>::guess -> Option<[f64; 3]> with None
-crates/rheon-core/src/dist_fit/t_fit.rs:316:9: replace <impl Likelihood<3, 6> for TLikelihood>::guess -> Option<[f64; 3]> with Some([0.0; 3])
-crates/rheon-core/src/dist_fit/t_fit.rs:316:9: replace <impl Likelihood<3, 6> for TLikelihood>::guess -> Option<[f64; 3]> with Some([1.0; 3])
-crates/rheon-core/src/dist_fit/t_fit.rs:316:9: replace <impl Likelihood<3, 6> for TLikelihood>::guess -> Option<[f64; 3]> with Some([-1.0; 3])
-crates/rheon-core/src/dist_fit/t_fit.rs:321:9: replace <impl Likelihood<3, 6> for TLikelihood>::pinned -> Vec<[f64; 3]> with vec![]
-crates/rheon-core/src/dist_fit/t_fit.rs:321:9: replace <impl Likelihood<3, 6> for TLikelihood>::pinned -> Vec<[f64; 3]> with vec![[0.0; 3]]
-crates/rheon-core/src/dist_fit/t_fit.rs:321:9: replace <impl Likelihood<3, 6> for TLikelihood>::pinned -> Vec<[f64; 3]> with vec![[1.0; 3]]
-crates/rheon-core/src/dist_fit/t_fit.rs:321:9: replace <impl Likelihood<3, 6> for TLikelihood>::pinned -> Vec<[f64; 3]> with vec![[-1.0; 3]]
-crates/rheon-core/src/dist_fit/t_fit.rs:327:5: replace eval_lattice -> Option<(f64, [f64; 3])> with Some((0.0, [-1.0; 3]))
-crates/rheon-core/src/dist_fit/t_fit.rs:327:5: replace eval_lattice -> Option<(f64, [f64; 3])> with Some((1.0, [1.0; 3]))
-crates/rheon-core/src/dist_fit/t_fit.rs:327:5: replace eval_lattice -> Option<(f64, [f64; 3])> with Some((1.0, [-1.0; 3]))
-crates/rheon-core/src/dist_fit/t_fit.rs:327:5: replace eval_lattice -> Option<(f64, [f64; 3])> with Some((-1.0, [0.0; 3]))
-crates/rheon-core/src/dist_fit/t_fit.rs:327:5: replace eval_lattice -> Option<(f64, [f64; 3])> with Some((-1.0, [1.0; 3]))
 crates/rheon-core/src/dist_fit/t_fit.rs:329:18: replace && with || in eval_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:329:12: replace > with < in eval_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:332:20: replace * with + in eval_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:332:20: replace * with / in eval_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:334:11: replace - with + in eval_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:338:41: replace / with % in eval_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:338:41: replace / with * in eval_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:338:34: replace - with + in eval_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:338:34: replace - with / in eval_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:340:31: replace / with % in eval_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:340:24: replace - with / in eval_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:341:53: replace - with + in eval_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:341:53: replace - with / in eval_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:343:27: replace / with * in eval_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:358:5: replace info_lattice -> Option<[f64; 6]> with None
-crates/rheon-core/src/dist_fit/t_fit.rs:358:5: replace info_lattice -> Option<[f64; 6]> with Some([0.0; 6])
-crates/rheon-core/src/dist_fit/t_fit.rs:358:5: replace info_lattice -> Option<[f64; 6]> with Some([1.0; 6])
-crates/rheon-core/src/dist_fit/t_fit.rs:358:5: replace info_lattice -> Option<[f64; 6]> with Some([-1.0; 6])
-crates/rheon-core/src/dist_fit/t_fit.rs:362:8: delete ! in info_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:362:18: replace && with || in info_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:362:12: replace > with == in info_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:362:12: replace > with < in info_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:362:12: replace > with >= in info_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:372:41: replace / with * in info_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:372:34: replace - with + in info_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:372:34: replace - with / in info_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:374:31: replace / with % in info_lattice
@@ -493,217 +422,40 @@ crates/rheon-core/src/dist_fit/t_fit.rs:374:24: replace - with + in info_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:374:24: replace - with / in info_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:376:22: replace / with % in info_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:376:22: replace / with * in info_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:387:9: replace <impl Likelihood<3, 6> for TLatticeLikelihood>::ll_score -> Option<(f64, [f64; 3])> with None
-crates/rheon-core/src/dist_fit/t_fit.rs:387:9: replace <impl Likelihood<3, 6> for TLatticeLikelihood>::ll_score -> Option<(f64, [f64; 3])> with Some((0.0, [0.0; 3]))
-crates/rheon-core/src/dist_fit/t_fit.rs:387:9: replace <impl Likelihood<3, 6> for TLatticeLikelihood>::ll_score -> Option<(f64, [f64; 3])> with Some((0.0, [1.0; 3]))
-crates/rheon-core/src/dist_fit/t_fit.rs:387:9: replace <impl Likelihood<3, 6> for TLatticeLikelihood>::ll_score -> Option<(f64, [f64; 3])> with Some((0.0, [-1.0; 3]))
-crates/rheon-core/src/dist_fit/t_fit.rs:387:9: replace <impl Likelihood<3, 6> for TLatticeLikelihood>::ll_score -> Option<(f64, [f64; 3])> with Some((1.0, [0.0; 3]))
-crates/rheon-core/src/dist_fit/t_fit.rs:387:9: replace <impl Likelihood<3, 6> for TLatticeLikelihood>::ll_score -> Option<(f64, [f64; 3])> with Some((1.0, [1.0; 3]))
-crates/rheon-core/src/dist_fit/t_fit.rs:387:9: replace <impl Likelihood<3, 6> for TLatticeLikelihood>::ll_score -> Option<(f64, [f64; 3])> with Some((1.0, [-1.0; 3]))
-crates/rheon-core/src/dist_fit/t_fit.rs:387:9: replace <impl Likelihood<3, 6> for TLatticeLikelihood>::ll_score -> Option<(f64, [f64; 3])> with Some((-1.0, [0.0; 3]))
-crates/rheon-core/src/dist_fit/t_fit.rs:387:9: replace <impl Likelihood<3, 6> for TLatticeLikelihood>::ll_score -> Option<(f64, [f64; 3])> with Some((-1.0, [1.0; 3]))
-crates/rheon-core/src/dist_fit/t_fit.rs:387:9: replace <impl Likelihood<3, 6> for TLatticeLikelihood>::ll_score -> Option<(f64, [f64; 3])> with Some((-1.0, [-1.0; 3]))
-crates/rheon-core/src/dist_fit/t_fit.rs:391:9: replace <impl Likelihood<3, 6> for TLatticeLikelihood>::info -> Option<[f64; 6]> with None
-crates/rheon-core/src/dist_fit/t_fit.rs:391:9: replace <impl Likelihood<3, 6> for TLatticeLikelihood>::info -> Option<[f64; 6]> with Some([0.0; 6])
-crates/rheon-core/src/dist_fit/t_fit.rs:391:9: replace <impl Likelihood<3, 6> for TLatticeLikelihood>::info -> Option<[f64; 6]> with Some([1.0; 6])
-crates/rheon-core/src/dist_fit/t_fit.rs:391:9: replace <impl Likelihood<3, 6> for TLatticeLikelihood>::info -> Option<[f64; 6]> with Some([-1.0; 6])
-crates/rheon-core/src/dist_fit/t_fit.rs:395:9: replace <impl Likelihood<3, 6> for TLatticeLikelihood>::shape_box -> ([f64; 3], [f64; 3]) with ([0.0; 3], [0.0; 3])
 crates/rheon-core/src/dist_fit/t_fit.rs:395:9: replace <impl Likelihood<3, 6> for TLatticeLikelihood>::shape_box -> ([f64; 3], [f64; 3]) with ([0.0; 3], [1.0; 3])
-crates/rheon-core/src/dist_fit/t_fit.rs:395:9: replace <impl Likelihood<3, 6> for TLatticeLikelihood>::shape_box -> ([f64; 3], [f64; 3]) with ([0.0; 3], [-1.0; 3])
-crates/rheon-core/src/dist_fit/t_fit.rs:395:9: replace <impl Likelihood<3, 6> for TLatticeLikelihood>::shape_box -> ([f64; 3], [f64; 3]) with ([1.0; 3], [0.0; 3])
-crates/rheon-core/src/dist_fit/t_fit.rs:395:9: replace <impl Likelihood<3, 6> for TLatticeLikelihood>::shape_box -> ([f64; 3], [f64; 3]) with ([1.0; 3], [1.0; 3])
-crates/rheon-core/src/dist_fit/t_fit.rs:395:9: replace <impl Likelihood<3, 6> for TLatticeLikelihood>::shape_box -> ([f64; 3], [f64; 3]) with ([1.0; 3], [-1.0; 3])
-crates/rheon-core/src/dist_fit/t_fit.rs:395:9: replace <impl Likelihood<3, 6> for TLatticeLikelihood>::shape_box -> ([f64; 3], [f64; 3]) with ([-1.0; 3], [0.0; 3])
-crates/rheon-core/src/dist_fit/t_fit.rs:395:9: replace <impl Likelihood<3, 6> for TLatticeLikelihood>::shape_box -> ([f64; 3], [f64; 3]) with ([-1.0; 3], [1.0; 3])
-crates/rheon-core/src/dist_fit/t_fit.rs:395:9: replace <impl Likelihood<3, 6> for TLatticeLikelihood>::shape_box -> ([f64; 3], [f64; 3]) with ([-1.0; 3], [-1.0; 3])
-crates/rheon-core/src/dist_fit/t_fit.rs:399:9: replace <impl Likelihood<3, 6> for TLatticeLikelihood>::guess -> Option<[f64; 3]> with None
-crates/rheon-core/src/dist_fit/t_fit.rs:399:9: replace <impl Likelihood<3, 6> for TLatticeLikelihood>::guess -> Option<[f64; 3]> with Some([0.0; 3])
-crates/rheon-core/src/dist_fit/t_fit.rs:399:9: replace <impl Likelihood<3, 6> for TLatticeLikelihood>::guess -> Option<[f64; 3]> with Some([1.0; 3])
-crates/rheon-core/src/dist_fit/t_fit.rs:399:9: replace <impl Likelihood<3, 6> for TLatticeLikelihood>::guess -> Option<[f64; 3]> with Some([-1.0; 3])
-crates/rheon-core/src/dist_fit/t_fit.rs:399:12: delete ! in <impl Likelihood<3, 6> for TLatticeLikelihood>::guess
-crates/rheon-core/src/dist_fit/t_fit.rs:399:23: replace && with || in <impl Likelihood<3, 6> for TLatticeLikelihood>::guess
-crates/rheon-core/src/dist_fit/t_fit.rs:399:17: replace > with == in <impl Likelihood<3, 6> for TLatticeLikelihood>::guess
-crates/rheon-core/src/dist_fit/t_fit.rs:399:17: replace > with < in <impl Likelihood<3, 6> for TLatticeLikelihood>::guess
-crates/rheon-core/src/dist_fit/t_fit.rs:399:17: replace > with >= in <impl Likelihood<3, 6> for TLatticeLikelihood>::guess
-crates/rheon-core/src/dist_fit/t_fit.rs:402:29: replace * with + in <impl Likelihood<3, 6> for TLatticeLikelihood>::guess
-crates/rheon-core/src/dist_fit/t_fit.rs:402:29: replace * with / in <impl Likelihood<3, 6> for TLatticeLikelihood>::guess
-crates/rheon-core/src/dist_fit/t_fit.rs:408:9: replace <impl Likelihood<3, 6> for TLatticeLikelihood>::pinned -> Vec<[f64; 3]> with vec![]
-crates/rheon-core/src/dist_fit/t_fit.rs:408:9: replace <impl Likelihood<3, 6> for TLatticeLikelihood>::pinned -> Vec<[f64; 3]> with vec![[0.0; 3]]
-crates/rheon-core/src/dist_fit/t_fit.rs:408:9: replace <impl Likelihood<3, 6> for TLatticeLikelihood>::pinned -> Vec<[f64; 3]> with vec![[1.0; 3]]
-crates/rheon-core/src/dist_fit/t_fit.rs:408:9: replace <impl Likelihood<3, 6> for TLatticeLikelihood>::pinned -> Vec<[f64; 3]> with vec![[-1.0; 3]]
-crates/rheon-core/src/dist_fit/t_fit.rs:433:9: replace TFit::started -> bool with true
-crates/rheon-core/src/dist_fit/t_fit.rs:433:9: replace TFit::started -> bool with false
-crates/rheon-core/src/dist_fit/t_fit.rs:438:9: replace TFit::params -> Option<(f64, f64, f64)> with None
-crates/rheon-core/src/dist_fit/t_fit.rs:438:9: replace TFit::params -> Option<(f64, f64, f64)> with Some((0.0, 0.0, 0.0))
-crates/rheon-core/src/dist_fit/t_fit.rs:438:9: replace TFit::params -> Option<(f64, f64, f64)> with Some((0.0, 0.0, 1.0))
-crates/rheon-core/src/dist_fit/t_fit.rs:438:9: replace TFit::params -> Option<(f64, f64, f64)> with Some((0.0, 0.0, -1.0))
-crates/rheon-core/src/dist_fit/t_fit.rs:438:9: replace TFit::params -> Option<(f64, f64, f64)> with Some((0.0, 1.0, 0.0))
-crates/rheon-core/src/dist_fit/t_fit.rs:438:9: replace TFit::params -> Option<(f64, f64, f64)> with Some((0.0, 1.0, 1.0))
-crates/rheon-core/src/dist_fit/t_fit.rs:438:9: replace TFit::params -> Option<(f64, f64, f64)> with Some((0.0, 1.0, -1.0))
-crates/rheon-core/src/dist_fit/t_fit.rs:438:9: replace TFit::params -> Option<(f64, f64, f64)> with Some((0.0, -1.0, 0.0))
-crates/rheon-core/src/dist_fit/t_fit.rs:438:9: replace TFit::params -> Option<(f64, f64, f64)> with Some((0.0, -1.0, 1.0))
-crates/rheon-core/src/dist_fit/t_fit.rs:438:9: replace TFit::params -> Option<(f64, f64, f64)> with Some((0.0, -1.0, -1.0))
-crates/rheon-core/src/dist_fit/t_fit.rs:446:9: replace TFit::decay with ()
-crates/rheon-core/src/dist_fit/t_fit.rs:455:9: replace TFit::count with ()
-crates/rheon-core/src/dist_fit/t_fit.rs:462:9: replace TFit::try_start -> bool with true
-crates/rheon-core/src/dist_fit/t_fit.rs:462:9: replace TFit::try_start -> bool with false
-crates/rheon-core/src/dist_fit/t_fit.rs:493:15: replace * with + in TFit::learn
-crates/rheon-core/src/dist_fit/t_fit.rs:493:15: replace * with / in TFit::learn
-crates/rheon-core/src/dist_fit/t_fit.rs:493:26: replace * with + in TFit::learn
-crates/rheon-core/src/dist_fit/t_fit.rs:493:26: replace * with / in TFit::learn
-crates/rheon-core/src/dist_fit/t_fit.rs:493:42: replace + with - in TFit::learn
-crates/rheon-core/src/dist_fit/t_fit.rs:493:34: replace * with / in TFit::learn
-crates/rheon-core/src/dist_fit/t_fit.rs:493:64: replace * with + in TFit::learn
-crates/rheon-core/src/dist_fit/t_fit.rs:493:64: replace * with / in TFit::learn
-crates/rheon-core/src/dist_fit/t_fit.rs:498:51: replace - with / in TFit::learn
-crates/rheon-core/src/dist_fit/t_fit.rs:499:29: delete ! in TFit::learn
-crates/rheon-core/src/dist_fit/t_fit.rs:500:70: replace && with || in TFit::learn
-crates/rheon-core/src/dist_fit/t_fit.rs:500:59: replace >= with < in TFit::learn
 crates/rheon-core/src/dist_fit/t_fit.rs:500:79: replace >= with < in TFit::learn
-crates/rheon-core/src/dist_fit/t_fit.rs:508:33: replace += with -= in TFit::learn
-crates/rheon-core/src/dist_fit/t_fit.rs:508:33: replace += with *= in TFit::learn
 crates/rheon-core/src/dist_fit/t_fit.rs:508:38: replace * with + in TFit::learn
-crates/rheon-core/src/dist_fit/t_fit.rs:508:38: replace * with / in TFit::learn
-crates/rheon-core/src/dist_fit/t_fit.rs:509:34: replace += with -= in TFit::learn
-crates/rheon-core/src/dist_fit/t_fit.rs:509:34: replace += with *= in TFit::learn
 crates/rheon-core/src/dist_fit/t_fit.rs:509:39: replace * with + in TFit::learn
-crates/rheon-core/src/dist_fit/t_fit.rs:509:39: replace * with / in TFit::learn
-crates/rheon-core/src/dist_fit/t_fit.rs:512:30: replace += with -= in TFit::learn
-crates/rheon-core/src/dist_fit/t_fit.rs:512:30: replace += with *= in TFit::learn
 crates/rheon-core/src/dist_fit/t_fit.rs:512:35: replace * with + in TFit::learn
-crates/rheon-core/src/dist_fit/t_fit.rs:512:35: replace * with / in TFit::learn
 crates/rheon-core/src/dist_fit/t_fit.rs:512:46: replace - with + in TFit::learn
 crates/rheon-core/src/dist_fit/t_fit.rs:512:46: replace - with / in TFit::learn
-crates/rheon-core/src/dist_fit/t_fit.rs:523:51: replace * with + in TFit::learn
-crates/rheon-core/src/dist_fit/t_fit.rs:523:51: replace * with / in TFit::learn
-crates/rheon-core/src/dist_fit/t_fit.rs:527:26: replace <= with > in TFit::learn
 crates/rheon-core/src/dist_fit/t_fit.rs:527:20: replace * with + in TFit::learn
 crates/rheon-core/src/dist_fit/t_fit.rs:527:20: replace * with / in TFit::learn
-crates/rheon-core/src/dist_fit/t_fit.rs:527:35: replace * with + in TFit::learn
 crates/rheon-core/src/dist_fit/t_fit.rs:527:35: replace * with / in TFit::learn
-crates/rheon-core/src/dist_fit/t_fit.rs:532:21: replace >= with < in TFit::learn
-crates/rheon-core/src/dist_fit/t_fit.rs:533:54: replace + with - in TFit::learn
-crates/rheon-core/src/dist_fit/t_fit.rs:533:54: replace + with * in TFit::learn
-crates/rheon-core/src/dist_fit/t_fit.rs:533:58: replace * with + in TFit::learn
-crates/rheon-core/src/dist_fit/t_fit.rs:533:58: replace * with / in TFit::learn
-crates/rheon-core/src/dist_fit/t_fit.rs:537:26: replace > with == in TFit::learn
-crates/rheon-core/src/dist_fit/t_fit.rs:537:26: replace > with < in TFit::learn
 crates/rheon-core/src/dist_fit/t_fit.rs:537:26: replace > with >= in TFit::learn
 crates/rheon-core/src/dist_fit/t_fit.rs:545:19: replace *= with += in TFit::learn
 crates/rheon-core/src/dist_fit/t_fit.rs:545:19: replace *= with /= in TFit::learn
-crates/rheon-core/src/dist_fit/t_fit.rs:547:16: delete ! in TFit::learn
-crates/rheon-core/src/dist_fit/t_fit.rs:579:9: replace TFit::try_start_lattice -> bool with true
-crates/rheon-core/src/dist_fit/t_fit.rs:579:9: replace TFit::try_start_lattice -> bool with false
-crates/rheon-core/src/dist_fit/t_fit.rs:599:9: replace TFit::learn_lattice with ()
-crates/rheon-core/src/dist_fit/t_fit.rs:607:49: replace * with + in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:607:49: replace * with / in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:608:50: replace * with + in TFit::learn_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:608:50: replace * with / in TFit::learn_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:608:62: replace + with - in TFit::learn_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:608:62: replace + with * in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:611:59: replace - with + in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:611:59: replace - with / in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:615:20: replace - with + in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:615:20: replace - with / in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:615:15: replace * with + in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:615:15: replace * with / in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:615:26: replace * with + in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:615:26: replace * with / in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:615:57: replace + with - in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:615:57: replace + with * in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:615:42: replace + with - in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:615:42: replace + with * in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:615:34: replace * with + in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:615:34: replace * with / in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:615:49: replace * with + in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:615:49: replace * with / in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:615:64: replace * with + in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:615:64: replace * with / in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:621:51: replace - with + in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:621:51: replace - with / in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:621:42: replace * with + in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:621:42: replace * with / in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:622:29: delete ! in TFit::learn_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:623:48: replace || with && in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:623:31: replace && with || in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:623:24: replace <= with > in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:623:40: replace <= with > in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:623:70: replace && with || in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:623:59: replace >= with < in TFit::learn_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:623:79: replace >= with < in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:635:51: replace * with + in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:635:51: replace * with / in TFit::learn_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:636:29: replace || with && in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:636:42: replace <= with > in TFit::learn_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:636:36: replace * with + in TFit::learn_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:636:36: replace * with / in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:636:51: replace * with + in TFit::learn_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:636:51: replace * with / in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:641:21: replace >= with < in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:642:54: replace + with - in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:642:54: replace + with * in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:642:58: replace * with + in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:642:58: replace * with / in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:646:26: replace > with == in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:646:26: replace > with < in TFit::learn_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:646:26: replace > with >= in TFit::learn_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:655:19: replace *= with += in TFit::learn_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:655:19: replace *= with /= in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:657:16: delete ! in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:661:31: delete ! in TFit::learn_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:680:42: replace * with + in TFit::learn_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:680:42: replace * with / in TFit::learn_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:680:69: replace * with + in TFit::learn_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:680:69: replace * with / in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:689:9: replace TFit::status_lattice -> TStatus with Default::default()
-crates/rheon-core/src/dist_fit/t_fit.rs:696:12: delete ! in TFit::status_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:703:20: delete ! in TFit::status_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:707:26: replace * with + in TFit::status_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:707:26: replace * with / in TFit::status_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:708:38: replace && with || in TFit::status_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:708:22: replace > with == in TFit::status_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:708:22: replace > with < in TFit::status_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:708:22: replace > with >= in TFit::status_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:708:16: replace * with + in TFit::status_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:708:16: replace * with / in TFit::status_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:708:32: replace * with + in TFit::status_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:708:32: replace * with / in TFit::status_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:708:45: replace > with == in TFit::status_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:708:45: replace > with < in TFit::status_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:708:45: replace > with >= in TFit::status_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:718:9: replace TFit::status -> TStatus with Default::default()
-crates/rheon-core/src/dist_fit/t_fit.rs:723:12: delete ! in TFit::status
-crates/rheon-core/src/dist_fit/t_fit.rs:734:9: replace TFit::shape_status -> TStatus with Default::default()
-crates/rheon-core/src/dist_fit/t_fit.rs:736:41: replace * with + in TFit::shape_status
-crates/rheon-core/src/dist_fit/t_fit.rs:736:41: replace * with / in TFit::shape_status
-crates/rheon-core/src/dist_fit/t_fit.rs:737:38: replace && with || in TFit::shape_status
-crates/rheon-core/src/dist_fit/t_fit.rs:737:22: replace > with == in TFit::shape_status
-crates/rheon-core/src/dist_fit/t_fit.rs:737:22: replace > with < in TFit::shape_status
 crates/rheon-core/src/dist_fit/t_fit.rs:737:22: replace > with >= in TFit::shape_status
-crates/rheon-core/src/dist_fit/t_fit.rs:737:16: replace * with + in TFit::shape_status
-crates/rheon-core/src/dist_fit/t_fit.rs:737:16: replace * with / in TFit::shape_status
-crates/rheon-core/src/dist_fit/t_fit.rs:737:32: replace * with + in TFit::shape_status
-crates/rheon-core/src/dist_fit/t_fit.rs:737:32: replace * with / in TFit::shape_status
-crates/rheon-core/src/dist_fit/t_fit.rs:737:45: replace > with == in TFit::shape_status
-crates/rheon-core/src/dist_fit/t_fit.rs:737:45: replace > with < in TFit::shape_status
 crates/rheon-core/src/dist_fit/t_fit.rs:737:45: replace > with >= in TFit::shape_status
-crates/rheon-core/src/dist_fit/t_fit.rs:747:9: replace TFit::sound -> bool with true
-crates/rheon-core/src/dist_fit/t_fit.rs:747:9: replace TFit::sound -> bool with false
-crates/rheon-core/src/dist_fit/t_fit.rs:749:13: replace && with || in TFit::sound
-crates/rheon-core/src/dist_fit/t_fit.rs:748:13: replace && with || in TFit::sound
-crates/rheon-core/src/dist_fit/t_fit.rs:747:20: replace + with - in TFit::sound
-crates/rheon-core/src/dist_fit/t_fit.rs:747:20: replace + with * in TFit::sound
-crates/rheon-core/src/dist_fit/t_fit.rs:759:21: replace && with || in TFit::sound
-crates/rheon-core/src/dist_fit/t_fit.rs:752:21: replace && with || in TFit::sound
-crates/rheon-core/src/dist_fit/t_fit.rs:751:21: replace && with || in TFit::sound
-crates/rheon-core/src/dist_fit/t_fit.rs:751:30: replace >= with < in TFit::sound
-crates/rheon-core/src/dist_fit/t_fit.rs:766:33: replace && with || in TFit::sound
-crates/rheon-core/src/dist_fit/t_fit.rs:765:33: replace && with || in TFit::sound
-crates/rheon-core/src/dist_fit/t_fit.rs:764:33: replace && with || in TFit::sound
-crates/rheon-core/src/dist_fit/t_fit.rs:763:33: replace && with || in TFit::sound
-crates/rheon-core/src/dist_fit/t_fit.rs:764:44: replace >= with < in TFit::sound
-crates/rheon-core/src/dist_fit/t_fit.rs:765:44: replace >= with < in TFit::sound
-crates/rheon-core/src/dist_fit/t_fit.rs:766:44: replace >= with < in TFit::sound
 crates/rheon-core/src/multinomial/restart.rs:19:5: replace forgotten -> bool with true
 crates/rheon-core/src/multinomial/restart.rs:19:5: replace forgotten -> bool with false
 crates/rheon-core/src/multinomial/restart.rs:19:24: replace && with || in forgotten
