@@ -828,3 +828,6 @@ mod tests {
         assert_ne!(enough.alpha, 1.0 / (yy9 / 9.0 + f64::EPSILON));
     }
 }
+
+#[cfg(test)]
+mod mutant_tests;
