@@ -1290,7 +1290,7 @@ fn brackets_the_root(v: V, u: f64, eta: f64, c: f64, y: f64) -> bool {
         (&u - &eta) * var + &c * (&u - &y)
     };
     let bits = u.to_bits();
-    let lo = f64::from_bits(bits.saturating_sub(4096).max(1));
+    let lo = f64::from_bits(bits.saturating_sub(4096));
     let mut hi = f64::from_bits(bits + 4096);
     if matches!(v, V::Binomial) {
         hi = hi.min(1.0);
@@ -1390,3 +1390,300 @@ const EXTREME: [V; 6] = [
 ];
 const EXTREME_PASSES: [u64; EXTREME.len()] = [13224, 10290, 11357, 9697, 13129, 11798];
 const EXTREME_ROOTS: [u32; EXTREME.len()] = [3507, 3122, 3122, 3117, 3566, 1280];
+
+/// Whether no solver at double precision can hold the root: `c` against `η`
+/// cancelling to nothing, `α η` against 1, or a product `c y` below the least
+/// normal double.
+fn lost(v: V, eta: f64, c: f64, y: f64) -> bool {
+    (c - eta).abs() <= 1e-12 * c
+        || c * y < 1e-290
+        || matches!(v, V::NegBin(a) if (a * eta - 1.0).abs() < 1e-9)
+}
+
+/// The grid the rescaled solvers are run on.
+fn rescaled_grid() -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+    let etas = vec![
+        -f64::MAX,
+        -1.7e308,
+        -1.7e307,
+        -1e300,
+        -1e200,
+        -1e101,
+        -1e8,
+        -1e3,
+        -10.0,
+        -2.0,
+        -1.0,
+        -1e-100,
+        -1e-300,
+        0.0,
+        1e-300,
+        1e-100,
+        1e-9,
+        1e-3,
+        0.3,
+        1.0,
+        1.5,
+        10.0,
+        1e3,
+        1e8,
+        1e100,
+        1e200,
+        1e300,
+    ];
+    let cs = vec![
+        1e-320,
+        1e-300,
+        1e-200,
+        1e-100,
+        1e-90,
+        1e-30,
+        1e-15,
+        1e-6,
+        0.5,
+        1.0,
+        10.0,
+        1e6,
+        1e50,
+        1e100,
+        1e200,
+        1e300,
+        1e308,
+        f64::MAX,
+    ];
+    let ys = vec![
+        5e-324,
+        1e-320,
+        1e-300,
+        1e-201,
+        1e-100,
+        1e-20,
+        1e-3,
+        0.3,
+        1.0,
+        4.0,
+        10.0,
+        1e3,
+        1e9,
+        1e50,
+        1e100,
+        1e200,
+        1e300,
+        f64::MAX,
+    ];
+    (etas, cs, ys)
+}
+
+/// **The rescaled rising solvers find the root in the passes measured**: on
+/// rows with `η < y` across the doubles, those `c` and `y` whose scaled
+/// coefficients would underflow or overflow included, every root brackets its
+/// equation's sign change at 2,400 bits, as many rows have a root as when
+/// measured (2026-12-24), and each family's passes stay within its total.
+#[test]
+fn the_rescaled_rising_solvers_find_their_roots() {
+    type Solve = fn(f64, f64, f64) -> Option<Root>;
+    let (etas, cs, ys) = rescaled_grid();
+    let solvers: [(V, Solve); 6] = [
+        (V::Gamma, gamma_monotone_rescaled),
+        (V::InvGauss, ig_monotone_rescaled),
+        (V::NegBin(1.0), |e, c, y| nb_monotone_rescaled(1.0, e, c, y)),
+        (V::NegBin(1e-8), |e, c, y| {
+            nb_monotone_rescaled(1e-8, e, c, y)
+        }),
+        (V::NegBin(1e8), |e, c, y| nb_monotone_rescaled(1e8, e, c, y)),
+        (V::NegBin(1e300), |e, c, y| {
+            nb_monotone_rescaled(1e300, e, c, y)
+        }),
+    ];
+    let mut got = [(0u32, 0u64); 6];
+    let mut bad = Vec::new();
+    for (i, &(v, solve)) in solvers.iter().enumerate() {
+        for &eta in &etas {
+            for &c in &cs {
+                for &y in ys.iter().filter(|&&y| y > eta) {
+                    let Some(r) = solve(eta, c, y) else { continue };
+                    // Under the identity link the mean is `η` itself.
+                    assert!(
+                        r.mu == r.u,
+                        "{v:?} η {eta:e} c {c:e} y {y:e}: {:e} {:e}",
+                        r.u,
+                        r.mu
+                    );
+                    got[i].0 += 1;
+                    got[i].1 += u64::from(r.passes);
+                    if !lost(v, eta, c, y) && !brackets_the_root(v, r.u, eta, c, y) {
+                        bad.push(format!("{v:?} η {eta:e} c {c:e} y {y:e}: {:e}", r.u));
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "{} roots off: {:?}",
+        bad.len(),
+        &bad[..bad.len().min(20)]
+    );
+    for (i, &(v, _)) in solvers.iter().enumerate() {
+        assert!(
+            got[i].0 >= RISING[i].0 && got[i].1 <= RISING[i].1,
+            "{v:?}: measured {got:?}"
+        );
+    }
+}
+
+/// Roots and passes of the rescaled rising solvers, in the order of the test.
+const RISING: [(u32, u64); 6] = [
+    (6298, 30536),
+    (6408, 30885),
+    (5515, 24282),
+    (5515, 23749),
+    (5515, 24175),
+    (5515, 26269),
+];
+
+/// **The inverse Gaussian's lower branch is solved on `[y, u_hi]`**, `u_hi`
+/// below `η/2`: `(y, 0)` where the bracket is empty or the cubic ratio
+/// overflows, none where the equation is still negative at `u_hi`, and
+/// otherwise its sign change, in the passes measured (2026-12-24).
+#[test]
+fn the_inverse_gaussian_lower_branch_stays_below_its_bound() {
+    let (etas, cs, ys) = rescaled_grid();
+    let (mut roots, mut none, mut at_y, mut passes) = (0u32, 0u32, 0u32, 0u64);
+    let mut bad = Vec::new();
+    for &eta in etas.iter().filter(|&&e| e > 0.0) {
+        for &c in &cs {
+            for &y in &ys {
+                for u_hi in [1e-200, 1e-100, 0.05, 1.0, 10.0, 1e100] {
+                    if !(u_hi < 0.5 * eta && y < eta) {
+                        continue;
+                    }
+                    let Some((u, p)) = ig_lower_rescaled(eta, c, y, u_hi) else {
+                        none += 1;
+                        // Negative at `u_hi`: the root is past it.
+                        assert!(
+                            lost(V::InvGauss, eta, c, y)
+                                || !brackets_the_root(V::InvGauss, u_hi, eta, c, y),
+                            "η {eta:e} c {c:e} y {y:e} u_hi {u_hi:e}"
+                        );
+                        continue;
+                    };
+                    passes += u64::from(p);
+                    if p == 0 && u == y {
+                        at_y += 1;
+                        continue;
+                    }
+                    roots += 1;
+                    assert!(u >= y && u <= u_hi, "η {eta:e} c {c:e} y {y:e}: {u:e}");
+                    // `η u²` against `c` cancels as `η` against `c` does.
+                    if !lost(V::InvGauss, eta, c, y)
+                        && (c - eta * u * u).abs() > 1e-10 * c
+                        && !brackets_the_root(V::InvGauss, u, eta, c, y)
+                    {
+                        bad.push(format!("η {eta:e} c {c:e} y {y:e} u_hi {u_hi:e}: {u:e}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "{} roots off: {:?}",
+        bad.len(),
+        &bad[..bad.len().min(20)]
+    );
+    assert_eq!(
+        (roots, none, at_y),
+        LOWER,
+        "roots, none and y; passes {passes}"
+    );
+    assert!(passes <= LOWER_PASSES, "{passes}");
+}
+
+const LOWER: (u32, u32, u32) = (412, 2663, 6123);
+const LOWER_PASSES: u64 = 800;
+
+/// **Rows the rescaled solvers treat apart**: a root below the least positive
+/// double has none, a scaled weight that rounds to infinity is solved at `y` in
+/// no pass, and the lower branch takes the passes measured on rows within its
+/// bound `u_hi < η/2` (2026-12-24), where a derivative off by a factor costs
+/// ten times as many.
+#[test]
+fn rescaled_rows_at_the_edges_of_the_doubles() {
+    // The closed-form lower bound of the Gamma's bracket, `η <= 0`, is a
+    // quarter of the root's scale: a worse one costs a pass on these.
+    for (eta, c, y, most) in [
+        (-2.0, 1.0, 4.0, 5),
+        (-2.0, 1.0, 10.0, 5),
+        (-1e3, 1.0, 1e9, 6),
+    ] {
+        let r = gamma_monotone_rescaled(eta, c, y).expect("a root");
+        assert!(
+            brackets_the_root(V::Gamma, r.u, eta, c, y),
+            "{eta}: {}",
+            r.u
+        );
+        assert!(r.passes <= most, "{eta} {c} {y}: {}", r.passes);
+    }
+    // The root is near `√(c y / −η)`, 5e-328: below every positive double.
+    assert!(gamma_monotone_rescaled(-1e8, 5e-324, 5e-324).is_none());
+    // `c` over `(−η) s`, or over `(−η) α s`, rounds to infinity where `c y` over
+    // one power of `s` more does not, or the other way round.
+    let solved_at_y = |r: Option<Root>, y: f64| {
+        let r = r.expect("a root");
+        assert_eq!((r.u, r.passes), (y, 0));
+    };
+    let y = 8.098_510_160_219_619e-195;
+    solved_at_y(
+        gamma_monotone_rescaled(-1.844_736_280_968_113_8e107, 2.685_684_424_762_239e221, y),
+        y,
+    );
+    let y = 5.057_605_244_284_585e-265;
+    solved_at_y(
+        gamma_monotone_rescaled(-5.715_058_958_802_802_6e107, 5.196_144_307_915_899e151, y),
+        y,
+    );
+    let y = 3.414_166_674_843_953e-282;
+    solved_at_y(
+        nb_monotone_rescaled(
+            5.184_044_758_875_809e26,
+            -8.839_296_715_311_733e-14,
+            1.589_034_302_212_692e295,
+            y,
+        ),
+        y,
+    );
+    let y = 9.604_308_447_003_244e-272;
+    solved_at_y(
+        nb_monotone_rescaled(
+            8_519_489_903_165_045.0,
+            -1.824_263_086_645_662_3e-16,
+            3.279_465_227_045_645e292,
+            y,
+        ),
+        y,
+    );
+    solved_at_y(ig_monotone_rescaled(-1e200, f64::MAX, 1e-100), 1e-100);
+    for (eta, c, y, u_hi, most) in [
+        (5.0, 1e3, 0.5, 1.0, 3),
+        (1e3, 1e6, 4.0, 10.0, 5),
+        (5.0, 6.0, 0.3, 1.0, 5),
+        (5.0, 15.0, 0.7, 1.0, 5),
+        (5.0, 6.0, 0.2, 1.0, 5),
+        (12.0, 15.0, 0.2, 1.0, 5),
+        (10.0, 25.0, 0.5, 1.0, 6),
+        (12.0, 25.0, 0.5, 1.0, 7),
+        (10.0, 40.0, 0.7, 1.0, 7),
+        (12.0, 40.0, 0.7, 1.0, 5),
+        (3.0, 6.0, 0.5, 1.0, 6),
+        (1e300, 1e308, 0.99, 1.0, 3),
+        (1e3, 1e6, 0.99, 1.0, 4),
+    ] {
+        let (u, passes) = ig_lower_rescaled(eta, c, y, u_hi).expect("a root");
+        assert!(
+            brackets_the_root(V::InvGauss, u, eta, c, y),
+            "{eta} {c} {y}: {u}"
+        );
+        assert!(passes <= most, "{eta} {c} {y}: {passes}");
+    }
+}

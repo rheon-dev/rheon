@@ -4859,3 +4859,45 @@ function = "solve_bracket"
 mutation = "replace > with >="
 line_has = "if d > 0.0 && d.is_finite() {"
 why = """a slope of 0 gives a step of ±∞, which no acceptance test takes, and the split that follows is the one the branch for no slope makes"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "gamma_monotone_rescaled"
+mutation = "replace > with >="
+line_has = "if eta > 0.0 && eta > 1e6 * b {"
+why = """`b` is at least 0 for `c, y > 0`, so `η > 0` follows from the second test; at `η = 1e6·b` exactly the root is `η` to the last bit (`(c y / η³) ≤ (b/η)³ = 1e-18`), which the solve returns as well"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_monotone_rescaled"
+mutation = "replace > with >="
+line_has = "if eta > 0.0 && eta > 1e9 * b {"
+why = """`b` is at least 0 for `c, y > 0`, so `η > 0` follows from the second test; at `η = 1e9·b` exactly the root is `η` to the last bit (the root is `η (1 + c (y − η) / (η² (1 + α η)))` with that excess at most `(b/η)² = 1e-18`), which the solve returns as well"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_monotone_rescaled"
+mutation = "replace > with >="
+line_has = "if eta > 0.0 && eta > 1e5 * b {"
+why = """`b` is at least 0 for `c, y > 0`, so `η > 0` follows from the second test; at `η = 1e5·b` exactly the root is `η` to the last bit (the excess `c (y − η) / η⁴` is at most `(b/η)⁴ = 1e-20`), which the solve returns as well"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_monotone_rescaled"
+mutation = "replace > with >="
+line_has = "} else if as_p > 1.0 {"
+why = """at `α s = 1` both branches give the same `b0`, `b1`, `ch1` and `cyh`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_monotone_rescaled"
+mutation = "replace > with >="
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = """for `c, y > 0` and finite `η < y`, `r_scale` is at least `∛c ∛y / ∛|η|` over the smallest and largest doubles, about 5e-319, so `s > 0`, and `s <= y` is finite: the guard never fires"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_monotone_rescaled"
+mutation = "replace && with ||"
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = """for `c, y > 0` and finite `η < y`, `r_scale` is at least `∛c ∛y / ∛|η|` over the smallest and largest doubles, about 5e-319, so `s > 0`, and `s <= y` is finite: both conditions always hold"""
