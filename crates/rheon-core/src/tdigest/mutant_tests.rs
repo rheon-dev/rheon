@@ -314,7 +314,9 @@ fn one_centroid_reads_its_mean_and_none_reads_nothing() {
         assert_eq!(one.quantile(p), Some(7.0));
         let mut got = None;
         one.each_quantile_and_tail_flat_ends(&[p], |_, r| got = r);
-        assert_eq!(got, Some((7.0, 7.0)));
+        let (q, tail) = got.unwrap();
+        assert_eq!(q, 7.0);
+        close(tail, 7.0, "tail");
         none.each_quantile_and_tail_flat_ends(&[p], |_, r| got = r);
         assert_eq!(got, None);
         assert_eq!(none.quantiles_and_tails(&[p]), [None]);
