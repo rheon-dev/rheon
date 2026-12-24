@@ -1172,6 +1172,9 @@ pub enum HitTest {
 }
 
 #[cfg(test)]
+mod mutant_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

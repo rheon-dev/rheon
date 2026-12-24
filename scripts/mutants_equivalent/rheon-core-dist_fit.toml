@@ -627,3 +627,161 @@ function = "expected_info_phi"
 mutation = "replace * with /"
 line_has = "let w = (u - gam) / del;\n        let e = libm::exp(-w.abs());\n        let e2 = e * e;\n        let th = (1.0 - e2) / (1.0 + e2) * w.signum();"
 why = """signum is 1 or -1 (NaN for a NaN w), and x * s = x / s for each"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "gamma_positive_bin_gl"
+mutation = "replace + with -"
+line_has = """
+        for &(node, _) in &GL8 {
+            for sign in [-1.0, 1.0] {
+                let u = mid + sign * half * node;"""
+columns = [29]
+why = """`sign` runs over -1 and 1 and the product by -1 is exact, so the \
+two passes visit the same two points in the other order, and the loop keeps \
+only their largest log density"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "gamma_positive_bin_gl"
+mutation = "replace > with >="
+line_has = "if l > lmax {"
+why = """at `l == lmax` the assignment puts back the value already there"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "phase_avg_info"
+mutation = "replace < with <="
+line_has = "if p < 1e-8 && step >= 4 {"
+why = """`p` is `libm::exp` of a double, and no double has exactly `1e-8` for \
+its exponential: next to `ln 1e-8` the exponentials step over it, 11 ulps \
+below and 11 above, and the function is monotone there"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "phase_avg_info"
+mutation = "replace < with <="
+line_has = "let (lo_x, hi_x) = if dir < 0 {"
+why = """`dir` is -1 or 1, never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "normal_interval_ll_score"
+mutation = "replace + with -"
+line_has = """
+        for &(node, _) in &GL8 {
+            for sign in [-1.0, 1.0] {
+                let z = mid + sign * half * node;"""
+columns = [29]
+why = """`sign` runs over -1 and 1 and the product by -1 is exact, so the \
+two passes visit the same two points in the other order, and the loop keeps \
+only their largest log density"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "normal_interval_ll_score"
+mutation = "replace > with >="
+line_has = "if l > lmax {"
+why = """at `l == lmax` the assignment puts back the value already there"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/student_t.rs"
+function = "cdf"
+mutation = "replace > with >="
+line_has = "return if z > 0.0 { 1.0 } else { 0.0 };"
+why = """the line runs only where `z` is infinite, never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/student_t.rs"
+function = "cdf_sf"
+mutation = "replace < with <="
+line_has = """
+pub(crate) fn cdf_sf(z: f64, eta: f64) -> (f64, f64) {
+    if z < 0.0 {"""
+why = """the two part only at `z == 0`, where `cdf` is exactly 0.5 on every route (`half_the_mass_is_below_zero`), so both arms give `(0.5, 0.5)`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/ged.rs"
+function = "cdf_sf"
+mutation = "replace < with <="
+line_has = "if z < 0.0 {"
+why = """the two part only at `z == 0`, where `gammaincc(g, 0)` is exactly 1 and `half_q` exactly 0.5, so both arms give `(0.5, 0.5)`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/ged.rs"
+function = "ppf"
+mutation = "replace < with <="
+line_has = "let lower = p < 0.5;"
+why = """the two part only at `p == 0.5`, where the tail is 0.5 either way and the gamma quantile 0, so the answers are zeros of opposite sign (`-0.0 == 0.0`), which every caller moves by the location and scale"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/skewt_fit.rs"
+function = "chol_solve"
+mutation = "replace > with >="
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = """a zero pivot then gives a zero `l_ii`, so that coordinate's solve is divided by it and is not finite, and the last line returns `None` all the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/skewt_fit.rs"
+function = "chol_solve"
+mutation = "replace + with *"
+line_has = "for k in i + 1..n {"
+why = """`k` then starts at `i`, and the added term is `l[i][i] * out[idx[i]]` before that entry is written, a finite number times 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/fit2.rs"
+function = "Fit2::learn"
+mutation = "replace < with <="
+line_has = "lo[k] < hi[k]"
+why = """the two part only where `lo == hi`, a fixed location of the normal's lattice, where `step_in_box` holds the coordinate on its first solve's direction and solves the rest again: the same step"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/weibull.rs"
+function = "lattice_scores"
+mutation = "replace || with &&"
+line_has = "if bx <= ax || bx.is_nan() || ax.is_nan() {"
+columns = [17]
+why = """a cell the guard misses is refused by `eval_interval` all the same (`bx > ax && bx > 0.0` fails), and `unwrap_or` gives the same `-inf`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/weibull.rs"
+function = "lattice_scores"
+mutation = "replace || with &&"
+line_has = "if bx <= ax || bx.is_nan() || ax.is_nan() {"
+columns = [32]
+why = """a cell the guard misses is refused by `eval_interval` all the same (`bx > ax && bx > 0.0` fails), and `unwrap_or` gives the same `-inf`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/t_fit.rs"
+function = "chol_solve"
+mutation = "replace > with >="
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = """a pivot of exactly 0 let through divides its own unknown by 0, `x/0`, which is never finite, and the finite check at the end refuses the answer: `None` either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/t_fit.rs"
+function = "chol_solve"
+mutation = "replace + with *"
+line_has = "for k in i + 1..n {"
+why = """the added term is `l[i][i] * out[idx[i]]` before `out[idx[i]]` is set: a finite pivot times 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/t_fit.rs"
+function = "eval_lattice"
+mutation = "replace > with >="
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = """a scale of 0 let through is refused by `interval_eval`, which wants `scale_hint > 0`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/trusted.rs"
+function = "solve"
+mutation = "replace > with >="
+line_has = "if !(a[piv][col].abs() > 0.0) {"
+why = """a pivot of 0 let through makes its own unknown `s/0`, never finite, and the finite check at the end refuses the answer: `None` either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/skew_t.rs"
+function = "Shape::lower_es"
+mutation = "delete -"
+line_has = "self.a + hi * hi * self.g_partial(-x / hi)"
+why = """`g_partial(m)` reads `m` through `tau * tau` and `log_density(tau)`, both even: the same bits"""
