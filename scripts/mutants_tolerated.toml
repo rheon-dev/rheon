@@ -1717,3 +1717,21 @@ line_has = "left -= step;"
 kind = "loop"
 why = """`step` is `left.min(1000)`, so `left / step` is at least 1 and never 0: \
 the loop halves the weights for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tdigest.rs"
+function = "TDigest::merge_sorted_into"
+mutation = "replace += with *="
+line_has = "i += 1;"
+kind = "loop"
+why = """`i` starts at 0 and `0 * 1` is 0: the walk takes the first centroid for ever, \
+pushing it each time, until the test is killed for memory or time"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tdigest.rs"
+function = "TDigest::merge_sorted_into"
+mutation = "replace += with *="
+line_has = "j += 1;"
+kind = "loop"
+why = """`j` starts at 0 and `0 * 1` is 0: the walk takes the first fresh row for \
+ever, pushing it each time, until the test is killed for memory or time"""

@@ -33,90 +33,9 @@ crates/rheon-core/src/tdigest.rs:308:34: replace + with - in TDigest::merge_from
 crates/rheon-core/src/tdigest.rs:308:55: replace < with == in TDigest::merge_from
 crates/rheon-core/src/tdigest.rs:308:55: replace < with > in TDigest::merge_from
 crates/rheon-core/src/tdigest.rs:308:55: replace < with <= in TDigest::merge_from
-crates/rheon-core/src/tdigest.rs:328:9: replace TDigest::update with ()
-crates/rheon-core/src/tdigest.rs:328:12: delete ! in TDigest::update
-crates/rheon-core/src/tdigest.rs:328:28: replace && with || in TDigest::update
-crates/rheon-core/src/tdigest.rs:328:33: replace > with == in TDigest::update
-crates/rheon-core/src/tdigest.rs:328:33: replace > with < in TDigest::update
-crates/rheon-core/src/tdigest.rs:328:33: replace > with >= in TDigest::update
-crates/rheon-core/src/tdigest.rs:328:39: replace && with || in TDigest::update
-crates/rheon-core/src/tdigest.rs:338:30: replace == with != in TDigest::update
-crates/rheon-core/src/tdigest.rs:339:27: replace * with / in TDigest::update
 crates/rheon-core/src/tdigest.rs:339:27: replace * with + in TDigest::update
-crates/rheon-core/src/tdigest.rs:340:44: replace - with / in TDigest::update
-crates/rheon-core/src/tdigest.rs:340:44: replace - with + in TDigest::update
-crates/rheon-core/src/tdigest.rs:347:30: replace >= with < in TDigest::update
-crates/rheon-core/src/tdigest.rs:357:9: replace TDigest::limit -> f64 with -1.0
-crates/rheon-core/src/tdigest.rs:357:9: replace TDigest::limit -> f64 with 0.0
-crates/rheon-core/src/tdigest.rs:357:9: replace TDigest::limit -> f64 with 1.0
-crates/rheon-core/src/tdigest.rs:357:21: replace * with / in TDigest::limit
-crates/rheon-core/src/tdigest.rs:357:21: replace * with + in TDigest::limit
-crates/rheon-core/src/tdigest.rs:357:25: replace - with / in TDigest::limit
-crates/rheon-core/src/tdigest.rs:357:25: replace - with + in TDigest::limit
-crates/rheon-core/src/tdigest.rs:358:14: replace >= with < in TDigest::limit
-crates/rheon-core/src/tdigest.rs:361:21: replace * with / in TDigest::limit
-crates/rheon-core/src/tdigest.rs:361:21: replace * with + in TDigest::limit
-crates/rheon-core/src/tdigest.rs:361:26: replace * with + in TDigest::limit
-crates/rheon-core/src/tdigest.rs:361:26: replace * with / in TDigest::limit
-crates/rheon-core/src/tdigest.rs:361:33: replace - with / in TDigest::limit
-crates/rheon-core/src/tdigest.rs:361:33: replace - with + in TDigest::limit
-crates/rheon-core/src/tdigest.rs:362:14: replace + with * in TDigest::limit
-crates/rheon-core/src/tdigest.rs:362:14: replace + with - in TDigest::limit
-crates/rheon-core/src/tdigest.rs:362:18: replace * with / in TDigest::limit
-crates/rheon-core/src/tdigest.rs:362:18: replace * with + in TDigest::limit
-crates/rheon-core/src/tdigest.rs:362:31: replace + with - in TDigest::limit
-crates/rheon-core/src/tdigest.rs:362:31: replace + with * in TDigest::limit
-crates/rheon-core/src/tdigest.rs:362:35: replace * with / in TDigest::limit
-crates/rheon-core/src/tdigest.rs:362:35: replace * with + in TDigest::limit
-crates/rheon-core/src/tdigest.rs:362:49: replace / with * in TDigest::limit
-crates/rheon-core/src/tdigest.rs:362:49: replace / with % in TDigest::limit
-crates/rheon-core/src/tdigest.rs:386:17: replace < with == in TDigest::merge_sorted_into
-crates/rheon-core/src/tdigest.rs:386:17: replace < with <= in TDigest::merge_sorted_into
-crates/rheon-core/src/tdigest.rs:386:17: replace < with > in TDigest::merge_sorted_into
-crates/rheon-core/src/tdigest.rs:386:40: replace && with || in TDigest::merge_sorted_into
-crates/rheon-core/src/tdigest.rs:386:45: replace < with == in TDigest::merge_sorted_into
-crates/rheon-core/src/tdigest.rs:386:45: replace < with > in TDigest::merge_sorted_into
-crates/rheon-core/src/tdigest.rs:386:45: replace < with <= in TDigest::merge_sorted_into
-crates/rheon-core/src/tdigest.rs:389:19: replace += with -= in TDigest::merge_sorted_into
 crates/rheon-core/src/tdigest.rs:389:19: replace += with *= in TDigest::merge_sorted_into
 crates/rheon-core/src/tdigest.rs:392:19: replace += with *= in TDigest::merge_sorted_into
-crates/rheon-core/src/tdigest.rs:392:19: replace += with -= in TDigest::merge_sorted_into
-crates/rheon-core/src/tdigest.rs:404:24: replace + with - in TDigest::merge_sorted_into
-crates/rheon-core/src/tdigest.rs:404:24: replace + with * in TDigest::merge_sorted_into
-crates/rheon-core/src/tdigest.rs:404:28: replace + with - in TDigest::merge_sorted_into
-crates/rheon-core/src/tdigest.rs:404:28: replace + with * in TDigest::merge_sorted_into
-crates/rheon-core/src/tdigest.rs:404:34: replace / with * in TDigest::merge_sorted_into
-crates/rheon-core/src/tdigest.rs:404:34: replace / with % in TDigest::merge_sorted_into
-crates/rheon-core/src/tdigest.rs:404:42: replace <= with > in TDigest::merge_sorted_into
-crates/rheon-core/src/tdigest.rs:405:19: replace += with -= in TDigest::merge_sorted_into
-crates/rheon-core/src/tdigest.rs:405:19: replace += with *= in TDigest::merge_sorted_into
-crates/rheon-core/src/tdigest.rs:406:19: replace += with *= in TDigest::merge_sorted_into
-crates/rheon-core/src/tdigest.rs:406:19: replace += with -= in TDigest::merge_sorted_into
-crates/rheon-core/src/tdigest.rs:406:26: replace - with / in TDigest::merge_sorted_into
-crates/rheon-core/src/tdigest.rs:406:26: replace - with + in TDigest::merge_sorted_into
-crates/rheon-core/src/tdigest.rs:406:31: replace * with / in TDigest::merge_sorted_into
-crates/rheon-core/src/tdigest.rs:406:31: replace * with + in TDigest::merge_sorted_into
-crates/rheon-core/src/tdigest.rs:406:36: replace / with % in TDigest::merge_sorted_into
-crates/rheon-core/src/tdigest.rs:406:36: replace / with * in TDigest::merge_sorted_into
-crates/rheon-core/src/tdigest.rs:409:24: replace += with -= in TDigest::merge_sorted_into
-crates/rheon-core/src/tdigest.rs:409:24: replace += with *= in TDigest::merge_sorted_into
-crates/rheon-core/src/tdigest.rs:410:43: replace / with % in TDigest::merge_sorted_into
-crates/rheon-core/src/tdigest.rs:410:43: replace / with * in TDigest::merge_sorted_into
-crates/rheon-core/src/tdigest.rs:438:9: replace TDigest::settled -> Vec<(f64, f64)> with vec![(1.0, 0.0)]
-crates/rheon-core/src/tdigest.rs:438:9: replace TDigest::settled -> Vec<(f64, f64)> with vec![(1.0, 1.0)]
-crates/rheon-core/src/tdigest.rs:438:9: replace TDigest::settled -> Vec<(f64, f64)> with vec![(0.0, -1.0)]
-crates/rheon-core/src/tdigest.rs:438:9: replace TDigest::settled -> Vec<(f64, f64)> with vec![]
-crates/rheon-core/src/tdigest.rs:438:9: replace TDigest::settled -> Vec<(f64, f64)> with vec![(-1.0, 1.0)]
-crates/rheon-core/src/tdigest.rs:438:9: replace TDigest::settled -> Vec<(f64, f64)> with vec![(1.0, -1.0)]
-crates/rheon-core/src/tdigest.rs:438:9: replace TDigest::settled -> Vec<(f64, f64)> with vec![(0.0, 1.0)]
-crates/rheon-core/src/tdigest.rs:438:9: replace TDigest::settled -> Vec<(f64, f64)> with vec![(-1.0, -1.0)]
-crates/rheon-core/src/tdigest.rs:438:9: replace TDigest::settled -> Vec<(f64, f64)> with vec![(-1.0, 0.0)]
-crates/rheon-core/src/tdigest.rs:438:9: replace TDigest::settled -> Vec<(f64, f64)> with vec![(0.0, 0.0)]
-crates/rheon-core/src/tdigest.rs:455:9: replace TDigest::read_points -> Vec<(f64, f64)> with vec![(0.0, 1.0)]
-crates/rheon-core/src/tdigest.rs:455:9: replace TDigest::read_points -> Vec<(f64, f64)> with vec![(0.0, -1.0)]
-crates/rheon-core/src/tdigest.rs:455:9: replace TDigest::read_points -> Vec<(f64, f64)> with vec![(-1.0, 1.0)]
-crates/rheon-core/src/tdigest.rs:455:9: replace TDigest::read_points -> Vec<(f64, f64)> with vec![(1.0, 1.0)]
-crates/rheon-core/src/tdigest.rs:455:9: replace TDigest::read_points -> Vec<(f64, f64)> with vec![(0.0, 0.0)]
 crates/rheon-core/src/tdigest.rs:455:9: replace TDigest::read_points -> Vec<(f64, f64)> with vec![]
 crates/rheon-core/src/tdigest.rs:455:9: replace TDigest::read_points -> Vec<(f64, f64)> with vec![(-1.0, -1.0)]
 crates/rheon-core/src/tdigest.rs:455:9: replace TDigest::read_points -> Vec<(f64, f64)> with vec![(-1.0, 0.0)]
