@@ -1831,5 +1831,8 @@ fn jacobi_eigh(a_in: &[f64], n: usize) -> (Vec<f64>, Vec<f64>) {
 }
 
 #[cfg(test)]
+#[path = "qp_mutant_tests.rs"]
+mod mutant_tests;
+#[cfg(test)]
 #[path = "qp_tests.rs"]
 mod tests;
