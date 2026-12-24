@@ -659,3 +659,5 @@ crates/rheon-core/src/krls/ald.rs:651:38: replace * with + in AldState::learn
 crates/rheon-core/src/krls/ald.rs:651:38: replace * with / in AldState::learn
 crates/rheon-core/src/krls/ald.rs:651:53: replace * with + in AldState::learn
 crates/rheon-core/src/krls/ald.rs:651:53: replace * with / in AldState::learn
+crates/rheon-core/src/krls/ald.rs:515:56: replace * with / in AldState::learn
+crates/rheon-core/src/krls/ald.rs:554:25: replace * with / in AldState::learn

@@ -5945,3 +5945,18 @@ mutation = "replace && with ||"
 line_has = "if !(w_new > 0.0 && w_new.is_finite()) {"
 columns = [26]
 why = """`w` is at least the smallest normal and `w_old` a sum of weights within the input bound, so `w_new` is finite and above 0: the guard never fires"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/ald.rs"
+function = "AldState::learn"
+mutation = "replace * with +"
+line_has = "|| !(w * max_psi * max_y).is_finite() {"
+columns = [56, 66]
+why = """this test decides only where `w psi y` overflows and `w psi^2` does not, which needs `psi < |y|`; with `w` and `|y|` within the input bound of 1e100 and `psi^2` finite, neither the product nor either sum can overflow there"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/ald.rs"
+function = "AldState::learn"
+mutation = "replace > with >="
+line_has = "if alpha_w > 0.0 {"
+why = """at `alpha_w == 0` the row's deviations are scaled to 0 and the rotation passes over every zero entry: nothing moves"""

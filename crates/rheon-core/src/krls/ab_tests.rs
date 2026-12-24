@@ -1041,3 +1041,33 @@ fn a_row_past_a_double_is_not_learned() {
     m.step(&[1e50; 4], &[Some(0.0); 3], 1.0, 1e100);
     assert_eq!(m.n_atoms(), 0);
 }
+
+/// A row with no target ages the history over its own span of the clock: the
+/// next learned row finds it where one step over both spans would.
+#[test]
+fn a_decay_put_off_is_taken_with_the_next_row_learned() {
+    let fit = |skip: bool| {
+        let mut m = Krls::new(decaying()).unwrap();
+        for i in 0..3 {
+            m.step(&row(i), &[Some(i as f64); 3], 1.0, 1.0);
+        }
+        if skip {
+            m.step(&row(7), &[None; 3], 1.0, 1.0);
+        }
+        m.step(&row(1), &[Some(5.0); 3], if skip { 1.0 } else { 2.0 }, 1.0);
+        m.predict(&row(2), 1.0).pred
+    };
+    for (a, b) in fit(true).iter().zip(fit(false)) {
+        assert!((a - b).abs() <= 1e-12 * b.abs().max(1.0), "{a} {b}");
+    }
+}
+
+/// A row whose coordinates are all 0, as a linear kernel's row at the origin
+/// is, is learned.
+#[test]
+fn a_row_at_the_origin_of_a_linear_kernel_is_learned() {
+    let mut m = Krls::new(kernel(Linear)).unwrap();
+    m.step(&row(1), &[Some(1.0); 3], 1.0, 1.0);
+    m.step(&[0.0; 4], &[Some(2.0); 3], 1.0, 1.0);
+    assert_eq!(m.target_weights(), [2.0; 3]);
+}

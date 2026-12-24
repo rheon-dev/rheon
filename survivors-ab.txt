@@ -1,8 +1,3 @@
-crates/rheon-core/src/krls/ald.rs:515:66: replace * with + in AldState::learn
-crates/rheon-core/src/krls/ald.rs:515:56: replace * with + in AldState::learn
-crates/rheon-core/src/krls/ald.rs:515:56: replace * with / in AldState::learn
-crates/rheon-core/src/krls/ald.rs:554:25: replace * with / in AldState::learn
-crates/rheon-core/src/krls/ald.rs:585:28: replace > with >= in AldState::learn
 crates/rheon-core/src/krls/ald.rs:660:30: replace && with || in AldState::learn
 crates/rheon-core/src/krls/ald.rs:660:16: delete ! in AldState::learn
 crates/rheon-core/src/krls/ald.rs:660:43: replace != with == in AldState::learn
