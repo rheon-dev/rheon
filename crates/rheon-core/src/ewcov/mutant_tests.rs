@@ -802,3 +802,45 @@ fn the_diagonals_low_part_is_kept_and_read() {
     diag.drop_square_lo();
     assert_eq!(diag.q_lo(), None);
 }
+
+/// An update held with no step held leaves the blocked accumulator's merge
+/// bound as the plain one's.
+#[test]
+fn an_empty_held_update_keeps_the_merge_bound() {
+    let feed = |c: &mut EwCov, held: Option<&mut HeldSteps>, t: u64| {
+        let x = [t as f64, (t * t % 7) as f64];
+        match held {
+            Some(h) => c.update_held(&x, 0.9, 1.0, h),
+            None => c.update(&x, 0.9, 1.0),
+        }
+    };
+    let (mut plain, mut via) = (EwCov::new(2), EwCov::new(2));
+    plain.set_block_rows(4);
+    via.set_block_rows(4);
+    let mut held = HeldSteps::default();
+    for t in 0..12 {
+        feed(&mut plain, None, t);
+        feed(&mut via, Some(&mut held), t);
+    }
+    plain.flush();
+    via.flush();
+    let bound = plain.merge_rounding().expect("a bound after a merge");
+    assert!(bound.iter().all(|e| *e > 0.0));
+    assert_eq!(via.merge_rounding(), Some(bound));
+    // A copy of the accumulator keeps the bound.
+    assert_eq!(plain.clone().merge_rounding(), Some(bound));
+    let mut over = EwCov::new(2);
+    over.clone_from(&plain);
+    assert_eq!(over.merge_rounding(), Some(bound));
+}
+
+/// No bound is read for no feature.
+#[test]
+fn no_merge_bound_for_no_feature() {
+    assert_eq!(merge_bound::MergeBound::default().get(0), None);
+    let mut b = merge_bound::MergeBound::default();
+    let mut c = LowerTriangle::zeros(1);
+    c.packed_mut()[0] = f64::NAN;
+    b.open(&c, 1);
+    assert_eq!(b.get(1), Some(&[f64::INFINITY][..]));
+}
