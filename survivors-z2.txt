@@ -1,102 +1,24 @@
-crates/rheon-core/src/power_variation.rs:164:9: replace PvKernel::weight -> f64 with 0.0
-crates/rheon-core/src/power_variation.rs:164:9: replace PvKernel::weight -> f64 with 1.0
-crates/rheon-core/src/power_variation.rs:164:9: replace PvKernel::weight -> f64 with -1.0
-crates/rheon-core/src/power_variation.rs:164:12: delete ! in PvKernel::weight
-crates/rheon-core/src/power_variation.rs:168:39: replace - with + in PvKernel::weight
-crates/rheon-core/src/power_variation.rs:168:39: replace - with / in PvKernel::weight
-crates/rheon-core/src/power_variation.rs:170:43: replace * with + in PvKernel::weight
-crates/rheon-core/src/power_variation.rs:170:43: replace * with / in PvKernel::weight
-crates/rheon-core/src/power_variation.rs:170:50: replace + with - in PvKernel::weight
-crates/rheon-core/src/power_variation.rs:170:50: replace + with * in PvKernel::weight
-crates/rheon-core/src/power_variation.rs:170:83: replace * with + in PvKernel::weight
-crates/rheon-core/src/power_variation.rs:170:83: replace * with / in PvKernel::weight
 crates/rheon-core/src/power_variation.rs:202:5: replace one -> usize with 0
 crates/rheon-core/src/power_variation.rs:231:5: replace outputs_per_target -> usize with 0
 crates/rheon-core/src/power_variation.rs:231:5: replace outputs_per_target -> usize with 1
 crates/rheon-core/src/power_variation.rs:231:17: replace + with - in outputs_per_target
 crates/rheon-core/src/power_variation.rs:231:17: replace + with * in outputs_per_target
-crates/rheon-core/src/power_variation.rs:267:27: replace == with != in PowerVariationCfg::validate
-crates/rheon-core/src/power_variation.rs:281:24: replace + with - in PowerVariationCfg::validate
 crates/rheon-core/src/power_variation.rs:281:24: replace + with * in PowerVariationCfg::validate
-crates/rheon-core/src/power_variation.rs:282:24: replace == with != in PowerVariationCfg::validate
-crates/rheon-core/src/power_variation.rs:299:61: delete ! in PowerVariationCfg::validate
-crates/rheon-core/src/power_variation.rs:299:77: replace && with || in PowerVariationCfg::validate
-crates/rheon-core/src/power_variation.rs:299:84: replace > with == in PowerVariationCfg::validate
-crates/rheon-core/src/power_variation.rs:299:84: replace > with < in PowerVariationCfg::validate
-crates/rheon-core/src/power_variation.rs:299:84: replace > with >= in PowerVariationCfg::validate
-crates/rheon-core/src/power_variation.rs:305:35: replace && with || in PowerVariationCfg::validate
-crates/rheon-core/src/power_variation.rs:305:46: replace > with == in PowerVariationCfg::validate
-crates/rheon-core/src/power_variation.rs:305:46: replace > with < in PowerVariationCfg::validate
-crates/rheon-core/src/power_variation.rs:305:46: replace > with >= in PowerVariationCfg::validate
-crates/rheon-core/src/power_variation.rs:319:34: replace && with || in PowerVariationCfg::validate
-crates/rheon-core/src/power_variation.rs:319:48: replace == with != in PowerVariationCfg::validate
-crates/rheon-core/src/power_variation.rs:348:29: replace == with != in PowerVariationCfg::validate
-crates/rheon-core/src/power_variation.rs:355:16: delete ! in PowerVariationCfg::validate
 crates/rheon-core/src/power_variation.rs:355:32: replace && with || in PowerVariationCfg::validate
-crates/rheon-core/src/power_variation.rs:355:37: replace > with == in PowerVariationCfg::validate
-crates/rheon-core/src/power_variation.rs:355:37: replace > with < in PowerVariationCfg::validate
 crates/rheon-core/src/power_variation.rs:355:37: replace > with >= in PowerVariationCfg::validate
-crates/rheon-core/src/power_variation.rs:368:31: replace != with == in PowerVariationCfg::validate
-crates/rheon-core/src/power_variation.rs:375:58: replace && with || in PowerVariationCfg::validate
-crates/rheon-core/src/power_variation.rs:375:28: replace && with || in PowerVariationCfg::validate
-crates/rheon-core/src/power_variation.rs:375:84: replace != with == in PowerVariationCfg::validate
 crates/rheon-core/src/power_variation.rs:384:23: replace match guard self.n_targets > 0 && shaped && !self.terms.is_empty() with true in PowerVariationCfg::validate
-crates/rheon-core/src/power_variation.rs:384:23: replace match guard self.n_targets > 0 && shaped && !self.terms.is_empty() with false in PowerVariationCfg::validate
 crates/rheon-core/src/power_variation.rs:384:52: replace && with || in PowerVariationCfg::validate
 crates/rheon-core/src/power_variation.rs:384:42: replace && with || in PowerVariationCfg::validate
-crates/rheon-core/src/power_variation.rs:384:38: replace > with == in PowerVariationCfg::validate
-crates/rheon-core/src/power_variation.rs:384:38: replace > with < in PowerVariationCfg::validate
 crates/rheon-core/src/power_variation.rs:384:38: replace > with >= in PowerVariationCfg::validate
-crates/rheon-core/src/power_variation.rs:384:55: delete ! in PowerVariationCfg::validate
-crates/rheon-core/src/power_variation.rs:387:26: replace > with == in PowerVariationCfg::validate
-crates/rheon-core/src/power_variation.rs:387:26: replace > with < in PowerVariationCfg::validate
 crates/rheon-core/src/power_variation.rs:387:26: replace > with >= in PowerVariationCfg::validate
 crates/rheon-core/src/power_variation.rs:402:24: replace match guard base <= cap with true in PowerVariationCfg::past_the_cap
-crates/rheon-core/src/power_variation.rs:402:24: replace match guard base <= cap with false in PowerVariationCfg::past_the_cap
-crates/rheon-core/src/power_variation.rs:402:29: replace <= with > in PowerVariationCfg::past_the_cap
-crates/rheon-core/src/power_variation.rs:424:9: replace PowerVariationCfg::windowed -> bool with true
-crates/rheon-core/src/power_variation.rs:424:9: replace PowerVariationCfg::windowed -> bool with false
-crates/rheon-core/src/power_variation.rs:424:36: replace || with && in PowerVariationCfg::windowed
-crates/rheon-core/src/power_variation.rs:430:9: replace PowerVariationCfg::fixed_bytes -> u64 with 0
-crates/rheon-core/src/power_variation.rs:430:9: replace PowerVariationCfg::fixed_bytes -> u64 with 1
-crates/rheon-core/src/power_variation.rs:440:9: replace PowerVariationCfg::cap -> u64 with 0
-crates/rheon-core/src/power_variation.rs:440:9: replace PowerVariationCfg::cap -> u64 with 1
-crates/rheon-core/src/power_variation.rs:479:9: replace Window::weight -> f64 with 0.0
 crates/rheon-core/src/power_variation.rs:479:9: replace Window::weight -> f64 with 1.0
-crates/rheon-core/src/power_variation.rs:479:9: replace Window::weight -> f64 with -1.0
 crates/rheon-core/src/power_variation.rs:479:19: replace + with - in Window::weight
-crates/rheon-core/src/power_variation.rs:479:19: replace + with * in Window::weight
 crates/rheon-core/src/power_variation.rs:487:9: replace Window::rebuild_weight with ()
-crates/rheon-core/src/power_variation.rs:537:9: replace PowerVariation::cfg -> &PowerVariationCfg with Box::leak(Box::new(Default::default()))
-crates/rheon-core/src/power_variation.rs:544:9: replace PowerVariation::window_row_bytes -> u64 with 0
-crates/rheon-core/src/power_variation.rs:544:9: replace PowerVariation::window_row_bytes -> u64 with 1
-crates/rheon-core/src/power_variation.rs:549:20: replace + with - in PowerVariation::window_row_bytes
-crates/rheon-core/src/power_variation.rs:549:20: replace + with * in PowerVariation::window_row_bytes
-crates/rheon-core/src/power_variation.rs:549:12: replace + with - in PowerVariation::window_row_bytes
-crates/rheon-core/src/power_variation.rs:549:12: replace + with * in PowerVariation::window_row_bytes
-crates/rheon-core/src/power_variation.rs:549:41: replace * with + in PowerVariation::window_row_bytes
 crates/rheon-core/src/power_variation.rs:549:41: replace * with / in PowerVariation::window_row_bytes
-crates/rheon-core/src/power_variation.rs:558:9: replace PowerVariation::state_bytes -> u64 with 0
-crates/rheon-core/src/power_variation.rs:558:9: replace PowerVariation::state_bytes -> u64 with 1
-crates/rheon-core/src/power_variation.rs:570:9: replace PowerVariation::bytes -> u64 with 0
-crates/rheon-core/src/power_variation.rs:570:9: replace PowerVariation::bytes -> u64 with 1
-crates/rheon-core/src/power_variation.rs:574:9: replace PowerVariation::bytes_with -> u64 with 0
-crates/rheon-core/src/power_variation.rs:574:9: replace PowerVariation::bytes_with -> u64 with 1
 crates/rheon-core/src/power_variation.rs:577:55: replace + with - in PowerVariation::bytes_with
-crates/rheon-core/src/power_variation.rs:577:55: replace + with * in PowerVariation::bytes_with
-crates/rheon-core/src/power_variation.rs:585:9: replace PowerVariation::n_eff -> f64 with 0.0
-crates/rheon-core/src/power_variation.rs:585:9: replace PowerVariation::n_eff -> f64 with 1.0
-crates/rheon-core/src/power_variation.rs:585:9: replace PowerVariation::n_eff -> f64 with -1.0
-crates/rheon-core/src/power_variation.rs:594:9: replace PowerVariation::weight_as_stands -> f64 with 0.0
-crates/rheon-core/src/power_variation.rs:594:9: replace PowerVariation::weight_as_stands -> f64 with 1.0
-crates/rheon-core/src/power_variation.rs:594:9: replace PowerVariation::weight_as_stands -> f64 with -1.0
 crates/rheon-core/src/power_variation.rs:601:9: replace PowerVariation::handed -> Option<Stamp> with None
-crates/rheon-core/src/power_variation.rs:601:9: replace PowerVariation::handed -> Option<Stamp> with Some(Default::default())
-crates/rheon-core/src/power_variation.rs:607:9: replace PowerVariation::peek -> Option<Stamp> with None
-crates/rheon-core/src/power_variation.rs:607:9: replace PowerVariation::peek -> Option<Stamp> with Some(Default::default())
 crates/rheon-core/src/power_variation.rs:613:9: replace PowerVariation::at -> Option<Self> with None
-crates/rheon-core/src/power_variation.rs:613:9: replace PowerVariation::at -> Option<Self> with Some(Default::default())
-crates/rheon-core/src/power_variation.rs:615:12: delete ! in PowerVariation::at
 crates/rheon-core/src/power_variation.rs:626:9: replace PowerVariation::last_stamp -> Option<Stamp> with None
 crates/rheon-core/src/power_variation.rs:626:9: replace PowerVariation::last_stamp -> Option<Stamp> with Some(Default::default())
 crates/rheon-core/src/power_variation.rs:631:9: replace PowerVariation::window_len -> usize with 0
