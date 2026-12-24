@@ -1908,3 +1908,38 @@ crates/rheon-core/src/kalman/smooth.rs:1534:45: replace + with * in Kalman::push
 crates/rheon-core/src/kalman/smooth.rs:1540:72: replace * with + in Kalman::push_smooth_rows
 crates/rheon-core/src/kalman/smooth.rs:1540:72: replace * with / in Kalman::push_smooth_rows
 crates/rheon-core/src/kalman/smooth.rs:1540:67: replace + with - in Kalman::push_smooth_rows
+crates/rheon-core/src/kalman/smooth.rs:1540:67: replace + with * in Kalman::push_smooth_rows
+crates/rheon-core/src/kalman/smooth.rs:1540:63: replace * with + in Kalman::push_smooth_rows
+crates/rheon-core/src/kalman/smooth.rs:1540:63: replace * with / in Kalman::push_smooth_rows
+crates/rheon-core/src/kalman/smooth.rs:1541:34: replace += with -= in Kalman::push_smooth_rows
+crates/rheon-core/src/kalman/smooth.rs:1541:34: replace += with *= in Kalman::push_smooth_rows
+crates/rheon-core/src/kalman/smooth.rs:1541:42: replace * with + in Kalman::push_smooth_rows
+crates/rheon-core/src/kalman/smooth.rs:1541:42: replace * with / in Kalman::push_smooth_rows
+crates/rheon-core/src/kalman/smooth.rs:1546:29: replace *= with += in Kalman::push_smooth_rows
+crates/rheon-core/src/kalman/smooth.rs:1546:29: replace *= with /= in Kalman::push_smooth_rows
+crates/rheon-core/src/kalman/smooth.rs:1550:24: delete ! in Kalman::push_smooth_rows
+crates/rheon-core/src/kalman/smooth.rs:1571:9: replace Kalman::smooth_anchor -> Vec<f64> with vec![]
+crates/rheon-core/src/kalman/smooth.rs:1571:9: replace Kalman::smooth_anchor -> Vec<f64> with vec![0.0]
+crates/rheon-core/src/kalman/smooth.rs:1571:9: replace Kalman::smooth_anchor -> Vec<f64> with vec![1.0]
+crates/rheon-core/src/kalman/smooth.rs:1571:9: replace Kalman::smooth_anchor -> Vec<f64> with vec![-1.0]
+crates/rheon-core/src/kalman/smooth.rs:1588:9: replace Kalman::smooth_hold with ()
+crates/rheon-core/src/kalman/smooth.rs:1593:29: replace == with != in Kalman::smooth_hold
+crates/rheon-core/src/kalman/smooth.rs:1617:9: replace Kalman::smoother_bytes -> u64 with 0
+crates/rheon-core/src/kalman/smooth.rs:1617:9: replace Kalman::smoother_bytes -> u64 with 1
+crates/rheon-core/src/kalman/smooth.rs:1622:13: replace + with - in Kalman::smoother_bytes
+crates/rheon-core/src/kalman/smooth.rs:1622:13: replace + with * in Kalman::smoother_bytes
+crates/rheon-core/src/kalman/smooth.rs:1621:13: replace + with - in Kalman::smoother_bytes
+crates/rheon-core/src/kalman/smooth.rs:1621:13: replace + with * in Kalman::smoother_bytes
+crates/rheon-core/src/kalman/smooth.rs:1620:13: replace + with - in Kalman::smoother_bytes
+crates/rheon-core/src/kalman/smooth.rs:1620:13: replace + with * in Kalman::smoother_bytes
+crates/rheon-core/src/kalman/smooth.rs:1619:26: replace * with / in Kalman::smoother_bytes
+crates/rheon-core/src/kalman/smooth.rs:1620:17: replace * with + in Kalman::smoother_bytes
+crates/rheon-core/src/kalman/smooth.rs:1620:17: replace * with / in Kalman::smoother_bytes
+crates/rheon-core/src/kalman/smooth.rs:1621:35: replace / with % in Kalman::smoother_bytes
+crates/rheon-core/src/kalman/smooth.rs:1621:25: replace * with / in Kalman::smoother_bytes
+crates/rheon-core/src/kalman/smooth.rs:1622:34: replace * with / in Kalman::smoother_bytes
+crates/rheon-core/src/kalman/smooth.rs:1623:41: replace + with - in Kalman::smoother_bytes
+crates/rheon-core/src/kalman/smooth.rs:1623:31: replace + with * in Kalman::smoother_bytes
+crates/rheon-core/src/kalman/smooth.rs:1623:22: replace * with + in Kalman::smoother_bytes
+crates/rheon-core/src/kalman/smooth.rs:1623:22: replace * with / in Kalman::smoother_bytes
+crates/rheon-core/src/kalman/smooth.rs:1629:9: replace Kalman::smooth_label with ()
