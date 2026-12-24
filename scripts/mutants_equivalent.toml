@@ -6071,3 +6071,82 @@ mutation = "replace > with >="
 line_has = "if n_pairs == 0 || !(p_sum > 0.0 && p_sum.is_finite()) {"
 columns = [36]
 why = """with a pair, `p_sum` is above 0 and at most 1, and with none it is 0 and `n_pairs` refuses: the two tests never disagree with each other"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleWarmup::update"
+mutation = "replace > with >="
+line_has = "if !(w_new > 0.0 && w_new.is_finite()) {"
+columns = [20]
+why = """the weight held is 0 or more and the row's is above 0, so their sum is never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleWarmup::try_freeze"
+mutation = "replace && with ||"
+line_has = "if !(n_kish > 1.0 && n_kish.is_finite()) {"
+why = """the blocks' Kish size is at most the rows' (a block's weight squared is at least the sum of its rows' squares), and the next test refuses a blocks' size under 4, so this guard refuses nothing on its own"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleWarmup::try_freeze"
+mutation = "replace > with >="
+line_has = "if !(n_kish > 1.0 && n_kish.is_finite()) {"
+why = """the blocks' Kish size is at most the rows' (a block's weight squared is at least the sum of its rows' squares), and the next test refuses a blocks' size under 4, so this guard refuses nothing on its own"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleWarmup::try_freeze"
+mutation = "replace += with -="
+line_has = "bw_sum += blk.w_sum;"
+why = """the sum is read only squared, over the sum of the same squares, so its sign does not show; a total under the normal doubles is refused before this, on the rows' weight"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleWarmup::try_freeze"
+mutation = "replace > with >="
+line_has = "if !(span.is_finite() && span > 0.0) {"
+why = """a span of 0 let through takes the sparse branch, where every quantile is the one value: the same centre and no scale, and a stream with no other feature is refused either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleWarmup::try_freeze"
+mutation = "replace > with >="
+line_has = "if iqr_all > 0.0 && (iqr_all / C_IQR).is_finite() && (C_IQR / iqr_all).is_finite() {"
+why = """at a distance of 0 the third test, a finite `C_IQR / 0`, fails"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleWarmup::try_freeze"
+mutation = "replace / with %"
+line_has = "if iqr_all > 0.0 && (iqr_all / C_IQR).is_finite() && (C_IQR / iqr_all).is_finite() {"
+columns = [42]
+why = """a remainder is finite for every finite distance, as the quotient is, and neither is for an infinite one"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleWarmup::try_freeze"
+mutation = "replace && with ||"
+line_has = "if !(inv_s > 0.0 && inv_s.is_finite()) {"
+why = """the quartile distance has a finite quotient either way round here, so its reciprocal is above 0 and finite (checked over the 400 doubles around the least distance that has a finite reciprocal)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleWarmup::try_freeze"
+mutation = "replace > with >="
+line_has = "if !(inv_s > 0.0 && inv_s.is_finite()) {"
+why = """the quartile distance has a finite quotient either way round here, so its reciprocal is above 0 and finite (checked over the 400 doubles around the least distance that has a finite reciprocal)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleWarmup::try_freeze"
+mutation = "replace && with ||"
+line_has = "if !(share > 0.0 && share < 1.0) {"
+why = """a block's share of a finite positive total is above 0, and past 1/2 the blocks' Kish size is under 4, which has been refused: the share is never at either bound"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleWarmup::try_freeze"
+mutation = "replace > with >="
+line_has = "if !(share > 0.0 && share < 1.0) {"
+why = """a block's share of a finite positive total is above 0, and past 1/2 the blocks' Kish size is under 4, which has been refused: the share is never at either bound"""

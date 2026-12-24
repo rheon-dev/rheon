@@ -463,3 +463,133 @@ fn a_range_past_a_double_is_no_iqr() {
     };
     assert_eq!(d.iqr_with_scratch(&mut Vec::new()), None);
 }
+
+/// A feature that holds nothing counts its header and two empty sketches.
+/// The bound is the count of a feature whose every block and buffer is full.
+#[test]
+fn a_warming_feature_counts_its_sketches_and_is_bounded_by_a_full_one() {
+    assert_eq!(FeatureWarmup::new().bytes(), 64 + 48 + 48);
+    assert_eq!(ScaleWarmup::new(2).current_bytes(), 64 + 2 * 160);
+
+    let full = |n: usize| MiniDigest {
+        centroids: (0..n).map(|i| (i as f64, 1.0)).collect(),
+        w_sum: n as f64,
+        lo: 0.0,
+        hi: n as f64 - 1.0,
+    };
+    let f = FeatureWarmup {
+        blocks: (0..MAX_BLOCKS).map(|_| full(MAX_BLOCK_CENTROIDS)).collect(),
+        cur: full(OPEN_COMPRESS_AT),
+        diffs: full(OPEN_COMPRESS_AT),
+        prev: None,
+    };
+    assert_eq!(f.bytes(), FeatureWarmup::max_bytes());
+    assert_eq!(
+        ScaleWarmup::max_bytes(3),
+        64 + 3 * FeatureWarmup::max_bytes()
+    );
+}
+
+/// A row of no weight, of a negative or an infinite one, or one that takes
+/// the total weight past a double, changes nothing.
+#[test]
+fn a_row_the_warm_up_cannot_weigh_changes_nothing() {
+    let mut w = ScaleWarmup::new(1);
+    assert!(w.update(&[1.0], 2.0));
+    let held = w.clone();
+    for bad in [0.0, -1.0, f64::INFINITY, f64::NAN] {
+        assert!(!w.update(&[5.0], bad), "weight {bad}");
+        assert_eq!(w, held, "weight {bad}");
+    }
+    w.w_sum = f64::MAX;
+    let held = w.clone();
+    assert!(!w.update(&[5.0], f64::MAX));
+    assert_eq!(w, held);
+}
+
+/// Two features of the rows `i = 0..n`, at the block length given.
+fn warmed(
+    n: usize,
+    block_len: u64,
+    x0: impl Fn(usize) -> f64,
+    weight: impl Fn(usize) -> f64,
+) -> ScaleWarmup {
+    let mut u = stream();
+    let mut w = ScaleWarmup::new(2);
+    w.block_len = block_len;
+    for i in 0..n {
+        let x1 = u() - 0.5;
+        w.update(&[x0(i), x1], weight(i));
+    }
+    w
+}
+
+/// Eight closed blocks of one length and no open one are the least the test
+/// reads.
+#[test]
+fn the_freeze_test_reads_8_closed_blocks_or_more() {
+    let even = |_| 1.0;
+    let x = |i: usize| (i % 5) as f64;
+    assert!(warmed(16, 2, x, even).try_freeze(1e9).is_some());
+    assert!(warmed(14, 2, x, even).try_freeze(1e9).is_none());
+    let mut open = warmed(16, 2, x, even);
+    open.cur_count = 1;
+    assert!(open.try_freeze(1e9).is_none());
+}
+
+/// Three blocks that carry nearly all the weight are a Kish size of 3.1
+/// blocks, under the 4 the jackknife needs.
+#[test]
+fn blocks_of_a_kish_size_under_4_are_not_tested() {
+    let x = |i: usize| (i % 5) as f64;
+    let heavy = |i: usize| if i % 8 < 3 { 10.0 } else { 0.1 };
+    assert!(warmed(8, 1, x, |_| 1.0).try_freeze(1e9).is_some());
+    assert!(warmed(8, 1, x, heavy).try_freeze(1e9).is_none());
+}
+
+/// A feature whose range no double holds passes through, centred at its
+/// least value, as a constant one does.
+#[test]
+fn a_feature_whose_range_is_past_a_double_passes_through() {
+    let x = |i: usize| if i % 2 == 0 { -1e308 } else { 1e308 };
+    let f = warmed(16, 1, x, |_| 1.0)
+        .try_freeze(1e9)
+        .expect("x1 freezes");
+    assert_eq!(f.inv_sd[0], 0.0);
+    assert_eq!(f.center[0], -1e308);
+    assert!(f.inv_sd[1] > 0.0);
+}
+
+/// Quartiles so close that the reciprocal of their distance overflows give
+/// no scale: the feature passes through and the others still freeze.
+#[test]
+fn quartiles_too_close_to_invert_give_a_feature_no_scale() {
+    let x = |i: usize| if i % 2 == 0 { 0.0 } else { 1e-310 };
+    let f = warmed(16, 1, x, |_| 1.0)
+        .try_freeze(1e9)
+        .expect("x1 freezes");
+    assert_eq!(f.inv_sd[0], 0.0);
+    assert!(f.inv_sd[1] > 0.0);
+}
+
+/// Quartiles as far apart as a double nearly holds still scale by their
+/// distance over that of a standard Gaussian.
+#[test]
+fn quartiles_nearly_a_double_apart_are_a_scale() {
+    let x = |i: usize| if i % 2 == 0 { -7e307 } else { 7e307 };
+    let f = warmed(16, 1, x, |_| 1.0).try_freeze(1e9).expect("freezes");
+    let want = C_IQR / 1.4e308;
+    assert!((f.inv_sd[0] / want - 1.0).abs() < 1e-12, "{}", f.inv_sd[0]);
+}
+
+/// The 16th block is read by the test, then the pairs are merged.
+#[test]
+fn sixteen_blocks_coarsen_to_8_of_twice_the_length() {
+    let mut w = warmed(15, 1, |i| i as f64, |_| 1.0);
+    w.maybe_coarsen();
+    assert_eq!((w.features[0].blocks.len(), w.block_len), (15, 1));
+    w.update(&[15.0, 0.0], 1.0);
+    w.maybe_coarsen();
+    assert_eq!((w.features[0].blocks.len(), w.block_len), (8, 2));
+    assert!(w.has_shape(2));
+}
