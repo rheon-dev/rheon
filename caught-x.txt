@@ -503,8 +503,6 @@ crates/rheon-core/src/sgd.rs:3041:30: replace + with - in standardize_z_learning
 crates/rheon-core/src/sgd.rs:3041:30: replace + with * in standardize_z_learning
 crates/rheon-core/src/sgd.rs:3042:28: replace + with - in standardize_z_learning
 crates/rheon-core/src/sgd.rs:3042:28: replace + with * in standardize_z_learning
-crates/rheon-core/src/sgd.rs:2921:10: replace >= with < in standardize_row  # already listed equivalent
-crates/rheon-core/src/sgd.rs:2922:28: replace >= with < in standardize_row  # already listed equivalent
 crates/rheon-core/src/sgd.rs:2995:54: replace + with * in standardize_z_into  # already listed equivalent
 crates/rheon-core/src/sgd.rs:2995:58: replace * with + in standardize_z_into  # already listed equivalent
 crates/rheon-core/src/sgd.rs:2995:58: replace * with / in standardize_z_into  # already listed equivalent
@@ -515,3 +513,5 @@ crates/rheon-core/src/sgd.rs:3032:37: replace * with + in standardize_z_learning
 crates/rheon-core/src/sgd.rs:3032:29: replace * with / in standardize_z_learning  # already listed equivalent
 crates/rheon-core/src/sgd.rs:2993:27: replace > with >= in standardize_z_into
 crates/rheon-core/src/sgd.rs:3024:23: replace > with >= in standardize_z_learning
+crates/rheon-core/src/sgd.rs:2921:10: replace >= with < in standardize_row  # arm64-only, tests written
+crates/rheon-core/src/sgd.rs:2922:28: replace >= with < in standardize_row  # arm64-only, tests written

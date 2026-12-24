@@ -118,3 +118,59 @@ fn a_learned_row_is_standardize_row_learnings_and_leaves_updates_state() {
     }
     assert!(learned > 60, "{learned}");
 }
+
+/// Whether this machine has the lanes a standardization can run in.
+fn has_lanes() -> bool {
+    #[cfg(target_arch = "x86_64")]
+    return x86_v3().is_some();
+    #[cfg(target_arch = "aarch64")]
+    return crate::shrink::aarch64_neon().is_some();
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+    false
+}
+
+/// How many times `f` ran a standardization in lanes.
+fn lanes_taken(f: impl FnOnce()) -> usize {
+    let before = LANES_TAKEN.with(std::cell::Cell::get);
+    f();
+    LANES_TAKEN.with(std::cell::Cell::get) - before
+}
+
+/// Each of the four standardizations runs in lanes from `LANES_FROM`
+/// features on, and in the loop below it. A history all but forgotten is
+/// read by the loop at any width, for the means it takes from the row back.
+#[test]
+fn a_row_is_standardized_in_lanes_from_their_width_on() {
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+    let from = LANES_FROM;
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+    let from = 8;
+    let mut st = 5u64;
+    for k in [1, from - 1, from, from + 1, 2 * from] {
+        let wide = usize::from(has_lanes() && k >= from);
+        let sc = scaler(1, k, 10, &mut st);
+        let raw: Vec<f64> = std::iter::once(1.0).chain(row(k, &mut st)).collect();
+        let x = &raw[1..];
+        let (mut z, mut mean, mut scale) = (vec![0.0; k], vec![0.0; k], vec![0.0; k]);
+        for (lam, admit, want) in [(1.0, 1.0, wide), (1e-20, 1.0, 0)] {
+            let n = lanes_taken(|| {
+                standardize_row(&sc, 1, x, lam, admit, 0.0, &mut z, &mut mean, &mut scale);
+            });
+            assert_eq!(n, want, "standardize_row k {k} lam {lam}");
+            let n = lanes_taken(|| standardize_z_into(&sc, 1, x, lam, admit, 0.0, &mut z));
+            assert_eq!(n, want, "standardize_z_into k {k} lam {lam}");
+        }
+        let n = lanes_taken(|| {
+            standardize_z_learning(&mut sc.clone(), 1, x, 1.0, 1.0, 0.0, &mut z).unwrap();
+        });
+        assert_eq!(n, wide, "standardize_z_learning k {k}");
+        let n = lanes_taken(|| {
+            let mut sc = sc.clone();
+            standardize_row_learning(
+                &mut sc, 1, &raw, 1.0, 1.0, 0.0, &mut z, &mut mean, &mut scale,
+            )
+            .unwrap();
+        });
+        assert_eq!(n, wide, "standardize_row_learning k {k}");
+    }
+}

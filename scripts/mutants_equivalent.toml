@@ -4928,18 +4928,3 @@ columns = [37]
 why = """the intercept's slot is 1 on every row, so after its first row the mean is \
 exactly 1, its variance 0 and `r` 0, and the first row is never learned here \
 (`a` is 0): every form of the line leaves 0"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/sgd.rs"
-function = "standardize_row"
-mutation = "replace >= with <"
-line_has = "#[cfg(target_arch = \"aarch64\")]\n    if n >= LANES_FROM"
-why = """compiled on aarch64 alone: the mutation runs, here and in CI, are on \
-x86-64, where the line does not exist"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/sgd.rs"
-function = "standardize_row"
-mutation = "replace >= with <"
-line_has = "#[cfg(target_arch = \"aarch64\")]\n    if n >= LANES_FROM\n        && inc.weights().0 >= crate::comp::FORGOTTEN"
-why = "as above: compiled on aarch64 alone"

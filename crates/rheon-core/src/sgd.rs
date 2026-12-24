@@ -2901,7 +2901,7 @@ pub(crate) fn standardize_row(
     {
         let (a, b) = inc.weights();
         pulp::Simd::vectorize(
-            simd,
+            taken(simd),
             StandardizeLanes {
                 off,
                 a,
@@ -2924,7 +2924,7 @@ pub(crate) fn standardize_row(
     {
         let (a, b) = inc.weights();
         pulp::Simd::vectorize(
-            simd,
+            taken(simd),
             StandardizeLanes {
                 off,
                 a,
@@ -2976,12 +2976,12 @@ pub(crate) fn standardize_z_into(
         };
         #[cfg(target_arch = "x86_64")]
         if let Some(simd) = x86_v3() {
-            pulp::Simd::vectorize(simd, lanes);
+            pulp::Simd::vectorize(taken(simd), lanes);
             return;
         }
         #[cfg(target_arch = "aarch64")]
         if let Some(simd) = crate::shrink::aarch64_neon() {
-            pulp::Simd::vectorize(simd, lanes);
+            pulp::Simd::vectorize(taken(simd), lanes);
             return;
         }
     }
@@ -3046,7 +3046,7 @@ pub(crate) fn standardize_z_learning(
     if n >= LANES_FROM
         && let Some(simd) = x86_v3()
     {
-        pulp::Simd::vectorize(simd, lanes);
+        pulp::Simd::vectorize(taken(simd), lanes);
         sc.set_n_eff(w_new);
         return Some(factor);
     }
@@ -3054,7 +3054,7 @@ pub(crate) fn standardize_z_learning(
     if n >= LANES_FROM
         && let Some(simd) = crate::shrink::aarch64_neon()
     {
-        pulp::Simd::vectorize(simd, lanes);
+        pulp::Simd::vectorize(taken(simd), lanes);
         sc.set_n_eff(w_new);
         return Some(factor);
     }
@@ -3119,7 +3119,7 @@ pub(crate) fn standardize_row_learning(
     if n >= LANES_FROM
         && let Some(simd) = x86_v3()
     {
-        pulp::Simd::vectorize(simd, lanes);
+        pulp::Simd::vectorize(taken(simd), lanes);
         sc.set_n_eff(w_new);
         return Some(factor);
     }
@@ -3127,7 +3127,7 @@ pub(crate) fn standardize_row_learning(
     if n >= LANES_FROM
         && let Some(simd) = crate::shrink::aarch64_neon()
     {
-        pulp::Simd::vectorize(simd, lanes);
+        pulp::Simd::vectorize(taken(simd), lanes);
         sc.set_n_eff(w_new);
         return Some(factor);
     }
@@ -4970,3 +4970,19 @@ mod variant_mapped_tests;
 #[cfg(test)]
 #[path = "sgd/legacy_gate_tests.rs"]
 mod legacy_gate_tests;
+
+/// The vector unit a standardization is about to run in, counted under test:
+/// the lanes and the loop give the same bits, so only the count tells which
+/// ran (`sgd/mutant_lanes_tests.rs`).
+#[inline(always)]
+fn taken<S>(simd: S) -> S {
+    #[cfg(test)]
+    LANES_TAKEN.with(|t| t.set(t.get() + 1));
+    simd
+}
+
+// How many times this thread has run a standardization in lanes.
+#[cfg(test)]
+thread_local! {
+    static LANES_TAKEN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
