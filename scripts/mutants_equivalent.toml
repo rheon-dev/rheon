@@ -6132,3 +6132,17 @@ function = "KnnWindow::cut_at"
 mutation = "replace > with >="
 line_has = "if gone > 0 {"
 why = "at `gone == 0` the mutant copies the present counts and subtracts no row"
+
+[[equivalent]]
+file = "crates/rheon-core/src/knn/window.rs"
+function = "KnnWindow::select"
+mutation = "replace > with >="
+line_has = "if s.cand.len() > k {"
+why = "at `len == k` the selection partitions a list that is then sorted whole, to the same list"
+
+[[equivalent]]
+file = "crates/rheon-core/src/knn/window.rs"
+function = "KnnWindow::select"
+mutation = "replace - with /"
+line_has = "s.cand.select_nth_unstable_by(k - 1, order);"
+why = "`k / 1 == k` is below `len` here, and selecting the `k`-th leaves the `k` smallest in front of it just as selecting the `(k - 1)`-th does; they are sorted next"

@@ -199,17 +199,6 @@ crates/rheon-core/src/knn/window.rs:663:70: replace / with * in KnnWindow::neigh
 crates/rheon-core/src/knn/window.rs:686:19: replace && with || in KnnWindow::neighbor_weights
 crates/rheon-core/src/knn/window.rs:686:13: replace > with >= in KnnWindow::neighbor_weights
 crates/rheon-core/src/knn/window.rs:695:50: replace && with || in KnnWindow::restore_shape
-crates/rheon-core/src/knn/window.rs:703:46: replace || with && in KnnWindow::restore_shape
-crates/rheon-core/src/knn/window.rs:708:12: delete ! in KnnWindow::restore_shape
-crates/rheon-core/src/knn/window.rs:712:41: delete ! in KnnWindow::restore_shape
-crates/rheon-core/src/knn/window.rs:712:52: replace + with - in KnnWindow::restore_shape
-crates/rheon-core/src/knn/window.rs:712:52: replace + with * in KnnWindow::restore_shape
-crates/rheon-core/src/knn/window.rs:712:48: replace * with + in KnnWindow::restore_shape
-crates/rheon-core/src/knn/window.rs:712:48: replace * with / in KnnWindow::restore_shape
-crates/rheon-core/src/knn/window.rs:719:9: replace KnnWindow::ys -> impl Iterator<Item = f64>+'_ with ::std::iter::empty()
-crates/rheon-core/src/knn/window.rs:719:9: replace KnnWindow::ys -> impl Iterator<Item = f64>+'_ with ::std::iter::once(0.0)
-crates/rheon-core/src/knn/window.rs:719:9: replace KnnWindow::ys -> impl Iterator<Item = f64>+'_ with ::std::iter::once(1.0)
-crates/rheon-core/src/knn/window.rs:719:9: replace KnnWindow::ys -> impl Iterator<Item = f64>+'_ with ::std::iter::once(-1.0)
 crates/rheon-core/src/isotonic.rs:134:9: replace IsotonicCfg::cap -> u64 with 0
 crates/rheon-core/src/isotonic.rs:134:9: replace IsotonicCfg::cap -> u64 with 1
 crates/rheon-core/src/isotonic.rs:138:9: replace IsotonicCfg::windowed -> bool with true

@@ -644,3 +644,14 @@ crates/rheon-core/src/knn/window.rs:698:31: replace * with + in KnnWindow::resto
 crates/rheon-core/src/knn/window.rs:698:31: replace * with / in KnnWindow::restore_shape
 crates/rheon-core/src/knn/window.rs:699:30: replace == with != in KnnWindow::restore_shape
 crates/rheon-core/src/knn/window.rs:700:51: replace <= with > in KnnWindow::restore_shape
+crates/rheon-core/src/knn/window.rs:703:46: replace || with && in KnnWindow::restore_shape
+crates/rheon-core/src/knn/window.rs:708:12: delete ! in KnnWindow::restore_shape
+crates/rheon-core/src/knn/window.rs:712:41: delete ! in KnnWindow::restore_shape
+crates/rheon-core/src/knn/window.rs:712:52: replace + with - in KnnWindow::restore_shape
+crates/rheon-core/src/knn/window.rs:712:52: replace + with * in KnnWindow::restore_shape
+crates/rheon-core/src/knn/window.rs:712:48: replace * with + in KnnWindow::restore_shape
+crates/rheon-core/src/knn/window.rs:712:48: replace * with / in KnnWindow::restore_shape
+crates/rheon-core/src/knn/window.rs:719:9: replace KnnWindow::ys -> impl Iterator<Item = f64>+'_ with ::std::iter::empty()
+crates/rheon-core/src/knn/window.rs:719:9: replace KnnWindow::ys -> impl Iterator<Item = f64>+'_ with ::std::iter::once(0.0)
+crates/rheon-core/src/knn/window.rs:719:9: replace KnnWindow::ys -> impl Iterator<Item = f64>+'_ with ::std::iter::once(1.0)
+crates/rheon-core/src/knn/window.rs:719:9: replace KnnWindow::ys -> impl Iterator<Item = f64>+'_ with ::std::iter::once(-1.0)

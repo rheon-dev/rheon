@@ -367,3 +367,105 @@ fn a_full_clock_window_takes_a_row_that_a_departing_one_makes_room_for() {
         assert_eq!(m.window_len(), i.min(3) as usize, "row {i}");
     }
 }
+
+/// A row whose kept weight has fallen to 0 is no neighbor; the smallest
+/// normal weight is.
+#[test]
+fn a_row_of_no_weight_is_no_neighbor() {
+    let cfg = crate::KnnCfg {
+        n_features: 1,
+        n_neighbors: 1,
+        scale: Some(vec![1.0]),
+        window_rows: Some(4),
+        ..crate::KnnCfg::default()
+    };
+    let mut win = KnnWindow::new(1);
+    win.ring = ring(
+        &[0.0, 1.0, 2.0],
+        &[0.0, 0.0, 0.0],
+        &[0.0, f64::MIN_POSITIVE, 1.0],
+        &[],
+    );
+    win.ring.x.make_contiguous();
+    with_scratch(|s| {
+        win.search(&cfg, &[0.0], 0, s);
+        assert!(s.dist[0].is_nan());
+        assert_eq!(&s.dist[1..], &[1.0, 4.0]);
+    });
+}
+
+/// Neighbors' weights are taken relative to the largest, so weights of any
+/// size estimate the same mean.
+#[test]
+fn weights_of_any_size_estimate_the_same_mean() {
+    for unit in [1.0, 1e99, 1e-300] {
+        let mut m = KnnRegressor::new(KnnRegressorCfg {
+            knn: crate::KnnCfg {
+                n_features: 1,
+                n_neighbors: 2,
+                window_rows: Some(4),
+                ..crate::KnnCfg::default()
+            },
+            n_targets: 1,
+            aggregation: crate::KnnAggregation::Mean,
+        })
+        .unwrap();
+        m.step(&[0.0], &[Some(1.0)], 1.0, unit);
+        m.step(&[0.0], &[Some(4.0)], 1.0, 2.0 * unit);
+        let p = m.predict(&[0.0], 1.0);
+        assert!((p.pred[0] - 3.0).abs() < 1e-14, "{unit:e}: {:?}", p.pred);
+    }
+}
+
+/// A neighbor at distance 0 whose weight is nothing beside the others' leaves
+/// no weight to divide by: the target is not identified, rather than 0 / 0.
+#[test]
+fn a_nearest_row_of_no_weight_beside_the_others_is_not_identified() {
+    let mut m = KnnRegressor::new(KnnRegressorCfg {
+        knn: crate::KnnCfg {
+            n_features: 1,
+            n_neighbors: 2,
+            scale: Some(vec![1.0]),
+            weights: crate::KnnWeights::Distance,
+            window_rows: Some(4),
+            ..crate::KnnCfg::default()
+        },
+        n_targets: 1,
+        aggregation: crate::KnnAggregation::Mean,
+    })
+    .unwrap();
+    m.step(&[0.0], &[Some(1.0)], 1.0, 1e-300);
+    m.step(&[5.0], &[Some(4.0)], 1.0, 1e100);
+    let p = m.predict(&[0.0], 1.0);
+    assert!(p.pred[0].is_nan());
+    assert_eq!(p.withheld, crate::model::Reason::NotIdentified);
+}
+
+/// A restored window's weights are finite and at least 0.
+#[test]
+fn a_restored_weight_that_is_negative_or_infinite_is_refused() {
+    let cfg = crate::KnnCfg {
+        n_features: 1,
+        window_rows: Some(4),
+        ..crate::KnnCfg::default()
+    };
+    let base = || {
+        let mut win = KnnWindow::new(1);
+        win.ring = ring(&[1.0], &[2.0], &[0.5], &[]);
+        win.w_sum = 0.5;
+        win.target_w = vec![0.5];
+        win
+    };
+    assert!(base().restore_shape(&cfg, 1));
+    for bad in [-1.0, f64::INFINITY, f64::NAN] {
+        let mut w = base();
+        w.w_sum = bad;
+        assert!(!w.restore_shape(&cfg, 1), "w_sum {bad}");
+        let mut w = base();
+        w.target_w[0] = bad;
+        assert!(!w.restore_shape(&cfg, 1), "target_w {bad}");
+        let mut w = base();
+        w.ring.w[0] = bad;
+        assert!(!w.restore_shape(&cfg, 1), "ring w {bad}");
+    }
+}
