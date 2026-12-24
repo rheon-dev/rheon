@@ -1546,6 +1546,16 @@ functions or window operators, outside the `Moves:` grammar.
   Release 2.2.0 has the fault. The states it saved so hold every row of the
   window, and they load now and go on to the bit.
 
+- **`corrchange` with `kind="window"` and a `window_size` loads every state it
+  saves.** A critical value drawn by permutation can come out as none: after a
+  gap one of the two windows holds under two rows, or a column does not vary
+  over them. That draw still counts for `permute_every`, and the model keeps
+  the sizes of the windows it was taken over, since windows that have grown
+  far from them are drawn over again. The load took those sizes without a
+  critical value for damage. It now asks only that a draw was taken. Release
+  2.2.0 has the fault, and the states it saved so load now and go on to the
+  bit. No output moves.
+
 - **`tobit` reads a row far from its fit to full precision** (PLAN 884). A
   censored row enters the fit by its log-likelihood's curvature, which tends
   to 1 as the row goes further past its limit. It was formed as `(1 − zR)/R²`
