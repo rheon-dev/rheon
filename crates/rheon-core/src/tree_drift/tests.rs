@@ -354,3 +354,83 @@ fn a_part_with_no_weight_parts_nothing() {
         assert!(!parted(lost, filled, 1.0, up), "earlier, up {up}");
     }
 }
+
+/// A fall found while the rise's earlier part reaches past the fall's: the
+/// rows the two share are forgotten from it and the rest of it is kept. That
+/// needs a weighted row after it, which shrinks the Kish size of the rows
+/// kept.
+#[test]
+fn a_fall_keeps_the_rest_of_the_rise_s_earlier_part() {
+    let runs = [
+        (0.75, 7, 1.0),
+        (0.5, 22, 1.0),
+        (0.0, 7, 1.0),
+        (0.25, 5, 16.0),
+        (0.75, 11, 1.0),
+    ];
+    let rows: Vec<(f64, f64)> = runs
+        .iter()
+        .flat_map(|&(e, n, w)| std::iter::repeat_n((e, w), n))
+        .collect();
+    let delta = 0.2;
+    let ln = -libm::log(delta);
+    let mut rise = ErrorRise::default();
+    let got: Vec<bool> = rows
+        .iter()
+        .map(|&(e, w)| rise.add(e, w, w * w, ln))
+        .collect();
+    let want = flags_longhand(&rows, delta);
+    assert_eq!(got, want);
+}
+
+/// Sums that can no longer be kept in a double start again from nothing, and
+/// flag nothing.
+#[test]
+fn sums_past_a_doubles_range_start_again() {
+    let mut rise = ErrorRise::default();
+    for _ in 0..4 {
+        assert!(!rise.add(1.0, 1.0, 1.0, 3.0));
+    }
+    assert!(!rise.add(1.0, 1.0, f64::INFINITY, 3.0));
+    assert_eq!(rise, ErrorRise::default());
+}
+
+/// A watch read from a state is valid where its three runs are and neither
+/// prefix outweighs the rows kept; the counters are zero only all together.
+#[test]
+fn a_restored_watch_and_its_counters_are_read_whole() {
+    let sums = |w: f64| ErrSums { w, w2: w, s: 0.0 };
+    let watch = |a, p, q| ErrorRise { a, p, q };
+    for good in [
+        watch(sums(0.0), sums(0.0), sums(0.0)),
+        watch(sums(5.0), sums(5.0), sums(2.0)),
+    ] {
+        assert!(good.is_valid(), "{good:?}");
+    }
+    let bad = ErrSums {
+        w: 1.0,
+        w2: 1.0,
+        s: -1.0,
+    };
+    for (what, w) in [
+        ("the rows kept", watch(bad, sums(0.0), sums(0.0))),
+        ("the rise's part", watch(sums(5.0), bad, sums(2.0))),
+        ("the fall's part", watch(sums(5.0), sums(2.0), bad)),
+        (
+            "a rise's part past the rows",
+            watch(sums(2.0), sums(3.0), sums(1.0)),
+        ),
+        (
+            "a fall's part past the rows",
+            watch(sums(2.0), sums(1.0), sums(3.0)),
+        ),
+    ] {
+        assert!(!w.is_valid(), "{what}");
+    }
+    assert!(DriftCounts::default().is_zero());
+    for i in 0..3 {
+        let mut c = DriftCounts::default();
+        *[&mut c.grown, &mut c.swapped, &mut c.pruned][i] += 1;
+        assert!(!c.is_zero(), "count {i}");
+    }
+}
