@@ -5319,3 +5319,10 @@ function = "apply_second_order"
 mutation = "replace > with >="
 line_has = "if bound > 0.0 {"
 why = """at `bound == 0` the quotient is infinite or NaN, and `min` keeps `g`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "<impl OnlineModel for Ordinal>::step_row_into"
+mutation = "replace && with ||"
+line_has = "if sp.is_finite() && sp > 0.0 {"
+why = "`sp` is finite and positive in the doubles, or `unit_old`, which the other arm returns"

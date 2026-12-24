@@ -85,64 +85,22 @@ tolerated: 1355:77 < with <=
 settled: 1993:47 || with && (a row at leverage 1 takes no second order)
 equivalent: 2046:20 += with -= (apply_second_order's B, read only quadratically)
 
-### shard 2/4 (99 mutants): run, 60 caught, 39 missed; settling.
-ordinal.rs:2077:44: replace + with * in apply_second_order
-ordinal.rs:2077:24: replace + with - in apply_second_order
-ordinal.rs:2077:24: replace + with * in apply_second_order
-ordinal.rs:2080:22: replace && with || in apply_second_order
-ordinal.rs:2080:16: replace > with >= in apply_second_order
-ordinal.rs:2085:14: replace < with <= in apply_second_order
-ordinal.rs:2104:33: replace * with / in apply_second_order
-ordinal.rs:2107:46: replace * with + in apply_second_order
-ordinal.rs:2107:46: replace * with / in apply_second_order
-ordinal.rs:2108:27: replace * with + in apply_second_order
-ordinal.rs:2108:27: replace * with / in apply_second_order
-ordinal.rs:2109:30: replace && with || in apply_second_order
-ordinal.rs:2109:24: replace > with >= in apply_second_order
-ordinal.rs:2111:20: replace > with == in apply_second_order
-ordinal.rs:2111:20: replace > with < in apply_second_order
-ordinal.rs:2111:20: replace > with >= in apply_second_order
-ordinal.rs:2112:32: replace / with % in apply_second_order
-ordinal.rs:2112:32: replace / with * in apply_second_order
-ordinal.rs:2114:40: replace + with * in apply_second_order
-ordinal.rs:2115:30: replace > with == in apply_second_order
-ordinal.rs:2115:30: replace > with >= in apply_second_order
-ordinal.rs:2116:43: replace + with - in apply_second_order
-ordinal.rs:2116:43: replace + with * in apply_second_order
-ordinal.rs:2116:31: replace * with + in apply_second_order
-ordinal.rs:2116:31: replace * with / in apply_second_order
-ordinal.rs:2117:26: replace > with == in apply_second_order
-ordinal.rs:2117:26: replace > with < in apply_second_order
-ordinal.rs:2117:26: replace > with >= in apply_second_order
-ordinal.rs:2118:30: replace / with % in apply_second_order
-ordinal.rs:2118:30: replace / with * in apply_second_order
-ordinal.rs:2132:28: delete - in apply_second_order
-ordinal.rs:2132:40: replace - with + in apply_second_order
-ordinal.rs:2132:40: replace - with / in apply_second_order
-ordinal.rs:2137:23: replace && with || in apply_second_order
-ordinal.rs:2137:17: replace > with >= in apply_second_order
-ordinal.rs:2140:15: replace > with == in apply_second_order
-ordinal.rs:2140:15: replace > with >= in apply_second_order
-ordinal.rs:2143:16: replace *= with /= in apply_second_order
-ordinal.rs:2146:17: replace *= with /= in apply_second_order
+### shard 2/4 (99 mutants): done. 60 caught, 39 missed: 28 settled by tests,
+10 equivalent, 1 tolerated (a tie).
+settled: 2077 (the cut variances' sum), 2104-2118 (the guard on a gap's
+change of variance), 2132, 2140 ==, 2143, 2146 (a cut with no variance; the
+scaling to the cap)
+tolerated: 2115:30 > with >=
 
-### shard 3/4 (96 mutants): run; settling.
-ordinal.rs:2172:22: replace && with || in apply_second_order
-ordinal.rs:2176:49: replace && with || in apply_second_order
-ordinal.rs:2260:26: replace > with == in leverage
-ordinal.rs:2260:26: replace > with < in leverage
-ordinal.rs:2260:26: replace > with >= in leverage
-ordinal.rs:2311:9: replace <impl OnlineModel for Ordinal>::hold_row_age with ()
-ordinal.rs:2383:21: replace && with || in <impl OnlineModel for Ordinal>::step_row_into
-ordinal.rs:2382:21: replace && with || in <impl OnlineModel for Ordinal>::step_row_into
-ordinal.rs:2381:21: replace && with || in <impl OnlineModel for Ordinal>::step_row_into
-ordinal.rs:2380:34: replace > with >= in <impl OnlineModel for Ordinal>::step_row_into
-ordinal.rs:2381:29: replace + with - in <impl OnlineModel for Ordinal>::step_row_into
-ordinal.rs:2381:29: replace + with * in <impl OnlineModel for Ordinal>::step_row_into
-ordinal.rs:2382:34: replace > with >= in <impl OnlineModel for Ordinal>::step_row_into
-ordinal.rs:2383:38: replace > with >= in <impl OnlineModel for Ordinal>::step_row_into
-ordinal.rs:2390:35: replace && with || in <impl OnlineModel for Ordinal>::step_row_into
-ordinal.rs:2390:41: replace > with >= in <impl OnlineModel for Ordinal>::step_row_into
+### shard 3/4 (96 mutants): done. 79 caught, 1 unviable, 16 missed: 4 settled
+by tests, 1 caught by the contract tests, 8 equivalent, 3 tolerated.
+settled: 2260:26 > with ==, > with < (a row's leverage); 2381:29 (continuity
+of the step in the weight held)
+caught elsewhere: 2311:9 hold_row_age with () fails
+model_contract's a_late_row_counts_as_one_row_in_the_classifiers
+tolerated: 2381:21, 2382:21, 2383:21 && with || (a row that dwarfs the history)
+
+ordinal.rs is done: all 393 mutants run.
 
 Check asked for mid-run (a wrong test filter reads every mutant as caught):
 all 1531 mutants counted as caught, over 16 runs, have a log with a failing
