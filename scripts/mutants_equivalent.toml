@@ -5683,6 +5683,6 @@ why = """as above: with a flag `at >= 1`"""
 file = "crates/rheon-core/src/arf.rs"
 function = "validate_detectors"
 mutation = "replace < with <="
-line_has = "&& w < 1.0"
+line_has = "        && w < 1.0"
 columns = [14]
 why = """the next condition is `w < d` with `d < 1.0` already held, so where `w == 1.0` it is false under either"""
