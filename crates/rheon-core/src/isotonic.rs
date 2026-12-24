@@ -1190,7 +1190,9 @@ impl OnlineModel for Isotonic {
             ModelState::Isotonic(m) => {
                 let mut m = (**m).clone();
                 crate::model::check_cfg("isotonic", m.cfg.validate())?;
-                m.weights_from_ring();
+                if s.schema_version < 76 {
+                    m.weights_from_ring();
+                }
                 if !m.has_shape() {
                     return Err(crate::model::damaged(
                         "isotonic",

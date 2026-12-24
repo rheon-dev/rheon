@@ -150,8 +150,8 @@ fn an_unconverged_level_leaves_exactly_the_level_slots_unchecked() {
 /// A gap of hundreds of half-lives leaves `jsu` and `nig` a state that
 /// loads at every row and a start that still comes, at the row it comes at
 /// for a stream that begins after the gap. A state 2.2.0 left with its
-/// standardized moments not finite loads with them begun again, and one
-/// damaged elsewhere is refused.
+/// standardized moments not finite loads with them begun again; one of this
+/// build, which leaves none so, and one damaged elsewhere are refused.
 #[test]
 fn a_long_gap_leaves_a_state_that_loads_and_starts() {
     for family in [DistFamily::JohnsonSu, DistFamily::Nig] {
@@ -185,6 +185,10 @@ fn a_long_gap_leaves_a_state_that_loads_and_starts() {
         }
         assert!(started(&gone), "{family:?}");
         let old = old.unwrap();
+        let of_2_2_0 = |m: &DistFit| State {
+            schema_version: 75,
+            ..m.state()
+        };
         for (s3, s4) in [(f64::NEG_INFINITY, f64::INFINITY), (1.0, f64::NAN)] {
             let mut bad = old.clone();
             for f in bad.jsu.iter_mut().chain(&mut bad.nig) {
@@ -194,9 +198,10 @@ fn a_long_gap_leaves_a_state_that_loads_and_starts() {
             for f in begun.jsu.iter_mut().chain(&mut begun.nig) {
                 f.set_standardized(0.0, 0.0);
             }
-            assert_eq!(DistFit::restore(&bad.state()).unwrap(), begun);
-            bad.w_sum = f64::NAN;
+            assert_eq!(DistFit::restore(&of_2_2_0(&bad)).unwrap(), begun);
             assert!(DistFit::restore(&bad.state()).is_err());
+            bad.w_sum = f64::NAN;
+            assert!(DistFit::restore(&of_2_2_0(&bad)).is_err());
         }
     }
 }

@@ -1626,13 +1626,16 @@ functions or window operators, outside the `Moves:` grammar.
     half-lives. The component's direction was divided by a length that had
     lost its digits, and was no longer of length 1.
   - `emit_metrics`, when two predictions about `1e154` from their targets
-    made the mean squared error pass the largest double. Such a row is now
-    left out of the metrics, as one whose own square passes it already was.
-    No later row could bring the slot back, so a slot 2.2.0 saved that way
-    begins again on load.
+    had squares that add up past the largest double. Their mean is not past
+    it, and is now taken without the sum. A slot 2.2.0 saved that way takes
+    the mean squared error from the means and covariances it holds beside
+    it, and goes on.
 
   `tests/test_state_loads_at_every_row.py` saves and loads every kind after
-  each row of random streams. Only `isotonic`'s cure moves numbers on
+  each row of random streams, `isotonic` with late labels in a window,
+  `dist_fit`'s two families and `ccipca` among them. The rows that led to
+  each refusal have tests in `rheon-core`, and `tests/test_isotonic.py` holds
+  the late labels to scikit-learn's fit of the rows known. Only `isotonic`'s cure moves numbers on
   ordinary values, so the others' fields are not listed. Moves:
   `isotonic.pred_*`, `isotonic.resid_*`.
 

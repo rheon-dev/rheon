@@ -1133,10 +1133,12 @@ impl OnlineModel for StreamPca {
                 // At a variance whose square is below the normal doubles,
                 // 2.2.0 and earlier left a direction off a unit row: made one
                 // here, and left alone where it is one.
-                for (e, l) in m.rows.chunks_exact_mut(k).zip(&m.vals) {
-                    let n = scaled_norm(e);
-                    if *l < f64::MIN_POSITIVE.sqrt() && n > 0.0 && (n * n - 1.0).abs() >= 1e-9 {
-                        e.iter_mut().for_each(|v| *v /= n);
+                if s.schema_version < 76 {
+                    for (e, l) in m.rows.chunks_exact_mut(k).zip(&m.vals) {
+                        let n = scaled_norm(e);
+                        if *l < f64::MIN_POSITIVE.sqrt() && n > 0.0 && (n * n - 1.0).abs() >= 1e-9 {
+                            e.iter_mut().for_each(|v| *v /= n);
+                        }
                     }
                 }
                 // Sums a stream writes (review 584 M19-9): a NaN or negative

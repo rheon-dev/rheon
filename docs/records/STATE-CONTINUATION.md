@@ -3773,3 +3773,11 @@ release) is regenerated for `bank_bounded_prior`, `bank_parent_prior` and
 `bounded_prior.rs` and `held_prior.rs` in
 `crates/rheon-polars/tests/state_fixtures_extra/`, and
 `tests/test_prior_handover.py` hold the new definition.
+An NNN (PLAN 909): an `isotonic` state under `window_size` and `label_clock`
+continues at the batch fit of the window's rows, where 2.2.0 took a younger
+equal row's weight out for a late row's. `pred_*`, `resid_*` and what folds from
+them move, up to 0.8 at unit spread. A state saved meanwhile, which 2.2.0
+refused, takes its weights from the window's rows. Every other `isotonic` state
+continues to the bit; nothing restarts; no kept fixture's check is relaxed.
+`tests/test_isotonic.py` and `crates/rheon-core/src/isotonic/tests.rs` hold the
+new definition.

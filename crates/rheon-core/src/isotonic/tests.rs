@@ -894,6 +894,10 @@ fn a_late_row_leaves_a_clock_window_with_its_own_weight() {
         .collect();
     // `(stamp, row)`, in stamp order: every third row comes four late.
     let mut window: Vec<(f64, Row)> = vec![];
+    let of_2_2_0 = |m: &Isotonic| State {
+        schema_version: 75,
+        ..m.state()
+    };
     let (mut tied, mut mended) = (0, 0);
     for (i, &r) in rows.iter().enumerate() {
         let late = i % 3 == 0 && i > 5;
@@ -921,10 +925,13 @@ fn a_late_row_leaves_a_clock_window_with_its_own_weight() {
             let mut old = m.clone();
             old.targets[0].w.swap(j - 1, j);
             assert_ne!(old, m);
-            assert_eq!(Isotonic::restore(&old.state()).unwrap(), m, "row {i}");
-            // A row the ring does not hold is still damage.
-            old.targets[0].v[j] += 1.0;
+            // 2.2.0's file takes them from the ring; this build's never
+            // holds them so, and is damaged.
+            assert_eq!(Isotonic::restore(&of_2_2_0(&old)).unwrap(), m, "row {i}");
             assert!(Isotonic::restore(&old.state()).is_err(), "row {i}");
+            // A row the ring does not hold is damage in 2.2.0's too.
+            old.targets[0].v[j] += 1.0;
+            assert!(Isotonic::restore(&of_2_2_0(&old)).is_err(), "row {i}");
             mended += 1;
         }
     }

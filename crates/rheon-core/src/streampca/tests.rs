@@ -1429,7 +1429,8 @@ fn a_direction_is_a_unit_row_down_to_the_least_variance() {
 
 /// A direction 2.2.0 left off a unit row at a variance whose square is below
 /// the normal doubles loads as the unit row it stands for; one at a variance
-/// above them is damage, and a unit row is kept to the bit.
+/// above them, or in a state of this build, is damage, and a unit row is kept
+/// to the bit.
 #[test]
 fn a_direction_off_a_unit_row_loads_only_at_a_variance_that_small() {
     let mut m = StreamPca::new(cfg(3, 2, PcaMethod::Ccipca, Decay::Halflife(20.0))).unwrap();
@@ -1445,18 +1446,23 @@ fn a_direction_off_a_unit_row_loads_only_at_a_variance_that_small() {
     let unit = m.rows.clone();
     let least = f64::MIN_POSITIVE.sqrt();
     m.vals[1] = 0.9 * least;
-    assert_eq!(StreamPca::restore(&m.state()).unwrap(), m);
+    let of_2_2_0 = |m: &StreamPca| State {
+        schema_version: 75,
+        ..m.state()
+    };
+    assert_eq!(StreamPca::restore(&of_2_2_0(&m)).unwrap(), m);
     for v in &mut m.rows[3..6] {
         *v *= 0.9;
     }
-    let back = StreamPca::restore(&m.state()).unwrap();
+    assert!(StreamPca::restore(&m.state()).is_err());
+    let back = StreamPca::restore(&of_2_2_0(&m)).unwrap();
     for (a, b) in back.rows.iter().zip(&unit) {
         assert!((a - b).abs() < 1e-15, "{a} {b}");
     }
     assert_eq!(back.rows[..3], unit[..3]);
     m.vals[1] = 1.1 * least;
-    assert!(StreamPca::restore(&m.state()).is_err());
+    assert!(StreamPca::restore(&of_2_2_0(&m)).is_err());
     m.vals[1] = 0.9 * least;
     m.rows[4] = f64::INFINITY;
-    assert!(StreamPca::restore(&m.state()).is_err());
+    assert!(StreamPca::restore(&of_2_2_0(&m)).is_err());
 }

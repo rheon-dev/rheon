@@ -1260,6 +1260,7 @@ impl Stream {
                 stream.models.len()
             ));
         }
+        let before_76 = saved.models.iter().any(|m| m.schema_version < 76);
         let models = stream
             .models
             .drain(..)
@@ -1503,10 +1504,13 @@ impl Stream {
             &fresh.autocorr,
             |s, l| s.same_shape(l),
         )?;
-        // A slot whose mean squared error is past the largest double is one
-        // 2.2.0 and earlier saved, and refused: it begins again.
-        for m in p.metrics.iter_mut().flatten().filter(|m| m.overflowed()) {
-            *m = Default::default();
+        // 2.2.0 and earlier saved a mean squared error past the largest
+        // double, and refused it: read again from the slot's joint moments.
+        if before_76 {
+            p.metrics
+                .iter_mut()
+                .flatten()
+                .for_each(SlotMetrics::mend_mse);
         }
         // A metrics slot too: its joint moments are indexed by their width
         // on the next scored row, and one a value short loaded on the

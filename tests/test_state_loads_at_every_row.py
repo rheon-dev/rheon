@@ -10,7 +10,8 @@ few rows of a stream only, so a state saved at a chosen row (``CUTS`` in
 
 So here every kind runs on random streams under random settings, one row a
 call, and after each row the state is saved, loaded, saved again to the same
-bytes and stepped one row beside the bank that was never saved. The streams
+bytes and stepped one row beside the bank that was never saved. The forms of
+``FORMS``, which a draw does not make, have cases of their own. The streams
 hold nulls, weights of 0, clock ties and gaps, late labels, groups that come
 and go, sessions, tied values and values at the input bound; the settings are
 windows, delays, caps, detectors that reset the fit and every diagnostic.
@@ -87,25 +88,42 @@ SETTINGS: list[dict[str, object]] = [
 ]
 
 
+#: Forms of a kind that the draws above do not make, given before them. In
+#: each, 2.2.0 could save a state it then refused.
+FORMS: dict[str, tuple[str, dict[str, object]]] = {
+    "isotonic-late-window": (
+        "isotonic",
+        {"weight": "w", "label_clock": "label", "window_size": 15.0},
+    ),
+    "dist_fit-johnsonsu": ("dist_fit", {"family": "johnsonsu"}),
+    "dist_fit-nig": ("dist_fit", {"family": "nig"}),
+    "pca-ccipca": ("pca", {"method": "ccipca"}),
+}
+
+
 def barred(kind: str, kw: dict[str, object]) -> bool:
     """Settings left out, each for a defect of its own that is open."""
     if "window_size" not in kw:
         return False
-    # A late row leaves the ring's `flip` off a block, which the load refuses.
-    if kind == "ewm_moments" and "label_clock" in kw:
-        return True
-    # `kind="window"` can save `perm_counts` with no `perm_crit`, refused too.
+    # `kind="window"` can save `perm_counts` with no `perm_crit`, which the
+    # load refuses.
     if kind == "corrchange" and kw.get("kind") == "window":
         return True
-    # A call whose first row is a label too late for the window stops the
-    # diagnostics that read a prediction; and a late row that parts two
-    # targets' nulls grows a snapshot that `window_budget` does not count
-    # until a load does.
-    return "label_clock" in kw
+    if "label_clock" not in kw:
+        return False
+    # A late row leaves `ewm_moments`' ring with its `flip` off a block,
+    # refused too; and one that parts two targets' nulls grows a snapshot that
+    # `window_budget` does not count until a load does. `isotonic` keeps
+    # neither. A call whose first row is a label too late for the window stops
+    # the diagnostics that read a prediction, of every kind.
+    reads = any(k.startswith(("emit_", "conformal", "resid_quantiles")) for k in kw)
+    return kind != "isotonic" or reads
 
 
-def drawn(kind: str, rnd: random.Random) -> tuple[dict, dict[str, object]]:
-    """A spec of ``kind`` with the settings it took of those drawn."""
+def drawn(
+    kind: str, rnd: random.Random, form: dict[str, object] | None = None
+) -> tuple[dict, dict[str, object]]:
+    """A spec of ``kind`` in ``form``, with the settings it took of those drawn."""
     builder = getattr(rp.spec, kind)
     takes = set(inspect.signature(builder).parameters) | set(
         inspect.signature(_spec._common).parameters
@@ -124,14 +142,15 @@ def drawn(kind: str, rnd: random.Random) -> tuple[dict, dict[str, object]]:
     if built(kw) is None:
         kw["targets"] = ["y"]
     clocked = {"clock": "t", "gap_cap": 60.0}
-    for more in [clocked, *rnd.sample(SETTINGS[:10], 4), *rnd.sample(SETTINGS, 12)]:
+    form = form or {}
+    for more in [clocked, form, *rnd.sample(SETTINGS[:10], 4), *rnd.sample(SETTINGS, 12)]:
         both = {**kw, **more}
         if kind == "rcov":  # its group and its close are fixed
             both |= {"group": "rising", "group_close": "monotone"}
         if set(more) <= takes and not barred(kind, both) and built(both) is not None:
             kw = both
     spec = built(kw)
-    assert spec is not None, (kind, kw)
+    assert spec is not None and set(form) <= set(kw), (kind, form, kw)
     return spec, kw
 
 
@@ -202,9 +221,29 @@ def loads_at_every_row(spec: dict, df: pl.DataFrame, same_bytes: bool = True) ->
     ],
 )
 def test_every_saved_state_loads(kind: str) -> None:
+    every_saved_state_loads(kind, {})
+
+
+@pytest.mark.parametrize(
+    "form",
+    [
+        pytest.param(
+            f,
+            marks=()
+            if f == "isotonic-late-window"
+            else pytest.mark.extended(reason="a state loaded at every row, a form each"),
+        )
+        for f in FORMS
+    ],
+)
+def test_every_saved_state_of_a_form_loads(form: str) -> None:
+    every_saved_state_loads(*FORMS[form])
+
+
+def every_saved_state_loads(kind: str, form: dict[str, object]) -> None:
     saves = 0
     for seed in range(12):
-        spec, kw = drawn(kind, random.Random(f"{kind} {seed}"))
+        spec, kw = drawn(kind, random.Random(f"{kind} {seed}"), form)
         # A model's share of the cap is set again as it runs, so the bytes
         # name another; what it holds is the same.
         same_bytes = "max_state_bytes" not in kw
