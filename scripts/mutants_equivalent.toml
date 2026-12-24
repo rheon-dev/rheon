@@ -4978,48 +4978,6 @@ for `d` of +inf or NaN"""
 [[equivalent]]
 file = "crates/rheon-core/src/normalized_conformal.rs"
 function = "NormalizedConformal::min_window_for_coverage"
-mutation = "replace < with <="
-line_has = "if !(coverage.is_finite() && coverage > 0.0 && coverage < 1.0) {"
-why = """a coverage of 1 it lets through gives `alpha = 0`, which the next test returns `None` for"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/normalized_conformal.rs"
-function = "NormalizedConformal::min_window_for_coverage"
-mutation = "replace && with ||"
-line_has = "if !(alpha.is_finite() && alpha > 0.0) {"
-why = """a `coverage` in (0, 1) is at most `1 - 2^-53`, so `alpha` is finite and above 0: the guard is false either way"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/normalized_conformal.rs"
-function = "NormalizedConformal::min_window_for_coverage"
-mutation = "replace > with >="
-line_has = "if !(alpha.is_finite() && alpha > 0.0) {"
-why = """a `coverage` in (0, 1) is at most `1 - 2^-53`, so `alpha` is finite and above 0: the guard is false either way"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/normalized_conformal.rs"
-function = "NormalizedConformal::min_window_for_coverage"
-mutation = "replace && with ||"
-line_has = "if !(ratio.is_finite() && ratio < (usize::MAX - 1) as f64) {"
-why = """with `alpha >= 2^-53` the ratio is finite and at most `2^53`, far under `usize::MAX` on a 64-bit target (`MAX - 1` and `MAX / 1` round to the same `2^64`): the guard is false either way"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/normalized_conformal.rs"
-function = "NormalizedConformal::min_window_for_coverage"
-mutation = "replace < with <="
-line_has = "if !(ratio.is_finite() && ratio < (usize::MAX - 1) as f64) {"
-why = """with `alpha >= 2^-53` the ratio is finite and at most `2^53`, far under `usize::MAX` on a 64-bit target (`MAX - 1` and `MAX / 1` round to the same `2^64`): the guard is false either way"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/normalized_conformal.rs"
-function = "NormalizedConformal::min_window_for_coverage"
-mutation = "replace - with /"
-line_has = "if !(ratio.is_finite() && ratio < (usize::MAX - 1) as f64) {"
-why = """with `alpha >= 2^-53` the ratio is finite and at most `2^53`, far under `usize::MAX` on a 64-bit target (`MAX - 1` and `MAX / 1` round to the same `2^64`): the guard is false either way"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/normalized_conformal.rs"
-function = "NormalizedConformal::min_window_for_coverage"
 mutation = "replace > with >="
 line_has = "while w > 1 && coverage * (w as f64) <= (w - 1) as f64 {"
 why = """`w` is at least 1 (`ceil_rows`), and at 1 the second test, `coverage <= 0`, is false"""
@@ -5097,7 +5055,7 @@ function = "HatClassifier::nb_log_score_finite_terms"
 mutation = "replace > with >="
 line_has = "leaf.counts[cc] > 0.0 && {"
 why = """a class of count 0 has observers that no row reached, whose log density is \
--inf, so it never makes the `any` true"""
+-inf, so it never makes the `any` true. No run writes such a state; a hand-made file the loader accepts would tell the two apart"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/rcov.rs"
@@ -5292,14 +5250,6 @@ why = """where one test fails `ps / pden` is 0, `+inf` (made 0 below), a NaN (ma
 [[equivalent]]
 file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
 function = "HurdlePool::term"
-mutation = "replace * with /"
-line_has = "let o = &obs[f * nc + c];"
-why = """of `o` only `o.n` is read, and every feature's observer of class `c` holds \
-the same `n`: each row of the class updates them all at its weight"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
-function = "HurdlePool::term"
 mutation = "replace > with >="
 line_has = "if var > 0.0 && t > 0.0 && t.is_finite() {"
 columns = [16, 27]
@@ -5321,7 +5271,7 @@ mutation = "replace > with >="
 line_has = "leaf.counts[cc] > 0.0"
 why = """a class of count 0 has no observed row (a count is the observers' weight \
 plus what a split handed down), so its density is `-inf` and `is_finite` is \
-false for it either way"""
+false for it either way. No run writes such a state; a hand-made file the loader accepts would tell the two apart"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
@@ -5406,14 +5356,6 @@ step of the doubles near the largest one, so both sums stay finite"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
-function = "HoeffdingTreeClassifier::first_mix"
-mutation = "replace && with ||"
-line_has = "let zero_so_far = o.min == 0.0 && o.max == 0.0;"
-why = """until a feature is mixed its rows are all zeros or all nonzero, so an \
-observer with rows has both ends 0 or neither: one test says what both do"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
 function = "HoeffdingTreeClassifier::attempt_split"
 mutation = "replace > with >="
 line_has = "if v > maj {"
@@ -5437,14 +5379,6 @@ why = """with one class observed every merit is exactly 0 (the parent is pure), 
 which no rule splits on, so the attempt ends the same way further down; and \
 `n_obs` is 0 only with observers of no squared weight, which rows cannot \
 leave (a weight is at least `1e-100`), where the bound is infinite"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
-function = "HoeffdingTreeClassifier::mix"
-mutation = "replace && with ||"
-line_has = ".is_some_and(|o| o.min == 0.0 && o.max == 0.0);"
-why = """before a feature is mixed its rows are all zeros or all nonzero, so an \
-observer with rows has both ends 0 or neither"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
@@ -5532,7 +5466,7 @@ function = "<impl OnlineModel for HoeffdingTreeClassifier>::restore"
 mutation = "replace * with /"
 line_has = "(w_at * (w2_obs / w_obs)).clamp(0.0, w2_obs)"
 columns = [43]
-why = """a schema that reaches this line kept no squared weights, and the loader has just set them to the class weights, summed in the same order as `w_obs`: the ratio is 1 exactly"""
+why = """a schema that reaches this line kept no squared weights, and the loader has just set them to the class weights, summed in the same order as `w_obs`: the ratio is 1 exactly. No run writes such a state; a hand-made file the loader accepts would tell the two apart"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/hoeffding_tree_classifier/observer.rs"
@@ -5743,32 +5677,8 @@ line_has = """
                 let dx = x - mean;
                 let bound = scale_safe * s;
                 if dx * dx < bound && bound.is_finite() && mean.abs() < 1e300 {"""
-columns = [28]
-why = """at equality `x` is still inside the envelope, the bound being `span² (1 − 1e-12)` variances, so the exact clamp the other path takes returns it too"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
-function = "PooledClipPlan::clip"
-mutation = "replace < with <="
-line_has = """
-                let mean = o0.mean + d1 * r1;
-                let dx = x - mean;
-                let bound = scale_safe * s;
-                if dx * dx < bound && bound.is_finite() && mean.abs() < 1e300 {"""
 columns = [71]
 why = """at `|mean| = 1e300` either `x` is the mean, which the exact clamp returns, or `(x − mean)²` overflows and is not below the bound"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
-function = "PooledClipPlan::clip"
-mutation = "replace < with <="
-line_has = """
-                let mean = m1 + d2 * r2;
-                let dx = x - mean;
-                let bound = scale_safe * s;
-                if dx * dx < bound && bound.is_finite() && mean.abs() < 1e300 {"""
-columns = [28]
-why = """at equality `x` is still inside the envelope, the bound being `span² (1 − 1e-12)` variances, so the exact clamp the other path takes returns it too"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"

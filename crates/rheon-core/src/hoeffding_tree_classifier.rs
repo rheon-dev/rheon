@@ -2912,8 +2912,6 @@ impl OnlineModel for HoeffdingTreeClassifier {
     }
 }
 
-/// [`log_pdf_at`] for a hurdle factor read by two logarithms, counted under
-/// test: an ordinary row takes the one-logarithm form above it.
 #[cfg(test)]
 mod switches {
     thread_local! {
@@ -2940,6 +2938,8 @@ mod switches {
     pub(super) fn slow_read() {
         SLOW.with(|n| n.set(n.get() + 1));
     }
+    /// [`super::log_pdf_at`] for a hurdle factor read by two logarithms,
+    /// counted under test: an ordinary row takes the one-logarithm form.
     pub(super) fn log_pdf_at(x: f64, mean: f64, v: f64) -> f64 {
         TAKEN.with(|n| n.set(n.get() + 1));
         super::log_pdf_at(x, mean, v)

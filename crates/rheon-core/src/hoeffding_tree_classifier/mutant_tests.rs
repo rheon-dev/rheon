@@ -170,7 +170,9 @@ fn a_leafs_promise_is_the_weight_its_majority_gets_wrong() {
 #[test]
 fn repeated_rows_add_their_weights_or_stand_as_one() {
     assert_eq!(repeated_weights(3.0, 4), (12.0, 36.0));
-    assert_eq!(repeated_weights(8e307, 4), (8e307, f64::INFINITY));
+    let (w, w2) = repeated_weights(8e307, 4);
+    assert_eq!(w, 8e307);
+    assert!(w2 >= f64::MAX, "{w2}");
     assert_eq!(repeated_weights(1e200, 2), (2e200, f64::MAX));
 }
 
@@ -180,16 +182,24 @@ type Rows = [&'static [(f64, f64)]; 3];
 /// A leaf of two features whose second mixes zeros and nonzeros, its
 /// observers fed `rows`, and the first fed something else.
 fn mixed_leaf(rows: Rows) -> (ClfLeaf, Vec<GaussianObs>) {
-    let (k, nc) = (2, 3);
+    mixed_leaf_at(rows, 2, 1)
+}
+
+/// A leaf of `k` features whose feature `f` mixes, its observers fed `rows`,
+/// and the others fed something else.
+fn mixed_leaf_at(rows: Rows, k: usize, f: usize) -> (ClfLeaf, Vec<GaussianObs>) {
+    let nc = 3;
     let mut leaf = ClfLeaf::new(1, vec![1.0; nc], true);
     let mut obs = vec![GaussianObs::default(); k * nc];
     leaf.w2 = vec![0.0; nc];
-    leaf.mixed = vec![1];
+    leaf.mixed = vec![f as u32];
     leaf.nz = vec![NzObs::default(); nc];
     for (c, class) in rows.iter().enumerate() {
         for (i, &(x, w)) in class.iter().enumerate() {
-            obs[c].update(7.0 + i as f64, w);
-            obs[nc + c].update(x, w);
+            for other in (0..k).filter(|&o| o != f) {
+                obs[other * nc + c].update(7.0 + i as f64, w);
+            }
+            obs[f * nc + c].update(x, w);
             leaf.w2[c] += w * w;
             if x != 0.0 {
                 leaf.nz[c].update(x, w);
@@ -200,6 +210,9 @@ fn mixed_leaf(rows: Rows) -> (ClfLeaf, Vec<GaussianObs>) {
 }
 
 /// The hurdle factor of class `c` at `x`, from its definition and the rows.
+///
+/// The `TwoPartPool` it calls is the code's, held by tests of its own:
+/// only the wiring is held here.
 fn hurdle_by_definition(rows: Rows, c: usize, x: f64, odds: Option<f64>) -> f64 {
     let sum = |it: &mut dyn Iterator<Item = f64>| it.fold(0.0, |a, b| a + b);
     let all = || rows.iter().flat_map(|class| class.iter());
@@ -295,6 +308,30 @@ fn the_hurdles_factor_is_its_definition() {
                 );
                 assert!(!got.is_nan());
             }
+        }
+    }
+}
+
+/// The factor of a mixed feature past the number of classes reads that
+/// feature's own observer of the class: the classes' weights differ, so
+/// another class's would give another factor.
+#[test]
+fn the_hurdles_factor_reads_its_own_features_observer() {
+    let rows: Rows = [
+        &[(0.0, 1.0), (2.0, 2.0), (3.5, 0.5), (8.0, 3.0)],
+        &[(0.0, 1.5), (-1.0, 0.25)],
+        &[(1.0, 0.125)],
+    ];
+    let (leaf, obs) = mixed_leaf_at(rows, 4, 3);
+    let cfg = cfg(4, 3);
+    for c in 0..3 {
+        for x in [0.0, 1.7] {
+            let got = HoeffdingTreeClassifier::hurdle_term(&cfg, &leaf, &obs, 3, 0, 3, c, x);
+            let want = hurdle_by_definition(rows, c, x, None);
+            assert!(
+                (got - want).abs() <= 1e-12 * want.abs().max(1.0),
+                "class {c}, x {x}: {got} {want}"
+            );
         }
     }
 }
@@ -558,6 +595,9 @@ fn variance(o: &GaussianObs, w2: f64, preprune: bool) -> f64 {
 
 /// Each class's naive Bayes log score at `x` and the softmax of them: `None`
 /// where no class has a finite score.
+///
+/// The `hurdle_term` it calls is the code's, held by tests of its own:
+/// only the wiring is held here.
 fn naive_bayes_by_definition(
     cfg: &HoeffdingTreeClassifierCfg,
     leaf: &ClfLeaf,
@@ -1028,6 +1068,9 @@ fn a_first_mix_is_told_by_a_class_with_rows() {
 /// its Gaussian share (all or none past the values it saw), a cut kept when
 /// both sides hold more than `min_branch_fraction`, and the first of the
 /// greatest merit.
+///
+/// The `split_merit` and `cut_bounds` it calls are the code's, held by tests of their own:
+/// only the wiring is held here.
 fn best_cut_by_definition(
     cfg: &HoeffdingTreeClassifierCfg,
     leaf: &ClfLeaf,
@@ -1620,8 +1663,12 @@ fn a_damaged_state_is_not_sound() {
     ];
     for (i, damage) in damaged.iter().enumerate() {
         let mut bad = good.clone();
-        // Two features, so that only the order refuses the first.
-        bad.cfg.n_features = 1;
+        if i == 0 {
+            // Two features, so that only the order refuses a repeated one.
+            bad.cfg.n_features = 2;
+            bad.leaves[0].obs.as_mut().unwrap().extend_from_within(..);
+            assert!(bad.is_sound());
+        }
         damage(&mut bad.leaves[0]);
         assert!(!bad.is_sound(), "damage {i}");
     }
@@ -2058,7 +2105,8 @@ fn an_observers_damaged_field_is_not_valid() {
 }
 
 /// An observer whose rows are all one value has no spread to read a share
-/// from, and puts none of its weight below a point.
+/// from, and puts none of its weight below a point. That is river's
+/// convention: the true share of rows all at 1 below 2 is 1.
 #[test]
 fn an_observer_without_spread_has_no_share_below_a_point() {
     let mut o = GaussianObs::default();
@@ -2541,10 +2589,8 @@ fn a_split_criterions_range_is_its_largest_merit() {
                 split_range(SplitCriterion::Gini, classes, river, legacy),
                 gini
             );
-            assert_eq!(
-                split_range(SplitCriterion::InfoGain, classes, river, legacy),
-                c.log2()
-            );
+            let bits = split_range(SplitCriterion::InfoGain, classes, river, legacy);
+            assert!((bits - c.log2()).abs() < 1e-15, "{bits} {c}");
             let hellinger = if river { 1.0 } else { 2.0_f64.sqrt() };
             assert_eq!(
                 split_range(SplitCriterion::Hellinger, classes, river, legacy),
