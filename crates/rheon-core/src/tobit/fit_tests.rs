@@ -242,3 +242,14 @@ fn a_fit_starts_at_the_rows_mean_and_spread() {
         assert!((got - want).abs() <= 1e-13, "{got} {want}");
     }
 }
+
+/// Far above 0, `ln Φ(a) = ln(1 − Φ(−a))`, about `−Φ(−a)`, keeps its
+/// relative accuracy: `Φ(−10) = 7.619853024160526e-24`, where `Φ(10)`
+/// rounds to 1.
+#[test]
+fn ln_cdf_far_above_zero_is_not_rounded_away() {
+    let want = -7.619_853_024_160_526e-24;
+    for got in [ln_cdf_at(10.0).ln, ln_cdf(10.0)] {
+        assert!((got - want).abs() <= 1e-13 * -want, "{got:e}");
+    }
+}

@@ -130,26 +130,42 @@ crates/rheon-core/src/tobit.rs:1470:9: replace <impl OnlineModel for Tobit>::ste
 crates/rheon-core/src/tobit.rs:1489:38: replace > with < in <impl OnlineModel for Tobit>::step_row_into
 crates/rheon-core/src/tobit.rs:1489:38: replace > with == in <impl OnlineModel for Tobit>::step_row_into
 
-## tobit/fit.rs (476): first pass running
+## tobit/fit.rs (476): settled
 
-Sixteen shards, two at a time. Missed so far (verdicts to come):
+415 caught, 31 timeouts, 5 unviable, 6 equivalent, 19 tolerated with their
+measured size. Nothing left. The new tests are in tobit/fit_tests.rs, and
+the narrow bracket's information in tobit/row_tests.rs.
 
-crates/rheon-core/src/tobit/fit.rs:87:22: replace > with == in ln_cdf_at
-crates/rheon-core/src/tobit/fit.rs:87:22: replace > with >= in ln_cdf_at
-crates/rheon-core/src/tobit/fit.rs:281:39: replace * with / in read_bracket
-crates/rheon-core/src/tobit/fit.rs:282:34: replace * with / in read_bracket
-crates/rheon-core/src/tobit/fit.rs:282:39: replace + with - in read_bracket
-crates/rheon-core/src/tobit/fit.rs:282:59: replace / with % in read_bracket
-crates/rheon-core/src/tobit/fit.rs:282:68: replace * with + in read_bracket
-crates/rheon-core/src/tobit/fit.rs:282:68: replace * with / in read_bracket
-crates/rheon-core/src/tobit/fit.rs:286:36: replace * with / in read_bracket
-crates/rheon-core/src/tobit/fit.rs:286:43: replace - with + in read_bracket
-crates/rheon-core/src/tobit/fit.rs:286:48: replace / with % in read_bracket
-crates/rheon-core/src/tobit/fit.rs:286:48: replace / with * in read_bracket
-crates/rheon-core/src/tobit/fit.rs:288:43: replace > with >= in read_bracket
-crates/rheon-core/src/tobit/fit.rs:291:22: replace / with % in read_bracket
-crates/rheon-core/src/tobit/fit.rs:291:22: replace / with * in read_bracket
-crates/rheon-core/src/tobit/fit.rs:291:31: replace * with / in read_bracket
-crates/rheon-core/src/tobit/fit.rs:292:41: replace * with / in read_bracket
-crates/rheon-core/src/tobit/fit.rs:298:30: replace / with % in read_bracket
-crates/rheon-core/src/tobit/fit.rs:298:30: replace / with * in read_bracket
+Timeouts (31):
+
+crates/rheon-core/src/tobit/fit.rs:201:5: replace read_row -> Option<RowRead> with None
+crates/rheon-core/src/tobit/fit.rs:220:20: delete - in read_row
+crates/rheon-core/src/tobit/fit.rs:345:35: replace * with + in read_bracket
+crates/rheon-core/src/tobit/fit.rs:345:35: replace * with / in read_bracket
+crates/rheon-core/src/tobit/fit.rs:345:63: replace / with % in read_bracket
+crates/rheon-core/src/tobit/fit.rs:345:63: replace / with * in read_bracket
+crates/rheon-core/src/tobit/fit.rs:355:30: replace - with / in read_bracket
+crates/rheon-core/src/tobit/fit.rs:356:30: replace / with % in read_bracket
+crates/rheon-core/src/tobit/fit.rs:356:30: replace / with * in read_bracket
+crates/rheon-core/src/tobit/fit.rs:356:47: replace / with % in read_bracket
+crates/rheon-core/src/tobit/fit.rs:356:47: replace / with * in read_bracket
+crates/rheon-core/src/tobit/fit.rs:499:5: replace evaluate -> Option<f64> with None
+crates/rheon-core/src/tobit/fit.rs:499:5: replace evaluate -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/tobit/fit.rs:499:5: replace evaluate -> Option<f64> with Some(0.0)
+crates/rheon-core/src/tobit/fit.rs:499:5: replace evaluate -> Option<f64> with Some(1.0)
+crates/rheon-core/src/tobit/fit.rs:541:24: replace > with < in evaluate
+crates/rheon-core/src/tobit/fit.rs:541:24: replace > with == in evaluate
+crates/rheon-core/src/tobit/fit.rs:542:28: replace * with + in evaluate
+crates/rheon-core/src/tobit/fit.rs:543:28: replace += with *= in evaluate
+crates/rheon-core/src/tobit/fit.rs:543:28: replace += with -= in evaluate
+crates/rheon-core/src/tobit/fit.rs:543:34: replace / with % in evaluate
+crates/rheon-core/src/tobit/fit.rs:543:34: replace / with * in evaluate
+crates/rheon-core/src/tobit/fit.rs:544:35: replace += with -= in evaluate
+crates/rheon-core/src/tobit/fit.rs:700:25: replace * with + in pair
+crates/rheon-core/src/tobit/fit.rs:705:28: replace += with *= in pair
+crates/rheon-core/src/tobit/fit.rs:795:5: replace factor -> bool with false
+crates/rheon-core/src/tobit/fit.rs:83:10: replace > with < in ln_cdf_at
+crates/rheon-core/src/tobit/fit.rs:83:10: replace > with == in ln_cdf_at
+crates/rheon-core/src/tobit/fit.rs:83:12: delete - in ln_cdf_at
+crates/rheon-core/src/tobit/fit.rs:85:30: replace / with % in ln_cdf_at
+crates/rheon-core/src/tobit/fit.rs:85:30: replace / with * in ln_cdf_at

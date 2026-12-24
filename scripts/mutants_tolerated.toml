@@ -1387,3 +1387,171 @@ columns = [25, 39]
 kind = "below-error"
 why = """the score moves by at most 2.2e-16 of either mutant's bound (the \
 note above)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "ln_cdf_at"
+mutation = "replace > with >="
+line_has = "ln: if a > 0.0 {"
+kind = "rounding"
+why = """the two part only at `a = 0`, where `ln_1p(-Φ(-0))` and `ln Φ(0)` are \
+both `-ln 2` to a rounding"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "read_bracket"
+mutation = "replace * with /"
+line_has = "let g = m * (1.0 - d2 / (12.0 * s));"
+kind = "rounding"
+why = """`g` moves by at most 5.6e-17 (measured over a grid of narrow brackets, `theta` 1e-4 to 1e4, `|m|` to \
+1e8, each number on its own scale)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "read_bracket"
+mutation = "replace * with /"
+line_has = "let c = 1.0 - d2 / (12.0 * s) + (m * m * d2 * d2) / (144.0 * s2);"
+columns = [34, 68]
+kind = "rounding"
+why = """`c` moves by at most 1.1e-16 at column 34, and not at all at column 68 (measured over a grid of narrow brackets, `theta` 1e-4 to 1e4, `|m|` to \
+1e8, each number on its own scale)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "read_bracket"
+mutation = "replace / with %"
+line_has = "let c = 1.0 - d2 / (12.0 * s) + (m * m * d2 * d2) / (144.0 * s2);"
+kind = "below-error"
+why = """`c` moves by at most 1.6e-15, the size of the terms the expansion itself leaves out (measured over a grid of narrow brackets, `theta` 1e-4 to 1e4, `|m|` to \
+1e8, each number on its own scale)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "read_bracket"
+mutation = "replace * with /"
+line_has = "let one_minus_rt = 2.0 * u * (1.0 - u) / s2;"
+kind = "rounding"
+why = """`alpha`, `g2` and `c2` move by at most 2.2e-16 (measured over a grid of narrow brackets, `theta` 1e-4 to 1e4, `|m|` to \
+1e8, each number on its own scale)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "read_bracket"
+mutation = "replace - with +"
+line_has = "let one_minus_rt = 2.0 * u * (1.0 - u) / s2;"
+kind = "rounding"
+why = """`alpha`, `g2` and `c2` move by at most 2.2e-16 (measured over a grid of narrow brackets, `theta` 1e-4 to 1e4, `|m|` to \
+1e8, each number on its own scale)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "read_bracket"
+mutation = "replace / with %"
+line_has = "let one_minus_rt = 2.0 * u * (1.0 - u) / s2;"
+kind = "rounding"
+why = """`alpha`, `g2` and `c2` move by at most 2.2e-16 (measured over a grid of narrow brackets, `theta` 1e-4 to 1e4, `|m|` to \
+1e8, each number on its own scale)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "read_bracket"
+mutation = "replace / with *"
+line_has = "let one_minus_rt = 2.0 * u * (1.0 - u) / s2;"
+kind = "rounding"
+why = """`alpha`, `g2` and `c2` move by at most 2.2e-16 (measured over a grid of narrow brackets, `theta` 1e-4 to 1e4, `|m|` to \
+1e8, each number on its own scale)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "read_bracket"
+mutation = "replace > with >="
+line_has = "let (d_alpha, c2, ht) = if da_raw > 0.0 {"
+kind = "tie"
+why = """the two part only at `da_raw = 0`, where the two arms are the same \
+`c2` and `ht` algebraically; over the grid they part only in the sign of a \
+zero `c2` where `d²` underflows"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "read_bracket"
+mutation = "replace * with /"
+line_has = "(2.0 * need - d2 / (6.0 * s2)) / theta,"
+kind = "rounding"
+why = """`ht` moves by at most 8.3e-18 (measured over a grid of narrow brackets, `theta` 1e-4 to 1e4, `|m|` to \
+1e8, each number on its own scale)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "read_bracket"
+mutation = "replace / with %"
+line_has = "(4.0 * u * u / s2 - m * r_mt) / theta,"
+kind = "rounding"
+why = """`ht` moves by at most 7.8e-26 (measured over a grid of narrow brackets, `theta` 1e-4 to 1e4, `|m|` to \
+1e8, each number on its own scale)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "read_bracket"
+mutation = "replace / with *"
+line_has = "(4.0 * u * u / s2 - m * r_mt) / theta,"
+kind = "rounding"
+why = """`ht` moves by at most 7.8e-26 (measured over a grid of narrow brackets, `theta` 1e-4 to 1e4, `|m|` to \
+1e8, each number on its own scale)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "read_bracket"
+mutation = "replace / with %"
+line_has = "let g2 = (d_alpha + 2.0 * u / s) / theta;"
+kind = "rounding"
+why = """`g2` moves by at most 1.1e-16 (measured over a grid of narrow brackets, `theta` 1e-4 to 1e4, `|m|` to \
+1e8, each number on its own scale)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "read_bracket"
+mutation = "replace / with *"
+line_has = "let g2 = (d_alpha + 2.0 * u / s) / theta;"
+kind = "rounding"
+why = """`g2` moves by at most 1.1e-16 (measured over a grid of narrow brackets, `theta` 1e-4 to 1e4, `|m|` to \
+1e8, each number on its own scale)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "read_bracket"
+mutation = "replace > with =="
+line_has = "let ln_q = if hi > -5.0 {"
+kind = "below-error"
+why = """the two forms of `ln q` are one identity; `ll` and the ratios differ by at \
+most 2.6e-12, at a width of 3e-4 where reading a bracket by its ends already \
+carries about 1e-12 (measured over brackets in one tail, widths 3e-4 to 10)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "read_bracket"
+mutation = "replace > with >="
+line_has = "let ln_q = if hi > -5.0 {"
+kind = "below-error"
+why = """the two forms of `ln q` are one identity; `ll` and the ratios differ by at \
+most 2.6e-12, at a width of 3e-4 where reading a bracket by its ends already \
+carries about 1e-12 (measured over brackets in one tail, widths 3e-4 to 10)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "read_bracket"
+mutation = "delete -"
+line_has = "let ln_q = if hi > -5.0 {"
+kind = "below-error"
+why = """the two forms of `ln q` are one identity; `ll` and the ratios differ by at \
+most 2.6e-12, at a width of 3e-4 where reading a bracket by its ends already \
+carries about 1e-12 (measured over brackets in one tail, widths 3e-4 to 10)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "start"
+mutation = "replace * with /"
+line_has = "let (_, t1, t2, _, raw_v) = d.parts(row);\n        let v = raw_v * decay;"
+kind = "below-error"
+why = """every weight is scaled alike, so the mean and the spread move only in \
+their rounding, at most 3e-13 over 3000 random sets of rows, in a starting \
+point Newton's method leaves for the same optimum"""

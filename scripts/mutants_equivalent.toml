@@ -5018,3 +5018,48 @@ mutation = "replace > with >="
 line_has = "if r.alpha > 0.0 {"
 why = """the two part at `alpha = 0`, where the line adds `w * 0 = 0` to a \
 sum at least 0 (the guard above has refused a `w` that is not finite)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "read_bracket"
+mutation = "replace + with -"
+line_has = "let c = 1.0 - d2 / (12.0 * s) + (m * m * d2 * d2) / (144.0 * s2);"
+why = """the added term is `y = m² d⁴ / (144 s²) <= (NARROW d)² / 144 <= 1.1e-17`, \
+under half the last place of `1 - d² / (12 s)`, so adding it, taking it \
+away or changing it by a few per cent gives the same double"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "read_bracket"
+mutation = "replace * with +"
+line_has = "let c = 1.0 - d2 / (12.0 * s) + (m * m * d2 * d2) / (144.0 * s2);"
+columns = [68]
+why = """as `replace + with -` on this line: the term stays at most `y`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "evaluate"
+mutation = "replace > with >="
+line_has = "if r.alpha > 0.0 {"
+why = """the two part at `alpha = 0`, where the line adds `v * 0 / theta = 0`, `theta` above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "sums"
+mutation = "replace > with >="
+line_has = "if r.alpha > 0.0 {"
+why = """the two part at `alpha = 0`, where the line adds `v * 0 = 0` to a sum at least 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "max_abs"
+mutation = "replace > with >="
+line_has = ".fold(m, |m, x| if x.abs() > m { x.abs() } else { m })"
+why = """at `x.abs() == m` the two arms are the same number"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "leverage"
+mutation = "replace > with >="
+line_has = "if r.alpha > 0.0 {"
+why = """the two part at `alpha = 0`, where the line adds 0 to a leverage at least 0"""
