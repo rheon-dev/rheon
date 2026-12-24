@@ -95,6 +95,29 @@ fn at(theta: [f64; 4]) -> SkewTFit {
 /// held at a bound, and pushes out in each that is.
 #[test]
 fn a_row_is_stepped_to_the_maximum_of_its_density_and_the_prior() {
+    let check = |theta0: [f64; 4], y: f64, w: f64, before: f64, fixed_loc: bool| {
+        let mut f = at(theta0);
+        f.learn(y, w, before, fixed_loc);
+        let th = f.theta().unwrap();
+        assert_ne!(th, theta0, "y {y}");
+        if fixed_loc {
+            assert_eq!(th[0], theta0[0]);
+        }
+        let h = full(&info_at(before, &theta0));
+        let d = [0, 1, 2, 3].map(|k| th[k] - theta0[k]);
+        let hd = mat_vec(&h, &d);
+        let e = eval(y, &th).unwrap();
+        let gr = [0, 1, 2, 3].map(|k| w * e.g[k] - hd[k]);
+        let free = free_at(&th, &gr, fixed_loc);
+        for k in 0..4 {
+            assert!(
+                !free[k] || gr[k] * gr[k] < 1e-10 * w * h[k][k],
+                "from {theta0:?} y {y} w {w}: coordinate {k}, {} at {th:?}",
+                gr[k]
+            );
+        }
+        assert!(th[2] >= 0.0 && th[2] <= ETA_MAX && th[3].abs() <= LAM_MAX);
+    };
     let start = [0.3, -0.2, 0.15, 0.35];
     // The last rows weigh half as much as all before them: a step there is
     // the row's own curvature as much as the prior's.
@@ -103,30 +126,14 @@ fn a_row_is_stepped_to_the_maximum_of_its_density_and_the_prior() {
         for y in [-30.0, -6.0, -2.0, -0.7, 0.0, 0.2, 2.0, 7.0, 30.0] {
             let rows = [(1.0, 40.0, false), (2.5, 8.0, true), (1.0, 2.0, false)];
             for (w, before, fixed_loc) in rows {
-                let mut f = at(theta0);
-                f.learn(y, w, before, fixed_loc);
-                let th = f.theta().unwrap();
-                assert_ne!(th, theta0, "y {y}");
-                if fixed_loc {
-                    assert_eq!(th[0], theta0[0]);
-                }
-                let h = full(&info_at(before, &theta0));
-                let d = [0, 1, 2, 3].map(|k| th[k] - theta0[k]);
-                let hd = mat_vec(&h, &d);
-                let e = eval(y, &th).unwrap();
-                let gr = [0, 1, 2, 3].map(|k| w * e.g[k] - hd[k]);
-                let free = free_at(&th, &gr, fixed_loc);
-                for k in 0..4 {
-                    assert!(
-                        !free[k] || gr[k] * gr[k] < 1e-10 * w * h[k][k],
-                        "from {theta0:?} y {y} w {w}: coordinate {k}, {} at {th:?}",
-                        gr[k]
-                    );
-                }
-                assert!(th[2] >= 0.0 && th[2] <= ETA_MAX && th[3].abs() <= LAM_MAX);
+                check(theta0, y, w, before, fixed_loc);
             }
         }
     }
+    // A row five times the weight of all before it, far in the left tail:
+    // the observed information is indefinite there, so the step falls back
+    // on the expected.
+    check([0.0; 4], -6.0, 5.0, 1.0, false);
 }
 
 /// A shape parameter is held where it sits on a bound and the gradient

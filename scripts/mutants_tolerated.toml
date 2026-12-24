@@ -1530,3 +1530,145 @@ kind = "input-bound"
 why = """`x` is finite here, so every partial is in [-1, 1] and `par` and `jac` \
 grow at most as 2^order: one of them is not finite only at an order past \
 1,000"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/skewt_fit.rs"
+function = "SkewTFit::learn"
+mutation = "replace * with +"
+line_has = "if 0.5 * dec <= 1e-15 * w {"
+columns = [20]
+kind = "below-error"
+why = """It moves only where the row's Newton steps stop. Over 270 rows of weight 0.01 to 100 against priors of 1 to 1000, the fit moves by at most 7e-8, 4e-7 of its standard error."""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/skewt_fit.rs"
+function = "SkewTFit::learn"
+mutation = "replace * with /"
+line_has = "if 0.5 * dec <= 1e-15 * w {"
+kind = "below-error"
+why = """It moves only where the row's Newton steps stop. Over 270 rows of weight 0.01 to 100 against priors of 1 to 1000, the fit moves by at most 7e-8, 4e-7 of its standard error."""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/skewt_fit.rs"
+function = "SkewTFit::learn"
+mutation = "replace > with >="
+line_has = """                    let v = value(ec.ll, &c);
+                    if v > val {"""
+kind = "rounding"
+why = """A step of the same value is taken too, which happens only at the rounding floor. Over the same 270 rows one differs, by 4e-10, 3e-9 of its standard error."""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/skewt_fit.rs"
+function = "SkewTFit::learn_lattice"
+mutation = "replace || with &&"
+line_has = "if dec.is_nan() || 0.5 * dec <= 1e-15 * w {"
+kind = "below-error"
+why = """It moves only where the row's scoring steps stop. Over 270 rounded rows of weight 0.01 to 100 against priors of 1 to 1000, the fit moves by at most 1.2e-7, 5e-7 of its standard error."""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/skewt_fit.rs"
+function = "SkewTFit::learn_lattice"
+mutation = "replace * with +"
+line_has = "if dec.is_nan() || 0.5 * dec <= 1e-15 * w {"
+columns = [36]
+kind = "below-error"
+why = """It moves only where the row's scoring steps stop. Over 270 rounded rows of weight 0.01 to 100 against priors of 1 to 1000, the fit moves by at most 1.2e-7, 5e-7 of its standard error."""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/skewt_fit.rs"
+function = "SkewTFit::learn_lattice"
+mutation = "replace * with /"
+line_has = "if dec.is_nan() || 0.5 * dec <= 1e-15 * w {"
+kind = "below-error"
+why = """It moves only where the row's scoring steps stop. Over 270 rounded rows of weight 0.01 to 100 against priors of 1 to 1000, the fit moves by at most 1.2e-7, 5e-7 of its standard error."""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/skewt_fit.rs"
+function = "SkewTFit::learn_lattice"
+mutation = "replace > with >="
+line_has = """                    let v = value(ec.0, &c);
+                    if v > val {"""
+kind = "rounding"
+why = """A step of the same value is taken too, which happens only at the rounding floor. Over the same 270 rounded rows the fit moves by at most 5e-8, 3e-7 of its standard error."""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/skewt_fit.rs"
+function = "SkewTFit::learn"
+mutation = "replace *= with +="
+line_has = """                if let Some(ec) = eval(y, &c) {
+                    let v = value(ec.ll, &c);
+                    if v > val {
+                        cur = c;
+                        val = v;
+                        e = ec;
+                        moved = true;
+                        break;
+                    }
+                }
+                t *= 0.5;"""
+kind = "loop"
+why = """The halving becomes a doubling or a growing step: where no step improves, `t >= MIN_STEP` holds for ever."""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/skewt_fit.rs"
+function = "SkewTFit::learn"
+mutation = "replace *= with /="
+line_has = """                if let Some(ec) = eval(y, &c) {
+                    let v = value(ec.ll, &c);
+                    if v > val {
+                        cur = c;
+                        val = v;
+                        e = ec;
+                        moved = true;
+                        break;
+                    }
+                }
+                t *= 0.5;"""
+kind = "loop"
+why = """The halving becomes a doubling or a growing step: where no step improves, `t >= MIN_STEP` holds for ever."""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/skewt_fit.rs"
+function = "SkewTFit::learn_lattice"
+mutation = "replace *= with +="
+line_has = """                if let Some(ec) = eval_lattice(y, &c, h) {
+                    let v = value(ec.0, &c);
+                    if v > val {
+                        cur = c;
+                        val = v;
+                        e = ec;
+                        moved = true;
+                        break;
+                    }
+                }
+                t *= 0.5;"""
+kind = "loop"
+why = """The halving becomes a doubling or a growing step: where no step improves, `t >= MIN_STEP` holds for ever."""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/skewt_fit.rs"
+function = "SkewTFit::learn_lattice"
+mutation = "replace *= with /="
+line_has = """                if let Some(ec) = eval_lattice(y, &c, h) {
+                    let v = value(ec.0, &c);
+                    if v > val {
+                        cur = c;
+                        val = v;
+                        e = ec;
+                        moved = true;
+                        break;
+                    }
+                }
+                t *= 0.5;"""
+kind = "loop"
+why = """The halving becomes a doubling or a growing step: where no step improves, `t >= MIN_STEP` holds for ever."""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/skewt_fit.rs"
+function = "SkewTFit::status_lattice"
+mutation = "replace > with >="
+line_has = """        let (eta, lam) = (st.theta[2], st.theta[3]);
+        let wald = (vll * eta * eta - 2.0 * vel * eta * lam + vee * lam * lam) / det;
+        if det > 0.0 && wald > WALD2_95 {"""
+kind = "tie"
+why = """`det` is exactly 0 only for a singular inverse, which the Cholesky solve refuses first; `wald` equals `WALD2_95` only to the bit of two continuous statistics."""
