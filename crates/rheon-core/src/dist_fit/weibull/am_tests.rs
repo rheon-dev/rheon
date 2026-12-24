@@ -103,3 +103,54 @@ fn a_cell_far_past_the_near_edges_products_has_no_infinite_score() {
         assert!(ll.is_finite() && g.iter().all(|v| v.is_finite()), "{got:?}");
     }
 }
+
+/// The observed information is the negated second derivative of the log
+/// density of `y − floc`.
+#[test]
+fn the_observed_information_is_taken_above_the_floor() {
+    let fam = WeibullCont { floc: 2.0 };
+    let theta = [0.3, 0.5];
+    let y = 3.7;
+    let obs = fam.observed_info(y, &theta).unwrap();
+    let h = 1e-5;
+    let score = |t: Theta2| fam.eval(y, &t).unwrap().1;
+    for (slot, (i, j)) in [(0, (0, 0)), (1, (0, 1)), (2, (1, 1))] {
+        let (mut up, mut down) = (theta, theta);
+        up[j] += h;
+        down[j] -= h;
+        let d = (score(up)[i] - score(down)[i]) / (2.0 * h);
+        assert!((obs[slot] + d).abs() < 1e-6 * d.abs().max(1.0), "{slot}");
+    }
+}
+
+/// The continuous start's first guess is the Gumbel moment fit of `ln(y −
+/// floc)`: `c = π / √(6 v)` and `ln λ = m + γ/c` from the weighted mean `m`
+/// and variance `v`.
+#[test]
+fn the_continuous_guess_is_the_moment_fit_of_the_logs() {
+    let floc = 1.0;
+    let rows = [(1.5, 2.0), (2.0, 1.0), (4.0, 0.5), (3.0, 1.5)];
+    let mut start = Start::default();
+    for (y, w) in rows {
+        start.push(y, w, 100);
+    }
+    let total: f64 = rows.iter().map(|r| r.1).sum();
+    let m: f64 = rows
+        .iter()
+        .map(|&(y, w)| w * libm::log(y - floc))
+        .sum::<f64>()
+        / total;
+    let v: f64 = rows
+        .iter()
+        .map(|&(y, w)| w * libm::pow(libm::log(y - floc) - m, 2.0))
+        .sum::<f64>()
+        / total;
+    let c = std::f64::consts::PI / libm::sqrt(6.0 * v);
+    let want = [m + 0.577_215_664_901_532_9 / c, libm::log(c)];
+    let got = WeibullCont { floc }
+        .initial_guess(&start, total, 1.0, None)
+        .unwrap();
+    for k in 0..2 {
+        assert!((got[k] - want[k]).abs() < 1e-12, "{got:?} {want:?}");
+    }
+}

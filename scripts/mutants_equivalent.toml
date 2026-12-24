@@ -5215,3 +5215,66 @@ line_has = "if ua.is_finite() && ub.is_finite() && (ax <= 0.0 || du > 1e-6 * ub.
 columns = [41]
 why = """past `u_b`'s overflow the closed form's `du · e^{−du}` is `∞ · 0`, a NaN \
 score, and it falls through to the quadrature as the guard would have"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/weibull.rs"
+function = "eval_interval"
+mutation = "replace && with ||"
+line_has = "if !(d > 0.0 && d.is_finite()) {"
+why = """`d = −expm1(−du)` is finite wherever it is positive or 0 here, and at \
+`d = 0` the mutant's `ln 0` and score are not finite, so it falls through to \
+the quadrature, which refuses `ax <= 0`, the one way `du = 0` arrives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/weibull.rs"
+function = "eval_interval"
+mutation = "replace > with >="
+line_has = "if !(d > 0.0 && d.is_finite()) {"
+why = "as `replace && with ||` on this line: `d = 0` ends at the same refusal"
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/weibull.rs"
+function = "eval_interval"
+mutation = "replace > with >="
+line_has = "let term_a = if ax > 0.0 { ua * cwa } else { 0.0 };"
+why = "at `ax = 0`, `u_a` and `cwa` are both 0, so `ua * cwa` is the 0 of the other branch"
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/weibull.rs"
+function = "eval_interval"
+mutation = "replace || with &&"
+line_has = "if ax <= 0.0 || ax.is_nan() {"
+why = """a cell with `ax <= 0` reaches here only where its closed form failed; \
+the quadrature's nodes from `ln 0 = −∞` are not numbers, so it returns `None` \
+all the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/weibull.rs"
+function = "eval_interval"
+mutation = "replace > with >="
+line_has = "if l > lmax {"
+why = "at `l == lmax` the assignment leaves `lmax` as it is"
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/weibull.rs"
+function = "eval_interval"
+mutation = "replace && with ||"
+line_has = "if !(sum_w > 0.0 && sum_w.is_finite()) {"
+why = """a sum of 0 let through gives `ln 0 = −∞`, refused by the finiteness \
+check below; a NaN sum is refused by both forms, and the sum is bounded"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/weibull.rs"
+function = "eval_interval"
+mutation = "replace > with >="
+line_has = "if !(sum_w > 0.0 && sum_w.is_finite()) {"
+why = "as `replace && with ||` on this line: a sum of 0 is refused below"
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/weibull.rs"
+function = "<impl Family2 for WeibullCont>::initial_guess"
+mutation = "replace || with &&"
+line_has = "if x <= 0.0 || x.is_nan() {"
+why = """a row at `x <= 0` or NaN let through makes `ln x` −∞ or NaN, the \
+variance NaN, and the guard on it returns `None`, as this one does (the line \
+in `eval_cont` with the same text is equivalent by its own route)"""

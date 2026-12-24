@@ -1679,3 +1679,35 @@ kind = "rounding"
 why = """the range then starts at `i`, adding `l[i][i] · out[i][c]` with `out[i][c]` \
 still 0: only the sign of a zero can differ, an empty sum being -0.0 (`S = [16]`, \
 `S_zy = [-5e-324]` gives `B = +0.0` as written and `-0.0` mutated)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/weibull.rs"
+function = "eval_interval"
+mutation = "replace + with -"
+line_has = "let w = mid + sign * half * node;"
+kind = "rounding"
+why = """the Gauss nodes are symmetric and each takes both signs, so only the \
+order of the sum changes: at most 3.4e-16 relative in the log likelihood and \
+7.6e-16 in the score over 200 cells each of four shapes"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/weibull.rs"
+function = "eval_interval"
+mutation = "replace > with >="
+line_has = "if ua.is_finite() && ub.is_finite() && (ax <= 0.0 || du > 1e-6 * ub.max(1.0)) {"
+columns = [61]
+kind = "tie"
+why = """differs only where `du` is `1e-6 max(u_b, 1)` to the bit, where the two \
+forms agree to the computation's own error; no cell of a grid of 48,000 moved"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/weibull.rs"
+function = "eval_interval"
+mutation = "replace * with /"
+line_has = "if ua.is_finite() && ub.is_finite() && (ax <= 0.0 || du > 1e-6 * ub.max(1.0)) {"
+columns = [68]
+kind = "below-error"
+why = """moves the closed form's threshold only where `u_b > 1`, on narrow cells \
+where both forms are limited by the edges' own rounding: over 48,000 cells the \
+log likelihood moves by at most 1.6e-6 relative and the score by 2e-7, where the \
+original's error against an exact form reaches 1.5e-6"""
