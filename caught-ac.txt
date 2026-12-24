@@ -1512,3 +1512,8 @@ crates/rheon-core/src/isotonic.rs:692:25: replace < with <= in Isotonic::scale_n
 crates/rheon-core/src/isotonic.rs:693:31: replace < with > in Isotonic::scale_now
 crates/rheon-core/src/isotonic.rs:698:27: replace += with -= in Isotonic::scale_now
 crates/rheon-core/src/isotonic.rs:705:20: replace *= with += in Isotonic::scale_now
+crates/rheon-core/src/isotonic.rs:609:70: replace * with / in Isotonic::bytes_with
+crates/rheon-core/src/isotonic.rs:692:25: replace < with == in Isotonic::scale_now
+crates/rheon-core/src/isotonic.rs:692:25: replace < with > in Isotonic::scale_now
+crates/rheon-core/src/isotonic.rs:693:31: replace < with == in Isotonic::scale_now
+crates/rheon-core/src/isotonic.rs:693:31: replace < with <= in Isotonic::scale_now
