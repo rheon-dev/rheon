@@ -102,7 +102,7 @@ fn a_binding_bound_is_met_in_the_features_units() {
                 for b in beta {
                     for &v in &b[off..] {
                         assert!(
-                            v.is_nan() || v.abs() <= 0.01 + 1e-12,
+                            v.is_finite() && v.abs() <= 0.01 + 1e-12,
                             "{intercept} {standardize} {at} {v}"
                         );
                     }
@@ -206,6 +206,7 @@ fn a_prior_past_a_bound_pins_the_slopes_to_it() {
                     }
                 }
                 let b = &m.coefficients().unwrap()[0][off..];
+                assert!(b.iter().all(|v| v.is_finite()), "{what} {b:?}");
                 if sum.is_none() {
                     let edge = if pull > 0.0 { hi } else { lo };
                     for &v in b {

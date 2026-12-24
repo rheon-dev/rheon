@@ -5951,7 +5951,7 @@ file = "crates/rheon-core/src/ewridge/evidence.rs"
 function = "mackay_fixed_point"
 mutation = "replace || with &&"
 line_has = "        if !ratio.is_finite() || ratio < 0.0 {"
-why = """the ratio is never below 0, so the two differ only once it is infinite; from there every coefficient is 0, lambda held and alpha no larger, and the same check after the loop returns None"""
+why = """the ratio is never below 0, so the two differ only once it is infinite, a pass whose coefficients are all 0; `lambda/alpha` past the largest double takes extreme magnitudes, no ordinary input"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/ewridge/evidence.rs"

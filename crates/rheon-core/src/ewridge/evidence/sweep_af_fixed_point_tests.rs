@@ -111,6 +111,8 @@ fn a_direction_with_no_cross_moment_converges() {
     assert_eq!(r.coef[1], 0.0);
     // `c = v'x'y / (e + lambda/alpha)`.
     assert_close(r.coef[0], 3.0 / (2.0 + r.lambda / r.alpha), 1e-12, "coef");
+    // The fixed point, exactly: `lambda = 16/15`, `alpha = 8/5`, `c = 9/8`.
+    assert_close(r.coef[0], 1.125, 1e-9, "fixed point");
 }
 
 /// The fixed point of `s y` is `s` times that of `y`, however small `s`: it
