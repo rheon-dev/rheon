@@ -384,10 +384,10 @@ fn the_slides_expansion_centre_is_firths_at_more_classes() {
     }
 }
 
-/// The factor of `G + P` is kept from row to row: a step of the recursion
-/// writes into the matrix the row before factored, allocating none. A new
-/// matrix is made while the old one is alive, so it could not sit where the
-/// old one did.
+/// The factor of `G + P` and the second-order term's solves are kept from
+/// row to row: a step of the recursion writes into the matrices the row
+/// before used, allocating none. A new matrix is made while the old one is
+/// alive, so it could not sit where the old one did.
 #[test]
 fn a_row_of_the_recursion_factors_into_the_matrix_it_holds() {
     let mut m = Multinomial::new(MultinomialCfg {
@@ -404,12 +404,13 @@ fn a_row_of_the_recursion_factors_into_the_matrix_it_holds() {
         m.step(&[x], &[Some(y)], 1.0, 1.0);
     }
     assert!(m.start.installed && m.work.read_ok);
-    let held = m.work.ld.as_ref().as_ptr();
+    let at = |w: &Work| [&w.ld, &w.rhs].map(|a| a.as_ref().as_ptr());
+    let held = at(&m.work);
     for i in 34..60 {
         let (x, y) = row(i);
         m.step(&[x], &[Some(y)], 1.0, 1.0);
         assert!(m.work.read_ok);
-        assert_eq!(m.work.ld.as_ref().as_ptr(), held, "row {i}");
+        assert_eq!(at(&m.work), held, "row {i}");
     }
 }
 
@@ -855,4 +856,53 @@ fn a_restored_start_is_held_to_its_shape_and_its_room() {
     assert!(m.check_restored().is_ok());
     m.start.done = true;
     assert!(m.check_restored().is_err(), "a committed start holds rows");
+}
+
+/// The second-order term shifts no score where the row or the prior share
+/// cannot be weighed, and none where the row is all but all the information
+/// there is. With one coefficient and two classes, `S = 1 - w p (1 - p) x^2 /
+/// H` is one number, the prior's share of `H`: at `S` near `1e-14` its factor
+/// is under the `1e-6` it is held to, though the variance before the row,
+/// `x^2 / (H - w p (1 - p) x^2)`, is as good as any.
+#[test]
+fn the_second_order_term_is_left_out_where_it_cannot_be_read() {
+    let params = vec![-0.25, 0.25];
+    let kappa = vec![0.0; 2];
+    let prior = Prior {
+        weight: 1e-3,
+        kappa: &kappa,
+        age: 1.0,
+        mean: &[0.2],
+        off: &[],
+        ridge: &[1e-3],
+    };
+    // Whether the term moves the score of a row at `x = 1`, the factor being
+    // of `w0 p (1 - p) + P`.
+    let shifted = |w0: f64, weight: f64, scale: f64| {
+        let mut work = Work::default();
+        augment(false, &[1.0], &mut work.xt);
+        fit::softmax(&params, 1, &work.xt, &[], &mut work.z, &mut work.p);
+        let mut info = vec![0.0; 1];
+        fit::add_full_info(&work.p, &work.xt, w0, &mut info);
+        assert!(fit::factor_dense(
+            &info,
+            &prior,
+            false,
+            &params,
+            1,
+            1,
+            &mut work.s,
+            &mut work.ld,
+            &mut work.diag,
+            &mut work.chol_work,
+        ));
+        work.ridge = vec![1e-3];
+        work.g = vec![0.0; 2];
+        apply_second_order(prior.weight, false, 1, 2, 1, weight, scale, &mut work);
+        work.g.iter().any(|g| *g != 0.0)
+    };
+    assert!(shifted(50.0, 1.0, 0.8), "a row beside information");
+    assert!(!shifted(50.0, -1.0, 0.8), "a row of weight below 0");
+    assert!(!shifted(50.0, 1.0, -0.8), "a prior share below 0");
+    assert!(!shifted(3e11, 3e11, 0.8), "a row all but all there is");
 }

@@ -4889,3 +4889,38 @@ mutation = "replace || with &&"
 line_has = "if w.gpb.nrows() != f || w.gpb.ncols() != ncols {"
 why = """`w.gpb` is empty or `f × (C − 1)`, the only shape any writer gives it, so both \
 dimensions differ from the wanted ones or neither does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial.rs"
+function = "apply_second_order"
+mutation = "replace > with >="
+line_has = "if !(weight > 0.0 && weight.is_finite() && scale_pre > 0.0 && scale_pre.is_finite()) {"
+columns = [17]
+why = """the first `>`: at a weight of 0 the term's shift is `0.5 · 0 · μ''`, with `μ''` \
+checked finite, and a shift of 0 is not applied"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial.rs"
+function = "apply_second_order"
+mutation = "replace > with >="
+line_has = "if !(weight > 0.0 && weight.is_finite() && scale_pre > 0.0 && scale_pre.is_finite()) {"
+columns = [58]
+why = """the second `>`: at `scale_pre == 0`, `V_pre` is 0 (or not finite, which returns \
+later), so `μ''` is 0 and no score moves"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial.rs"
+function = "apply_second_order"
+mutation = "replace || with &&"
+line_has = "if w.rhs.nrows() != f || w.rhs.ncols() != q {"
+why = """`w.rhs` is empty or `f × (C − 1)`, the only shape any writer gives it, so both \
+dimensions differ from the wanted ones or neither does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial.rs"
+function = "apply_second_order"
+mutation = "replace += with -="
+line_has = "acc += w.p[i + 1] * so.lq[at(i, a)];"
+why = """`acc` starts at 0 and only its negation results, to the bit; `u_buf` is read in \
+`dot - u_buf[a] * u_buf[b]` alone before it is overwritten, and a product of two negated \
+numbers is the product"""
