@@ -312,3 +312,71 @@ fn every_state_of_a_row_window_goes_on_to_the_bit() {
         }
     }
 }
+
+/// `bytes` with the number the window's stacks begin from set to `flip`.
+fn with_flip(bytes: &[u8], flip: u64) -> Vec<u8> {
+    fn set(v: &mut rmpv::Value, flip: u64) -> bool {
+        match v {
+            rmpv::Value::Map(m) => m.iter_mut().any(|(k, v)| {
+                if k.as_str() == Some("flip") {
+                    *v = flip.into();
+                    return true;
+                }
+                set(v, flip)
+            }),
+            rmpv::Value::Array(a) => a.iter_mut().any(|v| set(v, flip)),
+            _ => false,
+        }
+    }
+    let mut file = rmpv::decode::read_value(&mut &bytes[..]).unwrap();
+    assert!(set(&mut file, flip), "a window's state names its flip");
+    let mut out = Vec::new();
+    rmpv::encode::write_value(&mut out, &file).unwrap();
+    out
+}
+
+/// Release 2.2.0 began the stacks at the oldest row's own number after a late
+/// row, and left them there while the window lay in one block and its oldest
+/// row moved on. Such a state, at any number up to the oldest row's, loads as
+/// the one saved now, bytes and all, and goes on as it to the bit; a number
+/// after the oldest row's and off a block's boundary was never saved, and is
+/// refused.
+#[test]
+fn a_state_begun_off_a_block_boundary_loads_up_to_its_oldest_row() {
+    for (last, inside_one_block) in [(29u32, true), (31, false)] {
+        let mut m = EwmMoments::new(cfg(None, Some(10.0))).unwrap();
+        for i in 0..=last {
+            let (x, d) = (f64::from(i), if i == 0 { 0.0 } else { 1.0 });
+            m.learn_at(&[x, (x * 0.7).sin()], d, 1.0, Stamp::from(x));
+        }
+        let late = f64::from(last) - 4.5;
+        m.learn_at(&[3.0, -1.0], 0.0, 1.0, Stamp::from(late));
+        let now = saved(&m);
+        let (first, end) = numbers(&now);
+        assert_eq!(first, u64::from(last) - 9);
+        assert_eq!(first / 16 == (end - 1) / 16, inside_one_block);
+
+        for flip in 17..=first {
+            let at = format!("rows {first}..{end} begun at {flip}");
+            let state = rheon_testkit::decode_state(&with_flip(&now, flip)).unwrap();
+            let mut old = EwmMoments::restore(&state).unwrap_or_else(|e| panic!("{at}: {e}"));
+            assert!(saved(&old) == now, "{at}: saves other bytes");
+            let mut new = m.clone();
+            for r in &stream(977, 40, 0.3, 9.0)[1..] {
+                let stamp = Stamp::from(f64::from(last) + r.at);
+                for m in [&mut new, &mut old] {
+                    m.learn_at(&r.x, r.d, r.w, stamp);
+                }
+                assert_eq!(bits(&old, stamp), bits(&new, stamp), "{at}");
+                assert!(saved(&old) == saved(&new), "{at}: saves apart");
+            }
+        }
+        for flip in (first + 1..=end + 1).filter(|f| f % 16 != 0) {
+            let state = rheon_testkit::decode_state(&with_flip(&now, flip)).unwrap();
+            assert!(
+                EwmMoments::restore(&state).is_err(),
+                "rows {first}..{end} begun at {flip} loaded"
+            );
+        }
+    }
+}

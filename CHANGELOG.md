@@ -1543,8 +1543,8 @@ functions or window operators, outside the `Moves:` grammar.
   shape") unless the two happened to agree, until the window next began its
   summaries again. It is now the last multiple of 16 at or before the oldest
   row. No output moves: every read takes the same steps from either number.
-  Release 2.2.0 has the fault, and a state it saved at such a row is still
-  refused: rebuild it from its input.
+  Release 2.2.0 has the fault. The states it saved so hold every row of the
+  window, and they load now and go on to the bit.
 
 - **`tobit` reads a row far from its fit to full precision** (PLAN 884). A
   censored row enters the fit by its log-likelihood's curvature, which tends
