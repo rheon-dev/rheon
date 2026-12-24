@@ -365,7 +365,7 @@ impl GradHessStats {
         // Shares of the variance: the variances' squares can leave the range.
         let (sa, sb) = (va / (va + vb), vb / (va + vb));
         let df = 1.0 / (sa * sa / (na - 1.0) + sb * sb / (nb - 1.0));
-        if !(se > 0.0) {
+        if se.is_nan() || se <= 0.0 {
             return self.g_mean != b.g_mean;
         }
         if f_sf(t * t, 1.0, df) >= level {
