@@ -844,3 +844,72 @@ fn no_merge_bound_for_no_feature() {
     b.open(&c, 1);
     assert_eq!(b.get(1), Some(&[f64::INFINITY][..]));
 }
+
+/// The statistics a spec asks for decide whether a read needs a precision
+/// matrix and whether a diagonal shrinkage can be read without a copy.
+#[test]
+fn the_statistics_asked_decide_what_a_read_needs() {
+    use EwCovStat::{Loglik, Mahal, Mean, PartialCorr};
+    for (stats, needs, inline) in [
+        (&[Mean][..], false, true),
+        (&[PartialCorr], true, false),
+        (&[Loglik], true, false),
+        (&[Mahal], false, false),
+        (&[Mean, Mahal], false, false),
+        (&[PartialCorr, Loglik, Mahal], true, false),
+    ] {
+        let m = StatsMask::of(stats);
+        assert_eq!(m.needs_precision(), needs, "{stats:?}");
+        assert_eq!(m.diag_inline_ok(), inline, "{stats:?}");
+    }
+    // A mask never made reads as needing everything.
+    assert!(StatsMask::default().needs_precision());
+}
+
+/// The Gaussian log-density is `−½ (k ln 2π + ln det(s·Σ) + d²)`, and none
+/// where a part is not finite or the scale is not positive.
+#[test]
+fn the_log_density_from_its_parts() {
+    let want = -0.5 * (2.0 * std::f64::consts::TAU.ln() + 3f64.ln() + 2.0 * 2f64.ln() + 5.0);
+    let got = EwCovModel::loglik_from_quad(2, 2.0, 3f64.ln(), 5.0);
+    assert!((got - want).abs() < 1e-12, "{got} {want}");
+    // A distance a rounding below 0 is 0.
+    assert_eq!(
+        EwCovModel::loglik_from_quad(2, 2.0, 0.0, -1e-12),
+        EwCovModel::loglik_from_quad(2, 2.0, 0.0, 0.0)
+    );
+    for (scale, ld, d2) in [
+        (0.0, 0.0, 1.0),
+        (-1.0, 0.0, 1.0),
+        (f64::INFINITY, 0.0, 1.0),
+        (1.0, f64::NAN, 1.0),
+        (1.0, f64::INFINITY, 1.0),
+        (1.0, 0.0, f64::INFINITY),
+        (1.0, 0.0, f64::NAN),
+    ] {
+        assert!(
+            EwCovModel::loglik_from_quad(2, scale, ld, d2).is_nan(),
+            "{scale} {ld} {d2}"
+        );
+    }
+}
+
+/// A target whose window keeps no digit of its sum of squares reads the sum
+/// whose Kish size is the window's count of its rows, or 0 with no count.
+#[test]
+fn a_window_without_digits_reads_the_counted_sum() {
+    let mut t = TargetMoments::new(1);
+    t.q = vec![1.0];
+    let old = t.clone();
+    let per = [Some((0.5, 1.5))];
+    for (counts, q) in [
+        (Some((4.0, 2.0)), 8.0),
+        (Some((6.0, 3.0)), 12.0),
+        (Some((4.0, 0.0)), 0.0),
+        (None, 0.0),
+    ] {
+        let mut out = TargetMoments::new(1);
+        t.truncated_into(&old, 1.0, &per, |_| counts, &mut out);
+        assert_eq!(out.q[0], q, "{counts:?}");
+    }
+}
