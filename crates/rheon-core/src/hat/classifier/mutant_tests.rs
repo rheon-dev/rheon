@@ -1200,3 +1200,119 @@ fn an_unseen_class_does_not_widen_the_thresholds() {
     let step = 10.0 / 11.0;
     assert_eq!(m.branches[0].threshold, 100.0 + step * 2.0);
 }
+
+/// Where the span of the seen values is past the floats (no input reaches it,
+/// a restored state can), the thresholds are still the equal steps across it.
+#[test]
+fn thresholds_step_across_a_span_past_the_floats() {
+    let c = HatClassifierCfg {
+        delta: 0.01,
+        ..cfg()
+    };
+    let mut m = fed(c, &apart(100, |_, _| 3.0));
+    let obs = m.leaves[0].obs.as_mut().unwrap();
+    (obs[0].min, obs[0].max) = (-1e308, -0.9e308);
+    (obs[1].min, obs[1].max) = (0.9e308, 1e308);
+    let best = m.best_candidate_of(&m.leaves[0], 0, &[50.0, 50.0]).unwrap();
+    // One step of 11 from -1e308 towards 1e308: -9e308/11.
+    assert!((best.threshold / (-1e308 / 11.0 * 9.0) - 1.0).abs() < 1e-12);
+    assert_eq!((best.left, best.right), (vec![50.0, 0.0], vec![0.0, 50.0]));
+}
+
+/// A leaf that still holds its observers is not split once it is at the depth
+/// cap, and one of a single class is not split even where nothing else stops
+/// it.
+#[test]
+fn a_split_attempt_reads_the_depth_cap_and_the_classes_seen() {
+    let rows = apart(100, |_, _| 3.0);
+    let c = HatClassifierCfg {
+        delta: 0.01,
+        ..cfg()
+    };
+    let mut m = fed(c.clone(), &rows);
+    m.cfg.max_depth = Some(0);
+    assert!(split(m).branches.is_empty());
+    let loose = HatClassifierCfg {
+        merit_preprune: false,
+        max_share_to_split: 1.0,
+        ..c
+    };
+    let one_class: Vec<(Vec<f64>, usize)> = rows.iter().map(|(x, _)| (x.clone(), 0)).collect();
+    assert!(split(fed(loose, &one_class)).branches.is_empty());
+}
+
+/// A `delta` whose `ln(1/δ)` is exactly 8, so that four rows of a two-class
+/// split have a bound of exactly 1, the gain of a clean cut.
+fn delta_of_bound_one() -> f64 {
+    let d0 = libm::exp(-8.0);
+    (0..200u64)
+        .map(|k| f64::from_bits(d0.to_bits() - 100 + k))
+        .find(|d| libm::log(1.0 / d) == 8.0)
+        .expect("a delta of bound 1")
+}
+
+/// At the bound exactly a split waits: the gain must be past it, the tie
+/// threshold above it, and a pre-pruned gain past the null split's.
+#[test]
+fn a_split_waits_at_the_bound_exactly() {
+    let c = |merit_preprune, tau| HatClassifierCfg {
+        delta: delta_of_bound_one(),
+        merit_preprune,
+        tau,
+        ..cfg()
+    };
+    let constant = apart(4, |_, _| 3.0);
+    let twin = apart(4, |_, x0| x0);
+    // Feature 1 spreads alike in both classes: a gain of exactly 0.
+    let noise = apart(4, |i, _| (i / 2) as f64);
+    let splits = |c, rows: &[(Vec<f64>, usize)]| !split(fed(c, rows)).branches.is_empty();
+    // A gain of 1 against the null split's bound.
+    assert!(!splits(c(true, 0.0), &constant));
+    // A lead of 1 over the second feature.
+    assert!(!splits(c(false, 0.5), &noise));
+    assert!(splits(c(false, 1.5), &noise));
+    // Tied features and a tie threshold at the bound.
+    assert!(!splits(c(false, 1.0), &twin));
+    assert!(splits(c(false, 1.5), &twin));
+    // A second gain of 0 is no runner-up under pre-pruning: the best is held
+    // to the bound itself, whatever the tie threshold.
+    assert!(!splits(c(true, 10.0), &noise));
+    assert!(splits(c(false, 10.0), &noise));
+}
+
+/// A threshold on a class's least value still splits that class by its
+/// density, and one under it sends the whole class right.
+#[test]
+fn a_threshold_at_a_classs_least_value_is_inside_its_range() {
+    let c = HatClassifierCfg {
+        delta: 0.01,
+        n_splits: 1,
+        ..cfg()
+    };
+    let mut m = fed(c, &apart(100, |_, _| 3.0));
+    let right_of = |m: &HatClassifier| {
+        let best = m.best_candidate_of(&m.leaves[0], 0, &[50.0, 50.0]).unwrap();
+        assert_eq!(best.threshold, 5.0);
+        (best.left[1], best.right[1])
+    };
+    let obs = m.leaves[0].obs.as_mut().unwrap();
+    (obs[0].min, obs[0].max) = (0.0, 0.0);
+    // Class 1: mean 7, variance 196 / 49 = 4, so `Φ(-1)` of it under 5.
+    (obs[1].mean, obs[1].s, obs[1].min, obs[1].max) = (7.0, 196.0, 5.0, 10.0);
+    let under = 50.0 * 0.5 * libm::erfc(1.0 / std::f64::consts::SQRT_2);
+    let (left, right) = right_of(&m);
+    assert!((left - under).abs() < 1e-9 && (right - 50.0 + under).abs() < 1e-9);
+    m.leaves[0].obs.as_mut().unwrap()[1].min = 6.0;
+    assert_eq!(right_of(&m), (0.0, 50.0));
+}
+
+/// A leaf's error count is of the rows it classed wrongly.
+#[test]
+fn a_leaf_counts_the_rows_it_got_wrong() {
+    let rows: Vec<(Vec<f64>, usize)> = (0..5).map(|i| (vec![f64::from(i), 0.0], 0)).collect();
+    let mut m = fed(cfg(), &rows);
+    // The first row found the leaf with nothing to say.
+    assert_eq!((m.leaves[0].err_n, m.leaves[0].err_sum), (4, 0.0));
+    m.step(&[1.0, 0.0], &[Some(1.0)], 1.0, 1.0);
+    assert_eq!((m.leaves[0].err_n, m.leaves[0].err_sum), (5, 1.0));
+}
