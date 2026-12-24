@@ -1,13 +1,5 @@
 crates/rheon-core/src/special/beta.rs:163:16: replace < with == in beta_cf  waits for 955
 crates/rheon-core/src/special/beta.rs:184:20: replace < with == in beta_cf  waits for 955
-crates/rheon-core/src/special/normal.rs:178:46: delete - in ndtri_ln  moves only the last bits of the converged root
-crates/rheon-core/src/special/normal.rs:178:56: replace * with / in ndtri_ln  moves only the last bits of the converged root
-crates/rheon-core/src/special/normal.rs:178:65: replace - with + in ndtri_ln  moves only the last bits of the converged root
-crates/rheon-core/src/special/normal.rs:178:65: replace - with / in ndtri_ln  moves only the last bits of the converged root
-crates/rheon-core/src/special/normal.rs:178:74: replace * with + in ndtri_ln  moves only the last bits of the converged root
-crates/rheon-core/src/special.rs:337:37: replace * with / in ln_gammainc  moves only the last bits (a tie in the stop test)
-crates/rheon-core/src/special/bessel.rs:82:26: replace < with <= in bessel_k01e  differs only on an exact tie
-crates/rheon-core/src/special/bessel.rs:113:33: replace < with <= in bessel_k01e  differs only on an exact tie
 crates/rheon-core/src/kalman.rs:1530:35: replace == with != in <impl TryFrom<KalmanV4> for Kalman>::try_from
 crates/rheon-core/src/kalman.rs:2409:32: replace == with != in Kalman::carries
 crates/rheon-core/src/kalman.rs:2411:13: replace && with || in Kalman::carries

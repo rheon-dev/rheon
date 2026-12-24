@@ -1390,3 +1390,90 @@ mutation = "replace > with <"
 line_has = "            let fp = if ni > 0 && neg[ni - 1].0 == s {"
 kind = "loop"
 why = """no negative is taken off the list, so the loop never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/normal.rs"
+function = "ndtri_ln"
+mutation = "delete -"
+line_has = "let ds = r * (-1.0 + r * (6.0 + r * (-45.0 + r * (420.0 - 4725.0 * r))));"
+columns = [46]
+kind = "rounding"
+why = """`ds` only sets Newton's step, which stops at 4 eps of `z`, so a slightly \
+other derivative ends on the same root or its neighbour: over 600,000 `lp` from -708 down \
+to -7e302, 13,859 results differ, none by more than 1 ulp (the root itself is good to 2 ulps)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/normal.rs"
+function = "ndtri_ln"
+mutation = "replace * with /"
+line_has = "let ds = r * (-1.0 + r * (6.0 + r * (-45.0 + r * (420.0 - 4725.0 * r))));"
+columns = [56]
+kind = "rounding"
+why = """`ds` only sets Newton's step, which stops at 4 eps of `z`, so a slightly \
+other derivative ends on the same root or its neighbour: over 600,000 `lp` from -708 down \
+to -7e302, 2,287 results differ, none by more than 1 ulp (the root itself is good to 2 ulps)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/normal.rs"
+function = "ndtri_ln"
+mutation = "replace - with +"
+line_has = "let ds = r * (-1.0 + r * (6.0 + r * (-45.0 + r * (420.0 - 4725.0 * r))));"
+columns = [65]
+kind = "rounding"
+why = """`ds` only sets Newton's step, which stops at 4 eps of `z`, so a slightly \
+other derivative ends on the same root or its neighbour: over 600,000 `lp` from -708 down \
+to -7e302, 81 results differ, none by more than 1 ulp (the root itself is good to 2 ulps)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/normal.rs"
+function = "ndtri_ln"
+mutation = "replace - with /"
+line_has = "let ds = r * (-1.0 + r * (6.0 + r * (-45.0 + r * (420.0 - 4725.0 * r))));"
+columns = [65]
+kind = "rounding"
+why = """`ds` only sets Newton's step, which stops at 4 eps of `z`, so a slightly \
+other derivative ends on the same root or its neighbour: over 600,000 `lp` from -708 down \
+to -7e302, 2,287 results differ, none by more than 1 ulp (the root itself is good to 2 ulps)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/normal.rs"
+function = "ndtri_ln"
+mutation = "replace * with +"
+line_has = "let ds = r * (-1.0 + r * (6.0 + r * (-45.0 + r * (420.0 - 4725.0 * r))));"
+columns = [74]
+kind = "rounding"
+why = """`ds` only sets Newton's step, which stops at 4 eps of `z`, so a slightly \
+other derivative ends on the same root or its neighbour: over 600,000 `lp` from -708 down \
+to -7e302, 2,726 results differ, none by more than 1 ulp (the root itself is good to 2 ulps)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special.rs"
+function = "ln_gammainc"
+mutation = "replace * with /"
+line_has = "while term > sum * f64::EPSILON * 0.5 {"
+kind = "below-error"
+why = """the series stops at a term under 2 eps of the sum in place of eps / 2, a term or two \
+sooner. Over 400,000 `(a, x)` with `a` from 1e-6 to 1e6, 8,772 results differ: at most \
+4 ulps for `a <= 100`, 40 for `a <= 1e4`, 416 at `a` near 1e6, at most 5.4e-14 \
+relatively. Against mpmath the two errors agree to 1 % at every one of 200 sampled, the \
+most differing among them (1.2e-9 at `a` near 4e5, where the prefactor's rounding rules)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/bessel.rs"
+function = "bessel_k01e"
+mutation = "replace < with <="
+line_has = "if del.abs() < sum.abs() * EPS {"
+kind = "tie"
+why = """the two part only where the term equals eps of the sum exactly, both formed from \
+rounded sums; over 600,000 `x` from 2e-12 to 2e6 neither `K0` nor `K1` differs in any bit, \
+and a tie would add one term below eps of the sum"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/bessel.rs"
+function = "bessel_k01e"
+mutation = "replace < with <="
+line_has = "if (dels / s).abs() < EPS {"
+kind = "tie"
+why = """the two part only where the term equals eps of the sum exactly, both formed from \
+rounded sums; over 600,000 `x` from 2e-12 to 2e6 neither `K0` nor `K1` differs in any bit, \
+and a tie would add one term below eps of the sum"""
