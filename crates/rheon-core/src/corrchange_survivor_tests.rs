@@ -3,7 +3,7 @@
 //! against its definition written out here.
 
 use super::*;
-use crate::SplitMix64;
+use crate::{OnlineModel, SplitMix64, Stamp};
 
 fn cfg(d: usize, kind: CorrChangeKind) -> CorrChangeCfg {
     CorrChangeCfg {
@@ -650,4 +650,150 @@ fn a_scalar_history_that_steps_is_not_a_stable_baseline() {
         .map(|(i, r)| vec![r[0] + if i < m / 2 { 0.0 } else { 100.0 }])
         .collect();
     assert!(!model.history_stable(&stepped));
+}
+
+/// Three columns, uncorrelated.
+fn noise(n: usize, seed: u64) -> Vec<Vec<f64>> {
+    let mut z = normals(seed);
+    (0..n).map(|_| vec![z(), z(), z()]).collect()
+}
+
+fn clock_window(span: f64) -> CorrChangeCfg {
+    CorrChangeCfg {
+        span_rows: 0,
+        span_clock: Some(span),
+        ..cfg(3, CorrChangeKind::Window)
+    }
+}
+
+/// A model's state as saved: `PartialEq` would compare the `NaN` critical
+/// value of the kinds that have none.
+fn saved(m: &CorrChange) -> Vec<u8> {
+    rmp_serde::to_vec_named(&m.state()).unwrap()
+}
+
+/// Step `rows` on the row clock.
+fn run(m: &mut CorrChange, rows: &[Vec<f64>]) {
+    for (i, x) in rows.iter().enumerate() {
+        m.stamp_next_on_rows(Stamp::from((i + 1) as f64));
+        m.step(x, &[], 1.0, 1.0);
+    }
+}
+
+/// A saved state restores to the model it came from, and one whose saved
+/// values do not fit its own clock, counts or keys is refused.
+#[test]
+fn a_state_whose_clock_keys_or_counts_do_not_fit_is_refused() {
+    use crate::ModelState;
+    let mut window = CorrChange::new(clock_window(10.0)).unwrap();
+    run(&mut window, &noise(30, 1));
+    assert!(window.perm_crit.is_some() && window.perm_counts.is_some());
+    let mut rows = CorrChange::new(CorrChangeCfg {
+        span_rows: 10,
+        ..cfg(3, CorrChangeKind::Window)
+    })
+    .unwrap();
+    run(&mut rows, &noise(30, 1));
+    assert!(rows.perm_crit.is_some());
+    for good in [&window, &rows] {
+        assert_eq!(
+            saved(&CorrChange::restore(&good.state()).unwrap()),
+            saved(good)
+        );
+    }
+    let refused = |m: &CorrChange, f: &dyn Fn(&mut CorrChange), why: &str| {
+        let mut s = m.state();
+        let ModelState::CorrChange(inner) = &mut s.model else {
+            unreachable!()
+        };
+        f(inner);
+        assert!(CorrChange::restore(&s).is_err(), "{why}");
+    };
+    refused(&window, &|m| drop(m.keys.pop_back()), "a key short");
+    refused(&window, &|m| m.clock = None, "no clock");
+    refused(&window, &|m| m.perm_crit = None, "counts without a value");
+    refused(&rows, &|m| m.perm_counts = Some([10, 10]), "counts on rows");
+    refused(
+        &rows,
+        &|m| m.clock = window.clock.clone(),
+        "a clock on rows",
+    );
+    refused(
+        &rows,
+        &|m| m.since_draw = Some(Since::default()),
+        "a draw clock",
+    );
+}
+
+/// A state saved after a draw that yielded no value (a column flat over the
+/// pool) goes on without drawing again until the cadence comes due.
+#[test]
+fn a_draw_with_no_value_is_still_a_draw_after_a_restore() {
+    let mut m = CorrChange::new(CorrChangeCfg {
+        span_rows: 5,
+        ..cfg(3, CorrChangeKind::Window)
+    })
+    .unwrap();
+    let flat: Vec<Vec<f64>> = noise(20, 2)
+        .into_iter()
+        .map(|r| vec![1.0, r[1], r[2]])
+        .collect();
+    run(&mut m, &flat);
+    assert!(m.perm_crit.is_none() && m.perm_drawn);
+    let back = CorrChange::restore(&m.state()).unwrap();
+    assert!(back.perm_drawn);
+    assert_eq!(saved(&back), saved(&m));
+}
+
+#[test]
+fn a_withheld_flag_is_named_for_the_moved_scale_ratio() {
+    let step = |pred: &[f64]| {
+        let mut out = crate::Step {
+            withheld: crate::Reason::None,
+            target_n_eff: Vec::new(),
+            target_kish: Vec::new(),
+            pred: pred.to_vec(),
+            n_eff: 1.0,
+            extra: None,
+        };
+        CorrChange::new(cfg(2, CorrChangeKind::Monitor))
+            .unwrap()
+            .name_nulls(&mut out);
+        out.withheld
+    };
+    assert_eq!(step(&[1.0, 2.0, f64::NAN]), crate::Reason::ScaleRatioMoved);
+    assert_eq!(step(&[1.0, 2.0, 0.0]), crate::Reason::None);
+}
+
+#[test]
+fn the_output_count_is_five_and_one_more_for_n_flagged() {
+    for (emit, n) in [(false, 5), (true, 6)] {
+        let m = CorrChange::new(CorrChangeCfg {
+            emit_n_flagged: emit,
+            ..cfg(2, CorrChangeKind::Monitor)
+        })
+        .unwrap();
+        assert_eq!(crate::OnlineModel::n_outputs(&m), n);
+    }
+}
+
+/// The cap, the warning flag and the held bytes of the trait: a clock form
+/// reports its bytes against its cap, a row form none.
+#[test]
+fn the_state_cap_and_held_bytes_are_reported_for_a_clock_form_alone() {
+    let mut m = CorrChange::new(clock_window(10.0)).unwrap();
+    assert!(!m.state_warned());
+    m.mark_state_warned();
+    assert!(m.state_warned());
+    m.set_state_cap(Some(123_456));
+    assert_eq!(m.cap(), 123_456);
+    run(&mut m, &noise(4, 3));
+    let fixed = m.held_bytes(0);
+    assert_eq!(m.held_state(), Some((fixed, 123_456)));
+    let per_row = 8 * 3 + std::mem::size_of::<Stamp>() as u64;
+    assert_eq!(m.state_row_bytes(), Some(per_row));
+    let mut plain = CorrChange::new(cfg(3, CorrChangeKind::Window)).unwrap();
+    run(&mut plain, &noise(4, 3));
+    assert_eq!(plain.held_state(), None);
+    assert_eq!(plain.state_row_bytes(), None);
 }
