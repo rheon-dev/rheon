@@ -651,3 +651,63 @@ crates/rheon-core/src/dist_fit/trusted.rs:207:5: replace step_in_box -> Option<(
 crates/rheon-core/src/dist_fit/trusted.rs:211:24: replace && with || in step_in_box
 crates/rheon-core/src/dist_fit/trusted.rs:211:45: replace && with || in step_in_box
 crates/rheon-core/src/dist_fit/trusted.rs:211:36: replace <= with > in step_in_box
+crates/rheon-core/src/dist_fit/trusted.rs:211:53: replace < with > in step_in_box
+crates/rheon-core/src/dist_fit/trusted.rs:211:80: replace && with || in step_in_box
+crates/rheon-core/src/dist_fit/trusted.rs:211:71: replace >= with < in step_in_box
+crates/rheon-core/src/dist_fit/trusted.rs:211:88: replace > with < in step_in_box
+crates/rheon-core/src/dist_fit/trusted.rs:216:12: delete ! in step_in_box
+crates/rheon-core/src/dist_fit/trusted.rs:219:12: delete ! in step_in_box
+crates/rheon-core/src/dist_fit/trusted.rs:307:26: replace * with + in Trusted<'_, N, P>::take
+crates/rheon-core/src/dist_fit/trusted.rs:307:26: replace * with / in Trusted<'_, N, P>::take
+crates/rheon-core/src/dist_fit/trusted.rs:310:19: replace += with -= in Trusted<'_, N, P>::take
+crates/rheon-core/src/dist_fit/trusted.rs:323:20: replace || with && in Trusted<'_, N, P>::take
+crates/rheon-core/src/dist_fit/trusted.rs:323:12: delete ! in Trusted<'_, N, P>::take
+crates/rheon-core/src/dist_fit/trusted.rs:323:23: delete ! in Trusted<'_, N, P>::take
+crates/rheon-core/src/dist_fit/trusted.rs:323:33: replace <= with > in Trusted<'_, N, P>::take
+crates/rheon-core/src/dist_fit/trusted.rs:347:5: replace converged -> bool with true
+crates/rheon-core/src/dist_fit/trusted.rs:347:5: replace converged -> bool with false
+crates/rheon-core/src/dist_fit/trusted.rs:350:30: replace / with % in converged
+crates/rheon-core/src/dist_fit/trusted.rs:350:30: replace / with * in converged
+crates/rheon-core/src/dist_fit/trusted.rs:356:5: delete ! in converged
+crates/rheon-core/src/dist_fit/trusted.rs:356:21: replace || with && in converged
+crates/rheon-core/src/dist_fit/trusted.rs:356:29: replace > with == in converged
+crates/rheon-core/src/dist_fit/trusted.rs:356:29: replace > with < in converged
+crates/rheon-core/src/dist_fit/trusted.rs:356:29: replace > with >= in converged
+crates/rheon-core/src/dist_fit/trusted.rs:356:37: replace * with + in converged
+crates/rheon-core/src/dist_fit/trusted.rs:356:37: replace * with / in converged
+crates/rheon-core/src/dist_fit/trusted.rs:356:49: replace - with + in converged
+crates/rheon-core/src/dist_fit/trusted.rs:356:49: replace - with / in converged
+crates/rheon-core/src/dist_fit/trusted.rs:388:5: replace converged_in -> bool with true
+crates/rheon-core/src/dist_fit/trusted.rs:388:5: replace converged_in -> bool with false
+crates/rheon-core/src/dist_fit/trusted.rs:388:16: replace > with == in converged_in
+crates/rheon-core/src/dist_fit/trusted.rs:388:30: replace < with == in converged_in
+crates/rheon-core/src/dist_fit/trusted.rs:388:36: replace * with + in converged_in
+crates/rheon-core/src/dist_fit/trusted.rs:400:5: delete ! in converged_in
+crates/rheon-core/src/dist_fit/trusted.rs:400:21: replace || with && in converged_in
+crates/rheon-core/src/dist_fit/trusted.rs:400:29: replace > with == in converged_in
+crates/rheon-core/src/dist_fit/trusted.rs:400:29: replace > with < in converged_in
+crates/rheon-core/src/dist_fit/trusted.rs:400:37: replace * with + in converged_in
+crates/rheon-core/src/dist_fit/trusted.rs:400:37: replace * with / in converged_in
+crates/rheon-core/src/dist_fit/trusted.rs:400:49: replace - with + in converged_in
+crates/rheon-core/src/dist_fit/trusted.rs:400:49: replace - with / in converged_in
+crates/rheon-core/src/dist_fit/trusted.rs:414:5: replace box_step -> Option<([bool; N], [f64; N], f64)> with None
+crates/rheon-core/src/dist_fit/trusted.rs:414:5: replace box_step -> Option<([bool; N], [f64; N], f64)> with Some(([true; N], [0.0; N], 0.0))
+crates/rheon-core/src/dist_fit/trusted.rs:414:5: replace box_step -> Option<([bool; N], [f64; N], f64)> with Some(([true; N], [0.0; N], 1.0))
+crates/rheon-core/src/dist_fit/trusted.rs:414:5: replace box_step -> Option<([bool; N], [f64; N], f64)> with Some(([true; N], [0.0; N], -1.0))
+crates/rheon-core/src/dist_fit/trusted.rs:414:5: replace box_step -> Option<([bool; N], [f64; N], f64)> with Some(([true; N], [1.0; N], 0.0))
+crates/rheon-core/src/dist_fit/trusted.rs:414:5: replace box_step -> Option<([bool; N], [f64; N], f64)> with Some(([true; N], [1.0; N], 1.0))
+crates/rheon-core/src/dist_fit/trusted.rs:414:5: replace box_step -> Option<([bool; N], [f64; N], f64)> with Some(([true; N], [1.0; N], -1.0))
+crates/rheon-core/src/dist_fit/trusted.rs:414:5: replace box_step -> Option<([bool; N], [f64; N], f64)> with Some(([true; N], [-1.0; N], 0.0))
+crates/rheon-core/src/dist_fit/trusted.rs:414:5: replace box_step -> Option<([bool; N], [f64; N], f64)> with Some(([true; N], [-1.0; N], 1.0))
+crates/rheon-core/src/dist_fit/trusted.rs:414:5: replace box_step -> Option<([bool; N], [f64; N], f64)> with Some(([true; N], [-1.0; N], -1.0))
+crates/rheon-core/src/dist_fit/trusted.rs:414:5: replace box_step -> Option<([bool; N], [f64; N], f64)> with Some(([false; N], [0.0; N], 0.0))
+crates/rheon-core/src/dist_fit/trusted.rs:414:5: replace box_step -> Option<([bool; N], [f64; N], f64)> with Some(([false; N], [0.0; N], 1.0))
+crates/rheon-core/src/dist_fit/trusted.rs:414:5: replace box_step -> Option<([bool; N], [f64; N], f64)> with Some(([false; N], [0.0; N], -1.0))
+crates/rheon-core/src/dist_fit/trusted.rs:414:5: replace box_step -> Option<([bool; N], [f64; N], f64)> with Some(([false; N], [1.0; N], 0.0))
+crates/rheon-core/src/dist_fit/trusted.rs:414:5: replace box_step -> Option<([bool; N], [f64; N], f64)> with Some(([false; N], [1.0; N], 1.0))
+crates/rheon-core/src/dist_fit/trusted.rs:414:5: replace box_step -> Option<([bool; N], [f64; N], f64)> with Some(([false; N], [1.0; N], -1.0))
+crates/rheon-core/src/dist_fit/trusted.rs:414:5: replace box_step -> Option<([bool; N], [f64; N], f64)> with Some(([false; N], [-1.0; N], 0.0))
+crates/rheon-core/src/dist_fit/trusted.rs:414:5: replace box_step -> Option<([bool; N], [f64; N], f64)> with Some(([false; N], [-1.0; N], 1.0))
+crates/rheon-core/src/dist_fit/trusted.rs:414:5: replace box_step -> Option<([bool; N], [f64; N], f64)> with Some(([false; N], [-1.0; N], -1.0))
+crates/rheon-core/src/dist_fit/trusted.rs:415:27: replace / with % in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:415:27: replace / with * in box_step
