@@ -1228,3 +1228,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "stabilized/ae_tests.rs"]
+mod ae_tests;

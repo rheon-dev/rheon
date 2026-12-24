@@ -1089,3 +1089,98 @@ crates/rheon-core/src/hmm/spherical.rs:170:33: replace + with - in EwCovSpherica
 crates/rheon-core/src/hmm/spherical.rs:170:22: replace * with + in EwCovSpherical::update
 crates/rheon-core/src/hmm/spherical.rs:170:22: replace * with / in EwCovSpherical::update
 crates/rheon-core/src/hmm/spherical.rs:170:43: replace * with + in EwCovSpherical::update
+crates/rheon-core/src/hmm/spherical.rs:170:38: replace * with + in EwCovSpherical::update
+crates/rheon-core/src/hmm/spherical.rs:170:38: replace * with / in EwCovSpherical::update
+crates/rheon-core/src/hmm/spherical.rs:182:9: replace EwCovSpherical::update_mean_only with ()
+crates/rheon-core/src/hmm/spherical.rs:184:31: replace += with -= in EwCovSpherical::update_mean_only
+crates/rheon-core/src/hmm/spherical.rs:190:14: replace < with > in EwCovSpherical::update_mean_only
+crates/rheon-core/src/hmm/spherical.rs:193:38: replace + with - in EwCovSpherical::update_mean_only
+crates/rheon-core/src/hmm/spherical.rs:193:38: replace + with * in EwCovSpherical::update_mean_only
+crates/rheon-core/src/hmm/spherical.rs:193:25: replace * with + in EwCovSpherical::update_mean_only
+crates/rheon-core/src/hmm/spherical.rs:193:25: replace * with / in EwCovSpherical::update_mean_only
+crates/rheon-core/src/hmm/spherical.rs:194:18: replace <= with > in EwCovSpherical::update_mean_only
+crates/rheon-core/src/hmm/spherical.rs:198:19: replace / with % in EwCovSpherical::update_mean_only
+crates/rheon-core/src/hmm/spherical.rs:198:19: replace / with * in EwCovSpherical::update_mean_only
+crates/rheon-core/src/hmm/spherical.rs:199:14: replace > with == in EwCovSpherical::update_mean_only
+crates/rheon-core/src/hmm/spherical.rs:199:14: replace > with < in EwCovSpherical::update_mean_only
+crates/rheon-core/src/hmm/spherical.rs:211:9: replace EwCovSpherical::update_cov_only with ()
+crates/rheon-core/src/hmm/spherical.rs:212:14: replace > with == in EwCovSpherical::update_cov_only
+crates/rheon-core/src/hmm/spherical.rs:212:14: replace > with < in EwCovSpherical::update_cov_only
+crates/rheon-core/src/hmm/spherical.rs:212:14: replace > with >= in EwCovSpherical::update_cov_only
+crates/rheon-core/src/hmm/spherical.rs:213:31: replace += with -= in EwCovSpherical::update_cov_only
+crates/rheon-core/src/hmm/spherical.rs:213:31: replace += with *= in EwCovSpherical::update_cov_only
+crates/rheon-core/src/hmm/spherical.rs:215:21: replace && with || in EwCovSpherical::update_cov_only
+crates/rheon-core/src/hmm/spherical.rs:215:14: replace == with != in EwCovSpherical::update_cov_only
+crates/rheon-core/src/hmm/spherical.rs:215:41: replace == with != in EwCovSpherical::update_cov_only
+crates/rheon-core/src/hmm/spherical.rs:215:28: replace * with + in EwCovSpherical::update_cov_only
+crates/rheon-core/src/hmm/spherical.rs:219:14: replace < with == in EwCovSpherical::update_cov_only
+crates/rheon-core/src/hmm/spherical.rs:219:14: replace < with > in EwCovSpherical::update_cov_only
+crates/rheon-core/src/hmm/spherical.rs:219:14: replace < with <= in EwCovSpherical::update_cov_only
+crates/rheon-core/src/hmm/spherical.rs:222:38: replace + with - in EwCovSpherical::update_cov_only
+crates/rheon-core/src/hmm/spherical.rs:222:38: replace + with * in EwCovSpherical::update_cov_only
+crates/rheon-core/src/hmm/spherical.rs:222:25: replace * with + in EwCovSpherical::update_cov_only
+crates/rheon-core/src/hmm/spherical.rs:222:25: replace * with / in EwCovSpherical::update_cov_only
+crates/rheon-core/src/hmm/spherical.rs:223:18: replace <= with > in EwCovSpherical::update_cov_only
+crates/rheon-core/src/hmm/spherical.rs:226:34: replace / with % in EwCovSpherical::update_cov_only
+crates/rheon-core/src/hmm/spherical.rs:226:34: replace / with * in EwCovSpherical::update_cov_only
+crates/rheon-core/src/hmm/spherical.rs:226:21: replace * with + in EwCovSpherical::update_cov_only
+crates/rheon-core/src/hmm/spherical.rs:226:21: replace * with / in EwCovSpherical::update_cov_only
+crates/rheon-core/src/hmm/spherical.rs:227:19: replace / with % in EwCovSpherical::update_cov_only
+crates/rheon-core/src/hmm/spherical.rs:227:19: replace / with * in EwCovSpherical::update_cov_only
+crates/rheon-core/src/hmm/spherical.rs:229:33: replace + with - in EwCovSpherical::update_cov_only
+crates/rheon-core/src/hmm/spherical.rs:229:33: replace + with * in EwCovSpherical::update_cov_only
+crates/rheon-core/src/hmm/spherical.rs:229:22: replace * with + in EwCovSpherical::update_cov_only
+crates/rheon-core/src/hmm/spherical.rs:229:22: replace * with / in EwCovSpherical::update_cov_only
+crates/rheon-core/src/hmm/spherical.rs:229:37: replace * with + in EwCovSpherical::update_cov_only
+crates/rheon-core/src/hmm/spherical.rs:229:37: replace * with / in EwCovSpherical::update_cov_only
+crates/rheon-core/src/hmm/spherical.rs:229:43: replace / with % in EwCovSpherical::update_cov_only
+crates/rheon-core/src/hmm/spherical.rs:229:43: replace / with * in EwCovSpherical::update_cov_only
+crates/rheon-core/src/hmm/spherical.rs:230:37: replace <= with > in EwCovSpherical::update_cov_only
+crates/rheon-core/src/hmm/spherical.rs:233:34: replace * with + in EwCovSpherical::update_cov_only
+crates/rheon-core/src/hmm/spherical.rs:233:34: replace * with / in EwCovSpherical::update_cov_only
+crates/rheon-core/src/hmm/spherical.rs:240:9: replace EwCovSpherical::decay with ()
+crates/rheon-core/src/hmm/spherical.rs:240:20: replace *= with += in EwCovSpherical::decay
+crates/rheon-core/src/hmm/spherical.rs:240:20: replace *= with /= in EwCovSpherical::decay
+crates/rheon-core/src/hmm/stabilized.rs:185:28: replace / with %
+crates/rheon-core/src/hmm/stabilized.rs:185:28: replace / with *
+crates/rheon-core/src/hmm/stabilized.rs:194:5: replace strict_at -> usize with 0
+crates/rheon-core/src/hmm/stabilized.rs:194:5: replace strict_at -> usize with 1
+crates/rheon-core/src/hmm/stabilized.rs:194:29: replace / with % in strict_at
+crates/rheon-core/src/hmm/stabilized.rs:194:29: replace / with * in strict_at
+crates/rheon-core/src/hmm/stabilized.rs:194:7: replace * with + in strict_at
+crates/rheon-core/src/hmm/stabilized.rs:194:7: replace * with / in strict_at
+crates/rheon-core/src/hmm/stabilized.rs:239:9: replace Shape::of -> Option<Self> with None
+crates/rheon-core/src/hmm/stabilized.rs:246:26: replace && with || in Shape::of
+crates/rheon-core/src/hmm/stabilized.rs:246:56: replace == with != in Shape::of
+crates/rheon-core/src/hmm/stabilized.rs:271:9: replace Shape::of_spherical -> Option<Self> with None
+crates/rheon-core/src/hmm/stabilized.rs:271:9: replace Shape::of_spherical -> Option<Self> with Some(Default::default())
+crates/rheon-core/src/hmm/stabilized.rs:287:24: replace * with / in Shape::tri
+crates/rheon-core/src/hmm/stabilized.rs:287:32: replace + with * in Shape::tri
+crates/rheon-core/src/hmm/stabilized.rs:299:9: replace Shape::kept_before -> bool with true
+crates/rheon-core/src/hmm/stabilized.rs:299:9: replace Shape::kept_before -> bool with false
+crates/rheon-core/src/hmm/stabilized.rs:299:9: delete ! in Shape::kept_before
+crates/rheon-core/src/hmm/stabilized.rs:434:9: replace <impl Serialize for Saved>::serialize -> Result<S::Ok, S::Error> with Ok(Default::default())
+crates/rheon-core/src/hmm/stabilized.rs:436:34: replace || with && in <impl Serialize for Saved>::serialize
+crates/rheon-core/src/hmm/stabilized.rs:438:70: replace + with - in <impl Serialize for Saved>::serialize
+crates/rheon-core/src/hmm/stabilized.rs:438:70: replace + with * in <impl Serialize for Saved>::serialize
+crates/rheon-core/src/hmm/stabilized.rs:438:45: replace + with - in <impl Serialize for Saved>::serialize
+crates/rheon-core/src/hmm/stabilized.rs:438:45: replace + with * in <impl Serialize for Saved>::serialize
+crates/rheon-core/src/hmm/stabilized.rs:438:21: replace + with - in <impl Serialize for Saved>::serialize
+crates/rheon-core/src/hmm/stabilized.rs:438:21: replace + with * in <impl Serialize for Saved>::serialize
+crates/rheon-core/src/hmm/stabilized.rs:522:9: replace <impl PartialEq for Stabilized>::eq -> bool with false
+crates/rheon-core/src/hmm/stabilized.rs:532:13: replace && with || in <impl PartialEq for Stabilized>::eq
+crates/rheon-core/src/hmm/stabilized.rs:531:13: replace && with || in <impl PartialEq for Stabilized>::eq
+crates/rheon-core/src/hmm/stabilized.rs:530:13: replace && with || in <impl PartialEq for Stabilized>::eq
+crates/rheon-core/src/hmm/stabilized.rs:529:13: replace && with || in <impl PartialEq for Stabilized>::eq
+crates/rheon-core/src/hmm/stabilized.rs:528:13: replace && with || in <impl PartialEq for Stabilized>::eq
+crates/rheon-core/src/hmm/stabilized.rs:527:13: replace && with || in <impl PartialEq for Stabilized>::eq
+crates/rheon-core/src/hmm/stabilized.rs:526:13: replace && with || in <impl PartialEq for Stabilized>::eq
+crates/rheon-core/src/hmm/stabilized.rs:526:28: replace == with != in <impl PartialEq for Stabilized>::eq
+crates/rheon-core/src/hmm/stabilized.rs:527:29: replace == with != in <impl PartialEq for Stabilized>::eq
+crates/rheon-core/src/hmm/stabilized.rs:528:28: replace == with != in <impl PartialEq for Stabilized>::eq
+crates/rheon-core/src/hmm/stabilized.rs:529:27: replace == with != in <impl PartialEq for Stabilized>::eq
+crates/rheon-core/src/hmm/stabilized.rs:530:31: replace == with != in <impl PartialEq for Stabilized>::eq
+crates/rheon-core/src/hmm/stabilized.rs:531:37: replace == with != in <impl PartialEq for Stabilized>::eq
+crates/rheon-core/src/hmm/stabilized.rs:532:38: replace == with != in <impl PartialEq for Stabilized>::eq
+crates/rheon-core/src/hmm/stabilized.rs:609:9: replace Stabilized::with_pooled -> Self with Default::default()
+crates/rheon-core/src/hmm/stabilized.rs:621:9: replace Stabilized::pooled -> bool with true
