@@ -294,3 +294,15 @@ fn a_scratch_list_keeps_its_allocation() {
     held.put_scratch(Vec::with_capacity(4));
     assert!(held.take_scratch().capacity() >= 4);
 }
+
+/// Held values that hold no target's value are cloned as none at all: no
+/// state is made for them.
+#[test]
+fn a_clone_of_no_held_values_allocates_none() {
+    let mut empty = Held::default();
+    empty.inner_mut().hist = vec![1.0];
+    assert!(empty.clone().0.is_none());
+    let mut into = Held::default();
+    into.clone_from(&empty);
+    assert!(into.0.is_none());
+}
