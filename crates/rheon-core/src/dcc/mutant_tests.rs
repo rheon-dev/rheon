@@ -977,3 +977,33 @@ fn weights_whose_squares_underflow_fit_nothing() {
     assert_eq!(m.refits(), 1);
     assert!(m.start_lr().is_nan(), "{}", m.start_lr());
 }
+
+/// A matrix already diagonal to `1e-16` of its scale is read as it stands:
+/// further sweeps would only add their rounding.
+#[test]
+fn a_matrix_diagonal_to_its_scale_is_read_as_it_stands() {
+    let (a, b, c) = (
+        -2.4061369526097453e-18,
+        -9.295427940609885e-19,
+        -6.303593413536069e-18,
+    );
+    let mut m = [3.0, a, b, a, 3.0, c, b, c, 3.0];
+    assert_eq!(mat::max_eigenvalue(&mut m, 3), 3.0);
+}
+
+/// A rotation at an angle whose square underflows is still the exact one.
+#[test]
+fn a_rotation_by_nearly_45_degrees_keeps_the_eigenvalue() {
+    let got = mat::max_eigenvalue(&mut [0.0, 1.0, 1.0, 1e-300], 2);
+    assert!((got - 1.0).abs() < 1e-15, "{got}");
+}
+
+/// `δ` near the top of the floats is still finite: each diagonal entry of
+/// `M` is read, not summed with itself.
+#[test]
+fn delta_near_the_largest_float_is_finite() {
+    let qbar = [1.0, 0.0, 0.0, 1.0];
+    let nbar = [1.5e308, 0.0, 0.0, 1.5e308];
+    let got = region::delta(&qbar, &nbar, 2, &mut Vec::new());
+    assert_eq!(got, Some(1.5e308));
+}
