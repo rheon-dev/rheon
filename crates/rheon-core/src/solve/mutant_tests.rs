@@ -117,33 +117,21 @@ fn the_loops_factorize_the_matrix() {
             assert_eq!(got, Err(p), "order {n}");
         }
     }
-    for n in 1..=27 {
-        cols::<true>(n);
-        cols::<false>(n);
-    }
-    // The last pivot is lost to a zero root, which `> 0` alone would pass.
-    let mut tiny = Mat::zeros(2, 2);
-    tiny[(0, 0)] = 1.0;
-    assert_eq!(
-        llt_cols::<true>(tiny.as_mut().try_as_col_major_mut().unwrap()),
-        Err(1)
-    );
-
-    fn fixed<const N: usize>() {
-        let a = spd(N, 3);
-        let mut b = [[0.0; N]; N];
-        for j in 0..N {
-            for i in j..N {
-                b[j][i] = a[i * N + j];
-            }
+    ends(|| {
+        for n in 1..=27 {
+            cols::<true>(n);
+            cols::<false>(n);
         }
-        llt_loop::<N, false>(&mut b).expect("positive");
-        let l = Mat::from_fn(N, N, |i, j| if i >= j { b[j][i] } else { 0.0 });
-        let err = off(&l, &a, N);
-        assert!(err < 1e-12, "order {N}: {err}");
+    });
+    // A pivot lost to zero is refused, and so is an infinite one, which
+    // `> 0` alone would pass.
+    for (a00, a11, at) in [(1.0, 0.0, 1), (f64::INFINITY, 1.0, 0)] {
+        let mut bad = Mat::zeros(2, 2);
+        bad[(0, 0)] = a00;
+        bad[(1, 1)] = a11;
+        let got = llt_cols::<true>(bad.as_mut().try_as_col_major_mut().unwrap());
+        assert_eq!(got, Err(at), "{a00}");
     }
-    fixed::<5>();
-    fixed::<12>();
 }
 
 /// The vector-lane loop is the factorization in any unit's lanes: here the
@@ -160,19 +148,21 @@ fn the_lanes_factorize_the_matrix_two_at_a_time() {
             llt_lanes(simd, self.0)
         }
     }
-    let simd = pulp::x86::V2::try_new().expect("an x86-64 test machine has SSE4.2");
-    for n in [1, 2, 3, 5, 31, 32, 33, 34, 35, 47, 63, 64] {
-        let a = spd(n, n as u64 + 1);
-        let mut l = square(&a, n);
-        let before = SHORT_COLUMNS.with(|t| t.get());
-        let r = pulp::Simd::vectorize(simd, Lanes(l.as_mut().try_as_col_major_mut().unwrap()));
-        assert_eq!(r, Ok(()), "order {n}");
-        // Only a column shorter than a vector goes a row at a time: the one
-        // of length 1 here.
-        assert_eq!(SHORT_COLUMNS.with(|t| t.get()) - before, 1, "order {n}");
-        let err = off(&l, &a, n);
-        assert!(err < 1e-12, "order {n}: {err}");
-    }
+    ends(|| {
+        let simd = pulp::x86::V2::try_new().expect("an x86-64 test machine has SSE4.2");
+        for n in [1, 2, 3, 5, 31, 32, 33, 34, 35, 47, 63, 64] {
+            let a = spd(n, n as u64 + 1);
+            let mut l = square(&a, n);
+            let before = SHORT_COLUMNS.with(|t| t.get());
+            let r = pulp::Simd::vectorize(simd, Lanes(l.as_mut().try_as_col_major_mut().unwrap()));
+            assert_eq!(r, Ok(()), "order {n}");
+            // Only a column shorter than a vector goes a row at a time: the one
+            // of length 1 here.
+            assert_eq!(SHORT_COLUMNS.with(|t| t.get()) - before, 1, "order {n}");
+            let err = off(&l, &a, n);
+            assert!(err < 1e-12, "order {n}: {err}");
+        }
+    });
 }
 
 /// A factorization into a held matrix of the right order refills it where
@@ -450,4 +440,31 @@ fn a_narrow_right_hand_side_is_one_band() {
             }
         }
     }
+}
+
+/// The vectors a pass holds fit the unit's registers beside the broadcast
+/// and the loads on AVX2 (16 of four lanes), and are enough independent sums
+/// for four fused multiply-add units of four cycles each on NEON (two
+/// lanes).
+#[test]
+fn a_pass_holds_as_many_vectors_as_the_unit_takes() {
+    assert!(lanes_group(4) + 2 <= 16, "{}", lanes_group(4));
+    assert!(lanes_group(4) >= 8 && lanes_group(2) >= 16);
+}
+
+/// `clone_from` writes a factor of the same order into the matrix the target
+/// holds, and one of another order into a new one; either way the copy is
+/// the factor.
+#[test]
+fn a_factor_copied_into_one_of_its_order_reuses_its_matrix() {
+    let (a, b) = (spd(4, 1), spd(4, 2));
+    let (fa, fb) = (SpdFactor::of(&a, 4).unwrap(), SpdFactor::of(&b, 4).unwrap());
+    let mut kept = fa.clone();
+    let at = kept.l.as_ptr();
+    kept.clone_from(&fb);
+    assert_eq!(kept.l.as_ptr(), at);
+    assert_eq!(kept.l, fb.l);
+    let other = SpdFactor::of(&spd(3, 3), 3).unwrap();
+    kept.clone_from(&other);
+    assert_eq!(kept.l, other.l);
 }
