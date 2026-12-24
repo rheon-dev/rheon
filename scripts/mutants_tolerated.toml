@@ -1588,3 +1588,11 @@ line_has = "if term <= 1e-16 * sum {"
 columns = [30]
 kind = "rounding"
 why = """the series stops only later, on terms under `10^-16/sum` of a falling series: each is below half a unit in the last place of the sum, and 194,135 shortfalls are bit-identical (measured)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/skew_t.rs"
+function = "Shape::piece"
+mutation = "replace < with <="
+line_has = "let sg = if x < 0.0 { -1.0 } else { 1.0 };"
+kind = "tie"
+why = """the two differ at `x = 0` alone, the kink, where the density and the scores are continuous and only the observed information jumps: which side the point belongs to is a convention"""

@@ -300,3 +300,16 @@ crates/rheon-core/src/dist_fit/start.rs:332:20: replace -= with += in Start::tri
 crates/rheon-core/src/dist_fit/start.rs:332:20: replace -= with /= in Start::trim
 crates/rheon-core/src/dist_fit/trusted.rs:347:36: replace * with / in converged
 crates/rheon-core/src/dist_fit/skew_t.rs:331:52: replace - with + in Shape::lower_es
+crates/rheon-core/src/dist_fit/t_fit.rs:283:18: replace / with * in eval
+crates/rheon-core/src/dist_fit/t_fit.rs:283:23: replace * with / in eval
+crates/rheon-core/src/dist_fit/t_fit.rs:287:9: replace && with || in eval
+crates/rheon-core/src/dist_fit/trusted.rs:184:22: replace + with * in solve
+crates/rheon-core/src/dist_fit/trusted.rs:347:16: replace > with >= in converged
+crates/rheon-core/src/dist_fit/trusted.rs:388:16: replace > with >= in converged_in
+crates/rheon-core/src/dist_fit/trusted.rs:394:32: replace == with != in converged_in
+crates/rheon-core/src/dist_fit/fit4.rs:281:74: replace + with - in lm_statistic
+crates/rheon-core/src/dist_fit/fit4.rs:675:19: replace *= with /= in Fit4::learn
+crates/rheon-core/src/dist_fit/skew_t.rs:287:21: replace - with + in Shape::cdf_sf
+crates/rheon-core/src/dist_fit/skew_t.rs:287:21: replace - with / in Shape::cdf_sf
+crates/rheon-core/src/dist_fit/lognormal.rs:54:28: delete - in cdf_sf
+crates/rheon-core/src/dist_fit/lognormal.rs:80:24: replace - with + in lattice_scores
