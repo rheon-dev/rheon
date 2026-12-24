@@ -5,7 +5,7 @@ in the branch's last commit; they are not for merging.
 
 `cargo mutants` changes one operator at a time and runs the tests; a change that no test notices is a
 survivor. Each needs a test that fails when the change is made, or a proof that no input can tell the two
-apart. All must be settled before release 2.3.0. `survivors-g.txt` lists 1504 mutants that survived an earlier
+apart. All must be settled before release 2.3.0. `survivors-g.txt` lists 1308 mutants that survived an earlier
 run of CI and have not been caught since; tests written later may catch some. A coordinator reviews this branch, merges it, and
 alone runs the full gate and pushes `main`. The branch is cut from `main` of `rheon-dev/rheon`; work on it as
 it is. Other sessions have other files.
@@ -19,7 +19,7 @@ and mutation traps; commits `97206bfc5` and `35fe48c66` for the pattern.
 
 ## The files, in this order
 
-By top module: `dist_fit` 383, `ewridge` 196, `solve` 119, `cluster` 108, `normalized_conformal` 92, `ewcov` 72, `ensemble` 67, `krls` 54, `rcov` 51, `hat` 48, `stats` 44, `ewclass` 39, `boundary` 34, `lasso` 32, `clock_kernel` 30, `rcf` 26, `marginal` 20, `lincon` 18, `hac_kernel` 13, `ddsketch` 12, `window_moments` 10, `seqtest` 9, `streampca` 7, `clock_drift` 4, `humanfloat` 4, `gw_metrics` 3, `tdigest_model` 3, `refit_agree` 2, `comp` 1, `ewdiag` 1, `refusals` 1, `vector_ar` 1;
+By top module: `dist_fit` 383, `solve` 119, `cluster` 108, `normalized_conformal` 92, `ewcov` 72, `ensemble` 67, `krls` 54, `rcov` 51, `hat` 48, `stats` 44, `ewclass` 39, `boundary` 34, `lasso` 32, `clock_kernel` 30, `rcf` 26, `marginal` 20, `lincon` 18, `hac_kernel` 13, `ddsketch` 12, `window_moments` 10, `seqtest` 9, `streampca` 7, `clock_drift` 4, `humanfloat` 4, `gw_metrics` 3, `tdigest_model` 3, `refit_agree` 2, `comp` 1, `ewdiag` 1, `refusals` 1, `vector_ar` 1;
 all under `crates/rheon-core/src/`. Take a module at a time, in the list's order.
 
 ## Which still survive
