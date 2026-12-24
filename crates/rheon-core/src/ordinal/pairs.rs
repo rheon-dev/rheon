@@ -75,8 +75,8 @@ impl ShareRatios {
         self.hi.clear();
         self.lo.push(0.0);
         let mut below = 0.0;
-        for j in 0..q {
-            below += shares[j];
+        for (j, share) in shares[..q].iter().enumerate() {
+            below += share;
             let k = link_factor(link, below);
             let fs = cats.lf[j] + cats.ls[j];
             self.hi.push(k * (fs - cats.logp[j]).exp());

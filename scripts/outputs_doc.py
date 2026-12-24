@@ -951,12 +951,16 @@ ALSO_NULL_BY_MODEL: dict[tuple[str, str], str] = {
         for s in ("class", "p_<label>")
     },
     ("multinomial", "coef"): (
-        "before the start's first batch fit, and while the learned rows do not place every "
+        "on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each "
+        "group's last row not skipped in each chunk), before the start's first batch fit, and "
+        "while the learned rows do not place every "
         "class's share to `max_se` on the log-odds scale; a row can carry probabilities and no "
         "`coef`, or the reverse"
     ),
     ("ordinal", "coef"): (
-        "before the start's first batch fit, and while the learned rows do not place every "
+        "on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each "
+        "group's last row not skipped in each chunk), before the start's first batch fit, and "
+        "while the learned rows do not place every "
         "class's share and threshold's level to `max_se` on the log-odds scale; a row can carry "
         "probabilities and no `coef`, or the reverse"
     ),

@@ -104,7 +104,8 @@ def multinomial(
         ``"probability"`` the row's alone, which serves it. ``"probability"``
         serves many such rows wrongly for about one half-life after a signal
         dies: at 2 classes, 2 features and a half-life of 20 rows, with steep
-        slopes that dropped to 0, a quarter of the next 20 rows, at 2.7 nats. The probabilities emitted are the same under both.
+        slopes that dropped to 0, a quarter of the next 20 rows, at 2.7 nats. The
+        probabilities emitted are the same under both.
 
     .. rubric:: Output
 
