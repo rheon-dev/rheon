@@ -1071,3 +1071,127 @@ fn a_row_at_the_origin_of_a_linear_kernel_is_learned() {
     m.step(&[0.0; 4], &[Some(2.0); 3], 1.0, 1.0);
     assert_eq!(m.target_weights(), [2.0; 3]);
 }
+
+/// Without decay the ridge the factor holds is moved to the mean weight's
+/// where `own_size::resize_due` says it is, at the rows that mean stands
+/// for, and only there.
+#[test]
+fn the_ridge_is_resized_where_it_is_due() {
+    for weights in [
+        [1.0, 1.0001, 1.0, 1.004, 1.0, 1.0],
+        [1.0, 3.0, 3.0, 3.0, 3.0, 3.0],
+        [5.0, 0.1, 0.1, 0.1, 0.1, 0.1],
+    ] {
+        let mut m = Krls::new(cfg()).unwrap();
+        let (mut sum, mut sized) = (0.0, weights[0]);
+        for (i, &w) in weights.iter().enumerate() {
+            m.step(&row(i), &[Some(1.0); 3], 1.0, w);
+            sum += w;
+            let unit = sum / (i + 1) as f64;
+            if unit != sized && crate::own_size::resize_due(0.5, 1.0, unit, sized, sum / unit) {
+                sized = unit;
+            }
+            let got = m.ridge_unit();
+            assert!(
+                (got - sized).abs() <= 1e-12 * sized,
+                "{weights:?} row {i}: {got} against {sized}"
+            );
+        }
+    }
+}
+
+/// A resize past a double changes nothing, and the factor keeps the size it
+/// had.
+#[test]
+fn a_resize_past_a_double_is_not_taken() {
+    let c = KrlsCfg {
+        ridge: 1e308,
+        ..cfg()
+    };
+    let mut m = Krls::new(c).unwrap();
+    for (i, w) in [1.0, 5.0, 5.0].into_iter().enumerate() {
+        m.step(&row(i), &[Some(1.0); 3], 1.0, w);
+        assert_eq!(m.ridge_unit(), 1.0, "row {i}");
+    }
+}
+
+#[test]
+fn a_damaged_dictionary_is_refused() {
+    let fitted = |fit_intercept: bool, decay: f64| {
+        let c = KrlsCfg {
+            fit_intercept,
+            decay: Decay::Halflife(decay),
+            ..cfg()
+        };
+        let mut m = Krls::new(c.clone()).unwrap();
+        for i in 0..4 {
+            m.step(&row(i), &[Some(1.0); 3], 1.0, 1.0);
+        }
+        let Mode::Ald(a) = m.mode else { unreachable!() };
+        assert!(a.has_shape(&c) && a.n_atoms(4) > 1, "{}", a.n_atoms(4));
+        (c, a)
+    };
+    for (fit_intercept, decay) in [(true, f64::INFINITY), (false, f64::INFINITY), (true, 9.0)] {
+        let (c, a) = fitted(fit_intercept, decay);
+        let refused = |edit: &dyn Fn(&mut ald::AldState)| {
+            let mut bad = a.clone();
+            edit(&mut bad);
+            !bad.has_shape(&c)
+        };
+        assert!(refused(&|a| {
+            a.atoms.pop();
+        }));
+        assert!(refused(&|a| a.l_d.push(1.0)));
+        assert!(refused(&|a| a.mat.push(1.0)));
+        assert!(refused(&|a| a.rhs.push(1.0)));
+        assert!(refused(&|a| a.psi_bar.push(0.0)));
+        assert!(refused(&|a| a.psi_bar_lo.push(0.0)));
+        assert!(refused(&|a| a.y_bar.push(0.0)));
+        assert!(refused(&|a| a.y_bar_lo.push(0.0)));
+        for bad in [0.0, -1.0, f64::INFINITY, f64::NAN] {
+            assert!(refused(&|a| a.unit = bad), "unit {bad}");
+            assert!(refused(&|a| a.sized = bad), "sized {bad}");
+        }
+        for bad in [-0.5, 1.5, f64::NAN] {
+            assert!(refused(&|a| a.pending_decay = bad), "pending {bad}");
+        }
+        assert_eq!(refused(&|a| a.pending_decay = 0.5), decay.is_infinite());
+        for bad in [-1.0, f64::INFINITY] {
+            assert!(refused(&|a| a.w_learned = Some(bad)), "learned {bad}");
+        }
+        assert!(!refused(&|a| a.w_learned = Some(0.0)));
+        type Field = fn(&mut ald::AldState) -> &mut Vec<f64>;
+        let fields: [Field; 4] = [
+            |a| &mut a.atoms,
+            |a| &mut a.l_d,
+            |a| &mut a.mat,
+            |a| &mut a.rhs,
+        ];
+        for f in fields {
+            assert!(refused(&|a| f(a)[0] = f64::NAN));
+        }
+        if fit_intercept {
+            let means: [Field; 4] = [
+                |a| &mut a.psi_bar,
+                |a| &mut a.psi_bar_lo,
+                |a| &mut a.y_bar,
+                |a| &mut a.y_bar_lo,
+            ];
+            for f in means {
+                assert!(refused(&|a| f(a)[0] = f64::INFINITY));
+            }
+        }
+        // A pivot of the atoms' factor, and of the ridged one where no decay
+        // is solved from the sums.
+        assert!(refused(&|a| a.l_d[0] = 0.0));
+        assert!(refused(&|a| a.l_d[2] = -1.0));
+        assert_eq!(refused(&|a| a.mat[0] = 0.0), decay.is_infinite());
+    }
+    // More atoms than the dictionary may hold.
+    let (c, a) = fitted(true, f64::INFINITY);
+    let c = KrlsCfg {
+        max_atoms: Some(a.n_atoms(4) - 1),
+        ..c
+    };
+    assert!(!a.has_shape(&c));
+}
