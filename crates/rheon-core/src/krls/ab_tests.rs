@@ -1236,3 +1236,51 @@ fn a_kernels_rounding_is_its_documented_bound() {
         }
     }
 }
+
+/// Each kernel on scaled coordinates is the plain kernel of the scaled
+/// differences, or of the scaled features, centred where it has centres; the
+/// linear kernel takes the features as they are. A row's kernel with itself
+/// is the same to the bit.
+#[test]
+fn a_kernel_reads_the_scaled_coordinates() {
+    let (x, y) = ([1.0, -2.0, 0.5], [3.0, 0.25, -1.5]);
+    let s = [2.0, 0.5, 3.0];
+    let c = [0.5, -1.0, 2.0];
+    for kind in [Rbf, Laplacian, Poly, Linear] {
+        for centred in [false, true] {
+            let mut k = KrlsCfg {
+                gamma: (kind != Linear).then_some(0.125),
+                degree: (kind == Poly).then_some(3),
+                coef0: (kind == Poly).then_some(2.0),
+                ..kernel(kind)
+            }
+            .kernel_eval();
+            k.inv_sd = Some(&s);
+            if centred {
+                k.center = Some(&c);
+            }
+            let at = |v: &[f64; 3]| {
+                let shift = if centred && kind == Poly { c } else { [0.0; 3] };
+                std::array::from_fn::<f64, 3, _>(|i| (v[i] - shift[i]) * s[i])
+            };
+            let (a, b) = (at(&x), at(&y));
+            let d: Vec<f64> = (0..3).map(|i| (x[i] - y[i]) * s[i]).collect();
+            let want = match kind {
+                Rbf => (-0.125 * d.iter().map(|v| v * v).sum::<f64>()).exp(),
+                Laplacian => (-0.125 * d.iter().map(|v| v.abs()).sum::<f64>()).exp(),
+                Poly => (0.125 * (0..3).map(|i| a[i] * b[i]).sum::<f64>() + 2.0).powi(3),
+                Linear => (0..3).map(|i| x[i] * y[i]).sum(),
+            };
+            let got = k.eval(&x, &y);
+            assert!(
+                (got - want).abs() <= 1e-13 * want.abs().max(1.0),
+                "{kind:?} centred {centred}: {got} against {want}"
+            );
+            assert_eq!(
+                k.eval_self_iter(x.iter().copied()).to_bits(),
+                k.eval(&x, &x).to_bits(),
+                "{kind:?} centred {centred}"
+            );
+        }
+    }
+}
