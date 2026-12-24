@@ -120,3 +120,28 @@ fn the_bytes_are_the_fields_the_digests_the_sums_and_the_levels() {
         std::mem::size_of::<TDigestModel>() + 2 * std::mem::size_of::<TDigest>() + 2 * 16 + 3 * 8;
     assert_eq!(m.bytes(), want as u64);
 }
+
+/// A level withheld because the rows do not identify it is named as beyond
+/// the sample; once they do, nothing is withheld.
+#[test]
+fn a_withheld_level_is_named_as_beyond_the_sample() {
+    let mut m = TDigestModel::new(cfg(20.0, &[0.25])).unwrap();
+    for i in 0..3 {
+        let step = m.step(&[], &[Some(f64::from(i))], 1.0, 1.0);
+        assert_eq!(step.withheld, crate::Reason::LevelBeyondSample, "row {i}");
+    }
+    let step = m.step(&[], &[Some(3.0)], 1.0, 1.0);
+    assert_eq!(step.withheld, crate::Reason::None);
+}
+
+/// The model reports its shape: a target column each, no features, and per
+/// target and level a quantile and a tail mean.
+#[test]
+fn the_model_reports_its_shape() {
+    let mut c = cfg(20.0, &[0.1, 0.25, 0.5, 0.9]);
+    c.n_targets = 3;
+    let m = TDigestModel::new(c).unwrap();
+    assert_eq!(OnlineModel::n_targets(&m), 3);
+    assert_eq!(OnlineModel::n_features(&m), 0);
+    assert_eq!(OnlineModel::n_outputs(&m), 3 * 2 * 4);
+}

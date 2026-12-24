@@ -24,44 +24,11 @@ crates/rheon-core/src/tdigest_model.rs:292:22: replace / with % in rows_to_ident
 crates/rheon-core/src/tdigest_model.rs:292:22: replace / with * in rows_to_identify
 crates/rheon-core/src/tdigest_model.rs:292:55: replace - with + in rows_to_identify
 crates/rheon-core/src/tdigest_model.rs:292:55: replace - with / in rows_to_identify
-crates/rheon-core/src/tdigest_model.rs:293:11: delete ! in rows_to_identify
 crates/rheon-core/src/tdigest_model.rs:294:11: replace += with *= in rows_to_identify
-crates/rheon-core/src/tdigest_model.rs:294:11: replace += with -= in rows_to_identify
 crates/rheon-core/src/tdigest_model.rs:296:13: replace > with >= in rows_to_identify
 crates/rheon-core/src/tdigest_model.rs:297:11: replace -= with += in rows_to_identify
 crates/rheon-core/src/tdigest_model.rs:297:11: replace -= with /= in rows_to_identify
-crates/rheon-core/src/tdigest_model.rs:339:14: replace < with <= in TDigestModel::decay_by
-crates/rheon-core/src/tdigest_model.rs:380:14: replace > with >= in TDigestModel::effective_rows
-crates/rheon-core/src/tdigest_model.rs:394:9: replace TDigestModel::bytes -> u64 with 0
-crates/rheon-core/src/tdigest_model.rs:394:9: replace TDigestModel::bytes -> u64 with 1
-crates/rheon-core/src/tdigest_model.rs:396:13: replace + with - in TDigestModel::bytes
-crates/rheon-core/src/tdigest_model.rs:396:18: replace * with / in TDigestModel::bytes
-crates/rheon-core/src/tdigest_model.rs:397:13: replace + with - in TDigestModel::bytes
-crates/rheon-core/src/tdigest_model.rs:397:17: replace * with / in TDigestModel::bytes
-crates/rheon-core/src/tdigest_model.rs:397:17: replace * with + in TDigestModel::bytes
-crates/rheon-core/src/tdigest_model.rs:449:30: replace == with != in TDigestModel::has_shape
-crates/rheon-core/src/tdigest_model.rs:459:9: replace <impl OnlineModel for TDigestModel>::grown_bytes -> Option<u64> with Some(1)
-crates/rheon-core/src/tdigest_model.rs:459:9: replace <impl OnlineModel for TDigestModel>::grown_bytes -> Option<u64> with None
-crates/rheon-core/src/tdigest_model.rs:459:9: replace <impl OnlineModel for TDigestModel>::grown_bytes -> Option<u64> with Some(0)
 crates/rheon-core/src/tdigest_model.rs:465:9: replace <impl OnlineModel for TDigestModel>::own_reason -> crate::Reason with Default::default()
-crates/rheon-core/src/tdigest_model.rs:483:9: replace <impl OnlineModel for TDigestModel>::step_row_into with ()
-crates/rheon-core/src/tdigest_model.rs:495:19: replace <= with > in <impl OnlineModel for TDigestModel>::step_row_into
-crates/rheon-core/src/tdigest_model.rs:498:20: replace += with *= in <impl OnlineModel for TDigestModel>::step_row_into
-crates/rheon-core/src/tdigest_model.rs:498:20: replace += with -= in <impl OnlineModel for TDigestModel>::step_row_into
-crates/rheon-core/src/tdigest_model.rs:499:30: replace * with + in <impl OnlineModel for TDigestModel>::step_row_into
-crates/rheon-core/src/tdigest_model.rs:499:30: replace * with / in <impl OnlineModel for TDigestModel>::step_row_into
-crates/rheon-core/src/tdigest_model.rs:503:34: replace += with *= in <impl OnlineModel for TDigestModel>::step_row_into
-crates/rheon-core/src/tdigest_model.rs:503:34: replace += with -= in <impl OnlineModel for TDigestModel>::step_row_into
-crates/rheon-core/src/tdigest_model.rs:504:35: replace += with *= in <impl OnlineModel for TDigestModel>::step_row_into
-crates/rheon-core/src/tdigest_model.rs:504:35: replace += with -= in <impl OnlineModel for TDigestModel>::step_row_into
-crates/rheon-core/src/tdigest_model.rs:504:45: replace * with / in <impl OnlineModel for TDigestModel>::step_row_into
-crates/rheon-core/src/tdigest_model.rs:504:45: replace * with + in <impl OnlineModel for TDigestModel>::step_row_into
-crates/rheon-core/src/tdigest_model.rs:510:9: replace <impl OnlineModel for TDigestModel>::predict -> Step with Default::default()
-crates/rheon-core/src/tdigest_model.rs:516:9: replace <impl OnlineModel for TDigestModel>::target_n_eff_into -> bool with false
-crates/rheon-core/src/tdigest_model.rs:516:9: replace <impl OnlineModel for TDigestModel>::target_n_eff_into -> bool with true
-crates/rheon-core/src/tdigest_model.rs:522:9: replace <impl OnlineModel for TDigestModel>::state -> State with Default::default()
-crates/rheon-core/src/tdigest_model.rs:526:9: replace <impl OnlineModel for TDigestModel>::restore -> Result<Self, StateError> with Ok(Default::default())
-crates/rheon-core/src/tdigest_model.rs:531:20: delete ! in <impl OnlineModel for TDigestModel>::restore
 crates/rheon-core/src/tdigest_model.rs:547:9: replace <impl OnlineModel for TDigestModel>::n_targets -> usize with 0
 crates/rheon-core/src/tdigest_model.rs:547:9: replace <impl OnlineModel for TDigestModel>::n_targets -> usize with 1
 crates/rheon-core/src/tdigest_model.rs:552:9: replace <impl OnlineModel for TDigestModel>::n_features -> usize with 1
