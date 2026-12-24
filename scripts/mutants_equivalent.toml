@@ -4916,3 +4916,103 @@ mutation = "replace > with >="
 line_has = "(u > 0.0 && u.is_finite() && mu > 0.0 && mu.is_finite())"
 columns = [12]
 why = """`u` is 0 only where `mu` is not a finite positive number: a start of 0 has the mean `0^(−m) = ∞`, and in the `μ` variable (`m > 1`) `u = mu^(−1/m)` of a finite mean is above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_unit_deviance"
+mutation = "replace && with ||"
+line_has = "if r > 0.0 && r.is_finite() {"
+why = """`num = 1 + α y` and `den = 1 + α μ` are at least 1 and finite here, so `r = num/den` lies in `[1/MAX, MAX]`: both conditions always hold"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_unit_deviance"
+mutation = "replace > with >="
+line_has = "if r > 0.0 && r.is_finite() {"
+why = """as above: `r` is never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_unit_deviance"
+mutation = "replace - with +"
+line_has = "num.ln() - den.ln()"
+why = """the branch is never taken: `r = num/den` is positive and finite for finite `num, den >= 1`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_unit_deviance"
+mutation = "replace - with /"
+line_has = "num.ln() - den.ln()"
+why = """the branch is never taken: `r = num/den` is positive and finite for finite `num, den >= 1`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "pick_global_min"
+mutation = "replace > with >="
+line_has = "let mut any_overflow = false;\n    for &(u, passes) in cands {\n        if !(u > 0.0 && u.is_finite()) {"
+columns = [16]
+why = """at `u = 0`, with `y > 0` as every caller has it, the deviance is infinite or NaN, so the candidate only sets `any_overflow`, and the scaled comparison that then runs skips it and picks the same minimum"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "pooled_step_root"
+mutation = "replace > with >="
+line_has = "(u > 0.0 && u.is_finite()).then_some(Root { u, mu, passes: 0 })"
+why = """`u = √mu` of a finite `mu > 0` (checked above) is above 0 and finite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "pooled_step_root"
+mutation = "replace && with ||"
+line_has = "(u > 0.0 && u.is_finite()).then_some(Root { u, mu, passes: 0 })"
+why = """`u = √mu` of a finite `mu > 0` (checked above) is above 0 and finite, so both conditions always hold"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "pooled_root"
+mutation = "replace > with >="
+line_has = "(u > 0.0 && u.is_finite() && mu > 0.0 && mu.is_finite()).then_some(Root { u, mu, passes: 0 })"
+columns = [37]
+why = """at `mu = 0`, `u = mu^(−p1)` with `p1 > 0` is infinite, which the test of `u` refuses"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "frexp_f64"
+mutation = "replace | with ^"
+line_has = "let mant = f64::from_bits((bits & !(0x7ff_u64 << 52)) | (1022_u64 << 52));"
+why = """the left side has the exponent field cleared, so the two share no bit and `|` and `^` agree"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ldexp_f64"
+mutation = "replace | with ^"
+line_has = "let bits = (m.to_bits() & !(0x7ff_u64 << 52)) | ((exp_biased as u64) << 52);"
+why = """the left side has the exponent field cleared, and `exp_biased` in `1..2047` fills only that field: no shared bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ldexp_f64"
+mutation = "replace | with ^"
+line_has = "let scaled_bits = (m.to_bits() & !(0x7ff_u64 << 52)) | (((exp_biased + 54) as u64) << 52);"
+why = """the left side has the exponent field cleared, and `exp_biased + 54` in `2..=54` fills only that field: no shared bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "poisson_identity_root"
+mutation = "replace > with >="
+line_has = "} else if eta > 0.0 {"
+why = """at `η = ±0` the step `η / (1 + c/η)` is `±0`, which `pos_root` refuses, as the `None` branch does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "poisson_sqrt_root"
+mutation = "replace > with >="
+line_has = "    if eta > 0.0 {"
+why = """at `η = ±0` the step `η / (1 + 2c)` is `±0`, which `pos_root` refuses, as the `None` branch does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "binomial_identity_zero"
+mutation = "replace > with >="
+line_has = "if in_domain && eta > 0.0 && eta < 1.0 {"
+why = """at `η = ±0` the step `η / (1 + c/(η (1 − η)))` is `±0`, which `unit_root` refuses, as the `None` at the end does"""

@@ -1751,11 +1751,12 @@ fn the_power_step_takes_the_passes_measured() {
 }
 
 /// **No step runs past [`PROX_PASSES`]**: rows far from their start, in the
-/// `u` variable (`m` = 0.001, a power of 1,001) and in `μ` (`m` = 1,000, a
-/// power near 1), take the cap or less.
+/// `u` variable (`m` = 0.001, a power of 1,001) and in `μ` (`m` = 250, a power
+/// of 1.004, at a weight of 1e-75), take the cap or less. The roots are not
+/// held here: a row at the cap has not converged.
 #[test]
 fn a_power_step_takes_no_more_passes_than_the_cap() {
-    for (eta, c, y, m) in [(-10.0, 10.0, 0.0, 0.001), (1.0, 0.5, 0.0, 1000.0)] {
+    for (eta, c, y, m) in [(-10.0, 10.0, 0.0, 0.001), (0.5, 1e-75, 0.0, 250.0)] {
         let r = prox_root(eta, c, y, m).expect("a root");
         assert!(r.passes <= PROX_PASSES, "{eta} {c} {y} {m}: {}", r.passes);
     }
@@ -1766,4 +1767,132 @@ fn a_power_step_takes_no_more_passes_than_the_cap() {
 #[test]
 fn a_power_step_with_no_positive_mean_is_none() {
     assert!(prox_root(1e200, 1.0, 0.0, 2.0).is_none());
+}
+
+/// **The global minimum is picked among the candidates that are positive and
+/// finite**, the first of a tie, and compared scaled where a value overflows:
+/// `Φ(u) = ½ (u − η)² + ½ c d(y, u)`, so a candidate that is no root is never
+/// picked, the order of two equal ones decides, and a value the scaled form
+/// would round to 0 still decides between two.
+#[test]
+fn the_global_minimum_is_picked_among_the_valid_candidates() {
+    let ig = fam_of(GlmFamily::Tweedie, GlmLink::Identity, 3.0);
+    let gamma = fam_of(GlmFamily::Gamma, GlmLink::Identity, 0.0);
+    let nb = fam_of(GlmFamily::NegativeBinomial, GlmLink::Identity, 1.0);
+    let pick = |fam: &Family, eta, c, y, cands: &[(f64, u32)]| {
+        pick_global_min(fam, eta, c, y, cands).map(|r| (r.u, r.passes))
+    };
+    // Not a candidate: below 0, 0, or not finite, though `Φ` there may be the
+    // least.
+    for bad in [-1.0, 0.0, f64::INFINITY, f64::NAN] {
+        let cands = [(bad, 1), (2.0, 3)];
+        assert_eq!(pick(&ig, -1.0, 1e-3, 1.0, &cands), Some((2.0, 3)), "{bad}");
+    }
+    assert_eq!(pick(&ig, 1.0, 1.0, 1.0, &[(-1.0, 1), (0.0, 1)]), None);
+    // Where raw values overflow, the scaled comparison skips them too.
+    for cands in [[(-1e200, 0), (1.0, 5)], [(0.0, 0), (1.0, 5)]] {
+        assert_eq!(pick(&ig, -1e200, 1.0, 1.0, &cands), Some((1.0, 5)));
+        assert_eq!(pick(&nb, -1e200, 1.0, 1e308, &cands), Some((1.0, 5)));
+    }
+    // Two equal values: the first stands.
+    assert_eq!(
+        pick(&ig, 1.0, 1.0, 1.0, &[(2.0, 7), (2.0, 9)]),
+        Some((2.0, 7))
+    );
+    // `u` = 1.0000001 is the minimum, though scaled by `max(|η|, y)` = 1e200
+    // both values round to 0.
+    assert_eq!(
+        pick(&ig, 1.0, 1e-300, 1e200, &[(2.0, 1), (1.000_000_1, 2)]),
+        Some((1.000_000_1, 2))
+    );
+    // `η` = 0, `y` = 1e160: at `u_a` = 1e-10 (and 1) `Φ / y²` is 0.1, at
+    // `u_b` = y/2 it is 0.125, and the raw values overflow.
+    let y = 1e160;
+    for (fam, c, a) in [(&ig, 2e139, 1e-10), (&gamma, 1e159, 1.0)] {
+        for cands in [[(a, 1), (0.5 * y, 2)], [(0.5 * y, 2), (a, 1)]] {
+            assert_eq!(
+                pick(fam, 0.0, c, y, &cands),
+                Some((a, 1)),
+                "{fam:?} {cands:?}"
+            );
+        }
+    }
+}
+
+/// **The unit deviance of the non-convex identity families is the families'
+/// deviance**, `2 (y ln(y/μ) − (y + 1/α) ln((1 + α y)/(1 + α μ)))` for the
+/// negative binomial and `(y − μ)² / (y μ²)` for the inverse Gaussian,
+/// computed at 320 bits: to the rounding of its terms, across the doubles,
+/// where `y/μ`, `α y` and `α μ` overflow or underflow.
+#[test]
+fn the_unit_deviance_matches_its_definition_across_the_doubles() {
+    let values = [
+        0.0,
+        1e-308,
+        1e-300,
+        1e-10,
+        0.5,
+        1.0,
+        1.000_000_000_1,
+        3.0,
+        1e10,
+        1e300,
+    ];
+    let mut bad = Vec::new();
+    let to_f64 = |x: F| x.to_f64().value();
+    for &y in &values {
+        for &mu in values.iter().filter(|&&m| m > 0.0) {
+            if y > 0.0 {
+                let ig = fam_of(GlmFamily::Tweedie, GlmLink::Identity, 3.0);
+                let got = prox_unit_deviance(&ig, y, mu);
+                let want = to_f64(V::InvGauss.deviance(y, mu));
+                // `μ d` is the one product taken: past the doubles it is `∞`,
+                // which [`pick_global_min`] reads as a value to scale.
+                let close = if want * mu.max(1.0) > f64::MAX / 2.0 {
+                    got >= want
+                } else if want > 1e-290 {
+                    (got - want).abs() <= 1e-12 * want
+                } else {
+                    got.abs() <= 1e-290
+                };
+                if !close {
+                    bad.push(format!("IG y {y:e} mu {mu:e}: {got:e} want {want:e}"));
+                }
+            }
+            for a in [1e-12, 0.5, 1.0, 1e10, 1e300] {
+                let v = V::NegBin(a);
+                let nb = fam_of(GlmFamily::NegativeBinomial, GlmLink::Identity, a);
+                let got = prox_unit_deviance(&nb, y, mu);
+                let want = to_f64(v.deviance(y, mu));
+                // The size of the two terms, whose difference the value is, and
+                // what `ln` of a number near 1 loses.
+                let (by, bm, ba) = (big(y), big(mu), big(a));
+                let first = if y == 0.0 {
+                    0.0
+                } else {
+                    to_f64(&by * (&by / &bm).ln()).abs()
+                };
+                let scaled = (big(1.0) + &ba * &by) / (big(1.0) + &ba * &bm);
+                let second = to_f64((&by + big(1.0) / &ba) * scaled.ln()).abs();
+                let tol =
+                    2.0 * (8.0 * f64::EPSILON * (y + (y + 1.0 / a)) + 1e-13 * (first + second));
+                let close = if want.is_finite() {
+                    (got - want).abs() <= tol
+                } else {
+                    got == want
+                };
+                if !close {
+                    bad.push(format!(
+                        "NB a {a:e} y {y:e} mu {mu:e}: {got:e} want {want:e}"
+                    ));
+                }
+            }
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "{} off: {:?}",
+        bad.len(),
+        &bad[..bad.len().min(12)]
+    );
 }
