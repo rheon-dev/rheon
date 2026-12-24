@@ -203,7 +203,7 @@ def dynamic_factor(
 
     .. code-block:: text
 
-        ['below_warm_rows', 'not_identified']
+        ['below_warm_rows', 'not_identified', 'series_fitted_exactly']
         (20, 20, 24)
 
     .. rubric:: See also

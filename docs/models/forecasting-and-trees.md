@@ -1208,7 +1208,7 @@ print(d.select("factor0", "factor1", "smoothed_factor0").null_count().row(0))
 ```
 
 ```text
-['below_warm_rows', 'not_identified']
+['below_warm_rows', 'not_identified', 'series_fitted_exactly']
 (20, 20, 24)
 ```
 

@@ -2993,7 +2993,7 @@ GOLDEN: dict[str, float | str | None] = {
     "dynamic_factor.settled_frac@25": 0.5136725262938573,
     "dynamic_factor.settled_frac@60": 0.8564127056253706,
     "dynamic_factor.settled_frac@119": 0.9793826888941736,
-    "dynamic_factor.withheld_reason@25": "not_identified",
+    "dynamic_factor.withheld_reason@25": "series_fitted_exactly",
     "dynamic_factor.withheld_reason@60": None,
     "dynamic_factor.withheld_reason@119": None,
 }
