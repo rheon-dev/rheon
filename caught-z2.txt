@@ -1648,3 +1648,99 @@ crates/rheon-core/src/lincon.rs:790:14: replace > with >= in solve_upper_packed
 crates/rheon-core/src/lincon.rs:796:23: replace != with == in solve_upper_packed
 crates/rheon-core/src/lincon.rs:823:31: replace && with || in system_constraint_matrix
 crates/rheon-core/src/lincon.rs:823:25: replace > with >= in system_constraint_matrix
+crates/rheon-core/src/rcf.rs:75:9: replace RandomCutForestCfg::d_eff -> Option<usize> with None
+crates/rheon-core/src/rcf.rs:75:9: replace RandomCutForestCfg::d_eff -> Option<usize> with Some(0)
+crates/rheon-core/src/rcf.rs:75:9: replace RandomCutForestCfg::d_eff -> Option<usize> with Some(1)
+crates/rheon-core/src/rcf.rs:117:9: replace RandomCutForestCfg::cap_bytes -> u64 with 0
+crates/rheon-core/src/rcf.rs:117:9: replace RandomCutForestCfg::cap_bytes -> u64 with 1
+crates/rheon-core/src/rcf.rs:118:13: delete field n_trees from struct Self expression in RandomCutForestCfg::cap_bytes
+crates/rheon-core/src/rcf.rs:119:13: delete field tree_size from struct Self expression in RandomCutForestCfg::cap_bytes
+crates/rheon-core/src/rcf.rs:127:28: replace == with != in RandomCutForestCfg::validate
+crates/rheon-core/src/rcf.rs:133:25: replace == with != in RandomCutForestCfg::validate
+crates/rheon-core/src/rcf.rs:139:27: replace < with > in RandomCutForestCfg::validate
+crates/rheon-core/src/rcf.rs:146:30: replace == with != in RandomCutForestCfg::validate
+crates/rheon-core/src/rcf.rs:171:25: replace && with || in RandomCutForestCfg::validate
+crates/rheon-core/src/rcf.rs:171:34: replace > with < in RandomCutForestCfg::validate
+crates/rheon-core/src/rcf.rs:197:5: replace draw_cut -> (usize, f64) with (0, 0.0)
+crates/rheon-core/src/rcf.rs:197:5: replace draw_cut -> (usize, f64) with (0, 1.0)
+crates/rheon-core/src/rcf.rs:197:5: replace draw_cut -> (usize, f64) with (0, -1.0)
+crates/rheon-core/src/rcf.rs:197:5: replace draw_cut -> (usize, f64) with (1, 0.0)
+crates/rheon-core/src/rcf.rs:197:5: replace draw_cut -> (usize, f64) with (1, 1.0)
+crates/rheon-core/src/rcf.rs:197:5: replace draw_cut -> (usize, f64) with (1, -1.0)
+crates/rheon-core/src/rcf.rs:202:15: replace += with -= in draw_cut
+crates/rheon-core/src/rcf.rs:202:15: replace += with *= in draw_cut
+crates/rheon-core/src/rcf.rs:202:22: replace - with + in draw_cut
+crates/rheon-core/src/rcf.rs:205:19: replace * with + in draw_cut
+crates/rheon-core/src/rcf.rs:205:19: replace * with / in draw_cut
+crates/rheon-core/src/rcf.rs:214:24: replace - with / in draw_cut
+crates/rheon-core/src/rcf.rs:215:17: replace > with == in draw_cut
+crates/rheon-core/src/rcf.rs:215:17: replace > with < in draw_cut
+crates/rheon-core/src/rcf.rs:217:17: replace += with -= in draw_cut
+crates/rheon-core/src/rcf.rs:217:17: replace += with *= in draw_cut
+crates/rheon-core/src/rcf.rs:220:33: replace && with || in draw_cut
+crates/rheon-core/src/rcf.rs:220:38: replace < with == in draw_cut
+crates/rheon-core/src/rcf.rs:220:38: replace < with > in draw_cut
+crates/rheon-core/src/rcf.rs:232:21: replace + with - in draw_cut
+crates/rheon-core/src/rcf.rs:232:21: replace + with * in draw_cut
+crates/rheon-core/src/rcf.rs:232:26: replace - with / in draw_cut
+crates/rheon-core/src/rcf.rs:233:10: replace < with > in draw_cut
+crates/rheon-core/src/rcf.rs:236:10: replace >= with < in draw_cut
+crates/rheon-core/src/rcf.rs:284:9: replace CutTree::box_slices -> (&[f64], &[f64]) with (Vec::leak(Vec::new()), Vec::leak(Vec::new()))
+crates/rheon-core/src/rcf.rs:284:9: replace CutTree::box_slices -> (&[f64], &[f64]) with (Vec::leak(Vec::new()), Vec::leak(vec![0.0]))
+crates/rheon-core/src/rcf.rs:284:9: replace CutTree::box_slices -> (&[f64], &[f64]) with (Vec::leak(Vec::new()), Vec::leak(vec![1.0]))
+crates/rheon-core/src/rcf.rs:284:9: replace CutTree::box_slices -> (&[f64], &[f64]) with (Vec::leak(Vec::new()), Vec::leak(vec![-1.0]))
+crates/rheon-core/src/rcf.rs:284:9: replace CutTree::box_slices -> (&[f64], &[f64]) with (Vec::leak(vec![0.0]), Vec::leak(Vec::new()))
+crates/rheon-core/src/rcf.rs:284:9: replace CutTree::box_slices -> (&[f64], &[f64]) with (Vec::leak(vec![0.0]), Vec::leak(vec![0.0]))
+crates/rheon-core/src/rcf.rs:284:9: replace CutTree::box_slices -> (&[f64], &[f64]) with (Vec::leak(vec![0.0]), Vec::leak(vec![1.0]))
+crates/rheon-core/src/rcf.rs:284:9: replace CutTree::box_slices -> (&[f64], &[f64]) with (Vec::leak(vec![0.0]), Vec::leak(vec![-1.0]))
+crates/rheon-core/src/rcf.rs:284:9: replace CutTree::box_slices -> (&[f64], &[f64]) with (Vec::leak(vec![1.0]), Vec::leak(Vec::new()))
+crates/rheon-core/src/rcf.rs:284:9: replace CutTree::box_slices -> (&[f64], &[f64]) with (Vec::leak(vec![1.0]), Vec::leak(vec![0.0]))
+crates/rheon-core/src/rcf.rs:284:9: replace CutTree::box_slices -> (&[f64], &[f64]) with (Vec::leak(vec![1.0]), Vec::leak(vec![1.0]))
+crates/rheon-core/src/rcf.rs:284:9: replace CutTree::box_slices -> (&[f64], &[f64]) with (Vec::leak(vec![1.0]), Vec::leak(vec![-1.0]))
+crates/rheon-core/src/rcf.rs:284:9: replace CutTree::box_slices -> (&[f64], &[f64]) with (Vec::leak(vec![-1.0]), Vec::leak(Vec::new()))
+crates/rheon-core/src/rcf.rs:284:9: replace CutTree::box_slices -> (&[f64], &[f64]) with (Vec::leak(vec![-1.0]), Vec::leak(vec![0.0]))
+crates/rheon-core/src/rcf.rs:284:9: replace CutTree::box_slices -> (&[f64], &[f64]) with (Vec::leak(vec![-1.0]), Vec::leak(vec![1.0]))
+crates/rheon-core/src/rcf.rs:284:9: replace CutTree::box_slices -> (&[f64], &[f64]) with (Vec::leak(vec![-1.0]), Vec::leak(vec![-1.0]))
+crates/rheon-core/src/rcf.rs:284:43: replace * with + in CutTree::box_slices
+crates/rheon-core/src/rcf.rs:284:43: replace * with / in CutTree::box_slices
+crates/rheon-core/src/rcf.rs:284:39: replace * with + in CutTree::box_slices
+crates/rheon-core/src/rcf.rs:284:39: replace * with / in CutTree::box_slices
+crates/rheon-core/src/rcf.rs:286:36: replace + with - in CutTree::box_slices
+crates/rheon-core/src/rcf.rs:286:36: replace + with * in CutTree::box_slices
+crates/rheon-core/src/rcf.rs:287:30: replace + with - in CutTree::box_slices
+crates/rheon-core/src/rcf.rs:287:30: replace + with * in CutTree::box_slices
+crates/rheon-core/src/rcf.rs:287:44: replace + with - in CutTree::box_slices
+crates/rheon-core/src/rcf.rs:287:44: replace + with * in CutTree::box_slices
+crates/rheon-core/src/rcf.rs:287:48: replace * with + in CutTree::box_slices
+crates/rheon-core/src/rcf.rs:287:48: replace * with / in CutTree::box_slices
+crates/rheon-core/src/rcf.rs:293:9: replace CutTree::node_bounds -> (&'a[f64], &'a[f64]) with (Vec::leak(Vec::new()), Vec::leak(Vec::new()))
+crates/rheon-core/src/rcf.rs:293:9: replace CutTree::node_bounds -> (&'a[f64], &'a[f64]) with (Vec::leak(Vec::new()), Vec::leak(vec![0.0]))
+crates/rheon-core/src/rcf.rs:293:9: replace CutTree::node_bounds -> (&'a[f64], &'a[f64]) with (Vec::leak(Vec::new()), Vec::leak(vec![1.0]))
+crates/rheon-core/src/rcf.rs:293:9: replace CutTree::node_bounds -> (&'a[f64], &'a[f64]) with (Vec::leak(Vec::new()), Vec::leak(vec![-1.0]))
+crates/rheon-core/src/rcf.rs:293:9: replace CutTree::node_bounds -> (&'a[f64], &'a[f64]) with (Vec::leak(vec![0.0]), Vec::leak(Vec::new()))
+crates/rheon-core/src/rcf.rs:293:9: replace CutTree::node_bounds -> (&'a[f64], &'a[f64]) with (Vec::leak(vec![0.0]), Vec::leak(vec![0.0]))
+crates/rheon-core/src/rcf.rs:293:9: replace CutTree::node_bounds -> (&'a[f64], &'a[f64]) with (Vec::leak(vec![0.0]), Vec::leak(vec![1.0]))
+crates/rheon-core/src/rcf.rs:293:9: replace CutTree::node_bounds -> (&'a[f64], &'a[f64]) with (Vec::leak(vec![0.0]), Vec::leak(vec![-1.0]))
+crates/rheon-core/src/rcf.rs:293:9: replace CutTree::node_bounds -> (&'a[f64], &'a[f64]) with (Vec::leak(vec![1.0]), Vec::leak(Vec::new()))
+crates/rheon-core/src/rcf.rs:293:9: replace CutTree::node_bounds -> (&'a[f64], &'a[f64]) with (Vec::leak(vec![1.0]), Vec::leak(vec![0.0]))
+crates/rheon-core/src/rcf.rs:293:9: replace CutTree::node_bounds -> (&'a[f64], &'a[f64]) with (Vec::leak(vec![1.0]), Vec::leak(vec![1.0]))
+crates/rheon-core/src/rcf.rs:293:9: replace CutTree::node_bounds -> (&'a[f64], &'a[f64]) with (Vec::leak(vec![1.0]), Vec::leak(vec![-1.0]))
+crates/rheon-core/src/rcf.rs:293:9: replace CutTree::node_bounds -> (&'a[f64], &'a[f64]) with (Vec::leak(vec![-1.0]), Vec::leak(Vec::new()))
+crates/rheon-core/src/rcf.rs:293:9: replace CutTree::node_bounds -> (&'a[f64], &'a[f64]) with (Vec::leak(vec![-1.0]), Vec::leak(vec![0.0]))
+crates/rheon-core/src/rcf.rs:293:9: replace CutTree::node_bounds -> (&'a[f64], &'a[f64]) with (Vec::leak(vec![-1.0]), Vec::leak(vec![1.0]))
+crates/rheon-core/src/rcf.rs:293:9: replace CutTree::node_bounds -> (&'a[f64], &'a[f64]) with (Vec::leak(vec![-1.0]), Vec::leak(vec![-1.0]))
+crates/rheon-core/src/rcf.rs:303:9: replace CutTree::alloc_node -> u32 with 0
+crates/rheon-core/src/rcf.rs:303:9: replace CutTree::alloc_node -> u32 with 1
+crates/rheon-core/src/rcf.rs:314:9: replace CutTree::alloc_box -> u32 with 0
+crates/rheon-core/src/rcf.rs:314:9: replace CutTree::alloc_box -> u32 with 1
+crates/rheon-core/src/rcf.rs:317:41: replace / with % in CutTree::alloc_box
+crates/rheon-core/src/rcf.rs:317:41: replace / with * in CutTree::alloc_box
+crates/rheon-core/src/rcf.rs:317:46: replace * with + in CutTree::alloc_box
+crates/rheon-core/src/rcf.rs:317:46: replace * with / in CutTree::alloc_box
+crates/rheon-core/src/rcf.rs:139:27: replace < with == in RandomCutForestCfg::validate
+crates/rheon-core/src/rcf.rs:171:34: replace > with == in RandomCutForestCfg::validate
+crates/rheon-core/src/rcf.rs:171:34: replace > with >= in RandomCutForestCfg::validate
+crates/rheon-core/src/rcf.rs:190:5: replace prev_f64 -> f64 with 1.0
+crates/rheon-core/src/rcf.rs:190:5: replace prev_f64 -> f64 with -1.0
+crates/rheon-core/src/rcf.rs:214:24: replace - with + in draw_cut
+crates/rheon-core/src/rcf.rs:232:26: replace - with + in draw_cut

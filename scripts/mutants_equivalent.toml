@@ -5021,3 +5021,21 @@ line_has = "if q > 1 {"
 columns = [10]
 why = """they part at `q = 1` alone, where `M̂` is `[1]`: it factorizes with \
 no jitter and keeps every digit, so the check passes either way"""
+
+# rcf (survivors batch Z2)
+
+[[equivalent]]
+file = "crates/rheon-core/src/rcf.rs"
+function = "draw_cut"
+mutation = "replace < with =="
+line_has = "if c < lo2 {"
+why = """`c = lo2 + (r − prev)` with `r ≥ prev` (the chosen dimension's own \
+sum, or the last's when `r` is at or past the total), so `c` is never below \
+`lo2`, and setting `c = lo2` where `c == lo2` changes nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/rcf.rs"
+function = "draw_cut"
+mutation = "replace < with <="
+line_has = "if c < lo2 {"
+why = """as above: the branch at `c == lo2` sets `c` to the value it has"""

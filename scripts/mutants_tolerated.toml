@@ -1330,3 +1330,23 @@ kind = "tie"
 why = """the two part only where a computed pivot equals the double `1e-12` \
 to the bit (never a first or second pivot, `1 - l²` being a multiple of \
 `2^-53`), a tie of a continuous statistic no input can be built to meet"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/rcf.rs"
+function = "draw_cut"
+mutation = "replace > with >="
+line_has = "if span > 0.0 {"
+kind = "tie"
+why = """the two part only where `r = total · u` rounds up to the total, one \
+draw in about 2^53, and a dimension without span comes after the last with \
+one: the fallback then picks it. No draw of a stream reaches this"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/rcf.rs"
+function = "draw_cut"
+mutation = "replace < with <="
+line_has = "if chosen.is_none() && r < acc {"
+kind = "tie"
+why = """the two part only where `r = total · u` equals a partial sum of the \
+spans to the bit, a tie of two continuous quantities no input can be built \
+to meet"""

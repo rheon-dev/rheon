@@ -1412,3 +1412,6 @@ mod tests {
         assert_eq!(given.cap_bytes(), 1 << 20);
     }
 }
+
+#[cfg(test)]
+mod z2_tests;
