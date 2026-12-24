@@ -5761,3 +5761,38 @@ mutation = "replace && with ||"
 line_has = "if !(dc[0].is_finite() && dc[1].is_finite()) {"
 why = """with one coefficient not finite its `y`, and so `q = y0² + y1²`, is not finite, \
 and `wald_of` returns None where `q` is not finite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dcc.rs"
+function = "Dcc::read_into"
+mutation = "replace && with ||"
+line_has = "&& self"
+why = """the null path then runs on rows it has nothing to add to: `null_z` is NaN for \
+every series unless a margin is at its bound and `y` is there, and `residuals` reads each \
+margin's own residual over those NaNs, as the plain path does; without margins it ignores \
+the flag"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dcc.rs"
+function = "Dcc::step_stage"
+mutation = "replace * with +"
+line_has = "id[a * p + b] = eye[a * 3 + b];"
+why = """`id` is read only for given parameters outside the set, which needs `p = 3`; either \
+`+` there leaves `id` singular, so `project_into` takes its Euclidean fallback, the \
+identity metric the line builds"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dcc.rs"
+function = "Dcc::step_stage"
+mutation = "replace * with /"
+line_has = "id[a * p + b] = eye[a * 3 + b];"
+why = """as above: with `a / p` or `a / 3`, both 0 for `a < 3`, `id` is singular and \
+`project_into` takes its identity fallback"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dcc.rs"
+function = "update_targets"
+mutation = "replace < with <="
+line_has = "let neg = |v: f64| if v < 0.0 { v } else { 0.0 };"
+why = """only `v = ±0` differs, giving a zero of the other sign: the product enters `N̄` \
+as `r (±0 − N̄)` added to `N̄`, which starts at +0.0, so both signs give the same bits"""
