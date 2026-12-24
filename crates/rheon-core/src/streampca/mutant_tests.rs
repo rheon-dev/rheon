@@ -65,7 +65,11 @@ fn a_state_of_exactly_the_cap_fits() {
         })
     };
     assert!(with(bytes).is_ok());
-    assert!(with(bytes - 1).unwrap_err().contains("past max_state_bytes"));
+    assert!(
+        with(bytes - 1)
+            .unwrap_err()
+            .contains("past max_state_bytes")
+    );
 }
 
 /// Before a row of weight there is no effective count of rows: Kish's `N` is
@@ -76,4 +80,36 @@ fn kishs_count_before_any_weight_is_zero() {
     assert_eq!(m.n_kish(), 0.0);
     m.step(&[1.0, 2.0, 3.0], &[], 1.0, 0.0);
     assert_eq!(m.n_kish(), 0.0);
+}
+
+/// Nothing is emitted below `min_weight`, and everything from the row where
+/// the weight reaches it: the row whose weight before it is exactly
+/// `min_weight` is emitted, the one before is not.
+#[test]
+fn the_row_at_min_weight_is_emitted() {
+    let base = StreamPcaCfg {
+        decay: Decay::Halflife(f64::INFINITY),
+        ..cfg(3, 1, PcaMethod::Svd)
+    };
+    let mut plain = StreamPca::new(base.clone()).unwrap();
+    let mut gated = StreamPca::new(StreamPcaCfg {
+        min_weight: 30.0,
+        ..base
+    })
+    .unwrap();
+    for i in 0..40 {
+        let t = f64::from(i);
+        let x = [
+            10.0 * (1.7 * t).sin(),
+            (2.9 * t).cos(),
+            0.1 * (0.37 * t).sin(),
+        ];
+        let p = plain.step(&x, &[], 1.0, 1.0);
+        let g = gated.step(&x, &[], 1.0, 1.0);
+        assert_eq!(g.n_eff, t);
+        if i >= 6 {
+            assert!(p.pred[0].is_finite(), "row {i}");
+        }
+        assert_eq!(g.pred[0].is_finite(), t >= 30.0, "row {i}");
+    }
 }
