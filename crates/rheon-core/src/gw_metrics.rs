@@ -10,7 +10,8 @@
 //! taken about the scores' mean. About zero, `V` holds `n (L + 1) z̄ z̄'` of the
 //! mean itself, so the statistic stops near `n / (L + 1)` however far from equal
 //! the two forecasts are, below the test's critical value on a short sample
-//! (PLAN 908, INF-01).
+//! (PLAN 908, INF-01). At `lags == 0` they stay about zero, and are taken about
+//! the mean only to withhold the statistic where nothing is left of them.
 //!
 //! Pure `f64`, zero `unsafe`, zero `libm::` calls (`f64::sqrt` and `f64::powi`
 //! only), and zero per-row heap allocations once a group's state is initialized.
@@ -192,6 +193,15 @@ impl GwWork {
             floor,
             bartlett,
             lam_pows,
+        })
+    }
+
+    /// `z̄' Ω⁻¹ z̄` of the mean score and `Ω` held here, `None` where a pivot is
+    /// not above its floor.
+    fn quad_form(&mut self) -> Option<f64> {
+        let floor = &self.floor;
+        quad_form_over(&self.om, &self.zbar, &mut self.chol, &mut self.y, |i| {
+            floor[i]
         })
     }
 }
@@ -422,7 +432,11 @@ impl GwState {
     fn centre(&self, work: &mut GwWork) {
         let q = self.q;
         let (n, l) = (self.count as f64, self.lags as f64);
-        work.ends[..q].copy_from_slice(&self.heads);
+        if self.lags == 0 {
+            work.ends[..q].fill(0.0);
+        } else {
+            work.ends[..q].copy_from_slice(&self.heads);
+        }
         for age in 1..=self.zring_len {
             let slot = (self.zring_head + self.zring_len - age) % self.lags;
             let by = end_weight(age, self.lags);
@@ -447,12 +461,15 @@ impl GwState {
     }
 
     /// [`Self::stat_with`] over a whole unweighted sample: at `lags > 0` its
-    /// variance is taken about the mean score.
+    /// variance is taken about the mean score, and at `lags == 0`, where it is
+    /// taken about zero, `None` is returned where the one about the mean is 0
+    /// to rounding. A differential that never moves has no variance to judge
+    /// its mean by, and read about zero it gave `n`, whatever its size.
     pub fn sample_stat_with(&self, min_samples: usize, work: &mut GwWork) -> Option<f64> {
-        self.wald(min_samples, work, self.lags > 0 && self.lam == 1.0)
+        self.wald(min_samples, work, self.lam == 1.0)
     }
 
-    fn wald(&self, min_samples: usize, work: &mut GwWork, centred: bool) -> Option<f64> {
+    fn wald(&self, min_samples: usize, work: &mut GwWork, sample: bool) -> Option<f64> {
         if self.w <= 0.0 || self.q_sum <= 0.0 || self.q4_sum <= 0.0 {
             return None;
         }
@@ -490,19 +507,16 @@ impl GwState {
             }
         }
 
-        if centred {
+        if sample && self.lags > 0 {
             self.centre(work);
         } else {
             work.floor.fill(0.0);
         }
-        let floor = &work.floor;
-        let qf = quad_form_over(
-            &work.om[..qq],
-            &work.zbar[..q],
-            &mut work.chol[..qq],
-            &mut work.y[..q],
-            |i| floor[i],
-        )?;
+        let qf = work.quad_form()?;
+        if sample && self.lags == 0 {
+            self.centre(work);
+            work.quad_form()?;
+        }
         let val = n_kish * qf;
         if val.is_finite() && val >= 0.0 {
             Some(val)
@@ -1009,18 +1023,35 @@ mod tests {
 
     /// A differential that never moves has no variance to test against: the
     /// centred sums are rounding alone, and the statistic is withheld rather
-    /// than read from them. One that moves by a hundred-thousandth of itself is read.
+    /// than read from them, or, at `lags == 0`, from the sums about zero, which
+    /// gave the count of rows. One that moves by a hundred-thousandth of
+    /// itself is read, at `lags == 0` as the form about zero; so is one that
+    /// never moves on the rows of a decayed stream, which keep that form.
     #[test]
-    fn a_constant_differential_has_no_centred_statistic() {
-        let run = |move_: f64| {
-            let mut rng = 5u64;
-            let mut runner = GwRunner::new(0, 4, 0, 2, 1.0).unwrap();
-            for _ in 0..400 {
-                runner.step_group(0, 0.1 + move_ * lcg(&mut rng), &[]);
+    fn a_constant_differential_has_no_statistic() {
+        for (lags, instruments) in [(0, 0), (0, 1), (4, 0), (4, 1)] {
+            let run = |move_: f64| {
+                let mut rng = 5u64;
+                let mut runner = GwRunner::new(0, lags, instruments, 2, 1.0).unwrap();
+                let mut row = None;
+                for _ in 0..400 {
+                    let d = 0.1 + move_ * lcg(&mut rng);
+                    row = runner.step_and_stat(0, d, &[], 5);
+                }
+                (runner.summary(5)[0].2, row)
+            };
+            let what = format!("lags {lags}, instruments {instruments}");
+            assert_eq!(run(0.0).0, None, "{what}");
+            let (sample, row) = run(1e-6);
+            if lags == 0 {
+                assert_eq!(sample.map(f64::to_bits), row.map(f64::to_bits), "{what}");
+                assert!((sample.unwrap() - 399.0).abs() < 2.0, "{what}: {sample:?}");
+            } else {
+                assert!(sample.unwrap() > 1e6, "{what}: {sample:?}");
             }
-            runner.summary(5)[0].2
-        };
-        assert_eq!(run(0.0), None);
-        assert!(run(1e-6).unwrap() > 1e6);
+        }
+        let mut row = GwRunner::new(0, 0, 0, 1, 1.0).unwrap();
+        let last = (0..50).map(|_| row.step_and_stat(0, 0.1, &[], 5)).last();
+        assert!((last.unwrap().unwrap() - 50.0).abs() < 1e-9);
     }
 }

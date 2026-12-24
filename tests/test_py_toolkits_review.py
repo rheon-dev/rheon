@@ -475,16 +475,49 @@ def test_giacomini_white_rejects_a_large_gap_on_a_short_sample(n, h):
     assert (null["p_value"] < 0.05).mean() <= 0.08
 
 
-@pytest.mark.extended(reason="a size simulation of 60,000 streams")
-@pytest.mark.parametrize("h", [1, 2, 5, 12, 20])
+@pytest.mark.parametrize("instrument_lags", [0, 1])
+@pytest.mark.parametrize("lags", [0, 2])
+def test_giacomini_white_has_no_evidence_in_a_differential_that_never_varies(lags, instrument_lags):
+    """The second spec's loss is above the first's by the same 0.1 on every
+    row: 0/0 at every ``lags``. At ``lags=0`` the variance about zero is the
+    differential's own square, which gave ``gw = 300`` over 300 rows, a
+    p-value of 3e-67. A differential that moves by a hundred-thousandth of
+    itself is read."""
+    rng = np.random.default_rng(90803)
+    n = 300
+    for moves, read in ((0.0, False), (1e-6, True)):
+        a = np.full(n, 0.5)
+        df = _two_spec_df(a, a + 0.1 + moves * rng.standard_normal(n))
+        got = rp.eval.giacomini_white(
+            df, a="a", b="b", loss=lambda e: e, lags=lags, instrument_lags=instrument_lags
+        )
+        assert got["n"][0] == n - instrument_lags
+        assert (got["gw"][0] is not None, got["p_value"][0] is not None) == (read, read)
+
+
+#: The largest share of true nulls rejected at 5%, over the rows and lags of
+#: the test below, by horizon: a differential itself a sum over ``h`` rows, and
+#: squared losses. Of 10,000 streams a cell: a standard error of 0.003 at most.
+_GW_NULL_RATES = {
+    1: {"widest": 0.0532, "squared": 0.0471},
+    2: {"widest": 0.0728, "squared": 0.0423},
+    5: {"widest": 0.0948, "squared": 0.0387},
+    12: {"widest": 0.1066, "squared": 0.0343},
+    20: {"widest": 0.1005, "squared": 0.0324},
+}
+
+
+@pytest.mark.extended(reason="a size simulation of 75,000 streams")
+@pytest.mark.parametrize("h", sorted(_GW_NULL_RATES))
 def test_giacomini_white_holds_its_size_at_every_horizon_and_lag(h):
     """A true null at 5%, over the widest overlap ``h``-row errors have (the
     differential itself a sum over ``h`` rows) and over squared losses, at the
     least lags the horizon allows, the default and three horizons, wherever
-    the sample is long enough to be read. The variance about zero against
-    ``χ²`` rejected up to 13% of these, at ``lags = h - 1``."""
+    the sample is long enough to be read: at most the rate measured there and
+    three standard errors of this simulation's own. The variance about zero
+    against ``χ²`` rejected up to 13% of these, at ``lags = h - 1``."""
     rng = np.random.default_rng(90802 + h)
-    streams = 1000
+    streams = 2500
     for n in (100, 250, 500):
         frames = {
             "widest": (_ma_overlap_frame(rng, streams, n, h), lambda e: e),
@@ -499,8 +532,9 @@ def test_giacomini_white_holds_its_size_at_every_horizon_and_lag(h):
                     assert res["p_value"].null_count() == streams
                     continue
                 rej = float((res["p_value"] < 0.05).mean())
-                assert rej <= 0.125, (what, n, h, lags, rej)
-                assert what == "widest" or rej <= 0.07, (what, n, h, lags, rej)
+                rate = _GW_NULL_RATES[h][what]
+                most = rate + 3 * math.sqrt(rate * (1 - rate) / streams)
+                assert rej <= most, (what, n, h, lags, rej, most)
 
 
 @pytest.mark.parametrize("q", [1, 2, 3])

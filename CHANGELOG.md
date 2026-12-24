@@ -1594,13 +1594,21 @@ functions or window operators, outside the `Moves:` grammar.
 
   Where the loss differential itself overlaps as widely as `h` rows allow, a
   true null at the default lags is rejected on 6% to 11% of streams; it was
-  0% to 9%. Two specs whose loss differential never varies now give a null
-  where `lags > 0`. `lags=0`, the default at `horizon=1`, does not move, to
+  0% to 9%. More instruments make it more conservative: under squared losses
+  (250 rows at `horizon=12`, 500 at `horizon=20`) a true null at 5% is
+  rejected on 1.1% to 1.5% of streams at `instrument_lags=2` and 0.5% to
+  0.7% at 3, where the constant alone gives 3.8% to 3.9% and
+  `diebold_mariano` 5.5% to 6.1%. The correction for overlap is this
+  library's own and is in no paper. Two specs whose loss differential never
+  varies now give a null at every `lags`: 0/0 is no evidence, and at `lags=0`
+  it gave `gw = 300` over 300 rows, a p-value of 3e-67. The test is the
+  variance about the mean being 0 to rounding (the pivot rule `lags > 0`
+  uses). Otherwise `lags=0`, the default at `horizon=1`, does not move, to
   the bit, and neither does `gw_<target>` under `half_life`, which keeps the
   products about zero and their ceiling. The state a group and target takes
   grows by `8 q` bytes where `lags > 0`. Helpers move:
-  `rp.eval.giacomini_white` (`gw`, `p_value`) at `lags > 0` without
-  `half_life`.
+  `rp.eval.giacomini_white` (`gw`, `p_value`) without `half_life`, at
+  `lags > 0` and where the differential never varies.
 
 - **`tobit` reads a row far from its fit to full precision** (PLAN 884). A
   censored row enters the fit by its log-likelihood's curvature, which tends

@@ -1319,7 +1319,10 @@ def giacomini_white(
     .. rubric:: Returns
 
     Without ``half_life``, a ``DataFrame`` with columns
-    ``[*group, "target", "n", "df", "gw", "p_value"]``. With ``half_life``,
+    ``[*group, "target", "n", "df", "gw", "p_value"]``. ``gw`` and ``p_value``
+    are null on too few rows (see ``min_samples``), and where the loss
+    differential never varies, at any ``lags``: its variance about its mean is
+    0 to rounding, which is no evidence for or against. With ``half_life``,
     ``df`` (or a streaming ``LazyFrame``) with an added output column ``name``
     holding ``gw_<target>`` per target.
 
@@ -1387,7 +1390,18 @@ def giacomini_white(
     less, as squared losses do, the test leans conservative. Over 2,000 streams
     a case (100 to 1,000 rows, ``horizon`` 5 to 20, the default ``lags``), a
     true null at 5% was rejected on 2% to 4% of streams under squared losses,
-    and on 6% to 11% where the differential is itself such a sum.
+    and on 6% to 11% where the differential is itself such a sum. The
+    correction for overlap is this library's own and is in no paper; Sun's
+    approximation is for the limit without it.
+
+    More instruments make the test more conservative under squared losses. At
+    the default ``lags``, over 2,000 streams each of 250 rows at
+    ``horizon=12`` and 500 rows at ``horizon=20``, a true null at 5% was
+    rejected on 3.8% to 3.9% of streams with the constant alone
+    (``instrument_lags=0``), 2.8% to 3.4% at the default 1, 1.1% to 1.5% at 2
+    and 0.5% to 0.7% at 3. On the same streams
+    :func:`~rheon.polars.eval.diebold_mariano` rejected 5.5% to 6.1%. To test
+    equal average loss alone, use it.
 
     Under a target summed over the next ``h`` rows, ``d_{t-1}`` shares
     ``h - 1`` shocks with ``d_t``; starting lagged instruments at lag 1
