@@ -1389,3 +1389,13 @@ line_has = "inv_mills_neg(-u_a).2"
 kind = "rounding"
 why = """`(b0, cf)` is odd in `z` to the bit, so the product `b0·cf` is the same for `u_a` \
 as for `−u_a` up to 1e8; past it the loop at `−z` gives the early return's 1 to 1 ulp"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "Ordinal::step_fit"
+mutation = "replace < with <="
+line_has = "if w.d[j] < 0.0 && floor.is_finite() && w.cand[j].exp() < floor {"
+columns = [77]
+kind = "tie"
+why = """at `e^cand == floor` to the bit, `max(cand, ln floor)` is `cand` or its \
+neighbour: the two part by one ulp of a gap's logarithm"""

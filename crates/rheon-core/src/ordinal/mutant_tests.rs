@@ -1504,3 +1504,45 @@ fn a_closing_gaps_floor_reads_the_mean_rows_index() {
     let after = m.params[1].exp();
     assert!(after < gap && after > 0.1 * gap, "{after:e}");
 }
+
+/// Four classes, thresholds 1000, 3000 and 3000 + `gap`, one slope of 0 (the
+/// row's index is its offset) and `mean_offset` for `η̄`, after one row of
+/// class `c` against a `G` of `g_gap` on that gap: the gap's logarithm.
+fn narrow_gap_after_a_row(gap: f64, mean_offset: f64, o: f64, c: usize, g_gap: f64) -> f64 {
+    let mut m = Ordinal::new(OrdinalCfg {
+        n_features: 1,
+        n_classes: 4,
+        offset: true,
+        ..OrdinalCfg::default()
+    })
+    .unwrap();
+    m.params = vec![1000.0, 2000.0_f64.ln(), gap.ln(), 0.0];
+    m.mean = vec![0.0, mean_offset];
+    m.spread = vec![1.0];
+    m.gram = vec![100.0, 0.0, 100.0, 0.0, 0.0, g_gap, 0.0, 0.0, 0.0, 100.0];
+    // A weight unit of 0 leaves no prior: the row against `G` alone.
+    m.prior_grad(0.0, true);
+    m.step_fit(&[0.0], o, c, 1.0, 0.0, 1.0);
+    m.params[2]
+}
+
+/// The floor under a closing gap is 64 units of the rounding of
+/// `1 + |θ_{j−1}| + |η̄|`, and only a gap the row closes is held to it: one
+/// it opens, or does not move, stays where it is under the floor.
+#[test]
+fn a_gap_is_held_to_its_floor_only_as_it_closes() {
+    let floor = |eta_bar: f64| 64.0 * f64::EPSILON * (1.0 + 3000.0 + eta_bar);
+    // The top class closes the gap under it: from just above the floor it
+    // would go to `gap/e`, and stops at the floor.
+    let after = narrow_gap_after_a_row(1.5 * floor(500.0), 500.0, 3001.0, 3, 100.0).exp();
+    near(after, floor(500.0), 1e-5 * floor(500.0), "closing");
+    // The gap's own class opens it, by less than the floor is above it.
+    let big = 1e12;
+    let gap = 1e-3;
+    assert!(floor(big) > 10.0 * gap);
+    let opened = narrow_gap_after_a_row(gap, big, 3000.0, 2, 1e12).exp();
+    assert!(opened > gap && opened < 2.0 * gap, "opening: {opened:e}");
+    // Class 0's row does not reach the gap.
+    let unmoved = narrow_gap_after_a_row(gap, big, 999.0, 0, 100.0);
+    assert_eq!(unmoved.to_bits(), gap.ln().to_bits(), "unmoved");
+}
