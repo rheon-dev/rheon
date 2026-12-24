@@ -5898,3 +5898,10 @@ function = "<impl OnlineModel for Krls>::step_row_into"
 mutation = "replace > with >="
 line_has = "&& weight > 0.0"
 why = """a row of weight under the smallest normal returned above, so `weight` is above 0 wherever the line runs"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/ald.rs"
+function = "givens_rank1_update"
+mutation = "replace > with >="
+line_has = "if !(rho > 0.0 && rho.is_finite()) {"
+why = """`rho` is `hypot(lii, vi)`, at least `|vi|`, and the loop has passed over `vi == 0`: `rho` is never 0 here"""
