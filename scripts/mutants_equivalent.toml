@@ -5249,3 +5249,22 @@ mutation = "replace > with >="
 line_has = "if w > 0.0 && keeps {"
 why = """a sum that keeps a digit is above 0 (`window_q`), so at `w = 0` the \
 branch gives `w·(w/q) = 0`, which the branches below give too"""
+
+# Batch AQ: leaf_linear and hst.
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "PerceptronLeaf::std_of"
+mutation = "replace && with ||"
+line_has = "if w_sum > 1.0 && s > 0.0 {"
+why = """the check on `v` inside refuses every case the guard does: with \
+`w_sum <= 1` the quotient of `s >= 0` (a restored leaf is refused below 0) by \
+`w_sum - 1 <= 0` is negative, an infinity or NaN, and with `s = 0` it is 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "PerceptronLeaf::std_of"
+mutation = "replace > with >="
+line_has = "if w_sum > 1.0 && s > 0.0 {"
+why = """both comparisons: at `w_sum = 1` the quotient is an infinity or NaN, \
+which the check on `v` refuses, and at `s = 0` it is 0 or NaN, refused too"""
