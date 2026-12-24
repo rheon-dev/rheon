@@ -948,3 +948,25 @@ fn each_class_accumulator_holds_the_models_ridge() {
         close(*a, *b, 1e-12);
     }
 }
+
+/// A window whose labelled weight is under `1e-12` of the history's reads as
+/// empty; one above it is counted.
+#[test]
+fn a_window_under_the_empty_fraction_counts_nothing() {
+    for covariance in [Covariance::Full, Covariance::Diagonal] {
+        // Three rows in the window against eight of weight 100: shares of
+        // about 4e-15 and 4e-11 of the whole.
+        for (small, want) in [(1e-12, 0.0), (1e-8, 3.0)] {
+            let mut m = windowed(covariance, 1e12, 3.0);
+            for t in 0..8 {
+                m.step(&[0.1, 0.2], &[Some(f64::from(t % 2))], 1.0, 100.0);
+            }
+            for t in 0..6 {
+                m.step(&[0.3, 0.1], &[Some(f64::from(t % 2))], 1.0, small);
+            }
+            let mut kish = Vec::new();
+            m.target_kish_into(&mut kish);
+            assert_eq!(kish[0], want, "{covariance:?} {small}");
+        }
+    }
+}
