@@ -99,3 +99,40 @@ crates/rheon-core/src/multinomial/start.rs:355:30: replace += with -= in Multino
 crates/rheon-core/src/multinomial/start.rs:355:30: replace += with *= in Multinomial::firth_freeze
 crates/rheon-core/src/multinomial/start.rs:355:36: replace * with / in Multinomial::firth_freeze
 crates/rheon-core/src/multinomial/start.rs:363:28: replace - with + in Multinomial::firth_freeze
+
+## start-1of2: crates/rheon-core/src/multinomial/start.rs shard 1/2: 64 mutants, 18 caught by the first pass, 0 unviable, 24 missed, 11 timeouts, 74 min
+crates/rheon-core/src/multinomial/start.rs:311:13: delete field weight from struct Prior expression in Multinomial::firth_freeze
+crates/rheon-core/src/multinomial/start.rs:369:16: delete ! in Multinomial::firth_freeze
+crates/rheon-core/src/multinomial/start.rs:385:23: replace <= with > in Multinomial::firth_freeze
+crates/rheon-core/src/multinomial/start.rs:388:48: replace + with - in Multinomial::firth_freeze
+crates/rheon-core/src/multinomial/start.rs:390:51: replace == with != in Multinomial::firth_freeze
+crates/rheon-core/src/multinomial/start.rs:400:45: replace - with + in Multinomial::firth_freeze
+crates/rheon-core/src/multinomial/start.rs:412:73: replace * with / in Multinomial::firth_freeze
+crates/rheon-core/src/multinomial/start.rs:416:20: delete ! in Multinomial::firth_freeze
+crates/rheon-core/src/multinomial/start.rs:420:20: delete ! in Multinomial::firth_freeze
+crates/rheon-core/src/multinomial/start.rs:423:33: replace * with / in Multinomial::firth_freeze
+crates/rheon-core/src/multinomial/start.rs:425:36: replace * with / in Multinomial::firth_freeze
+crates/rheon-core/src/multinomial/start.rs:426:43: replace * with + in Multinomial::firth_freeze
+crates/rheon-core/src/multinomial/start.rs:426:43: replace * with / in Multinomial::firth_freeze
+crates/rheon-core/src/multinomial/start.rs:426:52: replace + with * in Multinomial::firth_freeze
+crates/rheon-core/src/multinomial/start.rs:427:30: replace += with -= in Multinomial::firth_freeze
+crates/rheon-core/src/multinomial/start.rs:444:40: replace += with -= in Multinomial::firth_freeze
+crates/rheon-core/src/multinomial/start.rs:444:40: replace += with *= in Multinomial::firth_freeze
+crates/rheon-core/src/multinomial/start.rs:444:35: replace + with - in Multinomial::firth_freeze
+crates/rheon-core/src/multinomial/start.rs:444:30: replace * with + in Multinomial::firth_freeze
+crates/rheon-core/src/multinomial/start.rs:444:30: replace * with / in Multinomial::firth_freeze
+crates/rheon-core/src/multinomial/start.rs:444:48: replace * with + in Multinomial::firth_freeze
+crates/rheon-core/src/multinomial/start.rs:444:48: replace * with / in Multinomial::firth_freeze
+crates/rheon-core/src/multinomial/start.rs:444:63: replace * with / in Multinomial::firth_freeze
+crates/rheon-core/src/multinomial/start.rs:448:16: delete ! in Multinomial::firth_freeze
+TIMEOUT crates/rheon-core/src/multinomial/start.rs:399:26: replace < with <= in Multinomial::firth_freeze
+TIMEOUT crates/rheon-core/src/multinomial/start.rs:406:24: replace += with *= in Multinomial::firth_freeze
+TIMEOUT crates/rheon-core/src/multinomial/start.rs:427:36: replace * with / in Multinomial::firth_freeze
+TIMEOUT crates/rheon-core/src/multinomial/start.rs:434:16: delete ! in Multinomial::firth_freeze
+TIMEOUT crates/rheon-core/src/multinomial/start.rs:437:48: replace * with + in Multinomial::firth_freeze
+TIMEOUT crates/rheon-core/src/multinomial/start.rs:437:48: replace * with / in Multinomial::firth_freeze
+TIMEOUT crates/rheon-core/src/multinomial/start.rs:438:16: delete ! in Multinomial::firth_freeze
+TIMEOUT crates/rheon-core/src/multinomial/start.rs:441:28: replace * with + in Multinomial::firth_freeze
+TIMEOUT crates/rheon-core/src/multinomial/start.rs:441:28: replace * with / in Multinomial::firth_freeze
+TIMEOUT crates/rheon-core/src/multinomial/start.rs:441:35: replace / with % in Multinomial::firth_freeze
+TIMEOUT crates/rheon-core/src/multinomial/start.rs:441:35: replace / with * in Multinomial::firth_freeze
