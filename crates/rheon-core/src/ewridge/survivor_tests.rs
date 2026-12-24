@@ -1,0 +1,431 @@
+//! Behaviour at the edges of `ewridge`'s prior and late-row paths: what a
+//! disarmed per-row prior reaches, which targets may share one prior system,
+//! what a row learned late adds to a window, and which saved states load.
+
+use super::*;
+use crate::{OnlineModel, Stamp};
+
+/// A prior config: `K = 3` coefficients (an intercept and two features).
+fn cfg(n_targets: usize) -> EwRidgeCfg {
+    EwRidgeCfg {
+        n_features: 2,
+        n_targets,
+        fit_intercept: true,
+        decay: Decay::Halflife(f64::INFINITY),
+        ridge: vec![0.25],
+        feature_sets: vec![],
+        standardize: false,
+        ridge_scale: false,
+        coef_prior: None,
+        session_shrink: None,
+        long_half_life: None,
+        min_weight: 0.0,
+        solve_every: 0.0,
+        max_rows_between_solves: 1,
+        solve_share: None,
+        gram_block_rows: 0,
+        target_gaps: TargetGaps::OwnRows,
+        window: None,
+        window_every: None,
+        max_rows_between_snapshots: None,
+        constraints: None,
+        evidence: None,
+        constraint: None,
+        prior_weight: Some(5.0),
+        prior_include_intercept: true,
+    }
+}
+
+fn lcg(s: &mut u64) -> f64 {
+    *s = s
+        .wrapping_mul(6_364_136_223_846_793_005)
+        .wrapping_add(1_442_695_040_888_963_407);
+    ((*s >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+}
+
+fn bytes(m: &EwRidge) -> Vec<u8> {
+    rmp_serde::to_vec_named(&m.state()).unwrap()
+}
+
+/// Armed per-row priors reach the one row they were armed for, and none once
+/// disarmed: by `clear_step_priors`, by arming with neither slice, by a row
+/// the model refuses, or by a row of weight 0. After any of them the next row
+/// reads no cold-start prior (no prediction) and commits no prior.
+#[test]
+fn disarmed_per_row_priors_reach_no_later_row() {
+    let bp = [2.0, 0.5, -1.0];
+    let x = [1.0, 2.0];
+    type Disarm = (&'static str, fn(&mut EwRidge));
+    let ways: [Disarm; 4] = [
+        ("cleared", |m| m.clear_step_priors()),
+        ("armed with nothing", |m| m.set_step_priors_flat(None, None)),
+        ("spent on a refused row", |m| {
+            m.step(&[f64::NAN, 0.0], &[Some(1.0)], 1.0, 1.0);
+        }),
+        ("spent on a weightless row", |m| {
+            m.step(&[1.0, 2.0], &[Some(1.0)], 1.0, 0.0);
+        }),
+    ];
+    for (how, disarm) in ways {
+        let mut m = EwRidge::new(cfg(1)).unwrap();
+        m.set_step_priors_flat(Some(&bp), Some(&bp));
+        disarm(&mut m);
+        assert!(m.dynamic_prior().is_none(), "{how}");
+        let step = m.step(&x, &[Some(1.0)], 1.0, 1.0);
+        assert!(step.pred[0].is_nan(), "{how}: {}", step.pred[0]);
+        assert!(m.dynamic_prior().is_none(), "{how}");
+    }
+    // Armed and left alone, the row does read them.
+    let mut m = EwRidge::new(cfg(1)).unwrap();
+    m.set_step_priors_flat(Some(&bp), Some(&bp));
+    let step = m.step(&x, &[Some(1.0)], 1.0, 1.0);
+    assert!((step.pred[0] - (2.0 + 0.5 - 2.0)).abs() < 1e-12);
+    assert!(m.dynamic_prior().is_some());
+}
+
+/// A late row's age on a refused row does not reach the next one.
+#[test]
+fn a_late_rows_age_dies_with_a_refused_row() {
+    let c = cfg(1);
+    let (mut held, mut plain) = (EwRidge::new(c.clone()).unwrap(), EwRidge::new(c).unwrap());
+    for m in [&mut held, &mut plain] {
+        m.step(&[0.5, -0.5], &[Some(1.0)], 1.0, 3.0);
+    }
+    held.hold_row_age(0.5, 1.0);
+    for m in [&mut held, &mut plain] {
+        m.step(&[f64::NAN, 0.0], &[Some(1.0)], 1.0, 3.0);
+        m.step(&[1.0, 0.25], &[Some(2.0)], 1.0, 7.0);
+    }
+    assert_eq!(bytes(&held), bytes(&plain));
+}
+
+/// An age is the decay a late row has taken, above 0 and under 1. One outside
+/// that range is a row in its place, on a model that reads the rows' mean
+/// weight either way (`prior_weight` or `ridge_scale`).
+#[test]
+fn an_age_outside_zero_to_one_is_a_row_in_its_place() {
+    let mut scaled = cfg(1);
+    scaled.prior_weight = None;
+    scaled.ridge_scale = true;
+    for c in [cfg(1), scaled] {
+        for bad in [0.0, -0.5, 1.5, 2.0, f64::INFINITY, f64::NAN] {
+            let (mut held, mut plain) = (
+                EwRidge::new(c.clone()).unwrap(),
+                EwRidge::new(c.clone()).unwrap(),
+            );
+            for (i, w) in [3.0, 5.0, 0.25].into_iter().enumerate() {
+                let x = [i as f64, 1.0 - 0.5 * i as f64];
+                held.hold_row_age(bad, 1.0);
+                held.step(&x, &[Some(1.0 + i as f64)], 1.0, w);
+                plain.step(&x, &[Some(1.0 + i as f64)], 1.0, w);
+                assert_eq!(
+                    bytes(&held),
+                    bytes(&plain),
+                    "ridge_scale {}, age {bad}, row {i}",
+                    c.ridge_scale
+                );
+            }
+        }
+    }
+}
+
+/// Under the output-only floor, a model that judges each row by its own
+/// leverage (the identification rule) or starts from a prior has a floor of
+/// its own of 0: `min_weight` withholds the output alone, and the residual
+/// variance and every coefficient are the ones the model with no `min_weight`
+/// keeps, from the first row.
+#[test]
+fn a_prior_or_the_identification_rule_needs_no_weight_of_its_own() {
+    for identify in [true, false] {
+        let c = |min_weight: f64| {
+            let mut c = cfg(1);
+            c.decay = Decay::Halflife(30.0);
+            c.ridge = vec![1e-6];
+            c.min_weight = min_weight;
+            c.solve_every = 1e9;
+            c.max_rows_between_solves = u32::MAX;
+            if identify {
+                c.prior_weight = None;
+            }
+            c
+        };
+        let build = |min_weight: f64| {
+            let mut m = EwRidge::new(c(min_weight)).unwrap();
+            if identify {
+                m.set_identify_limit(Some(std::f64::consts::SQRT_2));
+            } else {
+                m.set_dynamic_prior(Some(vec![vec![0.2, 0.6, -0.1]]))
+                    .unwrap();
+            }
+            m.set_target_min_weight(vec![min_weight]).unwrap();
+            m.set_min_weight_output_only(true);
+            m
+        };
+        let (mut gated, mut free) = (build(10.0), build(0.0));
+        let mut s = 7;
+        for i in 0..40 {
+            let x = [2.0 * lcg(&mut s) - 1.0, 2.0 * lcg(&mut s) - 1.0];
+            let y = [Some(1.0 + x[0] - 0.5 * x[1] + lcg(&mut s))];
+            let (a, b) = (gated.step(&x, &y, 1.0, 1.0), free.step(&x, &y, 1.0, 1.0));
+            if a.pred[0].is_finite() {
+                assert_eq!(
+                    a.pred[0].to_bits(),
+                    b.pred[0].to_bits(),
+                    "identify {identify}, row {i}"
+                );
+            }
+            assert_eq!(
+                gated.sig2[0].to_bits(),
+                free.sig2[0].to_bits(),
+                "identify {identify}, row {i}: residual variance"
+            );
+            assert_eq!(gated.beta, free.beta, "identify {identify}, row {i}");
+        }
+        assert!(free.beta.is_some());
+    }
+}
+
+/// One row: the features, the targets and the weight.
+type Row = ([f64; 2], [Option<f64>; 2], f64);
+
+/// Under `pairwise` gaps, targets on rows of their own that total the same
+/// weight but differ in mean features, mean weight or total weight: target
+/// `j` present when `i % every[j] == 0` at weight `w[j]`, its `x` shifted.
+fn gapped_rows(n: usize, every: [usize; 2], w: [f64; 2]) -> Vec<Row> {
+    let mut s = 3;
+    (0..n)
+        .map(|i| {
+            let j = usize::from(i % every[0] != 0 && i % every[1] == 0);
+            let there = i % every[j] == 0;
+            let shift = if j == 0 { 0.0 } else { 2.0 };
+            let x = [shift + lcg(&mut s), 2.0 * lcg(&mut s) - shift];
+            let y = 0.5 + 1.5 * x[0] - 0.75 * x[1] + lcg(&mut s);
+            let mut ys = [None, None];
+            if there {
+                ys[j] = Some(y);
+            }
+            (x, ys, w[j])
+        })
+        .collect()
+}
+
+fn pairwise_model(c: &EwRidgeCfg, priors: &[Vec<f64>]) -> EwRidge {
+    let mut m = EwRidge::new(c.clone()).unwrap();
+    m.set_dynamic_prior(Some(priors.to_vec())).unwrap();
+    m
+}
+
+/// Each target's fit is its own, whatever else shares the model: under
+/// `pairwise` gaps the Gram holds every row for every target, and two targets
+/// share one prior system only where nothing in it differs (their weight,
+/// their mean weight, and, beside an intercept, the features' mean over each
+/// one's rows). Every case is held to a model of that target alone, fed every
+/// row.
+#[test]
+fn each_targets_prior_fit_is_its_own() {
+    let priors = [vec![0.2, 0.6, -0.1], vec![-0.4, 0.1, 0.9]];
+    // (every, weights): equal total weight but different feature means;
+    // different total weight; equal total weight but different mean weight.
+    let cases = [
+        ([2, 1], [1.0, 1.0]),
+        ([1, 3], [1.0, 1.0]),
+        ([3, 1], [2.0, 1.0]),
+    ];
+    for (every, w) in cases {
+        for fit_intercept in [true, false] {
+            let mut c = cfg(2);
+            c.fit_intercept = fit_intercept;
+            c.target_gaps = TargetGaps::Pairwise;
+            let mut c1 = c.clone();
+            c1.n_targets = 1;
+            let k = c.k_total();
+            let ps: Vec<Vec<f64>> = priors.iter().map(|p| p[..k].to_vec()).collect();
+            let mut both = pairwise_model(&c, &ps);
+            let mut alone = [pairwise_model(&c1, &ps[..1]), pairwise_model(&c1, &ps[1..])];
+            for (i, (x, y, w)) in gapped_rows(60, every, w).iter().enumerate() {
+                both.step(x, y, 1.0, *w);
+                for (j, one) in alone.iter_mut().enumerate() {
+                    one.step(x, &y[j..=j], 1.0, *w);
+                    let got = &both.coefficients().unwrap()[j];
+                    let want = &one.coefficients().unwrap()[0];
+                    for (g, v) in got.iter().zip(want) {
+                        assert!(
+                            (g - v).abs() < 1e-9 || (g.is_nan() && v.is_nan()),
+                            "every {every:?} w {w} intercept {fit_intercept} row {i} \
+                             target {j}: {got:?} against {want:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Two targets whose systems are the same one are solved as one: without an
+/// intercept the system holds no target mean, so equal weight and mean weight
+/// is enough, whatever rows each target is on; beside an intercept the
+/// feature means over each target's rows tell them apart, where those rows
+/// differ.
+#[test]
+fn targets_whose_prior_system_is_the_same_share_it() {
+    for (fit_intercept, rows_differ, shared) in [
+        (false, true, true),
+        (true, true, false),
+        (true, false, true),
+    ] {
+        let mut c = cfg(2);
+        c.fit_intercept = fit_intercept;
+        c.target_gaps = TargetGaps::Pairwise;
+        let k = c.k_total();
+        let mut m = pairwise_model(&c, &[vec![0.1; k], vec![0.3; k]]);
+        m.set_keep_factor(true);
+        let mut s = 9;
+        for i in 0..40 {
+            let x = [
+                lcg(&mut s) + if i % 2 == 0 { 0.0 } else { 3.0 },
+                lcg(&mut s),
+            ];
+            let y = [Some(1.0 + x[0]), Some(2.0 - x[1])];
+            let ys = if rows_differ {
+                [y[0].filter(|_| i % 2 == 0), y[1].filter(|_| i % 2 == 1)]
+            } else {
+                y
+            };
+            m.step(&x, &ys, 1.0, 1.0);
+        }
+        let of = &m.ready.system_of;
+        assert_eq!(
+            of[0] == of[1],
+            shared,
+            "intercept {fit_intercept}, rows differ {rows_differ}: {of:?}"
+        );
+    }
+}
+
+/// A target with no rows is read from its prior alone. Where the prior pools
+/// no intercept there is none to read, so it has no fit, whether or not a
+/// `coef_prior` shrinks toward one; a target with rows beside it has one.
+#[test]
+fn a_target_with_no_rows_and_no_pooled_intercept_has_no_fit() {
+    for coef_prior in [None, Some(vec![vec![0.0; 3]; 2])] {
+        let mut c = cfg(2);
+        c.prior_include_intercept = false;
+        c.coef_prior = coef_prior.clone();
+        let mut m = pairwise_model(&c, &[vec![0.2, 0.6, -0.1], vec![0.4, 0.1, 0.9]]);
+        for (i, x) in [[1.0, 2.0], [0.5, -1.0], [-1.0, 0.25], [2.0, 1.0]]
+            .iter()
+            .enumerate()
+        {
+            m.step(x, &[Some(i as f64), None], 1.0, 1.0);
+        }
+        let beta = m.coefficients().unwrap();
+        assert!(beta[0].iter().all(|v| v.is_finite()), "{beta:?}");
+        assert!(
+            beta[1].iter().all(|v| v.is_nan()),
+            "{coef_prior:?}: {beta:?}"
+        );
+        assert!(
+            m.predict(&[1.0, 1.0], 0.0).pred[1].is_nan(),
+            "{coef_prior:?}"
+        );
+    }
+}
+
+/// A row learned several rows behind, inside a window: the prior is sized by
+/// the decayed mean weight of the rows inside the window, each at its own
+/// age, on every row as the late one passes through it.
+#[test]
+fn a_very_late_row_in_a_window_keeps_the_prior_its_size() {
+    let half_life = 12.0;
+    let len = 20.0;
+    let mut c = cfg(1);
+    c.decay = Decay::Halflife(half_life);
+    c.ridge = vec![0.0];
+    c.standardize = true;
+    c.window = Some(len);
+    let mut m = EwRidge::new(c.clone()).unwrap();
+    m.set_dynamic_prior(Some(vec![vec![0.2, 0.6, -0.1]]))
+        .unwrap();
+    let mut s = 8;
+    // Every fifth row is held back and learned after the four that follow it.
+    let mut order = Vec::new();
+    for block in 0..16 {
+        let at = 5 * block;
+        order.extend([at + 1, at + 2, at + 3, at + 4, at]);
+    }
+    let mut newest = f64::NEG_INFINITY;
+    let mut learned: Vec<(f64, f64)> = Vec::new();
+    for (n, &r) in order.iter().enumerate() {
+        let at = r as f64;
+        let w = 0.2 + 3.0 * lcg(&mut s);
+        let x = [2.0 * lcg(&mut s) - 1.0, 2.0 * lcg(&mut s) - 1.0];
+        let y = [Some(x[0] - x[1] + lcg(&mut s))];
+        m.stamp_next(Stamp::from(at));
+        if at < newest {
+            let age = c.decay.factor(newest - at);
+            m.hold_row_age(age, newest - at);
+            m.step(&x, &y, 0.0, w * age);
+        } else {
+            let d = if newest.is_finite() { at - newest } else { 0.0 };
+            m.step(&x, &y, d, w);
+            newest = at;
+        }
+        learned.push((at, w));
+        m.settle(Stamp::from(newest + 1.0));
+        let (mut num, mut den) = (0.0, 0.0);
+        for &(t, w) in &learned {
+            if newest + 1.0 - t < len {
+                let share = 0.5f64.powf((newest - t) / half_life);
+                num += share * w;
+                den += share;
+            }
+        }
+        let want = num / den;
+        let got = m.prior_unit(0);
+        assert!(
+            (got - want).abs() < 1e-9 * want,
+            "row {n} (at {at}): {got} against {want}"
+        );
+    }
+}
+
+/// A kept system states the prior weight it was solved with, above 0 and
+/// finite, or nothing where that is `prior_weight` itself. A state with any
+/// other weight is refused.
+#[test]
+fn a_saved_system_with_a_prior_weight_that_is_not_one_is_refused() {
+    let mut m = EwRidge::new(cfg(1)).unwrap();
+    m.set_dynamic_prior(Some(vec![vec![0.2, 0.6, -0.1]]))
+        .unwrap();
+    m.set_keep_factor(true);
+    let mut s = 11;
+    for _ in 0..12 {
+        let x = [lcg(&mut s), lcg(&mut s)];
+        m.step(&x, &[Some(x[0] - x[1])], 1.0, 3.0);
+    }
+    assert!(
+        m.ready
+            .systems
+            .iter()
+            .flatten()
+            .any(|sys| sys.prior_tau.is_some())
+    );
+    let restored = |tau: f64| {
+        let mut st = m.state();
+        let ModelState::EwRidge(inner) = &mut st.model else {
+            unreachable!()
+        };
+        for sys in inner.ready.systems.vec_mut().iter_mut().flatten() {
+            sys.prior_tau = Some(tau);
+        }
+        EwRidge::restore(&st)
+    };
+    assert!(restored(15.0).is_ok());
+    assert!(restored(f64::MIN_POSITIVE).is_ok());
+    for bad in [0.0, -1.0, f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+        match restored(bad) {
+            Err(StateError::Invalid(e)) => assert!(e.contains("wrong shape"), "{bad}: {e}"),
+            other => panic!("{bad}: {other:?}"),
+        }
+    }
+}

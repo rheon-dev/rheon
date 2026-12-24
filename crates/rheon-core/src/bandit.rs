@@ -1710,3 +1710,7 @@ mod tests;
 #[cfg(test)]
 #[path = "bandit/equi_tests.rs"]
 mod equi_tests;
+
+#[cfg(test)]
+#[path = "bandit/survivor_tests.rs"]
+mod survivor_tests;

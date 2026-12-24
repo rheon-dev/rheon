@@ -4798,3 +4798,31 @@ line_has = """fn member_lower(&self, share: u64) -> Option<String> {
 why = """the default's own body is `let _ = share; None`: `let _ =` binds \
 nothing and only keeps the argument from being reported unused, so a body of \
 `None` returns the same value for every `share` and does the same"""
+
+# PLAN 546: bf979427b's survivors in bandit and ewridge (batch b).
+[[equivalent]]
+file = "crates/rheon-core/src/bandit.rs"
+function = "<impl OnlineModel for Bandit>::hold_row_age"
+mutation = "replace < with <="
+line_has = "self.work.row_age = (age > 0.0 && age < 1.0).then_some(age);"
+why = """the two part only at `age == 1.0`, a held age of 1: `own_size::after_late` \
+at 1 is `own_size::after` to the bit (`weight / 1.0 = weight`, and `1.0 * x = x`), \
+and the first row's `weight / age` is `weight`, so a row held at 1 is learned as \
+one not held"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "<impl OnlineModel for EwRidge>::hold_row_age"
+mutation = "replace < with <="
+line_has = "&& age > 0.0 && age < 1.0 {"
+why = """the two part only at `age == 1.0`: every reader of the age is \
+`own_size::after_late`, which at 1 is `own_size::after` to the bit, or \
+`age.unwrap_or(1.0)`, which is 1 either way (`absorb_late_row`)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge.rs"
+function = "EwRidge::solve_prior_combo_into"
+mutation = "replace + with *"
+line_has = "for b_pos in (a_pos + 1)..with_prior_idx.len() {"
+why = """`a_pos * 1` starts at `a_pos` itself, which the line above has just marked \
+`used`, so the loop passes over it and visits the same later positions"""
