@@ -169,3 +169,20 @@ fn the_bytes_held_are_the_vectors_lengths() {
         std::mem::size_of::<EwQuantile>() + 8 * doubles + 3 * std::mem::size_of::<Option<i32>>();
     assert_eq!(q.held_bytes(), want as u64);
 }
+
+/// A restored sketch's scale is above 0 and at most 1: a sum of values the
+/// scale of 0 has lost cannot be read back.
+#[test]
+fn a_sketch_with_no_scale_is_not_of_its_shape() {
+    let mut q = EwQuantile::new(&[0.5]).unwrap();
+    q.add(2.0, 1.0);
+    for (scale, sound) in [
+        (1.0, true),
+        (f64::MIN_POSITIVE, true),
+        (0.0, false),
+        (1.5, false),
+    ] {
+        q.scale = scale;
+        assert_eq!(q.has_shape(), sound, "scale {scale}");
+    }
+}
