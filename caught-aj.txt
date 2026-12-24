@@ -178,3 +178,68 @@ crates/rheon-core/src/garch.rs:1426:9: replace <impl OnlineModel for Garch>::n_f
 crates/rheon-core/src/garch.rs:1426:9: replace <impl OnlineModel for Garch>::n_features -> usize with 1
 crates/rheon-core/src/garch/decay.rs:72:27: replace < with <= in split
 crates/rheon-core/src/garch/decay.rs:79:56: replace | with ^ in split
+crates/rheon-core/src/garch/decay.rs:99:39: replace && with || in Series::decay_shape
+crates/rheon-core/src/garch/decay.rs:99:32: replace == with != in Series::decay_shape
+crates/rheon-core/src/garch/decay.rs:99:55: replace == with != in Series::decay_shape
+crates/rheon-core/src/garch/decay.rs:100:12: delete ! in Series::decay_shape
+crates/rheon-core/src/garch/decay.rs:115:9: replace Series::decay_by with ()
+crates/rheon-core/src/garch/decay.rs:115:14: replace != with == in Series::decay_by
+crates/rheon-core/src/garch/decay.rs:124:9: replace Series::decay_step with ()
+crates/rheon-core/src/garch/decay.rs:124:14: replace == with != in Series::decay_step
+crates/rheon-core/src/garch/decay.rs:128:20: replace *= with += in Series::decay_step
+crates/rheon-core/src/garch/decay.rs:135:23: replace < with == in Series::decay_step
+crates/rheon-core/src/garch/decay.rs:146:14: replace < with == in Series::decay_step
+crates/rheon-core/src/garch/decay.rs:146:14: replace < with > in Series::decay_step
+crates/rheon-core/src/garch/decay.rs:155:25: replace - with + in Series::decay_step
+crates/rheon-core/src/garch/decay.rs:161:15: replace -= with /= in Series::decay_step
+crates/rheon-core/src/garch/decay.rs:170:20: replace /= with *= in Series::unscale_forward
+crates/rheon-core/src/garch/decay.rs:171:21: replace /= with %= in Series::unscale_forward
+crates/rheon-core/src/garch/decay.rs:171:21: replace /= with *= in Series::unscale_forward
+crates/rheon-core/src/garch/decay.rs:171:26: replace * with + in Series::unscale_forward
+crates/rheon-core/src/garch/decay.rs:185:60: replace < with == in Series::restarts
+crates/rheon-core/src/garch/decay.rs:185:56: replace + with * in Series::restarts
+crates/rheon-core/src/garch/decay.rs:185:52: replace * with + in Series::restarts
+crates/rheon-core/src/garch/decay.rs:185:52: replace * with / in Series::restarts
+crates/rheon-core/src/garch/decay.rs:185:82: replace * with + in Series::restarts
+crates/rheon-core/src/garch/decay.rs:204:12: delete ! in Series::localized
+crates/rheon-core/src/garch/decay.rs:209:33: replace * with + in Series::localized
+crates/rheon-core/src/garch/decay.rs:214:43: replace * with + in Series::localized
+crates/rheon-core/src/garch/decay.rs:214:43: replace * with / in Series::localized
+crates/rheon-core/src/garch/decay.rs:214:38: replace + with - in Series::localized
+crates/rheon-core/src/garch/decay.rs:214:38: replace + with * in Series::localized
+crates/rheon-core/src/garch/decay.rs:214:30: replace * with + in Series::localized
+crates/rheon-core/src/garch/decay.rs:214:57: replace + with * in Series::localized
+crates/rheon-core/src/garch/decay.rs:217:24: delete ! in Series::localized
+crates/rheon-core/src/garch/decay.rs:220:33: replace + with - in Series::localized
+crates/rheon-core/src/garch/decay.rs:220:33: replace + with * in Series::localized
+crates/rheon-core/src/garch/decay.rs:220:25: replace * with + in Series::localized
+crates/rheon-core/src/garch/decay.rs:220:25: replace * with / in Series::localized
+crates/rheon-core/src/garch/decay.rs:222:33: replace + with - in Series::localized
+crates/rheon-core/src/garch/decay.rs:222:25: replace * with / in Series::localized
+crates/rheon-core/src/garch/decay.rs:222:56: replace + with * in Series::localized
+crates/rheon-core/src/garch/decay.rs:222:48: replace * with + in Series::localized
+crates/rheon-core/src/garch/decay.rs:239:23: replace -= with += in Series::localized
+crates/rheon-core/src/garch/decay.rs:239:23: replace -= with /= in Series::localized
+crates/rheon-core/src/garch/decay.rs:239:43: replace * with + in Series::localized
+crates/rheon-core/src/garch/decay.rs:239:43: replace * with / in Series::localized
+crates/rheon-core/src/garch/decay.rs:239:30: replace * with + in Series::localized
+crates/rheon-core/src/garch/decay.rs:241:40: replace + with - in Series::localized
+crates/rheon-core/src/garch/decay.rs:241:40: replace + with * in Series::localized
+crates/rheon-core/src/garch/decay.rs:242:19: replace += with *= in Series::localized
+crates/rheon-core/src/garch/decay.rs:242:27: replace * with + in Series::localized
+crates/rheon-core/src/garch/decay.rs:242:27: replace * with / in Series::localized
+crates/rheon-core/src/garch/decay.rs:244:25: replace / with % in Series::localized
+crates/rheon-core/src/garch/decay.rs:244:25: replace / with * in Series::localized
+crates/rheon-core/src/garch/decay.rs:245:20: replace > with < in Series::localized
+crates/rheon-core/src/garch/decay.rs:264:22: replace > with == in Series::localized
+crates/rheon-core/src/garch/decay.rs:264:22: replace > with < in Series::localized
+crates/rheon-core/src/garch/decay.rs:265:29: replace > with < in Series::localized
+crates/rheon-core/src/garch/decay.rs:268:25: replace <= with > in Series::localized
+crates/rheon-core/src/garch/decay.rs:269:41: replace || with && in Series::localized
+crates/rheon-core/src/garch/decay.rs:274:61: replace > with == in Series::localized
+crates/rheon-core/src/garch/decay.rs:274:61: replace > with < in Series::localized
+crates/rheon-core/src/garch/decay.rs:275:54: replace > with < in Series::localized
+crates/rheon-core/src/garch/decay.rs:278:16: delete ! in Series::localized
+crates/rheon-core/src/garch/decay.rs:283:45: replace <= with > in Series::localized
+crates/rheon-core/src/garch/decay.rs:283:77: replace <= with > in Series::localized
+crates/rheon-core/src/garch/decay.rs:284:58: replace <= with > in Series::localized
