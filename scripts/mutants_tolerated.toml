@@ -1824,3 +1824,23 @@ mutation = "delete -"
 line_has = "self.add(-theta);"
 kind = "loop"
 why = """where the estimate is one too low the step adds `θ` rather than taking it away, so the remainder stays at or above `θ` for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "part_mul"
+mutation = "replace += with *="
+line_has = "i += 4;"
+kind = "loop"
+why = """the row cursor starts at 0, which a product leaves at 0: the first \
+four rows are summed again and again, each pass writing the entries it wrote \
+before, so nothing but the hang shows it"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "part_rows"
+mutation = "replace += with *="
+line_has = "j += 8;"
+kind = "loop"
+why = """the column cursor of the first row block starts at 0, which a \
+product leaves at 0: the first eight columns are summed again and again, each \
+pass writing the entries it wrote before, so nothing but the hang shows it"""

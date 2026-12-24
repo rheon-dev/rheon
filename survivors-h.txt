@@ -1,9 +1,5 @@
-crates/rheon-core/src/breaks.rs:1354:11: replace += with *= in part_mul
-crates/rheon-core/src/breaks.rs:1384:11: replace += with *= in part_rows
 crates/rheon-core/src/qp.rs:1113:92: replace * with / in solve_qp  (waits for PLAN 967)
 crates/rheon-core/src/lib.rs:1707:13: replace < with >  (no list entry can name a mutant outside a function; polars-online closes it by hand)
-crates/rheon-core/src/sgd.rs:2674:36: replace * with + in slopes_usable
-crates/rheon-core/src/audit.rs:748:50: replace || with && in CoMoments::unit_root_t
 crates/rheon-core/src/hmm.rs:1994:47: replace * with + in Hmm::update_states
 crates/rheon-core/src/hmm.rs:1994:47: replace * with / in Hmm::update_states
 crates/rheon-core/src/hmm.rs:2005:57: replace * with / in Hmm::update_states
