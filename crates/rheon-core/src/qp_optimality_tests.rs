@@ -752,7 +752,8 @@ fn a_sum_the_box_cannot_reach_is_not_converged() {
         (-1e-11, false),
     ] {
         let (got, x) = solve(&h, &[0.0; 3], &lo, &hi, Some((&ones, rhs)), &lo);
-        assert_eq!(got.status == QpStatus::Converged, meets, "{rhs:e}");
+        let want = [QpStatus::Failed, QpStatus::Converged][usize::from(meets)];
+        assert_eq!(got.status, want, "{rhs:e}");
         if meets {
             let end = if rhs > 0.0 { hi } else { lo };
             let off = x.iter().zip(end).map(|(x, e)| (x - e).abs());
@@ -763,7 +764,8 @@ fn a_sum_the_box_cannot_reach_is_not_converged() {
 
 /// Two equal features and no bound: a slope along their difference is
 /// nothing to the tolerance, or too small to say the problem has no
-/// minimum, or enough to.
+/// minimum, or enough to. In between, the direction with curvature is
+/// solved and the flat one left where the start had it.
 #[test]
 fn a_slope_no_curvature_stops_is_unbounded_only_past_rounding() {
     let h = [1.0; 4];
@@ -776,7 +778,420 @@ fn a_slope_no_curvature_stops_is_unbounded_only_past_rounding() {
         let c = [1.0, 1.0 + part];
         let (got, x) = solve(&h, &c, &[-INF; 2], &[INF; 2], None, &[0.0; 2]);
         assert_eq!(got.status, want, "{part:e}");
-        assert_eq!(x[0].is_nan(), want == QpStatus::Failed, "{part:e}: {x:?}");
+        if want == QpStatus::Failed {
+            assert!(x.iter().all(|v| v.is_nan()), "{part:e}: {x:?}");
+        } else {
+            let off = x.iter().map(|v| (v - 0.5).abs()).fold(0.0, f64::max);
+            assert!(off < 1e-9, "{part:e}: {x:?}");
+        }
+    }
+}
+
+/// `x` minimising the problem, found with none of the solver's steps: every
+/// choice of a bound or none for each coordinate, solved by elimination at
+/// 400 bits, the first that meets every condition. `None` where none does.
+/// A singular system's free unknowns are put at 0.
+fn enumerated(
+    h: &[f64],
+    c: &[f64],
+    lo: &[f64],
+    hi: &[f64],
+    eq: Option<(&[f64], f64)>,
+) -> Option<Vec<Exact>> {
+    let d = c.len();
+    let big = |v: f64| exact(v).with_precision(400).value();
+    let zero = big(0.0);
+    // What elimination at 400 bits leaves of a number that is 0.
+    let nil = |v: &Exact, of: &Exact| size(v) <= of * &big(1e-90);
+    let at = |i: usize, j: usize| big(if i >= j { h[i * d + j] } else { h[j * d + i] });
+    for choice in 0..3usize.pow(d as u32) {
+        let side: Vec<usize> = (0..d).map(|i| choice / 3usize.pow(i as u32) % 3).collect();
+        let bound = |i: usize| if side[i] == 1 { lo[i] } else { hi[i] };
+        if (0..d).any(|i| side[i] != 0 && !bound(i).is_finite()) {
+            continue;
+        }
+        let free: Vec<usize> = (0..d).filter(|&i| side[i] == 0).collect();
+        let n = free.len();
+        let m = n + usize::from(eq.is_some());
+        let mut rows: Vec<Vec<Exact>> = Vec::new();
+        for &i in &free {
+            let mut row: Vec<Exact> = free.iter().map(|&j| at(i, j)).collect();
+            let mut b = big(c[i]);
+            for j in (0..d).filter(|&j| side[j] != 0) {
+                b -= at(i, j) * big(bound(j));
+            }
+            if let Some((a, _)) = eq {
+                row.push(-big(a[i]));
+            }
+            row.push(b);
+            rows.push(row);
+        }
+        if let Some((a, rhs)) = eq {
+            let mut row: Vec<Exact> = free.iter().map(|&j| big(a[j])).collect();
+            let mut b = big(rhs);
+            for j in (0..d).filter(|&j| side[j] != 0) {
+                b -= big(a[j]) * big(bound(j));
+            }
+            row.push(zero.clone());
+            row.push(b);
+            rows.push(row);
+        }
+        let mut whole = big(1.0);
+        for v in rows.iter().flatten() {
+            whole += size(v);
+        }
+        // Reduce to echelon form, the largest pivot of each column.
+        let mut pivots = Vec::new();
+        for col in 0..m {
+            let r = pivots.len();
+            let Some(p) = (r..m).max_by(|&p, &q| {
+                let (p, q) = (size(&rows[p][col]), size(&rows[q][col]));
+                p.partial_cmp(&q).expect("finite")
+            }) else {
+                break;
+            };
+            if nil(&rows[p][col], &whole) {
+                continue;
+            }
+            rows.swap(r, p);
+            let pivot = rows[r].clone();
+            for (k, row) in rows.iter_mut().enumerate() {
+                if k != r {
+                    let f = &row[col] / &pivot[col];
+                    for (v, w) in row.iter_mut().zip(&pivot) {
+                        *v -= &f * w;
+                    }
+                }
+            }
+            pivots.push(col);
+        }
+        if (pivots.len()..m).any(|r| !nil(&rows[r][m], &whole)) {
+            continue;
+        }
+        let mut unknown = vec![zero.clone(); m];
+        for (r, &col) in pivots.iter().enumerate() {
+            unknown[col] = &rows[r][m] / &rows[r][col];
+        }
+        let mut x: Vec<Exact> = (0..d)
+            .map(|i| {
+                if side[i] == 0 {
+                    zero.clone()
+                } else {
+                    big(bound(i))
+                }
+            })
+            .collect();
+        for (r, &i) in free.iter().enumerate() {
+            x[i] = unknown[r].clone();
+        }
+        let slack = &whole * &big(1e-60);
+        let inside = |i: usize| {
+            (lo[i] == -INF || x[i] >= big(lo[i]) - &slack)
+                && (hi[i] == INF || x[i] <= big(hi[i]) + &slack)
+        };
+        if !(0..d).all(inside) {
+            continue;
+        }
+        // The multiplier's range: a point where nothing free is in the sum
+        // leaves it open, and any other fixes it.
+        let named = eq.is_some_and(|(a, _)| free.iter().any(|&i| a[i] != 0.0));
+        let (mut below, mut above): (Vec<Exact>, Vec<Exact>) = (Vec::new(), Vec::new());
+        let mut held = true;
+        for i in (0..d).filter(|&i| side[i] != 0 && lo[i] != hi[i]) {
+            let mut g = -big(c[i]);
+            for j in 0..d {
+                g += at(i, j) * &x[j];
+            }
+            let a = eq.map_or(0.0, |(a, _)| a[i]);
+            if a == 0.0 || named {
+                let r = if a == 0.0 {
+                    g
+                } else {
+                    g - &unknown[n] * &big(a)
+                };
+                held &= if side[i] == 1 {
+                    r >= -slack.clone()
+                } else {
+                    r <= slack
+                };
+            } else if (side[i] == 1) == (a > 0.0) {
+                above.push(g / big(a));
+            } else {
+                below.push(g / big(a));
+            }
+        }
+        held &= below.iter().all(|b| above.iter().all(|t| *b <= t + &slack));
+        if held {
+            return Some(x);
+        }
+    }
+    None
+}
+
+/// `1/2 x'Hx - c'x`, exactly, and the sizes of its terms.
+fn objective(h: &[f64], c: &[f64], x: &[Exact]) -> (Exact, Exact) {
+    let d = c.len();
+    let (mut f, mut terms) = (Exact::ZERO, Exact::ZERO);
+    for i in 0..d {
+        let linear = exact(c[i]) * &x[i];
+        terms += size(&linear);
+        f -= linear;
+        for j in 0..d {
+            let (p, q) = if i >= j { (i, j) } else { (j, i) };
+            let t = exact(h[p * d + q]) * &x[i] * &x[j] * exact(0.5);
+            terms += size(&t);
+            f += t;
+        }
+    }
+    (f, terms)
+}
+
+/// Hold a converged answer to the enumerated optimum: the objective above
+/// the least by no more than `1e-10` of its terms.
+fn holds_to_the_optimum(
+    h: &[f64],
+    c: &[f64],
+    lo: &[f64],
+    hi: &[f64],
+    eq: Option<(&[f64], f64)>,
+    x: &[f64],
+    tag: &str,
+) -> Vec<f64> {
+    let best = enumerated(h, c, lo, hi, eq).unwrap_or_else(|| panic!("{tag}: no optimum"));
+    let own: Vec<Exact> = x.iter().map(|v| exact(*v)).collect();
+    let ((f, terms), (least, more)) = (objective(h, c, &own), objective(h, c, &best));
+    let gap = f - least;
+    let terms = terms + more;
+    // Past what the elimination's 400 bits leave of a 0.
+    if gap > exact(1e-60) {
+        let part = ratio(&gap, &terms);
+        assert!(part <= 1e-10, "{tag}: {part:e} above, at {x:?}");
+    }
+    best.iter().map(|v| v.to_f64().value()).collect()
+}
+
+/// The answer against an optimum found another way, on small problems of
+/// each kind: definite, whose answer is one point and is held to it; and of
+/// low rank, with coordinates that have no moments, bounds open on either
+/// side, bounds that meet, and weights of either sign or 0 in the sum.
+#[test]
+fn an_answer_is_the_optimum_an_enumeration_finds() {
+    let mut r = Draw(71);
+    let mut found = [0usize; 2];
+    for case in 0..400 {
+        let d = 1 + r.below(3);
+        let definite = case % 2 == 0;
+        let m = if definite { d + 3 } else { 1 + r.below(d) };
+        let mut rows: Vec<f64> = (0..m * d)
+            .map(|_| {
+                if definite {
+                    r.sign()
+                } else {
+                    r.below(5) as f64 - 2.0
+                }
+            })
+            .collect();
+        let whole = |r: &mut Draw| r.below(5) as f64 * 0.5 - 1.0;
+        let (mut lo, mut hi) = (vec![-INF; d], vec![INF; d]);
+        for i in 0..d {
+            if !definite && r.below(5) == 0 {
+                (0..m).for_each(|k| rows[k * d + i] = 0.0);
+            }
+            match r.below(5) {
+                0 => lo[i] = whole(&mut r),
+                1 => hi[i] = whole(&mut r),
+                2 => (lo[i], hi[i]) = (-1.0, whole(&mut r) + 0.5),
+                3 if !definite => {
+                    lo[i] = whole(&mut r);
+                    hi[i] = lo[i];
+                }
+                _ => {}
+            }
+        }
+        let y: Vec<f64> = (0..m)
+            .map(|_| {
+                if definite {
+                    r.sign()
+                } else {
+                    r.below(5) as f64 - 2.0
+                }
+            })
+            .collect();
+        let dot = |f: &dyn Fn(usize) -> f64| (0..m).map(f).sum::<f64>();
+        let mut h = vec![0.0; d * d];
+        for p in 0..d {
+            for q in 0..d {
+                h[p * d + q] = dot(&|k| rows[k * d + p] * rows[k * d + q]);
+            }
+        }
+        let c: Vec<f64> = (0..d).map(|p| dot(&|k| rows[k * d + p] * y[k])).collect();
+        // A start in the box, and a sum it meets.
+        let start: Vec<f64> = (0..d)
+            .map(|i| match (lo[i].is_finite(), hi[i].is_finite()) {
+                (true, true) => 0.5 * (lo[i] + hi[i]),
+                (true, false) => lo[i] + r.below(3) as f64,
+                (false, true) => hi[i] - r.below(3) as f64,
+                _ => 0.25,
+            })
+            .collect();
+        let a: Vec<f64> = (0..d)
+            .map(|_| [1.0, 1.0, -1.0, 2.0, 0.0][r.below(5)])
+            .collect();
+        let sum: f64 = a.iter().zip(&start).map(|(a, s)| a * s).sum();
+        let eq = (r.below(3) > 0 && a.iter().any(|v| *v != 0.0)).then_some((a.as_slice(), sum));
+        let (got, x) = solve(&h, &c, &lo, &hi, eq, &start);
+        let tag = format!("case {case}: {h:?} {c:?} {lo:?} {hi:?} {eq:?} from {start:?}");
+        assert_eq!(got.status, QpStatus::Converged, "{tag}");
+        let best = holds_to_the_optimum(&h, &c, &lo, &hi, eq, &x, &tag);
+        found[usize::from(definite)] += 1;
+        if definite {
+            let off = x.iter().zip(&best).map(|(x, b)| (x - b).abs());
+            assert!(off.fold(0.0, f64::max) < 1e-11, "{tag}: {x:?} {best:?}");
+        }
+    }
+    assert_eq!(found, [200, 200]);
+}
+
+/// Two features that are one column beside a third far larger, one bound
+/// that is never active and no ridge: the slope along the two's difference
+/// is the third's, by the rounding of the direction, and says nothing.
+#[test]
+fn a_slope_leaked_from_a_larger_feature_does_not_end_the_solve() {
+    let h = [1.0, 0.5, 0.5, 0.5, 1.0, 1.0, 0.5, 1.0, 1.0];
+    for r in [1e4, 1e5, 1e6, 1e7, 1e9] {
+        let c = [r, 1.0, 1.0];
+        let con = Constraint {
+            lo: vec![-INF; 3],
+            hi: vec![2.0 * r, INF, INF],
+            sum: None,
+        };
+        for standardize in [false, true] {
+            let mut x = [0.0; 3];
+            let mut work = QpWork::default();
+            let got = solve_ridge_qp(
+                &h,
+                &c,
+                3,
+                0.0,
+                standardize,
+                None,
+                None,
+                &con,
+                None,
+                &mut work,
+                &mut x,
+            );
+            assert_eq!(got.status, QpStatus::Converged, "{r:e} {standardize}");
+            holds_to_the_optimum(&h, &c, &con.lo, &con.hi, None, &x, &format!("{r:e}"));
+        }
+    }
+}
+
+/// A sum of 0 whose optimum is every coefficient at 0: exactly that, where
+/// a subtraction would leave `1e-17` and the next `1e-33`.
+#[test]
+fn an_optimum_of_zeros_on_a_sum_of_zero_is_zeros() {
+    let h = [2.0, 3.0, 3.0, 5.0];
+    let eq = Some((&[1.0; 2][..], 0.0));
+    for start in [[0.0, 0.0], [-0.25, 0.25], [-1.0, 1.0]] {
+        let (got, x) = solve(&h, &[3.0, -3.0], &[-1.0, -2.0], &[0.0, 1.0], eq, &start);
+        assert_eq!(got.status, QpStatus::Converged, "{start:?}");
+        assert_eq!(x, [0.0, 0.0], "{start:?}");
+    }
+}
+
+/// A vertex is not the optimum because its two moments agree to eleven
+/// figures: the answer is the one inside, from every start.
+#[test]
+fn moments_that_agree_to_eleven_figures_do_not_hold_a_vertex() {
+    let h = [1.0, 0.0, 0.0, 1.0];
+    let eq = Some((&[1.0; 2][..], 1.0));
+    for r in [2e10, 1e11, 1e13] {
+        let c = [r + 0.3, r - 0.3];
+        for start in [[0.5, 0.5], [1.0, 0.0], [0.0, 1.0]] {
+            let (got, x) = solve(&h, &c, &[0.0; 2], &[1.0; 2], eq, &start);
+            assert_eq!(got.status, QpStatus::Converged);
+            // `(1 + c0 - c1) / 2`, the difference of two doubles exact.
+            let want = 0.5 * (1.0 + (c[0] - c[1]));
+            assert!((x[0] - want).abs() < 1e-15, "{r:e} from {start:?}: {x:?}");
+        }
+    }
+}
+
+/// Rescaling by a power of 2 rounds nothing, so a problem and the same one
+/// in other units take the same steps to the same bits: here one with two
+/// columns all but the same, a slight slope along their difference and no
+/// bound to end it, which is left near the start and not `1e10` away.
+#[test]
+fn units_apart_by_powers_of_two_give_the_same_bits() {
+    #[rustfmt::skip]
+    let h = [
+        0.1984159621607717, 0.08614147859622728, 0.19841596212902887,
+        0.08614147859622728, 0.1570974685806804, 0.08614147858244628,
+        0.19841596212902887, 0.08614147858244628, 0.19841596209728607,
+    ];
+    let c = [
+        0.07565128753382014,
+        0.23023627401096103,
+        0.07565128752171735,
+    ];
+    let (lo, hi) = (
+        [-0.9124368594504321, -INF, -INF],
+        [INF, 0.7232460644468054, INF],
+    );
+    let total = -0.07519965315973837;
+    let start = [0.8317859659860078, -0.3284483643806937, -0.5785372547650525];
+    let at = |s: [f64; 3]| {
+        let h: Vec<f64> = (0..9).map(|k| h[k] * s[k / 3] * s[k % 3]).collect();
+        let c: Vec<f64> = c.iter().zip(s).map(|(v, s)| v * s).collect();
+        let over = |v: [f64; 3]| v.iter().zip(s).map(|(v, s)| v / s).collect::<Vec<f64>>();
+        let eq = Some((&s[..], total));
+        let (got, x) = solve(&h, &c, &over(lo), &over(hi), eq, &over(start));
+        let x: Vec<f64> = x.iter().zip(s).map(|(x, s)| x * s).collect();
+        (got.status, x)
+    };
+    let plain = at([1.0; 3]);
+    assert_eq!(plain.0, QpStatus::Converged);
+    assert!(plain.1.iter().all(|v| v.abs() < 10.0), "{plain:?}");
+    assert_eq!(plain, at([2f64.powi(16), 2f64.powi(56), 2f64.powi(-52)]));
+}
+
+/// A coordinate with no moments and out of the sum has no slope, though the
+/// reflection that takes the sum out of the others gives it their rounding.
+#[test]
+fn a_coordinate_without_moments_is_left_where_it_is() {
+    #[rustfmt::skip]
+    let h = [
+        0.0, 0.0, 0.0, 0.0,
+        0.0, 4.0, 4.0, -4.0,
+        0.0, 4.0, 5.0, -4.0,
+        0.0, -4.0, -4.0, 5.0,
+    ];
+    let c = [0.0, -32.0, -35.0, 35.0];
+    let (lo, hi) = ([-INF, -INF, -INF, 0.0], [INF; 4]);
+    let eq = Some((&[0.0, -2.0, -2.0, 2.0][..], 6.0));
+    let (got, x) = solve(&h, &c, &lo, &hi, eq, &[0.0, -1.0, -1.0, 1.0]);
+    assert_eq!(got.status, QpStatus::Converged);
+    let best = [0.0, 3.0, -3.0, 3.0];
+    let off = x.iter().zip(best).map(|(x, b)| (x - b).abs());
+    assert!(off.fold(0.0, f64::max) < 1e-13, "{x:?}");
+}
+
+/// A coefficient whose optimum is its bound reads the bound, not `1e-16`
+/// beside it, wherever the solve comes to it from.
+#[test]
+fn a_coefficient_at_its_bound_reads_the_bound() {
+    let mut r = Draw(3);
+    for case in 0..200 {
+        let d = 2 + r.below(4);
+        let mut h = vec![0.0; d * d];
+        (0..d).for_each(|i| h[i * d + i] = 1.0 + r.below(3) as f64);
+        // The last is at the bound with a multiplier of exactly 0.
+        let c: Vec<f64> = (0..d).map(|i| if i + 1 == d { 0.0 } else { 0.7 }).collect();
+        let start: Vec<f64> = (0..d).map(|_| r.unit()).collect();
+        let (got, x) = solve(&h, &c, &vec![0.0; d], &vec![INF; d], None, &start);
+        assert_eq!(got.status, QpStatus::Converged);
+        assert_eq!(x[d - 1], 0.0, "case {case}: {x:?}");
     }
 }
 

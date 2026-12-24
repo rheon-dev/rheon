@@ -994,6 +994,8 @@ pub fn solve_qp(
     // cut to a quarter; where nothing ends the descent and the slope is too
     // slight to say the problem is unbounded, it is raised to `STEEP`.
     let mut slight = GRAD_TOL;
+    // Whether a steeper one that nothing ends has been asked again.
+    let mut rejudged = false;
     // Whether a step was taken, or the start is itself as low as one gets.
     let mut improved = false;
 
@@ -1069,8 +1071,16 @@ pub fn solve_qp(
                     continue;
                 }
                 if !alpha.is_finite() {
-                    // Unbounded below along a zero-curvature descent ray.
-                    return failed(out, iters);
+                    // Unbounded below along a zero-curvature descent ray, if
+                    // it still is with the other directions at their minimum,
+                    // where the terms the slope is summed from are whole.
+                    if rejudged {
+                        return failed(out, iters);
+                    }
+                    slight = f64::INFINITY;
+                    rejudged = true;
+                    improved = true;
+                    continue;
                 }
             }
             if !at_minimum {
@@ -1094,6 +1104,7 @@ pub fn solve_qp(
                     last_dropped = [None; 2];
                     refining = None;
                     slight = GRAD_TOL;
+                    rejudged = false;
                     continue;
                 }
                 last_dropped = [None; 2];
@@ -1104,6 +1115,11 @@ pub fn solve_qp(
                     let left = distance(work, eq_free, rhs_eq, mu);
                     if refining.is_none_or(|w| left < w && left <= 0.5 * w) {
                         refining = Some(left);
+                        continue;
+                    }
+                    if slight == f64::INFINITY {
+                        slight = GRAD_TOL;
+                        refining = None;
                         continue;
                     }
                     if slight == GRAD_TOL && !is_stationary(work, eq_free, rhs_eq) {
@@ -1171,6 +1187,7 @@ pub fn solve_qp(
         }
         last_dropped = dropped;
         slight = GRAD_TOL;
+        rejudged = false;
     }
     // Every way out of the loop is judged by the same conditions, the ones
     // the status promises (the module docs).
@@ -1902,7 +1919,7 @@ fn solve_subproblem_psd(
         let mut clear = false;
         for j in (0..nz).filter(|j| !curved(j)) {
             let (slope, size) = (proj[j].abs(), size(j));
-            if slope <= slight * size + mixed + leaked {
+            if slight.is_infinite() || slope <= slight * size + mixed + leaked {
                 continue;
             }
             clear |= slope > STEEP * size + mixed + leaked;
