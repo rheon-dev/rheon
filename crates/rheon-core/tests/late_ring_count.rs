@@ -100,7 +100,10 @@ fn check<S: OnlineModel>(name: &str, mut m: S, decays: bool, weighs: bool) -> us
         }
         let x: Vec<f64> = (0..K).map(|_| r.unit() - 0.5).collect();
         let y: Vec<Option<f64>> = (0..M)
-            .map(|_| Some(r.unit()).filter(|_| !(late || i > 30) || r.unit() > 0.2))
+            .map(|_| {
+                let v = r.unit();
+                (!(late || i > 30) || r.unit() > 0.2).then_some(v)
+            })
             .collect();
         m.stamp_next(Stamp::from(now - back));
         let mut w = if weighs { 0.5 + r.unit() } else { 1.0 };
