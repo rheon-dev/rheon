@@ -2079,7 +2079,7 @@ fn held_one(first: f64) -> Ordinal {
 
 /// The step's second order takes the history's variance multiplier, which the
 /// weight held does not switch: a row taken after a weight of exactly 1, at
-/// half of it, moves the fit as after a weight one part in 2⁴⁰ away.
+/// half of it, moves the fit as after a weight one part in 2⁴¹ away.
 #[test]
 fn a_step_is_continuous_in_the_weight_held() {
     let take = |first: f64| {

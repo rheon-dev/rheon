@@ -5495,14 +5495,6 @@ why = """the term is 0 for any finite `v > 0`, which the line above has checked,
 [[equivalent]]
 file = "crates/rheon-core/src/kalman/nonlinear.rs"
 function = "Kalman::iterated_step"
-mutation = "replace / with *"
-line_has = "let f0 = 0.0 / (2.0 * v) + weight * obs.deviance_libm(y, mu0) / (2.0 * phi);"
-columns = [30]
-why = """the term is 0 for any finite `v > 0`, which the line above has checked, whichever way it is made"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/kalman/nonlinear.rs"
-function = "Kalman::iterated_step"
 mutation = "replace * with +"
 line_has = "let f0 = 0.0 / (2.0 * v) + weight * obs.deviance_libm(y, mu0) / (2.0 * phi);"
 columns = [37]
@@ -5555,22 +5547,6 @@ line_has = """if !(decrement.is_finite() && step.is_finite())
                 || step.abs() <= f64::EPSILON * (1.0 + (eta + delta).abs())"""
 columns = [54]
 why = """the threshold is no higher than the line search's own, so a step under the original's ends there with nothing moved"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/kalman/nonlinear.rs"
-function = "Kalman::iterated_step"
-mutation = "replace * with +"
-line_has = "while t * step.abs() > f64::EPSILON * (1.0 + (eta + delta).abs()) {"
-columns = [21]
-why = """`t + |step|` stays over the threshold, so halving goes on until `t` no longer moves the index, and that trial, `f` unchanged, is taken again and again to the step limit: the index is where the original left it"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/kalman/nonlinear.rs"
-function = "Kalman::iterated_step"
-mutation = "replace > with >="
-line_has = "while t * step.abs() > f64::EPSILON * (1.0 + (eta + delta).abs()) {"
-columns = [34]
-why = """they part at a trial exactly at the threshold, which moves the index by its last bit or not at all"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/kalman/nonlinear.rs"
@@ -5631,14 +5607,6 @@ why = """`mean_undefined_in`, which the rest of the function calls, makes the sa
 
 [[equivalent]]
 file = "crates/rheon-core/src/kalman/nonlinear.rs"
-function = "Kalman::size_slots_counting"
-mutation = "replace && with ||"
-line_has = "let cc = (off == 1 && !open).then(|| self.map_c[i] / a);"
-why = """no nonlinear filter's units are the noise's, so `open` is false and this asks `off \
-== 1`; without an intercept `map_c` is 0, and a coupling of 0 adds nothing"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/kalman/nonlinear.rs"
 function = "Kalman::predict_nonlinear"
 mutation = "replace && with ||"
 line_has = "let mut eta0: f64 = if reverts && d_clock != 0.0 {"
@@ -5686,12 +5654,3 @@ function = "Kalman::finish_nonlinear_row"
 mutation = "replace > with >="
 line_has = "if self.cfg.standardize && weight > 0.0 {"
 why = """without `standardize` `follow_the_moments` finds no drift and returns, and a row of weight 0 leaves the moments where the last row's call left them"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/kalman/nonlinear.rs"
-function = "Kalman::step_nonlinear"
-mutation = "replace > with <"
-line_has = "if !predicts && self.wj[j] > 0.0 {"
-why = """this only names `WarmRows` for a target seen and not predicting, and `step_into` \
-has already read the same wait from before the row (`sizing`) and writes it over the row's \
-reason; sizing within the row only turns a target to predicting"""

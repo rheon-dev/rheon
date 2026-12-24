@@ -1271,8 +1271,7 @@ mutation = "replace < with <="
 line_has = """            let mid = 0.5 * (u_a + u_b);
             if d * mid.abs().max(1.0) < 1.0 {"""
 kind = "rounding"
-why = """at `d·max(|mid|, 1) == 1` exactly the quadrature is taken for `b − a`: at \
-d = 1/16, mid = ±16 the two differ by 2e-14 of the value"""
+why = """at `d·max(|mid|, 1) == 1` exactly the quadrature is taken for `b − a`: the two differ by 2e-14 of the value at mid 16, 5e-13 at 64, 8e-11 at 1,024, 2e-7 at 65,536 and 9e-5 at 2^20, where the `b − a` side is the one that is off (the quadrature is right to 4e-16)"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/ordinal/fit.rs"
@@ -1281,8 +1280,7 @@ mutation = "replace < with <="
 line_has = "if d < 0.1 && mid < 700.0 {"
 columns = [18]
 kind = "rounding"
-why = """at a gap of exactly 0.1 the quadrature is taken for `b − a`: the two differ by \
-under 1e-13 of the value (at thresholds 0 and 0.1, 2e-15)"""
+why = """at a gap of exactly 0.1 the quadrature is taken for `b − a`: the two differ by under 1e-13 of `A + B` (2.6e-12 of the difference itself at mid 0.0022, where it nears 0)"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/ordinal/fit.rs"
@@ -1290,9 +1288,7 @@ function = "b_minus_a"
 mutation = "replace < with <="
 line_has = "if em * h < 1.0 {"
 kind = "rounding"
-why = """at `e^mid d/2 == 1` to the bit the quadrature is taken for `b − a` (thresholds \
-3.1672712686750337 and 3.248168731324966 meet it): both hold their digits there, \
--23.429685469341457 and -23.429685469341443, 6e-16 of the value apart"""
+why = """at `e^mid d/2 == 1` to the bit the quadrature is taken for `b − a`: 6e-16 of the value apart at thresholds 3.1672712686750337 and 3.248168731324966, and up to 2.4e-4 at mid 28, d 1.09e-12"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/ordinal/fit.rs"
@@ -1492,9 +1488,7 @@ function = "ou_factor_portable"
 mutation = "replace * with +"
 line_has = "if a <= 1e-15 && a * d <= 1e-15 {"
 kind = "rounding"
-why = """where `a` and `a d` are both under 1e-15 the variance is `d` and the two `expm1` give \
-it to 6 ulps (measured over two million such pairs); `a + d` sends some of them to the \
-quotient"""
+why = """where `a` and `a d` are both under 1e-15 the variance is `d` and the two `expm1` give it to 6 ulps (measured over two million such pairs, half lives well under 1e308: nearer it, 3.5e-4 and more); `a + d` sends some of them to the quotient"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/kalman/nonlinear.rs"
@@ -1503,43 +1497,7 @@ mutation = "replace * with /"
 line_has = "let floor = |f: f64| 4.0 * f64::EPSILON * (1.0 + f.abs());"
 columns = [49]
 kind = "below-error"
-why = """the floor under which the whole step is taken without judging `f`: over 1,080 priors, targets and scales the step differs from the original's in 12, by at most 1.0e-7 of its size"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/kalman/nonlinear.rs"
-function = "Kalman::iterated_step"
-mutation = "replace + with *"
-line_has = "let fisher = 1.0 / v + weight * m * m / (phi * var);"
-columns = [34]
-kind = "below-error"
-why = """only the path to the mode: Fisher's step is taken where Newton's curvature is not positive, and the line search accepts what decreases `f`. Over 1,080 priors, targets and scales the step differs from the original's by at most 1.1e-15 of its size"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/kalman/nonlinear.rs"
-function = "Kalman::iterated_step"
-mutation = "replace / with %"
-line_has = "let fisher = 1.0 / v + weight * m * m / (phi * var);"
-columns = [30]
-kind = "below-error"
-why = """only the path to the mode: Fisher's step is taken where Newton's curvature is not positive, and the line search accepts what decreases `f`. Over 1,080 priors, targets and scales the step differs from the original's by at most 5.8e-16 of its size"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/kalman/nonlinear.rs"
-function = "Kalman::iterated_step"
-mutation = "replace * with +"
-line_has = "let fisher = 1.0 / v + weight * m * m / (phi * var);"
-columns = [47]
-kind = "below-error"
-why = """only the path to the mode: Fisher's step is taken where Newton's curvature is not positive, and the line search accepts what decreases `f`. Over 1,080 priors, targets and scales the step differs from the original's by at most 5.5e-16 of its size"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/kalman/nonlinear.rs"
-function = "Kalman::iterated_step"
-mutation = "replace * with +"
-line_has = "let fisher = 1.0 / v + weight * m * m / (phi * var);"
-columns = [58]
-kind = "below-error"
-why = """only the path to the mode: Fisher's step is taken where Newton's curvature is not positive, and the line search accepts what decreases `f`. Over 1,080 priors, targets and scales the step differs from the original's by at most 5.5e-9 of its size"""
+why = """the floor under which the whole step is taken without judging `f`: over 100,000 Gaussian log rows near index -11 the step differs from the original's in 17,763, by at most 4.7e-4 of its size, 2.1e-5 of the index's deviation"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/kalman/nonlinear.rs"
@@ -1553,20 +1511,11 @@ why = """a step under the threshold either way moves the index at its last bits:
 [[tolerated]]
 file = "crates/rheon-core/src/kalman/nonlinear.rs"
 function = "Kalman::iterated_step"
-mutation = "replace + with *"
-line_has = "|| step.abs() <= f64::EPSILON * (1.0 + (eta + delta).abs())"
-columns = [61]
-kind = "rounding"
-why = """a step under the threshold either way moves the index at its last bits: over 1,080 priors, targets and scales the step differs by at most 1.2e-15 of its size"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/kalman/nonlinear.rs"
-function = "Kalman::iterated_step"
 mutation = "replace + with -"
 line_has = "while t * step.abs() > f64::EPSILON * (1.0 + (eta + delta).abs()) {"
 columns = [63]
 kind = "rounding"
-why = """the trials it adds or drops are at the index's rounding: over 1,080 priors, targets and scales the step differs by at most 1.2e-15 of its size"""
+why = """the trials it adds or drops are at the index's rounding: no difference over 100,000 Poisson rows near index 5.67 (`v` near 1.1e-4, `y` near 291) here; a second reading found 8.3e-6 of the step on a port of the step"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/kalman/nonlinear.rs"
@@ -1575,16 +1524,7 @@ mutation = "replace + with -"
 line_has = "while t * step.abs() > f64::EPSILON * (1.0 + (eta + delta).abs()) {"
 columns = [56]
 kind = "rounding"
-why = """as the pair at column 63: the trials at the index's rounding; no difference over 1,080 priors, targets and scales"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/kalman/nonlinear.rs"
-function = "Kalman::iterated_step"
-mutation = "replace + with *"
-line_has = "while t * step.abs() > f64::EPSILON * (1.0 + (eta + delta).abs()) {"
-columns = [63]
-kind = "rounding"
-why = """the trials it adds or drops are at the index's rounding: over 1,080 priors, targets and scales the step differs by at most 1.2e-15 of its size"""
+why = """the trials it adds or drops are at the index's rounding: over 100,000 Poisson rows near index 5.67 (`v` near 1.1e-4, `y` near 291) the step differs in 1,450, by at most 1.3e-5 of its size, under 1e-6 of the index's deviation"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/kalman/nonlinear.rs"
@@ -1593,7 +1533,7 @@ mutation = "replace + with *"
 line_has = "while t * step.abs() > f64::EPSILON * (1.0 + (eta + delta).abs()) {"
 columns = [56]
 kind = "rounding"
-why = """as the pair at column 63: the trials at the index's rounding; no difference over 1,080 priors, targets and scales"""
+why = """the trials it adds or drops are at the index's rounding: over 100,000 Poisson rows near index 5.67 (`v` near 1.1e-4, `y` near 291) the step differs in 78, by at most 5.9e-6 of its size, under 1e-6 of the index's deviation"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/kalman/nonlinear.rs"
@@ -1602,23 +1542,7 @@ mutation = "replace * with /"
 line_has = "while t * step.abs() > f64::EPSILON * (1.0 + (eta + delta).abs()) {"
 columns = [49]
 kind = "rounding"
-why = """a lower threshold adds trials at the index's rounding; no difference over 1,080 priors, targets and scales"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/kalman/nonlinear.rs"
-function = "Kalman::iterated_step"
-mutation = "replace - with +"
-line_has = "&& (fc <= f - 1e-4 * t * decrement || near)"
-kind = "below-error"
-why = """a step that raises `f` by under `1e-4` of the decrement is taken rather than halved, and Newton goes on to the same mode; no difference over 1,080 priors, targets and scales"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/kalman/nonlinear.rs"
-function = "Kalman::iterated_step"
-mutation = "replace > with >="
-line_has = "let fisher = if newton > 0.0 && newton.is_finite() {"
-kind = "tie"
-why = """they part where the curvature `1/v + c` is exactly 0, whose step is infinite and ends the search"""
+why = """a lower threshold adds trials at the index's rounding: over 100,000 Poisson rows near index 5.67 (`v` near 1.1e-4, `y` near 291) the step differs in 1,288, by at most 1.3e-5 of its size, under 1e-6 of the index's deviation"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/kalman/nonlinear.rs"
@@ -1635,3 +1559,21 @@ mutation = "replace *= with /="
 line_has = "t *= 0.5;"
 kind = "loop"
 why = "the backtracking step grows instead of halving, so a trial that is refused is followed by a longer one for ever"
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace * with +"
+line_has = "while t * step.abs() > f64::EPSILON * (1.0 + (eta + delta).abs()) {"
+columns = [21]
+kind = "below-error"
+why = """`t + |step|` stays over the threshold, so halving goes on until `t` no longer moves the index: over 100,000 Poisson rows near index 5.67 (`v` near 1.1e-4, `y` near 291) the step differs in 1,450, by at most 1.3e-5 of its size, under 1e-6 of the index's deviation"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace > with >="
+line_has = "while t * step.abs() > f64::EPSILON * (1.0 + (eta + delta).abs()) {"
+columns = [34]
+kind = "rounding"
+why = """they part at a trial exactly at the threshold, which moves the index by its last bit or not at all"""

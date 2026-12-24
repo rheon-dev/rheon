@@ -361,7 +361,10 @@ fn a_filters_scratch_is_no_part_of_it() {
         }
     }
     assert!(a == b);
-    assert!(a == a.clone());
+    // And with one of the two's scratch made anew.
+    assert!(a.nl_work.is_some());
+    b.nl_work = Some(Default::default());
+    assert!(a == b);
 }
 
 fn gaussian_log() -> KalmanCfg {
@@ -990,7 +993,7 @@ fn a_nonlinear_rows_step_is_its_definition() {
 
 /// The process noise of a slot over a gap `d`: `d` for a random walk, and
 /// `(1 − φ^{2d}) / (1 − φ²)`, `φ = 2^{−1/r}`, for one that reverts with half
-/// life `r`, at any size of `r` and `d`.
+/// life `r`, at sizes of `r` and `d` far apart.
 #[test]
 fn a_reverting_slots_noise_is_the_ornstein_uhlenbeck_variance() {
     let with = |r: f64| {
@@ -1401,20 +1404,100 @@ fn the_iterated_step_reaches_the_posterior_mode() {
     assert!(reached > 500, "{reached}");
 }
 
-/// A count past every mean the log link gives (`e^30`) still takes a step:
-/// the index goes at least to where the mean stops rising.
+/// The step on rows whose objective is hard for Newton: not convex, with two
+/// modes, with no curvature at the start, or at an index of 1e15. Each ends on a mode, and where
+/// there are two, on the one the step's own path leads to.
 #[test]
-fn a_count_past_every_mean_still_moves_the_index_up() {
+fn the_iterated_step_ends_on_a_mode_of_a_hard_row() {
+    let gaussian = obs(KalmanFamily::Gaussian, KalmanLink::Log, None);
+    let tweedie = obs(KalmanFamily::Tweedie, KalmanLink::Log, Some(2.5));
+    let binomial = obs(KalmanFamily::Binomial, KalmanLink::Logit, None);
+    let gamma = obs(KalmanFamily::Gamma, KalmanLink::Inverse, None);
+    // (observation, index, its variance, y, weight, scale, the step)
+    for (o, eta, v, y, w, phi, want) in [
+        (
+            &gaussian,
+            3.989_45,
+            1.228e-5,
+            117.077,
+            28.23,
+            0.0226,
+            0.769_700_75,
+        ),
+        (
+            &gaussian, -10.0047, 831.38, 111.675, 0.128, 0.485, 14.720_287,
+        ),
+        (&tweedie, 11.85, 577.0, 1.299_87, 28.9, 14.0, -11.576_530),
+        (
+            &binomial,
+            3.922_772_903_686_649,
+            16.723_160_015_026_96,
+            0.0,
+            0.189_212_749_576_602_72,
+            0.014_452_300_838_079_387,
+            -7.291_07,
+        ),
+        (&gaussian, 0.0, 1.0, 3.0, 1.0, 1.0, 0.967_863_551_202_904),
+        // A vast index: `u = (η̃ + δ) / η̃` solves `u² + 2 u − 1 = 0`.
+        (
+            &gamma,
+            1e15,
+            1e30,
+            3e-15,
+            1.0,
+            1.0,
+            (2f64.sqrt() - 2.0) * 1e15,
+        ),
+    ] {
+        let mut p = vec![0.0; 9];
+        (p[0], p[4], p[8]) = (v, v, v);
+        let row = Row {
+            o: o.clone(),
+            x: [1.0, 0.0, 0.0],
+            y,
+            w,
+            phi,
+            beta: vec![eta, 0.0, 0.0],
+            p,
+        };
+        let mut m = Kalman::new(stepping_cfg(o)).unwrap();
+        m.beta[0] = row.beta.clone();
+        m.p[0] = row.p.clone();
+        m.zs = vec![1.0, 0.0, 0.0];
+        m.pz = vec![0.0; 3];
+        m.gain = vec![0.0; 3];
+        m.zb = vec![eta];
+        assert!(m.iterated_step(0, y, w, phi, None), "{eta} {y}");
+        let step = m.beta[0][0] - eta;
+        // The objective turns upward within a hundred-thousandth of its
+        // step's size on either side.
+        let near = 1e-5 * step.abs().max(1e-3);
+        assert!(
+            row.slope_of_objective(step - near, v) < 0.0
+                && row.slope_of_objective(step + near, v) > 0.0,
+            "{eta} {y}: {step} is no mode"
+        );
+        assert!(
+            (step - want).abs() <= 1e-4 * want.abs(),
+            "{eta} {y}: {step}"
+        );
+    }
+}
+
+/// A prior variance past half the largest double still takes a step: at a
+/// flat prior the mode is the row's own index, `ln y`.
+#[test]
+fn a_prior_variance_past_half_the_largest_double_takes_the_step() {
     let o = obs(KalmanFamily::Poisson, KalmanLink::Log, None);
     let mut m = Kalman::new(stepping_cfg(&o)).unwrap();
-    m.p[0] = vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+    m.p[0] = vec![1e308, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
     m.beta[0] = vec![0.0; 3];
     m.zs = vec![1.0, 0.0, 0.0];
     m.pz = vec![0.0; 3];
     m.gain = vec![0.0; 3];
     m.zb = vec![0.0];
-    assert!(m.iterated_step(0, 1e17, 1.0, 1.0, None));
-    assert!(m.beta[0][0] >= 30.0, "{}", m.beta[0][0]);
+    assert!(m.iterated_step(0, 0.5, 1.0, 1.0, None));
+    assert!((m.beta[0][0] + 2f64.ln()).abs() < 1e-9, "{}", m.beta[0][0]);
 }
 
 /// The iterated step refuses, with nothing moved, where the row gives no
@@ -1717,5 +1800,28 @@ fn a_nonlinear_filters_moments_are_the_linear_filters() {
             }
         }
         close(poisson.stats.n_eff(), linear.stats.n_eff(), 1e-12, "weight");
+    }
+}
+
+/// A gap that ages a reverting prior to nothing within the row's own step
+/// leaves the targets without a prediction, and the row says why.
+#[test]
+fn a_prior_aged_away_within_the_row_still_names_its_reason() {
+    use crate::{OnlineModel, Reason};
+    let o = obs(KalmanFamily::Poisson, KalmanLink::Log, None);
+    for standardize in [false, true] {
+        let mut cfg = stepping_cfg(&o);
+        cfg.q = Some(vec![0.0; 3]);
+        cfg.revert_half_life = vec![1.0; 3];
+        cfg.standardize = standardize;
+        let mut m = Kalman::new(cfg).unwrap();
+        for i in 0..5_u32 {
+            let y = [Some(target(&o, i, 0)), Some(target(&o, i, 1))];
+            let gap = if i == 4 { 1e6 } else { 1.0 };
+            let row = m.step(&feature_row(i), &y, gap, 1.0);
+            if row.pred.iter().any(|p| p.is_nan()) {
+                assert_ne!(row.withheld, Reason::None, "{standardize} row {i}");
+            }
+        }
     }
 }
