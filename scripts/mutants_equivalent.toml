@@ -5737,3 +5737,11 @@ mutation = "replace + with *"
 line_has = "((a + 1)..d).all(|b| {"
 why = """the added pair `(a, a)` has `rho = 1` within rounding, which \
 `influence_into` refuses: no statistic, so it never flags"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::scale_dof"
+mutation = "replace || with &&"
+line_has = "if m2.is_nan() || m2 <= 0.0 {"
+why = """`m2`, a mean of squares, is never below 0; let through, 0 gives \
+`κ = 0/0` and a NaN gives NaN, so both reach the NaN the guard returns"""
