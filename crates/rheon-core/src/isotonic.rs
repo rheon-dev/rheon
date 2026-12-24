@@ -518,6 +518,8 @@ impl Isotonic {
             .place
             .handed()
             .filter(|&s| self.oldest_has_left(s))?;
+        #[cfg(test)]
+        TRIMMED_COPIES.with(|c| c.set(c.get() + 1));
         let mut at = self.clone();
         at.trim(s);
         Some(at)
@@ -1167,9 +1169,20 @@ impl OnlineModel for Isotonic {
 }
 
 #[cfg(test)]
+thread_local! {
+    /// The trimmed copies of a model this thread made to read its accessors
+    /// ([`Isotonic::at_handed`]): a cost no output shows.
+    static TRIMMED_COPIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
 #[path = "isotonic/tests.rs"]
 mod tests;
 
 #[cfg(test)]
 #[path = "isotonic/accessor_tests.rs"]
 mod accessor_tests;
+
+#[cfg(test)]
+#[path = "isotonic/mutant_tests.rs"]
+mod mutant_tests;
