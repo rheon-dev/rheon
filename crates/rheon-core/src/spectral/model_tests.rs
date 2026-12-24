@@ -180,7 +180,7 @@ fn a_state_with_any_one_part_misshapen_is_refused() {
         assert!(!refused(&saved(window)), "{window:?}: a whole state loads");
     }
     type Edit<'a> = (&'a str, Option<f64>, &'a dyn Fn(&mut Spectral));
-    let broken: [Edit; 16] = [
+    let broken: [Edit; 18] = [
         ("a target too many", None, &|m| {
             let s = m.sums[0].clone();
             m.sums.push(s);
@@ -209,6 +209,16 @@ fn a_state_with_any_one_part_misshapen_is_refused() {
             let t = &mut m.win.as_mut().unwrap().total[0];
             let z = t.u.pop().unwrap();
             t.x.push(z);
+        }),
+        ("a total's u, v swapped about", Some(4.0), &|m| {
+            let t = &mut m.win.as_mut().unwrap().total[0];
+            let z = t.v.pop().unwrap();
+            t.u.push(z);
+        }),
+        ("a block's u, v swapped about", Some(4.0), &|m| {
+            let t = &mut m.win.as_mut().unwrap().blocks[0].sums[0];
+            let z = t.v.pop().unwrap();
+            t.u.push(z);
         }),
         ("a total's x", Some(4.0), &|m| {
             m.win.as_mut().unwrap().total[0].x.pop();

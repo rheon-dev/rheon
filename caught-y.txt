@@ -1070,3 +1070,137 @@ crates/rheon-core/src/specification.rs:419:33: replace > with >= in Specificatio
 crates/rheon-core/src/specification.rs:419:29: replace * with / in Specification::update
 crates/rheon-core/src/specification.rs:419:40: replace * with + in Specification::update
 crates/rheon-core/src/specification.rs:419:40: replace * with / in Specification::update
+crates/rheon-core/src/spectral/zones.rs:17:5: replace one_row_blocks -> bool with true
+crates/rheon-core/src/spectral/zones.rs:17:5: replace one_row_blocks -> bool with false
+crates/rheon-core/src/spectral/zones.rs:19:20: replace || with && in one_row_blocks
+crates/rheon-core/src/spectral/zones.rs:19:13: replace == with != in one_row_blocks
+crates/rheon-core/src/spectral/zones.rs:19:27: replace == with != in one_row_blocks
+crates/rheon-core/src/spectral/zones.rs:19:34: replace * with + in one_row_blocks
+crates/rheon-core/src/spectral/zones.rs:19:34: replace * with / in one_row_blocks
+crates/rheon-core/src/spectral/zones.rs:26:5: replace under_the_guard -> bool with true
+crates/rheon-core/src/spectral/zones.rs:26:5: replace under_the_guard -> bool with false
+crates/rheon-core/src/spectral/zones.rs:26:24: replace <= with > in under_the_guard
+crates/rheon-core/src/spectral/zones.rs:29:15: replace / with % in under_the_guard
+crates/rheon-core/src/spectral/zones.rs:29:15: replace / with * in under_the_guard
+crates/rheon-core/src/spectral/zones.rs:30:16: replace - with + in under_the_guard
+crates/rheon-core/src/spectral/zones.rs:30:16: replace - with / in under_the_guard
+crates/rheon-core/src/spectral/zones.rs:30:20: replace * with + in under_the_guard
+crates/rheon-core/src/spectral/zones.rs:30:20: replace * with / in under_the_guard
+crates/rheon-core/src/spectral/zones.rs:31:19: replace > with == in under_the_guard
+crates/rheon-core/src/spectral/zones.rs:31:19: replace > with < in under_the_guard
+crates/rheon-core/src/spectral/zones.rs:31:38: replace * with + in under_the_guard
+crates/rheon-core/src/spectral/zones.rs:31:38: replace * with / in under_the_guard
+crates/rheon-core/src/spectral/zones.rs:32:11: replace && with || in under_the_guard
+crates/rheon-core/src/spectral/zones.rs:32:5: delete ! in under_the_guard
+crates/rheon-core/src/spectral/zones.rs:32:16: replace != with == in under_the_guard
+crates/rheon-core/src/spectral/zones.rs:40:9: replace Spectral::from_blocks -> (f64, f64) with (0.0, 0.0)
+crates/rheon-core/src/spectral/zones.rs:40:9: replace Spectral::from_blocks -> (f64, f64) with (0.0, 1.0)
+crates/rheon-core/src/spectral/zones.rs:40:9: replace Spectral::from_blocks -> (f64, f64) with (0.0, -1.0)
+crates/rheon-core/src/spectral/zones.rs:40:9: replace Spectral::from_blocks -> (f64, f64) with (1.0, 0.0)
+crates/rheon-core/src/spectral/zones.rs:40:9: replace Spectral::from_blocks -> (f64, f64) with (1.0, 1.0)
+crates/rheon-core/src/spectral/zones.rs:40:9: replace Spectral::from_blocks -> (f64, f64) with (1.0, -1.0)
+crates/rheon-core/src/spectral/zones.rs:40:9: replace Spectral::from_blocks -> (f64, f64) with (-1.0, 0.0)
+crates/rheon-core/src/spectral/zones.rs:40:9: replace Spectral::from_blocks -> (f64, f64) with (-1.0, 1.0)
+crates/rheon-core/src/spectral/zones.rs:40:9: replace Spectral::from_blocks -> (f64, f64) with (-1.0, -1.0)
+crates/rheon-core/src/spectral/zones.rs:43:15: replace += with -= in Spectral::from_blocks
+crates/rheon-core/src/spectral/zones.rs:43:15: replace += with *= in Spectral::from_blocks
+crates/rheon-core/src/spectral/zones.rs:43:20: replace * with + in Spectral::from_blocks
+crates/rheon-core/src/spectral/zones.rs:43:20: replace * with / in Spectral::from_blocks
+crates/rheon-core/src/spectral/zones.rs:44:15: replace += with -= in Spectral::from_blocks
+crates/rheon-core/src/spectral/zones.rs:44:15: replace += with *= in Spectral::from_blocks
+crates/rheon-core/src/spectral/zones.rs:44:20: replace * with + in Spectral::from_blocks
+crates/rheon-core/src/spectral/zones.rs:44:20: replace * with / in Spectral::from_blocks
+crates/rheon-core/src/spectral/zones.rs:53:9: replace Spectral::blocks_apart -> Option<f64> with None
+crates/rheon-core/src/spectral/zones.rs:53:9: replace Spectral::blocks_apart -> Option<f64> with Some(0.0)
+crates/rheon-core/src/spectral/zones.rs:53:9: replace Spectral::blocks_apart -> Option<f64> with Some(1.0)
+crates/rheon-core/src/spectral/zones.rs:53:9: replace Spectral::blocks_apart -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/spectral/zones.rs:57:29: replace > with == in Spectral::blocks_apart
+crates/rheon-core/src/spectral/zones.rs:57:29: replace > with < in Spectral::blocks_apart
+crates/rheon-core/src/spectral/zones.rs:58:26: replace / with % in Spectral::blocks_apart
+crates/rheon-core/src/spectral/zones.rs:58:26: replace / with * in Spectral::blocks_apart
+crates/rheon-core/src/spectral/zones.rs:59:12: delete ! in Spectral::blocks_apart
+crates/rheon-core/src/spectral/zones.rs:66:12: replace > with == in Spectral::blocks_apart
+crates/rheon-core/src/spectral/zones.rs:66:12: replace > with < in Spectral::blocks_apart
+crates/rheon-core/src/spectral/zones.rs:66:31: replace / with % in Spectral::blocks_apart
+crates/rheon-core/src/spectral/zones.rs:66:31: replace / with * in Spectral::blocks_apart
+crates/rheon-core/src/spectral/zones.rs:75:9: replace Spectral::several_apart -> bool with true
+crates/rheon-core/src/spectral/zones.rs:75:9: replace Spectral::several_apart -> bool with false
+crates/rheon-core/src/spectral/zones.rs:76:26: replace > with == in Spectral::several_apart
+crates/rheon-core/src/spectral/zones.rs:76:26: replace > with < in Spectral::several_apart
+crates/rheon-core/src/spectral/zones.rs:77:12: delete ! in Spectral::several_apart
+crates/rheon-core/src/spectral/zones.rs:80:19: replace / with % in Spectral::several_apart
+crates/rheon-core/src/spectral/zones.rs:80:19: replace / with * in Spectral::several_apart
+crates/rheon-core/src/spectral/zones.rs:84:41: replace > with == in Spectral::several_apart
+crates/rheon-core/src/spectral/zones.rs:84:41: replace > with < in Spectral::several_apart
+crates/rheon-core/src/spectral/zones.rs:87:50: replace * with / in Spectral::several_apart
+crates/rheon-core/src/spectral/zones.rs:87:43: replace * with / in Spectral::several_apart
+crates/rheon-core/src/spectral/zones.rs:93:44: replace > with < in Spectral::several_apart
+crates/rheon-core/src/spectral/zones.rs:93:33: replace - with + in Spectral::several_apart
+crates/rheon-core/src/spectral/zones.rs:93:33: replace - with / in Spectral::several_apart
+crates/rheon-core/src/spectral/zones.rs:93:27: replace / with % in Spectral::several_apart
+crates/rheon-core/src/spectral/zones.rs:93:27: replace / with * in Spectral::several_apart
+crates/rheon-core/src/spectral/zones.rs:110:23: replace && with || in Spectral::several_apart
+crates/rheon-core/src/spectral/zones.rs:110:59: replace / with % in Spectral::several_apart
+crates/rheon-core/src/spectral/zones.rs:110:59: replace / with * in Spectral::several_apart
+crates/rheon-core/src/spectral/zones.rs:123:9: replace Spectral::rebuild with ()
+crates/rheon-core/src/spectral/zones.rs:126:39: replace + with - in Spectral::rebuild
+crates/rheon-core/src/spectral/zones.rs:126:39: replace + with * in Spectral::rebuild
+crates/rheon-core/src/spectral/zones.rs:134:48: replace - with + in Spectral::rebuild
+crates/rheon-core/src/spectral.rs:1744:23: replace > with >= in Spectral::learn
+crates/rheon-core/src/spectral.rs:1802:5: replace left -> bool with true
+crates/rheon-core/src/spectral.rs:1802:5: replace left -> bool with false
+crates/rheon-core/src/spectral.rs:1802:19: replace > with == in left
+crates/rheon-core/src/spectral.rs:1802:19: replace > with < in left
+crates/rheon-core/src/spectral.rs:1802:19: replace > with >= in left
+crates/rheon-core/src/spectral.rs:1802:40: replace >= with < in left
+crates/rheon-core/src/spectral.rs:1855:73: replace * with + in merge
+crates/rheon-core/src/spectral.rs:1855:73: replace * with / in merge
+crates/rheon-core/src/spectral.rs:1855:69: replace * with + in merge
+crates/rheon-core/src/spectral.rs:1855:69: replace * with / in merge
+crates/rheon-core/src/spectral.rs:1855:45: replace * with + in merge
+crates/rheon-core/src/spectral.rs:1855:45: replace * with / in merge
+crates/rheon-core/src/spectral.rs:1857:28: replace + with - in merge
+crates/rheon-core/src/spectral.rs:1857:28: replace + with * in merge
+crates/rheon-core/src/spectral.rs:1857:41: replace + with - in merge
+crates/rheon-core/src/spectral.rs:1857:41: replace + with * in merge
+crates/rheon-core/src/spectral.rs:1863:14: replace += with -= in merge
+crates/rheon-core/src/spectral.rs:1863:14: replace += with *= in merge
+crates/rheon-core/src/spectral.rs:1873:9: replace <impl OnlineModel for Spectral>::name_nulls with ()
+crates/rheon-core/src/spectral.rs:1873:35: replace > with == in <impl OnlineModel for Spectral>::name_nulls
+crates/rheon-core/src/spectral.rs:1873:35: replace > with < in <impl OnlineModel for Spectral>::name_nulls
+crates/rheon-core/src/spectral.rs:1873:35: replace > with >= in <impl OnlineModel for Spectral>::name_nulls
+crates/rheon-core/src/spectral.rs:1915:41: replace != with == in <impl OnlineModel for Spectral>::step_row_into
+crates/rheon-core/src/spectral.rs:1933:9: replace <impl OnlineModel for Spectral>::settle with ()
+crates/rheon-core/src/spectral.rs:1937:9: replace <impl OnlineModel for Spectral>::settle_step with ()
+crates/rheon-core/src/spectral.rs:1941:9: replace <impl OnlineModel for Spectral>::hold_settle with ()
+crates/rheon-core/src/spectral.rs:1945:9: replace <impl OnlineModel for Spectral>::read_copy_at -> Option<Self> with None
+crates/rheon-core/src/spectral.rs:1949:9: replace <impl OnlineModel for Spectral>::window_emptied -> bool with true
+crates/rheon-core/src/spectral.rs:1949:9: replace <impl OnlineModel for Spectral>::window_emptied -> bool with false
+crates/rheon-core/src/spectral.rs:1953:9: replace <impl OnlineModel for Spectral>::read_key_at -> Option<crate::CutKey> with None
+crates/rheon-core/src/spectral.rs:1957:9: replace <impl OnlineModel for Spectral>::read_key_holds -> bool with true
+crates/rheon-core/src/spectral.rs:1957:9: replace <impl OnlineModel for Spectral>::read_key_holds -> bool with false
+crates/rheon-core/src/spectral.rs:1961:9: replace <impl OnlineModel for Spectral>::predict_settled_into with ()
+crates/rheon-core/src/spectral.rs:2021:9: replace <impl OnlineModel for Spectral>::window_shadow -> Option<crate::WindowShadow> with None
+crates/rheon-core/src/spectral.rs:2029:9: replace <impl OnlineModel for Spectral>::window_bytes -> u64 with 0
+crates/rheon-core/src/spectral.rs:2029:9: replace <impl OnlineModel for Spectral>::window_bytes -> u64 with 1
+crates/rheon-core/src/spectral.rs:2033:9: replace <impl OnlineModel for Spectral>::window_could_refuse -> bool with true
+crates/rheon-core/src/spectral.rs:2033:9: replace <impl OnlineModel for Spectral>::window_could_refuse -> bool with false
+crates/rheon-core/src/spectral.rs:2057:21: replace && with || in <impl OnlineModel for Spectral>::restore
+crates/rheon-core/src/spectral.rs:2056:21: replace && with || in <impl OnlineModel for Spectral>::restore
+crates/rheon-core/src/spectral.rs:2053:21: replace && with || in <impl OnlineModel for Spectral>::restore
+crates/rheon-core/src/spectral.rs:2055:67: replace && with || in <impl OnlineModel for Spectral>::restore
+crates/rheon-core/src/spectral.rs:2055:49: replace && with || in <impl OnlineModel for Spectral>::restore
+crates/rheon-core/src/spectral.rs:2061:80: replace && with || in <impl OnlineModel for Spectral>::restore
+crates/rheon-core/src/spectral.rs:2061:62: replace && with || in <impl OnlineModel for Spectral>::restore
+crates/rheon-core/src/spectral.rs:2064:29: replace && with || in <impl OnlineModel for Spectral>::restore
+crates/rheon-core/src/spectral.rs:2063:29: replace && with || in <impl OnlineModel for Spectral>::restore
+crates/rheon-core/src/spectral.rs:2063:70: replace && with || in <impl OnlineModel for Spectral>::restore
+crates/rheon-core/src/spectral.rs:2066:37: replace && with || in <impl OnlineModel for Spectral>::restore
+crates/rheon-core/src/spectral.rs:2066:77: replace && with || in <impl OnlineModel for Spectral>::restore
+crates/rheon-core/src/spectral.rs:2102:9: replace <impl OnlineModel for Spectral>::n_targets -> usize with 0
+crates/rheon-core/src/spectral.rs:2102:9: replace <impl OnlineModel for Spectral>::n_targets -> usize with 1
+crates/rheon-core/src/spectral.rs:2106:9: replace <impl OnlineModel for Spectral>::n_features -> usize with 1
+crates/rheon-core/src/spectral.rs:2110:9: replace <impl OnlineModel for Spectral>::n_outputs -> usize with 0
+crates/rheon-core/src/spectral.rs:2110:9: replace <impl OnlineModel for Spectral>::n_outputs -> usize with 1
+crates/rheon-core/src/spectral.rs:2110:28: replace * with + in <impl OnlineModel for Spectral>::n_outputs
+crates/rheon-core/src/spectral.rs:2110:28: replace * with / in <impl OnlineModel for Spectral>::n_outputs

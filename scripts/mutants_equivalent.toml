@@ -4891,3 +4891,14 @@ why = """the line is reached only where the row adds to the sums or decays them:
 no value and `lam == 1` left the loop above, its step owed (`owed` has one entry a target \
 without a window, which is the only model that keeps a count), so `w > 0` or `lam != 1` \
 holds and `w >= 0` changes nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spectral.rs"
+function = "<impl OnlineModel for Spectral>::step_row_into"
+mutation = "replace != with =="
+line_has = "if prev_key != key || rot.len() != self.cfg.frequencies.len() {"
+columns = [41]
+why = """the second `!=`: `rot` is kept only filled, one rotation a frequency, or absent (a key \
+that cannot match is then used), so `rot.len()` is the number of frequencies whenever `key` \
+is the last row's; the mutant computes the rotations of the same step again, the same `libm` \
+calls on the same argument, where the original reuses them"""
