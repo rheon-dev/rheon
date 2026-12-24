@@ -239,3 +239,15 @@ fn a_level_whose_brackets_far_end_underflows_is_still_solved() {
         );
     }
 }
+
+/// Far in the lower tail, with `γ` near a half, where the law is flat below
+/// the quantile, the search still finds it.
+#[test]
+#[ignore = "extended: a solve in the far tail"]
+fn a_far_lower_tail_quantile_near_gamma_a_half_is_found() {
+    let (p, gamma) = (1e-4, 0.45);
+    let q = boundary_quantile(p, gamma);
+    assert!(q.is_finite(), "{q}");
+    let got = boundary_cdf(q, gamma);
+    assert!((got - p).abs() < 1e-9, "P(Z <= {q}) = {got}");
+}
