@@ -206,3 +206,71 @@ crates/rheon-core/src/kalman/nonlinear.rs:623:12: delete ! in KalmanObs::validat
 crates/rheon-core/src/kalman/nonlinear.rs:623:33: delete ! in KalmanObs::validate
 crates/rheon-core/src/kalman/nonlinear.rs:651:12: delete ! in KalmanObs::validate
 crates/rheon-core/src/kalman/nonlinear.rs:651:41: replace && with || in KalmanObs::validate
+crates/rheon-core/src/kalman/nonlinear.rs:651:59: replace > with == in KalmanObs::validate
+crates/rheon-core/src/kalman/nonlinear.rs:651:59: replace > with < in KalmanObs::validate
+crates/rheon-core/src/kalman/nonlinear.rs:651:59: replace > with >= in KalmanObs::validate
+crates/rheon-core/src/kalman/nonlinear.rs:658:12: delete ! in KalmanObs::validate
+crates/rheon-core/src/kalman/nonlinear.rs:665:12: delete ! in KalmanObs::validate
+crates/rheon-core/src/kalman/nonlinear.rs:674:58: replace + with * in KalmanObs::validate
+crates/rheon-core/src/kalman/nonlinear.rs:675:16: delete ! in KalmanObs::validate
+crates/rheon-core/src/kalman/nonlinear.rs:675:54: replace && with || in KalmanObs::validate
+crates/rheon-core/src/kalman/nonlinear.rs:675:37: replace > with == in KalmanObs::validate
+crates/rheon-core/src/kalman/nonlinear.rs:675:37: replace > with < in KalmanObs::validate
+crates/rheon-core/src/kalman/nonlinear.rs:675:20: replace + with * in KalmanObs::validate
+crates/rheon-core/src/kalman/nonlinear.rs:675:48: replace > with == in KalmanObs::validate
+crates/rheon-core/src/kalman/nonlinear.rs:675:48: replace > with < in KalmanObs::validate
+crates/rheon-core/src/kalman/nonlinear.rs:694:5: replace kalman_gaussian_identity_refusal -> String with String::new()
+crates/rheon-core/src/kalman/nonlinear.rs:694:5: replace kalman_gaussian_identity_refusal -> String with "xyzzy".into()
+crates/rheon-core/src/kalman/nonlinear.rs:707:9: replace <impl Serialize for VecF64OrTag<'_>>::serialize -> Result<S::Ok, S::Error> with Ok(Default::default())
+crates/rheon-core/src/kalman/nonlinear.rs:719:9: replace <impl Serialize for KalmanCfg>::serialize -> Result<S::Ok, S::Error> with Ok(Default::default())
+crates/rheon-core/src/kalman/nonlinear.rs:723:56: replace || with && in <impl Serialize for KalmanCfg>::serialize
+crates/rheon-core/src/kalman/nonlinear.rs:724:46: replace || with && in <impl Serialize for KalmanCfg>::serialize
+crates/rheon-core/src/kalman/nonlinear.rs:724:23: delete ! in <impl Serialize for KalmanCfg>::serialize
+crates/rheon-core/src/kalman/nonlinear.rs:725:54: replace || with && in <impl Serialize for KalmanCfg>::serialize
+crates/rheon-core/src/kalman/nonlinear.rs:726:48: replace || with && in <impl Serialize for KalmanCfg>::serialize
+crates/rheon-core/src/kalman/nonlinear.rs:734:13: replace + with - in <impl Serialize for KalmanCfg>::serialize
+crates/rheon-core/src/kalman/nonlinear.rs:734:13: replace + with * in <impl Serialize for KalmanCfg>::serialize
+crates/rheon-core/src/kalman/nonlinear.rs:733:13: replace + with - in <impl Serialize for KalmanCfg>::serialize
+crates/rheon-core/src/kalman/nonlinear.rs:733:13: replace + with * in <impl Serialize for KalmanCfg>::serialize
+crates/rheon-core/src/kalman/nonlinear.rs:732:13: replace + with - in <impl Serialize for KalmanCfg>::serialize
+crates/rheon-core/src/kalman/nonlinear.rs:732:13: replace + with * in <impl Serialize for KalmanCfg>::serialize
+crates/rheon-core/src/kalman/nonlinear.rs:731:13: replace + with - in <impl Serialize for KalmanCfg>::serialize
+crates/rheon-core/src/kalman/nonlinear.rs:731:13: replace + with * in <impl Serialize for KalmanCfg>::serialize
+crates/rheon-core/src/kalman/nonlinear.rs:730:13: replace + with - in <impl Serialize for KalmanCfg>::serialize
+crates/rheon-core/src/kalman/nonlinear.rs:730:13: replace + with * in <impl Serialize for KalmanCfg>::serialize
+crates/rheon-core/src/kalman/nonlinear.rs:729:13: replace + with - in <impl Serialize for KalmanCfg>::serialize
+crates/rheon-core/src/kalman/nonlinear.rs:729:13: replace + with * in <impl Serialize for KalmanCfg>::serialize
+crates/rheon-core/src/kalman/nonlinear.rs:728:13: replace + with - in <impl Serialize for KalmanCfg>::serialize
+crates/rheon-core/src/kalman/nonlinear.rs:728:13: replace + with * in <impl Serialize for KalmanCfg>::serialize
+crates/rheon-core/src/kalman/nonlinear.rs:815:9: replace NonlinearWork::ensure with ()
+crates/rheon-core/src/kalman/nonlinear.rs:815:31: replace != with == in NonlinearWork::ensure
+crates/rheon-core/src/kalman/nonlinear.rs:823:28: replace != with == in NonlinearWork::ensure
+crates/rheon-core/src/kalman/nonlinear.rs:854:5: replace cholesky -> bool with true
+crates/rheon-core/src/kalman/nonlinear.rs:854:5: replace cholesky -> bool with false
+crates/rheon-core/src/kalman/nonlinear.rs:855:29: replace + with - in cholesky
+crates/rheon-core/src/kalman/nonlinear.rs:855:29: replace + with * in cholesky
+crates/rheon-core/src/kalman/nonlinear.rs:855:25: replace * with + in cholesky
+crates/rheon-core/src/kalman/nonlinear.rs:855:25: replace * with / in cholesky
+crates/rheon-core/src/kalman/nonlinear.rs:857:15: replace -= with += in cholesky
+crates/rheon-core/src/kalman/nonlinear.rs:857:15: replace -= with /= in cholesky
+crates/rheon-core/src/kalman/nonlinear.rs:857:31: replace * with + in cholesky
+crates/rheon-core/src/kalman/nonlinear.rs:857:31: replace * with / in cholesky
+crates/rheon-core/src/kalman/nonlinear.rs:857:26: replace + with * in cholesky
+crates/rheon-core/src/kalman/nonlinear.rs:857:22: replace * with + in cholesky
+crates/rheon-core/src/kalman/nonlinear.rs:857:22: replace * with / in cholesky
+crates/rheon-core/src/kalman/nonlinear.rs:857:41: replace + with * in cholesky
+crates/rheon-core/src/kalman/nonlinear.rs:857:37: replace * with + in cholesky
+crates/rheon-core/src/kalman/nonlinear.rs:857:37: replace * with / in cholesky
+crates/rheon-core/src/kalman/nonlinear.rs:859:12: delete ! in cholesky
+crates/rheon-core/src/kalman/nonlinear.rs:859:16: replace > with == in cholesky
+crates/rheon-core/src/kalman/nonlinear.rs:859:16: replace > with < in cholesky
+crates/rheon-core/src/kalman/nonlinear.rs:863:17: replace + with - in cholesky
+crates/rheon-core/src/kalman/nonlinear.rs:863:17: replace + with * in cholesky
+crates/rheon-core/src/kalman/nonlinear.rs:863:13: replace * with + in cholesky
+crates/rheon-core/src/kalman/nonlinear.rs:863:13: replace * with / in cholesky
+crates/rheon-core/src/kalman/nonlinear.rs:864:20: replace + with - in cholesky
+crates/rheon-core/src/kalman/nonlinear.rs:864:20: replace + with * in cholesky
+crates/rheon-core/src/kalman/nonlinear.rs:865:33: replace + with - in cholesky
+crates/rheon-core/src/kalman/nonlinear.rs:865:33: replace + with * in cholesky
+crates/rheon-core/src/kalman/nonlinear.rs:865:29: replace * with + in cholesky
+crates/rheon-core/src/kalman/nonlinear.rs:865:29: replace * with / in cholesky

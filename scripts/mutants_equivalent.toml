@@ -5334,3 +5334,66 @@ function = "KalmanObs::mean_libm"
 mutation = "replace > with >="
 line_has = "(mu.is_finite() && mu > 0.0).then_some((e, mu))"
 why = "`e` is `eta` held to ±30 (`ETA_CLIP`), so the mean is above 0"
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "NonlinearWork::ensure"
+mutation = "replace * with +"
+line_has = "if self.p_prior.len() != k * k {"
+why = """`p_prior` is read by nothing: its length is the mark that the buffers are sized. With \
+another length there, or another compared, `ensure` sizes them again on a later row, to the \
+same lengths; `ukf.chol` is cut to `n²` by `eval_ukf` before it is read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "NonlinearWork::ensure"
+mutation = "replace * with /"
+line_has = "if self.p_prior.len() != k * k {"
+why = """`p_prior` is read by nothing: its length is the mark that the buffers are sized. With \
+another length there, or another compared, `ensure` sizes them again on a later row, to the \
+same lengths; `ukf.chol` is cut to `n²` by `eval_ukf` before it is read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "NonlinearWork::ensure"
+mutation = "replace * with +"
+line_has = "self.p_prior.resize(k * k, 0.0);"
+why = """`p_prior` is read by nothing: its length is the mark that the buffers are sized. With \
+another length there, or another compared, `ensure` sizes them again on a later row, to the \
+same lengths; `ukf.chol` is cut to `n²` by `eval_ukf` before it is read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "NonlinearWork::ensure"
+mutation = "replace * with /"
+line_has = "self.p_prior.resize(k * k, 0.0);"
+why = """`p_prior` is read by nothing: its length is the mark that the buffers are sized. With \
+another length there, or another compared, `ensure` sizes them again on a later row, to the \
+same lengths; `ukf.chol` is cut to `n²` by `eval_ukf` before it is read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "NonlinearWork::ensure"
+mutation = "replace * with +"
+line_has = "self.ukf.chol.resize(k * k, 0.0);"
+why = """`p_prior` is read by nothing: its length is the mark that the buffers are sized. With \
+another length there, or another compared, `ensure` sizes them again on a later row, to the \
+same lengths; `ukf.chol` is cut to `n²` by `eval_ukf` before it is read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "NonlinearWork::ensure"
+mutation = "replace * with /"
+line_has = "self.ukf.chol.resize(k * k, 0.0);"
+why = """`p_prior` is read by nothing: its length is the mark that the buffers are sized. With \
+another length there, or another compared, `ensure` sizes them again on a later row, to the \
+same lengths; `ukf.chol` is cut to `n²` by `eval_ukf` before it is read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "KalmanObs::validate"
+mutation = "replace > with >="
+line_has = "if !(k + self.ukf_kappa > 0.0 && c > 0.0 && c.is_finite()) {"
+columns = [37]
+why = """at `k + κ == 0` the scale `c = α²(k + κ)` is 0, or not a number where `α²` overflows, \
+and `c > 0` refuses it"""

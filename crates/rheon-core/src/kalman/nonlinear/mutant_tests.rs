@@ -244,3 +244,746 @@ fn a_level_starts_at_the_mean_one_observation_puts_it_at() {
         assert_eq!(got, want, "{family:?} {link:?} {y}");
     }
 }
+
+fn cfg_of(k: usize, o: KalmanObs) -> KalmanCfg {
+    KalmanCfg {
+        n_features: k,
+        n_targets: 1,
+        fit_intercept: true,
+        decay: crate::Decay::Halflife(200.0),
+        half_life: Vec::new(),
+        q: Some(vec![1e-4; k + 1]),
+        obs_var: None,
+        p0: 1.0,
+        share_p: false,
+        min_weight: 0.0,
+        revert_half_life: vec![f64::INFINITY],
+        standardize: false,
+        min_weight_holds_learning: false,
+        noise_units: false,
+        horizons: Vec::new(),
+        obs: o,
+        coef_prior: None,
+        emit_loglik: false,
+        emit_mahal: false,
+        calibrated_noise: false,
+    }
+}
+
+/// The Merwe rule's scale `c = α²(k + κ)` must be a finite number above 0:
+/// it is refused where `α²` leaves the doubles though `k + κ` is above 0,
+/// and taken wherever the product stays in them, `κ` above `k` or not.
+#[test]
+fn the_merwe_scale_must_be_a_finite_number_above_0() {
+    let check = |alpha: f64, kappa: f64| {
+        cfg_of(
+            2,
+            KalmanObs {
+                filter: KalmanFilter::Ukf,
+                ukf_rule: UkfRule::Merwe,
+                ukf_alpha: alpha,
+                ukf_kappa: kappa,
+                ..obs(KalmanFamily::Poisson, KalmanLink::Log, None)
+            },
+        )
+        .validate()
+    };
+    // With the intercept, `k` is 3.
+    for (alpha, kappa) in [
+        (1.0, 0.0),
+        (1.0, 10.0),
+        (1.0, -2.5),
+        (1e-100, 0.0),
+        (1e100, 0.0),
+    ] {
+        assert_eq!(check(alpha, kappa), Ok(()), "{alpha:e} {kappa}");
+    }
+    for (alpha, kappa) in [
+        (1.0, -3.0),
+        (1.0, -4.0),
+        (1e-200, 0.0),
+        (1e200, 0.0),
+        // `α²` is a double and `α²(k + κ)` is not.
+        (1e154, 1e10),
+    ] {
+        let refused = check(alpha, kappa).unwrap_err();
+        assert!(
+            refused.contains("Merwe sigma-point scale"),
+            "{alpha:e} {kappa}: {refused}"
+        );
+    }
+}
+
+/// A config reads back as itself whichever of its trailing optional fields
+/// are set, written as a list, where a field's place is what names it, or
+/// with the names.
+#[test]
+fn a_config_reads_back_whichever_optional_fields_are_set() {
+    for set in 0..128_u32 {
+        let on = |bit: u32| set & (1 << bit) != 0;
+        let mut cfg = cfg_of(1, KalmanObs::default());
+        cfg.noise_units = on(0);
+        if on(1) {
+            cfg.horizons = vec![5.0, 20.0];
+        }
+        if on(2) {
+            cfg.obs = obs(KalmanFamily::Poisson, KalmanLink::Log, None);
+        }
+        if on(3) {
+            cfg.coef_prior = Some(vec![vec![0.5, -1.0]]);
+        }
+        cfg.emit_loglik = on(4);
+        cfg.emit_mahal = on(5);
+        cfg.calibrated_noise = on(6);
+        for bytes in [
+            rmp_serde::to_vec(&cfg).unwrap(),
+            rmp_serde::to_vec_named(&cfg).unwrap(),
+        ] {
+            let back: KalmanCfg =
+                rmp_serde::from_slice(&bytes).unwrap_or_else(|e| panic!("{set:07b}: {e}"));
+            assert_eq!(back, cfg, "{set:07b}");
+        }
+    }
+}
+
+/// Two nonlinear filters fed the same rows are equal: the scratch a step
+/// works in is no part of the model.
+#[test]
+fn a_filters_scratch_is_no_part_of_it() {
+    use crate::OnlineModel;
+    let cfg = cfg_of(2, obs(KalmanFamily::Poisson, KalmanLink::Log, None));
+    let mut a = Kalman::new(cfg.clone()).unwrap();
+    let mut b = Kalman::new(cfg).unwrap();
+    for i in 0..5 {
+        let x = [f64::from(i).sin(), f64::from(i).cos()];
+        for m in [&mut a, &mut b] {
+            m.step(&x, &[Some(2.0)], 1.0, 1.0);
+        }
+    }
+    assert!(a == b);
+    assert!(a == a.clone());
+}
+
+fn gaussian_log() -> KalmanCfg {
+    let mut cfg = cfg_of(2, obs(KalmanFamily::Gaussian, KalmanLink::Log, None));
+    cfg.obs_var = Some(0.5);
+    cfg
+}
+
+fn poisson() -> KalmanCfg {
+    cfg_of(2, obs(KalmanFamily::Poisson, KalmanLink::Log, None))
+}
+
+/// What `validate` says of `base` after `change`.
+fn said(mut base: KalmanCfg, change: impl FnOnce(&mut KalmanCfg)) -> Result<(), String> {
+    change(&mut base);
+    base.validate()
+}
+
+fn refused(base: KalmanCfg, change: impl FnOnce(&mut KalmanCfg), words: &[&str]) {
+    let said = said(base, change).expect_err(words[0]);
+    for w in words {
+        assert!(said.contains(w), "no {w:?} in: {said}");
+    }
+}
+
+/// Each nonlinear observation's settings, on both sides of each bound.
+#[test]
+fn a_nonlinear_setting_outside_its_range_is_refused() {
+    assert_eq!(poisson().validate(), Ok(()));
+    assert_eq!(gaussian_log().validate(), Ok(()));
+    refused(
+        poisson(),
+        |c| c.obs.family = KalmanFamily::Binomial,
+        &[
+            "the binomial family takes the link logit",
+            "must stay below 1",
+        ],
+    );
+    let other = said(poisson(), |c| c.obs.link = KalmanLink::Logit).unwrap_err();
+    assert!(
+        other.contains("the poisson family takes the link log"),
+        "{other}"
+    );
+    assert!(!other.contains("must stay below 1"), "{other}");
+
+    let tweedie = |p: Option<f64>| cfg_of(2, obs(KalmanFamily::Tweedie, KalmanLink::Log, p));
+    for p in [1.0 + 1e-9, 1.5, 2.0 + 1e-9, 3.0] {
+        assert_eq!(tweedie(Some(p)).validate(), Ok(()), "{p}");
+    }
+    for p in [0.5, 1.0, 2.0, f64::INFINITY] {
+        refused(tweedie(Some(p)), |_| {}, &["var_power must be above 1"]);
+    }
+    refused(tweedie(None), |_| {}, &["needs var_power"]);
+    refused(
+        poisson(),
+        |c| c.obs.var_power = Some(1.5),
+        &["var_power is the Tweedie family's power"],
+    );
+
+    for d in [0.0, -1.0, f64::INFINITY] {
+        refused(poisson(), |c| c.obs.dispersion = d, &["dispersion must be"]);
+    }
+    assert_eq!(said(poisson(), |c| c.obs.dispersion = 2.0), Ok(()));
+    refused(
+        gaussian_log(),
+        |c| c.obs.dispersion = 2.0,
+        &["dispersion is for the non-Gaussian families"],
+    );
+    refused(
+        gaussian_log(),
+        |c| c.obs_var = None,
+        &["needs a fixed obs_var"],
+    );
+    refused(
+        poisson(),
+        |c| c.obs_var = Some(1.0),
+        &["obs_var cannot be set"],
+    );
+
+    for a in [0.0, -1.0, f64::INFINITY] {
+        refused(poisson(), |c| c.obs.ukf_alpha = a, &["ukf_alpha must be"]);
+    }
+    for v in [f64::NAN, f64::INFINITY] {
+        refused(poisson(), |c| c.obs.ukf_beta = v, &["ukf_beta must be"]);
+        refused(poisson(), |c| c.obs.ukf_kappa = v, &["ukf_kappa must be"]);
+    }
+    // The scale is Merwe's alone: the other filters take any finite kappa.
+    assert_eq!(said(poisson(), |c| c.obs.ukf_kappa = -5.0), Ok(()));
+    assert_eq!(
+        said(poisson(), |c| {
+            c.obs.filter = KalmanFilter::Ukf;
+            c.obs.ukf_kappa = -5.0;
+        }),
+        Ok(())
+    );
+    assert_eq!(
+        said(poisson(), |c| {
+            c.obs.ukf_rule = UkfRule::Merwe;
+            c.obs.ukf_kappa = -5.0;
+        }),
+        Ok(())
+    );
+}
+
+/// What a nonlinear observation cannot be fitted beside.
+#[test]
+fn a_nonlinear_filter_refuses_what_needs_a_linear_observation() {
+    refused(poisson(), |c| c.q = None, &["needs an explicit q"]);
+    refused(
+        poisson(),
+        |c| c.half_life = vec![10.0],
+        &["needs an explicit q"],
+    );
+    refused(poisson(), |c| c.share_p = true, &["share_p cannot be used"]);
+    refused(
+        poisson(),
+        |c| c.horizons = vec![5.0],
+        &["forecast_spans is only supported"],
+    );
+    let inverse = |fit_intercept: bool| {
+        let mut c = cfg_of(2, obs(KalmanFamily::Gamma, KalmanLink::Inverse, None));
+        c.fit_intercept = fit_intercept;
+        c.q = Some(vec![1e-4; c.k_total()]);
+        c
+    };
+    assert_eq!(inverse(true).validate(), Ok(()));
+    refused(inverse(false), |_| {}, &["without an intercept"]);
+    assert_eq!(
+        said(poisson(), |c| {
+            c.fit_intercept = false;
+            c.q = Some(vec![1e-4; 2]);
+        }),
+        Ok(())
+    );
+
+    // The log likelihood and the Mahalanobis distance are the linear
+    // Gaussian filter's: the refusal says which of the two it is not.
+    type Ask = fn(&mut KalmanCfg);
+    let asks: [(Ask, &str); 2] = [
+        (|c| c.emit_loglik = true, "emit_loglik applies only"),
+        (|c| c.emit_mahal = true, "emit_mahal applies only"),
+    ];
+    for (ask, words) in asks {
+        refused(poisson(), ask, &[words, "not filter=\"ekf\""]);
+        refused(
+            poisson(),
+            |c| {
+                ask(c);
+                c.obs.filter = KalmanFilter::Linear;
+            },
+            &[words, "not family=\"poisson\" with link=\"log\""],
+        );
+        assert_eq!(said(cfg_of(2, KalmanObs::default()), ask), Ok(()));
+    }
+}
+
+/// `cholesky` leaves the lower triangle `L` with `L L' = A`, and refuses a
+/// matrix with a pivot that is not a finite number above 0.
+#[test]
+fn a_cholesky_factor_times_its_transpose_is_the_matrix() {
+    for n in 1..6_usize {
+        // `B B' + I` for a `B` of no pattern.
+        let b: Vec<f64> = (0..n * n).map(|i| ((i * i + 3 * i) as f64).sin()).collect();
+        let mut a = vec![0.0; n * n];
+        for i in 0..n {
+            for j in 0..n {
+                a[i * n + j] = (0..n).map(|l| b[i * n + l] * b[j * n + l]).sum::<f64>();
+            }
+            a[i * n + i] += 1.0;
+        }
+        let mut l = a.clone();
+        assert!(cholesky(&mut l, n));
+        for i in 0..n {
+            assert!(l[i * n + i] > 0.0);
+            for j in 0..=i {
+                let got: f64 = (0..=j).map(|c| l[i * n + c] * l[j * n + c]).sum();
+                close(got, a[i * n + j], 1e-12, &format!("{n}: {i} {j}"));
+            }
+        }
+    }
+    for bad in [
+        [0.0, 0.0, 0.0, 1.0],
+        [1.0, 0.0, 1.0, 1.0],
+        [1.0, 0.0, 2.0, 1.0],
+        [f64::INFINITY, 0.0, 0.0, 1.0],
+        [f64::NAN, 0.0, 0.0, 1.0],
+    ] {
+        assert!(!cholesky(&mut bad.clone(), 2), "{bad:?}");
+    }
+    for bad in [0.0, -1.0, f64::INFINITY, f64::NAN] {
+        assert!(!cholesky(&mut [bad], 1), "{bad}");
+    }
+}
+
+/// `take_rank1_sym` takes `s g g'` from `p`, both triangles alike.
+#[test]
+fn a_rank_one_downdate_takes_s_g_g_transposed() {
+    let n = 4;
+    let gain = [0.5, -1.0, 2.0, 0.25];
+    let s = 0.7;
+    let start: Vec<f64> = (0..n * n)
+        .map(|i| ((i / n) * (i % n) + i / n + i % n) as f64 + 10.0)
+        .collect();
+    let mut p = start.clone();
+    take_rank1_sym(&mut p, &gain, s);
+    for i in 0..n {
+        for j in 0..n {
+            let want = start[i * n + j] - s * gain[i] * gain[j];
+            close(p[i * n + j], want, 1e-14, &format!("{i} {j}"));
+        }
+    }
+}
+
+/// `dμ/dη`, in closed form.
+fn rise_of_mean(o: &KalmanObs, eta: f64) -> f64 {
+    match o.link {
+        KalmanLink::Identity => 1.0,
+        KalmanLink::Log => eta.exp(),
+        KalmanLink::Logit => mean(o, eta) * (1.0 - mean(o, eta)),
+        KalmanLink::Inverse => -1.0 / (eta * eta),
+        KalmanLink::Power => {
+            let a = 1.0 / (1.0 - power(o));
+            a * eta.powf(a - 1.0)
+        }
+    }
+}
+
+// One row's step, computed from the module docs' definitions on the whole
+// vector: the prior is the state's `P` with the gap's process noise, and
+// the posterior is read by dense products, a bisection and `crate::oracle`.
+
+const Q: [f64; 3] = [2e-3, 3e-3, 5e-3];
+
+fn dot(a: &[f64], b: &[f64]) -> f64 {
+    a.iter().zip(b).map(|(x, y)| x * y).sum()
+}
+
+fn times(a: &[f64], x: &[f64]) -> Vec<f64> {
+    a.chunks(x.len()).map(|row| dot(row, x)).collect()
+}
+
+fn feature_row(i: u32) -> [f64; 2] {
+    [(f64::from(i) * 1.3).sin(), (f64::from(i) * 0.7).cos() * 1.5]
+}
+
+/// A target of the family's support, different for each of two targets.
+fn target(o: &KalmanObs, i: u32, j: usize) -> f64 {
+    let u = 0.5 + 0.4 * (f64::from(i) * 2.1 + j as f64).sin();
+    match o.family {
+        KalmanFamily::Binomial => f64::from(u > 0.5),
+        KalmanFamily::Poisson => (u * 4.0).floor(),
+        KalmanFamily::Gaussian if o.link == KalmanLink::Identity => u,
+        _ => 0.3 + u,
+    }
+}
+
+/// The objective's variables for one target of one row.
+struct Row {
+    o: KalmanObs,
+    x: [f64; 3],
+    y: f64,
+    w: f64,
+    phi: f64,
+    beta: Vec<f64>,
+    p: Vec<f64>,
+}
+
+impl Row {
+    fn eta(&self) -> f64 {
+        dot(&self.x, &self.beta)
+    }
+
+    /// `f(δ) = δ²/(2v) + w d(y, g⁻¹(η̃ + δ))/(2φ)`'s derivative.
+    fn slope_of_objective(&self, d: f64, v: f64) -> f64 {
+        let eta = self.eta() + d;
+        let mu = mean(&self.o, eta);
+        d / v
+            - self.w * (self.y - mu) * rise_of_mean(&self.o, eta)
+                / (self.phi * variance(&self.o, mu))
+    }
+
+    fn objective(&self, d: f64, v: f64) -> f64 {
+        let mu = mean(&self.o, self.eta() + d);
+        d * d / (2.0 * v) + self.w * self.o.deviance_libm(self.y, mu) / (2.0 * self.phi)
+    }
+
+    /// The posterior mode along `P z`, by bisection on the derivative,
+    /// inside the link's domain (`η > 0` under inverse and power links).
+    fn mode(&self, v: f64) -> f64 {
+        let floor = match self.o.link {
+            KalmanLink::Inverse | KalmanLink::Power => 1e-9 - self.eta(),
+            _ => f64::NEG_INFINITY,
+        };
+        let mut reach = 0.125;
+        let (mut lo, mut hi) = loop {
+            let (lo, hi) = (floor.max(-reach), floor.max(-reach) + 2.0 * reach);
+            if self.slope_of_objective(lo, v) < 0.0 && self.slope_of_objective(hi, v) > 0.0 {
+                break (lo, hi);
+            }
+            reach *= 2.0;
+            assert!(reach < 1e6, "no mode: {:?}", self.o);
+        };
+        for _ in 0..200 {
+            let mid = 0.5 * (lo + hi);
+            if self.slope_of_objective(mid, v) < 0.0 {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        0.5 * (lo + hi)
+    }
+
+    /// The iterated step: `β + (δ/v) P z` and `(P⁻¹ + w m²/(φV) z z')⁻¹`.
+    fn iterated(&self) -> (Vec<f64>, Vec<f64>) {
+        let pz = times(&self.p, &self.x);
+        let v = dot(&self.x, &pz);
+        let d = self.mode(v);
+        let beta = self
+            .beta
+            .iter()
+            .zip(&pz)
+            .map(|(b, g)| b + d / v * g)
+            .collect();
+        let eta = self.eta() + d;
+        let mu = mean(&self.o, eta);
+        let m = rise_of_mean(&self.o, eta);
+        let information = self.w * m * m / (self.phi * variance(&self.o, mu));
+        let mut precision = crate::oracle::inverse(&self.p);
+        for i in 0..3 {
+            for j in 0..3 {
+                precision[i * 3 + j] += information * self.x[i] * self.x[j];
+            }
+        }
+        (beta, crate::oracle::inverse(&precision))
+    }
+
+    /// Whether the link gives a mean at `η̃ + d`.
+    fn inside(&self, d: f64) -> bool {
+        !matches!(self.o.link, KalmanLink::Inverse | KalmanLink::Power) || self.eta() + d > 0.0
+    }
+
+    /// The unscented transform of the row: `(ζ̄, S, C)` at weight `w`, none
+    /// where a sigma point leaves the link's domain.
+    fn unscented(&self, w: f64) -> Option<(f64, f64, Vec<f64>)> {
+        let o = &self.o;
+        match o.ukf_rule {
+            UkfRule::ScalarIndex => {
+                let pz = times(&self.p, &self.x);
+                let reach = (3.0 * dot(&self.x, &pz)).sqrt();
+                if !self.inside(-reach) {
+                    return None;
+                }
+                let mu = [0.0, reach, -reach].map(|d| mean(o, self.eta() + d));
+                let share = [2.0 / 3.0, 1.0 / 6.0, 1.0 / 6.0];
+                let zbar: f64 = share.iter().zip(&mu).map(|(a, m)| a * m).sum();
+                let noise: f64 = match o.ukf_noise {
+                    UkfNoise::Plugin => variance(o, mu[0]),
+                    UkfNoise::Expected => share
+                        .iter()
+                        .zip(&mu)
+                        .map(|(a, m)| a * variance(o, *m))
+                        .sum(),
+                };
+                let spread: f64 = share
+                    .iter()
+                    .zip(&mu)
+                    .map(|(a, m)| a * (m - zbar) * (m - zbar))
+                    .sum();
+                let rise = (mu[1] - mu[2]) / (2.0 * reach);
+                let cross = pz.iter().map(|g| rise * g).collect();
+                Some((zbar, spread + self.phi * noise / w, cross))
+            }
+            UkfRule::Merwe => {
+                let k = 3.0;
+                let c = o.ukf_alpha * o.ukf_alpha * (k + o.ukf_kappa);
+                // The lower-triangular root of `c P`.
+                let mut root = [0.0_f64; 9];
+                for j in 0..3 {
+                    let d = c * self.p[j * 3 + j]
+                        - (0..j)
+                            .map(|l| root[j * 3 + l] * root[j * 3 + l])
+                            .sum::<f64>();
+                    root[j * 3 + j] = d.sqrt();
+                    for i in j + 1..3 {
+                        let s = c * self.p[i * 3 + j]
+                            - (0..j)
+                                .map(|l| root[i * 3 + l] * root[j * 3 + l])
+                                .sum::<f64>();
+                        root[i * 3 + j] = s / root[j * 3 + j];
+                    }
+                }
+                let mut offsets = vec![[0.0; 3]];
+                for col in 0..3 {
+                    let column = [root[col], root[3 + col], root[6 + col]];
+                    offsets.push(column);
+                    offsets.push(column.map(|v| -v));
+                }
+                if offsets.iter().any(|d| !self.inside(dot(&self.x, d))) {
+                    return None;
+                }
+                let mu: Vec<f64> = offsets
+                    .iter()
+                    .map(|d| mean(o, self.eta() + dot(&self.x, d)))
+                    .collect();
+                let first = (c - k) / c;
+                let weights = |centre: f64| {
+                    let mut all = vec![0.5 / c; offsets.len()];
+                    all[0] = centre;
+                    all
+                };
+                let wm = weights(first);
+                let wc = weights(first + 1.0 - o.ukf_alpha * o.ukf_alpha + o.ukf_beta);
+                let zbar = dot(&wm, &mu);
+                let noise = match o.ukf_noise {
+                    UkfNoise::Plugin => variance(o, mu[0]),
+                    UkfNoise::Expected => {
+                        wm.iter().zip(&mu).map(|(a, m)| a * variance(o, *m)).sum()
+                    }
+                };
+                let spread: f64 = wc
+                    .iter()
+                    .zip(&mu)
+                    .map(|(a, m)| a * (m - zbar) * (m - zbar))
+                    .sum();
+                let cross = (0..3)
+                    .map(|i| {
+                        wc.iter()
+                            .zip(&mu)
+                            .zip(&offsets)
+                            .map(|((a, m), d)| a * d[i] * (m - zbar))
+                            .sum()
+                    })
+                    .collect();
+                Some((zbar, spread + self.phi * noise / w, cross))
+            }
+        }
+    }
+
+    /// The unscented step where it has a transform and its posterior is in
+    /// the domain and no less likely than the prior along `P z`, else the
+    /// iterated one. The flag says which.
+    fn unscented_step(&self) -> (Vec<f64>, Vec<f64>, bool) {
+        let iterated = || {
+            let (beta, p) = self.iterated();
+            (beta, p, false)
+        };
+        let Some((zbar, s, cross)) = self.unscented(self.w) else {
+            return iterated();
+        };
+        let gain: Vec<f64> = cross.iter().map(|c| c / s).collect();
+        let err = self.y - zbar;
+        let v = dot(&self.x, &times(&self.p, &self.x));
+        let d = err * dot(&self.x, &gain);
+        if !self.inside(d) || self.objective(d, v) > self.objective(0.0, v) {
+            return iterated();
+        }
+        let beta = self
+            .beta
+            .iter()
+            .zip(&gain)
+            .map(|(b, g)| b + g * err)
+            .collect();
+        let mut p = self.p.clone();
+        for i in 0..3 {
+            for j in 0..3 {
+                p[i * 3 + j] -= s * gain[i] * gain[j];
+            }
+        }
+        (beta, p, true)
+    }
+}
+
+fn stepping_obs() -> Vec<KalmanObs> {
+    let mut all = Vec::new();
+    for base in every_obs() {
+        if base.family == KalmanFamily::Gaussian && base.link == KalmanLink::Identity {
+            continue;
+        }
+        let base = KalmanObs {
+            dispersion: if base.family == KalmanFamily::Gaussian {
+                1.0
+            } else {
+                1.7
+            },
+            ..base
+        };
+        all.push(base.clone());
+        for (ukf_rule, ukf_noise) in [
+            (UkfRule::ScalarIndex, UkfNoise::Expected),
+            (UkfRule::ScalarIndex, UkfNoise::Plugin),
+            (UkfRule::Merwe, UkfNoise::Expected),
+            (UkfRule::Merwe, UkfNoise::Plugin),
+        ] {
+            all.push(KalmanObs {
+                filter: KalmanFilter::Ukf,
+                ukf_rule,
+                ukf_noise,
+                ukf_alpha: 0.9,
+                ukf_beta: 1.5,
+                ukf_kappa: 0.5,
+                ..base.clone()
+            });
+        }
+    }
+    all
+}
+
+/// Two targets on two features and an intercept, at a prior wide enough for
+/// the link to matter.
+fn stepping_cfg(o: &KalmanObs) -> KalmanCfg {
+    let mut cfg = cfg_of(2, o.clone());
+    cfg.n_targets = 2;
+    cfg.p0 = 0.05;
+    cfg.q = Some(Q.to_vec());
+    cfg.noise_units = false;
+    if o.family == KalmanFamily::Gaussian {
+        cfg.obs_var = Some(0.8);
+    }
+    cfg
+}
+
+/// Each row's prediction, variance of it and step are their definitions:
+/// every family and link, the extended filter and both unscented rules with
+/// both noises, at weights other than 1 and gaps other than 1.
+#[test]
+fn a_nonlinear_rows_step_is_its_definition() {
+    use crate::OnlineModel;
+    let (mut unscented, mut iterated) = (0, 0);
+    for o in stepping_obs() {
+        let cfg = stepping_cfg(&o);
+        let phi = cfg.obs_var.unwrap_or(o.dispersion);
+        let mut m = Kalman::new(cfg).unwrap();
+        for i in 0..40_u32 {
+            let what = format!("{o:?} row {i}");
+            let x = feature_row(i);
+            let y = [target(&o, i, 0), target(&o, i, 1)];
+            let (d, w) = (0.5 + f64::from(i % 3), 0.4 + 0.5 * f64::from(i % 4));
+            let before = m.clone();
+            let read = m.predict(&x, d);
+            let step = m.step(&x, &[Some(y[0]), Some(y[1])], d, w);
+            assert_eq!(
+                read.pred.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                step.pred.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+                "{what}"
+            );
+            // The first rows start each level and leave the prior wide.
+            if i < 8 {
+                continue;
+            }
+            for j in 0..2 {
+                let mut p = before.p[j].clone();
+                for c in 0..3 {
+                    p[c * 3 + c] += Q[c] * d;
+                }
+                let row = Row {
+                    o: o.clone(),
+                    x: [1.0, x[0], x[1]],
+                    y: y[j],
+                    w,
+                    phi,
+                    beta: before.beta[j].clone(),
+                    p,
+                };
+                let (pred, beta, p) = match o.filter {
+                    KalmanFilter::Ukf => {
+                        let zbar = match row.unscented(w) {
+                            Some((zbar, _, _)) => zbar,
+                            None => mean(&o, row.eta()),
+                        };
+                        let (beta, p, took) = row.unscented_step();
+                        if took {
+                            unscented += 1;
+                        } else {
+                            iterated += 1;
+                        }
+                        (zbar, beta, p)
+                    }
+                    _ => {
+                        let (beta, p) = row.iterated();
+                        (mean(&o, row.eta()), beta, p)
+                    }
+                };
+                close(step.pred[j], pred, 1e-9, &format!("{what}: pred {j}"));
+                for c in 0..3 {
+                    close(
+                        m.beta[j][c],
+                        beta[c],
+                        1e-7,
+                        &format!("{what}: beta {j} {c}"),
+                    );
+                }
+                for c in 0..9 {
+                    close(m.p[j][c], p[c], 1e-7, &format!("{what}: p {j} {c}"));
+                }
+            }
+            // The variance of a prediction at this state, at weight 1.
+            let var = m.pred_var(&x);
+            for j in 0..2 {
+                let row = Row {
+                    o: o.clone(),
+                    x: [1.0, x[0], x[1]],
+                    y: y[j],
+                    w: 1.0,
+                    phi,
+                    beta: m.beta[j].clone(),
+                    p: m.p[j].clone(),
+                };
+                // The extended filter's where there is no transform.
+                let extended = || {
+                    let eta = row.eta();
+                    let gradient = rise_of_mean(&o, eta);
+                    let v = dot(&row.x, &times(&row.p, &row.x));
+                    gradient * gradient * v + phi * variance(&o, mean(&o, eta))
+                };
+                let want = match o.filter {
+                    KalmanFilter::Ukf => row.unscented(1.0).map_or_else(extended, |u| u.1),
+                    _ => extended(),
+                };
+                close(var[j], want, 1e-7, &format!("{what}: variance {j}"));
+            }
+        }
+    }
+    assert!(unscented > 500, "{unscented} {iterated}");
+}
