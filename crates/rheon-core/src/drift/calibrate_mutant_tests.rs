@@ -174,12 +174,10 @@ fn there_is_no_root_where_no_increment_can_be_positive() {
 #[test]
 fn a_page_hinkley_threshold_is_above_zero_or_none() {
     let r0 = 1.0 / PAGE_HINKLEY_NO_DECAY_C0;
-    let mut bits = r0.to_bits() - 64;
-    for _ in 0..128 {
+    for bits in r0.to_bits() - 64..r0.to_bits() + 64 {
         let r = f64::from_bits(bits);
         let h = page_hinkley_threshold(r, 0.5, 4.0);
         assert!(h.is_none_or(|h| h > 0.0), "{r}: {h:?}");
-        bits += 1;
     }
     for r in [0.0, -1.0, 1.0, 2.0, f64::NAN, f64::INFINITY] {
         assert_eq!(page_hinkley_threshold(r, 0.5, 4.0), None, "{r}");
@@ -267,10 +265,8 @@ fn a_cusum_threshold_is_refused_outside_its_domain_and_never_below_zero() {
     // The rate at which the threshold crosses 0, for `δ = 1`: every answer
     // near it is above 0 or none.
     let at = (ln_run_length(1.0, SIEGMUND_OVERSHOOT)).exp().recip();
-    let mut bits = at.to_bits() - 400;
-    for _ in 0..800 {
+    for bits in at.to_bits() - 400..at.to_bits() + 400 {
         let h = cusum_threshold(f64::from_bits(bits), 1.0);
         assert!(h.is_none_or(|h| h > 0.0), "{h:?}");
-        bits += 1;
     }
 }

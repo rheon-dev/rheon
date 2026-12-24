@@ -292,11 +292,10 @@ fn a_row_the_model_cannot_use_is_refused_without_learning() {
         ("weight nan", good, y, 1.0, f64::NAN),
         ("weight below 0", good, y, 1.0, -1.0),
     ];
-    let stale = || {
-        let mut out = Step::default();
-        out.pred = vec![7.0, 7.0];
-        out.n_eff = -3.0;
-        out
+    let stale = || Step {
+        pred: vec![7.0, 7.0],
+        n_eff: -3.0,
+        ..Step::default()
     };
     for (name, x, y, d, w) in bad {
         let mut t = m.clone();

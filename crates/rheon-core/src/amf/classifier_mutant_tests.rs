@@ -196,7 +196,7 @@ fn a_row_inside_a_box_draws_nothing_at_that_node() {
     let root = &m.trees[0].nodes[0];
     let (l, r) = (root.left as usize, root.right as usize);
     let (thr, child_time) = (root.threshold, m.trees[0].nodes[l].time);
-    assert!(0.0 <= thr && thr <= 10.0);
+    assert!((0.0..=10.0).contains(&thr));
     // Query a point inside [0, 10] but off both leaves' single points.
     let x = if thr < 5.0 { 7.0 } else { 3.0 };
     let routed = if x <= thr { l } else { r };
