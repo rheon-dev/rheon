@@ -61,7 +61,7 @@ fn a_density_derivatives_difference_is_the_integral_of_the_second_derivative() {
             for d in [1e-12, 1e-8, 1e-4, 0.02, 0.09, 0.0999, 0.1001, 0.7, 3.0] {
                 let (u_a, u_b) = (mid - 0.5 * d, mid + 0.5 * d);
                 let (want, mass) = simpson(u_a, u_b, |u| density(link, u).2);
-                if !(mass > 1e-280) {
+                if mass.is_nan() || mass <= 1e-280 {
                     continue;
                 }
                 let got =
@@ -244,7 +244,7 @@ fn each_classs_score_and_curvature_are_their_definitions() {
             let ends = [(f64::NEG_INFINITY, lo), (lo, hi), (hi, f64::INFINITY)];
             for (c, &(l, h)) in ends.iter().enumerate() {
                 let want = class(link, l, h);
-                if !(want.p > 1e-250) || !cats.scored(c) {
+                if want.p.is_nan() || want.p <= 1e-250 || !cats.scored(c) {
                     continue;
                 }
                 let what = format!("{link:?} ({l}, {h}] class {c}");
@@ -625,9 +625,9 @@ fn the_priors_objective_gradient_and_matrices_are_their_definitions() {
             assert!(prior.scored(link, &theta, &beta, &mut cats), "{what}");
             // The gradient, at `scale` onto what `g` held.
             let mut score = vec![0.0; m];
-            for c in 0..=q {
+            for (c, &pseudo) in kappa.iter().enumerate() {
                 for (s, v) in score.iter_mut().zip(row.score(c)) {
-                    *s += kappa[c] * v;
+                    *s += pseudo * v;
                 }
             }
             for i in 0..beta.len() {
@@ -648,9 +648,9 @@ fn the_priors_objective_gradient_and_matrices_are_their_definitions() {
             // The two matrices, added onto what each held.
             let uniform = Row::new(link, &uniform_thresholds(link, q), 0.0, &mean).expected();
             let mut own = vec![0.0; m * m];
-            for c in 0..=q {
+            for (c, &pseudo) in kappa.iter().enumerate() {
                 for (o, v) in own.iter_mut().zip(row.curvature(c)) {
-                    *o += kappa[c] * v;
+                    *o += pseudo * v;
                 }
             }
             let mut p = own.clone();
@@ -770,23 +770,23 @@ fn the_triangular_solves_and_packed_forms_are_their_definitions() {
     let v: Vec<f64> = (0..m).map(|i| 1.0 - 0.45 * i as f64).collect();
     let mut x = v.clone();
     fit::forward(&l, &mut x);
-    for i in 0..m {
+    for (i, &vi) in v.iter().enumerate() {
         let got: f64 = (0..m).map(|j| full(i, j) * x[j]).sum();
-        near(got, v[i], 1e-12, "forward");
+        near(got, vi, 1e-12, "forward");
     }
     let mut y = v.clone();
     fit::backward(&l, &mut y);
-    for i in 0..m {
+    for (i, &vi) in v.iter().enumerate() {
         let got: f64 = (0..m).map(|j| full(j, i) * y[j]).sum();
-        near(got, v[i], 1e-12, "backward");
+        near(got, vi, 1e-12, "backward");
     }
     let mut z = v.clone();
     fit::solve(&l, &mut z);
-    for i in 0..m {
+    for (i, &vi) in v.iter().enumerate() {
         let got: f64 = (0..m)
             .map(|k| full(i, k) * (0..m).map(|j| full(j, k) * z[j]).sum::<f64>())
             .sum();
-        near(got, v[i], 1e-11, "solve");
+        near(got, vi, 1e-11, "solve");
     }
     // `l` read as a symmetric matrix.
     let sym = |i: usize, j: usize| if j <= i { full(i, j) } else { full(j, i) };
@@ -1385,8 +1385,8 @@ fn a_probit_class_past_every_asymptote_has_an_exponential_tails_curvatures() {
         for lambda in [1.5, 2.5, 6.0] {
             let d = lambda / z;
             let mid = -(z + 0.5 * d);
-            let e = (-lambda as f64).exp();
-            let p = -(-lambda as f64).exp_m1();
+            let e = (-lambda).exp();
+            let p = -(-lambda).exp_m1();
             let far = e * (lambda - p) / (p * p);
             let near_end = (p - lambda * e) / (p * p);
             let across = z * z * e / (p * p);
