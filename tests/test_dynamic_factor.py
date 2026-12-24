@@ -96,9 +96,31 @@ def test_the_start_names_its_wait_and_independent_series_never_start():
     opened = int(np.argmax(out["pred_y0"].is_not_null().to_numpy()))
     assert 0 < opened < 200
     before = set(out["withheld_reason"][:opened].cast(pl.String).to_list())
-    assert before <= {"below_warm_rows", "not_identified", "not_converged"}
+    assert before <= {
+        "below_warm_rows",
+        "not_identified",
+        "series_fitted_exactly",
+        "not_converged",
+    }
     assert out["withheld_reason"][opened:].is_null().all()
     assert out["factor0"][opened:].is_not_null().all()
+
+
+@pytest.mark.parametrize("extra", ["total", "copy"])
+def test_a_total_beside_its_parts_is_named_and_leaving_it_out_starts(extra):
+    """A series that is the sum of the others, or a copy of one, is fitted
+    exactly by the factors: the panel never starts and every row past the
+    first tries says so. Without that series it starts."""
+    df = _sim(5, 1, 600, 7)
+    parts = df.columns
+    line = pl.sum_horizontal(parts) if extra == "total" else pl.col(parts[0])
+    both = df.with_columns(line.alias("extra"))
+    out = _out(_spec(both, factors=1), both)
+    assert out["pred_y0"].is_null().all()
+    reasons = out["withheld_reason"].cast(pl.String)
+    assert reasons[0] == "below_warm_rows"
+    assert set(reasons[100:]) == {"series_fitted_exactly"}
+    assert _out(_spec(df, factors=1), df)["pred_y0"][100:].is_not_null().all()
 
 
 def test_coef_is_named_by_series():

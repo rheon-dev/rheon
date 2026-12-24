@@ -1,6 +1,6 @@
 //! The forms of the dynamic factor model's layout (PLAN 811), each frozen
 //! non-empty by some fixture: the start buffering, withheld before its fit,
-//! short of convergence and on a bound, and gone; the smoother's ring absent, part-filled and full; the
+//! short of convergence, on a bound and with a series fitted exactly, and gone; the smoother's ring absent, part-filled and full; the
 //! statistics written, every sum of them, for an estimate and empty for
 //! given parameters; the intercepts and the means they are read from
 //! written and zero. Kept apart from `state_fixtures.rs` to
@@ -38,6 +38,7 @@ fn the_dynamic_factor_forms_are_written() {
         "dynamic_factor_decayed",
         "dynamic_factor_not_converged",
         "dynamic_factor_boundary",
+        "dynamic_factor_fitted_exactly",
     ];
     let mut helds = Vec::new();
     for name in names {
@@ -123,6 +124,12 @@ fn the_dynamic_factor_forms_are_written() {
     helds.dedup();
     assert_eq!(
         helds,
-        ["buffering", "not_converged", "not_identified", "on_bound"]
+        [
+            "buffering",
+            "fitted_exactly",
+            "not_converged",
+            "not_identified",
+            "on_bound"
+        ]
     );
 }

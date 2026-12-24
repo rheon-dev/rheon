@@ -50,11 +50,17 @@
 //! filter's squared error at the true parameters, and 0.2% above it started
 //! at the next try.
 //!
+//! Such a try is held `series_fitted_exactly`. Early it may pass with more
+//! rows; where a series is a total beside its parts, or a copy of another,
+//! the factors go on fitting it exactly and the start waits for good.
+//!
 //! **The span.** A try is held `not_identified` before its fit while the
 //! buffer's standardized rows do not span every series (their weighted
 //! Gram not definite by the pivot rule): on fewer dimensions than series a
 //! factor model's likelihood grows without bound as a variance falls to 0
-//! (a Heywood case), and EM stops near 0 on a fit that is no estimate.
+//! (a Heywood case), and EM stops near 0 on a fit that is no estimate. With
+//! as many rows as could span the series it is held `series_fitted_exactly`:
+//! one series is then a line of the others.
 //! Measured on 10 series and 2 factors, starts accepted that way at 5 rows
 //! left the one-step error 0.26 above the filter's at the true parameters
 //! at the 95th percentile of 50 seeds after 2,000 rows, and one seed's
@@ -130,6 +136,7 @@ pub enum Held {
     NotIdentified,
     NotConverged,
     OnBound,
+    FittedExactly,
 }
 
 impl Held {
@@ -139,6 +146,7 @@ impl Held {
             Held::NotIdentified => Reason::NotIdentified,
             Held::NotConverged => Reason::NotConverged,
             Held::OnBound => Reason::OnBound,
+            Held::FittedExactly => Reason::SeriesFittedExactly,
         }
     }
 }
@@ -250,7 +258,14 @@ pub(super) fn fit(s: &Shape, rows: &[f64], j: u32, min_dof: f64) -> Result<Accep
         return Err(Held::NotIdentified);
     };
     if !spans(s, rows, &omega, &means, &sds) {
-        return Err(Held::NotIdentified);
+        // Rows enough to span the series, and they do not: one series is a
+        // line of the others. On fewer rows any panel fails.
+        let held = omega.iter().filter(|w| **w > 0.0).count();
+        return Err(if held >= s.n + usize::from(s.intercept) {
+            Held::FittedExactly
+        } else {
+            Held::NotIdentified
+        });
     }
     let Some(mut prm) = pca_start(s, rows, &omega, &means, &sds) else {
         return Err(Held::NotIdentified);
@@ -269,7 +284,7 @@ pub(super) fn fit(s: &Shape, rows: &[f64], j: u32, min_dof: f64) -> Result<Accep
                 return Err(Held::OnBound);
             }
             if !lin::gt(stats.least_dof() * kish_scale, min_dof) {
-                return Err(Held::NotIdentified);
+                return Err(Held::FittedExactly);
             }
             let ll0 = null_loglik(s, rows, &omega, &means, &sds);
             let stat = 2.0 * (ll - ll0) * kish_scale;
@@ -485,10 +500,6 @@ pub fn smoother_gain(
     true
 }
 
-/// The start's first parameters: the principal components of the
-/// buffer's weighted correlation, a VAR on their scores, rescaled to
-/// identity innovations. `None` where the scores' VAR has no definite
-/// innovation covariance.
 /// Whether the buffer's standardized rows span every series: their
 /// weighted Gram, `Σ ω_t z_t z_tᵀ` with a series not observed at 0, is
 /// definite by the pivot rule. A factor model's likelihood has a maximum
@@ -523,6 +534,10 @@ fn spans(s: &Shape, rows: &[f64], omega: &[f64], means: &[f64], sds: &[f64]) -> 
     lin::chol(&g, n, &mut l)
 }
 
+/// The start's first parameters: the principal components of the
+/// buffer's weighted correlation, a VAR on their scores, rescaled to
+/// identity innovations. `None` where the scores' VAR has no definite
+/// innovation covariance.
 fn pca_start(s: &Shape, rows: &[f64], omega: &[f64], means: &[f64], sds: &[f64]) -> Option<Params> {
     let (n, r, width) = (s.n, s.r, s.n + ROW_HEAD);
     let b = omega.len();

@@ -681,7 +681,7 @@ fn a_start_needs_more_than_its_threshold_of_residual_degrees_of_freedom() {
     for min in [dof, dof * (1.0 + 1e-12)] {
         assert!(matches!(
             start::fit(&s, &rows, 1, min),
-            Err(start::Held::NotIdentified)
+            Err(start::Held::FittedExactly)
         ));
     }
     // Kish's rows: every weight times ten leaves the count.

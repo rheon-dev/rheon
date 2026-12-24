@@ -100,9 +100,11 @@ def dynamic_factor(
     ``settled_frac``, ``withheld_reason``
         Shared readiness fields (:mod:`rheon.spec`). ``withheld_reason`` reads
         ``below_warm_rows`` while the start buffers, ``not_identified`` while
-        its rows do not span the series, or its fit leaves a series' variance
-        four residual degrees of freedom or fewer or fails the test against
-        independent series, ``not_converged`` when its EM runs out of
+        its rows are too few to span the series or its fit fails the test
+        against independent series, ``series_fitted_exactly`` while the
+        factors fit one series exactly (its variance left four residual
+        degrees of freedom or fewer; Notes, "A total beside its parts"),
+        ``not_converged`` when its EM runs out of
         iterations, or ``on_bound`` when its fit's VAR is not stable.
     ``coef``
         Post-row parameters per series: ``intercept`` (with
@@ -233,6 +235,13 @@ def dynamic_factor(
     factor has been spent on that one series. The buffer holds what ``max_state_bytes``
     leaves past the model's fixed part, its oldest row leaving as each new one
     comes.
+
+    **A total beside its parts.** A series that is a sum or a copy of others is
+    fitted exactly, so its variance goes to ``0`` and the filter would read the
+    factors from it alone. Such a panel never starts, and ``withheld_reason``
+    stays ``series_fitted_exactly``. Leave the total out of ``targets`` and sum
+    the parts' predictions; leave a copy out. A near copy may start: its shared
+    noise is a factor of its own, so give ``factors`` one more, or leave it out.
 
     **The level.** Adding a constant to a factor and taking ``Λ`` times it
     from the intercepts leaves every ``μ + Λ f`` as it was. Only the factors'

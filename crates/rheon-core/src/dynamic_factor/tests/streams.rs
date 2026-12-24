@@ -496,7 +496,7 @@ fn a_start_that_spends_its_factor_on_one_series_waits() {
         assert!(acc.stats.least_dof() < 1.5, "{}", acc.stats.least_dof());
         assert!(matches!(
             start::fit(&panel.s, &rows, 1, start::MIN_RESIDUAL_DOF),
-            Err(start::Held::NotIdentified)
+            Err(start::Held::FittedExactly)
         ));
         // The model reads the same threshold: it starts at a later try, with
         // the hold named until then.
@@ -505,13 +505,47 @@ fn a_start_that_spends_its_factor_on_one_series_waits() {
         for (t, y) in panel.ys[..600].iter().enumerate() {
             m.step(&[], &as_opt(y), 1.0, 1.0);
             if t == 15 {
-                assert_eq!(m.own_reason(), Reason::NotIdentified);
+                assert_eq!(m.own_reason(), Reason::SeriesFittedExactly);
             }
             if m.started() && start.is_none() {
                 start = Some(t);
             }
         }
         assert!(start.is_some_and(|t| t > 15), "{start:?}");
+    }
+}
+
+#[test]
+fn a_total_beside_its_parts_is_named_and_the_parts_alone_start() {
+    for seed in [9701, 9702, 9703] {
+        let parts = panel(5, 1, &[0.9], 200, seed);
+        let noise = |t: usize| u(seed, 1 << 32 | t as u64) - 0.5;
+        // The sixth series: the total, the total rounded, a copy of the first.
+        let sixth: [&dyn Fn(usize, &[f64]) -> f64; 3] = [
+            &|_, y| y.iter().sum(),
+            &|t, y| y.iter().sum::<f64>() + 0.01 * noise(t),
+            &|_, y| y[0],
+        ];
+        for (k, of) in sixth.iter().enumerate() {
+            let mut m = DynamicFactor::new(cfg(6, 1, 1, true)).unwrap();
+            for (t, y) in parts.ys.iter().enumerate() {
+                let mut y = y.clone();
+                y.push(of(t, &y));
+                m.step(&[], &as_opt(&y), 1.0, 1.0);
+                if t == 3 {
+                    // Four rows span no six series, whatever they are.
+                    assert_eq!(m.own_reason(), Reason::NotIdentified, "{k}");
+                }
+            }
+            assert!(!m.started(), "seed {seed}, series {k}");
+            assert_eq!(
+                m.own_reason(),
+                Reason::SeriesFittedExactly,
+                "seed {seed}, {k}"
+            );
+        }
+        let (_, m) = run(parts.cfg(), &parts.ys);
+        assert!(m.started(), "seed {seed}: the parts alone");
     }
 }
 

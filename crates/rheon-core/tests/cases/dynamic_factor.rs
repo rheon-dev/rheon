@@ -2,8 +2,8 @@
 //! PLAN 811): an estimate started on a realistic stream of four series of
 //! one correlation (a one-factor panel) with a smoother; its start on the
 //! first rows, on rows that do not span the series, and on four
-//! independent series, withheld by its test, short of convergence and on a
-//! bound; given parameters of two factors at order 2 without an
+//! independent series, withheld by its test, short of convergence, on a
+//! bound and with a series fitted exactly; given parameters of two factors at order 2 without an
 //! intercept; and an estimate under a decay without an intercept. Kept
 //! apart from `cases/mod.rs` to hold that file under the repository's
 //! source-size cap.
@@ -143,6 +143,22 @@ pub(super) fn cases() -> Vec<Case> {
             0,
             Targets::Separate(4),
             12
+        ),
+        // One common factor given two: the second is spent on one series,
+        // which the start then fits exactly, and it holds
+        // `series_fitted_exactly`.
+        case!(
+            "dynamic_factor_fitted_exactly",
+            "DynamicFactor",
+            DynamicFactor,
+            DynamicFactor::new(DynamicFactorCfg {
+                factors: 2,
+                ..cfg(4)
+            })
+            .unwrap(),
+            0,
+            Targets::Correlated(4, false, true),
+            40
         ),
         // Estimated under a half-life, without an intercept, at order 2,
         // its last row one of weight 0: the clock's decay is not yet taken.
