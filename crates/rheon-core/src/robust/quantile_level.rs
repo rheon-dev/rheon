@@ -44,13 +44,14 @@
 //!
 //! The sketch's buckets are 2.2% of a value's distance from 0 wide, so it
 //! holds `v − origin`, and `origin` moves to `ω` once the two are further
-//! apart than the residuals' scale. Only `ω − origin` is ever needed.
+//! apart than the residuals' scale, each bucket's weight spread over its
+//! width. Only `ω − origin` is ever needed.
 
 use serde::{Deserialize, Serialize};
 
-use crate::EwQuantile;
 use crate::huber_refit::{Rows, fitted, kish_of_weights, side_anchors, weighted_select_by};
-use crate::stats::LevelSketch;
+use crate::stats::{LevelSketch, share_between};
+use crate::{EwDiag, EwQuantile};
 
 /// The share of a level served, `max(0, 1 − se²/d²)` with `se² = τ(1 − τ)/m`,
 /// `per_row` being `1/m`.
@@ -79,23 +80,39 @@ pub(super) fn held_level(rows: &Rows<'_>, b: &[f64], intercept: bool, tau: f64) 
     if !r.iter().all(|r| r.is_finite()) {
         return 0.0;
     }
-    let (mut below, mut total) = (0.0, 0.0);
-    for (&r, &v) in r.iter().zip(&v) {
-        total += v;
-        below += if r < 0.0 {
-            v
-        } else if r == 0.0 {
-            0.5 * v
-        } else {
-            0.0
-        };
-    }
+    let total: f64 = v.iter().sum();
+    let below = weight_below_0(&r, &v, total);
     let share = kept(below / total - tau, tau, 1.0 / m);
     if share > 0.0 {
         share * scale * midpoint_quantile(&r, &v, tau * total)
     } else {
         0.0
     }
+}
+
+/// The weight of `r` under 0 as [`midpoint_quantile`]'s inverse reads it,
+/// linear between the midpoints of the values either side. Counted, it would
+/// jump by a row's weight on the sign of a residual at its rounding, and a
+/// Newton step held at a row's own residual leaves that row there.
+fn weight_below_0(r: &[f64], v: &[f64], total: f64) -> f64 {
+    // The nearest value on either side, its weight, and all of it up to 0.
+    let (mut under, mut over): (Option<(f64, f64)>, Option<(f64, f64)>) = (None, None);
+    let mut upto = 0.0;
+    for (&r, &v) in r.iter().zip(v) {
+        if v <= 0.0 {
+            continue;
+        }
+        let near = if r <= 0.0 { &mut under } else { &mut over };
+        upto += if r <= 0.0 { v } else { 0.0 };
+        match near {
+            Some((n, w)) if *n == r => *w += v,
+            Some((n, _)) if n.abs() < r.abs() => {}
+            _ => *near = Some((r, v)),
+        }
+    }
+    let under = under.map(|(n, w)| (n, upto - 0.5 * w));
+    let over = over.map(|(n, w)| (n, upto + 0.5 * w));
+    share_between(under, over, 0.0, total)
 }
 
 fn residuals(rows: &Rows<'_>, b: &[f64], intercept: bool) -> Vec<f64> {
@@ -144,6 +161,10 @@ pub(super) struct LevelStore {
     /// `Σ v²/(Σ v)²` over the rows' decayed weights, `1/m`: a decay does not
     /// move it. 1 while no row is held.
     per_row: f64,
+    /// `x̄`, the features' means over every row learned, where the fit keeps
+    /// none for its scales.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    centre: Option<EwDiag>,
 }
 
 impl LevelStore {
@@ -152,14 +173,55 @@ impl LevelStore {
             sketch: LevelSketch::new(1.0, 1.0),
             moved: 0.0,
             per_row: 1.0,
+            centre: None,
         }
+    }
+
+    /// Whether the store keeps the features' means: of so many features, or
+    /// not.
+    pub(super) fn keep_centre(&mut self, features: Option<usize>) {
+        self.centre = features.map(|k| self.centre.take().unwrap_or_else(|| EwDiag::new(k)));
+    }
+
+    /// The means a store that keeps them starts from, over rows of weight `w`.
+    pub(super) fn start_centre(&mut self, mean: impl Fn(usize) -> f64, w: f64) {
+        if let Some(c) = &mut self.centre {
+            let to = c.parts_mut().0;
+            to.iter_mut().enumerate().for_each(|(i, m)| *m = mean(i));
+            c.set_n_eff(w);
+        }
+    }
+
+    pub(super) fn centre(&self) -> Option<&EwDiag> {
+        self.centre.as_ref()
+    }
+
+    pub(super) fn centre_mut(&mut self) -> Option<&mut EwDiag> {
+        self.centre.as_mut()
+    }
+
+    /// The residuals held become those of [`Self::of`].
+    pub(super) fn rebuild(&mut self, rows: &Rows<'_>, b: &[f64], intercept: bool) {
+        let centre = self.centre.take();
+        *self = Self::of(rows, b, intercept);
+        self.centre = centre;
+    }
+
+    /// And those of [`Self::of_sizes`].
+    pub(super) fn rebuild_of_sizes(&mut self, sizes: &EwQuantile, below: f64, m: f64) {
+        let centre = self.centre.take();
+        *self = Self::of_sizes(sizes, below, m);
+        self.centre = centre;
     }
 
     /// The store of the rows let go, at the coefficients `b` that stand: each
     /// row's residual, divided by `1 − p/m` as [`held_level`] divides its
     /// level, and as it is where `m` is not past `p + 1`. Empty where `b` is
-    /// no fit.
-    pub(super) fn of(rows: &Rows<'_>, b: &[f64], intercept: bool) -> Self {
+    /// no fit, or none.
+    fn of(rows: &Rows<'_>, b: &[f64], intercept: bool) -> Self {
+        if b.is_empty() {
+            return Self::new();
+        }
         let v = rows.decayed_weights();
         let m = kish_of_weights(&v);
         let mut r = residuals(rows, b, intercept);
@@ -177,13 +239,14 @@ impl LevelStore {
             sketch,
             moved: 0.0,
             per_row: 1.0 / m,
+            centre: None,
         }
     }
 
     /// The store a state saved before it goes on with, from the sketch of its
     /// residuals' sizes `|r|`, which held no sign: `below` of each bucket's
     /// weight below 0 and the rest above it, `m` its rows' Kish size.
-    pub(super) fn of_sizes(sizes: &EwQuantile, below: f64, m: f64) -> Self {
+    fn of_sizes(sizes: &EwQuantile, below: f64, m: f64) -> Self {
         let mut to = Self::new();
         sizes.each(|size, w| {
             to.sketch.add(-size, below * w);
@@ -236,15 +299,23 @@ impl LevelStore {
             .off(self.moved, tau, |d| kept(d, tau, self.per_row))
     }
 
-    pub(super) fn has_shape(&self) -> bool {
+    /// Whether a restored store is one this build writes, `features` as
+    /// [`Self::keep_centre`] takes them.
+    pub(super) fn has_shape(&self, features: Option<usize>) -> bool {
         self.sketch.has_shape()
+            && self.centre.as_ref().map(EwDiag::k) == features
             && self.moved.is_finite()
             && self.per_row > 0.0
             && self.per_row <= 1.0 + 1e-9
     }
 
     pub(super) fn held_bytes(&self) -> u64 {
-        self.sketch.held_bytes() + 16
+        let own = std::mem::size_of::<Self>() - std::mem::size_of::<LevelSketch>();
+        let centre = self
+            .centre
+            .as_ref()
+            .map_or(0, |c| 3 * c.k() * size_of::<f64>());
+        self.sketch.held_bytes() + (own + centre) as u64
     }
 }
 

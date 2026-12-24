@@ -33,6 +33,23 @@ pub(crate) fn between_midpoints(
     }
 }
 
+/// The inverse of [`between_midpoints`]: the running weight at `c`, `under`
+/// the row nearest `c` at or below it and `over` the one past it. None of
+/// `total` lies under the first row and all of it under what is past the last.
+pub(crate) fn share_between(
+    under: Option<(f64, f64)>,
+    over: Option<(f64, f64)>,
+    c: f64,
+    total: f64,
+) -> f64 {
+    match (under, over) {
+        (Some((a, at_a)), Some((b, at_b))) => at_a + (at_b - at_a) * ((c - a) / (b - a)),
+        (Some((a, at_a)), None) if a == c => at_a,
+        (Some(_), None) => total,
+        (None, _) => 0.0,
+    }
+}
+
 mod signed;
 pub(crate) use signed::LevelSketch;
 pub use signed::{IQR_BAND_OCTAVES, SignedEwQuantile};

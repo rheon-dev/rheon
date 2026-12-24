@@ -8,7 +8,10 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{IQR_BAND_OCTAVES, Line, PRUNE, RENORM, Side32, SignedPos, index32, one_side_buckets};
+use super::{
+    BINS32, IQR_BAND_OCTAVES, Line, PRUNE, RENORM, Side32, SignedPos, index32, one_side_buckets,
+    value_at32,
+};
 
 /// Weighted signed values in buckets, decayed alike.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -34,6 +37,64 @@ fn sum(w: &[f64]) -> f64 {
         }
     }
     (s[0] + s[2]) + (s[1] + s[3]) + rest.iter().sum::<f64>()
+}
+
+/// The lower edge of bucket `k`.
+fn edge(k: i32) -> f64 {
+    value_at32(f64::from(k) / BINS32)
+}
+
+impl Side32 {
+    /// Each bucket of weight: its edges' magnitudes and its weight.
+    fn spans(&self) -> impl Iterator<Item = (f64, f64, f64)> + '_ {
+        let filled = |(_, w): &(i32, &f64)| **w > 0.0;
+        (self.lo..).zip(&self.buckets).filter(filled).map(|(k, w)| {
+            let at = |k| self.out_anchor_units(edge(k)).min(f64::MAX);
+            (at(k), at(k + 1), *w)
+        })
+    }
+
+    /// The weight `w` spread evenly over the magnitudes `[from, to]`. What
+    /// lies more than a band's octaves under `to` goes to the bucket there: no
+    /// half holds a bucket that far under another. Returns the weight of
+    /// magnitudes too small to be anything but 0.
+    fn spread(&mut self, from: f64, to: f64, w: f64) -> f64 {
+        let (x0, x1) = (self.in_anchor_units(from), self.in_anchor_units(to));
+        if x1 < f64::MIN_POSITIVE {
+            return w;
+        }
+        let under = 0.5f64.powi(2 * IQR_BAND_OCTAVES as i32);
+        let least = (x1 * under).max(f64::MIN_POSITIVE);
+        let (first, last) = (index32(x0.max(least)), index32(x1));
+        self.reach(first, last);
+        if first == last {
+            self.buckets[(first - self.lo) as usize] += w;
+            return 0.0;
+        }
+        let mut a = x0;
+        for k in first..=last {
+            let b = edge(k + 1).min(x1);
+            self.buckets[(k - self.lo) as usize] += w * ((b - a) / (x1 - x0));
+            a = b;
+        }
+        0.0
+    }
+
+    /// Buckets from `first` to `last` at least.
+    fn reach(&mut self, first: i32, last: i32) {
+        if self.buckets.is_empty() {
+            self.lo = first;
+        }
+        if first < self.lo {
+            let more = (self.lo - first) as usize;
+            self.buckets.splice(0..0, std::iter::repeat_n(0.0, more));
+            self.lo = first;
+        }
+        let len = (last - self.lo + 1).max(0) as usize;
+        if len > self.buckets.len() {
+            self.buckets.resize(len, 0.0);
+        }
+    }
 }
 
 impl LevelSketch {
@@ -124,33 +185,65 @@ impl LevelSketch {
         }
     }
 
-    /// Every value moved by `by`, each bucket's weight at its representative.
+    /// Every value moved by `by`. A bucket says no more of its values than
+    /// that they lie between its edges, so its weight is spread evenly over
+    /// them, moved, and shared among the buckets it then covers by the length
+    /// in each. (Put at one value, the buckets a fit's jump filled, each 1/32
+    /// of the jump wide, would stay points that far apart where the residuals
+    /// are now read closely, for as long as their rows are remembered.)
+    ///
     /// The half that `by` points to goes first, so the mirrored values moved
     /// the other way are put in the same order.
     pub(crate) fn moved(&self, by: f64) -> Self {
         let anchor = |s: &Side32| s.anchor.unwrap_or(1.0);
         let mut to = Self::new(anchor(&self.neg), anchor(&self.pos));
         to.scale = self.scale;
-        let line = self.line();
-        let mut put = |at: SignedPos| {
-            let w = line.weight_at(at);
-            if w > 0.0 {
-                to.put(line.value_at(at) + by, w);
+        let neg = |to: &mut Self| {
+            for (lo, hi, w) in self.neg.spans() {
+                to.spread(by - hi, by - lo, w);
             }
         };
-        let neg = |i: i32| SignedPos::Neg(self.neg.lo + i);
-        let pos = |i: i32| SignedPos::Pos(self.pos.lo + i);
-        let (n, p) = (self.neg.buckets.len() as i32, self.pos.buckets.len() as i32);
+        let pos = |to: &mut Self| {
+            for (lo, hi, w) in self.pos.spans() {
+                to.spread(lo + by, hi + by, w);
+            }
+        };
         if by < 0.0 {
-            (0..n).for_each(|i| put(neg(i)));
-            put(SignedPos::Zero);
-            (0..p).for_each(|i| put(pos(i)));
+            neg(&mut to);
+            to.spread(by, by, self.zero);
+            pos(&mut to);
         } else {
-            (0..p).for_each(|i| put(pos(i)));
-            put(SignedPos::Zero);
-            (0..n).for_each(|i| put(neg(i)));
+            pos(&mut to);
+            to.spread(by, by, self.zero);
+            neg(&mut to);
+        }
+        let floor = PRUNE * (sum(&to.neg.buckets) + to.zero + sum(&to.pos.buckets));
+        for side in [&mut to.neg, &mut to.pos] {
+            side.prune_and_rebuild(floor);
+            if !side.buckets.is_empty() {
+                let (lo, hi) = side.kept(side.lo, side.end(), IQR_BAND_OCTAVES);
+                side.fold_to(lo, hi);
+                side.prune_and_rebuild(0.0);
+            }
         }
         to
+    }
+
+    /// The stored weight `w` spread evenly over `[a, b]`, or at `a` where they
+    /// are one number, the halves' totals and tracked places left for the
+    /// caller to build.
+    fn spread(&mut self, a: f64, b: f64, w: f64) {
+        if w <= 0.0 {
+            return;
+        }
+        if a < 0.0 && b > 0.0 {
+            self.zero += self.neg.spread(0.0, -a, w * (-a / (b - a)));
+            self.zero += self.pos.spread(0.0, b, w * (b / (b - a)));
+        } else if a < 0.0 {
+            self.zero += self.neg.spread(-b, -a, w);
+        } else {
+            self.zero += self.pos.spread(a, b, w);
+        }
     }
 
     /// The first bucket whose value may be past `c`, and the weight under it.
@@ -228,12 +321,7 @@ impl LevelSketch {
         let line = self.line();
         let (mut under, mut over) = self.around(c);
         let value = |m: Mid| (line.value_at(m.0), m.1);
-        let below = match (under.map(value), over.map(value)) {
-            (Some((a, at_a)), Some((b, at_b))) => at_a + (at_b - at_a) * ((c - a) / (b - a)),
-            (Some((a, at_a)), None) if a == c => at_a,
-            (Some(_), None) => total,
-            (None, _) => 0.0,
-        };
+        let below = super::super::share_between(under.map(value), over.map(value), c, total);
         let share = kept(below / total - tau);
         if share <= 0.0 {
             return 0.0;

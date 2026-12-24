@@ -193,6 +193,106 @@ fn a_move_keeps_the_weight_and_mirrors() {
     }
 }
 
+/// The share of each new bucket is the length of the moved buckets within it,
+/// computed here one pair at a time: over a move that leaves the values on
+/// their side, one that puts some across 0 and one far past them all.
+#[test]
+fn a_move_spreads_each_bucket_over_its_edges() {
+    let q = sketch(3, 200, 4.0);
+    // Signed edges and weight of every bucket.
+    let spans = |q: &LevelSketch| {
+        let one = |s: &Side32, sign: f64| -> Vec<(f64, f64, f64)> {
+            let at = |i: usize| {
+                let k = s.lo + i as i32;
+                sign * s.anchor.unwrap()
+                    * (1.0 + f64::from(k.rem_euclid(32)) / 32.0)
+                    * f64::from(k.div_euclid(32)).exp2()
+            };
+            (s.buckets.iter().enumerate())
+                .map(|(i, w)| (at(i).min(at(i + 1)), at(i).max(at(i + 1)), *w))
+                .collect()
+        };
+        let mut all = one(&q.neg, -1.0);
+        all.extend(one(&q.pos, 1.0));
+        all
+    };
+    let old = spans(&q);
+    for by in [0.05, -0.4, 40.0, -40.0] {
+        let m = q.moved(by);
+        assert!(m.has_shape());
+        let total = q.weight();
+        let mut covered = 0.0;
+        for (lo, hi, got) in spans(&m) {
+            let mut want = 0.0;
+            for (a, b, w) in &old {
+                let (a, b) = (a + by, b + by);
+                want += w * ((hi.min(b) - lo.max(a)).max(0.0) / (b - a));
+            }
+            if lo <= by && by < hi {
+                want += q.zero;
+            }
+            // What lies nearer 0 than the first bucket is in it.
+            if lo.abs().min(hi.abs()) > 0.05 {
+                assert!(
+                    (got - want).abs() < 1e-9 * total,
+                    "{by} [{lo}, {hi}): {got} {want}"
+                );
+                covered += got;
+            }
+        }
+        assert!(covered > 0.9 * total, "{by}: {covered} of {total}");
+    }
+}
+
+/// The residuals a jump of the fit leaves are read as they are once the
+/// origin is at the fit again: rows that came 20 of their own widths from the
+/// origin, in buckets half a width apart, moved there and joined by as many
+/// that come near it. As points they would leave the share read under a value
+/// a tenth off.
+#[test]
+fn a_jump_leaves_no_points_behind() {
+    let (mut s, jump) = (17, 20.0);
+    let mut q = LevelSketch::new(1.0, 1.0);
+    let mut exact = Vec::new();
+    for i in 0..2_000 {
+        if i == 1_000 {
+            q = q.moved(-jump);
+        }
+        let v = lcg(&mut s) - 0.5 + lcg(&mut s) - 0.5;
+        exact.push(v);
+        q.add(if i < 1_000 { v + jump } else { v }, 1.0);
+    }
+    exact.sort_by(f64::total_cmp);
+    for tau in [0.1, 0.3, 0.5, 0.7, 0.9] {
+        let want = exact[(tau * 2_000.0) as usize];
+        let got = quantile(&q, tau);
+        assert!((got - want).abs() < 0.06, "{tau}: {got} {want}");
+        let c = want + 0.01;
+        let under = exact.partition_point(|v| *v < c) as f64 / 2_000.0;
+        assert!((share(&q, c) - under).abs() < 0.02, "{tau}: {under}");
+    }
+}
+
+/// A value no double can tell from 0 once moved is a 0, and one moved past
+/// the largest double is held at it.
+#[test]
+fn a_move_holds_the_ends_of_the_doubles() {
+    let mut q = LevelSketch::new(1.0, 1.0);
+    q.add(0.0, 2.0);
+    let m = q.moved(0.0);
+    assert_eq!((m.zero, m.weight()), (2.0, 2.0));
+    let m = q.moved(1e-320);
+    assert_eq!((m.zero, m.weight()), (2.0, 2.0));
+    let mut q = LevelSketch::new(1.0, 1.0);
+    q.add(1.7e308, 1.0);
+    q.add(-1e-300, 1.0);
+    for by in [1.7e308, -1.7e308, 1e-300] {
+        let m = q.moved(by);
+        assert!(m.has_shape(), "{by}");
+        assert!((m.weight() - 2.0).abs() < 1e-9, "{by}");
+    }
+}
+
 /// A weight past the largest double in the sketch's own units, and a decay
 /// that ran under its floor, leave the weights right.
 #[test]

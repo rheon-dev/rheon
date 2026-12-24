@@ -179,7 +179,7 @@ fn the_rows_are_counted_by_kishs_size() {
             store.add(1.0, 0.0);
             let m = kish_of_weights(&w);
             assert!((store.per_row * m - 1.0).abs() < 1e-9, "{unit} row {i}");
-            assert!(store.has_shape());
+            assert!(store.has_shape(None));
         }
     }
 }
@@ -290,6 +290,52 @@ fn the_held_quantile_is_the_definitions() {
         }
     }
     assert_eq!(midpoint_quantile(&[], &[], 0.0), 0.0);
+}
+
+/// The share under 0 is the inverse of the held quantile, 0 under every
+/// residual and 1 past them all, and passes a residual at 0 without a jump
+/// where counting it by its sign jumps by its weight.
+#[test]
+fn the_held_share_is_the_inverse_of_the_quantile() {
+    let mut s = 33;
+    for n in 2..50 {
+        let r: Vec<f64> = (0..n).map(|_| normal(&mut s)).collect();
+        let v: Vec<f64> = (0..n)
+            .map(|_| {
+                if lcg(&mut s) < 0.2 {
+                    0.0
+                } else {
+                    0.1 + lcg(&mut s)
+                }
+            })
+            .collect();
+        let total: f64 = v.iter().sum();
+        for tau in [0.1, 0.4, 0.9] {
+            let q = midpoint_quantile(&r, &v, tau * total);
+            let at_q: Vec<f64> = r.iter().map(|r| r - q).collect();
+            let below = weight_below_0(&at_q, &v, total);
+            let held = || r.iter().zip(&v).filter(|r| *r.1 > 0.0).map(|r| *r.0);
+            let (least, most) = (
+                held().fold(f64::MAX, f64::min),
+                held().fold(f64::MIN, f64::max),
+            );
+            if least < q && q < most {
+                assert!((below - tau * total).abs() < 1e-9, "{n} {tau}: {below}");
+            }
+            let shifted = |by: f64| -> Vec<f64> { r.iter().map(|r| r + by).collect() };
+            assert_eq!(weight_below_0(&shifted(1.0 - least), &v, total), 0.0);
+            assert_eq!(weight_below_0(&shifted(-1.0 - most), &v, total), total);
+        }
+    }
+    let at = |r: f64| weight_below_0(&[-1.0, r, 1.0, r], &[1.0, 2.0, 3.0, 0.0], 6.0);
+    assert_eq!(at(0.0), 2.0);
+    assert!((at(1e-15) - 2.0).abs() < 1e-14 && (at(-1e-15) - 2.0).abs() < 1e-14);
+    // Equal ones are one, at the middle of their weight.
+    assert_eq!(
+        weight_below_0(&[0.0, 0.0, -1.0], &[1.0, 3.0, 1.0], 5.0),
+        3.0
+    );
+    assert_eq!(weight_below_0(&[], &[], 0.0), 0.0);
 }
 
 /// An older state's sizes go to the two sides by the share asked for, with
