@@ -1,117 +1,9 @@
-crates/rheon-core/src/knn.rs:100:9: replace KnnWeights::name -> &'static str with ""
-crates/rheon-core/src/knn.rs:100:9: replace KnnWeights::name -> &'static str with "xyzzy"
-crates/rheon-core/src/knn.rs:107:9: replace KnnWeights::parse -> Result<Self, String> with Ok(Default::default())
-crates/rheon-core/src/knn.rs:131:9: replace KnnMetric::name -> &'static str with ""
-crates/rheon-core/src/knn.rs:131:9: replace KnnMetric::name -> &'static str with "xyzzy"
-crates/rheon-core/src/knn.rs:138:9: replace KnnMetric::parse -> Result<Self, String> with Ok(Default::default())
-crates/rheon-core/src/knn.rs:203:9: replace KnnCfg::decays -> bool with true
-crates/rheon-core/src/knn.rs:214:61: replace + with - in KnnCfg::row_bytes
-crates/rheon-core/src/knn.rs:214:11: replace * with + in KnnCfg::row_bytes
-crates/rheon-core/src/knn.rs:214:56: replace + with - in KnnCfg::row_bytes
-crates/rheon-core/src/knn.rs:214:56: replace + with * in KnnCfg::row_bytes
-crates/rheon-core/src/knn.rs:214:37: replace + with - in KnnCfg::row_bytes
-crates/rheon-core/src/knn.rs:214:37: replace + with * in KnnCfg::row_bytes
-crates/rheon-core/src/knn.rs:271:18: replace < with <= in KnnCfg::validate
-crates/rheon-core/src/knn.rs:280:26: replace && with || in KnnCfg::validate
-crates/rheon-core/src/knn.rs:280:20: replace > with >= in KnnCfg::validate
-crates/rheon-core/src/knn.rs:289:17: replace > with >= in KnnCfg::validate
-crates/rheon-core/src/knn.rs:305:32: replace * with + in KnnCfg::fixed_bytes
-crates/rheon-core/src/knn.rs:305:32: replace * with / in KnnCfg::fixed_bytes
-crates/rheon-core/src/knn.rs:306:31: replace * with + in KnnCfg::fixed_bytes
-crates/rheon-core/src/knn.rs:306:31: replace * with / in KnnCfg::fixed_bytes
-crates/rheon-core/src/knn/classifier.rs:61:9: replace KnnClassifier::cfg -> &KnnClassifierCfg with Box::leak(Box::new(Default::default()))
-crates/rheon-core/src/knn/classifier.rs:76:9: replace KnnClassifier::window_len -> usize with 0
-crates/rheon-core/src/knn/classifier.rs:76:9: replace KnnClassifier::window_len -> usize with 1
-crates/rheon-core/src/knn/classifier.rs:81:9: replace KnnClassifier::last_stamp -> Option<crate::Stamp> with None
-crates/rheon-core/src/knn/classifier.rs:86:9: replace KnnClassifier::bytes -> u64 with 0
-crates/rheon-core/src/knn/classifier.rs:86:9: replace KnnClassifier::bytes -> u64 with 1
-crates/rheon-core/src/knn/classifier.rs:92:54: replace || with && in KnnClassifier::label
-crates/rheon-core/src/knn/classifier.rs:92:34: replace || with && in KnnClassifier::label
-crates/rheon-core/src/knn/classifier.rs:92:23: replace || with && in KnnClassifier::label
-crates/rheon-core/src/knn/classifier.rs:114:32: replace < with == in KnnClassifier::read
-crates/rheon-core/src/knn/classifier.rs:114:32: replace < with <= in KnnClassifier::read
-crates/rheon-core/src/knn/classifier.rs:139:45: replace + with - in KnnClassifier::read
-crates/rheon-core/src/knn/classifier.rs:149:9: replace KnnClassifier::predict_at -> Step with Default::default()
-crates/rheon-core/src/knn/classifier.rs:160:9: replace KnnClassifier::predict_with_floor_at -> Step with Default::default()
-crates/rheon-core/src/knn/classifier.rs:221:9: replace <impl OnlineModel for KnnClassifier>::predict_with_floor -> Step with Default::default()
-crates/rheon-core/src/knn/classifier.rs:228:9: replace <impl OnlineModel for KnnClassifier>::stamp_next with ()
-crates/rheon-core/src/knn/classifier.rs:232:9: replace <impl OnlineModel for KnnClassifier>::take_state_warning -> Option<(u64, u64)> with None
-crates/rheon-core/src/knn/classifier.rs:232:9: replace <impl OnlineModel for KnnClassifier>::take_state_warning -> Option<(u64, u64)> with Some((0, 0))
-crates/rheon-core/src/knn/classifier.rs:232:9: replace <impl OnlineModel for KnnClassifier>::take_state_warning -> Option<(u64, u64)> with Some((0, 1))
-crates/rheon-core/src/knn/classifier.rs:232:9: replace <impl OnlineModel for KnnClassifier>::take_state_warning -> Option<(u64, u64)> with Some((1, 0))
-crates/rheon-core/src/knn/classifier.rs:232:9: replace <impl OnlineModel for KnnClassifier>::take_state_warning -> Option<(u64, u64)> with Some((1, 1))
-crates/rheon-core/src/knn/classifier.rs:236:9: replace <impl OnlineModel for KnnClassifier>::state_over_cap -> Option<(u64, u64)> with None
-crates/rheon-core/src/knn/classifier.rs:236:9: replace <impl OnlineModel for KnnClassifier>::state_over_cap -> Option<(u64, u64)> with Some((0, 0))
-crates/rheon-core/src/knn/classifier.rs:236:9: replace <impl OnlineModel for KnnClassifier>::state_over_cap -> Option<(u64, u64)> with Some((0, 1))
-crates/rheon-core/src/knn/classifier.rs:236:9: replace <impl OnlineModel for KnnClassifier>::state_over_cap -> Option<(u64, u64)> with Some((1, 0))
-crates/rheon-core/src/knn/classifier.rs:236:9: replace <impl OnlineModel for KnnClassifier>::state_over_cap -> Option<(u64, u64)> with Some((1, 1))
-crates/rheon-core/src/knn/classifier.rs:240:9: replace <impl OnlineModel for KnnClassifier>::state_warned -> bool with true
-crates/rheon-core/src/knn/classifier.rs:240:9: replace <impl OnlineModel for KnnClassifier>::state_warned -> bool with false
-crates/rheon-core/src/knn/classifier.rs:244:9: replace <impl OnlineModel for KnnClassifier>::mark_state_warned with ()
-crates/rheon-core/src/knn/classifier.rs:248:9: replace <impl OnlineModel for KnnClassifier>::set_state_cap with ()
-crates/rheon-core/src/knn/classifier.rs:252:9: replace <impl OnlineModel for KnnClassifier>::held_state -> Option<(u64, u64)> with None
-crates/rheon-core/src/knn/classifier.rs:252:9: replace <impl OnlineModel for KnnClassifier>::held_state -> Option<(u64, u64)> with Some((0, 0))
-crates/rheon-core/src/knn/classifier.rs:252:9: replace <impl OnlineModel for KnnClassifier>::held_state -> Option<(u64, u64)> with Some((0, 1))
-crates/rheon-core/src/knn/classifier.rs:252:9: replace <impl OnlineModel for KnnClassifier>::held_state -> Option<(u64, u64)> with Some((1, 0))
-crates/rheon-core/src/knn/classifier.rs:252:9: replace <impl OnlineModel for KnnClassifier>::held_state -> Option<(u64, u64)> with Some((1, 1))
-crates/rheon-core/src/knn/classifier.rs:259:9: replace <impl OnlineModel for KnnClassifier>::state_row_bytes -> Option<u64> with None
-crates/rheon-core/src/knn/classifier.rs:259:9: replace <impl OnlineModel for KnnClassifier>::state_row_bytes -> Option<u64> with Some(0)
-crates/rheon-core/src/knn/classifier.rs:259:9: replace <impl OnlineModel for KnnClassifier>::state_row_bytes -> Option<u64> with Some(1)
 crates/rheon-core/src/knn/classifier.rs:264:9: replace <impl OnlineModel for KnnClassifier>::state_clock_span -> Option<crate::ClockSpanBound> with None
 crates/rheon-core/src/knn/classifier.rs:268:35: replace == with != in <impl OnlineModel for KnnClassifier>::state_clock_span
 crates/rheon-core/src/knn/classifier.rs:275:9: replace <impl OnlineModel for KnnClassifier>::row_writes_weights -> bool with false
 crates/rheon-core/src/knn/classifier.rs:279:9: replace <impl OnlineModel for KnnClassifier>::target_n_eff_into -> bool with true
 crates/rheon-core/src/knn/classifier.rs:279:9: replace <impl OnlineModel for KnnClassifier>::target_n_eff_into -> bool with false
-crates/rheon-core/src/knn/classifier.rs:298:78: replace && with || in <impl OnlineModel for KnnClassifier>::restore
-crates/rheon-core/src/knn/classifier.rs:298:58: replace && with || in <impl OnlineModel for KnnClassifier>::restore
-crates/rheon-core/src/knn/classifier.rs:298:83: replace < with <= in <impl OnlineModel for KnnClassifier>::restore
-crates/rheon-core/src/knn/classifier.rs:312:9: replace <impl OnlineModel for KnnClassifier>::n_targets -> usize with 0
-crates/rheon-core/src/knn/classifier.rs:316:9: replace <impl OnlineModel for KnnClassifier>::n_features -> usize with 0
-crates/rheon-core/src/knn/classifier.rs:316:9: replace <impl OnlineModel for KnnClassifier>::n_features -> usize with 1
-crates/rheon-core/src/knn/classifier.rs:320:9: replace <impl OnlineModel for KnnClassifier>::n_outputs -> usize with 0
-crates/rheon-core/src/knn/classifier.rs:320:9: replace <impl OnlineModel for KnnClassifier>::n_outputs -> usize with 1
-crates/rheon-core/src/knn/classifier.rs:320:11: replace + with - in <impl OnlineModel for KnnClassifier>::n_outputs
-crates/rheon-core/src/knn/classifier.rs:320:11: replace + with * in <impl OnlineModel for KnnClassifier>::n_outputs
-crates/rheon-core/src/knn/rbf.rs:43:9: replace RbfKernel::name -> &'static str with ""
-crates/rheon-core/src/knn/rbf.rs:43:9: replace RbfKernel::name -> &'static str with "xyzzy"
-crates/rheon-core/src/knn/rbf.rs:56:9: replace RbfKernel::parse -> Result<Self, String> with Ok(Default::default())
-crates/rheon-core/src/knn/rbf.rs:61:32: replace == with != in RbfKernel::parse
-crates/rheon-core/src/knn/rbf.rs:85:9: replace RbfKernel::min_degree -> i64 with 1
-crates/rheon-core/src/knn/rbf.rs:86:13: delete match arm Self::Multiquadric | Self::Linear in RbfKernel::min_degree
-crates/rheon-core/src/knn/rbf.rs:88:13: delete match arm Self::Quintic in RbfKernel::min_degree
-crates/rheon-core/src/knn/rbf.rs:89:18: delete - in RbfKernel::min_degree
-crates/rheon-core/src/knn/rbf.rs:97:29: delete - in RbfKernel::phi
-crates/rheon-core/src/knn/rbf.rs:102:27: replace * with + in RbfKernel::phi
-crates/rheon-core/src/knn/rbf.rs:102:27: replace * with / in RbfKernel::phi
-crates/rheon-core/src/knn/rbf.rs:102:23: replace * with + in RbfKernel::phi
-crates/rheon-core/src/knn/rbf.rs:102:23: replace * with / in RbfKernel::phi
-crates/rheon-core/src/knn/rbf.rs:105:34: replace * with + in RbfKernel::phi
-crates/rheon-core/src/knn/rbf.rs:105:30: replace * with + in RbfKernel::phi
-crates/rheon-core/src/knn/rbf.rs:106:30: delete - in RbfKernel::phi
-crates/rheon-core/src/knn/rbf.rs:106:46: replace * with + in RbfKernel::phi
-crates/rheon-core/src/knn/rbf.rs:106:42: replace * with + in RbfKernel::phi
-crates/rheon-core/src/knn/rbf.rs:106:38: replace * with + in RbfKernel::phi
-crates/rheon-core/src/knn/rbf.rs:106:34: replace * with + in RbfKernel::phi
-crates/rheon-core/src/knn/rbf.rs:107:35: delete - in RbfKernel::phi
-crates/rheon-core/src/knn/rbf.rs:107:43: replace + with * in RbfKernel::phi
-crates/rheon-core/src/knn/rbf.rs:107:39: replace * with + in RbfKernel::phi
-crates/rheon-core/src/knn/rbf.rs:108:46: replace / with % in RbfKernel::phi
-crates/rheon-core/src/knn/rbf.rs:108:46: replace / with * in RbfKernel::phi
-crates/rheon-core/src/knn/rbf.rs:108:51: replace * with + in RbfKernel::phi
-crates/rheon-core/src/knn/rbf.rs:109:43: replace / with % in RbfKernel::phi
-crates/rheon-core/src/knn/rbf.rs:109:52: replace + with - in RbfKernel::phi
-crates/rheon-core/src/knn/rbf.rs:109:48: replace * with + in RbfKernel::phi
-crates/rheon-core/src/knn/rbf.rs:110:32: delete - in RbfKernel::phi
-crates/rheon-core/src/knn/rbf.rs:110:36: replace * with + in RbfKernel::phi
-crates/rheon-core/src/knn/rbf.rs:143:9: replace RbfCfg::epsilon -> f64 with 1.0
-crates/rheon-core/src/knn/rbf.rs:143:9: replace RbfCfg::epsilon -> f64 with -1.0
-crates/rheon-core/src/knn/rbf.rs:154:14: replace < with == in RbfCfg::n_monomials
-crates/rheon-core/src/knn/rbf.rs:154:14: replace < with <= in RbfCfg::n_monomials
-crates/rheon-core/src/knn/rbf.rs:161:18: replace > with == in RbfCfg::n_monomials
 crates/rheon-core/src/knn/rbf.rs:161:18: replace > with >= in RbfCfg::n_monomials
-crates/rheon-core/src/knn/rbf.rs:179:24: replace match guard !(e.is_finite() && e > 0.0) with false in RbfCfg::validate
-crates/rheon-core/src/knn/rbf.rs:179:40: replace && with || in RbfCfg::validate
-crates/rheon-core/src/knn/rbf.rs:179:45: replace > with >= in RbfCfg::validate
 crates/rheon-core/src/knn/rbf.rs:189:33: replace < with == in RbfCfg::validate
 crates/rheon-core/src/knn/rbf.rs:189:33: replace < with > in RbfCfg::validate
 crates/rheon-core/src/knn/rbf.rs:189:33: replace < with <= in RbfCfg::validate
@@ -156,49 +48,15 @@ crates/rheon-core/src/knn/regressor.rs:355:9: replace <impl OnlineModel for KnnR
 crates/rheon-core/src/knn/regressor.rs:359:9: replace <impl OnlineModel for KnnRegressor>::target_n_eff_into -> bool with true
 crates/rheon-core/src/knn/regressor.rs:359:9: replace <impl OnlineModel for KnnRegressor>::target_n_eff_into -> bool with false
 crates/rheon-core/src/knn/window.rs:160:9: replace KnnWindow::len -> usize with 0
-crates/rheon-core/src/knn/window.rs:235:16: replace *= with += in KnnWindow::advance
-crates/rheon-core/src/knn/window.rs:235:16: replace *= with /= in KnnWindow::advance
-crates/rheon-core/src/knn/window.rs:248:18: replace <= with > in KnnWindow::scale_now
 crates/rheon-core/src/knn/window.rs:261:9: replace KnnWindow::oldest_has_left -> bool with true
-crates/rheon-core/src/knn/window.rs:261:9: replace KnnWindow::oldest_has_left -> bool with false
 crates/rheon-core/src/knn/window.rs:261:32: replace > with == in KnnWindow::oldest_has_left
-crates/rheon-core/src/knn/window.rs:261:32: replace > with < in KnnWindow::oldest_has_left
 crates/rheon-core/src/knn/window.rs:261:32: replace > with >= in KnnWindow::oldest_has_left
 crates/rheon-core/src/knn/window.rs:266:9: replace KnnWindow::left_at -> usize with 1
-crates/rheon-core/src/knn/window.rs:300:20: replace * with / in KnnWindow::subtract
-crates/rheon-core/src/knn/window.rs:304:35: replace == with != in KnnWindow::subtract
-crates/rheon-core/src/knn/window.rs:307:24: replace - with + in KnnWindow::subtract
-crates/rheon-core/src/knn/window.rs:307:24: replace - with / in KnnWindow::subtract
 crates/rheon-core/src/knn/window.rs:319:9: replace KnnWindow::pop_oldest with ()
 crates/rheon-core/src/knn/window.rs:319:23: replace == with != in KnnWindow::pop_oldest
-crates/rheon-core/src/knn/window.rs:324:31: replace - with + in KnnWindow::pop_oldest
-crates/rheon-core/src/knn/window.rs:324:31: replace - with / in KnnWindow::pop_oldest
-crates/rheon-core/src/knn/window.rs:342:9: replace KnnWindow::trim with ()
 crates/rheon-core/src/knn/window.rs:356:17: replace > with >= in KnnWindow::cut_at
-crates/rheon-core/src/knn/window.rs:365:36: replace - with + in KnnWindow::cut_at
-crates/rheon-core/src/knn/window.rs:365:32: replace - with + in KnnWindow::cut_at
-crates/rheon-core/src/knn/window.rs:365:32: replace - with / in KnnWindow::cut_at
-crates/rheon-core/src/knn/window.rs:422:19: replace < with <= in KnnWindow::step
-crates/rheon-core/src/knn/window.rs:434:47: replace - with + in KnnWindow::step
-crates/rheon-core/src/knn/window.rs:434:54: replace * with / in KnnWindow::step
-crates/rheon-core/src/knn/window.rs:499:61: replace / with * in KnnWindow::scale
-crates/rheon-core/src/knn/window.rs:518:36: replace * with / in KnnWindow::scale
-crates/rheon-core/src/knn/window.rs:520:38: replace - with + in KnnWindow::scale
-crates/rheon-core/src/knn/window.rs:529:51: replace == with != in KnnWindow::scale
-crates/rheon-core/src/knn/window.rs:529:46: replace + with * in KnnWindow::scale
-crates/rheon-core/src/knn/window.rs:545:41: replace / with * in KnnWindow::scale
-crates/rheon-core/src/knn/window.rs:546:61: replace || with && in KnnWindow::scale
-crates/rheon-core/src/knn/window.rs:546:45: replace || with && in KnnWindow::scale
-crates/rheon-core/src/knn/window.rs:564:32: replace * with + in KnnWindow::scaled
-crates/rheon-core/src/knn/window.rs:564:32: replace * with / in KnnWindow::scaled
-crates/rheon-core/src/knn/window.rs:613:18: replace < with == in KnnWindow::search
-crates/rheon-core/src/knn/window.rs:613:18: replace < with <= in KnnWindow::search
 crates/rheon-core/src/knn/window.rs:637:25: replace > with >= in KnnWindow::select
 crates/rheon-core/src/knn/window.rs:638:45: replace - with / in KnnWindow::select
-crates/rheon-core/src/knn/window.rs:663:70: replace / with * in KnnWindow::neighbor_weights
-crates/rheon-core/src/knn/window.rs:686:19: replace && with || in KnnWindow::neighbor_weights
-crates/rheon-core/src/knn/window.rs:686:13: replace > with >= in KnnWindow::neighbor_weights
-crates/rheon-core/src/knn/window.rs:695:50: replace && with || in KnnWindow::restore_shape
 crates/rheon-core/src/isotonic.rs:134:9: replace IsotonicCfg::cap -> u64 with 0
 crates/rheon-core/src/isotonic.rs:134:9: replace IsotonicCfg::cap -> u64 with 1
 crates/rheon-core/src/isotonic.rs:138:9: replace IsotonicCfg::windowed -> bool with true
