@@ -1556,3 +1556,43 @@ so the two signs give the same double but where `anchor_hi` is at a power of two
 or the sum is a tie, and then 1 ulp apart; over 400 standardized streams of 80 \
 rows (features about 0, 8, 1024 and 1e9) 40 of 223,840 leverages and `G⁻¹ x` \
 values differ, by at most 7 ulps and 1.2e-15 of the value"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/gramfit/trisolve.rs"
+function = "forward"
+mutation = "replace < with <="
+line_has = "while i0 < n {"
+kind = "loop"
+why = """at `i0 == n` the panel is empty and `i0` stays: the loop does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/gramfit/trisolve.rs"
+function = "forward"
+mutation = "replace += with *="
+line_has = "i0 += p;"
+kind = "loop"
+why = """`i0` starts at 0 and stays 0: the loop does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/gramfit/trisolve.rs"
+function = "backward"
+mutation = "replace > with >="
+line_has = "while end > 0 {"
+kind = "loop"
+why = """at `end == 0` the panel is empty and `end` stays: the loop does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/gramfit/trisolve.rs"
+function = "tiles"
+mutation = "replace += with *="
+line_has = "r += rb;"
+kind = "loop"
+why = """`r` starts at 0 and stays 0: the loop does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/gramfit/trisolve.rs"
+function = "tiles"
+mutation = "replace += with *="
+line_has = "c0 += w;"
+kind = "loop"
+why = """`c0` starts at 0 and stays 0: the loop does not end"""

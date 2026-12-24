@@ -1,67 +1,5 @@
 crates/rheon-core/src/breaks.rs:1354:11: replace += with *= in part_mul
 crates/rheon-core/src/breaks.rs:1384:11: replace += with *= in part_rows
-crates/rheon-core/src/gramfit/system.rs:93:9: replace Comoments<'_>::len -> usize with 1
-crates/rheon-core/src/gramfit/system.rs:101:9: replace Comoments<'_>::is_empty -> bool with false
-crates/rheon-core/src/gramfit/system.rs:101:20: replace == with != in Comoments<'_>::is_empty
-crates/rheon-core/src/gramfit/system.rs:106:9: replace Comoments<'_>::is_packed -> bool with true
-crates/rheon-core/src/gramfit/system.rs:106:9: replace Comoments<'_>::is_packed -> bool with false
-crates/rheon-core/src/gramfit/system.rs:243:43: replace > with >= in Scaling::of
-crates/rheon-core/src/gramfit/system.rs:249:25: replace && with || in Scaling::entry
-crates/rheon-core/src/gramfit/system.rs:315:9: replace <impl super::CorrRows for GramRows<'_>>::order -> usize with 0
-crates/rheon-core/src/gramfit/system.rs:315:9: replace <impl super::CorrRows for GramRows<'_>>::order -> usize with 1
-crates/rheon-core/src/gramfit/cd.rs:157:17: replace - with + in warming_up
-crates/rheon-core/src/gramfit/cd.rs:161:23: replace > with >= in warming_up
-crates/rheon-core/src/gramfit/cd.rs:167:28: replace / with * in warming_up
-crates/rheon-core/src/gramfit/cd.rs:167:35: replace + with - in warming_up
-crates/rheon-core/src/gramfit/cd.rs:171:10: replace < with <= in warming_up
-crates/rheon-core/src/gramfit/cd.rs:277:40: replace - with / in cd_path
-crates/rheon-core/src/gramfit/cd.rs:305:10: replace > with >= in sign
-crates/rheon-core/src/gramfit/cd.rs:307:17: replace < with <= in sign
-crates/rheon-core/src/gramfit/trisolve.rs:51:14: replace < with <= in forward
-crates/rheon-core/src/gramfit/trisolve.rs:66:12: replace += with *= in forward
-crates/rheon-core/src/gramfit/trisolve.rs:78:15: replace > with >= in backward
-crates/rheon-core/src/gramfit/trisolve.rs:135:23: replace += with *= in tiles
-crates/rheon-core/src/gramfit/trisolve.rs:138:16: replace += with *= in tiles
-crates/rheon-core/src/gramfit/lars.rs:378:34: replace == with != in lars_lasso_weighted
-crates/rheon-core/src/gramfit/lars.rs:463:9: replace LarsPath::is_empty -> bool with true
-crates/rheon-core/src/gramfit/lars.rs:463:9: replace LarsPath::is_empty -> bool with false
-crates/rheon-core/src/gramfit/lars.rs:668:37: replace * with / in Factor::push
-crates/rheon-core/src/gramfit/ridge.rs:195:26: replace < with == in ridge_fits
-crates/rheon-core/src/gramfit/ridge.rs:199:33: replace > with >= in ridge_fits
-crates/rheon-core/src/gramfit/ridge.rs:210:30: replace > with >= in ridge_fits
-crates/rheon-core/src/gramfit/merge.rs:108:48: replace + with - in ybar_of
-crates/rheon-core/src/gramfit/merge.rs:306:31: replace > with >= in merge
-crates/rheon-core/src/gramfit/colstats.rs:96:21: delete - in lower_tile
-crates/rheon-core/src/sarima.rs:893:36: replace && with || in Sarima::factor
-crates/rheon-core/src/sarima.rs:893:47: replace > with >= in Sarima::factor
-crates/rheon-core/src/sarima.rs:962:33: replace + with - in Sarima::state_bytes
-crates/rheon-core/src/sarima.rs:1009:9: replace Sarima::coefficients -> Vec<Vec<f64>> with vec![]
-crates/rheon-core/src/sarima.rs:1009:9: replace Sarima::coefficients -> Vec<Vec<f64>> with vec![vec![]]
-crates/rheon-core/src/sarima.rs:1009:9: replace Sarima::coefficients -> Vec<Vec<f64>> with vec![vec![0.0]]
-crates/rheon-core/src/sarima.rs:1009:9: replace Sarima::coefficients -> Vec<Vec<f64>> with vec![vec![1.0]]
-crates/rheon-core/src/sarima.rs:1009:9: replace Sarima::coefficients -> Vec<Vec<f64>> with vec![vec![-1.0]]
-crates/rheon-core/src/sarima.rs:1011:55: replace + with - in Sarima::coefficients
-crates/rheon-core/src/sarima.rs:1011:55: replace + with * in Sarima::coefficients
-crates/rheon-core/src/sarima.rs:1011:50: replace + with - in Sarima::coefficients
-crates/rheon-core/src/sarima.rs:1011:50: replace + with * in Sarima::coefficients
-crates/rheon-core/src/sarima.rs:1011:45: replace + with * in Sarima::coefficients
-crates/rheon-core/src/sarima.rs:1011:41: replace + with - in Sarima::coefficients
-crates/rheon-core/src/sarima.rs:1011:41: replace + with * in Sarima::coefficients
-crates/rheon-core/src/sarima.rs:1011:37: replace + with - in Sarima::coefficients
-crates/rheon-core/src/sarima.rs:1011:37: replace + with * in Sarima::coefficients
-crates/rheon-core/src/sarima.rs:1023:9: replace Sarima::starting -> bool with false
-crates/rheon-core/src/sarima.rs:1160:26: replace match guard decays with true in Sarima::est_slot
-crates/rheon-core/src/sarima.rs:1167:23: replace > with >= in Sarima::est_slot
-crates/rheon-core/src/sarima.rs:1180:27: replace - with + in Sarima::est_slot
-crates/rheon-core/src/sarima.rs:1402:9: replace <impl OnlineModel for Sarima>::grown_bytes -> Option<u64> with None
-crates/rheon-core/src/sarima.rs:1402:9: replace <impl OnlineModel for Sarima>::grown_bytes -> Option<u64> with Some(0)
-crates/rheon-core/src/sarima.rs:1402:9: replace <impl OnlineModel for Sarima>::grown_bytes -> Option<u64> with Some(1)
-crates/rheon-core/src/sarima.rs:1414:9: replace <impl OnlineModel for Sarima>::own_reason -> crate::Reason with Default::default()
-crates/rheon-core/src/sarima.rs:1519:21: replace && with || in <impl OnlineModel for Sarima>::restore
-crates/rheon-core/src/sarima.rs:1516:29: replace && with || in <impl OnlineModel for Sarima>::restore
-crates/rheon-core/src/sarima.rs:1559:29: replace && with || in <impl OnlineModel for Sarima>::restore
-crates/rheon-core/src/sarima.rs:1582:21: replace || with && in <impl OnlineModel for Sarima>::restore
-crates/rheon-core/src/sarima.rs:1610:9: replace <impl OnlineModel for Sarima>::n_features -> usize with 1
 crates/rheon-core/src/hst.rs:232:29: replace || with && in HalfSpaceTreesCfg::validate
 crates/rheon-core/src/hst.rs:232:44: replace > with >= in HalfSpaceTreesCfg::validate
 crates/rheon-core/src/hst.rs:294:49: replace && with || in HalfSpaceTreesCfg::validate
@@ -84,28 +22,6 @@ crates/rheon-core/src/hst.rs:876:9: replace HalfSpaceTrees::learned_limits -> Op
 crates/rheon-core/src/hst.rs:1476:21: replace || with && in <impl OnlineModel for HalfSpaceTrees>::restore
 crates/rheon-core/src/hst.rs:1475:21: replace || with && in <impl OnlineModel for HalfSpaceTrees>::restore
 crates/rheon-core/src/hst.rs:1474:21: replace || with && in <impl OnlineModel for HalfSpaceTrees>::restore
-crates/rheon-core/src/influence.rs:117:9: replace Influence::cooks_distance -> Option<f64> with None
-crates/rheon-core/src/influence.rs:117:9: replace Influence::cooks_distance -> Option<f64> with Some(0.0)
-crates/rheon-core/src/influence.rs:120:13: replace || with && in Influence::cooks_distance
-crates/rheon-core/src/influence.rs:119:13: replace || with && in Influence::cooks_distance
-crates/rheon-core/src/influence.rs:117:78: replace && with || in Influence::cooks_distance
-crates/rheon-core/src/influence.rs:117:72: replace > with < in Influence::cooks_distance
-crates/rheon-core/src/influence.rs:117:72: replace > with >= in Influence::cooks_distance
-crates/rheon-core/src/influence.rs:117:85: replace > with < in Influence::cooks_distance
-crates/rheon-core/src/influence.rs:118:24: replace == with != in Influence::cooks_distance
-crates/rheon-core/src/influence.rs:125:20: replace * with + in Influence::cooks_distance
-crates/rheon-core/src/influence.rs:125:35: replace + with * in Influence::cooks_distance
-crates/rheon-core/src/influence.rs:126:35: replace + with * in Influence::cooks_distance
-crates/rheon-core/src/influence.rs:126:26: replace * with / in Influence::cooks_distance
-crates/rheon-core/src/influence.rs:128:12: delete ! in Influence::cooks_distance
-crates/rheon-core/src/influence.rs:128:43: replace && with || in Influence::cooks_distance
-crates/rheon-core/src/influence.rs:128:21: replace > with == in Influence::cooks_distance
-crates/rheon-core/src/influence.rs:128:37: replace > with >= in Influence::cooks_distance
-crates/rheon-core/src/influence.rs:131:30: replace / with * in Influence::cooks_distance
-crates/rheon-core/src/influence.rs:132:18: replace * with / in Influence::cooks_distance
-crates/rheon-core/src/influence.rs:132:41: replace * with + in Influence::cooks_distance
-crates/rheon-core/src/influence.rs:148:9: replace Influence::dfbetas_into -> bool with true
-crates/rheon-core/src/influence.rs:148:9: replace Influence::dfbetas_into -> bool with false
 crates/rheon-core/src/leaf_linear.rs:306:9: replace LeafQuantileCfg::validate -> Result<(), String> with Ok(())
 crates/rheon-core/src/leaf_linear.rs:1120:18: replace > with >= in LeafLinear::residual_scale_or_zero
 crates/rheon-core/src/leaf_linear.rs:1154:35: replace * with + in LeafLinear::update
