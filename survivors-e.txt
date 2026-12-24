@@ -359,3 +359,25 @@ crates/rheon-core/src/glm/prox.rs:1084:25: replace > with >= in nb_identity_root
 crates/rheon-core/src/glm/prox.rs:1086:15: replace < with <= in nb_identity_root
 crates/rheon-core/src/glm/prox.rs:1093:45: replace && with || in nb_identity_root
 crates/rheon-core/src/glm/prox.rs:1093:28: replace && with || in nb_identity_root
+# part 14/16 (122 mutants)
+crates/rheon-core/src/glm/prox.rs:1098:22: replace < with <= in nb_identity_root
+crates/rheon-core/src/glm/prox.rs:1100:28: replace > with >= in nb_identity_root
+crates/rheon-core/src/glm/prox.rs:1100:39: replace / with % in nb_identity_root
+crates/rheon-core/src/glm/prox.rs:1101:19: replace > with >= in nb_identity_root
+crates/rheon-core/src/glm/prox.rs:1103:35: replace && with || in nb_identity_root
+crates/rheon-core/src/glm/prox.rs:1110:44: replace && with || in nb_identity_root
+crates/rheon-core/src/glm/prox.rs:1110:27: replace && with || in nb_identity_root
+crates/rheon-core/src/glm/prox.rs:1110:20: replace < with <= in nb_identity_root
+crates/rheon-core/src/glm/prox.rs:1145:32: replace < with <= in ig_identity_root
+crates/rheon-core/src/glm/prox.rs:1145:60: delete - in ig_identity_root
+crates/rheon-core/src/glm/prox.rs:1155:27: replace * with + in ig_identity_root
+crates/rheon-core/src/glm/prox.rs:1155:27: replace * with / in ig_identity_root
+crates/rheon-core/src/glm/prox.rs:1155:52: replace * with + in ig_identity_root
+crates/rheon-core/src/glm/prox.rs:1155:52: replace * with / in ig_identity_root
+crates/rheon-core/src/glm/prox.rs:1155:40: replace - with + in ig_identity_root
+crates/rheon-core/src/glm/prox.rs:1155:40: replace - with / in ig_identity_root
+crates/rheon-core/src/glm/prox.rs:1155:36: replace * with + in ig_identity_root
+crates/rheon-core/src/glm/prox.rs:1155:36: replace * with / in ig_identity_root
+crates/rheon-core/src/glm/prox.rs:1155:46: replace * with + in ig_identity_root
+crates/rheon-core/src/glm/prox.rs:1155:46: replace * with / in ig_identity_root
+crates/rheon-core/src/glm/prox.rs:1158:24: replace > with >= in ig_identity_root
