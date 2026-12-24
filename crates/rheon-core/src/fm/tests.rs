@@ -173,18 +173,24 @@ fn coefficients_before_the_scales_are_known_are_in_the_callers_units() {
     assert!(m.latents()[0][3..].iter().all(|&v| v == 0.0));
 }
 
-/// The value target 0 is read at: `y`, or where a row of one row's weight
-/// at most would exactly double the variance, once 1/0.3² rows bear on it.
+/// The value target 0 is read at: `y`, as it is on the row that ends a run,
+/// or, past where a row of one row's weight at most would more than double the
+/// variance, where the row doubles it, once 1/0.3² rows bear on it.
 pub(super) fn longhand_target(m: &Fm, y: f64, lam: f64, weight: f64) -> f64 {
     let t = &m.target[0];
     let aged = lam * m.w_target[0];
     let one = m.own_size(0);
     let after = one + (weight - one) / (aged / one + 1.0);
     let h = f64::max(aged, after.min(m.w_target[0]));
-    let far = (t.var * (h + weight.min(one)) / weight.min(one)).sqrt();
+    let reach = |w: f64| (t.var * (h + w) / w).sqrt();
     let rows = 1.0 / t.crowd;
-    if t.var > 0.0 && 0.09 * rows * t.mad.powi(2) >= t.var && (y - t.mean).abs() > far {
-        t.mean + far.copysign(y - t.mean)
+    let known = t.var > 0.0 && 0.09 * rows * t.mad.powi(2) >= t.var;
+    if t.run > 0.0 {
+        let near = (y - t.mean).abs() <= reach(weight.min(one)) * (t.run / t.var).sqrt();
+        assert!(near, "a row held back takes no step");
+        y
+    } else if known && (y - t.mean).abs() > reach(weight.min(one)) {
+        t.mean + reach(weight).copysign(y - t.mean)
     } else {
         y
     }
@@ -1017,9 +1023,13 @@ fn a_step_that_would_not_be_finite_starts_the_target_again() {
     let was = m.latent.clone();
     m.step(&[1e100, 1e100], &[Some(1e100)], 1.0, 1.0);
     assert_eq!((&m.latent, m.beta[0][1]), (&was, 1e300));
-    m.step(&[0.6, 0.6], &[Some(1e100)], 1.0, 1.0);
-    assert_eq!(m.latent, Fm::new(cfg(2, 2)).unwrap().latent);
-    assert_eq!(m.beta[0], [0.0; 3]);
+    let sd = [m.scaler.sd(0), m.scaler.sd(1)];
+    m.step(&[0.6, 0.6], &[Some(0.6)], 1.0, 1.0);
+    let draws = &Fm::new(cfg(2, 2)).unwrap().latent[0];
+    for (i, (v, d)) in m.latent[0].iter().zip(draws).enumerate() {
+        close(v * sd[i / 2], *d, 1e-14, "a draw in the feature's units");
+    }
+    assert_eq!(m.beta[0], [m.target[0].mean, 0.0, 0.0]);
     assert_eq!((m.w_sum, m.w_target[0]), (52.0, 52.0));
     // Latents whose squared length overflows give no step, though the score
     // of a row at the centre is finite.
@@ -1059,12 +1069,20 @@ fn a_target_starts_again_past_half_a_doubles_digits() {
     let (_, m) = run(&cfg(2, 2), &planted(2, 200, 1), |_| 1.0);
     let (x, y) = &planted(2, 200, 1)[150];
     // `mad² / var`: a sound target's, and one of a single row in 200.
-    let cases = [(9.0f64, 0.5), (1e-16, 0.5), (0.25, 0.5), (1e-4, 0.5)];
-    for ((var, pair), known) in cases.into_iter().flat_map(|c| [(c, true), (c, false)]) {
+    // The spread against the target's level: `s_y` reads as known down to
+    // half a double's digits of it, on both sides here.
+    let cases = [(9.0f64, 0.5), (1e-14, 0.5), (0.25, 0.5), (1e-4, 0.5)];
+    let half = f64::EPSILON * y * y;
+    for ((var, pair), bears) in cases
+        .into_iter()
+        .chain([(1.01 * half, 0.5), (0.98 * half, 0.5)])
+        .flat_map(|c| [(c, true), (c, false)])
+    {
+        let known = bears && var > half;
         let mut m = m.clone();
         m.latent[0].copy_from_slice(&[0.0, 0.0, 0.0, 0.3]);
         let t = &mut m.target[0];
-        let mad = (var * if known { 0.7 } else { 0.01 }).sqrt();
+        let mad = (var * if bears { 0.7 } else { 0.01 }).sqrt();
         // The row stands at the mean, so the ratio is the one set.
         (t.pair, t.var, t.mad, t.mean) = (pair, var, mad, *y);
         let step = |v: f64| {
@@ -1073,8 +1091,17 @@ fn a_target_starts_again_past_half_a_doubles_digits() {
             m.step(x, &[Some(*y)], 1.0, 1.0);
             m
         };
-        let (no, yes) = edge(1.0, 1e12, |v| step(v).target[0].level == 0.0);
-        assert_eq!(step(yes).latent, Fm::new(cfg(2, 2)).unwrap().latent);
+        let (no, yes) = edge(1.0, 1e12, |v| step(v).target[0].pair == 0.0);
+        // Its draws in each feature's units, and the target's mean, which
+        // its intercept goes on from as the mean of the rows it rests on.
+        let (new, draws) = (step(yes), Fm::new(cfg(2, 2)).unwrap().latent);
+        for (i, (v, d)) in new.latent[0].iter().zip(&draws[0]).enumerate() {
+            assert!(m.scaler.is_known(i / 2));
+            close(v * m.scaler.sd(i / 2), *d, 1e-14, "a draw");
+        }
+        let t = &new.target[0];
+        close(t.level, 1.0 / t.crowd, 1e-14, "the mean's rows");
+        assert_eq!(new.beta[0], vec![t.mean, 0.0, 0.0]);
         // The variances and the spread with the row in them.
         let after = step(no);
         let var = |i: usize| after.scaler.var[i];
@@ -1256,31 +1283,45 @@ fn the_first_two_targets_do_not_set_the_pairs_scale() {
     }
 }
 
-/// Rows that stand still for 80 half-lives, a closed market's, leave the
+/// Rows that stand still for 200 half-lives, a closed market's, leave the
 /// target a spread past a double's digits of the pairs' terms, and nothing
-/// is lost: the machine goes on. So it does where the target alone is still.
+/// is lost: the machine goes on, at the constant. So it does where the target
+/// alone is still, at 0 and at a level, whose decayed mean stops some ulps
+/// off it and so shows a spread that never falls to 0.
 #[test]
 fn a_target_that_stands_still_does_not_start_again() {
     // At 30 rows the spread is known on every row that moves, at 5 on none.
-    for (half_life, whole) in [(5.0, true), (5.0, false), (30.0, true), (30.0, false)] {
+    for (half_life, whole, at) in [
+        (5.0, true, 1.0),
+        (5.0, false, 1.0),
+        (30.0, true, 1.0),
+        (30.0, false, 1.0),
+        (30.0, false, 0.0),
+        (30.0, false, -37.5),
+        (30.0, false, 1e6),
+    ] {
         let c = FmCfg {
             decay: Decay::Halflife(half_life),
             ..cfg(5, 4)
         };
-        let still = 80 * half_life as usize;
+        let still = 200 * half_life as usize;
         let mut data = planted(5, 800 + still, 5);
         let held = data[599].clone();
         for d in &mut data[600..600 + still] {
-            d.1 = held.1;
+            d.1 = at;
             if whole {
                 d.0.clone_from(&held.0);
             }
         }
         let mut m = Fm::new(c.clone()).unwrap();
         for (i, (x, y)) in data.iter().enumerate() {
-            m.step(x, &[Some(*y)], 1.0, 1.0);
+            let p = m.step(x, &[Some(*y)], 1.0, 1.0).pred[0];
             let rows = m.target[0].level;
-            assert_eq!(rows, (i + 1) as f64, "row {i} started again");
+            assert_eq!(rows, (i + 1) as f64, "row {i} at {at} started again");
+            if (600 + 100 * half_life as usize..600 + still).contains(&i) {
+                let off = (p - at).abs();
+                assert!(off <= 1e-4 * at.abs().max(1.0), "row {i} at {at}: {off}");
+            }
         }
     }
 }
@@ -1354,8 +1395,10 @@ fn numbers(m: &Fm) -> usize {
             .iter()
             .map(|v| v.len())
             .sum::<usize>()
-        + 4
-        + 6 * m.target.len()
+        // The moments' 4 sums and count, and a bar a feature in a run.
+        + 5
+        + m.cfg.n_features
+        + 7 * m.target.len()
         + m.w_target.len()
         + 1
 }
@@ -1366,8 +1409,8 @@ fn the_state_is_its_stated_size_and_held_to_the_cap() {
         n_targets: 2,
         ..cfg(50, 8)
     };
-    // Two targets of 451 coefficients and 6 more, 5 moments a feature, 5.
-    assert_eq!(c.state_bytes(), Some(8 * (2 * 458 + 250 + 5)));
+    // Two targets of 451 coefficients and 8 more, 6 moments a feature, 6.
+    assert_eq!(c.state_bytes(), Some(8 * (2 * 459 + 300 + 6)));
     let ffm = FmCfg {
         fields: Some((0..50).map(|i| i % 10).collect()),
         ..c.clone()

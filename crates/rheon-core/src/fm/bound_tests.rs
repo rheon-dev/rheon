@@ -29,12 +29,19 @@ fn whole(m: &Fm) -> Fm {
     m
 }
 
-/// Target 0's coefficients and moments, but for the count.
+/// Target 0's coefficients and moments, but for what says its spread is
+/// known.
 fn left(m: &Fm) -> Vec<f64> {
     let t = &m.target[0];
     let mut v = [&m.beta[0][..], &m.latent[0]].concat();
-    v.extend([t.mean, t.var, t.mad, t.pair, t.level]);
+    v.extend([t.mean, t.var, t.pair, t.level]);
     v
+}
+
+/// `N mad² / s²`, how well target 0's spread is known.
+fn bears(m: &Fm) -> f64 {
+    let t = &m.target[0];
+    t.mad * t.mad / t.crowd / t.var
 }
 
 fn same(a: &Fm, b: &Fm, tol: f64, what: &str) {
@@ -44,12 +51,13 @@ fn same(a: &Fm, b: &Fm, tol: f64, what: &str) {
 }
 
 /// `ν (y − m)² = s²`, a part in 1e9 to each side: a row inside keeps its
-/// bits, and one outside is the row at the bound, which doubles the variance.
+/// bits, and one outside is the row at the bound, which doubles the variance
+/// at the row's own weight and leaves how well it is known as it was.
 #[test]
 fn a_row_is_bounded_where_it_would_double_the_variance() {
     let data = planted(4, 400, 11);
     for fit_intercept in [true, false] {
-        for weight in [1.0, 0.3] {
+        for weight in [1.0, 0.3, 4.0] {
             let c = FmCfg {
                 fit_intercept,
                 ..at(40.0)
@@ -57,7 +65,8 @@ fn a_row_is_bounded_where_it_would_double_the_variance() {
             let (_, m) = run(&c, &data[..399], |_| 1.0);
             let (t, lam) = (&m.target[0], 0.5f64.powf(1.0 / 40.0));
             let h = lam * m.w_target[0];
-            let far = (t.var * (h + weight) / weight).sqrt();
+            let reach = |w: f64| (t.var * (h + w) / w).sqrt();
+            let (far, placed) = (reach(f64::min(weight, 1.0)), reach(weight));
             let x = &data[399].0;
             let step = |m: &Fm, y: f64| {
                 let mut m = m.clone();
@@ -70,10 +79,12 @@ fn a_row_is_bounded_where_it_would_double_the_variance() {
                 assert_eq!(bits(&step(&m, near)), bits(&step(&whole(&m), near)));
                 for past in [1.0 + 5e-10, 3.0, 1e6] {
                     let got = step(&m, t.mean + sign * far * past);
-                    let edge = step(&whole(&m), t.mean + sign * far);
+                    let edge = step(&whole(&m), t.mean + sign * placed);
                     same(&got, &edge, 1e-12, "past the bound");
                     let share = h / (h + weight);
                     close(got.target[0].var, 2.0 * share * t.var, 1e-12, "variance");
+                    let rows = 1.0 / got.target[0].crowd;
+                    close(bears(&got), bears(&m).min(rows), 1e-12, "known as it was");
                 }
             }
         }
@@ -158,37 +169,143 @@ fn a_jump_from_a_constant_is_taken_whole() {
     close(now.target[0].var, var, 1e-12, "variance");
 }
 
-/// A change of level is followed: the variance at most doubles a row while
-/// the spread is known, and after a few such rows, most of it from those
-/// alone, it no longer is, and the next is taken whole.
+/// The value's square against `2^(r−1) s²`, `s` from before the run, on the
+/// target's `r`-th row running past the bound: past it the target learns
+/// nothing, neither its moments nor its coefficients, and within it the row
+/// is taken whole. The features learn from the row either way, a null target
+/// and a row of weight 0 leave the run as it is, and an ordinary row ends it,
+/// as a gap past which the history weighs less than one row does.
 #[test]
-fn a_change_of_level_is_followed() {
-    let mut data = planted(4, 4000, 5);
-    let sd = spread(&data);
-    data.iter_mut().skip(2000).for_each(|d| d.1 += 1e4 * sd);
-    let mut m = Fm::new(at(20.0)).unwrap();
-    let (mut var, mut p) = (0.0, Vec::new());
-    let (mut bounded, mut free) = (0, 0);
-    for (i, (x, y)) in data.iter().enumerate() {
-        let t = &m.target[0];
-        let known = t.mad * t.mad / t.crowd * 0.09 >= t.var;
-        p.push(m.step(x, &[Some(*y)], 1.0, 1.0).pred[0]);
-        let now = m.target[0].var;
-        if i >= 2000 && known {
-            assert!(now <= 2.0 * var * (1.0 + 1e-12), "row {i}: {var} to {now}");
-            bounded += usize::from(now > 1.8 * var);
-        } else if i >= 2000 {
-            free += usize::from(now > 1.8 * var);
+fn a_run_of_far_targets_is_a_new_level_once_it_has_doubled_that_far() {
+    let data = planted(4, 400, 11);
+    let (_, m) = run(&at(40.0), &data[..399], |_| 1.0);
+    let (s2, lam) = (m.target[0].var, 0.5f64.powf(1.0 / 40.0));
+    let x = &data[399].0;
+    let far = |m: &Fm, square: f64, sign: f64| {
+        m.target[0].mean + sign * (square * (lam * m.w_target[0] + 1.0)).sqrt()
+    };
+    let step = |m: &Fm, y: Option<f64>, w: f64| {
+        let mut m = m.clone();
+        m.step(x, &[y], 1.0, w);
+        m
+    };
+    let learned = |m: &Fm| (left(m)[..left(m).len() - 1].to_vec(), m.target[0].mad);
+    let mut now = step(&m, Some(far(&m, 1e12, 1.0)), 1.0);
+    let (first, first_var) = (learned(&now), now.target[0].var);
+    assert_eq!(
+        now.rows_passed_over(),
+        0,
+        "the first is learned at the bound"
+    );
+    for r in 2..30 {
+        let bar = s2 * 2f64.powi(r - 1);
+        for sign in [1.0, -1.0] {
+            let inside = step(&now, Some(far(&now, bar * (1.0 - 1e-9), sign)), 1.0);
+            assert!(inside.target[0].var > 0.4 * bar, "row {r}: taken whole");
+            assert_eq!(inside.target[0].run, 0.0);
         }
-        var = now;
-        if i == 2040 {
-            let off = (m.target[0].mean - y).abs();
-            assert!(off < 0.5e4 * sd, "half way within 40 rows: {off}");
+        let after = step(&now, Some(far(&now, bar * (1.0 + 1e-9), 1.0)), 1.0);
+        // A centre that moves with the features' means moves the weights.
+        if after.scaler.center == now.scaler.center {
+            assert_eq!(learned(&after), learned(&now), "row {r}");
+        }
+        assert_eq!(
+            (after.target[0].mean, after.target[0].mad),
+            (first.0[first.0.len() - 3], first.1)
+        );
+        assert_eq!(after.rows_passed_over(), r as u64 - 1);
+        assert!(after.scaler.weight > now.scaler.weight);
+        for (y, w) in [(None, 1.0), (Some(1e9), 0.0)] {
+            assert_eq!(step(&after, y, w).target, after.target, "row {r}: {w}");
+        }
+        assert_eq!(
+            step(&after, Some(after.target[0].mean), 1.0).target[0].run,
+            0.0
+        );
+        let gap = |weight: f64| {
+            let mut m = after.clone();
+            let clock = -40.0 * (weight / m.w_target[0]).log2();
+            m.step(x, &[Some(1e30)], clock, 1.0);
+            m.target[0].run / after.target[0].run
+        };
+        assert_eq!(gap(1.0 + 1e-9), 2.0, "row {r}: the run goes on");
+        close(gap(1.0 - 1e-9), first_var / bar, 1e-9, "it begins again");
+        now = after;
+    }
+}
+
+/// A run of wild targets shorter than that leaves the fit where one does: of
+/// 2, 5 and 20 rows 1e6 off, at even weights and at uneven ones, one row in
+/// five at 20 times the rest. Learned at the bound one by one, the 13th was
+/// taken whole at a half-life of 30, and the second at the uneven weights.
+#[test]
+fn a_run_of_wild_targets_leaves_what_one_does() {
+    let n = 5000;
+    let mut s = 21;
+    let heavy: Vec<f64> = (0..n)
+        .map(|_| if lcg(&mut s) < -0.6 { 20.0 } else { 1.0 })
+        .collect();
+    let weights: [&dyn Fn(usize) -> f64; 2] = [&|_| 1.0, &|i| heavy[i]];
+    for (form, w) in weights.into_iter().enumerate() {
+        for half_life in [30.0, 100.0, f64::INFINITY] {
+            for seed in 0..3 {
+                let data = planted(4, n, 100 + seed);
+                let go = |rows: usize| {
+                    let mut data = data.clone();
+                    data[1000..1000 + rows].iter_mut().for_each(|d| d.1 += 1e6);
+                    let (p, m) = run(&at(half_life), &data, w);
+                    let near = (1000 + rows..1100 + rows)
+                        .map(|i| (p[i] - data[i].1).abs())
+                        .fold(0.0, f64::max);
+                    (mse(&p, &data, 3000..n), near, m.rows_passed_over())
+                };
+                let (one, ..) = go(1);
+                for rows in [2, 5, 20] {
+                    let (got, near, passed) = go(rows);
+                    let what = format!("weights {form}, {half_life}, {seed}, {rows} rows");
+                    assert_eq!(passed, rows as u64 - 1, "{what}");
+                    assert!(got < 1.2 * one + 1e-3, "{what}: {got} vs {one}");
+                    assert!(near < 1e3, "{what}: {near} in the 100 rows after");
+                }
+                assert!(go(45).2 < 44, "a run that long is the new level");
+            }
         }
     }
-    assert!(bounded > 4 && free > 0, "{bounded} bounded, {free} not");
-    let (before, after) = (mse(&p, &data, 1000..2000), mse(&p, &data, 3000..4000));
-    assert!(after < 1.5 * before, "{after} vs {before}");
+}
+
+/// A change of level is followed: held back until the run has doubled to it,
+/// it is then taken whole, and the fit settles to the error it has on the
+/// stream that never moved: on 5 streams of 7 at 100 spreads and on 4 at 1e4.
+/// The rest are left long latents, as they were with every far row learned
+/// at the bound.
+#[test]
+fn a_change_of_level_is_followed() {
+    // `L² = 2^k · 30`, 30 the reach squared of a memory of 29 rows, and the
+    // run's first row is learned at the bound: `k` of 8.4 and 21.7.
+    for (by, rows, streams) in [(1e2, 7..=10, 5), (1e4, 20..=23, 4)] {
+        let mut worse = Vec::new();
+        for seed in 0..7 {
+            let still = planted(4, 4000, 5 + seed);
+            let mut data = still.clone();
+            let sd = spread(&data);
+            data.iter_mut().skip(2000).for_each(|d| d.1 += by * sd);
+            let mut m = Fm::new(at(20.0)).unwrap();
+            let mut p = Vec::new();
+            for (i, (x, y)) in data.iter().enumerate() {
+                p.push(m.step(x, &[Some(*y)], 1.0, 1.0).pred[0]);
+                if i == 2050 {
+                    let off = (m.target[0].mean - y).abs();
+                    assert!(off < 0.5 * by * sd, "half way within 50 rows: {off}");
+                }
+            }
+            let passed = m.rows_passed_over();
+            assert!(rows.contains(&passed), "{by}: {passed} held back");
+            let want = mse(&run(&at(20.0), &still, |_| 1.0).0, &still, 3000..4000);
+            worse.push(mse(&p, &data, 3000..4000) / want);
+        }
+        worse.sort_by(f64::total_cmp);
+        assert!(worse[streams - 1] < 1.5, "{by}: {worse:?}");
+    }
 }
 
 /// A rare event is no outlier: a target of 100 on about one row in 200 keeps

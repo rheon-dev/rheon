@@ -120,3 +120,4 @@ def test_summary_counts_are_null_on_other_kinds():
     s = bank.summary("m")
     assert s["n_replaced"].null_count() == s.height
     assert s["n_dropped"].null_count() == s.height
+    assert s["n_passed_over"].null_count() == s.height

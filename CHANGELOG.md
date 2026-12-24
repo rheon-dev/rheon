@@ -1201,15 +1201,26 @@ functions or window operators, outside the `Moves:` grammar.
   target whose step would not be finite, or whose latents no longer resolve
   in a double, starts again from its draws. A squared target so far off that
   its row alone would more than double the target's variance is read where
-  it would exactly double it. A row in which one feature is that far off
+  the variance at most doubles. A row in which one feature is that far off
   (about `1.2 sqrt(half_life)` standard deviations) teaches no coefficient,
   and enters the feature's mean and variance at the same bound (PLAN 983):
   learned, one value 1e6 off left latents so long that their pairs fitted
   noise from then on, and over rows 50,000 to 60,000 the error was 0.28
   against 0.12 at a half-life of 100, and 38 against 0.016 with no decay
-  (medians of 12 streams); now it is 0.12 and 0.017. Whether the latents
-  still resolve is judged at the target's present spread wherever that is
-  known, so a target whose spread falls for good is fitted again too.
+  (medians of 12 streams); now it is 0.12 and 0.017. Rows past the bound
+  that follow each other, a feature's or a target's, are held to twice the
+  square each time, from the spread before the first, so a run of them is
+  learned as the new level only once it is long enough to be one: after 8
+  rows at 100 standard deviations and a half-life of 30, and 35 at 1e6. (20
+  targets 1e6 off with no decay left an error of 871 taken one by one, 0.15
+  now, 0.12 on the clean stream; medians of 12.) `summary()` counts the rows
+  passed over in a new column, `n_passed_over`, null on other specs; a
+  heavy-tailed feature loses ordinary rows too (lognormal, 10 features: 25%
+  of the rows at a half-life of 10, 5% at 30, 0.7% at 100). Whether the
+  latents still resolve is judged at the target's present spread wherever that
+  is known and more than the rounding of the target's level, so a target whose
+  spread falls for good is fitted again too and one that stands still is not.
+  A new start keeps the target's mean as its intercept.
   `loss="logistic"` fits a 0/1 label with a
   probability, and takes `emit_spiegelhalter` and the log-loss metrics as
   `sgd`'s does. The latents start at independent normal draws, sized by
@@ -2531,9 +2542,10 @@ functions or window operators, outside the `Moves:` grammar.
   state grew by the features' moments, from 1,464 to 2,344 bytes at 20
   features and 8 factors and from 3,544 to 5,224 at 40 and 10. No release
   carried the earlier form. The test of each feature against its bound, and
-  of the target's spread before a restart (PLAN 983), then added 70 to 190
-  instructions a row, 0.4% to 1.5% at 20 to 40 features and about 3% at 3,
-  and no state.
+  of the target's spread before a restart (PLAN 983), then added 120 to 160
+  instructions a row, 0.4% to 1% at 20 to 40 features and 3.4% at 3.
+  They added 8 bytes to a group's state, the count of the rows passed over,
+  8 a target, and 8 a feature while a run of such rows goes on.
 - **`rls`'s check for a long step** (PLAN 923; the release build on arm64,
   400,000 rows, weights of 1, counted by `/usr/bin/time -l`, two runs each
   within 0.4%): 10 to 27 instructions a row, 1,112 to 1,138 at 2 features

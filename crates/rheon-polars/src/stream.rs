@@ -751,6 +751,14 @@ impl Stream {
             .fold((None, None), |(r, d), (r2, d2)| (add(r, r2), add(d, d2)))
     }
 
+    /// [`AnyModel::rows_passed_over`], summed over the stream's instances.
+    pub fn rows_passed_over(&self) -> Option<u64> {
+        self.models
+            .iter()
+            .filter_map(|(_, m)| m.rows_passed_over())
+            .reduce(u64::saturating_add)
+    }
+
     /// The rows per target by kind where the model counts them
     /// ([`AnyModel::row_kinds`]): the first instance's, since every
     /// instance reads the same rows.

@@ -48,6 +48,26 @@ pub(super) struct Scaler {
     /// count.
     pub(super) sum: f64,
     pub(super) sum_sq: f64,
+    /// The rows held back so far, by a feature's bound or a target's.
+    pub(super) passed: u64,
+    /// For each feature the last row was held back by, the square the next
+    /// has to pass to be held back too, and 0 for the others; empty, and not
+    /// written, where the last row was not held back.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) run: Vec<f64>,
+}
+
+/// A row past some feature's bound, as the moments take it.
+#[derive(Debug, Default)]
+pub(super) struct Held {
+    /// The row's values, the first of a run at its bound.
+    x: Vec<f64>,
+    /// The features whose run this row begins: the variance and the mean
+    /// absolute deviation before it.
+    first: Vec<(usize, f64, f64)>,
+    /// The features whose run it goes on: the offset, variance, mean
+    /// absolute deviation and known variance they keep.
+    rest: Vec<(usize, [f64; 4])>,
 }
 
 /// A row read against the moments, itself in them at one row's weight.
@@ -107,6 +127,8 @@ impl Scaler {
             rows: 0.0,
             sum: 0.0,
             sum_sq: 0.0,
+            passed: 0,
+            run: Vec::new(),
         }
     }
 
@@ -178,38 +200,62 @@ impl Scaler {
         }
     }
 
-    /// Hold each value past its feature's bound at the bound, for
-    /// [`Self::learn`]: `x` into `held` and `row.d`; whether there was one
-    /// ([`super`]'s *A feature's bound*).
+    /// Whether the last row was held back, so that this one may go on its
+    /// run or end it.
+    pub(super) fn runs(&self) -> bool {
+        !self.run.is_empty()
+    }
+
+    /// Whether some value is past its feature's bound ([`super`]'s *A
+    /// feature's bound*), and in `held` what [`Self::learn`] takes then: the
+    /// first value of a run at the bound, a later one not at all.
     #[inline(never)]
     pub(super) fn bound(
-        &self,
+        &mut self,
         x: &[f64],
         lam: f64,
         weight: f64,
         row: &mut Row,
-        held: &mut Vec<f64>,
+        held: &mut Held,
     ) -> bool {
-        let (history, weight) = (self.held(lam), weight.min(self.one()));
-        let share = weight / (history + weight);
+        let (history, one) = (self.held(lam), weight.min(self.one()));
+        // Its share at one row's weight at most says whether it is far, and
+        // at its own weight where the variance doubles.
+        let (share, own) = (one / (history + one), weight / (history + weight));
         let rows = self.sum * self.sum / self.sum_sq;
-        held.clear();
-        held.extend_from_slice(x);
-        let mut any = false;
+        // A gap that leaves its history under one row's weight ends a run.
+        let on = f64::from(lam * self.weight >= self.one());
+        held.x.clear();
+        held.x.extend_from_slice(x);
+        held.first.clear();
+        held.rest.clear();
+        self.run.resize(x.len(), 0.0);
         for (i, d) in row.d.iter_mut().enumerate() {
-            let var = self.var[i];
-            if self.is_known(i)
-                && share * *d * *d > var
-                && borne(rows * self.mad[i] * self.mad[i], var)
-            {
-                *d = (var / share).sqrt().copysign(*d);
-                held[i] = if self.centred() {
+            let (var, mad) = (self.var[i], self.mad[i]);
+            let (square, bar) = (share * *d * *d, on * std::mem::take(&mut self.run[i]));
+            if !self.is_known(i) || square <= var {
+                continue;
+            }
+            if bar > 0.0 {
+                if square > bar {
+                    self.run[i] = 2.0 * bar;
+                    let offset = self.offset.get(i).copied().unwrap_or(0.0);
+                    held.rest.push((i, [offset, var, mad, self.known[i]]));
+                }
+            } else if borne(rows * mad * mad, var) {
+                self.run[i] = 2.0 * var;
+                *d = (var / own).sqrt().copysign(*d);
+                held.x[i] = if self.centred() {
                     self.center[i] + (self.offset[i] + *d)
                 } else {
                     *d
                 };
-                any = true;
+                held.first.push((i, var, mad));
             }
+        }
+        let any = !(held.first.is_empty() && held.rest.is_empty());
+        if !any {
+            self.run.clear();
         }
         any
     }
@@ -225,8 +271,9 @@ impl Scaler {
         }
     }
 
-    /// Learn the row [`Self::read`] read, at its own weight, and say how the
-    /// coordinates moved.
+    /// Learn the row [`Self::read`] read, at its own weight and as `far` has
+    /// it where a bound held it back, and say how the coordinates moved.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn learn(
         &mut self,
         x: &[f64],
@@ -234,8 +281,10 @@ impl Scaler {
         lam: f64,
         weight: f64,
         late: Option<f64>,
+        far: Option<&Held>,
         moves: &mut Moves,
     ) {
+        let x = far.map_or(x, |h| h.x.as_slice());
         let held = self.held(lam);
         let keep = if self.weight > 0.0 {
             held / self.weight
@@ -249,10 +298,11 @@ impl Scaler {
         self.weight = held + weight;
         self.rows = keep * self.rows + crate::own_size::aged(1.0, late);
         let size = weight / self.one();
+        let bore = self.sum * self.sum / self.sum_sq;
         self.sum = keep * self.sum + size;
         self.sum_sq = keep * keep * self.sum_sq + size * size;
         let rows = self.sum * self.sum / self.sum_sq;
-        let due = crate::shrink::dispatch_simd(super::kernels::Learn {
+        let mut due = crate::shrink::dispatch_simd(super::kernels::Learn {
             x,
             center: &self.center,
             d: &row.d,
@@ -264,10 +314,36 @@ impl Scaler {
             new,
             rows,
         });
+        if let Some(far) = far {
+            self.keep(far, bore, rows);
+            due = true;
+        }
         moves.shifted = false;
         moves.rescaled.clear();
         if due {
             self.settle(rows, moves);
+        }
+    }
+
+    /// The moments of the features that held a row back, after it: a value
+    /// placed at its bound tells nothing of how well the spread is known, so
+    /// `rows · mad² / var` stays what it was, `bore` being the rows before
+    /// it; a later value of a run is in no moment.
+    #[inline(never)]
+    fn keep(&mut self, far: &Held, bore: f64, rows: f64) {
+        for &(i, var, mad) in &far.first {
+            let now = self.var[i];
+            // A mean absolute deviation is at most the standard deviation.
+            self.mad[i] = (mad * (now / var * (bore / rows)).sqrt()).min(now.sqrt());
+            if knows(rows * self.mad[i] * self.mad[i], now) {
+                self.known[i] = now;
+            }
+        }
+        for &(i, [offset, var, mad, known]) in &far.rest {
+            if let Some(o) = self.offset.get_mut(i) {
+                *o = offset;
+            }
+            (self.var[i], self.mad[i], self.known[i]) = (var, mad, known);
         }
     }
 
@@ -311,6 +387,7 @@ impl Scaler {
             && [&self.var, &self.mad, &self.known]
                 .iter()
                 .all(|v| v.len() == p)
+            && (self.run.is_empty() || self.run.len() == p)
     }
 
     pub(super) fn is_valid(&self) -> bool {
@@ -324,6 +401,7 @@ impl Scaler {
                 .iter()
                 .chain(&self.mad)
                 .chain(&self.known)
+                .chain(&self.run)
                 .chain([&self.weight, &self.rows, &self.sum, &self.sum_sq])
                 .all(at_least_0)
             && (self.weight > 0.0) == (self.rows > 0.0)

@@ -42,6 +42,12 @@ fn moments(m: &Fm, i: usize) -> (f64, f64) {
     (c(&m.scaler.center) + c(&m.scaler.offset), m.scaler.var[i])
 }
 
+/// `rows · mad² / var`, how well feature `i`'s scale is known.
+fn bears(m: &Fm, i: usize) -> f64 {
+    let s = &m.scaler;
+    s.sum * s.sum / s.sum_sq * s.mad[i] * s.mad[i] / s.var[i]
+}
+
 /// The decayed mean and variance of `values`, the last one's weight `last`
 /// and every other's 1, from their sums; about 0 without an intercept.
 fn batch(values: &[f64], half_life: f64, last: f64, centred: bool) -> (f64, f64) {
@@ -80,9 +86,10 @@ fn a_row_past_a_features_bound_teaches_the_moments_alone() {
             let mut seen: Vec<f64> = data.iter().map(|d| d.0[i]).collect();
             let (mean, var) = batch(&seen, half_life, 1.0, fit_intercept);
             for (weight, sign) in [(1.0, 1.0), (1.0, -1.0), (0.3, 1.0), (4.0, 1.0)] {
-                // A heavy row is held at one row's weight.
-                let share = f64::min(weight, 1.0);
-                let far = sign * (var * (held + share) / share).sqrt();
+                // A heavy row is far at one row's weight, and enters where
+                // it doubles the variance at its own.
+                let reach = |w: f64| sign * (var * (held + w) / w).sqrt();
+                let (far, placed) = (reach(f64::min(weight, 1.0)), reach(weight));
                 let step = |by: f64| {
                     let mut x = data[0].0.clone();
                     x[i] = mean + by * far;
@@ -96,13 +103,18 @@ fn a_row_past_a_features_bound_teaches_the_moments_alone() {
                 for past in [1.0 + 1e-9, 3.0, 1e6, 1e50] {
                     let now = step(past);
                     assert!(same_fit(&now, &m), "{what}: {past} past");
-                    seen.push(mean + far);
+                    seen.push(mean + placed);
                     let want = batch(&seen, half_life, weight, fit_intercept);
                     seen.pop();
                     let got = moments(&now, i);
                     close(got.0, want.0, 1e-11, &format!("{what}: mean"));
                     close(got.1, want.1, 1e-11, &format!("{what}: variance"));
-                    assert!(got.1 <= 2.0 * var * weight.max(1.0), "{what}: {}", got.1);
+                    assert!(got.1 <= 2.0 * var * (1.0 + 1e-12), "{what}: {}", got.1);
+                    // How well the scale is known is no more the far value's
+                    // to say than the fit is.
+                    let kept = f64::min(bears(&m, i), now.scaler.sum.powi(2) / now.scaler.sum_sq);
+                    close(bears(&now, i), kept, 1e-11, &format!("{what}: bears"));
+                    assert_eq!(now.rows_passed_over(), m.rows_passed_over() + 1);
                 }
             }
         }
@@ -186,6 +198,134 @@ fn one_wild_value_leaves_the_fit_where_it_was() {
                     assert!(got < most * exact + 1e-3, "{what}: {got} vs {exact}");
                 }
             }
+        }
+    }
+}
+
+/// The value's square against `2^(r−1) s²`, `s` from before the run, on the
+/// `r`-th row running past the bound: past it the row is held back and moves
+/// nothing of the feature; within it the run is the feature's new level, and
+/// the row teaches. An ordinary row ends the run, and a gap past which the
+/// history weighs less than one row; a row of weight 0 does not.
+#[test]
+fn a_run_past_the_bound_is_a_new_level_once_it_has_doubled_that_far() {
+    let (data, _) = line(900, 11);
+    let (_, m) = run(&at(60.0), &data, |_| 1.0);
+    let s2 = m.scaler.var[0];
+    let far = |m: &Fm, square: f64, sign: f64| {
+        let held = 0.5f64.powf(1.0 / 60.0) * m.scaler.weight;
+        moments(m, 0).0 + sign * (square * (held + 1.0)).sqrt()
+    };
+    let step = |m: &Fm, x0: f64, w: f64| {
+        let mut m = m.clone();
+        m.step(&[x0, 0.3, -0.2], &[Some(1.0)], 1.0, w);
+        m
+    };
+    let mut now = step(&m, far(&m, 1e12, 1.0), 1.0);
+    let first = moments(&now, 0);
+    for r in 2..30 {
+        let bar = s2 * 2f64.powi(r - 1);
+        // Either side of the mean.
+        for sign in [1.0, -1.0] {
+            let inside = step(&now, far(&now, bar * (1.0 - 1e-9), sign), 1.0);
+            assert!(!same_fit(&inside, &now), "row {r}: inside");
+            assert!(moments(&inside, 0).1 > 0.4 * bar, "row {r}: learned whole");
+            assert!(!inside.scaler.runs());
+        }
+        let after = step(&now, far(&now, bar * (1.0 + 1e-9), 1.0), 1.0);
+        assert!(same_fit(&after, &m), "row {r}: past");
+        assert_eq!(moments(&after, 0), first, "row {r}: the moments");
+        assert_eq!(after.rows_passed_over(), r as u64);
+        let paused = step(&after, far(&after, 1e12, 1.0), 0.0);
+        assert_eq!(paused.scaler.run, after.scaler.run, "a row of weight 0");
+        let ended = step(&after, first.0, 1.0);
+        assert!(!same_fit(&ended, &after) && !ended.scaler.runs());
+        let gap = |weight: f64| {
+            let mut m = after.clone();
+            let lam = weight * m.scaler.weight / m.scaler.rows / m.scaler.weight;
+            m.step(&[1e30, 0.3, -0.2], &[Some(1.0)], -60.0 * lam.log2(), 1.0);
+            m.scaler.run[0] / after.scaler.run[0]
+        };
+        assert_eq!(gap(1.0 + 1e-9), 2.0, "row {r}: the run goes on");
+        close(
+            gap(1.0 - 1e-9),
+            0.5f64.powi(r - 1) * first.1 / s2,
+            1e-9,
+            "it begins",
+        );
+        // The next run begins from the first bar again.
+        let again = step(&ended, far(&ended, 1e12, 1.0), 1.0);
+        close(again.scaler.run[0], 2.0 * ended.scaler.var[0], 1e-14, "bar");
+        now = after;
+    }
+}
+
+/// A run of wild rows shorter than that leaves the fit where it was, as one
+/// does: of 2, 5 and 20 rows 1e6 spreads off, at even weights, at lognormal
+/// ones and with one row in five at 20 times the rest. Moments the held rows
+/// themselves moved let the 13th in at a half-life of 30, and the second at
+/// the last weights. A run of 45 is learned.
+#[test]
+fn a_run_of_wild_rows_leaves_the_fit_where_it_was() {
+    let n = 5000;
+    let mut s = 21;
+    let odd: Vec<(f64, f64)> = (0..n)
+        .map(|_| {
+            let z = (0..12).map(|_| lcg(&mut s)).sum::<f64>() / 2.0;
+            (z.exp(), if lcg(&mut s) < -0.6 { 20.0 } else { 1.0 })
+        })
+        .collect();
+    let even = |_: usize| 1.0;
+    let lognormal = |i: usize| odd[i].0;
+    let heavy = |i: usize| odd[i].1;
+    let weights: [&dyn Fn(usize) -> f64; 3] = [&even, &lognormal, &heavy];
+    for (form, w) in weights.into_iter().enumerate() {
+        for half_life in [30.0, 100.0, f64::INFINITY] {
+            for seed in 0..3 {
+                let (data, mean) = line(n, 100 + seed);
+                let c = FmCfg {
+                    seed,
+                    ..at(half_life)
+                };
+                let go = |rows: usize| {
+                    let mut data = data.clone();
+                    for d in &mut data[1000..1000 + rows] {
+                        d.0[0] += 1e6;
+                    }
+                    let (p, m) = run(&c, &data, w);
+                    let off = (3000..n).map(|i| (p[i] - mean[i]).powi(2)).sum::<f64>();
+                    (off / (n - 3000) as f64, m.rows_passed_over())
+                };
+                let (clean, none) = go(0);
+                assert_eq!(none, 0, "weights {form}: ordinary rows");
+                for rows in [2, 5, 20] {
+                    let (got, passed) = go(rows);
+                    let what = format!("weights {form}, {half_life}, {seed}, {rows} rows");
+                    assert_eq!(passed, rows as u64, "{what}");
+                    assert!(got < 1.2 * clean + 1e-4, "{what}: {got} vs {clean}");
+                }
+                assert!(go(45).1 < 45, "a run that long is the new level");
+            }
+        }
+    }
+}
+
+/// A target that starts again does so in the features' own units.
+#[test]
+fn a_new_start_is_the_same_in_any_units() {
+    let (mut data, _) = line(6000, 4);
+    data.iter_mut().take(1000).for_each(|(_, y)| *y *= 1e20);
+    let end = |unit: f64| {
+        let scaled: Data = data
+            .iter()
+            .map(|(x, y)| (x.iter().map(|v| v * unit).collect(), *y))
+            .collect();
+        run(&at(30.0), &scaled, |_| 1.0).0[5500..].to_vec()
+    };
+    let want = end(1.0);
+    for unit in [2f64.powi(20), 2f64.powi(-20)] {
+        for (a, b) in end(unit).iter().zip(&want) {
+            close(*a, *b, 1e-9, "a prediction");
         }
     }
 }
@@ -307,26 +447,21 @@ fn a_target_first_seen_on_a_wild_row_starts_at_its_level() {
     close(p, 40.0, 1e-12, "the level");
 }
 
-/// A feature's jump for good is followed: its variance at most doubles a row
-/// while the bound holds, and within the rows that takes, the fit learns
-/// again, down to its error before.
+/// A feature's jump for good is followed: held back until the run has doubled
+/// to it, the feature is then learned again, down to its error before.
 #[test]
 fn a_jump_for_good_is_followed() {
     let (mut data, mean) = line(6000, 5);
     data.iter_mut().skip(2000).for_each(|(x, _)| x[0] += 100.0);
     let mut m = Fm::new(at(30.0)).unwrap();
-    let (mut p, mut passed) = (Vec::new(), 0);
-    for (i, (x, y)) in data.iter().enumerate() {
-        let was = m.clone();
+    let mut p = Vec::new();
+    for (x, y) in &data {
         p.push(m.step(x, &[Some(*y)], 1.0, 1.0).pred[0]);
-        if (2000..2100).contains(&i) && same_fit(&was, &m) {
-            passed += 1;
-            let (a, b) = (was.scaler.var[0], m.scaler.var[0]);
-            assert!(b <= 2.0 * a * (1.0 + 1e-12), "row {i}: {a} to {b}");
-        }
     }
-    // `100² = 2^k · 87`, 87 the reach squared of a memory of 43 rows, is 7.
-    assert!((3..=10).contains(&passed), "{passed} rows passed over");
+    // `100² = 2^k · 45`, 45 the reach squared of a memory of 44 rows, is
+    // `k` of 7.8: held to `2^(r−1)`, the first 8 rows are past it.
+    let passed = m.rows_passed_over();
+    assert!((7..=9).contains(&passed), "{passed} rows passed over");
     let err = |r: std::ops::Range<usize>| {
         let n = r.len() as f64;
         r.map(|i| (p[i] - mean[i]).powi(2)).sum::<f64>() / n
