@@ -1835,3 +1835,54 @@ mutation = "replace Isotonic::oldest_has_left -> bool with true"
 line_has = "let Some(span) = self.cfg.window_clock else {"
 kind = "loop"
 why = """`trim` pops the oldest row while it has left, and `pop_oldest` does nothing on an empty ring, so a test that always says a row has left repeats for ever and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic.rs"
+function = "lower_bound"
+mutation = "replace < with <="
+line_has = """
+fn lower_bound(xs: &[f64], ys: &[f64], x: f64, y: f64) -> usize {
+    let (mut lo, mut hi) = (0, xs.len());
+    while lo < hi {"""
+kind = "loop"
+why = """the binary search then never narrows to the row it looks for, so a row that leaves the window keeps the search turning and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic.rs"
+function = "lower_bound"
+mutation = "replace / with %"
+line_has = """
+fn lower_bound(xs: &[f64], ys: &[f64], x: f64, y: f64) -> usize {
+    let (mut lo, mut hi) = (0, xs.len());
+    while lo < hi {
+        let mid = (lo + hi) / 2;"""
+kind = "loop"
+why = """the binary search then never narrows to the row it looks for, so a row that leaves the window keeps the search turning and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic.rs"
+function = "lower_bound"
+mutation = "replace + with -"
+line_has = """
+fn lower_bound(xs: &[f64], ys: &[f64], x: f64, y: f64) -> usize {
+    let (mut lo, mut hi) = (0, xs.len());
+    while lo < hi {
+        let mid = (lo + hi) / 2;
+        if (xs[mid], ys[mid]) < (x, y) {
+            lo = mid + 1;"""
+kind = "loop"
+why = """the binary search then never narrows to the row it looks for, so a row that leaves the window keeps the search turning and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic.rs"
+function = "lower_bound"
+mutation = "replace + with *"
+line_has = """
+fn lower_bound(xs: &[f64], ys: &[f64], x: f64, y: f64) -> usize {
+    let (mut lo, mut hi) = (0, xs.len());
+    while lo < hi {
+        let mid = (lo + hi) / 2;
+        if (xs[mid], ys[mid]) < (x, y) {
+            lo = mid + 1;"""
+kind = "loop"
+why = """the binary search then never narrows to the row it looks for, so a row that leaves the window keeps the search turning and the test hangs at the time limit"""
