@@ -4798,3 +4798,36 @@ columns = [41]
 why = """the two part only at `mid == 7`, where every `u` within 0.05 of it has `e^u` \
 past 745, so `f`, `f'` and `f''` are 0 in the doubles: the quadrature and the \
 difference of the ends' `f'` (`density_deriv_at`, the one caller's) are both 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "b_minus_a"
+mutation = "replace > with >="
+line_has = "let num = if mid > 0.0 { -mag } else { mag };"
+why = """at `mid == 0` the numerator is `±0.0`, `1 − e^0` times a finite factor: the two \
+differ only in the sign of a zero, which each reader multiplies or adds to a sum"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "b_minus_a"
+mutation = "replace && with ||"
+line_has = "if den > 0.0 && den.is_finite() {"
+why = """`den = h·i0` is positive and finite wherever the line runs: the class is scored, so \
+`d > 0` is no subnormal (a gap that small has no probability in the doubles), and each \
+of the quadrature's terms is an exponential of a number of size under 2"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "b_minus_a"
+mutation = "replace > with >="
+line_has = "if den > 0.0 && den.is_finite() {"
+why = "as `replace && with ||` on this line: `den` is never 0 there"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "b_minus_a"
+mutation = "replace < with <="
+line_has = "if d < 0.1 && mid < 700.0 {"
+columns = [31]
+why = """at `mid == 700` a gap between two thresholds is at least `ulp(700) = 1.1e-13`, so \
+`e^mid d/2` is past 1 and the block's inner test refuses: both take `b − a`"""

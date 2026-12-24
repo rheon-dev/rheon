@@ -1262,3 +1262,31 @@ columns = [72]
 kind = "tie"
 why = """the two part only at `e^mid d/2 == 1` to the bit, between the quadrature and \
 the difference of the ends' `f'`, each at its digits there"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "b_minus_a"
+mutation = "replace < with <="
+line_has = "if d * mid.abs().max(1.0) < 1.0 {"
+kind = "rounding"
+why = """at `d·max(|mid|, 1) == 1` exactly the quadrature is taken for `b − a`: at \
+d = 1/16, mid = ±16 the two differ by 2e-14 of the value"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "b_minus_a"
+mutation = "replace < with <="
+line_has = "if d < 0.1 && mid < 700.0 {"
+columns = [18]
+kind = "rounding"
+why = """at a gap of exactly 0.1 the quadrature is taken for `b − a`: the two differ by \
+under 1e-13 of the value (at thresholds 0 and 0.1, 2e-15)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "b_minus_a"
+mutation = "replace < with <="
+line_has = "if em * h < 1.0 {"
+kind = "tie"
+why = """the two part only at `e^mid d/2 == 1` to the bit, between the quadrature and \
+`b − a`, each at its digits there"""
