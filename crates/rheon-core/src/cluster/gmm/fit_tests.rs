@@ -496,3 +496,47 @@ fn a_singular_matrix_is_not_positive_definite() {
     assert!(!strictly_pd(&[0.0, 0.0, 0.0, 1.0], 2));
     assert!(strictly_pd(&[1.0, 0.5, 0.5, 1.0], 2));
 }
+
+/// A row as near to two seeds goes to the first of them.
+#[test]
+fn a_row_between_two_seeds_goes_to_the_first() {
+    let cfg = GmmCfg::new(1, 2, Diag);
+    let xs = [-1.0, 0.0, 1.0];
+    // The middle row weighs too little to be drawn as a seed, so the seeds
+    // are the ends and it lies between them.
+    let ws = [1.0, 1e-6, 1.0];
+    for seed in 0..60 {
+        let mut rng = SplitMix64::new(seed);
+        let fit = kmeanspp(&cfg, &xs, &ws, 2, &mut rng, None).expect("two seeds");
+        let sizes = [fit.means[0].abs(), fit.means[1].abs()];
+        assert!(
+            sizes[0] < sizes[1] && sizes[1] == 1.0,
+            "seed {seed}: {sizes:?}"
+        );
+    }
+}
+
+/// Of two fits exactly as likely as each other, the warm start's, tried first,
+/// is kept.
+#[test]
+fn of_two_equally_likely_fits_the_first_is_kept() {
+    let (xs, ws) = overlapping();
+    let cfg = GmmCfg::new(1, 2, Diag);
+    let floor = [1e-6];
+    let mut rng = SplitMix64::new(cfg.seed);
+    let mut start = kmeanspp(&cfg, &xs, &ws, 2, &mut rng, None).expect("seeds");
+    let seeded = em(&cfg, &floor, &xs, &ws, start.clone()).unwrap().0;
+    // The same start with its two components the other way about.
+    start.weights.reverse();
+    start.means.reverse();
+    start.covs.reverse();
+    let other = em(&cfg, &floor, &xs, &ws, start.clone()).unwrap().0;
+    let ll = |f: &Fit| mean_loglik(&cfg, &floor, f, &xs, &ws);
+    assert_eq!(ll(&other), ll(&seeded));
+    assert!(identified(&cfg, &floor, &seeded));
+    assert_ne!(other, seeded);
+    let got = best_fit(&cfg, &floor, None, &xs, &ws, 2, Some(&start))
+        .unwrap()
+        .0;
+    assert_eq!(got, other);
+}
