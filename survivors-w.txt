@@ -49,101 +49,30 @@ crates/rheon-core/src/tree_drift.rs:97:43: replace + with -
 crates/rheon-core/src/tree_drift.rs:97:43: replace + with *
 crates/rheon-core/src/tree_drift.rs:97:39: replace * with +
 crates/rheon-core/src/tree_drift.rs:97:39: replace * with /
-crates/rheon-core/src/tree_drift.rs:100:37: replace + with -
 crates/rheon-core/src/tree_drift.rs:100:37: replace + with *
 crates/rheon-core/src/tree_drift.rs:100:41: replace * with +
 crates/rheon-core/src/tree_drift.rs:100:41: replace * with /
 crates/rheon-core/src/tree_drift.rs:103:41: replace * with +
 crates/rheon-core/src/tree_drift.rs:103:41: replace * with /
-crates/rheon-core/src/tree_drift.rs:122:9: replace AlternateCfg::with_share -> Self with Default::default()
-crates/rheon-core/src/tree_drift.rs:132:9: replace AlternateCfg::budget -> u64 with 0
-crates/rheon-core/src/tree_drift.rs:132:28: replace * with / in AlternateCfg::budget
-crates/rheon-core/src/tree_drift.rs:133:14: replace >= with < in AlternateCfg::budget
 crates/rheon-core/src/tree_drift.rs:139:9: replace AlternateCfg::ln_inv_delta -> f64 with 0.0
 crates/rheon-core/src/tree_drift.rs:139:9: replace AlternateCfg::ln_inv_delta -> f64 with 1.0
 crates/rheon-core/src/tree_drift.rs:139:9: replace AlternateCfg::ln_inv_delta -> f64 with -1.0
 crates/rheon-core/src/tree_drift.rs:139:9: delete - in AlternateCfg::ln_inv_delta
-crates/rheon-core/src/tree_drift.rs:144:9: replace AlternateCfg::check with ()
-crates/rheon-core/src/tree_drift.rs:144:54: replace && with || in AlternateCfg::check
-crates/rheon-core/src/tree_drift.rs:144:48: replace > with == in AlternateCfg::check
-crates/rheon-core/src/tree_drift.rs:144:48: replace > with < in AlternateCfg::check
-crates/rheon-core/src/tree_drift.rs:144:48: replace > with >= in AlternateCfg::check
-crates/rheon-core/src/tree_drift.rs:144:59: replace < with <= in AlternateCfg::check
-crates/rheon-core/src/tree_drift.rs:181:9: replace ErrSums::mean -> f64 with 0.0
-crates/rheon-core/src/tree_drift.rs:181:9: replace ErrSums::mean -> f64 with -1.0
-crates/rheon-core/src/tree_drift.rs:181:16: replace / with % in ErrSums::mean
-crates/rheon-core/src/tree_drift.rs:186:9: replace ErrSums::n -> f64 with 0.0
-crates/rheon-core/src/tree_drift.rs:186:9: replace ErrSums::n -> f64 with 1.0
-crates/rheon-core/src/tree_drift.rs:186:9: replace ErrSums::n -> f64 with -1.0
-crates/rheon-core/src/tree_drift.rs:191:9: replace ErrSums::minus -> Self with Default::default()
-crates/rheon-core/src/tree_drift.rs:192:23: replace - with + in ErrSums::minus
-crates/rheon-core/src/tree_drift.rs:192:23: replace - with / in ErrSums::minus
-crates/rheon-core/src/tree_drift.rs:193:25: replace - with + in ErrSums::minus
-crates/rheon-core/src/tree_drift.rs:193:25: replace - with / in ErrSums::minus
-crates/rheon-core/src/tree_drift.rs:194:23: replace - with + in ErrSums::minus
-crates/rheon-core/src/tree_drift.rs:200:9: replace ErrSums::is_empty -> bool with true
-crates/rheon-core/src/tree_drift.rs:200:9: replace ErrSums::is_empty -> bool with false
-crates/rheon-core/src/tree_drift.rs:200:16: replace <= with > in ErrSums::is_empty
 crates/rheon-core/src/tree_drift.rs:204:9: replace ErrSums::is_valid -> bool with true
-crates/rheon-core/src/tree_drift.rs:204:9: replace ErrSums::is_valid -> bool with false
 crates/rheon-core/src/tree_drift.rs:207:13: replace && with || in ErrSums::is_valid
 crates/rheon-core/src/tree_drift.rs:206:36: replace && with || in ErrSums::is_valid
-crates/rheon-core/src/tree_drift.rs:207:24: replace > with == in ErrSums::is_valid
 crates/rheon-core/src/tree_drift.rs:207:24: replace > with >= in ErrSums::is_valid
-crates/rheon-core/src/tree_drift.rs:207:43: replace > with == in ErrSums::is_valid
 crates/rheon-core/src/tree_drift.rs:207:43: replace > with >= in ErrSums::is_valid
-crates/rheon-core/src/tree_drift.rs:227:5: replace parted -> bool with true
-crates/rheon-core/src/tree_drift.rs:227:5: replace parted -> bool with false
 crates/rheon-core/src/tree_drift.rs:228:18: replace || with && in parted
-crates/rheon-core/src/tree_drift.rs:228:11: replace <= with > in parted
-crates/rheon-core/src/tree_drift.rs:228:24: replace <= with > in parted
-crates/rheon-core/src/tree_drift.rs:232:22: replace - with + in parted
-crates/rheon-core/src/tree_drift.rs:232:22: replace - with / in parted
-crates/rheon-core/src/tree_drift.rs:234:24: replace - with + in parted
-crates/rheon-core/src/tree_drift.rs:236:13: replace && with || in parted
-crates/rheon-core/src/tree_drift.rs:236:7: replace > with == in parted
-crates/rheon-core/src/tree_drift.rs:236:7: replace > with < in parted
 crates/rheon-core/src/tree_drift.rs:236:7: replace > with >= in parted
-crates/rheon-core/src/tree_drift.rs:236:22: replace >= with < in parted
-crates/rheon-core/src/tree_drift.rs:236:18: replace * with + in parted
-crates/rheon-core/src/tree_drift.rs:236:18: replace * with / in parted
-crates/rheon-core/src/tree_drift.rs:236:42: replace + with - in parted
-crates/rheon-core/src/tree_drift.rs:236:37: replace / with % in parted
-crates/rheon-core/src/tree_drift.rs:236:37: replace / with * in parted
-crates/rheon-core/src/tree_drift.rs:236:48: replace / with * in parted
-crates/rheon-core/src/tree_drift.rs:243:9: replace ErrorRise::add -> bool with true
-crates/rheon-core/src/tree_drift.rs:243:9: replace ErrorRise::add -> bool with false
-crates/rheon-core/src/tree_drift.rs:243:18: replace += with -= in ErrorRise::add
-crates/rheon-core/src/tree_drift.rs:243:18: replace += with *= in ErrorRise::add
-crates/rheon-core/src/tree_drift.rs:244:19: replace += with -= in ErrorRise::add
-crates/rheon-core/src/tree_drift.rs:244:19: replace += with *= in ErrorRise::add
-crates/rheon-core/src/tree_drift.rs:245:18: replace += with -= in ErrorRise::add
-crates/rheon-core/src/tree_drift.rs:245:18: replace += with *= in ErrorRise::add
-crates/rheon-core/src/tree_drift.rs:245:23: replace * with / in ErrorRise::add
-crates/rheon-core/src/tree_drift.rs:246:12: delete ! in ErrorRise::add
 crates/rheon-core/src/tree_drift.rs:246:60: replace && with || in ErrorRise::add
 crates/rheon-core/src/tree_drift.rs:246:35: replace && with || in ErrorRise::add
-crates/rheon-core/src/tree_drift.rs:251:24: replace * with + in ErrorRise::add
-crates/rheon-core/src/tree_drift.rs:251:24: replace * with / in ErrorRise::add
-crates/rheon-core/src/tree_drift.rs:252:38: replace / with % in ErrorRise::add
-crates/rheon-core/src/tree_drift.rs:256:61: replace >= with < in ErrorRise::add
-crates/rheon-core/src/tree_drift.rs:256:47: replace - with / in ErrorRise::add
-crates/rheon-core/src/tree_drift.rs:256:78: replace - with + in ErrorRise::add
 crates/rheon-core/src/tree_drift.rs:259:34: replace >= with < in ErrorRise::add
-crates/rheon-core/src/tree_drift.rs:268:30: replace || with && in ErrorRise::add
-crates/rheon-core/src/tree_drift.rs:268:61: replace <= with > in ErrorRise::add
-crates/rheon-core/src/tree_drift.rs:268:47: replace + with - in ErrorRise::add
-crates/rheon-core/src/tree_drift.rs:268:47: replace + with * in ErrorRise::add
-crates/rheon-core/src/tree_drift.rs:268:78: replace + with - in ErrorRise::add
-crates/rheon-core/src/tree_drift.rs:268:78: replace + with * in ErrorRise::add
 crates/rheon-core/src/tree_drift.rs:278:9: replace ErrorRise::is_valid -> bool with true
-crates/rheon-core/src/tree_drift.rs:278:9: replace ErrorRise::is_valid -> bool with false
 crates/rheon-core/src/tree_drift.rs:282:13: replace && with || in ErrorRise::is_valid
 crates/rheon-core/src/tree_drift.rs:281:13: replace && with || in ErrorRise::is_valid
 crates/rheon-core/src/tree_drift.rs:280:13: replace && with || in ErrorRise::is_valid
 crates/rheon-core/src/tree_drift.rs:279:13: replace && with || in ErrorRise::is_valid
-crates/rheon-core/src/tree_drift.rs:281:25: replace <= with > in ErrorRise::is_valid
-crates/rheon-core/src/tree_drift.rs:282:25: replace <= with > in ErrorRise::is_valid
 crates/rheon-core/src/tree_drift.rs:297:9: replace DriftCounts::is_zero -> bool with true
 crates/rheon-core/src/tree_drift.rs:297:9: replace DriftCounts::is_zero -> bool with false
 crates/rheon-core/src/tree_drift.rs:327:33: replace + with - in AltRace::add
