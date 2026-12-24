@@ -80,3 +80,28 @@ crates/rheon-core/src/knn/classifier.rs:298:51: replace >= with < in <impl Onlin
 crates/rheon-core/src/knn/classifier.rs:298:71: replace == with != in <impl OnlineModel for KnnClassifier>::restore
 crates/rheon-core/src/knn/classifier.rs:298:83: replace < with == in <impl OnlineModel for KnnClassifier>::restore
 crates/rheon-core/src/knn/classifier.rs:298:83: replace < with > in <impl OnlineModel for KnnClassifier>::restore
+crates/rheon-core/src/knn/rbf.rs:76:9: replace RbfKernel::scale_invariant -> bool with true
+crates/rheon-core/src/knn/rbf.rs:76:9: replace RbfKernel::scale_invariant -> bool with false
+crates/rheon-core/src/knn/rbf.rs:85:9: replace RbfKernel::min_degree -> i64 with 0
+crates/rheon-core/src/knn/rbf.rs:85:9: replace RbfKernel::min_degree -> i64 with -1
+crates/rheon-core/src/knn/rbf.rs:87:13: delete match arm Self::ThinPlateSpline | Self::Cubic in RbfKernel::min_degree
+crates/rheon-core/src/knn/rbf.rs:96:9: replace RbfKernel::phi -> f64 with 0.0
+crates/rheon-core/src/knn/rbf.rs:96:9: replace RbfKernel::phi -> f64 with 1.0
+crates/rheon-core/src/knn/rbf.rs:96:9: replace RbfKernel::phi -> f64 with -1.0
+crates/rheon-core/src/knn/rbf.rs:99:22: replace == with != in RbfKernel::phi
+crates/rheon-core/src/knn/rbf.rs:105:34: replace * with / in RbfKernel::phi
+crates/rheon-core/src/knn/rbf.rs:105:30: replace * with / in RbfKernel::phi
+crates/rheon-core/src/knn/rbf.rs:106:46: replace * with / in RbfKernel::phi
+crates/rheon-core/src/knn/rbf.rs:106:42: replace * with / in RbfKernel::phi
+crates/rheon-core/src/knn/rbf.rs:106:38: replace * with / in RbfKernel::phi
+crates/rheon-core/src/knn/rbf.rs:106:34: replace * with / in RbfKernel::phi
+crates/rheon-core/src/knn/rbf.rs:107:43: replace + with - in RbfKernel::phi
+crates/rheon-core/src/knn/rbf.rs:107:39: replace * with / in RbfKernel::phi
+crates/rheon-core/src/knn/rbf.rs:108:55: replace + with - in RbfKernel::phi
+crates/rheon-core/src/knn/rbf.rs:108:55: replace + with * in RbfKernel::phi
+crates/rheon-core/src/knn/rbf.rs:108:51: replace * with / in RbfKernel::phi
+crates/rheon-core/src/knn/rbf.rs:109:43: replace / with * in RbfKernel::phi
+crates/rheon-core/src/knn/rbf.rs:109:52: replace + with * in RbfKernel::phi
+crates/rheon-core/src/knn/rbf.rs:109:48: replace * with / in RbfKernel::phi
+crates/rheon-core/src/knn/rbf.rs:110:36: replace * with / in RbfKernel::phi
+crates/rheon-core/src/knn/rbf.rs:143:9: replace RbfCfg::epsilon -> f64 with 0.0
