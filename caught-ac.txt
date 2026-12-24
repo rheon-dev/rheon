@@ -21,3 +21,9 @@ crates/rheon-core/src/knn.rs:264:24: replace == with != in KnnCfg::validate
 crates/rheon-core/src/knn.rs:271:18: replace < with == in KnnCfg::validate
 crates/rheon-core/src/knn.rs:271:18: replace < with > in KnnCfg::validate
 crates/rheon-core/src/knn.rs:280:16: delete ! in KnnCfg::validate
+crates/rheon-core/src/knn.rs:280:20: replace > with == in KnnCfg::validate
+crates/rheon-core/src/knn.rs:280:20: replace > with < in KnnCfg::validate
+crates/rheon-core/src/knn.rs:289:17: replace > with == in KnnCfg::validate
+crates/rheon-core/src/knn.rs:289:17: replace > with < in KnnCfg::validate
+crates/rheon-core/src/knn.rs:304:9: replace KnnCfg::fixed_bytes -> u64 with 0
+crates/rheon-core/src/knn.rs:304:9: replace KnnCfg::fixed_bytes -> u64 with 1

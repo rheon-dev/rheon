@@ -13,14 +13,8 @@ crates/rheon-core/src/knn.rs:214:37: replace + with - in KnnCfg::row_bytes
 crates/rheon-core/src/knn.rs:214:37: replace + with * in KnnCfg::row_bytes
 crates/rheon-core/src/knn.rs:271:18: replace < with <= in KnnCfg::validate
 crates/rheon-core/src/knn.rs:280:26: replace && with || in KnnCfg::validate
-crates/rheon-core/src/knn.rs:280:20: replace > with == in KnnCfg::validate
-crates/rheon-core/src/knn.rs:280:20: replace > with < in KnnCfg::validate
 crates/rheon-core/src/knn.rs:280:20: replace > with >= in KnnCfg::validate
-crates/rheon-core/src/knn.rs:289:17: replace > with == in KnnCfg::validate
-crates/rheon-core/src/knn.rs:289:17: replace > with < in KnnCfg::validate
 crates/rheon-core/src/knn.rs:289:17: replace > with >= in KnnCfg::validate
-crates/rheon-core/src/knn.rs:304:9: replace KnnCfg::fixed_bytes -> u64 with 0
-crates/rheon-core/src/knn.rs:304:9: replace KnnCfg::fixed_bytes -> u64 with 1
 crates/rheon-core/src/knn.rs:305:32: replace * with + in KnnCfg::fixed_bytes
 crates/rheon-core/src/knn.rs:305:32: replace * with / in KnnCfg::fixed_bytes
 crates/rheon-core/src/knn.rs:306:31: replace * with + in KnnCfg::fixed_bytes
