@@ -715,3 +715,52 @@ fn without_a_count_the_linear_sums_are_held_to_kishs_rows() {
         assert_eq!(live_move(&s, None, m + 1.0, 1.0, 1.0), want, "{units}");
     }
 }
+
+/// A block of one row moved about an anchor `d` further is the sums of that
+/// row less `d`: `X` of `x − d` is `X − d U`, `B − d A`, and `S` the row's
+/// own square `B²/A`; a block with no row keeps `S = 0`.
+#[test]
+fn a_block_of_one_row_moves_to_the_sums_of_the_shifted_row() {
+    let row = |x: f64| {
+        let w = 2.0;
+        let mut s = Sums::new(2, true);
+        (s.a, s.q, s.b, s.s) = (w, w * w, w * x, w * x * x);
+        // The two frequencies' turns of the row, exact in binary.
+        for (k, (c, sn)) in [(0.5, 0.25), (-0.125, 1.0)].into_iter().enumerate() {
+            s.u[k] = [w * c, w * sn];
+            s.x[k] = [x * w * c, x * w * sn];
+        }
+        s
+    };
+    let mut moved = row(1000.0);
+    moved.shift_one_row(996.0);
+    assert_eq!(moved, row(4.0));
+    let mut empty = Sums::new(2, true);
+    empty.shift_one_row(996.0);
+    assert_eq!(empty, Sums::new(2, true));
+}
+
+/// A window's block holds its origin, its last row, its rows, its weight,
+/// and each target's `X`, `U` (and `V` under Lomb-Scargle) as pairs and
+/// `A`, `B`, `Q`, `S`: 8 bytes a number, six of them shared. The budget
+/// that thins the blocks and the ring that refuses counts them the same.
+#[test]
+fn a_window_block_holds_eight_bytes_a_number() {
+    for (method, each) in [
+        (SpectralMethod::Dft, 4 * 3 + 4),
+        (SpectralMethod::LombScargle, 6 * 3 + 4),
+    ] {
+        let mut m = Spectral::new(SpectralCfg {
+            n_targets: 2,
+            method,
+            window: Some(10.0),
+            ..super::tests::cfg(vec![0.1, 0.2, 0.3], Decay::Halflife(f64::INFINITY))
+        })
+        .unwrap();
+        m.step(&[], &[Some(1.0), Some(2.0)], 0.0, 1.0);
+        let block = m.win.as_ref().unwrap().blocks.back().unwrap();
+        let want = 8 * (6 + 2 * each);
+        assert_eq!(block.bytes(), want, "{method:?}");
+        assert_eq!(block_bytes(&m.cfg), want, "{method:?}");
+    }
+}

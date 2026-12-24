@@ -190,3 +190,17 @@ crates/rheon-core/src/spectral.rs:1039:50: replace + with * in Spectral::ls_powe
 crates/rheon-core/src/spectral.rs:1039:61: replace * with + in Spectral::ls_power
 crates/rheon-core/src/spectral.rs:1039:61: replace * with / in Spectral::ls_power
 crates/rheon-core/src/spectral.rs:1039:66: replace - with + in Spectral::ls_power
+crates/rheon-core/src/spectral.rs:740:27: replace + with * in Sums::len
+crates/rheon-core/src/spectral.rs:783:18: replace -= with += in Sums::shift_one_row
+crates/rheon-core/src/spectral.rs:927:9: replace Block::bytes -> usize with 0
+crates/rheon-core/src/spectral.rs:927:9: replace Block::bytes -> usize with 1
+crates/rheon-core/src/spectral.rs:927:11: replace * with + in Block::bytes
+crates/rheon-core/src/spectral.rs:927:11: replace * with / in Block::bytes
+crates/rheon-core/src/spectral.rs:927:16: replace + with * in Block::bytes
+crates/rheon-core/src/spectral.rs:943:9: replace <impl Clone for ViewKept>::clone -> Self with Default::default()
+crates/rheon-core/src/spectral.rs:1019:15: replace * with + in Spectral::state_bytes
+crates/rheon-core/src/spectral.rs:1019:15: replace * with / in Spectral::state_bytes
+crates/rheon-core/src/spectral.rs:1019:24: replace + with - in Spectral::state_bytes
+crates/rheon-core/src/spectral.rs:1019:24: replace + with * in Spectral::state_bytes
+crates/rheon-core/src/spectral.rs:1019:20: replace * with + in Spectral::state_bytes
+crates/rheon-core/src/spectral.rs:1019:20: replace * with / in Spectral::state_bytes

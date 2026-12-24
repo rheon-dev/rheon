@@ -4787,3 +4787,11 @@ function = "<impl OnlineModel for Multinomial>::step_row_into"
 mutation = "replace > with >="
 line_has = "scale_pre = if held > 0.0"
 why = """the two part only at `held == 0`, where the next operand, `held + weight != weight`, is `weight != weight`: false for the finite weight above 0 of a row that teaches, so both take `unit_old`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spectral.rs"
+function = "<impl Clone for ViewKept>::clone"
+mutation = "replace <impl Clone for ViewKept>::clone -> Self with Default::default()"
+line_has = "Self::default()"
+why = """the body is `Self::default()`, which for a `#[derive(Default)]` struct is what \
+`Default::default()` returns here: the same value"""
