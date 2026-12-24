@@ -149,6 +149,10 @@ fn rank_one_rows(c: &mut [f64], k: usize, d: &[f64], a: f64, b: f64) {
 thread_local! {
     /// The diagonally shrunk reads this thread has taken without a copy.
     static INLINE_SHRUNK_READS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// The precision inverses this thread has solved.
+    static PRECISION_INVERSES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// The factorizations for a distance and density together.
+    static LOGLIK_FACTORS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 struct RankOneLowerLanes<'a> {
@@ -821,6 +825,8 @@ impl EwCov {
         if !self.has_precision_prior() {
             return None;
         }
+        #[cfg(test)]
+        PRECISION_INVERSES.with(|n| n.set(n.get() + 1));
         let k = self.k;
         let mut m = self.c.to_full();
         let mut eye = vec![0.0; k * k];
@@ -3786,6 +3792,8 @@ impl EwCovModel {
         if !cov.has_precision_prior() {
             return (f64::NAN, f64::NAN);
         }
+        #[cfg(test)]
+        LOGLIK_FACTORS.with(|n| n.set(n.get() + 1));
         let k = cov.k();
         let MahalWork {
             factor,

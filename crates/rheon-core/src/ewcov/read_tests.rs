@@ -456,3 +456,38 @@ fn a_held_settle_reads_the_model_as_it_stands() {
     assert!(settled.window_emptied());
     assert!(!m.window_emptied());
 }
+
+/// A read solves the precision once, and only where the partial correlations
+/// ask for it; a distance and density without them take one factorization,
+/// and neither is taken twice.
+#[test]
+fn a_read_takes_one_solve_of_the_kind_it_needs() {
+    use EwCovStat::{Loglik, Mahal, Mean, PartialCorr};
+    for (stats, inverses, factors) in [
+        (vec![Mean], 0, 0),
+        (vec![Mahal], 0, 0),
+        (vec![Loglik], 0, 1),
+        (vec![Mahal, Loglik], 0, 1),
+        (vec![PartialCorr], 1, 0),
+        (vec![PartialCorr, Mahal, Loglik], 1, 0),
+    ] {
+        let mut m = EwCovModel::new(cfg(stats.clone(), None)).unwrap();
+        for (x, w) in rows(2, 5) {
+            m.step(&x, &[], 1.0, w);
+        }
+        let before = (
+            PRECISION_INVERSES.with(std::cell::Cell::get),
+            LOGLIK_FACTORS.with(std::cell::Cell::get),
+        );
+        m.step(&[1.0, 2.0], &[], 1.0, 1.0);
+        let after = (
+            PRECISION_INVERSES.with(std::cell::Cell::get),
+            LOGLIK_FACTORS.with(std::cell::Cell::get),
+        );
+        assert_eq!(
+            (after.0 - before.0, after.1 - before.1),
+            (inverses, factors),
+            "{stats:?}"
+        );
+    }
+}
