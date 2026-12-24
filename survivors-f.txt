@@ -431,3 +431,8 @@ not looked into one by one.
 The 33 lines left out were the lists' own; a second reading then moved five to
 the tolerated list and showed two wrong (multinomial.rs, `self.w_d2 > 0.0` and
 `self.class_w2 > 0.0`), which have tests now.
+
+## Status 19:40 UTC
+No line is left unsettled. Running the checks on 4dad4a0d: scripts/quick.sh
+--extended (Rust tests of rheon-core now; polars, the wheel and the Python files
+follow), then cargo fmt --check and clippy.
