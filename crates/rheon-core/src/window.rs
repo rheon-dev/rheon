@@ -5572,4 +5572,81 @@ mod tests {
         }
         assert_eq!(after.rows, Some(4));
     }
+
+    /// A diagonal accumulator that keeps its sum's low part, after a few rows.
+    fn snapshot_diag() -> EwCovDiag {
+        let mut cov = EwCovDiag::with_precision_prior(2, 0.5).unwrap();
+        cov.keep_square_lo();
+        for i in 0..5 {
+            let v = f64::from(i);
+            cov.update(&[v, v * v], 1.0, 0.5 + v);
+        }
+        cov
+    }
+
+    /// [`a_snapshot_is_read_only_whole`], for the diagonal snapshot: `k`
+    /// means and `k` second moments.
+    #[test]
+    fn a_diagonal_snapshot_is_read_only_whole() {
+        let good = DiagMoments::of(&snapshot_diag(), 1.0);
+        assert!(good.has_shape(2));
+        assert!(!good.has_shape(3));
+        let with = |edit: &dyn Fn(&mut DiagMoments)| {
+            let mut m = good.clone();
+            edit(&mut m);
+            m
+        };
+        assert!(with(&|m| m.w = 0.0).has_shape(2));
+        assert!(with(&|m| m.ql = None).has_shape(2));
+        for (what, bad) in [
+            ("means", with(&|m| m.m.push(0.0))),
+            ("second moments", with(&|m| m.v.push(0.0))),
+            ("an infinite weight", with(&|m| m.w = f64::INFINITY)),
+            ("a negative weight", with(&|m| m.w = -1.0)),
+            ("a low part", with(&|m| m.ql = Some(f64::NAN))),
+        ] {
+            assert!(!bad.has_shape(2), "{what}");
+        }
+        let kept = |ql| with(&move |m| m.ql = ql);
+        assert!(kept(None).low_part_follows(None));
+        assert!(kept(None).low_part_follows(Some(1.0)));
+        assert!(kept(Some(1.0)).low_part_follows(Some(1.0)));
+        assert!(!kept(Some(1.0)).low_part_follows(None));
+    }
+
+    /// What a window keeps of a sum beside a Gram: the mean of the rows after
+    /// its snapshot, from the running mean and the snapshot's, the snapshot's
+    /// weight decayed by `f`; nothing once no weight is left.
+    #[test]
+    fn a_truncated_mean_is_the_mean_of_the_rows_left() {
+        let mean = |rows: &[(f64, f64)]| {
+            let w: f64 = rows.iter().map(|r| r.1).sum();
+            (w, rows.iter().map(|r| r.0 * r.1).sum::<f64>() / w)
+        };
+        let rows = [(3.0, 2.0), (-1.0, 4.0), (10.0, 1.0), (6.0, 3.0)];
+        let f = 0.5;
+        let (w_old, m_old) = mean(&rows[..2]);
+        let now = [(3.0, 2.0 * f), (-1.0, 4.0 * f), (10.0, 1.0), (6.0, 3.0)];
+        let (w_now, m_now) = mean(&now);
+        let (w, m) = mean(&rows[2..]);
+        let close = |a: f64, b: f64| assert!((a - b).abs() <= 1e-12 * b.abs(), "{a} {b}");
+
+        let (got_w, got) = truncated_scalar(w_now, m_now, w_old, m_old, f).unwrap();
+        close(got_w, w);
+        close(got, m);
+        let (got_w, got) =
+            truncated_mean(w_now, &[m_now, -m_now], w_old, &[m_old, -m_old], f).unwrap();
+        close(got_w, w);
+        close(got[0], m);
+        close(got[1], -m);
+
+        for (now, then) in [(w_old * f, w_old), (f64::INFINITY, w_old)] {
+            assert_eq!(truncated_scalar(now, m_now, then, m_old, f), None, "{now}");
+            assert_eq!(
+                truncated_mean(now, &[m_now], then, &[m_old], f),
+                None,
+                "{now}"
+            );
+        }
+    }
 }
