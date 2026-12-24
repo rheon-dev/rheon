@@ -105,26 +105,36 @@ fn assert_stationary(th: &[f64; 3], gr: &[f64; 3], h: &Mat, w: f64, fixed: bool,
 /// held at a bound.
 #[test]
 fn a_row_is_stepped_to_the_maximum_of_its_density_and_the_prior() {
+    let check = |theta0: [f64; 3], y: f64, w: f64, before: f64, fixed_loc: bool| {
+        let mut f = at(theta0);
+        f.learn(y, w, before, fixed_loc);
+        let th = f.theta().unwrap();
+        assert_ne!(th, theta0, "y {y}");
+        if fixed_loc {
+            assert_eq!(th[0], theta0[0]);
+        }
+        let h = full(&info_at(before, &theta0));
+        let hd = mat_vec(&h, &[0, 1, 2].map(|k| th[k] - theta0[k]));
+        let e = eval(y, &th).unwrap();
+        let gr = [0, 1, 2].map(|k| w * e.g[k] - hd[k]);
+        assert_stationary(&th, &gr, &h, w, fixed_loc, 1e-10);
+    };
     // The last rows weigh half as much as all before them.
-    for theta0 in [[0.3, -0.2, 0.15], [0.0, 0.0, 0.0], [0.3, -0.2, 0.9]] {
+    let (a, b) = ([0.3, -0.2, 0.15], [0.3, -0.2, 0.9]);
+    for theta0 in [a, [0.0, 0.0, 0.0], b] {
         for y in [-30.0, -6.0, -2.0, -0.7, 0.0, 0.2, 2.0, 7.0, 30.0] {
             let rows = [(1.0, 40.0, false), (2.5, 8.0, true), (1.0, 2.0, false)];
             for (w, before, fixed_loc) in rows {
-                let mut f = at(theta0);
-                f.learn(y, w, before, fixed_loc);
-                let th = f.theta().unwrap();
-                assert_ne!(th, theta0, "y {y}");
-                if fixed_loc {
-                    assert_eq!(th[0], theta0[0]);
-                }
-                let h = full(&info_at(before, &theta0));
-                let hd = mat_vec(&h, &[0, 1, 2].map(|k| th[k] - theta0[k]));
-                let e = eval(y, &th).unwrap();
-                let gr = [0, 1, 2].map(|k| w * e.g[k] - hd[k]);
-                assert_stationary(&th, &gr, &h, w, fixed_loc, 1e-10);
+                check(theta0, y, w, before, fixed_loc);
             }
         }
     }
+    // Rows many times the weight of all before them, where the observed
+    // information is indefinite or the tail runs to its bound.
+    check(a, -100.0, 5.0, 1.0, false);
+    check(a, 0.0, 20.0, 1.0, false);
+    check(b, -2.0, 5.0, 1.0, false);
+    check(b, -100.0, 5.0, 1.0, false);
 }
 
 /// `ln P(y − h/2 < Y < y + h/2)` at `θ` from the density's own CDF.
@@ -151,7 +161,15 @@ fn bin_score(y: f64, th: &[f64; 3], h: f64) -> [f64; 3] {
 fn a_rounded_rows_terms_are_its_bins_probability_and_derivative() {
     let th = [0.3, -0.2, 0.15];
     let h = 0.8;
-    for y in [-2.4, -0.8, 0.0, 0.8, 4.0] {
+    for (y, h) in [
+        (-2.4, h),
+        (-0.8, h),
+        (0.0, h),
+        (0.8, h),
+        (4.0, h),
+        (-6.0, 6.0),
+        (7.0, 6.0),
+    ] {
         let (ll, g) = eval_lattice(y, &th, h).unwrap();
         let want = bin_log(y, &th, h);
         assert!((ll - want).abs() < 1e-7, "y {y}: {ll} vs {want}");
@@ -359,4 +377,66 @@ fn the_starts_likelihood_is_the_fits_own() {
     let inf = f64::INFINITY;
     assert_eq!(bounds(&th, false), ([-inf, -inf, 0.0], [inf, inf, ETA_MAX]));
     assert_eq!(bounds(&th, true), ([0.3, -inf, 0.0], [0.3, inf, ETA_MAX]));
+    // A score past the float range beside a finite density is refused: the
+    // location's, at a scale below the normal doubles.
+    assert!(plain.ll_score(1e-310, &[0.0, -720.0, 0.1]).is_none());
+}
+
+/// The reduced matrix over the free coordinates is solved only where it is
+/// positive definite.
+#[test]
+fn the_solve_refuses_what_is_not_positive_definite() {
+    let all = [true; 3];
+    let m = [[4.0, 2.0, 0.0], [2.0, 3.0, 1.0], [0.0, 1.0, 2.0]];
+    let got = chol_solve(&m, &[1.0, -1.0, 2.0], all).unwrap();
+    let flat: Vec<f64> = m.iter().flatten().copied().collect();
+    for (got, want) in got
+        .iter()
+        .zip(crate::oracle::solve(&flat, &[1.0, -1.0, 2.0]))
+    {
+        assert!((got - want).abs() < 1e-12, "{got} {want}");
+    }
+    let indefinite = [[1.0, 2.0, 0.0], [2.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    assert_eq!(chol_solve(&indefinite, &[1.0; 3], all), None);
+    let mut infinite = m;
+    infinite[0][0] = f64::INFINITY;
+    assert_eq!(chol_solve(&infinite, &[1.0; 3], all), None);
+}
+
+/// Past the last bin walked, the information takes the tail's mass from the
+/// distribution function and its score at one point a span: it stays within
+/// twice the error measured against the sum over bins far into both tails,
+/// at a location far from 0.
+#[test]
+fn the_lattice_informations_tails_are_completed() {
+    #[rustfmt::skip]
+    let cases = [
+        ([40.0, -0.2, 0.15], 0.2, [2e-5, 4e-6, 1e-6, 1.2e-4, 6e-3, 5e-2]),
+        ([40.0, -0.2, 0.3], 0.3, [2.6e-5, 4.2e-6, 8e-6, 9e-5, 8e-3, 6e-2]),
+        ([-40.0, 0.4, 0.6], 0.5, [6e-5, 8e-6, 6e-6, 3e-4, 1.6e-2, 1e-1]),
+        ([40.0, -0.2, 0.9], 0.8, [1.1e-5, 1.6e-6, 2.2e-6, 1.8e-5, 3.4e-3, 2.4e-2]),
+    ];
+    for (th, h, tol) in cases {
+        let mut sum = [[0.0; 3]; 3];
+        for phase in [0.0, 0.5] {
+            for k in -20_000..=20_000 {
+                let y = th[0] + (f64::from(k) + phase) * h;
+                let p = 0.5 * bin_log(y, &th, h).exp();
+                if !(p > 1e-17) {
+                    continue;
+                }
+                let g = bin_score(y, &th, h);
+                for i in 0..3 {
+                    for j in 0..3 {
+                        sum[i][j] += p * g[i] * g[j];
+                    }
+                }
+            }
+        }
+        let got = info_lattice(&th, h).unwrap();
+        for (i, (want, got)) in packed(&sum).iter().zip(&got).enumerate() {
+            let err = (got - want).abs() / want.abs().max(1.0);
+            assert!(err < tol[i], "{th:?} h {h}: {i}: {got} vs {want}");
+        }
+    }
 }
