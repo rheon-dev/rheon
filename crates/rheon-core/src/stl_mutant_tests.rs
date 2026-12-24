@@ -38,3 +38,35 @@ fn the_line_is_fitted_down_to_a_thousandth_of_the_range() {
     let mean = at_second(2.5e-7);
     assert!((mean - 3.0).abs() < 1e-5, "{mean}");
 }
+
+/// A series with a season of 4 and one far spike, at row 7.
+fn spiked() -> Vec<f64> {
+    (0..30)
+        .map(|i| {
+            [1.5, -0.5, 2.0, -3.0][i % 4] + 0.1 * i as f64 + f64::from(u8::from(i == 7)) * 25.0
+        })
+        .collect()
+}
+
+/// The weight the fit's last passes gave the spike, at `outer` outer passes.
+fn spike_weight(outer: usize) -> f64 {
+    let cfg = StlCfg {
+        outer_iter: Some(outer),
+        ..StlCfg::new(4, 7)
+    };
+    Stl::new(&cfg).unwrap().fit(&spiked()).weights[7]
+}
+
+/// One outer pass after the first fit already weighs the spike out. (A test
+/// apart from the next, and none with no outer pass, so that either fails
+/// where the other would never end.)
+#[test]
+fn one_outer_pass_weighs_the_spike_out() {
+    assert!(spike_weight(1) < 0.01);
+}
+
+/// So do two.
+#[test]
+fn two_outer_passes_weigh_the_spike_out() {
+    assert!(spike_weight(2) < 0.01);
+}
