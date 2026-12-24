@@ -1,83 +1,34 @@
 crates/rheon-core/src/krls.rs:1059:19: replace < with <= in <impl OnlineModel for Krls>::step_row_into
-crates/rheon-core/src/krls.rs:1071:17: replace && with || in <impl OnlineModel for Krls>::step_row_into
 crates/rheon-core/src/krls.rs:1074:28: replace *= with += in <impl OnlineModel for Krls>::step_row_into
 crates/rheon-core/src/krls.rs:1074:28: replace *= with /= in <impl OnlineModel for Krls>::step_row_into
 crates/rheon-core/src/krls.rs:1076:25: replace *= with += in <impl OnlineModel for Krls>::step_row_into
 crates/rheon-core/src/krls.rs:1076:25: replace *= with /= in <impl OnlineModel for Krls>::step_row_into
-crates/rheon-core/src/krls.rs:1096:21: delete match arm Mode::Ald(a) in <impl OnlineModel for Krls>::step_row_into
-crates/rheon-core/src/krls.rs:1114:21: replace && with || in <impl OnlineModel for Krls>::step_row_into
-crates/rheon-core/src/krls.rs:1113:21: replace && with || in <impl OnlineModel for Krls>::step_row_into
-crates/rheon-core/src/krls.rs:1112:21: replace && with || in <impl OnlineModel for Krls>::step_row_into
-crates/rheon-core/src/krls.rs:1111:21: replace && with || in <impl OnlineModel for Krls>::step_row_into
-crates/rheon-core/src/krls.rs:1111:31: replace > with == in <impl OnlineModel for Krls>::step_row_into
-crates/rheon-core/src/krls.rs:1111:31: replace > with < in <impl OnlineModel for Krls>::step_row_into
 crates/rheon-core/src/krls.rs:1111:31: replace > with >= in <impl OnlineModel for Krls>::step_row_into
-crates/rheon-core/src/krls.rs:1113:39: replace > with == in <impl OnlineModel for Krls>::step_row_into
-crates/rheon-core/src/krls.rs:1113:39: replace > with < in <impl OnlineModel for Krls>::step_row_into
 crates/rheon-core/src/krls.rs:1113:39: replace > with >= in <impl OnlineModel for Krls>::step_row_into
-crates/rheon-core/src/krls.rs:1114:44: replace <= with > in <impl OnlineModel for Krls>::step_row_into
-crates/rheon-core/src/krls.rs:1114:28: replace * with + in <impl OnlineModel for Krls>::step_row_into
 crates/rheon-core/src/krls.rs:1114:28: replace * with / in <impl OnlineModel for Krls>::step_row_into
-crates/rheon-core/src/krls.rs:1114:54: replace * with + in <impl OnlineModel for Krls>::step_row_into
-crates/rheon-core/src/krls.rs:1114:54: replace * with / in <impl OnlineModel for Krls>::step_row_into
-crates/rheon-core/src/krls.rs:1126:47: replace + with - in <impl OnlineModel for Krls>::step_row_into
-crates/rheon-core/src/krls.rs:1126:47: replace + with * in <impl OnlineModel for Krls>::step_row_into
-crates/rheon-core/src/krls.rs:1126:34: replace * with + in <impl OnlineModel for Krls>::step_row_into
-crates/rheon-core/src/krls.rs:1126:34: replace * with / in <impl OnlineModel for Krls>::step_row_into
-crates/rheon-core/src/krls.rs:1128:24: delete ! in <impl OnlineModel for Krls>::step_row_into
-crates/rheon-core/src/krls.rs:1130:28: delete ! in <impl OnlineModel for Krls>::step_row_into
-crates/rheon-core/src/krls.rs:1179:29: replace && with || in <impl OnlineModel for Krls>::step_row_into
-crates/rheon-core/src/krls.rs:1181:45: replace + with - in <impl OnlineModel for Krls>::step_row_into
 crates/rheon-core/src/krls.rs:1181:45: replace + with * in <impl OnlineModel for Krls>::step_row_into
 crates/rheon-core/src/krls.rs:1181:39: replace * with + in <impl OnlineModel for Krls>::step_row_into
-crates/rheon-core/src/krls.rs:1181:39: replace * with / in <impl OnlineModel for Krls>::step_row_into
-crates/rheon-core/src/krls.rs:1187:29: replace && with || in <impl OnlineModel for Krls>::step_row_into
 crates/rheon-core/src/krls.rs:1189:33: replace *= with += in <impl OnlineModel for Krls>::step_row_into
 crates/rheon-core/src/krls.rs:1189:33: replace *= with /= in <impl OnlineModel for Krls>::step_row_into
-crates/rheon-core/src/krls.rs:1198:25: replace && with || in <impl OnlineModel for Krls>::step_row_into
 crates/rheon-core/src/krls.rs:1200:29: replace *= with += in <impl OnlineModel for Krls>::step_row_into
 crates/rheon-core/src/krls.rs:1200:29: replace *= with /= in <impl OnlineModel for Krls>::step_row_into
-crates/rheon-core/src/krls.rs:1212:20: delete ! in <impl OnlineModel for Krls>::step_row_into
-crates/rheon-core/src/krls.rs:1218:25: replace && with || in <impl OnlineModel for Krls>::step_row_into
 crates/rheon-core/src/krls.rs:1217:25: replace && with || in <impl OnlineModel for Krls>::step_row_into
-crates/rheon-core/src/krls.rs:1216:25: replace && with || in <impl OnlineModel for Krls>::step_row_into
 crates/rheon-core/src/krls.rs:1217:38: replace > with == in <impl OnlineModel for Krls>::step_row_into
 crates/rheon-core/src/krls.rs:1217:38: replace > with < in <impl OnlineModel for Krls>::step_row_into
 crates/rheon-core/src/krls.rs:1217:38: replace > with >= in <impl OnlineModel for Krls>::step_row_into
 crates/rheon-core/src/krls.rs:1222:44: replace || with && in <impl OnlineModel for Krls>::step_row_into
-crates/rheon-core/src/krls.rs:1239:30: replace && with || in <impl OnlineModel for Krls>::step_row_into
 crates/rheon-core/src/krls.rs:1244:58: replace && with || in <impl OnlineModel for Krls>::step_row_into
 crates/rheon-core/src/krls.rs:1244:77: replace / with % in <impl OnlineModel for Krls>::step_row_into
 crates/rheon-core/src/krls.rs:1244:77: replace / with * in <impl OnlineModel for Krls>::step_row_into
 crates/rheon-core/src/krls.rs:1254:39: replace && with || in <impl OnlineModel for Krls>::step_row_into
-crates/rheon-core/src/krls.rs:1265:53: replace + with * in <impl OnlineModel for Krls>::step_row_into
 crates/rheon-core/src/krls.rs:1265:43: replace - with + in <impl OnlineModel for Krls>::step_row_into
-crates/rheon-core/src/krls.rs:1265:43: replace - with / in <impl OnlineModel for Krls>::step_row_into
-crates/rheon-core/src/krls.rs:1270:21: replace || with && in <impl OnlineModel for Krls>::step_row_into
-crates/rheon-core/src/krls.rs:1270:67: replace && with || in <impl OnlineModel for Krls>::step_row_into
-crates/rheon-core/src/krls.rs:1270:32: replace && with || in <impl OnlineModel for Krls>::step_row_into
-crates/rheon-core/src/krls.rs:1270:82: replace > with == in <impl OnlineModel for Krls>::step_row_into
-crates/rheon-core/src/krls.rs:1270:82: replace > with < in <impl OnlineModel for Krls>::step_row_into
-crates/rheon-core/src/krls.rs:1270:82: replace > with >= in <impl OnlineModel for Krls>::step_row_into
-crates/rheon-core/src/krls.rs:1289:28: replace > with == in <impl OnlineModel for Krls>::step_row_into
 crates/rheon-core/src/krls.rs:1289:28: replace > with >= in <impl OnlineModel for Krls>::step_row_into
-crates/rheon-core/src/krls.rs:1302:21: replace && with || in <impl OnlineModel for Krls>::step_row_into
 crates/rheon-core/src/krls.rs:1312:60: replace && with || in <impl OnlineModel for Krls>::step_row_into
 crates/rheon-core/src/krls.rs:1312:27: replace && with || in <impl OnlineModel for Krls>::step_row_into
 crates/rheon-core/src/krls.rs:1312:79: replace / with % in <impl OnlineModel for Krls>::step_row_into
 crates/rheon-core/src/krls.rs:1312:79: replace / with * in <impl OnlineModel for Krls>::step_row_into
-crates/rheon-core/src/krls.rs:1319:61: replace >= with < in <impl OnlineModel for Krls>::step_row_into
 crates/rheon-core/src/krls.rs:1329:31: replace && with || in <impl OnlineModel for Krls>::step_row_into
 crates/rheon-core/src/krls.rs:1362:9: replace <impl OnlineModel for Krls>::predict_with_floor -> Step with Default::default()
-crates/rheon-core/src/krls.rs:1370:9: replace <impl OnlineModel for Krls>::stamp_next with ()
-crates/rheon-core/src/krls.rs:1376:9: replace <impl OnlineModel for Krls>::take_state_warning -> Option<(u64, u64)> with None
-crates/rheon-core/src/krls.rs:1376:9: replace <impl OnlineModel for Krls>::take_state_warning -> Option<(u64, u64)> with Some((0, 0))
-crates/rheon-core/src/krls.rs:1376:9: replace <impl OnlineModel for Krls>::take_state_warning -> Option<(u64, u64)> with Some((0, 1))
-crates/rheon-core/src/krls.rs:1376:9: replace <impl OnlineModel for Krls>::take_state_warning -> Option<(u64, u64)> with Some((1, 1))
-crates/rheon-core/src/krls.rs:1380:9: replace <impl OnlineModel for Krls>::state_over_cap -> Option<(u64, u64)> with None
-crates/rheon-core/src/krls.rs:1380:9: replace <impl OnlineModel for Krls>::state_over_cap -> Option<(u64, u64)> with Some((0, 0))
-crates/rheon-core/src/krls.rs:1380:9: replace <impl OnlineModel for Krls>::state_over_cap -> Option<(u64, u64)> with Some((0, 1))
-crates/rheon-core/src/krls.rs:1380:9: replace <impl OnlineModel for Krls>::state_over_cap -> Option<(u64, u64)> with Some((1, 0))
 crates/rheon-core/src/krls.rs:1384:9: replace <impl OnlineModel for Krls>::state_warned -> bool with true
 crates/rheon-core/src/krls.rs:1384:9: replace <impl OnlineModel for Krls>::state_warned -> bool with false
 crates/rheon-core/src/krls.rs:1388:9: replace <impl OnlineModel for Krls>::mark_state_warned with ()
@@ -95,9 +46,7 @@ crates/rheon-core/src/krls.rs:1404:32: replace match guard self.cfg.window_clock
 crates/rheon-core/src/krls.rs:1406:43: replace + with - in <impl OnlineModel for Krls>::state_row_bytes
 crates/rheon-core/src/krls.rs:1406:43: replace + with * in <impl OnlineModel for Krls>::state_row_bytes
 crates/rheon-core/src/krls.rs:1414:9: replace <impl OnlineModel for Krls>::state_clock_span -> Option<crate::ClockSpanBound> with None
-crates/rheon-core/src/krls.rs:1414:9: replace <impl OnlineModel for Krls>::state_clock_span -> Option<crate::ClockSpanBound> with Some(Default::default())
 crates/rheon-core/src/krls.rs:1420:44: replace == with != in <impl OnlineModel for Krls>::state_clock_span
-crates/rheon-core/src/krls.rs:1426:9: replace <impl OnlineModel for Krls>::target_n_eff_into -> bool with false
 crates/rheon-core/src/krls.rs:1444:20: delete ! in <impl OnlineModel for Krls>::restore
 crates/rheon-core/src/krls.rs:1476:9: replace <impl OnlineModel for Krls>::n_targets -> usize with 0
 crates/rheon-core/src/krls.rs:1476:9: replace <impl OnlineModel for Krls>::n_targets -> usize with 1
