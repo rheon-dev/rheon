@@ -5268,3 +5268,18 @@ mutation = "replace > with >="
 line_has = "if w_sum > 1.0 && s > 0.0 {"
 why = """both comparisons: at `w_sum = 1` the quotient is an infinity or NaN, \
 which the check on `v` refuses, and at `s = 0` it is 0 or NaN, refused too"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "PerceptronLeaf::std_of"
+mutation = "replace > with >="
+line_has = "if v.is_finite() && v > 0.0 {"
+why = """at `v = 0` the branch gives `sqrt(0)`, the 0 the other gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "PerceptronLeaf::predict"
+mutation = "replace > with >="
+line_has = "if x_sd > 0.0 {"
+why = """at `x_sd = 0` the standardized value is an infinity or NaN, which the \
+`is_finite` check below skips, as the guard does"""
