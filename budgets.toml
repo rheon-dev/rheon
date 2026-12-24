@@ -5483,7 +5483,15 @@ changelog = "`fm`'s step in any units"
 [[raised]]
 key = "instructions.ew_class"
 from = 36955252
-to = 98187489
+to = 97314489
 date = 2026-12-24
 reason = "PLAN 908: each class is scored by its posterior predictive density, whose matrix holds the pooled one, so `full` factorizes every class's matrix at every row where it refactored the row's own class alone. It buys the first rows of every class: the class that occurred was given under one in a million on a tenth to a quarter of them. Counted with Callgrind on Linux x86-64 in a cloud container, where ew_class_bernoulli, which did not change, reads 7,836,496 against its 7,843,646"
+changelog = "`ew_class`'s predictive densities"
+
+[[raised]]
+key = "instructions.ew_class"
+from = 97314489
+to = 98187489
+date = 2026-12-24
+reason = "PLAN 908: the size a class's prior is taken to is read under a prior on its log, one scalar root a class a row. It lets a class 30 times tighter than the others be found so: 1 to 3.5 rows in 100 more are called rightly at a half-life of 20 and variances of 0.1, 1 and 10 at 3 and 6 features, where the closed form it replaces called fewer rightly than release 2.2.0 at 1 to 3"
 changelog = "`ew_class`'s predictive densities"
