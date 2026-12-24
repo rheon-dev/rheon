@@ -163,12 +163,10 @@ fn a_target_starts_again_where_less_than_one_row_lies_inside_the_clip() {
                     far.beta[0][0] = end + sign * by * z * spread - slopes;
                     let what = format!("{link:?}, unit {unit}, end {end}, {by}");
                     assert_eq!(far.past_the_clip(0), starts, "{what}");
-                    if matches!(link, GlmLink::Log | GlmLink::Logit) {
-                        let old = Glm::restore(&at_schema(far.state(), 75)).unwrap();
-                        assert_eq!(old.level_waits(), starts, "{what}");
-                        let new = Glm::restore(&far.state()).unwrap();
-                        assert_eq!(bytes(&new), bytes(&far), "{what}");
-                    }
+                    let old = Glm::restore(&at_schema(far.state(), 75)).unwrap();
+                    assert_eq!(old.level_waits(), starts, "{what}");
+                    let new = Glm::restore(&far.state()).unwrap();
+                    assert_eq!(bytes(&new), bytes(&far), "{what}");
                 }
                 let mut flat = m.clone();
                 flat.beta[0][1..].fill(0.0);

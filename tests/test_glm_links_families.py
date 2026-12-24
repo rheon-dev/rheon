@@ -169,6 +169,42 @@ def test_the_one_pass_fit_lands_on_statsmodels_fit(case, half_life):
     assert gap <= 0.25, (gap, got, f.params)
 
 
+@pytest.mark.parametrize("level", [-1.3, 0.0, 1.3])
+@pytest.mark.parametrize("link", ["logit", "probit", "cloglog"])
+def test_the_gates_standard_error_is_each_links_own(link, level):
+    """`se_eta` of a default spec against statsmodels' ``sqrt(x' V x)``, ``V``
+    the inverse expected information of the refit through the rows before.
+
+    The gate also holds the intercept's information to what the counts of the
+    two outcomes can carry, ``e1 e0 / (e1 + e0)``, which is the logit's own
+    information and no other link's. Read under the probit and the
+    complementary log-log it made the standard error here 1.2 to 1.9 times
+    too large, and withheld rows for it.
+    """
+    n = 1500
+    rng = np.random.default_rng([915, round(10 * level) + 20])
+    X = np.column_stack([np.ones(n), rng.standard_normal((n, 2))])
+    smlink = {"logit": L.Logit(), "probit": L.Probit(), "cloglog": L.CLogLog()}[link]
+    y = (rng.uniform(size=n) < smlink.inverse(X @ np.array([level, 0.3, -0.2]))).astype(float)
+    spec = rp.spec.glm(
+        "m",
+        targets=["y"],
+        features=["x1", "x2"],
+        family="binomial",
+        link=link,
+        half_life=np.inf,
+        emit_se_eta=True,
+    )
+    df = pl.DataFrame({"x1": X[:, 1], "x2": X[:, 2], "y": y})
+    got = rp.ModelBank([spec]).fit_predict(df).unnest("m")["se_eta_y"].to_numpy()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for at in (300, 700, 1499):
+            v = sm.GLM(y[:at], X[:at], sm.families.Binomial(smlink)).fit().cov_params()
+            want = np.sqrt(X[at] @ v @ X[at])
+            assert got[at] == pytest.approx(want, rel=0.1), (link, level, at)
+
+
 @pytest.mark.parametrize("n_features", [3, 8])
 @pytest.mark.parametrize(
     ("weighted", "offset", "solve_every"),

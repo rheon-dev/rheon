@@ -1353,8 +1353,8 @@ pub struct Glm {
     /// none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     dispersion: Vec<f64>,
-    /// Per target, under the gate for Poisson and Binomial families, the
-    /// decayed sum of weighted observed events `Σ λ^age w y` (GLF-04): bounds
+    /// Per target, where [`GlmCfg::counts_events`], the decayed sum of
+    /// weighted observed events `Σ λ^age w y` (GLF-04): bounds
     /// the plug-in Fisher information `G₀₀` in `reading_with` when the count is
     /// small so an upward-biased `μ̂` cannot understate its own SE. Empty for
     /// other families and for states loaded from schema <= 73.
@@ -2158,10 +2158,7 @@ impl Glm {
             } else {
                 Vec::new()
             },
-            obs_events: if cfg.keeps_means()
-                && cfg.link.defined_at_zero()
-                && matches!(cfg.family, GlmFamily::Poisson | GlmFamily::Binomial)
-            {
+            obs_events: if cfg.counts_events() {
                 vec![0.0; m]
             } else {
                 Vec::new()
@@ -2726,19 +2723,6 @@ impl Glm {
     #[inline]
     fn tracks_dispersion(&self) -> bool {
         self.uses_se_gate() && matches!(self.cfg.family, GlmFamily::Gamma | GlmFamily::Tweedie)
-    }
-
-    /// Whether observed event counts are tracked for the Poisson/Binomial SE
-    /// gate (GLF-04).
-    #[inline]
-    fn tracks_obs_events(&self) -> bool {
-        // The events bound the intercept's information where it is the
-        // canonical link's, `Σ w μ` and `Σ w μ(1 − μ)`.
-        self.uses_se_gate()
-            && matches!(
-                (self.cfg.family, self.cfg.link),
-                (GlmFamily::Poisson, GlmLink::Log) | (GlmFamily::Binomial, GlmLink::Logit)
-            )
     }
 
     /// Whether positive-row counts are tracked for the compound-Poisson Tweedie
@@ -5153,7 +5137,7 @@ impl OnlineModel for Glm {
                 let width = m.cfg.buffer_width();
                 let shaped = m.dispersion.len() == if tracked { DISPERSION_SUMS * n } else { 0 }
                     && (m.obs_events.is_empty()
-                        || (m.tracks_obs_events() && m.obs_events.len() == n))
+                        || (m.cfg.counts_events() && m.obs_events.len() == n))
                     && (m.tweedie_pos.is_empty()
                         || (m.tracks_tweedie_zeros() && m.tweedie_pos.len() == 2 * n))
                     && m.risk_sums_shaped()
