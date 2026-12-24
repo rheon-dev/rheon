@@ -1614,3 +1614,85 @@ fn any_cross_moment_that_left_the_doubles_restarts_them_all() {
         }
     }
 }
+
+/// The diagonal target's intensity is 0 at one feature whatever the size,
+/// NaN where the size is not a finite number above 0 or the fourth moments
+/// are missing, and both reads of it agree, the second saying whether `√c_ii`
+/// was written.
+#[test]
+fn the_diagonal_intensities_guard_their_width_and_size() {
+    let diag = Shrinkage::LedoitWolfDiag;
+    let oas = Shrinkage::OasDiag;
+    for n in [None, Some(0.0), Some(-1.0), Some(f64::INFINITY)] {
+        assert_eq!(intensity(&diag, &[1.0], 1, n, None, None), 0.0);
+        assert_eq!(intensity(&oas, &[1.0], 1, n, None, None), 0.0);
+        let mut sc = Vec::new();
+        assert_eq!(
+            intensity_in(&diag, &[1.0], 1, n, None, None, &mut sc, None),
+            (0.0, false)
+        );
+    }
+    let c = [1.0, 0.5, 1.0];
+    let m = [1.0, 0.6, 1.0];
+    let s: &[i32] = &[];
+    for n in [
+        None,
+        Some(0.0),
+        Some(-1.0),
+        Some(f64::INFINITY),
+        Some(f64::NAN),
+    ] {
+        assert!(
+            intensity(&diag, &c, 2, n, None, Some((&m, s))).is_nan(),
+            "{n:?}"
+        );
+        assert!(intensity(&oas, &c, 2, n, None, None).is_nan(), "{n:?}");
+        let mut sc = Vec::new();
+        let (v, ready) = intensity_in(&diag, &c, 2, n, None, Some((&m, s)), &mut sc, None);
+        assert!(v.is_nan() && !ready, "{n:?}");
+    }
+    assert!(intensity(&diag, &c, 2, Some(5.0), None, None).is_nan());
+    let mut sc = Vec::new();
+    let (v, ready) = intensity_in(&diag, &c, 2, Some(5.0), None, None, &mut sc, None);
+    assert!(v.is_nan() && !ready);
+    // The same intensity either way, `√c_ii` written where asked.
+    let want = intensity(&diag, &c, 2, Some(5.0), None, Some((&m, s)));
+    let mut sd = Vec::new();
+    let (v, ready) = intensity_in(
+        &diag,
+        &c,
+        2,
+        Some(5.0),
+        None,
+        Some((&m, s)),
+        &mut sc,
+        Some(&mut sd),
+    );
+    assert_eq!((v, ready), (want, true));
+    assert_eq!(sd, vec![1.0, 1.0]);
+    // Elsewhere `intensity_in` is `intensity`, with nothing written.
+    let oas_in = intensity_in(&oas, &c, 2, Some(5.0), None, None, &mut sc, None);
+    assert_eq!(
+        oas_in,
+        (intensity(&oas, &c, 2, Some(5.0), None, None), false)
+    );
+}
+
+/// Which accumulator a state holds follows its shrinkage, and `learn` steps
+/// it; a state holding neither tracks nothing.
+#[test]
+fn a_state_steps_whichever_accumulator_it_holds() {
+    let c = [1.0, 0.5, 2.0];
+    for (shrink, tracks) in [
+        (Shrinkage::LedoitWolf, true),
+        (Shrinkage::LedoitWolfDiag, true),
+        (Shrinkage::Oas, false),
+        (Shrinkage::OasDiag, false),
+    ] {
+        let mut st = ShrinkState::new(&shrink, 2);
+        assert_eq!(st.tracks_fourth(), tracks, "{shrink:?}");
+        let before = st.clone();
+        st.learn(&c, &[1.0, -1.0], 0.9, 0.1, &mut Vec::new());
+        assert_eq!(st != before, tracks, "{shrink:?}");
+    }
+}
