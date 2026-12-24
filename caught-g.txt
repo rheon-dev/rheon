@@ -686,7 +686,6 @@ crates/rheon-core/src/rcov.rs:1669:38: replace * with / in clip_psd
 crates/rheon-core/src/rcov.rs:1694:9: replace <impl crate::OnlineModel for Rcov>::grown_bytes -> Option<u64> with None
 crates/rheon-core/src/rcov.rs:1694:9: replace <impl crate::OnlineModel for Rcov>::grown_bytes -> Option<u64> with Some(0)
 crates/rheon-core/src/rcov.rs:1694:9: replace <impl crate::OnlineModel for Rcov>::grown_bytes -> Option<u64> with Some(1)
-crates/rheon-core/src/stats.rs:361:46: replace > with >= in EwQuantile::has_shape
 crates/rheon-core/src/stats.rs:390:9: replace EwQuantile::levels -> &[f64] with Vec::leak(vec![0.0])
 crates/rheon-core/src/stats.rs:390:9: replace EwQuantile::levels -> &[f64] with Vec::leak(vec![1.0])
 crates/rheon-core/src/stats.rs:398:9: replace EwQuantile::bucket_of -> i32 with 0
@@ -806,3 +805,28 @@ crates/rheon-core/src/lasso/split.rs:71:14: replace < with <= in cd_sweep_split
 crates/rheon-core/src/lasso/split.rs:102:14: replace < with <= in cd_sweep_split
 crates/rheon-core/src/lasso/split.rs:103:22: replace + with * in cd_sweep_split
 crates/rheon-core/src/lasso/split.rs:110:21: replace > with >= in cd_sweep_split
+crates/rheon-core/src/rcf.rs:80:9: replace RandomCutForestCfg::state_bytes -> u64 with 0
+crates/rheon-core/src/rcf.rs:80:9: replace RandomCutForestCfg::state_bytes -> u64 with 1
+crates/rheon-core/src/rcf.rs:86:9: replace RandomCutForestCfg::state_bytes_at -> u64 with 0
+crates/rheon-core/src/rcf.rs:86:9: replace RandomCutForestCfg::state_bytes_at -> u64 with 1
+crates/rheon-core/src/rcf.rs:710:43: replace || with && in CutTree::validate
+crates/rheon-core/src/rcf.rs:855:9: replace <impl OnlineModel for RandomCutForest>::grown_bytes -> Option<u64> with None
+crates/rheon-core/src/rcf.rs:855:9: replace <impl OnlineModel for RandomCutForest>::grown_bytes -> Option<u64> with Some(0)
+crates/rheon-core/src/rcf.rs:855:9: replace <impl OnlineModel for RandomCutForest>::grown_bytes -> Option<u64> with Some(1)
+crates/rheon-core/src/marginal.rs:261:48: replace == with != in MarginalCfg::validate
+crates/rheon-core/src/marginal.rs:1011:31: replace * with + in Binned::hold_for_refit
+crates/rheon-core/src/marginal.rs:1023:30: replace *= with /= in Binned::hold_for_refit
+crates/rheon-core/src/marginal.rs:1361:40: replace && with || in Marginal::refit_status
+crates/rheon-core/src/marginal.rs:1515:9: replace Marginal::solve_failures -> u64 with 0
+crates/rheon-core/src/marginal.rs:1515:9: replace Marginal::solve_failures -> u64 with 1
+crates/rheon-core/src/marginal.rs:2505:50: replace * with / in Marginal::defer_row
+crates/rheon-core/src/marginal.rs:2507:53: replace * with / in Marginal::defer_row
+crates/rheon-core/src/marginal.rs:3865:33: replace && with || in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/marginal.rs:3865:50: replace || with && in <impl OnlineModel for Marginal>::restore
+crates/rheon-core/src/lincon.rs:680:25: replace && with || in orthonormalize_whitened_into
+crates/rheon-core/src/lincon.rs:698:21: replace * with / in orthonormalize_whitened_into
+crates/rheon-core/src/lincon.rs:712:24: replace && with || in orthonormalize_whitened_into
+crates/rheon-core/src/lincon.rs:727:10: replace > with == in orthonormalize_whitened_into
+crates/rheon-core/src/lincon.rs:727:10: replace > with < in orthonormalize_whitened_into
+crates/rheon-core/src/lincon.rs:731:30: replace || with && in orthonormalize_whitened_into
+crates/rheon-core/src/stats.rs:361:46: replace > with >= in EwQuantile::has_shape
