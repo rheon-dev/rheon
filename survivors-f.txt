@@ -410,3 +410,6 @@ TIMEOUT crates/rheon-core/src/multinomial.rs:1451:14: replace < with <= in apply
 TIMEOUT crates/rheon-core/src/multinomial.rs:1458:12: replace += with *= in apply_second_order
 TIMEOUT crates/rheon-core/src/multinomial.rs:1533:14: replace < with <= in apply_second_order
 TIMEOUT crates/rheon-core/src/multinomial.rs:1540:12: replace += with *= in apply_second_order
+
+## recheck-glm-risk-0: crates/rheon-core/src/glm/risk.rs: 6 listed lines put in again, 5 caught by the module's tests, 0 unviable, 1 still missed with the slow ones, 0 timeouts, 17 min
+STILL MISSED crates/rheon-core/src/glm/risk.rs:190:70: replace * with / in wide
