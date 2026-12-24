@@ -4944,6 +4944,10 @@ mod mutant_refit_tests;
 mod mutant_step_tests;
 
 #[cfg(test)]
+#[path = "sgd/mutant_curvature_tests.rs"]
+mod mutant_curvature_tests;
+
+#[cfg(test)]
 #[path = "sgd/one_step_tests.rs"]
 mod one_step_tests;
 
