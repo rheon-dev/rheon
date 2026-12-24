@@ -59,8 +59,24 @@ load the forecast's error is about what 2.2.0's would have been had it gone on (
 never-stopped model's (1.00 times the exact filter's) in about five trend half-lives.
 No forecast is null that 2.2.0 served, and none is NaN.
 
-[On even steps at uneven weights the definition changes too (a heavy row's slope no
-longer outweighs the history): measure the same table there on the final commit.]
+At uneven weights (lognormal, of log standard deviation 1; 2 in the third line) the definition
+changes on even steps too, a heavy row's slope no longer outweighing the history. The same
+measurement (`review/load_table.py`, on the commit with the form counted by the clock alone, 48 states
+a line, other draws than the table above):
+
+| clock | first 200 clock units | 200 to 600 | 600 to 1,000 | past 1,000 |
+|---|---|---|---|---|
+| even, one weight | 5e-16 / 2e-15 / 4e-15 | 1e-15 / 3e-15 / 6e-15 | 9e-16 / 4e-15 / 1e-14 | 2e-15 / 1e-14 / 1e-14 |
+| even, sigma 1 | 0.047 / 0.12 / 0.18 | 0.025 / 0.086 / 0.14 | 0.004 / 0.014 / 0.023 | under 0.003 |
+| even, sigma 2 | 7.9 / 220 / 730 | 6.3 / 140 / 480 | 0.72 / 15 / 50 | 0.07 / 0.92 / 3.1 |
+| Poisson arrivals, sigma 1 | 1.2 / 4.2 / 7.8 | 0.83 / 3.4 / 7.0 | 0.14 / 0.79 / 1.7 | under 0.12 |
+| whole stamps, about 3 rows each, sigma 1 | 0.039 / 0.065 / 0.13 | 0.020 / 0.041 / 0.066 | 0.003 / 0.005 / 0.010 | none that late |
+
+The large ones are 2.2.0's own slopes, thrown by a heavy row and saved: over the first 200 clock
+units its error going on would have been 165 times the exact filter's at sigma 2 on even steps, the
+loaded state's is 205, and a model of this build that never stopped has 1.15. Medians over the draws; on
+the other lines the three are 1.14, 1.15 and 1.01; 8.0, 13 and 1.03; 1.23, 1.23 and 1.05. The first
+forecast after the load was 2.2.0's to the bit in all 432 states of this run and none was null.
 
 The choice: the trend is kept and its weight converted. The alternatives, not taken:
 to start a loaded trend again from 0, which throws away a good slope on every even
