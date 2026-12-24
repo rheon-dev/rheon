@@ -2640,10 +2640,8 @@ functions or window operators, outside the `Moves:` grammar.
   shorter than 500 rows pays it on every row; `quantile_refit_rows=0` holds
   none, at the price of weaker first predictions. What it buys is under
   *Changed*: a check loss a third lower on first rows and a fifth lower on
-  settled ones. The bench cases `quantile` and `quantile_refit` go up by @Q@%
-  and @R@%, and `quantile_start`, a stream's first 1,000 rows, is new.
-  `huber`'s row, which shares the step, takes about 80 instructions more (1.4%
-  at 20 features).
+  settled ones. The bench cases `quantile` and `quantile_refit` go up by 19.2%
+  and 15.3%, and `quantile_start`, a stream's first 1,000 rows, is new.
 
   The refit of the first rows takes more passes on short streams with a
   shifted level, since its wider band and its fit pull on each other more: over
