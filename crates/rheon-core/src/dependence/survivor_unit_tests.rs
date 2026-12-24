@@ -847,7 +847,9 @@ fn a_row_is_counted_against_every_row_however_the_ring_wraps() {
     for (k, nt) in [(2, 1), (3, 1), (3, 2)] {
         let rows = rank_rows(8, k, nt);
         for head in 0..8 {
-            for skew in [0, 1] {
+            // Skewed by one value, the slices break inside a row; by a whole
+            // row's values, at a row the targets do not break at.
+            for skew in [0, 1, k] {
                 let vr = wrapped(&rows, head, skew);
                 counters_match(&vr, &rows, k, nt, &format!("k {k}, head {head}, {skew}"));
             }
