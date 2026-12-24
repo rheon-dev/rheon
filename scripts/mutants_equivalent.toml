@@ -4815,3 +4815,10 @@ mutation = "replace + with *"
 line_has = "for b_pos in (a_pos + 1)..with_prior_idx.len() {"
 why = """`a_pos * 1` starts at `a_pos` itself, which the line above has just marked \
 `used`, so the loop passes over it and visits the same later positions"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/readiness.rs"
+function = "<impl Clone for KeptSpare>::clone"
+mutation = "replace <impl Clone for KeptSpare>::clone -> Self with Default::default()"
+line_has = "Self(None)"
+why = "the body is the derived default: `KeptSpare::default()` is `KeptSpare(None)`, a copy holding no spare by design"
