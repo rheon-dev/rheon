@@ -183,9 +183,12 @@ fn each_process_reads_its_own_dynamics_errors() {
     }
     // GARCH's `α` and `β`, each
     let c = cfg(GarchVol::Garch);
-    for se in [[1e-3, 0.2, 1e-3], [1e-3, 1e-3, 0.2]] {
-        let s = with_errors(&c, [0.1, 0.1, 0.8, 0.0], &se);
-        assert!(!s.localized(&c), "{se:?}");
+    // the other cuts met, so the dynamics' own is what refuses
+    for (theta, se) in [
+        ([0.1, 0.5, 0.2, 0.0], [1e-3, 0.2, 1e-3]),
+        ([0.1, 0.1, 0.4, 0.0], [1e-3, 1e-3, 0.2]),
+    ] {
+        assert!(!with_errors(&c, theta, &se).localized(&c), "{se:?}");
     }
     // a GJR asymmetry below 0 leaves a feedback above it
     let c = cfg(GarchVol::Gjr);
@@ -249,4 +252,33 @@ fn a_targeted_fit_is_held_to_each_of_its_cuts() {
     assert!(!at(0.0, 0.5, 1e-3, 1e-3), "no shock feedback");
     assert!(!at(0.5, 0.5, 1e-3, 1e-3), "no mean reversion");
     assert!(at(0.3, 0.6999, 0.05, 0.05), "on the margin");
+}
+
+/// A t's `ν` is held to the cut as its tail index `2/ν`'s error,
+/// `2(ν − 2)/ν²` times the error of `ln(ν − 2)`, and a skewed t's `λ` to
+/// twice the cut.
+#[test]
+fn the_shape_is_held_to_its_cuts() {
+    // at `ν = 6` the factor is 2/9: the cut falls at an error of 0.68
+    for (dist, errors, localized) in [
+        (GarchDist::T, &[0.5][..], true),
+        (GarchDist::T, &[0.8], false),
+        (GarchDist::Skewt, &[0.5, 0.2], true),
+        (GarchDist::Skewt, &[0.8, 0.2], false),
+        (GarchDist::Skewt, &[1e-3, 0.5], false),
+    ] {
+        let c = GarchCfg {
+            dist,
+            ..cfg(GarchVol::Garch)
+        };
+        let mut s = Series::new(&c);
+        s.started = true;
+        s.theta = vec![0.1, 0.1, 0.8, 6.0, 0.1][..c.n_params()].to_vec();
+        (s.mean_e2, s.mean_z4, s.w_sum, s.w2_sum) = (1.0, 3.0, 1e6, 1e6);
+        let se = [1e-3, 1e-3, 1e-3].iter().chain(errors);
+        for (i, e) in se.enumerate() {
+            s.h[tri(i, i)] = 1.0 / (e * e * 1e6);
+        }
+        assert_eq!(s.localized(&c), localized, "{dist:?} {errors:?}");
+    }
 }

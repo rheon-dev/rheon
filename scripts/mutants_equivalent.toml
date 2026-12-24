@@ -5891,3 +5891,24 @@ function = "Series::localized"
 mutation = "replace > with >="
 line_has = "if !(s > 0.0 && s.is_finite())"
 why = "a zero pivot divides every forward solve by 0, so every standard error is ∞ and the answer is `false` either way"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/decay.rs"
+function = "Series::localized"
+mutation = "replace > with >="
+line_has = "return a > 0.0"
+why = "at `a = 0` the chain still asks `se_a ≤ 0.43 · 0`, which no standard error meets"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/decay.rs"
+function = "Series::localized"
+mutation = "replace > with >="
+line_has = "GarchVol::Gjr => th[1]"
+why = "the `q == 0` block that follows refuses a feedback that is not above 0"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/decay.rs"
+function = "Series::localized"
+mutation = "replace * with +"
+line_has = "GarchVol::Gjr => th[1]"
+why = "within the set `α + γ ≥ 0`, so `α + 0.5 + γ` is above 0 wherever `α + γ/2` is, and the block that follows refuses a feedback of 0 or less exactly"
