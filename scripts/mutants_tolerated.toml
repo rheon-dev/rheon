@@ -1222,3 +1222,83 @@ mutation = "replace && with ||"
 line_has = "&& held + weight != weight"
 kind = "below-error"
 why = """the mutant gives a row beside which the history is lost (`held + weight == weight`) the decay share in place of `unit_old` (and reads it without the two guards on sums that are above 0 wherever the history is). Such a row also takes over the standardization, so its leverage times its weight is past `2^53` and the second-order term the share scales is skipped or is rounding: of 624 such rows 622 read the same bits, and the other two moved the coefficients by 2.4e-12 and 1e-14 relative, where one ulp on the row's own weight moves the first by 2.4e-12"""
+
+# The breaks' reads under a horizon (survivors batch h).
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/read.rs"
+function = "f_upper"
+mutation = "replace < with <="
+line_has = "if x < 0.5 {"
+kind = "tie"
+why = """the two part only at `x == 0.5` exactly, a ratio of the statistic and the \
+degrees of freedom, where either side of the split reads the same tail"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/read.rs"
+function = "chi2_ln_p"
+mutation = "replace > with >="
+line_has = "while term > sum * f64::EPSILON * 0.5 {"
+kind = "tie"
+why = """the two part only where a term is exactly half an ulp's share of the sum, \
+two independently rounded doubles"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/read.rs"
+function = "chi2_ln_p"
+mutation = "replace * with /"
+line_has = "while term > sum * f64::EPSILON * 0.5 {"
+columns = [37]
+kind = "rounding"
+why = """the series stops where a term is under two ulps of the sum rather than half \
+of one: over 200,000 draws of `k` in 3..=300 and `h` to `1.5 k / 2 + 5` the sums \
+differ by at most 3.3 ulps"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/read.rs"
+function = "chi2_isf_newton"
+mutation = "replace < with <="
+line_has = "let upper = q < 0.5;"
+kind = "tie"
+why = """at `q == 0.5` exactly the two sides solve the same quantile by `ln Q` or by \
+`ln P`; only the rounding of the two differs"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/read.rs"
+function = "wald_on_chi2"
+mutation = "replace < with <="
+line_has = "1 if sf < 0.5 => {"
+kind = "tie"
+why = """at a tail of exactly 0.5 the normal quantile's square and the general \
+quantile are the same number up to their rounding"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/read.rs"
+function = "f_inv"
+mutation = "replace += with -="
+line_has = "a += 1.0;"
+kind = "loop"
+why = """`a` falls instead of rising, so `a < k / 2` never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/read.rs"
+function = "f_inv"
+mutation = "replace += with *="
+line_has = "a += 1.0;"
+kind = "loop"
+why = """`a * 1.0` leaves `a` unmoved, so `a < k / 2` never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/read.rs"
+function = "gamma_half_int"
+mutation = "replace -= with +="
+line_has = "s -= 1.0;"
+kind = "loop"
+why = """`s` rises instead of falling, so `s > 0.0` never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/read.rs"
+function = "gamma_half_int"
+mutation = "replace -= with /="
+line_has = "s -= 1.0;"
+kind = "loop"
+why = """`s / 1.0` leaves `s` unmoved, so `s > 0.0` never ends"""

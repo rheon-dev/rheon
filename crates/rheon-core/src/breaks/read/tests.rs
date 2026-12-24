@@ -168,6 +168,30 @@ fn a_wald_read_is_chi2_of_the_f_tail_in_few_steps() {
     assert!(reads > 300 && lower > 100, "{reads} {lower}");
 }
 
+/// At a few thousandths of a degree of freedom a Halley step of the lower
+/// tail's can pass 0; the next is then a quarter of the last, and the read
+/// still closes, without the general route.
+#[test]
+fn a_step_past_0_is_quartered_and_the_read_closes() {
+    for (k, nu, w, most) in [
+        (3, 3.5671504871272587e-4, 3.0578102410546165e-1, 6),
+        (4, 4.579250023054444e-4, 4.253746681866418, 5),
+        (3, 4.374260457872116e-4, 8.723110223809843e-1, 6),
+        (3, 2.5748131826452167e-4, 2.072358846826411e1, 8),
+        (4, 2.2558315507801161e-4, 2.4525532714080085, 5),
+        (3, 1.3336870051362524e-3, 2.7664927469264283e-1, 5),
+    ] {
+        let kf = k as f64;
+        let (s0, g0) = (STEPS.get(), GENERAL.get());
+        let got = wald_on_chi2(w, k, nu).unwrap();
+        let (s, g) = (STEPS.get() - s0, GENERAL.get() - g0);
+        let want = crate::special::chi2_isf(f_sf(w / kf, kf, nu), kf);
+        assert!(close(got, want, 1e-9), "{k} {nu}: {got} against {want}");
+        assert_eq!(g, 0, "{k} {nu} {w}: the general route");
+        assert!(s <= most, "{k} {nu} {w}: {s} steps");
+    }
+}
+
 /// A tail below the smallest normal double reads as `chi2(k)`'s value of that
 /// tail; a Wald statistic of 0 reads 0, with its sign.
 #[test]
@@ -176,8 +200,11 @@ fn a_wald_read_past_the_doubles_or_at_0_is_the_general_routes() {
         let floor = crate::special::chi2_isf(f64::MIN_POSITIVE, k as f64);
         let got = wald_on_chi2(1e300, k, 5000.0).unwrap();
         assert_eq!(got.to_bits(), floor.to_bits(), "{k}");
-        let zero = wald_on_chi2(0.0, k, 20.0).unwrap();
-        assert_eq!(zero.to_bits(), 0.0f64.to_bits(), "{k}: {zero}");
+        // A `w` whose tail rounds to 1 reads 0 too.
+        for w in [0.0, 1e-300] {
+            let zero = wald_on_chi2(w, k, 20.0).unwrap();
+            assert_eq!(zero.to_bits(), 0.0f64.to_bits(), "{k} {w}: {zero}");
+        }
     }
 }
 
