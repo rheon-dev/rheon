@@ -95,7 +95,7 @@ impl Miss {
                 g += t;
             }
             // On a bound to the rounding of taking it through a scale.
-            let near = |b: f64| (x[i] - b).abs() <= 8.0 * f64::EPSILON * b.abs();
+            let near = |b: f64| b.is_finite() && (x[i] - b).abs() <= 8.0 * f64::EPSILON * b.abs();
             let (low, high) = (near(lo[i]), near(hi[i]));
             let a = eq.map_or(0.0, |(a, _)| a[i]);
             if a == 0.0 {
@@ -181,6 +181,9 @@ fn the_checker_accepts_an_optimum_and_names_each_departure() {
     assert!(free([0.0, 0.5]).optimal(2));
     assert!(free([0.25, 0.5]).gradient > 0.1);
     assert!(free([0.0, 0.0]).gradient > 0.1);
+    // No bound is not a bound the point is on.
+    let open = Miss::of(&h, &[-1.0, 0.5], &[-INF; 2], &[INF; 2], None, &[0.0, 0.5]);
+    assert_eq!(open.gradient, 1.0);
 }
 
 /// A linear term far larger than the box, on a coordinate whose curvature

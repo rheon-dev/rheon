@@ -1251,7 +1251,7 @@ fn recompute_grad(work: &mut QpWork, d: usize) {
 /// from such terms alone is all rounding: where the conditions fail as the
 /// point stands, it is put at 0 and they are asked again, first by each
 /// coordinate's own size and then by the largest, which an eigenvector's
-/// step rounds them all to.
+/// step rounds them all to. What is left of a second rounding is 0 at once.
 fn settle(work: &mut QpWork, d: usize, has_eq: bool, rhs_eq: f64, met: bool) -> bool {
     let meets =
         |work: &QpWork| (!has_eq || on_sum(work, rhs_eq)) && is_optimal(work, d, has_eq, GRAD_TOL);
@@ -1266,7 +1266,7 @@ fn settle(work: &mut QpWork, d: usize, has_eq: bool, rhs_eq: f64, met: bool) -> 
                 (i, work.lo[i], BoundState::Lower)
             } else if near(work.hi[i]) {
                 (i, work.hi[i], BoundState::Upper)
-            } else if !met && near(0.0) {
+            } else if (!met && near(0.0)) || work.y[i].abs() <= f64::EPSILON * rounding {
                 (i, 0.0, BoundState::Free)
             } else {
                 continue;
@@ -1765,6 +1765,10 @@ fn solve_subproblem_psd(
     // - without equality: `nz = nf`, `H_Z = H_FF`, `g_Z = g_F`, `p_0 = 0`;
     // - with equality: Householder `Q` maps `a_F / ||a_F||` to `+- e_0`,
     //   `Z = Q[:, 1..nf]`, `nz = nf - 1`, `p_0 = (r_eq / ||a_F||^2) a_F`.
+    // The reflection mixes the entries of `g`, and leaves each the rounding of
+    // the largest, `mixed`: a coordinate with no moments and out of the sum
+    // reads that much slope and has none.
+    let mut mixed = 0.0;
     let (nz, p0, hh_v, hh_beta, h_z, g_z) = if has_eq {
         let norm = eq_norm2.sqrt();
         let mut u: Vec<f64> = work.a_f.iter().map(|&x| x / norm).collect();
@@ -1785,6 +1789,8 @@ fn solve_subproblem_psd(
             }
             *out_r = s;
         }
+        let entries = g_sh.iter().chain(&work.g_f).map(|g| g.abs());
+        mixed = sum_rounding(nf, entries.fold(0.0f64, f64::max));
         // `Q g_shifted`, then slice `[1..nf]`.
         apply_householder_vec(&u, beta, &mut g_sh);
         let g_z = g_sh[1..].to_vec();
@@ -1878,15 +1884,6 @@ fn solve_subproblem_psd(
             .filter(curved)
             .map(|k| proj[k].abs() * sum_rounding(nz, max_eig / evals[k]));
         let leaked: f64 = leaks.sum();
-        // The reflection that takes the sum out mixes the entries, and leaves
-        // each the rounding of the largest: a coordinate with no moments and
-        // out of the sum reads that much slope and has none.
-        let mixed = if has_eq {
-            let entries = work.g_f.iter().map(|g| g.abs());
-            sum_rounding(nf, entries.fold(0.0f64, f64::max))
-        } else {
-            0.0
-        };
         let mut d_null = vec![0.0; nz];
         let mut null_norm2 = 0.0;
         let mut clear = false;
