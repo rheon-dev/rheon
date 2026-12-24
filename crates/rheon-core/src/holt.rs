@@ -174,6 +174,8 @@ mod season_tests;
 mod start_tests;
 #[cfg(test)]
 mod uneven_tests;
+#[cfg(test)]
+mod young_tests;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HoltCfg {
@@ -489,8 +491,9 @@ pub struct Holt {
     /// weight of the rows learned since the start, `A/u`, `A` in `w_level`
     /// and `u` in `w_trend`; the trend's is the clock its slopes were
     /// measured over, saturated at the first learned step, and where a
-    /// release before counted it by rows, minus the share of that saturated
-    /// clock it is read at. Empty under the warm start, whose gains read
+    /// release before counted it by rows, minus a share it is read by: the
+    /// rows' of the slope under a known start, and that of the saturated clock
+    /// under a heuristic one. Empty under the warm start, whose gains read
     /// `w_level` and `w_trend`, and then not written, so a warm state's bytes
     /// are the ones it had before the field.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -612,13 +615,22 @@ impl Holt {
     /// Mark the weights the trend's gain reads as counted by rows, as a
     /// release before kept them: below 0, until the target's next learned
     /// row puts them on the clock ([`gathered_over`]), which reads its step.
-    /// The warm start's is negated; a fixed form's count says nothing its
-    /// clock is read from, and becomes minus the share of a settled clock it
-    /// stands for, the whole.
+    /// The warm start's is negated. A known start's becomes minus the share
+    /// of the slope that is its rows', their own count (in `w_trend`, which
+    /// nothing read) over the count held, as the level's `u` is `A/W`; a
+    /// heuristic start's minus the share of a settled clock it stands for, the
+    /// whole ([`Self::fixed_slope_clock`]).
     fn mark_slopes_by_rows(&mut self) {
         if self.cfg.fixed() {
-            let counts = self.gain_w.iter_mut().map(|w| &mut w[1]);
-            counts.filter(|w| **w > 0.0).for_each(|w| *w = -1.0);
+            let known = self.cfg.start == HoltStart::Known;
+            for ([_, count], rows) in self.gain_w.iter_mut().zip(&self.w_trend) {
+                if *count > 0.0 {
+                    let share = if known { rows / *count } else { 1.0 };
+                    // No count is no share: the smallest, which reads as the
+                    // whole of a settled clock.
+                    *count = -share.clamp(f64::MIN_POSITIVE, 1.0);
+                }
+            }
         } else {
             let counts = self.w_trend.iter_mut();
             counts.filter(|w| **w > 0.0).for_each(|w| *w = -*w);

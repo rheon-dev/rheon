@@ -1,9 +1,9 @@
 //! The forms of `holt`'s trend weight (schema 76): a span of clock, above 0,
 //! and a count by rows a release before kept, held below 0 until the target
-//! learns a row: the warm start's the count itself, a fixed form's minus the
-//! share of a settled clock it stands for, 1 under a known start and less
-//! under a heuristic one fitted a few half-lives ago. Each case that holds one
-//! holds it for every target, and no other case does.
+//! learns a row: the warm start's the count itself, and a fixed form's a share
+//! in `(0, 1]`, the rows' of the slope under a known start and that of a settled
+//! clock under a heuristic one fitted a few half-lives ago. Each case that
+//! holds one holds it for every target, and no other case does.
 
 use super::*;
 
@@ -39,15 +39,11 @@ fn a_holts_trend_weight_is_written_on_the_clock_and_by_rows() {
             f.name
         );
         if by_rows {
-            let of_a_clock = |share: std::ops::Range<f64>| of.iter().all(|w| share.contains(&-w));
-            seen[if fixed.is_empty() {
-                0
-            } else if of_a_clock(1.0..1.0f64.next_up()) {
-                1
-            } else {
-                assert!(of_a_clock(0.1..0.9), "{}: {of:?}", f.name);
-                2
-            }] += 1;
+            // The cases' own shares: neither none nor the whole.
+            let shares = of.iter().all(|w| (0.1..0.9).contains(&-w));
+            assert_eq!(shares, !fixed.is_empty(), "{}: {of:?}", f.name);
+            let known = f.name.contains("known");
+            seen[usize::from(shares) + usize::from(shares && !known)] += 1;
         }
     }
     assert_eq!(seen, [1, 1, 1], "warm, known, and a young heuristic");

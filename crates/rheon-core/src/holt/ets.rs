@@ -988,11 +988,10 @@ impl Holt {
             self.trend[j] = if units.is_finite() {
                 let lam_b = decay(s, self.cfg.trend_half_life);
                 let held = self.gain_w[j][1];
-                // Below 0 it is minus the share of a settled clock that a
-                // state counted by rows is read at, now that there is a step
-                // to say what settled is.
+                // Below 0 it is a share that a state counted by rows is read
+                // by, now that there is a step to read it at.
                 let held = if held < 0.0 {
-                    -held * gathered_over(f64::INFINITY, s, self.cfg.trend_half_life)
+                    self.fixed_slope_clock(-held, s, at)
                 } else {
                     held
                 };
@@ -1013,6 +1012,32 @@ impl Holt {
             self.season_w[j][p] = w_phase;
         }
         true
+    }
+
+    /// The clock behind the trend of a state a release before counted by rows,
+    /// at its target's first learned row since the load, `s` after its last and
+    /// at the clock `at`, from the `share` the load left
+    /// ([`Self::mark_slopes_by_rows`]). A heuristic start's is that share of a
+    /// settled clock. Under a known start it is the share `q` of the slope that
+    /// is the rows' own: they covered the clock `T`, which weighs `1 − λ^T` of a
+    /// settled one, so the whole slope weighs `(1 − λ^T)/q` of it, and at most
+    /// all. A start that heavy rows, or many a clock unit, had pushed out so
+    /// weighs the few rows it was replaced by; on rows of weight 1 a first step
+    /// apart `q` is `1 − λ^T`, and the clock settled. The first row's slope was
+    /// read over the first step, where no row was, and counted as any other's,
+    /// so it stands for one of the rows' steps, of which `s` is one; at a row on
+    /// the last one's stamp nothing says what they are, and it counts whole.
+    #[cold]
+    #[inline(never)]
+    fn fixed_slope_clock(&self, share: f64, s: f64, at: f64) -> f64 {
+        let h = self.cfg.trend_half_life;
+        let settled = gathered_over(f64::INFINITY, s, h);
+        if self.cfg.start != HoltStart::Known {
+            return share * settled;
+        }
+        let first = self.cfg.first_step();
+        let seen = (at - s).max(0.0) + if s > 0.0 { first.min(s) } else { first };
+        (gathered_over(seen, s, h) / share).min(settled)
     }
 
     /// The weight one bucket's rows carry at the rate the level has seen, from

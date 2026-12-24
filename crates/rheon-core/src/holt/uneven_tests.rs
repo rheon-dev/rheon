@@ -513,6 +513,9 @@ fn as_saved_by_rows(m: &Holt, s: f64, w: f64) -> State {
     let mut old = m.clone();
     if old.cfg.fixed() {
         old.gain_w[0][1] *= w / s;
+        // Its rows' own share of that, from the clock unit before the first.
+        let since = 1.0 + m.clock;
+        old.w_trend[0] = old.gain_w[0][1] * (1.0 - 0.5f64.powf(since / m.cfg.trend_half_life));
     } else {
         old.w_trend[0] *= w / s;
     }
