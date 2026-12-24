@@ -321,15 +321,33 @@ impl HalfSpaces {
     /// accuracy depended on the target's units, which the model is
     /// equivariant to (review 2026-11-29, §6). Every set here bounds `ω`
     /// alone, so the stop was the only place the units met.
+    ///
+    /// A sweep can move nothing while the increments still do, short of the
+    /// nearest point: sweeps that do not end at the optimality conditions
+    /// ([`Self::dykstra`]) are solved exactly ([`Self::project_exact`]).
     pub fn project(&self, x: &[f64]) -> Vec<f64> {
         if self.holds(x, 1e-15) {
             return x.to_vec();
         }
-        self.dykstra(x, true).0
+        let (y, nearest) = self.dykstra(x, true);
+        if nearest {
+            return y;
+        }
+        let n = self.n;
+        let eye: Vec<f64> = (0..n * n)
+            .map(|e| f64::from(u8::from(e / n == e % n)))
+            .collect();
+        self.project_exact(x, &eye).unwrap_or(y)
     }
 
     /// Dykstra's sweeps from `x` and the cleanup [`Self::project`]
-    /// describes, and whether a sweep reached the stop before the 2,000th.
+    /// describes, and whether they ended at the nearest point: a sweep
+    /// reached the stop before the 2,000th, and the point it left meets the
+    /// optimality conditions. At a stop the point plus the
+    /// increments is `x`, and each increment is its constraint's normal
+    /// times a multiplier of the right sign, so of the optimality conditions
+    /// one is left to hold: a constraint with an increment is met with
+    /// equality, to `10⁻¹²` of its size.
     /// `scaled`: the stop is `10⁻¹⁴` of each coordinate's own size (at
     /// least 1), as [`Self::project`] reads it; otherwise `10⁻¹⁴` itself, as
     /// [`Self::project_metric`] reads its coordinates, in the metric's units.
@@ -341,7 +359,7 @@ impl HalfSpaces {
         let mut y = x.to_vec();
         let mut inc = vec![0.0; r * n];
         let mut w = vec![0.0; n];
-        let mut stopped = false;
+        let mut nearest = false;
         for _ in 0..2000 {
             let prev = y.clone();
             for i in 0..r {
@@ -364,7 +382,7 @@ impl HalfSpaces {
                 (a - b).abs() < 1e-14 * size
             });
             if still {
-                stopped = true;
+                nearest = self.complementary(&y, &inc);
                 break;
             }
         }
@@ -376,7 +394,29 @@ impl HalfSpaces {
                 }
             }
         }
-        (y, stopped)
+        (y, nearest)
+    }
+
+    /// Whether each constraint with an increment in `inc` past the others'
+    /// rounding (`10⁻¹²` of the largest) is met with equality at `y`, to
+    /// `10⁻¹²` of its size there: [`Self::dykstra`]'s stop.
+    fn complementary(&self, y: &[f64], inc: &[f64]) -> bool {
+        let n = self.n;
+        let size = |v: &[f64]| v.iter().fold(0.0f64, |t, a| t.max(a.abs()));
+        let top = size(inc);
+        (0..self.rows()).all(|i| {
+            if size(&inc[i * n..(i + 1) * n]) <= 1e-12 * top {
+                return true;
+            }
+            let reach: f64 = self
+                .row(i)
+                .iter()
+                .zip(y)
+                .map(|(a, y)| (a * y).abs())
+                .sum::<f64>()
+                + self.b[i].abs();
+            self.slack(i, y) <= 1e-12 * reach.max(top)
+        })
     }
 
     /// `argmin (y − x)ᵀ M (y − x)` over the set, `M` row-major positive
@@ -394,7 +434,8 @@ impl HalfSpaces {
     /// (review 2026-11-23, GARCH-10); in the tests' runs, against the
     /// minimizer in exact rational arithmetic, such a point was up to 1.5
     /// off in the metric where the exact solve was within `5·10⁻¹²`. A
-    /// point whose sweeps did stop is kept: it was within `10⁻¹⁰` of the
+    /// point whose sweeps stopped at the optimality conditions is kept (one
+    /// they rested at short of them is solved exactly too): it was within `10⁻¹⁰` of the
     /// minimizer there, as close as the exact solve's rounding, and a
     /// caller pushes its rounding's slack back into the set. `None` where
     /// `M` is not positive definite.
@@ -419,14 +460,14 @@ impl HalfSpaces {
             b: self.b.clone(),
             n,
         };
-        let (z, stopped) = if moved.holds(&u, 1e-15) {
+        let (z, nearest) = if moved.holds(&u, 1e-15) {
             (u, true)
         } else {
             moved.dykstra(&u, false)
         };
         let y = backward(&l, n, &z);
         let finite = y.iter().all(|v| v.is_finite());
-        if stopped && finite {
+        if nearest && finite {
             return Some(y);
         }
         self.project_exact(x, m).or_else(|| finite.then_some(y))
