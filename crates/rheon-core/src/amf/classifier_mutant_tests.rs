@@ -737,3 +737,32 @@ fn room_for_exactly_one_more_split_is_not_at_the_cap() {
     m.step(&[0.0], &[Some(0.0)], 1.0, 1.0);
     assert!(m.state_warned());
 }
+
+/// A drawn time so small beside a node's that `time + E` rounds to `time`
+/// ties the split with the children's: a split is made above a branch only
+/// where it precedes them, so a tie leaves the branch and goes down. Here the
+/// fifth row reaches a branch whose children share its time.
+#[test]
+fn a_split_time_that_only_ties_the_childrens_does_not_split_above() {
+    let big = 1e17;
+    for seed in [0u64, 1, 2, 3, 11, 99] {
+        let mut m = AmfClassifier::new(AmfClassifierCfg {
+            seed,
+            ..cfg(3, 2, 1)
+        })
+        .unwrap();
+        for (x, y) in [
+            ([0.0, 0.0, 0.0], 0.0),
+            ([big, 0.0, big], 0.0),
+            ([0.0, 1.0, 0.0], 1.0),
+            ([big, 1.0, 0.0], 0.0),
+            ([0.0, 1.0, big], 0.0),
+        ] {
+            m.step(&x, &[Some(y)], 1.0, 1.0);
+        }
+        let t = &m.trees[0].nodes;
+        assert_eq!(t.len(), 7, "seed {seed}");
+        assert_eq!((t[2].left, t[2].right), (3, 4), "seed {seed}");
+        assert_eq!((t[3].left, t[3].right), (5, 6), "seed {seed}");
+    }
+}

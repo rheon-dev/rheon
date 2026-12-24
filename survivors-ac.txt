@@ -155,91 +155,16 @@ crates/rheon-core/src/knn/regressor.rs:347:35: replace == with != in <impl Onlin
 crates/rheon-core/src/knn/regressor.rs:355:9: replace <impl OnlineModel for KnnRegressor>::row_writes_weights -> bool with false
 crates/rheon-core/src/knn/regressor.rs:359:9: replace <impl OnlineModel for KnnRegressor>::target_n_eff_into -> bool with true
 crates/rheon-core/src/knn/regressor.rs:359:9: replace <impl OnlineModel for KnnRegressor>::target_n_eff_into -> bool with false
-crates/rheon-core/src/knn/window.rs:33:9: replace <impl PartialEq for Ring>::eq -> bool with true
-crates/rheon-core/src/knn/window.rs:33:9: replace <impl PartialEq for Ring>::eq -> bool with false
-crates/rheon-core/src/knn/window.rs:34:32: replace && with || in <impl PartialEq for Ring>::eq
-crates/rheon-core/src/knn/window.rs:34:21: replace == with != in <impl PartialEq for Ring>::eq
-crates/rheon-core/src/knn/window.rs:34:76: replace == with != in <impl PartialEq for Ring>::eq
-crates/rheon-core/src/knn/window.rs:36:75: replace && with || in <impl PartialEq for Ring>::eq
-crates/rheon-core/src/knn/window.rs:36:52: replace && with || in <impl PartialEq for Ring>::eq
-crates/rheon-core/src/knn/window.rs:36:29: replace && with || in <impl PartialEq for Ring>::eq
-crates/rheon-core/src/knn/window.rs:36:89: replace == with != in <impl PartialEq for Ring>::eq
-crates/rheon-core/src/knn/window.rs:111:5: replace with_scratch -> R with Default::default()
-crates/rheon-core/src/knn/window.rs:150:9: replace KnnWindow::t -> usize with 0
-crates/rheon-core/src/knn/window.rs:150:9: replace KnnWindow::t -> usize with 1
-crates/rheon-core/src/knn/window.rs:155:9: replace KnnWindow::target_weight -> f64 with 0.0
-crates/rheon-core/src/knn/window.rs:155:9: replace KnnWindow::target_weight -> f64 with 1.0
-crates/rheon-core/src/knn/window.rs:155:9: replace KnnWindow::target_weight -> f64 with -1.0
 crates/rheon-core/src/knn/window.rs:160:9: replace KnnWindow::len -> usize with 0
-crates/rheon-core/src/knn/window.rs:160:9: replace KnnWindow::len -> usize with 1
-crates/rheon-core/src/knn/window.rs:165:9: replace KnnWindow::row -> impl Iterator<Item = f64>+'_ with ::std::iter::empty()
-crates/rheon-core/src/knn/window.rs:165:9: replace KnnWindow::row -> impl Iterator<Item = f64>+'_ with ::std::iter::once(0.0)
-crates/rheon-core/src/knn/window.rs:165:9: replace KnnWindow::row -> impl Iterator<Item = f64>+'_ with ::std::iter::once(1.0)
-crates/rheon-core/src/knn/window.rs:165:9: replace KnnWindow::row -> impl Iterator<Item = f64>+'_ with ::std::iter::once(-1.0)
-crates/rheon-core/src/knn/window.rs:166:29: replace * with + in KnnWindow::row
-crates/rheon-core/src/knn/window.rs:166:29: replace * with / in KnnWindow::row
-crates/rheon-core/src/knn/window.rs:166:42: replace * with + in KnnWindow::row
-crates/rheon-core/src/knn/window.rs:166:42: replace * with / in KnnWindow::row
-crates/rheon-core/src/knn/window.rs:166:37: replace + with - in KnnWindow::row
-crates/rheon-core/src/knn/window.rs:166:37: replace + with * in KnnWindow::row
-crates/rheon-core/src/knn/window.rs:171:9: replace KnnWindow::y -> f64 with 0.0
-crates/rheon-core/src/knn/window.rs:171:9: replace KnnWindow::y -> f64 with 1.0
-crates/rheon-core/src/knn/window.rs:171:9: replace KnnWindow::y -> f64 with -1.0
-crates/rheon-core/src/knn/window.rs:171:34: replace + with - in KnnWindow::y
-crates/rheon-core/src/knn/window.rs:171:34: replace + with * in KnnWindow::y
-crates/rheon-core/src/knn/window.rs:171:23: replace * with + in KnnWindow::y
-crates/rheon-core/src/knn/window.rs:171:23: replace * with / in KnnWindow::y
-crates/rheon-core/src/knn/window.rs:175:9: replace KnnWindow::over -> Option<u64> with None
-crates/rheon-core/src/knn/window.rs:175:9: replace KnnWindow::over -> Option<u64> with Some(0)
-crates/rheon-core/src/knn/window.rs:175:9: replace KnnWindow::over -> Option<u64> with Some(1)
-crates/rheon-core/src/knn/window.rs:179:9: replace KnnWindow::warned -> bool with true
-crates/rheon-core/src/knn/window.rs:179:9: replace KnnWindow::warned -> bool with false
-crates/rheon-core/src/knn/window.rs:183:9: replace KnnWindow::mark_warned with ()
-crates/rheon-core/src/knn/window.rs:187:9: replace KnnWindow::take_warning -> Option<u64> with None
-crates/rheon-core/src/knn/window.rs:187:9: replace KnnWindow::take_warning -> Option<u64> with Some(0)
-crates/rheon-core/src/knn/window.rs:187:9: replace KnnWindow::take_warning -> Option<u64> with Some(1)
-crates/rheon-core/src/knn/window.rs:191:9: replace KnnWindow::held_cap -> HeldCap<'_> with Default::default()
-crates/rheon-core/src/knn/window.rs:200:9: replace KnnWindow::bytes -> u64 with 0
-crates/rheon-core/src/knn/window.rs:200:9: replace KnnWindow::bytes -> u64 with 1
-crates/rheon-core/src/knn/window.rs:200:35: replace + with - in KnnWindow::bytes
-crates/rheon-core/src/knn/window.rs:200:35: replace + with * in KnnWindow::bytes
-crates/rheon-core/src/knn/window.rs:206:9: replace KnnWindow::held_bytes -> u64 with 0
-crates/rheon-core/src/knn/window.rs:206:9: replace KnnWindow::held_bytes -> u64 with 1
-crates/rheon-core/src/knn/window.rs:209:27: replace * with + in KnnWindow::held_bytes
-crates/rheon-core/src/knn/window.rs:209:27: replace * with / in KnnWindow::held_bytes
-crates/rheon-core/src/knn/window.rs:214:9: replace KnnWindow::stamp_next with ()
-crates/rheon-core/src/knn/window.rs:222:9: replace KnnWindow::last_stamp -> Option<Stamp> with None
-crates/rheon-core/src/knn/window.rs:222:9: replace KnnWindow::last_stamp -> Option<Stamp> with Some(Default::default())
-crates/rheon-core/src/knn/window.rs:228:9: replace KnnWindow::advance with ()
-crates/rheon-core/src/knn/window.rs:229:12: delete ! in KnnWindow::advance
-crates/rheon-core/src/knn/window.rs:233:20: replace *= with += in KnnWindow::advance
-crates/rheon-core/src/knn/window.rs:233:20: replace *= with /= in KnnWindow::advance
 crates/rheon-core/src/knn/window.rs:235:16: replace *= with += in KnnWindow::advance
 crates/rheon-core/src/knn/window.rs:235:16: replace *= with /= in KnnWindow::advance
-crates/rheon-core/src/knn/window.rs:243:9: replace KnnWindow::scale_now -> f64 with 0.0
-crates/rheon-core/src/knn/window.rs:243:9: replace KnnWindow::scale_now -> f64 with 1.0
-crates/rheon-core/src/knn/window.rs:243:9: replace KnnWindow::scale_now -> f64 with -1.0
-crates/rheon-core/src/knn/window.rs:243:12: delete ! in KnnWindow::scale_now
-crates/rheon-core/src/knn/window.rs:247:56: replace - with + in KnnWindow::scale_now
-crates/rheon-core/src/knn/window.rs:247:56: replace - with / in KnnWindow::scale_now
 crates/rheon-core/src/knn/window.rs:248:18: replace <= with > in KnnWindow::scale_now
-crates/rheon-core/src/knn/window.rs:251:41: replace - with + in KnnWindow::scale_now
-crates/rheon-core/src/knn/window.rs:251:41: replace - with / in KnnWindow::scale_now
-crates/rheon-core/src/knn/window.rs:254:16: replace *= with += in KnnWindow::scale_now
-crates/rheon-core/src/knn/window.rs:254:16: replace *= with /= in KnnWindow::scale_now
 crates/rheon-core/src/knn/window.rs:261:9: replace KnnWindow::oldest_has_left -> bool with true
 crates/rheon-core/src/knn/window.rs:261:9: replace KnnWindow::oldest_has_left -> bool with false
 crates/rheon-core/src/knn/window.rs:261:32: replace > with == in KnnWindow::oldest_has_left
 crates/rheon-core/src/knn/window.rs:261:32: replace > with < in KnnWindow::oldest_has_left
 crates/rheon-core/src/knn/window.rs:261:32: replace > with >= in KnnWindow::oldest_has_left
-crates/rheon-core/src/knn/window.rs:266:9: replace KnnWindow::left_at -> usize with 0
 crates/rheon-core/src/knn/window.rs:266:9: replace KnnWindow::left_at -> usize with 1
-crates/rheon-core/src/knn/window.rs:278:9: replace KnnWindow::weight_now -> f64 with 0.0
-crates/rheon-core/src/knn/window.rs:278:9: replace KnnWindow::weight_now -> f64 with 1.0
-crates/rheon-core/src/knn/window.rs:278:9: replace KnnWindow::weight_now -> f64 with -1.0
-crates/rheon-core/src/knn/window.rs:279:18: replace * with + in KnnWindow::weight_now
-crates/rheon-core/src/knn/window.rs:279:18: replace * with / in KnnWindow::weight_now
-crates/rheon-core/src/knn/window.rs:279:60: replace - with + in KnnWindow::weight_now
 crates/rheon-core/src/knn/window.rs:279:60: replace - with / in KnnWindow::weight_now
 crates/rheon-core/src/knn/window.rs:298:9: replace KnnWindow::subtract with ()
 crates/rheon-core/src/knn/window.rs:300:24: replace + with - in KnnWindow::subtract

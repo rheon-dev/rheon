@@ -5864,20 +5864,6 @@ line_has = "if added > 0 {"
 why = """at `added == 0` the mutant adds `0 * node_b` to the forest's bytes"""
 
 [[equivalent]]
-file = "crates/rheon-core/src/amf/regressor.rs"
-function = "AmfRegressor::learn_into"
-mutation = "replace * with +"
-line_has = "|| forest_bytes.saturating_add(2 * node_b) > cap"
-why = """`hit_cap` is an or over the trees, and the forest-room clause is implied by the tree's share: where the forest has no room for two nodes some tree holds `n_i + 2` past its share, so a mutant that only makes this clause true less often (`2 + node_b <= 2 * node_b`) changes nothing"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/amf/regressor.rs"
-function = "AmfRegressor::learn_into"
-mutation = "replace * with /"
-line_has = "|| forest_bytes.saturating_add(2 * node_b) > cap"
-why = """as `replace * with +` on this line: `2 / node_b` is 0"""
-
-[[equivalent]]
 file = "crates/rheon-core/src/drift/adwin.rs"
 function = "Adwin::update_estimated"
 mutation = "replace > with >="
@@ -5936,20 +5922,6 @@ why = """at `x >= 1e8` the continued fraction's last step `x + 0.5 / d` rounds t
 [[equivalent]]
 file = "crates/rheon-core/src/drift/calibrate.rs"
 function = "page_hinkley_wald_exponent"
-mutation = "replace + with -"
-line_has = "if cap.is_finite() && cap <= mu_c + delta {"
-why = """the guard is a shortcut: where `cap <= mu_c + delta` no increment is positive, so `f(t) < 0` at every `t` the bracketing tries (rounding included) and it returns `None` without it (the same answer, on a grid of `cap` and `delta`)"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/drift/calibrate.rs"
-function = "page_hinkley_wald_exponent"
-mutation = "replace + with *"
-line_has = "if cap.is_finite() && cap <= mu_c + delta {"
-why = """the guard is a shortcut: where `cap <= mu_c + delta` no increment is positive, so `f(t) < 0` at every `t` the bracketing tries (rounding included) and it returns `None` without it (the same answer, on a grid of `cap` and `delta`)"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/drift/calibrate.rs"
-function = "page_hinkley_wald_exponent"
 mutation = "replace * with /"
 line_has = "lo = 0.5 * hi;"
 why = """`hi` is 1.0 here, so `0.5 * hi` and `0.5 / hi` are both 0.5"""
@@ -5988,13 +5960,6 @@ function = "page_hinkley_wald_exponent"
 mutation = "replace < with <="
 line_has = "if steps > 100 || lo < 1e-12 {"
 why = """`lo` is a power of two, never `1e-12` itself"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/drift/calibrate.rs"
-function = "page_hinkley_wald_exponent"
-mutation = "replace *= with /="
-line_has = "hi *= 2.0;"
-why = """`hi` 0.5 and `lo` 1 then walk the next loop's first two steps to `lo = 1`, `hi = 2`, the original's state (`f(0.5) < 0` by convexity wherever `f(1) < 0`)"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/drift/calibrate.rs"
@@ -6060,13 +6025,6 @@ file = "crates/rheon-core/src/drift/calibrate.rs"
 function = "cusum_threshold"
 mutation = "replace || with &&"
 line_has = "|| delta < 0.0"
-why = """a rate or `delta` the clause would refuse, let through, ends at `None` anyway: a negative or NaN `ln` or `sqrt` gives a NaN threshold, and `-0.0` or `0` an infinite one"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/drift/calibrate.rs"
-function = "cusum_threshold"
-mutation = "replace || with &&"
-line_has = "|| false_alarm_rate <= 0.0"
 why = """a rate or `delta` the clause would refuse, let through, ends at `None` anyway: a negative or NaN `ln` or `sqrt` gives a NaN threshold, and `-0.0` or `0` an infinite one"""
 
 [[equivalent]]

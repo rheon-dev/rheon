@@ -493,3 +493,50 @@ fn a_learned_row_forms_the_forest_mean_once_a_target() {
     m.step(&[0.5, 0.5], &[Some(1.0), Some(2.0)], 1.0, 1.0);
     assert_eq!(means() - before, 2);
 }
+
+/// A drawn time so small beside a node's that `time + E` rounds to it ties
+/// the split with the children's, which does not split above them: a split
+/// is made above a branch only where it precedes its children.
+#[test]
+fn a_split_time_that_only_ties_the_childrens_does_not_split_above() {
+    let big = 1e17;
+    for seed in [0u64, 1, 2, 3, 11, 99] {
+        let three = 64 + 48 + 16 + 3 * amf_reg_node_bytes(3);
+        let mut m = AmfRegressor::new(AmfRegressorCfg {
+            seed,
+            max_state_bytes: Some(three),
+            ..cfg(3, 1, 1)
+        })
+        .unwrap();
+        for x in [[0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [big, 0.0, big]] {
+            m.step(&x, &[Some(0.0)], 1.0, 1.0);
+        }
+        assert_eq!(m.total_nodes(), 3, "seed {seed}");
+        m.set_state_cap(Some(1 << 20));
+        for x in [[big, 1.0, 0.0], [0.0, 1.0, big]] {
+            m.step(&x, &[Some(0.0)], 1.0, 1.0);
+        }
+        let t = &m.targets[0].trees[0].nodes;
+        assert_eq!(t.len(), 7, "seed {seed}");
+        assert_eq!((t[2].left, t[2].right), (3, 4), "seed {seed}");
+        assert_eq!((t[3].left, t[3].right), (5, 6), "seed {seed}");
+    }
+}
+
+/// A target with no value on a row grows nothing, so it is the trees that
+/// learn the row that answer the cap's notice: here one tree of a single
+/// node, with room in the whole for not quite two more.
+#[test]
+fn a_row_of_one_target_raises_the_notice_where_the_forest_has_no_room() {
+    let mut m = AmfRegressor::new(cfg(1, 2, 1)).unwrap();
+    for i in 0..11 {
+        m.step(&[f64::from(i)], &[Some(f64::from(i)), None], 1.0, 1.0);
+    }
+    assert_eq!(m.targets[0].trees[0].nodes.len(), 21);
+    assert_eq!(m.targets[1].trees[0].nodes.len(), 1);
+    assert_eq!(m.take_state_warning(), None);
+    let cap = m.state_bytes() + 2 * amf_reg_node_bytes(1) - 1;
+    m.set_state_cap(Some(cap));
+    m.step(&[0.5], &[None, Some(1.0)], 1.0, 1.0);
+    assert!(m.take_state_warning().is_some());
+}

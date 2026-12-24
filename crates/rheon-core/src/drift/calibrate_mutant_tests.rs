@@ -134,6 +134,7 @@ fn the_wald_root_is_the_zero_of_the_log_mgf() {
         (4.0, 1.0),
         (4.0, 2.0),
         (2.0, 0.6),
+        (0.5, 0.075),
         (1.5, 0.3),
         (4.0, 4.0 - mu4 - 0.05),
         (4.0, 4.0 - mu4 - 0.01),
@@ -268,5 +269,35 @@ fn a_cusum_threshold_is_refused_outside_its_domain_and_never_below_zero() {
     for bits in at.to_bits() - 400..at.to_bits() + 400 {
         let h = cusum_threshold(f64::from_bits(bits), 1.0);
         assert!(h.is_none_or(|h| h > 0.0), "{h:?}");
+    }
+}
+
+/// A cap below `mu_c + delta` has no root: at a tiny cap the function's
+/// rounding is past its value, and a search would find a false one.
+#[test]
+fn a_cap_below_the_tolerance_has_no_root_however_small() {
+    assert_eq!(
+        page_hinkley_wald_exponent(1e-9, 1.0039894238519427e-16),
+        None
+    );
+}
+
+/// The search gives up once its doubling from 1 passes `1e12`.
+#[test]
+fn the_root_search_gives_up_past_the_largest_bracket() {
+    for (c, delta) in [
+        (0.5623413251903491, 0.12293434076065021),
+        (1.0, 0.3687463803720072),
+    ] {
+        assert_eq!(page_hinkley_wald_exponent(c, delta), None, "{c} {delta}");
+    }
+}
+
+/// A rate that is no rate is refused at a `delta` so small that an answer
+/// built from it would look like one.
+#[test]
+fn a_rate_below_zero_is_refused_at_a_tiny_delta() {
+    for rate in [-0.5, f64::NAN] {
+        assert_eq!(cusum_threshold(rate, 1e-25), None, "{rate}");
     }
 }
