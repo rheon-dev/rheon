@@ -54,8 +54,9 @@ fn part_under(lo: f64, hi: f64, at: f64) -> f64 {
 }
 
 /// The mean of the weighted quantile over the ranks from `bottom` to `top`,
-/// counted from one end of the values, as they are walked toward that end.
-struct Window {
+/// counted from one end of the values, as they are walked toward that end, or
+/// from it where `BACK`.
+struct Window<const BACK: bool> {
     /// The weight from the end to where the walk stands.
     rest: f64,
     top: f64,
@@ -64,24 +65,110 @@ struct Window {
     sum: f64,
 }
 
-impl Window {
+impl<const BACK: bool> Window<BACK> {
+    /// Over the ranks `[bottom, top]`, the walk standing at `rest`.
+    fn new(rest: f64, (bottom, top): (f64, f64)) -> Self {
+        Self {
+            rest,
+            top,
+            bottom,
+            seen: 0.0,
+            sum: 0.0,
+        }
+    }
+
     /// The weight `w` spread evenly over the distances `[near, far]` that
     /// `ends` gives, asked only where the window has some of it. False once
     /// the window is behind.
     #[inline]
     fn take(&mut self, w: f64, ends: impl FnOnce() -> (f64, f64)) -> bool {
         if w > 0.0 {
-            let end = self.rest - w;
-            let (top, bottom) = (self.rest.min(self.top), end.max(self.bottom));
+            // The weight from the end to the bucket's nearer edge and to its
+            // farther one.
+            let (from, to) = if BACK {
+                (self.rest + w, self.rest)
+            } else {
+                (self.rest, self.rest - w)
+            };
+            let (top, bottom) = (from.min(self.top), to.max(self.bottom));
             if top > bottom {
                 let (near, far) = ends();
-                let middle = (self.rest - 0.5 * (top + bottom)) / w;
+                let middle = (from - 0.5 * (top + bottom)) / w;
                 self.sum += (top - bottom) * (near + (far - near) * middle);
                 self.seen += top - bottom;
             }
-            self.rest = end;
+            self.rest = if BACK { from } else { to };
         }
-        self.rest > self.bottom
+        self.goes_on()
+    }
+
+    #[inline]
+    fn goes_on(&self) -> bool {
+        if BACK {
+            self.rest < self.top
+        } else {
+            self.rest > self.bottom
+        }
+    }
+
+    /// `take` of each of the `n` buckets, the nearest to the point first or
+    /// last as the walk goes, for as long as it goes on.
+    #[inline]
+    fn each(&mut self, n: usize, mut take: impl FnMut(&mut Self, usize) -> bool) -> bool {
+        if BACK {
+            (0..n).rev().all(|i| take(self, i))
+        } else {
+            (0..n).all(|i| take(self, i))
+        }
+    }
+}
+
+/// The buckets between the point at the magnitude `far` and the end of the
+/// values on one side of it.
+struct Way<'a> {
+    /// The half the point is in, and the other.
+    own: &'a Side32,
+    other: &'a Side32,
+    /// The point's bucket, `None` where it is 0.
+    at: Option<usize>,
+    /// The weight at 0.
+    zero: f64,
+    far: f64,
+    /// Whether the end is the point's own half's.
+    out: bool,
+}
+
+impl Way<'_> {
+    /// The mean distance from the point over `window`, 0 where it has no
+    /// weight. What is at 0 is half on either side of a point there.
+    fn mean<const BACK: bool>(&self, mut window: Window<BACK>) -> f64 {
+        let (at, far) = (self.at, self.far);
+        let w = &mut window;
+        if self.out {
+            let zero = if at.is_none() { 0.5 * self.zero } else { 0.0 };
+            let at_0 = |w: &mut Window<BACK>| w.take(zero, || (0.0, 0.0));
+            let rest = |w: &mut Window<BACK>| self.own.outward(w, at.unwrap_or(0), far);
+            let _ = if BACK {
+                rest(w) && at_0(w)
+            } else {
+                at_0(w) && rest(w)
+            };
+        } else {
+            let zero = if at.is_none() { 0.5 } else { 1.0 } * self.zero;
+            let own = |w: &mut Window<BACK>| at.is_none_or(|i| self.own.inward(w, i, far));
+            let at_0 = |w: &mut Window<BACK>| w.take(zero, || (far, far));
+            let other = |w: &mut Window<BACK>| self.other.across(w, far);
+            let _ = if BACK {
+                other(w) && at_0(w) && own(w)
+            } else {
+                own(w) && at_0(w) && other(w)
+            };
+        }
+        if window.seen > 0.0 {
+            window.sum / window.seen
+        } else {
+            0.0
+        }
     }
 }
 
@@ -136,10 +223,11 @@ impl Side32 {
 
     /// `window` over the buckets from the magnitude `far`, in the one at `i`,
     /// away from 0. Whether it goes on.
-    fn outward(&self, window: &mut Window, i: usize, far: f64) -> bool {
-        (i..self.buckets.len()).all(|j| {
+    fn outward<const BACK: bool>(&self, window: &mut Window<BACK>, i: usize, far: f64) -> bool {
+        window.each(self.buckets.len().saturating_sub(i), |window, n| {
+            let j = i + n;
             let w = self.buckets[j];
-            let w = if j == i && w > 0.0 {
+            let w = if n == 0 && w > 0.0 {
                 w * (1.0 - self.part(j, far))
             } else {
                 w
@@ -152,8 +240,10 @@ impl Side32 {
     }
 
     /// The same toward 0.
-    fn inward(&self, window: &mut Window, i: usize, far: f64) -> bool {
-        (0..(i + 1).min(self.buckets.len())).rev().all(|j| {
+    fn inward<const BACK: bool>(&self, window: &mut Window<BACK>, i: usize, far: f64) -> bool {
+        let n = (i + 1).min(self.buckets.len());
+        window.each(n, |window, m| {
+            let j = n - 1 - m;
             let w = self.buckets[j];
             let w = if j == i && w > 0.0 {
                 w * self.part(j, far)
@@ -168,8 +258,8 @@ impl Side32 {
     }
 
     /// The same over all of them, `far` past 0 on the other side.
-    fn across(&self, window: &mut Window, far: f64) -> bool {
-        (0..self.buckets.len()).all(|j| {
+    fn across<const BACK: bool>(&self, window: &mut Window<BACK>, far: f64) -> bool {
+        window.each(self.buckets.len(), |window, j| {
             window.take(self.buckets[j], || {
                 let (lo, hi) = self.edges(j);
                 (far + lo, far + hi)
@@ -421,8 +511,9 @@ impl LevelSketch {
     ///
     /// `kept` must be 0 up to `|d| = h`, as it is where it drops what is
     /// within a standard error: the window is then all on the side of `c` that
-    /// `d` says, and is walked to from there, every length a distance from
-    /// `c`. So the mirrored values at `1 − τ` give the negated bits.
+    /// `d` says, and is walked to from there or from that side's end, every
+    /// length a distance from `c`. So the mirrored values at `1 − τ` give the
+    /// negated bits.
     pub(crate) fn off(&self, c: f64, tau: f64, per_row: f64, kept: impl Fn(f64) -> f64) -> f64 {
         let total = self.total();
         if !(total > 0.0 && total.is_finite() && c.is_finite()) {
@@ -463,35 +554,24 @@ impl LevelSketch {
             (over, 1.0 - tau)
         };
         let h = (0.5 * per_row).min(p).min(1.0 - p);
-        let mut window = Window {
-            rest,
-            top: (p + h) * total,
-            bottom: (p - h) * total,
-            seen: 0.0,
-            sum: 0.0,
+        let ranks = ((p - h) * total, (p + h) * total);
+        let way = Way {
+            own,
+            other,
+            at: at.map(|(i, _)| i),
+            zero: self.zero,
+            far,
+            out: (d > 0.0) == (c < 0.0),
         };
-        // What is held as 0 is half on either side of a `c` of 0.
-        let half = at.is_none();
-        let at = at.map(|(i, _)| i);
-        if (d > 0.0) == (c < 0.0) {
-            let zero = if half { 0.5 * self.zero } else { 0.0 };
-            if window.take(zero, || (0.0, 0.0)) {
-                own.outward(&mut window, at.unwrap_or(0), far);
-            }
+        // From the end the ranks are counted from where that passes less
+        // weight than the way from `c` does, as at a tail.
+        let mean = if 2.0 * p * total < rest {
+            way.mean(Window::<true>::new(0.0, ranks))
         } else {
-            let zero = if half { 0.5 * self.zero } else { self.zero };
-            if at.is_none_or(|i| own.inward(&mut window, i, far))
-                && window.take(zero, || (far, far))
-            {
-                other.across(&mut window, far);
-            }
-        }
-        if window.seen > 0.0 {
-            let off = share * (window.sum / window.seen);
-            if d > 0.0 { -off } else { off }
-        } else {
-            0.0
-        }
+            way.mean(Window::<false>::new(rest, ranks))
+        };
+        let off = share * mean;
+        if d > 0.0 { -off } else { off }
     }
 
     /// Whether a restored sketch is one this build writes.
