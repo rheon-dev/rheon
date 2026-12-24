@@ -1381,3 +1381,13 @@ line_has = "let u = mid + sign * half * node;"
 columns = [29]
 kind = "rounding"
 why = """sign runs over -1 and 1, so the same nodes and weights are summed in another order; over 30,000 bins the three results move by at most 2.7e-15 of their size"""
+
+# dist_fit's gamma on a lattice (batch X).
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "<impl Family2 for GammaLattice>::eval"
+mutation = "replace + with *"
+line_has = "let zm = zb.min(a + 1.0);"
+kind = "below-error"
+why = """the split between the series and the quadrature moves from a + 1 to a. Over 400 bins with a in [0.02, 1e3] and zb past a + 1, g_lna agrees to 2e-15 for a <= 1, 1.2e-12 for a <= 10 and 7e-9 for a <= 30; past that the two part by up to 8.8e-3 where the quadrature itself is off by as much or more (0.22 at a = 763, zb = 5211, where the true g_lna is 0), and each is the closer in some (57 and 79 of the 136 that differ by more than 1e-12)"""

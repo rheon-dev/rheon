@@ -69,6 +69,8 @@ crates/rheon-core/src/dist_fit/gamma.rs:92:78: replace / with % in ln_minus_diga
 crates/rheon-core/src/dist_fit/gamma.rs:92:78: replace / with * in ln_minus_digamma
 crates/rheon-core/src/dist_fit/gamma.rs:93:33: replace + with * in ln_minus_digamma
 crates/rheon-core/src/dist_fit/gamma.rs:93:33: replace + with - in ln_minus_digamma
+crates/rheon-core/src/dist_fit/gamma.rs:99:12: replace > with >= in solve_shape
+crates/rheon-core/src/dist_fit/gamma.rs:99:18: replace && with || in solve_shape
 crates/rheon-core/src/dist_fit/gamma.rs:103:23: replace - with + in solve_shape
 crates/rheon-core/src/dist_fit/gamma.rs:103:23: replace - with / in solve_shape
 crates/rheon-core/src/dist_fit/gamma.rs:103:43: replace - with / in solve_shape
@@ -87,9 +89,17 @@ crates/rheon-core/src/dist_fit/gamma.rs:106:11: replace + with * in solve_shape
 crates/rheon-core/src/dist_fit/gamma.rs:106:11: replace + with - in solve_shape
 crates/rheon-core/src/dist_fit/gamma.rs:106:26: replace - with + in solve_shape
 crates/rheon-core/src/dist_fit/gamma.rs:106:26: replace - with / in solve_shape
+crates/rheon-core/src/dist_fit/gamma.rs:108:12: replace > with >= in solve_shape
+crates/rheon-core/src/dist_fit/gamma.rs:108:18: replace && with || in solve_shape
+crates/rheon-core/src/dist_fit/gamma.rs:115:16: replace > with >= in solve_shape
+crates/rheon-core/src/dist_fit/gamma.rs:115:22: replace && with || in solve_shape
+crates/rheon-core/src/dist_fit/gamma.rs:120:14: replace < with <= in solve_shape
+crates/rheon-core/src/dist_fit/gamma.rs:122:21: replace > with >= in solve_shape
 crates/rheon-core/src/dist_fit/gamma.rs:131:18: delete - in solve_shape
 crates/rheon-core/src/dist_fit/gamma.rs:132:26: replace > with < in solve_shape
 crates/rheon-core/src/dist_fit/gamma.rs:132:26: replace > with == in solve_shape
+crates/rheon-core/src/dist_fit/gamma.rs:132:26: replace > with >= in solve_shape
+crates/rheon-core/src/dist_fit/gamma.rs:132:32: replace && with || in solve_shape
 crates/rheon-core/src/dist_fit/gamma.rs:133:15: replace - with + in solve_shape
 crates/rheon-core/src/dist_fit/gamma.rs:133:15: replace - with / in solve_shape
 crates/rheon-core/src/dist_fit/gamma.rs:133:19: replace / with % in solve_shape
@@ -100,10 +110,23 @@ crates/rheon-core/src/dist_fit/gamma.rs:137:35: replace && with || in solve_shap
 crates/rheon-core/src/dist_fit/gamma.rs:137:43: replace < with <= in solve_shape
 crates/rheon-core/src/dist_fit/gamma.rs:137:43: replace < with == in solve_shape
 crates/rheon-core/src/dist_fit/gamma.rs:137:43: replace < with > in solve_shape
+crates/rheon-core/src/dist_fit/gamma.rs:140:21: replace > with < in solve_shape
+crates/rheon-core/src/dist_fit/gamma.rs:140:21: replace > with == in solve_shape
+crates/rheon-core/src/dist_fit/gamma.rs:140:21: replace > with >= in solve_shape
+crates/rheon-core/src/dist_fit/gamma.rs:140:27: replace && with || in solve_shape
+crates/rheon-core/src/dist_fit/gamma.rs:140:35: replace > with < in solve_shape
+crates/rheon-core/src/dist_fit/gamma.rs:140:35: replace > with == in solve_shape
+crates/rheon-core/src/dist_fit/gamma.rs:140:35: replace > with >= in solve_shape
+crates/rheon-core/src/dist_fit/gamma.rs:140:41: replace * with + in solve_shape
+crates/rheon-core/src/dist_fit/gamma.rs:140:41: replace * with / in solve_shape
+crates/rheon-core/src/dist_fit/gamma.rs:141:33: replace * with + in solve_shape
+crates/rheon-core/src/dist_fit/gamma.rs:141:33: replace * with / in solve_shape
 crates/rheon-core/src/dist_fit/gamma.rs:143:21: replace * with + in solve_shape
 crates/rheon-core/src/dist_fit/gamma.rs:143:21: replace * with / in solve_shape
 crates/rheon-core/src/dist_fit/gamma.rs:143:29: replace + with * in solve_shape
 crates/rheon-core/src/dist_fit/gamma.rs:143:29: replace + with - in solve_shape
+crates/rheon-core/src/dist_fit/gamma.rs:146:15: replace * with + in solve_shape
+crates/rheon-core/src/dist_fit/gamma.rs:146:15: replace * with / in solve_shape
 crates/rheon-core/src/dist_fit/gamma.rs:148:24: replace - with + in solve_shape
 crates/rheon-core/src/dist_fit/gamma.rs:148:24: replace - with / in solve_shape
 crates/rheon-core/src/dist_fit/gamma.rs:150:24: replace * with / in solve_shape
@@ -231,3 +254,100 @@ crates/rheon-core/src/dist_fit/gamma.rs:355:21: replace + with * in gamma_positi
 crates/rheon-core/src/dist_fit/gamma.rs:355:21: replace + with - in gamma_positive_bin_gl
 crates/rheon-core/src/dist_fit/gamma.rs:358:23: replace && with || in gamma_positive_bin_gl
 crates/rheon-core/src/dist_fit/gamma.rs:358:44: replace && with || in gamma_positive_bin_gl
+crates/rheon-core/src/dist_fit/gamma.rs:370:9: replace GammaLattice::ln_a_bounds -> (f64, f64) with (-1.0, 1.0)
+crates/rheon-core/src/dist_fit/gamma.rs:370:9: replace GammaLattice::ln_a_bounds -> (f64, f64) with (0.0, 1.0)
+crates/rheon-core/src/dist_fit/gamma.rs:375:9: replace GammaLattice::cont_info -> Packed2 with Default::default()
+crates/rheon-core/src/dist_fit/gamma.rs:375:18: replace * with + in GammaLattice::cont_info
+crates/rheon-core/src/dist_fit/gamma.rs:375:18: replace * with / in GammaLattice::cont_info
+crates/rheon-core/src/dist_fit/gamma.rs:375:22: replace * with + in GammaLattice::cont_info
+crates/rheon-core/src/dist_fit/gamma.rs:375:22: replace * with / in GammaLattice::cont_info
+crates/rheon-core/src/dist_fit/gamma.rs:389:20: replace > with >= in <impl Family2 for GammaLattice>::eval
+crates/rheon-core/src/dist_fit/gamma.rs:389:26: replace && with || in <impl Family2 for GammaLattice>::eval
+crates/rheon-core/src/dist_fit/gamma.rs:389:47: replace && with || in <impl Family2 for GammaLattice>::eval
+crates/rheon-core/src/dist_fit/gamma.rs:389:52: replace > with >= in <impl Family2 for GammaLattice>::eval
+crates/rheon-core/src/dist_fit/gamma.rs:389:58: replace && with || in <impl Family2 for GammaLattice>::eval
+crates/rheon-core/src/dist_fit/gamma.rs:395:17: replace > with >= in <impl Family2 for GammaLattice>::eval
+crates/rheon-core/src/dist_fit/gamma.rs:395:22: replace && with || in <impl Family2 for GammaLattice>::eval
+crates/rheon-core/src/dist_fit/gamma.rs:395:28: replace > with >= in <impl Family2 for GammaLattice>::eval
+crates/rheon-core/src/dist_fit/gamma.rs:403:31: replace + with * in <impl Family2 for GammaLattice>::eval
+crates/rheon-core/src/dist_fit/gamma.rs:407:32: replace >= with < in <impl Family2 for GammaLattice>::eval
+crates/rheon-core/src/dist_fit/gamma.rs:411:40: replace && with || in <impl Family2 for GammaLattice>::eval
+crates/rheon-core/src/dist_fit/gamma.rs:411:61: replace && with || in <impl Family2 for GammaLattice>::eval
+crates/rheon-core/src/dist_fit/gamma.rs:415:16: delete ! in <impl Family2 for GammaLattice>::eval
+crates/rheon-core/src/dist_fit/gamma.rs:415:21: replace > with < in <impl Family2 for GammaLattice>::eval
+crates/rheon-core/src/dist_fit/gamma.rs:415:21: replace > with == in <impl Family2 for GammaLattice>::eval
+crates/rheon-core/src/dist_fit/gamma.rs:415:21: replace > with >= in <impl Family2 for GammaLattice>::eval
+crates/rheon-core/src/dist_fit/gamma.rs:415:27: replace && with || in <impl Family2 for GammaLattice>::eval
+crates/rheon-core/src/dist_fit/gamma.rs:419:25: delete - in <impl Family2 for GammaLattice>::eval
+crates/rheon-core/src/dist_fit/gamma.rs:419:38: replace * with + in <impl Family2 for GammaLattice>::eval
+crates/rheon-core/src/dist_fit/gamma.rs:419:38: replace * with / in <impl Family2 for GammaLattice>::eval
+crates/rheon-core/src/dist_fit/gamma.rs:419:54: replace - with + in <impl Family2 for GammaLattice>::eval
+crates/rheon-core/src/dist_fit/gamma.rs:419:54: replace - with / in <impl Family2 for GammaLattice>::eval
+crates/rheon-core/src/dist_fit/gamma.rs:419:59: replace - with + in <impl Family2 for GammaLattice>::eval
+crates/rheon-core/src/dist_fit/gamma.rs:419:59: replace - with / in <impl Family2 for GammaLattice>::eval
+crates/rheon-core/src/dist_fit/gamma.rs:419:73: replace - with + in <impl Family2 for GammaLattice>::eval
+crates/rheon-core/src/dist_fit/gamma.rs:419:73: replace - with / in <impl Family2 for GammaLattice>::eval
+crates/rheon-core/src/dist_fit/gamma.rs:423:29: replace * with + in <impl Family2 for GammaLattice>::eval
+crates/rheon-core/src/dist_fit/gamma.rs:423:29: replace * with / in <impl Family2 for GammaLattice>::eval
+crates/rheon-core/src/dist_fit/gamma.rs:423:34: replace * with + in <impl Family2 for GammaLattice>::eval
+crates/rheon-core/src/dist_fit/gamma.rs:423:34: replace * with / in <impl Family2 for GammaLattice>::eval
+crates/rheon-core/src/dist_fit/gamma.rs:423:42: replace + with * in <impl Family2 for GammaLattice>::eval
+crates/rheon-core/src/dist_fit/gamma.rs:423:42: replace + with - in <impl Family2 for GammaLattice>::eval
+crates/rheon-core/src/dist_fit/gamma.rs:423:47: replace * with + in <impl Family2 for GammaLattice>::eval
+crates/rheon-core/src/dist_fit/gamma.rs:423:47: replace * with / in <impl Family2 for GammaLattice>::eval
+crates/rheon-core/src/dist_fit/gamma.rs:423:57: replace / with % in <impl Family2 for GammaLattice>::eval
+crates/rheon-core/src/dist_fit/gamma.rs:423:57: replace / with * in <impl Family2 for GammaLattice>::eval
+crates/rheon-core/src/dist_fit/gamma.rs:423:63: replace + with * in <impl Family2 for GammaLattice>::eval
+crates/rheon-core/src/dist_fit/gamma.rs:423:63: replace + with - in <impl Family2 for GammaLattice>::eval
+crates/rheon-core/src/dist_fit/gamma.rs:424:36: replace && with || in <impl Family2 for GammaLattice>::eval
+crates/rheon-core/src/dist_fit/gamma.rs:424:57: replace && with || in <impl Family2 for GammaLattice>::eval
+crates/rheon-core/src/dist_fit/gamma.rs:436:25: replace && with || in <impl Family2 for GammaLattice>::eval
+crates/rheon-core/src/dist_fit/gamma.rs:436:46: replace && with || in <impl Family2 for GammaLattice>::eval
+crates/rheon-core/src/dist_fit/gamma.rs:443:20: replace > with >= in <impl Family2 for GammaLattice>::info
+crates/rheon-core/src/dist_fit/gamma.rs:443:26: replace && with || in <impl Family2 for GammaLattice>::info
+crates/rheon-core/src/dist_fit/gamma.rs:443:47: replace && with || in <impl Family2 for GammaLattice>::info
+crates/rheon-core/src/dist_fit/gamma.rs:443:52: replace > with >= in <impl Family2 for GammaLattice>::info
+crates/rheon-core/src/dist_fit/gamma.rs:443:58: replace && with || in <impl Family2 for GammaLattice>::info
+crates/rheon-core/src/dist_fit/gamma.rs:447:34: replace * with + in <impl Family2 for GammaLattice>::info
+crates/rheon-core/src/dist_fit/gamma.rs:447:34: replace * with / in <impl Family2 for GammaLattice>::info
+crates/rheon-core/src/dist_fit/gamma.rs:448:24: replace * with + in <impl Family2 for GammaLattice>::info
+crates/rheon-core/src/dist_fit/gamma.rs:448:24: replace * with / in <impl Family2 for GammaLattice>::info
+crates/rheon-core/src/dist_fit/gamma.rs:449:32: replace >= with < in <impl Family2 for GammaLattice>::info
+crates/rheon-core/src/dist_fit/gamma.rs:456:26: replace - with + in <impl Family2 for GammaLattice>::info
+crates/rheon-core/src/dist_fit/gamma.rs:456:26: replace - with / in <impl Family2 for GammaLattice>::info
+crates/rheon-core/src/dist_fit/gamma.rs:458:27: replace - with + in <impl Family2 for GammaLattice>::info
+crates/rheon-core/src/dist_fit/gamma.rs:458:27: replace - with / in <impl Family2 for GammaLattice>::info
+crates/rheon-core/src/dist_fit/gamma.rs:459:22: replace <= with > in <impl Family2 for GammaLattice>::info
+crates/rheon-core/src/dist_fit/gamma.rs:459:29: replace || with && in <impl Family2 for GammaLattice>::info
+crates/rheon-core/src/dist_fit/gamma.rs:463:25: replace - with + in <impl Family2 for GammaLattice>::info
+crates/rheon-core/src/dist_fit/gamma.rs:463:25: replace - with / in <impl Family2 for GammaLattice>::info
+crates/rheon-core/src/dist_fit/gamma.rs:463:32: replace * with + in <impl Family2 for GammaLattice>::info
+crates/rheon-core/src/dist_fit/gamma.rs:463:32: replace * with / in <impl Family2 for GammaLattice>::info
+crates/rheon-core/src/dist_fit/gamma.rs:463:48: replace - with + in <impl Family2 for GammaLattice>::info
+crates/rheon-core/src/dist_fit/gamma.rs:463:48: replace - with / in <impl Family2 for GammaLattice>::info
+crates/rheon-core/src/dist_fit/gamma.rs:475:9: replace <impl Family2 for GammaLattice>::initial_guess -> Option<Theta2> with Some(Default::default())
+crates/rheon-core/src/dist_fit/gamma.rs:478:34: replace * with + in <impl Family2 for GammaLattice>::initial_guess
+crates/rheon-core/src/dist_fit/gamma.rs:478:34: replace * with / in <impl Family2 for GammaLattice>::initial_guess
+crates/rheon-core/src/dist_fit/gamma.rs:478:42: replace - with + in <impl Family2 for GammaLattice>::initial_guess
+crates/rheon-core/src/dist_fit/gamma.rs:482:27: replace - with + in <impl Family2 for GammaLattice>::initial_guess
+crates/rheon-core/src/dist_fit/gamma.rs:482:27: replace - with / in <impl Family2 for GammaLattice>::initial_guess
+crates/rheon-core/src/dist_fit/gamma.rs:482:49: replace - with + in <impl Family2 for GammaLattice>::initial_guess
+crates/rheon-core/src/dist_fit/gamma.rs:482:49: replace - with / in <impl Family2 for GammaLattice>::initial_guess
+crates/rheon-core/src/dist_fit/gamma.rs:483:33: replace * with + in <impl Family2 for GammaLattice>::initial_guess
+crates/rheon-core/src/dist_fit/gamma.rs:483:33: replace * with / in <impl Family2 for GammaLattice>::initial_guess
+crates/rheon-core/src/dist_fit/gamma.rs:483:37: replace * with + in <impl Family2 for GammaLattice>::initial_guess
+crates/rheon-core/src/dist_fit/gamma.rs:483:37: replace * with / in <impl Family2 for GammaLattice>::initial_guess
+crates/rheon-core/src/dist_fit/gamma.rs:485:20: replace > with >= in <impl Family2 for GammaLattice>::initial_guess
+crates/rheon-core/src/dist_fit/gamma.rs:485:26: replace && with || in <impl Family2 for GammaLattice>::initial_guess
+crates/rheon-core/src/dist_fit/gamma.rs:485:36: replace > with >= in <impl Family2 for GammaLattice>::initial_guess
+crates/rheon-core/src/dist_fit/gamma.rs:488:28: replace - with + in <impl Family2 for GammaLattice>::initial_guess
+crates/rheon-core/src/dist_fit/gamma.rs:488:28: replace - with / in <impl Family2 for GammaLattice>::initial_guess
+crates/rheon-core/src/dist_fit/gamma.rs:488:37: replace * with + in <impl Family2 for GammaLattice>::initial_guess
+crates/rheon-core/src/dist_fit/gamma.rs:488:37: replace * with / in <impl Family2 for GammaLattice>::initial_guess
+crates/rheon-core/src/dist_fit/gamma.rs:488:46: replace / with % in <impl Family2 for GammaLattice>::initial_guess
+crates/rheon-core/src/dist_fit/gamma.rs:488:46: replace / with * in <impl Family2 for GammaLattice>::initial_guess
+crates/rheon-core/src/dist_fit/gamma.rs:488:62: replace * with + in <impl Family2 for GammaLattice>::initial_guess
+crates/rheon-core/src/dist_fit/gamma.rs:488:62: replace * with / in <impl Family2 for GammaLattice>::initial_guess
+crates/rheon-core/src/dist_fit/gamma.rs:489:26: replace * with + in <impl Family2 for GammaLattice>::initial_guess
+crates/rheon-core/src/dist_fit/gamma.rs:489:35: replace / with % in <impl Family2 for GammaLattice>::initial_guess
+crates/rheon-core/src/dist_fit/gamma.rs:489:35: replace / with * in <impl Family2 for GammaLattice>::initial_guess

@@ -5645,3 +5645,76 @@ function = "gamma_positive_bin_gl"
 mutation = "replace && with ||"
 line_has = "(ln_p.is_finite() && g_lns.is_finite() && g_lna.is_finite()).then_some((ln_p, g_lns, g_lna))"
 why = """for a in [A_MIN, A_MAX], the only shapes the callers pass, the three are finite together: with ln_p finite the two means are finite and g_lna is a times one of at most a few thousand"""
+
+# dist_fit's gamma on a lattice (batch X).
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "<impl Family2 for GammaLattice>::eval"
+mutation = "replace > with >="
+line_has = "if !(scale > 0.0 && scale.is_finite() && a > 0.0 && a.is_finite()) {"
+why = """a scale or shape of 0, inf or NaN that is let through gives an empty or NaN bin in z, which the series and the quadrature refuse: None either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "<impl Family2 for GammaLattice>::eval"
+mutation = "replace && with ||"
+line_has = "if !(scale > 0.0 && scale.is_finite() && a > 0.0 && a.is_finite()) {"
+why = """a scale or shape of 0, inf or NaN that is let through gives an empty or NaN bin in z, which the series and the quadrature refuse: None either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "<impl Family2 for GammaLattice>::eval"
+mutation = "replace > with >="
+line_has = "if !(bx > ax && bx > 0.0) {"
+why = """ax is max(y - h/2 - floc, 0), so bx > ax gives bx > 0, and bx == ax (a y past the step's last bit, or a bin ending at floc) is a bin of no width that the quadrature and the series refuse: None either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "<impl Family2 for GammaLattice>::eval"
+mutation = "replace && with ||"
+line_has = "if !(bx > ax && bx > 0.0) {"
+why = """ax is max(y - h/2 - floc, 0), so bx > ax gives bx > 0, and bx == ax (a y past the step's last bit, or a bin ending at floc) is a bin of no width that the quadrature and the series refuse: None either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "<impl Family2 for GammaLattice>::eval"
+mutation = "replace && with ||"
+line_has = "return (ll.is_finite() && g_lns.is_finite() && g_lna.is_finite())"
+why = """ll, g_lns and g_lna are finite together: ll is the log of a probability above 0 (or the series' finite ln p), g_lns is -exp of a finite log, and g_lna a finite mean of finite moments"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "<impl Family2 for GammaLattice>::eval"
+mutation = "replace && with ||"
+line_has = "(ll.is_finite() && g_lns.is_finite() && g_lna.is_finite()).then_some((ll, [g_lns, g_lna]))"
+why = """ll, g_lns and g_lna are finite together: ll is the log of a probability above 0 (or the series' finite ln p), g_lns is -exp of a finite log, and g_lna a finite mean of finite moments"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "<impl Family2 for GammaLattice>::eval"
+mutation = "replace > with >="
+line_has = "if !(fb > 0.0 && fb.is_finite()) {"
+why = """here zb > a + 1, so fb = P(a, zb) is over 1/2: above 0 and finite either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "<impl Family2 for GammaLattice>::eval"
+mutation = "replace && with ||"
+line_has = "if !(fb > 0.0 && fb.is_finite()) {"
+why = """here zb > a + 1, so fb = P(a, zb) is over 1/2: above 0 and finite either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "<impl Family2 for GammaLattice>::info"
+mutation = "replace || with &&"
+line_has = "if d <= 0.0 || d.is_nan() {"
+why = """d is never NaN here, and a d at or below floc that is scored gives ln of 0 or less, -inf or NaN, which the caller drops as it drops None"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "<impl Family2 for GammaLattice>::initial_guess"
+mutation = "replace > with >="
+line_has = "if !(var_x > 0.0 && mean_x > 0.0) {"
+columns = [36]
+why = """x is at least 0 and the weights above 0, so a variance above 0 gives a mean above 0"""
