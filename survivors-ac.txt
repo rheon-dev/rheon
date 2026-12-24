@@ -42,46 +42,6 @@ crates/rheon-core/src/isotonic.rs:887:22: replace + with - in lower_bound
 crates/rheon-core/src/isotonic.rs:887:22: replace + with * in lower_bound
 crates/rheon-core/src/isotonic.rs:902:22: replace + with - in upper_bound
 crates/rheon-core/src/isotonic.rs:902:22: replace + with * in upper_bound
-crates/rheon-core/src/isotonic.rs:1016:20: replace += with -= in <impl OnlineModel for Isotonic>::step_row_into
-crates/rheon-core/src/isotonic.rs:1016:20: replace += with *= in <impl OnlineModel for Isotonic>::step_row_into
-crates/rheon-core/src/isotonic.rs:1028:55: replace * with + in <impl OnlineModel for Isotonic>::step_row_into
-crates/rheon-core/src/isotonic.rs:1028:55: replace * with / in <impl OnlineModel for Isotonic>::step_row_into
-crates/rheon-core/src/isotonic.rs:1059:9: replace <impl OnlineModel for Isotonic>::predict_with_floor -> Step with Default::default()
-crates/rheon-core/src/isotonic.rs:1067:9: replace <impl OnlineModel for Isotonic>::stamp_next with ()
-crates/rheon-core/src/isotonic.rs:1073:9: replace <impl OnlineModel for Isotonic>::take_state_warning -> Option<(u64, u64)> with None
-crates/rheon-core/src/isotonic.rs:1073:9: replace <impl OnlineModel for Isotonic>::take_state_warning -> Option<(u64, u64)> with Some((0, 0))
-crates/rheon-core/src/isotonic.rs:1073:9: replace <impl OnlineModel for Isotonic>::take_state_warning -> Option<(u64, u64)> with Some((0, 1))
-crates/rheon-core/src/isotonic.rs:1073:9: replace <impl OnlineModel for Isotonic>::take_state_warning -> Option<(u64, u64)> with Some((1, 0))
-crates/rheon-core/src/isotonic.rs:1073:9: replace <impl OnlineModel for Isotonic>::take_state_warning -> Option<(u64, u64)> with Some((1, 1))
-crates/rheon-core/src/isotonic.rs:1077:9: replace <impl OnlineModel for Isotonic>::state_over_cap -> Option<(u64, u64)> with None
-crates/rheon-core/src/isotonic.rs:1077:9: replace <impl OnlineModel for Isotonic>::state_over_cap -> Option<(u64, u64)> with Some((0, 0))
-crates/rheon-core/src/isotonic.rs:1077:9: replace <impl OnlineModel for Isotonic>::state_over_cap -> Option<(u64, u64)> with Some((0, 1))
-crates/rheon-core/src/isotonic.rs:1077:9: replace <impl OnlineModel for Isotonic>::state_over_cap -> Option<(u64, u64)> with Some((1, 0))
-crates/rheon-core/src/isotonic.rs:1077:9: replace <impl OnlineModel for Isotonic>::state_over_cap -> Option<(u64, u64)> with Some((1, 1))
-crates/rheon-core/src/isotonic.rs:1081:9: replace <impl OnlineModel for Isotonic>::state_warned -> bool with true
-crates/rheon-core/src/isotonic.rs:1081:9: replace <impl OnlineModel for Isotonic>::state_warned -> bool with false
-crates/rheon-core/src/isotonic.rs:1085:9: replace <impl OnlineModel for Isotonic>::mark_state_warned with ()
-crates/rheon-core/src/isotonic.rs:1089:9: replace <impl OnlineModel for Isotonic>::set_state_cap with ()
-crates/rheon-core/src/isotonic.rs:1093:9: replace <impl OnlineModel for Isotonic>::held_state -> Option<(u64, u64)> with None
-crates/rheon-core/src/isotonic.rs:1093:9: replace <impl OnlineModel for Isotonic>::held_state -> Option<(u64, u64)> with Some((0, 0))
-crates/rheon-core/src/isotonic.rs:1093:9: replace <impl OnlineModel for Isotonic>::held_state -> Option<(u64, u64)> with Some((0, 1))
-crates/rheon-core/src/isotonic.rs:1093:9: replace <impl OnlineModel for Isotonic>::held_state -> Option<(u64, u64)> with Some((1, 0))
-crates/rheon-core/src/isotonic.rs:1093:9: replace <impl OnlineModel for Isotonic>::held_state -> Option<(u64, u64)> with Some((1, 1))
-crates/rheon-core/src/isotonic.rs:1101:9: replace <impl OnlineModel for Isotonic>::state_row_bytes -> Option<u64> with None
-crates/rheon-core/src/isotonic.rs:1101:9: replace <impl OnlineModel for Isotonic>::state_row_bytes -> Option<u64> with Some(0)
-crates/rheon-core/src/isotonic.rs:1101:9: replace <impl OnlineModel for Isotonic>::state_row_bytes -> Option<u64> with Some(1)
-crates/rheon-core/src/isotonic.rs:1103:47: replace * with + in <impl OnlineModel for Isotonic>::state_row_bytes
-crates/rheon-core/src/isotonic.rs:1103:47: replace * with / in <impl OnlineModel for Isotonic>::state_row_bytes
-crates/rheon-core/src/isotonic.rs:1108:9: replace <impl OnlineModel for Isotonic>::state_clock_span -> Option<crate::ClockSpanBound> with None
-crates/rheon-core/src/isotonic.rs:1108:9: replace <impl OnlineModel for Isotonic>::state_clock_span -> Option<crate::ClockSpanBound> with Some(Default::default())
-crates/rheon-core/src/isotonic.rs:1112:40: replace == with != in <impl OnlineModel for Isotonic>::state_clock_span
-crates/rheon-core/src/isotonic.rs:1127:9: replace <impl OnlineModel for Isotonic>::target_n_eff_into -> bool with true
-crates/rheon-core/src/isotonic.rs:1127:9: replace <impl OnlineModel for Isotonic>::target_n_eff_into -> bool with false
-crates/rheon-core/src/isotonic.rs:1134:9: replace <impl OnlineModel for Isotonic>::state -> State with Default::default()
-crates/rheon-core/src/isotonic.rs:1143:20: delete ! in <impl OnlineModel for Isotonic>::restore
-crates/rheon-core/src/isotonic.rs:1160:9: replace <impl OnlineModel for Isotonic>::n_targets -> usize with 0
-crates/rheon-core/src/isotonic.rs:1160:9: replace <impl OnlineModel for Isotonic>::n_targets -> usize with 1
-crates/rheon-core/src/isotonic.rs:1165:9: replace <impl OnlineModel for Isotonic>::n_features -> usize with 0
 crates/rheon-core/src/isotonic/blocks.rs:105:9: replace Rows<'_>::point -> (usize, f64, f64) with (0, 0.0, 1.0)
 crates/rheon-core/src/isotonic/blocks.rs:105:9: replace Rows<'_>::point -> (usize, f64, f64) with (1, 0.0, -1.0)
 crates/rheon-core/src/isotonic/blocks.rs:105:9: replace Rows<'_>::point -> (usize, f64, f64) with (1, 1.0, 0.0)

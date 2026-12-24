@@ -1914,3 +1914,41 @@ fn upper_bound(xs: &[f64], ys: &[f64], x: f64, y: f64) -> usize {
             lo = mid + 1;"""
 kind = "loop"
 why = """the binary search then stops narrowing past the rows below the new one, so a window's insert keeps the search turning and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic/blocks.rs"
+function = "Rows<'_>::point"
+mutation = "replace Rows<'_>::point -> (usize, f64, f64) with (0, 0.0, 1.0)"
+line_has = """
+fn point(&self, i: usize) -> (usize, f64, f64) {
+        if !self.windowed {"""
+kind = "loop"
+why = """`point` names the row after the point it sums; a row it does not move past keeps the walk over a block's points on that point, so it repeats for ever and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic/blocks.rs"
+function = "Rows<'_>::point"
+mutation = "replace Rows<'_>::point -> (usize, f64, f64) with (1, 0.0, -1.0)"
+line_has = """
+fn point(&self, i: usize) -> (usize, f64, f64) {
+        if !self.windowed {"""
+kind = "loop"
+why = """`point` names the row after the point it sums; a row it does not move past keeps the walk over a block's points on that point, so it repeats for ever and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic/blocks.rs"
+function = "Rows<'_>::point"
+mutation = "replace Rows<'_>::point -> (usize, f64, f64) with (1, 1.0, 0.0)"
+line_has = """
+fn point(&self, i: usize) -> (usize, f64, f64) {
+        if !self.windowed {"""
+kind = "loop"
+why = """`point` names the row after the point it sums; a row it does not move past keeps the walk over a block's points on that point, so it repeats for ever and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic/blocks.rs"
+function = "Rows<'_>::point"
+mutation = "replace + with *"
+line_has = "return (i + 1, self.w[i], self.v[i]);"
+kind = "loop"
+why = """`point` names the row after the point it sums; a row it does not move past keeps the walk over a block's points on that point, so it repeats for ever and the test hangs at the time limit"""
