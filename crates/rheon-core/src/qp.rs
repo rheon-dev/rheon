@@ -986,6 +986,8 @@ pub fn solve_qp(
     // it is reached.
     let mut fresh = false;
     let mut met = false;
+    // Whether a singular block is stepped though it reads as stationary.
+    let mut pressed = false;
     // The slope, relative to its terms, under which a direction the Hessian
     // does not curve is left where it is. A slope is spread over several
     // entries, and where one of them alone is past its own tolerance this is
@@ -1043,7 +1045,7 @@ pub fn solve_qp(
                 return failed(out, iters);
             };
             mu = mu_new;
-            if !direct_target && ray.is_none() {
+            if !direct_target && ray.is_none() && !pressed {
                 // A singular block's step is a difference from the point it
                 // starts at, so the point is asked first: on a nearly
                 // singular reduced Hessian the pseudoinverse step divides
@@ -1143,7 +1145,15 @@ pub fn solve_qp(
             }
         }
         if dropped == [None; 2] {
-            break;
+            if pressed || pinned {
+                break;
+            }
+            // A bound still asks for release, and each that could be has
+            // just blocked again. A nearly flat block can be stationary to
+            // the tolerance and its minimum far off: go there, and ask then.
+            pressed = true;
+            work.held.fill(false);
+            continue;
         }
         if fine {
             if dropped.iter().flatten().all(|&i| work.tried[i]) {
