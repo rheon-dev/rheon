@@ -105,57 +105,21 @@ crates/rheon-core/src/knn/rbf.rs:110:32: delete - in RbfKernel::phi
 crates/rheon-core/src/knn/rbf.rs:110:36: replace * with + in RbfKernel::phi
 crates/rheon-core/src/knn/rbf.rs:143:9: replace RbfCfg::epsilon -> f64 with 1.0
 crates/rheon-core/src/knn/rbf.rs:143:9: replace RbfCfg::epsilon -> f64 with -1.0
-crates/rheon-core/src/knn/rbf.rs:147:9: replace RbfCfg::degree -> i64 with 0
-crates/rheon-core/src/knn/rbf.rs:147:9: replace RbfCfg::degree -> i64 with 1
-crates/rheon-core/src/knn/rbf.rs:147:9: replace RbfCfg::degree -> i64 with -1
-crates/rheon-core/src/knn/rbf.rs:153:9: replace RbfCfg::n_monomials -> usize with 0
-crates/rheon-core/src/knn/rbf.rs:153:9: replace RbfCfg::n_monomials -> usize with 1
 crates/rheon-core/src/knn/rbf.rs:154:14: replace < with == in RbfCfg::n_monomials
-crates/rheon-core/src/knn/rbf.rs:154:14: replace < with > in RbfCfg::n_monomials
 crates/rheon-core/src/knn/rbf.rs:154:14: replace < with <= in RbfCfg::n_monomials
-crates/rheon-core/src/knn/rbf.rs:160:41: replace / with % in RbfCfg::n_monomials
-crates/rheon-core/src/knn/rbf.rs:160:41: replace / with * in RbfCfg::n_monomials
-crates/rheon-core/src/knn/rbf.rs:160:36: replace + with - in RbfCfg::n_monomials
-crates/rheon-core/src/knn/rbf.rs:160:36: replace + with * in RbfCfg::n_monomials
 crates/rheon-core/src/knn/rbf.rs:161:18: replace > with == in RbfCfg::n_monomials
-crates/rheon-core/src/knn/rbf.rs:161:18: replace > with < in RbfCfg::n_monomials
 crates/rheon-core/src/knn/rbf.rs:161:18: replace > with >= in RbfCfg::n_monomials
-crates/rheon-core/src/knn/rbf.rs:169:9: replace RbfCfg::validate -> Result<(), String> with Ok(())
-crates/rheon-core/src/knn/rbf.rs:171:21: replace match guard !self.kernel.scale_invariant() with true in RbfCfg::validate
-crates/rheon-core/src/knn/rbf.rs:171:21: replace match guard !self.kernel.scale_invariant() with false in RbfCfg::validate
-crates/rheon-core/src/knn/rbf.rs:179:24: replace match guard !(e.is_finite() && e > 0.0) with true in RbfCfg::validate
 crates/rheon-core/src/knn/rbf.rs:179:24: replace match guard !(e.is_finite() && e > 0.0) with false in RbfCfg::validate
-crates/rheon-core/src/knn/rbf.rs:171:21: delete ! in RbfCfg::validate
-crates/rheon-core/src/knn/rbf.rs:179:24: delete ! in RbfCfg::validate
 crates/rheon-core/src/knn/rbf.rs:179:40: replace && with || in RbfCfg::validate
-crates/rheon-core/src/knn/rbf.rs:179:45: replace > with == in RbfCfg::validate
-crates/rheon-core/src/knn/rbf.rs:179:45: replace > with < in RbfCfg::validate
 crates/rheon-core/src/knn/rbf.rs:179:45: replace > with >= in RbfCfg::validate
-crates/rheon-core/src/knn/rbf.rs:188:14: replace < with == in RbfCfg::validate
-crates/rheon-core/src/knn/rbf.rs:188:14: replace < with > in RbfCfg::validate
-crates/rheon-core/src/knn/rbf.rs:188:14: replace < with <= in RbfCfg::validate
-crates/rheon-core/src/knn/rbf.rs:188:26: delete - in RbfCfg::validate
 crates/rheon-core/src/knn/rbf.rs:189:33: replace < with == in RbfCfg::validate
 crates/rheon-core/src/knn/rbf.rs:189:33: replace < with > in RbfCfg::validate
 crates/rheon-core/src/knn/rbf.rs:189:33: replace < with <= in RbfCfg::validate
-crates/rheon-core/src/knn/rbf.rs:201:12: delete ! in RbfCfg::validate
 crates/rheon-core/src/knn/rbf.rs:201:41: replace && with || in RbfCfg::validate
-crates/rheon-core/src/knn/rbf.rs:201:59: replace >= with < in RbfCfg::validate
-crates/rheon-core/src/knn/rbf.rs:209:14: replace > with == in RbfCfg::validate
-crates/rheon-core/src/knn/rbf.rs:209:14: replace > with < in RbfCfg::validate
 crates/rheon-core/src/knn/rbf.rs:209:14: replace > with >= in RbfCfg::validate
 crates/rheon-core/src/knn/rbf.rs:218:18: replace > with == in RbfCfg::validate
-crates/rheon-core/src/knn/rbf.rs:218:18: replace > with < in RbfCfg::validate
 crates/rheon-core/src/knn/rbf.rs:218:18: replace > with >= in RbfCfg::validate
-crates/rheon-core/src/knn/rbf.rs:231:9: replace RbfCfg::powers with ()
 crates/rheon-core/src/knn/rbf.rs:234:30: delete - in RbfCfg::powers
-crates/rheon-core/src/knn/rbf.rs:240:34: replace + with - in RbfCfg::powers
-crates/rheon-core/src/knn/rbf.rs:240:34: replace + with * in RbfCfg::powers
-crates/rheon-core/src/knn/rbf.rs:242:36: replace += with -= in RbfCfg::powers
-crates/rheon-core/src/knn/rbf.rs:242:36: replace += with *= in RbfCfg::powers
-crates/rheon-core/src/knn/rbf.rs:242:31: replace + with - in RbfCfg::powers
-crates/rheon-core/src/knn/rbf.rs:242:31: replace + with * in RbfCfg::powers
-crates/rheon-core/src/knn/rbf.rs:245:69: replace < with == in RbfCfg::powers
 crates/rheon-core/src/knn/rbf.rs:245:69: replace < with > in RbfCfg::powers
 crates/rheon-core/src/knn/rbf.rs:245:69: replace < with <= in RbfCfg::powers
 crates/rheon-core/src/knn/rbf.rs:245:65: replace + with - in RbfCfg::powers

@@ -45,3 +45,113 @@ fn every_kernel_has_scipys_name_form_and_least_degree() {
         "{e}"
     );
 }
+
+fn rbf(kernel: RbfKernel) -> RbfCfg {
+    RbfCfg {
+        kernel,
+        epsilon: (!kernel.scale_invariant()).then_some(1.3),
+        ..RbfCfg::default()
+    }
+}
+
+#[test]
+fn epsilon_is_the_one_given_or_one() {
+    assert_eq!(rbf(RbfKernel::Cubic).epsilon(), 1.0);
+    let c = RbfCfg {
+        epsilon: Some(2.5),
+        ..rbf(RbfKernel::Gaussian)
+    };
+    assert_eq!(c.epsilon(), 2.5);
+}
+
+/// `C(d + p, p)` monomials of degree at most `d` in `p` variables, none for
+/// no polynomial, and the largest `usize` past it.
+#[test]
+fn the_monomial_count_is_the_binomial_coefficient() {
+    let at = |d: i64, p| {
+        RbfCfg {
+            degree: Some(d),
+            ..rbf(RbfKernel::Gaussian)
+        }
+        .n_monomials(p)
+    };
+    assert_eq!(at(-1, 3), 0);
+    assert_eq!(at(0, 3), 1);
+    assert_eq!(at(1, 3), 4);
+    assert_eq!(at(2, 3), 10);
+    assert_eq!(at(3, 4), 35);
+    assert_eq!(at(40, 40), usize::MAX);
+    assert_eq!(at(i64::MAX, 3), usize::MAX);
+}
+
+#[test]
+fn a_kernel_that_changes_with_epsilon_needs_one_above_zero() {
+    let with = |epsilon| {
+        RbfCfg {
+            epsilon,
+            ..rbf(RbfKernel::Gaussian)
+        }
+        .validate(1, 5, 1 << 20)
+    };
+    assert!(with(Some(1.0)).is_ok());
+    assert!(with(None).is_err());
+    for e in [0.0, -1.0, f64::INFINITY, f64::NAN] {
+        assert!(with(Some(e)).is_err(), "{e}");
+    }
+    let invariant = RbfCfg {
+        epsilon: Some(-1.0),
+        ..rbf(RbfKernel::Cubic)
+    };
+    assert!(invariant.validate(1, 5, 1 << 20).is_err());
+}
+
+/// The degree is at least what the kernel needs (-1 where it needs none).
+#[test]
+fn the_degree_must_reach_the_kernels_least() {
+    let ok = |kernel, degree| {
+        RbfCfg {
+            degree: Some(degree),
+            ..rbf(kernel)
+        }
+        .validate(1, 5, 1 << 20)
+        .is_ok()
+    };
+    assert!(ok(RbfKernel::Gaussian, -1));
+    assert!(!ok(RbfKernel::Gaussian, -2));
+    assert!(ok(RbfKernel::Gaussian, 2));
+    assert!(!ok(RbfKernel::Cubic, 0));
+    assert!(ok(RbfKernel::Cubic, 1));
+    assert!(ok(RbfKernel::Cubic, 2));
+    assert!(!ok(RbfKernel::Quintic, 1));
+    assert!(ok(RbfKernel::Quintic, 2));
+}
+
+#[test]
+fn smoothing_is_at_least_zero_and_finite() {
+    let with = |smoothing| {
+        RbfCfg {
+            smoothing,
+            ..rbf(RbfKernel::Cubic)
+        }
+        .validate(1, 5, 1 << 20)
+        .is_ok()
+    };
+    assert!(with(0.0) && with(2.0));
+    for bad in [-1.0, f64::INFINITY, f64::NAN] {
+        assert!(!with(bad), "{bad}");
+    }
+}
+
+/// As many monomials as neighbors identify the polynomial; the system of
+/// `k + m` unknowns takes `8 (k + m)²` bytes and may take exactly the cap.
+#[test]
+fn the_system_needs_a_neighbor_per_monomial_and_fits_the_cap() {
+    let c = rbf(RbfKernel::Cubic);
+    // Two features at degree 1: three monomials.
+    assert!(c.validate(2, 3, 1 << 20).is_ok());
+    assert!(c.validate(2, 2, 1 << 20).is_err());
+    let bytes = 8 * 8 * 8;
+    assert!(c.validate(2, 5, bytes).is_ok());
+    assert!(c.validate(2, 5, bytes - 1).is_err());
+    assert!(c.validate(2, 5, bytes + 1).is_ok());
+}
