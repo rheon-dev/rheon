@@ -451,3 +451,32 @@ crates/rheon-core/src/kalman/horizons.rs:271:46: replace / with % in Kalman::for
 crates/rheon-core/src/kalman/horizons.rs:271:46: replace / with * in Kalman::forecasts_into
 crates/rheon-core/src/kalman/horizons.rs:272:39: replace += with -= in Kalman::forecasts_into
 crates/rheon-core/src/kalman/horizons.rs:272:39: replace += with *= in Kalman::forecasts_into
+crates/rheon-core/src/kalman/innovation.rs:21:9: replace KalmanCfg::emits_innovation -> bool with true
+crates/rheon-core/src/kalman/innovation.rs:21:9: replace KalmanCfg::emits_innovation -> bool with false
+crates/rheon-core/src/kalman/innovation.rs:21:26: replace || with && in KalmanCfg::emits_innovation
+crates/rheon-core/src/kalman/innovation.rs:28:9: replace KalmanCfg::extra_width -> usize with 1
+crates/rheon-core/src/kalman/innovation.rs:28:24: replace * with + in KalmanCfg::extra_width
+crates/rheon-core/src/kalman/innovation.rs:52:9: replace && with || in initial_beta
+crates/rheon-core/src/kalman/innovation.rs:51:9: replace && with || in initial_beta
+crates/rheon-core/src/kalman/innovation.rs:50:9: replace && with || in initial_beta
+crates/rheon-core/src/kalman/innovation.rs:54:12: delete ! in initial_beta
+crates/rheon-core/src/kalman/innovation.rs:64:30: replace && with || in initial_beta
+crates/rheon-core/src/kalman/innovation.rs:64:33: delete ! in initial_beta
+crates/rheon-core/src/kalman/innovation.rs:88:43: replace && with || in gaussian_innovation
+crates/rheon-core/src/kalman/innovation.rs:88:22: replace && with || in gaussian_innovation
+crates/rheon-core/src/kalman/innovation.rs:88:16: replace > with >= in gaussian_innovation
+crates/rheon-core/src/kalman/innovation.rs:93:18: replace * with + in gaussian_innovation
+crates/rheon-core/src/kalman/innovation.rs:93:18: replace * with / in gaussian_innovation
+crates/rheon-core/src/kalman/innovation.rs:95:13: replace / with % in gaussian_innovation
+crates/rheon-core/src/kalman/innovation.rs:95:13: replace / with * in gaussian_innovation
+crates/rheon-core/src/kalman/innovation.rs:97:20: replace / with % in gaussian_innovation
+crates/rheon-core/src/kalman/innovation.rs:97:20: replace / with * in gaussian_innovation
+crates/rheon-core/src/kalman/innovation.rs:98:11: replace * with + in gaussian_innovation
+crates/rheon-core/src/kalman/innovation.rs:98:11: replace * with / in gaussian_innovation
+crates/rheon-core/src/kalman/innovation.rs:100:36: replace * with + in gaussian_innovation
+crates/rheon-core/src/kalman/innovation.rs:100:36: replace * with / in gaussian_innovation
+crates/rheon-core/src/kalman/innovation.rs:100:31: delete - in gaussian_innovation
+crates/rheon-core/src/kalman/innovation.rs:100:66: replace + with - in gaussian_innovation
+crates/rheon-core/src/kalman/innovation.rs:100:66: replace + with * in gaussian_innovation
+crates/rheon-core/src/kalman/innovation.rs:100:47: replace + with - in gaussian_innovation
+crates/rheon-core/src/kalman/innovation.rs:100:47: replace + with * in gaussian_innovation

@@ -720,3 +720,34 @@ crates/rheon-core/src/kalman/horizons.rs:247:51: replace * with + in Kalman::for
 crates/rheon-core/src/kalman/horizons.rs:247:51: replace * with / in Kalman::forecasts_into
 crates/rheon-core/src/kalman/horizons.rs:249:19: replace != with == in Kalman::forecasts_into
 crates/rheon-core/src/kalman/horizons.rs:249:29: delete ! in Kalman::forecasts_into
+crates/rheon-core/src/kalman/innovation.rs:28:9: replace KalmanCfg::extra_width -> usize with 0
+crates/rheon-core/src/kalman/innovation.rs:28:24: replace * with / in KalmanCfg::extra_width
+crates/rheon-core/src/kalman/innovation.rs:28:57: replace + with - in KalmanCfg::extra_width
+crates/rheon-core/src/kalman/innovation.rs:28:57: replace + with * in KalmanCfg::extra_width
+crates/rheon-core/src/kalman/innovation.rs:47:5: replace initial_beta -> Vec<Vec<f64>> with vec![]
+crates/rheon-core/src/kalman/innovation.rs:47:5: replace initial_beta -> Vec<Vec<f64>> with vec![vec![]]
+crates/rheon-core/src/kalman/innovation.rs:47:5: replace initial_beta -> Vec<Vec<f64>> with vec![vec![0.0]]
+crates/rheon-core/src/kalman/innovation.rs:47:5: replace initial_beta -> Vec<Vec<f64>> with vec![vec![1.0]]
+crates/rheon-core/src/kalman/innovation.rs:47:5: replace initial_beta -> Vec<Vec<f64>> with vec![vec![-1.0]]
+crates/rheon-core/src/kalman/innovation.rs:72:40: replace && with || in initial_beta
+crates/rheon-core/src/kalman/innovation.rs:72:8: delete ! in initial_beta
+crates/rheon-core/src/kalman/innovation.rs:88:5: replace gaussian_innovation -> (f64, f64) with (0.0, 0.0)
+crates/rheon-core/src/kalman/innovation.rs:88:5: replace gaussian_innovation -> (f64, f64) with (0.0, 1.0)
+crates/rheon-core/src/kalman/innovation.rs:88:5: replace gaussian_innovation -> (f64, f64) with (0.0, -1.0)
+crates/rheon-core/src/kalman/innovation.rs:88:5: replace gaussian_innovation -> (f64, f64) with (1.0, 0.0)
+crates/rheon-core/src/kalman/innovation.rs:88:5: replace gaussian_innovation -> (f64, f64) with (1.0, 1.0)
+crates/rheon-core/src/kalman/innovation.rs:88:5: replace gaussian_innovation -> (f64, f64) with (1.0, -1.0)
+crates/rheon-core/src/kalman/innovation.rs:88:5: replace gaussian_innovation -> (f64, f64) with (-1.0, 0.0)
+crates/rheon-core/src/kalman/innovation.rs:88:5: replace gaussian_innovation -> (f64, f64) with (-1.0, 1.0)
+crates/rheon-core/src/kalman/innovation.rs:88:5: replace gaussian_innovation -> (f64, f64) with (-1.0, -1.0)
+crates/rheon-core/src/kalman/innovation.rs:88:8: delete ! in gaussian_innovation
+crates/rheon-core/src/kalman/innovation.rs:88:16: replace > with == in gaussian_innovation
+crates/rheon-core/src/kalman/innovation.rs:88:16: replace > with < in gaussian_innovation
+crates/rheon-core/src/kalman/innovation.rs:92:43: replace / with % in gaussian_innovation
+crates/rheon-core/src/kalman/innovation.rs:92:43: replace / with * in gaussian_innovation
+crates/rheon-core/src/kalman/innovation.rs:109:5: replace init_extra -> Option<&mut[f64]> with None
+crates/rheon-core/src/kalman/innovation.rs:109:5: replace init_extra -> Option<&mut[f64]> with Some(Vec::leak(Vec::new()))
+crates/rheon-core/src/kalman/innovation.rs:109:5: replace init_extra -> Option<&mut[f64]> with Some(Vec::leak(vec![0.0]))
+crates/rheon-core/src/kalman/innovation.rs:109:5: replace init_extra -> Option<&mut[f64]> with Some(Vec::leak(vec![1.0]))
+crates/rheon-core/src/kalman/innovation.rs:109:5: replace init_extra -> Option<&mut[f64]> with Some(Vec::leak(vec![-1.0]))
+crates/rheon-core/src/kalman/innovation.rs:109:14: replace == with != in init_extra
