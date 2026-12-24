@@ -1542,3 +1542,17 @@ mutation = "replace && with ||"
 line_has = "if !(top.is_finite() && top > 0.0) {"
 kind = "input-bound"
 why = """differs only where `top` is infinite, which needs a deviation past the doubles: a value within 1e100 over the root of a variance of at least `MIN_POSITIVE` is at most 1.4e254"""
+
+# Survivors batch i: kalman.
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "<impl OnlineModel for Kalman>::row_gram_leverage_into"
+mutation = "replace + with -"
+line_has = "                                -(self.anchor_hi[i] + self.anchor_lo[i]) / s_a[i]"
+kind = "rounding"
+why = """`anchor_lo` is what rounding left of `anchor_hi`, at most half its last bit, \
+so the two signs give the same double but where `anchor_hi` is at a power of two \
+or the sum is a tie, and then 1 ulp apart; over 400 standardized streams of 80 \
+rows (features about 0, 8, 1024 and 1e9) 40 of 223,840 leverages and `G⁻¹ x` \
+values differ, by at most 7 ulps and 1.2e-15 of the value"""
