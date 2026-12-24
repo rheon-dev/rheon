@@ -527,16 +527,6 @@ the matrix (its co-moments and ridge are finite), and its own score is \
 `ln 0 − … = −∞`, as the class left out has"""
 
 [[equivalent]]
-file = "crates/rheon-core/src/conformal.rs"
-function = "Conformal::update_against"
-mutation = "replace > with >="
-line_has = "let rel = if self.w_mean > 0.0 {"
-why = """`w_mean` has just taken this row's weight `w > 0` into a mean of \
-positive weights (each step lands between the old mean and `w`), so it is \
-positive wherever the line runs; a weight of NaN or `∞` takes the same \
-branch under both"""
-
-[[equivalent]]
 file = "crates/rheon-core/src/special/normal.rs"
 function = "norm_ppf"
 mutation = "replace > with >="
@@ -3327,7 +3317,7 @@ above (task 885)"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/conformal.rs"
-function = "Conformal::update_against"
+function = "Conformal::score_and_step"
 mutation = "replace > with >="
 line_has = "if self.held_mean > 0.0 {"
 why = """at `n̄ = 0` the mutant divides `η` by `1 + rate·g·0/c = 1` exactly, \
@@ -4860,3 +4850,64 @@ line_has = """fn member_lower(&self, share: u64) -> Option<String> {
 why = """the default's own body is `let _ = share; None`: `let _ =` binds \
 nothing and only keeps the argument from being reported unused, so a body of \
 `None` returns the same value for every `share` and does the same"""
+
+# conformal.rs, survivors worked by hand (batch E).
+[[equivalent]]
+file = "crates/rheon-core/src/conformal.rs"
+function = "Conformal::update_against_hit_as"
+mutation = "replace > with >="
+line_has = "if self.held_mean > 0.0 {"
+why = """`score_and_step`'s guard on the step against a caller's hit, equivalent \
+for the same reason: at `n̄ = 0` the mutant divides `η` by \
+`1 + rate·g·0/c = 1` exactly"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/conformal.rs"
+function = "<impl Clone for HeldRow>::clone"
+mutation = "replace <impl Clone for HeldRow>::clone -> Self with Default::default()"
+line_has = "Self::default()"
+why = """the body is `Self::default()`, and `Default::default()` in a function \
+returning `Self` is the same call"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/conformal.rs"
+function = "ln_basic"
+mutation = "replace < with <="
+line_has = "let (x, k0) = if x < f64::MIN_POSITIVE {"
+why = """as `special::normal::ln_basic`'s: the two part only at `x = 2^-1022`, \
+which the mutant scales by `2^54` exactly and reads with `k0 = −54`, the \
+`k` and `f = 1` the original reads from `x` itself"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/conformal.rs"
+function = "ln_basic"
+mutation = "replace | with ^"
+line_has = "let mut f = f64::from_bits((bits & ((1u64 << 52) - 1)) | (1023u64 << 52));"
+why = """the left operand is the mantissa alone, bits 0..52, and the right the \
+exponent field alone: no bit is in both, where `|` and `^` agree"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/conformal.rs"
+function = "norm_ppf"
+mutation = "replace > with >="
+line_has = "if !(p > 0.0 && p < 1.0) {"
+why = """as `special::normal::norm_ppf`'s: the guard is redundant, every `p` it \
+refuses giving NaN through the formula too -- `ln` of zero or less is `−∞` \
+or NaN, and the tail at `∞` is `−∞/∞` -- so `p = ±0` let through returns \
+the NaN it returned"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/conformal.rs"
+function = "norm_ppf"
+mutation = "replace && with ||"
+line_has = "if !(p > 0.0 && p < 1.0) {"
+why = """as the `>` mutant: every `p` outside `(0, 1)` gives NaN through the \
+formula as it does through the guard"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/conformal.rs"
+function = "norm_ppf"
+mutation = "replace < with <="
+line_has = "if !(p > 0.0 && p < 1.0) {"
+why = """at `p = 1` the upper tail reads `ln(1 − p) = −∞` and returns \
+`−(−∞/∞)`, NaN, as the guard does"""

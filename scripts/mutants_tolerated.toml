@@ -1222,3 +1222,14 @@ mutation = "replace && with ||"
 line_has = "&& held + weight != weight"
 kind = "below-error"
 why = """the mutant gives a row beside which the history is lost (`held + weight == weight`) the decay share in place of `unit_old` (and reads it without the two guards on sums that are above 0 wherever the history is). Such a row also takes over the standardization, so its leverage times its weight is past `2^53` and the second-order term the share scales is skipped or is rounding: of 624 such rows 622 read the same bits, and the other two moved the coefficients by 2.4e-12 and 1e-14 relative, where one ulp on the row's own weight moves the first by 2.4e-12"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/conformal.rs"
+function = "ln_basic"
+mutation = "replace > with >="
+line_has = "if f > std::f64::consts::SQRT_2 {"
+kind = "rounding"
+why = """`conformal::ln_basic` is `special::normal::ln_basic`'s code, and so is \
+this entry: the two part only where the mantissa read is exactly the double \
+nearest `√2`, where the two series agree to 3 ulps of `ln x`, inside the 4 \
+that `ln_basic_is_the_logarithm` allows"""
