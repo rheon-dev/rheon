@@ -975,34 +975,37 @@ fn evidence_coefficient_variances_are_the_posteriors() {
     }
 }
 
-/// A target whose weight has decayed past the normal doubles counts as no
-/// rows (Kish's size 0): under `evidence` its coefficients have no variance.
+/// A target whose weight is past the normal doubles counts as no rows (Kish's
+/// size 0), so under `evidence` its coefficients have no variance. A decay
+/// takes the sum of squared weights out of the doubles first, so the state
+/// is one saved with such a weight.
 #[test]
 fn a_target_of_no_rows_has_no_evidence_variance() {
     let mut c = cfg(1);
     c.prior_weight = None;
-    c.decay = Decay::Halflife(1.0);
     c.ridge = vec![0.0];
     c.evidence = Some(evidence::EvidenceCfg::default());
-    c.solve_every = 1e18;
-    c.max_rows_between_solves = 5;
+    c.target_gaps = TargetGaps::Pairwise;
     let mut m = EwRidge::new(c).unwrap();
     let mut s = 5;
     for _ in 0..10 {
         let x = [lcg(&mut s), lcg(&mut s)];
         m.step(&x, &[Some(x[0] - x[1] + lcg(&mut s))], 0.0, 1.0);
     }
-    assert!(m.coef_variance().is_some_and(|v| match v {
-        crate::CoefVariance::Absolute(v) => v[0].iter().all(|v| v.is_finite()),
-        crate::CoefVariance::PerNoise(_) => false,
-    }));
-    m.step(&[0.0, 0.0], &[None], 1040.0, 1.0);
-    let w = m.acc.wj[0];
-    assert!(w > 0.0 && w < f64::MIN_POSITIVE, "{w:e}");
-    let Some(crate::CoefVariance::Absolute(v)) = m.coef_variance() else {
-        panic!("no variance read");
+    let variances = |m: &EwRidge| match m.coef_variance() {
+        Some(crate::CoefVariance::Absolute(v)) => v[0].clone(),
+        other => panic!("{other:?}"),
     };
-    assert!(v[0].iter().all(|v| v.is_nan()), "{:?}", v[0]);
+    assert!(variances(&m).iter().all(|v| v.is_finite()));
+    let mut st = m.state();
+    let ModelState::EwRidge(inner) = &mut st.model else {
+        unreachable!()
+    };
+    inner.acc.wj[0] = 1e-320;
+    let m = EwRidge::restore(&st).unwrap();
+    assert_eq!(m.error_sizes().0, [Some(0.0)]);
+    let v = variances(&m);
+    assert!(v.iter().all(|v| v.is_nan()), "{v:?}");
 }
 
 /// `support_coef_into` writes `support_coef`'s slots end to end and says it
@@ -1021,6 +1024,11 @@ fn support_coef_into_writes_every_slot_end_to_end() {
         m.step(&x, &[Some(x[0]), Some(x[1]), Some(x[0] + x[1])], 1.0, 1.0);
     }
     assert!(m.support_coef_into(&mut out));
+    // A fresh list is sized for the slots before they are written, so it is
+    // not grown on the way.
+    let mut fresh = Vec::new();
+    assert!(m.support_coef_into(&mut fresh));
+    assert_eq!(fresh.capacity(), fresh.len());
     let slots = m.support_coef().unwrap();
     assert_eq!(slots.len(), 6);
     let want: Vec<u64> = slots.iter().flatten().map(|v| v.to_bits()).collect();
@@ -1087,4 +1095,271 @@ fn a_saved_state_with_mean_weights_that_do_not_fit_is_refused() {
             other => panic!("{bad:?}: {other:?}"),
         }
     }
+}
+
+/// Under `target_gaps = "pairwise"` a target's error inflation is read at
+/// its own rows' Kish size, `sqrt(1 + edf / n_j)`: of two targets on one
+/// Gram, the one present on half the rows has twice the other's excess.
+#[test]
+fn a_pairwise_targets_inflation_is_read_at_its_own_rows() {
+    let mut c = cfg(2);
+    c.prior_weight = None;
+    c.target_gaps = TargetGaps::Pairwise;
+    let mut m = EwRidge::new(c).unwrap();
+    let mut s = 17;
+    for i in 0..40 {
+        let x = [lcg(&mut s), lcg(&mut s)];
+        let second = (i % 2 == 0).then_some(x[1]);
+        m.step(&x, &[Some(x[0]), second], 1.0, 1.0);
+    }
+    let mut out = Vec::new();
+    assert!(m.error_inflation_into(&mut out));
+    let (all, half) = (out[0] * out[0] - 1.0, out[1] * out[1] - 1.0);
+    assert!(all > 0.0 && (half / all - 2.0).abs() < 1e-12, "{out:?}");
+}
+
+/// A dynamic prior under a relative ridge, through the origin: with `G` and
+/// `b` the rows' sums, `(G + ridge diag(G) + tau I) beta = b + tau beta_p +
+/// ridge diag(G) beta_0`. Beside an intercept (not penalised by the ridge,
+/// penalised by the prior), bounds that do not bind leave the same fit.
+#[test]
+fn a_relative_ridge_and_a_dynamic_prior_solve_the_documented_system() {
+    let (ridge, tau) = (0.5, 5.0);
+    let mut s = 41;
+    let rows: Vec<([f64; 2], f64)> = (0..25)
+        .map(|_| {
+            let x = [4.0 * lcg(&mut s) - 1.0, 9.0 * lcg(&mut s)];
+            (x, 2.0 + x[0] - 0.5 * x[1] + lcg(&mut s))
+        })
+        .collect();
+    let run = |c: EwRidgeCfg, prior: Vec<f64>| {
+        let mut m = EwRidge::new(c).unwrap();
+        m.set_ridge_relative(true).unwrap();
+        m.set_dynamic_prior(Some(vec![prior])).unwrap();
+        for (x, y) in &rows {
+            m.step(x, &[Some(*y)], 1.0, 1.0);
+        }
+        m.coefficients().unwrap()[0].clone()
+    };
+    let close = |got: &[f64], want: &[f64]| {
+        assert!(
+            got.len() == want.len() && got.iter().zip(want).all(|(g, w)| (g - w).abs() < 1e-9),
+            "{got:?} {want:?}"
+        );
+    };
+
+    // Through the origin, with a fixed prior beside the dynamic one.
+    let (c0, bp) = ([0.3, -0.4], [1.5, 0.25]);
+    let mut c = cfg(1);
+    c.fit_intercept = false;
+    c.ridge = vec![ridge];
+    c.coef_prior = Some(vec![c0.to_vec()]);
+    let mut g = vec![0.0; 4];
+    let mut b = vec![0.0; 2];
+    for (x, y) in &rows {
+        for i in 0..2 {
+            b[i] += x[i] * y;
+            for k in 0..2 {
+                g[i * 2 + k] += x[i] * x[k];
+            }
+        }
+    }
+    for i in 0..2 {
+        let pen = ridge * g[i * 2 + i];
+        b[i] += pen * c0[i] + tau * bp[i];
+        g[i * 2 + i] += pen + tau;
+    }
+    close(&run(c, bp.to_vec()), &crate::oracle::solve(&g, &b));
+
+    // Beside an intercept, bounded far off the fit.
+    let bp = [0.7, 1.5, 0.25];
+    let mut c = cfg(1);
+    c.ridge = vec![ridge];
+    c.constraint = Some(Constraint {
+        lo: vec![-1e9; 2],
+        hi: vec![1e9; 2],
+        sum: None,
+    });
+    let mut g = vec![0.0; 9];
+    let mut b = vec![0.0; 3];
+    let mean: [f64; 2] =
+        std::array::from_fn(|i| rows.iter().map(|r| r.0[i]).sum::<f64>() / rows.len() as f64);
+    for (x, y) in &rows {
+        let z = [1.0, x[0], x[1]];
+        for i in 0..3 {
+            b[i] += z[i] * y;
+            for k in 0..3 {
+                g[i * 3 + k] += z[i] * z[k];
+            }
+        }
+        for i in 0..2 {
+            g[(i + 1) * 3 + i + 1] += ridge * (x[i] - mean[i]) * (x[i] - mean[i]);
+        }
+    }
+    for i in 0..3 {
+        g[i * 3 + i] += tau;
+        b[i] += tau * bp[i];
+    }
+    close(&run(c, bp.to_vec()), &crate::oracle::solve(&g, &b));
+}
+
+/// A target's Kish size on the accumulator is that of the rows it has
+/// learned: `(sum w)^2 / sum w^2`.
+#[test]
+fn a_targets_kish_size_is_its_own_rows() {
+    let mut m = EwRidge::new(cfg(2)).unwrap();
+    for (i, w) in [1.0, 3.0, 2.0].into_iter().enumerate() {
+        let x = [i as f64, 1.0 - i as f64];
+        m.step(&x, &[Some(1.0), (i == 1).then_some(2.0)], 1.0, w);
+    }
+    let size = m.target_kish_acc(0).unwrap();
+    assert!((size - 36.0 / 14.0).abs() < 1e-12, "{size}");
+    assert_eq!(m.target_kish_acc(1), Some(1.0));
+}
+
+/// The floor of a row a coefficient is met by a size within rounding of it
+/// (three rows of weight 0.01 read `2.9999999999999996`), and not by one
+/// short of it by more.
+#[test]
+fn a_size_a_rounding_short_of_a_row_a_coefficient_meets_the_floor() {
+    let mut c = cfg(1);
+    c.prior_weight = None;
+    let m = EwRidge::new(c).unwrap();
+    // Two features and an intercept.
+    assert!(m.kish_floor_met(Some(3.0)));
+    assert!(m.kish_floor_met(Some(2.999_999_999_999_999_6)));
+    assert!(!m.kish_floor_met(Some(2.999)));
+    assert!(!m.kish_floor_met(None));
+}
+
+/// A due solve is passed below `(1 - s)(1 - 2^-16)` of the floor (`s` the
+/// share), and run at it: here the floor is the two coefficients, the share
+/// a half.
+#[test]
+fn a_due_solve_at_the_margin_under_the_floor_is_run() {
+    use super::unread::{SOLVED, UNREAD};
+    let margin = 1.0 - 2f64.powi(-16);
+    for (w, run) in [(margin, true), (margin * (1.0 - 1e-12), false)] {
+        let mut c = cfg(1);
+        c.n_features = 1;
+        c.prior_weight = None;
+        c.min_weight = 8.0;
+        c.solve_share = Some(0.5);
+        c.solve_every = 1.0;
+        c.max_rows_between_solves = u32::MAX;
+        let mut m = EwRidge::new(c).unwrap();
+        let (solved, unread) = (SOLVED.with(|c| c.get()), UNREAD.with(|c| c.get()));
+        m.step(&[1.0], &[Some(2.0)], 1.0, w);
+        assert_eq!(
+            (
+                SOLVED.with(|c| c.get()) - solved,
+                UNREAD.with(|c| c.get()) - unread
+            ),
+            if run { (1, 0) } else { (0, 1) },
+            "weight {w}"
+        );
+    }
+}
+
+/// A window's mean weight of a target is read from the rows inside it;
+/// where the sums at its edge cancel to no positive count and mean, it is
+/// the mean over every row so far.
+#[test]
+fn a_window_whose_sums_cancel_reads_the_mean_over_every_row() {
+    let mut c = cfg(1);
+    c.window = Some(3.0);
+    let mut m = EwRidge::new(c).unwrap();
+    m.set_dynamic_prior(Some(vec![vec![0.2, 0.6, -0.1]]))
+        .unwrap();
+    for i in 0..8 {
+        m.stamp_next(Stamp::from(i as f64));
+        m.step(&[i as f64, 1.0], &[Some(i as f64)], 1.0, 5.0);
+        m.settle(Stamp::from(i as f64 + 0.5));
+    }
+    let edge = |m: &EwRidge| {
+        let win = m.win.as_ref().unwrap();
+        let (f, old) = win.snaps.cut(win.clock, m.cfg.decay, 0).unwrap();
+        (
+            f,
+            old.acc.weight_of(0),
+            crate::own_size::of(&old.own_size, 0),
+        )
+    };
+    let (f, w_old, m_old) = edge(&m);
+    assert_eq!((f, m_old), (1.0, 5.0));
+    // The weight and the rows' mean weight set so the window's sum and count
+    // are what rounding can leave: of (W_R, count), only both above 0 is a
+    // mean.
+    for (w, live, want) in [
+        // Rows inside: (10 / 2 - 1) rows' 5 units of weight.
+        (
+            w_old + 5.0,
+            2.0,
+            5.0 / ((w_old + 5.0) / 2.0 - w_old / m_old),
+        ),
+        // A negative count and a negative sum, whose ratio is positive.
+        (w_old * 0.5, 2.0 * m_old, 2.0 * m_old),
+        // No sum left over a positive count.
+        (w_old, 0.5 * m_old, 0.5 * m_old),
+    ] {
+        m.acc.wj[0] = w;
+        m.own_size = Some(Box::new(vec![live]));
+        let got = m.prior_unit(0);
+        assert!(
+            (got - want).abs() < 1e-12 * want,
+            "{w} {live}: {got} {want}"
+        );
+    }
+}
+
+/// `predict_at` reads the fit at the stamp it is handed; `emptied` says
+/// whether the last read found the window with no row.
+#[test]
+fn a_read_at_a_stamp_predicts_and_says_when_the_window_is_empty() {
+    let mut c = cfg(1);
+    c.prior_weight = None;
+    c.window = Some(4.0);
+    let mut m = EwRidge::new(c).unwrap();
+    for i in 0..10 {
+        m.stamp_next(Stamp::from(i as f64));
+        m.step(&[i as f64, 1.0], &[Some(1.0 + i as f64)], 1.0, 1.0);
+    }
+    m.settle(Stamp::from(10.0));
+    assert!(!m.emptied());
+    // A read at 12 is the read of the model settled there, where two rows
+    // more have left the window.
+    let (x, now) = ([2.0, 1.0], Stamp::from(12.0));
+    let mut settled = m.clone();
+    settled.settle(now);
+    let (mut got, mut want) = (Step::default(), Step::default());
+    m.predict_at(&x, 1.0, now, &mut got);
+    settled.predict_into(&x, 1.0, &mut want);
+    assert!(got.pred[0].is_finite(), "{got:?}");
+    assert_eq!(got.pred, want.pred);
+    m.settle(Stamp::from(1000.0));
+    assert!(m.emptied());
+}
+
+/// Under a decay, a prior's share of each target moves with the clock alone,
+/// and a read solves again past the schedule's share of it (0 on a row
+/// cadence): a read at the stamp the fit was solved at, where no share has
+/// moved, does not.
+#[test]
+fn a_read_that_moves_no_prior_share_solves_nothing() {
+    let mut c = cfg(1);
+    c.decay = Decay::Halflife(10.0);
+    let mut m = EwRidge::new(c).unwrap();
+    m.set_dynamic_prior(Some(vec![vec![0.2, 0.6, -0.1]]))
+        .unwrap();
+    for i in 0..8 {
+        m.stamp_next(Stamp::from(i as f64));
+        m.step(&[i as f64, 1.0], &[Some(i as f64)], 1.0, 1.0);
+    }
+    assert!(m.settle_at(Stamp::from(8.0)));
+    let solves = m.solves();
+    assert!(!m.settle_at(Stamp::from(8.0)));
+    assert_eq!(m.solves(), solves);
+    // Past it the share has moved, and the read solves.
+    assert!(m.settle_at(Stamp::from(9.0)));
+    assert_eq!(m.solves(), solves + 1);
 }
