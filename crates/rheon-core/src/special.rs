@@ -707,3 +707,6 @@ mod value_tests;
 
 #[cfg(test)]
 mod cm_eb_tests;
+
+#[cfg(test)]
+mod sf_value_tests;

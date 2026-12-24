@@ -79,6 +79,19 @@ fn ln_1p_minus_u_is_mpmaths() {
     for &(u, want) in ROWS {
         near(ln_1p_minus_u(u), want, 4.0, u);
     }
+    // Just under 10⁻³ the series' last term, `u⁷/7`, is some two and a half
+    // units in the last place: the series is within one of them.
+    const NEAR_THE_SWITCH: &[(f64, f64)] = &[
+        (9.99e-4, -4.986_684_144_696_626e-7),
+        (-9.99e-4, -4.993_330_835_336_669e-7),
+        (9.9e-4, -4.897_268_069_589_612e-7),
+        (-9.9e-4, -4.903_736_733_393_575e-7),
+        (9.95e-4, -4.946_843_865_508_203e-7),
+        (9.8e-4, -4.798_864_997_447_367e-7),
+    ];
+    for &(u, want) in NEAR_THE_SWITCH {
+        near(ln_1p_minus_u(u), want, 1.0, u);
+    }
 }
 
 /// Where `P` itself is a subnormal, and so holds few digits, its log is
