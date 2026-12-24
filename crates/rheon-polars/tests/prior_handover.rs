@@ -324,6 +324,72 @@ fn a_chain_waits_for_the_gate_at_its_head() {
     assert!(firsts[1] > firsts[0], "{firsts:?}");
 }
 
+/// After a gap the parent serves the first row by the fit it held, and hands
+/// it down there. Where the gap is past its memory, that row is then all it
+/// holds: an `ewridge`'s gate shuts, and a group's first row is withheld by
+/// the parent's own reason until it opens again. A group with a longer memory
+/// is its plain fit meanwhile, to the bit. A gap within the memory shuts
+/// nothing, and an `rls`, whose gate is a start gate, serves through either.
+#[test]
+fn a_gap_past_the_parents_memory_shuts_the_handover_by_name() {
+    const BACK: usize = 50;
+    let ridge = format!(r#""type": "ewridge", {EVERY_ROW}"#);
+    for (model, gap, shuts) in [
+        (ridge.as_str(), 8.0, false),
+        (ridge.as_str(), 96.0, true),
+        (r#""type": "rls""#, 8.0, false),
+        (r#""type": "rls""#, 96.0, false),
+    ] {
+        let what = format!("{model} over {gap}");
+        let mut df = frame();
+        // The frame's heavy row would hold the gate shut at the gap.
+        let w = df.column("w").unwrap().f64().unwrap().clone();
+        let w: Vec<f64> = w.into_no_null_iter().map(|w| w.min(1.5)).collect();
+        let t: Vec<f64> = (0..N)
+            .map(|i| i as f64 + if i < BACK { 0.0 } else { gap })
+            .collect();
+        df.with_column(Column::new("w".into(), w)).unwrap();
+        df.with_column(Column::new("t".into(), t)).unwrap();
+        let long = r#", "half_life": 400.0, "group": "two""#;
+        let from = format!(
+            r#""type": "ewridge", "prior_from": "parent", "prior_weight": 5.0, {EVERY_ROW}"#
+        );
+        let specs = [
+            spec("parent", model, r#""y0""#, HL),
+            child("first", "parent", r#""y0""#, r#", "group": "own""#),
+            spec("long", &from, r#""y0""#, long),
+            spec("lone", &ridge, r#""y0""#, long),
+        ];
+        let out = run(&specs, &df);
+        let [up, first, child, lone] =
+            ["parent", "first", "long", "lone"].map(|n| pred(&out, n, "y0"));
+        let [why, theirs] = ["first", "parent"].map(|n| {
+            let r = field(&out, n, "withheld_reason");
+            r.cast(&DataType::String).unwrap()
+        });
+        served_alike(&what, &up, &first);
+        assert!(up[BACK].is_some(), "{what}: the gap moved the fit");
+        assert!(up[N - 1].is_some(), "{what}: the gate stayed shut");
+        let (mut shut, mut with, mut without) = (0, 0, 0);
+        for i in BACK + 1..N {
+            if up[i].is_none() {
+                shut += 1;
+                let said = Some("above_max_error_inflation");
+                assert_eq!(why.str().unwrap().get(i), said, "{what} row {i}");
+                assert_eq!(theirs.str().unwrap().get(i), said, "{what} row {i}");
+            }
+            // The group's prior is the one its last row, two back, left it.
+            let same = child[i].map(f64::to_bits) == lone[i].map(f64::to_bits);
+            assert!(child[i].is_some(), "{what} row {i}");
+            assert_eq!(same, up[i - 1].is_none(), "{what} row {i}");
+            without += usize::from(same);
+            with += usize::from(!same);
+        }
+        assert_eq!((shut > 1, without > 1), (shuts, shuts), "{what}: {shut}");
+        assert!(with > 5, "{what}: {with}");
+    }
+}
+
 /// A row the parent cannot take (its own weight column is null there) learns
 /// nothing, and hands down what the parent would serve the next row by:
 /// nothing while the gate is shut, the coefficients once it is open.
