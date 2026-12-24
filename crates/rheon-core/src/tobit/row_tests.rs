@@ -77,24 +77,11 @@ fn an_offset_moves_an_open_brackets_end() {
 /// `−∂² ln P/∂θ²` for `P = Φ(θb − μ) − Φ(θa − μ)`. Written as the integral
 /// of `θ φ(θx − μ)` over `[a, b]`, that is `1/θ² + E[X²] − Var((θX − μ)X)`
 /// under the row's own truncated density, here by a 5-point rule, which is
-/// exact to rounding over so narrow a bracket.
+/// exact to rounding over so narrow a bracket. At a `θ` far from 1 as at
+/// 1: the split between the exact part and the rest is in units of `1/θ²`.
 #[test]
 fn a_narrow_brackets_information_is_the_likelihoods() {
-    let (theta, mu) = (1.0, -3.0);
-    let (a, b) = (-3e-5, 3e-5);
-    let mut m = Tobit::new(TobitCfg {
-        brackets: vec![true],
-        ..cfg(1, None, None)
-    })
-    .unwrap();
-    m.ensure_work();
-    m.psi[0] = vec![mu, 0.0, theta];
-    m.gram[0] = vec![0.0; 6];
-    m.score[0] = vec![0.0; 3];
-    m.recurse(0, &[0.0], (a, b), INTERVAL, 1.0);
-    let got = m.gram[0][5] + m.exact[0] / (theta * theta);
-
-    // Gauss-Legendre on [a, b].
+    // Gauss-Legendre on [-1, 1].
     let nodes = [
         (-0.906_179_845_938_664, 0.236_926_885_056_189),
         (-0.538_469_310_105_683, 0.478_628_670_499_366),
@@ -102,20 +89,44 @@ fn a_narrow_brackets_information_is_the_likelihoods() {
         (0.538_469_310_105_683, 0.478_628_670_499_366),
         (0.906_179_845_938_664, 0.236_926_885_056_189),
     ];
-    let pts: Vec<(f64, f64)> = nodes
-        .iter()
-        .map(|&(t, w)| {
-            let x = 0.5 * (a + b) + 0.5 * (b - a) * t;
-            let e = theta * x - mu;
-            (x, w * (-0.5 * e * e).exp())
+    let cases = [
+        (1.0, -3.0, 6e-5),
+        (1e4, -3.0, 6e-5),
+        (1e4, 1.0, 1.9e-4),
+        (1e-3, -1.0, 1.9e-4),
+    ];
+    for (theta, mu, d) in cases {
+        let (a, b) = (-0.5 * d / theta, 0.5 * d / theta);
+        let mut m = Tobit::new(TobitCfg {
+            brackets: vec![true],
+            ..cfg(1, None, None)
         })
-        .collect();
-    let total: f64 = pts.iter().map(|p| p.1).sum();
-    let mean = |f: &dyn Fn(f64) -> f64| pts.iter().map(|&(x, w)| w * f(x)).sum::<f64>() / total;
-    let s = |x: f64| (theta * x - mu) * x;
-    let var = mean(&|x| (s(x) - mean(&s)).powi(2));
-    let want = 1.0 / (theta * theta) + mean(&|x| x * x) - var;
-    assert!((got - want).abs() <= 1e-11, "{got:.15} {want:.15}");
+        .unwrap();
+        m.ensure_work();
+        m.psi[0] = vec![mu, 0.0, theta];
+        m.gram[0] = vec![0.0; 6];
+        m.score[0] = vec![0.0; 3];
+        m.recurse(0, &[0.0], (a, b), INTERVAL, 1.0);
+        let got = m.gram[0][5] + m.exact[0] / (theta * theta);
+
+        let pts: Vec<(f64, f64)> = nodes
+            .iter()
+            .map(|&(t, w)| {
+                let x = 0.5 * (a + b) + 0.5 * (b - a) * t;
+                let e = theta * x - mu;
+                (x, w * (-0.5 * e * e).exp())
+            })
+            .collect();
+        let total: f64 = pts.iter().map(|p| p.1).sum();
+        let mean = |f: &dyn Fn(f64) -> f64| pts.iter().map(|&(x, w)| w * f(x)).sum::<f64>() / total;
+        let s = |x: f64| (theta * x - mu) * x;
+        let var = mean(&|x| (s(x) - mean(&s)).powi(2));
+        let want = 1.0 / (theta * theta) + mean(&|x| x * x) - var;
+        assert!(
+            (got - want).abs() <= 1e-12 * want,
+            "{theta} {mu}: {got:.15e} {want:.15e}"
+        );
+    }
 }
 
 /// The weights' own size is their running mean over the history's count:

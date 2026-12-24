@@ -132,7 +132,24 @@ crates/rheon-core/src/tobit.rs:1489:38: replace > with == in <impl OnlineModel f
 
 ## tobit/fit.rs (476): first pass running
 
-Sixteen shards, two at a time. Missed so far:
+Sixteen shards, two at a time. Missed so far (verdicts to come):
 
 crates/rheon-core/src/tobit/fit.rs:87:22: replace > with == in ln_cdf_at
 crates/rheon-core/src/tobit/fit.rs:87:22: replace > with >= in ln_cdf_at
+crates/rheon-core/src/tobit/fit.rs:281:39: replace * with / in read_bracket
+crates/rheon-core/src/tobit/fit.rs:282:34: replace * with / in read_bracket
+crates/rheon-core/src/tobit/fit.rs:282:39: replace + with - in read_bracket
+crates/rheon-core/src/tobit/fit.rs:282:59: replace / with % in read_bracket
+crates/rheon-core/src/tobit/fit.rs:282:68: replace * with + in read_bracket
+crates/rheon-core/src/tobit/fit.rs:282:68: replace * with / in read_bracket
+crates/rheon-core/src/tobit/fit.rs:286:36: replace * with / in read_bracket
+crates/rheon-core/src/tobit/fit.rs:286:43: replace - with + in read_bracket
+crates/rheon-core/src/tobit/fit.rs:286:48: replace / with % in read_bracket
+crates/rheon-core/src/tobit/fit.rs:286:48: replace / with * in read_bracket
+crates/rheon-core/src/tobit/fit.rs:288:43: replace > with >= in read_bracket
+crates/rheon-core/src/tobit/fit.rs:291:22: replace / with % in read_bracket
+crates/rheon-core/src/tobit/fit.rs:291:22: replace / with * in read_bracket
+crates/rheon-core/src/tobit/fit.rs:291:31: replace * with / in read_bracket
+crates/rheon-core/src/tobit/fit.rs:292:41: replace * with / in read_bracket
+crates/rheon-core/src/tobit/fit.rs:298:30: replace / with % in read_bracket
+crates/rheon-core/src/tobit/fit.rs:298:30: replace / with * in read_bracket
