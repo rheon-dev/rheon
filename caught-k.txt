@@ -19,3 +19,33 @@ crates/rheon-core/src/arf/classifier.rs:759:46: replace / with * in ArfClfTree::
 crates/rheon-core/src/arf/classifier.rs:759:46: replace / with % in ArfClfTree::nb_log_score
 crates/rheon-core/src/arf/classifier.rs:788:46: replace / with * in ArfClfTree::nb_log_score_finite_terms
 crates/rheon-core/src/arf/classifier.rs:788:46: replace / with % in ArfClfTree::nb_log_score_finite_terms
+crates/rheon-core/src/arf.rs:71:55: replace * with + in ArfMaxFeatures::resolve
+crates/rheon-core/src/arf.rs:71:55: replace * with / in ArfMaxFeatures::resolve
+crates/rheon-core/src/arf.rs:77:9: replace ArfMaxFeatures::validate with ()
+crates/rheon-core/src/arf.rs:80:22: replace == with != in ArfMaxFeatures::validate
+crates/rheon-core/src/arf.rs:85:38: replace > with < in ArfMaxFeatures::validate
+crates/rheon-core/src/arf.rs:85:38: replace > with == in ArfMaxFeatures::validate
+crates/rheon-core/src/arf.rs:85:38: replace > with >= in ArfMaxFeatures::validate
+crates/rheon-core/src/arf.rs:85:42: replace && with || in ArfMaxFeatures::validate
+crates/rheon-core/src/arf.rs:85:47: replace > with == in ArfMaxFeatures::validate
+crates/rheon-core/src/arf.rs:85:47: replace > with >= in ArfMaxFeatures::validate
+crates/rheon-core/src/arf.rs:85:47: replace > with < in ArfMaxFeatures::validate
+crates/rheon-core/src/arf.rs:93:20: delete ! in ArfMaxFeatures::validate
+crates/rheon-core/src/arf.rs:93:36: replace && with || in ArfMaxFeatures::validate
+crates/rheon-core/src/arf.rs:93:41: replace > with < in ArfMaxFeatures::validate
+crates/rheon-core/src/arf.rs:93:41: replace > with >= in ArfMaxFeatures::validate
+crates/rheon-core/src/arf.rs:93:41: replace > with == in ArfMaxFeatures::validate
+crates/rheon-core/src/arf.rs:93:47: replace && with || in ArfMaxFeatures::validate
+crates/rheon-core/src/arf.rs:93:52: replace <= with > in ArfMaxFeatures::validate
+crates/rheon-core/src/arf.rs:120:9: replace ArfAggregation::name -> &'static str with "xyzzy"
+crates/rheon-core/src/arf.rs:120:9: replace ArfAggregation::name -> &'static str with ""
+crates/rheon-core/src/arf.rs:156:5: replace arf_adwin_bytes -> u64 with 1
+crates/rheon-core/src/arf.rs:156:5: replace arf_adwin_bytes -> u64 with 0
+crates/rheon-core/src/arf.rs:180:33: replace > with >= in validate_detectors
+crates/rheon-core/src/arf.rs:188:33: replace > with >= in validate_detectors
+crates/rheon-core/src/arf.rs:200:14: replace > with >= in validate_detectors
+crates/rheon-core/src/arf.rs:202:14: replace < with <= in validate_detectors
+crates/rheon-core/src/arf.rs:209:31: replace || with && in validate_detectors
+crates/rheon-core/src/arf.rs:210:28: replace < with == in validate_detectors
+crates/rheon-core/src/arf.rs:210:28: replace < with <= in validate_detectors
+crates/rheon-core/src/arf.rs:169:22: replace > with >= in error_rose

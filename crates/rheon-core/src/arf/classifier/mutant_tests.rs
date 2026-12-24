@@ -285,3 +285,265 @@ fn a_null_is_named_by_whether_a_row_has_come() {
         assert_eq!(out.withheld, want);
     }
 }
+
+/// The message a configuration's refusal carries, or none where it is taken.
+fn refused(c: &ArfClassifierCfg) -> String {
+    c.validate().err().unwrap_or_default()
+}
+
+#[test]
+fn a_setting_is_refused_outside_its_range_and_taken_at_its_ends() {
+    let base = cfg(3, 2);
+    let held = |name: &str, set: &dyn Fn(&mut ArfClassifierCfg, f64), good: &[f64], bad: &[f64]| {
+        for (values, taken) in [(good, true), (bad, false)] {
+            for &v in values {
+                let mut c = base.clone();
+                set(&mut c, v);
+                let e = refused(&c);
+                assert_eq!(e.is_empty(), taken, "{name} = {v}: {e}");
+                assert!(taken || e.contains(&format!("{name} must be")), "{v}: {e}");
+            }
+        }
+    };
+    let inf = f64::INFINITY;
+    held(
+        "lambda_value",
+        &|c, v| c.lambda_value = v,
+        &[0.5, 6.0],
+        &[0.0, -1.0, inf, f64::NAN],
+    );
+    held(
+        "grace_period",
+        &|c, v| c.grace_period = v,
+        &[0.5, 50.0],
+        &[0.0, -1.0, inf, f64::NAN],
+    );
+    held(
+        "delta",
+        &|c, v| c.delta = v,
+        &[0.01, 0.999],
+        &[0.0, 1.0, -0.5, 2.0, inf, f64::NAN],
+    );
+    held(
+        "tau",
+        &|c, v| c.tau = v,
+        &[0.0, 0.5],
+        &[-1.0, inf, f64::NAN],
+    );
+    held(
+        "nb_threshold",
+        &|c, v| c.nb_threshold = v,
+        &[0.0, 10.0],
+        &[-1.0, inf, f64::NAN],
+    );
+    held(
+        "min_branch_fraction",
+        &|c, v| c.min_branch_fraction = v,
+        &[0.0, 0.49],
+        &[-0.1, 0.5, 1.0, inf, f64::NAN],
+    );
+    held(
+        "max_share_to_split",
+        &|c, v| c.max_share_to_split = v,
+        &[0.5, 1.0],
+        &[0.0, -1.0, 1.5, inf, f64::NAN],
+    );
+}
+
+#[test]
+fn hellinger_is_taken_for_two_classes_alone() {
+    let mut c = cfg(2, 2);
+    c.split_criterion = SplitCriterion::Hellinger;
+    assert_eq!(refused(&c), "");
+    c.n_classes = 3;
+    assert!(refused(&c).contains("hellinger"), "{}", refused(&c));
+}
+
+#[test]
+fn a_depth_cap_may_reach_the_depth_a_leaf_can_hold() {
+    let mut c = cfg(2, 2);
+    for d in [None, Some(0), Some(3), Some(u16::MAX as usize)] {
+        c.max_depth = d;
+        assert_eq!(refused(&c), "", "{d:?}");
+    }
+    c.max_depth = Some(u16::MAX as usize + 1);
+    assert!(refused(&c).contains("max_depth may be"));
+    // The depth a tree is held to is the cap, or all a leaf's depth holds.
+    c.max_depth = None;
+    assert_eq!(c.effective_max_depth(), u16::MAX as usize);
+    c.max_depth = Some(3);
+    assert_eq!(c.effective_max_depth(), 3);
+}
+
+/// What the forest needs is not said where another setting already refuses it.
+#[test]
+fn a_cap_is_not_weighed_against_a_forest_that_cannot_exist() {
+    for (n_features, n_classes, n_models, cap) in
+        [(0, 2, 1, 1), (3, 1, 1, 1), (3, 2, 0, 1), (3, 2, 1, 0)]
+    {
+        let mut c = cfg(n_features, n_classes);
+        c.n_models = n_models;
+        c.max_state_bytes = Some(cap);
+        let e = refused(&c);
+        assert!(!e.is_empty());
+        assert!(
+            !e.contains("fewer trees"),
+            "{n_features} features, {n_classes} classes, {n_models} trees, cap {cap}: {e}"
+        );
+    }
+    // And is, where all else holds.
+    let mut c = cfg(3, 2);
+    c.max_state_bytes = Some(1);
+    assert!(refused(&c).contains("fewer trees"));
+}
+
+/// The bytes of a tree of `leaves` leaves and `branches` branches, `c` classes
+/// and `m` features a leaf: a 24-byte header, 20 a branch, and a leaf's 35
+/// fixed bytes, 8 a class and 4 a feature.
+fn tree_bytes(c: u64, m: u64, leaves: u64, branches: u64) -> u64 {
+    24 + 20 * branches + (35 + 8 * c + 4 * m) * leaves
+}
+
+#[test]
+fn a_forest_counts_its_bytes_by_its_parts() {
+    assert_eq!(arf_clf_struct_bytes(3, 4, 5, 2), tree_bytes(3, 4, 5, 2));
+    // 64 bytes of header, 48 a member and 1,040 a detector at 2,048 rows.
+    for (adwin, warning, detectors) in [
+        (Some(0.001), Some(0.01), 2),
+        (Some(0.001), None, 1),
+        (None, None, 0),
+    ] {
+        let c = ArfClassifierCfg {
+            n_features: 9,
+            n_classes: 3,
+            n_models: 4,
+            adwin_delta: adwin,
+            warning_delta: warning,
+            ..Default::default()
+        };
+        let fixed = 64 + 4 * (48 + detectors * 1040);
+        assert_eq!(c.fixed_overhead_bytes(), fixed, "{detectors}");
+        // Three features of nine a leaf, one root leaf a tree, its observers
+        // 40 bytes a feature and class and 8 a class.
+        let tree = tree_bytes(3, 3, 1, 0);
+        let obs = 40 * 3 * 3 + 8 * 3;
+        assert_eq!(c.min_tree_bytes(), tree + obs);
+        assert_eq!(c.min_state_bytes(), fixed + 4 * (tree + obs));
+        // A new forest holds no observers yet but reserves them; after a row
+        // each tree that drew it holds them.
+        let mut m = ArfClassifier::new(c).unwrap();
+        assert_eq!(m.state_bytes(), fixed + 4 * tree);
+        assert_eq!(m.reserved_bytes(), fixed + 4 * (tree + obs));
+        m.step(&[1.0; 9], &[Some(1.0)], 1.0, 1.0);
+        let learned = m.members.iter().filter(|x| x.tree.rows_learned == 1).count() as u64;
+        assert!(learned > 0, "no tree drew the row");
+        assert_eq!(m.state_bytes(), fixed + 4 * tree + learned * obs);
+        assert_eq!(m.reserved_bytes(), fixed + 4 * (tree + obs));
+    }
+}
+
+#[test]
+fn the_draws_follow_the_seed_the_group_and_the_slot() {
+    let subspaces = |seed, group_hash, slot| {
+        let c = ArfClassifierCfg {
+            n_features: 64,
+            n_models: 8,
+            seed,
+            group_hash,
+            slot,
+            ..Default::default()
+        };
+        let m = ArfClassifier::new(c).unwrap();
+        m.members
+            .iter()
+            .map(|x| x.tree.leaves[0].subspace.clone())
+            .collect::<Vec<_>>()
+    };
+    let base = subspaces(0, 0, 0);
+    assert_eq!(base, subspaces(0, 0, 0));
+    for other in [subspaces(1, 0, 0), subspaces(0, 1, 0), subspaces(0, 0, 1)] {
+        assert_ne!(base, other);
+    }
+}
+
+/// A cap with room for one observer set leaves it to the leaf with the most
+/// rows outside its largest class.
+#[test]
+fn a_tight_cap_keeps_the_leaf_with_the_most_to_learn() {
+    let c = cfg(1, 2);
+    let counts = [[60.0, 40.0], [3.0, 3.0], [200.0, 1.0], [50.0, 0.0]];
+    let branch = ArfClfBranch {
+        feature: 0,
+        threshold: 0.0,
+        left: NodeRef::Leaf(0),
+        right: NodeRef::Leaf(1),
+    };
+    let mut tree = ArfClfTree {
+        root: NodeRef::Branch(0),
+        branches: vec![branch; 3],
+        leaves: counts
+            .iter()
+            .map(|n| ArfClfLeaf::new(0, n.to_vec(), vec![0], true))
+            .collect(),
+        labeled_weight: 1.0,
+        rows_learned: 1,
+    };
+    let cap = tree.struct_bytes(&c) + arf_clf_obs_reserve(1, 2);
+    tree.enforce_cap(&c, cap);
+    let active: Vec<bool> = tree.leaves.iter().map(|l| l.active).collect();
+    assert_eq!(active, [true, false, false, false]);
+}
+
+#[test]
+fn a_row_at_or_below_the_threshold_goes_left() {
+    let c = cfg(1, 2);
+    let leaf = |n: f64| ArfClfLeaf::new(1, vec![n, 0.0], vec![0], true);
+    let tree = ArfClfTree {
+        root: NodeRef::Branch(0),
+        branches: vec![ArfClfBranch {
+            feature: 0,
+            threshold: 2.0,
+            left: NodeRef::Leaf(0),
+            right: NodeRef::Leaf(1),
+        }],
+        leaves: vec![leaf(1.0), leaf(2.0)],
+        labeled_weight: 1.0,
+        rows_learned: 1,
+    };
+    assert_eq!(tree.struct_bytes(&c), tree_bytes(2, 1, 2, 1));
+    assert_eq!(tree.leaf_of(&[1.0]), 0);
+    assert_eq!(tree.leaf_of(&[2.0]), 0);
+    assert_eq!(tree.leaf_of(&[2.5]), 1);
+}
+
+#[test]
+fn the_adaptive_leaf_takes_naive_bayes_where_it_is_no_worse() {
+    let mut c = cfg(1, 2);
+    c.leaf_prediction = LeafPrediction::NaiveBayesAdaptive;
+    for (nb, mc, want) in [(2.0, 1.0, true), (1.0, 2.0, false), (1.0, 1.0, true)] {
+        let mut lf = leaf(&[VARIED]);
+        (lf.nb_correct, lf.mc_correct) = (nb, mc);
+        assert_eq!(ArfClfTree::use_nb(&c, &lf), want, "nb {nb}, mc {mc}");
+    }
+    let lf = leaf(&[VARIED]);
+    for (rule, want) in [
+        (LeafPrediction::NaiveBayes, true),
+        (LeafPrediction::MajorityClass, false),
+    ] {
+        c.leaf_prediction = rule;
+        assert_eq!(ArfClfTree::use_nb(&c, &lf), want);
+    }
+}
+
+#[test]
+fn naive_bayes_names_the_first_of_the_likeliest_classes() {
+    // Without the pre-prune there is no second pass over the classes.
+    let c = ArfClassifierCfg {
+        merit_preprune: false,
+        ..cfg(1, 3)
+    };
+    let same: &[f64] = &[1.0, 2.0];
+    let tied = leaf(&[&[&[7.0, 9.0], same, same]]);
+    assert_eq!(ArfClfTree::nb_class(&c, &tied, &[1.5]), Some(1));
+    assert_eq!(ArfClfTree::nb_class(&c, &tied, &[8.0]), Some(0));
+}

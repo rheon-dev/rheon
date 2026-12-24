@@ -130,3 +130,35 @@ fn a_detector_reserves_its_levels_worst_case() {
     assert_eq!(arf_adwin_bytes(2048, false), 9 * (6 * 16 + 8) + 13 * 8);
     assert_eq!(arf_adwin_bytes(2048, true), 9 * (6 * 32 + 16) + 13 * 8);
 }
+
+/// A cut that leaves the window's mean where it was is no rise. In this
+/// stream of errors, at `delta = 0.999` and a window of 128 rows, the last
+/// row cuts and the mean of the newer part is the whole window's mean before
+/// it, 2/3 to the bit.
+#[test]
+fn a_cut_that_leaves_the_mean_where_it_was_is_no_rise() {
+    let runs = [
+        (0.0, 2),
+        (1.0, 1),
+        (0.0, 68),
+        (1.0, 52),
+        (0.0, 20),
+        (1.0, 3),
+        (0.0, 1),
+        (1.0, 13),
+    ];
+    let errors: Vec<f64> = runs
+        .iter()
+        .flat_map(|&(e, n)| std::iter::repeat_n(e, n))
+        .collect();
+    let mut dd = Adwin::new(arf_adwin_cfg(0.999, 128, AdwinRange::Fixed(1.0)));
+    for &e in &errors[..errors.len() - 1] {
+        error_rose(&mut dd, e);
+    }
+    let last = errors[errors.len() - 1];
+    let before = dd.estimation();
+    let (changed, after) = dd.clone().update_estimated(last);
+    assert!(changed, "the last row was not cut, so the test shows nothing");
+    assert_eq!(after, before);
+    assert!(!error_rose(&mut dd, last));
+}
