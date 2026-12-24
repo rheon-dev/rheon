@@ -2908,6 +2908,10 @@ impl OnlineModel for HoeffdingTreeClassifier {
 }
 
 #[cfg(test)]
+#[path = "hoeffding_tree_classifier/mutant_tests.rs"]
+mod mutant_tests;
+
+#[cfg(test)]
 #[path = "hoeffding_tree_classifier/tests.rs"]
 mod tests;
 
