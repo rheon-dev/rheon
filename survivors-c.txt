@@ -129,3 +129,10 @@ crates/rheon-core/src/tobit.rs:351:9: replace TobitCfg::target_row -> Option<(f6
 crates/rheon-core/src/tobit.rs:1470:9: replace <impl OnlineModel for Tobit>::step_row_into with ()
 crates/rheon-core/src/tobit.rs:1489:38: replace > with < in <impl OnlineModel for Tobit>::step_row_into
 crates/rheon-core/src/tobit.rs:1489:38: replace > with == in <impl OnlineModel for Tobit>::step_row_into
+
+## tobit/fit.rs (476): first pass running
+
+Sixteen shards, two at a time. Missed so far:
+
+crates/rheon-core/src/tobit/fit.rs:87:22: replace > with == in ln_cdf_at
+crates/rheon-core/src/tobit/fit.rs:87:22: replace > with >= in ln_cdf_at
