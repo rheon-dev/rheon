@@ -19,7 +19,7 @@ Each class maintains a weight, mean vector, and covariance matrix, and incoming 
 |---|---|
 | `"full"` (default; quadratic discriminant analysis) | General default whenever classes may differ in feature variances or correlations |
 | `"tied"` (linear discriminant analysis; one shared covariance) | Classes differ in location (means) while sharing a similar spread, reducing parameter count |
-| `"diag"` (Gaussian naive Bayes; per-class variances only) | Throughput is the priority: at 20 features and three classes it runs roughly four times faster than `"full"` or `"tied"` ([Rows a second for each model](../PERFORMANCE.md#rows-a-second-for-each-model)), and the gap widens with feature count. Because `"diag"` ignores correlations, classes with identical marginals and opposite correlations look indistinguishable |
+| `"diag"` (Gaussian naive Bayes; per-class variances only) | Throughput is the priority: at 20 features and three classes it runs roughly four times faster than `"tied"` and seven times faster than `"full"` ([Rows a second for each model](../PERFORMANCE.md#rows-a-second-for-each-model)), and the gap widens with feature count. Because `"diag"` ignores correlations, classes with identical marginals and opposite correlations look indistinguishable |
 
 1. **Start with `"full"`** as the baseline that captures every class's feature correlations.
 2. **Add `"tied"` and `"diag"` specs side by side in the same bank,** naming each spec after its shape.
@@ -108,7 +108,7 @@ for spec in specs:
 ```
 
 ```text
-            full: 0.658 right
+            full: 0.668 right
         full_oas: 0.741 right
 full_ledoit_wolf: 0.740 right
   full_reg_param: 0.715 right
@@ -116,7 +116,7 @@ full_ledoit_wolf: 0.740 right
             diag: 0.741 right
 ```
 
-Plain `"full"` drops to `0.658`, whereas `"oas"` (`0.741`) and `"ledoit_wolf"` (`0.740`) recover full accuracy without assuming shared feature units. Because every feature here shares unit variance, `shrinkage_target="identity"` shrinks sample variances together too and nudges accuracy to `0.745`–`0.746`.
+Plain `"full"` drops to `0.668`, whereas `"oas"` (`0.741`) and `"ledoit_wolf"` (`0.740`) recover full accuracy without assuming shared feature units. Every feature here shares unit variance, so `shrinkage_target="identity"` may shrink the sample variances together too, which gives `0.743` for both.
 
 ## Fix the class priors
 

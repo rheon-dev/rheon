@@ -131,7 +131,7 @@ Throughput in rows per second for each of the twenty-two models shipped in 2.0.0
 
 | model | settings | rows/sec | what sets its speed |
 |---|---|---:|---|
-| `ew_class` | k=20, 3 classes, full covariance | 677,429 | Cholesky-factors a `k × k` matrix once per *learned* row |
+| `ew_class` | k=20, 3 classes, full covariance | 677,429 | Cholesky-factors a `k × k` matrix per class per row |
 | `ew_class` | k=20, 3 classes, tied covariance | 699,052 | |
 | `ew_class` | k=20, 3 classes, diagonal | 3,140,860 | |
 | `kmeans` | 4 features, K=8 | 4,944,615 | computes distance to each center |
@@ -399,8 +399,8 @@ Run `SCALING_REPORT=1 cargo test -p rheon-bench --test scaling -- --nocapture` t
 | `kmeans.history` | rows already seen | 1,000 → 8,000 | O(1) | O(1) | centers only | 1.00 · 1.00 · 1.00 · 1.00 |
 | `micro.max_clusters` | micro-clusters m | 8 → 64 | O(n) | O(n) | the nearest of m summaries | 5.07 · 0.51 · 4.57 · 3.51 |
 | `micro.history` | rows already seen | 1,000 → 8,000 | O(1) | O(1) | at most m summaries | 1.00 · 1.00 · 1.00 · 1.00 |
-| `ew_class.classes` | classes C | 2 → 16 | O(n) | O(n) | a learned row updates its class; a prediction reads each class's density | 5.20 · 1.00 · 7.70 · 4.36 |
-| `ew_class.k` | features k, full covariance | 4 → 16 | O(n^3) | O(n^2) | the learned class is refactorized, k³; a class keeps k² | 8.43 · 1.00 · 9.00 · 3.60 |
+| `ew_class.classes` | classes C | 2 → 16 | O(n) | O(n) | a learned row updates its class; a prediction forms each class's density | 5.20 · 1.00 · 7.70 · 4.36 |
+| `ew_class.k` | features k, full covariance | 4 → 16 | O(n^3) | O(n^2) | every class is factorized, k³; a class keeps k² | 8.43 · 1.00 · 9.00 · 3.60 |
 | `ew_class.k_diag` | features k, diagonal | 4 → 32 | O(n) | O(n) | a diagonal class keeps k variances | 3.14 · 1.00 · 5.05 · 1.72 |
 | `ew_class.history` | rows already seen | 1,000 → 8,000 | O(1) | O(1) | class moments only | 1.00 · 1.00 · 1.00 · 1.00 |
 | `online_bagging_classifier.k` | features k, 3 members over Hoeffding trees | 4 → 32 | O(n) | O(n) | each member's leaves observe k features | 2.35 · 1.00 · 2.82 · 1.90 |
