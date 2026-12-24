@@ -1696,3 +1696,40 @@ fn a_state_steps_whichever_accumulator_it_holds() {
         assert_eq!(st != before, tracks, "{shrink:?}");
     }
 }
+
+/// With one feature of positive variance there is nothing off the diagonal,
+/// so the intensity is 0 at a known size and NaN at one that is not a finite
+/// number above 0.
+#[test]
+fn a_size_that_is_not_known_gives_no_diagonal_intensity_even_with_one_feature() {
+    let c = [1.0, 0.0, 0.0];
+    let m = [1.0, 0.0, 0.0];
+    let s: &[i32] = &[];
+    let read = |shrink: &Shrinkage, n| intensity(shrink, &c, 2, n, None, Some((&m, s)));
+    for shrink in [Shrinkage::OasDiag, Shrinkage::LedoitWolfDiag] {
+        assert_eq!(read(&shrink, Some(4.0)), 0.0, "{shrink:?}");
+        for n in [
+            None,
+            Some(0.0),
+            Some(-1.0),
+            Some(f64::INFINITY),
+            Some(f64::NAN),
+        ] {
+            assert!(read(&shrink, n).is_nan(), "{shrink:?} {n:?}");
+        }
+    }
+}
+
+/// A state reads back the size and the accumulators it holds.
+#[test]
+fn a_state_reads_back_what_it_holds() {
+    let mut st = ShrinkState::new(&Shrinkage::LedoitWolf, 2);
+    assert_eq!(st.kish(), None);
+    assert_eq!(st.fourth(), Some(&Fourth::new(2)));
+    assert_eq!(st.diag_fourth(), None);
+    st.kish = Some(7.5);
+    assert_eq!(st.kish(), Some(7.5));
+    let st = ShrinkState::new(&Shrinkage::LedoitWolfDiag, 2);
+    assert_eq!(st.fourth(), None);
+    assert_eq!(st.diag_fourth(), Some(&DiagFourth::new(2)));
+}
