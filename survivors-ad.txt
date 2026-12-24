@@ -105,7 +105,6 @@ crates/rheon-core/src/kalman/discount.rs:516:62: replace != with == in Kalman::a
 crates/rheon-core/src/kalman/discount.rs:530:50: replace * with + in Kalman::apply_discount_eigen
 crates/rheon-core/src/kalman/discount.rs:530:70: replace * with / in Kalman::apply_discount_eigen
 crates/rheon-core/src/kalman/discount.rs:530:77: replace - with + in Kalman::apply_discount_eigen
-crates/rheon-core/src/kalman/discount.rs:530:77: replace - with / in Kalman::apply_discount_eigen
 crates/rheon-core/src/kalman/discount.rs:551:50: replace * with + in Kalman::apply_discount_eigen
 crates/rheon-core/src/kalman/discount.rs:551:50: replace * with / in Kalman::apply_discount_eigen
 crates/rheon-core/src/kalman/discount.rs:551:65: replace * with + in Kalman::apply_discount_eigen
@@ -134,20 +133,11 @@ crates/rheon-core/src/kalman/discount.rs:579:50: replace * with + in Kalman::app
 crates/rheon-core/src/kalman/discount.rs:579:50: replace * with / in Kalman::apply_discount_eigen
 crates/rheon-core/src/kalman/discount.rs:579:57: replace - with + in Kalman::apply_discount_eigen
 crates/rheon-core/src/kalman/discount.rs:579:57: replace - with / in Kalman::apply_discount_eigen
-crates/rheon-core/src/kalman/discount.rs:628:20: delete ! in Kalman::apply_discount_eigen
-crates/rheon-core/src/kalman/discount.rs:634:25: replace && with || in Kalman::apply_discount_eigen
-crates/rheon-core/src/kalman/discount.rs:636:50: replace && with || in Kalman::apply_discount_eigen
 crates/rheon-core/src/kalman/discount.rs:636:43: replace >= with < in Kalman::apply_discount_eigen
-crates/rheon-core/src/kalman/discount.rs:636:60: replace <= with > in Kalman::apply_discount_eigen
 crates/rheon-core/src/kalman/discount.rs:636:56: replace * with + in Kalman::apply_discount_eigen
-crates/rheon-core/src/kalman/discount.rs:636:56: replace * with / in Kalman::apply_discount_eigen
-crates/rheon-core/src/kalman/discount.rs:636:72: replace * with + in Kalman::apply_discount_eigen
 crates/rheon-core/src/kalman/discount.rs:636:72: replace * with / in Kalman::apply_discount_eigen
 crates/rheon-core/src/kalman/discount.rs:636:79: replace - with + in Kalman::apply_discount_eigen
-crates/rheon-core/src/kalman/discount.rs:636:79: replace - with / in Kalman::apply_discount_eigen
 crates/rheon-core/src/kalman/discount.rs:654:59: replace || with && in Kalman::apply_discount_eigen
-crates/rheon-core/src/kalman/discount.rs:654:52: replace <= with > in Kalman::apply_discount_eigen
-crates/rheon-core/src/kalman/discount.rs:654:65: replace >= with < in Kalman::apply_discount_eigen
 crates/rheon-core/src/kalman/discount.rs:675:21: replace && with || in Kalman::apply_discount_eigen
 crates/rheon-core/src/kalman/discount.rs:677:46: replace && with || in Kalman::apply_discount_eigen
 crates/rheon-core/src/kalman/discount.rs:677:39: replace >= with < in Kalman::apply_discount_eigen
