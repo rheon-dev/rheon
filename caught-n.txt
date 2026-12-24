@@ -401,3 +401,12 @@ crates/rheon-core/src/drift/ddm.rs:96:37: replace > with >= in Ddm::sound
 crates/rheon-core/src/drift/ddm.rs:122:18: replace + with - in Ddm::update
 crates/rheon-core/src/drift/detector.rs:57:28: replace && with || in ErrorRate<T>::error
 crates/rheon-core/src/drift/detector.rs:58:61: replace > with == in ErrorRate<T>::error
+crates/rheon-core/src/drift/detector.rs:57:37: replace > with >= in ErrorRate<T>::error
+crates/rheon-core/src/drift/detector.rs:86:49: replace > with >= in DriftDetector::update
+crates/rheon-core/src/drift/detector.rs:119:13: delete match arm Self::Cusum(c) in DriftDetector::age
+crates/rheon-core/src/drift/detector.rs:127:9: replace DriftDetector::clear_lags with ()
+crates/rheon-core/src/drift/detector.rs:149:9: replace DriftDetector::reset with ()
+crates/rheon-core/src/drift/eddm.rs:80:9: replace Eddm::n -> u64 with 0
+crates/rheon-core/src/drift/eddm.rs:121:39: replace * with + in Eddm::update
+crates/rheon-core/src/drift/kswin.rs:228:27: replace > with >= in Kswin::sound
+crates/rheon-core/src/drift/kswin.rs:229:27: replace < with <= in Kswin::sound

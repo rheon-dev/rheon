@@ -6117,3 +6117,11 @@ function = "Cusum::update_with_decay"
 mutation = "replace > with >="
 line_has = "if rho_pos > 0.0 {"
 why = "at `rho_pos == 0` the factor is `sqrt(1 / 1) = 1`, and `z / 1` is `z`"
+
+[[equivalent]]
+file = "crates/rheon-core/src/drift/eddm.rs"
+function = "Eddm::update"
+mutation = "replace > with >="
+line_has = "if self.n > self.warm_start && self.errors > self.warm_start && self.k > 1.0 {"
+columns = [19, 80]
+why = """on the rows' count: `errors <= n`, so `errors > warm_start`, the next operand, already puts `n` past it. On `k > 1`: at `k == 1` `sq` is `d (d - mean) = 0` and `var` is `0 / 0`, which every comparison refuses"""

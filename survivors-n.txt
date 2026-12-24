@@ -111,14 +111,5 @@ crates/rheon-core/src/drift/calibrate.rs:283:20: replace *= with /= in cusum_thr
 crates/rheon-core/src/drift/calibrate.rs:283:20: replace *= with += in cusum_threshold
 crates/rheon-core/src/drift/calibrate.rs:287:43: replace < with <= in cusum_threshold
 crates/rheon-core/src/drift/cusum.rs:181:24: replace > with >= in Cusum::update_with_decay
-crates/rheon-core/src/drift/detector.rs:57:37: replace > with >= in ErrorRate<T>::error
-crates/rheon-core/src/drift/detector.rs:86:49: replace > with >= in DriftDetector::update
-crates/rheon-core/src/drift/detector.rs:119:13: delete match arm Self::Cusum(c) in DriftDetector::age
-crates/rheon-core/src/drift/detector.rs:127:9: replace DriftDetector::clear_lags with ()
-crates/rheon-core/src/drift/detector.rs:149:9: replace DriftDetector::reset with ()
-crates/rheon-core/src/drift/eddm.rs:80:9: replace Eddm::n -> u64 with 0
 crates/rheon-core/src/drift/eddm.rs:119:19: replace > with >= in Eddm::update
 crates/rheon-core/src/drift/eddm.rs:119:80: replace > with >= in Eddm::update
-crates/rheon-core/src/drift/eddm.rs:121:39: replace * with + in Eddm::update
-crates/rheon-core/src/drift/kswin.rs:228:27: replace > with >= in Kswin::sound
-crates/rheon-core/src/drift/kswin.rs:229:27: replace < with <= in Kswin::sound
