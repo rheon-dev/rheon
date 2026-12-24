@@ -40,29 +40,8 @@ crates/rheon-core/src/isotonic.rs:884:14: replace < with <= in lower_bound
 crates/rheon-core/src/isotonic.rs:885:29: replace / with % in lower_bound
 crates/rheon-core/src/isotonic.rs:887:22: replace + with - in lower_bound
 crates/rheon-core/src/isotonic.rs:887:22: replace + with * in lower_bound
-crates/rheon-core/src/isotonic.rs:899:14: replace < with > in upper_bound
-crates/rheon-core/src/isotonic.rs:899:14: replace < with <= in upper_bound
-crates/rheon-core/src/isotonic.rs:900:29: replace / with % in upper_bound
-crates/rheon-core/src/isotonic.rs:900:29: replace / with * in upper_bound
-crates/rheon-core/src/isotonic.rs:900:23: replace + with - in upper_bound
-crates/rheon-core/src/isotonic.rs:900:23: replace + with * in upper_bound
-crates/rheon-core/src/isotonic.rs:901:31: replace <= with > in upper_bound
 crates/rheon-core/src/isotonic.rs:902:22: replace + with - in upper_bound
 crates/rheon-core/src/isotonic.rs:902:22: replace + with * in upper_bound
-crates/rheon-core/src/isotonic.rs:914:9: replace <impl OnlineModel for Isotonic>::name_nulls with ()
-crates/rheon-core/src/isotonic.rs:942:19: replace < with == in <impl OnlineModel for Isotonic>::step_row_into
-crates/rheon-core/src/isotonic.rs:942:19: replace < with > in <impl OnlineModel for Isotonic>::step_row_into
-crates/rheon-core/src/isotonic.rs:942:19: replace < with <= in <impl OnlineModel for Isotonic>::step_row_into
-crates/rheon-core/src/isotonic.rs:998:52: replace < with == in <impl OnlineModel for Isotonic>::step_row_into
-crates/rheon-core/src/isotonic.rs:998:52: replace < with > in <impl OnlineModel for Isotonic>::step_row_into
-crates/rheon-core/src/isotonic.rs:998:52: replace < with <= in <impl OnlineModel for Isotonic>::step_row_into
-crates/rheon-core/src/isotonic.rs:1000:33: replace match guard p == x0 with true in <impl OnlineModel for Isotonic>::step_row_into
-crates/rheon-core/src/isotonic.rs:1000:33: replace match guard p == x0 with false in <impl OnlineModel for Isotonic>::step_row_into
-crates/rheon-core/src/isotonic.rs:1000:35: replace == with != in <impl OnlineModel for Isotonic>::step_row_into
-crates/rheon-core/src/isotonic.rs:1001:32: replace += with -= in <impl OnlineModel for Isotonic>::step_row_into
-crates/rheon-core/src/isotonic.rs:1001:32: replace += with *= in <impl OnlineModel for Isotonic>::step_row_into
-crates/rheon-core/src/isotonic.rs:1007:43: replace + with - in <impl OnlineModel for Isotonic>::step_row_into
-crates/rheon-core/src/isotonic.rs:1007:43: replace + with * in <impl OnlineModel for Isotonic>::step_row_into
 crates/rheon-core/src/isotonic.rs:1016:20: replace += with -= in <impl OnlineModel for Isotonic>::step_row_into
 crates/rheon-core/src/isotonic.rs:1016:20: replace += with *= in <impl OnlineModel for Isotonic>::step_row_into
 crates/rheon-core/src/isotonic.rs:1028:55: replace * with + in <impl OnlineModel for Isotonic>::step_row_into

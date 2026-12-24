@@ -578,3 +578,13 @@ fn a_windowed_state_of_several_targets_restores() {
         }
     }
 }
+
+/// The smallest normal weight is a row; a weight below it is none.
+#[test]
+fn the_smallest_normal_weight_is_a_row() {
+    let mut m = model(cfg());
+    m.step(&[1.0], &[Some(1.0)], 1.0, f64::MIN_POSITIVE / 2.0);
+    assert_eq!(m.held(0), 0);
+    m.step(&[1.0], &[Some(1.0)], 1.0, f64::MIN_POSITIVE);
+    assert_eq!(m.held(0), 1);
+}
