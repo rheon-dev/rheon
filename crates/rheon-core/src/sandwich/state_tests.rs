@@ -341,3 +341,28 @@ fn closing_a_cluster_past_f64_drops_it() {
     c.close();
     assert_eq!(c.clusters, 5);
 }
+
+/// A penalty that is not one entry a coefficient reads nothing.
+#[test]
+fn a_penalty_of_the_wrong_length_reads_nothing() {
+    let mut s = Sandwich::new(2, true, 0);
+    let mut st = 6u64;
+    for _ in 0..30 {
+        s.update(&[lcg(&mut st), lcg(&mut st)], lcg(&mut st), 1.0, 1.0);
+    }
+    for pen in [vec![1.0; 2], vec![1.0; 4], vec![]] {
+        assert_eq!(
+            s.standard_errors_penalized(&[0, 1], false, Some(&pen)),
+            None
+        );
+        assert_eq!(s.standard_errors_penalized(&[0, 1], true, Some(&pen)), None);
+        assert_eq!(
+            s.standard_errors_both(&[0, 1], true, Some(&pen)),
+            (None, None)
+        );
+    }
+    assert!(
+        s.standard_errors_penalized(&[0, 1], false, Some(&[1.0; 3]))
+            .is_some()
+    );
+}

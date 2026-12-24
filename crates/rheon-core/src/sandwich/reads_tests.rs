@@ -495,6 +495,25 @@ fn every_read_is_its_definition_over_orders_windows_covers_and_densities() {
             check(c, 77 + k as u64, &mut seen);
         }
     }
+    // The meats of one row solved together against one factor, up to an
+    // order of 16, and one by one past it.
+    for (k, intercept) in [(15, true), (16, true), (17, false)] {
+        for lags in [
+            Lags::None,
+            Lags::Rows(HacKernel::Bartlett),
+            Lags::Rows(HacKernel::Truncated),
+        ] {
+            let c = Cfg {
+                k,
+                intercept,
+                lags,
+                cover: true,
+                quantile: false,
+                alternate: false,
+            };
+            check(c, 900 + k as u64, &mut seen);
+        }
+    }
     // A window whose meat is not positive definite, read as Bartlett's.
     for (k, intercept) in [(1, false), (2, true), (3, true), (4, false)] {
         for lags in [
