@@ -5031,14 +5031,6 @@ line_has = "let _ = share;"
 why = "the default's body is `None` already: `let _ = share;` does nothing"
 
 [[equivalent]]
-file = "crates/rheon-core/src/ensemble.rs"
-function = "PoolLean::lean"
-mutation = "replace > with >="
-line_has = "if r > 0.0 { r.min(1.0) } else { 0.0 }"
-why = """they differ only at `r = 0`, where both arms are `+0.0`: the sums \
-start at `+0.0` and only add terms and decay factors, so `r` is never `-0.0`"""
-
-[[equivalent]]
 file = "crates/rheon-core/src/ensemble/boosting.rs"
 function = "OnlineBoostingClassifierCfg::adwin"
 mutation = "delete field adwin_delta from struct Self expression"
@@ -5118,130 +5110,104 @@ file = "crates/rheon-core/src/boundary.rs"
 function = "sup_abs_bm_sf"
 mutation = "replace < with =="
 line_has = "if term < 1e-18 {"
-why = """as `sup_abs_bm_cdf`'s: the same double at every one of 39,999 `x` from\n0.001 to 40"""
+why = """as `sup_abs_bm_cdf`'s: the same double at every one of 39,999 `x` from
+0.001 to 40"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/boundary.rs"
 function = "sup_abs_bm_sf"
 mutation = "replace * with /"
 line_has = "if term <= 0.25 * f64::EPSILON * sum.abs() {"
-why = """the term tested is already added, and those after the later or earlier\nstop are below an ulp of the sum: the same double at every one of 39,999\n`x` from 0.001 to 40"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/boundary.rs"
-function = "sup_abs_bm_isf"
-mutation = "delete -"
-line_has = "let x0 = (-2.0 * libm::log(0.25 * alpha)).max(1.0).sqrt();"
-why = """any positive `x0` gives a bracket, after the two widening loops, and\nthe bisection ends on the same two adjacent doubles: the same double at\nevery one of 2,996 levels from 0.999 down to 1e-300"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/boundary.rs"
-function = "sup_abs_bm_isf"
-mutation = "replace * with +"
-line_has = "let x0 = (-2.0 * libm::log(0.25 * alpha)).max(1.0).sqrt();"
-why = """any positive `x0` gives a bracket, after the two widening loops, and\nthe bisection ends on the same two adjacent doubles: the same double at\nevery one of 2,996 levels from 0.999 down to 1e-300"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/boundary.rs"
-function = "sup_abs_bm_isf"
-mutation = "replace * with /"
-line_has = "let x0 = (-2.0 * libm::log(0.25 * alpha)).max(1.0).sqrt();"
-why = """any positive `x0` gives a bracket, after the two widening loops, and\nthe bisection ends on the same two adjacent doubles: the same double at\nevery one of 2,996 levels from 0.999 down to 1e-300"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/boundary.rs"
-function = "sup_abs_bm_isf"
-mutation = "replace * with +"
-line_has = "let mut l = 0.5 * x0;"
-why = """any positive `x0` gives a bracket, after the two widening loops, and\nthe bisection ends on the same two adjacent doubles: the same double at\nevery one of 2,996 levels from 0.999 down to 1e-300"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/boundary.rs"
-function = "sup_abs_bm_isf"
-mutation = "replace * with /"
-line_has = "let mut l = 0.5 * x0;"
-why = """any positive `x0` gives a bracket, after the two widening loops, and\nthe bisection ends on the same two adjacent doubles: the same double at\nevery one of 2,996 levels from 0.999 down to 1e-300"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/boundary.rs"
-function = "sup_abs_bm_isf"
-mutation = "replace * with +"
-line_has = "let mut h = 1.5 * x0;"
-why = """any positive `x0` gives a bracket, after the two widening loops, and\nthe bisection ends on the same two adjacent doubles: the same double at\nevery one of 2,996 levels from 0.999 down to 1e-300"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/boundary.rs"
-function = "sup_abs_bm_isf"
-mutation = "replace * with /"
-line_has = "let mut h = 1.5 * x0;"
-why = """any positive `x0` gives a bracket, after the two widening loops, and\nthe bisection ends on the same two adjacent doubles: the same double at\nevery one of 2,996 levels from 0.999 down to 1e-300"""
+columns = [40]
+why = """the second `*`: the term tested is already added, and those after the
+later or earlier stop are below an ulp of the sum: no difference at any
+of 3 million `x`"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/boundary.rs"
 function = "sup_abs_bm_isf"
 mutation = "replace < with <="
 line_has = "while sup_abs_bm_sf(l) < alpha {"
-why = """the loop is never entered below a level of 0.5, where `x0 > 2`:\n`P(sup > x0 / 2) >= 4 (Φ(-x0 / 2) - Φ(-3 x0 / 2))`, which is above the level"""
+why = """the loop is never entered below a level of 0.5, where `x0 > 2`:
+`P(sup > x0 / 2) >= 4 (Φ(-x0 / 2) - Φ(-3 x0 / 2))`, which is above the level.
+At `α <= 1e-323`, where `0.25 α` underflows, the original hangs in this loop
+(a fault filed); from 1.5e-323 up the entry holds"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/boundary.rs"
 function = "sup_abs_bm_isf"
 mutation = "replace < with =="
 line_has = "while sup_abs_bm_sf(l) < alpha {"
-why = """the loop is never entered below a level of 0.5, where `x0 > 2`:\n`P(sup > x0 / 2) >= 4 (Φ(-x0 / 2) - Φ(-3 x0 / 2))`, which is above the level"""
+why = """the loop is never entered below a level of 0.5, where `x0 > 2`:
+`P(sup > x0 / 2) >= 4 (Φ(-x0 / 2) - Φ(-3 x0 / 2))`, which is above the level.
+At `α <= 1e-323`, where `0.25 α` underflows, the original hangs in this loop
+(a fault filed); from 1.5e-323 up the entry holds"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/boundary.rs"
 function = "sup_abs_bm_isf"
 mutation = "replace *= with +="
 line_has = "l *= 0.5;"
-why = """the loop is never entered below a level of 0.5, where `x0 > 2`:\n`P(sup > x0 / 2) >= 4 (Φ(-x0 / 2) - Φ(-3 x0 / 2))`, which is above the level"""
+why = """the loop is never entered below a level of 0.5, where `x0 > 2`:
+`P(sup > x0 / 2) >= 4 (Φ(-x0 / 2) - Φ(-3 x0 / 2))`, which is above the level.
+At `α <= 1e-323`, where `0.25 α` underflows, the original hangs in this loop
+(a fault filed); from 1.5e-323 up the entry holds"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/boundary.rs"
 function = "sup_abs_bm_isf"
 mutation = "replace *= with +="
 line_has = "h *= 2.0;"
-why = """the loop is never entered below a level of 0.5: `P(sup > 3 x0 / 2) <=\n2 e^(-9 x0² / 8) = 2 (α / 4)^(9/4) < α`"""
+why = """the loop is never entered below a level of 0.5: `P(sup > 3 x0 / 2) <=
+2 e^(-9 x0² / 8) = 2 (α / 4)^(9/4) < α`"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/boundary.rs"
 function = "sup_abs_bm_isf"
 mutation = "replace *= with /="
 line_has = "l *= 0.5;"
-why = """the loop is never entered below a level of 0.5, where `x0 > 2`:\n`P(sup > x0 / 2) >= 4 (Φ(-x0 / 2) - Φ(-3 x0 / 2))`, which is above the level"""
+why = """the loop is never entered below a level of 0.5, where `x0 > 2`:
+`P(sup > x0 / 2) >= 4 (Φ(-x0 / 2) - Φ(-3 x0 / 2))`, which is above the level.
+At `α <= 1e-323`, where `0.25 α` underflows, the original hangs in this loop
+(a fault filed); from 1.5e-323 up the entry holds"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/boundary.rs"
 function = "sup_abs_bm_isf"
 mutation = "replace *= with /="
 line_has = "h *= 2.0;"
-why = """the loop is never entered below a level of 0.5: `P(sup > 3 x0 / 2) <=\n2 e^(-9 x0² / 8) = 2 (α / 4)^(9/4) < α`"""
+why = """the loop is never entered below a level of 0.5: `P(sup > 3 x0 / 2) <=
+2 e^(-9 x0² / 8) = 2 (α / 4)^(9/4) < α`"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/boundary.rs"
 function = "sup_abs_bm_isf"
 mutation = "replace > with =="
 line_has = "while sup_abs_bm_sf(h) > alpha {"
-why = """the loop is never entered below a level of 0.5: `P(sup > 3 x0 / 2) <=\n2 e^(-9 x0² / 8) = 2 (α / 4)^(9/4) < α`"""
+why = """the loop is never entered below a level of 0.5: `P(sup > 3 x0 / 2) <=
+2 e^(-9 x0² / 8) = 2 (α / 4)^(9/4) < α`"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/boundary.rs"
 function = "sup_abs_bm_isf"
 mutation = "replace > with >="
 line_has = "while sup_abs_bm_sf(h) > alpha {"
-why = """the loop is never entered below a level of 0.5: `P(sup > 3 x0 / 2) <=\n2 e^(-9 x0² / 8) = 2 (α / 4)^(9/4) < α`"""
+why = """the loop is never entered below a level of 0.5: `P(sup > 3 x0 / 2) <=
+2 e^(-9 x0² / 8) = 2 (α / 4)^(9/4) < α`"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/boundary.rs"
 function = "sup_abs_bm_isf"
 mutation = "delete !"
 line_has = "if !h.is_finite() {"
-why = """the loop is never entered below a level of 0.5: `P(sup > 3 x0 / 2) <=\n2 e^(-9 x0² / 8) = 2 (α / 4)^(9/4) < α`"""
+why = """the loop is never entered below a level of 0.5: `P(sup > 3 x0 / 2) <=
+2 e^(-9 x0² / 8) = 2 (α / 4)^(9/4) < α`"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/boundary.rs"
 function = "sup_abs_bm_isf"
 mutation = "replace || with &&"
 line_has = "if mid == lo || mid == hi {"
-why = """once the midpoint is an end, each further pass leaves both ends as they\nare or moves one onto the other, and the answer, their midpoint, is the\nsame: the same double at all 2,996 levels"""
+why = """once the midpoint is an end, each further pass leaves both ends as they
+are or moves one onto the other, and the answer, their midpoint, is the
+same: the same double at all 2,996 levels"""

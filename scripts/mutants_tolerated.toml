@@ -1670,8 +1670,8 @@ why = """both counts' `p` move by the same constant, so the difference of the tw
 BICs that `delta_bic` is compared with is the same but for the rounding of \
 `p ln n`"""
 
-# PLAN 546, batch q (ensemble): a resampling draw on its probability, and a
-# detector's mean after a cut on the mean before the row.
+# PLAN 546, batch q (ensemble): a resampling draw on its probability, and
+# the sign of a zero lean.
 
 [[tolerated]]
 file = "crates/rheon-core/src/ensemble/bagging.rs"
@@ -1703,11 +1703,96 @@ kind = "tie"
 why = "the two part only where a uniform draw is 0.5 to the bit, a chance of `2^-53`"
 
 [[tolerated]]
+file = "crates/rheon-core/src/ensemble.rs"
+function = "PoolLean::lean"
+mutation = "replace > with >="
+line_has = "if r > 0.0 { r.min(1.0) } else { 0.0 }"
+kind = "rounding"
+why = """they part where `A / B` underflows to `-0.0` (`A = -5e-324`, `B = 4`), \
+which the mutant passes on as the lean: only the sign of a zero, and \
+`s + a (b - s)` is the same"""
+
+# PLAN 546, batch q (boundary).
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "sup_abs_bm_isf"
+mutation = "delete -"
+line_has = "let x0 = (-2.0 * libm::log(0.25 * alpha)).max(1.0).sqrt();"
+kind = "rounding"
+why = """another bracket can end one double away, as the tail is not monotone at
+its last bit: at levels near 0.5, such as 0.49658252650694024, the two differ by 1 ulp
+(13 to 57 of 3 million levels; libm 0.2.16)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "sup_abs_bm_isf"
+mutation = "replace * with +"
+line_has = "let x0 = (-2.0 * libm::log(0.25 * alpha)).max(1.0).sqrt();"
+columns = [24, 41]
+kind = "rounding"
+why = """another bracket can end one double away, as the tail is not monotone at
+its last bit: at levels near 0.5, such as 0.49658252650694024, the two differ by 1 ulp
+(13 to 57 of 3 million levels; libm 0.2.16)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "sup_abs_bm_isf"
+mutation = "replace * with /"
+line_has = "let x0 = (-2.0 * libm::log(0.25 * alpha)).max(1.0).sqrt();"
+columns = [24, 41]
+kind = "rounding"
+why = """another bracket can end one double away, as the tail is not monotone at
+its last bit: at levels near 0.5, such as 0.49658252650694024, the two differ by 1 ulp
+(13 to 57 of 3 million levels; libm 0.2.16)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "sup_abs_bm_isf"
+mutation = "replace * with +"
+line_has = "let mut l = 0.5 * x0;"
+kind = "rounding"
+why = """another bracket can end one double away, as the tail is not monotone at
+its last bit: at levels near 0.5, such as 0.49973649771082845, the two differ by 1 ulp
+(80 to 121 of 3 million levels; libm 0.2.16)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "sup_abs_bm_isf"
+mutation = "replace * with /"
+line_has = "let mut l = 0.5 * x0;"
+kind = "rounding"
+why = """another bracket can end one double away, as the tail is not monotone at
+its last bit: at levels near 0.5, such as 0.49973649771082845, the two differ by 1 ulp
+(80 to 121 of 3 million levels; libm 0.2.16)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "sup_abs_bm_isf"
+mutation = "replace * with +"
+line_has = "let mut h = 1.5 * x0;"
+kind = "rounding"
+why = """another bracket can end one double away, as the tail is not monotone at
+its last bit: at levels near 0.5, such as 0.4995398414415697, the two differ by 1 ulp
+(80 to 121 of 3 million levels; libm 0.2.16)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "sup_abs_bm_isf"
+mutation = "replace * with /"
+line_has = "let mut h = 1.5 * x0;"
+kind = "rounding"
+why = """another bracket can end one double away, as the tail is not monotone at
+its last bit: at levels near 0.5, such as 0.4995398414415697, the two differ by 1 ulp
+(80 to 121 of 3 million levels; libm 0.2.16)"""
+
+[[tolerated]]
 file = "crates/rheon-core/src/boundary.rs"
 function = "sup_abs_bm_isf"
 mutation = "replace > with >="
 line_has = "if sup_abs_bm_sf(mid) > alpha {"
-kind = "rounding"
-why = """the two part where the tail at a midpoint is the level to the bit, \
-and end on neighbouring doubles: 328 of 2,996 levels differ, by at most \
-4.3e-15 relative"""
+kind = "below-error"
+why = """the two part where the tail at a midpoint is the level to the bit, and end
+at the two ends of a run of equal values, each solving the tail to its
+rounding: at most 4.3e-15 apart at ordinary levels, 8.1e-13 at 0.99999446
+and 1.5% at `1 - 2^-53` (0.18097 against 0.18366), where the tail is flat"""
