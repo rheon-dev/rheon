@@ -227,10 +227,8 @@ fn a_long_lead_of_nulls_is_told_from_a_long_history() {
             let y = learned(i).then(|| r.normal());
             old.step(y, if i == 0 { 0.0 } else { step(i) }, 1.0);
         }
-        assert!(
-            old.held[1] - old.rows[1] < 1e-13,
-            "nothing of the start is left"
-        );
+        let start = (old.held[1] - old.rows[1]) / old.held[1];
+        assert!(start.abs() < 1e-13, "nothing of the start is left: {start}");
         let mut m = Holt::restore(&old.state()).unwrap();
         m.step(&[], &[Some(0.0)], 1.0, 1.0);
         (m.gain_w[0][1] - 1.0) / (settled * left(1.0, h))

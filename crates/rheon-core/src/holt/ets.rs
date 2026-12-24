@@ -665,7 +665,9 @@ impl Holt {
         let since_start = decay(covered + self.cfg.first_step(), h);
         let left = held - rows;
         let began = left - since_start;
-        let from_first = if began > held * 1e-14 {
+        // The two counts round apart by some 1e-16 of themselves for each row
+        // the half-life remembers.
+        let from_first = if began > held * 1e-11 {
             // Not before the stream's first row, nor after the target's last.
             since_start * left / began
         } else {
