@@ -7,12 +7,14 @@ use super::*;
 /// `(E_row, E_share)` written out from the definition, for the models' gate
 /// tests: `ln_p` the row's log probabilities (up to one constant), `class_w`
 /// the classes' weights, `floor` the prior's under each, `s2` a pair's
-/// variance and `s2_share` the one the shares' sum reads.
+/// variance, `s2_level` the part of it the levels have were the slopes known
+/// and `s2_share` the one the shares' sum reads.
 pub(crate) fn by_definition(
     ln_p: &[f64],
     class_w: &[f64],
     floor: f64,
     s2: impl Fn(usize, usize) -> f64,
+    s2_level: impl Fn(usize, usize) -> f64,
     s2_share: impl Fn(usize, usize) -> f64,
 ) -> (f64, f64) {
     let norm: f64 = ln_p.iter().map(|v| v.exp()).sum();
@@ -27,11 +29,37 @@ pub(crate) fn by_definition(
             let q = 1.0 / (1.0 + near.exp());
             let robust = (pa + pb).powi(2) * q * (1.0 - q);
             let capped = (pa * pb).max(share(a).min(share(b)) * (pa + pb));
-            row += robust.min(capped) * v / 2.0;
+            let level = s2_level(a, b).min(v);
+            row += (robust.min(capped) * level + robust * (v - level)) / 2.0;
             by_share += share(a) * share(b) * s2_share(a, b) / 2.0;
         }
     }
     (row, by_share)
+}
+
+/// A variance `row` of which the levels have `level`.
+fn level_of(row: f64, level: f64) -> Variance {
+    Variance {
+        row,
+        level,
+        share: row,
+    }
+}
+
+thread_local! {
+    /// TEMPORARY: 0 the build's level, 1 the count's, 2 all of it.
+    pub(crate) static FORM: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+}
+
+/// TEMPORARY: the level's variance under [`FORM`].
+pub(crate) fn form(own: f64, row: f64, cw: &[f64], w2: f64, floor: f64, a: usize, b: usize) -> f64 {
+    let total: f64 = cw.iter().sum();
+    let n = |c: usize| cw[c].max(floor) * total / w2;
+    match FORM.with(std::cell::Cell::get) {
+        0 => own,
+        1 => 1.0 / n(a) + 1.0 / n(b),
+        _ => row,
+    }
 }
 
 const EVEN: [f64; 2] = [0.5, 0.5];
@@ -45,7 +73,7 @@ fn sums(p: &[f64], pi: &[f64], s2: &[f64]) -> ClassRisk {
         for b in a + 1..p.len() {
             let gap = (p[a].ln() - p[b].ln()).abs();
             let s2 = *at.next().unwrap();
-            risk.add(class(p, pi, a), class(p, pi, b), gap, s2, s2);
+            risk.add(class(p, pi, a), class(p, pi, b), gap, level_of(s2, s2));
         }
     }
     assert!(at.next().is_none(), "one variance a pair");
@@ -261,7 +289,7 @@ fn the_two_sums_and_both_verdicts_on_worked_rows() {
 fn a_pairs_weight_is_the_lesser_of_near_even_and_its_share() {
     let near = |p: &[f64], pi: &[f64], s2: f64| {
         let gap = (p[0].ln() - p[1].ln()).abs();
-        pair_weight(class(p, pi, 0), class(p, pi, 1), gap, s2.sqrt())
+        pair_weights(class(p, pi, 0), class(p, pi, 1), gap, s2.sqrt()).1
     };
     let sharp = [0.999, 0.001];
     // One standard error nearer to even odds binds on a sharp row.
@@ -304,7 +332,7 @@ fn log_odds_that_are_not_finite_withhold() {
     for gap in [f64::NAN, f64::INFINITY] {
         let mut risk = ClassRisk::new(1.0, ClassSeGate::Probability);
         let half = Class { p: 0.5, share: 0.5 };
-        assert!(!risk.add(half, half, gap, 0.01, 0.01), "{gap}");
+        assert!(!risk.add(half, half, gap, level_of(0.01, 0.01)), "{gap}");
     }
 }
 
@@ -313,7 +341,7 @@ fn a_gap_whose_probability_underflows_reads_a_finite_sum() {
     let mut risk = ClassRisk::new(1.0, ClassSeGate::Probability);
     let sure = Class { p: 1.0, share: 0.5 };
     let never = Class { p: 0.0, share: 0.5 };
-    assert!(risk.add(sure, never, 800.0, 4.0, 4.0));
+    assert!(risk.add(sure, never, 800.0, level_of(4.0, 4.0)));
     assert_eq!(risk.row, 0.0);
     // Its log-odds are still two standard errors past the other limit.
     assert_eq!(risk.share, 0.5);
@@ -324,10 +352,10 @@ fn a_gap_whose_probability_underflows_reads_a_finite_sum() {
 fn adding_a_pair_says_when_the_row_is_past_the_limit() {
     let half = Class { p: 0.5, share: 0.5 };
     let mut risk = ClassRisk::new(1.0, ClassSeGate::Probability);
-    assert!(risk.add(half, half, 0.0, 0.6, 0.6));
-    assert!(!risk.add(half, half, 0.0, 0.6, 0.6));
+    assert!(risk.add(half, half, 0.0, level_of(0.6, 0.6)));
+    assert!(!risk.add(half, half, 0.0, level_of(0.6, 0.6)));
     assert!(
-        !risk.add(half, half, 0.0, 0.0, 0.0),
+        !risk.add(half, half, 0.0, level_of(0.0, 0.0)),
         "no later pair undoes it"
     );
 }
@@ -366,7 +394,7 @@ fn two(l: f64, s: f64) -> ClassRisk {
         p: 1.0 / (1.0 + (-l).exp()),
         share: 0.5,
     };
-    risk.add(class(l), class(-l), l, s * s, s * s);
+    risk.add(class(l), class(-l), l, level_of(s * s, 0.0));
     risk
 }
 
@@ -414,6 +442,11 @@ fn extreme_and_uncertain_log_odds_read_low_by_the_sizes_the_docs_state() {
 fn the_two_sums_read_their_own_variances() {
     let half = Class { p: 0.5, share: 0.5 };
     let mut risk = ClassRisk::new(1.0, ClassSeGate::LogOdds);
-    risk.add(half, half, 0.0, 0.4, 0.8);
+    let var = Variance {
+        row: 0.4,
+        level: 0.4,
+        share: 0.8,
+    };
+    risk.add(half, half, 0.0, var);
     assert_eq!((risk.row, risk.share), (0.05, 0.1));
 }

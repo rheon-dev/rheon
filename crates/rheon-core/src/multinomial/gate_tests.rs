@@ -5,10 +5,11 @@ use super::*;
 use crate::class_risk::tests::by_definition;
 use crate::oracle;
 
-/// The scores and the variance of every contrast, `C x C` by row, at `x`,
+/// The scores, the variance of every contrast and the part of it its classes'
+/// levels have were the slopes known, each `C x C` by row, at `x`,
 /// from the state: the information `H = G + P` at the fit the last step
 /// read, inverted by LU, and `u v'(r H⁻¹ + (1 − r) H⁻¹PH⁻¹)v` for each.
-fn contrasts(m: &Multinomial, x: &[f64]) -> (Vec<f64>, Vec<f64>) {
+fn contrasts(m: &Multinomial, x: &[f64]) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
     let cfg = &m.cfg;
     let (kt, nc, f, k) = (cfg.kt(), cfg.n_classes, cfg.n_frame(), cfg.n_features);
     let icpt = usize::from(cfg.fit_intercept);
@@ -68,22 +69,47 @@ fn contrasts(m: &Multinomial, x: &[f64]) -> (Vec<f64>, Vec<f64>) {
         u * (rho * q + (1.0 - rho) * bias)
     };
     assert_eq!(k, xf.len());
+    // The same of the intercepts' block alone: the slopes known.
+    let q = nc - 1;
+    let block = |of: &[f64]| -> Vec<f64> {
+        (0..q * q)
+            .map(|e| of[(e / q * kt) * f + e % q * kt])
+            .collect()
+    };
+    let (inv_a, prior_a) = (oracle::inverse(&block(&h)), block(&prior));
+    let level = |a: usize, b: usize| {
+        let unit = |c: usize, i: usize| f64::from(u8::from(c == i + 1));
+        let v: Vec<f64> = (0..q).map(|i| unit(a, i) - unit(b, i)).collect();
+        let times = |m: &[f64], v: &[f64]| -> Vec<f64> {
+            m.chunks_exact(q)
+                .map(|r| oracle::dot(r.iter().copied().zip(v.iter().copied())))
+                .collect()
+        };
+        let d = times(&inv_a, &v);
+        let along = |x: &[f64], y: &[f64]| oracle::dot(x.iter().copied().zip(y.iter().copied()));
+        u * (rho * along(&d, &v) + (1.0 - rho) * along(&d, &times(&prior_a, &d)))
+    };
     let mut all = vec![0.0; nc * nc];
+    let mut levels = vec![0.0; nc * nc];
     for b in 1..nc {
         for a in 0..b {
             all[a * nc + b] = s2(a, b);
+            if cfg.fit_intercept {
+                levels[a * nc + b] = level(a, b);
+            }
         }
     }
-    (scores(&m.params, xf, o), all)
+    (scores(&m.params, xf, o), all, levels)
 }
 
 /// `(E_row, E_share)` at `x`, from [`contrasts`].
 fn expected(m: &Multinomial, x: &[f64]) -> (f64, f64) {
     let nc = m.cfg.n_classes;
-    let (z, s2) = contrasts(m, x);
+    let (z, s2, levels) = contrasts(m, x);
     let floor = m.cfg.ridge * m.unit() / nc as f64;
     let s2 = |a: usize, b: usize| s2[a * nc + b];
-    by_definition(&z, &m.class_w, floor, s2, s2)
+    let level = |a: usize, b: usize| levels[a * nc + b];
+    by_definition(&z, &m.class_w, floor, s2, level, s2)
 }
 
 /// Whether every class's share and every contrast at `x` is placed to a
@@ -262,4 +288,42 @@ fn a_dying_signal_is_what_the_default_guards() {
     assert!(50 * by_default <= n, "{by_default} of {n}");
     assert!(10 * by_row > n, "{by_row} of {n}");
     assert!(cost / by_row as f64 > 1.0, "{}", cost / by_row as f64);
+}
+
+fn soft(z: &[f64]) -> Vec<f64> {
+    let top = z.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let e: Vec<f64> = z.iter().map(|v| (v - top).exp()).collect();
+    let t: f64 = e.iter().sum();
+    e.iter().map(|v| v / t).collect()
+}
+
+/// TEMPORARY.
+fn show(name: &str, c: usize, k: usize, h: f64, span: (usize, usize), streams: u64, truth: impl Fn(&[f64]) -> Vec<f64>, at: &[Vec<f64>]) {
+    for form in [2u8, 1, 0] {
+        crate::class_risk::tests::FORM.with(|f| f.set(form));
+        let got = crate::class_risk::probe::probe(
+            || Multinomial::new(MultinomialCfg { n_features: k, n_classes: c, decay: Decay::Halflife(h), ..Default::default() }).unwrap(),
+            &truth, k, streams, span, at);
+        let line: Vec<String> = got.iter().map(|r| format!("{:.1}% {:.3}±{:.3}", 100.0 * r.share, r.cost, r.se)).collect();
+        println!("PROBE {name} h {h} {}: {}", ["conditional", "count", "built"][form as usize], line.join(" | "));
+    }
+}
+
+fn far(k: usize, at: &[f64]) -> Vec<Vec<f64>> {
+    at.iter().map(|v| { let mut x = vec![0.0; k]; x[0] = *v; x }).collect()
+}
+
+macro_rules! probes { ($($n:ident $b:block)*) => { $(#[test] #[ignore = "probe"] fn $n() $b)* } }
+probes! {
+    probe_two { for k in [2, 5, 10] { for (h, span) in [(100.0, (400, 1200)), (30.0, (200, 1000)), (f64::INFINITY, (100, 1500))] {
+        show(&format!("2c {k}f 1%"), 2, k, h, span, 100, |x| soft(&[0.0, -5.6 + 1.5 * x[0]]), &far(k, &[0.0, 3.0, 3.5, 4.0, 5.0])); } } }
+    probe_tenth { for k in [2, 10] { show(&format!("2c {k}f 0.1%"), 2, k, 300.0, (1200, 3000), 60, |x| soft(&[0.0, -8.0 + 1.5 * x[0]]), &far(k, &[0.0, 4.0, 5.0])); } }
+    probe_four { for k in [2, 10] { for (r, sh) in [(-7.2, "0.1%"), (-4.9, "1%")] { for h in [20.0, 100.0, f64::INFINITY] {
+        show(&format!("4c {k}f one {sh}"), 4, k, h, (400, 1600), 25, move |x| soft(&[0.0, 0.3 * x[0], -0.5 * x[1], r + 0.7 * x[0]]), &far(k, &[0.0, 3.0, 5.0])); } } } }
+    probe_other { for h in [20.0, 100.0] {
+        show("4c 2f even", 4, 2, h, (400, 1600), 25, |x| soft(&[0.0, 0.7 * x[0], -0.5 * x[1], 0.4 * x[1]]), &far(2, &[0.0, 3.0]));
+        show("4c 2f vanished", 4, 2, h, (400, 1600), 25, |x| { let p = soft(&[0.0, 0.7 * x[0], -0.5 * x[1]]); vec![p[0], p[1], p[2], 0.0] }, &far(2, &[0.0, 3.0]));
+        show("3c 2f one comes", 3, 2, h, (400, 1600), 25, |_| vec![1.0, 0.0, 0.0], &far(2, &[0.0, 3.0]));
+        show("2c 2f 1% flat", 2, 2, h, (400, 1600), 40, |_| vec![0.99, 0.01], &far(2, &[0.0, 3.5]));
+        show("3c 5f 1% sloped", 3, 5, h, (400, 1600), 60, |x| soft(&[0.0, 0.4 - 0.6 * x[1], -5.4 + 1.5 * x[0]]), &far(5, &[0.0, 3.0, 4.0])); } }
 }

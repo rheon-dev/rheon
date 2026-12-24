@@ -725,6 +725,9 @@ struct Work {
     p: Vec<f64>,
     /// Each class's share of the learned weight, the gate's.
     shares: Vec<f64>,
+    /// The intercepts' information, its factor, and its inverse: the gate's.
+    level_l: Vec<f64>,
+    level: Vec<f64>,
     g: Vec<f64>,
     old: Vec<f64>,
     d: Vec<f64>,
@@ -770,6 +773,8 @@ impl Default for Work {
             z: Vec::new(),
             p: Vec::new(),
             shares: Vec::new(),
+            level_l: Vec::new(),
+            level: Vec::new(),
             g: Vec::new(),
             old: Vec::new(),
             d: Vec::new(),

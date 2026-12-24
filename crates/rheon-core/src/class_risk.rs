@@ -105,6 +105,17 @@ pub(crate) struct Class {
     pub share: f64,
 }
 
+/// The variance of a pair's log-odds at the row.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Variance {
+    /// All of it, `s²`.
+    pub row: f64,
+    /// The part the classes' levels have were the slopes known, `s²_lev`.
+    pub level: f64,
+    /// `s̃²`, which the shares' sum reads.
+    pub share: f64,
+}
+
 /// The row's two sums over the pairs of classes (the module docs), and the
 /// limit they are held to.
 #[derive(Debug, Clone, Copy)]
@@ -126,15 +137,24 @@ impl ClassRisk {
     }
 
     /// Add the pair `(a, b)`, `gap = |z_a − z_b|` its log-odds (from the
-    /// scores: a probability can underflow), `s2` their variance and
-    /// `s2_share` the one the shares' sum reads:
+    /// scores: a probability can underflow) and `var` their variance:
     /// `false` once the row is past the limit, which no later pair undoes,
     /// as every term is at least 0. A term that is not a number, or
     /// infinite, is past it.
     #[inline]
-    pub(crate) fn add(&mut self, a: Class, b: Class, gap: f64, s2: f64, s2_share: f64) -> bool {
-        self.row += 0.5 * pair_weight(a, b, gap, s2.sqrt()) * s2;
-        self.share += 0.5 * (a.share * b.share) * s2_share;
+    pub(crate) fn add(&mut self, a: Class, b: Class, gap: f64, var: Variance) -> bool {
+        let (near_even, capped) = pair_weights(a, b, gap, var.row.sqrt());
+        // Rounding, and the bias a decay adds, can put the level's past the
+        // whole; one that is not a number is given no cap.
+        let level = if var.level > var.row {
+            var.row
+        } else if var.level > 0.0 {
+            var.level
+        } else {
+            0.0
+        };
+        self.row += 0.5 * (capped * level + near_even * (var.row - level));
+        self.share += 0.5 * (a.share * b.share) * var.share;
         self.serves()
     }
 
@@ -145,19 +165,21 @@ impl ClassRisk {
     }
 }
 
-/// `min(r, c)` (the module docs); not a number where the log-odds are not
-/// finite.
+/// `(r, min(r, c))` (the module docs); not numbers where the log-odds are
+/// not finite.
 #[inline]
-fn pair_weight(a: Class, b: Class, gap: f64, s: f64) -> f64 {
+fn pair_weights(a: Class, b: Class, gap: f64, s: f64) -> (f64, f64) {
     if !gap.is_finite() {
-        return f64::NAN;
+        return (f64::NAN, f64::NAN);
     }
     let m = a.p + b.p;
     let e = (-(gap - s).max(0.0)).exp();
     let near_even = m * m * e / ((1.0 + e) * (1.0 + e));
     let at_share = (a.p * b.p).max(a.share.min(b.share) * m);
-    near_even.min(at_share)
+    (near_even, near_even.min(at_share))
 }
 
+#[cfg(test)]
+pub(crate) mod probe;
 #[cfg(test)]
 pub(crate) mod tests;

@@ -470,7 +470,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::class_risk::{Class, ClassRisk, shares_into};
+use crate::class_risk::{Class, ClassRisk, Variance, shares_into};
 use crate::model::{ModelState, OnlineModel, Reason, State, StateError, Step, check_schema};
 use crate::refit_rule;
 use crate::{ClassSeGate, Decay, RefitStatus};
@@ -773,6 +773,9 @@ struct SecondOrderWork {
     p_quad: Vec<f64>,
     /// The cut values' covariance at the row, packed: the gate's.
     v_cov: Vec<f64>,
+    /// The same were the slopes known, and the columns it is formed from.
+    v_lev: Vec<f64>,
+    lev_mat: Vec<f64>,
     v_cut: Vec<f64>,
     dv_cut: Vec<f64>,
     gam: Vec<f64>,
@@ -1234,7 +1237,38 @@ impl Ordinal {
                 so.v_cov[at(i, j)] = ui.iter().zip(uj).map(|(a, b)| a * b).sum();
             }
         }
+        // The cuts' covariance were the slopes known, from `H`'s block of the
+        // thresholds alone: they come first, so its factor is `L`'s first
+        // rows and its solves the first numbers of these.
+        so.lev_mat.clear();
+        so.lev_mat.resize(q * m, 0.0);
+        for (lev, col) in so.lev_mat.chunks_exact_mut(m).zip(so.u_mat.chunks_exact(m)) {
+            lev[..q].copy_from_slice(&col[..q]);
+        }
+        so.v_lev.clear();
+        for i in 0..q {
+            for j in 0..=i {
+                let (ui, uj) = (&so.lev_mat[i * m..i * m + q], &so.lev_mat[j * m..j * m + q]);
+                so.v_lev.push(ui.iter().zip(uj).map(|(a, b)| a * b).sum());
+            }
+        }
         if rho < 1.0 {
+            for lev in so.lev_mat.chunks_exact_mut(m) {
+                fit::backward(&w.read_l[..q * (q + 1) / 2], &mut lev[..q]);
+            }
+            prior.bilinear(
+                link,
+                &w.theta,
+                beta,
+                &mut so.cats,
+                &so.lev_mat,
+                m,
+                &mut so.bilin,
+                &mut so.p_quad,
+            );
+            for (v, bias) in so.v_lev.iter_mut().zip(&so.p_quad) {
+                *v = rho * *v + (1.0 - rho) * bias;
+            }
             fit::half_solve_cols(
                 &w.read_l,
                 &mut so.u_mat,
@@ -1274,10 +1308,26 @@ impl Ordinal {
         for b in 1..nc {
             for a in 0..b {
                 let gap = (w.cats.logp[a] - w.cats.logp[b]).abs();
-                let var = |r| u * pairs::log_odds_variance(&w.cats, r, &w.so.v_cov, a, b);
-                let s2 = var(own);
-                let s2_share = if by_link { var(at_shares) } else { s2 };
-                if !risk.add(class(a), class(b), gap, s2, s2_share) {
+                let var = |r, cov| u * pairs::log_odds_variance(&w.cats, r, cov, a, b);
+                let row = var(own, &w.so.v_cov);
+                let level = var(own, &w.so.v_lev);
+                #[cfg(test)]
+                let level = crate::class_risk::tests::form(
+                    level,
+                    row,
+                    &self.class_w,
+                    self.class_w2,
+                    floor,
+                    a,
+                    b,
+                );
+                let share = if by_link {
+                    var(at_shares, &w.so.v_cov)
+                } else {
+                    row
+                };
+                let var = Variance { row, level, share };
+                if !risk.add(class(a), class(b), gap, var) {
                     return false;
                 }
             }

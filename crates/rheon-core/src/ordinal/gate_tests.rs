@@ -168,8 +168,23 @@ fn expected(m: &Ordinal, x: &[f64]) -> (f64, f64) {
         }
         variance(&v)
     };
+    // The thresholds' block alone: the slopes known.
+    let block = |of: &[f64]| -> Vec<f64> { (0..q * q).map(|e| of[(e / q) * n + e % q]).collect() };
+    let full_h = full(&|e| packed[e] + m.gram[e]);
+    let (inv_t, prior_t) = (oracle::inverse(&block(&full_h)), block(&prior));
+    let level = |a: usize, b: usize| {
+        let v: Vec<f64> = slopes[..q].iter().map(|g| g[a] - g[b]).collect();
+        let times = |m: &[f64], v: &[f64]| -> Vec<f64> {
+            m.chunks_exact(q)
+                .map(|r| oracle::dot(r.iter().copied().zip(v.iter().copied())))
+                .collect()
+        };
+        let d = times(&inv_t, &v);
+        let along = |x: &[f64], y: &[f64]| oracle::dot(x.iter().copied().zip(y.iter().copied()));
+        u * (rho * along(&d, &v) + (1.0 - rho) * along(&d, &times(&prior_t, &d)))
+    };
     let ln_p = log_probs(link, &gamma, q, xf, o);
-    by_definition(&ln_p, &m.class_w, floor, s2, s2_share)
+    by_definition(&ln_p, &m.class_w, floor, s2, level, s2_share)
 }
 
 /// The largest sum a gate reads at `x`, found as the limit at which its
@@ -312,4 +327,47 @@ fn four_classes_read_the_shares_scale_far_from_and_near_the_cuts() {
         assert!((got.0 / own - 1.0).abs() < 1e-6, "{link:?} {eta}: {got:?}");
         assert!((got.1 / new - 1.0).abs() < 1e-6, "{link:?} {eta}: {got:?}");
     }
+}
+
+/// TEMPORARY.
+fn show(name: &str, link: OrdinalLink, cuts: &[f64], k: usize, slope: f64, h: f64, span: (usize, usize), streams: u64) {
+    let truth = |x: &[f64]| {
+        let mut c = Cats::default();
+        c.eval(link, cuts, slope * x[0]);
+        c.p
+    };
+    let at: Vec<Vec<f64>> = [0.0, 3.0, 4.0, 5.0].iter().map(|v| { let mut x = vec![0.0; k]; x[0] = *v; x }).collect();
+    for form in [2u8, 1, 0] {
+        crate::class_risk::tests::FORM.with(|f| f.set(form));
+        let got = crate::class_risk::probe::probe(
+            || Ordinal::new(OrdinalCfg { n_features: k, n_classes: cuts.len() + 1, link, decay: Decay::Halflife(h), ..Default::default() }).unwrap(),
+            truth, k, streams, span, &at);
+        let line: Vec<String> = got.iter().map(|r| format!("{:.1}% {:.3}±{:.3}", 100.0 * r.share, r.cost, r.se)).collect();
+        println!("PROBE ord {name} {link:?} h {h} {}: {}", ["conditional", "count", "built"][form as usize], line.join(" | "));
+    }
+}
+
+#[test]
+#[ignore = "probe"]
+fn probe_ordinal() {
+    for k in [2, 5, 10] {
+        for h in [100.0, 30.0, f64::INFINITY] {
+            show(&format!("2c {k}f"), OrdinalLink::Logit, &[6.0], k, 1.5, h, (400, 1200), 80);
+        }
+    }
+    for link in [OrdinalLink::Probit, OrdinalLink::Cloglog] {
+        show("2c 2f", link, &[3.2], 2, 0.8, 100.0, (400, 1200), 80);
+    }
+}
+
+#[test]
+#[ignore = "probe"]
+fn probe_ordinal_four() {
+    for k in [2, 10] {
+        for h in [20.0, 100.0, f64::INFINITY] {
+            show(&format!("4c {k}f top 0.5%"), OrdinalLink::Logit, &[-1.0, 1.0, 6.5], k, 1.5, h, (400, 1600), 30);
+            show(&format!("4c {k}f top 0.1%"), OrdinalLink::Logit, &[-1.0, 1.0, 7.5], k, 0.8, h, (400, 1600), 30);
+        }
+    }
+    show("4c 2f top 0.5%", OrdinalLink::Cloglog, &[-1.0, 0.3, 2.2], 2, 0.4, 100.0, (400, 1600), 30);
 }
