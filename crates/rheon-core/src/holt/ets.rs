@@ -174,13 +174,13 @@ fn cadence_gain(lam: f64, w: f64, held: f64) -> (f64, f64) {
 }
 
 /// The trend's gain under a fixed form, and it a clock unit, for a slope
-/// measured over a step of `s`: a weighted mean's as [`cadence_gain`] is,
-/// with the slope weighed by the clock it was measured over, `h = w·s/(λ·V +
-/// w·s)`, and the weight then held. The weight starts saturated at the
-/// first learned step, `s/(1 − λ)`, which is about `half-life/ln 2` whatever
-/// that step is; a first step of no clock sets none, and moves no trend. The gain a clock unit, `w/(λ·V + w·s)`, is what the level's
-/// move is multiplied by: it stays in range where the slope, a move over a
-/// step as small as `1e-300`, does not.
+/// measured over a step of `s`: a weighted mean's as [`cadence_gain`] is, with
+/// the slope weighed by the clock it was measured over, `h = w·s/(λ·V + w·s)`,
+/// and the weight then held. The weight starts saturated at the first learned
+/// step, `s/(1 − λ)`, which is about `half-life/ln 2` whatever that step is; a
+/// first step of no clock sets none, and moves no trend. The gain a clock unit,
+/// `w/(λ·V + w·s)`, is what the level's move is multiplied by: it stays in
+/// range where the slope, a move over a step as small as `1e-300`, does not.
 fn slope_gain(lam: f64, w: f64, s: f64, held: f64) -> (f64, f64, f64) {
     if held.is_nan() && lam >= 1.0 {
         return (0.0, 0.0, held);
