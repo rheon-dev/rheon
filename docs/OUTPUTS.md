@@ -624,7 +624,7 @@ The fields of `rp.spec.dynamic_factor("m", targets=["y", "x0", "x1"], factors=1)
 | `resid_x0` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; on every row of a target that is a formula target, whose value is not known at its row; and on a row of a `tobit` bracket whose ends, held to the limits, do not meet | the row's known time |
 | `pred_x1` | `f64` | the prediction for `<t>`, computed from the state **before** this row | while withheld | its row |
 | `resid_x1` | `f64` | `y - pred` for `<t>` | while withheld; where the target is null; on every row of a target that is a formula target, whose value is not known at its row; and on a row of a `tobit` bracket whose ends, held to the limits, do not meet | the row's known time |
-| `factor0` | `f64` | the filtered value of common factor `<j>` after this row's update, read from the row's own series | while withheld | the row's known time |
+| `factor0` | `f64` | the filtered value of common factor `<j>` after this row's update, read from the row's own series; an estimated factor is measured from its own weighted mean over the learned rows, which moves a little each row | while withheld | the row's known time |
 | `weight_sum` | `f64` | accumulated weight before the model learns this row, and before its own decay ([shared field](#fields-most-models-write)) | never | its row |
 | `settled_frac` | `f64` | how far the model had come toward its steady state under decay before this row ([shared field](#fields-most-models-write)) | where nothing decays | its row |
 | `withheld_reason` | `cat` | why the row's predictions are null ([shared field](#fields-most-models-write)) | where nothing was withheld | its row |

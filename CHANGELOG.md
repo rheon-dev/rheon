@@ -794,7 +794,7 @@ functions or window operators, outside the `Moves:` grammar.
   rows and 25 µs over 2,000 (8.2 µs with `scale` given, which skips the
   scan for the window's scales), 31.5 µs for an RBF through 16 neighbors;
   the state at 2,000 rows 214 KiB, 261 KiB under `window_size`.
-- **`dynamic_factor`, a dynamic factor model** (PLAN 811; Jungbacker
+- **`dynamic_factor`, a dynamic factor model** (PLAN 811, 905; Jungbacker
   and Koopman 2015). A panel of two or more series, `targets`, driven by
   `factors` common factors that follow a VAR of `factor_order`: each row
   predicts every series from the factors before its targets (`pred_<t>`),
@@ -811,23 +811,41 @@ functions or window operators, outside the `Moves:` grammar.
   (`below_warm_rows`, `not_converged`, `not_identified` meanwhile, and
   `on_bound` for a fit whose VAR is not stable); online
   EM then steps the parameters from decayed sufficient statistics of the
-  filtered moments, rotated so the factors' innovations stay standard. On
+  filtered moments, rotated so the factors' innovations stay standard. Each
+  M-step moves the factors' origin to their weighted mean over the learned
+  rows, and the statistics, the filter, the smoother and the intercepts with
+  it, so no prediction moves: the level a persistent factor carries is fixed
+  only by the factors' pull to their mean, and estimating it lost a factor of
+  coefficient 0.98 to 0.99 (1.07 to 3.0 times the squared error of the filter
+  at the truth, and 2.6 to 18 times on a random walk; now at most 1.003).
+  `factor<j>` is so a distance from the factor's own mean. Each series is
+  regressed on a constant and the factors over its own rows, in sums taken
+  about its own means: a level of 1e9 costs no digits past its own, and a
+  panel whose series come and go is fitted as a full one is. A series'
+  variance is its residual sum over its residual degrees of freedom, and a
+  start that leaves a series two or fewer waits (`not_identified`). Against
+  `DynamicFactorMQ` fitted to the first half of 6,000 rows and filtered on,
+  the second half's squared error is 0.9995 to 1.0002 times its (factors of
+  0.98 and 0.99, series of mean 0 and 5). Loadings that change need a
+  `half_life`: without one, a change halfway cost 1.43 to 2.17 times the
+  filter's error at 0.98, and 1.005 to 1.023 with `half_life=500`. On
   simulated panels of 8 to 20 series and 3,000 rows without decay, the
-  one-step mean squared error over the last 1,000 rows is within 0.9% of
+  one-step mean squared error over the last 1,000 rows is within 0.3% of
   `DynamicFactorMQ.fit()`'s in-sample predictions and of the filter at the
   true parameters. A start waits while its buffer does not span the series,
   where EM drives a series' variance to its floor (on a 50-seed grid of 10
   series, accepting such starts left a 95th percentile of 26% excess error
-  and one seed's VAR exploding; waiting, the worst is 0.9%), and an online
-  step whose VAR is not stable is not taken. A row costs about 10 us at
-  `n = 100`, `r = 3`, `p = 2` (15 us with `smooth_lag = 5`; arm64, one
-  thread), the stability check about 0.4 us of it. `min_weight` withholds
+  and one seed's VAR exploding; waiting, the 95th percentile is 0.6% and the
+  worst 1.7%, a start that leaves one series between two and four residual
+  degrees of freedom), and an online
+  step whose VAR is not stable is not taken. A row costs about 4.3 us at
+  `n = 100`, `r = 3`, `p = 2` (arm64, one thread). `min_weight` withholds
   the factors with the predictions. `features`, `embargo` and `label_clock`
   are refused. The
   state is `8 (n r + 2 n + r² p)` bytes of parameters, `8 (m + m²)` of
-  filter (`m = r (p + 1)`), `8 ((m + 1)² + n (r + 3))` of statistics and
-  `8 L (m + m² + 3)` of smoother, about 10.5 KB at `n = 100`, `r = 3`,
-  `p = 2`, plus the start's buffer of `8 (n + 3)` bytes a row within
+  filter (`m = r (p + 1)`), `8 (n + 1)` of weights, `8 ((m + 1)² + n (2 r + 5
+  + r (r + 1) / 2))` of statistics and `8 L (m + m² + 3)` of smoother, about
+  20 KB at `n = 100`, `r = 3`, `p = 2`, plus the start's buffer of `8 (n + 3)` bytes a row within
   `max_state_bytes`. `SCHEMA_VERSION` stays `76` (unreleased): the new
   `ModelState` variant `DynamicFactor` is frozen in fixtures of every form
   (buffering, held not converged, not identified and on a bound, started with and
@@ -2333,6 +2351,18 @@ functions or window operators, outside the `Moves:` grammar.
   `huber.*`, `quantile.*`, `glm.*`.
 
 ### Performance
+
+- **`dynamic_factor`'s regression a series at a time** (PLAN 905) keeps each
+  series' own Gram of the factors, and its row allocates nothing. On arm64
+  (instructions retired a row) it went from 254,451 to 130,593 at 100 series,
+  3 factors and 2 lags, from 175,708 to 58,462 at 100 series and 1 factor
+  with `smooth_lag = 5`, and from 45,906 to 9,061 at 8 series and 1 factor.
+  From 6 factors the solves, in proportion to the series times the cube of
+  the factors, outweigh the allocations saved: from 467,022 to 984,755 at 100
+  series and 6 factors, and from 691,509 to 1,817,747 at 8. A group's state
+  grew from 11,272 to 20,072 bytes at 100 series, 3 factors and 2 lags, and
+  from 648 to 904 at 8 series and 1 factor. No release carried the earlier
+  form.
 
 - **`fm`'s step in any units** (PLAN 902) reads every feature through its
   running mean and spread and divides each step by its curvature. On arm64

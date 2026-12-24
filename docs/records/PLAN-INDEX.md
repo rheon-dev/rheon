@@ -807,3 +807,4 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 898. **The selection scores age a late row at `selection_half_life`**
 - [x] 901. **`kalman`'s and `rls`'s default noise gate is a start gate: it counts the rows since the fit started and stays open once passed, so a fast fit is served**
 - [x] 902. **`fm` in any units: it standardizes its features and divides each step by its curvature, so no unit of a feature, the target or the weights moves a prediction, and one set of defaults serves every half-life**
+- [x] 905. **`dynamic_factor` follows a persistent factor: the factors' origin moves to their weighted mean on every M-step, each series is regressed on a constant and the factors over its own rows, its variance is read over its residual degrees of freedom, and a start leaving two or fewer waits**

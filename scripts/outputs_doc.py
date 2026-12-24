@@ -451,7 +451,8 @@ MEANING: dict[str, str] = {
     "state": "the most likely state for this row: the one with the largest `predicted_state<j>`",
     "factor<j>": (
         "the filtered value of common factor `<j>` after this row's update, read from the row's "
-        "own series"
+        "own series; an estimated factor is measured from its own weighted mean over the learned "
+        "rows, which moves a little each row"
     ),
     "smoothed_factor<j>": (
         "the fixed-lag smoothed value of common factor `<j>` at `smooth_lag` learned rows earlier, "

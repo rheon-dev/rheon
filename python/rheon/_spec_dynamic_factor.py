@@ -37,9 +37,12 @@ def dynamic_factor(
     ``weight``, ``session`` and ``group`` live in :mod:`rheon.spec`. Without
     ``half_life`` or ``lam`` every learned row counts equally in the estimate,
     as in statsmodels' fit; with one, a row's weight decays with its age on
-    the clock, so the estimate follows parameters that change. A decay is
-    refused beside ``params``, which nothing estimates. ``fit_intercept``
-    (default ``True``) gives each series a mean. No ``features``. Delayed
+    the clock, so the estimate follows parameters that change. Give one where
+    the loadings may change: without it the estimate averages the old loadings
+    with the new. A decay is refused beside ``params``, which nothing
+    estimates. ``fit_intercept`` (default ``True``) gives each series an
+    intercept. Turn it off only for series already centered on a level you
+    know. No ``features``. Delayed
     learning (``embargo``, ``label_clock``, a formula target) is refused: the
     factors step once a learned row, so a row learned late would step them
     past rows that came after it. A null target leaves that series out of
@@ -82,7 +85,9 @@ def dynamic_factor(
         accepted, or below ``min_weight``.
     ``factor<j>``
         The filtered factors after the row's update, read from the row's own
-        series: post-target.
+        series: post-target. With ``fit_intercept`` they are measured from
+        their own weighted mean over the learned rows, which moves a little
+        each row (Notes, "The level").
     ``smoothed_factor<j>``, ``smoothed_for``
         With ``smooth_lag``: on a learned row, the factors of the row
         ``smooth_lag`` learned rows back given every row up to this one, and
@@ -94,7 +99,8 @@ def dynamic_factor(
     ``settled_frac``, ``withheld_reason``
         Shared readiness fields (:mod:`rheon.spec`). ``withheld_reason`` reads
         ``below_warm_rows`` while the start buffers, ``not_identified`` while
-        its rows do not span the series or its fit fails the test against
+        its rows do not span the series, or its fit leaves a series' variance
+        two residual degrees of freedom or fewer or fails the test against
         independent series, ``not_converged`` when its EM runs out of
         iterations, or ``on_bound`` when its fit's VAR is not stable.
     ``coef``
@@ -137,16 +143,33 @@ def dynamic_factor(
         a = a⁻ + G S⁻¹ u,    P = P⁻ − G (P⁻_ff − S⁻¹) Gᵀ
 
     Estimated, the parameters follow online EM on decayed sufficient
-    statistics of the filtered moments (``E[α αᵀ] = a aᵀ + P``), each row's
-    weight ``w`` and decay factor ``d`` from its clock step:
+    statistics of the filtered moments (``E[α αᵀ] = a aᵀ + P``). A row of
+    weight ``w`` whose clock step decays by ``d`` multiplies every sum by
+    ``d``, then adds to the factors' sums and to those of each series it
+    observes. A series' sums are taken about its own weighted means ``ȳ_i``
+    and ``f̄_i``:
 
     .. code-block:: text
 
-        S   ← d S + w E[z zᵀ],  z = [1, α_t];  V_i ← d V_i + w
-        Y_i ← d Y_i + w y_i E[f_t];  Q_i ← d Q_i + w y_i²
-        μ_i = the series' weighted mean,  Λ_i = (ρ_i S_ff)⁻¹ (Y_i − μ_i ρ_i S_f),  ρ_i = V_i / V
-        σ²_i = Q_i / V_i − μ_i² − Λ_i · (Y_i − μ_i ρ_i S_f) / V_i
-        A = S_fx S_xx⁻¹,  Q = (S_ff − A S_fxᵀ) / V,  then rotated to Q = I
+        S   ← d S + w E[z zᵀ],   z = [1, α_t],   its corner the weight V
+        V_i ← d V_i + w,   g = (V_i − w) / V_i,   u = y_i − ȳ_i,   v = a_f − f̄_i
+        C_i ← d C_i + w g u v,   M_i ← d M_i + w g u²,   G_i ← d G_i + w (g v vᵀ + P_ff)
+        ȳ_i ← ȳ_i + (w / V_i) u,   f̄_i ← f̄_i + (w / V_i) v
+        e_i = y_i − μ_i − Λ_iᵀ a_f,   h_i = Λ_iᵀ P_ff Λ_i / σ²_i
+        R_i ← d R_i + w e_i²,   H_i ← d H_i + w h_i
+
+    The M-step moves the factors' origin to their weighted mean ``δ``, fits
+    the VAR, and regresses each series on a constant and the factors:
+
+    .. code-block:: text
+
+        δ = S_f / V,   then S, f̄_i and a less δ
+        A = S_fx S_xx⁻¹,   Q = (S_ff − A S_fxᵀ) / V
+        Λ_i = G_i⁻¹ C_i,   μ_i = ȳ_i − Λ_iᵀ f̄_i,   σ²_i = R_i / (V_i − H_i)
+
+    then rotates the factors so that ``Q = I``. A row whose ``A`` is not
+    stable takes no part of the step. Without an intercept the means and
+    ``δ`` are ``0`` and ``g`` is ``1``.
 
     .. rubric:: Examples
 
@@ -178,7 +201,7 @@ def dynamic_factor(
     .. code-block:: text
 
         ['below_warm_rows', 'not_identified']
-        (10, 10, 14)
+        (20, 20, 24)
 
     .. rubric:: See also
 
@@ -203,14 +226,29 @@ def dynamic_factor(
     the rows seen have doubled. A try whose buffer does not span the series
     (its standardized rows' Gram not positive definite) is not fitted, since
     EM there drives a series' variance to its floor; a fit whose VAR is not
-    stable is not accepted. The buffer holds what ``max_state_bytes``
+    stable is not accepted, nor is one that leaves some series' variance two
+    residual degrees of freedom or fewer: a factor has then been spent on
+    that one series. The buffer holds what ``max_state_bytes``
     leaves past the model's fixed part, its oldest row leaving as each new one
     comes.
 
-    **The intercept.** ``μ`` is each series' weighted mean, as
-    ``DynamicFactorMQ`` takes it when it standardizes, not estimated with the
-    loadings: estimated jointly, a persistent factor carries a level that the
-    intercepts offset, and EM climbs that ridge without end.
+    **The level.** Adding a constant to a factor and taking ``Λ`` times it
+    from the intercepts leaves every ``μ + Λ f`` as it was. Only the factors'
+    pull toward their mean tells the two apart. It fixes a factor's mean to
+    about ``1 / ((1 − φ) √T)`` after ``T`` rows at a VAR coefficient ``φ``,
+    and not at all for a random walk. The forecast does not need it. So the
+    model fixes it by a rule: each M-step puts the factors' origin at their
+    weighted mean over the learned rows, and moves the statistics, the filter
+    and the intercepts with it, which changes no prediction. ``factor<j>`` is
+    therefore a distance from that mean, and under a short ``half_life`` a
+    persistent factor reads as its distance from its recent mean. A series'
+    intercept is its weighted mean when every row observes it.
+
+    **The variance.** ``h_i`` is the share of a series' own observation in its
+    fitted value, so ``V_i − H_i`` counts the series' residual degrees of
+    freedom, and ``σ²_i`` is the root of its score equation. EM's own step
+    moves toward that root ever more slowly as the variance nears ``0``, and
+    never leaves ``0``. It is taken only where no degree of freedom is left.
 
     **Reference parity.** At given ``params``, the predictions, the filtered
     factors and each row's log-likelihood are statsmodels'
@@ -219,16 +257,16 @@ def dynamic_factor(
     component is held against ``DynamicFactorMQ.fit()`` without decay.
 
     **Approximation.** Online EM reads filtered moments where batch EM reads
-    smoothed ones, each row's at the parameters it was filtered at, and one
-    Gram of the factors serves every series, scaled to the series' own
-    weight; it is exact for a series observed on every row.
+    smoothed ones, each row's at the parameters it was filtered at. Each
+    series is regressed on the factors over its own rows, so nulls and series
+    that come and go are fitted exactly as a full panel is.
 
-    **State.** With ``n`` series, ``r`` factors, order ``p``, ``m = r (p +
-    1)`` and ``q = r + 1`` (``r`` without an intercept): the parameters
-    ``8 (n r + 2 n + r² p)`` bytes, the filter ``8 (m + m²)``, the weights
-    ``8 (n + 1)``, the statistics ``8 ((m + 1)² + n (q + 2))``, a smoother
-    ``8 L (m + m² + 3)``, and until the start is accepted the buffer, ``8 (n
-    + 3)`` a row. At ``n = 100``, ``r = 3``, ``p = 2``: about 10 KB.
+    **State.** With ``n`` series, ``r`` factors, order ``p`` and ``m = r (p +
+    1)``: the parameters ``8 (n r + 2 n + r² p)`` bytes, the filter ``8 (m +
+    m²)``, the weights ``8 (n + 1)``, the statistics ``8 ((m + 1)² + n (2 r +
+    5 + r (r + 1) / 2))``, a smoother ``8 L (m + m² + 3)``, and until the
+    start is accepted the buffer, ``8 (n + 3)`` a row. At ``n = 100``, ``r =
+    3``, ``p = 2``: about 20 KB.
     """
     model: dict[str, Any] = {"type": "dynamic_factor", "factors": factors}
     # Each absent when not given, as the Rust spec leaves it out, so a bank
