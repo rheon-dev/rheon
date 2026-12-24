@@ -195,3 +195,25 @@ fn a_restored_label_must_be_below_the_class_count() {
     fewer.cfg.n_classes = 2;
     assert!(KnnClassifier::restore(&fewer.state()).is_err());
 }
+
+/// A clock window bounds the clock it holds, closed only under `both`; a
+/// row window bounds none. Every row writes the weights it gated on, which
+/// the accessor reads.
+#[test]
+fn the_window_says_what_clock_it_holds_and_what_weights_a_row_gates_on() {
+    for closed in [crate::WindowClosed::Right, crate::WindowClosed::Both] {
+        let mut c = clock_cfg(None);
+        c.knn.closed = closed;
+        let m = KnnClassifier::new(c).unwrap();
+        let b = m.state_clock_span().expect("a clock window");
+        assert_eq!((b.span, b.span_ns, b.clears_on_gap), (1000.0, None, false));
+        assert_eq!(b.inclusive, closed == crate::WindowClosed::Both);
+    }
+    let mut m = KnnClassifier::new(rows_cfg()).unwrap();
+    assert!(m.state_clock_span().is_none());
+    assert!(m.row_writes_weights());
+    m.step(&[0.0], &[Some(1.0)], 1.0, 2.0);
+    let mut w = vec![9.0, 9.0];
+    assert!(m.target_n_eff_into(&mut w));
+    assert_eq!(w, vec![2.0]);
+}
