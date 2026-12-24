@@ -42,6 +42,10 @@ fn fm_predict_is_the_step() {
         fm_cfg(),
         fm_ffm_cfg(),
         FmCfg {
+            schedule: LearningRate::InvScaling { power: 0.5 },
+            ..fm_cfg()
+        },
+        FmCfg {
             loss: FmLoss::Logistic,
             schedule: LearningRate::InvScaling { power: 0.5 },
             ..fm_cfg()

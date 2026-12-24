@@ -2,11 +2,16 @@
 //! fixture: the latents of the plain machine and of the field-aware one
 //! (`fields`), the features' moments with the centres and without, the
 //! targets' spreads and their absence under the logistic loss, the Kish sums
-//! the default floor keeps, and each target's own size of the weights. Kept apart from
+//! the default floor keeps, each target's own size of the weights, and the
+//! coefficients in each of their two units, a feature's own once its scale is
+//! known and its standard deviations until then. Kept apart from
 //! `state_fixtures.rs` to hold that file under the repository's
 //! source-size cap.
 
 use super::*;
+
+/// The cases' features.
+const K: usize = 2;
 
 fn decoded(name: &str) -> rmpv::Value {
     let f = frozen::ALL
@@ -27,7 +32,7 @@ fn the_fm_forms_are_written() {
         full.extend_from_slice(path);
         at(&v, &full).map_or(0, held)
     };
-    for name in ["fm", "fm_ffm", "fm_kish", "fm_logistic"] {
+    for name in ["fm", "fm_start", "fm_ffm", "fm_kish", "fm_logistic"] {
         assert!(part(name, &["latent"]) > 0, "{name}: its latents");
         assert!(part(name, &["beta"]) > 0, "{name}: its weights");
         assert!(
@@ -35,9 +40,29 @@ fn the_fm_forms_are_written() {
             "{name}: each target's own size"
         );
     }
-    for name in ["fm", "fm_ffm", "fm_kish", "fm_logistic"] {
-        for part_of in ["var", "mad", "known"] {
-            assert!(part(name, &["scaler", part_of]) > 0, "{name}: {part_of}");
+    // The scales known and not, and `σ_0` set and not.
+    let targets = |name: &str, key: &str| {
+        let v = decoded(name);
+        let of = at(&v, &["model", "Fm", "target"]).unwrap_or_else(|| panic!("{name}: no target"));
+        let each = of.as_array().unwrap().iter();
+        each.map(|t| at(t, &[key]).map_or(0, held)).sum::<usize>()
+    };
+    for (name, known, set) in [
+        ("fm", K, Some(2)),
+        ("fm_ffm", K, Some(2)),
+        ("fm_logistic", K, None),
+        ("fm_kish", 0, Some(2)),
+        ("fm_start", 0, Some(0)),
+    ] {
+        assert_eq!(part(name, &["scaler", "known"]), known, "{name}: known");
+        for of in ["var", "mad"] {
+            assert_eq!(part(name, &["scaler", of]), K, "{name}: {of}");
+        }
+        if let Some(set) = set {
+            assert_eq!(targets(name, "pair"), set, "{name}: the pairs' scale");
+            for of in ["mad", "crowd"] {
+                assert_eq!(targets(name, of), 2, "{name}: the targets' {of}");
+            }
         }
     }
     for of in ["center", "offset"] {

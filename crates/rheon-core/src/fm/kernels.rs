@@ -304,7 +304,8 @@ impl pulp::WithSimd for Partners<'_> {
 }
 
 /// `Σ_{i,h} z_i² |C_{i,h}|² / D_{i,h}`, and `D_{i,h} = s_y + σ_0 T_{i,h}` in
-/// `d`. `|C|²` is read from `partners`, or, for `bound`, is at most what is
+/// `d`, its sign turned where `T` is 0: there `C` is 0 too, whatever its
+/// bound, and the block takes the penalty's step alone. `|C|²` is read from `partners`, or, for `bound`, is at most what is
 /// written there from the score's own sums: `|S − a v|² <= 2 (|S|² + a² |v|²)`.
 pub(super) struct Steep<'a> {
     pub(super) shape: Shape<'a>,
@@ -343,7 +344,11 @@ impl Steep<'_> {
                 let (b, at) = (i * f + h, h * f + g);
                 let own = if h == g { n[b] } else { 0.0 };
                 let others = t[at] - own * u2[i];
-                let of = self.sy + self.pair * if others > 0.0 { others } else { 0.0 };
+                let of = if others > 0.0 {
+                    self.sy + self.pair * others
+                } else {
+                    -self.sy
+                };
                 let most = 2.0 * (s2[at] + a[i] * a[i] * own);
                 c2[b] = if self.bound { most } else { c2[b] };
                 d[b] = of;
@@ -398,7 +403,8 @@ impl pulp::WithSimd for Weights<'_> {
 }
 
 /// What [`Update`] multiplies each block by, from its `D` in `keep`:
-/// `step = rate r_i / D` and `keep = 1 − shrink / D + step a_i` (the last
+/// `step = rate r_i / D`, 0 where `D` is turned (`s_y` alone may be small
+/// enough to overflow it), and `keep = 1 − shrink / D + step a_i` (the last
 /// term where `S_{h,f_i}` has the block's own part). Returned, a bound on
 /// the sum of the new `|v_{i,h}|² / 2`, finite only where each latent is:
 /// `|v'|² <= 2 (keep² |v|² + step² |S|²)`.
@@ -427,10 +433,10 @@ impl Blocks<'_> {
             let g = field(i);
             for h in 0..f {
                 let b = i * f + h;
-                let by = if keep[b] > 0.0 { 1.0 / keep[b] } else { 0.0 };
+                let by = if keep[b] != 0.0 { 1.0 / keep[b] } else { 0.0 };
                 let own = if h == g { a[i] } else { 0.0 };
-                step[b] = self.rate * by * r[i];
-                keep[b] = 1.0 - self.shrink * by + step[b] * own;
+                step[b] = self.rate * by.max(0.0) * r[i];
+                keep[b] = 1.0 - self.shrink * by.abs() + step[b] * own;
                 most[b] =
                     keep[b] * keep[b] * n[b] + step[b] * step[b] * (most[b] + own * own * n[b]);
             }

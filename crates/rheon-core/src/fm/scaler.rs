@@ -291,13 +291,20 @@ impl Scaler {
     }
 }
 
-/// Whether `bears = rows · mad²` makes the scale of a feature of variance
-/// `var` known. For a feature of two values, a one-hot column among them,
-/// `mad²/var` is `4q(1 − q)` and the scale's relative standard error is at
-/// most `(rows · mad² / var)^−½`; a normal one's is smaller still.
+/// Whether `bears = rows · mad²` rows bear on a variance `var` enough for its
+/// root to be known. For two values, a one-hot column among them, `mad²/var`
+/// is `4q(1 − q)` and the root's relative standard error is at most
+/// `(rows · mad² / var)^−½`; a normal variable's is smaller still.
+#[inline(always)]
+pub(super) fn borne(bears: f64, var: f64) -> bool {
+    bears >= KNOWN * var
+}
+
+/// Whether the scale of a feature is known: [`borne`], and a variance the
+/// coefficients can be divided by.
 #[inline(always)]
 pub(super) fn knows(bears: f64, var: f64) -> bool {
-    bears >= KNOWN * var && var >= LEAST_VARIANCE
+    borne(bears, var) && var >= LEAST_VARIANCE
 }
 
 /// Whether a scale last known at the variance `at` is known no longer.

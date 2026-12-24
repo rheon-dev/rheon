@@ -15,8 +15,12 @@
 //! ```
 //!
 //! `σ_0` puts the latents in the target's units: the target's standard
-//! deviation on the first row that gives it one (no pair is read before),
-//! and 1 under the logistic loss. The prediction is `r` under the squared
+//! deviation on the row that makes it known, and 1 under the logistic loss.
+//! No pair is read before. It is known by the test a feature's scale takes
+//! below, `n · mad_y² / s_y² >= 1/0.3²`, with `n` the target's rows counted
+//! without decay: a count under a short memory never gets there, and `σ_0`
+//! is taken once. The first spread above 0 is no unit: two first targets a
+//! rounding apart, or far apart, gave one that slowed the pairs for good. The prediction is `r` under the squared
 //! loss and `1/(1 + e^−r)` under the logistic, and `e = prediction − y` is
 //! the loss's derivative in `r` for both, a label clamped into `[0, 1]`
 //! under the logistic.
@@ -69,8 +73,8 @@
 //! C_{i,h} = Σ_{j≠i, f_j=h} v_{j,f_i} a_j           T_{i,h} = Σ_{j≠i, f_j=h} |v_{j,f_i}|² s_j²
 //! D_{i,h} = s_y + σ_0 T_{i,h}                      s_y the target's spread, 1 for the logistic
 //!
-//! w_0     ← w_0     − γ α e
-//! w_i     ← w_i     − γ η (ω e z_i/s_i + l2 w_i)
+//! w_i     ← w_i     − γ η (ω e z_i/s_i + l2 w_i)                    = w_i + Δ_i
+//! w_0     ← w_0     − γ α e − Σ_i (m_i − c_i) Δ_i
 //! v_{i,h} ← v_{i,h} − γ η ρ (ω e (z_i/s_i) C_{i,h} + l2_latent s_y v_{i,h}) / D_{i,h}
 //! ```
 //!
@@ -80,8 +84,10 @@
 //! mean square of what multiplies the latent, `σ_0` its unit, and `s_y`
 //! keeps the step finite while the latents are near 0. `4` is the inverse of
 //! the logistic loss's largest curvature. `ρ`, the `latent_rate`, is 8: a
-//! latent starts at a saddle and has to outrun the falling rate. A
-//! field-aware latent that no pair reads takes no step.
+//! latent starts at a saddle and has to outrun the falling rate. It also
+//! shortens the pairs' memory to about `1/ρ` of the weights'. The intercept
+//! steps at the features' means and is held at their centres. A field-aware
+//! latent that no pair reads takes no step.
 //!
 //! `α` is the intercept's gain, `η ω`, and under the squared loss at least
 //! the running mean's `w / Σw`, undecayed: a target at a level is then at it
@@ -119,7 +125,7 @@
 //! **Approximate.** This is SGD on a loss that is not convex in the latents:
 //! no batch answer exists for it to equal, and the fit depends on the seed
 //! and on the rows' order. What it gives up is any guarantee of a global
-//! optimum; what it keeps is one pass in a state of `8(6 + p + pFk)` bytes a
+//! optimum; what it keeps is one pass in a state of `8(8 + p + pFk)` bytes a
 //! target and `8(5 + 5p)` a group for the features' moments, where the
 //! `p(p − 1)/2` interactions as columns of an exact fit would need a Gram of
 //! their square.
@@ -129,14 +135,36 @@
 //! `sgd`'s do not: an online gradient method forgets by stepping, not by
 //! shrinking.
 //!
+//! **The target's bound**, under the squared loss. With `m_y`, `s_y²` and
+//! `mad_y` the target's moments before the row, `h` their history's weight
+//! and `u` one row's, `ν = w'/(h + w')` and `w' = min(w, u)`: a target with
+//! `ν (y − m_y)² > s_y²` alone would more than double the variance, and is
+//! read, in the moments and the step alike, at
+//!
+//! ```text
+//! ỹ = m_y + sign(y − m_y) s_y / √ν,
+//! ```
+//!
+//! where it would exactly double it. A lone outlier then moves the intercept
+//! by about one standard error, and a real change of level is followed a few
+//! rows later, the variance doubling on each. `w'` keeps a sound row of
+//! large weight whole. It holds once `s_y` is known, by the features' test
+//! `N mad_y² / s_y² >= 1/0.3²`, here over Kish's decayed count `N` of the
+//! target's rows: those the moments are read from. (Counted without decay, a
+//! short memory's rare events, each far out against a spread that forgot the
+//! last, would be read as outliers for ever.) Below a half-life of about 6
+//! rows a normal target's spread is never known, and every row is whole.
+//! The emitted residual is against the target itself.
+//!
 //! **Starting again.** An error far past the pairs' terms leaves long
 //! latents, and the steps after it turn them until their products cancel but
-//! never shorten them. Once `σ_0 Σ T > s_y / √ε`, `ε` a double's precision,
-//! half the digits of the pairs' sum are gone at the target's spread and no
-//! step brings them back: the target starts again from its draws. So it does
-//! where a usable row's score or step is not finite. Both take values many
-//! orders of magnitude past the stream's own, or a target that stopped
-//! moving many half-lives ago.
+//! never shorten them. Once `σ_0 Σ T > max(s_y, σ_0) / √ε`, `ε` a double's
+//! precision, half the digits of the pairs' sum are gone at the target's
+//! spread and no step brings them back: the target starts again from its
+//! draws. So it does where a usable row's score or step is not finite. Both
+//! take values many orders of magnitude past the stream's own. `σ_0` is in
+//! the bound because `s_y` alone decays to 0 under a target that stands
+//! still, whose fit is as sound as it was.
 
 use serde::{Deserialize, Serialize};
 
@@ -144,6 +172,8 @@ use crate::model::{ModelState, OnlineModel, State, StateError, Step, check_schem
 use crate::philox::{DrawStream, LANE_FM_LATENT};
 use crate::{Decay, LearningRate};
 
+#[cfg(test)]
+mod bound_tests;
 mod kernels;
 mod scaler;
 #[cfg(test)]
@@ -272,7 +302,7 @@ impl FmCfg {
     }
 
     /// The state's bytes a group: a target's `k_total + pFk` coefficients
-    /// and 5 more numbers (its weight and [`Target`]'s; 1 under the logistic
+    /// and 6 more numbers (its weight and [`Target`]'s; 1 under the logistic
     /// loss), the features' moments (5 numbers each, 3 without an intercept)
     /// and 5 shared; `None` past 64 bits.
     pub fn state_bytes(&self) -> Option<u64> {
@@ -282,7 +312,7 @@ impl FmCfg {
         let p = self.n_features as u64;
         let latent = p.checked_mul(fields)?.checked_mul(self.n_factors as u64)?;
         let own = match self.loss {
-            FmLoss::Squared => 5,
+            FmLoss::Squared => 7,
             FmLoss::Logistic => 1,
         };
         let target = (self.k_total() as u64)
@@ -432,9 +462,16 @@ struct Target {
     /// Its decayed mean and variance `s_y²`.
     mean: f64,
     var: f64,
-    /// `σ_0`, 0 until the target has a spread.
+    /// Its decayed mean absolute deviation, which says when `s_y` is known.
+    mad: f64,
+    /// `Σπ²` over its rows, `π` each one's share of their decayed weight: one
+    /// over Kish's count of the rows the moments are read from. Shares, so a
+    /// null target's row, which ages every weight alike, leaves it as it is.
+    crowd: f64,
+    /// `σ_0`, 0 until the target's spread is known.
     pair: f64,
-    /// `Σw`, undecayed: the intercept's gain while it is a running mean's.
+    /// `Σw`, undecayed: the intercept's gain while it is a running mean's,
+    /// and over one row's weight the rows `s_y` was read from.
     level: f64,
 }
 
@@ -539,10 +576,10 @@ struct Gains {
 }
 
 /// Whether the pairs' sum, of terms of size `span`, keeps half a double's
-/// digits at the target's spread `sy`.
+/// digits at the target's spread `sy` or the one it was first known at.
 #[inline]
-fn resolves(span: f64, sy: f64) -> bool {
-    span * f64::EPSILON.sqrt() <= sy
+fn resolves(span: f64, sy: f64, pair: f64) -> bool {
+    span * f64::EPSILON.sqrt() <= sy.max(pair)
 }
 
 /// Which blocks of the latents some pair reads.
@@ -800,6 +837,7 @@ impl Fm {
         late: Option<f64>,
     ) -> Option<Gains> {
         let held = lam * self.w_target[j];
+        let one = if held > 0.0 { self.own_size(j) } else { weight };
         let unit = crate::own_size::learn(
             &mut self.own_size,
             self.cfg.n_targets,
@@ -834,18 +872,34 @@ impl Fm {
         let first = t.level == 0.0;
         t.level += own;
         // The spread's history keeps one row's weight, as the features'.
-        let held = held.max(unit.min(self.w_target[j]));
+        let aged = held;
+        let held = aged.max(unit.min(self.w_target[j]));
         let (old, new) = (held / (held + weight), weight / (held + weight));
-        let d = y - t.mean;
-        let spread = crate::comp::resolved(d, y, t.mean);
+        let (mut y, mut d) = (y, y - t.mean);
+        let mut spread = crate::comp::resolved(d, y, t.mean);
+        let share = weight.min(one) / (held + weight.min(one));
+        // The count of the rows in the moments, decayed as they are: `σ_0`'s
+        // below runs without decay, as it is taken once.
+        if share * spread * spread > t.var
+            && t.var > 0.0
+            && scaler::borne(t.mad * t.mad / t.crowd, t.var)
+        {
+            spread = (t.var / share).sqrt().copysign(spread);
+            (y, d) = (t.mean + spread, spread);
+        }
+        let (past, now) = (aged / (aged + weight), weight / (aged + weight));
+        t.crowd = past * past * t.crowd + now * now;
         t.mean += new * d;
         t.var = old * t.var + old * new * spread * spread;
+        t.mad = old * t.mad + old * new * spread.abs();
         if first && self.cfg.fit_intercept {
             self.beta[j][0] = y;
             return None;
         }
         let sy = t.var.sqrt();
-        if t.pair == 0.0 {
+        // Over the rows counted without decay: a short memory's count never
+        // gets there, and `σ_0` is a unit, which a rough spread serves.
+        if t.pair == 0.0 && t.var > 0.0 && scaler::borne(t.level / unit * t.mad * t.mad, t.var) {
             t.pair = sy;
         }
         Some(Gains {
@@ -889,7 +943,7 @@ impl Fm {
         let mut q = whole(0.0, l2);
         let mut resolved = true;
         if latents {
-            resolved = resolves(g.pair * pairs.t.iter().sum::<f64>(), g.sy);
+            resolved = resolves(g.pair * pairs.t.iter().sum::<f64>(), g.sy, g.pair);
             let mut steep = |bound, partners: &mut Vec<f64>| {
                 crate::shrink::dispatch_simd(kernels::Steep {
                     shape,
@@ -1020,10 +1074,12 @@ impl Fm {
         if !self.beta.iter().flatten().all(|v| v.is_finite())
             || !self.latent.iter().flatten().all(|v| v.is_finite())
             || !self.scaler.is_valid()
-            || !self
-                .target
-                .iter()
-                .all(|t| t.mean.is_finite() && [t.var, t.pair, t.level].iter().all(non_negative))
+            || !self.target.iter().all(|t| {
+                t.mean.is_finite()
+                    && [t.var, t.mad, t.crowd, t.pair, t.level]
+                        .iter()
+                        .all(non_negative)
+            })
             || !non_negative(&self.w_sum)
             || !self.w_target.iter().all(non_negative)
         {

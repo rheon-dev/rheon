@@ -205,7 +205,8 @@ def _longhand(x, y, w, v, *, half_life, fields, lr=1.0, power=1.0, constant=Fals
     c, m = (x[0].copy(), x[0].copy()) if intercept else (np.zeros(p), np.zeros(p))
     s2, mad, known = np.zeros(p), np.zeros(p), np.zeros(p)
     big = rows = kn = kd = 0.0  # their weight, its rows, and Kish's two sums
-    ym = yv = tw = tn = level = unit = 0.0  # the target's
+    ym = yv = yd = tw = tn = level = unit = 0.0  # the target's
+    learned = []  # the target's rows' weights, decayed
     out, moves, seen = [], 0, set()
 
     def moments(old, xt, wt):
@@ -234,9 +235,9 @@ def _longhand(x, y, w, v, *, half_life, fields, lr=1.0, power=1.0, constant=Fals
         g = pair_weights()
         r = b0 + b @ a + sum(g[i, j] * a[i] * a[j] for i in range(p) for j in range(i + 1, p))
         out.append(1.0 / (1.0 + math.exp(-r)) if logistic else r)
-        e = out[-1] - yt
 
         before, was = lam * tw, tw
+        one = tw / tn if tn else wt  # one row's weight before this one
         tw, tn = before + wt, lam * tn + 1.0
         u = tw / tn
         gain = lr if constant else lr / (1.0 + before / u) ** power
@@ -245,10 +246,24 @@ def _longhand(x, y, w, v, *, half_life, fields, lr=1.0, power=1.0, constant=Fals
         s0, sy, base = 1.0, 1.0, h * omega
         if not logistic:
             hist = max(before, min(u, was))
+            far = math.sqrt(yv * (hist + min(wt, one)) / min(wt, one))
+            if (
+                yv > 0.0
+                and sum(learned) ** 2 / sum(q * q for q in learned) * yd**2 >= yv / 0.09
+                and abs(yt - ym) > far
+            ):
+                yt = ym + math.copysign(far, yt - ym)
+                seen.add("bounded")
+            learned = [lam * q for q in learned] + [wt]
             at = (hist * ym + wt * yt) / (hist + wt)
             yv = (hist * (yv + (ym - at) ** 2) + wt * (yt - at) ** 2) / (hist + wt)
             yv = yv if hist else 0.0  # one value has no spread
+            yd = (hist * yd + wt * abs(yt - at)) / (hist + wt) if hist else 0.0
             ym, s0, sy, base = at, unit, math.sqrt(yv), max(h * omega, wt / level)
+            # Known as a feature's scale is, its rows counted without decay.
+            borne = yv > 0.0 and level / u * yd**2 >= yv / 0.09
+            seen.add("waits" if yv > 0.0 and not borne and not unit else "")
+        e = out[-1] - yt
         if first and intercept and not logistic:
             b0 = yt
         else:
@@ -271,7 +286,7 @@ def _longhand(x, y, w, v, *, half_life, fields, lr=1.0, power=1.0, constant=Fals
             if intercept:
                 # It steps at the mean and is held where the row was read.
                 b0 += db @ (a - z * sd) - cap * base * e
-            unit = unit or sy
+            unit = unit or (sy if not logistic and borne else 0.0)
 
         keep = old / big if big else 0.0
         away = np.abs(xt - m) * (old / (old + wt) if intercept else 1.0)
@@ -316,10 +331,12 @@ def _longhand(x, y, w, v, *, half_life, fields, lr=1.0, power=1.0, constant=Fals
 def test_a_stream_is_its_equations(kw):
     """700 rows at a half-life of 30 with uneven weights and a drifting
     column, so the centres move and the cap binds and does not; a
-    column that is 0 but in 15 rows of 350 has its scale known and lost."""
+    column that is 0 but in 15 rows of 350 has its scale known and lost. One
+    target in 60 lies far out, and is read at the bound."""
     df = _dense(700, 9).with_columns(
         x1=pl.col("x1") + pl.int_range(pl.len()) * 0.02,
         x3=((pl.int_range(pl.len()) % 350) < 15).cast(pl.Float64) * 3.0,
+        y=pl.col("y") * pl.when(pl.int_range(pl.len()) % 60 == 59).then(30.0).otherwise(1.0),
     )
     logistic = kw.get("loss") == "logistic"
     if logistic:
@@ -342,6 +359,8 @@ def test_a_stream_is_its_equations(kw):
         intercept=kw.get("fit_intercept", True), logistic=logistic,
     )  # fmt: skip
     assert "lost" in seen
+    assert ("waits" in seen) != logistic, "the pairs' scale is not the first spread"
+    assert ("bounded" in seen) != logistic
     assert {True, False} <= seen, "the cap on both sides"
     assert moves > 10 or not kw.get("fit_intercept", True)
     np.testing.assert_allclose(_pred(spec, df), want, rtol=1e-9, atol=1e-9)
@@ -419,3 +438,54 @@ def test_two_targets_are_two_machines():
     alone = rp.ModelBank([rp.spec.fm("m", targets=["y"], **kw)]).fit_predict(df).unnest("m")
     assert out[0]["pred_y"].equals(alone["pred_y"])
     assert out[0]["resid_z"].tail(200).std() < 3.0 * 0.8
+
+
+def test_a_break_in_level_is_met_by_the_drift_reset():
+    """Every feature up by 100 at a row, the target a function of the
+    distance from the level: the pairs carry over, and at a long half-life
+    the fit does not come back by itself; reset at the break, it does."""
+    n, at = 8_000, 4_000
+    df = _dense(n, 21)
+    noise = 0.5
+    moved = df.with_columns(
+        pl.col("^x.*$") + 100.0 * (pl.int_range(pl.len()) >= at).cast(pl.Float64)
+    )
+    y = df["y"].to_numpy()
+
+    def rmse(out, rows):
+        return float(np.sqrt(np.mean((out["pred_y"].to_numpy() - y)[rows] ** 2)))
+
+    kw = dict(half_life=5_000.0, emit_drift=True)
+    left = rp.ModelBank([_dense_fm(**kw)]).fit_predict(moved).unnest("m")
+    reset = rp.ModelBank([_dense_fm(drift_action="reset", **kw)]).fit_predict(moved).unnest("m")
+    flags = np.flatnonzero(reset["drift_y"].fill_null(False).to_numpy())
+    assert (flags < at).sum() == 0 and at <= flags[0] < at + 20, flags
+    settled = slice(at + 1_000, None)
+    assert rmse(reset, settled) < 1.15 * noise
+    assert rmse(left, settled) > 10.0 * noise
+
+
+@pytest.mark.parametrize("fields", [None, ["a", "a", "b", "b"]])
+@pytest.mark.parametrize("form", ["prompt", "null", "late"])
+def test_an_outlier_leaves_the_later_rows_as_they_were(form, fields):
+    """One target 1e6 spreads out, at row 1,500: on plain rows, among null
+    targets, and as a label that comes after newer rows, in any chunks."""
+    n, at = 4_000, 1_500
+    i = pl.int_range(pl.len())
+    df = _dense(n, 13).with_columns(
+        t=i.cast(pl.Float64), k=(i + 1 + 7 * (i % 4 == 0)).cast(pl.Float64)
+    )
+    hit = df.with_columns(y=pl.when(i == at).then(2e6).otherwise("y"))
+    if form == "null":
+        gone = i % 3 == 1
+        df, hit = (d.with_columns(y=pl.when(gone).then(None).otherwise("y")) for d in (df, hit))
+    kw = dict(half_life=300.0, clock="t", gap_cap=100.0, fields=fields)
+    spec = _dense_fm(**kw, **({"label_clock": "k"} if form == "late" else {}))
+    want, got = _pred(spec, df), _pred(spec, hit)
+    truth = _dense(n, 13)["y"].to_numpy()
+    rows = slice(at + 100, None)
+    plain, after = (float(np.mean((p - truth)[rows] ** 2)) for p in (want, got))
+    assert after < 1.1 * plain, (after, plain)
+    bank = rp.ModelBank([spec])
+    parts = [bank.fit_predict(hit[a : a + 777]).unnest("m")["pred_y"] for a in range(0, n, 777)]
+    np.testing.assert_array_equal(pl.concat(parts).to_numpy(), got)

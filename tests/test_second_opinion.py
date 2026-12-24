@@ -5452,9 +5452,10 @@ class TestFmAgainstRiverAndScipy:
         """Undecayed on 60,000 rows, the slopes at the mean and the pairs'
         weights, a feature's unit its spread, against the minimiser of
         ``mean e^2 / 2 + l2 |w|^2 / 2 + l2_latent s_y s_0 |v|^2 / 2``.
-        (At an ``l2_latent`` of 0.3 the weaker pair's gradient at 0 barely
-        passes the ridge, and 60,000 rows at a falling rate do not take it
-        off the saddle.)"""
+        From an ``l2_latent`` of 0.25 on, the weaker pair stays at 0 where
+        scipy's is not: 0 is a saddle, which the ridge leaves only weakly
+        unstable, and a step that falls as ``1/n`` moves away from it as a
+        small power of the rows, too slowly for this stream."""
         from scipy import optimize
 
         x, y = self._stream(60_000, 11)

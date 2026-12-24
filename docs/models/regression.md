@@ -1104,7 +1104,7 @@ A linear fit plus a weight for every pair of features, each pair's weight the do
 |---|---|
 | **Use when** | A target depends on products of features, as a rating depends on a user and an item, and the pairs are too many, or too rarely seen, to fit a weight each; use [`sgd`](#sgd--stochastic-gradient-descent) for a linear fit by the same step. |
 | **Inputs & outputs** | `targets`, `features`, optional `fields` → `pred_<t>`, `resid_<t>`, `coef` (the linear part). |
-| **Cost & state** | $`O(k\,n_f F)`$ per row; $`8(6 + n_f + n_f F k)`$ bytes a target and $`8(5 + 5 n_f)`$ a group. |
+| **Cost & state** | $`O(k\,n_f F)`$ per row; $`8(8 + n_f + n_f F k)`$ bytes a target and $`8(5 + 5 n_f)`$ a group. |
 | **Decay & window** | `half_life` decays `weight_sum`, the `min_weight` gate, the means and spreads, and through them the rate; the weights and latents themselves do not decay; refuses `window_size`. |
 | **Warm-up & gates** | Default `min_weight` equals the linear part's unknowns (`k + fit_intercept`), as `sgd`'s. |
 
@@ -1112,7 +1112,7 @@ Here $`k`$ is `n_factors`, $`n_f`$ the features' count and $`F`$ the fields' cou
 
 #### The update
 
-Each target's machine has the intercept $`w_0`$, the weights $`w_i`$ and latents $`v_{i,f} \in \mathbb{R}^k`$ for each field $`f`$, with $`f_i`$ the field of feature $`i`$; the plain form is the one of a single field. Each feature has a decayed mean $`m_i`$, a decayed standard deviation $`s_i`$ and a center $`c_i`$ near the mean. For a row $`x`$ of weight $`w`$ and target $`y`$, with $`\bar w`$ the weights' own size (as `sgd`'s), $`\lambda W`$ the target's decayed weight, $`s_y`$ its standard deviation (1 under the logistic loss) and $`s_0`$ the first value of $`s_y`$ above 0:
+Each target's machine has the intercept $`w_0`$, the weights $`w_i`$ and latents $`v_{i,f} \in \mathbb{R}^k`$ for each field $`f`$, with $`f_i`$ the field of feature $`i`$; the plain form is the one of a single field. Each feature has a decayed mean $`m_i`$, a decayed standard deviation $`s_i`$ and a center $`c_i`$ near the mean. For a row $`x`$ of weight $`w`$ and target $`y`$, with $`\bar w`$ the weights' own size (as `sgd`'s), $`\lambda W`$ the target's decayed weight, $`s_y`$ its standard deviation (1 under the logistic loss):
 
 ```math
 \begin{aligned}
@@ -1120,13 +1120,18 @@ a_i &= x_i - c_i, \qquad z_i = (x_i - m_i)/s_i \\
 \eta &= w_0 + \sum_i w_i a_i + s_0 \sum_{i<j} \langle v_{i,f_j}, v_{j,f_i} \rangle\, a_i a_j \\
 p &= \eta \ \text{(squared)}, \qquad p = \sigma(\eta) \ \text{(logistic)}, \qquad e = (p - y)\, w/\bar w \\
 g &= \texttt{learning\_rate} / (1 + \lambda W/\bar w)^{\texttt{power}}, \qquad h = g \ \text{(squared)}, \quad 4g \ \text{(logistic)} \\
-w_0 &\leftarrow w_0 - \gamma h e, \qquad w_i \leftarrow w_i - \gamma h\, (e z_i/s_i + \texttt{l2}\, w_i) \\
+w_i &\leftarrow w_i - \gamma h\, (e z_i/s_i + \texttt{l2}\, w_i), \qquad \Delta_i \ \text{the change of} \ w_i \\
+w_0 &\leftarrow w_0 - \gamma \max\!\Big(h, \frac{\bar w}{\textstyle\sum w}\Big) e - \sum_i (m_i - c_i)\, \Delta_i \\
 v_{i,f} &\leftarrow v_{i,f} - \gamma h\, \texttt{latent\_rate}\; \frac{e\,(z_i/s_i)\, C_{i,f} + \texttt{l2\_latent}\, s_y v_{i,f}}{s_y + s_0 T_{i,f}} \\
 C_{i,f} &= \sum_{j \neq i,\, f_j = f} v_{j,f_i} a_j, \qquad T_{i,f} = \sum_{j \neq i,\, f_j = f} \lVert v_{j,f_i} \rVert^2 s_j^2
 \end{aligned}
 ```
 
-Every parameter steps from its value before the row, and each step is divided by an estimate of that parameter's curvature: $`s_i^2`$ for a weight, $`(s_y + s_0 T) s_i^2`$ for a latent. That is what makes one `learning_rate` serve any units. At the defaults (`learning_rate` 1, `power` 1) the rate $`g`$ is the weight a decayed mean gives a new row, so `half_life` alone sets how fast the fit moves. The sums over pairs are Rendle's identity, applied between fields.
+Every parameter steps from its value before the row, and each step is divided by an estimate of that parameter's curvature: $`s_i^2`$ for a weight, $`(s_y + s_0 T) s_i^2`$ for a latent. That is what makes one `learning_rate` serve any units. At the defaults (`learning_rate` 1, `power` 1) the rate $`g`$ is the weight a decayed mean gives a new row, so the linear part's memory is `half_life`'s. The intercept steps at the features' means and is held at their centers, which is the sum in its line; $`\sum w`$ is the target's weight so far, undecayed, and the floor it gives is the squared loss's alone. The sums over pairs are Rendle's identity, applied between fields.
+
+**The latents' rate.** `latent_rate` (default 8) makes the pairs' memory about 8 times shorter than `half_life`. On simulated streams of 20,000 rows at a `half_life` of 100, the error at 8 was 1.6 to 2 times the error at 1 where the truth stood still, and 15% to 50% lower where it turned over 5,000 rows. Lower it where the pairs' weights are steady and `half_life` is a small part of the stream. Latents start near 0, where they grow slowest, so a low rate finds the pairs late. Under a still truth 1 was worse than 8 at a `half_life` of 1,000, and at an infinite one 8 was the best of 1, 2, 4 and 8.
+
+**The pairs' scale.** $`s_0`$ puts the latents in the target's units. It is the value of $`s_y`$ on the row that makes $`s_y`$ known, by the test below with the target's rows counted without decay, because the first two targets can lie any distance apart. No pair is read before.
 
 **The cap.** $`\gamma = \min(1, 1/q)`$, where $`q`$ is the share of the row's own error the step would take away. Above 1 the step would overshoot the row's own target, and rows like that, left alone, make the fit run away.
 
@@ -1135,6 +1140,12 @@ Every parameter steps from its value before the row, and each step is divided by
 **The center.** A pair's product depends on where its features are measured from, so `coef` gives each weight as the feature's effect where every other feature is 0. Inside, the model measures from $`c_i`$, which moves to $`m_i`$ once they are more than $`s_i/10`$ apart; the weights move with it, and no prediction changes.
 
 **A spread not yet known.** While $`s_i`$ rests on too few rows (a relative standard error above 0.3), the model reads $`z_i`$ in place of $`a_i`$ and holds the coefficients per standard deviation; once $`s_i`$ is known they are divided by it. A column whose varying rows are rarer than the memory, such as a rare category under a short `half_life`, goes back to the first form: its spread decays toward 0 between its rows, and a step divided by it would run away.
+
+**A target far off.** Under the squared loss, a target so far off that its row alone would more than double the target's variance is read at the distance where it would exactly double it, once that variance is known. With $`m_y`$ and $`s_y`$ from before the row, and $`\nu`$ the row's share in them at a weight of at most $`\bar w`$, that is $`m_y \pm s_y/\sqrt{\nu}`$ in place of $`y`$ once $`\nu (y - m_y)^2 > s_y^2`$. A lone outlier then moves the intercept by about one standard error; a real change of level is followed a few rows later, since the variance may double on each row. `resid_<t>` is against $`y`$ itself. "Known" is the features' test above over the target's decayed rows: below a half-life of about 6 rows a normal target's spread is never known, so an outlier is taken whole there.
+
+**Features that change level.** `fm` learns a function of the features as given, so the pairs carry over a change of level: $`x_1 x_2`$ grows by $`100\,x_2`$ once $`x_1`$ is 100 higher. If the target depends on each feature's distance from its recent level, pass that distance as the feature. For one break in level, reset at it with `emit_drift=True, drift_action="reset"` ([Act on a break](../how-to/detect-a-break.md#act-on-a-break)), or end the session there. At a half-life much longer than the wait since the break, the fit does not recover by itself.
+
+**Starting again.** A target starts again from its first draws, its mean and spread kept, on either of two conditions. One is a row whose prediction or step would not be finite. The other is latents so long that their products cancel past half a double's digits, $`s_0 \sum_{i,f} \lVert v_{i,f} \rVert^2 s_i^2 > \max(s_y, s_0)/\sqrt{\varepsilon}`$ over the latents a pair reads, with $`\varepsilon`$ a double's precision. No later step shortens such latents. Both take values many orders of magnitude past the stream's own; a target that stands still meets neither.
 
 **Initial latents.** Every latent starts at an independent normal draw from a counter-based generator keyed by `seed`, the spec's name, the group's key and the target, so a group's draws are the same whatever its chunks and on every platform. A feature's draws go by its place in `features`, so another order of the features is another start. `init_scale` (default 0.01) is the standard deviation of the pairs' sum they give, in the target's spreads. They cannot start at 0: there every latent's gradient is 0, and the pairs would never learn.
 

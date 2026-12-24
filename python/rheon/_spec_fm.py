@@ -83,7 +83,7 @@ def fm(
     ``learning_rate``
         The rate's numerator, finite and above ``0``. Default ``1``: with
         ``power`` at ``1`` the rate is then the weight a decayed mean gives a
-        new row, so ``half_life`` alone sets how fast the fit moves. Lower it
+        new row, so the linear part's memory is ``half_life``'s. Lower it
         (``0.5``) for a smoother fit of a noisy target.
     ``schedule``
         ``"inv_scaling"`` (default) lowers the rate as weight accumulates;
@@ -94,7 +94,17 @@ def fm(
         refused under ``"constant"``.
     ``latent_rate``
         The latents' rate as a multiple of the weights', finite and above
-        ``0``. Default ``8``.
+        ``0``. Default ``8``, which makes the pairs' memory about 8 times
+        shorter than ``half_life``: they follow a truth that drifts, and fit
+        noise where it stands still. On simulated streams of 20,000 rows at a
+        ``half_life`` of 100, the error at ``8`` was 1.6 to 2 times the error
+        at ``1`` under a still truth, and 15% to 50% lower under one that
+        turned over 5,000 rows. Lower it where the pairs' weights are steady
+        and ``half_life`` is a small part of the stream. Latents start near
+        ``0``, where they grow slowest, so a low rate finds the pairs late:
+        under a still truth ``1`` was worse than ``8`` at a ``half_life`` of
+        1,000, and at an infinite one ``8`` was the best of ``1``, ``2``, ``4``
+        and ``8``.
     ``l2``
         Ridge on each linear weight times its feature's standard deviation,
         at least ``0``; the intercept takes none. Default ``0``.
@@ -169,7 +179,7 @@ def fm(
         a_i  = x_i - c_i                      c_i a center near the mean m_i
         eta  = w_0 + sum_i w_i a_i + s_0 sum_{i<j} <v_{i,f_j}, v_{j,f_i}> a_i a_j
         pred = eta (squared), sigmoid(eta) (logistic)
-        e    = pred - y
+        e    = pred - y                       y as bounded below (squared)
 
         z_i     = (x_i - m_i) / s_i           m_i, s_i with the row in them
         C_{i,f} = sum of v_{j,f_i} a_j            over j != i in field f
@@ -178,8 +188,8 @@ def fm(
         h       = g (squared), 4 g (logistic)
         r_{i,f} = latent_rate / (s_y + s_0 T_{i,f})
 
-        w_0     -= cap b e                    b = max(h w/u, w / sum of w)
-        w_i     -= cap h (e z_i / s_i w/u + l2 w_i)
+        w_i     -= cap h (e z_i / s_i w/u + l2 w_i)       call the change d_i
+        w_0     -= cap b e + sum_i (m_i - c_i) d_i        b = max(h w/u, w / sum of w)
         v_{i,f} -= cap h r_{i,f} (e z_i / s_i C_{i,f} w/u + l2_latent s_y v_{i,f})
 
         cap = min(1, 1/q),  B = 1 (squared), 1/4 (logistic)
@@ -188,14 +198,17 @@ def fm(
 
     ``m_i`` and ``s_i`` are the feature's decayed mean and standard deviation,
     ``s_y`` the target's (``1`` under ``"logistic"``), ``s_0`` the value of
-    ``s_y`` on the first row it is above ``0``, ``W`` the target's decayed
-    weight and ``u`` the rows' mean weight. Every parameter steps from its
-    value before the row. ``q`` is the share of the row's own error the step
-    would take away, so ``cap`` keeps one row from overshooting its own
-    target. ``b`` falls no faster than a running mean's weight, and a
-    target's first row is its intercept, so a target far from ``0`` is met at
-    once; under ``"logistic"``, ``b = h w/u``. The score and the step cost
-    ``O(p F k)``, by Rendle's identity for a sum over pairs.
+    ``s_y`` on the row that makes it known, ``W`` the target's decayed
+    weight and ``u`` the rows' mean weight. ``s_y`` is known once enough rows
+    bear on it, by the test ``s_i`` takes below with the target's rows
+    counted without decay; no pair is read before. Every parameter steps from
+    its value before the row. The intercept steps at the features' means and
+    is held at their centers, which is the sum in its line. ``q`` is the share
+    of the row's own error the step would take away, so ``cap`` keeps one row
+    from overshooting its own target. ``b`` falls no faster than a running
+    mean's weight, and a target's first row is its intercept, so a target far
+    from ``0`` is met at once; under ``"logistic"``, ``b = h w/u``. The score
+    and the step cost ``O(p F k)``, by Rendle's identity for a sum over pairs.
 
     ``c_i`` moves to ``m_i`` once they are more than ``s_i / 10`` apart, and
     ``w_0`` and ``w`` move with it so that no prediction does. While ``s_i``
@@ -203,8 +216,35 @@ def fm(
     is ``z_i`` instead and the coefficients are per standard deviation; they
     are divided by ``s_i`` when it is known. A column whose varying rows are
     rarer than the memory goes back to that form. Without an intercept
-    ``c_i`` and ``m_i`` are ``0``. A row whose step would not be finite moves
-    no parameter.
+    ``c_i`` and ``m_i`` are ``0``.
+
+    Under ``"squared"``, a target so far off that its row alone would more
+    than double the target's variance is read at the distance where it would
+    exactly double it: at ``m_y + sign(y - m_y) s_y / sqrt(nu)`` once ``nu (y
+    - m_y)^2 > s_y^2``, with ``m_y`` and ``s_y`` the target's mean and spread
+    before the row and ``nu`` the share of the row in them, at a weight of at
+    most ``u``. This holds once ``s_y`` is known, by the test above with the
+    rows counted under their decay. A lone outlier then moves the intercept by
+    about one standard error, and a real change of level is followed a few
+    rows later, since the variance may double on each row. ``resid`` is
+    against ``y`` itself. Below a ``half_life`` of about 6 rows a normal
+    target's spread is never known, so an outlier is taken whole.
+
+    The machine learns a function of the features as given, so its pairs carry
+    over when features change level: ``x_1 x_2`` is ``100 x_2`` larger once
+    ``x_1`` is ``100`` higher. If the target depends on each feature's distance
+    from its recent level, pass that distance as the feature. For one break in
+    level, reset at it with ``emit_drift=True, drift_action="reset"``, or end
+    the session there: at a ``half_life`` much longer than the wait since the
+    break, the fit does not recover by itself.
+
+    A target starts again from its first draws, its mean and spread kept, on
+    either of two conditions. One is a row whose prediction or step would not
+    be finite. The other is latents so long that their products cancel past
+    half a double's digits, ``s_0`` times the sum of ``|v_{i,f}|^2 s_i^2``
+    over the latents a pair reads above ``max(s_y, s_0) / 1.5e-8``: no later
+    step shortens them. Both take values many orders of magnitude past the
+    stream's own; a target that stands still meets neither.
 
     .. rubric:: Examples
 
@@ -256,7 +296,7 @@ def fm(
 
     **State size.** Each target keeps ``1 + p`` weights (``p`` without an
     intercept) and ``p * F * k`` latents, ``F`` the fields' count (``1`` for
-    the plain machine): ``8 * (6 + p + p F k)`` bytes a target, and
+    the plain machine): ``8 * (8 + p + p F k)`` bytes a target, and
     ``8 * (5 + 5 p)`` a group for the features' means and spreads.
     """
     model: dict[str, Any] = {
