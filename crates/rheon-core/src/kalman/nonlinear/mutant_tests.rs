@@ -1129,3 +1129,61 @@ fn a_gaps_noise_is_the_congruence_of_the_standardized_noise() {
     add_noise_to(&cfg, &q, 0.0, false, &[true; 4], &map_a, &map_c, &mut p);
     assert_eq!(p, start);
 }
+
+/// Merwe's points are of the sized block of `P`: a slot with no variance yet
+/// has a zero column in `√(c P)`, whose two points sit on the centre, so the
+/// transform is still the one of `k` dimensions. And a filter's scratch grows
+/// again as slots are sized.
+#[test]
+fn merwes_transform_is_of_every_slot_sized_or_not() {
+    let mut o = obs(KalmanFamily::Binomial, KalmanLink::Logit, None);
+    o.ukf_rule = UkfRule::Merwe;
+    o.ukf_alpha = 0.9;
+    o.ukf_kappa = 0.5;
+    o.ukf_noise = UkfNoise::Expected;
+    let k = 4;
+    let zs = [1.0, 2.0, -0.5, 0.75];
+    let eta0 = 0.3;
+    let c = 0.81 * 4.5;
+    let mut all = NonlinearWork::default();
+    all.ensure(k, 1);
+    let mut pz = vec![0.0; k];
+    for sized in [&[0, 2, 3][..], &[0, 1, 2, 3][..], &[1][..]] {
+        let mut p = vec![0.0; k * k];
+        for &i in sized {
+            for &j in sized {
+                p[i * k + j] = if i == j {
+                    0.5 + 0.1 * i as f64
+                } else {
+                    0.04 * (i + j) as f64
+                };
+            }
+        }
+        // The lower-triangular root of `c P`, its unsized columns zero.
+        let mut root = vec![0.0_f64; k * k];
+        for &j in sized {
+            let below: f64 = (0..j).map(|l| root[j * k + l] * root[j * k + l]).sum();
+            root[j * k + j] = (c * p[j * k + j] - below).sqrt();
+            for &i in sized.iter().filter(|&&i| i > j) {
+                let below: f64 = (0..j).map(|l| root[i * k + l] * root[j * k + l]).sum();
+                root[i * k + j] = (c * p[i * k + j] - below) / root[j * k + j];
+            }
+        }
+        let wi = 0.5 / c;
+        let centre = mean(&o, eta0);
+        let mut zbar = (c - k as f64) / c * centre;
+        let mut noise = (c - k as f64) / c * variance(&o, centre);
+        for col in 0..k {
+            let d: f64 = (0..k).map(|r| zs[r] * root[r * k + col]).sum();
+            for at in [eta0 + d, eta0 - d] {
+                zbar += wi * mean(&o, at);
+                noise += wi * variance(&o, mean(&o, at));
+            }
+        }
+        let ev = eval_ukf(&o, eta0, &p, &zs, &mut pz, &mut all.ukf).expect("a centre mean");
+        assert!(!ev.fallback_ekf, "{sized:?}");
+        assert_eq!(ev.merwe_n, sized.len(), "{sized:?}");
+        close(ev.pred, zbar, 1e-12, &format!("mean of {sized:?}"));
+        close(ev.merwe_v, noise, 1e-12, &format!("noise of {sized:?}"));
+    }
+}

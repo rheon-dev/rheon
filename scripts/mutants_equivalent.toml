@@ -5405,3 +5405,58 @@ mutation = "replace && with ||"
 line_has = "if qd0 != 0.0 && p[0] != 0.0 {"
 why = """the arm is taken with the level started, and `open` is `p[0] == 0`'s own test, so \
 `p[0]` is not 0; a `qd0` of 0 then adds nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "add_noise_to"
+mutation = "replace + with -"
+line_has = """if !open {
+                p[i * k + i] += qd;"""
+why = "under `i < off` the slot is 0, and `0 * k + 0` is 0 whichever way the index is made"
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "add_noise_to"
+mutation = "replace + with *"
+line_has = """if !open {
+                p[i * k + i] += qd;"""
+why = "under `i < off` the slot is 0, and `0 * k + 0` is 0 whichever way the index is made"
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "add_noise_to"
+mutation = "replace * with /"
+line_has = """if !open {
+                p[i * k + i] += qd;"""
+why = "under `i < off` the slot is 0, and `0 * k + 0` is 0 whichever way the index is made"
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "eval_ukf"
+mutation = "replace && with ||"
+line_has = "if !(s2 >= 0.0 && s2.is_finite()) {"
+why = """`s2` is clamped to at least 0, so only an infinite one differs: it then sends both \
+points to an infinite `eta`, which has no mean, and that returns the same fallback"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "eval_ukf"
+mutation = "replace * with +"
+line_has = "work.chol.truncate(n * n);"
+why = """the scratch's length past `n * n` is read by nothing, and the lines under it grow \
+a shorter one; only the lower triangle, written whole each row, is read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "eval_ukf"
+mutation = "replace * with /"
+line_has = "work.chol.truncate(n * n);"
+why = """the scratch's length past `n * n` is read by nothing, and the lines under it grow \
+a shorter one; only the lower triangle, written whole each row, is read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "eval_ukf"
+mutation = "replace < with <="
+line_has = "if work.chol.len() < n * n {"
+why = "resizing a buffer to the length it has does nothing"
