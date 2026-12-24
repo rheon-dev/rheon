@@ -99,27 +99,47 @@ of a forecast against 2.2.0's):
 
 The heuristic start's own error is its slope, a line through ten rows.
 
+And a seasonal value's weight under those starts, which such a state holds, for a phase it has learned, as a
+count begun at one row of weight 1 a visit, and for a phase it has not, as unset: an unset one begins at the
+weight a bucket carries at the level's rate, and under a known start a learned one above that is cut to it
+where a bucket's rows weigh less than one of weight 1; the forecast at the load is the saved state's, and
+later ones move where the state's rows were not one of weight 1 a bucket.
+[season figures: review/season_library.py]
+
 The choice: the trend is kept and its weight converted. The alternatives, not taken:
 to start a loaded trend again from 0, which throws away a good slope on every even
 clock to cure a bad one on uneven ones, and the state cannot say which it holds; and
 to keep the old recursion for old states, which needs a flag in the state and keeps
 the fault.
 
-The relaxation: the kept `holt` fixtures of schemas 61 to 75 (`holt`, `[and each other
-kept holt case, by name]`) go on within `[bound, measured per fixture: v61/holt moves
-7.1e-5 of its forecast at the second row after the save]` of their frozen continuation
-in place of to the bit, and re-save to the current fixture's bytes but for the trend's
-weight, which is the marked old number until a row is learned. Each state still loads,
-re-saves bytes that load back the same, and every other field is held to the bit. The
-current set (schema 76, in no release) is regenerated for `holt`, `holt_trending`,
-`holt_inf`, `holt_season_add`, `holt_known_horizons`, `holt_season_mul_damped`,
-`holt_heuristic` and `holt_heuristic_holding`; `holt_golden` and
-`the_arithmetic_is_pinned_to_the_bit` are pinned again (their streams have uneven
-steps). In `crates/rheon-polars` one fixture moves, `bank_plan525`, whose `holt_kh` is a known start: 1.4e-3 of its
-forecast at the second row after the load, in the current set and in schema 72's (run on the form counted by the
-clock alone, before the level's weight)..
-`crates/rheon-core/src/holt/uneven_tests.rs` and `tests/test_holt_uneven_clock.py`
-hold the new definition.
+The relaxation: the kept `holt` fixtures of schemas 61 to 75 go on under the new definition in place of to
+the bit. Each loads, serves the frozen first forecast to the bit, gives no null the frozen rows do not and
+the same `weight_sum`, and re-saves bytes that load back the same and go on to the bit. The largest move
+over the 16 rows after the save, absolute:
+
+| case | 61, 62, 63 | 64, 67 | 72, 75 |
+|---|---|---|---|
+| `holt` | 5.9e-3 | 6.1e-3 | 6.1e-3 |
+| `holt_inf` | | 0 | 0 |
+| `holt_trending` | | | 2.7e-2 |
+| `holt_known_horizons` | | | 4.9e-2 |
+| `holt_season_add` | | | 7.4e-3 |
+| `holt_season_mul_damped` | | | 4.1e-3 |
+| `holt_heuristic` | | | 3.6e-3 |
+| `holt_heuristic_holding` | | | 3.4e-3 |
+
+The current set (schema 76, in no release) is to be regenerated, once this is granted, for `holt` (3.4e-3),
+`holt_trending` (2.2e-2), `holt_inf` (its forecasts 0; the trend's weight in its bytes) and
+`holt_heuristic_holding` (3.4e-3), and for `holt_heuristic`, `holt_known_horizons`, `holt_season_add` and
+`holt_season_mul_damped`, which this build refuses: they hold a count of rows where a share in `[0, 1]` is
+kept now, and only a development build wrote that schema. Two fixtures are new, `holt_slopes_by_rows` and
+`holt_known_slopes_by_rows`: a trend weight of an earlier release, loaded and saved before a row is learned.
+`holt_golden` moves by up to 4.5e-2 and `the_arithmetic_is_pinned_to_the_bit` by its bits; both are to be
+pinned again (their streams have uneven steps and weights). In `crates/rheon-polars` one fixture moves,
+`bank_plan525`, whose `holt_kh` is a known start, in the current set and in schema 72's.
+`crates/rheon-core/src/holt/uneven_tests.rs`, `start_tests.rs` and `season_tests.rs`,
+`tests/test_holt_uneven_clock.py` and `tests/test_holt_seasonal_start.py` hold the new definition, and
+`tests/test_released_state.py` has its entry, marked as waiting for the grant.
 
 ## For the user, in plain words
 
