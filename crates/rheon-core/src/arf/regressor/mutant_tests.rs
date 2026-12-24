@@ -1127,3 +1127,24 @@ fn a_learning_rows_null_is_named_by_whether_a_row_came_before() {
         assert_eq!(out.withheld, want);
     }
 }
+
+/// The schedule's pass is there to wake capped leaves. A tree with none
+/// capped is left as it is, even where its cap holds no observer: a
+/// background tree can be so, its root spawned in more than the half of the
+/// budget the later rows give it.
+#[test]
+fn a_tree_with_no_capped_leaf_is_not_ranked_again_by_the_schedule() {
+    let c = ArfRegressorCfg {
+        grace_period: 10.0,
+        ..plain()
+    };
+    let stream = c.draw_stream();
+    let mut seq = 0;
+    let mut tree = ArfRegTree::new(&c, stream, 0, &mut seq);
+    let cap = tree.struct_bytes(&c);
+    for _ in 0..20 {
+        tree.learn(&[1.0, 1.0], 1.0, 1.0, 1.0, cap, &c, stream, 0, &mut seq);
+    }
+    let lf = &tree.leaves[0];
+    assert!(lf.active && !lf.capped && lf.obs.is_some());
+}

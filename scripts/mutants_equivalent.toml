@@ -5734,13 +5734,6 @@ why = """`lo` and `hi` are finite together, so the first `&&` changes nothing; w
 [[equivalent]]
 file = "crates/rheon-core/src/arf/classifier.rs"
 function = "ArfClfTree::learn"
-mutation = "replace && with ||"
-line_has = "if self.rows_learned.is_multiple_of(gp) && self.leaves.iter().any(|l| l.capped) {"
-why = """the inner test asks a multiple of `gp * active`, so a row that passes it is a multiple of `gp`, and the two part only where no leaf is capped. `enforce_cap` then changes nothing: each tree's reservation is within its cap, since splits grow it only under `may_grow` and each change of cap (spawn, promotion, a new state cap) enforces it at once"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/arf/classifier.rs"
-function = "ArfClfTree::learn"
 mutation = "replace < with <="
 line_has = "if w_obs < leaf.last_split_attempt {"
 why = """at `w_obs == last_split_attempt` the assignment stores the value held"""
@@ -5829,13 +5822,6 @@ function = "ArfRegTree::try_split"
 mutation = "replace < with <="
 line_has = "&& (next_depth as usize) < max_d"
 why = """at `next_depth == max_d` the children are inactive (`ArfRegLeaf::new` makes a leaf active below the cap alone) and their seeded radii are dropped either way"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/arf/regressor.rs"
-function = "ArfRegTree::learn"
-mutation = "replace && with ||"
-line_has = "if self.rows_learned.is_multiple_of(gp) && self.leaves.iter().any(|l| l.capped) {"
-why = """the inner test asks a multiple of `gp * active`, so a row that passes it is a multiple of `gp`, and the two part only where no leaf is capped. `enforce_cap` then changes nothing: each tree's reservation is within its cap, since splits grow it only under `may_grow` and each change of cap (spawn, promotion, a new state cap) enforces it at once"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/arf/regressor.rs"

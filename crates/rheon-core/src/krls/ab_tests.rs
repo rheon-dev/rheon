@@ -143,10 +143,14 @@ fn the_largest_fitting_count_is_the_last_within_the_cap() {
                 .last()
                 .unwrap_or(0)
         };
-        let mut caps = vec![0, c.header_bytes(), warm, warm.saturating_sub(1)];
-        for n in [1, 2, 3, 4, 7, 8, 9, 30, 64, 100, 500] {
-            caps.extend([bytes(n) - 1, bytes(n), bytes(n) + 1]);
+        // Caps that fit several counts come first: a search that stops early
+        // fails there, before a cap that fits one alone, where a search that
+        // never narrows would not return.
+        let mut caps = Vec::new();
+        for n in [3, 4, 7, 8, 9, 30, 64, 100, 500, 1, 2] {
+            caps.extend([bytes(n), bytes(n) + 1, bytes(n) - 1]);
         }
+        caps.extend([0, c.header_bytes(), warm, warm.saturating_sub(1)]);
         for cap in caps {
             assert_eq!(c.largest_fitting(cap), fits(cap), "cap {cap}");
         }

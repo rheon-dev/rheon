@@ -223,3 +223,4 @@ crates/rheon-core/src/krls.rs:1380:9: replace <impl OnlineModel for Krls>::state
 crates/rheon-core/src/krls.rs:1380:9: replace <impl OnlineModel for Krls>::state_over_cap -> Option<(u64, u64)> with Some((0, 1))
 crates/rheon-core/src/krls.rs:1380:9: replace <impl OnlineModel for Krls>::state_over_cap -> Option<(u64, u64)> with Some((1, 0))
 crates/rheon-core/src/krls.rs:1426:9: replace <impl OnlineModel for Krls>::target_n_eff_into -> bool with false
+crates/rheon-core/src/krls.rs:354:22: replace < with == in KrlsCfg::largest_fitting
