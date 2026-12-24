@@ -5397,3 +5397,11 @@ line_has = "if !(k + self.ukf_kappa > 0.0 && c > 0.0 && c.is_finite()) {"
 columns = [37]
 why = """at `k + κ == 0` the scale `c = α²(k + κ)` is 0, or not a number where `α²` overflows, \
 and `c > 0` refuses it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "add_noise_rw_to"
+mutation = "replace && with ||"
+line_has = "if qd0 != 0.0 && p[0] != 0.0 {"
+why = """the arm is taken with the level started, and `open` is `p[0] == 0`'s own test, so \
+`p[0]` is not 0; a `qd0` of 0 then adds nothing"""

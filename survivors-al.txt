@@ -1,5 +1,3 @@
-crates/rheon-core/src/kalman/nonlinear.rs:905:24: replace * with + in ou_factor_portable
-crates/rheon-core/src/kalman/nonlinear.rs:950:23: replace && with || in add_noise_rw_to
 crates/rheon-core/src/kalman/nonlinear.rs:961:33: replace / with % in add_noise_rw_to
 crates/rheon-core/src/kalman/nonlinear.rs:961:25: delete - in add_noise_rw_to
 crates/rheon-core/src/kalman/nonlinear.rs:962:22: replace += with -= in add_noise_rw_to

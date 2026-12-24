@@ -1485,3 +1485,13 @@ line_has = "if !(ld.is_finite() && ld > -745.0) {"
 kind = "below-error"
 why = """the two part only at `ld == -745`, where `exp(ld)` is the smallest subnormal \
 and the mutant returns under 1e-317 where the guard returns 0"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "ou_factor_portable"
+mutation = "replace * with +"
+line_has = "if a <= 1e-15 && a * d <= 1e-15 {"
+kind = "rounding"
+why = """where `a` and `a d` are both under 1e-15 the variance is `d` and the two `expm1` give \
+it to 6 ulps (measured over two million such pairs); `a + d` sends some of them to the \
+quotient"""

@@ -435,3 +435,5 @@ crates/rheon-core/src/kalman/nonlinear.rs:959:34: replace / with % in add_noise_
 crates/rheon-core/src/kalman/nonlinear.rs:959:34: replace / with * in add_noise_rw_to
 crates/rheon-core/src/kalman/nonlinear.rs:960:24: replace += with *= in add_noise_rw_to
 crates/rheon-core/src/kalman/nonlinear.rs:960:29: replace * with / in add_noise_rw_to
+crates/rheon-core/src/kalman/nonlinear.rs:905:24: replace * with + in ou_factor_portable
+crates/rheon-core/src/kalman/nonlinear.rs:950:23: replace && with || in add_noise_rw_to
