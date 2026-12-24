@@ -236,3 +236,19 @@ crates/rheon-core/src/amf/regressor.rs:988:19: replace < with <= in AmfRegressor
 crates/rheon-core/src/amf/regressor.rs:1031:67: replace * with + in AmfRegressor::learn_into
 crates/rheon-core/src/amf/regressor.rs:1031:67: replace * with / in AmfRegressor::learn_into
 crates/rheon-core/src/amf/regressor.rs:1061:9: replace <impl OnlineModel for AmfRegressor>::name_nulls with ()
+crates/rheon-core/src/amf/regressor.rs:1061:35: replace > with >= in <impl OnlineModel for AmfRegressor>::name_nulls
+crates/rheon-core/src/amf/regressor.rs:1061:35: replace > with < in <impl OnlineModel for AmfRegressor>::name_nulls
+crates/rheon-core/src/amf/regressor.rs:1061:35: replace > with == in <impl OnlineModel for AmfRegressor>::name_nulls
+crates/rheon-core/src/amf/regressor.rs:1100:9: replace <impl OnlineModel for AmfRegressor>::predict_with_floor -> Step with Default::default()
+crates/rheon-core/src/amf/regressor.rs:1107:9: replace <impl OnlineModel for AmfRegressor>::target_n_eff_into -> bool with false
+crates/rheon-core/src/amf/regressor.rs:1119:27: replace > with < in <impl OnlineModel for AmfRegressor>::set_state_cap
+crates/rheon-core/src/amf/regressor.rs:1119:27: replace > with == in <impl OnlineModel for AmfRegressor>::set_state_cap
+crates/rheon-core/src/amf/regressor.rs:1119:27: replace > with >= in <impl OnlineModel for AmfRegressor>::set_state_cap
+crates/rheon-core/src/amf/regressor.rs:1119:37: replace && with || in <impl OnlineModel for AmfRegressor>::set_state_cap
+crates/rheon-core/src/amf/regressor.rs:1119:40: delete ! in <impl OnlineModel for AmfRegressor>::set_state_cap
+crates/rheon-core/src/amf/regressor.rs:1137:9: replace <impl OnlineModel for AmfRegressor>::mark_state_warned with ()
+crates/rheon-core/src/amf/regressor.rs:1150:9: replace <impl OnlineModel for AmfRegressor>::grown_bytes -> Option<u64> with Some(0)
+crates/rheon-core/src/amf/regressor.rs:1150:9: replace <impl OnlineModel for AmfRegressor>::grown_bytes -> Option<u64> with Some(1)
+crates/rheon-core/src/amf/regressor.rs:1150:9: replace <impl OnlineModel for AmfRegressor>::grown_bytes -> Option<u64> with None
+crates/rheon-core/src/amf/regressor.rs:1182:9: replace <impl OnlineModel for AmfRegressor>::n_outputs -> usize with 1
+crates/rheon-core/src/amf/regressor.rs:1182:9: replace <impl OnlineModel for AmfRegressor>::n_outputs -> usize with 0
