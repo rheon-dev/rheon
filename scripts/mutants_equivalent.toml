@@ -4912,3 +4912,59 @@ line_has = "while f_new > f_old + f_old.max(f_floor) * 8.0 * eps && h > 1e-6 {"
 columns = [71]
 why = """`h` is 1 halved, so a power of two, and 1e-6 is none: the two never \
 meet"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "Breaks::fold_factor"
+mutation = "replace > with >="
+line_has = "(wn > 0.0 && wn.is_finite()).then_some(wn)"
+why = """a scaled weight of 0 (an underflow past a reference weight already \
+taken) writes the group's weight 0 and scores of 0 times a finite score, what \
+the entry holds for a group that does not fold the row: every sum adds nothing, \
+and only the sign of a zero in the ring could differ"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "Breaks::cusum_sq"
+mutation = "replace || with &&"
+line_has = "if self.s1 <= 0.0 || self.s2 <= 0.0 || self.z2 <= 0.0 || r <= 0.0 || self.w4 <= 0.0 {"
+columns = [27]
+why = """`s1 <= 0` or `s2 <= 0` alone still reads None further down: at `s1 = 0` \
+`K'` is 0 and neither form is read (a negative `s1` is a ratio below 0, NaN), \
+and at `s2 = 0` `K'` is infinite or NaN and the linear form divides by \
+`sqrt(denom · 0)`, which is not finite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "Breaks::cusum_sq"
+mutation = "replace > with >="
+line_has = "if !(denom > 0.0 && denom.is_finite()) {"
+why = """`denom` is 0 only by underflow, `r`, `f` and the excess being above 0; \
+`K'` is then infinite or NaN, and the linear form divides by `sqrt(0 · S2)`, \
+which is not finite: None either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "Breaks::cusum_sq"
+mutation = "replace > with >="
+line_has = "let z = if k_eff.is_finite() && k_eff > 0.0 {"
+why = """at `K' = 0` the chi-square form is asked for 0 degrees of freedom, \
+which is NaN, and None is returned as by the last arm"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "Breaks::fourth_excess"
+mutation = "replace > with >="
+line_has = "if !(self.w4 > 0.0 && self.s2 > 0.0) {"
+columns = [22]
+why = """at `w4 = 0` both moments are a sum over 0, infinite or NaN, so the \
+kurtosis is NaN or its second moment is not above 0, and `shrunk_excess` \
+reads 2, the guard's value"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks/pit.rs"
+function = "chi2_ratio_as_normal"
+mutation = "replace > with >="
+line_has = "} else if s > 0.0 {"
+why = """`s == 0` has returned on the arm above, so `> 0` and `>= 0` agree on \
+every `s` that reaches this one (a NaN `s` returned earlier)"""
