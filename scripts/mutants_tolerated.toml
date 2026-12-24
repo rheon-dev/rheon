@@ -1267,7 +1267,8 @@ the difference of the ends' `f'`, each at its digits there"""
 file = "crates/rheon-core/src/ordinal/fit.rs"
 function = "b_minus_a"
 mutation = "replace < with <="
-line_has = "if d * mid.abs().max(1.0) < 1.0 {"
+line_has = """            let mid = 0.5 * (u_a + u_b);
+            if d * mid.abs().max(1.0) < 1.0 {"""
 kind = "rounding"
 why = """at `d·max(|mid|, 1) == 1` exactly the quadrature is taken for `b − a`: at \
 d = 1/16, mid = ±16 the two differ by 2e-14 of the value"""
@@ -1323,7 +1324,8 @@ why = "at `z == 1e8` the continued fraction and the early return agree to 1 ulp"
 file = "crates/rheon-core/src/ordinal/fit.rs"
 function = "probit_observed_mid"
 mutation = "replace < with <="
-line_has = "if d * mid.abs().max(1.0) < 1.0 {"
+line_has = """    }
+    if d * mid.abs().max(1.0) < 1.0 {"""
 kind = "rounding"
 why = """at `d·max(|mid|, 1) == 1` exactly the quadrature is taken for the closed forms: \
 the two differ by under 8e-13 of each curvature (measured at mids from −40 to 25)"""
@@ -1332,7 +1334,8 @@ the two differ by under 8e-13 of each curvature (measured at mids from −40 to 
 file = "crates/rheon-core/src/ordinal/fit.rs"
 function = "probit_observed_mid"
 mutation = "replace < with <="
-line_has = "if u_b < -8.0 {"
+line_has = """    }
+    if u_b < -8.0 {"""
 kind = "rounding"
 why = """at `u_b == −8` exactly the lower tail's form is taken for the direct one: they \
 differ by under 4e-13 of each curvature (widths 0.13 to 10)"""
@@ -1341,7 +1344,8 @@ differ by under 4e-13 of each curvature (widths 0.13 to 10)"""
 file = "crates/rheon-core/src/ordinal/fit.rs"
 function = "probit_observed_mid"
 mutation = "replace > with >="
-line_has = "if u_a > 8.0 {"
+line_has = """    }
+    if u_a > 8.0 {"""
 kind = "rounding"
 why = """at `u_a == 8` exactly the upper tail's form is taken for the direct one: they \
 differ by under 4e-13 of each curvature (widths 0.13 to 10)"""
@@ -1399,3 +1403,46 @@ columns = [77]
 kind = "tie"
 why = """at `e^cand == floor` to the bit, `max(cand, ln floor)` is `cand` or its \
 neighbour: the two part by one ulp of a gap's logarithm"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "<impl OnlineModel for Ordinal>::step_row_into"
+mutation = "replace && with ||"
+line_has = "&& held + weight != weight"
+kind = "below-error"
+why = """the two part only on a row whose weight passes the weight held over the \
+machine epsilon, which takes `sp` for `unit_old`; the shift it scales is then \
+below the gradient's rounding: after rows of weight 1e17, 1e20 and 1e40 on a \
+state of weight 1, parameters and gradient are the same bits"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "<impl OnlineModel for Ordinal>::step_row_into"
+mutation = "replace && with ||"
+line_has = "&& self.w_d2 > 0.0"
+kind = "below-error"
+why = """the two part only on a row whose weight passes the weight held over the \
+machine epsilon, which takes `sp` for `unit_old`; the shift it scales is then \
+below the gradient's rounding: after rows of weight 1e17, 1e20 and 1e40 on a \
+state of weight 1, parameters and gradient are the same bits"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "<impl OnlineModel for Ordinal>::step_row_into"
+mutation = "replace && with ||"
+line_has = "&& self.class_w2 > 0.0"
+kind = "below-error"
+why = """the two part only on a row whose weight passes the weight held over the \
+machine epsilon, which takes `sp` for `unit_old`; the shift it scales is then \
+below the gradient's rounding: after rows of weight 1e17, 1e20 and 1e40 on a \
+state of weight 1, parameters and gradient are the same bits"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "apply_second_order"
+mutation = "replace > with >="
+line_has = "if dv_at_g.abs() > cap {"
+kind = "tie"
+why = """the two part only where a gap's change of variance is its cap to the bit, \
+two computed values; in the 497 times the arm was taken over the module's tests, \
+900 random states among them, none was at the cap"""

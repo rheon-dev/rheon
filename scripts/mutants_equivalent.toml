@@ -5289,3 +5289,33 @@ mutation = "replace > with >="
 line_has = "if sp.is_finite() && sp > 0.0 {"
 why = """`sp` is a mean weight (at least 1e-100) times a decay share, positive in \
 the doubles where the arm is taken, or `unit_old`, which the other arm returns"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "apply_second_order"
+mutation = "replace && with ||"
+line_has = "if dp != 0.0 && dp.is_finite() {"
+why = """`dp` is finite (the variances are capped, the densities bounded), and at 0 \
+the arm adds `0 · s` with a finite score"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "apply_second_order"
+mutation = "replace && with ||"
+line_has = "if so.b_shift.iter().all(|v| v.is_finite()) && b_eta.is_finite() {"
+why = """both are finite together: the same finite `dp` and scores of scored classes \
+go into `b_shift` and `b_eta`, far from overflow"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "apply_second_order"
+mutation = "replace > with >="
+line_has = "let g = if d_c > 0.0 && cap.is_finite() {"
+why = """at `d_c == 0` the cap is 0 and the guarded arm brings the gap's change of variance to 0, as the other arm does; a gap left at `g = 1` there has no variance, so no covariance its `g` scales"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "apply_second_order"
+mutation = "replace > with >="
+line_has = "if bound > 0.0 {"
+why = """at `bound == 0` the quotient is infinite or NaN, and `min` keeps `g`"""
