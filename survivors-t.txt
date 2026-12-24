@@ -4,8 +4,6 @@ crates/rheon-core/src/streampca.rs:769:48: replace + with * in StreamPca::learn_
 crates/rheon-core/src/streampca.rs:823:52: replace > with >= in separated
 crates/rheon-core/src/streampca.rs:851:19: replace < with <= in sign_for_continuity
 crates/rheon-core/src/streampca.rs:971:39: replace > with >= in orthogonalize_rows_with_norms
-crates/rheon-core/src/streampca.rs:1002:29: replace > with >= in orthogonalize_rows_with_norms
-crates/rheon-core/src/streampca.rs:1008:30: replace > with >= in orthogonalize_rows_with_norms
 crates/rheon-core/src/streampca.rs:1130:87: replace < with <= in <impl OnlineModel for StreamPca>::restore_owned
 crates/rheon-core/src/tdigest.rs:261:20: replace > with >= in TDigest::halve_weights
 crates/rheon-core/src/tdigest.rs:267:18: replace -= with /= in TDigest::halve_weights
@@ -34,15 +32,10 @@ crates/rheon-core/src/stl.rs:349:30: replace + with * in Stl::ss
 crates/rheon-core/src/stl.rs:386:12: replace > with >= in est
 crates/rheon-core/src/stl.rs:413:10: replace > with >= in est
 crates/rheon-core/src/stl.rs:464:15: replace += with *= in ess
-crates/rheon-core/src/stl.rs:466:21: replace == with != in ess
 crates/rheon-core/src/stl.rs:480:18: replace + with * in ess
 crates/rheon-core/src/stl.rs:480:22: replace < with <= in ess
 crates/rheon-core/src/stl.rs:488:34: replace + with * in ess
 crates/rheon-core/src/stl.rs:491:15: replace += with *= in ess
 crates/rheon-core/src/stl.rs:503:11: replace += with *= in ess
-crates/rheon-core/src/stl.rs:552:20: replace * with / in rwts
-crates/rheon-core/src/stl_ring.rs:174:9: replace StlRing::is_empty -> bool with true
 crates/rheon-core/src/stl_ring.rs:187:11: replace > with >= in StlRing::fits
 crates/rheon-core/src/stl_ring.rs:193:50: replace % with + in StlRing::window
-crates/rheon-core/src/stl_ring.rs:320:9: replace StlOperator::read -> Option<Components> with None
-crates/rheon-core/src/stl_ring.rs:325:12: delete ! in StlOperator::emit

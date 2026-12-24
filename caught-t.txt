@@ -1645,3 +1645,10 @@ crates/rheon-core/src/stl_ring.rs:303:9: replace StlOperator::step_shared -> Opt
 crates/rheon-core/src/stl_ring.rs:320:9: replace StlOperator::read -> Option<Components> with Some(Default::default())
 crates/rheon-core/src/stl_ring.rs:325:9: replace StlOperator::emit -> Option<Components> with Some(Default::default())
 crates/rheon-core/src/stl_ring.rs:325:9: replace StlOperator::emit -> Option<Components> with None
+crates/rheon-core/src/streampca.rs:1002:29: replace > with >= in orthogonalize_rows_with_norms
+crates/rheon-core/src/streampca.rs:1008:30: replace > with >= in orthogonalize_rows_with_norms
+crates/rheon-core/src/stl.rs:466:21: replace == with != in ess
+crates/rheon-core/src/stl.rs:552:20: replace * with / in rwts
+crates/rheon-core/src/stl_ring.rs:174:9: replace StlRing::is_empty -> bool with true
+crates/rheon-core/src/stl_ring.rs:320:9: replace StlOperator::read -> Option<Components> with None
+crates/rheon-core/src/stl_ring.rs:325:12: delete ! in StlOperator::emit
