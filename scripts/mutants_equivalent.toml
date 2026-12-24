@@ -5161,3 +5161,10 @@ function = "RegTree::watch_step"
 mutation = "replace < with <="
 line_has = "verdict = race.add(r_alt < r_main, w, w2, alt_cfg.switch_significance);"
 why = "The line runs only where `r_alt != r_main`. There `<` and `<=` agree, a NaN error included, which makes both false."
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor.rs"
+function = "RegTree::learn_leaf"
+mutation = "replace && with ||"
+line_has = "|| (update_conformal && self.leaf_conformal.is_some())"
+why = "The mutant also calls `update_leaf_extras` where a leaf has no model and no sketch and one of the two holds without the other. There it writes nothing: each of its blocks asks for a model, a sketch, or both of the two."
