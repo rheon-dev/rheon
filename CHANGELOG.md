@@ -1652,6 +1652,12 @@ functions or window operators, outside the `Moves:` grammar.
   one forecast in those runs, on even steps, was 4.1 noise standard
   deviations under a known start and 34 under a heuristic one, whose ten-row
   slope the old weights held for hundreds of rows.
+  **The heuristic start gets worse where the old weight was too light**, sixty
+  rows a clock unit from 0.62 to 1.34 and every weight 1,000 from 0.53 to
+  1.66, and better where it was too heavy, hourly rows on a clock in seconds
+  from 11.9 to 1.43. Its states are estimates from ten rows, which the old
+  weight let go sooner; it now does what it does at one row of weight 1 a
+  clock unit, 1.66 before and after, on every clock and weight.
   The cost: the first rows set the unit of weight, so a first row 100 times
   lighter or heavier than the rest takes the next ten rows' error to 1.7
   times, and while the start is remembered rows at one stamp are taken in
