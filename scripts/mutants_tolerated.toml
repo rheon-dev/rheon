@@ -1687,3 +1687,24 @@ line_has = "if w_new <= 0.0 || w_new.is_nan() {"
 kind = "test-build"
 why = """`debug_assert!(w_new > 0.0)` just above panics first in any test \
 build, and `step_factors` refuses a row that would leave no weight"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCov::flush_riding"
+mutation = "replace < with <="
+line_has = """for ((i, mi), lo) in self.m.iter_mut().enumerate().zip(self.m_lo.iter_mut()) {
+            if a < crate::comp::FORGOTTEN {"""
+kind = "tie"
+why = """the two part only where the history's share is `FORGOTTEN` (2⁻⁵²) to \
+the bit, and there differ by the rounding of `b·Δ`, about `2⁻⁵³·|Δ|`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCov::flush_riding"
+mutation = "replace > with >="
+line_has = """if a > 0.0 {
+                    crate::comp::add(mi, lo, -(a * big[i]));"""
+kind = "rounding"
+why = """at `a = 0` the mutant adds `−0` to the mean's pair, which holds the \
+same number and at most splits it a rounding step apart, and only where the \
+block's residue exceeds its mean"""

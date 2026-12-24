@@ -5164,3 +5164,25 @@ line_has = """self.cov.forget_runs();
 why = """a row of weight 0 leaves `rows_learned` as it was, so \
 `FirstRows::learned` finds no record waiting for it: the last learned row, \
 of weight above 0, already filled the record it was the first after"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCov::flush_riding"
+mutation = "replace > with >="
+line_has = "if ui > 0.0 {"
+why = """both lines (the block's mean and a resolved feature's scatter): a held \
+row of weight 0 then adds `0·(x − s)` or `0·e²`, a zero, since inputs within \
+`INPUT_BOUND` keep both finite, and a zero added to a sum that starts at +0 \
+leaves it as it was"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCov::flush_riding"
+mutation = "replace -= with +="
+line_has = """for (xi, &mb) in row.iter_mut().zip(&m_b) {
+                        *xi -= mb;
+                    }
+                } else if !resolves {"""
+why = """the row of weight 0: whatever it is centred to, it is then scaled by \
+`√0`, and a rider weighs it by its `u = 0`, so it adds a signed zero to sums \
+that keep their value"""

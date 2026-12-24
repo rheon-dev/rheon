@@ -386,10 +386,28 @@ fn a_blocks_resolved_value_reads_as_its_mean_in_the_variance() {
                 (got - want).abs() <= 1e-9 * want,
                 "w {w}, {history:?}: {got} {want}"
             );
-            // The means take the whole values, rounded to the level.
+            // The means and the covariance between the features take the
+            // whole values; the mean's pair holds it past the level's step.
             let all: Vec<f64> = history.iter().chain(&block).copied().collect();
             let mean = all.iter().sum::<f64>() / all.len() as f64;
-            assert!((c.m[1] - LEVEL - mean).abs() <= 1.0, "{}", c.m[1] - LEVEL);
+            let off = (c.m[1] - LEVEL) + c.m_lo[1] - mean;
+            assert!(off.abs() < 1e-9, "w {w}, {history:?}: {off}");
+            let index: Vec<f64> = [history.len(), block.len()]
+                .iter()
+                .flat_map(|&n| (0..n).map(|t| t as f64))
+                .collect();
+            let mean0 = index.iter().sum::<f64>() / index.len() as f64;
+            let want = index
+                .iter()
+                .zip(&all)
+                .map(|(t, o)| (t - mean0) * (o - mean))
+                .sum::<f64>()
+                / all.len() as f64;
+            let got = c.c.packed()[row_at(1)];
+            assert!(
+                (got - want).abs() <= 1e-9 * want.abs().max(1.0),
+                "w {w}, {history:?}: {got} {want}"
+            );
         }
     }
 }
@@ -912,4 +930,19 @@ fn a_window_without_digits_reads_the_counted_sum() {
         t.truncated_into(&old, 1.0, &per, |_| counts, &mut out);
         assert_eq!(out.q[0], q, "{counts:?}");
     }
+}
+
+/// A block that leaves its history all but forgotten takes the mean from the
+/// block's own, with the history's small share of the difference.
+#[test]
+fn a_block_after_a_forgotten_history_takes_the_mean_from_itself() {
+    let mut c = EwCov::new(1);
+    c.set_block_rows(2);
+    c.update(&[1e16], 1.0, 1.0);
+    c.flush();
+    c.update(&[1.0], 1e-20, 1.0);
+    c.update(&[1.0], 1.0, 1.0);
+    c.flush();
+    // `1 − a·(1 − 1e16)` with `a = 1e-20 / 2`.
+    assert!((c.m[0] - 1.00005).abs() < 1e-12, "{}", c.m[0]);
 }
