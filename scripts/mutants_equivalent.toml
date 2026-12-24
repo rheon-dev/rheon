@@ -4902,3 +4902,65 @@ mutation = "replace > with >="
 line_has = "if rest > 0.0 {"
 why = """at `rest == 0` the uniform part is added at scale 0: every term is 0 times a \
 finite number"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "Prior<'_>::bilinear"
+mutation = "replace > with >="
+line_has = "if top > 0.0 {"
+why = """at no top-up every `κ_c` is 0 and the loop skips each class: the block only \
+fills the category scratch, which nothing reads after it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "Prior<'_>::bilinear"
+mutation = "replace > with >="
+line_has = "scratch.da[a] = if c > 0 { d_lo - scratch.deta[a] } else { 0.0 };"
+why = """`da` is read only times `alpha`, which `observed` gives as 0 for class 0 (no \
+lower threshold), and `col` and `deta` are finite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "Prior<'_>::bilinear"
+mutation = "replace < with <="
+line_has = "scratch.db[a] = if c < q {"
+why = """`db` is read only times `beta`, which `observed` gives as 0 for the top class (no \
+upper threshold); `col[q]` is a feature's entry, as there is at least one feature"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "Prior<'_>::bilinear"
+mutation = "replace && with ||"
+line_has = "scratch.dg[a] = if c > 0 && c < q { col[c] } else { 0.0 };"
+why = """`dg` is read only times `ab`, which `observed` gives as 0 for class 0 and the top \
+class; `col[0]` and `col[q]` are in range, as there is at least one feature"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "Prior<'_>::bilinear"
+mutation = "replace > with >="
+line_has = "scratch.dg[a] = if c > 0 && c < q { col[c] } else { 0.0 };"
+why = "`dg` is read only times `ab`, which `observed` gives as 0 for class 0"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "Prior<'_>::bilinear"
+mutation = "replace < with <="
+line_has = "scratch.dg[a] = if c > 0 && c < q { col[c] } else { 0.0 };"
+why = "`dg` is read only times `ab`, which `observed` gives as 0 for the top class"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "Prior<'_>::add_observed"
+mutation = "replace > with >="
+line_has = "if k > 0.0 {"
+why = """a class of `κ_c == 0` is added at weight 0: `observed`'s three numbers are finite \
+(0 for a class with no probability), so every term is a zero"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "probit_observed_lower_tail"
+mutation = "delete -"
+line_has = "let omq = -dlf.exp_m1();"
+why = """`omq` is read squared, and in `b = b0/omq` with `a = e^delta b`, which are read \
+only as the product `a·b`: its sign drops out of all three returned numbers"""

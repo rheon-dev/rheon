@@ -1372,3 +1372,35 @@ fn the_exact_scale_is_the_root_of_the_rows_and_top_ups_slope() {
         assert!(n[0] > 20 && n[1] > 20, "kind {kind}: {n:?}");
     }
 }
+
+/// Past `|u| = 1e8` a probit class is a class of an exponential tail of rate
+/// `z = |u|` (the density `e^{−(z+t)²/2}` over a width of `λ/z` is `e^{−zt}`
+/// to under an ulp), so with `e = e^{−λ}` and `p = 1 − e`, its curvatures
+/// are `e(λ − p)/p²` at the far end, `(p − λe)/p²` at the near one and
+/// `z²e/p²` across.
+#[test]
+fn a_probit_class_past_every_asymptote_has_an_exponential_tails_curvatures() {
+    for z in [2e8_f64, 3e11] {
+        for lambda in [1.5, 2.5, 6.0] {
+            let d = lambda / z;
+            let mid = -(z + 0.5 * d);
+            let e = (-lambda as f64).exp();
+            let p = -(-lambda as f64).exp_m1();
+            let far = e * (lambda - p) / (p * p);
+            let near_end = (p - lambda * e) / (p * p);
+            let across = z * z * e / (p * p);
+            // The lower tail, then its mirror image, where the ends swap.
+            let lower = fit::probit_observed_mid((-z - d, -z), (0.0, 0.0), mid, d);
+            let upper = fit::probit_observed_mid((z, z + d), (0.0, 0.0), -mid, d);
+            for (got, want) in [
+                (lower, (far, near_end, across)),
+                (upper, (near_end, far, across)),
+            ] {
+                let what = format!("z {z:e} λ {lambda}");
+                near(got.0, want.0, 1e-7 * want.0, &what);
+                near(got.1, want.1, 1e-7 * want.1, &what);
+                near(got.2, want.2, 1e-7 * want.2, &what);
+            }
+        }
+    }
+}

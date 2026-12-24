@@ -44,3 +44,8 @@ equivalent: 584:26, 588:22 > with >= (Prior::grad_into, a top-up of 0); 619:17 >
 ### shard 5/16 (81 mutants): done. 76 caught, 4 equivalent, 1 settled.
 settled: 707:32 / with * (bilinear's output length)
 equivalent: 645:26 (objective_info_into), 669:29, 678:22 (quad), 715:17 (bilinear): a part of weight 0
+
+### shard 3/8 (162 mutants, 16ths 6 and 7): done. 150 caught, 8 equivalent, 2 tolerated, 2 settled.
+settled: 812:24 / with % and / with * (inv_mills_neg past z = 1e8, by the exponential tail's curvatures)
+equivalent: 744:16, 756:42, 757:42, 762:42, 762:46, 762:51 (bilinear); 796:18 (add_observed); 837:15 delete - (probit_observed_lower_tail)
+tolerated: 811:10 > with == and > with >= (inv_mills_neg, 1 ulp)
