@@ -278,3 +278,246 @@ crates/rheon-core/src/cluster/micro.rs:970:21: replace || with && in <impl Onlin
 crates/rheon-core/src/cluster/micro.rs:976:35: replace > with >= in <impl OnlineModel for Micro>::restore
 crates/rheon-core/src/cluster/micro.rs:413:24: replace > with >= in Micro::unit
 crates/rheon-core/src/ewclass.rs:841:48: replace > with < in EwClass::with_opts
+crates/rheon-core/src/ewclass.rs:236:17: replace || with && in <impl Serialize for EwClassCfg>::serialize
+crates/rheon-core/src/ewclass.rs:246:9: replace EwClassCfg::validate -> Result<(), String> with Ok(())
+crates/rheon-core/src/ewclass.rs:278:51: replace && with || in EwClassCfg::validate_with_opts
+crates/rheon-core/src/ewclass.rs:294:16: delete ! in EwClassCfg::validate_with_opts
+crates/rheon-core/src/ewclass.rs:295:32: replace && with || in EwClassCfg::validate_with_opts
+crates/rheon-core/src/ewclass.rs:302:51: delete ! in EwClassCfg::validate_with_opts
+crates/rheon-core/src/ewclass.rs:303:16: delete ! in EwClassCfg::validate_with_opts
+crates/rheon-core/src/ewclass.rs:303:32: replace && with || in EwClassCfg::validate_with_opts
+crates/rheon-core/src/ewclass.rs:303:37: replace >= with < in EwClassCfg::validate_with_opts
+crates/rheon-core/src/ewclass.rs:309:32: replace != with == in EwClassCfg::validate_with_opts
+crates/rheon-core/src/ewclass.rs:325:25: replace != with == in EwClassCfg::validate_with_opts
+crates/rheon-core/src/ewclass.rs:332:41: delete ! in EwClassCfg::validate_with_opts
+crates/rheon-core/src/ewclass.rs:332:57: replace && with || in EwClassCfg::validate_with_opts
+crates/rheon-core/src/ewclass.rs:332:63: replace > with >= in EwClassCfg::validate_with_opts
+crates/rheon-core/src/ewclass.rs:332:63: replace > with == in EwClassCfg::validate_with_opts
+crates/rheon-core/src/ewclass.rs:332:63: replace > with < in EwClassCfg::validate_with_opts
+crates/rheon-core/src/ewclass.rs:339:25: replace - with + in EwClassCfg::validate_with_opts
+crates/rheon-core/src/ewclass.rs:339:25: replace - with / in EwClassCfg::validate_with_opts
+crates/rheon-core/src/ewclass.rs:339:38: replace > with < in EwClassCfg::validate_with_opts
+crates/rheon-core/src/ewclass.rs:339:38: replace > with == in EwClassCfg::validate_with_opts
+crates/rheon-core/src/ewclass.rs:477:9: replace Factors::get_shrunk -> Option<&SpdFactor> with None
+crates/rheon-core/src/ewclass.rs:477:29: replace != with == in Factors::get_shrunk
+crates/rheon-core/src/ewclass.rs:482:36: replace + with * in Factors::get_shrunk
+crates/rheon-core/src/ewclass.rs:482:36: replace + with - in Factors::get_shrunk
+crates/rheon-core/src/ewclass.rs:483:71: replace - with / in Factors::get_shrunk
+crates/rheon-core/src/ewclass.rs:483:71: replace - with + in Factors::get_shrunk
+crates/rheon-core/src/ewclass.rs:489:13: delete match arm Cached::Ready(f) in Factors::get_shrunk
+crates/rheon-core/src/ewclass.rs:506:9: replace Factors::settled -> bool with false
+crates/rheon-core/src/ewclass.rs:900:9: replace EwClass::check_mergeable -> Result<(), String> with Ok(())
+crates/rheon-core/src/ewclass.rs:900:12: delete ! in EwClass::check_mergeable
+crates/rheon-core/src/ewclass.rs:905:38: replace || with && in EwClass::check_mergeable
+crates/rheon-core/src/ewclass.rs:938:9: replace EwClass::opts -> Option<&EwClassOpts> with None
+crates/rheon-core/src/ewclass.rs:938:9: replace EwClass::opts -> Option<&EwClassOpts> with Some(Box::leak(Box::new(Default::default())))
+crates/rheon-core/src/ewclass.rs:991:9: replace EwClass::label_kish -> f64 with -1.0
+crates/rheon-core/src/ewclass.rs:991:9: replace EwClass::label_kish -> f64 with 0.0
+crates/rheon-core/src/ewclass.rs:991:9: replace EwClass::label_kish -> f64 with 1.0
+crates/rheon-core/src/ewclass.rs:993:15: replace += with *= in EwClass::label_kish
+crates/rheon-core/src/ewclass.rs:993:15: replace += with -= in EwClass::label_kish
+crates/rheon-core/src/ewclass.rs:995:15: replace += with *= in EwClass::label_kish
+crates/rheon-core/src/ewclass.rs:995:15: replace += with -= in EwClass::label_kish
+crates/rheon-core/src/ewclass.rs:996:21: replace += with -= in EwClass::label_kish
+crates/rheon-core/src/ewclass.rs:996:21: replace += with *= in EwClass::label_kish
+crates/rheon-core/src/ewclass.rs:1016:65: replace > with == in EwClass::label_kish
+crates/rheon-core/src/ewclass.rs:1016:65: replace > with < in EwClass::label_kish
+crates/rheon-core/src/ewclass.rs:1019:19: replace -= with /= in EwClass::label_kish
+crates/rheon-core/src/ewclass.rs:1019:19: replace -= with += in EwClass::label_kish
+crates/rheon-core/src/ewclass.rs:1019:24: replace * with / in EwClass::label_kish
+crates/rheon-core/src/ewclass.rs:1019:24: replace * with + in EwClass::label_kish
+crates/rheon-core/src/ewclass.rs:1020:19: replace -= with /= in EwClass::label_kish
+crates/rheon-core/src/ewclass.rs:1020:19: replace -= with += in EwClass::label_kish
+crates/rheon-core/src/ewclass.rs:1020:24: replace * with + in EwClass::label_kish
+crates/rheon-core/src/ewclass.rs:1020:24: replace * with / in EwClass::label_kish
+crates/rheon-core/src/ewclass.rs:1020:28: replace * with + in EwClass::label_kish
+crates/rheon-core/src/ewclass.rs:1020:28: replace * with / in EwClass::label_kish
+crates/rheon-core/src/ewclass.rs:1023:19: replace -= with /= in EwClass::label_kish
+crates/rheon-core/src/ewclass.rs:1023:19: replace -= with += in EwClass::label_kish
+crates/rheon-core/src/ewclass.rs:1023:24: replace * with / in EwClass::label_kish
+crates/rheon-core/src/ewclass.rs:1023:24: replace * with + in EwClass::label_kish
+crates/rheon-core/src/ewclass.rs:1024:19: replace -= with += in EwClass::label_kish
+crates/rheon-core/src/ewclass.rs:1024:19: replace -= with /= in EwClass::label_kish
+crates/rheon-core/src/ewclass.rs:1024:24: replace * with + in EwClass::label_kish
+crates/rheon-core/src/ewclass.rs:1024:24: replace * with / in EwClass::label_kish
+crates/rheon-core/src/ewclass.rs:1024:28: replace * with / in EwClass::label_kish
+crates/rheon-core/src/ewclass.rs:1024:28: replace * with + in EwClass::label_kish
+crates/rheon-core/src/ewclass.rs:1026:18: replace <= with > in EwClass::label_kish
+crates/rheon-core/src/ewclass.rs:1026:51: replace * with + in EwClass::label_kish
+crates/rheon-core/src/ewclass.rs:1026:62: delete ! in EwClass::label_kish
+crates/rheon-core/src/ewclass.rs:1038:14: replace > with < in EwClass::label_kish
+crates/rheon-core/src/ewclass.rs:1038:14: replace > with == in EwClass::label_kish
+crates/rheon-core/src/ewclass.rs:1038:20: replace && with || in EwClass::label_kish
+crates/rheon-core/src/ewclass.rs:1039:15: replace * with + in EwClass::label_kish
+crates/rheon-core/src/ewclass.rs:1039:15: replace * with / in EwClass::label_kish
+crates/rheon-core/src/ewclass.rs:1039:20: replace / with % in EwClass::label_kish
+crates/rheon-core/src/ewclass.rs:1039:20: replace / with * in EwClass::label_kish
+crates/rheon-core/src/ewclass.rs:1040:21: replace > with < in EwClass::label_kish
+crates/rheon-core/src/ewclass.rs:1040:21: replace > with == in EwClass::label_kish
+crates/rheon-core/src/ewclass.rs:1053:9: replace EwClass::label_pair -> Option<(f64, f64)> with Some((1.0, 0.0))
+crates/rheon-core/src/ewclass.rs:1053:9: replace EwClass::label_pair -> Option<(f64, f64)> with Some((0.0, 0.0))
+crates/rheon-core/src/ewclass.rs:1053:9: replace EwClass::label_pair -> Option<(f64, f64)> with Some((-1.0, -1.0))
+crates/rheon-core/src/ewclass.rs:1053:9: replace EwClass::label_pair -> Option<(f64, f64)> with None
+crates/rheon-core/src/ewclass.rs:1053:9: replace EwClass::label_pair -> Option<(f64, f64)> with Some((1.0, -1.0))
+crates/rheon-core/src/ewclass.rs:1053:9: replace EwClass::label_pair -> Option<(f64, f64)> with Some((1.0, 1.0))
+crates/rheon-core/src/ewclass.rs:1053:9: replace EwClass::label_pair -> Option<(f64, f64)> with Some((-1.0, 1.0))
+crates/rheon-core/src/ewclass.rs:1053:9: replace EwClass::label_pair -> Option<(f64, f64)> with Some((0.0, 1.0))
+crates/rheon-core/src/ewclass.rs:1053:9: replace EwClass::label_pair -> Option<(f64, f64)> with Some((-1.0, 0.0))
+crates/rheon-core/src/ewclass.rs:1053:9: replace EwClass::label_pair -> Option<(f64, f64)> with Some((0.0, -1.0))
+crates/rheon-core/src/ewclass.rs:1056:15: replace += with *= in EwClass::label_pair
+crates/rheon-core/src/ewclass.rs:1056:15: replace += with -= in EwClass::label_pair
+crates/rheon-core/src/ewclass.rs:1057:19: replace += with *= in EwClass::label_pair
+crates/rheon-core/src/ewclass.rs:1057:19: replace += with -= in EwClass::label_pair
+crates/rheon-core/src/ewclass.rs:1092:9: replace EwClass::window_rows -> Option<f64> with None
+crates/rheon-core/src/ewclass.rs:1092:9: replace EwClass::window_rows -> Option<f64> with Some(1.0)
+crates/rheon-core/src/ewclass.rs:1092:9: replace EwClass::window_rows -> Option<f64> with Some(0.0)
+crates/rheon-core/src/ewclass.rs:1092:9: replace EwClass::window_rows -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/ewclass.rs:1093:13: replace + with * in EwClass::window_rows
+crates/rheon-core/src/ewclass.rs:1093:13: replace + with - in EwClass::window_rows
+crates/rheon-core/src/ewclass.rs:1352:38: delete ! in EwClass::shrink_pooled
+crates/rheon-core/src/ewclass.rs:1365:59: replace + with * in EwClass::shrink_pooled
+crates/rheon-core/src/ewclass.rs:1380:27: replace <= with > in EwClass::shrink_pooled
+crates/rheon-core/src/ewclass.rs:1413:78: replace - with + in EwClass::shrink_pooled
+crates/rheon-core/src/ewclass.rs:1419:24: delete ! in EwClass::shrink_pooled
+crates/rheon-core/src/ewclass.rs:1421:34: replace += with *= in EwClass::shrink_pooled
+crates/rheon-core/src/ewclass.rs:1421:34: replace += with -= in EwClass::shrink_pooled
+crates/rheon-core/src/ewclass.rs:1421:40: replace * with + in EwClass::shrink_pooled
+crates/rheon-core/src/ewclass.rs:1421:40: replace * with / in EwClass::shrink_pooled
+crates/rheon-core/src/ewclass.rs:1426:64: replace - with + in EwClass::shrink_pooled
+crates/rheon-core/src/ewclass.rs:1426:64: replace - with / in EwClass::shrink_pooled
+crates/rheon-core/src/ewclass.rs:1428:68: replace - with / in EwClass::shrink_pooled
+crates/rheon-core/src/ewclass.rs:1428:68: replace - with + in EwClass::shrink_pooled
+crates/rheon-core/src/ewclass.rs:1429:48: replace + with * in EwClass::shrink_pooled
+crates/rheon-core/src/ewclass.rs:1429:48: replace + with - in EwClass::shrink_pooled
+crates/rheon-core/src/ewclass.rs:1429:53: replace += with -= in EwClass::shrink_pooled
+crates/rheon-core/src/ewclass.rs:1429:53: replace += with *= in EwClass::shrink_pooled
+crates/rheon-core/src/ewclass.rs:1430:40: replace * with / in EwClass::shrink_pooled
+crates/rheon-core/src/ewclass.rs:1430:40: replace * with + in EwClass::shrink_pooled
+crates/rheon-core/src/ewclass.rs:1430:77: replace + with - in EwClass::shrink_pooled
+crates/rheon-core/src/ewclass.rs:1430:77: replace + with * in EwClass::shrink_pooled
+crates/rheon-core/src/ewclass.rs:1430:85: replace * with / in EwClass::shrink_pooled
+crates/rheon-core/src/ewclass.rs:1430:85: replace * with + in EwClass::shrink_pooled
+crates/rheon-core/src/ewclass.rs:1430:91: replace + with - in EwClass::shrink_pooled
+crates/rheon-core/src/ewclass.rs:1430:91: replace + with * in EwClass::shrink_pooled
+crates/rheon-core/src/ewclass.rs:1444:45: replace <= with > in EwClass::shrink_pooled
+crates/rheon-core/src/ewclass.rs:1578:56: replace + with * in EwClass::score
+crates/rheon-core/src/ewclass.rs:1578:56: replace + with - in EwClass::score
+crates/rheon-core/src/ewclass.rs:1581:41: replace - with / in EwClass::score
+crates/rheon-core/src/ewclass.rs:1581:41: replace - with + in EwClass::score
+crates/rheon-core/src/ewclass.rs:1653:36: replace - with / in EwClass::score
+crates/rheon-core/src/ewclass.rs:1653:36: replace - with + in EwClass::score
+crates/rheon-core/src/ewclass.rs:1656:47: replace / with * in EwClass::score
+crates/rheon-core/src/ewclass.rs:1656:47: replace / with % in EwClass::score
+crates/rheon-core/src/ewclass.rs:1656:56: replace * with + in EwClass::score
+crates/rheon-core/src/ewclass.rs:1656:56: replace * with / in EwClass::score
+crates/rheon-core/src/ewclass.rs:1659:37: replace * with / in EwClass::score
+crates/rheon-core/src/ewclass.rs:1659:37: replace * with + in EwClass::score
+crates/rheon-core/src/ewclass.rs:1659:44: replace * with / in EwClass::score
+crates/rheon-core/src/ewclass.rs:1659:44: replace * with + in EwClass::score
+crates/rheon-core/src/ewclass.rs:1659:48: replace + with - in EwClass::score
+crates/rheon-core/src/ewclass.rs:1659:48: replace + with * in EwClass::score
+crates/rheon-core/src/ewclass.rs:1659:52: replace + with - in EwClass::score
+crates/rheon-core/src/ewclass.rs:1659:52: replace + with * in EwClass::score
+crates/rheon-core/src/ewclass.rs:1661:34: replace *= with += in EwClass::score
+crates/rheon-core/src/ewclass.rs:1661:34: replace *= with /= in EwClass::score
+crates/rheon-core/src/ewclass.rs:1663:29: replace * with + in EwClass::score
+crates/rheon-core/src/ewclass.rs:1663:29: replace * with / in EwClass::score
+crates/rheon-core/src/ewclass.rs:1663:33: replace + with * in EwClass::score
+crates/rheon-core/src/ewclass.rs:1663:33: replace + with - in EwClass::score
+crates/rheon-core/src/ewclass.rs:1663:38: replace += with -= in EwClass::score
+crates/rheon-core/src/ewclass.rs:1663:38: replace += with *= in EwClass::score
+crates/rheon-core/src/ewclass.rs:1663:43: replace + with - in EwClass::score
+crates/rheon-core/src/ewclass.rs:1663:43: replace + with * in EwClass::score
+crates/rheon-core/src/ewclass.rs:1705:88: replace * with + in EwClass::score
+crates/rheon-core/src/ewclass.rs:1724:40: replace - with / in EwClass::score
+crates/rheon-core/src/ewclass.rs:1724:40: replace - with + in EwClass::score
+crates/rheon-core/src/ewclass.rs:1725:37: replace + with * in EwClass::score
+crates/rheon-core/src/ewclass.rs:1725:37: replace + with - in EwClass::score
+crates/rheon-core/src/ewclass.rs:1726:54: replace * with + in EwClass::score
+crates/rheon-core/src/ewclass.rs:1726:54: replace * with / in EwClass::score
+crates/rheon-core/src/ewclass.rs:1726:67: replace + with * in EwClass::score
+crates/rheon-core/src/ewclass.rs:1726:67: replace + with - in EwClass::score
+crates/rheon-core/src/ewclass.rs:1727:66: replace > with >= in EwClass::score
+crates/rheon-core/src/ewclass.rs:1727:66: replace > with < in EwClass::score
+crates/rheon-core/src/ewclass.rs:1727:66: replace > with == in EwClass::score
+crates/rheon-core/src/ewclass.rs:1740:47: replace + with - in EwClass::score
+crates/rheon-core/src/ewclass.rs:1740:47: replace + with * in EwClass::score
+crates/rheon-core/src/ewclass.rs:1742:37: replace += with *= in EwClass::score
+crates/rheon-core/src/ewclass.rs:1742:37: replace += with -= in EwClass::score
+crates/rheon-core/src/ewclass.rs:1743:31: replace += with -= in EwClass::score
+crates/rheon-core/src/ewclass.rs:1743:31: replace += with *= in EwClass::score
+crates/rheon-core/src/ewclass.rs:1743:36: replace * with + in EwClass::score
+crates/rheon-core/src/ewclass.rs:1743:36: replace * with / in EwClass::score
+crates/rheon-core/src/ewclass.rs:1743:40: replace / with % in EwClass::score
+crates/rheon-core/src/ewclass.rs:1743:40: replace / with * in EwClass::score
+crates/rheon-core/src/ewclass.rs:1745:47: replace - with + in EwClass::score
+crates/rheon-core/src/ewclass.rs:1745:47: replace - with / in EwClass::score
+crates/rheon-core/src/ewclass.rs:1745:53: replace * with / in EwClass::score
+crates/rheon-core/src/ewclass.rs:1745:53: replace * with + in EwClass::score
+crates/rheon-core/src/ewclass.rs:1745:63: replace - with / in EwClass::score
+crates/rheon-core/src/ewclass.rs:1745:63: replace - with + in EwClass::score
+crates/rheon-core/src/ewclass.rs:1745:69: replace * with / in EwClass::score
+crates/rheon-core/src/ewclass.rs:1745:69: replace * with + in EwClass::score
+crates/rheon-core/src/ewclass.rs:1758:51: replace + with * in EwClass::score
+crates/rheon-core/src/ewclass.rs:1749:31: replace + with * in EwClass::score
+crates/rheon-core/src/ewclass.rs:1758:51: replace + with - in EwClass::score
+crates/rheon-core/src/ewclass.rs:1771:31: replace += with *= in EwClass::score
+crates/rheon-core/src/ewclass.rs:1771:31: replace += with -= in EwClass::score
+crates/rheon-core/src/ewclass.rs:1771:36: replace * with + in EwClass::score
+crates/rheon-core/src/ewclass.rs:1771:40: replace / with * in EwClass::score
+crates/rheon-core/src/ewclass.rs:1771:40: replace / with % in EwClass::score
+crates/rheon-core/src/ewclass.rs:1773:63: replace - with / in EwClass::score
+crates/rheon-core/src/ewclass.rs:1773:63: replace - with + in EwClass::score
+crates/rheon-core/src/ewclass.rs:1773:69: replace * with + in EwClass::score
+crates/rheon-core/src/ewclass.rs:1773:69: replace * with / in EwClass::score
+crates/rheon-core/src/ewclass.rs:1828:9: replace <impl OnlineModel for EwClass>::min_weight_kish -> bool with true
+crates/rheon-core/src/ewclass.rs:1828:9: replace <impl OnlineModel for EwClass>::min_weight_kish -> bool with false
+crates/rheon-core/src/ewclass.rs:1834:9: replace <impl OnlineModel for EwClass>::set_min_weight_kish with ()
+crates/rheon-core/src/ewclass.rs:1838:9: replace <impl OnlineModel for EwClass>::target_kish_into -> bool with false
+crates/rheon-core/src/ewclass.rs:1838:9: replace <impl OnlineModel for EwClass>::target_kish_into -> bool with true
+crates/rheon-core/src/ewclass.rs:1839:12: delete ! in <impl OnlineModel for EwClass>::target_kish_into
+crates/rheon-core/src/ewclass.rs:1879:9: replace <impl OnlineModel for EwClass>::target_n_eff_into -> bool with true
+crates/rheon-core/src/ewclass.rs:1879:9: replace <impl OnlineModel for EwClass>::target_n_eff_into -> bool with false
+crates/rheon-core/src/ewclass.rs:1881:13: replace + with * in <impl OnlineModel for EwClass>::target_n_eff_into
+crates/rheon-core/src/ewclass.rs:1881:13: replace + with - in <impl OnlineModel for EwClass>::target_n_eff_into
+crates/rheon-core/src/ewclass.rs:1887:31: replace match guard old.n_eff > 0.0 with false in <impl OnlineModel for EwClass>::target_n_eff_into
+crates/rheon-core/src/ewclass.rs:1887:41: replace > with == in <impl OnlineModel for EwClass>::target_n_eff_into
+crates/rheon-core/src/ewclass.rs:1887:41: replace > with < in <impl OnlineModel for EwClass>::target_n_eff_into
+crates/rheon-core/src/ewclass.rs:1889:21: replace + with * in <impl OnlineModel for EwClass>::target_n_eff_into
+crates/rheon-core/src/ewclass.rs:1889:21: replace + with - in <impl OnlineModel for EwClass>::target_n_eff_into
+crates/rheon-core/src/ewclass.rs:1890:32: replace - with / in <impl OnlineModel for EwClass>::target_n_eff_into
+crates/rheon-core/src/ewclass.rs:1890:32: replace - with + in <impl OnlineModel for EwClass>::target_n_eff_into
+crates/rheon-core/src/ewclass.rs:1890:36: replace * with + in <impl OnlineModel for EwClass>::target_n_eff_into
+crates/rheon-core/src/ewclass.rs:1890:36: replace * with / in <impl OnlineModel for EwClass>::target_n_eff_into
+crates/rheon-core/src/ewclass.rs:1892:23: replace <= with > in <impl OnlineModel for EwClass>::target_n_eff_into
+crates/rheon-core/src/ewclass.rs:1892:56: replace * with + in <impl OnlineModel for EwClass>::target_n_eff_into
+crates/rheon-core/src/ewclass.rs:1892:67: delete ! in <impl OnlineModel for EwClass>::target_n_eff_into
+crates/rheon-core/src/ewclass.rs:1914:9: replace <impl OnlineModel for EwClass>::window_bytes -> u64 with 0
+crates/rheon-core/src/ewclass.rs:1914:9: replace <impl OnlineModel for EwClass>::window_bytes -> u64 with 1
+crates/rheon-core/src/ewclass.rs:1975:27: replace && with || in <impl OnlineModel for EwClass>::step_row_into
+crates/rheon-core/src/ewclass.rs:1975:37: replace > with >= in <impl OnlineModel for EwClass>::step_row_into
+crates/rheon-core/src/ewclass.rs:1975:43: replace && with || in <impl OnlineModel for EwClass>::step_row_into
+crates/rheon-core/src/ewclass.rs:2008:32: replace / with % in <impl OnlineModel for EwClass>::step_row_into
+crates/rheon-core/src/ewclass.rs:2008:32: replace / with * in <impl OnlineModel for EwClass>::step_row_into
+crates/rheon-core/src/ewclass.rs:2016:28: replace += with *= in <impl OnlineModel for EwClass>::step_row_into
+crates/rheon-core/src/ewclass.rs:2016:28: replace += with -= in <impl OnlineModel for EwClass>::step_row_into
+crates/rheon-core/src/ewclass.rs:2134:9: replace <impl OnlineModel for EwClass>::settle with ()
+crates/rheon-core/src/ewclass.rs:2138:9: replace <impl OnlineModel for EwClass>::settle_step with ()
+crates/rheon-core/src/ewclass.rs:2142:9: replace <impl OnlineModel for EwClass>::hold_settle with ()
+crates/rheon-core/src/ewclass.rs:2146:9: replace <impl OnlineModel for EwClass>::read_copy_at -> Option<Self> with None
+crates/rheon-core/src/ewclass.rs:2150:9: replace <impl OnlineModel for EwClass>::window_emptied -> bool with true
+crates/rheon-core/src/ewclass.rs:2150:9: replace <impl OnlineModel for EwClass>::window_emptied -> bool with false
+crates/rheon-core/src/ewclass.rs:2154:9: replace <impl OnlineModel for EwClass>::read_key_at -> Option<crate::CutKey> with None
+crates/rheon-core/src/ewclass.rs:2161:9: replace <impl OnlineModel for EwClass>::read_key_holds -> bool with false
+crates/rheon-core/src/ewclass.rs:2161:9: replace <impl OnlineModel for EwClass>::read_key_holds -> bool with true
+crates/rheon-core/src/ewclass.rs:2163:58: replace && with || in <impl OnlineModel for EwClass>::read_key_holds
+crates/rheon-core/src/ewclass.rs:2167:9: replace <impl OnlineModel for EwClass>::predict_settled_into with ()
+crates/rheon-core/src/ewclass.rs:2229:21: replace || with && in <impl OnlineModel for EwClass>::restore
+crates/rheon-core/src/ewclass/naive_bayes.rs:70:9: replace Likelihood::name -> &'static str with "xyzzy"
+crates/rheon-core/src/ewclass/naive_bayes.rs:70:9: replace Likelihood::name -> &'static str with ""
+crates/rheon-core/src/ewclass/naive_bayes.rs:81:9: replace Likelihood::parse -> Result<Option<Self>, String> with Ok(None)
+crates/rheon-core/src/ewclass/naive_bayes.rs:174:49: replace match guard !b.is_finite() with false in NaiveBayes::check
+crates/rheon-core/src/ewclass/naive_bayes.rs:249:22: replace > with >= in NaiveBayes::check
+crates/rheon-core/src/ewclass/naive_bayes.rs:291:51: replace > with >= in NaiveBayes::transform_into
+crates/rheon-core/src/ewclass/naive_bayes.rs:324:42: replace > with >= in NaiveBayes::scores
+crates/rheon-core/src/ewclass/naive_bayes.rs:350:36: replace > with >= in NaiveBayes::scores

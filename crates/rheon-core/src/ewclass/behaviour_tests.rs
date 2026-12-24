@@ -968,6 +968,14 @@ fn a_window_under_the_empty_fraction_counts_nothing() {
             let mut kish = Vec::new();
             m.target_kish_into(&mut kish);
             assert_eq!(kish[0], want, "{covariance:?} {small}");
+            // The labelled weight reads empty by the same rule.
+            let mut eff = Vec::new();
+            m.target_n_eff_into(&mut eff);
+            assert!(
+                (eff[0] - want * small).abs() <= 1e-4 * want * small,
+                "{covariance:?} {small}: {}",
+                eff[0]
+            );
         }
     }
 }
@@ -1010,6 +1018,80 @@ fn constant_features_leave_the_pooled_diagonal_shrinkage_free_of_size() {
         let got = read(scale);
         for c in 0..3 {
             close(got[c], base[c], 1e-7);
+        }
+    }
+}
+
+/// Settling a model at a stamp drops the same first-row records a read's copy
+/// at that stamp drops, whether the window moves in part or empties.
+#[test]
+fn settling_leaves_the_model_a_read_would_take() {
+    for covariance in [Covariance::Full, Covariance::Diagonal] {
+        let mut m = windowed(covariance, f64::INFINITY, 6.0);
+        for t in 1..=12 {
+            m.stamp_next(Stamp::from(f64::from(t)));
+            m.step(
+                &[f64::from(t % 3), 1.0],
+                &[Some(f64::from(t % 2))],
+                1.0,
+                1.0 + f64::from(t),
+            );
+        }
+        for at in [15.0, 1000.0] {
+            let copy = m.read_copy_at(Stamp::from(at)).expect("a cut");
+            let mut settled = m.clone();
+            settled.settle(Stamp::from(at));
+            let records = |m: &EwClass| m.win.as_ref().unwrap().firsts.clone();
+            assert_eq!(records(&settled), records(&copy), "{covariance:?} {at}");
+            assert_ne!(records(&settled), records(&m), "{covariance:?} {at}");
+            assert_eq!(settled.n_eff(), copy.n_eff());
+        }
+    }
+}
+
+/// A multinomial class reads `π_c Π_j ((N_cj + α)/(N_c + αp))^x_j`, a
+/// Bernoulli class the product of its smoothed feature shares, at classes of
+/// unequal sizes and a smoothing count other than 1.
+#[test]
+fn the_counts_likelihoods_are_their_definitions_at_unequal_classes() {
+    let train: [([f64; 3], usize); 5] = [
+        ([4.0, 0.0, 1.0], 0),
+        ([6.0, 1.0, 0.0], 0),
+        ([5.0, 0.0, 2.0], 0),
+        ([0.0, 1.0, 1.0], 1),
+        ([1.0, 2.0, 0.0], 0),
+    ];
+    let alpha = 0.5;
+    let x = [1.0, 2.0, 1.0];
+    for likelihood in [Likelihood::Multinomial, Likelihood::Bernoulli] {
+        let o = discrete(likelihood, |nb| nb.alpha = alpha);
+        let mut m = EwClass::with_opts(counts_cfg(3, 2), o).unwrap();
+        for (row, c) in train {
+            m.step(&row, &[Some(c as f64)], 1.0, 1.0);
+        }
+        let ell: Vec<f64> = (0..2)
+            .map(|c| {
+                let rows: Vec<[f64; 3]> = train.iter().filter(|r| r.1 == c).map(|r| r.0).collect();
+                let n = rows.len() as f64;
+                let mut ell = (n / train.len() as f64).ln();
+                let total: f64 = rows.iter().flatten().sum();
+                for j in 0..3 {
+                    if likelihood == Likelihood::Multinomial {
+                        let count: f64 = rows.iter().map(|r| r[j]).sum();
+                        ell += x[j] * ((count + alpha) / (total + alpha * 3.0)).ln();
+                    } else {
+                        let ones = rows.iter().filter(|r| r[j] > 0.0).count() as f64;
+                        let share = (ones + alpha) / (n + 2.0 * alpha);
+                        ell += if x[j] > 0.0 { share } else { 1.0 - share }.ln();
+                    }
+                }
+                ell
+            })
+            .collect();
+        let z: f64 = ell.iter().map(|l| l.exp()).sum();
+        let got = m.predict(&x, 1.0).pred;
+        for c in 0..2 {
+            close(got[1 + c], ell[c].exp() / z, 1e-12);
         }
     }
 }

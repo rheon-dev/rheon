@@ -5278,3 +5278,49 @@ mutation = "replace + with -"
 line_has = "let Some(jitter) = crate::solve::diagonal_jitter(k, |i| cov.var(i) + add)"
 why = """this branch is entered only where some `var(i) + add` is not above 0, \
 with `var(i) >= 0` and `add >= 0` the same for every feature: `add` is 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "<impl OnlineModel for EwClass>::target_n_eff_into"
+mutation = "replace match guard old.n_eff > 0.0 with true"
+line_has = "Some((f, old)) if old.n_eff > 0.0 => {"
+why = """a snapshot of weight 0 was taken before the first row: nothing is\
+subtracted, and the window's weight is the total, the other arm's value\
+(both 0 where the total is 0)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "<impl OnlineModel for EwClass>::target_n_eff_into"
+mutation = "replace > with >="
+line_has = "Some((f, old)) if old.n_eff > 0.0 => {"
+why = """a snapshot of weight 0 was taken before the first row: nothing is\
+subtracted, and the window's weight is the total, the other arm's value\
+(both 0 where the total is 0)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "<impl OnlineModel for EwClass>::step_row_into"
+mutation = "replace match guard label.is_some() && nb.transforms() with true"
+line_has = "Some(nb) if label.is_some() && nb.transforms() => {"
+why = """only a likelihood that does not transform, multinomial or complement, or\
+a row without a label is sent here that the guard kept out: the first\
+`transform_into` copies `x` as it is, and an unlabelled row is learned by\
+no class, so `xt` is not read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "<impl OnlineModel for EwClass>::step_row_into"
+mutation = "replace && with ||"
+line_has = "Some(nb) if label.is_some() && nb.transforms() => {"
+why = """only a likelihood that does not transform, multinomial or complement, or\
+a row without a label is sent here that the guard kept out: the first\
+`transform_into` copies `x` as it is, and an unlabelled row is learned by\
+no class, so `xt` is not read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass/naive_bayes.rs"
+function = "NaiveBayes::transforms"
+mutation = "replace NaiveBayes::transforms -> bool with true"
+line_has = "matches!("
+why = """read only to choose whether `transform_into` runs, which for multinomial\
+and complement copies `x` as it is"""
