@@ -5686,3 +5686,12 @@ function = "Kalman::finish_nonlinear_row"
 mutation = "replace > with >="
 line_has = "if self.cfg.standardize && weight > 0.0 {"
 why = """without `standardize` `follow_the_moments` finds no drift and returns, and a row of weight 0 leaves the moments where the last row's call left them"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::step_nonlinear"
+mutation = "replace > with <"
+line_has = "if !predicts && self.wj[j] > 0.0 {"
+why = """this only names `WarmRows` for a target seen and not predicting, and `step_into` \
+has already read the same wait from before the row (`sizing`) and writes it over the row's \
+reason; sizing within the row only turns a target to predicting"""

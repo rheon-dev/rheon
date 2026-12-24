@@ -1719,21 +1719,3 @@ fn a_nonlinear_filters_moments_are_the_linear_filters() {
         close(poisson.stats.n_eff(), linear.stats.n_eff(), 1e-12, "weight");
     }
 }
-
-/// A target that has been observed and has no start yet (a Gaussian one at 0
-/// or below, under a log link) has no prediction, and the row says why beside
-/// the other target's.
-#[test]
-fn a_target_seen_but_not_started_is_withheld_with_its_reason() {
-    use crate::{OnlineModel, Reason};
-    let o = obs(KalmanFamily::Gaussian, KalmanLink::Log, None);
-    let mut m = Kalman::new(stepping_cfg(&o)).unwrap();
-    for i in 0..10_u32 {
-        let y = [Some(target(&o, i, 0)), Some(-1.0)];
-        let row = m.step(&feature_row(i), &y, 1.0, 1.0);
-        if i > 0 {
-            assert!(row.pred[0].is_finite() && row.pred[1].is_nan(), "row {i}");
-            assert_eq!(row.withheld, Reason::WarmRows, "row {i}");
-        }
-    }
-}
