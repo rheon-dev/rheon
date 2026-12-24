@@ -279,3 +279,35 @@ crates/rheon-core/src/glm/refit.rs:143:31: replace -= with += in Glm::try_instal
 crates/rheon-core/src/glm/refit.rs:165:25: replace * with + in Glm::try_install_start_irls
 crates/rheon-core/src/glm/refit.rs:160:39: replace * with + in Glm::try_install_start_irls
 TIMEOUT crates/rheon-core/src/glm/refit.rs:136:51: replace * with / in Glm::try_install_start_irls
+
+## refit-1of4: crates/rheon-core/src/glm/refit.rs shard 1/4: 103 mutants, 71 caught by the first pass, 2 unviable, 30 missed, 0 timeouts, 43 min
+crates/rheon-core/src/glm/refit.rs:232:12: delete ! in Glm::identify
+crates/rheon-core/src/glm/refit.rs:233:86: replace * with / in Glm::identify
+crates/rheon-core/src/glm/refit.rs:233:86: replace * with + in Glm::identify
+crates/rheon-core/src/glm/refit.rs:236:58: replace / with % in Glm::identify
+crates/rheon-core/src/glm/refit.rs:236:58: replace / with * in Glm::identify
+crates/rheon-core/src/glm/refit.rs:236:35: replace - with + in Glm::identify
+crates/rheon-core/src/glm/refit.rs:236:35: replace - with / in Glm::identify
+crates/rheon-core/src/glm/refit.rs:236:41: replace * with + in Glm::identify
+crates/rheon-core/src/glm/refit.rs:236:41: replace * with / in Glm::identify
+crates/rheon-core/src/glm/refit.rs:237:36: replace - with + in Glm::identify
+crates/rheon-core/src/glm/refit.rs:237:36: replace - with / in Glm::identify
+crates/rheon-core/src/glm/refit.rs:237:44: replace / with % in Glm::identify
+crates/rheon-core/src/glm/refit.rs:237:44: replace / with * in Glm::identify
+crates/rheon-core/src/glm/refit.rs:238:54: replace && with || in Glm::identify
+crates/rheon-core/src/glm/refit.rs:238:36: replace && with || in Glm::identify
+crates/rheon-core/src/glm/refit.rs:238:60: replace > with == in Glm::identify
+crates/rheon-core/src/glm/refit.rs:238:60: replace > with < in Glm::identify
+crates/rheon-core/src/glm/refit.rs:238:60: replace > with >= in Glm::identify
+crates/rheon-core/src/glm/refit.rs:239:30: replace * with / in Glm::identify
+crates/rheon-core/src/glm/refit.rs:239:30: replace * with + in Glm::identify
+crates/rheon-core/src/glm/refit.rs:239:64: replace / with % in Glm::identify
+crates/rheon-core/src/glm/refit.rs:252:52: replace * with / in Glm::identify
+crates/rheon-core/src/glm/refit.rs:265:29: replace += with -= in Glm::identify
+crates/rheon-core/src/glm/refit.rs:265:29: replace += with *= in Glm::identify
+crates/rheon-core/src/glm/refit.rs:285:43: replace > with < in Glm::run_refit
+crates/rheon-core/src/glm/refit.rs:309:16: delete ! in Glm::run_refit
+crates/rheon-core/src/glm/refit.rs:377:37: replace - with + in Glm::run_refit
+crates/rheon-core/src/glm/refit.rs:323:23: replace > with >= in Glm::run_refit
+crates/rheon-core/src/glm/refit.rs:378:29: replace += with *= in Glm::run_refit
+crates/rheon-core/src/glm/refit.rs:380:34: replace += with *= in Glm::run_refit
