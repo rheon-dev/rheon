@@ -23,6 +23,8 @@ fn bits(v: &[f64]) -> Vec<u64> {
 fn row(k: usize, st: &mut u64) -> Vec<f64> {
     (0..k)
         .map(|j| match j % 5 {
+            // The last feature too: past the last full lane, in the loop.
+            _ if j + 1 == k => 0.0,
             0 => 3.5,
             1 => 1e8 + lcg(st),
             4 => 0.0,
@@ -45,7 +47,15 @@ fn scaler(off: usize, k: usize, rows: usize, st: &mut u64) -> EwDiag {
 /// The admitted weights and decays: a share of about 1e-6 for the history,
 /// an ordinary one, and a history all but forgotten (a share below
 /// `comp::FORGOTTEN`), which only the scalar loop takes from the row back.
-const ADMITS: [(f64, f64); 4] = [(1.0, 1.0), (0.9, 2.5), (1.0, 1e8), (1e-20, 1.0)];
+const ADMITS: [(f64, f64); 5] = [
+    (1.0, 1.0),
+    (0.9, 2.5),
+    (1.0, 1e8),
+    (1e-20, 1.0),
+    // Over a history of one row, a share of exactly 1/1024, where the small
+    // share's form of the deviation ends.
+    (1.0, 1023.0),
+];
 /// Weights that learn nothing: 0, and one so small that its share of the
 /// history's weight underflows to 0.
 const NOTHING: [(f64, f64); 2] = [(0.95, 0.0), (1.0, 5e-324)];
@@ -102,6 +112,24 @@ fn a_learned_row_is_standardize_row_learnings_and_leaves_updates_state() {
                             learned += 1;
                             assert_eq!(bits(&za), bits(&zb), "{what}");
                             assert_eq!(a, b, "{what}");
+                            // The read that does not learn: its z, means and
+                            // scales.
+                            let (mut rz, mut rm, mut rs) =
+                                (vec![0.0; k], vec![0.0; k], vec![0.0; k]);
+                            standardize_row(
+                                &base,
+                                off,
+                                &x[off..],
+                                lam,
+                                w,
+                                0.0,
+                                &mut rz,
+                                &mut rm,
+                                &mut rs,
+                            );
+                            assert_eq!(bits(&za), bits(&rz), "{what}");
+                            assert_eq!(bits(&mean), bits(&rm), "{what}: means");
+                            assert_eq!(bits(&scale), bits(&rs), "{what}: scales");
                             let mut updated = base.clone();
                             updated.update(&x, factor, w);
                             assert_eq!(a, updated, "{what}: update's state");

@@ -4928,3 +4928,105 @@ columns = [37]
 why = """the intercept's slot is 1 on every row, so after its first row the mean is \
 exactly 1, its variance 0 and `r` 0, and the first row is never learned here \
 (`a` is 0): every form of the line leaves 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "standardize_scalar"
+mutation = "replace + with *"
+line_has = "let usable = crate::variance_is_usable(v, v + m * m);"
+why = """the mutant is inside the second argument, which `variance_is_usable` ignores (it tests the variance alone)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "<impl pulp::WithSimd for LearnLanes<'_>>::with_simd"
+mutation = "replace + with *"
+line_has = "let usable = crate::variance_is_usable(v, v + h2 * h2);"
+why = """the mutant is inside the second argument, which `variance_is_usable` ignores (it tests the variance alone)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "standardize_scalar"
+mutation = "replace + with -"
+line_has = "let usable = crate::variance_is_usable(v, v + m * m);"
+why = """the mutant is inside the second argument, which `variance_is_usable` ignores (it tests the variance alone)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "<impl pulp::WithSimd for LearnLanes<'_>>::with_simd"
+mutation = "replace + with -"
+line_has = "let usable = crate::variance_is_usable(v, v + h2 * h2);"
+why = """the mutant is inside the second argument, which `variance_is_usable` ignores (it tests the variance alone)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "standardize_scalar"
+mutation = "replace * with /"
+line_has = "let usable = crate::variance_is_usable(v, v + m * m);"
+why = """the mutant is inside the second argument, which `variance_is_usable` ignores (it tests the variance alone)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "<impl pulp::WithSimd for LearnLanes<'_>>::with_simd"
+mutation = "replace * with /"
+line_has = "let usable = crate::variance_is_usable(v, v + h2 * h2);"
+why = """the mutant is inside the second argument, which `variance_is_usable` ignores (it tests the variance alone)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "standardize_scalar"
+mutation = "replace * with +"
+line_has = "let usable = crate::variance_is_usable(v, v + m * m);"
+why = """the mutant is inside the second argument, which `variance_is_usable` ignores (it tests the variance alone)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "<impl pulp::WithSimd for LearnLanes<'_>>::with_simd"
+mutation = "replace * with +"
+line_has = "let usable = crate::variance_is_usable(v, v + h2 * h2);"
+why = """the mutant is inside the second argument, which `variance_is_usable` ignores (it tests the variance alone)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "standardize_row_learning"
+mutation = "replace + with *"
+line_has = "c[0] = a * c[0] + a * b * r * r;"
+columns = [25]
+why = """the intercept's slot is 1 on every row, so after its first row the mean is \
+exactly 1, its variance 0 and `r` 0, and the first row is never learned here \
+(`a` is 0): every form of the line leaves 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "standardize_row_learning"
+mutation = "replace + with -"
+line_has = "c[0] = a * c[0] + a * b * r * r;"
+columns = [25]
+why = """the intercept's slot is 1 on every row, so after its first row the mean is \
+exactly 1, its variance 0 and `r` 0, and the first row is never learned here \
+(`a` is 0): every form of the line leaves 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "standardize_row_learning"
+mutation = "replace * with +"
+line_has = "c[0] = a * c[0] + a * b * r * r;"
+columns = [37]
+why = """the intercept's slot is 1 on every row, so after its first row the mean is \
+exactly 1, its variance 0 and `r` 0, and the first row is never learned here \
+(`a` is 0): every form of the line leaves 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "standardize_row_learning"
+mutation = "replace > with >="
+line_has = "if !(w > 0.0 && b > 0.0 && a >= crate::comp::FORGOTTEN) {"
+columns = [12]
+why = """a weight of 0 leaves `b` at 0 (or NaN with no history), so `b > 0.0` refuses it either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "<impl pulp::WithSimd for LearnLanes<'_>>::with_simd"
+mutation = "replace > with >="
+line_has = "let small = a < crate::ewdiag::SMALL_SHARE && a > 0.0;"
+columns = [57]
+why = """these lanes learn a row only where `a` is at least `comp::FORGOTTEN`, above 0"""
