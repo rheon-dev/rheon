@@ -46,13 +46,32 @@
 //! level = Q_τ(v) − ω
 //! ```
 //!
-//! It is served whole. These residuals are of rows the fit had not seen, and
-//! what each says of the level is what the next row's error will be: shrunk,
-//! a fit that is never within a standard error of its level for long, as one
-//! of a short memory, was left part of the way to it on every row, all on the
-//! mean's side, and 0.880 of the targets lay under the 0.9 quantile at a
-//! half-life of 20 rows for 0.895. There is no level where `ω` is itself
-//! within the window of ranks, half a row to either side of `τ`.
+//! It is served whole where the store has held every row of the fit's. These
+//! residuals are of rows the fit had not seen, and what each says of the level
+//! is what the next row's error will be. Shrunk, a fit that is never within a
+//! standard error of its level for long, as one of a short memory, was left
+//! part of the way to it on every row, all on the mean's side, and 0.880 of
+//! the targets lay under the 0.9 quantile at a half-life of 20 rows for 0.895.
+//!
+//! A fit saved without a store has learned rows, of the weight `U`, whose
+//! residuals are gone. What it was served at when it was saved is all that is
+//! left of them, a level of 0 at the `ω₀` of then, and the level of all its
+//! rows is the two at their shares:
+//!
+//! ```text
+//! level = (S (Q_τ(v) − ω) + U (ω₀ − ω))/(S + U),   S = Σ v over the store
+//! ```
+//!
+//! A bet won against that level lets the rows without residuals go, and the
+//! store with them only where it is the greater share: until then what was
+//! refuted is mostly their level, and the store's rows are the evidence.
+//!
+//! At `ω₀` and not at the fit as it stands: where one heavy row leaves too few
+//! by Kish's size for a band, the next step is a least-squares one, and moves a
+//! fit of the 0.99 quantile to the mean at once.
+//!
+//! There is no level where `ω` is itself within the window of ranks, half a
+//! row to either side of `τ`.
 //!
 //! So [`LevelStore`] holds `v`, in a sketch, and a move of the fit moves the
 //! point it is read at and no row. Without `ω` a fit that jumps is served its
@@ -60,38 +79,62 @@
 //! behind, until they are forgotten. `x̄` is the features' decayed mean, one
 //! row's pull on it bounded ([`super::quantile_centre`]).
 //!
-//! **Where the fit is going somewhere the rows are let go faster.** `ω` puts a
-//! residual right for what the fit moved by, and not for why it did: the rows
-//! scored on the way to a new level or slope lie to one side of it, as the fit
-//! trailed them. A decay forgets them in half-lives, and none never does. So at
-//! each solve, `δ` its step at the centre and in each slope and `a` the share
-//! of the store's weight learned since the one before,
+//! **What a move leaves unknown.** `ω` is right for a row at the centre, and
+//! off for the others by the move's slopes across them, of the variance
 //!
 //! ```text
-//! ‖δ‖² = δ₀² + Σ δᵢ² var(xᵢ)              a step's size at a typical row
-//! s ← s + a (δ − s)                        the mean step over the rows held
-//! q ← (1 − a)² q + a² ‖δ‖²                 ‖s‖² of steps that are independent
-//! x = √max(0, ‖s‖² − 4q) · κ √m / σ,       κ = φ(Φ⁻¹(τ))/√(τ(1 − τ))
+//! V = δ'Cδ + (δ'(x̄ − x̄_C))²,   δ = β' − β
 //! ```
 //!
-//! and every row held is weighed by `1/(1 + x)` of what it was. A fit at rest
-//! steps about it at random, so `‖s‖²` is near `q` and nothing fades; `n`
-//! equal steps one way make it `nq`, so the fifth is the first to count. (The
-//! statistic is the ratio of the two, valid at any number of rows.) `σ/(κ √m)`
-//! is the level's own standard error at normal errors, so a row has lost a
-//! factor `e` once the fit has gone one of them since it was scored: the bias
-//! of the rows left behind is kept to the noise of those that are not. `1/(1 +
-//! x)` and not `exp(−x)` leaves no math library's bits in the state.
+//! `C` and `x̄_C` the covariance and the mean of the rows in the Gram, which
+//! are those the coefficients are read from. A row places the quantile to the
+//! variance `σ²/κ²`, `κ = φ(Φ⁻¹(τ))/√(τ(1 − τ))` at normal errors, and one
+//! known only to within `V` more to `σ²/κ² + V`. So each row held is weighed
+//! by the inverse of the two, `1/(1 + V κ²/σ²)` of what it was. A move that
+//! is small against the noise costs nothing, and after one that carries the
+//! rows out of any relation to the fit, as where a feature that never varied
+//! first does, the rows scored since are the ones read. The whole of `C` is
+//! needed: of two features that are nearly one, large steps in opposite
+//! directions move no prediction.
+//!
+//! **Where the level is wrong the rows are let go.** `ω` puts a residual right
+//! for what the fit moved by, and not for why it did: the rows of a level the
+//! target has left lie to one side of the ones it is at, and with no half-life
+//! are never forgotten. What says so is the prediction served. While its level
+//! is right, the next target is under it with the chance `p₀ = (τm + ½)/(m +
+//! 1)`, that of a quantile read of `m` rows, whatever the noise. So the rows
+//! are bet against that at the share `p̂ = (h + p₀)/(c + 1)` of those under it
+//! since the bet began, `h` of `c`:
+//!
+//! ```text
+//! f = p̂/p₀ under it,  (1 − p̂)/(1 − p₀) over it,  the smaller of the two at it
+//! W ← W (1 + u (f − 1)),   u = min(1, w m/Σv)
+//! ```
+//!
+//! which gains nothing in expectation while the level is right, at any `u`
+//! the weights give. It starts over at `W = 1` wherever `W` is less, so a
+//! change is met without the stake lost before it. Then `W` is at most the sum
+//! of the bets begun at every row so far, which after `t` rows is `t` in
+//! expectation, so the chance that it has passed `n/α` by then is at most
+//! `α t/n` (Ville's inequality; Shiryaev and Roberts's sum): read at every
+//! row, it is wrong at most `α` = 0.05 times in as many rows as the fit holds.
+//! Past `n/α` the rows are let go and the store begins again at this one. A
+//! row at the prediction counts against the bet either way: a target with a
+//! share of its rows at one value has its quantile there, and any share of
+//! them may lie to the side `τ` says. "At" is within two buckets' width, as
+//! the store knows no better.
 //!
 //! The sketch's buckets are 2.2% of a value's distance from 0 wide, so it
 //! holds `v − origin`, and `origin` moves to `ω` once the two are further
 //! apart than the residuals' median absolute deviation, each bucket's weight
 //! spread over its width, as both reads take it. Only `ω − origin` is ever needed.
 
+use std::cell::Cell;
+use std::cmp::Ordering;
+
 use serde::{Deserialize, Serialize};
 
 use super::quantile_centre::Centre;
-use crate::EwQuantile;
 use crate::huber_refit::{Rows, fitted, kish_of_weights, side_anchors, weighted_mean_between};
 use crate::solve::dot_aug_inline;
 use crate::stats::LevelSketch;
@@ -115,17 +158,82 @@ fn unshrunk(p: usize, m: f64) -> Option<f64> {
 /// read of the rows held.
 const FORGOTTEN: f64 = 1.0 / (1u64 << 40) as f64;
 
+/// The residuals of a refit's rows, kept from row to row for as long as the
+/// coefficients stand: working space, no state.
+#[derive(Debug, Clone, Default)]
+pub(super) struct HeldResiduals {
+    b: Vec<f64>,
+    r: Vec<f64>,
+}
+
+impl HeldResiduals {
+    /// Those of `rows` at `b`, of which only the rows since the last call are
+    /// new where `b` is the same.
+    pub(super) fn update(&mut self, rows: &Rows<'_>, b: &[f64], intercept: bool) {
+        if self.b != b || self.r.len() > rows.len() {
+            self.r.clear();
+            self.b.clear();
+            self.b.extend_from_slice(b);
+        }
+        let from = self.r.len();
+        let new = |i| rows.y(i) - dot_aug_inline(b, rows.x(i), intercept);
+        self.r.extend((from..rows.len()).map(new));
+    }
+
+    /// The residuals, where they are of these rows at `b`.
+    pub(super) fn of(&self, rows: &Rows<'_>, b: &[f64]) -> Option<&[f64]> {
+        (self.r.len() == rows.len() && self.b == b).then_some(&self.r)
+    }
+}
+
+/// The working space of a read of the rows held.
+#[derive(Default)]
+struct HeldRead {
+    r: Vec<f64>,
+    v: Vec<f64>,
+    between: Vec<(u64, f64)>,
+}
+
+thread_local! {
+    static READ: Cell<Option<Box<HeldRead>>> = const { Cell::new(None) };
+}
+
 /// The level of the rows a refit holds, at the coefficients `b` (the module
-/// docs): 0 where they are no fit.
-pub(super) fn held_level(rows: &Rows<'_>, b: &[f64], intercept: bool, tau: f64) -> f64 {
-    let mut r = Vec::with_capacity(rows.len());
-    let mut v = Vec::with_capacity(rows.len());
+/// docs), `known` their residuals where they are kept: 0 where they are no
+/// fit.
+pub(super) fn held_level(
+    rows: &Rows<'_>,
+    b: &[f64],
+    known: Option<&[f64]>,
+    intercept: bool,
+    tau: f64,
+) -> f64 {
+    crate::scratch::lend(&READ, |read| {
+        held_level_in(read, rows, b, known, intercept, tau)
+    })
+}
+
+fn held_level_in(
+    read: &mut HeldRead,
+    rows: &Rows<'_>,
+    b: &[f64],
+    known: Option<&[f64]>,
+    intercept: bool,
+    tau: f64,
+) -> f64 {
+    let HeldRead { r, v, between } = read;
+    r.clear();
+    v.clear();
+    r.reserve(rows.len());
+    v.reserve(rows.len());
+    let mut at = rows.len();
     let (mut heaviest, mut total, mut squares, mut finite) = (0.0, 0.0, 0.0, true);
     rows.each_decayed(|x, y, w| {
+        at -= 1;
         // Rows forgotten to the rounding cost a pass each and move nothing.
         if w > heaviest * FORGOTTEN {
             heaviest = f64::max(heaviest, w);
-            let e = y - dot_aug_inline(b, x, intercept);
+            let e = known.map_or_else(|| y - dot_aug_inline(b, x, intercept), |r| r[at]);
             finite &= e.is_finite();
             r.push(e);
             v.push(w);
@@ -143,7 +251,7 @@ pub(super) fn held_level(rows: &Rows<'_>, b: &[f64], intercept: bool, tau: f64) 
     let Some(scale) = unshrunk(b.len(), m).filter(|_| finite) else {
         return 0.0;
     };
-    let (under, over) = either_side_of_0(&r, &v, total / m, heaviest);
+    let (under, over) = either_side_of_0(r, v, total / m, heaviest);
     let total = under + over;
     let d = ((1.0 - tau) * under - tau * over) / total;
     let share = kept(d, tau, 1.0 / m);
@@ -154,10 +262,10 @@ pub(super) fn held_level(rows: &Rows<'_>, b: &[f64], intercept: bool, tau: f64) 
     // give the negated bits. The row spread about 0 may put `d` past its error
     // while the window still holds 0: a mean on `d`'s own side is no level.
     let q = if d > 0.0 {
-        window_mean(&r, &v, total, tau, 1.0 / m).min(0.0)
+        window_mean(between, r, v, total, tau, 1.0 / m).min(0.0)
     } else {
         r.iter_mut().for_each(|r| *r = -*r);
-        -window_mean(&r, &v, total, 1.0 - tau, 1.0 / m).min(0.0)
+        -window_mean(between, r, v, total, 1.0 - tau, 1.0 / m).min(0.0)
     };
     share * scale * q
 }
@@ -188,10 +296,16 @@ fn either_side_of_0(r: &[f64], v: &[f64], row: f64, heaviest: f64) -> (f64, f64)
         let (mut at_0, mut whole) = (0.0, [0.0; 2]);
         let mut sides = [Side::default(), Side::default()];
         for (&r, &v) in r.iter().zip(v) {
+            // Added on every row, as 0 where it is not whole there: which side
+            // the next residual is on is a coin's toss to a branch.
+            let far = r.abs() > reach;
+            whole[0] += if far && r <= 0.0 { v } else { 0.0 };
+            whole[1] += if far && r > 0.0 { v } else { 0.0 };
+            if far {
+                continue;
+            }
             let side = usize::from(r > 0.0);
-            if r.abs() > reach {
-                whole[side] += v;
-            } else if r == 0.0 {
+            if r == 0.0 {
                 at_0 += v;
             } else if v > 0.0 {
                 sides[side].rows.push((r.abs(), v));
@@ -355,9 +469,16 @@ fn residuals(rows: &Rows<'_>, b: &[f64], intercept: bool) -> Vec<f64> {
 /// equal weights that is each value at the midpoint of its own weight and
 /// linear between two; at others a value counts by its weight in the window,
 /// however far off it is. 0 where no row has weight.
-fn window_mean(r: &[f64], v: &[f64], total: f64, p: f64, per_row: f64) -> f64 {
+fn window_mean(
+    e: &mut Vec<(u64, f64)>,
+    r: &[f64],
+    v: &[f64],
+    total: f64,
+    p: f64,
+    per_row: f64,
+) -> f64 {
     let h = (0.5 * per_row).min(p).min(1.0 - p);
-    weighted_mean_between(r, v, total, (p - h) * total, (p + h) * total).unwrap_or(0.0)
+    weighted_mean_between(e, r, v, total, (p - h) * total, (p + h) * total).unwrap_or(0.0)
 }
 
 /// One target's residuals once no row of it is held, each re-centred by what
@@ -371,24 +492,56 @@ pub(super) struct LevelStore {
     /// `Σ v²/(Σ v)²` over the rows' decayed weights, `1/m`: a decay does not
     /// move it. 1 while no row is held.
     per_row: f64,
-    /// `x̄` and the features' variances, over every row learned.
+    /// `x̄`, over every row learned.
     centre: Centre,
-    /// The mean of the fit's steps over the rows held, as they are weighed:
-    /// at the features' centre, then of each feature's coefficient. Empty
-    /// until the fit has taken one.
-    #[serde(default)]
-    step: Vec<f64>,
-    /// What the square of `step` would be were the steps independent.
-    #[serde(default)]
-    step_sq: f64,
-    /// The weight added since the fit's last step.
-    #[serde(default)]
-    added: f64,
+    /// The bet that the served level is not the target's.
+    bet: Bet,
+    /// The weight of the rows the fit has learned and the store never held.
+    unread: f64,
+    /// `ω₀ − origin`: where the fit of those rows was on the sketch.
+    stood: f64,
 }
 
-/// The square of the standard errors of independent steps' mean that the mean
-/// step must pass before the rows fade: two of them.
-const DIRECTED: f64 = 4.0;
+/// What the bet against the level served has come to (the module docs).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+struct Bet {
+    /// `W`, at least 1.
+    wealth: f64,
+    /// `h`, the rows under the prediction since it began.
+    under: f64,
+    /// `c`, all of them.
+    rows: f64,
+}
+
+impl Bet {
+    const NEW: Self = Self {
+        wealth: 1.0,
+        under: 0.0,
+        rows: 0.0,
+    };
+
+    /// A row on `side` of the prediction, at the stake `u`, where one is under
+    /// it with the chance `p0`.
+    fn row(&mut self, side: Ordering, u: f64, p0: f64) {
+        let p = (self.under + p0) / (self.rows + 1.0);
+        let (under, over) = (p / p0, (1.0 - p) / (1.0 - p0));
+        let (f, hit) = match side {
+            Ordering::Less => (under, 1.0),
+            Ordering::Greater => (over, 0.0),
+            Ordering::Equal => (under.min(over), p0),
+        };
+        self.wealth *= 1.0 + u * (f - 1.0);
+        self.under += u * hit;
+        self.rows += u;
+        if self.wealth < 1.0 {
+            *self = Self::NEW;
+        }
+    }
+}
+
+/// How often the rows of a level that is right are let go, at most, in as many
+/// rows as the fit holds.
+const FALSE_ALARM: f64 = 0.05;
 
 impl LevelStore {
     /// Of no row, of `k` features.
@@ -398,10 +551,17 @@ impl LevelStore {
             moved: 0.0,
             per_row: 1.0,
             centre: Centre::new(k),
-            step: Vec::new(),
-            step_sq: 0.0,
-            added: 0.0,
+            bet: Bet::NEW,
+            unread: 0.0,
+            stood: 0.0,
         }
+    }
+
+    /// A fit saved without a store goes on with none of its rows' residuals,
+    /// `w` their weight.
+    pub(super) fn lacks(&mut self, w: f64) {
+        self.unread = w;
+        self.stood = self.moved;
     }
 
     pub(super) fn centre(&self) -> &Centre {
@@ -418,15 +578,6 @@ impl LevelStore {
         *self = Self {
             centre,
             ..Self::of(rows, b, intercept)
-        };
-    }
-
-    /// And those of [`Self::of_sizes`].
-    pub(super) fn rebuild_of_sizes(&mut self, sizes: &EwQuantile, below: f64, m: f64) {
-        let centre = std::mem::replace(&mut self.centre, Centre::new(0));
-        *self = Self {
-            centre,
-            ..Self::of_sizes(sizes, below, m)
         };
     }
 
@@ -459,25 +610,10 @@ impl LevelStore {
         }
     }
 
-    /// The store a state saved before it goes on with, from the sketch of its
-    /// residuals' sizes `|r|`, which held no sign: `below` of each bucket's
-    /// weight below 0 and the rest above it, `m` its rows' Kish size.
-    fn of_sizes(sizes: &EwQuantile, below: f64, m: f64) -> Self {
-        let mut to = Self::new(0);
-        sizes.each(|size, w| {
-            to.sketch.add(-size, below * w);
-            to.sketch.add(size, (1.0 - below) * w);
-        });
-        if m >= 1.0 && m.is_finite() {
-            to.per_row = 1.0 / m;
-        }
-        to
-    }
-
     #[inline]
     pub(super) fn age(&mut self, lam: f64) {
         self.sketch.age(lam);
-        self.added *= lam;
+        self.unread *= lam;
     }
 
     /// A row's residual `r` against the fit it was predicted with, at its
@@ -492,45 +628,47 @@ impl LevelStore {
         let old = 1.0 - share;
         self.per_row = old * old * self.per_row + share * share;
         self.sketch.add(v, w);
-        self.added += w;
     }
 
-    /// The fit has moved by `by` at the features' centre and its slopes `from`
-    /// some `to` others: where its steps over the rows held go one way, those rows fade (the
-    /// module docs), `per_error` being `κ/σ`. Called before [`Self::follow`].
-    /// Nothing moves where no row was learned since the last solve.
-    pub(super) fn fade(&mut self, by: f64, (from, to): (&[f64], &[f64]), per_error: Option<f64>) {
+    /// A row of weight `w` was `r` over the prediction served at the level
+    /// `level`, of a fit that has learned `n` rows by Kish's size: the bet
+    /// against that level goes on, and past its bound no row is held (the
+    /// module docs). The rows before it aged, and called before [`Self::add`].
+    pub(super) fn score(&mut self, r: f64, w: f64, level: f64, tau: f64, n: f64) {
         let held = self.sketch.weight();
-        if !(self.added > 0.0 && held > 0.0) {
+        if !(r.is_finite() && w > 0.0 && w.is_finite() && held > 0.0) {
             return;
         }
-        let share = (self.added / held).min(1.0);
-        self.added = 0.0;
-        let centre = &self.centre;
-        let var = |i| centre.var(i);
-        let steps = || to.iter().zip(from).map(|(to, from)| to - from).enumerate();
-        let size = steps().fold(by * by, |s, (i, d)| s + d * d * var(i));
-        if !size.is_finite() {
-            return;
-        }
-        self.step.resize(to.len() + 1, 0.0);
-        let (level, slopes) = self.step.split_at_mut(1);
-        level[0] += share * (by - level[0]);
-        let mut mean = level[0] * level[0];
-        for (s, (i, d)) in slopes.iter_mut().zip(steps()) {
-            *s += share * (d - *s);
-            mean += *s * *s * var(i);
-        }
-        let old = 1.0 - share;
-        self.step_sq = old * old * self.step_sq + share * share * size;
-        let directed = mean - DIRECTED * self.step_sq;
-        if directed > 0.0
-            && let Some(per_error) = per_error
-        {
-            let errors = directed.sqrt() * per_error * (1.0 / self.per_row).sqrt();
-            if errors.is_finite() {
-                self.sketch.age((1.0 / (1.0 + errors)).max(FORGOTTEN));
+        let m = 1.0 / self.per_row;
+        // The rank a level is read at is half a row from either end at least.
+        let rank = (tau * m).min(m - 0.5).max(0.5);
+        let p0 = (rank + 0.5) / (m + 1.0);
+        let at = level + self.moved;
+        let near = LevelSketch::TWO_BUCKETS * f64::max(at.abs(), (at + r).abs());
+        let side = if r.abs() <= near {
+            Ordering::Equal
+        } else {
+            r.total_cmp(&0.0)
+        };
+        self.bet.row(side, (w * m / held).min(1.0), p0);
+        if self.bet.wealth * FALSE_ALARM > n {
+            // The level refuted is the rows' whose share of it is the greater.
+            if held >= self.unread {
+                self.sketch.age(FORGOTTEN);
             }
+            self.unread = 0.0;
+            self.bet = Bet::NEW;
+        }
+    }
+
+    /// The fit's slopes have moved by what gives the variance `spread` across
+    /// the rows, `per_error` being `κ/σ`: the rows held are weighed by what
+    /// they still say of the level (the module docs). Without a scale, as
+    /// where half the residuals are one value, they stay as they are.
+    pub(super) fn blur(&mut self, spread: f64, per_error: Option<f64>) {
+        let lost = spread * per_error.map_or(0.0, |e| e * e);
+        if lost > 0.0 {
+            self.age((1.0 / (1.0 + lost)).max(FORGOTTEN));
         }
     }
 
@@ -546,6 +684,7 @@ impl LevelStore {
         if to.abs() > mad.unwrap_or(0.0) {
             self.sketch.shift(-to);
             self.moved = 0.0;
+            self.stood -= to;
         }
     }
 
@@ -553,8 +692,26 @@ impl LevelStore {
     #[inline]
     pub(super) fn level(&self, tau: f64) -> f64 {
         let half = (0.5 * self.per_row).min(tau).min(1.0 - tau);
-        self.sketch
-            .off(self.moved, tau, self.per_row, |d| f64::from(d.abs() > half))
+        let read = self.read();
+        let own = self.sketch.off(self.moved, tau, self.per_row, |d| {
+            if d.abs() > half { read } else { 0.0 }
+        });
+        if read < 1.0 {
+            own + (1.0 - read) * (self.stood - self.moved)
+        } else {
+            own
+        }
+    }
+
+    /// The share of the fit's rows, by weight, that the store holds or held.
+    #[inline]
+    fn read(&self) -> f64 {
+        if self.unread > 0.0 {
+            let held = self.sketch.weight();
+            held / (held + self.unread)
+        } else {
+            1.0
+        }
     }
 
     #[cfg(test)]
@@ -568,20 +725,21 @@ impl LevelStore {
         self.sketch.has_shape()
             && self.centre.has_shape(k)
             && self.moved.is_finite()
+            && self.unread >= 0.0
+            && self.unread.is_finite()
+            && self.stood.is_finite()
             && self.per_row > 0.0
             && self.per_row <= 1.0 + 1e-9
-            && (self.step.is_empty() || self.step.len() == k + 1)
-            && self.step.iter().all(|s| s.is_finite())
-            && [self.step_sq, self.added]
-                .iter()
-                .all(|v| v.is_finite() && *v >= 0.0)
+            && self.bet.wealth >= 1.0
+            && self.bet.under >= 0.0
+            && self.bet.rows >= self.bet.under
+            && (self.bet.wealth + self.bet.rows).is_finite()
     }
 
     pub(super) fn held_bytes(&self) -> u64 {
         let own = std::mem::size_of::<Self>() - std::mem::size_of::<LevelSketch>();
         let centre = self.centre.held_bytes();
-        let step = self.step.len() * size_of::<f64>();
-        self.sketch.held_bytes() + (own + centre + step) as u64
+        self.sketch.held_bytes() + (own + centre) as u64
     }
 }
 

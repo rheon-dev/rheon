@@ -81,13 +81,10 @@ struct Oracle {
     cfg: RobustCfg,
     j: usize,
     rows: Vec<Kept>,
-    /// What the fit has moved by at the features' mean since the first row.
+    /// The features' mean, a row's pull on it bounded.
+    centre: Vec<f64>,
+    /// What the fit has moved by there since the first row.
     moved: f64,
-    /// Each row a prediction was made of: its weight in the store, decayed
-    /// and faded to now, what its solve moved the fit by, at the features'
-    /// mean and in each slope, and that step's square, the slopes' in their
-    /// features' variances then.
-    steps: Vec<(f64, Vec<f64>, f64)>,
 }
 
 struct Kept {
@@ -99,7 +96,8 @@ struct Kept {
     /// The out-of-sample residual plus `moved` at the row, NaN for a row
     /// predicted by no fit.
     v: f64,
-    /// Its weight in the store.
+    /// Its weight in the store, decayed and by what the fit's moves since
+    /// have left it worth.
     u: f64,
 }
 
@@ -174,8 +172,8 @@ impl Oracle {
             cfg: cfg.clone(),
             j,
             rows: Vec::new(),
+            centre: Vec::new(),
             moved: 0.0,
-            steps: Vec::new(),
         }
     }
 
@@ -258,10 +256,11 @@ impl Oracle {
         let (mut store, mut mad) = (0.0, 0.0);
         if !v.is_empty() {
             let d = share_under(&v, self.moved) - tau;
-            let n = kish(v.iter().map(|r| r.1));
-            if d.abs() > (0.5 / n).min(tau).min(1.0 - tau) {
-                store = quantile_of(&v, tau, n) - self.moved;
+            let m = kish(v.iter().map(|r| r.1));
+            if d.abs() > (0.5 / m).min(tau).min(1.0 - tau) {
+                store = quantile_of(&v, tau, m) - self.moved;
             }
+            let n = m;
             let mid = quantile_of(&v, 0.5, n);
             let off: Vec<_> = v.iter().map(|r| ((r.0 - mid).abs(), r.1)).collect();
             mad = quantile_of(&off, 0.5, n);
@@ -275,70 +274,19 @@ impl Oracle {
         })
     }
 
-    /// Where the rows are, `(mean, variance)` of each coefficient's feature:
-    /// each row's deviation from the mean of those before it taken as at most
-    /// the one that adds to their variance as much again.
-    fn centre(&self) -> Vec<(f64, f64)> {
-        let of = |p: usize| {
-            let (mut mean, mut var, mut held) = (0.0, 0.0, 0.0);
-            for r in &self.rows {
-                held += r.w;
-                let share = r.w / held;
-                let most = if var > 0.0 {
-                    f64::sqrt(var / share)
-                } else {
-                    f64::INFINITY
-                };
-                let d = (r.z[p] - mean).clamp(-most, most);
-                let to = mean + share * d;
-                var = (1.0 - share) * (var + (to - mean).powi(2)) + share * (mean + d - to).powi(2);
-                mean = to;
-            }
-            (mean, var)
-        };
-        (0..self.rows[0].z.len()).map(of).collect()
+    /// The mean and the variance over the rows of `of` each.
+    fn across(&self, of: impl Fn(&Kept) -> f64) -> (f64, f64) {
+        let total: f64 = self.rows.iter().map(|r| r.w).sum();
+        let mean = self.rows.iter().map(|r| r.w * of(r)).sum::<f64>() / total;
+        let sq = |r: &Kept| r.w * (of(r) - mean).powi(2);
+        (mean, self.rows.iter().map(sq).sum::<f64>() / total)
     }
 
-    fn vars(&self) -> Vec<f64> {
-        let slopes = self.centre().split_off(usize::from(self.cfg.fit_intercept));
-        slopes.iter().map(|c| c.1).collect()
-    }
-
-    /// The store's rows fade by one factor where the mean of their solves'
-    /// steps is longer than two standard errors of it were they independent,
-    /// the length past that in standard errors of the level at the scale
-    /// `scale`.
-    fn fade(&mut self, scale: Option<f64>) {
-        let RobustLoss::Quantile { tau } = self.cfg.loss else {
-            unreachable!()
-        };
-        let held: f64 = self.steps.iter().map(|s| s.0).sum();
-        let mut mean = vec![0.0; self.steps[0].1.len()];
-        let mut independent = 0.0;
-        for (u, step, size) in &self.steps {
-            mean.iter_mut()
-                .zip(step)
-                .for_each(|(m, d)| *m += u / held * d);
-            independent += (u / held).powi(2) * size;
-        }
-        let past = size(&mean, &self.vars()) - 4.0 * independent;
-        if let (true, Some(scale)) = (past > 0.0, scale) {
-            // The normal density at its 0.8-quantile, by Python's
-            // `statistics.NormalDist`.
-            assert_eq!(tau, 0.8);
-            let density = 0.279_961_920_407_808;
-            let n = kish(self.steps.iter().map(|s| s.0));
-            let error = scale * (tau * (1.0 - tau) / n).sqrt() / density;
-            let by = 1.0 / (1.0 + past.sqrt() / error);
-            self.steps.iter_mut().for_each(|s| s.0 *= by);
-            self.rows.iter_mut().for_each(|r| r.u *= by);
-        }
-    }
-
-    /// Age by the row's clock and learn it, its prediction `fit` and the
-    /// residuals' scale with it `scale`.
+    /// Age by the row's clock and learn it, its prediction `fit`, NaN where no
+    /// fit stood to score it, and the residuals' scale with it `scale`.
     fn learn(&mut self, row: &Row, fit: f64, scale: Option<f64>) {
-        let Decay::Halflife(h) = self.cfg.decay else {
+        let (Decay::Halflife(h), RobustLoss::Quantile { tau }) = (self.cfg.decay, self.cfg.loss)
+        else {
             unreachable!()
         };
         let lam = 0.5f64.powf(row.d / h);
@@ -346,37 +294,50 @@ impl Oracle {
             r.w *= lam;
             r.u *= lam;
         }
-        self.steps.iter_mut().for_each(|s| s.0 *= lam);
-        if let (Some(y), true) = (row.y[self.j], row.w > 0.0) {
-            let before = (!self.rows.is_empty()).then(|| self.beta());
-            self.rows.push(Kept {
-                z: self.z(&row.x),
-                y,
-                w: row.w,
-                v: y - fit + self.moved,
-                u: row.w,
-            });
-            if let Some(b) = before {
-                let by: Vec<f64> = self.beta().iter().zip(&b).map(|(a, b)| a - b).collect();
-                let level = self.centre().iter().zip(&by).map(|(c, b)| c.0 * b).sum();
-                let slopes = &by[usize::from(self.cfg.fit_intercept)..];
-                let step: Vec<f64> = [&[level], slopes].concat();
-                if fit.is_finite() {
-                    let size = size(&step, &self.vars());
-                    self.steps.push((row.w, step, size));
-                    self.fade(scale);
-                }
-                self.moved += level;
+        let (Some(y), true) = (row.y[self.j], row.w > 0.0) else {
+            return;
+        };
+        let before = (!self.rows.is_empty()).then(|| self.beta());
+        let z = self.z(&row.x);
+        // The centre, the row's deviation from it at most what moves it by a
+        // standard error of the rows before.
+        if self.rows.is_empty() {
+            self.centre = z.clone();
+        } else {
+            let share = row.w / (row.w + self.rows.iter().map(|r| r.w).sum::<f64>());
+            for (p, z) in z.iter().enumerate() {
+                let most = (self.across(|r| r.z[p]).1 / share).sqrt();
+                self.centre[p] += share * (z - self.centre[p]).clamp(-most, most);
             }
         }
+        self.rows.push(Kept {
+            z,
+            y,
+            w: row.w,
+            v: y - fit + self.moved,
+            u: row.w,
+        });
+        let Some(b) = before else { return };
+        let by: Vec<f64> = self.beta().iter().zip(&b).map(|(a, b)| a - b).collect();
+        self.moved += dot(&self.centre, &by);
+        let Some(scale) = scale else { return };
+        // What a row says of the level, to the variance `τ(1 − τ)/f²`, and how
+        // far its own move is from the centre's. The normal density at its
+        // 0.8-quantile, by Python's `statistics.NormalDist`.
+        assert_eq!(tau, 0.8);
+        let noise = tau * (1.0 - tau) * (scale / 0.279_961_920_407_808).powi(2);
+        let (mean, spread) = self.across(|r| dot(&r.z, &by));
+        let off = spread + (mean - dot(&self.centre, &by)).powi(2);
+        self.rows
+            .iter_mut()
+            .for_each(|r| r.u *= noise / (noise + off));
     }
-}
 
-/// The square of a step at the features' mean and in each slope, over
-/// features of these variances about it.
-fn size(step: &[f64], vars: &[f64]) -> f64 {
-    let slopes = step[1..].iter().zip(vars).map(|(d, v)| d * d * v);
-    step[0] * step[0] + slopes.sum::<f64>()
+    /// The weight its store holds.
+    fn stored(&self) -> f64 {
+        let scored = self.rows.iter().filter(|r| r.v.is_finite());
+        scored.map(|r| r.u).sum()
+    }
 }
 
 fn dot(a: &[f64], b: &[f64]) -> f64 {
@@ -441,6 +402,7 @@ fn a_least_squares_row_is_served_at_the_quantile_of_its_residuals() {
                 "{what}: row {i}"
             );
             let out = m.step(&row.x, &row.y, row.d, row.w);
+            let scales = [0, 1].map(|j| m.residual_scale(j));
             let mut short = false;
             for (j, o) in oracles.iter_mut().enumerate() {
                 let what = format!("{what}: row {i} target {j}");
@@ -458,6 +420,7 @@ fn a_least_squares_row_is_served_at_the_quantile_of_its_residuals() {
                     assert!(past.abs() > 1e-9, "{what}: on the edge");
                     past > 0.0
                 });
+                let scored = if kept.is_some() { own } else { f64::NAN };
                 match kept {
                     None => {
                         assert!(out.pred[j].is_nan(), "{what}: {}", out.pred[j]);
@@ -485,7 +448,13 @@ fn a_least_squares_row_is_served_at_the_quantile_of_its_residuals() {
                         served += 1;
                     }
                 }
-                o.learn(row, own, m.residual_scale(j));
+                let scale = scales[j];
+                o.learn(row, scored, scale);
+                if refit == 0 {
+                    // No bet has come due, and the weights are the rows'.
+                    let (got, want) = (m.level[j].held(), o.stored());
+                    assert!((got - want).abs() <= 1e-6 * want, "{what}: {got} {want}");
+                }
             }
             let reason = if short {
                 crate::Reason::NotIdentified
@@ -876,7 +845,7 @@ fn the_level_goes_over_to_the_store_at_the_refits_default_count() {
                 // The rows are still held: the level by them, beside the
                 // store's.
                 let b = &m.beta.as_ref().unwrap()[0];
-                let rows = held_level(&m.refit[0].rows(2), b, true, TAU);
+                let rows = held_level(&m.refit[0].rows(2), b, None, true, TAU);
                 error = 2.0 / m.counts(0, 1.0).1.sqrt();
                 apart.push((level - rows).abs() / error);
             }
@@ -974,14 +943,14 @@ fn of_level(tau: f64, half_life: f64) -> RobustCfg {
 /// level again once the fit is there. The check loss over the true quantile's,
 /// geometric mean over the median and 0.9 and two streams each: from two
 /// half-lives after the drop on within a tenth, and with no half-life within
-/// twice. Read of every row since it was let go, the level held the rows
+/// a quarter. Read of every row since it was let go, the level held the rows
 /// scored on the way, all of them on one side, and lost 1.75 and 4.3 times it.
 #[test]
 fn a_level_comes_back_after_a_drop() {
     for (half_life, rows, most) in [
-        (1_000.0, 2_500..4_000, 4.0),
+        (1_000.0, 2_500..4_000, 1.6),
         (1_000.0, 4_000..8_000, 1.1),
-        (f64::INFINITY, 4_000..8_000, 2.0),
+        (f64::INFINITY, 4_000..8_000, 1.25),
     ] {
         let mut over = Vec::new();
         for (tau, z) in [(0.5, 0.0), (0.9, 1.281_551_565_544_600_4)] {
@@ -1005,30 +974,61 @@ fn a_level_comes_back_after_a_drop() {
     }
 }
 
-/// On a stream that does not change, the rows the level is read from stay all
-/// of them: within 2% of the fit's own decayed weight.
+/// On a stream that does not change the rows the level is read from stay: the
+/// bet comes due no oftener than once in 20 times over the rows the fit holds,
+/// over many streams, of an even noise and of a skewed one, at the median and
+/// at either tail; and between, what the fit's own steps cost is 3% of the
+/// weight at most, on average.
 #[test]
 fn a_settled_fit_keeps_its_rows() {
-    for (tau, half_life) in [(0.5, f64::INFINITY), (0.9, 200.0), (0.1, 20.0), (0.98, 5.0)] {
-        let mut m = Robust::new(of_level(tau, half_life)).unwrap();
-        let (mut held, mut all) = (0.0, 0.0);
-        for (i, (x, y)) in drops(3_000, 3_000, 7).iter().enumerate() {
-            m.step(x, &[Some(*y)], 1.0, 1.0);
-            if i >= 600 {
-                held += m.level[0].held();
-                all += m.wobs[0];
+    let (mut dues, mut spans) = (0.0, 0.0);
+    for skewed in [false, true] {
+        for (tau, half_life) in [
+            (0.5, f64::INFINITY),
+            (0.9, 200.0),
+            (0.1, 200.0),
+            (0.98, 60.0),
+            (0.02, 60.0),
+        ] {
+            let what = format!("{skewed} {tau} {half_life}");
+            let (mut held, mut all) = (0.0, 0.0);
+            for seed in 1..=12 {
+                let mut m = Robust::new(of_level(tau, half_life)).unwrap();
+                let rows = drops(2_000, 2_000, seed);
+                let noise = stream(2_000, seed, 1, false);
+                let mut last = 0.0;
+                for (i, ((x, y), e)) in rows.iter().zip(&noise).enumerate() {
+                    let y = if skewed {
+                        // An exponential's noise.
+                        x[0] + e.y[0].unwrap() - 2.0 * e.x[0] + e.x[1]
+                    } else {
+                        *y
+                    };
+                    m.step(x, &[Some(y)], 1.0, 1.0);
+                    let now = m.level[0].held();
+                    if i >= 520 {
+                        spans += 1.0 / m.counts(0, 1.0).1;
+                        dues += f64::from(now < 0.5 * last);
+                        held += now;
+                        all += m.wobs[0];
+                    }
+                    last = now;
+                }
             }
+            assert!(held > 0.9 * all, "{what}: {}", held / all);
         }
-        assert!(held > 0.98 * all, "{tau} {half_life}: {}", held / all);
     }
+    assert!(spans > 500.0, "{spans}");
+    println!("{dues} in {spans}");
+    assert!(dues <= 0.05 * spans, "{dues} in {spans}");
 }
 
-/// While the rows fade, a state saved goes on to the bit at every row, and a
-/// row of weight 0 moves nothing.
+/// While the rows of a level the target has left are let go, a state saved
+/// goes on to the bit at every row, and a row of weight 0 moves nothing.
 #[test]
-fn a_fade_goes_on_through_a_save_and_a_row_of_no_weight() {
-    let mut faded = 0;
+fn a_store_let_go_goes_on_through_a_save_and_a_row_of_no_weight() {
     for half_life in [100.0, f64::INFINITY] {
+        let mut gone = 0;
         let c = RobustCfg {
             refit_rows: 60,
             ..of_level(0.8, half_life)
@@ -1039,8 +1039,7 @@ fn a_fade_goes_on_through_a_save_and_a_row_of_no_weight() {
         for (i, (x, y)) in drops(900, 500, 3).iter().enumerate() {
             let before = m.level[0].held();
             let p = m.step(x, &[Some(*y)], 1.0, 1.0).pred[0];
-            let lam = 0.5f64.powf(1.0 / half_life);
-            faded += usize::from(i > 60 && m.level[0].held() < 0.99 * (lam * before + 1.0));
+            gone += usize::from(i > 60 && m.level[0].held() < 0.5 * before);
             saved = Robust::restore(&saved.state()).unwrap();
             let q = saved.step(x, &[Some(*y)], 1.0, 1.0).pred[0];
             assert_eq!(p.to_bits(), q.to_bits(), "{half_life} row {i}");
@@ -1051,6 +1050,58 @@ fn a_fade_goes_on_through_a_save_and_a_row_of_no_weight() {
             assert_eq!(p.to_bits(), q.to_bits(), "{half_life} row {i}");
         }
         assert_eq!(m.state(), saved.state());
+        assert!(gone > 0, "{half_life}");
     }
-    assert!(faded > 20, "{faded}");
+}
+
+/// A feature constant so far, and what it does next, `y = 1 + x₀` plus a
+/// noise of 1 and nothing of the second feature: one value of 1e6, after which
+/// it is constant again; a lasting switch from 0 to 10; and twenty values of
+/// 1e6 in a run in a feature that varies. The rows after are predicted within
+/// 0.6 of the noise at the median, where a mean pulled whole was 17 to 218 off
+/// after the one and 306 after the switch at 0.9, and one bounded by its own
+/// variance 7.6 after the run.
+#[test]
+fn a_wild_feature_moves_no_level() {
+    for (name, most) in [("one", 0.6), ("switch", 0.6), ("run", 0.6)] {
+        let mut off = Vec::new();
+        for seed in 1..=4 {
+            let mut m = Robust::new(of_level(0.5, f64::INFINITY)).unwrap();
+            for (i, (x, y)) in drops(3_000, 3_000, seed).iter().enumerate() {
+                let late = match name {
+                    "one" => f64::from(i == 1_500) * 1e6,
+                    "switch" => f64::from(i >= 1_500) * 10.0,
+                    _ if (1_500..1_520).contains(&i) => 1e6,
+                    _ => x[1],
+                };
+                let at = [x[0], late, x[2]];
+                let p = m.step(&at, &[Some(*y)], 1.0, 1.0).pred[0];
+                if i > 1_520 {
+                    off.push((p - (1.0 + x[0] - x[2])).abs());
+                }
+            }
+        }
+        let mean = off.iter().sum::<f64>() / off.len() as f64;
+        assert!(mean < most, "{name}: {mean}");
+    }
+}
+
+/// A row that `min_weight` withholds is scored as it would have been served:
+/// the store, and its bet, are those of the fit that serves every row.
+#[test]
+fn a_row_withheld_by_its_weight_is_scored_as_served() {
+    let c = cfg(f64::INFINITY, 0);
+    let mut m = Robust::new(c.clone()).unwrap();
+    let mut held = Robust::new(RobustCfg {
+        min_weight: 1e9,
+        ..c
+    })
+    .unwrap();
+    for (i, row) in stream(600, 5, 1, false).iter().enumerate() {
+        m.step(&row.x, &row.y, 1.0, 1.0);
+        let out = held.step(&row.x, &row.y, 1.0, 1.0);
+        assert!(out.pred[0].is_nan());
+        assert_eq!(m.level, held.level, "row {i}");
+    }
+    assert!(m.level[0].held() > 500.0);
 }

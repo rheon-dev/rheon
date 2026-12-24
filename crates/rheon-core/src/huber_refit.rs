@@ -1813,8 +1813,9 @@ fn from_total_key(k: u64) -> f64 {
 ///
 /// A few of the values say about where those are. One pass sums what lies
 /// below and keeps what lies between, and where the weights asked for are in
-/// it, only that is selected from.
+/// it, only that is selected from, in `e`, whose room is kept.
 pub(crate) fn weighted_mean_between(
+    e: &mut Vec<(u64, f64)>,
     a: &[f64],
     v: &[f64],
     total: f64,
@@ -1845,22 +1846,24 @@ pub(crate) fn weighted_mean_between(
         let low = low.map_or(f64::NEG_INFINITY, |i| from_total_key(few[i].0));
         let high = rank(to + wide).map_or(f64::INFINITY, |i| from_total_key(few[i].0));
         let (mut below, mut held) = (0.0, 0.0);
-        let mut e = Vec::with_capacity(a.len());
+        e.clear();
         for (x, w) in a.iter().zip(v) {
-            if *x < low {
-                below += w;
-            } else if *x <= high && *w > 0.0 {
+            // Added on every row, as 0 where it is not below: which side the
+            // next value is on is a coin's toss to a branch.
+            below += if *x < low { *w } else { 0.0 };
+            if *x >= low && *x <= high && *w > 0.0 {
                 held += w;
                 e.push(entry((x, w)));
             }
         }
         if below < from.max(f64::MIN_POSITIVE) && below + held >= to {
-            return mean_between(&mut e, from - below, to - below);
+            return mean_between(e, from - below, to - below);
         }
     }
     let some = a.iter().zip(v).filter(|e| *e.1 > 0.0);
-    let mut e: Vec<(u64, f64)> = some.map(entry).collect();
-    mean_between(&mut e, from, to)
+    e.clear();
+    e.extend(some.map(entry));
+    mean_between(e, from, to)
 }
 
 /// [`weighted_mean_between`] over `(key, weight)`, by selection.

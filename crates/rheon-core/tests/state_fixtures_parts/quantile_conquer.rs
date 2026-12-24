@@ -15,9 +15,9 @@
 //! - pre-76 open refit buffers (`signed = false`) take each `|e|`'s sign from
 //!   its row's residual at the standing fit as they load (PLAN 889);
 //! - each target under the MAD starts the store its level is read from, out of
-//!   the rows held or, past the refit, of the sketch of `|e|` (PLAN 889, whose
-//!   exception for these states awaits the user: `quantile_mad` and the
-//!   `quantile_refit*` bounds below are its moves);
+//!   the rows held or, past the refit, empty beside the weight of the rows it
+//!   never had (PLAN 889, whose exception for these states awaits the user:
+//!   `quantile_mad` and the `quantile_refit*` bounds below are its moves);
 //! - `vsq` is the rows' own where the refit's rows or the Gram hold every one,
 //!   and otherwise what rows of one weight and one step apart have
 //!   (`robust::older_squares`, PLAN 889); it is kept empty when `wsq` is empty
@@ -36,19 +36,19 @@ pub(super) fn kept(schema: u32, name: &str) -> bool {
 fn bound_for(schema: u32, name: &str) -> f64 {
     match (schema, name) {
         (61..=67, "quantile") => 0.0024,
-        (64 | 67, "quantile_mad") => 0.058,
+        (64 | 67, "quantile_mad") => 0.0089,
         (64 | 67, "quantile_refit") => 0.042,
-        (64 | 67, "quantile_refit_done") => 0.0375,
+        (64 | 67, "quantile_refit_done") => 0.0198,
         (72, "quantile") => 0.0075,
-        (72, "quantile_mad") => 0.057,
+        (72, "quantile_mad") => 0.0582,
         (72, "quantile_refit") => 0.022,
-        (72, "quantile_refit_done") => 0.0203,
+        (72, "quantile_refit_done") => 0.0131,
         (72, "quantile_refit_span") => 0.0212,
         (72, "quantile_uneven") => 0.0130,
         (75, "quantile") => 0.0025,
-        (75, "quantile_mad") => 0.0084,
+        (75, "quantile_mad") => 0.0088,
         (75, "quantile_refit") => 0.020,
-        (75, "quantile_refit_done") => 0.0346,
+        (75, "quantile_refit_done") => 0.0113,
         (75, "quantile_refit_span") => 0.0171,
         (75, "quantile_uneven") => 1e-12,
         _ => panic!("unexpected kept quantile fixture: v{schema}/{name}"),

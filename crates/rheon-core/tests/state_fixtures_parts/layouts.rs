@@ -1315,16 +1315,20 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
             "quantile_refit_done",
             &["model", "Robust", "level", "0", "per_row"],
         ),
-        // The mean of the fit's steps, what independent ones would leave of
-        // its square, and the weight since the last of them.
-        ("quantile_raw", &["model", "Robust", "level", "0", "added"]),
+        // The bet against the level it serves. (`unread` and `stood` are other than 0
+        // only in a state that came from before schema 76: `quantile_conquer`'s kept
+        // files load, re-save and load with it.)
         (
-            "quantile_refit_done",
-            &["model", "Robust", "level", "0", "step"],
+            "quantile_raw",
+            &["model", "Robust", "level", "0", "bet", "wealth"],
         ),
         (
-            "quantile_refit_done",
-            &["model", "Robust", "level", "0", "step_sq"],
+            "quantile_raw",
+            &["model", "Robust", "level", "0", "bet", "under"],
+        ),
+        (
+            "quantile_raw",
+            &["model", "Robust", "level", "0", "bet", "rows"],
         ),
         ("quantile_raw", &["model", "Robust", "level", "0", "centre"]),
         ("quantile_raw", &["model", "Robust", "level", "1", "centre"]),

@@ -56,6 +56,12 @@ impl Exact {
     }
 }
 
+/// The level of a store that holds every row its fit has learned.
+fn whole(s: &LevelStore, tau: f64) -> f64 {
+    assert_eq!(s.unread, 0.0);
+    s.level(tau)
+}
+
 /// The store's level is the exact rows' within a share of the noise's scale,
 /// and on their side of 0 wherever that is past a standard error of it: over a jump
 /// of the fit by 20 scales in steps, a steady drift that never stops, a fit
@@ -106,7 +112,7 @@ fn the_store_reads_what_the_exact_rows_do() {
                     continue;
                 }
                 let (want, d, se) = exact.read(tau);
-                let got = store.level(tau);
+                let got = whole(&store, tau);
                 // Where the two shares are on either side of the window's
                 // edge, one read has no level: only the share can be held,
                 // to half a row and to the row they part by, which may be of
@@ -154,7 +160,7 @@ fn the_origin_follows_past_a_scale() {
         none.follow(by, Some(1.0));
         assert_eq!(none, a);
     }
-    let q = |s: &LevelStore| s.level(0.9);
+    let q = |s: &LevelStore| whole(s, 0.9);
     assert!(
         (q(&at) - (q(&a) - 0.75)).abs() < 0.1,
         "{} {}",
@@ -197,10 +203,10 @@ fn the_rows_are_counted_by_kishs_size() {
 fn a_level_within_its_noise_is_served_whole() {
     let mut s = LevelStore::new(0);
     (0..100).for_each(|i| s.add(f64::from(i) - 51.5, 1.0));
-    let got = s.level(0.5);
+    let got = whole(&s, 0.5);
     assert!((got + 2.0).abs() < 0.6, "{got}");
     s.follow(-2.0, Some(1e3));
-    assert_eq!(s.level(0.5), 0.0);
+    assert_eq!(whole(&s, 0.5), 0.0);
 }
 
 /// The share of the held rows' level served is 0 up to a standard error and
@@ -243,8 +249,8 @@ fn the_residuals_of_a_fits_own_rows_are_unshrunk() {
         let store = LevelStore::of(&r, &b, true);
         assert_eq!(store.moved, 0.0);
         (
-            held_level(&r, &b, true, 0.5),
-            store.level(0.5),
+            held_level(&r, &b, None, true, 0.5),
+            whole(&store, 0.5),
             store.per_row,
         )
     };
@@ -260,10 +266,10 @@ fn the_residuals_of_a_fits_own_rows_are_unshrunk() {
     // No fit, no level.
     let r = Rows::new(&four, &[], 1);
     let none = [f64::NAN, 0.0];
-    assert_eq!(held_level(&r, &none, true, 0.5), 0.0);
+    assert_eq!(held_level(&r, &none, None, true, 0.5), 0.0);
     assert_eq!(LevelStore::of(&r, &none, true), LevelStore::new(0));
     let empty = Rows::new(&[], &[], 1);
-    assert_eq!(held_level(&empty, &b, true, 0.5), 0.0);
+    assert_eq!(held_level(&empty, &b, None, true, 0.5), 0.0);
     assert_eq!(LevelStore::of(&empty, &b, true), LevelStore::new(0));
 }
 
@@ -279,7 +285,7 @@ fn the_held_quantile_is_the_definitions() {
         let v: Vec<f64> = (0..n).map(|_| weight()).collect();
         let total: f64 = v.iter().sum();
         if total == 0.0 {
-            assert_eq!(window_mean(&r, &v, total, 0.5, 1.0), 0.0);
+            assert_eq!(window_mean(&mut Vec::new(), &r, &v, total, 0.5, 1.0), 0.0);
             continue;
         }
         let mut e: Vec<(f64, f64)> = r.iter().copied().zip(v.iter().copied()).collect();
@@ -287,12 +293,21 @@ fn the_held_quantile_is_the_definitions() {
         for p in [0.02, 0.3, 0.5, 0.77, 0.98] {
             for per_row in [1.0 / kish_of_weights(&v), 1.0, 0.01] {
                 let want = by_definition(&e, p, per_row);
-                let got = window_mean(&r, &v, total, p, per_row);
+                let got = window_mean(&mut Vec::new(), &r, &v, total, p, per_row);
                 assert!((got - want).abs() < 1e-9, "{n} {p}: {got} {want}");
             }
         }
     }
-    let read = |p| window_mean(&[4.0, 1.0, 3.0, 2.0], &[1.0; 4], 4.0, p, 0.25);
+    let read = |p| {
+        window_mean(
+            &mut Vec::new(),
+            &[4.0, 1.0, 3.0, 2.0],
+            &[1.0; 4],
+            4.0,
+            p,
+            0.25,
+        )
+    };
     let lines = [
         (0.3, 1.7),
         (0.01, 1.0),
@@ -305,7 +320,7 @@ fn the_held_quantile_is_the_definitions() {
     }
     // Joined by lines, a row of 1e-12 set the level at 5.8.
     let (r, v) = ([1.0, 2.0, 3.0, 10.0], [1.0, 1.0, 1.0, 1e-12]);
-    let got = window_mean(&r, &v, 3.0, 0.9, 1.0 / 3.0);
+    let got = window_mean(&mut Vec::new(), &r, &v, 3.0, 0.9, 1.0 / 3.0);
     assert!((got - 3.0).abs() < 1e-9, "{got}");
 }
 
@@ -464,7 +479,11 @@ fn a_held_level_never_steps_against_its_evidence() {
         let tau = 0.5 + 0.4 * side;
         let d = under / (under + over) - tau;
         let served = kept(d, tau, per_row);
-        (side * d, served, side * held_level(&r, &[0.0], true, tau))
+        (
+            side * d,
+            served,
+            side * held_level(&r, &[0.0], None, true, tau),
+        )
     };
     for side in [1.0, -1.0] {
         let (d, served, level) = read(1e-9, side);
@@ -477,36 +496,6 @@ fn a_held_level_never_steps_against_its_evidence() {
         assert!(d < 0.0 && level * served >= 0.0, "{d} {level}");
     }
 }
-
-/// An older state's sizes go to the two sides by the share asked for, with
-/// their weight and count: at the fit's own level none is served, and at half
-/// the level is the quantile of the sizes taken either way.
-#[test]
-fn the_sizes_of_an_older_state_take_a_sign_each() {
-    let mut sizes = EwQuantile::anchored(&[0.5], IQR_BAND).unwrap();
-    let mut s = 4;
-    for _ in 0..2_000 {
-        sizes.age(0.999);
-        sizes.add(normal(&mut s).abs(), 1.0);
-    }
-    sizes.add(0.0, 5.0);
-    let mut weight = 0.0;
-    sizes.each(|_, w| weight += w);
-    let own = LevelStore::of_sizes(&sizes, 0.9, 1_500.0);
-    assert!((own.sketch.weight() / weight - 1.0).abs() < 1e-9);
-    assert!((own.per_row * 1_500.0 - 1.0).abs() < 1e-12);
-    assert_eq!(own.level(0.9), 0.0);
-    let mean = LevelStore::of_sizes(&sizes, 0.5, 1_500.0);
-    let z = 1.281_551_565_544_600_4;
-    assert!((mean.level(0.9) - z).abs() < 0.12, "{}", mean.level(0.9));
-    assert!((mean.level(0.1) + z).abs() < 0.12, "{}", mean.level(0.1));
-    // A count no rows have is not taken.
-    for m in [0.0, 0.5, f64::NAN, f64::INFINITY] {
-        assert_eq!(LevelStore::of_sizes(&sizes, 0.5, m).per_row, 1.0);
-    }
-}
-
-const IQR_BAND: u32 = crate::IQR_BAND_OCTAVES;
 
 /// A store of the negated residuals, moved the other way, is the mirror to the
 /// bit: Kish's size, the point it is read at and the level at `1 - tau`.
@@ -536,7 +525,7 @@ fn the_mirrored_store_is_the_mirror_to_the_bit() {
         }
         assert_eq!(a.per_row.to_bits(), b.per_row.to_bits(), "row {i}");
         for tau in [0.1, 0.5, 0.75] {
-            let (p, q) = (a.level(tau), b.level(1.0 - tau));
+            let (p, q) = (whole(&a, tau), whole(&b, 1.0 - tau));
             // `1 - (1 - 0.1)` is not 0.1.
             let to = if tau == 0.1 { 1e-12 * p.abs() } else { 0.0 };
             assert!((p + q).abs() <= to, "row {i} at {tau}: {p} {q}");
@@ -546,81 +535,282 @@ fn the_mirrored_store_is_the_mirror_to_the_bit() {
     assert!(read > 2_000, "{read}");
 }
 
+/// A store that lacks rows of its fit's is served by its share of them, until
+/// the bet says the fit's own level is not the target's.
+#[test]
+fn a_level_is_served_by_the_rows_its_store_has() {
+    let mut s = LevelStore::new(0);
+    (0..100).for_each(|i| s.add(f64::from(i) - 39.5, 1.0));
+    let all = whole(&s, 0.5);
+    assert!((all - 10.0).abs() < 0.6, "{all}");
+    s.lacks(300.0);
+    assert!((s.level(0.5) / all - 0.25).abs() < 1e-12);
+    // Both age alike, and a new row is the store's.
+    s.age(0.5);
+    assert!((s.level(0.5) / all - 0.25).abs() < 1e-12);
+    s.add(10.0, 50.0);
+    assert!((s.read() - 0.4).abs() < 1e-12, "{}", s.read());
+    // The rows not held stay at the level the fit had when they were lost,
+    // wherever it goes: whether the sketch is read elsewhere or moves too.
+    let before = s.level(0.5);
+    for (by, mad) in [(3.0, 1e3), (3.0, 1.0), (-7.0, 1.0)] {
+        let mut t = s.clone();
+        t.follow(by, Some(mad));
+        let moved = before - t.level(0.5);
+        assert!((moved - by).abs() < 0.1, "{by} {mad}: {moved}");
+        let (share, back) = (t.read(), t.stood - t.moved);
+        let had = t.level(0.5);
+        t.unread = 0.0;
+        let want = share * whole(&t, 0.5) + (1.0 - share) * back;
+        assert!((had - want).abs() < 1e-12, "{by} {mad}: {had} {want}");
+    }
+    // And lose their weight with the others.
+    s.blur(4.0, Some(0.5));
+    assert!((s.read() - 0.4).abs() < 1e-12 && s.unread < 80.0);
+    assert!(s.has_shape(0));
+    for damage in [f64::NAN, -1.0, f64::INFINITY] {
+        let mut bad = s.clone();
+        bad.unread = damage;
+        assert!(!bad.has_shape(0));
+        if !damage.is_finite() {
+            let mut bad = s.clone();
+            bad.stood = damage;
+            assert!(!bad.has_shape(0));
+        }
+    }
+    // Rows all over it: let go within 40, as `rows_all_on_one_side` counts.
+    let due = (0..40).find(|_| {
+        s.score(9.0, 50.0, 0.0, 0.5, 100.0);
+        s.unread == 0.0
+    });
+    assert!(due.is_some_and(|k| k > 5), "{due:?}");
+}
+
 /// A store of 500 rows of weight 1 about 0.
 fn five_hundred(features: usize) -> LevelStore {
     let mut s = LevelStore::new(features);
     (0..500).for_each(|i| s.add(f64::from(i) / 250.0 - 0.999, 1.0));
-    s.added = 0.0;
     s
 }
 
-/// The rows fade from the fifth step of a fit in one direction on, by one
-/// over one more than the standard errors of the level the mean step is past
-/// what independent steps leave: the hand's numbers at a scale of 1 and the
-/// median. Steps that alternate never fade them, and neither does one with no
-/// scale to be told by.
+/// The bet gains nothing in expectation while the level is right, whatever it
+/// has come to and at any stake: with no row at the prediction exactly, and
+/// with any share of them there and the rest on the sides the quantile allows,
+/// at most.
 #[test]
-fn the_fifth_step_one_way_fades_the_rows() {
-    // The normal density at 0 over a half.
-    let kappa = Some(0.797_884_560_802_865_4);
-    let learn = |s: &mut LevelStore, by: f64, per_error| {
-        s.add(0.0, 1.0);
-        s.fade(by, (&[], &[]), per_error);
-        s.sketch.weight()
-    };
-    let mut s = five_hundred(0);
-    for (row, by) in [(501.0, 1e-9), (502.0, 1e-9), (503.0, 1e-9)]
-        .into_iter()
-        .chain([(504.0, 1e-6), (504.599_39, 1e-5), (504.978_82, 1e-5)])
-    {
-        let got = learn(&mut s, 0.01, kappa);
-        assert!((got - row).abs() < by, "{got} for {row}");
+fn the_bet_gains_nothing_on_a_level_that_is_right() {
+    let mut s = 3;
+    let mut at = Bet::NEW;
+    let mut least = f64::INFINITY;
+    for i in 0..2_000 {
+        let (p0, u) = (0.02 + 0.96 * lcg(&mut s), lcg(&mut s));
+        // `row` starts over under 1, so each outcome from a wealth that no
+        // row takes there.
+        at.wealth = 1e3;
+        let after = |side| {
+            let mut b = at;
+            b.row(side, u, p0);
+            b.wealth
+        };
+        let [under, over, tie] = [Ordering::Less, Ordering::Greater, Ordering::Equal].map(after);
+        let fair = p0 * under + (1.0 - p0) * over;
+        assert!((fair / 1e3 - 1.0).abs() < 1e-12, "row {i}: {fair}");
+        let (a, b) = (p0 * lcg(&mut s), (1.0 - p0) * lcg(&mut s));
+        let tied = a * under + b * over + (1.0 - a - b) * tie;
+        assert!(tied <= 1e3 * (1.0 + 1e-12), "row {i}: {tied}");
+        least = least.min(tied);
+        let side = match i % 5 {
+            0 | 1 => Ordering::Less,
+            2 => Ordering::Equal,
+            _ => Ordering::Greater,
+        };
+        at.row(side, u, p0);
     }
-    let (mut s, mut none) = (five_hundred(0), five_hundred(0));
-    for i in 0..200 {
-        let by = if i % 2 == 0 { 0.5 } else { -0.5 };
-        let got = learn(&mut s, by, kappa);
-        assert!((got - f64::from(501 + i)).abs() < 1e-9, "row {i}: {got}");
-        let got = learn(&mut none, 0.5, None);
-        assert!((got - f64::from(501 + i)).abs() < 1e-9, "row {i}: {got}");
+    assert!(least < 990.0, "{least}");
+}
+
+/// Rows all over a median: after `k` of them the bet is at `C(2k, k)/2ᵏ`, the
+/// stake on the share `½/(i + 1)` at the row `i`, which passes `500/0.05` at
+/// the 17th. The rows are let go there and not before, and the bet begins
+/// again.
+#[test]
+fn rows_all_on_one_side_let_the_store_go() {
+    for side in [1.0, -1.0] {
+        let mut s = five_hundred(0);
+        let mut want = 1.0;
+        for k in 1..=17 {
+            let i = f64::from(k);
+            want *= (2.0 * i - 1.0) / i;
+            s.score(side, 1.0, 0.0, 0.5, 500.0);
+            if k < 17 {
+                assert!((s.bet.wealth / want - 1.0).abs() < 1e-9, "{k}: {want}");
+                assert_eq!(s.bet.rows, i);
+                assert!((s.sketch.weight() - 500.0).abs() < 1e-9);
+            }
+        }
+        assert!(want > 1e4 && want < 2e4, "{want}");
+        assert_eq!(s.bet, Bet::NEW);
+        assert!(s.sketch.weight() < 1e-9, "{}", s.sketch.weight());
+        // The level is the next row's own, a row of a median's being none.
+        s.add(side, 1.0);
+        s.add(3.0 * side, 1.0);
+        assert!((whole(&s, 0.5) - 2.0 * side).abs() < 0.1);
+        assert!(s.has_shape(0));
     }
 }
 
-/// A solve no row was learned before leaves the store as it is to the bit,
-/// and so does the row of weight 0 before it; a step that is no number tells
-/// nothing; and a store that has faded is one a state holds.
+/// Rows without residuals go with a level that was refuted, and the store's
+/// only where they are the greater share of it.
 #[test]
-fn a_solve_with_no_row_fades_nothing() {
-    let mut s = five_hundred(1);
-    s.centre_mut().start(1.0, |_| (0.0, 0.0));
-    let x = [1.0, -1.0];
-    for i in 0..40 {
-        s.add(0.0, 2.0);
-        s.centre_mut().update(&x[i % 2..=i % 2], 1.0, 2.0);
-        s.fade(0.0, (&[0.0], &[0.3]), Some(1.0));
-        assert!(s.has_shape(1), "row {i}");
-        assert!(!s.has_shape(2) && !s.has_shape(0));
+fn a_bet_won_against_rows_not_held_keeps_the_store() {
+    for (unread, kept) in [(501.0, true), (500.0, false), (499.0, false)] {
+        let mut s = five_hundred(0);
+        s.lacks(unread);
+        for _ in 0..17 {
+            assert_eq!(s.unread, unread);
+            s.score(1.0, 1.0, 0.0, 0.5, 500.0);
+        }
+        assert_eq!((s.unread, s.bet), (0.0, Bet::NEW));
+        let held = s.sketch.weight();
+        assert!(
+            if kept { held > 499.0 } else { held < 1e-9 },
+            "{unread}: {held}"
+        );
     }
-    assert!(s.step[0] == 0.0 && s.step[1] > 0.01 && s.step_sq > 0.0);
-    assert!(s.sketch.weight() < 400.0, "{}", s.sketch.weight());
-    let was = s.clone();
-    s.add(3.0, 0.0);
-    s.fade(1.0, (&[0.0], &[1.0]), Some(1.0));
-    assert_eq!(s, was);
-    for by in [f64::NAN, f64::INFINITY] {
-        s.add(0.0, 1e-9);
-        s.fade(by, (&[0.0], &[0.0]), Some(1.0));
-        s.fade(0.0, (&[0.0], &[by]), Some(1.0));
-        assert_eq!((&s.step, s.step_sq), (&was.step, was.step_sq));
+}
+
+/// A target with half its rows at one value: the median is there while up to
+/// half of the rest lie to either side, and the bet does not come due though
+/// four of five of those that miss it are over it. "There" is within two
+/// buckets.
+#[test]
+fn rows_at_the_prediction_are_on_neither_side() {
+    let mut s = five_hundred(0);
+    let mut u = 5;
+    for i in 0..20_000 {
+        let x = lcg(&mut u);
+        let r = if x < 0.1 {
+            -1.0
+        } else if x < 0.6 {
+            0.0
+        } else {
+            1.0
+        };
+        s.age(0.998);
+        s.score(r, 1.0, 0.0, 0.5, 500.0);
+        s.add(r, 1.0);
+        assert!(s.sketch.weight() > 490.0, "row {i}");
     }
-    for damage in [f64::NAN, -1.0] {
-        let mut bad = s.clone();
-        bad.step_sq = damage;
-        assert!(!bad.has_shape(1));
-        bad = s.clone();
-        bad.added = damage;
-        assert!(!bad.has_shape(1));
+    // Served at 2, a row under it is by its distance from there, and one over
+    // it by its own from 0.
+    let near = 2.0 * LevelSketch::TWO_BUCKETS;
+    let over = near / (1.0 - LevelSketch::TWO_BUCKETS);
+    for (r, under) in [
+        (-0.999 * near, 0.5),
+        (-1.001 * near, 1.0),
+        (0.999 * over, 0.5),
+        (1.001 * over, 0.0),
+    ] {
+        let mut s = five_hundred(0);
+        s.score(r, 1.0, 2.0, 0.5, 500.0);
+        // The same where the fit has moved there.
+        let mut moved = five_hundred(0);
+        moved.follow(2.0, Some(9.0));
+        moved.score(r, 1.0, 0.0, 0.5, 500.0);
+        // A row under starts the bet over where it loses it nothing.
+        for s in [s, moved] {
+            assert!((s.bet.under - under).abs() < 1e-12, "{r}: {:?}", s.bet);
+            assert_ne!(s.bet, Bet::NEW, "{r}");
+        }
     }
-    s.step[1] = f64::INFINITY;
-    assert!(!s.has_shape(1));
+}
+
+/// A row's stake is its share of a typical row's weight, 1 at most; one of no
+/// weight, of no number, or met by an empty store is no part of the bet.
+#[test]
+fn the_stake_is_the_rows_weight() {
+    let of = |w: f64| {
+        let mut s = five_hundred(0);
+        s.score(1.0, w, 0.0, 0.5, 500.0);
+        s.bet.rows
+    };
+    assert!((of(0.25) - 0.25).abs() < 1e-12);
+    assert_eq!(of(40.0), 1.0);
+    assert_eq!(of(0.0), 0.0);
+    let mut s = five_hundred(0);
+    s.score(f64::NAN, 1.0, 0.0, 0.5, 500.0);
+    s.score(f64::INFINITY, 1.0, 0.0, 0.5, 500.0);
+    s.score(1.0, f64::INFINITY, 0.0, 0.5, 500.0);
+    assert_eq!(s, five_hundred(0));
+    let mut none = LevelStore::new(0);
+    none.score(1.0, 1.0, 0.0, 0.5, 500.0);
+    assert_eq!(none, LevelStore::new(0));
+}
+
+/// The chance a row is under a level read of `m` rows is `(τm + ½)/(m + 1)`,
+/// and at a tail the rows do not reach that of the last of them: by a
+/// simulation of levels read of few rows. The bet begins at that chance.
+#[test]
+fn a_level_of_few_rows_is_under_by_its_own_chance() {
+    let mut u = 11;
+    for (m, tau) in [(5, 0.5), (5, 0.7), (5, 0.98), (12, 0.9), (12, 0.02)] {
+        let (mut under, n) = (0, 40_000);
+        let mut began = 0.0;
+        for i in 0..n {
+            let mut e: Vec<(f64, f64)> = (0..m).map(|_| (lcg(&mut u), 1.0)).collect();
+            e.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let q = by_definition(&e, tau, 1.0 / f64::from(m));
+            under += i32::from(lcg(&mut u) < q);
+            if i == 0 {
+                let mut s = LevelStore::new(0);
+                e.iter().for_each(|r| s.add(r.0, 1.0));
+                // A tie leaves `u p₀` behind it.
+                s.score(0.0, 1.0, 0.0, tau, f64::INFINITY);
+                began = s.bet.under;
+            }
+        }
+        let share = f64::from(under) / f64::from(n);
+        assert!((share - began).abs() < 0.01, "{m} {tau}: {share} {began}");
+    }
+}
+
+/// The rows are weighed by what a move leaves them worth, `1/(1 + V κ²/σ²)`,
+/// down to the rounding; and not at all where there is no scale, no move or
+/// one that is no number. Their count stays.
+#[test]
+fn a_move_across_the_rows_weighs_them_down() {
+    let after = |spread: f64, per_error: Option<f64>| {
+        let mut s = five_hundred(0);
+        s.blur(spread, per_error);
+        assert_eq!(s.per_row, five_hundred(0).per_row);
+        assert!(s.has_shape(0));
+        s.sketch.weight() / 500.0
+    };
+    assert!((after(4.0, Some(0.5)) - 0.5).abs() < 1e-12);
+    assert!((after(12.0, Some(0.5)) - 0.25).abs() < 1e-12);
+    assert!((after(1e300, Some(1.0)) / FORGOTTEN - 1.0).abs() < 1e-9);
+    assert!((after(f64::INFINITY, Some(1.0)) / FORGOTTEN - 1.0).abs() < 1e-9);
+    for (spread, per_error) in [(4.0, None), (0.0, Some(1.0)), (f64::NAN, Some(1.0))] {
+        assert_eq!(after(spread, per_error), 1.0);
+    }
+}
+
+/// A store a state holds is one a bet can have come to.
+#[test]
+fn a_damaged_bet_is_no_store() {
+    let good = five_hundred(1);
+    assert!(good.has_shape(1) && !good.has_shape(0) && !good.has_shape(2));
+    let damaged: [fn(&mut Bet); 6] = [
+        |b| b.wealth = 0.99,
+        |b| b.wealth = f64::NAN,
+        |b| b.wealth = f64::INFINITY,
+        |b| b.under = -1.0,
+        |b| b.under = 1.0,
+        |b| b.rows = f64::INFINITY,
+    ];
+    for (i, damage) in damaged.into_iter().enumerate() {
+        let mut bad = good.clone();
+        damage(&mut bad.bet);
+        assert!(!bad.has_shape(1), "{i}");
+    }
 }

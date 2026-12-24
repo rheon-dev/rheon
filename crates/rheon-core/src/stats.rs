@@ -427,19 +427,6 @@ impl EwQuantile {
         m * f64::from_bits((biased as u64) << 52)
     }
 
-    /// Every bucket of weight as the value it reports and its weight to now.
-    pub(crate) fn each(&self, mut f: impl FnMut(f64, f64)) {
-        let unit = self.anchor.filter(|a| *a > 0.0).unwrap_or(1.0);
-        if self.zero > 0.0 {
-            f(0.0, self.zero * self.scale);
-        }
-        for (k, &w) in (self.lo..).zip(&self.buckets) {
-            if w > 0.0 {
-                f(Self::representative(k) * unit, w * self.scale);
-            }
-        }
-    }
-
     /// The value reported for bucket `k`, `2 lo hi / (lo + hi)` of its
     /// bounds, as [`Self::representative_of_bounds`] forms it: within the
     /// positive normal octaves, [`REPRESENTATIVE`]'s entry for the bucket's

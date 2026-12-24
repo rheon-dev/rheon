@@ -327,6 +327,9 @@ impl Side32 {
 }
 
 impl LevelSketch {
+    /// Two buckets' width, of a value's magnitude: `2^(2/32) − 1`.
+    pub(crate) const TWO_BUCKETS: f64 = 0.044_273_782_427_413_755;
+
     /// No value held, each half bucketing its magnitudes in units of its own
     /// anchor: 1 where the caller has no typical magnitude to give.
     pub(crate) fn new(neg_anchor: f64, pos_anchor: f64) -> Self {

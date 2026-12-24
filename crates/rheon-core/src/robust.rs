@@ -75,8 +75,8 @@
 //! ([`quantile_level`]), one rule on both, so nothing jumps where the one
 //! follows the other. The residuals are those at the fit as it stands: of the
 //! rows the refit holds, exactly, and shrunk by how surely they say that it is
-//! not 0; and after them from a sketch, re-centred as the fit moves and faded
-//! as it moves away from the rows in it. The prediction is
+//! not 0; and after them from a sketch, re-centred as the fit moves and let go
+//! once the targets show that the level read from it is not theirs. The prediction is
 //! withheld until the fit is known to within the noise at Kish's size
 //! ([`Robust::serving`]). The fit learns from its own prediction, without the
 //! level.
@@ -235,7 +235,7 @@ mod quantile_centre;
 mod quantile_level;
 pub use norms::HuberNorm;
 pub(crate) use quantile_band::{Drawn, QuantileBand};
-use quantile_level::{LevelStore, held_level};
+use quantile_level::{HeldResiduals, LevelStore, held_level};
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -324,20 +324,34 @@ pub(crate) fn quantile_width(eps: f64, k: usize, n: f64) -> f64 {
 
 /// A row `x` that target `j` learned at weight `w`, the rows before it aged by
 /// `lam`, in the features' moments the fit keeps for its scales and in those its
-/// level is read at. The Gram's are neither: it holds a Newton fit's band alone.
+/// level is read at. The Gram's, `gram` before the row with its first `off`
+/// places the intercept's, are neither: it holds a Newton fit's band alone.
 #[inline]
 fn features_learn(
     spread: &mut [crate::EwDiag],
     level: &mut [LevelStore],
     j: usize,
     (x, lam, w): (&[f64], f64, f64),
+    (gram, off): (&crate::EwCov, usize),
 ) {
     if let Some(d) = spread.get_mut(j) {
         d.update(x, lam, w);
     }
     if let Some(q) = level.get_mut(j) {
-        q.centre_mut().update(x, lam, w);
+        level_features(q, (x, lam, w), (gram, off));
     }
+}
+
+/// [`features_learn`]'s for a level. Out of line: `huber` keeps none, and its
+/// row is the shorter without the code.
+#[inline(never)]
+fn level_features(
+    level: &mut LevelStore,
+    (x, lam, w): (&[f64], f64, f64),
+    (gram, off): (&crate::EwCov, usize),
+) {
+    let centre = level.centre_mut();
+    centre.update(x, lam, w, |i| gram.var(i + off));
 }
 
 /// One signed residual sketch per target for `quantile` under [`HuberScale::Mad`],
@@ -1530,6 +1544,9 @@ struct SolveScratch {
     beta: Vec<Vec<f64>>,
     band: Option<BandSystem>,
     held: HeldSteps,
+    /// Each target's residuals of the rows its refit holds, at the fit that
+    /// stands ([`Robust::hold_residuals`]).
+    residuals: Vec<HeldResiduals>,
 }
 
 impl SolveScratch {
@@ -2325,10 +2342,46 @@ impl Robust {
         match (self.beta.as_ref().map(|b| &b[j]), self.refit.get(j)) {
             (Some(b), Some(held)) => {
                 let rows = held.rows(self.cfg.n_features);
-                held_level(&rows, b, self.cfg.fit_intercept, tau)
+                let known = self.scratch.residuals.get(j).and_then(|r| r.of(&rows, b));
+                held_level(&rows, b, known, self.cfg.fit_intercept, tau)
             }
             _ => 0.0,
         }
+    }
+
+    /// Target `j`'s store told of a row of weight `w` that it was off by
+    /// `resid` on, `served` as it says. Out of line, as [`level_features`] is.
+    #[inline(never)]
+    fn level_learns(&mut self, j: usize, (resid, w): (f64, f64), served: Option<&Serving>) {
+        // Not a row that no fit stood to score: `Withheld`.
+        let level = match served {
+            Some(Serving::Fit) => 0.0,
+            Some(Serving::Level(level)) => *level,
+            Some(Serving::Withheld) | None => return,
+        };
+        let n = self.counts(j, 1.0).1;
+        if let (Some(q), RobustLoss::Quantile { tau }) = (self.level.get_mut(j), self.cfg.loss) {
+            q.score(resid - level, w, level, tau, n);
+            q.add(resid, w);
+        }
+    }
+
+    /// The residuals of the rows each level is read from, kept for the row to
+    /// be served: a solve is due every few rows, and between two only the last
+    /// row's is new.
+    #[inline(never)]
+    fn hold_residuals(&mut self) {
+        let mut kept = std::mem::take(&mut self.scratch.residuals);
+        kept.resize_with(self.level.len(), Default::default);
+        for (j, kept) in kept.iter_mut().enumerate() {
+            if self.level_reads_rows(j)
+                && let (Some(b), Some(held)) = (&self.beta, self.refit.get(j))
+            {
+                let rows = held.rows(self.cfg.n_features);
+                kept.update(&rows, &b[j], self.cfg.fit_intercept);
+            }
+        }
+        self.scratch.residuals = kept;
     }
 
     /// Target `j`'s store of the rows `rows`, at the fit that stands.
@@ -2371,35 +2424,29 @@ impl Robust {
             .collect();
     }
 
-    /// The stores of a state saved before them, from what it holds
-    /// ([`LevelStore`]), `newton` the targets on Newton rows as it was saved.
+    /// The stores of a state saved before them ([`LevelStore`]).
     ///
     /// One whose refit waits holds its rows, and is read as a new fit is; the
     /// sizes `|e|` it holds of their one-pass residuals, which its scale is
     /// read from, get the sign of the row's residual at the fit that stands
     /// ([`RefitBuf::sign_sizes`]), so that the scale is about their centre. Of
-    /// the rest only the sizes of the residuals are left, in the sketch its
-    /// scale is read from, and each gets the sign the fit it was says: a
-    /// Newton fit has the share `τ` of them below it, by its own equation, so
-    /// its level starts at 0 and it is served as it was until new residuals
-    /// say otherwise; a least-squares fit is of the mean, and has half.
-    fn level_of_an_older_state(&mut self, newton: &[bool]) {
-        let RobustLoss::Quantile { tau } = self.cfg.loss else {
-            return;
-        };
-        if self.cfg.huber_scale != HuberScale::Mad {
+    /// the rest only the sizes of the residuals are left, some of them against
+    /// a fit that did not stand yet, and no level is read of those: its store
+    /// is empty, and what it was served at counts for the rows it learned
+    /// before, beside those it scores from here on.
+    fn level_of_an_older_state(&mut self) {
+        if !matches!(self.cfg.loss, RobustLoss::Quantile { .. })
+            || self.cfg.huber_scale != HuberScale::Mad
+        {
             return;
         }
         self.level = vec![LevelStore::new(self.cfg.n_features); self.cfg.n_targets];
         let off = usize::from(self.cfg.fit_intercept);
-        for (j, &newton) in newton.iter().enumerate() {
-            // The features' moments over every row where it has them, and
-            // else its band's.
+        for j in 0..self.cfg.n_targets {
+            // The features' means over every row where it has them, and else
+            // its band's.
             let (band, every) = (&self.cov[j], self.spread.get(j));
-            let of = |i: usize| match every {
-                Some(d) => (d.mean(i), d.var(i)),
-                None => (band.mean(i + off), band.var(i + off)),
-            };
+            let of = |i: usize| every.map_or_else(|| band.mean(i + off), |d| d.mean(i));
             self.level[j].centre_mut().start(self.wobs[j], of);
             if let Some(b) = self.beta.as_ref().map(|b| &b[j])
                 && let Some(held) = self.refit.get_mut(j)
@@ -2412,19 +2459,15 @@ impl Robust {
             }
             if let Some(held) = self.refit.get(j).filter(|b| b.open()).cloned() {
                 self.level_from(j, &held.rows(self.cfg.n_features));
-                continue;
-            }
-            if let Some(sizes) = self.mad.get(j) {
-                let below = if newton { tau } else { 0.5 };
-                let kish = self.counts(j, 1.0).1;
-                self.level[j].rebuild_of_sizes(sizes, below, kish);
+            } else {
+                self.level[j].lacks(self.wobs[j]);
             }
         }
     }
 
     /// Target `j`'s store told of the solve that has just run: what it moved
-    /// the fit by at the mean of the features of every row learned
-    /// ([`features_of`]), and each coefficient by. The fit before the solve is
+    /// the fit by at the features' centre ([`quantile_centre`]), and how far
+    /// the rows' own moves are spread about that. The fit before the solve is
     /// the table `solve` put aside.
     fn level_follows(&mut self, j: usize) {
         let RobustLoss::Quantile { tau } = self.cfg.loss else {
@@ -2440,14 +2483,23 @@ impl Robust {
             return;
         };
         let off = usize::from(self.cfg.fit_intercept);
-        let mut by = if off == 1 { to[0] - from[0] } else { 0.0 };
-        for (i, (to, from)) in to.iter().zip(from).skip(off).enumerate() {
-            by += (to - from) * self.level[j].centre().mean(i);
+        let (gram, centre) = (&self.cov[j], self.level[j].centre());
+        let step = |i: usize| to[i] - from[i];
+        // The move at the centre, that at the Gram's mean less it, and the
+        // variance of the rows' moves about the latter.
+        let (mut by, mut apart, mut spread) = (if off == 1 { step(0) } else { 0.0 }, 0.0, 0.0);
+        for i in off..to.len() {
+            let d = step(i);
+            by += d * centre.mean(i - off);
+            apart += d * (centre.mean(i - off) - gram.mean(i));
+            let beside: f64 = (off..i).map(|l| step(l) * gram.cov(i, l)).sum();
+            spread += d * (d * gram.var(i) + 2.0 * beside);
         }
-        let per_error = scale.filter(|s| *s > 0.0).map(|s| kappa / s);
-        self.level[j].fade(by, (&from[off..], &to[off..]), per_error);
+        let spread = spread.max(0.0) + apart * apart;
+        let level = &mut self.level[j];
+        level.blur(spread, scale.filter(|s| *s > 0.0).map(|s| kappa / s));
         if by != 0.0 {
-            self.level[j].follow(by, scale.map(|s| s * NORMAL_Q3));
+            level.follow(by, scale.map(|s| s * NORMAL_Q3));
         }
     }
 
@@ -4709,6 +4761,9 @@ impl OnlineModel for Robust {
         let mut servings = Servings::default();
         if matches!(self.cfg.loss, RobustLoss::Quantile { .. }) {
             std::mem::swap(&mut servings, &mut self.serving);
+            if (0..self.level.len()).any(|j| self.level_reads_rows(j)) {
+                self.hold_residuals();
+            }
             self.servings(&out.pred, &mut servings.0);
         }
         // The fit learns from the prediction it makes, whether or not
@@ -4719,6 +4774,12 @@ impl OnlineModel for Robust {
         let own = (!self.cfg.min_weight_holds_learning && any_withheld)
             .then(|| self.slot_predictions(x, floor));
         let pred = own.as_deref().unwrap_or(&out.pred);
+        // How a row withheld by `min_weight` would have been served.
+        let own_servings = own.as_ref().filter(|_| !self.level.is_empty()).map(|own| {
+            let mut to = Vec::new();
+            self.servings(own, &mut to);
+            to
+        });
         // Each target's scale as this row's cut reads it, after its decay
         // and before its residual (`RobustCfg::emit_scale`).
         // The buffer `out` brought, where it holds one.
@@ -4873,7 +4934,8 @@ impl OnlineModel for Robust {
                     refits.push(j);
                 }
                 self.cov[j].decay(lam);
-                features_learn(&mut self.spread, &mut self.level, j, (x, lam, 0.0));
+                let gram = (&self.cov[j], usize::from(self.cfg.fit_intercept));
+                features_learn(&mut self.spread, &mut self.level, j, (x, lam, 0.0), gram);
                 self.wj[j] *= lam;
                 self.wobs[j] = present;
                 self.nobs[j] = rows;
@@ -4965,7 +5027,8 @@ impl OnlineModel for Robust {
                     // before this rejected row moves `spread` (REG-18).
                     self.flush_spread_scale_target(j);
                     let row = (x, lam_t, spread_w);
-                    features_learn(&mut self.spread, &mut self.level, j, row);
+                    let gram = (&self.cov[j], usize::from(self.cfg.fit_intercept));
+                    features_learn(&mut self.spread, &mut self.level, j, row, gram);
                     self.cov[j].decay(lam_t);
                     self.wj[j] = aged;
                     if let Some(wb) = self.wband.get_mut(j) {
@@ -4990,7 +5053,8 @@ impl OnlineModel for Robust {
                     // The features' moments over every row the target is learned on,
                     // at the row's weight, decayed as `wobs` is (REG-18).
                     let row = (x, lam_t, spread_w);
-                    features_learn(&mut self.spread, &mut self.level, j, row);
+                    let gram = (&self.cov[j], usize::from(self.cfg.fit_intercept));
+                    features_learn(&mut self.spread, &mut self.level, j, row, gram);
                     // The same `a`/`b` as `EwCov::update` forms from the same
                     // weights, and the deviations from the means *before* the
                     // row, as it takes them -- so the cross-moment is read
@@ -5037,7 +5101,8 @@ impl OnlineModel for Robust {
                     // before this outside-band row moves `spread` (REG-18).
                     self.flush_spread_scale_target(j);
                     let row = (x, lam_t, spread_w);
-                    features_learn(&mut self.spread, &mut self.level, j, row);
+                    let gram = (&self.cov[j], usize::from(self.cfg.fit_intercept));
+                    features_learn(&mut self.spread, &mut self.level, j, row, gram);
                     // Outside the band a row is one term of the score and none
                     // of the Hessian: no weight in the Gram, and `s * psi(r) * z`
                     // into the cross-moment, which is a mean over `wj` -- so a
@@ -5108,8 +5173,9 @@ impl OnlineModel for Robust {
             }
             if pj.is_finite() {
                 let resid = yj - pj;
-                if !reads_rows && let Some(q) = self.level.get_mut(j) {
-                    q.add(resid, weight);
+                if !reads_rows && j < self.level.len() {
+                    let served = own_servings.as_ref().unwrap_or(&servings.0).get(j);
+                    self.level_learns(j, (resid, weight), served);
                 }
                 let ws_new = self.wsig[j] + weight;
                 let s2 = (self.wsig[j] * self.sig2[j] + weight * resid * resid) / ws_new;
@@ -5312,9 +5378,6 @@ impl OnlineModel for Robust {
                 // total weight) from `2 * width`-scaled to unit-score units
                 // after shape and band-system checks so post-load nudges and
                 // in-band updates continue seamlessly without a step-size jump.
-                // The targets whose next row was a Newton step's under the
-                // rules they were saved under.
-                let mut warm = vec![false; n];
                 if quantile && s.schema_version < 76 {
                     // Before the Gram's weights are scaled: they are the rows'.
                     m.squares_of_an_older_state();
@@ -5330,7 +5393,6 @@ impl OnlineModel for Robust {
                             } else {
                                 m.nobs[j] >= WARM_ROWS * k as f64
                             };
-                            warm[j] = warm_done;
                             if warm_done {
                                 let bw_n_j = m
                                     .vsq
@@ -5444,7 +5506,7 @@ impl OnlineModel for Robust {
                 // otherwise. A state saved before it starts one from what it
                 // holds ([`Self::level_of_an_older_state`]).
                 if s.schema_version < 76 && m.level.is_empty() {
-                    m.level_of_an_older_state(&warm);
+                    m.level_of_an_older_state();
                 }
                 let level_fits = if quantile && m.cfg.huber_scale == HuberScale::Mad {
                     let k = m.cfg.n_features;

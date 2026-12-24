@@ -3790,18 +3790,21 @@ from which the warm scale is read, take the sign of the same residuals at load.
 Without the signs the scale was the median of `|e|` about 0, grew with the
 fit's own distance from its level, and with the new band's level fed back: a
 state saved at row 20 to 200 at a half-life of 12 ran to predictions near
--2,000. Where the refit is past, only the sketch of `|e|` is left. The store is
-built from it, with a share `τ` of its weight below 0 if the target's next row
-was a Newton step's under the rules it was saved under, and half below if it
-was a least-squares row's; Kish's size is that of the weights the state holds;
-and the features' means and variances, which a fit's move is measured at, are
-the scale's where it kept them and the Gram's otherwise, one row's pull on them
-bounded from the load on. The mean of the fit's steps, which the store's rows
-fade by where they go one way, starts empty (`step`, `step_sq`, `added`): no
-older state kept the fits before its own, so a state saved while its fit was
-moving fades less than a run that never stopped. The guess of the signs fades as
-those rows do: under a half-life with it, and with none only as new rows
-outnumber them. `Σv²` starts too, which Kish's size is read from and 2.2.0 did
+-2,000. Where the refit is past, or there is none, only
+the sketch of `|e|` is left, sizes of residuals of which some were taken before
+any fit stood. No level is read of those: the store starts empty and takes the
+rows this build predicts. The rows it never had weigh `U` in the level served,
+the weight the state holds, and are at the level they were served at, 0 at the
+intercept of the fit as it was saved (`unread`, `stood`); so the first
+prediction is 2.2.0's to the bit, and the level comes in as new rows outweigh
+them: under a half-life with it, and with none only as they outnumber them. A
+bet won against that level lets those rows go, and the store with them where
+the store is the greater share. (A store built from the sizes, with guessed
+signs, was tried first: 32 states outside the Cauchy streams then ran more than
+20 noise deviations off, most of them saved at rows 5 and 20.) The features'
+means and variances, which a fit's move is measured at, are the scale's where it
+kept them and the Gram's otherwise, one row's pull on them bounded from the load
+on. `Σv²` starts too, which Kish's size is read from and 2.2.0 did
 not keep; it replaces the ninety-third's seed, `wsq`, whose rows decay once a
 step where these decay twice, and which read a settled stream at half its size.
 It is the rows' own, exactly, where the refit's held rows or the Gram hold every
@@ -3819,15 +3822,13 @@ about two rows a coefficient, also in the middle of a stream under very uneven
 weights; `coef`'s intercept; and the diagnostics fed by the residuals, of which
 `cusum_*` is also divided, while the refit still waits, by a share that counts
 what the band's smoothing leaves of a level, its sums going on as saved.
-*A state that only predicts* moves
-too. Where the refit still waits, 58 to 80% of the first predictions after the
-load move by save row, by a median of 0.06 of the noise's scale at
-the median level, 0.6 at 0.1 and 0.9, and 1.3 to 1.9 at 0.02 and 0.99, among
-those that move. Past the refit, or without one, a state on Newton rows predicts what 2.2.0 does
-to the bit, and one on least-squares rows, 13% of these states, moves from the
-mean to its level (a median of 2.2 to 2.3 of the noise's scale). Of all the first
-predictions 2.2.0 gives, 12% are withheld, as a run of this build that never
-stopped withholds them, until Kish's size reaches two rows a coefficient.
+*A state that only predicts* moves where its refit still waits: 58 to 80% by
+save row of the first predictions after the load move, by a median of 0.06 of
+the noise's scale at the median level, 0.6 at 0.1 and 0.9, and 1.3 to 1.9 at
+0.02 and 0.99, among those that move. Past the refit, or without one, it
+predicts what 2.2.0 does to the bit. Of all the first predictions 2.2.0 gives,
+12% are withheld, as a run of this build that never stopped withholds them,
+until Kish's size reaches two rows a coefficient.
 *Measured* on 60,750 states of 2.2.0 (135 streams of normal, Student-t(3),
 exponential, heteroscedastic and Cauchy noise; weights equal, log-normal, or
 with one row in a hundred a thousand times as heavy; 1, 3 and 10 features;
@@ -3839,30 +3840,41 @@ continuation and against a run of this build that never stopped:
 
 | weights | over 2.2.0's | over a run that never stopped, refit on / off | worst stream over 2.2.0's |
 |---|---|---|---|
-| equal | 0.59 to 0.86 | at most 1.01 / 1.02 | 2.05 (0.99, half-life 5, saved at 1,500) |
-| log-normal | 0.45 to 0.86 | at most 1.08 / 1.10 | 3.53 (0.02, exponential noise, half-life 100, saved at 3,000) |
-| 1% heavy rows | 0.50 to 0.77 | at most 1.26 / 1.47 | 4.72 (0.02, Student-t(3), half-life 1,000, saved at 5) |
+| equal | 0.59 to 0.88 | at most 1.04 / 1.13 | 2.04 (0.99, half-life 5, saved at 1,500) |
+| log-normal | 0.45 to 0.84 | at most 1.10 / 1.35 | 5.73 (0.99, heteroscedastic noise, half-life 1,000, saved at 500) |
+| 1% heavy rows | 0.50 to 0.84 | at most 1.32 / 1.44 | 3.41 (0.99, normal noise, half-life 1,000, saved at 3,000) |
 
-0.48% of the streams are past 1.5 times 2.2.0's. The worst from there on is 3.3
-times over the next 200 rows and 3.6 over the 700 after (log-normal weights,
-exponential noise, 10 features, 0.02, half-life 1,000, saved at row 500). The
-mean distance of the share of targets under the prediction from `τ` in the first
-100 rows is 0.040, against 2.2.0's 0.137 and 0.030 of a run that never stopped.
-329 states turn null on a row where neither 2.2.0 nor the run that never stopped
-does: none at equal weights, 202 under log-normal ones (a median of 1 row, at
-most 18) and 127 with heavy rows (a median of 20, at most 360).
+0.65% of the streams are past 1.5 times 2.2.0's. The worst from there on is 3.6
+times over the next 200 rows (heavy rows, normal noise, 0.99, half-life 1,000,
+saved at row 1,500) and 2.6 over the 700 after (heavy rows, heteroscedastic
+noise, 0.99, no half-life, saved at 501). Over a run that never stopped the
+worst is 3.6 times at equal weights, 8.2 at log-normal ones and 10.0 with heavy
+rows, all at 0.99 over the first 100 rows. On the Cauchy streams the geometric
+mean over the 1,000 rows is 0.85 of 2.2.0's and 1.01 of a run that never
+stopped's, and the worst 11 times and 15 times (0.9, heavy rows, half-life
+1,000, saved at 500). 92 states are, on some row, more than 20 noise deviations
+off and more than three times as far as either other run: 85 on Cauchy streams,
+up to 2,300 deviations off where 2.2.0's continuation is 45 and the run that
+never stopped 467; 7 not, up to 40, under heavy rows or log-normal weights,
+where one wild row is among the few the level is read from. 2.2.0's own
+continuation is that far off, beyond both others, in 669 states, 146 of them not
+Cauchy. The mean distance of the share of targets under the prediction from `τ`
+in the first 100 rows is 0.051, against 2.2.0's 0.137 and 0.033 of a run that
+never stopped. 329 states turn null on a row where neither 2.2.0 nor the run
+that never stopped does: none at equal weights, 202 under log-normal ones (a
+median of 1 row, at most 18) and 127 with heavy rows (a median of 20, at most
+360).
 *The relaxation asked for*: the kept fixtures of the
 ninety-third exception are held to the moves below in place of its own
 (`quantile_conquer.rs` in `crates/rheon-core/tests/state_fixtures_parts/` and
 `crates/rheon-polars/tests/state_fixtures_extra/`). The core
 files' predictions move by, at most, of `1 + |frozen|` (macOS arm64; the
-ninety-third's bound in brackets): `v64..v67/quantile_mad` `5.27e-2`
+ninety-third's bound in brackets): `v64..v67/quantile_mad` `8.06e-3`
 (`4.4e-3`), `v64..v67/quantile_refit` `3.80e-2` (`7.8e-3`),
-`v64..v67/quantile_refit_done` `3.41e-2` (`1.65e-2`), `v72/quantile_mad`
-`5.12e-2` (`3.60e-2`), `v72/quantile_refit` `1.98e-2` (`7.8e-3`),
-`v72/quantile_refit_done` `1.84e-2` (`1.44e-2`), `v72/quantile_refit_span`
-`1.93e-2` (`1.70e-2`), `v75/quantile_refit` `1.81e-2` (`1.23e-2`),
-`v75/quantile_refit_done` `3.15e-2` (`6.0e-3`); the others stay
+`v64..v67/quantile_refit_done` `1.80e-2` (`1.65e-2`), `v72/quantile_mad`
+`5.29e-2` (`3.60e-2`), `v72/quantile_refit` `1.98e-2` (`7.8e-3`),
+`v72/quantile_refit_span` `1.93e-2` (`1.70e-2`), `v75/quantile_refit` `1.81e-2`
+(`1.23e-2`), `v75/quantile_refit_done` `1.03e-2` (`6.0e-3`); the others stay
 within the ninety-third's, `quantile` and `quantile_uneven` (the RMS) moving as
 it says and `v75/quantile_uneven` not at all. Of the banks', `bank_breaks_factor`
 moves most (`v75`): predictions `5.04e-2`, residuals
@@ -3876,9 +3888,11 @@ moves most (`v75`): predictions `5.04e-2`, residuals
 `calibration_coverage_*` `1.68e-2`, `calibration_wald_*` `0.50`). No null moved in any.
 `tests/test_released_state.py` reads the released wheels' own `quantile` files
 of 1.4.0 to 2.0.0 as it does those of 2.1.0 and 2.2.0 under the ninety-third:
-`weight_sum`, `withheld_reason` and every null the release's, the values the
-new rule's. Those files are inside their least-squares warm-up, where the
-ninety-third let nothing move, and now carry the level (`pred_y` by up to `0.40`
-of `1 + |v|`). The five schema-76 core fixtures under the MAD and four
-schema-76 bank fixtures were regenerated, and `quantile_raw`, whose store keeps
-the features' means, is new; no `v61..v75` file was touched.
+`weight_sum`, `withheld_reason` and every null the release's, the values the new
+rule's. Those files are inside their least-squares warm-up, where the
+ninety-third let nothing move, and now carry the level. `pred_*` parts from the
+release's by up to `0.40` of `1 + |v|` in the files of 1.4.0 to 2.0.0 and 2.2.0
+and `0.46` in 2.1.0's, held to half as much again. The five schema-76 core
+fixtures under the MAD and four schema-76 bank fixtures were regenerated, and
+`quantile_raw`, whose store keeps the features' means, is new; no `v61..v75`
+file was touched.

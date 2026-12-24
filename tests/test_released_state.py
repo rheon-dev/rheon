@@ -1067,6 +1067,17 @@ DECLARED.update(
         for name, (_, since) in QUANTILE_CONQUER.items()
     }
 )
+#: How far a `quantile` file's predictions may part from its release's, each
+#: over `1 + |v|`: the worst measured (0.403; 0.464 of 2.1.0's) with half as much
+#: again, by release.
+QUANTILE_PRED = {
+    "1.4.0": 0.61,
+    "1.5.0": 0.61,
+    "1.6.0": 0.61,
+    "2.0.0": 0.61,
+    "2.1.0": 0.7,
+    "2.2.0": 0.61,
+}
 #: The workload's `bandit` specs, which read each arm's sums over the learned
 #: rows' decayed mean weight since PLAN 802 (the next release's Changed; rule
 #: 5's ninety-seventh exception, the user's, 2026-12-22). A 2.2.0 file keeps no
@@ -2211,6 +2222,8 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
                         mine, want, OWN_SIZE_GATES
                     )
                 wrong[f"{name}.{table}"] = _own_size(mine, want, name, table == "rows")
+                if table == "rows" and name in QUANTILE_CONQUER:
+                    wrong[f"{name}.rows' pred"] = _quantile_pred(mine, want, version)
                 continue
             if replayed:
                 used["replayed"] += 1
@@ -2627,6 +2640,19 @@ def _own_size(got: pl.DataFrame, want: pl.DataFrame, name: str, rows: bool) -> l
             out.append(f"{c} at row {row}: {u[row]!r} against the release's {v[row]!r}")
     if rows and not moved:
         out.append("goes on as the release did: take it off OWN_SIZE or REPLAYED")
+    return out
+
+
+def _quantile_pred(got: pl.DataFrame, want: pl.DataFrame, version: str) -> list[str]:
+    """Where a `quantile` file's predictions are further from the release's
+    than `QUANTILE_PRED`."""
+    got, want = _plain(got), _plain(want)
+    out = []
+    for c in (c for c in want.columns if c.split(".", 1)[-1].startswith("pred_")):
+        a, b = got[c].to_numpy().astype(float), want[c].to_numpy().astype(float)
+        off = np.nan_to_num(np.abs(a - b) / (1.0 + np.abs(b)))
+        if off.max() > QUANTILE_PRED[version]:
+            out.append(f"{c} at row {off.argmax()}: {off.max():.3g} of 1 + |v| from the release's")
     return out
 
 

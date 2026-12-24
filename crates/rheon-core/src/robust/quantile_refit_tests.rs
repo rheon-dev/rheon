@@ -424,9 +424,9 @@ fn hard_refit_passes(tau: f64, trial: u64, n: Option<usize>, level: f64) -> u32 
 /// next draws the width from that fit's residuals; a wider band ties the two
 /// closer, so on a short stream with a shifted level a pass closes about 27%
 /// of the gap left (6 of the 4,000 take over 40 passes, on 54 to 136 rows). It
-/// closes steadily, to the same stop, and so loses no accuracy. The refit's
-/// own cap is 100 passes, so the most taken can never be past it: the mean and
-/// the 99th percentile hold what a slowing would move.
+/// closes steadily, to the same stop, and so loses no accuracy. The cap,
+/// [`crate::huber_refit::REFIT_PASSES`], is 200: the most is held under half of
+/// it, and the mean and the 99th percentile hold what a slowing would move.
 #[test]
 #[ignore = "extended: a statistical test, 4,000 simulated hard streams"]
 fn the_refit_converges_on_hard_short_streams() {
@@ -447,6 +447,7 @@ fn the_refit_converges_on_hard_short_streams() {
     );
     assert!(mean <= 9.0, "{mean}");
     assert!(at(0.99) <= 25, "{}", at(0.99));
+    assert!(passes[3_999] <= 90, "{}", passes[3_999]);
 }
 
 /// The same rows at a count and at levels the streams above do not reach,
@@ -936,45 +937,46 @@ fn zero_inflated_and_binary_targets_converge_without_cap_or_ols_reset() {
 
     // 2. Binary target at p = 7, tau = 0.99: true 0.99-quantile is near 1.0
     // (check loss ~0.005); an OLS fallback on zero MAD leaves check loss > 0.5.
-    let n_bin = 200usize;
-    let p_bin = 7usize;
-    let mut sb = 91u64;
-    let mut bx = Vec::with_capacity(n_bin);
-    let mut by = Vec::with_capacity(n_bin);
-    for _ in 0..n_bin {
-        let row: Vec<f64> = (0..p_bin).map(|_| lcg(&mut sb)).collect();
-        let prob = 1.0 / (1.0 + (-0.8 * row[0] + 0.5 * row[1]).exp());
-        let u = 0.5 * (lcg(&mut sb) + 1.0);
-        by.push(if u < prob { 1.0 } else { 0.0 });
-        bx.push(row);
+    // 100 rows are too few to draw a band at eight coefficients there, and the
+    // refit leaves the least-squares rows it finds; 200 are enough. Both are
+    // served at the level.
+    for n_bin in [100usize, 200] {
+        let p_bin = 7usize;
+        let mut sb = 91u64;
+        let mut bx = Vec::with_capacity(n_bin);
+        let mut by = Vec::with_capacity(n_bin);
+        for _ in 0..n_bin {
+            let row: Vec<f64> = (0..p_bin).map(|_| lcg(&mut sb)).collect();
+            let prob = 1.0 / (1.0 + (-0.8 * row[0] + 0.5 * row[1]).exp());
+            let u = 0.5 * (lcg(&mut sb) + 1.0);
+            by.push(if u < prob { 1.0 } else { 0.0 });
+            bx.push(row);
+        }
+        let mut c = base(0.99, Decay::Lam(1.0), n_bin as u32);
+        c.n_features = p_bin;
+        let mut m = Robust::new(c).unwrap();
+        for i in 0..n_bin {
+            m.step(&bx[i], &[Some(by[i])], 1.0, 1.0);
+        }
+        let st = m.refit_status()[0];
+        assert!(
+            st.done && !st.failed && !st.ran_to_cap(),
+            "binary tau=0.99 over {n_bin}: {st:?}"
+        );
+        assert_eq!(st.passes > 0, n_bin == 200, "{n_bin}: {st:?}");
+        assert_eq!(m.solve_failures, 0, "binary tau=0.99 over {n_bin}");
+        let mut b = vec![0.0; p_bin + 1];
+        assert!(m.served_row_into(0, &mut b));
+        let loss: f64 = (0..n_bin)
+            .map(|i| {
+                let slopes = bx[i].iter().zip(&b[1..]);
+                let r = by[i] - b[0] - slopes.map(|(xi, bi)| xi * bi).sum::<f64>();
+                if r >= 0.0 { 0.99 * r } else { -0.01 * r }
+            })
+            .sum::<f64>()
+            / n_bin as f64;
+        assert!(loss < 0.03, "binary tau=0.99 over {n_bin}: loss {loss}");
     }
-    let mut c = base(0.99, Decay::Lam(1.0), n_bin as u32);
-    c.n_features = p_bin;
-    let mut m = Robust::new(c).unwrap();
-    for i in 0..n_bin {
-        m.step(&bx[i], &[Some(by[i])], 1.0, 1.0);
-    }
-    let st = m.refit_status()[0];
-    assert!(
-        st.done && !st.failed && !st.ran_to_cap(),
-        "binary tau=0.99: {st:?}"
-    );
-    assert_eq!(m.solve_failures, 0, "binary tau=0.99");
-    let b = &m.coefficients().unwrap()[0];
-    let loss: f64 = (0..n_bin)
-        .map(|i| {
-            let pred = b[0]
-                + bx[i]
-                    .iter()
-                    .zip(&b[1..])
-                    .map(|(xi, bi)| xi * bi)
-                    .sum::<f64>();
-            let r = by[i] - pred;
-            if r >= 0.0 { 0.99 * r } else { -0.01 * r }
-        })
-        .sum::<f64>()
-        / n_bin as f64;
-    assert!(loss < 0.03, "binary tau=0.99 check loss too high: {loss}");
 }
 
 /// Tail quantiles under a short half-life have fewer than `k` effective rows
