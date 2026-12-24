@@ -52,6 +52,9 @@ fn a_gram_of_zero_has_no_effective_degree_of_freedom() {
     let r = mackay_fixed_point(&[0.0], &v, &[1.0], 4.0, 1.0, 4.0, 0.0, EvidenceCfg::ml2())
         .expect("a fit");
     assert_eq!((r.lambda, r.coef[0], r.gamma), (0.0, 0.0, 0.0));
+    // And the noise precision is `n / y'y`, no degree of freedom spent.
+    assert!(r.converged);
+    assert_close(r.alpha, 1.0, 1e-12, "alpha");
 }
 
 /// A variance of `y` past the doubles leaves the noise precision no start,
@@ -70,4 +73,45 @@ fn a_variance_past_the_doubles_gives_no_fit() {
         EvidenceCfg::ml2(),
     );
     assert!(r.is_none());
+}
+
+/// A direction with no cross-moment has a coefficient of 0, and the fixed
+/// point still stops by its rule.
+#[test]
+fn a_direction_with_no_cross_moment_converges() {
+    let v = faer::Mat::<f64>::identity(2, 2);
+    let r = mackay_fixed_point(
+        &[2.0, 1.0],
+        &v,
+        &[3.0, 0.0],
+        9.0,
+        1.0,
+        9.0,
+        0.0,
+        EvidenceCfg::ml2(),
+    )
+    .expect("a fit");
+    assert!(r.converged);
+    assert_eq!(r.coef[1], 0.0);
+    // `c = v'x'y / (e + lambda/alpha)`.
+    assert_close(r.coef[0], 3.0 / (2.0 + r.lambda / r.alpha), 1e-12, "coef");
+}
+
+/// The fixed point of `s y` is `s` times that of `y`, however small `s`: it
+/// stops on the coefficients' relative move.
+#[test]
+fn the_fixed_point_scales_with_y() {
+    let v = faer::Mat::<f64>::identity(3, 3);
+    let e = [40.0, 30.0, 20.0];
+    let fit = |s: f64| {
+        let vtx = [12.0 * s, 6.0 * s, 3.0 * s];
+        let yy = 8.0 * s * s;
+        mackay_fixed_point(&e, &v, &vtx, yy, yy / 50.0, 50.0, 0.0, EvidenceCfg::ml2())
+            .expect("a fit")
+    };
+    let (one, small) = (fit(1.0), fit(1e-7));
+    assert!(one.converged && small.converged);
+    for (a, b) in one.coef.iter().zip(&small.coef) {
+        assert_close(*b, a * 1e-7, 1e-7, "coefficient");
+    }
 }
