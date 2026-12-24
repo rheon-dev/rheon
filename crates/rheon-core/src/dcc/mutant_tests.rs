@@ -5,6 +5,9 @@
 use super::*;
 use crate::{GarchVol, OnlineModel, Reason, oracle};
 
+/// One damage to a saved state: its name, and the edit that makes it.
+type Damage<T> = (&'static str, fn(&mut T));
+
 fn lcg(s: &mut u64) -> f64 {
     *s = s
         .wrapping_mul(6364136223846793005)
@@ -221,7 +224,7 @@ fn a_stage_of_another_shape_is_refused() {
     let c = cfg(3, true, None);
     let good = Stage::new(&c);
     assert!(good.has_shape(&c));
-    let damage: Vec<(&str, fn(&mut Stage))> = vec![
+    let damage: Vec<Damage<Stage>> = vec![
         ("theta", |s| s.theta.push(0.0)),
         ("targets", |s| {
             s.qbar.pop();
@@ -613,7 +616,7 @@ fn a_damaged_margin_state_is_refused() {
     c.margins = Some(margins_cfg(2));
     let good = Dcc::new(c).unwrap();
     assert!(Dcc::restore(&good.state()).is_ok());
-    let damage: Vec<(&str, fn(&mut Dcc))> = vec![
+    let damage: Vec<Damage<Dcc>> = vec![
         ("null mean count", |m| m.null_e2.push(0.0)),
         ("null weight count", |m| {
             m.null_w.pop();

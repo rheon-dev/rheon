@@ -5,6 +5,9 @@
 use super::*;
 use crate::{DEFAULT_STATE_BYTES, HacKernel, LagKernel};
 
+/// One damage to a saved state: its name, and the edit that makes it.
+type Damage<T> = (&'static str, fn(&mut T));
+
 fn lcg(state: &mut u64) -> f64 {
     *state = state
         .wrapping_mul(6364136223846793005)
@@ -198,7 +201,7 @@ fn a_damaged_coverage_is_refused() {
     }
     assert!(good.has_shape(0.8, 3));
     assert!(!good.has_shape(0.5, 3) && !good.has_shape(0.8, 2));
-    let damage: Vec<(&str, fn(&mut Coverage))> = vec![
+    let damage: Vec<Damage<Coverage>> = vec![
         ("lag 0 not finite", |c| c.g = Some(f64::NAN)),
         ("lag 0 negative", |c| c.g = Some(-1.0)),
         ("a lag product", |c| c.p[0] = f64::NAN),
@@ -233,7 +236,7 @@ fn a_restored_clock_coverage_must_be_at_its_bandwidth() {
     assert!(!good.has_shape_clock(0.5, BW, BW_NS));
     assert!(!good.has_shape_clock(0.8, BW + 1.0, BW_NS));
     assert!(!good.has_shape_clock(0.8, BW, None));
-    let damage: Vec<(&str, fn(&mut Coverage))> = vec![
+    let damage: Vec<Damage<Coverage>> = vec![
         ("lags", |c| c.lags = 1),
         ("a lag product", |c| c.p = vec![0.0]),
         ("a ring value", |c| c.ring.push_back(0.0)),

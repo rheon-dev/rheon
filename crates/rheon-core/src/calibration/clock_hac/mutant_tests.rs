@@ -5,6 +5,9 @@
 use super::*;
 use crate::{Calibration, Coverage, HacKernel};
 
+/// One damage to a saved state: its name, and the edit that makes it.
+type Damage<T> = (&'static str, fn(&mut T));
+
 fn lcg(state: &mut u64) -> f64 {
     *state = state
         .wrapping_mul(6364136223846793005)
@@ -283,7 +286,7 @@ fn a_damaged_clock_ring_is_refused() {
         h.bandwidth = b;
         assert!(!h.has_shape(b, Some(7_000_000_000)), "bandwidth {b}");
     }
-    let damage: Vec<(&str, fn(&mut ClockHac))> = vec![
+    let damage: Vec<Damage<ClockHac>> = vec![
         ("cap below the fixed part", |h| {
             h.ring.clear();
             h.cap_bytes = 100;
@@ -338,7 +341,7 @@ fn a_damaged_coverage_clock_ring_is_refused() {
         h.bandwidth = b;
         assert!(!h.has_shape(b, Some(7_000_000_000)), "bandwidth {b}");
     }
-    let damage: Vec<(&str, fn(&mut ClockCoverageHac))> = vec![
+    let damage: Vec<Damage<ClockCoverageHac>> = vec![
         ("cap below the fixed part", |h| {
             h.ring.clear();
             h.cap_bytes = 100;
@@ -510,7 +513,7 @@ fn k(kernel: HacKernel, r: f64) -> f64 {
     match kernel {
         HacKernel::Bartlett => (1.0 - r).max(0.0),
         HacKernel::Truncated => f64::from(u8::from(r < 0.5)),
-        HacKernel::Trapezoid => (2.0 * (1.0 - r)).max(0.0).min(1.0),
+        HacKernel::Trapezoid => (2.0 * (1.0 - r)).clamp(0.0, 1.0),
     }
 }
 
