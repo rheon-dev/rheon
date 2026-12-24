@@ -958,6 +958,12 @@ fn a_pair_without_a_positive_finite_scale_has_no_ratio() {
         f(&mut mon);
         model.sequential_stat(&mon, &next).0
     };
+    // The collinear path keeps the history's scale, so a ratio of 0 has no
+    // reading there either.
+    let collinear: Vec<[f64; 2]> = (0..9).map(|i| [f64::from(i), f64::from(i)]).collect();
+    let (model_c, mut mon_c) = monitored(m, &collinear);
+    mon_c.ac_h[0] = 0.0;
+    assert!(model_c.sequential_stat(&mon_c, &[9.0, 9.0]).0.is_nan());
     for bad in [0.0, -1.0, f64::INFINITY, f64::NAN] {
         assert!(stat(&|m| m.var0_h[0] = bad).is_nan(), "var {bad}");
         assert!(stat(&|m| m.ac_h[0] = bad).is_nan(), "ratio {bad}");
@@ -1499,4 +1505,66 @@ fn a_value_drawn_over_very_different_windows_is_drawn_again() {
         let want = if redrawn { [10, 10] } else { drawn_at };
         assert_eq!(m.perm_counts, Some(want), "{drawn_at:?}");
     }
+}
+
+/// Under Holm the pairs are taken in order of their linear statistics, and
+/// the flag is dated from the largest value among them: here a moved pair
+/// (first) reads its smaller quadrant value, and the steady pair after it is
+/// the larger.
+#[test]
+fn holm_dates_the_flag_from_the_largest_value_not_the_first() {
+    let t = 400;
+    let mut z = normals(17);
+    let k = 0.45_f64;
+    let rows: Vec<Vec<f64>> = (0..t)
+        .map(|i| {
+            let (a, b, c) = (z(), z(), z());
+            let y = if i < t / 2 {
+                b
+            } else {
+                k * a + (1.0 - k * k).sqrt() * b
+            };
+            let w = if i < t / 3 {
+                c
+            } else {
+                1.8 * (0.95 * b + 0.31 * c)
+            };
+            vec![a, y, w]
+        })
+        .collect();
+    let gamma = (t as f64).ln().floor() as usize;
+    let mut m = CorrChange::new(CorrChangeCfg {
+        span_rows: t,
+        alpha_adjust: "holm".into(),
+        ..cfg(3, CorrChangeKind::Monitor)
+    })
+    .unwrap();
+    let out = last_step(&mut m, &rows);
+    let crit = out[1];
+    // Each pair's value and argmax: the linear CUSUM where its ratio held,
+    // else its quadrant CUSUM.
+    let mut pairs = Vec::new();
+    for (a, b) in [(0, 1), (0, 2), (1, 2)] {
+        let (stat, at, ratio) = pair_longhand(&rows, a, b, gamma);
+        if stat <= crit {
+            continue;
+        }
+        if ratio <= crit {
+            pairs.push((stat, stat, at, false));
+        } else {
+            let cols: Vec<Vec<f64>> = rows.iter().map(|r| vec![r[a], r[b]]).collect();
+            let (q, at) = quadrant_longhand(&cols, gamma);
+            if q > crit {
+                pairs.push((stat, q, at, true));
+            }
+        }
+    }
+    pairs.sort_by(|x, y| y.0.total_cmp(&x.0));
+    assert!(
+        pairs.len() == 2 && pairs[0].3 && !pairs[1].3 && pairs[1].1 > pairs[0].1,
+        "{pairs:?}"
+    );
+    assert!(pairs[0].2 != pairs[1].2, "{pairs:?}");
+    assert_eq!(out[2], 1.0);
+    assert_eq!(out[4], (t - pairs[1].2) as f64, "{out:?} {pairs:?}");
 }
