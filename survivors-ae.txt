@@ -357,23 +357,10 @@ crates/rheon-core/src/hmm/stabilized.rs:1098:21: replace match guard self.pooled
 crates/rheon-core/src/hmm/stabilized.rs:1098:21: replace match guard self.pooled with false in Stabilized::moved_tris
 crates/rheon-core/src/hmm/stabilized.rs:1122:9: replace Stabilized::moves -> &[f64] with Vec::leak(Vec::new())
 crates/rheon-core/src/hmm/stabilized.rs:1122:9: replace Stabilized::moves -> &[f64] with Vec::leak(vec![1.0])
-crates/rheon-core/src/hmm/switching.rs:215:28: delete ! in SwitchingCfg::validate
-crates/rheon-core/src/hmm/switching.rs:215:63: replace != with == in SwitchingCfg::validate
-crates/rheon-core/src/hmm/switching.rs:215:58: replace + with - in SwitchingCfg::validate
-crates/rheon-core/src/hmm/switching.rs:215:58: replace + with * in SwitchingCfg::validate
-crates/rheon-core/src/hmm/switching.rs:215:54: replace * with + in SwitchingCfg::validate
-crates/rheon-core/src/hmm/switching.rs:224:49: replace && with || in SwitchingCfg::validate
-crates/rheon-core/src/hmm/switching.rs:224:24: delete ! in SwitchingCfg::validate
-crates/rheon-core/src/hmm/switching.rs:224:72: replace != with == in SwitchingCfg::validate
-crates/rheon-core/src/hmm/switching.rs:234:20: delete ! in SwitchingCfg::validate
 crates/rheon-core/src/hmm/switching.rs:269:9: replace <impl Clone for SwWork>::clone -> Self with Default::default()
-crates/rheon-core/src/hmm/switching.rs:275:9: replace <impl PartialEq for SwWork>::eq -> bool with false
 crates/rheon-core/src/hmm/switching.rs:281:9: replace <impl std::fmt::Debug for SwWork>::fmt -> std::fmt::Result with Ok(Default::default())
 crates/rheon-core/src/hmm/switching.rs:364:9: replace Switching::is_valid -> bool with true
-crates/rheon-core/src/hmm/switching.rs:364:9: replace Switching::is_valid -> bool with false
 crates/rheon-core/src/hmm/switching.rs:365:43: replace && with || in Switching::is_valid
-crates/rheon-core/src/hmm/switching.rs:365:49: replace > with == in Switching::is_valid
-crates/rheon-core/src/hmm/switching.rs:365:49: replace > with < in Switching::is_valid
 crates/rheon-core/src/hmm/switching.rs:365:49: replace > with >= in Switching::is_valid
 crates/rheon-core/src/hmm/switching.rs:379:13: replace && with || in Switching::is_valid
 crates/rheon-core/src/hmm/switching.rs:378:13: replace && with || in Switching::is_valid
@@ -388,61 +375,6 @@ crates/rheon-core/src/hmm/switching.rs:370:13: replace && with || in Switching::
 crates/rheon-core/src/hmm/switching.rs:369:13: replace && with || in Switching::is_valid
 crates/rheon-core/src/hmm/switching.rs:368:13: replace && with || in Switching::is_valid
 crates/rheon-core/src/hmm/switching.rs:367:13: replace && with || in Switching::is_valid
-crates/rheon-core/src/hmm/switching.rs:366:25: replace == with != in Switching::is_valid
-crates/rheon-core/src/hmm/switching.rs:366:30: replace * with + in Switching::is_valid
-crates/rheon-core/src/hmm/switching.rs:366:30: replace * with / in Switching::is_valid
-crates/rheon-core/src/hmm/switching.rs:367:34: replace == with != in Switching::is_valid
-crates/rheon-core/src/hmm/switching.rs:367:39: replace * with + in Switching::is_valid
-crates/rheon-core/src/hmm/switching.rs:367:39: replace * with / in Switching::is_valid
-crates/rheon-core/src/hmm/switching.rs:368:31: replace == with != in Switching::is_valid
-crates/rheon-core/src/hmm/switching.rs:369:31: replace == with != in Switching::is_valid
-crates/rheon-core/src/hmm/switching.rs:370:33: replace == with != in Switching::is_valid
-crates/rheon-core/src/hmm/switching.rs:370:53: replace * with + in Switching::is_valid
-crates/rheon-core/src/hmm/switching.rs:370:53: replace * with / in Switching::is_valid
-crates/rheon-core/src/hmm/switching.rs:370:49: replace * with + in Switching::is_valid
-crates/rheon-core/src/hmm/switching.rs:370:49: replace * with / in Switching::is_valid
-crates/rheon-core/src/hmm/switching.rs:371:33: replace == with != in Switching::is_valid
-crates/rheon-core/src/hmm/switching.rs:371:50: replace * with + in Switching::is_valid
-crates/rheon-core/src/hmm/switching.rs:371:50: replace * with / in Switching::is_valid
-crates/rheon-core/src/hmm/switching.rs:371:46: replace * with + in Switching::is_valid
-crates/rheon-core/src/hmm/switching.rs:371:46: replace * with / in Switching::is_valid
-crates/rheon-core/src/hmm/switching.rs:372:32: replace <= with > in Switching::is_valid
-crates/rheon-core/src/hmm/switching.rs:378:45: replace >= with < in Switching::is_valid
-crates/rheon-core/src/hmm/switching.rs:384:9: replace Switching::regressors -> bool with true
-crates/rheon-core/src/hmm/switching.rs:384:9: replace Switching::regressors -> bool with false
-crates/rheon-core/src/hmm/switching.rs:389:40: replace || with && in Switching::regressors
-crates/rheon-core/src/hmm/switching.rs:389:28: replace < with == in Switching::regressors
-crates/rheon-core/src/hmm/switching.rs:389:28: replace < with > in Switching::regressors
-crates/rheon-core/src/hmm/switching.rs:389:28: replace < with <= in Switching::regressors
-crates/rheon-core/src/hmm/switching.rs:403:20: replace * with / in add_stat
-crates/rheon-core/src/hmm/switching.rs:405:21: replace += with -= in add_stat
-crates/rheon-core/src/hmm/switching.rs:405:27: replace * with + in add_stat
-crates/rheon-core/src/hmm/switching.rs:405:27: replace * with / in add_stat
-crates/rheon-core/src/hmm/switching.rs:406:16: replace += with -= in add_stat
-crates/rheon-core/src/hmm/switching.rs:406:16: replace += with *= in add_stat
-crates/rheon-core/src/hmm/switching.rs:410:17: replace += with -= in add_stat
-crates/rheon-core/src/hmm/switching.rs:410:17: replace += with *= in add_stat
-crates/rheon-core/src/hmm/switching.rs:410:27: replace * with / in add_stat
-crates/rheon-core/src/hmm/switching.rs:410:22: replace * with + in add_stat
-crates/rheon-core/src/hmm/switching.rs:410:22: replace * with / in add_stat
-crates/rheon-core/src/hmm/switching.rs:411:12: replace += with -= in add_stat
-crates/rheon-core/src/hmm/switching.rs:411:12: replace += with *= in add_stat
-crates/rheon-core/src/hmm/switching.rs:413:13: replace += with -= in add_stat
-crates/rheon-core/src/hmm/switching.rs:413:13: replace += with *= in add_stat
-crates/rheon-core/src/hmm/switching.rs:413:23: replace * with + in add_stat
-crates/rheon-core/src/hmm/switching.rs:413:23: replace * with / in add_stat
-crates/rheon-core/src/hmm/switching.rs:413:18: replace * with + in add_stat
-crates/rheon-core/src/hmm/switching.rs:413:18: replace * with / in add_stat
-crates/rheon-core/src/hmm/switching.rs:414:17: replace += with -= in add_stat
-crates/rheon-core/src/hmm/switching.rs:414:17: replace += with *= in add_stat
-crates/rheon-core/src/hmm/switching.rs:414:12: replace + with - in add_stat
-crates/rheon-core/src/hmm/switching.rs:414:12: replace + with * in add_stat
-crates/rheon-core/src/hmm/switching.rs:420:5: replace packed -> f64 with 0.0
-crates/rheon-core/src/hmm/switching.rs:420:5: replace packed -> f64 with 1.0
-crates/rheon-core/src/hmm/switching.rs:420:5: replace packed -> f64 with -1.0
-crates/rheon-core/src/hmm/switching.rs:420:23: replace >= with < in packed
-crates/rheon-core/src/hmm/switching.rs:421:23: replace + with - in packed
-crates/rheon-core/src/hmm/switching.rs:421:23: replace + with * in packed
 crates/rheon-core/src/hmm/switching.rs:421:19: replace / with % in packed
 crates/rheon-core/src/hmm/switching.rs:421:19: replace / with * in packed
 crates/rheon-core/src/hmm/switching.rs:421:9: replace * with + in packed

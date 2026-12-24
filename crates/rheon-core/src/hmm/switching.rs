@@ -1563,3 +1563,7 @@ impl Hmm {
 
 #[cfg(test)]
 pub(super) mod tests;
+
+#[cfg(test)]
+#[path = "switching/ae_tests.rs"]
+mod ae_tests;
