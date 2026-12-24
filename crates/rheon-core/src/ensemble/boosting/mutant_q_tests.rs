@@ -371,6 +371,26 @@ fn the_chain_boosts_by_the_oza_russell_recursion() {
     }
 }
 
+/// A member whose two weights sum past the range leaves the row's `lambda`
+/// as it was for the next member.
+#[test]
+fn weights_past_the_range_leave_lambda_as_it_was() {
+    let stream = DrawStream::new(11, 3, 2);
+    for y in [0.0, 1.0] {
+        // Member 0 answers class 0: right on the first row, wrong on the other.
+        let mut m = boost(cfg(), says(0));
+        m.correct_weight[0] = f64::MAX;
+        m.wrong_weight[0] = f64::MAX;
+        m.step(&[0.5, 0.5], &[Some(y)], 1.0, 1.0);
+        let mut reader = stream.reader(LANE_ENSEMBLE_DRAW, 0, 0);
+        for i in 0..2 {
+            let k = reader.next_poisson(1.0);
+            let got = m.members()[i].calls.first().map(|c| c.k);
+            assert_eq!(got, (k > 0).then_some(k), "class {y} member {i}");
+        }
+    }
+}
+
 /// The wrapper's sums and every member's weights age by the decay before the
 /// row adds to them, `W <- f W + w`.
 #[test]
