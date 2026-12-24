@@ -271,7 +271,9 @@ def dynamic_factor(
     loadings to near ``0``, and EM stays there. So a step's decay ``d`` stops
     where Kish's count of the rows held, the new one of weight ``w`` among
     them, would fall under ``K``, the count a start is first tried on (or
-    under the count held before the step, if that is less):
+    under the count held before the step, if that is less). It stops only once
+    the model has started with estimated parameters, never while the start
+    buffers rows or at given ``params``:
 
     .. code-block:: text
 

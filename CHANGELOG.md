@@ -884,8 +884,9 @@ functions or window operators, outside the `Moves:` grammar.
   `half_life`: without one, a change halfway cost 1.43 to 2.17 times the
   filter's error at 0.98, and 1.005 to 1.023 with `half_life=500`. A step's
   decay stops where Kish's count of the statistics' rows, the new one among
-  them, would fall under the count a start is first tried on, and
-  `weight_sum` with it: taken whole over a long gap it left the loadings at
+  them, would fall under the count a start is first tried on, or the count
+  already held if that is smaller, and `weight_sum` with it, once the model
+  has started with estimated parameters (not at given `params`): taken whole over a long gap it left the loadings at
   zero, EM's fixed point. The median squared error after a gap of 10 to 900
   half-lives is 1.10, 1.02 and 1.015 times the true filter's over the next
   49, 250 and 700 rows, where a gap of 60 cost 3.6 and 2.3 and one of 200

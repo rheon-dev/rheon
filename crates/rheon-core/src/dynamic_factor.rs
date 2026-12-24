@@ -71,8 +71,9 @@
 //! - A row of weight 0 stepped here moves the clock and nothing else: its
 //!   decay is taken with the next learned row's, as one step.
 //! - A long step stops short of its decay where the statistics would keep
-//!   fewer rows than a start is first tried on ([`em`], *A long step*), and
-//!   the weights with it.
+//!   fewer rows than a start is first tried on, or than they already do
+//!   ([`em`], *A long step*), and the weights with it; never while the start
+//!   buffers, nor at given parameters.
 //! - A break ([`OnlineModel::clear_lags`]: a session change, a gap past
 //!   `gap_cap`) returns the filter to its stationary start and empties the
 //!   smoother's ring; the parameters and statistics are kept. The start's
