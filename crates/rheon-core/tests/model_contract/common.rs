@@ -322,13 +322,18 @@ const COUNTS_UNUSABLE: &[&str] = &["audit"];
 const SPARSE_OUTPUT: &[&str] = &["corrchange", "garch", "dist_fit"];
 
 /// The weight `before` that a gap of ten half-lives leaves of it: `2^-10`,
-/// and on `dynamic_factor` the `x` at which Kish's count of the rows held and
-/// the new one is 3, one more than a series' line on the probes' one factor
-/// (`dynamic_factor/em.rs`, *A long step*): `(x + 1)² = 3 (x² / n + 1)`, `n`
-/// the count of the probes' rows of weight 1 on an even clock.
+/// and more on the two models whose long step stops short of its decay (their
+/// module docs, *A long step*). On `rls` no less than a quarter row a
+/// coefficient, 0.75 at the probes' two features and intercept. On
+/// `dynamic_factor` the `x` at which Kish's count of the rows held and the
+/// new one is 3, one more than a series' line on the probes' one factor:
+/// `(x + 1)² = 3 (x² / n + 1)`, `n` the count of the probes' rows of weight 1
+/// on an even clock.
 fn over_the_gap(kind: &str, before: f64) -> f64 {
     let left = before * 0.5f64.powi(10);
-    if kind == "dynamic_factor" {
+    if kind == "rls" {
+        left.max(0.25 * (K + 1) as f64)
+    } else if kind == "dynamic_factor" {
         let lam = 0.5f64.powf(1.0 / HALFLIFE);
         let n = before * (1.0 + lam) / (2.0 - (1.0 - lam) * before);
         left.max(2.0 / (1.0 + (1.0 + 2.0 * (1.0 - 3.0 / n)).sqrt()))

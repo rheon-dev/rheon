@@ -1101,12 +1101,6 @@ fn process<'s>(
                 // Configuration, not state: set on every segment, a fresh
                 // stream's too. The same bits at any count.
                 stream.set_gram_threads(gram_threads);
-                // A spec with no groups has one stream for its life: no
-                // other group's admission can see its reservation taken back
-                // when a target starts again, so its model re-arms its refit
-                // as if the reservation were kept, and the chunk takes the
-                // reservation back below.
-                stream.set_refit_returned(derived[si].returns_reservations && spec.group.is_some());
                 let (n_models, n_slots) = (stream.n_models(), stream.n_slots());
                 let run_rows = ChunkOut::run_rows(spec, n_models, n_slots);
                 let mut off = start;
@@ -1234,28 +1228,6 @@ fn process<'s>(
                 {
                     stream.persisted.last_session = session_of(idx[k]);
                 }
-            }
-            // A spec with no groups whose model started a target again
-            // with its refit armed (`set_refit_returned` above) holds its
-            // reservation again: taken back here, as a negative return, so
-            // the figure is the refits still waiting at every chunk's end,
-            // what `refit_release::waiting` reads off a loaded file
-            // (PLAN 874). The rows' order needs no watch: no other group's
-            // admission reads it.
-            if watch.track && spec.group.is_none() && !waiting && refit_release::held(stream) > 0.0
-            {
-                let back = refit_release::held(stream);
-                released = Some(match released {
-                    Some(r) => Released {
-                        bytes: r.bytes - back,
-                        ..r
-                    },
-                    None => Released {
-                        si,
-                        row: usize::MAX,
-                        bytes: -back,
-                    },
-                });
             }
             // The readiness shares of the chunk's last solves, once the
             // stream's runs are done (task 265): taken after each run, they
@@ -4188,6 +4160,9 @@ mod threads_tests;
 
 #[cfg(test)]
 mod notices_tests;
+
+#[cfg(test)]
+mod prior_tests;
 
 #[cfg(test)]
 mod new_bank_tests;
