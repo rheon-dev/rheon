@@ -1,0 +1,4 @@
+crates/rheon-core/src/kalman/discount.rs:104:58: replace != with == in ensure_stack
+crates/rheon-core/src/kalman/discount.rs:114:5: replace frob_norm -> f64 with 0.0
+crates/rheon-core/src/kalman/discount.rs:114:5: replace frob_norm -> f64 with 1.0
+crates/rheon-core/src/kalman/discount.rs:114:5: replace frob_norm -> f64 with -1.0

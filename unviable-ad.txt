@@ -1,0 +1,1 @@
+crates/rheon-core/src/kalman/discount.rs:104:5: replace ensure_stack -> &mut MemStack with Box::leak(Box::new(Default::default()))
