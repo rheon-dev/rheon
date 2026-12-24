@@ -425,6 +425,10 @@ fn shapes() -> Vec<Shape> {
                     pinned_sets.push(vec![slopes[slopes.len() - 1]]);
                     pinned_sets.push(vec![slopes[0]]);
                 }
+                if slopes.len() >= 3 {
+                    // Two pinned slots: their block's off-diagonal too.
+                    pinned_sets.push(vec![slopes[0], slopes[slopes.len() - 1]]);
+                }
                 for pinned in pinned_sets {
                     let mut empties = vec![vec![]];
                     if slopes.len() >= 3 {
