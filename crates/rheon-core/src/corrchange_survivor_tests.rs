@@ -500,3 +500,106 @@ fn the_held_bytes_count_rows_keys_and_the_fixed_part() {
         }
     }
 }
+
+#[test]
+fn a_flag_is_withheld_only_where_the_statistic_and_critical_value_are_numbers() {
+    let n = f64::NAN;
+    assert!(CorrChange::flag_withheld(&[1.0, 2.0, n]));
+    assert!(CorrChange::flag_withheld(&[1.0, 2.0, n, 0.0, n]));
+    for other in [
+        &[n, 2.0, n][..],
+        &[1.0, n, n],
+        &[1.0, 2.0, 0.0],
+        &[1.0, 2.0, 1.0],
+        &[f64::INFINITY, 2.0, n],
+        &[1.0, 2.0],
+        &[],
+    ] {
+        assert!(!CorrChange::flag_withheld(other), "{other:?}");
+    }
+}
+
+#[test]
+fn a_cusum_without_a_positive_deviation_has_no_statistic() {
+    let s = [1.0, -3.0, 2.0];
+    for sd in [0.0, -1.0, f64::NAN] {
+        let (stat, at) = CorrChange::cusum(&s, sd);
+        assert!(stat.is_nan() && at == 0, "{sd}: {stat} {at}");
+    }
+    // The largest |partial sum| is 2, at the second row, over √3 · 4.
+    let (stat, at) = CorrChange::cusum(&s, 4.0);
+    assert!(close(stat, 2.0 / (3f64.sqrt() * 4.0)), "{stat}");
+    assert_eq!(at, 2);
+}
+
+/// The quadrant CUSUM by its definition: the signs of each column about its
+/// median (the middle value of an odd span, the middle two's mean of an even
+/// one), their product, centred, summed against its Bartlett deviation.
+fn quadrant_longhand(rows: &[Vec<f64>], gamma: usize) -> (f64, usize) {
+    let t = rows.len();
+    let signs = |c: usize| {
+        let mut v: Vec<f64> = rows.iter().map(|r| r[c]).collect();
+        v.sort_by(f64::total_cmp);
+        let med = if t % 2 == 1 {
+            v[(t - 1) / 2]
+        } else {
+            (v[t / 2 - 1] + v[t / 2]) / 2.0
+        };
+        rows.iter()
+            .map(|r| {
+                if r[c] == med {
+                    0.0
+                } else {
+                    (r[c] - med).signum()
+                }
+            })
+            .collect::<Vec<f64>>()
+    };
+    let (x, y) = (signs(0), signs(1));
+    let s: Vec<f64> = x.iter().zip(&y).map(|(a, b)| a * b).collect();
+    let mean = s.iter().sum::<f64>() / t as f64;
+    let s: Vec<f64> = s.iter().map(|v| v - mean).collect();
+    let mut run = 0.0;
+    let (mut best, mut at) = (0.0, 0);
+    for (i, v) in s.iter().enumerate() {
+        run += v;
+        if run.abs() > best {
+            (best, at) = (run.abs(), i + 1);
+        }
+    }
+    (best / ((t as f64).sqrt() * lrv(&s, gamma).sqrt()), at)
+}
+
+#[test]
+fn the_quadrant_cusum_is_its_definition_for_odd_and_even_spans() {
+    for t in [40usize, 41, 80, 81] {
+        let rows = history(t, 2, 23);
+        let model = CorrChange::new(cfg(2, CorrChangeKind::Monitor)).unwrap();
+        let gamma = (t as f64).ln().floor() as usize;
+        let want = quadrant_longhand(&rows, gamma);
+        let got = model.quadrant_pair(&rows, 0, 1);
+        assert!(close(got.0, want.0), "T={t}: {got:?} vs {want:?}");
+        assert_eq!(got.1, want.1, "T={t}");
+    }
+}
+
+/// A bandwidth of the span's rows has a long-run variance to read, one past
+/// them none: for the quadrant CUSUM and `scalar`'s mean alike.
+#[test]
+fn a_bandwidth_past_the_spans_rows_has_no_statistic() {
+    let t = 30;
+    let at = |bandwidth: usize| {
+        CorrChange::new(CorrChangeCfg {
+            bandwidth: Some(bandwidth),
+            ..cfg(2, CorrChangeKind::Monitor)
+        })
+        .unwrap()
+    };
+    let rows = history(t, 2, 29);
+    assert!(at(t).quadrant_pair(&rows, 0, 1).0.is_finite());
+    assert!(at(t + 1).quadrant_pair(&rows, 0, 1).0.is_nan());
+    assert!(at(t).quadrant_pair::<Vec<f64>>(&[], 0, 1).0.is_nan());
+    let us: Vec<Vec<f64>> = scalar_history(t, 31).into_iter().map(|u| vec![u]).collect();
+    assert!(at(t).scalar_stat_at(&us).0.is_finite());
+    assert!(at(t + 1).scalar_stat_at(&us).0.is_nan());
+}
