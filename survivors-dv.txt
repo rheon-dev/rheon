@@ -1,6 +1,0 @@
-crates/rheon-core/src/robust/quantile_level.rs:432:40: replace > with >= in apart
-crates/rheon-core/src/robust/quantile_level.rs:432:36: replace - with + in apart
-crates/rheon-core/src/robust/quantile_level.rs:443:11: replace > with >= in apart
-crates/rheon-core/src/robust/quantile_level.rs:464:21: replace - with + in radius
-crates/rheon-core/src/robust/quantile_level.rs:681:53: replace < with <= in LevelStore::score
-crates/rheon-core/src/robust/quantile_level.rs:715:17: replace < with <= in LevelStore::level
