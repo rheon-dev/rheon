@@ -428,3 +428,19 @@ function = "RegTree::has_shape"
 mutation = "replace || with &&"
 line_has = "if n_leaves == 0 || n_branches + 1 + n_alts != n_leaves {"
 why = "A tree that fails this count fails the walk below too. The walk asks every branch and leaf to be reached once, from the root or from an alternate that hangs outside any other, with one watch a node; full binary subtrees reached so hold `branches + 1 + alternates` leaves. With no leaf both operands are true, so the line itself still refuses."
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor.rs"
+function = "kish_t2"
+mutation = "replace > with >="
+line_has = "if !(l.n > 0.0 && r.n > 0.0 && lw2 > 0.0 && rw2 > 0.0) {"
+columns = [14]
+why = """a side of `n = 0` with squared weights above 0 has a Kish count `n (n / w2)` of 0, which `nl > 0.0` below refuses with the same `None`; one without them is refused here"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor.rs"
+function = "kish_t2"
+mutation = "replace > with >="
+line_has = "if !(l.n > 0.0 && r.n > 0.0 && lw2 > 0.0 && rw2 > 0.0) {"
+columns = [27]
+why = """a side of `n = 0` with squared weights above 0 has a Kish count `n (n / w2)` of 0, which `nr > 0.0` below refuses with the same `None`; one without them is refused here"""

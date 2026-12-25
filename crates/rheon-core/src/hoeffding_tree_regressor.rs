@@ -2190,3 +2190,11 @@ mod drift_tests;
 #[cfg(test)]
 #[path = "hoeffding_tree_regressor/cap_rule_tests.rs"]
 mod cap_rule_tests;
+
+#[cfg(test)]
+#[path = "hoeffding_tree_regressor/split_statistic_tests.rs"]
+mod split_statistic_tests;
+
+#[cfg(test)]
+#[path = "hoeffding_tree_regressor/config_tests.rs"]
+mod config_tests;
