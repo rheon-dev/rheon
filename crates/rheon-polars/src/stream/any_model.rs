@@ -1300,10 +1300,14 @@ impl AnyModel {
             AnyModel::Glm(m) => m.coefficient_row_into(j, dst),
             AnyModel::Expectile(m) => m.coefficient_row_into(j, dst),
             AnyModel::Tobit(m) => m.coefficient_row_into(j, dst),
-            _ => copy(
-                self.coefficients().as_ref().and_then(|rows| rows.get(j)),
-                dst,
-            ),
+            _ => {
+                #[cfg(test)]
+                ROWS_THROUGH_COEFFICIENTS.with(|n| n.set(n.get() + 1));
+                copy(
+                    self.coefficients().as_ref().and_then(|rows| rows.get(j)),
+                    dst,
+                )
+            }
         }
     }
 
@@ -1517,6 +1521,13 @@ mod counted_tests {
 
 #[cfg(test)]
 mod wrapper_tests;
+
+#[cfg(test)]
+thread_local! {
+    /// The coefficient rows this thread read through [`AnyModel::coefficients`],
+    /// a copy of every row, for [`AnyModel::coefficient_row_into`].
+    static ROWS_THROUGH_COEFFICIENTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 #[cfg(test)]
 #[path = "any_model_row_tests.rs"]

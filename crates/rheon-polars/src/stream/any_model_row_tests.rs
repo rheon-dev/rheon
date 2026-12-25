@@ -4,6 +4,11 @@
 use super::*;
 use rheon_core::{OnlineModel, WindowGrowth};
 
+/// The rows read through a copy of every coefficient, on this thread.
+fn copied() -> usize {
+    ROWS_THROUGH_COEFFICIENTS.with(std::cell::Cell::get)
+}
+
 fn built(model: &str, targets: &str, features: &str) -> AnyModel {
     let spec: Spec = serde_json::from_str(&format!(
         r#"{{"name": "m", "targets": [{targets}], "features": [{features}],
@@ -46,7 +51,10 @@ fn a_robust_row_is_the_coefficients_the_next_row_is_served_with() {
             }
             let own = r.coefficients().expect("a fit")[0].clone();
             let mut served = [f64::NAN; 3];
+            // Read in place, as a `prior_from` parent's is twice a row.
+            let before = copied();
             assert!(m.coefficient_row_into(0, &mut served), "{model} row {i}");
+            assert_eq!(copied(), before, "{model} row {i}: copied");
             let from_row = served[0] + served[1] * next[0] + served[2] * next[1];
             assert!(
                 (from_row - pred).abs() < 1e-9,
@@ -120,4 +128,28 @@ fn a_snapshot_can_outgrow_up_to_what_a_parted_gram_takes() {
     assert_eq!(m.window_could_outgrow(10, neither), None);
     let plain = built(r#"{"type": "ewridge"}"#, r#""y0", "y1""#, r#""a""#);
     assert_eq!(plain.window_could_outgrow(1000, both), None);
+}
+
+/// A kind that keeps no row to read in place gives its row from a copy of its
+/// coefficients, which is what the count counts.
+#[test]
+fn a_kind_without_a_row_of_its_own_reads_a_copy() {
+    let mut m = built(r#"{"type": "holt"}"#, r#""y""#, "");
+    let AnyModel::Holt(h) = &mut m else {
+        panic!("a holt");
+    };
+    for i in 0..5 {
+        h.step(
+            &[],
+            &[Some(f64::from(i))],
+            if i == 0 { 0.0 } else { 1.0 },
+            1.0,
+        );
+    }
+    let width = m.coefficients().expect("a fit")[0].len();
+    let mut row = vec![f64::NAN; width];
+    let before = copied();
+    assert!(m.coefficient_row_into(0, &mut row));
+    assert_eq!(copied(), before + 1);
+    assert_eq!(row, m.coefficients().expect("a fit")[0]);
 }

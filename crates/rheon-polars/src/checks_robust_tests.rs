@@ -133,20 +133,29 @@ fn each_quantile_target_reads_its_own_smoothing() {
 }
 
 /// A `huber` fit's cut is no band smoothing: its CUSUM reads the same with
-/// the robust errors beside it as without them.
+/// the robust errors beside it as without them, down to an infinite cut,
+/// which no share of a null could be made of.
 #[test]
 fn a_huber_cut_does_not_enter_the_cusum_null() {
     let df = frame(600);
-    let model = r#"{"type": "huber"}"#;
     let with = r#", "emit_breaks": true, "emit_robust_se": true"#;
-    let plain = run(
-        spec(model, r#""y0""#, r#", "emit_breaks": true"#),
-        &df,
-        "cusum_y0",
-    );
-    let both = run(spec(model, r#""y0""#, with), &df, "cusum_y0");
-    assert!(plain.iter().flatten().count() > 100, "{:?}", &plain[590..]);
-    assert_eq!(plain, both);
+    for model in [
+        r#"{"type": "huber"}"#,
+        r#"{"type": "huber", "huber_delta": "inf"}"#,
+    ] {
+        let plain = run(
+            spec(model, r#""y0""#, r#", "emit_breaks": true"#),
+            &df,
+            "cusum_y0",
+        );
+        let both = run(spec(model, r#""y0""#, with), &df, "cusum_y0");
+        assert!(
+            plain.iter().flatten().count() > 100,
+            "{model}: {:?}",
+            &plain[590..]
+        );
+        assert_eq!(plain, both, "{model}");
+    }
 }
 
 /// A `huber` fit's robust errors read each row's residual clipped at the
@@ -191,4 +200,64 @@ fn one_wild_row_barely_moves_a_huber_fits_robust_errors() {
             largest(row)
         );
     }
+}
+
+/// A `quantile` fit's CUSUM reads its null's share with what the band's
+/// smoothing leaves unabsorbed, `left`: `r = share + left·(1 − share)`. The
+/// statistic is `Z1 / sqrt(r·S2)`, so `1/cusum²` is linear in `left`, and a
+/// larger `left` reads a smaller one.
+#[test]
+fn what_the_band_leaves_widens_a_quantile_cusums_null() {
+    let sp = spec(
+        r#"{"type": "quantile", "quantile": 0.8}"#,
+        r#""y""#,
+        r#", "emit_breaks": true"#,
+    );
+    let cfg = CheckCfg::of(&sp, Decay::Halflife(20.0));
+    let mut checks = Checks::new(&sp, 1);
+    let view = |y: f64, left: &[f64], f: &mut dyn FnMut(&RowView<'_>)| {
+        f(&RowView {
+            preds: &[0.0],
+            resid: &[y],
+            of_robust: Some(left),
+            inflation: None,
+            gram_h: None,
+            gram_g_inv_x: None,
+            gram_diag: None,
+            w: 1.0,
+            age: 0.0,
+            score_d: 1.0,
+            ys: &[Some(y)],
+            xs: &[0.5],
+            nc: 1,
+        });
+    };
+    // The slot's record: a row's recursive residual and, before it is
+    // learned, its studentized form on the sums in hand.
+    let record = |checks: &Checks, e: f64| [e, checks.breaks[0].studentized(e).unwrap_or(f64::NAN)];
+    for i in 0..100 {
+        // One row in three under the prediction, where 0.8 expects four in
+        // five: the indicators' sum is far from 0.
+        let y = if i % 3 == 0 { -1.0 } else { 1.0 };
+        let rec = record(&checks, y);
+        view(y, &[0.0], &mut |row| {
+            checks.learn(&cfg, 1.0, (None, None), row, &rec, true);
+        });
+    }
+    let rec = record(&checks, 1.0);
+    let cusum = |left: f64| {
+        let mut out = [f64::NAN; 8];
+        view(1.0, &[left], &mut |row| {
+            checks.read(&cfg, row, &rec, 1, 1, 0, &mut out);
+        });
+        out[1]
+    };
+    let (none, half, whole) = (cusum(0.0), cusum(0.5), cusum(1.0));
+    assert!(whole.abs() < none.abs(), "{whole} {none}");
+    let inverse = |c: f64| 1.0 / (c * c);
+    let mean = (inverse(none) + inverse(whole)) / 2.0;
+    assert!(
+        (inverse(half) - mean).abs() < 1e-12 * mean,
+        "{none} {half} {whole}"
+    );
 }
