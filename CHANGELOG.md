@@ -1584,6 +1584,8 @@ functions or window operators, outside the `Moves:` grammar.
     leave open: one now splits two equal columns equally, 69 and 69 where it
     read 28 and 110. A state saved by 2.2.0 or earlier goes on from the fit it
     holds, and nothing saved changes.
+  - A solve with a sum and collinear columns takes 2 to 7% longer (4 and 8
+    features, unridged); any other takes what it did.
 
   Moves: `ewridge.coef` and `ewridge.pred` with `ridge=0`, `coef_sum` and
   collinear columns, on 8 of 4.9 million fits, because the sum is taken out

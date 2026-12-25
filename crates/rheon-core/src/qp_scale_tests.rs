@@ -249,6 +249,11 @@ fn the_reflection_moves_only_where_it_must() {
     // within its tolerance.
     assert_eq!(order([0.0, 2.0, 3.0], [1e-9, 1.0, 1e9]), [2, 1, 0]);
     assert_eq!(order([0.0, 2.0, 3.0], [1e-3, 1.0, 1.0]), [0, 1, 2]);
+    // One out of the sum that is not the first loses nothing about it.
+    assert_eq!(order([2.0, 0.0, 3.0], [1.0, 1e-9, 1e9]), [0, 1, 2]);
+    // One with no gradient of its own has its share of the multiplier's
+    // tolerance, which covers its rounding.
+    assert_eq!(order([0.5, 1.0, 1.0], [0.0, 1.0, 1.0]), [0, 1, 2]);
     // In the sum by `1e-9` of the largest, whose own tolerance is as much less.
     assert_eq!(order([1e-9, 2.0, 1.0], [1e-9, 1e3, 1.0]), [1, 0, 2]);
 }

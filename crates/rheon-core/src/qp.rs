@@ -98,15 +98,17 @@
 //!   one does before it starts, the point stays where it is along `v` and
 //!   the other directions are solved.
 //!
-//! Two roundings are taken off the slope first, for they are not its own: a
-//! computed eigenvector is off by `ε λ_max / λ_k` toward each other one, and
-//! carries that much of the slope along it; and the reflection that takes
-//! the sum out takes from each entry of `g` its share of the others, and
-//! leaves it the rounding of that share, which is none for a coordinate out
-//! of the sum. The share is the coordinate's own `a_i` of the multiplier's
-//! only where the reflection is about the largest `|a_i|`. About a small one
-//! it is a difference of far larger numbers, so where its rounding passes a
-//! coordinate's tolerance the largest is taken.
+//! A rounding is taken off the slope first, for it is not its own: a computed
+//! eigenvector is off by `ε λ_max / λ_k` toward each other one, and carries
+//! that much of the slope along it.
+//!
+//! The reflection that takes the sum out takes from each entry of `g` its
+//! share of the multiplier, `μ a_i`. About the coordinate of the largest
+//! `|a_i|` that share is rounded to its own size, and is nothing for a
+//! coordinate out of the sum. About one of a small `|a_i|` it is a difference
+//! of far larger numbers, so the reflection is about the first coordinate
+//! unless that leaves some entry a rounding past its tolerance, and about the
+//! largest then.
 //!
 //! A flat direction may still curve: a coordinate with no moments of its own,
 //! tied by a sum to one that has them at `1e8` times its coefficient, curves
@@ -1567,17 +1569,6 @@ fn on_sum(work: &QpWork, rhs_eq: f64) -> bool {
     left.abs() <= rounding
 }
 
-/// What the reflection `I - beta u u'` rounds each entry of the gradient to,
-/// `before` the point is moved onto the sum and `after`: an entry is the
-/// difference of its own and its share of all of them, `beta u_r Σ u_i g_i`.
-fn reflected_rounding(u: &[f64], beta: f64, before: &[f64], after: &[f64]) -> Vec<f64> {
-    let terms = u.iter().zip(after).map(|(u, g)| (u * g).abs());
-    let shared = beta * terms.sum::<f64>();
-    let own = before.iter().zip(after).map(|(b, a)| b.abs().max(a.abs()));
-    let size = u.iter().zip(own).map(|(u, own)| own + u.abs() * shared);
-    size.map(|size| sum_rounding(u.len(), size)).collect()
-}
-
 /// The reflection `I - beta u u'` that takes `a / norm` to `+-e_0`.
 fn reflection(a: &[f64], norm: f64) -> (Vec<f64>, f64) {
     let mut u: Vec<f64> = a.iter().map(|&x| x / norm).collect();
@@ -1604,12 +1595,14 @@ fn reflect_about_the_largest(work: &mut QpWork, norm: f64) {
     if at == 0 {
         return;
     }
+    // The reflection takes `beta u_r Σ u_i g_i` from each `g_r`.
     let (u, beta) = reflection(&work.a_f, norm);
-    let rounding = reflected_rounding(&u, beta, &work.g_f, &work.g_f);
+    let terms = u.iter().zip(&work.g_f).map(|(u, g)| (u * g).abs());
+    let shared = sum_rounding(nf, beta * terms.sum::<f64>());
     let slack = work.g_abs[work.free[at]] / work.a_f[at].abs();
     let kept = |r: usize| {
         let size = work.g_abs[work.free[r]] + work.a_f[r].abs() * slack;
-        rounding[r] <= GRAD_TOL * size
+        u[r].abs() * shared <= GRAD_TOL * size
     };
     if (0..nf).all(kept) {
         return;
@@ -2099,9 +2092,6 @@ fn solve_subproblem_psd(
     // - without equality: `nz = nf`, `H_Z = H_FF`, `g_Z = g_F`, `p_0 = 0`;
     // - with equality: Householder `Q` maps `a_F / ||a_F||` to `+- e_0`,
     //   `Z = Q[:, 1..nf]`, `nz = nf - 1`, `p_0 = (r_eq / ||a_F||^2) a_F`.
-    // The reflection mixes the entries of `g`, and leaves each the rounding
-    // `mixed` ([`reflected_rounding`]): nothing on a coordinate out of the sum.
-    let mut mixed = Vec::new();
     let (nz, p0, hh_v, hh_beta, h_z, g_z) = if has_eq {
         let norm = eq_norm2.sqrt();
         reflect_about_the_largest(work, norm);
@@ -2119,7 +2109,6 @@ fn solve_subproblem_psd(
             }
             *out_r = s;
         }
-        mixed = reflected_rounding(&u, beta, &work.g_f, &g_sh);
         // `Q g_shifted`, then slice `[1..nf]`.
         apply_householder_vec(&u, beta, &mut g_sh);
         let g_z = g_sh[1..].to_vec();
@@ -2217,12 +2206,10 @@ fn solve_subproblem_psd(
         let mut clear = false;
         for j in (0..nz).filter(|j| !curved(j)) {
             let (slope, size) = (proj[j].abs(), size(j));
-            let entries = mixed.iter().skip(1).enumerate();
-            let mixed: f64 = entries.map(|(r, m)| evecs[r * nz + j].abs() * m).sum();
-            if slight.is_infinite() || slope <= slight * size + mixed + leaked {
+            if slight.is_infinite() || slope <= slight * size + leaked {
                 continue;
             }
-            clear |= slope > STEEP * size + mixed + leaked;
+            clear |= slope > STEEP * size + leaked;
             down.push(j);
         }
         if !down.is_empty() {
