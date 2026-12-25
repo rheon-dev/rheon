@@ -34,3 +34,30 @@ fn an_integral_over_no_range_is_zero() {
         assert_eq!(g.integral(lo, hi, |_| 1.0), 0.0, "{lo} {hi}");
     }
 }
+
+/// A tail past the range a tail is usually cut at is still counted: here
+/// `ζ = 1`, the cut 4.6 from `τ₀ = 0` in `asinh`, the point 5.7 out, and the
+/// distribution function within a factor of two of the density's integral.
+#[test]
+fn a_tail_past_the_usual_cut_is_still_counted() {
+    let theta = [0.0, 0.0, 0.0, 0.0];
+    let out = 5.7;
+    // `∫ f(y) dy` beyond `sinh(±out)`, in `s = asinh y`, by the midpoint
+    // rule; the integrand falls doubly exponentially, so 3 units suffice.
+    let beyond = |sign: f64| -> f64 {
+        let h = 1e-4;
+        (0..30_000)
+            .map(|i| {
+                let s = out + h * (f64::from(i) + 0.5);
+                libm::exp(log_density(sign * libm::sinh(s), &theta)) * libm::cosh(s) * h
+            })
+            .sum()
+    };
+    let x = libm::sinh(out);
+    for (got, want) in [
+        (cdf_sf(-x, &theta).0, beyond(-1.0)),
+        (cdf_sf(x, &theta).1, beyond(1.0)),
+    ] {
+        assert!(got > 0.5 * want && got < 2.0 * want, "{got:e} {want:e}");
+    }
+}
