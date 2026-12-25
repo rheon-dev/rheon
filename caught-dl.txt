@@ -153,3 +153,5 @@ crates/rheon-core/src/glm/prox.rs:259:14: replace / with % in prox_root_brackete
 crates/rheon-core/src/glm/prox.rs:259:14: replace / with * in prox_root_bracketed
 crates/rheon-core/src/glm/prox.rs:511:26: replace * with + in poisson_identity_root
 crates/rheon-core/src/glm/prox.rs:511:26: replace * with / in poisson_identity_root
+crates/rheon-core/src/glm/prox.rs:518:38: replace - with + in poisson_identity_root
+crates/rheon-core/src/glm/prox.rs:518:38: replace - with / in poisson_identity_root

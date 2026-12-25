@@ -11,5 +11,3 @@ crates/rheon-core/src/glm/prox.rs:245:19: replace > with >= in prox_root_bracket
 crates/rheon-core/src/glm/prox.rs:245:34: replace * with / in prox_root_bracketed
 crates/rheon-core/src/glm/prox.rs:247:22: replace || with && in prox_root_bracketed
 crates/rheon-core/src/glm/prox.rs:251:19: replace < with <= in prox_root_bracketed
-crates/rheon-core/src/glm/prox.rs:518:38: replace - with + in poisson_identity_root
-crates/rheon-core/src/glm/prox.rs:518:38: replace - with / in poisson_identity_root
