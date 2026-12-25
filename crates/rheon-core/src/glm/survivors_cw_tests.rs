@@ -680,3 +680,230 @@ fn a_fit_gives_a_mean_where_its_predictor_and_offset_are_above_zero() {
     assert!(!m.beta_has_mean(0, &[0.5], -3.0), "eta = -1");
     assert!(!m.beta_has_mean(0, &[-1.0], 0.0), "eta = -1");
 }
+
+/// A gated model of `family` at `var_power`, one feature, its sums to be set
+/// by hand.
+fn gated(family: GlmFamily, var_power: f64) -> Glm {
+    let c = GlmCfg {
+        standardize: Some(true),
+        var_power,
+        ..cfg_of(family, 1, 0)
+    };
+    Glm::new(c).unwrap().unlevelled()
+}
+
+/// The sums of a target's dispersion: `[S_D, W, S_P, W_P]`, its weight and
+/// squared-decay weight (`ρ = d/w`), the positive and all rows' counts of a
+/// Tweedie, and the intercept's information `G₀₀`.
+#[derive(Clone, Copy)]
+struct Sums {
+    disp: [f64; 4],
+    w: f64,
+    d: f64,
+    pos: f64,
+    rows: f64,
+    g00: f64,
+}
+
+fn read_with_sums(mut m: Glm, s: Sums) -> (f64, f64) {
+    m.dispersion = s.disp.to_vec();
+    m.w_target[0] = s.w;
+    m.w_target_d2[0] = s.d;
+    if !m.tweedie_pos.is_empty() {
+        m.tweedie_pos = vec![s.pos, s.rows];
+    }
+    m.gram[0][0] = s.g00;
+    m.dispersion_read(0).expect("the dispersion is estimated")
+}
+
+/// The compound Poisson's bound from the zeros: a row is positive with
+/// probability `q = 1 − e^(−λ)`, `λ = μ^(2−p)/(φ(2−p))`, so from the share
+/// of positive rows `q` and the mean `μ^(2−p)` (`G₀₀` over the weight of its
+/// rows) `φ = μ^(2−p)/((2−p) λ)`, `λ = −ln(1−q)`; its count is the Kish
+/// count `ν = 2 n (1−q) λ²/q` of `n = rows/ρ` rows' information on `ln φ`,
+/// and the bound is `φ` times the upper bound's factor at `ν`.
+fn zero_bound(p: f64, q: f64, n: f64, mean: f64, z: f64) -> f64 {
+    let lambda = -(1.0 - q).ln();
+    let phi = mean / ((2.0 - p) * lambda);
+    phi * upper_bound_factor(2.0 * n * (1.0 - q) * lambda * lambda / q, z)
+}
+
+fn close(got: f64, want: f64) {
+    assert!(
+        (got - want).abs() <= 1e-12 * want.abs(),
+        "{got} against {want}"
+    );
+}
+
+/// The dispersion the gate reads: `φ̃` at its upper bound, and for a Tweedie
+/// with many zeros (`q <= 0.75`) the larger of that and the bound from the
+/// zeros; Pearson's estimate of the precise rows is its floor, and the bound
+/// without the floor is the second value. Infinite where there is no bound.
+#[test]
+fn a_tweedies_dispersion_bound_is_read_from_its_zeros() {
+    let p = 1.5;
+    // ρ = 1/2: d = w/2. 40 rows, 10 positive (q = 1/4), mean 30/40.
+    let s = Sums {
+        disp: [0.4, 40.0, 0.0, 0.0],
+        w: 40.0,
+        d: 20.0,
+        pos: 10.0,
+        rows: 40.0,
+        g00: 30.0,
+    };
+    let m = || gated(GlmFamily::Tweedie, p);
+    let z = m().bound_z;
+    let dev = |s: Sums| {
+        let nu = s.disp[1] / (s.d / s.w);
+        s.disp[0] / s.disp[1] * upper_bound_factor(nu, z)
+    };
+    let zeros = |s: Sums| {
+        let n = s.rows / (s.d / s.w);
+        zero_bound(p, s.pos / s.rows, n, s.g00 / s.rows, z)
+    };
+    assert!(zeros(s) > 10.0 * dev(s), "the zeros' bound governs");
+    let (got, bound) = read_with_sums(m(), s);
+    close(got, zeros(s));
+    close(bound, zeros(s));
+    // The share of zeros at its limit is read, and past it is not.
+    let at = Sums { pos: 30.0, ..s };
+    close(read_with_sums(m(), at).1, zeros(at).max(dev(at)));
+    assert!(zeros(at) > dev(at));
+    let past = Sums { pos: 31.0, ..s };
+    close(read_with_sums(m(), past).1, dev(past));
+    // The deviance's bound where it is the larger.
+    let wide = Sums {
+        disp: [400.0, 40.0, 0.0, 0.0],
+        ..s
+    };
+    close(read_with_sums(m(), wide).1, dev(wide));
+    // The floor is the precise rows' Pearson estimate.
+    let floored = Sums {
+        disp: [0.4, 40.0, 5000.0, 10.0],
+        ..s
+    };
+    let (got, bound) = read_with_sums(m(), floored);
+    close(got, 500.0);
+    close(bound, zeros(floored));
+    // With no precise row there is no floor, whatever its sum of squares is
+    // left at.
+    let residue = Sums {
+        disp: [0.4, 40.0, 1e-300, 0.0],
+        ..s
+    };
+    close(read_with_sums(m(), residue).0, zeros(residue));
+    // No positive row, or no row: no bound.
+    for empty in [
+        Sums { pos: 0.0, ..s },
+        Sums {
+            pos: 0.0,
+            rows: 0.0,
+            ..s
+        },
+    ] {
+        assert_eq!(read_with_sums(m(), empty), (f64::INFINITY, f64::INFINITY));
+    }
+    // A mean of 0 gives a zero estimate, which is no bound.
+    assert_eq!(
+        read_with_sums(m(), Sums { g00: 0.0, ..s }),
+        (f64::INFINITY, f64::INFINITY)
+    );
+}
+
+/// Where the weights carry their own size (`Σ w²` other than the decayed
+/// count), `G₀₀` is over the weight of its rows, not their count, and the
+/// deviance's count is in units of the mean row.
+#[test]
+fn a_tweedies_zeros_read_the_rows_mean_over_their_weight() {
+    let p = 1.5;
+    let mut m = gated(GlmFamily::Tweedie, p);
+    let z = m.bound_z;
+    // u = q/d = 3: rows of weight 3, 120 in weight over 40 rows.
+    m.w_target_sq.set_on(true, &[180.0]);
+    let s = Sums {
+        disp: [1.2, 120.0, 0.0, 0.0],
+        w: 120.0,
+        d: 60.0,
+        pos: 10.0,
+        rows: 40.0,
+        g00: 90.0,
+    };
+    let (_, bound) = read_with_sums(m, s);
+    // Rows of weight 3: the mean is G₀₀/W, the deviance's count W/(ρ u).
+    let rho = s.d / s.w;
+    let dev = s.disp[0] / s.disp[1] * upper_bound_factor(s.w / (rho * 3.0), z);
+    let zeros = zero_bound(p, s.pos / s.rows, s.rows / rho, s.g00 / s.w, z);
+    assert!(zeros > dev);
+    close(bound, zeros);
+}
+
+/// Where the estimate is 0 there is no bound, whatever the count.
+#[test]
+fn a_gammas_dispersion_estimate_of_zero_is_no_bound() {
+    let s = Sums {
+        disp: [0.0, 40.0, 0.0, 0.0],
+        w: 40.0,
+        d: 20.0,
+        pos: 0.0,
+        rows: 0.0,
+        g00: 30.0,
+    };
+    let m = gated(GlmFamily::Gamma, 1.5);
+    assert_eq!(read_with_sums(m, s), (f64::INFINITY, f64::INFINITY));
+}
+
+/// The positive-row counts of the zeros' bound are a gated Tweedie's alone,
+/// at a power under 2: a state with them for another model is refused.
+#[test]
+fn a_state_with_positive_row_counts_it_does_not_keep_is_refused() {
+    let ok = gated(GlmFamily::Tweedie, 1.5);
+    assert_eq!(ok.tweedie_pos.len(), 2);
+    assert!(Glm::restore(&ok.state()).is_ok());
+    let plain = |family, var_power| {
+        Glm::new(GlmCfg {
+            var_power,
+            ..cfg_of(family, 1, 0)
+        })
+        .unwrap()
+    };
+    let without = [
+        gated(GlmFamily::Gamma, 1.5),
+        gated(GlmFamily::Poisson, 1.5),
+        gated(GlmFamily::Tweedie, 2.5),
+        plain(GlmFamily::Tweedie, 1.5),
+        plain(GlmFamily::Gamma, 1.5),
+    ];
+    for m in without {
+        assert!(m.tweedie_pos.is_empty());
+        assert!(Glm::restore(&m.state()).is_ok());
+        let mut bad = m.clone();
+        bad.tweedie_pos = vec![0.0; 2];
+        assert!(
+            Glm::restore(&bad.state()).is_err(),
+            "{:?} at {}",
+            bad.cfg.family,
+            bad.cfg.var_power
+        );
+    }
+}
+
+/// The factor caches a gated model keeps are reserved at the factor's size,
+/// `k(k+1)/2` numbers a target, so that the learn that fills one allocates
+/// nothing.
+#[test]
+fn a_gated_models_factor_caches_are_reserved_at_the_factors_size() {
+    for nf in [1, 2, 5] {
+        let c = GlmCfg {
+            standardize: Some(true),
+            n_targets: 2,
+            ..cfg_of(GlmFamily::Poisson, nf, 0)
+        };
+        let k = nf + 1;
+        let mut m = Glm::new(c).unwrap();
+        m.ensure_work();
+        assert_eq!(m.work.l_cache.len(), 2);
+        for l in &m.work.l_cache {
+            assert_eq!(l.capacity(), k * (k + 1) / 2, "{nf} features");
+        }
+    }
+}
