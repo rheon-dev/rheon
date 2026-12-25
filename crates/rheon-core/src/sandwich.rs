@@ -1578,6 +1578,8 @@ impl Sandwich {
             l => l,
         };
         if lag == Lag::WindowDefinite {
+            #[cfg(test)]
+            DEFINITE_TESTS.set(DEFINITE_TESTS.get() + 1);
             // The window's meat where it is positive definite; Bartlett's
             // where not, which is by construction (module docs of
             // `hac_kernel`).
@@ -1772,6 +1774,8 @@ impl Sandwich {
     /// Bartlett's meat and then the window's, from one pass over the lag
     /// sums, appended to `sc.meats`.
     fn push_floored_meats(&self, sc: &mut CovScratch, p: usize) {
+        #[cfg(test)]
+        FLOORED_PAIRS.set(FLOORED_PAIRS.get() + 1);
         let pp = p * p;
         let CovScratch { pos, meats, .. } = sc;
         let at = meats.len();
@@ -2418,6 +2422,14 @@ impl Sandwich {
             solve_wald(solves, out, sub, x)
         })
     }
+}
+
+// What a read does that its result cannot show (`cost_tests`): the
+// definiteness tests of a window's meat, and the pairs of floored meats built.
+#[cfg(test)]
+thread_local! {
+    static DEFINITE_TESTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static FLOORED_PAIRS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]
@@ -3718,6 +3730,9 @@ mod tests {
         assert_eq!(kept.origin, vec![1e9, -1e9]);
     }
 }
+
+#[cfg(test)]
+mod cost_tests;
 
 #[cfg(test)]
 mod cover_tests;

@@ -5449,3 +5449,12 @@ mutation = "replace * with /"
 line_has = "mu.reserve(p * q);"
 why = """a capacity asked for before the pushes: the vector grows to the same \
 contents whatever is asked"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sandwich.rs"
+function = "Sandwich::wald"
+mutation = "replace * with /"
+line_has = "sub[b * q + a] = val;"
+why = """`b < q`, so the index is `a`, in row 0 above the diagonal; the \
+factorization reads the diagonal and below alone, and `sub[b * q + a]` is \
+above it too"""
