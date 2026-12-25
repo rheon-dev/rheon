@@ -247,3 +247,17 @@ function = "Robust::spread_scale_of_diag"
 mutation = "replace > with >="
 line_has = "if raw > 0.0 { raw.sqrt() } else { 0.0 }"
 why = """at `raw = 0` both arms are 0.0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust.rs"
+function = "Robust::mark_spread_scale_dirty"
+mutation = "replace < with <="
+line_has = "if self.spread_scale_dirty.len() < self.spread.len() {"
+why = """at equal lengths the resize it adds changes nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust.rs"
+function = "Robust::refresh_spread_scale"
+mutation = "replace > with >="
+line_has = "if raw > 0.0 { raw.sqrt() } else { 0.0 }"
+why = """at `raw = 0` both arms are 0.0"""

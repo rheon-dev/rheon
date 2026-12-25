@@ -5083,3 +5083,7 @@ mod refit_norm_tests;
 #[cfg(test)]
 #[path = "robust/row_tests.rs"]
 mod row_tests;
+
+#[cfg(test)]
+#[path = "robust/spread_tests.rs"]
+mod spread_tests;

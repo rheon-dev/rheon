@@ -7,106 +7,29 @@ crates/rheon-core/src/robust.rs:3088:31: replace > with >= in Robust::solve_targ
 crates/rheon-core/src/robust.rs:3370:32: replace - with + in Robust::band_system_into
 crates/rheon-core/src/robust.rs:3375:32: replace && with || in Robust::band_system_into
 crates/rheon-core/src/robust.rs:3375:35: delete ! in Robust::band_system_into
-crates/rheon-core/src/robust.rs:3450:27: replace += with *= in Robust::band_system_into
-crates/rheon-core/src/robust.rs:3472:9: replace Robust::band_scales -> (Vec<f64>, Vec<usize>) with (vec![0.0], vec![])
-crates/rheon-core/src/robust.rs:3508:21: replace && with || in Robust::band_scales_into
-crates/rheon-core/src/robust.rs:3510:38: replace && with || in Robust::band_scales_into
-crates/rheon-core/src/robust.rs:3544:40: replace && with || in Robust::band_scales_into
-crates/rheon-core/src/robust.rs:3547:27: replace && with || in Robust::band_scales_into
 crates/rheon-core/src/robust.rs:3510:32: replace > with == in Robust::band_scales_into
-crates/rheon-core/src/robust.rs:3544:34: replace > with == in Robust::band_scales_into
-crates/rheon-core/src/robust.rs:3547:36: replace > with == in Robust::band_scales_into
-crates/rheon-core/src/robust.rs:3501:18: replace > with < in Robust::band_scales_into
 crates/rheon-core/src/robust.rs:3510:32: replace > with < in Robust::band_scales_into
-crates/rheon-core/src/robust.rs:3544:34: replace > with < in Robust::band_scales_into
-crates/rheon-core/src/robust.rs:3547:36: replace > with < in Robust::band_scales_into
 crates/rheon-core/src/robust.rs:3510:32: replace > with >= in Robust::band_scales_into
-crates/rheon-core/src/robust.rs:3544:34: replace > with >= in Robust::band_scales_into
 crates/rheon-core/src/robust.rs:3547:36: replace > with >= in Robust::band_scales_into
-crates/rheon-core/src/robust.rs:3505:24: replace - with + in Robust::band_scales_into
 crates/rheon-core/src/robust.rs:3507:20: delete ! in Robust::band_scales_into
 crates/rheon-core/src/robust.rs:3510:28: delete ! in Robust::band_scales_into
-crates/rheon-core/src/robust.rs:3508:41: replace == with != in Robust::band_scales_into
 crates/rheon-core/src/robust.rs:3515:60: replace + with - in Robust::band_scales_into
-crates/rheon-core/src/robust.rs:3523:47: replace + with - in Robust::band_scales_into
-crates/rheon-core/src/robust.rs:3523:54: replace + with - in Robust::band_scales_into
-crates/rheon-core/src/robust.rs:3523:70: replace + with - in Robust::band_scales_into
-crates/rheon-core/src/robust.rs:3523:77: replace + with - in Robust::band_scales_into
 crates/rheon-core/src/robust.rs:3513:45: replace + with * in Robust::band_scales_into
 crates/rheon-core/src/robust.rs:3513:52: replace + with * in Robust::band_scales_into
 crates/rheon-core/src/robust.rs:3514:44: replace + with * in Robust::band_scales_into
 crates/rheon-core/src/robust.rs:3515:60: replace + with * in Robust::band_scales_into
-crates/rheon-core/src/robust.rs:3523:47: replace + with * in Robust::band_scales_into
-crates/rheon-core/src/robust.rs:3523:54: replace + with * in Robust::band_scales_into
 crates/rheon-core/src/robust.rs:3523:70: replace + with * in Robust::band_scales_into
 crates/rheon-core/src/robust.rs:3523:77: replace + with * in Robust::band_scales_into
 crates/rheon-core/src/robust.rs:3515:64: replace * with + in Robust::band_scales_into
 crates/rheon-core/src/robust.rs:3515:64: replace * with / in Robust::band_scales_into
-crates/rheon-core/src/robust.rs:3563:9: replace Robust::band_misses_active_feature -> bool with true
-crates/rheon-core/src/robust.rs:3563:9: replace Robust::band_misses_active_feature -> bool with false
-crates/rheon-core/src/robust.rs:3563:12: delete ! in Robust::band_misses_active_feature
-crates/rheon-core/src/robust.rs:3575:24: delete ! in Robust::band_misses_active_feature
-crates/rheon-core/src/robust.rs:3581:30: delete ! in Robust::band_misses_active_feature
-crates/rheon-core/src/robust.rs:3573:65: replace > with == in Robust::band_misses_active_feature
-crates/rheon-core/src/robust.rs:3579:65: replace > with == in Robust::band_misses_active_feature
-crates/rheon-core/src/robust.rs:3581:36: replace > with == in Robust::band_misses_active_feature
-crates/rheon-core/src/robust.rs:3573:65: replace > with < in Robust::band_misses_active_feature
-crates/rheon-core/src/robust.rs:3579:65: replace > with < in Robust::band_misses_active_feature
-crates/rheon-core/src/robust.rs:3581:36: replace > with < in Robust::band_misses_active_feature
-crates/rheon-core/src/robust.rs:3573:65: replace > with >= in Robust::band_misses_active_feature
-crates/rheon-core/src/robust.rs:3579:65: replace > with >= in Robust::band_misses_active_feature
-crates/rheon-core/src/robust.rs:3581:36: replace > with >= in Robust::band_misses_active_feature
-crates/rheon-core/src/robust.rs:3575:21: replace && with || in Robust::band_misses_active_feature
-crates/rheon-core/src/robust.rs:3581:27: replace && with || in Robust::band_misses_active_feature
-crates/rheon-core/src/robust.rs:3581:42: replace && with || in Robust::band_misses_active_feature
-crates/rheon-core/src/robust.rs:3575:61: replace + with - in Robust::band_misses_active_feature
-crates/rheon-core/src/robust.rs:3575:68: replace + with - in Robust::band_misses_active_feature
-crates/rheon-core/src/robust.rs:3575:84: replace + with - in Robust::band_misses_active_feature
-crates/rheon-core/src/robust.rs:3575:91: replace + with - in Robust::band_misses_active_feature
-crates/rheon-core/src/robust.rs:3575:61: replace + with * in Robust::band_misses_active_feature
-crates/rheon-core/src/robust.rs:3575:68: replace + with * in Robust::band_misses_active_feature
 crates/rheon-core/src/robust.rs:3575:84: replace + with * in Robust::band_misses_active_feature
 crates/rheon-core/src/robust.rs:3575:91: replace + with * in Robust::band_misses_active_feature
-crates/rheon-core/src/robust.rs:3588:9: replace Robust::spread_scale_of_diag -> f64 with 0.0
-crates/rheon-core/src/robust.rs:3588:9: replace Robust::spread_scale_of_diag -> f64 with 1.0
-crates/rheon-core/src/robust.rs:3588:9: replace Robust::spread_scale_of_diag -> f64 with -1.0
-crates/rheon-core/src/robust.rs:3597:20: replace > with == in Robust::spread_scale_of_diag
-crates/rheon-core/src/robust.rs:3597:20: replace > with < in Robust::spread_scale_of_diag
 crates/rheon-core/src/robust.rs:3597:20: replace > with >= in Robust::spread_scale_of_diag
-crates/rheon-core/src/robust.rs:3614:9: replace Robust::effective_spread_scale -> std::borrow::Cow<'_, [Vec<f64>]> with Cow::Borrowed(Vec::leak(Vec::new()))
-crates/rheon-core/src/robust.rs:3614:9: replace Robust::effective_spread_scale -> std::borrow::Cow<'_, [Vec<f64>]> with Cow::Owned(Vec::leak(Vec::new()).to_owned())
-crates/rheon-core/src/robust.rs:3614:9: replace Robust::effective_spread_scale -> std::borrow::Cow<'_, [Vec<f64>]> with Cow::Borrowed(Vec::leak(vec![vec![]]))
-crates/rheon-core/src/robust.rs:3614:9: replace Robust::effective_spread_scale -> std::borrow::Cow<'_, [Vec<f64>]> with Cow::Owned(Vec::leak(vec![vec![]]).to_owned())
-crates/rheon-core/src/robust.rs:3614:9: replace Robust::effective_spread_scale -> std::borrow::Cow<'_, [Vec<f64>]> with Cow::Borrowed(Vec::leak(vec![vec![0.0]]))
-crates/rheon-core/src/robust.rs:3614:9: replace Robust::effective_spread_scale -> std::borrow::Cow<'_, [Vec<f64>]> with Cow::Owned(Vec::leak(vec![vec![0.0]]).to_owned())
-crates/rheon-core/src/robust.rs:3614:9: replace Robust::effective_spread_scale -> std::borrow::Cow<'_, [Vec<f64>]> with Cow::Borrowed(Vec::leak(vec![vec![1.0]]))
-crates/rheon-core/src/robust.rs:3614:9: replace Robust::effective_spread_scale -> std::borrow::Cow<'_, [Vec<f64>]> with Cow::Owned(Vec::leak(vec![vec![1.0]]).to_owned())
-crates/rheon-core/src/robust.rs:3614:9: replace Robust::effective_spread_scale -> std::borrow::Cow<'_, [Vec<f64>]> with Cow::Borrowed(Vec::leak(vec![vec![-1.0]]))
-crates/rheon-core/src/robust.rs:3614:9: replace Robust::effective_spread_scale -> std::borrow::Cow<'_, [Vec<f64>]> with Cow::Owned(Vec::leak(vec![vec![-1.0]]).to_owned())
-crates/rheon-core/src/robust.rs:3614:12: delete ! in Robust::effective_spread_scale
-crates/rheon-core/src/robust.rs:3619:23: replace && with || in Robust::effective_spread_scale
-crates/rheon-core/src/robust.rs:3630:9: replace Robust::flush_spread_scale_target with ()
-crates/rheon-core/src/robust.rs:3631:13: replace && with || in Robust::flush_spread_scale_target
 crates/rheon-core/src/robust.rs:3640:9: replace Robust::flush_spread_scale with ()
-crates/rheon-core/src/robust.rs:3651:9: replace Robust::mark_spread_scale_dirty with ()
-crates/rheon-core/src/robust.rs:3654:42: replace < with == in Robust::mark_spread_scale_dirty
-crates/rheon-core/src/robust.rs:3654:42: replace < with > in Robust::mark_spread_scale_dirty
 crates/rheon-core/src/robust.rs:3654:42: replace < with <= in Robust::mark_spread_scale_dirty
-crates/rheon-core/src/robust.rs:3667:9: replace Robust::refresh_spread_scale with ()
 crates/rheon-core/src/robust.rs:3683:24: replace > with == in Robust::refresh_spread_scale
 crates/rheon-core/src/robust.rs:3683:24: replace > with < in Robust::refresh_spread_scale
 crates/rheon-core/src/robust.rs:3683:24: replace > with >= in Robust::refresh_spread_scale
-crates/rheon-core/src/robust.rs:3742:9: replace Robust::leans -> bool with true
-crates/rheon-core/src/robust.rs:3742:9: replace Robust::leans -> bool with false
-crates/rheon-core/src/robust.rs:3742:39: replace - with + in Robust::leans
-crates/rheon-core/src/robust.rs:3743:35: replace - with + in Robust::leans
-crates/rheon-core/src/robust.rs:3743:24: replace - with + in Robust::leans
-crates/rheon-core/src/robust.rs:3742:39: replace - with / in Robust::leans
-crates/rheon-core/src/robust.rs:3743:35: replace - with / in Robust::leans
-crates/rheon-core/src/robust.rs:3743:24: replace - with / in Robust::leans
-crates/rheon-core/src/robust.rs:3744:25: replace || with && in Robust::leans
-crates/rheon-core/src/robust.rs:3744:32: replace <= with > in Robust::leans
-crates/rheon-core/src/robust.rs:3748:35: replace <= with > in Robust::leans
 crates/rheon-core/src/robust.rs:3748:13: replace + with - in Robust::leans
 crates/rheon-core/src/robust.rs:3748:13: replace + with * in Robust::leans
 crates/rheon-core/src/robust.rs:3748:29: replace / with % in Robust::leans
