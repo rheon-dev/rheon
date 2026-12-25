@@ -1,0 +1,7 @@
+crates/rheon-core/src/ensemble.rs:1237:5: replace members_refusal -> String with String::new()
+crates/rheon-core/src/ensemble.rs:1237:5: replace members_refusal -> String with "xyzzy".into()
+crates/rheon-core/src/ensemble.rs:1254:5: replace reserved_by -> u64 with 0
+crates/rheon-core/src/ensemble.rs:1254:5: replace reserved_by -> u64 with 1
+crates/rheon-core/src/ensemble.rs:1291:5: replace members_of -> Vec<M> with vec![]
+crates/rheon-core/src/ensemble.rs:1292:54: replace + with - in members_of
+crates/rheon-core/src/ensemble.rs:1291:5: replace members_of -> Vec<M> with vec![Default::default()]  (unviable: M is not Default)

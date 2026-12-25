@@ -1,7 +1,3 @@
-crates/rheon-core/src/ensemble.rs:1237:5: replace members_refusal -> String with "xyzzy".into()
-crates/rheon-core/src/ensemble.rs:1237:5: replace members_refusal -> String with String::new()
-crates/rheon-core/src/ensemble.rs:1254:5: replace reserved_by -> u64 with 0
-crates/rheon-core/src/ensemble.rs:1254:5: replace reserved_by -> u64 with 1
 crates/rheon-core/src/ensemble.rs:1257:30: replace > with < in reserved_by
 crates/rheon-core/src/ensemble.rs:1257:30: replace > with == in reserved_by
 crates/rheon-core/src/ensemble.rs:1257:30: replace > with >= in reserved_by
@@ -11,10 +7,7 @@ crates/rheon-core/src/ensemble.rs:1270:5: replace held_at_shares -> u64 with 0
 crates/rheon-core/src/ensemble.rs:1270:5: replace held_at_shares -> u64 with 1
 crates/rheon-core/src/ensemble.rs:1282:5: replace at_share -> u64 with 0
 crates/rheon-core/src/ensemble.rs:1282:5: replace at_share -> u64 with 1
-crates/rheon-core/src/ensemble.rs:1291:5: replace members_of -> Vec<M> with vec![Default::default()]
-crates/rheon-core/src/ensemble.rs:1291:5: replace members_of -> Vec<M> with vec![]
 crates/rheon-core/src/ensemble.rs:1292:54: replace + with * in members_of
-crates/rheon-core/src/ensemble.rs:1292:54: replace + with - in members_of
 crates/rheon-core/src/ensemble.rs:364:9: replace EnsembleMember::member_set_stream with ()
 crates/rheon-core/src/ewridge.rs:4103:60: replace / with * in EwRidge::absorb_late_row
 crates/rheon-core/src/ewridge.rs:4104:51: replace / with * in EwRidge::absorb_late_row
