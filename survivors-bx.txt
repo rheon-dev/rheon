@@ -20,9 +20,6 @@ crates/rheon-core/src/kalman.rs:5492:25: replace && with || in Kalman::step_as
 crates/rheon-core/src/kalman.rs:5492:19: replace > with == in Kalman::step_as
 crates/rheon-core/src/kalman.rs:5492:19: replace > with < in Kalman::step_as
 crates/rheon-core/src/kalman.rs:5492:19: replace > with >= in Kalman::step_as
-crates/rheon-core/src/krls.rs:1048:9: replace <impl OnlineModel for Krls>::hold_row_age with ()
-crates/rheon-core/src/pa.rs:644:9: replace <impl OnlineModel for Pa>::hold_row_age with ()
-crates/rheon-core/src/robust.rs:4177:9: replace <impl OnlineModel for Robust>::hold_row_age with ()
 crates/rheon-core/src/kalman/smooth.rs:659:9: replace Smoother::is_valid -> bool with true
 crates/rheon-core/src/kalman/smooth.rs:659:9: replace Smoother::is_valid -> bool with false
 crates/rheon-core/src/kalman/smooth.rs:681:29: replace && with || in Smoother::is_valid

@@ -68,3 +68,6 @@ crates/rheon-core/src/krls/kernel.rs:199:9: replace KernelEval<'_>::eval_slice w
 crates/rheon-core/src/realized/series.rs:142:9: replace LmRing::resum with ()
 crates/rheon-core/src/realized/series.rs:420:9: replace Series::rebuild with ()
 crates/rheon-core/src/realized/series.rs:540:9: replace Series::read_nonfinite with ()
+crates/rheon-core/src/krls.rs:1048:9: replace <impl OnlineModel for Krls>::hold_row_age with ()
+crates/rheon-core/src/pa.rs:644:9: replace <impl OnlineModel for Pa>::hold_row_age with ()
+crates/rheon-core/src/robust.rs:4177:9: replace <impl OnlineModel for Robust>::hold_row_age with ()
