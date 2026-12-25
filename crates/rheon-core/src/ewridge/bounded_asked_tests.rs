@@ -130,3 +130,21 @@ fn equal_columns_under_the_smallest_ridge_count_as_on_the_mean_scale() {
         assert!(failures(true, 0.0) >= tiny + 39, "{intercept}");
     }
 }
+
+/// With no ridge a `coef_prior` pulls nothing, so the split between equal
+/// columns is the start from zero: even, not the prior's.
+#[test]
+fn a_coef_prior_with_no_ridge_splits_nothing() {
+    for intercept in [false, true] {
+        let skip = usize::from(!intercept);
+        let prior = [0.0, 0.3, -0.1][skip..].to_vec();
+        let mut m = empty(intercept, 0.0, Some(prior));
+        for i in 0..40 {
+            let a = (i as f64 * 0.7).sin() * 0.5;
+            m.step(&[a, a], &[Some(0.3 * a)], 1.0, 1.0);
+        }
+        let b = m.coefficients().unwrap()[0].clone();
+        let at = usize::from(intercept);
+        assert!((b[at] - b[at + 1]).abs() < 1e-9, "{intercept}: {b:?}");
+    }
+}
