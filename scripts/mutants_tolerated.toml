@@ -1889,3 +1889,13 @@ mutation = "replace > with >="
 line_has = "if !se_lam.is_finite() || 0.5 * se_lam > shape_cut {"
 kind = "tie"
 why = "they part only where the skew's error equals its cut to the bit; the gate is held 1e-6 either side of every cut by a test"
+
+# Batch AJ, garch: EGARCH's start grid.
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "fit"
+mutation = "delete -"
+line_has = "for g in [-0.1, 0.0] {"
+kind = "below-error"
+why = "it changes where the search starts, `γ = 0.1` for `-0.1`, and Newton's steps reach the same optimum: over 20 samples of 800 rows with `γ` from -0.3 to 0.1, `θ` moved at most 4.7e-16, against a fit held at its optimum to 1e-6 nats"
