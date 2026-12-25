@@ -9,7 +9,6 @@ crates/rheon-core/src/dist_fit/student_t.rs:353:12: replace < with <= in ppf
 crates/rheon-core/src/dist_fit/student_t.rs:356:19: replace || with && in ppf
 crates/rheon-core/src/dist_fit/student_t.rs:366:20: replace < with <= in ppf
 crates/rheon-core/src/dist_fit/student_t.rs:374:10: replace < with <= in ppf
-crates/rheon-core/src/dist_fit/skew_t.rs:187:9: replace Shape::derivs -> Derivs with Default::default()
 crates/rheon-core/src/dist_fit/skew_t.rs:284:14: replace < with <= in Shape::cdf_sf
 crates/rheon-core/src/dist_fit/skew_t.rs:298:22: replace < with <= in Shape::ppf
 crates/rheon-core/src/dist_fit/lognormal.rs:85:32: replace || with && in lattice_scores
@@ -51,7 +50,6 @@ crates/rheon-core/src/dist_fit/lattice.rs:456:47: replace < with > in phase_avg_
 crates/rheon-core/src/dist_fit/lattice.rs:464:27: replace > with >= in phase_avg_info
 crates/rheon-core/src/dist_fit/lattice.rs:465:41: replace + with - in phase_avg_info
 crates/rheon-core/src/dist_fit/lattice.rs:465:56: replace * with / in phase_avg_info
-crates/rheon-core/src/dist_fit/lattice.rs:467:29: replace && with || in phase_avg_info
 crates/rheon-core/src/dist_fit/lattice.rs:509:23: replace + with - in positive_lattice_info
 crates/rheon-core/src/dist_fit/lattice.rs:509:29: replace * with + in positive_lattice_info
 crates/rheon-core/src/dist_fit/lattice.rs:512:24: replace && with || in positive_lattice_info
@@ -71,7 +69,6 @@ crates/rheon-core/src/dist_fit/lattice.rs:521:22: replace < with <= in positive_
 crates/rheon-core/src/dist_fit/lattice.rs:528:12: replace > with >= in positive_lattice_info
 crates/rheon-core/src/dist_fit/lattice.rs:529:33: replace - with + in positive_lattice_info
 crates/rheon-core/src/dist_fit/lattice.rs:535:19: replace > with >= in positive_lattice_info
-crates/rheon-core/src/dist_fit/lattice.rs:538:21: replace && with || in positive_lattice_info
 crates/rheon-core/src/dist_fit/lattice.rs:564:22: replace && with || in <impl Family2 for NormalLattice>::eval
 crates/rheon-core/src/dist_fit/lattice.rs:564:16: replace > with >= in <impl Family2 for NormalLattice>::eval
 crates/rheon-core/src/dist_fit/lattice.rs:572:25: replace && with || in <impl Family2 for NormalLattice>::eval
@@ -106,10 +103,8 @@ crates/rheon-core/src/dist_fit/trusted.rs:461:47: replace > with >= in box_step
 crates/rheon-core/src/dist_fit.rs:192:9: replace DistFamily::name -> &'static str with ""
 crates/rheon-core/src/dist_fit.rs:192:9: replace DistFamily::name -> &'static str with "xyzzy"
 crates/rheon-core/src/dist_fit.rs:207:9: replace DistFamily::from_name -> Option<Self> with None
-crates/rheon-core/src/dist_fit.rs:207:9: replace DistFamily::from_name -> Option<Self> with Some(Default::default())
 crates/rheon-core/src/dist_fit.rs:207:49: replace == with != in DistFamily::from_name
 crates/rheon-core/src/dist_fit.rs:360:15: replace > with >= in DistFitCfg::takes
-crates/rheon-core/src/dist_fit.rs:401:68: replace + with - in DistFitCfg::target_bytes
 crates/rheon-core/src/dist_fit.rs:855:21: replace + with - in DistFit::lognormal_params
 crates/rheon-core/src/rcov.rs:1475:64: replace && with || in Rcov::bandwidth
 crates/rheon-core/src/rcov.rs:1475:47: replace && with || in Rcov::bandwidth

@@ -416,3 +416,24 @@ fn a_heavy_half_line_is_summed_past_its_bins_in_widening_ones() {
     let d = apart(got, want);
     assert!(d <= 1e-9, "{d:e}: {got:?} {want:?}");
 }
+
+/// The floor under a start's spread is a quarter of the lattice's own step.
+#[test]
+fn the_floor_under_the_start_is_a_quarter_of_the_step() {
+    let h = 0.5;
+    let m = NormalLattice { h };
+    let mut start = Start::default();
+    for (y, w) in [(5.0, 100.0), (5.01, 1.0)] {
+        start.push(y, w, 1000);
+    }
+    let got = m.initial_guess(&start, 101.0, 0.1, None).expect("a start");
+    assert!((got[1] - f64::ln(0.25 * h)).abs() <= 1e-12, "{got:?}");
+}
+
+/// A spread so small that the slope in the location passes the range refuses
+/// the bin, though its probability is a half.
+#[test]
+fn a_bin_whose_slope_passes_the_range_is_refused() {
+    let m = NormalLattice { h: 0.5 };
+    assert_eq!(m.eval(0.25, &[0.0, -720.0]), None);
+}

@@ -2416,3 +2416,21 @@ mutation = "replace > with >="
 line_has = """if rem > 1e-7 {"""
 kind = "tie"
 why = """a tail mass of exactly 1e-7"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit.rs"
+function = "DistFit::lognormal_params"
+mutation = "replace + with -"
+line_has = """let mu = hi + lo;"""
+kind = "rounding"
+why = """`hi` is the rounded sum of the mean's two parts, so `hi ± lo` is `hi` but
+at a tie or a power of two: at most 1 ulp of `μ`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "positive_lattice_info"
+mutation = "replace > with >="
+line_has = """            let pm = interval_prob(fa, sa, fb, sb);
+            if pm > 1e-12 {"""
+kind = "tie"
+why = """a wide bin of mass exactly 1e-12"""

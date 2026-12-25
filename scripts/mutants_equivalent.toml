@@ -5523,3 +5523,140 @@ mutation = "replace && with ||"
 line_has = """if p > 0.0 && p.is_finite() {"""
 why = """`eval_bin` gives finite slopes and `ln p`, or `None`, so a `p` of 0 adds
 nothing and `p` is never infinite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "<impl Family2 for NormalLattice>::eval"
+mutation = "replace && with ||"
+line_has = """if !(s > 0.0 && s.is_finite()) {"""
+why = """an `s` of 0 or infinity let through gives ends that are equal, or a
+location slope of 0/0, so the answer is still `None`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "<impl Family2 for NormalLattice>::eval"
+mutation = "replace > with >="
+line_has = """if !(s > 0.0 && s.is_finite()) {"""
+why = """an `s` of 0 or infinity let through gives ends that are equal, or a
+location slope of 0/0, so the answer is still `None`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "<impl Family2 for NormalLattice>::info"
+mutation = "replace && with ||"
+line_has = """if !(s > 0.0 && s.is_finite()) {"""
+why = """`s` of 0 or infinity let through is refused by `phase_avg_info`'s own guard
+on the scale"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "<impl Family2 for NormalLattice>::info"
+mutation = "replace > with >="
+line_has = """if !(s > 0.0 && s.is_finite()) {"""
+why = """`s` of 0 or infinity let through is refused by `phase_avg_info`'s own guard
+on the scale"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "<impl Family2 for NormalLattice>::info"
+mutation = "delete -"
+line_has = """(norm_cdf(z), norm_cdf(-z))"""
+why = """the second value is read only for the mass past the right edge, where a
+`Φ(z)` of about 1 asks for wide bins whose masses, `Φ(a) − Φ(b)`, are
+negative and so add nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "<impl Family2 for NormalLattice>::info"
+mutation = "replace - with +"
+line_has = """Some([z / s, z * z - 1.0])"""
+why = """the wide bins' score is never read: from the law's own centre, at a step of
+0.15 `s` or more, the walk ends with under 1e-7 of the mass left"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "<impl Family2 for NormalLattice>::info"
+mutation = "replace - with /"
+line_has = """Some([z / s, z * z - 1.0])"""
+why = """the wide bins' score is never read: from the law's own centre, at a step of
+0.15 `s` or more, the walk ends with under 1e-7 of the mass left"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "<impl Family2 for NormalLattice>::info"
+mutation = "replace / with %"
+line_has = """Some([z / s, z * z - 1.0])"""
+why = """the wide bins' score is never read: from the law's own centre, at a step of
+0.15 `s` or more, the walk ends with under 1e-7 of the mass left"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "<impl Family2 for NormalLattice>::info"
+mutation = "replace / with *"
+line_has = """Some([z / s, z * z - 1.0])"""
+why = """the wide bins' score is never read: from the law's own centre, at a step of
+0.15 `s` or more, the walk ends with under 1e-7 of the mass left"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "<impl Family2 for NormalLattice>::info"
+mutation = "replace * with +"
+line_has = """Some([z / s, z * z - 1.0])"""
+why = """the wide bins' score is never read: from the law's own centre, at a step of
+0.15 `s` or more, the walk ends with under 1e-7 of the mass left"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "<impl Family2 for NormalLattice>::info"
+mutation = "replace * with /"
+line_has = """Some([z / s, z * z - 1.0])"""
+why = """the wide bins' score is never read: from the law's own centre, at a step of
+0.15 `s` or more, the walk ends with under 1e-7 of the mass left"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "<impl Family2 for NormalLattice>::info"
+mutation = "replace - with +"
+line_has = """(norm_cdf(z), norm_cdf(-z))
+            },
+            |x| {
+                let z = (x - loc) / s;"""
+columns = [28]
+why = """the wide bins' score is never read: from the law's own centre, at a step of
+0.15 `s` or more, the walk ends with under 1e-7 of the mass left"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "<impl Family2 for NormalLattice>::info"
+mutation = "replace - with /"
+line_has = """(norm_cdf(z), norm_cdf(-z))
+            },
+            |x| {
+                let z = (x - loc) / s;"""
+columns = [28]
+why = """the wide bins' score is never read: from the law's own centre, at a step of
+0.15 `s` or more, the walk ends with under 1e-7 of the mass left"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "<impl Family2 for NormalLattice>::info"
+mutation = "replace / with %"
+line_has = """(norm_cdf(z), norm_cdf(-z))
+            },
+            |x| {
+                let z = (x - loc) / s;"""
+columns = [35]
+why = """the wide bins' score is never read: from the law's own centre, at a step of
+0.15 `s` or more, the walk ends with under 1e-7 of the mass left"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "<impl Family2 for NormalLattice>::info"
+mutation = "replace / with *"
+line_has = """(norm_cdf(z), norm_cdf(-z))
+            },
+            |x| {
+                let z = (x - loc) / s;"""
+columns = [35]
+why = """the wide bins' score is never read: from the law's own centre, at a step of
+0.15 `s` or more, the walk ends with under 1e-7 of the mass left"""

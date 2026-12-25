@@ -76,3 +76,46 @@ fn there_is_no_lognormal_fit_without_a_spread() {
     assert!(scale.is_nan());
     none(&fit(DistFamily::Normal, None, &rows(0.0)));
 }
+
+/// Each family goes by the name a spec gives it, which reads back to it, and
+/// no other name reads to a family.
+#[test]
+fn a_family_is_found_by_the_name_a_spec_gives_it() {
+    let names = [
+        "normal",
+        "t",
+        "skewt",
+        "ged",
+        "johnsonsu",
+        "nig",
+        "lognormal",
+        "gamma",
+        "weibull",
+    ];
+    for (family, name) in DistFamily::ALL.into_iter().zip(names) {
+        assert_eq!(family.name(), name);
+        assert_eq!(DistFamily::from_name(name), Some(family), "{name}");
+    }
+    for name in ["", "xyzzy", "Normal", "studentt"] {
+        assert_eq!(DistFamily::from_name(name), None, "{name:?}");
+    }
+}
+
+/// The support is `(floc, ∞)`, and `[floc, ∞)` on a lattice, whose first bin
+/// starts there.
+#[test]
+fn a_positive_family_takes_its_floor_only_on_a_lattice() {
+    let mut c = cfg(DistFamily::Gamma, Some(2.0));
+    assert!(!c.takes(2.0) && c.takes(2.5) && !c.takes(1.5));
+    c.resolution = Some(0.5);
+    assert!(c.takes(2.0) && c.takes(2.5) && !c.takes(1.5));
+}
+
+/// A target's fixed state: its 32 bytes of moments and, for Johnson's SU and
+/// the NIG, three, 34 and 5 words of fit.
+#[test]
+fn the_four_parameter_families_hold_their_fits_words() {
+    for family in [DistFamily::JohnsonSu, DistFamily::Nig] {
+        assert_eq!(cfg(family, None).target_bytes(), 32 + 8 * (3 + 34 + 5));
+    }
+}
