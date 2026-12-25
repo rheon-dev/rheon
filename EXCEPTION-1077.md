@@ -9,8 +9,9 @@ which is not tested, its own error no longer has to be finite, which was the sam
 **Which saved models.** `garch` under `vol="figarch"` saved while it still waits for its start. A model that has started
 reads none of it. The layout is unchanged and no state is refused.
 
-**What moves on ordinary streams.** Nothing seen. Over 200 simulated streams at `truncation=100`, of up to 4,200 rows, 40 of each of five
-kinds, half under the default start, the old and the new reading gave one decision on each of the 1,063 tries of a start.
+**What moves on ordinary streams.** Nothing seen. Over 200 simulated streams at `truncation=100`, of up to 4,200
+rows, 40 of each of five kinds, half under the default start, the old and the new reading gave one decision on each of
+the 1,063 tries of a start.
 A stream with long memory does not meet the case: the information was singular on none of 823 tries at `(phi, d, beta)` of
 `(0.2, 0.45, 0.4)`, `(0.1, 0.6, 0.5)`, `(0, 0.45, 0)` and `(0.2, 0.45, 0.2)`. At constant variance it was on 58 of 240,
 at `d` near 0 and `phi = beta` anywhere from 0 to 0.5. `omega` was off its floor on each, and its own error, which the

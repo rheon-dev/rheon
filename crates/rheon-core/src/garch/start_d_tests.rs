@@ -234,7 +234,7 @@ fn starts_at_phi_equal_to_beta_are_read_alike() {
         ("falling", [0.1, 0.2, 0.45, 0.4], 2_000, 1e-5, 100),
         ("falling", [0.1, 0.2, 0.45, 0.4], 2_000, 1e-5, 1_000),
     ] {
-        let (mut meets, mut served, mut lost) = (0, 0, 0);
+        let (mut meets, mut served, mut lost, mut under) = (0, 0, 0, 0);
         for seed in 0..24 {
             let mut rows = series(theta, n, 1 + seed);
             rows[n / 2..].iter_mut().for_each(|r| r[0] *= fall);
@@ -244,9 +244,12 @@ fn starts_at_phi_equal_to_beta_are_read_alike() {
             meets += usize::from(same);
             served += usize::from(got.se_ok);
             lost += usize::from(same && !se.is_finite());
+            // Over the floor the reading is the whole inverse's, to the bit.
+            let h = figarch_likelihood(&rows, backcast(&rows), lags, &got.theta, true).h;
+            under += usize::from(collinear(&h, 4, 4));
         }
         println!(
-            "STARTS {name} {n} rows {lags} lags: {meets} at phi = beta, {served} pass, {lost} without an error, of 24"
+            "STARTS {name} {n} rows {lags} lags: {meets} at phi = beta, {served} pass, {lost} without an error, {under} with a pivot under the floor, of 24"
         );
         assert_eq!(lost, 0, "{name} {n} {lags}");
     }
