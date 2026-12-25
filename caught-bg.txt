@@ -46,3 +46,52 @@ crates/rheon-core/src/lasso.rs:1380:57: replace * with / in Lasso::solve_in
 crates/rheon-core/src/lasso.rs:1380:50: replace + with - in Lasso::solve_in
 crates/rheon-core/src/lasso.rs:1380:50: replace + with * in Lasso::solve_in
 crates/rheon-core/src/lasso.rs:1381:39: replace && with || in Lasso::solve_in
+crates/rheon-core/src/lasso.rs:1381:33: replace > with == in Lasso::solve_in
+crates/rheon-core/src/lasso.rs:1381:33: replace > with < in Lasso::solve_in
+crates/rheon-core/src/lasso.rs:1416:30: replace += with -= in Lasso::solve_in
+crates/rheon-core/src/lasso.rs:1464:29: replace += with -= in Lasso::solve_in
+crates/rheon-core/src/lasso.rs:1470:9: replace Lasso::restart_schedule with ()
+crates/rheon-core/src/lasso.rs:1585:25: replace && with || in soft_over
+crates/rheon-core/src/lasso.rs:1585:15: delete ! in soft_over
+crates/rheon-core/src/lasso.rs:1585:32: replace < with == in soft_over
+crates/rheon-core/src/lasso.rs:1585:32: replace < with > in soft_over
+crates/rheon-core/src/lasso.rs:1585:34: delete - in soft_over
+crates/rheon-core/src/lasso.rs:1700:55: replace + with - in cd_sweep
+crates/rheon-core/src/lasso.rs:1700:55: replace + with * in cd_sweep
+crates/rheon-core/src/lasso.rs:1900:31: replace && with || in <impl OnlineModel for Lasso>::step_row_into
+crates/rheon-core/src/lasso.rs:1996:41: replace >= with < in <impl OnlineModel for Lasso>::step_row_into
+crates/rheon-core/src/lasso.rs:2011:52: replace * with + in <impl OnlineModel for Lasso>::step_row_into
+crates/rheon-core/src/lasso.rs:2011:52: replace * with / in <impl OnlineModel for Lasso>::step_row_into
+crates/rheon-core/src/lasso.rs:2011:47: replace - with / in <impl OnlineModel for Lasso>::step_row_into
+crates/rheon-core/src/lasso.rs:2011:58: replace - with / in <impl OnlineModel for Lasso>::step_row_into
+crates/rheon-core/src/lasso.rs:2013:57: replace && with || in <impl OnlineModel for Lasso>::step_row_into
+crates/rheon-core/src/lasso.rs:2013:41: replace && with || in <impl OnlineModel for Lasso>::step_row_into
+crates/rheon-core/src/lasso.rs:2013:51: replace > with == in <impl OnlineModel for Lasso>::step_row_into
+crates/rheon-core/src/lasso.rs:2013:51: replace > with < in <impl OnlineModel for Lasso>::step_row_into
+crates/rheon-core/src/lasso.rs:2013:51: replace > with >= in <impl OnlineModel for Lasso>::step_row_into
+crates/rheon-core/src/lasso.rs:2022:49: replace + with - in <impl OnlineModel for Lasso>::step_row_into
+crates/rheon-core/src/lasso.rs:2022:49: replace + with * in <impl OnlineModel for Lasso>::step_row_into
+crates/rheon-core/src/lasso.rs:2022:44: replace * with + in <impl OnlineModel for Lasso>::step_row_into
+crates/rheon-core/src/lasso.rs:2023:40: replace - with + in <impl OnlineModel for Lasso>::step_row_into
+crates/rheon-core/src/lasso.rs:2023:40: replace - with / in <impl OnlineModel for Lasso>::step_row_into
+crates/rheon-core/src/lasso.rs:2023:54: replace + with - in <impl OnlineModel for Lasso>::step_row_into
+crates/rheon-core/src/lasso.rs:2023:54: replace + with * in <impl OnlineModel for Lasso>::step_row_into
+crates/rheon-core/src/lasso.rs:2023:49: replace * with + in <impl OnlineModel for Lasso>::step_row_into
+crates/rheon-core/src/lasso.rs:2023:49: replace * with / in <impl OnlineModel for Lasso>::step_row_into
+crates/rheon-core/src/lasso.rs:2024:75: replace + with - in <impl OnlineModel for Lasso>::step_row_into
+crates/rheon-core/src/lasso.rs:2024:75: replace + with * in <impl OnlineModel for Lasso>::step_row_into
+crates/rheon-core/src/lasso.rs:2024:53: replace * with + in <impl OnlineModel for Lasso>::step_row_into
+crates/rheon-core/src/lasso.rs:2024:53: replace * with / in <impl OnlineModel for Lasso>::step_row_into
+crates/rheon-core/src/lasso.rs:2024:83: replace * with + in <impl OnlineModel for Lasso>::step_row_into
+crates/rheon-core/src/lasso.rs:2024:83: replace * with / in <impl OnlineModel for Lasso>::step_row_into
+crates/rheon-core/src/lasso.rs:2024:79: replace * with + in <impl OnlineModel for Lasso>::step_row_into
+crates/rheon-core/src/lasso.rs:2024:79: replace * with / in <impl OnlineModel for Lasso>::step_row_into
+crates/rheon-core/src/lasso.rs:2052:63: delete ! in <impl OnlineModel for Lasso>::step_row_into
+crates/rheon-core/src/lasso.rs:2054:48: delete ! in <impl OnlineModel for Lasso>::step_row_into
+crates/rheon-core/src/lasso.rs:2055:52: replace < with == in <impl OnlineModel for Lasso>::step_row_into
+crates/rheon-core/src/lasso.rs:2055:52: replace < with > in <impl OnlineModel for Lasso>::step_row_into
+crates/rheon-core/src/lasso.rs:2055:52: replace < with <= in <impl OnlineModel for Lasso>::step_row_into
+crates/rheon-core/src/lasso.rs:2077:28: replace <= with > in <impl OnlineModel for Lasso>::step_row_into
+crates/rheon-core/src/lasso.rs:2091:23: replace || with && in <impl OnlineModel for Lasso>::step_row_into
+crates/rheon-core/src/lasso.rs:2091:34: replace && with || in <impl OnlineModel for Lasso>::step_row_into
+crates/rheon-core/src/lasso.rs:2091:27: delete ! in <impl OnlineModel for Lasso>::step_row_into
