@@ -1,0 +1,801 @@
+//! The test of `dynamic_factor`'s start ([`super::super::trial`]): its null
+//! against scipy's Student density and sums formed from the rows, its
+//! evidence replayed by the textbook filter, the fit on trial against a
+//! started model, what starts the model and what holds it, and how often
+//! independent series start one.
+
+use super::super::em::Stats;
+use super::super::trial::{START_LEVEL, Trial, ln_student};
+use super::streams::{bits, diag, panel};
+use super::*;
+
+/// The model's start, which waits.
+fn start(m: &DynamicFactor) -> &start::Start {
+    m.start.as_ref().expect("a start that waits")
+}
+
+fn trial(m: &mut DynamicFactor) -> &mut Trial {
+    &mut m.start.as_mut().expect("a start that waits").trial
+}
+
+/// The model fed `rows`, each at a clock step of 1 and weight 1.
+fn fed(c: DynamicFactorCfg, rows: &[Vec<f64>]) -> DynamicFactor {
+    let mut m = DynamicFactor::new(c).unwrap();
+    for y in rows {
+        m.step(&[], &as_opt(y), 1.0, 1.0);
+    }
+    m
+}
+
+/// `scipy.stats.t.logpdf(d, k - own, scale=sqrt(ss (1 + own / k) / (k -
+/// own)))`, scipy 1.18.1.
+#[test]
+fn a_series_next_value_has_students_density() {
+    for (d, k, ss, own, want) in [
+        (0.7, 2.0, 0.5, 1.0, -1.5036823016922358),
+        (-3.0, 9.0, 12.5, 1.0, -3.4739633629861135),
+        (0.4, 1.0, 2.0, 0.0, -1.568264517265501),
+        (25.0, 40.0, 30.0, 0.0, -63.99182285287296),
+        (1.5, 3.7, 4.2, 1.0, -2.001175962388821),
+    ] {
+        close(ln_student(d, k, ss, own), want, 1e-14, "ln t");
+    }
+}
+
+/// Rows of three series with holes, their weights, and the sums of each
+/// series over the rows that observe it: count, mean, sum of squares.
+fn holed(intercept: bool) -> (Vec<(f64, Vec<f64>)>, Vec<[f64; 3]>) {
+    let mut d = Draws(961);
+    let rows: Vec<(f64, Vec<f64>)> = (0..40)
+        .map(|t| {
+            let y = (0..3)
+                .map(|i| {
+                    let v = 5.0 * i as f64 + (1.0 + i as f64) * d.next();
+                    if (t + i) % (5 + i) == 0 { f64::NAN } else { v }
+                })
+                .collect();
+            (0.25 + (t % 7) as f64, y)
+        })
+        .collect();
+    let sums = (0..3)
+        .map(|i| {
+            let v: Vec<f64> = rows
+                .iter()
+                .map(|(_, y)| y[i])
+                .filter(|v| !v.is_nan())
+                .collect();
+            let c = v.len() as f64;
+            if intercept {
+                [
+                    c,
+                    oracle::sum(v.iter().copied()) / c,
+                    oracle::centred_comoment(&v, &v) / c,
+                ]
+            } else {
+                [c, 0.0, oracle::dot(v.iter().map(|x| (*x, *x)))]
+            }
+        })
+        .collect();
+    (rows, sums)
+}
+
+#[test]
+fn the_exact_nulls_sums_are_the_rows_own() {
+    for intercept in [true, false] {
+        let s = Shape::new(3, 1, 1, intercept);
+        let (rows, want) = holed(intercept);
+        let mut t = Trial::new(&s);
+        let mut top: f64 = 0.0;
+        for (w, y) in &rows {
+            t.learn(&s, *w, y);
+            top = top.max(*w);
+            assert_eq!(t.w_max, top);
+        }
+        for (i, [c, mean, ss]) in want.into_iter().enumerate() {
+            assert_eq!(t.count[i], c);
+            close(t.mean[i], mean, 1e-14, "mean");
+            close(t.ss[i], ss, 1e-13, "sum of squares");
+        }
+        if !intercept {
+            assert_eq!(t.mean, vec![0.0; 3]);
+        }
+    }
+}
+
+/// The fit's own sums of one series each: weight, mean, spread, squared
+/// weights.
+fn own_sums(vi: &[f64], ybar: &[f64], myy: &[f64], sqi: &[f64]) -> Stats {
+    Stats {
+        vi: vi.to_vec(),
+        ybar: ybar.to_vec(),
+        myy: myy.to_vec(),
+        sqi: sqi.to_vec(),
+        ..Stats::default()
+    }
+}
+
+#[test]
+fn the_null_is_the_better_of_the_two_predictions_of_the_series_a_row_observes() {
+    for (intercept, own) in [(true, 1.0), (false, 0.0)] {
+        let s = Shape::new(3, 1, 1, intercept);
+        let (rows, _) = holed(intercept);
+        let mut t = Trial::new(&s);
+        rows.iter().for_each(|(w, y)| t.learn(&s, *w, y));
+        let y = [0.3, 4.0, 11.0];
+        let ones = [1.0; 3];
+        let exact = |on: &[usize]| -> f64 {
+            on.iter()
+                .map(|&i| ln_student(y[i] - t.mean[i], t.count[i], t.ss[i], own))
+                .sum()
+        };
+        // The fit's sums: a Kish count of 6² / 9 = 4, the variance `M / V`.
+        let alike = |on: &[usize], var: f64| -> f64 {
+            on.iter()
+                .map(|&i| ln_student(y[i] - y[i], 4.0, 4.0 * var, own))
+                .sum()
+        };
+        let fit = |var: f64| own_sums(&[6.0; 3], &y, &[6.0 * var; 3], &[9.0; 3]);
+        let all = [0, 1, 2];
+        // Their means at the row itself: a narrow spread predicts it better
+        // than the rows' own sums do, a wide one worse.
+        assert!(alike(&all, 0.01) > exact(&all) && alike(&all, 1e6) < exact(&all));
+        close(
+            t.ln_null(&s, &fit(0.01), &ones, &y),
+            alike(&all, 0.01),
+            1e-14,
+            "the fit's own sums",
+        );
+        close(
+            t.ln_null(&s, &fit(1e6), &ones, &y),
+            exact(&all),
+            1e-14,
+            "the exact null",
+        );
+        // A series not observed, and one the fit's density leaves out.
+        let hole = [y[0], f64::NAN, y[2]];
+        close(
+            t.ln_null(&s, &fit(1e6), &ones, &hole),
+            exact(&[0, 2]),
+            1e-14,
+            "a hole",
+        );
+        for none in [0.0, f64::NAN] {
+            close(
+                t.ln_null(&s, &fit(1e6), &[1.0, 1.0, none], &y),
+                exact(&[0, 1]),
+                1e-14,
+                "no variance",
+            );
+        }
+        // Sums a decay has taken to nothing leave the exact null.
+        let gone = own_sums(&[0.0; 3], &y, &[0.0; 3], &[0.0; 3]);
+        close(
+            t.ln_null(&s, &gone, &ones, &y),
+            exact(&all),
+            1e-14,
+            "sums of nothing",
+        );
+        assert_eq!(t.ln_null(&s, &fit(1.0), &ones, &[f64::NAN; 3]), 0.0);
+    }
+}
+
+#[test]
+fn a_row_scores_at_its_weight_over_the_largest_so_far() {
+    let s = Shape::new(3, 1, 1, true);
+    let mut t = Trial::new(&s);
+    t.learn(&s, 4.0, &[1.0, 2.0, 3.0]);
+    t.evidence = 2.0;
+    t.score(1.0, -3.0, -5.0);
+    close(t.evidence, 2.0 * f64::exp(0.5), 1e-15, "a quarter's power");
+    t.evidence = 2.0;
+    t.score(4.0, -3.0, -5.0);
+    close(t.evidence, 2.0 * f64::exp(2.0), 1e-15, "the largest's");
+    // A row heavier than every one before it counts once, not more.
+    t.evidence = 2.0;
+    t.score(40.0, -5.0, -3.0);
+    close(t.evidence, 2.0 * f64::exp(-2.0), 1e-15, "a heavier one's");
+    // No number is no evidence, and what is lost stays lost.
+    for (q, p) in [
+        (f64::NAN, 0.0),
+        (f64::NEG_INFINITY, 0.0),
+        (f64::NEG_INFINITY, f64::NEG_INFINITY),
+    ] {
+        t.evidence = 2.0;
+        t.score(1.0, q, p);
+        assert_eq!(t.evidence, 0.0);
+        t.score(1.0, f64::INFINITY, 0.0);
+        assert_eq!(t.evidence, 0.0);
+    }
+}
+
+#[test]
+fn the_fits_share_one_level_and_it_is_reached_at_its_inverse() {
+    let mut t = Trial::new(&Shape::new(2, 1, 1, true));
+    assert!(!t.running && !t.shown());
+    let mut given = 0.0;
+    for j in 1..=1000 {
+        t.running = false;
+        t.begin();
+        assert!(t.running);
+        assert_eq!(t.fits, j);
+        given += 1.0 / (f64::from(j) * (f64::from(j) + 1.0));
+        close(t.evidence, given, 1e-14, "the shares given out");
+    }
+    // Together 1 less the shares not given: 1 - 1/1001.
+    close(t.evidence, 1000.0 / 1001.0, 1e-13, "their sum");
+    assert_eq!(START_LEVEL, 0.001);
+    t.evidence = 1000.0;
+    assert!(t.shown());
+    t.evidence = 1000.0_f64.next_down();
+    assert!(!t.shown());
+}
+
+/// The evidence after each row of a trial, by a second computation: the
+/// fit's density by the textbook filter (the innovations' covariance in
+/// full, faer's LU), the null's from every row so far.
+fn replay(c: &DynamicFactorCfg, rows: &[(f64, f64, Vec<f64>)]) -> usize {
+    let s = c.shape();
+    let own = f64::from(u8::from(s.intercept));
+    let mut m = DynamicFactor::new(c.clone()).unwrap();
+    let mut scored = 0;
+    for (t, (w, step, y)) in rows.iter().enumerate() {
+        let before = m.clone();
+        m.step(&[], &as_opt(y), *step, *w);
+        let on = before.start.as_ref().is_some_and(|b| b.trial.running);
+        if !on {
+            continue;
+        }
+        let (_, _, ln_q) = dense_step(&s, &before.prm, &before.a, &before.p, y);
+        // Each series' rows before this one: values, weights decayed to the
+        // last of them, weights as given.
+        let (mut exact, mut alike) = (0.0, 0.0);
+        for i in (0..s.n).filter(|&i| !y[i].is_nan()) {
+            let mut decay = 1.0;
+            let mut seen = Vec::new();
+            for (w, step, y) in rows[..t].iter().rev() {
+                if !y[i].is_nan() {
+                    seen.push((y[i], w * decay));
+                }
+                decay *= c.decay.factor(*step);
+            }
+            let line = |of: &dyn Fn(f64) -> f64| {
+                let v = oracle::sum(seen.iter().map(|x| of(x.1)));
+                let sq = oracle::sum(seen.iter().map(|x| of(x.1).powi(2)));
+                let mean = own * oracle::dot(seen.iter().map(|x| (of(x.1), x.0))) / v;
+                let ss = oracle::sum(seen.iter().map(|x| of(x.1) * (x.0 - mean).powi(2)));
+                let k = v * v / sq;
+                ln_student(y[i] - mean, k, k * ss / v, own)
+            };
+            exact += line(&|_| 1.0);
+            alike += line(&|w| w);
+        }
+        let top = rows[..=t].iter().fold(0.0f64, |top, r| top.max(r.0));
+        let want = before.start.as_ref().unwrap().trial.evidence
+            * f64::exp(w / top * (ln_q - f64::max(exact, alike)));
+        scored += 1;
+        match m.start.as_ref() {
+            None => assert!(want > 999.0, "row {t}: started at {want}"),
+            // A new fit adds its share once the row is scored.
+            Some(b) if b.trial.fits > before.start.as_ref().unwrap().trial.fits => {
+                let j = f64::from(b.trial.fits);
+                close(
+                    b.trial.evidence,
+                    want + 1.0 / (j * (j + 1.0)),
+                    1e-7,
+                    "evidence",
+                );
+            }
+            Some(b) => close(b.trial.evidence, want, 1e-7, "evidence"),
+        }
+    }
+    assert!(m.started(), "the evidence reaches its level");
+    scored
+}
+
+#[test]
+fn the_evidence_is_the_textbook_filters_density_over_the_nulls() {
+    // A weak persistent factor, so that the trial lasts; weights, holes and a
+    // decay each on their own and together.
+    let mut tr = panel(8, 1, &[0.98], 400, 31);
+    let weak = |v: &mut Vec<f64>| v.iter_mut().for_each(|x| *x *= 0.2);
+    weak(&mut tr.prm.loadings);
+    let ys = simulate(&tr.prm, &tr.s, 400, 0.0, 31);
+    let holes = simulate(&tr.prm, &tr.s, 400, 0.15, 31);
+    let mut d = Draws(32);
+    let ws: Vec<f64> = (0..400).map(|_| f64::exp(0.7 * d.next())).collect();
+    let rows = |ys: &[Vec<f64>], weighted: bool| -> Vec<(f64, f64, Vec<f64>)> {
+        ys.iter()
+            .zip(&ws)
+            .map(|(y, w)| (if weighted { *w } else { 1.0 }, 1.0, y.clone()))
+            .collect()
+    };
+    let hl = Decay::Halflife(60.0);
+    let mut scored = 0;
+    for (rows, decay, intercept) in [
+        (rows(&ys, false), Decay::Lam(1.0), true),
+        (rows(&ys, true), Decay::Lam(1.0), true),
+        (rows(&holes, true), hl, true),
+        (rows(&holes, false), hl, false),
+    ] {
+        let c = DynamicFactorCfg {
+            decay,
+            ..cfg(8, 1, 1, intercept)
+        };
+        scored += replay(&c, &rows);
+    }
+    assert!(scored >= 50, "{scored} rows scored");
+}
+
+#[test]
+fn a_fit_on_trial_runs_as_a_started_model_does() {
+    // The model at its first fit, beside the same one started by hand; a
+    // smoother, a decay, and a gap of forty half-lives in the trial, which
+    // both take as far as the rows the fit needs.
+    let weak = weak_panel(8, 0.98, 41);
+    let c = DynamicFactorCfg {
+        decay: Decay::Halflife(40.0),
+        ..cfg(8, 1, 1, true)
+    };
+    let mut m = DynamicFactor::new(c).unwrap();
+    let mut rows = weak.iter();
+    while !m.start.as_ref().is_some_and(|b| b.trial.running) {
+        m.step(&[], &as_opt(rows.next().unwrap()), 1.0, 1.0);
+    }
+    let mut by_hand = m.clone();
+    by_hand.start = None;
+    let fits = start(&m).trial.fits;
+    let mut both = 0;
+    for (t, y) in rows.enumerate() {
+        let step = if t == 6 { 1600.0 } else { 1.0 };
+        let w = 1.0 + (t % 3) as f64;
+        let out = m.step(&[], &as_opt(y), step, w);
+        assert!(out.pred.iter().all(|v| v.is_nan()), "reported on trial");
+        let want = by_hand.step(&[], &as_opt(y), step, w);
+        assert!(want.pred.iter().all(|v| !v.is_nan()));
+        if m.started() || start(&m).trial.fits > fits || !start(&m).trial.running {
+            break;
+        }
+        assert_eq!(m.prm, by_hand.prm, "row {t}");
+        assert_eq!(m.stats, by_hand.stats, "row {t}");
+        assert_eq!((&m.a, &m.p), (&by_hand.a, &by_hand.p), "row {t}");
+        both += 1;
+    }
+    assert!(both > 10, "{both} rows on trial, the gap in them");
+    // The weight reported is the clock's until the start: the gap leaves it
+    // the rows after it.
+    assert!(m.w < by_hand.w, "{} {}", m.w, by_hand.w);
+}
+
+/// 400 rows of `n` series on one factor of coefficient `phi` and variance
+/// 1, loadings half those of [`panel`].
+fn weak_panel(n: usize, phi: f64, seed: u64) -> Vec<Vec<f64>> {
+    let mut p = panel(n, 1, &[phi], 1, seed);
+    let unit = 0.5 * (1.0 - phi * phi).sqrt();
+    p.prm.loadings.iter_mut().for_each(|v| *v *= unit);
+    simulate(&p.prm, &p.s, 400, 0.0, seed)
+}
+
+#[test]
+fn a_row_that_forms_no_update_leaves_the_evidence() {
+    let mut m = DynamicFactor::new(cfg(8, 1, 1, true)).unwrap();
+    for y in &weak_panel(8, 0.98, 41) {
+        if m.start.as_ref().is_some_and(|b| b.trial.running) {
+            break;
+        }
+        m.step(&[], &as_opt(y), 1.0, 1.0);
+    }
+    assert!(start(&m).trial.running);
+    let held = start(&m).trial.evidence;
+    assert!(held > 0.0);
+    // A covariance with no factor.
+    m.p.fill(f64::NAN);
+    m.step(&[], &[Some(0.1); 8], 1.0, 1.0);
+    assert_eq!(start(&m).trial.evidence, held);
+}
+
+/// The buffer's rows as [`start::fit`] reads them.
+fn buffered(m: &DynamicFactor) -> Vec<f64> {
+    start(m).rows.iter().copied().collect()
+}
+
+#[test]
+fn the_start_is_the_fit_of_every_row_up_to_the_one_that_shows_the_factors() {
+    let ys = weak_panel(8, 0.9, 44);
+    let c = cfg(8, 1, 1, true);
+    let mut m = DynamicFactor::new(c.clone()).unwrap();
+    for (t, y) in ys.iter().enumerate() {
+        let before = m.clone();
+        let out = m.step(&[], &as_opt(y), 1.0, 1.0);
+        assert!(out.pred.iter().all(|v| v.is_nan()), "row {t}");
+        if !m.started() {
+            assert_eq!(start(&m).trial.running, start(&m).trial.fits > 0);
+            if start(&m).trial.running {
+                assert!(!start(&m).trial.shown());
+                assert_eq!(m.own_reason(), Reason::NotIdentified);
+            }
+            continue;
+        }
+        assert!(start(&before).trial.running, "a fit that was on trial");
+        assert!(
+            start(&before).next_try > t as u64 + 1,
+            "between two tries, so the evidence starts it"
+        );
+        let mut rows = buffered(&before);
+        rows.extend([1.0, 1.0, 0.0]);
+        rows.extend(y);
+        let want = start::fit(&m.shape(), &rows, start::MIN_RESIDUAL_DOF).unwrap();
+        assert_eq!(m.prm, want.params);
+        assert_eq!(m.stats, want.stats);
+        assert_eq!((&m.a, &m.p), (&want.a, &want.p));
+        assert_eq!(m.own_reason(), Reason::None);
+        assert!(m.step(&[], &as_opt(&ys[t + 1]), 1.0, 1.0).pred[0].is_finite());
+        assert_eq!(m.state_bytes(), c.fixed_bytes().unwrap());
+        return;
+    }
+    panic!("never started");
+}
+
+#[test]
+fn a_later_fit_takes_the_place_of_the_one_on_trial_and_goes_on_with_its_evidence() {
+    let ys = weak_panel(8, 0.98, 45);
+    let mut m = DynamicFactor::new(cfg(8, 1, 1, true)).unwrap();
+    let mut replaced = 0;
+    for y in &ys {
+        let before = m.clone();
+        m.step(&[], &as_opt(y), 1.0, 1.0);
+        if m.started() {
+            break;
+        }
+        let (was, is) = (&start(&before).trial, &start(&m).trial);
+        if is.fits > was.fits {
+            assert_eq!(start(&before).next_try, start(&m).seen);
+            assert_eq!(start(&m).next_try, 2 * start(&m).seen);
+            let want = start::fit(&m.shape(), &buffered(&m), start::MIN_RESIDUAL_DOF).unwrap();
+            assert_eq!(m.prm, want.params);
+            assert_eq!((&m.a, &m.p), (&want.a, &want.p));
+            replaced += usize::from(was.running);
+        }
+    }
+    assert!(replaced >= 1, "{replaced}");
+}
+
+#[test]
+fn factors_shown_wait_for_a_fit_that_passes() {
+    // A total beside its parts, its evidence put past the level by hand: the
+    // fit that evidence calls for leaves the total no degrees of freedom.
+    let parts = panel(5, 1, &[0.9], 64, 9701);
+    let with = |noise: f64, y: &[f64], t: usize| {
+        let mut y = y.to_vec();
+        y.push(y.iter().sum::<f64>() + noise * ((t * 37 % 11) as f64 - 5.0));
+        y
+    };
+    let mut m = DynamicFactor::new(cfg(6, 1, 1, true)).unwrap();
+    // Noise on the total for as long as it takes to put a fit on trial.
+    let mut t = 0;
+    while !m.start.as_ref().is_some_and(|b| b.trial.running) {
+        m.step(&[], &as_opt(&with(1.0, &parts.ys[t], t)), 1.0, 1.0);
+        t += 1;
+    }
+    trial(&mut m).evidence = 1e300;
+    // The buffer becomes one whose total is exact.
+    let exact: Vec<f64> = parts.ys[..t]
+        .iter()
+        .flat_map(|y| [1.0, 1.0, 0.0].into_iter().chain(with(0.0, y, 0)))
+        .collect();
+    m.start.as_mut().unwrap().rows = exact.into();
+    m.step(&[], &as_opt(&with(0.0, &parts.ys[t], t)), 1.0, 1.0);
+    assert!(!m.started());
+    assert!(!start(&m).trial.running, "the trial ends");
+    assert!(start(&m).trial.shown(), "what it showed stands");
+    assert_eq!(m.own_reason(), Reason::SeriesFittedExactly);
+    let next = start(&m).next_try;
+    assert_eq!(next, 2 * (t as u64 + 1));
+    // No row before the next try fits again; at it, the buffer sound again,
+    // the fit starts the model with no trial of its own.
+    let sound: Vec<f64> = panel(6, 1, &[0.9], next as usize, 9702)
+        .ys
+        .iter()
+        .flat_map(|y| [1.0, 1.0, 0.0].into_iter().chain(y.iter().copied()))
+        .collect();
+    m.start.as_mut().unwrap().rows = sound.into();
+    for row in t as u64 + 2..=next {
+        assert!(!m.started(), "row {row}");
+        assert_eq!(start(&m).next_try, next);
+        m.step(&[], &as_opt(&parts_row(&parts.ys, row)), 1.0, 1.0);
+    }
+    assert!(m.started());
+}
+
+/// Six values of no line, for a row past the buffer the test sets.
+fn parts_row(ys: &[Vec<f64>], row: u64) -> Vec<f64> {
+    let mut y = ys[row as usize].clone();
+    y.push(0.3 * y[0]);
+    y
+}
+
+#[test]
+fn a_fit_stops_at_the_same_iteration_in_any_units() {
+    // Powers of 2 are exact, so the fit is the same to the bit: in the
+    // series' own units the likelihood of 2^-300 was so far from 0 that EM
+    // stopped at its first iterations.
+    let p = panel(6, 1, &[0.9], 30, 46);
+    let s = p.s;
+    let rows = |of: &dyn Fn(usize) -> f64| -> Vec<f64> {
+        p.ys.iter()
+            .enumerate()
+            .flat_map(|(t, y)| {
+                let hole = move |i: usize, v: f64| if t % 9 == i { f64::NAN } else { v };
+                [1.0 + (t % 2) as f64, 1.0, 0.0]
+                    .into_iter()
+                    .chain(y.iter().enumerate().map(move |(i, v)| hole(i, *v)))
+                    .collect::<Vec<_>>()
+            })
+            .enumerate()
+            .map(|(k, v)| {
+                let at = k % (s.n + start::ROW_HEAD);
+                if at < start::ROW_HEAD {
+                    v
+                } else {
+                    v * of(at - start::ROW_HEAD)
+                }
+            })
+            .collect()
+    };
+    let units = |i: usize| f64::powi(2.0, [300, 280, 300, 310, 290, 300][i]);
+    let one = start::fit(&s, &rows(&|_| 1.0), 0.0).unwrap();
+    for scale in [
+        &units as &dyn Fn(usize) -> f64,
+        &|i: usize| 1.0 / units(i),
+        &|i: usize| if i % 2 == 0 { units(i) } else { 1.0 },
+    ] {
+        let two = start::fit(&s, &rows(scale), 0.0).unwrap();
+        assert_eq!(one.params.tr, two.params.tr);
+        for i in 0..s.n {
+            assert_eq!(one.params.lam[i] * scale(i), two.params.lam[i], "loading");
+            assert_eq!(one.params.s2[i] * scale(i) * scale(i), two.params.s2[i]);
+        }
+        assert_eq!((&one.a, &one.p), (&two.a, &two.p));
+    }
+}
+
+#[test]
+fn a_state_saved_on_any_row_of_a_trial_continues_to_the_bit() {
+    let ys = weak_panel(6, 0.95, 47);
+    let c = DynamicFactorCfg {
+        decay: Decay::Halflife(200.0),
+        smooth_lag: Some(2),
+        ..cfg(6, 1, 1, true)
+    };
+    let mut m = DynamicFactor::new(c.clone()).unwrap();
+    let begins = ys
+        .iter()
+        .position(|y| {
+            m.step(&[], &as_opt(y), 1.0, 1.0);
+            m.started()
+        })
+        .expect("a start");
+    let ys = &ys[..begins + 6];
+    let whole = fed(c.clone(), ys);
+    let mut on_trial = 0;
+    for cut in 1..ys.len() {
+        let m = fed(c.clone(), &ys[..cut]);
+        on_trial += usize::from(m.start.as_ref().is_some_and(|b| b.trial.running));
+        let saved = bits(&m);
+        let mut back =
+            DynamicFactor::restore(&rmp_serde::from_slice::<State>(&saved).unwrap()).unwrap();
+        assert_eq!(bits(&back), saved, "cut {cut}");
+        for y in &ys[cut..] {
+            back.step(&[], &as_opt(y), 1.0, 1.0);
+        }
+        assert_eq!(bits(&back), bits(&whole), "cut {cut}");
+    }
+    assert!(on_trial > 5, "{on_trial} rows on trial");
+}
+
+#[test]
+fn a_trial_of_the_wrong_shape_is_refused() {
+    let m = fed(cfg(5, 1, 1, true), &weak_panel(5, 0.9, 48)[..4]);
+    assert!(DynamicFactor::restore(&m.state()).is_ok());
+    let each: [fn(&mut Trial) -> &mut Vec<f64>; 3] =
+        [|t| &mut t.count, |t| &mut t.mean, |t| &mut t.ss];
+    for of in each {
+        let mut bad = m.clone();
+        of(trial(&mut bad)).pop();
+        assert!(DynamicFactor::restore(&bad.state()).is_err());
+    }
+}
+
+#[test]
+fn a_start_holds_its_tests_numbers_and_its_cap_leaves_them_room() {
+    for n in [2usize, 7] {
+        let t = Trial::new(&Shape::new(n, 1, 1, true));
+        // The three sums a series, the evidence and the largest weight.
+        let held = t.count.len() + t.mean.len() + t.ss.len() + 2;
+        assert_eq!(super::super::trial::numbers(n as u64), held as u64);
+    }
+    let c = cfg(5, 1, 1, true);
+    let rows = start::min_rows(&c.shape());
+    let need = c.fixed_bytes().unwrap() + 8 * (3 * 5 + 2) + (rows * (5 + 3) * 8) as u64;
+    let at = |cap: u64| DynamicFactorCfg {
+        max_state_bytes: Some(cap),
+        ..c.clone()
+    };
+    assert!(at(need).validate().is_ok());
+    assert_eq!(at(need).buffer_rows(), rows);
+    assert_eq!(at(need - 1).buffer_rows(), rows - 1);
+    let told = at(need - 1).validate().unwrap_err();
+    assert!(told.contains("for its test and the 4 rows"), "{told}");
+    // Full, the state is at its cap and no more.
+    let ys = weak_panel(5, 0.9, 49);
+    let m = fed(at(need), &ys[..9]);
+    assert_eq!(m.state_bytes(), need);
+}
+
+/// The most of `k` streams that may start where each does with chance at
+/// most `level`: a count past it has a chance under 1e-6.
+fn most(k: u32, level: f64) -> u32 {
+    let mut p = (1.0 - level).powi(k as i32);
+    let (mut upto, mut x) = (p, 0);
+    while 1.0 - upto > 1e-6 {
+        p *= f64::from(k - x) / f64::from(x + 1) * level / (1.0 - level);
+        x += 1;
+        upto += p;
+    }
+    x
+}
+
+#[test]
+fn the_most_streams_a_level_allows_are_the_binomials() {
+    // scipy.stats.binom.isf(1e-6, k, p), scipy 1.18.1.
+    assert_eq!(most(100, 0.001), 4);
+    assert_eq!(most(2000, 0.001), 12);
+}
+
+/// How rows of independent series are drawn.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Null {
+    /// Normal, every weight 1.
+    Normal,
+    /// Normal, lognormal weights, a fifth of the values missing.
+    Weighted,
+    /// Student's t on 3 degrees of freedom.
+    Heavy,
+    /// Normal, each row's variance one over its lognormal weight.
+    Precision,
+}
+
+/// Of `streams` streams of `rows` rows of `n` independent series on `r`
+/// factors, those that start.
+fn started_on(kind: Null, n: usize, r: usize, streams: u64, rows: usize) -> u32 {
+    (0..streams)
+        .map(|seed| {
+            let mut d = Draws((seed + 1) << 32);
+            let mut m = DynamicFactor::new(cfg(n, r, 1, true)).unwrap();
+            for t in 0..rows {
+                let w = match kind {
+                    Null::Weighted | Null::Precision => f64::exp(d.next()),
+                    _ => 1.0,
+                };
+                let y: Vec<Option<f64>> = (0..n)
+                    .map(|i| {
+                        let mut v = d.next();
+                        if kind == Null::Heavy {
+                            let c: f64 = (0..3).map(|_| d.next().powi(2)).sum();
+                            v /= (c / 3.0).sqrt();
+                        }
+                        if kind == Null::Precision {
+                            v /= w.sqrt();
+                        }
+                        let hole = kind == Null::Weighted && (t * 7 + i * 3) % 5 == 0;
+                        (!hole).then_some(i as f64 + (0.5 + i as f64) * v)
+                    })
+                    .collect();
+                m.step(&[], &y, 1.0, w);
+                if m.started() {
+                    return 1;
+                }
+            }
+            0
+        })
+        .sum()
+}
+
+#[test]
+fn independent_series_start_no_more_often_than_the_level() {
+    for (kind, n, r) in [
+        (Null::Normal, 8, 2),
+        (Null::Weighted, 5, 1),
+        (Null::Precision, 8, 1),
+    ] {
+        let got = started_on(kind, n, r, 60, 50);
+        assert!(got <= most(60, START_LEVEL), "{kind:?} {n} {r}: {got}");
+    }
+}
+
+/// [`started_on`] on 2,000 streams of 160 rows, against the level.
+fn hold_the_level(kind: Null, n: usize, r: usize) {
+    let got = started_on(kind, n, r, 2000, 160);
+    eprintln!("{kind:?}, {n} series, {r} factors: {got} of 2000 start");
+    assert!(got <= most(2000, START_LEVEL), "{kind:?} {n} {r}: {got}");
+}
+
+#[test]
+#[ignore = "extended: a simulation, 160 rows on 2,000 streams"]
+fn normal_series_start_no_more_often_than_the_level() {
+    hold_the_level(Null::Normal, 5, 1);
+}
+
+#[test]
+#[ignore = "extended: a simulation, 160 rows on 2,000 streams"]
+fn normal_series_on_two_factors_start_no_more_often_than_the_level() {
+    hold_the_level(Null::Normal, 6, 2);
+}
+
+#[test]
+#[ignore = "extended: a simulation, 160 rows on 2,000 streams"]
+fn weighted_series_with_holes_start_no_more_often_than_the_level() {
+    hold_the_level(Null::Weighted, 5, 1);
+}
+
+#[test]
+#[ignore = "extended: a simulation, 160 rows on 2,000 streams"]
+fn heavy_tailed_series_start_no_more_often_than_the_level() {
+    hold_the_level(Null::Heavy, 5, 1);
+}
+
+/// The rows at which `streams` streams of a panel start, in order.
+fn starts(
+    streams: u64,
+    rows: usize,
+    of: impl Fn(u64) -> (DynamicFactorCfg, Vec<Vec<f64>>),
+) -> Vec<usize> {
+    let mut at: Vec<usize> = (0..streams)
+        .map(|seed| {
+            let (c, ys) = of(seed);
+            let mut m = DynamicFactor::new(c).unwrap();
+            ys[..rows]
+                .iter()
+                .position(|y| {
+                    m.step(&[], &as_opt(y), 1.0, 1.0);
+                    m.started()
+                })
+                .unwrap_or(rows)
+        })
+        .collect();
+    at.sort_unstable();
+    at
+}
+
+#[test]
+fn a_strong_factor_starts_the_model_within_a_few_rows_of_its_first_fit() {
+    let at = starts(40, 100, |seed| {
+        let p = panel(8, 1, &[0.98], 100, 9600 + seed);
+        (p.cfg(), p.ys)
+    });
+    eprintln!("strong: {at:?}");
+    assert!(at[0] >= 16, "the first fit is on 16 rows: {}", at[0]);
+    assert!(at[19] <= 20, "the median: {}", at[19]);
+}
+
+#[test]
+#[ignore = "extended: a simulation, two panels of 200 streams"]
+fn the_rows_a_start_takes() {
+    let strong = starts(200, 400, |seed| {
+        let p = panel(8, 2, &diag(&[0.6, 0.6]), 400, 9000 + seed);
+        (p.cfg(), p.ys)
+    });
+    let weak = starts(200, 400, |seed| {
+        (cfg(8, 1, 1, true), weak_panel(8, 0.9, 9000 + seed))
+    });
+    // Tries come as the rows double, so a median is told in tries: the third
+    // for two strong factors (10, 20, 40 rows), the fourth for a weak
+    // persistent one (16, 32, 64, 128). Every stream starts.
+    for (name, at, most) in [("two factors", &strong, 40), ("weak", &weak, 128)] {
+        eprintln!(
+            "{name}: median {}, 90% {}, last {}",
+            at[99], at[179], at[199]
+        );
+        assert!(at[99] <= most, "{name}: median {}", at[99]);
+        assert!(at[199] < 400, "{name}: a stream that never starts");
+    }
+}

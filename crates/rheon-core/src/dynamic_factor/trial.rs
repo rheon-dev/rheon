@@ -63,13 +63,13 @@
 //!
 //! # Where the level is not held
 //!
-//! The level is a theorem for normal rows. Of other independent rows with a
-//! variance, the ratio's logarithm has a mean under 0 at any fit's
-//! parameters, so `R` falls as the rows come, but no bound covers its
-//! early rise; simulations measure it. Rows that depend on each other are
-//! outside the null: each series an autoregression of its own, or one
-//! volatility common to all, is evidence against it, though no level is
-//! shared.
+//! The level is a theorem for normal rows. For other independent rows of
+//! finite variance the ratio's logarithm has a mean under 0 at any fit's
+//! parameters once the null's means and variances have settled, so `R` falls
+//! as the rows come, but no bound covers its early rise; simulations measure
+//! it. Rows that depend on each other are outside the null: series that are
+//! each an autoregression of their own, or that share one volatility, are
+//! evidence against it with no factor among them, and the model starts.
 //!
 //! The logarithms and gammas are the pure-Rust `libm` crate's: whether a
 //! start is accepted is a discrete outcome of a comparison at the rounding.

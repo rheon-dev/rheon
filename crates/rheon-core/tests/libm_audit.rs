@@ -326,19 +326,25 @@ const AUDIT: &[Entry] = &[
         path: "rheon-core/src/dynamic_factor/filter.rs",
         case: Case::DiscreteOutcome,
         fns: &["log"],
-        note: "the start's EM stopping rule and likelihood-ratio test read the log-density",
+        note: "the start's EM stopping rule and its test read the log-density",
     },
     Entry {
         path: "rheon-core/src/dynamic_factor/lin.rs",
         case: Case::DiscreteOutcome,
         fns: &["log"],
-        note: "the log-determinant in the start's likelihood-ratio test",
+        note: "the log-determinant in the density the start's test reads",
     },
     Entry {
         path: "rheon-core/src/dynamic_factor/start.rs",
         case: Case::DiscreteOutcome,
         fns: &["log"],
-        note: "the start's independent-series null in its likelihood-ratio test",
+        note: "the series' units in the log-likelihood EM stops by",
+    },
+    Entry {
+        path: "rheon-core/src/dynamic_factor/trial.rs",
+        case: Case::DiscreteOutcome,
+        fns: &["exp", "lgamma", "log", "log1p"],
+        note: "the evidence that starts the model, against its level",
     },
     Entry {
         path: "rheon-core/src/ensemble/boosting.rs",

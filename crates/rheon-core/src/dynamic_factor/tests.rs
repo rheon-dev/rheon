@@ -9,6 +9,7 @@ use crate::oracle;
 mod gaps;
 mod level;
 mod streams;
+mod trial;
 
 /// A seeded standard normal stream (Philox words through `ppnd16`).
 struct Draws(u64);

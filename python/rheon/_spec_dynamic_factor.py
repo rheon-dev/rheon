@@ -220,13 +220,13 @@ def dynamic_factor(
     few rows collapses and stays collapsed. So the first rows are buffered
     and fitted by batch EM (each E-step the filter and the Rauch-Tung-Striebel
     smoother over the buffer), started from the principal components of the
-    buffer's correlation. A fit is accepted once EM has converged (the
+    buffer's correlation. A fit must converge (the standardized series'
     log-likelihood moving by under ``1e-6`` of itself, within 500 iterations,
-    statsmodels' ``DynamicFactorMQ.fit`` rule) and a likelihood-ratio test
-    against independent series passes at ``0.001`` spent over every try. The
-    first try comes once Kish's count of the buffered rows passes the
-    parameters of one series' equation or of the VAR's; each later one once
-    the rows seen have doubled. A try whose buffer does not span the series
+    statsmodels' ``DynamicFactorMQ.fit`` rule), and then goes on trial: the
+    model starts once the rows after it have shown that the series share
+    factors. The first try comes once Kish's count of the buffered rows passes
+    the parameters of one series' equation or of the VAR's; each later one
+    once the rows seen have doubled. A try whose buffer does not span the series
     (its standardized rows' Gram not positive definite) is not fitted, since
     EM there drives a series' variance to its floor; a fit whose VAR is not
     stable is not accepted, nor is one that leaves some series' variance four
@@ -235,6 +235,21 @@ def dynamic_factor(
     factor has been spent on that one series. The buffer holds what ``max_state_bytes``
     leaves past the model's fixed part, its oldest row leaving as each new one
     comes.
+
+    **The trial.** A fit explains the rows it was fitted to better than
+    independent series do, the more so the fewer they are, so it is judged on
+    the rows after it. It runs on them unreported, and each multiplies the
+    evidence by ``(q_t / p_t) ** (w_t / max(w_1 … w_t))``: ``q_t`` the row's
+    density under the fit's one-step prediction, ``p_t`` its density with each
+    series predicted from its own past alone, by Student's t. The ``j``-th fit
+    adds ``1 / (j (j + 1))`` and goes on with what the earlier ones showed. At
+    ``1000`` the buffer, the last row included, is fitted once more and starts
+    the model. For independent normal series the evidence averages at most 1
+    on every row, so by Ville's inequality at most 0.1% of such streams ever
+    start, whatever the weights, the decay and the missing values, if they do
+    not depend on the series' values. No bound is proved for other tails.
+    Series that share no factor but whose rows depend on each other, each an
+    autoregression of its own, are evidence against the null and do start.
 
     **A total beside its parts.** A series that is a sum or a copy of others is
     fitted exactly, so its variance goes to ``0`` and the filter would read the

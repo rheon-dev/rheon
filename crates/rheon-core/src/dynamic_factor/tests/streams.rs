@@ -286,7 +286,8 @@ fn nulls_on_series_of_a_high_level_cost_nothing() {
             panel.ys = holed(&panel.ys, seed);
             let truth = panel.truth();
             let (pred, _) = run(panel.cfg(), &raised(&panel.ys, 1e3));
-            assert!(first_row(&pred) <= 32, "row {}", first_row(&pred));
+            // The tries are on 16, 32 and 64 rows; the trial ends by the third.
+            assert!(first_row(&pred) <= 64, "row {}", first_row(&pred));
             let got = score(&panel.ys, &raised(&pred, -1e3), &truth, 3000, None);
             eprintln!("phi {phi}, seed {seed}: {got:.4}");
             assert!(got <= 1.01, "phi {phi}, seed {seed}: {got}");

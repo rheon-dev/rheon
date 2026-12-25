@@ -81,11 +81,38 @@ def test_chunks_and_a_save_mid_stream_change_nothing():
     assert pl.concat(parts).equals(whole, null_equal=True)
 
 
+def test_chunks_and_a_save_during_the_trial_change_nothing():
+    """The same while a fit is on trial: a weak persistent factor, whose
+    trial lasts, in one chunk, a row at a time, and saved and loaded after
+    every row."""
+    rng = np.random.default_rng(961)
+    lam = 0.15 * rng.uniform(0.5, 1.5, 6)
+    f, ys = 0.0, np.empty((120, 6))
+    for t in range(120):
+        f = 0.95 * f + rng.standard_normal()
+        ys[t] = lam * f + rng.standard_normal(6)
+    df = pl.DataFrame({f"y{i}": ys[:, i] for i in range(6)})
+    spec = _spec(df, factors=1, smooth_lag=2, half_life=200.0, coef_every=0)
+    whole = rp.ModelBank([spec]).fit_predict(df)
+    opened = int(np.argmax(whole.unnest("d")["pred_y0"].is_not_null().to_numpy()))
+    assert opened > 16, opened
+    bank = rp.ModelBank([spec])
+    rows = [bank.fit_predict(df[t : t + 1]) for t in range(120)]
+    assert pl.concat(rows).equals(whole, null_equal=True)
+    bank, rows = rp.ModelBank([spec]), []
+    for t in range(120):
+        rows.append(bank.fit_predict(df[t : t + 1]))
+        buf = io.BytesIO()
+        bank.save(buf)
+        bank = rp.ModelBank.load_bytes(buf.getvalue(), specs=[spec])
+    assert pl.concat(rows).equals(whole, null_equal=True)
+
+
 def test_the_start_names_its_wait_and_independent_series_never_start():
     """Until the start is accepted nothing is reported and the row says
     why: ``below_warm_rows`` before its first try, then ``not_identified``
-    or ``not_converged``. Independent series fail the likelihood-ratio test
-    to the end; series with factors start, and report from then on."""
+    or ``not_converged``. Independent series never beat their own means
+    on the rows after a fit; series with factors start, and report from then on."""
     out = _out(_spec(_sim(8, 2, 1500, 3, loading=0.0)), _sim(8, 2, 1500, 3, loading=0.0))
     assert out["pred_y0"].is_null().all()
     reasons = out["withheld_reason"].cast(pl.String)

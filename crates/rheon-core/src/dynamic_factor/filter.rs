@@ -14,10 +14,10 @@
 //!
 //! The row's log-density, which only the start reads, takes its logarithms
 //! from the pure-Rust `libm` crate: the start's EM stops where the
-//! log-likelihood moves by under a fraction of itself and accepts on a
-//! likelihood-ratio test, comparisons at the rounding that decide a discrete
+//! log-likelihood moves by under a fraction of itself and its test accepts at
+//! a level, comparisons at the rounding that decide a discrete
 //! outcome, so a last-bit difference between platforms' `ln` could stop EM
-//! an iteration apart or flip a test at its level. The online rows form no
+//! an iteration apart or start the model a row apart. The online rows form no
 //! density and call no logarithm.
 
 use super::lin;

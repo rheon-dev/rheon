@@ -878,7 +878,7 @@ functions or window operators, outside the `Moves:` grammar.
   rows and 25 µs over 2,000 (8.2 µs with `scale` given, which skips the
   scan for the window's scales), 31.5 µs for an RBF through 16 neighbors;
   the state at 2,000 rows 214 KiB, 261 KiB under `window_size`.
-- **`dynamic_factor`, a dynamic factor model** (PLAN 811, 905; Jungbacker
+- **`dynamic_factor`, a dynamic factor model** (PLAN 811, 905, 961; Jungbacker
   and Koopman 2015). A panel of two or more series, `targets`, driven by
   `factors` common factors that follow a VAR of `factor_order`: each row
   predicts every series from the factors before its targets (`pred_<t>`),
@@ -890,10 +890,13 @@ functions or window operators, outside the `Moves:` grammar.
   At given `params`, in statsmodels' `DynamicFactor(..., exog=ones)` order,
   the predictions and filtered factors are statsmodels' `.filter(params)` to
   1.3e-15 and the smoothed factors its `.smooth(params)` to 4.4e-16.
-  Estimated, the first rows are buffered until a batch EM fit converges
-  and a likelihood-ratio test against independent series accepts it
+  Estimated, the first rows are buffered until a batch EM fit converges and
+  its one-step predictions of the rows after it, unreported, have beaten
+  each series' own mean and variance by an e-process at `0.001`
   (`below_warm_rows`, `not_converged`, `not_identified` meanwhile, and
-  `on_bound` for a fit whose VAR is not stable); online
+  `on_bound` for a fit whose VAR is not stable); the buffer is then fitted
+  once more and starts the model. At most 0.1% of streams of independent
+  normal series ever start, at any length and any number of tries: @RATES@. Online
   EM then steps the parameters from decayed sufficient statistics of the
   filtered moments, rotated so the factors' innovations stay standard. Each
   M-step moves the factors' origin to their weighted mean over the learned
@@ -943,10 +946,10 @@ functions or window operators, outside the `Moves:` grammar.
   state is `8 (n r + 2 n + r² p)` bytes of parameters, `8 (m + m²)` of
   filter (`m = r (p + 1)`), `8 (n + 2)` of weights, `8 ((m + 1)² + n (2 r + 6
   + r (r + 1) / 2) + 1)` of statistics and `8 L (m + m² + 3)` of smoother, about
-  20 KB at `n = 100`, `r = 3`, `p = 2`, plus the start's buffer of `8 (n + 3)` bytes a row within
-  `max_state_bytes`. `SCHEMA_VERSION` stays `76` (unreleased): the new
+  20 KB at `n = 100`, `r = 3`, `p = 2`, plus, until the start, its test's `8 (3 n + 2)` bytes and its buffer of
+  `8 (n + 3)` bytes a row within `max_state_bytes`. `SCHEMA_VERSION` stays `76` (unreleased): the new
   `ModelState` variant `DynamicFactor` is frozen in fixtures of every form
-  (buffering, held not converged, not identified, fitted exactly and on a
+  (buffering, on trial, held not converged, not identified, fitted exactly and on a
   bound, started with and
   without a smoother, given parameters, decayed, and a bank on a clock).
 
