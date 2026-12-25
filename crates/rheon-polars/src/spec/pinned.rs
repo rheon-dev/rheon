@@ -951,6 +951,16 @@ pub(crate) const LEAF_PREDICTION_PINNED_FROM_SCHEMA: u32 = 76;
 
 const _: () = assert!(rheon_core::SCHEMA_VERSION >= LEAF_PREDICTION_PINNED_FROM_SCHEMA);
 
+/// The pins no setting of a spec has the name of (`ex_none` in
+/// `plain_keys!`), which a load's note must not tell its reader to give.
+const NO_KEYWORD: [&str; 5] = [
+    "conformal_p_window_span",
+    "memory_multiples",
+    "bandit_scale",
+    "refit_rule",
+    "hmm_seed_metric",
+];
+
 /// The schema from which a saved `hmm` spec that seeds itself holds its
 /// `hmm_seed_metric` pin: 74 and 75 (2.2.0) seeded in the features' units.
 pub(crate) const HMM_SEED_PINNED_FROM_SCHEMA: u32 = 76;
@@ -1158,9 +1168,16 @@ impl Spec {
             .filter_map(|(k, v)| {
                 let n = now.get(k)?;
                 (n != v).then(|| {
+                    let choose = if NO_KEYWORD.contains(&k.as_str()) {
+                        "No setting of a spec has that name: to take the new value, build a new \
+                         bank."
+                            .to_owned()
+                    } else {
+                        format!("Give {k} in the spec to choose.")
+                    };
                     format!(
                         "spec {:?}: {k} goes on at {v}, the value its state was saved with; a \
-                         new bank of this spec takes {n}. Give {k} in the spec to choose.",
+                         new bank of this spec takes {n}. {choose}",
                         self.name
                     )
                 })
@@ -2599,6 +2616,45 @@ t: {"hmm_seed_metric":"raw","max_error_inflation":"inf","min_settled_frac":0.0}
         given.pin(Era::Current);
         assert!(given.pins().is_none_or(|p| p.hmm_seed_metric.is_none()));
         assert!(!given.hmm_seed_spread());
+    }
+
+    /// The note of a load says how to choose a moved default: by its
+    /// setting, or by a new bank where no setting has the pin's name.
+    #[test]
+    fn a_moved_default_without_a_setting_names_none_to_give() {
+        let mut s: Spec = serde_json::from_str(SPECS[19]).unwrap();
+        s.pin(Era::Released);
+        let said = s.moved_defaults();
+        let of = |key: &str| {
+            let mine: Vec<_> = said.iter().filter(|m| m.contains(key)).collect();
+            assert_eq!(mine.len(), 1, "{key}: {said:?}");
+            mine[0].clone()
+        };
+        let seed = of("hmm_seed_metric");
+        assert!(seed.contains(r#"goes on at "raw""#), "{seed}");
+        assert!(seed.contains("build a new bank"), "{seed}");
+        assert!(!seed.contains("Give hmm_seed_metric"), "{seed}");
+        let ridge = {
+            let mut s: Spec = serde_json::from_str(SPECS[18]).unwrap();
+            s.pin(Era::Released);
+            s.moved_defaults()
+        };
+        assert!(
+            ridge
+                .iter()
+                .any(|m| m.contains("Give ridge in the spec to choose.")),
+            "{ridge:?}"
+        );
+        // The list is the keys that no spec's own value is read for.
+        let source = include_str!("pinned.rs");
+        let none: Vec<&str> = source
+            .split("$m!(")
+            .skip(1)
+            .map(|call| call.split(',').map(str::trim).collect::<Vec<_>>())
+            .filter(|of| of.get(1) == Some(&"ex_none"))
+            .map(|of| of[0])
+            .collect();
+        assert_eq!(none, NO_KEYWORD);
     }
 
     #[test]
