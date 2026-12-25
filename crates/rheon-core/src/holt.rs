@@ -2700,4 +2700,14 @@ mod tests {
 }
 
 #[cfg(test)]
+mod ct_config_tests;
+#[cfg(test)]
+mod ct_fit_tests;
+#[cfg(test)]
+mod ct_floor_tests;
+#[cfg(test)]
+mod ct_overflow_tests;
+#[cfg(test)]
+mod ct_read_tests;
+#[cfg(test)]
 mod shape_tests;

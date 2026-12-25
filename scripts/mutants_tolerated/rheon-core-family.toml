@@ -1,6 +1,3 @@
-# Survivors of rheon-core/src/family.rs's mutation sweep that a test could tell
-# apart only by a difference no caller can act on. Each says how far the two part.
-
 [[tolerated]]
 file = "crates/rheon-core/src/family.rs"
 function = "Family::unit_deviance_with"

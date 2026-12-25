@@ -114,12 +114,13 @@ fn big(x: f64) -> Big {
         .value()
 }
 
-fn expansion(v: &[f64]) -> Expansion {
-    let mut e = Expansion::new();
-    for &x in v {
-        e.add(x);
+/// The exact sum of `parts`.
+fn whole(parts: &[f64]) -> Whole {
+    let mut a = SuperAcc::new();
+    for &x in parts {
+        a.add_f64(x);
     }
-    e
+    Whole::of(&a)
 }
 
 /// The quotient of two exact sums rounded once, against 2,200-bit
@@ -140,11 +141,9 @@ fn a_quotient_of_exact_sums_is_rounded_once_ties_to_even() {
             part(30) * 2f64.powi(-120),
         ];
         let den = [part(10).abs() + 4096.0, part(5) * 2f64.powi(-50)];
-        let n = expansion(&num);
-        let d = expansion(&den);
         let want = (exact(&num) / exact(&den)).to_f64().value();
         assert_eq!(
-            div_rn(&n, d.parts(), d.value()),
+            div_rn(&whole(&num), &whole(&den)),
             want,
             "case {case}: {num:?} {den:?}"
         );
@@ -160,21 +159,18 @@ fn a_quotient_of_exact_sums_is_rounded_once_ties_to_even() {
         (vec![3.0, 3.0 * half, 2f64.powi(-100)], 1.0 + ulp),
         (vec![3.0, 3.0 * half, -(2f64.powi(-100))], 1.0),
     ] {
-        assert_eq!(div_rn(&expansion(&num), &[3.0], 3.0), want, "{num:?}");
+        assert_eq!(div_rn(&whole(&num), &whole(&[3.0])), want, "{num:?}");
     }
-    assert_eq!(div_rn(&Expansion::new(), &[3.0], 3.0), 0.0);
+    assert_eq!(div_rn(&whole(&[]), &whole(&[3.0])), 0.0);
     // A quotient past the normal doubles is that of the rounded values.
-    assert_eq!(
-        div_rn(&expansion(&[1e300]), &[1e-100], 1e-100),
-        f64::INFINITY
-    );
+    assert_eq!(div_rn(&whole(&[1e300]), &whole(&[1e-100])), f64::INFINITY);
 }
 
 #[test]
-fn the_sign_of_an_expansion_is_that_of_its_largest_part() {
-    assert_eq!(sign(&Expansion::new()), 0);
-    assert_eq!(sign(&expansion(&[1.0, -2f64.powi(-60)])), 1);
-    assert_eq!(sign(&expansion(&[-1.0, 2f64.powi(-60)])), -1);
+fn the_sign_of_a_sum_is_that_of_its_largest_part() {
+    assert_eq!(whole(&[]).sign(), 0);
+    assert_eq!(whole(&[1.0, -2f64.powi(-60)]).sign(), 1);
+    assert_eq!(whole(&[-1.0, 2f64.powi(-60)]).sign(), -1);
 }
 
 /// A weighted, prior-ridged state opened and finalized is itself, to the
@@ -381,8 +377,8 @@ fn an_accumulator_saves_and_reads_back_to_the_word() {
     assert_eq!(words(true, 0, vec![]).unwrap(), acc(&[-5e-324]));
 }
 
-/// A quotient of the rounded sums can fall two doubles from the answer, on
-/// either side: the neighbours are walked until the remainder changes sign.
+/// The quotient of the rounded sums can be two doubles from the answer, on
+/// either side: the exact sums are divided, not those.
 #[test]
 fn a_quotient_two_doubles_from_the_rounded_one_is_found() {
     // (numerator parts, denominator parts, the quotient correctly rounded),
@@ -400,11 +396,10 @@ fn a_quotient_two_doubles_from_the_rounded_one_is_found() {
         ),
     ];
     for (num, den, want) in cases {
-        let num = expansion(&num);
-        let den_value = den[0] + den[1];
-        let got = div_rn(&num, &[den[1], den[0]], den_value);
+        let got = div_rn(&whole(&num), &whole(&den));
         assert_eq!(got, want);
-        assert!((got.to_bits() as i64 - (num.value() / den_value).to_bits() as i64).abs() >= 2);
+        let rounded = (num[0] + num[1]) / (den[0] + den[1]);
+        assert!((got.to_bits() as i64 - rounded.to_bits() as i64).abs() >= 2);
     }
 }
 
@@ -424,28 +419,13 @@ fn a_sum_past_the_largest_double_saves_and_reads_back() {
     }
 }
 
-/// The remainder of a quotient is `num - q * den` exactly, part by part.
-#[test]
-fn a_remainder_is_the_numerator_less_the_quotient_times_the_denominator() {
-    let num = expansion(&[3.0, 2f64.powi(-60)]);
-    let den = [2f64.powi(-70), 1.0 + f64::EPSILON];
-    for q in [0.1, -3.0, 1.0 + 2f64.powi(-40)] {
-        let got = residual(&num, q, &den);
-        let want = den
-            .iter()
-            .fold(big(3.0) + big(2f64.powi(-60)), |s, &d| s - big(q) * big(d));
-        let sum = got.parts().iter().fold(big(0.0), |s, &p| s + big(p));
-        assert_eq!(sum, want, "q {q}");
-    }
-}
-
 /// A quotient whose numerator and denominator are both huge, or divide
-/// without remainder, is found from the rounded quotient.
+/// without remainder, is the exact one.
 #[test]
 fn a_quotient_of_huge_or_exactly_dividing_sums_is_exact() {
     for (num, den, want) in [(1e200, 1e200, 1.0), (6.0, 3.0, 2.0), (1e-200, 4e-200, 0.25)] {
         assert_eq!(
-            div_rn(&expansion(&[num]), &[den], den),
+            div_rn(&whole(&[num]), &whole(&[den])),
             want,
             "{num} / {den}"
         );
@@ -476,7 +456,7 @@ fn an_exact_quotient_with_a_subnormal_product_is_kept() {
     // 2^-1064 over 2^-332 is 2^-732.
     let (num, den) = (f64::from_bits(1 << 10), f64::from_bits((1023 - 332) << 52));
     assert_eq!(
-        div_rn(&expansion(&[num]), &[den], den),
+        div_rn(&whole(&[num]), &whole(&[den])),
         f64::from_bits((1023 - 732) << 52)
     );
 }

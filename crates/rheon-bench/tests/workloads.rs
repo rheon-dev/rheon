@@ -96,6 +96,11 @@ fn every_model_case_predicts_on_every_row_of_its_block() {
         let mut run = model_setup(id);
         let block = rheon_budget_model_rows(&mut run);
         assert!(block.checksum.is_finite(), "{id}: {block:?}");
+        if rheon_bench::warm_of(id) == rheon_bench::Warm::Cold {
+            // Its first rows are what it counts: 21 coefficients wait for 43.
+            assert!(block.predicted >= ROWS - 45, "{id}: {block:?}");
+            continue;
+        }
         let want = if id == SPAN_CASE { 1 } else { ROWS };
         assert_eq!(block.predicted, want, "{id}: still warming up: {block:?}");
     }
@@ -175,7 +180,7 @@ fn every_refit_case_counts_one_side_of_its_commit() {
     let cases: Vec<&str> = MODEL_CASES
         .iter()
         .copied()
-        .filter(|id| warm_of(id) != Warm::Rows)
+        .filter(|id| !matches!(warm_of(id), Warm::Rows | Warm::Cold))
         .collect();
     assert_eq!(
         cases,
