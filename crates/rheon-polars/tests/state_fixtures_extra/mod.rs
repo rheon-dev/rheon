@@ -2,6 +2,7 @@ pub(crate) mod close_ops;
 pub(crate) mod ftrl_sgd_defaults;
 pub(crate) mod kalman_discount;
 mod rcov_spot;
+mod window_lags_origin;
 
 use super::*;
 use rheon_codec::BankFiles;
@@ -59,6 +60,11 @@ pub(super) fn kinds() -> Vec<Kind> {
             name: "bank_rcov_spot",
             first: rcov_spot::first,
             run: rcov_spot::run,
+        },
+        Kind {
+            name: "bank_window_lags_origin",
+            first: window_lags_origin::first,
+            run: window_lags_origin::run,
         },
     ]
 }

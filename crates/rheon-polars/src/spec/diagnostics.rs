@@ -921,6 +921,10 @@ impl Spec {
                 .into_iter()
                 .map(|p| (p.setting, p.bytes)),
         );
+        let origin = self.window_origin_counted();
+        if let Some(lags) = parts.iter_mut().find(|p| p.0 == "lags") {
+            lags.1 = lags.1.saturating_add(origin);
+        }
         parts
     }
 
@@ -1396,7 +1400,9 @@ impl Spec {
         };
         let parts = self.settings_parts();
         let total = parts.iter().map(|&(_, b)| b).fold(0, u64::saturating_add);
-        if parts.len() > 1 && total > cap {
+        // The origin's bytes are a new bank's to refuse, which a load is
+        // spared (`Self::window_origin_past_cap`).
+        if parts.len() > 1 && total.saturating_sub(self.window_origin_counted()) > cap {
             let each: Vec<String> = parts
                 .iter()
                 .map(|(what, b)| format!("{what} {b}"))

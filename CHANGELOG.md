@@ -1951,9 +1951,14 @@ functions or window operators, outside the `Moves:` grammar.
   10,000 features and 10 targets, where 14.9 MB are held. A new bank whose
   `max_state_bytes` is under the whole is now refused, naming the bytes to ask
   for, and the notice of a spec that gives no cap, and the refusal of a lag
-  past its ceiling, count them too. 2.2.0 took such a cap; a state saved with
-  one still loads, goes on as it did, and says so. Without a window nothing
-  changes, and no output moves.
+  past its ceiling, count them too. Under an `embargo`, the rows held for their
+  labels share what the lags leave of the cap, which is now less by those
+  bytes: at lags 1, 2 and 4, two features and one target, 307 bytes. 2.2.0
+  took such a cap; a bank saved by it, or by a release before it, loads and
+  goes on under the cap as it was counted, holding the rows it held, and says
+  so at each load. Its saved spec keeps the choice as one key more,
+  `window_lags_origin` in `pinned`, about 30 bytes, which a new bank does not
+  write. Without a window nothing changes, and no output moves.
 - **`sarima`'s start waits for a level whatever constant carries it** (PLAN
   1108). A constant feature's coefficient is held to `max_se` in units of the
   constant's own size, since it has no spread. The start knew a constant by a
