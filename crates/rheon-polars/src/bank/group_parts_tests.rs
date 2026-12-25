@@ -1,7 +1,8 @@
-//! The parts a group's settings size are held to `max_state_bytes` together
-//! (review 584, X3-2): a new bank is refused when their sum passes it, and
-//! only when there is more than one part, a single one being refused by its
-//! own check.
+//! What a new bank is refused for the bytes its settings size. The parts are
+//! held to `max_state_bytes` together (review 584, X3-2): refused when their
+//! sum passes it, and only when there is more than one part, a single one
+//! being refused by its own check. A ring of lags whose bytes pass 64 bits is
+//! refused as one no cap holds.
 
 use crate::{Bank, Spec};
 
@@ -57,4 +58,23 @@ fn one_part_is_not_refused_as_parts_in_all() {
     let e = refusal(spec("", parts[0].1 - 1));
     assert!(e.contains("lags"), "{e}");
     assert!(!e.contains(TOGETHER), "{e}");
+}
+
+/// A lag of `2^60` sizes a ring of more bytes than 64 bits count (72 a row),
+/// though its least need, 8 bytes a row, still is a count: the refusal says
+/// no count of bytes holds it, and asks for no number of them.
+#[test]
+fn a_ring_past_64_bits_of_bytes_is_held_by_no_cap() {
+    let deep: Spec = serde_json::from_str(
+        r#"{"name": "m", "model": {"type": "marginal", "lags": [1152921504606846976]},
+            "targets": ["y"], "features": ["a", "b"], "clock": "t", "gap_cap": 100,
+            "half_life": "inf"}"#,
+    )
+    .unwrap();
+    let e = refusal(deep);
+    assert!(
+        e.contains("no count of bytes holds a ring that deep"),
+        "{e}"
+    );
+    assert!(!e.contains("18446744073709551615"), "{e}");
 }
