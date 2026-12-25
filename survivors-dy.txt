@@ -1,6 +1,0 @@
-crates/rheon-core/src/stats/signed/level.rs:93:14: replace > with >= in Window<BACK>::take
-crates/rheon-core/src/stats/signed/level.rs:188:49: replace > with >= in Side32::spans
-crates/rheon-core/src/stats/signed/level.rs:248:31: replace && with || in Side32::outward
-crates/rheon-core/src/stats/signed/level.rs:248:36: replace > with >= in Side32::outward
-crates/rheon-core/src/stats/signed/level.rs:266:31: replace && with || in Side32::inward
-crates/rheon-core/src/stats/signed/level.rs:266:36: replace > with >= in Side32::inward
