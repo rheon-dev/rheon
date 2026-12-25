@@ -488,3 +488,72 @@ crates/rheon-core/src/glm.rs:5267:58: replace + with * in <impl OnlineModel for 
 crates/rheon-core/src/glm.rs:5257:39: replace <= with > in <impl OnlineModel for Glm>::restore
 crates/rheon-core/src/glm.rs:5268:66: replace - with + in <impl OnlineModel for Glm>::restore
 crates/rheon-core/src/glm.rs:5268:66: replace - with / in <impl OnlineModel for Glm>::restore
+crates/rheon-core/src/glm.rs:3867:9: delete match arm GlmFamily::NegativeBinomial in variance_power
+crates/rheon-core/src/glm.rs:3911:29: replace < with <= in row_variance
+crates/rheon-core/src/glm.rs:4038:28: replace || with && in Target::exact
+crates/rheon-core/src/glm.rs:4044:30: replace || with && in Target::exact
+crates/rheon-core/src/glm.rs:4041:19: replace > with == in Target::exact
+crates/rheon-core/src/glm.rs:4041:19: replace > with < in Target::exact
+crates/rheon-core/src/glm.rs:4041:19: replace > with >= in Target::exact
+crates/rheon-core/src/glm.rs:4044:45: replace - with + in Target::exact
+crates/rheon-core/src/glm.rs:4044:55: replace / with % in Target::exact
+crates/rheon-core/src/glm.rs:4044:55: replace / with * in Target::exact
+crates/rheon-core/src/glm.rs:4137:28: replace - with + in guard_root
+crates/rheon-core/src/glm.rs:4137:41: replace - with + in guard_root
+crates/rheon-core/src/glm.rs:4137:55: replace - with + in guard_root
+crates/rheon-core/src/glm.rs:4144:34: replace - with + in guard_root
+crates/rheon-core/src/glm.rs:4137:28: replace - with / in guard_root
+crates/rheon-core/src/glm.rs:4137:41: replace - with / in guard_root
+crates/rheon-core/src/glm.rs:4137:55: replace - with / in guard_root
+crates/rheon-core/src/glm.rs:4135:12: delete ! in guard_root
+crates/rheon-core/src/glm.rs:4138:22: replace > with == in guard_root
+crates/rheon-core/src/glm.rs:4138:22: replace > with < in guard_root
+crates/rheon-core/src/glm.rs:4115:25: replace > with >= in guard_root
+crates/rheon-core/src/glm.rs:4130:17: replace > with >= in guard_root
+crates/rheon-core/src/glm.rs:4138:22: replace > with >= in guard_root
+crates/rheon-core/src/glm.rs:4137:35: replace * with + in guard_root
+crates/rheon-core/src/glm.rs:4137:35: replace * with / in guard_root
+crates/rheon-core/src/glm.rs:4144:28: replace * with / in guard_root
+crates/rheon-core/src/glm.rs:4102:14: replace < with == in guard_root
+crates/rheon-core/src/glm.rs:4138:36: replace < with == in guard_root
+crates/rheon-core/src/glm.rs:4102:14: replace < with <= in guard_root
+crates/rheon-core/src/glm.rs:4109:18: replace < with <= in guard_root
+crates/rheon-core/src/glm.rs:4118:21: replace < with <= in guard_root
+crates/rheon-core/src/glm.rs:4130:30: replace < with <= in guard_root
+crates/rheon-core/src/glm.rs:4138:36: replace < with <= in guard_root
+crates/rheon-core/src/glm.rs:4110:16: replace += with *= in guard_root
+crates/rheon-core/src/glm.rs:4137:47: replace / with % in guard_root
+crates/rheon-core/src/glm.rs:4137:47: replace / with * in guard_root
+crates/rheon-core/src/glm.rs:4459:9: replace <impl OnlineModel for Glm>::own_reason -> crate::Reason with Default::default()
+crates/rheon-core/src/glm.rs:4473:9: replace <impl OnlineModel for Glm>::min_weight_kish -> bool with true
+crates/rheon-core/src/glm.rs:4473:9: replace <impl OnlineModel for Glm>::min_weight_kish -> bool with false
+crates/rheon-core/src/glm.rs:4500:9: replace <impl OnlineModel for Glm>::target_kish_into -> bool with true
+crates/rheon-core/src/glm.rs:4500:9: replace <impl OnlineModel for Glm>::target_kish_into -> bool with false
+crates/rheon-core/src/glm.rs:4579:58: replace * with / in <impl OnlineModel for Glm>::error_inflation_into
+crates/rheon-core/src/glm.rs:4915:81: replace && with || in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:5011:27: replace > with >= in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:5015:26: replace > with >= in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:5021:19: replace > with >= in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4707:51: replace match guard emit_se with true in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4707:51: replace match guard emit_se with false in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4828:64: replace + with - in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4828:64: replace + with * in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4846:36: replace + with * in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4944:39: replace + with * in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4846:41: replace / with % in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4846:41: replace / with * in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:5047:9: replace <impl OnlineModel for Glm>::stamp_next_on_rows with ()
+crates/rheon-core/src/glm.rs:5073:9: replace <impl OnlineModel for Glm>::state_warned -> bool with true
+crates/rheon-core/src/glm.rs:5073:9: replace <impl OnlineModel for Glm>::state_warned -> bool with false
+crates/rheon-core/src/glm.rs:5077:9: replace <impl OnlineModel for Glm>::mark_state_warned with ()
+crates/rheon-core/src/glm.rs:5081:9: replace <impl OnlineModel for Glm>::set_state_cap with ()
+crates/rheon-core/src/glm.rs:5085:9: replace <impl OnlineModel for Glm>::held_state -> Option<(u64, u64)> with None
+crates/rheon-core/src/glm.rs:5085:9: replace <impl OnlineModel for Glm>::held_state -> Option<(u64, u64)> with Some((0, 0))
+crates/rheon-core/src/glm.rs:5085:9: replace <impl OnlineModel for Glm>::held_state -> Option<(u64, u64)> with Some((0, 1))
+crates/rheon-core/src/glm.rs:5085:9: replace <impl OnlineModel for Glm>::held_state -> Option<(u64, u64)> with Some((1, 0))
+crates/rheon-core/src/glm.rs:5085:9: replace <impl OnlineModel for Glm>::held_state -> Option<(u64, u64)> with Some((1, 1))
+crates/rheon-core/src/glm.rs:5092:9: replace <impl OnlineModel for Glm>::state_row_bytes -> Option<u64> with None
+crates/rheon-core/src/glm.rs:5092:9: replace <impl OnlineModel for Glm>::state_row_bytes -> Option<u64> with Some(0)
+crates/rheon-core/src/glm.rs:5092:9: replace <impl OnlineModel for Glm>::state_row_bytes -> Option<u64> with Some(1)
+crates/rheon-core/src/glm.rs:5257:55: replace * with / in <impl OnlineModel for Glm>::restore
+crates/rheon-core/src/glm.rs:5257:47: replace + with - in <impl OnlineModel for Glm>::restore

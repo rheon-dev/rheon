@@ -66,10 +66,9 @@ fn a_rows_se_eta_is_written_into_the_callers_buffer() {
 }
 
 /// A pending refit's buffer keeps its weights scaled by the decay since they
-/// entered; where a new row's scaled weight would pass the doubles' room, the
-/// stored weights are brought back to the decay of 1 and the rows' values left
-/// as they are. A gap of 1000 half-lives makes the new row's `1 / decay`
-/// `2^1000`.
+/// entered; where that decay would pass under `1e-150`, the stored weights take
+/// it and it starts again at 1, the rows' values left as they are. Here a gap
+/// of 1000 half-lives.
 #[test]
 fn a_buffer_brought_back_to_scale_moves_only_the_weights() {
     let cfg = GlmCfg {
