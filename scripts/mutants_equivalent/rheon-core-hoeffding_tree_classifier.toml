@@ -686,3 +686,51 @@ line_has = """
         if !(o.n > 0.0 && w2c > 0.0) {"""
 columns = [18]
 why = """a class without weight and with squares has `n_c = 0`, and adds 0 times a finite difference to `ss_b`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
+function = "HoeffdingTreeClassifier::learn_leaf"
+mutation = "replace * with +"
+columns = [41]
+line_has = '''
+                        Self::mix(obs, mixed, nz, nc, j, f);
+                        if xf != 0.0 {
+                            Self::hold_nonzero(
+                                &mut nz[j * nc..(j + 1) * nc],
+                                (&obs[f * nc..(f + 1) * nc], w2),'''
+why = """the slice goes to `clip_to_nonzero_span` on a feature's first mixed \
+row, where `mix` has just started the nonzero statistics at none (the column was \
+all zero, as a nonzero `xf` in this branch says), so no class counts and the value \
+is returned before the observers' values are read; every mutated range is in bounds"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
+function = "HoeffdingTreeClassifier::learn_leaf"
+mutation = "replace * with /"
+columns = [41]
+line_has = '''
+                        Self::mix(obs, mixed, nz, nc, j, f);
+                        if xf != 0.0 {
+                            Self::hold_nonzero(
+                                &mut nz[j * nc..(j + 1) * nc],
+                                (&obs[f * nc..(f + 1) * nc], w2),'''
+why = """the slice goes to `clip_to_nonzero_span` on a feature's first mixed \
+row, where `mix` has just started the nonzero statistics at none (the column was \
+all zero, as a nonzero `xf` in this branch says), so no class counts and the value \
+is returned before the observers' values are read; every mutated range is in bounds"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
+function = "HoeffdingTreeClassifier::learn_leaf"
+mutation = "replace + with *"
+columns = [50]
+line_has = '''
+                        Self::mix(obs, mixed, nz, nc, j, f);
+                        if xf != 0.0 {
+                            Self::hold_nonzero(
+                                &mut nz[j * nc..(j + 1) * nc],
+                                (&obs[f * nc..(f + 1) * nc], w2),'''
+why = """the slice goes to `clip_to_nonzero_span` on a feature's first mixed \
+row, where `mix` has just started the nonzero statistics at none (the column was \
+all zero, as a nonzero `xf` in this branch says), so no class counts and the value \
+is returned before the observers' values are read; every mutated range is in bounds"""
