@@ -332,7 +332,7 @@ fn a_fit_reads_its_checks_at_kish_count() {
 #[test]
 fn a_fit_with_no_shock_feedback_says_so() {
     let mut work = Work::default();
-    for seed in [15u64, 19, 25, 31] {
+    for seed in [15u64, 19, 25, 31, 64, 238] {
         let d = Data::noise(2, 300, seed);
         let got = fit(&d.rows(3), 3, 1.0, &mut work).unwrap();
         assert_eq!((got.theta[0], got.theta[2]), (0.0, 0.0), "seed {seed}");
