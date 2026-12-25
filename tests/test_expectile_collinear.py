@@ -49,7 +49,7 @@ def preds(model: str, **extra: object) -> list:
 
 
 def test_expectile_scores_a_row_of_the_collinear_stream():
-    """`ewridge`, `huber`, `quantile`, `rls` and `sgd` score the last warm
+    """`ewridge`, `huber`, `rls` and `sgd` score the last warm
     row of this stream, -1001; `expectile` did not, on integration e52d7345
     as on this branch: its ridge, 1e-6 in the features' squared units, left
     the constant feature's pivot below 1e-12 of the raw Gram's largest
@@ -57,14 +57,15 @@ def test_expectile_scores_a_row_of_the_collinear_stream():
     system is now solved about the features' means where the raw one fails
     its floor, the same minimiser, and every stream the raw solve fitted
     keeps its bits. `ewridge` under its in-sample gate: the default bound
-    form withholds a fit of three coefficients from four rows."""
+    form withholds a fit of three coefficients from four rows, as `quantile`
+    withholds its least-squares one (`not_identified`)."""
     for model, kw in [
         ("ewridge", {"error_inflation_form": "in_sample"}),
         ("huber", {}),
-        ("quantile", {"quantile": 0.8}),
         ("sgd", {}),
     ]:
         assert preds(model, **kw)[3] == -1001.0, model
+    assert preds("quantile", quantile=0.8)[3] is None
     for tau in [0.2, 0.5, 0.8]:
         got = preds("expectile", expectile=tau)
         assert got[:3] == [None, None, None], got

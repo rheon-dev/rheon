@@ -6,6 +6,11 @@
 use super::*;
 use crate::oracle;
 
+mod gaps;
+mod level;
+mod streams;
+mod trial;
+
 /// A seeded standard normal stream (Philox words through `ppnd16`).
 struct Draws(u64);
 
@@ -236,6 +241,23 @@ fn the_start_is_the_stationary_covariance() {
 }
 
 #[test]
+fn each_factors_variance_settles_on_its_own_scale() {
+    // The first factor's variance is 1e20 beside a third one of 1 / (1 -
+    // 0.81), whose last doublings are far under the first one's rounding.
+    let s = Shape::new(5, 3, 1, true);
+    let var = [0.0, 1e10, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.9];
+    let p0 = filter::stationary(&s, &var).expect("a stable VAR");
+    for (i, want) in [1.0 + 1e20, 1.0, 1.0 / 0.19].into_iter().enumerate() {
+        // The factor now, and a row ago.
+        for at in [i, 3 + i] {
+            close(p0[at * s.m + at] / want, 1.0, 1e-14, "a factor's variance");
+        }
+    }
+    // Its covariance with itself a row ago.
+    close(p0[2 * s.m + 5], 0.9 / 0.19, 1e-14, "a lag's covariance");
+}
+
+#[test]
 fn the_collapsed_filter_is_the_textbook_filter() {
     for (n, r, p, icpt, missing) in [
         (6, 2, 2, true, 0.0),
@@ -388,7 +410,8 @@ fn a_row_of_weight_zero_teaches_nothing_and_moves_no_clock() {
         }
     }
     assert!(with.started(), "the start is accepted on data with factors");
-    // A zero-weight row with a clock step decays as the step would.
+    // A zero-weight row with a clock step decays as the step would, once the
+    // next row is learned; the weight reads the decay at once.
     let mut a = with.clone();
     let mut b = with.clone();
     a.step(&[], &as_opt(&ys[0]), 3.0, 0.0);
@@ -416,10 +439,17 @@ fn the_start_waits_on_independent_series_and_takes_common_factors() {
     let ys = simulate(&null, &s, 1500, 0.0, 12);
     let mut model = DynamicFactor::new(cfg(n, r, p, true)).unwrap();
     let mut reasons = Vec::new();
+    let (mut tries, mut next) = (0, 0);
     for y in &ys {
         let out = model.step(&[], &as_opt(y), 1.0, 1.0);
         reasons.push(out.withheld);
         assert!(out.pred.iter().all(|v| v.is_nan()));
+        // A try at each doubling of the rows, so 1,500 rows take under a
+        // dozen; a start that tried every row would take hours here.
+        let due = model.start.as_ref().unwrap().next_try;
+        tries += u32::from(due != next);
+        next = due;
+        assert!(tries <= 12);
     }
     assert!(!model.started());
     assert_eq!(reasons[0], Reason::WarmRows);
@@ -544,6 +574,22 @@ fn a_state_of_the_wrong_shape_is_refused() {
     let mut bad = model.clone();
     bad.stats.aa.pop();
     assert!(DynamicFactor::restore(&bad.state()).is_err());
+    let each: [fn(&mut em::Stats) -> &mut Vec<f64>; 9] = [
+        |s| &mut s.vi,
+        |s| &mut s.ybar,
+        |s| &mut s.fbar,
+        |s| &mut s.cyf,
+        |s| &mut s.myy,
+        |s| &mut s.gff,
+        |s| &mut s.rss,
+        |s| &mut s.lev,
+        |s| &mut s.sqi,
+    ];
+    for of in each {
+        let mut bad = model.clone();
+        of(&mut bad.stats).pop();
+        assert!(DynamicFactor::restore(&bad.state()).is_err());
+    }
     let mut bad = model.clone();
     bad.ring = Some(smooth::Ring::new(2));
     assert!(DynamicFactor::restore(&bad.state()).is_err());
@@ -626,12 +672,43 @@ fn settings_that_cannot_run_are_refused() {
 fn the_state_holds_its_stated_bytes() {
     let c = cfg(100, 3, 2, true);
     let fixed = c.fixed_bytes().unwrap();
-    // 8 (n r + 2n + r² p) + 8 (m + m²) + 8 (n + 1) + 8 ((m + 1)² + n (q + 2)).
-    let (n, r, p, m, q) = (100u64, 3u64, 2u64, 9u64, 4u64);
+    // 8 (n r + 2n + r² p) + 8 (m + m²) + 8 (n + 2)
+    //   + 8 ((m + 1)² + n (2r + 6 + r (r + 1) / 2) + 1).
+    let (n, r, p, m) = (100u64, 3u64, 2u64, 9u64);
     let want = 8 * (n * r + 2 * n + r * r * p)
         + 8 * (m + m * m)
-        + 8 * (n + 1)
-        + 8 * ((m + 1) * (m + 1) + n * (q + 2));
+        + 8 * (n + 2)
+        + 8 * ((m + 1) * (m + 1) + n * (2 * r + 6 + r * (r + 1) / 2) + 1);
     assert_eq!(fixed, want);
-    assert!(fixed < 12_000, "{fixed}");
+    assert_eq!(fixed, 20_888);
+    // The formula is the numbers the model holds.
+    for (n, r, p, icpt) in [(100, 3, 2, true), (6, 1, 1, false), (9, 5, 1, true)] {
+        let c = cfg(n, r, p, icpt);
+        let m = DynamicFactor::new(c.clone()).unwrap();
+        let held = [
+            &m.prm.lam,
+            &m.prm.mu,
+            &m.prm.s2,
+            &m.prm.tr,
+            &m.a,
+            &m.p,
+            &m.wt,
+            &m.stats.aa,
+            &m.stats.vi,
+            &m.stats.ybar,
+            &m.stats.fbar,
+            &m.stats.cyf,
+            &m.stats.myy,
+            &m.stats.gff,
+            &m.stats.rss,
+            &m.stats.lev,
+            &m.stats.sqi,
+        ]
+        .iter()
+        .map(|v| v.len() as u64)
+        .sum::<u64>()
+            // The shared weight, the pending decay and the squared weights.
+            + 3;
+        assert_eq!(c.fixed_bytes(), Some(8 * held), "n {n}, r {r}, p {p}");
+    }
 }

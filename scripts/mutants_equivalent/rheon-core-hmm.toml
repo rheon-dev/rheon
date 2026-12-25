@@ -1,0 +1,311 @@
+[[equivalent]]
+file = "crates/rheon-core/src/hmm.rs"
+function = "HmmCfg::validate"
+mutation = "replace > with >="
+line_has = "|| (row.iter().sum::<f64>() - 1.0).abs() > 1e-9"
+why = """they differ only where `|Σ − 1|` is the double `1e-9` exactly; a sum \
+near 1 differs from it by an exact multiple of `2⁻⁵³` (Sterbenz), and \
+`fl(1e-9)` is not one, so no row reaches the boundary"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm.rs"
+function = "HmmCfg::validate"
+mutation = "replace + with *"
+line_has = ".flat_map(|i| ((i + 1)..d).map(move |j| (i, j)))"
+why = """as `BocpdCfg::validate`'s: `(i * 1)..d` adds the diagonal, each \
+finite entry compared with itself"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm.rs"
+function = "Hmm::read_into"
+mutation = "replace > with >="
+line_has = "if pred[l] > 0.0 {"
+why = """at `p̃ₗ = 0` the mutant takes `ln 0 + ln fₗ = −∞ + ln fₗ`, which is \
+`−∞`, the other arm's value: every `ln fₗ` is finite here, as \
+`log_densities_into` returned false otherwise and the row was refused \
+above; `p̃ₗ = Σ pₖ Πₖₗ` is a sum of products of probabilities, never \
+negative, and `−0.0` gives `ln(−0.0) = −∞` too"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm.rs"
+function = "Hmm::seed_stabilized_with"
+mutation = "replace > with >="
+line_has = "if total > 0.0 {"
+why = """at `total = 0` the pooled variances become 0/0 = NaN, which `Stabilized::seed` \
+never reads: it copies them only where the weight is above 0, and floors `ψ` from \
+the `ŝ` it holds"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/stabilized.rs"
+function = "Stabilized::observe"
+mutation = "replace match guard at.to_bits() == d_clock.to_bits() with false"
+line_has = "Some((at, lam)) if at.to_bits() == d_clock.to_bits() => lam,"
+why = """the guard is a memo: `lam` is `self.slow.factor(d_clock)` for the step it \
+was computed at, and `slow` changes only in `rebuild`, which clears the memo, so \
+recomputing it each row gives the same double"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/stabilized.rs"
+function = "Stabilized::observe"
+mutation = "replace > with >="
+line_has = "if v > 0.0 && w > 0.0 {"
+columns = [14]
+why = """`v = λ·V + w` with `V ≥ 0` is at least `w`, so `v = 0` only where `w = 0`, \
+which the second test refuses"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/factor.rs"
+function = "EwFactor::restart_at_prior"
+mutation = "replace > with >="
+line_has = ".all(|&x| x > 0.0 && x.is_finite())"
+columns = [33]
+why = """a prior entry of 0 makes a zero row and column in `R·G·R`, which only a \
+jittered factorization reaches, and the `attempts() == 0` filter below refuses it \
+as it refuses a prior that fails this test"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/factor.rs"
+function = "EwFactor::restart_at_prior"
+mutation = "replace && with ||"
+line_has = ".all(|&x| x > 0.0 && x.is_finite())"
+columns = [39]
+why = """let through, an entry below 0 gives a NaN root and an infinite one an infinite \
+matrix; neither factorizes (`SpdFactor::of` is `None`), so the state is left as it \
+is, as the guard leaves it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm.rs"
+function = "Hmm::build"
+mutation = "replace && with ||"
+line_has = "let mut states = if !spherical && !diagonal {"
+why = """it decides only the capacity reserved for a list that is filled by `push` either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm.rs"
+function = "Hmm::build"
+mutation = "delete !"
+line_has = "let mut states = if !spherical && !diagonal {"
+why = """it decides only the capacity reserved for a list that is filled by `push` either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm.rs"
+function = "Hmm::update_states"
+mutation = "replace += with -="
+line_has = "self.solve_failures += 1;"
+why = """never reached outside a test: a `full` model that learns `m` and `c` without a conjugate prior always has `stabilized`, which steps through `learn_stabilized`, and no other model keeps factors, so `update_states` meets a factor form only under the test switch `NO_PRIOR`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm.rs"
+function = "Hmm::update_states"
+mutation = "replace += with *="
+line_has = "self.solve_failures += 1;"
+why = """never reached outside a test: a `full` model that learns `m` and `c` without a conjugate prior always has `stabilized`, which steps through `learn_stabilized`, and no other model keeps factors, so `update_states` meets a factor form only under the test switch `NO_PRIOR`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm.rs"
+function = "Hmm::seed_stabilized_with"
+mutation = "replace > with >="
+line_has = "if w > 0.0 {"
+why = """a state of no weight adds 0 times a finite variance to the pooled sum and 0 to its weight"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm.rs"
+function = "Hmm::learn_stabilized"
+mutation = "replace > with >="
+line_has = ".map(|&v| if held && v > cap { cap } else { v })"
+why = """at `v == cap` both arms give `cap`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/factor.rs"
+function = "EwFactor::update"
+mutation = "replace > with >="
+line_has = "// `comp::FORGOTTEN` (review 2026-11-23, REG-7).\n        if b > 0.0 && a < crate::comp::FORGOTTEN {"
+why = """`b = w / w_new` is 0 only by underflow or at `w = 0`, and then `a = lam W / w_new` is 1, which is not below `FORGOTTEN`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/factor.rs"
+function = "EwFactor::update_stabilized"
+mutation = "replace > with >="
+line_has = ");\n        if b > 0.0 && a < crate::comp::FORGOTTEN {"
+why = """`b = w / w_new` is 0, with `w > 0` here, only by underflow, and then `a = w_old / w_new` is 1, which is not below `FORGOTTEN`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/options.rs"
+function = "HmmCfg::validate_extras"
+mutation = "replace * with +"
+line_has = "} else if cp.len() >= d * d {"
+why = """`cp` holds 1, `d * d` or `k * d * d` values here: from 3 features `d + d` and `d / d` are below `d * d`, and a lone value let through makes `len / (d * d)`, 0 blocks, or for `d = 1` a block that is its own non-negative value"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/options.rs"
+function = "HmmCfg::validate_extras"
+mutation = "replace * with /"
+line_has = "} else if cp.len() >= d * d {"
+why = """`cp` holds 1, `d * d` or `k * d * d` values here: from 3 features `d + d` and `d / d` are below `d * d`, and a lone value let through makes `len / (d * d)`, 0 blocks, or for `d = 1` a block that is its own non-negative value"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/options.rs"
+function = "check_psd_prior"
+mutation = "replace + with *"
+line_has = ".flat_map(|i| ((i + 1)..d).map(move |j| (i, j)))"
+why = """`i * 1` adds the diagonal, whose entry differs from itself by 0, which is above no tolerance"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/smooth.rs"
+function = "HmmSmoother::close_first"
+mutation = "replace > with >="
+line_has = "if !(ok && sum > 0.0 && sum.is_finite()) {"
+why = """a sum of 0 divides 0 by 0, the NaN the refusal writes"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/smooth.rs"
+function = "HmmSmoother::close_first"
+mutation = "replace > with >="
+line_has = "if count > 1 {"
+why = """reversing one row changes nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/smooth.rs"
+function = "HmmSmoother::read"
+mutation = "replace && with ||"
+line_has = "sum += v;\n        }\n        if !(sum > 0.0 && sum.is_finite()) {"
+why = """it lets a sum of 0 through, which makes every value NaN as the refusal does, and both callers take the values alone"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/smooth.rs"
+function = "HmmSmoother::backward_step"
+mutation = "replace && with ||"
+line_has = "sum += acc;\n        }\n        if !(sum > 0.0 && sum.is_finite()) {"
+why = """it lets a sum of 0 through, whose values are NaN and leave every later sum of the pass NaN, which the pass's end refuses; a sum of at most k terms of at most 1 is never infinite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/smooth.rs"
+function = "HmmSmoother::read"
+mutation = "replace > with >="
+line_has = "sum += v;\n        }\n        if !(sum > 0.0 && sum.is_finite()) {"
+why = """it lets a sum of 0 through, which makes every value NaN as the refusal does, and both callers take the values alone"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/smooth.rs"
+function = "HmmSmoother::backward_step"
+mutation = "replace > with >="
+line_has = "sum += acc;\n        }\n        if !(sum > 0.0 && sum.is_finite()) {"
+why = """it lets a sum of 0 through, whose values are NaN and leave every later sum of the pass NaN, which the pass's end refuses; a sum of at most k terms of at most 1 is never infinite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/stabilized.rs"
+function = "Stabilized::refresh_target"
+mutation = "replace > with >="
+line_has = "let d = self.scale.len();\n        let v = self.corr_w;\n        let keep = if v > 0.0 {"
+why = """at `v = 0` the share `v / (v + P0)` is 0 either way, `P0` being above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/stabilized.rs"
+function = "Stabilized::refresh_corr"
+mutation = "replace > with >="
+line_has = "// positive definite, its least eigenvalue at least `P₀/(V + P₀)`.\n        let v = self.corr_w;\n        let keep = if v > 0.0 {"
+why = """at `v = 0` the share `v / (v + P0)` is 0 either way, `P0` being above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/stabilized.rs"
+function = "Stabilized::set_spread_cut"
+mutation = "replace > with >="
+line_has = "Some((lo, hi)) if lo > 0.0 && hi.is_finite() => 2.0 * TAU / (hi / lo).sqrt(),"
+why = """at `lo = +0` the formula gives `2 TAU / inf`, the 0 of the other arm"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/switching.rs"
+function = "<impl Clone for SwWork>::clone"
+mutation = "replace <impl Clone for SwWork>::clone -> Self with Default::default()"
+line_has = "Self::default()"
+why = """`Default::default()` here is `Self::default()`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/switching.rs"
+function = "MStep<'_>::solve"
+mutation = "replace > with >="
+line_has = "let coupled = shared > 0 && self.cfg.switching_variance;"
+why = """`coupled` is read only in the branch where `shared` is not 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/switching.rs"
+function = "Hmm::sw_read_into"
+mutation = "replace > with >="
+line_has = "if pred[l] > 0.0 {"
+why = """at a chance of 0, `ln 0` is -inf, and -inf plus a log density of a finite \
+positive variance, which is never +inf, is the -inf the other arm gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/switching.rs"
+function = "Hmm::sw_replay"
+mutation = "replace > with >="
+line_has = "if pred[l] > 0.0 {"
+why = """at a chance of 0, `ln 0` is -inf, and -inf plus a log density of a finite \
+positive variance, which is never +inf, is the -inf the other arm gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/switching.rs"
+function = "Hmm::sw_restored"
+mutation = "replace match guard self.cfg.smooth_span().is_some() with true"
+line_has = "(None, Some(sm)) if self.cfg.smooth_span().is_some() => {"
+why = """with no span set, the arm asks for a smoother with no span whose lag is 0, which \
+`is_valid` refuses, as the arm below does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/switching.rs"
+function = "Hmm::sw_seed"
+mutation = "delete field switching_variance from struct SwitchingCfg expression"
+line_has = "switching_variance: true,"
+why = """the pooled fit has one regime and `p0 = 0`: its variance is the same sum over the \
+same weight, pooled or not, and a coupled system weighs its one regime by 1"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm.rs"
+function = "<impl crate::OnlineModel for Hmm>::restore"
+mutation = "replace match guard m.cfg.smooth_span().is_some() with true"
+line_has = "(None, Some(sm)) if m.cfg.smooth_span().is_some() => {"
+why = """with no `smooth_span` the arm is false whatever the smoother holds: \
+`sm.span()` must equal the configured `None`, and a smoother with no span is \
+valid only with a lag of at least 1 while the arm asks for a lag of 0. So it \
+refuses, as the fall-through arm does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm.rs"
+function = "<impl crate::OnlineModel for Hmm>::restore"
+mutation = "replace < with <="
+line_has = "if s.schema_version < 69 && m.states.iter().all(|c| !c.has_pending()) {"
+why = """the two part only at schema 69, which `check_schema` refuses before \
+this line: no release carried it (`RELEASED_SCHEMA_VERSIONS`)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/factor.rs"
+function = "EwFactor::update"
+mutation = "replace == with !="
+line_has = "} else if a == 1.0 && a * b == 0.0 {"
+columns = [21]
+why = """the branch skips a rotation by a zero vector (`b = 0`, a row of no \
+weight beside a kept history). Running it instead gives each column a cosine of \
+1 and a sine of 0 and leaves `L` as it was (a zero may change its sign), and \
+`σ·a = σ` needs no lift. With `!=` the mutant takes the branch only where \
+`a != 1` and `a·b == 0`, which no weights give, and its other arm is the same \
+rotation"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/factor.rs"
+function = "EwFactor::update"
+mutation = "replace * with +"
+line_has = "} else if a == 1.0 && a * b == 0.0 {"
+why = """`a + b == 0` never holds beside `a == 1`, so a row of no weight runs \
+a rotation by a zero vector instead of being skipped: a cosine of 1 and a sine \
+of 0 in each column leave `L` as it was (a zero may change its sign), and \
+`σ·a = σ` needs no lift"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/factor.rs"
+function = "EwFactor::update"
+mutation = "replace * with /"
+line_has = "} else if a == 1.0 && a * b == 0.0 {"
+why = """beside `a == 1`, `a / b` is 0 for no `b`: at `b = 0` it is infinite, \
+so a row of no weight runs a rotation by a zero vector instead of being \
+skipped, which leaves `L` as it was (a zero may change its sign); at `b > 0` \
+both forms are not 0"""

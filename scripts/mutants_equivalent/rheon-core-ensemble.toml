@@ -1,0 +1,141 @@
+[[equivalent]]
+file = "crates/rheon-core/src/ensemble.rs"
+function = "EnsembleMember::member_lower"
+mutation = "replace EnsembleMember::member_lower -> Option<String> with None"
+line_has = """fn member_lower(&self, share: u64) -> Option<String> {
+        let _ = share;"""
+why = """the default's own body is `let _ = share; None`: `let _ =` binds \
+nothing and only keeps the argument from being reported unused, so a body of \
+`None` returns the same value for every `share` and does the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ensemble.rs"
+function = "EnsembleMember::member_lower"
+mutation = "replace EnsembleMember::member_lower -> Option<String> with None"
+line_has = "let _ = share;"
+why = "the default's body is `None` already: `let _ = share;` does nothing"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ensemble/boosting.rs"
+function = "OnlineBoostingClassifierCfg::adwin"
+mutation = "delete field adwin_delta from struct Self expression"
+line_has = "adwin_delta: Some(0.002),"
+why = "`Default` gives `adwin_delta` the same `Some(0.002)`"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ensemble/boosting.rs"
+function = "OnlineBoostingClassifier<M>::member_vote_weight"
+mutation = "replace > with >="
+line_has = "if !(tot > 0.0 && tot.is_finite()) {"
+why = """they differ only at `tot = 0`, where the error is `0 / 0`, NaN, and \
+the next guard returns the same 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ensemble/boosting.rs"
+function = "OnlineBoostingClassifier<M>::member_vote_weight"
+mutation = "replace > with >="
+line_has = "if self.cfg.n_classes > 2 {"
+why = """they differ only at 2 classes, where the mutant adds `ln 1 = +0.0`, \
+which changes no `w` but `-0.0`, and then both return 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ensemble/boosting.rs"
+function = "OnlineBoostingClassifier<M>::member_vote_weight"
+mutation = "replace > with >="
+line_has = "if w.is_finite() && w > 0.0 { w } else { 0.0 }"
+why = """they differ only at `w = 0`, where the arms give `w` and `0.0`, both \
+`+0.0`: a sum of logarithms that cancels is `+0.0`, never `-0.0`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ensemble/boosting.rs"
+function = "OnlineBoostingClassifier<M>::score_into"
+mutation = "replace > with >="
+line_has = "if mw > 0.0 {"
+why = """they differ only for a member of vote weight 0, whose terms are 0 \
+times finite probabilities and add `+0.0` to each sum; its pair, where not \
+all finite, stops the weighted pools being read at all"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ensemble/boosting.rs"
+function = "OnlineBoostingClassifier<M>::step_into"
+mutation = "replace > with >="
+line_has = "if self.correct_weight[pos] > 0.0 && tot.is_finite() {"
+why = """they differ only where the right weight is 0 after the row's share \
+is added to it, and that share is `lambda w` with `lambda >= 1e-9` and `w` at \
+least the smallest normal double, never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ensemble/boosting.rs"
+function = "OnlineBoostingClassifier<M>::step_into"
+mutation = "replace > with >="
+line_has = "if self.wrong_weight[pos] > 0.0 && tot.is_finite() {"
+why = """they differ only where the wrong weight is 0 after the row's share \
+is added to it, and that share is `lambda w` with `lambda >= 1e-9` and `w` at \
+least the smallest normal double, never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ensemble.rs"
+function = "<impl EnsembleMember for HoeffdingTreeClassifier>::member_n_targets"
+mutation = "replace <impl EnsembleMember for HoeffdingTreeClassifier>::member_n_targets -> usize with 1"
+line_has = """impl EnsembleMember for HoeffdingTreeClassifier {
+    #[inline]
+    fn member_n_features(&self) -> usize {
+        OnlineModel::n_features(self)
+    }
+
+    #[inline]
+    fn member_n_targets(&self) -> usize {
+        OnlineModel::n_targets(self)"""
+why = "the classifier tree's `n_targets` is the constant 1, its class column"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ensemble.rs"
+function = "EnsembleMember::member_hold_row_age"
+mutation = "replace EnsembleMember::member_hold_row_age with ()"
+line_has = "let _ = (age, clock);"
+why = """the body does nothing with either value, as `()` does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ensemble/bagging.rs"
+function = "OnlineBaggingClassifier<M>::drop_row_age"
+mutation = "replace OnlineBaggingClassifier<M>::drop_row_age with ()"
+line_has = "self.row_age.take();"
+why = """its one caller, the wired `step_row_into`, drops the age after \
+`refused_step` has stepped the refused row at weight 0 through `step_into`, \
+which takes the age before anything else: there is none left to drop"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ensemble/bagging.rs"
+function = "OnlineBaggingRegressor<M>::drop_row_age"
+mutation = "replace OnlineBaggingRegressor<M>::drop_row_age with ()"
+line_has = "self.row_age.take();"
+why = """its one caller, the wired `step_row_into`, drops the age after \
+`refused_step` has stepped the refused row at weight 0 through `step_into`, \
+which takes the age before anything else: there is none left to drop"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ensemble/boosting.rs"
+function = "OnlineBoostingClassifier<M>::drop_row_age"
+mutation = "replace OnlineBoostingClassifier<M>::drop_row_age with ()"
+line_has = "self.row_age.take();"
+why = """its one caller, the wired `step_row_into`, drops the age after \
+`refused_step` has stepped the refused row at weight 0 through `step_into`, \
+which takes the age before anything else: there is none left to drop"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ensemble.rs"
+function = "EnsembleMember::member_set_stream"
+mutation = "replace EnsembleMember::member_set_stream with ()"
+line_has = """fn member_set_stream(&mut self, stream: u64) {
+        let _ = stream;"""
+why = """the default's body is `let _ = stream;`, which binds nothing and only \
+keeps the argument from being reported unused: a body of `()` does the same \
+for every stream"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ensemble.rs"
+function = "reserved_by"
+mutation = "replace > with >="
+line_has = "let needs = if refit > 0 && (replaced || m.member_refit_waits()) {"
+why = """they differ only at `refit = 0`, where the mutant takes `own.max(0)`, \
+which is `own`, the other arm's answer"""

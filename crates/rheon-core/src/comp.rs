@@ -177,6 +177,9 @@ pub fn from_rows(hi: &mut [f64], lo: &mut [f64], d: &[f64], x: &[f64], a: f64) {
 // a damaged vector with zeros (docs/PLAN.md task 198; review round 4, CC8).
 
 #[cfg(test)]
+mod mutant_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -351,6 +354,15 @@ mod tests {
                 (h2.to_bits(), l2.to_bits()),
                 "a = {a}"
             );
+        }
+    }
+
+    /// The edge is of the larger of the two magnitudes, whichever side it
+    /// is on.
+    #[test]
+    fn the_edge_is_of_the_larger_magnitude() {
+        for (x, m) in [(3.0, 1.0), (1.0, 3.0), (-3.0, 1.0), (1.0, -3.0)] {
+            assert_eq!(threshold(x, m), 3.0 * RESOLUTION, "{x} {m}");
         }
     }
 }

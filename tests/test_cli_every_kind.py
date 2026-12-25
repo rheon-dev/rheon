@@ -37,6 +37,7 @@ import polars as pl
 import pytest
 
 from conftest import _toml_value, spec_toml
+from data import one_factor
 from rheon import polars as rp
 
 TIER = "mixed"
@@ -51,8 +52,8 @@ def stream(n: int = 1500, seed: int = 7) -> pl.DataFrame:
     """Three interleaved groups on an irregular clock with two gaps past the
     cap, a session change and a level shift halfway, null features and
     targets, zero weights, a 0/1 target, a class label, a per-row hazard, an
-    exogenous driver, 0/1 weights, monotone blocks of 500 rows, and the
-    clock again as a Datetime."""
+    exogenous driver, 0/1 weights, monotone blocks of 500 rows, three series
+    on one factor, and the clock again as a Datetime."""
     rng = np.random.default_rng(seed)
     t = np.cumsum(rng.choice([0.5, 1.0, 1.5, 2.0], size=n))
     t[n // 4 :] += 40.0
@@ -67,7 +68,7 @@ def stream(n: int = 1500, seed: int = 7) -> pl.DataFrame:
     x0[rng.choice(n, n // 100, replace=False)] = np.nan
     yy = y.copy()
     yy[rng.choice(n, n // 100, replace=False)] = np.nan
-    return pl.DataFrame(
+    df = pl.DataFrame(
         {
             "t": t,
             "g": np.array(["a", "b", "c"])[np.arange(n) % 3],
@@ -89,6 +90,7 @@ def stream(n: int = 1500, seed: int = 7) -> pl.DataFrame:
         pl.col("x0", "y").fill_nan(None),
         ts=pl.datetime(2024, 1, 2) + pl.duration(microseconds=(pl.col("t") * 1e6).cast(pl.Int64)),
     )
+    return one_factor(df.with_columns(f0=0.0, f1=0.0, f2=0.0), ("f0", "f1", "f2"))
 
 
 # ------------------------------------------------------------- the key sets
@@ -1524,7 +1526,7 @@ CASES: list[Case] = [
         "dynamic_factor",
         {
             **no_features(full(**CLOSE)),
-            "targets": ["y", "x0", "x1"],
+            "targets": ["f0", "f1", "f2"],
             "factors": 1,
             "factor_order": 2,
             "smooth_lag": 2,
@@ -1538,7 +1540,7 @@ CASES: list[Case] = [
         "dynamic_factor",
         {
             **without(no_features(full2()), ("embargo", "half_life", "lam")),
-            "targets": ["y", "x0", "x1"],
+            "targets": ["f0", "f1", "f2"],
             "factors": 1,
             "params": [0.5, 0.4, 0.3, 0.8, 0.9, 1.0, 0.5],
         },
@@ -1549,7 +1551,7 @@ CASES: list[Case] = [
         "dynamic_factor",
         {
             **without(no_features(full2()), ("embargo",)),
-            "targets": ["y", "x0", "x1"],
+            "targets": ["f0", "f1", "f2"],
             "factors": 1,
         },
     ),
@@ -1986,6 +1988,7 @@ CASES: list[Case] = [
             "classes": ["down", "up"],
             "fit_intercept": False,
             "offset": ["e", "w01"],
+            "se_gate": "probability",
         },
     ),
     Case(
@@ -2029,6 +2032,7 @@ CASES: list[Case] = [
             "link": "cloglog",
             "offset": "e",
             "max_se": 2.0,
+            "se_gate": "probability",
         },
     ),
     Case(
@@ -3904,7 +3908,7 @@ def test_every_kind_and_key_is_covered():
             if k == "lam":
                 kw.pop("half_life", None)
             try:
-                getattr(rp.spec, kind)("m", **kw)
+                rp.ModelBank([getattr(rp.spec, kind)("m", **kw)], threads=1)
             except (ValueError, TypeError):
                 continue
             missing.append(f"{kind}: takes `{k}`, which no case uses")

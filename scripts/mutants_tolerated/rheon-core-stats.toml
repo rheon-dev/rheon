@@ -1,0 +1,72 @@
+[[tolerated]]
+file = "crates/rheon-core/src/stats.rs"
+function = "EwQuantile::settle"
+mutation = "replace >= with <"
+line_has = "} else if self.below[l] >= target"
+kind = "loop"
+why = """the pointer moves down while the weight below is short of the target \
+and then up again, for ever, so the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/stats.rs"
+function = "EwQuantile::next"
+mutation = "replace EwQuantile::next -> Option<Option<i32>> with Some(None)"
+line_has = "let end = self.lo + self.buckets.len() as i32;"
+kind = "loop"
+why = """`next` of the zero bucket is the zero bucket again, so a walk up from it \
+adds its weight and steps for ever. The walk is endless only while the zero \
+bucket holds no weight; with weight there it ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/stats.rs"
+function = "EwQuantile::prev"
+mutation = "replace EwQuantile::prev -> Option<Option<i32>> with Some(None)"
+line_has = """
+fn prev(&self, at: Option<i32>) -> Option<Option<i32>> {
+        match at {"""
+kind = "loop"
+why = """`prev` of the zero bucket is the zero bucket again, so a walk that reaches \
+it with the weight below still at the target takes the step for ever. With \
+weight in the zero bucket the walk ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/stats.rs"
+function = "EwQuantile::settle"
+mutation = "replace + with *"
+line_has = "if self.below[l] + self.weight(at) < target {"
+kind = "loop"
+why = """the walk up stops on a product that the walk down does not use, and the \
+pointer goes up and down between two buckets for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/stats.rs"
+function = "EwQuantile::settle"
+mutation = "replace < with <="
+line_has = "if self.below[l] + self.weight(at) < target {"
+kind = "loop"
+why = """where the weight below a bucket and its own add to the target, the walk \
+goes up and then down again for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/stats/signed/level.rs"
+function = "LevelSketch::moved_into"
+mutation = "replace < with <="
+line_has = "if by < 0.0 {"
+kind = "rounding"
+why = """the two part only at `by == 0`, in which half is spread first. Each \
+half's values stay in their own half, so only `zero` can take a sum from \
+both, and only from buckets whose values are under 2.2e-308 (an anchor under \
+1): some ulps of the weight at 0, the rounding of one sum taken in two \
+orders. `follow`, the one caller outside tests, never passes 0"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/stats/signed/level.rs"
+function = "LevelSketch::off"
+mutation = "replace < with <="
+line_has = "let mean = if 2.0 * p * total < rest {"
+kind = "rounding"
+why = """the two part only at `2·p·total == rest`, where the walk from the \
+point and the walk from the end pass the same weight and are the same mean \
+in exact arithmetic. In doubles they differ by rounding: up to 6e-14 of the \
+value (463 ulps) over 18000 reads at the tie, with `tau` 0.5 and every value \
+on one side of the point"""

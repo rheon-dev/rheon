@@ -275,6 +275,12 @@ impl EwCovDiag {
         &self.m
     }
 
+    /// The means' low parts ([`crate::comp`]), as [`EwCov::means_lo`].
+    #[inline]
+    pub(crate) fn means_lo(&self) -> &[f64] {
+        &self.m_lo
+    }
+
     /// `x`'s deviation from mean `i`, the pair's ([`crate::comp::dev`]).
     #[inline]
     pub fn deviation(&self, i: usize, x: f64) -> f64 {
@@ -681,3 +687,10 @@ mod tests {
         assert!(diag.has_shape(3) && !diag.has_shape(2));
     }
 }
+
+#[cfg(test)]
+mod mutant_tests;
+
+#[cfg(test)]
+#[path = "diag/means_lo_tests.rs"]
+mod means_lo_tests;

@@ -1101,12 +1101,6 @@ fn process<'s>(
                 // Configuration, not state: set on every segment, a fresh
                 // stream's too. The same bits at any count.
                 stream.set_gram_threads(gram_threads);
-                // A spec with no groups has one stream for its life: no
-                // other group's admission can see its reservation taken back
-                // when a target starts again, so its model re-arms its refit
-                // as if the reservation were kept, and the chunk takes the
-                // reservation back below.
-                stream.set_refit_returned(derived[si].returns_reservations && spec.group.is_some());
                 let (n_models, n_slots) = (stream.n_models(), stream.n_slots());
                 let run_rows = ChunkOut::run_rows(spec, n_models, n_slots);
                 let mut off = start;
@@ -1234,28 +1228,6 @@ fn process<'s>(
                 {
                     stream.persisted.last_session = session_of(idx[k]);
                 }
-            }
-            // A spec with no groups whose model started a target again
-            // with its refit armed (`set_refit_returned` above) holds its
-            // reservation again: taken back here, as a negative return, so
-            // the figure is the refits still waiting at every chunk's end,
-            // what `refit_release::waiting` reads off a loaded file
-            // (PLAN 874). The rows' order needs no watch: no other group's
-            // admission reads it.
-            if watch.track && spec.group.is_none() && !waiting && refit_release::held(stream) > 0.0
-            {
-                let back = refit_release::held(stream);
-                released = Some(match released {
-                    Some(r) => Released {
-                        bytes: r.bytes - back,
-                        ..r
-                    },
-                    None => Released {
-                        si,
-                        row: usize::MAX,
-                        bytes: -back,
-                    },
-                });
             }
             // The readiness shares of the chunk's last solves, once the
             // stream's runs are done (task 265): taken after each run, they
@@ -1437,6 +1409,7 @@ fn assemble_phase(
     Ok(())
 }
 
+mod cap_grown;
 mod cap_prepass;
 mod compare;
 use compare::{compare_targets, resolve_compare};
@@ -1456,6 +1429,8 @@ mod ready;
 mod refit_reserved_tests;
 pub(crate) mod refusals;
 pub(crate) mod total;
+#[cfg(test)]
+mod unjudged_tests;
 pub(crate) use closed_rows::instance_decay;
 pub use closed_rows::{ClosedRow, Gram, vech};
 use closed_rows::{
@@ -2420,6 +2395,7 @@ impl Bank {
                     .chain(s.bin_warm_notices())
                     .chain(s.count_cap_notices())
                     .chain(crate::stream::unreachable_gate_notices(s))
+                    .chain(crate::stream::unreachable_quantile_notices(s))
                     .map(move |n| format!("spec {:?}: {n}", s.name))
             })
             .collect();
@@ -3090,6 +3066,7 @@ impl Bank {
                     label_inherited: stream.persisted.label_inherited.is_some(),
                     closes: self.summary_closes(spec),
                     drift_changes: stream.drift_changes(),
+                    passed_over: stream.rows_passed_over(),
                     readiness: Some(stream.readiness(&self.specs[spec])),
                     fits: !self.specs[spec].model.reads_every_row(),
                 }
@@ -3613,10 +3590,37 @@ impl Bank {
         Self::load_bytes_inner::<C>(bytes, expected_specs, Some(max_total_bytes))
     }
 
+    /// [`Self::load_bytes_under`], again with a cap raised for each spec
+    /// whose saved states this version counts past the one they were saved
+    /// under: a load that found no such state decodes the file once.
     fn load_bytes_inner<C: crate::Codec>(
         bytes: &[u8],
         expected_specs: Option<&[Spec]>,
         total_cap: Option<Option<f64>>,
+    ) -> Result<Self, String> {
+        let mut floors = Vec::new();
+        loop {
+            let mut short = None;
+            match Self::load_bytes_under::<C>(bytes, expected_specs, total_cap, &floors, &mut short)
+            {
+                Err(why) => match short {
+                    Some((si, need)) => cap_grown::floor(&mut floors, si, need),
+                    None => return Err(why),
+                },
+                bank => return bank,
+            }
+        }
+    }
+
+    /// The load, each spec's cap at `floors` or above: where a saved state
+    /// is past its own cap as this version counts it, its spec and the cap
+    /// that takes it are left in `short`.
+    fn load_bytes_under<C: crate::Codec>(
+        bytes: &[u8],
+        expected_specs: Option<&[Spec]>,
+        total_cap: Option<Option<f64>>,
+        floors: &[u64],
+        short: &mut Option<(usize, u64)>,
     ) -> Result<Self, String> {
         if let Some(cap) = total_cap {
             total::check_total_cap(cap)?;
@@ -3756,7 +3760,7 @@ impl Bank {
         let mut held_no_horizon = old_horizon::pin(&mut file.specs, &file.states, found);
         // One whose calibration read the embargo keeps it, and its moved
         // readers restart on the clock (rule 5's sixty-fifth exception).
-        let restarted = old_horizon::restarted(&file.specs, &file.states, found)?;
+        let restarted = old_horizon::restarted(&file.specs, &file.states, found);
         // Defaults: 2.1.0's before 74, the file's for the caller (BANK-04).
         crate::spec::pinned::pin_released(&mut file.specs, found);
         let aligned = expected_specs.map(|e| old_horizon::align(e, &file.specs));
@@ -3914,7 +3918,27 @@ impl Bank {
         if let Some(cap) = total_cap {
             total::check_specs_caps_within(&specs, cap)?;
         }
-        let mut bank = Bank::built(specs)?;
+        // A cap that a later count of the settings, or of a tree grown to it,
+        // no longer fits is raised, where the caller did not give another
+        // (rule 5, tier (a)).
+        let needs = cap_grown::needs(&file.states, floors);
+        let raise = || cap_grown::raised(&specs, &file.specs, &needs);
+        let own: Vec<bool> = specs
+            .iter()
+            .zip(&file.specs)
+            .map(|(s, f)| cap_grown::own(s, f))
+            .collect();
+        let (mut bank, raised) = match cap_grown::any_short(&specs, &needs).then(raise).flatten() {
+            Some((specs, notices)) => (Bank::built(specs)?, notices),
+            None => match Bank::built(specs.clone()) {
+                Ok(bank) => (bank, Vec::new()),
+                Err(why) => match raise() {
+                    Some((specs, notices)) => (Bank::built(specs)?, notices),
+                    None => return Err(why),
+                },
+            },
+        };
+        bank.notices.extend(raised);
         bank.notices.extend(kept_unused_budget);
         bank.notices.extend(
             bank.specs
@@ -3930,6 +3954,10 @@ impl Bank {
                 .filter(|(_, r)| **r)
                 .map(|(s, _)| old_horizon::restart_notice(s)),
         );
+        // A window its embargo outlasts empties for good: said first of what
+        // the settings bring, since the predictions stop.
+        bank.notices
+            .extend(bank.specs.iter().filter_map(Spec::window_runs_out_notice));
         bank.notices
             .extend(bank.specs.iter().flat_map(Spec::moved_defaults));
         // What a new bank refuses, said once and carried on with: the state
@@ -4019,9 +4047,25 @@ impl Bank {
                     let prefix = format!("state file: spec {:?}{group}", spec.name);
                     format!("{prefix}: {e}")
                 };
+                // Each model is held to the cap it was saved under before the
+                // spec's takes its place: to the larger of the two.
+                let cap = cap_grown::model_cap(&bank.specs[si]);
+                for m in &mut st.models {
+                    let need = m.outgrown_bytes().unwrap_or(0);
+                    m.lift_cap(cap.max(need));
+                }
                 let shared = &bank.derived[si].shared;
-                let mut stream =
-                    Stream::restore_owned_shared(&bank.specs[si], gh, st, shared).map_err(at)?;
+                let mut need = None;
+                let restored =
+                    Stream::restore_owned_shared(&bank.specs[si], gh, st, shared, &mut need);
+                if let Some(need) = need
+                    && found < rheon_core::SCHEMA_VERSION
+                    && own[si]
+                    && need > bank.specs[si].state_cap()
+                {
+                    *short = Some((si, cap_grown::with_room(&bank.specs[si], need)));
+                }
+                let mut stream = restored.map_err(at)?;
                 // Before 73 a window under `label_clock` was keyed by label
                 // time: its outputs are withheld until those entries have
                 // left it (PLAN 670's transition; rule 5's fifty-eighth
@@ -4183,6 +4227,9 @@ mod readiness_settle_tests;
 mod damaged_file_tests;
 
 #[cfg(test)]
+mod own_scores_load_tests;
+
+#[cfg(test)]
 mod ring_restore_tests;
 
 #[cfg(test)]
@@ -4192,6 +4239,9 @@ mod threads_tests;
 mod notices_tests;
 
 #[cfg(test)]
+mod prior_tests;
+
+#[cfg(test)]
 mod new_bank_tests;
 
 #[cfg(test)]
@@ -4199,3 +4249,21 @@ mod kept_buffers_tests;
 
 #[cfg(test)]
 mod broken_tests;
+
+#[cfg(test)]
+mod bt_tests;
+
+#[cfg(test)]
+mod withheld_tests;
+
+#[cfg(test)]
+mod restart_tests;
+
+#[cfg(test)]
+mod new_bank_refusals_tests;
+
+#[cfg(test)]
+mod smoothed_tests;
+
+#[cfg(test)]
+mod cap_asked_tests;

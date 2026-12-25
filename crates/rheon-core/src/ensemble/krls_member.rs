@@ -85,3 +85,8 @@ pub(crate) fn lower_atoms(m: &Krls, share: u64) -> Option<String> {
         "set gamma in base".to_string()
     })
 }
+
+#[cfg(test)]
+mod mutant_tests;
+#[cfg(test)]
+mod share_tests;

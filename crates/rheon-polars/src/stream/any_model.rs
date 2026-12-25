@@ -267,6 +267,33 @@ impl AnyModel {
         }
     }
 
+    /// The noise gate's statistic per target for the coefficients a
+    /// `prior_from` parent hands down, which belong to no row: what the gate
+    /// reads of the fit alone, for the gate at `limit`. That is the gate's own
+    /// statistic on every model whose gate ignores the row (`ewridge` with no
+    /// window, with `prior_pre`, its own parent's prior; `rls`; `lasso`;
+    /// `kalman` under the bound), and the row statistic's mean over the design
+    /// where it reads the row (`glm`, and `kalman`'s per-row form of an older
+    /// state). A windowed `ewridge`'s gate reads both, the fit and the row's
+    /// own leverage (`EwRidge::gate_unless_moot`): only the fit's part is read
+    /// here, so it hands down on rows whose features alone withhold it.
+    /// `false` for a model without one.
+    pub fn handover_inflation_into(
+        &self,
+        prior_pre: Option<&[f64]>,
+        out: &mut Vec<f64>,
+        limit: f64,
+    ) -> bool {
+        match self {
+            AnyModel::EwRidge(m) => m.inflation_with_prior_into(prior_pre, out, limit),
+            // `error_inflation_into` reads the fit's own memory once a start
+            // gate has opened, where the gate itself stays open.
+            AnyModel::Rls(m) => m.error_inflation_gate_into(&[], 0.0, out, limit),
+            AnyModel::Kalman(m) => m.bound_gate_into(out) || m.error_inflation_into(out),
+            _ => self.error_inflation_into(out),
+        }
+    }
+
     /// The slots whose fit an earlier build solved and kept no readiness of,
     /// which the noise gate serves until their next solve
     /// ([`rheon_core::EwRidge::unjudged_slots`]); none of any other model.
@@ -275,6 +302,12 @@ impl AnyModel {
             AnyModel::EwRidge(m) => m.unjudged_slots(),
             _ => Vec::new(),
         }
+    }
+
+    /// Whether slot `s` holds a fit solved under a parent's prior
+    /// ([`rheon_core::EwRidge::fit_under_prior`]); no other model takes one.
+    pub fn fit_under_prior(&self, s: usize) -> bool {
+        matches!(self, AnyModel::EwRidge(m) if m.fit_under_prior(s))
     }
 
     /// `&self` per-row error inflation with an optional cold-start `prior_pre`
@@ -741,18 +774,6 @@ impl AnyModel {
         dispatch!(self, m => m.set_gram_threads(threads))
     }
 
-    /// Whether the bank returns the group's refit reservation as its refits
-    /// run ([`OnlineModel::set_refit_returned`]).
-    pub fn set_refit_returned(&mut self, on: bool) {
-        dispatch!(self, m => m.set_refit_returned(on))
-    }
-
-    /// Whether a sibling `half_life` instance in the same group still holds a
-    /// pending refit ([`OnlineModel::set_sibling_refit_pending`]).
-    pub fn set_sibling_refit_pending(&mut self, on: bool) {
-        dispatch!(self, m => m.set_sibling_refit_pending(on))
-    }
-
     /// Set the model's window edge ([`OnlineModel::set_window_closed`]).
     pub fn set_window_closed(&mut self, closed: rheon_core::WindowClosed) {
         dispatch!(self, m => m.set_window_closed(closed))
@@ -815,6 +836,30 @@ impl AnyModel {
     /// A refusing budget's overrun ([`OnlineModel::window_over_budget`]).
     pub fn window_over_budget(&self) -> Option<(usize, rheon_core::Cadence)> {
         dispatch!(self, m => m.window_over_budget())
+    }
+
+    /// Whether this model kind can start its own fit again
+    /// ([`Self::take_started_again`]): `rls`, and `krls` outside a window,
+    /// whose prior is held in the factor its rows are folded into. Checked
+    /// once per instance in `run_instance`, so every other kind skips it.
+    #[inline]
+    pub fn may_start_again(&self) -> bool {
+        matches!(self, AnyModel::Rls(_) | AnyModel::Krls(_))
+    }
+
+    /// Whether the model started its fit again on a row learned since this
+    /// was last read ([`rheon_core::Rls::take_started_again`]).
+    #[inline]
+    pub fn take_started_again(&mut self) -> bool {
+        match self {
+            AnyModel::Rls(m) => m.take_started_again(),
+            AnyModel::Krls(m) => m.take_started_again(),
+            _ => {
+                #[cfg(test)]
+                ASKED_IN_VAIN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                false
+            }
+        }
     }
 
     /// Whether this model kind implements a data-sized state-cap warning
@@ -1130,6 +1175,16 @@ impl AnyModel {
         }
     }
 
+    /// The rows `fm` held back from its coefficients, a feature past its
+    /// bound ([`rheon_core::Fm::rows_passed_over`]), for `summary()`; `None`
+    /// for every other model.
+    pub fn rows_passed_over(&self) -> Option<u64> {
+        match self {
+            AnyModel::Fm(m) => Some(m.rows_passed_over()),
+            _ => None,
+        }
+    }
+
     /// `tobit`'s rows per target by kind ([`rheon_core::Tobit::row_kinds`]),
     /// for `check()`; `None` for every other model.
     pub fn row_kinds(&self) -> Option<Vec<[u64; 5]>> {
@@ -1253,7 +1308,8 @@ impl AnyModel {
         match self {
             AnyModel::EwRidge(m) => copy(m.coefficients().and_then(|b| b.get(j)), dst),
             AnyModel::Rls(m) => copy(m.coefficients().get(j), dst),
-            AnyModel::Robust(m) => copy(m.coefficients().and_then(|b| b.get(j)), dst),
+            // As the next row is served: `quantile`'s level in its intercept.
+            AnyModel::Robust(m) => m.served_row_into(j, dst),
             // Flattened to (target x path point) rows, as `coefficients`.
             AnyModel::Lasso(m) => copy(
                 m.coefficients()
@@ -1268,10 +1324,14 @@ impl AnyModel {
             AnyModel::Glm(m) => m.coefficient_row_into(j, dst),
             AnyModel::Expectile(m) => m.coefficient_row_into(j, dst),
             AnyModel::Tobit(m) => m.coefficient_row_into(j, dst),
-            _ => copy(
-                self.coefficients().as_ref().and_then(|rows| rows.get(j)),
-                dst,
-            ),
+            _ => {
+                #[cfg(test)]
+                ROWS_THROUGH_COEFFICIENTS.with(|n| n.set(n.get() + 1));
+                copy(
+                    self.coefficients().as_ref().and_then(|rows| rows.get(j)),
+                    dst,
+                )
+            }
         }
     }
 
@@ -1284,7 +1344,14 @@ impl AnyModel {
                 .coefficients()
                 .map(|b| b.iter().flat_map(|per_t| per_t.iter().cloned()).collect()),
             AnyModel::Kalman(m) => Some(m.coefficients()),
-            AnyModel::Robust(m) => m.coefficients().map(|b| b.to_vec()),
+            // As the next row is served: `quantile`'s level in its intercept.
+            AnyModel::Robust(m) => m.coefficients().map(|b| {
+                let mut rows = b.to_vec();
+                for (slot, row) in rows.iter_mut().enumerate() {
+                    m.served_row_into(slot, row);
+                }
+                rows
+            }),
             AnyModel::Ftrl(m) => Some(m.coefficients()),
             // ew_cov has no coefficients: its outputs are the statistics.
             AnyModel::EwCov(_) => None,
@@ -1475,3 +1542,24 @@ mod counted_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod wrapper_tests;
+
+/// For the tests: the calls of [`AnyModel::take_started_again`] on a kind
+/// that never starts again. A row asks only a kind that may
+/// ([`AnyModel::may_start_again`]), so this stays 0.
+#[cfg(test)]
+pub(super) static ASKED_IN_VAIN: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
+#[cfg(test)]
+thread_local! {
+    /// The coefficient rows this thread read through [`AnyModel::coefficients`],
+    /// a copy of every row, for [`AnyModel::coefficient_row_into`].
+    static ROWS_THROUGH_COEFFICIENTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+#[path = "any_model_row_tests.rs"]
+mod row_tests;

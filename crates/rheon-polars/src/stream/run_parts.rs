@@ -388,6 +388,62 @@ pub(super) struct SmoothedListOut<'a> {
     pub(super) n_rows: usize,
 }
 
+/// An instance's smoother outputs, borrowed apart from its model.
+pub(super) struct SmoothedOut<'a> {
+    pub(super) coef: Option<&'a mut Vec<Option<Vec<f64>>>>,
+    pub(super) se: Option<&'a mut Vec<Option<Vec<f64>>>>,
+    pub(super) labels: &'a mut [Option<ClockValue>],
+    pub(super) n_rows: usize,
+}
+
+/// What a fixed-lag smoother emitted on a learned row without delayed
+/// learning, onto output row `at`. Each target's coefficients take their place
+/// in `smoothed_coef`'s list (NaN where the row emitted none of that
+/// target's), the standard errors are the variances' roots, and each target's
+/// `smoothed_for` is the clock label of the row its value describes. Under
+/// delayed learning (`embargo`, `label_clock`, or a formula target),
+/// [`write_smoothed_list`] and [`write_hmm_smoothed_list`]
+/// collect every emission released on one arriving row into parallel lists.
+pub(super) fn write_smoothed(
+    model: &AnyModel,
+    buf: &mut rheon_core::Smoothed,
+    out: SmoothedOut<'_>,
+    at: usize,
+) {
+    let n_rows = out.n_rows;
+    if at >= n_rows || !model.smoothed_into(buf) || !buf.emitted.contains(&true) {
+        return;
+    }
+    for (j, label) in buf.label.iter().enumerate() {
+        if buf.emitted[j] {
+            out.labels[j * n_rows + at] = *label;
+        }
+    }
+    let k = buf.coef.len() / buf.emitted.len().max(1);
+    // A line already written by an earlier release on the same row keeps
+    // the targets this step did not emit.
+    let merge = |line: &mut Option<Vec<f64>>, vals: &[f64], root: bool| {
+        let list = line.get_or_insert_with(|| vec![f64::NAN; vals.len()]);
+        for (j, e) in buf.emitted.iter().enumerate() {
+            if *e {
+                for (o, v) in list[j * k..(j + 1) * k].iter_mut().zip(&vals[j * k..]) {
+                    *o = if root && !v.is_nan() {
+                        v.max(0.0).sqrt()
+                    } else {
+                        *v
+                    };
+                }
+            }
+        }
+    };
+    if let Some(o) = out.coef {
+        merge(&mut o[at], &buf.coef, false);
+    }
+    if let Some(o) = out.se {
+        merge(&mut o[at], &buf.var, true);
+    }
+}
+
 /// Append one released observation's `kalman` fixed-lag smoother emission to
 /// arriving row `at`'s parallel lists, in exact release order. Rows with zero
 /// emitting releases stay absent (materialized as `null`, never `[]`).

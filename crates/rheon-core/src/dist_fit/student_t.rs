@@ -50,10 +50,11 @@
 //! t = x + η (x³+x)/4 + η² (5x⁵+16x³+3x)/96 + η³ (3x⁷+19x⁵+17x³−15x)/384
 //! ```
 //!
-//! whose error is of order `η⁴`, below `10⁻¹⁷` at the centre and up to
-//! `4·10⁻⁸` of the tail at `|t| = 37`; the CDF inverts that expansion by
-//! Newton steps on `x`, and is 0 or 1 past `|t| = 40`, where the tail is
-//! below the least double.
+//! whose error is `η⁴` times a polynomial of degree 9 in `x`: below the
+//! rounding in the middle, and growing in the tail. At `η = 10⁻⁵` the CDF,
+//! which inverts the expansion by Newton steps on `x`, is off by `9·10⁻¹⁴` of
+//! its value at `t = −10` and by `4·10⁻⁸` of it at `t = −37`, where it is
+//! about `10⁻²⁹⁸`.
 //!
 //! **Expected shortfall** (lower tail, `ν > 1`): `E[Z | Z ≤ t_α] =
 //! −(ν + t_α²)/(ν − 1) f(t_α)/α = −(1 + η t_α²)/(1 − η) f(t_α)/α`.
@@ -71,10 +72,6 @@ use crate::special::{
 const ETA_SERIES: f64 = 1.0 / 32.0;
 /// Below this `η` the CDF and quantile are Fisher's expansion.
 const ETA_EXPAND: f64 = 1e-5;
-/// Past this `|z|` the tail of every t of `η < ETA_EXPAND` is below the least
-/// double: it is heaviest at `η = 10⁻⁵`, where it is `e^-798` at 40. The
-/// expansion's `x⁷` passes the largest double at `10⁴⁴`.
-const FAR: f64 = 40.0;
 /// Below this `u` the series of `G(u)`.
 const U_SERIES: f64 = 1e-2;
 const HALF_LN_TAU: f64 = 0.918_938_533_204_672_8; // ½ ln 2π
@@ -314,7 +311,7 @@ pub(crate) fn cdf(z: f64, eta: f64) -> f64 {
         return norm_cdf(z);
     }
     if eta < ETA_EXPAND {
-        if z.abs() >= FAR {
+        if !z.is_finite() {
             return if z > 0.0 { 1.0 } else { 0.0 };
         }
         // the x with expand(x) = z, by Newton from z
@@ -325,7 +322,13 @@ pub(crate) fn cdf(z: f64, eta: f64) -> f64 {
             let d2 = ((25.0 * x2 + 48.0) * x2 + 3.0) / 96.0;
             let d3 = (((21.0 * x2 + 95.0) * x2 + 51.0) * x2 - 15.0) / 384.0;
             let d = 1.0 + eta * (d1 + eta * (d2 + eta * d3));
-            x -= (expand(x, eta) - z) / d;
+            let step = (expand(x, eta) - z) / d;
+            if !step.is_finite() {
+                // `x⁷` is past the doubles, and `x` far past where the
+                // normal's own function is 0 or 1.
+                break;
+            }
+            x -= step;
         }
         return norm_cdf(x);
     }
@@ -416,5 +419,9 @@ pub(crate) fn lower_es(alpha: f64, eta: f64) -> f64 {
     -(1.0 + eta * t * t) / (1.0 - eta) * ratio
 }
 
+#[cfg(test)]
+mod mutant_ao_tests;
+#[cfg(test)]
+mod mutant_tests;
 #[cfg(test)]
 mod tests;

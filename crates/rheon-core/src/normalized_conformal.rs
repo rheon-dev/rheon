@@ -222,31 +222,49 @@ impl NormalizedConformal {
         Self::reserve_bytes(self.entries.len())
     }
 
-    /// Smallest calibration window `w >= 1` that satisfies the exact
-    /// finite-sample conformal validity condition `coverage * (w + 1) <= w`.
+    /// Smallest calibration window `n >= 1` that identifies `coverage`: the
+    /// least from which [`Self::quantile`] serves, `coverage * (n + 1) <= n`
+    /// in doubles.
+    ///
+    /// It is formed in integers, whatever the coverage. Above one half a
+    /// double is `c = m / 2^53`, `m` whole; let `d = 2^53 - m`. In exact
+    /// numbers the condition is `n >= m / d`. The product rounded to nearest is
+    /// at most `n`, for `n` in `[2^e, 2^(e + 1))`, up to half a step over it,
+    ///
+    /// ```text
+    /// m (n + 1) <= n 2^53 + 2^e,   that is   n >= (m - 2^e) / d
+    /// ```
+    ///
+    /// (a tie goes to the even double, which every `n` under `2^52` is; the one
+    /// coverage with an answer past it, the last double under 1, ties at none).
+    /// So 0.9, whose double lies a hair over it, takes 9 rows and
+    /// not 10. The half step is at most half the exact answer, so the least
+    /// `n` lies in that answer's range `[2^e, 2^(e + 1))` or the one below.
     ///
     /// Returns `None` if `coverage` is not strictly inside `(0, 1)` or the
     /// required window overflows `usize`.
     pub fn min_window_for_coverage(coverage: f64) -> Option<usize> {
-        if !(coverage.is_finite() && coverage > 0.0 && coverage < 1.0) {
+        const ONE: u64 = 1 << f64::MANTISSA_DIGITS;
+        if !(coverage > 0.0 && coverage < 1.0) {
             return None;
         }
-        let alpha = 1.0 - coverage;
-        if !(alpha.is_finite() && alpha > 0.0) {
-            return None;
+        if coverage <= 0.5 {
+            return Some(1);
         }
-        let ratio = coverage / alpha;
-        if !(ratio.is_finite() && ratio < (usize::MAX - 1) as f64) {
-            return None;
+        // Exact: a double above one half is a whole number of `2^-53`.
+        let m = (coverage * ONE as f64) as u64;
+        let d = ONE - m;
+        let exact = m.div_ceil(d);
+        let top = exact.ilog2();
+        let mut least = exact;
+        for e in top.saturating_sub(1)..=top {
+            let from = 1u64 << e;
+            let n = from.max((m - from).div_ceil(d));
+            if n < 2 * from {
+                least = least.min(n);
+            }
         }
-        let mut w = usize::try_from(ceil_rows(ratio)).ok()?;
-        while w > 1 && coverage * (w as f64) <= (w - 1) as f64 {
-            w -= 1;
-        }
-        while coverage * ((w + 1) as f64) > (w as f64) {
-            w = w.checked_add(1)?;
-        }
-        Some(w)
+        usize::try_from(least).ok()
     }
 
     /// Record one finite non-negative normalized conformity score
@@ -420,3 +438,8 @@ impl NormalizedConformal {
             .all(|w| cmp_entry(&w[0], &w[1]) != Ordering::Greater)
     }
 }
+
+#[cfg(test)]
+mod mutant_tests;
+#[cfg(test)]
+mod window_tests;

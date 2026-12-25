@@ -211,7 +211,8 @@ impl TDigestModelCfg {
         let edge = TDigest::resolved_from(self.compression);
         if let Some(&p) = self.levels.iter().find(|&&p| p.min(1.0 - p) < edge) {
             let side = p.min(1.0 - p);
-            let mut need = (std::f64::consts::PI / (2.0 * side).sqrt().asin()).ceil();
+            // From below: `asin` may land a last bit above a whole number.
+            let mut need = (std::f64::consts::PI / (2.0 * side).sqrt().asin()).floor();
             while TDigest::resolved_from(need) > side {
                 need += 1.0;
             }
@@ -244,7 +245,7 @@ impl TDigestModelCfg {
 /// equations).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TDigestModel {
-    cfg: TDigestModelCfg,
+    pub(crate) cfg: TDigestModelCfg,
     digests: Vec<TDigest>,
     /// Every learned row's weight: the shared `n_eff`.
     w_sum: f64,
@@ -526,8 +527,9 @@ impl OnlineModel for TDigestModel {
         check_schema(s)?;
         match &s.model {
             ModelState::TDigest(m) => {
-                let m = (**m).clone();
+                let mut m = (**m).clone();
                 crate::model::check_cfg("tdigest", m.cfg.validate())?;
+                m.digests.iter_mut().for_each(TDigest::cut_loaded);
                 if !m.has_shape() {
                     return Err(crate::model::damaged(
                         "tdigest",
@@ -564,3 +566,6 @@ mod tests;
 #[cfg(test)]
 #[path = "tdigest/decay_tests.rs"]
 mod decay_tests;
+#[cfg(test)]
+#[path = "tdigest/model_mutant_tests.rs"]
+mod mutant_tests;

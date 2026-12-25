@@ -1365,6 +1365,7 @@ macro_rules! case {
 }
 
 mod glm_forms;
+mod holt_by_rows;
 use glm_forms::glm_cfg;
 
 /// Every case, in file order.
@@ -3429,6 +3430,9 @@ pub fn all() -> Vec<Case> {
             Targets::Positive(2),
             14
         ),
+        holt_by_rows::warm(),
+        holt_by_rows::known(),
+        holt_by_rows::heuristic(),
         // Saved with its warm-up buffer still filling: 10 rows wanted, 6
         // held.
         case!(
@@ -7240,6 +7244,7 @@ pub fn all() -> Vec<Case> {
     .chain(gate_bound::cases())
     .chain(window_flat::cases())
     .chain([prior_units::window()])
+    .chain(quantile_level::cases())
     .chain(spectral_owed::cases())
     .chain(hat::cases())
     .chain(sgt::cases())
@@ -7912,6 +7917,7 @@ mod multinomial;
 mod naive_bayes;
 mod ordinal;
 mod prior_units;
+mod quantile_level;
 mod rcov_auto;
 mod rv_bocpd_gmm;
 mod sgt;

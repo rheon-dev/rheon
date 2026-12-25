@@ -510,3 +510,64 @@ fn rescaling_at_a_general_factor_moves_no_read() {
         }
     }
 }
+
+/// PLAN 1068: a half-life of 8 rows on a falling level. 2.2.0 kept a centroid
+/// for every row over some 53 half-lives old and then refused the state it
+/// had saved. Every state saved here loads and goes on to the bit, within the
+/// bytes the settings allow, and each read is within a row's share of the
+/// exact weighted quantile. A state holding the digest 2.2.0 built of the
+/// same rows loads, cut to its bound, and goes on.
+#[test]
+fn a_decayed_digest_on_a_falling_level_loads_what_it_saves() {
+    use crate::tdigest::bound_tests::{drifting, update_220};
+    let levels = [0.25, 0.5, 0.75];
+    let c = cfg(1, &levels, Decay::Halflife(8.0));
+    let most = c.max_bytes();
+    let through_bytes = |m: &TDigestModel| {
+        let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
+        TDigestModel::restore(&rmp_serde::from_slice(&bytes).unwrap())
+    };
+    let mut m = TDigestModel::new(c).unwrap();
+    let mut old = TDigest::new(TDIGEST_COMPRESSION).unwrap();
+    let ys = drifting(2_600, -0.01, 1);
+    let mut refused = 0;
+    for (i, &y) in ys.iter().enumerate() {
+        let was = m.forward;
+        let step = m.step(&[], &[Some(y)], 1.0, 1.0);
+        // The same power of two the model scaled its weights by.
+        let f = m.cfg.decay.portable_factor(1.0);
+        old.halve_weights((was / f / m.forward).log2().round() as u32);
+        update_220(&mut old, y, m.forward);
+        assert!(m.bytes() <= most, "row {i}: {} of {most}", m.bytes());
+        if i % 100 != 99 {
+            continue;
+        }
+        let held: Vec<(f64, f64)> = (0..i)
+            .map(|r| (ys[r], 0.5f64.powf((i - 1 - r) as f64 / 8.0)))
+            .collect();
+        for (li, &p) in levels.iter().enumerate() {
+            let e = rank_error(&held, step.pred[li], p);
+            assert!(e <= 2.3e-2, "row {i} p {p}: {e}");
+        }
+        let mut live = m.clone();
+        let mut back = through_bytes(&m).unwrap();
+        assert_eq!(back, live, "row {i}");
+        let mut of_220 = m.clone();
+        of_220.digests[0] = old.clone();
+        refused += usize::from(!of_220.has_shape());
+        let mut of_220 = through_bytes(&of_220).unwrap();
+        assert!(of_220.has_shape(), "row {i}");
+        for &z in ys.iter().skip(i + 1).take(100) {
+            let (a, b) = (
+                live.step(&[], &[Some(z)], 1.0, 1.0),
+                back.step(&[], &[Some(z)], 1.0, 1.0),
+            );
+            let bits = |s: &Step| s.pred.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+            assert_eq!(bits(&a), bits(&b), "row {i}");
+            let c = of_220.step(&[], &[Some(z)], 1.0, 1.0);
+            assert!(c.pred.iter().all(|v| v.is_finite()), "row {i}");
+        }
+        assert!(through_bytes(&of_220).is_ok(), "row {i}");
+    }
+    assert!(refused > 0, "2.2.0's digest stayed within its bound");
+}

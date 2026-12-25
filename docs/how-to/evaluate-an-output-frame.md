@@ -102,7 +102,7 @@ Enable `emit_metrics` to record exponentially weighted out-of-sample metrics dir
 |---|---|---|
 | `"mae"` | `mae_<t>` | `\|y − pred\|` |
 | `"pinball"` | `pinball_<t>` (on a quantile fit) or `pinball_q<τ>_<t>` (for each level in `metric_quantiles`) | `max(τ (y − pred), (τ − 1)(y − pred))` |
-| `"log_loss"` | `log_loss_<t>` (on a logistic fit) | `−y ln p − (1 − y) ln(1 − p)` |
+| `"log_loss"` | `log_loss_<t>` (on a logistic fit) | `−y ln p − (1 − y) ln(1 − p)`, a label `y` past 0 or 1 read as that end, as the fit learns it |
 | `"coverage"`, `"width"`, `"winkler"` | `coverage_<t>`, `width_<t>`, `winkler_<t>` (with `conformal`) | interval hit indicator, width `hi − lo`, and Winkler score |
 
 1. **Pass the desired metric names to `emit_metrics`** (such as `["mae", "pinball"]`) and add `metric_quantiles` when evaluating pinball loss on non-quantile specs.
@@ -144,7 +144,7 @@ for spec in (mean_fit, q90_fit):
 ridge coverage_y 0.901, mae_y 0.795, pinball_q0.5_y 0.398, pinball_q0.9_y 0.404, width_y 3.245, winkler_y 4.069
 q90 mae_y 1.348, pinball_y 0.173
 ridge after the run: mae 0.798, pinball_q0.9 0.402, d2_pinball_q0.9 -0.534
-q90   after the run: mae 1.371, pinball_q0.9 0.174, d2_pinball_q0.9 +0.335
+q90   after the run: mae 1.374, pinball_q0.9 0.174, d2_pinball_q0.9 +0.335
 ```
 
 `ridge` wins on MAE (`0.795` vs. `1.348`), while `q90` wins decisively on 0.9 pinball loss (`0.173` vs. `0.404`). `ridge`'s `d2_pinball_q0.9` of `−0.534` shows that its mean prediction performs worse at the 90th percentile than a constant target quantile. Final-row online metrics agree within `0.03` with second-half post-run metrics, and `ridge`'s conformal interval holds `90.1%` coverage at width `3.245`.

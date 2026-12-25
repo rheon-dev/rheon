@@ -36,6 +36,7 @@ import sys
 #: ``NEEDS_THE_BUILD``. Each passed with the extension and cargo's builds
 #: blocked.
 FILES = (
+    "tests/test_accepted_run.py",
     "tests/test_advisories.py",
     "tests/test_budgets.py",
     "tests/test_changelog_shape.py",

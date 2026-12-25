@@ -1,0 +1,229 @@
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "PerceptronLeaf::std_of"
+mutation = "replace && with ||"
+line_has = "if w_sum > 1.0 && s > 0.0 {"
+why = """the check on `v` inside refuses every case the guard does: with \
+`w_sum <= 1` the quotient of `s >= 0` (a restored leaf is refused below 0) by \
+`w_sum - 1 <= 0` is negative, an infinity or NaN, and with `s = 0` it is 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "PerceptronLeaf::std_of"
+mutation = "replace > with >="
+line_has = "if w_sum > 1.0 && s > 0.0 {"
+why = """both comparisons: at `w_sum = 1` the quotient is an infinity or NaN, \
+which the check on `v` refuses, and at `s = 0` it is 0 or NaN, refused too"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "PerceptronLeaf::std_of"
+mutation = "replace > with >="
+line_has = "if v.is_finite() && v > 0.0 {"
+why = """at `v = 0` the branch gives `sqrt(0)`, the 0 the other gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "PerceptronLeaf::predict"
+mutation = "replace > with >="
+line_has = "if x_sd > 0.0 {"
+why = """at `x_sd = 0` the standardized value is an infinity or NaN, which the \
+`is_finite` check below skips, as the guard does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "PerceptronLeaf::update"
+mutation = "replace > with >="
+line_has = "let y_hat = if self.w_sum > 0.0 {"
+why = """a leaf with no weight has a bias and weights of 0, so the other \
+branch's sum is the 0 this one gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "PerceptronLeaf::update"
+mutation = "replace > with >="
+line_has = "} else if y_hat > y {"
+why = """the branch runs only where `2 (y_hat - y) w` is not finite, which \
+`y_hat = y` never gives (`0 · w = 0` for a finite `w`)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "PerceptronLeaf::update"
+mutation = "replace > with >="
+line_has = """take the exact implicit squared-loss step and update moments.
+        if self.w_sum > 0.0 {"""
+why = """with no weight `std_of` gives 0 and the step is skipped either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "PerceptronLeaf::update"
+mutation = "replace > with >="
+line_has = "if y_sd > 0.0 {"
+why = """at `y_sd = 0` the standardized target is an infinity or NaN, which \
+the `is_finite` check below skips, as the guard does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "PerceptronLeaf::update"
+mutation = "replace && with ||"
+line_has = "} else if norm2.is_finite() && norm2 > 0.0 {"
+why = """`norm2` starts at 1 and sums saturated squares (`sat_add`), so it is \
+finite and above 0 wherever the line runs"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "PerceptronLeaf::update"
+mutation = "replace > with >="
+line_has = "} else if norm2.is_finite() && norm2 > 0.0 {"
+why = """as above: `norm2 >= 1` where the line runs"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "PerceptronLeaf::update"
+mutation = "replace > with >="
+line_has = "let ratio = if n_new > 0.0 { w / n_new } else { 0.0 };"
+why = """`n_new` is at least `w`, which is at least the least normal double \
+where the line runs, so it is above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "RidgeLeaf::inherit"
+mutation = "replace > with >="
+line_has = "let has_prior = self.w_sum > 0.0 && self.coef.iter().any(|&c| c != 0.0);"
+why = """a leaf of no weight has slopes of 0, so `any` is false either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "RidgeLeaf::update"
+mutation = "replace < with =="
+line_has = "if self.c_xx[row + i] < 0.0 {"
+why = """the diagonal is `keep·C + a·dxᵢ²` with `keep`, `a` at least 0, or \
+`f64::MAX` past the doubles, so it is never below 0 and the branch never runs; \
+an exact 0 it would set to 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "RidgeLeaf::update"
+mutation = "replace < with <="
+line_has = "if self.c_xx[row + i] < 0.0 {"
+why = """as above: at 0 it sets 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "RidgeLeaf::update"
+mutation = "replace + with -"
+line_has = "self.c_xx[row + i] = 0.0;"
+why = """the line runs only for a diagonal below 0, which never is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "RidgeLeaf::update"
+mutation = "replace + with *"
+line_has = "self.c_xx[row + i] = 0.0;"
+why = """as above: the line never runs"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "RidgeLeaf::solve_fit"
+mutation = "replace || with &&"
+line_has = "if k == 0 || self.w_sum <= 0.0 {"
+why = """the fit runs only after a row of positive weight, and with no \
+feature the solve of nothing succeeds and gives the mean, as the branch does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "RidgeLeaf::solve_fit"
+mutation = "replace > with >="
+line_has = "sd[i] = if v > 0.0 && v.is_finite() {"
+why = """at `v = 0` the branch gives `sqrt(0)`, the 0 the other gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "RidgeLeaf::solve_fit"
+mutation = "replace && with ||"
+line_has = "sd[i] = if v > 0.0 && v.is_finite() {"
+why = """the diagonal is finite and at least 0, so `||` is true where `&&` \
+is, and at 0 gives `sqrt(0)`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "solve_packed_spd"
+mutation = "replace > with >="
+line_has = "if !(sum > 0.0 && sum.is_finite()) {"
+why = """a pivot of exactly 0 accepted gives `l[i][i] = 0`, and the forward \
+substitution (or a later row's division) by it is an infinity or a 0/0 NaN, \
+which moves on to the next rung exactly as the refused pivot does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "LocalConformalInterval::sound"
+mutation = "replace && with ||"
+line_has = ".all(|&c| c.is_finite() && c > 0.0 && c < 1.0)"
+why = """the tracker of the restored levels is built below, and building it \
+refuses a level outside (0, 1), a NaN with them, so the answer is false either \
+way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "LocalConformalInterval::sound"
+mutation = "replace > with >="
+line_has = ".all(|&c| c.is_finite() && c > 0.0 && c < 1.0)"
+why = """the tracker of the restored levels is built below, and building it \
+refuses a level outside (0, 1), a NaN with them, so the answer is false either \
+way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "LocalConformalInterval::sound"
+mutation = "replace < with <="
+line_has = ".all(|&c| c.is_finite() && c > 0.0 && c < 1.0)"
+why = """the tracker of the restored levels is built below, and building it \
+refuses a level outside (0, 1), a NaN with them, so the answer is false either \
+way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "LeafQuantiles::interval"
+mutation = "replace && with ||"
+line_has = "if !(q_lo.is_finite() && q_hi.is_finite()) {"
+why = """the prediction is finite here, so a quantile that is not leaves its \
+end of the interval not finite, and the check on `lo` and `hi` below answers \
+`None` for it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "welford_s"
+mutation = "replace > with >="
+line_has = "if c > 0.0 {"
+why = """a `c` of 0 adds 0 to a sum of squares that is never negative (it \
+starts at 0.0, only grows, and a restored one below 0 is refused), which \
+leaves it as it was"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "LocalConformalInterval::intervals"
+mutation = "replace > with >="
+line_has = "if !(pred.is_finite() && sigma_leaf.is_finite() && sigma_leaf > 0.0) {"
+why = """at a scale of 0 every tracker built here answers no offset (its \
+multiplier times a scale is read only above 0, and it holds no radius kept from \
+an older file), so the intervals are NaN either way, and the step scores the \
+row against no radius either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "LocalConformalInterval::step_target"
+mutation = "replace > with >="
+line_has = "let valid_read = pred.is_finite() && sigma_leaf.is_finite() && sigma_leaf > 0.0;"
+why = """at a scale of 0 every tracker built here answers no offset (its \
+multiplier times a scale is read only above 0, and it holds no radius kept from \
+an older file), so the intervals are NaN either way, and the step scores the \
+row against no radius either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "PerceptronLeaf::update"
+mutation = "replace > with >="
+line_has = "let alpha = if reach > y_sd {"
+why = """at `reach = y_sd` the cut is `alpha * (y_sd / y_sd)`, and `y_sd` is \
+finite and above 0 where the line runs, so the quotient is 1 exactly and the \
+step is the uncut one"""

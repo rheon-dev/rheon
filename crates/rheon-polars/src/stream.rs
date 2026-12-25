@@ -119,7 +119,9 @@ pub use model_cfgs::{
     hawkes_cfg, hmm_cfg, huber_model, isotonic_cfg, pca_cfg, power_variation_cfg, quantile_model,
     rcov_cfg, realized_cfg, sarima_cfg, sgd_model, spectral_cfg, tdigest_cfg,
 };
-pub(crate) use model_cfgs::{default_refit_has_room, huber_ridge_scale_sum, solve_every_of};
+pub(crate) use model_cfgs::{
+    GLM_SE_GATES, default_refit_has_room, huber_ridge_scale_sum, solve_every_of,
+};
 
 mod combos;
 pub use combos::{Combo, combo_labels, combos};
@@ -139,7 +141,7 @@ mod label_delay;
 pub use label_delay::{
     HELD_PRIOR_FROM_SCHEMA, PendingRow, ROW_TIME_WINDOW_FROM_SCHEMA, give_old_held_rows_no_prior,
 };
-use label_delay::{LabelRun, held_kind, held_peak};
+use label_delay::{LabelRun, held_as_read, held_kind, held_peak};
 
 /// How a stream's formula targets reach it: which targets are formulas,
 /// each row's number in the bank's stream, in the laid-out row order the
@@ -581,9 +583,6 @@ pub struct Stream {
     /// summary ([`crate::Bank::set_defer_step_back`]), so the run's notice
     /// counts each group once; not state.
     skipped_in_run: bool,
-    /// Whether the bank returns this group's refit reservation once all of its
-    /// refits have finished (transient; mirrors [`Self::set_refit_returned`]).
-    refit_returned: bool,
     /// How the bank follows this group's refit reservation through a chunk
     /// (transient, set by the bank before each chunk's run).
     pub(crate) refit_watch: RefitWatch,
@@ -754,6 +753,14 @@ impl Stream {
             .fold((None, None), |(r, d), (r2, d2)| (add(r, r2), add(d, d2)))
     }
 
+    /// [`AnyModel::rows_passed_over`], summed over the stream's instances.
+    pub fn rows_passed_over(&self) -> Option<u64> {
+        self.models
+            .iter()
+            .filter_map(|(_, m)| m.rows_passed_over())
+            .reduce(u64::saturating_add)
+    }
+
     /// The rows per target by kind where the model counts them
     /// ([`AnyModel::row_kinds`]): the first instance's, since every
     /// instance reads the same rows.
@@ -898,16 +905,6 @@ impl Stream {
         }
     }
 
-    /// Whether the bank returns this group's refit reservation once its
-    /// refits have run ([`AnyModel::set_refit_returned`]): configuration,
-    /// set per chunk with the spec's other settings of the run.
-    pub fn set_refit_returned(&mut self, on: bool) {
-        self.refit_returned = on;
-        for (_, m) in &mut self.models {
-            m.set_refit_returned(on);
-        }
-    }
-
     /// Settle every model instance's readiness shares
     /// ([`AnyModel::settle_readiness`]): what the bank calls once the
     /// stream's rows of a chunk are learned, so no factor outlives the
@@ -1041,7 +1038,7 @@ mod runs_forward;
 mod span_smooth;
 use chunk_out::Buffers;
 pub use chunk_out::{ChunkOut, ClockListRow, FlatListBuf, FlatNestedF64Buf, NestedListRow};
-use run_parts::{build_instances, joined, keep_plans, plan_buffer};
+use run_parts::{SmoothedOut, build_instances, joined, keep_plans, plan_buffer, write_smoothed};
 
 mod last_accepted;
 mod last_row;
@@ -1074,7 +1071,7 @@ mod gate_reach_tests;
 mod instance;
 mod selection;
 mod support_notice;
-pub(crate) use gate_reach::unreachable_gate_notices;
+pub(crate) use gate_reach::{unreachable_gate_notices, unreachable_quantile_notices};
 mod unmet;
 mod unmet_floor;
 use unmet::{Unmet, half_life_need, solve_floor};
@@ -1090,7 +1087,8 @@ use state_cap::{calibration_cap_notice, feature_ks_cap_notice, state_cap_notice}
 pub(crate) use state_cap::{cap_words, feature_ks_words, fixed_span};
 use state_cap::{hold_checks_to_cap, hold_models_to_cap, hold_rings_to_cap};
 use unmet_floor::{
-    Projection, inflation_notice, unmet_floor_notice, unsolved_notice, unstable_rate_notice,
+    Projection, inflation_notice, unidentified, unmet_floor_notice, unsolved_notice,
+    unstable_rate_notice,
 };
 use weightless::Weightless;
 pub use window_prepass::Prepass;
@@ -1203,7 +1201,6 @@ impl Stream {
             group_hash,
             skipped_step_back_chunk: 0,
             skipped_in_run: false,
-            refit_returned: false,
             refit_watch: RefitWatch::default(),
             close_bounds: None,
             held_noted: 0,
@@ -1255,16 +1252,18 @@ impl Stream {
         group_hash: u64,
         saved: StreamState,
     ) -> Result<Self, String> {
-        Self::restore_owned_shared(spec, group_hash, saved, &StreamShared::of(spec)?)
+        Self::restore_owned_shared(spec, group_hash, saved, &StreamShared::of(spec)?, &mut None)
     }
 
     /// [`Self::restore_owned_for`] on the part every group of `spec`
-    /// shares ([`Self::new_shared`]).
+    /// shares ([`Self::new_shared`]). A state refused for its bytes alone
+    /// leaves in `need` the `max_state_bytes` that takes it.
     pub fn restore_owned_shared(
         spec: &Spec,
         group_hash: u64,
         saved: StreamState,
         shared: &Arc<StreamShared>,
+        need: &mut Option<u64>,
     ) -> Result<Self, String> {
         let mut stream = Stream::new_shared(spec, group_hash, shared)?;
         if stream.models.len() != saved.models.len() {
@@ -1276,6 +1275,7 @@ impl Stream {
                 stream.models.len()
             ));
         }
+        let before_76 = saved.models.iter().any(|m| m.schema_version < 76);
         let models = stream
             .models
             .drain(..)
@@ -1376,7 +1376,7 @@ impl Stream {
             }
         }
         // And so is the cap on the state the data sizes (review 584, P5-1).
-        hold_models_to_cap(spec, &mut stream.models)?;
+        hold_models_to_cap(spec, &mut stream.models).map_err(|e| e.told(need))?;
         shared.share_model_cfgs(&mut stream.models);
         let fresh = &stream.persisted;
         let mut p = saved.persisted;
@@ -1519,6 +1519,14 @@ impl Stream {
             &fresh.autocorr,
             |s, l| s.same_shape(l),
         )?;
+        // 2.2.0 and earlier saved a mean squared error past the largest
+        // double, and refused it: read again from the slot's joint moments.
+        if before_76 {
+            p.metrics
+                .iter_mut()
+                .flatten()
+                .for_each(SlotMetrics::mend_mse);
+        }
         // A metrics slot too: its joint moments are indexed by their width
         // on the next scored row, and one a value short loaded on the
         // count alone (review round 5, C2).
@@ -1552,7 +1560,8 @@ impl Stream {
             &fresh.conformal_p,
             |s, l| s.matches_shape(l),
         )?;
-        hold_rings_to_cap(spec, &mut p.conformal_p, &fresh.conformal_p)?;
+        hold_rings_to_cap(spec, &mut p.conformal_p, &fresh.conformal_p)
+            .map_err(|e| e.told(need))?;
         // Task 221's accumulators, by the same rule: absent, or kept for
         // another set of switches, they start over; this spec's count but
         // another shape is damage.
@@ -1573,7 +1582,7 @@ impl Stream {
                     .into(),
             );
         }
-        hold_checks_to_cap(spec, &mut p.checks)?;
+        hold_checks_to_cap(spec, &mut p.checks).map_err(|e| e.told(need))?;
         // A file written by a spec with a `embargo` carries the rows it
         // had not learned from yet; one written without a delay has none, and
         // one restored under a spec that has since gained or lost a delay
@@ -1697,8 +1706,8 @@ impl Stream {
         // other part of the state is (`hold_models_to_cap`): a state past
         // them is refused here in the cap's own words, where it loaded and
         // then refused every chunk (review 2026-12-05, IMP-04).
-        state_cap::hold_held_rows_to_cap(spec, &stream)?;
-        stream.hold_counter_to_cap(spec)?;
+        state_cap::hold_held_rows_to_cap(spec, &stream).map_err(|e| e.told(need))?;
+        stream.hold_counter_to_cap(spec).map_err(|e| e.told(need))?;
         Ok(stream)
     }
 
@@ -2351,7 +2360,6 @@ impl Stream {
         // ---- pass 2: the instances ----
         let drift_resets = spec.drift_action.as_deref() == Some("reset");
         let coupled = !self.persisted.drift.is_empty() && drift_resets;
-        let sibling_refit = self.refit_returned && self.models.len() > 1 && self.refit_pending();
         // The group's counter (task 611): how this run follows it.
         let follow = self.follow_counter(spec, &plans, held_before);
         let (trace_on, lockstep, line) = (follow.trace, follow.lockstep, follow.line);
@@ -2414,11 +2422,8 @@ impl Stream {
         // The plans, by position, after which a drift detection restarted
         // the models, in order.
         let mut fired: Vec<usize> = Vec::new();
-        if (coupled || lockstep || sibling_refit) && insts.len() > 1 {
+        if (coupled || lockstep) && insts.len() > 1 {
             for pi in 0..plans.len() {
-                if sibling_refit {
-                    drain::sync_sibling_refits(insts);
-                }
                 let mut seen = false;
                 for inst in insts.iter_mut() {
                     // false: the caller resets every instance below, once all
@@ -2445,9 +2450,6 @@ impl Stream {
                 if lockstep && follow.sum_at(insts, pi) > line {
                     break;
                 }
-            }
-            if sibling_refit {
-                drain::clear_sibling_refits(insts);
             }
         } else if insts.len() > 1 {
             use rayon::prelude::*;
@@ -3181,10 +3183,8 @@ pub struct Scratch {
     eps: Vec<f64>,
     /// Each slot's residual over its deflator, which the spread folds.
     r_defl: Vec<f64>,
-    /// A `huber` fit's cut `δ s_j` per target as the row was scored, NaN
-    /// where it has no scale yet, for its M-estimator's sandwich (review
-    /// 584, M10-3).
-    huber_cut: Vec<f64>,
+    /// Per target as the row was scored ([`crate::checks::read_robust`]).
+    of_robust: Vec<f64>,
     /// Per-target Kish effective sample size read before the row's update for
     /// `huber` and `quantile` when using the default `min_weight` floor.
     target_kish: Vec<f64>,
@@ -3389,9 +3389,9 @@ fn run_instance(
     // position in `plans`: the rows learned after it in the same output row
     // were learned by the rebuilt model (`Stream::process_chunk`).
     mut fired: Option<&mut Vec<usize>>,
-    // For each row only scored under an `embargo`, by its `ri`, the
-    // `Stream::front_cut` of the rows held when it was scored: what a
-    // restarted instance takes out of the held clock. Kept only where a
+    // For each row only scored under an `embargo`, or skipped, by its `ri`,
+    // the `Stream::front_cut` of the rows held before it: what a restarted
+    // instance takes out of the held clock. Kept only where a
     // drift detection restarts the models, and empty elsewhere, where only
     // a clock reset restarts an instance: it drops every held row, and its
     // own row and every row after it step as a fresh bank's would.
@@ -3533,6 +3533,10 @@ fn run_instance(
     // row tops out at `2c - 1` for a weight ceiling of `c` rows' worth;
     // `quantile` counts its rows at their decay, as a weight, so `c`.
     let kish_squares_decay = !matches!(inst.spec.model, ModelKind::Quantile { .. });
+    // A `quantile` fit's own gate, where the settings alone do not say it
+    // stays shut (`unreachable_quantile_notices`).
+    let quantile_need = gate_reach::quantile_need(inst.spec)
+        .filter(|_| inst.spec.clock.is_some() || inst.spec.weight.is_some());
     let decay_half = half_life_of(inst.decay);
     let has_conformal_delay =
         inst.conformal.is_some() || inst.conformal_multi.is_some() || inst.conformal_p.is_some();
@@ -3578,6 +3582,7 @@ fn run_instance(
             inst.model.get(),
             AnyModel::EwRidge(m) if m.cfg().window.is_none() && m.cfg().prior_weight.is_none()
         );
+    let starts_again = inst.model.get().may_start_again();
     let inherited = inst.inherited;
     let inherited_ref = inherited.as_ref();
     // A row's stamp is the plan's but for an audit's and a released label
@@ -3688,8 +3693,9 @@ fn run_instance(
                 && plan.ri < n_rows
                 && let Some((cap, row_start)) = capture.as_mut()
             {
-                let held_raw = inst.pending_clock.as_deref().copied().unwrap_or(0.0);
-                let s_now = settled_frac(inst.decay, *inst.decay_time + held_raw);
+                let held = inst.pending_clock.as_deref().copied().unwrap_or(0.0);
+                let held = held_as_read(held, *inst.restarted, front_cuts.get(plan.ri), None);
+                let s_now = settled_frac(inst.decay, *inst.decay_time + held);
                 let up_pre = prior_in.and_then(|pv| pv.pre_at(plan.ri));
                 let pre_dst = cap.pre_mut(*row_start, plan.ri);
                 write_ready_coefs(
@@ -3699,6 +3705,7 @@ fn run_instance(
                     min_weight,
                     cap_min_settled,
                     s_now,
+                    max_infl,
                     up_pre,
                     &mut cap_tn,
                     pre_dst,
@@ -3768,13 +3775,16 @@ fn run_instance(
         // an `embargo` the held rows' clock is read as that fresh bank's too
         // ([`Stream::held_clock`]): the first held row's step from the row
         // that fired is taken out of it, and while no row is held the row
-        // scored is the first. Every use of the step below reads this one.
+        // scored is the first. A row of weight 0 that begins a session is
+        // scored by a fresh model, whose held clock is 0: the rows held are
+        // not its own. Every use of the step below reads this one.
         let restarted = *inst.restarted;
         let held_raw = inst.pending_clock.as_deref().copied().unwrap_or(0.0);
         let (d_clock, held) = match (restarted, held_cap.is_some(), learn) {
             (false, ..) => (plan.d_clock, held_raw),
             (true, false, _) => (plan.d_fresh, held_raw),
             (true, true, true) => (plan.d_fresh, held_raw - (plan.d_clock - plan.d_fresh)),
+            (true, true, false) if plan.zero == Weightless::Fresh => (plan.d_fresh, held_raw),
             (true, true, false) => match front_cuts.get(ri) {
                 Some(Some(cut)) => (plan.d_clock, held_raw - cut),
                 Some(None) => (plan.d_fresh, 0.0),
@@ -3925,6 +3935,7 @@ fn run_instance(
                 min_weight,
                 cap_min_settled,
                 settled,
+                max_infl,
                 pre_row,
                 &mut cap_tn,
                 cap.pre_mut(*row_start, ri),
@@ -3980,10 +3991,16 @@ fn run_instance(
             };
         // A parent's prior (`pre_row`; a column's gives none) over a fit
         // 2.2.0 solved within bounds: served as 2.2.0 served it, at a ratio
-        // of 1, until the slot's next solve records what the gate reads.
-        if has_infl && pre_row.is_some() {
+        // of 1, until the slot's next solve records what the gate reads. That
+        // solve may be this row's own read: under a prior it is served as
+        // `predict` serves it, and with none it is gated as any plain fit,
+        // so a slot it leaves no fit is withheld by the gate, by name.
+        if has_infl && pre_row.is_some() && !unjudged.is_empty() {
+            let still = inst.model.get().unjudged_slots();
             for &s in &unjudged {
-                sc.infl[s] = 1.0;
+                if still.contains(&s) || inst.model.get().fit_under_prior(s) {
+                    sc.infl[s] = 1.0;
+                }
             }
         }
         // The read was given up: an `ewridge` with a finite gate always reads.
@@ -4084,19 +4101,10 @@ fn run_instance(
             }
         }
 
-        // A `huber` fit's cuts as the row is scored, before its step moves
-        // them: the M-estimator's sandwich reads the row's score at them.
-        // A `quantile` fit is a `Robust` too, with no cut: its sandwich
-        // takes its own scores ([`crate::checks`]).
-        let has_huber_cut = inst.checks.is_some()
-            && inst.spec.emit_robust_se
-            && matches!(inst.spec.model, ModelKind::Huber { .. })
-            && matches!(inst.model.get(), AnyModel::Robust(_));
-        if has_huber_cut && let AnyModel::Robust(m) = inst.model.get() {
-            sc.huber_cut.clear();
-            sc.huber_cut
-                .extend((0..inst.spec.m()).map(|j| m.huber_cut(j).unwrap_or(f64::NAN)));
-        }
+        // What the checks read of a robust fit, as the row is scored and
+        // before its step moves it.
+        let has_robust = inst.checks.is_some()
+            && crate::checks::read_robust(inst.spec, inst.model.get(), &mut sc.of_robust);
         // The instance's kept step, its buffers reused (task 270, M-4).
         let step = &mut sc.step;
         if learn {
@@ -4129,8 +4137,10 @@ fn run_instance(
                 // Too old for the window when its label came (PLAN 670):
                 // the fit never takes it. The prediction it was served is
                 // put in place below, for the diagnostics. Its gate reads
-                // the state's Kish sizes, as a step would report them.
-                step.pred.fill(f64::NAN);
+                // the state's Kish sizes, as a step would report them. As
+                // wide as a step's: a run's first row finds no step here.
+                step.pred.clear();
+                step.pred.resize(inst.model.get().n_outputs(), f64::NAN);
                 if kish_min_weight {
                     inst.model.get().target_kish_into(&mut step.target_kish);
                 }
@@ -4507,6 +4517,11 @@ fn run_instance(
         if reason == 0 {
             reason = code_of(step.withheld);
         }
+        // Withheld for want of rows: waited on as the noise gate, which
+        // `quantile` has none of.
+        let too_few =
+            quantile_need.is_some() && reason == code_of(rheon_core::Reason::NotIdentified);
+        gate_withheld |= too_few;
         // A target withheld because its learning rate is past its stability
         // bound: said once an instance, with the way out.
         if step.withheld == rheon_core::Reason::UnstableRate && !inst.notified.unstable {
@@ -4534,6 +4549,17 @@ fn run_instance(
         } else {
             withheld_for(&mut inst.notified.gate_since, gate_withheld, judged, now)
         };
+        if too_few
+            && !inst.notified.unreachable
+            && judged
+            && waited >= half
+            && let Some(need) = quantile_need
+            && w > 0.0
+        {
+            let steps = rounding_steps(inst.steps, inst.notified);
+            let kish = 2.0 * settled_weight(step.n_eff, w, learned, steps) / w - 1.0;
+            unidentified(inst.notified, inst.spec, inst.decay, kish, need);
+        }
         let unmet =
             (reason == REASON_INFLATION && !inst.notified.unreachable && judged && waited >= half)
                 .then(|| Unmet {
@@ -5084,7 +5110,7 @@ fn run_instance(
                 let row = RowView {
                     preds: &step.pred,
                     resid: &sc.r,
-                    huber_cut: has_huber_cut.then_some(sc.huber_cut.as_slice()),
+                    of_robust: has_robust.then_some(sc.of_robust.as_slice()),
                     inflation: (has_row_infl && checks_row_infl).then_some(sc.row_infl.as_slice()),
                     gram_h: has_gram_lev.then_some(sc.gram_h.as_slice()),
                     gram_g_inv_x: (has_gram_lev && inst.spec.emit_dfbetas)
@@ -5152,6 +5178,25 @@ fn run_instance(
                     ));
                 }
             }
+        }
+        // A row that began the fit again is the first of a new stream: the
+        // diagnostics take it as one, here, ahead of the standard errors
+        // read of the new fit below, and what else the row fed beside the
+        // fit it dropped restarts at its end.
+        let began = starts_again && learn && inst.model.get_mut().take_started_again();
+        if began && let Some(c) = inst.checks.as_deref_mut() {
+            *c = instance::checks_of_first(
+                inst.spec,
+                inst.check_cfg,
+                n_slots,
+                instance::FirstRow {
+                    stamps: (plan.stamp, plan.elapsed),
+                    w: w_own,
+                    xs: inst.spec.features_of(xs),
+                    ys: &sc.ys,
+                    nc,
+                },
+            );
         }
         if emit {
             inst.o_n_eff[ri] = step.n_eff;
@@ -5357,6 +5402,9 @@ fn run_instance(
             Some(Kept::Fresh(kept)) => inst.restore_fresh(*kept),
             None => {}
         }
+        if began {
+            inst.started_again();
+        }
         if reset_on_drift && row_drift {
             inst.scratch.read_copy = None;
             span_smooth::reset_with_close(inst);
@@ -5377,6 +5425,9 @@ fn run_instance(
             let target_ri = if emit { ri } else { plan.drift_ri };
             if target_ri < n_rows {
                 let held_after = inst.pending_clock.as_deref().copied().unwrap_or(0.0);
+                // The row itself is held by now, the first where none was.
+                let own = plan.buffered.then_some(plan.d_clock - plan.d_fresh);
+                let held_after = held_as_read(held_after, *inst.restarted, front_cuts.get(ri), own);
                 let post_settled = settled_frac(inst.decay, *inst.decay_time + held_after);
                 write_ready_coefs(
                     inst.model.get(),
@@ -5385,6 +5436,7 @@ fn run_instance(
                     min_weight,
                     cap_min_settled,
                     post_settled,
+                    max_infl,
                     post_row.or(pre_row),
                     &mut cap_tn,
                     cap.post_mut(*row_start, target_ri),
@@ -5408,67 +5460,23 @@ fn run_instance(
     drift_seen
 }
 
-/// An instance's smoother outputs, borrowed apart from its model.
-struct SmoothedOut<'a> {
-    coef: Option<&'a mut Vec<Option<Vec<f64>>>>,
-    se: Option<&'a mut Vec<Option<Vec<f64>>>>,
-    labels: &'a mut [Option<ClockValue>],
-    n_rows: usize,
-}
-
-/// What a fixed-lag smoother emitted on a learned row without delayed
-/// learning, onto output row `at`. Each target's coefficients take their place
-/// in `smoothed_coef`'s list (NaN where the row emitted none of that
-/// target's), the standard errors are the variances' roots, and each target's
-/// `smoothed_for` is the clock label of the row its value describes. Under
-/// delayed learning (`embargo`, `label_clock`, or a formula target),
-/// [`run_parts::write_smoothed_list`] and [`run_parts::write_hmm_smoothed_list`]
-/// collect every emission released on one arriving row into parallel lists.
-fn write_smoothed(
-    model: &AnyModel,
-    buf: &mut rheon_core::Smoothed,
-    out: SmoothedOut<'_>,
-    at: usize,
-) {
-    let n_rows = out.n_rows;
-    if at >= n_rows || !model.smoothed_into(buf) || !buf.emitted.contains(&true) {
-        return;
-    }
-    for (j, label) in buf.label.iter().enumerate() {
-        if buf.emitted[j] {
-            out.labels[j * n_rows + at] = *label;
-        }
-    }
-    let k = buf.coef.len() / buf.emitted.len().max(1);
-    // A line already written by an earlier release on the same row keeps
-    // the targets this step did not emit.
-    let merge = |line: &mut Option<Vec<f64>>, vals: &[f64], root: bool| {
-        let list = line.get_or_insert_with(|| vec![f64::NAN; vals.len()]);
-        for (j, e) in buf.emitted.iter().enumerate() {
-            if *e {
-                for (o, v) in list[j * k..(j + 1) * k].iter_mut().zip(&vals[j * k..]) {
-                    *o = if root && !v.is_nan() {
-                        v.max(0.0).sqrt()
-                    } else {
-                        *v
-                    };
-                }
-            }
-        }
-    };
-    if let Some(o) = out.coef {
-        merge(&mut o[at], &buf.coef, false);
-    }
-    if let Some(o) = out.se {
-        merge(&mut o[at], &buf.var, true);
-    }
-}
-
 #[cfg(test)]
 mod clock_check_tests;
+
+#[cfg(test)]
+mod quantile_wait_tests;
 
 #[cfg(test)]
 mod projected_figure_tests;
 
 #[cfg(test)]
 mod footprint_tests;
+
+#[cfg(test)]
+mod passed_over_tests;
+
+#[cfg(test)]
+mod weightless_row_tests;
+
+#[cfg(test)]
+mod asked_tests;

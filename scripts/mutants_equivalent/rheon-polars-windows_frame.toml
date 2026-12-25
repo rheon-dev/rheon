@@ -1,0 +1,17 @@
+[[equivalent]]
+file = "crates/rheon-polars/src/windows_frame.rs"
+function = "<impl Clone for IncrUndo>::clone"
+mutation = "replace <impl Clone for IncrUndo>::clone -> Self with Default::default()"
+line_has = "Self::default()"
+why = "the body is `Self::default()` already: a copy of a run starts with an empty log"
+
+[[equivalent]]
+file = "crates/rheon-polars/src/windows_frame.rs"
+function = "WindowsRun::feed_inner"
+mutation = "replace < with <="
+line_has = "if consumed < n {"
+why = """at `consumed == n` the chunk was read whole, and `rewind_increments` \
+puts the log's state back and steps the increments over the same `n` rows \
+from it: `step_increments` is a function of the state and the rows, so the \
+state it ends in is the one the chunk's own pass reached; the output is the \
+same, and the cost a second pass of the chunk"""

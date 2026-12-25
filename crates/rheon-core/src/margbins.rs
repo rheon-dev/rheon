@@ -1305,7 +1305,7 @@ impl MarginalBins {
         y.iter()
             .take(self.n_targets)
             .any(present)
-            .then(|| w / self.scale)
+            .then_some(w / self.scale)
     }
 
     /// Where each value of `x`, the row's features from `j0` on, falls: its
@@ -2191,6 +2191,10 @@ pub fn edges_from(rule: BinRule, n_bins: usize, values: &mut Vec<(f64, f64)>) ->
     edges.retain(|v| v.is_finite() && *v > lo);
     edges
 }
+
+#[cfg(test)]
+#[path = "margbins/mutant_tests.rs"]
+mod mutant_tests;
 
 #[cfg(test)]
 mod tests {
@@ -4192,3 +4196,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod merge_refit_tests;

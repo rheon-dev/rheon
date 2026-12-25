@@ -1,0 +1,166 @@
+[[equivalent]]
+file = "crates/rheon-core/src/hat/classifier.rs"
+function = "HatClfLeaf::obs_w_w2"
+mutation = "replace match guard obs.len() >= nc && self.w2.len() == nc with true"
+line_has = "Some(obs) if obs.len() >= nc && self.w2.len() == nc => {"
+why = """a leaf that has observers holds `k · nc` of them and `nc` second moments, \
+as it is made and as `sound` requires of a restored one, so both tests hold \
+wherever `obs` is `Some`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/classifier.rs"
+function = "HatClfLeaf::obs_w_w2"
+mutation = "replace && with ||"
+line_has = "Some(obs) if obs.len() >= nc && self.w2.len() == nc => {"
+why = """a leaf that has observers holds `k · nc` of them and `nc` second moments, \
+as it is made and as `sound` requires of a restored one, so both tests hold \
+wherever `obs` is `Some`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/classifier.rs"
+function = "HatClassifier::nb_log_score_finite_terms"
+mutation = "replace > with >="
+line_has = "leaf.counts[cc] > 0.0 && {"
+why = """a class of count 0 has observers that no row reached, whose log density is \
+-inf, so it never makes the `any` true. No run writes such a state; a hand-made file the loader accepts would tell the two apart"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/classifier.rs"
+function = "HatClfLeaf::max_count"
+mutation = "replace > with >="
+line_has = "if c > mx {"
+why = """taking a count equal to the maximum leaves the maximum; counts are sums of \
+non-negative weights from 0.0, never -0.0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/classifier.rs"
+function = "HatClassifier::leaf_proba_into"
+mutation = "replace && with ||"
+line_has = "if norm.is_finite() && norm > 0.0 {"
+why = "`norm` is finite and at least 1: `exp(0)` for the best class"
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/classifier.rs"
+function = "HatClassifier::leaf_proba_into"
+mutation = "replace > with >="
+line_has = "if norm.is_finite() && norm > 0.0 {"
+why = """`norm` is at least 1 here (`exp(0)` for the best class), so never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/classifier.rs"
+function = "HatClassifier::parse_label"
+mutation = "replace || with &&"
+line_has = "if !v.is_finite() || v < 0.0 {"
+why = "only -inf satisfies both; the next check refuses every other value the first did"
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/classifier.rs"
+function = "HatClassifier::best_candidate_of"
+mutation = "replace < with <="
+line_has = "if o.min < lo {"
+why = """`<=` writes the value `lo` already holds (a signed zero gives the same thresholds)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/classifier.rs"
+function = "HatClassifier::best_candidate_of"
+mutation = "replace > with >="
+line_has = "if o.max > hi {"
+why = """`>=` writes the value `hi` already holds (a signed zero gives the same thresholds)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/classifier.rs"
+function = "HatClassifier::best_candidate_of"
+mutation = "replace || with &&"
+line_has = "if !lo.is_finite() || !hi.is_finite() || hi <= lo {"
+why = "`lo` and `hi` are finite together; on a constant feature the one cut leaves a side empty, which is refused"
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/classifier.rs"
+function = "HatClassifier::learn_node"
+mutation = "replace < with <="
+line_has = "if w_obs < lf.last_split_attempt {"
+why = """`<=` writes the value the mark already holds"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/classifier.rs"
+function = "HatClassifier::learn_node"
+mutation = "replace < with <="
+line_has = "if w2_obs < lf.last_split_attempt_w2 {"
+why = """`<=` writes the value the mark already holds"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/regressor.rs"
+function = "HatRegTree::try_split"
+mutation = "replace && with ||"
+line_has = "if ob.freeze_if_provisional(cfg.max_slots) && f == 0 {"
+why = "the flag resets the Kish guard, which `check_kish_split` re-arms after a failed attempt; a taken split replaces the leaf"
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/regressor.rs"
+function = "HatRegTree::try_split"
+mutation = "replace == with !="
+line_has = "if ob.freeze_if_provisional(cfg.max_slots) && f == 0 {"
+why = "the flag resets the Kish guard, which `check_kish_split` re-arms after a failed attempt; a taken split replaces the leaf"
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/regressor.rs"
+function = "HatRegLeaf::predict"
+mutation = "replace match guard pred_mode.uses_linear() with true"
+line_has = "(Some(lm), pred_mode) if pred_mode.uses_linear() => {"
+why = """under the only other mode, `Mean`, `predict_leaf` returns the mean too"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/regressor.rs"
+function = "HatRegTree::predict"
+mutation = "replace > with >="
+line_has = "if count > 0 {"
+why = """with no leaf answering the sum is 0, and 0 / 0 is the NaN the other branch returns"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/regressor.rs"
+function = "HatRegTree::check_kish_split"
+mutation = "replace < with <="
+line_has = "if w_obs < lf.last_split_attempt {"
+why = """`<=` writes the value the mark already holds"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/regressor.rs"
+function = "HatRegTree::check_kish_split"
+mutation = "replace < with <="
+line_has = "if w2_obs < lf.last_split_attempt_w2 {"
+why = """`<=` writes the value the mark already holds"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/regressor.rs"
+function = "HatRegTree::check_kish_split"
+mutation = "replace match guard !obs.is_empty() with true"
+line_has = "Some(obs) if !obs.is_empty() => {"
+why = """a leaf's observers are one a feature, and `n_features` is at least 1"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/regressor.rs"
+function = "HatRegTree::try_split"
+mutation = "replace < with <="
+line_has = "&& (next_depth as usize) < max_d"
+why = """a child at the depth cap is built inactive, and an inactive leaf drops the radii it is given"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/regressor.rs"
+function = "HatRegTree::learn_node"
+mutation = "replace > with >="
+line_has = "let p_value = if se > 0.0 && se.is_finite() {"
+why = "at `se = 0`, z is infinite (means differ) or NaN (equal): the other branch's decisions"
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/regressor.rs"
+function = "HatRegTree::learn_node"
+mutation = "replace < with <="
+line_has = "if alt_err.mean < cur_err.mean {"
+why = """equal means give p = 1, above any significance, so the line is reached only where they differ"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hat/regressor.rs"
+function = "HatRegTree::learn_node"
+mutation = "replace && with ||"
+line_has = "let p_value = if se > 0.0 && se.is_finite() {"
+why = """`s` saturates at `f64::MAX` and `n >= 2`, so `se` never overflows; at 0 both forms decide alike"""

@@ -755,7 +755,7 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 846. **`ordinal`: a gap the order rule holds at `1e-9` to `1e-13`**
 - [x] 847. **`ordinal`: a restart keeps the room's latch**
 - [x] 848. **`ordinal`: a buffer the decay empties restarts**
-- [x] 870. **`glm` serves again after a long gap: a target with less than one row of history starts again**
+- [x] 870. **`glm` serves again after a long gap** -- its restart was replaced by 915's floor
 - [x] 872. **`glm`'s binomial row step at low information**
 - [x] 875. **`ordinal`'s batch fit stopped at its objective's rounding: its numbers moved with the platform's `exp` and the features' order**
 - [x] 876. **`ordinal`'s batch fit converges quadratically near its optimum**
@@ -803,7 +803,84 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 885. **A row learned late steps the conformal interval by its own weight, and counts by its age in `glm`'s gate sums and the Tweedie's row counts**
 - [x] 886. **A bounded `ewridge` fit under `prior_from` reads the noise gate as the same fit without bounds does**
 - [x] 903. **`sgt_regressor` and `sgt_classifier` count rows by Kish's size, cost a split in the leaf's own variance and start the regressor's root at its rows' mean, so a factor on the weights or the target changes no split; a split must beat the leaf's own step at `delta` over the cuts scored, on bins that outlast that step, by a variance right whatever a weight says of the noise and again with its two sides taken as of one law**
+- [x] 889. **`quantile` serves the level its rows' residuals call for, on least-squares rows and Newton rows alike, in a band that holds the rows its fit needs**
+- [x] 904. **`multinomial` and `ordinal` withhold a whole row for one class not placed**
 - [x] 890. **A row learned late enters the warm-ups of `pa`, `sgd` and `ftrl`, `sgd`'s level, `kmeans`'s slow variance, Page-Hinkley's mean, `lasso`'s selection error, and a wrapper's members and calibration at its own weight and age**
 - [x] 898. **The selection scores age a late row at `selection_half_life`**
 - [x] 901. **`kalman`'s and `rls`'s default noise gate is a start gate: it counts the rows since the fit started and stays open once passed, so a fast fit is served**
 - [x] 902. **`fm` in any units: it standardizes its features and divides each step by its curvature, so no unit of a feature, the target or the weights moves a prediction, and one set of defaults serves every half-life**
+- [x] 905. **`dynamic_factor` follows a persistent factor: the factors' origin moves to their weighted mean on every M-step, each series is regressed on a constant and the factors over its own rows, its variance is read over its residual degrees of freedom and holds no more than its spread, a start leaving four or fewer waits, and a long gap leaves the rows the fit needs**
+- [x] 923. **`rls` keeps a quarter row a coefficient across a long gap, so the rows after it are not fitted exactly**
+- [x] 900. **A `glm` target at its start was started again on every row at large counts with no refit** -- fixed by 915, which removed the restart; the flag 900 added is gone with it
+- [x] 915. **A `glm` history of less than one row keeps the features' scales at a memory of one row, in place of 870's restart, and its first row joins the dispersion's Pearson floor only where the fit is precise at the aged curvature**
+- [x] 888. **A `prior_from` parent hands its coefficients down only while its own noise gate is open, and a child without a prior is gated as the same model alone**
+- [x] 916. **An upward row of `glm`'s negative binomial takes the exact step of its own deviance**
+- [x] 917. **Uneven weights serve fewer `glm` rows than 2.2.0, because the gate reads Kish's size: stated, and its coverage tested**
+- [x] 920. **`glm` members of a bag under late labels at short half-lives** -- settled by 915 with 890, nothing built. Binomial excess log loss at a half-life of 5, labels `exp(15)` late, 24 streams, on the rows every build serves: a bag of 20 has 0.0823 before 890, 0.1142 after it and 0.0757 with both (5 members 0.0975, 0.1290, 0.0881; a boost of 10 0.1236, 0.2085, 0.0981), and no member starts over. A bootstrap count read as a frequency in the mean row size, tried as a ridge of 0.63, raises the bag of 20's loss to 0.0819, and with labels in order from 0.0651 to 0.0722
+- [x] 968. **A saved `ewm_moments` state that a load refused** -- a late row under a window; 2.2.0's states load and continue to the bit.
+- [x] 967. **The bounded solver says `Converged` only where it has** -- each condition is read against the rounding of the terms its own number is summed from, on the point returned; saved 2.2.0 fits continue within 1e-10 (rule 5, tier (b)).
+- [x] 975. **One wild value against every model** -- one value 1e3 to 1e9 spreads off in a target, a feature or a series, every kind, 6 seeds: the faults are 980 to 988, and the rest recover as their decayed sums say.
+- [x] 977. **`corrchange` with `kind="window"` on a clock saved states a load refused** -- the load was wrong, not the state; states of 2.1.0 and 2.2.0 load.
+- [x] 978. **`zscore_<target>` depended on the chunking under `label_clock` with a `window_size`** -- the bank's residual sums now read a late row as a whole feed does; it could also stop the bank in 2.2.0.
+- [x] 980. **`dynamic_factor` lost its factor on clean data at a half-life of 30** -- cured by 905: the loadings hold at half-lives of 5 to 40, and the forecast's error is 1.02 to 1.10 times the truth's.
+- [x] 983. **A row past a feature's bound teaches `fm` no coefficient** -- one wild value left a partner's latent 1e3 to 1e5 long, and long latents step their pairs at the full latent rate, in noise; not another optimum (the pairs' mean weights were 0, the truth). Settled error of a stream with a value 1e6 off, 12 seeds: 0.28 to 0.12 at a half-life of 100, 38 to 0.017 with none; streams with no far value to the bit. A run past the bound is held to `2^(r-1)` times the square, from the spread before it, so held rows cannot let the next in; `summary()`'s `n_passed_over` counts them. The target's bound holds a run the same way (20 targets 1e6 off, no decay: error 871 before, 0.15 after, 0.12 clean); a level 1e4 spreads off is followed later for it (whole-stream error 1.10 times at a half-life of 30, 1.50 at 10). A spread under `√ε` of the target's mean is not known to its bound either: after a still spell at a level the next 70 to 90 rows were passed over (rms 2.49 against 1.08 over rows 30 to 100). Far values among ordinary ones each start a run, and late labels put a run in that order: error over the clean stream's in blocks of 10 half-lives after the last, 20 feature values 1e6 off at a half-life of 30: 3, 96, 22, 1; 10 at 100 sd at 100: 17, 2.6, 2.4, 2.5; 5 at 100 sd, no decay: 20 to 36 for good; 20 far targets: 968 then clean at 30, about 2,000 for good with none; mostly no worse than before (1025, 1026). Not taken: learning a far row at `κ²` of its weight, `κ` the bound's square over the row's, which loses less on heavy tails (lognormal, half-life 10: RMS 1.06 of no bound's, against 1.23) but some of the cure at long memories (one value 40 spreads off, no decay: 0.078, against 0.017). The lost-digits restart now reads the target's present spread wherever it is known and at least `√ε` of its mean (a constant's decayed mean stalls some ulps off, and that reads as a known spread): held to `σ_0`, taken once, it never fired after a target's spread fell for good (by 1e20 at a half-life of 100: error 5e8 against 0.12, no wild feature). Jumps for good are 954's
+- [x] 994. The list of equivalent mutants is a file a module under `scripts/mutants_equivalent/`: one file would have passed the repository's size cap as the survivors' branches merge.
+- [x] 999. **`hmm` accepted an indefinite `covariance_prior` with a zero diagonal** -- in 2.2.0 too; a new bank refuses it, and a saved state still loads, with a notice.
+- [x] 1000. **`sgt::tests::a_bin_without_hessians_holds_the_moments_of_one_that_has_them` fails on x86-64 Linux**
+- [x] 1003. **`arf` at a budget one byte under two smallest trees refuses its own saved state**
+- [x] 1005. **`dist_fit`'s Student t `cdf` was NaN far out at a tail index near 0** -- 0 or 1 now, past the expansion's seventh power as short of it; not met through `dist_fit`, whose `t` reports no such index (its shape is unidentified there).
+- [x] 1010. **`bocpd`'s Student-t predictive lost its digits at a huge degree of freedom** -- from `nu` of 2^26 the gamma terms are Stirling's grouped and the kernel `ln_1p`; below it nothing moves (tier (b), the bound in the CHANGELOG).
+- [x] 1060. **Banks 2.1.0 saved were refused at load** -- a check added since runs where a bank is new; a load passes with a notice, and the tests no clocked horizon carries are withheld (the sixty-fifth, amended).
+- [x] 1006. **`sup_abs_bm_isf` never returns at a level of 1e-323 or less**
+- [x] 1008. **A late row whose fast weight underflows teaches the slow health memory zeros**
+- [x] 1013. **`hmm`'s restore accepts a state under `smooth_span` without its smoother**
+- [x] 1039. **The mean weight that sizes a ridge, a prior or a step could stay at an old scale** -- a step past the half is read as the quotient; a prior that hid its rows in `rls`'s or `krls`'s factor starts the model again, whole. Three kept states move, which waits on the word of the user (rule 5). The finer test is 1107.
+- [x] 1027. **`garch`'s projection onto its parameters' region can stop at a point that is not the nearest**
+- [x] 1028. **`kalman` under the log or logit link stops for good once its index is past the clip**
+- [x] 1029. **`kalman` under `standardize` starts a late nonlinear target's level at 0**
+- [x] 1030. **`kalman`'s iterated step can end off the mode at its cap of 100 steps**
+- [x] 973. **`glm`'s exact step stops short of its root under Tweedie's power links**
+- [x] 1016. **A `glm` proximal step takes the worse minimum, or none, at the ends of the doubles**
+- [x] 1024. **`glm`'s Tweedie deviance is not a number where its first term passes the largest double**
+- [x] 1064. **`garch`'s `collinear` forms a product that leaves the doubles where its entries do not, so a start with inputs turns on the units of the returns and the weights**
+- [x] 1065. **FIGARCH's start refuses a point whose lag weight rounds below 0, which its filter reads as 0**
+- [x] 1077. **Rounding decides whether `garch`'s FIGARCH start is served where `phi` and `beta` are equal** -- `d`'s error is read with the direction the rows cannot tell left out; singular on none of 823 tries of streams with long memory, on 58 of 240 at constant variance (`d` near 0, `phi = beta` from 0 to 0.5), no decision of which moves
+- [x] 1079. **`kalman`'s closed gate reads a size in the weights' unit once a gap has decayed a target's rows to 0** -- the mean weight is not a number there, and the size stands on the rows as they were counted
+- [x] 1080. **`ordinal`'s gate under probit and cloglog withholds every row where a cumulative share rounds to 1** -- the share above a cut is summed from the classes above; `multinomial`'s gate has no such form (the logit's factor is 1)
+- [x] 909 (STA-02). **Saved states a load refuses: `kalman`'s smoother, `isotonic`'s window, `sarima`'s buffer, `pca`'s directions, `dist_fit`'s moments, `glm`'s block, the metrics' mean square** -- each fixed, 2.2.0's files included; `ewm_moments` is 968, `corrchange` 977 and a window's budget 998
+- [x] 1033. **A row held under an `embargo` can be scored over a step below 0** -- it was a row of weight 0 that begins a session, not a held row
+- [x] 1043. **A row of weight 0 that begins a session wipes a grid's selection scores** -- nor were the held rows set aside, which a `bandit` draws past; `swap_fresh` now names every field of an instance, so a new one does not compile until placed
+- [x] 1048. **`krls`'s digest stops merging after a light row, and the bank may refuse its own saved state**: a digest stops at its bound (13 centroids closed, 26 open), and a state 2.2.0 saved past the bound is cut to it as it loads
+- [x] 1049. **`krls`'s frozen scale is not shrunk as its docs say**: the code was right, the larger of the two variances holds `scale_precision` and the shrunk one does not; the dead term is gone
+- [x] 1044. **`hmm` accepts a `covariance_prior` that is not positive semidefinite, and panics on one with no features**: the second is refused, as with features; the first is 999's, done on its own branch
+- [x] 1050. **`OpenEwCov::moments` overflows on legal shards, and `div_rn` can walk millions of doubles**: numerators and denominators are whole numbers of any size (`shard_merge/whole.rs`), and the first guess is within four doubles; the Rust `shard_merge` alone reaches it, no Python call
+- [x] 1068. **A `tdigest` with a short half-life saves a state it refuses**: the last of a digest's `compression + 1` places takes the rest, `class_metrics`' two digests with it, and a state 2.2.0 saved past the bound is cut to it as it loads
+- [x] 982. **The trees' perceptron leaf overshoots by the square of a wild target**
+- [x] 998. **A late row grows a window's snapshot and `window_budget` does not count it** -- counted as it comes; `held` stays out of the state
+- [x] 1040. **`ew_class` withholds after 540 half-lives without a label** -- under `diag` it still does (1061)
+- [x] 1019. **`ewridge`'s bounded fit depends on history where features are collinear** -- it starts from the last fit only where that is forgotten; the cost is 1067
+- [x] 961. **`dynamic_factor`'s start accepts independent series far more often than its test promises** -- each fit now goes on trial over the rows after it, and an e-process at `0.001` against each series' own Student predictive starts the model; the level is exact for normal series that are independent over the rows
+- [x] 1071. **`dynamic_factor`'s `stationary` stops on the largest entry alone** -- the doubling now settles when every variance has, each on its own scale; a third factor beside one of variance 1e20 read 2.998 for 5.263
+- [x] 1073. **`dynamic_factor`'s `step_decay` is off by up to a third where `f * f` underflows** -- Kish's count is formed from `f * (f * sq)`
+- [x] 1031. **`dcc`'s fit can stop at the corner a = b = 0 below a better point** -- `b` counts as uninformed wherever the feedback is 0, read from the parameters
+- [x] 1032. **The regression trees' split guard can come a row late**
+- [x] 1034. **A `leaf_interval` very near 1 all but hangs validation**
+- [x] 1035. **`hoeffding_tree_classifier`: a value clipped to 0 reads as a zero, and a mixed feature's statistics hang on when its first zero came** -- the clipped form throughout, to the span of the nonzero values alone
+- [x] 1036. **`PooledClipPlan` is not `clip_to_pooled_span` to the bit where the pooled sum of squares is subnormal**
+- [x] 1037. **Labels that come past the window leave 21 bytes of state that depend on the chunks** -- 978's cure covers it
+- [x] 1038. **`hst` can withhold its whole second window at `window_rows` equal to `min_weight`**
+- [x] 1055. **A running `log_loss` below 0 is saved and then refused at load** -- and the calibration's Wald, whose variance can round below 0
+- [x] 1075. **A windowed `lasso` row after a gap serves what the default floor withholds** -- `ew_cov`, `ew_class` and `marginal` withheld it and reported the size before the cut
+- [x] 1053. **`garch`'s projection onto its limits can miss the limits or the nearest point** -- each limit and multiplier is read on its own terms, the least objective is taken where rounding refuses every set, and a walk from the sweeps' point saves most solves
+- [x] 1045. **`solve_qp` answers `Failed` on a feasible, bounded problem of very uneven scale** -- each slope is read beside its own terms; of its three problems two converge and the third is unbounded to its rounding; no model reaches such a scale
+- [x] 1070. **`solve_qp` takes no ray for a slope under 1.5e-162** -- a ray is measured in units where its square is a double; what is left is 1101
+- [x] 1074. **`solve_qp` answers `Failed` where 5e-324 is left of the sum** -- the allowance has a floor of a few least doubles
+- [x] 1110. **The nonlinear `kalman`'s mode search takes an overflow for an optimum** -- only a step that is not finite ends the search; an infinite decrement leaves the row to the bracket
+- [x] 1097. **The Tweedie deviance is infinite where it is a double** -- formed by logarithms where a term of the plain sum is not finite or `mu^(1-p)` is below the normal doubles, and its last term alone at `y = 0`; `glm`'s own copy is 1118
+- [x] 1105. **`multinomial`'s step that is undone may leave the prior's pull at 0** -- the pull is set to 0 only by a step that is taken; `ordinal`'s same fault is 1115
+- [x] 1116. **Say in each docstring where a default meets the data's units** -- each of those kinds says where a weight's scale, a level or a column's units reach its output and what to do; `hmm`'s sentence is with its own builder
+- [x] 1119. **A release's GitHub part in about two hours** -- one build of the extension for each macOS and Windows image serves its shards, the CLI is built beside the wheels, and a full `ci.yml` or `suites.yml` run that passed on the release's own sha stands for the release's (`scripts/ci_build.py`, `scripts/accepted_run.py`); the suites' and the canary's legs keep the Polars or NumPy they installed and check it against PyPI before and after the tests, the NumPy legs lift the test libraries' caps (`scripts/leg_version.py`), and the suites' `uv sync` leaves the project out
+- [x] 1057. **`dist_fit` never serves positive data rounded to a step far below its level** -- the information is summed from the mode's bin both ways and integrated past it, and a wide `gamma` bin takes more nodes; the hundred-and-eleventh exception; what is left is 1124
+- [x] 1059. **`hmm`'s transition counts lose a row it read** -- the densities are scaled about the largest among the states in reach, in the regression's start too
+- [x] 1076. **`sgt_classifier` at `lambda_value` 0 never leaves a class it is certain of** -- a step the mean Hessian would take too far goes by the least curvature that bounds the loss; what is left is 1122 and 1123
+- [x] 1126. **`lasso` chose a returning target's penalty on errors its window had dropped** -- the window's errors are read for a row that folded one, not for any row of the target

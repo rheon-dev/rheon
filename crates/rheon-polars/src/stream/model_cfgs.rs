@@ -1587,7 +1587,6 @@ pub fn hmm_cfg(spec: &Spec) -> Result<HmmCfg, String> {
         covariance_prior: covariance_prior.as_ref().map(FloatOrList::to_vec),
         covariance_weight: *covariance_weight,
         switching,
-        seed_spread: spec.hmm_seed_spread(),
     };
     let extras = (!extras.is_empty()).then(|| Box::new(extras));
     let learn_flag = match (*learn, params.as_deref()) {

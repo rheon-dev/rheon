@@ -522,6 +522,37 @@ pub fn min_perm(alpha: f64) -> Option<usize> {
 }
 
 impl CorrChangeCfg {
+    /// Refuses settings whose rows a group has no room for, or whose test
+    /// can report nothing: a row window past its room, a monitored period
+    /// too short to compare, and too few draws for the permutation test to
+    /// flag at `alpha`. Neither `validate` nor [`CorrChange::new`] calls it:
+    /// a load of a bank runs both, and a state saved with such settings
+    /// loads and goes on. The caller asks where a model is new.
+    pub fn refuse_unusable(&self) -> Result<(), String> {
+        check_new(self)?;
+        if self.kind == CorrChangeKind::Window
+            && self.crit.is_none()
+            && perm_rejections(self.alpha, self.n_perm) == 0
+        {
+            if let Some(b) = min_perm(self.alpha) {
+                return Err(format!(
+                    "corrchange: n_perm = {} draws are too few for the permutation test to flag \
+                     at alpha = {}. Set n_perm to {b} or more, or give crit.",
+                    self.n_perm, self.alpha
+                ));
+            }
+            // The least alpha the most draws can flag at, rounded up so the
+            // remedy holds.
+            let least = up_to_three(1.0 / (MAX_PERM as f64 + 1.0));
+            return Err(format!(
+                "corrchange: no n_perm up to {MAX_PERM} lets the permutation test flag at alpha = \
+                 {}. Set alpha to {least} or more and n_perm to {MAX_PERM}, or give crit.",
+                self.alpha
+            ));
+        }
+        Ok(())
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         let mut no = crate::Refusals::new();
         // The decay first: every model checks it in its own `new`, where only
@@ -1312,8 +1343,9 @@ pub struct CorrChange {
     #[serde(default, skip_serializing_if = "VecDeque::is_empty")]
     keys: VecDeque<Stamp>,
     /// `window` under `window_size`: the rows in the two windows the
-    /// critical value in force was drawn over, `(n₁, n₂)`, by which it is
-    /// rescaled to each report's.
+    /// last draw was taken over, `(n₁, n₂)`, by which its critical value is
+    /// rescaled to each report's, and by which windows far from them are
+    /// drawn over again. Kept for a draw that yielded no value.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     perm_counts: Option<[u64; 2]>,
     /// The bytes a clock form's next row would have taken the state to,
@@ -1478,7 +1510,7 @@ fn check_new(cfg: &CorrChangeCfg) -> Result<(), String> {
         let width = if cfg.scalar { 1 } else { cfg.n_features } as u64;
         let rows = match cfg.kind {
             CorrChangeKind::Monitor => cfg.span_rows as u64,
-            CorrChangeKind::Window => 2 * cfg.span_rows as u64,
+            CorrChangeKind::Window => (cfg.span_rows as u64).saturating_mul(2),
             CorrChangeKind::Sequential => {
                 (cfg.span_rows as u64).saturating_add(cfg.monitor_rows as u64)
             }
@@ -1521,30 +1553,6 @@ fn check_new(cfg: &CorrChangeCfg) -> Result<(), String> {
 impl CorrChange {
     pub fn new(cfg: CorrChangeCfg) -> Result<Self, String> {
         cfg.validate()?;
-        check_new(&cfg)?;
-        // Refused here and not in `validate`, which a restored state runs
-        // too: a state saved with such a pair still loads, and reports no
-        // critical value (task 278, ff).
-        if cfg.kind == CorrChangeKind::Window
-            && cfg.crit.is_none()
-            && perm_rejections(cfg.alpha, cfg.n_perm) == 0
-        {
-            if let Some(b) = min_perm(cfg.alpha) {
-                return Err(format!(
-                    "corrchange: n_perm = {} draws are too few for the permutation test to flag \
-                     at alpha = {}. Set n_perm to {b} or more, or give crit.",
-                    cfg.n_perm, cfg.alpha
-                ));
-            }
-            // The least alpha the most draws can flag at, rounded up so the
-            // remedy holds.
-            let least = up_to_three(1.0 / (MAX_PERM as f64 + 1.0));
-            return Err(format!(
-                "corrchange: no n_perm up to {MAX_PERM} lets the permutation test flag at alpha = \
-                 {}. Set alpha to {least} or more and n_perm to {MAX_PERM}, or give crit.",
-                cfg.alpha
-            ));
-        }
         let d = cfg.n_features;
         let seq_crit = Self::sequential_crit_of(&cfg);
         let sums = Self::sums_of(&cfg);
@@ -3941,11 +3949,13 @@ impl crate::OnlineModel for CorrChange {
                     m.ring_rows != 0
                 };
                 // A clock form's clock is kept with it, and only there; a
-                // clock window keys every ring row; the counts a value was
-                // drawn over, only there.
+                // clock window keys every ring row; the counts of the last
+                // draw, only there and only after one. A draw that yielded
+                // no value keeps its counts too: they say when the windows
+                // are far enough from it to draw again.
                 let wrong_clock = m.clock.is_some() != on_clock
                     || m.keys.len() != if window && on_clock { m.ring.len() } else { 0 }
-                    || (m.perm_counts.is_some() && !(window && on_clock && m.perm_crit.is_some()))
+                    || (m.perm_counts.is_some() && !(window && on_clock && m.perm_drawn))
                     // The clock since the last draw, exactly where the cfg
                     // draws by the clock (review 2026-11-23, REGIME-1).
                     || m.since_draw.is_some() != m.cfg.permute_every.is_some();
@@ -3991,6 +4001,9 @@ impl crate::OnlineModel for CorrChange {
 }
 
 #[cfg(test)]
+#[path = "corrchange_mutant_tests.rs"]
+mod mutant_tests;
+#[cfg(test)]
 #[path = "corrchange_span_tests.rs"]
 mod span_tests;
 
@@ -4001,3 +4014,11 @@ mod clock_tests;
 #[cfg(test)]
 #[path = "corrchange_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "corrchange_survivor_tests.rs"]
+mod survivor_tests;
+
+#[cfg(test)]
+#[path = "corrchange_remedy_tests.rs"]
+mod remedy_tests;

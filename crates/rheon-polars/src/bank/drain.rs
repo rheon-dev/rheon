@@ -170,6 +170,7 @@ fn read_parent_post(
                 stream.min_weight_floors(),
                 parent_spec.min_settled_frac_or_default(),
                 settled,
+                parent_spec.max_error_inflation_or_default(),
                 upstream.as_deref(),
                 &mut tn,
                 &mut buf,
@@ -325,9 +326,6 @@ impl Bank {
                         let mut copy = Stream::restore_owned_for(s, gh, stream.save())
                             .map_err(|e| polars_err!(ComputeError: "{e}"))?;
                         copy.counter_run = crate::stream::CounterRun::Copy;
-                        copy.set_refit_returned(
-                            self.derived[si].returns_reservations && s.group.is_some(),
-                        );
                         let parent_post = if self.derived[si].prior_parent.is_some() {
                             read_parent_post(
                                 &self.specs,
@@ -435,7 +433,6 @@ impl Bank {
                 for (pos, &at) in targets[si].iter().enumerate() {
                     let parent_post = parent_posts.get(pos).and_then(Option::as_deref);
                     let (key, stream) = self.states[si].get_index_mut(at).expect("checked");
-                    stream.set_refit_returned(returns_res && self.specs[si].group.is_some());
                     let held_before = if returns_res {
                         refit_release::held(stream)
                     } else {
@@ -470,3 +467,6 @@ impl Bank {
         Ok(total_released)
     }
 }
+
+#[cfg(test)]
+mod bt_tests;

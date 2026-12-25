@@ -451,7 +451,8 @@ MEANING: dict[str, str] = {
     "state": "the most likely state for this row: the one with the largest `predicted_state<j>`",
     "factor<j>": (
         "the filtered value of common factor `<j>` after this row's update, read from the row's "
-        "own series"
+        "own series; an estimated factor is measured from its own weighted mean over the learned "
+        "rows, which moves a little each row"
     ),
     "smoothed_factor<j>": (
         "the fixed-lag smoothed value of common factor `<j>` at `smooth_lag` learned rows earlier, "
@@ -942,20 +943,28 @@ ALSO_NULL_BY_MODEL: dict[tuple[str, str], str] = {
         for s in ("class", "p_<label>")
     },
     **{
-        ("multinomial", s): (
-            "while withheld, as until the start's first batch fit, and where the learned rows "
-            "do not place every class's share, or a class contrast at the row, to `max_se` "
+        (kind, s): (
+            "while withheld, as before the start's first batch fit, and at a row where the "
+            "probabilities' expected excess log loss is above `max_se² / 8` nats "
             "(`not_identified`)"
         )
+        for kind in ("multinomial", "ordinal")
         for s in ("class", "p_<label>")
     },
-    **{
-        ("ordinal", s): (
-            "while withheld, as before the start's first batch fit or where the rows do not "
-            "place every class, threshold and cut value at the row (`not_identified`)"
-        )
-        for s in ("class", "p_<label>", "coef")
-    },
+    ("multinomial", "coef"): (
+        "on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each "
+        "group's last row not skipped in each chunk), before the start's first batch fit, and "
+        "while the learned rows do not place every "
+        "class's share to `max_se` on the log-odds scale; a row can carry probabilities and no "
+        "`coef`, or the reverse"
+    ),
+    ("ordinal", "coef"): (
+        "on every row but those `coef_every` or `max_rows_between_coefs` fills (by default, each "
+        "group's last row not skipped in each chunk), before the start's first batch fit, and "
+        "while the learned rows do not place every "
+        "class's share and threshold's level to `max_se` on the log-odds scale; a row can carry "
+        "probabilities and no `coef`, or the reverse"
+    ),
 }
 
 #: The fields a model's own switch adds, shown under its table: the model, the
@@ -1117,9 +1126,9 @@ SHARED_FIELDS: list[tuple[str, str, str]] = [
         "`not_identified` is a `krls` stream while opening feature scales warm up (when `gamma` "
         "is unset), before the first learned row, or on an empty clock window, a "
         "`knn_regressor` radial basis system through neighbors at one point with no "
-        "smoothing, which has no single solution, a `multinomial` start whose rows do not yet "
-        "know some class's share to a quarter on the log-odds scale, so it buffers more, "
-        "a `garch` start "
+        "smoothing, which has no single solution, a `multinomial` or `ordinal` fit before its "
+        "start's first batch fit, or at a row where its probabilities' expected excess log loss "
+        "is above `max_se² / 8` nats, a `garch` start "
         "whose rows "
         "do not yet tell its variance process from a constant variance, or do not yet localize "
         "its parameters inside their ranges, so it buffers more, or a `garch` fit under a decay "
@@ -1127,9 +1136,10 @@ SHARED_FIELDS: list[tuple[str, str, str]] = [
         "`hawkes` fit its events do "
         "not identify, a `tobit` start whose rows do not identify its likelihood, as rows all at "
         "one fixed limit, which do not tell the intercept from the limit, "
-        "an `ordinal` fit before its start's first batch fit, or at a row where "
-        "its rows do not place a class's share, a threshold's level or a cut value at the row "
-        "to `max_se`, a `kalman` under the `inverse` or `power` "
+        "a `dynamic_factor` start whose rows are too few to span the series, or whose fit is on "
+        "trial: its predictions of the rows after it have not yet beaten each series' own mean "
+        "and variance, as on independent series they never do, "
+        "a `kalman` under the `inverse` or `power` "
         "link whose fit gives no mean "
         "at the row's features, its index there 0 or below (the row still teaches it), or a "
         "`glm` under the log or logit link beside an intercept whose target's level its rows "
@@ -1161,6 +1171,10 @@ SHARED_FIELDS: list[tuple[str, str, str]] = [
         '`feature_not_a_category` is an `ew_class` row under `likelihood="categorical"` with '
         "a feature that is not a whole number from 0 to its `n_categories` less 1, refused the "
         "same way. "
+        "`series_fitted_exactly` is a `dynamic_factor` start whose fit leaves one series four "
+        "residual degrees of freedom or fewer, or whose rows are enough to span the series and do "
+        "not: a total beside its parts, a copy of another series, or more factors than the panel "
+        "has (leave the total or the copy out, or give fewer factors). "
         "`target_not_positive` alone names a row whose prediction stands: a multiplicative `holt` "
         "season's row whose target, or the level or seasonal factor its update would make, is 0 "
         "or below, which is predicted and not learned. `outside_link_range` is a `glm` fit "

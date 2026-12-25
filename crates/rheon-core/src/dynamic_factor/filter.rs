@@ -14,10 +14,10 @@
 //!
 //! The row's log-density, which only the start reads, takes its logarithms
 //! from the pure-Rust `libm` crate: the start's EM stops where the
-//! log-likelihood moves by under a fraction of itself and accepts on a
-//! likelihood-ratio test, comparisons at the rounding that decide a discrete
+//! log-likelihood moves by under a fraction of itself and its test accepts at
+//! a level, comparisons at the rounding that decide a discrete
 //! outcome, so a last-bit difference between platforms' `ln` could stop EM
-//! an iteration apart or flip a test at its level. The online rows form no
+//! an iteration apart or start the model a row apart. The online rows form no
 //! density and call no logarithm.
 
 use super::lin;
@@ -74,8 +74,8 @@ impl Params {
     }
 }
 
-/// What the filter keeps between rows besides the state, as scratch: no
-/// part of the state, so any two are equal.
+/// The filter's working space, kept by the thread between rows and no part
+/// of the state.
 #[derive(Debug, Clone, Default)]
 pub struct Work {
     pub a_pred: Vec<f64>,
@@ -91,15 +91,9 @@ pub struct Work {
     d: Vec<f64>,
     gd: Vec<f64>,
     gsu: Vec<f64>,
-    /// [`stable`]'s companion power and its square.
-    pub cm: Vec<f64>,
-    pub ct: Vec<f64>,
-}
-
-impl PartialEq for Work {
-    fn eq(&self, _: &Self) -> bool {
-        true
-    }
+    pff: Vec<f64>,
+    pcol: Vec<f64>,
+    su: Vec<f64>,
 }
 
 /// `T a`: the factors' VAR on the first `r p` coordinates, then the shift.
@@ -225,11 +219,14 @@ pub fn update(
     if n_obs == 0 {
         return Some(0.0);
     }
-    let mut pff = vec![0.0; r * r];
-    for j in 0..r {
-        pff[j * r..(j + 1) * r].copy_from_slice(&w.p_pred[j * m..j * m + r]);
+    // P⁻_{·f}, m x r, its first block P⁻_ff.
+    w.pcol.clear();
+    for i in 0..m {
+        w.pcol.extend_from_slice(&w.p_pred[i * m..i * m + r]);
     }
-    if !lin::chol(&pff, r, &mut w.l) {
+    w.pff.clear();
+    w.pff.extend_from_slice(&w.pcol[..r * r]);
+    if !lin::chol(&w.pff, r, &mut w.l) {
         return None;
     }
     let logdet_pff = if density {
@@ -250,22 +247,18 @@ pub fn update(
     };
     lin::chol_inverse(&w.l, r, &mut w.sinv);
     // G = P⁻_{·f} P⁻_ff⁻¹, m x r.
-    let mut pcol = vec![0.0; m * r];
-    for i in 0..m {
-        pcol[i * r..(i + 1) * r].copy_from_slice(&w.p_pred[i * m..i * m + r]);
-    }
-    lin::mul(&pcol, &w.pinv, m, r, r, &mut w.g);
+    lin::mul(&w.pcol, &w.pinv, m, r, r, &mut w.g);
     // a += G S⁻¹ u.
-    let mut su = w.u.clone();
-    lin::chol_solve(&w.l, r, &mut su);
-    lin::mul(&w.g, &su, m, r, 1, &mut w.gsu);
+    w.su.clone_from(&w.u);
+    lin::chol_solve(&w.l, r, &mut w.su);
+    lin::mul(&w.g, &w.su, m, r, 1, &mut w.gsu);
     for (ai, d) in a.iter_mut().zip(&w.gsu) {
         *ai += d;
     }
-    let uq: f64 = w.u.iter().zip(&su).map(|(a, b)| a * b).sum();
+    let uq: f64 = w.u.iter().zip(&w.su).map(|(a, b)| a * b).sum();
     // P −= G D Gᵀ, D = P⁻_ff − S⁻¹.
     w.d.clear();
-    w.d.extend(pff.iter().zip(&w.sinv).map(|(a, b)| a - b));
+    w.d.extend(w.pff.iter().zip(&w.sinv).map(|(a, b)| a - b));
     lin::mul(&w.g, &w.d, m, r, r, &mut w.gd);
     for i in 0..m {
         for j in 0..m {
@@ -338,14 +331,17 @@ pub fn stationary(s: &Shape, tr: &[f64]) -> Option<Vec<f64>> {
         lin::mul_t(&t1, &mm, rp, rp, rp, &mut t2);
         let scale = x.iter().fold(0.0f64, |a, v| a.max(v.abs()));
         let step = t2.iter().fold(0.0f64, |a, v| a.max(v.abs()));
+        // Each variance on its own scale. Both matrices are covariances, so
+        // what a doubling adds between two of the state is no more than the
+        // geometric mean of what it adds to each.
+        settled = (0..rp).all(|i| t2[i * rp + i] <= 1e-17 * x[i * rp + i]);
         for (xi, d) in x.iter_mut().zip(&t2) {
             *xi += d;
         }
         if !scale.is_finite() || !step.is_finite() || scale > 1e150 {
             return None;
         }
-        if step <= 1e-17 * scale {
-            settled = true;
+        if settled {
             break;
         }
         lin::mul(&mm, &mm, rp, rp, rp, &mut t1);
@@ -391,3 +387,6 @@ pub fn start_cov(s: &Shape, tr: &[f64]) -> Vec<f64> {
         p
     })
 }
+
+#[cfg(test)]
+mod stationary_tests;

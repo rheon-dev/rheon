@@ -79,6 +79,7 @@ mod calibration;
 mod cap_shrink;
 pub mod cap_words;
 mod class_metrics;
+mod class_risk;
 mod clock;
 mod clock_drift;
 mod clock_kernel;
@@ -154,6 +155,7 @@ mod normalized_conformal;
 #[cfg(test)]
 mod oracle;
 mod ordinal;
+mod outgrown;
 mod pa;
 pub mod philox;
 mod pieces;
@@ -239,8 +241,8 @@ pub use bocpd::{
     Bocpd, BocpdCfg, BocpdCfgExtras, BocpdEmission, BocpdPriorLevel, neg_binomial_hazard,
 };
 pub use breaks::{
-    Breaks, TwinFit, chi2_as_normal, cusum_null, cusum_null_at, cusum_null_window,
-    cusum_sq_null_at, factor_width, slow_factor, wald_on_chi2,
+    Breaks, TwinFit, chi2_as_normal, cusum_null, cusum_null_at, cusum_null_smoothed,
+    cusum_null_window, cusum_sq_null_at, factor_width, slow_factor, wald_on_chi2,
 };
 pub use calibration::{
     CLOCK_COVERAGE_HAC_ENTRY_BYTES, CLOCK_COVERAGE_HAC_FIXED_BYTES, CLOCK_HAC_ENTRY_BYTES,
@@ -250,6 +252,7 @@ pub use class_metrics::{
     ClassMetrics, ClassMetricsSummary, DEFAULT_CLASS_METRICS_BINS,
     DEFAULT_CLASS_METRICS_COMPRESSION, ReliabilityBin, ReliabilityBinRow, ReliabilityBins,
 };
+pub use class_risk::ClassSeGate;
 pub use clock::{
     ClockAdvance, ClockCfg, ClockState, ClockValue, Decay, Disorder, ExactCaps, OnClockReset,
     PlainStep, SessionGap, Stamp, cmp_int_f64, ns_of_seconds, seconds_of_ns,
@@ -1517,7 +1520,12 @@ pub use window::{
 ///   `SgtRegressor` and `AmRules`, each its kind's own saved form under its
 ///   kind's own tag, so no other state moved. The forms with them are
 ///   `online_bagging_lasso` to `online_bagging_amrules` and
-///   `online_boosting_sgt`.
+///   `online_boosting_sgt`. And within 76 (PLAN 1076): `sgt_classifier`
+///   under a softmax keeps what its rows ask of a step up and of a step down
+///   (`up`, `down`) in each leaf's sums and in each bin, written only where
+///   they are not the mean Hessian to the bit; a state without them loads
+///   with both equal to it. The form with them is frozen in
+///   `sgt_classifier_softmax`.
 pub const SCHEMA_VERSION: u32 = 76;
 
 /// The default solve cadence of `ewridge`, `lasso`, `huber` and `quantile`

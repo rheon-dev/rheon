@@ -1,0 +1,46 @@
+[[tolerated]]
+file = "crates/rheon-core/src/huber_refit.rs"
+function = "huber_location"
+mutation = "replace > with >="
+line_has = "            if e > cut {"
+kind = "tie"
+why = """the segment's line is read at the segment's midpoint, between two \
+consecutive breakpoints, where no row's band edge lies: a row at `d_i − mid \
+= c` exactly needs the midpoint on a breakpoint, which only a segment of \
+length 0 has, and there the root is clamped to that one point whichever \
+side the row is counted on"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/huber_refit.rs"
+function = "huber_location"
+mutation = "replace < with <="
+line_has = "            } else if e < -cut {"
+kind = "tie"
+why = """as `e > cut` above: `d_i − mid = −c` exactly only at a segment of \
+length 0, whose root is its one point"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/huber_refit.rs"
+function = "huber_location"
+mutation = "replace > with >="
+line_has = "        (a > 0.0).then_some((cut * net + b - level) / a)"
+kind = "tie"
+why = """with no row inside the band at the segment's midpoint `a = 0`, and \
+the mutant divides `c·net − level` by it: `+inf` clamps to the segment's \
+upper end and `−inf` to its lower end, which is the flat rule's choice, \
+since `g` there is `c·net`; they part only at `c·net = level` exactly, \
+where the mutant's `0/0` is not a number"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/huber_refit.rs"
+function = "weighted_mean_between"
+mutation = "replace > with >="
+line_has = "let low = if from > wide { rank(from - wide) } else { None };"
+kind = "tie"
+why = """at `from == 0.15·total` exactly the mutant opens its window at the \
+sample's smallest value rather than at −∞, so what lies under it is summed \
+apart and taken off `from` and `to`: the same mean to rounding (largest \
+difference 3.9e-16, 3.5 units in the last place of 0.5, over 20,000 random \
+columns of values in (−0.5, 0.5), 11,072 of them differing at all; it grows \
+with the rows and with how narrow the span is, 2.4e-15 at 4,000 rows and a \
+span of 1/4,000 of the weight)"""

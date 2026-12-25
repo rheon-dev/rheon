@@ -105,7 +105,8 @@ pub(super) fn ordinal_room_notice(spec: &Spec) -> String {
 }
 
 /// `ordinal`'s words where its start ended with a class no row has taken:
-/// every row is withheld while none does, and the remedy.
+/// its probability is the prior's and the coefficients are withheld while
+/// none does, and the remedy.
 pub(super) fn ordinal_class_notice(spec: &Spec, class: usize) -> String {
     let name = spec.targets.first().map_or("", String::as_str);
     let label = match &spec.model {
@@ -114,8 +115,12 @@ pub(super) fn ordinal_class_notice(spec: &Spec, class: usize) -> String {
     };
     format!(
         "the label {name:?} has taken no row of the class {label:?} by the time its other \
-         classes and its slopes are fitted: the class's share is not identified, so every row \
-         is withheld as not_identified until rows of it arrive. If the label never takes it, \
-         drop {label:?} from classes."
+         classes and its slopes are fitted: until rows of it arrive its probability is the \
+         prior's alone, small and not learned, and coef is null. If the label never takes it, drop \
+         {label:?} from classes."
     )
 }
+
+#[cfg(test)]
+#[path = "refit_room/cd_tests.rs"]
+mod cd_tests;

@@ -412,12 +412,16 @@ impl DistFitCfg {
         (share / start::ROW_BYTES) as usize
     }
 
-    /// Levels no fit can report at, refused when a model is built but not
-    /// when a saved state is loaded. A level so near 0 that the normal's
-    /// own quantile there is not a finite double (below about `6e-311`,
-    /// where `exp(x²/2)` in its last correction overflows) gives no
-    /// quantile or shortfall in any family: the slot was empty on every row.
-    pub(crate) fn refuse_unusable(&self) -> Result<(), String> {
+    /// Refuses levels no fit can report at. A level so near 0 that the
+    /// normal's own quantile there is not a finite double (below about
+    /// `6e-311`, where `exp(x²/2)` in its last correction overflows) gives
+    /// no quantile or shortfall in any family: the slot is empty on every
+    /// row.
+    ///
+    /// Neither `validate` nor [`DistFit::new`] calls it: a load of a bank
+    /// runs both, and a state saved with such a level loads. The caller
+    /// asks where a model is new.
+    pub fn refuse_unusable(&self) -> Result<(), String> {
         let mut no = crate::Refusals::new();
         for (what, levels) in [
             ("quantiles", &self.quantiles),
@@ -619,9 +623,6 @@ const INV_SQRT_TAU: f64 = 0.398_942_280_401_432_7; // 1/√(2π)
 impl DistFit {
     pub fn new(cfg: DistFitCfg) -> Result<Self, String> {
         cfg.validate()?;
-        // Not in `validate`, which a load runs too: a state saved with such
-        // a level still loads.
-        cfg.refuse_unusable()?;
         let t = match cfg.family {
             DistFamily::StudentT => (0..cfg.n_targets).map(|_| TFit::new()).collect(),
             _ => Vec::new(),
@@ -1831,8 +1832,12 @@ impl OnlineModel for DistFit {
         check_schema(s)?;
         match &s.model {
             ModelState::DistFit(m) => {
-                let m = (**m).clone();
+                let mut m = (**m).clone();
                 crate::model::check_cfg("dist_fit", m.cfg.validate())?;
+                if s.schema_version < 76 {
+                    m.jsu.iter_mut().for_each(Fit4::begin_overflowed_again);
+                    m.nig.iter_mut().for_each(Fit4::begin_overflowed_again);
+                }
                 let n = m.cfg.n_targets;
                 let has_res = m.cfg.resolution.is_some();
                 let (n_t, n_skewt, n_ged, n_jsu, n_nig, n_gamma_log, n_fit2) =
@@ -1940,6 +1945,10 @@ mod ged;
 mod johnson_su;
 mod lattice;
 mod lognormal;
+#[cfg(test)]
+mod mutant_ao_tests;
+#[cfg(test)]
+mod mutant_tests;
 mod nig;
 mod skew_t;
 mod skewt_fit;
@@ -1947,6 +1956,8 @@ mod start;
 #[cfg(test)]
 mod state_tests;
 mod student_t;
+#[cfg(test)]
+mod sweep_b_dist_fit_tests;
 mod t_fit;
 #[cfg(test)]
 mod tests;

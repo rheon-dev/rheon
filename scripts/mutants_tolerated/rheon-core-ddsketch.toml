@@ -1,0 +1,20 @@
+[[tolerated]]
+file = "crates/rheon-core/src/ddsketch.rs"
+function = "Store::scale"
+mutation = "replace += with *="
+line_has = "i += 1;"
+kind = "loop"
+why = """`i` starts at 0 and stays there, so a store whose first bucket is kept \
+while a later one underflows to 0 never ends \
+(`decay_scales_every_weight_and_drops_what_underflows` times out)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ddsketch.rs"
+function = "DdSketch::collapse_outside_band"
+mutation = "replace > with >="
+line_has = "if d > 0.0 {"
+kind = "below-error"
+why = """`d` is 0 above the inner band's edge only where the divergence rounds \
+away, a pair's share within 5e-9 of `p_lo_inner` or `p_hi_inner` (measured at \
+levels 0.05 and 0.25); there the original falls back and the mutant takes a pair \
+scored 0, a choice made below the score's own rounding"""

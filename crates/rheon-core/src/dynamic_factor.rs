@@ -44,15 +44,24 @@
 //! # Estimated parameters
 //!
 //! Without `params`, the parameters are estimated: a start fitted by batch
-//! EM on a buffer of the first rows, accepted on convergence and a
-//! likelihood-ratio test against independent series ([`start`] has the
-//! rules), then online EM: per learned row, the statistics of
+//! EM on a buffer of the first rows, accepted once a fit's predictions of
+//! the rows after it have beaten each series' own mean and variance
+//! ([`start`] has the rules, [`trial`] the test), then online
+//! EM: per learned row, the statistics of
 //! [`em::Stats`] decayed by the row's clock step and the row added at the
 //! filtered moments of `α_t` (`E[α αᵀ] = a aᵀ + P`), then the M-step
-//! ([`em`] has the equations) at every row. Approximate: online EM reads
-//! filtered moments where batch EM reads smoothed ones, and each row's at
-//! the parameters it was filtered at. Nothing is reported before the start
-//! is accepted.
+//! ([`em`] has the equations) at every row whose VAR is stable. Approximate:
+//! online EM reads filtered moments where batch EM reads smoothed ones, and
+//! each row's at the parameters it was filtered at. Nothing is reported
+//! before the start is accepted.
+//!
+//! The level of the factors is a coordinate: the series' own levels are
+//! known to `σ / √T`, but how one splits between `μ` and the factors' mean
+//! only to `1 / ((1 − φ) √T)`, not at all at a unit root, and the forecast
+//! does not read it. The M-step puts the filter's 0 at the factors' weighted
+//! mean over the learned rows and moves the statistics, the filter, the
+//! smoother's ring and the intercepts together, so no prediction moves with
+//! it. `μ_i` is then the series' weighted mean where every row observed it.
 //!
 //! # Rows, weights and the clock
 //!
@@ -60,11 +69,16 @@
 //!   span of the clock (as `vector_ar`'s), and the smoother's lag counts
 //!   rows of it. The decay is on the clock: a row learned `a` clock units
 //!   ago weighs `w f(a)` in the statistics.
-//! - A row of weight 0 stepped here decays the weights and the statistics
-//!   by its clock step and nothing else: the filter does not step.
+//! - A row of weight 0 stepped here moves the clock and nothing else: its
+//!   decay is taken with the next learned row's, as one step.
+//! - A long step stops short of its decay where the statistics would keep
+//!   fewer rows than a start is first tried on, or than they already do
+//!   ([`em`], *A long step*), and the weights with it; never while the start
+//!   buffers, nor at given parameters.
 //! - A break ([`OnlineModel::clear_lags`]: a session change, a gap past
 //!   `gap_cap`) returns the filter to its stationary start and empties the
-//!   smoother's ring; the parameters and statistics are kept.
+//!   smoother's ring; the parameters and statistics are kept. The start's
+//!   mean, 0, is the factors' mean over the learned rows.
 //! - `n_eff` is the decayed weight of every learned row before this one;
 //!   each series' own weight, of the rows that observed it, gates its
 //!   prediction against `min_weight`.
@@ -72,29 +86,34 @@
 //! # What a row reports
 //!
 //! Per series, `ŷ_i` (before the row); the filtered factors `a_f` (after
-//! the row's update: post-target); with `smooth_lag = L`, the smoothed
+//! the row's update: post-target), about their weighted mean over the rows
+//! learned before it, an origin that moves a little each row; with `smooth_lag = L`, the smoothed
 //! factors of the row `L` learned rows back given every row up to this
 //! one ([`smooth`]), post-target too.
 //!
 //! # The state
 //!
 //! The parameters (`8 (n r + 2n + r² p)` bytes), the filter (`8 (m + m²)`),
-//! the weights (`8 (n + 1)`), the EM statistics (`8 ((m + 1)² + n (q + 2))`,
-//! `q = r + 1` with an intercept), the smoother's ring (`8 L (m + m²)` and
-//! its labels) and, until the start is accepted, its buffer (`8 (n + 3)` a
-//! row), which holds what `max_state_bytes` leaves. At `n = 100, r = 3, p
-//! = 2` without a smoother: about 10 KB.
+//! the weights and the decay not yet taken (`8 (n + 2)`), the EM statistics
+//! (`8 ((m + 1)² + n (2r + 6 + r (r + 1) / 2) + 1)`), the smoother's ring (`8 L (m + m²)` and its labels)
+//! and, until the start is accepted, its test's sums (`8 (3n + 1)`) and its
+//! buffer (`8 (n + 3)` a row), which holds what `max_state_bytes` leaves. At `n = 100, r = 3, p = 2` without a
+//! smoother: about 20 KB, 4.8 of them each series' Gram of the factors.
+//! A row's working space is the thread's, not the model's.
+
+use std::cell::Cell;
 
 use serde::{Deserialize, Serialize};
 
 use crate::model::{ModelState, OnlineModel, Reason, State, StateError, Step, check_schema};
-use crate::{ClockValue, Decay};
+use crate::{ClockValue, Decay, scratch};
 
 pub mod em;
 pub mod filter;
 mod lin;
 pub mod smooth;
 pub mod start;
+pub mod trial;
 
 #[cfg(test)]
 mod tests;
@@ -199,19 +218,21 @@ impl DynamicFactorCfg {
             self.factor_order as u64,
         );
         let m = r.checked_mul(p.checked_add(1)?)?;
-        let q = r + u64::from(self.fit_intercept);
         let params = n
             .checked_mul(r)?
             .checked_add(2 * n)?
             .checked_add(r * r * p)?;
         let filter = m.checked_add(m.checked_mul(m)?)?;
-        let weights = n + 1;
+        // Every row's weight, each series', and the decay not yet taken.
+        let weights = n + 2;
         let stats = if self.params.is_some() {
             0
         } else {
+            let series = (2 * r + 6).checked_add(r.checked_mul(r + 1)? / 2)?;
             (m + 1)
                 .checked_mul(m + 1)?
-                .checked_add(n.checked_mul(q + 2)?)?
+                .checked_add(n.checked_mul(series)?)?
+                .checked_add(1)?
         };
         let ring = match self.smooth_lag {
             Some(l) => (l as u64).checked_mul(filter.checked_add(3)?)?,
@@ -230,9 +251,17 @@ impl DynamicFactorCfg {
         self.max_state_bytes.unwrap_or(crate::DEFAULT_STATE_BYTES)
     }
 
+    /// The bytes of the start's test, held until the start is accepted.
+    fn trial_bytes(&self) -> u64 {
+        8 * trial::numbers(self.n_targets as u64)
+    }
+
     /// The rows the start's buffer may hold.
     pub fn buffer_rows(&self) -> usize {
-        let fixed = self.fixed_bytes().unwrap_or(u64::MAX);
+        let fixed = self
+            .fixed_bytes()
+            .unwrap_or(u64::MAX)
+            .saturating_add(self.trial_bytes());
         let per = (self.n_targets as u64 + start::ROW_HEAD as u64) * 8;
         (self.cap().saturating_sub(fixed) / per.max(1)) as usize
     }
@@ -320,9 +349,10 @@ impl DynamicFactorCfg {
                     .to_string(),
             ),
             Some(fixed) => {
-                // The start's buffer must hold the rows its first try needs.
+                // The start must hold its test and the rows its first try
+                // needs.
                 let buffer = if self.params.is_none() {
-                    (start::min_rows(&s) * (s.n + start::ROW_HEAD) * 8) as u64
+                    self.trial_bytes() + (start::min_rows(&s) * (s.n + start::ROW_HEAD) * 8) as u64
                 } else {
                     0
                 };
@@ -330,8 +360,8 @@ impl DynamicFactorCfg {
                 if need > self.cap() {
                     let what = if buffer > 0 {
                         format!(
-                            "{fixed} bytes, and its start's buffer at least {buffer} more for \
-                             the {} rows its first fit needs,",
+                            "{fixed} bytes, and its start at least {buffer} more for its test \
+                             and the {} rows its first fit needs,",
                             start::min_rows(&s)
                         )
                     } else {
@@ -358,15 +388,19 @@ impl DynamicFactorCfg {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DynamicFactor {
     cfg: DynamicFactorCfg,
-    /// The parameters the filter runs at (zeros, unread, before the start
-    /// is accepted).
+    /// The parameters the filter runs at: zeros, unread, before the start's
+    /// first fit, and the fit on trial until the start is accepted.
     prm: Params,
     /// The filtered mean and covariance of `α` after the last learned row.
     a: Vec<f64>,
     p: Vec<f64>,
-    /// `n_eff`, and each series' own weight.
+    /// The weight of every learned row, and of those that observed each
+    /// series, at the last learned row.
     w: f64,
     wt: Vec<f64>,
+    /// The clock's decay since the last learned row, over the rows of weight
+    /// 0 stepped since: taken with the next learned row's own.
+    pending: f64,
     /// The EM statistics; empty at given parameters.
     stats: em::Stats,
     /// The start, until it is accepted; `None` at given parameters.
@@ -376,8 +410,27 @@ pub struct DynamicFactor {
     /// What the last step's smoother emitted: its label.
     #[serde(skip)]
     emitted: Option<Option<ClockValue>>,
-    #[serde(skip)]
-    work: Work,
+}
+
+/// A row's working space.
+#[derive(Default)]
+struct Row {
+    /// The row's series, NaN where not observed.
+    y: Vec<f64>,
+    filter: Work,
+    /// The updated pair, before it is the filter's.
+    a: Vec<f64>,
+    p: Vec<f64>,
+    em: em::Work,
+    /// [`filter::stable`]'s companion power and its square.
+    power: (Vec<f64>, Vec<f64>),
+    /// The smoother's step back reads the last row's transit again.
+    link: Work,
+    back: smooth::Back,
+}
+
+thread_local! {
+    static ROW: Cell<Option<Box<Row>>> = const { Cell::new(None) };
 }
 
 impl DynamicFactor {
@@ -394,7 +447,7 @@ impl DynamicFactor {
                     tr: vec![0.0; s.r * s.rp()],
                 },
                 em::Stats::new(&s),
-                Some(start::Start::new()),
+                Some(start::Start::new(&s)),
             ),
         };
         let p = filter::start_cov(&s, &prm.tr);
@@ -404,12 +457,12 @@ impl DynamicFactor {
             p,
             w: 0.0,
             wt: vec![0.0; s.n],
+            pending: 1.0,
             stats,
             start,
             prm,
             cfg,
             emitted: None,
-            work: Work::default(),
         })
     }
 
@@ -433,9 +486,31 @@ impl DynamicFactor {
         self.started().then_some(&self.prm)
     }
 
-    /// `n_eff`: the decayed weight of every learned row.
+    /// `n_eff`: the decayed weight of every learned row, no less than the
+    /// statistics would keep before a row of their mean weight.
     pub fn n_eff(&self) -> f64 {
-        self.w
+        self.w * self.aged()
+    }
+
+    /// What the rows of weight 0 since the last learned one have decayed the
+    /// weights by, as a row of the statistics' mean weight would find them.
+    fn aged(&self) -> f64 {
+        if self.pending == 1.0 {
+            return 1.0;
+        }
+        let v = self.stats.aa.first().copied().unwrap_or(0.0);
+        self.step_decay(self.pending, self.stats.sq / v)
+    }
+
+    /// The decay of a step of `lam` before a row of weight `w`: under
+    /// estimated parameters, held where the statistics would keep fewer rows
+    /// than a start is first tried on ([`em::Stats::step_decay`]).
+    fn step_decay(&self, lam: f64, w: f64) -> f64 {
+        if self.start.is_some() || self.cfg.params.is_some() {
+            return lam;
+        }
+        self.stats
+            .step_decay(lam, w, start::min_kish(&self.shape()))
     }
 
     /// The filtered mean and covariance of `α` after the last learned row.
@@ -463,10 +538,13 @@ impl DynamicFactor {
             .collect()
     }
 
-    /// The state's bytes as it stands: the fixed part and the start's
-    /// buffer.
+    /// The state's bytes as it stands: the fixed part and the start's test
+    /// and buffer.
     pub fn state_bytes(&self) -> u64 {
-        let buf = self.start.as_ref().map_or(0, |s| s.rows.len() as u64 * 8);
+        let buf = self
+            .start
+            .as_ref()
+            .map_or(0, |s| self.cfg.trial_bytes() + s.rows.len() as u64 * 8);
         self.cfg
             .fixed_bytes()
             .unwrap_or(u64::MAX)
@@ -480,33 +558,38 @@ impl DynamicFactor {
 
     /// The row's read: the predictions before the update, each withheld
     /// while its series' weight is under `floor`, the filtered factors after
-    /// it, withheld while the shared weight is, into `out` (the smoothed slots NaN), and the updated pair in
-    /// `work` (`a_new`, `p_new`); whether the update was formed.
-    fn read(
-        &self,
-        y: &[f64],
-        out: &mut [f64],
-        work: &mut Work,
-        upd: &mut (Vec<f64>, Vec<f64>),
-        floor: f64,
-    ) -> bool {
+    /// it, withheld while the shared weight is, into `out` (the smoothed
+    /// slots NaN), and the updated pair in `k`; whether the update was formed.
+    fn read(&self, y: &[Option<f64>], out: &mut [f64], k: &mut Row, floor: f64) -> bool {
         let s = self.shape();
+        k.y.clear();
+        k.y.extend(y.iter().map(|v| v.unwrap_or(f64::NAN)));
         out.iter_mut().for_each(|v| *v = f64::NAN);
         if !self.started() {
             return false;
         }
-        filter::predict(&s, &self.prm, &self.a, &self.p, work);
-        filter::forecast(&s, &self.prm, &work.a_pred, &mut out[..s.n]);
+        filter::predict(&s, &self.prm, &self.a, &self.p, &mut k.filter);
+        filter::forecast(&s, &self.prm, &k.filter.a_pred, &mut out[..s.n]);
+        let aged = self.aged();
         for (o, wt) in out[..s.n].iter_mut().zip(&self.wt) {
-            if *wt < floor {
+            if wt * aged < floor {
                 *o = f64::NAN;
             }
         }
-        let ok = filter::update(&s, &self.prm, y, work, &mut upd.0, &mut upd.1, false).is_some();
+        let ok = filter::update(
+            &s,
+            &self.prm,
+            &k.y,
+            &mut k.filter,
+            &mut k.a,
+            &mut k.p,
+            false,
+        )
+        .is_some();
         // The factors are a read of the fit as the predictions are: held to
         // the floor by the weight every series shares.
-        if ok && self.w >= floor {
-            out[s.n..s.n + s.r].copy_from_slice(&upd.0[..s.r]);
+        if ok && self.w * aged >= floor {
+            out[s.n..s.n + s.r].copy_from_slice(&k.a[..s.r]);
         }
         ok
     }
@@ -517,44 +600,182 @@ impl DynamicFactor {
             return refused;
         }
         let mut out = Step {
-            n_eff: self.w,
+            n_eff: self.n_eff(),
             ..Step::default()
         };
         out.pred.resize(self.n_out(), f64::NAN);
-        let mut work = Work::default();
-        let mut upd = (Vec::new(), Vec::new());
-        self.read(&Self::targets(y), &mut out.pred, &mut work, &mut upd, floor);
+        scratch::lend(&ROW, |k| self.read(y, &mut out.pred, k, floor));
         out
     }
 
-    fn targets(y: &[Option<f64>]) -> Vec<f64> {
-        y.iter().map(|v| v.unwrap_or(f64::NAN)).collect()
+    /// The filter's origin moved by `δ`, `f ← f − δ` in the filtered mean and
+    /// the smoother's ring; no covariance moves.
+    fn shift_state(&mut self, s: &Shape, delta: &[f64]) {
+        for (j, a) in self.a.iter_mut().enumerate() {
+            *a -= delta[j % s.r];
+        }
+        if let Some(ring) = self.ring.as_mut() {
+            ring.shift(s, delta);
+        }
     }
 
-    /// Every sum and mean kept in the factors' coordinates, into the
-    /// coordinates the M-step's rotation leaves (`f ← C⁻¹ f`).
-    fn rotate(&mut self, s: &Shape, rot: &em::Rotation) {
-        self.stats.rotate(s, rot);
-        rot.left(&mut self.a, s.m, 1, 0, s.p + 1);
-        rot.left(&mut self.p, s.m, s.m, 0, s.p + 1);
-        rot.right(&mut self.p, s.m, s.m, 0, s.p + 1);
+    /// The M-step on the statistics as they stand: all of it, the level and
+    /// the rotation included, or, where its VAR cannot be read or is not
+    /// stable, nothing. Under a VAR that is not stable the factors would grow
+    /// without bound and the loadings shrink to match, until the filter
+    /// overflows.
+    fn maximize(&mut self, s: &Shape, w: &mut em::Work, power: &mut (Vec<f64>, Vec<f64>)) -> bool {
+        if !self.stats.transition(s, w)
+            || !filter::stable(s, &w.next.tr, &mut power.0, &mut power.1)
+        {
+            return false;
+        }
+        self.stats.series(s, &self.prm, w);
+        self.stats.commit(s, w);
+        std::mem::swap(&mut self.prm, &mut w.next);
+        if s.intercept {
+            self.shift_state(s, &w.delta);
+        }
+        // The filter and the ring in the rotated factors.
+        let (m, blocks) = (s.m, s.p + 1);
+        w.rot.left(&mut self.a, m, 1, 0, blocks);
+        w.rot.left(&mut self.p, m, m, 0, blocks);
+        w.rot.right(&mut self.p, m, m, 0, blocks);
         if let Some(ring) = self.ring.as_mut() {
             for slot in &mut ring.slots {
                 // m_s = c + J m_{s+1} in the new coordinates: D c and D J D⁻¹.
-                rot.left(&mut slot.c, s.m, 1, 0, s.p + 1);
-                rot.left(&mut slot.j, s.m, s.m, 0, s.p + 1);
-                rot.right_inv(&mut slot.j, s.m, s.m, 0, s.p + 1);
+                w.rot.left(&mut slot.c, m, 1, 0, blocks);
+                w.rot.left(&mut slot.j, m, m, 0, blocks);
+                w.rot.right_c(&mut slot.j, m, m, 0, blocks);
             }
+        }
+        true
+    }
+
+    /// [`OnlineModel::step_row_into`], the row checked, in the thread's
+    /// working space.
+    fn step_in(
+        &mut self,
+        y: &[Option<f64>],
+        d_clock: f64,
+        weight: f64,
+        out: &mut Step,
+        k: &mut Row,
+    ) {
+        let s = self.shape();
+        let lam = self.cfg.decay.factor(d_clock);
+        out.n_eff = self.n_eff();
+        out.extra = None;
+        out.pred.clear();
+        out.pred.resize(self.n_out(), f64::NAN);
+        self.emitted = None;
+        let formed = self.read(y, &mut out.pred, k, self.cfg.min_weight);
+        let gated = out.n_eff < self.cfg.min_weight;
+        let lam = self.pending * lam;
+        if weight == 0.0 {
+            // Learn nothing: the clock's decay alone, the filter unmoved.
+            self.pending = lam;
+            return;
+        }
+        self.pending = 1.0;
+        let lam = self.step_decay(lam, weight);
+        self.age(lam);
+        self.w += weight;
+        for (wt, v) in self.wt.iter_mut().zip(&k.y) {
+            if !v.is_nan() {
+                *wt += weight;
+            }
+        }
+        self.try_row(&s, lam, weight, k);
+        if let Some(st) = self.start.as_mut() {
+            st.trial.learn(&s, &k.y);
+            let due = st.push(&s, &k.y, weight, lam, self.cfg.buffer_rows());
+            let shown = st.trial.shown();
+            if (due || shown)
+                && let Some(fit) = st.attempt(&s)
+            {
+                // The statistics' weights are the buffer's; every later row
+                // decays and adds to them as to the model's own.
+                self.prm = fit.params;
+                self.stats = fit.stats;
+                self.a = fit.a;
+                self.p = fit.p;
+            }
+            // On the fit of every row, or where that fails on the one on
+            // trial.
+            if st.trial.shown() {
+                self.start = None;
+            }
+            if let Some(r) = self.ring.as_mut() {
+                // The buffer's rows are not smoothed; the ring starts at the
+                // row after the start, linked to its last row.
+                r.filtered();
+            }
+            return;
+        }
+        if formed {
+            if let Some(r) = self.ring.as_mut() {
+                r.link(&s, &self.prm, &self.a, &self.p, &mut k.link, &mut k.back);
+            }
+            std::mem::swap(&mut self.a, &mut k.a);
+            std::mem::swap(&mut self.p, &mut k.p);
+        } else {
+            // An update that could not be formed leaves the prediction.
+            self.a.clone_from(&k.filter.a_pred);
+            self.p.clone_from(&k.filter.p_pred);
+            if let Some(r) = self.ring.as_mut() {
+                r.clear();
+            }
+        }
+        if let Some(r) = self.ring.as_mut() {
+            let at = s.n + s.r;
+            self.emitted = r.back(&s, &self.a, &mut out.pred[at..at + s.r], &mut k.back);
+            r.filtered();
+            if gated {
+                out.pred[at..at + s.r]
+                    .iter_mut()
+                    .for_each(|v| *v = f64::NAN);
+                self.emitted = None;
+            }
+        }
+        if self.cfg.params.is_none() {
+            self.learn(&s, lam, weight, k);
         }
     }
 
-    /// Decay the weights and statistics by a step of the clock.
+    /// The statistics decayed by `lam` and the row in `k` added at the
+    /// filter's pair after it, and the M-step on them.
+    fn learn(&mut self, s: &Shape, lam: f64, weight: f64, k: &mut Row) {
+        self.stats.decay(lam);
+        self.stats.add(s, weight, &k.y, &self.a, &self.p, &self.prm);
+        self.maximize(s, &mut k.em, &mut k.power);
+    }
+
+    /// The fit on trial, if one is: the row in `k` scored under it and under
+    /// the null, then learned as a started model learns it.
+    fn try_row(&mut self, s: &Shape, lam: f64, weight: f64, k: &mut Row) {
+        let Some(st) = self.start.as_mut().filter(|st| st.trial.running()) else {
+            return;
+        };
+        filter::predict(s, &self.prm, &self.a, &self.p, &mut k.filter);
+        // An update that cannot be formed leaves the prediction, and says
+        // nothing of the row.
+        if let Some(ln_q) =
+            filter::update(s, &self.prm, &k.y, &mut k.filter, &mut k.a, &mut k.p, true)
+        {
+            let ln_p = st.trial.ln_null(s, &self.stats, &self.prm.s2, &k.y);
+            st.trial.score(st.power(weight, lam), ln_q, ln_p);
+        }
+        std::mem::swap(&mut self.a, &mut k.a);
+        std::mem::swap(&mut self.p, &mut k.p);
+        let lam = self.stats.step_decay(lam, weight, start::min_kish(s));
+        self.learn(s, lam, weight, k);
+    }
+
+    /// Decay the weights by a step of the clock.
     fn age(&mut self, lam: f64) {
         self.w *= lam;
         self.wt.iter_mut().for_each(|v| *v *= lam);
-        if self.cfg.params.is_none() {
-            self.stats.decay(lam);
-        }
     }
 }
 
@@ -586,95 +807,7 @@ impl OnlineModel for DynamicFactor {
             *out = refused;
             return;
         }
-        let s = self.shape();
-        let ys = Self::targets(y);
-        let lam = self.cfg.decay.factor(d_clock);
-        out.n_eff = self.w;
-        out.extra = None;
-        out.pred.clear();
-        out.pred.resize(self.n_out(), f64::NAN);
-        self.emitted = None;
-        let mut work = std::mem::take(&mut self.work);
-        let mut upd = (Vec::new(), Vec::new());
-        let formed = self.read(&ys, &mut out.pred, &mut work, &mut upd, self.cfg.min_weight);
-        let gated = self.w < self.cfg.min_weight;
-        if weight == 0.0 {
-            // Learn nothing: the clock's decay alone, the filter unmoved.
-            self.age(lam);
-            if let Some(st) = self.start.as_mut() {
-                st.pending *= lam;
-            }
-            self.work = work;
-            return;
-        }
-        self.age(lam);
-        self.w += weight;
-        for (wt, v) in self.wt.iter_mut().zip(&ys) {
-            if !v.is_nan() {
-                *wt += weight;
-            }
-        }
-        if let Some(st) = self.start.as_mut() {
-            let cap = self.cfg.buffer_rows();
-            if st.push(&s, &ys, weight, lam, cap)
-                && let Some(acc) = st.attempt(&s)
-            {
-                self.prm = acc.params;
-                self.stats = acc.stats;
-                // The statistics' weights are the buffer's; every later row
-                // decays and adds to them as to the model's own.
-                self.a = acc.a;
-                self.p = acc.p;
-                self.start = None;
-            }
-            if let Some(r) = self.ring.as_mut() {
-                // The buffer's rows are not smoothed; the ring starts at the
-                // row after the start, linked to its last row.
-                r.filtered();
-            }
-            self.work = work;
-            return;
-        }
-        if formed {
-            if let Some(r) = self.ring.as_mut() {
-                let mut scratch = Work::default();
-                r.link(&s, &self.prm, &self.a, &self.p, &mut scratch);
-            }
-            self.a = std::mem::take(&mut upd.0);
-            self.p = std::mem::take(&mut upd.1);
-        } else {
-            // An update that could not be formed leaves the prediction.
-            self.a.clone_from(&work.a_pred);
-            self.p.clone_from(&work.p_pred);
-            if let Some(r) = self.ring.as_mut() {
-                r.clear();
-            }
-        }
-        if let Some(r) = self.ring.as_mut() {
-            let at = s.n + s.r;
-            self.emitted = r.back(&s, &self.a, &mut out.pred[at..at + s.r]);
-            r.filtered();
-            if gated {
-                out.pred[at..at + s.r]
-                    .iter_mut()
-                    .for_each(|v| *v = f64::NAN);
-                self.emitted = None;
-            }
-        }
-        if self.cfg.params.is_none() {
-            self.stats.add(&s, weight, &ys, &self.a, &self.p);
-            let mut next = self.prm.clone();
-            // A step whose VAR is not stable is not taken: the factors
-            // would grow without bound under it, and the loadings shrink to
-            // match, until the filter overflows.
-            if let Some(c) = self.stats.mstep(&s, &mut next)
-                && filter::stable(&s, &next.tr, &mut work.cm, &mut work.ct)
-            {
-                self.prm = next;
-                self.rotate(&s, &em::Rotation::new(&c, s.r));
-            }
-        }
-        self.work = work;
+        scratch::lend(&ROW, |k| self.step_in(y, d_clock, weight, out, k));
     }
 
     fn predict(&self, x: &[f64], d_clock: f64) -> Step {
@@ -727,8 +860,9 @@ impl OnlineModel for DynamicFactor {
     }
 
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
+        let aged = self.aged();
         out.clear();
-        out.extend_from_slice(&self.wt);
+        out.extend(self.wt.iter().map(|w| w * aged));
         true
     }
 
@@ -777,6 +911,7 @@ impl OnlineModel for DynamicFactor {
                     && m.start.as_ref().is_none_or(|b| {
                         b.rows.len() % (s.n + start::ROW_HEAD) == 0
                             && b.len(&s) <= m.cfg.buffer_rows()
+                            && b.trial.shaped(&s)
                     })
                     && m.ring.is_some() == m.cfg.smooth_lag.is_some()
                     && m.ring
@@ -810,3 +945,36 @@ impl OnlineModel for DynamicFactor {
         self.n_out()
     }
 }
+
+#[cfg(test)]
+mod bytes_tests {
+    use super::*;
+
+    /// The bytes are the fixed part and the rows the start still holds.
+    #[test]
+    fn the_bytes_grow_by_the_rows_the_start_holds() {
+        let cfg = DynamicFactorCfg {
+            n_targets: 3,
+            factors: 1,
+            factor_order: 1,
+            fit_intercept: true,
+            params: None,
+            smooth_lag: None,
+            decay: crate::Decay::Lam(1.0),
+            min_weight: 0.0,
+            max_state_bytes: None,
+        };
+        let fixed = cfg.fixed_bytes().expect("small");
+        let mut m = DynamicFactor::new(cfg).unwrap();
+        let test = 8 * (3 * 3 + 1);
+        assert_eq!(m.state_bytes(), fixed + test);
+        let y = [Some(1.0), Some(-1.0), Some(0.5)];
+        crate::OnlineModel::step(&mut m, &[], &y, 1.0, 1.0);
+        let held = m.start.as_ref().expect("starting").rows.len() as u64;
+        assert!(held > 0);
+        assert_eq!(m.state_bytes(), fixed + test + 8 * held);
+    }
+}
+
+#[cfg(test)]
+mod aw_tests;

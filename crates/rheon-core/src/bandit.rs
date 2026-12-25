@@ -1494,7 +1494,7 @@ impl OnlineModel for Bandit {
                 .copied()
                 .flatten()
                 .filter(|&v| crate::usable(v))
-                .and_then(|r| self.arm_index(y).map(|a| (r, a)))
+                .zip(self.arm_index(y))
         } else {
             None
         };
@@ -1725,3 +1725,7 @@ mod choice_tests;
 #[cfg(test)]
 #[path = "bandit/survivor_tests.rs"]
 mod survivor_tests;
+
+#[cfg(test)]
+#[path = "bandit/wide_query_tests.rs"]
+mod wide_query_tests;

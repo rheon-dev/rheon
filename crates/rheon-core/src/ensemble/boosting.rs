@@ -1052,8 +1052,9 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
 }
 
 #[cfg(test)]
+mod mutant_q_tests;
+#[cfg(test)]
 mod survivor_tests;
-
 #[cfg(test)]
 mod tests {
     use super::*;

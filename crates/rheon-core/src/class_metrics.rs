@@ -591,12 +591,12 @@ impl ClassMetrics {
     /// Null where a score was outside `[0, 1]`, which is no probability.
     pub fn brier(&self) -> Option<f64> {
         let w = self.weight_sum();
-        (w > 0.0 && self.n_outside == 0).then(|| self.brier_sum / w)
+        (w > 0.0 && self.n_outside == 0).then_some(self.brier_sum / w)
     }
 
     pub fn pos_rate(&self) -> Option<f64> {
         let w = self.weight_sum();
-        (w > 0.0).then(|| self.weight_pos / w)
+        (w > 0.0).then_some(self.weight_pos / w)
     }
 
     /// Compute all classification summary metrics in one call.
@@ -620,6 +620,10 @@ impl ClassMetrics {
         self.reliability.rows()
     }
 }
+
+#[cfg(test)]
+#[path = "class_metrics/mutant_tests.rs"]
+mod mutant_tests;
 
 #[cfg(test)]
 mod tests {

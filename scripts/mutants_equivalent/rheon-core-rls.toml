@@ -1,0 +1,47 @@
+[[equivalent]]
+file = "crates/rheon-core/src/rls.rs"
+function = "solve_columns"
+mutation = "replace > with >="
+line_has = "let x = if d > 0.0 { a / d } else { 0.0 };"
+why = """the factor's diagonal is never negative, and at `d = 0` the mutant's \
+`acc / 0` is ±inf or NaN, which the next line's `is_finite` check sets to \
+the 0 the original gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/rls.rs"
+function = "fold"
+mutation = "replace > with >="
+line_has = "                if !(rho > 0.0 && rho.is_finite()) {"
+why = """the inner check, after `hypot`: `zi` is not 0 there (a zero entry \
+skips the rotation above), so `hypot(rii, zi) >= |zi| > 0` and `>= 0` \
+admits nothing `> 0` refuses; a NaN fails both alike"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/rls.rs"
+function = "zero_unseen"
+mutation = "replace zero_unseen -> f64 with 0.0"
+line_has = "std::hint::black_box(0.0)"
+why = """`black_box` is the identity on its argument: the mutant returns the \
+same 0.0, and only the optimizer's view of the value, not any number, differs"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/rls.rs"
+function = "<impl Clone for ProjCache>::clone"
+mutation = "replace <impl Clone for ProjCache>::clone -> Self with Default::default()"
+line_has = "Self::default()"
+why = "the body is `Self::default()` already: a copy starts with no projection by design, and `Default::default()` at the return type `Self` is that call"
+
+[[equivalent]]
+file = "crates/rheon-core/src/rls.rs"
+function = "Rls::resize"
+mutation = "replace > with >="
+line_has = "if delta_r > 0.0 {"
+why = """`delta_r == 0` has returned at the test on its root"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/rls.rs"
+function = "Rls::solve_gram_in"
+mutation = "replace + with *"
+line_has = "for (j, &uj) in u.iter().enumerate().take(k).skip(i + 1) {"
+why = """the one term added, `j == i`, is `r_ii u_i` with `u_i` still the 0 the \
+list was cleared to and `r_ii` finite, as the factor is"""

@@ -567,6 +567,28 @@ class TestKrlsScaleContractsAndRefusals:
         out_pos = rp.ModelBank([spec]).fit_predict(pos)
         assert whole.filter(pl.col("w") > 0).equals(out_pos, null_equal=True)
 
+    def test_rows_too_light_to_move_the_weight_leave_a_state_that_loads(self) -> None:
+        """Weights of 0.3, 0.2 and 0.1 and then rows of ``1e-20``: rounding in
+        the sum of the weights stopped a feature's scale sketch from merging
+        its points, and from row 128 the bank refused the state it had saved.
+        Every save loads, and goes on to the bit."""
+        i = np.arange(400)
+        x = np.where(i < 3, 2.0 - i, i).astype(float)
+        w = np.where(i < 3, 0.1 * (3.0 - i), 1e-20)
+        df = pl.DataFrame({"x": x, "y": np.sin(x), "w": w})
+        spec = rp.spec.krls("k", targets=["y"], features=["x"], kernel="rbf", weight="w")
+        bank = rp.ModelBank([spec])
+        for at in range(0, df.height - 16, 16):
+            bank.fit_predict(df.slice(at, 16))
+            saved = bank.save_bytes()
+            rest = df.slice(at + 16, 48)
+            went_on, kept = (rp.ModelBank.load_bytes(saved, specs=[spec]) for _ in range(2))
+            assert kept.save_bytes() == saved, at
+            for j in range(0, rest.height, 16):
+                kept.fit_predict(rest.slice(j, 16))
+            went_on.fit_predict(rest)
+            assert went_on.save_bytes() == kept.save_bytes(), at
+
     def test_scale_precision_refusals(self) -> None:
         base: dict[str, Any] = {"targets": ["y"], "features": ["x0", "x1"]}
         for bad in (0.0, -0.25, float("inf"), float("-inf"), float("nan")):

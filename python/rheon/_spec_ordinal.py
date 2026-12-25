@@ -12,7 +12,7 @@ from rheon._spec import _SKIPPED_WHEN_ABSENT, _checked, _common
 from rheon._spec_words import quoted
 
 _SKIPPED_WHEN_ABSENT["ordinal"] = frozenset(
-    {"link", "ridge", "offset", "max_state_bytes", "max_se"}
+    {"link", "ridge", "offset", "max_state_bytes", "max_se", "se_gate"}
 )
 
 
@@ -27,6 +27,7 @@ def ordinal(
     ridge: float | None = None,
     offset: str | None = None,
     max_se: float = 1.0,
+    se_gate: Literal["log_odds", "probability"] = "log_odds",
     **common: Unpack[CommonKwargs],
 ) -> dict[str, Any]:
     """Ordered classes from the features by a cumulative-link model.
@@ -69,10 +70,13 @@ def ordinal(
         gets none, and one no row has taken gets ``R/C`` of a row, its share
         that rather than a threshold at infinity. A ridge of ``R`` rows holds
         the slopes in units of each feature's spread; it ages with the rows
-        once the start has ended, as a row learned then does. Without a
+        once the start has ended, as a row learned then does. Beside a class
+        no row has taken, a ridge of about ``1e-9`` or less can leave the
+        start's batch fit unable to converge, and under ``"cloglog"`` one of
+        about ``0.01`` or less withholds most rows where that class is the
+        top one. Without a
         half-life the ridge fades beside the rows' weight; under one both
-        parts fade where the classes are all present, and the fit is the
-        decayed likelihood's own maximum.
+        parts fade where the classes are all present.
     ``offset``
         Column added to each row's linear index, ``eta = x' beta +
         offset``, with its coefficient held at ``1``: a known shift of the
@@ -88,12 +92,33 @@ def ordinal(
         one-pass fit never comes within a quarter of a standard error of
         the batch fit, for the stream's life.
     ``max_se``
-        The largest standard error at which a row is served, as
-        :func:`glm`'s (default ``1``): of each cut value ``theta_j - eta`` at
-        the row, on the latent scale, and of each class's share and each
-        threshold's level, on the log-odds scale. ``float("inf")`` for no
-        limit, though a class or threshold with no row on one side is never
-        placed. Above ``0``.
+        The gate's limit (default ``1``): a row is served where its
+        probabilities' expected excess log loss is at most ``max_se**2 / 8``
+        nats, what two classes at even odds have when their log-odds'
+        standard error is ``max_se`` (see the update equation). Above ``0``;
+        ``float("inf")`` serves every row of a fit. It is one tolerance
+        whatever the number of classes, and the loss adds over them, so with
+        more classes each must be surer, and a larger ``max_se`` serves more
+        rows. ``coef`` has a stricter test of its own.
+    ``se_gate``
+        What the gate holds to ``max_se**2 / 8``, by :func:`glm`'s two words:
+        ``"log_odds"`` (the default) the row's expected excess log loss and
+        the same with each class at its share of the stream, so a row the
+        features place sharply is withheld while its log-odds are unsure;
+        ``"probability"`` the row's alone, which serves it. ``"probability"``
+        serves many such rows wrongly for about one half-life after a signal
+        dies: at 4 classes, 2 features and a half-life of 20 rows, with steep
+        slopes that dropped to 0, 3 in 10 of the next 20 rows, at 2.2 nats. It
+        also serves some rows far out along a direction the learned rows
+        barely place, confidently and wrongly: at 3 classes and the same
+        half-life, 0.5% of rows 10 standard deviations out across the slope,
+        at 4.1 nats, and 7.1% at 40, at 14.0, where the default serves none.
+        The probabilities emitted are the same under both.
+        ``"log_odds"`` holds the error on the link's own scale, so under
+        ``"probit"`` and ``"cloglog"`` a class deep in a tail has log-odds
+        less sure than the gate reads: under ``"cloglog"``, where a cut value
+        is known to 0.03, a class at a probability of ``1e-16`` is known to a
+        factor of 3.
 
     .. rubric:: Output
 
@@ -110,16 +135,25 @@ def ordinal(
         The slopes, one per feature, then the thresholds, named
         ``<lower>/<upper>`` after the two classes each lies between
         (:meth:`ModelBank.coef <rheon.polars.ModelBank.coef>`'s ``term``),
-        statsmodels' order. Written as ``coef_every`` sets; null while the
-        fit is withheld.
+        statsmodels' order. Written as ``coef_every`` sets. A threshold is the
+        level of the classes below it, which rows that do not place them do
+        not give, so
+        it is null until the learned rows, decayed, place every class's share
+        and every threshold's level to ``max_se`` on the log-odds scale
+        (``1/(n - 1/2) + 1/(N - n - 1/2) <= max_se**2``, ``n`` the effective
+        count of rows in the class, or at or below the threshold, and ``N``
+        all of them): a row can carry probabilities and no ``coef``. It reads no
+        feature, so a row whose probabilities are withheld can carry it.
     ``weight_sum``
         The rows' weight before the row, decayed to it.
     ``settled_frac``, ``withheld_reason``
-        Standard readiness fields (:mod:`rheon.spec`). Every field but
-        ``weight_sum`` is withheld as ``not_identified`` until the start's
-        first batch fit, and then on each row the gate withholds (see the
-        update equation): a class listed that no row takes withholds every
-        row until one does, and a warning names it once the start ends.
+        Standard readiness fields (:mod:`rheon.spec`). ``class`` and every
+        ``p_<class>`` are withheld together, as ``not_identified``, until the
+        start's first batch fit and then on each row the gate withholds (see
+        the update equation). A class listed that no row has taken yet is
+        served at the share the prior gives it, so its first rows are badly
+        predicted, as after any change the rows have not shown yet; a warning
+        names it once the start ends.
 
     .. rubric:: Raises
 
@@ -128,7 +162,7 @@ def ordinal(
         types (:mod:`rheon.spec`).
     ``ValueError``
         For fewer than two ``classes``, duplicate or empty class names, an
-        unknown ``link``, a ``ridge`` or ``max_se`` not above ``0``, or a
+        unknown ``link`` or ``se_gate``, a ``ridge`` or ``max_se`` not above ``0``, or a
         ``max_state_bytes`` too small for the start's first try.
 
     .. rubric:: Update equation
@@ -148,7 +182,8 @@ def ordinal(
     ``a_1 = theta_1`` and ``a_j = ln(theta_j - theta_{j-1})``, so every step
     keeps them ordered.
 
-    The fit maximizes the decayed, weighted log-likelihood with the prior,
+    The fit follows the maximum of the decayed, weighted log-likelihood with
+    the prior,
 
     .. code-block:: text
 
@@ -171,7 +206,10 @@ def ordinal(
     the row's own log-likelihood and the prior, each read exactly, beside
     the past rows' quadratic: ``1`` wherever the full step does not
     overshoot. A row's score grows without bound as its class lies further
-    in a tail under ``"probit"`` and ``"cloglog"``.
+    in a tail under ``"probit"`` and ``"cloglog"``. It is one pass, so under
+    a short half-life it is near that maximum and not at it: at 4 classes and
+    10 features its excess log loss was 0.31 nats against a batch fit's 0.23
+    at a half-life of 5 rows, and 0.091 against 0.098 at 20.
 
     The start holds its first rows and fits them in a batch (Newton's method
     with step halving) at each doubling of their count. It ends once the
@@ -182,15 +220,7 @@ def ordinal(
     of a standard error of the batch fit. Under a half-life it ends too
     where the rows of its last try have faded to 7.5% of their weight, as
     more rows then add nothing. These rules end the start; they do not
-    decide what is served. Every field but ``weight_sum`` is withheld as
-    ``not_identified`` until the first batch fit; from then the fit is
-    served on each row that :func:`glm`'s gate passes: the learned rows,
-    decayed, place every class's share and every threshold's level to
-    ``max_se`` (``1/(m - 1/2) + 1/(M - m - 1/2) <= max_se**2``, ``m`` the
-    effective count of rows in the class, or at or below the threshold,
-    and ``M`` all of them), and every cut value ``theta_j - eta`` at the
-    row has a standard error at most ``max_se``, read from ``(G + P)^{-1}``
-    as :func:`glm` reads its index's, ``x'beta + o``. Where the learned rows,
+    decide what is served. Where the learned rows,
     decayed by a clock gap or a stretch of null labels, weigh less than one
     row of their own and less than the row about to be learned, the fit
     starts again as a new stream does; that row's prediction is the held
@@ -201,6 +231,54 @@ def ordinal(
     its oldest rows are frozen as the quadratic their log-likelihood has at
     the batch fit of their time, and freed, until a later try's replay
     passes; it is counted in ``ModelBank.summary()``'s ``refit_at_room``.
+
+    **What is served.** From the first batch fit a row's probabilities are
+    served where the log loss they are expected to add, in nats, over the
+    true ones' is at most ``max_se**2 / 8``: what two classes at even odds
+    lose when their log-odds have a standard error of ``max_se``. The cut values
+    ``theta_j - eta`` have at the row the covariance ``V``, read from
+    ``(G + P)^{-1}`` as :func:`glm` reads its index's variance, and each
+    pair of classes' log-odds the variance ``s_ab^2 = (g_a - g_b)' V (g_a -
+    g_b)``, ``g_c`` the gradient of ``ln p_c`` over the cut values.
+    ``u_ab^2`` is ``s_ab^2`` under ``"logit"``. The other links' factor ``f /
+    (F (1 - F))`` in ``g_c`` grows without bound in a tail, so ``u_ab^2``
+    reads it at the stream's cumulative shares, ``F = pi_1 + ... + pi_j``,
+    and not at the row.
+    With ``pi_c`` the class's
+    share of the learned weight, each class held to the prior's ``R m / C``
+    at least:
+
+    .. code-block:: text
+
+        m = p_a + p_b,   d = |ln p_a - ln p_b|,   t = max(d - s_ab, 0)
+        r = m^2 e^-t / (1 + e^-t)^2
+        c = max(p_a p_b, min(pi_a, pi_b) m)
+        E_row   = sum_{a<b} (min(r, c) v_ab + r (s_ab^2 - v_ab)) / 2
+        E_share = sum_{a<b} pi_a pi_b u_ab^2 / 2
+        serve  iff  E_row <= max_se^2 / 8   (and E_share too, under "log_odds")
+
+    ``p_a p_b`` alone would be the pair's weight if the fitted probabilities
+    were right. A thin fit's are overconfident exactly where its error is
+    largest, so ``r`` reads the weight one standard error nearer to even
+    odds. A class known from its count to be rare would then read as a likely
+    one. A count places a class's level, so ``c`` holds the weight of
+    ``v_ab``, the part of ``s_ab^2`` the thresholds have were the slopes
+    known, to the class's share. It says nothing of the slopes, along which a
+    rare class can be the likely one, so their part keeps ``r``. A row that
+    departs from a feature that has not moved over the learned rows is
+    withheld.
+
+    **Where the reading is low.** The expected loss is read from the fit, so
+    it can be under the true one, and then a row past the limit is served. At
+    two classes a rare class alone places the slope, and a fit that has not
+    yet seen it admits too little error: with one class 1% of the rows, a
+    slope of 1.5 on one of 2 features and a half-life of 100 rows, 48% of
+    rows are served where that class's true probability is 0.18, at 0.27
+    nats against the limit's 0.125 (on 10 features 44%, at 0.31), and 1.2%
+    where it is 0.50, at 2.2 nats. With more classes the common ones place
+    the slope: at 4, the top one 0.5% of the rows, the same rows are served
+    within the limit. A larger ``max_se`` serves more of the rows a short
+    half-life withholds.
 
     .. rubric:: Examples
 
@@ -262,4 +340,6 @@ def ordinal(
         model["offset"] = offset
     if max_se != 1.0:
         model["max_se"] = max_se
+    if se_gate != "log_odds":
+        model["se_gate"] = se_gate
     return _common(name, model, targets=[label], features=list(features), **common)

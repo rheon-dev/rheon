@@ -277,6 +277,19 @@ fn a_refined_solve_meets_every_equation_to_its_own_size() {
     );
 }
 
+/// A correction past the doubles is not taken: `49 (1/49)` leaves the first
+/// equation a rounding of 128, and the second's pivot, `1e-310`, takes its
+/// share of that to infinity. The elimination's own answer stands.
+#[test]
+fn a_correction_past_the_doubles_leaves_the_solve_as_it_was() {
+    let size = (1u64 << 60) as f64;
+    let x0 = size * (1.0 / 49.0);
+    let (a, b) = ([49.0, 0.0, 1.0, 1e-310], [size, x0]);
+    assert_eq!((size - 49.0 * x0).abs(), 128.0);
+    assert_eq!(Lu::of(&a, 2).unwrap().solve(&[size - 49.0 * x0, 0.0]), None);
+    assert_eq!(lu_solve_refined(&a, 2, &b), Some(vec![x0, 0.0]));
+}
+
 /// The distance of `y` from `z` in the metric.
 fn apart(m: &[f64], y: &[f64], z: &[f64]) -> f64 {
     let n = y.len();

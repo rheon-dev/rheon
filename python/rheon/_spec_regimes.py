@@ -143,10 +143,7 @@ def hmm(
         runs :func:`kmeans` ``init`` (``"lloyd"`` default, or ``"first"``,
         ``"farthest"``, ``"k-means++"``) with non-negative ``seed`` (default
         ``0``; ``None`` equals ``0``), and replays held rows via hard
-        assignments. Distances read each feature in units of its weighted
-        spread over the held rows, so no feature's unit decides the regimes; a
-        feature that is constant there counts for nothing. Held rows must
-        contain every regime.
+        assignments. Held rows must contain every regime.
     ``exog_tvtp``, ``tvtp_coef``
         Optional exogenous transition driver supplied together. ``exog_tvtp``
         names a column (read by ``fit``, ``fit_predict``, and ``predict``) whose

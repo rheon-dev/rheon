@@ -1,0 +1,106 @@
+[[tolerated]]
+file = "crates/rheon-core/src/ewcov/held.rs"
+function = "HeldSteps::row_block"
+mutation = "replace += with *="
+line_has = "qb += 2;"
+kind = "loop"
+why = """`qb` starts at 0 and `0 · 2` is 0: from the second row block on \
+(`k > 4`), where the first tile is a wide one, the loop takes the same \
+tile for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewcov/held.rs"
+function = "<impl pulp::WithSimd for HeldLanes<'_>>::with_simd"
+mutation = "replace += with *="
+line_has = "qb += if wide { 2 } else { 1 };"
+kind = "loop"
+why = """as `HeldSteps::row_block`'s: `qb` starts at 0 and stays there, at \
+every width, since the first block's one tile (`qb = pb = 0`) multiplies \
+it by 1"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCov::unbiased_factor"
+mutation = "replace > with >="
+line_has = "Some(n) if n - 1.0 > MARGIN * n && n.is_finite() => n / (n - 1.0),"
+columns = [36]
+kind = "tie"
+why = """`n − 1 == 64 ε n` exactly, a margin on a rounding"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCov::unbiased_factor"
+mutation = "replace > with >="
+line_has = "Some(q) if q > 0.0 && w2 - q > MARGIN * w2 && w2.is_finite() => w2 / (w2 - q),"
+columns = [42]
+kind = "tie"
+why = """`W² − Q == 64 ε W²` exactly, a margin on a rounding"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCov::flush_riding"
+mutation = "replace || with &&"
+line_has = "if self.pending.x.len() != n * k || self.pending.w.len() != n {"
+kind = "test-build"
+why = """the `debug_assert_eq!`s of both lengths just above panic first in any \
+test build; in a release build only a damaged state file reaches the line"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCov::flush_riding"
+mutation = "replace || with &&"
+line_has = "if w_new <= 0.0 || w_new.is_nan() {"
+kind = "test-build"
+why = """`debug_assert!(w_new > 0.0)` just above panics first in any test \
+build, and `step_factors` refuses a row that would leave no weight"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCov::flush_riding"
+mutation = "replace < with <="
+line_has = """for ((i, mi), lo) in self.m.iter_mut().enumerate().zip(self.m_lo.iter_mut()) {
+            if a < crate::comp::FORGOTTEN {"""
+kind = "tie"
+why = """the two part only where the history's share is `FORGOTTEN` (2⁻⁵²) to \
+the bit, which a history of weight 1 and a block of weight 2⁵² − 1 reach. \
+There the mutant's form, from the row back, is the nearer one: a mean of 1e18 \
+taking rows at 1 reads 256 as written and 223.04 under the mutant, the exact \
+value. So a test that told them apart would pin the worse answer"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCov::flush_riding"
+mutation = "replace > with >="
+line_has = """crate::comp::add(mi, lo, delta[i]);
+                }
+                if a > 0.0 {"""
+kind = "rounding"
+why = """at `a = 0` the mutant adds `−0` to the mean's pair, which holds the \
+same number and at most splits it a rounding step apart, and only where the \
+block's residue exceeds its mean"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCov::update_mean_only"
+mutation = "replace < with <="
+line_has = """.map(|((&xi, &mi), &li)| crate::comp::dev(xi, mi, li)),
+            );
+            if a < crate::comp::FORGOTTEN {"""
+kind = "tie"
+why = """the two part only where the history's share is `FORGOTTEN` (2⁻⁵²) to \
+the bit, which weights of 1 then 2⁵² − 1 reach. There the mutant's form, from \
+the row back, is the nearer one: x of 1e18 then 1 gives a mean of 256 as \
+written and 223.04 under the mutant, the exact value. So a test that told them \
+apart would pin the worse answer"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCov::update_by"
+mutation = "replace < with <="
+line_has = "if b > 0.0 && a < crate::comp::FORGOTTEN {"
+kind = "tie"
+why = """the two part only where the history's share is `FORGOTTEN` (2⁻⁵²) to \
+the bit, which weights of 1 then 2⁵² − 1 reach. There the mutant's form, from \
+the row back, is the nearer one: x of 1e18 then 1 gives a mean of 256 as \
+written and 223.04 under the mutant, the exact value. So a test that told them \
+apart would pin the worse answer"""

@@ -1,0 +1,272 @@
+[[tolerated]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::size_whole"
+mutation = "replace > with >="
+line_has = "if v > 0.0 && v.is_finite() {"
+kind = "rounding"
+why = """at `v = 0`, a row with no noise, the mutant writes zeros over a `P` \
+that is already unsized, its whole diagonal 0. The two differ only where \
+such a `P` holds an off-diagonal entry that is not `+0.0`: a `-0.0`, or a \
+stray of a few `2^-1074` that subnormal rounding leaves when the reversion \
+takes the diagonal to exactly 0 (measured: `4 · 2^-1074 = 2.0e-323`, at \
+per-slot factors near `2^-537`). No prediction reads `P`, `pred_var` is \
+NaN until there is a residual variance, and the next row with a noise \
+sizes `P` afresh, to the same bits under both (measured): the saved state \
+shows the difference, and a gain reads it only on a row whose `p0 σ²` \
+underflows to 0 or overflows though `σ²` is a positive number. From \
+`size_again` (task 214) `P` has just been emptied with `+0.0`, and there \
+the mutant writes the same zeros"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::coef_variance_of"
+mutation = "replace + with -"
+line_has = "-(self.anchor_hi[i] + self.anchor_lo[i]) / s[i]"
+kind = "rounding"
+why = """`hi + lo` and `hi − lo` are both `hi` wherever the anchor's mean is \
+rounded, `|lo|` at most half a rounding step of `hi`; they part only on \
+an anchor taken from a pair Kahan's step left unrounded, after a step \
+larger than the mean (`crate::comp::add`), by a rounding step or two of \
+`hi`. Measured over 44,000 rows of eleven streams with features near 0: \
+25 rows held such an anchor, all on streams with an outlier every 25 \
+rows, and the intercept's variance moved on 35 readings by at most \
+6.6e-16 of itself"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "eval_ukf"
+mutation = "replace < with <="
+line_has = "if (zbar.is_finite() && !obs.holds_mean(zbar)) || v < 0.0 {"
+columns = [65]
+kind = "tie"
+why = """`v == 0` exactly, a variance"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "<impl OnlineModel for Kalman>::row_gram_leverage_into"
+mutation = "replace + with -"
+line_has = "let ma = self.anchor_hi[l] + self.anchor_lo[l];"
+kind = "rounding"
+why = """`anchor_hi + anchor_lo` is a mean's pair, `lo` Kahan's residual: the \
+mutant forms `hi − lo`, which moves the mean by `2·lo`. Measured over 2,000 \
+rows of features whose mean crosses 0 (the worst case, `lo` kept beside a \
+small `hi`), `|lo|` is at most 3.4e-17 of the feature's spread, so the \
+coordinate it enters moves by 7e-17, under one rounding of it"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "<impl OnlineModel for Kalman>::row_gram_leverage_into"
+mutation = "replace + with -"
+line_has = """v_a -= (ma / s_a[l]) * u_a[l];
+                                let mc = m_cur[l] + m_cur_lo[l];"""
+kind = "rounding"
+why = "as the anchor's pair above: the current mean's `lo` is at most 3.4e-17 of the spread, and `hi − lo` moves the coordinate by under one rounding"
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "<impl OnlineModel for Kalman>::row_gram_leverage_into"
+mutation = "replace + with -"
+line_has = """for l in 1..k {
+                            let mc = m_cur[l] + m_cur_lo[l];"""
+kind = "rounding"
+why = "as the anchor's pair above: the current mean's `lo` is at most 3.4e-17 of the spread, and `hi − lo` moves the ratio by under one rounding"
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "<impl OnlineModel for Kalman>::row_gram_leverage_into"
+mutation = "replace + with -"
+line_has = "                                -(self.anchor_hi[i] + self.anchor_lo[i]) / s_a[i]"
+kind = "rounding"
+why = """`anchor_lo` is what rounding left of `anchor_hi`, at most half its last bit, \
+so the two signs give the same double but where `anchor_hi` is at a power of two \
+or the sum is a tie, and then 1 ulp apart; over 400 standardized streams of 80 \
+rows (features about 0, 8, 1024 and 1e9) 40 of 223,840 leverages and `G⁻¹ x` \
+values differ, by at most 7 ulps and 1.2e-15 of the value"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace * with +"
+line_has = "for &val in &w.c_cur[pos * k..(pos + 1) * k] {"
+columns = [50]
+kind = "input-bound"
+why = """`row_max` only sets `f_lim = min(1e280 / row_max, 1e140)`, which is 1e140 while every entry of the factor is at most 1e140. The two part only past that, a coefficient standard deviation of 1e140 (a prior variance above 1e280)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace * with /"
+line_has = "for &val in &w.c_cur[pos * k..(pos + 1) * k] {"
+columns = [50]
+kind = "input-bound"
+why = """`row_max` only sets `f_lim = min(1e280 / row_max, 1e140)`, which is 1e140 while every entry of the factor is at most 1e140. The two part only past that, a coefficient standard deviation of 1e140 (a prior variance above 1e280)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace + with *"
+line_has = "for &val in &w.c_cur[pos * k..(pos + 1) * k] {"
+columns = [60]
+kind = "input-bound"
+why = """`row_max` only sets `f_lim = min(1e280 / row_max, 1e140)`, which is 1e140 while every entry of the factor is at most 1e140. The two part only past that, a coefficient standard deviation of 1e140 (a prior variance above 1e280)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace > with =="
+line_has = "let f_lim = if row_max > 0.0 {"
+kind = "input-bound"
+why = """`row_max` only sets `f_lim = min(1e280 / row_max, 1e140)`, which is 1e140 while every entry of the factor is at most 1e140. The two part only past that, a coefficient standard deviation of 1e140 (a prior variance above 1e280)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace > with <"
+line_has = "let f_lim = if row_max > 0.0 {"
+kind = "input-bound"
+why = """`row_max` only sets `f_lim = min(1e280 / row_max, 1e140)`, which is 1e140 while every entry of the factor is at most 1e140. The two part only past that, a coefficient standard deviation of 1e140 (a prior variance above 1e280)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace < with <="
+line_has = "if w.evals.first().is_some_and(|&lam| lam < -1e-9 * max_ev) {"
+kind = "tie"
+why = """the two part only where the smallest eigenvalue is exactly `-1e-9` times the largest, both from the decomposition"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace / with %"
+line_has = "ln.sqrt() / lam.sqrt()"
+kind = "input-bound"
+why = """`ln / lam` is not a normal double only where the eigenvalue is past `4.5e307` times its cap"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace / with *"
+line_has = "ln.sqrt() / lam.sqrt()"
+kind = "input-bound"
+why = """`ln / lam` is not a normal double only where the eigenvalue is past `4.5e307` times its cap"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_legacy_elapsed"
+mutation = "replace > with >="
+line_has = "let uniform = if legacy_revert_rate > 0.0 {"
+kind = "rounding"
+why = """at rate 0 the eigen step and `apply_discount_in` are the same law: they part by the rounding of which of the two computes it"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/horizons.rs"
+function = "Kalman::forecasts_into"
+mutation = "replace && with ||"
+line_has = "if dt != 0.0 && !not_sized {"
+kind = "rounding"
+why = """at `dt = 0` or on a covariance with no size, ageing by the span changes nothing: the discount at a factor of 1 rebuilds a capped covariance to rounding, and explicit noise adds 0"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace || with &&"
+line_has = "if sg <= 0.0 || !sg.is_finite() {"
+kind = "rounding"
+why = """a finite factor has finite singular values, and at `sg = 0` the direction adds nothing to the factor itself; `s` is 1 in place of 0 there, which with pinned slots also multiplies their coupling to it, a 0 to rounding: the two part in last bits (in the second reading's port, 1786 of 2000 such cases)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "ou_factor_portable"
+mutation = "replace * with +"
+line_has = "if a <= 1e-15 && a * d <= 1e-15 {"
+kind = "rounding"
+why = """where `a` and `a d` are both under 1e-15 the variance is `d` and the two `expm1` give it to 6 ulps (measured over two million such pairs, half lives well under 1e308: nearer it, 3.5e-4 and more); `a + d` sends some of them to the quotient"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "matvec"
+mutation = "replace += with *="
+line_has = "i += 4;"
+kind = "loop"
+why = """`i` starts at 0 and stays 0: the loop over four rows at a time does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "<impl pulp::WithSimd for MatvecSymLanes<'_>>::with_simd"
+mutation = "replace += with *="
+line_has = "v_idx += 4;"
+kind = "loop"
+why = "the tile index stays 0, so a covariance of four vectors or more is summed for ever"
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::step_as"
+mutation = "replace && with ||"
+line_has = "if self.cfg.coef_prior.is_some() && self.cfg.standardize {"
+kind = "rounding"
+why = """where the mutant alone enters, one of the two is false and \
+`prior_offset` returns `+0.0`, so the only number that can move is a `-0.0` \
+prediction, which reads as `+0.0`: the sign of a zero and no other bit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "RowPosterior<'_>::mode"
+mutation = "replace > with >="
+line_has = """while t * step.abs() > f64::EPSILON * (1.0 + (eta + delta).abs()) {"""
+columns = [34]
+kind = "tie"
+why = """a backtracked step exactly the index's rounding long; no row of 1.2e6 random
+ones reached it"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "RowPosterior<'_>::mode"
+mutation = "replace < with <="
+line_has = """if !(lo < eta + cand && eta + cand < hi) {"""
+columns = [25, 52]
+kind = "tie"
+why = """a step ending exactly on a bound of the clip: held there or not, it is the same
+point, `edge` then set one step later; no row of 1.2e6 random ones reached it"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "RowPosterior<'_>::bracketed"
+mutation = "replace * with /"
+line_has = """let mut width = f64::EPSILON.sqrt() * (1.0 + (eta + delta).abs());"""
+columns = [45]
+kind = "rounding"
+why = """the first width sets where the bisection starts: at most 1.1e-11 of
+1 + |index| apart over 1.2e6 random rows, 57 of which part. Where the slope touches 0
+within its rounding, another width may end at another point where it does"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "RowPosterior<'_>::bracketed"
+mutation = "replace + with -"
+line_has = """let mut width = f64::EPSILON.sqrt() * (1.0 + (eta + delta).abs());"""
+columns = [59]
+kind = "rounding"
+why = """`|eta - delta|` changes the first width of a bracket: at most 1.1e-11 of
+1 + |index| apart over 1.2e6 random rows, 64 of which part. Where the slope touches 0
+within its rounding, another width may end at another point where it does"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "RowPosterior<'_>::bracketed"
+mutation = "replace + with *"
+line_has = """let mut width = f64::EPSILON.sqrt() * (1.0 + (eta + delta).abs());"""
+columns = [59]
+kind = "rounding"
+why = """`|eta * delta|` changes the first width of a bracket: at most 1.1e-11 of
+1 + |index| apart over 1.2e6 random rows, 52 of which part. Where the slope touches 0
+within its rounding, another width may end at another point where it does"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "RowPosterior<'_>::bracketed"
+mutation = "replace < with <="
+line_has = """if slope(mid)?.1 * down < 0.0 {"""
+columns = [37]
+kind = "tie"
+why = """a slope of exactly 0 at a midpoint, where either half holds the root: at most
+1.1e-14 of 1 + |index| apart over 1.2e6 random rows"""

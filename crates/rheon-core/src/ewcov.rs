@@ -135,6 +135,20 @@ fn rank_one_rows(c: &mut [f64], k: usize, d: &[f64], a: f64, b: f64) {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The rank-one steps taken on the resolved-deviation path.
+    static RESOLVED_STEPS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// The kept factor's spares dropped for a factor of another order.
+    static SPARE_DROPS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// The diagonally shrunk reads this thread has taken without a copy.
+    static INLINE_SHRUNK_READS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// The precision inverses this thread has solved.
+    static PRECISION_INVERSES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// The factorizations for a distance and density together.
+    static LOGLIK_FACTORS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 /// [`rank_one_rows`] row by row over the packed lower triangle. Out of line,
 /// so the loop is compiled on its own rather than inside `update` beside the
 /// threaded branch, where it ran 21% slower than 0.13.0's identical loop at
@@ -195,6 +209,8 @@ impl pulp::WithSimd for RankOneLowerLanes<'_> {
 fn rank_one_lower_rows(c: &mut [f64], k: usize, d: &[f64], a: f64, b: f64) {
     let ab = a * b;
     if k >= 4 {
+        #[cfg(test)]
+        LANE_STEPS.with(|n| n.set(n.get() + 1));
         crate::shrink::dispatch_simd(RankOneLowerLanes { c, k, d, a, ab });
         return;
     }
@@ -243,6 +259,14 @@ pub(crate) trait CoStep {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The rank-one steps this thread has split across threads.
+    static PAR_ROWS_TAKEN: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// The rank-one steps this thread has run on the SIMD lanes.
+    static LANE_STEPS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 /// The rank-one step taken as the row arrives: on one thread by
 /// [`rank_one_rows`], or the same expression per entry with the rows
 /// split across threads ([`EwCov::set_threads`]).
@@ -257,6 +281,8 @@ impl CoStep for EachRow {
             1
         };
         if workers > 1 {
+            #[cfg(test)]
+            PAR_ROWS_TAKEN.with(|n| n.set(n.get() + 1));
             par::rows(c, k, workers, |i, row| {
                 let ab_di = a * b * d[i];
                 for (cj, &dj) in row[..=i].iter_mut().zip(d.iter()) {
@@ -803,6 +829,8 @@ impl EwCov {
         if !self.has_precision_prior() {
             return None;
         }
+        #[cfg(test)]
+        PRECISION_INVERSES.with(|n| n.set(n.get() + 1));
         let k = self.k;
         let mut m = self.c.to_full();
         let mut eye = vec![0.0; k * k];
@@ -857,6 +885,13 @@ impl EwCov {
         } else {
             self.q_sum.q.map(|q| crate::sqsum::value(q, s))
         }
+    }
+
+    /// [`Self::q_sum`] in parts, `(q, s)` of `q · 4^s`, which hold it where it
+    /// is below the doubles.
+    #[inline]
+    pub(crate) fn q_parts(&self) -> Option<(f64, i32)> {
+        self.q_sum.q.map(|q| (q, self.q_sum.s))
     }
 
     /// What [`Self::q_sum`]'s adds left out, at its scale: `None` where it
@@ -1785,6 +1820,8 @@ impl EwCov {
     #[cold]
     #[inline(never)]
     fn rank_one_resolved<S: CoStep>(&mut self, x: &[f64], a: f64, b: f64, step: &mut S) {
+        #[cfg(test)]
+        RESOLVED_STEPS.with(|n| n.set(n.get() + 1));
         let k = self.k;
         if step.settle(self.c.packed_mut(), k) {
             self.merged.forget();
@@ -3776,6 +3813,8 @@ impl EwCovModel {
         if !cov.has_precision_prior() {
             return (f64::NAN, f64::NAN);
         }
+        #[cfg(test)]
+        LOGLIK_FACTORS.with(|n| n.set(n.get() + 1));
         let k = cov.k();
         let MahalWork {
             factor,
@@ -3784,6 +3823,8 @@ impl EwCovModel {
             delta,
         } = work;
         if *order != k {
+            #[cfg(test)]
+            SPARE_DROPS.with(|n| n.set(n.get() + 1));
             factor.drop_spares();
             *order = k;
         }
@@ -4258,6 +4299,8 @@ impl EwCovModel {
         s: f64,
         mut sd_ready: bool,
     ) {
+        #[cfg(test)]
+        INLINE_SHRUNK_READS.with(|n| n.set(n.get() + 1));
         let k = self.cfg.n_features;
         let n = self.cfg.n_outputs();
         if out.len() != n {
@@ -4740,8 +4783,10 @@ impl crate::OnlineModel for EwCovModel {
         }
         // The window cut at this row's stamp (PLAN 688), unless the stream
         // has brought it there.
-        if !std::mem::take(&mut self.settle_held) {
-            self.settle_for_step(d_clock);
+        // `step_into` read the sizes before the cut: where it moved, the
+        // report takes those of the rows left. The floor reads its own.
+        if !std::mem::take(&mut self.settle_held) && self.settle_for_step(d_clock) {
+            self.target_kish_into(&mut out.target_kish);
         }
         // Statistics are read before this row is folded in, so an `ew_cov`
         // column is usable as a feature for the same row without leaking it.
@@ -5064,3 +5109,17 @@ mod shrink_tests;
 
 #[cfg(test)]
 mod survivor_tests;
+
+#[cfg(test)]
+mod mutant_tests;
+
+#[cfg(test)]
+mod read_tests;
+
+#[cfg(test)]
+#[path = "ewcov/bytes_tests.rs"]
+mod bytes_tests;
+
+#[cfg(test)]
+#[path = "ewcov/q_parts_tests.rs"]
+mod q_parts_tests;

@@ -70,7 +70,10 @@ def amf_classifier(
     diagnostics, and ``emit_feature_health`` are refused because Mondrian trees
     accumulate all rows without exponential decay. Zero-weight rows and null
     labels emit predictions without modifying any tree. Put features on
-    comparable scales because cut rates depend on raw feature range extensions.
+    comparable scales because cut rates depend on raw feature range extensions. The
+    scale of ``weight`` matters too: a node's log-weights add ``weight`` times the log
+    loss, and its class counts meet the ``dirichlet`` prior, so heavier rows trust deep
+    nodes sooner. Divide ``weight`` by a typical value, so that it is about 1.
 
     ``features``
         One or more numeric feature columns routed down every tree.
@@ -290,7 +293,9 @@ def amf_regressor(
     because trees accumulate all rows without exponential decay. Zero-weight
     rows predict without learning, and null targets skip learning only for that
     target's forest. Put features on comparable scales because cut rates depend
-    on raw feature range extensions.
+    on raw feature range extensions. The scale of ``weight`` matters too: a node's
+    log-weights add ``weight`` times the scaled loss, so heavier rows trust deep nodes
+    sooner. Divide ``weight`` by a typical value, so that it is about 1.
 
     ``targets``
         One or more numeric target columns, each fitted with its own forest.

@@ -1,0 +1,36 @@
+[[equivalent]]
+file = "crates/rheon-core/src/dynamic_factor/filter.rs"
+function = "stationary"
+mutation = "replace || with &&"
+line_has = "if !scale.is_finite() || !step.is_finite() || scale > 1e150 {"
+columns = [31]
+why = """the folds ignore NaN, so `scale` is finite or `inf`, and `inf` is past \
+`1e150`: the two differ only where `step` alone is infinite, and then `x` \
+takes an infinity, the next doubling reads `scale = inf` (or the loop ends \
+unsettled), and the answer is `None` either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dynamic_factor/em.rs"
+function = "rotate_packed"
+mutation = "replace + with *"
+line_has = "for k in i + 1..r {"
+why = """the mutant's `i * 1..r` starts the loop at `k = i`, which writes only \
+`g[tri(i) + i]`, the diagonal overwritten with `diag` just after the loop and \
+read by no later step of it: the same triangle"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dynamic_factor/start.rs"
+function = "fit"
+mutation = "replace > with >="
+line_has = "if !(ksum > 0.0 && ksq > 0.0) {"
+columns = [15]
+why = """no weight is below 0, so a `ksum` of 0 is every weight 0, and then \
+`ksq` is 0 too and the second test holds the fit all the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dynamic_factor/start.rs"
+function = "pca_start"
+mutation = "replace > with >="
+line_has = "if wsum > 0.0 && lin::chol(&sxx, rp, &mut lx) {"
+why = """no weight is below 0, so a `wsum` of 0 leaves `sxx` all zeros, which \
+has no Cholesky factor: the white factors are taken either way"""

@@ -513,6 +513,29 @@ fn count_text(x: f64) -> String {
 }
 
 impl RcovCfg {
+    /// Refuses an `iv_stride` at or below `noise_stride` under an automatic
+    /// bandwidth, where the sparse grid is no coarser than the dense one and
+    /// the two cannot tell the signal from the noise. Neither `validate` nor
+    /// [`Rcov::new`] calls it: a load of a bank runs both, and a state saved
+    /// with such strides loads and goes on. The caller asks where a model is
+    /// new.
+    pub fn refuse_unusable(&self) -> Result<(), String> {
+        if self.has_block()
+            && self.kind == RcovKind::Kernel
+            && self.bandwidth.is_none()
+            && self.iv_stride <= self.noise_stride
+        {
+            return Err(format!(
+                "rcov: iv_stride must be greater than noise_stride under automatic bandwidth, \
+                 but iv_stride is {} and noise_stride is {}: the sparse grid must be coarser than \
+                 the dense noise grid so the two grids separate signal from noise. Increase \
+                 iv_stride above {}, lower noise_stride, or give bandwidth.",
+                self.iv_stride, self.noise_stride, self.noise_stride
+            ));
+        }
+        Ok(())
+    }
+
     /// The bytes [`Rcov::new`] sets aside before the first row for the
     /// sizes a caller sets: the jitter's two rings, the kernel's ring and
     /// its lagged products, the pre-averaging ring, and the two strided
@@ -814,21 +837,6 @@ impl RcovCfg {
         no.take(within_block("jitter", self.jitter, None, cap));
         no.take(within_block("noise_stride", self.noise_stride, None, cap));
         no.take(within_block("iv_stride", self.iv_stride, None, cap));
-        let most = ring_most(cap);
-        if self.kind == RcovKind::Kernel
-            && self.bandwidth.is_none()
-            && self.noise_stride <= most
-            && self.iv_stride <= most
-            && self.iv_stride <= self.noise_stride
-        {
-            no.refuse(format!(
-                "rcov: iv_stride must be greater than noise_stride under automatic bandwidth, \
-                 but iv_stride is {} and noise_stride is {}: the sparse grid must be coarser than \
-                 the dense noise grid so the two grids separate signal from noise. Increase \
-                 iv_stride above {}, lower noise_stride, or give bandwidth.",
-                self.iv_stride, self.noise_stride, self.noise_stride
-            ));
-        }
         // Only an automatic bandwidth's ring can be past the ceiling here: a
         // given `bandwidth` or `max_bandwidth` is the ring, held to it above.
         if let (Some(h), Some(b)) = (self.ring_rows(), self.block_rows)
@@ -1565,6 +1573,14 @@ impl Rcov {
     }
 }
 
+// How many times this thread has taken the lagged products by the loop of
+// any width: its bits are the typed loops', so the count is what tells them
+// apart.
+#[cfg(test)]
+thread_local! {
+    static ANY_WIDTH: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 /// One final effective return `y` into the lagged products: `Γ̂_0 += yy'` and
 /// `Γ̂_h += y·fin[len − h]'` for each lag the ring holds, `fin` newest last.
 /// Each entry of `gamma` takes the one product added in place, so the order
@@ -1585,6 +1601,8 @@ fn add_lagged_products(gamma: &mut [f64], y: &[f64], fin: &VecDeque<Vec<f64>>, k
         16 => lagged_products::<16>(gamma, y, fin),
         20 => lagged_products::<20>(gamma, y, fin),
         _ => {
+            #[cfg(test)]
+            ANY_WIDTH.with(|t| t.set(t.get() + 1));
             let mut blocks = gamma.chunks_exact_mut(k * k);
             if let Some(block) = blocks.next() {
                 outer_product_into(block, y, y, k);
@@ -1916,6 +1934,11 @@ impl crate::OnlineModel for Rcov {
         })
     }
 }
+
+#[cfg(test)]
+mod mutant_ao_tests;
+#[cfg(test)]
+mod mutant_tests;
 
 #[cfg(test)]
 mod tests {

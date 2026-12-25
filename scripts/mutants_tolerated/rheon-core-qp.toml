@@ -1,0 +1,141 @@
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_subproblem"
+mutation = "replace += with -="
+line_has = "mu += more;"
+kind = "rounding"
+why = """the reported multiplier is off by twice what the last corrections added to it, rounding of the sum's residual: over qp's tests (9,368 solves that corrected) at most 8.1e-16 of the terms of any free gradient, which is held to 4e-11 of them"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_subproblem"
+mutation = "replace * with +"
+line_has = "let helped = left.abs() <= 0.5 * last;"
+kind = "loop"
+why = """a correction that gains nothing then counts as helping, so a residual that stalls above its rounding is corrected for ever: where the terms are under about 1e-300 their rounding limit underflows, and a residual of a few 5e-324 stalls above it"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_subproblem"
+mutation = "replace || with &&"
+line_has = "if left.abs() <= sum_rounding(d, size) || !helped {"
+kind = "loop"
+why = """the refinement then goes on while it halves, and a residual of exactly 0 halves 0 for ever: the solve loops"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "cholesky_strict"
+mutation = "replace + with *"
+line_has = "for i in (j + 1)..n {"
+kind = "rounding"
+why = """the loop then starts at the diagonal and forms `l_jj` again as `s / sqrt(s)` for `sqrt(s)`: at most 2 ulps apart (measured over 2e6 values), on the diagonal alone"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "jacobi_eigh"
+mutation = "replace + with *"
+line_has = """
+for q in (p + 1)..n {
+                max_off"""
+kind = "below-error"
+why = """the stop's largest entry then includes the diagonal, so the sweeps run on to 64, rotating what is between 1e-16 and 1e-15 of the largest entry: an eigenvalue moves by at most that, far under the 1e-12 below which one counts as flat, and a vector turns by up to that over the gap to its neighbour, 1e-3 where the gap is 1e-12 of the largest, which is the error the code leaves by not rotating it"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_subproblem_psd"
+mutation = "replace > with >="
+line_has = "clear |= slope > STEEP * size + leaked;"
+kind = "tie"
+why = """differs only for a slope of exactly the sum of two computed roundings"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_qp"
+mutation = "replace && with ||"
+line_has = "if eq_free && !direct_target {"
+kind = "below-error"
+why = """`close_sum` then runs after a direct step too, where it moves a \
+coordinate only if the sum is left past its rounding. Of 3.3 million random \
+problems 780 differed in bits or iterations (from 4 fewer to 2 more), the \
+answers by at most 5.4e-8 of the coefficient, on a nearly singular Hessian. \
+One in 3 million parted in status, where a sum of terms all 0 was left 5e-324 \
+off; `sum_left` now allows that much, and both hold it"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "sum_rounding"
+mutation = "replace sum_rounding -> f64 with -1.0"
+line_has = "4.0 * (d + 2) as f64 * f64::EPSILON * size"
+kind = "loop"
+why = """the direct solve's refinement of the sum ends where what is left is \
+within this rounding or did not halve; with the rounding negative and \
+nothing left, each pass adds 0 and halves 0, for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_subproblem"
+mutation = "replace && with ||"
+line_has = "if !(aw > 0.0 && aw.is_finite()) {"
+kind = "input-bound"
+why = """the two part only at `aw` of 0, below 0 or `+inf`. `aw` is \
+`a' (L L')^-1 a` of a factor whose pivots all pass 1e-13, so it is above 0, \
+and it overflows only where some 25 coordinates each sit at that floor in a \
+chain; `w` then overflows too and both answer `Failed`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_subproblem"
+mutation = "replace += with -="
+line_has = "eq_size += t.abs();"
+kind = "loop"
+why = """with held coordinates in the sum the size of its terms can turn \
+negative, and so its rounding: where nothing is left of the sum, each pass of \
+the refinement then adds 0 and halves 0, for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_qp"
+mutation = "replace < with <="
+line_has = "&& r.end < alpha"
+kind = "tie"
+why = """differs only where the ray's lowest point is exactly at the bound that blocks: the step is the same either way, and only whether that bound is noted in the working set differs. Measured on six exact ties: the same point, status and iteration count"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_subproblem_psd"
+mutation = "replace < with <="
+line_has = "while steepest * unit < LEAST_SLOPE {"
+kind = "rounding"
+why = """differs only where the slope in the unit so far is exactly 2^-500, so for a slope of 2^-500 or 2^-1000, which the mutant measures in units 2^500 times larger: a ray's length is free. Measured on a slight curvature at that slope: the answer moves by 1 ulp"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_subproblem_psd"
+mutation = "replace < with >"
+line_has = "while steepest * unit < LEAST_SLOPE {"
+kind = "loop"
+why = """every slope above 2^-500 then enlarges the unit until it is infinite, and infinity stays above: the solve loops"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_subproblem_psd"
+mutation = "replace * with /"
+line_has = "while steepest * unit < LEAST_SLOPE {"
+kind = "loop"
+why = """a slope below 2^-500 is divided by a unit that only grows, so it never reaches 2^-500: the solve loops"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_subproblem_psd"
+mutation = "replace /= with %="
+line_has = "unit /= LEAST_SLOPE;"
+kind = "loop"
+why = """1 %= 2^-500 is 0, so the slope in that unit stays 0: the solve loops"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_subproblem_psd"
+mutation = "replace /= with *="
+line_has = "unit /= LEAST_SLOPE;"
+kind = "loop"
+why = """the unit then shrinks to 0, so the slope in it never reaches 2^-500: the solve loops"""

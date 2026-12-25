@@ -119,7 +119,6 @@
 use serde::Deserialize;
 
 use crate::clock_span::{HeldCap, Place, start_due};
-use crate::cluster::dist2;
 use crate::cluster::kmeans::seed_centres;
 use crate::solve::{FactorWork, QuadWork, SpdFactor};
 use crate::{Decay, EwCov, EwCovDiag, SeedRule};
@@ -529,41 +528,6 @@ impl HmmCfg {
                         self.warm_rows
                     ));
                 }
-                // The buffer holds `warm_rows` rows before the seeding, and
-                // the seeding copies it once more: held to `kmeans`' budget,
-                // in its words, where it grew until memory ran out (review
-                // 584, M2-5). A warm-up over a span is held as rows come.
-                // The budget is the default's bound: a written
-                // max_state_bytes past it is the budget (PLAN 700).
-                // A target's held row is its regressors, the target and the
-                // exogenous value.
-                let width = self
-                    .switching()
-                    .map_or(d, |c| c.n_regressors(d) + usize::from(self.tvtp.is_some()));
-                let mib = crate::KMeans::warm_mib(self.warm_rows, width);
-                let limit = crate::budget::mib_within(
-                    crate::KMeans::WARM_BUDGET_MIB,
-                    self.max_state_bytes(),
-                );
-                let lift = crate::budget::lift(self.max_state_bytes());
-                if self.warm_clock.is_none() && mib > limit {
-                    let most = (limit / crate::KMeans::warm_mib(1, width)).floor();
-                    let (rows, over) = (self.warm_rows, crate::budget::mib_over(mib, limit));
-                    no.refuse(if most >= k as f64 {
-                        format!(
-                            "hmm: the first {rows} rows, which seed the states, would take {over} \
-                             MiB at {d} features, over the {limit} MiB limit. Set warm_rows to \
-                             {most} or below, and at least n_components, or use fewer \
-                             features{lift}."
-                        )
-                    } else {
-                        format!(
-                            "hmm: the first {rows} rows, which seed the states, would take {over} \
-                             MiB at {d} features, over the {limit} MiB limit. Use fewer features, \
-                             or lower n_components and warm_rows to {most} or below{lift}."
-                        )
-                    });
-                }
             }
             (m, _) => no.refuse(format!(
                 "hmm: means and covs must be given together, but only {} is. Give both, or \
@@ -737,7 +701,7 @@ impl Factors {
 /// A Gaussian hidden Markov model; see the module docs.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Hmm {
-    pub(super) cfg: HmmCfg,
+    pub(crate) cfg: HmmCfg,
     /// One accumulator per state under `full` and `tied`; empty under
     /// `diag`, whose states are [`Self::diag_states`], and under `spherical`.
     pub(super) states: Vec<EwCov>,
@@ -1883,21 +1847,14 @@ impl Hmm {
 
     /// Seed the states from the buffer, `kmeans`' recipe: choose centres
     /// under `seed_rule`, then replay the buffer through them as hard
-    /// assignments so each state starts with real moments. Distances are in
-    /// units of each feature's spread over the buffer ([`spread_metric`])
-    /// where the configuration says so, and in the features' own otherwise;
-    /// the moments are the raw rows' either way. Each `lloyd` run
+    /// assignments so each state starts with real moments. Each `lloyd` run
     /// that stopped at its cap short of a fixed point is counted in
     /// `solve_failures`, as `kmeans` counts them.
     fn seed(&mut self) {
         let (k, d) = (self.cfg.k, self.cfg.n_features);
         let rows: Vec<Vec<f64>> = self.buffer.iter().map(|(x, _)| x.clone()).collect();
         let w: Vec<f64> = self.buffer.iter().map(|(_, w)| *w).collect();
-        let mw = if self.cfg.seed_spread() {
-            spread_metric(&rows, &w, d)
-        } else {
-            vec![1.0; d]
-        };
+        let mw = vec![1.0; d];
         let Some((centres, cap_hits)) =
             seed_centres(&rows, &w, k, self.cfg.seed_rule, self.cfg.seed, true, &mw)
         else {
@@ -1909,7 +1866,7 @@ impl Hmm {
             let mut best = 0;
             let mut best_d = f64::INFINITY;
             for (s, c) in centres.iter().enumerate() {
-                let dist = dist2(c, x, &mw);
+                let dist: f64 = x.iter().zip(c).map(|(a, b)| (a - b) * (a - b)).sum();
                 if dist < best_d {
                     best_d = dist;
                     best = s;
@@ -2034,52 +1991,6 @@ impl Hmm {
         }
     }
 
-    /// Add a learned row's filtered joint, `ξ(k, l) ∝ pₖ Πₖₗ fₗ`, to the
-    /// counts, from what its read left in the working space. The densities
-    /// are read about the largest of all the states, and where the chain
-    /// cannot reach that one (transitions of exactly 0) the joint can fall
-    /// out of the doubles while the row has a posterior, which is read about
-    /// the largest term it has. The joint is then `ξ(k, l) = P(l | x) pₖ Πₖₗ
-    /// / p̃ₗ`, the same number: a row the filter learns counts by its weight.
-    #[inline]
-    fn learn_counts(&mut self, weight: f64, work: &mut RowWork) {
-        let k = self.cfg.k;
-        let RowWork {
-            pi,
-            pred,
-            logf,
-            post,
-            exps: scaled,
-            joint,
-            ..
-        } = work;
-        let top = logf.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-        scaled.clear();
-        scaled.extend(logf.iter().map(|v| (v - top).exp()));
-        joint.clear();
-        joint.resize(k * k, 0.0);
-        let mut z = 0.0;
-        for kk in 0..k {
-            for l in 0..k {
-                let v = self.p[kk] * pi[kk * k + l] * scaled[l];
-                joint[kk * k + l] = v;
-                z += v;
-            }
-        }
-        if z >= f64::MIN_POSITIVE {
-            for (a, j) in self.a.iter_mut().zip(joint.iter()) {
-                *a += weight * j / z;
-            }
-            return;
-        }
-        for kk in 0..k {
-            for l in (0..k).filter(|&l| pred[l] > 0.0) {
-                let from = self.p[kk] * pi[kk * k + l] / pred[l];
-                self.a[kk * k + l] += weight * post[l] * from;
-            }
-        }
-    }
-
     /// A usable row's step, in the working space ([`RowWork`]).
     fn step_in(
         &mut self,
@@ -2174,7 +2085,7 @@ impl Hmm {
             return;
         }
         if eff.t {
-            self.learn_counts(weight, work);
+            self.count_transitions(weight, work);
         }
         if conjugate {
             for (g, &p) in self.data_w_mut().iter_mut().zip(&work.post) {
@@ -2193,6 +2104,49 @@ impl Hmm {
         // The posterior is the next row's `p`, and the `p` it replaces the
         // next row's buffer.
         std::mem::swap(&mut self.p, &mut work.post);
+    }
+
+    /// The row's transitions into the counts: `w ξ(k, l)`, `ξ ∝ pₖ Πₖₗ f_l`
+    /// from the read's `Π`, `p̃` and densities in `work`.
+    ///
+    /// The densities are scaled about the largest among the states the chain
+    /// can reach on this row, each at most 1, as the smoother takes them
+    /// ([`Self::read_into`]). A state it cannot reach has no part in `ξ`, and
+    /// a scale it set left every other 0 once it was over 745 nats likelier:
+    /// the states took the row and the counts did not. Every
+    /// density is finite, or the row was not read and does not come here, so
+    /// the scaling state has a density of 1 and the sum is at least its `p̃`,
+    /// above 0. (The regression's start asks that of the regimes in reach
+    /// alone.)
+    fn count_transitions(&mut self, weight: f64, work: &mut RowWork) {
+        let k = self.cfg.k;
+        let RowWork {
+            pi,
+            pred,
+            logf,
+            exps: scaled,
+            joint,
+            ..
+        } = work;
+        let top = (logf.iter().zip(pred.iter()))
+            .filter(|(_, p)| **p > 0.0)
+            .map(|(v, _)| *v)
+            .fold(f64::NEG_INFINITY, f64::max);
+        scaled.clear();
+        scaled.extend(logf.iter().map(|v| (v - top).min(0.0).exp()));
+        joint.clear();
+        joint.resize(k * k, 0.0);
+        let mut z = 0.0;
+        for kk in 0..k {
+            for l in 0..k {
+                let v = self.p[kk] * pi[kk * k + l] * scaled[l];
+                joint[kk * k + l] = v;
+                z += v;
+            }
+        }
+        for (a, j) in self.a.iter_mut().zip(joint.iter()) {
+            *a += weight * j / z;
+        }
     }
 
     /// [`Self::step_in`] under stabilized forgetting, the states seeded and
@@ -2245,7 +2199,7 @@ impl Hmm {
             return;
         }
         if eff.t {
-            self.learn_counts(weight, work);
+            self.count_transitions(weight, work);
         }
         self.learn_stabilized(x, weight, d_clock, work);
         let emitted_ok = self.smoothed_read(&out.pred);
@@ -2254,34 +2208,6 @@ impl Hmm {
         // next row's buffer.
         std::mem::swap(&mut self.p, &mut work.post);
     }
-}
-
-/// The metric the start parts its rows `x` of weights `w` in: `1/vⱼ` a
-/// feature, `vⱼ` its weighted variance over them, so that no feature's unit
-/// decides the states. A feature that is one number over the rows of any
-/// weight, or whose variance or its inverse is no double, tells no states
-/// apart and has 0. The variance is read from the first row of
-/// weight, so that one number leaves exactly none.
-fn spread_metric(x: &[Vec<f64>], w: &[f64], d: usize) -> Vec<f64> {
-    let total: f64 = w.iter().sum();
-    let mean = |f: &dyn Fn(&[f64]) -> f64| {
-        let terms = x.iter().zip(w).map(|(x, w)| w * f(x));
-        terms.sum::<f64>() / total
-    };
-    (0..d)
-        .map(|j| {
-            let from = x.iter().zip(w).find(|(_, w)| **w > 0.0);
-            let from = from.map_or(0.0, |(x, _)| x[j]);
-            let m = mean(&|x| x[j] - from);
-            let v = mean(&|x| (x[j] - from - m) * (x[j] - from - m));
-            let inverse = 1.0 / v;
-            if v.is_finite() && inverse.is_finite() {
-                inverse
-            } else {
-                0.0
-            }
-        })
-        .collect()
 }
 
 /// What a zero-weight row's move before its read changed, put back after
@@ -3207,7 +3133,8 @@ impl crate::OnlineModel for Hmm {
                     (None, Some(sm)) if m.cfg.smooth_span().is_some() => {
                         sm.span() == m.cfg.smooth_span() && sm.is_valid(k, 0, m.cfg.tvtp.is_some())
                     }
-                    (None, None) => true,
+                    // Under a span, a state holds its smoother.
+                    (None, None) => m.cfg.smooth_span().is_none(),
                     _ => false,
                 };
                 let data_w_ok = if conjugate {
@@ -3342,19 +3269,20 @@ impl crate::OnlineModel for Hmm {
 }
 
 #[cfg(test)]
+mod definition_tests;
+#[cfg(test)]
+#[path = "hmm/mutant_tests.rs"]
+mod mutant_tests;
+#[cfg(test)]
 mod tests_522;
 #[cfg(test)]
 mod tests_factor;
 
 #[cfg(test)]
-mod tests_counts;
-
-#[cfg(test)]
-mod tests_seed;
-
-#[cfg(test)]
 mod tests_stabilized;
 
+#[cfg(test)]
+mod tests_restore_span;
 #[cfg(test)]
 mod tests_shape;
 
@@ -3369,6 +3297,10 @@ mod review_tests;
 
 #[cfg(test)]
 mod tests_584;
+#[cfg(test)]
+mod tests_counts;
+#[cfg(test)]
+mod tests_reach;
 
 #[cfg(test)]
 mod tests {
@@ -3697,7 +3629,8 @@ mod tests {
 
     /// With a uniform `Π` and `learn = false`, the filter is the classifier:
     /// `p̃` is flat, so `p ∝ f` -- exactly what `ew_class`'s posterior is
-    /// when its classes carry equal weight, at the same ridge. The
+    /// under its plug-in Gaussians (`reg_param` 0) when its classes carry
+    /// equal weight, at the same ridge. The
     /// classifier's ridge is its `precision_prior` times each class's decayed
     /// prior scale, 1/100 after 100 rows a class, and `from_moments` starts
     /// the hmm's scale at 1, so the hmm is built at the classifier's
@@ -3718,7 +3651,12 @@ mod tests {
     fn a_uniform_chain_is_the_classifier() {
         use crate::OnlineModel;
         let d = 2;
-        let mut cls = EwClass::new(EwClassCfg {
+        // Its plug-in Gaussians, the hmm's own form.
+        let plug_in = crate::EwClassOpts {
+            reg_param: Some(0.0),
+            ..Default::default()
+        };
+        let cls_cfg = EwClassCfg {
             n_features: d,
             n_classes: 2,
             decay: Decay::Halflife(f64::INFINITY),
@@ -3729,8 +3667,8 @@ mod tests {
             window_every: None,
             max_rows_between_snapshots: None,
             shrinkage: None,
-        })
-        .unwrap();
+        };
+        let mut cls = EwClass::with_opts(cls_cfg, plug_in).unwrap();
         let mut s = 3u64;
         let rows: Vec<(Vec<f64>, usize)> = (0..200)
             .map(|i| {
@@ -5157,11 +5095,11 @@ mod tests {
     }
 
     /// A row whose most likely state the chain gives no way to reach (no
-    /// prior mass, and counts that never left the first state) is a row of
-    /// the state it can be in, however unlikely there: the whole of its
-    /// weight is a transition from the first state to itself.
+    /// prior mass, and counts that never left the first state) has a
+    /// filtered joint in the first state alone: it teaches the counts its own
+    /// transition there, as it teaches the state, and the chain goes on.
     #[test]
-    fn a_row_the_chain_cannot_reach_teaches_the_counts_the_state_it_can() {
+    fn a_row_an_unreachable_state_fits_best_counts_where_the_chain_is() {
         let mut m = Hmm::new(given(HmmCfg {
             transition_prior: 0.0,
             ..cfg(2, 2)
@@ -5177,10 +5115,11 @@ mod tests {
         let x = [80.0, 80.0];
         let logf = m.log_densities(&x).unwrap();
         assert!((logf[0] - logf[1]).exp() == 0.0, "{logf:?}");
-        let a = m.a.clone();
+        let mut a = m.a.clone();
         let out = m.step(&x, &[], 1.0, 1.0);
         assert_eq!(&out.pred[2..4], &[1.0, 0.0], "p̃");
-        assert_eq!(m.a, vec![a[0] + 1.0, a[1], a[2], a[3]]);
+        a[0] += 1.0;
+        assert_eq!(m.a, a);
         assert!(m.transition().iter().all(|v| v.is_finite()));
         let next = m.step(&[-3.0, -3.0], &[], 1.0, 1.0);
         assert!(next.pred.iter().all(|v| v.is_finite()), "{next:?}");
@@ -5563,3 +5502,23 @@ mod tests {
         );
     }
 }
+#[cfg(test)]
+mod ae_cfg_tests;
+#[cfg(test)]
+mod ae_conjugate_tests;
+#[cfg(test)]
+mod ae_counts_tests;
+#[cfg(test)]
+mod ae_factor_tests;
+#[cfg(test)]
+mod ae_model_tests;
+#[cfg(test)]
+mod ae_restore_tests;
+#[cfg(test)]
+mod ae_serde_tests;
+#[cfg(test)]
+mod ae_update_tests;
+
+#[cfg(test)]
+#[path = "hmm/warm_given_tests.rs"]
+mod warm_given_tests;

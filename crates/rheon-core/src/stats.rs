@@ -19,6 +19,7 @@ use std::collections::VecDeque;
 use serde::{Deserialize, Serialize};
 
 mod signed;
+pub(crate) use signed::LevelSketch;
 pub use signed::{IQR_BAND_OCTAVES, SignedEwQuantile};
 
 /// Buckets per octave of [`EwQuantile`]: a bucket spans a ratio of at most
@@ -1055,6 +1056,30 @@ impl SlotMetrics {
             && self.hit_w.is_finite()
     }
 
+    /// Give a restored slot its mean squared error where the one it holds is
+    /// not finite: 2.2.0 and earlier let two finite squares add up past the
+    /// largest double. The joint moments are averaged with the same weights,
+    /// so they hold it too:
+    ///
+    /// ```text
+    /// EW[(y − p)²] = var_p + var_y − 2 cov + (ȳ − p̄)²
+    /// ```
+    ///
+    /// Where that is past the largest double itself, it is held there.
+    pub fn mend_mse(&mut self) {
+        let j = &self.joint;
+        if self.mse.is_finite() || !j.has_shape(2) {
+            return;
+        }
+        let d = j.mean(1) - j.mean(0);
+        let mse = j.var(0) + j.var(1) - 2.0 * j.cov(0, 1) + d * d;
+        self.mse = if mse.is_finite() {
+            mse.max(0.0)
+        } else {
+            f64::MAX
+        };
+    }
+
     /// Information coefficient: the correlation between prediction and target.
     pub fn ic(&self) -> Option<f64> {
         let d = self.joint.var(0).sqrt() * self.joint.var(1).sqrt();
@@ -1067,7 +1092,7 @@ impl SlotMetrics {
     /// worse than predicting the running mean.
     pub fn r2(&self) -> Option<f64> {
         let var_y = self.joint.var(1);
-        (var_y > 0.0).then(|| 1.0 - self.mse / var_y)
+        (var_y > 0.0).then_some(1.0 - self.mse / var_y)
     }
 
     /// Sign agreement (`binary = false`) or accuracy at a 0.5 threshold
@@ -1099,12 +1124,31 @@ impl SlotMetrics {
         // A row whose weighted squares the moments cannot hold (a prediction
         // far past its target, past about `1e154`: no bound holds a
         // prediction) is aged and not scored, as a row with no prediction
-        // is, so the state stays one a load takes.
+        // is, so the state stays one a load takes. So is a row that takes the
+        // mean itself past the largest double, as one of a small weight can.
         let held = |v: f64| {
             let t = 2.0 * v;
             (w * t * t).is_finite()
         };
-        if !pred.is_finite() || !y.is_finite() || w <= 0.0 || !(held(pred) && held(y)) {
+        // Averaged with the joint accumulator's own weights, so every metric
+        // here is averaged identically: the weight its update leaves is
+        // `n_eff = lam·W_old + w`, so `(n_eff − w)/n_eff` is exactly the
+        // weight EwCov gives the history and `w/n_eff` the weight it gives
+        // this row.
+        let denom = lam * self.joint.n_eff() + w;
+        let e = y - pred;
+        let mut mse = ((denom - w) * self.mse + w * e * e) / denom;
+        if !mse.is_finite() {
+            // The sum can pass the largest double where the mean does not:
+            // two squares of `1.4e308`.
+            mse = (denom - w) / denom * self.mse + w / denom * e * e;
+        }
+        if !pred.is_finite()
+            || !y.is_finite()
+            || w <= 0.0
+            || !(held(pred) && held(y))
+            || !mse.is_finite()
+        {
             // Age the estimates but do not score: a row with no prediction is
             // not evidence of a bad one. The means themselves are unchanged;
             // only the effective counts shrink.
@@ -1113,16 +1157,7 @@ impl SlotMetrics {
             return;
         }
         self.joint.update(&[pred, y], lam, w);
-
-        // Reuse the joint accumulator's own weights for the MSE, so every
-        // metric here is averaged identically. After the update above,
-        // `n_eff = lam·W_old + w`, so `(n_eff − w)/n_eff` is exactly the weight
-        // EwCov gave the history and `w/n_eff` the weight it gave this row.
-        let denom = self.joint.n_eff();
-        if denom > 0.0 {
-            let e = y - pred;
-            self.mse = ((denom - w) * self.mse + w * e * e) / denom;
-        }
+        self.mse = mse;
         let scored = match hit {
             HitTest::Threshold => Some(f64::from((pred > 0.5) == (y > 0.5))),
             // A `y` or a `pred` of exactly zero says neither up nor down.
@@ -1172,6 +1207,12 @@ pub enum HitTest {
 }
 
 #[cfg(test)]
+mod mutant_tests;
+
+#[cfg(test)]
+mod shape_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -1200,6 +1241,86 @@ mod tests {
         assert!(m.has_shape(), "{m:?}");
         m.update(1.0, 1.2, 1.0, 1.0, false);
         assert!(m.has_shape(), "{m:?}");
+    }
+
+    /// Two squares whose sum is past the largest double and whose mean is
+    /// not: both rows are scored, and the next that fits is too. A sum just
+    /// inside keeps its bits.
+    #[test]
+    fn a_sum_of_squares_that_overflows_leaves_its_mean() {
+        let run = |second: f64| {
+            let mut m = SlotMetrics::new();
+            m.update(6e153, -6e153, 1.0, 1.0, false);
+            assert_eq!(m.mse, 1.2e154 * 1.2e154);
+            m.update(second, -second, 1.0, 1.0, false);
+            assert!(m.has_shape(), "{m:?}");
+            assert_eq!(m.n_eff(), 2.0);
+            m
+        };
+        let mut past = run(6e153);
+        assert_eq!(past.mse, 1.2e154 * 1.2e154);
+        assert_eq!(run(2e153).mse, (1.2e154 * 1.2e154 + 4e153 * 4e153) / 2.0);
+        // Undecayed, a row of no error leaves two thirds of it.
+        past.update(1.0, 1.0, 1.0, 1.0, false);
+        assert_eq!(past.n_eff(), 3.0);
+        assert!((past.mse / (1.2e154 * 1.2e154) - 2.0 / 3.0).abs() < 1e-15);
+    }
+
+    /// A row of a small weight can hold its weighted square where the mean
+    /// it makes is past the largest double: it is aged and not scored.
+    #[test]
+    fn a_mean_of_squares_past_the_largest_double_is_not_scored() {
+        let mut m = SlotMetrics::new();
+        m.update(1e160, 1.0, 1.0, 1e-20, false);
+        assert_eq!((m.n_eff(), m.mse), (0.0, 0.0));
+        m.update(1.0, 1.5, 1.0, 1.0, false);
+        m.update(1e160, 1.0, 0.5, 1e-10, false);
+        assert_eq!((m.n_eff(), m.mse), (0.5, 0.25));
+        assert!(m.has_shape(), "{m:?}");
+    }
+
+    /// The joint moments hold the mean squared error a slot of 2.2.0 lost: it
+    /// goes on from the one it would have kept. A slot that has one keeps its
+    /// bits, a mean past the largest double is held there, and a slot damaged
+    /// elsewhere is refused as it was.
+    #[test]
+    fn a_slot_takes_a_lost_mse_from_its_joint_moments() {
+        let mut m = SlotMetrics::new();
+        let mut s = 7;
+        for _ in 0..500 {
+            let (p, y) = (lcg(&mut s) * 4.0 - 2.0, lcg(&mut s) * 4.0 - 1.0);
+            m.update(p, y, 0.97, 0.5 + lcg(&mut s), false);
+        }
+        let mut whole = m.clone();
+        whole.mend_mse();
+        assert_eq!(whole, m);
+        for v in [f64::INFINITY, f64::NAN] {
+            let mut lost = m.clone();
+            lost.mse = v;
+            lost.mend_mse();
+            assert!((lost.mse / m.mse - 1.0).abs() < 1e-13, "{lost:?} {m:?}");
+            lost.mse = m.mse;
+            assert_eq!(lost, m);
+            lost.mse = v;
+            lost.hits = f64::NAN;
+            lost.mend_mse();
+            assert!(!lost.has_shape(), "{v}");
+        }
+        // One row of 2.2.0's at `1e160` and a weight of `1e-20`.
+        let mut past = SlotMetrics::new();
+        past.joint.update(&[1e160, 1.0], 1.0, 1e-20);
+        past.mse = f64::INFINITY;
+        past.mend_mse();
+        assert_eq!(past.mse, f64::MAX);
+        assert!(past.has_shape());
+        // Moments of another width are left to `has_shape`.
+        let mut other = SlotMetrics {
+            joint: crate::EwCov::new(1),
+            mse: f64::INFINITY,
+            ..SlotMetrics::new()
+        };
+        other.mend_mse();
+        assert!(!other.has_shape() && other.mse == f64::INFINITY);
     }
 
     fn lcg(state: &mut u64) -> f64 {

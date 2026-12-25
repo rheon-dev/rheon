@@ -705,12 +705,13 @@ impl Family {
     /// The unit deviance `d(y, μ)` (the module docs), `0 · ln 0 = 0`.
     ///
     /// Two forms guard the doubles' range, each only where the plain one
-    /// fails, so every deviance in range keeps its bits: the Gamma's
+    /// fails, so every other deviance keeps its bits: the Gamma's
     /// `ln(y/μ)` is `ln y − ln μ` where `y/μ` underflows to 0 or overflows;
-    /// the Tweedie's two `μ` terms, of opposite signs, are factored as
-    /// `μ^(1−p) (μ/(2−p) − y/(1−p))` where each alone is past the largest
-    /// double and their sum is NaN (at `p = 30`, `μ = e^−30`: the deviance
-    /// is past the largest double too, and the factored form says `+∞`).
+    /// the Tweedie's is formed by logarithms where the plain sum is not
+    /// finite or `μ^(1−p)` is below the normal doubles
+    /// (`tweedie_deviance_by_logs`), and is the `μ` term alone at `y = 0`.
+    /// Either is then `+∞` only where the deviance is past the largest
+    /// double.
     #[inline(always)]
     pub fn unit_deviance(&self, y: f64, mu: f64) -> f64 {
         self.unit_deviance_with::<StdMath>(y, mu)
@@ -745,13 +746,18 @@ impl Family {
                 } else {
                     0.0
                 };
-                let d = 2.0
-                    * (a - y * M::powf(mu, 1.0 - p) / (1.0 - p) + M::powf(mu, 2.0 - p) / (2.0 - p));
-                if d.is_nan() {
-                    2.0 * (a + M::powf(mu, 1.0 - p) * (mu / (2.0 - p) - y / (1.0 - p)))
-                } else {
-                    d
+                let mu_q = M::powf(mu, 1.0 - p);
+                let d = 2.0 * (a - y * mu_q / (1.0 - p) + M::powf(mu, 2.0 - p) / (2.0 - p));
+                // Below the normal doubles `μ^(1−p)` has lost its digits, or
+                // is 0, and `y` times it with them.
+                if d.is_finite() && mu_q >= f64::MIN_POSITIVE {
+                    return d;
                 }
+                if y == 0.0 {
+                    // The third term alone, without `0 · μ^(1−p)`.
+                    return 2.0 * M::powf(mu, 2.0 - p) / (2.0 - p);
+                }
+                tweedie_deviance_by_logs::<M>(p, y, mu)
             }
         }
     }
@@ -790,6 +796,56 @@ impl Family {
     }
 }
 
+/// The Tweedie deviance at a positive `y`, formed by logarithms, for where a
+/// term of the plain sum leaves the doubles and the deviance need not. With `l = ln(y/μ)`, `r = 2 − p` and `q = p − 1`
+///
+/// ```text
+/// d = 2 μ^r B / q,   B = (e^l − 1) − (e^(r l) − 1)/r
+/// ```
+///
+/// `B` is 0 at the mean and above it beside. Where a part of `B` is past the
+/// largest double, `ln B` is read off the greatest of its exponentials:
+///
+/// ```text
+/// l < 0:           B = e^(r l)/(−r)              (only for r < 0), and μ^r e^(r l) = y^r
+/// l > 0, r < 0:    B = e^l                       and μ^r e^l = y μ^(−q)
+/// l > 0, r > 0:    B = e^l (1 − q − e^(−q l))/r
+/// ```
+///
+/// each to a part in `e^709`.
+#[cold]
+#[inline(never)]
+fn tweedie_deviance_by_logs<M: FamilyMath>(p: f64, y: f64, mu: f64) -> f64 {
+    let (r, q) = (2.0 - p, p - 1.0);
+    let ratio = y / mu;
+    let l = if (ratio - 1.0).abs() <= 0.5 {
+        M::ln_1p((y - mu) / mu)
+    } else if ratio >= f64::MIN_POSITIVE && ratio.is_finite() {
+        M::ln(ratio)
+    } else {
+        // Past the doubles, or below the normal ones with its digits lost.
+        M::ln(y) - M::ln(mu)
+    };
+    let b = M::exp_m1(l) - M::exp_m1(r * l) / r;
+    let ln_mu_b = if b.is_finite() {
+        if b <= 0.0 {
+            // The mean itself, to the doubles.
+            return 0.0;
+        }
+        r * M::ln(mu) + M::ln(b)
+    } else if l < 0.0 {
+        r * M::ln(y) - M::ln(-r)
+    } else {
+        let ln_e = M::ln(y) - q * M::ln(mu);
+        if r < 0.0 {
+            ln_e
+        } else {
+            ln_e + M::ln(-M::exp_m1(-q * l) - q) - M::ln(r)
+        }
+    };
+    M::exp(std::f64::consts::LN_2 + ln_mu_b - M::ln(q))
+}
+
 /// The standard normal density `φ(z) = e^(−z²/2)/√(2π)`.
 #[inline(always)]
 fn normal_pdf<M: FamilyMath>(z: f64) -> f64 {
@@ -800,6 +856,14 @@ fn normal_pdf<M: FamilyMath>(z: f64) -> f64 {
 #[cfg(test)]
 #[path = "family_link_tests.rs"]
 mod link_tests;
+
+#[cfg(test)]
+#[path = "family_ends_tests.rs"]
+mod ends_tests;
+
+#[cfg(test)]
+#[path = "family_range_tests.rs"]
+mod range_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1266,4 +1330,92 @@ mod tests {
             );
         }
     }
+
+    /// The score is the slope in `η` of the row's log likelihood,
+    /// `−d(y, μ(η))/2`, and the Fisher weight under the negative binomial's
+    /// log link and every other closed form is the one `working` gives
+    /// where the two agree by definition: a central difference at 1e-6 is
+    /// within 1e-7 of the slope for these smooth functions.
+    #[test]
+    fn the_score_is_the_slope_of_the_deviance() {
+        for f in every() {
+            let y = if f.family == GlmFamily::Binomial {
+                0.3
+            } else {
+                1.7
+            };
+            let eta = if f.family == GlmFamily::Binomial && f.link == GlmLink::Identity {
+                0.45
+            } else if f.link.defined_at_zero() {
+                0.4
+            } else {
+                1.2
+            };
+            let d = |eta: f64| f.unit_deviance(y, f.mean(eta).unwrap().1);
+            let h = 1e-6;
+            let want = -(d(eta + h) - d(eta - h)) / (4.0 * h);
+            let got = f.working(eta, y).unwrap().score;
+            assert!(
+                (got - want).abs() < 1e-7 * (1.0 + want.abs()),
+                "{f:?}: {got} vs {want}"
+            );
+        }
+    }
+
+    /// The negative binomial's log link takes its closed forms,
+    /// `W = μ/(1 + αμ)` with `z = η + (y − μ)/μ`, for the working weight
+    /// and the Fisher weight alike, to the bit.
+    #[test]
+    fn the_negative_binomials_closed_forms_are_taken() {
+        let a = 0.7;
+        let f = fam(GlmFamily::NegativeBinomial, GlmLink::Log, a);
+        for i in 0..40 {
+            let eta = -2.0 + 0.1 * f64::from(i);
+            let mu = eta.exp();
+            let w = mu / (1.0 + a * mu);
+            assert_eq!(
+                f.fisher_weight(eta).unwrap().to_bits(),
+                w.to_bits(),
+                "{eta}"
+            );
+            let wk = f.working(eta, 1.7).unwrap();
+            assert_eq!(wk.w.to_bits(), w.to_bits(), "{eta}");
+            assert_eq!(wk.z.to_bits(), (eta + (1.7 - mu) / mu).to_bits(), "{eta}");
+        }
+    }
+
+    /// The Gamma's deviance takes `ln(y/μ)` where the ratio is a number a
+    /// logarithm reads, to the bit, and `ln y − ln μ` where it underflows.
+    #[test]
+    fn the_gammas_deviance_guards_a_ratio_out_of_range() {
+        let f = fam(GlmFamily::Gamma, GlmLink::Log, 0.0);
+        for i in 1..60 {
+            let (y, mu) = (1.7, 0.05 * f64::from(i));
+            let want = 2.0 * (-(y / mu).ln() + (y - mu) / mu);
+            assert_eq!(f.unit_deviance(y, mu).to_bits(), want.to_bits(), "{mu}");
+        }
+        // `y/μ = 1e-600` is 0: `−ln y + ln μ = 600 ln 10`.
+        let got = f.unit_deviance(1e-300, 1e300);
+        let want = 2.0 * (600.0 * std::f64::consts::LN_10 - 1.0);
+        assert!((got - want).abs() < 1e-12 * want, "{got}");
+    }
+
+    /// Where the Tweedie deviance's two terms in `μ` are each past the
+    /// largest double, it is formed from their factor: `+∞` here.
+    #[test]
+    fn the_tweedie_deviance_past_the_doubles_is_infinite() {
+        let f = fam(GlmFamily::Tweedie, GlmLink::Log, 30.0);
+        let mu = (-30.0_f64).exp();
+        assert_eq!(f.unit_deviance(1.0, mu), f64::INFINITY);
+    }
+
+    #[test]
+    fn the_portable_logarithm_is_the_natural_one() {
+        assert_eq!(<LibmMath as FamilyMath>::ln(2.0), std::f64::consts::LN_2);
+        assert_eq!(<LibmMath as FamilyMath>::ln(1.0), 0.0);
+    }
 }
+
+#[cfg(test)]
+#[path = "family_deviance_tests.rs"]
+mod deviance_tests;

@@ -1,0 +1,11 @@
+[[tolerated]]
+file = "crates/rheon-core/src/audit.rs"
+function = "Cdf::quantile"
+mutation = "replace < with <="
+line_has = "let i = p.partition_point(|pt| pt.1 < r).clamp(1, p.len() - 1);"
+kind = "rounding"
+why = """they differ only where the rank `r` is a point's own: the original \
+reads that point's value `b` as the end of the segment before, `a + (b - a) \
+* 1`, and the mutant as the start of the one after, which is `b` exactly. The \
+two are at most 1 ulp of the larger of `|a|` and `|b|` apart (the largest over \
+2,000,000 pairs of doubles at scales 1e-12 to 1e12)"""

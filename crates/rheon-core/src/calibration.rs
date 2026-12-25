@@ -766,7 +766,7 @@ impl Coverage {
     /// The EW share of rows whose outcome fell below the prediction: `None`
     /// before the first scored row.
     pub fn coverage(&self) -> Option<f64> {
-        (self.w > 0.0).then(|| self.q + self.d / self.w)
+        (self.w > 0.0).then_some(self.q + self.d / self.w)
     }
 
     /// The binomial Wald statistic of `coverage = q` at Kish's size, over
@@ -823,14 +823,14 @@ impl Coverage {
             } else {
                 own.unwrap_or(level) + 2.0 * lagged
             };
-            return (var > 0.0).then(|| self.d * self.d / var);
+            return (var > 0.0).then_some(self.d * self.d / var);
         }
         let var = match own {
             Some(g) if g > 0.0 => level * (g + 2.0 * lagged) / g,
             _ if lagged == 0.0 => level,
             _ => return None,
         };
-        (var > 0.0).then(|| self.d * self.d / var)
+        (var > 0.0).then_some(self.d * self.d / var)
     }
 }
 
@@ -1424,3 +1424,6 @@ mod tests {
         assert!(d.n_eff() > 0.0);
     }
 }
+
+#[cfg(test)]
+mod mutant_tests;

@@ -624,7 +624,7 @@ impl EventWindow {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Hawkes {
-    cfg: HawkesCfg,
+    pub(crate) cfg: HawkesCfg,
     /// `R`, node-major: `a = j U + u`.
     r: Vec<f64>,
     /// `b`, one row of `p = 1 + k` per node.
@@ -2027,3 +2027,11 @@ mod window_tests;
 fn in_sample(form: &crate::InflationForm) -> bool {
     !form.is_bound()
 }
+
+#[cfg(test)]
+#[path = "hawkes/window_value_tests.rs"]
+mod window_value_tests;
+
+#[cfg(test)]
+#[path = "hawkes/report_value_tests.rs"]
+mod report_value_tests;

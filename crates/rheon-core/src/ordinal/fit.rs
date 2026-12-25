@@ -44,8 +44,8 @@ pub(crate) struct Cats {
     pub p: Vec<f64>,
     pub a: Vec<f64>,
     pub b: Vec<f64>,
-    lf: Vec<f64>,
-    ls: Vec<f64>,
+    pub(super) lf: Vec<f64>,
+    pub(super) ls: Vec<f64>,
     ld: Vec<f64>,
 }
 
@@ -453,6 +453,7 @@ pub(super) fn add_uniform_info(link: OrdinalLink, q: usize, x: &[f64], w: f64, g
 /// `C Σ_{c=0}^{C−1} (f_c (b_θ[c] − deta) − f_{c−1} (b_θ[c−1] − deta))²` with
 /// `b_θ = T b` streamed as a prefix sum and `f_{-1} = f_q = 0`, zero heap
 /// allocations.
+#[cfg(test)]
 pub(super) fn uniform_quad(link: OrdinalLink, q: usize, deta: f64, b_gamma: &[f64]) -> f64 {
     let c_f = (q + 1) as f64;
     let mut prev = 0.0;
@@ -654,6 +655,8 @@ impl Prior<'_> {
 
     /// `b'Pb` for the solve's matrix `P` ([`Self::info_into`]), the
     /// thresholds' part of `b` in `b[..q]` and the slopes' in `b[q..]`.
+    /// The tests' second reading of [`Self::bilinear`].
+    #[cfg(test)]
     pub(crate) fn quad(
         &self,
         link: OrdinalLink,
@@ -1397,6 +1400,8 @@ impl Problem<'_> {
     /// the middle classes was passed over (a cloglog stream of 100,000
     /// rows, its start ended at its room on thresholds 0 apart).
     pub(crate) fn objective(&self, params: &[f64], theta: &mut Vec<f64>, cats: &mut Cats) -> f64 {
+        #[cfg(test)]
+        OBJECTIVE_READS.with(|n| n.set(n.get() + 1));
         thresholds_into(&params[..self.q], theta);
         let beta = &params[self.q..];
         let mut s = 0.0;
@@ -1848,6 +1853,8 @@ pub(crate) fn exact_scale(
     // quadratic in `G`, and a step taken whole past its gap's 0 closed it
     // in the doubles, after which no step was finite.
     let mut slope = |t: f64| {
+        #[cfg(test)]
+        SLOPE_READS.with(|n| n.set(n.get() + 1));
         th.clear();
         let mut acc = 0.0;
         for (&tj, &dg) in theta.iter().zip(d_gamma) {
@@ -1918,5 +1925,21 @@ pub(crate) fn exact_scale(
     lo
 }
 
+// The times [`exact_scale`] read `ψ'`, for the tests of its root's cost: a
+// root found by bisection is the same root, read several times as often.
+#[cfg(test)]
+thread_local! {
+    pub(crate) static SLOPE_READS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+// The times a fit's objective was read, for the test of which steps it judges.
+#[cfg(test)]
+thread_local! {
+    pub(crate) static OBJECTIVE_READS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
 /// The most passes [`exact_scale`]'s root takes.
 const EXACT_PASSES: u32 = 100;
+
+#[cfg(test)]
+mod scoring_tests;

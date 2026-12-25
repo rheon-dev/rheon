@@ -104,7 +104,7 @@ impl Schedule {
     }
 
     /// Whether the state's shape is its settings': a block a target, each
-    /// of `k` coefficients, every number finite.
+    /// of `k` coefficients, every number one a stream writes.
     pub(super) fn sound(&self, m: usize, k: usize) -> bool {
         self.held.len() == m
             && self.weight.is_finite()
@@ -118,7 +118,7 @@ impl Schedule {
                         .chain(&h.pen)
                         .chain(&h.score)
                         .all(|v| v.is_finite())
-                    && h.info.is_finite()
+                    // Infinite where an earlier build let it pass the largest double.
                     && h.info >= 0.0
             })
     }
@@ -287,7 +287,8 @@ impl super::Glm {
                 h.score.iter_mut().for_each(|v| *v *= sigma);
             }
             h.stale = true;
-            h.info += c * q;
+            // Held at the largest double, past which it is due as at it.
+            h.info = (h.info + c * q).min(f64::MAX);
         }
         self.work.d = a;
     }
@@ -440,3 +441,7 @@ impl super::Glm {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "cadence_row_tests.rs"]
+mod cadence_row_tests;

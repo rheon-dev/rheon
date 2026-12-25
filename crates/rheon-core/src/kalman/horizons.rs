@@ -296,3 +296,6 @@ impl Kalman {
         }
     }
 }
+
+#[cfg(test)]
+mod mutant_tests;

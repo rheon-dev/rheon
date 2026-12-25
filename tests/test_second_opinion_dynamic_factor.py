@@ -1,18 +1,22 @@
 """Second opinions on ``dynamic_factor``: at given parameters its predictions
 and filtered factors are statsmodels' ``DynamicFactor(...).filter(params)``
 and its smoothed factors ``.smooth(params)``; estimated, its predictions
-match ``DynamicFactorMQ.fit()``'s in mean squared error. The Rust side is
+match ``DynamicFactorMQ.fit()``'s in mean squared error, a persistent factor's
+included. The Rust side is
 ``crates/rheon-core/src/dynamic_factor/tests.rs``.
 """
 
 from __future__ import annotations
 
+import json
+
 import numpy as np
 import polars as pl
+import pytest
 
 from rheon import polars as rp
 
-TIER = "essential"
+TIER = "mixed"
 
 
 def _factor_panel(n: int, r: int, rows: int, seed: int) -> tuple[np.ndarray, np.ndarray]:
@@ -86,3 +90,133 @@ def test_dynamic_factor_estimated_predicts_as_statsmodels_dfmq_fit():
     mse = lambda p: float(np.mean((ys[2000:] - p[2000:]) ** 2))  # noqa: E731
     assert mse(pred) < 1.015 * mse(fitted), (mse(pred), mse(fitted))
     assert mse(pred) < 1.015 * mse(truth.forecasts.T), (mse(pred), mse(truth.forecasts.T))
+
+
+@pytest.mark.extended(reason="statsmodels' EM on 3,000 rows, eight fits")
+@pytest.mark.parametrize("mean", [0.0, 5.0])
+@pytest.mark.parametrize("phi", [0.98, 0.99])
+def test_dynamic_factor_follows_a_persistent_factor_as_dfmq_does(phi, mean):
+    """A factor of VAR coefficient ``phi`` near 1, on eight series of mean
+    ``mean``: over the second half of 6,000 rows the one-step squared error
+    is at most 1.005 times that of ``DynamicFactorMQ`` fitted by EM to the
+    first half and filtered on over the second."""
+    from statsmodels.tsa.statespace.dynamic_factor_mq import DynamicFactorMQ
+
+    rows, half = 6000, 3000
+    for seed in (1, 2):
+        rng = np.random.default_rng([905, seed])
+        lam = rng.uniform(0.5, 1.5, 8)
+        f, eps = np.empty(rows), rng.standard_normal(rows)
+        f[0] = eps[0] / np.sqrt(1.0 - phi**2)
+        for t in range(1, rows):
+            f[t] = phi * f[t - 1] + eps[t]
+        ys = mean + np.outer(f, lam) + rng.standard_normal((rows, 8))
+        cols = [f"y{i}" for i in range(8)]
+        spec = rp.spec.dynamic_factor("d", targets=cols, factors=1)
+        out = (
+            rp.ModelBank([spec], threads=1)
+            .fit_predict(pl.DataFrame(dict(zip(cols, ys.T, strict=True))))
+            .unnest("d")
+        )
+        pred = out.select(f"pred_{c}" for c in cols).to_numpy()
+        first = DynamicFactorMQ(ys[:half], factors=1, factor_orders=1, idiosyncratic_ar1=False)
+        on = first.fit(disp=False, maxiter=500).append(ys[half:])
+        theirs = np.asarray(on.get_prediction().predicted_mean)
+        ours = np.mean((ys[half:] - pred[half:]) ** 2)
+        best = np.mean((ys[half:] - theirs[half:]) ** 2)
+        print(f"phi {phi}, mean {mean}, seed {seed}: {ours / best:.5f}")
+        assert ours <= 1.005 * best, (seed, ours / best)
+
+
+def _model_state(bank) -> dict:
+    """The one ``dynamic_factor`` state in a bank, from its JSON export."""
+
+    def find(node):
+        if isinstance(node, dict):
+            if "DynamicFactor" in node:
+                return node["DynamicFactor"]
+            node = list(node.values())
+        if isinstance(node, list):
+            for child in node:
+                if (got := find(child)) is not None:
+                    return got
+        return None
+
+    got = find(json.loads(bank.write_json(pretty=False)))
+    assert got is not None
+    return got
+
+
+@pytest.mark.parametrize("half_life", [None, 80.0])
+def test_dynamic_factor_starts_on_the_evidence_statsmodels_and_scipy_give(half_life):
+    """The evidence that starts the model, row by row: each row of a fit on
+    trial multiplies it by the row's density under the fit over its density
+    under independent series, at the row's weight over the earlier rows' mean weight.
+    The first is statsmodels' ``KalmanFilter.loglike`` at the saved
+    parameters and filter; the second ``scipy.stats.t.logpdf`` of each
+    series about its own past mean, of every row counted once or of the
+    decayed weighted rows, whichever predicts the row better. The model
+    starts on the first row it reaches 1,000."""
+    from scipy.stats import t as student
+    from statsmodels.tsa.statespace.kalman_filter import KalmanFilter
+
+    n, rows = 8, 200
+    rng = np.random.default_rng(961)
+    lam = 0.35 * rng.uniform(0.5, 1.5, n)
+    f, ys = 0.0, np.empty((rows, n))
+    for i in range(rows):
+        f = 0.9 * f + rng.standard_normal()
+        ys[i] = 3.0 + lam * f + rng.standard_normal(n)
+    ys[rng.random(ys.shape) < 0.1] = np.nan
+    weights = np.exp(0.5 * rng.standard_normal(rows))
+    lag = 1.0 if half_life is None else 0.5 ** (1.0 / half_life)
+    cols = [f"y{i}" for i in range(n)]
+    df = pl.DataFrame({**dict(zip(cols, ys.T, strict=True)), "w": weights}, nan_to_null=True)
+    spec = rp.spec.dynamic_factor(
+        "d", targets=cols, factors=1, weight="w", half_life=half_life or float("inf")
+    )
+
+    def null(seen: np.ndarray, w: np.ndarray, y: np.ndarray) -> float:
+        total = 0.0
+        for i in np.flatnonzero(~np.isnan(y)):
+            on = ~np.isnan(seen[:, i])
+            v, x = w[on], seen[on, i]
+            mean = np.average(x, weights=v)
+            kish = v.sum() ** 2 / (v**2).sum()
+            s2 = np.average((x - mean) ** 2, weights=v) * kish / (kish - 1.0)
+            total += student.logpdf(y[i], kish - 1.0, mean, np.sqrt(s2 * (1.0 + 1.0 / kish)))
+        return total
+
+    bank = rp.ModelBank([spec], threads=1)
+    state, scored = None, 0
+    for i in range(rows):
+        before = state
+        bank.fit_predict(df[i : i + 1])
+        state = _model_state(bank)
+        if before is None or before["start"]["trial"]["fits"] == 0:
+            continue
+        prm = {k: np.array(v) for k, v in before["prm"].items()}
+        a, p = np.array(before["a"]), np.array(before["p"]).reshape(2, 2)
+        kf = KalmanFilter(n, 1, k_posdef=1)
+        kf.bind(ys[i : i + 1].copy())
+        kf["design"], kf["obs_intercept"] = prm["lam"].reshape(n, 1), prm["mu"][:, None]
+        kf["obs_cov"], kf["selection"] = np.diag(prm["s2"]), np.eye(1)
+        kf["transition"], kf["state_cov"] = prm["tr"].reshape(1, 1), np.eye(1)
+        phi = prm["tr"][0]
+        kf.initialize_known(np.array([phi * a[0]]), np.array([[phi**2 * p[0, 0] + 1.0]]))
+        decayed = weights[:i] * lag ** np.arange(i - 1, -1, -1)
+        ln_p = max(null(ys[:i], np.ones(i), ys[i]), null(ys[:i], decayed, ys[i]))
+        omega = decayed * lag
+        power = min(1.0, weights[i] * omega.sum() / (omega**2).sum())
+        want = before["start"]["trial"]["evidence"] * np.exp(power * (kf.loglike() - ln_p))
+        scored += 1
+        if state["start"] is None:
+            assert want >= 1000.0
+            break
+        trial = state["start"]["trial"]
+        if (j := trial["fits"]) > before["start"]["trial"]["fits"]:
+            want += 1.0 / (j * (j + 1))
+        assert trial["evidence"] == pytest.approx(want, rel=1e-7), i
+        assert want < 1000.0
+    assert state["start"] is None, "started"
+    assert scored >= 5, scored

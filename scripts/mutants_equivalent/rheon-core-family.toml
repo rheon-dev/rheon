@@ -1,0 +1,125 @@
+[[equivalent]]
+file = "crates/rheon-core/src/family.rs"
+function = "Family::mean_with"
+mutation = "replace match guard eta > 0.0 with true"
+line_has = "GlmLink::Inverse if eta > 0.0 => (eta, 1.0 / eta),"
+why = """at `η ≤ 0` the arm gives `μ = 1/η`, which is negative, or infinite at \
+`η = ±0`, and the check of `μ` below the match (finite and above 0) returns \
+`None`, as the arm that refuses does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/family.rs"
+function = "Family::mean_with"
+mutation = "replace > with >="
+line_has = "GlmLink::Inverse if eta > 0.0 => (eta, 1.0 / eta),"
+columns = [37]
+why = """at `η = 0` the arm gives `μ = 1/0 = ∞`, which the check of `μ` below the \
+match returns as `None`, the arm that refuses's answer"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/family.rs"
+function = "Family::mean_with"
+mutation = "replace > with >="
+line_has = "GlmLink::Power if eta > 0.0 => (eta, M::powf(eta, 1.0 / (1.0 - self.power))),"
+why = """at `η = ±0` the arm gives `0^(1/(1−p))`, an infinity for every power the \
+family takes (`p > 1`, so the exponent is negative), which the check of `μ` \
+below the match returns as `None`, the arm that refuses's answer"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/family.rs"
+function = "Family::mean_with"
+mutation = "replace > with >="
+line_has = "if eta > 0.0 && eta < 1.0 {"
+why = """at `η = ±0` the arm gives `μ = ±0`, which the check of `μ` below the \
+match (finite and above 0) returns as `None`, the answer of the arm that \
+refuses"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/family.rs"
+function = "Family::mean_with"
+mutation = "replace > with >="
+line_has = "GlmLink::Identity if eta > 0.0 => (eta, eta),"
+why = """at `η = ±0` the arm gives `μ = ±0`, which the check of `μ` below the \
+match (finite and above 0) returns as `None`, the answer of the arm that \
+refuses"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/family.rs"
+function = "Family::mean_with"
+mutation = "replace match guard eta > 0.0 with true"
+line_has = "GlmLink::Identity if eta > 0.0 => (eta, eta),"
+why = """at `η ≤ 0` the arm gives `μ = η`, not above 0, which the check of `μ` \
+below the match returns as `None`, as the arm that refuses does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/family.rs"
+function = "Family::mean_with"
+mutation = "replace > with >="
+line_has = "GlmLink::Sqrt if eta > 0.0 => (eta, eta * eta),"
+why = """at `η = ±0` the arm gives `μ = η² = 0`, which the check of `μ` below \
+the match (finite and above 0) returns as `None`, the answer of the arm \
+that refuses"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/family.rs"
+function = "Family::fisher_weight_with"
+mutation = "delete match arm (GlmFamily::Poisson, GlmLink::Identity)"
+line_has = "(GlmFamily::Poisson, GlmLink::Identity) => 1.0 / mu,"
+why = """the general arm computes the same bits: under the identity link \
+`link_deriv_with` is exactly `1.0` and `variance_with` is `mu`, the same \
+expression, so `1.0 / (d * d * v)` is `1.0 / v`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/family.rs"
+function = "Family::fisher_weight_with"
+mutation = "delete match arm (GlmFamily::Gamma, GlmLink::Identity)"
+line_has = "(GlmFamily::Gamma, GlmLink::Identity) => 1.0 / (mu * mu),"
+why = """the general arm computes the same bits: under the identity link \
+`link_deriv_with` is exactly `1.0` and `variance_with` is `mu * mu`, the same \
+expression, so `1.0 / (d * d * v)` is `1.0 / v`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/family.rs"
+function = "Family::fisher_weight_with"
+mutation = "delete match arm (GlmFamily::Binomial, GlmLink::Identity)"
+line_has = "(GlmFamily::Binomial, GlmLink::Identity) => 1.0 / (mu * (1.0 - mu)),"
+why = """the general arm computes the same bits: under the identity link \
+`link_deriv_with` is exactly `1.0` and `variance_with` is `mu * (1.0 - mu)`, the same \
+expression, so `1.0 / (d * d * v)` is `1.0 / v`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/family.rs"
+function = "Family::takes"
+mutation = "replace > with >="
+line_has = "GlmFamily::Tweedie if self.power > 2.0 => y > 0.0,"
+why = """the two part only at a power of exactly 2, which `Family::check` refuses \
+(a Tweedie power of 2 is the Gamma family) on every path a family is built \
+or restored by"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/family.rs"
+function = "Family::support"
+mutation = "replace > with >="
+line_has = "GlmFamily::Tweedie if self.power > 2.0 => {"
+why = """the two part only at a power of exactly 2, which `Family::check` refuses \
+on every path a family is built or restored by"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/family.rs"
+function = "tweedie_deviance_by_logs"
+mutation = "replace < with <="
+line_has = "} else if l < 0.0 {"
+why = """the arm is read only where `B` is not finite, and `l = 0` (of either \
+sign) means `y = μ`, where `e^l − 1` and `e^(r l) − 1` are `±0` and `B` is \
+`±0`: `Family::check` refuses a `var_power` of 2 (`r = 0`) and one that is \
+not finite, so `r` is finite and not 0. No input reaches this comparison \
+with `l = 0`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/family.rs"
+function = "tweedie_deviance_by_logs"
+mutation = "replace < with <="
+line_has = "if r < 0.0 {"
+why = """`r = 2 − p` is 0 only at `var_power = 2`, which `Family::check` \
+refuses, so the two comparisons give the same answer at every `r` the \
+function takes"""

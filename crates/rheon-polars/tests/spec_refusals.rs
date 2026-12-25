@@ -38,6 +38,18 @@ fn refused(json: &str, want: &[&str]) {
     );
 }
 
+/// A new bank refuses what a load of a saved one takes: the spec alone
+/// passes its check.
+fn new_bank_refuses(json: &str, want: &[&str]) {
+    accepted(json);
+    let e = rheon_polars::Bank::new(vec![serde_json::from_str(json).unwrap()])
+        .map(|_| ())
+        .expect_err(json);
+    for w in want {
+        assert!(e.contains(w), "wanted {w:?} in: {e}");
+    }
+}
+
 fn accepted(json: &str) {
     check(json).unwrap_or_else(|e| panic!("refused: {e}\n{json}"));
 }
@@ -2046,7 +2058,7 @@ fn a_constant_variance_test_is_refused_where_the_variance_follows_the_mean() {
     let fits = [
         (r#"{"type": "glm"}"#, "a glm's"),
         (
-            r#"{"type": "kalman", "family": "poisson", "q": [0.01, 0.01, 0.01]}"#,
+            r#"{"type": "kalman", "family": "poisson", "filter": "ekf", "q": [0.01, 0.01, 0.01]}"#,
             "a non-Gaussian kalman's",
         ),
         (r#"{"type": "ftrl"}"#, "a logistic fit's"),
@@ -2066,7 +2078,7 @@ fn a_constant_variance_test_is_refused_where_the_variance_follows_the_mean() {
         "emit_arch_lm",
     ] {
         for (model, label) in fits {
-            refused(
+            new_bank_refuses(
                 &sup(model, &format!(r#", "{key}": true"#)),
                 &[&format!(
                     "{key} tests residuals of constant variance and a normal shape, but {label} residuals"

@@ -65,3 +65,95 @@ impl Robust {
         true
     }
 }
+
+#[cfg(test)]
+mod slot_tests {
+    use crate::{Decay, HuberNorm, HuberScale, OnlineModel, Robust, RobustCfg, RobustLoss};
+
+    fn model(n_targets: usize) -> Robust {
+        Robust::new(RobustCfg {
+            n_features: 3,
+            n_targets,
+            fit_intercept: true,
+            decay: Decay::Halflife(f64::INFINITY),
+            loss: RobustLoss::Huber { delta: 1e6 },
+            ridge: 0.5,
+            standardize: true,
+            min_weight: 0.0,
+            solve_every: 0.0,
+            max_rows_between_solves: 1,
+            solve_share: None,
+            quantile_eps: 1e-3,
+            huber_scale: HuberScale::Rms,
+            huber_scale_decay: None,
+            feature_sets: vec![
+                ("a".into(), vec![0]),
+                ("b".into(), vec![1, 2]),
+                ("c".into(), vec![2]),
+            ],
+            ridge_scale: false,
+            emit_scale: false,
+            refit_rows: 0,
+            min_weight_holds_learning: false,
+            mad_anchor: false,
+            refit_clock: None,
+            max_state_bytes: None,
+            norm: HuberNorm::Huber,
+        })
+        .unwrap()
+    }
+
+    /// Slots run target by target, one per feature set: a slot's penalty is
+    /// on its own set's features, at its own target's feature scales (what a
+    /// model of that target alone has), and no slot is past the last
+    /// target's last set.
+    #[test]
+    fn a_slots_penalty_is_its_targets_and_its_sets() {
+        // The second target is absent on every third row, so its features'
+        // scales are over other rows than the first's.
+        let row = |i: i32| {
+            let x = f64::from(i);
+            let second = (i % 3 != 0).then_some(x);
+            ([x, -x * x, (x * 1.7).sin()], Some(x), second)
+        };
+        let mut both = model(2);
+        let mut alone = [model(1), model(1)];
+        for i in 0..12 {
+            let (x, first, second) = row(i);
+            both.step(&x, &[first, second], 1.0, 1.0);
+            alone[0].step(&x, &[first], 1.0, 1.0);
+            if second.is_some() {
+                alone[1].step(&x, &[second], 1.0, 1.0);
+            }
+        }
+        let read = |m: &Robust, slot: usize| {
+            let mut out = Vec::new();
+            m.bread_penalty_into(slot, 10.0, &mut out).then_some(out)
+        };
+        let sets: [[bool; 4]; 3] = [
+            [false, true, false, false],
+            [false, false, true, true],
+            [false, false, false, true],
+        ];
+        for (j, one) in alone.iter().enumerate() {
+            for (c, held) in sets.iter().enumerate() {
+                let got = read(&both, 3 * j + c).unwrap();
+                let want = read(one, c).unwrap();
+                for (f, (g, w)) in got.iter().zip(&want).enumerate() {
+                    assert_eq!(
+                        g.to_bits(),
+                        w.to_bits(),
+                        "target {j} set {c}: {got:?} {want:?}"
+                    );
+                    assert_eq!(*g > 0.0, held[f], "target {j} set {c}: {got:?}");
+                }
+            }
+        }
+        assert_ne!(read(&both, 1), read(&both, 4), "the targets' scales differ");
+        assert_eq!(read(&both, 6), None);
+    }
+}
+
+#[cfg(test)]
+#[path = "bread_penalty_tests.rs"]
+mod value_tests;

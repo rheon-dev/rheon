@@ -19,8 +19,7 @@
 //! `krls`'s `gamma`, `gmm`'s `reg_covar`, the bandit's `alpha`,
 //! `half_space_trees`' `limits`, `bocpd`'s `mean_precision_prior`,
 //! `hoeffding_tree_regressor`'s `radius` and `leaf_prediction`, and
-//! `hoeffding_tree_classifier`'s `split_test`, and the metric `hmm` seeds
-//! in),
+//! `hoeffding_tree_classifier`'s `split_test`),
 //! and choices that have no keyword yet, held so the keyword's
 //! later default moves new banks only: `ew_cov`'s and `ew_class`'s shrinkage
 //! target and `bocpd`'s prior level. Left to the code, each for its reason: a setting of the run, not
@@ -506,17 +505,10 @@ pub struct Pinned {
     /// ([`pin_released`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub leaf_prediction: Option<String>,
-    /// The metric an `hmm` that seeds itself parts its first rows in:
-    /// `"spread"`, each feature in units of its spread over them; 2.1.0 and
-    /// 2.2.0 read `"raw"`, the features' own units. Schema 76's: a state of
-    /// 74 or 75 holds every other pin and is given this one at its load
-    /// ([`pin_released`]).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub hmm_seed_metric: Option<String>,
 }
 
 /// Every key of [`Pinned`], as it is written.
-pub const PINNED_KEYS: [&str; 39] = [
+pub const PINNED_KEYS: [&str; 38] = [
     "min_settled_frac",
     "max_error_inflation",
     "drift_kind",
@@ -555,7 +547,6 @@ pub const PINNED_KEYS: [&str; 39] = [
     "iv_floor",
     "refit_rule",
     "leaf_prediction",
-    "hmm_seed_metric",
 ];
 
 /// Every key but the two a spec can give in part (`drift_options` and
@@ -680,7 +671,6 @@ macro_rules! plain_keys {
             put_leaf_prediction,
             d_leaf_prediction
         );
-        $m!(hmm_seed_metric, ex_none, put_none, d_hmm_seed_metric);
     };
 }
 
@@ -895,12 +885,6 @@ pub(crate) fn pin_released(specs: &mut [Spec], schema: u32) {
                 s.pin_leaf_prediction(Era::Released);
             }
         }
-        // Nor `hmm`'s start, which read the features in their own units.
-        if schema < HMM_SEED_PINNED_FROM_SCHEMA {
-            for s in specs.iter_mut() {
-                s.pin_hmm_seed_metric(Era::Released);
-            }
-        }
         return;
     }
     for s in specs {
@@ -951,22 +935,6 @@ pub(crate) const LEAF_PREDICTION_PINNED_FROM_SCHEMA: u32 = 76;
 
 const _: () = assert!(rheon_core::SCHEMA_VERSION >= LEAF_PREDICTION_PINNED_FROM_SCHEMA);
 
-/// The pins no setting of a spec has the name of (`ex_none` in
-/// `plain_keys!`), which a load's note must not tell its reader to give.
-const NO_KEYWORD: [&str; 5] = [
-    "conformal_p_window_span",
-    "memory_multiples",
-    "bandit_scale",
-    "refit_rule",
-    "hmm_seed_metric",
-];
-
-/// The schema from which a saved `hmm` spec that seeds itself holds its
-/// `hmm_seed_metric` pin: 74 and 75 (2.2.0) seeded in the features' units.
-pub(crate) const HMM_SEED_PINNED_FROM_SCHEMA: u32 = 76;
-
-const _: () = assert!(rheon_core::SCHEMA_VERSION >= HMM_SEED_PINNED_FROM_SCHEMA);
-
 const _: () = assert!(rheon_core::SCHEMA_VERSION >= PINNED_FROM_SCHEMA);
 
 impl Spec {
@@ -1012,24 +980,6 @@ impl Spec {
         {
             self.pinned.get_or_insert_default().leaf_prediction = Some(v);
         }
-    }
-
-    /// Pin `hmm_seed_metric` at `era`'s value on an `hmm` spec that seeds
-    /// itself and holds no pin of it.
-    pub(crate) fn pin_hmm_seed_metric(&mut self, era: Era) {
-        if self.pins().is_none_or(|p| p.hmm_seed_metric.is_none())
-            && let Some(v) = self.d_hmm_seed_metric(era)
-        {
-            self.pinned.get_or_insert_default().hmm_seed_metric = Some(v);
-        }
-    }
-
-    /// Whether an `hmm` parts its first rows in units of each feature's
-    /// spread: its pin, else the code's rule.
-    pub(crate) fn hmm_seed_spread(&self) -> bool {
-        let pinned = self.pins().and_then(|p| p.hmm_seed_metric.clone());
-        let metric = pinned.or_else(|| self.d_hmm_seed_metric(Era::Current));
-        metric.as_deref() == Some("spread")
     }
 
     /// Whether the spec's default refit of the first rows is the fixed
@@ -1168,16 +1118,9 @@ impl Spec {
             .filter_map(|(k, v)| {
                 let n = now.get(k)?;
                 (n != v).then(|| {
-                    let choose = if NO_KEYWORD.contains(&k.as_str()) {
-                        "No setting of a spec has that name: to take the new value, build a new \
-                         bank."
-                            .to_owned()
-                    } else {
-                        format!("Give {k} in the spec to choose.")
-                    };
                     format!(
                         "spec {:?}: {k} goes on at {v}, the value its state was saved with; a \
-                         new bank of this spec takes {n}. {choose}",
+                         new bank of this spec takes {n}. Give {k} in the spec to choose.",
                         self.name
                     )
                 })
@@ -1970,26 +1913,6 @@ impl Spec {
 
     /// The refit of the first rows where a spec gives no count or span:
     /// `"adaptive"` now, `"fixed"` in 2.1.0 and 2.2.0.
-    /// An `hmm` given its `means`, and a regression, seed nothing from the
-    /// features.
-    fn d_hmm_seed_metric(&self, era: Era) -> Option<String> {
-        let seeds = matches!(
-            self.model,
-            ModelKind::Hmm {
-                means: None,
-                target: None,
-                ..
-            }
-        );
-        seeds.then(|| {
-            match era {
-                Era::Current => "spread",
-                Era::Released => "raw",
-            }
-            .into()
-        })
-    }
-
     fn d_refit_rule(&self, era: Era) -> Option<String> {
         let left_out = match &self.model {
             ModelKind::Huber {
@@ -2405,7 +2328,7 @@ mod tests {
     use super::*;
 
     /// Specs that between them reach every key.
-    const SPECS: [&str; 20] = [
+    const SPECS: [&str; 19] = [
         r#"{"name": "a", "model": {"type": "ewridge"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 40.0, "emit_drift": true, "emit_autocorr": true, "conformal": 0.9, "emit_conformal_p": true, "emit_specification": true, "emit_arch_lm": true, "emit_white": true, "emit_calibration": true, "emit_breaks": true, "horizon_rows": 3, "emit_robust_se": true}"#,
         r#"{"name": "b", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0"], "clock": "t", "gap_cap": 5.0, "half_life": 40.0, "emit_drift": true, "drift_threshold": 9.0, "drift_kind": "cusum", "emit_conformal_p": true}"#,
         r#"{"name": "c", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0"], "emit_drift": true, "drift_kind": "adwin", "drift_options": {"delta": 0.01}}"#,
@@ -2425,7 +2348,6 @@ mod tests {
         r#"{"name": "q", "model": {"type": "hoeffding_tree_regressor"}, "targets": ["y"], "features": ["x0", "x1"]}"#,
         r#"{"name": "r", "model": {"type": "rcov", "block_rows": 40}, "features": ["x0", "x1"], "group": "g", "group_close": "monotone"}"#,
         r#"{"name": "s", "model": {"type": "huber"}, "targets": ["y"], "features": ["x0"], "half_life": 40.0}"#,
-        r#"{"name": "t", "model": {"type": "hmm", "n_components": 2, "precision_prior": 0.1}, "features": ["x0", "x1"], "half_life": 40.0}"#,
     ];
 
     /// The values a state saved before schema 74 is given at its load are
@@ -2502,8 +2424,7 @@ mod tests {
     /// - `refit_rule`: `huber` and `sgd(loss="huber")` refit their first rows adaptively, not at a fixed count (PLAN 751).
     /// - `max_error_inflation`: `rls` and linear-Gaussian `kalman` from `inf` to `√2`, on the bound (PLAN 763).
     /// - `leaf_prediction`: `hoeffding_tree_regressor` from `"mean"` to `"adaptive"` (the user, 2026-12-19).
-    /// - `hmm_seed_metric`: `hmm` parts its first rows in units of each feature's spread, not the features' own (PLAN 906).
-    const MOVED: [&str; 28] = [
+    const MOVED: [&str; 27] = [
         "alpha",
         "average_eta",
         "bandit_scale",
@@ -2512,7 +2433,6 @@ mod tests {
         "error_inflation_form",
         "gamma",
         "hac_kernel",
-        "hmm_seed_metric",
         "iv_floor",
         "l2",
         "leaf_prediction",
@@ -2554,7 +2474,6 @@ p: {"max_error_inflation":"inf","measures":["mi"],"min_settled_frac":0.0}
 q: {"leaf_prediction":"mean","max_error_inflation":"inf","min_settled_frac":0.0,"radius":0.25}
 r: {"iv_floor":1.0,"max_error_inflation":"inf","min_settled_frac":0.0}
 s: {"max_error_inflation":"inf","min_settled_frac":0.0,"refit_rule":"fixed","ridge":1e-6}
-t: {"hmm_seed_metric":"raw","max_error_inflation":"inf","min_settled_frac":0.0}
 "#;
 
     /// A state of schema 74 (a build before 2.2.0) holds every pin but `refit_rule`, and is
@@ -2584,77 +2503,6 @@ t: {"hmm_seed_metric":"raw","max_error_inflation":"inf","min_settled_frac":0.0}
         .unwrap();
         given.pin(Era::Released);
         assert!(given.pins().is_none_or(|p| p.refit_rule.is_none()));
-    }
-
-    /// A state of 74 or 75 (2.2.0) holds every pin but `hmm`'s seed metric
-    /// and is given the raw one at its load; one of 76 holds its own. A spec
-    /// that gives the states' means, or a target, seeds nothing and has none.
-    #[test]
-    fn a_schema_75_hmm_keeps_the_raw_seed_metric() {
-        let text = SPECS[19];
-        let mut s: Spec = serde_json::from_str(text).unwrap();
-        assert!(s.hmm_seed_spread(), "without a pin, the code's rule");
-        s.pin(Era::Current);
-        assert_eq!(s.pins().unwrap().hmm_seed_metric.as_deref(), Some("spread"));
-        let mut old = s.clone();
-        old.pinned.as_mut().unwrap().hmm_seed_metric = None;
-        for (schema, spread) in [(72, false), (74, false), (75, false), (76, true)] {
-            let mut specs = [old.clone()];
-            pin_released(&mut specs, schema);
-            assert_eq!(specs[0].hmm_seed_spread(), spread, "{schema}");
-            // A pin the file holds stands whatever its schema.
-            let mut held = [s.clone()];
-            pin_released(&mut held, schema);
-            assert!(held[0].hmm_seed_spread(), "{schema}");
-        }
-        let given = text.replace(
-            r#""precision_prior": 0.1}"#,
-            r#""precision_prior": 0.1, "means": [0.0, 0.0, 1.0, 1.0], "covs": [1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0]}"#,
-        );
-        assert_ne!(given, text);
-        let mut given: Spec = serde_json::from_str(&given).unwrap();
-        given.pin(Era::Current);
-        assert!(given.pins().is_none_or(|p| p.hmm_seed_metric.is_none()));
-        assert!(!given.hmm_seed_spread());
-    }
-
-    /// The note of a load says how to choose a moved default: by its
-    /// setting, or by a new bank where no setting has the pin's name.
-    #[test]
-    fn a_moved_default_without_a_setting_names_none_to_give() {
-        let mut s: Spec = serde_json::from_str(SPECS[19]).unwrap();
-        s.pin(Era::Released);
-        let said = s.moved_defaults();
-        let of = |key: &str| {
-            let mine: Vec<_> = said.iter().filter(|m| m.contains(key)).collect();
-            assert_eq!(mine.len(), 1, "{key}: {said:?}");
-            mine[0].clone()
-        };
-        let seed = of("hmm_seed_metric");
-        assert!(seed.contains(r#"goes on at "raw""#), "{seed}");
-        assert!(seed.contains("build a new bank"), "{seed}");
-        assert!(!seed.contains("Give hmm_seed_metric"), "{seed}");
-        let ridge = {
-            let mut s: Spec = serde_json::from_str(SPECS[18]).unwrap();
-            s.pin(Era::Released);
-            s.moved_defaults()
-        };
-        assert!(
-            ridge
-                .iter()
-                .any(|m| m.contains("Give ridge in the spec to choose.")),
-            "{ridge:?}"
-        );
-        // The list is the keys that no spec's own value is read for.
-        let source = include_str!("pinned.rs");
-        let none: Vec<&str> = source
-            .split("$m!(")
-            .skip(1)
-            .map(|call| call.split(',').map(str::trim).collect::<Vec<_>>())
-            .filter(|of| of.get(1) == Some(&"ex_none"))
-            .map(|of| of[0])
-            .collect();
-        assert_eq!(none, NO_KEYWORD);
     }
 
     #[test]
@@ -2698,7 +2546,6 @@ t: {"hmm_seed_metric":"raw","max_error_inflation":"inf","min_settled_frac":0.0}
             iv_floor: Some(IvFloorPin::Pilot),
             refit_rule: Some(String::new()),
             leaf_prediction: Some(String::new()),
-            hmm_seed_metric: Some(String::new()),
         };
         let v = serde_json::to_value(&all).unwrap();
         let keys: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();

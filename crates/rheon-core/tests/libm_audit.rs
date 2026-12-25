@@ -326,19 +326,25 @@ const AUDIT: &[Entry] = &[
         path: "rheon-core/src/dynamic_factor/filter.rs",
         case: Case::DiscreteOutcome,
         fns: &["log"],
-        note: "the start's EM stopping rule and likelihood-ratio test read the log-density",
+        note: "the start's EM stopping rule and its test read the log-density",
     },
     Entry {
         path: "rheon-core/src/dynamic_factor/lin.rs",
         case: Case::DiscreteOutcome,
         fns: &["log"],
-        note: "the log-determinant in the start's likelihood-ratio test",
+        note: "the log-determinant in the density the start's test reads",
     },
     Entry {
         path: "rheon-core/src/dynamic_factor/start.rs",
         case: Case::DiscreteOutcome,
         fns: &["log"],
-        note: "the start's independent-series null in its likelihood-ratio test",
+        note: "the series' units in the log-likelihood EM stops by",
+    },
+    Entry {
+        path: "rheon-core/src/dynamic_factor/trial.rs",
+        case: Case::DiscreteOutcome,
+        fns: &["exp", "lgamma", "log", "log1p"],
+        note: "the evidence that starts the model, against its level",
     },
     Entry {
         path: "rheon-core/src/ensemble/boosting.rs",
@@ -375,6 +381,12 @@ const AUDIT: &[Entry] = &[
         case: Case::NoPlatformCounterpart,
         fns: &["erfc"],
         note: "the normal distribution function in the logit gate's expected error of a probability",
+    },
+    Entry {
+        path: "rheon-core/src/gramfit/shard_merge/whole.rs",
+        case: Case::NoPlatformCounterpart,
+        fns: &["scalbn"],
+        note: "Rust f64 has no scalbn method",
     },
     Entry {
         path: "rheon-core/src/hat/classifier.rs",
@@ -515,6 +527,12 @@ const AUDIT: &[Entry] = &[
         note: "Andrews/Ramsay weights drive the redescending IRLS refit's converged() stop at the rounding and feed the saved Gram",
     },
     Entry {
+        path: "rheon-core/src/robust/quantile_band.rs",
+        case: Case::DiscreteOutcome,
+        fns: &["exp"],
+        note: "the band's table, built once a level, and its threshold, which decides whether a row is a least-squares row",
+    },
+    Entry {
         path: "rheon-core/src/root.rs",
         case: Case::NoPlatformCounterpart,
         fns: &["scalbn"],
@@ -545,10 +563,16 @@ const AUDIT: &[Entry] = &[
         note: "continuous VW invariant step; move to f64::exp_m1 on macOS sgd_variants refresh",
     },
     Entry {
+        path: "rheon-core/src/sgt.rs",
+        case: Case::DiscreteOutcome,
+        fns: &["tanh"],
+        note: "a certain row's Hessian feeds a leaf's steps and discrete F-test splits",
+    },
+    Entry {
         path: "rheon-core/src/sgt/classifier.rs",
         case: Case::DiscreteOutcome,
-        fns: &["exp"],
-        note: "SGT classifier sigmoid/softmax probabilities feed gradients/Hessians into discrete F-test splits",
+        fns: &["exp", "log"],
+        note: "SGT classifier sigmoid/softmax probabilities and margins feed gradients/Hessians into discrete F-test splits",
     },
     Entry {
         path: "rheon-core/src/special.rs",
@@ -706,8 +730,10 @@ fn production_libm_calls(src: &str) -> BTreeSet<String> {
                 if depth <= 0 {
                     in_cfg_test = false;
                 }
-            } else if trimmed.contains("mod ") && trimmed.contains(';') {
+            } else if trimmed.contains(';') {
+                // A test-only statement or `mod x;`, without a block of its own.
                 cfg_pending = false;
+                continue;
             }
         } else if in_cfg_test {
             depth += opens - closes;
@@ -874,4 +900,27 @@ fn every_production_libm_call_is_audited_and_documented() {
         errors.len(),
         errors.join("\n  - ")
     );
+}
+
+/// A test-only statement without a block hides nothing after it, and a
+/// test-only block hides itself alone.
+#[test]
+fn a_test_only_line_hides_no_production_call_after_it() {
+    let calls = |src: &str| {
+        production_libm_calls(src)
+            .into_iter()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let after = "fn f(x: f64) -> f64 {\n    libm::exp(x)\n}\n";
+    for line in [
+        "COUNT.with(|c| c.set(c.get() + 1));",
+        "mod tests;",
+        "use a::b;",
+    ] {
+        assert_eq!(calls(&format!("#[cfg(test)]\n{line}\n{after}")), "exp");
+        assert_eq!(calls(&format!("#[cfg(test)] {line}\n{after}")), "exp");
+    }
+    let block = "#[cfg(test)]\nmod tests {\n    fn g() { libm::sin(1.0); }\n}\n";
+    assert_eq!(calls(&format!("{block}{after}")), "exp");
 }

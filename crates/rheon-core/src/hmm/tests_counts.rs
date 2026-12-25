@@ -151,30 +151,29 @@ fn the_counts_are_the_forward_recursions() {
     }
 }
 
-/// A row whose joint, about the largest density of all, is a normal double
-/// keeps the bits of that reading, the likeliest state reachable or not.
+/// Where the likeliest state is one the chain can be in, a row keeps the bits
+/// of the reading about the largest density of all, as every release had it.
 #[test]
-fn a_joint_in_the_doubles_keeps_its_bits() {
+fn a_row_likeliest_within_reach_keeps_its_bits() {
     for third in [2.0, 20.0, 38.4] {
-        for prior in [closed(), vec![1.0 / 3.0; 9]] {
-            let mut m = Hmm::new(cfg([0.0, 1.0, third], prior, "t", 7.0)).unwrap();
-            for x in [0.3, third, 1.0] {
-                let lam = m.cfg.decay.factor(1.0);
-                let aged: Vec<f64> = m.a.iter().map(|v| v * lam).collect();
-                let mut read = m.clone();
-                read.a.clone_from(&aged);
-                let pi = read.transition();
-                let logf = m.log_densities(&[x]).unwrap();
-                let top = logf.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-                let joint: Vec<f64> = (0..9)
-                    .map(|c| m.p[c / 3] * pi[c] * (logf[c % 3] - top).exp())
-                    .collect();
-                let z = joint.iter().fold(0.0, |z, v| z + v);
-                assert!(z >= f64::MIN_POSITIVE, "{third} {x}: {z:e}");
-                m.step(&[x], &[], 1.0, 0.7);
-                for ((a, j), got) in aged.iter().zip(&joint).zip(&m.a) {
-                    assert_eq!(got.to_bits(), (a + 0.7 * j / z).to_bits(), "{third} {x}");
-                }
+        let prior = vec![1.0 / 3.0; 9];
+        let mut m = Hmm::new(cfg([0.0, 1.0, third], prior, "t", 7.0)).unwrap();
+        for x in [0.3, third, 1.0] {
+            let lam = m.cfg.decay.factor(1.0);
+            let aged: Vec<f64> = m.a.iter().map(|v| v * lam).collect();
+            let mut read = m.clone();
+            read.a.clone_from(&aged);
+            let pi = read.transition();
+            let logf = m.log_densities(&[x]).unwrap();
+            let top = logf.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+            let joint: Vec<f64> = (0..9)
+                .map(|c| m.p[c / 3] * pi[c] * (logf[c % 3] - top).exp())
+                .collect();
+            let z = joint.iter().fold(0.0, |z, v| z + v);
+            assert!(z >= f64::MIN_POSITIVE, "{third} {x}: {z:e}");
+            m.step(&[x], &[], 1.0, 0.7);
+            for ((a, j), got) in aged.iter().zip(&joint).zip(&m.a) {
+                assert_eq!(got.to_bits(), (a + 0.7 * j / z).to_bits(), "{third} {x}");
             }
         }
     }

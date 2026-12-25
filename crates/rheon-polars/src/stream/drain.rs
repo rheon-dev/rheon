@@ -261,7 +261,6 @@ impl Stream {
         // `process_chunk`, with zero output rows (`ChunkOut::empty()`).
         let drift_resets = spec.drift_action.as_deref() == Some("reset");
         let coupled = !self.persisted.drift.is_empty() && drift_resets;
-        let sibling_refit = self.refit_returned && self.models.len() > 1 && self.refit_pending();
         let shared = Arc::clone(&self.shared);
         let min_weight = shared.min_weight.as_slice();
         let mut out = ChunkOut::new(spec, self.n_models(), self.n_slots(), 0);
@@ -340,9 +339,6 @@ impl Stream {
             // replayed row because `ewridge` clears step priors after each
             // step.
             for pi in 0..plans.len() {
-                if sibling_refit {
-                    sync_sibling_refits(insts);
-                }
                 let mut seen = false;
                 let single_reset = !coupled && drift_resets && insts.len() == 1;
                 for inst in insts.iter_mut() {
@@ -374,14 +370,8 @@ impl Stream {
                     fired.push(pi);
                 }
             }
-            if sibling_refit {
-                clear_sibling_refits(insts);
-            }
-        } else if (coupled || sibling_refit) && insts.len() > 1 {
+        } else if coupled && insts.len() > 1 {
             for pi in 0..plans.len() {
-                if sibling_refit {
-                    sync_sibling_refits(insts);
-                }
                 let mut seen = false;
                 for inst in insts.iter_mut() {
                     seen |= run_instance(
@@ -399,13 +389,10 @@ impl Stream {
                         None,
                     );
                 }
-                if coupled && seen {
+                if seen {
                     insts.iter_mut().for_each(Instance::reset);
                     fired.push(pi);
                 }
-            }
-            if sibling_refit {
-                clear_sibling_refits(insts);
             }
         } else if insts.len() > 1 {
             use rayon::prelude::*;
@@ -585,31 +572,5 @@ impl Stream {
     }
 }
 
-/// Update each learning instance's `sibling_refit_pending` latch before
-/// stepping a row on a grouped returning spec with multiple `half_lives`
-/// (PLAN 874): count pending instances before any instance steps the row so
-/// sibling visibility is independent of `half_lives` order and chunking.
-pub(super) fn sync_sibling_refits(insts: &mut [Instance<'_>]) {
-    let mut pending = 0usize;
-    for inst in insts.iter() {
-        if inst.model.get().refit_status().iter().any(|s| !s.done) {
-            pending += 1;
-        }
-    }
-    for inst in insts.iter_mut() {
-        let mine = usize::from(inst.model.get().refit_status().iter().any(|s| !s.done));
-        if let Some(m) = inst.model.learning() {
-            m.set_sibling_refit_pending(pending > mine);
-        }
-    }
-}
-
-/// Clear `sibling_refit_pending` on every learning instance once a lockstep
-/// loop finishes so no transient latch lingers outside a run.
-pub(super) fn clear_sibling_refits(insts: &mut [Instance<'_>]) {
-    for inst in insts.iter_mut() {
-        if let Some(m) = inst.model.learning() {
-            m.set_sibling_refit_pending(false);
-        }
-    }
-}
+#[cfg(test)]
+mod drift_tests;

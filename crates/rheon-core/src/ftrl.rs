@@ -608,7 +608,7 @@ impl Ftrl {
             0.0
         } else {
             // Never zero here: `|zz| > l1 >= 0`, or `zz` is NaN, so `< 0` and
-            // `<= 0` agree (scripts/mutants_equivalent.toml).
+            // `<= 0` agree (scripts/mutants_equivalent/).
             let sgn = if zz < 0.0 { -1.0 } else { 1.0 };
             let rate = (pen.beta + n.sqrt()) / self.cfg.alpha + l2;
             // No evidence and no prior -- `beta = l2 = 0` and a gradient
@@ -921,6 +921,32 @@ impl Ftrl {
     }
 }
 
+/// The kernels [`count_lanes`] counts.
+#[cfg(test)]
+const LANE_KERNELS: usize = 5;
+
+#[cfg(test)]
+thread_local! {
+    /// The calls this thread made of each kernel across vector lanes: the
+    /// teach kernels (Fisher, capped, plain), the maximum's and the weights'.
+    /// Their scalar twins give the same bits, so only the count shows which
+    /// ran.
+    static LANE_CALLS: std::cell::Cell<[usize; LANE_KERNELS]> =
+        const { std::cell::Cell::new([0; LANE_KERNELS]) };
+}
+
+/// Count a call of kernel `i` where `S` has lanes.
+#[cfg(test)]
+fn count_lanes<S: pulp::Simd>(i: usize) {
+    if !S::IS_SCALAR {
+        LANE_CALLS.with(|c| {
+            let mut calls = c.get();
+            calls[i] += 1;
+            c.set(calls);
+        });
+    }
+}
+
 /// Fused owed-decay + Fisher-information FTRL-Proximal coordinate update kernel
 /// for decayed logistic slopes, executing every IEEE-754 operation unfused in
 /// exact scalar order.
@@ -962,6 +988,8 @@ impl pulp::WithSimd for FtrlTeachFisherLanes<'_> {
             zz,
             prox,
         } = self;
+        #[cfg(test)]
+        count_lanes::<S>(0);
         let (zv, zt) = S::as_simd_f64s(zbuf);
         let (cv, ct) = S::as_simd_f64s(coef);
         let (nv, nt) = S::as_mut_simd_f64s(n);
@@ -1101,6 +1129,8 @@ impl pulp::WithSimd for FtrlTeachCappedLanes<'_> {
             zz,
             prox,
         } = self;
+        #[cfg(test)]
+        count_lanes::<S>(1);
         let (zv, zt) = S::as_simd_f64s(zbuf);
         let (cv, ct) = S::as_simd_f64s(coef);
         let (nv, nt) = S::as_mut_simd_f64s(n);
@@ -1224,6 +1254,8 @@ impl pulp::WithSimd for FtrlTeachLanes<'_> {
             zz,
             prox,
         } = self;
+        #[cfg(test)]
+        count_lanes::<S>(2);
         let (zv, zt) = S::as_simd_f64s(zbuf);
         let (cv, ct) = S::as_simd_f64s(coef);
         let (nv, nt) = S::as_mut_simd_f64s(n);
@@ -1302,6 +1334,8 @@ fn ftrl_max_abs_n(zbuf: &[f64], n: &[f64]) -> (f64, f64) {
             type Output = (f64, f64);
             #[inline(always)]
             fn with_simd<S: pulp::Simd>(self, simd: S) -> Self::Output {
+                #[cfg(test)]
+                count_lanes::<S>(3);
                 let (zv, zt) = S::as_simd_f64s(self.z);
                 let (nv, nt) = S::as_simd_f64s(self.n);
                 let mut vz = simd.splat_f64s(0.0);
@@ -1354,6 +1388,8 @@ impl pulp::WithSimd for FtrlWeightsForgetsLanes<'_> {
             prox,
             coef,
         } = self;
+        #[cfg(test)]
+        count_lanes::<S>(4);
         let (zzv, zzt) = S::as_simd_f64s(zz);
         let (pv, pt) = S::as_simd_f64s(prox);
         let (cv, ct) = S::as_mut_simd_f64s(coef);
@@ -1781,8 +1817,11 @@ impl OnlineModel for Ftrl {
                 // and zeroed its coordinate for good (review 2026-11-23,
                 // STATE-3).
                 let non_negative = |v: f64| v.is_finite() && v >= 0.0;
+                // The proximal weight is a sum of steps over `alpha`, which
+                // is infinite under an `alpha` near 0: its coordinate is
+                // then held at 0. A NaN is neither.
                 if !m.n.iter().flatten().all(|&v| non_negative(v))
-                    || !m.prox.iter().flatten().all(|&v| non_negative(v))
+                    || !m.prox.iter().flatten().all(|&v| v >= 0.0)
                     || !non_negative(m.w_sum)
                     || !m.w_target.iter().all(|&v| non_negative(v))
                 {
@@ -1863,6 +1902,28 @@ mod tests {
         }
     }
 
+    /// An `alpha` near 0 made the proximal weight infinite in the releases
+    /// to 2.2.0, and the state they saved was refused as damaged: it loads
+    /// and goes on, each row whose step is infinite unlearned.
+    #[test]
+    fn an_infinite_proximal_weight_restores() {
+        use crate::OnlineModel;
+        let mut m = Ftrl::new(FtrlCfg {
+            alpha: 1e-320,
+            ..cfg(2, 1)
+        })
+        .unwrap();
+        m.step(&[1.0, -1.0], &[Some(1.0)], 1.0, 1.0);
+        m.prox[0].fill(f64::INFINITY);
+        let mut back = Ftrl::restore(&m.state()).unwrap();
+        for y in [0.0, 1.0] {
+            let want = m.step(&[0.5, 2.0], &[Some(y)], 1.0, 1.0);
+            let got = back.step(&[0.5, 2.0], &[Some(y)], 1.0, 1.0);
+            assert_eq!(format!("{got:?}"), format!("{want:?}"));
+        }
+        assert_eq!(format!("{:?}", back.state()), format!("{:?}", m.state()));
+    }
+
     /// Review 2026-11-23, STATE-3: a squared gradients' sum below 0 loaded,
     /// and `sqrt` read it as NaN; so did a weight below 0.
     #[test]
@@ -1871,9 +1932,11 @@ mod tests {
         let mut m = Ftrl::new(cfg(2, 1)).unwrap();
         m.step(&[1.0, -1.0], &[Some(1.0)], 1.0, 1.0);
         assert!(Ftrl::restore(&m.state()).is_ok());
-        let edits: [fn(&mut Ftrl); 4] = [
+        let edits: [fn(&mut Ftrl); 6] = [
             |f| f.n[0][1] = -4.0,
+            |f| f.n[0][1] = f64::INFINITY,
             |f| f.prox[0][1] = -1.0,
+            |f| f.prox[0][1] = f64::NAN,
             |f| f.w_sum = -1.0,
             |f| f.w_target[0] = f64::NAN,
         ];
@@ -3078,3 +3141,15 @@ mod standardize_tests;
 #[cfg(test)]
 #[path = "ftrl/survivor_tests.rs"]
 mod survivor_tests;
+
+#[cfg(test)]
+#[path = "ftrl/late_row_tests.rs"]
+mod late_row_tests;
+
+#[cfg(test)]
+#[path = "ftrl/edge_tests.rs"]
+mod edge_tests;
+
+#[cfg(test)]
+#[path = "ftrl/reference_tests.rs"]
+mod reference_tests;

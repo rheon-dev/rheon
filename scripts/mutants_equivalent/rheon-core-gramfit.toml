@@ -1,0 +1,575 @@
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/ridge.rs"
+function = "ridge_fits"
+mutation = "replace > with >="
+line_has = ".filter(|&col| fits[col].sigma2.is_finite() && fits[col].n > 0.0)"
+why = """the second operand only (`sigma2` is not compared): `sigma2` is \
+finite only where `dof = nkish − p > 0` with `p >= 0` parameters, so \
+wherever the first operand holds `nkish > 0` does too, and `nkish = 0` \
+comes with a NaN `sigma2` that makes the line false either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/ridge.rs"
+function = "ridge_fits"
+mutation = "replace < with <="
+line_has = "let d = if diag[r] < 0.0 { 0.0 } else { diag[r] };"
+why = """`diag[p]` is `inverse_diagonal`'s squared length of a column of \
+`L⁻¹`, a sum of squares, so never below 0 (numpy's `inv` can round one \
+below; a Cholesky inverse cannot), and NaN where `C` is not positive \
+definite, which `<` and `<=` both let through; at exactly 0 both \
+branches give 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/ridge.rs"
+function = "ridge_fits"
+mutation = "replace < with =="
+line_has = "let d = if diag[r] < 0.0 { 0.0 } else { diag[r] };"
+why = """as `replace < with <=` here: no entry is below 0, NaN fails `==` \
+as it fails `<`, and at 0 both branches give 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/lars.rs"
+function = "lars_lasso_rows"
+mutation = "replace > with >="
+line_has = "if den > 0.0 && !knot.contains(&(j, s)) {"
+why = """at `1 − s a_j = 0` the step is `+inf`, never the smallest, or `0/0` \
+where the column's correlation is `λ` already; then `s a_j = 1` exactly, \
+so its other sign's step is `(λ + λ)/(1 + 1) = λ` exactly, which ends the \
+path rather than make an event, and the column has no step to take either \
+way (task 236)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/lars.rs"
+function = "lars_lasso_rows"
+mutation = "replace < with <="
+line_has = "if best.is_none_or(|(least, _)| g < least) {"
+why = """the two signs' steps are one double only near `λ`: both steps `g` \
+satisfy `g (1 − a_j) = λ − c_j` and `g (1 + a_j) = λ + c_j`, which add to \
+`2g = 2λ`, so with each rounded once `g` is within `3 ε λ` of `λ`, past \
+`λ − TIE λ_max`, where the path ends whichever sign is kept. Both clamped \
+to 0 would need `λ − c_j ≤ 0` and `λ + c_j ≤ 0`, so `λ ≤ 0`, which the \
+loop never holds (task 236)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/lars.rs"
+function = "Active::anchor"
+mutation = "replace * with /"
+line_has = ".map(|p| d[self.cols[p]] - lambda * self.signs[p])"
+why = """a sign is 1.0 or -1.0, and `λ / ±1` is `λ · ±1` to the bit \
+(task 236)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/cd.rs"
+function = "young"
+mutation = "replace < with <="
+line_has = "Some(n) if prior_scale < 1.0 =>"
+why = """at `prior_scale = 1` the mutant's limit is `n * 2 / 0`, ±inf (NaN for \
+`n = 0`); `warming_up` reads a non-finite size as not warming, so `young` \
+returns true, as the guard's other arm does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/lars.rs"
+function = "lars_lasso_weighted"
+mutation = "replace > with >="
+line_has = "if let Some(j) = (0..k).find(|&j| live[j] && !(weights[j].is_normal() && weights[j] > 0.0)) {"
+columns = [89]
+why = """`is_normal()` is false at 0, so `weights[j] > 0.0` and `>= 0.0` agree \
+beside it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/colstats.rs"
+function = "lower_tile"
+mutation = "delete -"
+line_has = "let mut acc = [[-0.0; W]; R];"
+why = """the start's sign reaches only the sign of a zero sum, and each sum is \
+squared before it is added"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/merge.rs"
+function = "merge"
+mutation = "replace > with >="
+line_has = "let live = ttotal > 0.0;"
+why = """both parts weigh more than 0 here (the two `weighs` tests above \
+skip the rest), so `ttotal` is never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/cd.rs"
+function = "young"
+mutation = "replace match guard prior_scale < 1.0 with true"
+line_has = "Some(n) if prior_scale < 1.0 => {"
+why = """`prior_scale` is at most 1, and at 1 the arm gives a limit of \
+`n·2/0 = ∞` (or `0/0` at `n = 1`), which `warming_up` reads as not warming \
+up, so `young` is true as under the other arm"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/cd.rs"
+function = "young"
+mutation = "replace < with <="
+line_has = "Some(n) if prior_scale < 1.0 => {"
+why = """as above: at `prior_scale = 1` both arms give true"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/lars.rs"
+function = "lars_lasso_weighted"
+mutation = "replace > with >="
+line_has = "let centre = if hi > 0.0 {"
+why = """live weights are normal and above 0, so `hi` is 0 only with no live \
+column, where `lo` is infinite and the mutant's `log2` sum is NaN, which \
+casts to the centre 0 the guard gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/merge.rs"
+function = "kish_scales"
+mutation = "replace && with ||"
+line_has = "if top.is_finite() && top >= f64::MIN_POSITIVE {"
+why = """`top` differs only below the least normal double (the mutant scales \
+by 0) or infinite (by inf); in both, every `Q` is 0, infinite or NaN and the \
+size `(w/s)²/Q` is NaN, as with the scale 1"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/merge.rs"
+function = "kish"
+mutation = "replace > with >="
+line_has = "if qt > 0.0 {"
+why = """`Q = 0` means no part has weight for the target (`w = 0`) or every \
+weight is subnormal (`w²` is 0 at the scale 1), so the mutant's `(w/s)²/0` is \
+`0/0`, the NaN the guard gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "two_prod"
+mutation = "replace > with >="
+line_has = "let (sa, sb, unscale) = if a.abs() > THRESH || b.abs() > THRESH {"
+why = """at exactly 1e150 both paths are exact: scaling by `2^-53` and back is \
+exact there, so the split and its error are the same numbers"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "two_prod"
+mutation = "replace > with >="
+line_has = "let (a2, s1) = if a.abs() > THRESH {"
+why = """as above"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "two_prod"
+mutation = "replace > with >="
+line_has = "let (b2, s2) = if b.abs() > THRESH {"
+why = """as above"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "exp_add_prod"
+mutation = "replace || with &&"
+line_has = "if a == 0.0 || b == 0.0 {"
+why = """with one of them 0 (both finite), `two_prod` gives `(0, 0)` and adding 0 \
+to an expansion changes nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "exp_add_pair_prod"
+mutation = "replace && with ||"
+line_has = "if a.1 != 0.0 && b.1 != 0.0 {"
+why = """with one low part 0 the product is 0, which `exp_add_prod` returns on"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "exact_weighted_mean"
+mutation = "replace > with >="
+line_has = "for &(w, m, m_lo) in shards {\n        if w > 0.0 {"
+why = """a weight of 0 adds nothing to the sum: `exp_add_prod` returns on a factor \
+of 0, whatever the mean"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "SuperAcc::add_prod"
+mutation = "replace || with &&"
+line_has = "if a == 0.0 || b == 0.0 {"
+why = """with one of them 0 (finite), `two_prod` gives `(0, 0)`, which `add_f64` \
+returns on; an infinite other side gives NaN, which it returns on too"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "exact_comoment_pairs"
+mutation = "replace > with >="
+line_has = "        if w > 0.0 {"
+why = """a weight of 0 adds nothing: `exp_add_prod` returns on a factor of 0, \
+whatever the co-moment or the deviations"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "SuperAcc::add_f64"
+mutation = "replace | with ^"
+line_has = "((1u64 << 52) | frac, exp_bits - 1)"
+why = """`frac` holds the low 52 bits alone, so the implicit bit above them is \
+set by either"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "SuperAcc::to_f64"
+mutation = "replace | with ^"
+line_has = "return f64::from_bits((u64::from(neg) << 63) | mag[0]);"
+why = """with the leading bit at 51 or below, `mag[0]` leaves bit 63 clear, so \
+either sets the sign"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "SuperAcc::to_f64"
+mutation = "replace | with ^"
+line_has = "| if s > 0 && w + 1 < SUPER_ACC_WORDS {"
+why = """`mag[w] >> s` fills bits below `64 - s` and `mag[w + 1] << (64 - s)` \
+those from it up: disjoint"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "SuperAcc::to_f64"
+mutation = "replace > with >="
+line_has = "let lower_in_rw = rs > 0 && (mag[rw] & ((1u64 << rs) - 1)) != 0;"
+why = """at `rs = 0` the mask `(1 << 0) - 1` is 0, so the second test is false \
+either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/qp.rs"
+function = "qp_solve"
+mutation = "replace + with -"
+line_has = "design.a[p * n + p] + g.means[col] * g.means[col]"
+columns = [45, 50]
+why = """the line forms `raw_diag`, the raw second moments, which both readers \
+hand to `variance_is_usable`, whose second argument it ignores; an index that \
+stays in range changes only them"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/qp.rs"
+function = "qp_solve"
+mutation = "replace + with *"
+line_has = "design.a[p * n + p] + g.means[col] * g.means[col]"
+columns = [50]
+why = """as above: only `raw_diag`'s values change"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/qp.rs"
+function = "qp_solve"
+mutation = "replace * with +"
+line_has = "design.a[p * n + p] + g.means[col] * g.means[col]"
+columns = [65]
+why = """as above: only `raw_diag`'s values change"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/qp.rs"
+function = "qp_solve"
+mutation = "replace * with /"
+line_has = "design.a[p * n + p] + g.means[col] * g.means[col]"
+columns = [41, 65]
+why = """as above: only `raw_diag`'s values change"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/merge.rs"
+function = "spread_weight"
+mutation = "replace || with &&"
+line_has = "if plain.is_finite() && (plain > 0.0 || w == 0.0 || wb == 0.0) {"
+columns = [54]
+why = """the mutant parts only where `plain` is 0 and one weight alone is 0, \
+and there the shares' product is 0 as well"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "SuperAcc::to_f64"
+mutation = "replace >>= with <<="
+line_has = "sig >>= 1;"
+why = """the line runs where rounding carried `sig` to `2^53`; either shift leaves \
+its low 52 bits, the fraction, 0, and the exponent is raised apart"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "serde_val::<impl ser::SerializeTupleVariant for Unsupported>::serialize_field"
+mutation = "replace serde_val::<impl ser::SerializeTupleVariant for Unsupported>::serialize_field -> Result<(), BridgeErr> with Ok(())"
+line_has = "fn serialize_field<T: ?Sized + ser::Serialize>(&mut self, _: &T) -> Result<(), BridgeErr> {\n            unreachable!()"
+why = """`serialize_tuple_variant` answers `Err`, so an `Unsupported` is never \
+built and the body never runs"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "serde_val::<impl ser::SerializeStructVariant for Unsupported>::serialize_field"
+mutation = "replace serde_val::<impl ser::SerializeStructVariant for Unsupported>::serialize_field -> Result<(), BridgeErr> with Ok(())"
+line_has = "_: &'static str,\n            _: &T,\n        ) -> Result<(), BridgeErr> {\n            unreachable!()"
+why = """`serialize_struct_variant` answers `Err`, so an `Unsupported` is never \
+built and the body never runs"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_grams"
+mutation = "replace > with >="
+line_has = "let mut w_exp = Expansion::new();\n    for p in parts {\n        if p.weight_sum > 0.0 {"
+why = """the two part only at a weight of 0, and `Expansion::add` returns at once on 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_grams"
+mutation = "replace > with >="
+line_has = "let mut comoments = vec![0.0; k * k];\n    if total_w > 0.0 {"
+why = """the two part only where the weights sum to 0: then the means come back 0 \
+from `exact_weighted_mean` and the comoments 0 from `exact_comoment_pairs`, \
+the values the vectors start at"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "SuperAcc::to_f64"
+mutation = "replace | with ^"
+line_has = "f64::from_bits((u64::from(neg) << 63) | ((exp_bits as u64) << 52) | frac)"
+columns = [47, 75]
+why = """the sign, exponent and fraction fields share no bit, so or and xor give \
+the same word"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_ewridges"
+mutation = "replace > with >="
+line_has = "let (wt, mt) = p[t];\n                    if wt > 0.0 {"
+why = """the two part only at a weight of 0, where both `Expansion::add`s get 0 \
+and return at once (`mt`, a mean of positive weights, is never 0)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_ewridges"
+mutation = "replace && with ||"
+line_has = "if m.is_finite() && m > 0.0 { m } else { 1.0 }"
+why = """`m` is the total weight over the total row count: positive and finite, \
+or NaN where both are 0, which fails both tests alike"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_ewridges"
+mutation = "replace > with >="
+line_has = "if m.is_finite() && m > 0.0 { m } else { 1.0 }"
+why = """`m` is 0 only where the total weight is 0, and then the count is 0 too \
+and `m` is NaN, which fails either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_grams"
+mutation = "replace > with >="
+line_has = "let wt = p.target_weights[t].max(0.0);\n                    if wt > 0.0 {"
+why = """the two part only at a weight of 0, where `exp_add_prod` returns at once"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_rls"
+mutation = "replace > with >="
+line_has = "let ws = s.target_weights().first().copied().unwrap_or(0.0);\n            if ws > 0.0 {"
+why = """the two part only at a weight of 0, where both `Expansion::add`s get 0 \
+and return at once (`mean`, a mean of positive weights, is never 0)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_rls"
+mutation = "replace && with ||"
+line_has = "if m.is_finite() && m > 0.0 { m } else { 1.0 }"
+why = """`m` is the total weight over the total row count: positive and finite, \
+or NaN where both are 0, which fails both tests alike"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_rls"
+mutation = "replace > with >="
+line_has = "if m.is_finite() && m > 0.0 { m } else { 1.0 }"
+why = """`m` is 0 only where the total weight is 0, and then the count is 0 too \
+and `m` is NaN, which fails either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_rls"
+mutation = "replace * with /"
+line_has = "a_full[j * k + i] = v;"
+why = """`j / k` is 0, so the mirrored write lands in row 0: the upper triangle, \
+which the Cholesky never reads (its own entry `(0, 0)` gets the same value)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_rls"
+mutation = "replace > with >="
+line_has = "ut[i] = if diag > 0.0 { sum / diag } else { 0.0 };"
+why = """the Cholesky succeeded, so every `diag` is the square root of a positive \
+pivot and above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_ddsketches"
+mutation = "replace > with >="
+line_has = "for (k, w) in pick(s).buckets() {\n                    if w > 0.0 {"
+why = """a zero weight adds nothing to its bucket's sum, and a bucket whose sum is 0 is dropped after"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_ddsketches"
+mutation = "replace < with <="
+line_has = "Some(f) if k < f => f,"
+why = """at `k == f` both arms give the same key"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_ddsketches"
+mutation = "replace > with >="
+line_has = "let w = exp.value();\n                if w > 0.0 {"
+why = """every entry has had a positive weight added, so its sum is above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_marginals"
+mutation = "replace > with >="
+line_has = "mmean_lo[c] = m_lo;\n            if w > 0.0 {"
+why = """in a cell of no weight every part weighs nothing, so the sum is 0, the value the cell starts at"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_marginals"
+mutation = "replace > with >="
+line_has = "let wc = hp.1[c];\n                    if wc > 0.0 {"
+why = """a part's empty cell has `m2 = 0`, and `exp_add_prod` returns at once on the weight 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_audit_moments"
+mutation = "replace > with >="
+line_has = "let mut to_scale = 1.0f64;\n    for &s in shards {\n        if s.n > 0 {"
+why = """a shard of no values has `n = 0` and the least scale, 1: it adds 0 and cannot raise `to_scale`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_audit_moments"
+mutation = "replace > with >="
+line_has = "let mut mean_in = Vec::with_capacity(shards.len());\n    for &s in shards {\n        if s.n > 0 {"
+why = """a shard of no values enters with weight 0 and zero sums: the mean skips it and each of its terms is 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_audit_comoments"
+mutation = "replace > with >="
+line_has = "let mut mb_in = Vec::with_capacity(shards.len());\n    for &s in shards {\n        if s.n > 0 {"
+why = """a shard of no rows adds 0 to the count and enters the means with weight 0, which they skip"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_audit_comoments"
+mutation = "replace > with >="
+line_has = "let mut eab = Expansion::new();\n    for &s in shards {\n        if s.n > 0 {"
+why = """a shard of no rows has zero co-moments, and `exp_add_prod` returns at once on its weight 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_isotonic"
+mutation = "replace > with >="
+line_has = "for ((&x, &w), &v) in xs.iter().zip(ws).zip(vs) {\n                if w > 0.0 {"
+why = """a zero weight adds nothing to its key's sums, and a key of no weight is dropped after"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_isotonic::<impl PartialEq for OrdF64>::eq"
+mutation = "replace merge_isotonic::<impl PartialEq for OrdF64>::eq -> bool with true"
+line_has = "self.0.total_cmp(&other.0) == std::cmp::Ordering::Equal"
+why = """`BTreeMap` orders its keys by `Ord::cmp` alone, so `eq` is never called"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_isotonic::<impl PartialEq for OrdF64>::eq"
+mutation = "replace merge_isotonic::<impl PartialEq for OrdF64>::eq -> bool with false"
+line_has = "self.0.total_cmp(&other.0) == std::cmp::Ordering::Equal"
+why = """`BTreeMap` orders its keys by `Ord::cmp` alone, so `eq` is never called"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_isotonic::<impl PartialEq for OrdF64>::eq"
+mutation = "replace == with !="
+line_has = "self.0.total_cmp(&other.0) == std::cmp::Ordering::Equal"
+why = """`BTreeMap` orders its keys by `Ord::cmp` alone, so `eq` is never called"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_isotonic::<impl PartialOrd for OrdF64>::partial_cmp"
+mutation = "replace merge_isotonic::<impl PartialOrd for OrdF64>::partial_cmp -> Option<std::cmp::Ordering> with None"
+line_has = "Some(self.cmp(other))"
+why = """`BTreeMap` orders its keys by `Ord::cmp` alone, so `partial_cmp` is never called"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "ExactGramAcc::update"
+mutation = "replace > with >="
+line_has = "if !(w > 0.0 && w.is_finite()) {"
+why = """the two part only at a weight of 0: every product of it is 0 or, at a \
+non-finite `x`, NaN, and `add_f64` adds neither"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_grams"
+mutation = "replace > with >="
+line_has = "let (tw, y_hi, y_lo) = exact_weighted_mean(&y_buf);\n        target_weights[t] = tw;\n        target_means[t] = y_hi;\n        if tw > 0.0 {"
+why = """the two part only at a target of no weight: its comoments and means come \
+back 0 and its Kish size stays NaN, the values the arrays start at"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_isotonic"
+mutation = "replace > with >="
+line_has = "let w = we.value();\n            if w > 0.0 {"
+why = """every key has had a positive weight added, so its sum is above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge/open.rs"
+function = "OpenEwCov::of_moments"
+mutation = "replace && with ||"
+line_has = "if x != 0.0 && y != 0.0 {"
+why = """the two part only where one of `x`, `y` is 0, and `add_prod3` of a 0 \
+adds nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge/open.rs"
+function = "OpenEwCov::to_ewcov"
+mutation = "replace * with /"
+line_has = "full[j * k + i] = packed[slot];"
+why = """`j / k` is 0, so the mirrored write lands in row 0, in the upper \
+triangle, which `EwCov` drops on reading (entry `(0, 0)` gets its own value)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge/open.rs"
+function = "OpenEwCov::to_ewcov"
+mutation = "replace > with >="
+line_has = "if self.block_rows > 0 {"
+why = """the two part only at a block of 0, where `set_block_rows(0)` on a state \
+just read, with nothing pending, changes nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge/open.rs"
+function = "OpenEwCov::precision_scale"
+mutation = "replace > with >="
+line_has = "Some(f) if w > 0.0 && (f / w).is_finite() && f / w > 0.0 => f / w,"
+columns = [26]
+why = """the two part only at `w = 0`, where `f / w` is infinite or NaN and the \
+finite test refuses it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/cd.rs"
+function = "warming_up"
+mutation = "replace > with >="
+line_has = "let edge = if dof > k {"
+why = """at `dof == k > 0` the edge is `(1 − sqrt(1))² = 0`, the other arm's value. At \
+`dof == k == 0` it would be NaN, but it is asked only of a `lasso` descent that ran \
+out of sweeps, and one over no column never does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge/whole.rs"
+function = "Whole::of_f64"
+mutation = "replace < with <="
+line_has = "Self::signed(x < 0.0, size)"
+why = """the two differ only where `x` is `0.0` or `-0.0`, whose significand \
+and exponent are 0: every digit of `size` is 0, `signed` pops them all, and \
+there is nothing to negate, so both give the empty number"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge/whole.rs"
+function = "Whole::leading"
+mutation = "replace + with -"
+line_has = ".fold(0.0, |m, &d| m * 4_294_967_296.0 + d as f64);"
+why = """from `m = 0`, `m·2^32 − d` digit by digit is the negation of the \
+original's fold to the bit (rounding to nearest is symmetric, and the \
+first digit folded is the top one, not 0), so `leading` returns `(−top, e)`; \
+its only caller, `near_quotient`, takes `a / b` of two of them, where the \
+signs cancel, and an empty number folds to 0 either way"""

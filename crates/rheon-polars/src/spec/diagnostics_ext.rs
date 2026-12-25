@@ -6,6 +6,39 @@
 use super::{ModelKind, Spec};
 
 impl Spec {
+    /// ARCH LM, White's or Spiegelhalter's test under a horizon on the
+    /// clock, which a new bank refuses and a loaded state is told of: the
+    /// field is null on every row ([`Spec::independence_withheld`]).
+    pub(crate) fn check_independence_on_clock(&self, no: &mut rheon_core::Refusals) {
+        let Some(h) = self
+            .clock_horizon()
+            .filter(|_| !self.model.predicts_no_target())
+        else {
+            return;
+        };
+        let name = &self.name;
+        for (on, key, field) in [
+            (self.emit_arch_lm, "emit_arch_lm", "arch_lm"),
+            (self.emit_white, "emit_white", "white"),
+            (
+                self.emit_spiegelhalter,
+                "emit_spiegelhalter",
+                "spiegelhalter",
+            ),
+        ] {
+            if on {
+                no.refuse(format!(
+                    "spec {name:?}: {key} reads its residuals as independent in the order \
+                     scored, but under a horizon of {h} on the clock a look-ahead target's \
+                     residuals share the shocks of the rows inside it, so the test would reject \
+                     a fit that is exact on most streams, and {field} is null on every row. \
+                     Leave out {key}, or give horizon_span=0 where the target does not look \
+                     ahead."
+                ));
+            }
+        }
+    }
+
     /// Validate diagnostic flags, lag orders, model compatibility, and state
     /// byte caps for this spec.
     pub(super) fn validate_diagnostics(
@@ -186,23 +219,9 @@ impl Spec {
         // `het_arch` on every one of 300, `het_white` on 40%, and
         // Spiegelhalter's `|z| > 1.96` on 26%). No long-run form of the
         // three is built, so each is refused under a horizon above 1 row.
-        if predicts && let Some(h) = self.clock_horizon() {
-            for (on, key) in [
-                (self.emit_arch_lm, "emit_arch_lm"),
-                (self.emit_white, "emit_white"),
-                (self.emit_spiegelhalter, "emit_spiegelhalter"),
-            ] {
-                if on {
-                    no.refuse(format!(
-                        "spec {name:?}: {key} reads its residuals as independent in the order \
-                         scored, but under a horizon of {h} on the clock a look-ahead \
-                         target's residuals share the shocks of the rows inside it, so the \
-                         test rejects a fit that is exact on most streams. Leave out {key}, \
-                         or give horizon_span=0 where the target does not look ahead."
-                    ));
-                }
-            }
-        }
+        // One of rows is refused here, and one on the clock by a new bank
+        // alone (`check_independence_on_clock`): 2.1.0 took that one beside
+        // `emit_calibration`, and its states load, the three withheld.
         self.check_horizon_span(no);
         self.check_hac_kernel(no);
         if predicts && self.horizon() > 1 {

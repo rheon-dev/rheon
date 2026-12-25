@@ -1,0 +1,269 @@
+[[equivalent]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "TwinFit::gram"
+mutation = "replace * with +"
+line_has = "g[a + 1] = w * dev[a];"
+why = """the Gram's first row, above the diagonal: `inverse` hands the Gram \
+to `solve_spd`, whose factorization reads the lower triangle alone \
+(`solve.rs`, `factorize`), where the line below writes the same value"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "TwinFit::gram"
+mutation = "replace * with /"
+line_has = "g[a + 1] = w * dev[a];"
+why = "as `replace * with +` here: the upper triangle is never read"
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "Breaks::scale_lead"
+mutation = "replace > with >="
+line_has = "if !(elapsed > 0.0 && elapsed.is_finite() && self.s1 > 0.0) {"
+columns = [22]
+why = """let through at `elapsed = 0` (or -0), with `S1 > 0`, the body takes \
+`q = 1` and `m = -expm1(-0) = ±0`, and `(m·v1)/S1 − m` is `±0·v1/S1 ∓ 0 = \
++0` (`v1` a finite sum of weights, the product formed before the division), \
+which the clamp to `[0, 1]` returns as the guard's 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "cusum_null_at"
+mutation = "replace < with <="
+line_has = "let head = if l < 1.0 {"
+why = """at `l = 1` the branch computes `window_j(u, v, 1, 1, 0) − j_full`, \
+and `j_full` is the same call with the same arguments, so the head is \
+exactly the other branch's 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "window_j"
+mutation = "replace > with >="
+line_has = "let h = if sigma > 0.0 {"
+why = """`sigma` is ±1 at every call (`cusum_null_at` passes the literals \
+`1.0` and `-1.0`), never 0, where alone `>` and `>=` part"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks/pit.rs"
+function = "t_as_normal"
+mutation = "replace < with <="
+line_has = "return if x < 0.0 { -z } else { z };"
+why = "`x == 0.0` returns at the top of the function, so `x < 0.0` and `x <= 0.0` agree wherever the line runs"
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "Breaks::cusum_sq"
+mutation = "replace || with &&"
+line_has = "if self.s1 <= 0.0 || self.s2 <= 0.0 || self.z2 <= 0.0 || r <= 0.0 || self.w4 <= 0.0 {"
+columns = [27]
+why = """`s1 <= 0` or `s2 <= 0` alone still reads None further down: at `s1 = 0` \
+`K'` is 0 and neither form is read (a negative `s1` is a ratio below 0, NaN), \
+and at `s2 = 0` `K'` is infinite or NaN and the linear form divides by \
+`sqrt(denom · 0)`, which is not finite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "Breaks::cusum_sq"
+mutation = "replace > with >="
+line_has = "if !(denom > 0.0 && denom.is_finite()) {"
+why = """`denom` is 0 only by underflow, `r`, `f` and the excess being above 0; \
+`K'` is then infinite or NaN, and the linear form divides by `sqrt(0 · S2)`, \
+which is not finite: None either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "Breaks::cusum_sq"
+mutation = "replace > with >="
+line_has = "let z = if k_eff.is_finite() && k_eff > 0.0 {"
+why = """at `K' = 0` the chi-square form is asked for 0 degrees of freedom, \
+which is NaN, and None is returned as by the last arm"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "Breaks::fourth_excess"
+mutation = "replace > with >="
+line_has = "if !(self.w4 > 0.0 && self.s2 > 0.0) {"
+columns = [22]
+why = """at `w4 = 0` both moments are a sum over 0, infinite or NaN, so the \
+kurtosis is NaN or its second moment is not above 0, and `shrunk_excess` \
+reads 2, the guard's value"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks/pit.rs"
+function = "chi2_ratio_as_normal"
+mutation = "replace > with >="
+line_has = "} else if s > 0.0 {"
+why = """`s == 0` has returned on the arm above, so `> 0` and `>= 0` agree on \
+every `s` that reaches this one (a NaN `s` returned earlier)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks/pit.rs"
+function = "t_as_normal"
+mutation = "replace < with <="
+line_has = "if x < 0.0 { -z } else { z }"
+why = """`x == 0` returned `x` above, so `< 0` and `<= 0` agree on every `x` that\
+ reaches either line holding this"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks/pit.rs"
+function = "chi2_ratio_as_normal"
+mutation = "replace * with +"
+line_has = "libm::sqrt(a) * eta.abs()"
+why = """the arm is never run: `y = a phi` with `|eta| <= 0.3` is at most `0.045 a`,\
+ so `w = sqrt(2 y)` is finite for every finite `df`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks/pit.rs"
+function = "chi2_ratio_as_normal"
+mutation = "replace * with /"
+line_has = "libm::sqrt(a) * eta.abs()"
+why = """the arm is never run: `y = a phi` with `|eta| <= 0.3` is at most `0.045 a`,\
+ so `w = sqrt(2 y)` is finite for every finite `df`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks/pit.rs"
+function = "chi2_ratio_as_normal"
+mutation = "replace < with <="
+line_has = "return if ratio < 1.0 {"
+why = """at `ratio == 1`, `phi` is 0, so `a phi > 700` is false and the line is not\
+ reached"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks/pit.rs"
+function = "chi2_ratio_as_normal"
+mutation = "replace - with +"
+line_has = "let phi = (ratio - 1.0) - libm::log(ratio);"
+why = """this `y` is infinite only for `a < 200` and a `ratio` past `8.9e305`, where\
+ `ratio + 1`, `ratio - 1`, `ratio / 1` and the sum with `ln(ratio)` (about 704)\
+ all round to `ratio`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks/pit.rs"
+function = "chi2_ratio_as_normal"
+mutation = "replace - with /"
+line_has = "let phi = (ratio - 1.0) - libm::log(ratio);"
+columns = [26]
+why = """this `y` is infinite only for `a < 200` and a `ratio` past `8.9e305`, where\
+ `ratio + 1`, `ratio - 1`, `ratio / 1` and the sum with `ln(ratio)` (about 704)\
+ all round to `ratio`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks/pit.rs"
+function = "shrunk_excess"
+mutation = "replace > with >="
+line_has = "if !(m2 > 0.0 && b2.is_finite()) {"
+why = """at `m2 == 0` the kurtosis `m4 / 0` is infinite or NaN, so the guard returns 2\
+ either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks/read.rs"
+function = "t_as_normal_kept"
+mutation = "replace < with <="
+line_has = "if x < 0.0 { -z } else { z }"
+why = """`x == 0.0` returns at the top of the function, so `x < 0.0` and `x <= 0.0` \
+agree wherever the line runs"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks/read.rs"
+function = "chi2_ln_p"
+mutation = "replace > with =="
+line_has = "if n > 1e4 {"
+why = "a series needing 10^4 terms has `e^{-h}` 0 or subnormal (`None` anyway); with `h <= 708` it converges first"
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks/read.rs"
+function = "chi2_ln_p"
+mutation = "replace > with >="
+line_has = "if n > 1e4 {"
+why = """as above: at `n = 10⁴` the two part only for an `h` that returns `None` \
+either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks/read.rs"
+function = "chi2_ln_p"
+mutation = "replace > with >="
+line_has = "(ha.is_normal() && eh.is_normal() && p.is_normal() && h > 0.0)"
+why = "`h = 0` only for `x` of 0, where `h^a` is not normal and the line is false first"
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks/read.rs"
+function = "chi2_isf_newton"
+mutation = "replace && with ||"
+line_has = "if !(x > 0.0 && x.is_finite()) {"
+why = """`x` is `clamp(w / 2, 2 w)` and never leaves `(0, ∞)` for a `w > 0`: at the largest `w` \
+that arrives (1.7e308 at `ν = 0.01` has a normal tail) `w ((a − 1) − w / 2)` \
+overflows to `−∞` and the clamp gives `w / 2`, and at the least, `x ≥ w > 0`. A NaN \
+is refused by both forms"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks/read.rs"
+function = "chi2_isf_newton"
+mutation = "replace > with >="
+line_has = "if !(x > 0.0 && x.is_finite()) {"
+why = """as above: `x` is never 0, since a `w` whose half underflows has a tail of 1 \
+and is sent to the general route before"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "Breaks::cusum_sq"
+mutation = "replace > with >="
+line_has = "if !(excess > 0.0 && excess.is_finite()) {"
+why = "an `excess` the mutant passes makes `denom = r f excess` 0, infinite, NaN or negative: refused below with the same `None`"
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "Breaks::cusum_sq"
+mutation = "replace && with ||"
+line_has = "if !(excess > 0.0 && excess.is_finite()) {"
+why = "an `excess` the mutant passes makes `denom = r f excess` 0, infinite, NaN or negative: refused below with the same `None`"
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "Breaks::cusum_sq"
+mutation = "replace && with ||"
+line_has = "if !(denom > 0.0 && denom.is_finite()) {"
+why = "a `denom` let through gives `K'` or `z` infinite, NaN or negative, which ends in `None` all the same"
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "part_rows"
+mutation = "replace != with =="
+line_has = "if j & 4 != 0 && j + 4 <= end {"
+why = "only chooses whether a block of four starts: the loops below cover `[j, end)` either way, the same products and sums in the same order"
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "part_rows"
+mutation = "replace & with |"
+line_has = "if j & 4 != 0 && j + 4 <= end {"
+why = "only chooses whether a block of four starts: the loops below cover `[j, end)` either way, the same products and sums in the same order"
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "part_rows"
+mutation = "replace & with ^"
+line_has = "if j & 4 != 0 && j + 4 <= end {"
+why = "only chooses whether a block of four starts: the loops below cover `[j, end)` either way, the same products and sums in the same order"
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "part_rows"
+mutation = "replace + with *"
+line_has = "if j & 4 != 0 && j + 4 <= end {"
+why = "where read, `j >= 4`: it only skips the leading block of four, which the loops below cover in the same order"
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks/pit.rs"
+function = "chi2_ratio_as_normal"
+mutation = "replace < with <="
+line_has = "libm::sqrt(a);\n            return if s < 0.0 {"
+why = """this is read where `y = a phi >= 685`, and `s = 0` gives `phi = 0` and so \
+`y = 0`: `s` is never 0 here"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/breaks/factor.rs"
+function = "centred"
+mutation = "replace > with >="
+columns = [14]
+line_has = "if !(phi > 0.0 && ge > RESIDUAL * gg && nu > 0.0) {"
+why = """`phi = 0` makes `nu = phi n^2 / (2 q)` 0, or NaN where `q` is 0 too, and \
+`nu > 0.0` refuses either"""

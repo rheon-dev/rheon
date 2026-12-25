@@ -1,12 +1,13 @@
 //! The start of [`super::DynamicFactor`] at estimated parameters: its first
-//! learned rows buffered and fitted by batch EM, the fit accepted only once
-//! it has converged and its likelihood-ratio test against the null of
-//! independent series passes.
+//! learned rows buffered and fitted by batch EM, a fit that converged put on
+//! trial over the rows after it, and the start accepted once its predictions
+//! of those rows have beaten each series' own mean and variance
+//! ([`super::trial`]).
 //!
 //! Its logarithms are the pure-Rust `libm` crate's, as the filter's
-//! density's are (`filter.rs`): EM's stopping rule and the test's level are
-//! comparisons at the rounding that decide a discrete outcome, whether a
-//! start is accepted.
+//! density's are (`filter.rs`): EM's stopping rule is a comparison at the
+//! rounding that decides a discrete outcome, how many iterations a fit
+//! takes.
 //!
 //! **Why a start.** Online EM from a start with no factors in it does not
 //! find them: zero loadings are a fixed point of EM, a start of small ones
@@ -25,48 +26,76 @@
 //! rescaled to identity innovations, as statsmodels' `DynamicFactor` starts
 //! its likelihood; then EM, each E-step the Kalman filter and the
 //! Rauch-Tung-Striebel smoother over the buffer, each M-step
-//! [`super::em::Stats::mstep`] on the smoothed moments, until the weighted
-//! log-likelihood changes by less than `10⁻⁶` of itself
-//! (`DynamicFactorMQ.fit`'s tolerance and rule), within
-//! [`MAX_EM_ITERATIONS`] (its `maxiter`).
+//! [`super::em`]'s on the smoothed moments, until the weighted
+//! log-likelihood of the standardized series changes by less than `10⁻⁶` of
+//! itself (`DynamicFactorMQ.fit`'s tolerance and rule, on the series it
+//! standardizes too), within [`MAX_EM_ITERATIONS`] (its `maxiter`). In the
+//! series' own units the likelihood carries `−Σ ω_t ln sd_i`, and the
+//! iteration EM stops at would move with them.
 //!
-//! **The test.** The fit is accepted when `2 (ℓ − ℓ₀) Σω/Σω²`, `ℓ₀` the
-//! independent normals' at each series' weighted mean and variance (weights
-//! at Kish's count, so their scale changes nothing), reaches `χ²` with `n r −
-//! r (r − 1)/2 + r² p` degrees of freedom (the loadings up to a rotation, and
-//! the VAR) at the try's share of the level 0.001 spent over every try,
-//! `0.001 / (j (j + 1))` at the `j`-th, as `garch`'s start spends it.
+//! **The trial.** A fit that passes the conditions below runs on the rows
+//! after it as a started model does, unreported, each row scored against
+//! independent series before it is learned. On the row whose score brings the
+//! evidence to its level ([`super::trial::Trial::shown`]) the buffer, that
+//! row in it, is fitted again, and that fit starts the model: the trial says
+//! that factors predict the series, and the fit on every row says what they
+//! are. Starting on the
+//! fit that was on trial instead, its later rows learned one at a time, cost
+//! a weak persistent factor (coefficient 0.98, variance 1, 8 series, 600
+//! streams) a median 1.0057 of the true filter's squared error past row
+//! 1,000 against 1.0037, and two factors at worst 1.34 against 1.17. Where the
+//! fit on every row fails a condition, the one on trial, which passed them
+//! all, starts the model.
+//!
+//! **Each series' variance is estimated.** A fit passes only where
+//! every series' variance is left more than [`MIN_RESIDUAL_DOF`] residual
+//! degrees of freedom, `(V_i − H_i) Σω/Σω²` ([`super::em`]). At 4 or fewer
+//! the precision `1 / σ²_i` the filter weighs the series by has no finite
+//! variance (an inverse chi-square's exists only past 4), and at 2 or fewer
+//! no finite mean, and in practice a factor has been spent on fitting that one series: with more
+//! than one factor, a factor that one series alone loads on is a maximum of
+//! the likelihood no later row moves it from. Of the starts simulated, those
+//! that ended badly had a least count of 0 to 0.75. One that passed with
+//! between 2 and 4 on one series of ten ended, 2,000 rows on, 1.7% above the
+//! filter's squared error at the true parameters, and 0.2% above it started
+//! at the next try.
+//!
+//! Such a try is held `series_fitted_exactly`. Early the next may pass with more
+//! rows; where a series is a total beside its parts, or a copy of another,
+//! the factors go on fitting it exactly and the start waits for good.
 //!
 //! **The span.** A try is held `not_identified` before its fit while the
 //! buffer's standardized rows do not span every series (their weighted
 //! Gram not definite by the pivot rule): on fewer dimensions than series a
 //! factor model's likelihood grows without bound as a variance falls to 0
-//! (a Heywood case), and EM stops near 0 on a fit that is no estimate.
+//! (a Heywood case), and EM stops near 0 on a fit that is no estimate. With
+//! as many rows as could span the series it is held `series_fitted_exactly`:
+//! one series is then a line of the others.
 //! Measured on 10 series and 2 factors, starts accepted that way at 5 rows
 //! left the one-step error 0.26 above the filter's at the true parameters
 //! at the 95th percentile of 50 seeds after 2,000 rows, and one seed's
 //! factors overflowed.
 //!
 //! **The bound.** A converged fit whose VAR is not stable is held
-//! `on_bound`, untested: the filter has no stationary start under it, the
+//! `on_bound`: the filter has no stationary start under it, the
 //! factors would grow without bound, and the online steps keep only stable
-//! ones. A series' variance at its floor (a Heywood case) is not held: it
-//! is common at the rows a start has (6 series on 2 factors put one there
-//! at 160 rows), and the online steps move it off the floor as rows come.
+//! ones.
 //!
 //! **When.** The first try comes once Kish's count of the rows buffered
 //! passes the parameters one series' equation or the VAR fits (`max(q + 1,
 //! r p + 1)`), each later one once as many rows have come as had come by the
-//! last, each from its own principal components. The buffer holds what `max_state_bytes` leaves
+//! last, each from its own principal components, and takes the place of the
+//! one on trial where it passes. The buffer holds what `max_state_bytes` leaves
 //! past the model's fixed part, the oldest row leaving as each new one comes.
 
 use std::collections::VecDeque;
 
 use serde::{Deserialize, Serialize};
 
-use super::em::{Stats, VARIANCE_FLOOR};
+use super::em::{self, Stats, VARIANCE_FLOOR};
 use super::filter::{self, Params, Shape, Work};
 use super::lin;
+use super::trial::Trial;
 use crate::Reason;
 
 /// The EM iterations a try may take: statsmodels' `DynamicFactorMQ.fit`
@@ -77,8 +106,10 @@ pub const MAX_EM_ITERATIONS: usize = 500;
 /// `DynamicFactorMQ.fit`'s default `tolerance`.
 pub const EM_TOLERANCE: f64 = 1e-6;
 
-/// The level the start's likelihood-ratio tests spend over all its tries.
-pub const START_LEVEL: f64 = 0.001;
+/// The residual degrees of freedom, in Kish's rows, that every series'
+/// variance must be left more than: the filter weighs the series by the
+/// precision, an inverse chi-square, whose variance exists only past 4.
+pub const MIN_RESIDUAL_DOF: f64 = 4.0;
 
 /// Numbers a buffered row takes besides its series: its weight, its clock
 /// step's decay and whether a break comes before it.
@@ -90,22 +121,22 @@ pub struct Start {
     /// The rows, `[w, decay, break, y_0 … y_{n−1}]` each, oldest first; a
     /// series not observed is NaN.
     pub rows: VecDeque<f64>,
-    /// The decay of the clock since the last row buffered, of the rows of
-    /// weight 0 stepped since.
-    pub pending: f64,
     /// A break comes before the next row buffered.
     pub brk: bool,
     /// Rows buffered, those the buffer has let go included.
     pub seen: u64,
     /// The row count of the next try; 0 until Kish's count first passes.
     pub next_try: u64,
-    /// Tries made.
-    pub tries: u32,
-    /// Decayed `Σw`, `Σw²` of every row buffered: the first try's timing.
+    /// Decayed `Σw`, `Σw²` of every row buffered: the first try's timing and
+    /// the power a row is scored at.
     pub sw: f64,
     pub sw2: f64,
-    /// Why the last try was not accepted ([`Reason::WarmRows`] before one).
+    /// Why the start waits: [`Reason::WarmRows`] before the first try, then
+    /// the last one's reason, and [`Held::NotIdentified`] once a fit is on
+    /// trial.
     pub held: Held,
+    /// The test of the fits.
+    pub trial: Trial,
 }
 
 /// Why the start withholds.
@@ -117,6 +148,7 @@ pub enum Held {
     NotIdentified,
     NotConverged,
     OnBound,
+    FittedExactly,
 }
 
 impl Held {
@@ -126,13 +158,15 @@ impl Held {
             Held::NotIdentified => Reason::NotIdentified,
             Held::NotConverged => Reason::NotConverged,
             Held::OnBound => Reason::OnBound,
+            Held::FittedExactly => Reason::SeriesFittedExactly,
         }
     }
 }
 
-/// An accepted start: the fit, the statistics of its last E-step, and the
-/// filter's pair after the buffer's last row.
-pub struct Accepted {
+/// A fit of the buffer that passes the start's conditions: its parameters,
+/// the statistics of its last E-step, and the filter's pair after the
+/// buffer's last row.
+pub struct Fitted {
     pub params: Params,
     pub stats: Stats,
     pub a: Vec<f64>,
@@ -140,17 +174,16 @@ pub struct Accepted {
 }
 
 impl Start {
-    pub fn new() -> Self {
+    pub fn new(s: &Shape) -> Self {
         Self {
             rows: VecDeque::new(),
-            pending: 1.0,
             brk: false,
             seen: 0,
             next_try: 0,
-            tries: 0,
             sw: 0.0,
             sw2: 0.0,
             held: Held::Buffering,
+            trial: Trial::new(s),
         }
     }
 
@@ -159,11 +192,9 @@ impl Start {
         self.rows.len() / (s.n + ROW_HEAD)
     }
 
-    /// Buffer a learned row of weight `w > 0` whose clock step decays by
-    /// `lam`, the buffer at most `cap` rows; whether a try is due.
-    pub fn push(&mut self, s: &Shape, y: &[f64], w: f64, lam: f64, cap: usize) -> bool {
-        let f = lam * self.pending;
-        self.pending = 1.0;
+    /// Buffer a learned row of weight `w > 0`, the clock's decay since the
+    /// last one `f`, the buffer at most `cap` rows; whether a try is due.
+    pub fn push(&mut self, s: &Shape, y: &[f64], w: f64, f: f64, cap: usize) -> bool {
         while self.len(s) >= cap.max(1) {
             self.rows.drain(..s.n + ROW_HEAD);
         }
@@ -185,24 +216,33 @@ impl Start {
         }
     }
 
-    /// Try the start on the buffer: the accepted fit, or why it is held.
-    pub fn attempt(&mut self, s: &Shape) -> Option<Accepted> {
-        self.tries += 1;
+    /// The power a row of weight `w` is scored at, the clock's decay since
+    /// the last one `f`: `min(1, w Σω / Σω²)`, over the weights of the rows
+    /// before it alone, decayed to it. In (0, 1]: it is asked for once a fit
+    /// is on trial, so a row has been learned and `Σω` is above 0, and a
+    /// decay that takes those rows to nothing leaves the row its whole say.
+    pub fn power(&self, w: f64, f: f64) -> f64 {
+        w / (f * (self.sw2 / self.sw)).max(w)
+    }
+
+    /// Fit the buffer: the fit, put on trial, or `None`, which leaves the one
+    /// already on trial there, or without one says why the start waits.
+    pub fn attempt(&mut self, s: &Shape) -> Option<Fitted> {
         self.next_try = self.seen.saturating_mul(2);
         let rows: Vec<f64> = self.rows.iter().copied().collect();
-        match fit(s, &rows, self.tries) {
-            Ok(acc) => Some(acc),
+        match fit(s, &rows, MIN_RESIDUAL_DOF) {
+            Ok(fitted) => {
+                self.trial.begin();
+                self.held = Held::NotIdentified;
+                Some(fitted)
+            }
             Err(held) => {
-                self.held = held;
+                if !self.trial.running() {
+                    self.held = held;
+                }
                 None
             }
         }
-    }
-}
-
-impl Default for Start {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -218,8 +258,9 @@ pub fn min_rows(s: &Shape) -> usize {
     min_kish(s) as usize + 1
 }
 
-/// One try: PCA, EM to convergence, the test.
-fn fit(s: &Shape, rows: &[f64], j: u32) -> Result<Accepted, Held> {
+/// One try: PCA, EM to convergence, a stable VAR and every series' variance
+/// left more than `min_dof` degrees of freedom.
+pub(super) fn fit(s: &Shape, rows: &[f64], min_dof: f64) -> Result<Fitted, Held> {
     let width = s.n + ROW_HEAD;
     let b = rows.len() / width;
     // Each row's weight decayed to the last row: ω_t = w_t Π_{s>t} f_s.
@@ -239,16 +280,26 @@ fn fit(s: &Shape, rows: &[f64], j: u32) -> Result<Accepted, Held> {
         return Err(Held::NotIdentified);
     };
     if !spans(s, rows, &omega, &means, &sds) {
-        return Err(Held::NotIdentified);
+        // Rows enough to span the series, and they do not: one series is a
+        // line of the others. On fewer rows any panel fails.
+        let held = omega.iter().filter(|w| **w > 0.0).count();
+        return Err(if held >= s.n + usize::from(s.intercept) {
+            Held::FittedExactly
+        } else {
+            Held::NotIdentified
+        });
     }
     let Some(mut prm) = pca_start(s, rows, &omega, &means, &sds) else {
         return Err(Held::NotIdentified);
     };
+    let units = units(s, rows, &omega, &sds);
     let mut prev = f64::NEG_INFINITY;
+    let mut work = em::Work::default();
     for _ in 0..MAX_EM_ITERATIONS {
         let Some((ll, stats, a, p)) = estep(s, &prm, rows, &omega) else {
             return Err(Held::NotIdentified);
         };
+        let ll = ll + units;
         let converged = (ll - prev).abs() <= EM_TOLERANCE * ll.abs().max(f64::MIN_POSITIVE);
         if converged {
             // A VAR that is not stable: the filter has no stationary start
@@ -256,82 +307,80 @@ fn fit(s: &Shape, rows: &[f64], j: u32) -> Result<Accepted, Held> {
             if !filter::stable(s, &prm.tr, &mut Vec::new(), &mut Vec::new()) {
                 return Err(Held::OnBound);
             }
-            let ll0 = null_loglik(s, rows, &omega, &means, &sds);
-            let stat = 2.0 * (ll - ll0) * kish_scale;
-            let (n, r, p_) = (s.n as f64, s.r as f64, s.p as f64);
-            let df = n * r - r * (r - 1.0) / 2.0 + r * r * p_;
-            let level = START_LEVEL / (f64::from(j) * (f64::from(j) + 1.0));
-            if stat > 0.0 && crate::special::chi2_sf(stat, df) <= level {
-                return Ok(Accepted {
-                    params: prm,
-                    stats,
-                    a,
-                    p,
-                });
+            if !lin::gt(stats.least_dof() * kish_scale, min_dof) {
+                return Err(Held::FittedExactly);
             }
-            return Err(Held::NotIdentified);
+            return Ok(Fitted {
+                params: prm,
+                stats,
+                a,
+                p,
+            });
         }
         prev = ll;
-        let mut next = prm.clone();
-        if stats.mstep(s, &mut next).is_none() {
+        // The next E-step runs the filter from its start at the new
+        // parameters, so there is no state to move with the origin.
+        if !stats.transition(s, &mut work) {
             return Err(Held::NotIdentified);
         }
-        prm = next;
+        stats.series(s, &prm, &mut work);
+        std::mem::swap(&mut prm, &mut work.next);
     }
     Err(Held::NotConverged)
 }
 
 /// Each series' weighted mean (0 without an intercept) and standard
 /// deviation about it over the rows that observe it; `None` where a series
-/// has no such row or no spread.
+/// has no such row or no spread. The mean is taken about the series' first
+/// value and the spread, in a second pass, about the mean, so a series'
+/// level is in no square.
 fn moments(s: &Shape, rows: &[f64], omega: &[f64]) -> Option<(Vec<f64>, Vec<f64>)> {
     let width = s.n + ROW_HEAD;
-    let (mut w, mut m1, mut m2) = (vec![0.0; s.n], vec![0.0; s.n], vec![0.0; s.n]);
-    for (t, &om) in omega.iter().enumerate() {
-        let y = &rows[t * width + ROW_HEAD..(t + 1) * width];
-        for i in 0..s.n {
-            if !y[i].is_nan() {
-                w[i] += om;
-                m1[i] += om * y[i];
-                m2[i] += om * y[i] * y[i];
-            }
-        }
-    }
     let mut means = vec![0.0; s.n];
     let mut sds = vec![0.0; s.n];
     for i in 0..s.n {
-        if !lin::gt(w[i], 0.0) {
+        // The series' rows of weight: its value and `ω_t`.
+        let seen = || {
+            omega
+                .iter()
+                .enumerate()
+                .map(|(t, &om)| (rows[t * width + ROW_HEAD + i], om))
+                .filter(|(y, _)| !y.is_nan())
+        };
+        let w: f64 = seen().map(|(_, om)| om).sum();
+        if !lin::gt(w, 0.0) {
             return None;
         }
-        let mean = if s.intercept { m1[i] / w[i] } else { 0.0 };
-        let var = m2[i] / w[i] - mean * mean;
+        if s.intercept {
+            let (first, _) = seen().next()?;
+            means[i] = first + seen().map(|(y, om)| om * (y - first)).sum::<f64>() / w;
+        }
+        let mean = means[i];
+        let var = seen()
+            .map(|(y, om)| om * (y - mean) * (y - mean))
+            .sum::<f64>()
+            / w;
         if !lin::gt(var, 0.0) {
             return None;
         }
-        means[i] = mean;
         sds[i] = var.sqrt();
     }
     Some((means, sds))
 }
 
-/// The null's weighted log-likelihood: each series independent and normal
-/// at its weighted mean and variance.
-fn null_loglik(s: &Shape, rows: &[f64], omega: &[f64], means: &[f64], sds: &[f64]) -> f64 {
-    let width = s.n + ROW_HEAD;
-    let ln2pi = libm::log(2.0 * std::f64::consts::PI);
-    let mut ll = 0.0;
-    for (t, &om) in omega.iter().enumerate() {
-        let y = &rows[t * width + ROW_HEAD..(t + 1) * width];
-        let mut row = 0.0;
-        for i in 0..s.n {
-            if !y[i].is_nan() {
-                let z = (y[i] - means[i]) / sds[i];
-                row += -0.5 * (ln2pi + 2.0 * libm::log(sds[i]) + z * z);
+/// What the log-likelihood of the series gains once each is divided by its
+/// standard deviation: `Σ ω_t ln sd_i` over the values observed.
+fn units(s: &Shape, rows: &[f64], omega: &[f64], sds: &[f64]) -> f64 {
+    let ln_sd: Vec<f64> = sds.iter().map(|sd| libm::log(*sd)).collect();
+    let mut sum = 0.0;
+    for (row, om) in rows.chunks_exact(s.n + ROW_HEAD).zip(omega) {
+        for (y, l) in row[ROW_HEAD..].iter().zip(&ln_sd) {
+            if !y.is_nan() {
+                sum += om * l;
             }
         }
-        ll += om * row;
     }
-    ll
+    sum
 }
 
 /// The E-step at `prm` over the buffer: the weighted log-likelihood, the
@@ -384,13 +433,14 @@ pub fn estep(
         &rows[(b - 1) * width + ROW_HEAD..],
         &sa,
         &sp,
+        prm,
     );
-    let mut gain = Vec::new();
+    let (mut gw, mut gain) = (Gain::default(), Vec::new());
     for t in (0..b.saturating_sub(1)).rev() {
         let at = &fa[t * m..(t + 1) * m];
         let pt = &fp[t * m * m..(t + 1) * m * m];
         let linked = rows[(t + 1) * width + 2] == 0.0;
-        if linked && smoother_gain(s, prm, at, pt, &mut w, &mut gain) {
+        if linked && smoother_gain(s, prm, at, pt, &mut w, &mut gw, &mut gain) {
             // m_t = a_t + J (m_{t+1} − a⁻),  V_t = P_t + J (V_{t+1} − P⁻) Jᵀ
             let d: Vec<f64> = sa.iter().zip(&w.a_pred).map(|(x, y)| x - y).collect();
             let mut nsa = at.to_vec();
@@ -416,6 +466,7 @@ pub fn estep(
             &rows[t * width + ROW_HEAD..(t + 1) * width],
             &sa,
             &sp,
+            prm,
         );
     }
     Some((
@@ -424,6 +475,13 @@ pub fn estep(
         fa[(b - 1) * m..].to_vec(),
         fp[(b - 1) * m * m..].to_vec(),
     ))
+}
+
+/// [`smoother_gain`]'s working space.
+#[derive(Debug, Clone, Default)]
+pub struct Gain {
+    l: Vec<f64>,
+    tp: Vec<f64>,
 }
 
 /// The Rauch-Tung-Striebel gain `J = P_t Tᵀ (P⁻_{t+1})⁻¹` from the filtered
@@ -435,37 +493,24 @@ pub fn smoother_gain(
     a: &[f64],
     p: &[f64],
     w: &mut Work,
+    g: &mut Gain,
     gain: &mut Vec<f64>,
 ) -> bool {
     let m = s.m;
     filter::predict(s, prm, a, p, w);
-    let mut l = Vec::new();
-    if !lin::chol(&w.p_pred, m, &mut l) {
+    if !lin::chol(&w.p_pred, m, &mut g.l) {
         return false;
     }
-    // Jᵀ = (P⁻)⁻¹ T P, column by column; T P's columns are P Tᵀ's rows.
-    let mut tp = Vec::new();
-    let mut pt = vec![0.0; m * m];
-    // P Tᵀ: the transit of each row of P.
-    for i in 0..m {
-        filter::transit_mean(s, &prm.tr, &p[i * m..(i + 1) * m], &mut tp);
-        pt[i * m..(i + 1) * m].copy_from_slice(&tp);
-    }
+    // Row i of J solves P⁻ x = row i of P Tᵀ, the transit of row i of P.
     gain.clear();
-    gain.resize(m * m, 0.0);
-    for i in 0..m {
-        // Row i of J solves P⁻ x = row i of P Tᵀ.
-        let mut row = pt[i * m..(i + 1) * m].to_vec();
-        lin::chol_solve(&l, m, &mut row);
-        gain[i * m..(i + 1) * m].copy_from_slice(&row);
+    for row in p.chunks_exact(m) {
+        filter::transit_mean(s, &prm.tr, row, &mut g.tp);
+        lin::chol_solve(&g.l, m, &mut g.tp);
+        gain.extend_from_slice(&g.tp);
     }
     true
 }
 
-/// The start's first parameters: the principal components of the
-/// buffer's weighted correlation, a VAR on their scores, rescaled to
-/// identity innovations. `None` where the scores' VAR has no definite
-/// innovation covariance.
 /// Whether the buffer's standardized rows span every series: their
 /// weighted Gram, `Σ ω_t z_t z_tᵀ` with a series not observed at 0, is
 /// definite by the pivot rule. A factor model's likelihood has a maximum
@@ -500,6 +545,10 @@ fn spans(s: &Shape, rows: &[f64], omega: &[f64], means: &[f64], sds: &[f64]) -> 
     lin::chol(&g, n, &mut l)
 }
 
+/// The start's first parameters: the principal components of the
+/// buffer's weighted correlation, a VAR on their scores, rescaled to
+/// identity innovations. `None` where the scores' VAR has no definite
+/// innovation covariance.
 fn pca_start(s: &Shape, rows: &[f64], omega: &[f64], means: &[f64], sds: &[f64]) -> Option<Params> {
     let (n, r, width) = (s.n, s.r, s.n + ROW_HEAD);
     let b = omega.len();
@@ -528,6 +577,8 @@ fn pca_start(s: &Shape, rows: &[f64], omega: &[f64], means: &[f64], sds: &[f64])
     }
     let mut zv = Vec::new();
     for _ in 0..1000 {
+        #[cfg(test)]
+        SUBSPACE_ROUNDS.with(|c| c.set(c.get() + 1));
         lin::mul(&z, &v, b, n, r, &mut zv);
         let mut nv = vec![0.0; n * r];
         for t in 0..b {
@@ -687,6 +738,12 @@ fn pca_start(s: &Shape, rows: &[f64], omega: &[f64], means: &[f64], sds: &[f64])
     })
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The rounds of subspace iteration this thread has run.
+    static SUBSPACE_ROUNDS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 /// Modified Gram-Schmidt on the columns of `v` (`n x k`); `false` where a
 /// column has no length left.
 fn orthonormalize(v: &mut [f64], n: usize, k: usize) -> bool {
@@ -710,3 +767,6 @@ fn orthonormalize(v: &mut [f64], n: usize, k: usize) -> bool {
     }
     true
 }
+
+#[cfg(test)]
+mod mutant_tests;

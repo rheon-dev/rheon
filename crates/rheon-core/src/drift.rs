@@ -187,7 +187,9 @@ impl PageHinkley {
     /// settings a spec takes (`delta` finite and at least 0, `threshold`
     /// finite and above 0, `cap` above 0 and not NaN — finite or `+inf`),
     /// counts and a weight that are finite and at least 0, a finite mean, and
-    /// a low-water mark at or below both 0 and the excess it marks.
+    /// a low-water mark at or below both 0 and the excess it marks. Both may
+    /// be `−∞`, as 2.0.0 left an excess past the doubles below: the next
+    /// error starts the two again at 0, as a step that reaches it does.
     pub fn sound(&self) -> bool {
         self.delta.is_finite()
             && self.delta >= 0.0
@@ -200,8 +202,7 @@ impl PageHinkley {
             && self.w.is_finite()
             && self.w >= 0.0
             && self.mean.is_finite()
-            && self.cum.is_finite()
-            && self.min_cum.is_finite()
+            && (self.cum == f64::NEG_INFINITY || self.cum.is_finite() && self.min_cum.is_finite())
             && self.min_cum <= 0.0
             && self.min_cum <= self.cum
     }
@@ -282,6 +283,22 @@ mod tests {
                 assert!(!d.sound(), "{d:?}");
             }
         }
+    }
+
+    /// 2.0.0 kept an excess past the doubles below as `−∞` and saved it: the
+    /// pair restores, and the next error starts both again at 0, while an
+    /// excess of `−∞` above a finite low is no detector's.
+    #[test]
+    fn an_excess_past_the_doubles_below_restores_and_starts_again() {
+        let mut a = PageHinkley::new(0.5, 20.0);
+        a.update(1.0, 1.0, 0.9);
+        a.cum = f64::NEG_INFINITY;
+        assert!(!a.sound());
+        a.min_cum = f64::NEG_INFINITY;
+        assert!(a.sound());
+        assert!(!a.update(1.0, 1.0, 0.9));
+        assert_eq!((a.cum, a.min_cum, a.statistic()), (0.0, 0.0, 0.0));
+        assert!(a.sound());
     }
 
     fn lcg(state: &mut u64) -> f64 {

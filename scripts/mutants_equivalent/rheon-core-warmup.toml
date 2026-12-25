@@ -1,0 +1,24 @@
+[[equivalent]]
+file = "crates/rheon-core/src/warmup.rs"
+function = "Warmup::take_terms"
+mutation = "replace > with >="
+line_has = "let a = if carried > 0.0 {"
+why = """`carried >= 0` differs only at `carried == 0`: with a weight above 0, \
+`0 / weight` is the 0 the other branch gives; with weight 0, `a` is not read, \
+the term being 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/warmup.rs"
+function = "Warmup::unwritten_bytes"
+mutation = "delete field w2_scale from struct Self expression"
+line_has = "w2_scale: 1,"
+why = """the count takes 9 bytes for a number of any value, and `w2_scale` is written \
+beside `rows`, which this form holds, whatever it is: 0 counts as 1 does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/warmup.rs"
+function = "Warmup::unwritten_bytes"
+mutation = "delete field rows from struct Self expression"
+line_has = "rows: 1.0,"
+why = """`rows` is written while the form holds terms, as this one does, and the count \
+takes 9 bytes for a number of any value: 0 counts as 1 does"""

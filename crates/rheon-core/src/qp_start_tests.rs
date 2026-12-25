@@ -221,3 +221,17 @@ fn the_shifts_never_decide_otherwise_than_the_elimination() {
     assert!(gram.forgets_its_start(&[1.0], 1, work, |_| 0.0));
     assert!(gram.forgets_its_start(&[0.0], 1, work, |_| 0.0));
 }
+
+/// A shift settles nothing where it is 0, below a diagonal entry of any sign,
+/// nor where it is no more than its share.
+#[test]
+fn no_shift_settles_nothing() {
+    for whole in [-1.0, 0.0, 1.0] {
+        assert!(!shifts_forget([(0.0, whole)]), "{whole}");
+        assert!(!shifts_forget([(1.0, 1.0), (0.0, whole)]), "{whole}");
+    }
+    assert!(shifts_forget([(1.0, 1.0), (1e-3, 1.0)]));
+    let share = 2.0 * START_CURVATURE;
+    assert!(!shifts_forget([(share, 1.0)]));
+    assert!(shifts_forget([(share.next_up(), 1.0)]));
+}

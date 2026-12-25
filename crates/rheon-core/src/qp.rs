@@ -578,11 +578,13 @@ impl Gram {
 }
 
 /// Whether every one of `shifts` is above `2 START_CURVATURE` of the
-/// diagonal entry `whole` it is part of ([`Gram::forgets_its_start`]).
+/// diagonal entry `whole` it is part of ([`Gram::forgets_its_start`]). No
+/// shift says nothing, whatever the entry: a sum of squares is never below 0,
+/// and one read from a state file may be.
 fn shifts_forget(shifts: impl IntoIterator<Item = (f64, f64)>) -> bool {
     shifts
         .into_iter()
-        .all(|(shift, whole)| shift > 2.0 * START_CURVATURE * whole)
+        .all(|(shift, whole)| shift > 0.0 && shift > 2.0 * START_CURVATURE * whole)
 }
 
 /// [`solve_ridge_qp`] with what is known of its matrix.
@@ -825,6 +827,8 @@ pub(crate) fn forgets_its_start(
     work: &mut QpWork,
     shift: impl Fn(usize) -> f64,
 ) -> bool {
+    #[cfg(test)]
+    ELIMINATIONS.set(ELIMINATIONS.get() + 1);
     let u = &mut work.l_ff;
     u.clear();
     u.resize(k * k, 0.0);
@@ -977,6 +981,18 @@ fn solve_with_fixed_columns(
         out[i] = out_r[r];
     }
     Some(outcome)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A lower iteration limit for [`solve_qp`] on this thread, for the tests
+    /// of what a caller does with [`QpStatus::MaxIter`]: no input is known to
+    /// reach the real one.
+    pub(crate) static MAX_ITER_CAP: std::cell::Cell<Option<usize>> =
+        const { std::cell::Cell::new(None) };
+    /// The eliminations [`forgets_its_start`] made on this thread: the fit
+    /// does not show one made for nothing.
+    pub(crate) static ELIMINATIONS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 /// Solve `min_{x in R^d} 0.5 x^T H x - c^T x` subject to `lo <= x <= hi`
@@ -1194,6 +1210,8 @@ pub fn solve_qp(
     work.tried.resize(d, false);
 
     let max_iter = (10 * d).max(200);
+    #[cfg(test)]
+    let max_iter = MAX_ITER_CAP.get().map_or(max_iter, |cap| cap.min(max_iter));
     let mut zero_steps = 0usize;
     let mut last_dropped = [None; 2];
     // How far the last full step left the free set from stationary, where it
@@ -2463,6 +2481,15 @@ fn jacobi_eigh(a_in: &[f64], n: usize) -> (Vec<f64>, Vec<f64>) {
 }
 
 #[cfg(test)]
+#[path = "qp_mutant_tests.rs"]
+mod mutant_tests;
+#[cfg(test)]
+#[path = "qp_ray_end_tests.rs"]
+mod ray_end_tests;
+#[cfg(test)]
+#[path = "qp_start_choice_tests.rs"]
+mod start_choice_tests;
+#[cfg(test)]
 #[path = "qp_start_tests.rs"]
 mod start_tests;
 #[cfg(test)]
@@ -2472,3 +2499,18 @@ mod tests;
 #[cfg(test)]
 #[path = "qp_optimality_tests.rs"]
 mod optimality_tests;
+
+#[cfg(test)]
+#[path = "qp/second_linalg_tests.rs"]
+mod second_linalg_tests;
+// Named to run first of this module's tests: a mutant of the refinement that
+// stops early also loops on an exact sum, and the test that fails it must run
+// before the tests it hangs.
+#[cfg(test)]
+#[path = "qp/second_subproblem_tests.rs"]
+mod bordered_tests;
+#[cfg(test)]
+mod parts_tests;
+
+#[cfg(test)]
+mod solve_tests;

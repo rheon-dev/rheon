@@ -5,9 +5,10 @@ and the start's test against independent series.
 
 The filter and smoother at given parameters are held to statsmodels'
 ``DynamicFactor(...).filter`` and ``.smooth``, and the estimate to
-``DynamicFactorMQ.fit``, in ``tests/test_second_opinion.py``; a 50-seed
-grid in the oracle ledger holds the estimate's one-step error against the
-filter at the true parameters, statsmodels' ``DynamicFactor.filter``.
+``DynamicFactorMQ.fit``, in ``tests/test_second_opinion_dynamic_factor.py``;
+two grids in the oracle ledger hold the estimate's one-step error against the
+filter at the true parameters, statsmodels' ``DynamicFactor.filter``: 50
+seeds of a fast panel, and persistent factors up to a random walk.
 """
 
 from __future__ import annotations
@@ -80,11 +81,38 @@ def test_chunks_and_a_save_mid_stream_change_nothing():
     assert pl.concat(parts).equals(whole, null_equal=True)
 
 
+def test_chunks_and_a_save_during_the_trial_change_nothing():
+    """The same while a fit is on trial: a weak persistent factor, whose
+    trial lasts, in one chunk, a row at a time, and saved and loaded after
+    every row."""
+    rng = np.random.default_rng(961)
+    lam = 0.3 * rng.uniform(0.5, 1.5, 6)
+    f, ys = 0.0, np.empty((140, 6))
+    for t in range(140):
+        f = 0.95 * f + rng.standard_normal()
+        ys[t] = lam * f + rng.standard_normal(6)
+    df = pl.DataFrame({f"y{i}": ys[:, i] for i in range(6)})
+    spec = _spec(df, factors=1, smooth_lag=2, half_life=200.0, coef_every=0)
+    whole = rp.ModelBank([spec]).fit_predict(df)
+    opened = int(np.argmax(whole.unnest("d")["pred_y0"].is_not_null().to_numpy()))
+    assert opened > 16, opened
+    bank = rp.ModelBank([spec])
+    rows = [bank.fit_predict(df[t : t + 1]) for t in range(140)]
+    assert pl.concat(rows).equals(whole, null_equal=True)
+    bank, rows = rp.ModelBank([spec]), []
+    for t in range(140):
+        rows.append(bank.fit_predict(df[t : t + 1]))
+        buf = io.BytesIO()
+        bank.save(buf)
+        bank = rp.ModelBank.load_bytes(buf.getvalue(), specs=[spec])
+    assert pl.concat(rows).equals(whole, null_equal=True)
+
+
 def test_the_start_names_its_wait_and_independent_series_never_start():
     """Until the start is accepted nothing is reported and the row says
     why: ``below_warm_rows`` before its first try, then ``not_identified``
-    or ``not_converged``. Independent series fail the likelihood-ratio test
-    to the end; series with factors start, and report from then on."""
+    or ``not_converged``. Independent series never beat their own means
+    on the rows after a fit; series with factors start, and report from then on."""
     out = _out(_spec(_sim(8, 2, 1500, 3, loading=0.0)), _sim(8, 2, 1500, 3, loading=0.0))
     assert out["pred_y0"].is_null().all()
     reasons = out["withheld_reason"].cast(pl.String)
@@ -95,9 +123,31 @@ def test_the_start_names_its_wait_and_independent_series_never_start():
     opened = int(np.argmax(out["pred_y0"].is_not_null().to_numpy()))
     assert 0 < opened < 200
     before = set(out["withheld_reason"][:opened].cast(pl.String).to_list())
-    assert before <= {"below_warm_rows", "not_identified", "not_converged"}
+    assert before <= {
+        "below_warm_rows",
+        "not_identified",
+        "series_fitted_exactly",
+        "not_converged",
+    }
     assert out["withheld_reason"][opened:].is_null().all()
     assert out["factor0"][opened:].is_not_null().all()
+
+
+@pytest.mark.parametrize("extra", ["total", "copy"])
+def test_a_total_beside_its_parts_is_named_and_leaving_it_out_starts(extra):
+    """A series that is the sum of the others, or a copy of one, is fitted
+    exactly by the factors: the panel never starts and every row past the
+    first tries says so. Without that series it starts."""
+    df = _sim(5, 1, 600, 7)
+    parts = df.columns
+    line = pl.sum_horizontal(parts) if extra == "total" else pl.col(parts[0])
+    both = df.with_columns(line.alias("extra"))
+    out = _out(_spec(both, factors=1), both)
+    assert out["pred_y0"].is_null().all()
+    reasons = out["withheld_reason"].cast(pl.String)
+    assert reasons[0] == "below_warm_rows"
+    assert set(reasons[100:]) == {"series_fitted_exactly"}
+    assert _out(_spec(df, factors=1), df)["pred_y0"][100:].is_not_null().all()
 
 
 def test_coef_is_named_by_series():
@@ -226,8 +276,10 @@ ledger.guard(
 def test_panel_50_seed_grid():
     """The estimate's one-step mean squared error over the last 1,000 rows,
     relative to the filter's at the true parameters, less one: what learning
-    the parameters online costs. Measured: a mean of 0.0033, the worst seed
-    0.0091."""
+    the parameters online costs. Measured: a 95th percentile of
+    0.0049 and a worst of 0.0060. A start that left a series between two and
+    four residual degrees of freedom, before the floor was four, was slow to
+    leave: seed 40 read 0.0168."""
     excess = []
     for seed in GRID_SEEDS:
         df, params = _grid_panel(seed)
@@ -241,3 +293,89 @@ def test_panel_50_seed_grid():
         excess.append(ours / best - 1.0)
     ledger.record("panel", "excess_mse_over_the_truth", excess, ideal=0.0)
     assert np.mean(excess) < 0.01, np.mean(excess)
+
+
+#: The persistent grid's cells: the factors' VAR(1) coefficients, one a
+#: factor, by the case's name.
+PERSISTENT = {
+    "phi_60": (0.6,),
+    "phi_98": (0.98,),
+    "phi_99": (0.99,),
+    "random_walk": (1.0,),
+    "random_walk_and_phi_50": (1.0, 0.5),
+    "phi_98_and_phi_50": (0.98, 0.5),
+}
+PERSISTENT_MEANS = (0.0, 5.0)
+PERSISTENT_SEEDS = tuple(range(8))
+PERSISTENT_ROWS = 4000
+
+
+def _persistent_panel(phis: tuple[float, ...], mean: float, seed: int):
+    """Eight series (ten on two factors) of mean ``mean`` and idiosyncratic
+    variance 1, loadings uniform on ``(0.5, 1.5)`` with a random sign on
+    more than one factor, and the parameters in statsmodels' order."""
+    r = len(phis)
+    n = 8 if r == 1 else 10
+    rng = np.random.default_rng([905, seed, r])
+    lam = rng.uniform(0.5, 1.5, (n, r))
+    if r > 1:
+        lam *= rng.choice([-1.0, 1.0], (n, r))
+    eps, noise = (
+        rng.standard_normal((PERSISTENT_ROWS, r)),
+        rng.standard_normal((PERSISTENT_ROWS, n)),
+    )
+    f, ys = np.zeros(r), np.empty((PERSISTENT_ROWS, n))
+    for t in range(PERSISTENT_ROWS):
+        f = np.array(phis) * f + eps[t]
+        ys[t] = mean + lam @ f + noise[t]
+    params = np.concatenate([lam.ravel(), np.full(n, mean), np.ones(n), np.diag(phis).ravel()])
+    return pl.DataFrame({f"y{i}": ys[:, i] for i in range(n)}), params
+
+
+def _persistent_ours(phis: tuple[float, ...], mean: float, seed: int) -> np.ndarray:
+    df, _ = _persistent_panel(phis, mean, seed)
+    out = _out(_spec(df, factors=len(phis)), df)
+    return out.select(f"pred_{c}" for c in df.columns).to_numpy()[PERSISTENT_ROWS // 2 :]
+
+
+ledger.guard(
+    "persistent",
+    lambda: [
+        _persistent_ours(phis, mean, seed)
+        for phis in PERSISTENT.values()
+        for mean in PERSISTENT_MEANS
+        for seed in PERSISTENT_SEEDS
+    ],
+    oracles=["statsmodels"],
+)
+
+
+@pytest.mark.oracle_grid(reason="six panels of 16 streams against the filter at the truth")
+@pytest.mark.parametrize("cell", PERSISTENT)
+def test_persistent_factors_grid(cell):
+    """The estimate's one-step squared error over the second half of 4,000
+    rows, relative to the filter's at the true parameters, less one, for
+    factors up to a random walk and for series of mean 0 and 5. The filter
+    starts from a diffuse state, which a random walk has no stationary one
+    to replace."""
+    phis = PERSISTENT[cell]
+    excess = []
+    for mean in PERSISTENT_MEANS:
+        for seed in PERSISTENT_SEEDS:
+            df, params = _persistent_panel(phis, mean, seed)
+            ys = df.to_numpy()
+            model = DynamicFactor(
+                ys,
+                k_factors=len(phis),
+                factor_order=1,
+                exog=np.ones((len(ys), 1)),
+                enforce_stationarity=False,
+            )
+            model.ssm.initialize_approximate_diffuse()
+            half = PERSISTENT_ROWS // 2
+            best = np.mean((ys - model.filter(params).forecasts.T)[half:] ** 2)
+            ours = np.mean((ys[half:] - _persistent_ours(phis, mean, seed)) ** 2)
+            excess.append(float(ours / best - 1.0))
+    ledger.record("persistent", cell, excess, ideal=0.0)
+    print(cell, np.mean(excess), np.max(excess))
+    assert np.max(excess) < 0.01, excess

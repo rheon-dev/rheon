@@ -1,0 +1,15 @@
+[[equivalent]]
+file = "crates/rheon-polars/src/checks.rs"
+function = "Checks::learn"
+mutation = "replace > with >="
+line_has = "let ready = ready && w > 0.0;"
+why = """a weight of 0 is no row to the sandwich either way: `fold`'s own guard `w > 0.0` ages the sums of a row of weight 0 whether or not `ready` is true, so the meat is not folded on it under either form"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/checks.rs"
+function = "Checks::read"
+mutation = "replace / with *"
+line_has = "let share = match row.of_robust.and_then(|v| v.get(slot / nc)) {"
+why = """the value read is used only where `cfg.quantile` is some (the arm's \
+guard), and `combos` gives a `quantile` spec one combination, so `nc` is 1 \
+there and `slot * 1` is `slot / 1`"""

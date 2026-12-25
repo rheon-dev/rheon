@@ -139,7 +139,7 @@ mod tests {
                 })
                 .collect()
         };
-        let loaded = Stream::restore_owned_shared(&spec, 2, b.save(), &shared).unwrap();
+        let loaded = Stream::restore_owned_shared(&spec, 2, b.save(), &shared, &mut None).unwrap();
         for ((x, y), (z, w)) in cfgs(&a)
             .iter()
             .zip(cfgs(&b))

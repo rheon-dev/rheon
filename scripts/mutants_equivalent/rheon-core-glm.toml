@@ -1,0 +1,1134 @@
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_root"
+mutation = "replace > with >="
+line_has = "let am = if a > 0.0 { a.powf(-m) } else { f64::NAN };"
+why = """at `a = 0` the power is `0^(−m) = ∞` and `c · ∞ <= 0` is false, the \
+NaN's answer, so the start is `v` either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_root"
+mutation = "replace < with <="
+line_has = "if m < 1.0 || c * m * ms <= s {"
+why = """`m = 1` (the Gamma) returns its closed form above, so the line never \
+runs at `m = 1`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "<impl OnlineModel for Glm>::restore"
+mutation = "replace > with >="
+line_has = "if s.schema_version < 73 && n > 1 {"
+columns = [47]
+why = """at one target `repeat(1)` is the identity"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "<impl OnlineModel for Glm>::restore"
+mutation = "replace && with ||"
+line_has = "if m.x_square.len() == nf && m.x_weight.len() == 1 {"
+columns = [47]
+why = """a schema-72 state with the mean squares shared but the weight not, or \
+the reverse, has the wrong width after the repeat, and the shape check \
+that follows refuses it as it does the unrepeated one"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/risk.rs"
+function = "narrow"
+mutation = "replace + with -"
+line_has = "let z = mu + s * t;"
+why = """the nodes are `±t` in pairs of equal weight, so `mu - s t` reads the same pair \
+swapped, and `at(t) + at(-t)` is the same double either way; `at(0)` is unchanged"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/risk.rs"
+function = "wide"
+mutation = "replace * with /"
+line_has = "let level = (-eta.abs()).exp().ln_1p() + eta.abs() * norm_cdf(-u * eta.signum());"
+columns = [70]
+why = """`eta.signum()` is 1 or -1, or NaN for a NaN `eta`: a product and a quotient by it \
+are the same double"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/risk.rs"
+function = "wide"
+mutation = "replace < with <="
+line_has = "let d = if k < 0.0 { -d } else { d };"
+why = """differs only at `k == 0`, where `D(0) = Phi(0) - 1/2` is 0 to the bit, and `-0` \
+adds to `h` as `0` does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/risk.rs"
+function = "Glm::serves_by_risk"
+mutation = "replace > with >="
+line_has = "if !(a0 > 0.0 && s.is_finite()) {"
+why = """differs only at `a0 == 0`, where `m = a1/a0` is NaN or infinite and `m + c (eta - m)` \
+is NaN either way, so the risk is NaN, which is not at most the limit: withheld as before"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/risk.rs"
+function = "Glm::serves_by_risk"
+mutation = "replace > with >="
+line_has = "let c = if a2 > a0 { 1.0 - a0 / a2 } else { 0.0 };"
+why = """at `a2 == a0`, above 0 here, `1 - a0/a2` is 0, the other branch's value"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/risk.rs"
+function = "Glm::age_risk"
+mutation = "replace > with >="
+line_has = "&& r > 0.0"
+why = """at a reading of 0, `d * d / r` is infinite or NaN, so the row's sums are not all \
+finite and are left as without the row, which is what skipping it does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/refit.rs"
+function = "Glm::identify"
+mutation = "replace > with >="
+line_has = "if pearson.is_finite() && df.is_finite() && df > 0.0 {"
+why = """`df == 0` does not reach here: `Level::identified`, asked just before `identify` on the \
+same sums, divides the spread by this same `df`, so at 0 its statistic is infinite or NaN, \
+`gammainc` is 1 or NaN and never at most `alpha`, and `identify` is not called"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/refit.rs"
+function = "refit_fit_with"
+mutation = "replace < with <="
+line_has = "fresh < f"
+why = """differs only at `fresh == f`, which the line above returns on before reaching here"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "solve_bracket"
+mutation = "replace > with >="
+line_has = "if de > 0.0 && de.is_finite() {"
+why = """a slope of 0 gives a step of ±∞, which passes neither the tolerance test nor the bracket test, so `t` is left as it was"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "solve_bracket"
+mutation = "replace > with >="
+line_has = "if tol > 0.0 && step.abs() <= tol {"
+why = """`tol` is 0 only at an end of 0; a step of 0 then proposes that end, which is not strictly inside the bracket, as the other branch also does, and a step that is not 0 takes the other branch either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "solve_bracket"
+mutation = "replace && with ||"
+line_has = "if cand > lo && cand < hi {"
+why = """a point the looser test lets into `t` is outside `(lo, hi)`, which the test of `t` after it replaces by the same split"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "solve_bracket"
+mutation = "replace > with >="
+line_has = "if cand > lo && cand < hi {"
+why = """a `cand` at an end is replaced by the same split by the test of `t` after it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "solve_bracket"
+mutation = "replace < with <="
+line_has = "if cand > lo && cand < hi {"
+why = """a `cand` at an end is replaced by the same split by the test of `t` after it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "solve_bracket"
+mutation = "replace && with ||"
+line_has = "if !(t > lo && t < hi) {"
+why = """`t` is NaN or strictly inside `(lo, hi)` here, since both writes to it test that, so the two conditions agree"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "solve_bracket"
+mutation = "replace > with >="
+line_has = "if !(t > lo && t < hi) {"
+why = """`t` is NaN or strictly inside `(lo, hi)` here, so it is never equal to `lo`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "solve_bracket"
+mutation = "replace < with <="
+line_has = "if !(t > lo && t < hi) {"
+why = """`t` is NaN or strictly inside `(lo, hi)` here, so it is never equal to `hi`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "solve_bracket"
+mutation = "replace < with <="
+line_has = "if ft < 0.0 {"
+why = """`ft == 0` returned two lines above"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "solve_bracket"
+mutation = "replace > with >="
+line_has = "if d > 0.0 && d.is_finite() {"
+why = """a slope of 0 gives a step of ±∞, which no acceptance test takes, and the split that follows is the one the branch for no slope makes"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "gamma_monotone_rescaled"
+mutation = "replace > with >="
+line_has = "if eta > 0.0 && eta > 1e6 * b {"
+columns = [12]
+why = """`b` is at least 0 for `c, y > 0`, so `η > 0` follows from the second test"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_monotone_rescaled"
+mutation = "replace > with >="
+line_has = "if eta > 0.0 && eta > 1e9 * b {"
+columns = [12]
+why = """`b` is at least 0 for `c, y > 0`, so `η > 0` follows from the second test"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_monotone_rescaled"
+mutation = "replace > with >="
+line_has = "if eta > 0.0 && eta > 1e5 * b {"
+columns = [12]
+why = """`b` is at least 0 for `c, y > 0`, so `η > 0` follows from the second test"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_monotone_rescaled"
+mutation = "replace > with >="
+line_has = "} else if as_p > 1.0 {"
+why = """at `α s = 1` both branches give the same `b0`, `b1`, `ch1` and `cyh`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_monotone_rescaled"
+mutation = "replace > with >="
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = """for `c, y > 0` and finite `η < y`, `r_scale` is at least `∛c ∛y / ∛|η|` over the smallest and largest doubles, about 5e-319, so `s > 0`, and `s <= y` is finite: the guard never fires"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_monotone_rescaled"
+mutation = "replace && with ||"
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = """for `c, y > 0` and finite `η < y`, `r_scale` is at least `∛c ∛y / ∛|η|` over the smallest and largest doubles, about 5e-319, so `s > 0`, and `s <= y` is finite: both conditions always hold"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_root"
+mutation = "replace > with >="
+line_has = "let root = |u: f64, mu: f64, passes: u32| {\n        (u > 0.0 && u.is_finite() && mu > 0.0 && mu.is_finite())"
+columns = [12]
+why = """`u` is 0 only where `mu` is not a finite positive number: a start of 0 has the mean `0^(−m) = ∞`, and in the `μ` variable (`m > 1`) `u = mu^(−1/m)` of a finite mean is above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_unit_deviance"
+mutation = "replace && with ||"
+line_has = "if r > 0.0 && r.is_finite() {"
+why = """`num = 1 + α y` and `den = 1 + α μ` are at least 1 and finite here, so `r = num/den` lies in `[1/MAX, MAX]`: both conditions always hold"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_unit_deviance"
+mutation = "replace > with >="
+line_has = "if r > 0.0 && r.is_finite() {"
+why = """as above: `r` is never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_unit_deviance"
+mutation = "replace - with +"
+line_has = "num.ln() - den.ln()"
+why = """the branch is never taken: `r = num/den` is positive and finite for finite `num, den >= 1`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_unit_deviance"
+mutation = "replace - with /"
+line_has = "num.ln() - den.ln()"
+why = """the branch is never taken: `r = num/den` is positive and finite for finite `num, den >= 1`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "pick_global_min"
+mutation = "replace > with >="
+line_has = "let mut any_overflow = false;\n    for &(u, passes) in cands {\n        if !(u > 0.0 && u.is_finite()) {"
+columns = [16]
+why = """at `u = 0`, with `y > 0` as every caller has it, the deviance is infinite or NaN, so the candidate only sets `any_overflow`, and the scaled comparison that then runs skips it and picks the same minimum"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "pooled_step_root"
+mutation = "replace > with >="
+line_has = "(u > 0.0 && u.is_finite()).then_some(Root { u, mu, passes: 0 })"
+why = """`u = √mu` of a finite `mu > 0` (checked above) is above 0 and finite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "pooled_step_root"
+mutation = "replace && with ||"
+line_has = "(u > 0.0 && u.is_finite()).then_some(Root { u, mu, passes: 0 })"
+why = """`u = √mu` of a finite `mu > 0` (checked above) is above 0 and finite, so both conditions always hold"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "pooled_root"
+mutation = "replace > with >="
+line_has = "(u > 0.0 && u.is_finite() && mu > 0.0 && mu.is_finite()).then_some(Root { u, mu, passes: 0 })"
+columns = [37]
+why = """at `mu = 0`, `u = mu^(−p1)` with `p1 > 0` is infinite, which the test of `u` refuses"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "frexp_f64"
+mutation = "replace | with ^"
+line_has = "let mant = f64::from_bits((bits & !(0x7ff_u64 << 52)) | (1022_u64 << 52));"
+why = """the left side has the exponent field cleared, so the two share no bit and `|` and `^` agree"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ldexp_f64"
+mutation = "replace | with ^"
+line_has = "let bits = (m.to_bits() & !(0x7ff_u64 << 52)) | ((exp_biased as u64) << 52);"
+why = """the left side has the exponent field cleared, and `exp_biased` in `1..2047` fills only that field: no shared bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ldexp_f64"
+mutation = "replace | with ^"
+line_has = "let scaled_bits = (m.to_bits() & !(0x7ff_u64 << 52)) | (((exp_biased + 54) as u64) << 52);"
+why = """the left side has the exponent field cleared, and `exp_biased + 54` in `2..=54` fills only that field: no shared bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "poisson_identity_root"
+mutation = "replace > with >="
+line_has = "} else if eta > 0.0 {"
+why = """at `η = ±0` the step `η / (1 + c/η)` is `±0`, which `pos_root` refuses, as the `None` branch does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "poisson_sqrt_root"
+mutation = "replace > with >="
+line_has = "    if eta > 0.0 {"
+why = """at `η = ±0` the step `η / (1 + 2c)` is `±0`, which `pos_root` refuses, as the `None` branch does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "binomial_identity_zero"
+mutation = "replace > with >="
+line_has = "if in_domain && eta > 0.0 && eta < 1.0 {"
+why = """at `η = ±0` the step `η / (1 + c/(η (1 − η)))` is `±0`, which `unit_root` refuses, as the `None` at the end does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "gamma_identity_root"
+mutation = "replace < with <="
+line_has = "if !eh.is_finite() || (eta < y && (ch < 1e-100 || eh < -1e100)) {"
+columns = [32]
+why = """`eta == y` has returned above, so the two comparisons agree"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "gamma_identity_root"
+mutation = "replace > with >="
+line_has = "if eta > y && yh < f64::MIN_POSITIVE * 1e16 && ch >= 1.0 {"
+why = """`eta == y` has returned above, so the two comparisons agree"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "gamma_identity_root"
+mutation = "replace > with >="
+line_has = "let t1 = if ch > 0.0 {"
+why = """at `ch = 0` the seed is `cbrt(0) / cbrt(4) = 0`, the other branch's value"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "gamma_identity_root"
+mutation = "replace < with <="
+line_has = "let hi = if hi_cand < 1.0 && hi_cand > lo && f(hi_cand) >= 0.0 {"
+why = """`hi_cand <= 1`, and below 1 it is above `lo` and `f(hi_cand) >= 0` (each of its terms makes one term of `f` at least `2 ch`): every joining of the three gives the same `hi`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "gamma_identity_root"
+mutation = "replace && with ||"
+line_has = "let hi = if hi_cand < 1.0 && hi_cand > lo && f(hi_cand) >= 0.0 {"
+why = """`hi_cand <= 1`, and below 1 it is above `lo` and `f(hi_cand) >= 0` (each of its terms makes one term of `f` at least `2 ch`): every joining of the three gives the same `hi`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "gamma_identity_root"
+mutation = "replace > with >="
+line_has = "let hi = if hi_cand < 1.0 && hi_cand > lo && f(hi_cand) >= 0.0 {"
+why = """`hi_cand <= 1`, and below 1 it is above `lo` and `f(hi_cand) >= 0` (each of its terms makes one term of `f` at least `2 ch`): every joining of the three gives the same `hi`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "gamma_identity_root"
+mutation = "replace > with >="
+line_has = "if eh > 0.0 && disc > 0.0 {"
+columns = [11]
+why = """at `eh = 0` the discriminant is `-3 ch < 0`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "gamma_identity_root"
+mutation = "replace > with >="
+line_has = "let r1 = if r2 > 0.0 { ch / (3.0 * r2) } else { 0.0 };"
+why = """`eh > 0` and `disc > 0` here, so `r2 > 0`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "gamma_identity_root"
+mutation = "replace > with >="
+line_has = "if r1 > t_lo {"
+why = """at `r1 = t_lo = y/s` the first bracket is empty and `P < 0` there, so its sign test fails"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "gamma_identity_root"
+mutation = "replace < with <="
+line_has = "if lo2 < t_hi && f(lo2) <= 0.0 && f(t_hi) >= 0.0 {"
+why = """`r2 <= 2/3` and `t_lo = 1` needs `eta = y`, returned above, so `lo2 < t_hi` always"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace > with >="
+line_has = "if alpha * eta > 1.0 {"
+why = """at `alpha eta = 1` the discriminant is `4 - 4 alpha c <= 0`, since `c >= eta`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace > with >="
+line_has = "if u2 > 0.0 && u2.is_finite() {"
+why = """`alpha eta > 1` makes `u2` positive here"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace && with ||"
+line_has = "if u2 > 0.0 && u2.is_finite() {"
+why = """`u2` is positive here, and an infinite `u2` makes `diff` infinite, never below 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace > with >="
+line_has = "if eta > 0.0 {"
+why = """at `eta = 0` the step is 0, which `pos_root` refuses, as the `None` branch does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace > with >="
+line_has = "} else if as_prod > 1.0 {"
+why = """at `alpha s = 1` both branches give the same value"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace < with <="
+line_has = "if !eh.is_finite() || (eta < y && (ch < 1e-100 || eh < -1e100)) {"
+columns = [32]
+why = """`eta == y` has returned above, so the two comparisons agree"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace > with >="
+line_has = "if eta > y"
+why = """`eta == y` has returned above, so the two comparisons agree"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace + with -"
+line_has = "&& scaled_ratio(&[eta, 1.0 + ay], &[c]) < 1e-20"
+why = """where the ratio could be 1e-20 or more, `ch >= 1` and this `y/eta` leave `alpha y` under 1e-270, so `1 - alpha y` and `1 + alpha y` are both 1; elsewhere the test passes either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace > with >="
+line_has = "let c2_raw = if !as_prod.is_infinite() && ae.is_finite() {\n        if as_prod > 1.0 {"
+columns = [20]
+why = """at `alpha s = 1` both branches give the same value"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace > with >="
+line_has = "let in_cancel = eh > 0.0 && 0.5 * eta <= c && c <= 2.0 * eta;"
+why = """at `eh = 0`, `eta = 0` and `c <= 2 eta` fails, as `c > 0`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace / with %"
+line_has = "((ce / s) / s) / alpha"
+columns = [18, 23]
+why = "`alpha s` has overflowed, so `s > 1`: `ce % s` is `ce` wherever `|ce| < s` (at `c = 2 eta = 2 s` it is 0), and `(ce / s) % s` is `ce / s` since `|ce / s| <= 1`; divided by `alpha` the coefficient is under 1 / (alpha s) < 1e-300 either way, and never moves the root"
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace > with >="
+line_has = "let t1 = if b1 > 0.0 && ch > 0.0 {"
+columns = [24]
+why = """at 0 the quotient is infinite, which is what the other branch gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace && with ||"
+line_has = "let t1 = if b1 > 0.0 && ch > 0.0 {"
+why = """`ch > 0` here (a `ch` under 1e-100 with `eta < y` went to the rescaled solver), so the test is always true"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace > with >="
+line_has = "let t1 = if b1 > 0.0 && ch > 0.0 {"
+columns = [36]
+why = """`ch > 0` here (a `ch` under 1e-100 with `eta < y` went to the rescaled solver), so the test is always true"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace > with >="
+line_has = "let t2 = if c2_pos > 0.0 {"
+why = """at 0 the quotient is infinite, which is what the other branch gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace > with >="
+line_has = "let t3 = if ch > 0.0 {"
+why = """`ch > 0` here (a `ch` under 1e-100 with `eta < y` went to the rescaled solver), so the test is always true"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace > with >="
+line_has = "let h1 = if b1 > 0.0 {"
+why = """at 0 the quotient is infinite, which is what the other branch gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace > with >="
+line_has = "let h2 = if c2_pos > 0.0 {"
+why = """at 0 the quotient is infinite, which is what the other branch gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace > with >="
+line_has = "let h3 = if ch > 0.0 {"
+why = """`ch > 0` here (a `ch` under 1e-100 with `eta < y` went to the rescaled solver), so the test is always true"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace < with <="
+line_has = "let hi = if hi_cand < 1.0 && hi_cand > lo && f(hi_cand) >= 0.0 {"
+why = """`hi_cand <= 1`, and below 1 it is above `lo` and `f(hi_cand) >= 0` (each of its terms makes one term of `f` at least `2 ch`): every joining of the three gives the same `hi`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace && with ||"
+line_has = "let hi = if hi_cand < 1.0 && hi_cand > lo && f(hi_cand) >= 0.0 {"
+why = """`hi_cand <= 1`, and below 1 it is above `lo` and `f(hi_cand) >= 0` (each of its terms makes one term of `f` at least `2 ch`): every joining of the three gives the same `hi`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace > with >="
+line_has = "let hi = if hi_cand < 1.0 && hi_cand > lo && f(hi_cand) >= 0.0 {"
+why = """`hi_cand <= 1`, and below 1 it is above `lo` and `f(hi_cand) >= 0` (each of its terms makes one term of `f` at least `2 ch`): every joining of the three gives the same `hi`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace < with <="
+line_has = "if qc < 0.0 {"
+why = """at `qc = 0` both arms give the critical point `-2 qb / qa`, or 0, and the same bracket is solved"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace && with ||"
+line_has = "if lo2 <= t_hi && f(lo2) <= 0.0 && f(t_hi) >= 0.0 {"
+why = """`P` falls at first (`qc < 0`), so it is below 0 at `lo2`, not below 0 at `t_hi`, and `lo2 <= t_hi`: all three hold, however joined"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace < with <="
+line_has = "} else if qb < 0.0 {"
+why = """at `qb = 0` a positive discriminant needs `qc < 0`, the branch above"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace > with >="
+line_has = "let r1 = if r2 > 0.0 { qc / (qa * r2) } else { 0.0 };"
+why = """`qb < 0` here, so `r2 > 0`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace > with >="
+line_has = "if r1 > t_lo {"
+why = """at `r1 = t_lo` the first bracket is empty and `P < 0` there, so its sign test fails"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace < with <="
+line_has = "if lo2 < t_hi && f(lo2) <= 0.0 && f(t_hi) >= 0.0 {"
+why = """`P` rises past `eta`, so both critical points are below it and `lo2 < 1 = t_hi`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_identity_root"
+mutation = "replace < with <="
+line_has = "if !eh.is_finite() || (eta < y && (ch < 1e-100 || eh < -1e100)) {"
+columns = [32]
+why = """`eta == y` has returned above, so the two comparisons agree"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_identity_root"
+mutation = "replace * with /"
+line_has = "let d2f = |t: f64| a0 * ((12.0 * t - 6.0 * eh) * t);"
+columns = [46]
+why = """`d2f` is the slope `r1` and `r2` are searched with: they only bound the brackets and their passes are not counted, and the safeguarded search stops at the same point to rounding with this slope"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_identity_root"
+mutation = "replace > with >="
+line_has = "let t1 = if ch > 0.0 {"
+why = """at `ch = 0` the seed is `sqrt(sqrt(0) / 2) = 0`, the other branch's value"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_identity_root"
+mutation = "replace > with >="
+line_has = "let t2 = if eh < 0.0 && ch > 0.0 {"
+why = """`ch > 0` here (a `ch` under 1e-100 with `eta < y`, as every `eh <= 0` row is, went to the rescaled solver)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_identity_root"
+mutation = "replace > with >="
+line_has = "let h1 = if ch > 0.0 {"
+why = """`ch > 0` here (a `ch` under 1e-100 with `eta < y`, as every `eh <= 0` row is, went to the rescaled solver)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_identity_root"
+mutation = "replace > with >="
+line_has = "let h2 = if eh < 0.0 && ch > 0.0 {"
+why = """`ch > 0` here (a `ch` under 1e-100 with `eta < y`, as every `eh <= 0` row is, went to the rescaled solver)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_identity_root"
+mutation = "replace < with <="
+line_has = "let hi = if hi_cand < 1.0 && hi_cand > lo && f(hi_cand) >= 0.0 {"
+why = """`hi_cand <= 1`, and below 1 it is above `lo` and `f(hi_cand) >= 0` (each of its terms makes one term of `f` at least `2 ch`): every joining of the three gives the same `hi`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_identity_root"
+mutation = "replace && with ||"
+line_has = "let hi = if hi_cand < 1.0 && hi_cand > lo && f(hi_cand) >= 0.0 {"
+why = """`hi_cand <= 1`, and below 1 it is above `lo` and `f(hi_cand) >= 0` (each of its terms makes one term of `f` at least `2 ch`): every joining of the three gives the same `hi`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_identity_root"
+mutation = "replace > with >="
+line_has = "let hi = if hi_cand < 1.0 && hi_cand > lo && f(hi_cand) >= 0.0 {"
+why = """`hi_cand <= 1`, and below 1 it is above `lo` and `f(hi_cand) >= 0` (each of its terms makes one term of `f` at least `2 ch`): every joining of the three gives the same `hi`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_identity_root"
+mutation = "replace > with >="
+line_has = "if eh > 0.0 {"
+why = """`eh = 0` means `eta < y`, so `ch >= 1e-100` and `df(0) = a1 > 0`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_identity_root"
+mutation = "replace * with /"
+line_has = "let t_infl = 0.5 * eh;"
+why = """at `eh = 1` (`eta > y`) `0.5 / eh` is `0.5 eh`; with `eta < y` `P` has one root and every bracket used holds a sign change, so it is found whatever `t_infl`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_identity_root"
+mutation = "replace / with %"
+line_has = "let ratio = ch.sqrt() / eh.sqrt();"
+why = """`r1` is bracketed by `t_infl` or a point where `df <= 0`, and `pos_lower_bound` falls back to the smallest normal, where `df > 0`: every such choice holds the same `r1`, which only bounds the outer brackets and whose passes are not counted"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_identity_root"
+mutation = "replace / with *"
+line_has = "let ratio = ch.sqrt() / eh.sqrt();"
+why = """`r1` is bracketed by `t_infl` or a point where `df <= 0`, and `pos_lower_bound` falls back to the smallest normal, where `df > 0`: every such choice holds the same `r1`, which only bounds the outer brackets and whose passes are not counted"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_identity_root"
+mutation = "replace * with +"
+line_has = "let r1_lo_cand = (0.5 * ratio).min(0.5 * t_infl);"
+columns = [56]
+why = """`r1` is bracketed by `t_infl` or a point where `df <= 0`, and `pos_lower_bound` falls back to the smallest normal, where `df > 0`: every such choice holds the same `r1`, which only bounds the outer brackets and whose passes are not counted"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_identity_root"
+mutation = "replace * with /"
+line_has = "let r1_lo_cand = (0.5 * ratio).min(0.5 * t_infl);"
+columns = [56]
+why = """`r1` is bracketed by `t_infl` or a point where `df <= 0`, and `pos_lower_bound` falls back to the smallest normal, where `df > 0`: every such choice holds the same `r1`, which only bounds the outer brackets and whose passes are not counted"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_identity_root"
+mutation = "replace < with <="
+line_has = "let r1_hi = if r1_hi_cand < t_infl"
+why = """`r1` is bracketed by `t_infl` or a point where `df <= 0`, and `pos_lower_bound` falls back to the smallest normal, where `df > 0`: every such choice holds the same `r1`, which only bounds the outer brackets and whose passes are not counted"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_identity_root"
+mutation = "replace && with ||"
+line_has = "&& r1_hi_cand > r1_lo"
+why = """`r1` is bracketed by `t_infl` or a point where `df <= 0`, and `pos_lower_bound` falls back to the smallest normal, where `df > 0`: every such choice holds the same `r1`, which only bounds the outer brackets and whose passes are not counted"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_identity_root"
+mutation = "replace > with >="
+line_has = "&& r1_hi_cand > r1_lo"
+why = """`r1` is bracketed by `t_infl` or a point where `df <= 0`, and `pos_lower_bound` falls back to the smallest normal, where `df > 0`: every such choice holds the same `r1`, which only bounds the outer brackets and whose passes are not counted"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_identity_root"
+mutation = "replace && with ||"
+line_has = "&& neg_df(r1_hi_cand) >= 0.0"
+why = """`r1` is bracketed by `t_infl` or a point where `df <= 0`, and `pos_lower_bound` falls back to the smallest normal, where `df > 0`: every such choice holds the same `r1`, which only bounds the outer brackets and whose passes are not counted"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_identity_root"
+mutation = "replace * with /"
+line_has = "let (r2, _) = solve_bracket(df, d2f, t_infl, 0.75 * eh);"
+why = """`r1` and `r2` only bound the outer brackets and their passes are not counted: with this slope or bound the safeguarded search stops at the same critical point"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_identity_root"
+mutation = "replace < with <="
+line_has = "if ft_lo == 0.0 && yh < r1 {"
+why = """at `yh = r1` the bracket is one point: both routes return `y`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_identity_root"
+mutation = "replace && with ||"
+line_has = "} else if a1 == 0.0 && eta > y {"
+why = """`r1 <= t_lo = y/s` with `eta > y` means `sqrt(c / (3 eta)) <= s r1 <= y`, so `u_r1 > y` fails"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_identity_root"
+mutation = "replace > with >="
+line_has = "} else if a1 == 0.0 && eta > y {"
+why = """`eta == y` has returned above"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_identity_root"
+mutation = "replace > with >="
+line_has = "if u_r1 > y"
+why = """at `u_r1 = y` the added candidate is `y`, where `Phi` is `(eta - y)^2 / 2`, far above the `1.5 eta y` of the root about `eta`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_identity_root"
+mutation = "replace < with <="
+line_has = "&& u_r1 < 0.5 * eta"
+why = """`u_r1 = sqrt(c / (3 eta))` with `c / eta^3` underflowed is far below `0.5 eta`: the test always holds"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_identity_root"
+mutation = "replace * with +"
+line_has = "&& u_r1 < 0.5 * eta"
+why = """`u_r1 = sqrt(c / (3 eta))` with `c / eta^3` underflowed is far below `0.5 eta` and `0.5 + eta`: the test always holds"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "ig_identity_root"
+mutation = "replace < with <="
+line_has = "if lo2 < t_hi && f(lo2) <= 0.0 && f(t_hi) >= 0.0 {"
+why = """`r2 < 0.75 eh`, so `lo2 < t_hi` always"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "negative_binomial_root"
+mutation = "replace > with >="
+line_has = "if r > 0.0 {"
+why = """at `r = 0` the mutant takes `hi = d`; then `ln_s` is 0, the pass moves by 0 and the loop breaks at the same `d`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "negative_binomial_root"
+mutation = "replace < with <="
+line_has = "} else if r < 0.0 {"
+why = """at `r = 0` the mutant takes `lo = d`; then `ln_s` is 0, the pass moves by 0 and the loop breaks at the same `d`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "negative_binomial_root"
+mutation = "replace > with >="
+line_has = "if r > 0.0 && !inside(next) {"
+why = """`r = 0` has broken out above, and a `NaN` fails both"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/level.rs"
+function = "Level::identified"
+mutation = "replace > with >="
+line_has = "if !(sw > 0.0 && sw.is_finite() && self.w2 > 0.0) {"
+columns = [17]
+why = """a `Σw` of 0 let past the test leaves no family identified: the counts' \
+effective events are 0 and the spread's degrees of freedom are not above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/level.rs"
+function = "Level::identified"
+mutation = "delete match arm GlmFamily::Binomial"
+line_has = "GlmFamily::Binomial => swy * (1.0 - ybar),"
+why = """the binomial reads `scaled` only to refuse a share of 0 or 1, which \
+its effective ones and zeros, each above a half, refuse as well"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/level.rs"
+function = "Level::identified"
+mutation = "replace * with +"
+line_has = "GlmFamily::Binomial => swy * (1.0 - ybar),"
+why = """the binomial reads `scaled` only to refuse a share of 0 or 1, which \
+its effective ones and zeros, each above a half, refuse as well"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/level.rs"
+function = "Level::identified"
+mutation = "replace * with /"
+line_has = "GlmFamily::Binomial => swy * (1.0 - ybar),"
+why = """the binomial reads `scaled` only to refuse a share of 0 or 1, which \
+its effective ones and zeros, each above a half, refuse as well"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/level.rs"
+function = "Level::identified"
+mutation = "replace - with +"
+line_has = "GlmFamily::Binomial => swy * (1.0 - ybar),"
+why = """the binomial reads `scaled` only to refuse a share of 0 or 1, which \
+its effective ones and zeros, each above a half, refuse as well"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/level.rs"
+function = "Level::identified"
+mutation = "replace - with /"
+line_has = "GlmFamily::Binomial => swy * (1.0 - ybar),"
+why = """the binomial reads `scaled` only to refuse a share of 0 or 1, which \
+its effective ones and zeros, each above a half, refuse as well"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/curvature.rs"
+function = "scale"
+mutation = "replace > with >="
+line_has = "if !(one > 0.0 && one.is_finite()) {"
+why = """a `1 + a` of 0 gives a scale of 0, infinity or 1 by the sign of the \
+power, and the last line refuses each"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/curvature.rs"
+function = "scale"
+mutation = "replace < with <="
+line_has = "while d < g.len() {"
+why = """`d` runs over the diagonal of a packed triangle, `i (i + 3) / 2`, and \
+steps past its length without landing on it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/adaptive.rs"
+function = "Glm::adaptive_check"
+mutation = "replace > with >="
+line_has = "if h > h_max {"
+why = """a leverage equal to the largest writes the same number over it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/adaptive.rs"
+function = "Glm::adaptive_check"
+mutation = "replace > with >="
+line_has = "_ if w_sum > unit * edf => pearson / (w_sum - unit * edf),"
+columns = [24]
+why = """at `w_sum = u edf` the other arm gives `pearson / 0`, infinite or not a number, \
+and `precise` and the replay refuse both as they refuse an infinite dispersion"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/adaptive.rs"
+function = "Glm::replay_of"
+mutation = "replace match guard w_sum > unit * edf with true"
+line_has = "_ if w_sum > unit * edf => pearson / (w_sum - unit * edf),"
+why = """`φ` is read by the replay alone, which is infinite for a `φ` that is not above 0 \
+and finite, as this arm's is wherever the weight is not above `u edf`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/adaptive.rs"
+function = "Glm::replay_of"
+mutation = "replace > with >="
+line_has = "_ if w_sum > unit * edf => pearson / (w_sum - unit * edf),"
+why = """at `w_sum = u edf` the other arm gives `pearson / 0`, which the replay refuses \
+as it refuses an infinite dispersion"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "ridge_share"
+mutation = "replace > with >="
+line_has = ".filter(|&e| pen[e] > 0.0 && g[at(e, e)] > 0.0)"
+columns = [29]
+why = """`pen[e] >= 0` also lets in an unpenalized coefficient, whose share is \
+`0 · [(G + P)⁻¹]_ee`: 0, which the fold from 0 by `f64::max` passes over, \
+and NaN (`0 · ∞`), which `f64::max` drops"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "upper_bound_factor"
+mutation = "replace > with >="
+line_has = "if nu > 0.0 && b > 0.0 {"
+columns = [11, 22]
+why = """at `nu = 0` or below, `c = 2/(9 nu)` is infinite or negative and `b` is \
+NaN or negative infinity, so the second clause is false either way; and at \
+`b = 0` the quotient `1/b³` is `+∞`, the other branch's answer (`b` is a \
+difference of finite numbers, so its zero is `+0.0`)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "log_link_unit_deviance"
+mutation = "replace > with >="
+line_has = "let a = if y > 0.0 {"
+why = """`y = 0` reaches the line only where the family takes it, a Tweedie power \
+under 2 (the call is on a row whose target passed `Family::takes`), and there \
+`0^(2−p)` is 0 and `a` is 0 either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "solve_held"
+mutation = "replace > with >="
+line_has = "if held > 0.0 && pen.first() == Some(&0.0) {"
+why = """`held = 0` then writes `pen[0] = 0`, what it holds already, and solves \
+the same system again, which fails as it did, so the answer is `None` and \
+`pen` is as it came, both ways; `held` is never negative"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "Glm::decay_share"
+mutation = "replace > with >="
+line_has = "if w > 0.0 && lam * w + weight != weight {"
+why = """at `w = 0` the second clause is `weight != weight`, false, so the \
+branch is not taken either way; a target's weight is never negative"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "Glm::tracks_tweedie_zeros"
+mutation = "replace < with <="
+line_has = "&& self.cfg.var_power < 2.0"
+why = """the two part only at a power of exactly 2, which `Family::check` \
+refuses, as a model is built and as a state is restored"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "Glm::dispersion_read"
+mutation = "replace > with >="
+line_has = "if !(s_rows > 0.0 && s_pos > 0.0) {"
+columns = [25, 40]
+why = """`s_pos` counts a part of the rows `s_rows` counts, aged alike, so it is \
+never above it (rounding is monotone). At `s_rows = s_pos = 0` the other \
+clause still refuses; at `s_pos = 0` with rows, `q = 0` gives `ratio = 0/0`, \
+a NaN count, an infinite factor and so the same `+∞`. A count of positives \
+above the rows' is only a hand-made state's, within restore's `1e-12`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "Glm::dispersion_read"
+mutation = "replace && with ||"
+line_has = "if !(s_rows > 0.0 && s_pos > 0.0) {"
+why = """the two part only with rows and no positive row, or the reverse. With \
+rows and no positive row, `q = 0` gives `ratio = 0/0`, a NaN count, an \
+infinite factor and so the same `+∞`; positives without rows are not a \
+state the model makes, `s_pos` counting a part of the rows `s_rows` counts"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "Glm::reading_with"
+mutation = "replace > with >="
+line_has = "if e1 > 0.5 * rho && e0 > 0.5 * rho {"
+why = """at `e = ρ/2`, for either count, its difference from `ρ/2` is `+0.0`, \
+so the harmonic form is `1/(∞ + 1/x) = 0`, the other branch's 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "Glm::reading_with"
+mutation = "replace > with >="
+line_has = "if g00 > info_cap {"
+why = """at `g00 = info_cap`, which is above 0 and finite here, the quotient \
+`g00 / info_cap` is exactly 1 and `s² · 1` is `s²`, the other branch's \
+answer"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_root_bracketed"
+mutation = "replace || with &&"
+line_has = "if mid <= lo || mid >= hi {"
+why = """the midpoint lands on an end only where the two are adjacent doubles, \
+whose width is at most `eps max(1, |lo|)`, where the loop's own test has \
+already stopped"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "poisson_sqrt_root"
+mutation = "replace * with +"
+line_has = "if !(under.is_finite() && (4.0 * c * y).is_finite()) {"
+columns = [40, 44]
+why = """the second test adds nothing to the first: `under = 8 (1 + 2c) c y`, and \
+`8 (1 + 2c) c >= 8 c > 4 c`, so where `under` is finite `4 c y` is (rounding is monotone). \
+`4 + c y` and `4 c + y` are finite there too: `c y <= under / 8`; and `4 c + y` could \
+overflow only with `4 c` or `y` past half the largest double, where `4 c` past it makes \
+`under >= 16 c²` infinite, and `y` past it leaves `8 c <= 2`, so `y + 4 c` rounds to `y`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_unit_deviance"
+mutation = "replace > with >="
+line_has = "if y > 0.0 && a * y > 1.0 && a * mu > 1.0 {"
+columns = [18]
+why = """the two part only at `y = 0`, where `a * y` is 0, not past 1, so the second test \
+refuses the row either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "gamma_identity_root"
+mutation = "replace > with >="
+line_has = "} else if r1 > t_lo {"
+why = """at `r1 == t_lo` the extra lower interval is the one point `t_lo = y/s`, taken only \
+where `f(t_lo)` underflows to 0 (`yh²` under the least double, `c` near `2 y s`): it adds \
+the candidate `u = y`, whose `Φ` is near `(y − η)²/2`, far above the upper root's, which \
+[`pick_global_min`] keeps; `eta = 1` to 1024 and `y = 2^-540` to 2^-950 give the same roots \
+and passes either way. Elsewhere `f(t_lo) < 0` and no candidate is added"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace > with >="
+line_has = "} else if r1 > t_lo {"
+why = """at `r1 == t_lo` the extra lower interval is the one point `t_lo = y/s`, taken only \
+where `f(t_lo)` underflows to 0 (`α s` past `2^500`, `y/s` small): it adds the candidate \
+`u = y`, whose `Φ` is near `(y − η)²/2`, far above the upper root's, which [`pick_global_min`] \
+keeps (`P < 0` from `y` up to that root, so `Φ` falls all the way there); `α = 2^580` to \
+2^700 with `c` set for `r1 == y` give the same roots and passes either way. Elsewhere \
+`f(t_lo) < 0` and no candidate is added"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "Glm::row_error_inflation_inner"
+mutation = "replace && with ||"
+line_has = "if h.is_finite() && h >= 0.0 {"
+why = """`h = W s²` is a Fisher weight times a variance, never below 0, so only a NaN \
+or an infinite `h` fails the line, and both leave the slot at `+∞`: NaN fails each \
+side of `||` as well, and `√(1 + ∞)` is `∞`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "Glm::prox_learn"
+mutation = "replace > with >="
+line_has = "if q0 > 0.0 && q1 > 0.0 && q0.is_finite() && q1.is_finite() {"
+columns = [19, 31]
+why = """a `q0` or `q1` of 0 makes the ratio `q0 / q1` 0, `+∞` or NaN, so `gamma`, a \
+positive power of it, is too, and the next line refuses it, as the original does here"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "Glm::learn_scales"
+mutation = "replace > with >="
+line_has = "if weight > 0.0 && total > 0.0 && x.iter().all(|v| v.is_finite()) {"
+columns = [19, 34]
+why = """`total` is at least `weight`, so where `weight > 0` it is above 0; at a weight of \
+0 the step has `f = 0 / total = 0`, which leaves every mean square and mean as it was \
+(`d²` is finite under the input bound) and the weight at `λW + 0`, as the other \
+branch does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "variance_power"
+mutation = "delete match arm GlmFamily::NegativeBinomial"
+line_has = "GlmFamily::NegativeBinomial => f64::NAN,"
+why = """no reader's answer moves with the value for the negative binomial: the guard \
+and the curvature re-read take it under a power-variance log link alone, a level keeps \
+raw weights only there, and a deletion's move reads `p − 1` only under a link other \
+than the identity and the square root, which the influence reads (links not defined at \
+0) do not reach for this family"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "row_variance"
+mutation = "replace < with <="
+line_has = "let v = rho * if spread < 0.0 { 0.0 } else { spread };"
+why = """they differ only at a `spread` of 0, where `spread` is `a − a = +0`, the \
+value the other arm gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "guard_root"
+mutation = "replace < with <="
+line_has = "if -h_lo < hi {"
+why = """they differ only where `−h(0) = hi`, and then give `hi` the value it has"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "guard_root"
+mutation = "replace > with >="
+line_has = "let next = if h > 0.0 {"
+why = """they differ only at `h = 0` exactly, where the mutant takes the pass `d − 0`, \
+which does not move `d`, so it stops at the `next == d` below, as the original stops at \
+its `else`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "<impl OnlineModel for Glm>::step_row_into"
+mutation = "replace match guard emit_se with true"
+line_has = "Some(crate::Extra::Glm { se_eta }) if emit_se => se_eta,"
+why = """the guard only picks the buffer `se_eta` starts from: without `emit_se_eta` it \
+is cleared, not filled and not returned (`emit_se.then_some`), whichever buffer it was"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/cfg.rs"
+function = "default_glm_max_se"
+mutation = "replace default_glm_max_se -> f64 with 1.0"
+line_has = """fn default_glm_max_se() -> f64 {
+    DEFAULT_GLM_MAX_SE"""
+why = """the body is `DEFAULT_GLM_MAX_SE`, which is 1.0, so the mutant returns the \
+same number; a change of that constant would end this, and \
+`settings_tests::the_gate_settings_are_written_only_off_their_defaults` holds a file \
+without `max_se` to 1.0"""

@@ -24,6 +24,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+import workflow_model
+
 TIER = "essential"
 
 REPO = Path(__file__).resolve().parents[1]
@@ -36,6 +38,7 @@ def _load(name: str) -> dict:
 
 RELEASE = _load("release.yml")
 CI = _load("ci.yml")
+SUITES = _load("suites.yml")
 # PyYAML reads the key `on` as the boolean True.
 TRIGGERS = RELEASE.get("on", RELEASE.get(True))
 JOBS = RELEASE["jobs"]
@@ -56,7 +59,7 @@ def test_a_release_is_dispatched_never_tagged_by_hand():
 
 
 def test_the_version_is_checked_before_anything_is_built():
-    for job in ("sdist", "build"):
+    for job in ("sdist", "build", "cli"):
         assert "version" in _needs(job), job
     steps = " ".join(str(s.get("run", "")) for s in JOBS["version"]["steps"])
     assert "scripts/release_version.py" in steps
@@ -70,11 +73,15 @@ def test_ci_runs_inside_the_release_on_every_os():
     assert JOBS["ci"]["uses"] == "./.github/workflows/ci.yml"
     ci_triggers = CI.get("on", CI.get(True))
     assert "workflow_call" in ci_triggers
-    # A call takes the caller's event: a dispatch, whose clause of the
-    # matrix brings macOS and Windows.
-    matrix = " ".join(str(CI["jobs"]["test"]["strategy"]["matrix"]["os"]).split())
-    clause = next(c for c in matrix.split("||") if "workflow_dispatch" in c)
-    assert "macos-latest" in clause and "windows-latest" in clause
+    # A call takes the caller's event: a dispatch, which brings macOS and
+    # Windows.
+    ran = {
+        (j.runs_on, "rust" if j.matrix["part"] == "rust" else "pytest")
+        for j in workflow_model.jobs(CI, "workflow_dispatch")
+        if "part" in j.matrix
+    }
+    oses = ("ubuntu-latest", "macos-latest", "windows-latest", "windows-2022")
+    assert ran == {(o, kind) for o in oses for kind in ("rust", "pytest")}
 
 
 def test_the_pages_grant_to_ci_is_inert():
@@ -88,10 +95,10 @@ def test_the_pages_grant_to_ci_is_inert():
     assert grant["contents"] == "read" and grant["actions"] == "read"
     docs_if = CI["jobs"]["docs"]["if"]
     assert "github.event_name == 'push'" in docs_if
-    # The test job reads the oracle runs' dataset artifact on a cache miss
+    # The test jobs read the oracle runs' dataset artifact on a cache miss
     # (.github/actions/last-datasets); every other job reads the code alone.
     for job, spec in CI["jobs"].items():
-        if job == "test":
+        if job in ("test", "test-macos", "test-windows"):
             assert spec["permissions"] == {"contents": "read", "actions": "read"}, job
         elif job != "docs":
             assert spec["permissions"] == {"contents": "read"}, job
@@ -120,14 +127,96 @@ AFTER_UPLOAD = {"publish", "tag", "release", "verify"}
 def test_publishing_waits_for_every_job_and_the_tag_waits_for_publishing():
     """Every job but the ones that follow the upload is upstream of it,
     directly or through another job. A literal list of ``publish``'s needs
-    passed with a new job left out of it (task 160, TC8)."""
+    passed with a new job left out of it (task 160, TC8). Each is a direct
+    ``needs`` of ``ready``: its verdict reads no other job's result."""
     assert set(JOBS) - AFTER_UPLOAD <= _transitive_needs("publish")
+    assert _needs("ready") == set(JOBS) - AFTER_UPLOAD - {"ready"}
+    assert _needs("publish") == {"version", "ready"}
     assert JOBS["publish"]["environment"] == "pypi"
     assert _needs("tag") == {"version", "publish"}
     assert _needs("release") == {"version", "tag"}
     assert _needs("verify") == {"version", "publish"}
     for job in AFTER_UPLOAD:
-        assert JOBS[job]["if"] == "inputs.publish", job
+        assert "inputs.publish" in JOBS[job]["if"], job
+
+
+#: What must have succeeded for each job after the lookup to run.
+FOLLOWS = {
+    "publish": ("version", "ready"),
+    "tag": ("publish",),
+    "release": ("tag",),
+    "verify": ("publish",),
+}
+
+
+@pytest.mark.parametrize("job", sorted(FOLLOWS))
+def test_nothing_after_the_tests_runs_on_a_job_that_did_not_succeed(job):
+    """A skipped ``ci`` would skip every job downstream of it by GitHub's own
+    rule, so these name the results they need, and a condition with a status
+    function in it runs whatever became of the jobs before: each must then
+    refuse every result but ``success``, a rehearsal and a cancelled run."""
+    good = {"cancelled": False, "inputs.publish": True}
+    good |= {f"needs.{n}.result": "success" for n in _needs(job)}
+
+    def runs(**change):
+        return bool(workflow_model.evaluate(JOBS[job]["if"], {**good, **change}))
+
+    assert "!cancelled()" in JOBS[job]["if"]
+    assert runs()
+    assert not runs(cancelled=True)
+    assert not runs(**{"inputs.publish": False})
+    for need in FOLLOWS[job]:
+        for result in ("failure", "cancelled", "skipped"):
+            assert not runs(**{f"needs.{need}.result": result}), (need, result)
+
+
+@pytest.mark.parametrize(("job", "output"), [("ci", "ci_run"), ("suites", "suites_run")])
+def test_the_tests_are_skipped_only_for_a_run_that_was_named(job, output):
+    """``accepted`` passed and names a run: skipped. It found none, failed,
+    was cancelled or never got a runner: the release runs them itself."""
+    assert _needs(job) == {"accepted"}
+
+    def runs(result, run, cancelled=False):
+        context = {
+            "cancelled": cancelled,
+            "needs.accepted.result": result,
+            f"needs.accepted.outputs.{output}": run,
+        }
+        return bool(workflow_model.evaluate(JOBS[job]["if"], context))
+
+    assert not runs("success", "123")
+    assert runs("success", "")
+    for result in ("failure", "cancelled", "skipped"):
+        assert runs(result, "") and runs(result, "123"), result
+    assert not runs("success", "", cancelled=True)
+
+
+def test_the_lookup_reads_and_asks_nothing_of_the_runs_input():
+    """The lookup runs in the release, on its own sha, with read scopes; what
+    it found is the job's two outputs. A dispatch input could name a run by
+    hand, so there is none."""
+    job = JOBS["accepted"]
+    assert "needs" not in job and "if" not in job
+    assert job["permissions"] == {"contents": "read", "actions": "read"}
+    assert job["outputs"] == {
+        o: f"${{{{ steps.lookup.outputs.{o} }}}}" for o in ("ci_run", "suites_run")
+    }
+    (step,) = [s for s in job["steps"] if s.get("id") == "lookup"]
+    assert " ".join(step["run"].split()).endswith(
+        'scripts/accepted_run.py lookup --sha "$GITHUB_SHA" --repo "$GITHUB_REPOSITORY"'
+    )
+    assert step["env"] == {"GH_TOKEN": "${{ github.token }}"}
+    assert not any("continue-on-error" in s for s in job["steps"])
+    assert set(TRIGGERS["workflow_dispatch"]["inputs"]) == {"publish"}
+
+
+def test_the_verdict_before_the_upload_always_runs():
+    job = JOBS["ready"]
+    assert job["if"] == "${{ !cancelled() }}"
+    (step,) = [s for s in job["steps"] if "run" in s]
+    assert step["run"] == "python3 scripts/accepted_run.py ready"
+    assert step["env"] == {"NEEDS": "${{ toJSON(needs) }}"}
+    assert "continue-on-error" not in step and "continue-on-error" not in job
 
 
 def test_the_release_is_held_to_the_oracle_ledger_on_its_own_sha():
@@ -137,7 +226,9 @@ def test_the_release_is_held_to_the_oracle_ledger_on_its_own_sha():
     job = JOBS["oracles"]
     assert job["uses"] == "./.github/workflows/oracles.yml"
     assert job["with"]["release-check"] == "${{ needs.version.outputs.version }}"
-    assert "oracles" in _needs("publish")
+    assert "oracles" in _needs("ready")
+    # Always the release's own run, never one that passed before it.
+    assert "if" not in job and "if" not in JOBS["budgets"]
     oracles = _load("oracles.yml")
     triggers = oracles.get("on", oracles.get(True))
     assert "release-check" in triggers["workflow_call"]["inputs"]
@@ -155,7 +246,7 @@ def test_numpy_is_tested_at_its_newest_and_its_next_release_candidate():
     Its newest stable is inside what the extra promises, so that leg holds
     back the upload; its next release candidate is early warning. Only NumPy
     moves, so a red leg names it."""
-    job = JOBS["next-numpy"]
+    job = SUITES["jobs"]["next-numpy"]
     legs = job["strategy"]["matrix"]["include"]
     blocking = [leg for leg in legs if leg["blocking"]]
     advisory = [leg for leg in legs if not leg["blocking"]]
@@ -163,13 +254,62 @@ def test_numpy_is_tested_at_its_newest_and_its_next_release_candidate():
     assert len(advisory) == 1 and advisory[0]["prerelease"] == "--prerelease=allow"
     assert job["continue-on-error"] == "${{ !matrix.blocking }}"
     runs = [str(s.get("run", "")) for s in job["steps"]]
-    assert "uv sync ${{ matrix.prerelease }} --upgrade-package numpy" in runs
+    sync = "uv sync --no-install-project ${{ matrix.prerelease }} --upgrade-package numpy"
+    assert sync in runs
     assert not any("--upgrade-package polars" in r for r in runs)
     assert any("pytest" in r for r in runs)
     canary = _load("polars-canary.yml")["jobs"]["next-numpy"]
     canary_runs = [str(s.get("run", "")) for s in canary["steps"]]
     assert "uv sync --prerelease=allow --upgrade-package numpy" in canary_runs
     assert any("pytest" in r for r in canary_runs)
+
+
+#: The jobs that run the suite on another Polars or NumPy.
+MOVED = [("suites.yml", job) for job in ("next-polars", "floor-polars", "next-numpy")] + [
+    ("polars-canary.yml", job) for job in ("latest-polars", "floor-polars", "next-numpy")
+]
+
+
+@pytest.mark.parametrize(("where", "job"), MOVED)
+def test_a_leg_tests_the_version_it_is_for(where, job):
+    """A plain ``uv run`` locks and syncs before its command, without the
+    flags of the ``uv sync`` before it, so ``--prerelease=allow`` was undone
+    before the first test, and the leg passed on the newest stable. Every
+    ``uv run`` here has ``--no-sync``, and the leg compares the installed
+    version with the one PyPI, or ``pyproject.toml``, says it is for: before
+    the build, and again after the last test, where nothing may pass over it."""
+    spec = _load(where)["jobs"][job]
+    steps = spec["steps"]
+    runs = [str(s.get("run", "")) for s in steps]
+    lines = [line.strip() for r in runs for line in r.splitlines()]
+    uses = [line for line in lines if re.search(r"\buv run\b", line)]
+    assert len(uses) >= 4
+    assert [u for u in uses if not u.startswith("uv run --no-sync ")] == []
+
+    leg = {
+        ("suites.yml", "next-polars"): '"${{ matrix.id }}"',
+        ("suites.yml", "next-numpy"): '"${{ matrix.id }}"',
+        ("polars-canary.yml", "latest-polars"): "polars-next",
+        ("polars-canary.yml", "next-numpy"): "numpy-next",
+    }.get((where, job), "polars-floor")
+    source = "floor" if job == "floor-polars" else "want"
+    (sync,) = [i for i, r in enumerate(runs) if r.startswith("uv sync ")]
+    if source == "want":
+        (want,) = [i for i, s in enumerate(steps) if s.get("id") == "want"]
+        assert runs[want] == f'python3 scripts/leg_version.py want {leg} >> "$GITHUB_OUTPUT"'
+        assert want < sync
+    if job == "next-numpy":
+        assert runs.index("python3 scripts/leg_version.py uncap numpy") < sync
+    check = (
+        f"uv run --no-sync python scripts/leg_version.py check {leg}"
+        f' "${{{{ steps.{source}.outputs.version }}}}"'
+    )
+    at = [i for i, r in enumerate(runs) if check in r.splitlines()]
+    tests = [i for i, r in enumerate(runs) if "pytest" in r]
+    builds = [i for i, r in enumerate(runs) if "maturin develop" in r]
+    assert len(at) == 2 and sync < at[0] < min(builds) and at[1] == max(tests) + 1
+    for i in at:
+        assert not {"if", "continue-on-error"} & set(steps[i]), steps[i]
 
 
 def _polars_floor() -> str:
@@ -196,12 +336,13 @@ def test_the_suite_runs_on_the_declared_polars_floor_before_a_release():
     canary's latest-Polars leg rewrites the pin to a bare `polars` before it
     runs, where this was the one failure among 4,921 on polars 2.0.0 (the
     canary of 2026-10-08; review round 5, F4b)."""
-    job = JOBS["floor-polars"]
+    job = SUITES["jobs"]["floor-polars"]
     assert "continue-on-error" not in job and "strategy" not in job
-    assert "floor-polars" in _transitive_needs("publish")
+    assert JOBS["suites"]["uses"] == "./.github/workflows/suites.yml"
+    assert "suites" in _needs("ready")
     canary = _load("polars-canary.yml")
     for where, spec in (
-        ("release.yml", job),
+        ("suites.yml", job),
         ("polars-canary.yml", canary["jobs"]["floor-polars"]),
     ):
         steps = spec["steps"]
@@ -215,8 +356,9 @@ def test_the_suite_runs_on_the_declared_polars_floor_before_a_release():
         ]
         runs = [str(s.get("run", "")) for s in steps]
         version = "${{ steps.floor.outputs.version }}"
+        only = "--no-install-project " if where == "suites.yml" else ""
         sync = (
-            f'uv sync --upgrade-package "polars=={version}"'
+            f'uv sync {only}--upgrade-package "polars=={version}"'
             f' --upgrade-package "polars-runtime-32=={version}"'
         )
         assert sync in runs, (where, runs)
@@ -224,8 +366,8 @@ def test_the_suite_runs_on_the_declared_polars_floor_before_a_release():
         # The whole suite: the release runs it in one process, the canary in
         # one a core and then the `serial` tests alone, as ci.yml does.
         marks = "not soak and not pins and not oracle_grid"
-        if where == "release.yml":
-            assert f'uv run pytest -q -m "{marks}"' in runs, where
+        if where == "suites.yml":
+            assert f'uv run --no-sync pytest -q -m "{marks}"' in runs, where
         else:
             pytest_ = "uv run --no-sync pytest -q"
             assert f'{pytest_} -n auto --dist worksteal -m "{marks} and not serial"' in runs, where
@@ -313,7 +455,7 @@ def test_the_legs_that_move_a_dependency_run_the_floor_python():
     meta = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     python = meta["requires-python"].removeprefix(">=")
     for job in ("next-polars", "next-numpy", "floor-polars"):
-        assert JOBS[job].get("env", {}).get("UV_PYTHON") == python, job
+        assert SUITES["jobs"][job].get("env", {}).get("UV_PYTHON") == python, job
 
 
 def test_the_state_hand_off_uses_the_lock_as_committed():
@@ -365,7 +507,8 @@ def test_every_build_uses_the_lock_as_committed():
     steps = JOBS["build"]["steps"]
     wheel = next(s for s in steps if s.get("name") == "build the wheel")
     assert "--locked" in wheel["with"]["args"].split()
-    builds = [s for s in steps if "cargo build" in str(s.get("run", ""))]
+    assert not any("cargo build" in str(s.get("run", "")) for s in steps)
+    builds = [s for s in JOBS["cli"]["steps"] if "cargo build" in str(s.get("run", ""))]
     assert len(builds) == 2, [s.get("name") for s in builds]
     for step in builds:
         assert "--locked" in step["run"].split(), step.get("name")
@@ -416,6 +559,8 @@ def test_every_uv_sync_uses_the_lock_as_committed_or_moves_a_package_on_purpose(
     assert {
         ("ci.yml", "lint"),
         ("ci.yml", "test"),
+        ("ci.yml", "extension-macos"),
+        ("ci.yml", "extension-windows"),
         ("leakcheck.yml", "native"),
         ("benchmark.yml", "throughput"),
     } <= locked, locked
@@ -476,13 +621,21 @@ def test_the_apple_silicon_wheels_are_cross_built_on_intel_and_run_on_arm64():
     intel = next(leg for leg in legs if leg["target"] == "x86_64-apple-darwin")
     assert arm["os"] == intel["os"] == "macos-15-intel"
     assert arm["cross"] is True and "cross" not in intel
-    assert arm["cli"] is True and "x86" not in arm  # no AVX2 flags for ARM
+    assert "x86" not in arm  # no AVX2 flags for ARM
     # Both variants, both jobs.
     assert JOBS["build"]["strategy"]["matrix"]["variant"] == ["default", "compat"]
     steps = JOBS["build"]["steps"]
     toolchain = next(s for s in steps if "rust-toolchain" in str(s.get("uses", "")))
     assert toolchain["with"]["targets"] == "${{ matrix.cross && matrix.target || '' }}"
-    # The CLI is built for the target, and its artifact is read from there.
+    # The CLI is built on the same runners, for the target, and its artifact
+    # is read from there.
+    clis = {leg["target"]: leg for leg in JOBS["cli"]["strategy"]["matrix"]["include"]}
+    assert clis["aarch64-apple-darwin"]["os"] == clis["x86_64-apple-darwin"]["os"] == arm["os"]
+    assert clis["aarch64-apple-darwin"]["cross"] is True
+    assert "cross" not in clis["x86_64-apple-darwin"]
+    steps = JOBS["cli"]["steps"]
+    toolchain = next(s for s in steps if "rust-toolchain" in str(s.get("uses", "")))
+    assert toolchain["with"]["targets"] == "${{ matrix.cross && matrix.target || '' }}"
     cli = next(s for s in steps if s.get("name") == "build the CLI")
     assert '--target "$CROSS_TARGET"' in cli["run"]
     assert cli["env"]["CROSS_TARGET"] == "${{ matrix.cross && matrix.target || '' }}"
@@ -498,12 +651,12 @@ def test_the_apple_silicon_wheels_are_cross_built_on_intel_and_run_on_arm64():
     runs = " ".join(str(s.get("run", "")) for s in job["steps"])
     assert 'wheel_smoke.py --version "$VERSION"' in runs
     assert 'wheel_smoke.py --bare --version "$VERSION"' in runs
-    assert "smoke-arm64" in _needs("publish")
+    assert "smoke-arm64" in _needs("ready")
 
 
 def test_each_rustc_of_a_mac_wheel_job_is_measured_and_held_to_the_runners_memory():
-    """Both macOS wheel jobs run every compile under ``scripts/rustc_peak.sh``
-    and end with the table and a failure when one came within 2 GiB of the
+    """The macOS wheel and CLI jobs run every compile under
+    ``scripts/rustc_peak.sh`` and end with the table and a failure when one came within 2 GiB of the
     runner's memory (``scripts/rustc_peak_report.py``)."""
     steps = JOBS["build"]["steps"]
     wheel = next(s for s in steps if "build the wheel (macOS" in s.get("name", ""))
@@ -515,14 +668,15 @@ def test_each_rustc_of_a_mac_wheel_job_is_measured_and_held_to_the_runners_memor
     other = next(s for s in steps if s.get("name") == "build the wheel")
     assert other["if"] == "runner.os != 'macOS'"
     assert other["with"]["sccache"] == "true"
-    cli = next(s for s in steps if s.get("name") == "build the CLI")
+    cli = next(s for s in JOBS["cli"]["steps"] if s.get("name") == "build the CLI")
     assert "rustc_peak.sh" in cli["env"]["RUSTC_WRAPPER"] and "macOS" in cli["env"]["RUSTC_WRAPPER"]
     assert cli["env"]["RUSTC_PEAK_LOG"] == wheel["env"]["RUSTC_PEAK_LOG"]
     assert "CARGO_BUILD_JOBS=3" in cli["run"]
-    report = next(s for s in steps if "peak memory" in s.get("name", ""))
-    assert report["if"] == "always() && runner.os == 'macOS'"
-    assert "rustc_peak_report.py rustc-peaks.log --margin-gb 2" in report["run"]
-    assert steps.index(report) > steps.index(next(s for s in steps if s is cli))
+    for all_steps, build in ((steps, wheel), (JOBS["cli"]["steps"], cli)):
+        report = next(s for s in all_steps if "peak memory" in s.get("name", ""))
+        assert report["if"] == "always() && runner.os == 'macOS'"
+        assert "rustc_peak_report.py rustc-peaks.log --margin-gb 2" in report["run"]
+        assert all_steps.index(report) > all_steps.index(build)
     # The executable bit as git records it: a Windows checkout's stat() never
     # shows one, and the bit the Mac runner gets is the one in the index.
     for name in ("rustc_peak.sh", "rustc_peak_report.py"):
@@ -645,12 +799,33 @@ def test_the_tags_annotation_keeps_the_changelogs_headings(tmp_path):
     assert "### Added" in annotation, annotation
 
 
-def _build_steps() -> list[dict]:
-    return JOBS["build"]["steps"]
+def _cli_steps() -> list[dict]:
+    return JOBS["cli"]["steps"]
 
 
 def _step(name_part: str) -> tuple[int, dict]:
-    return next((i, s) for i, s in enumerate(_build_steps()) if name_part in s.get("name", ""))
+    return next((i, s) for i, s in enumerate(_cli_steps()) if name_part in s.get("name", ""))
+
+
+def test_the_command_line_is_built_beside_the_wheels_and_its_files_are_the_same():
+    """The binary of every target but musl, on the runner its wheel has, in a
+    job that waits for no wheel; the release page still collects
+    ``cli-<target>``, and the upload waits for every one of them."""
+    assert _needs("cli") == {"version"}
+    built = {leg["target"]: leg for leg in JOBS["cli"]["strategy"]["matrix"]["include"]}
+    wheels = {leg["target"]: leg for leg in JOBS["build"]["strategy"]["matrix"]["include"]}
+    assert set(wheels) - set(built) == {"x86_64-unknown-linux-musl"} and set(built) <= set(wheels)
+    for target, leg in built.items():
+        assert leg["os"] == wheels[target]["os"], target
+        assert leg["bin"] == ("rheon.exe" if "windows" in target else "rheon"), target
+    assert JOBS["cli"]["strategy"]["fail-fast"] is False
+    (upload,) = [s for s in _cli_steps() if "upload-artifact" in str(s.get("uses", ""))]
+    assert "if" not in upload
+    assert upload["with"]["name"] == "cli-${{ matrix.target }}"
+    assert upload["with"]["if-no-files-found"] == "error"
+    collect = next(s for s in JOBS["release"]["steps"] if s.get("name") == "collect the files")
+    assert "for d in artifacts/cli-*; do" in collect["run"]
+    assert "cli" in _needs("ready")
 
 
 def test_the_linux_cli_is_built_in_the_wheels_manylinux2014_image():
@@ -658,14 +833,14 @@ def test_the_linux_cli_is_built_in_the_wheels_manylinux2014_image():
     the runner's glibc, 2.39. In the image the wheels come from, it is 2.17;
     the image is chosen by the runner's architecture, so arm64 stays native."""
     _, linux = _step("build the CLI (Linux")
-    assert linux["if"] == "matrix.cli && matrix.variant == 'default' && runner.os == 'Linux'"
+    assert linux["if"] == "runner.os == 'Linux'"
     run = linux["run"]
     assert '"quay.io/pypa/manylinux2014_$(uname -m)"' in run
     assert "cargo build --release --locked -p rheon-cli" in run
     assert "CARGO_TARGET_DIR=/io/target-cli" in run
     # The runner's own build is for macOS and Windows alone.
-    host = next(s for s in _build_steps() if s.get("name") == "build the CLI")
-    assert host["if"] == "matrix.cli && matrix.variant == 'default' && runner.os != 'Linux'"
+    host = next(s for s in _cli_steps() if s.get("name") == "build the CLI")
+    assert host["if"] == "runner.os != 'Linux'"
 
 
 def test_the_linux_cli_is_held_to_glibc_2_17_before_it_is_uploaded():
@@ -675,7 +850,7 @@ def test_the_linux_cli_is_held_to_glibc_2_17_before_it_is_uploaded():
     at_build, _ = _step("build the CLI (Linux")
     at_check, check = _step("needs glibc 2.17")
     at_upload = next(
-        i for i, s in enumerate(_build_steps()) if "cli-" in str(s.get("with", {}).get("name", ""))
+        i for i, s in enumerate(_cli_steps()) if "cli-" in str(s.get("with", {}).get("name", ""))
     )
     assert at_build < at_check < at_upload
     assert check["run"].split() == [
@@ -687,11 +862,12 @@ def test_the_linux_cli_is_held_to_glibc_2_17_before_it_is_uploaded():
         "--max",
         "2.17",
     ]
-    upload = _build_steps()[at_upload]
+    assert check["if"] == "runner.os == 'Linux'" and "continue-on-error" not in check
+    upload = _cli_steps()[at_upload]
     assert (
         "target-cli" in upload["with"]["path"] and "runner.os == 'Linux'" in upload["with"]["path"]
     )
-    assert "build" in _needs("publish")
+    assert "cli" in _needs("ready")
 
 
 _glibc = importlib.util.spec_from_file_location("glibc_floor", REPO / "scripts" / "glibc_floor.py")
@@ -727,8 +903,10 @@ def test_only_the_release_jobs_write():
             assert perms == {"contents": "write"}, job
         elif job == "publish":
             assert perms == {"id-token": "write"}, job
-        elif job == "oracles":
-            # The datasets job reads an earlier run's artifact on a cache miss.
+        elif job in ("oracles", "accepted", "baseline"):
+            # The datasets job reads an earlier run's artifact on a cache
+            # miss; the lookup reads runs, their jobs and their artifacts,
+            # and the baseline the accepted run's memory measurements.
             assert perms == {"contents": "read", "actions": "read"}, job
         elif job != "ci":
             assert perms == {"contents": "read"}, job
@@ -970,7 +1148,7 @@ def test_the_wheels_are_held_to_the_readme_before_the_upload():
     upload needs it."""
     job = JOBS["wheel-size"]
     assert _needs("wheel-size") == {"version", "build"}
-    assert "wheel-size" in _needs("publish")
+    assert "wheel-size" in _needs("ready")
     (download,) = [s for s in job["steps"] if "download-artifact" in s.get("uses", "")]
     assert download["with"] == {"pattern": "wheel-*", "path": "dist", "merge-multiple": True}
     runs = [str(s.get("run", "")) for s in job["steps"]]
@@ -990,10 +1168,41 @@ def test_the_runs_measurements_become_the_release_asset_the_next_release_reads()
     (asset,) = re.findall(r'^BASELINE_ASSET = "([^"]+)"$', text, re.M)
     assert asset == "budgets-baseline.json"
     job = JOBS["baseline"]
-    assert _needs("baseline") == {"version", "ci", "budgets"}
-    assert "baseline" in _needs("publish")
-    (download,) = [s for s in job["steps"] if "download-artifact" in s.get("uses", "")]
-    assert download["with"] == {"pattern": "budgets-*", "path": "artifacts"}
+    assert _needs("baseline") == {"version", "accepted", "ci", "budgets"}
+    assert "baseline" in _needs("ready")
+    counts, own, accepted = [s for s in job["steps"] if "download-artifact" in s.get("uses", "")]
+    # By name: a pattern that matches one artifact unpacks it with no folder
+    # of its own, and the counts are this run's one `budgets-instructions-*`.
+    name = "budgets-instructions-${{ github.sha }}"
+    assert counts["with"] == {"name": name, "path": f"artifacts/{name}"} and "if" not in counts
+    memory = {"pattern": "budgets-memory-*", "path": "artifacts"}
+    assert own["with"] == memory and own["if"] == "needs.ci.result == 'success'"
+    assert accepted["if"] == "needs.ci.result == 'skipped'"
+    assert accepted["with"] == {
+        **memory,
+        "run-id": "${{ needs.accepted.outputs.ci_run }}",
+        "github-token": "${{ github.token }}",
+    }
+    good = {
+        "cancelled": False,
+        "needs.version.result": "success",
+        "needs.budgets.result": "success",
+        "needs.ci.result": "success",
+        "needs.accepted.result": "success",
+        "needs.accepted.outputs.ci_run": "",
+    }
+
+    def runs(**change):
+        return bool(workflow_model.evaluate(job["if"], {**good, **change}))
+
+    ci, found = "needs.ci.result", "needs.accepted.outputs.ci_run"
+    assert runs() and runs(**{"needs.accepted.result": "failure"})
+    assert runs(**{ci: "skipped", found: "123"})
+    assert not runs(**{ci: "skipped"})
+    assert not runs(**{ci: "skipped", found: "123", "needs.accepted.result": "failure"})
+    assert not runs(**{ci: "failure", found: "123"})
+    assert not runs(**{"needs.budgets.result": "failure"})
+    assert not runs(cancelled=True)
     merge = next(s for s in job["steps"] if "budgets.py baseline" in str(s.get("run", "")))
     run = " ".join(merge["run"].split())
     assert '"artifacts/budgets-instructions-$GITHUB_SHA/measured.json"' in run

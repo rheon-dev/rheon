@@ -1,0 +1,40 @@
+[[equivalent]]
+file = "crates/rheon-polars/src/bank/closed_rows.rs"
+function = "close_rows"
+mutation = "replace match guard !t.is_empty() && per > 0 with true"
+line_has = "Some(t) if !t.is_empty() && per > 0 => t"
+why = """a Gram whose model has coefficients has targets (`ew_cov`, whose Gram has none, has no coefficients), so `t.is_empty()` never holds with `coefs`; and `per == 0` only where the list of coefficients is empty, whose slices and whose flattening are both empty"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/bank/closed_rows.rs"
+function = "close_rows"
+mutation = "replace && with ||"
+line_has = "Some(t) if !t.is_empty() && per > 0 => t"
+why = """as the guard replaced by `true`: with targets and coefficients both present the two operands agree, and `per == 0` gives the empty list by either arm"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/bank/closed_rows.rs"
+function = "close_rows"
+mutation = "replace > with >="
+line_has = "Some(t) if !t.is_empty() && per > 0 => t"
+why = """`per == 0` only where the list of coefficients is empty, whose slices `c[0..0]` and whose flattening are both empty"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/bank.rs"
+function = "Bank::load_bytes_under"
+mutation = "replace > with >="
+line_has = "&& need > bank.specs[si].state_cap()"
+why = """`need` is set only where a restored part is past what this spec's \
+`max_state_bytes` leaves it, and is the least `max_state_bytes` that takes it: \
+the part's bytes times its shares and the settings' bytes, or the counter's \
+settings, allotments and bytes. So it is above `state_cap()`. Rows held past \
+`max_held_rows`, a part no cap enlarges, set none"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/bank.rs"
+function = "Bank::load_bytes_under"
+mutation = "replace < with <="
+line_has = "if found < crate::checks::COVER_FROM_SCHEMA {"
+why = """the two part only at a file of schema 73, `COVER_FROM_SCHEMA` itself, \
+and none gets here: no release carried 73, so `loads_schema` refuses it by its \
+number further up"""
