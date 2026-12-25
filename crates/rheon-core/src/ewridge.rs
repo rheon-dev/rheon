@@ -6125,3 +6125,11 @@ mod split_weight_tests;
 mod step_prior_tests;
 #[cfg(test)]
 mod window_bytes_tests;
+
+#[cfg(test)]
+#[path = "ewridge/constrained_shares_tests.rs"]
+mod constrained_shares_tests;
+
+#[cfg(test)]
+#[path = "ewridge/fresh_bytes_tests.rs"]
+mod fresh_bytes_tests;
