@@ -1089,9 +1089,12 @@ fn each_matrix_of_covariance_prior_is_checked() {
         }
         // Asymmetric by less than the tolerance, which is relative above 1
         // and absolute below it.
-        let mut close = good.clone();
-        close[1] = 1e-13;
-        check(covariance, close).unwrap();
+        // The second value is at the tolerance to the bit.
+        for by in [1e-13, 1.000000000001e-12] {
+            let mut close = good.clone();
+            close[1] = by;
+            check(covariance, close).unwrap();
+        }
         let mut apart = good.clone();
         apart[1] = 1e-11;
         let e = check(covariance, apart).unwrap_err();
@@ -1101,4 +1104,118 @@ fn each_matrix_of_covariance_prior_is_checked() {
     check(HmmCovariance::Full, [good.clone(), good.clone()].concat()).unwrap();
     let e = check(HmmCovariance::Full, [good.clone(), other.clone()].concat()).unwrap_err();
     assert!(e.contains("state 1"), "{e}");
+}
+
+/// Rows as `(x, λ, w)`: a zero-weight first row, rows of weight under decay,
+/// a negative weight, a row that forgets everything with and without a row to
+/// put in its place.
+fn spherical_rows() -> Vec<([f64; 3], f64, f64)> {
+    let x = |i: u32| {
+        let t = f64::from(i);
+        [1.5 * t - 4.0, 10.0 - t * t / 8.0, f64::from(i % 3) - 1.0]
+    };
+    [
+        (0.5, 0.0),
+        (1.0, 1.0),
+        (0.5, 2.0),
+        (1.0, 0.0),
+        (0.25, 0.0),
+        (0.9, 3.0),
+        (0.5, -1.0),
+        (0.5, 0.0),
+        (0.0, 0.0),
+        (0.5, 0.0),
+        (1.0, 1.0),
+        (0.75, 0.5),
+        (0.0, 2.0),
+        (1.0, 1.0),
+    ]
+    .into_iter()
+    .zip(0..)
+    .map(|((lam, w), i)| (x(i), lam, w))
+    .collect()
+}
+
+/// A spherical accumulator's mean, isotropic variance and weight are those of
+/// its rows under their decayed weights: the variance the mean over the
+/// features of the weighted squared deviations. Its ridge keeps the share
+/// `λW / (λW + w)` at each row, and starts again where no history is left.
+#[test]
+fn a_spherical_accumulator_holds_its_rows_weighted_moments() {
+    use super::EwCovSpherical;
+    let mut full = EwCovSpherical::with_precision_prior(3, 1.0).unwrap();
+    let mut mean_only = full.clone();
+    let mut held: Vec<([f64; 3], f64)> = Vec::new();
+    let (mut mean, mut var, mut scale, mut learned) = ([0.0; 3], 0.0, 1.0, 0);
+    let close = |a: f64, b: f64| (a - b).abs() <= 1e-12 * (1.0 + b.abs());
+    for (t, (x, lam, w)) in spherical_rows().into_iter().enumerate() {
+        full.update(&x, lam, w);
+        mean_only.update_mean_only(&x, lam, w);
+        if w >= 0.0 {
+            let before: f64 = lam * held.iter().map(|r| r.1).sum::<f64>();
+            held.iter_mut().for_each(|r| r.1 *= lam);
+            if w > 0.0 {
+                held.push((x, w));
+                learned += 1;
+                let a = before / (before + w);
+                scale = if a > 0.0 { scale * a } else { 1.0 };
+            }
+        }
+        let weight: f64 = held.iter().map(|r| r.1).sum();
+        if weight > 0.0 {
+            for (i, m) in mean.iter_mut().enumerate() {
+                *m = held.iter().map(|r| r.1 * r.0[i]).sum::<f64>() / weight;
+            }
+            var = held
+                .iter()
+                .map(|r| r.1 * (0..3).map(|i| (r.0[i] - mean[i]).powi(2)).sum::<f64>())
+                .sum::<f64>()
+                / (3.0 * weight);
+        }
+        for (name, acc) in [("full", &full), ("mean only", &mean_only)] {
+            let what = format!("{name}, row {t}");
+            assert!(
+                close(acc.n_eff(), weight),
+                "{what}: {} {weight}",
+                acc.n_eff()
+            );
+            for (&got, want) in acc.means().iter().zip(mean) {
+                assert!(close(got, want), "{what}: mean {got} {want}");
+            }
+            let rows = serde_json::to_value(acc).unwrap()["rows_learned"].clone();
+            assert_eq!(rows, serde_json::json!(learned), "{what}");
+        }
+        assert!(close(full.var(), var), "row {t}: {} {var}", full.var());
+        let got = full.precision_scale();
+        assert!(close(got, scale), "row {t}: scale {got} {scale}");
+        assert_eq!((mean_only.var(), mean_only.precision_scale()), (0.0, 1.0));
+    }
+}
+
+/// A restored spherical accumulator has its shape only where every length is
+/// its width's, and valid numbers only where none is below 0.
+#[test]
+fn a_spherical_accumulator_of_another_shape_or_sign_is_told() {
+    use super::EwCovSpherical;
+    let acc = EwCovSpherical::from_moments(2, 3.0, &[1.0, 2.0], 0.5, 1.0).unwrap();
+    assert!(acc.has_shape(2) && acc.has_valid_weights());
+    assert!(!acc.has_shape(3));
+    let edited = |field: &str, value: serde_json::Value| {
+        let mut v = serde_json::to_value(&acc).unwrap();
+        v[field] = value;
+        serde_json::from_value::<EwCovSpherical>(v).unwrap()
+    };
+    for (field, value) in [
+        ("k", serde_json::json!(3)),
+        ("m", serde_json::json!([1.0])),
+        ("m_lo", serde_json::json!([0.0])),
+    ] {
+        assert!(!edited(field, value).has_shape(2), "{field}");
+    }
+    for field in ["w_sum", "var", "precision_prior", "precision_scale"] {
+        assert!(
+            !edited(field, serde_json::json!(-1.0)).has_valid_weights(),
+            "{field}"
+        );
+    }
 }
