@@ -1,11 +1,11 @@
-# Brief: find and settle surviving mutants, batch CI
+# Brief: find and settle surviving mutants, batch CX
 
-This file is the session's instructions, and `survivors-ci.txt` its input, with `strip_tests.py` as a tool. Delete all three, and `caught-ci.txt`,
+This file is the session's instructions, and `survivors-cx.txt` its input, with `strip_tests.py` as a tool. Delete all three, and `caught-cx.txt`,
 in the branch's last commit; they are not for merging.
 
 `cargo mutants` changes one operator at a time and runs the tests; a change that no test notices is a
 survivor. Each needs a test that fails when the change is made, or a proof that no input can tell the two
-apart. All must be settled before release 2.3.0. `survivors-ci.txt` lists 96 mutants that NO run has
+apart. All must be settled before release 2.3.0. `survivors-cx.txt` lists 559 mutants that NO run has
 tested yet, so most of them will be caught by the tests in place: this session finds the survivors itself, by the steps
 below, then settles them. Measure the first run and choose the size of the next from it, at about 15 minutes a run. A coordinator reviews this branch, merges it, and
 alone runs the full gate and pushes `main`. The earlier batches of this branch are received; keep their tests as they are. Twenty-five other sessions have other files.
@@ -19,10 +19,10 @@ and mutation traps; commits `97206bfc5` and `35fe48c66` for the pattern.
 
 ## The files, in this order
 
-`start_gate.rs`, `own_size.rs` and `warmup.rs`;
-all under `crates/rheon-core/src/`. Take a module at a time, in the list's order. Line numbers are those of this branch, which now stands on the merged branch at 4ea1f2049: fetch and reset to it before you start. Other sessions may have settled known survivors in
+`glm.rs` 559, the second half of its list, from line 3077 on;
+all under `crates/rheon-core/src/`. Take a module at a time, in the list's order. Line numbers are those of this branch, which now stands on the merged branch at 5bd94546a: fetch and reset to it before you start. Other sessions may have settled known survivors in
 these modules: none is in this list. Put your tests in files of your own.
-They come from the list of Rheon 13, who keeps `ordinal`. Several models use these files (`multinomial`, `ordinal`, `hmm`, `kalman`): run a mutant that the module tests miss against those before you call it a survivor. New test files end in
+No run has tested any of these. Read the module's test files first. Some of these mutants are also in a run on GitHub that reaches them late; do not wait for it. Rheon 6 has the first half of glm.rs. Your warmup tests are merged in this base before their second reading. New test files end in
 `_tests.rs`.
 
 ## Which still survive
@@ -44,7 +44,7 @@ They come from the list of Rheon 13, who keeps `ordinal`. Several models use the
    **A run is worth something only if its tests ran.** Two filters after `--`, or a misspelt one, make cargo test refuse or run
    nothing, and every mutant then reads as caught or as missed. Run the same command without a mutant first and see the number
    of tests; afterwards no log of a caught mutant may lack a failing test (`grep -L 'test result: FAILED' .../log/*`).
-4. Move the caught ones to `caught-ci.txt` at the root, keep those still missed in `survivors-ci.txt`, and push, so that a
+4. Move the caught ones to `caught-cx.txt` at the root, keep those still missed in `survivors-cx.txt`, and push, so that a
    restart repeats nothing.
 5. A mutant missed by the module's own tests may be caught by another. Before writing a test, make the
    mutation by hand and run `cargo test -p rheon-core --lib`; several mutants can share one such run only
