@@ -15,6 +15,13 @@ pub const DEFAULT_POLY_DEGREE: u32 = 3;
 /// `KernelRidge(kernel="poly", coef0=1.0)`.
 pub const DEFAULT_POLY_COEF0: f64 = 1.0;
 
+// Atoms read one evaluation at a time, past the loops written for a kind:
+// what a test counts.
+#[cfg(test)]
+thread_local! {
+    pub(super) static ATOMS_ONE_BY_ONE: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 /// Positive-definite kernel family for [`super::Krls`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -217,6 +224,8 @@ impl KernelEval<'_> {
                 }
                 _ => {
                     for row in rows {
+                        #[cfg(test)]
+                        ATOMS_ONE_BY_ONE.with(|c| c.set(c.get() + 1));
                         out.push(self.eval_scaled(row, x, s));
                     }
                 }
@@ -236,6 +245,8 @@ impl KernelEval<'_> {
                 }
                 _ => {
                     for row in rows {
+                        #[cfg(test)]
+                        ATOMS_ONE_BY_ONE.with(|c| c.set(c.get() + 1));
                         out.push(self.eval(row, x));
                     }
                 }
