@@ -6259,3 +6259,12 @@ why = """beside `a == 1`, `a / b` is 0 for no `b`: at `b = 0` it is infinite, \
 so a row of no weight runs a rotation by a zero vector instead of being \
 skipped, which leaves `L` as it was (a zero may change its sign); at `b > 0` \
 both forms are not 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lasso.rs"
+function = "Lasso::merge_acc"
+mutation = "replace || with &&"
+line_has = "if self.cfg.window.is_some() || self.win.is_some() {"
+why = """the two are one condition: a model holds a window's state exactly \
+when its configuration has `window`, built so by `new` and refused otherwise \
+by `restore`"""
