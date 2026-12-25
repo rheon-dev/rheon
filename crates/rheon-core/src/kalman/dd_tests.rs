@@ -1,6 +1,7 @@
-//! The plan `coef_half_life`'s discount makes for a covariance: which path
-//! decides it and the per-slot factor, `min(2^(d / (2 h)), sqrt(cap / P_ii))`
-//! for a slot with a half-life `h`.
+//! The filter's ageing and its kernels against their definitions: the plan
+//! `coef_half_life`'s discount makes, `min(2^(d / (2 h)), sqrt(cap / P_ii))`
+//! a slot; explicit `q`; a covariance sized and sized again; the quadratic
+//! form the next row's leverage reads; and the SIMD lanes at every length.
 
 use super::*;
 
