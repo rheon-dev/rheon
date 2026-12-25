@@ -900,16 +900,20 @@ fn a_fit_must_leave_every_variance_more_than_the_floor() {
 /// likelihood at Kish's count.
 #[test]
 fn the_fit_is_tested_at_its_tries_share_of_the_level() {
-    for (n, r, p, seed, noise) in [(3usize, 1usize, 1usize, 4u64, 1.9), (4, 2, 1, 9, 1.6)] {
-        check_level(n, r, p, seed, noise);
+    for (n, r, p, seed, noise, len) in [
+        (3usize, 1usize, 2usize, 4u64, 1.5, 75usize),
+        (4, 2, 1, 9, 1.6, 40),
+        (4, 2, 2, 9, 1.6, 35),
+    ] {
+        check_level(n, r, p, seed, noise, len);
     }
 }
 
-fn check_level(n: usize, r: usize, p: usize, seed: u64, noise: f64) {
+fn check_level(n: usize, r: usize, p: usize, seed: u64, noise: f64, start: usize) {
     let s = Shape::new(n, r, p, true);
     // Rows enough to converge, the factors weak enough that the p-value is
     // within reach of a later try's level.
-    let mut len = 30;
+    let mut len = start;
     let (rows, acc) = loop {
         let rows = panel(n, len, seed, noise);
         if let Ok(acc) = fit(&s, &flat(&rows), 1, MIN_RESIDUAL_DOF) {
@@ -938,6 +942,8 @@ fn check_level(n: usize, r: usize, p: usize, seed: u64, noise: f64) {
             "the p-value {pvalue:e} is too small to test"
         );
     }
+    // Late enough that the levels of two tries are close.
+    assert!(j_ok > 20, "j {j_ok}");
     let data = flat(&rows);
     assert!(fit(&s, &data, j_ok, MIN_RESIDUAL_DOF).is_ok(), "j {j_ok}");
     assert_eq!(

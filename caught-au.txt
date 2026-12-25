@@ -59,3 +59,147 @@ crates/rheon-core/src/dynamic_factor/start.rs:279:59: replace * with + in fit
 crates/rheon-core/src/dynamic_factor/start.rs:279:59: replace * with / in fit
 crates/rheon-core/src/dynamic_factor/start.rs:283:16: delete ! in fit
 crates/rheon-core/src/dynamic_factor/start.rs:286:16: delete ! in fit
+crates/rheon-core/src/dynamic_factor/start.rs:286:43: replace * with + in fit
+crates/rheon-core/src/dynamic_factor/start.rs:286:43: replace * with / in fit
+crates/rheon-core/src/dynamic_factor/start.rs:290:28: replace * with / in fit
+crates/rheon-core/src/dynamic_factor/start.rs:290:34: replace - with + in fit
+crates/rheon-core/src/dynamic_factor/start.rs:290:34: replace - with / in fit
+crates/rheon-core/src/dynamic_factor/start.rs:292:28: replace - with / in fit
+crates/rheon-core/src/dynamic_factor/start.rs:292:24: replace * with / in fit
+crates/rheon-core/src/dynamic_factor/start.rs:292:32: replace * with / in fit
+crates/rheon-core/src/dynamic_factor/start.rs:293:37: replace / with * in fit
+crates/rheon-core/src/dynamic_factor/start.rs:294:27: replace && with || in fit
+crates/rheon-core/src/dynamic_factor/start.rs:294:21: replace > with == in fit
+crates/rheon-core/src/dynamic_factor/start.rs:294:21: replace > with < in fit
+crates/rheon-core/src/dynamic_factor/start.rs:294:64: replace <= with > in fit
+crates/rheon-core/src/dynamic_factor/start.rs:307:12: delete ! in fit
+crates/rheon-core/src/dynamic_factor/start.rs:322:5: replace moments -> Option<(Vec<f64>, Vec<f64>)> with None
+crates/rheon-core/src/dynamic_factor/start.rs:322:5: replace moments -> Option<(Vec<f64>, Vec<f64>)> with Some((vec![], vec![]))
+crates/rheon-core/src/dynamic_factor/start.rs:322:5: replace moments -> Option<(Vec<f64>, Vec<f64>)> with Some((vec![], vec![0.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:322:5: replace moments -> Option<(Vec<f64>, Vec<f64>)> with Some((vec![], vec![1.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:322:5: replace moments -> Option<(Vec<f64>, Vec<f64>)> with Some((vec![], vec![-1.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:322:5: replace moments -> Option<(Vec<f64>, Vec<f64>)> with Some((vec![0.0], vec![]))
+crates/rheon-core/src/dynamic_factor/start.rs:322:5: replace moments -> Option<(Vec<f64>, Vec<f64>)> with Some((vec![0.0], vec![0.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:322:5: replace moments -> Option<(Vec<f64>, Vec<f64>)> with Some((vec![0.0], vec![1.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:322:5: replace moments -> Option<(Vec<f64>, Vec<f64>)> with Some((vec![0.0], vec![-1.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:322:5: replace moments -> Option<(Vec<f64>, Vec<f64>)> with Some((vec![1.0], vec![]))
+crates/rheon-core/src/dynamic_factor/start.rs:322:5: replace moments -> Option<(Vec<f64>, Vec<f64>)> with Some((vec![1.0], vec![0.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:322:5: replace moments -> Option<(Vec<f64>, Vec<f64>)> with Some((vec![1.0], vec![1.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:322:5: replace moments -> Option<(Vec<f64>, Vec<f64>)> with Some((vec![1.0], vec![-1.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:322:5: replace moments -> Option<(Vec<f64>, Vec<f64>)> with Some((vec![-1.0], vec![]))
+crates/rheon-core/src/dynamic_factor/start.rs:322:5: replace moments -> Option<(Vec<f64>, Vec<f64>)> with Some((vec![-1.0], vec![0.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:322:5: replace moments -> Option<(Vec<f64>, Vec<f64>)> with Some((vec![-1.0], vec![1.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:322:5: replace moments -> Option<(Vec<f64>, Vec<f64>)> with Some((vec![-1.0], vec![-1.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:322:21: replace + with - in moments
+crates/rheon-core/src/dynamic_factor/start.rs:322:21: replace + with * in moments
+crates/rheon-core/src/dynamic_factor/start.rs:331:60: replace + with - in moments
+crates/rheon-core/src/dynamic_factor/start.rs:331:60: replace + with * in moments
+crates/rheon-core/src/dynamic_factor/start.rs:331:49: replace + with - in moments
+crates/rheon-core/src/dynamic_factor/start.rs:331:49: replace + with * in moments
+crates/rheon-core/src/dynamic_factor/start.rs:331:41: replace * with + in moments
+crates/rheon-core/src/dynamic_factor/start.rs:331:41: replace * with / in moments
+crates/rheon-core/src/dynamic_factor/start.rs:332:34: delete ! in moments
+crates/rheon-core/src/dynamic_factor/start.rs:335:12: delete ! in moments
+crates/rheon-core/src/dynamic_factor/start.rs:340:30: replace + with - in moments
+crates/rheon-core/src/dynamic_factor/start.rs:340:30: replace + with * in moments
+crates/rheon-core/src/dynamic_factor/start.rs:340:84: replace / with % in moments
+crates/rheon-core/src/dynamic_factor/start.rs:340:84: replace / with * in moments
+crates/rheon-core/src/dynamic_factor/start.rs:340:56: replace * with + in moments
+crates/rheon-core/src/dynamic_factor/start.rs:340:56: replace * with / in moments
+crates/rheon-core/src/dynamic_factor/start.rs:340:61: replace - with + in moments
+crates/rheon-core/src/dynamic_factor/start.rs:340:61: replace - with / in moments
+crates/rheon-core/src/dynamic_factor/start.rs:346:13: replace / with % in moments
+crates/rheon-core/src/dynamic_factor/start.rs:346:13: replace / with * in moments
+crates/rheon-core/src/dynamic_factor/start.rs:344:44: replace * with + in moments
+crates/rheon-core/src/dynamic_factor/start.rs:344:44: replace * with / in moments
+crates/rheon-core/src/dynamic_factor/start.rs:344:31: replace * with + in moments
+crates/rheon-core/src/dynamic_factor/start.rs:344:31: replace * with / in moments
+crates/rheon-core/src/dynamic_factor/start.rs:344:36: replace - with + in moments
+crates/rheon-core/src/dynamic_factor/start.rs:344:36: replace - with / in moments
+crates/rheon-core/src/dynamic_factor/start.rs:344:49: replace - with + in moments
+crates/rheon-core/src/dynamic_factor/start.rs:344:49: replace - with / in moments
+crates/rheon-core/src/dynamic_factor/start.rs:347:12: delete ! in moments
+crates/rheon-core/src/dynamic_factor/start.rs:358:5: replace null_loglik -> f64 with 0.0
+crates/rheon-core/src/dynamic_factor/start.rs:358:5: replace null_loglik -> f64 with 1.0
+crates/rheon-core/src/dynamic_factor/start.rs:358:5: replace null_loglik -> f64 with -1.0
+crates/rheon-core/src/dynamic_factor/start.rs:358:21: replace + with - in null_loglik
+crates/rheon-core/src/dynamic_factor/start.rs:358:21: replace + with * in null_loglik
+crates/rheon-core/src/dynamic_factor/start.rs:359:31: replace * with + in null_loglik
+crates/rheon-core/src/dynamic_factor/start.rs:359:31: replace * with / in null_loglik
+crates/rheon-core/src/dynamic_factor/start.rs:362:33: replace + with - in null_loglik
+crates/rheon-core/src/dynamic_factor/start.rs:362:33: replace + with * in null_loglik
+crates/rheon-core/src/dynamic_factor/start.rs:362:25: replace * with + in null_loglik
+crates/rheon-core/src/dynamic_factor/start.rs:362:25: replace * with / in null_loglik
+crates/rheon-core/src/dynamic_factor/start.rs:362:53: replace * with + in null_loglik
+crates/rheon-core/src/dynamic_factor/start.rs:362:53: replace * with / in null_loglik
+crates/rheon-core/src/dynamic_factor/start.rs:362:48: replace + with - in null_loglik
+crates/rheon-core/src/dynamic_factor/start.rs:362:48: replace + with * in null_loglik
+crates/rheon-core/src/dynamic_factor/start.rs:365:16: delete ! in null_loglik
+crates/rheon-core/src/dynamic_factor/start.rs:366:43: replace / with % in null_loglik
+crates/rheon-core/src/dynamic_factor/start.rs:366:31: replace - with + in null_loglik
+crates/rheon-core/src/dynamic_factor/start.rs:366:31: replace - with / in null_loglik
+crates/rheon-core/src/dynamic_factor/start.rs:367:21: replace += with -= in null_loglik
+crates/rheon-core/src/dynamic_factor/start.rs:367:21: replace += with *= in null_loglik
+crates/rheon-core/src/dynamic_factor/start.rs:367:29: replace * with + in null_loglik
+crates/rheon-core/src/dynamic_factor/start.rs:367:29: replace * with / in null_loglik
+crates/rheon-core/src/dynamic_factor/start.rs:367:24: delete - in null_loglik
+crates/rheon-core/src/dynamic_factor/start.rs:367:64: replace + with - in null_loglik
+crates/rheon-core/src/dynamic_factor/start.rs:367:64: replace + with * in null_loglik
+crates/rheon-core/src/dynamic_factor/start.rs:367:38: replace + with - in null_loglik
+crates/rheon-core/src/dynamic_factor/start.rs:367:38: replace + with * in null_loglik
+crates/rheon-core/src/dynamic_factor/start.rs:367:44: replace * with + in null_loglik
+crates/rheon-core/src/dynamic_factor/start.rs:367:44: replace * with / in null_loglik
+crates/rheon-core/src/dynamic_factor/start.rs:367:68: replace * with + in null_loglik
+crates/rheon-core/src/dynamic_factor/start.rs:370:12: replace += with -= in null_loglik
+crates/rheon-core/src/dynamic_factor/start.rs:370:12: replace += with *= in null_loglik
+crates/rheon-core/src/dynamic_factor/start.rs:370:18: replace * with + in null_loglik
+crates/rheon-core/src/dynamic_factor/start.rs:370:18: replace * with / in null_loglik
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with None
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((0.0, Default::default(), vec![], vec![]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((0.0, Default::default(), vec![], vec![0.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((0.0, Default::default(), vec![], vec![1.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((0.0, Default::default(), vec![], vec![-1.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((0.0, Default::default(), vec![0.0], vec![]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((0.0, Default::default(), vec![0.0], vec![0.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((0.0, Default::default(), vec![0.0], vec![1.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((0.0, Default::default(), vec![0.0], vec![-1.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((0.0, Default::default(), vec![1.0], vec![]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((0.0, Default::default(), vec![1.0], vec![0.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((0.0, Default::default(), vec![1.0], vec![1.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((0.0, Default::default(), vec![1.0], vec![-1.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((0.0, Default::default(), vec![-1.0], vec![]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((0.0, Default::default(), vec![-1.0], vec![0.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((0.0, Default::default(), vec![-1.0], vec![1.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((0.0, Default::default(), vec![-1.0], vec![-1.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((1.0, Default::default(), vec![], vec![]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((1.0, Default::default(), vec![], vec![0.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((1.0, Default::default(), vec![], vec![1.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((1.0, Default::default(), vec![], vec![-1.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((1.0, Default::default(), vec![0.0], vec![]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((1.0, Default::default(), vec![0.0], vec![0.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((1.0, Default::default(), vec![0.0], vec![1.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((1.0, Default::default(), vec![0.0], vec![-1.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((1.0, Default::default(), vec![1.0], vec![]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((1.0, Default::default(), vec![1.0], vec![0.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((1.0, Default::default(), vec![1.0], vec![1.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((1.0, Default::default(), vec![1.0], vec![-1.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((1.0, Default::default(), vec![-1.0], vec![]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((1.0, Default::default(), vec![-1.0], vec![0.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((1.0, Default::default(), vec![-1.0], vec![1.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((1.0, Default::default(), vec![-1.0], vec![-1.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((-1.0, Default::default(), vec![], vec![]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((-1.0, Default::default(), vec![], vec![0.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((-1.0, Default::default(), vec![], vec![1.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((-1.0, Default::default(), vec![], vec![-1.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((-1.0, Default::default(), vec![0.0], vec![]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((-1.0, Default::default(), vec![0.0], vec![0.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((-1.0, Default::default(), vec![0.0], vec![1.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((-1.0, Default::default(), vec![0.0], vec![-1.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((-1.0, Default::default(), vec![1.0], vec![]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((-1.0, Default::default(), vec![1.0], vec![0.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((-1.0, Default::default(), vec![1.0], vec![1.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((-1.0, Default::default(), vec![1.0], vec![-1.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((-1.0, Default::default(), vec![-1.0], vec![]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((-1.0, Default::default(), vec![-1.0], vec![0.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((-1.0, Default::default(), vec![-1.0], vec![1.0]))
+crates/rheon-core/src/dynamic_factor/start.rs:385:5: replace estep -> Option<(f64, Stats, Vec<f64>, Vec<f64>)> with Some((-1.0, Default::default(), vec![-1.0], vec![-1.0]))
