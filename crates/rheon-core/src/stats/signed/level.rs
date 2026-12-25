@@ -603,3 +603,5 @@ impl LevelSketch {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod store_tests;

@@ -1,0 +1,61 @@
+crates/rheon-core/src/stats/signed/level.rs:314:9: replace Side32::reach with ()
+crates/rheon-core/src/stats/signed/level.rs:317:18: replace < with == in Side32::reach
+crates/rheon-core/src/stats/signed/level.rs:317:18: replace < with > in Side32::reach
+crates/rheon-core/src/stats/signed/level.rs:318:33: replace - with + in Side32::reach
+crates/rheon-core/src/stats/signed/level.rs:322:35: replace + with - in Side32::reach
+crates/rheon-core/src/stats/signed/level.rs:318:33: replace - with / in Side32::reach
+crates/rheon-core/src/stats/signed/level.rs:322:35: replace + with * in Side32::reach
+crates/rheon-core/src/stats/signed/level.rs:322:25: replace - with + in Side32::reach
+crates/rheon-core/src/stats/signed/level.rs:322:25: replace - with / in Side32::reach
+crates/rheon-core/src/stats/signed/level.rs:323:16: replace > with == in Side32::reach
+crates/rheon-core/src/stats/signed/level.rs:323:16: replace > with < in Side32::reach
+crates/rheon-core/src/stats/signed/level.rs:351:9: replace LevelSketch::total -> f64 with 0.0
+crates/rheon-core/src/stats/signed/level.rs:351:9: replace LevelSketch::total -> f64 with 1.0
+crates/rheon-core/src/stats/signed/level.rs:351:9: replace LevelSketch::total -> f64 with -1.0
+crates/rheon-core/src/stats/signed/level.rs:351:43: replace + with - in LevelSketch::total
+crates/rheon-core/src/stats/signed/level.rs:351:43: replace + with * in LevelSketch::total
+crates/rheon-core/src/stats/signed/level.rs:351:25: replace + with - in LevelSketch::total
+crates/rheon-core/src/stats/signed/level.rs:351:25: replace + with * in LevelSketch::total
+crates/rheon-core/src/stats/signed/level.rs:372:9: replace LevelSketch::weight -> f64 with 0.0
+crates/rheon-core/src/stats/signed/level.rs:372:9: replace LevelSketch::weight -> f64 with 1.0
+crates/rheon-core/src/stats/signed/level.rs:372:9: replace LevelSketch::weight -> f64 with -1.0
+crates/rheon-core/src/stats/signed/level.rs:372:22: replace * with + in LevelSketch::weight
+crates/rheon-core/src/stats/signed/level.rs:372:22: replace * with / in LevelSketch::weight
+crates/rheon-core/src/stats/signed/level.rs:376:9: replace LevelSketch::age with ()
+crates/rheon-core/src/stats/signed/level.rs:376:20: replace *= with += in LevelSketch::age
+crates/rheon-core/src/stats/signed/level.rs:376:20: replace *= with /= in LevelSketch::age
+crates/rheon-core/src/stats/signed/level.rs:377:23: replace < with == in LevelSketch::age
+crates/rheon-core/src/stats/signed/level.rs:377:23: replace < with > in LevelSketch::age
+crates/rheon-core/src/stats/signed/level.rs:385:9: replace LevelSketch::rescale with ()
+crates/rheon-core/src/stats/signed/level.rs:386:19: replace *= with /= in LevelSketch::rescale
+crates/rheon-core/src/stats/signed/level.rs:387:53: replace *= with += in LevelSketch::rescale
+crates/rheon-core/src/stats/signed/level.rs:387:53: replace *= with /= in LevelSketch::rescale
+crates/rheon-core/src/stats/signed/level.rs:388:53: replace *= with += in LevelSketch::rescale
+crates/rheon-core/src/stats/signed/level.rs:388:53: replace *= with /= in LevelSketch::rescale
+crates/rheon-core/src/stats/signed/level.rs:391:27: replace * with + in LevelSketch::rescale
+crates/rheon-core/src/stats/signed/level.rs:402:9: replace LevelSketch::add with ()
+crates/rheon-core/src/stats/signed/level.rs:402:12: delete ! in LevelSketch::add
+crates/rheon-core/src/stats/signed/level.rs:402:28: replace && with || in LevelSketch::add
+crates/rheon-core/src/stats/signed/level.rs:402:39: replace && with || in LevelSketch::add
+crates/rheon-core/src/stats/signed/level.rs:402:33: replace > with < in LevelSketch::add
+crates/rheon-core/src/stats/signed/level.rs:402:33: replace > with == in LevelSketch::add
+crates/rheon-core/src/stats/signed/level.rs:405:19: replace / with % in LevelSketch::add
+crates/rheon-core/src/stats/signed/level.rs:416:9: replace LevelSketch::put with ()
+crates/rheon-core/src/stats/signed/level.rs:405:19: replace / with * in LevelSketch::add
+crates/rheon-core/src/stats/signed/level.rs:416:25: replace < with == in LevelSketch::put
+crates/rheon-core/src/stats/signed/level.rs:416:25: replace < with > in LevelSketch::put
+crates/rheon-core/src/stats/signed/level.rs:422:16: replace < with > in LevelSketch::put
+crates/rheon-core/src/stats/signed/level.rs:423:23: replace += with -= in LevelSketch::put
+crates/rheon-core/src/stats/signed/level.rs:423:23: replace += with *= in LevelSketch::put
+crates/rheon-core/src/stats/signed/level.rs:440:9: replace LevelSketch::shift with ()
+crates/rheon-core/src/stats/signed/level.rs:465:30: replace - with + in LevelSketch::moved_into
+crates/rheon-core/src/stats/signed/level.rs:465:30: replace - with / in LevelSketch::moved_into
+crates/rheon-core/src/stats/signed/level.rs:465:39: replace - with + in LevelSketch::moved_into
+crates/rheon-core/src/stats/signed/level.rs:465:39: replace - with / in LevelSketch::moved_into
+crates/rheon-core/src/stats/signed/level.rs:470:30: replace + with * in LevelSketch::moved_into
+crates/rheon-core/src/stats/signed/level.rs:470:30: replace + with - in LevelSketch::moved_into
+crates/rheon-core/src/stats/signed/level.rs:470:39: replace + with * in LevelSketch::moved_into
+crates/rheon-core/src/stats/signed/level.rs:470:39: replace + with - in LevelSketch::moved_into
+crates/rheon-core/src/stats/signed/level.rs:482:27: replace * with + in LevelSketch::moved_into
+crates/rheon-core/src/stats/signed/level.rs:446:21: delete field buckets from struct Side32 expression in LevelSketch::shift  (unviable)
+crates/rheon-core/src/stats/signed/level.rs:456:9: replace LevelSketch::moved_into -> Self with Default::default()  (unviable)
