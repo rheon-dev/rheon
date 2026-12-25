@@ -2167,3 +2167,7 @@ mod tests;
 #[cfg(test)]
 #[path = "qp_optimality_tests.rs"]
 mod optimality_tests;
+
+#[cfg(test)]
+#[path = "qp_second_linalg_tests.rs"]
+mod second_linalg_tests;
