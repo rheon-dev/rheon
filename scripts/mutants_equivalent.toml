@@ -5152,3 +5152,10 @@ function = "Smoother::repair_discount_gain"
 mutation = "replace * with /"
 line_has = "p_phi[c * n + r] = v;"
 why = """`c / n` is 0, so the mutant's write lands in row 0, past its diagonal or on it with its own value: only upper entries of `p_phi` differ, and they reach nothing but the upper triangle of `diff`, of which the eigensolver reads the lower alone"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/smooth/span.rs"
+function = "Kalman::span_values_into"
+mutation = "replace > with >="
+line_has = "let rev = count > 1;"
+why = """with one observation closed, its targets are pushed in reverse and the slice just pushed is then reversed, which leaves them in the order `false` gives"""

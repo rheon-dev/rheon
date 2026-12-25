@@ -212,3 +212,19 @@ fn a_close_that_finds_nothing_runs_no_pass() {
     assert!(closed(&mut m).is_empty());
     assert_eq!(m.smoother.as_deref().unwrap().row.m, [-7.0]);
 }
+
+/// Closing every open observation reads the newest one's pair: a ring without
+/// it, as after an observation the cap refused, is left as it is.
+#[test]
+fn a_ring_without_its_newest_pair_is_not_closed() {
+    let mut m = run(false, true, 4);
+    let s = m.smoother.as_deref_mut().unwrap();
+    s.rings[0].pending = None;
+    s.span.as_deref_mut().unwrap().stamps[0].pop_back();
+    let kept = s.rings[0].clone();
+    m.span_close_all();
+    let got = closed(&mut m);
+    assert!(got.iter().all(|&(j, _)| j == 1), "{got:?}");
+    assert_eq!(got.len(), 4);
+    assert_eq!(m.smoother.as_deref().unwrap().rings[0], kept);
+}
