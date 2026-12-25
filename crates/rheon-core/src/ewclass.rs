@@ -560,6 +560,21 @@ thread_local! {
     static JITTERED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
+// How many classes this thread has pooled through their fourth moments'
+// scales: where no class has scales the plain sum gives the same bits, so only
+// the count tells which way was taken.
+#[cfg(test)]
+thread_local! {
+    static SCALED_POOLS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+// How many class matrices this thread has shrunk: a factor kept from an
+// earlier row needs none, which only the count tells.
+#[cfg(test)]
+thread_local! {
+    static SHRUNK: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 /// The buffers a row's scores are formed in, kept between rows: the class
 /// weights, the class scores, the row's deviations, faer's scratch for a
 /// class factorized without a kept cache and the quadratic form's column. Scratch, not state:
@@ -1291,6 +1306,8 @@ impl EwClass {
             return false;
         };
         let k = self.cfg.n_features;
+        #[cfg(test)]
+        SHRUNK.with(|t| t.set(t.get() + 1));
         let packed = cov.comoments().packed();
         let n = if self.win.is_some() {
             cov.n_kish()
@@ -1421,6 +1438,8 @@ impl EwClass {
                             *dst += pi * src;
                         }
                     } else {
+                        #[cfg(test)]
+                        SCALED_POOLS.with(|t| t.set(t.get() + 1));
                         for i in 0..k {
                             let row_off = crate::ewcov::row_at(i);
                             let di = i64::from(df.scale_of(i)) - i64::from(diag_at[i]);
@@ -4514,6 +4533,9 @@ mod shrink_tests;
 
 #[cfg(test)]
 mod mutant_tests;
+
+#[cfg(test)]
+mod behaviour_tests;
 
 mod naive_bayes;
 pub use naive_bayes::{Likelihood, NaiveBayes};

@@ -2436,3 +2436,6 @@ mod range_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod provided_tests;
