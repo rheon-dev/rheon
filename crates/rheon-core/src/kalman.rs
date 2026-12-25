@@ -5510,3 +5510,6 @@ mod tests;
 #[cfg(test)]
 #[path = "kalman/zero_weight_start_tests.rs"]
 mod zero_weight_start_tests;
+#[cfg(test)]
+#[path = "kalman/dd_tests.rs"]
+mod dd_tests;

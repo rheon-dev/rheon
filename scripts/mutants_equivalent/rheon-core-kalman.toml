@@ -923,3 +923,40 @@ function = "Kalman::finish_nonlinear_row"
 mutation = "replace > with >="
 line_has = "if self.cfg.standardize && weight > 0.0 {"
 why = """without `standardize` `follow_the_moments` finds no drift and returns, and a row of weight 0 leaves the moments where the last row's call left them"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::discount_factors_with_f"
+mutation = "replace > with >="
+line_has = "if p0 > 0.0 && d0_upper <= fast_thresh && (any_sized || b < 0.5 * p0) {"
+why = """the arm runs only with an intercept (`off == 1`) that is not open, \
+and `open` is `fit_intercept && p[0] == 0.0`: `p0` is never 0 here"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::discount_factors_with_f"
+mutation = "replace < with <="
+line_has = "if p0 > 0.0 && d0_upper <= fast_thresh && (any_sized || b < 0.5 * p0) {"
+why = """`b` is read only where no slope is sized, where it is 0: the test is \
+`0 < p0 / 2`, true for every `p0` but `2^-1074`, whose half rounds to 0. \
+There the mutant takes the fast path and the original the slow one, which \
+finds one sized slot, so no eigen cap, and makes the same plan from `p0`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::discount_factors_with_f"
+mutation = "replace * with +"
+line_has = "if p0 > 0.0 && d0_upper <= fast_thresh && (any_sized || b < 0.5 * p0) {"
+why = """`b` is 0 where this is read (`replace < with <=` here), and \
+`0 < 0.5 + p0` differs from `0 < 0.5 * p0` only at `p0 = 2^-1074`, where the \
+two paths make the same plan"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::discount_factors_with_f"
+mutation = "replace * with /"
+line_has = "if p0 > 0.0 && d0_upper <= fast_thresh && (any_sized || b < 0.5 * p0) {"
+why = """`b` is 0 where this is read (`replace < with <=` here), and \
+`0 < 0.5 / p0`, above 0 at every finite `p0 > 0`, differs from \
+`0 < 0.5 * p0` only at `p0 = 2^-1074`, where the two paths make the same \
+plan"""
