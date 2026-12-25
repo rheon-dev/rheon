@@ -53,7 +53,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 475] = [
+    const FORMS: [(&str, &[&str]); 478] = [
         // PLAN 753, schema 75: `Σw²` beside each weight the default
         // `min_weight` floor reads on Kish's size.
         ("pa_kish", &["model", "Pa", "kish"]),
@@ -1315,9 +1315,8 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
             "quantile_refit_done",
             &["model", "Robust", "level", "0", "per_row"],
         ),
-        // The bet against the level it serves. (`unread` and `stood` are other than 0
-        // only in a state that came from before schema 76: `quantile_conquer`'s kept
-        // files load, re-save and load with it.)
+        // The bet against the level it serves, and the rows a state from before
+        // schema 76 has no residuals of (`a_bet_in_progress_and_the_rows_never_read_are_frozen` holds the values).
         (
             "quantile_raw",
             &["model", "Robust", "level", "0", "bet", "wealth"],
@@ -1329,6 +1328,18 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         (
             "quantile_raw",
             &["model", "Robust", "level", "0", "bet", "rows"],
+        ),
+        (
+            "quantile_raw",
+            &["model", "Robust", "level", "0", "bet", "held"],
+        ),
+        (
+            "quantile_older",
+            &["model", "Robust", "level", "0", "unread"],
+        ),
+        (
+            "quantile_older",
+            &["model", "Robust", "level", "0", "stood"],
         ),
         ("quantile_raw", &["model", "Robust", "level", "0", "centre"]),
         ("quantile_raw", &["model", "Robust", "level", "1", "centre"]),
@@ -2524,4 +2535,34 @@ fn a_flat_windows_low_parts_are_written_by_a_fixture() {
     ] {
         assert!(found(name).is_empty(), "{name}: a low part under a decay");
     }
+}
+
+/// Past their first values: a target whose bet stands above where one starts,
+/// with the weight of its rows, and one that still counts rows its store never
+/// had, at a level its fit has moved from.
+#[test]
+fn a_bet_in_progress_and_the_rows_never_read_are_frozen() {
+    if regenerating() {
+        return;
+    }
+    let of = |name: &str| -> Vec<[f64; 4]> {
+        let f = frozen::ALL.iter().find(|f| f.name == name).expect(name);
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        let level = at(&v, &["model", "Robust", "level"]).unwrap();
+        let read = |t: &rmpv::Value, path: &[&str]| at(t, path).unwrap().as_f64().unwrap();
+        (level.as_array().unwrap().iter())
+            .map(|t| {
+                [
+                    read(t, &["bet", "wealth"]),
+                    read(t, &["bet", "held"]),
+                    read(t, &["unread"]),
+                    read(t, &["stood"]).abs(),
+                ]
+            })
+            .collect()
+    };
+    let (raw, older) = (of("quantile_raw"), of("quantile_older"));
+    let bet = |t: &[f64; 4]| t[0] > 1.0 && t[1] > 0.0;
+    assert!(raw.iter().any(|t| bet(t) && t[2] == 0.0), "{raw:?}");
+    assert!(older.iter().any(|t| t[2] > 0.0 && t[3] > 0.0), "{older:?}");
 }

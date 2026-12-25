@@ -23,6 +23,10 @@
 //! until the fit answers them, and once it does the mean follows. A feature
 //! constant so far moves no fit and no mean, whatever it does next, until its
 //! variance is in the coefficients.
+//!
+//! How far out the row was at the same `g` is what its side of the prediction
+//! may count for in the store's bet: `d² = Σ dᵢ²/gᵢ` over the features, whose
+//! mean over `k` features of rows that are alike is `k`.
 
 use serde::{Deserialize, Serialize};
 
@@ -49,24 +53,42 @@ impl Centre {
     }
 
     /// The row `x` at its weight `w`, the rows before it aged by `lam` and of
-    /// the variance `var` of each feature. The first enters whole.
+    /// the variance `var` of each feature. The first enters whole. What comes
+    /// back is the share of a bet the row may stake, `min(1, k/d²)`: 0 where a
+    /// feature that has not varied is off its value, and for a row of no
+    /// weight.
     #[inline]
-    pub(super) fn update(&mut self, x: &[f64], lam: f64, w: f64, var: impl Fn(usize) -> f64) {
+    pub(super) fn update(
+        &mut self,
+        x: &[f64],
+        lam: f64,
+        w: f64,
+        var: impl Fn(usize) -> f64,
+    ) -> f64 {
         self.w *= lam;
         if w <= 0.0 {
-            return;
+            return 0.0;
         }
         let first = self.w == 0.0;
         let share = w / (self.w + w);
         self.w += w;
+        let (k, mut far) = (self.m.len() as f64, 0.0);
         for (i, (m, &x)) in self.m.iter_mut().zip(x).enumerate() {
             let (d, var) = (x - *m, var(i));
+            if d != 0.0 {
+                far += if var > 0.0 {
+                    d * d / var
+                } else {
+                    f64::INFINITY
+                };
+            }
             if first || share * d * d <= var {
                 *m += share * d;
             } else {
                 *m += (var * share).sqrt().copysign(d);
             }
         }
+        if far <= k { 1.0 } else { k / far }
     }
 
     #[inline]
@@ -165,7 +187,9 @@ mod tests {
     fn a_run_of_wild_values_moves_it_by_theirs() {
         let mut c = of(&rows(1_000, 2), 1.0);
         let before = c.mean(0);
-        (0..20).for_each(|_| c.update(&[1e6], 1.0, 1.0, |_| 1.0));
+        for _ in 0..20 {
+            c.update(&[1e6], 1.0, 1.0, |_| 1.0);
+        }
         let by = c.mean(0) - before;
         assert!(by > 0.5 && by < 20.0 / 1_000f64.sqrt(), "{by}");
     }
@@ -179,12 +203,42 @@ mod tests {
         assert!((c.mean(0) / 3e6 - 1.0).abs() < 0.1, "{}", c.mean(0));
     }
 
+    /// A row's stake is whole up to a squared distance of one a feature and
+    /// falls with it past that, read where the mean was before the row; none
+    /// where a feature that has not varied does, and whole without features.
+    #[test]
+    fn a_row_stakes_by_how_far_out_it_is() {
+        let mut start = Centre::new(2);
+        start.start(100.0, |i| i as f64);
+        let of = |x: [f64; 2], var: [f64; 2]| start.clone().update(&x, 1.0, 1.0, |i| var[i]);
+        // `d² = 1²/2 + (x − 1)²/4`: 2 at `x = 1 + √6`.
+        let edge = 6.0_f64.sqrt();
+        assert_eq!(of([1.0, 1.0 + 0.999 * edge], [2.0, 4.0]), 1.0);
+        for far in [1.001 * edge, -3.0 * edge, 1e6] {
+            let want = 2.0 / (0.5 + 0.25 * far * far);
+            let got = of([1.0, 1.0 + far], [2.0, 4.0]);
+            assert!(
+                got < 1.0 && (got / want - 1.0).abs() < 1e-12,
+                "{far}: {got}"
+            );
+        }
+        assert_eq!(of([1.0, 1e300], [2.0, 4.0]), 0.0);
+        // The second feature has stood at 1 so far.
+        assert_eq!(of([1.0, 1.0], [2.0, 0.0]), 1.0);
+        assert_eq!(of([1.0, 1.0 + 1e-9], [2.0, 0.0]), 0.0);
+        assert_eq!(of([0.0, 1.0], [0.0, 0.0]), 1.0);
+        assert_eq!(start.clone().update(&[0.0, 1.0], 1.0, 0.0, |_| 1.0), 0.0);
+        assert_eq!(Centre::new(0).update(&[], 1.0, 1.0, |_| 0.0), 1.0);
+    }
+
     #[test]
     fn a_row_of_no_weight_and_a_constant_feature() {
         let mut c = Centre::new(1);
         c.update(&[7.0], 1.0, 0.0, |_| 0.0);
         assert_eq!(c, Centre::new(1));
-        (0..5).for_each(|_| c.update(&[2.0], 0.5, 1.0, |_| 0.0));
+        for _ in 0..5 {
+            c.update(&[2.0], 0.5, 1.0, |_| 0.0);
+        }
         assert_eq!(c.mean(0), 2.0);
         let held = c.clone();
         c.update(&[1e9], 1.0, 0.0, |_| 0.0);

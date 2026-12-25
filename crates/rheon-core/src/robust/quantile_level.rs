@@ -62,9 +62,9 @@
 //! level = (S (Q_τ(v) − ω) + U (ω₀ − ω))/(S + U),   S = Σ v over the store
 //! ```
 //!
-//! A bet won against that level lets the rows without residuals go, and the
-//! store with them only where it is the greater share: until then what was
-//! refuted is mostly their level, and the store's rows are the evidence.
+//! A bet won against that level (below) lets the rows without residuals go, and
+//! ages the store with them only where it is the greater share: until then what
+//! was refuted is mostly their level, and the store's rows are the evidence.
 //!
 //! At `ω₀` and not at the fit as it stands: where one heavy row leaves too few
 //! by Kish's size for a band, the next step is a least-squares one, and moves a
@@ -79,24 +79,6 @@
 //! behind, until they are forgotten. `x̄` is the features' decayed mean, one
 //! row's pull on it bounded ([`super::quantile_centre`]).
 //!
-//! **What a move leaves unknown.** `ω` is right for a row at the centre, and
-//! off for the others by the move's slopes across them, of the variance
-//!
-//! ```text
-//! V = δ'Cδ + (δ'(x̄ − x̄_C))²,   δ = β' − β
-//! ```
-//!
-//! `C` and `x̄_C` the covariance and the mean of the rows in the Gram, which
-//! are those the coefficients are read from. A row places the quantile to the
-//! variance `σ²/κ²`, `κ = φ(Φ⁻¹(τ))/√(τ(1 − τ))` at normal errors, and one
-//! known only to within `V` more to `σ²/κ² + V`. So each row held is weighed
-//! by the inverse of the two, `1/(1 + V κ²/σ²)` of what it was. A move that
-//! is small against the noise costs nothing, and after one that carries the
-//! rows out of any relation to the fit, as where a feature that never varied
-//! first does, the rows scored since are the ones read. The whole of `C` is
-//! needed: of two features that are nearly one, large steps in opposite
-//! directions move no prediction.
-//!
 //! **Where the level is wrong the rows are let go.** `ω` puts a residual right
 //! for what the fit moved by, and not for why it did: the rows of a level the
 //! target has left lie to one side of the ones it is at, and with no half-life
@@ -108,7 +90,7 @@
 //!
 //! ```text
 //! f = p̂/p₀ under it,  (1 − p̂)/(1 − p₀) over it,  the smaller of the two at it
-//! W ← W (1 + u (f − 1)),   u = min(1, w m/Σv)
+//! W ← W (1 + u (f − 1)),   u = min(1, w m/Σv) min(1, k/d²)
 //! ```
 //!
 //! which gains nothing in expectation while the level is right, at any `u`
@@ -118,8 +100,23 @@
 //! expectation, so the chance that it has passed `n/α` by then is at most
 //! `α t/n` (Ville's inequality; Shiryaev and Roberts's sum): read at every
 //! row, it is wrong at most `α` = 0.05 times in as many rows as the fit holds.
-//! Past `n/α` the rows are let go and the store begins again at this one. A
-//! row at the prediction counts against the bet either way: a target with a
+//! Past `n/α` all the rows held are aged until they weigh together what the
+//! rows scored since the bet began do. Those rows are the evidence that the
+//! level was wrong, and that is how much of it there is: a store emptied
+//! instead served the next row's residual as the level after a false alarm.
+//! Where the level did jump, the rows since it are the greater share within as
+//! many again.
+//!
+//! `d² = Σᵢ (xᵢ − x̄ᵢ)²/gᵢ` is how far out the row is in the `k` features, `gᵢ`
+//! their variance in the rows the coefficients are read from: infinite where a
+//! feature that has not varied is off its value. What a row far out misses its
+//! prediction by is the slopes' error times that distance, which says nothing
+//! of the level, and its variance grows as `d²`. The mean of `d²` over rows
+//! that are alike is `k`, so an ordinary row stakes whole, and one further out
+//! by the inverse of that variance: a run of wild rows stakes next to nothing
+//! until the fit has them in its own variance, and so has answered them.
+//!
+//! A row at the prediction counts against the bet either way: a target with a
 //! share of its rows at one value has its quantile there, and any share of
 //! them may lie to the side `τ` says. "At" is within two buckets' width, as
 //! the store knows no better.
@@ -155,7 +152,7 @@ fn unshrunk(p: usize, m: f64) -> Option<f64> {
 }
 
 /// The share of the heaviest row's weight up to which a row is left out of a
-/// read of the rows held.
+/// read of the rows held, and the least a store is aged by at once.
 const FORGOTTEN: f64 = 1.0 / (1u64 << 40) as f64;
 
 /// The residuals of a refit's rows, kept from row to row for as long as the
@@ -511,6 +508,8 @@ struct Bet {
     under: f64,
     /// `c`, all of them.
     rows: f64,
+    /// Their decayed weight, each counted whole whatever it staked.
+    held: f64,
 }
 
 impl Bet {
@@ -518,6 +517,7 @@ impl Bet {
         wealth: 1.0,
         under: 0.0,
         rows: 0.0,
+        held: 0.0,
     };
 
     /// A row on `side` of the prediction, at the stake `u`, where one is under
@@ -614,6 +614,7 @@ impl LevelStore {
     pub(super) fn age(&mut self, lam: f64) {
         self.sketch.age(lam);
         self.unread *= lam;
+        self.bet.held *= lam;
     }
 
     /// A row's residual `r` against the fit it was predicted with, at its
@@ -631,10 +632,12 @@ impl LevelStore {
     }
 
     /// A row of weight `w` was `r` over the prediction served at the level
-    /// `level`, of a fit that has learned `n` rows by Kish's size: the bet
-    /// against that level goes on, and past its bound no row is held (the
-    /// module docs). The rows before it aged, and called before [`Self::add`].
-    pub(super) fn score(&mut self, r: f64, w: f64, level: f64, tau: f64, n: f64) {
+    /// `level`, of a fit that has learned `n` rows by Kish's size, and may
+    /// stake `far` of its weight ([`Centre::update`]): the bet against that
+    /// level goes on, and past its bound the rows before it weigh together
+    /// what its own do (the module docs). The rows before this one aged, and
+    /// called before [`Self::add`].
+    pub(super) fn score(&mut self, (r, w): (f64, f64), far: f64, level: f64, tau: f64, n: f64) {
         let held = self.sketch.weight();
         if !(r.is_finite() && w > 0.0 && w.is_finite() && held > 0.0) {
             return;
@@ -650,25 +653,15 @@ impl LevelStore {
         } else {
             r.total_cmp(&0.0)
         };
-        self.bet.row(side, (w * m / held).min(1.0), p0);
+        self.bet.held += w;
+        self.bet.row(side, (w * m / held).min(1.0) * far, p0);
         if self.bet.wealth * FALSE_ALARM > n {
             // The level refuted is the rows' whose share of it is the greater.
-            if held >= self.unread {
-                self.sketch.age(FORGOTTEN);
+            if held >= self.unread && self.bet.held < held {
+                self.sketch.age((self.bet.held / held).max(FORGOTTEN));
             }
             self.unread = 0.0;
             self.bet = Bet::NEW;
-        }
-    }
-
-    /// The fit's slopes have moved by what gives the variance `spread` across
-    /// the rows, `per_error` being `κ/σ`: the rows held are weighed by what
-    /// they still say of the level (the module docs). Without a scale, as
-    /// where half the residuals are one value, they stay as they are.
-    pub(super) fn blur(&mut self, spread: f64, per_error: Option<f64>) {
-        let lost = spread * per_error.map_or(0.0, |e| e * e);
-        if lost > 0.0 {
-            self.age((1.0 / (1.0 + lost)).max(FORGOTTEN));
         }
     }
 
@@ -733,7 +726,8 @@ impl LevelStore {
             && self.bet.wealth >= 1.0
             && self.bet.under >= 0.0
             && self.bet.rows >= self.bet.under
-            && (self.bet.wealth + self.bet.rows).is_finite()
+            && self.bet.held >= 0.0
+            && (self.bet.wealth + self.bet.rows + self.bet.held).is_finite()
     }
 
     pub(super) fn held_bytes(&self) -> u64 {

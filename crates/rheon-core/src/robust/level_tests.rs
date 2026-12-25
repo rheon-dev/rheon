@@ -96,9 +96,6 @@ struct Kept {
     /// The out-of-sample residual plus `moved` at the row, NaN for a row
     /// predicted by no fit.
     v: f64,
-    /// Its weight in the store, decayed and by what the fit's moves since
-    /// have left it worth.
-    u: f64,
 }
 
 /// What a row of the oracle's reads: the least-squares prediction, the level
@@ -251,7 +248,7 @@ impl Oracle {
         };
         let v: Vec<(f64, f64)> = (self.rows.iter())
             .filter(|r| r.v.is_finite())
-            .map(|r| (r.v, r.u))
+            .map(|r| (r.v, r.w))
             .collect();
         let (mut store, mut mad) = (0.0, 0.0);
         if !v.is_empty() {
@@ -283,16 +280,14 @@ impl Oracle {
     }
 
     /// Age by the row's clock and learn it, its prediction `fit`, NaN where no
-    /// fit stood to score it, and the residuals' scale with it `scale`.
-    fn learn(&mut self, row: &Row, fit: f64, scale: Option<f64>) {
-        let (Decay::Halflife(h), RobustLoss::Quantile { tau }) = (self.cfg.decay, self.cfg.loss)
-        else {
+    /// fit stood to score it.
+    fn learn(&mut self, row: &Row, fit: f64) {
+        let Decay::Halflife(h) = self.cfg.decay else {
             unreachable!()
         };
         let lam = 0.5f64.powf(row.d / h);
         for r in &mut self.rows {
             r.w *= lam;
-            r.u *= lam;
         }
         let (Some(y), true) = (row.y[self.j], row.w > 0.0) else {
             return;
@@ -315,28 +310,16 @@ impl Oracle {
             y,
             w: row.w,
             v: y - fit + self.moved,
-            u: row.w,
         });
         let Some(b) = before else { return };
         let by: Vec<f64> = self.beta().iter().zip(&b).map(|(a, b)| a - b).collect();
         self.moved += dot(&self.centre, &by);
-        let Some(scale) = scale else { return };
-        // What a row says of the level, to the variance `τ(1 − τ)/f²`, and how
-        // far its own move is from the centre's. The normal density at its
-        // 0.8-quantile, by Python's `statistics.NormalDist`.
-        assert_eq!(tau, 0.8);
-        let noise = tau * (1.0 - tau) * (scale / 0.279_961_920_407_808).powi(2);
-        let (mean, spread) = self.across(|r| dot(&r.z, &by));
-        let off = spread + (mean - dot(&self.centre, &by)).powi(2);
-        self.rows
-            .iter_mut()
-            .for_each(|r| r.u *= noise / (noise + off));
     }
 
     /// The weight its store holds.
     fn stored(&self) -> f64 {
         let scored = self.rows.iter().filter(|r| r.v.is_finite());
-        scored.map(|r| r.u).sum()
+        scored.map(|r| r.w).sum()
     }
 }
 
@@ -402,7 +385,6 @@ fn a_least_squares_row_is_served_at_the_quantile_of_its_residuals() {
                 "{what}: row {i}"
             );
             let out = m.step(&row.x, &row.y, row.d, row.w);
-            let scales = [0, 1].map(|j| m.residual_scale(j));
             let mut short = false;
             for (j, o) in oracles.iter_mut().enumerate() {
                 let what = format!("{what}: row {i} target {j}");
@@ -448,8 +430,7 @@ fn a_least_squares_row_is_served_at_the_quantile_of_its_residuals() {
                         served += 1;
                     }
                 }
-                let scale = scales[j];
-                o.learn(row, scored, scale);
+                o.learn(row, scored);
                 if refit == 0 {
                     // No bet has come due, and the weights are the rows'.
                     let (got, want) = (m.level[j].held(), o.stored());
@@ -721,7 +702,7 @@ fn rows_with_no_scale_to_draw_a_band_in_are_served_at_the_level() {
             past += 1;
             levels += usize::from((want - own).abs() > 0.1);
         }
-        o.learn(&row, own, None);
+        o.learn(&row, own);
     }
     assert!(past > 200 && levels > 200, "{past} {levels}");
 }
@@ -913,6 +894,11 @@ fn the_band_leaves_its_share_of_a_level() {
 /// `y = 1 + x₀ − x₂` plus a noise of the standard deviation 1, and from the
 /// row `at` on 20 less.
 fn drops(n: usize, at: usize, seed: u64) -> Vec<([f64; 3], f64)> {
+    falls(n, at, seed, [1.0, 0.0, -1.0])
+}
+
+/// [`drops`] at the coefficients `b`.
+fn falls(n: usize, at: usize, seed: u64, b: [f64; 3]) -> Vec<([f64; 3], f64)> {
     let mut s = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
     let mut u = || {
         s = s
@@ -925,7 +911,7 @@ fn drops(n: usize, at: usize, seed: u64) -> Vec<([f64; 3], f64)> {
         .map(|i| {
             let x = [normal(), normal(), normal()];
             let level = if i < at { 1.0 } else { -19.0 };
-            (x, level + x[0] - x[2] + normal())
+            (x, level + dot(&b, &x) + normal())
         })
         .collect()
 }
@@ -974,15 +960,15 @@ fn a_level_comes_back_after_a_drop() {
     }
 }
 
-/// On a stream that does not change the rows the level is read from stay: the
-/// bet comes due no oftener than once in 20 times over the rows the fit holds,
-/// over many streams, of an even noise and of a skewed one, at the median and
-/// at either tail; and between, what the fit's own steps cost is 3% of the
-/// weight at most, on average.
+/// On a stream that does not change the rows the level is read from stay: in
+/// each cell of 12 streams the bet comes due no oftener than once in 20 times
+/// over the rows the fit holds, as far as so many can tell, and the store holds
+/// nine tenths of the rows' weight on average, over an even noise, a skewed one
+/// and Student's t at two degrees of freedom, at the median and at either tail.
 #[test]
 fn a_settled_fit_keeps_its_rows() {
-    let (mut dues, mut spans) = (0.0, 0.0);
-    for skewed in [false, true] {
+    let (mut dues, mut spans) = (0, 0.0);
+    for noise in ["even", "skewed", "heavy"] {
         for (tau, half_life) in [
             (0.5, f64::INFINITY),
             (0.9, 200.0),
@@ -990,37 +976,51 @@ fn a_settled_fit_keeps_its_rows() {
             (0.98, 60.0),
             (0.02, 60.0),
         ] {
-            let what = format!("{skewed} {tau} {half_life}");
-            let (mut held, mut all) = (0.0, 0.0);
+            let what = format!("{noise} {tau} {half_life}");
+            let (mut held, mut all, mut due, mut span) = (0.0, 0.0, 0, 0.0);
             for seed in 1..=12 {
                 let mut m = Robust::new(of_level(tau, half_life)).unwrap();
                 let rows = drops(2_000, 2_000, seed);
-                let noise = stream(2_000, seed, 1, false);
+                let other = stream(2_000, seed, 1, false);
+                let tails = drops(2_000, 2_000, seed + 100);
                 let mut last = 0.0;
-                for (i, ((x, y), e)) in rows.iter().zip(&noise).enumerate() {
-                    let y = if skewed {
-                        // An exponential's noise.
-                        x[0] + e.y[0].unwrap() - 2.0 * e.x[0] + e.x[1]
-                    } else {
-                        *y
+                for (i, (x, y)) in rows.iter().enumerate() {
+                    let (e, t) = (&other[i], &tails[i].0);
+                    let y = match noise {
+                        "even" => *y,
+                        // An exponential's.
+                        "skewed" => x[0] + e.y[0].unwrap() - 2.0 * e.x[0] + e.x[1],
+                        // `χ²₂/2`, from two normals.
+                        _ => {
+                            let fit = 1.0 + x[0] - x[2];
+                            fit + (y - fit) / (0.5 * (t[0] * t[0] + t[1] * t[1])).sqrt()
+                        }
                     };
                     m.step(x, &[Some(y)], 1.0, 1.0);
                     let now = m.level[0].held();
                     if i >= 520 {
-                        spans += 1.0 / m.counts(0, 1.0).1;
-                        dues += f64::from(now < 0.5 * last);
+                        span += 1.0 / m.counts(0, 1.0).1;
+                        due += i32::from(now < 0.5 * last);
                         held += now;
                         all += m.wobs[0];
                     }
                     last = now;
                 }
             }
+            // The chance of as many at `0.05 span` in expectation (Poisson's).
+            let mean = 0.05 * span;
+            let (mut p, mut under) = ((-mean).exp(), 0.0);
+            for k in 0..due {
+                under += p;
+                p *= mean / f64::from(k + 1);
+            }
+            assert!(under < 0.999, "{what}: {due} in {span}");
             assert!(held > 0.9 * all, "{what}: {}", held / all);
+            (dues, spans) = (dues + due, spans + span);
         }
     }
-    assert!(spans > 500.0, "{spans}");
-    println!("{dues} in {spans}");
-    assert!(dues <= 0.05 * spans, "{dues} in {spans}");
+    assert!(spans > 750.0, "{spans}");
+    assert!(f64::from(dues) <= 0.05 * spans, "{dues} in {spans}");
 }
 
 /// While the rows of a level the target has left are let go, a state saved
@@ -1083,6 +1083,162 @@ fn a_wild_feature_moves_no_level() {
         }
         let mean = off.iter().sum::<f64>() / off.len() as f64;
         assert!(mean < most, "{name}: {mean}");
+    }
+}
+
+/// The coefficients of the streams below, whose intercept is 1.
+const BETA: [f64; 3] = [1.0, -0.5, 0.25];
+
+/// What a run of `m` wild rows does, the first feature at `size` in them and
+/// the target as if it were not, after 2,500 rows and before 10 more: how far
+/// the 10 are served from the true quantile on average, how far the fit
+/// without its level is, and what the wild rows may stake together, in rows.
+/// The store has every row at its decayed weight throughout.
+fn after_a_run(tau: f64, half_life: f64, size: f64, m: usize, seed: u64) -> (f64, f64, f64) {
+    let z = [0.0, 1.281_551_565_544_600_4][usize::from(tau > 0.5)];
+    let mut fit = Robust::new(of_level(tau, half_life)).unwrap();
+    let lam = 0.5_f64.powf(1.0 / half_life);
+    let (mut served, mut raw, mut stake) = (0.0, 0.0, 0.0);
+    for (i, (x, y)) in falls(2_510 + m, usize::MAX, seed, BETA).iter().enumerate() {
+        let truth = 1.0 + dot(&BETA, x) + z;
+        let wild = (2_500..2_500 + m).contains(&i);
+        let at = [if wild { size } else { x[0] }, x[1], x[2]];
+        let (held, level) = (fit.level[0].held(), fit.level(0));
+        if wild {
+            let mut centre = fit.level[0].centre().clone();
+            let now = centre.update(&at, lam, 1.0, |i| fit.cov[0].var(i + 1));
+            stake += now;
+        }
+        let p = fit.step(&at, &[Some(*y)], 1.0, 1.0).pred[0];
+        if i >= 2_500 {
+            let want = lam * held + 1.0;
+            let now = fit.level[0].held();
+            assert!((now / want - 1.0).abs() < 1e-9, "row {i}: {now} {want}");
+        }
+        if i >= 2_500 + m {
+            served += (p - truth).abs() / 10.0;
+            raw += (p - level - truth).abs() / 10.0;
+        }
+    }
+    (served, raw, stake)
+}
+
+/// A run of rows far out in one feature lets no row go, and the rows after it
+/// are served where they were: at 30 deviations within one of the noise's
+/// where nothing is forgotten, and 1.6 at a half-life of 500 rows. Read of the
+/// rows since a bet that the wild ones had won, they were 18 off.
+#[test]
+fn a_run_of_wild_rows_lets_no_row_go() {
+    for (tau, half_life, most) in [
+        (0.5, f64::INFINITY, 1.0),
+        (0.9, f64::INFINITY, 1.0),
+        (0.5, 500.0, 1.6),
+    ] {
+        for seed in [1, 2] {
+            let (served, raw, stake) = after_a_run(tau, half_life, 30.0, 30, seed);
+            let what = format!("{tau} {half_life} {seed}: {served} {raw} {stake}");
+            assert!(served < most, "{what}");
+            // Where the fit takes them for its own, as a short memory lets it,
+            // they are in its variance and stake more.
+            assert!(half_life < f64::INFINITY || stake < 0.2, "{what}");
+        }
+    }
+}
+
+/// Nor do rows at 1,000 or 1e6 deviations, which move the slopes by all they
+/// have: the prediction after them is no further off than three times the
+/// fit's without its level, where a store the slopes' steps had emptied was
+/// 1e5 times it.
+#[test]
+fn a_run_at_a_million_empties_no_store() {
+    for (tau, half_life, size, m) in [
+        (0.5, 500.0, 1e6, 20),
+        (0.9, 100.0, 1e3, 30),
+        (0.5, 100.0, 1e6, 30),
+    ] {
+        for seed in [1, 2] {
+            let (served, raw, _) = after_a_run(tau, half_life, size, m, seed);
+            let what = format!("{tau} {half_life} {size} {seed}: {served} {raw}");
+            assert!(served < 3.0 * raw, "{what}");
+        }
+    }
+}
+
+/// A solve ages no row: over errors of Student's t at two degrees of freedom,
+/// whose slopes move at every one, the store holds each row at its decayed
+/// weight until a bet is won.
+#[test]
+fn a_solve_ages_no_row() {
+    let mut fit = Robust::new(of_level(0.99, 500.0)).unwrap();
+    let lam = 0.5_f64.powf(1.0 / 500.0);
+    let tails = falls(3_000, usize::MAX, 9, [0.0; 3]);
+    let (mut solves, mut last) = (0, Vec::new());
+    for (i, ((x, y), (u, _))) in falls(3_000, usize::MAX, 4, BETA)
+        .iter()
+        .zip(&tails)
+        .enumerate()
+    {
+        // `χ²₂/2`, from two normals.
+        let t = (y - 1.0 - dot(&BETA, x)) / (0.5 * (u[0] * u[0] + u[1] * u[1])).sqrt();
+        let held = fit.level[0].held();
+        fit.step(x, &[Some(1.0 + dot(&BETA, x) + t)], 1.0, 1.0);
+        let now = fit.level[0].held();
+        if i > 500 {
+            let want = lam * held + 1.0;
+            assert!((now / want - 1.0).abs() < 1e-9, "row {i}: {now} {want}");
+            let b = &fit.beta.as_ref().unwrap()[0];
+            solves += usize::from(last != *b);
+            last.clone_from(b);
+        }
+    }
+    assert!(solves > 100, "{solves}");
+}
+
+/// A level the target has left for good is followed with no half-life too,
+/// where a store that let nothing go would be 20 off at the median to the end:
+/// within one deviation of the noise from 100 rows after the drop on, and
+/// within two at 0.9 from 500 on.
+#[test]
+fn a_real_break_is_followed_with_no_half_life() {
+    for (tau, z, rows, most) in [
+        (0.5, 0.0, 2_100..2_500, 1.0),
+        (0.9, 1.281_551_565_544_600_4, 2_500..6_000, 2.0),
+    ] {
+        for seed in [1, 2] {
+            let mut fit = Robust::new(of_level(tau, f64::INFINITY)).unwrap();
+            let (mut off, n) = (0.0, rows.len() as f64);
+            for (i, (x, y)) in falls(rows.end, 2_000, seed, BETA).iter().enumerate() {
+                let p = fit.step(x, &[Some(*y)], 1.0, 1.0).pred[0];
+                if rows.contains(&i) {
+                    off += (p - (z - 19.0 + dot(&BETA, x))).abs() / n;
+                }
+            }
+            assert!(off < most, "{tau} {seed}: {off}");
+        }
+    }
+}
+
+/// Rows let go by a false alarm leave a level of the rows the bet was won
+/// with, and not the next row's own: rows a deviation over a median win it,
+/// and the three after them are served within half a deviation of the truth.
+#[test]
+fn after_a_false_alarm_the_level_is_no_one_rows() {
+    for seed in 1..=4 {
+        let mut fit = Robust::new(of_level(0.5, f64::INFINITY)).unwrap();
+        let (mut won, mut after) = (None, Vec::new());
+        for (i, (x, y)) in falls(3_100, usize::MAX, seed, BETA).iter().enumerate() {
+            let truth = 1.0 + dot(&BETA, x);
+            let high = i >= 3_000 && won.is_none();
+            let (y, held) = (if high { truth + 1.0 } else { *y }, fit.level[0].held());
+            let p = fit.step(x, &[Some(y)], 1.0, 1.0).pred[0];
+            if won.is_some_and(|at| i <= at + 3) {
+                after.push(p - truth);
+            } else if high && fit.level[0].held() < 0.5 * held {
+                won = Some(i);
+            }
+        }
+        assert_eq!(after.len(), 3, "{seed}: {won:?}");
+        assert!(after.iter().all(|e| e.abs() < 0.5), "{seed}: {after:?}");
     }
 }
 

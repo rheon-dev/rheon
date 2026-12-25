@@ -526,23 +526,24 @@ def quantile(
     no level while ``omega`` is itself within ``c`` of the ``tau``-quantile.
     The fit learns from ``z' * beta``, without the level.
 
-    The values kept lose weight at a solve that moves the slopes by ``d``, by
-    what it leaves unknown of each, and are let go once the targets fall on
-    either side of the prediction in other shares than ``tau`` allows:
+    The values kept are let go once the targets fall on either side of the
+    prediction in other shares than ``tau`` allows:
 
     .. code-block:: text
 
-        keep   1 / (1 + V * phi(q)^2 / (tau * (1 - tau) * s^2)) of the weight,
-               V = d' * Cov(x) * d
-        W     <- max(1, W * (1 + u * (f - 1))),   u = min(1, w / mean weight)
+        W     <- max(1, W * (1 + u * (f - 1)))
+        u      = min(1, w / mean weight) * min(1, k / d2)
+        d2     = sum_i (x_i - x_mean_i)^2 / Var(x_i),   k features
         f      = p_hat / p0 under the prediction,
                  (1 - p_hat) / (1 - p0) over it
         p0     = (tau * m + 1/2) / (m + 1),   m rows kept
-        W > n / 0.05:  let them go
+        W > n / 0.05:  age them all to the weight of the rows
+                       since W was last 1
 
-    with ``p_hat`` the share under the prediction since ``W`` was last 1 and
-    ``n`` the rows of the fit. While the level is right that happens at most
-    once in ``20 * n`` rows, though ``W`` is read at every one.
+    with ``p_hat`` the share under the prediction since then and ``n`` the
+    rows of the fit. While the level is right that happens at most once in
+    ``20 * n`` rows, though ``W`` is read at every one. A row far out in the
+    features stakes less: what it misses by is the slopes' error.
 
     .. rubric:: Examples
 
@@ -628,8 +629,8 @@ def quantile(
     **After a change.** With no half-life the slopes weigh every row alike,
     and the level is read from the rows since the last jump. After one of the
     target's level the predictions are back on ``tau`` of the new rows once
-    those before it are let go, some tens of rows on at the median and about a
-    hundred in a tail, where an exact fit of every row stays off for thousands;
+    those before it are let go, within a hundred rows at the median and about
+    five hundred in a tail, where an exact fit of every row stays off for thousands;
     and ``coef``'s intercept is not that fit's. Give a stream whose slopes
     change a half-life.
 

@@ -42,13 +42,13 @@ fn bound_for(schema: u32, name: &str) -> f64 {
         (72, "quantile") => 0.0075,
         (72, "quantile_mad") => 0.0582,
         (72, "quantile_refit") => 0.022,
-        (72, "quantile_refit_done") => 0.0131,
+        (72, "quantile_refit_done") => 0.0144,
         (72, "quantile_refit_span") => 0.0212,
         (72, "quantile_uneven") => 0.0130,
         (75, "quantile") => 0.0025,
         (75, "quantile_mad") => 0.0088,
         (75, "quantile_refit") => 0.020,
-        (75, "quantile_refit_done") => 0.0113,
+        (75, "quantile_refit_done") => 0.0094,
         (75, "quantile_refit_span") => 0.0171,
         (75, "quantile_uneven") => 1e-12,
         _ => panic!("unexpected kept quantile fixture: v{schema}/{name}"),
@@ -76,6 +76,11 @@ pub(super) fn check(case: &Case, m: &mut Box<dyn Run>, f: &Fixture, schema: u32,
         assert_eq!(got.pred.len(), frozen.pred.len(), "{what}, row {i}");
         for (g, w) in got.pred.iter().zip(&frozen.pred) {
             assert_eq!(g.is_nan(), w.is_nan(), "{what}, row {i}: {g} against {w}");
+            // Past the refit, or without one, a state predicts what the release
+            // that saved it did until it learns.
+            if i == 0 && matches!(f.name, "quantile_mad" | "quantile_refit_done") {
+                assert_eq!(g.to_bits(), w.to_bits(), "{what}: {g} against {w}");
+            }
             if g.is_nan() || g.to_bits() == w.to_bits() {
                 continue;
             }

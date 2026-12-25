@@ -2559,26 +2559,6 @@ pub fn all() -> Vec<Case> {
             Targets::Linear(2),
             40
         ),
-        // Without scales, and saved between two solves (PLAN 889).
-        case!(
-            "quantile_raw",
-            "Robust",
-            Robust,
-            Robust::new(RobustCfg {
-                huber_scale: rheon_core::HuberScale::Mad,
-                min_weight_holds_learning: false,
-                mad_anchor: true,
-                standardize: false,
-                refit_rows: 20,
-                solve_every: 1e9,
-                max_rows_between_solves: 7,
-                ..robust_cfg(RobustLoss::Quantile { tau: 0.75 })
-            })
-            .unwrap(),
-            K,
-            Targets::Linear(2),
-            40
-        ),
         case!(
             "ftrl",
             "Ftrl",
@@ -7260,6 +7240,7 @@ pub fn all() -> Vec<Case> {
     .chain(gate_bound::cases())
     .chain(window_flat::cases())
     .chain([prior_units::window()])
+    .chain(quantile_level::cases())
     .chain(spectral_owed::cases())
     .chain(hat::cases())
     .chain(sgt::cases())
@@ -7932,6 +7913,7 @@ mod multinomial;
 mod naive_bayes;
 mod ordinal;
 mod prior_units;
+mod quantile_level;
 mod rcov_auto;
 mod rv_bocpd_gmm;
 mod sgt;
