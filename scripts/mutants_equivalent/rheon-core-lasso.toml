@@ -121,14 +121,3 @@ an `l2` of `l1 / 0`, infinite: the walk leaves each coefficient at plus or \
 minus 0, and the solve after it sets every one from the others, where a zero \
 of either sign gives the same sum (11950 walked penalties, every output the \
 same to the bit)"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/lasso.rs"
-function = "<impl OnlineModel for Lasso>::step_row_into"
-mutation = "replace match guard self.cfg.select_half_life.is_some() with true"
-line_has = "Some(late) if self.cfg.select_half_life.is_some() => {"
-why = """it changes a late row only where the selection decays as the model \
-does, and there the row's weight over `age`, times the decay over `clock`, is \
-the weight again: the caller's weight is the row's own times `age`, the decay \
-over `clock` (`OnlineModel::hold_row_age`), and dividing such a product by \
-`age` and multiplying it back returned it to the bit in 3,000,000 tried"""

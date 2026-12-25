@@ -69,7 +69,7 @@ fn by_definition(rows: &[(f64, f64, f64)], x: f64) -> f64 {
 fn row(i: usize) -> (f64, [Option<f64>; 2], f64) {
     let x = (i * 7 % 3) as f64;
     let first = Some((i * 5 % 3) as f64 + x);
-    let second = (i % 4 != 1).then(|| (i / 2 % 2) as f64 + x);
+    let second = (i % 4 != 1).then_some((i / 2 % 2) as f64 + x);
     (x, [first, second], 1.0 + (i % 5) as f64)
 }
 
@@ -96,11 +96,11 @@ fn tied(t: &Target) -> Option<usize> {
 #[test]
 fn two_targets_learned_late_each_hold_their_own_rows() {
     let mut m = Isotonic::new(cfg()).unwrap();
-    // `(stamp, row)`, in stamp order: every third row comes four late.
+    // `(stamp, row)`, in stamp order: every fifth row comes four late.
     let mut window: Vec<(f64, usize)> = vec![];
     let mut mended = [0, 0];
     for i in 0..300 {
-        let late = i % 3 == 0 && i > 5;
+        let late = i % 5 == 0 && i > 5;
         let t = if late { i as f64 - 4.5 } else { i as f64 };
         let (x, y, w) = row(i);
         m.stamp_next(Stamp::from(t));

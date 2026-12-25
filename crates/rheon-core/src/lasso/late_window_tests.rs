@@ -1,6 +1,6 @@
 //! A window holds a row learned late, behind newer ones, by the row's own
-//! time: its moments, its squared errors and the weight it chooses a penalty
-//! with are those of the rows inside the window, each at its own age.
+//! time: its moments, its squared errors and the mean errors it chooses a
+//! penalty by are those of the rows inside the window, each at its own age.
 
 use super::*;
 use crate::Stamp;
@@ -160,4 +160,32 @@ fn a_row_learned_late_is_in_the_window_by_its_own_time() {
         }
         assert!(chosen.iter().filter(|c| **c > 0).count() > 1, "{chosen:?}");
     }
+}
+
+/// Where the selection has no decay of its own, a late row weighs in the choice
+/// what the step is handed, to the bit: its weight is not taken apart into the
+/// row's own and the decay's and put together again, which does not always
+/// give it back. At a half-life of 4 the decay over 1 unit is `2^-1/4`, and 1
+/// over that, times it, is the double below 1.
+#[test]
+fn a_late_row_weighs_what_it_is_handed_where_the_selection_decays_as_the_model() {
+    const AGE: f64 = 0.8408964152537145;
+    let mut c = cfg(None, None);
+    c.decay = Decay::Halflife(4.0);
+    let mut m = Lasso::new(c).unwrap();
+    let mut s = 7;
+    for t in 0..8 {
+        let x = [lcg(&mut s), lcg(&mut s)];
+        let y = [Some(x[0] + 0.1 * lcg(&mut s)), Some(x[1])];
+        let mut in_place = m.clone();
+        in_place.step(&x, &y, 0.0, 1.0);
+        let mut late = m.clone();
+        late.hold_row_age(AGE, 1.0);
+        late.step(&x, &y, 0.0, 1.0);
+        for (late, in_place) in late.sel_w.iter().zip(&in_place.sel_w) {
+            assert_eq!(late.to_bits(), in_place.to_bits(), "row {t}");
+        }
+        m.step(&x, &y, 1.0, 1.0);
+    }
+    assert!(m.sel_w.iter().all(|&w| w > 0.0), "{:?}", m.sel_w);
 }
