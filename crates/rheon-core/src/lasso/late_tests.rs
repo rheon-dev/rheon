@@ -46,12 +46,14 @@ fn row(i: usize) -> ([f64; 2], f64, f64) {
 struct Fed {
     at: usize,
     on: usize,
+    y: f64,
     pred: Vec<f64>,
 }
 
 /// Rows 0 to `last` in order, one clock unit apart, but row `late`, learned
-/// after row `late + 5` under its own stamp and no step of the clock.
-fn run(late: usize, last: usize) -> (Lasso, Vec<Fed>) {
+/// after row `late + 5` under its own stamp and no step of the clock, its
+/// target `late_y` where one is given.
+fn run(late: usize, last: usize, late_y: Option<f64>) -> (Lasso, Vec<Fed>) {
     let mut m = Lasso::new(cfg()).unwrap();
     let mut fed = Vec::new();
     let mut clock = 0;
@@ -64,7 +66,10 @@ fn run(late: usize, last: usize) -> (Lasso, Vec<Fed>) {
             vec![i]
         };
         for at in due {
-            let (x, y, w) = row(at);
+            let (x, mut y, w) = row(at);
+            if at == late {
+                y = late_y.unwrap_or(y);
+            }
             let step = if at == late { 0 } else { at - clock };
             clock += step;
             m.stamp_next(Stamp::from(at as f64));
@@ -72,6 +77,7 @@ fn run(late: usize, last: usize) -> (Lasso, Vec<Fed>) {
             fed.push(Fed {
                 at,
                 on: clock,
+                y,
                 pred,
             });
         }
@@ -105,7 +111,7 @@ fn close(got: f64, want: f64, what: &str) {
 #[test]
 fn a_late_row_is_in_the_windows_moments_while_its_stamp_is_in_the_window() {
     for (last, inside) in [(27, true), (32, false), (35, false)] {
-        let (m, fed) = run(20, last);
+        let (m, fed) = run(20, last, None);
         let rows = held(&fed, last, 8.0);
         assert_eq!(rows.iter().any(|(f, _)| f.at == 20), inside);
         let total: f64 = rows.iter().map(|(_, a)| a).sum();
@@ -124,22 +130,28 @@ fn a_late_row_is_in_the_windows_moments_while_its_stamp_is_in_the_window() {
 /// half-life, and the weight it is a mean over.
 #[test]
 fn a_late_row_is_in_the_windows_selection_errors_while_its_stamp_is_in_the_window() {
-    for (last, inside) in [(27, true), (32, false), (35, false)] {
-        let (m, fed) = run(20, last);
-        let rows = held(&fed, last, 5.0);
-        assert_eq!(rows.iter().any(|(f, _)| f.at == 20), inside);
-        let total: f64 = rows.iter().map(|(_, a)| a).sum();
-        let win = m.win.as_ref().unwrap();
-        let (f, old) = win.snaps.cut(win.clock, m.select_decay(), 1).unwrap();
-        close(m.sel_w[0] - f * old.sel_w[0], total, "selection weight");
-        let got = m.window_sel_err(0, true).unwrap();
-        for (l, &err) in got.iter().enumerate() {
-            let want = rows
-                .iter()
-                .map(|(fed, a)| a * (row(fed.at).1 - fed.pred[l]).powi(2))
-                .sum::<f64>()
-                / total;
-            close(err, want, "mean squared error");
+    // The late row's own prediction at the first penalty, as a target that
+    // penalty has no error on.
+    let (_, fed) = run(20, 27, None);
+    let exact = fed.iter().find(|f| f.at == 20).unwrap().pred[0];
+    for late_y in [None, Some(exact)] {
+        for (last, inside) in [(27, true), (32, false), (35, false)] {
+            let (m, fed) = run(20, last, late_y);
+            let rows = held(&fed, last, 5.0);
+            assert_eq!(rows.iter().any(|(f, _)| f.at == 20), inside);
+            let total: f64 = rows.iter().map(|(_, a)| a).sum();
+            let win = m.win.as_ref().unwrap();
+            let (f, old) = win.snaps.cut(win.clock, m.select_decay(), 1).unwrap();
+            close(m.sel_w[0] - f * old.sel_w[0], total, "selection weight");
+            let got = m.window_sel_err(0, true).unwrap();
+            for (l, &err) in got.iter().enumerate() {
+                let want = rows
+                    .iter()
+                    .map(|(fed, a)| a * (fed.y - fed.pred[l]).powi(2))
+                    .sum::<f64>()
+                    / total;
+                close(err, want, "mean squared error");
+            }
         }
     }
 }

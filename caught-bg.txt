@@ -153,3 +153,71 @@ crates/rheon-core/src/lasso/split.rs:163:45: replace - with + in take_off
 crates/rheon-core/src/lasso/split.rs:168:55: replace - with / in take_off
 crates/rheon-core/src/lasso/split.rs:168:25: replace - with + in take_off
 crates/rheon-core/src/lasso/split.rs:168:25: replace - with / in take_off
+crates/rheon-core/src/lasso.rs:259:22: replace || with && in <impl Serialize for LassoCfg>::serialize
+crates/rheon-core/src/lasso.rs:566:9: replace LassoMoments::absorb with ()
+crates/rheon-core/src/lasso.rs:566:14: replace <= with > in LassoMoments::absorb
+crates/rheon-core/src/lasso.rs:572:29: replace + with - in LassoMoments::absorb
+crates/rheon-core/src/lasso.rs:572:29: replace + with * in LassoMoments::absorb
+crates/rheon-core/src/lasso.rs:573:31: replace / with % in LassoMoments::absorb
+crates/rheon-core/src/lasso.rs:573:31: replace / with * in LassoMoments::absorb
+crates/rheon-core/src/lasso.rs:573:46: replace / with % in LassoMoments::absorb
+crates/rheon-core/src/lasso.rs:573:46: replace / with * in LassoMoments::absorb
+crates/rheon-core/src/lasso.rs:576:33: replace + with - in LassoMoments::absorb
+crates/rheon-core/src/lasso.rs:576:33: replace + with * in LassoMoments::absorb
+crates/rheon-core/src/lasso.rs:576:28: replace * with + in LassoMoments::absorb
+crates/rheon-core/src/lasso.rs:576:28: replace * with / in LassoMoments::absorb
+crates/rheon-core/src/lasso.rs:576:37: replace * with + in LassoMoments::absorb
+crates/rheon-core/src/lasso.rs:576:37: replace * with / in LassoMoments::absorb
+crates/rheon-core/src/lasso.rs:672:9: replace Lasso::unsolved_fit_bytes -> u64 with 0
+crates/rheon-core/src/lasso.rs:672:9: replace Lasso::unsolved_fit_bytes -> u64 with 1
+crates/rheon-core/src/lasso.rs:699:9: replace Lasso::absorb_late_row with ()
+crates/rheon-core/src/lasso.rs:703:53: replace / with % in Lasso::absorb_late_row
+crates/rheon-core/src/lasso.rs:703:53: replace / with * in Lasso::absorb_late_row
+crates/rheon-core/src/lasso.rs:703:68: replace / with % in Lasso::absorb_late_row
+crates/rheon-core/src/lasso.rs:703:68: replace / with * in Lasso::absorb_late_row
+crates/rheon-core/src/lasso.rs:762:12: delete ! in Lasso::merge_acc
+crates/rheon-core/src/lasso.rs:1067:32: replace && with || in Lasso::predict_with_into
+crates/rheon-core/src/lasso.rs:1067:26: replace > with >= in Lasso::predict_with_into
+crates/rheon-core/src/lasso.rs:1333:26: replace > with == in Lasso::solve_in
+crates/rheon-core/src/lasso.rs:1333:26: replace > with < in Lasso::solve_in
+crates/rheon-core/src/lasso.rs:1416:30: replace += with *= in Lasso::solve_in
+crates/rheon-core/src/lasso.rs:1464:29: replace += with *= in Lasso::solve_in
+crates/rheon-core/src/lasso.rs:1715:5: replace late_errors with ()
+crates/rheon-core/src/lasso.rs:1719:28: replace - with + in late_errors
+crates/rheon-core/src/lasso.rs:1719:28: replace - with / in late_errors
+crates/rheon-core/src/lasso.rs:1720:23: replace * with / in late_errors
+crates/rheon-core/src/lasso.rs:1720:44: replace * with + in late_errors
+crates/rheon-core/src/lasso.rs:1720:44: replace * with / in late_errors
+crates/rheon-core/src/lasso.rs:1792:9: replace <impl OnlineModel for Lasso>::window_bytes -> u64 with 0
+crates/rheon-core/src/lasso.rs:1792:9: replace <impl OnlineModel for Lasso>::window_bytes -> u64 with 1
+crates/rheon-core/src/lasso.rs:1843:9: replace <impl OnlineModel for Lasso>::min_weight_kish -> bool with true
+crates/rheon-core/src/lasso.rs:1843:9: replace <impl OnlineModel for Lasso>::min_weight_kish -> bool with false
+crates/rheon-core/src/lasso.rs:1849:9: replace <impl OnlineModel for Lasso>::set_min_weight_kish with ()
+crates/rheon-core/src/lasso.rs:1855:9: replace <impl OnlineModel for Lasso>::target_kish_into -> bool with true
+crates/rheon-core/src/lasso.rs:1855:9: replace <impl OnlineModel for Lasso>::target_kish_into -> bool with false
+crates/rheon-core/src/lasso.rs:1900:34: delete ! in <impl OnlineModel for Lasso>::step_row_into
+crates/rheon-core/src/lasso.rs:2022:44: replace * with / in <impl OnlineModel for Lasso>::step_row_into
+crates/rheon-core/src/lasso.rs:2225:9: replace <impl OnlineModel for Lasso>::read_copy_at -> Option<Self> with None
+crates/rheon-core/src/lasso.rs:2229:9: replace <impl OnlineModel for Lasso>::solved_copy -> Option<Self> with None
+crates/rheon-core/src/lasso.rs:2233:9: replace <impl OnlineModel for Lasso>::window_emptied -> bool with true
+crates/rheon-core/src/lasso.rs:2233:9: replace <impl OnlineModel for Lasso>::window_emptied -> bool with false
+crates/rheon-core/src/lasso.rs:2238:51: replace || with && in <impl OnlineModel for Lasso>::read_key_at
+crates/rheon-core/src/lasso.rs:2243:9: replace <impl OnlineModel for Lasso>::read_key_holds -> bool with true
+crates/rheon-core/src/lasso.rs:2245:17: replace && with || in <impl OnlineModel for Lasso>::read_key_holds
+crates/rheon-core/src/lasso.rs:2244:27: replace == with != in <impl OnlineModel for Lasso>::read_key_holds
+crates/rheon-core/src/lasso/kish.rs:57:31: delete ! in Lasso::floor_withholds
+crates/rheon-core/src/lasso/kish.rs:68:24: replace * with + in Lasso::withhold_short
+crates/rheon-core/src/lasso/kish.rs:76:9: replace Lasso::kish_serves -> bool with true
+crates/rheon-core/src/lasso/settle.rs:16:9: replace <impl PartialEq for SettleHeld>::eq -> bool with false
+crates/rheon-core/src/lasso/settle.rs:31:9: replace <impl PartialEq for Served>::eq -> bool with false
+crates/rheon-core/src/lasso/settle.rs:89:38: replace match guard moved with true in Lasso::settle_fit
+crates/rheon-core/src/lasso/settle.rs:89:38: replace match guard moved with false in Lasso::settle_fit
+crates/rheon-core/src/lasso/settle.rs:110:48: replace < with <= in Lasso::rechoose
+crates/rheon-core/src/lasso/settle.rs:150:9: replace Lasso::cut_copy -> Option<Self> with None
+crates/rheon-core/src/lasso/settle.rs:158:9: replace Lasso::cut_unsettled -> Option<Self> with None
+crates/rheon-core/src/lasso/settle.rs:172:9: replace Lasso::copy_read_at -> Option<Self> with None
+crates/rheon-core/src/lasso/settle.rs:173:46: replace && with || in Lasso::copy_read_at
+crates/rheon-core/src/lasso/settle.rs:173:25: replace != with == in Lasso::copy_read_at
+crates/rheon-core/src/lasso/settle.rs:173:49: delete ! in Lasso::copy_read_at
+crates/rheon-core/src/lasso/settle.rs:181:9: replace Lasso::copy_solved -> Option<Self> with None
+crates/rheon-core/src/lasso/settle.rs:181:25: replace != with == in Lasso::copy_solved

@@ -141,20 +141,27 @@ fn a_read_key_names_the_window_read() {
 }
 
 /// A window with no decay takes its oldest rows out by subtraction. A row
-/// of weight 1e8 that has left one leaves the ten rows of weight 1 inside
-/// it a Kish size of 10: their squares are kept past the big one's rounding.
+/// of weight 1e8 that has left one leaves the ten rows inside it, weights 1
+/// and 3 in turn, their Kish size of `20² / 50 = 8`: their squares are kept
+/// past the big one's rounding, so the count of rows is not read for it.
 #[test]
 fn a_heavy_row_that_has_left_the_window_leaves_the_kish_size_exact() {
     let mut m = model(Some(WINDOW));
     m.set_min_weight_kish(true);
     for i in 0..40 {
         let (x, y) = row(i);
-        let w = if i == 0 { 1e8 } else { 1.0 };
+        let w = if i == 0 {
+            1e8
+        } else if i % 2 == 0 {
+            1.0
+        } else {
+            3.0
+        };
         m.step(&x, &[Some(y)], if i == 0 { 0.0 } else { 1.0 }, w);
     }
     let mut out = Vec::new();
     assert!(m.target_kish_into(&mut out));
-    assert!((out[0] - 10.0).abs() < 1e-9, "{out:?}");
+    assert!((out[0] - 8.0).abs() < 1e-9, "{out:?}");
 }
 
 /// With two targets, each penalty's error is scored where that target's own

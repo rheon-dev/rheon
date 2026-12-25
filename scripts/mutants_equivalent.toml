@@ -6306,3 +6306,22 @@ why = """only scratch differs. The sizes taken before the row are read by \
 `reaches_floor` alone, only where `!holds`, and it answers `false` at a \
 weight of 0, whose row returns before the answer is read; where the mutant \
 fills them under `holds`, nothing reads them"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lasso.rs"
+function = "late_errors"
+mutation = "replace * with +"
+line_has = "if (e * e).is_finite() { e * e } else { f64::NAN }"
+columns = [23]
+why = """it parts from the original only where `e + e` is finite and `e * e` \
+is not, giving `+inf` for NaN, and the one reader, `LassoMoments::absorb`, \
+passes over every error that is not finite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lasso.rs"
+function = "Lasso::solve_in"
+mutation = "replace > with >="
+line_has = "*all > 0"
+why = """`all` is read only where the window's view is some, which needs a \
+boundary snapshot of weight other than 0, and such a snapshot counts at least \
+one row: both sides are true there"""
