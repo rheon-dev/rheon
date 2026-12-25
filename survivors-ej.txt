@@ -1,67 +1,13 @@
-crates/rheon-core/src/ewclass.rs:853:9: replace EwClass::next_bytes -> usize with 0
-crates/rheon-core/src/ewclass.rs:853:9: replace EwClass::next_bytes -> usize with 1
 crates/rheon-core/src/ewclass.rs:865:17: replace + with - in EwClass::next_bytes
 crates/rheon-core/src/ewclass.rs:865:17: replace + with * in EwClass::next_bytes
 crates/rheon-core/src/ewclass.rs:871:13: replace + with - in EwClass::next_bytes
-crates/rheon-core/src/ewclass.rs:871:13: replace + with * in EwClass::next_bytes
-crates/rheon-core/src/ewclass.rs:871:20: replace * with + in EwClass::next_bytes
 crates/rheon-core/src/ewclass.rs:871:20: replace * with / in EwClass::next_bytes
-crates/rheon-core/src/ewclass.rs:1039:9: replace EwClass::label_kish -> f64 with 0.0
-crates/rheon-core/src/ewclass.rs:1039:9: replace EwClass::label_kish -> f64 with 1.0
-crates/rheon-core/src/ewclass.rs:1039:9: replace EwClass::label_kish -> f64 with -1.0
-crates/rheon-core/src/ewclass.rs:1043:62: replace > with == in EwClass::label_kish
-crates/rheon-core/src/ewclass.rs:1043:62: replace > with < in EwClass::label_kish
 crates/rheon-core/src/ewclass.rs:1043:62: replace > with >= in EwClass::label_kish
-crates/rheon-core/src/ewclass.rs:1061:15: replace -= with += in EwClass::label_kish
-crates/rheon-core/src/ewclass.rs:1061:15: replace -= with /= in EwClass::label_kish
-crates/rheon-core/src/ewclass.rs:1061:20: replace * with + in EwClass::label_kish
-crates/rheon-core/src/ewclass.rs:1061:20: replace * with / in EwClass::label_kish
-crates/rheon-core/src/ewclass.rs:1062:15: replace -= with += in EwClass::label_kish
-crates/rheon-core/src/ewclass.rs:1062:15: replace -= with /= in EwClass::label_kish
-crates/rheon-core/src/ewclass.rs:1062:24: replace * with + in EwClass::label_kish
-crates/rheon-core/src/ewclass.rs:1062:24: replace * with / in EwClass::label_kish
-crates/rheon-core/src/ewclass.rs:1062:20: replace * with + in EwClass::label_kish
-crates/rheon-core/src/ewclass.rs:1062:20: replace * with / in EwClass::label_kish
-crates/rheon-core/src/ewclass.rs:1065:15: replace -= with += in EwClass::label_kish
-crates/rheon-core/src/ewclass.rs:1065:15: replace -= with /= in EwClass::label_kish
-crates/rheon-core/src/ewclass.rs:1065:20: replace * with + in EwClass::label_kish
-crates/rheon-core/src/ewclass.rs:1065:20: replace * with / in EwClass::label_kish
-crates/rheon-core/src/ewclass.rs:1066:15: replace -= with += in EwClass::label_kish
-crates/rheon-core/src/ewclass.rs:1066:15: replace -= with /= in EwClass::label_kish
-crates/rheon-core/src/ewclass.rs:1066:24: replace * with + in EwClass::label_kish
-crates/rheon-core/src/ewclass.rs:1066:24: replace * with / in EwClass::label_kish
-crates/rheon-core/src/ewclass.rs:1066:20: replace * with + in EwClass::label_kish
-crates/rheon-core/src/ewclass.rs:1066:20: replace * with / in EwClass::label_kish
-crates/rheon-core/src/ewclass.rs:1068:55: replace || with && in EwClass::label_kish
-crates/rheon-core/src/ewclass.rs:1068:14: replace <= with > in EwClass::label_kish
-crates/rheon-core/src/ewclass.rs:1068:47: replace * with + in EwClass::label_kish
-crates/rheon-core/src/ewclass.rs:1068:47: replace * with / in EwClass::label_kish
-crates/rheon-core/src/ewclass.rs:1068:58: delete ! in EwClass::label_kish
-crates/rheon-core/src/ewclass.rs:1097:9: replace EwClass::whole_kish -> f64 with 0.0
-crates/rheon-core/src/ewclass.rs:1097:9: replace EwClass::whole_kish -> f64 with 1.0
-crates/rheon-core/src/ewclass.rs:1097:9: replace EwClass::whole_kish -> f64 with -1.0
-crates/rheon-core/src/ewclass.rs:1103:52: replace > with == in EwClass::whole_kish
-crates/rheon-core/src/ewclass.rs:1103:52: replace > with < in EwClass::whole_kish
 crates/rheon-core/src/ewclass.rs:1103:52: replace > with >= in EwClass::whole_kish
-crates/rheon-core/src/ewclass.rs:1109:15: replace += with -= in EwClass::whole_kish
-crates/rheon-core/src/ewclass.rs:1109:15: replace += with *= in EwClass::whole_kish
-crates/rheon-core/src/ewclass.rs:1110:15: replace += with -= in EwClass::whole_kish
-crates/rheon-core/src/ewclass.rs:1110:15: replace += with *= in EwClass::whole_kish
-crates/rheon-core/src/ewclass.rs:1110:44: replace * with + in EwClass::whole_kish
-crates/rheon-core/src/ewclass.rs:1110:44: replace * with / in EwClass::whole_kish
 crates/rheon-core/src/ewclass.rs:1110:60: replace - with + in EwClass::whole_kish
-crates/rheon-core/src/ewclass.rs:1110:60: replace - with / in EwClass::whole_kish
 crates/rheon-core/src/ewclass.rs:1112:14: replace < with == in EwClass::whole_kish
-crates/rheon-core/src/ewclass.rs:1112:14: replace < with > in EwClass::whole_kish
 crates/rheon-core/src/ewclass.rs:1112:14: replace < with <= in EwClass::whole_kish
 crates/rheon-core/src/ewclass.rs:1115:40: delete - in EwClass::whole_kish
-crates/rheon-core/src/ewclass.rs:1116:11: replace * with + in EwClass::whole_kish
-crates/rheon-core/src/ewclass.rs:1116:11: replace * with / in EwClass::whole_kish
-crates/rheon-core/src/ewclass.rs:1116:16: replace / with % in EwClass::whole_kish
-crates/rheon-core/src/ewclass.rs:1116:16: replace / with * in EwClass::whole_kish
-crates/rheon-core/src/ewclass.rs:1615:26: replace match guard self.is_predictive() with true in EwClass::score
-crates/rheon-core/src/ewclass.rs:1615:26: replace match guard self.is_predictive() with false in EwClass::score
-crates/rheon-core/src/ewclass.rs:1617:20: delete ! in EwClass::score
 crates/rheon-core/src/gaps.rs:934:9: replace Acc::snapshot_bytes -> usize with 0
 crates/rheon-core/src/gaps.rs:934:9: replace Acc::snapshot_bytes -> usize with 1
 crates/rheon-core/src/gaps.rs:942:26: replace && with || in Acc::snapshot_bytes
@@ -80,36 +26,9 @@ crates/rheon-core/src/gaps.rs:946:35: replace * with + in Acc::snapshot_bytes
 crates/rheon-core/src/gaps.rs:946:35: replace * with / in Acc::snapshot_bytes
 crates/rheon-core/src/gaps.rs:946:57: replace * with + in Acc::snapshot_bytes
 crates/rheon-core/src/gaps.rs:946:57: replace * with / in Acc::snapshot_bytes
-crates/rheon-core/src/window.rs:360:9: replace WindowShadow::unsettled -> Self with Default::default()
-crates/rheon-core/src/window.rs:367:9: replace WindowShadow::read with ()
-crates/rheon-core/src/window.rs:398:9: replace WindowShadow::grown -> Self with Default::default()
 crates/rheon-core/src/window.rs:422:9: replace WindowShadow::counted -> usize with 0
 crates/rheon-core/src/window.rs:422:9: replace WindowShadow::counted -> usize with 1
-crates/rheon-core/src/window.rs:440:9: replace WindowShadow::could_refuse -> bool with true
-crates/rheon-core/src/window.rs:440:9: replace WindowShadow::could_refuse -> bool with false
-crates/rheon-core/src/window.rs:990:21: replace || with && in Limit::could_refuse
-crates/rheon-core/src/window.rs:990:75: replace > with == in Limit::could_refuse
-crates/rheon-core/src/window.rs:990:75: replace > with < in Limit::could_refuse
-crates/rheon-core/src/window.rs:990:75: replace > with >= in Limit::could_refuse
-crates/rheon-core/src/window.rs:990:35: replace + with - in Limit::could_refuse
-crates/rheon-core/src/window.rs:990:35: replace + with * in Limit::could_refuse
-crates/rheon-core/src/window.rs:1641:36: replace && with || in Snapshots<S>::absorb_late
-crates/rheon-core/src/window.rs:1641:31: replace == with != in Snapshots<S>::absorb_late
-crates/rheon-core/src/window.rs:1641:39: delete ! in Snapshots<S>::absorb_late
 crates/rheon-core/src/window.rs:1655:53: replace + with - in Snapshots<S>::absorb_late
-crates/rheon-core/src/window.rs:1655:53: replace + with * in Snapshots<S>::absorb_late
-crates/rheon-core/src/window.rs:1655:44: replace + with - in Snapshots<S>::absorb_late
 crates/rheon-core/src/window.rs:1655:44: replace + with * in Snapshots<S>::absorb_late
-crates/rheon-core/src/window.rs:1671:45: replace + with - in Snapshots<S>::absorb_late
-crates/rheon-core/src/window.rs:1671:45: replace + with * in Snapshots<S>::absorb_late
-crates/rheon-core/src/window.rs:1671:37: replace + with - in Snapshots<S>::absorb_late
-crates/rheon-core/src/window.rs:1671:37: replace + with * in Snapshots<S>::absorb_late
 crates/rheon-core/src/window.rs:1704:9: replace Snapshots<S>::could_refuse -> bool with true
 crates/rheon-core/src/window.rs:1704:9: replace Snapshots<S>::could_refuse -> bool with false
-crates/rheon-core/src/window.rs:1712:9: replace Snapshots<S>::could_outgrow -> Option<usize> with None
-crates/rheon-core/src/window.rs:1712:9: replace Snapshots<S>::could_outgrow -> Option<usize> with Some(0)
-crates/rheon-core/src/window.rs:1712:9: replace Snapshots<S>::could_outgrow -> Option<usize> with Some(1)
-crates/rheon-core/src/window.rs:1713:24: replace && with || in Snapshots<S>::could_outgrow
-crates/rheon-core/src/window.rs:1713:16: replace >= with < in Snapshots<S>::could_outgrow
-crates/rheon-core/src/window.rs:1713:43: replace >= with < in Snapshots<S>::could_outgrow
-crates/rheon-core/src/window.rs:1717:13: delete field held from struct Limit expression in Snapshots<S>::could_outgrow
