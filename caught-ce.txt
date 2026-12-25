@@ -87,3 +87,10 @@ crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:556:53: replace + with - in
 crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:742:9: replace QoObserver::update_w2 with ()
 crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:760:55: replace + with * in QoObserver::update_w2
 crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:760:55: replace + with - in QoObserver::update_w2
+crates/rheon-core/src/garch/linalg.rs:495:9: replace HalfSpaces::kkt -> Option<Vec<f64>> with None
+crates/rheon-core/src/garch/linalg.rs:495:9: replace HalfSpaces::kkt -> Option<Vec<f64>> with Some(vec![-1.0])
+crates/rheon-core/src/garch/linalg.rs:495:9: replace HalfSpaces::kkt -> Option<Vec<f64>> with Some(vec![0.0])
+crates/rheon-core/src/garch/linalg.rs:495:9: replace HalfSpaces::kkt -> Option<Vec<f64>> with Some(vec![1.0])
+crates/rheon-core/src/garch/linalg.rs:495:9: replace HalfSpaces::kkt -> Option<Vec<f64>> with Some(vec![])
+crates/rheon-core/src/kalman/forms.rs:407:9: replace <impl pulp::WithSimd for ScaleSliceLanes<'_>>::with_simd -> Self::Output with Default::default()
+crates/rheon-core/src/kalman/smooth.rs:821:9: replace Smoother::repair_discount_gain with ()

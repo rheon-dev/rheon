@@ -1,8 +1,1 @@
-crates/rheon-core/src/garch/linalg.rs:495:9: replace HalfSpaces::kkt -> Option<Vec<f64>> with None
-crates/rheon-core/src/garch/linalg.rs:495:9: replace HalfSpaces::kkt -> Option<Vec<f64>> with Some(vec![-1.0])
-crates/rheon-core/src/garch/linalg.rs:495:9: replace HalfSpaces::kkt -> Option<Vec<f64>> with Some(vec![0.0])
-crates/rheon-core/src/garch/linalg.rs:495:9: replace HalfSpaces::kkt -> Option<Vec<f64>> with Some(vec![1.0])
-crates/rheon-core/src/garch/linalg.rs:495:9: replace HalfSpaces::kkt -> Option<Vec<f64>> with Some(vec![])
-crates/rheon-core/src/kalman/forms.rs:407:9: replace <impl pulp::WithSimd for ScaleSliceLanes<'_>>::with_simd -> Self::Output with Default::default()
 crates/rheon-core/src/kalman/innovation.rs:364:9: replace Kalman::scoring_copy -> Self with Default::default()
-crates/rheon-core/src/kalman/smooth.rs:821:9: replace Smoother::repair_discount_gain with ()
