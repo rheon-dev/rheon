@@ -141,7 +141,7 @@ mod label_delay;
 pub use label_delay::{
     HELD_PRIOR_FROM_SCHEMA, PendingRow, ROW_TIME_WINDOW_FROM_SCHEMA, give_old_held_rows_no_prior,
 };
-use label_delay::{LabelRun, held_kind, held_peak};
+use label_delay::{LabelRun, held_as_read, held_kind, held_peak};
 
 /// How a stream's formula targets reach it: which targets are formulas,
 /// each row's number in the bank's stream, in the laid-out row order the
@@ -3540,9 +3540,9 @@ fn run_instance(
     // position in `plans`: the rows learned after it in the same output row
     // were learned by the rebuilt model (`Stream::process_chunk`).
     mut fired: Option<&mut Vec<usize>>,
-    // For each row only scored under an `embargo`, by its `ri`, the
-    // `Stream::front_cut` of the rows held when it was scored: what a
-    // restarted instance takes out of the held clock. Kept only where a
+    // For each row only scored under an `embargo`, or skipped, by its `ri`,
+    // the `Stream::front_cut` of the rows held before it: what a restarted
+    // instance takes out of the held clock. Kept only where a
     // drift detection restarts the models, and empty elsewhere, where only
     // a clock reset restarts an instance: it drops every held row, and its
     // own row and every row after it step as a fresh bank's would.
@@ -3839,8 +3839,9 @@ fn run_instance(
                 && plan.ri < n_rows
                 && let Some((cap, row_start)) = capture.as_mut()
             {
-                let held_raw = inst.pending_clock.as_deref().copied().unwrap_or(0.0);
-                let s_now = settled_frac(inst.decay, *inst.decay_time + held_raw);
+                let held = inst.pending_clock.as_deref().copied().unwrap_or(0.0);
+                let held = held_as_read(held, *inst.restarted, front_cuts.get(plan.ri), None);
+                let s_now = settled_frac(inst.decay, *inst.decay_time + held);
                 let up_pre = prior_in.and_then(|pv| pv.pre_at(plan.ri));
                 let pre_dst = cap.pre_mut(*row_start, plan.ri);
                 write_ready_coefs(
@@ -3920,13 +3921,16 @@ fn run_instance(
         // an `embargo` the held rows' clock is read as that fresh bank's too
         // ([`Stream::held_clock`]): the first held row's step from the row
         // that fired is taken out of it, and while no row is held the row
-        // scored is the first. Every use of the step below reads this one.
+        // scored is the first. A row of weight 0 that begins a session is
+        // scored by a fresh model, whose held clock is 0: the rows held are
+        // not its own. Every use of the step below reads this one.
         let restarted = *inst.restarted;
         let held_raw = inst.pending_clock.as_deref().copied().unwrap_or(0.0);
         let (d_clock, held) = match (restarted, held_cap.is_some(), learn) {
             (false, ..) => (plan.d_clock, held_raw),
             (true, false, _) => (plan.d_fresh, held_raw),
             (true, true, true) => (plan.d_fresh, held_raw - (plan.d_clock - plan.d_fresh)),
+            (true, true, false) if plan.zero == Weightless::Fresh => (plan.d_fresh, held_raw),
             (true, true, false) => match front_cuts.get(ri) {
                 Some(Some(cut)) => (plan.d_clock, held_raw - cut),
                 Some(None) => (plan.d_fresh, 0.0),
@@ -5538,6 +5542,9 @@ fn run_instance(
             let target_ri = if emit { ri } else { plan.drift_ri };
             if target_ri < n_rows {
                 let held_after = inst.pending_clock.as_deref().copied().unwrap_or(0.0);
+                // The row itself is held by now, the first where none was.
+                let own = plan.buffered.then_some(plan.d_clock - plan.d_fresh);
+                let held_after = held_as_read(held_after, *inst.restarted, front_cuts.get(ri), own);
                 let post_settled = settled_frac(inst.decay, *inst.decay_time + held_after);
                 write_ready_coefs(
                     inst.model.get(),
