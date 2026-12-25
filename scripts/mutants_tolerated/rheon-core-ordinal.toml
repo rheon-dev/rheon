@@ -265,3 +265,14 @@ kind = "tie"
 why = """the two part only where two classes' probabilities are equal to the bit, \
 where the original takes the lower class and the mutant the higher: thresholds \
 exactly symmetric about the row's predictor, which no fit reaches"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "levels_placed"
+mutation = "replace && with ||"
+line_has = "if !(m1 > 0.5 && m0 > 0.5) {"
+kind = "rounding"
+why = """the class check has held every class's count, and so every cumulative one, above \
+a half: the two part only where the classes above a threshold hold under 2^-53 of the \
+weight (over 10^15 rows), where `above`, formed by subtraction, rounds to 0 and the \
+original withholds"""

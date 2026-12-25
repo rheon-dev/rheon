@@ -610,3 +610,13 @@ line_has = "let plateau = doubling && self.start.tried > 0 && self.plateaued();"
 why = """at `tried == 0` `plateaued` is false: `decay_tried` and `decay_mid` are the \
 same number there (1 from a new start, both rescaled alike), so `kept_mid` is \
 `kept`, never at least `kept^0.65` for a `kept` the plateau takes"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "levels_placed"
+mutation = "replace && with ||"
+line_has = "if !(total > 0.0 && total.is_finite() && w2 > 0.0) {"
+columns = [22, 43]
+why = """the guard only saves the work: with no weight every class's count is 0 or NaN, with an infinite one \
+`(all - w scale).max(0)` is 0 (inf - inf is NaN), and a `w2` of 0, below 0 or NaN gives \
+no count above a half, so the class check returns `false` in each case"""
