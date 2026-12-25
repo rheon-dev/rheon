@@ -53,8 +53,8 @@ fn an_even_step_is_not_checked_for_a_repair() {
 }
 
 /// Slots that revert at half-lives of their own are checked, whatever the
-/// discount did.
+/// discount did: one gain a row, over the twenty counted.
 #[test]
 fn a_reversion_per_slot_is_checked_for_a_repair() {
-    assert!(repairs_under(vec![f64::INFINITY, 50.0, 90.0]) > 0);
+    assert_eq!(repairs_under(vec![f64::INFINITY, 50.0, 90.0]), 20);
 }

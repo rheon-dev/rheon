@@ -78,7 +78,7 @@ fn uniform(made: &DiscountPlan) -> f64 {
 fn an_intercept_sized_alone_is_discounted_without_reading_the_current_diagonal() {
     let m = filter(true, 3, vec![10.0], true);
     let (made, diag, scale) = plan::<false>(&m, &diagonal(&[1.0, 0.0, 0.0]), 1.0, 1000.0, None);
-    assert_eq!(uniform(&made), (1.0f64 / 20.0).exp2());
+    assert_eq!(uniform(&made), libm::exp2(1.0 / 20.0));
     assert_eq!(diag, vec![UNWRITTEN; 3]);
     assert_eq!(scale, vec![UNWRITTEN; 3]);
 }
@@ -118,12 +118,12 @@ fn per_slot_half_lives_make_one_factor_only_where_they_agree() {
     let p = diagonal(&[1.0, 2.0]);
     let same = filter(false, 2, vec![10.0, 10.0], false);
     let (made, ..) = plan::<false>(&same, &p, 1.0, f64::INFINITY, None);
-    assert_eq!(uniform(&made), (1.0f64 / 20.0).exp2());
+    assert_eq!(uniform(&made), libm::exp2(1.0 / 20.0));
 
     let differ = filter(false, 2, vec![10.0, 20.0], false);
     let (made, _, scale) = plan::<false>(&differ, &p, 1.0, f64::INFINITY, None);
     assert!(matches!(made, DiscountPlan::General { coupled: false }));
-    assert_eq!(scale, vec![(1.0f64 / 20.0).exp2(), (1.0f64 / 40.0).exp2()]);
+    assert_eq!(scale, vec![libm::exp2(1.0 / 20.0), libm::exp2(1.0 / 40.0)]);
 }
 
 /// A factor's entry is a standard deviation, held under `sqrt(cap)`: the
@@ -186,7 +186,7 @@ fn a_shared_finite_half_life_has_one_cached_factor() {
     for d in [1.0, 3.0, 1.0] {
         assert_eq!(
             shared.cached_scalar_discount_f(d),
-            Some((d / 20.0).exp2()),
+            Some(libm::exp2(d / 20.0)),
             "d = {d}"
         );
     }
@@ -349,7 +349,8 @@ fn the_prior_quadratic_form_adds_the_noise_of_sized_slots_alone() {
 /// Under `coef_half_life` it is `z' P⁻ z` for the `P⁻` the next row's step
 /// ages the covariance to, where the slots are discounted unevenly: with the
 /// intercept coupled to the slopes, by the discount or by reversion too, and
-/// uncoupled, without `standardize`.
+/// uncoupled, without `standardize`. This holds the two readings of the ageing
+/// to each other; the factors have tests of their own above.
 #[test]
 fn the_prior_quadratic_form_is_of_the_covariance_the_step_ages_to() {
     for (standardize, revert) in [
@@ -487,11 +488,7 @@ fn the_symmetric_product_is_each_rows_sum_from_the_left() {
         matvec_sym(&p, &z, &mut out);
         for j in 0..k {
             let want = (0..k).fold(0.0, |s, i| s + p[i * k + j] * z[i]);
-            if k >= 8 {
-                assert_eq!(out[j], want, "k {k}, out[{j}]");
-            } else {
-                assert!((out[j] - want).abs() < 1e-12, "k {k}, out[{j}]");
-            }
+            assert_eq!(out[j], want, "k {k}, out[{j}]");
         }
     }
 }

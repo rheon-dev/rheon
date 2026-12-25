@@ -128,6 +128,7 @@ file = "crates/rheon-core/src/kalman.rs"
 function = "Kalman::prior_quad"
 mutation = "replace * with /"
 line_has = "g[i] * za[0] + scale[i] * za[i]"
+columns = [34]
 why = """the first `*` only (column 34; the second is caught): `za[0]` is \
 the intercept's 1, and the discount couples only with an intercept, so \
 `g_i / 1` is `g_i · 1`"""
