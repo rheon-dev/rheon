@@ -4483,16 +4483,22 @@ impl Robust {
             return false;
         };
         let from = usize::from(self.cfg.fit_intercept);
+        // The common row stops here, after one pass over the slopes with no
+        // branch in it.
+        if !beta[from..]
+            .iter()
+            .fold(false, |none, b| none | (*b == 0.0))
+        {
+            return false;
+        }
         (from..beta.len()).any(|i| {
-            beta[i] == 0.0 && self.still(j, i) && {
-                let (cov, x) = (&self.cov[j], self.zbuf[i]);
-                let d = if from == 1 {
-                    crate::comp::resolved(cov.deviation(i, x), x, cov.mean(i))
-                } else {
-                    x
-                };
-                d * d > 0.0
-            }
+            let (cov, x) = (&self.cov[j], self.zbuf[i]);
+            let d = if from == 1 {
+                crate::comp::resolved(cov.deviation(i, x), x, cov.mean(i))
+            } else {
+                x
+            };
+            beta[i] == 0.0 && self.still(j, i) && d * d > 0.0
         })
     }
 
