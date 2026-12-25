@@ -6052,3 +6052,31 @@ function = "params_se_identified"
 mutation = "replace > with >="
 line_has = "&& mean_rev > 0.0"
 why = "at `1 − a − b = 0` the chain passes on the margin, and `v = ω / 0` is `∞`, refused just below"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "params_se_identified"
+mutation = "replace > with >="
+line_has = "if !(v > 0.0 && v.is_finite()) {"
+why = "`v = 0` is `ω = 0`, whose `1/v = ∞` leaves the rows' sum not finite, refused just below"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "params_se_identified"
+mutation = "replace > with >="
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = "past the check of `v`, `ω > 0` and every variance is at least `ω`, so none is 0"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "params_se_identified"
+mutation = "replace && with ||"
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = "a variance that is `∞` or NaN leaves the rows' sum not finite, which is refused after the loop"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "params_se_identified"
+mutation = "replace || with &&"
+line_has = "if !fb.is_finite() || fb <= 0.0"
+why = "`θ` is a fitted point, finite, and the feedback check above passed, so `fb` is finite and above 0; an `se_fb` of `∞` exceeds the cut all the same"

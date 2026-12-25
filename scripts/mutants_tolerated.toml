@@ -1833,3 +1833,13 @@ mutation = "replace / with *"
 line_has = "let inv_d = 1.0 / (diag[i] * diag[j]);"
 kind = "rounding"
 why = "the matrices are still scaled by one diagonal on both sides, which leaves the trace ratio as it is: measured over 2,000 random 4 x 4 pairs, at most 2.2e-15 relative"
+
+# Batch AJ, garch: the identification gate's constant, at its cut exactly.
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "params_se_identified"
+mutation = "replace > with >="
+line_has = "|| (!on_floor(om) && se_om > omega_cut * om)"
+kind = "tie"
+why = "they part only where the constant's error equals its cut to the bit; the gate is held 1e-6 either side of every cut by a test"
