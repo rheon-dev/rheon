@@ -3,7 +3,7 @@
 //! whatever row the feature's first zero comes.
 
 use super::observer::{GaussianObs, NzObs};
-use super::split::{clip_span_sd, clip_to_nonzero_span, clip_to_pooled_span};
+use super::split::{PooledClipPlan, clip_span_sd, clip_to_nonzero_span, clip_to_pooled_span};
 use super::*;
 
 fn cfg(k: usize, nc: usize) -> HoeffdingTreeClassifierCfg {
@@ -175,6 +175,56 @@ fn before_a_zero_the_clip_is_the_observers() {
             assert!(!spread || (100..700).contains(&held), "{held} held");
         }
     }
+}
+
+/// The row's plan, and the nonzero statistics' clip, hold a value as [`clip_to_pooled_span`] does to the bit, down to
+/// where the pooled sum of squares, or its quotient by the weight, is
+/// subnormal and holds few bits (values near 1e-162 at unit weights), and
+/// below, where it is 0. Values are taken at the span's edges, by their bits.
+#[test]
+fn the_plan_is_the_pooled_span_where_the_squares_are_subnormal() {
+    let mut s = 77u64;
+    let mut held = 0;
+    for exp in (-170..=-150).chain([-20, 0, 20, 140]) {
+        for weight in [1.0, 1e-9, 1e12] {
+            for nc in 2..=4 {
+                for _ in 0..20 {
+                    let scale = 10f64.powi(exp) * (0.3 + uniform(&mut s));
+                    let mut obs = vec![GaussianObs::default(); nc];
+                    let mut w2c = vec![0.0; nc];
+                    for (x, c, _) in nonzero_rows(25, nc, 1000, s) {
+                        obs[c].update(x * scale, weight);
+                        w2c[c] += weight * weight;
+                    }
+                    let nz: Vec<NzObs> = obs.iter().map(NzObs::of_full).collect();
+                    let w2: f64 = w2c.iter().sum();
+                    let w: f64 = obs.iter().map(|o| o.n).sum();
+                    let span = clip_span_sd(w * (w / w2)).unwrap();
+                    let Some(plan) = PooledClipPlan::prepare(&obs, w2, span) else {
+                        continue;
+                    };
+                    let edges =
+                        [-1e6, 1e6].map(|far| clip_to_pooled_span(&obs, w2, span, far * scale));
+                    for edge in edges {
+                        for step in -40..=40 {
+                            let x = edge * (1.0 + f64::from(step) * 1e-3 * uniform(&mut s));
+                            let want = clip_to_pooled_span(&obs, w2, span, x);
+                            let got = plan.clip(&obs, x);
+                            assert_eq!(
+                                got.to_bits(),
+                                want.to_bits(),
+                                "{nc}, {weight}, {scale:e}: {x:e}"
+                            );
+                            let own = clip_to_nonzero_span(&nz, &obs, &w2c, x);
+                            assert_eq!(own.to_bits(), want.to_bits(), "own {scale:e}: {x:e}");
+                            held += usize::from(want != x);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(held > 10_000, "{held} held");
 }
 
 /// A rare feature's values are not held to the span its zeros give the

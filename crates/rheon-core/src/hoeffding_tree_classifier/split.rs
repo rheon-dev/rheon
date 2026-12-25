@@ -153,6 +153,16 @@ pub(crate) fn clip_to_pooled_span(obs: &[GaussianObs], w2_tot: f64, span_sd: f64
     clamp_to(mean, span_sd * sd, x)
 }
 
+/// Whether a squared half-span `span^2 var` is compared with a squared distance
+/// as finely as the clip's own edge is set: finite, and large enough that the
+/// variance in it is no subnormal number, whose few bits place the edge apart
+/// from it (values near 1e-162). `span` is at most `2 CLIP_SPAN_SD`, so `var` is
+/// normal from `span^2 = 64` times the least normal number up.
+#[inline]
+fn is_exact(half_sq: f64) -> bool {
+    (128.0 * f64::MIN_POSITIVE..f64::INFINITY).contains(&half_sq)
+}
+
 /// `x` held to `mean ± half`, or as it is where that is no finite span.
 #[inline]
 fn clamp_to(mean: f64, half: f64, x: f64) -> f64 {
@@ -188,9 +198,9 @@ pub(crate) fn clip_to_nonzero_span(nz: &[NzObs], obs: &[GaussianObs], w2: &[f64]
     let (w, mean, s) = of;
     // The span is never under CLIP_SPAN_SD, so a value well inside that needs
     // neither the span nor a root.
-    let near = CLIP_SPAN_SD * CLIP_SPAN_SD * (1.0 - 1e-9) * s;
+    let near = CLIP_SPAN_SD * CLIP_SPAN_SD * (1.0 - 1e-12) * s / (w - w2_nz / w);
     let dx = x - mean;
-    if near > 1e-280 && near.is_finite() && dx * dx * (w - w2_nz / w) < near {
+    if is_exact(near) && dx * dx < near && mean.abs() < 1e300 {
         return x;
     }
     let span = clip_span_sd(crate::hoeffding_tree_regressor::qo::kish_n(w, w2_nz));
@@ -224,7 +234,8 @@ fn clip_from_pooled(mean: f64, s: f64, denom: f64, span_sd: f64, x: f64) -> f64 
 /// Specializes the common 2-class and 3-class active cases in registers
 /// (no stack array initialization or inner loop) and skips division and
 /// `var.sqrt()` on every in-bounds observation, remaining bit-identical to
-/// [`clip_to_pooled_span`].
+/// [`clip_to_pooled_span`]: a value within `1e-12` of the span's edge, and any
+/// where [`is_exact`] fails, takes that path.
 pub(crate) enum PooledClipPlan {
     Clip2 {
         c0: u8,
@@ -356,7 +367,7 @@ impl PooledClipPlan {
                 let mean = o0.mean + d1 * r1;
                 let dx = x - mean;
                 let bound = scale_safe * s;
-                if dx * dx < bound && bound.is_finite() && mean.abs() < 1e300 {
+                if dx * dx < bound && is_exact(bound) && mean.abs() < 1e300 {
                     x
                 } else {
                     clip_from_pooled(mean, s, denom, span_sd, x)
@@ -385,7 +396,7 @@ impl PooledClipPlan {
                 let mean = m1 + d2 * r2;
                 let dx = x - mean;
                 let bound = scale_safe * s;
-                if dx * dx < bound && bound.is_finite() && mean.abs() < 1e300 {
+                if dx * dx < bound && is_exact(bound) && mean.abs() < 1e300 {
                     x
                 } else {
                     clip_from_pooled(mean, s, denom, span_sd, x)

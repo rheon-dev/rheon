@@ -1772,6 +1772,12 @@ functions or window operators, outside the `Moves:` grammar.
   as a zero, which hid the feature's first true zero. A saved state loads as
   before; a value past the span that it has already learned stays in it.
 
+- **`hoeffding_tree_classifier`: values near 1e-162 are clipped at the same
+  edge whichever path the row takes** (PLAN 1036). There a feature's pooled
+  sum of squares is a subnormal number of few bits, and the per-row short cut
+  could keep a value that the span itself cuts. The short cut is no longer
+  taken there.
+
 - **`tobit` reads a row far from its fit to full precision** (PLAN 884). A
   censored row enters the fit by its log-likelihood's curvature, which tends
   to 1 as the row goes further past its limit. It was formed as `(1 − zR)/R²`
