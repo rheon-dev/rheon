@@ -1431,6 +1431,8 @@ pub(crate) mod refusals;
 pub(crate) mod total;
 #[cfg(test)]
 mod unjudged_tests;
+#[cfg(test)]
+mod withheld_tests;
 pub(crate) use closed_rows::instance_decay;
 pub use closed_rows::{ClosedRow, Gram, vech};
 use closed_rows::{
