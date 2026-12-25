@@ -297,3 +297,4 @@ crates/rheon-core/src/dynamic_factor/em.rs:439:58: replace + with - in Stats::tr
 crates/rheon-core/src/dynamic_factor/em.rs:439:58: replace + with * in Stats::transition
 crates/rheon-core/src/dynamic_factor/em.rs:445:42: replace + with - in Stats::transition
 crates/rheon-core/src/dynamic_factor/em.rs:445:42: replace + with * in Stats::transition
+crates/rheon-core/src/dynamic_factor/em.rs:383:43: replace * with / in Stats::add_series
