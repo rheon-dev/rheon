@@ -393,6 +393,10 @@ thread_local! {
     pub(super) static MIXTURES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// The densities of independent features that climbed the jitter ladder.
     pub(super) static LADDERS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// The times [`features_log_density`] has taken a log to keep its
+    /// product of variances, or of tail terms, inside the doubles.
+    pub(super) static PRODUCTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub(super) static TAILS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Gives each class of no weight, whose `ell` holds its log share alone, the
@@ -449,12 +453,16 @@ pub(super) fn features_log_density(
         let term = d * (d / v) * scale;
         // Taken out before a factor carries either product past the doubles.
         if !(1e-100..1e100).contains(&v) || !(1e-100..1e100).contains(&(det * v)) {
+            #[cfg(test)]
+            PRODUCTS.with(|n| n.set(n.get() + 1));
             log_det += det.ln() + v.ln();
             det = 1.0;
         } else {
             det *= v;
         }
         if term > 1e100 || over > 1e100 {
+            #[cfg(test)]
+            TAILS.with(|n| n.set(n.get() + 1));
             tail += over.ln_1p() + term.ln_1p();
             over = 0.0;
         } else {

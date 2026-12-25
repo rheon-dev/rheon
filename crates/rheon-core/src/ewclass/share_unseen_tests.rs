@@ -72,3 +72,43 @@ fn variances_of_0_take_the_jitter_and_positive_ones_none() {
     // A variance that is not a number has no rung.
     assert_eq!(features_log_density(&[0.5], |_| f64::NAN, 1.0, 4.0), None);
 }
+
+/// The logs `features_log_density` takes before its two products could leave
+/// the doubles, counted: of the variances, `(products, tails)`, over `vars`
+/// and the deviations `d` at scale `1/4` (`s = 1`, `nu = 4`), with the
+/// density beside the sum of the features' own.
+fn logs_taken(d: &[f64], vars: &[f64]) -> (usize, usize) {
+    let counts = || {
+        (
+            PRODUCTS.with(std::cell::Cell::get),
+            TAILS.with(std::cell::Cell::get),
+        )
+    };
+    let before = counts();
+    let got = features_log_density(d, |i| vars[i], 1.0, 4.0).unwrap();
+    let after = counts();
+    let want: f64 = d
+        .iter()
+        .zip(vars)
+        .map(|(d, v)| t_constant(4.0, 1) - 0.5 * v.ln() - 2.5 * (d * (d / v) / 4.0).ln_1p())
+        .sum();
+    assert!((got - want).abs() <= 1e-12 * want.abs(), "{got} {want}");
+    (after.0 - before.0, after.1 - before.1)
+}
+
+/// Two logs of a product are taken only where the next factor would carry it
+/// past `1e100` (or under `1e-100`), or a term is past `1e100`.
+#[test]
+fn a_log_is_taken_only_where_a_product_would_leave_the_doubles() {
+    // Nothing out of range.
+    assert_eq!(logs_taken(&[0.5, 1.0, 2.0], &[2.0, 3.0, 0.5]), (0, 0));
+    // The second variance would carry the product to 1e120.
+    assert_eq!(logs_taken(&[1.0, 1.0], &[1e60, 1e60]), (1, 0));
+    // Terms of 2.5e199 each are folded in as they come.
+    assert_eq!(logs_taken(&[1e100, 1e100], &[1.0, 1.0]), (0, 2));
+    // A term of exactly 1e100 is not past it, alone or before a small one.
+    let at = 1.0 / (4.0 * 1e100);
+    assert_eq!(1.0 * (1.0 / at) * 0.25, 1e100);
+    assert_eq!(logs_taken(&[1.0], &[at]).1, 0);
+    assert_eq!(logs_taken(&[1.0, 1.0], &[at, 1.0]).1, 0);
+}
