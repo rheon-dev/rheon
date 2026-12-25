@@ -147,8 +147,8 @@ fn check(l: &MarginalLags, rows: &Rows) {
     assert_eq!(o.matched.len(), matched_len(l.cross_lags().len()));
     assert!(l.has_shape(P, T, &LAGS, l.cross_lags.as_deref()));
     assert!(snap.matches(l));
-    for j in 0..P {
-        near(o.x(j), rows.x0[j].unwrap(), "the origin's x");
+    for (j, x0) in rows.x0.iter().enumerate() {
+        near(o.x(j), x0.unwrap(), "the origin's x");
     }
     for t in 0..T {
         near(o.y(t), rows.y0[t].unwrap(), "the origin's y");
