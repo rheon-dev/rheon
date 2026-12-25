@@ -263,6 +263,78 @@ fn a_metrics_accumulator_of_the_wrong_shape_is_refused() {
     }
 }
 
+/// A metrics slot whose mean squared error is past the largest double is no
+/// damage in a file of 2.2.0, which let two finite squares add up to it,
+/// saved it and refused it: it loads with the one its joint moments hold, and
+/// goes on. In a file of this build it is damage.
+#[test]
+fn a_metrics_slot_of_2_2_0_takes_its_lost_mse_from_its_moments() {
+    let s = spec(
+        r#"{"name": "m", "model": {"type": "ewridge"}, "targets": ["y"],
+            "features": ["x"], "group": "g", "half_life": 10.0,
+            "emit_metrics": true}"#,
+    );
+    let mut bank = Bank::new(vec![s.clone()]).unwrap();
+    // Rows off any line, so that a prediction has missed.
+    let n = 40u32;
+    let rows = df!(
+        "g" => (0..n).map(|i| ["a", "b"][i as usize % 2]).collect::<Vec<_>>(),
+        "x" => (0..n).map(|i| f64::from(i * 7 % 11)).collect::<Vec<_>>(),
+        "y" => (0..n).map(|i| f64::from(i * 5 % 13)).collect::<Vec<_>>()
+    )
+    .unwrap();
+    bank.fit_predict(&rows).unwrap();
+    let bytes = bank.save_bytes().unwrap();
+    let specs = std::slice::from_ref(&s);
+    let mse = |m: &rheon_core::SlotMetrics| -> f64 {
+        serde_json::to_value(m).unwrap()["mse"].as_f64().unwrap()
+    };
+    let lost = |schema: u32| {
+        reencoded(&bytes, |file| {
+            let stream = &mut file.states[0][0].1;
+            for m in &mut stream.models {
+                m.schema_version = schema;
+            }
+            let m = &mut stream.persisted.metrics[0][0];
+            let held = mse(m).to_be_bytes();
+            let mut raw = rmp_serde::to_vec(&*m).unwrap();
+            let at: Vec<usize> = (0..raw.len() - 7)
+                .filter(|&i| raw[i..i + 8] == held)
+                .collect();
+            assert_eq!(at.len(), 1, "one field holds the mean");
+            raw[at[0]..at[0] + 8].copy_from_slice(&f64::INFINITY.to_be_bytes());
+            *m = rmp_serde::from_slice(&raw).unwrap();
+        })
+    };
+    let err = Bank::load_bytes(&lost(rheon_core::SCHEMA_VERSION), Some(specs))
+        .err()
+        .expect("a damaged slot of this build loaded");
+    assert!(err.contains("metrics"), "{err}");
+    let mut again = Bank::load_bytes(&lost(75), Some(specs)).unwrap();
+    let slots = |b: &Bank| {
+        let mut n = vec![];
+        reencoded(&b.save_bytes().unwrap(), |file| {
+            n = file.states[0]
+                .iter()
+                .map(|(_, s)| s.persisted.metrics[0][0].clone())
+                .collect();
+        });
+        n
+    };
+    let (whole, mended) = (slots(&bank), slots(&again));
+    assert!(mse(&whole[0]) > 0.0 && whole[0].n_eff() > 0.0, "{whole:?}");
+    assert!((mse(&mended[0]) / mse(&whole[0]) - 1.0).abs() < 1e-13);
+    assert_eq!(mended[0].n_eff(), whole[0].n_eff());
+    assert_eq!(mended[0].ic(), whole[0].ic());
+    assert_eq!(mended[0].hit_rate(), whole[0].hit_rate());
+    assert_eq!(
+        mended[1..],
+        whole[1..],
+        "the other group's slot is as saved"
+    );
+    again.fit_predict(&rows).unwrap();
+}
+
 /// The decay time is kept per model instance by every file this build
 /// loads; one of the wrong length is damage, and was replaced with zeros,
 /// which restarted `settled_frac` and `weight_sum_settled` from the load

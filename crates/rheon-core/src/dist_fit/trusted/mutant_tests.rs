@@ -71,5 +71,21 @@ fn a_step_inside_the_box_is_judged_as_the_unboxed_one() {
                 "{g:?} {info:?} {kappa}"
             );
         }
+        assert!(!converged(
+            &g,
+            1.0,
+            &info,
+            1.0,
+            bound * (1.0 - 1e-9),
+            [true; 3]
+        ));
+        assert!(converged(
+            &g,
+            1.0,
+            &info,
+            1.0,
+            bound * (1.0 + 1e-9),
+            [true; 3]
+        ));
     }
 }

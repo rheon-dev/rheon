@@ -1,0 +1,41 @@
+[[equivalent]]
+file = "crates/rheon-core/src/hac_kernel.rs"
+function = "positive_definite"
+mutation = "replace + with -"
+line_has = "l[row_j + j] = d;"
+why = """no diagonal of the factor is read after it is written: a pivot's root \
+is used from `d`, and only entries left of the diagonal are read back, so the \
+write may land at `row_j - j`, in a row already factored"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hac_kernel.rs"
+function = "positive_definite"
+mutation = "replace + with -"
+line_has = "work[j * p + j] = d;"
+why = """the pivot's root is not read back from `work`, and `j p - j` is in a \
+row already factored"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hac_kernel.rs"
+function = "positive_definite"
+mutation = "replace * with /"
+line_has = "work[j * p + j] = d;"
+why = """the pivot's root is not read back from `work`, and `j / p + j = j` \
+is in row 0 above the diagonal, which nothing reads"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hac_kernel.rs"
+function = "positive_definite"
+mutation = "replace + with *"
+line_has = "for i in j + 1..p {"
+why = """`j * 1..p` adds a turn at `i = j`, which writes the diagonal of the \
+factor, and no diagonal is read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hac_kernel.rs"
+function = "clock_rows"
+mutation = "replace > with >="
+line_has = "if !(rows > 0.0 && spacing > 0.0 && mass >= 0.0) {"
+columns = [15]
+why = """at `rows = 0` the mean mass is `0 / 0` or infinite, so `m` is no \
+number or is infinite, and the last line refuses either"""

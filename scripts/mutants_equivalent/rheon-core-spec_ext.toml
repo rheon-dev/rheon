@@ -1,0 +1,34 @@
+[[equivalent]]
+file = "crates/rheon-core/src/spec_ext.rs"
+function = "ArchLm::update"
+mutation = "replace + with *"
+line_has = "self.row.0.reserve(self.lags + 1);"
+why = """a capacity hint: the row's `Vec` grows as it is pushed, to the same \
+values"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spec_ext.rs"
+function = "ArchLm::update"
+mutation = "replace > with >="
+line_has = "if self.lags > 0 {"
+why = """the two part only at `lags == 0`, where a push and `truncate(0)` \
+leave the ring empty, as it was"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spec_ext.rs"
+function = "WhiteTest::update"
+mutation = "replace + with *"
+line_has = "self.row.0.reserve(q + 1);"
+why = """a capacity hint: the row's `Vec` grows as it is pushed, to the same \
+values"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spec_ext.rs"
+function = "WhiteTest::update"
+mutation = "replace > with >="
+line_has = "if !(e.is_finite() && w > 0.0 && x.len() == self.k && x.iter().all(|v| v.is_finite())) {"
+why = """the two part only at `w == 0`, where the row either ages as the guard \
+would (a term past the doubles is `0 * inf`) or reaches the accumulator with \
+weight 0, whose update is its decay: `a = 1`, `b = 0`, finite deviations times \
+0 (`ageing_moves_the_state_and_no_features_is_a_test_without_regressors` holds \
+it at rows of 1e150)"""

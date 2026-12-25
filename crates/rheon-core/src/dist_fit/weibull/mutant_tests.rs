@@ -70,4 +70,6 @@ fn a_cell_whose_score_overflows_is_refused() {
     let ax = libm::exp(0.707);
     let bx = ax * (1.0 + 5e-10);
     assert_eq!(eval_interval(ax, bx, &[0.0, libm::log(1_000.0)]), None);
+    // The same cell at a tenth of the steepness has its score.
+    assert!(eval_interval(ax, bx, &[0.0, libm::log(100.0)]).is_some());
 }

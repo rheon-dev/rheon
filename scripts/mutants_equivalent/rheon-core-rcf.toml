@@ -1,0 +1,60 @@
+[[equivalent]]
+file = "crates/rheon-core/src/rcf.rs"
+function = "draw_cut"
+mutation = "replace < with =="
+line_has = "if c < lo2 {"
+why = """`c = lo2 + (r − prev)` with `r ≥ prev` (the chosen dimension's own \
+sum, or the last's when `r` is at or past the total), so `c` is never below \
+`lo2`, and setting `c = lo2` where `c == lo2` changes nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/rcf.rs"
+function = "draw_cut"
+mutation = "replace < with <="
+line_has = "if c < lo2 {"
+why = """as above: the branch at `c == lo2` sets `c` to the value it has"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/rcf.rs"
+function = "CutTree::codisp_if_inserted"
+mutation = "replace < with <="
+line_has = "let separates_left = x[q] < lo[q] && c < lo[q];"
+columns = [39]
+why = """they part at `x[q] == lo[q]` alone, where the stretched box starts at \
+`lo[q]`, so no cut is below it and `c < lo[q]` is false"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/rcf.rs"
+function = "CutTree::insert_and_codisp"
+mutation = "replace < with <="
+line_has = "let separates_left = x[q] < lo[q] && c < lo[q];"
+columns = [39]
+why = """they part at `x[q] == lo[q]` alone, where the stretched box starts at \
+`lo[q]`, so no cut is below it and `c < lo[q]` is false"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/rcf.rs"
+function = "CutTree::codisp_if_inserted"
+mutation = "replace > with >="
+line_has = "let separates_right = x[q] > hi[q] && c >= hi[q];"
+columns = [40]
+why = """they part at `x[q] == hi[q]` alone, where the stretched box ends at \
+`hi[q]`, so the cut, below it, is never at or past `hi[q]`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/rcf.rs"
+function = "CutTree::insert_and_codisp"
+mutation = "replace > with >="
+line_has = "let separates_right = x[q] > hi[q] && c >= hi[q];"
+columns = [40]
+why = """they part at `x[q] == hi[q]` alone, where the stretched box ends at \
+`hi[q]`, so the cut, below it, is never at or past `hi[q]`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/rcf.rs"
+function = "CutTree::validate"
+mutation = "replace || with &&"
+line_has = "if vi >= n_nodes || is_free[vi] || visited[vi] {"
+why = """the guard never fires: the root is checked above, and a child is \
+pushed only after its index and freedom are checked and its `parent` found \
+to be the branch, so no node is reached twice, out of range or free"""

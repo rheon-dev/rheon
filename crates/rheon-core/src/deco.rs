@@ -3369,3 +3369,7 @@ mod tests {
         assert!(w > 0.0);
     }
 }
+
+#[cfg(test)]
+#[path = "deco_survivor_tests.rs"]
+mod survivor_tests;

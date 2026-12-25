@@ -152,6 +152,10 @@ pub(super) struct KeptFresh {
     conformal_multi: Option<Vec<ConformalSlot>>,
     conformal_p: Option<Vec<ConformalPRing>>,
     checks: Option<Checks>,
+    selection: Option<Vec<selection::Score>>,
+    /// Taken, not copied: a fresh stream has no row held, and a `bandit`
+    /// draws past those that are.
+    score_pred: HeldPreds,
     pending_clock: Option<f64>,
 }
 
@@ -164,26 +168,113 @@ pub(super) enum Kept {
 impl Instance<'_> {
     /// Set this instance aside and leave a fresh one in its place, as a
     /// fresh stream's ([`KeptFresh`]).
+    ///
+    /// Every field is named, so that one added to an instance does not
+    /// compile until it is set aside here or listed as no state of its own.
     pub(super) fn swap_fresh(&mut self) -> KeptFresh {
+        let Self {
+            model,
+            resid_var,
+            resid_w,
+            decay_time,
+            restarted,
+            notified,
+            resid_win,
+            drift,
+            resid_q,
+            autocorr,
+            metrics,
+            scores,
+            interval_scores,
+            conformal,
+            conformal_multi,
+            conformal_p,
+            checks,
+            selection,
+            score_pred,
+            pending_clock,
+            // The run's own: its spec, its counts, its buffers. The model a
+            // reset builds reads the flags.
+            steps: _,
+            counter: _,
+            spec: _,
+            decay: _,
+            residuals: _,
+            check_cfg: _,
+            scratch: _,
+            held_rows: _,
+            inherited: _,
+            n_slots: _,
+            n_rows: _,
+            shards: _,
+            refit_over_budget: _,
+            ungated_spread: _,
+            weighted_autocorr: _,
+            ungated_drift: _,
+            bound_warmup: _,
+            selection_decay: _,
+            group_hash: _,
+            // What the rows write.
+            o_pred: _,
+            o_resid: _,
+            o_sigma: _,
+            o_resid_z: _,
+            o_autocorr: _,
+            o_metrics: _,
+            o_scores: _,
+            o_interval_scores: _,
+            o_conformal: _,
+            o_conformal_p: _,
+            o_checks: _,
+            o_health: _,
+            o_health_ks: _,
+            o_resid_q: _,
+            o_drift: _,
+            o_n_eff: _,
+            o_lam: _,
+            o_target_weight: _,
+            o_coef: _,
+            o_settled: _,
+            o_reason: _,
+            o_inflation: _,
+            o_support_coef: _,
+            o_se_coef: _,
+            o_se_hc0: _,
+            o_se_hc2: _,
+            o_se_cluster: _,
+            o_se_hac: _,
+            o_dfbetas: _,
+            o_smoothed: _,
+            o_smoothed_se: _,
+            o_smoothed_for: _,
+            o_smoothed_list: _,
+            o_smoothed_se_list: _,
+            o_smoothed_state_list: _,
+            o_smoothed_for_list: _,
+            o_sel_score: _,
+            o_sel_rows: _,
+        } = self;
         let kept = KeptFresh {
-            model: self.model.get().clone(),
-            resid_var: self.resid_var.clone(),
-            resid_w: self.resid_w.clone(),
-            decay_time: *self.decay_time,
-            restarted: *self.restarted,
-            notified: self.notified.clone(),
-            resid_win: self.resid_win.as_ref().map(|r| r.get().clone()),
-            drift: self.drift.as_deref().cloned(),
-            resid_q: self.resid_q.as_deref().cloned(),
-            autocorr: self.autocorr.as_deref().cloned(),
-            metrics: self.metrics.as_deref().cloned(),
-            scores: self.scores.as_deref().cloned(),
-            interval_scores: self.interval_scores.as_deref().cloned(),
-            conformal: self.conformal.as_deref().cloned(),
-            conformal_multi: self.conformal_multi.as_deref().cloned(),
-            conformal_p: self.conformal_p.as_deref().cloned(),
-            checks: self.checks.as_deref().cloned(),
-            pending_clock: self.pending_clock.as_deref().copied(),
+            model: model.get().clone(),
+            resid_var: resid_var.clone(),
+            resid_w: resid_w.clone(),
+            decay_time: **decay_time,
+            restarted: **restarted,
+            notified: notified.clone(),
+            resid_win: resid_win.as_ref().map(|r| r.get().clone()),
+            drift: drift.as_deref().cloned(),
+            resid_q: resid_q.as_deref().cloned(),
+            autocorr: autocorr.as_deref().cloned(),
+            metrics: metrics.as_deref().cloned(),
+            scores: scores.as_deref().cloned(),
+            interval_scores: interval_scores.as_deref().cloned(),
+            conformal: conformal.as_deref().cloned(),
+            conformal_multi: conformal_multi.as_deref().cloned(),
+            conformal_p: conformal_p.as_deref().cloned(),
+            checks: checks.as_deref().cloned(),
+            selection: selection.as_deref().cloned(),
+            score_pred: std::mem::take(*score_pred),
+            pending_clock: pending_clock.as_deref().copied(),
         };
         self.reset();
         if let Some(c) = self.pending_clock.as_deref_mut() {
@@ -233,6 +324,10 @@ impl Instance<'_> {
         if let (Some(d), Some(k)) = (self.checks.as_deref_mut(), kept.checks) {
             *d = k;
         }
+        if let (Some(d), Some(k)) = (self.selection.as_deref_mut(), kept.selection) {
+            *d = k;
+        }
+        *self.score_pred = kept.score_pred;
         if let (Some(d), Some(k)) = (self.pending_clock.as_deref_mut(), kept.pending_clock) {
             *d = k;
         }

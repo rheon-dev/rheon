@@ -1257,3 +1257,7 @@ mod tests {
         assert!((step_q.pred[1] + step_q.pred[2] - 1.0).abs() < 1e-14);
     }
 }
+
+#[cfg(test)]
+#[path = "classifier_mutant_tests.rs"]
+mod mutant_tests;

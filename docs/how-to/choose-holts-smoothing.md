@@ -178,12 +178,17 @@ Both extrapolations land within `0.06` of the true line. Note that `holt` refuse
 
 ## Start from a known level and trend
 
-By default (`start="warm"`), `holt` starts with zero weight: the first row initializes the level, and early slopes depend on just a few noisy points. When you already know the starting level and slope from a previous run or external fit, pass `start="known"`. Every step then uses fixed exponential smoothing gains (`α = 1 − 2^(−1/half_life)` on the level), matching statsmodels' `ExponentialSmoothing`.
+By default (`start="warm"`), `holt` starts with zero weight: the first row initializes the level, and early slopes depend on just a few noisy points. When you already know the starting level and slope from a previous run or external fit, pass `start="known"`. `holt` reads it as the state of a fit that has run for a long time on rows like the ones to come. On rows of weight 1 one clock unit apart, every step then uses fixed gains (`α = 1 − 2^(−1/half_life)` on the level) and matches statsmodels' `ExponentialSmoothing`.
 
-1. **Pass `start="known"` with `initial_level` and `initial_trend`**, specifying the state one clock unit before the first row. `initial_trend` is per clock unit (whereas statsmodels' is per row). Pass a list of values when fitting multiple targets.
+The first row moves the level by `1 − 2^(−T/half_life)` of its error, whatever its weight, where `T` is the clock since the start. The rows then set their own rate and unit of weight, so multiplying every weight by a constant changes no forecast.
+
+1. **Pass `start="known"` with `initial_level` and `initial_trend`**, specifying the state one clock unit before the first row (one second on a temporal clock, one season bucket under `seasonal`). `initial_trend` is per clock unit (whereas statsmodels' is per row). Pass a list of values when fitting multiple targets.
 2. **Set `min_weight=0`.** Because `weight_sum` starts at `0`, the default `min_weight` withholds row `0` even when initial states are provided.
-3. **Keep your chosen `half_life` and `trend_half_life`.** They determine the fixed smoothing gains from the first row onward.
-4. **Run the query and inspect the opening predictions.**
+3. **Keep your chosen `half_life` and `trend_half_life`.** They decide how fast the start is forgotten.
+4. **Use a clock unit near the rows' spacing.** With 60 rows a clock unit, the first row alone overrides most of the start, and the next ten rows' error is 2.6 times what it could be.
+5. **Avoid a first row of unusual weight.** One 100 times lighter or heavier than the rest costs about 1.7 times the error over ten rows, gone after about 50.
+6. **Do not start from a guess.** A poor level is kept for a half-life. Use `"warm"` or `"heuristic"` instead.
+7. **Run the query and inspect the opening predictions.**
 
 This recipe compares `start="warm"` against `start="known"` initialized with the true state (`9.95` level, `0.05` slope) on `line.parquet` from [Make the prediction flat](#make-the-prediction-flat):
 
@@ -220,7 +225,7 @@ Control level and slope decay, multi-horizon extrapolation, and startup initiali
 | `trend_half_life` | `4 × half_life` | Decay half-life for the slope in clock units; pass `float("inf")` for global drift (refused when `trend=False`). |
 | `trend` | `True` | Track level plus linear slope (`True`) or hold slope at `0` for simple exponential smoothing (`False`). |
 | `forecast_spans` | `None` | List or dict of clock horizons `Δ` emitting `forecast_h<Δ>_<t>` and `forecast_sum_h<Δ>_<t>` (refused with `seasonal`, `damping_half_life`, or `start="heuristic"`). |
-| `start` | `"warm"` | Startup mode: `"warm"` learns from zero weight, `"known"` fixes gains from initial states, and `"heuristic"` initializes seasonal components. |
+| `start` | `"warm"` | Startup mode: `"warm"` learns from zero weight, `"known"` fixes gains from initial states, and `"heuristic"` estimates the states from the first rows and weighs them as those rows. |
 | `initial_level`, `initial_trend` | `None` | Level and per-clock-unit slope one clock unit before row `0` (required with `start="known"`; pair with `min_weight=0` to predict row `0`). |
 
 ## Check the result

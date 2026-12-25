@@ -340,6 +340,32 @@ fn every_form_is_the_same_filter_at_a_modest_prior() {
                 ..base.clone()
             },
         ),
+        // An explicit process noise takes its own update in each form.
+        (
+            "q",
+            KalmanCfg {
+                q: Some(vec![0.01, 0.002, 0.005, 0.001]),
+                ..base.clone()
+            },
+        ),
+        (
+            "q raw",
+            KalmanCfg {
+                q: Some(vec![0.01, 0.002, 0.005, 0.001]),
+                standardize: false,
+                revert_half_life: vec![f64::INFINITY],
+                ..base.clone()
+            },
+        ),
+        (
+            "q obs_var",
+            KalmanCfg {
+                q: Some(vec![0.01, 0.002, 0.005, 0.001]),
+                obs_var: Some(0.5),
+                noise_units: false,
+                ..base.clone()
+            },
+        ),
     ];
     for (name, cfg) in cases {
         let k = cfg.k_total();
@@ -359,7 +385,8 @@ fn every_form_is_the_same_filter_at_a_modest_prior() {
                     0.5 * lcg(&mut s) - 1.0,
                 ];
                 let y0 = 1.0 + x[0] - 0.3 * x[1] / grow + 2.0 * x[2] + 0.2 * lcg(&mut s);
-                let y1 = (i % 3 != 1).then(|| -x[0] + 0.1 * lcg(&mut s));
+                // The second target starts late.
+                let y1 = (i % 3 != 1 && i >= 40).then(|| -x[0] + 0.1 * lcg(&mut s));
                 let w = if i % 29 == 7 {
                     0.0
                 } else {
@@ -379,7 +406,7 @@ fn every_form_is_the_same_filter_at_a_modest_prior() {
         };
         let (want, want_c, want_v, _) = run(CovarianceForm::Covariance);
         assert!(
-            want.iter().filter(|v| v.is_finite()).count() > 2500,
+            want.iter().filter(|v| v.is_finite()).count() > 2400,
             "{name}"
         );
         {

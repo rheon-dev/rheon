@@ -139,7 +139,7 @@ fn the_continuous_guess_is_the_moment_fit_of_the_logs() {
         .sum::<f64>()
         / total;
     let c = std::f64::consts::PI / libm::sqrt(6.0 * v);
-    let want = [m + 0.577_215_664_901_532_9 / c, libm::log(c)];
+    let want = [m + std::f64::consts::EULER_GAMMA / c, libm::log(c)];
     let got = WeibullCont { floc }
         .initial_guess(&start, total, 1.0, None)
         .unwrap();
@@ -262,7 +262,7 @@ fn the_lattice_guess_is_the_moment_fit_of_the_floored_logs() {
         start.push(y, w, 100);
     }
     let got = fam.initial_guess(&start, total, 1.0, None).unwrap();
-    let want = [m + 0.577_215_664_901_532_9 / c, libm::log(c)];
+    let want = [m + std::f64::consts::EULER_GAMMA / c, libm::log(c)];
     for k in 0..2 {
         assert!((got[k] - want[k]).abs() < 1e-12, "{got:?} {want:?}");
     }
@@ -297,7 +297,7 @@ fn a_lattice_guess_with_no_spread_in_the_logs_takes_the_shape_one() {
     }
     let [ln_s, ln_c] = fam.initial_guess(&start, 2.0, 1.0, None).unwrap();
     assert_eq!(ln_c, 0.0);
-    let want = libm::log(0.5) + 0.577_215_664_901_532_9;
+    let want = libm::log(0.5) + std::f64::consts::EULER_GAMMA;
     assert!((ln_s - want).abs() < 1e-12, "{ln_s} {want}");
 }
 

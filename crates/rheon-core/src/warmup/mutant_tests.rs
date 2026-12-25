@@ -141,12 +141,12 @@ fn a_switched_warm_up_takes_no_more_terms() {
     let mut w = Warmup::default();
     assert!(!w.is_switched());
     let mut i = 0;
-    while !w.learn_row(&mut sc, &[1.0, f64::from(i % 5)], 1, 1.0, 1.0, 0.0) {
+    while !w.learn_row(&mut sc, &[1.0, f64::from(i % 5)], 1, 1.0, (1.0, None), 0.0) {
         i += 1;
         assert!(i < 200, "the switch never came");
     }
     assert!(w.is_switched() && w.switched());
-    assert!(!w.learn_row(&mut sc, &[1.0, 3.0], 1, 1.0, 1.0, 0.0));
+    assert!(!w.learn_row(&mut sc, &[1.0, 3.0], 1, 1.0, (1.0, None), 0.0));
     assert!(w.terms.is_empty() && w.is_switched());
 }
 
@@ -156,7 +156,7 @@ fn a_switched_warm_up_takes_no_more_terms() {
 fn a_counted_row_joins_the_decayed_rows() {
     for (weight, want) in [(2.0, 2.5), (0.0, 1.5)] {
         let mut w = warmup(3.0, true);
-        w.count_row(0.5, weight);
+        w.count_row(0.5, weight, None);
         assert_eq!(w.rows, want, "{weight}");
     }
 }
@@ -169,7 +169,7 @@ fn without_an_intercept_a_term_is_the_weighted_square() {
     let mut w = Warmup::default();
     let rows = [(3.0, 2.5), (-4.0, 0.5), (2.0, 1.5)];
     for &(x, weight) in &rows {
-        w.learn_row(&mut sc, &[x], 0, 1.0, weight, 0.0);
+        w.learn_row(&mut sc, &[x], 0, 1.0, (weight, None), 0.0);
     }
     let [weights, feature] = w.terms[..] else {
         panic!("{:?}", w.terms)

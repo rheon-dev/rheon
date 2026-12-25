@@ -114,6 +114,12 @@ fn cancels(part: f64, whole: f64) -> bool {
     )
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The times a target's sums were taken again from a window's ring.
+    static RESUMS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The settings of a [`DdSketchModel`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DdSketchModelCfg {
@@ -695,6 +701,8 @@ impl DdSketchModel {
     /// Target `j`'s sums and sketch taken again from the ring's rows,
     /// oldest first, as the rows went in.
     fn sum_again(&mut self, j: usize) {
+        #[cfg(test)]
+        RESUMS.with(|n| n.set(n.get() + 1));
         let m = self.cfg.n_targets;
         let ring = self.ring.as_ref().expect("windowed");
         let mut sketch = self.sketches[j].emptied();
@@ -1010,3 +1018,7 @@ impl OnlineModel for DdSketchModel {
 #[cfg(test)]
 #[path = "ddsketch/model_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "ddsketch/model_state_tests.rs"]
+mod state_tests;

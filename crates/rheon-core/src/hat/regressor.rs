@@ -1717,7 +1717,7 @@ impl OnlineModel for HatRegressor {
 }
 
 #[cfg(test)]
-mod mutant_tests;
+mod split_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1947,3 +1947,6 @@ mod tests {
         assert_eq!(back.validate_restored().unwrap(), m);
     }
 }
+
+#[cfg(test)]
+mod mutant_tests;

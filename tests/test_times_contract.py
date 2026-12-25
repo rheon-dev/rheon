@@ -43,6 +43,7 @@ import pytest
 import statsmodels.api as sm
 
 from conftest import run_online
+from data import one_factor
 from kinds import CLASSIFIERS, ordinal_labels
 from reference_leverage import judge
 from rheon import polars as rp
@@ -170,6 +171,8 @@ def frame(kind: str, n: int = N) -> pl.DataFrame:
         df = df.with_columns(g=pl.Series([f"k{i // 60}" for i in range(n)]))
     if kind == "bandit":
         df = df.with_columns(arm=pl.when(pl.col("x1") > 0).then(pl.lit("a")).otherwise(pl.lit("b")))
+    if kind == "dynamic_factor":
+        df = one_factor(df)
     return df
 
 

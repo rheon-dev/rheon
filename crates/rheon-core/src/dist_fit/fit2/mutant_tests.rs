@@ -2,7 +2,7 @@
 //! full step overshoots, and where the observed information is not positive
 //! definite.
 
-use super::super::weibull::{WeibullCont, C_MAX, C_MIN};
+use super::super::weibull::{C_MAX, C_MIN, WeibullCont};
 use super::*;
 
 const FAMILY: WeibullCont = WeibullCont { floc: 0.0 };
