@@ -543,6 +543,22 @@ and why:
   it is not the default, so the fixtures' bytes do not move; a fixture
   with a bound not the default is for the macOS regeneration at the
   merge.
+- **A regressor's unit is what it adds beyond the constant the model
+  carries** (PLAN 1133, which replaces "its regressor's standard deviation"
+  in the two points above): its deviation where another regressor is a
+  constant, its root mean square where none is or it is the constant. And
+  where none is, the level at the regressors' means `m` is held as well,
+  `sqrt(m' cov(beta) m / sigma2) <= max_se`. Without it `k` indicators that
+  sum to 1 pass on a level `sqrt(k)` times past the bound: seven open at 405
+  rows with the level's error at 0.22 innovations (AR(1) of 0.8, 32 seeds),
+  at 3,078 rows and 0.076 with it. Reading each regressor in what it adds
+  beyond *all* the others is no gate: at white errors that standard error is
+  `1 / sqrt(n)` whatever the collinearity, so near-identical regressors pass.
+  "A constant" is read on the differenced regressors: a constant under `d =
+  1` is 0 and none, a trend is one. The running gate has only the decayed
+  mean and mean square, so there the constant is the regressor whose variance
+  is the least share of its mean square, where the share is one the running
+  mean's rounding could leave, `(kish + 1) 2^-52`.
 
 **State** (msgpack, 9 bytes a double), per target past its start: the
 differencing ring and the run, `9 (n + 2 + n^2 + L (6 + 2k))` for `n = k +

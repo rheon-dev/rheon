@@ -807,7 +807,7 @@ fn gate(shape: &Shape, run: &est::Run) -> Option<SarimaWait> {
 ///    not read with the transform off; an MA(1) at the same two values read
 ///    with its transform off too (PLAN 785's start reads it so);
 /// 2. a standard error past `max_se`: an AR(1) at 0.3 whose `se = sqrt(1 / (r
-///    n))` is 0.101 and 0.099; a regressor's in its units, `sd / sqrt(r n)`;
+///    n))` is 0.101 and 0.099; a regressor's in its units, `rms / sqrt(r n)`;
 ///    a regressor whose mean square is 0 not read; `R` not positive definite;
 /// 3. a factor pair the rows do not support: an ARMA(1,1) at `(0.2, -0.15)`
 ///    with a correlated `R`, the Wald statistic `n b' [(R^-1)_bb]^-1 b` just
@@ -887,16 +887,16 @@ fn the_running_gate_reads_each_cut_on_both_sides() {
         );
     }
 
-    // a regressor's standard error in its units: `sd / sqrt(r n)` with `sd =
-    // 2` (mean 1, mean square 5), past and under 0.1; a constant (no
-    // spread) read at its root mean square; a regressor whose every value
-    // was 0 not read at all
+    // a regressor's standard error in its units: with no constant beside it
+    // its root mean square, `2 / sqrt(r n)` at a mean square of 4, past and
+    // under 0.1, where it varies (mean 1) and where it is a constant (mean
+    // 2); a regressor whose every value was 0 not read at all
     let x1 = decayed([0, 0, 0], [0, 0, 0, 0], 1, Decay::Halflife(100.0), true)
         .shape()
         .unwrap();
     for (n, want) in [(390.0, Some(NotIdentified)), (410.0, None)] {
         assert_eq!(
-            gate(&x1, &gated_run(&x1, &[0.5], &[1.0], n, &[1.0, 5.0])),
+            gate(&x1, &gated_run(&x1, &[0.5], &[1.0], n, &[1.0, 4.0])),
             want,
             "n {n}"
         );

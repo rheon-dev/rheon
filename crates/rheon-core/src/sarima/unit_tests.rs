@@ -422,7 +422,7 @@ fn a_decayed_run_reads_a_feature_beside_a_trends_step_in_its_deviation() {
         let (mut s, mut sum) = (6, 0.0);
         let x: Rows = (0..ys.len())
             .map(|t| {
-                sum += 3.0 + normal(&mut s);
+                sum += 0.5 + normal(&mut s);
                 vec![by * (from + t as f64), sum]
             })
             .collect();
