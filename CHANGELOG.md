@@ -1815,6 +1815,15 @@ functions or window operators, outside the `Moves:` grammar.
   Moves: `sgd.log_loss_*`, `ftrl.log_loss_*`, on labels outside `[0, 1]`
   alone.
 
+- **`rheon-core`: a windowed step's default floor counts the rows inside the
+  window at its row** (PLAN 1075). A step handed no stamp, as a caller of the
+  crate may leave it, read each target's Kish size and only then brought the
+  window to the row, so `lasso` and `ew_cov` could serve a row that `predict`
+  withheld: 30 rows a unit apart under a window of 10 and one 9.5 later was
+  served on one row. `ew_class` and `marginal` reported the size of the rows
+  before the cut. The bank hands every row its stamp, which brings the window
+  there first, so no output of Python or the CLI moves.
+
 - **`tobit` reads a row far from its fit to full precision** (PLAN 884). A
   censored row enters the fit by its log-likelihood's curvature, which tends
   to 1 as the row goes further past its limit. It was formed as `(1 − zR)/R²`

@@ -1903,8 +1903,10 @@ impl OnlineModel for Lasso {
         };
         // The window cut at this row's stamp, and a due solve run, before
         // the row is read (PLAN 688), unless the caller holds it.
-        if !std::mem::take(&mut self.settle_held.0) {
-            self.settle_for_step(d_clock);
+        // `step_into` read the targets' sizes before the cut: where it moved,
+        // the floor and the report take those of the rows left.
+        if !std::mem::take(&mut self.settle_held.0) && self.settle_for_step(d_clock) {
+            self.targets_kish(&mut out.target_kish);
         }
         let m = self.cfg.n_targets;
         let np = self.cfg.n_lambdas();
