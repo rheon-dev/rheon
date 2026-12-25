@@ -566,6 +566,8 @@ fn pca_start(s: &Shape, rows: &[f64], omega: &[f64], means: &[f64], sds: &[f64])
     }
     let mut zv = Vec::new();
     for _ in 0..1000 {
+        #[cfg(test)]
+        SUBSPACE_ROUNDS.with(|c| c.set(c.get() + 1));
         lin::mul(&z, &v, b, n, r, &mut zv);
         let mut nv = vec![0.0; n * r];
         for t in 0..b {
@@ -725,6 +727,12 @@ fn pca_start(s: &Shape, rows: &[f64], omega: &[f64], means: &[f64], sds: &[f64])
     })
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The rounds of subspace iteration this thread has run.
+    static SUBSPACE_ROUNDS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 /// Modified Gram-Schmidt on the columns of `v` (`n x k`); `false` where a
 /// column has no length left.
 fn orthonormalize(v: &mut [f64], n: usize, k: usize) -> bool {
@@ -748,3 +756,6 @@ fn orthonormalize(v: &mut [f64], n: usize, k: usize) -> bool {
     }
     true
 }
+
+#[cfg(test)]
+mod mutant_tests;
