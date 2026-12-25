@@ -6080,3 +6080,24 @@ function = "params_se_identified"
 mutation = "replace || with &&"
 line_has = "if !fb.is_finite() || fb <= 0.0"
 why = "`θ` is a fitted point, finite, and the feedback check above passed, so `fb` is finite and above 0; an `se_fb` of `∞` exceeds the cut all the same"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "params_se_identified"
+mutation = "replace > with >="
+line_has = "if !(n_kish > 0.0 && n_kish.is_finite() && u2_sum.is_finite()) {"
+why = "a Kish scale of 0 leaves every standard error `∞`, refused before this line"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "params_se_identified"
+mutation = "replace > with >="
+line_has = "GarchVol::Gjr => theta[1] + 0.5 * theta[2] > 0.0,"
+why = "a GJR feedback of 0 passes here and is refused by the `fb <= 0` of the block that follows"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "params_se_identified"
+mutation = "replace * with +"
+line_has = "GarchVol::Gjr => theta[1] + 0.5 * theta[2] > 0.0,"
+why = "within the set `α + γ ≥ 0`, so `α + 0.5 + γ` is above 0 wherever `α + γ/2` is, and the block that follows refuses a feedback of 0 or less exactly"

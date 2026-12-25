@@ -1843,3 +1843,41 @@ mutation = "replace > with >="
 line_has = "|| (!on_floor(om) && se_om > omega_cut * om)"
 kind = "tie"
 why = "they part only where the constant's error equals its cut to the bit; the gate is held 1e-6 either side of every cut by a test"
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "params_se_identified"
+mutation = "replace > with >="
+line_has = """
+            let se_fb = fisher_lin_se(h, p, se_scale, &cf);
+            if !fb.is_finite() || fb <= 0.0 || !se_fb.is_finite() || se_fb > fb_cut * fb {"""
+kind = "tie"
+why = "they part only where the error equals its cut to the bit; the gate is held 1e-6 either side of every cut by a test"
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "params_se_identified"
+mutation = "replace > with >="
+line_has = """
+            let se_fb = fisher_se(h, p, se_scale, 1);
+            if !fb.is_finite() || fb <= 0.0 || !se_fb.is_finite() || se_fb > fb_cut * fb {"""
+kind = "tie"
+why = "they part only where the error equals its cut to the bit; the gate is held 1e-6 either side of every cut by a test"
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "params_se_identified"
+mutation = "replace > with >="
+line_has = """
+                || (!on_margin(mean_rev) && se_p > mr_cut * mean_rev)"""
+kind = "tie"
+why = "they part only where the error equals its cut to the bit; the gate is held 1e-6 either side of every cut by a test"
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "params_se_identified"
+mutation = "replace > with >="
+line_has = """
+                || (!on_margin(mean_rev) && se_b > mr_cut * mean_rev)"""
+kind = "tie"
+why = "they part only where the error equals its cut to the bit; the gate is held 1e-6 either side of every cut by a test"
