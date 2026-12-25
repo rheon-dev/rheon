@@ -1,52 +1,7 @@
-crates/rheon-core/src/ewclass.rs:2037:51: replace && with || in <impl OnlineModel for EwClass>::step_row_into
-crates/rheon-core/src/ewclass.rs:2037:12: delete ! in <impl OnlineModel for EwClass>::step_row_into
-crates/rheon-core/src/ewcov.rs:4788:51: replace && with || in <impl crate::OnlineModel for EwCovModel>::step_row_into
-crates/rheon-core/src/ewcov.rs:4788:12: delete ! in <impl crate::OnlineModel for EwCovModel>::step_row_into
 crates/rheon-core/src/hoeffding_tree_classifier.rs:1971:56: replace << with >> in HoeffdingTreeClassifier::first_mix
 crates/rheon-core/src/hoeffding_tree_classifier.rs:1971:45: replace | with ^ in HoeffdingTreeClassifier::first_mix
 crates/rheon-core/src/hoeffding_tree_classifier.rs:2451:41: replace * with / in HoeffdingTreeClassifier::learn_leaf
 crates/rheon-core/src/hoeffding_tree_classifier.rs:2463:41: replace * with + in HoeffdingTreeClassifier::learn_leaf
 crates/rheon-core/src/hoeffding_tree_classifier.rs:2463:41: replace * with / in HoeffdingTreeClassifier::learn_leaf
 crates/rheon-core/src/hoeffding_tree_classifier.rs:2463:50: replace + with * in HoeffdingTreeClassifier::learn_leaf
-crates/rheon-core/src/hst.rs:684:44: replace < with == in replay_warm_buf
-crates/rheon-core/src/hst.rs:684:44: replace < with > in replay_warm_buf
-crates/rheon-core/src/hst.rs:684:44: replace < with <= in replay_warm_buf
-crates/rheon-core/src/hst.rs:692:34: replace && with || in replay_warm_buf
-crates/rheon-core/src/hst.rs:692:28: replace > with == in replay_warm_buf
-crates/rheon-core/src/hst.rs:692:28: replace > with < in replay_warm_buf
-crates/rheon-core/src/hst.rs:692:28: replace > with >= in replay_warm_buf
-crates/rheon-core/src/hst.rs:693:36: replace / with % in replay_warm_buf
-crates/rheon-core/src/hst.rs:693:36: replace / with * in replay_warm_buf
-crates/rheon-core/src/kalman.rs:4004:9: replace <impl pulp::WithSimd for TakeRowLanes<'_>>::with_simd -> Self::Output with Default::default()
-crates/rheon-core/src/kalman.rs:4175:51: replace + with - in matvec_sym
-crates/rheon-core/src/kalman.rs:4175:51: replace + with * in matvec_sym
-crates/rheon-core/src/kalman.rs:5401:60: replace + with - in Kalman::step_as
-crates/rheon-core/src/kalman.rs:5401:60: replace + with * in Kalman::step_as
-crates/rheon-core/src/lasso.rs:1979:53: replace && with || in <impl OnlineModel for Lasso>::step_row_into
-crates/rheon-core/src/lasso.rs:1979:12: delete ! in <impl OnlineModel for Lasso>::step_row_into
-crates/rheon-core/src/marginal.rs:3671:51: replace && with || in <impl OnlineModel for Marginal>::step_row_into
-crates/rheon-core/src/marginal.rs:3671:12: delete ! in <impl OnlineModel for Marginal>::step_row_into
 crates/rheon-core/src/normalized_conformal.rs:263:18: replace < with <= in NormalizedConformal::min_window_for_coverage
-crates/rheon-core/src/scores.rs:48:5: replace binary_log_loss -> f64 with 0.0
-crates/rheon-core/src/scores.rs:48:5: replace binary_log_loss -> f64 with 1.0
-crates/rheon-core/src/scores.rs:48:5: replace binary_log_loss -> f64 with -1.0
-crates/rheon-core/src/scores.rs:163:13: replace && with || in SlotScores::matches_shape
-crates/rheon-core/src/ewclass/settle.rs:66:9: replace EwClass::settle_for_step -> bool with true
-crates/rheon-core/src/ewclass/settle.rs:66:9: replace EwClass::settle_for_step -> bool with false
-crates/rheon-core/src/ewcov/settle.rs:72:9: replace EwCovModel::settle_for_step -> bool with true
-crates/rheon-core/src/ewcov/settle.rs:72:9: replace EwCovModel::settle_for_step -> bool with false
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1238:26: replace && with || in ObsKishGuard::arm
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1238:20: replace > with == in ObsKishGuard::arm
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1238:20: replace > with < in ObsKishGuard::arm
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1238:20: replace > with >= in ObsKishGuard::arm
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1238:43: replace || with && in ObsKishGuard::arm
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1238:34: replace < with == in ObsKishGuard::arm
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1238:34: replace < with > in ObsKishGuard::arm
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1238:34: replace < with <= in ObsKishGuard::arm
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1238:52: replace < with == in ObsKishGuard::arm
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1238:52: replace < with > in ObsKishGuard::arm
-crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1238:52: replace < with <= in ObsKishGuard::arm
-crates/rheon-core/src/lasso/settle.rs:75:9: replace Lasso::settle_for_step -> bool with true
-crates/rheon-core/src/lasso/settle.rs:75:9: replace Lasso::settle_for_step -> bool with false
-crates/rheon-core/src/marginal/settle.rs:46:9: replace Marginal::settle_for_step -> bool with true
-crates/rheon-core/src/marginal/settle.rs:46:9: replace Marginal::settle_for_step -> bool with false
