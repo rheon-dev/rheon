@@ -840,4 +840,7 @@ mod tests {
 }
 
 #[cfg(test)]
+#[path = "classifier_dk_tests.rs"]
+mod dk_tests;
+#[cfg(test)]
 mod wrapper_tests;
