@@ -186,3 +186,31 @@ fn the_cold_start_puts_the_thresholds_at_the_cumulative_shares() {
     assert!((got[1] - (t2 - t1).ln()).abs() < 1e-14, "{got:?}");
     assert_eq!(got[2..], [0.0, 0.0]);
 }
+
+/// A fit with a class at every weight of the guard: a row is served only
+/// where the learned weights, their squared-decay sum and their squares are
+/// all above 0.
+#[test]
+fn a_read_without_weights_is_withheld_by_the_gate() {
+    let mut m = model(OrdinalCfg::default());
+    for i in 0..120 {
+        let x = [((i * 7) % 11) as f64 / 5.0 - 1.0];
+        m.step(&x, &[Some((i % 3) as f64)], 1.0, 1.0);
+    }
+    let passes = |f: &dyn Fn(&mut Ordinal)| {
+        let mut m = m.clone();
+        f(&mut m);
+        let mut pred = Vec::new();
+        m.read(&[0.1], 0.0, &mut pred, &mut Work::default())
+    };
+    assert!(passes(&|_| {}));
+    assert!(!passes(&|m| m.class_w.fill(0.0)));
+    assert!(!passes(&|m| m.w_d2 = 0.0));
+    assert!(!passes(&|m| m.class_w2 = 0.0));
+    // Even under a limit past the doubles' end, where an infinite variance
+    // would be within it: the weights of no size are refused first.
+    assert!(!passes(&|m| {
+        m.cfg.max_se = 1e200;
+        m.w_d2 = 0.0;
+    }));
+}
