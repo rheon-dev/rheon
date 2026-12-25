@@ -1,6 +1,0 @@
-crates/rheon-core/src/ordinal.rs:1241:37: replace / with * in Ordinal::gate_passes
-crates/rheon-core/src/ordinal.rs:1269:20: replace < with <= in Ordinal::gate_passes
-crates/rheon-core/src/ordinal.rs:1288:16: replace < with <= in Ordinal::gate_passes
-crates/rheon-core/src/ordinal/pairs.rs:34:18: replace - with + in log_odds_variance
-crates/rheon-core/src/ordinal/pairs.rs:34:18: replace - with / in log_odds_variance
-crates/rheon-core/src/ordinal/pairs.rs:46:11: replace < with <= in log_odds_variance

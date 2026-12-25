@@ -26,6 +26,10 @@ pub(super) fn points(l1: f64, vanishes: f64, limit: f64, out: &mut Vec<f64>) {
     let least = limit.max(f64::EPSILON * vanishes);
     let mut at = if l1 < least { least } else { 3.0 * l1 };
     while 0.0 < at && at < vanishes {
+        // The bound above, which a loop that does not end passes at once,
+        // before it has taken the machine's memory.
+        #[cfg(test)]
+        assert!(out.len() < 34, "a walk of more than 34 points");
         out.push(at);
         at *= 3.0;
     }

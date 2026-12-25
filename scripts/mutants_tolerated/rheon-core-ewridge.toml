@@ -1,0 +1,53 @@
+[[tolerated]]
+file = "crates/rheon-core/src/ewridge/evidence.rs"
+function = "mackay_fixed_point"
+mutation = "replace || with &&"
+line_has = """    let ratio = lambda / alpha;
+    if !ratio.is_finite() || ratio < 0.0 {"""
+kind = "input-bound"
+why = """the two part where `λ/α` overflows to +inf here though it was finite at \
+the top of the last pass: this line then returns no fit, and the mutant a fit of \
+slope 0. One feature, n = 100, x and y of standard deviation 1e60 and 1e90, \
+correlation 0.0747604 (`λ = 3.2e128`, `α = 9.9e-181`). No test holds either \
+answer: having none where the same rows in small units have one is the fault \
+filed as PLAN 1051, whose fix changes this line and settles it"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewridge/prior.rs"
+function = "EwRidge::solve_bounded_with_prior"
+mutation = "replace += with -="
+line_has = """let mut init = init_slopes(prev, Some(bp), off, kf);
+                con.project(&mut init, None, &mut proj_scratch);
+                for (v, &di) in init.iter_mut().zip(&d) {
+                    *v *= di;
+                }
+                let mut sol_s = vec![0.0; kf];
+                let out = solve_qp(&parts.a, &rhs, kf, &lo, &hi, eq, &init, qp, &mut sol_s);
+                match out.status {
+                    QpStatus::Converged | QpStatus::MaxIter => {
+                        if out.status == QpStatus::MaxIter {
+                            *failures += 1;"""
+kind = "input-bound"
+why = """the count of a standardized bounded solve that stopped at its iteration \
+cap, max(10 d, 200) steps of the active set, which no input here reaches at any \
+size a test builds; the failed solve's count beside it is held by a test"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewridge/prior.rs"
+function = "EwRidge::solve_bounded_with_prior"
+mutation = "replace += with *="
+line_has = """let mut init = init_slopes(prev, Some(bp), off, kf);
+                con.project(&mut init, None, &mut proj_scratch);
+                for (v, &di) in init.iter_mut().zip(&d) {
+                    *v *= di;
+                }
+                let mut sol_s = vec![0.0; kf];
+                let out = solve_qp(&parts.a, &rhs, kf, &lo, &hi, eq, &init, qp, &mut sol_s);
+                match out.status {
+                    QpStatus::Converged | QpStatus::MaxIter => {
+                        if out.status == QpStatus::MaxIter {
+                            *failures += 1;"""
+kind = "input-bound"
+why = """the count of a standardized bounded solve that stopped at its iteration \
+cap, max(10 d, 200) steps of the active set, which no input here reaches at any \
+size a test builds; the failed solve's count beside it is held by a test"""

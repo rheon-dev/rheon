@@ -882,7 +882,9 @@ fn a_late_rows_weight_is_aged_in_the_squared_decay_sum() {
 /// underflows to 0 while its rows still weigh more than the next one, the row
 /// reads its variance at the last step's own weight, `V = unit (Q - C' P' C)`,
 /// as a history without that sum must: the share `u ρ` would be `∞ · 0`, and
-/// the second-order term would be left out.
+/// the second-order term would be left out. The last row's weight, `1e-113`,
+/// is under `WEIGHT_FLOOR`, which the plumbing reads as missing; the core
+/// takes it, and the test needs it.
 #[test]
 fn a_history_with_no_squared_decay_sum_reads_its_variance_at_the_last_unit() {
     let mut m = Multinomial::new(MultinomialCfg {
@@ -925,6 +927,8 @@ fn a_history_with_no_squared_decay_sum_reads_its_variance_at_the_last_unit() {
 /// 0, the variance is read at the last step's own weight and the
 /// coefficients are those of weight 1, to the rounding of 60 rows' steps
 /// (6e-12 of them; leaving the second-order term out moves them by 1e-3).
+/// The weight is far under `WEIGHT_FLOOR`, which the plumbing reads as
+/// missing; the core takes it, and only there do the squares underflow.
 #[test]
 fn weights_whose_squares_underflow_fit_as_weights_of_one() {
     let run = |weight: f64| {

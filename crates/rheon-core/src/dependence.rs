@@ -2621,3 +2621,12 @@ impl OnlineModel for Dependence {
         self.cfg.n_targets * self.cfg.measures.len() * self.cfg.n_features
     }
 }
+
+#[cfg(test)]
+mod survivor_read_tests;
+#[cfg(test)]
+mod survivor_state_tests;
+#[cfg(test)]
+mod survivor_tests;
+#[cfg(test)]
+mod survivor_unit_tests;
