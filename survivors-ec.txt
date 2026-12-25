@@ -2,41 +2,10 @@ crates/rheon-core/src/huber_refit.rs:677:9: replace RefitBuf::sign_sizes with ()
 crates/rheon-core/src/huber_refit.rs:678:54: delete ! in RefitBuf::sign_sizes
 crates/rheon-core/src/huber_refit.rs:682:24: replace == with != in RefitBuf::sign_sizes
 crates/rheon-core/src/huber_refit.rs:1046:9: replace RefitBuf::rows -> Rows<'_> with Default::default()
-crates/rheon-core/src/huber_refit.rs:1376:16: replace -= with += in Rows<'a>::decayed
-crates/rheon-core/src/huber_refit.rs:1376:16: replace -= with /= in Rows<'a>::decayed
 crates/rheon-core/src/huber_refit.rs:1385:9: replace Rows<'a>::each_decayed with ()
-crates/rheon-core/src/huber_refit.rs:1390:9: replace Rows<'a>::newest_first with ()
-crates/rheon-core/src/huber_refit.rs:1394:50: replace + with - in Rows<'a>::newest_first
-crates/rheon-core/src/huber_refit.rs:1394:50: replace + with * in Rows<'a>::newest_first
-crates/rheon-core/src/huber_refit.rs:1395:28: replace && with || in Rows<'a>::newest_first
-crates/rheon-core/src/huber_refit.rs:1395:24: replace > with == in Rows<'a>::newest_first
-crates/rheon-core/src/huber_refit.rs:1395:24: replace > with < in Rows<'a>::newest_first
-crates/rheon-core/src/huber_refit.rs:1395:24: replace > with >= in Rows<'a>::newest_first
-crates/rheon-core/src/huber_refit.rs:1395:58: replace > with == in Rows<'a>::newest_first
 crates/rheon-core/src/huber_refit.rs:1395:58: replace > with < in Rows<'a>::newest_first
-crates/rheon-core/src/huber_refit.rs:1395:58: replace > with >= in Rows<'a>::newest_first
-crates/rheon-core/src/huber_refit.rs:1395:41: replace - with + in Rows<'a>::newest_first
-crates/rheon-core/src/huber_refit.rs:1395:41: replace - with / in Rows<'a>::newest_first
-crates/rheon-core/src/huber_refit.rs:1396:22: replace -= with += in Rows<'a>::newest_first
-crates/rheon-core/src/huber_refit.rs:1396:22: replace -= with /= in Rows<'a>::newest_first
-crates/rheon-core/src/huber_refit.rs:1397:21: replace *= with += in Rows<'a>::newest_first
-crates/rheon-core/src/huber_refit.rs:1397:21: replace *= with /= in Rows<'a>::newest_first
-crates/rheon-core/src/huber_refit.rs:1400:35: replace * with + in Rows<'a>::newest_first
-crates/rheon-core/src/huber_refit.rs:1400:35: replace * with / in Rows<'a>::newest_first
-crates/rheon-core/src/huber_refit.rs:1401:17: replace *= with += in Rows<'a>::newest_first
-crates/rheon-core/src/huber_refit.rs:1401:17: replace *= with /= in Rows<'a>::newest_first
-crates/rheon-core/src/huber_refit.rs:1401:27: replace + with - in Rows<'a>::newest_first
-crates/rheon-core/src/huber_refit.rs:1401:27: replace + with * in Rows<'a>::newest_first
 crates/rheon-core/src/huber_refit.rs:1681:13: replace && with || in weighted_median_into
 crates/rheon-core/src/huber_refit.rs:1680:13: replace && with || in weighted_median_into
-crates/rheon-core/src/huber_refit.rs:1680:25: replace < with == in weighted_median_into
-crates/rheon-core/src/huber_refit.rs:1680:25: replace < with > in weighted_median_into
-crates/rheon-core/src/huber_refit.rs:1680:25: replace < with <= in weighted_median_into
-crates/rheon-core/src/huber_refit.rs:1680:32: replace - with + in weighted_median_into
-crates/rheon-core/src/huber_refit.rs:1680:32: replace - with / in weighted_median_into
-crates/rheon-core/src/huber_refit.rs:1681:24: replace >= with < in weighted_median_into
-crates/rheon-core/src/huber_refit.rs:1681:32: replace + with - in weighted_median_into
-crates/rheon-core/src/huber_refit.rs:1681:32: replace + with * in weighted_median_into
 crates/rheon-core/src/huber_refit.rs:1825:5: replace weighted_mean_between -> Option<f64> with None
 crates/rheon-core/src/huber_refit.rs:1825:5: replace weighted_mean_between -> Option<f64> with Some(0.0)
 crates/rheon-core/src/huber_refit.rs:1825:5: replace weighted_mean_between -> Option<f64> with Some(1.0)
@@ -138,9 +107,7 @@ crates/rheon-core/src/huber_refit.rs:1902:30: replace + with * in select_or_sort
 crates/rheon-core/src/huber_refit.rs:1908:28: replace + with - in select_or_sort
 crates/rheon-core/src/huber_refit.rs:1908:28: replace + with * in select_or_sort
 crates/rheon-core/src/huber_refit.rs:1910:21: replace >= with < in select_or_sort
-crates/rheon-core/src/huber_refit.rs:1971:27: replace + with - in weighted_select
 crates/rheon-core/src/huber_refit.rs:1971:27: replace + with * in weighted_select
-crates/rheon-core/src/huber_refit.rs:1972:25: replace + with - in weighted_select
 crates/rheon-core/src/huber_refit.rs:1972:25: replace + with * in weighted_select
 crates/rheon-core/src/huber_refit.rs:2177:5: replace side_anchors -> (f64, f64) with (0.0, 0.0)
 crates/rheon-core/src/huber_refit.rs:2177:5: replace side_anchors -> (f64, f64) with (0.0, 1.0)
@@ -163,146 +130,3 @@ crates/rheon-core/src/huber_refit.rs:2185:25: replace > with < in side_anchors
 crates/rheon-core/src/huber_refit.rs:2185:25: replace > with >= in side_anchors
 crates/rheon-core/src/huber_refit.rs:2191:40: replace && with || in side_anchors
 crates/rheon-core/src/huber_refit.rs:2191:45: replace >= with < in side_anchors
-crates/rheon-core/src/robust/older_squares.rs:59:5: replace sum_of_squares -> f64 with 0.0
-crates/rheon-core/src/robust/older_squares.rs:59:5: replace sum_of_squares -> f64 with 1.0
-crates/rheon-core/src/robust/older_squares.rs:59:5: replace sum_of_squares -> f64 with -1.0
-crates/rheon-core/src/robust/older_squares.rs:60:8: delete ! in sum_of_squares
-crates/rheon-core/src/robust/older_squares.rs:60:18: replace && with || in sum_of_squares
-crates/rheon-core/src/robust/older_squares.rs:60:12: replace > with == in sum_of_squares
-crates/rheon-core/src/robust/older_squares.rs:60:12: replace > with < in sum_of_squares
-crates/rheon-core/src/robust/older_squares.rs:60:12: replace > with >= in sum_of_squares
-crates/rheon-core/src/robust/older_squares.rs:60:26: replace > with == in sum_of_squares
-crates/rheon-core/src/robust/older_squares.rs:60:26: replace > with < in sum_of_squares
-crates/rheon-core/src/robust/older_squares.rs:60:26: replace > with >= in sum_of_squares
-crates/rheon-core/src/robust/older_squares.rs:65:26: replace && with || in sum_of_squares
-crates/rheon-core/src/robust/older_squares.rs:65:20: replace > with == in sum_of_squares
-crates/rheon-core/src/robust/older_squares.rs:65:20: replace > with < in sum_of_squares
-crates/rheon-core/src/robust/older_squares.rs:65:20: replace > with >= in sum_of_squares
-crates/rheon-core/src/robust/older_squares.rs:65:44: replace <= with > in sum_of_squares
-crates/rheon-core/src/robust/older_squares.rs:65:33: replace - with + in sum_of_squares
-crates/rheon-core/src/robust/older_squares.rs:65:33: replace - with / in sum_of_squares
-crates/rheon-core/src/robust/older_squares.rs:65:51: replace * with + in sum_of_squares
-crates/rheon-core/src/robust/older_squares.rs:65:51: replace * with / in sum_of_squares
-crates/rheon-core/src/robust/older_squares.rs:70:20: replace - with + in sum_of_squares
-crates/rheon-core/src/robust/older_squares.rs:70:20: replace - with / in sum_of_squares
-crates/rheon-core/src/robust/older_squares.rs:70:34: replace * with + in sum_of_squares
-crates/rheon-core/src/robust/older_squares.rs:70:34: replace * with / in sum_of_squares
-crates/rheon-core/src/robust/older_squares.rs:70:27: replace - with + in sum_of_squares
-crates/rheon-core/src/robust/older_squares.rs:70:27: replace - with / in sum_of_squares
-crates/rheon-core/src/robust/older_squares.rs:72:19: replace * with + in sum_of_squares
-crates/rheon-core/src/robust/older_squares.rs:72:19: replace * with / in sum_of_squares
-crates/rheon-core/src/robust/older_squares.rs:72:34: replace / with % in sum_of_squares
-crates/rheon-core/src/robust/older_squares.rs:72:34: replace / with * in sum_of_squares
-crates/rheon-core/src/robust/older_squares.rs:72:27: replace + with - in sum_of_squares
-crates/rheon-core/src/robust/older_squares.rs:72:27: replace + with * in sum_of_squares
-crates/rheon-core/src/robust/older_squares.rs:72:41: replace + with - in sum_of_squares
-crates/rheon-core/src/robust/older_squares.rs:72:41: replace + with * in sum_of_squares
-crates/rheon-core/src/robust/older_squares.rs:74:16: replace * with + in sum_of_squares
-crates/rheon-core/src/robust/older_squares.rs:74:16: replace * with / in sum_of_squares
-crates/rheon-core/src/robust/older_squares.rs:80:5: replace step -> f64 with 0.0
-crates/rheon-core/src/robust/older_squares.rs:80:5: replace step -> f64 with 1.0
-crates/rheon-core/src/robust/older_squares.rs:80:5: replace step -> f64 with -1.0
-crates/rheon-core/src/robust/older_squares.rs:80:28: replace - with + in step
-crates/rheon-core/src/robust/older_squares.rs:80:28: replace - with / in step
-crates/rheon-core/src/robust/older_squares.rs:80:34: replace / with % in step
-crates/rheon-core/src/robust/older_squares.rs:80:34: replace / with * in step
-crates/rheon-core/src/robust/older_squares.rs:84:16: replace < with == in step
-crates/rheon-core/src/robust/older_squares.rs:84:16: replace < with > in step
-crates/rheon-core/src/robust/older_squares.rs:84:16: replace < with <= in step
-crates/rheon-core/src/robust/older_squares.rs:85:39: replace / with % in step
-crates/rheon-core/src/robust/older_squares.rs:85:39: replace / with * in step
-crates/rheon-core/src/robust/older_squares.rs:85:18: replace - with + in step
-crates/rheon-core/src/robust/older_squares.rs:85:18: replace - with / in step
-crates/rheon-core/src/robust/older_squares.rs:85:46: replace - with + in step
-crates/rheon-core/src/robust/older_squares.rs:85:46: replace - with / in step
-crates/rheon-core/src/robust/older_squares.rs:90:24: replace <= with > in step
-crates/rheon-core/src/robust/older_squares.rs:95:23: replace * with + in step
-crates/rheon-core/src/robust/older_squares.rs:95:23: replace * with / in step
-crates/rheon-core/src/robust/older_squares.rs:95:29: replace + with - in step
-crates/rheon-core/src/robust/older_squares.rs:95:29: replace + with * in step
-crates/rheon-core/src/robust/older_squares.rs:96:22: replace || with && in step
-crates/rheon-core/src/robust/older_squares.rs:96:16: replace <= with > in step
-crates/rheon-core/src/robust/older_squares.rs:96:29: replace >= with < in step
-crates/rheon-core/src/robust/older_squares.rs:99:28: replace <= with > in step
-crates/rheon-core/src/stats/signed.rs:338:9: replace Line<'_>::weight_at -> f64 with 0.0
-crates/rheon-core/src/stats/signed.rs:338:9: replace Line<'_>::weight_at -> f64 with 1.0
-crates/rheon-core/src/stats/signed.rs:338:9: replace Line<'_>::weight_at -> f64 with -1.0
-crates/rheon-core/src/stats/signed.rs:339:54: replace - with + in Line<'_>::weight_at
-crates/rheon-core/src/stats/signed.rs:339:54: replace - with / in Line<'_>::weight_at
-crates/rheon-core/src/stats/signed.rs:341:54: replace - with + in Line<'_>::weight_at
-crates/rheon-core/src/stats/signed.rs:341:54: replace - with / in Line<'_>::weight_at
-crates/rheon-core/src/stats/signed.rs:347:9: replace Line<'_>::value_at -> f64 with 0.0
-crates/rheon-core/src/stats/signed.rs:347:9: replace Line<'_>::value_at -> f64 with 1.0
-crates/rheon-core/src/stats/signed.rs:347:9: replace Line<'_>::value_at -> f64 with -1.0
-crates/rheon-core/src/stats/signed.rs:348:34: delete - in Line<'_>::value_at
-crates/rheon-core/src/stats/signed.rs:356:9: replace Line<'_>::next -> Option<SignedPos> with None
-crates/rheon-core/src/stats/signed.rs:356:9: replace Line<'_>::next -> Option<SignedPos> with Some(Default::default())
-crates/rheon-core/src/stats/signed.rs:357:34: replace match guard k > self.neg.lo with true in Line<'_>::next
-crates/rheon-core/src/stats/signed.rs:357:34: replace match guard k > self.neg.lo with false in Line<'_>::next
-crates/rheon-core/src/stats/signed.rs:359:32: replace match guard !self.pos.buckets.is_empty() with true in Line<'_>::next
-crates/rheon-core/src/stats/signed.rs:359:32: replace match guard !self.pos.buckets.is_empty() with false in Line<'_>::next
-crates/rheon-core/src/stats/signed.rs:361:34: replace match guard k + 1 < self.pos.lo + self.pos.buckets.len() as i32 with true in Line<'_>::next
-crates/rheon-core/src/stats/signed.rs:361:34: replace match guard k + 1 < self.pos.lo + self.pos.buckets.len() as i32 with false in Line<'_>::next
-crates/rheon-core/src/stats/signed.rs:357:36: replace > with == in Line<'_>::next
-crates/rheon-core/src/stats/signed.rs:357:36: replace > with < in Line<'_>::next
-crates/rheon-core/src/stats/signed.rs:357:36: replace > with >= in Line<'_>::next
-crates/rheon-core/src/stats/signed.rs:357:75: replace - with + in Line<'_>::next
-crates/rheon-core/src/stats/signed.rs:357:75: replace - with / in Line<'_>::next
-crates/rheon-core/src/stats/signed.rs:359:32: delete ! in Line<'_>::next
-crates/rheon-core/src/stats/signed.rs:361:40: replace < with == in Line<'_>::next
-crates/rheon-core/src/stats/signed.rs:361:40: replace < with > in Line<'_>::next
-crates/rheon-core/src/stats/signed.rs:361:40: replace < with <= in Line<'_>::next
-crates/rheon-core/src/stats/signed.rs:361:36: replace + with - in Line<'_>::next
-crates/rheon-core/src/stats/signed.rs:361:36: replace + with * in Line<'_>::next
-crates/rheon-core/src/stats/signed.rs:361:54: replace + with - in Line<'_>::next
-crates/rheon-core/src/stats/signed.rs:361:54: replace + with * in Line<'_>::next
-crates/rheon-core/src/stats/signed.rs:362:39: replace + with - in Line<'_>::next
-crates/rheon-core/src/stats/signed.rs:362:39: replace + with * in Line<'_>::next
-crates/rheon-core/src/stats/signed.rs:370:9: replace Line<'_>::prev -> Option<SignedPos> with None
-crates/rheon-core/src/stats/signed.rs:370:9: replace Line<'_>::prev -> Option<SignedPos> with Some(Default::default())
-crates/rheon-core/src/stats/signed.rs:371:34: replace match guard k + 1 < self.neg.lo + self.neg.buckets.len() as i32 with true in Line<'_>::prev
-crates/rheon-core/src/stats/signed.rs:371:34: replace match guard k + 1 < self.neg.lo + self.neg.buckets.len() as i32 with false in Line<'_>::prev
-crates/rheon-core/src/stats/signed.rs:375:32: replace match guard !self.neg.buckets.is_empty() with true in Line<'_>::prev
-crates/rheon-core/src/stats/signed.rs:375:32: replace match guard !self.neg.buckets.is_empty() with false in Line<'_>::prev
-crates/rheon-core/src/stats/signed.rs:377:34: replace match guard k > self.pos.lo with true in Line<'_>::prev
-crates/rheon-core/src/stats/signed.rs:377:34: replace match guard k > self.pos.lo with false in Line<'_>::prev
-crates/rheon-core/src/stats/signed.rs:371:40: replace < with == in Line<'_>::prev
-crates/rheon-core/src/stats/signed.rs:371:40: replace < with > in Line<'_>::prev
-crates/rheon-core/src/stats/signed.rs:371:40: replace < with <= in Line<'_>::prev
-crates/rheon-core/src/stats/signed.rs:371:36: replace + with - in Line<'_>::prev
-crates/rheon-core/src/stats/signed.rs:371:36: replace + with * in Line<'_>::prev
-crates/rheon-core/src/stats/signed.rs:371:54: replace + with - in Line<'_>::prev
-crates/rheon-core/src/stats/signed.rs:371:54: replace + with * in Line<'_>::prev
-crates/rheon-core/src/stats/signed.rs:372:39: replace + with - in Line<'_>::prev
-crates/rheon-core/src/stats/signed.rs:372:39: replace + with * in Line<'_>::prev
-crates/rheon-core/src/stats/signed.rs:375:32: delete ! in Line<'_>::prev
-crates/rheon-core/src/stats/signed.rs:377:36: replace > with == in Line<'_>::prev
-crates/rheon-core/src/stats/signed.rs:377:36: replace > with < in Line<'_>::prev
-crates/rheon-core/src/stats/signed.rs:377:36: replace > with >= in Line<'_>::prev
-crates/rheon-core/src/stats/signed.rs:377:75: replace - with + in Line<'_>::prev
-crates/rheon-core/src/stats/signed.rs:377:75: replace - with / in Line<'_>::prev
-crates/rheon-core/src/stats/signed.rs:384:9: replace Line<'_>::next_nz -> Option<SignedPos> with None
-crates/rheon-core/src/stats/signed.rs:384:9: replace Line<'_>::next_nz -> Option<SignedPos> with Some(Default::default())
-crates/rheon-core/src/stats/signed.rs:385:34: replace > with == in Line<'_>::next_nz
-crates/rheon-core/src/stats/signed.rs:385:34: replace > with < in Line<'_>::next_nz
-crates/rheon-core/src/stats/signed.rs:385:34: replace > with >= in Line<'_>::next_nz
-crates/rheon-core/src/stats/signed.rs:395:9: replace Line<'_>::prev_nz -> Option<SignedPos> with None
-crates/rheon-core/src/stats/signed.rs:395:9: replace Line<'_>::prev_nz -> Option<SignedPos> with Some(Default::default())
-crates/rheon-core/src/stats/signed.rs:396:34: replace > with == in Line<'_>::prev_nz
-crates/rheon-core/src/stats/signed.rs:396:34: replace > with < in Line<'_>::prev_nz
-crates/rheon-core/src/stats/signed.rs:396:34: replace > with >= in Line<'_>::prev_nz
-crates/rheon-core/src/stats/signed.rs:541:9: replace SignedEwQuantile::line -> Line<'_> with Default::default()
-crates/rheon-core/src/stats/signed.rs:550:9: replace SignedEwQuantile::weight_at -> f64 with 0.0
-crates/rheon-core/src/stats/signed.rs:550:9: replace SignedEwQuantile::weight_at -> f64 with 1.0
-crates/rheon-core/src/stats/signed.rs:550:9: replace SignedEwQuantile::weight_at -> f64 with -1.0
-crates/rheon-core/src/stats/signed.rs:555:9: replace SignedEwQuantile::value_at -> f64 with 0.0
-crates/rheon-core/src/stats/signed.rs:555:9: replace SignedEwQuantile::value_at -> f64 with 1.0
-crates/rheon-core/src/stats/signed.rs:555:9: replace SignedEwQuantile::value_at -> f64 with -1.0
-crates/rheon-core/src/stats/signed.rs:560:9: replace SignedEwQuantile::next -> Option<SignedPos> with None
-crates/rheon-core/src/stats/signed.rs:560:9: replace SignedEwQuantile::next -> Option<SignedPos> with Some(Default::default())
-crates/rheon-core/src/stats/signed.rs:565:9: replace SignedEwQuantile::prev -> Option<SignedPos> with None
-crates/rheon-core/src/stats/signed.rs:565:9: replace SignedEwQuantile::prev -> Option<SignedPos> with Some(Default::default())
-crates/rheon-core/src/stats/signed.rs:570:9: replace SignedEwQuantile::next_nz -> Option<SignedPos> with None
-crates/rheon-core/src/stats/signed.rs:570:9: replace SignedEwQuantile::next_nz -> Option<SignedPos> with Some(Default::default())
-crates/rheon-core/src/stats/signed.rs:575:9: replace SignedEwQuantile::prev_nz -> Option<SignedPos> with None
-crates/rheon-core/src/stats/signed.rs:575:9: replace SignedEwQuantile::prev_nz -> Option<SignedPos> with Some(Default::default())
