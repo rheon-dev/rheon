@@ -119,6 +119,7 @@
 use serde::Deserialize;
 
 use crate::clock_span::{HeldCap, Place, start_due};
+use crate::cluster::dist2;
 use crate::cluster::kmeans::seed_centres;
 use crate::solve::{FactorWork, QuadWork, SpdFactor};
 use crate::{Decay, EwCov, EwCovDiag, SeedRule};
@@ -1847,14 +1848,21 @@ impl Hmm {
 
     /// Seed the states from the buffer, `kmeans`' recipe: choose centres
     /// under `seed_rule`, then replay the buffer through them as hard
-    /// assignments so each state starts with real moments. Each `lloyd` run
+    /// assignments so each state starts with real moments. Distances are in
+    /// units of each feature's spread over the buffer ([`spread_metric`])
+    /// where the configuration says so, and in the features' own otherwise;
+    /// the moments are the raw rows' either way. Each `lloyd` run
     /// that stopped at its cap short of a fixed point is counted in
     /// `solve_failures`, as `kmeans` counts them.
     fn seed(&mut self) {
         let (k, d) = (self.cfg.k, self.cfg.n_features);
         let rows: Vec<Vec<f64>> = self.buffer.iter().map(|(x, _)| x.clone()).collect();
         let w: Vec<f64> = self.buffer.iter().map(|(_, w)| *w).collect();
-        let mw = vec![1.0; d];
+        let mw = if self.cfg.seed_spread() {
+            spread_metric(&rows, &w, d)
+        } else {
+            vec![1.0; d]
+        };
         let Some((centres, cap_hits)) =
             seed_centres(&rows, &w, k, self.cfg.seed_rule, self.cfg.seed, true, &mw)
         else {
@@ -1866,7 +1874,7 @@ impl Hmm {
             let mut best = 0;
             let mut best_d = f64::INFINITY;
             for (s, c) in centres.iter().enumerate() {
-                let dist: f64 = x.iter().zip(c).map(|(a, b)| (a - b) * (a - b)).sum();
+                let dist = dist2(c, x, &mw);
                 if dist < best_d {
                     best_d = dist;
                     best = s;
@@ -2208,6 +2216,34 @@ impl Hmm {
         // next row's buffer.
         std::mem::swap(&mut self.p, &mut work.post);
     }
+}
+
+/// The metric the start parts its rows `x` of weights `w` in: `1/vⱼ` a
+/// feature, `vⱼ` its weighted variance over them, so that no feature's unit
+/// decides the states. A feature that is one number over the rows of any
+/// weight, or whose variance or its inverse is no double, tells no states
+/// apart and has 0. The variance is read from the first row of
+/// weight, so that one number leaves exactly none.
+fn spread_metric(x: &[Vec<f64>], w: &[f64], d: usize) -> Vec<f64> {
+    let total: f64 = w.iter().sum();
+    let mean = |f: &dyn Fn(&[f64]) -> f64| {
+        let terms = x.iter().zip(w).map(|(x, w)| w * f(x));
+        terms.sum::<f64>() / total
+    };
+    (0..d)
+        .map(|j| {
+            let from = x.iter().zip(w).find(|(_, w)| **w > 0.0);
+            let from = from.map_or(0.0, |(x, _)| x[j]);
+            let m = mean(&|x| x[j] - from);
+            let v = mean(&|x| (x[j] - from - m) * (x[j] - from - m));
+            let inverse = 1.0 / v;
+            if v.is_finite() && inverse.is_finite() {
+                inverse
+            } else {
+                0.0
+            }
+        })
+        .collect()
 }
 
 /// What a zero-weight row's move before its read changed, put back after
@@ -3277,6 +3313,9 @@ mod mutant_tests;
 mod tests_522;
 #[cfg(test)]
 mod tests_factor;
+
+#[cfg(test)]
+mod tests_seed;
 
 #[cfg(test)]
 mod tests_stabilized;
