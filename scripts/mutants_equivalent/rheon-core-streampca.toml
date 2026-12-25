@@ -70,3 +70,21 @@ mutation = "replace < with <="
 line_has = "(n2 - 1.0).abs() < 1e-9"
 why = """`n2 - 1.0` for `n2` near 1 is a multiple of `2^-53`, and the double `1e-9` \
 is not one (`1e-9 * 2^53` is not an integer), so the two never meet"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/streampca.rs"
+function = "StreamPca::learn_ccipca"
+mutation = "replace > with >="
+line_has = "let r = if m > 0.0 && n2 < f64::MIN_POSITIVE {"
+columns = [26]
+why = """`m` is 0 only for a row of zeros, where one arm gives a norm of 0 and the \
+other `0/0`, and a norm not above 0 and finite zeroes the row either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/streampca.rs"
+function = "StreamPca::learn_ccipca"
+mutation = "replace < with <="
+line_has = "let r = if m > 0.0 && n2 < f64::MIN_POSITIVE {"
+columns = [38]
+why = """at `n2` of exactly the least normal double `m` is 1, the arm above taking the \
+strict test, so the sum of `(x/1)²` is `n2` over again, summed in the same order"""

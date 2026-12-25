@@ -79,3 +79,10 @@ crates/rheon-core/src/special/gamma.rs:630:5: replace gamma_inv -> f64 with -1.0
 crates/rheon-core/src/special/normal.rs:163:5: replace ndtri_ln -> f64 with 0.0
 crates/rheon-core/src/special/normal.rs:163:5: replace ndtri_ln -> f64 with 1.0
 crates/rheon-core/src/special/normal.rs:163:5: replace ndtri_ln -> f64 with -1.0
+crates/rheon-core/src/streampca.rs:693:27: replace < with <= in StreamPca::learn_ccipca
+crates/rheon-core/src/streampca.rs:712:26: replace / with * in StreamPca::learn_ccipca
+crates/rheon-core/src/streampca.rs:1139:31: replace < with <= in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:1139:63: replace > with >= in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:1139:79: replace - with + in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:1139:79: replace - with / in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:1139:75: replace * with + in <impl OnlineModel for StreamPca>::restore_owned
