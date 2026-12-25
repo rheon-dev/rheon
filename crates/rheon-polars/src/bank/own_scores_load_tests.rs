@@ -53,14 +53,18 @@ fn labels(n: usize, one: f64, zero: f64) -> DataFrame {
     df!("x" => x, "y" => y).unwrap()
 }
 
-/// Labels of 2 and -1 are learned as 1 and 0 by `sgd` and `ftrl` without
+/// Labels of 2 and -1 are learned as 1 and 0 by `fm`, and by `sgd` and `ftrl` without
 /// `strict_binary`, and scored as learned: every output is the 0/1 stream's
 /// but the residual, which is the target's own, the running log loss is the
 /// mean of `-ln p` of the class learned, and no state it leaves is refused.
 /// Scored as they came, they read below 0 once `p` passed 0.62.
 #[test]
 fn a_label_outside_0_and_1_is_scored_as_it_is_learned() {
-    for (model, rate) in [("sgd", r#", "learning_rate": 0.5"#), ("ftrl", "")] {
+    for (model, rate) in [
+        ("sgd", r#", "learning_rate": 0.5"#),
+        ("ftrl", ""),
+        ("fm", ""),
+    ] {
         let s = spec(&format!(
             r#"{{"name": "m", "model": {{"type": "{model}", "loss": "logistic"{rate}}},
                 "targets": ["y"], "features": ["x"], "half_life": "inf",

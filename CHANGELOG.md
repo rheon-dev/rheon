@@ -2250,7 +2250,11 @@ functions or window operators, outside the `Moves:` grammar.
   to the span of the nonzero values alone, so many zeros do not make a rare
   value an outlier. And a nonzero value clipped to exactly 0 no longer counts
   as a zero, which hid the feature's first true zero. A saved state loads as
-  before; a value past the span that it has already learned stays in it.
+  before and learns by the new rule from there on; a value past the span that
+  it has already learned stays in it. Of models saved by 2.2.0 and
+  run on under both rules, the class differed on 0.006% of rows where no value
+  was an outlier; with one gross value in 1,000 the accuracy went from 0.595
+  to 0.620.
   Moves: `hoeffding_tree_classifier.class`, `hoeffding_tree_classifier.p_*`,
   `online_*_classifier.class`, `online_*_classifier.p_*`, the last two with
   that tree as `base`.

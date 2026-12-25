@@ -843,3 +843,12 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 909 (STA-02). **Saved states a load refuses: `kalman`'s smoother, `isotonic`'s window, `sarima`'s buffer, `pca`'s directions, `dist_fit`'s moments, `glm`'s block, the metrics' mean square** -- each fixed, 2.2.0's files included; `ewm_moments` is 968, `corrchange` 977 and a window's budget 998
 - [x] 1033. **A row held under an `embargo` can be scored over a step below 0** -- it was a row of weight 0 that begins a session, not a held row
 - [x] 1043. **A row of weight 0 that begins a session wipes a grid's selection scores** -- nor were the held rows set aside, which a `bandit` draws past; `swap_fresh` now names every field of an instance, so a new one does not compile until placed
+- [x] 1031. **`dcc`'s fit can stop at the corner a = b = 0 below a better point** -- `b` counts as uninformed wherever the feedback is 0, read from the parameters
+- [x] 1032. **The regression trees' split guard can come a row late**
+- [x] 1034. **A `leaf_interval` very near 1 all but hangs validation**
+- [x] 1035. **`hoeffding_tree_classifier`: a value clipped to 0 reads as a zero, and a mixed feature's statistics hang on when its first zero came** -- the clipped form throughout, to the span of the nonzero values alone
+- [x] 1036. **`PooledClipPlan` is not `clip_to_pooled_span` to the bit where the pooled sum of squares is subnormal**
+- [x] 1037. **Labels that come past the window leave 21 bytes of state that depend on the chunks** -- 978's cure covers it
+- [x] 1038. **`hst` can withhold its whole second window at `window_rows` equal to `min_weight`**
+- [x] 1055. **A running `log_loss` below 0 is saved and then refused at load** -- and the calibration's Wald, whose variance can round below 0
+- [x] 1075. **A windowed `lasso` row after a gap serves what the default floor withholds** -- `ew_cov`, `ew_class` and `marginal` withheld it and reported the size before the cut

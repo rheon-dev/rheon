@@ -308,7 +308,7 @@ class TestStreamingPointScores:
         want = sk_metrics.log_loss(y[prev], pred[prev], labels=[0.0, 1.0])
         assert abs(float(ll[idx[-1]]) - want) < 1e-12
 
-    @pytest.mark.parametrize("model", ["sgd", "ftrl"])
+    @pytest.mark.parametrize("model", ["sgd", "ftrl", "fm"])
     def test_log_loss_scores_a_label_outside_0_and_1_as_it_is_learned(self, model):
         """A label of 2 is learned as 1 and one of -1 as 0, so the bank's log
         loss is scikit-learn's on the clipped labels, and ``rp.eval.metrics``'s

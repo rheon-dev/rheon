@@ -325,19 +325,28 @@ fn a_fit_reads_its_checks_at_kish_count() {
     assert!(got.feedback);
 }
 
-/// Independent noise can have no feedback: the fit reaches `a = g = 0` and
-/// says so. On other streams of noise a residue of 1e-18 stays in a
-/// coordinate the projection holds at 0 (PLAN 1031); on these it does not,
-/// and the arithmetic is the same on every platform.
+/// Independent noise can have no feedback: the fit then ends at `a = g = 0`
+/// exactly, as a coordinate the projection holds at 0 is 0, and says so. On
+/// other streams of the same noise it finds some, and says that.
 #[test]
 fn a_fit_with_no_shock_feedback_says_so() {
     let mut work = Work::default();
-    for seed in [15u64, 19, 25, 31, 64, 238] {
+    let (mut none, mut some) = (0, 0);
+    for seed in 0..200u64 {
         let d = Data::noise(2, 300, seed);
         let got = fit(&d.rows(3), 3, 1.0, &mut work).unwrap();
-        assert_eq!((got.theta[0], got.theta[2]), (0.0, 0.0), "seed {seed}");
-        assert!(!got.feedback, "seed {seed}");
+        let (a, g) = (got.theta[0], got.theta[2]);
+        for v in [a, g] {
+            assert!(v == 0.0 || v > 1e-9, "seed {seed}: a residue, {v:e}");
+        }
+        assert_eq!(got.feedback, a > 0.0 || g > 0.0, "seed {seed}");
+        if got.feedback {
+            some += 1;
+        } else {
+            none += 1;
+        }
     }
+    assert!(none > 10 && some > 10, "{none} {some}");
 }
 
 /// The fit starts at its best grid point and ascends, so it is never less
@@ -428,15 +437,23 @@ fn fit_of(d: &Data, p: usize, work: &mut Work) -> (Fit, f64) {
 }
 
 /// The steps run until one moves no parameter or the likelihood: the point
-/// reached is the optimum, the projected step's gain within its bound.
+/// reached is the optimum, the projected step's gain within its bound. So too
+/// on short streams, whose first step often lands in the corner `a = b = 0`.
 #[test]
 fn a_fit_runs_to_its_optimum() {
     let mut work = Work::default();
-    // Short streams whose first step lands in the corner `a = b = 0` wait on
-    // PLAN 1031, and with them whatever only they would catch.
-    let d = Data::regimes(12, 90);
-    let (got, _) = fit_of(&d, 2, &mut work);
-    assert!(got.sound(), "{}", got.gain);
+    let (mut capped, mut corner) = (0, 0);
+    for seed in 0..400u64 {
+        let (got, _) = fit_of(&Data::regimes(12, seed), 2, &mut work);
+        if got.iterations == MAX_ITER {
+            capped += 1;
+            continue;
+        }
+        assert!(got.sound(), "seed {seed}: {}", got.gain);
+        corner += usize::from(got.theta == [0.0, 0.0]);
+    }
+    println!("capped {capped} corner {corner}");
+    assert!(capped < 4 && corner > 40, "{capped} {corner}");
 }
 
 /// A fit that keeps ascending stops at its 100th step.
