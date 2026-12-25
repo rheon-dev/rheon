@@ -564,4 +564,7 @@ impl HmmSmoother {
 }
 
 #[cfg(test)]
+#[path = "smooth/ae_tests.rs"]
+mod ae_tests;
+#[cfg(test)]
 mod mutant_tests;

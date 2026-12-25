@@ -1230,4 +1230,7 @@ mod tests {
 }
 
 #[cfg(test)]
+#[path = "stabilized/ae_tests.rs"]
+mod ae_tests;
+#[cfg(test)]
 mod mutant_tests;
