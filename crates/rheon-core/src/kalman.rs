@@ -5503,6 +5503,8 @@ impl Kalman {
 }
 
 #[cfg(test)]
+mod dj_gram_tests;
+#[cfg(test)]
 mod dj_matvec_tests;
 #[cfg(test)]
 mod dj_predict_tests;
