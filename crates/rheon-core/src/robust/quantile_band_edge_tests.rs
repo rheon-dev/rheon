@@ -149,7 +149,9 @@ fn the_hermite_cubic_reproduces_a_cubic() {
 fn the_tables_are_the_share_and_the_level_with_their_slopes() {
     for tau in [0.03, 0.3, 0.5, 0.8, 0.999] {
         let b = QuantileBand::build(tau, 4, true, 1e-6);
-        assert_eq!(b.upper, tau > 0.5);
+        if tau != 0.5 {
+            assert_eq!(b.upper, tau > 0.5, "{tau}");
+        }
         let t = tau.min(1.0 - tau);
         let z = ndtri(t);
         assert_eq!(b.z, z);
@@ -297,5 +299,21 @@ fn a_band_of_no_width_grows_at_twice_the_density_at_z() {
         let [share, slope] = b.share[0];
         assert_eq!(share, 0.0, "{t}");
         assert!(near(slope, 2.0 * pdf(ndtri(t)), 1e-12), "{t}: {slope}");
+    }
+}
+
+/// A level above a half is its mirror below one, computed as it: the same
+/// widths to the bit, and the level one minus the other's. The levels here
+/// mirror exactly in doubles.
+#[test]
+fn a_level_above_a_half_is_the_mirror_of_the_one_below() {
+    for low in [0.125, 0.25, 0.0625, 0.001_953_125] {
+        let a = QuantileBand::build(low, 5, true, 1e-6);
+        let b = QuantileBand::build(1.0 - low, 5, true, 1e-6);
+        for n in [a.enter, 2.0 * a.enter, 40.0 * a.enter, 1e7] {
+            let (x, y) = (a.drawn_at(n).unwrap(), b.drawn_at(n).unwrap());
+            assert_eq!(x.width, y.width, "{low} {n}");
+            assert_eq!(1.0 - x.tau, y.tau, "{low} {n}");
+        }
     }
 }
