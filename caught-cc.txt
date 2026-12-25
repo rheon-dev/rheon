@@ -52,3 +52,30 @@ crates/rheon-core/src/sarima/est.rs:767:39: delete ! in Buffer::push_break
 crates/rheon-core/src/sarima/est.rs:774:9: replace Buffer::ends_in_break -> bool with true
 crates/rheon-core/src/sarima/est.rs:774:9: replace Buffer::ends_in_break -> bool with false
 crates/rheon-core/src/sarima/est.rs:774:28: replace == with != in Buffer::ends_in_break
+crates/rheon-core/src/special/bessel.rs:52:5: replace bessel_k01e -> (f64, f64) with (0.0, 0.0)
+crates/rheon-core/src/special/bessel.rs:52:5: replace bessel_k01e -> (f64, f64) with (0.0, 1.0)
+crates/rheon-core/src/special/bessel.rs:52:5: replace bessel_k01e -> (f64, f64) with (0.0, -1.0)
+crates/rheon-core/src/special/bessel.rs:52:5: replace bessel_k01e -> (f64, f64) with (1.0, 0.0)
+crates/rheon-core/src/special/bessel.rs:52:5: replace bessel_k01e -> (f64, f64) with (1.0, 1.0)
+crates/rheon-core/src/special/bessel.rs:52:5: replace bessel_k01e -> (f64, f64) with (1.0, -1.0)
+crates/rheon-core/src/special/bessel.rs:52:5: replace bessel_k01e -> (f64, f64) with (-1.0, 0.0)
+crates/rheon-core/src/special/bessel.rs:52:5: replace bessel_k01e -> (f64, f64) with (-1.0, 1.0)
+crates/rheon-core/src/special/bessel.rs:52:5: replace bessel_k01e -> (f64, f64) with (-1.0, -1.0)
+crates/rheon-core/src/special/beta.rs:108:5: replace front -> f64 with 0.0
+crates/rheon-core/src/special/beta.rs:108:5: replace front -> f64 with 1.0
+crates/rheon-core/src/special/beta.rs:108:5: replace front -> f64 with -1.0
+crates/rheon-core/src/special/beta.rs:145:5: replace inv_beta -> f64 with 0.0
+crates/rheon-core/src/special/beta.rs:145:5: replace inv_beta -> f64 with 1.0
+crates/rheon-core/src/special/beta.rs:145:5: replace inv_beta -> f64 with -1.0
+crates/rheon-core/src/special/beta.rs:367:5: replace beta_inc_inv -> f64 with 0.0
+crates/rheon-core/src/special/beta.rs:367:5: replace beta_inc_inv -> f64 with 1.0
+crates/rheon-core/src/special/beta.rs:367:5: replace beta_inc_inv -> f64 with -1.0
+crates/rheon-core/src/special/gamma.rs:246:5: replace prefix -> f64 with 0.0
+crates/rheon-core/src/special/gamma.rs:246:5: replace prefix -> f64 with 1.0
+crates/rheon-core/src/special/gamma.rs:246:5: replace prefix -> f64 with -1.0
+crates/rheon-core/src/special/gamma.rs:630:5: replace gamma_inv -> f64 with 0.0
+crates/rheon-core/src/special/gamma.rs:630:5: replace gamma_inv -> f64 with 1.0
+crates/rheon-core/src/special/gamma.rs:630:5: replace gamma_inv -> f64 with -1.0
+crates/rheon-core/src/special/normal.rs:163:5: replace ndtri_ln -> f64 with 0.0
+crates/rheon-core/src/special/normal.rs:163:5: replace ndtri_ln -> f64 with 1.0
+crates/rheon-core/src/special/normal.rs:163:5: replace ndtri_ln -> f64 with -1.0
