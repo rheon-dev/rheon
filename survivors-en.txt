@@ -1,7 +1,0 @@
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1971:56: replace << with >> in HoeffdingTreeClassifier::first_mix
-crates/rheon-core/src/hoeffding_tree_classifier.rs:1971:45: replace | with ^ in HoeffdingTreeClassifier::first_mix
-crates/rheon-core/src/hoeffding_tree_classifier.rs:2451:41: replace * with / in HoeffdingTreeClassifier::learn_leaf
-crates/rheon-core/src/hoeffding_tree_classifier.rs:2463:41: replace * with + in HoeffdingTreeClassifier::learn_leaf
-crates/rheon-core/src/hoeffding_tree_classifier.rs:2463:41: replace * with / in HoeffdingTreeClassifier::learn_leaf
-crates/rheon-core/src/hoeffding_tree_classifier.rs:2463:50: replace + with * in HoeffdingTreeClassifier::learn_leaf
-crates/rheon-core/src/normalized_conformal.rs:263:18: replace < with <= in NormalizedConformal::min_window_for_coverage
