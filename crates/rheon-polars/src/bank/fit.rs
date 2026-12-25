@@ -558,30 +558,42 @@ impl Bank {
         )|
          -> Option<Refused> {
             let sc = &cols[*si];
+            // A clock that only runs forward is refused by neither check
+            // below, and is read once for the two.
+            let forward =
+                stream.clock_runs_forward(&cfgs[*si], sc.clock.as_deref(), idx.len(), *base);
             // A step that is not a number of clock units, refused by row as
             // a clock value that is not a number is (review 2026-10-06, PB7).
-            let steps = stream
-                .check_steps(
-                    &cfgs[*si],
-                    sc.clock.as_deref(),
-                    sc.session.as_deref(),
-                    sc.weight.as_deref(),
-                    idx,
-                    *base,
-                )
-                .err()
-                .map(|r| (r.row, *si, non_finite_step(&specs[*si], r, chunk.rows())));
-            let clock = stream
-                .check_clock(
-                    &cfgs[*si],
-                    sc.clock.as_deref(),
-                    sc.session.as_deref(),
-                    sc.weight.as_deref(),
-                    idx,
-                    *base,
-                )
-                .err()
-                .map(|r| (r.row, *si, backwards_clock(&specs[*si], r, chunk.rows())));
+            let steps = if forward {
+                None
+            } else {
+                stream
+                    .check_steps(
+                        &cfgs[*si],
+                        sc.clock.as_deref(),
+                        sc.session.as_deref(),
+                        sc.weight.as_deref(),
+                        idx,
+                        *base,
+                    )
+                    .err()
+                    .map(|r| (r.row, *si, non_finite_step(&specs[*si], r, chunk.rows())))
+            };
+            let clock = if forward {
+                None
+            } else {
+                stream
+                    .check_clock(
+                        &cfgs[*si],
+                        sc.clock.as_deref(),
+                        sc.session.as_deref(),
+                        sc.weight.as_deref(),
+                        idx,
+                        *base,
+                    )
+                    .err()
+                    .map(|r| (r.row, *si, backwards_clock(&specs[*si], r, chunk.rows())))
+            };
             // Under `label_clock`, a label time before its row, or a buffer
             // past its bound (task 341). Asked only of a spec with one: the
             // call is ten arguments a group (task 375, P32). Asked of the

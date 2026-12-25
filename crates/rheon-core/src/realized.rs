@@ -427,6 +427,8 @@ impl Window {
     #[cold]
     #[inline(never)]
     fn rebuild_weight(&mut self) {
+        #[cfg(test)]
+        WEIGHT_REBUILDS.with(|c| c.set(c.get() + 1));
         let (mut hi, mut lo) = (0.0, 0.0);
         for h in &self.rows {
             series::add(&mut hi, &mut lo, h.w);
@@ -963,6 +965,12 @@ impl OnlineModel for Realized {
     }
 }
 
+// How often this thread has summed a window's weight again from its rows.
+#[cfg(test)]
+thread_local! {
+    static WEIGHT_REBUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 #[cfg(test)]
 mod paper;
 #[cfg(test)]
@@ -971,3 +979,5 @@ mod tests;
 mod vol03_tests;
 #[cfg(test)]
 mod window_tests;
+#[cfg(test)]
+mod z2_tests;

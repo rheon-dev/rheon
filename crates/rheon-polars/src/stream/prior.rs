@@ -157,6 +157,13 @@ impl ParentCapture {
 /// Write a parent model's ready coefficients into `dst` (`m * k_total`),
 /// leaving any unready, warming, or non-finite target slice as `NaN`.
 ///
+/// Ready is what the parent would itself serve a row by, target by target:
+/// `min_settled`, the target's `min_weight` floor, and the noise gate at the
+/// parent's own `max_error_inflation` (`max_infl`; infinite is off). The gate
+/// is read with no row ([`AnyModel::handover_inflation_into`]). Without it a
+/// child was shrunk toward coefficients the parent withheld as mostly
+/// estimation error, and served from them (PLAN 888).
+///
 /// For a 3-level hierarchy (`global -> sector -> ticker`), if an intermediate
 /// `ewridge` parent is itself at cold start (`w_j == 0`) with `min_weight == 0`
 /// and holds a valid finite upstream `prior_pre` for target `j`, it forwards
@@ -169,6 +176,7 @@ pub(crate) fn write_ready_coefs(
     min_weight: &[f64],
     min_settled: f64,
     settled: f64,
+    max_infl: f64,
     upstream_pre: Option<&[f64]>,
     tn_buf: &mut Vec<f64>,
     dst: &mut [f64],
@@ -187,6 +195,10 @@ pub(crate) fn write_ready_coefs(
     // keeps, so a parent's row allocates none.
     let mut kish = KISH.take();
     let reads_kish = model.target_kish_into(&mut kish);
+    // The noise gate, read once a target has passed its floor: below it the
+    // verdict reaches nothing, and the read can cost a solve's shares.
+    let mut infl = INFL.take();
+    let mut gated: Option<bool> = None;
     for j in 0..m {
         let w_j = if own_weights {
             tn_buf.get(j).copied().unwrap_or(shared_w)
@@ -200,6 +212,19 @@ pub(crate) fn write_ready_coefs(
             w_j < floor_j
         };
         if short {
+            continue;
+        }
+        // At or above the limit, as the parent's own rows are withheld.
+        if max_infl.is_finite()
+            && *gated.get_or_insert_with(|| {
+                model.handover_inflation_into(upstream_pre, &mut infl, max_infl)
+            })
+            && infl.get(j).is_some_and(|&r| r >= max_infl)
+            // A bounded fit 2.2.0 solved under a parent's prior is served
+            // until its next solve records what the gate reads, and so is
+            // handed down until then.
+            && !(upstream_pre.is_some() && model.unjudged_slots().contains(&j))
+        {
             continue;
         }
         let target_dst = &mut dst[j * k_total..(j + 1) * k_total];
@@ -223,9 +248,12 @@ pub(crate) fn write_ready_coefs(
         }
     }
     KISH.set(kish);
+    INFL.set(infl);
 }
 
 thread_local! {
     /// [`write_ready_coefs`]' targets' Kish sizes, kept across its calls.
     static KISH: std::cell::Cell<Vec<f64>> = const { std::cell::Cell::new(Vec::new()) };
+    /// Its targets' noise-gate ratios, likewise.
+    static INFL: std::cell::Cell<Vec<f64>> = const { std::cell::Cell::new(Vec::new()) };
 }

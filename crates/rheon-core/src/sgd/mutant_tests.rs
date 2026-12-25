@@ -402,8 +402,8 @@ fn a_step_whose_weighted_gradient_is_a_double_is_taken() {
         let before = m.beta[0][1];
         m.step(&[1e100], &[Some(-1e100)], 1.0, 1e-100);
         assert!(
-            m.beta[0][1] < 0.0,
-            "target_spread {target_spread}: {:?}",
+            m.beta[0][1] < before,
+            "target_spread {target_spread}: {:?} from {before}",
             m.beta
         );
     }

@@ -72,6 +72,15 @@ fn the_owed_clock_is_kept_and_loaded() {
     assert_eq!(m.owed, vec![2.5]);
     let back = Spectral::restore(&m.state()).unwrap();
     assert_eq!(back, m);
+    // The same through the bytes a bank writes: an owed turn is in them.
+    let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
+    let saved = Spectral::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
+    assert_eq!(saved.owed, vec![2.5], "the owed turn is saved");
+    let mut saved = saved;
+    let mut kept = m.clone();
+    saved.step(&[], &[Some(3.0)], 1.0, 1.0);
+    kept.step(&[], &[Some(3.0)], 1.0, 1.0);
+    assert_eq!(saved.sums, kept.sums, "the loaded model turns by it");
     m.step(&[], &[Some(3.0)], 1.0, 1.0);
     assert_eq!(m.owed, vec![0.0], "turned at the learned row");
     let mut decayed = ls(20.0);
@@ -101,4 +110,30 @@ fn the_owed_clock_is_kept_and_loaded() {
         "a window keeps none"
     );
     let _ = lcg(&mut seed);
+}
+
+/// The window's reference moves to the open block once it is more than two
+/// windows old, and not at two: rows one clock unit apart under a window of 4
+/// keep their reference through the row 8 units past it (a mutation of the
+/// comparison to `>=` survived, 2026-12-24).
+#[test]
+fn a_windows_reference_moves_once_it_is_past_two_windows_old() {
+    let mut m = Spectral::new(SpectralCfg {
+        window: Some(4.0),
+        ..super::tests::cfg(vec![0.25], Decay::Halflife(f64::INFINITY))
+    })
+    .unwrap();
+    let mut before = 0.0;
+    let mut moved = 0;
+    for i in 0..60 {
+        m.step(&[], &[Some(f64::from(i % 3))], 1.0, 1.0);
+        let win = m.win.as_ref().expect("a window");
+        let now = win.clock;
+        if i > 0 && win.reference != before {
+            assert!(now - before > 8.0, "row {i}: moved at {}", now - before);
+            moved += 1;
+        }
+        before = win.reference;
+    }
+    assert!(moved > 3, "the reference moved {moved} times");
 }

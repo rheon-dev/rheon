@@ -336,3 +336,7 @@ impl Series {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "decay_tests_o.rs"]
+mod tests_o;

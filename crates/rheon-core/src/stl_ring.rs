@@ -349,5 +349,8 @@ impl StlOperator {
 }
 
 #[cfg(test)]
+#[path = "stl_ring_mutant_tests.rs"]
+mod mutant_tests;
+#[cfg(test)]
 #[path = "stl_ring_tests.rs"]
 mod tests;

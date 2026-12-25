@@ -2,8 +2,8 @@
 //! PLAN 811): an estimate started on a realistic stream of four series of
 //! one correlation (a one-factor panel) with a smoother; its start on the
 //! first rows, on rows that do not span the series, and on four
-//! independent series, withheld by its test, short of convergence and on a
-//! bound; given parameters of two factors at order 2 without an
+//! independent series, withheld by its test, short of convergence, on a
+//! bound and with a series fitted exactly; given parameters of two factors at order 2 without an
 //! intercept; and an estimate under a decay without an intercept. Kept
 //! apart from `cases/mod.rs` to hold that file under the repository's
 //! source-size cap.
@@ -110,38 +110,58 @@ pub(super) fn cases() -> Vec<Case> {
             Targets::Correlated(4, false, true),
             60
         ),
-        // Four independent series at order 2: the start's first fits move
-        // past the iterations it allows, and it holds `not_converged`.
+        // Four series of one correlation on three factors at order 2: the
+        // start's fits move past the iterations it allows, and it holds
+        // `not_converged`.
         case!(
             "dynamic_factor_not_converged",
             "DynamicFactor",
             DynamicFactor,
             DynamicFactor::new(DynamicFactorCfg {
-                factor_order: 2,
-                ..cfg(4)
-            })
-            .unwrap(),
-            0,
-            Targets::Separate(4),
-            40
-        ),
-        // Four series of one correlation at order 2, on 16 rows: the
-        // start's fit converges with its VAR's roots outside the unit
-        // circle, and it holds `on_bound`.
-        case!(
-            "dynamic_factor_boundary",
-            "DynamicFactor",
-            DynamicFactor,
-            DynamicFactor::new(DynamicFactorCfg {
+                factors: 3,
                 factor_order: 2,
                 ..cfg(4)
             })
             .unwrap(),
             0,
             Targets::Correlated(4, false, true),
-            16
+            40
         ),
-        // Estimated under a half-life, without an intercept, at order 2.
+        // Four independent series on two factors at order 3, on 12 rows:
+        // the start's fit converges with its VAR's roots outside the unit
+        // circle, and it holds `on_bound`.
+        case!(
+            "dynamic_factor_boundary",
+            "DynamicFactor",
+            DynamicFactor,
+            DynamicFactor::new(DynamicFactorCfg {
+                factors: 2,
+                factor_order: 3,
+                ..cfg(4)
+            })
+            .unwrap(),
+            0,
+            Targets::Separate(4),
+            12
+        ),
+        // One common factor given two: the second is spent on one series,
+        // which the start then fits exactly, and it holds
+        // `series_fitted_exactly`.
+        case!(
+            "dynamic_factor_fitted_exactly",
+            "DynamicFactor",
+            DynamicFactor,
+            DynamicFactor::new(DynamicFactorCfg {
+                factors: 2,
+                ..cfg(4)
+            })
+            .unwrap(),
+            0,
+            Targets::Correlated(4, false, true),
+            40
+        ),
+        // Estimated under a half-life, without an intercept, at order 2,
+        // its last row one of weight 0: the clock's decay is not yet taken.
         case!(
             "dynamic_factor_decayed",
             "DynamicFactor",
@@ -155,7 +175,7 @@ pub(super) fn cases() -> Vec<Case> {
             .unwrap(),
             0,
             Targets::Correlated(4, false, true),
-            400
+            401
         ),
     ]
 }

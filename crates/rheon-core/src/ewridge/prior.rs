@@ -1664,3 +1664,6 @@ impl EwRidge {
         Some(PriorRead { h, vecs })
     }
 }
+
+#[cfg(test)]
+mod sweep_af_finish_tests;

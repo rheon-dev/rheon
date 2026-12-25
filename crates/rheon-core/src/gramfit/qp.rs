@@ -99,3 +99,7 @@ pub fn qp_solve(
         hit_max_iter,
     }
 }
+
+#[cfg(test)]
+#[path = "qp_value_tests.rs"]
+mod value_tests;

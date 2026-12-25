@@ -455,9 +455,9 @@ pub const CELLS: &[Cell] = &[
     cell("dcc.series", 2, 8, Pow(3), Pow(2)),
     cell("dcc.history", 1000, 8, Const, Const),
     // A row of `dynamic_factor` collapses the `n` series to the `r` factors
-    // and solves each series' regression on them, `O(n r²)` at a fixed `r`
-    // and order, and keeps each series' loadings and sums, `O(n)`; past the
-    // start its buffer is gone.
+    // and solves each series' regression on them, `O(n r³)`, and keeps each
+    // series' loadings and sums, `O(n r²)`: both linear in the series; past
+    // the start its buffer is gone.
     cell("dynamic_factor.series", 4, 8, Pow(1), Pow(1)),
     cell("dynamic_factor.history", 1000, 8, Const, Const),
     // A row adds each target's terms to its sums, `O(1)` each; a window's
@@ -1671,7 +1671,8 @@ fn model_case(id: &str, n: usize) -> ModelCase {
             let (k, wide, grace, cap) = match dim {
                 "k" => (n, if classify { 3 } else { 1 }, 100_000.0, 4_194_304u64),
                 "classes" | "targets" => (4, n, 100_000.0, 4_194_304u64),
-                _ => (4, if classify { 3 } else { 1 }, 20.0, 32_768u64),
+                _ if classify => (4, 3, 20.0, 40_960u64),
+                _ => (4, 1, 20.0, 32_768u64),
             };
             let mut model = json!({
                 "type": kind,

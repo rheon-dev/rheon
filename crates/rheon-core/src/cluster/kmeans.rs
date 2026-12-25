@@ -719,6 +719,10 @@ pub struct KMeans {
     /// reach it in a few rows. Never state.
     #[serde(skip)]
     cap_for_test: Option<u64>,
+    /// A late row's age, held for the next step
+    /// ([`OnlineModel::hold_row_age`]).
+    #[serde(skip)]
+    row_age: crate::own_size::RowAge,
     /// `Σw²` of the rows learned, aged as `n_eff` by the square of its
     /// decay, kept while the default `min_weight` floor reads Kish's size
     /// `n_eff² / Σw²` ([`OnlineModel::min_weight_kish`]), and empty, and not
@@ -945,6 +949,7 @@ impl KMeans {
             inertia,
             warning: None,
             cap_for_test: None,
+            row_age: Default::default(),
             kish: Default::default(),
             cfg,
         })
@@ -1948,6 +1953,10 @@ impl OnlineModel for KMeans {
         }
     }
 
+    fn hold_row_age(&mut self, age: f64, clock: f64) {
+        self.row_age.hold(age, clock);
+    }
+
     /// The step, into the caller's buffer (task 270, M-4).
     fn step_row_into(
         &mut self,
@@ -1961,9 +1970,11 @@ impl OnlineModel for KMeans {
         // (`OnlineModel`): a feature or a weight past the input bound was
         // learned, the feature as a point, which no centre leaves.
         if let Some(refused) = crate::model::refused_step(self, x, y, d_clock, weight) {
+            self.row_age.take();
             *out = refused;
             return;
         }
+        let late = self.row_age.take();
         let (lam, lam_long) = self.factors.of(self.cfg.decay, d_clock);
         let n_before = self.moments.w;
         // The floor as `floor_met` reads it, from the Kish size the step
@@ -2040,7 +2051,7 @@ impl OnlineModel for KMeans {
         }
 
         if learn {
-            self.moments.absorb(x, weight);
+            self.moments.absorb_late(x, weight, late);
             if self.kish.is_on() {
                 self.kish.add_to(0, 1.0, weight);
             }
@@ -2222,6 +2233,10 @@ impl OnlineModel for KMeans {
 #[path = "kmeans_span_tests.rs"]
 mod span_tests;
 
+#[cfg(test)]
+mod mutant_tests;
+#[cfg(test)]
+mod state_tests;
 #[cfg(test)]
 mod tests {
     use super::super::summary::{LONG_HALFLIVES, dist};

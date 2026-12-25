@@ -1,0 +1,6 @@
+[[equivalent]]
+file = "crates/rheon-polars/src/atomic.rs"
+function = "still_ours"
+mutation = "replace still_ours -> io::Result<bool> with Ok(false)"
+line_has = "fn still_ours(_handle: &File, _path: &Path) -> io::Result<bool> {\n    Ok(true)"
+why = """the function is `#[cfg(not(unix))]`'s: it is not compiled where the tests and the mutation pass run (Linux, macOS), so no test there can run it"""

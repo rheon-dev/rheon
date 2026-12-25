@@ -318,3 +318,7 @@ mod tests {
         assert_eq!(strip_marks("a\u{E000}b"), ("ab".to_string(), true));
     }
 }
+
+#[cfg(test)]
+#[path = "cap_words_alloc_tests.rs"]
+mod alloc_tests;

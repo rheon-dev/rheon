@@ -1,0 +1,7 @@
+[[equivalent]]
+file = "crates/rheon-core/src/constraint.rs"
+function = "project_by_groups"
+mutation = "replace < with <="
+line_has = "let (edge, pinned) = if rest < low { (lo, low) } else { (hi, high) };"
+why = """reached only where `rest` is outside `[low, high]`, so `rest == low` \
+never gets here"""
