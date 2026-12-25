@@ -1,0 +1,11 @@
+crates/rheon-core/src/multinomial/fit.rs:14:5: replace at -> usize with 0
+crates/rheon-core/src/multinomial/fit.rs:14:5: replace at -> usize with 1
+crates/rheon-core/src/multinomial/fit.rs:14:7: replace * with + in at
+crates/rheon-core/src/multinomial/fit.rs:14:12: replace + with * in at
+crates/rheon-core/src/multinomial/fit.rs:39:48: replace * with + in scores
+crates/rheon-core/src/multinomial/fit.rs:39:48: replace * with / in scores
+crates/rheon-core/src/multinomial/fit.rs:43:17: replace += with -= in scores
+crates/rheon-core/src/multinomial/fit.rs:57:21: replace - with + in probs
+crates/rheon-core/src/multinomial/fit.rs:57:21: replace - with / in probs
+crates/rheon-core/src/multinomial/fit.rs:59:11: replace += with -= in probs
+crates/rheon-core/src/multinomial/fit.rs:59:11: replace += with *= in probs
