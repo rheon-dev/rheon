@@ -34,6 +34,8 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
+import workflow_model
+
 TIER = "essential"
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
@@ -53,6 +55,14 @@ CI = ALL["ci.yml"]
 #: The jobs of ci.yml whose OS matrix follows the cost policy: the test
 #: matrix, and the bit-for-bit comparison with the newest release.
 MATRIX_JOBS = ["test", "bits"]
+#: The jobs beside them that take their image's build from another job, by
+#: that job (``TestOneBuildIsTestedByEveryShard``).
+BUILT_ELSEWHERE = {
+    "test-macos": "extension-macos",
+    "test-windows": "extension-windows",
+    "bits-macos": "extension-macos",
+}
+BUILDERS = sorted(set(BUILT_ELSEWHERE.values()))
 
 
 class TestEveryJobIsBounded:
@@ -99,10 +109,15 @@ class TestEveryJobIsBounded:
     #: Polars or NumPy that broke rheon would have gone unseen.
     LONGER_WHILE_PUBLIC = {
         ("ci.yml", "test"): 355,
+        ("ci.yml", "test-macos"): 355,
+        ("ci.yml", "test-windows"): 355,
+        ("ci.yml", "extension-macos"): 240,
+        ("ci.yml", "extension-windows"): 240,
         ("release.yml", "build"): 240,
-        ("release.yml", "next-polars"): 240,
-        ("release.yml", "floor-polars"): 240,
-        ("release.yml", "next-numpy"): 240,
+        ("release.yml", "cli"): 240,
+        ("suites.yml", "next-polars"): 240,
+        ("suites.yml", "floor-polars"): 240,
+        ("suites.yml", "next-numpy"): 240,
         ("cpu-paths.yml", "sde"): 240,
         ("cpu-paths.yml", "oracles"): 240,
         ("polars-canary.yml", "latest-polars"): 240,
@@ -236,15 +251,26 @@ class TestTheMatrixDefaultsToCheap:
 
     @staticmethod
     def _windows_clause(job):
-        """The weekly private clause: Linux and Windows, no macOS."""
+        """The weekly private clause: Linux and Windows, no macOS (in `bits`
+        the dispatch's clause too)."""
         (clause,) = [c for c in _clauses(job) if "'schedule'" in c and "private == false" not in c]
         return clause
 
     @pytest.mark.parametrize("job", MATRIX_JOBS)
     def test_the_other_clauses(self, job):
         """Dispatch and a public schedule take the full set; a private
-        schedule takes Linux and Windows; the fallback is Linux alone."""
+        schedule takes Linux and Windows; the fallback is Linux alone. `bits`
+        has its macOS leg in `bits-macos`, so its own full set is that of a
+        push, in one clause (`test_the_matrix_each_event_gets` holds both
+        jobs together)."""
         clauses = _clauses(job)
+        if job == "bits":
+            by_hand, push, fallback = clauses
+            assert "macos" not in " ".join(clauses)
+            assert "'workflow_dispatch'" in by_hand and "'schedule'" in by_hand
+            assert _os_list(by_hand) == _os_list(push) == ["ubuntu-latest", "windows-latest"]
+            assert "&&" not in fallback and _os_list(fallback) == ["ubuntu-latest"]
+            return
         assert len(clauses) == 5, clauses
         dispatch, public_schedule, private_schedule, push, fallback = clauses
         assert dispatch.startswith("github.event_name == 'workflow_dispatch'")
@@ -277,7 +303,13 @@ class TestTheMatrixDefaultsToCheap:
         on a dispatch or a public weekly run; Windows on every public push
         and pull request and every schedule; a missing `private` field takes
         the cheap side."""
-        got = _evaluate(job, event, private)
+        prefix = {"test": "test (", "bits": "outputs against"}[job]
+        ran = workflow_model.jobs(CI, event, private)
+        got = {j.runs_on for j in ran if j.name.startswith(prefix)}
+        # And no other job of the file reaches a runner these do not.
+        assert {j.runs_on for j in ran} <= {"ubuntu-latest"} | {
+            j.runs_on for j in ran if j.name.startswith("test (")
+        }
         assert "ubuntu-latest" in got
         assert ("macos-latest" in got) is macos, got
         assert ("windows-latest" in got) is windows, got
@@ -365,11 +397,14 @@ class TestWindowsIsTwoImagesAndEveryJobNamesItsMachine:
             assert "if" not in steps[1], (name, job)
         assert sorted(found) == [
             "ci.yml:bits",
+            "ci.yml:extension-windows",
             "ci.yml:test",
+            "ci.yml:test-windows",
             "cli-memory.yml:measure",
             "cpu-paths.yml:oracles",
             "cpu-paths.yml:sde",
             "release.yml:build",
+            "release.yml:cli",
             "release.yml:read-state",
             "release.yml:verify",
         ], found
@@ -436,7 +471,7 @@ class TestStepOrderingThatHasAlreadyBrokenCI:
         job never passed, so ~70 minutes of compilation was discarded on every
         run and the next one started cold -- a cycle that could not break
         itself."""
-        for job in ("lint", *MATRIX_JOBS):
+        for job in ("lint", *MATRIX_JOBS, *BUILDERS):
             for step in CI["jobs"][job]["steps"]:
                 if "rust-cache" in str(step.get("uses", "")):
                     assert step.get("with", {}).get("cache-on-failure") is True, job
@@ -515,8 +550,9 @@ class TestPythonVersions:
         assert all(e.get("os") == "ubuntu-latest" for e in matrix.get("include", []))
         assert sorted(matrix["python"] + extra, key=lambda v: int(v.split(".")[1])) == declared
 
-    def test_each_leg_runs_the_python_it_is_named_for(self):
-        job = CI["jobs"]["test"]
+    @pytest.mark.parametrize("key", ["test", "test-macos", "test-windows"])
+    def test_each_leg_runs_the_python_it_is_named_for(self, key):
+        job = CI["jobs"][key]
         assert job.get("env", {}).get("UV_PYTHON") == "${{ matrix.python }}"
         assert "matrix.python" in job["name"]
 
@@ -524,7 +560,7 @@ class TestPythonVersions:
         """scripts/compare_release.py compares every output with the newest
         release's, bit for bit, and fails on a move the CHANGELOG does not
         declare: on Linux, macOS and Windows on a dispatch or a public weekly run, in the `bits`
-        job, on a release build of the extension, at the floor Python, and
+        and `bits-macos` jobs, on a release build of the extension, at the floor Python, and
         gating -- no `--report`, no `continue-on-error`. It ran on one leg
         of the test job, report only, before 2026-11-20."""
         steps = [
@@ -533,14 +569,24 @@ class TestPythonVersions:
             for s in spec.get("steps", [])
             if "compare_release.py" in str(s.get("run", ""))
         ]
-        assert [job for job, _ in steps] == ["bits"], steps
-        ((_, step),) = steps
+        assert [job for job, _ in steps] == ["bits", "bits-macos"], steps
+        (_, step), (_, mac) = steps
+        assert mac == step
         assert "--report" not in step["run"] and "continue-on-error" not in step
         assert "if" not in step
         job = CI["jobs"]["bits"]
-        assert _os_list(_clauses("bits")[0]) == ["ubuntu-latest", "macos-latest", "windows-latest"]
+        ran = [
+            j
+            for j in workflow_model.jobs(CI, "workflow_dispatch")
+            if j.key in ("bits", "bits-macos")
+        ]
+        assert sorted(j.runs_on for j in ran) == [
+            "macos-latest",
+            "ubuntu-latest",
+            "windows-latest",
+        ], ran
         floor, _ = self._declared()
-        assert job["env"]["UV_PYTHON"] == floor
+        assert job["env"]["UV_PYTHON"] == CI["jobs"]["bits-macos"]["env"]["UV_PYTHON"] == floor
         runs = [str(s.get("run", "")) for s in job["steps"]]
         build = [r for r in runs if "maturin develop" in r]
         assert build == [
@@ -627,6 +673,9 @@ class TestTheSuiteIsSplitIntoParts:
     lose a test: every OS and Python the matrix runs gets every shard."""
 
     JOB = CI["jobs"]["test"]
+    #: The jobs that hold the parts: Linux's shards and every OS's Rust tests
+    #: in the first, and the shards of the OS each other is named for.
+    JOBS = ("test", "test-macos", "test-windows")
 
     @classmethod
     def _shards(cls, os_label: str) -> int:
@@ -637,31 +686,20 @@ class TestTheSuiteIsSplitIntoParts:
         return eval(expr, {"os": os_label})  # noqa: S307
 
     @classmethod
-    def _expand(cls, oses: list[str]) -> list[tuple[str, str, object]]:
-        """The jobs GitHub makes of the matrix for an `os` list: the cross
-        product, less `exclude` (a partial match excludes), plus `include`
-        (here each entry overwrites `python`, so each is a job of its own)."""
-        m = cls.JOB["strategy"]["matrix"]
-        jobs = [
-            {"os": o, "python": p, "part": part}
-            for o in oses
-            for p in m["python"]
-            for part in m["part"]
-        ]
-        jobs = [
-            j for j in jobs if not any(all(j[k] == v for k, v in e.items()) for e in m["exclude"])
-        ]
-        for extra in m["include"]:
-            assert extra["python"] not in m["python"], extra
-            jobs.append(dict(extra))
-        return [(j["os"], j["python"], j["part"]) for j in jobs]
+    def _expand(cls, event: str) -> list[tuple[str, str, object]]:
+        """Every (OS, Python, part) GitHub makes of the three jobs for a
+        public repository's event."""
+        ran = [j for j in workflow_model.jobs(CI, event) if j.key in cls.JOBS]
+        assert all(j.runs_on == j.matrix["os"] for j in ran), ran
+        return [(j.matrix["os"], j.matrix["python"], j.matrix["part"]) for j in ran]
 
     @pytest.mark.parametrize("event", ["workflow_dispatch", "push", "schedule"])
     def test_every_os_and_python_gets_every_shard_and_the_rust_tests_once(self, event):
         floor, declared = TestPythonVersions._declared()
-        jobs = self._expand(_evaluate("test", event, False))
+        jobs = self._expand(event)
         assert len(jobs) == len(set(jobs)), jobs
         legs = {(o, p) for o, p, _ in jobs}
+        assert {o for o, _ in legs} == set(_evaluate("test", event, False)), legs
         for o, p in legs:
             shards = sorted(part for oo, pp, part in jobs if (oo, pp) == (o, p) and part != "rust")
             assert shards == list(range(1, self._shards(o) + 1)), (o, p, shards)
@@ -744,6 +782,14 @@ class TestTheSuiteIsSplitIntoParts:
         assert names.index("build the extension") < at < names.index("pytest"), names
         step = self.JOB["steps"][at]
         assert step["run"] == "uv run --no-sync python tests/cargo_build.py", step
+        # On macOS and Windows, in the job that builds for every shard.
+        for builder in BUILDERS:
+            (built,) = [
+                s
+                for s in CI["jobs"][builder]["steps"]
+                if s.get("name") == "build the test binaries"
+            ]
+            assert built["run"] == f"{step['run']} --out built/binaries", builder
         calls = []
         for path in sorted((REPO / "tests").glob("*.py")):
             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
@@ -775,7 +821,7 @@ class TestTheSuiteIsSplitIntoParts:
         (merge,) = [s for s in release["steps"] if "budgets.py baseline" in str(s.get("run", ""))]
         assert 'artifacts/budgets-memory-*-python-"$floor"/*.json' in merge["run"]
         floor, _ = TestPythonVersions._declared()
-        for o, p, part in self._expand(_evaluate("test", "workflow_dispatch", False)):
+        for o, p, part in self._expand("workflow_dispatch"):
             if part == "rust":
                 continue
             got = name.replace("${{ matrix.os }}", o).replace("${{ matrix.python }}", p)
@@ -1490,6 +1536,182 @@ PREP_ACTION = WORKFLOWS[0].parents[1] / "actions/linux-build-prep/action.yml"
 REPORT_ACTION = WORKFLOWS[0].parents[1] / "actions/machine-report/action.yml"
 
 
+class TestOneBuildIsTestedByEveryShard:
+    """On macOS and Windows one job builds the extension and the test
+    binaries, and the shards take them (PLAN 1119). What this must not cost
+    is certainty: a shard tests this commit's build or fails. It has no step
+    that builds, none that may be skipped or fail quietly, and it runs only
+    after its builder passed."""
+
+    BUILDS = "maturin develop"
+
+    def test_a_shard_waits_for_its_own_images_build(self):
+        for job, builder in BUILT_ELSEWHERE.items():
+            assert CI["jobs"][job]["needs"] == builder
+            # No condition: GitHub then runs it only if the builder passed,
+            # and skips it, as before, where the event has no such runner.
+            assert "if" not in CI["jobs"][job]
+            here = CI["jobs"][job]["strategy"]["matrix"]["os"]
+            assert set(here) <= set(CI["jobs"][builder]["strategy"]["matrix"]["os"]), job
+        shards = CI["jobs"]["test-windows"]["strategy"]["matrix"]["os"]
+        assert shards == CI["jobs"]["extension-windows"]["strategy"]["matrix"]["os"]
+
+    @pytest.mark.parametrize("private", [False, True, None])
+    @pytest.mark.parametrize(
+        "event", ["push", "pull_request", "schedule", "workflow_dispatch", "release"]
+    )
+    def test_each_event_builds_for_the_images_it_tests_and_no_other(self, event, private):
+        ran = workflow_model.jobs(CI, event, private)
+        built = {j.runs_on for j in ran if j.key in BUILDERS}
+        shards = {j.runs_on for j in ran if j.key.startswith("test-")}
+        rust = {j.runs_on for j in ran if j.key == "test"} - {"ubuntu-latest"}
+        assert built == shards == rust
+
+    @pytest.mark.parametrize("job", sorted(BUILT_ELSEWHERE))
+    def test_a_shard_has_no_way_to_build_or_to_go_on_without_the_build(self, job):
+        """Its steps are those of the job that builds for itself, each `if`
+        on the OS: evaluated for this job's runner, no build runs, and the
+        download and the check do."""
+        spec = CI["jobs"][job]
+        part = 1 if job.startswith("test-") else None
+        mac = "macos" in job
+        context = {
+            "runner.os": "macOS" if mac else "Windows",
+            "matrix.part": part,
+            "matrix.python": "3.12",
+            "matrix.os": "macos-latest" if mac else "windows-latest",
+            "steps.data-cache.outputs.cache-hit": "",
+            "steps.data-fetch.outcome": "success",
+            "cancelled": False,
+        }
+
+        def runs(step):
+            return bool(workflow_model.evaluate(step.get("if", "true"), context))
+
+        steps = spec["steps"]
+        assert not [
+            s
+            for s in steps
+            if runs(s)
+            and re.search(rf"{self.BUILDS}|cargo_build\.py|cargo build", str(s.get("run", "")))
+        ]
+        names = [s.get("name") for s in steps]
+        got, held = (
+            names.index("the build of this commit"),
+            names.index("hold it to this commit and install it"),
+        )
+        test = next(
+            i
+            for i, s in enumerate(steps)
+            if re.search(r"--no-sync pytest|compare_release\.py", str(s.get("run", "")))
+        )
+        assert got < held < test
+        for step in (steps[got], steps[held]):
+            assert runs(step) and "continue-on-error" not in step, step
+        assert steps[got]["with"]["name"] == "extension-${{ matrix.os }}"
+        # From this run alone: no other run, no token to reach one.
+        assert set(steps[got]["with"]) == {"name", "path"}
+        assert steps[held]["run"] == (
+            'uv run --no-sync python scripts/ci_build.py restore "${{ runner.temp }}/built"'
+        )
+
+    def test_linux_builds_for_itself_and_restores_nothing(self):
+        for job in MATRIX_JOBS:
+            context = {"runner.os": "Linux", "matrix.part": 1, "matrix.python": "3.12"}
+            runs = {
+                s.get("name"): workflow_model.evaluate(s.get("if", "true"), context)
+                for s in CI["jobs"][job]["steps"]
+                if s.get("name") in ("build the extension", "the build of this commit")
+                or "hold it to this commit" in s.get("name", "")
+            }
+            assert runs == {
+                "build the extension": True,
+                "the build of this commit": False,
+                "hold it to this commit and install it": False,
+            }, job
+
+    def test_both_kinds_of_shard_make_the_same_build(self):
+        """The command a Linux shard builds with is the builders', and so are
+        the sync before it and the variables that reach cargo."""
+        (own,) = [s for s in CI["jobs"]["test"]["steps"] if s.get("name") == "build the extension"]
+        assert "env" not in own
+        for builder in BUILDERS:
+            spec = CI["jobs"][builder]
+            runs = [str(s.get("run", "")) for s in spec["steps"]]
+            assert runs.count(own["run"]) == 1, builder
+            assert runs.index("uv sync --locked --no-install-project") < runs.index(own["run"])
+            assert set(spec["env"]) == {"UV_PYTHON"}
+            assert not any("env" in s for s in spec["steps"])
+
+    def test_a_test_binary_comes_from_the_build_or_the_test_fails(self):
+        for step in CI["jobs"]["test"]["steps"]:
+            if step.get("name") not in ("pytest", "pytest serial"):
+                continue
+            value = step["env"]["RHEON_TEST_BINARIES"]
+            where = {"runner.temp": "/t"}
+            for os_ in ("macOS", "Windows"):
+                got = workflow_model.evaluate(value, {"runner.os": os_, **where})
+                assert got == "/t/built/binaries"
+            assert workflow_model.evaluate(value, {"runner.os": "Linux", **where}) == ""
+
+    def test_the_builds_artifact_is_whole_and_holds_nothing_pypi_would_take(self):
+        """The release's upload collects every wheel and source archive of
+        its run's artifacts, so none may be in this one; and the release
+        reads each artifact for as long as it may accept the run."""
+        for builder in BUILDERS:
+            steps = CI["jobs"][builder]["steps"]
+            names = [s.get("name") for s in steps]
+            assert names.index("build the extension") < names.index("build the test binaries")
+            assert names.index("build the test binaries") < names.index(
+                "what was built, from which commit"
+            )
+            uploads = [s for s in steps if "upload-artifact" in str(s.get("uses", ""))]
+            assert {s["with"]["name"]: s["with"]["path"] for s in uploads} == {
+                "extension-${{ matrix.os }}": "built",
+                "built-by-${{ matrix.os }}": "built/manifest.json",
+            }
+            for step in uploads:
+                assert step["with"]["if-no-files-found"] == "error"
+                assert step["with"]["retention-days"] == 14
+                assert "if" not in step
+
+    @pytest.mark.parametrize(
+        ("windows", "want"), [("success", True), ("failure", False), ("cancelled", False)]
+    )
+    def test_the_reference_waits_for_every_shard_of_its_push(self, windows, want):
+        spec = CI["jobs"]["docs"]
+        assert set(spec["needs"]) == {"test", "extension-windows", "test-windows"}
+        context = {
+            "cancelled": False,
+            "github.event_name": "push",
+            "github.ref": "refs/heads/main",
+            "needs.test.result": "success",
+            "needs.extension-windows.result": "success",
+            "needs.test-windows.result": windows,
+        }
+
+        def runs(**change):
+            return bool(workflow_model.evaluate(spec["if"], {**context, **change}))
+
+        assert runs() is want
+        # A builder that failed skips its shards: no page either.
+        for result in ("failure", "cancelled"):
+            broken = {
+                "needs.extension-windows.result": result,
+                "needs.test-windows.result": "skipped",
+            }
+            assert not runs(**broken)
+        # A private repository's push has no Windows at all.
+        private = {
+            "needs.extension-windows.result": "skipped",
+            "needs.test-windows.result": "skipped",
+        }
+        assert runs(**private)
+        assert not runs(**{**private, "needs.test.result": "failure"})
+        assert not runs(**{"github.event_name": "workflow_dispatch"})
+        assert not runs(**{"github.ref": "refs/heads/other"})
+
+
 def _every_step():
     for name, workflow in sorted(ALL.items()):
         for job, spec in workflow.get("jobs", {}).items():
@@ -1521,7 +1743,10 @@ class TestTheLinuxPrepIsOneAction:
         assert sorted(callers) == [
             "budgets.yml:instructions",
             "ci.yml:bits",
+            "ci.yml:bits-macos",
             "ci.yml:test",
+            "ci.yml:test-macos",
+            "ci.yml:test-windows",
             "cli-memory.yml:measure",
             "leakcheck.yml:native",
             "mutants.yml:baseline",
@@ -1531,9 +1756,9 @@ class TestTheLinuxPrepIsOneAction:
             "polars-canary.yml:floor-polars",
             "polars-canary.yml:latest-polars",
             "polars-canary.yml:next-numpy",
-            "release.yml:floor-polars",
-            "release.yml:next-numpy",
-            "release.yml:next-polars",
+            "suites.yml:floor-polars",
+            "suites.yml:next-numpy",
+            "suites.yml:next-polars",
             "test-impact.yml:python",
             "test-impact.yml:rust",
             "vm-checks.yml:checks",

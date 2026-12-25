@@ -14,7 +14,7 @@
 #
 # The newest Polars proves the ceiling, and says nothing of the floor. Once a
 # month `floor-polars` runs the suite on the floor itself, as every release
-# does (release.yml), so a change that needs a newer Polars than the range
+# does (suites.yml), so a change that needs a newer Polars than the range
 # admits shows between releases too (review 2026-10-06, AP7 and CI2).
 name: Polars and NumPy canary
 
@@ -55,7 +55,7 @@ jobs:
     # 120 cut it off and the canary said nothing for weeks (60 had done the
     # same before). pytest now runs as ci.yml's does, in a process a core and
     # then the `serial` tests alone: 41 to 74 minutes over CI's Linux shards
-    # on 2026-12-22. The limit is release.yml's for the same suite.
+    # on 2026-12-22. The limit is suites.yml's for the same suite.
     timeout-minutes: ${{ github.event.repository.private && 60 || 240 }}
     permissions:
       contents: read
@@ -174,7 +174,7 @@ jobs:
     timeout-minutes: ${{ github.event.repository.private && 60 || 240 }}
     permissions:
       contents: read
-    # release.yml's `floor-polars`, run between releases: the suite on
+    # suites.yml's `floor-polars`, run between releases: the suite on
     # exactly the py-polars the range starts at, and its runtime package,
     # read from pyproject.toml. Only polars moves, down to the floor, and a
     # test that needs a newer polars skips there by version, naming it.
