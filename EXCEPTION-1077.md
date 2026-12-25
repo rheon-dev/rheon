@@ -16,6 +16,9 @@ A stream with long memory does not meet the case: the information was singular o
 at `d` near 0 and `phi = beta` anywhere from 0 to 0.5. `omega` was off its floor on each, and its own error, which the
 direction does reach, refused the try before and refuses it now.
 
+Against the 2.2.0 wheel, 70 `garch` streams of 2,500 rows (the four processes, with an input and without on the three that
+take one, the default start and `warm_rows=400`, five seeds each) give the same output to the bit in all 350 columns.
+
 **What it cures.** Rows whose level falls to 1e-5 half way, 2,000 of them: 24 of 24 samples fit at `phi = beta = 0` with
 `omega` on its floor. 2.2.0's reading served 13 and refused 11, and one of them differently on Linux and macOS. All 24 are
 served now.
