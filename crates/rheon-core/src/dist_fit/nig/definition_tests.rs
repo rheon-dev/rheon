@@ -160,3 +160,17 @@ fn a_row_with_a_score_past_the_doubles_is_not_read() {
     assert!(NigAtLoc::eval(2.2e302, &phi).is_none());
     assert!(NigAtLoc::eval(1.0, &phi).is_some());
 }
+
+/// The information is formed at a standard deviation of `1.4·10⁻¹⁵⁴`, where
+/// the location's entry, a mean of `1 / scale²`, is near the largest double:
+/// the sums it is formed from are no larger than it.
+#[test]
+fn the_information_is_formed_near_the_smallest_scale() {
+    let phi = [
+        0.0,
+        libm::log(1.414_213_562_373_095_1e-154),
+        0.0,
+        libm::log(2.0),
+    ];
+    assert!(NigFree::info(&phi).is_some());
+}
