@@ -1534,6 +1534,24 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **`garch` steps to the nearest point inside its limits.** A step that would
+  leave the limits (`α, β ≥ 0`, `α + β ≤ 0.9999` and the like) goes to the
+  nearest point inside them. Where the usual sweeps do not settle, that point
+  is solved for exactly, and the exact solve could return one that is not the
+  nearest: with an input of a very large size, whose limit is in other units
+  than the rest, or in a corner where limits that cannot all hold at once
+  were taken together, a point outside them. Against 700-bit arithmetic on
+  5,596 random points over the four processes, with inputs up to `1e10`, 640
+  were wrong, and now none is.
+  - Few fits reach it. Over 1,600 streams of 800 rows, at the limits and off
+    them, with inputs up to `1e9` and without, no fit without an input moved
+    by a bit; with inputs 15 had some output move, the final coefficients by
+    at most 2.3e-7 of themselves and the likelihood not at all.
+  - A state saved by 2.2.0 or earlier goes on from the fit it holds, to the
+    bit until such a step. Nothing saved changes.
+
+  Moves: `garch.*` with exogenous inputs, by rounding on the streams tried.
+
 - **A bounded or fixed-sum fit no longer depends on the fit before it where
   features are collinear.** `ewridge` under `coef_min`, `coef_max` or
   `coef_sum` starts each solve from its last fit. Between two equal columns,

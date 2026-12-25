@@ -530,11 +530,10 @@ impl HalfSpaces {
     ///   ([`lu_solve_refined`]), since the elimination alone left the right
     ///   set off its own plane where `ω`'s floor is far below the other
     ///   coordinates.
-    /// - No multiplier is below 0 by more than rounding: with the negative
-    ///   ones taken as 0, `M (y − x) = A_Sᵀ λ` still holds in every
-    ///   coordinate to the rounding of the system's `q` terms, `4 q ε` of
-    ///   `|M| |y − x|`. Read against the largest multiplier, one of another
-    ///   unit was excused whatever it moved.
+    /// - No multiplier is below 0. Rounding needs no allowance: where one is
+    ///   0 but for it, the set without that constraint gives the same point
+    ///   and is tried first. One read against the largest multiplier, which
+    ///   is of another unit, was excused whatever it moved.
     fn kkt(&self, s: &[usize], x: &[f64], m: &[f64]) -> Option<Vec<f64>> {
         let (n, r) = (self.n, self.rows());
         let q = n + s.len();
@@ -567,16 +566,7 @@ impl HalfSpaces {
         if !met {
             return None;
         }
-        let stationary = (0..n).all(|i| {
-            let lost: f64 = s
-                .iter()
-                .zip(l)
-                .map(|(&row, l)| self.a[row * n + i].abs() * (-l).max(0.0))
-                .sum();
-            let size: f64 = (0..n).map(|j| (m[i * n + j] * d[j]).abs()).sum();
-            lost <= 4.0 * q as f64 * f64::EPSILON * size
-        });
-        stationary.then_some(y)
+        l.iter().all(|l| *l >= 0.0).then_some(y)
     }
 }
 
