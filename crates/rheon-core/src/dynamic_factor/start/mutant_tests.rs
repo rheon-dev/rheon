@@ -687,6 +687,17 @@ impl Joint {
         oracle::gaussian_log_density(&cov, &self.v[..k])
     }
 
+    /// Each row's log density given the rows before it, at its weight.
+    fn weighted_log_likelihood(&self, omega: &[f64]) -> f64 {
+        let (mut sum, mut before) = (0.0, 0.0);
+        for (u, &w) in omega.iter().enumerate() {
+            let through = self.log_density_before(u + 1);
+            sum += w * (through - before);
+            before = through;
+        }
+        sum
+    }
+
     /// The mean and covariance of row `u`'s state given every value.
     fn smoothed(&self, u: usize) -> (Vec<f64>, Vec<f64>) {
         let (m, k, n) = (self.m, self.seen.len(), self.b * self.m);
@@ -753,9 +764,7 @@ fn check_estep(p: usize, intercept: bool) {
     let data = flat(&rows);
     let (ll, stats, a, cov) = estep(&s, &prm, &data, &omega).unwrap();
     let j = joint(&s, &prm, &rows);
-    let want_ll: f64 = (0..rows.len())
-        .map(|u| omega[u] * (j.log_density_before(u + 1) - j.log_density_before(u)))
-        .sum();
+    let want_ll = j.weighted_log_likelihood(&omega);
     close(ll, want_ll, 1e-9, "log likelihood");
     let mut want = Stats::new(&s);
     for u in 0..rows.len() {
@@ -826,7 +835,7 @@ fn the_smoother_gain_is_the_regression_on_the_next_state() {
             let want: f64 = (0..m).map(|k| t[i * m + k] * a[k]).sum();
             close(w.a_pred[i], want, 1e-12, "a⁻");
         }
-        // With P = -Q the prediction is not definite.
+        // With P = -1e9 I the prediction is not definite.
         let bad: Vec<f64> = (0..m * m)
             .map(|x| if x % (m + 1) == 0 { -1e9 } else { 0.0 })
             .collect();
@@ -934,9 +943,7 @@ fn check_level(n: usize, r: usize, p: usize, seed: u64, noise: f64, start: usize
     };
     let omega = omega_of(&rows);
     let j = joint(&s, &acc.params, &rows);
-    let ll: f64 = (0..rows.len())
-        .map(|u| omega[u] * (j.log_density_before(u + 1) - j.log_density_before(u)))
-        .sum();
+    let ll = j.weighted_log_likelihood(&omega);
     let (means, sds) = moments(&s, &flat(&rows), &omega).unwrap();
     let ll0 = null_loglik(&s, &flat(&rows), &omega, &means, &sds);
     let kish = omega.iter().sum::<f64>() / omega.iter().map(|w| w * w).sum::<f64>();
@@ -1022,8 +1029,62 @@ fn series_apart_from_the_factors_carry_no_loading() {
     }
 }
 
+/// Equally loaded series, some with the sign turned, have their leading
+/// component among the sign vectors, which a basis can be orthogonal to: the
+/// start finds it for every pattern of 2 to 7 series. Series `i` is
+/// `s_i (h1 + h_{2+i}/4)` on Hadamard columns with no row linked to the one
+/// before, so the factor is white and `Λ Λᵀ` is `s_i s_j (1 + 1/(16n))`.
+#[test]
+fn the_start_finds_the_component_of_every_sign_pattern() {
+    let h = |c: usize, t: usize| {
+        if (c & t).count_ones().is_multiple_of(2) {
+            1.0
+        } else {
+            -1.0
+        }
+    };
+    for n in 2usize..=7 {
+        let s = Shape::new(n, 1, 1, true);
+        // s_0 = 1: a pattern and its negative have the same component.
+        for pattern in 0..1u32 << (n - 1) {
+            let sign = |i: usize| {
+                if i > 0 && pattern >> (i - 1) & 1 == 1 {
+                    -1.0
+                } else {
+                    1.0
+                }
+            };
+            let rows: Vec<(f64, f64, bool, Vec<f64>)> = (0..16)
+                .map(|t| {
+                    let y = (0..n)
+                        .map(|i| sign(i) * (h(1, t) + 0.25 * h(2 + i, t)))
+                        .collect();
+                    (1.0, 1.0, true, y)
+                })
+                .collect();
+            let omega = omega_of(&rows);
+            let data = flat(&rows);
+            let (means, sds) = moments(&s, &data, &omega).unwrap();
+            let got = pca_start(&s, &data, &omega, &means, &sds).unwrap();
+            let size = 1.0 + 0.0625 / n as f64;
+            for i in 0..n {
+                for j in 0..n {
+                    let have = got.lam[i] * got.lam[j];
+                    let want = sign(i) * sign(j) * size;
+                    close(
+                        have,
+                        want,
+                        1e-6,
+                        &format!("n {n}, pattern {pattern}: {i} {j}"),
+                    );
+                }
+            }
+        }
+    }
+}
+
 /// The subspace iteration stops once a round moves the subspace no more: with
-/// factors that stand out it takes a few dozen rounds, far short of its cap.
+/// factors that stand out it takes about ten rounds, far short of its cap.
 #[test]
 fn the_subspace_iteration_stops_once_it_has_converged() {
     let rounds = || SUBSPACE_ROUNDS.with(std::cell::Cell::get);
