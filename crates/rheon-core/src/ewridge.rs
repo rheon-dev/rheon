@@ -6117,3 +6117,11 @@ mod iteration_limit_tests;
 #[cfg(test)]
 #[path = "ewridge/step_prior_tests.rs"]
 mod step_prior_tests;
+
+#[cfg(test)]
+#[path = "ewridge/constrained_shares_tests.rs"]
+mod constrained_shares_tests;
+
+#[cfg(test)]
+#[path = "ewridge/fresh_bytes_tests.rs"]
+mod fresh_bytes_tests;

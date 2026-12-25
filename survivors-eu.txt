@@ -1,27 +1,2 @@
-crates/rheon-core/src/ensemble.rs:1257:30: replace > with < in reserved_by
-crates/rheon-core/src/ensemble.rs:1257:30: replace > with == in reserved_by
-crates/rheon-core/src/ensemble.rs:1257:30: replace > with >= in reserved_by
-crates/rheon-core/src/ensemble.rs:1257:34: replace && with || in reserved_by
-crates/rheon-core/src/ensemble.rs:1257:47: replace || with && in reserved_by
-crates/rheon-core/src/ensemble.rs:1270:5: replace held_at_shares -> u64 with 0
-crates/rheon-core/src/ensemble.rs:1270:5: replace held_at_shares -> u64 with 1
-crates/rheon-core/src/ensemble.rs:1282:5: replace at_share -> u64 with 0
-crates/rheon-core/src/ensemble.rs:1282:5: replace at_share -> u64 with 1
-crates/rheon-core/src/ensemble.rs:1292:54: replace + with * in members_of
-crates/rheon-core/src/ensemble.rs:364:9: replace EnsembleMember::member_set_stream with ()
-crates/rheon-core/src/ewridge.rs:4103:60: replace / with * in EwRidge::absorb_late_row
-crates/rheon-core/src/ewridge.rs:4104:51: replace / with * in EwRidge::absorb_late_row
 crates/rheon-core/src/ewridge.rs:5005:9: replace <impl OnlineModel for EwRidge>::unsolved_fit_bytes -> u64 with 0
 crates/rheon-core/src/ewridge.rs:5005:9: replace <impl OnlineModel for EwRidge>::unsolved_fit_bytes -> u64 with 1
-crates/rheon-core/src/ewridge.rs:5201:9: replace <impl OnlineModel for EwRidge>::row_gram_leverage_into -> bool with false
-crates/rheon-core/src/ewridge.rs:5201:9: replace <impl OnlineModel for EwRidge>::row_gram_leverage_into -> bool with true
-crates/rheon-core/src/ewridge.rs:5239:48: replace && with || in <impl OnlineModel for EwRidge>::row_gram_leverage_into
-crates/rheon-core/src/ewridge/readiness.rs:424:32: replace * with + in Pending::shares
-crates/rheon-core/src/ewridge/readiness.rs:424:32: replace * with / in Pending::shares
-crates/rheon-core/src/ewridge/readiness.rs:424:54: replace * with + in Pending::shares
-crates/rheon-core/src/ewridge/readiness.rs:424:54: replace * with / in Pending::shares
-crates/rheon-core/src/ewridge/readiness.rs:426:39: replace * with + in Pending::shares
-crates/rheon-core/src/ewridge/readiness.rs:426:39: replace * with / in Pending::shares
-crates/rheon-core/src/ewridge/readiness.rs:429:37: replace + with * in Pending::shares
-crates/rheon-core/src/ewridge/readiness.rs:429:37: replace + with - in Pending::shares
-crates/rheon-core/src/ewridge/readiness.rs:429:45: replace - with + in Pending::shares
