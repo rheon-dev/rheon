@@ -1044,3 +1044,156 @@ line_has = """        let var = inv_diag(&info, true) * self.kappa;
 columns = [22]
 kind = "tie"
 why = """`η²` equals `WALD_95` times its variance only to the bit of two continuous statistics."""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (0.0, 0.0, 0.0, 0.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (0.0, 0.0, 0.0, -1.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (0.0, 0.0, 0.0, 1.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (0.0, 1.0, 0.0, 0.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (1.0, 0.0, 0.0, 0.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (1.0, 0.0, 0.0, 1.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (1.0, 1.0, 0.0, 0.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (1.0, 1.0, 0.0, 1.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (1.0, 1.0, 0.0, -1.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (1.0, -1.0, 0.0, -1.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (-1.0, 0.0, 0.0, 1.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (-1.0, 1.0, 0.0, 0.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (-1.0, 1.0, 0.0, 1.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (-1.0, 1.0, 0.0, -1.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (-1.0, -1.0, 0.0, 0.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (-1.0, -1.0, 0.0, 1.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (-1.0, -1.0, 0.0, -1.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
