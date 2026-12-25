@@ -4767,7 +4767,7 @@ impl crate::OnlineModel for EwCovModel {
         // The window cut at this row's stamp (PLAN 688), unless the stream
         // has brought it there.
         // `step_into` read the sizes before the cut: where it moved, the
-        // report, and the floor that reads it, take those of the rows left.
+        // report takes those of the rows left. The floor reads its own.
         if !std::mem::take(&mut self.settle_held) && self.settle_for_step(d_clock) {
             self.target_kish_into(&mut out.target_kish);
         }

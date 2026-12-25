@@ -2284,11 +2284,11 @@ functions or window operators, outside the `Moves:` grammar.
   move in their last digits. Moves: `half_space_trees.score`,
   `half_space_trees.weight_sum`.
 
-- **A bank loads every state it saves with these three diagnostics on** (PLAN
+- **A bank loads every state it saves with these two diagnostics on** (PLAN
   1055). Each could save a number its own load took for damage, and the state
   was then refused.
   - *`log_loss`, a label outside `[0, 1]`.* `sgd` and `ftrl` without
-    `strict_binary` learn a label of 2 as 1, but the running log loss scored
+    `strict_binary`, and `fm`, learn a label of 2 as 1, but the running log loss scored
     it as 2: its mean had no least value, and fell below 0 at a prediction
     above 0.62. The label is now scored as it is learned. A state already
     saved with a mean below 0 loads and goes on, the mean moving toward the
@@ -2298,20 +2298,17 @@ functions or window operators, outside the `Moves:` grammar.
     timestamp whose residuals cancel, such as 0.1, 0.1, 0.1 and -0.3, have a
     long-run variance of 0, which rounding left at -3e-17. Such a state loads,
     one already saved too, and the Wald is null there as before.
-  - *`emit_metrics`, a run of predictions past about 1e153.* Their squared
-    errors, each a finite number, summed past the largest. The row that would
-    take the mean there is no longer scored.
 
-  Moves: `sgd.log_loss_*`, `ftrl.log_loss_*`, on labels outside `[0, 1]`
-  alone.
+  Moves: `sgd.log_loss_*`, `ftrl.log_loss_*`, `fm.log_loss_*`, on labels
+  outside `[0, 1]` alone.
 
 - **`rheon-core`: a windowed step's default floor counts the rows inside the
   window at its row** (PLAN 1075). A step handed no stamp, as a caller of the
   crate may leave it, read each target's Kish size and only then brought the
-  window to the row, so `lasso` and `ew_cov` could serve a row that `predict`
-  withheld: 30 rows a unit apart under a window of 10 and one 9.5 later was
-  served on one row. `ew_class` and `marginal` reported the size of the rows
-  before the cut. The bank hands every row its stamp, which brings the window
+  window to the row, so `lasso` could serve a row that `predict` withheld: under
+  a window of 10 and a default floor of 5 rows, 30 rows a unit apart and one
+  9.5 later was served on one row. `ew_cov`, `ew_class`
+  and `marginal` withheld it, and reported the size of the rows before the cut. The bank hands every row its stamp, which brings the window
   there first, so no output of Python or the CLI moves.
 
 - **`tobit` reads a row far from its fit to full precision** (PLAN 884). A

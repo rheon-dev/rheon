@@ -22,13 +22,44 @@ fn ss_steps() -> Vec<f64> {
     d
 }
 
-/// `(Σw)² / Σw²` and `Σw` of the rows of age under the window at row `i`,
-/// from integer weights and clocks that are whole quarters: exact but for the
-/// one division.
-fn ss_oracle(at: &[f64], w: &[u64], i: usize) -> (f64, f64) {
-    let inside = (0..i).filter(|&j| at[i] - at[j] < SS_WINDOW);
-    let (s, q) = inside.fold((0, 0), |(s, q), j| (s + w[j], q + w[j] * w[j]));
-    (if q == 0 { 0.0 } else { (s * s) as f64 / q as f64 }, s as f64)
+/// A stream's weights, which end of the window is closed, and the half-life.
+struct SsForm {
+    weight_of: fn(usize) -> u64,
+    closed: WindowClosed,
+    half_life: f64,
+}
+
+/// Weights of 1 to 3 without a decay; a window closed at both ends, which a
+/// row exactly its length old is inside of; every fourth row of weight 0; and
+/// a decay, with all of these.
+fn ss_forms() -> [SsForm; 4] {
+    let (plain, zeros): (fn(usize) -> u64, fn(usize) -> u64) = (
+        |i| 1 + (i % 3) as u64,
+        |i| if i % 4 == 2 { 0 } else { 1 + (i % 3) as u64 },
+    );
+    let (right, both, flat) = (WindowClosed::Right, WindowClosed::Both, f64::INFINITY);
+    [
+        SsForm { weight_of: plain, closed: right, half_life: flat },
+        SsForm { weight_of: plain, closed: both, half_life: flat },
+        SsForm { weight_of: zeros, closed: right, half_life: flat },
+        SsForm { weight_of: zeros, closed: both, half_life: 7.0 },
+    ]
+}
+
+/// `(Σw)² / Σw²` and `Σw` of the rows inside the window at row `i`, each
+/// weight decayed to the last row before `i` of weight above 0. Without a
+/// decay the sums are of whole numbers and exact.
+fn ss_oracle(at: &[f64], w: &[u64], i: usize, form: &SsForm) -> (f64, f64) {
+    let inside = |j: &usize| match form.closed {
+        WindowClosed::Right => at[i] - at[*j] < SS_WINDOW,
+        WindowClosed::Both => at[i] - at[*j] <= SS_WINDOW,
+    };
+    let last = (0..i).rev().find(|&j| w[j] > 0).map_or(0.0, |j| at[j]);
+    let (s, q) = (0..i).filter(inside).fold((0.0, 0.0), |(s, q), j| {
+        let u = w[j] as f64 * 0.5_f64.powf((last - at[j]) / form.half_life);
+        (s + u, q + u * u)
+    });
+    (if q == 0.0 { 0.0 } else { s * s / q }, s)
 }
 
 /// Step a model through [`ss_steps`], handing it no stamp, so that the step
@@ -36,20 +67,36 @@ fn ss_oracle(at: &[f64], w: &[u64], i: usize) -> (f64, f64) {
 /// row's stamp, which brings it there before the step reads anything.
 /// Where `own` says every row counts whole toward every target, the sizes are
 /// held to the oracle too, and the null predictions to the floor: on Kish's
-/// size where the model reads that, else on the weight.
+/// size where the model reads that, else on the weight. `build` takes the
+/// decay; every [`ss_forms`] is run.
 fn ss_check<M: OnlineModel>(
-    build: impl Fn() -> M,
+    build: impl Fn(Decay) -> M,
     targets: usize,
     y_of: fn(&[f64], usize) -> f64,
     own: bool,
 ) {
-    let (mut m, mut twin) = (build(), build());
+    for form in ss_forms() {
+        ss_check_form(&build, targets, y_of, own, &form);
+    }
+}
+
+fn ss_check_form<M: OnlineModel>(
+    build: &impl Fn(Decay) -> M,
+    targets: usize,
+    y_of: fn(&[f64], usize) -> f64,
+    own: bool,
+    form: &SsForm,
+) {
+    let decay = Decay::Halflife(form.half_life);
+    let (mut m, mut twin) = (build(decay), build(decay));
     m.set_min_weight_kish(true); // the floor taken as the default one
     twin.set_min_weight_kish(true);
+    m.set_window_closed(form.closed);
+    twin.set_window_closed(form.closed);
     let kind = m.state().model.kind();
     let steps = ss_steps();
     let at: Vec<f64> = steps.iter().scan(0.0, |t, d| { *t += d; Some(*t) }).collect();
-    let weights: Vec<u64> = (0..steps.len()).map(|i| 1 + (i % 3) as u64).collect();
+    let weights: Vec<u64> = (0..steps.len()).map(form.weight_of).collect();
     let mut s = 1075u64;
     let (mut step, mut told) = (Step::default(), Step::default());
     let (mut served, mut short) = (0, 0);
@@ -73,7 +120,7 @@ fn ss_check<M: OnlineModel>(
         if !own {
             continue;
         }
-        let (kish, weight) = ss_oracle(&at, &weights, i);
+        let (kish, weight) = ss_oracle(&at, &weights, i, form);
         assert_eq!(step.target_kish.is_empty(), !m.min_weight_kish(), "{kind}: the floor's size");
         for got in &step.target_kish {
             assert!((got - kish).abs() <= 1e-12 * kish, "{kind}: row {i}: {got}, the rows' {kish}");
@@ -96,107 +143,107 @@ fn ss_check<M: OnlineModel>(
 
 #[test]
 fn lasso_answers_at_the_window_of_its_row() {
-    let cfg = LassoCfg {
-        decay: kw_flat(),
+    let cfg = |decay| LassoCfg {
+        decay,
         window: Some(SS_WINDOW),
         min_weight: SS_FLOOR,
         ..lasso_cfg()
     };
-    ss_check(|| Lasso::new(cfg.clone()).unwrap(), 1, kish_line, true);
+    ss_check(|decay| Lasso::new(cfg(decay)).unwrap(), 1, kish_line, true);
 }
 
 #[test]
 fn ewridge_answers_at_the_window_of_its_row() {
     for target_gaps in [TargetGaps::OwnRows, TargetGaps::Pairwise] {
-        let cfg = EwRidgeCfg {
-            decay: kw_flat(),
+        let cfg = |decay| EwRidgeCfg {
+            decay,
             window: Some(SS_WINDOW),
             min_weight: SS_FLOOR,
             target_gaps,
             ..ewridge_cfg()
         };
-        ss_check(|| EwRidge::new(cfg.clone()).unwrap(), 2, kish_line, true);
+        ss_check(|decay| EwRidge::new(cfg(decay)).unwrap(), 2, kish_line, true);
     }
 }
 
 #[test]
 fn ar_answers_at_the_window_of_its_row() {
-    let cfg = ArCfg { window: Some(SS_WINDOW), ..ar_cfg() };
-    ss_check(|| Ar::new(cfg.clone()).unwrap(), 2, kish_line, false);
+    let cfg = |decay| ArCfg { decay, window: Some(SS_WINDOW), ..ar_cfg() };
+    ss_check(|decay| Ar::new(cfg(decay)).unwrap(), 2, kish_line, false);
 }
 
 #[test]
 fn vector_ar_answers_at_the_window_of_its_row() {
-    let cfg = VectorArCfg { window: Some(SS_WINDOW), ..vector_ar_cfg() };
-    ss_check(|| VectorAr::new(cfg.clone()).unwrap(), 2, kish_line, false);
+    let cfg = |decay| VectorArCfg { decay, window: Some(SS_WINDOW), ..vector_ar_cfg() };
+    ss_check(|decay| VectorAr::new(cfg(decay)).unwrap(), 2, kish_line, false);
 }
 
 #[test]
 fn spectral_answers_at_the_window_of_its_row() {
-    let cfg = SpectralCfg { window: Some(SS_WINDOW), ..spectral_cfg() };
-    let targets = cfg.n_targets;
-    ss_check(|| Spectral::new(cfg.clone()).unwrap(), targets, kish_line, false);
+    let cfg = |decay| SpectralCfg { decay, window: Some(SS_WINDOW), ..spectral_cfg() };
+    let targets = spectral_cfg().n_targets;
+    ss_check(|decay| Spectral::new(cfg(decay)).unwrap(), targets, kish_line, false);
 }
 
 /// `expectile` writes both sizes itself, from the rows it holds.
 #[test]
 fn expectile_answers_at_the_window_of_its_row() {
-    let cfg = ExpectileCfg {
-        decay: kw_flat(),
+    let cfg = |decay| ExpectileCfg {
+        decay,
         window_clock: Some(SS_WINDOW),
         min_weight: SS_FLOOR,
         refit_rows: 0,
         ..expectile_cfg()
     };
-    ss_check(|| Expectile::new(cfg.clone()).unwrap(), 2, kish_line, true);
+    ss_check(|decay| Expectile::new(cfg(decay)).unwrap(), 2, kish_line, true);
 }
 
 /// `krls` and `isotonic` hold their rows and read them at the row's place.
 #[test]
 fn krls_and_isotonic_answer_at_the_window_of_their_row() {
-    let cfg = KrlsCfg { window_clock: Some(SS_WINDOW), ..krls_window_clock_cfg() };
-    ss_check(|| Krls::new(cfg.clone()).unwrap(), 2, kish_line, false);
-    let cfg = IsotonicCfg {
-        decay: kw_flat(),
+    let cfg = |decay| KrlsCfg { decay, window_clock: Some(SS_WINDOW), ..krls_window_clock_cfg() };
+    ss_check(|decay| Krls::new(cfg(decay)).unwrap(), 2, kish_line, false);
+    let cfg = |decay| IsotonicCfg {
+        decay,
         window_clock: Some(SS_WINDOW),
         min_weight: SS_FLOOR,
         ..isotonic_cfg()
     };
-    ss_check(|| Isotonic::new(cfg.clone()).unwrap(), 2, kish_line, true);
+    ss_check(|decay| Isotonic::new(cfg(decay)).unwrap(), 2, kish_line, true);
 }
 
 #[test]
 fn ew_cov_answers_at_the_window_of_its_row() {
-    let cfg = EwCovCfg {
-        decay: kw_flat(),
+    let cfg = |decay| EwCovCfg {
+        decay,
         window: Some(SS_WINDOW),
         min_weight: SS_FLOOR,
         stats: vec![EwCovStat::Mean, EwCovStat::Var, EwCovStat::Corr],
         lags: Vec::new(),
         ..ew_cov_model_cfg()
     };
-    ss_check(|| EwCovModel::new(cfg.clone()).unwrap(), 0, kish_line, true);
+    ss_check(|decay| EwCovModel::new(cfg(decay)).unwrap(), 0, kish_line, true);
 }
 
 #[test]
 fn ew_class_answers_at_the_window_of_its_row() {
-    let cfg = EwClassCfg {
-        decay: kw_flat(),
+    let cfg = |decay| EwClassCfg {
+        decay,
         window: Some(SS_WINDOW),
         min_weight: SS_FLOOR,
         ..ew_class_cfg()
     };
-    ss_check(|| EwClass::new(cfg.clone()).unwrap(), 1, kish_label, true);
+    ss_check(|decay| EwClass::new(cfg(decay)).unwrap(), 1, kish_label, true);
 }
 
 #[test]
 fn marginal_answers_at_the_window_of_its_row() {
-    let cfg = MarginalCfg {
-        decay: kw_flat(),
+    let cfg = |decay| MarginalCfg {
+        decay,
         window: Some(SS_WINDOW),
         min_weight: vec![SS_FLOOR; 2],
         lags: Vec::new(),
         ..marginal_cfg()
     };
-    ss_check(|| Marginal::new(cfg.clone()).unwrap(), 2, kish_line, true);
+    ss_check(|decay| Marginal::new(cfg(decay)).unwrap(), 2, kish_line, true);
 }

@@ -3,7 +3,7 @@
 //! it. The likelihood is written out here for two series, from its
 //! definition, and shares nothing with the model's.
 
-use super::tests::normal;
+use super::tests::{cfg, normal, ys};
 use super::*;
 use crate::oracle;
 
@@ -273,4 +273,57 @@ fn b_is_uninformed_exactly_where_the_feedback_is_zero() {
     assert_eq!((g, h), (vec![0.0, 1.0], vec![5.0, 0.0, 0.0, 5.0]));
     let (_, h) = fit::informed(&[0.0, 0.4], &[0.0, 0.0], &[0.0; 4]);
     assert_eq!(h, [1.0, 0.0, 0.0, 1.0], "nothing known at all");
+}
+
+/// A model saved after its start goes on within 1e-15 of a correlation of
+/// what releases up to 2.2.0 served. They left a coordinate the projection
+/// holds at 0 a residue, which each row's parameters carry into `Q`: the same
+/// saved state is run on under both forms, on given parameters the targets
+/// leave outside the set and on estimated ones that meet its bounds.
+#[test]
+fn a_saved_started_state_goes_on_within_a_rounding_of_the_older_projection() {
+    let (mut worst, mut moved) = (0.0_f64, 0);
+    for seed in 0..60u64 {
+        for given in [
+            None,
+            Some(vec![0.001, 0.6, 0.9]),
+            Some(vec![0.02, 0.05, 1.5]),
+            Some(vec![0.3, 0.002, 1.2]),
+        ] {
+            let estimated = given.is_none();
+            let mut m = Dcc::new(cfg(2, true, given)).unwrap();
+            let mut s = seed;
+            let mut row = |rho: f64| {
+                let (x, y) = (normal(&mut s), normal(&mut s));
+                ys(&[x, rho * x + (1.0 - rho * rho).sqrt() * y])
+            };
+            let mut t = 0;
+            while !(m.started() && t >= 100) && t < 3000 {
+                // a correlation that moves, so that an estimate starts
+                m.step(&[], &row(0.8 * (f64::from(t) / 40.0).sin()), 1.0, 1.0);
+                t += 1;
+            }
+            assert!(m.started() || estimated, "seed {seed}");
+            let (mut new, mut old) = (m.clone(), m);
+            for _ in 0..1000 {
+                // independent rows, on which `a` and `g` fall to 0
+                let z = row(0.0);
+                let want = new.step(&[], &z, 1.0, 1.0);
+                region::switches::KEEP.with(|k| k.set(true));
+                let got = old.step(&[], &z, 1.0, 1.0);
+                region::switches::KEEP.with(|k| k.set(false));
+                for (a, b) in want.pred.iter().zip(&got.pred) {
+                    assert_eq!(a.is_nan(), b.is_nan());
+                    worst = worst.max(if a.is_nan() { 0.0 } else { (a - b).abs() });
+                    moved += usize::from(a.to_bits() != b.to_bits());
+                }
+            }
+        }
+    }
+    let residue = region::switches::KEPT.with(std::cell::Cell::get);
+    assert!(residue > 0.0 && moved > 0, "no state reached it");
+    assert!(
+        worst <= 1e-15,
+        "{worst:e} over {moved} rows, residues to {residue:e}"
+    );
 }

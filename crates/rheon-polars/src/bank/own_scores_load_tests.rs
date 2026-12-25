@@ -182,8 +182,8 @@ fn a_calibration_whose_scores_cancel_within_a_stamp_loads() {
 
 /// A fit learned at `x` near 1e-55 and read at 5e98 predicts 5e153, on every
 /// row until a label of the new scale comes. Their squared errors, each a
-/// double, sum past the largest: the rows that would take the sum there are
-/// not scored, so the state holds a mean it can load.
+/// double, sum past the largest: the mean is formed without that sum, so the
+/// state holds one it can load.
 #[test]
 fn a_run_of_huge_predictions_leaves_metrics_a_load_takes() {
     let s = spec(

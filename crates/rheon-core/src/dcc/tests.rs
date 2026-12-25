@@ -92,7 +92,7 @@ fn garch_returns(z: &[Vec<f64>]) -> Vec<Vec<f64>> {
         .collect()
 }
 
-fn cfg(k: usize, asymmetric: bool, params: Option<Vec<f64>>) -> DccCfg {
+pub(super) fn cfg(k: usize, asymmetric: bool, params: Option<Vec<f64>>) -> DccCfg {
     DccCfg {
         n_targets: k,
         asymmetric,
@@ -107,7 +107,7 @@ fn cfg(k: usize, asymmetric: bool, params: Option<Vec<f64>>) -> DccCfg {
     }
 }
 
-fn ys(z: &[f64]) -> Vec<Option<f64>> {
+pub(super) fn ys(z: &[f64]) -> Vec<Option<f64>> {
     z.iter().map(|v| Some(*v)).collect()
 }
 

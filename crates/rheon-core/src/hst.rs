@@ -668,7 +668,7 @@ fn insert_mass(
 /// The first window's profile from its buffered rows: their mass as it is
 /// where the buffer holds every row, or scaled to the weight learned `w_sum`
 /// where it is a sample of them. The scaled weights sum to `w_sum` only to
-/// rounding, so each tree's root, the weight `min_weight` is held to and
+/// rounding, so there each tree's root, the weight `min_weight` is held to and
 /// `n_eff` reports, is set to it.
 fn replay_warm_buf(
     cfg: &HalfSpaceTreesCfg,
@@ -681,27 +681,25 @@ fn replay_warm_buf(
 ) {
     let stride = cfg.n_features + 1;
     let n_rows = warm_buf.len() / stride;
-    let scale = if (n_rows as u64) < n_learned {
-        let sample_w: f64 = warm_buf
+    let sample_w: f64 = if (n_rows as u64) < n_learned {
+        warm_buf
             .chunks_exact(stride)
             .map(|row| row[cfg.n_features])
-            .sum();
-        if sample_w > 0.0 && sample_w.is_finite() {
-            w_sum / sample_w
-        } else {
-            1.0
-        }
+            .sum()
     } else {
-        1.0
+        0.0
     };
+    let sampled = sample_w > 0.0 && sample_w.is_finite();
+    let scale = if sampled { w_sum / sample_w } else { 1.0 };
     for row in warm_buf.chunks_exact(stride) {
         let x = &row[..cfg.n_features];
         let w = row[cfg.n_features] * scale;
         insert_mass(cfg, feature, split, r, x, w);
     }
-    // Unsampled, the root is `w_sum` already: the same sum in the same order.
-    for tree in r.chunks_exact_mut(cfg.n_nodes()) {
-        tree[0] = w_sum;
+    if sampled {
+        for tree in r.chunks_exact_mut(cfg.n_nodes()) {
+            tree[0] = w_sum;
+        }
     }
 }
 

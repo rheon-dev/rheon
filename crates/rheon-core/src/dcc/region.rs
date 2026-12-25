@@ -202,6 +202,10 @@ pub(super) fn project_into(x: &[f64], h: &[f64], c: &[f64], cap: f64, out: &mut 
                 }
             }
             for &r in held[..m].iter().filter(|&&r| r < p) {
+                #[cfg(test)]
+                if switches::keeps(y[r]) {
+                    continue;
+                }
                 y[r] = 0.0;
             }
         }
@@ -241,6 +245,25 @@ pub(super) fn project_into(x: &[f64], h: &[f64], c: &[f64], cap: f64, out: &mut 
         for v in y.iter_mut() {
             *v *= f;
         }
+    }
+}
+
+/// The projection as releases up to 2.2.0 made it, for the test that holds
+/// how a state they saved goes on: a coordinate held at 0 keeps its residue.
+#[cfg(test)]
+pub(super) mod switches {
+    use std::cell::Cell;
+    thread_local! {
+        pub(in crate::dcc) static KEEP: Cell<bool> = const { Cell::new(false) };
+        /// The largest residue kept.
+        pub(in crate::dcc) static KEPT: Cell<f64> = const { Cell::new(0.0) };
+    }
+    pub(super) fn keeps(residue: f64) -> bool {
+        let keep = KEEP.with(Cell::get);
+        if keep {
+            KEPT.with(|k| k.set(k.get().max(residue.abs())));
+        }
+        keep
     }
 }
 

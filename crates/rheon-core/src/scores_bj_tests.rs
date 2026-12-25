@@ -433,9 +433,12 @@ fn a_score_state_of_another_shape_or_a_broken_value_is_refused() {
     for bad in [f64::NAN, f64::INFINITY, -1.0] {
         broken(&|s| s.w = bad);
         broken(&|s| s.mae = Some(bad));
-        broken(&|s| s.log_loss = Some(bad));
         broken(&|s| s.pinball[0] = bad);
         broken(&|s| s.pinball[1] = bad);
+    }
+    // A log loss below 0 is a label past 1 that an earlier release scored.
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        broken(&|s| s.log_loss = Some(bad));
     }
     // Fewer or more means than levels.
     broken(&|s| {
