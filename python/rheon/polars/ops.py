@@ -2397,6 +2397,7 @@ def ewm_profile(
     harmonics: int | None = None,
     stat: Literal["mean", "var", "std", "quantile"] = "mean",
     quantile: float | None = None,
+    center: float | Literal["first"] | None = None,
     window_size: float | Duration | None = None,
     closed: Literal["right", "left", "both", "none"] = "right",
     ties: Literal["instant", "prefix"] = "instant",
@@ -2443,6 +2444,18 @@ def ewm_profile(
     ``quantile``
         Quantile level strictly in ``(0, 1)`` (required when
         ``stat="quantile"``; refused otherwise).
+    ``center``
+        For ``stat="quantile"`` only: the anchor ``c`` of each bin's sketch,
+        ``"first"`` or a finite float (default ``0.0``). A bin's values are
+        bucketed as ``x - c``, so its quantile is within 0.78% of
+        ``|x - c|``. At the default that is a share of the values' level:
+        a series at 100 is read to about 0.8 whatever its spread, and a
+        profile finer than that comes out flat. ``"first"`` anchors each bin
+        at its own first value (again once a window has emptied it), so the
+        error is a share of the bin's spread about it; a float near the level
+        does the same with one anchor for every bin. Both take more state
+        (see ``max_state_bytes``). Where a bin's level drifts far from its
+        anchor the error grows with the distance.
     ``window_size``
         Optional hard clock-time cutoff beyond which older observations drop
         out of their phase (retaining per-row window state).
@@ -2467,7 +2480,12 @@ def ewm_profile(
     ``max_state_bytes``
         Per-group byte cap (default 262,144; at most the run's
         ``max_total_bytes``). Binned mode holds 56 bytes per bin (plus
-        80–104 bytes per windowed row); harmonic mode holds
+        80–104 bytes per windowed row). A quantile's sketch adds 512 bytes a
+        bin for each power of two that ``|x - center|`` spans, on each side:
+        about 0.5 KB a bin for a series that stays near 100 at the default
+        ``center``, and 7 to 15 KB with ``center`` among the values, which
+        for 24 bins passes the default cap after some hundreds of rows a bin.
+        Harmonic mode holds
         ``8 * (10 * harmonics + 6)`` bytes for mean or
         ``8 * (18 * harmonics + 7)`` for variance/std. Warns once via
         :class:`~rheon.RheonWarning` past half the cap and refuses rows past
@@ -2483,12 +2501,12 @@ def ewm_profile(
     .. rubric:: Raises
 
     ``TypeError``, :class:`~rheon.WrongTypeError`
-        Invalid types for arguments, ``quantile`` without ``stat="quantile"``,
-        or ``bias`` outside ``"var"`` / ``"std"``.
+        Invalid types for arguments, ``quantile`` or ``center`` without
+        ``stat="quantile"``, or ``bias`` outside ``"var"`` / ``"std"``.
     ``ValueError``
         Non-positive spans, both or neither of ``bins`` and ``harmonics``,
         ``harmonics`` outside 1..64 or combined with ``stat="quantile"``,
-        invalid ``stat`` / ``closed`` / ``quantile`` / ``min_samples`` /
+        invalid ``stat`` / ``closed`` / ``quantile`` / ``center`` / ``min_samples`` /
         ``max_state_bytes``, or runtime state exceeding ``max_state_bytes``.
 
     .. rubric:: Examples
@@ -2563,6 +2581,7 @@ def ewm_profile(
         half_life=half_life,
         stat=stat,
         quantile=quantile,
+        center=center,
         window_size=window_size,
         closed=closed,
         ties=ties,

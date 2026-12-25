@@ -393,8 +393,9 @@ _GLM_LEGACY_LEVEL = 10.0
 #: ``rls``'s level limit is this times ``sqrt(W / delta_left)``, ``W`` the
 #: weight its fit holds and ``delta_left`` the part of its prior ``delta I``
 #: that has not decayed: ``delta (1 - settled_frac)``, all of ``delta``
-#: without decay, and none at the default, which has no such limit. A level costs ``rls`` only through that prior, which pulls
-#: the slope and the intercept in raw units; the R^2 it lost over a stream's
+#: without decay, and none at the default, which has no such limit. A level
+#: costs ``rls`` only through that prior, which pulls the slope and the
+#: intercept in raw units; the R^2 it lost over a stream's
 #: last tenth was one curve in ``(|mean| / std) sqrt(delta_left / W)`` at
 #: half-lives of 200, 2,000 and infinite, over 2,000 and 20,000 rows, and at
 #: most 0.05 at 0.9 (review 6, G-8).

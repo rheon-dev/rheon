@@ -1039,30 +1039,7 @@ def operator(
             )
         params["quantile"] = float(quantile)
         if center is not _UNSET:
-            if isinstance(center, str):
-                if center != "first":
-                    raise ValueError(
-                        f'{who}: center must be a finite number or "first", but it is '
-                        f"{center!r}. Set center to 0.0, a finite number near the series "
-                        f'level, or "first".'
-                    )
-                params["center"] = "first"
-            elif isinstance(center, bool) or not isinstance(center, numbers.Real):
-                raise TypeError(
-                    f'{who}: center must be a finite number or "first", but it is of type '
-                    f"{type(center).__name__}. Set center to 0.0, a finite number near the "
-                    f'series level, or "first".'
-                )
-            else:
-                c = float(center)
-                if not math.isfinite(c):
-                    raise ValueError(
-                        f'{who}: center must be finite or "first", but it is {center!r}. '
-                        f"Set center to 0.0, a finite number near the series level, or "
-                        f'"first".'
-                    )
-                if c != 0.0:
-                    params["center"] = c
+            _center(who, center, params)
     elif name in EXACT_QUANTILES:
         if center is not _UNSET:
             raise TypeError(
@@ -1482,6 +1459,35 @@ MAX_HARMONICS = 64
 PROFILE_STATS = ("mean", "var", "std", "quantile")
 
 
+def _center(who: str, center: Any, params: dict[str, Any]) -> None:
+    """A quantile sketch's ``center``, checked and written into ``params``:
+    0 is the reader's default, and left out."""
+    if isinstance(center, str):
+        if center != "first":
+            raise ValueError(
+                f'{who}: center must be a finite number or "first", but it is '
+                f"{center!r}. Set center to 0.0, a finite number near the series "
+                f'level, or "first".'
+            )
+        params["center"] = "first"
+        return
+    if isinstance(center, bool) or not isinstance(center, numbers.Real):
+        raise TypeError(
+            f'{who}: center must be a finite number or "first", but it is of type '
+            f"{type(center).__name__}. Set center to 0.0, a finite number near the "
+            f'series level, or "first".'
+        )
+    c = float(center)
+    if not math.isfinite(c):
+        raise ValueError(
+            f'{who}: center must be finite or "first", but it is {center!r}. '
+            f"Set center to 0.0, a finite number near the series level, or "
+            f'"first".'
+        )
+    if c != 0.0:
+        params["center"] = c
+
+
 def profile(
     input: Any,
     *,
@@ -1491,6 +1497,7 @@ def profile(
     harmonics: Any = None,
     stat: Any = "mean",
     quantile: Any = None,
+    center: Any = None,
     window_size: Any = None,
     closed: Any = "right",
     ties: Any = "instant",
@@ -1579,9 +1586,15 @@ def profile(
                 f"quantile within that range, such as 0.5 for the median."
             )
         params["quantile"] = float(quantile)
+        if center is not None:
+            _center(who, center, params)
     elif quantile is not None:
         raise TypeError(
             f'{who}: quantile is given, but only stat="quantile" takes it. Leave out quantile.'
+        )
+    elif center is not None:
+        raise TypeError(
+            f'{who}: center is given, but only stat="quantile" takes it. Leave out center.'
         )
     if stat in ("var", "std"):
         if bias is None:

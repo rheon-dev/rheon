@@ -3668,10 +3668,19 @@ functions or window operators, outside the `Moves:` grammar.
   a rotation's sum of squares is a normal number is now one comparison of its
   bits, with the same answer. Counted by Callgrind on the step alone, x86-64:
   1,262 for 1,315 at 2 features, 1,991 for 2,098 at 5 and 7,658 for 8,035 at
-  20. The new default, with no prior, compares each rotated entry with its
-  column's rounding: 1,371, 2,159 and 8,107, which is 4.3%, 2.9% and 0.9% over
-  what the old default cost. A feature that never moves is tested exactly on
-  every row: 1,597, 2,434 and 8,611.
+  20.
+- **`rls` at its default costs more than it did** (PLAN 906). Without a prior
+  each rotated entry is compared with its column's rounding, and one that may
+  be rounding is tested exactly, which for a feature that never moves is every
+  row. Instructions a row, counted as above, against the old default's:
+
+  | features | 2 | 5 | 20 |
+  |---|---|---|---|
+  | `delta=1`, 2.2.0's default | 1,315 | 2,098 | 8,035 |
+  | no prior, every feature moving | 1,371 (+4.3%) | 2,159 (+2.9%) | 8,107 (+0.9%) |
+  | no prior, one feature that never moves | 1,597 (+21%) | 2,434 (+16%) | 8,611 (+7%) |
+
+  A default that learns nothing in small units is the worse fault.
 
 - **`quantile` pays for the level it serves** (PLAN 889). Every prediction
   reads the level from the residuals of the rows learned: after the first rows

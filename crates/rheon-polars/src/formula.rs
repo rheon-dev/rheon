@@ -1446,30 +1446,7 @@ impl Node {
                             );
                         }
                         "center" if quantile => {
-                            op.quantile_center = match v {
-                                Value::String(s) if s == "first" => QuantileCenter::First,
-                                Value::Number(n) => {
-                                    let c =
-                                        n.as_f64().filter(|c| c.is_finite()).ok_or_else(|| {
-                                            format!(
-                                                "{name}: center must be a finite number or \
-                                                 \"first\", but it is {}. Set center to 0.0, a \
-                                                 finite number near the series level, or \
-                                                 \"first\".",
-                                                short(v)
-                                            )
-                                        })?;
-                                    QuantileCenter::Fixed(if c == 0.0 { 0.0 } else { c })
-                                }
-                                _ => {
-                                    return Err(format!(
-                                        "{name}: center must be a finite number or \"first\", \
-                                         but it is {}. Set center to 0.0, a finite number near \
-                                         the series level, or \"first\".",
-                                        short(v)
-                                    ));
-                                }
-                            };
+                            op.quantile_center = center_of(&name, v)?;
                         }
                         "quantile" if exact_q => {
                             op.quantile =
@@ -2501,11 +2478,28 @@ fn stl_json(kind: OpKind, p: &StlParams) -> Value {
     Value::Object(m)
 }
 
-/// An `ewm_profile` node from its parameters, each checked by name.
+/// Where a quantile sketch is centered, from its word or number.
+fn center_of(name: &str, v: &Value) -> Result<QuantileCenter, String> {
+    let c = match v {
+        Value::String(s) if s == "first" => return Ok(QuantileCenter::First),
+        Value::Number(n) => n.as_f64().filter(|c| c.is_finite()),
+        _ => None,
+    };
+    let c = c.ok_or_else(|| {
+        format!(
+            "{name}: center must be a finite number or \"first\", but it is {}. Set center to \
+             0.0, a finite number near the series level, or \"first\".",
+            short(v)
+        )
+    })?;
+    Ok(QuantileCenter::Fixed(if c == 0.0 { 0.0 } else { c }))
+}
+
 /// The most harmonics a profile takes: a period cut finer than this is
 /// what `bins` is for.
 const MAX_HARMONICS: u32 = 64;
 
+/// An `ewm_profile` node from its parameters, each checked by name.
 fn profile_of(input: Node, params: &Map<String, Value>) -> Result<OpNode, String> {
     let name = "ewm_profile";
     let mut op = OpNode {
@@ -2554,6 +2548,7 @@ fn profile_of(input: Node, params: &Map<String, Value>) -> Result<OpNode, String
                         )
                     })?);
             }
+            "center" => op.quantile_center = center_of(name, v)?,
             "closed" => {
                 op.closed = Closed::parse(v.as_str().unwrap_or("")).ok_or_else(|| {
                     format!(
@@ -2648,8 +2643,8 @@ fn profile_of(input: Node, params: &Map<String, Value>) -> Result<OpNode, String
             other => {
                 return Err(format!(
                     "{name}: {other:?} is not one of its parameters, which are period, bins, \
-                     harmonics, half_life, window_size, stat, quantile, closed, ties, offset, \
-                     weight, min_samples, bias and max_state_bytes. Remove {other:?}, or correct its name."
+                     harmonics, half_life, window_size, stat, quantile, center, closed, ties, \
+                     offset, weight, min_samples, bias and max_state_bytes. Remove {other:?}, or correct its name."
                 ));
             }
         }
@@ -2733,6 +2728,12 @@ fn profile_of(input: Node, params: &Map<String, Value>) -> Result<OpNode, String
             ));
         }
         _ => {}
+    }
+    if stat != ProfileStat::Quantile && params.contains_key("center") {
+        return Err(format!(
+            "{name}: center is given, but only stat=\"quantile\" takes it. Remove center, or set \
+             stat to \"quantile\"."
+        ));
     }
     if bias.is_some() && matches!(stat, ProfileStat::Mean | ProfileStat::Quantile) {
         return Err(format!(
