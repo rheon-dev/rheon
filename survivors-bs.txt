@@ -302,7 +302,6 @@ crates/rheon-core/src/streampca.rs:1139:63: replace > with >= in <impl OnlineMod
 crates/rheon-core/src/streampca.rs:1139:79: replace - with + in <impl OnlineModel for StreamPca>::restore_owned
 crates/rheon-core/src/streampca.rs:1139:79: replace - with / in <impl OnlineModel for StreamPca>::restore_owned
 crates/rheon-core/src/streampca.rs:1139:75: replace * with + in <impl OnlineModel for StreamPca>::restore_owned
-crates/rheon-core/src/streampca.rs:1140:58: replace /= with *= in <impl OnlineModel for StreamPca>::restore_owned
 crates/rheon-core/src/tdigest_model.rs:176:9: replace TDigestModelCfg::validate -> Result<(), String> with Ok(())
 crates/rheon-core/src/tdigest_model.rs:213:34: replace - with + in TDigestModelCfg::validate
 crates/rheon-core/src/tdigest_model.rs:213:34: replace - with / in TDigestModelCfg::validate

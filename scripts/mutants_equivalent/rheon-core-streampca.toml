@@ -70,3 +70,20 @@ mutation = "replace < with <="
 line_has = "(n2 - 1.0).abs() < 1e-9"
 why = """`n2 - 1.0` for `n2` near 1 is a multiple of `2^-53`, and the double `1e-9` \
 is not one (`1e-9 * 2^53` is not an integer), so the two never meet"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/streampca.rs"
+function = "StreamPca::learn_ccipca"
+mutation = "replace > with >="
+line_has = "let r = if m > 0.0 && n2 < f64::MIN_POSITIVE {"
+why = """`m` is 0 only where every entry of `v` is: the mutant's `r` is then the \
+root of a sum of `0/0`, NaN, where `n2`'s root is 0, and both leave `n` neither \
+above 0 nor finite, so the direction is zeroed alike"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/streampca.rs"
+function = "StreamPca::learn_ccipca"
+mutation = "replace < with <="
+line_has = "let r = if m > 0.0 && n2 < f64::MIN_POSITIVE {"
+why = """the two differ at `n2 == MIN_POSITIVE`, where `m` is 1 and the sum of \
+`(x / 1)²` adds the same squares in the same order as `dot` did for `n2`"""
