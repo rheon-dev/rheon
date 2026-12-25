@@ -4195,3 +4195,15 @@ mod tests {
 #[cfg(test)]
 #[path = "huber_refit/mutant_tests.rs"]
 mod mutant_tests;
+
+#[cfg(test)]
+#[path = "huber_refit/rows_tests.rs"]
+mod rows_tests;
+
+#[cfg(test)]
+#[path = "huber_refit/mean_between_tests.rs"]
+mod mean_between_tests;
+
+#[cfg(test)]
+#[path = "huber_refit/selection_tests.rs"]
+mod selection_tests;
