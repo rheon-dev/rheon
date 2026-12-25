@@ -3298,6 +3298,8 @@ mod review_tests;
 #[cfg(test)]
 mod tests_584;
 #[cfg(test)]
+mod tests_counts;
+#[cfg(test)]
 mod tests_reach;
 
 #[cfg(test)]

@@ -1447,7 +1447,7 @@ impl Hmm {
     /// One forward-backward pass over the held rows at the parameters:
     /// each regime's expected statistic into `stats` (`K*D`), the expected
     /// transitions into `trans` (`K*K`), and the log-likelihood. `None` where
-    /// a row has no density under any regime in reach.
+    /// a row has no density under any regime the chain can be in.
     pub(super) fn sw_forward_backward(
         &self,
         held: &[HeldRow<'_>],
@@ -1463,109 +1463,80 @@ impl Hmm {
         let dl = SwitchingCfg::stat_len(m);
         let mut work = RowWork::default();
         let mut pis = Vec::with_capacity(n * k * k);
-        let mut f = vec![0.0; n * k];
+        // `p̃ₜ`, each regime's chance before its row, and `αₜ`, after it.
+        let mut reach = vec![0.0; n * k];
         let mut alpha = vec![0.0; n * k];
+        let mut terms = vec![0.0; k];
         let mut ll = 0.0;
         let mut prev = vec![1.0 / k as f64; k];
         for (t, r) in held.iter().enumerate() {
             self.transition_at_into(r.exog, 1.0, &mut work);
             pis.extend_from_slice(&work.pi);
-            let logf: Vec<f64> = (0..k)
-                .map(|l| {
-                    let mu: f64 = coef[l * m..(l + 1) * m]
-                        .iter()
-                        .zip(r.z)
-                        .map(|(b, z)| b * z)
-                        .sum();
-                    log_normal(r.y, mu, var[l])
-                })
-                .collect();
-            // `p̃ₗ = Σᵢ αᵢ Πᵢₗ`, and the densities scaled about the largest
-            // among the regimes in reach. One out of reach has no part in the
-            // row, and a scale it set left every other 0 once it was over 745
-            // nats likelier, and the start's fit was given up.
-            let row = &mut alpha[t * k..(t + 1) * k];
-            for (l, o) in row.iter_mut().enumerate() {
-                *o = prev
+            // Each regime's `ln p̃ + ln f` about the largest, as the filter
+            // reads a row (`read_into`).
+            for l in 0..k {
+                let mu: f64 = coef[l * m..(l + 1) * m]
+                    .iter()
+                    .zip(r.z)
+                    .map(|(b, z)| b * z)
+                    .sum();
+                let p: f64 = prev
                     .iter()
                     .enumerate()
                     .map(|(i, p)| p * work.pi[i * k + l])
                     .sum();
+                reach[t * k + l] = p;
+                // `-inf` for a regime the chain cannot be in.
+                terms[l] = p.ln() + log_normal(r.y, mu, var[l]);
             }
-            let top = (logf.iter().zip(row.iter()))
-                .filter(|(_, p)| **p > 0.0)
-                .map(|(v, _)| *v)
-                .fold(f64::NEG_INFINITY, f64::max);
-            if !top.is_finite() {
-                return None;
+            let top = terms.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+            let row = &mut alpha[t * k..(t + 1) * k];
+            for (a, v) in row.iter_mut().zip(&terms) {
+                *a = (v - top).exp();
             }
-            let mut z = 0.0;
-            for (l, o) in row.iter_mut().enumerate() {
-                f[t * k + l] = if *o > 0.0 { (logf[l] - top).exp() } else { 0.0 };
-                *o *= f[t * k + l];
-                z += *o;
-            }
-            // The regime that sets the scale has a density of 1 at a chance
-            // above 0, so only a NaN is refused here.
+            // At least 1, the largest term's own; a NaN where no regime has a
+            // density (`-inf` less itself), or the parameters are none.
+            let z: f64 = row.iter().sum();
             if z.is_nan() {
                 return None;
             }
             ll += top + z.ln();
-            for l in 0..k {
-                alpha[t * k + l] /= z;
-            }
+            row.iter_mut().for_each(|a| *a /= z);
             prev.copy_from_slice(&alpha[t * k..(t + 1) * k]);
         }
         stats.iter_mut().for_each(|v| *v = 0.0);
         trans.iter_mut().for_each(|v| *v = 0.0);
-        let mut beta = vec![1.0; k];
-        let mut next = vec![0.0; k];
+        // Backward by the chain's own chances (Kim 1994): given the regime at a
+        // row, the one before it does not depend on the rows after, so
+        // `ξₜ(i, j) = γₜ(j) αₜ₋₁(i) Πᵢⱼ / p̃ₜ(j)` and `γₜ₋₁(i) = Σⱼ ξₜ(i, j)`.
+        // It reads no density, so it loses only what the filter loses.
         let uniform = vec![1.0 / k as f64; k];
+        let mut g = alpha[(n - 1) * k..].to_vec();
+        let mut next = vec![0.0; k];
         for t in (0..n).rev() {
             let r = &held[t];
-            // `γₜ ∝ αₜ βₜ`.
-            let g: Vec<f64> = (0..k).map(|l| alpha[t * k + l] * beta[l]).collect();
-            let gs: f64 = g.iter().sum();
             for l in 0..k {
-                add_stat(
-                    &mut stats[l * dl..(l + 1) * dl],
-                    r.z,
-                    r.y - y0,
-                    r.w * g[l] / gs,
-                );
+                add_stat(&mut stats[l * dl..(l + 1) * dl], r.z, r.y - y0, r.w * g[l]);
             }
-            // `ξₜ(i, j) ∝ αₜ₋₁(i) Πᵢⱼ(t) fₜ(j) βₜ(j)`, from the uniform start at
-            // the first row, as the online recursion takes it.
+            // From the uniform start at the first row, as the online
+            // recursion takes it.
             let before = if t == 0 {
                 &uniform[..]
             } else {
                 &alpha[(t - 1) * k..t * k]
             };
             let pi = &pis[t * k * k..(t + 1) * k * k];
-            let mut xs = 0.0;
-            for i in 0..k {
-                for j in 0..k {
-                    xs += before[i] * pi[i * k + j] * f[t * k + j] * beta[j];
-                }
-            }
-            if xs > 0.0 {
+            next.iter_mut().for_each(|v| *v = 0.0);
+            for j in (0..k).filter(|&j| reach[t * k + j] > 0.0) {
                 for i in 0..k {
-                    for j in 0..k {
-                        trans[i * k + j] +=
-                            r.w * before[i] * pi[i * k + j] * f[t * k + j] * beta[j] / xs;
-                    }
+                    // The quotient first: at most 1, however small `p̃` is.
+                    let xi = g[j] * (before[i] * pi[i * k + j] / reach[t * k + j]);
+                    trans[i * k + j] += r.w * xi;
+                    next[i] += xi;
                 }
             }
-            // `βₜ₋₁(i) ∝ Σⱼ Πᵢⱼ(t) fₜ(j) βₜ(j)`.
-            for i in 0..k {
-                next[i] = (0..k).map(|j| pi[i * k + j] * f[t * k + j] * beta[j]).sum();
-            }
-            let ns: f64 = next.iter().sum();
-            if ns > 0.0 {
-                for i in 0..k {
-                    beta[i] = next[i] / ns;
-                }
-            }
+            // Its sum stays 1, to a rounding a row.
+            std::mem::swap(&mut g, &mut next);
         }
         Some(ll)
     }
