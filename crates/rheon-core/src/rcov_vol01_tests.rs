@@ -415,81 +415,74 @@ fn vol01_pre_schema_74_auto_bandwidth_state_pins_raw_sparse_iv() {
     assert_eq!(restored_74.estimate(), est_new);
 }
 
-#[test]
-fn rvl01_parzen_pilot_eliminates_heavy_noise_floor_bias() {
-    // At n = 23_400 with xi^2 = 3e-2 and 1e-1, `iv_floor = 0.05` pins H ~ 218
-    // regardless of noise, leaving large upward bias. The default 2-step Parzen
-    // pilot tracks BNHLS's optimal H within 12% and cuts RMSE sharply.
-    let n = 23_400usize;
-    let paths = 16usize;
-    for &(xi2, seed) in &[(3e-2f64, 301u64), (1e-1f64, 302u64)] {
-        let mut rng = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
-        let eff_sd = (1.0 / n as f64).sqrt();
-        let noise_sd = xi2.sqrt();
-        let h_true = (parzen_c_star() * xi2.powf(0.4) * ((n - 2) as f64).powf(0.6)).ceil();
+/// In heavy noise `iv_floor = 0.05` pins `H` (near 218 at `n = 23_400`)
+/// whatever the noise, leaving a large upward bias; the default two-step
+/// Parzen pilot tracks BNHLS's optimal `H` within 12% and cuts the RMSE
+/// sharply. Both are estimates of one block, the floor read there alone, in a
+/// ring of `3 H / 2` and some, which every bandwidth chosen is under (the
+/// first path's estimates are the automatic ring's).
+fn pilot_beats_the_floor(n: usize, paths: usize, xi2: f64, seed: u64) {
+    let mut rng = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+    let noise_sd = xi2.sqrt();
+    let h_true = (parzen_c_star() * xi2.powf(0.4) * ((n - 2) as f64).powf(0.6)).ceil();
+    let ring = 3 * h_true as usize / 2 + 100;
 
-        let mut se_pilot = 0.0;
-        let mut se_floor = 0.0;
-        let mut sum_h_pilot = 0.0;
-        let mut sum_h_floor = 0.0;
-        for _ in 0..paths {
-            let mut eff_p = 0.0;
-            let mut prev_obs = noise_sd * normal(&mut rng);
-            let mut rets = Vec::with_capacity(n);
-            for _ in 0..n {
-                eff_p += eff_sd * normal(&mut rng);
-                let obs = eff_p + noise_sd * normal(&mut rng);
-                rets.push(obs - prev_obs);
-                prev_obs = obs;
-            }
-            let base = RcovCfg {
-                n_features: 1,
-                kind: RcovKind::Kernel,
-                kernel: "parzen".into(),
-                bandwidth: None,
-                jitter: 2,
-                theta: 1.0,
-                psd: false,
-                block_rows: Some(n),
-                max_bandwidth: None,
-                preavg_rows: None,
-                noise_stride: 1,
-                iv_stride: 20,
-                iv_floor: None,
-                spot: None,
-            };
-            let mut mp = Rcov::new(base.clone()).unwrap();
-            let mut mf = Rcov::new(RcovCfg {
-                iv_floor: Some(DEFAULT_IV_FLOOR),
-                ..base
-            })
-            .unwrap();
-            for &r in &rets {
-                mp.push(&[r]);
-                mf.push(&[r]);
-            }
-            let ep = mp.estimate();
-            let ef = mf.estimate();
-            let rp = ep.rcov.unwrap()[0];
-            let rf = ef.rcov.unwrap()[0];
-            se_pilot += (rp - 1.0).powi(2);
-            se_floor += (rf - 1.0).powi(2);
-            sum_h_pilot += ep.bandwidth_used.unwrap() as f64;
-            sum_h_floor += ef.bandwidth_used.unwrap() as f64;
+    let mut se_pilot = 0.0;
+    let mut se_floor = 0.0;
+    let mut sum_h_pilot = 0.0;
+    let mut sum_h_floor = 0.0;
+    for path in 0..paths {
+        let rets = noisy_returns(&mut rng, n, noise_sd);
+        let cfg = RcovCfg {
+            max_bandwidth: Some(ring),
+            ..auto_cfg(n)
+        };
+        let mut m = fed(cfg, &rets);
+        let ep = estimate_with(&mut m, None);
+        let ef = estimate_with(&mut m, Some(DEFAULT_IV_FLOOR));
+        if path == 0 {
+            let mut full = fed(auto_cfg(n), &rets);
+            assert_eq!(ep, estimate_with(&mut full, None), "xi2={xi2}");
+            assert_eq!(ef, estimate_with(&mut full, Some(DEFAULT_IV_FLOOR)));
         }
-        let rmse_pilot = (se_pilot / paths as f64).sqrt();
-        let rmse_floor = (se_floor / paths as f64).sqrt();
-        let h_pilot = sum_h_pilot / paths as f64;
-        let h_floor = sum_h_floor / paths as f64;
-        assert!(
-            (h_pilot / h_true - 1.0).abs() <= 0.12,
-            "xi2={xi2}: pilot H={h_pilot:.1} vs true H={h_true:.0} (floor H={h_floor:.1})"
-        );
-        assert!(
-            rmse_pilot < rmse_floor * 0.85,
-            "xi2={xi2}: expected pilot RMSE ({rmse_pilot:.3}) well below 0.05 floor RMSE ({rmse_floor:.3})"
-        );
+        for e in [&ep, &ef] {
+            let h = e.bandwidth_used.unwrap();
+            assert!(h < ring as i64, "xi2={xi2}: H {h} at the ring");
+        }
+        se_pilot += (ep.rcov.unwrap()[0] - 1.0).powi(2);
+        se_floor += (ef.rcov.unwrap()[0] - 1.0).powi(2);
+        sum_h_pilot += ep.bandwidth_used.unwrap() as f64;
+        sum_h_floor += ef.bandwidth_used.unwrap() as f64;
     }
+    let rmse_pilot = (se_pilot / paths as f64).sqrt();
+    let rmse_floor = (se_floor / paths as f64).sqrt();
+    let h_pilot = sum_h_pilot / paths as f64;
+    let h_floor = sum_h_floor / paths as f64;
+    assert!(
+        (h_pilot / h_true - 1.0).abs() <= 0.12,
+        "xi2={xi2}: pilot H={h_pilot:.1} vs true H={h_true:.0} (floor H={h_floor:.1})"
+    );
+    assert!(
+        rmse_pilot < rmse_floor * 0.85,
+        "xi2={xi2}: expected pilot RMSE ({rmse_pilot:.3}) well below 0.05 floor RMSE ({rmse_floor:.3})"
+    );
+}
+
+#[test]
+fn rvl01_parzen_pilot_beats_the_floor_on_a_short_heavy_noise_block() {
+    pilot_beats_the_floor(4_680, 4, 1e-1, 302);
+}
+
+#[test]
+#[ignore = "extended: a statistical test, 16 paths of 23,400 rows; the short block holds the same code"]
+fn rvl01_parzen_pilot_eliminates_heavy_noise_floor_bias_at_3e_2() {
+    pilot_beats_the_floor(23_400, 16, 3e-2, 301);
+}
+
+#[test]
+#[ignore = "extended: a statistical test, 16 paths of 23,400 rows; the short block holds the same code"]
+fn rvl01_parzen_pilot_eliminates_heavy_noise_floor_bias_at_1e_1() {
+    pilot_beats_the_floor(23_400, 16, 1e-1, 302);
 }
 
 #[test]
