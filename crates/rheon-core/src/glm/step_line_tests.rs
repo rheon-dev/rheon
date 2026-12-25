@@ -209,7 +209,7 @@ fn an_intercept_fit_under_a_re_read_is_the_running_mean() {
         let mut m = Glm::new(cfg).unwrap();
         let (mut sum, mut n) = (0.0, 0.0);
         for i in 0..150 {
-            let step = f64::from((i as i32 - 20).max(0));
+            let step = f64::from((i - 20).max(0));
             let y = if rising {
                 100.0 + step
             } else {

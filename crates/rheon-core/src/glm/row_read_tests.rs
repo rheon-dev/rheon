@@ -54,10 +54,12 @@ fn a_rows_se_eta_is_written_into_the_callers_buffer() {
         ..cfg_of(GlmFamily::Poisson, 1, 0)
     };
     let mut m = fed(cfg, 30, 1.0);
-    let mut out = crate::Step::default();
-    out.extra = Some(crate::Extra::Glm {
-        se_eta: Vec::with_capacity(64),
-    });
+    let mut out = crate::Step {
+        extra: Some(crate::Extra::Glm {
+            se_eta: Vec::with_capacity(64),
+        }),
+        ..Default::default()
+    };
     m.step_row_into(&[0.5], &[Some(1.0)], 1.0, 1.0, &mut out);
     let Some(crate::Extra::Glm { se_eta }) = &out.extra else {
         panic!("{:?}", out.extra)
