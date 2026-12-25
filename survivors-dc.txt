@@ -1,0 +1,102 @@
+crates/rheon-core/src/kalman.rs:1015:9: replace <impl PartialEq for RevertUnderflow>::eq -> bool with false
+crates/rheon-core/src/kalman.rs:1394:9: replace Kalman::age_shared_kish with ()
+crates/rheon-core/src/kalman.rs:1429:13: replace || with && in <impl TryFrom<KalmanV4> for Kalman>::try_from
+crates/rheon-core/src/kalman.rs:1522:19: delete ! in <impl TryFrom<KalmanV4> for Kalman>::try_from
+crates/rheon-core/src/kalman.rs:1526:48: replace > with == in <impl TryFrom<KalmanV4> for Kalman>::try_from
+crates/rheon-core/src/kalman.rs:1526:48: replace > with < in <impl TryFrom<KalmanV4> for Kalman>::try_from
+crates/rheon-core/src/kalman.rs:1526:48: replace > with >= in <impl TryFrom<KalmanV4> for Kalman>::try_from
+crates/rheon-core/src/kalman.rs:1528:34: replace > with == in <impl TryFrom<KalmanV4> for Kalman>::try_from
+crates/rheon-core/src/kalman.rs:1528:34: replace > with < in <impl TryFrom<KalmanV4> for Kalman>::try_from
+crates/rheon-core/src/kalman.rs:1528:34: replace > with >= in <impl TryFrom<KalmanV4> for Kalman>::try_from
+crates/rheon-core/src/kalman.rs:1844:9: replace Kalman::coefficient_row_into -> bool with true
+crates/rheon-core/src/kalman.rs:1844:9: replace Kalman::coefficient_row_into -> bool with false
+crates/rheon-core/src/kalman.rs:1847:12: delete ! in Kalman::coefficient_row_into
+crates/rheon-core/src/kalman.rs:1848:24: replace != with == in Kalman::coefficient_row_into
+crates/rheon-core/src/kalman.rs:1854:31: replace != with == in Kalman::coefficient_row_into
+crates/rheon-core/src/kalman.rs:1966:29: replace && with || in Kalman::weight_scale
+crates/rheon-core/src/kalman.rs:1966:18: replace && with || in Kalman::weight_scale
+crates/rheon-core/src/kalman.rs:1966:12: replace > with >= in Kalman::weight_scale
+crates/rheon-core/src/kalman.rs:1966:23: replace > with >= in Kalman::weight_scale
+crates/rheon-core/src/kalman.rs:2012:18: replace != with == in Kalman::q_scaled_into
+crates/rheon-core/src/kalman.rs:2014:25: replace /= with %= in Kalman::q_scaled_into
+crates/rheon-core/src/kalman.rs:2014:25: replace /= with *= in Kalman::q_scaled_into
+crates/rheon-core/src/kalman.rs:2175:41: replace && with || in Kalman::mark_live
+crates/rheon-core/src/kalman.rs:2175:20: replace && with || in Kalman::mark_live
+crates/rheon-core/src/kalman.rs:2175:12: delete ! in Kalman::mark_live
+crates/rheon-core/src/kalman.rs:2175:36: replace == with != in Kalman::mark_live
+crates/rheon-core/src/kalman.rs:2175:60: replace == with != in Kalman::mark_live
+crates/rheon-core/src/kalman.rs:2182:22: replace += with *= in Kalman::mark_live
+crates/rheon-core/src/kalman.rs:2225:23: replace && with || in Kalman::map_into_values
+crates/rheon-core/src/kalman.rs:2225:18: replace >= with < in Kalman::map_into_values
+crates/rheon-core/src/kalman.rs:2225:54: replace && with || in Kalman::map_into_values
+crates/rheon-core/src/kalman.rs:2225:48: replace > with == in Kalman::map_into_values
+crates/rheon-core/src/kalman.rs:2225:48: replace > with < in Kalman::map_into_values
+crates/rheon-core/src/kalman.rs:2225:48: replace > with >= in Kalman::map_into_values
+crates/rheon-core/src/kalman.rs:2225:59: replace < with == in Kalman::map_into_values
+crates/rheon-core/src/kalman.rs:2225:59: replace < with > in Kalman::map_into_values
+crates/rheon-core/src/kalman.rs:2225:59: replace < with <= in Kalman::map_into_values
+crates/rheon-core/src/kalman.rs:2296:29: replace > with >= in Kalman::exceeds_anchor_drift
+crates/rheon-core/src/kalman.rs:2297:44: replace > with >= in Kalman::exceeds_anchor_drift
+crates/rheon-core/src/kalman.rs:2298:28: replace < with <= in Kalman::exceeds_anchor_drift
+crates/rheon-core/src/kalman.rs:2298:53: replace > with >= in Kalman::exceeds_anchor_drift
+crates/rheon-core/src/kalman.rs:2453:36: replace + with - in Kalman::reopen_slot
+crates/rheon-core/src/kalman.rs:2610:9: replace Kalman::first_noise_weight -> f64 with 1.0
+crates/rheon-core/src/kalman.rs:2627:59: replace * with / in Kalman::shared_first_noise
+crates/rheon-core/src/kalman.rs:2666:30: replace / with * in Kalman::prior_cap
+crates/rheon-core/src/kalman.rs:2667:31: replace && with || in Kalman::prior_cap
+crates/rheon-core/src/kalman.rs:2667:25: replace > with >= in Kalman::prior_cap
+crates/rheon-core/src/kalman.rs:2668:34: replace / with * in Kalman::prior_cap
+crates/rheon-core/src/kalman.rs:2670:30: replace / with * in Kalman::prior_cap
+crates/rheon-core/src/kalman.rs:2715:44: replace == with != in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2724:45: replace / with * in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2730:12: delete ! in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2732:20: delete ! in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2735:52: replace == with != in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2737:43: replace + with - in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2737:43: replace + with * in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2737:39: replace * with + in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2737:39: replace * with / in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2738:35: replace && with || in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2738:29: replace > with == in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2738:29: replace > with < in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2738:29: replace > with >= in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2740:34: replace && with || in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2740:60: replace || with && in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2740:38: delete ! in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2740:67: replace == with != in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2742:38: replace == with != in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2752:28: replace * with + in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2755:42: replace && with || in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2755:48: replace > with == in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2755:48: replace > with < in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2755:48: replace > with >= in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2756:32: replace * with / in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2756:39: replace - with + in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2760:32: replace > with == in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2760:32: replace > with < in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2760:32: replace > with >= in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2775:57: replace * with + in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2775:50: replace * with + in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2776:38: replace && with || in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2776:32: replace > with == in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2776:32: replace > with < in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2776:32: replace > with >= in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2776:45: replace <= with > in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2779:49: replace && with || in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2779:37: replace && with || in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2779:44: replace == with != in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2779:52: delete ! in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2780:39: replace += with *= in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2781:40: replace += with *= in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2781:48: replace * with / in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2788:45: replace && with || in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2788:33: replace && with || in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2790:28: delete ! in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2791:41: replace && with || in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2791:35: replace > with == in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2791:35: replace > with < in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2791:35: replace > with >= in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2791:47: replace <= with > in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2802:48: replace * with + in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2803:68: replace && with || in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2803:41: replace && with || in Kalman::discount_factors_with_f

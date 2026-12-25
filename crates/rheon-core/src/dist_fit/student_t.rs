@@ -417,6 +417,8 @@ pub(crate) fn lower_es(alpha: f64, eta: f64) -> f64 {
 }
 
 #[cfg(test)]
+mod mutant_ao_tests;
+#[cfg(test)]
 mod mutant_tests;
 #[cfg(test)]
 mod tests;

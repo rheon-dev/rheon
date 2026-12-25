@@ -589,3 +589,337 @@ function = "Kalman::span_values_into"
 mutation = "replace > with >="
 line_has = "let rev = count > 1;"
 why = """with one observation closed, its targets are pushed in reverse and the slice just pushed is then reversed, which leaves them in the order `false` gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "KalmanObs::mean_libm"
+mutation = "replace && with ||"
+line_has = "(mu.is_finite() && mu > 0.0).then_some((e, mu))"
+why = "`e` is `eta` held to ±30 (`ETA_CLIP`), so both links' means are finite and positive"
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "KalmanObs::mean_libm"
+mutation = "replace > with >="
+line_has = "(mu.is_finite() && mu > 0.0).then_some((e, mu))"
+why = "`e` is `eta` held to ±30 (`ETA_CLIP`), so the mean is above 0"
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "NonlinearWork::ensure"
+mutation = "replace * with +"
+line_has = "if self.p_prior.len() != k * k {"
+why = """`p_prior` is read by nothing: its length is the mark that the buffers are sized. With \
+another length there, or another compared, `ensure` sizes them again on a later row, to the \
+same lengths; `ukf.chol` is cut to `n²` by `eval_ukf` before it is read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "NonlinearWork::ensure"
+mutation = "replace * with /"
+line_has = "if self.p_prior.len() != k * k {"
+why = """`p_prior` is read by nothing: its length is the mark that the buffers are sized. With \
+another length there, or another compared, `ensure` sizes them again on a later row, to the \
+same lengths; `ukf.chol` is cut to `n²` by `eval_ukf` before it is read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "NonlinearWork::ensure"
+mutation = "replace * with +"
+line_has = "self.p_prior.resize(k * k, 0.0);"
+why = """`p_prior` is read by nothing: its length is the mark that the buffers are sized. With \
+another length there, or another compared, `ensure` sizes them again on a later row, to the \
+same lengths; `ukf.chol` is cut to `n²` by `eval_ukf` before it is read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "NonlinearWork::ensure"
+mutation = "replace * with /"
+line_has = "self.p_prior.resize(k * k, 0.0);"
+why = """`p_prior` is read by nothing: its length is the mark that the buffers are sized. With \
+another length there, or another compared, `ensure` sizes them again on a later row, to the \
+same lengths; `ukf.chol` is cut to `n²` by `eval_ukf` before it is read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "NonlinearWork::ensure"
+mutation = "replace * with +"
+line_has = "self.ukf.chol.resize(k * k, 0.0);"
+why = """`p_prior` is read by nothing: its length is the mark that the buffers are sized. With \
+another length there, or another compared, `ensure` sizes them again on a later row, to the \
+same lengths; `ukf.chol` is cut to `n²` by `eval_ukf` before it is read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "NonlinearWork::ensure"
+mutation = "replace * with /"
+line_has = "self.ukf.chol.resize(k * k, 0.0);"
+why = """`p_prior` is read by nothing: its length is the mark that the buffers are sized. With \
+another length there, or another compared, `ensure` sizes them again on a later row, to the \
+same lengths; `ukf.chol` is cut to `n²` by `eval_ukf` before it is read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "KalmanObs::validate"
+mutation = "replace > with >="
+line_has = "if !(k + self.ukf_kappa > 0.0 && c > 0.0 && c.is_finite()) {"
+columns = [37]
+why = """at `k + κ == 0` the scale `c = α²(k + κ)` is 0, or not a number where `α²` overflows, \
+and `c > 0` refuses it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "add_noise_rw_to"
+mutation = "replace && with ||"
+line_has = "if qd0 != 0.0 && p[0] != 0.0 {"
+why = """the arm is taken with the level started, and `open` is `p[0] == 0`'s own test, so \
+`p[0]` is not 0; a `qd0` of 0 then adds nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "add_noise_to"
+mutation = "replace + with -"
+line_has = """if !open {
+                p[i * k + i] += qd;"""
+why = "under `i < off` the slot is 0, and `0 * k + 0` is 0 whichever way the index is made"
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "add_noise_to"
+mutation = "replace + with *"
+line_has = """if !open {
+                p[i * k + i] += qd;"""
+why = "under `i < off` the slot is 0, and `0 * k + 0` is 0 whichever way the index is made"
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "add_noise_to"
+mutation = "replace * with /"
+line_has = """if !open {
+                p[i * k + i] += qd;"""
+why = "under `i < off` the slot is 0, and `0 * k + 0` is 0 whichever way the index is made"
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "eval_ukf"
+mutation = "replace && with ||"
+line_has = "if !(s2 >= 0.0 && s2.is_finite()) {"
+why = """`s2` is clamped to at least 0, so only an infinite one differs: it then sends both \
+points to an infinite `eta`, which has no mean, and that returns the same fallback"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "eval_ukf"
+mutation = "replace * with +"
+line_has = "work.chol.truncate(n * n);"
+why = """the scratch's length past `n * n` is read by nothing, and the lines under it grow \
+a shorter one; only the lower triangle, written whole each row, is read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "eval_ukf"
+mutation = "replace * with /"
+line_has = "work.chol.truncate(n * n);"
+why = """the scratch's length past `n * n` is read by nothing, and the lines under it grow \
+a shorter one; only the lower triangle, written whole each row, is read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "eval_ukf"
+mutation = "replace < with <="
+line_has = "if work.chol.len() < n * n {"
+why = "resizing a buffer to the length it has does nothing"
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "ukf_gain"
+mutation = "replace > with >="
+line_has = """&& r_eff.is_finite()
+                && s_inn > 0.0"""
+why = """the scalar-index weights are positive, so `s_inn >= r_eff`, which the line above \
+has already found above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace > with >="
+line_has = "if !(v > 0.0 && v.is_finite()) {"
+why = """with `v` 0 the objective at 0 is `0/0`, which the start's test of `f` refuses with nothing moved"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace && with ||"
+line_has = "if !(v > 0.0 && v.is_finite()) {"
+why = """`v` is clamped to at least 0: at 0 the objective is `0/0` and refused at the start, and at infinity `s = m² v + r` is infinite and refused at the end, nothing moved either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace / with %"
+line_has = "let f0 = 0.0 / (2.0 * v) + weight * obs.deviance_libm(y, mu0) / (2.0 * phi);"
+columns = [30]
+why = """the term is 0 for any finite `v > 0`, which the line above has checked, whichever way it is made"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace * with +"
+line_has = "let f0 = 0.0 / (2.0 * v) + weight * obs.deviance_libm(y, mu0) / (2.0 * phi);"
+columns = [37]
+why = """the term is 0 for any finite `v > 0`, which the line above has checked, whichever way it is made"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace * with /"
+line_has = "let f0 = 0.0 / (2.0 * v) + weight * obs.deviance_libm(y, mu0) / (2.0 * phi);"
+columns = [37]
+why = """the term is 0 for any finite `v > 0`, which the line above has checked, whichever way it is made"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace && with ||"
+line_has = "if !(decrement.is_finite() && step.is_finite())"
+why = """a step that is not a number, or at the rounding, leaves the line search nothing to move by (its loop's own test, or `f` undefined), so the search ends here either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace || with &&"
+line_has = "|| step.abs() <= f64::EPSILON * (1.0 + (eta + delta).abs())"
+why = """a step that is not a number, or at the rounding, leaves the line search nothing to move by (its loop's own test, or `f` undefined), so the search ends here either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace * with /"
+line_has = "|| step.abs() <= f64::EPSILON * (1.0 + (eta + delta).abs())"
+columns = [47]
+why = """the threshold is no higher than the line search's own, so a step under the original's ends there with nothing moved"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace + with -"
+line_has = """if !(decrement.is_finite() && step.is_finite())
+                || step.abs() <= f64::EPSILON * (1.0 + (eta + delta).abs())"""
+columns = [54]
+why = """the threshold is no higher than the line search's own, so a step under the original's ends there with nothing moved"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace + with *"
+line_has = """if !(decrement.is_finite() && step.is_finite())
+                || step.abs() <= f64::EPSILON * (1.0 + (eta + delta).abs())"""
+columns = [54]
+why = """the threshold is no higher than the line search's own, so a step under the original's ends there with nothing moved"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace > with >="
+line_has = "if !(s > 0.0 && s.is_finite() && r > 0.0 && along.is_finite() && m.is_finite()) {"
+columns = [16]
+why = """`s = m² v + r` is 0 only where `r` is, which the same test refuses"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::size_slots_counting"
+mutation = "replace * with /"
+line_has = "let v = self.cfg.p0 * noise;"
+why = """the one caller passes a noise of 1"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::size_slots_counting"
+mutation = "replace && with ||"
+line_has = "if !(v > 0.0 && v.is_finite()) {"
+why = """`v` is `p0` times the one caller's 1, and `p0` is checked finite and above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::size_slots_counting"
+mutation = "replace > with >="
+line_has = "if !(v > 0.0 && v.is_finite()) {"
+why = """`v` is `p0` times the one caller's 1, and `p0` is checked finite and above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::pred_var_nonlinear"
+mutation = "replace && with ||"
+line_has = "if self.cfg.coef_prior.is_some() && self.cfg.standardize {"
+why = """`prior_offset` gives 0 itself without a `coef_prior` or without `standardize`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::predict_nonlinear"
+mutation = "replace && with ||"
+line_has = "if self.cfg.coef_prior.is_some() && self.cfg.standardize {"
+why = """`prior_offset` gives 0 itself without a `coef_prior` or without `standardize`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::predict_nonlinear"
+mutation = "replace && with ||"
+line_has = "if d_clock != 0.0 && !forms::unsized_of::<false>(&p_now, k) {"
+why = """over no gap the transition, the noise and the discount each leave `P` as it is, and an unsized `P` stays 0 through all three"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::mean_undefined_at"
+mutation = "replace || with &&"
+line_has = "if self.cfg.obs.link.defined_at_zero() || !crate::model::all_usable(x) {"
+why = """`mean_undefined_in`, which the rest of the function calls, makes the same test first"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::predict_nonlinear"
+mutation = "replace && with ||"
+line_has = "let mut eta0: f64 = if reverts && d_clock != 0.0 {"
+why = """without reversion, and over no gap, the transition's factors are 1 and couple \
+nothing, so the moved coefficients are the ones held"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::predict_nonlinear"
+mutation = "delete !"
+line_has = "if !self.cfg.horizons.is_empty() {"
+why = """a nonlinear observation refuses `forecast_spans`, so there are none: the read ahead of no horizons is empty, and is not made or made to no effect"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::predict_nonlinear"
+mutation = "replace * with /"
+line_has = "pred.resize(m * (1 + per), f64::NAN);"
+why = """a nonlinear observation refuses `forecast_spans`, so there are none: `per` is 0, and `m` comes out either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::predict_nonlinear"
+mutation = "replace + with -"
+line_has = "pred.resize(m * (1 + per), f64::NAN);"
+why = """a nonlinear observation refuses `forecast_spans`, so there are none: `per` is 0, and `m` comes out either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::step_nonlinear"
+mutation = "replace && with ||"
+line_has = "if self.cfg.coef_prior.is_some() && self.cfg.standardize {"
+why = """`prior_offset` gives 0 itself without a `coef_prior` or without `standardize`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::finish_nonlinear_row"
+mutation = "replace && with ||"
+line_has = "if self.cfg.standardize && weight > 0.0 {"
+why = """without `standardize` `follow_the_moments` finds no drift and returns, and a row of weight 0 leaves the moments where the last row's call left them"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::finish_nonlinear_row"
+mutation = "replace > with >="
+line_has = "if self.cfg.standardize && weight > 0.0 {"
+why = """without `standardize` `follow_the_moments` finds no drift and returns, and a row of weight 0 leaves the moments where the last row's call left them"""

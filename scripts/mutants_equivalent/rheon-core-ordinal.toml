@@ -1,0 +1,584 @@
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "density_deriv_diff"
+mutation = "replace < with <="
+line_has = "OrdinalLink::Probit => d * mid.abs().max(1.0) < 1.0,\n            OrdinalLink::Cloglog => mid < 7.0 && mid.exp() * (0.5 * d) < 1.0,"
+columns = [41]
+why = """the two part only at `mid == 7`, where every `u` within 0.05 of it has `e^u` \
+past 745, so `f`, `f'` and `f''` are 0 in the doubles: the quadrature and the \
+difference of the ends' `f'` (`density_deriv_at`, the one caller's) are both 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "b_minus_a"
+mutation = "replace > with >="
+line_has = "let num = if mid > 0.0 { -mag } else { mag };"
+why = """at `mid == 0` the numerator is `±0.0`, `1 − e^0` times a finite factor: the two \
+differ only in the sign of a zero, which each reader multiplies or adds to a sum"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "b_minus_a"
+mutation = "replace && with ||"
+line_has = "if den > 0.0 && den.is_finite() {"
+why = """`den = h·i0` is positive and finite wherever the line runs: the class is scored, so \
+`d > 0` is no subnormal (a gap that small has no probability in the doubles), and each \
+of the quadrature's terms is an exponential of a number of size under 2"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "b_minus_a"
+mutation = "replace > with >="
+line_has = "if den > 0.0 && den.is_finite() {"
+why = "as `replace && with ||` on this line: `den` is never 0 there"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "b_minus_a"
+mutation = "replace < with <="
+line_has = "// preserves 1e-15 accuracy on `logp`-finite sub-underflow rows.\n            if d < 0.1 && mid < 700.0 {"
+columns = [31]
+why = """at `mid == 700` a gap between two thresholds is at least `ulp(700) = 1.1e-13`, so \
+`e^mid d/2` is past 1 and the block's inner test refuses: both take `b − a`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "add_info_gap_inner"
+mutation = "replace > with >="
+line_has = "let uj = if pj > 0.0 {"
+why = """the two part only at `p_j == 0`, where `u_j` multiplies `p_j`: `b_minus_a` is \
+finite there (0 for a class of no logarithm, else a difference of finite ratios), so \
+`p_j B_j u_j` and `(p_j u_j) u_j` are zeros either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "add_uniform_info"
+mutation = "replace > with >="
+line_has = "let mut f_cur = if q > 0 { f_at(q - 1) } else { 0.0 };"
+why = "`q = C − 1` is at least 1: a config of fewer than 2 classes is refused"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "Prior<'_>::grad_into"
+mutation = "replace > with >="
+line_has = "if self.top_up() > 0.0 {"
+why = """at no top-up every `κ_c` is 0: the categories are evaluated into scratch that the \
+loop then reads no class of, so `se` stays 0 and `g` is not touched"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "Prior<'_>::grad_into"
+mutation = "replace > with >="
+line_has = "if k > 0.0 {"
+why = """a class of `κ_c == 0` adds 0 times its score: the ratios of a class of a finite \
+logarithm are finite (none with one unscored for thresholds up to 1e300 under the three \
+links) and an unscored class's are 0, so every term added is a zero"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "Prior<'_>::info_into"
+mutation = "replace > with >="
+line_has = "if rest > 0.0 {"
+why = """at `rest == 0` the uniform information is added at weight 0: every term is 0 \
+times a finite number (the densities at the quantiles, the mean row's features)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "Prior<'_>::objective_info_into"
+mutation = "replace > with >="
+line_has = "if self.top_up() > 0.0 {"
+why = "at no top-up every `κ_c` is 0, and `add_observed` adds only the classes of `κ_c > 0`"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "Prior<'_>::quad"
+mutation = "replace > with >="
+line_has = "let mut s = if rest > 0.0 {"
+why = "at `rest == 0` it is 0 times the uniform form, a finite number, for the 0 of the other arm"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "Prior<'_>::bilinear"
+mutation = "replace > with >="
+line_has = "if rest > 0.0 {"
+why = """at `rest == 0` the uniform part is added at scale 0: every term is 0 times a \
+finite number"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "Prior<'_>::bilinear"
+mutation = "replace > with >="
+line_has = "if top > 0.0 {"
+why = """at no top-up every `κ_c` is 0 and the loop skips each class: the block only \
+fills the category scratch, which nothing reads after it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "Prior<'_>::bilinear"
+mutation = "replace > with >="
+line_has = "scratch.da[a] = if c > 0 { d_lo - scratch.deta[a] } else { 0.0 };"
+why = """`da` is read only times `alpha`, which `observed` gives as 0 for class 0 (no \
+lower threshold), and `col` and `deta` are finite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "Prior<'_>::bilinear"
+mutation = "replace < with <="
+line_has = "scratch.db[a] = if c < q {"
+why = """`db` is read only times `beta`, which `observed` gives as 0 for the top class (no \
+upper threshold); `col[q]` is a feature's entry, as there is at least one feature"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "Prior<'_>::bilinear"
+mutation = "replace && with ||"
+line_has = "scratch.dg[a] = if c > 0 && c < q { col[c] } else { 0.0 };"
+why = """`dg` is read only times `ab`, which `observed` gives as 0 for class 0 and the top \
+class; `col[0]` and `col[q]` are in range, as there is at least one feature"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "Prior<'_>::bilinear"
+mutation = "replace > with >="
+line_has = "scratch.dg[a] = if c > 0 && c < q { col[c] } else { 0.0 };"
+why = "`dg` is read only times `ab`, which `observed` gives as 0 for class 0"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "Prior<'_>::bilinear"
+mutation = "replace < with <="
+line_has = "scratch.dg[a] = if c > 0 && c < q { col[c] } else { 0.0 };"
+why = "`dg` is read only times `ab`, which `observed` gives as 0 for the top class"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "Prior<'_>::add_observed"
+mutation = "replace > with >="
+line_has = "if k > 0.0 {"
+why = """a class of `κ_c == 0` is added at weight 0: `observed`'s three numbers are finite \
+(0 for a class with no probability), so every term is a zero"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "probit_observed_lower_tail"
+mutation = "delete -"
+line_has = "let omq = -dlf.exp_m1();"
+why = """`omq` is read squared, and in `b = b0/omq` with `a = e^delta b`, which are read \
+only as the product `a·b`: its sign drops out of all three returned numbers"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "probit_observed_mid"
+mutation = "replace += with -="
+line_has = "i0 += gp + gm;"
+why = """`i0` is read only squared (`1/(i0·i0)` and `(h·i0)²`), and negating every term \
+negates the sum to the bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "probit_observed_mid"
+mutation = "replace > with >="
+line_has = "let alpha = if a > 0.0 { a * (a - u_a) - ab } else { 0.0 };"
+why = """at `a == 0` (the density underflowed; `u_a` is finite) `a·(a − u_a) − a·b` is a \
+zero: only its sign can differ from the other arm's"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "probit_observed_mid"
+mutation = "replace > with >="
+line_has = "let beta = if b > 0.0 { b * (b + u_b) - ab } else { 0.0 };"
+why = """at `b == 0` (the density underflowed; `u_b` is finite) `b·(b + u_b) − a·b` is a \
+zero: only its sign can differ from the other arm's"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "observed"
+mutation = "replace && with ||"
+line_has = "let ab = if c > 0 && c < q { a * b } else { 0.0 };"
+why = """`Cats` gives `a == 0` for class 0 and `b == 0` for the top class, and the other \
+ratio is finite there, so `a·b` is 0 where the arm's condition is false"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "observed"
+mutation = "replace > with >="
+line_has = "let ab = if c > 0 && c < q { a * b } else { 0.0 };"
+why = """`Cats` gives `a == 0` for class 0 and `b == 0` for the top class, and the other \
+ratio is finite there, so `a·b` is 0 where the arm's condition is false"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "observed"
+mutation = "replace < with <="
+line_has = "let ab = if c > 0 && c < q { a * b } else { 0.0 };"
+why = """`Cats` gives `a == 0` for class 0 and `b == 0` for the top class, and the other \
+ratio is finite there, so `a·b` is 0 where the arm's condition is false"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "observed"
+mutation = "replace * with /"
+line_has = "if add <= 1e-17 * s {"
+why = """`s` is in [0.5, 1), so either bound is under 2e-17, and a term that small is under \
+half an ulp of `s`: the terms one stop keeps and the other drops leave `s` to the bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "observed"
+mutation = "replace * with /"
+line_has = "if c2 <= 1e-17 * s2 {"
+why = """`s1` and `s2` are in [0.5, 1), so either bound is under 2e-17, and terms that \
+small (`c1 ≤ c2`) are under half an ulp of both: the terms one stop keeps and the other \
+drops leave the sums to the bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "add_observed_row"
+mutation = "replace && with ||"
+line_has = "if c > 0 && c < q {"
+why = """`observed` gives `ab == 0` for class 0 and the top class, and `(c, c)` is in range \
+there, so the arm adds 0 where its condition is false"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "add_observed_row"
+mutation = "replace > with >="
+line_has = "if c > 0 && c < q {"
+why = """`observed` gives `ab == 0` for class 0 and the top class, and `(c, c)` is in range \
+there, so the arm adds 0 where its condition is false"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "add_observed_row"
+mutation = "replace < with <="
+line_has = "if c > 0 && c < q {"
+why = """`observed` gives `ab == 0` for class 0 and the top class, and `(c, c)` is in range \
+there, so the arm adds 0 where its condition is false"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "add_observed_row"
+mutation = "replace < with <="
+line_has = "let c_row = (if j < c { alpha } else { 0.0 }) + (if c < q && j <= c { beta } else { 0.0 });"
+columns = [63]
+why = "`observed` gives `beta == 0` for the top class, the only one `<=` lets in"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "observed_along"
+mutation = "replace > with >="
+line_has = "let da = if c > 0 { d_lo - deta } else { 0.0 };"
+why = """`da` is read only as `alpha·da²`, and `observed` gives `alpha == 0` for class 0; \
+`da` is finite there"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "observed_along"
+mutation = "replace < with <="
+line_has = "let db = if c < q { d_lo + d_gamma[c] - deta } else { 0.0 };"
+why = """`db` is read only as `beta·db²`, and `observed` gives `beta == 0` for the top \
+class; `d_gamma[q]` is a slope's entry, as there is at least one feature"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "observed_along"
+mutation = "replace && with ||"
+line_has = "let dg = if c > 0 && c < q { d_gamma[c] } else { 0.0 };"
+why = """`dg` is read only as `ab·dg²`, and `observed` gives `ab == 0` for class 0 and the \
+top class, where `d_gamma[c]` is in range and finite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "observed_along"
+mutation = "replace > with >="
+line_has = "let dg = if c > 0 && c < q { d_gamma[c] } else { 0.0 };"
+why = """`dg` is read only as `ab·dg²`, and `observed` gives `ab == 0` for class 0 and the \
+top class, where `d_gamma[c]` is in range and finite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "observed_along"
+mutation = "replace < with <="
+line_has = "let dg = if c > 0 && c < q { d_gamma[c] } else { 0.0 };"
+why = """`dg` is read only as `ab·dg²`, and `observed` gives `ab == 0` for class 0 and the \
+top class, where `d_gamma[c]` is in range and finite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "apply_step"
+mutation = "replace > with >="
+line_has = "if q > 0 {"
+why = "`q = C − 1` is at least 1: a config of fewer than 2 classes is refused"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "Problem<'_>::slope_at"
+mutation = "replace < with <="
+line_has = "if delta < 0.0 {"
+why = """at `delta == 0` the arm writes `0 · e^(cand − params)`, a finite factor: a zero \
+for the zero already there, summed into the slope"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "along"
+mutation = "replace > with >="
+line_has = "if k > 0 {"
+why = """at `k == 0` the sum over `d_gamma[..0]` is 0 and `u = b_minus_a` is finite, so \
+`v` gains a zero"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "along"
+mutation = "replace < with <="
+line_has = "if k < q {"
+why = """at `k == q` the term is `b[q] · d_gamma[q]`: `Cats` gives the top class `b == 0`, \
+and `d_gamma[q]` is a slope's finite entry, as there is at least one feature"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "exact_scale"
+mutation = "replace > with >="
+line_has = "let held = prior.top_up() > 0.0;"
+why = """at no top-up every `κ_c` is 0: `ko`, `k0` and each `top_up_slope` are sums over \
+no class, the zeros the other arm gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "Ordinal::step_fit"
+mutation = "replace > with >="
+line_has = "if q > 1 {"
+why = """at `q == 1` the loop over `1..q` is empty: the block only computes `η̄` and a \
+threshold that nothing reads"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "apply_second_order"
+mutation = "replace || with &&"
+line_has = "if q == 0 || !(scale_pre > 0.0 && scale_pre.is_finite()) {"
+why = """the guard never holds as the caller has it (`q >= 1`, and `scale_pre` is the \
+weights' own size or a positive finite share of it), and a `scale_pre` that would hold \
+it is returned on below, where its cut variances are 0 or not finite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "apply_second_order"
+mutation = "replace && with ||"
+line_has = "if q == 0 || !(scale_pre > 0.0 && scale_pre.is_finite()) {"
+why = "as `replace || with &&` on this line"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "apply_second_order"
+mutation = "replace > with >="
+line_has = "if q == 0 || !(scale_pre > 0.0 && scale_pre.is_finite()) {"
+why = "as `replace || with &&` on this line: at `scale_pre == 0` every cut variance is 0"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "apply_second_order"
+mutation = "replace / with *"
+line_has = "let qq = q * (q + 1) / 2;"
+why = """`qq` sizes three scratch triangles, each read by `at` within its `q` rows; a \
+larger one leaves zeros past them, which pass the finite check and the scaling and are \
+zipped away"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "apply_second_order"
+mutation = "replace += with -="
+line_has = "*d += cab * s;"
+why = """`b_pre` starts at 0 and is read only as `B'PB` (`Prior::bilinear`), quadratic in \
+its columns: negating every term negates `B` to the bit and leaves `B'PB` as it was"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "apply_second_order"
+mutation = "replace && with ||"
+line_has = "if !(v_max > 0.0 && v_max.is_finite()) {"
+why = """`v_max` is at least 0 and its triangle finite: at 0 every cut variance comes to 0 \
+below, and the guard on `v_max2` returns"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "apply_second_order"
+mutation = "replace > with >="
+line_has = "if !(v_max > 0.0 && v_max.is_finite()) {"
+why = """`v_max` is at least 0 and its triangle finite: at 0 every cut variance comes to 0 \
+below, and the guard on `v_max2` returns"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "apply_second_order"
+mutation = "replace < with <="
+line_has = "if alpha < 1.0 {"
+why = "at `alpha == 1` the arm multiplies by 1"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "apply_second_order"
+mutation = "replace && with ||"
+line_has = "let g = if d_c > 0.0 && cap.is_finite() {"
+why = """`cap = v_scale · d_c` is finite (`v_scale <= 1/16`); at `d_c == 0` the cap is 0 and \
+the guarded arm brings `g` to 0, or leaves a `g` whose change `g(g a + b)` is 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "apply_second_order"
+mutation = "replace > with >="
+line_has = "if a_c > cap {"
+why = """at `a_c == cap` the arm takes `g.min(sqrt(1))` of `g == 1`; at both 0 the \
+quotient is NaN, which `min` passes over"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "apply_second_order"
+mutation = "replace && with ||"
+line_has = "if !(v_max2 > 0.0 && v_max2.is_finite()) {"
+why = """`v_max2` is a fold from 0 over cut variances the guard keeps finite: at 0 every \
+variance and change of one is 0, so no term below is added"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "apply_second_order"
+mutation = "replace > with >="
+line_has = "if !(v_max2 > 0.0 && v_max2.is_finite()) {"
+why = """`v_max2` is a fold from 0 over cut variances the guard keeps finite: at 0 every \
+variance and change of one is 0, so no term below is added"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "apply_second_order"
+mutation = "replace > with >="
+line_has = "if v_max2 > refit_rule::H_CUT {"
+why = "at `v_max2 == H_CUT` the arm multiplies by 1"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "leverage"
+mutation = "replace > with >="
+line_has = "if cats.p[c] > 0.0 {"
+why = """an empty class adds `0 · |L⁻¹s|²`, which is 0: the norm would have to pass \
+1e308, and an empty class's ratios are its tail's argument near the bulk and 0 or 1 \
+far out (probed to 7e89), on features of at most 1e100"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "<impl OnlineModel for Ordinal>::step_row_into"
+mutation = "replace > with >="
+line_has = "let sp = if held > 0.0"
+why = "`held` is at least 0, and at 0 the next condition, `held + weight != weight`, is false"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "<impl OnlineModel for Ordinal>::step_row_into"
+mutation = "replace > with >="
+line_has = "&& self.w_d2 > 0.0"
+why = """`w_d2` can underflow to 0 with `held` above 0 (rows of 1e100, a gap of 600 half-lives, then \
+a row of 1e-100: the same bits either way), and there the arm gives `class_w2/0` times 0, \
+not a number, which `sp.is_finite()` refuses for `unit_old`, the original's value"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "<impl OnlineModel for Ordinal>::step_row_into"
+mutation = "replace > with >="
+line_has = "&& self.class_w2 > 0.0"
+why = """`class_w2` can underflow to 0 with `held` and `w_d2` above 0 (tiny weights learned late), \
+and there the arm gives 0, which `sp > 0.0` refuses for `unit_old`, the original's value"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "<impl OnlineModel for Ordinal>::step_row_into"
+mutation = "replace > with >="
+line_has = "if sp.is_finite() && sp > 0.0 {"
+why = """`sp` is a mean weight (at least 1e-100) times a decay share, positive in \
+the doubles where the arm is taken, or `unit_old`, which the other arm returns"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "apply_second_order"
+mutation = "replace && with ||"
+line_has = "if dp != 0.0 && dp.is_finite() {"
+why = """`dp` is finite (the variances are capped, the densities bounded), and at 0 \
+the arm adds `0 · s` with a finite score"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "apply_second_order"
+mutation = "replace && with ||"
+line_has = "if so.b_shift.iter().all(|v| v.is_finite()) && b_eta.is_finite() {"
+why = """both are finite together: the same finite `dp` and scores of scored classes \
+go into `b_shift` and `b_eta`, far from overflow"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "apply_second_order"
+mutation = "replace > with >="
+line_has = "let g = if d_c > 0.0 && cap.is_finite() {"
+why = """at `d_c == 0` the cap is 0 and the guarded arm brings the gap's change of variance to 0, as the other arm does; a gap left at `g = 1` there has no variance, so no covariance its `g` scales"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "apply_second_order"
+mutation = "replace > with >="
+line_has = "if bound > 0.0 {"
+why = """at `bound == 0` the quotient is infinite or NaN, and `min` keeps `g`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "<impl OnlineModel for Ordinal>::step_row_into"
+mutation = "replace && with ||"
+line_has = "if sp.is_finite() && sp > 0.0 {"
+why = "`sp` is finite and positive in the doubles, or `unit_old`, which the other arm returns"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "Ordinal::gate_passes"
+mutation = "replace / with *"
+line_has = "so.v_cov.resize(q * (q + 1) / 2, 0.0);"
+why = "the buffer is the longer by zeros nothing reads: its `q (q + 1) / 2` entries are written over, the decay's blend stops at the prior's (that long), and the pairs index within them"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "Ordinal::gate_passes"
+mutation = "replace < with <="
+line_has = """
+}
+            if rho < 1.0 {"""
+why = """at `rho == 1` the levels' blend `rho v + (1 - rho) bias` is `v` where the \
+bias is finite, and the bias `b' P b` is at most `b' H b = v` (`H = G + P`, `G` \
+positive semidefinite), so it is finite wherever `v` is; where `v` is not, the \
+pair is past every finite limit either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "Ordinal::gate_passes"
+mutation = "replace < with <="
+line_has = """
+}
+        if rho < 1.0 {"""
+why = """at `rho == 1` the blend `rho v + (1 - rho) bias` is `v` where the bias is \
+finite, and the bias `b' P b` is at most `b' H b = v` (`H = G + P`, `G` positive \
+semidefinite), so it is finite wherever `v` is; where `v` is not, the pair is past \
+every finite limit either way. The solve it takes first overwrites `u_mat`, \
+which nothing reads after"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/pairs.rs"
+function = "log_odds_variance"
+mutation = "replace - with +"
+line_has = "(a.min(q - 1), hi[a]),"
+why = "`a < b <= q`, so `a <= q - 1` and `a.min(q + 1)` is `a`, as `a.min(q - 1)` is"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/pairs.rs"
+function = "log_odds_variance"
+mutation = "replace - with /"
+line_has = "(a.min(q - 1), hi[a]),"
+why = "`a < b <= q`, so `a <= q - 1` and `a.min(q / 1)` is `a`, as `a.min(q - 1)` is"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/pairs.rs"
+function = "log_odds_variance"
+mutation = "replace < with <="
+line_has = "if s2 < 0.0 { 0.0 } else { s2 }"
+why = "at `s2 == 0` both arms give +0.0: `s2` starts at +0.0 and adds terms, so it is never -0.0"

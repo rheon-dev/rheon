@@ -1,0 +1,41 @@
+[[tolerated]]
+file = "crates/rheon-core/src/dynamic_factor/em.rs"
+function = "Stats::step_decay"
+mutation = "replace + with -"
+line_has = "let count = |f: f64| (f * v + w).powi(2) / (f * f * sq + w * w);"
+columns = [37]
+kind = "below-error"
+why = """the mutated count is never above the real one for a step in [0, 1], so it only leaves the \
+early return out where the floor's decay is then computed and is at most the step (`k <= floor <= \
+count`), which gives the step: the same value but at a floor equal to the count at the step, where \
+the root's own rounding can exceed it, by at most 1e-12 relative over 3e6 draws at floors of 2 and \
+up, below that rounding; but below a step of 1e-162, where `f * f` underflows and the code takes the \
+step whole (up to a third apart)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dynamic_factor/em.rs"
+function = "Stats::step_decay"
+mutation = "replace * with +"
+line_has = "let count = |f: f64| (f * v + w).powi(2) / (f * f * sq + w * w);"
+columns = [55, 59]
+kind = "below-error"
+why = """the mutated count is never above the real one for a step in [0, 1], so it only leaves the \
+early return out where the floor's decay is then computed and is at most the step (`k <= floor <= \
+count`), which gives the step: the same value but at a floor equal to the count at the step, where \
+the root's own rounding can exceed it, by at most 1e-12 relative over 3e6 draws at floors of 2 and \
+up, below that rounding; but below a step of 1e-162, where `f * f` underflows and the code takes the \
+step whole (up to a third apart)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dynamic_factor/em.rs"
+function = "Stats::step_decay"
+mutation = "replace * with /"
+line_has = "let count = |f: f64| (f * v + w).powi(2) / (f * f * sq + w * w);"
+columns = [55]
+kind = "below-error"
+why = """the mutated count is never above the real one for a step in [0, 1], so it only leaves the \
+early return out where the floor's decay is then computed and is at most the step (`k <= floor <= \
+count`), which gives the step: the same value but at a floor equal to the count at the step, where \
+the root's own rounding can exceed it, by at most 1e-12 relative over 3e6 draws at floors of 2 and \
+up, below that rounding; but below a step of 1e-162, where `f * f` underflows and the code takes the \
+step whole (up to a third apart)"""

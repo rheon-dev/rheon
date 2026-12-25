@@ -1,0 +1,55 @@
+[[tolerated]]
+file = "crates/rheon-core/src/refit_agree.rs"
+function = "huber_half"
+mutation = "replace < with <="
+line_has = "(ri.clamp(-cut, cut), f64::from(u8::from(ri.abs() < cut)))"
+kind = "tie"
+why = """the two part only where a residual is exactly at the cut `δs`, where \
+Huber's `ψ` has no derivative and either of 0 and 1 is a convention: `ρ` \
+differs by that one row"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/refit_agree.rs"
+function = "quantile_half"
+mutation = "replace < with <="
+line_has = "let rho = if r.abs() < h {"
+kind = "rounding"
+why = """the two part only at `|r| == h`, where the smoothed loss's two arms \
+are equal (`τh` above, `(1 − τ)h` below): they differ by the rounding of one \
+row's term, which only the step's acceptance reads"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/refit_agree.rs"
+function = "quantile_half"
+mutation = "replace *= with +="
+line_has = "t *= 0.5;"
+kind = "loop"
+why = """the step halving grows the step instead, so a step that does not \
+lower the loss is retried for ever: cargo-mutants times it out"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/refit_agree.rs"
+function = "quantile_half"
+mutation = "replace *= with /="
+line_has = "t *= 0.5;"
+kind = "loop"
+why = """as above: `t /= 0.5` doubles the step, and the halving never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/refit_agree.rs"
+function = "quantile_half"
+mutation = "replace < with <="
+line_has = "if t < f64::EPSILON {"
+kind = "below-error"
+why = """the mutant gives up one halving earlier: the candidate at `t = 2^-52` \
+of a step no larger `t` could lower the loss with is not tried, a move of \
+2e-16 of the step. Over 40,000 random buffers no fit differed in any bit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/refit_agree.rs"
+function = "quantile_half"
+mutation = "replace < with =="
+line_has = "if t < f64::EPSILON {"
+kind = "below-error"
+why = """`t` is a power of one half, so `t == 2^-52` stops where `t <= 2^-52` \
+does, one halving early: as the entry for `<=`"""

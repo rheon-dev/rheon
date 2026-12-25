@@ -489,6 +489,8 @@ mod pairs;
 
 pub(crate) use fit::probit_observed_mid;
 #[cfg(test)]
+mod mutant_tests;
+#[cfg(test)]
 mod prior_tests;
 #[cfg(test)]
 mod probe_tests;
@@ -2682,3 +2684,7 @@ impl OnlineModel for Ordinal {
         1 + self.cfg.n_classes
     }
 }
+
+#[cfg(test)]
+#[path = "ordinal/serving_tests.rs"]
+mod serving_tests;
