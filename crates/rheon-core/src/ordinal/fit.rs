@@ -1851,6 +1851,8 @@ pub(crate) fn exact_scale(
     // quadratic in `G`, and a step taken whole past its gap's 0 closed it
     // in the doubles, after which no step was finite.
     let mut slope = |t: f64| {
+        #[cfg(test)]
+        SLOPE_READS.with(|n| n.set(n.get() + 1));
         th.clear();
         let mut acc = 0.0;
         for (&tj, &dg) in theta.iter().zip(d_gamma) {
@@ -1919,6 +1921,13 @@ pub(crate) fn exact_scale(
         }
     }
     lo
+}
+
+// The times [`exact_scale`] read `ψ'`, for the tests of its root's cost: a
+// root found by bisection is the same root, read several times as often.
+#[cfg(test)]
+thread_local! {
+    pub(crate) static SLOPE_READS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
 /// The most passes [`exact_scale`]'s root takes.
