@@ -756,7 +756,10 @@ its statistic where the span closes. Otherwise the predict-parity helper
 will ask it for 300 rows with every slot filled, and fail.
 
 **Add the model to the three lists kept by hand.** `tests/test_every_kind.py`
-sweeps every registered model without a list of its own. Three more lists
+sweeps every registered model without a list of its own, and so does
+`tests/test_unit_sweep.py`, which fits it at its defaults with the target, the
+features and the weights in other units: there is nothing to add by hand, and a
+default that depends on the data's units fails there. Three more lists
 are kept by hand, and `tests/test_model_registry.py` holds all three:
 
 | list | what it is | what to add |
