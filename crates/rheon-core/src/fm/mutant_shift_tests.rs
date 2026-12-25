@@ -179,3 +179,115 @@ fn the_partners_are_read_only_where_the_bound_says_the_step_may_overshoot() {
         "{exact_rows} exact passes over {rows} rows"
     );
 }
+
+/// A step is refused only where a number it leaves is not finite: features in
+/// units of 2^-328, where the latents are some 1e98 and their squares 1e196,
+/// and a target in units of 2^329 are fitted as in units of 1.
+#[test]
+fn a_fit_in_extreme_units_is_the_fit_in_units_of_one() {
+    let fit = |xs: f64, ys: f64| {
+        let mut m = Fm::new(FmCfg {
+            n_features: 2,
+            n_factors: 3,
+            ..FmCfg::default()
+        })
+        .unwrap();
+        (0..400)
+            .map(|i| {
+                let t = f64::from(i);
+                let x = [t.sin(), (0.7 * t).cos()];
+                // A level, so that the intercept is as large as the target.
+                let y = 1.0 + x[0] + x[0] * x[1];
+                m.step(&[x[0] * xs, x[1] * xs], &[Some(y * ys)], 1.0, 1.0)
+                    .pred[0]
+                    / ys
+            })
+            .collect::<Vec<_>>()
+    };
+    let one = fit(1.0, 1.0);
+    let far = fit(2f64.powi(-328), 2f64.powi(329));
+    for (i, (a, b)) in one.iter().zip(&far).enumerate() {
+        assert!(
+            (a.is_nan() && b.is_nan()) || (a - b).abs() < 1e-9 * (1.0 + a.abs()),
+            "row {i}: {a} against {b}"
+        );
+    }
+}
+
+/// Coefficients that are finite are stepped, however large: here an intercept
+/// of 1e150 beside weights of 1e200, whose product is past the doubles while
+/// no number the step leaves is. The row sits at the features' means, so only
+/// the intercept has a gradient.
+#[test]
+fn a_step_that_leaves_every_number_finite_is_taken() {
+    let mut m = Fm::new(FmCfg {
+        n_features: 2,
+        n_factors: 2,
+        ..FmCfg::default()
+    })
+    .unwrap();
+    for i in 0..50 {
+        let t = f64::from(i);
+        m.step(&[t.sin(), t.cos()], &[Some(t.sin())], 1.0, 1.0);
+    }
+    m.beta[0] = vec![1e150, 1e200, 1e200];
+    let mean = |i: usize| m.scaler.center[i] + m.scaler.offset[i];
+    let row = [mean(0), mean(1)];
+    m.step(&row, &[Some(1.0)], 1.0, 1.0);
+    // Restarted, the weights would be 0.
+    assert_eq!(m.beta[0][1..], [1e200, 1e200], "{:?}", m.beta[0]);
+}
+
+/// A move of a feature's units that takes a weight, or a latent, past the
+/// doubles starts the target again; one that leaves every number finite does
+/// not.
+#[test]
+fn a_rescale_past_the_doubles_starts_the_target_again() {
+    let fitted = |weight: f64, latent: f64| {
+        let mut m = Fm::new(FmCfg {
+            n_features: 2,
+            n_factors: 1,
+            ..FmCfg::default()
+        })
+        .unwrap();
+        // The second feature's weight and its latent; the first's small.
+        m.beta[0] = vec![0.5, 1.0, weight];
+        m.latent[0] = vec![1.0, latent];
+        let mut work = Work::default();
+        work.moves.rescaled = vec![(1, 1e200)];
+        m.follow(&mut work);
+        m
+    };
+    let drawn = |m: &Fm| m.latent[0] == m.cfg.draws(0);
+    let weight = fitted(1e200, 1.0);
+    assert_eq!(weight.beta[0], vec![0.0; 3]);
+    assert!(drawn(&weight));
+    let latent = fitted(1.0, 1e200);
+    assert_eq!(latent.beta[0], vec![0.0; 3]);
+    assert!(drawn(&latent));
+    let kept = fitted(1.0, 1.0);
+    assert_eq!(kept.beta[0], vec![0.5, 1.0, 1e200]);
+    assert_eq!(kept.latent[0], vec![1.0, 1e200]);
+}
+
+/// Under a huge learning rate the cap scales the step back, and the step is
+/// taken: its share `q` times its slope passes the doubles, though neither
+/// does.
+#[test]
+fn a_capped_step_under_a_huge_rate_is_taken() {
+    let mut m = Fm::new(FmCfg {
+        n_features: 2,
+        n_factors: 1,
+        learning_rate: 1e300,
+        ..FmCfg::default()
+    })
+    .unwrap();
+    m.step(&[0.5, -0.5], &[Some(0.0)], 1.0, 1.0);
+    m.step(&[1.5, 0.5], &[Some(1e10)], 1.0, 1.0);
+    // Restarted, the weights would be 0.
+    assert!(
+        m.beta[0][1] != 0.0 && m.beta[0][2] != 0.0,
+        "{:?}",
+        m.beta[0]
+    );
+}
