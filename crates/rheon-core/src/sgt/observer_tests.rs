@@ -310,7 +310,7 @@ fn a_dyadic_grid_widens_to_c_spreads_at_freezing() {
     let rows: Vec<Row> = xs.iter().map(|&x| row(x, x, 1.0)).collect();
     let grid = observed(0.0, &rows, 8);
     assert!(grid.provisional && grid.radius > 0.0);
-    // Unit weights: mid ranks `i + 0.5` over `n`, quantiles at 0.16 and 0.84.
+    // Quantiles at Phi(-1) and Phi(1) of the mid ranks of the bins' weights.
     let spread = {
         let n = grid.slots.len();
         let w: f64 = grid.slots.iter().map(|s| s.gh.n).sum();
@@ -333,7 +333,8 @@ fn a_dyadic_grid_widens_to_c_spreads_at_freezing() {
             }
             mids[n - 1].1
         };
-        (q(0.84) - q(0.16)) / 2.0
+        let phi = 0.158_655_253_931_457_07_f64;
+        (q(1.0 - phi) - q(phi)) / 2.0
     };
     for c in [1.0, 2.0, 0.01, 1e6] {
         let mut o = grid.clone();

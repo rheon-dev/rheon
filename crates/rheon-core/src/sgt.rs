@@ -1984,3 +1984,5 @@ mod tests;
 mod stats_tests;
 #[cfg(test)]
 mod observer_tests;
+#[cfg(test)]
+mod tree_tests;
