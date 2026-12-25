@@ -1680,6 +1680,12 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **`hmm` refuses a `covariance_prior` with a covariance where a variance is
+  0**, such as `[0, 1, 1, 0]`. No positive semidefinite matrix has one, and the
+  check let it through: with that prior, `loglik` was null on every row but the
+  first. The message names the entry. A state saved with such a prior still
+  loads and goes on as it did, and a notice says so.
+
 - **`tdigest`'s refusal of a level too near 0 or 1 names the smallest
   compression that takes it.** Where a whole number just resolves the level, the
   message could ask for one more.
