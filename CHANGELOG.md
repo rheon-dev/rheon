@@ -1565,8 +1565,13 @@ functions or window operators, outside the `Moves:` grammar.
   third, rows at 1000 taught the second state's transitions nothing.
   - The start of a Markov-switching `hmm` (`target`) gave up its fit at such a
     row and counted a solve failure; it now reads the row.
-  - Every other row keeps its bits. A state saved by 2.2.0 or earlier goes on
-    from the counts it holds, and counts such rows from its next one on.
+  - Every other row keeps its bits.
+  - A model saved by 2.2.0 or earlier loads and continues from all it holds:
+    its counts, states and filter, to the bit until such a row comes. From the
+    first one after the load it counts them, so its transition chances then
+    differ from what 2.2.0 would have given. Nothing restarts, and rows lost
+    before the save stay lost. A Markov-switching model saved while it waited
+    to start can start from another fit; one that had started is not moved.
 
   Moves: `hmm.predicted_*` and the filter's outputs from the first such row on,
   because the counts now hold it.
