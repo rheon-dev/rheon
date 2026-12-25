@@ -1,7 +1,3 @@
-crates/rheon-polars/src/stream.rs:3844:71: replace + with * in run_instance
-crates/rheon-polars/src/stream.rs:3844:71: replace + with - in run_instance
-crates/rheon-polars/src/stream.rs:3933:36: replace match guard plan.zero == Weightless::Fresh with false in run_instance
-crates/rheon-polars/src/stream.rs:3933:36: replace match guard plan.zero == Weightless::Fresh with true in run_instance
 crates/rheon-polars/src/stream.rs:3933:46: replace == with != in run_instance
 crates/rheon-polars/src/stream.rs:5546:64: replace - with + in run_instance
 crates/rheon-polars/src/stream.rs:5546:64: replace - with / in run_instance
