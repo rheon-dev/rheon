@@ -222,31 +222,34 @@ impl NormalizedConformal {
         Self::reserve_bytes(self.entries.len())
     }
 
-    /// Smallest calibration window `w >= 1` that satisfies the exact
-    /// finite-sample conformal validity condition `coverage * (w + 1) <= w`.
+    /// Smallest calibration window `w >= 1` that satisfies the finite-sample
+    /// conformal validity condition `coverage * (w + 1) <= w`.
+    ///
+    /// That is `ceil(c / (1 - c))`, formed in integers from the double's bits:
+    /// above one half `c = m / 2^53`, so it is `ceil(m / (2^53 - m))`, whatever
+    /// the coverage. The double nearest `w / (w + 1)` may be a hair above it
+    /// (0.9 is), and read to its last bit would take a row more than the
+    /// coverage written, so a window one shorter is taken where
+    /// [`Self::quantile`] serves from it: below `2^26` rows, where no two
+    /// fractions `w / (w + 1)` share a double. Past that several do, and the
+    /// window is the one the double itself needs.
     ///
     /// Returns `None` if `coverage` is not strictly inside `(0, 1)` or the
     /// required window overflows `usize`.
     pub fn min_window_for_coverage(coverage: f64) -> Option<usize> {
-        if !(coverage.is_finite() && coverage > 0.0 && coverage < 1.0) {
+        const ONE: u64 = 1 << f64::MANTISSA_DIGITS;
+        const TOLD_APART: u64 = 1 << 26;
+        if !(coverage > 0.0 && coverage < 1.0) {
             return None;
         }
-        let alpha = 1.0 - coverage;
-        if !(alpha.is_finite() && alpha > 0.0) {
-            return None;
+        if coverage <= 0.5 {
+            return Some(1);
         }
-        let ratio = coverage / alpha;
-        if !(ratio.is_finite() && ratio < (usize::MAX - 1) as f64) {
-            return None;
-        }
-        let mut w = usize::try_from(ceil_rows(ratio)).ok()?;
-        while w > 1 && coverage * (w as f64) <= (w - 1) as f64 {
-            w -= 1;
-        }
-        while coverage * ((w + 1) as f64) > (w as f64) {
-            w = w.checked_add(1)?;
-        }
-        Some(w)
+        // Exact: a double above one half is a whole number of `2^-53`.
+        let m = (coverage * ONE as f64) as u64;
+        let w = m.div_ceil(ONE - m);
+        let shorter = w > 1 && w < TOLD_APART && coverage * w as f64 <= (w - 1) as f64;
+        usize::try_from(w - u64::from(shorter)).ok()
     }
 
     /// Record one finite non-negative normalized conformity score
@@ -420,3 +423,6 @@ impl NormalizedConformal {
             .all(|w| cmp_entry(&w[0], &w[1]) != Ordering::Greater)
     }
 }
+
+#[cfg(test)]
+mod window_tests;

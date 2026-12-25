@@ -1753,6 +1753,14 @@ functions or window operators, outside the `Moves:` grammar.
   Moves: `*.sigma_*` and `*.zscore_*`, in their last digits, and the scores of
   such rows, where a call begins with one.
 
+- **A `leaf_interval` coverage very near 1 is checked at once and exactly.**
+  With `leaf_interval_kind="conformal"` the shortest window that identifies the
+  coverage was found by stepping a row at a time over the rounding: about
+  10,000 steps at `1 - 1e-10` and hours at `1 - 1e-12`, so building the spec
+  seemed to hang. The answer was also short there, by a row at `1 - 1e-8`. It
+  is now formed in integers. No window under `2^26` rows, about 67 million, is
+  judged otherwise than before.
+
 - **`tobit` reads a row far from its fit to full precision** (PLAN 884). A
   censored row enters the fit by its log-likelihood's curvature, which tends
   to 1 as the row goes further past its limit. It was formed as `(1 − zR)/R²`
