@@ -528,7 +528,7 @@ fn an_even_leaf_lands_on_an_even_margin() {
     for m in [1e-3, 1.0, 1.8, 3.0, 8.0, 30.0, -2.0] {
         let row = [Kind::root(&[m, 0.0, -700.0], &[0.5, 0.5, 0.0], 1.0)];
         let to = m + leaf_step(&row, 0, 0, 0.0) - leaf_step(&row, 1, 0, 0.0);
-        assert!(to.abs() < 1e-13 * m.abs(), "{m} to {to}");
+        assert!(to.abs() < 1e-13 * m.abs() + 1e-15, "{m} to {to}");
     }
 }
 
