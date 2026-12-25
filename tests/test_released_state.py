@@ -3246,3 +3246,91 @@ def test_a_bank_of_the_release_before_the_refit_resumes_without_it_in_its_groups
     q = restored.filter(pl.col("g") == "c")["m"].struct.field("pred_y").to_numpy()
     differ = np.flatnonzero(~((p == q) | (np.isnan(p) & np.isnan(q))))
     assert differ.size and differ[0] >= 500, differ[:3]
+
+
+#: Fits ``rows`` rows a call and saves the bank after each number of rows in
+#: ``cuts``, under the wheel that runs it, printing for each whether that
+#: wheel loads its own file.
+_REFUSED_SCRIPT = """
+import json, sys
+import polars as pl
+from rheon import polars as rp
+spec, data, out, cuts = json.loads(sys.argv[1]), sys.argv[2], sys.argv[3], json.loads(sys.argv[4])
+df, bank, at, loads = pl.read_parquet(data), rp.ModelBank([spec]), 0, []
+for cut in cuts:
+    bank.fit_predict(df.slice(at, cut - at))
+    at = cut
+    bank.save(f"{out}/{cut}.state")
+    try:
+        rp.ModelBank.load(f"{out}/{cut}.state", specs=[spec])
+        loads.append(True)
+    except ValueError:
+        loads.append(False)
+bank.fit_predict(df.slice(at)).write_parquet(f"{out}/rest.parquet")
+print(json.dumps(loads))
+"""
+
+
+def _light_after_heavy() -> tuple[dict, pl.DataFrame, list[int]]:
+    """`krls` with its scale learned, on weights of 0.3, 0.2 and 0.1 and then
+    rows of 1e-20, too light to move their sum."""
+    i = np.arange(1_200)
+    x = np.where(i < 3, 2.0 - i, i).astype(float)
+    w = np.where(i < 3, 0.1 * (3.0 - i), 1e-20)
+    spec = rp.spec.krls("m", features=["x"], targets=["y"], kernel="rbf", weight="w")
+    return spec, pl.DataFrame({"x": x, "y": np.sin(x), "w": w}), [64, 128, 1_024]
+
+
+def _falling() -> tuple[dict, pl.DataFrame, list[int]]:
+    """`tdigest` at a half-life of 8 rows on a falling level: the rows of no
+    weight left lie above the new ones."""
+    rng = np.random.default_rng(1)
+    y = -0.01 * np.arange(3_000) + rng.standard_normal(3_000)
+    spec = rp.spec.tdigest("m", targets=["y"], quantiles=[0.25, 0.5, 0.75], half_life=8.0)
+    return spec, pl.DataFrame({"y": y}), [400, 800, 1_600, 2_400]
+
+
+@pytest.mark.parametrize("stream", [_light_after_heavy, _falling])
+def test_a_state_2_2_0_saved_and_refused_loads_and_goes_on(stream, tmp_path):
+    """2.2.0 saved sketches of more points than its own load takes, where
+    rounding in the sum of the weights stopped them from merging. Those files
+    load here, as the ones 2.2.0 loads do, and go on as 2.2.0 itself went on
+    from the rows, whose sketch was never cut: what is cut holds a share of
+    the weight at the rounding of 1. What the bank saves then loads too."""
+    if not _online():
+        pytest.skip("offline: the released wheel cannot be downloaded")
+    spec, df, cuts = stream()
+    data = tmp_path / "rows.parquet"
+    df.write_parquet(data)
+    ran = subprocess.run(
+        [
+            str(compare.released_python("2.2.0")),
+            "-I",
+            "-c",
+            _REFUSED_SCRIPT,
+            json.dumps(spec),
+            str(data),
+            str(tmp_path),
+            json.dumps(cuts),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    loads = json.loads(ran.stdout)
+    # A file on each side: one 2.2.0 loads and one it refuses.
+    assert set(loads) == {True, False}, loads
+    then = pl.read_parquet(tmp_path / "rest.parquet")
+    for cut in cuts:
+        bank = rp.ModelBank.load(tmp_path / f"{cut}.state", specs=[spec])
+        out = bank.fit_predict(df.slice(cut))
+        again = rp.ModelBank.load_bytes(bank.save_bytes(), specs=[spec])
+        assert again.save_bytes() == bank.save_bytes(), cut
+        for name in then["m"].struct.fields:
+            theirs = then["m"].struct.field(name)
+            if not theirs.dtype.is_float():
+                continue
+            a = theirs.to_numpy()
+            b = out["m"].struct.field(name).to_numpy()[-then.height :]
+            np.testing.assert_allclose(b, a, rtol=1e-12, atol=1e-12, err_msg=f"{cut} {name}")
