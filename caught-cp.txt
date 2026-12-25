@@ -228,3 +228,92 @@ crates/rheon-core/src/ordinal/fit.rs:1899:41: replace / with * in exact_scale
 crates/rheon-core/src/ordinal/fit.rs:1908:21: replace == with != in exact_scale
 crates/rheon-core/src/ordinal/fit.rs:1909:22: replace *= with += in exact_scale
 crates/rheon-core/src/ordinal/fit.rs:1909:22: replace *= with /= in exact_scale
+crates/rheon-core/src/ordinal/fit.rs:1916:22: replace *= with += in exact_scale
+crates/rheon-core/src/ordinal/fit.rs:1916:22: replace *= with /= in exact_scale
+crates/rheon-core/src/ordinal/fit.rs:1915:24: delete - in exact_scale
+crates/rheon-core/src/ordinal/fit.rs:1918:20: delete - in exact_scale
+crates/rheon-core/src/ordinal/link.rs:33:34: delete -
+crates/rheon-core/src/ordinal/link.rs:53:9: replace OrdinalLink::name -> &'static str with ""
+crates/rheon-core/src/ordinal/link.rs:53:9: replace OrdinalLink::name -> &'static str with "xyzzy"
+crates/rheon-core/src/ordinal/link.rs:76:9: replace OrdinalLink::logs -> (f64, f64, f64) with (0.0, 0.0, 0.0)
+crates/rheon-core/src/ordinal/link.rs:76:9: replace OrdinalLink::logs -> (f64, f64, f64) with (0.0, 0.0, 1.0)
+crates/rheon-core/src/ordinal/link.rs:76:9: replace OrdinalLink::logs -> (f64, f64, f64) with (0.0, 0.0, -1.0)
+crates/rheon-core/src/ordinal/link.rs:76:9: replace OrdinalLink::logs -> (f64, f64, f64) with (0.0, 1.0, 0.0)
+crates/rheon-core/src/ordinal/link.rs:76:9: replace OrdinalLink::logs -> (f64, f64, f64) with (0.0, 1.0, 1.0)
+crates/rheon-core/src/ordinal/link.rs:76:9: replace OrdinalLink::logs -> (f64, f64, f64) with (0.0, 1.0, -1.0)
+crates/rheon-core/src/ordinal/link.rs:76:9: replace OrdinalLink::logs -> (f64, f64, f64) with (0.0, -1.0, 0.0)
+crates/rheon-core/src/ordinal/link.rs:76:9: replace OrdinalLink::logs -> (f64, f64, f64) with (0.0, -1.0, 1.0)
+crates/rheon-core/src/ordinal/link.rs:76:9: replace OrdinalLink::logs -> (f64, f64, f64) with (0.0, -1.0, -1.0)
+crates/rheon-core/src/ordinal/link.rs:76:9: replace OrdinalLink::logs -> (f64, f64, f64) with (1.0, 0.0, 0.0)
+crates/rheon-core/src/ordinal/link.rs:76:9: replace OrdinalLink::logs -> (f64, f64, f64) with (1.0, 0.0, 1.0)
+crates/rheon-core/src/ordinal/link.rs:76:9: replace OrdinalLink::logs -> (f64, f64, f64) with (1.0, 0.0, -1.0)
+crates/rheon-core/src/ordinal/link.rs:76:9: replace OrdinalLink::logs -> (f64, f64, f64) with (1.0, 1.0, 0.0)
+crates/rheon-core/src/ordinal/link.rs:76:9: replace OrdinalLink::logs -> (f64, f64, f64) with (1.0, 1.0, 1.0)
+crates/rheon-core/src/ordinal/link.rs:76:9: replace OrdinalLink::logs -> (f64, f64, f64) with (1.0, 1.0, -1.0)
+crates/rheon-core/src/ordinal/link.rs:76:9: replace OrdinalLink::logs -> (f64, f64, f64) with (1.0, -1.0, 0.0)
+crates/rheon-core/src/ordinal/link.rs:76:9: replace OrdinalLink::logs -> (f64, f64, f64) with (1.0, -1.0, 1.0)
+crates/rheon-core/src/ordinal/link.rs:76:9: replace OrdinalLink::logs -> (f64, f64, f64) with (1.0, -1.0, -1.0)
+crates/rheon-core/src/ordinal/link.rs:76:9: replace OrdinalLink::logs -> (f64, f64, f64) with (-1.0, 0.0, 0.0)
+crates/rheon-core/src/ordinal/link.rs:76:9: replace OrdinalLink::logs -> (f64, f64, f64) with (-1.0, 0.0, 1.0)
+crates/rheon-core/src/ordinal/link.rs:76:9: replace OrdinalLink::logs -> (f64, f64, f64) with (-1.0, 0.0, -1.0)
+crates/rheon-core/src/ordinal/link.rs:76:9: replace OrdinalLink::logs -> (f64, f64, f64) with (-1.0, 1.0, 0.0)
+crates/rheon-core/src/ordinal/link.rs:76:9: replace OrdinalLink::logs -> (f64, f64, f64) with (-1.0, 1.0, 1.0)
+crates/rheon-core/src/ordinal/link.rs:76:9: replace OrdinalLink::logs -> (f64, f64, f64) with (-1.0, 1.0, -1.0)
+crates/rheon-core/src/ordinal/link.rs:76:9: replace OrdinalLink::logs -> (f64, f64, f64) with (-1.0, -1.0, 0.0)
+crates/rheon-core/src/ordinal/link.rs:76:9: replace OrdinalLink::logs -> (f64, f64, f64) with (-1.0, -1.0, 1.0)
+crates/rheon-core/src/ordinal/link.rs:76:9: replace OrdinalLink::logs -> (f64, f64, f64) with (-1.0, -1.0, -1.0)
+crates/rheon-core/src/ordinal/link.rs:78:26: delete - in OrdinalLink::logs
+crates/rheon-core/src/ordinal/link.rs:78:36: delete - in OrdinalLink::logs
+crates/rheon-core/src/ordinal/link.rs:79:26: delete - in OrdinalLink::logs
+crates/rheon-core/src/ordinal/link.rs:84:38: delete - in OrdinalLink::logs
+crates/rheon-core/src/ordinal/link.rs:85:26: delete - in OrdinalLink::logs
+crates/rheon-core/src/ordinal/link.rs:89:26: delete - in OrdinalLink::logs
+crates/rheon-core/src/ordinal/link.rs:90:27: delete - in OrdinalLink::logs
+crates/rheon-core/src/ordinal/link.rs:90:29: delete - in OrdinalLink::logs
+crates/rheon-core/src/ordinal/link.rs:80:29: replace + with - in OrdinalLink::logs
+crates/rheon-core/src/ordinal/link.rs:80:29: replace + with * in OrdinalLink::logs
+crates/rheon-core/src/ordinal/link.rs:85:39: replace - with + in OrdinalLink::logs
+crates/rheon-core/src/ordinal/link.rs:91:28: replace - with + in OrdinalLink::logs
+crates/rheon-core/src/ordinal/link.rs:85:39: replace - with / in OrdinalLink::logs
+crates/rheon-core/src/ordinal/link.rs:91:28: replace - with / in OrdinalLink::logs
+crates/rheon-core/src/ordinal/link.rs:85:35: replace * with + in OrdinalLink::logs
+crates/rheon-core/src/ordinal/link.rs:85:31: replace * with + in OrdinalLink::logs
+crates/rheon-core/src/ordinal/link.rs:85:35: replace * with / in OrdinalLink::logs
+crates/rheon-core/src/ordinal/link.rs:85:31: replace * with / in OrdinalLink::logs
+crates/rheon-core/src/ordinal/link.rs:98:9: replace OrdinalLink::quantile -> f64 with 0.0
+crates/rheon-core/src/ordinal/link.rs:98:9: replace OrdinalLink::quantile -> f64 with 1.0
+crates/rheon-core/src/ordinal/link.rs:98:9: replace OrdinalLink::quantile -> f64 with -1.0
+crates/rheon-core/src/ordinal/link.rs:99:31: replace / with % in OrdinalLink::quantile
+crates/rheon-core/src/ordinal/link.rs:99:31: replace / with * in OrdinalLink::quantile
+crates/rheon-core/src/ordinal/link.rs:99:38: replace - with + in OrdinalLink::quantile
+crates/rheon-core/src/ordinal/link.rs:99:38: replace - with / in OrdinalLink::quantile
+crates/rheon-core/src/ordinal/link.rs:101:31: delete - in OrdinalLink::quantile
+crates/rheon-core/src/ordinal/link.rs:101:33: delete - in OrdinalLink::quantile
+crates/rheon-core/src/ordinal/link.rs:158:5: replace softplus -> f64 with 0.0
+crates/rheon-core/src/ordinal/link.rs:158:5: replace softplus -> f64 with 1.0
+crates/rheon-core/src/ordinal/link.rs:158:5: replace softplus -> f64 with -1.0
+crates/rheon-core/src/ordinal/link.rs:158:10: replace > with == in softplus
+crates/rheon-core/src/ordinal/link.rs:158:10: replace > with < in softplus
+crates/rheon-core/src/ordinal/link.rs:159:11: replace + with - in softplus
+crates/rheon-core/src/ordinal/link.rs:159:11: replace + with * in softplus
+crates/rheon-core/src/ordinal/link.rs:159:14: delete - in softplus
+crates/rheon-core/src/ordinal/link.rs:168:5: replace ln_norm_cdf -> f64 with 0.0
+crates/rheon-core/src/ordinal/link.rs:168:5: replace ln_norm_cdf -> f64 with 1.0
+crates/rheon-core/src/ordinal/link.rs:168:5: replace ln_norm_cdf -> f64 with -1.0
+crates/rheon-core/src/ordinal/link.rs:171:10: replace > with == in ln_norm_cdf
+crates/rheon-core/src/ordinal/link.rs:171:10: replace > with < in ln_norm_cdf
+crates/rheon-core/src/ordinal/link.rs:173:17: delete - in ln_norm_cdf
+crates/rheon-core/src/ordinal/link.rs:173:43: delete - in ln_norm_cdf
+crates/rheon-core/src/ordinal/link.rs:183:5: delete - in ln_norm_cdf
+crates/rheon-core/src/ordinal/link.rs:183:35: delete - in ln_norm_cdf
+crates/rheon-core/src/ordinal/link.rs:175:10: replace >= with < in ln_norm_cdf
+crates/rheon-core/src/ordinal/link.rs:178:10: replace == with != in ln_norm_cdf
+crates/rheon-core/src/ordinal/link.rs:181:17: replace / with % in ln_norm_cdf
+crates/rheon-core/src/ordinal/link.rs:181:17: replace / with * in ln_norm_cdf
+crates/rheon-core/src/ordinal/link.rs:183:14: replace * with + in ln_norm_cdf
+crates/rheon-core/src/ordinal/link.rs:183:10: replace * with + in ln_norm_cdf
+crates/rheon-core/src/ordinal/link.rs:181:22: replace * with / in ln_norm_cdf
+crates/rheon-core/src/ordinal/link.rs:183:14: replace * with / in ln_norm_cdf
+crates/rheon-core/src/ordinal/link.rs:183:10: replace * with / in ln_norm_cdf
+crates/rheon-core/src/ordinal/link.rs:182:33: replace - with / in ln_norm_cdf
+crates/rheon-core/src/ordinal/link.rs:183:18: replace - with / in ln_norm_cdf
