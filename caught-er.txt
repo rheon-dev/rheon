@@ -124,3 +124,67 @@ crates/rheon-core/src/krls/ald.rs:740:70: replace * with + in AldState::resize_r
 crates/rheon-core/src/krls/ald.rs:740:70: replace * with / in AldState::resize_ridge
 crates/rheon-core/src/conformal.rs:393:13: replace && with || in Conformal::has_shape
 crates/rheon-core/src/conformal.rs:393:27: replace <= with > in Conformal::has_shape
+crates/rheon-core/src/conformal_variants.rs:298:13: replace && with || in SignedConformal::has_shape
+crates/rheon-core/src/conformal_variants.rs:298:27: replace <= with > in SignedConformal::has_shape
+crates/rheon-core/src/corrchange.rs:532:9: replace CorrChangeCfg::refuse_unusable -> Result<(), String> with Ok(())
+crates/rheon-core/src/corrchange.rs:535:13: replace && with || in CorrChangeCfg::refuse_unusable
+crates/rheon-core/src/corrchange.rs:534:13: replace && with || in CorrChangeCfg::refuse_unusable
+crates/rheon-core/src/corrchange.rs:533:22: replace == with != in CorrChangeCfg::refuse_unusable
+crates/rheon-core/src/corrchange.rs:535:57: replace == with != in CorrChangeCfg::refuse_unusable
+crates/rheon-core/src/drift.rs:205:13: replace && with || in PageHinkley::sound
+crates/rheon-core/src/drift.rs:205:47: replace || with && in PageHinkley::sound
+crates/rheon-core/src/drift.rs:205:26: replace == with != in PageHinkley::sound
+crates/rheon-core/src/drift.rs:205:71: replace && with || in PageHinkley::sound
+crates/rheon-core/src/ftrl.rs:1824:21: replace || with && in <impl OnlineModel for Ftrl>::restore
+crates/rheon-core/src/ftrl.rs:1824:24: delete ! in <impl OnlineModel for Ftrl>::restore
+crates/rheon-core/src/ftrl.rs:1824:60: replace >= with < in <impl OnlineModel for Ftrl>::restore
+crates/rheon-core/src/rcov.rs:523:9: replace RcovCfg::refuse_unusable -> Result<(), String> with Ok(())
+crates/rheon-core/src/rcov.rs:526:13: replace && with || in RcovCfg::refuse_unusable
+crates/rheon-core/src/rcov.rs:525:13: replace && with || in RcovCfg::refuse_unusable
+crates/rheon-core/src/rcov.rs:524:13: replace && with || in RcovCfg::refuse_unusable
+crates/rheon-core/src/rcov.rs:524:26: replace == with != in RcovCfg::refuse_unusable
+crates/rheon-core/src/rcov.rs:526:31: replace <= with > in RcovCfg::refuse_unusable
+crates/rheon-core/src/start_gate.rs:150:9: replace StartGate::limit -> f64 with 0.0
+crates/rheon-core/src/start_gate.rs:150:9: replace StartGate::limit -> f64 with 1.0
+crates/rheon-core/src/start_gate.rs:150:9: replace StartGate::limit -> f64 with -1.0
+crates/rheon-core/src/hmm/options.rs:625:9: replace HmmCfg::refuse_warm_rows -> Result<(), String> with Ok(())
+crates/rheon-core/src/hmm/options.rs:630:18: replace || with && in HmmCfg::refuse_warm_rows
+crates/rheon-core/src/hmm/options.rs:637:46: replace + with - in HmmCfg::refuse_warm_rows
+crates/rheon-core/src/hmm/options.rs:637:46: replace + with * in HmmCfg::refuse_warm_rows
+crates/rheon-core/src/hmm/options.rs:641:16: replace <= with > in HmmCfg::refuse_warm_rows
+crates/rheon-core/src/hmm/options.rs:645:27: replace / with % in HmmCfg::refuse_warm_rows
+crates/rheon-core/src/hmm/options.rs:645:27: replace / with * in HmmCfg::refuse_warm_rows
+crates/rheon-core/src/hmm/options.rs:647:21: replace >= with < in HmmCfg::refuse_warm_rows
+crates/rheon-core/src/kalman/gate.rs:270:24: replace match guard self.calibrated() with true in Kalman::own_mean_weight
+crates/rheon-core/src/kalman/gate.rs:270:24: replace match guard self.calibrated() with false in Kalman::own_mean_weight
+crates/rheon-core/src/kalman/gate.rs:271:43: replace && with || in Kalman::own_mean_weight
+crates/rheon-core/src/kalman/gate.rs:272:32: replace / with % in Kalman::own_mean_weight
+crates/rheon-core/src/kalman/gate.rs:272:32: replace / with * in Kalman::own_mean_weight
+crates/rheon-core/src/kalman/gate.rs:369:35: replace && with || in Kalman::open_starts
+crates/rheon-core/src/kalman/gate.rs:369:20: delete ! in Kalman::open_starts
+crates/rheon-core/src/ordinal/pairs.rs:66:5: replace link_factor -> f64 with 0.0
+crates/rheon-core/src/ordinal/pairs.rs:66:5: replace link_factor -> f64 with 1.0
+crates/rheon-core/src/ordinal/pairs.rs:66:5: replace link_factor -> f64 with -1.0
+crates/rheon-core/src/ordinal/pairs.rs:69:63: replace / with % in link_factor
+crates/rheon-core/src/ordinal/pairs.rs:69:63: replace / with * in link_factor
+crates/rheon-core/src/ordinal/pairs.rs:69:68: replace * with + in link_factor
+crates/rheon-core/src/ordinal/pairs.rs:69:68: replace * with / in link_factor
+crates/rheon-core/src/ordinal/pairs.rs:70:78: replace / with % in link_factor
+crates/rheon-core/src/ordinal/pairs.rs:70:78: replace / with * in link_factor
+crates/rheon-core/src/ordinal/pairs.rs:70:33: delete - in link_factor
+crates/rheon-core/src/ordinal/pairs.rs:70:40: replace < with == in link_factor
+crates/rheon-core/src/ordinal/pairs.rs:70:40: replace < with > in link_factor
+crates/rheon-core/src/ordinal/pairs.rs:70:47: delete - in link_factor
+crates/rheon-core/src/ordinal/pairs.rs:100:28: replace += with -= in ShareRatios::read
+crates/rheon-core/src/ordinal/pairs.rs:100:28: replace += with *= in ShareRatios::read
+crates/rheon-core/src/ordinal/pairs.rs:100:23: replace - with + in ShareRatios::read
+crates/rheon-core/src/ordinal/pairs.rs:100:23: replace - with / in ShareRatios::read
+crates/rheon-core/src/ordinal/pairs.rs:107:28: replace * with + in ShareRatios::read
+crates/rheon-core/src/ordinal/pairs.rs:107:28: replace * with / in ShareRatios::read
+crates/rheon-core/src/ordinal/pairs.rs:107:34: replace - with + in ShareRatios::read
+crates/rheon-core/src/ordinal/pairs.rs:107:34: replace - with / in ShareRatios::read
+crates/rheon-core/src/corrchange.rs:546:41: replace / with % in CorrChangeCfg::refuse_unusable
+crates/rheon-core/src/corrchange.rs:546:41: replace / with * in CorrChangeCfg::refuse_unusable
+crates/rheon-core/src/hmm/options.rs:628:42: replace && with || in HmmCfg::refuse_warm_rows
+crates/rheon-core/src/hoeffding_tree_regressor.rs:1656:9: replace HoeffdingTreeRegressor::least_cap -> u64 with 0
+crates/rheon-core/src/hoeffding_tree_regressor.rs:1656:9: replace HoeffdingTreeRegressor::least_cap -> u64 with 1

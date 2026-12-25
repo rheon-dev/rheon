@@ -5516,3 +5516,7 @@ mod ae_restore_tests;
 mod ae_serde_tests;
 #[cfg(test)]
 mod ae_update_tests;
+
+#[cfg(test)]
+#[path = "hmm/warm_given_tests.rs"]
+mod warm_given_tests;
