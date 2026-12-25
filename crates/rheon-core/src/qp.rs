@@ -2188,3 +2188,8 @@ mod second_linalg_tests;
 #[cfg(test)]
 #[path = "qp_second_subproblem_tests.rs"]
 mod bordered_tests;
+#[cfg(test)]
+mod parts_tests;
+
+#[cfg(test)]
+mod solve_tests;
