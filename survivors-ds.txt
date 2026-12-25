@@ -1,30 +1,17 @@
-crates/rheon-core/src/gramfit/shard_merge.rs:608:72: delete - in ExactGramAcc::to_ewcov
 crates/rheon-core/src/gramfit/shard_merge/open.rs:110:5: replace residual -> Whole with Default::default()
 crates/rheon-core/src/gramfit/shard_merge/open.rs:110:62: delete - in residual
-crates/rheon-core/src/gramfit/shard_merge/open.rs:120:5: replace div_rn -> f64 with 0.0
-crates/rheon-core/src/gramfit/shard_merge/open.rs:120:5: replace div_rn -> f64 with 1.0
-crates/rheon-core/src/gramfit/shard_merge/open.rs:120:5: replace div_rn -> f64 with -1.0
-crates/rheon-core/src/gramfit/shard_merge/open.rs:120:19: replace == with != in div_rn
 crates/rheon-core/src/gramfit/shard_merge/open.rs:131:35: replace || with && in div_rn
 crates/rheon-core/src/gramfit/shard_merge/open.rs:131:30: replace <= with > in div_rn
-crates/rheon-core/src/gramfit/shard_merge/open.rs:131:38: delete ! in div_rn
 crates/rheon-core/src/gramfit/shard_merge/open.rs:142:35: replace || with && in div_rn
 crates/rheon-core/src/gramfit/shard_merge/open.rs:142:30: replace >= with < in div_rn
-crates/rheon-core/src/gramfit/shard_merge/open.rs:142:38: delete ! in div_rn
-crates/rheon-core/src/gramfit/shard_merge/open.rs:406:18: delete - in OpenEwCov::moments
 crates/rheon-core/src/gramfit/shard_merge/whole.rs:26:5: replace carry with ()
 crates/rheon-core/src/gramfit/shard_merge/whole.rs:28:14: replace += with -= in carry
-crates/rheon-core/src/gramfit/shard_merge/whole.rs:28:14: replace += with *= in carry
-crates/rheon-core/src/gramfit/shard_merge/whole.rs:29:19: replace & with | in carry
-crates/rheon-core/src/gramfit/shard_merge/whole.rs:29:19: replace & with ^ in carry
-crates/rheon-core/src/gramfit/shard_merge/whole.rs:30:14: replace >>= with <<= in carry
 crates/rheon-core/src/gramfit/shard_merge/whole.rs:37:9: replace Whole::of_digits -> Self with Default::default()
 crates/rheon-core/src/gramfit/shard_merge/whole.rs:38:52: replace < with == in Whole::of_digits
 crates/rheon-core/src/gramfit/shard_merge/whole.rs:38:52: replace < with > in Whole::of_digits
 crates/rheon-core/src/gramfit/shard_merge/whole.rs:38:52: replace < with <= in Whole::of_digits
 crates/rheon-core/src/gramfit/shard_merge/whole.rs:40:44: delete - in Whole::of_digits
 crates/rheon-core/src/gramfit/shard_merge/whole.rs:48:9: replace Whole::signed -> Self with Default::default()
-crates/rheon-core/src/gramfit/shard_merge/whole.rs:48:27: replace == with != in Whole::signed
 crates/rheon-core/src/gramfit/shard_merge/whole.rs:52:47: delete - in Whole::signed
 crates/rheon-core/src/gramfit/shard_merge/whole.rs:59:9: replace Whole::of -> Self with Default::default()
 crates/rheon-core/src/gramfit/shard_merge/whole.rs:61:37: replace & with | in Whole::of

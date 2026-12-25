@@ -1,0 +1,13 @@
+crates/rheon-core/src/gramfit/shard_merge.rs:608:72: delete - in ExactGramAcc::to_ewcov
+crates/rheon-core/src/gramfit/shard_merge/open.rs:120:5: replace div_rn -> f64 with 0.0
+crates/rheon-core/src/gramfit/shard_merge/open.rs:120:5: replace div_rn -> f64 with 1.0
+crates/rheon-core/src/gramfit/shard_merge/open.rs:120:5: replace div_rn -> f64 with -1.0
+crates/rheon-core/src/gramfit/shard_merge/open.rs:120:19: replace == with != in div_rn
+crates/rheon-core/src/gramfit/shard_merge/open.rs:131:38: delete ! in div_rn
+crates/rheon-core/src/gramfit/shard_merge/open.rs:142:38: delete ! in div_rn
+crates/rheon-core/src/gramfit/shard_merge/open.rs:406:18: delete - in OpenEwCov::moments
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:28:14: replace += with *= in carry
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:29:19: replace & with | in carry
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:29:19: replace & with ^ in carry
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:30:14: replace >>= with <<= in carry
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:48:27: replace == with != in Whole::signed
