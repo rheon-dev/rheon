@@ -22,3 +22,23 @@ crates/rheon-core/src/health_ks.rs:676:9: replace FeatureHealthKs::test -> (f64,
 crates/rheon-core/src/health_ks.rs:676:9: replace FeatureHealthKs::test -> (f64, f64) with (-1.0, 0.0)
 crates/rheon-core/src/health_ks.rs:676:9: replace FeatureHealthKs::test -> (f64, f64) with (-1.0, 1.0)
 crates/rheon-core/src/health_ks.rs:676:9: replace FeatureHealthKs::test -> (f64, f64) with (-1.0, -1.0)
+crates/rheon-core/src/hoeffding_tree_classifier.rs:850:9: replace HurdlePool::of -> Self with Default::default()
+crates/rheon-core/src/hoeffding_tree_classifier.rs:904:9: replace HurdlePool::term -> f64 with 0.0
+crates/rheon-core/src/hoeffding_tree_classifier.rs:904:9: replace HurdlePool::term -> f64 with 1.0
+crates/rheon-core/src/hoeffding_tree_classifier.rs:904:9: replace HurdlePool::term -> f64 with -1.0
+crates/rheon-core/src/hoeffding_tree_classifier.rs:941:22: replace + with - in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:941:22: replace + with * in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:1254:9: replace HoeffdingTreeClassifier::nb_class_finite_terms -> Option<usize> with None
+crates/rheon-core/src/hoeffding_tree_classifier.rs:1254:9: replace HoeffdingTreeClassifier::nb_class_finite_terms -> Option<usize> with Some(0)
+crates/rheon-core/src/hoeffding_tree_classifier.rs:1254:9: replace HoeffdingTreeClassifier::nb_class_finite_terms -> Option<usize> with Some(1)
+crates/rheon-core/src/hoeffding_tree_classifier.rs:1520:9: replace HoeffdingTreeClassifier::score_nb_overflow_fallback -> Option<usize> with None
+crates/rheon-core/src/hoeffding_tree_classifier.rs:1520:9: replace HoeffdingTreeClassifier::score_nb_overflow_fallback -> Option<usize> with Some(0)
+crates/rheon-core/src/hoeffding_tree_classifier.rs:1520:9: replace HoeffdingTreeClassifier::score_nb_overflow_fallback -> Option<usize> with Some(1)
+crates/rheon-core/src/hoeffding_tree_classifier.rs:1575:9: replace HoeffdingTreeClassifier::nb_scored -> Option<u64> with None
+crates/rheon-core/src/hoeffding_tree_classifier.rs:1575:9: replace HoeffdingTreeClassifier::nb_scored -> Option<u64> with Some(0)
+crates/rheon-core/src/hoeffding_tree_classifier.rs:1575:9: replace HoeffdingTreeClassifier::nb_scored -> Option<u64> with Some(1)
+crates/rheon-core/src/hoeffding_tree_classifier.rs:1941:9: replace HoeffdingTreeClassifier::first_mix -> bool with true
+crates/rheon-core/src/hoeffding_tree_classifier.rs:1941:9: replace HoeffdingTreeClassifier::first_mix -> bool with false
+crates/rheon-core/src/hoeffding_tree_classifier/split.rs:163:5: replace clip_from_pooled -> f64 with 0.0
+crates/rheon-core/src/hoeffding_tree_classifier/split.rs:163:5: replace clip_from_pooled -> f64 with 1.0
+crates/rheon-core/src/hoeffding_tree_classifier/split.rs:163:5: replace clip_from_pooled -> f64 with -1.0
