@@ -411,3 +411,81 @@ square of their sum does not (weights near 1.5e-162: 64 rows give `w_sum^2` 9.2e
 Kish's count is then 0, and infinite in the mutant, which may commit. A late row's \
 weight decays without a floor, so it takes about 540 half-lives of lateness at weight 1, \
 206 at weight 1e-100, past the documented bound"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_root"
+mutation = "replace * with +"
+line_has = "&& (next - u).abs() <= ROOT_ROUNDING * (1.0 + 1.0 / m) * u;"
+columns = [58, 76]
+kind = "input-bound"
+why = "a looser stop takes a gross step only at m past 1e17: over 400,000 rows of c, eta and y to e^50 and m to 4.5e15 (the largest a power gives) no row differs; at m near 1e18 the mean moves by orders of magnitude"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_root"
+mutation = "replace + with *"
+line_has = "&& (next - u).abs() <= ROOT_ROUNDING * (1.0 + 1.0 / m) * u;"
+columns = [65]
+kind = "rounding"
+why = "the stop asks 64/m ulps: stalled steps are at most 9.3/m, gross ones at least 1e15, so no row of 400,000 differs"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_root"
+mutation = "replace / with %"
+line_has = "&& (next - u).abs() <= ROOT_ROUNDING * (1.0 + 1.0 / m) * u;"
+columns = [71]
+kind = "below-error"
+why = "the stop differs at m under 0.02: a stalled step goes to the bisection, whose root is within 1.2e-13 of it in ln u, over 400,000 rows"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_root"
+mutation = "replace / with *"
+line_has = "&& (next - u).abs() <= ROOT_ROUNDING * (1.0 + 1.0 / m) * u;"
+columns = [71]
+kind = "below-error"
+why = "the stop differs at m under 0.02: a stalled step goes to the bisection, whose root is within 1.2e-13 of it in ln u, over 400,000 rows"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_root"
+mutation = "replace * with +"
+line_has = "at_root = slope.is_finite() && (next - mu).abs() <= ROOT_ROUNDING * (1.0 + m) * mu;"
+columns = [79, 91]
+kind = "below-error"
+why = "a stalled step of the mean form is at most 21 (1 + m) ulps, under both stops, over 616,000 rows with c, eta and y to e^50, and no row differs; to e^200 the steps reach 64 (1 + m) and the two part, by at most 6e-14 in ln u"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_root"
+mutation = "replace + with *"
+line_has = "at_root = slope.is_finite() && (next - mu).abs() <= ROOT_ROUNDING * (1.0 + m) * mu;"
+columns = [86]
+kind = "below-error"
+why = "a stalled step of the mean form is at most 21 (1 + m) ulps, under both stops, over 616,000 rows with c, eta and y to e^50, and no row differs; to e^200 the steps reach 64 (1 + m) and the two part, by at most 6e-14 in ln u"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_root_bracketed"
+mutation = "replace > with >="
+line_has = "while hi - lo > f64::EPSILON * lo.abs().max(1.0) {"
+kind = "rounding"
+why = "one more halving where the width is exactly the stop: over 600,000 rows u differs by at most 3.3e-15 (3e-14 with them to e^200)"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_root_bracketed"
+mutation = "replace * with /"
+line_has = "while hi - lo > f64::EPSILON * lo.abs().max(1.0) {"
+kind = "rounding"
+why = "a tighter stop past ln u of 1, where the doubles leave no room to halve: no row of 600,000 differs"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_root_bracketed"
+mutation = "replace < with <="
+line_has = "if f(mid) < 0.0 {"
+kind = "below-error"
+why = "which end takes a midpoint that reads 0: over 600,000 rows u moves by at most 6e-11, where the root read at 60 digits shows both forms off by 3e-11"

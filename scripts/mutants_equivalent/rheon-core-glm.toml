@@ -878,13 +878,7 @@ function = "Level::identified"
 mutation = "delete match arm GlmFamily::Binomial"
 line_has = "GlmFamily::Binomial => swy * (1.0 - ybar),"
 why = """the binomial reads `scaled` only to refuse a share of 0 or 1, which \
-its effective ones and zeros, each above a half, refuse as well. It also forms \
-`most`, held above 0 before the family's arm, and `most` cannot underflow at \
-weights from 1e-100 up: the test is asked just after a row of such a weight \
-joins the sums, and where the arm can answer true `most` is at least `1/(4n^2)` \
-at a Kish count `n` of the rows, so its numerator `(se_cut * scaled)^2` is at \
-least `w2/(4n^2)`, where `w2` holds that row's `w^2 >= 1e-200`; a mutant's \
-`scaled` is no smaller, so none moves what is refused"""
+its effective ones and zeros, each above a half, refuse as well"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/glm/level.rs"
@@ -892,13 +886,7 @@ function = "Level::identified"
 mutation = "replace * with +"
 line_has = "GlmFamily::Binomial => swy * (1.0 - ybar),"
 why = """the binomial reads `scaled` only to refuse a share of 0 or 1, which \
-its effective ones and zeros, each above a half, refuse as well. It also forms \
-`most`, held above 0 before the family's arm, and `most` cannot underflow at \
-weights from 1e-100 up: the test is asked just after a row of such a weight \
-joins the sums, and where the arm can answer true `most` is at least `1/(4n^2)` \
-at a Kish count `n` of the rows, so its numerator `(se_cut * scaled)^2` is at \
-least `w2/(4n^2)`, where `w2` holds that row's `w^2 >= 1e-200`; a mutant's \
-`scaled` is no smaller, so none moves what is refused"""
+its effective ones and zeros, each above a half, refuse as well"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/glm/level.rs"
@@ -906,13 +894,7 @@ function = "Level::identified"
 mutation = "replace * with /"
 line_has = "GlmFamily::Binomial => swy * (1.0 - ybar),"
 why = """the binomial reads `scaled` only to refuse a share of 0 or 1, which \
-its effective ones and zeros, each above a half, refuse as well. It also forms \
-`most`, held above 0 before the family's arm, and `most` cannot underflow at \
-weights from 1e-100 up: the test is asked just after a row of such a weight \
-joins the sums, and where the arm can answer true `most` is at least `1/(4n^2)` \
-at a Kish count `n` of the rows, so its numerator `(se_cut * scaled)^2` is at \
-least `w2/(4n^2)`, where `w2` holds that row's `w^2 >= 1e-200`; a mutant's \
-`scaled` is no smaller, so none moves what is refused"""
+its effective ones and zeros, each above a half, refuse as well"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/glm/level.rs"
@@ -920,13 +902,7 @@ function = "Level::identified"
 mutation = "replace - with +"
 line_has = "GlmFamily::Binomial => swy * (1.0 - ybar),"
 why = """the binomial reads `scaled` only to refuse a share of 0 or 1, which \
-its effective ones and zeros, each above a half, refuse as well. It also forms \
-`most`, held above 0 before the family's arm, and `most` cannot underflow at \
-weights from 1e-100 up: the test is asked just after a row of such a weight \
-joins the sums, and where the arm can answer true `most` is at least `1/(4n^2)` \
-at a Kish count `n` of the rows, so its numerator `(se_cut * scaled)^2` is at \
-least `w2/(4n^2)`, where `w2` holds that row's `w^2 >= 1e-200`; a mutant's \
-`scaled` is no smaller, so none moves what is refused"""
+its effective ones and zeros, each above a half, refuse as well"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/glm/level.rs"
@@ -934,13 +910,7 @@ function = "Level::identified"
 mutation = "replace - with /"
 line_has = "GlmFamily::Binomial => swy * (1.0 - ybar),"
 why = """the binomial reads `scaled` only to refuse a share of 0 or 1, which \
-its effective ones and zeros, each above a half, refuse as well. It also forms \
-`most`, held above 0 before the family's arm, and `most` cannot underflow at \
-weights from 1e-100 up: the test is asked just after a row of such a weight \
-joins the sums, and where the arm can answer true `most` is at least `1/(4n^2)` \
-at a Kish count `n` of the rows, so its numerator `(se_cut * scaled)^2` is at \
-least `w2/(4n^2)`, where `w2` holds that row's `w^2 >= 1e-200`; a mutant's \
-`scaled` is no smaller, so none moves what is refused"""
+its effective ones and zeros, each above a half, refuse as well"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/glm/curvature.rs"
@@ -1083,3 +1053,12 @@ line_has = "if g00 > info_cap {"
 why = """at `g00 = info_cap`, which is above 0 and finite here, the quotient \
 `g00 / info_cap` is exactly 1 and `s² · 1` is `s²`, the other branch's \
 answer"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_root_bracketed"
+mutation = "replace || with &&"
+line_has = "if mid <= lo || mid >= hi {"
+why = """the midpoint lands on an end only where the two are adjacent doubles, \
+whose width is at most `eps max(1, |lo|)`, where the loop's own test has \
+already stopped"""
