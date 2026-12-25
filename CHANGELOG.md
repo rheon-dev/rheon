@@ -1248,6 +1248,12 @@ functions or window operators, outside the `Moves:` grammar.
   tree of logits, more one a class under a softmax; the regressor grows one
   tree a target. Parameter names are river's.
 
+  A leaf certain of a class leaves it once its rows are of another, at any
+  `lambda_value`. The Hessian `p (1 - p)` is then next to 0 or 0, and a
+  classifier's row whose Newton step could raise its log-loss brings the least
+  curvature that cannot, `tanh(m / 2) / (2 m)` at a margin `m`. That is so
+  only at a `lambda_value` under 0.05.
+
   No output turns on a unit. Rows are counted by Kish's `W^2 / sum(w^2)`,
   so a factor on the weights changes nothing; `gamma` is counted in the
   leaf's variance of the target and the regressor's root predicts its rows'

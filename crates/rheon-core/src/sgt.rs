@@ -102,6 +102,15 @@
 //! Where a leaf's rows have one Hessian (squared error, two classes) a bin
 //! holds no moments of it, 56 bytes against softmax's 88.
 //!
+//! ## Where a leaf is certain
+//!
+//! The Hessian `p (1 - p)` of a certain class is next to 0, and then 0. Without
+//! a `lambda_value` to hold it, the Newton step of the rows the leaf is wrong on
+//! is past any score the loss has a shape at. Where `h + lambda_value` is under
+//! half the least curvature `c` that bounds the loss from a row's margin, the
+//! row brings `c` instead ([`step_hessian`]). A step then never raises the
+//! loss. At a `lambda_value` of 0.05 or more no row does.
+//!
 //! **Where this leaves the paper.** Gouk et al. and their code compare a
 //! split's `dL(v_j, 0)` with the leaf's `dL(v0, 0)` and then test the lower of
 //! the two against 0. A split contains the leaf's own step, so once the leaf's
@@ -1221,6 +1230,63 @@ impl SgtLoss {
     }
 }
 
+/// From this `lambda_value` up a step never needs [`step_hessian`]'s bound:
+/// `c(m) / 2 - p (1 - p)` is at most 0.0434, at a margin of 3.6.
+const LAMBDA_BOUNDS: f64 = 0.05;
+
+/// The Hessian a row of class probability `p` brings to a step: its own,
+/// `h = p (1 - p)`, or where a step by it could raise the row's log-loss, the
+/// least curvature that cannot. `margin` is the score less the log of the
+/// other classes' summed exponentials, so that `p = sigmoid(margin)`; `trees`
+/// is how many trees of one row step at once, 2 for the most that matter.
+///
+/// **Why not `h` alone.** `h` is the curvature at the score a step starts
+/// from. A certain leaf's is `e^-|m|`, and 0 once `p` rounds to 1, while the
+/// slope of the rows it is wrong on is 1: the step `1 / h` is past any score
+/// the loss has a shape at, or past the doubles.
+///
+/// **What is known at any score.** Along the score the log-loss lies under
+/// every quadratic that touches it at `m` with curvature at least
+/// ```text
+/// c(m) = tanh(m / 2) / (2 m)
+/// ```
+/// the least that does so, which touches it again at `-m` (Jaakkola and
+/// Jordan 2000; de Leeuw and Lange 2009). It is 1/4 at 0, never below `h`, and
+/// falls as `1 / 2|m|`, not as `e^-|m|`: no margin loses it to rounding. A
+/// step `-g / D` lowers a quadratic of curvature `c`, and so the loss, for
+/// every `D` over `c / 2`. The bounds add over rows, so the same holds of a
+/// leaf's step, and of a side's of a cut, by the rows' means.
+///
+/// So `h` stands while `h + lambda_value >= c / 2`, and else the row brings the
+/// Hessian that makes the sum the bound's own `c`. Rows a certain leaf is all
+/// wrong on then take it from `m` to `-m`, as sure of their class as it was of
+/// the other; rows of both classes, between. At the default `lambda_value` of
+/// 0.1 the sum is at least `0.95 c` at every margin, so nothing changes there.
+///
+/// Under softmax a row's trees step together. Where two share its slope, the
+/// margin moves by both steps, so the bound is twice `c`: with `c` a leaf of
+/// two classes in equal parts would swing between `m` and `-m`.
+#[inline]
+pub(crate) fn step_hessian(
+    h: f64,
+    margin: impl FnOnce() -> f64,
+    lambda_value: f64,
+    trees: f64,
+) -> f64 {
+    // `c / 2` is at most 1/8.
+    if lambda_value >= LAMBDA_BOUNDS || h + lambda_value >= 0.125 {
+        return h;
+    }
+    // Over 1.7 here, since `h < 1/8`.
+    let m = margin().abs();
+    let c = libm::tanh(0.5 * m) / (2.0 * m);
+    if h + lambda_value >= 0.5 * c {
+        h
+    } else {
+        trees * c - lambda_value
+    }
+}
+
 /// An active leaf's observers, one a feature; none in an inactive leaf.
 #[derive(Debug, Clone, PartialEq)]
 enum Bins {
@@ -1279,6 +1345,17 @@ impl SgtTreeParams {
             DEFAULT_RADIUS_SPAN_SD / (self.max_bins as f64)
         }
     }
+
+    /// The Hessian every row of a leaf of value `f` brings to a step
+    /// ([`step_hessian`]; unused under softmax, whose rows each bring theirs).
+    #[inline]
+    fn row_hessian(self, f: f64) -> f64 {
+        let h = self.loss.leaf_hessian(f);
+        match self.loss {
+            SgtLoss::Logistic => step_hessian(h, || f, self.lambda_value, 1.0),
+            SgtLoss::Squared | SgtLoss::Softmax => h,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1329,7 +1406,11 @@ impl SgtLeaf {
     /// The rows a cut is read from: those the bins hold, which outlast a step
     /// of the leaf's own value, or [`Self::own`] where there are no bins.
     fn held(&self, loss: SgtLoss) -> GradHessStats {
-        let h = loss.leaf_hessian(self.prediction);
+        self.held_at(loss.leaf_hessian(self.prediction))
+    }
+
+    /// [`Self::held`], the Hessian of rows that have one being `h`.
+    fn held_at(&self, h: f64) -> GradHessStats {
         let bins = on_bins!(&self.observers, o => o.first().map(|o| o.total(h)), None);
         bins.filter(|b| b.n > 0.0).unwrap_or_else(|| self.own())
     }
@@ -1563,7 +1644,7 @@ impl SgtTree {
         let (before, newest) = (leaf.stats, std::mem::take(&mut leaf.since));
         leaf.stats = before.merge(newest);
         let own = leaf.stats;
-        let held = leaf.held(p.loss);
+        let held = leaf.held_at(p.row_hessian(leaf.prediction));
         let n_held = held.kish_n();
         if n_held <= 1.0 {
             return;
@@ -1618,7 +1699,7 @@ impl SgtTree {
         let mut best: Option<(usize, SgtSplitCandidate)> = None;
         let mut cuts = 0usize;
         if can_split {
-            let h = p.loss.leaf_hessian(leaf.prediction);
+            let h = p.row_hessian(leaf.prediction);
             on_bins!(&leaf.observers, o => for (fi, obs) in o.iter().enumerate() {
                 if adaptive && obs.provisional {
                     continue;
@@ -1977,5 +2058,7 @@ pub(crate) fn validate_sgt_common(
     }
 }
 
+#[cfg(test)]
+mod certain_tests;
 #[cfg(test)]
 mod tests;

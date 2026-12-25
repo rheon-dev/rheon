@@ -21,7 +21,7 @@ use crate::model::{
 };
 use crate::sgt::{
     DEFAULT_MAX_DEPTH, SgtLoss, SgtTree, SgtTreeParams, sgt_obs_reserve, sgt_tree_struct_bytes,
-    validate_sgt_common,
+    step_hessian, validate_sgt_common,
 };
 
 /// Packed model-level header bytes (`w_sum`, `labeled_weight`, settings).
@@ -218,6 +218,34 @@ fn softmax_into(logits: &[f64], probs: &mut [f64]) {
     }
 }
 
+/// Each class's margin, `z_c - ln sum_{k != c} exp(z_k)`, which its softmax
+/// probability is the sigmoid of. The largest score is left out of the others'
+/// sum before the exponentials: subtracted after, it would leave no digit.
+pub(super) fn margins(logits: &[f64]) -> Vec<f64> {
+    let largest = |skip: usize| {
+        (logits.iter().enumerate())
+            .filter(|(c, _)| *c != skip)
+            .fold(
+                (0, f64::NEG_INFINITY),
+                |m, (c, &z)| {
+                    if z > m.1 { (c, z) } else { m }
+                },
+            )
+    };
+    let (top, z_top) = largest(logits.len());
+    let (_, z_next) = largest(top);
+    let others = logits.iter().enumerate().filter(|(c, _)| *c != top);
+    // Both sums hold a term of 1: the next largest's, and the largest's.
+    let next: f64 = others.map(|(_, z)| libm::exp(z - z_next)).sum();
+    let all: f64 = logits.iter().map(|z| libm::exp(z - z_top)).sum();
+    (logits.iter().enumerate())
+        .map(|(c, &z)| match c == top {
+            true => (z - z_next) - libm::log(next),
+            false => (z - z_top) - libm::log(all - libm::exp(z - z_top)),
+        })
+        .collect()
+}
+
 /// Stochastic Gradient Tree online classifier (Gouk, Pfahringer and Frank 2019).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SgtClassifier {
@@ -402,12 +430,33 @@ impl SgtClassifier {
             probs[0] = 1.0 - p1;
             probs[1] = p1;
         } else {
-            let mut logits = vec![0.0; self.cfg.n_classes];
-            for (dst, tree) in logits.iter_mut().zip(&self.trees) {
-                *dst = tree.predict_raw(x, p);
-            }
-            softmax_into(&logits, probs);
+            softmax_into(&self.logits(x), probs);
         }
+    }
+
+    /// Each tree's score of the row.
+    fn logits(&self, x: &[f64]) -> Vec<f64> {
+        let p = self.cfg.tree_params();
+        self.trees.iter().map(|t| t.predict_raw(x, p)).collect()
+    }
+
+    /// The Hessian the row brings to each tree's step ([`step_hessian`]), from
+    /// its probabilities.
+    fn row_hessians(&self, x: &[f64], probs: &[f64]) -> Vec<f64> {
+        let lambda = self.cfg.lambda_value;
+        if self.cfg.n_classes == 2 {
+            let h = probs[1] * (1.0 - probs[1]);
+            let score = || self.trees[0].predict_raw(x, self.cfg.tree_params());
+            return vec![step_hessian(h, score, lambda, 1.0)];
+        }
+        // The scores are read again only where a row needs its margin.
+        let mut held: Option<Vec<f64>> = None;
+        (probs.iter().enumerate())
+            .map(|(c, &pc)| {
+                let margin = || held.get_or_insert_with(|| margins(&self.logits(x)))[c];
+                step_hessian(pc * (1.0 - pc), margin, lambda, 2.0)
+            })
+            .collect()
     }
 
     fn score_into(&self, x: &[f64], out: &mut Step, probs_out: Option<&mut Vec<f64>>) {
@@ -507,17 +556,15 @@ impl SgtClassifier {
 
         let p = self.cfg.tree_params();
         let budget = self.cfg.per_tree_budget();
+        let hessians = self.row_hessians(x, &probs);
         if self.cfg.n_classes == 2 {
-            let p1 = probs[1];
-            let g = p1 - (c as f64);
-            let h = p1 * (1.0 - p1);
-            self.trees[0].update_with_grad_hess(x, g, h, weight, p, budget);
+            let g = probs[1] - (c as f64);
+            self.trees[0].update_with_grad_hess(x, g, hessians[0], weight, p, budget);
         } else {
             for (ci, tree) in self.trees.iter_mut().enumerate() {
                 let pc = probs[ci];
                 let g = pc - if ci == c { 1.0 } else { 0.0 };
-                let h = pc * (1.0 - pc);
-                tree.update_with_grad_hess(x, g, h, weight, p, budget);
+                tree.update_with_grad_hess(x, g, hessians[ci], weight, p, budget);
             }
         }
     }
