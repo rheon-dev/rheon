@@ -6286,3 +6286,23 @@ mutation = "replace < with <="
 line_has = "} else if !POSITIVE && rho < -l1 {"
 why = """the two part only at `rho = -l1`, where the mutant's `(rho + l1) / \
 denom` is `+0.0 / denom`, the `0.0` the original returns"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lasso.rs"
+function = "<impl OnlineModel for Lasso>::step_row_into"
+mutation = "replace - with +"
+line_has = "let fine = |yj: f64, p: f64| ((yj - p) * (yj - p)).is_finite();"
+why = """either `-`: whether the product is finite is what is read, and it is \
+the same. `yj` is within the input bound of 1e100 (`step` drops one past it), \
+so under `|p| < 1e150` both products are finite, and over it `yj` is below \
+the last bit of `p`, leaving `±p²` either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lasso.rs"
+function = "<impl OnlineModel for Lasso>::step_row_into"
+mutation = "replace || with &&"
+line_has = "if holds || weight <= 0.0 {"
+why = """only scratch differs. The sizes taken before the row are read by \
+`reaches_floor` alone, only where `!holds`, and it answers `false` at a \
+weight of 0, whose row returns before the answer is read; where the mutant \
+fills them under `holds`, nothing reads them"""
