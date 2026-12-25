@@ -2,7 +2,10 @@
 rule against its definition or a third party.
 
 ``hmm`` and ``kmeans`` seed through the same function over the first
-``warm_rows`` learned rows. ``hmm`` then reads the buffer once through the
+``warm_rows`` learned rows, ``hmm`` with each feature in units of its
+weighted spread over them (:func:`spread`): each rule below is applied to
+the standardized rows, which is the oracle, and its states are put back in
+the features' own units. ``hmm`` then reads the buffer once through the
 seeds it chose: each buffered row joins the state of its nearest seed at
 its weight, so after the ``warm_rows``-th row each state holds the weighted
 mean and weight of the rows nearest its seed. That is what is observable,
@@ -119,6 +122,15 @@ def farthest(x: np.ndarray, k: int) -> np.ndarray:
     return np.array(out)
 
 
+def spread(x: np.ndarray, w: np.ndarray) -> np.ndarray:
+    """Each column's weighted standard deviation over the rows."""
+    return np.sqrt(np.average((x - np.average(x, axis=0, weights=w)) ** 2, axis=0, weights=w))
+
+
+#: The second feature's unit in the tests of each rule: the start is the same.
+UNITS = np.array([1.0, 250.0])
+
+
 def rel(a: np.ndarray, b: np.ndarray) -> float:
     return float((np.abs(a - b) / (1.0 + np.abs(b))).max())
 
@@ -137,10 +149,13 @@ def test_the_deterministic_rules_are_their_definitions(init, rule, seed):
     definitions' seeds read through it; nothing is seeded a row before
     ``warm_rows``."""
     x, w = blobs(seed)
+    x = x * UNITS
     k = 4
     *_, early = states_after(x, w, k, init, rows=len(x) - 1)
     means, weights, seeded = states_after(x, w, k, init)
-    want_means, want_weights = through(x, w, rule(x, k))
+    s = spread(x, w)
+    want_means, want_weights = through(x / s, w, rule(x / s, k))
+    means = means / s
     assert not early and seeded
     assert rel(means, want_means) <= TOL
     assert rel(weights, want_weights) <= TOL
@@ -150,11 +165,14 @@ def test_the_deterministic_rules_are_their_definitions(init, rule, seed):
 def test_the_default_rule_is_scikit_learns_kmeans(seed):
     """``"lloyd"``, the default: the states after the warm-up are
     scikit-learn's ``KMeans(n_init=10)`` centres on the same weighted rows,
-    up to the order of the states (both reach the same optimum on these
+    standardized, up to the order of the states (both reach the same optimum on these
     separated blobs: the inertia printed is the same to rounding)."""
     x, w = blobs(seed)
+    x = x * UNITS
     k = 4
     means, _, _ = states_after(x, w, k, "lloyd")
+    s = spread(x, w)
+    x, means = x / s, means / s
     fit = KMeans(k, n_init=10, init="k-means++", algorithm="lloyd", tol=0.0, random_state=seed)
     centres = fit.fit(x, sample_weight=w).cluster_centers_
     order = [int(np.argmin(((centres - m) ** 2).sum(axis=1))) for m in means]
@@ -179,7 +197,7 @@ def kmeanspp_potentials(seed: int) -> tuple[np.ndarray, np.ndarray]:
     scikit-learn's (``random_state`` likewise), on overlapping blobs where
     the seeding varies."""
     x, w = blobs(1 + seed, n=300, k=8)
-    x = x / 1.5  # eight blobs, spread 0.4 in a box of side 8: they overlap
+    x = x / spread(x, w)  # eight blobs, which overlap, in the units seeded in
     k = 6
 
     def potential(means: np.ndarray) -> float:

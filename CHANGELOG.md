@@ -1534,6 +1534,23 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **`hmm` seeds its regimes in units of each feature's spread.** The start
+  parts the first `warm_rows` rows by their distances, which were in the
+  features' own units: a feature that tells no regime apart took the partition
+  if its unit was large enough, and the filter did not find its way back. With
+  two regimes 3 apart in one feature and noise in another, a noise three times
+  as wide left half the rows in the wrong regime. Each feature is now read in
+  units of its weighted spread over those rows, and one that is constant there
+  counts for nothing, so a change of units changes no regime. The regimes'
+  means and covariances are the raw rows', as before, and `means` and `covs`
+  given are not touched.
+  - A bank saved by 2.2.0 or earlier seeds as it did, also a group first met
+    after the load. The rule is held in the saved spec, as `hmm_seed_metric`.
+  - A partition depends on the features' directions still: a regime that shows
+    only in a combination of features is not made easier to find.
+
+  Moves: `hmm.*` seeded from its first rows, because the partition is taken in
+  other units.
 - **`hmm` counts a row whose likeliest state the chain cannot be in.** Where a
   transition is exactly 0 (a `transition` with zeros, or
   `transition_prior=0`), a row over 745 nats likelier under a state the chain

@@ -305,7 +305,7 @@ Online Gaussian hidden Markov model filtering latent regime probabilities and st
 | **Inputs & outputs** | `features` (and, for a switching regression, a `target` column), `n_components` → `filtered_state<j>`, `predicted_state<j>`, `state`, `loglik`, `coef`, optional `smoothed_state<j>` and `smoothed_for`. |
 | **Cost & state** | $O(K^2 + K d^2)$ (`d >= 13` Cholesky fast path) or $O(K d^3)$ (`d < 13`, `"full"`); $O(K^2 + K d^2)$ state (+ smoother ring). |
 | **Decay & window** | `half_life` decays transition counts and state moments toward stabilized prior `Psi`; refuses `window_size`. |
-| **Warm-up & gates** | Default `min_weight=0`; withholds `below_warm_rows` during seeding (`warm_rows=1000` default or `warm_span`). |
+| **Warm-up & gates** | Default `min_weight=0`; withholds `below_warm_rows` during seeding (`warm_rows=1000` default or `warm_span`). Seeding measures each feature in units of its spread over those rows. |
 
 Use `hmm` to infer recurring latent regimes whose sequence persists across time via a learned transition matrix. Use [`ew_class`](clustering.md#ew_class--gaussian-classification-on-ew_cov-moments) when a column provides explicit class values. `hmm` runs the same Gaussian emission arithmetic unsupervised over hidden states.
 
