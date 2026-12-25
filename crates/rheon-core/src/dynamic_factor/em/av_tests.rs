@@ -272,7 +272,7 @@ fn a_long_step_stops_at_kishs_count() {
         let x = stats(v, sq);
         let k = f64::min(floor, v * v / sq);
         let got = x.step_decay(1e-9, w, floor);
-        assert!(got <= 1.0 && got >= 1e-9, "{got}");
+        assert!((1e-9..=1.0).contains(&got), "{got}");
         let n = count(v, sq, w, got);
         assert!(
             (n - k).abs() <= 1e-9 * k,
@@ -417,7 +417,7 @@ fn a_transition_without_a_definite_matrix_is_refused() {
     let mut x = Stats::new(&s);
     x.aa[0] = 4.0;
     // The lag is 0 on every row.
-    x.aa[(1) * k + 1] = 3.0;
+    x.aa[k + 1] = 3.0;
     assert!(!x.transition(&s, &mut w), "no spread in the lag");
     // f_t = 2 f_{t−1} exactly: rows (lag 1, f 2).
     let mut x = Stats::new(&s);
