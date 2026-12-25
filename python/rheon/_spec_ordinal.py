@@ -70,7 +70,11 @@ def ordinal(
         gets none, and one no row has taken gets ``R/C`` of a row, its share
         that rather than a threshold at infinity. A ridge of ``R`` rows holds
         the slopes in units of each feature's spread; it ages with the rows
-        once the start has ended, as a row learned then does. Without a
+        once the start has ended, as a row learned then does. Beside a class
+        no row has taken, a ridge of about ``1e-9`` or less can leave the
+        start's batch fit unable to converge, and under ``"cloglog"`` one of
+        about ``0.01`` or less withholds most rows where that class is the
+        top one. Without a
         half-life the ridge fades beside the rows' weight; under one both
         parts fade where the classes are all present.
     ``offset``

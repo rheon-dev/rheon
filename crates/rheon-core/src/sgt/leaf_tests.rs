@@ -39,6 +39,9 @@ fn moments(rows: &[Row]) -> GradHessStats {
         g_var2: dev(&|r| (r.g - g2).powi(2)),
         h_var2: dev(&|r| (r.h - h2).powi(2)),
         gh_cov2: dev(&|r| (r.g - g2) * (r.h - h2)),
+        // Rows whose own Hessian serves a step either way.
+        up: mean(|r| r.h),
+        down: mean(|r| r.h),
     }
 }
 
@@ -89,7 +92,7 @@ fn attempted(p: SgtTreeParams, rows: &[Row]) -> SgtTree {
     };
     let mut t = SgtTree::new(p);
     for r in rows {
-        t.update_with_grad_hess(&[r.x], r.g, r.h, r.w, p, u64::MAX);
+        t.update_with_grad_hess(&[r.x], r.g, r.h.into(), r.w, p, u64::MAX);
     }
     t
 }
@@ -115,7 +118,7 @@ fn a_step_moves_every_held_gradient_by_the_change_of_the_score() {
     for loss in [SgtLoss::Squared, SgtLoss::Logistic, SgtLoss::Softmax] {
         let mut leaf = SgtLeaf::new(from, 0, vec![1.0], true, loss);
         on_bins!(&mut leaf.observers, o => for r in &rows {
-            o[0].update(r.x, r.g, r.h, r.w, 32);
+            o[0].update(r.x, r.g, r.h.into(), r.w, 32);
         }, ());
         let was = leaf.held(loss);
         // The newest rows are of the earlier ones' law, so the bins stay.
@@ -254,13 +257,13 @@ fn a_cut_of_no_gain_never_displaces_an_earlier_one() {
     // change no loss at any cut, to the bit.
     let mut o: SgtQoObserver<GradStats> = SgtQoObserver::new(1.0);
     for x in [0.5, 1.5, 2.5] {
-        o.update(x, 0.0, 1.0, 1.0, 32);
+        o.update(x, 0.0, 1.0.into(), 1.0, 32);
     }
     let read = LeafRead {
         shift: 0.0,
         unit: 1.0,
     };
-    let (best, scored) = o.best_split(1.0, 0.1, read, 0.0);
+    let (best, scored) = o.best_split(1.0.into(), 0.1, read, 0.0);
     let best = best.unwrap();
     assert_eq!((scored, best.loss_change, best.split_pos), (2, 0.0, 1));
 }

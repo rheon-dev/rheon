@@ -182,9 +182,10 @@ impl BocpdCfg {
 }
 
 impl BocpdCfg {
-    /// Settings no stream can use, refused when a model is built but not
-    /// when a saved state is loaded, so a state saved with one still loads
-    /// (it reports nothing, as it always did).
+    /// Refuses settings no stream can use. Neither `validate` nor
+    /// [`super::Bocpd::new`] calls it: a load of a bank runs both, and a
+    /// state saved with such settings loads and reports what it did. The
+    /// caller asks where a model is new.
     ///
     /// Under `obs_var` every row's predictive variance is `v + s²` with `v =
     /// τ² s² / (s² + n τ²)`, `τ²` the prior variance of a regime's mean
@@ -192,7 +193,7 @@ impl BocpdCfg {
     /// it). Where `τ² s²` is not a normal double it is infinite, so every
     /// row is withheld for a reason that is not the cause, or it has lost
     /// its digits, so `v` is wrong from the first row.
-    pub(super) fn refuse_unusable(&self) -> Result<(), String> {
+    pub fn refuse_unusable(&self) -> Result<(), String> {
         if self.emission != BocpdEmission::KnownVariance || self.obs_var().is_none() {
             return Ok(());
         }

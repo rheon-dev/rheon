@@ -49,7 +49,7 @@ the matrix (its co-moments and ridge are finite), and its own score is \
 file = "crates/rheon-core/src/ewclass.rs"
 function = "EwClass::shrink_pooled"
 mutation = "replace > with >="
-line_has = "let n = (q_sum > 0.0).then(|| w_sum * w_sum / q_sum);"
+line_has = "let n = (q_sum > 0.0).then_some(w_sum * w_sum / q_sum);"
 columns = [24]
 why = """`q_sum == 0` only with no class of weight, where `seen` is empty and \
 the matrix is not shrunk (the caller has total weight)"""
@@ -181,3 +181,25 @@ line_has = "let v = (cov.var(i) + add) + jitter;"
 columns = [49]
 why = """the first `+`: this branch is entered only where `add` is 0 (some \
 `var(i) + add` is not above 0, and both terms are at least 0)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass/predictive.rs"
+function = "centre_scale"
+mutation = "replace > with >="
+line_has = "let mut v = if level > 1.0 {"
+why = """the two part only at `level = 1`, where the mutant starts at the root `v = 1` and Newton's steps from below reach the same double"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass/predictive.rs"
+function = "centre_scale"
+mutation = "replace > with >="
+line_has = "let rises = step > 0.0;"
+why = """at a step of 0 the mutant adds `v * 0`, then `left` is 0 and the loop ends with the same `v`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass/predictive.rs"
+function = "share_unseen"
+mutation = "replace > with >="
+line_has = "l if l > t || l.is_nan() => l,"
+why = """the two differ only where `l` equals `t`, and then either writes the same \
+number: equal log scores are one value, and -0 and 0 give the same exponentials"""

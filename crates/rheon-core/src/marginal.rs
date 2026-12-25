@@ -2890,7 +2890,7 @@ fn pair_kernel(
 /// nothing to average, and `a` and `b` would be 0/0 (CLAUDE.md rule 9).
 fn shared_mix(lam: f64, w_before: f64, w: f64) -> Option<(f64, f64)> {
     let w_new = lam * w_before + w;
-    (w_new > 0.0).then(|| (lam * w_before / w_new, w / w_new))
+    (w_new > 0.0).then_some((lam * w_before / w_new, w / w_new))
 }
 
 /// The pair moments under [`FeatureMomentLayout::Shared`] over a range of
@@ -3934,3 +3934,7 @@ mod bb_window_tests;
 
 #[cfg(test)]
 mod bb_merge_tests;
+
+#[cfg(test)]
+#[path = "marginal/bytes_tests.rs"]
+mod bytes_tests;

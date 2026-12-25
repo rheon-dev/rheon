@@ -34,6 +34,18 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **Docs: where `ddsketch`, `pa`, `lasso` and `sgd`'s defaults do not fit.**
+  `ddsketch`'s accuracy is relative to the distance from 0, so it is no longer
+  offered for prices. `pa` needs `average=True` on a noisy target. `lasso`'s
+  example writes its penalties as multiples of the target's standard
+  deviation. `sgd`'s default step keeps the half-life under squared loss only.
+
+- **Docs: where other defaults meet the data's units.** The docstrings of
+  `amrules`, `arf_regressor`, `hat_regressor` and both `amf` forests say that
+  the scale of `weight` reaches their predictions; `micro`, `dcc`, `realized`,
+  `power_variation`, `pca`, `random_cut_forest` and `bandit` say where a level
+  or a column's units matter, and what to do.
+
 - **`multinomial` and `ordinal` judge a row by what its probabilities are
   expected to cost, and take `se_gate`** (PLAN 904). Both withheld every
   prediction while any one class was not placed, though the other classes'
@@ -1572,7 +1584,7 @@ functions or window operators, outside the `Moves:` grammar.
   known and not).
 
 - **`sgt_classifier` and `sgt_regressor`, stochastic gradient trees**
-  (PLAN 619, 903; Gouk, Pfahringer and Frank 2019). Each leaf holds a value
+  (PLAN 619, 903, 1076; Gouk, Pfahringer and Frank 2019). Each leaf holds a value
   and the running mean and variance of the loss's gradient and Hessian at it
   (squared error for the regressor, log-loss for the classifier), overall
   and by quantization bin of each feature (Mastelini and de Carvalho's
@@ -1590,6 +1602,25 @@ functions or window operators, outside the `Moves:` grammar.
   prediction sums the step values on the row's path. Two classes take one
   tree of logits, more one a class under a softmax; the regressor grows one
   tree a target. Parameter names are river's.
+
+  A leaf certain of a class leaves it once its rows are of another, at any
+  `lambda_value`, and settles where they are of several. The Hessian
+  `p (1 - p)` is then next to 0 or 0. Where a Newton step could raise the rows'
+  log-loss it is taken by a larger curvature: the rows' mean of that of the
+  least quadratic over the loss, `tanh(m / 2) / (2 m)` at a margin `m`, or of
+  the Hessian itself for a row the step takes away from a margin of 0; and
+  twice that mean with more than two classes, whose trees step together. That
+  is so only at a `lambda_value` under 0.05 for two classes and 0.11 for more.
+  One leaf's step
+  is proved not to raise its rows' loss. For the trees of more than two classes
+  stepping together that is checked by search and not proved. What the rows ask
+  turns on the way of the step, so with more than two classes a bin holds two
+  more numbers, 16 bytes (104 for 88), and a leaf 32 (`187 + 8 k` for
+  `155 + 8 k`); with two the leaf's score tells it. The step's choice costs 4%
+  of a row's instructions with two classes (2,200 to 2,291) and 3 to 12% with
+  three to five (6,053 to 6,754 at three, 9,078 to 9,331 at five, at the
+  default `lambda_value`). In time through the bank on arm64, with four
+  features, that is 2% with two classes, 14% with three and 10% with five.
 
   No output turns on a unit. Rows are counted by Kish's `W^2 / sum(w^2)`,
   so a factor on the weights changes nothing; `gamma` is counted in the
@@ -1630,9 +1661,9 @@ functions or window operators, outside the `Moves:` grammar.
   it. The state is bounded by `max_state_bytes` (default 256 KiB, the
   regressor's split over its targets): `155 + 8 k` bytes a leaf on `k`
   features and `20` a branch, and an active leaf `34 + 56 * max_bins` bytes
-  a feature (`1,826` at the default 32 bins), `34 + 88 * max_bins` under a
-  softmax, whose rows differ in their Hessian; at the cap the leaves of least
-  promise give up their bins and stop splitting, and a bank loaded under a
+  a feature (`1,826` at the default 32 bins). Under a softmax, whose rows differ
+  in their Hessian, it is `187 + 8 k` and `34 + 104 * max_bins` (`3,362`). At the
+  cap the leaves of least promise give up their bins and stop splitting, and a bank loaded under a
   smaller cap sheds bins. Neither decays. A row costs about 215 ns for the
   regressor and 275 ns for the binary classifier on four features through
   the bank (dev build), beside `hoeffding_tree_regressor`'s 207. A tree's
@@ -1944,6 +1975,114 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **`lasso` keeps a target's penalty on its first rows back after an absence
+  longer than `window_size`.** The path point is chosen on the errors inside
+  the window. The first row of the target after such an absence, on which it is
+  not predicted yet and so folds no error, had the choice made again from what
+  rounding left of the errors the window had dropped. The choice now stands
+  until a row is scored. A saved model goes on under this from the row after
+  the load. Moves: `lasso.penalty_selected_*`, and `lasso.pred_*`,
+  `lasso.resid_*`, `lasso.coef` and `lasso.sigma_*` where the choice differs,
+  on a windowed path with a target absent for longer than its window.
+- **A load under too small a `max_held_rows` names that setting.** Under
+  `label_clock`, a bank saved with more rows held for their labels than the
+  `max_held_rows` given at the load was refused with the advice to raise
+  `max_state_bytes`, which does not size those rows, so following it changed
+  nothing. The message now names `max_held_rows` and the count it needs.
+
+- **The nonlinear `kalman` finds a row's mode where its slope squared
+  overflows.** The search read the overflow as an optimum: the index stayed at
+  the prior and its variance collapsed, where the mode was at the clip or
+  inside it. It takes a target near 1e100 at a weight past 1e55, or an
+  observation variance as small. On other rows no output moves. Moves:
+  `kalman.*` (PLAN 1110).
+
+- **A prior, a ridge or a step stated in rows follows the weights down to any
+  scale.** The rows' mean weight that sizes it stayed where it was once the
+  weights fell under about 1e-16 of it: after a gap that had forgotten rows of
+  weight 1, or in a state saved before the mean was kept. Then `pa` and `sgd`
+  took steps of nothing and `rls`'s prior outweighed every row, for good. The
+  mean now follows the rows to their scale, and a saved state whose rows weigh
+  under 1e-16 learns again. In `rls`, and in `krls` without decay, such a
+  state's rows were added below the last digits of the prior beside them, and
+  taking that prior down to their size left rounding for a fit. Where one row
+  weighs under 4.4e-16 times the number of rows held, and the rows no more
+  than the prior, the model starts again as a new one from the next row:
+  `weight_sum`, the floors and the noise gate read from it, and every sum the
+  bank keeps beside the fit start again with it. That line is the worst case
+  of the rounding, so it also restarts fits the factor could still read: kept,
+  1,000 rows of weight 1e-14 would typically have put the coefficients 2.2%
+  off, and of 3e-13 0.07% (three coefficients, the median of 12 streams). Each
+  such fit was at least half prior until then. On a live stream the same
+  happens only where a gap of about 50 half-lives or more follows a fit that
+  holds about one row, and the next row weighs under about 4.4e-16 of it. On
+  other states and streams no output moves. Moves: `pa.*`, `sgd.*`, `ftrl.*`,
+  `rls.*`, `krls.*`, `ewridge.*`, `huber.*`, `quantile.*`.
+
+- **`bocpd` scores a row to full precision at a huge
+  `degrees_of_freedom_prior`.** A run's Student-t density was taken as the
+  difference of two log gammas of its degrees of freedom `nu` (the prior's
+  plus the run's weight), and as `ln(1 + q / nu)`: up to 5e-7 nats a row off
+  at `nu` of 1e8, 8e-5 at 1e10 and 8e-3 at 1e12, a wrong `loglik` from 1e14, and
+  from about 1e16 a break that is never seen. From `nu` of 67,108,864 (2^26)
+  both are now taken in a form that cancels nothing, within 1e-10 of scipy's
+  Student t at every `nu` from 1e8 to 1e100. Below it no output moves. A
+  saved state past it goes on from the fit as saved, each row's `loglik`
+  within 4e-7 a feature of what 2.2.0 gave up to 1e8, within 7e-7 a feature
+  from there to 2e8, and beyond by 2.2.0's own error above. Moves: `bocpd.*`.
+
+- **A saved bank with a setting a later version refuses loads.** A load
+  checks a bank's specs as a new bank does, so a check added since a release
+  refused the states that release had saved. These are now checked where a
+  bank is new, and a load goes on and says so in a notice: a quantile or
+  shortfall level of `dist_fit` too near 0 for a normal quantile, and an
+  `obs_var` of `bocpd` whose product with the prior variance is not a normal
+  double (both saved by 2.1.0); a `window_size` no longer than the `embargo`
+  (2.0.0 and 2.1.0); `emit_specification` or `emit_tails` on a logistic or a
+  Poisson fit, a `corrchange` with a row window past 64 MiB, too few
+  permutation draws or too short a monitored span, `warm_rows` of `hmm` past
+  256 MiB, and an `iv_stride` of `rcov` no longer than its `noise_stride`
+  (2.0.0).
+  **The predictions of a bank whose window is no longer than its `embargo`
+  stop.** 2.0.0 and 2.1.0 dropped a row from the window that long after it was
+  learned, so they predicted from rows already older than the window. A window
+  now holds a row by its own time, and by the time such a row is learned it
+  has left. The bank loads, re-saves, and predicts until the rows it was saved
+  with have left the window, then withholds every prediction; a notice says
+  so at the load. To predict, build the bank again with a window longer than
+  the embargo, and fit it on its input.
+  A builder of `rheon.polars.spec` no longer refuses these settings;
+  `ModelBank` does.
+
+- **A saved bank at its `max_state_bytes` loads where a later version counts
+  more bytes for it.** From 2.1.0, `expectile`, `hawkes`, `isotonic`,
+  `spectral`, `tdigest`, the Hoeffding trees and the robust standard errors
+  count more. A bank saved within a few bytes of its cap, or at the default
+  cap with as many targets as it took, was refused; so were rows a group held
+  up to what its cap left them, and every Hoeffding tree 2.0.0 or 2.1.0 had
+  grown to its cap, which was called damaged. The load now raises the cap
+  until it holds the settings and the saved state, keeps the state whole, and
+  gives both numbers in a notice. A cap given at the load in place
+  of the saved one is held to as before.
+
+- **Four kinds of saved state a load called damaged load**: 2.0.0's with
+  `emit_calibration`, a `clock` and an `embargo`, and no other diagnostic that
+  reads the embargo; one with `emit_specification` and an embargo above 9e307;
+  one with a conformal coverage under 1e-16; and one whose `drift_delta` or
+  whose `alpha` of `ftrl` took a sum past the largest double.
+
+- **A 2.1.0 bank with `emit_calibration` and a clocked `embargo` beside
+  `emit_arch_lm`, `emit_white` or `emit_spiegelhalter` loads.** Its
+  calibration read the `embargo` as the span a look-ahead target's residuals
+  overlap over, and the three tests did not. 2.2.0 reads that span in every
+  diagnostic, and refused such a bank, since the three have no form under it:
+  they would reject an exact fit. The load now keeps the calibration as saved
+  and withholds the three: `arch_lm_*`, `white_*` and `spiegelhalter_*` are
+  null from the load on, and a notice says why. For their values, build the
+  bank again with `horizon_span=0` where the target does not look ahead. A
+  builder of `rheon.polars.spec` no longer refuses the combination;
+  `ModelBank` does.
+
 - **A row of weight 0 that begins a session no longer reads a `settled_frac`
   below 0, and a restarted parent no longer hands its coefficients down early**
   (PLAN 1033). Both are under `embargo` with `drift_action="reset"`, and 2.2.0
@@ -2010,7 +2149,52 @@ functions or window operators, outside the `Moves:` grammar.
   0 as 0, as its filter does** (PLAN 1065). At `phi + d = beta` the first weight
   is 0, and computed can be `-2.8e-17`; after a return 1e10 times the others the
   start's variance came out negative and the point was refused, though the filter
-  takes it. A start whose weights are all above 0 does not move.
+  takes it. A weight is read as 0 only at a point inside the parameters' region,
+  where it can be below 0 by rounding alone, and only where that moves a variance
+  by more than a part in 1e10; no saved fixture moves.
+- **Rounding no longer decides whether a `garch(vol="figarch")` start is served
+  where `phi` and `beta` are equal** (PLAN 1077). There the two cancel, and the
+  rows cannot tell `omega`, `phi` and `beta` apart along one direction, in which
+  `d` has no part. The error of `d` the start waits on was read from the whole
+  information, singular but for its rounding: 0.061 to 0.071 or infinite by the
+  sign of the last digit. It is now read with that direction left out. This
+  reaches a start with `warm_rows` or `warm_span` given: the default start also
+  needs the errors of `phi` and `beta` to be at most 0.152, so there it still
+  waits. Of 24 streams of 2,000 rows whose level falls to 1e-5 half way, at
+  `truncation=100` and with `warm_rows` given, 13 started and 11 waited; all
+  start now. At the default `truncation` of 1,000
+  none of the 24 ends there, and all started before and do now. No start of 200
+  simulated streams of one level, at `truncation=100`, moves:
+  the information was never singular on those with long memory, and those of
+  constant variance still wait. Moves: `garch.*` under `vol="figarch"` with
+  `warm_rows` or `warm_span`, from the row such a stream starts on.
+- **`kalman`'s closed start gate reads one size whatever the weights' unit after a
+  long gap** (PLAN 1079). Rows with no target for some 1,000 half-lives take a
+  target's decayed weight and its count of rows to 0, and the mean weight was
+  then read as 1: 100 rows of weight 0.5 counted 50, and of weight 1e-3 counted
+  14. They count 100, as before the gap. A gate that was shut stays shut through
+  such a gap, until rows come. The gate is in no release.
+- **`ordinal`'s gate at the classes' shares holds under the probit and cloglog
+  links where a class has all but no share** (PLAN 1080). Beside a top class no
+  row had taken, at a ridge of 1e-14, the share of the classes below it rounds
+  to 1, the link's factor there was 0/0, and `se_gate="log_odds"` withheld every
+  row that `"probability"` served. The share above a cut is now summed from the
+  classes above it. The model is in no release.
+- **The Tweedie deviance is its value wherever that is a double** (PLAN 1097).
+  At `var_power` 12, a target of 1.4e-31 and a mean of 1 it was infinite for
+  6.29e306, and at a target of 0 infinite where `mu^(1 - p)` is; a target of
+  1e308 over a mean of 1e120 at `var_power` 5 gave 0 for 5e-173, over 1e150 at 4
+  gave -1e-300 for 6.7e-143, and a `var_power` past 1e154 could give 0 where it
+  is infinite. It is now formed by logarithms where a term of the sum is past
+  the largest double or `mu^(1 - p)` is below the smallest normal one, and
+  every other row keeps its bits. Moves: `glm.*` and `kalman.*` under
+  `family="tweedie"`, on such rows.
+- **`multinomial`'s step that is undone keeps the prior's pull** (PLAN 1105). A
+  step past the largest double is undone and counted in `solve_failures`, as one
+  whose matrix does not factor is, but only the second kept the decay the
+  prior's gradient had taken since the last step; the next step then added the
+  prior back over too few rows. Reached at weights of 1e50 by a feature that goes
+  from 1e-100 to 1e100. The model is in no release.
 - **`kalman` under the log or logit link no longer stops for good after one far
   target** (PLAN 1028). Past an index of ±30 the mean is flat, and the step
   read it as still rising: each row past it moved nothing and took the
@@ -2328,6 +2512,64 @@ functions or window operators, outside the `Moves:` grammar.
   `covariance_type="diag"` the model keeps no such scale and still withholds.
   Moves: `ew_class.class` and `ew_class.p_*`, on rows that were withheld.
 
+- **`hmm` counts the transition of a row that a state out of reach fits
+  best.** With a transition of exactly 0 the chain can be unable to enter a
+  state on a row. Where that state's density was over 745 nats above those of
+  the states in reach, theirs came to 0 beside it in the count of transitions.
+  The states, the posterior and `weight_sum` took the row, and the counts did
+  not. The densities are now compared among the states in reach, as the
+  posterior and the smoother compare them. A regression with regimes
+  (`target`) gave up its start's fit on such a row, counted in
+  `solve_failures`, and now fits it. Under 745 nats the counts were
+  right, and move by their last bits at most. A saved state loads as before and
+  counts so from its next row; what it missed is not made good.
+  Moves: `hmm.*`, where a transition is exactly 0.
+
+- **`dist_fit` serves positive data rounded to a step far below its level.**
+  With a `resolution`, the `lognormal`, `gamma` and `weibull` families judge
+  and step a fit by the information a rounded row holds, a sum over the bins.
+  The sum took the first 81 bins above `floc` and scored all the rest as eight
+  wide ones. Where the law lay past them its entries were wrong by factors of
+  10 to 1e6 and more. On 4,000 normal rows of mean 100 and standard deviation 1
+  rounded to 1, `lognormal` and `gamma` served nothing (`not_converged`), and
+  `weibull` stayed at its first fit through a shift of 3 standard deviations.
+  - A law that starts at `floc` and is wider than 81 steps, as waiting times
+    recorded to a hundredth of their mean are, was fitted on the same wrong sum.
+    For an exponential at a step of 0.003 to 0.05 of its scale the information
+    was 31 to 38% too large. Those fits served, and they move now.
+  - The sum now starts at the bin of the law's mode and walks both ways until a
+    bin adds nothing, or 80 on a side. What is left is integrated without
+    rounding. Against every bin summed in 30 to 40 digits, from a level of 1 to
+    10,000 standard deviations and a step of 0.16 to 10, the largest error of
+    an entry is under 2e-5. Where the first 81 bins hold the law, the sum is
+    the former one to the bit, but for the `gamma`'s bins of the next point.
+  - The `gamma` family's score of a bin over four of the law's spreads wide was
+    read at too few nodes, in a row's own step as well as in the sum. It was off
+    by 1e-3 of itself at 5 spreads and by 3% at 6, and had the wrong sign and size
+    from 8. It is right to 1e-6 of a spread now, for a bin of any width
+    that holds any of the law.
+  - On the streams above every family serves from row 58 to 90. After the shift
+    it withholds (`not_converged`) for 1,100 to 1,300 rows at a half-life of
+    200, as at a level of 50 spreads in 2.2.0, and then its quantiles are within
+    0.03 standard deviations of scipy's fit of the same weighted rows.
+  - *Saved states* load as before and go on to the bit where the first 81 bins
+    hold the law and, for `gamma`, no bin that holds any of the law to 1e-15 is over
+    `4 / sqrt(a)` wide in `ln(y - floc)`. That is four spreads at the mean and
+    3.5 for a bin 2.5 spreads under it at a shape of 400. From there up to four
+    spreads a row's score moves by at most 2.5e-6 of a spread within three
+    spreads of the mean and 1.1e-5 at four, and an entry of the information by
+    at most 2e-6 of itself, each to the right value. One that served nothing for this reason serves
+    within the rows a new fit takes, and one held at an old fit moves on. A fit
+    started now can differ from a former one by up to 1e-6 of itself (4.5e-8
+    in a parameter, measured) where the start tried a wide law on its way.
+  - A `gamma` row under a `resolution` costs more where the fit served before:
+    75 to 90 microseconds at a level of 50 spreads on x86-64 and 31 to 35 on
+    arm64, where the information's sum reads the bins under the law at more
+    panels. At a shape near the box's edge of 1e6, where 2.2.0 served nothing,
+    a row costs 316 microseconds and 72, most of it the row's own incomplete
+    gamma. `lognormal` and `weibull` rows cost the same or less.
+  Moves: `dist_fit.*` with a `resolution`, in these three families.
+
 - **A windowed `ewm_moments` under `label_clock` loads every state it
   saves.** A row learned late goes among the window's rows in the order of
   their times, and the summaries the window is read through begin again from a
@@ -2364,6 +2606,79 @@ functions or window operators, outside the `Moves:` grammar.
   `emit_autocorr` or `emit_calibration`, and moves `conformal_p` and the
   fields of `emit_breaks` and `emit_tails`. Every chunking now gives the outputs and the saved
   state of the undivided stream, whose outputs do not move.
+
+- **`garch` steps to the nearest point inside its limits** (PLAN 1053). A step that would
+  leave the limits (`α, β ≥ 0`, `α + β ≤ 0.9999` and the like) goes to the
+  nearest point inside them. Where the usual sweeps do not settle, that point
+  is solved for exactly, and the exact solve could return one that is not the
+  nearest: with an input of a very large size, whose limit is in other units
+  than the rest, or in a corner where limits that cannot all hold at once
+  were taken together, a point outside them. Against 700-bit arithmetic on
+  5,596 random points over the four processes, with inputs up to `1e10`, 640
+  were wrong, and now none is.
+  - Where the nearest point is on a limit that does not push it, rounding
+    could leave the exact solve without an answer. It then takes the nearest
+    of the points it found inside the limits.
+  - It is also much cheaper. With eight inputs whose effect is 0 a solve took
+    about 4 ms and takes about 7 µs, and one of GJR's 10 µs and now 3 µs.
+  - Few fits reach it. Over 1,600 streams of 800 rows, at the limits and off
+    them, with inputs up to `1e9` and without, no fit without an input moved
+    by a bit; with inputs 15 had some output move, the final coefficients by
+    at most 2.3e-7 of themselves and the likelihood not at all. That is what
+    these streams showed and no bound: where the old point was far off, the
+    fit moves as far. A fit without an input can move too, where its data are
+    far from a GARCH process: on two streams of 300 rows of a linear signal,
+    a skewed-`t` fit's constant moved by 4.7e-8 of itself, and a coefficient
+    at its limit of 0 by 1e-20.
+  - A state saved by 2.2.0 or earlier goes on from the fit it holds, to the
+    bit until a step is solved for exactly, and from there under the new
+    solve. Of 10,020 states saved by 2.2.0 and fed up to 940 more rows, the
+    coefficients of 368 moved, by at most 2.2e-9 with returns and inputs taken
+    to size 1, and no variance by more than 3.6e-13 of itself, this version's
+    other changes to `garch` included. An earlier form of the solve moved 8 of
+    4,000 other states, by up to 6.0e-8. Nothing saved changes, and nothing
+    restarts.
+
+  Moves: `garch.*` from the first step that is solved for exactly, because
+  the old solve could return another point than the nearest.
+
+- **`rheon.gram.solve` reaches the optimum of bounded problems of very uneven
+  scale** (PLAN 1070, 1045, 1074). Under `coef_min`, `coef_max` or `coef_sum`, on a Gram matrix of
+  low rank whose features are in units a million apart or more, the solve
+  could stop short of the optimum and give the point it had come to. The
+  solver compared a number with the rounding of others far larger, or of its
+  own square. Each is now read beside the terms it is summed from: a slope
+  beside its own, whatever another feature's is; a slope under `1.5e-162`,
+  which was read as none; a sum of coefficients under about `1e-308`, which
+  was held to a rounding of 0; and a descent along features the data hardly
+  curve ends at its lowest point, where it ran on to a bound and came back
+  until the steps ran out.
+  - On random Gram matrices of rank 1 to 3 and 2 to 5 features, with units
+    from `1e-6` to `1e6`, 850 of 400,000 solves without a ridge or with one of
+    `1e-6` stopped short where the right-hand side was not one the rows could
+    give, and 4 do now; where it was, 27, and now 1. With units within `1e3`
+    of each other none did before or does now.
+  - The solver alone, given 3.2 million random problems with closed bounds,
+    each with an answer, of sums and slopes over many powers of ten, left
+    6,070 unsolved and now 49. No answer it called converged was wrong in
+    exact arithmetic, before or now.
+  - `ewridge`'s own fits do not reach such a scale. Over 4.9 million fits of
+    simulated streams, with columns equal, nearly equal, constant or `1e9`
+    apart in units, none changed its status, and 8 moved by any bit, all with
+    a sum and columns that are equal, nearly equal or sums of others. Those 8
+    had `ridge=0`; without `standardize`, a ridge under about `1e-14` of such
+    columns' second moments is lost to rounding, and a fit moves there as
+    well. Two of the 8 moved visibly, along the direction those columns
+    leave open: one now splits two equal columns equally, 69 and 69 where it
+    read 28 and 110. A state saved by 2.2.0 or earlier goes on from the fit it
+    holds, and nothing saved changes.
+  - A solve with a sum and collinear columns takes 2 to 7% longer (4 and 8
+    features, unridged); any other takes what it did.
+
+  Moves: `ewridge.coef` and `ewridge.pred` with `coef_sum` and collinear
+  columns, under `ridge=0` or, without `standardize`, a ridge under about
+  `1e-14` of those columns' second moments, because the sum is taken out about
+  its largest coefficient where the first one hid a slope.
 
 - **A bounded or fixed-sum fit no longer depends on the fit before it where
   features are collinear** (PLAN 1019). `ewridge` under `coef_min`, `coef_max` or

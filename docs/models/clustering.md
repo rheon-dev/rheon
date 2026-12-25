@@ -638,7 +638,7 @@ A stochastic gradient tree (Gouk, Pfahringer and Frank, 2019) of logits: one tre
 |---|---|
 | **Use when** | Class boundaries are nonlinear and you want the log-loss itself, not a proxy such as information gain, to decide each split; use [`hoeffding_tree_classifier`](#hoeffding_tree_classifier--incremental-classification-tree) for a tree of class counts, [`amf_classifier`](#amf_classifier--aggregated-mondrian-forest-classification) for calibrated probabilities from a forest. |
 | **Inputs & outputs** | `features`, `label`, `classes` → `class`, `p_<label>` (no `coef`). |
-| **Cost & state** | A row walks one path a tree and updates its leaf's statistics and one bin a feature. Each leaf holds `155 + 8 k` bytes on $k$ features and each branch `20`; an active leaf adds `34 + 56 * max_bins` bytes a feature (`1,826` at the default 32 bins) for two classes, `34 + 88 * max_bins` (`2,850`) for more, the trees together within `max_state_bytes` (default 256 KiB). |
+| **Cost & state** | A row walks one path a tree and updates its leaf's statistics and one bin a feature. Each leaf holds `155 + 8 k` bytes on $k$ features, `187 + 8 k` for more than two classes, and each branch `20`; an active leaf adds `34 + 56 * max_bins` bytes a feature (`1,826` at the default 32 bins) for two classes, `34 + 104 * max_bins` (`3,362`) for more, the trees together within `max_state_bytes` (default 256 KiB). |
 | **Decay & window** | Refuses `half_life`, `lam`, and `window_size`: the trees accumulate their gradients over every row alike. |
 | **Warm-up & gates** | Default `min_weight=0`; the first labeled row gives the first probabilities. |
 
@@ -653,7 +653,13 @@ v = -\frac{\bar g}{\bar h + \lambda}, \qquad
 \Delta L = \sum_j \frac{W_j}{W} \left[ (v_j - v_0)\,\bar g_j + \tfrac{1}{2} (v_j^2 - v_0^2)\,\bar h_j \right]
 ```
 
-with $v_0$ the step of the leaf as it stands and $v_j$ those of a cut's two sides. The cut of least $\Delta L$ splits the leaf when $\Delta L + 2\gamma / n < 0$, $n = W^2 / \sum w^2$ being Kish's count of its rows, and both F-tests of its slope pass at `delta` over the cuts scored. Otherwise the leaf moves by $v_0$ when that step's test passes on the rows since its last step. The slope of a cut is $d = (v_j - v_0)(g + v_0 h)$, tested as on that page.
+with $v_0$ the step of the leaf as it stands and $v_j$ those of a cut's two sides. Where the leaf is all but certain of a class, $h$ is next to 0 or 0, and with a small $\lambda$ the step would leave any score the loss has a shape at. Let $m$ be the row's logit less the log of the other classes' summed exponentials. The log-loss lies under the quadratic of curvature $c = \tanh(m/2) / 2m$ that touches it at $m$.
+
+Let $b$ be the rows' mean of $h$ where the step takes $m$ away from 0, since the loss only flattens there, and of $c$ where it takes $m$ toward 0. With $q = b/2$ for two classes and $q = b$ for more, whose trees step together, the leaf and each side of a cut step by $\bar h$ while $\bar h + \lambda \ge q$. Under that they step by $2q$ in its place, to where the bound is least. A cut's $\Delta L$ reads each step at the curvature it is taken at. At $\lambda \ge 0.05$ for two classes, and $0.11$ for more, every step is by $\bar h$.
+
+One leaf's step alone cannot make its rows' loss larger: that is proved. For all the trees of more than two classes stepping at once it rests on an inequality that is checked, not proved. No search over rows of two to six classes broke it.
+
+The cut of least $\Delta L$ splits the leaf when $\Delta L + 2\gamma / n < 0$, $n = W^2 / \sum w^2$ being Kish's count of its rows, and both F-tests of its slope pass at `delta` over the cuts scored. Otherwise the leaf moves by $v_0$ when that step's test passes on the rows since its last step. The slope of a cut is $d = (v_j - v_0)(g + v_0 h)$, tested as on that page.
 
 The bins outlast a step of the leaf. Of two classes the rows of a leaf share one $p$, so each gradient moves by the change of $p$, exactly. Under a softmax each moves by $v_0 h$, its change to first order in the leaf's own logit; what the other classes' trees move is not followed. Every count of rows is Kish's, so multiplying the weights by a constant changes no output. A row's logit is the sum of the step values on its path from `init_pred`.
 
@@ -943,6 +949,8 @@ If the fitted probabilities were right, the weight of a pair would be $p_a p_b$.
 `"log_odds"` holds the error on the link's own scale. Under the probit and the complementary log-log a class deep in a tail therefore has log-odds less sure than the gate reads. Under the latter, where a cut value is known to 0.03, a class at a probability of $10^{-16}$ is known to a factor of 3.
 
 The limit is one tolerance in nats whatever the number of classes, and the loss adds over them, so with more classes each must be surer: at 8 even classes a squared standard error of at most $4/7$ for each contrast. A larger `max_se` serves more. The gate reads sampling error, not a change of regime. A listed class that no row has taken is served at the share the prior gives it, and its first rows are then badly predicted.
+
+Beside such a class a small `ridge` can cost the other classes' rows. The ridge is all that places the empty class, so its threshold's error grows as `ridge` falls. Under `link="cloglog"`, where a log-odds far out moves with the threshold many times over, most rows are withheld beside an empty top class from a `ridge` of about 0.01 down. Under every link a `ridge` some nine decades below the default of 1 leaves the batch fit without a curvature it can factor, so it does not converge: the start waits, counted in `solve_failures`. Leave out a class the rows never take, or keep the default `ridge`.
 
 The expected loss is read from the fit, so it can be under the true one, and then a row past the limit is served. There are two such places:
 

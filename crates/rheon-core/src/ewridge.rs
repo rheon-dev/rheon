@@ -2689,7 +2689,7 @@ impl EwRidge {
                     }
                     none => {
                         *none = Some(System {
-                            a: solved.a.as_slice().to_vec().into(),
+                            a: solved.a.to_vec().into(),
                             z: solved.keep.iter().map(|&p| zidx[p]).collect(),
                             s: solved.s.clone(),
                             mean: solved.mean.clone(),
@@ -6115,5 +6115,23 @@ mod sweep_af_floor_tests;
 mod iteration_limit_tests;
 
 #[cfg(test)]
+mod bounded_asked_tests;
+#[cfg(test)]
+mod ill_start_tests;
+#[cfg(test)]
+mod split_weight_tests;
+#[cfg(test)]
 #[path = "ewridge/step_prior_tests.rs"]
 mod step_prior_tests;
+#[cfg(test)]
+mod window_bytes_tests;
+
+#[cfg(test)]
+#[path = "ewridge/constrained_shares_tests.rs"]
+mod constrained_shares_tests;
+
+#[cfg(test)]
+#[path = "ewridge/fresh_bytes_tests.rs"]
+mod fresh_bytes_tests;
+#[cfg(test)]
+mod start_cost_tests;

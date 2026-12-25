@@ -1440,3 +1440,7 @@ mod mutant_tests;
 
 #[cfg(test)]
 mod late_tests;
+
+#[cfg(test)]
+#[path = "ensemble/reserve_tests.rs"]
+mod reserve_tests;

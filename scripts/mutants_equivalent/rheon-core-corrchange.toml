@@ -1,35 +1,9 @@
 [[equivalent]]
 file = "crates/rheon-core/src/corrchange.rs"
-function = "CorrChange::long_run_sd"
-mutation = "replace > with >="
-line_has = "if !(sx2 > 0.0 && sy2 > 0.0) {"
-why = """the guard returns NaN for a column without spread; let through, a \
-zero variance divides 0 by 0 in `ρ̂` and the result is NaN by the same \
-route (`a_constant_column_has_no_long_run_sd` holds either way)"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/corrchange.rs"
-function = "CorrChange::long_run_sd"
-mutation = "replace && with ||"
-line_has = "if !(sx2 > 0.0 && sy2 > 0.0) {"
-why = """as above: with one column without spread the guard no longer \
-fires, and the zero standard deviation makes `ρ̂` and every `ξ` NaN"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/corrchange.rs"
 function = "bartlett"
 mutation = "replace < with <="
 line_has = "if a < 1.0 { 1.0 - a } else { 0.0 }"
 why = "at `|x| = 1` both arms give 0"
-
-[[equivalent]]
-file = "crates/rheon-core/src/corrchange.rs"
-function = "CorrChange::long_run_sd"
-mutation = "replace > with >="
-line_has = "if v > 0.0 { v.sqrt() } else { f64::NAN }"
-why = """`v = 0` gives a standard deviation of 0 under the mutant, and both \
-callers treat one that is not positive as none: `monitor_stat_at`'s `sd <= \
-0.0`, `begin_monitoring`'s `if sd > 0.0`"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/corrchange.rs"
@@ -83,39 +57,6 @@ why = """`s2 = 0` means every `r²` is 0, so `s1²` is 0 too and the mutant's \
 
 [[equivalent]]
 file = "crates/rheon-core/src/corrchange.rs"
-function = "CorrChange::window_stat"
-mutation = "replace < with >"
-line_has = "if rows.len() < 2 * w {"
-why = """every caller passes exactly 2w rows (`read` trims to them and \
-returns before fewer, the permutation reassembles all 2w), so `< 2w` and \
-`> 2w` are both false"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/corrchange.rs"
-function = "CorrChange::window_stat"
-mutation = "replace * with +"
-line_has = "if rows.len() < 2 * w {"
-why = """every caller passes exactly 2w rows, and `2w < w + 2` is false for \
-every `w >= 3` the cfg allows"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/corrchange.rs"
-function = "CorrChange::window_stat"
-mutation = "replace * with /"
-line_has = "if rows.len() < 2 * w {"
-why = """every caller passes exactly 2w rows, and `2 / w` is 0, so the guard \
-is false either way"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/corrchange.rs"
-function = "CorrChange::read"
-mutation = "replace > with >="
-line_has = "if flag && at > 0 {"
-why = """a flag needs `stat > crit > 0`, so the argmax was set and `at` is at \
-least 1"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/corrchange.rs"
 function = "kolmogorov_cdf"
 mutation = "replace < with <="
 line_has = "if term < 1e-18 {"
@@ -133,17 +74,6 @@ why = """the series is then summed to its last term, but the terms after the \
 first one under 1e-18 fall like `e^{−2k²x²}` and sum to under half an ulp \
 of the partial sum: the same double at every one of 1.06 million `x` from \
 1e-3 to 40"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/corrchange.rs"
-function = "CorrChange::read"
-mutation = "replace + with *"
-line_has = "for b in (a + 1)..self.cfg.n_features {"
-why = """the mutant adds the pairs `(a, a)`, whose `ρ̂ = sxy/(sx·sx)` has `sxy \
-= sx²` formed alike and so sits within a few ulps of 1 (exactly 1 where the \
-moment is subnormal): the collinear guard, `1 − ρ² <= 64ε`, makes their \
-long-run sd NaN and their statistic is skipped; where the moments overflow \
-`ρ̂` and the sd are NaN"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/corrchange.rs"
@@ -647,3 +577,19 @@ function = "CorrChange::mon_xi2_scaled"
 mutation = "replace > with >="
 line_has = "} else if max_b > 0.0 && max_b.is_finite() {"
 why = """as for `max_a`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChangeCfg::refuse_unusable"
+mutation = "replace + with -"
+line_has = "let least = up_to_three(1.0 / (MAX_PERM as f64 + 1.0));"
+why = """`MAX_PERM` is the constant 2^20, and `1/(2^20 + 1)`, `1/2^20` and `1/(2^20 - 1)` all \
+round up to the same three figures, `9.54e-7`, the only thing the line is read for"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChangeCfg::refuse_unusable"
+mutation = "replace + with *"
+line_has = "let least = up_to_three(1.0 / (MAX_PERM as f64 + 1.0));"
+why = """`MAX_PERM` is the constant 2^20, and `1/(2^20 + 1)`, `1/2^20` and `1/(2^20 - 1)` all \
+round up to the same three figures, `9.54e-7`, the only thing the line is read for"""

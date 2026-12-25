@@ -26,29 +26,10 @@ same 0.0, and only the optimizer's view of the value, not any number, differs"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/rls.rs"
-function = "solve_block"
-mutation = "replace >= with < in solve_block"
-line_has = "if k >= WIDE {"
-why = """the width only picks how many columns `solve_sweep` takes a pass: \
-every coefficient takes off the same products from the same sums in the \
-same order whatever the block (the function's doc), so a 2-wide and a \
-4-wide sweep give the same bits at every `k`"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/rls.rs"
 function = "<impl Clone for ProjCache>::clone"
 mutation = "replace <impl Clone for ProjCache>::clone -> Self with Default::default()"
 line_has = "Self::default()"
 why = "the body is `Self::default()` already: a copy starts with no projection by design, and `Default::default()` at the return type `Self` is that call"
-
-[[equivalent]]
-file = "crates/rheon-core/src/rls.rs"
-function = "downdate"
-mutation = "replace > with >="
-line_has = "if !(squares > 0.0 && squares.is_finite() && rii > 0.0) {"
-columns = [58]
-why = """`squares = (rii - zi)(rii + zi)` is above 0 by the first test, with `zi` \
-not 0, so `rii` is not 0 there and `>= 0` admits what `> 0` does"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/rls.rs"

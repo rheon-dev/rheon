@@ -114,12 +114,12 @@ fn dot(a: &[f64], b: &[f64]) -> f64 {
 /// `S_{g,h} = Σ_{i in g} v_{i,h} a_i` over the blocks that are read.
 fn sums(case: &Case, v: &[f64], a: &[f64]) -> Vec<f64> {
     let mut s = vec![0.0; case.f * case.f * case.k];
-    for i in 0..case.p {
+    for (i, a) in a.iter().enumerate().take(case.p) {
         for h in 0..case.f {
             if case.read[i * case.f + h] {
                 let at = (case.of(i) * case.f + h) * case.k;
                 for q in 0..case.k {
-                    s[at + q] += case.block(v, i, h)[q] * a[i];
+                    s[at + q] += case.block(v, i, h)[q] * a;
                 }
             }
         }

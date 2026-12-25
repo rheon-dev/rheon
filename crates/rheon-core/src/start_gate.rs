@@ -145,6 +145,11 @@ impl StartGate {
         self.limit = limit;
     }
 
+    /// The limit the gates open under.
+    pub(crate) fn limit(&self) -> f64 {
+        self.limit
+    }
+
     /// Whether a loaded list is whole: `n` gates, each open or at a count
     /// of at least 0.
     pub(crate) fn fits(&self, n: usize) -> bool {

@@ -1305,7 +1305,7 @@ impl MarginalBins {
         y.iter()
             .take(self.n_targets)
             .any(present)
-            .then(|| w / self.scale)
+            .then_some(w / self.scale)
     }
 
     /// Where each value of `x`, the row's features from `j0` on, falls: its

@@ -107,7 +107,7 @@ pub use ald::ALD_PIVOT_FLOOR;
 pub use kernel::{DEFAULT_POLY_COEF0, DEFAULT_POLY_DEGREE, KernelKind};
 pub use scale::{DEFAULT_SCALE_DRIFT_FACTOR, DEFAULT_SCALE_PRECISION, ScaleDriftNotice};
 
-use ald::{AldScratch, AldState, tri_len};
+use ald::{AldScratch, AldState, Learned, tri_len};
 use kernel::KernelEval;
 use scale::ScaleState;
 use window::{WinScratch, WindowState};
@@ -712,6 +712,11 @@ pub struct Krls {
     /// ([`OnlineModel::hold_row_age`]).
     #[serde(skip)]
     row_age: crate::own_size::RowAge,
+    /// The last row learned started the fit again ([`ald::Learned`]), until
+    /// the caller has read it ([`Krls::take_started_again`]). Not part of
+    /// the state: a caller reads it on the row's own step.
+    #[serde(skip)]
+    started_again: bool,
 }
 
 impl Krls {
@@ -739,6 +744,7 @@ impl Krls {
             drift_notice: None,
             scratch: Scratch::default(),
             row_age: Default::default(),
+            started_again: false,
         })
     }
 
@@ -989,6 +995,12 @@ impl Krls {
         out
     }
 
+    /// Whether the fit started again on a row learned since this was last
+    /// read, as [`crate::Rls::take_started_again`].
+    pub fn take_started_again(&mut self) -> bool {
+        std::mem::take(&mut self.started_again)
+    }
+
     fn has_shape(&self) -> bool {
         let t = self.cfg.n_targets;
         let weights_ok = self.w_sum.is_finite()
@@ -1171,7 +1183,7 @@ impl OnlineModel for Krls {
                     self.scale.as_deref().and_then(ScaleState::center),
                 );
                 if learns {
-                    let ok = if let Mode::Ald(a) = &mut self.mode {
+                    let mut learned = if let Mode::Ald(a) = &mut self.mode {
                         a.learn(
                             &self.cfg,
                             kern,
@@ -1186,7 +1198,32 @@ impl OnlineModel for Krls {
                     } else {
                         unreachable!()
                     };
-                    if ok {
+                    if learned == Learned::StartAgain {
+                        // A new model with this row its first, but for the
+                        // scale the kernel reads the features by: that is
+                        // measured on the features alone, and holds no digit
+                        // of the factor.
+                        let mut fresh = AldState::new(&self.cfg);
+                        scratch.ald.kv.clear();
+                        scratch.ald.z.clear();
+                        lam = 1.0;
+                        learned = fresh.learn(
+                            &self.cfg,
+                            kern,
+                            x,
+                            y,
+                            weight,
+                            late,
+                            lam,
+                            0.0,
+                            &mut scratch.ald,
+                        );
+                        self.mode = Mode::Ald(fresh);
+                        self.w_target.fill(0.0);
+                        self.w_sum = weight;
+                        self.started_again = true;
+                    }
+                    if learned == Learned::Yes {
                         if let Mode::Ald(a) = &mut self.mode
                             && let Some(wl) = a.w_learned.as_mut()
                         {
@@ -1510,9 +1547,17 @@ mod mutant_tests;
 mod tests;
 
 #[cfg(test)]
+#[path = "krls/ridge_tests.rs"]
+mod ridge_tests;
+
+#[cfg(test)]
 #[path = "krls/limit_tests.rs"]
 mod limit_tests;
 
 #[cfg(test)]
 #[path = "krls/ab_tests.rs"]
 mod ab_tests;
+
+#[cfg(test)]
+#[path = "krls/resize_tests.rs"]
+mod resize_tests;

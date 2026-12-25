@@ -391,87 +391,96 @@ fn lattice_resolution_handles_positive_families_with_mass_at_floc() {
     }
 }
 
+/// Coarse tick = 2.0 on Student's t(4), scale 1.5, loc 0.5: heavy ties at 0.0!
 #[test]
-fn lattice_resolution_works_on_heavy_and_skewed_families_including_coarse_t4() {
+fn lattice_resolution_works_on_a_coarse_t4() {
     super::assert_nig_quadrature();
-    // Coarse tick = 2.0 on Student's t(4), scale 1.5, loc 0.5: heavy ties at 0.0!
-    {
-        let h = 2.0;
-        let mut m = DistFit::new(pos_cfg(
-            DistFamily::StudentT,
-            Decay::Halflife(f64::INFINITY),
-            None,
-            Some(h),
-        ))
-        .unwrap();
-        for u in uniforms(3_000, 73) {
-            let y_cont = 0.5 + 1.5 * student_t::ppf(u, 0.25);
-            let y = round_to_lattice(y_cont, None, h);
-            m.step(&[], &[Some(y)], 1.0, 1.0);
-        }
-        assert_eq!(m.withheld(0), None);
-        let (loc, scale) = m.params(0);
-        let df = m.df(0).expect("df");
-        assert!((loc - 0.5).abs() < 0.15, "loc {loc}");
-        assert!((scale - 1.5).abs() < 0.20, "scale {scale}");
-        assert!((1.0 / df - 0.25).abs() < 0.08, "df {df}");
-        // Verify exact interval log_score and mid-PIT.
-        let y_p = 2.0;
-        let out = m.predict_with(&[], &[Some(y_p)], 1.0);
-        let eta = 1.0 / df;
-        let (fa, _) = student_t::cdf_sf((y_p - 0.5 * h - loc) / scale, eta);
-        let (fb, _) = student_t::cdf_sf((y_p + 0.5 * h - loc) / scale, eta);
-        assert!((out.pred[7] - 0.5 * (fa + fb)).abs() < 1e-12);
-        assert!((out.pred[8] - libm::log(fb - fa)).abs() < 1e-11);
+    let h = 2.0;
+    let mut m = DistFit::new(pos_cfg(
+        DistFamily::StudentT,
+        Decay::Halflife(f64::INFINITY),
+        None,
+        Some(h),
+    ))
+    .unwrap();
+    for u in uniforms(3_000, 73) {
+        let y_cont = 0.5 + 1.5 * student_t::ppf(u, 0.25);
+        let y = round_to_lattice(y_cont, None, h);
+        m.step(&[], &[Some(y)], 1.0, 1.0);
     }
-    // SkewT, GED, JohnsonSu, Nig under resolution = 0.5.
+    assert_eq!(m.withheld(0), None);
+    let (loc, scale) = m.params(0);
+    let df = m.df(0).expect("df");
+    assert!((loc - 0.5).abs() < 0.15, "loc {loc}");
+    assert!((scale - 1.5).abs() < 0.20, "scale {scale}");
+    assert!((1.0 / df - 0.25).abs() < 0.08, "df {df}");
+    // Verify exact interval log_score and mid-PIT.
+    let y_p = 2.0;
+    let out = m.predict_with(&[], &[Some(y_p)], 1.0);
+    let eta = 1.0 / df;
+    let (fa, _) = student_t::cdf_sf((y_p - 0.5 * h - loc) / scale, eta);
+    let (fb, _) = student_t::cdf_sf((y_p + 0.5 * h - loc) / scale, eta);
+    assert!((out.pred[7] - 0.5 * (fa + fb)).abs() < 1e-12);
+    assert!((out.pred[8] - libm::log(fb - fa)).abs() < 1e-11);
+}
+
+/// A family fed `n` draws rounded to a lattice of 0.5 serves a finite
+/// prediction.
+fn serves_on_a_lattice(family: DistFamily, n: usize, draw: fn(f64) -> f64) {
+    super::assert_nig_quadrature();
     let h = 0.5;
-    type DrawFn = fn(f64) -> f64;
-    let cases: [(DistFamily, DrawFn); 4] = [
-        (DistFamily::SkewT, |u| {
-            1.0 + 2.0 * skew_t::Shape::new(0.2, 0.3).ppf(u)
-        }),
-        (DistFamily::Ged, |u| 1.0 + 2.0 * ged::ppf(u, 1.1)),
-        (DistFamily::JohnsonSu, |u| {
-            johnson_su::ppf(u, &[1.0, libm::log(2.0), 0.5, libm::log(1.5)])
-        }),
-        (DistFamily::Nig, |u| {
-            let a: f64 = 1.5;
-            let b: f64 = 0.5;
-            let zeta = (a * a - b * b).sqrt();
-            nig::ppf(u, &[1.0, libm::log(2.0), b, libm::log(zeta)])
-        }),
-    ];
-    for (family, draw) in cases {
-        let mut m = DistFit::new(pos_cfg(
-            family,
-            Decay::Halflife(f64::INFINITY),
-            None,
-            Some(h),
-        ))
-        .unwrap();
-        let n = if family == DistFamily::Nig {
-            800
-        } else {
-            2_000
-        };
-        for u in uniforms(n, 79) {
-            let y = round_to_lattice(draw(u), None, h);
-            m.step(&[], &[Some(y)], 1.0, 1.0);
-        }
-        assert_eq!(
-            m.withheld(0),
-            None,
-            "{family:?} withheld {:?}",
-            m.withheld(0)
-        );
-        let out = m.predict_with(&[], &[Some(1.0)], 1.0);
-        assert!(
-            out.pred.iter().all(|v| v.is_finite()),
-            "{family:?}: {:?}",
-            out.pred
-        );
+    let mut m = DistFit::new(pos_cfg(
+        family,
+        Decay::Halflife(f64::INFINITY),
+        None,
+        Some(h),
+    ))
+    .unwrap();
+    for u in uniforms(n, 79) {
+        let y = round_to_lattice(draw(u), None, h);
+        m.step(&[], &[Some(y)], 1.0, 1.0);
     }
+    assert_eq!(
+        m.withheld(0),
+        None,
+        "{family:?} withheld {:?}",
+        m.withheld(0)
+    );
+    let out = m.predict_with(&[], &[Some(1.0)], 1.0);
+    assert!(
+        out.pred.iter().all(|v| v.is_finite()),
+        "{family:?}: {:?}",
+        out.pred
+    );
+}
+
+#[test]
+fn lattice_resolution_works_on_the_skew_t() {
+    serves_on_a_lattice(DistFamily::SkewT, 2_000, |u| {
+        1.0 + 2.0 * skew_t::Shape::new(0.2, 0.3).ppf(u)
+    });
+}
+
+#[test]
+fn lattice_resolution_works_on_the_ged() {
+    serves_on_a_lattice(DistFamily::Ged, 2_000, |u| 1.0 + 2.0 * ged::ppf(u, 1.1));
+}
+
+#[test]
+fn lattice_resolution_works_on_the_johnson_su() {
+    serves_on_a_lattice(DistFamily::JohnsonSu, 2_000, |u| {
+        johnson_su::ppf(u, &[1.0, libm::log(2.0), 0.5, libm::log(1.5)])
+    });
+}
+
+#[test]
+fn lattice_resolution_works_on_the_nig() {
+    serves_on_a_lattice(DistFamily::Nig, 800, |u| {
+        let a: f64 = 1.5;
+        let b: f64 = 0.5;
+        let zeta = (a * a - b * b).sqrt();
+        nig::ppf(u, &[1.0, libm::log(2.0), b, libm::log(zeta)])
+    });
 }
 
 #[test]

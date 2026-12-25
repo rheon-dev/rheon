@@ -167,7 +167,7 @@ fn wall(col: &PlColumn) -> Result<Option<Wall>, Error> {
                             v.map(|v| {
                                 let secs = v.div_euclid(per);
                                 let at = chrono::DateTime::from_timestamp(secs, 0)
-                                    .map_or_else(|| chrono::NaiveDateTime::MIN, |d| d.naive_utc());
+                                    .map_or(chrono::NaiveDateTime::MIN, |d| d.naive_utc());
                                 let shift = zone.offset_from_utc_datetime(&at).fix();
                                 v.wrapping_add(i64::from(shift.local_minus_utc()) * per)
                             })

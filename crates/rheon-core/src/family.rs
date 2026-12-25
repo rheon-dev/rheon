@@ -705,12 +705,13 @@ impl Family {
     /// The unit deviance `d(y, μ)` (the module docs), `0 · ln 0 = 0`.
     ///
     /// Two forms guard the doubles' range, each only where the plain one
-    /// fails, so every deviance in range keeps its bits: the Gamma's
+    /// fails, so every other deviance keeps its bits: the Gamma's
     /// `ln(y/μ)` is `ln y − ln μ` where `y/μ` underflows to 0 or overflows;
-    /// the Tweedie's two `μ` terms, of opposite signs, are factored as
-    /// `μ^(1−p) (μ/(2−p) − y/(1−p))` where each alone is past the largest
-    /// double and their sum is NaN (at `p = 30`, `μ = e^−30`: the deviance
-    /// is past the largest double too, and the factored form says `+∞`).
+    /// the Tweedie's is formed by logarithms where the plain sum is not
+    /// finite or `μ^(1−p)` is below the normal doubles
+    /// (`tweedie_deviance_by_logs`), and is the `μ` term alone at `y = 0`.
+    /// Either is then `+∞` only where the deviance is past the largest
+    /// double.
     #[inline(always)]
     pub fn unit_deviance(&self, y: f64, mu: f64) -> f64 {
         self.unit_deviance_with::<StdMath>(y, mu)
@@ -745,45 +746,18 @@ impl Family {
                 } else {
                     0.0
                 };
-                let d = 2.0
-                    * (a - y * M::powf(mu, 1.0 - p) / (1.0 - p) + M::powf(mu, 2.0 - p) / (2.0 - p));
-                if d.is_finite() {
+                let mu_q = M::powf(mu, 1.0 - p);
+                let d = 2.0 * (a - y * mu_q / (1.0 - p) + M::powf(mu, 2.0 - p) / (2.0 - p));
+                // Below the normal doubles `μ^(1−p)` has lost its digits, or
+                // is 0, and `y` times it with them.
+                if d.is_finite() && mu_q >= f64::MIN_POSITIVE {
                     return d;
                 }
-                let at_once = 2.0 * (a + M::powf(mu, 1.0 - p) * (mu / (2.0 - p) - y / (1.0 - p)));
-                let d = if d.is_nan() { at_once } else { d };
-                if d.is_finite() || !(y > 0.0 && mu > 0.0 && y.is_finite() && mu.is_finite()) {
-                    return d;
+                if y == 0.0 {
+                    // The third term alone, without `0 · μ^(1−p)`.
+                    return 2.0 * M::powf(mu, 2.0 - p) / (2.0 - p);
                 }
-                // A power of `y` or of `μ` is past the largest double, two of
-                // them perhaps with opposite signs. With `l = ln(y/μ)` the deviance is `2 μ^(2 − p)
-                // [(e^((2 − p) l) − 1) − (2 − p) (e^l − 1)] / ((1 − p) (2 −
-                // p))`, whose bracket is 0 at the mean and above it beside.
-                let q = y / mu;
-                let l = if (q - 1.0).abs() <= 0.5 {
-                    M::ln_1p((y - mu) / mu)
-                } else if q > 0.0 && q.is_finite() {
-                    M::ln(q)
-                } else {
-                    M::ln(y) - M::ln(mu)
-                };
-                let r = 2.0 - p;
-                let bend = (M::exp_m1(r * l) - r * M::exp_m1(l)) / ((1.0 - p) * r);
-                let ln_bend = if !bend.is_finite() && l > 0.0 && r > 0.0 {
-                    // `e^l` is past the largest double, and `e^(r l)` can be
-                    // too: `bend` over `e^l`, where the rest is a difference
-                    // of numbers near 1.
-                    let q = p - 1.0;
-                    l + M::ln(-M::exp_m1(-q * l) - q) - M::ln(q * r)
-                } else if bend > 0.0 {
-                    M::ln(bend)
-                } else {
-                    // The mean itself, to the doubles.
-                    return 0.0;
-                };
-                // `2 μ^r bend` in the logarithm: `bend` can bring the product
-                // back inside the doubles.
-                M::exp(std::f64::consts::LN_2 + r * M::ln(mu) + ln_bend)
+                tweedie_deviance_by_logs::<M>(p, y, mu)
             }
         }
     }
@@ -822,6 +796,56 @@ impl Family {
     }
 }
 
+/// The Tweedie deviance at a positive `y`, formed by logarithms, for where a
+/// term of the plain sum leaves the doubles and the deviance need not. With `l = ln(y/μ)`, `r = 2 − p` and `q = p − 1`
+///
+/// ```text
+/// d = 2 μ^r B / q,   B = (e^l − 1) − (e^(r l) − 1)/r
+/// ```
+///
+/// `B` is 0 at the mean and above it beside. Where a part of `B` is past the
+/// largest double, `ln B` is read off the greatest of its exponentials:
+///
+/// ```text
+/// l < 0:           B = e^(r l)/(−r)              (only for r < 0), and μ^r e^(r l) = y^r
+/// l > 0, r < 0:    B = e^l                       and μ^r e^l = y μ^(−q)
+/// l > 0, r > 0:    B = e^l (1 − q − e^(−q l))/r
+/// ```
+///
+/// each to a part in `e^709`.
+#[cold]
+#[inline(never)]
+fn tweedie_deviance_by_logs<M: FamilyMath>(p: f64, y: f64, mu: f64) -> f64 {
+    let (r, q) = (2.0 - p, p - 1.0);
+    let ratio = y / mu;
+    let l = if (ratio - 1.0).abs() <= 0.5 {
+        M::ln_1p((y - mu) / mu)
+    } else if ratio >= f64::MIN_POSITIVE && ratio.is_finite() {
+        M::ln(ratio)
+    } else {
+        // Past the doubles, or below the normal ones with its digits lost.
+        M::ln(y) - M::ln(mu)
+    };
+    let b = M::exp_m1(l) - M::exp_m1(r * l) / r;
+    let ln_mu_b = if b.is_finite() {
+        if b <= 0.0 {
+            // The mean itself, to the doubles.
+            return 0.0;
+        }
+        r * M::ln(mu) + M::ln(b)
+    } else if l < 0.0 {
+        r * M::ln(y) - M::ln(-r)
+    } else {
+        let ln_e = M::ln(y) - q * M::ln(mu);
+        if r < 0.0 {
+            ln_e
+        } else {
+            ln_e + M::ln(-M::exp_m1(-q * l) - q) - M::ln(r)
+        }
+    };
+    M::exp(std::f64::consts::LN_2 + ln_mu_b - M::ln(q))
+}
+
 /// The standard normal density `φ(z) = e^(−z²/2)/√(2π)`.
 #[inline(always)]
 fn normal_pdf<M: FamilyMath>(z: f64) -> f64 {
@@ -836,6 +860,10 @@ mod link_tests;
 #[cfg(test)]
 #[path = "family_ends_tests.rs"]
 mod ends_tests;
+
+#[cfg(test)]
+#[path = "family_range_tests.rs"]
+mod range_tests;
 
 #[cfg(test)]
 mod tests {

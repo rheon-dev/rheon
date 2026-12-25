@@ -690,18 +690,16 @@ fn what_a_curved_direction_leaks_is_not_a_slope() {
     assert_eq!(ray_of(&at(7.5), false), Some(true));
 }
 
-/// Under a sum, the reflection that takes it out leaves every entry of the
-/// gradient the rounding of the largest, and that is taken off both limits
-/// too. The sum is the third coordinate's alone, whose gradient is `1e9`, so
-/// that the rounding is `4.4e-6` beside limits of `5.7e-8` and `5.7e-6`.
+/// The reflection that takes a sum out mixes no coordinate's gradient into
+/// one that is out of the sum: the sum is the third coordinate's alone, whose
+/// gradient is `1e9`, and a slope along the other two is held to its own
+/// limits, `5.7e-8` and `5.7e-6`. About the first coordinate the reflection
+/// would leave it the rounding of `1e9`, `4.4e-6`.
 #[test]
-fn what_the_sums_reflection_mixes_in_is_not_a_slope() {
+fn the_sums_reflection_mixes_nothing_into_a_slope_out_of_the_sum() {
     let at = |slope| two_columns_of_one(1.0, 1e3, slope, 1e9, [0.0, 0.0, 1.0]);
-    assert_eq!(ray_of(&at(3e-6), true), None, "under 5.7e-8 + 4.4e-6");
-    assert_eq!(
-        ray_of(&at(8e-6), true),
-        Some(false),
-        "under 5.7e-6 + 4.4e-6"
-    );
-    assert_eq!(ray_of(&at(2e-5), true), Some(true));
+    assert_eq!(ray_of(&at(4e-8), true), None);
+    assert_eq!(ray_of(&at(8e-8), true), Some(false));
+    assert_eq!(ray_of(&at(4e-6), true), Some(false));
+    assert_eq!(ray_of(&at(8e-6), true), Some(true));
 }

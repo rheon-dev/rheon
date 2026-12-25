@@ -1,0 +1,276 @@
+# The whole suite on versions of Polars and NumPy other than the lock's: the
+# newest Polars in the declared range, the next major, the range's floor, the
+# newest NumPy and its next release candidate. Every release needs it.
+#
+# release.yml calls it, or takes a run of it that passed already on the same
+# commit: dispatched on `main` after the push and before the release, it
+# spends its hour and a half while nothing waits (scripts/accepted_run.py has
+# the conditions, among them that the newest versions are still the ones this
+# run tested). No input, on purpose: the API does not show what a run was
+# given, so a run with a choice in it could not be taken for another.
+name: Suites on other versions
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+# Least privilege: no token scope by default, granted per job.
+permissions: {}
+
+# As in ci.yml: per calling workflow, so a release's call and a dispatch on
+# the same ref do not cancel each other.
+concurrency:
+  group: suites-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  next-polars:
+    name: the suite on ${{ matrix.leg }} polars
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ github.event.repository.private && 60 || 240 }}
+    permissions:
+      contents: read
+    # The floor Python, so the interpreter is not a second thing that moves:
+    # unpinned, `uv sync` takes whatever the runner image carries, as the
+    # canary did until it pinned the same (review 2026-10-06, CI19).
+    env:
+      UV_PYTHON: "3.12"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Blocking. The top of the range the wheel actually declares --
+          # newest stable, `<3` still honoured.
+          - leg: the newest in-range
+            id: polars-newest
+            unpin: false
+            prerelease: ""
+            blocking: true
+          # Advisory. Everything above the ceiling: the next major, and its
+          # release candidates and betas.
+          - leg: the next major
+            id: polars-next
+            unpin: true
+            prerelease: --prerelease=allow
+            blocking: false
+    # A red advisory leg must not withhold a wheel, and `needs` counts a
+    # `continue-on-error` leg as passing, so this is the whole mechanism.
+    continue-on-error: ${{ !matrix.blocking }}
+    # The wheel declares a *range* of py-polars and is built against one of
+    # them, so the release that ships is only known to work on the pinned
+    # version until `polars-canary.yml` runs on the following Monday. That is
+    # up to six days of a published wheel nobody has run on the newest
+    # Polars. This job closes the window by running the same check at the one
+    # moment it matters -- the release.
+    #
+    # Two legs, because "newest" means two different things and only one of
+    # them is a promise we made:
+    #
+    # - *The newest in-range* blocks the publish (`publish` needs it, through `ready`).
+    #   `<3` admits every 1.x and 2.x, so a resolver can hand a user a Polars newer
+    #   than the one this wheel was built against, the day after it ships.
+    #   That is inside what we declared, so it has to be green before the
+    #   wheel goes out -- red means cap the range or fix the code (README,
+    #   *Versioning and the Polars pin*), decided before publishing.
+    # - *The next major* is advisory. It unpins entirely and allows
+    #   prereleases, so it is the early warning the canary gives weekly,
+    #   taken again at the release. A 3.0 beta that breaks us is worth knowing
+    #   about and is not a reason to withhold a patch release for a range
+    #   that ends below 3.
+    #
+    # The split also keeps the blocking leg honest across a major bump: an
+    # unpinned blocking job would resolve to 3.0 the day it ships and block
+    # every release on a major nobody had adopted yet.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
+
+      # Same treatment as ci.yml's test job and the canary's: linking this
+      # workspace's polars-laden test binaries exhausts the runner without it.
+      - name: free disk and use a leaner linker
+        uses: ./.github/actions/linux-build-prep
+
+      # Advisory leg only: the same unpin the canary does, dropping the range
+      # rather than widening it so a new major is tested the week it appears
+      # rather than silently excluded by the `<3` in pyproject.toml. The
+      # blocking leg skips this on purpose -- it tests the range as declared.
+      - name: unpin py-polars
+        if: matrix.unpin
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import re, pathlib
+          p = pathlib.Path("pyproject.toml")
+          s, n = re.subn(r'"polars[<>=~!][^"]*"', '"polars"', p.read_text(), count=1)
+          assert n == 1, "the polars dependency line moved; fix this unpin"
+          p.write_text(s)
+          PY
+
+      # Read from PyPI, before uv resolves: what the leg's name promises,
+      # which the two checks below hold the installed version to.
+      - name: the version this leg is for
+        id: want
+        run: python3 scripts/leg_version.py want "${{ matrix.id }}" >> "$GITHUB_OUTPUT"
+      # `--prerelease=allow` is what makes a 2.0rc visible. The blocking leg
+      # passes no flag, and must not pass `--prerelease=disallow`: that mode
+      # applies to every package, and the docs group's `furo` needs
+      # `sphinx-basic-ng>=1.0.0b2`, so the whole resolution fails (the 0.5.0
+      # tag's first run). uv's default already declines a prerelease wherever
+      # a stable version satisfies the range -- polars resolves to the newest
+      # stable under the ceiling -- which is what an ordinary install gets.
+      # Every `uv run` after the sync has `--no-sync`. Without it uv locks and
+      # syncs again before the command, and without the sync's own flags: a
+      # prerelease `--prerelease=allow` had installed went back to the
+      # newest release. `--no-install-project`: `maturin develop` below
+      # builds the extension, and the sync built it a first time.
+      - run: uv sync --no-install-project ${{ matrix.prerelease }} --upgrade-package polars
+      - name: versions in play
+        run: uv run --no-sync python scripts/leg_version.py check "${{ matrix.id }}" "${{ steps.want.outputs.version }}"
+
+      - run: uv run --no-sync maturin develop --release -m crates/rheon-py/Cargo.toml
+      # `pins` marks the tests that can only pass on the pinned polars; see
+      # the marker's description in pyproject.toml.
+      - run: uv run --no-sync pytest -q -m "not soak and not pins and not oracle_grid"
+      # Again, after the last test: the version that was tested.
+      - name: it was the version this leg is for
+        run: uv run --no-sync python scripts/leg_version.py check "${{ matrix.id }}" "${{ steps.want.outputs.version }}"
+      # Which lock file the suite passed on, and the compiler: what a release
+      # holds this run to before it takes it (scripts/accepted_run.py). Last,
+      # from the lock file the sync wrote and nothing after it touched.
+      - name: what this leg tested
+        run: python3 scripts/accepted_run.py record "${{ matrix.id }}" --out leg.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: suite-${{ matrix.id }}
+          path: leg.json
+          if-no-files-found: error
+          retention-days: 14
+
+  # The floor of the declared range, `polars>=1.37.0`: the suite on exactly
+  # that py-polars and its runtime package. The legs above move polars up,
+  # and nothing ran the floor: its last whole run, on 2026-09-27, came before
+  # the window operators (review 2026-10-06, AP7 and CI2). Blocking, since
+  # the floor is as much a promise as the ceiling. The version is read from
+  # pyproject.toml, so raising the floor moves this leg with it. A test that
+  # needs a newer polars skips here by version, naming the version and why
+  # (tests/polars_version.py). The canary runs the same leg monthly.
+  floor-polars:
+    name: the suite on the floor of the polars range
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ github.event.repository.private && 60 || 240 }}
+    permissions:
+      contents: read
+    env:
+      UV_PYTHON: "3.12"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
+      - name: free disk and use a leaner linker
+        uses: ./.github/actions/linux-build-prep
+      - name: the floor, from pyproject.toml
+        id: floor
+        run: python3 scripts/polars_floor.py >> "$GITHUB_OUTPUT"
+      # Only polars and its runtime package move; the rest of the lock stays
+      # as CI tests it, so a red leg means the floor broke this library.
+      - run: uv sync --no-install-project --upgrade-package "polars==${{ steps.floor.outputs.version }}" --upgrade-package "polars-runtime-32==${{ steps.floor.outputs.version }}"
+      # Refused unless it is the floor: a leg that resolved anything else
+      # would pass without having tested the promise.
+      - name: versions in play
+        run: uv run --no-sync python scripts/leg_version.py check polars-floor "${{ steps.floor.outputs.version }}"
+      - run: uv run --no-sync maturin develop --release -m crates/rheon-py/Cargo.toml
+      - run: uv run --no-sync pytest -q -m "not soak and not pins and not oracle_grid"
+      # Again, after the last test: the version that was tested.
+      - name: it was the version this leg is for
+        run: uv run --no-sync python scripts/leg_version.py check polars-floor "${{ steps.floor.outputs.version }}"
+      # Which lock file the suite passed on, and the compiler: what a release
+      # holds this run to before it takes it (scripts/accepted_run.py). Last,
+      # from the lock file the sync wrote and nothing after it touched.
+      - name: what this leg tested
+        run: python3 scripts/accepted_run.py record polars-floor --out leg.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: suite-polars-floor
+          path: leg.json
+          if-no-files-found: error
+          retention-days: 14
+
+  next-numpy:
+    name: the suite on ${{ matrix.leg }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ github.event.repository.private && 60 || 240 }}
+    permissions:
+      contents: read
+    env:
+      UV_PYTHON: "3.12"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Blocking. The optional extra declares `numpy>=1.26` with no
+          # ceiling, so the newest stable NumPy is inside the promise.
+          - leg: the newest NumPy
+            id: numpy-newest
+            prerelease: ""
+            blocking: true
+          # Advisory. NumPy's next release candidate while one is out;
+          # otherwise this resolves to the newest stable again.
+          - leg: NumPy's next release candidate
+            id: numpy-next
+            prerelease: --prerelease=allow
+            blocking: false
+    continue-on-error: ${{ !matrix.blocking }}
+    # NumPy is this package's one optional dependency (`rheon[numpy]`,
+    # which `po.sim`, `po.corr`, `po.gram` and `ModelBank.gram` import).
+    # Every other job runs on the locked NumPy, so, as with Polars
+    # above, a release could otherwise ship untested on the NumPy a user's
+    # resolver picks the day after (the user, 2026-09-30: "we should test on
+    # the next release candidate of that too as we do with polars"). Only
+    # NumPy moves: `--upgrade-package numpy` keeps every other package at
+    # its locked version, so a red leg means NumPy broke this library.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
+      - name: free disk and use a leaner linker
+        uses: ./.github/actions/linux-build-prep
+      # Read from PyPI, before uv resolves: what the leg's name promises,
+      # which the two checks below hold the installed version to.
+      - name: the version this leg is for
+        id: want
+        run: python3 scripts/leg_version.py want "${{ matrix.id }}" >> "$GITHUB_OUTPUT"
+      # The test libraries cap NumPy too: numba 0.68.1 takes numpy<2.6, so uv
+      # resolved this leg to 2.5.5 while 2.6.0rc1 was out. The override lifts
+      # the caps, and the tests that need numba skip past its own
+      # (tests/numba_version.py).
+      - name: lift the test libraries' caps on NumPy
+        run: python3 scripts/leg_version.py uncap numpy
+      - run: uv sync --no-install-project ${{ matrix.prerelease }} --upgrade-package numpy
+      - name: versions in play
+        run: uv run --no-sync python scripts/leg_version.py check "${{ matrix.id }}" "${{ steps.want.outputs.version }}"
+      - run: uv run --no-sync maturin develop --release -m crates/rheon-py/Cargo.toml
+      - run: uv run --no-sync pytest -q -m "not soak and not pins and not oracle_grid"
+      # Again, after the last test: the version that was tested.
+      - name: it was the version this leg is for
+        run: uv run --no-sync python scripts/leg_version.py check "${{ matrix.id }}" "${{ steps.want.outputs.version }}"
+      # Which lock file the suite passed on, and the compiler: what a release
+      # holds this run to before it takes it (scripts/accepted_run.py). Last,
+      # from the lock file the sync wrote and nothing after it touched.
+      - name: what this leg tested
+        run: python3 scripts/accepted_run.py record "${{ matrix.id }}" --out leg.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: suite-${{ matrix.id }}
+          path: leg.json
+          if-no-files-found: error
+          retention-days: 14

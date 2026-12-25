@@ -1465,7 +1465,7 @@ pub(crate) fn huber_location(y: &[f64], v: &[f64], cut: f64, toward: f64) -> Opt
                 b += v[i] * d(i);
             }
         }
-        (a > 0.0).then(|| (cut * net + b - level) / a)
+        (a > 0.0).then_some((cut * net + b - level) / a)
     };
     // The breakpoints, ascending: row `i` enters the band at `d_i − c` and
     // leaves it at `d_i + c`, both ascending in `i`.
@@ -4195,3 +4195,15 @@ mod tests {
 #[cfg(test)]
 #[path = "huber_refit/mutant_tests.rs"]
 mod mutant_tests;
+
+#[cfg(test)]
+#[path = "huber_refit/rows_tests.rs"]
+mod rows_tests;
+
+#[cfg(test)]
+#[path = "huber_refit/mean_between_tests.rs"]
+mod mean_between_tests;
+
+#[cfg(test)]
+#[path = "huber_refit/selection_tests.rs"]
+mod selection_tests;
