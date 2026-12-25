@@ -53,11 +53,27 @@ start (`v_i(i) = u_i(i)`), put in the mean form's units.
 ## The gate: no count of rows
 
 The user's rule of 2026-11-22: no fixed row count against early data. A
-component is written while the likelihood-ratio test of the equality of
-two eigenvalues (Anderson 1963), `(n - 1) ln(((l + m)/2)^2 / (l m))` at
-Kish's `n`, passes 9.2103 (chi-squared, 2 df, at 1%) against both
-neighbors. A neighbor of no variance is told apart once `n` exceeds the
-rows that could leave it at none. The extra kept direction gives the last
+component's variance and share are written once Kish's `N` passes `j + 1`:
+an eigenvalue is a continuous function of the covariance at a tie too. Its loadings and score are written while,
+against both neighbors, two statistics pass 9.2103 (chi-squared, 2 df, at
+1%): Anderson's (1963) likelihood ratio of two equal eigenvalues, `(N - 1)
+ln(((l + m)/2)^2 / (l m))`, and the gap's squared `t`, `N g^2 / V`, `V = F_l
++ F_m - (2/3) sqrt(F_l F_m) - g^2`, `F_j` the decayed mean of `(e_j . d)^4`
+(PLAN 907). The first alone assumes normal rows; scaling its limit by a
+pooled kurtosis (PLAN 584, released) let one far row through and
+wrote a tied direction on a third of t(5) rows at 50 columns and a half-life
+of 250. The second reads near 1 on a single row that holds the variance, at
+any size. `F` is stepped after the directions, and under `svd` turned with
+them (`sqrt(F_j') = sum_i (e_j' . e_i)^2 sqrt(F_i)`): left at its slot, a far
+row's direction outlived its own moment and was written on 300 to 740 rows.
+A turn spread over many rows still loses it: the rule adds the squares of the
+turn's coefficients, so after a slow crossing the directions have changed
+places and the moments have not (PLAN 1111). A state of 2.2.0 or before holds
+moments stepped along the slot's old direction; one below its variance
+squared, which no direction can have, starts again on load at `N l^2`, where
+the gap's squared `t` is at most `1/(8/9 - 1/N)`. A neighbor of no
+variance is told apart by the second statistic, once `N` exceeds the rows
+that could leave it at none. The extra kept direction gives the last
 emitted component its neighbor. `min_weight` defaults to 0. The rows a
 component is withheld on read `withheld_reason = "not_separated"`, a new
 seventh category of the shared enum.
@@ -66,9 +82,9 @@ North, Bell, Cahalan and Moeng's rule of thumb (a gap of one standard error,
 `l sqrt(2/n)`) was tried first and rejected on measurement: on an
 isotropic three-column stream it told the sorted sample eigenvalues apart
 on 3,848 of 5,000 rows, since sorted sample eigenvalues of a tie repel by
-more than one standard error. The test above read none of the 5,000 as
-separated. On a stream with variances 100, 1 and 0.5 it first wrote the
-leading component on the fifth row. The decision uses the `libm` crate's
+more than one standard error. The tests above read none of the 5,000 as
+separated. On a stream with variances 100, 1 and 0.5 they first wrote the
+leading direction on row 16 to 42 over eight seeds. The decision uses the `libm` crate's
 `log`, so a state gives the same decision on every platform.
 
 ## Oja's gain

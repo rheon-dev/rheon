@@ -225,6 +225,19 @@ fn the_sgt_forms_are_written() {
             for f in ["h_mean", "h_mean2", "h_var2", "gh_cov2"] {
                 assert_eq!(floats(&[part, f]).len(), want, "{name}: {part}.{f}");
             }
+            // What a step up and a step down ask, where a row asks for more
+            // than its Hessian: under softmax alone.
+            let h = floats(&[part, "h_mean"]);
+            for f in ["up", "down"] {
+                let asks = floats(&[part, f]);
+                let more = asks.iter().zip(&h).any(|(a, h)| a > h);
+                assert_eq!(more, name.ends_with("softmax"), "{name}: {part}.{f}");
+                assert_eq!(
+                    asks.len(),
+                    if more { n.len() } else { 0 },
+                    "{name}: {part}.{f}"
+                );
+            }
         }
         for p in sgt_trees(&v, name, "hessians") {
             let got = at(&v, &strs(&p)).and_then(rmpv::Value::as_bool);

@@ -29,58 +29,6 @@ why = "as above: the second argument of `variance_is_usable` is ignored"
 
 [[equivalent]]
 file = "crates/rheon-core/src/sgd.rs"
-function = "standardize_row"
-mutation = "replace + with -"
-line_has = "let usable = crate::variance_is_usable(v, v + m * m);"
-why = """the mutant is inside the second argument, which `variance_is_usable` \
-ignores (it tests the variance alone), as in `standardized`"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/sgd.rs"
-function = "standardize_row"
-mutation = "replace + with *"
-line_has = "let usable = crate::variance_is_usable(v, v + m * m);"
-why = "as above: the second argument of `variance_is_usable` is ignored"
-
-[[equivalent]]
-file = "crates/rheon-core/src/sgd.rs"
-function = "standardize_row"
-mutation = "replace * with +"
-line_has = "let usable = crate::variance_is_usable(v, v + m * m);"
-why = "as above: the second argument of `variance_is_usable` is ignored"
-
-[[equivalent]]
-file = "crates/rheon-core/src/sgd.rs"
-function = "standardize_row"
-mutation = "replace * with /"
-line_has = "let usable = crate::variance_is_usable(v, v + m * m);"
-why = "as above: the second argument of `variance_is_usable` is ignored"
-
-[[equivalent]]
-file = "crates/rheon-core/src/sgd.rs"
-function = "<impl OnlineModel for Sgd>::step_row_into"
-mutation = "replace > with >="
-line_has = "let along = if c > 0.0 {"
-why = """the curvature `c` is never below 0 (1, 0 or 1 under Huber, `p = \
-e^η >= e^−30` under Poisson, `p(1 − p)` with `p` in [0, 1] under the \
-logistic, 0 under the sign-valued losses) and never NaN (`p` is finite: \
-`beta` keeps only finite steps), so the two differ only at `c = 0`, where \
-`weight · 0 · zz` is +0, the else branch's 0: the weight is finite and \
-positive here, and `zz = off + |z̃|²` is finite (computed once a row and \
-kept, so taking it at `c = 0` too changes no later read of it). Every feature is within \
-the input bound 1e100, and the scaler admits the row at unit weight, so a \
-standardized feature is at most `√(W + 1)` deviations out (or the raw \
-deviation, at most 2e100, where its variance is not usable): no square \
-overflows"""
-
-# Task 315 (docs/PLAN.md): the survivors of 255ae009's changed lines (task
-# 314) that no input reaches. The other five are caught: the resting gate's
-# wake on a residual (`-` → `/`, `>` → `>=`) and its probe's row (`==` →
-# `!=`) by `sgd::target_spread_tests::a_resting_gate_wakes_on_a_residual_past_its_bound_and_not_at_it`,
-# the probe's edge (`>` → `>=`) by `a_probe_at_twice_the_resting_mean_lets_the_gate_rest`,
-# and the scratch check's `<` → `==` by `a_model_read_without_restore_steps_as_its_original`.
-[[equivalent]]
-file = "crates/rheon-core/src/sgd.rs"
 function = "<impl OnlineModel for Sgd>::step_row_into"
 mutation = "replace < with <="
 line_has = "if self.dbuf.len() < n {"

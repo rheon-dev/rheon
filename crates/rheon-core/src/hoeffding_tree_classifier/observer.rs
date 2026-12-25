@@ -42,7 +42,8 @@ pub(crate) const NZ_OBS_BYTES: u64 = 24;
 /// The weighted Welford step both [`GaussianObs`] and [`NzObs`] take, op for
 /// op: so a feature's nonzero statistics, derived from its full observer at
 /// the first row that mixes zeros and nonzeros, are the ones an observer of
-/// its nonzero rows alone would hold, to the bit.
+/// its nonzero rows alone would hold, to the bit. Both take clipped values
+/// ([`super::split::clip_to_nonzero_span`]).
 #[inline(always)]
 fn welford(n_ref: &mut f64, mean: &mut f64, s: &mut f64, x: f64, w: f64) {
     let m_old = *mean;
@@ -68,7 +69,8 @@ fn welford(n_ref: &mut f64, mean: &mut f64, s: &mut f64, x: f64, w: f64) {
 
 /// One class's statistics of a feature's nonzero values at a leaf (the
 /// hurdle naive Bayes leaf): their weight `n`, mean and sum of squared
-/// deviations `s`, by the same Welford step as [`GaussianObs`].
+/// deviations `s`, by the same Welford step as [`GaussianObs`], each value
+/// held to the span of the nonzero ones before it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct NzObs {
     /// Weight of the class's rows with a nonzero value.
@@ -91,7 +93,7 @@ impl NzObs {
         }
     }
 
-    /// Update with one nonzero value `x` at positive normal weight `w`.
+    /// Update with one nonzero value `x`, clipped by the caller, at positive normal weight `w`.
     #[inline]
     pub fn update(&mut self, x: f64, w: f64) {
         welford(&mut self.n, &mut self.mean, &mut self.s, x, w);

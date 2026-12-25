@@ -138,20 +138,6 @@ size that gives no point is solved for ever: the projection never returns, a \
 timeout at any limit"""
 
 [[tolerated]]
-file = "crates/rheon-core/src/garch/linalg.rs"
-function = "HalfSpaces::kkt"
-mutation = "replace < with <="
-line_has = "*l < -1e-12 * top"
-kind = "tie"
-why = """the two part where a multiplier is `-1e-12` of the largest to the \
-bit, which an input reaches: over `x0 >= 0, x1 >= -1e-3, -x1 >= 4e-4` with \
-the identity metric from `(-1e9, 0)` the code returns `(0, -1e-3)` and the \
-mutant `(0, -4e-4)`, which is the minimizer. The mutant's answer is the right \
-one: reading each multiplier against the largest is a known fault of the \
-solve, filed, whose cure rewrites this line and takes this entry with it. No \
-test pins the code's answer"""
-
-[[tolerated]]
 file = "crates/rheon-core/src/garch/fit.rs"
 function = "params_se_identified"
 mutation = "replace > with >="
@@ -243,3 +229,53 @@ line_has = "            let mid = 0.5 * (lo + hi);"
 kind = "loop"
 why = """`mid` is `0.5 · 0 · hi = 0` from the first step, the admitted `from`, so \
 `lo` stays 0 and `hi` 1 for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/linalg.rs"
+function = "lu_solve_refined"
+mutation = "replace += with *="
+line_has = "size += (a * x).abs();"
+kind = "loop"
+why = """an equation with a zero among its terms has a size of 0, so where it is not met to the bit `worst` is infinite; `nw > 0.5 * worst` is then false at every step, and the refinement repeats for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/linalg.rs"
+function = "lu_solve_refined"
+mutation = "replace > with >="
+line_has = "while worst > 0.0 {"
+kind = "loop"
+why = """at an exact solution `worst` is 0: the correction is 0, `nw > 0` is false, and the loop repeats for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/linalg.rs"
+function = "lu_solve_refined"
+mutation = "replace > with =="
+line_has = "if nw > 0.5 * worst {"
+kind = "loop"
+why = """the break is only where `nw` is exactly half of `worst`, so a residual that stops improving above 0 repeats for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/linalg.rs"
+function = "lu_solve_refined"
+mutation = "replace * with +"
+line_has = "if nw > 0.5 * worst {"
+columns = [21]
+kind = "loop"
+why = """the break needs `nw > 0.5 + worst`, past any residual a refinement leaves, so it repeats for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/linalg.rs"
+function = "lu_solve_refined"
+mutation = "replace * with /"
+line_has = "if nw > 0.5 * worst {"
+columns = [21]
+kind = "loop"
+why = """the break needs `nw > 0.5 / worst`, past any residual once `worst` is small, so it repeats for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/linalg.rs"
+function = "HalfSpaces::project_exact"
+mutation = "replace < with <="
+line_has = "if least.as_ref().is_none_or(|(least, _)| f < *least) {"
+kind = "rounding"
+why = """the two part only where two sets' points have the same objective to the bit, as at a corner several sets often do: each is the minimizer to the rounding of its solve, and over random corner cases (the functions ported to doubles) the two points differ by at most 3.3e-17 of the start's size"""

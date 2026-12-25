@@ -2,7 +2,7 @@
 
 Usage: python3 scripts/polars_floor.py      prints ``version=1.37.0``
 
-``release.yml``'s ``floor-polars`` leg and the canary's monthly job of the
+``suites.yml``'s ``floor-polars`` leg and the canary's monthly job of the
 same name append that line to ``$GITHUB_OUTPUT``, then install exactly that
 py-polars and its runtime package and run the suite on it. Read from the
 declaration, so raising the floor moves both legs with it. A dependency line

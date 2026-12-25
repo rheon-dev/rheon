@@ -963,14 +963,15 @@ fn a_rank_one_update_holds_at_any_magnitude() {
 /// above 0: `v` past the factor, or all of it.
 #[test]
 fn a_downdate_past_the_factor_is_refused() {
+    use crate::own_size::TakenOut;
     let down = |l: f64, v: f64| {
         let (mut l, mut v, mut u, mut yv) = ([l], [v], [1.0], [1.0]);
-        let kept = ald::hyperbolic_rank1_downdate(&mut l, 1, &mut v, &mut u, &mut yv, 1, 0);
+        let kept = ald::hyperbolic_rank1_downdate(&mut l, 1, &mut v, &mut u, &mut yv, 1, 0, 1.0);
         (kept, l[0])
     };
-    assert_eq!(down(5.0, 3.0), (true, 4.0));
-    assert_eq!(down(1.0, 2.0), (false, 1.0));
-    assert_eq!(down(2.0, 2.0), (false, 2.0));
+    assert_eq!(down(5.0, 3.0), (TakenOut::Whole, 4.0));
+    assert_eq!(down(1.0, 2.0), (TakenOut::Unresolved, 1.0));
+    assert_eq!(down(2.0, 2.0), (TakenOut::Unresolved, 2.0));
 }
 
 /// A saved decaying fit holds its pending decay and its mean weights: a row

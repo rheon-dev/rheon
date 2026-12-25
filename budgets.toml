@@ -5547,3 +5547,19 @@ to = 60775349
 date = 2026-12-24
 reason = "PLAN 889: every prediction adds the level its rows' residuals say the fit is off by, read from a sketch of them, whose rows are taken at the inverse of a leverage past 1 and let go by a bet kept at every row, for a check loss 0.80 of 2.2.0's on settled rows, 0.67 on first ones, 0.89 after a break and 0.35 after a large jump; provisional: main's budget times the arm64 ratio of the two builds' blocks (+18.1% over main), nothing added, until CI's first Linux count corrects it"
 changelog = "`quantile` pays for the level it serves"
+
+[[raised]]
+key = "instructions.quantile"
+from = 14431956
+to = 17903506
+date = 2026-12-25
+reason = "The merge of PLAN 889 (847a5f63e) brings the branch's chained raises onto the wave in one step, which the history reads as one raise; the entries above from 14431956 to 17903506 give each part's cause and measurement. No further cost"
+changelog = "`quantile` pays for the level it serves"
+
+[[raised]]
+key = "instructions.quantile_refit"
+from = 51460974
+to = 60775349
+date = 2026-12-25
+reason = "The merge of PLAN 889 (847a5f63e) brings the branch's chained raises onto the wave in one step, which the history reads as one raise; the entries above from 51460974 to 60775349 give each part's cause and measurement. No further cost"
+changelog = "`quantile` pays for the level it serves"

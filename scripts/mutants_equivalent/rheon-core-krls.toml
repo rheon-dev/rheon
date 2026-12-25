@@ -83,14 +83,6 @@ why = """`rho` is `hypot(lii, vi)`, at least `|vi|`, and the loop has passed ove
 
 [[equivalent]]
 file = "crates/rheon-core/src/krls/ald.rs"
-function = "hyperbolic_rank1_downdate"
-mutation = "replace > with >="
-line_has = "if !(sq > 0.0 && sq.is_finite() && lii > 0.0) {"
-columns = [48]
-why = """the two part only at `lii == 0`, where `sq = -vi^2` is below 0 (the loop has passed over `vi == 0`) and the first test refuses"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/krls/ald.rs"
 function = "AldState::learn"
 mutation = "replace > with >="
 line_has = "if admit && !(sqrt_delta > 0.0 && sqrt_delta.is_finite()) {"
@@ -165,13 +157,6 @@ mutation = "replace > with >="
 line_has = "if !(w_new > 0.0 && w_new.is_finite()) {"
 columns = [20]
 why = """`w` is above 0 and `w_sum` at least 0, so `w_new` is above 0"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/krls/scale.rs"
-function = "MiniDigest::compress"
-mutation = "replace || with &&"
-line_has = "if self.centroids.len() <= 1 || self.w_sum <= 0.0 {"
-why = """an early exit: past it, at most one centroid sorts as it stands and is within the most held"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/krls/scale.rs"

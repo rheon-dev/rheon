@@ -282,6 +282,7 @@ fn lm_window_is_the_papers_statistic() {
 #[test]
 fn the_flag_is_the_papers_test_on_either_side_of_its_critical_value() {
     let beta: f64 = 0.99;
+    let alpha = DEFAULT_LM_ALPHA;
     let critical = -(-beta.ln()).ln();
     assert!((critical - 4.600_149_226_776_9).abs() < 1e-12, "{critical}");
     for n in [78.0, 390.0, 23_400.0] {
@@ -292,9 +293,9 @@ fn the_flag_is_the_papers_test_on_either_side_of_its_critical_value() {
         let edge = c_n + s_n * critical;
         // with infinitely many products behind σ the flag is the paper's
         let inf = f64::INFINITY;
-        assert_eq!(series::lm_jump(edge * (1.0 + 1e-9), n, inf, beta), 1.0);
-        assert_eq!(series::lm_jump(-edge * (1.0 + 1e-9), n, inf, beta), 1.0);
-        assert_eq!(series::lm_jump(edge * (1.0 - 1e-9), n, inf, beta), 0.0);
+        assert_eq!(series::lm_jump(edge * (1.0 + 1e-9), n, inf, alpha), 1.0);
+        assert_eq!(series::lm_jump(-edge * (1.0 + 1e-9), n, inf, alpha), 1.0);
+        assert_eq!(series::lm_jump(edge * (1.0 - 1e-9), n, inf, alpha), 0.0);
         // with `m` products, `c L` against Student's t of `ν = 2m/2.609` at
         // the paper's per-row level `p = erfc(c edge/√2)`: the t's own
         // edge, found by bisection of its tail, flags on one side only, and
@@ -314,14 +315,14 @@ fn the_flag_is_the_papers_test_on_either_side_of_its_critical_value() {
             }
             assert!(hi > edge && hi < last, "n {n} m {m}: {hi} {edge}");
             last = hi;
-            assert_eq!(series::lm_jump(hi * (1.0 + 1e-9), n, m, beta), 1.0);
-            assert_eq!(series::lm_jump(-hi * (1.0 + 1e-9), n, m, beta), 1.0);
-            assert_eq!(series::lm_jump(hi * (1.0 - 1e-9), n, m, beta), 0.0);
+            assert_eq!(series::lm_jump(hi * (1.0 + 1e-9), n, m, alpha), 1.0);
+            assert_eq!(series::lm_jump(-hi * (1.0 + 1e-9), n, m, alpha), 1.0);
+            assert_eq!(series::lm_jump(hi * (1.0 - 1e-9), n, m, alpha), 0.0);
         }
-        assert!(series::lm_jump(2.0 * edge, n, 0.0, beta).is_nan());
+        assert!(series::lm_jump(2.0 * edge, n, 0.0, alpha).is_nan());
     }
-    assert!(series::lm_jump(f64::NAN, 100.0, 50.0, beta).is_nan());
-    assert!(series::lm_jump(10.0, 1.0, 50.0, beta).is_nan());
+    assert!(series::lm_jump(f64::NAN, 100.0, 50.0, alpha).is_nan());
+    assert!(series::lm_jump(10.0, 1.0, 50.0, alpha).is_nan());
     // A day of 2,340 returns, each window of 390: its five jumps flagged.
     let n = 2_340;
     let r = sv_day(n, 62, true);

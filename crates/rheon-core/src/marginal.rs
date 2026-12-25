@@ -2890,7 +2890,7 @@ fn pair_kernel(
 /// nothing to average, and `a` and `b` would be 0/0 (CLAUDE.md rule 9).
 fn shared_mix(lam: f64, w_before: f64, w: f64) -> Option<(f64, f64)> {
     let w_new = lam * w_before + w;
-    (w_new > 0.0).then(|| (lam * w_before / w_new, w / w_new))
+    (w_new > 0.0).then_some((lam * w_before / w_new, w / w_new))
 }
 
 /// The pair moments under [`FeatureMomentLayout::Shared`] over a range of
@@ -3666,8 +3666,10 @@ impl OnlineModel for Marginal {
         };
         // The window cut at this row's stamp (PLAN 688), unless the stream
         // has brought it there.
-        if !std::mem::take(&mut self.settle_held) {
-            self.settle_for_step(d_clock);
+        // `step_into` read the sizes before the cut: where it moved, the
+        // report, and the floor that reads it, take those of the rows left.
+        if !std::mem::take(&mut self.settle_held) && self.settle_for_step(d_clock) {
+            self.target_kish_into(&mut out.target_kish);
         }
         // `predict`'s answer, read before the row: no slots, and the weight.
         out.pred.clear();
@@ -3932,3 +3934,7 @@ mod bb_window_tests;
 
 #[cfg(test)]
 mod bb_merge_tests;
+
+#[cfg(test)]
+#[path = "marginal/bytes_tests.rs"]
+mod bytes_tests;

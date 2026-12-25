@@ -1165,7 +1165,7 @@ fn plain_slope(
         (cdf(u), density(link, u).0 * v)
     };
     let p = hi_f - lo_f;
-    (p > 1e-200).then(|| (hi_v - lo_v) / p)
+    (p > 1e-200).then_some((hi_v - lo_v) / p)
 }
 
 /// The exact step's case: one row and the prior's mean row.

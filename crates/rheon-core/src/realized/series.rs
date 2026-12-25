@@ -4,7 +4,8 @@
 //!
 //! **Math library.** Lee and Mykland's jump flag calls `libm::erfc` (no
 //! platform counterpart on `f64`) and `libm::log` because the tail comparison
-//! decides a discrete jump flag (`1` or `0`), alongside `libm::cbrt`.
+//! decides a discrete jump flag (`1` or `0`), `libm::log1p` with them,
+//! alongside `libm::cbrt`.
 
 use std::collections::VecDeque;
 
@@ -197,18 +198,23 @@ fn kish(w: f64, w2: f64) -> f64 {
 pub(super) const PRODUCT_REL_VAR: f64 =
     std::f64::consts::PI * std::f64::consts::PI / 4.0 + std::f64::consts::PI - 3.0;
 
-/// Lee and Mykland's flag for `L` among `n` returns at confidence `β`,
+/// Lee and Mykland's flag for `L` among `n` returns at significance `α`,
 /// `σ_i` the mean of products whose Kish count is `m` (the module docs): 1
 /// for a jump, 0 for none, `NaN` where `L` is, where `n ≤ 1` or where no
 /// product stands behind `σ_i`.
 ///
-/// The Gumbel threshold `C_n + S_n β*` on `|L|` is the paper's for a known
-/// `σ`, a per-row level `p_n = 2 Φ̄(c (C_n + S_n β*))` for `c L ~ N(0, 1)`.
+/// The Gumbel threshold `C_n + S_n β*` on `|L|`, `β* = −ln(−ln(1 − α))`, is
+/// the paper's for a known `σ`, a per-row level `p_n = 2 Φ̄(c (C_n + S_n β*))` for `c L ~ N(0, 1)`.
 /// With `σ_i²` a mean of `m` products, `c L` is Student's t of `ν = 2 m /
 /// (π²/4 + π − 3)` degrees of freedom (Satterthwaite), so the flag reads
 /// `c |L|` against `t_ν` at the same level: `2 P(t_ν > c |L|) < p_n`,
 /// which is the paper's test as `m` grows.
-pub(super) fn lm_jump(l: f64, n: f64, m: f64, beta: f64) -> f64 {
+///
+/// `ln(1 − α)` is read from `α`, since `1 − α` is 1 in a double for an `α`
+/// under 5.6e-17 and the threshold then infinite. Where `p_n` is below the
+/// doubles' normal range, at an `n` just above 1 or a small `α`, the two
+/// tails are compared by their logs.
+pub(super) fn lm_jump(l: f64, n: f64, m: f64, alpha: f64) -> f64 {
     if !l.is_finite() || n <= 1.0 || m.is_nan() || m <= 0.0 {
         return f64::NAN;
     }
@@ -216,17 +222,29 @@ pub(super) fn lm_jump(l: f64, n: f64, m: f64, beta: f64) -> f64 {
     let g = (2.0 * libm::log(n)).sqrt();
     let c_n = g / c - (libm::log(std::f64::consts::PI) + libm::log(libm::log(n))) / (2.0 * c * g);
     let s_n = 1.0 / (c * g);
-    let critical = -libm::log(-libm::log(beta));
+    let critical = -libm::log(-libm::log1p(-alpha));
     let threshold = c_n + s_n * critical;
     // Student's t has the heavier tails: a row under the normal threshold
     // is under the t's too, and needs no tail read.
     if l.abs() <= threshold {
         return 0.0;
     }
-    let level = libm::erfc(c * threshold * std::f64::consts::FRAC_1_SQRT_2);
+    let (t, z) = (c * l.abs(), c * threshold);
     let nu = 2.0 * m / PRODUCT_REL_VAR;
-    let tail = 2.0 * crate::special::student_t_sf(c * l.abs(), nu);
-    if tail < level { 1.0 } else { 0.0 }
+    let level = libm::erfc(z * std::f64::consts::FRAC_1_SQRT_2);
+    let (tail, level) = if level.is_normal() {
+        (2.0 * crate::special::student_t_sf(t, nu), level)
+    } else {
+        // `erfc(z / √2) = Q(1/2, z²/2)`.
+        (
+            std::f64::consts::LN_2 + crate::special::ln_student_t_sf(t, nu),
+            crate::special::ln_gamma_q(0.5, 0.5 * z * z),
+        )
+    };
+    // `|L|` is past the normal threshold here, so the two tails tie only
+    // where the t is the normal to the bit and `c` rounds `|L|` onto the
+    // threshold: a jump by the paper's test.
+    if tail <= level { 1.0 } else { 0.0 }
 }
 
 impl Series {
@@ -476,7 +494,7 @@ impl Series {
         r: Option<f64>,
         min_weight: f64,
         gate_weight: f64,
-        beta: f64,
+        alpha: f64,
         scale_bv: bool,
         out: &mut Vec<f64>,
     ) {
@@ -516,9 +534,9 @@ impl Series {
         // Fast path: when all six quantities are finite (and their magnitudes
         // do not overflow when summed), skip per-value finiteness checks.
         if (rv + bv + tv + tq_raw + z.abs() + lm.abs()) < f64::INFINITY {
-            out.extend_from_slice(&[rv, bv, tv, tq_raw, z, lm, lm_jump(lm, n, m, beta)]);
+            out.extend_from_slice(&[rv, bv, tv, tq_raw, z, lm, lm_jump(lm, n, m, alpha)]);
         } else {
-            Self::read_nonfinite(rv, bv, tv, tq_raw, z, lm, n, m, beta, out);
+            Self::read_nonfinite(rv, bv, tv, tq_raw, z, lm, n, m, alpha, out);
         }
     }
 
@@ -534,7 +552,7 @@ impl Series {
         lm: f64,
         n: f64,
         m: f64,
-        beta: f64,
+        alpha: f64,
         out: &mut Vec<f64>,
     ) {
         #[cfg(test)]
@@ -548,7 +566,7 @@ impl Series {
             finite_or_nan(tq_raw),
             finite_or_nan(z),
             lm,
-            lm_jump(lm, n, m, beta),
+            lm_jump(lm, n, m, alpha),
         ]);
     }
 }

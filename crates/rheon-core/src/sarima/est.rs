@@ -1032,7 +1032,24 @@ pub(crate) struct Accepted {
 /// constant under `d >= 1` or a seasonal dummy of the season under `D >=
 /// 1`), the standard deviation of the observed `w`, and each regressor's
 /// weighted mean and mean square, in pairs (a decayed run carries them on).
+///
+/// `m2 / W - (m1 / W)^2` of a constant is the rounding of its two sums, above
+/// 0 for most constants (6.7e-9 as a deviation, for 0.1 over 100 rows), so a
+/// constant is known by its squares about its mean ([`is_constant`]): its
+/// deviation is then 0, and its mean and mean square are `c` and `c^2`, which
+/// a decayed run's steps leave where they are for as long as the regressor
+/// stays at `c`.
 type Spreads = (Vec<f64>, Vec<f64>, Vec<bool>, f64, Vec<f64>);
+
+/// Whether a regressor of weighted squares `m2 = sum w x^2`, `about = sum w
+/// (x - mean)^2` of them about its mean, is one constant: where they are at
+/// most `2^-53` of `m2`, which rounds away beside it. The information's sums are squares too, so beside a
+/// constant such a regressor is a second one, and alone its coefficient is a
+/// level's. A trend's step under `d = 1` is one but for the rounding of the
+/// trend's values.
+fn is_constant(about: f64, m2: f64) -> bool {
+    about <= 0.5 * f64::EPSILON * m2
+}
 
 fn spreads(shape: &Shape, buf: &Buffer) -> Spreads {
     let k = shape.k;
@@ -1051,7 +1068,7 @@ fn spreads(shape: &Shape, buf: &Buffer) -> Spreads {
             *d &= *v == 0.0;
         }
     });
-    let sd: Vec<f64> = (0..=k)
+    let mut sd: Vec<f64> = (0..=k)
         .map(|i| {
             if sw > 0.0 {
                 let m = m1[i] / sw;
@@ -1064,7 +1081,7 @@ fn spreads(shape: &Shape, buf: &Buffer) -> Spreads {
     let rms: Vec<f64> = (0..k)
         .map(|i| if sw > 0.0 { (m2[i] / sw).sqrt() } else { 0.0 })
         .collect();
-    let moments: Vec<f64> = (0..k)
+    let mut moments: Vec<f64> = (0..k)
         .flat_map(|i| {
             if sw > 0.0 {
                 [m1[i] / sw, m2[i] / sw]
@@ -1073,6 +1090,26 @@ fn spreads(shape: &Shape, buf: &Buffer) -> Spreads {
             }
         })
         .collect();
+    if sw > 0.0 {
+        // `sum w (x - mean)` and its squares: the first is what rounding
+        // left of the mean, which it puts right (a constant's to the bit).
+        let (mut left, mut about) = (vec![0.0; k], vec![0.0; k]);
+        buf.walk(k, |ev| {
+            let Ev::Slot(Some(_), wt, Some(xw)) = ev else {
+                return;
+            };
+            for (i, v) in xw.iter().enumerate() {
+                let d = v - moments[2 * i];
+                left[i] += wt * d;
+                about[i] += wt * d * d;
+            }
+        });
+        for i in (0..k).filter(|&i| is_constant(about[i], m2[i])) {
+            let c = moments[2 * i] + left[i] / sw;
+            sd[i] = 0.0;
+            (moments[2 * i], moments[2 * i + 1]) = (c, c * c);
+        }
+    }
     (sd[..k].to_vec(), rms, dead, sd[k], moments)
 }
 
@@ -2232,5 +2269,12 @@ impl Est {
     }
 }
 #[cfg(test)]
+#[path = "constant_tests.rs"]
+mod constant_tests;
+#[cfg(test)]
 #[path = "est_layout_tests.rs"]
 mod est_layout_tests;
+
+#[cfg(test)]
+#[path = "est/dg_tests.rs"]
+mod dg_tests;

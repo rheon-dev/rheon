@@ -26,17 +26,22 @@ same 0.0, and only the optimizer's view of the value, not any number, differs"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/rls.rs"
-function = "solve_block"
-mutation = "replace >= with < in solve_block"
-line_has = "if k >= WIDE {"
-why = """the width only picks how many columns `solve_sweep` takes a pass: \
-every coefficient takes off the same products from the same sums in the \
-same order whatever the block (the function's doc), so a 2-wide and a \
-4-wide sweep give the same bits at every `k`"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/rls.rs"
 function = "<impl Clone for ProjCache>::clone"
 mutation = "replace <impl Clone for ProjCache>::clone -> Self with Default::default()"
 line_has = "Self::default()"
 why = "the body is `Self::default()` already: a copy starts with no projection by design, and `Default::default()` at the return type `Self` is that call"
+
+[[equivalent]]
+file = "crates/rheon-core/src/rls.rs"
+function = "Rls::resize"
+mutation = "replace > with >="
+line_has = "if delta_r > 0.0 {"
+why = """`delta_r == 0` has returned at the test on its root"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/rls.rs"
+function = "Rls::solve_gram_in"
+mutation = "replace + with *"
+line_has = "for (j, &uj) in u.iter().enumerate().take(k).skip(i + 1) {"
+why = """the one term added, `j == i`, is `r_ii u_i` with `u_i` still the 0 the \
+list was cleared to and `r_ii` finite, as the factor is"""

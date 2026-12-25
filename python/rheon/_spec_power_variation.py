@@ -72,7 +72,10 @@ def power_variation(
     straddles a clock break. This model's own parameters:
 
     ``targets``
-        One or more return columns (or formula targets) evaluated independently. Required.
+        One or more return columns (or formula targets) evaluated independently.
+        Required. Returns are taken about zero except in a ``kernel`` term with
+        ``center=True``, so elsewhere a constant mean enters every term: subtract it
+        first, taken from past rows, where it is not negligible.
     ``terms``
         Mapping from term names to option dicts, writing ``<name>_<target>``. Each term
         specifies either ``powers`` or ``kernel`` (never both):
