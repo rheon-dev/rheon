@@ -627,7 +627,11 @@ impl EwFactor {
             #[cfg(test)]
             {
                 passes += 1;
-                assert!(passes <= 2, "lifting σ: pass {passes}, σ {:e}", self.sigma);
+                assert!(
+                    (1..=2).contains(&passes),
+                    "lifting σ: pass {passes}, σ {:e}",
+                    self.sigma
+                );
             }
             let biased = (self.sigma.to_bits() >> 52) & 0x7ff;
             // `σ` in `[2ᵖ, 2ᵖ⁺¹)` with `p <= -3`; a subnormal `σ` reads as

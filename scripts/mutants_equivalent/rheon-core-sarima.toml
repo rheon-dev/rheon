@@ -187,3 +187,17 @@ mutation = "replace > with >="
 line_has = ".map(|i| {\n            if sw > 0.0 {"
 why = """at `sw = 0` the mean is `0/0`, and `NaN.max(0.0).sqrt()` is 0, the \
 other arm's value"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sarima/est.rs"
+function = "<impl Clone for Work>::clone"
+mutation = "replace <impl Clone for Work>::clone -> Self with Default::default()"
+line_has = "fn clone(&self) -> Self {\n        Self::default()"
+why = """the body it replaces is `Self::default()`: a clone of working space is empty either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sarima/est.rs"
+function = "Run::gate"
+mutation = "replace > with >="
+line_has = "let kish = if v2 > 0.0 {"
+why = """at `v2 = 0` the other arm gives a count of 0, and `V·(V/0)` is infinite, or no number at `V = 0`: the next test refuses every one of them"""

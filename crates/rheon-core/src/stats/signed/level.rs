@@ -32,6 +32,11 @@ thread_local! {
 }
 
 #[cfg(test)]
+thread_local! {
+    /// The buckets and points offered to the windows of reads on this thread
+    /// ([`Window::take`]).
+    static TAKEN: Cell<usize> = const { Cell::new(0) };
+
 pub(crate) mod switches {
     thread_local! {
         /// The buckets summed to place a point ([`super::Side32::place`]).
@@ -90,6 +95,8 @@ impl<const BACK: bool> Window<BACK> {
     /// the window is behind.
     #[inline]
     fn take(&mut self, w: f64, ends: impl FnOnce() -> (f64, f64)) -> bool {
+        #[cfg(test)]
+        TAKEN.with(|c| c.set(c.get() + 1));
         if w > 0.0 {
             // The weight from the end to the bucket's nearer edge and to its
             // farther one.
@@ -617,6 +624,10 @@ impl LevelSketch {
     }
 }
 
+#[cfg(test)]
+mod cost_tests;
+#[cfg(test)]
+mod store_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

@@ -258,7 +258,10 @@ def random_cut_forest(
     ``0`` (evaluate only) or ``1`` (insert).
 
     ``features``
-        One or more numeric feature columns evaluated on every row.
+        One or more numeric feature columns evaluated on every row. They are not
+        rescaled: a tree cuts a column in proportion to its raw range, so a column in
+        small units is rarely cut and an outlier in it scores little. Put the columns on
+        comparable scales first.
     ``n_trees``
         Number of random cut trees in the forest, integer at least ``1``.
         Default ``40``.

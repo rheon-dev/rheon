@@ -2419,6 +2419,9 @@ mod absorb_tests;
 mod held_tests;
 
 #[cfg(test)]
+mod bytes_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::Footprint;
