@@ -42,3 +42,29 @@ crates/rheon-core/src/hoeffding_tree_classifier.rs:1941:9: replace HoeffdingTree
 crates/rheon-core/src/hoeffding_tree_classifier/split.rs:163:5: replace clip_from_pooled -> f64 with 0.0
 crates/rheon-core/src/hoeffding_tree_classifier/split.rs:163:5: replace clip_from_pooled -> f64 with 1.0
 crates/rheon-core/src/hoeffding_tree_classifier/split.rs:163:5: replace clip_from_pooled -> f64 with -1.0
+crates/rheon-core/src/hst.rs:467:5: replace weighted_quantile_bounds -> Option<(f64, f64)> with None
+crates/rheon-core/src/hst.rs:467:5: replace weighted_quantile_bounds -> Option<(f64, f64)> with Some((0.0, 0.0))
+crates/rheon-core/src/hst.rs:467:5: replace weighted_quantile_bounds -> Option<(f64, f64)> with Some((0.0, 1.0))
+crates/rheon-core/src/hst.rs:467:5: replace weighted_quantile_bounds -> Option<(f64, f64)> with Some((0.0, -1.0))
+crates/rheon-core/src/hst.rs:467:5: replace weighted_quantile_bounds -> Option<(f64, f64)> with Some((1.0, 0.0))
+crates/rheon-core/src/hst.rs:467:5: replace weighted_quantile_bounds -> Option<(f64, f64)> with Some((1.0, 1.0))
+crates/rheon-core/src/hst.rs:467:5: replace weighted_quantile_bounds -> Option<(f64, f64)> with Some((1.0, -1.0))
+crates/rheon-core/src/hst.rs:467:5: replace weighted_quantile_bounds -> Option<(f64, f64)> with Some((-1.0, 0.0))
+crates/rheon-core/src/hst.rs:467:5: replace weighted_quantile_bounds -> Option<(f64, f64)> with Some((-1.0, 1.0))
+crates/rheon-core/src/hst.rs:467:5: replace weighted_quantile_bounds -> Option<(f64, f64)> with Some((-1.0, -1.0))
+crates/rheon-core/src/krls.rs:925:9: replace Krls::read_at_key_into with ()
+crates/rheon-core/src/krls.rs:1059:9: replace <impl OnlineModel for Krls>::step_row_into with ()
+crates/rheon-core/src/pa.rs:660:9: replace <impl OnlineModel for Pa>::step_row_into with ()
+crates/rheon-core/src/philox.rs:404:9: replace LaneReader::next_poisson -> u64 with 0
+crates/rheon-core/src/philox.rs:404:9: replace LaneReader::next_poisson -> u64 with 1
+crates/rheon-core/src/power_variation.rs:487:9: replace Window::rebuild_weight with ()
+crates/rheon-core/src/rcov.rs:1583:5: replace add_lagged_products with ()
+crates/rheon-core/src/realized.rs:430:9: replace Window::rebuild_weight with ()
+crates/rheon-core/src/refit_rule.rs:273:5: replace replay -> f64 with 0.0
+crates/rheon-core/src/refit_rule.rs:273:5: replace replay -> f64 with 1.0
+crates/rheon-core/src/refit_rule.rs:273:5: replace replay -> f64 with -1.0
+crates/rheon-core/src/refit_rule.rs:288:8: delete ! in replay
+crates/rheon-core/src/krls/kernel.rs:199:9: replace KernelEval<'_>::eval_slice with ()
+crates/rheon-core/src/realized/series.rs:142:9: replace LmRing::resum with ()
+crates/rheon-core/src/realized/series.rs:420:9: replace Series::rebuild with ()
+crates/rheon-core/src/realized/series.rs:540:9: replace Series::read_nonfinite with ()
