@@ -4,9 +4,12 @@ together must not throw it."""
 
 from __future__ import annotations
 
+from statistics import NormalDist
+
 import numpy as np
 import polars as pl
 import pytest
+from polars.testing import assert_frame_equal
 
 from rheon import polars as rp
 
@@ -49,3 +52,88 @@ def test_a_lasting_shift_of_a_feature_does_not_throw_the_fit(kind, level, cadenc
         # The first solve after the shift is at most 50 rows on.
         assert np.max(off[1550:]) < 5.0, seed
         assert np.mean(off[-1000:]) < 0.1, seed
+
+
+def _fit(x: np.ndarray, y: np.ndarray, **kw) -> np.ndarray:
+    df = pl.DataFrame({f: x[:, i] for i, f in enumerate(FEATURES)} | {"y": y})
+    spec = rp.spec.quantile("m", targets=["y"], features=FEATURES, half_life=500.0, **kw)
+    return rp.ModelBank([spec]).fit_predict(df)["m"].struct.field("pred_y").to_numpy()
+
+
+@pytest.mark.parametrize("sign", [1.0, -1.0], ids=["up", "down"])
+@pytest.mark.parametrize("tau", [0.1, 0.9, 0.99])
+def test_a_lasting_shift_does_not_throw_a_tail_quantile(tau, sign):
+    """No prediction is further from the true quantile than the shift moved
+    the target, 100: a fit that never learned the shift is that far off, and
+    2.2.0 went past it on 3 to 5 seeds of 6 at each level and sign."""
+    for seed in range(6):
+        rng = np.random.default_rng(seed)
+        x = rng.standard_normal((4000, 3))
+        x[1500:, 0] += sign * 100.0
+        line = 1.0 + x @ COEF
+        pred = _fit(x, line + 0.5 * rng.standard_normal(4000), quantile=tau)
+        off = np.abs(pred - (line + 0.5 * NormalDist().inv_cdf(tau)))
+        assert np.max(off[1550:]) < 100.0, seed
+
+
+def test_a_change_of_a_features_unit_does_not_throw_the_fit():
+    """``x0`` arrives in a unit 1,000 times smaller from row 1,500 on, the
+    target unchanged, so its coefficient is 1,000 times smaller from there.
+    A fit that kept the old coefficient is the bound: no later prediction is
+    further off than its worst row. 2.2.0 went to 1e14 on 6 seeds of 6."""
+    for seed in range(6):
+        rng = np.random.default_rng(seed)
+        x = rng.standard_normal((4000, 3))
+        line = 1.0 + x @ COEF
+        x[1500:, 0] *= 1000.0
+        off = np.abs(_fit(x, line + 0.5 * rng.standard_normal(4000), quantile=0.5) - line)
+        never_learned = np.abs(1.0 + x @ COEF - line)[1500:].max()
+        assert np.max(off[1550:]) < never_learned, seed
+        assert np.mean(off[-1000:]) < 0.1, seed
+
+
+def _two_targets(seed: int, at: int = 1500, n: int = 3000) -> pl.DataFrame:
+    """``y`` on the line, and ``y1`` on another, null on every third row."""
+    rng = np.random.default_rng(seed)
+    x = rng.standard_normal((n, 3))
+    x[at:, 0] += 100.0
+    y1 = -2.0 + x @ np.array([0.4, 0.0, 1.0])
+    cols = {f: x[:, i] for i, f in enumerate(FEATURES)}
+    cols |= {"line": 1.0 + x @ COEF, "line1": y1}
+    df = pl.DataFrame(cols | {"e": rng.standard_normal(n), "e1": rng.standard_normal(n)})
+    return df.with_row_index("i").with_columns(
+        y=pl.col("line") + 0.5 * pl.col("e"),
+        y1=pl.when(pl.col("i") % 3 != 1).then(pl.col("line1") + 0.5 * pl.col("e1")),
+    )
+
+
+def test_a_second_target_with_nulls_is_not_thrown_and_moves_no_other():
+    """The weight since the last solve is the model's, not a target's, so a
+    target null on a third of the rows counts more copies of its step than it
+    took: that reads what is left of its residual more often, which is exact.
+    And the target beside it fits as it does alone."""
+    for seed in range(4):
+        df = _two_targets(seed)
+        kw = {"features": FEATURES, "quantile": 0.5, "half_life": 500.0}
+        both = rp.ModelBank([rp.spec.quantile("m", targets=["y", "y1"], **kw)])
+        alone = rp.ModelBank([rp.spec.quantile("m", targets=["y"], **kw)])
+        two = both.fit_predict(df).unnest("m")
+        one = alone.fit_predict(df)["m"].struct.field("pred_y")
+        assert (two["pred_y"] - two["line"]).abs()[1550:].max() < 5.0, seed
+        assert (two["pred_y1"] - two["line1"]).abs()[1550:].max() < 5.0, seed
+        assert two["pred_y"].equals(one, null_equal=True), seed
+
+
+@pytest.mark.parametrize("cut", [1503, 1507, 1512, 1518, 1529])
+def test_a_save_between_two_solves_after_a_shift_goes_on_to_the_bit(cut, tmp_path):
+    """A row's step reads the rows since the last solve off the sums and their
+    weight, all of it state: saved within the 30 rows after the shift and
+    loaded, a bank goes on as one that never stopped."""
+    df = _two_targets(1)
+    kw = {"features": FEATURES, "quantile": 0.5, "half_life": 500.0}
+    spec = rp.spec.quantile("m", targets=["y", "y1"], max_rows_between_coefs=1, **kw)
+    whole = rp.ModelBank([spec])
+    whole.fit_predict(df[:cut])
+    whole.save(tmp_path / "m.state")
+    loaded = rp.ModelBank.load(tmp_path / "m.state")
+    assert_frame_equal(loaded.fit_predict(df[cut:]), whole.fit_predict(df[cut:]), check_exact=True)

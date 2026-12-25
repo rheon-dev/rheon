@@ -1944,13 +1944,17 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
-- **`quantile` no longer runs away after a feature's lasting shift**
-  (PLAN 1017). After one feature moved by 100 of its deviations for good, at a
-  half-life of 500 rows and the default cadence, 30 of 40 streams reached
-  errors past 500, up to 2e14, in 2.2.0 too. None does now, and the largest error in
-  the 3,000 rows after the shift is 1.1 at the median stream and 3.3 at the
-  worst, in units of the target whose noise is 0.5. It took three or more rows
-  to a solve, so a stream solved on every row was safe.
+- **`quantile` no longer runs away after a lasting shift of a feature that
+  varied before it** (PLAN 1017). After one feature moved by 100 of its
+  deviations for good, at a half-life of 500 rows and the default cadence, 30
+  of 40 streams reached errors past 500, up to 2e14, in 2.2.0 too. None does
+  now, and the largest error in the 3,000 rows after the shift is 1.1 at the
+  median stream and 3.3 at the worst, in units of the target whose noise is
+  0.5. It took three or more rows to a solve, so a stream solved on every row
+  was safe: one under `max_rows_between_solves=1`, and one with no half-life
+  or under `lam` unless `solve_every` is set. A feature with one value until
+  it moves, an indicator that turns on for good, is not cured by this and
+  still throws the fit at every cadence (PLAN 1129).
   - A row outside the smoothing band steps the fit by its side alone, and the
     step was held to that row's residual, so that the next solve brings the row
     at most to its target. But all rows between two solves are scored at one
@@ -1962,15 +1966,19 @@ functions or window operators, outside the `Moves:` grammar.
     row's residual, read at the fit the sums already solve to, and is 0 once
     that fit is past the row's target. It is read only where the row's own
     step, repeated over the weight learned since the last solve, would pass
-    the target. `huber`, `expectile` and `glm` do not have the fault: each of
-    their rows brings its curvature with its step.
-  - Rows no solve overshot keep their bits, and so does every stream solved on
-    every row. On streams with no shift the rule still takes hold where a few
-    rows of high leverage come between two solves: at the default cadence and
-    half-lives of 50 rows to none, in 19 of 256 streams of normal features at
-    equal weights, 37 of 256 at log-normal ones and 190 of 256 of heavy-tailed
-    features. The mean distance from the true quantile is 0.995 to 1.003 times
-    what it was in each of 240 cells of such streams.
+    the target. `huber` and `expectile` do not have the fault, at shifts of 100
+    and 10,000 deviations and up to 50 rows a solve: each of their rows brings
+    its curvature with its step. `glm` did not show it at shifts up to 100 and
+    was not measured past them.
+  - A stream keeps its bits up to its first row whose step is shortened, and
+    every stream solved on every row keeps them all. On streams with no shift
+    the rule still takes hold where a few rows of high leverage come between
+    two solves: at half-lives of 50 rows to none and several rows a solve (the
+    default under a finite half-life; with none, only where `solve_every` is
+    set), in 19 of 256 streams of normal features at equal weights, 37 of 256
+    at log-normal ones and 190 of 256 of heavy-tailed features. The mean
+    distance from the true quantile is 0.995 to 1.003 times what it was in each
+    of 240 cells of such streams.
   - A saved state goes on under the new rule. Moves: `quantile.*`.
 
 - **A row of weight 0 that begins a session no longer reads a `settled_frac`

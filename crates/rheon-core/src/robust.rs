@@ -57,8 +57,10 @@
 //! is review 2026-10-05's (TC1b).
 //!
 //! `r` is what the rows since the last solve have left of the residual, not
-//! the whole of it: they were scored at the same fit, and the solve takes
-//! the sum of their steps ([`Robust::left_of_residual`]; task 1017).
+//! the whole of it, where as many copies of the row's step as the weight
+//! since the solve holds would pass its target: those rows were scored at
+//! the same fit, and the solve takes the sum of their steps
+//! ([`Robust::left_of_residual`]; task 1017).
 //!
 //! **Which rows are Newton's.** A Newton step needs a Hessian, and only the
 //! band's rows have one. A row is a least-squares row until the fit's
@@ -4393,10 +4395,14 @@ impl Robust {
     /// ```
     ///
     /// `c` the scaled cross-moment, and to nothing where that fit is past the
-    /// target already. Each nudge is then at most the projection, in `A`'s
-    /// norm, of the fit as it stands onto the fits that meet the row's
-    /// target, and no run of projections takes a fit further from one that
-    /// meets them all, however many rows a solve takes together.
+    /// target already. A step so held is at most the projection, in `A`'s
+    /// norm, of the fit as it stands onto the fits that meet the row's target:
+    /// it brings its row to its target at most, however many rows the solve
+    /// takes together. The caller reads it only where copies of the row's own
+    /// step over the weight since the solve would pass the target. A row of a
+    /// smaller step is one term of the score as before, though rows of greater
+    /// leverage may have passed its target already
+    /// (`copies_that_only_reach_the_target_leave_the_step_its_own`).
     ///
     /// `A^-1 u` is what [`Self::nudge_movement`] has just solved for.
     fn left_of_residual(&self, j: usize, y: f64, resid: f64) -> f64 {
