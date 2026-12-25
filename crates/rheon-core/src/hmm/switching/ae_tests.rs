@@ -577,3 +577,145 @@ fn an_unreachable_regimes_statistics_stay_finite() {
     assert!(sw.rho_e.iter().chain(&sw.rho_t).all(|v| v.is_finite()));
     assert!(m.a.iter().all(|v| v.is_finite()));
 }
+
+/// The regression fed `rows` rows of one feature, at `change` of the settings.
+fn fitted(rows: usize, change: impl FnOnce(&mut crate::hmm::HmmCfg)) -> Hmm {
+    let mut c = regression(2, true);
+    c.warm_rows = 4;
+    change(&mut c);
+    let tvtp = c.tvtp.is_some();
+    let mut m = Hmm::new(c).unwrap();
+    for i in 0..rows {
+        let x = (i % 3) as f64 - 1.0;
+        let y = (i % 4) as f64 - 1.5;
+        let exog = (i % 5) as f64 / 4.0;
+        // Under `tvtp` the exogenous value comes first among the targets.
+        let ys = if tvtp {
+            vec![Some(exog), Some(y)]
+        } else {
+            vec![Some(y)]
+        };
+        m.step(&[x], &ys, 1.0, 1.0);
+    }
+    m
+}
+
+fn restores(m: &Hmm) -> Result<Hmm, crate::StateError> {
+    use crate::{ModelState, State};
+    Hmm::restore(&State::new(ModelState::Hmm(Box::new(m.clone()))))
+}
+
+/// The untouched state restores, and each change alone is refused.
+fn refused(m: &Hmm, what: &str, change: impl FnOnce(&mut Hmm)) {
+    restores(m).unwrap_or_else(|e| panic!("{what}: the untouched state: {e}"));
+    let mut bad = m.clone();
+    change(&mut bad);
+    assert!(restores(&bad).is_err(), "{what}");
+}
+
+/// A Gaussian model of a shape, seeded, whose states a regression has none of.
+fn gaussian(covariance: crate::HmmCovariance) -> Hmm {
+    let mut c = regression(2, true);
+    c.n_features = 2;
+    c.covariance = covariance;
+    c.warm_rows = 4;
+    c.extras = None;
+    let mut m = Hmm::new(c).unwrap();
+    for i in 0..8 {
+        let x = [(i % 3) as f64 - 1.0, (i % 5) as f64 - 2.0];
+        m.step(&x, &[], 1.0, 1.0);
+    }
+    m
+}
+
+#[test]
+fn a_regression_holds_no_state_of_the_gaussian_shapes() {
+    use crate::HmmCovariance::{Diagonal, Full, Spherical};
+    let m = fitted(12, |_| {});
+    assert!(m.seeded && m.buffer.is_empty());
+    let full = gaussian(Full);
+    let diag = gaussian(Diagonal);
+    let sphere = gaussian(Spherical);
+    let mut factored = crate::hmm::Hmm::new(crate::hmm::tests_factor::wide(
+        13,
+        crate::Decay::Halflife(50.0),
+    ))
+    .unwrap();
+    for (x, dt) in &crate::hmm::tests_factor::blobs(13, 150, 17) {
+        factored.step(x, &[], *dt, 1.0);
+    }
+    refused(&m, "a full state", |b| {
+        b.states.push(full.states[0].clone())
+    });
+    refused(&m, "a diagonal state", |b| {
+        b.diag_states.push(diag.diag_states[0].clone())
+    });
+    refused(&m, "a factor", |b| {
+        b.factor_states.push(factored.factor_states[0].clone())
+    });
+    refused(&m, "a sphere", |b| {
+        b.extras.as_mut().unwrap().spherical_states = sphere.spherical_states().to_vec()
+    });
+    refused(&m, "data weights", |b| {
+        b.extras.as_mut().unwrap().data_w = vec![1.0; 2]
+    });
+    refused(&m, "a stabilized prior", |b| {
+        b.stabilized = full.stabilized.clone()
+    });
+    refused(&m, "one chance too many", |b| b.p.push(0.0));
+    refused(&m, "one count too few", |b| {
+        b.a.pop();
+    });
+    refused(&m, "a buffer beside seeded regimes", |b| {
+        b.buffer.push((vec![0.0; 3], 1.0))
+    });
+    refused(&m, "a regression state of another shape", |b| {
+        b.extras
+            .as_mut()
+            .unwrap()
+            .switching
+            .as_mut()
+            .unwrap()
+            .coef
+            .push(0.0)
+    });
+    refused(&m, "a place with no span", |b| {
+        b.place = Some(Default::default())
+    });
+    refused(&m, "a warm-up's start with no span", |b| {
+        b.warm_first = Some(crate::Stamp::from(1.0))
+    });
+    refused(&m, "a cap passed with no span", |b| b.over = Some(1));
+}
+
+#[test]
+fn a_regression_that_is_warming_holds_rows_of_its_width() {
+    let m = fitted(2, |_| {});
+    assert!(!m.seeded && !m.buffer.is_empty());
+    refused(&m, "a row of another width", |b| b.buffer[0].0.push(0.0));
+    refused(&m, "a weight below 0", |b| b.buffer[0].1 = -1.0);
+    // Under `tvtp` a held row carries the exogenous value besides.
+    let t = fitted(2, |c| c.tvtp = Some((vec![0.0; 4], vec![0.0; 4])));
+    assert!(!t.seeded && !t.buffer.is_empty());
+    restores(&t).unwrap();
+}
+
+#[test]
+fn a_regression_smoother_is_held_to_its_settings() {
+    let lag = fitted(12, |c| {
+        c.extras.as_deref_mut().unwrap().smooth_lag = Some(2)
+    });
+    refused(&lag, "no smoother under a lag", |b| {
+        b.extras.as_mut().unwrap().smoother = None
+    });
+    let span = fitted(12, |c| {
+        c.extras.as_deref_mut().unwrap().smooth_span = Some(3.0)
+    });
+    refused(&span, "another span", |b| {
+        b.cfg.extras.as_mut().unwrap().smooth_span = Some(4.0)
+    });
+    let plain = fitted(12, |_| {});
+    refused(&plain, "a smoother the settings do not ask", |b| {
+        b.extras.as_mut().unwrap().smoother = lag.extras.as_ref().unwrap().smoother.clone()
+    });
+}
