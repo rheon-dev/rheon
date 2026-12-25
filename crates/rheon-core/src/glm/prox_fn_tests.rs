@@ -2064,3 +2064,28 @@ fn the_unit_deviance_matches_its_definition_across_the_doubles() {
         &bad[..bad.len().min(12)]
     );
 }
+
+/// **A negative-binomial zero count takes the damped step where the interior
+/// minimum does not beat 0**, by however little: here `Φ(u₂)` is `5.1e-16`
+/// above `Φ(0⁺)`, and the two sides round apart. A row on which the exact
+/// `ln(1 + u₂)` and `(1 + η)²` are both near a double, so every `ln` rounds
+/// them alike.
+#[test]
+fn a_zero_count_whose_interior_minimum_just_loses_takes_the_damped_step() {
+    let (eta, c) = (2.6673220833819444, 3.1486292961961824);
+    let nb = fam_of(GlmFamily::NegativeBinomial, GlmLink::Identity, 1.0);
+    let got = solve(&nb, eta, c, 0.0).expect("a step");
+    let want = eta / (1.0 + c / (eta * (1.0 + eta)));
+    assert!(close(got.u, want, 1e-12), "{} against {want}", got.u);
+}
+
+/// **A negative-binomial target as small as a double can be is its own root**
+/// under a step weight that swamps the row: the root is `y (1 + 7.5e-21)`,
+/// `y` in doubles, though `y / η` rounds to 0.
+#[test]
+fn a_zero_distance_root_at_the_smallest_target_is_the_target() {
+    let tiny = f64::from_bits(1);
+    let nb = fam_of(GlmFamily::NegativeBinomial, GlmLink::Identity, 1.0);
+    let got = solve(&nb, 3.0, 4e20, tiny).expect("a root");
+    assert_eq!(got.u, tiny);
+}
