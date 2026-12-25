@@ -98,3 +98,78 @@ crates/rheon-core/src/fm.rs:624:13: replace && with || in <impl PartialEq for Fm
 crates/rheon-core/src/fm.rs:623:13: replace && with || in <impl PartialEq for Fm>::eq
 crates/rheon-core/src/fm.rs:732:9: replace Fm::cfg -> &FmCfg with Box::leak(Box::new(Default::default()))
 crates/rheon-core/src/fm.rs:703:33: replace > with >= in read_blocks  # caught, proven by hand
+crates/rheon-core/src/fm.rs:816:14: replace > with == in Fm::to_caller
+crates/rheon-core/src/fm.rs:816:14: replace > with < in Fm::to_caller
+crates/rheon-core/src/fm.rs:816:14: replace > with >= in Fm::to_caller
+crates/rheon-core/src/fm.rs:816:26: replace / with % in Fm::to_caller
+crates/rheon-core/src/fm.rs:816:26: replace / with * in Fm::to_caller
+crates/rheon-core/src/fm.rs:822:9: replace Fm::latents -> Vec<Vec<f64>> with vec![]
+crates/rheon-core/src/fm.rs:822:9: replace Fm::latents -> Vec<Vec<f64>> with vec![vec![]]
+crates/rheon-core/src/fm.rs:822:9: replace Fm::latents -> Vec<Vec<f64>> with vec![vec![0.0]]
+crates/rheon-core/src/fm.rs:822:9: replace Fm::latents -> Vec<Vec<f64>> with vec![vec![1.0]]
+crates/rheon-core/src/fm.rs:822:9: replace Fm::latents -> Vec<Vec<f64>> with vec![vec![-1.0]]
+crates/rheon-core/src/fm.rs:822:43: replace / with % in Fm::latents
+crates/rheon-core/src/fm.rs:822:43: replace / with * in Fm::latents
+crates/rheon-core/src/fm.rs:831:39: replace * with + in Fm::latents
+crates/rheon-core/src/fm.rs:831:39: replace * with / in Fm::latents
+crates/rheon-core/src/fm.rs:832:50: replace * with + in Fm::latents
+crates/rheon-core/src/fm.rs:832:50: replace * with / in Fm::latents
+crates/rheon-core/src/fm.rs:857:9: replace Fm::rows_passed_over -> u64 with 0
+crates/rheon-core/src/fm.rs:857:9: replace Fm::rows_passed_over -> u64 with 1
+crates/rheon-core/src/fm.rs:870:9: replace Fm::score -> f64 with 0.0
+crates/rheon-core/src/fm.rs:870:9: replace Fm::score -> f64 with 1.0
+crates/rheon-core/src/fm.rs:870:9: replace Fm::score -> f64 with -1.0
+crates/rheon-core/src/fm.rs:872:28: replace == with != in Fm::score
+crates/rheon-core/src/fm.rs:873:11: replace += with -= in Fm::score
+crates/rheon-core/src/fm.rs:873:11: replace += with *= in Fm::score
+crates/rheon-core/src/fm.rs:873:58: replace * with + in Fm::score
+crates/rheon-core/src/fm.rs:873:58: replace * with / in Fm::score
+crates/rheon-core/src/fm.rs:875:17: replace > with == in Fm::score
+crates/rheon-core/src/fm.rs:875:17: replace > with < in Fm::score
+crates/rheon-core/src/fm.rs:876:15: replace += with -= in Fm::score
+crates/rheon-core/src/fm.rs:876:15: replace += with *= in Fm::score
+crates/rheon-core/src/fm.rs:877:17: replace * with + in Fm::score
+crates/rheon-core/src/fm.rs:877:17: replace * with / in Fm::score
+crates/rheon-core/src/fm.rs:895:9: replace Fm::restart with ()
+crates/rheon-core/src/fm.rs:897:29: replace / with % in Fm::restart
+crates/rheon-core/src/fm.rs:897:29: replace / with * in Fm::restart
+crates/rheon-core/src/fm.rs:901:46: replace /= with %= in Fm::restart
+crates/rheon-core/src/fm.rs:901:46: replace /= with *= in Fm::restart
+crates/rheon-core/src/fm.rs:908:24: replace > with == in Fm::restart
+crates/rheon-core/src/fm.rs:908:24: replace > with < in Fm::restart
+crates/rheon-core/src/fm.rs:911:32: replace / with % in Fm::restart
+crates/rheon-core/src/fm.rs:911:32: replace / with * in Fm::restart
+crates/rheon-core/src/fm.rs:931:9: replace Fm::shift with ()
+crates/rheon-core/src/fm.rs:934:17: replace > with == in Fm::shift
+crates/rheon-core/src/fm.rs:934:17: replace > with < in Fm::shift
+crates/rheon-core/src/fm.rs:947:16: replace *= with += in Fm::shift
+crates/rheon-core/src/fm.rs:947:16: replace *= with /= in Fm::shift
+crates/rheon-core/src/fm.rs:948:19: replace += with -= in Fm::shift
+crates/rheon-core/src/fm.rs:948:19: replace += with *= in Fm::shift
+crates/rheon-core/src/fm.rs:948:25: replace * with + in Fm::shift
+crates/rheon-core/src/fm.rs:948:25: replace * with / in Fm::shift
+crates/rheon-core/src/fm.rs:948:30: replace + with - in Fm::shift
+crates/rheon-core/src/fm.rs:948:30: replace + with * in Fm::shift
+crates/rheon-core/src/fm.rs:948:36: replace * with + in Fm::shift
+crates/rheon-core/src/fm.rs:948:36: replace * with / in Fm::shift
+crates/rheon-core/src/fm.rs:949:16: replace += with -= in Fm::shift
+crates/rheon-core/src/fm.rs:949:16: replace += with *= in Fm::shift
+crates/rheon-core/src/fm.rs:973:9: replace Fm::gains -> Option<Gains> with None
+crates/rheon-core/src/fm.rs:973:9: replace Fm::gains -> Option<Gains> with Some(Default::default())  # unviable
+crates/rheon-core/src/fm.rs:973:24: replace * with + in Fm::gains
+crates/rheon-core/src/fm.rs:973:24: replace * with / in Fm::gains
+crates/rheon-core/src/fm.rs:974:27: replace > with == in Fm::gains
+crates/rheon-core/src/fm.rs:974:27: replace > with < in Fm::gains
+crates/rheon-core/src/fm.rs:986:13: delete match arm LearningRate::InvScaling{power} in Fm::gains
+crates/rheon-core/src/fm.rs:985:59: replace / with % in Fm::gains
+crates/rheon-core/src/fm.rs:985:59: replace / with * in Fm::gains
+crates/rheon-core/src/fm.rs:985:66: replace + with - in Fm::gains
+crates/rheon-core/src/fm.rs:985:66: replace + with * in Fm::gains
+crates/rheon-core/src/fm.rs:985:73: replace / with % in Fm::gains
+crates/rheon-core/src/fm.rs:985:73: replace / with * in Fm::gains
+crates/rheon-core/src/fm.rs:986:54: replace / with % in Fm::gains
+crates/rheon-core/src/fm.rs:986:54: replace / with * in Fm::gains
+crates/rheon-core/src/fm.rs:986:61: replace + with - in Fm::gains
+crates/rheon-core/src/fm.rs:986:61: replace + with * in Fm::gains
+crates/rheon-core/src/fm.rs:875:17: replace > with >= in Fm::score  # caught, proven by hand
+crates/rheon-core/src/fm.rs:908:24: replace > with >= in Fm::restart  # caught, proven by hand

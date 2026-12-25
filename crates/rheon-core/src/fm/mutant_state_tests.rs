@@ -115,3 +115,38 @@ fn a_fields_only_features_own_block_takes_no_step() {
     // Its block for the other field is read, and the ridge moves it.
     assert_ne!(ridged.latent[0][2..4], free.latent[0][2..4]);
 }
+
+/// Before the target's spread is known the pairs are not read: features of
+/// tiny spread, a row far past them, and the score is the linear one, where
+/// the pairs' sum of squares would overflow.
+#[test]
+fn the_pairs_are_not_read_before_their_unit_is_known() {
+    let mut m = Fm::new(FmCfg {
+        n_features: 2,
+        n_factors: 2,
+        ..FmCfg::default()
+    })
+    .unwrap();
+    for i in 0..60 {
+        let s = if i % 2 == 0 { 1e-99 } else { -1e-99 };
+        let t = if i % 4 < 2 { 1e-99 } else { -1e-99 };
+        // A target that stands still has no spread, so no unit for the pairs.
+        m.step(&[s, t], &[Some(1.0)], 1.0, 1.0);
+    }
+    assert!(m.scaler.is_known(0) && m.scaler.is_known(1));
+    assert_eq!(m.target[0].pair, 0.0);
+    assert_eq!(m.predict(&[1e100, 1e100], 1.0).pred[0], 1.0);
+}
+
+/// A target that has learned nothing starts again as it began.
+#[test]
+fn starting_again_on_a_target_that_learned_nothing_changes_nothing() {
+    let c = FmCfg {
+        n_features: 3,
+        n_factors: 2,
+        ..FmCfg::default()
+    };
+    let mut m = Fm::new(c.clone()).unwrap();
+    m.restart(0);
+    assert_eq!(m, Fm::new(c).unwrap());
+}
