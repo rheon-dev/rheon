@@ -4207,3 +4207,7 @@ mod mean_between_tests;
 #[cfg(test)]
 #[path = "huber_refit/selection_tests.rs"]
 mod selection_tests;
+
+#[cfg(test)]
+#[path = "huber_refit/signed_resid_tests.rs"]
+mod signed_resid_tests;
