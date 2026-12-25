@@ -1625,6 +1625,13 @@ pub(crate) fn solve_kept(b: &[f64], k: usize, m: usize, work: &mut SolveWork, ou
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The factors [`factorize_as_given`] has made room for, rather than
+    /// written over the kept one.
+    pub(crate) static FACTORS_MADE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The first rung of [`factorize_kept`]'s ladder alone, `A` with no jitter:
 /// whether it factorizes. A caller that refuses a jittered system knows its
 /// answer here, and a singular one is not factorized a second time.
@@ -1637,6 +1644,8 @@ fn factorize_as_given(a: &[f64], k: usize, work: &mut SolveWork) -> bool {
             }
         }
     } else {
+        #[cfg(test)]
+        FACTORS_MADE.with(|n| n.set(n.get() + 1));
         *l = Mat::from_fn(k, k, move |i, j| rung_entry(a, k, 0.0, i, j));
     }
     let threads = crate::pieces::degree();
@@ -2872,6 +2881,9 @@ pub(crate) mod condition_switches {
 
 #[cfg(test)]
 mod ax_tests;
+#[cfg(test)]
+#[path = "solve/kept_factor_tests.rs"]
+mod kept_factor_tests;
 #[cfg(test)]
 mod mutant_tests;
 #[cfg(test)]

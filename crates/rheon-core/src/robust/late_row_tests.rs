@@ -19,7 +19,7 @@ fn a_late_row_is_its_age_of_a_row_under_huber_and_one_row_under_a_quantile() {
             n_features: 1,
             n_targets: 1,
             fit_intercept: true,
-            decay: Decay::Halflife(f64::INFINITY),
+            decay: Decay::Halflife(2.5),
             loss,
             ridge: 1e-8,
             standardize: false,
@@ -43,13 +43,13 @@ fn a_late_row_is_its_age_of_a_row_under_huber_and_one_row_under_a_quantile() {
         .unwrap();
         for i in 0..10 {
             let x = f64::from(i).sin();
-            m.step(&[x], &[Some(2.0 * x + 0.1 * f64::from(i % 3))], 1.0, 1.0);
+            m.step(&[x], &[Some(2.0 * x + 0.1 * f64::from(i % 3))], 0.0, 1.0);
         }
         let (w, n) = (m.wobs[0], m.nobs[0]);
         m.hold_row_age(0.25, 5.0);
-        m.step(&[0.4], &[Some(1.0)], 1.0, 0.5);
+        m.step(&[0.4], &[Some(1.0)], 0.0, 0.5);
         assert_eq!((m.wobs[0], m.nobs[0]), (w + 0.5, n + rows), "{loss:?}");
-        m.step(&[-0.4], &[Some(0.0)], 1.0, 1.0);
+        m.step(&[-0.4], &[Some(0.0)], 0.0, 1.0);
         assert_eq!(
             (m.wobs[0], m.nobs[0]),
             (w + 1.5, n + rows + 1.0),

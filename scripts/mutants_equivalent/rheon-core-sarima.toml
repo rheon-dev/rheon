@@ -67,3 +67,76 @@ function = "constrain_into"
 mutation = "replace *= with /="
 line_has = "for v in dy.iter_mut() {\n        *v *= sign;"
 why = "`sign` is 1 or -1, and dividing by either is multiplying by it, to the bit"
+
+[[equivalent]]
+file = "crates/rheon-core/src/sarima/est.rs"
+function = "levinson_whitener_into"
+mutation = "replace || with &&"
+line_has = "let r = a[m - 1];\n        let d = 1.0 - r * r;\n        if !d.is_finite() || d <= 0.0 {"
+why = """a stage that goes on past a `d` not above 0 (or NaN) leaves it in `rs`; \
+the second loop's product from that stage up is its `d` times factors in \
+(0, 1], so not above 0 (or NaN), and that loop returns false. A `-inf` \
+still returns here. What is written before a false is scratch"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sarima/est.rs"
+function = "levinson_whitener_into"
+mutation = "replace > with >="
+line_has = "if m > 1 {"
+why = """at `m = 1` the added pass empties `a`, which is scratch nothing reads after"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sarima/est.rs"
+function = "levinson_whitener_into"
+mutation = "replace > with >="
+line_has = "if m > 0 {"
+why = """at `m = 0` the range `1..=0` is empty"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sarima/est.rs"
+function = "rescale_ma_block"
+mutation = "replace > with >="
+line_has = "if !(d_old > 0.0 && d_new > 0.0 && d_old.is_finite() && d_new.is_finite()) {"
+columns = [35]
+why = """a `d_new` of 0 gets past here and leaves an infinite `s`, which the next \
+test returns on"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sarima/est.rs"
+function = "rescale_ma_block"
+mutation = "replace || with &&"
+line_has = "if !s.is_finite() || s == 1.0 {"
+why = """`d_old` and `d_new` are in [2^-53, 1], so `s` is finite and the mutant \
+never returns here: at `s = 1` it multiplies by 1 and returns below"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sarima/est.rs"
+function = "Run::pull_back_unconstrained"
+mutation = "replace || with &&"
+line_has = "|| !self.rm.iter().all(|v| v.is_finite())"
+why = """a non-finite `x` alone goes on to a `par` that is not finite, refused \
+below; a non-finite `rm` alone goes on to `lu_solve`, where a non-finite \
+right-hand side stays one to the end, so it is `None` and refused"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sarima/est.rs"
+function = "Run::pull_back_unconstrained"
+mutation = "replace || with &&"
+line_has = "if !lp.is_finite() || lp >= 1.0 {"
+why = """`largest_partial` is below 1 or infinite, where both sides say the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sarima/est.rs"
+function = "Run::slot"
+mutation = "replace > with >="
+line_has = "if shape.q > 0 {"
+why = """`>=` holds at 0 too, where `rescale_ma_block` of an empty factor returns \
+at once"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sarima/est.rs"
+function = "Run::slot"
+mutation = "replace > with >="
+line_has = "if shape.sq > 0 {"
+why = """`>=` holds at 0 too, where `rescale_ma_block` of an empty factor returns \
+at once"""

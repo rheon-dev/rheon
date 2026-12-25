@@ -2285,6 +2285,9 @@ impl Kalman {
 }
 
 #[cfg(test)]
+mod mutant_tests;
+
+#[cfg(test)]
 mod tests {
     /// Every transcendental in `kalman/nonlinear.rs` calls the `libm` crate,
     /// never the platform's math library (matching `garch::tests::no_platform_math_library_is_called`).

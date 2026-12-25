@@ -1,0 +1,10 @@
+[[tolerated]]
+file = "crates/rheon-core/src/conformal.rs"
+function = "ln_basic"
+mutation = "replace > with >="
+line_has = "if f > std::f64::consts::SQRT_2 {"
+kind = "rounding"
+why = """`conformal::ln_basic` is `special::normal::ln_basic`'s code, and so is \
+this entry: the two part only where the mantissa read is exactly the double \
+nearest `√2`, where the two series agree to 3 ulps of `ln x`, inside the 4 \
+that `ln_basic_is_the_logarithm` allows"""

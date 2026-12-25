@@ -1,0 +1,9 @@
+[[tolerated]]
+file = "crates/rheon-core/src/clock_drift.rs"
+function = "ClockDrift::step"
+mutation = "replace < with <="
+line_has = "if kept < crate::comp::FORGOTTEN * total {"
+columns = [21]
+kind = "tie"
+why = """`kept == FORGOTTEN · total` exactly: the two arms are the same mean in \
+exact arithmetic"""

@@ -1039,3 +1039,7 @@ pub(super) fn censored(mu: f64, sigma: f64, lo: Option<f64>, hi: Option<f64>) ->
     }
     (mean, prob.min(1.0))
 }
+
+#[cfg(test)]
+#[path = "fit_tests.rs"]
+mod value_tests;
