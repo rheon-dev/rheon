@@ -259,6 +259,7 @@ use crate::lincon::{
     ConstraintProj, LinearConstraints, ProjScratch, solve_upper_t_packed, system_constraint_matrix,
 };
 use crate::model::{ModelState, OnlineModel, State, StateError, Step, check_schema};
+use crate::own_size::TakenOut;
 use crate::solve::dot_aug;
 use crate::start_gate::StartGate;
 
@@ -720,9 +721,17 @@ fn solve_columns<'a, const N: usize, const B: usize>(
 /// hyperbolic rotations, `RᵀR − z zᵀ` and `Rᵀu_j − z y_j`, in the mixed form
 /// (Golub & Van Loan, 6.5.4): row `i`'s pivot `ρ = √(r_ii² − z_i²)`, `c =
 /// ρ / r_ii`, `s = z_i / r_ii`, each later entry `r' = (r − s z) / c`, `z' =
-/// c z − s r'`. `false`, with `r` and `u` part-way, where a pivot is not
-/// positive: the caller keeps its own copy.
-fn downdate(r: &mut [f64], z: &mut [f64], u: &mut [Vec<f64>], y: &mut [f64], from: usize) -> bool {
+/// c z − s r'`. Where a pivot is left within the rounding of the `rows`
+/// rows the factor holds ([`crate::own_size::unresolved`]), or is no number
+/// above 0, `r` and `u` are part-way: the caller keeps its own copy.
+fn downdate(
+    r: &mut [f64],
+    z: &mut [f64],
+    u: &mut [Vec<f64>],
+    y: &mut [f64],
+    from: usize,
+    rows: f64,
+) -> TakenOut {
     let k = z.len();
     for i in from..k {
         let zi = z[i];
@@ -732,8 +741,11 @@ fn downdate(r: &mut [f64], z: &mut [f64], u: &mut [Vec<f64>], y: &mut [f64], fro
         }
         let rii = r[at + i];
         let squares = (rii - zi) * (rii + zi);
-        if !(squares > 0.0 && squares.is_finite() && rii > 0.0) {
-            return false;
+        if !(squares.is_finite() && rii > 0.0) {
+            return TakenOut::Refused;
+        }
+        if crate::own_size::unresolved(squares, rii * rii, rows) {
+            return TakenOut::Unresolved;
         }
         let rho = squares.sqrt();
         let (c, s) = (rho / rii, zi / rii);
@@ -750,7 +762,7 @@ fn downdate(r: &mut [f64], z: &mut [f64], u: &mut [Vec<f64>], y: &mut [f64], fro
             *yj = c * *yj - s * ui;
         }
     }
-    true
+    TakenOut::Whole
 }
 
 fn fold<const DECAY: bool>(
@@ -1025,7 +1037,8 @@ impl Rls {
     /// `late` is the decay a row learned late has already taken.
     fn learn_unit(&mut self, held: f64, weight: f64, late: Option<f64>) {
         let (m0, sized) = self.prior_unit();
-        if crate::own_size::own(weight, late) == m0 && m0 == sized {
+        let own = crate::own_size::own(weight, late);
+        if own == m0 && m0 == sized {
             // The stream's mean weight again, the prior sized at it: every
             // row of weights 0 and 1.
             return;
@@ -1036,7 +1049,7 @@ impl Rls {
             let delta = self.cfg.delta;
             let rows = self.w_target.first().copied().unwrap_or(0.0) / m;
             if crate::own_size::resize_due(delta, t, m, sized, rows)
-                && self.resize(delta * t * (m - sized))
+                && self.resize(t, m, sized, own)
             {
                 sized = m;
             }
@@ -1056,10 +1069,19 @@ impl Rls {
         let Some(t) = faded.filter(|_| m != sized) else {
             return;
         };
+        if self.prior_alone(t, m) {
+            self.prior_unit = (m != 1.0).then_some(PriorUnit { mean: m, sized: m });
+        }
+    }
+
+    /// The factor of the prior alone at `t` of its strength and a mean
+    /// weight of `m`: `R = √(δ t m) I`, `u_j = √(δ t m) coef_prior_j`.
+    /// `false`, with nothing changed, where that root is no number above 0.
+    fn prior_alone(&mut self, t: f64, m: f64) -> bool {
         let k = self.cfg.k_total();
         let root = (self.cfg.delta * t * m).sqrt();
         if !(root > 0.0 && root.is_finite()) {
-            return;
+            return false;
         }
         self.r.fill(0.0);
         for i in 0..k {
@@ -1071,17 +1093,24 @@ impl Rls {
             }
         }
         self.proj.state = ProjState::Stale;
-        self.prior_unit = (m != 1.0).then_some(PriorUnit { mean: m, sized: m });
+        true
     }
 
-    /// `δ_r I` added to `A` and `δ_r coef_prior_j` to each `b_j` (`δ_r`
-    /// below 0 taken out): `k` rows `√|δ_r| e_i` with right-hand sides
+    /// The prior in the factor moved from `δ t sized` to `δ t m`: `δ_r I`
+    /// added to `A` and `δ_r coef_prior_j` to each `b_j`, `δ_r = δ t (m −
+    /// sized)` (below 0 taken out): `k` rows `√|δ_r| e_i` with right-hand sides
     /// `√|δ_r| coef_prior_ji`, rotated in by Givens rotations, or out by
     /// hyperbolic ones. A downdate is posed on the prior left in `A`, which
-    /// is above `|δ_r|`; one the rounding leaves without a positive pivot
-    /// changes nothing and returns `false`.
-    fn resize(&mut self, delta_r: f64) -> bool {
+    /// is above `|δ_r|`. Where the old prior hid the rows held
+    /// ([`crate::own_size::hidden`]), or a pivot is left within its own
+    /// rounding ([`crate::own_size::unresolved`]), the factor becomes the
+    /// new prior's alone and the fit learns from the next row on: a state
+    /// saved while the prior was sized at a weight of 1, whose rows weigh
+    /// under `1e-13` or so. `own` is the newest row's weight. A factor that
+    /// is not finite is left as it is, and the return is `false`.
+    fn resize(&mut self, t: f64, m: f64, sized: f64, own: f64) -> bool {
         let k = self.cfg.k_total();
+        let delta_r = self.cfg.delta * t * (m - sized);
         let root = delta_r.abs().sqrt();
         if !(root > 0.0 && root.is_finite()) {
             return false;
@@ -1099,6 +1128,13 @@ impl Rls {
             }
             return true;
         }
+        let held = self.w_target.first().copied().unwrap_or(0.0);
+        let rows = crate::own_size::rows_of(self.held_rows(), held, own);
+        let prior = self.cfg.delta * t * sized;
+        let pivots = (0..k).map(|i| self.r[base(k, i) + i]);
+        if crate::own_size::hidden(held, rows, sized, prior, pivots) {
+            return self.prior_alone(t, m);
+        }
         let (mut r, mut u) = (self.r.clone(), self.u.clone());
         for i in 0..k {
             self.zbuf.fill(0.0);
@@ -1106,8 +1142,10 @@ impl Rls {
             for j in 0..n {
                 self.ybuf[j] = self.cfg.coef_prior.as_ref().map_or(0.0, |c| root * c[j][i]);
             }
-            if !downdate(&mut r, &mut self.zbuf, &mut u, &mut self.ybuf, i) {
-                return false;
+            match downdate(&mut r, &mut self.zbuf, &mut u, &mut self.ybuf, i, rows) {
+                TakenOut::Whole => {}
+                TakenOut::Unresolved => return self.prior_alone(t, m),
+                TakenOut::Refused => return false,
             }
         }
         self.proj.state = ProjState::Stale;
@@ -1892,6 +1930,10 @@ impl OnlineModel for Rls {
         self.cfg.n_features
     }
 }
+
+#[cfg(test)]
+#[path = "rls_resize_tests.rs"]
+mod resize_tests;
 
 #[cfg(test)]
 mod tests {

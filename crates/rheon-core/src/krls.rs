@@ -1490,5 +1490,9 @@ mod mutant_tests;
 mod tests;
 
 #[cfg(test)]
+#[path = "krls/ridge_tests.rs"]
+mod ridge_tests;
+
+#[cfg(test)]
 #[path = "krls/limit_tests.rs"]
 mod limit_tests;

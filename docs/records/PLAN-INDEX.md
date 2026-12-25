@@ -832,4 +832,5 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 1006. **`sup_abs_bm_isf` never returns at a level of 1e-323 or less**
 - [x] 1008. **A late row whose fast weight underflows teaches the slow health memory zeros**
 - [x] 1013. **`hmm`'s restore accepts a state under `smooth_span` without its smoother**
+- [x] 1039. **The mean weight that sizes a ridge, a prior or a step could stay at an old scale** -- a step past the half is read as the quotient; a prior that hid its rows in `rls`'s or `krls`'s factor starts the fit again. Three kept states move, which waits on the word of the user (rule 5).
 - [x] 909 (STA-02). **Saved states a load refuses: `kalman`'s smoother, `isotonic`'s window, `sarima`'s buffer, `pca`'s directions, `dist_fit`'s moments, `glm`'s block, the metrics' mean square** -- each fixed, 2.2.0's files included; `ewm_moments` is 968, `corrchange` 977 and a window's budget 998

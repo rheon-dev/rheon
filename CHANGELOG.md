@@ -1680,6 +1680,20 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **A prior, a ridge or a step stated in rows follows the weights down to any
+  scale.** The rows' mean weight that sizes it stayed where it was once the
+  weights fell under about 1e-16 of it: after a gap that had forgotten rows of
+  weight 1, or in a state saved before the mean was kept. Then `pa` and `sgd`
+  took steps of nothing and `rls`'s prior outweighed every row, for good. The
+  mean now follows the rows to their scale, and a saved state whose rows weigh
+  under 1e-16 learns again. In `rls`, and in `krls` without decay, such a
+  state's rows were added below the last digits of the prior beside them, and
+  taking that prior down to their size left rounding for a fit. Where the rows
+  weigh under 4.4e-16 times their number and no more than the prior, the fit
+  starts again from the prior, `weight_sum` as it was. On other states and
+  streams no output moves. Moves: `pa.*`, `sgd.*`, `ftrl.*`, `rls.*`,
+  `krls.*`, `ewridge.*`, `huber.*`, `quantile.*`.
+
 - **`bocpd` scores a row to full precision at a huge
   `degrees_of_freedom_prior`.** A run's Student-t density was taken as the
   difference of two log gammas of its degrees of freedom `nu` (the prior's

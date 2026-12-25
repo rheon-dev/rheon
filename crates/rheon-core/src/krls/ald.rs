@@ -40,6 +40,7 @@
 //! moves: over seven kernels and dimensions of 1,500 rows each, the least
 //! `delta` over its bound was `2.9e7`.
 
+use crate::own_size::TakenOut;
 use serde::{Deserialize, Serialize};
 
 use crate::comp;
@@ -179,8 +180,10 @@ pub(super) fn givens_rank1_update(
 
 /// [`givens_rank1_update`]'s inverse, `L Lᵀ − v vᵀ` and `L u_t − v yv_t`,
 /// by hyperbolic rotations in the mixed form (Golub & Van Loan, 6.5.4), `v`
-/// zero before `from`: `false`, with `l` and `u` part-way, where a pivot is
-/// not positive.
+/// zero before `from`. Where a pivot is left within the rounding of the
+/// `rows` rows the factor holds ([`crate::own_size::unresolved`]), or is no
+/// number above 0, `l` and `u` are part-way.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn hyperbolic_rank1_downdate(
     l: &mut [f64],
     m: usize,
@@ -189,7 +192,8 @@ pub(super) fn hyperbolic_rank1_downdate(
     yv: &mut [f64],
     n_targets: usize,
     from: usize,
-) -> bool {
+    rows: f64,
+) -> TakenOut {
     for i in from..m {
         let vi = v[i];
         if vi == 0.0 {
@@ -198,8 +202,11 @@ pub(super) fn hyperbolic_rank1_downdate(
         let diag_idx = tri_row(i) + i;
         let lii = l[diag_idx];
         let sq = (lii - vi) * (lii + vi);
-        if !(sq > 0.0 && sq.is_finite() && lii > 0.0) {
-            return false;
+        if !(sq.is_finite() && lii > 0.0) {
+            return TakenOut::Refused;
+        }
+        if crate::own_size::unresolved(sq, lii * lii, rows) {
+            return TakenOut::Unresolved;
         }
         let rho = sq.sqrt();
         let (c, s) = (rho / lii, vi / lii);
@@ -217,7 +224,7 @@ pub(super) fn hyperbolic_rank1_downdate(
             *yvt = c * *yvt - s * ui;
         }
     }
-    true
+    TakenOut::Whole
 }
 
 /// Scratch buffers reused across rows in ALD mode so `step_into` allocates
@@ -655,12 +662,21 @@ impl AldState {
 
         // The rows' mean weight with the row in it, and without decay the
         // factor's ridge re-sized to it where it is due.
-        if crate::own_size::own(w, late) != self.unit {
+        let own = crate::own_size::own(w, late);
+        if own != self.unit {
+            let count = w_decayed / self.unit;
             self.unit = crate::own_size::next(self.unit, w_decayed, w, late);
             if !cfg.decays() && self.unit != self.sized {
                 let rows = w_new / self.unit;
                 if crate::own_size::resize_due(cfg.ridge, 1.0, self.unit, self.sized, rows)
-                    && self.resize_ridge(cfg, m, &mut sc.v, &mut sc.yv)
+                    && self.resize_ridge(
+                        cfg,
+                        m,
+                        w_new,
+                        crate::own_size::rows_of(count, w_new, own),
+                        &mut sc.v,
+                        &mut sc.yv,
+                    )
                 {
                     self.sized = self.unit;
                 }
@@ -673,12 +689,18 @@ impl AldState {
     /// Without decay, the ridge in `L_s` moved from `r sized` to `r unit`:
     /// `r (unit − sized)` on each of the `m` atoms' diagonal, by `m` rows
     /// `√|·| e_i` rotated in (Givens) or out (hyperbolic, the mixed form of
-    /// `rls`'s downdate), their right-hand sides 0. A downdate the rounding
-    /// leaves without a positive pivot changes nothing and returns `false`.
+    /// `rls`'s downdate), their right-hand sides 0. Where the old ridge hid
+    /// the `rows` rows held, of weight `held` together, or a pivot is left
+    /// within its own rounding, the factor becomes the new ridge's alone, as
+    /// `rls`'s does. A factor that is not finite is left as it is, and the
+    /// return is `false`.
+    #[allow(clippy::too_many_arguments)]
     fn resize_ridge(
         &mut self,
         cfg: &KrlsCfg,
         m: usize,
+        held: f64,
+        rows: f64,
         v: &mut Vec<f64>,
         yv: &mut Vec<f64>,
     ) -> bool {
@@ -699,6 +721,10 @@ impl AldState {
             }
             return true;
         }
+        let pivots = (0..m).map(|i| self.mat[tri_row(i) + i]);
+        if crate::own_size::hidden(held, rows, self.sized, cfg.ridge * self.sized, pivots) {
+            return self.ridge_alone(cfg.ridge, m);
+        }
         let (mut l, mut u) = (self.mat.clone(), self.rhs.clone());
         for i in 0..m {
             v.clear();
@@ -706,12 +732,30 @@ impl AldState {
             v[i] = root;
             yv.clear();
             yv.resize(t_cnt, 0.0);
-            if !hyperbolic_rank1_downdate(&mut l, m, v, &mut u, yv, t_cnt, i) {
-                return false;
+            match hyperbolic_rank1_downdate(&mut l, m, v, &mut u, yv, t_cnt, i, rows) {
+                TakenOut::Whole => {}
+                TakenOut::Unresolved => return self.ridge_alone(cfg.ridge, m),
+                TakenOut::Refused => return false,
             }
         }
         self.mat = l;
         self.rhs = u;
+        true
+    }
+
+    /// The factor of the ridge alone at the mean weight, `L_s = √(r unit) I`,
+    /// with no rows' right-hand sides. `false`, with nothing changed, where
+    /// that root is no number above 0.
+    fn ridge_alone(&mut self, ridge: f64, m: usize) -> bool {
+        let root = (ridge * self.unit).sqrt();
+        if !(root > 0.0 && root.is_finite()) {
+            return false;
+        }
+        self.mat.fill(0.0);
+        for i in 0..m {
+            self.mat[tri_row(i) + i] = root;
+        }
+        self.rhs.fill(0.0);
         true
     }
 
