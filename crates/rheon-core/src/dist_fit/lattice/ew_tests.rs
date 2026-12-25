@@ -496,7 +496,7 @@ fn the_sum_from_floc_ends_past_the_mode_in_a_small_bin_with_little_beyond() {
 #[test]
 fn the_sum_from_floc_is_the_bins_sum() {
     let (floc, h) = (3.0, 1.0);
-    let bin = |k: f64| (k < 30.0).then(|| (-k / 3.0 - 1.0, [1.0, k / 10.0]));
+    let bin = |k: f64| (k < 30.0).then_some((-k / 3.0 - 1.0, [1.0, k / 10.0]));
     let got = positive_lattice_info(
         floc,
         1.0,
