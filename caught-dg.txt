@@ -8,3 +8,8 @@ crates/rheon-core/src/sarima/est.rs:1701:13: replace && with || in Run::shaped
 crates/rheon-core/src/sarima/est.rs:1700:13: replace && with || in Run::shaped
 crates/rheon-core/src/sarima/est.rs:1782:29: replace += with *= in Run::slot
 crates/rheon-core/src/sarima/est.rs:1782:43: replace - with + in Run::slot
+crates/rheon-core/src/sarima/est.rs:2147:18: replace -= with += in Est::scale_down
+crates/rheon-core/src/sarima/est.rs:2213:24: replace && with || in Est::buffer
+crates/rheon-core/src/sarima/est.rs:2213:47: replace >= with < in Est::buffer
+crates/rheon-core/src/sarima/est.rs:2213:71: replace * with / in Est::buffer
+crates/rheon-core/src/sarima/est.rs:2214:36: replace >= with < in Est::buffer
