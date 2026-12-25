@@ -267,3 +267,28 @@ fn an_infinite_bread_gives_no_statistic() {
         assert_eq!(s.wald(&[0, 1], hac, &[0], &[1.0]), None, "{hac}");
     }
 }
+
+/// A windowed test statistic is none where a tested coefficient's variance is
+/// not a finite number above 0, in whichever place among those tested: one
+/// past `f64` here, and one below 0 (restored states).
+#[test]
+fn a_tested_variance_that_is_not_finite_and_above_0_gives_no_statistic() {
+    let mut s = Sandwich::new(3, false, 2).with_kernel(crate::LagKernel {
+        kernel: crate::HacKernel::Truncated,
+        horizon: 1,
+    });
+    s.bread = vec![1e-5, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+    s.meat = vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+    let picks: [&[usize]; 6] = [&[0], &[0, 1], &[1, 0], &[0, 1, 2], &[1, 0, 2], &[1, 2, 0]];
+    let read =
+        |s: &Sandwich, pick: &[usize]| s.wald(&[0, 1, 2], true, pick, &vec![1.0; pick.len()]);
+    for pick in picks {
+        assert!(read(&s, pick).is_some(), "{pick:?}");
+    }
+    s.meat[0] = 1e300;
+    for pick in picks {
+        assert_eq!(read(&s, pick), None, "past f64: {pick:?}");
+    }
+    s.meat[0] = -1.0;
+    assert_eq!(read(&s, &[0]), None, "below 0");
+}

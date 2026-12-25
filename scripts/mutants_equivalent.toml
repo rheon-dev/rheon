@@ -5382,3 +5382,54 @@ mutation = "replace + with *"
 line_has = "for i in j + 1..p {"
 why = """the loop then starts at `i = j` and writes the factor's diagonal entry \
 over, which nothing reads: the solves divide by `inv_diag`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sandwich.rs"
+function = "Sandwich::wald_windowed_small"
+mutation = "replace * with /"
+line_has = "sub[b * q + a] = val;"
+why = """`b < q`, so the index is `a`, in row 0 above the diagonal; the factor \
+reads the diagonal and below alone, and `sub[b * q + a]` is above it too"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sandwich.rs"
+function = "Sandwich::wald_windowed_small"
+mutation = "replace > with >="
+line_has = "if !(a00 > 0.0 && a00.is_finite()) {"
+columns = [26]
+why = """a variance of exactly 0 (either sign) passes: with one coefficient \
+`d² / a00` is then not finite and the result is `None`; with two, `l00` is 0, \
+`l10` is infinite or NaN and `d1` fails its own check"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sandwich.rs"
+function = "Sandwich::wald_windowed_small"
+mutation = "replace > with >="
+line_has = "if !(d1 > 0.0 && d1.is_finite()) {"
+why = """a second pivot of exactly 0 passes: `y1` divides by 0, so the statistic \
+is not finite and is `None`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sandwich.rs"
+function = "Sandwich::wald_windowed_small"
+mutation = "replace > with >="
+line_has = "if !(diag > 0.0 && diag.is_finite()) {"
+columns = [27]
+why = """a pivot of exactly 0 passes: its `yj` divides by 0, the statistic is \
+then infinite or NaN to the end of the loop, and the last check gives `None`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sandwich.rs"
+function = "Sandwich::wald_windowed_small"
+mutation = "replace + with -"
+line_has = "ls[row_j + j] = ld;"
+why = """`row_j - j` lies in row `j - 1`, factorized and read for the last time, \
+or at 0 for `j = 0`; no factor's diagonal is read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sandwich.rs"
+function = "Sandwich::wald_windowed_small"
+mutation = "replace + with *"
+line_has = "for i in j + 1..q {"
+why = """the loop then starts at `i = j` and writes the factor's diagonal entry \
+over, which nothing reads"""
