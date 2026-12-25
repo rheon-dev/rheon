@@ -26,7 +26,8 @@
 //! the first window closes and maps each split linearly onto each feature's
 //! resolved `(lo, hi)` (giving per-feature shift and positive-scale
 //! equivariance), and replays the bounded first-window buffer into `r` before
-//! freeing it.
+//! freeing it. Where the window held more rows than the buffer, the buffered
+//! sample is scaled to the weight learned, which is each tree's root mass.
 //!
 //! The learned box is read from the buffer's weighted 5% and 95% quantiles,
 //! so the first window closes only once its rows identify both: Kish's size
@@ -655,6 +656,11 @@ fn insert_mass(
     }
 }
 
+/// The first window's profile from its buffered rows: their mass as it is
+/// where the buffer holds every row, or scaled to the weight learned `w_sum`
+/// where it is a sample of them. The scaled weights sum to `w_sum` only to
+/// rounding, so each tree's root, the weight `min_weight` is held to and
+/// `n_eff` reports, is set to it.
 fn replay_warm_buf(
     cfg: &HalfSpaceTreesCfg,
     feature: &[u32],
@@ -683,6 +689,10 @@ fn replay_warm_buf(
         let x = &row[..cfg.n_features];
         let w = row[cfg.n_features] * scale;
         insert_mass(cfg, feature, split, r, x, w);
+    }
+    // Unsampled, the root is `w_sum` already: the same sum in the same order.
+    for tree in r.chunks_exact_mut(cfg.n_nodes()) {
+        tree[0] = w_sum;
     }
 }
 
@@ -1613,6 +1623,9 @@ impl OnlineModel for HalfSpaceTrees {
 
 #[cfg(test)]
 mod clock_tests;
+
+#[cfg(test)]
+mod first_window_tests;
 
 #[cfg(test)]
 mod tests {

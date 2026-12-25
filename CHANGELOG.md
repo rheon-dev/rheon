@@ -1786,6 +1786,15 @@ functions or window operators, outside the `Moves:` grammar.
   the next one could come a row late, or on time where the model had been
   saved and loaded just before.
 
+- **`half_space_trees` scores its second window where `window_rows` equals
+  `min_weight`** (PLAN 1038). Where the first window held more rows than the
+  warm-up buffer (7,513 at the defaults with two learned features), the
+  buffered sample was scaled up to the weight learned only to rounding: at
+  10,000 rows it came to 9999.999999998701, under a `min_weight` of 10,000,
+  and the whole second window was withheld. The profile's weight, which
+  `weight_sum` reports too, is now exactly the weight learned. Scores there
+  move in their last digits.
+
 - **`tobit` reads a row far from its fit to full precision** (PLAN 884). A
   censored row enters the fit by its log-likelihood's curvature, which tends
   to 1 as the row goes further past its limit. It was formed as `(1 − zR)/R²`
