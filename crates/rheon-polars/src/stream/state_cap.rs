@@ -561,16 +561,26 @@ pub(super) fn hold_models_to_cap(
 /// them and goes on, and one already past them is refused at the load in
 /// their own words (review 2026-12-05, IMP-04).
 pub(super) fn hold_held_rows_to_cap(spec: &Spec, stream: &Stream) -> Result<(), PastCap> {
-    if let Some((held, max)) = stream.held_rows_past_bound(spec) {
-        return Err(format!(
+    let past_rows = |held: u64, max: u64| PastCap {
+        why: format!(
             "it holds {held} rows whose targets are not yet known in the state file, above \
              max_held_rows = {max}. Load it with max_held_rows of at least {held}, and a \
              max_state_bytes that holds them: both are settings of the run, not of the fit, so \
              the state goes on under them."
-        ))
-        .map_err(|why| PastCap { why, need: None });
+        ),
+        need: None,
+    };
+    if let Some((held, max)) = stream.held_rows_past_bound(spec) {
+        return Err(past_rows(held, max));
     }
     if let Some((held, cap)) = stream.held_rows_over(spec) {
+        // `max_held_rows` sizes this part, so where the rows are past the
+        // count no `max_state_bytes` is the cure. `held_rows_past_bound`
+        // leaves the count to the chunk's schedule under `label_clock`.
+        let rows = stream.persisted.pending.len() as u64;
+        if let Some(max) = spec.max_held_rows.filter(|&max| rows > max) {
+            return Err(past_rows(rows, max));
+        }
         return Err(at_load(spec, held, cap, StateCapOwner::HeldRows));
     }
     Ok(())

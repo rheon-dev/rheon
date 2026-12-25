@@ -426,8 +426,8 @@ fn an_origin_moved_by_any_amount_moves_no_prediction() {
     moved.stats.shift(&s, &delta);
     moved.shift_state(&s, &delta);
     for i in 0..s.n {
-        for j in 0..s.r {
-            moved.prm.mu[i] += moved.prm.lam[i * s.r + j] * delta[j];
+        for (j, d) in delta.iter().enumerate().take(s.r) {
+            moved.prm.mu[i] += moved.prm.lam[i * s.r + j] * d;
         }
     }
     let common = |m: &DynamicFactor| -> Vec<f64> {

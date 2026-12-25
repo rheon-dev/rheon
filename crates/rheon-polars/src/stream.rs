@@ -5464,6 +5464,9 @@ fn run_instance(
 mod clock_check_tests;
 
 #[cfg(test)]
+mod quantile_wait_tests;
+
+#[cfg(test)]
 mod projected_figure_tests;
 
 #[cfg(test)]
@@ -5474,3 +5477,6 @@ mod passed_over_tests;
 
 #[cfg(test)]
 mod weightless_row_tests;
+
+#[cfg(test)]
+mod asked_tests;

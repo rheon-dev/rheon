@@ -39,7 +39,9 @@ def pca(
     This model's own parameters:
 
     ``features``
-        Columns whose principal components are tracked. Required and non-empty.
+        Columns whose principal components are tracked. Required and non-empty. They are
+        not standardized: the components are of the covariance, so a column in large
+        units dominates them. Scale the columns to comparable units first.
     ``n_components``
         Number of components to emit, between 1 and ``len(features)``. Default ``None``,
         which chooses 2 components (or 1 for a single feature). One extra internal

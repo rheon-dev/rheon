@@ -145,7 +145,7 @@ def test_every_target_is_built_under_both_names():
     }
     assert BUILD["strategy"]["matrix"]["variant"] == ["default", "compat"]
     assert len(legs) == 12
-    assert all("os" in leg and "bin" in leg for leg in legs), legs
+    assert all("os" in leg for leg in legs), legs
     # Every x86-64 target is marked, and no other.
     assert {leg["target"] for leg in legs if leg.get("x86")} == {
         t for t in targets if t.startswith("x86_64-")
@@ -212,12 +212,18 @@ def test_the_compat_project_is_renamed_after_the_readme_and_before_the_build():
 
 
 def test_only_the_default_variant_builds_the_command_line_binary():
-    for name in ("build the CLI (Linux, in the manylinux2014 image)", "build the CLI"):
-        assert "matrix.variant == 'default'" in _step(BUILD, name)["if"]
-    uploads = [s for s in BUILD["steps"] if "upload-artifact" in str(s.get("uses", ""))]
-    wheel, cli = uploads
+    """One binary a target, from the `cli` job, which renames nothing and
+    sets no CPU feature; the wheels' job builds none."""
+    (wheel,) = [s for s in BUILD["steps"] if "upload-artifact" in str(s.get("uses", ""))]
     assert wheel["with"]["name"] == "wheel-${{ matrix.target }}-${{ matrix.variant }}"
-    assert cli["if"] == "matrix.cli && matrix.variant == 'default'"
+    assert not any("rheon-cli" in str(s.get("run", "")) for s in BUILD["steps"])
+    cli = RELEASE["jobs"]["cli"]
+    _step(cli, "build the CLI (Linux, in the manylinux2014 image)")
+    _step(cli, "build the CLI")
+    targets = [leg["target"] for leg in cli["strategy"]["matrix"]["include"]]
+    assert len(targets) == len(set(targets)) == 5
+    text = str(cli)
+    assert "compat" not in text and "RUSTFLAGS" not in text and "X86_FEATURES" not in text
 
 
 def test_each_wheel_is_smoke_tested_as_its_project_with_its_features():

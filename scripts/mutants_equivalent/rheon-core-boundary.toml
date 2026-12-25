@@ -73,14 +73,6 @@ NaN by way of `sup_abs_bm_quantile`, a bad `γ` by way of `boundary_cdf`"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/boundary.rs"
-function = "boundary_quantile"
-mutation = "replace < with <="
-line_has = "if fm < 0.0 {"
-why = """`fm = 0` never reaches this line: the stopping test just above breaks \
-on `|fm| < 1e-11`; a NaN fails both alike"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/boundary.rs"
 function = "sup_abs_bm_sf"
 mutation = "replace < with =="
 line_has = "if term < 1e-18 {"

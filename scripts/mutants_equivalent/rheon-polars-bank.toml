@@ -1,18 +1,4 @@
 [[equivalent]]
-file = "crates/rheon-polars/src/bank/cap_prepass.rs"
-function = "first_refusal"
-mutation = "replace <= with <"
-line_has = "Some(a) if (a.0, a.1) <= (b.0, b.1) => a,"
-why = """the fold compares the refusals of two different groups, whose rows are two different rows of the chunk, so `(row, spec)` never ties"""
-
-[[equivalent]]
-file = "crates/rheon-polars/src/bank.rs"
-function = "Bank::load_bytes_inner"
-mutation = "replace < with <="
-line_has = "if found < crate::checks::COVER_FROM_SCHEMA {"
-why = """a file saved at schema `COVER_FROM_SCHEMA` itself has its coverage sums (that is what the schema is), and `seed_cover` leaves a sandwich that has them as it is"""
-
-[[equivalent]]
 file = "crates/rheon-polars/src/bank/closed_rows.rs"
 function = "close_rows"
 mutation = "replace match guard !t.is_empty() && per > 0 with true"
@@ -32,3 +18,14 @@ function = "close_rows"
 mutation = "replace > with >="
 line_has = "Some(t) if !t.is_empty() && per > 0 => t"
 why = """`per == 0` only where the list of coefficients is empty, whose slices `c[0..0]` and whose flattening are both empty"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/bank.rs"
+function = "Bank::load_bytes_under"
+mutation = "replace > with >="
+line_has = "&& need > bank.specs[si].state_cap()"
+why = """`need` is set only where a restored part is past what this spec's \
+`max_state_bytes` leaves it, and is the least `max_state_bytes` that takes it: \
+the part's bytes times its shares and the settings' bytes, or the counter's \
+settings, allotments and bytes. So it is above `state_cap()`. Rows held past \
+`max_held_rows`, a part no cap enlarges, set none"""

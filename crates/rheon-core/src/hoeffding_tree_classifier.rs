@@ -2995,6 +2995,14 @@ mod switches {
     thread_local! {
         pub(super) static COLD_CLIPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     }
+    thread_local! {
+        pub(super) static NZ_CLAMPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+    /// A nonzero value that left [`super::split::clip_to_nonzero_span`]'s
+    /// short cut for the exact clamp.
+    pub(super) fn nz_clamp() {
+        NZ_CLAMPS.with(|n| n.set(n.get() + 1));
+    }
     /// A row's clip plan that left its short form for the exact clamp.
     pub(super) fn cold_clip() {
         COLD_CLIPS.with(|n| n.set(n.get() + 1));
@@ -3025,6 +3033,8 @@ mod switches {
     pub(super) fn pool() {}
     #[inline(always)]
     pub(super) fn cold_clip() {}
+    #[inline(always)]
+    pub(super) fn nz_clamp() {}
 }
 
 #[cfg(test)]
@@ -3038,6 +3048,14 @@ mod tests;
 #[cfg(test)]
 #[path = "hoeffding_tree_classifier/clip_tests.rs"]
 mod clip_tests;
+
+#[cfg(test)]
+#[path = "hoeffding_tree_classifier/em_tests.rs"]
+mod em_tests;
+
+#[cfg(test)]
+#[path = "hoeffding_tree_classifier/feature_column_tests.rs"]
+mod feature_column_tests;
 
 #[cfg(test)]
 #[path = "hoeffding_tree_classifier/kish_leftovers_tests.rs"]

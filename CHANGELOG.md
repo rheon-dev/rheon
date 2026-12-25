@@ -69,6 +69,18 @@ functions or window operators, outside the `Moves:` grammar.
   bit, and which fields are null follows the new rule from the next row. Moves: `pca.pc*`,
   `pca.withheld_reason`.
 
+- **Docs: where `ddsketch`, `pa`, `lasso` and `sgd`'s defaults do not fit.**
+  `ddsketch`'s accuracy is relative to the distance from 0, so it is no longer
+  offered for prices. `pa` needs `average=True` on a noisy target. `lasso`'s
+  example writes its penalties as multiples of the target's standard
+  deviation. `sgd`'s default step keeps the half-life under squared loss only.
+
+- **Docs: where other defaults meet the data's units.** The docstrings of
+  `amrules`, `arf_regressor`, `hat_regressor` and both `amf` forests say that
+  the scale of `weight` reaches their predictions; `micro`, `dcc`, `realized`,
+  `power_variation`, `pca`, `random_cut_forest` and `bandit` say where a level
+  or a column's units matter, and what to do.
+
 - **`multinomial` and `ordinal` judge a row by what its probabilities are
   expected to cost, and take `se_gate`** (PLAN 904). Both withheld every
   prediction while any one class was not placed, though the other classes'
@@ -1979,6 +1991,19 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **A load under too small a `max_held_rows` names that setting.** Under
+  `label_clock`, a bank saved with more rows held for their labels than the
+  `max_held_rows` given at the load was refused with the advice to raise
+  `max_state_bytes`, which does not size those rows, so following it changed
+  nothing. The message now names `max_held_rows` and the count it needs.
+
+- **The nonlinear `kalman` finds a row's mode where its slope squared
+  overflows.** The search read the overflow as an optimum: the index stayed at
+  the prior and its variance collapsed, where the mode was at the clip or
+  inside it. It takes a target near 1e100 at a weight past 1e55, or an
+  observation variance as small. On other rows no output moves. Moves:
+  `kalman.*` (PLAN 1110).
+
 - **A prior, a ridge or a step stated in rows follows the weights down to any
   scale.** The rows' mean weight that sizes it stayed where it was once the
   weights fell under about 1e-16 of it: after a gap that had forgotten rows of
@@ -2162,6 +2187,21 @@ functions or window operators, outside the `Moves:` grammar.
   to 1, the link's factor there was 0/0, and `se_gate="log_odds"` withheld every
   row that `"probability"` served. The share above a cut is now summed from the
   classes above it. The model is in no release.
+- **The Tweedie deviance is its value wherever that is a double** (PLAN 1097).
+  At `var_power` 12, a target of 1.4e-31 and a mean of 1 it was infinite for
+  6.29e306, and at a target of 0 infinite where `mu^(1 - p)` is; a target of
+  1e308 over a mean of 1e120 at `var_power` 5 gave 0 for 5e-173, over 1e150 at 4
+  gave -1e-300 for 6.7e-143, and a `var_power` past 1e154 could give 0 where it
+  is infinite. It is now formed by logarithms where a term of the sum is past
+  the largest double or `mu^(1 - p)` is below the smallest normal one, and
+  every other row keeps its bits. Moves: `glm.*` and `kalman.*` under
+  `family="tweedie"`, on such rows.
+- **`multinomial`'s step that is undone keeps the prior's pull** (PLAN 1105). A
+  step past the largest double is undone and counted in `solve_failures`, as one
+  whose matrix does not factor is, but only the second kept the decay the
+  prior's gradient had taken since the last step; the next step then added the
+  prior back over too few rows. Reached at weights of 1e50 by a feature that goes
+  from 1e-100 to 1e100. The model is in no release.
 - **`kalman` under the log or logit link no longer stops for good after one far
   target** (PLAN 1028). Past an index of ±30 the mean is flat, and the step
   read it as still rising: each row past it moved nothing and took the

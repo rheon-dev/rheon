@@ -15,19 +15,3 @@ puts the log's state back and steps the increments over the same `n` rows \
 from it: `step_increments` is a function of the state and the rows, so the \
 state it ends in is the one the chunk's own pass reached; the output is the \
 same, and the cost a second pass of the chunk"""
-
-[[equivalent]]
-file = "crates/rheon-polars/src/windows_frame.rs"
-function = "short_cuts"
-mutation = "replace short_cuts -> bool with true"
-line_has = "fn short_cuts() -> bool {"
-why = """the short cuts are the lazy engine's values to the bit (`the_short_cuts_resolve_as_the_lazy_engine_does` \
-holds the two, a thread-local switching them off), so which a run takes decides its speed, never a value"""
-
-[[equivalent]]
-file = "crates/rheon-polars/src/windows_frame.rs"
-function = "short_cuts"
-mutation = "replace short_cuts -> bool with false"
-line_has = "fn short_cuts() -> bool {"
-why = """the short cuts are the lazy engine's values to the bit (`the_short_cuts_resolve_as_the_lazy_engine_does` \
-holds the two, a thread-local switching them off), so which a run takes decides its speed, never a value"""

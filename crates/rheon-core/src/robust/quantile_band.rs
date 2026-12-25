@@ -161,6 +161,12 @@ fn bisect(mut lo: f64, mut hi: f64, f: impl Fn(f64) -> bool) -> f64 {
     hi
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The passes this thread's solves for a band's centre took.
+    static CENTRE_STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// `c(w)`: where the mean of `Φ` over `[c − w, c + w]` is `t = Φ(z)`, by
 /// Newton's method on that mean, whose slope is the band's share over `2w`.
 /// It is within `w` of `z`, as `t` lies between the `Φ` of the band's ends,
@@ -168,6 +174,8 @@ fn bisect(mut lo: f64, mut hi: f64, f: impl Fn(f64) -> bool) -> f64 {
 fn centre(t: f64, z: f64, w: f64) -> f64 {
     let (mut lo, mut hi, mut c) = (z - w, z + w, z);
     for _ in 0..200 {
+        #[cfg(test)]
+        CENTRE_STEPS.with(|c| c.set(c.get() + 1));
         let off = mean_cdf(c, w) - t;
         if off >= 0.0 {
             hi = c
@@ -347,3 +355,7 @@ impl QuantileBand {
 #[cfg(test)]
 #[path = "quantile_band_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "quantile_band_edge_tests.rs"]
+mod edge_tests;

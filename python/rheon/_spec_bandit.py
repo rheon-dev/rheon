@@ -228,7 +228,9 @@ def bandit(
     prior ``ridge * I`` lives in pooled standardized coordinates, the intercept
     prior centers on ``m_r``, and exploration widths multiply by ``sigma_hat``,
     recommendations are invariant to positive reward scaling, constant reward
-    shifts (when ``fit_intercept=True``), and per-feature affine transforms.
+    shifts (when ``fit_intercept=True``), and per-feature affine transforms. A row
+    before any reward is learned differs: every arm scores 0 there whatever the
+    rewards' level, so do not read that score as a reward.
     Computing ``sigma_hat`` directly from each arm's ridge RSS ``S_yy,a``
     rather than pre-row recursive residuals keeps a shared context effect from
     inflating ``sigma_hat``. Before ``W - sum_a df_a > 0`` and ``sigma_hat >
