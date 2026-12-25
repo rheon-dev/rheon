@@ -242,3 +242,8 @@ crates/rheon-core/src/dynamic_factor/start.rs:379:21: replace += with -= in unit
 crates/rheon-core/src/dynamic_factor/start.rs:379:21: replace += with *= in units
 crates/rheon-core/src/dynamic_factor/start.rs:379:27: replace * with + in units
 crates/rheon-core/src/dynamic_factor/start.rs:379:27: replace * with / in units
+crates/rheon-core/src/dynamic_factor/em.rs:297:37: replace + with - in Stats::step_decay
+crates/rheon-core/src/dynamic_factor/em.rs:297:55: replace * with + in Stats::step_decay
+crates/rheon-core/src/dynamic_factor/em.rs:297:60: replace * with + in Stats::step_decay
+crates/rheon-core/src/dynamic_factor/filter.rs:337:59: replace * with / in stationary
+crates/rheon-core/src/dynamic_factor/filter.rs:337:65: replace * with / in stationary

@@ -46,8 +46,3 @@ crates/rheon-core/src/window.rs:1713:24: replace && with || in Snapshots<S>::cou
 crates/rheon-core/src/window.rs:1713:16: replace >= with < in Snapshots<S>::could_outgrow
 crates/rheon-core/src/window.rs:1713:43: replace >= with < in Snapshots<S>::could_outgrow
 crates/rheon-core/src/window.rs:1717:13: delete field held from struct Limit expression in Snapshots<S>::could_outgrow
-crates/rheon-core/src/dynamic_factor/em.rs:297:37: replace + with - in Stats::step_decay
-crates/rheon-core/src/dynamic_factor/em.rs:297:55: replace * with + in Stats::step_decay
-crates/rheon-core/src/dynamic_factor/em.rs:297:60: replace * with + in Stats::step_decay
-crates/rheon-core/src/dynamic_factor/filter.rs:337:59: replace * with / in stationary
-crates/rheon-core/src/dynamic_factor/filter.rs:337:65: replace * with / in stationary
