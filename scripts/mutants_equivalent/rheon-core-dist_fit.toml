@@ -1201,8 +1201,9 @@ function = "positive_lattice_info"
 mutation = "replace < with <="
 line_has = "if seen_mode && p < 1e-8 && cdf_sf(y + 0.5 * h).1 < 1e-7 {"
 columns = [35]
-why = """`p` is `libm::exp(ll)`, which steps over `1e-8`: no `ll` within \
-2,000 doubles of `ln 1e-8` gives it, so `p <= 1e-8` is `p < 1e-8`"""
+why = """`p` is `libm::exp` of a double, and no double has exactly `1e-8` for its \
+exponential: the two next to `ln 1e-8` give 11 ulps below it and 11 above, and the \
+function's error is under one ulp"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/dist_fit/lattice.rs"

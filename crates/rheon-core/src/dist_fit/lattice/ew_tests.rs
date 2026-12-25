@@ -146,11 +146,20 @@ fn the_integral_between_two_offsets_is_the_score_products() {
         let got = run(edge, end, &shape, [0.0; 3], 1.0, |d| (-d).exp());
         let want = exponential_moments(edge.min(end), edge.max(end));
         assert!(
-            close(got.added, want, 1e-9),
+            close(got.added, want, 1e-12),
             "{edge} {end}: {:?} {want:?}",
             got.added
         );
         assert_schedule(&got.vs, edge, end, &shape);
+    }
+    // The first case by hand, from `ln 0.05 = -2.995732`: four panels of the
+    // most, half the way to 1 twice, one of the least, and the rest to `ln 3`.
+    let got = run(0.05, 3.0, &shape, [0.0; 3], 1.0, |d| (-d).exp());
+    let lengths: Vec<f64> = panels(&got.vs, false).iter().map(|p| p.1).collect();
+    let want = [0.7, 0.7, 0.7, 0.7, 0.597_866, 0.298_933, 0.25, 0.147_545];
+    assert_eq!(lengths.len(), want.len(), "{lengths:?}");
+    for (length, want) in lengths.iter().zip(want) {
+        assert!((length - want).abs() < 1e-6, "{lengths:?}");
     }
 }
 
@@ -175,7 +184,7 @@ fn the_integral_upwards_runs_through_the_bulk_and_ends_past_it() {
     // The mass, then `E[x]` and `E[x^2]` of `x = d / tau`: 5 and 30.
     let above = erlang_above(1.0, tau);
     let want = [above, 5.0 * above, 30.0 * above];
-    assert!(close(got.added, want, 1e-8), "{:?} {want:?}", got.added);
+    assert!(close(got.added, want, 1e-11), "{:?} {want:?}", got.added);
     assert_schedule(&got.vs, 1.0, f64::INFINITY, &shape);
     // The law ends by `d` of some 60 `tau`, `v` near 9.4.
     let last = got.vs.iter().copied().fold(0.0, f64::max);
@@ -200,7 +209,7 @@ fn one_panel_from_the_bulk_that_adds_nothing_ends_the_integral() {
     assert_eq!(got.vs.len(), 8);
 }
 
-/// The sum of `positive_lattice_info` as it is handed bins of log
+/// The sum of `walk_from_mode` as it is handed bins of log
 /// probability `bin(k)` and score `(1, k / 100)` on the lattice `floc + k h`:
 /// the sum, and the offsets `k` it asked for.
 fn walked(
@@ -327,7 +336,7 @@ fn a_law_past_the_walk_is_its_bins_and_the_integrals_beyond_them() {
             want[i] += part[i] * tau / 1000.0;
         }
     }
-    assert!(close(got, want, 1e-9), "{got:?} {want:?}");
+    assert!(close(got, want, 1e-12), "{got:?} {want:?}");
     assert_eq!(asked.len(), 1 + 80 + 80 + 8);
 }
 
@@ -371,9 +380,7 @@ fn a_walk_that_ends_near_floc_takes_the_bins_left_one_by_one() {
             );
         }
         assert_eq!(asked.len() as i32, mode + 81, "mode {mode}");
-        if mode < 88 {
-            assert_eq!(below.get(), 0, "mode {mode}");
-        }
+        assert_eq!(below.get(), 0, "mode {mode}");
     }
 }
 
@@ -513,5 +520,5 @@ fn the_sum_from_floc_is_the_bins_sum() {
         let (ll, g) = bin(f64::from(k)).unwrap();
         outer(&mut want, ll.exp(), g);
     }
-    assert!(close(got, want, 1e-7), "{got:?} {want:?}");
+    assert!(close(got, want, 1e-12), "{got:?} {want:?}");
 }
