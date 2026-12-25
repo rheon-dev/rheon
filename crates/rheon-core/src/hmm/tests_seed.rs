@@ -172,3 +172,38 @@ fn a_configuration_without_the_setting_is_the_raw_metric() {
     let back: HmmCfg = rmp_serde::from_slice(&spread).unwrap();
     assert!(back.seed_spread());
 }
+
+/// A shift of a feature's origin moves no row to another regime, under
+/// each rule: the regimes' weights are the same to the bit, and their means
+/// move by the shift, within the rounding of the shifted rows.
+#[test]
+fn a_shift_leaves_the_partition() {
+    let rows: Vec<Vec<f64>> = regimes(400, 4.0).iter().map(|r| r.0.to_vec()).collect();
+    let mut st = 5;
+    let w: Vec<f64> = rows.iter().map(|_| 0.2 + lcg(&mut st)).collect();
+    for rule in [
+        SeedRule::First,
+        SeedRule::Farthest,
+        SeedRule::Kmeanspp,
+        SeedRule::Lloyd,
+    ] {
+        let want = started(&rows, &w, &[1.0, 1.0], rule);
+        for shift in [[1024.0, 0.0], [0.0, -3.0e6], [1.0e9, 1.0e9], [0.1, 0.7]] {
+            let moved: Vec<Vec<f64>> = rows
+                .iter()
+                .map(|x| vec![x[0] + shift[0], x[1] + shift[1]])
+                .collect();
+            let got = started(&moved, &w, &[1.0, 1.0], rule);
+            for (g, w) in got.iter().zip(&want) {
+                assert_eq!(g.0, w.0, "{rule:?} {shift:?}");
+                for j in 0..2 {
+                    let off = (g.1[j] - shift[j] - w.1[j]).abs();
+                    assert!(
+                        off <= 4e-15 * shift[j].abs().max(1.0),
+                        "{rule:?} {shift:?}: {off}"
+                    );
+                }
+            }
+        }
+    }
+}

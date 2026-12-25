@@ -4213,6 +4213,8 @@ use groups::{Groups, KeyRef, group_indices};
 #[cfg(test)]
 mod hmm_counts_tests;
 #[cfg(test)]
+mod hmm_metric_tests;
+#[cfg(test)]
 mod over_budget_tests;
 #[cfg(test)]
 mod pinned_tests;

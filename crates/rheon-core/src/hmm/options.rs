@@ -173,8 +173,9 @@ pub struct HmmCfgExtras {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub switching: Option<Box<super::switching::SwitchingCfg>>,
     /// Whether the warm-up rows are parted into states in units of each
-    /// feature's spread over them ([`super::spread_metric`]). `false`, which
-    /// a state saved before schema 76 reads, is in the features' own units.
+    /// feature's spread over them ([`super::spread_metric`]). `false`, the
+    /// default, is in the features' own units. Written only while it is set
+    /// and the rows are held: the start drops it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub seed_spread: bool,
 }

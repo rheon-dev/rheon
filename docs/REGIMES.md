@@ -23,7 +23,7 @@ Five rheon models make structural claims about a stream: `deco`, `rcov`, `hmm`, 
 
 ## 0. The short version
 
-**When initialized from data rows alone, `hmm` splits zero-mean streams by direction rather than covariance.** Its default initialization runs k-means over input rows, which cannot distinguish two zero-mean regimes that differ only in correlation. On single-regime streams, data-driven seeding classifies 58 % of rows into the true state (counting the initial 500 unpredicted warm-up rows). Starting from the true covariances lifts accuracy to 98 %. Across regime switches, covariance-initialized filters lock onto each new state in a median of 12 rows, whereas data-seeded filters miss every switch ([§1](#1-does-hmm-recover-the-stream-that-made-it)).
+**When initialized from data rows alone, `hmm` splits zero-mean streams by direction rather than covariance.** Its default initialization runs k-means over input rows, which cannot distinguish two zero-mean regimes that differ only in correlation. On single-regime streams, data-driven seeding classifies 55 % of rows into the true state (counting the initial 500 unpredicted warm-up rows). Starting from the true covariances lifts accuracy to 98 %. Across regime switches, covariance-initialized filters lock onto each new state in a median of 12 rows, whereas data-seeded filters miss every switch ([§1](#1-does-hmm-recover-the-stream-that-made-it)).
 
 **Scale priors to match your data variance, because oversized priors blind both `hmm` and `bocpd`.** On returns with variance near 1.0, setting `hmm`'s `precision_prior` to 1.0 cuts every implied correlation in half, dropping true-state accuracy from 98 % to 58 %. Setting `bocpd`'s `covariance_prior` too wide similarly makes every observation look expected so genuine breaks go undetected ([its entry in MODELS.md](models/regimes.md#bocpd--how-long-has-this-regime-lasted)). See [§1](#1-does-hmm-recover-the-stream-that-made-it) for the measured `hmm` degradation.
 
@@ -59,12 +59,12 @@ Five rheon models make structural claims about a stream: `deco`, `rcov`, `hmm`, 
 
 | initialization and learning mode | mean share in true state | worst seed |
 |---|---|---|
-| seeded from the rows (`warm_rows`), learning | 0.582 | 0.552 |
+| seeded from the rows (`warm_rows`), learning | 0.553 | 0.506 |
 | true covariances, filter only | 0.979 | 0.966 |
 | true covariances, and go on learning | 0.977 | 0.961 |
 | true covariances, filter only, `precision_prior` = 1.0 | 0.580 | 0.521 |
 
-**Data-driven seeding splits zero-mean returns by direction rather than correlation.** Default seeding applies k-means to the initial rows. Because both states share mean zero, k-means partitions observations along two opposing directions, producing learned state means averaging 0.62 in maximum magnitude across the eight seeds instead of zero. Because the score credits the 500 unpredicted rows before seeding to state 0, post-seeding accuracy over the remaining 3499 rows is only `(0.582 × 3999 − 500) / 3499 ≈ 0.52`. To detect pure covariance regimes, either supply starting covariances explicitly or engineer features whose mean shifts with the regime.
+**Data-driven seeding splits zero-mean returns by direction rather than correlation.** Default seeding applies k-means to the initial rows. Because both states share mean zero, k-means partitions observations along two opposing directions, producing learned state means averaging 0.64 in maximum magnitude across the eight seeds instead of zero. Because the score credits the 500 unpredicted rows before seeding to state 0, post-seeding accuracy over the remaining 3499 rows is only `(0.553 × 3999 − 500) / 3499 ≈ 0.49`. To detect pure covariance regimes, either supply starting covariances explicitly or engineer features whose mean shifts with the regime.
 
 **Setting `precision_prior` near the data's variance halves every implied correlation.** In the fourth row, the filter runs without learning, so `precision_prior` adds a constant 1.0 diagonal ridge to each supplied covariance throughout the stream. Because return variance is close to 1.0, that ridge halves each state's correlation — destroying the sole distinguishing signal and cutting accuracy from 0.979 to 0.580. Always keep `precision_prior` well below feature variance ([`hmm` in MODELS.md](models/regimes.md#hmm--which-regime-are-we-in)). Setting `bocpd`'s `covariance_prior` too large causes the same failure ([`bocpd` in MODELS.md](models/regimes.md#bocpd--how-long-has-this-regime-lasted)).
 
@@ -84,7 +84,7 @@ Because the public API does not expose the learned transition matrix directly, s
 
 | initialization and learning mode | mean share in true state | worst seed | median rows to hold new state | longest | switches never held |
 |---|---|---|---|---|---|
-| seeded from the rows (`warm_rows`), learning | 0.454 | 0.451 | - | - | 24 of 24 |
+| seeded from the rows (`warm_rows`), learning | 0.456 | 0.450 | - | - | 24 of 24 |
 | true covariances, filter only | 0.992 | 0.989 | 12 | 32 | 0 of 24 |
 | true covariances, and go on learning | 0.987 | 0.978 | 10 | 35 | 0 of 24 |
 

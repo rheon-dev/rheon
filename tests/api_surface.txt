@@ -2086,13 +2086,6 @@
     model.covariance = "full"
     model.covs = null
     model.decay.Halflife = 50.0
-    model.extras.covariance_prior = null
-    model.extras.covariance_weight = null
-    model.extras.max_state_bytes = null
-    model.extras.means_weight = null
-    model.extras.params = null
-    model.extras.seed_spread = true
-    model.extras.smooth_lag = null
     model.k = 2
     model.learn = true
     model.means = null
@@ -2105,7 +2098,6 @@
     model.transition = null
     model.transition_prior = 1.0
     model.tvtp = null
-    model.warm_clock = null
     model.warm_rows = 1000
     stream.breaks_half_life = 50.0
     stream.calibration_half_life = 200.0

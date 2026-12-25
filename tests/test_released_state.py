@@ -539,14 +539,6 @@ DECLARED: dict[tuple[str, str], str] = {
     "their refit buffers in O(1) via one running decay factor (1.8e-16 here)",
     ("full_expectile", "2.2.0"): "the next release, Performance: `expectile` and `glm` age "
     "their refit buffers in O(1) via one running decay factor (3.3e-13 here)",
-    # PLAN 906: an `hmm` parts its first rows in units of each feature's
-    # spread. A file without the pin loads with the release's raw metric and
-    # goes on as the release did, to the bit, where a fresh fit starts anew.
-    **{
-        (name, "2.2.0"): "the next release, Fixed: `hmm` seeds its regimes in units of each "
-        "feature's spread"
-        for name in ("hmm", "hmm_factor")
-    },
 }
 
 #: The moved specs a release's file goes on in under a rule of this build's

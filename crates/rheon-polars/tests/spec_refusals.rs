@@ -287,7 +287,13 @@ fn a_parameter_its_mode_does_not_read_is_refused() {
         );
     }
     accepted(&with_z(hmm(tvtp)));
-    for (param, value) in [("warm_rows", "20"), ("init", "\"first\""), ("seed", "3")] {
+    for (param, value) in [
+        ("warm_rows", "20"),
+        ("init", "\"first\""),
+        ("init_metric", "\"raw\""),
+        ("init_metric", "\"spread\""),
+        ("seed", "3"),
+    ] {
         refused(
             &hmm(&format!(r#"{given}, "{param}": {value}"#)),
             &[&format!(
@@ -296,6 +302,25 @@ fn a_parameter_its_mode_does_not_read_is_refused() {
         );
     }
     accepted(&hmm(given));
+    // The metric the seeding parts the rows in: two words, and neither where
+    // no rows are parted.
+    let target = r#", "target": "y""#;
+    for word in ["raw", "spread"] {
+        let metric = format!(r#", "init_metric": "{word}""#);
+        accepted(&hmm(&metric));
+        refused(
+            &hmm(&format!("{target}{metric}")),
+            &[
+                "init_metric does not apply with a target",
+                "not from distances between rows of features",
+            ],
+        );
+    }
+    accepted(&hmm(target));
+    refused(
+        &hmm(r#", "init_metric": "scale""#),
+        &[r#"init_metric must be "raw" or "spread", but it is "scale""#],
+    );
     let rcov = |model: &str| {
         format!(
             r#"{{"name": "m", "model": {model}, "features": ["x0", "x1"], "group": "g",

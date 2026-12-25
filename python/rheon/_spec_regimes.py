@@ -44,6 +44,7 @@ def hmm(
     means_weight: float | None = None,
     covariance_prior: float | list[float] | None = None,
     covariance_weight: float | None = None,
+    init_metric: Literal["raw", "spread"] | None = None,
     target: str | None = None,
     order: int | None = None,
     switching_trend: bool | None = None,
@@ -78,9 +79,9 @@ def hmm(
         regression); the model takes no ``targets``. Its terms are an intercept
         (``fit_intercept``, default on), the ``features`` (may be empty), and
         ``order`` lags of the target. A ``covariance_type`` other than
-        ``"full"``, ``means``, ``covs``, ``init``, ``seed``, ``params``,
-        ``means_weight``, ``covariance_prior``, and ``covariance_weight`` are
-        refused beside it.
+        ``"full"``, ``means``, ``covs``, ``init``, ``init_metric``, ``seed``,
+        ``params``, ``means_weight``, ``covariance_prior``, and
+        ``covariance_weight`` are refused beside it.
     ``order``
         Lags of the target among the terms (default ``0``): the
         Markov-switching intercept autoregression ``y_t = nu_s + sum_i phi_i,s *
@@ -143,10 +144,7 @@ def hmm(
         runs :func:`kmeans` ``init`` (``"lloyd"`` default, or ``"first"``,
         ``"farthest"``, ``"k-means++"``) with non-negative ``seed`` (default
         ``0``; ``None`` equals ``0``), and replays held rows via hard
-        assignments. Distances read each feature in units of its weighted
-        spread over the held rows, so no feature's unit decides the regimes; a
-        feature that is constant there counts for nothing. Held rows must
-        contain every regime.
+        assignments. Held rows must contain every regime.
     ``exog_tvtp``, ``tvtp_coef``
         Optional exogenous transition driver supplied together. ``exog_tvtp``
         names a column (read by ``fit``, ``fit_predict``, and ``predict``) whose
@@ -256,8 +254,8 @@ def hmm(
       ``prior_rows``, or negative ``transition_prior``;
     - ``prior_rows`` under ``"tied"``, ``learn=False``, or beside conjugate
       covariance priors;
-    - unknown ``covariance_type`` or ``init``, or ``learn=False`` without
-      supplied states;
+    - unknown ``covariance_type``, ``init`` or ``init_metric``, or
+      ``learn=False`` without supplied states;
     - invalid ``params`` (including ``"s"``), conflicts between ``params`` and
       ``learn`` or ``tvtp_coef``, or ``means_weight <= 0`` / without supplied
       states;
@@ -476,6 +474,7 @@ def hmm(
         ("means_weight", means_weight),
         ("covariance_prior", covariance_prior),
         ("covariance_weight", covariance_weight),
+        ("init_metric", init_metric),
         ("order", order),
         ("switching_trend", switching_trend),
         ("switching_exog", switching_exog),
