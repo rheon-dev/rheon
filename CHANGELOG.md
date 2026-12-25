@@ -1811,8 +1811,8 @@ functions or window operators, outside the `Moves:` grammar.
     it as 2: its mean had no least value, and fell below 0 at a prediction
     above 0.62. The label is now scored as it is learned. A state already
     saved with a mean below 0 loads and goes on, the mean moving toward the
-    losses of the rows after it. `rp.eval.metrics` still reads the target
-    column as it is.
+    losses of the rows after it. `rp.eval.metrics(binary=True)` refuses such
+    a label, as before.
   - *`emit_calibration` under `embargo` or `horizon_span`.* Rows of one
     timestamp whose residuals cancel, such as 0.1, 0.1, 0.1 and -0.3, have a
     long-run variance of 0, which rounding left at -3e-17. Such a state loads,

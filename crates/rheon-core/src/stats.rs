@@ -1107,14 +1107,10 @@ impl SlotMetrics {
         // And the mean squared error is a sum over its weight: rows each held
         // can pass the largest double together, as the predictions of a stale
         // fit do while the labels wait. The row that would is not scored.
-        let denom = lam * self.joint.n_eff() + w;
         let e = y - pred;
-        let mse = ((denom - w) * self.mse + w * e * e) / denom;
-        if !pred.is_finite()
-            || !y.is_finite()
-            || w <= 0.0
-            || !(held(pred) && held(y))
-            || !mse.is_finite()
+        let mse_over = |denom: f64, mse: f64| ((denom - w) * mse + w * e * e) / denom;
+        let sum_held = mse_over(lam * self.joint.n_eff() + w, self.mse).is_finite();
+        if !pred.is_finite() || !y.is_finite() || w <= 0.0 || !(held(pred) && held(y)) || !sum_held
         {
             // Age the estimates but do not score: a row with no prediction is
             // not evidence of a bad one. The means themselves are unchanged;
@@ -1129,8 +1125,10 @@ impl SlotMetrics {
         // metric here is averaged identically. After the update above,
         // `n_eff = lam·W_old + w`, so `(n_eff − w)/n_eff` is exactly the weight
         // EwCov gave the history and `w/n_eff` the weight it gave this row.
-        debug_assert_eq!(denom, self.joint.n_eff());
-        self.mse = mse;
+        let denom = self.joint.n_eff();
+        if denom > 0.0 {
+            self.mse = mse_over(denom, self.mse);
+        }
         let scored = match hit {
             HitTest::Threshold => Some(f64::from((pred > 0.5) == (y > 0.5))),
             // A `y` or a `pred` of exactly zero says neither up nor down.
