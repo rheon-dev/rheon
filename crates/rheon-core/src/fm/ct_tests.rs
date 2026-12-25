@@ -4,7 +4,7 @@
 use super::tests::{cfg, planted};
 use super::*;
 
-/// A named change to a model or a config.
+/// A part's name, and a change to that part alone.
 type Edit<T> = (&'static str, fn(&mut T));
 
 fn fitted() -> Fm {
@@ -97,9 +97,14 @@ fn the_logistic_link_is_the_logistic_function_without_overflow() {
     }
     assert_eq!(sigmoid(800.0), 1.0);
     assert_eq!(sigmoid(-800.0), 0.0);
-    // e^-740 is a subnormal, and its own link there.
+    // e^-740 is a subnormal, and its own link there, to within one step of
+    // the subnormals: a platform's `exp` may round its last bit either way.
     let tiny = sigmoid(-740.0);
-    assert!(tiny > 0.0 && tiny == (-740.0f64).exp(), "{tiny:e}");
+    let want = (-740.0f64).exp();
+    assert!(
+        tiny > 0.0 && (tiny - want).abs() <= f64::from_bits(1),
+        "{tiny:e}"
+    );
 }
 
 /// `n_eff` is the decayed weight of every row, `Σ wᵢ·0.5^(age/h)`, and

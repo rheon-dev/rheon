@@ -260,6 +260,10 @@ mod bound_tests;
 #[cfg(test)]
 mod far_tests;
 mod kernels;
+#[cfg(test)]
+mod mutant_shift_tests;
+#[cfg(test)]
+mod mutant_state_tests;
 mod scaler;
 #[cfg(test)]
 mod tests;
@@ -982,7 +986,13 @@ impl Fm {
         );
         let lr = self.cfg.learning_rate;
         let rate = match self.cfg.schedule {
-            LearningRate::InvScaling { power: 1.0 } => lr / (1.0 + held / unit),
+            LearningRate::InvScaling { power: 1.0 } => {
+                #[cfg(test)]
+                {
+                    BY_ONE.with(|c| c.set(c.get() + 1));
+                }
+                lr / (1.0 + held / unit)
+            }
             LearningRate::InvScaling { power } => lr / (1.0 + held / unit).powf(power),
             _ => lr,
         };
@@ -1113,6 +1123,10 @@ impl Fm {
             let penalty = l2.max(rho * l2v);
             q = whole(steep(true, partners), penalty);
             if q > 1.0 || !q.is_finite() {
+                #[cfg(test)]
+                {
+                    EXACT.with(|c| c.set(c.get() + 1));
+                }
                 crate::shrink::dispatch_simd(kernels::Partners {
                     shape,
                     v: &self.latent[j],
@@ -1408,5 +1422,15 @@ impl OnlineModel for Fm {
         self.cfg.n_features
     }
 }
+
+// Under test, how many times this thread took `inv_scaling`'s rate at power 1
+// without `powf` (which gives the same bits), and ran the pass that reads each
+// `|C|²` (`fm/mutant_shift_tests.rs`).
+#[cfg(test)]
+thread_local! {
+    static BY_ONE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static EXACT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 #[cfg(test)]
 mod ct_tests;

@@ -14,10 +14,10 @@
 //!
 //! The row's log-density, which only the start reads, takes its logarithms
 //! from the pure-Rust `libm` crate: the start's EM stops where the
-//! log-likelihood moves by under a fraction of itself and accepts on a
-//! likelihood-ratio test, comparisons at the rounding that decide a discrete
+//! log-likelihood moves by under a fraction of itself and its test accepts at
+//! a level, comparisons at the rounding that decide a discrete
 //! outcome, so a last-bit difference between platforms' `ln` could stop EM
-//! an iteration apart or flip a test at its level. The online rows form no
+//! an iteration apart or start the model a row apart. The online rows form no
 //! density and call no logarithm.
 
 use super::lin;
@@ -331,14 +331,17 @@ pub fn stationary(s: &Shape, tr: &[f64]) -> Option<Vec<f64>> {
         lin::mul_t(&t1, &mm, rp, rp, rp, &mut t2);
         let scale = x.iter().fold(0.0f64, |a, v| a.max(v.abs()));
         let step = t2.iter().fold(0.0f64, |a, v| a.max(v.abs()));
+        // Each variance on its own scale. Both matrices are covariances, so
+        // what a doubling adds between two of the state is no more than the
+        // geometric mean of what it adds to each.
+        settled = (0..rp).all(|i| t2[i * rp + i] <= 1e-17 * x[i * rp + i]);
         for (xi, d) in x.iter_mut().zip(&t2) {
             *xi += d;
         }
         if !scale.is_finite() || !step.is_finite() || scale > 1e150 {
             return None;
         }
-        if step <= 1e-17 * scale {
-            settled = true;
+        if settled {
             break;
         }
         lin::mul(&mm, &mm, rp, rp, rp, &mut t1);

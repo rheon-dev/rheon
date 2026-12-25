@@ -948,7 +948,7 @@ fn objective(h: &[f64], c: &[f64], x: &[Exact]) -> (Exact, Exact) {
 
 /// Hold a converged answer to the enumerated optimum: the objective above
 /// the least by no more than `1e-10` of its terms.
-fn holds_to_the_optimum(
+pub(super) fn holds_to_the_optimum(
     h: &[f64],
     c: &[f64],
     lo: &[f64],

@@ -194,3 +194,33 @@ fn a_score_outside_the_unit_range_withholds_the_probability_measures() {
         (2, None, None, None)
     );
 }
+
+/// PLAN 1068: rows too light to move their class's weight, scored above the
+/// heavy ones, are no centroid each. 2.2.0 held several times the bytes the
+/// settings allow, and the scores are those of the heavy rows either way.
+#[test]
+fn light_rows_above_heavy_ones_stay_within_the_byte_cap() {
+    let mut m = ClassMetrics::new(4, 100.0, None).unwrap();
+    let mut heavy = ClassMetrics::new(4, 100.0, None).unwrap();
+    let mut fullest = 0;
+    for (p, w) in crate::tdigest::bound_tests::light_above(4_000) {
+        for y in [0.0, 1.0] {
+            // The positive class scored a little higher.
+            let score = (p + 0.05 * y).min(1.0);
+            m.update(score, y, w).unwrap();
+            if w > 1e-20 {
+                heavy.update(score, y, w).unwrap();
+            }
+        }
+        for d in [&m.pos, &m.neg] {
+            assert!(d.has_shape());
+            assert!(d.bytes() as u64 <= TDigest::max_bytes(100.0));
+            fullest = fullest.max(d.centroids().len());
+        }
+    }
+    assert_eq!(fullest, 101, "no pass came to the bound");
+    let (a, b) = (m.roc_auc().unwrap(), heavy.roc_auc().unwrap());
+    // `heavy` holds its rows exactly; the digest's rank error is at most
+    // 3.8e-3 at compression 100, in each class.
+    assert!((a - b).abs() <= 7.6e-3, "{a} {b}");
+}
