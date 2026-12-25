@@ -285,3 +285,17 @@ mutation = "replace && with ||"
 line_has = "if disc > 0.0 && qa > 0.0 {"
 kind = "below-error"
 why = "the same root over another bracket: nb identity, eta 3.726930637134948, c 7.853871842727685, y 0.1751552732305781, alpha 1.3756470685309123: 0.9999923089460755 as written, 1.0000087014285273 in the mutant (exact 0.99999344870); 2.0e-5 at most, a triple root's rounding, 1e-15 elsewhere"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "poisson_sqrt_root"
+mutation = "replace * with /"
+line_has = "if !(under.is_finite() && (4.0 * c * y).is_finite()) {"
+columns = [44]
+kind = "rounding"
+why = """the two part only where `4 c / y` is past the doubles and `8 (1 + 2c) c y` is not (a \
+target under `c` over 4e307), where the mutant takes the form divided by `1 + 2c`, of the same \
+quadratic: over 20000 drawn rows (`c` from 5e-324 to 1e308) the two differ by at most 3 ulps \
+where the plain form's products are normal doubles, and where `8 (1 + 2c) c y` or `4 c y` is \
+subnormal it is the plain form that loses bits (up to 12% of `u`, at `u` near 2e-162, whose \
+mean `u²` is the least subnormal) and the divided one that holds to 4e-16"""

@@ -841,3 +841,15 @@ function = "ig_identity_root"
 mutation = "replace < with <="
 line_has = "if lo2 < t_hi && f(lo2) <= 0.0 && f(t_hi) >= 0.0 {"
 why = """`r2 < 0.75 eh`, so `lo2 < t_hi` always"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "poisson_sqrt_root"
+mutation = "replace * with +"
+line_has = "if !(under.is_finite() && (4.0 * c * y).is_finite()) {"
+columns = [40, 44]
+why = """the second test adds nothing to the first: `under = 8 (1 + 2c) c y`, and \
+`8 (1 + 2c) c >= 8 c > 4 c`, so where `under` is finite `4 c y` is (rounding is monotone). \
+`4 + c y` and `4 c + y` are finite there too: `c y <= under / 8`; and `4 c + y` could \
+overflow only with `4 c` or `y` past half the largest double, where `4 c` past it makes \
+`under >= 16 c²` infinite, and `y` past it leaves `8 c <= 2`, so `y + 4 c` rounds to `y`"""
