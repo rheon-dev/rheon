@@ -1,0 +1,9 @@
+[[tolerated]]
+file = "crates/rheon-core/src/lasso/split.rs"
+function = "cd_sweep_split"
+mutation = "replace + with *"
+line_has = "let j1 = (j0 + 4).min(k);"
+kind = "loop"
+why = """the block cursor starts at 0, which a product leaves at 0: an empty \
+block, after which the cursor is where it was, so the sweep never ends and \
+nothing but the hang shows it"""

@@ -450,3 +450,11 @@ function = "SpdFactor::inverse_diagonal_columns"
 mutation = "replace * with /"
 line_has = "None => (j..n).map(|i| col[i] * col[i]).sum(),"
 why = """as `replace * with +` on this line: the branch is never reached"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/solve.rs"
+function = "factorize_as_given"
+mutation = "replace && with ||"
+line_has = "if l.nrows() == k && l.ncols() == k {"
+why = """the kept factor is always square, every writer making it `k` by `k`: one \
+side is `k` exactly where the other is"""

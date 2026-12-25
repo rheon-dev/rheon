@@ -25,21 +25,30 @@ file = "crates/rheon-core/src/ar.rs"
 function = "Ar::inflation"
 mutation = "replace match guard n > 0.0 && !self.chosen[j].is_empty() with true"
 line_has = "(Some(q), Some(n)) if n > 0.0 && !self.chosen[j].is_empty() => {"
-why = """`orders[j]` is `Some` only where `recheck` left `chosen[j]` filled, at a weight above 0, so both sides of the guard hold"""
+why = """`orders[j]` is `Some` only where `recheck` left `chosen[j]` filled. A decay after \
+that can take the weight below the normal doubles, and Kish's `n` to 0, with the \
+order still chosen; `ratio` gives none unless `n > 0`, so the mutant reads NaN too. `restore` does not \
+check that `orders` and `chosen` pair: this is over the states a model writes"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/ar.rs"
 function = "Ar::inflation"
 mutation = "replace && with ||"
 line_has = "(Some(q), Some(n)) if n > 0.0 && !self.chosen[j].is_empty() => {"
-why = """`orders[j]` is `Some` only where `recheck` left `chosen[j]` filled, at a weight above 0, so both sides of the guard hold"""
+why = """`orders[j]` is `Some` only where `recheck` left `chosen[j]` filled. A decay after \
+that can take the weight below the normal doubles, and Kish's `n` to 0, with the \
+order still chosen; `ratio` gives none unless `n > 0`, so the mutant reads NaN too. `restore` does not \
+check that `orders` and `chosen` pair: this is over the states a model writes"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/ar.rs"
 function = "Ar::inflation"
 mutation = "replace > with >="
 line_has = "(Some(q), Some(n)) if n > 0.0 && !self.chosen[j].is_empty() => {"
-why = """`orders[j]` is `Some` only where `recheck` left `chosen[j]` filled, at a weight above 0, so both sides of the guard hold"""
+why = """`orders[j]` is `Some` only where `recheck` left `chosen[j]` filled. A decay after \
+that can take the weight below the normal doubles, and Kish's `n` to 0, with the \
+order still chosen; `ratio` gives none unless `n > 0`, so the mutant reads NaN too. `restore` does not \
+check that `orders` and `chosen` pair: this is over the states a model writes"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/ar.rs"

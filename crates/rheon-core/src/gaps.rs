@@ -2393,6 +2393,9 @@ pub(crate) fn gram_parts(
 mod fold_tests;
 
 #[cfg(test)]
+mod absorb_tests;
+
+#[cfg(test)]
 mod held_tests;
 
 #[cfg(test)]

@@ -507,3 +507,13 @@ function = "fit"
 mutation = "replace && with ||"
 line_has = "let lr_scale = if dist == GarchDist::Normal && info.f.is_finite() {"
 why = "a t keeps no score outer product, so its scale is 1, and a normal's information that is not finite gives 1 too"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/guard.rs"
+function = "mean_log_mu"
+mutation = "replace > with >="
+line_has = "if c > 0.0 {"
+why = """a bin of count 0 adds `0 · ln |μ|` to the sum and 0 to the weight: \
+`ln |μ|` is finite for every finite θ (the floor keeps it from −∞, and the \
+box keeps θ finite), and the sum starts at +0.0, so the sum and the weight \
+are the same bits. Counts are sums of weights, never negative"""
