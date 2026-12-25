@@ -1,8 +1,0 @@
-crates/rheon-core/src/sgt.rs:1810:20: replace || with && in SgtTree::has_shape
-crates/rheon-core/src/sgt/classifier.rs:152:40: replace > with >= in SgtClassifierCfg::validate
-crates/rheon-core/src/sgt/classifier.rs:183:14: replace > with == in sigmoid
-crates/rheon-core/src/sgt/classifier.rs:183:14: replace > with >= in sigmoid
-crates/rheon-core/src/sgt/classifier.rs:200:14: replace > with >= in softmax_into
-crates/rheon-core/src/sgt/classifier.rs:211:18: replace && with || in softmax_into
-crates/rheon-core/src/sgt/classifier.rs:211:12: replace > with >= in softmax_into
-crates/rheon-core/src/sgt/classifier.rs:388:27: replace || with && in SgtClassifier::parse_label
