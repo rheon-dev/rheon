@@ -92,12 +92,13 @@ fn the_counts_take_the_rows_transitions_among_the_states_in_reach() {
 fn a_row_with_no_density_in_reach_teaches_nothing() {
     for covariance in COVARIANCES {
         for (third, var, params) in [(1e100, 1.0, "t"), (5.0, 1e-150, "t"), (5.0, 1e-150, "tmc")] {
+            // One covariance for all has no state that alone is wide.
+            if covariance == Covariance::Shared && var == 1.0 {
+                continue;
+            }
             let mut cfg = chain(covariance, [0.0, 1.0, third], [0.5, 0.5, 0.0]);
             cfg.precision_prior = 1e-150;
             cfg.covs = Some(vec![1e-150, 1e-150, var]);
-            if covariance == Covariance::Shared {
-                cfg.covs = Some(vec![1e-150; 3]);
-            }
             cfg.extras = Some(Box::new(HmmCfgExtras {
                 params: Some(params.to_string()),
                 ..Default::default()
