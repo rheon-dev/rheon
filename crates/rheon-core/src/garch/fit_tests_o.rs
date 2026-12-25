@@ -412,6 +412,10 @@ fn a_figarch_likelihoods_sums_are_their_definitions() {
         let (e, _, meat) = figarch_likelihood_eval(&rows, bc, m, &theta, grad, scale);
         assert!(meat.is_empty(), "{grad} {scale}");
         close(&[e.f], &[f], "likelihood");
+        if grad {
+            close(&e.g, &g, "gradient");
+            close(&e.h, &info, "information");
+        }
     }
 }
 
@@ -422,4 +426,67 @@ fn a_figarch_constant_of_zero_is_refused() {
     let rows: Vec<[f64; 2]> = (0..30).map(|i| [0.5 - f64::from(i % 2), 1.0]).collect();
     let (e, _, _) = figarch_likelihood_eval(&rows, 1.0, 10, &[0.0, 0.2, 0.4, 0.3], false, 0.0);
     assert!(!e.f.is_finite(), "{}", e.f);
+}
+
+/// Variance targeting's gradient, information and outer product are the free
+/// likelihood's through `∂θ/∂φ`: its first row `−v c`, then the identity.
+#[test]
+fn a_targeted_likelihood_takes_the_chain_rule_through_omega() {
+    let rows: Vec<[f64; 2]> = (0..60)
+        .map(|i| {
+            let y = if i % 11 == 3 {
+                3.0
+            } else {
+                0.3 * f64::from(i % 5) - 0.6
+            };
+            [y, 1.0 + f64::from(i % 3)]
+        })
+        .collect();
+    let (bc, v, scale) = (1.5, 2.0, 0.25);
+    let c = [1.0, 0.5, 1.0];
+    let phi = [0.05, 0.1, 0.7];
+    let (e, factor, meat) = targeted_eval(GarchVol::Gjr, &rows, bc, v, &c, &phi, true, scale);
+    let omega = v * (1.0 - 0.05 - 0.05 - 0.7);
+    let theta = [omega, 0.05, 0.1, 0.7];
+    let (full, full_factor, full_meat) = likelihood_eval(
+        GarchVol::Gjr,
+        GarchDist::Normal,
+        4,
+        0,
+        &rows,
+        &[],
+        bc,
+        &theta,
+        true,
+        scale,
+    );
+    let mut jac = [[0.0; 3]; 4];
+    for a in 0..3 {
+        jac[0][a] = -v * c[a];
+        jac[a + 1][a] = 1.0;
+    }
+    let close = |got: f64, want: f64, what: &str| {
+        assert!(
+            (got - want).abs() <= 1e-12 * want.abs().max(1.0),
+            "{what}: {got} {want}"
+        );
+    };
+    close(e.f, full.f, "likelihood");
+    close(factor, full_factor, "kurtosis factor");
+    for a in 0..3 {
+        close(
+            e.g[a],
+            (0..4).map(|i| jac[i][a] * full.g[i]).sum(),
+            "gradient",
+        );
+        for b in 0..3 {
+            let through =
+                |m: &[f64]| -> f64 { (0..16).map(|q| jac[q / 4][a] * m[q] * jac[q % 4][b]).sum() };
+            close(e.h[a * 3 + b], through(&full.h), "information");
+            close(meat[a * 3 + b], through(&full_meat), "outer product");
+        }
+    }
+    // no outer product unless it is asked
+    let (_, _, meat) = targeted_eval(GarchVol::Gjr, &rows, bc, v, &c, &phi, true, 0.0);
+    assert!(meat.is_empty());
 }
