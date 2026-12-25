@@ -490,3 +490,47 @@ fn a_targeted_likelihood_takes_the_chain_rule_through_omega() {
     let (_, _, meat) = targeted_eval(GarchVol::Gjr, &rows, bc, v, &c, &phi, true, 0.0);
     assert!(meat.is_empty());
 }
+
+/// A linear combination's standard error is `√(cᵀ (scale·H)⁻¹ c)`, and `∞`
+/// where `c` has not one entry a coordinate.
+#[test]
+fn a_standard_error_is_the_quadratic_form_of_the_inverse() {
+    let h = [4.0, 1.0, 0.5, 1.0, 3.0, 0.25, 0.5, 0.25, 2.0];
+    let c = [1.0, -2.0, 0.5];
+    let scaled: Vec<f64> = h.iter().map(|v| v * 0.25).collect();
+    let want = crate::oracle::quad_form(&scaled, &c).sqrt();
+    let got = fisher_lin_se(&h, 3, 0.25, &c);
+    assert!((got - want).abs() < 1e-12 * want, "{got} {want}");
+    assert_eq!(
+        fisher_lin_se(&h, 3, 0.25, &[1.0, 1.0, 1.0, 1.0]),
+        f64::INFINITY
+    );
+}
+
+/// The adaptive start's cuts are those of their confidence levels: half the
+/// dynamics' and the rates' errors, a third of it for a shape.
+#[test]
+fn the_adaptive_cuts_are_those_of_their_levels() {
+    // Φ⁻¹(0.9), Φ⁻¹(0.975), Φ⁻¹(0.99) and χ²₁(0.999)
+    let (z90, z975, z99) = (
+        1.281_551_565_544_600_4,
+        1.959_963_984_540_054,
+        2.326_347_874_040_840_8,
+    );
+    let chi999: f64 = 10.827_566_170_662_733;
+    let close = |got: f64, want: f64| assert!((got - want).abs() < 1e-12, "{got} {want}");
+    close(ADAPTIVE_PARAM_SE_CUT, 1.0 / (4.0 * chi999.sqrt()));
+    close(ADAPTIVE_SHAPE_SE_CUT, 1.0 / (6.0 * chi999.sqrt()));
+    close(ADAPTIVE_OMEGA_REL_SE_CUT, 1.0 / (2.0 * z90));
+    close(ADAPTIVE_FEEDBACK_REL_SE_CUT, 1.0 / (2.0 * z99));
+    close(ADAPTIVE_MEAN_REV_REL_SE_CUT, 1.0 / z975);
+}
+
+/// FIGARCH's `d` is identified at an error no larger than its cut.
+#[test]
+fn figarchs_d_is_identified_up_to_its_cut() {
+    assert!(figarch_d_identified(FIGARCH_D_SE_CUT));
+    assert!(figarch_d_identified(0.0));
+    assert!(!figarch_d_identified(FIGARCH_D_SE_CUT * (1.0 + 1e-9)));
+    assert!(!figarch_d_identified(f64::INFINITY));
+}
