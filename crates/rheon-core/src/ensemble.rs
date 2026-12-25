@@ -1439,6 +1439,9 @@ pub(crate) mod mutant_q_tests;
 mod mutant_tests;
 
 #[cfg(test)]
+mod kish_floor_tests;
+
+#[cfg(test)]
 mod late_tests;
 
 #[cfg(test)]

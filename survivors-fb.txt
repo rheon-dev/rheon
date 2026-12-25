@@ -1,25 +1,3 @@
-crates/rheon-core/src/glm.rs:1898:26: replace / with % in log_link_unit_deviance
-crates/rheon-core/src/glm.rs:1898:26: replace / with * in log_link_unit_deviance
-crates/rheon-core/src/glm.rs:1899:25: replace * with + in log_link_unit_deviance
-crates/rheon-core/src/glm.rs:1899:25: replace * with / in log_link_unit_deviance
-crates/rheon-core/src/glm.rs:1899:53: replace + with - in log_link_unit_deviance
-crates/rheon-core/src/glm.rs:1899:53: replace + with * in log_link_unit_deviance
-crates/rheon-core/src/glm.rs:1899:30: replace - with + in log_link_unit_deviance
-crates/rheon-core/src/glm.rs:1899:30: replace - with / in log_link_unit_deviance
-crates/rheon-core/src/glm.rs:1899:41: replace / with % in log_link_unit_deviance
-crates/rheon-core/src/glm.rs:1899:41: replace / with * in log_link_unit_deviance
-crates/rheon-core/src/glm.rs:1899:34: replace * with + in log_link_unit_deviance
-crates/rheon-core/src/glm.rs:1899:34: replace * with / in log_link_unit_deviance
-crates/rheon-core/src/glm.rs:1899:48: replace - with + in log_link_unit_deviance
-crates/rheon-core/src/glm.rs:1899:48: replace - with / in log_link_unit_deviance
-crates/rheon-core/src/glm.rs:1899:57: replace / with % in log_link_unit_deviance
-crates/rheon-core/src/glm.rs:1899:57: replace / with * in log_link_unit_deviance
-crates/rheon-core/src/glm.rs:1899:64: replace - with + in log_link_unit_deviance
-crates/rheon-core/src/glm.rs:1899:64: replace - with / in log_link_unit_deviance
-crates/rheon-core/src/glm.rs:1901:30: replace && with || in log_link_unit_deviance
-crates/rheon-core/src/glm.rs:1901:45: replace >= with < in log_link_unit_deviance
-crates/rheon-core/src/marglag.rs:598:5: replace marginal_origin_bytes -> u64 with 0
-crates/rheon-core/src/marglag.rs:598:5: replace marginal_origin_bytes -> u64 with 1
 crates/rheon-core/src/ordinal.rs:1479:19: replace || with && in Ordinal::step_fit
 crates/rheon-core/src/ordinal.rs:1479:22: delete ! in Ordinal::step_fit
 crates/rheon-core/src/ensemble/bagging.rs:387:9: replace OnlineBaggingClassifier<M>::min_weight_kish -> bool with true
@@ -27,45 +5,16 @@ crates/rheon-core/src/ensemble/bagging.rs:387:9: replace OnlineBaggingClassifier
 crates/rheon-core/src/ensemble/bagging.rs:396:9: replace OnlineBaggingClassifier<M>::set_min_weight_kish with ()
 crates/rheon-core/src/ensemble/bagging.rs:401:9: replace OnlineBaggingClassifier<M>::target_kish_into -> bool with true
 crates/rheon-core/src/ensemble/bagging.rs:401:9: replace OnlineBaggingClassifier<M>::target_kish_into -> bool with false
-crates/rheon-core/src/ensemble/bagging.rs:533:13: replace && with || in OnlineBaggingClassifier<M>::sound
-crates/rheon-core/src/ensemble/bagging.rs:532:13: replace && with || in OnlineBaggingClassifier<M>::sound
-crates/rheon-core/src/ensemble/bagging.rs:532:36: replace >= with < in OnlineBaggingClassifier<M>::sound
-crates/rheon-core/src/ensemble/bagging.rs:682:13: delete ! in OnlineBaggingClassifier<M>::score_into
 crates/rheon-core/src/ensemble/bagging.rs:1235:9: replace OnlineBaggingRegressor<M>::min_weight_kish -> bool with true
 crates/rheon-core/src/ensemble/bagging.rs:1235:9: replace OnlineBaggingRegressor<M>::min_weight_kish -> bool with false
 crates/rheon-core/src/ensemble/bagging.rs:1244:9: replace OnlineBaggingRegressor<M>::set_min_weight_kish with ()
 crates/rheon-core/src/ensemble/bagging.rs:1249:9: replace OnlineBaggingRegressor<M>::target_kish_into -> bool with true
 crates/rheon-core/src/ensemble/bagging.rs:1249:9: replace OnlineBaggingRegressor<M>::target_kish_into -> bool with false
-crates/rheon-core/src/ensemble/bagging.rs:1371:13: replace || with && in OnlineBaggingRegressor<M>::sound
-crates/rheon-core/src/ensemble/bagging.rs:1371:16: delete ! in OnlineBaggingRegressor<M>::sound
-crates/rheon-core/src/ensemble/bagging.rs:1480:16: delete ! in OnlineBaggingRegressor<M>::score_into
 crates/rheon-core/src/ensemble/boosting.rs:429:9: replace OnlineBoostingClassifier<M>::min_weight_kish -> bool with true
 crates/rheon-core/src/ensemble/boosting.rs:429:9: replace OnlineBoostingClassifier<M>::min_weight_kish -> bool with false
 crates/rheon-core/src/ensemble/boosting.rs:438:9: replace OnlineBoostingClassifier<M>::set_min_weight_kish with ()
 crates/rheon-core/src/ensemble/boosting.rs:443:9: replace OnlineBoostingClassifier<M>::target_kish_into -> bool with true
 crates/rheon-core/src/ensemble/boosting.rs:443:9: replace OnlineBoostingClassifier<M>::target_kish_into -> bool with false
-crates/rheon-core/src/ensemble/boosting.rs:610:13: replace && with || in OnlineBoostingClassifier<M>::sound
-crates/rheon-core/src/ensemble/boosting.rs:609:13: replace && with || in OnlineBoostingClassifier<M>::sound
-crates/rheon-core/src/ensemble/boosting.rs:609:36: replace >= with < in OnlineBoostingClassifier<M>::sound
-crates/rheon-core/src/ensemble/boosting.rs:797:13: delete ! in OnlineBoostingClassifier<M>::score_into
-crates/rheon-core/src/realized/series.rs:225:20: delete - in lm_jump
-crates/rheon-core/src/realized/series.rs:225:31: delete - in lm_jump
-crates/rheon-core/src/realized/series.rs:225:44: delete - in lm_jump
-crates/rheon-core/src/realized/series.rs:232:21: replace * with + in lm_jump
-crates/rheon-core/src/realized/series.rs:232:21: replace * with / in lm_jump
-crates/rheon-core/src/realized/series.rs:232:34: replace * with + in lm_jump
-crates/rheon-core/src/realized/series.rs:232:34: replace * with / in lm_jump
-crates/rheon-core/src/realized/series.rs:234:30: replace * with + in lm_jump
-crates/rheon-core/src/realized/series.rs:234:30: replace * with / in lm_jump
-crates/rheon-core/src/realized/series.rs:236:14: replace * with + in lm_jump
-crates/rheon-core/src/realized/series.rs:236:14: replace * with / in lm_jump
-crates/rheon-core/src/realized/series.rs:240:36: replace + with - in lm_jump
-crates/rheon-core/src/realized/series.rs:240:36: replace + with * in lm_jump
-crates/rheon-core/src/realized/series.rs:241:53: replace * with + in lm_jump
-crates/rheon-core/src/realized/series.rs:241:53: replace * with / in lm_jump
-crates/rheon-core/src/realized/series.rs:241:49: replace * with + in lm_jump
-crates/rheon-core/src/realized/series.rs:241:49: replace * with / in lm_jump
-crates/rheon-core/src/realized/series.rs:247:13: replace <= with > in lm_jump
 crates/rheon-polars/src/spec/count_caps.rs:230:30: replace == with != in Spec::count_cap_notices
 crates/rheon-polars/src/spec/count_caps.rs:256:9: replace Spec::window_origin_bytes -> u64 with 0
 crates/rheon-polars/src/spec/count_caps.rs:256:9: replace Spec::window_origin_bytes -> u64 with 1
