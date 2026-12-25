@@ -18,7 +18,7 @@ Pick between the two streaming sketches based on error guarantee and whether old
 | sketch | error guarantee | forgetting support | best suited for |
 |---|---|---|---|
 | `tdigest` | uniform in rank (within roughly `0.002` of rows at default `compression`) | `half_life`, or none | signed values or values near `0`: returns, residuals, spreads |
-| `ddsketch` | relative to magnitude (within `0.78%` at default `relative_accuracy`) | `window_rows`, `window_size`, `half_life`, or none | positive values spanning scales: latencies, order sizes, prices, losses |
+| `ddsketch` | relative to magnitude (within `0.78%` at default `relative_accuracy`) | `window_rows`, `window_size`, `half_life`, or none | positive values spanning scales: latencies, order sizes, losses |
 
 To track exponentially weighted skewness and kurtosis rather than quantiles, see `ewm_moments` in [Measure heavy tails](measure-heavy-tails.md#track-a-columns-skew-and-kurtosis). To estimate parametric tail quantiles, PIT scores, and expected shortfalls under decay, see [Fit a distribution to a target](fit-a-distribution-to-a-target.md).
 

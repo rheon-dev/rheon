@@ -280,7 +280,7 @@ Without an intercept, moments are uncentered, features scale by root mean square
 
 #### Example
 
-**Track an entire penalty path and read the online winner on every row.** Here 3 of 20 features drive the target, and the selected penalty recovers exactly those three nonzero slopes:
+**Track an entire penalty path and read the online winner on every row.** Here 3 of 20 features drive the target, and the selected penalty recovers exactly those three nonzero slopes. A penalty is a threshold in the target's units, so the grid is written as multiples of the target's standard deviation:
 
 ```python
 import numpy as np
@@ -295,11 +295,14 @@ y = 2.0 * x[:, 0] - 1.5 * x[:, 1] + 1.0 * x[:, 2] + rng.standard_normal(n)
 names = [f"x{i}" for i in range(k)]
 pl.DataFrame(x, schema=names).with_columns(y=y).write_parquet("wide.parquet")
 
+# The target's standard deviation, the unit the penalties are stated in.
+sd = pl.scan_parquet("wide.parquet").select(pl.col("y").std()).collect().item()
+
 # Fit four decreasing penalties together and select the lowest-error penalty online.
 las = rp.spec.lasso(
     "las", targets=["y"], features=names,
     half_life=float("inf"),                  # equal weight on every row
-    penalties=[0.3, 0.1, 0.03, 0.01],        # warm-started path from strongest to weakest penalty
+    penalties=[m * sd for m in (0.1, 0.03, 0.01, 0.003)],   # strongest to weakest
 )
 bank = rp.ModelBank([las])
 out = pl.concat(bank.fit_predict_batches(pl.scan_parquet("wide.parquet")))   # stream output chunks
@@ -307,16 +310,16 @@ out = pl.concat(bank.fit_predict_batches(pl.scan_parquet("wide.parquet")))   # s
 chosen = out["las"].struct.field("penalty_selected_y")[-1]
 slopes = bank.coef().filter(pl.col("penalty") == chosen, pl.col("term") != "intercept")
 kept = slopes.filter(pl.col("coef") != 0.0)
-print(f"penalty in force at the last row: {chosen}")
+print(f"penalty in force at the last row: {chosen / sd:.2f} times the sd of y")
 print("planted: x0 2.00, x1 -1.50, x2 1.00, the other 17 0")
 print(f"coefficients left nonzero: {kept.height} of {slopes.height}:",
       {r["term"]: round(r["coef"], 2) for r in kept.iter_rows(named=True)})
 ```
 
 ```text
-penalty in force at the last row: 0.03
+penalty in force at the last row: 0.01 times the sd of y
 planted: x0 2.00, x1 -1.50, x2 1.00, the other 17 0
-coefficients left nonzero: 3 of 20: {'x0': 1.97, 'x1': -1.44, 'x2': 0.99}
+coefficients left nonzero: 3 of 20: {'x0': 1.97, 'x1': -1.45, 'x2': 0.99}
 ```
 
 #### See also
@@ -894,7 +897,7 @@ g_0 &= \mathop{\mathrm{clamp}}\nolimits(d,\, \pm \text{clip}) \cdot \frac{w}{\ba
 
 With `l1 > 0`, `sgd` applies Tsuruoka et al.'s cumulative L1 penalty alongside `l2` (matching scikit-learn's `SGDRegressor(penalty="l1"/"elasticnet")`). With `invariant=True` (squared loss on non-AdaGrad schedules), each row takes Karampatziakis and Langford's importance-weight-invariant step `−expm1(−lr·(w/w̄)·‖z‖²) / ‖z‖²`. With `average=True`, predictions use a decay-weighted Polyak-Ruppert running average of the live iterates.
 
-Because `λ·W` is the pre-row weight decayed to the current clock and `Gᵢ` decays by `λ` identically, an intervening zero-weight row leaves subsequent learning rates unchanged. Under a finite `half_life` (or `lam < 1`), omitting both `schedule` and `learning_rate` selects `schedule="inv_scaling"`, `power=1.0`, `learning_rate=1.0`. Its step gain `(w/w̄) / (1 + λW/w̄) = w / (w̄ + λW)` is the running mean's `1 / t` at weights all equal, whatever their size, and approaches `1 − λ`, matching the stream's half-life.
+Because `λ·W` is the pre-row weight decayed to the current clock and `Gᵢ` decays by `λ` identically, an intervening zero-weight row leaves subsequent learning rates unchanged. Under a finite `half_life` (or `lam < 1`), omitting both `schedule` and `learning_rate` selects `schedule="inv_scaling"`, `power=1.0`, `learning_rate=1.0`. Its step gain `(w/w̄) / (1 + λW/w̄) = w / (w̄ + λW)` is the running mean's `1 / t` at weights all equal, whatever their size, and approaches `1 − λ`, matching the stream's half-life under `loss="squared"`. The step is not divided by the loss's curvature (`p(1 − p)` under `logistic`, the rate under `poisson`), so under those two losses the fit's memory is not the half-life. Use [`glm`](#glm--generalized-linear-models-poisson-gamma-binomial-tweedie) for them under a half-life.
 
 `w̄` is the weights' own size: the rows' mean weight, each row counted by its decay since (`λ^a`). A row's weight is read over it wherever the step reads the weight: the gradient, the inverse-scaling rate, the step cap and the intercept's running-mean comparison below. So `learning_rate`, `l1` and `l2` mean the same, and the fit is the same, at weights times any constant: weights in grams or in kilograms fit alike. `w̄` is `c` at weights all `c` and exactly 1 at weights of 0 and 1. The first row is the stream's own size whatever its weight, and a row far heavier than the rest makes the rest light beside it until it fades. Without decay (`half_life=inf`), omitting them keeps `schedule="constant"` with `learning_rate=0.01`. Setting `learning_rate` explicitly without `schedule` keeps `schedule="constant"`, and setting `schedule="inv_scaling"` explicitly keeps `learning_rate=0.01` and `power=0.5`. On strongly correlated features under a long half-life, first-order convergence along weak eigenvectors scales as `1 / ((1 − λ)·λ_min)`. Prefer [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) when features are strongly correlated.
 
@@ -1000,6 +1003,8 @@ Passive-aggressive regression taking the smallest coefficient step needed to pul
 | **Warm-up & gates** | Default `min_weight` equals unknowns (`k + fit_intercept`); `mode` (`"pa"`, `"pa1"`, `"pa2"`) bounds noise steps. |
 
 Use `pa` for `O(k)` per-row updates without tuning a learning rate. Use [`sgd`](#sgd--stochastic-gradient-descent) when you need other losses or an explicit learning-rate schedule, and [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) for exact moment-based ridge regression.
+
+**On a noisy target, set `average=True`.** The plain iterate steps toward each row outside the margin, noise included, while the average smooths those steps and follows a change more slowly. `half_life` does not fade the coefficients: it ages `weight_sum`, the feature scaler, `s_y` and that average. Under `"pa1"`, `c` is in the target's units, so rescale it with the target.
 
 Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.pa), and output fields in [OUTPUTS.md](../OUTPUTS.md#pa). Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes).
 
