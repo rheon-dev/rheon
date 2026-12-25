@@ -1060,3 +1060,45 @@ fn a_grid_away_from_zero_keeps_two_buckets_at_the_freeze() {
     assert_eq!(o.slots.len(), 2, "{:?}", slots(&o));
     assert_eq!(first >> 1, last >> 1);
 }
+
+/// Whether the guard armed from these sums passes a unit row (grace 1000).
+fn arms(w: f64, w2: f64, at: f64, at2: f64, k: usize) -> bool {
+    let mut g = ObsKishGuard::default();
+    g.arm(w, w2, at, at2, 1000.0, k);
+    passes(g, 1.0) > 0
+}
+
+/// Each sum's increment since the mark is held to its own rounding, about
+/// `9.1e-4` at 100: either one below it alone disarms the guard, however
+/// few rows the increments count.
+#[test]
+fn each_increment_is_held_to_its_rounding_alone() {
+    assert!(arms(100.0, 100.0, 99.5, 50.0, 4));
+    assert!(!arms(100.0, 100.0, 100.0 - 8e-4, 50.0, 4), "the weight's");
+    assert!(!arms(100.0, 100.0, 99.5, 100.0 - 8e-4, 4), "the squares'");
+    // A mark with either sum at 0 is a mark: light rows are not passed.
+    for (at, at2) in [(0.0, 50.0), (50.0, 0.0)] {
+        let mut g = ObsKishGuard::default();
+        g.arm(100.0, 100.0, at, at2, 1000.0, 4);
+        assert_eq!(passes(g, 1e-100), 0, "{at} {at2}");
+    }
+}
+
+/// An increment of exactly its rounding bound is held to: with no slots the
+/// bound at 1 is `1e7 4096 eps = 78125 2^-33`, exact beside 1.
+#[test]
+fn an_increment_at_its_rounding_bound_arms_the_guard() {
+    let bound = 1.0e7 * 4096.0 * f64::EPSILON;
+    assert_eq!(1.0 - (1.0 - bound), bound);
+    assert!(arms(1.0, 1.0, 1.0 - bound, 0.5, 0), "the weight's");
+    assert!(arms(1.0, 1.0, 0.99, 1.0 - bound, 0), "the squares'");
+}
+
+/// A midpoint of two buckets past half the doubles is halved before adding.
+#[test]
+fn a_threshold_between_huge_means_does_not_overflow() {
+    let m = f64::MAX;
+    let o = fed_fixed(&[0.5 * m, m], 1e300, 8);
+    let got = o.best_split(0.0, false).unwrap();
+    assert_eq!(got.threshold, 0.75 * m);
+}

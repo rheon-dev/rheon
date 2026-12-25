@@ -5652,3 +5652,44 @@ function = "QoObserver::child_radius_from_slice"
 mutation = "replace < with <="
 line_has = "            let half = r * 0.5;\n            if !(half >= r_floor && half < r) {"
 why = """`half` is `r / 2` with `r > 0`, so it is below `r` and never equal to it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "ObsKishGuard::arm"
+mutation = "replace || with &&"
+line_has = "        if !safe_limit.is_finite() || safe_limit < 1.0 {"
+why = """`safe_limit` is finite (the grace period and the increments are), and one below 1 gives 0 steps if it goes on: disarmed either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "ObsKishGuard::arm"
+mutation = "replace || with &&"
+line_has = "            if !lo.is_finite() || lo > Self::MAX_SAFE_W {"
+columns = [32]
+why = """`lo` is finite and at most `1e7 (65536 + 4096) eps` times a sum of at most \
+`1e140`, or its square root: below `1e139`, so this never returns"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "ObsKishGuard::arm"
+mutation = "replace > with =="
+line_has = "            if !lo.is_finite() || lo > Self::MAX_SAFE_W {"
+columns = [38]
+why = """`lo` is finite and at most `1e7 (65536 + 4096) eps` times a sum of at most \
+`1e140`, or its square root: below `1e139`, so this never returns"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "ObsKishGuard::arm"
+mutation = "replace > with >="
+line_has = "            if !lo.is_finite() || lo > Self::MAX_SAFE_W {"
+columns = [38]
+why = """`lo` is finite and at most `1e7 (65536 + 4096) eps` times a sum of at most \
+`1e140`, or its square root: below `1e139`, so this never returns"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "QoObserver::best_split"
+mutation = "replace > with >="
+line_has = "        let pre_pos = pre_obs.n > 0.0;"
+why = """the two part only for buckets of no weight at all, where every merit is 0 either way: a share `0 / 0` is not finite and reads as 0"""
