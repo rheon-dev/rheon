@@ -230,8 +230,6 @@ kind = "loop"
 why = """`mid` is `0.5 · 0 · hi = 0` from the first step, the admitted `from`, so \
 `lo` stays 0 and `hi` 1 for ever"""
 
-# Batch EO: the refinement of the LU solve.
-
 [[tolerated]]
 file = "crates/rheon-core/src/garch/linalg.rs"
 function = "lu_solve_refined"

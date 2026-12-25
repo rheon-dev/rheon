@@ -160,13 +160,6 @@ why = """`w` is above 0 and `w_sum` at least 0, so `w_new` is above 0"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/krls/scale.rs"
-function = "MiniDigest::compress"
-mutation = "replace || with &&"
-line_has = "if self.centroids.len() <= 1 || self.w_sum <= 0.0 {"
-why = """an early exit: past it, at most one centroid sorts as it stands and is within the most held"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/krls/scale.rs"
 function = "MiniDigest::quantile_of_sorted"
 mutation = "replace > with >="
 line_has = "return if first_mid > 0.0 {"

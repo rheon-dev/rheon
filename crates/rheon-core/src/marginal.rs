@@ -3934,3 +3934,7 @@ mod bb_window_tests;
 
 #[cfg(test)]
 mod bb_merge_tests;
+
+#[cfg(test)]
+#[path = "marginal/bytes_tests.rs"]
+mod bytes_tests;

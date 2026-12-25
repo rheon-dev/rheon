@@ -195,3 +195,11 @@ function = "centre_scale"
 mutation = "replace > with >="
 line_has = "let rises = step > 0.0;"
 why = """at a step of 0 the mutant adds `v * 0`, then `left` is 0 and the loop ends with the same `v`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass/predictive.rs"
+function = "share_unseen"
+mutation = "replace > with >="
+line_has = "l if l > t || l.is_nan() => l,"
+why = """the two differ only where `l` equals `t`, and then either writes the same \
+number: equal log scores are one value, and -0 and 0 give the same exponentials"""

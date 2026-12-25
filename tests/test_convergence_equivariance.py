@@ -25,8 +25,8 @@ scale by ``2^±10``, ``2^±20`` and ``2^±30`` (about ``1e±3``, ``1e±6`` and
 deviation from the bits is therefore a constant reached by the target, the
 defect this class exists for, and the tests hold the bits, not a tolerance.
 
-**A parameter in the target's units is scaled with it.** Theory maps such a
-parameter, and the builder documents its units: ``lasso``'s penalties (its
+**A parameter given in the target's units is scaled with it.** Theory maps such
+a parameter, and the builder documents its units: ``lasso``'s penalties (its
 ``tol`` is relative to the target's spread, so it is not mapped),
 ``pa1``'s ``c``, ``kalman``'s ``obs_var`` (squared), ``ftrl``'s ``alpha``
 and ``beta``, and ``sgd``'s learning rate under the sign-valued losses (a
@@ -37,7 +37,12 @@ the target's own spread under the squared and Huber losses, so they are not
 mapped (task 278, D1 and D2: they were constants in the target's units).
 ``Y_SCALE`` builds every spec at a scale
 ``c`` with those parameters mapped, so the test checks the map as well as
-the arithmetic.
+the arithmetic. The map is for a value the caller chose. A default is
+mapped only where there is none (``penalties``; ``obs_var``, whose default is
+an estimate): a constant default in the target's units would move along with
+the map and pass, so ``sgd``'s ``learning_rate`` and ``pa1``'s ``c`` have a
+row here at an explicit value and one at the default, unmapped, in
+``DEFAULTS``, and ``tests/test_unit_sweep.py`` holds every kind's defaults.
 
 **Decimal scales and shifts are rounding.** ``fl(10^k y) = 10^k y (1 +
 delta)`` with ``|delta| <= u``, and a shift ``y + L`` is carried by the
@@ -78,6 +83,7 @@ from scipy import stats
 
 from reference import NORMAL_Q3, level_of_state, quantile_band
 from rheon import polars as rp
+from test_unit_sweep import UNIT_EXCEPTIONS
 
 TIER = "mixed"
 
@@ -322,6 +328,40 @@ class TestPowerOfTwoTargetScale:
             for k in POWERS:
                 c = 2.0**k
                 assert_scaled(base, fit(Y_SCALE[model](c), x, y * c), c, f"{model} {seed} 2^{k}")
+
+
+#: The rows of ``Y_SCALE`` whose map moves a parameter that has a default, at
+#: that default instead, and the case of the unit sweep each is.
+DEFAULTS: dict[str, tuple[str, Builder]] = {
+    "sgd_adagrad": (
+        "sgd_adagrad",
+        lambda c, **kw: rp.spec.sgd("m", loss="squared", schedule="adagrad", **_COMMON, **kw),
+    ),
+    "sgd_quantile": (
+        "sgd_quantile",
+        lambda c, **kw: rp.spec.sgd("m", loss="quantile", quantile=0.7, **_COMMON, **kw),
+    ),
+    "sgd_epsilon_insensitive": (
+        "sgd_epsilon_insensitive",
+        lambda c, **kw: rp.spec.sgd("m", loss="epsilon_insensitive", **_COMMON, **kw),
+    ),
+    "pa1": ("pa", lambda c, **kw: rp.spec.pa("m", mode="pa1", **_COMMON, **kw)),
+}
+
+
+class TestADefaultIsNotMapped:
+    """At the default the same rows are off by more than rounding or not at
+    all, as the unit sweep's ledger says: the map above hides nothing."""
+
+    @pytest.mark.parametrize("model", sorted(DEFAULTS))
+    def test_the_default_moves_exactly_where_the_ledger_says(self, model):
+        case, build = DEFAULTS[model]
+        x, y = stream(0, N_ESSENTIAL)
+        base = fit(build(1.0), x, y)["pred_y"].to_numpy()
+        for name, c in {"target_up": 2.0**10, "target_down": 2.0**-10}.items():
+            got = fit(build(c), x, y * c)["pred_y"].to_numpy() / c
+            same = np.array_equal(base, got, equal_nan=True)
+            assert same == ((case, name) not in UNIT_EXCEPTIONS), (model, name)
 
 
 class TestEveryFieldKeepsItsUnits:

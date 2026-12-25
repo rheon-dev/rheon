@@ -1,15 +1,5 @@
 [[equivalent]]
 file = "crates/rheon-core/src/ewcov.rs"
-function = "EwCov::flush"
-mutation = "replace > with >="
-line_has = "if ui > 0.0 {"
-why = """both lines (the block mean and the residue): a held row of weight 0 then \
-adds `0 · (x − s)` or `0 · (x − m_B)`, a zero, since inputs within \
-`INPUT_BOUND` keep the difference finite, and a zero added to a sum that \
-starts at +0 leaves it as it was"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/ewcov.rs"
 function = "Pca::of"
 mutation = "replace < with <="
 line_has = "if d < 0.0 {"
@@ -22,25 +12,6 @@ function = "Pca::of"
 mutation = "replace < with <="
 line_has = "if v[lead] < 0.0 { -1.0 } else { 1.0 }"
 why = """`v` is a unit eigenvector, so its largest-magnitude entry is never 0"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/ewcov.rs"
-function = "EwCovModel::read_into"
-mutation = "replace > with >="
-line_has = "if self.cfg.pca > 0 {"
-why = """with `pca = 0` there are no components: `refresh_pca` runs only when \
-`pca > 0` and `restore` refuses a component the cfg does not ask for, so the \
-arm writes `0 · (k + 3)` NaNs or the components of an empty set"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/ewcov.rs"
-function = "EwCovModel::read_into"
-mutation = "replace > with >="
-line_has = "head[1] = if p.trace > 0.0 {"
-why = """a co-moment matrix with trace 0 has no variance, which leaves it all \
-zeros (each co-moment's product underflows with the two squares, and the \
-window zeroes an unresolved row); faer's eigenvalues of the zero matrix are \
-0, and `0/0` is the NaN the other branch gives"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/ewcov.rs"

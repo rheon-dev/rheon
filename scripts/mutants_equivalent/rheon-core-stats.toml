@@ -122,3 +122,123 @@ line_has = "if !pred.is_finite()\n            || !y.is_finite()"
 columns = [13]
 why = """a `pred` or `y` that is not finite fails `held` too, `w (2v)²` being \
 infinite or no number at any weight above 0, so the row is left out either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/stats/signed/level.rs"
+function = "Side32::reach"
+mutation = "replace < with <="
+line_has = "if first < self.lo {"
+why = """at `first == lo` the branch prepends `lo − first = 0` buckets, which \
+allocates and moves nothing, and sets `lo` to the `lo` it was"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/stats/signed/level.rs"
+function = "Side32::reach"
+mutation = "replace > with >="
+line_has = "if len > self.buckets.len() {"
+why = """at `len == buckets.len()` the branch resizes the buckets to the length \
+they have, which changes neither them nor their room"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/stats/signed/level.rs"
+function = "LevelSketch::put"
+mutation = "replace < with <="
+line_has = "let side = if v < 0.0 {"
+why = """only 0 and -0 are added to the branches by it, and either half's \
+`in_anchor_units` hands a 0 back as it is, under the least a half buckets, \
+so both go to `zero` from either half"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/stats/signed/level.rs"
+function = "LevelSketch::spread"
+mutation = "replace < with <="
+line_has = "if a < 0.0 && b > 0.0 {"
+why = """it adds only `a == 0` with `b > 0`, where the lengths are `b − a = b` \
+and `−a = ∓0`: the negative half is handed `w · (∓0)` over an interval of \
+no length at 0, which it gives back to `zero` as `∓0` (no change to it), \
+and the positive half gets `w · (b/b) = w` over `[0, b]`, as the last arm \
+does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/stats/signed/level.rs"
+function = "LevelSketch::spread"
+mutation = "replace > with >="
+line_has = "if a < 0.0 && b > 0.0 {"
+why = """it adds only `b == 0` with `a < 0` (`a` finite, as `b == 0` means one \
+end of a moved bucket is at 0): the negative half gets `w · (−a/−a) = w` \
+over `[0, −a]`, as the negative arm does from `[∓0, −a]`, and the positive \
+half `w · ∓0` over no length at 0, which goes to `zero` as `∓0`, no change \
+to it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/stats/signed/level.rs"
+function = "LevelSketch::off"
+mutation = "replace < with <="
+line_has = "let at = if c < 0.0 {"
+why = """it adds only `c` of 0 or -0, and `place(0)` is `None` on either half: \
+a 0 is under the least a half buckets"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/stats/signed/level.rs"
+function = "LevelSketch::off"
+mutation = "replace > with >="
+line_has = "let (rest, p) = if d > 0.0 {"
+why = """the two part only at `d == 0`, and `kept(0)` is 0 (`kept` is 0 up to \
+`|d| = h`, `h ≥ 0`, the function's condition and its one caller's), so the \
+read has returned at `share <= 0.0` before this line"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/stats/signed/level.rs"
+function = "LevelSketch::off"
+mutation = "replace > with >="
+line_has = "out: (d > 0.0) == (c < 0.0),"
+why = """as at `let (rest, p)`: the line is not reached with `d == 0`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/stats/signed/level.rs"
+function = "LevelSketch::off"
+mutation = "replace > with >="
+line_has = "if d > 0.0 { -off } else { off }"
+why = """as at `let (rest, p)`: the line is not reached with `d == 0`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/stats/signed/level.rs"
+function = "Window<BACK>::take"
+mutation = "replace > with >="
+line_has = "if w > 0.0 {"
+why = """a bucket of no weight spans no ranks: its top is not above its bottom, so nothing is added and the walk does not move"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/stats/signed/level.rs"
+function = "Side32::spans"
+mutation = "replace > with >="
+line_has = "let filled = |(_, w): &(i32, &f64)| **w > 0.0;"
+why = """the spans are read only to move the buckets, and `LevelSketch::spread` does nothing with a weight of 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/stats/signed/level.rs"
+function = "Side32::outward"
+mutation = "replace && with ||"
+line_has = "let w = if n == 0 && w > 0.0 {"
+why = """every bucket past the point's own starts at or above the point, so its share under it is 0 and its weight is kept whole; a bucket of weight 0 stays of no weight to the walk"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/stats/signed/level.rs"
+function = "Side32::outward"
+mutation = "replace > with >="
+line_has = "let w = if n == 0 && w > 0.0 {"
+why = """the two differ only at a weight of 0, which any share leaves of no weight to the walk"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/stats/signed/level.rs"
+function = "Side32::inward"
+mutation = "replace && with ||"
+line_has = "let w = if j == i && w > 0.0 {"
+why = """every bucket between the point's own and 0 ends at or under the point, so its share under it is 1 and its weight is kept whole"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/stats/signed/level.rs"
+function = "Side32::inward"
+mutation = "replace > with >="
+line_has = "let w = if j == i && w > 0.0 {"
+why = """the two differ only at a weight of 0, which any share leaves of no weight to the walk"""

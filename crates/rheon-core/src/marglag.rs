@@ -2137,3 +2137,7 @@ mod shape_tests {
         assert_eq!(m.ring_x[0][0], 2.0);
     }
 }
+
+#[cfg(test)]
+#[path = "marglag/bytes_tests.rs"]
+mod bytes_tests;

@@ -17,14 +17,6 @@ finite entry compared with itself"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/hmm.rs"
-function = "Hmm::read"
-mutation = "replace > with >="
-line_has = "if pred[l] > 0.0 {"
-why = """at `p̃ₗ = 0` the mutant's `ln 0 + ln fₗ` is `−∞`, the other \
-branch's value: `log_densities` returns every `ln fₗ` finite or none"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/hmm.rs"
 function = "Hmm::read_into"
 mutation = "replace > with >="
 line_has = "if pred[l] > 0.0 {"
