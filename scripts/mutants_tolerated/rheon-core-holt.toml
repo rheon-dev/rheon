@@ -43,3 +43,14 @@ line_has = """let from_first = if began > held * 1e-11 {"""
 columns = [35]
 kind = "tie"
 why = """parts only where the two counts' difference is exactly 1e-11 of the count: the mutant then reads a share of 0 in place of what the weights say"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Holt::phase"
+mutation = "replace < with <="
+line_has = """(per.fract() == 0.0 && per >= 1.0 && per < 2f64.powi(62)).then(|| {"""
+columns = [54]
+kind = "rounding"
+why = """they part only at a period of exactly 2^62 units, where the integers are exact
+and the doubles round: at a span of 3·2^60 − 1 the phase is 2 in integers and
+3 in doubles"""

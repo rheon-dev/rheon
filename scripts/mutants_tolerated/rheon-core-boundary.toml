@@ -588,3 +588,143 @@ columns = [21, 48]
 kind = "tie"
 why = """both mutants: they differ only when a step's residual is exactly 1e-11 or
 the bracket exactly 1e-9 wide"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "sup_abs_bm_isf"
+mutation = "replace * with +"
+line_has = "let quarter = 0.25 * alpha;"
+kind = "rounding"
+why = """it moves only where the search for the quantile starts, or takes `ln(α/4)` \
+by the other of its two forms: the loops widen any start until it brackets the \
+crossing, and 64 halvings reach neighbouring doubles. The tail may not fall \
+steadily at the last bit, so this is a measurement: 0 ulps over 4,007 levels \
+from 0.999999 down to 5e-324"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "sup_abs_bm_isf"
+mutation = "replace * with +"
+line_has = "libm::log(alpha) - 2.0 * std::f64::consts::LN_2"
+kind = "rounding"
+why = """it moves only where the search for the quantile starts, or takes `ln(α/4)` \
+by the other of its two forms: the loops widen any start until it brackets the \
+crossing, and 64 halvings reach neighbouring doubles. The tail may not fall \
+steadily at the last bit, so this is a measurement: 0 ulps over 4,007 levels \
+from 0.999999 down to 5e-324"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "sup_abs_bm_isf"
+mutation = "replace * with +"
+line_has = "let x0 = (-2.0 * ln_quarter).max(1.0).sqrt();"
+kind = "rounding"
+why = """it moves only where the search for the quantile starts, or takes `ln(α/4)` \
+by the other of its two forms: the loops widen any start until it brackets the \
+crossing, and 64 halvings reach neighbouring doubles. The tail may not fall \
+steadily at the last bit, so this is a measurement: 0 ulps over 4,007 levels \
+from 0.999999 down to 5e-324"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "sup_abs_bm_isf"
+mutation = "replace * with /"
+line_has = "let quarter = 0.25 * alpha;"
+kind = "rounding"
+why = """it moves only where the search for the quantile starts, or takes `ln(α/4)` \
+by the other of its two forms: the loops widen any start until it brackets the \
+crossing, and 64 halvings reach neighbouring doubles. The tail may not fall \
+steadily at the last bit, so this is a measurement: 0 ulps over 4,007 levels \
+from 0.999999 down to 5e-324"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "sup_abs_bm_isf"
+mutation = "replace * with /"
+line_has = "libm::log(alpha) - 2.0 * std::f64::consts::LN_2"
+kind = "rounding"
+why = """it moves only where the search for the quantile starts, or takes `ln(α/4)` \
+by the other of its two forms: the loops widen any start until it brackets the \
+crossing, and 64 halvings reach neighbouring doubles. The tail may not fall \
+steadily at the last bit, so this is a measurement: 0 ulps over 4,007 levels \
+from 0.999999 down to 5e-324"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "sup_abs_bm_isf"
+mutation = "replace * with /"
+line_has = "let x0 = (-2.0 * ln_quarter).max(1.0).sqrt();"
+kind = "rounding"
+why = """it moves only where the search for the quantile starts, or takes `ln(α/4)` \
+by the other of its two forms: the loops widen any start until it brackets the \
+crossing, and 64 halvings reach neighbouring doubles. The tail may not fall \
+steadily at the last bit, so this is a measurement: 0 ulps over 4,007 levels \
+from 0.999999 down to 5e-324"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "sup_abs_bm_isf"
+mutation = "replace - with +"
+line_has = "libm::log(alpha) - 2.0 * std::f64::consts::LN_2"
+kind = "rounding"
+why = """it moves only where the search for the quantile starts, or takes `ln(α/4)` \
+by the other of its two forms: the loops widen any start until it brackets the \
+crossing, and 64 halvings reach neighbouring doubles. The tail may not fall \
+steadily at the last bit, so this is a measurement: 0 ulps over 4,007 levels \
+from 0.999999 down to 5e-324"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "sup_abs_bm_isf"
+mutation = "replace - with /"
+line_has = "libm::log(alpha) - 2.0 * std::f64::consts::LN_2"
+kind = "rounding"
+why = """it moves only where the search for the quantile starts, or takes `ln(α/4)` \
+by the other of its two forms: the loops widen any start until it brackets the \
+crossing, and 64 halvings reach neighbouring doubles. The tail may not fall \
+steadily at the last bit, so this is a measurement: 0 ulps over 4,007 levels \
+from 0.999999 down to 5e-324"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "sup_abs_bm_isf"
+mutation = "delete -"
+line_has = "let x0 = (-2.0 * ln_quarter).max(1.0).sqrt();"
+kind = "rounding"
+why = """it moves only where the search for the quantile starts, or takes `ln(α/4)` \
+by the other of its two forms: the loops widen any start until it brackets the \
+crossing, and 64 halvings reach neighbouring doubles. The tail may not fall \
+steadily at the last bit, so this is a measurement: 0 ulps over 4,007 levels \
+from 0.999999 down to 5e-324"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "sup_abs_bm_isf"
+mutation = "replace > with <"
+line_has = "let ln_quarter = if quarter > 0.0 {"
+kind = "rounding"
+why = """it moves only where the search for the quantile starts, or takes `ln(α/4)` \
+by the other of its two forms: the loops widen any start until it brackets the \
+crossing, and 64 halvings reach neighbouring doubles. The tail may not fall \
+steadily at the last bit, so this is a measurement: 0 ulps over 4,007 levels \
+from 0.999999 down to 5e-324"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "sup_abs_bm_isf"
+mutation = "replace > with =="
+line_has = "let ln_quarter = if quarter > 0.0 {"
+kind = "loop"
+why = """at a level so small that `α / 4` is 0 the start is `ln 0`, so the bracket \
+is at infinity and halving its low end never brings it back: the mutant runs \
+for good, and the test of the smallest levels times out"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "sup_abs_bm_isf"
+mutation = "replace > with >="
+line_has = "let ln_quarter = if quarter > 0.0 {"
+kind = "loop"
+why = """at a level so small that `α / 4` is 0 the start is `ln 0`, so the bracket \
+is at infinity and halving its low end never brings it back: the mutant runs \
+for good, and the test of the smallest levels times out"""

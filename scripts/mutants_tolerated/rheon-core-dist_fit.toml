@@ -1268,11 +1268,10 @@ why = """`d2` enters only Newton's derivative, so the root is unmoved: over `z` 
 file = "crates/rheon-core/src/dist_fit/student_t.rs"
 function = "cdf"
 mutation = "replace + with -"
-line_has = """let d = 1.0 + eta * (d1 + eta * (d2 + eta * d3));"""
+line_has = "let d = 1.0 + eta * (d1 + eta * (d2 + eta * d3));"
 columns = [37]
-kind = "rounding"
-why = """`d3` enters only Newton's derivative, so the root is unmoved: over `z` in
-±38 `x` moves by at most 1 ulp, the CDF by 2.7e-13 relative"""
+kind = "below-error"
+why = """it changes the slope Newton steps by, not the equation solved, and four steps still reach the root: over `z` from -40 to 40 at `η` from `1e-8` to `9.99e-6` the result moves at most `1.0e-14` relative where `p > 1e-20` and `3.7e-13` at `p = 1.5e-299`, against the expansion's own error there, `4.1e-8` at `z = -37.1` (60-digit `betainc`)."""
 
 [[tolerated]]
 file = "crates/rheon-core/src/dist_fit/student_t.rs"
@@ -1625,3 +1624,21 @@ with under 1e-7 of the mass left and no wide bin is read, until `loc` passes
 about 1e16 steps, where its rounding swamps the step and the information is
 wrong as it stands (`[4, 0, 9]` at 1e16, `[0, 0, 1]` at 1e17, for `[0.92, 0,
 1.71]`)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/fit4.rs"
+function = "standardized_after"
+mutation = "replace * with /"
+line_has = "let s4n = s4 * aq * q - 4.0 * b * aq * (s3 * rq) * sr\n        + 6.0 * ab * b * r * q"
+columns = [20]
+kind = "below-error"
+why = """the second form's `6ab·b·r·q` becomes `6a·r·q`. The second form is \
+reached where a first-form sum is not finite. Where `q^1.5` passes the largest \
+double, the old rows' share `a` is under `2^-682` and `b` is 1.0 exactly, so \
+`ab / b == ab * b`. Where `4ab·sr·s3` passes it, `ab` is above 1/16 and either \
+term is under half an ulp of what it is added to: the difference of the `s4` \
+and `s3` terms, over 1e140 times the term for any `q` above 0, or, where that \
+has underflowed, `ab·r²(a³+b³)`, at least 1/16. Where a sum passes it by \
+rounding alone, the term is added to a number of that size. No bit differs on \
+any of 1.16 million random inputs that reach the second form, run through a \
+port of the function"""

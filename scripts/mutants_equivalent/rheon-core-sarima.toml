@@ -140,3 +140,50 @@ mutation = "replace > with >="
 line_has = "if shape.sq > 0 {"
 why = """`>=` holds at 0 too, where `rescale_ma_block` of an empty factor returns \
 at once"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sarima/est.rs"
+function = "Shape::params_into"
+mutation = "replace match guard len > 0 with true"
+line_has = "Some(ar) if len > 0 => {"
+why = """a block of no coefficients is constrained to nothing: the copy and both \
+loops are empty, as the other arm's loop is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sarima/est.rs"
+function = "Shape::params_into"
+mutation = "replace > with >="
+line_has = "Some(ar) if len > 0 => {"
+why = """`len >= 0` always holds, and a block of no coefficients is constrained to \
+nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sarima/est.rs"
+function = "Shape::inside"
+mutation = "replace < with <="
+line_has = "!(ma || enforced) || super::poly::largest_partial(c, ma, a, b) < 1.0"
+why = """`largest_partial` returns a size below 1 or `INFINITY`, never 1"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sarima/est.rs"
+function = "Shape::ma_inside"
+mutation = "replace < with <="
+line_has = ".all(|&(c, ma, _)| !ma || super::poly::largest_partial(c, ma, a, b) < 1.0)"
+why = """`largest_partial` returns a size below 1 or `INFINITY`, never 1"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sarima/est.rs"
+function = "objective"
+mutation = "replace > with >="
+line_has = "if !(sums.s.is_finite() && sums.s > 0.0 && sums.w > 0.0) {"
+columns = [55]
+why = """the two part only at `w = 0`, where no slot is observed, `s` is 0 and \
+`s > 0` fails first"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sarima/est.rs"
+function = "spreads"
+mutation = "replace > with >="
+line_has = ".map(|i| {\n            if sw > 0.0 {"
+why = """at `sw = 0` the mean is `0/0`, and `NaN.max(0.0).sqrt()` is 0, the \
+other arm's value"""

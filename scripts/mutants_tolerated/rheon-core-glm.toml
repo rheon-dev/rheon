@@ -285,3 +285,207 @@ mutation = "replace && with ||"
 line_has = "if disc > 0.0 && qa > 0.0 {"
 kind = "below-error"
 why = "the same root over another bracket: nb identity, eta 3.726930637134948, c 7.853871842727685, y 0.1751552732305781, alpha 1.3756470685309123: 0.9999923089460755 as written, 1.0000087014285273 in the mutant (exact 0.99999344870); 2.0e-5 at most, a triple root's rounding, 1e-15 elsewhere"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm.rs"
+function = "negative_binomial_root"
+mutation = "replace < with <="
+line_has = "let mut passes = 0;\n    while passes < PROX_PASSES {"
+kind = "below-error"
+why = """one more pass is taken only at the cap of 64, met only at `alpha` near the largest double (from about 1e290), where `d / wq` is subnormal; there the two roots part by 2e-9 of a move of 6e-212, far below the rounding of `eta`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm.rs"
+function = "negative_binomial_root"
+mutation = "replace < with <="
+line_has = "let ln_s = if r.abs() < 0.5 {"
+kind = "tie"
+why = """the two part only at `|r| = 0.5` exactly, where `ln_1p(r)` and `ln(s)` agree to the last bits"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm.rs"
+function = "negative_binomial_root"
+mutation = "replace > with =="
+line_has = "if r > 0.0 && !inside(next) {"
+kind = "below-error"
+why = """the rescue's Newton pass on `S` runs only at convergence in every input tried, where it lands outside the bracket too: over 1.4 million draws no root or pass count differed"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm.rs"
+function = "negative_binomial_root"
+mutation = "replace > with <"
+line_has = "if r > 0.0 && !inside(next) {"
+kind = "below-error"
+why = """the rescue's Newton pass on `S` runs only at convergence in every input tried, where it lands outside the bracket too: over 1.4 million draws no root or pass count differed"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm.rs"
+function = "negative_binomial_root"
+mutation = "replace - with +"
+line_has = "next = d - r / slope;"
+kind = "below-error"
+why = """`d + r / slope` is above `hi = d` and the rescue's `d - r / slope` landed outside the bracket in every one of 272,000 rescues over 1,000,000 draws, so both take the midpoint"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm.rs"
+function = "negative_binomial_root"
+mutation = "replace + with -"
+line_has = "next = lo + 0.5 * (hi - lo);"
+columns = [23]
+kind = "below-error"
+why = """the midpoint is reached only where both passes leave the bracket, and the mutant's point is then outside and breaks: over 400,000 draws 93 roots differed, by at most 5.4e-15 of the root; at `alpha` from about 1e290, where `d / wq` is subnormal, by up to 15% of the root in 200,000 draws, a move of 3e-142, far below the rounding of `eta`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm.rs"
+function = "negative_binomial_root"
+mutation = "replace + with *"
+line_has = "next = lo + 0.5 * (hi - lo);"
+columns = [23]
+kind = "below-error"
+why = """the midpoint is reached only where both passes leave the bracket, and the mutant's point is then outside and breaks: over 400,000 draws 93 roots differed, by at most 5.4e-15 of the root; at `alpha` from about 1e290, where `d / wq` is subnormal, by up to 15% of the root in 200,000 draws, a move of 3e-142, far below the rounding of `eta`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm.rs"
+function = "negative_binomial_root"
+mutation = "replace * with +"
+line_has = "next = lo + 0.5 * (hi - lo);"
+columns = [29]
+kind = "below-error"
+why = """the midpoint is reached only where both passes leave the bracket, and the mutant's point is then outside and breaks: over 400,000 draws 93 roots differed, by at most 5.4e-15 of the root; at `alpha` from about 1e290, where `d / wq` is subnormal, by up to 15% of the root in 200,000 draws, a move of 3e-142, far below the rounding of `eta`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm.rs"
+function = "negative_binomial_root"
+mutation = "replace * with /"
+line_has = "next = lo + 0.5 * (hi - lo);"
+columns = [29]
+kind = "below-error"
+why = """the midpoint is reached only where both passes leave the bracket, and the mutant's point is then outside and breaks: over 400,000 draws 93 roots differed, by at most 5.4e-15 of the root; at `alpha` from about 1e290, where `d / wq` is subnormal, by up to 15% of the root in 200,000 draws, a move of 3e-142, far below the rounding of `eta`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm.rs"
+function = "negative_binomial_root"
+mutation = "replace - with +"
+line_has = "next = lo + 0.5 * (hi - lo);"
+columns = [35]
+kind = "below-error"
+why = """the midpoint is reached only where both passes leave the bracket, and the mutant's point is then outside and breaks: over 400,000 draws 93 roots differed, by at most 5.4e-15 of the root; at `alpha` from about 1e290, where `d / wq` is subnormal, by up to 15% of the root in 200,000 draws, a move of 3e-142, far below the rounding of `eta`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm.rs"
+function = "negative_binomial_root"
+mutation = "replace - with /"
+line_has = "next = lo + 0.5 * (hi - lo);"
+columns = [35]
+kind = "below-error"
+why = """the midpoint is reached only where both passes leave the bracket, and the mutant's point is then outside and breaks: over 400,000 draws 93 roots differed, by at most 5.4e-15 of the root; at `alpha` from about 1e290, where `d / wq` is subnormal, by up to 15% of the root in 200,000 draws, a move of 3e-142, far below the rounding of `eta`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/curvature.rs"
+function = "scale"
+mutation = "replace += with *="
+line_has = "d += i + 1;"
+kind = "loop"
+why = """the index stays 0 on the diagonal, so the walk never ends and the run \
+times out at 120 s, where the tests take 6 s"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/cadence.rs"
+function = "super::Glm::cadence_row"
+mutation = "replace > with >="
+line_has = "let capped = moved.abs() > cap;"
+kind = "tie"
+why = """differs only where the step is exactly the cap: the mutant then takes \
+`min(exact, 1)` where the original takes `exact`; a row's exact step is never longer \
+than its Fisher step, and past a power of 2 it is taken only where it is the shorter, \
+so the two differ by the root's last bits at most"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/adaptive.rs"
+function = "Glm::adaptive_check"
+mutation = "replace > with >="
+line_has = "let n_kish = if w2_sum > 0.0 {"
+kind = "input-bound"
+why = """differs only where every square of a buffered weight underflows to 0 while the \
+square of their sum does not (weights near 1.5e-162: 64 rows give `w_sum^2` 9.2e-321): \
+Kish's count is then 0, and infinite in the mutant, which may commit. A late row's \
+weight decays without a floor, so it takes about 540 half-lives of lateness at weight 1, \
+206 at weight 1e-100, past the documented bound"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_root"
+mutation = "replace * with +"
+line_has = "&& (next - u).abs() <= ROOT_ROUNDING * (1.0 + 1.0 / m) * u;"
+columns = [58, 76]
+kind = "input-bound"
+why = "a looser stop takes a gross step only at m past 1e17: over 400,000 rows of c, eta and y to e^50 and m to 4.5e15 (the largest a power gives) no row differs; at m near 1e18 the mean moves by orders of magnitude"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_root"
+mutation = "replace + with *"
+line_has = "&& (next - u).abs() <= ROOT_ROUNDING * (1.0 + 1.0 / m) * u;"
+columns = [65]
+kind = "rounding"
+why = "the stop asks 64/m ulps: stalled steps are at most 9.3/m, gross ones at least 1e15, so no row of 400,000 differs"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_root"
+mutation = "replace / with %"
+line_has = "&& (next - u).abs() <= ROOT_ROUNDING * (1.0 + 1.0 / m) * u;"
+columns = [71]
+kind = "below-error"
+why = "the stop differs at m under 0.02: a stalled step goes to the bisection, whose root is within 1.2e-13 of it in ln u, over 400,000 rows"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_root"
+mutation = "replace / with *"
+line_has = "&& (next - u).abs() <= ROOT_ROUNDING * (1.0 + 1.0 / m) * u;"
+columns = [71]
+kind = "below-error"
+why = "the stop differs at m under 0.02: a stalled step goes to the bisection, whose root is within 1.2e-13 of it in ln u, over 400,000 rows"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_root"
+mutation = "replace * with +"
+line_has = "at_root = slope.is_finite() && (next - mu).abs() <= ROOT_ROUNDING * (1.0 + m) * mu;"
+columns = [79, 91]
+kind = "below-error"
+why = "a stalled step of the mean form is at most 21 (1 + m) ulps, under both stops, over 616,000 rows with c, eta and y to e^50, and no row differs; to e^200 the steps reach 64 (1 + m) and the two part, by at most 6e-14 in ln u"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_root"
+mutation = "replace + with *"
+line_has = "at_root = slope.is_finite() && (next - mu).abs() <= ROOT_ROUNDING * (1.0 + m) * mu;"
+columns = [86]
+kind = "below-error"
+why = "a stalled step of the mean form is at most 21 (1 + m) ulps, under both stops, over 616,000 rows with c, eta and y to e^50, and no row differs; to e^200 the steps reach 64 (1 + m) and the two part, by at most 6e-14 in ln u"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_root_bracketed"
+mutation = "replace > with >="
+line_has = "while hi - lo > f64::EPSILON * lo.abs().max(1.0) {"
+kind = "rounding"
+why = "one more halving where the width is exactly the stop: over 600,000 rows u differs by at most 3.3e-15 (3e-14 with them to e^200)"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_root_bracketed"
+mutation = "replace * with /"
+line_has = "while hi - lo > f64::EPSILON * lo.abs().max(1.0) {"
+kind = "rounding"
+why = "a tighter stop past ln u of 1, where the doubles leave no room to halve: no row of 600,000 differs"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_root_bracketed"
+mutation = "replace < with <="
+line_has = "if f(mid) < 0.0 {"
+kind = "below-error"
+why = "which end takes a midpoint that reads 0: over 600,000 rows u moves by at most 6e-11, where the root read at 60 digits shows both forms off by 3e-11"
