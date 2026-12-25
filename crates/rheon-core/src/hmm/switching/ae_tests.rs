@@ -98,6 +98,8 @@ fn a_factor_needs_every_pivot_above_0() {
         [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0],
         [1.0, 2.0, 0.0, 2.0, 1.0, 0.0, 0.0, 0.0, 1.0],
         [f64::INFINITY, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+        // The last pivot of 0, with nothing after it to show it.
+        [1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0],
     ] {
         let mut l = bad;
         assert!(!cholesky(&mut l, n), "{bad:?}");
@@ -490,6 +492,7 @@ fn a_row_no_regime_gives_a_density_is_counted() {
     let ex = c.extras.as_deref_mut().unwrap();
     ex.switching.as_deref_mut().unwrap().variances = Some(vec![1e-200; 2]);
     let mut m = Hmm::new(c).unwrap();
+    m.step(&[0.0], &[Some(0.5)], 1.0, 3.0);
     m.step(&[0.0], &[Some(0.5)], 1.0, 1.0);
     let (n, p) = (m.n_eff, m.p.clone());
     m.step(&[0.0], &[Some(1e90)], 2.0, 1.0);
@@ -1040,4 +1043,56 @@ fn the_batch_pass_gives_the_likelihood_and_shares_every_rows_weight() {
     assert!((shared - total).abs() < 1e-10 * total, "{shared} {total}");
     let pairs: f64 = trans.iter().sum();
     assert!((pairs - total).abs() < 1e-10 * total, "{pairs} {total}");
+}
+
+/// An M-step whose variance is 0, or whose coefficients are not finite, is not
+/// to be read.
+#[test]
+fn a_variance_of_0_or_a_coefficient_not_finite_is_refused() {
+    let c = SwitchingCfg {
+        intercept: true,
+        order: 0,
+        switching: vec![true; 2],
+        switching_variance: true,
+        coefs: None,
+        variances: None,
+    };
+    let dl = SwitchingCfg::stat_len(2);
+    let mut stats = vec![0.0; dl];
+    for x in [-1.0, 0.0, 2.0] {
+        add_stat(&mut stats, &[1.0, x], 0.0, 1.0);
+    }
+    let solves = |p0: f64, centre: [f64; 2]| {
+        let ms = MStep {
+            cfg: &c,
+            k: 1,
+            m: 2,
+            ridge: 1.0,
+            p0,
+            centre: &centre,
+            psi: &[1.0],
+            var_in: &[1.0],
+            y0: 0.0,
+        };
+        let (mut coef, mut var) = (Vec::new(), Vec::new());
+        ms.solve(&stats, 1.0, &mut coef, &mut var, &mut Solve::default())
+    };
+    assert!(solves(1.0, [0.0, 0.0]));
+    // A target of 0 fits exactly: the variance is 0 with no prior.
+    assert!(!solves(0.0, [0.0, 0.0]));
+    assert!(!solves(1.0, [f64::INFINITY, 0.0]));
+}
+
+/// The weights of the rows held for the seeding decay by the rows' clock, and
+/// a row that cannot be read ages the weight by it.
+#[test]
+fn a_held_weight_ages_by_the_clock() {
+    let mut c = regression(2, true);
+    c.decay = crate::Decay::Halflife(2.0);
+    c.warm_rows = 6;
+    let mut m = Hmm::new(c).unwrap();
+    m.step(&[0.0], &[Some(0.5)], 1.0, 3.0);
+    m.step(&[1.0], &[Some(1.5)], 2.0, 1.0);
+    assert!(!m.seeded);
+    assert_eq!(m.buffer[0].1, 1.5);
 }
