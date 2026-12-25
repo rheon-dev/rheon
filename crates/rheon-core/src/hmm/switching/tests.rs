@@ -587,6 +587,11 @@ fn the_starts_pass_reads_rows_likeliest_where_the_chain_cannot_go() {
             (ll - want).abs() <= 1e-12 * want.abs(),
             "{what}: {ll} {want}"
         );
+        // `rel`'s maximum passes over a NaN.
+        assert!(
+            stats.iter().chain(&trans).all(|v| v.is_finite()),
+            "{what}: {stats:?} {trans:?}"
+        );
         assert!(rel(&stats, &want_s) < 1e-11, "{what}: {stats:?} {want_s:?}");
         assert!(rel(&trans, &want_t) < 1e-11, "{what}: {trans:?} {want_t:?}");
     }
@@ -598,12 +603,16 @@ fn the_starts_pass_reads_rows_likeliest_where_the_chain_cannot_go() {
 fn the_starts_pass_gives_up_only_where_a_row_has_no_density() {
     let m = Hmm::new(cfg(2, 0, sc(true, 0, vec![true], false), true)).unwrap();
     let dl = SwitchingCfg::stat_len(1);
-    let pass = |y: f64, coef: [f64; 2]| {
-        let rows: Vec<Row> = vec![(vec![1.0], 0.5, 1.0), (vec![1.0], y, 1.0)];
+    let pass = |ys: &[f64], coef: [f64; 2]| {
+        let rows: Vec<Row> = ys.iter().map(|&y| (vec![1.0], y, 1.0)).collect();
         let (mut stats, mut trans) = (vec![0.0; 2 * dl], vec![0.0; 4]);
         m.sw_forward_backward(&held(&rows), &coef, &[1.0; 2], 0.0, &mut stats, &mut trans)
     };
-    assert!(pass(1e150, [0.0, 1.0]).is_some_and(f64::is_finite));
-    assert_eq!(pass(1e200, [0.0, 1.0]), None, "its square is no double");
-    assert_eq!(pass(0.5, [0.0, f64::NAN]), None);
+    assert!(pass(&[0.5, 1e150], [0.0, 1.0]).is_some_and(f64::is_finite));
+    let far = pass(&[0.5, 1e200], [0.0, 1.0]);
+    assert_eq!(far, None, "its square is no double");
+    // At the last row, and at one with a row after it.
+    for ys in [&[0.5][..], &[0.5, 0.5]] {
+        assert_eq!(pass(ys, [0.0, f64::NAN]), None, "{ys:?}");
+    }
 }

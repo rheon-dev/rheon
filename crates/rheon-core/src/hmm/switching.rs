@@ -1489,14 +1489,12 @@ impl Hmm {
                 terms[l] = p.ln() + log_normal(r.y, mu, var[l]);
             }
             let top = terms.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-            if !top.is_finite() {
-                return None;
-            }
             let row = &mut alpha[t * k..(t + 1) * k];
             for (a, v) in row.iter_mut().zip(&terms) {
                 *a = (v - top).exp();
             }
-            // At least 1, the largest term's own, or a NaN of the parameters.
+            // At least 1, the largest term's own; a NaN where no regime has a
+            // density (`-inf` less itself), or the parameters are none.
             let z: f64 = row.iter().sum();
             if z.is_nan() {
                 return None;
