@@ -165,3 +165,182 @@ fn a_likelihood_or_derivative_past_a_double_is_no_reading() {
     assert!(evaluate(&d, &rows, 1.0, None, &psi, true, &mut wk).is_none());
     assert!(wk.grad.iter().chain(&wk.info).all(|v| v.is_finite()));
 }
+
+/// A positive root past the largest double is no solution, and `ψ` is left.
+#[test]
+fn a_theta_past_a_double_is_no_root() {
+    let (mut y, mut psi) = ([0.0], [-7.0]);
+    assert!(!root(&[1e-10], 1, &[0.0], 1e300, &mut y, &mut psi));
+    assert_eq!(psi, [-7.0]);
+    assert!(root(&[1e-10], 1, &[0.0], 1.0, &mut y, &mut psi));
+    assert!((psi[0] - 1e10).abs() <= 1e-4, "{}", psi[0]);
+}
+
+/// The batch fit starts from the rows that weigh something, every slope 0:
+/// with no intercept the first coefficient is a slope.
+#[test]
+fn a_start_reads_only_rows_of_weight_and_sets_no_slope() {
+    let d = Design {
+        nf: 1,
+        icpt: false,
+        two: false,
+    };
+    let rows = [0.3, 2.0, EXACT, 1.0, -1.0, 6.0, EXACT, 1.0];
+    let got = start(&d, &rows, 1.0);
+    assert_eq!(got, [0.0, 0.5]);
+    let mut with_none = vec![5.0, 100.0, EXACT, 0.0];
+    with_none.extend(rows);
+    assert_eq!(start(&d, &with_none, 1.0), got);
+}
+
+/// Every weight times a power of 4 scales the likelihood, its derivatives,
+/// the decrement's cut and the room left for rounding alike, so the batch fit
+/// takes the same steps: the same `ψ` to the bit, in the same passes, and the
+/// information times the factor. The streams are short and far from normal,
+/// so that some of their Newton steps overshoot and are halved.
+#[test]
+fn a_factor_on_every_weight_leaves_every_step_of_a_batch_fit() {
+    const FACTOR: f64 = (1_u64 << 40) as f64;
+    let d = Design {
+        nf: 1,
+        icpt: true,
+        two: true,
+    };
+    let mut s = 11_u64;
+    let mut uniform = move || {
+        s = s
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (s >> 11) as f64 / (1_u64 << 53) as f64
+    };
+    let mut converged = 0;
+    for stream in 0..400 {
+        let n = 4 + stream % 17;
+        let mut rows = Vec::new();
+        for _ in 0..n {
+            let x = 4.0 * uniform() - 2.0;
+            let t = x + (8.0 * uniform() - 4.0).powi(3);
+            let kind = [EXACT, EXACT, LEFT, RIGHT, INTERVAL][(5.0 * uniform()) as usize];
+            let t2 = if kind == INTERVAL {
+                t + 3.0 * uniform()
+            } else {
+                t
+            };
+            rows.extend([x, t, t2, kind, 0.25 + 2.0 * uniform()]);
+        }
+        let scale: f64 = rows.as_chunks::<5>().0.iter().map(|r| r[4]).sum();
+        let heavy: Vec<f64> = rows
+            .as_chunks::<5>()
+            .0
+            .iter()
+            .flat_map(|&[x, t, t2, kind, w]| [x, t, t2, kind, w * FACTOR])
+            .collect();
+        let mut wk = Work::default();
+        let one = fit(&d, &rows, 1.0, None, scale, &mut wk);
+        let many = fit(&d, &heavy, 1.0, None, scale * FACTOR, &mut wk);
+        match (one, many) {
+            (
+                Fit::Converged { psi, info, passes },
+                Fit::Converged {
+                    psi: psi2,
+                    info: info2,
+                    passes: passes2,
+                },
+            ) => {
+                converged += 1;
+                assert_eq!((psi, passes), (psi2, passes2), "stream {stream}");
+                for (a, b) in info.iter().zip(info2) {
+                    assert_eq!(a * FACTOR, b, "stream {stream}");
+                }
+            }
+            (one, many) => assert_eq!(one, many, "stream {stream}"),
+        }
+    }
+    assert!(converged > 200, "{converged}");
+}
+
+/// From these rows' start a full Newton step lands where the likelihood is far
+/// lower; it is halved until the likelihood does not fall, but for its own
+/// rounding, so it rises or stays from pass to pass.
+#[test]
+fn the_likelihood_never_falls_from_one_pass_of_a_batch_fit_to_the_next() {
+    let d = Design {
+        nf: 1,
+        icpt: true,
+        two: true,
+    };
+    // Rows `[x, t, t₂, kind, weight]`.
+    let streams: [&[f64]; 2] = [
+        &[
+            -0.9583705317632703,
+            -0.16681867691950053,
+            0.5544109803666168,
+            2.0,
+            0.019340448471594968,
+            -0.6777043965077261,
+            3.4755142907280225,
+            4.376341444885526,
+            2.0,
+            0.0763768522899163,
+            0.32474904940872973,
+            0.30702791407631014,
+            0.30702791407631014,
+            -1.0,
+            0.02693203856858183,
+            -1.2915010272600362,
+            0.1506549379923663,
+            1.0418618448231536,
+            2.0,
+            36.704511846813375,
+            -1.8823805612347346,
+            0.5011082127579765,
+            0.5011082127579765,
+            1.0,
+            18.546022097460956,
+        ],
+        &[
+            -0.05288312247833815,
+            0.39503070849123767,
+            0.9603656673096744,
+            2.0,
+            4.691635698738357,
+            -0.9815163638254738,
+            -0.46084262997810344,
+            -0.46084262997810344,
+            -1.0,
+            0.016506694262018416,
+            -0.04558255023395885,
+            0.21995345515665132,
+            0.21995345515665132,
+            1.0,
+            0.012034042813911237,
+            0.8723611174773338,
+            0.5556338333386195,
+            0.5556338333386195,
+            0.0,
+            0.03617560363646789,
+        ],
+    ];
+    for rows in streams {
+        let scale: f64 = rows.as_chunks::<5>().0.iter().map(|r| r[4]).sum();
+        let mut wk = Work::default();
+        let from = start(&d, rows, 1.0);
+        let first = evaluate(&d, rows, 1.0, None, &from, true, &mut wk).unwrap();
+        let mut l = Vec::new();
+        assert!(factor(&wk.info, 3, &mut l));
+        let mut step = wk.grad.clone();
+        chol_solve_in(&l, 3, &mut step);
+        let full: Vec<f64> = from.iter().zip(&step).map(|(a, b)| a + b).collect();
+        let at_full = evaluate(&d, rows, 1.0, None, &full, false, &mut wk).unwrap();
+        assert!(at_full < first - 1.0, "{at_full} {first}");
+
+        LIKELIHOODS.set(Some(Vec::new()));
+        let got = fit(&d, rows, 1.0, None, scale, &mut wk);
+        let seen = LIKELIHOODS.take().unwrap();
+        assert!(matches!(got, Fit::Converged { .. }), "{got:?}");
+        assert!(seen.len() > 2, "{seen:?}");
+        for pass in seen.windows(2) {
+            assert!(pass[1] >= pass[0] - 1e-9 * scale, "{seen:?}");
+        }
+    }
+}

@@ -842,6 +842,13 @@ pub(super) enum Fit {
     NotConverged,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Where a test sets it: the likelihood at each pass of a batch fit.
+    static LIKELIHOODS: std::cell::RefCell<Option<Vec<f64>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
 /// The start of a batch fit: `θ = 1/s` and the intercept `m/s`, `m` and
 /// `s` the weighted mean and spread of the rows' `t` (the other slopes 0);
 /// `s` of 1 where the rows have no spread.
@@ -891,6 +898,12 @@ pub(super) fn fit(
         let Some(f) = evaluate(d, rows, decay, frozen, &psi, true, wk) else {
             return Fit::NotConverged;
         };
+        #[cfg(test)]
+        LIKELIHOODS.with_borrow_mut(|seen| {
+            if let Some(seen) = seen {
+                seen.push(f);
+            }
+        });
         if !factor(&wk.info, np, &mut l) || !informed(&l, &wk.yard, np) {
             // Where the start's information factored and a later pass's
             // does not, the passes have run to where the rows carry no
