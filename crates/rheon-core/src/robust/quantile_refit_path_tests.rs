@@ -113,11 +113,11 @@ fn hard(trial: u64, level: f64, tau: f64) -> (RobustCfg, Data) {
 /// The passes of the refit that fires on the last row.
 fn traced((c, rows): (RobustCfg, Data)) -> (Vec<PassTrace>, Robust) {
     let mut m = Robust::new(c).unwrap();
-    TRACE.with(|t| *t.borrow_mut() = Some(Vec::new()));
+    TRACE.set(Some(Vec::new()));
     for (x, y) in &rows {
         m.step(x, &[Some(*y)], 1.0, 1.0);
     }
-    (TRACE.with(|t| t.borrow_mut().take().unwrap()), m)
+    (TRACE.take().unwrap(), m)
 }
 
 /// Each stream the freeze rules are read on, with targets scaled by `scale`

@@ -152,20 +152,18 @@ pub(super) struct PassTrace {
 #[cfg(test)]
 thread_local! {
     /// The passes of the refits on this thread, in order, while on.
-    pub(super) static TRACE: std::cell::RefCell<Option<Vec<PassTrace>>> =
-        const { std::cell::RefCell::new(None) };
+    pub(super) static TRACE: std::cell::Cell<Option<Vec<PassTrace>>> =
+        const { std::cell::Cell::new(None) };
 }
 
 /// Edit the current pass's trace; nothing outside tests.
 #[cfg(test)]
 fn trace(f: impl FnOnce(&mut PassTrace)) {
-    TRACE.with(|t| {
-        if let Some(t) = t.borrow_mut().as_mut()
-            && let Some(last) = t.last_mut()
-        {
-            f(last);
-        }
-    });
+    let mut passes = TRACE.take();
+    if let Some(last) = passes.as_mut().and_then(|t| t.last_mut()) {
+        f(last);
+    }
+    TRACE.set(passes);
 }
 
 /// Count a pass of kind `i` ([`PASS_KINDS`]); nothing outside tests.
@@ -291,11 +289,10 @@ impl Robust {
         for pass_idx in 0..REFIT_PASSES {
             passes += 1;
             #[cfg(test)]
-            TRACE.with(|t| {
-                if let Some(t) = t.borrow_mut().as_mut() {
-                    t.push(PassTrace::default());
-                }
-            });
+            TRACE.set(TRACE.take().map(|mut t| {
+                t.push(PassTrace::default());
+                t
+            }));
             let mut scale = None;
             let pass = match &beta {
                 None => Pass::LeastSquares,
