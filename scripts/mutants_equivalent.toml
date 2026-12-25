@@ -5693,3 +5693,11 @@ function = "QoObserver::best_split"
 mutation = "replace > with >="
 line_has = "        let pre_pos = pre_obs.n > 0.0;"
 why = """the two part only for buckets of no weight at all, where every merit is 0 either way: a share `0 / 0` is not finite and reads as 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "QoObserver::is_valid_mode"
+mutation = "replace > with >="
+line_has = "                            && a.radius > 0.0"
+why = """this check runs only where `a.radius != 0.0`, so `>= 0.0` and `> 0.0` \
+agree on every radius it sees"""
