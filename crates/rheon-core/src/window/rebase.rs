@@ -25,6 +25,11 @@
 //!   ([`Snapshots::start_over`]), and the weight it reports is that of the
 //!   rows it is read from.
 //!
+//! The marks read what the last value to leave took, not one before it: of two
+//! in a window, 1e9 and then 1e5, the first is followed by a rebuild that keeps
+//! what the second is rounded at, and the second leaves rows whose digits the
+//! first had taken. The window reads those until they leave too, and no longer.
+//!
 //! On rows of one scale `B/L` is about the rows learned over the rows inside,
 //! so no ordinary stream meets either before some 67 million windows' worth.
 //!
