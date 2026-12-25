@@ -64,9 +64,10 @@ fn child(prior: &str) -> String {
     )
 }
 
-/// The prediction of one more row, at `t`, the child's fit then being what
-/// 2.2.0 left.
-fn next_prediction(specs: &[&str], t: f64) -> Option<f64> {
+/// The prediction of one more row, at `t`, and its `withheld_reason`, the
+/// child's fit then being what 2.2.0 left where `old`, else as this build
+/// leaves it.
+fn next_row(specs: &[&str], t: f64, old: bool) -> (Option<f64>, Option<String>) {
     let specs: Vec<Spec> = specs
         .iter()
         .map(|s| serde_json::from_str(s).unwrap())
@@ -74,28 +75,55 @@ fn next_prediction(specs: &[&str], t: f64) -> Option<f64> {
     let mut bank = Bank::new(specs.clone()).unwrap();
     bank.fit_predict(&rows()).unwrap();
     let child = specs.len() - 1;
-    let stream = bank.states[child].values_mut().next().unwrap();
-    let AnyModel::EwRidge(new) = &stream.models[0].1 else {
-        panic!("not an ewridge")
-    };
-    let old = as_2_2_0(new);
-    stream.models[0].1 = AnyModel::EwRidge(Box::new(old));
+    if old {
+        let stream = bank.states[child].values_mut().next().unwrap();
+        let AnyModel::EwRidge(new) = &stream.models[0].1 else {
+            panic!("not an ewridge")
+        };
+        let as_old = as_2_2_0(new);
+        stream.models[0].1 = AnyModel::EwRidge(Box::new(as_old));
+    }
     let mut next = rows().slice(3, 1);
     next.with_column(Series::new("t".into(), &[t]).into())
         .unwrap();
     let out = bank.fit_predict(&next).unwrap();
-    let pred = out[child]
-        .struct_()
+    let fields = out[child].struct_().unwrap();
+    let pred = fields.field_by_name("pred_y").unwrap();
+    let reason = fields
+        .field_by_name("withheld_reason")
         .unwrap()
-        .field_by_name("pred_y")
+        .cast(&DataType::String)
         .unwrap();
-    pred.f64().unwrap().get(0).filter(|p| p.is_finite())
+    (
+        pred.f64().unwrap().get(0).filter(|p| p.is_finite()),
+        reason.str().unwrap().get(0).map(str::to_string),
+    )
+}
+
+/// What the child predicts of that row with no gate to withhold it: the
+/// prediction of its own fit, which the 2.2.0 one serves as it is.
+fn ungated(specs: &[&str], t: f64) -> f64 {
+    let open: Vec<String> = specs
+        .iter()
+        .map(|s| {
+            s.replace(
+                r#""max_error_inflation": 1.001"#,
+                r#""max_error_inflation": 1e300"#,
+            )
+        })
+        .collect();
+    let open: Vec<&str> = open.iter().map(String::as_str).collect();
+    let (pred, reason) = next_row(&open, t, false);
+    assert_eq!(reason, None, "no gate withholds");
+    pred.expect("a prediction")
 }
 
 #[test]
 fn a_fit_with_no_readiness_is_served_beside_its_parents_prior() {
     let child = child(r#""prior_from": "p""#);
-    assert!(next_prediction(&[PARENT, &child], 20.0).is_some());
+    let specs = [PARENT, child.as_str()];
+    let want = ungated(&specs, 20.0);
+    assert_eq!(next_row(&specs, 20.0, true), (Some(want), None));
 }
 
 /// Under a window whose oldest rows have left it by the next row, that row's
@@ -111,11 +139,16 @@ fn a_fit_the_rows_own_read_solves_is_served_beside_its_parents_prior() {
     };
     let parent = windowed(PARENT);
     let child = windowed(&child(r#""prior_from": "p""#));
-    assert!(next_prediction(&[&parent, &child], 25.0).is_some());
+    let specs = [parent.as_str(), child.as_str()];
+    let want = ungated(&specs, 25.0);
+    assert_eq!(next_row(&specs, 25.0, true), (Some(want), None));
 }
 
 #[test]
 fn a_fit_with_no_readiness_under_a_column_prior_is_gated() {
     let child = child(r#""coef_prior": "pc""#);
-    assert_eq!(next_prediction(&[&child], 20.0), None);
+    assert_eq!(
+        next_row(&[&child], 20.0, true),
+        (None, Some("above_max_error_inflation".to_string()))
+    );
 }

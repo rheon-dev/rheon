@@ -123,6 +123,10 @@ def _spec(model, half_life, *, gated=True):
         # the ungated run's residuals are the gated run's own predictions'.
         return rp.spec.kalman("m", coef_half_life=100.0, max_error_inflation=float("inf"), **kw)
     if model == "quantile":
+        # A least-squares fit of three coefficients is withheld until its rows'
+        # Kish size passes 6.4, so the floors stand further past that.
+        if gated:
+            kw["min_weight"] = [20.0, 15.0, 20.0]
         return rp.spec.quantile("m", quantile=0.5, **kw)
     if model == "pa":
         return rp.spec.pa("m", **kw)

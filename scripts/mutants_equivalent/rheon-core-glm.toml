@@ -878,7 +878,13 @@ function = "Level::identified"
 mutation = "delete match arm GlmFamily::Binomial"
 line_has = "GlmFamily::Binomial => swy * (1.0 - ybar),"
 why = """the binomial reads `scaled` only to refuse a share of 0 or 1, which \
-its effective ones and zeros, each above a half, refuse as well"""
+its effective ones and zeros, each above a half, refuse as well. It also forms \
+`most`, held above 0 before the family's arm, and `most` cannot underflow at \
+weights from 1e-100 up: the test is asked just after a row of such a weight \
+joins the sums, and where the arm can answer true `most` is at least `1/(4n^2)` \
+at a Kish count `n` of the rows, so its numerator `(se_cut * scaled)^2` is at \
+least `w2/(4n^2)`, where `w2` holds that row's `w^2 >= 1e-200`; a mutant's \
+`scaled` is no smaller, so none moves what is refused"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/glm/level.rs"
@@ -886,7 +892,13 @@ function = "Level::identified"
 mutation = "replace * with +"
 line_has = "GlmFamily::Binomial => swy * (1.0 - ybar),"
 why = """the binomial reads `scaled` only to refuse a share of 0 or 1, which \
-its effective ones and zeros, each above a half, refuse as well"""
+its effective ones and zeros, each above a half, refuse as well. It also forms \
+`most`, held above 0 before the family's arm, and `most` cannot underflow at \
+weights from 1e-100 up: the test is asked just after a row of such a weight \
+joins the sums, and where the arm can answer true `most` is at least `1/(4n^2)` \
+at a Kish count `n` of the rows, so its numerator `(se_cut * scaled)^2` is at \
+least `w2/(4n^2)`, where `w2` holds that row's `w^2 >= 1e-200`; a mutant's \
+`scaled` is no smaller, so none moves what is refused"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/glm/level.rs"
@@ -894,7 +906,13 @@ function = "Level::identified"
 mutation = "replace * with /"
 line_has = "GlmFamily::Binomial => swy * (1.0 - ybar),"
 why = """the binomial reads `scaled` only to refuse a share of 0 or 1, which \
-its effective ones and zeros, each above a half, refuse as well"""
+its effective ones and zeros, each above a half, refuse as well. It also forms \
+`most`, held above 0 before the family's arm, and `most` cannot underflow at \
+weights from 1e-100 up: the test is asked just after a row of such a weight \
+joins the sums, and where the arm can answer true `most` is at least `1/(4n^2)` \
+at a Kish count `n` of the rows, so its numerator `(se_cut * scaled)^2` is at \
+least `w2/(4n^2)`, where `w2` holds that row's `w^2 >= 1e-200`; a mutant's \
+`scaled` is no smaller, so none moves what is refused"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/glm/level.rs"
@@ -902,7 +920,13 @@ function = "Level::identified"
 mutation = "replace - with +"
 line_has = "GlmFamily::Binomial => swy * (1.0 - ybar),"
 why = """the binomial reads `scaled` only to refuse a share of 0 or 1, which \
-its effective ones and zeros, each above a half, refuse as well"""
+its effective ones and zeros, each above a half, refuse as well. It also forms \
+`most`, held above 0 before the family's arm, and `most` cannot underflow at \
+weights from 1e-100 up: the test is asked just after a row of such a weight \
+joins the sums, and where the arm can answer true `most` is at least `1/(4n^2)` \
+at a Kish count `n` of the rows, so its numerator `(se_cut * scaled)^2` is at \
+least `w2/(4n^2)`, where `w2` holds that row's `w^2 >= 1e-200`; a mutant's \
+`scaled` is no smaller, so none moves what is refused"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/glm/level.rs"
@@ -910,7 +934,13 @@ function = "Level::identified"
 mutation = "replace - with /"
 line_has = "GlmFamily::Binomial => swy * (1.0 - ybar),"
 why = """the binomial reads `scaled` only to refuse a share of 0 or 1, which \
-its effective ones and zeros, each above a half, refuse as well"""
+its effective ones and zeros, each above a half, refuse as well. It also forms \
+`most`, held above 0 before the family's arm, and `most` cannot underflow at \
+weights from 1e-100 up: the test is asked just after a row of such a weight \
+joins the sums, and where the arm can answer true `most` is at least `1/(4n^2)` \
+at a Kish count `n` of the rows, so its numerator `(se_cut * scaled)^2` is at \
+least `w2/(4n^2)`, where `w2` holds that row's `w^2 >= 1e-200`; a mutant's \
+`scaled` is no smaller, so none moves what is refused"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/glm/curvature.rs"
@@ -927,3 +957,129 @@ mutation = "replace < with <="
 line_has = "while d < g.len() {"
 why = """`d` runs over the diagonal of a packed triangle, `i (i + 3) / 2`, and \
 steps past its length without landing on it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/adaptive.rs"
+function = "Glm::adaptive_check"
+mutation = "replace > with >="
+line_has = "if h > h_max {"
+why = """a leverage equal to the largest writes the same number over it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/adaptive.rs"
+function = "Glm::adaptive_check"
+mutation = "replace > with >="
+line_has = "_ if w_sum > unit * edf => pearson / (w_sum - unit * edf),"
+columns = [24]
+why = """at `w_sum = u edf` the other arm gives `pearson / 0`, infinite or not a number, \
+and `precise` and the replay refuse both as they refuse an infinite dispersion"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/adaptive.rs"
+function = "Glm::replay_of"
+mutation = "replace match guard w_sum > unit * edf with true"
+line_has = "_ if w_sum > unit * edf => pearson / (w_sum - unit * edf),"
+why = """`φ` is read by the replay alone, which is infinite for a `φ` that is not above 0 \
+and finite, as this arm's is wherever the weight is not above `u edf`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/adaptive.rs"
+function = "Glm::replay_of"
+mutation = "replace > with >="
+line_has = "_ if w_sum > unit * edf => pearson / (w_sum - unit * edf),"
+why = """at `w_sum = u edf` the other arm gives `pearson / 0`, which the replay refuses \
+as it refuses an infinite dispersion"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "ridge_share"
+mutation = "replace > with >="
+line_has = ".filter(|&e| pen[e] > 0.0 && g[at(e, e)] > 0.0)"
+columns = [29]
+why = """`pen[e] >= 0` also lets in an unpenalized coefficient, whose share is \
+`0 · [(G + P)⁻¹]_ee`: 0, which the fold from 0 by `f64::max` passes over, \
+and NaN (`0 · ∞`), which `f64::max` drops"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "upper_bound_factor"
+mutation = "replace > with >="
+line_has = "if nu > 0.0 && b > 0.0 {"
+columns = [11, 22]
+why = """at `nu = 0` or below, `c = 2/(9 nu)` is infinite or negative and `b` is \
+NaN or negative infinity, so the second clause is false either way; and at \
+`b = 0` the quotient `1/b³` is `+∞`, the other branch's answer (`b` is a \
+difference of finite numbers, so its zero is `+0.0`)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "log_link_unit_deviance"
+mutation = "replace > with >="
+line_has = "let a = if y > 0.0 {"
+why = """`y = 0` reaches the line only where the family takes it, a Tweedie power \
+under 2 (the call is on a row whose target passed `Family::takes`), and there \
+`0^(2−p)` is 0 and `a` is 0 either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "solve_held"
+mutation = "replace > with >="
+line_has = "if held > 0.0 && pen.first() == Some(&0.0) {"
+why = """`held = 0` then writes `pen[0] = 0`, what it holds already, and solves \
+the same system again, which fails as it did, so the answer is `None` and \
+`pen` is as it came, both ways; `held` is never negative"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "Glm::decay_share"
+mutation = "replace > with >="
+line_has = "if w > 0.0 && lam * w + weight != weight {"
+why = """at `w = 0` the second clause is `weight != weight`, false, so the \
+branch is not taken either way; a target's weight is never negative"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "Glm::tracks_tweedie_zeros"
+mutation = "replace < with <="
+line_has = "&& self.cfg.var_power < 2.0"
+why = """the two part only at a power of exactly 2, which `Family::check` \
+refuses, as a model is built and as a state is restored"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "Glm::dispersion_read"
+mutation = "replace > with >="
+line_has = "if !(s_rows > 0.0 && s_pos > 0.0) {"
+columns = [25, 40]
+why = """`s_pos` counts a part of the rows `s_rows` counts, aged alike, so it is \
+never above it (rounding is monotone). At `s_rows = s_pos = 0` the other \
+clause still refuses; at `s_pos = 0` with rows, `q = 0` gives `ratio = 0/0`, \
+a NaN count, an infinite factor and so the same `+∞`. A count of positives \
+above the rows' is only a hand-made state's, within restore's `1e-12`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "Glm::dispersion_read"
+mutation = "replace && with ||"
+line_has = "if !(s_rows > 0.0 && s_pos > 0.0) {"
+why = """the two part only with rows and no positive row, or the reverse. With \
+rows and no positive row, `q = 0` gives `ratio = 0/0`, a NaN count, an \
+infinite factor and so the same `+∞`; positives without rows are not a \
+state the model makes, `s_pos` counting a part of the rows `s_rows` counts"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "Glm::reading_with"
+mutation = "replace > with >="
+line_has = "if e1 > 0.5 * rho && e0 > 0.5 * rho {"
+why = """at `e = ρ/2`, for either count, its difference from `ρ/2` is `+0.0`, \
+so the harmonic form is `1/(∞ + 1/x) = 0`, the other branch's 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "Glm::reading_with"
+mutation = "replace > with >="
+line_has = "if g00 > info_cap {"
+why = """at `g00 = info_cap`, which is above 0 and finite here, the quotient \
+`g00 / info_cap` is exactly 1 and `s² · 1` is `s²`, the other branch's \
+answer"""

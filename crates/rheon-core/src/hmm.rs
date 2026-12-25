@@ -3663,7 +3663,8 @@ mod tests {
 
     /// With a uniform `Π` and `learn = false`, the filter is the classifier:
     /// `p̃` is flat, so `p ∝ f` -- exactly what `ew_class`'s posterior is
-    /// when its classes carry equal weight, at the same ridge. The
+    /// under its plug-in Gaussians (`reg_param` 0) when its classes carry
+    /// equal weight, at the same ridge. The
     /// classifier's ridge is its `precision_prior` times each class's decayed
     /// prior scale, 1/100 after 100 rows a class, and `from_moments` starts
     /// the hmm's scale at 1, so the hmm is built at the classifier's
@@ -3684,7 +3685,12 @@ mod tests {
     fn a_uniform_chain_is_the_classifier() {
         use crate::OnlineModel;
         let d = 2;
-        let mut cls = EwClass::new(EwClassCfg {
+        // Its plug-in Gaussians, the hmm's own form.
+        let plug_in = crate::EwClassOpts {
+            reg_param: Some(0.0),
+            ..Default::default()
+        };
+        let cls_cfg = EwClassCfg {
             n_features: d,
             n_classes: 2,
             decay: Decay::Halflife(f64::INFINITY),
@@ -3695,8 +3701,8 @@ mod tests {
             window_every: None,
             max_rows_between_snapshots: None,
             shrinkage: None,
-        })
-        .unwrap();
+        };
+        let mut cls = EwClass::with_opts(cls_cfg, plug_in).unwrap();
         let mut s = 3u64;
         let rows: Vec<(Vec<f64>, usize)> = (0..200)
             .map(|i| {

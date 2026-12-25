@@ -57,7 +57,7 @@ fn band() -> f64 {
 }
 
 /// A move inside the band at [`LEVEL`], exactly representable beside it.
-const IN_BAND: f64 = 2.328_306_436_538_696_3e-8; // 2^-25
+const IN_BAND: f64 = 2.328_306_436_538_696_3e-8; // 100 / 2^32
 
 /// The fit a pass moves from and to: the intercept at `level`, then moved.
 /// Small moves are judged from a level of 0, where they are representable and
