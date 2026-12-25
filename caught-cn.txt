@@ -520,3 +520,13 @@ crates/rheon-core/src/tobit/refit.rs:262:53: replace >= with < in Tobit::try_fit
 crates/rheon-core/src/tobit/refit.rs:285:37: replace || with && in Tobit::try_fit
 crates/rheon-core/src/tobit/refit.rs:285:59: replace <= with > in Tobit::try_fit
 crates/rheon-core/src/tobit/refit.rs:299:25: delete field done from struct Start expression in Tobit::try_fit
+crates/rheon-core/src/tobit/refit.rs:300:25: delete field passes from struct Start expression in Tobit::try_fit
+crates/rheon-core/src/tobit/refit.rs:319:20: delete ! in Tobit::try_fit
+crates/rheon-core/src/tobit/refit.rs:413:35: replace / with % in Tobit::install
+crates/rheon-core/src/tobit/refit.rs:413:35: replace / with * in Tobit::install
+crates/rheon-core/src/tobit/refit.rs:413:24: replace * with + in Tobit::install
+crates/rheon-core/src/tobit/refit.rs:413:24: replace * with / in Tobit::install
+crates/rheon-core/src/tobit/refit.rs:413:30: replace + with - in Tobit::install
+crates/rheon-core/src/tobit/refit.rs:424:31: replace + with - in Tobit::install
+crates/rheon-core/src/tobit/refit.rs:413:30: replace + with * in Tobit::install
+crates/rheon-core/src/tobit/refit.rs:424:31: replace + with * in Tobit::install

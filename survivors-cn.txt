@@ -130,17 +130,7 @@ crates/rheon-core/src/tobit/refit.rs:344:45: replace > with >= in Tobit::try_fit
 crates/rheon-core/src/tobit/refit.rs:255:29: replace + with - in Tobit::try_fit
 crates/rheon-core/src/tobit/refit.rs:255:29: replace + with * in Tobit::try_fit
 crates/rheon-core/src/tobit/refit.rs:298:25: delete field learned from struct Start expression in Tobit::try_fit
-crates/rheon-core/src/tobit/refit.rs:300:25: delete field passes from struct Start expression in Tobit::try_fit
 crates/rheon-core/src/tobit/refit.rs:301:25: delete field at_room from struct Start expression in Tobit::try_fit
-crates/rheon-core/src/tobit/refit.rs:319:20: delete ! in Tobit::try_fit
 crates/rheon-core/src/tobit/refit.rs:344:55: delete ! in Tobit::try_fit
 crates/rheon-core/src/tobit/refit.rs:395:9: replace Tobit::reached_room with ()
 crates/rheon-core/src/tobit/refit.rs:396:12: delete ! in Tobit::reached_room
-crates/rheon-core/src/tobit/refit.rs:413:35: replace / with % in Tobit::install
-crates/rheon-core/src/tobit/refit.rs:413:35: replace / with * in Tobit::install
-crates/rheon-core/src/tobit/refit.rs:413:24: replace * with + in Tobit::install
-crates/rheon-core/src/tobit/refit.rs:413:24: replace * with / in Tobit::install
-crates/rheon-core/src/tobit/refit.rs:413:30: replace + with - in Tobit::install
-crates/rheon-core/src/tobit/refit.rs:424:31: replace + with - in Tobit::install
-crates/rheon-core/src/tobit/refit.rs:413:30: replace + with * in Tobit::install
-crates/rheon-core/src/tobit/refit.rs:424:31: replace + with * in Tobit::install

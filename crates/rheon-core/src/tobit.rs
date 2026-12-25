@@ -1649,3 +1649,6 @@ mod config_tests;
 
 #[cfg(test)]
 mod accessor_tests;
+
+#[cfg(test)]
+mod room_tests;
