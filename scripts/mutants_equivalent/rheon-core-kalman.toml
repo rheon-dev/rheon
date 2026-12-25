@@ -781,13 +781,6 @@ why = """the term is 0 for any finite `v > 0`, which the line above has checked,
 [[equivalent]]
 file = "crates/rheon-core/src/kalman/nonlinear.rs"
 function = "Kalman::iterated_step"
-mutation = "replace && with ||"
-line_has = "if !(decrement.is_finite() && step.is_finite())"
-why = """a step that is not a number, or at the rounding, leaves the line search nothing to move by (its loop's own test, or `f` undefined), so the search ends here either way"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/kalman/nonlinear.rs"
-function = "Kalman::iterated_step"
 mutation = "replace || with &&"
 line_has = "|| step.abs() <= f64::EPSILON * (1.0 + (eta + delta).abs())"
 why = """a step that is not a number, or at the rounding, leaves the line search nothing to move by (its loop's own test, or `f` undefined), so the search ends here either way"""
@@ -798,24 +791,6 @@ function = "Kalman::iterated_step"
 mutation = "replace * with /"
 line_has = "|| step.abs() <= f64::EPSILON * (1.0 + (eta + delta).abs())"
 columns = [47]
-why = """the threshold is no higher than the line search's own, so a step under the original's ends there with nothing moved"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/kalman/nonlinear.rs"
-function = "Kalman::iterated_step"
-mutation = "replace + with -"
-line_has = """if !(decrement.is_finite() && step.is_finite())
-                || step.abs() <= f64::EPSILON * (1.0 + (eta + delta).abs())"""
-columns = [54]
-why = """the threshold is no higher than the line search's own, so a step under the original's ends there with nothing moved"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/kalman/nonlinear.rs"
-function = "Kalman::iterated_step"
-mutation = "replace + with *"
-line_has = """if !(decrement.is_finite() && step.is_finite())
-                || step.abs() <= f64::EPSILON * (1.0 + (eta + delta).abs())"""
-columns = [54]
 why = """the threshold is no higher than the line search's own, so a step under the original's ends there with nothing moved"""
 
 [[equivalent]]

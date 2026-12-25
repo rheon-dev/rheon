@@ -2140,6 +2140,21 @@ functions or window operators, outside the `Moves:` grammar.
   to 1, the link's factor there was 0/0, and `se_gate="log_odds"` withheld every
   row that `"probability"` served. The share above a cut is now summed from the
   classes above it. The model is in no release.
+- **The Tweedie deviance is its value wherever that is a double** (PLAN 1097).
+  At `var_power` 12, a target of 1.4e-31 and a mean of 1 it was infinite for
+  6.29e306, and at a target of 0 infinite where `mu^(1 - p)` is; a target of
+  1e308 over a mean of 1e120 at `var_power` 5 gave 0 for 5e-173, over 1e150 at 4
+  gave -1e-300 for 6.7e-143, and a `var_power` past 1e154 could give 0 where it
+  is infinite. It is now formed by logarithms where a term of the sum is past
+  the largest double or `mu^(1 - p)` is below the smallest normal one, and
+  every other row keeps its bits. Moves: `glm.*` and `kalman.*` under
+  `family="tweedie"`, on such rows.
+- **`multinomial`'s step that is undone keeps the prior's pull** (PLAN 1105). A
+  step past the largest double is undone and counted in `solve_failures`, as one
+  whose matrix does not factor is, but only the second kept the decay the
+  prior's gradient had taken since the last step; the next step then added the
+  prior back over too few rows. Reached at weights of 1e50 by a feature that goes
+  from 1e-100 to 1e100. The model is in no release.
 - **`kalman` under the log or logit link no longer stops for good after one far
   target** (PLAN 1028). Past an index of ±30 the mean is flat, and the step
   read it as still rising: each row past it moved nothing and took the

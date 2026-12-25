@@ -876,3 +876,5 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 1070. **`solve_qp` takes no ray for a slope under 1.5e-162** -- a ray is measured in units where its square is a double; what is left is 1101
 - [x] 1074. **`solve_qp` answers `Failed` where 5e-324 is left of the sum** -- the allowance has a floor of a few least doubles
 - [x] 1110. **The nonlinear `kalman`'s mode search takes an overflow for an optimum** -- only a step that is not finite ends the search; an infinite decrement leaves the row to the bracket
+- [x] 1097. **The Tweedie deviance is infinite where it is a double** -- formed by logarithms where a term of the plain sum is not finite or `mu^(1-p)` is below the normal doubles, and its last term alone at `y = 0`; `glm`'s own copy is 1118
+- [x] 1105. **`multinomial`'s step that is undone may leave the prior's pull at 0** -- the pull is set to 0 only by a step that is taken; `ordinal`'s same fault is 1115
