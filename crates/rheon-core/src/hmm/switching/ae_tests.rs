@@ -886,11 +886,28 @@ fn the_regimes_are_seeded_by_batch_em_from_residual_bins() {
         data(i, if i % 8 < 4 { 2.0 + x } else { -3.0 - x / 2.0 } + e)
     };
     let constant = |i: usize| data(i, 3.0);
-    let shapes: [(&str, &dyn Fn(usize) -> (f64, f64, f64, f64), bool, bool); 4] = [
+    // A level far above the spread, which the shift `y0` takes out.
+    let offset = |i: usize| {
+        let (x, y, e, w) = mixed(i);
+        (x, y + 1000.0, e, w)
+    };
+    // The row of the largest residual weighs at the rounding of the rest, so
+    // its mid-weight is the whole of it.
+    let tail = |i: usize| {
+        let (x, y, e, w) = mixed(i);
+        if i == 23 {
+            (x, 40.0, e, 1e-30)
+        } else {
+            (x, y, e, w)
+        }
+    };
+    let shapes: [(&str, &dyn Fn(usize) -> (f64, f64, f64, f64), bool, bool); 6] = [
         ("switching", &mixed, true, false),
         ("variance only", &mixed, false, false),
         ("an exact fit", &constant, true, false),
         ("exogenous", &mixed, true, true),
+        ("a level far above the spread", &offset, true, false),
+        ("a weightless last row", &tail, true, false),
     ];
     for (what, row, switching, tvtp) in shapes {
         let n = 24;
