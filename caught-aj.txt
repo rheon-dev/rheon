@@ -1372,3 +1372,15 @@ crates/rheon-core/src/garch/fit.rs:1662:5: replace with_inputs -> (Vec<Vec<f64>>
 crates/rheon-core/src/garch/fit.rs:1662:5: replace with_inputs -> (Vec<Vec<f64>>, Vec<f64>) with (vec![vec![-1.0]], vec![1.0])
 crates/rheon-core/src/garch/fit.rs:1662:5: replace with_inputs -> (Vec<Vec<f64>>, Vec<f64>) with (vec![vec![-1.0]], vec![-1.0])
 crates/rheon-core/src/garch/fit.rs:1663:10: replace == with != in with_inputs
+crates/rheon-core/src/garch/fit.rs:1413:5: replace fit -> Option<StartFit> with None
+crates/rheon-core/src/garch/fit.rs:1442:16: replace /= with %= in fit
+crates/rheon-core/src/garch/fit.rs:1464:23: replace + with - in fit
+crates/rheon-core/src/garch/fit.rs:1464:23: replace + with * in fit
+crates/rheon-core/src/garch/fit.rs:1477:20: delete ! in fit
+crates/rheon-core/src/garch/fit.rs:1498:20: replace /= with %= in fit
+crates/rheon-core/src/garch/fit.rs:1500:23: replace && with || in fit
+crates/rheon-core/src/garch/fit.rs:1500:27: delete ! in fit
+crates/rheon-core/src/garch/fit.rs:1540:34: replace / with % in fit
+crates/rheon-core/src/garch/fit.rs:1543:20: replace /= with %= in fit
+crates/rheon-core/src/garch/fit.rs:1672:47: replace + with - in with_inputs
+crates/rheon-core/src/garch/fit.rs:1672:43: replace * with + in with_inputs

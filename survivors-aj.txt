@@ -13,26 +13,16 @@ crates/rheon-core/src/garch/fit.rs:1381:31: replace * with / in constant_varianc
 crates/rheon-core/src/garch/fit.rs:1383:13: replace <= with > in constant_variance
 crates/rheon-core/src/garch/fit.rs:1382:84: replace * with + in constant_variance
 crates/rheon-core/src/garch/fit.rs:1382:84: replace * with / in constant_variance
-crates/rheon-core/src/garch/fit.rs:1413:5: replace fit -> Option<StartFit> with None
-crates/rheon-core/src/garch/fit.rs:1442:16: replace /= with %= in fit
 crates/rheon-core/src/garch/fit.rs:1442:16: replace /= with *= in fit
 crates/rheon-core/src/garch/fit.rs:1444:13: replace && with || in fit
-crates/rheon-core/src/garch/fit.rs:1464:23: replace + with - in fit
-crates/rheon-core/src/garch/fit.rs:1464:23: replace + with * in fit
 crates/rheon-core/src/garch/fit.rs:1469:27: delete - in fit
-crates/rheon-core/src/garch/fit.rs:1477:20: delete ! in fit
-crates/rheon-core/src/garch/fit.rs:1498:20: replace /= with %= in fit
 crates/rheon-core/src/garch/fit.rs:1498:20: replace /= with *= in fit
-crates/rheon-core/src/garch/fit.rs:1500:23: replace && with || in fit
 crates/rheon-core/src/garch/fit.rs:1500:19: replace > with == in fit
 crates/rheon-core/src/garch/fit.rs:1500:19: replace > with < in fit
 crates/rheon-core/src/garch/fit.rs:1500:19: replace > with >= in fit
 crates/rheon-core/src/garch/fit.rs:1500:47: replace || with && in fit
-crates/rheon-core/src/garch/fit.rs:1500:27: delete ! in fit
 crates/rheon-core/src/garch/fit.rs:1502:17: replace && with || in fit
-crates/rheon-core/src/garch/fit.rs:1540:34: replace / with % in fit
 crates/rheon-core/src/garch/fit.rs:1540:34: replace / with * in fit
-crates/rheon-core/src/garch/fit.rs:1543:20: replace /= with %= in fit
 crates/rheon-core/src/garch/fit.rs:1543:20: replace /= with *= in fit
 crates/rheon-core/src/garch/fit.rs:1557:31: replace <= with > in fit
 crates/rheon-core/src/garch/fit.rs:1557:40: replace * with + in fit
@@ -70,9 +60,7 @@ crates/rheon-core/src/garch/fit.rs:1674:17: replace / with % in with_inputs
 crates/rheon-core/src/garch/fit.rs:1674:17: replace / with * in with_inputs
 crates/rheon-core/src/garch/fit.rs:1672:36: replace * with + in with_inputs
 crates/rheon-core/src/garch/fit.rs:1672:36: replace * with / in with_inputs
-crates/rheon-core/src/garch/fit.rs:1672:47: replace + with - in with_inputs
 crates/rheon-core/src/garch/fit.rs:1672:47: replace + with * in with_inputs
-crates/rheon-core/src/garch/fit.rs:1672:43: replace * with + in with_inputs
 crates/rheon-core/src/garch/fit.rs:1672:43: replace * with / in with_inputs
 crates/rheon-core/src/garch/fit.rs:1679:21: replace && with || in with_inputs
 crates/rheon-core/src/garch/fit.rs:1679:15: replace > with == in with_inputs
