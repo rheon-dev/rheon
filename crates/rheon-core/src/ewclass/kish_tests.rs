@@ -71,3 +71,17 @@ fn a_diagonal_classifiers_size_fades_to_zero_with_its_squares() {
     m.step(&[1.0, 1.0], &[None], 600.0, 1.0);
     assert_eq!(m.label_kish(), 0.0);
 }
+
+/// The size is read down to the smallest normal weight, one row's size 1
+/// there, and is 0 below it, where the weight has no digits to read
+/// ([`crate::sqsum::count`]).
+#[test]
+fn the_size_is_read_while_the_weight_is_a_normal_double() {
+    for (half_lives, want) in [(1022.0, 1.0), (1030.0, 0.0)] {
+        let mut m = EwClass::new(cfg(Covariance::Full, 1.0)).unwrap();
+        m.step(&[1.0, 1.0], &[Some(0.0)], 0.0, 1.0);
+        m.step(&[1.0, 1.0], &[None], half_lives, 1.0);
+        assert_eq!(m.classes[0].n_eff(), 0.5f64.powf(half_lives));
+        assert_eq!(m.label_kish(), want, "{half_lives}");
+    }
+}
