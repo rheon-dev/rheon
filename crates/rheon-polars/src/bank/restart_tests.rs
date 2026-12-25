@@ -15,7 +15,8 @@ const W: f64 = 1e-17;
 fn spec(model: &str) -> Spec {
     serde_json::from_str(&format!(
         r#"{{"name": "s", "model": {model}, "targets": ["y"], "features": ["x"],
-            "half_life": "inf", "weight": "w", "emit_tails": true}}"#
+            "half_life": "inf", "weight": "w", "emit_tails": true, "emit_sigma": true,
+            "emit_zscore": true, "emit_metrics": true, "emit_drift": true, "resid_quantiles": [0.5]}}"#
     ))
     .unwrap()
 }
