@@ -102,3 +102,51 @@ kind = "loop"
 why = """with held coordinates in the sum the size of its terms can turn \
 negative, and so its rounding: where nothing is left of the sum, each pass of \
 the refinement then adds 0 and halves 0, for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_qp"
+mutation = "replace < with <="
+line_has = "&& r.end < alpha"
+kind = "tie"
+why = """differs only where the ray's lowest point is exactly at the bound that blocks: the step is the same either way, and only whether that bound is noted in the working set differs. Measured on six exact ties: the same point, status and iteration count"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_subproblem_psd"
+mutation = "replace < with <="
+line_has = "while steepest * unit < LEAST_SLOPE {"
+kind = "rounding"
+why = """differs only for a slope of exactly 2^-500, which the mutant measures in units 2^500 times larger: a ray's length is free. Measured on a slight curvature at that slope: the answer moves by 1 ulp"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_subproblem_psd"
+mutation = "replace < with >"
+line_has = "while steepest * unit < LEAST_SLOPE {"
+kind = "loop"
+why = """every slope above 2^-500 then enlarges the unit until it is infinite, and infinity stays above: the solve loops"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_subproblem_psd"
+mutation = "replace * with /"
+line_has = "while steepest * unit < LEAST_SLOPE {"
+kind = "loop"
+why = """a slope below 2^-500 is divided by a unit that only grows, so it never reaches 2^-500: the solve loops"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_subproblem_psd"
+mutation = "replace /= with %="
+line_has = "unit /= LEAST_SLOPE;"
+kind = "loop"
+why = """1 %= 2^-500 is 0, so the slope in that unit stays 0: the solve loops"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_subproblem_psd"
+mutation = "replace /= with *="
+line_has = "unit /= LEAST_SLOPE;"
+kind = "loop"
+why = """the unit then shrinks to 0, so the slope in it never reaches 2^-500: the solve loops"""

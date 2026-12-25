@@ -1,4 +1,3 @@
-crates/rheon-core/src/qp.rs:1294:30: replace < with <= in solve_qp
 crates/rheon-core/src/qp.rs:1573:37: replace + with * in sum_left
 crates/rheon-core/src/qp.rs:1604:30: replace > with >= in reflect_about_the_largest
 crates/rheon-core/src/qp.rs:1616:57: replace * with + in reflect_about_the_largest
@@ -6,33 +5,3 @@ crates/rheon-core/src/qp.rs:1617:40: replace * with + in reflect_about_the_large
 crates/rheon-core/src/qp.rs:1618:43: replace / with * in reflect_about_the_largest
 crates/rheon-core/src/qp.rs:1670:18: replace > with >= in lowest_along
 crates/rheon-core/src/qp.rs:1670:41: replace > with >= in lowest_along
-crates/rheon-core/src/qp.rs:2243:63: replace + with * in solve_subproblem_psd
-crates/rheon-core/src/qp.rs:2243:56: replace * with + in solve_subproblem_psd
-crates/rheon-core/src/qp.rs:2243:56: replace * with / in solve_subproblem_psd
-crates/rheon-core/src/qp.rs:2246:19: replace |= with &= in solve_subproblem_psd
-crates/rheon-core/src/qp.rs:2246:28: replace > with == in solve_subproblem_psd
-crates/rheon-core/src/qp.rs:2246:28: replace > with < in solve_subproblem_psd
-crates/rheon-core/src/qp.rs:2246:28: replace > with >= in solve_subproblem_psd
-crates/rheon-core/src/qp.rs:2246:43: replace + with - in solve_subproblem_psd
-crates/rheon-core/src/qp.rs:2246:43: replace + with * in solve_subproblem_psd
-crates/rheon-core/src/qp.rs:2246:36: replace * with + in solve_subproblem_psd
-crates/rheon-core/src/qp.rs:2246:36: replace * with / in solve_subproblem_psd
-crates/rheon-core/src/qp.rs:2249:12: delete ! in solve_subproblem_psd
-crates/rheon-core/src/qp.rs:2254:35: replace < with == in solve_subproblem_psd
-crates/rheon-core/src/qp.rs:2254:35: replace < with > in solve_subproblem_psd
-crates/rheon-core/src/qp.rs:2254:35: replace < with <= in solve_subproblem_psd
-crates/rheon-core/src/qp.rs:2254:28: replace * with + in solve_subproblem_psd
-crates/rheon-core/src/qp.rs:2254:28: replace * with / in solve_subproblem_psd
-crates/rheon-core/src/qp.rs:2255:22: replace /= with %= in solve_subproblem_psd
-crates/rheon-core/src/qp.rs:2255:22: replace /= with *= in solve_subproblem_psd
-crates/rheon-core/src/qp.rs:2259:38: replace * with + in solve_subproblem_psd
-crates/rheon-core/src/qp.rs:2259:38: replace * with / in solve_subproblem_psd
-crates/rheon-core/src/qp.rs:2259:29: delete - in solve_subproblem_psd
-crates/rheon-core/src/qp.rs:2261:31: replace += with -= in solve_subproblem_psd
-crates/rheon-core/src/qp.rs:2261:31: replace += with *= in solve_subproblem_psd
-crates/rheon-core/src/qp.rs:2261:40: replace * with + in solve_subproblem_psd
-crates/rheon-core/src/qp.rs:2261:40: replace * with / in solve_subproblem_psd
-crates/rheon-core/src/qp.rs:2261:55: replace + with - in solve_subproblem_psd
-crates/rheon-core/src/qp.rs:2261:55: replace + with * in solve_subproblem_psd
-crates/rheon-core/src/qp.rs:2261:50: replace * with + in solve_subproblem_psd
-crates/rheon-core/src/qp.rs:2261:50: replace * with / in solve_subproblem_psd
