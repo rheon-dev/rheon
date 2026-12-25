@@ -50,9 +50,10 @@
 //! t = x + η (x³+x)/4 + η² (5x⁵+16x³+3x)/96 + η³ (3x⁷+19x⁵+17x³−15x)/384
 //! ```
 //!
-//! whose error is of order `η⁴`, below `10⁻¹⁷` there; the CDF inverts that
-//! expansion by Newton steps on `x`, and is 0 or 1 past `|t| = 40`, where
-//! the tail is below the least double.
+//! whose error is of order `η⁴`, below `10⁻¹⁷` at the centre and up to
+//! `4·10⁻⁸` of the tail at `|t| = 37`; the CDF inverts that expansion by
+//! Newton steps on `x`, and is 0 or 1 past `|t| = 40`, where the tail is
+//! below the least double.
 //!
 //! **Expected shortfall** (lower tail, `ν > 1`): `E[Z | Z ≤ t_α] =
 //! −(ν + t_α²)/(ν − 1) f(t_α)/α = −(1 + η t_α²)/(1 − η) f(t_α)/α`.

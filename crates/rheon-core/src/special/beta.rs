@@ -100,7 +100,7 @@ fn ln_front(a: f64, b: f64, x: f64, y: f64) -> f64 {
 }
 
 /// `xᵃ yᵇ / B(a, b)`. Where the product is a normal number, and so is that
-/// of the two powers (each at most 1, so neither is then below one: at
+/// of the two powers (each at most 1, so neither power is then subnormal: at
 /// shapes of some hundreds `1/B` is `1e250` and brings back a product that
 /// has lost its digits), as the product: each power within an ulp or two
 /// (`(1 − x)ᵇ` as

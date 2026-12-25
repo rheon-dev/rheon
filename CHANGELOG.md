@@ -1376,7 +1376,9 @@ functions or window operators, outside the `Moves:` grammar.
   statistics, kept as their expectation given the regime now, then a ridge
   (`precision_prior`) and a prior variance worth `prior_rows` rows
   (default 1) in the M-step. Without `coefs` and `variances` it fits its
-  first `warm_rows` learned rows by batch EM to convergence first; with
+  first `warm_rows` learned rows by batch EM to convergence first, each row
+  weighed over every path of the chain, also where its likeliest regime is
+  one the chain can hardly be in; with
   them and `learn=False` it filters at them. A new field `pred_<t>`, the
   regime means weighted by `predicted_state<j>`, is read before the row;
   `coef` holds each regime's coefficients, then its variance. Against
@@ -1556,22 +1558,20 @@ functions or window operators, outside the `Moves:` grammar.
   other units.
 - **`hmm` counts a row whose likeliest state the chain cannot be in.** Where a
   transition is exactly 0 (a `transition` with zeros, or
-  `transition_prior=0`), a row over 745 nats likelier under a state the chain
-  could not reach moved the states, the filter and `weight_sum`, but not the
-  transition counts. The counts read the densities about the largest of all
-  the states, beside which every one the chain could be in was 0; from 708
-  nats they lost digits. Such a row now adds its weight, split by its own
-  posterior. In 2.2.0 as well: with states at 0, 1 and 1000 and no way into the
+  `transition_prior=0`), or under the least normal double, `2.2e-308`, a row
+  over 745 nats likelier under a state the chain could not reach moved the
+  states, the filter and `weight_sum`, but not the transition counts. The
+  counts read the densities about the largest of all the states, beside which
+  every one the chain could be in was 0; from 708 nats they lost digits. Such
+  a row now adds its weight, split by its own posterior. Every release from
+  1.0.0 has the fault: with states at 0, 1 and 1000 and no way into the
   third, rows at 1000 taught the second state's transitions nothing.
-  - The start of a Markov-switching `hmm` (`target`) gave up its fit at such a
-    row and counted a solve failure; it now reads the row.
-  - Every other row keeps its bits.
-  - A model saved by 2.2.0 or earlier loads and continues from all it holds:
-    its counts, states and filter, to the bit until such a row comes. From the
-    first one after the load it counts them, so its transition chances then
-    differ from what 2.2.0 would have given. Nothing restarts, and rows lost
-    before the save stay lost. A Markov-switching model saved while it waited
-    to start can start from another fit; one that had started is not moved.
+  - Every row whose joint is a normal double keeps its bits.
+  - A model saved by any earlier release loads and continues from all it
+    holds: its counts, states and filter, to the bit until such a row comes.
+    It counts such rows from its load on, so its transition chances then
+    differ from what that release would have given. Nothing restarts, and
+    rows lost before the save stay lost.
 
   Moves: `hmm.predicted_*` and the filter's outputs from the first such row on,
   because the counts now hold it.
@@ -1580,18 +1580,28 @@ functions or window operators, outside the `Moves:` grammar.
   distribution function is read from a series whose `x⁷` passes the largest
   double from about `1e44` scales out, and the report was null, with
   `withheld_reason="infinite"`. The tail there is below the least double, as
-  it is from 40 scales on. In 2.2.0 as well. The fit does not change.
-- **The incomplete beta function keeps its digits at shapes of some hundreds.**
-  `I_x(a, b)` is `x^a (1 − x)^b` over a constant, and with both shapes large
-  the two powers' product can be under the least normal double while the
-  constant, near `1e-250`, brings the value back. The digits lost in between
-  were not noticed: on 3,000 random shapes from 20 to 2,000, 32 values were off
-  by over `1e-12` of themselves and the worst by a fifth; the worst is now
-  `1e-12`. Over 87,000 more, 335 moved, none with a shape under 140: tail
-  probabilities under `2e-10` by more than `1e-9` of themselves, larger ones
-  in their last digits. The F test's p-values read it, where both degrees of
-  freedom are some hundreds. Student's t, whose second shape is a half, keeps
-  its bits down to `1e-307`.
+  it is from 40 scales on. In 2.2.0 as well.
+  Without `resolution` the fit does not read the distribution function and
+  does not change.
+- **The incomplete beta function keeps its digits where `x^a (1 − x)^b` is
+  under the least normal double.** `I_x(a, b)` is that product over `B(a, b)`
+  times a continued fraction. With both shapes large the product can be
+  subnormal while `1/B(a, b)`, up to `1e308`, brings the value back; the
+  digits the product had lost were not noticed. At `a = 1500`, `b = 140`,
+  `x = 0.6762171705881522` it gave `3.19e-118` for `2.37e-118`. On a grid of
+  5,924 points at shapes from 140 to 2,000 the worst error was 0.35 of the
+  value and is now `1.0e-12`, against the function's series in mpmath at 50
+  and 100 digits. The grid takes the mean, up to 60 standard deviations either
+  side, and both sides of the underflow.
+  - A value can move only where it is under about `2.2e-308 / (a B(a, b))`:
+    `1e-225` with both shapes at 140, `3e-9` at 500; those over `1e-9` moved
+    in their last digits. The F test's p-values read it. Student's t, whose
+    second shape is a half, moves only under `1e-305`.
+  - Still wrong at enormous shapes, as in 2.2.0. The continued fraction stops
+    at its cap of terms and does not say so, and a side of it is chosen by an
+    `x` that has rounded to 1. `student_t_sf(20, df)` is 0.5 at `df = 1e20`,
+    where the tail is `2.8e-89`. `betainc(a, a, 0.5)` is 0.5045 at `a = 1e14`,
+    and is off by about `3e-16` of itself times the shape below that.
 - **`garch` steps to the nearest point inside its limits.** A step that would
   leave the limits (`α, β ≥ 0`, `α + β ≤ 0.9999` and the like) goes to the
   nearest point inside them. Where the usual sweeps do not settle, that point
