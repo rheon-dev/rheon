@@ -122,16 +122,6 @@ refuse"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/held_median.rs"
-function = "Tree::median"
-mutation = "replace || with &&"
-line_has = "if total.is_nan() || total <= 0.0 {"
-why = """the total is a sum of weights each finite and at least 0 (a rescale \
-multiplies by `2^-512`), so it is never NaN nor below 0; at a total of 0 \
-every weight is 0, and the walk ends in the definition's, which finds no \
-positive weight and returns `None`, as the guard does"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/held_median.rs"
 function = "Tree::quantile"
 mutation = "replace < with <="
 line_has = """let clear = if exact_target {

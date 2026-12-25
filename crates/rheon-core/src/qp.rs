@@ -827,6 +827,8 @@ pub(crate) fn forgets_its_start(
     work: &mut QpWork,
     shift: impl Fn(usize) -> f64,
 ) -> bool {
+    #[cfg(test)]
+    ELIMINATIONS.set(ELIMINATIONS.get() + 1);
     let u = &mut work.l_ff;
     u.clear();
     u.resize(k * k, 0.0);
@@ -988,6 +990,9 @@ thread_local! {
     /// reach the real one.
     pub(crate) static MAX_ITER_CAP: std::cell::Cell<Option<usize>> =
         const { std::cell::Cell::new(None) };
+    /// The eliminations [`forgets_its_start`] made on this thread: the fit
+    /// does not show one made for nothing.
+    pub(crate) static ELIMINATIONS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 /// Solve `min_{x in R^d} 0.5 x^T H x - c^T x` subject to `lo <= x <= hi`

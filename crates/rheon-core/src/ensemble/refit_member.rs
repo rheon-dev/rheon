@@ -159,3 +159,6 @@ pub(crate) fn refit_room<M: RefitBase>(m: &M, share: u64) -> u64 {
     let room = share.saturating_sub(sums_bytes(m)).saturating_sub(headers) / 9 * 8;
     room.saturating_add(m.beside_room()).max(1)
 }
+
+#[cfg(test)]
+mod bytes_tests;

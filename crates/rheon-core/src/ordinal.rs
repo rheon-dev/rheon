@@ -504,6 +504,8 @@ mod recheck_tests;
 mod review_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod undone_tests;
 
 pub use link::OrdinalLink;
 
@@ -814,6 +816,8 @@ struct Hook {
     /// Turn off the second-order bias term to compare against first-order
     /// Fisher scoring.
     first_order: bool,
+    /// Every step's factorization fails.
+    factor_fails: bool,
 }
 
 /// Ordinal (cumulative-link) regression fitted online (the module docs).
@@ -1466,10 +1470,15 @@ impl Ordinal {
             age: self.ridge_age,
         };
         prior.info_into(link, &w.theta, beta, &mut w.so.cats, &mut w.h);
-        self.pull = 0.0;
         // The gate reads `H` where this step read it.
         self.step_at.clone_from(&self.params);
-        if !fit::factor(&w.h, m, &mut w.l) {
+        #[cfg(test)]
+        let failed = w.hook.factor_fails;
+        #[cfg(not(test))]
+        let failed = false;
+        if failed || !fit::factor(&w.h, m, &mut w.l) {
+            // No step: the prior's pull keeps the decay since the last
+            // step that was taken.
             self.solve_failures += 1;
             return;
         }
@@ -1536,7 +1545,9 @@ impl Ordinal {
                 }
             }
             std::mem::swap(&mut self.params, &mut w.cand);
+            self.pull = 0.0;
         } else {
+            // Not finite: no step either, and the pull is kept.
             self.solve_failures += 1;
         }
     }

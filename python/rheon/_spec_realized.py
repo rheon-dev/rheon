@@ -46,7 +46,10 @@ def realized(
     Lee-Mykland window). This model's own parameters:
 
     ``targets``
-        One or more return columns (or formula targets) evaluated independently. Required.
+        One or more return columns (or formula targets) evaluated independently.
+        Required. Returns are taken about zero, so a constant mean enters every square
+        and product: subtract it first, taken from past rows, where it is not
+        negligible.
     ``window_rows``
         Hard window of the latest this many positive-weight rows, replacing decay (at
         least 1). A window of ``W`` returns holds ``W - 1`` adjacent pairs and ``W - 2``

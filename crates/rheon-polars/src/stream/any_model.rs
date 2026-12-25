@@ -854,7 +854,11 @@ impl AnyModel {
         match self {
             AnyModel::Rls(m) => m.take_started_again(),
             AnyModel::Krls(m) => m.take_started_again(),
-            _ => false,
+            _ => {
+                #[cfg(test)]
+                ASKED_IN_VAIN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                false
+            }
         }
     }
 
@@ -1320,10 +1324,14 @@ impl AnyModel {
             AnyModel::Glm(m) => m.coefficient_row_into(j, dst),
             AnyModel::Expectile(m) => m.coefficient_row_into(j, dst),
             AnyModel::Tobit(m) => m.coefficient_row_into(j, dst),
-            _ => copy(
-                self.coefficients().as_ref().and_then(|rows| rows.get(j)),
-                dst,
-            ),
+            _ => {
+                #[cfg(test)]
+                ROWS_THROUGH_COEFFICIENTS.with(|n| n.set(n.get() + 1));
+                copy(
+                    self.coefficients().as_ref().and_then(|rows| rows.get(j)),
+                    dst,
+                )
+            }
         }
     }
 
@@ -1537,3 +1545,21 @@ mod counted_tests {
 
 #[cfg(test)]
 mod wrapper_tests;
+
+/// For the tests: the calls of [`AnyModel::take_started_again`] on a kind
+/// that never starts again. A row asks only a kind that may
+/// ([`AnyModel::may_start_again`]), so this stays 0.
+#[cfg(test)]
+pub(super) static ASKED_IN_VAIN: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
+#[cfg(test)]
+thread_local! {
+    /// The coefficient rows this thread read through [`AnyModel::coefficients`],
+    /// a copy of every row, for [`AnyModel::coefficient_row_into`].
+    static ROWS_THROUGH_COEFFICIENTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+#[path = "any_model_row_tests.rs"]
+mod row_tests;

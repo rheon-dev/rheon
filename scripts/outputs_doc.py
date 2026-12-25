@@ -718,10 +718,17 @@ ALSO_NULL: dict[str, str] = {
     "n_dropped_<t>": "never",
     **{
         f"pc<j>_{s}": (
-            "while withheld, and while the component is not told apart from the one above it "
-            "or below it (`not_separated`)"
+            "while withheld, until Kish's effective size passes `<j> + 1`, and under `oja` while "
+            "its rate has not found the component (`not_separated`)"
         )
-        for s in ("var", "share", "loading_<f>", "score")
+        for s in ("var", "share")
+    },
+    **{
+        f"pc<j>_{s}": (
+            "while `pc<j>_var` is, and while the component is not told apart from the one above "
+            "it or below it (`not_separated`)"
+        )
+        for s in ("loading_<f>", "score")
     },
     "mi_mm_<f>_<t>": (
         "while withheld (which includes the rows held to learn bin edges under `bin_warm_rows` "
@@ -1161,8 +1168,9 @@ SHARED_FIELDS: list[tuple[str, str, str]] = [
         "feature spread seen so far; the row still teaches it). "
         "`scale_ratio_moved` is a `corrchange` span past its critical value whose two columns' "
         "scale ratio moved inside it, so its `flag` is null. `not_separated` is a `pca` component "
-        "the data does not yet tell apart from a neighbor: the test of the equality of their two "
-        "eigenvalues does not pass. `level_beyond_sample` is a `tdigest` or `ddsketch` level "
+        "the data does not yet tell apart from a neighbor: the gap between their two variances "
+        "is not past its sampling error, and its loadings and score are null. "
+        "`level_beyond_sample` is a `tdigest` or `ddsketch` level "
         "past what the rows before it identify, `1/(n + 1)` or `n/(n + 1)` of `n` rows. "
         "`feature_negative` is a `garch` row under GARCH or GJR with an input below 0, which its "
         "variance equation cannot read: the row reports nothing and is learned as a row of "

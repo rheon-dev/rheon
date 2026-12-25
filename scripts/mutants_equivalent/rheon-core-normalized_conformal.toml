@@ -25,3 +25,13 @@ function = "NormalizedConformal::quantile"
 mutation = "replace > with >="
 line_has = "if !(total_w.is_finite() && total_w > 0.0) {"
 why = """a window that is not empty holds only weights of `MIN_POSITIVE` or more, so their sum is above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/normalized_conformal.rs"
+function = "NormalizedConformal::min_window_for_coverage"
+mutation = "replace < with <="
+line_has = "if n < 2 * from {"
+why = """the two part only where `n` is `2^(e+1)`. At `e` one under the top \
+power the next pass gives that same `2^(e+1)`: its `ceil((m - from) / d)` is no \
+larger, so it takes `from`. At the top power `2^(e+1)` is over `exact`, which \
+`least` already holds"""

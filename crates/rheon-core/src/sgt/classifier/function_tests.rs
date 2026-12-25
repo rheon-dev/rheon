@@ -125,7 +125,8 @@ fn a_model_reports_its_shape_its_weight_and_its_trees() {
 }
 
 /// The bytes held: a header of 48, and each tree's header of 32, its root's
-/// leaf of 171 bytes at two features, and two empty observers of 34.
+/// leaf of 171 bytes at two features, 203 under a softmax, and two empty
+/// observers of 34.
 #[test]
 fn a_new_models_bytes_are_its_headers_and_roots() {
     let m = SgtClassifier::new(cfg(2)).unwrap();
@@ -134,7 +135,7 @@ fn a_new_models_bytes_are_its_headers_and_roots() {
     assert_eq!((m.total_branches(), m.n_splits()), (0, 0));
     assert_eq!(m.active_leaves(), 1);
     let m = SgtClassifier::new(cfg(3)).unwrap();
-    assert_eq!(m.state_bytes(), 48 + 3 * (32 + 171 + 68));
+    assert_eq!(m.state_bytes(), 48 + 3 * (32 + 203 + 68));
     assert_eq!(
         (m.n_outputs(), m.total_leaves(), m.active_leaves()),
         (4, 3, 3)

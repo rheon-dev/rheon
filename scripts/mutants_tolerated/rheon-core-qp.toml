@@ -9,17 +9,6 @@ why = """the reported multiplier is off by twice what the last corrections added
 [[tolerated]]
 file = "crates/rheon-core/src/qp.rs"
 function = "solve_subproblem"
-mutation = "replace += with -="
-line_has = """
-size += t.abs();
-                }
-                let helped"""
-kind = "loop"
-why = """the sum's rounding is then negative, so only a correction that stops halving ends the refinement: a residual of exactly 0 halves 0 for ever, and the solve loops"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/qp.rs"
-function = "solve_subproblem"
 mutation = "replace * with +"
 line_has = "let helped = left.abs() <= 0.5 * last;"
 kind = "loop"
@@ -117,7 +106,7 @@ function = "solve_subproblem_psd"
 mutation = "replace < with <="
 line_has = "while steepest * unit < LEAST_SLOPE {"
 kind = "rounding"
-why = """differs only for a slope of exactly 2^-500, which the mutant measures in units 2^500 times larger: a ray's length is free. Measured on a slight curvature at that slope: the answer moves by 1 ulp"""
+why = """differs only where the slope in the unit so far is exactly 2^-500, so for a slope of 2^-500 or 2^-1000, which the mutant measures in units 2^500 times larger: a ray's length is free. Measured on a slight curvature at that slope: the answer moves by 1 ulp"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/qp.rs"

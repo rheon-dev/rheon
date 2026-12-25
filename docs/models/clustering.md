@@ -638,7 +638,7 @@ A stochastic gradient tree (Gouk, Pfahringer and Frank, 2019) of logits: one tre
 |---|---|
 | **Use when** | Class boundaries are nonlinear and you want the log-loss itself, not a proxy such as information gain, to decide each split; use [`hoeffding_tree_classifier`](#hoeffding_tree_classifier--incremental-classification-tree) for a tree of class counts, [`amf_classifier`](#amf_classifier--aggregated-mondrian-forest-classification) for calibrated probabilities from a forest. |
 | **Inputs & outputs** | `features`, `label`, `classes` → `class`, `p_<label>` (no `coef`). |
-| **Cost & state** | A row walks one path a tree and updates its leaf's statistics and one bin a feature. Each leaf holds `155 + 8 k` bytes on $k$ features and each branch `20`; an active leaf adds `34 + 56 * max_bins` bytes a feature (`1,826` at the default 32 bins) for two classes, `34 + 88 * max_bins` (`2,850`) for more, the trees together within `max_state_bytes` (default 256 KiB). |
+| **Cost & state** | A row walks one path a tree and updates its leaf's statistics and one bin a feature. Each leaf holds `155 + 8 k` bytes on $k$ features, `187 + 8 k` for more than two classes, and each branch `20`; an active leaf adds `34 + 56 * max_bins` bytes a feature (`1,826` at the default 32 bins) for two classes, `34 + 104 * max_bins` (`3,362`) for more, the trees together within `max_state_bytes` (default 256 KiB). |
 | **Decay & window** | Refuses `half_life`, `lam`, and `window_size`: the trees accumulate their gradients over every row alike. |
 | **Warm-up & gates** | Default `min_weight=0`; the first labeled row gives the first probabilities. |
 
@@ -653,7 +653,13 @@ v = -\frac{\bar g}{\bar h + \lambda}, \qquad
 \Delta L = \sum_j \frac{W_j}{W} \left[ (v_j - v_0)\,\bar g_j + \tfrac{1}{2} (v_j^2 - v_0^2)\,\bar h_j \right]
 ```
 
-with $v_0$ the step of the leaf as it stands and $v_j$ those of a cut's two sides. The cut of least $\Delta L$ splits the leaf when $\Delta L + 2\gamma / n < 0$, $n = W^2 / \sum w^2$ being Kish's count of its rows, and both F-tests of its slope pass at `delta` over the cuts scored. Otherwise the leaf moves by $v_0$ when that step's test passes on the rows since its last step. The slope of a cut is $d = (v_j - v_0)(g + v_0 h)$, tested as on that page.
+with $v_0$ the step of the leaf as it stands and $v_j$ those of a cut's two sides. Where the leaf is all but certain of a class, $h$ is next to 0 or 0, and with a small $\lambda$ the step would leave any score the loss has a shape at. Let $m$ be the row's logit less the log of the other classes' summed exponentials. The log-loss lies under the quadratic of curvature $c = \tanh(m/2) / 2m$ that touches it at $m$.
+
+Let $b$ be the rows' mean of $h$ where the step takes $m$ away from 0, since the loss only flattens there, and of $c$ where it takes $m$ toward 0. With $q = b/2$ for two classes and $q = b$ for more, whose trees step together, the leaf and each side of a cut step by $\bar h$ while $\bar h + \lambda \ge q$. Under that they step by $2q$ in its place, to where the bound is least. A cut's $\Delta L$ reads each step at the curvature it is taken at. At $\lambda \ge 0.05$ for two classes, and $0.11$ for more, every step is by $\bar h$.
+
+One leaf's step alone cannot make its rows' loss larger: that is proved. For all the trees of more than two classes stepping at once it rests on an inequality that is checked, not proved. No search over rows of two to six classes broke it.
+
+The cut of least $\Delta L$ splits the leaf when $\Delta L + 2\gamma / n < 0$, $n = W^2 / \sum w^2$ being Kish's count of its rows, and both F-tests of its slope pass at `delta` over the cuts scored. Otherwise the leaf moves by $v_0$ when that step's test passes on the rows since its last step. The slope of a cut is $d = (v_j - v_0)(g + v_0 h)$, tested as on that page.
 
 The bins outlast a step of the leaf. Of two classes the rows of a leaf share one $p$, so each gradient moves by the change of $p$, exactly. Under a softmax each moves by $v_0 h$, its change to first order in the leaf's own logit; what the other classes' trees move is not followed. Every count of rows is Kish's, so multiplying the weights by a constant changes no output. A row's logit is the sum of the step values on its path from `init_pred`.
 
@@ -978,9 +984,9 @@ Online bagging (Oza and Russell, 2001) of a base classifier: `n_models` copies o
 | **Use when** | A classifier you already use should be steadier, or should follow class boundaries that move; use [`arf_classifier`](#arf_classifier--adaptive-random-forest-classification) for a forest whose trees also split on random feature subsets, or [`online_boosting_classifier`](#online_boosting_classifier--online-boosting-of-a-classifier) when the base underfits. |
 | **Inputs & outputs** | `features`, `label`, `classes`, `base` → `class`, `p_<label>`, optional `n_replaced` (`emit_n_replaced=True`; no `coef`). |
 | **The base** | A model table, `{"type": "hoeffding_tree_classifier", "grace_period": 50}`: `ew_class`, `hoeffding_tree_classifier`, `hat_classifier`, `sgt_classifier`, or on two classes `sgd` or `ftrl` under the logistic loss or `glm` under `family="binomial"`. `glm` refits its first rows inside each copy's share of `max_state_bytes`, and takes no `offset` or `exposure` here. A base that draws random numbers of its own (`hat_classifier`'s `bootstrap_sampling`) draws from a separate stream in each copy, and a replacement takes a stream no copy has used; its `seed` is the wrapper's unless its table sets one. |
-| **Cost & state** | A row reads and steps each copy `k` times for its draw `k`, steps a detector a copy, and reads the calibration's 105 maps once a class. The wrapper holds `64` bytes, the base once as the copy a replacement starts from, per copy `8` bytes and its detector's `1,040`, the lean `16` and the calibration `864`; the rest of `max_state_bytes` (default 256 KiB) is split equally among the copies. |
+| **Cost & state** | A row reads and steps each copy `k` times for its draw `k`, steps a detector a copy, and reads the calibration's 105 maps once a class. The wrapper holds `64` bytes, the base once as the copy a replacement starts from, per copy `8` bytes and its detector's `1,040`, the lean `16` and the calibration `864`; the rest of `max_state_bytes` (default 256 KiB) is split equally among the copies. The default `min_weight` keeps `12` bytes more, outside that cap. |
 | **Decay & window** | The spec's `half_life` or `lam` is the base's, and the wrapper's own sums take the same factor; `weight_sum` is the base's own to the bit, whatever the copies draw. Refuses `window_size`. |
-| **Warm-up & gates** | Default `min_weight` is the base's, held by the wrapper on its own weight; the copies hold none. |
+| **Warm-up & gates** | Default `min_weight` is the base's, a count of rows: the wrapper holds it against Kish's $(\sum w)^2/\sum w^2$ of its labeled rows, and one you give against their weight. The copies hold none. |
 
 Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.online_bagging_classifier), and output fields in [OUTPUTS.md](../OUTPUTS.md#online_bagging_classifier). Its parameter names are river's `ensemble.BaggingClassifier`'s, `ADWINBaggingClassifier`'s and `LeveragingBaggingClassifier`'s.
 
@@ -1046,7 +1052,7 @@ Online boosting (Oza and Russell, 2001) of a base classifier: `n_models` copies 
 | **The base** | As [`online_bagging_classifier`](#online_bagging_classifier--online-bagging-of-a-classifier)'s. |
 | **Cost & state** | A row reads each copy, steps each `k` times for its draw `k` and, under a detector, steps one a copy; the copies' right and wrong weights are `16` bytes a copy. State as [`online_bagging_classifier`](#online_bagging_classifier--online-bagging-of-a-classifier)'s. |
 | **Decay & window** | The spec's `half_life` or `lam` is the base's; the wrapper's sums, the copies' right and wrong weights among them, take the same factor, so a copy's error rate is read over the rows its fit is. Refuses `window_size`. |
-| **Warm-up & gates** | Default `min_weight` is the base's, held by the wrapper; the copies hold none. |
+| **Warm-up & gates** | Default `min_weight` is the base's, a count of rows: the wrapper holds it against Kish's $(\sum w)^2/\sum w^2$ of its labeled rows, and one you give against their weight. The copies hold none. |
 
 Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.online_boosting_classifier), and output fields in [OUTPUTS.md](../OUTPUTS.md#online_boosting_classifier). Its parameter names are river's `ensemble.AdaBoostClassifier`'s and `BOLEClassifier`'s.
 
