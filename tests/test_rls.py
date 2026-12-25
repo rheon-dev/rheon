@@ -332,4 +332,4 @@ class TestNoPrior:
                     read += 1
                     assert b[i][4] is None
                     assert np.allclose(b[i][:4], a[i], rtol=1e-6), (name, i)
-        assert read > self.N
+        assert read > 200
