@@ -347,3 +347,23 @@ crates/rheon-core/src/drift/detector.rs:121:64: replace > with < in DriftDetecto
 crates/rheon-core/src/drift/detector.rs:121:64: replace > with >= in DriftDetector::update_late
 crates/rheon-core/src/drift/detector.rs:122:40: replace / with % in DriftDetector::update_late
 crates/rheon-core/src/drift/detector.rs:122:40: replace / with * in DriftDetector::update_late
+crates/rheon-core/src/clock.rs:1401:9: replace ClockState::step_forward_unstamped -> Option<ClockAdvance> with None
+crates/rheon-core/src/clock.rs:1401:9: replace ClockState::step_forward_unstamped -> Option<ClockAdvance> with Some(Default::default())
+crates/rheon-core/src/conformal.rs:184:9: replace HeldRow::take -> Option<LateRow> with None
+crates/rheon-core/src/conformal.rs:184:9: replace HeldRow::take -> Option<LateRow> with Some(Default::default())
+crates/rheon-core/src/corrchange.rs:3905:9: replace <impl crate::OnlineModel for CorrChange>::restore -> Result<Self, crate::StateError> with Ok(Default::default())
+crates/rheon-core/src/corrchange.rs:3951:21: replace || with && in <impl crate::OnlineModel for CorrChange>::restore
+crates/rheon-core/src/corrchange.rs:3950:21: replace || with && in <impl crate::OnlineModel for CorrChange>::restore
+crates/rheon-core/src/corrchange.rs:3950:37: replace != with == in <impl crate::OnlineModel for CorrChange>::restore
+crates/rheon-core/src/corrchange.rs:3950:50: replace && with || in <impl crate::OnlineModel for CorrChange>::restore
+crates/rheon-core/src/corrchange.rs:3951:49: replace && with || in <impl crate::OnlineModel for CorrChange>::restore
+crates/rheon-core/src/corrchange.rs:3951:52: delete ! in <impl crate::OnlineModel for CorrChange>::restore
+crates/rheon-core/src/corrchange.rs:3951:73: replace && with || in <impl crate::OnlineModel for CorrChange>::restore
+crates/rheon-core/src/corrchange.rs:3951:61: replace && with || in <impl crate::OnlineModel for CorrChange>::restore
+crates/rheon-core/src/ddsketch_model.rs:704:9: replace DdSketchModel::sum_again with ()
+crates/rheon-core/src/ensemble.rs:1387:5: replace step_member_k with ()
+crates/rheon-core/src/ewclass.rs:1302:9: replace EwClass::shrunk_class -> bool with true
+crates/rheon-core/src/ewclass.rs:1302:9: replace EwClass::shrunk_class -> bool with false
+crates/rheon-core/src/ewclass.rs:1347:9: replace EwClass::shrink_pooled with ()
+crates/rheon-core/src/ewclass.rs:1501:9: replace EwClass::score with ()
+crates/rheon-core/src/ewm_moments.rs:1037:40: replace * with + in Ring::restack

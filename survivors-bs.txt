@@ -20,27 +20,8 @@ crates/rheon-core/src/class_risk.rs:143:9: replace ClassSeGate::is_default -> bo
 crates/rheon-core/src/class_risk.rs:143:9: replace ClassSeGate::is_default -> bool with false
 crates/rheon-core/src/class_risk.rs:143:15: replace == with != in ClassSeGate::is_default
 crates/rheon-core/src/class_risk.rs:217:38: replace > with >= in ClassRisk::add
-crates/rheon-core/src/clock.rs:1401:9: replace ClockState::step_forward_unstamped -> Option<ClockAdvance> with None
-crates/rheon-core/src/clock.rs:1401:9: replace ClockState::step_forward_unstamped -> Option<ClockAdvance> with Some(Default::default())
-crates/rheon-core/src/conformal.rs:184:9: replace HeldRow::take -> Option<LateRow> with None
-crates/rheon-core/src/conformal.rs:184:9: replace HeldRow::take -> Option<LateRow> with Some(Default::default())
-crates/rheon-core/src/corrchange.rs:3905:9: replace <impl crate::OnlineModel for CorrChange>::restore -> Result<Self, crate::StateError> with Ok(Default::default())
-crates/rheon-core/src/corrchange.rs:3951:21: replace || with && in <impl crate::OnlineModel for CorrChange>::restore
-crates/rheon-core/src/corrchange.rs:3950:21: replace || with && in <impl crate::OnlineModel for CorrChange>::restore
-crates/rheon-core/src/corrchange.rs:3950:37: replace != with == in <impl crate::OnlineModel for CorrChange>::restore
-crates/rheon-core/src/corrchange.rs:3950:50: replace && with || in <impl crate::OnlineModel for CorrChange>::restore
-crates/rheon-core/src/corrchange.rs:3951:49: replace && with || in <impl crate::OnlineModel for CorrChange>::restore
-crates/rheon-core/src/corrchange.rs:3951:52: delete ! in <impl crate::OnlineModel for CorrChange>::restore
-crates/rheon-core/src/corrchange.rs:3951:73: replace && with || in <impl crate::OnlineModel for CorrChange>::restore
-crates/rheon-core/src/corrchange.rs:3951:61: replace && with || in <impl crate::OnlineModel for CorrChange>::restore
-crates/rheon-core/src/ddsketch_model.rs:704:9: replace DdSketchModel::sum_again with ()
 crates/rheon-core/src/ensemble.rs:275:9: replace EnsembleMember::member_hold_row_age with ()
 crates/rheon-core/src/ensemble.rs:406:9: replace <impl EnsembleMember for OnlineModelMember<M>>::member_hold_row_age with ()
-crates/rheon-core/src/ensemble.rs:1387:5: replace step_member_k with ()
-crates/rheon-core/src/ewclass.rs:1302:9: replace EwClass::shrunk_class -> bool with true
-crates/rheon-core/src/ewclass.rs:1302:9: replace EwClass::shrunk_class -> bool with false
-crates/rheon-core/src/ewclass.rs:1347:9: replace EwClass::shrink_pooled with ()
-crates/rheon-core/src/ewclass.rs:1501:9: replace EwClass::score with ()
 crates/rheon-core/src/ewcov.rs:210:5: replace rank_one_lower_rows with ()
 crates/rheon-core/src/ewcov.rs:278:9: replace <impl CoStep for EachRow>::rank_one with ()
 crates/rheon-core/src/ewcov.rs:825:9: replace EwCov::precision_with_log_det -> Option<(Vec<f64>, f64)> with None
@@ -68,7 +49,6 @@ crates/rheon-core/src/ewcov.rs:3798:9: replace EwCovModel::mahal_and_loglik_in -
 crates/rheon-core/src/ewcov.rs:3798:9: replace EwCovModel::mahal_and_loglik_in -> (f64, f64) with (-1.0, -1.0)
 crates/rheon-core/src/ewcov.rs:4287:9: replace EwCovModel::read_into_diag_shrunk with ()
 crates/rheon-core/src/ewm_moments.rs:1037:9: replace Ring::restack with ()
-crates/rheon-core/src/ewm_moments.rs:1037:40: replace * with + in Ring::restack
 crates/rheon-core/src/ewm_moments.rs:1037:40: replace * with / in Ring::restack
 crates/rheon-core/src/ewm_moments.rs:1037:32: replace / with % in Ring::restack
 crates/rheon-core/src/ewm_moments.rs:1037:32: replace / with * in Ring::restack
