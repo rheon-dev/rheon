@@ -8,3 +8,61 @@ why = """a finite sum of at most `MAX_PARTS` doubles has at most `‚åà2098 / 53‚å
 40` rounded tops, so `n == MAX_PARTS` is not reached with `left` \
 non-empty and a finite `h`; with `h` not finite both forms return \
 false"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/exact.rs"
+function = "grow"
+mutation = "replace < with <="
+line_has = "if x.abs() < y.abs() {"
+why = """at equal magnitudes `x` and `y` are one value or each the negation of the other, and `fast_two_sum` gives the same bits in either order"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/exact.rs"
+function = "round"
+mutation = "replace < with <="
+line_has = "if n > 0 && ((lo < 0.0 && p[n - 1] < 0.0) || (lo > 0.0 && p[n - 1] > 0.0)) {"
+why = """the loop above ends with `n > 0` only on a nonzero `lo`, and no part of the list is 0, so neither comparison ever sees a 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/exact.rs"
+function = "round"
+mutation = "replace > with >="
+line_has = "if n > 0 && ((lo < 0.0 && p[n - 1] < 0.0) || (lo > 0.0 && p[n - 1] > 0.0)) {"
+columns = [54, 72]
+why = """the loop above ends with `n > 0` only on a nonzero `lo`, and no part of the list is 0, so neither comparison ever sees a 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/exact.rs"
+function = "Expansion::canonicalize"
+mutation = "replace + with *"
+line_has = "let mut tops = [0.0f64; MAX_PARTS + 1];"
+why = """the array holds one top a part of the canonical form, at most 39. A \
+gap of 53 binades between parts is an exact tie, which leaves a power of two whose \
+rest lies inside it, so the gaps after it are 54 or more until one of 55 or more; \
+39 gaps take at least 39*54 - 1 = 2105 > 2097 binades, the doubles' span, so at \
+most 39 parts"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/exact.rs"
+function = "Expansion::canonicalize"
+mutation = "replace + with -"
+line_has = "let mut tops = [0.0f64; MAX_PARTS + 1];"
+why = """the array holds one top a part of the canonical form, at most 39. A \
+gap of 53 binades between parts is an exact tie, which leaves a power of two whose \
+rest lies inside it, so the gaps after it are 54 or more until one of 55 or more; \
+39 gaps take at least 39*54 - 1 = 2105 > 2097 binades, the doubles' span, so at \
+most 39 parts"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/exact.rs"
+function = "Expansion::signum"
+mutation = "replace > with >="
+line_has = "Some(&h) if h > 0.0 => Ordering::Greater,"
+why = """no part of the list is 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/exact.rs"
+function = "Expansion::cmp_f64"
+mutation = "replace > with >="
+line_has = "_ if self.parts[n - 2] > 0.0 => Ordering::Greater,"
+why = """no part of the list is 0"""

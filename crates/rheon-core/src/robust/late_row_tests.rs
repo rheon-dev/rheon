@@ -1,19 +1,17 @@
-//! A row learned late, behind rows already learned: under the Huber loss the
-//! rows' count, which the mean weight is read from, takes it as `age` of a
-//! row; a quantile fit's takes it whole.
+//! A row learned late, behind rows already learned: the rows' count, which the
+//! mean weight is read from, takes it as `age` of a row under either loss.
 
 use super::*;
 use crate::OnlineModel;
 
 /// After ten rows of weight 1, a row learned at age 1/4 with a weight of 1/2
-/// adds 1/2 to the weight and, under Huber, 1/4 of a row, so the mean weight
-/// reads it at its own weight of 2; under a quantile loss it adds one row, as
-/// every state saved before does. The age is held for one row.
+/// adds 1/2 to the weight and 1/4 of a row, so the mean weight reads it at its
+/// own weight of 2. The age is held for one row.
 #[test]
-fn a_late_row_is_its_age_of_a_row_under_huber_and_one_row_under_a_quantile() {
-    for (loss, rows) in [
-        (RobustLoss::Huber { delta: 1.345 }, 0.25),
-        (RobustLoss::Quantile { tau: 0.5 }, 1.0),
+fn a_late_row_is_its_age_of_a_row_under_either_loss() {
+    for loss in [
+        RobustLoss::Huber { delta: 1.345 },
+        RobustLoss::Quantile { tau: 0.5 },
     ] {
         let mut m = Robust::new(RobustCfg {
             n_features: 1,
@@ -48,12 +46,8 @@ fn a_late_row_is_its_age_of_a_row_under_huber_and_one_row_under_a_quantile() {
         let (w, n) = (m.wobs[0], m.nobs[0]);
         m.hold_row_age(0.25, 5.0);
         m.step(&[0.4], &[Some(1.0)], 0.0, 0.5);
-        assert_eq!((m.wobs[0], m.nobs[0]), (w + 0.5, n + rows), "{loss:?}");
+        assert_eq!((m.wobs[0], m.nobs[0]), (w + 0.5, n + 0.25), "{loss:?}");
         m.step(&[-0.4], &[Some(0.0)], 0.0, 1.0);
-        assert_eq!(
-            (m.wobs[0], m.nobs[0]),
-            (w + 1.5, n + rows + 1.0),
-            "{loss:?}"
-        );
+        assert_eq!((m.wobs[0], m.nobs[0]), (w + 1.5, n + 1.25), "{loss:?}");
     }
 }
