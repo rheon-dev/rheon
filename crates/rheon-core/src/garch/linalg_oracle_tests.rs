@@ -187,6 +187,9 @@ fn the_pivot_rule_reads_the_smallest_leading_pivot_against_the_largest_entry() {
             );
         }
     }
+    // a pivot at the floor's share is not above it
+    assert!(!pivots_clear(&[1.0, 0.0, 0.0, 0.25], 2, 0.25));
+    assert!(pivots_clear(&[1.0, 0.0, 0.0, 0.2500001], 2, 0.25));
     // no positive finite diagonal entry, or an infinite one below another
     for a in [
         vec![0.0, 0.0, 0.0, 0.0],

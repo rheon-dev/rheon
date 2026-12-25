@@ -6218,3 +6218,24 @@ line_has = "let s_lam = b_lam / b - (nu + 1.0) * m_lam * r / d;"
 columns = [56]
 why = """`d = 1 + n2 r²` is exactly 1.0 here, and `x / 1.0` and `x * 1.0` are \
 the same double"""
+
+# garch's pivot rule (survivors batch bc, PLAN 546): its one caller,
+# `fit::collinear`, passes the floor 10⁻¹⁰ and a matrix of order 1 or more.
+[[equivalent]]
+file = "crates/rheon-core/src/garch/linalg.rs"
+function = "pivots_clear"
+mutation = "replace > with >="
+line_has = "if !(top > 0.0 && top.is_finite()) {"
+why = """`top` is a fold by `max` from 0, so the two part only at `top == 0`, \
+where no diagonal entry is above 0: the first pivot is then `a[0] ≤ 0`, not \
+above the cut `floor · 0 = 0`, and both return false"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/linalg.rs"
+function = "pivots_clear"
+mutation = "replace && with ||"
+line_has = "if !(top > 0.0 && top.is_finite()) {"
+why = """they part at `top == 0`, where the first pivot `a[0] ≤ 0` fails the \
+cut 0 anyway, and at `top == ∞`, where the cut is `floor · ∞ = ∞` for a \
+positive floor and no finite pivot passes it, nor an infinite one, which is \
+not finite; both return false"""
