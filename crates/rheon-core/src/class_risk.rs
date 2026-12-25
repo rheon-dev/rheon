@@ -255,3 +255,6 @@ fn pair_weights(a: Class, b: Class, gap: f64, s: f64) -> (f64, f64) {
 pub(crate) mod probe;
 #[cfg(test)]
 pub(crate) mod tests;
+
+#[cfg(test)]
+mod gate_tests;
