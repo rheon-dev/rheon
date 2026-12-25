@@ -181,3 +181,17 @@ line_has = "let v = (cov.var(i) + add) + jitter;"
 columns = [49]
 why = """the first `+`: this branch is entered only where `add` is 0 (some \
 `var(i) + add` is not above 0, and both terms are at least 0)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass/predictive.rs"
+function = "centre_scale"
+mutation = "replace > with >="
+line_has = "let mut v = if level > 1.0 {"
+why = """the two part only at `level = 1`, where the mutant starts at the root `v = 1` and Newton's steps from below reach the same double"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass/predictive.rs"
+function = "centre_scale"
+mutation = "replace > with >="
+line_has = "let rises = step > 0.0;"
+why = """at a step of 0 the mutant adds `v * 0`, then `left` is 0 and the loop ends with the same `v`"""
