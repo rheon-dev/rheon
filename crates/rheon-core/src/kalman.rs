@@ -4126,6 +4126,13 @@ impl pulp::WithSimd for MatvecSymLanes<'_> {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The products [`matvec_sym`] gave the register-tiled kernel on this
+    /// thread: its bits are the plain loop's, so only a count tells which ran.
+    static TILED_PRODUCTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// `pz = P z` for a bit-symmetric covariance `P`: dispatched to register-tiled
 /// symmetric SIMD for `k >= 8`, and four-row [`matvec`] otherwise.
 pub(super) fn matvec_sym(p: &[f64], z: &[f64], out: &mut [f64]) {
@@ -4134,6 +4141,10 @@ pub(super) fn matvec_sym(p: &[f64], z: &[f64], out: &mut [f64]) {
         return;
     }
     if k >= 8 && out.len() == k {
+        #[cfg(test)]
+        {
+            TILED_PRODUCTS.with(|n| n.set(n.get() + 1));
+        }
         crate::shrink::dispatch_simd(MatvecSymLanes { p, z, out });
         return;
     }

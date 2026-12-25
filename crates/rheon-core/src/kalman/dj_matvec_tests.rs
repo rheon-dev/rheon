@@ -2,7 +2,7 @@
 //! every size: its tiles of four registers, the registers left over and the
 //! entries past the last whole register (mutation testing of the SIMD tail).
 
-use super::matvec_sym;
+use super::{TILED_PRODUCTS, matvec_sym};
 
 fn lcg(s: &mut u64) -> f64 {
     *s = s
@@ -40,5 +40,20 @@ fn every_size_sums_each_row_in_column_order() {
         matvec_sym(&p, &z, &mut out);
         let got: Vec<u64> = out.iter().map(|v| v.to_bits()).collect();
         assert_eq!(got, want, "size {k}");
+    }
+}
+
+/// The register-tiled kernel takes the products from size 8 up, and the plain
+/// loop those below it.
+#[test]
+fn the_tiled_kernel_runs_from_size_eight() {
+    for k in 1..=20 {
+        let (p, z) = (vec![1.0; k * k], vec![1.0; k]);
+        let mut out = vec![0.0; k];
+        let before = TILED_PRODUCTS.with(std::cell::Cell::get);
+        matvec_sym(&p, &z, &mut out);
+        let ran = TILED_PRODUCTS.with(std::cell::Cell::get) - before;
+        assert_eq!(ran, usize::from(k >= 8), "size {k}");
+        assert_eq!(out, vec![k as f64; k], "size {k}");
     }
 }
