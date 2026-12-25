@@ -1428,6 +1428,8 @@ mod ready;
 mod refit_reserved_tests;
 pub(crate) mod refusals;
 pub(crate) mod total;
+#[cfg(test)]
+mod unjudged_tests;
 pub(crate) use closed_rows::instance_decay;
 pub use closed_rows::{ClosedRow, Gram, vech};
 use closed_rows::{
@@ -2392,6 +2394,7 @@ impl Bank {
                     .chain(s.bin_warm_notices())
                     .chain(s.count_cap_notices())
                     .chain(crate::stream::unreachable_gate_notices(s))
+                    .chain(crate::stream::unreachable_quantile_notices(s))
                     .map(move |n| format!("spec {:?}: {n}", s.name))
             })
             .collect();
@@ -4173,3 +4176,6 @@ mod kept_buffers_tests;
 
 #[cfg(test)]
 mod broken_tests;
+
+#[cfg(test)]
+mod bt_tests;
