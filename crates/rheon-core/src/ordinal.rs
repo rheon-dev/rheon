@@ -814,6 +814,8 @@ struct Hook {
     /// Turn off the second-order bias term to compare against first-order
     /// Fisher scoring.
     first_order: bool,
+    /// Every step's factorization fails.
+    factor_fails: bool,
 }
 
 /// Ordinal (cumulative-link) regression fitted online (the module docs).
@@ -1469,7 +1471,11 @@ impl Ordinal {
         self.pull = 0.0;
         // The gate reads `H` where this step read it.
         self.step_at.clone_from(&self.params);
-        if !fit::factor(&w.h, m, &mut w.l) {
+        #[cfg(test)]
+        let failed = w.hook.factor_fails;
+        #[cfg(not(test))]
+        let failed = false;
+        if failed || !fit::factor(&w.h, m, &mut w.l) {
             self.solve_failures += 1;
             return;
         }
