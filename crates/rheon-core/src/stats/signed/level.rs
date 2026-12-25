@@ -31,6 +31,13 @@ thread_local! {
     static SPARE: Cell<Option<Box<[Vec<f64>; 2]>>> = const { Cell::new(None) };
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The buckets and points offered to the windows of reads on this thread
+    /// ([`Window::take`]).
+    static TAKEN: Cell<usize> = const { Cell::new(0) };
+}
+
 /// `Σ w`, four lanes at a time.
 fn sum(w: &[f64]) -> f64 {
     let (four, rest) = w.as_chunks::<4>();
@@ -82,6 +89,8 @@ impl<const BACK: bool> Window<BACK> {
     /// the window is behind.
     #[inline]
     fn take(&mut self, w: f64, ends: impl FnOnce() -> (f64, f64)) -> bool {
+        #[cfg(test)]
+        TAKEN.with(|c| c.set(c.get() + 1));
         if w > 0.0 {
             // The weight from the end to the bucket's nearer edge and to its
             // farther one.
@@ -601,5 +610,9 @@ impl LevelSketch {
     }
 }
 
+#[cfg(test)]
+mod cost_tests;
+#[cfg(test)]
+mod store_tests;
 #[cfg(test)]
 mod tests;
