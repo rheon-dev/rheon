@@ -160,10 +160,13 @@ pub(super) fn prox_root(eta: f64, c: f64, y: f64, m: f64) -> Option<Root> {
         let (mut u, mut mu) = (s, ms);
         let mut at_root = false;
         while passes < PROX_PASSES {
-            let next = u - (u - a - c * mu) / (1.0 + c * m * mu / u);
+            let slope = 1.0 + c * m * mu / u;
+            let next = u - (u - a - c * mu) / slope;
             if !(next > u && next.is_finite()) {
-                // Below the least normal double a step can round to none.
-                at_root = u >= f64::MIN_POSITIVE
+                // Near the least doubles the slope overflows, or a step rounds
+                // to none.
+                at_root = slope.is_finite()
+                    && u >= f64::MIN_POSITIVE
                     && (next - u).abs() <= ROOT_ROUNDING * (1.0 + 1.0 / m) * u;
                 break;
             }
