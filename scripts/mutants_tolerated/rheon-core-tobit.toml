@@ -265,3 +265,12 @@ mutation = "delete -"
 line_has = "let ln_q = if hi > -5.0 {"
 kind = "below-error"
 why = """the two forms of `ln q` are one identity; `ll` and the ratios differ by at most 2.8e-11, on the narrowest brackets read by their ends (`width * max(1, |m|)` just above 2e-4), where the original is itself off by up to 2.3e-11 and the mutant by 1.4e-11 (against 60-digit arithmetic, `m` from -5 to 0)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit.rs"
+function = "TobitCfg::first_check"
+mutation = "replace TobitCfg::first_check -> u32 with 0"
+line_has = "crate::refit_rule::first_check(self.n_params(), u32::MAX)"
+kind = "loop"
+why = """the tries' schedule doubles from the first check (`while at < n { at *= 2 }` in \
+`Tobit::due`), and doubling 0 gives 0 for ever, so a model that reaches a try never returns"""

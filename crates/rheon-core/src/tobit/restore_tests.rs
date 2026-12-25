@@ -267,3 +267,73 @@ fn models_are_equal_where_their_state_is() {
     same.work.w.clear();
     assert!(same == m);
 }
+
+/// The keys a value is saved under, in msgpack as the state is.
+fn keys<T: serde::Serialize>(v: &T) -> Vec<String> {
+    let bytes = rmp_serde::to_vec_named(v).unwrap();
+    let map = rmpv::decode::read_value(&mut bytes.as_slice()).unwrap();
+    let mut out: Vec<String> = map
+        .as_map()
+        .unwrap()
+        .iter()
+        .map(|(k, _)| k.as_str().unwrap().to_owned())
+        .collect();
+    out.sort();
+    out
+}
+
+/// A field at its empty value is not written, and one away from it is, by
+/// name, so that it loads as it was.
+#[test]
+fn a_start_writes_the_fields_it_moved() {
+    assert_eq!(keys(&Start::new()), Vec::<String>::new());
+    let all = Start {
+        rows: vec![1.0],
+        decay: 0.5,
+        learned: 1,
+        tried: 1,
+        kept: 0.5,
+        kept_mid: 0.5,
+        frozen: 1,
+        frozen_gram: vec![1.0],
+        frozen_score: vec![1.0],
+        frozen_exact: 1.0,
+        frozen_w: 1.0,
+        dropped: 1,
+        done: true,
+        passes: 1,
+        at_room: true,
+        wait: Wait::NotConverged,
+        held_kinds: 1,
+        retry_from: 1,
+    };
+    let mut want = [
+        "rows",
+        "decay",
+        "learned",
+        "tried",
+        "kept",
+        "kept_mid",
+        "frozen",
+        "frozen_gram",
+        "frozen_score",
+        "frozen_exact",
+        "frozen_w",
+        "dropped",
+        "done",
+        "passes",
+        "at_room",
+        "wait",
+        "held_kinds",
+        "retry_from",
+    ];
+    want.sort_unstable();
+    assert_eq!(keys(&all), want);
+    let bytes = rmp_serde::to_vec_named(&all).unwrap();
+    assert_eq!(rmp_serde::from_slice::<Start>(&bytes).unwrap(), all);
+    // A count of rows whose step found no factor is written once there is one.
+    let mut m = waiting(2);
+    assert!(!keys(&m).contains(&"solve_failures".to_owned()));
+    m.solve_failures = 3;
+    assert!(keys(&m).contains(&"solve_failures".to_owned()));
+}
