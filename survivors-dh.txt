@@ -1,0 +1,105 @@
+crates/rheon-core/src/multinomial/fit.rs:848:54: replace * with / in exact_scale
+crates/rheon-core/src/multinomial/fit.rs:848:60: replace + with - in exact_scale
+crates/rheon-core/src/multinomial/fit.rs:848:60: replace + with * in exact_scale
+crates/rheon-core/src/multinomial/fit.rs:859:14: replace > with >= in exact_scale
+crates/rheon-core/src/multinomial/fit.rs:862:21: replace == with != in exact_scale
+crates/rheon-core/src/multinomial/fit.rs:863:22: replace *= with += in exact_scale
+crates/rheon-core/src/multinomial/fit.rs:863:22: replace *= with /= in exact_scale
+crates/rheon-core/src/multinomial/fit.rs:875:11: replace > with == in exact_scale
+crates/rheon-core/src/multinomial/fit.rs:875:11: replace > with < in exact_scale
+crates/rheon-core/src/multinomial/fit.rs:875:11: replace > with >= in exact_scale
+crates/rheon-core/src/multinomial/fit.rs:946:9: replace Problem<'_>::n -> usize with 0
+crates/rheon-core/src/multinomial/fit.rs:951:9: replace Problem<'_>::row -> (&[f64], &[f64], usize) with (Vec::leak(Vec::new()), Vec::leak(Vec::new()), 0)
+crates/rheon-core/src/multinomial/fit.rs:951:9: replace Problem<'_>::row -> (&[f64], &[f64], usize) with (Vec::leak(Vec::new()), Vec::leak(Vec::new()), 1)
+crates/rheon-core/src/multinomial/fit.rs:951:9: replace Problem<'_>::row -> (&[f64], &[f64], usize) with (Vec::leak(Vec::new()), Vec::leak(vec![0.0]), 0)
+crates/rheon-core/src/multinomial/fit.rs:951:9: replace Problem<'_>::row -> (&[f64], &[f64], usize) with (Vec::leak(Vec::new()), Vec::leak(vec![0.0]), 1)
+crates/rheon-core/src/multinomial/fit.rs:951:9: replace Problem<'_>::row -> (&[f64], &[f64], usize) with (Vec::leak(Vec::new()), Vec::leak(vec![1.0]), 0)
+crates/rheon-core/src/multinomial/fit.rs:951:9: replace Problem<'_>::row -> (&[f64], &[f64], usize) with (Vec::leak(Vec::new()), Vec::leak(vec![1.0]), 1)
+crates/rheon-core/src/multinomial/fit.rs:951:9: replace Problem<'_>::row -> (&[f64], &[f64], usize) with (Vec::leak(Vec::new()), Vec::leak(vec![-1.0]), 0)
+crates/rheon-core/src/multinomial/fit.rs:951:9: replace Problem<'_>::row -> (&[f64], &[f64], usize) with (Vec::leak(Vec::new()), Vec::leak(vec![-1.0]), 1)
+crates/rheon-core/src/multinomial/fit.rs:951:9: replace Problem<'_>::row -> (&[f64], &[f64], usize) with (Vec::leak(vec![0.0]), Vec::leak(Vec::new()), 0)
+crates/rheon-core/src/multinomial/fit.rs:951:9: replace Problem<'_>::row -> (&[f64], &[f64], usize) with (Vec::leak(vec![0.0]), Vec::leak(Vec::new()), 1)
+crates/rheon-core/src/multinomial/fit.rs:951:9: replace Problem<'_>::row -> (&[f64], &[f64], usize) with (Vec::leak(vec![0.0]), Vec::leak(vec![0.0]), 0)
+crates/rheon-core/src/multinomial/fit.rs:951:9: replace Problem<'_>::row -> (&[f64], &[f64], usize) with (Vec::leak(vec![0.0]), Vec::leak(vec![0.0]), 1)
+crates/rheon-core/src/multinomial/fit.rs:951:9: replace Problem<'_>::row -> (&[f64], &[f64], usize) with (Vec::leak(vec![0.0]), Vec::leak(vec![1.0]), 0)
+crates/rheon-core/src/multinomial/fit.rs:951:9: replace Problem<'_>::row -> (&[f64], &[f64], usize) with (Vec::leak(vec![0.0]), Vec::leak(vec![1.0]), 1)
+crates/rheon-core/src/multinomial/fit.rs:951:9: replace Problem<'_>::row -> (&[f64], &[f64], usize) with (Vec::leak(vec![0.0]), Vec::leak(vec![-1.0]), 0)
+crates/rheon-core/src/multinomial/fit.rs:951:9: replace Problem<'_>::row -> (&[f64], &[f64], usize) with (Vec::leak(vec![0.0]), Vec::leak(vec![-1.0]), 1)
+crates/rheon-core/src/multinomial/fit.rs:951:9: replace Problem<'_>::row -> (&[f64], &[f64], usize) with (Vec::leak(vec![1.0]), Vec::leak(Vec::new()), 0)
+crates/rheon-core/src/multinomial/fit.rs:951:9: replace Problem<'_>::row -> (&[f64], &[f64], usize) with (Vec::leak(vec![1.0]), Vec::leak(Vec::new()), 1)
+crates/rheon-core/src/multinomial/fit.rs:951:9: replace Problem<'_>::row -> (&[f64], &[f64], usize) with (Vec::leak(vec![1.0]), Vec::leak(vec![0.0]), 0)
+crates/rheon-core/src/multinomial/fit.rs:951:9: replace Problem<'_>::row -> (&[f64], &[f64], usize) with (Vec::leak(vec![1.0]), Vec::leak(vec![0.0]), 1)
+crates/rheon-core/src/multinomial/fit.rs:951:9: replace Problem<'_>::row -> (&[f64], &[f64], usize) with (Vec::leak(vec![1.0]), Vec::leak(vec![1.0]), 0)
+crates/rheon-core/src/multinomial/fit.rs:951:9: replace Problem<'_>::row -> (&[f64], &[f64], usize) with (Vec::leak(vec![1.0]), Vec::leak(vec![1.0]), 1)
+crates/rheon-core/src/multinomial/fit.rs:951:9: replace Problem<'_>::row -> (&[f64], &[f64], usize) with (Vec::leak(vec![1.0]), Vec::leak(vec![-1.0]), 0)
+crates/rheon-core/src/multinomial/fit.rs:951:9: replace Problem<'_>::row -> (&[f64], &[f64], usize) with (Vec::leak(vec![1.0]), Vec::leak(vec![-1.0]), 1)
+crates/rheon-core/src/multinomial/fit.rs:951:9: replace Problem<'_>::row -> (&[f64], &[f64], usize) with (Vec::leak(vec![-1.0]), Vec::leak(Vec::new()), 0)
+crates/rheon-core/src/multinomial/fit.rs:951:9: replace Problem<'_>::row -> (&[f64], &[f64], usize) with (Vec::leak(vec![-1.0]), Vec::leak(Vec::new()), 1)
+crates/rheon-core/src/multinomial/fit.rs:951:9: replace Problem<'_>::row -> (&[f64], &[f64], usize) with (Vec::leak(vec![-1.0]), Vec::leak(vec![0.0]), 0)
+crates/rheon-core/src/multinomial/fit.rs:951:9: replace Problem<'_>::row -> (&[f64], &[f64], usize) with (Vec::leak(vec![-1.0]), Vec::leak(vec![0.0]), 1)
+crates/rheon-core/src/multinomial/fit.rs:951:9: replace Problem<'_>::row -> (&[f64], &[f64], usize) with (Vec::leak(vec![-1.0]), Vec::leak(vec![1.0]), 0)
+crates/rheon-core/src/multinomial/fit.rs:951:9: replace Problem<'_>::row -> (&[f64], &[f64], usize) with (Vec::leak(vec![-1.0]), Vec::leak(vec![1.0]), 1)
+crates/rheon-core/src/multinomial/fit.rs:951:9: replace Problem<'_>::row -> (&[f64], &[f64], usize) with (Vec::leak(vec![-1.0]), Vec::leak(vec![-1.0]), 0)
+crates/rheon-core/src/multinomial/fit.rs:959:9: replace Problem<'_>::objective -> f64 with 0.0
+crates/rheon-core/src/multinomial/fit.rs:959:9: replace Problem<'_>::objective -> f64 with 1.0
+crates/rheon-core/src/multinomial/fit.rs:959:9: replace Problem<'_>::objective -> f64 with -1.0
+crates/rheon-core/src/multinomial/fit.rs:965:19: replace += with -= in Problem<'_>::objective
+crates/rheon-core/src/multinomial/fit.rs:965:19: replace += with *= in Problem<'_>::objective
+crates/rheon-core/src/multinomial/fit.rs:965:32: replace * with / in Problem<'_>::objective
+crates/rheon-core/src/multinomial/fit.rs:970:26: replace - with + in Problem<'_>::objective
+crates/rheon-core/src/multinomial/fit.rs:970:32: replace * with + in Problem<'_>::objective
+crates/rheon-core/src/multinomial/fit.rs:970:32: replace * with / in Problem<'_>::objective
+crates/rheon-core/src/multinomial/fit.rs:995:27: replace * with + in Problem<'_>::grad_info
+crates/rheon-core/src/multinomial/fit.rs:995:27: replace * with / in Problem<'_>::grad_info
+crates/rheon-core/src/multinomial/fit.rs:995:58: replace - with + in Problem<'_>::grad_info
+crates/rheon-core/src/multinomial/fit.rs:995:58: replace - with / in Problem<'_>::grad_info
+crates/rheon-core/src/multinomial/fit.rs:995:51: replace == with != in Problem<'_>::grad_info
+crates/rheon-core/src/multinomial/fit.rs:996:38: replace * with + in Problem<'_>::grad_info
+crates/rheon-core/src/multinomial/fit.rs:997:25: replace += with -= in Problem<'_>::grad_info
+crates/rheon-core/src/multinomial/fit.rs:997:30: replace * with / in Problem<'_>::grad_info
+crates/rheon-core/src/multinomial/fit.rs:1065:15: replace += with -= in Problem<'_>::quad
+crates/rheon-core/src/multinomial/fit.rs:1065:15: replace += with *= in Problem<'_>::quad
+crates/rheon-core/src/multinomial/fit.rs:1081:9: replace Problem<'_>::factors -> bool with false
+crates/rheon-core/src/multinomial/fit.rs:1083:54: replace / with % in Problem<'_>::factors
+crates/rheon-core/src/multinomial/fit.rs:1097:41: replace += with *= in Problem<'_>::factors
+crates/rheon-core/src/multinomial/fit.rs:1099:43: replace * with / in Problem<'_>::factors
+crates/rheon-core/src/multinomial/fit.rs:1099:38: replace + with * in Problem<'_>::factors
+crates/rheon-core/src/multinomial/fit.rs:1140:12: delete ! in Problem<'_>::direction
+crates/rheon-core/src/multinomial/fit.rs:1152:27: replace && with || in Problem<'_>::direction
+crates/rheon-core/src/multinomial/fit.rs:1152:21: replace > with >= in Problem<'_>::direction
+crates/rheon-core/src/multinomial/fit.rs:1155:24: replace / with % in Problem<'_>::direction
+crates/rheon-core/src/multinomial/fit.rs:1155:24: replace / with * in Problem<'_>::direction
+crates/rheon-core/src/multinomial/fit.rs:1158:21: replace -= with += in Problem<'_>::direction
+crates/rheon-core/src/multinomial/fit.rs:1158:21: replace -= with /= in Problem<'_>::direction
+crates/rheon-core/src/multinomial/fit.rs:1158:26: replace * with / in Problem<'_>::direction
+crates/rheon-core/src/multinomial/fit.rs:1161:63: replace * with + in Problem<'_>::direction
+crates/rheon-core/src/multinomial/fit.rs:1162:16: delete ! in Problem<'_>::direction
+crates/rheon-core/src/multinomial/fit.rs:1165:32: replace * with + in Problem<'_>::direction
+crates/rheon-core/src/multinomial/fit.rs:1168:28: replace / with % in Problem<'_>::direction
+crates/rheon-core/src/multinomial/fit.rs:1168:28: replace / with * in Problem<'_>::direction
+crates/rheon-core/src/multinomial/fit.rs:1171:26: replace + with - in Problem<'_>::direction
+crates/rheon-core/src/multinomial/fit.rs:1188:68: replace + with * in Problem<'_>::fit
+crates/rheon-core/src/multinomial/fit.rs:1188:48: replace + with - in Problem<'_>::fit
+crates/rheon-core/src/multinomial/fit.rs:1188:48: replace + with * in Problem<'_>::fit
+crates/rheon-core/src/multinomial/fit.rs:1196:22: replace < with == in Problem<'_>::fit
+crates/rheon-core/src/multinomial/fit.rs:1196:22: replace < with > in Problem<'_>::fit
+crates/rheon-core/src/multinomial/fit.rs:1196:22: replace < with <= in Problem<'_>::fit
+crates/rheon-core/src/multinomial/fit.rs:1199:16: delete ! in Problem<'_>::fit
+crates/rheon-core/src/multinomial/fit.rs:1200:20: delete ! in Problem<'_>::fit
+crates/rheon-core/src/multinomial/fit.rs:1205:16: delete ! in Problem<'_>::fit
+crates/rheon-core/src/multinomial/fit.rs:1212:51: replace * with + in Problem<'_>::fit
+crates/rheon-core/src/multinomial/fit.rs:1212:51: replace * with / in Problem<'_>::fit
+crates/rheon-core/src/multinomial/fit.rs:1220:67: replace + with - in Problem<'_>::fit
+crates/rheon-core/src/multinomial/fit.rs:1220:67: replace + with * in Problem<'_>::fit
+crates/rheon-core/src/multinomial/fit.rs:1221:56: replace || with && in Problem<'_>::fit
+crates/rheon-core/src/multinomial/fit.rs:1233:67: replace + with - in Problem<'_>::fit
+crates/rheon-core/src/multinomial/fit.rs:1233:67: replace + with * in Problem<'_>::fit
+crates/rheon-core/src/multinomial/fit.rs:1233:71: replace * with / in Problem<'_>::fit
+crates/rheon-core/src/multinomial/fit.rs:1236:27: replace > with == in Problem<'_>::fit
+crates/rheon-core/src/multinomial/fit.rs:1236:27: replace > with < in Problem<'_>::fit
+crates/rheon-core/src/multinomial/fit.rs:1236:27: replace > with >= in Problem<'_>::fit
+crates/rheon-core/src/multinomial/fit.rs:1241:19: replace *= with += in Problem<'_>::fit
+crates/rheon-core/src/multinomial/fit.rs:1241:19: replace *= with /= in Problem<'_>::fit
+crates/rheon-core/src/multinomial/fit.rs:1243:23: replace || with && in Problem<'_>::fit
+crates/rheon-core/src/multinomial/fit.rs:1243:16: delete ! in Problem<'_>::fit
+crates/rheon-core/src/multinomial/fit.rs:1243:31: replace == with != in Problem<'_>::fit
