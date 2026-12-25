@@ -1707,9 +1707,9 @@ functions or window operators, outside the `Moves:` grammar.
 - **`kalman`'s iterated step always ends at a minimum of the row's objective,
   the one downhill of the prior** (PLAN 1030). Its
   steps could reach their cap short of it, or stop where the objective had too
-  few digits to show the next decrease: 7 of 1.1 million random rows, none now.
-  Three of 64 ordinary streams had such a row and move by up to 1.2e-8 of the
-  prediction. Moves: `kalman.*` under `filter="ekf"` and `"ukf"`.
+  few digits to show the next decrease: 7 of 1.1 million random rows, and none
+  now by more than a thousandth of a standard deviation. No output of 64
+  ordinary streams moves by this.
 - **`garch`'s projection onto its parameters' region ends at the nearest point**
   (PLAN 1027). Its sweeps could rest for a pass short of it, and were taken as
   done: one far point under an ill-conditioned metric gave `beta = 0.99944` for

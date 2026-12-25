@@ -59,4 +59,5 @@ Tweedie of power 2.5 under the log link come back from such a target as slowly a
 - For some tens of rows after the outlier the prediction swings, below the mean as well as above it, as the slopes
   took their share of the jump.
 
-**Fixtures.** No `kalman` fixture of `rheon-core` moves. @@POLARS@@
+**Fixtures.** No `kalman` fixture of `rheon-core` moves. No fixture of `rheon-polars` moves (59 of 59 pass, the kept set of
+schema 75 included).

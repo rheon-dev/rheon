@@ -22,4 +22,5 @@ The check now reads slack at the sweeps' own resolution.
 **What gets worse.** The projections solved again cost the exact solve, at most 36,860 small systems at the largest
 form (a skewed t and eight inputs); three active constraints are found within the first 697.
 
-**Fixtures.** None was regenerated. @@POLARS@@
+**Fixtures.** None was regenerated. No fixture of `rheon-polars` moves (59 of 59 pass, the kept set of
+schema 75 included).

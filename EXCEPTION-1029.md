@@ -22,4 +22,5 @@ row 300 beside one of mean 5 (medians of 20 streams):
 **What gets worse.** Nothing found. A late target whose mean is near 1 started at the right level by luck, and now
 starts from one observation, as every other target does.
 
-**Fixtures.** No `kalman` fixture of `rheon-core` moves. @@POLARS@@
+**Fixtures.** No `kalman` fixture of `rheon-core` moves. No fixture of `rheon-polars` moves (59 of 59 pass, the kept set of
+schema 75 included).
