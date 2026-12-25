@@ -32,3 +32,14 @@ function = "close_rows"
 mutation = "replace > with >="
 line_has = "Some(t) if !t.is_empty() && per > 0 => t"
 why = """`per == 0` only where the list of coefficients is empty, whose slices `c[0..0]` and whose flattening are both empty"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/bank.rs"
+function = "Bank::load_bytes_under"
+mutation = "replace > with >="
+line_has = "&& need > bank.specs[si].state_cap()"
+why = """`need` is set only where a restored state is past a cap this spec's \
+`max_state_bytes` leaves a part, and it is the least `max_state_bytes` that \
+takes that state (the part times its shares, or the counter's settings and \
+allotments on the bytes counted), so it is above `state_cap()` and never \
+equal to it"""
