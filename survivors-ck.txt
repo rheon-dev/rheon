@@ -1,5 +1,0 @@
-crates/rheon-polars/src/stream.rs:3673:61: replace || with && in run_instance
-crates/rheon-polars/src/stream.rs:4697:71: replace || with && in run_instance
-crates/rheon-polars/src/stream.rs:4697:42: replace || with && in run_instance
-crates/rheon-polars/src/stream.rs:5061:32: replace && with || in run_instance
-crates/rheon-polars/src/stream.rs:5061:26: replace > with >= in run_instance
