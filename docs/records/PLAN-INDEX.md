@@ -856,3 +856,12 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 961. **`dynamic_factor`'s start accepts independent series far more often than its test promises** -- each fit now goes on trial over the rows after it, and an e-process at `0.001` against each series' own Student predictive starts the model; the level is exact for normal series that are independent over the rows
 - [x] 1071. **`dynamic_factor`'s `stationary` stops on the largest entry alone** -- the doubling now settles when every variance has, each on its own scale; a third factor beside one of variance 1e20 read 2.998 for 5.263
 - [x] 1073. **`dynamic_factor`'s `step_decay` is off by up to a third where `f * f` underflows** -- Kish's count is formed from `f * (f * sq)`
+- [x] 1031. **`dcc`'s fit can stop at the corner a = b = 0 below a better point** -- `b` counts as uninformed wherever the feedback is 0, read from the parameters
+- [x] 1032. **The regression trees' split guard can come a row late**
+- [x] 1034. **A `leaf_interval` very near 1 all but hangs validation**
+- [x] 1035. **`hoeffding_tree_classifier`: a value clipped to 0 reads as a zero, and a mixed feature's statistics hang on when its first zero came** -- the clipped form throughout, to the span of the nonzero values alone
+- [x] 1036. **`PooledClipPlan` is not `clip_to_pooled_span` to the bit where the pooled sum of squares is subnormal**
+- [x] 1037. **Labels that come past the window leave 21 bytes of state that depend on the chunks** -- 978's cure covers it
+- [x] 1038. **`hst` can withhold its whole second window at `window_rows` equal to `min_weight`**
+- [x] 1055. **A running `log_loss` below 0 is saved and then refused at load** -- and the calibration's Wald, whose variance can round below 0
+- [x] 1075. **A windowed `lasso` row after a gap serves what the default floor withholds** -- `ew_cov`, `ew_class` and `marginal` withheld it and reported the size before the cut

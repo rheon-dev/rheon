@@ -1,33 +1,5 @@
 [[equivalent]]
 file = "crates/rheon-core/src/normalized_conformal.rs"
-function = "NormalizedConformal::min_window_for_coverage"
-mutation = "replace > with >="
-line_has = "while w > 1 && coverage * (w as f64) <= (w - 1) as f64 {"
-why = """`w` is at least 1 (`ceil_rows`), and at 1 the second test, `coverage <= 0`, is false"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/normalized_conformal.rs"
-function = "NormalizedConformal::min_window_for_coverage"
-mutation = "replace * with /"
-line_has = "while coverage * ((w + 1) as f64) > (w as f64) {"
-why = """the loop never runs, before or after. Where the loop above stepped `w` down, its own last test found `coverage * (w + 1) <= w`; where it did not, `w` is the ceiling of `coverage / alpha` (or 1, under `coverage` 0.5) and the same holds. `w` need not end at the ceiling: at `coverage = 1 - 1e-9` rounding lets the loop above step it from 1000000028 to 999999968. Under each mutant the left side is under `w` too"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/normalized_conformal.rs"
-function = "NormalizedConformal::min_window_for_coverage"
-mutation = "replace + with -"
-line_has = "while coverage * ((w + 1) as f64) > (w as f64) {"
-why = """the loop never runs, before or after. Where the loop above stepped `w` down, its own last test found `coverage * (w + 1) <= w`; where it did not, `w` is the ceiling of `coverage / alpha` (or 1, under `coverage` 0.5) and the same holds. `w` need not end at the ceiling: at `coverage = 1 - 1e-9` rounding lets the loop above step it from 1000000028 to 999999968. Under each mutant the left side is under `w` too"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/normalized_conformal.rs"
-function = "NormalizedConformal::min_window_for_coverage"
-mutation = "replace + with *"
-line_has = "while coverage * ((w + 1) as f64) > (w as f64) {"
-why = """the loop never runs, before or after. Where the loop above stepped `w` down, its own last test found `coverage * (w + 1) <= w`; where it did not, `w` is the ceiling of `coverage / alpha` (or 1, under `coverage` 0.5) and the same holds. `w` need not end at the ceiling: at `coverage = 1 - 1e-9` rounding lets the loop above step it from 1000000028 to 999999968. Under each mutant the left side is under `w` too"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/normalized_conformal.rs"
 function = "NormalizedConformal::push"
 mutation = "replace < with <="
 line_has = "if idx < self.sorted.len() {"
