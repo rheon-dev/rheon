@@ -878,3 +878,78 @@ crates/rheon-core/src/garch/fit.rs:573:55: replace * with + in figarch_likelihoo
 crates/rheon-core/src/garch/fit.rs:573:64: replace * with + in figarch_likelihood_eval
 crates/rheon-core/src/garch/fit.rs:573:64: replace * with / in figarch_likelihood_eval
 crates/rheon-core/src/garch/fit.rs:578:28: replace += with *= in figarch_likelihood_eval
+crates/rheon-core/src/garch/fit.rs:578:39: replace * with / in figarch_likelihood_eval
+crates/rheon-core/src/garch/fit.rs:578:35: replace * with + in figarch_likelihood_eval
+crates/rheon-core/src/garch/fit.rs:580:40: replace += with -= in figarch_likelihood_eval
+crates/rheon-core/src/garch/fit.rs:580:40: replace += with *= in figarch_likelihood_eval
+crates/rheon-core/src/garch/fit.rs:580:35: replace + with - in figarch_likelihood_eval
+crates/rheon-core/src/garch/fit.rs:580:35: replace + with * in figarch_likelihood_eval
+crates/rheon-core/src/garch/fit.rs:580:31: replace * with + in figarch_likelihood_eval
+crates/rheon-core/src/garch/fit.rs:580:31: replace * with / in figarch_likelihood_eval
+crates/rheon-core/src/garch/fit.rs:598:5: replace figarch_likelihood -> Eval with Default::default()
+crates/rheon-core/src/garch/fit.rs:614:5: replace targeted_eval -> (Eval, f64, Vec<f64>) with (Default::default(), 0.0, vec![0.0])
+crates/rheon-core/src/garch/fit.rs:614:5: replace targeted_eval -> (Eval, f64, Vec<f64>) with (Default::default(), 0.0, vec![1.0])
+crates/rheon-core/src/garch/fit.rs:614:5: replace targeted_eval -> (Eval, f64, Vec<f64>) with (Default::default(), 0.0, vec![-1.0])
+crates/rheon-core/src/garch/fit.rs:614:5: replace targeted_eval -> (Eval, f64, Vec<f64>) with (Default::default(), 1.0, vec![])
+crates/rheon-core/src/garch/fit.rs:614:5: replace targeted_eval -> (Eval, f64, Vec<f64>) with (Default::default(), 1.0, vec![0.0])
+crates/rheon-core/src/garch/fit.rs:614:5: replace targeted_eval -> (Eval, f64, Vec<f64>) with (Default::default(), 1.0, vec![1.0])
+crates/rheon-core/src/garch/fit.rs:614:5: replace targeted_eval -> (Eval, f64, Vec<f64>) with (Default::default(), 1.0, vec![-1.0])
+crates/rheon-core/src/garch/fit.rs:614:5: replace targeted_eval -> (Eval, f64, Vec<f64>) with (Default::default(), -1.0, vec![])
+crates/rheon-core/src/garch/fit.rs:614:5: replace targeted_eval -> (Eval, f64, Vec<f64>) with (Default::default(), -1.0, vec![0.0])
+crates/rheon-core/src/garch/fit.rs:614:5: replace targeted_eval -> (Eval, f64, Vec<f64>) with (Default::default(), -1.0, vec![1.0])
+crates/rheon-core/src/garch/fit.rs:614:5: replace targeted_eval -> (Eval, f64, Vec<f64>) with (Default::default(), -1.0, vec![-1.0])
+crates/rheon-core/src/garch/fit.rs:655:33: replace * with / in targeted_eval
+crates/rheon-core/src/garch/fit.rs:660:36: replace += with -= in targeted_eval
+crates/rheon-core/src/garch/fit.rs:660:36: replace += with *= in targeted_eval
+crates/rheon-core/src/garch/fit.rs:660:31: replace + with - in targeted_eval
+crates/rheon-core/src/garch/fit.rs:660:31: replace + with * in targeted_eval
+crates/rheon-core/src/garch/fit.rs:660:27: replace * with + in targeted_eval
+crates/rheon-core/src/garch/fit.rs:660:27: replace * with / in targeted_eval
+crates/rheon-core/src/garch/fit.rs:660:62: replace * with + in targeted_eval
+crates/rheon-core/src/garch/fit.rs:660:62: replace * with / in targeted_eval
+crates/rheon-core/src/garch/fit.rs:660:42: replace * with + in targeted_eval
+crates/rheon-core/src/garch/fit.rs:660:42: replace * with / in targeted_eval
+crates/rheon-core/src/garch/fit.rs:660:57: replace + with - in targeted_eval
+crates/rheon-core/src/garch/fit.rs:660:57: replace + with * in targeted_eval
+crates/rheon-core/src/garch/fit.rs:660:53: replace * with + in targeted_eval
+crates/rheon-core/src/garch/fit.rs:660:53: replace * with / in targeted_eval
+crates/rheon-core/src/garch/fit.rs:661:24: delete ! in targeted_eval
+crates/rheon-core/src/garch/fit.rs:662:37: replace + with - in targeted_eval
+crates/rheon-core/src/garch/fit.rs:662:37: replace + with * in targeted_eval
+crates/rheon-core/src/garch/fit.rs:662:33: replace * with + in targeted_eval
+crates/rheon-core/src/garch/fit.rs:662:63: replace + with - in targeted_eval
+crates/rheon-core/src/garch/fit.rs:662:63: replace + with * in targeted_eval
+crates/rheon-core/src/garch/fit.rs:662:59: replace * with + in targeted_eval
+crates/rheon-core/src/garch/fit.rs:680:5: replace targeted -> Eval with Default::default()
+crates/rheon-core/src/garch/fit.rs:687:5: replace garch_grid -> Vec<Vec<f64>> with vec![vec![0.0]]
+crates/rheon-core/src/garch/fit.rs:691:27: replace - with / in garch_grid
+crates/rheon-core/src/garch/fit.rs:730:5: replace restrictions -> usize with 0
+crates/rheon-core/src/garch/fit.rs:730:5: replace restrictions -> usize with 1
+crates/rheon-core/src/garch/fit.rs:730:7: replace + with - in restrictions
+crates/rheon-core/src/garch/fit.rs:730:7: replace + with * in restrictions
+crates/rheon-core/src/garch/fit.rs:744:5: replace lr_cut -> f64 with 0.0
+crates/rheon-core/src/garch/fit.rs:744:5: replace lr_cut -> f64 with 1.0
+crates/rheon-core/src/garch/fit.rs:744:5: replace lr_cut -> f64 with -1.0
+crates/rheon-core/src/garch/fit.rs:806:58: replace * with +
+crates/rheon-core/src/garch/fit.rs:806:58: replace * with /
+crates/rheon-core/src/garch/fit.rs:807:58: replace / with %
+crates/rheon-core/src/garch/fit.rs:807:58: replace / with *
+crates/rheon-core/src/garch/fit.rs:816:5: replace fisher_lin_se -> f64 with 0.0
+crates/rheon-core/src/garch/fit.rs:816:5: replace fisher_lin_se -> f64 with 1.0
+crates/rheon-core/src/garch/fit.rs:816:5: replace fisher_lin_se -> f64 with -1.0
+crates/rheon-core/src/garch/fit.rs:816:8: delete ! in fisher_lin_se
+crates/rheon-core/src/garch/fit.rs:816:16: replace > with == in fisher_lin_se
+crates/rheon-core/src/garch/fit.rs:816:16: replace > with < in fisher_lin_se
+crates/rheon-core/src/garch/fit.rs:816:55: replace != with == in fisher_lin_se
+crates/rheon-core/src/garch/fit.rs:821:50: replace * with + in fisher_lin_se
+crates/rheon-core/src/garch/fit.rs:821:50: replace * with / in fisher_lin_se
+crates/rheon-core/src/garch/fit.rs:822:30: replace && with || in fisher_lin_se
+crates/rheon-core/src/garch/fit.rs:822:24: replace > with == in fisher_lin_se
+crates/rheon-core/src/garch/fit.rs:833:5: replace fisher_se -> f64 with 0.0
+crates/rheon-core/src/garch/fit.rs:833:5: replace fisher_se -> f64 with 1.0
+crates/rheon-core/src/garch/fit.rs:833:5: replace fisher_se -> f64 with -1.0
+crates/rheon-core/src/garch/fit.rs:833:12: replace >= with < in fisher_se
+crates/rheon-core/src/garch/fit.rs:846:5: replace figarch_d_se -> f64 with 0.0
+crates/rheon-core/src/garch/fit.rs:846:5: replace figarch_d_se -> f64 with 1.0
+crates/rheon-core/src/garch/fit.rs:846:5: replace figarch_d_se -> f64 with -1.0
+crates/rheon-core/src/garch/fit.rs:854:5: replace figarch_d_identified -> bool with true
