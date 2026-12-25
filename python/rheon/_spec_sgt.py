@@ -120,9 +120,9 @@ def sgt_classifier(
         Optional maximum depth, integer at least ``1``. Default ``None``.
     ``lambda_value``
         The Newton step's L2 penalty, at least ``0``, against the mean
-        Hessian. Under ``0.05`` a row its leaf is all but certain of brings a
-        larger Hessian than its own, so that no tree's step raises the log-loss.
-        Default ``0.1``.
+        Hessian. Under ``0.05`` for two classes, and ``0.11`` for more, a row its
+        leaf is all but certain of brings a larger Hessian than its own, so
+        that the steps do not raise the log-loss. Default ``0.1``.
     ``gamma``
         The penalty a split pays, at least ``0``: it must lower a row's
         log-loss by more than ``2 * gamma / n``, ``n`` the leaf's rows by
@@ -185,9 +185,8 @@ def sgt_classifier(
 
         g = p_j - [c = j]       h = p_j (1 - p_j)
         m = logit_j - ln(sum of the other classes' exp(logit))
-        cm = tanh(m / 2) / (2 m)
-        h = s cm - lambda_value     where h + lambda_value < cm / 2,
-                                    s = 1 for two classes, 2 for more
+        b = tanh(m / 2) / (2 m) for two classes, twice that for more
+        h = b                   where h + lambda_value < b / 2
         L.stats  <- W, sum(w^2), the weighted means of g and h, and their
                     variances and covariance under the weights w^2
         L.bins_f <- the same, by quantization bin of x_f, for each feature f

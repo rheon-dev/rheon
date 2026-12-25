@@ -1249,10 +1249,12 @@ functions or window operators, outside the `Moves:` grammar.
   tree a target. Parameter names are river's.
 
   A leaf certain of a class leaves it once its rows are of another, at any
-  `lambda_value`. The Hessian `p (1 - p)` is then next to 0 or 0, and a
-  classifier's row whose Newton step could raise its log-loss brings the least
-  curvature that cannot, `tanh(m / 2) / (2 m)` at a margin `m`. That is so
-  only at a `lambda_value` under 0.05.
+  `lambda_value`, and settles where they are of several. The Hessian
+  `p (1 - p)` is then next to 0 or 0. A classifier's row whose Newton step
+  could raise its log-loss brings in its place the curvature of the least
+  quadratic over the loss, `tanh(m / 2) / (2 m)` at a margin `m`, and twice that
+  where a row has a tree a class, since those step together. That is so only at
+  a `lambda_value` under 0.05 for two classes and 0.11 for more.
 
   No output turns on a unit. Rows are counted by Kish's `W^2 / sum(w^2)`,
   so a factor on the weights changes nothing; `gamma` is counted in the
@@ -1640,19 +1642,22 @@ functions or window operators, outside the `Moves:` grammar.
     rounding. Against every bin summed in 30 to 40 digits, from a level of 1 to
     10,000 standard deviations and a step of 0.16 to 10, the largest error of
     an entry is under 2e-5. Where the first 81 bins hold the law, the sum is
-    the former one to the bit.
+    the former one to the bit, but for the `gamma`'s bins of the next point.
   - The `gamma` family's score of a bin over four of the law's spreads wide was
     read at too few nodes, in a row's own step as well as in the sum. It was off
     by 1e-3 of itself at 5 spreads and by 3% at 6, and had the wrong sign and size
-    from 8. It is right to 1e-6 of a spread at any width now.
+    from 8. It is right to 1e-6 of a spread now, for a bin of any width
+    that holds any of the law.
   - On the streams above every family serves from row 58 to 90, and follows the
     shift to scipy's fit of the same weighted rows.
   - *Saved states* load as before and go on to the bit where the first 81 bins
-    hold the law and, for `gamma`, a step is at most four of its spreads. One
-    that served nothing for this reason serves within the rows a new fit
-    takes, and one held at an old fit moves on. A fit started now can differ
-    from a former one by about 1e-7 of itself where the start tried a wide law
-    on its way.
+    hold the law and, for `gamma`, no bin a row falls in is over `4 / sqrt(a)` wide
+    in `ln(y - floc)`. That is four spreads at the mean and 3.5 for a bin 2.5
+    spreads under it at a shape of 400. From there up to four spreads they go on
+    within 1e-10 of a spread. One that served nothing for this reason serves
+    within the rows a new fit takes, and one held at an old fit moves on. A fit
+    started now can differ from a former one by about 1e-7 of itself where the
+    start tried a wide law on its way.
   Moves: `dist_fit.*` with a `resolution`, in these three families.
 
 - **A windowed `ewm_moments` under `label_clock` loads every state it
