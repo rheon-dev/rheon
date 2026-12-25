@@ -274,6 +274,9 @@ pub(crate) fn back_by(stamp: Stamp, d: f64) -> Stamp {
 }
 
 #[cfg(test)]
+#[path = "since_bj_tests.rs"]
+mod bj_tests;
+#[cfg(test)]
 mod first_period_tests;
 
 #[cfg(test)]

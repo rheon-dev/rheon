@@ -928,3 +928,6 @@ mod bytes_tests {
         assert_eq!(m.state_bytes(), fixed + 8 * held);
     }
 }
+
+#[cfg(test)]
+mod aw_tests;

@@ -1,0 +1,306 @@
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic/blocks.rs"
+function = "Rows<'_>::point"
+mutation = "replace Rows<'_>::point -> (usize, f64, f64) with (0, 0.0, -1.0)"
+line_has = """
+fn point(&self, i: usize) -> (usize, f64, f64) {
+        if !self.windowed {"""
+kind = "loop"
+why = """the point's end no longer passes its row, so `sums` and `points` ask for the same row for ever; the run timed out at 120 s. Run alone, `isotonic::blocks`' deadline tests fail, but beside the model's tests, which hang on it, the run does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic/blocks.rs"
+function = "Rows<'_>::point"
+mutation = "replace Rows<'_>::point -> (usize, f64, f64) with (0, 1.0, 0.0)"
+line_has = """
+fn point(&self, i: usize) -> (usize, f64, f64) {
+        if !self.windowed {"""
+kind = "loop"
+why = """the point's end no longer passes its row, so `sums` and `points` ask for the same row for ever; the run timed out at 120 s. Run alone, `isotonic::blocks`' deadline tests fail, but beside the model's tests, which hang on it, the run does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic/blocks.rs"
+function = "Rows<'_>::point"
+mutation = "replace Rows<'_>::point -> (usize, f64, f64) with (0, 1.0, 1.0)"
+line_has = """
+fn point(&self, i: usize) -> (usize, f64, f64) {
+        if !self.windowed {"""
+kind = "loop"
+why = """the point's end no longer passes its row, so `sums` and `points` ask for the same row for ever; the run timed out at 120 s. Run alone, `isotonic::blocks`' deadline tests fail, but beside the model's tests, which hang on it, the run does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic/blocks.rs"
+function = "Rows<'_>::point"
+mutation = "replace Rows<'_>::point -> (usize, f64, f64) with (0, 1.0, -1.0)"
+line_has = """
+fn point(&self, i: usize) -> (usize, f64, f64) {
+        if !self.windowed {"""
+kind = "loop"
+why = """the point's end no longer passes its row, so `sums` and `points` ask for the same row for ever; the run timed out at 120 s. Run alone, `isotonic::blocks`' deadline tests fail, but beside the model's tests, which hang on it, the run does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic/blocks.rs"
+function = "Rows<'_>::point"
+mutation = "replace Rows<'_>::point -> (usize, f64, f64) with (0, -1.0, 0.0)"
+line_has = """
+fn point(&self, i: usize) -> (usize, f64, f64) {
+        if !self.windowed {"""
+kind = "loop"
+why = """the point's end no longer passes its row, so `sums` and `points` ask for the same row for ever; the run timed out at 120 s. Run alone, `isotonic::blocks`' deadline tests fail, but beside the model's tests, which hang on it, the run does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic/blocks.rs"
+function = "Rows<'_>::point"
+mutation = "replace Rows<'_>::point -> (usize, f64, f64) with (0, -1.0, 1.0)"
+line_has = """
+fn point(&self, i: usize) -> (usize, f64, f64) {
+        if !self.windowed {"""
+kind = "loop"
+why = """the point's end no longer passes its row, so `sums` and `points` ask for the same row for ever; the run timed out at 120 s. Run alone, `isotonic::blocks`' deadline tests fail, but beside the model's tests, which hang on it, the run does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic/blocks.rs"
+function = "Rows<'_>::point"
+mutation = "replace Rows<'_>::point -> (usize, f64, f64) with (0, -1.0, -1.0)"
+line_has = """
+fn point(&self, i: usize) -> (usize, f64, f64) {
+        if !self.windowed {"""
+kind = "loop"
+why = """the point's end no longer passes its row, so `sums` and `points` ask for the same row for ever; the run timed out at 120 s. Run alone, `isotonic::blocks`' deadline tests fail, but beside the model's tests, which hang on it, the run does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic/blocks.rs"
+function = "Rows<'_>::point"
+mutation = "replace Rows<'_>::point -> (usize, f64, f64) with (1, 0.0, 1.0)"
+line_has = """
+fn point(&self, i: usize) -> (usize, f64, f64) {
+        if !self.windowed {"""
+kind = "loop"
+why = """the point's end no longer passes its row, so `sums` and `points` ask for the same row for ever; the run timed out at 120 s. Run alone, `isotonic::blocks`' deadline tests fail, but beside the model's tests, which hang on it, the run does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic/blocks.rs"
+function = "Rows<'_>::point"
+mutation = "replace Rows<'_>::point -> (usize, f64, f64) with (1, 1.0, 1.0)"
+line_has = """
+fn point(&self, i: usize) -> (usize, f64, f64) {
+        if !self.windowed {"""
+kind = "loop"
+why = """the point's end no longer passes its row, so `sums` and `points` ask for the same row for ever; the run timed out at 120 s. Run alone, `isotonic::blocks`' deadline tests fail, but beside the model's tests, which hang on it, the run does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic/blocks.rs"
+function = "Rows<'_>::point"
+mutation = "replace Rows<'_>::point -> (usize, f64, f64) with (1, 1.0, -1.0)"
+line_has = """
+fn point(&self, i: usize) -> (usize, f64, f64) {
+        if !self.windowed {"""
+kind = "loop"
+why = """the point's end no longer passes its row, so `sums` and `points` ask for the same row for ever; the run timed out at 120 s. Run alone, `isotonic::blocks`' deadline tests fail, but beside the model's tests, which hang on it, the run does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic/blocks.rs"
+function = "Rows<'_>::point"
+mutation = "replace Rows<'_>::point -> (usize, f64, f64) with (1, -1.0, 0.0)"
+line_has = """
+fn point(&self, i: usize) -> (usize, f64, f64) {
+        if !self.windowed {"""
+kind = "loop"
+why = """the point's end no longer passes its row, so `sums` and `points` ask for the same row for ever; the run timed out at 120 s. Run alone, `isotonic::blocks`' deadline tests fail, but beside the model's tests, which hang on it, the run does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic/blocks.rs"
+function = "Rows<'_>::point"
+mutation = "replace Rows<'_>::point -> (usize, f64, f64) with (1, -1.0, 1.0)"
+line_has = """
+fn point(&self, i: usize) -> (usize, f64, f64) {
+        if !self.windowed {"""
+kind = "loop"
+why = """the point's end no longer passes its row, so `sums` and `points` ask for the same row for ever; the run timed out at 120 s. Run alone, `isotonic::blocks`' deadline tests fail, but beside the model's tests, which hang on it, the run does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic/blocks.rs"
+function = "Rows<'_>::point"
+mutation = "replace Rows<'_>::point -> (usize, f64, f64) with (1, -1.0, -1.0)"
+line_has = """
+fn point(&self, i: usize) -> (usize, f64, f64) {
+        if !self.windowed {"""
+kind = "loop"
+why = """the point's end no longer passes its row, so `sums` and `points` ask for the same row for ever; the run timed out at 120 s. Run alone, `isotonic::blocks`' deadline tests fail, but beside the model's tests, which hang on it, the run does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic/blocks.rs"
+function = "Rows<'_>::point"
+mutation = "replace += with *="
+line_has = "j += 1;"
+kind = "loop"
+why = """the run of rows of one `x` never ends: `j` stays where it is; the run timed out at 120 s. Run alone, `isotonic::blocks`' deadline tests fail, but beside the model's tests, which hang on it, the run does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic/blocks.rs"
+function = "Blocks::repair"
+mutation = "replace += with *="
+line_has = "rb += 1;"
+kind = "loop"
+why = """the merge to the right never leaves the block it has just joined; the run timed out at 120 s. Run alone, `isotonic::blocks`' deadline tests fail, but beside the model's tests, which hang on it, the run does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic/blocks.rs"
+function = "Blocks::settle"
+mutation = "replace - with /"
+line_has = "let k = *lb - 1;"
+kind = "loop"
+why = """a block is merged with itself, which leaves `lb` where it was; the run timed out at 120 s. Run alone, `isotonic::blocks`' deadline tests fail, but beside the model's tests, which hang on it, the run does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic.rs"
+function = "Isotonic::scale_now"
+mutation = "replace += with *="
+line_has = "i += 1;"
+kind = "loop"
+why = """the index never leaves 0 past a point that stays, so the walk over the points repeats for ever and the test that moves the origin hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic.rs"
+function = "Isotonic::oldest_has_left"
+mutation = "replace Isotonic::oldest_has_left -> bool with true"
+line_has = "let Some(span) = self.cfg.window_clock else {"
+kind = "loop"
+why = """`trim` pops the oldest row while it has left, and `pop_oldest` does nothing on an empty ring, so a test that always says a row has left repeats for ever and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic.rs"
+function = "lower_bound"
+mutation = "replace < with <="
+line_has = """
+fn lower_bound(xs: &[f64], ys: &[f64], x: f64, y: f64) -> usize {
+    let (mut lo, mut hi) = (0, xs.len());
+    while lo < hi {"""
+kind = "loop"
+why = """the binary search then never narrows to the row it looks for, so a row that leaves the window keeps the search turning and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic.rs"
+function = "lower_bound"
+mutation = "replace / with %"
+line_has = """
+fn lower_bound(xs: &[f64], ys: &[f64], x: f64, y: f64) -> usize {
+    let (mut lo, mut hi) = (0, xs.len());
+    while lo < hi {
+        let mid = (lo + hi) / 2;"""
+kind = "loop"
+why = """the binary search then never narrows to the row it looks for, so a row that leaves the window keeps the search turning and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic.rs"
+function = "lower_bound"
+mutation = "replace + with -"
+line_has = """
+fn lower_bound(xs: &[f64], ys: &[f64], x: f64, y: f64) -> usize {
+    let (mut lo, mut hi) = (0, xs.len());
+    while lo < hi {
+        let mid = (lo + hi) / 2;
+        if (xs[mid], ys[mid]) < (x, y) {
+            lo = mid + 1;"""
+kind = "loop"
+why = """the binary search then never narrows to the row it looks for, so a row that leaves the window keeps the search turning and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic.rs"
+function = "lower_bound"
+mutation = "replace + with *"
+line_has = """
+fn lower_bound(xs: &[f64], ys: &[f64], x: f64, y: f64) -> usize {
+    let (mut lo, mut hi) = (0, xs.len());
+    while lo < hi {
+        let mid = (lo + hi) / 2;
+        if (xs[mid], ys[mid]) < (x, y) {
+            lo = mid + 1;"""
+kind = "loop"
+why = """the binary search then never narrows to the row it looks for, so a row that leaves the window keeps the search turning and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic.rs"
+function = "upper_bound"
+mutation = "replace + with -"
+line_has = """
+fn upper_bound(xs: &[f64], ys: &[f64], x: f64, y: f64) -> usize {
+    let (mut lo, mut hi) = (0, xs.len());
+    while lo < hi {
+        let mid = (lo + hi) / 2;
+        if (xs[mid], ys[mid]) <= (x, y) {
+            lo = mid + 1;"""
+kind = "loop"
+why = """the binary search then stops narrowing past the rows below the new one, so a window's insert keeps the search turning and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic.rs"
+function = "upper_bound"
+mutation = "replace + with *"
+line_has = """
+fn upper_bound(xs: &[f64], ys: &[f64], x: f64, y: f64) -> usize {
+    let (mut lo, mut hi) = (0, xs.len());
+    while lo < hi {
+        let mid = (lo + hi) / 2;
+        if (xs[mid], ys[mid]) <= (x, y) {
+            lo = mid + 1;"""
+kind = "loop"
+why = """the binary search then stops narrowing past the rows below the new one, so a window's insert keeps the search turning and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic/blocks.rs"
+function = "Rows<'_>::point"
+mutation = "replace Rows<'_>::point -> (usize, f64, f64) with (0, 0.0, 1.0)"
+line_has = """
+fn point(&self, i: usize) -> (usize, f64, f64) {
+        if !self.windowed {"""
+kind = "loop"
+why = """`point` names the row after the point it sums; a row it does not move past keeps the walk over a block's points on that point, so it repeats for ever and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic/blocks.rs"
+function = "Rows<'_>::point"
+mutation = "replace Rows<'_>::point -> (usize, f64, f64) with (1, 0.0, -1.0)"
+line_has = """
+fn point(&self, i: usize) -> (usize, f64, f64) {
+        if !self.windowed {"""
+kind = "loop"
+why = """`point` names the row after the point it sums; a row it does not move past keeps the walk over a block's points on that point, so it repeats for ever and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic/blocks.rs"
+function = "Rows<'_>::point"
+mutation = "replace Rows<'_>::point -> (usize, f64, f64) with (1, 1.0, 0.0)"
+line_has = """
+fn point(&self, i: usize) -> (usize, f64, f64) {
+        if !self.windowed {"""
+kind = "loop"
+why = """`point` names the row after the point it sums; a row it does not move past keeps the walk over a block's points on that point, so it repeats for ever and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic/blocks.rs"
+function = "Rows<'_>::point"
+mutation = "replace + with *"
+line_has = "return (i + 1, self.w[i], self.v[i]);"
+kind = "loop"
+why = """`point` names the row after the point it sums; a row it does not move past keeps the walk over a block's points on that point, so it repeats for ever and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic/fit.rs"
+function = "pava"
+mutation = "replace += with *="
+line_has = """
+while i < n - 1 && xb >= x[i + 1] {
+                i += 1;"""
+kind = "loop"
+why = "`i *= 1` leaves the forward pooling on the row it took, which still violates, so it repeats for ever and the test hangs at the time limit"
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic/fit.rs"
+function = "pava"
+mutation = "replace += with *="
+line_has = """
+r[b + 1] = i + 1;
+        i += 1;"""
+kind = "loop"
+why = "`i *= 1` leaves the walk over the rows where it is, so it repeats for ever and the test hangs at the time limit"
