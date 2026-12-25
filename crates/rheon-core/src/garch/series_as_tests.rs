@@ -163,13 +163,16 @@ fn the_factors_are_the_powers_of_two_the_unit_names() {
 
 // --- the state's shape ----------------------------------------------------
 
+/// One way of making a state wrong.
+type Spoil = fn(&mut Series);
+
 /// Every part of the shape is checked: a state wrong in any one is refused.
 #[test]
 fn a_state_wrong_in_any_part_of_its_shape_is_refused() {
     let c = garch();
     assert!(started(&c).has_shape(&c), "the started state");
     assert!(Series::new(&c).has_shape(&c), "the fresh state");
-    let wrong: [(&str, fn(&mut Series)); 14] = [
+    let wrong: [(&str, Spoil); 14] = [
         ("theta", |s| s.theta.push(0.0)),
         ("xbar", |s| s.xbar.push(0.0)),
         ("xbuf", |s| s.xbuf.push(0.0)),
@@ -296,7 +299,6 @@ fn a_state_with_any_value_out_of_its_range_is_refused() {
     // a fresh series holds no parameters, and none are read before a start
     assert!(Series::new(&c).has_values(&c), "the fresh state");
     let inf = f64::INFINITY;
-    type Spoil = fn(&mut Series);
     let wrong: [(&str, Spoil); 18] = [
         ("w_sum below 0", |s| s.w_sum = -1.0),
         ("w_sum infinite", |s| s.w_sum = f64::INFINITY),
@@ -953,8 +955,8 @@ fn targeting_keeps_the_huber_means_and_the_two_free_information() {
             h[t] += a * (0.5 * df[i] * df[j] - h[t]);
         }
     }
-    for t in 0..3 {
-        near(s.h[t], h[t], 1e-13, "H");
+    for (got, want) in s.h.iter().zip(h) {
+        near(*got, want, 1e-13, "H");
     }
 }
 
@@ -1280,8 +1282,8 @@ fn a_step_out_of_the_set_takes_the_shape_with_the_projection() {
     ];
     let bounds = [floor, 0.0, 0.0, -(1.0 - 1e-4)];
     let want = oracle::project_qp(&ridged_by_hand(&h, n), &x, &rows, &bounds, 1e-9).unwrap();
-    for i in 0..3 {
-        near(s.theta[i], want[i], 1e-7, "variance");
+    for (got, want) in s.theta.iter().zip(&want).take(3) {
+        near(*got, *want, 1e-7, "variance");
     }
     near(s.theta[3], 2.0 + 6.0 * want[3].exp(), 1e-7, "nu");
     near(s.theta[4], want[4].clamp(-0.99, 0.99), 1e-7, "lambda");
