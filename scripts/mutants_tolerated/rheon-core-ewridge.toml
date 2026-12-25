@@ -77,9 +77,9 @@ why = """`off` is 1 here, so coordinate `i`'s shift is read from feature `i - 1`
 own only under ridge_relative. The shift picks only the start, and on a \
 definite matrix the solver takes its target from a Cholesky solve of the system \
 whatever the start. The matrix is definite, `tau` being on every diagonal \
-entry, and singular to rounding only where the shifts vanish beside it; with \
-the mutated shortcut true each feature's diagonal is at most about \
-`(1 + ridge / 2c)` of the one before's over `2c`, which keeps them above the \
-rounding with three features or fewer at a relative ridge up to 1. So the two \
-part only on four or more features with relative ridges and raw moments set \
-against each other over many orders, which no test here builds"""
+entry, and singular to rounding only where the shifts vanish beside it. With \
+the mutated shortcut true, the first feature's diagonal is under `tau / 2c` and \
+each next one under `(ridge * the one before + tau) / 2c`, which keeps every \
+shift above the rounding with three features or fewer at a relative ridge up to \
+1. So the two part only on four or more features with relative ridges and raw \
+moments set against each other over many orders, which no test here builds"""
