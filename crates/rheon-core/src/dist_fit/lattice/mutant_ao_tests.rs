@@ -354,3 +354,65 @@ fn the_normals_box_is_the_plane_or_the_line_at_floc() {
     assert!(!m.theta_in_bounds(&[0.0, f64::INFINITY], Some(0.0)));
     assert_eq!(m.pinned(&[0.0, 0.0]), vec![[0.0, 1.0]]);
 }
+
+/// A walk started off the law's centre still sums its two tails each on its
+/// own side, the wider bins scored at their geometric middles out from the
+/// start. The Cauchy's scores there differ from the near ones, which they do
+/// not at its centre.
+#[test]
+fn the_line_sum_started_off_centre_is_still_the_bins_sum() {
+    for (h, s, off, tol) in [(0.5, 1.0, 2.3, 2e-4), (4.0, 0.5, 0.5, 1e-4)] {
+        let got = line(cauchy, 0.3 + off, h, 0.3, s).expect("information");
+        let want = line_sum(cauchy, 0.3 + off, h, 0.3, s, 200_000);
+        let d = apart(got, want);
+        assert!(d <= tol, "cauchy h {h} s {s} off {off}: {d:e}");
+    }
+    let (h, s, off) = (0.3, 1.0, 5.0);
+    let got = line(normal, 0.3 + off, h, 0.3, s).expect("information");
+    let want = line_sum(normal, 0.3 + off, h, 0.3, s, 4000);
+    let d = apart(got, want);
+    assert!(d <= 5e-6, "normal h {h} off {off}: {d:e}");
+}
+
+/// Where the tail is too heavy for any bin to end the walk, the information
+/// is the bins' sum to the 80th and then eight bins each three times as far
+/// out, each scored at its geometric middle.
+#[test]
+fn a_heavy_half_line_is_summed_past_its_bins_in_widening_ones() {
+    let (floc, h, m) = (5.0, 0.16, 1.0);
+    let bin = |y: f64| positive_bin(lomax, floc, h, m, y);
+    let score = |x: f64| {
+        let d = x - floc;
+        Some([d / (m + d), 1.0 / d])
+    };
+    let got = positive_lattice_info(
+        floc,
+        m,
+        h,
+        [1.0, 0.0, 1.0],
+        bin,
+        |x| lomax(x - floc, m),
+        score,
+    )
+    .expect("information");
+    let mut want = [0.0; 3];
+    for k in 0..=80 {
+        let (ll, g) = bin(floc + f64::from(k) * h).expect("a bin");
+        outer(&mut want, ll.exp(), g);
+    }
+    let mut near = 80.5 * h;
+    for _ in 0..8 {
+        let far = 3.0 * near;
+        let p = lomax(near, m).1 - lomax(far, m).1;
+        if p > 1e-12 {
+            outer(
+                &mut want,
+                p,
+                score(floc + (near * far).sqrt()).expect("a score"),
+            );
+        }
+        near = far;
+    }
+    let d = apart(got, want);
+    assert!(d <= 1e-9, "{d:e}: {got:?} {want:?}");
+}

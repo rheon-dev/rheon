@@ -5484,3 +5484,42 @@ function = "ppf"
 mutation = "replace < with <="
 line_has = """if p < 0.5 { -t } else { t }"""
 why = """`p == 0.5` returned 0 above, so `p < 0.5` and `p <= 0.5` agree here"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "phase_avg_info"
+mutation = "replace > with >="
+line_has = """if p > 0.0 && p.is_finite() {"""
+why = """`eval_bin` gives finite slopes and `ln p`, or `None`, so a `p` of 0 adds
+nothing and `p` is never infinite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "phase_avg_info"
+mutation = "replace && with ||"
+line_has = """if p > 0.0 && p.is_finite() {"""
+why = """`eval_bin` gives finite slopes and `ln p`, or `None`, so a `p` of 0 adds
+nothing and `p` is never infinite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "phase_avg_info"
+mutation = "replace < with <="
+line_has = """let tail_mass = if dir < 0 { f_edge } else { s_edge };"""
+why = """`dir` is -1 or 1"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "positive_lattice_info"
+mutation = "replace > with >="
+line_has = """if p > 0.0 && p.is_finite() {"""
+why = """`eval_bin` gives finite slopes and `ln p`, or `None`, so a `p` of 0 adds
+nothing and `p` is never infinite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "positive_lattice_info"
+mutation = "replace && with ||"
+line_has = """if p > 0.0 && p.is_finite() {"""
+why = """`eval_bin` gives finite slopes and `ln p`, or `None`, so a `p` of 0 adds
+nothing and `p` is never infinite"""

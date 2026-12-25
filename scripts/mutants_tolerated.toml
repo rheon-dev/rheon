@@ -2260,3 +2260,159 @@ line_has = """let t2 = if lo < 0.25 {"""
 kind = "rounding"
 why = """at a tail mass of ¼ exactly the two inversions give `t²` within 8.5e-12,
 relative, for `ν` from 0.1 to 1e5"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "phase_avg_info"
+mutation = "replace >= with <"
+line_has = """if p < 1e-8 && step >= 4 {"""
+kind = "below-error"
+why = """where the walk stops among bins under 1e-8, the rest summed in the wider bins:
+at most 1.1e-6 of the diagonal apart over normal and Cauchy laws, against the
+sum's own error of up to 2.3e-3"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "phase_avg_info"
+mutation = "replace > with >="
+line_has = """if tail_mass > 1e-7 {"""
+kind = "tie"
+why = """a tail mass of exactly 1e-7"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "phase_avg_info"
+mutation = "replace > with >="
+line_has = """                    let pm = interval_prob(fa, sa, fb, sb);
+                    if pm > 1e-12 {"""
+kind = "tie"
+why = """a wide bin of mass exactly 1e-12"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "positive_lattice_info"
+mutation = "replace < with =="
+line_has = """if p < prev_p && prev_p > 1e-4 {"""
+columns = [18]
+kind = "below-error"
+why = """the walk stops a few bins sooner or later, the rest summed in the wider bins
+either way: at most 2.6e-6 of the diagonal apart over exponential and Lomax
+laws, at or under the sum's own error there"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "positive_lattice_info"
+mutation = "replace < with >"
+line_has = """if p < prev_p && prev_p > 1e-4 {"""
+columns = [18]
+kind = "below-error"
+why = """the walk stops a few bins sooner or later, the rest summed in the wider bins
+either way: at most 2.6e-6 of the diagonal apart over exponential and Lomax
+laws, at or under the sum's own error there"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "positive_lattice_info"
+mutation = "replace < with <="
+line_has = """if p < prev_p && prev_p > 1e-4 {"""
+columns = [18]
+kind = "below-error"
+why = """the walk stops a few bins sooner or later, the rest summed in the wider bins
+either way: at most 2.6e-6 of the diagonal apart over exponential and Lomax
+laws, at or under the sum's own error there"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "positive_lattice_info"
+mutation = "replace && with ||"
+line_has = """if p < prev_p && prev_p > 1e-4 {"""
+columns = [27]
+kind = "below-error"
+why = """the walk stops a few bins sooner or later, the rest summed in the wider bins
+either way: at most 2.6e-6 of the diagonal apart over exponential and Lomax
+laws, at or under the sum's own error there"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "positive_lattice_info"
+mutation = "replace > with =="
+line_has = """if p < prev_p && prev_p > 1e-4 {"""
+columns = [37]
+kind = "below-error"
+why = """the walk stops a few bins sooner or later, the rest summed in the wider bins
+either way: at most 2.6e-6 of the diagonal apart over exponential and Lomax
+laws, at or under the sum's own error there"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "positive_lattice_info"
+mutation = "replace > with <"
+line_has = """if p < prev_p && prev_p > 1e-4 {"""
+columns = [37]
+kind = "below-error"
+why = """the walk stops a few bins sooner or later, the rest summed in the wider bins
+either way: at most 2.6e-6 of the diagonal apart over exponential and Lomax
+laws, at or under the sum's own error there"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "positive_lattice_info"
+mutation = "replace > with >="
+line_has = """if p < prev_p && prev_p > 1e-4 {"""
+columns = [37]
+kind = "tie"
+why = """a bin of mass exactly 1e-4"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "positive_lattice_info"
+mutation = "replace < with =="
+line_has = """if seen_mode && p < 1e-8 {"""
+kind = "below-error"
+why = """the walk stops a few bins sooner or later, the rest summed in the wider bins
+either way: at most 2.6e-6 of the diagonal apart over exponential and Lomax
+laws, at or under the sum's own error there"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "positive_lattice_info"
+mutation = "replace < with <="
+line_has = """if seen_mode && p < 1e-8 {"""
+kind = "tie"
+why = """a bin of mass exactly 1e-8"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "positive_lattice_info"
+mutation = "replace < with =="
+line_has = """if s < 1e-7 {"""
+kind = "below-error"
+why = """the walk stops a few bins sooner or later, the rest summed in the wider bins
+either way: at most 2.6e-6 of the diagonal apart over exponential and Lomax
+laws, at or under the sum's own error there"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "positive_lattice_info"
+mutation = "replace < with >"
+line_has = """if s < 1e-7 {"""
+kind = "below-error"
+why = """the walk stops a few bins sooner or later, the rest summed in the wider bins
+either way: at most 2.6e-6 of the diagonal apart over exponential and Lomax
+laws, at or under the sum's own error there"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "positive_lattice_info"
+mutation = "replace < with <="
+line_has = """if s < 1e-7 {"""
+kind = "tie"
+why = """a tail mass of exactly 1e-7"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "positive_lattice_info"
+mutation = "replace > with >="
+line_has = """if rem > 1e-7 {"""
+kind = "tie"
+why = """a tail mass of exactly 1e-7"""
