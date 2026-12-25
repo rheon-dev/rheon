@@ -54,8 +54,8 @@ fn the_update_is_the_weighted_mean_and_variance() {
         let ws = weights(&WS[..=i], LAM);
         let (total, mean, var) = moments(&xs, &ws);
         near(s.n_eff(), total, "weight");
-        for j in 0..K {
-            near(s.means()[j], mean[j], "mean");
+        for (g, want) in s.means().iter().zip(&mean) {
+            near(*g, *want, "mean");
         }
         near(s.var(), var, "variance");
         // The ridge's scale: each row's share the history keeps, from the
@@ -96,8 +96,8 @@ fn one_part_learns_while_the_other_holds() {
         near(cov.var(), about / total, "variance about the frozen mean");
         assert_eq!(cov.means(), &mean[..]);
         near(mu.n_eff(), total, "weight");
-        for j in 0..K {
-            near(mu.means()[j], sum[j] / total, "mean");
+        for (g, s) in mu.means().iter().zip(&sum) {
+            near(*g, s / total, "mean");
         }
         assert_eq!((mu.var(), mu.precision_scale()), (var, scale));
     }

@@ -3,6 +3,9 @@
 
 use super::*;
 
+/// A named change to a state.
+type Change<T> = (&'static str, fn(&mut T));
+
 const PI: [f64; 4] = [0.8, 0.2, 0.3, 0.7];
 
 /// A span smoother, or a lag smoother of `lag` rows, of two states fed
@@ -223,7 +226,7 @@ fn a_smoother_no_stream_writes_is_refused() {
         fed(None, 3, false, 2).is_valid(2, 3, false),
         "a ring part full"
     );
-    let changes: [(&str, fn(&mut HmmSmoother)); 15] = [
+    let changes: [Change<HmmSmoother>; 15] = [
         ("lag", |s| s.lag = 4),
         ("more rows than the lag", |s| {
             let extra = s.fring[0].clone();
@@ -260,7 +263,7 @@ fn a_smoother_no_stream_writes_is_refused() {
     let span = fed(Some(9.0), 0, false, 4);
     assert!(span.is_valid(2, 0, false));
     assert!(fed(Some(9.0), 0, false, 0).is_valid(2, 0, false), "empty");
-    let changes: [(&str, fn(&mut HmmSpan)); 8] = [
+    let changes: [Change<HmmSpan>; 8] = [
         ("span 0", |s| s.span = 0.0),
         ("span below 0", |s| s.span = -1.0),
         ("span not finite", |s| s.span = f64::INFINITY),

@@ -28,7 +28,7 @@ fn valid(s: &Switching) -> bool {
 #[test]
 fn a_regression_state_no_stream_writes_is_refused() {
     assert!(valid(&good()));
-    let changes: [(&str, fn(&mut Switching)); 22] = [
+    let changes: [Change<Switching>; 22] = [
         ("coefficients' length", |s| s.coef.push(0.0)),
         ("centre's length", |s| s.centre.push(0.0)),
         ("variances' length", |s| s.var.push(1.0)),
@@ -356,6 +356,9 @@ fn the_expected_statistics_mix_each_previous_regimes_block_by_its_chance() {
 }
 
 use crate::{OnlineModel, Smoothed};
+
+/// A named change to a state.
+type Change<T> = (&'static str, fn(&mut T));
 
 /// A regression with known parameters: `y = coefs[l] . (1, x) + e`, variance 1,
 /// chain `pi` row by row, smoothing over `lag` rows where `lag > 0`.
@@ -873,6 +876,9 @@ fn seeded_by_hand(c: &crate::hmm::HmmCfg, rows: &[(f64, f64, f64, f64)]) -> (Vec
     (coef, var)
 }
 
+/// Row `i` of a shape: the feature, target, exogenous value and weight.
+type RowOf<'a> = dyn Fn(usize) -> (f64, f64, f64, f64) + 'a;
+
 #[test]
 fn the_regimes_are_seeded_by_batch_em_from_residual_bins() {
     let data = |i: usize, y: f64| {
@@ -901,7 +907,7 @@ fn the_regimes_are_seeded_by_batch_em_from_residual_bins() {
             (x, y, e, w)
         }
     };
-    let shapes: [(&str, &dyn Fn(usize) -> (f64, f64, f64, f64), bool, bool); 6] = [
+    let shapes: [(&str, &RowOf<'_>, bool, bool); 6] = [
         ("switching", &mixed, true, false),
         ("variance only", &mixed, false, false),
         ("an exact fit", &constant, true, false),

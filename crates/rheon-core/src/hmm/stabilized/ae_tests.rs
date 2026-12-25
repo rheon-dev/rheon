@@ -4,6 +4,9 @@
 use super::*;
 use crate::hmm::Hmm;
 
+/// A named change to a state.
+type Change<T> = (&'static str, fn(&mut T));
+
 /// A prior of a 13-feature factored model under the pooled target, after
 /// `rows` rows, with the model.
 fn fed(rows: usize) -> Hmm {
@@ -137,7 +140,7 @@ fn a_prior_of_another_model_is_refused() {
     let (good, _) = loaded();
     assert!(good.pooled && !good.held.is_empty());
     assert!(rebuild(&mut good.clone(), true, None));
-    let changes: [(&str, fn(&mut Stabilized)); 13] = [
+    let changes: [Change<Stabilized>; 13] = [
         ("scale's length", |s| s.scale.push(1.0)),
         ("held's length", |s| s.held.truncate(3)),
         ("scale below 0", |s| s.scale[2] = -1.0),

@@ -60,8 +60,8 @@ fn each_state_takes_its_share_of_a_row_under_partial_learning() {
                 let before: Vec<f64> = (0..2).map(|s| n_eff(&m, s)).collect();
                 let x = [f64::from(i as u8) - 1.5, 0.25];
                 m.step(&x, &[], 1.0, w);
-                for s in 0..2 {
-                    let got = n_eff(&m, s) - before[s];
+                for (s, b) in before.iter().enumerate() {
+                    let got = n_eff(&m, s) - b;
                     let want = w * m.p[s];
                     assert!(
                         (got - want).abs() < 1e-12,
