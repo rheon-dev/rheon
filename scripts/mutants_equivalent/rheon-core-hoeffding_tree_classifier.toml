@@ -654,3 +654,35 @@ line_has = """
         if !(o.n > 0.0 && w2c > 0.0) {"""
 columns = [18]
 why = """a class without weight and with squares has `n_c = 0`, and adds 0 times a finite difference to `ss_b`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
+function = "mean_sd_of"
+mutation = "replace > with >="
+line_has = "if !(w > 0.0 && w2_tot > 0.0) {"
+columns = [12]
+why = """at `w = 0` with `w2_tot > 0` the denominator `0 − w2_tot/0` is `−inf`, which the next test refuses as not finite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
+function = "mean_sd_of"
+mutation = "replace > with >="
+line_has = "if !(mean.is_finite() && var.is_finite() && var > 0.0) {"
+columns = [53]
+why = """a variance of 0 has the deviation 0, which the last test (`sd > 0.0`) refuses"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
+function = "mean_sd_of"
+mutation = "replace && with ||"
+line_has = "(sd.is_finite() && sd > 0.0).then_some((mean, sd))"
+columns = [21]
+why = """`sd` is the root of a finite variance above 0, so it is finite and above 0: both sides are true"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
+function = "mean_sd_of"
+mutation = "replace > with >="
+line_has = "(sd.is_finite() && sd > 0.0).then_some((mean, sd))"
+columns = [27]
+why = """`sd` is the root of a finite variance above 0, so it is above 0"""

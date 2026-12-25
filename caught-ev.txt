@@ -132,3 +132,8 @@ crates/rheon-core/src/garch/fit.rs:1252:29: replace > with >= in unit_diagonal
 crates/rheon-core/src/garch/fit.rs:1252:35: replace && with || in unit_diagonal
 crates/rheon-core/src/glm.rs:1707:24: replace > with >= in factor_ridged
 crates/rheon-core/src/gw_metrics.rs:483:18: replace < with <= in GwState::wald
+crates/rheon-core/src/gw_metrics.rs:483:18: replace < with == in GwState::wald
+crates/rheon-core/src/gw_metrics.rs:483:68: replace < with <= in GwState::wald
+crates/rheon-core/src/gw_metrics.rs:483:68: replace < with == in GwState::wald
+crates/rheon-core/src/held_median.rs:312:27: replace || with && in Tree::quantile
+crates/rheon-core/src/hoeffding_tree_classifier/split.rs:88:28: replace > with >= in mean_sd_of

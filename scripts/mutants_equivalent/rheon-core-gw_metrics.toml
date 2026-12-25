@@ -41,3 +41,23 @@ columns = [47]
 why = """the three sums are 0 together, before the first counted row, and at \
 least 1 together after it: `step_with` is the one place that decays them, \
 and each counted row then adds 1 to each"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gw_metrics.rs"
+function = "GwState::wald"
+mutation = "replace < with <="
+line_has = "if n_var < min_samples as f64 || n_var < q as f64 || df_nw < min_df {"
+columns = [48]
+why = """the third condition takes in the second: where `n_var <= q`, `df_nw = \
+n_var / (lags + 1) <= q` is under `min_df >= q + 1`, so the line returns \
+`None` whichever way the second is asked"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gw_metrics.rs"
+function = "GwState::wald"
+mutation = "replace < with =="
+line_has = "if n_var < min_samples as f64 || n_var < q as f64 || df_nw < min_df {"
+columns = [48]
+why = """the third condition takes in the second: where `n_var <= q`, `df_nw = \
+n_var / (lags + 1) <= q` is under `min_df >= q + 1`, so the line returns \
+`None` whichever way the second is asked"""
