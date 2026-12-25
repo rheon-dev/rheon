@@ -845,6 +845,18 @@ fn the_holds_before_the_em() {
     };
     let many: Vec<[f64; 3]> = (0..40).map(line).collect();
     assert_eq!(run(&many, 0.0), Held::Buffering);
+    // Weights whose squares are nothing have no Kish count.
+    assert_eq!(run(&many, 1e-170), Held::Buffering);
+    // Rows of no weight span nothing: three rows of weight stay too few.
+    let mut weighed: Vec<(f64, f64, bool, Vec<f64>)> = many[..8]
+        .iter()
+        .map(|y| (0.0, 1.0, false, y.to_vec()))
+        .collect();
+    for row in &mut weighed[1..4] {
+        row.0 = 1.0;
+    }
+    let held = fit(&s, &flat(&weighed), 1, MIN_RESIDUAL_DOF).map(|_| ());
+    assert_eq!(held.unwrap_err(), Held::NotIdentified);
     assert_eq!(
         run(&[[1.0, 1.0, 1.0], [2.0, 2.0, 1.0]], 1.0),
         Held::NotIdentified
