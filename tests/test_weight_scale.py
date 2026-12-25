@@ -94,7 +94,7 @@ REACH_EXCEPTIONS = {
 
 #: The specs that move with no ``min_weight`` given, beside the two lists above.
 DEFAULT_FLOOR_EXCEPTIONS = {
-    # A fault, not a choice: its base alone, `ew_class`, reads Kish's size.
+    # A fault, not a choice (task 1114): its base alone, `ew_class`, reads Kish's size.
     "online_bagging_classifier": "the ensemble compares the default floor, a count of rows, "
     "with the raw sum of its weights: it serves early at heavy weights, never at light ones",
 }

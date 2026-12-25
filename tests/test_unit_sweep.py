@@ -87,9 +87,9 @@ class Case(NamedTuple):
 
 #: Every kind of the registry; three choices of ``sgd``'s that read its default
 #: rate in other units than its default loss does; and the three ensembles over
-#: a base with a default ``min_weight``, which a tree base has none of. ``dcc`` learns its
-#: parameters, as at its defaults; at the sweeps' half-life its margins' start
-#: never identifies a fit and it would serve no row.
+#: a base with a default ``min_weight``, which a tree base has none of. ``dcc``
+#: learns its parameters, as at its defaults; at the sweeps' half-life its
+#: margins' start never identifies a fit and it would serve no row.
 CASES: dict[str, Case] = {name: Case(name, {}) for name in MINIMAL} | {
     "dcc": Case("dcc", {"alpha": None, "beta": None, "half_life": math.inf}),
     "sgd_quantile": Case("sgd", {"loss": "quantile", "quantile": 0.7}),
@@ -454,10 +454,10 @@ _MONDRIAN = (
     "never cut"
 )
 _RAW_FLOOR = (
-    "a fault: the ensemble compares the default `min_weight`, a count of rows, with the raw sum "
-    "of its weights, where its base alone reads Kish's size: at weights near `2^-10` not one of "
-    "600 rows is served (`below_min_weight`), and near `2^10` three are served before the base "
-    "alone would serve them"
+    "a fault (PLAN 1114): the ensemble compares the default `min_weight`, a count of rows, with "
+    "the raw sum of its weights, where its base alone reads Kish's size: at weights near `2^-10` "
+    "not one of 600 rows is served (`below_min_weight`), and near `2^10` three are served before "
+    "the base alone would serve them"
 )
 _COUNT_LOSS = (
     "a node's log-weight sums weight times loss, so heavier rows trust deep nodes sooner, "
