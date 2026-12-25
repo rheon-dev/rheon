@@ -6117,3 +6117,5 @@ mod iteration_limit_tests;
 #[cfg(test)]
 #[path = "ewridge/step_prior_tests.rs"]
 mod step_prior_tests;
+#[cfg(test)]
+mod window_bytes_tests;
