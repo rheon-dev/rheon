@@ -21,6 +21,7 @@ apart is beside it: 0.88 and 0.83 of the two groups' rows are in the right regim
 The relaxation: two frozen files, `v72/bank_hmm_bocpd_ext` and `v75/bank_hmm_bocpd_ext`. Each loads and continues to
 the bit against its own frozen rows, but saves `"raw"` where the current fixture of the case holds `"spread"`.
 Asked for: that they be held to tier (a) there, saved bytes that load back the same.
+A new seeded `hmm` holds the setting in each group: 121 bytes more, by the count of its keys, whatever its size.
 The alternative: none that keeps the bytes. Without the mark, a 2.2.0 bank would start the new way after a load.
 To regenerate, on macOS arm64, the writer of every set: four current fixtures, which gain the pin.
 `PRINT_STATE_FIXTURES=bank_diagnosed,bank_hmm_bocpd_ext,bank_smoothed_embargo,bank_smooth_span cargo test -p rheon-polars --test state_fixtures`

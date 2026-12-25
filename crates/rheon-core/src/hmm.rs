@@ -2237,11 +2237,7 @@ fn spread_metric(x: &[Vec<f64>], w: &[f64], d: usize) -> Vec<f64> {
             let m = mean(&|x| x[j] - from);
             let v = mean(&|x| (x[j] - from - m) * (x[j] - from - m));
             let inverse = 1.0 / v;
-            if v.is_finite() && inverse.is_finite() {
-                inverse
-            } else {
-                0.0
-            }
+            if inverse.is_finite() { inverse } else { 0.0 }
         })
         .collect()
 }
