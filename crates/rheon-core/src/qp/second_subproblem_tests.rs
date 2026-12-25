@@ -370,8 +370,8 @@ fn a_flat_block_steps_to_the_least_norm_minimum() {
             },
             "{what}"
         );
-        for i in 0..n {
-            near(w.p[i], p[i], 1e-9, &what);
+        for (&got, &want) in w.p.iter().zip(&p).take(n) {
+            near(got, want, 1e-9, &what);
         }
     }
 }
@@ -396,8 +396,8 @@ fn a_slope_along_the_null_space_is_a_ray_down_it() {
             },
             "{what}"
         );
-        for i in 0..n {
-            near(w.p[i], -down[i], 1e-9, &what);
+        for (&got, &downhill) in w.p.iter().zip(&down).take(n) {
+            near(got, -downhill, 1e-9, &what);
         }
         // With `slight` infinite no slope is one: the least-norm step.
         let (w, got) = at.step(false, 0.0, false, f64::INFINITY);
@@ -411,8 +411,8 @@ fn a_slope_along_the_null_space_is_a_ray_down_it() {
             "{what}"
         );
         let p = least_norm_step(&at.h, &at.gradient(), 1e-9);
-        for i in 0..n {
-            near(w.p[i], p[i], 1e-9, &what);
+        for (&got, &want) in w.p.iter().zip(&p).take(n) {
+            near(got, want, 1e-9, &what);
         }
     }
 }
@@ -613,8 +613,8 @@ fn a_sum_along_the_first_coordinate_either_way_round() {
             panic!("{a0}: {got:?}")
         };
         near(m, mu, 1e-13, "mu");
-        for i in 0..2 {
-            near(w.p[i], p[i], 1e-13, &format!("{a0} p{i}"));
+        for (i, (&got, &want)) in w.p.iter().zip(&p).enumerate().take(2) {
+            near(got, want, 1e-13, &format!("{a0} p{i}"));
         }
     }
 }

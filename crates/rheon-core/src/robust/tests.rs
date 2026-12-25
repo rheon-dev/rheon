@@ -1832,24 +1832,7 @@ fn update_of(
     scale: Option<f64>,
 ) -> RowUpdate {
     let lam = m.cfg.decay.factor(d);
-    let (present, rows, aged) = (lam * m.wobs[j], lam * m.nobs[j], lam * m.wj[j]);
-    let aged_rows = if present > 0.0 {
-        aged * (rows / present)
-    } else {
-        0.0
-    };
-    let k = m.cfg.k_total();
-    let kish = match m.wsq.get(j) {
-        Some(q) => Robust::kish_rows(present, lam * q, rows),
-        None => rows,
-    };
-    let warm_done = if m.warm_by_variance {
-        Robust::leans(kish, k, m.cfg.fit_intercept)
-    } else {
-        rows >= WARM_ROWS * k as f64
-    };
-    let leans = warm_done && aged_rows >= k as f64;
-    m.row_update(y, pred, scale, w, rows, leans)
+    m.row_update(y, pred, scale, w, m.row_band(j, lam))
 }
 
 /// Whether target 0's next row, `y` scored at `pred` at weight `w` after

@@ -298,3 +298,51 @@ fn the_unsolved_noise_gate_on_uneven_rows_gives_no_figure() {
     );
     assert_eq!(unsolved_in(&w, IN_SAMPLE), vec![want]);
 }
+
+/// A `quantile` spec on a clock, its rows two units apart: five coefficients
+/// need `(11 + √97)/2 = 10.42` rows by Kish's size, and the size tops out at
+/// `(1 + λ)/(1 − λ)`, `λ = 2^(−2/h)`: 10.13 at a half-life of 7, which the
+/// warning says with the half-life of 7.21 that would do, and 10.42 at 7.21
+/// itself, past which nothing is said. Rows of weight 0 say nothing.
+#[test]
+fn a_quantile_fit_its_rate_keeps_withheld_says_so() {
+    let n = 160;
+    let mut cols: Vec<Column> = (0..4)
+        .map(|j| {
+            let v: Vec<f64> = (0..n)
+                .map(|i| ((i * (7 + 6 * j) + i * i * (j + 1)) % 23) as f64 - 11.0)
+                .collect();
+            Column::new(format!("x{j}").into(), v)
+        })
+        .collect();
+    let y: Vec<f64> = (0..n).map(|i| ((i * i * 5) % 17) as f64).collect();
+    let t: Vec<f64> = (0..n).map(|i| 2.0 * i as f64).collect();
+    cols.push(Column::new("y".into(), y));
+    cols.push(Column::new("t".into(), t));
+    let df = DataFrame::new(n, cols).unwrap();
+    let at = |h: f64, clock: &str| {
+        let spec: Spec = serde_json::from_str(&format!(
+            r#"{{"name": "m", "model": {{"type": "quantile", "quantile": 0.5}}, "targets": ["y"],
+                "features": ["x0", "x1", "x2", "x3"], "half_life": {h}{clock}}}"#
+        ))
+        .unwrap();
+        said(spec, &df, &[50])
+    };
+    let clock = r#", "clock": "t", "gap_cap": 100.0"#;
+    assert_eq!(
+        at(7.0, clock),
+        [format!(
+            "spec \"m\": every prediction has been withheld (withheld_reason \"not_identified\") \
+             for the last half-life, with the model within 5% of its steady state. At the row \
+             rate seen so far, the rows' effective number (Kish's size) tops out near 10.1, below \
+             the 10.5 that the model's 5 coefficients need, so predictions stay withheld unless \
+             the rows come faster. Increase half_life above 7.21, or use fewer features, as \
+             {READY} explains."
+        )]
+    );
+    assert!(at(7.3, clock).is_empty());
+    // Without the clock the settings say it, before any row.
+    let said = at(3.5, "");
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains("stays withheld"), "{said:?}");
+}

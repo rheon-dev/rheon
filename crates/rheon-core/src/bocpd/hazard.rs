@@ -85,6 +85,11 @@ impl NbHazardTable {
     }
 }
 
+// The calls that summed in logs, for a test that the plain sum is the one
+// that runs wherever it can.
+#[cfg(test)]
+thread_local!(static LOG_SUMS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) });
+
 /// Exact `(ln H(r), ln(1 − H(r)))` for `NegBinomial(k, p)` at run length `r`
 /// (`t = r + 1`).
 pub(crate) fn nb_branches(k: usize, p: f64, r: usize) -> Branches {
@@ -130,6 +135,8 @@ pub(crate) fn nb_branches(k: usize, p: f64, r: usize) -> Branches {
         return Branches { ln_break, ln_grow };
     }
     // Log-space fallback: compute `ln(1 + R) = log_sum_exp(0, ln c_1, ...)`.
+    #[cfg(test)]
+    LOG_SUMS.with(|n| n.set(n.get() + 1));
     let ln_qp = q_over_p.ln();
     let mut ln_c = 0.0f64;
     let mut ln_terms = Vec::with_capacity(k);
@@ -154,3 +161,7 @@ pub fn neg_binomial_hazard(k: usize, p: f64, r: usize) -> f64 {
         b.ln_break.exp()
     }
 }
+
+#[cfg(test)]
+#[path = "hazard_tests.rs"]
+mod tests;

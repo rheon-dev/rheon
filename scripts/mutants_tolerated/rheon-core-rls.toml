@@ -1,0 +1,8 @@
+[[tolerated]]
+file = "crates/rheon-core/src/rls.rs"
+function = "floored_decay"
+mutation = "replace > with >="
+line_has = "&& line - lam * n > ROUNDING * n"
+kind = "tie"
+why = """the two part only where `line - lam n` is exactly `2^-40 n`, where the two returns, \
+`line / n` and `lam`, are `2^-40` apart: the difference the function counts as rounding"""

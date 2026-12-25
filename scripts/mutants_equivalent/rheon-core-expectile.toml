@@ -43,3 +43,79 @@ line_has = "while f_new > f_old + f_old.max(f_floor) * 8.0 * eps && h > 1e-6 {"
 columns = [71]
 why = """`h` is 1 halved, so a power of two, and 1e-6 is none: the two never \
 meet"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/expectile.rs"
+function = "RowWindow::kish"
+mutation = "replace += with -="
+line_has = "s += w;"
+columns = [19]
+why = """the first sum is negated, and Kish's size is `s (s / s2)`, the same for `−s`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/expectile.rs"
+function = "Fit::set_penalty"
+mutation = "replace > with >="
+line_has = "if v > 0.0 && v.is_finite() {"
+why = """at `v = 0` the mutant writes `ridge * 0` into `pen`, just cleared to zeros"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/expectile.rs"
+function = "Fit::wls"
+mutation = "replace / with *"
+line_has = "self.g.resize(p * (p + 1) / 2, 0.0);"
+why = """`g` is a longer scratch: the triangle is indexed by `at`, and its tail is never read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/expectile.rs"
+function = "Fit::wls"
+mutation = "replace > with >="
+line_has = "|| (self.icpt && p > 1 && self.centred_wls(sides_at, p, tau, out)))"
+why = """at `p = 1` the raw system is the intercept alone, which fails only where the sum \
+of the weights is not positive or the mean overflows, and `centred_wls` sums the same \
+numbers in the same order and fails there too"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/expectile.rs"
+function = "replay_of"
+mutation = "replace > with >="
+line_has = "let phi = if den > 0.0 { num / den } else { f64::NAN };"
+why = """`den = Σ c` is 0 only where every `c` is, and `num = Σ c² r²` with it: `0 / 0` is NaN"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/expectile.rs"
+function = "Expectile::clock_bytes_with"
+mutation = "replace + with -"
+line_has = "self.window_rows() + extra,"
+why = """every caller passes an `extra` of 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/expectile.rs"
+function = "Expectile::solve"
+mutation = "replace > with >="
+line_has = "let pen = if ridge > 0.0 &&"
+columns = [28]
+why = """at `ridge = 0` and `s > 0` the mutant divides 0 by `s`, which is the 0 of the other arm"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/expectile.rs"
+function = "Expectile::solve"
+mutation = "replace / with *"
+line_has = "a.resize(q * (q + 1) / 2, 0.0);"
+why = """`a` is a longer scratch: the solve reads the order-`q` triangle alone"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/expectile.rs"
+function = "Fit::centred_wls"
+mutation = "replace > with >="
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = """`wls` asks for this solve only where a row of positive weight was counted, so \
+`s` is above 0 here, and finite since each weight is at most 1e100: both forms let it through"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/expectile.rs"
+function = "Fit::centred_wls"
+mutation = "replace && with ||"
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = """`wls` asks for this solve only where a row of positive weight was counted, so \
+`s` is above 0 here, and finite since each weight is at most 1e100: both forms let it through"""

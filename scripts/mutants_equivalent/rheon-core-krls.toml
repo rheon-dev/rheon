@@ -351,30 +351,6 @@ why = """a pairwise distance of 0 let through gives an infinite ratio, a correla
 [[equivalent]]
 file = "crates/rheon-core/src/krls/scale.rs"
 function = "ScaleWarmup::try_freeze"
-mutation = "replace + with -"
-line_has = "let v_shrunk = ((b_kish - 1.0) * v_jack + 4.0 * v_ar1) / (b_kish - 1.0 + 4.0);"
-columns = [57]
-why = """the mutated value is under the weighted mean of the two variances, which never passes the larger of them, and only the largest of the three is read"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/krls/scale.rs"
-function = "ScaleWarmup::try_freeze"
-mutation = "replace - with +"
-line_has = "let v_shrunk = ((b_kish - 1.0) * v_jack + 4.0 * v_ar1) / (b_kish - 1.0 + 4.0);"
-columns = [82]
-why = """the mutated value is under the weighted mean of the two variances, which never passes the larger of them, and only the largest of the three is read"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/krls/scale.rs"
-function = "ScaleWarmup::try_freeze"
-mutation = "replace - with /"
-line_has = "let v_shrunk = ((b_kish - 1.0) * v_jack + 4.0 * v_ar1) / (b_kish - 1.0 + 4.0);"
-columns = [82]
-why = """the mutated value is under the weighted mean of the two variances, which never passes the larger of them, and only the largest of the three is read"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/krls/scale.rs"
-function = "ScaleWarmup::try_freeze"
 mutation = "replace > with >="
 line_has = "if !(qiqr > 0.0 && (qiqr / C_IQR).is_finite()) {"
 why = """at a distance of exactly 0 the logarithm is -inf, the growth infinite and the error infinite, so nothing freezes"""

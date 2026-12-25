@@ -1118,10 +1118,22 @@ def _spec_findings(
                 None,
                 f"the last row of {_who(row['group'])} had its predictions "
                 f"withheld ({', '.join(reasons)}): the stream is not ready for "
-                "use yet",
+                "use yet" + _too_few_rows(kind, reasons),
             )
 
     return out
+
+
+def _too_few_rows(kind: str, reasons: list[str]) -> str:
+    """What opens ``quantile``'s own gate: rows, which a short half-life does
+    not keep."""
+    if kind != "quantile" or reasons != ["not_identified"]:
+        return ""
+    return (
+        ", and will be at about two effective rows (Kish's size) for each "
+        "coefficient: feed it more, and where the half-life holds fewer, "
+        "lengthen it or use fewer features"
+    )
 
 
 def _conformal_gain(coverage: float, symmetric: bool) -> float:

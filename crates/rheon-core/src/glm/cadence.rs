@@ -441,3 +441,7 @@ impl super::Glm {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "cadence_row_tests.rs"]
+mod cadence_row_tests;
