@@ -55,10 +55,24 @@ fn median(mut a: Vec<f64>) -> f64 {
 }
 
 /// Iteratively reweighted least squares of a line, from `start`, at the weight
-/// `psi(|r| / s) ` of each residual at the median-absolute-residual scale.
+/// of each residual over its median-absolute-residual scale, the slope held by
+/// a half's ridge: `1e-6` of the feature's spread over the rows.
 fn irls(data: &[(f64, f64)], start: (f64, f64), weight: impl Fn(f64) -> f64) -> (f64, f64) {
+    irls_passes(data, start, weight, 2000)
+}
+
+/// [`irls`] held to `passes` passes.
+fn irls_passes(
+    data: &[(f64, f64)],
+    start: (f64, f64),
+    weight: impl Fn(f64) -> f64,
+    passes: usize,
+) -> (f64, f64) {
+    let n = data.len() as f64;
+    let mean = data.iter().map(|d| d.0).sum::<f64>() / n;
+    let ridge = 1e-6 * data.iter().map(|d| (d.0 - mean).powi(2)).sum::<f64>() / n;
     let mut b = start;
-    for _ in 0..2000 {
+    for _ in 0..passes {
         let r: Vec<f64> = data.iter().map(|&(x, y)| y - b.0 - b.1 * x).collect();
         let s = median(r.iter().map(|r| r.abs()).collect()) / Q3;
         let (mut sw, mut sx, mut sy, mut sxx, mut sxy) = (0.0, 0.0, 0.0, 0.0, 0.0);
@@ -70,7 +84,7 @@ fn irls(data: &[(f64, f64)], start: (f64, f64), weight: impl Fn(f64) -> f64) -> 
             sxx += w * x * x;
             sxy += w * x * y;
         }
-        let slope = (sxy - sx * sy / sw) / (sxx - sx * sx / sw);
+        let slope = (sxy - sx * sy / sw) / (sxx - sx * sx / sw + ridge * sw);
         b = ((sy - slope * sx) / sw, slope);
     }
     b
@@ -297,4 +311,85 @@ fn the_huber_cut_is_delta_scales() {
     }
     assert!(q.residual_scale(0).is_some());
     assert_eq!(q.huber_cut(0), None);
+}
+
+/// The warm start is the Huber fit after half the refit's passes, converged or
+/// not: on six rows, four of them far out, it has not converged by then, and
+/// run further it seeds the redescending stage into another basin.
+#[test]
+fn a_redescending_half_fit_warms_with_half_the_refits_passes() {
+    let delta = 1.5;
+    let data: Vec<(f64, f64)> = (0..6_u32)
+        .map(|i| {
+            let t = (f64::from(i) * 0.618_034).fract();
+            let x = (f64::from(i) * 0.37).sin();
+            let e = 0.05 * (f64::from(i) * 2.71).sin();
+            if t < 0.49 {
+                (30.0 + 0.3 * x, 5.0 + e)
+            } else {
+                (x, 1.0 + 2.0 * x + e)
+            }
+        })
+        .collect();
+    let huber = |u: f64| if u <= 1.345 { 1.0 } else { 1.345 / u };
+    let tukey = |u: f64| {
+        let v = u / delta;
+        if v < 1.0 {
+            (1.0 - v * v) * (1.0 - v * v)
+        } else {
+            0.0
+        }
+    };
+    let warm = irls_passes(&data, least_squares(&data), huber, REFIT_PASSES / 2);
+    let want = irls(&data, warm, tukey);
+    let further = irls(&data, irls(&data, least_squares(&data), huber), tukey);
+    assert!((want.0 - further.0).abs() > 1.0, "{want:?} {further:?}");
+
+    let m = model(
+        RobustLoss::Huber { delta },
+        crate::HuberNorm::Tukey,
+        false,
+        1.0,
+    );
+    let buf = buffer(&data);
+    let ages = vec![0.0; data.len()];
+    let rows = Rows::new(&buf, &ages, 1);
+    let v = vec![1.0; data.len()];
+    let got = m.half_fit(&rows, &v, &v).expect("fits");
+    assert!(
+        (got.b[0] - want.0).abs() < 1e-3 && (got.b[1] - want.1).abs() < 1e-3,
+        "{:?} against {want:?}",
+        got.b
+    );
+}
+
+/// Rows that fit exactly and rows past the cut leave nothing in `ψ`: the
+/// variance is 0, no information to compare, and the half gives no fit.
+#[test]
+fn a_half_whose_ratio_is_zero_gives_no_fit() {
+    // Two fifths at exactly 0, the rest in pairs at +1 and -1.
+    let data: Vec<(f64, f64)> = (0..50_u32)
+        .map(|i| {
+            let x = f64::from(i / 2) * 0.25 - 3.0;
+            let y = match i % 10 {
+                0..=3 => 0.0,
+                n if n % 2 == 0 => 1.0,
+                _ => -1.0,
+            };
+            (x, y)
+        })
+        .collect();
+    let m = model(
+        RobustLoss::Huber { delta: 0.1 },
+        crate::HuberNorm::Tukey,
+        false,
+        1.0,
+    );
+    let buf = buffer(&data);
+    let ages = vec![0.0; data.len()];
+    let rows = Rows::new(&buf, &ages, 1);
+    let v = vec![1.0; data.len()];
+    let r: Vec<f64> = data.iter().map(|d| d.1).collect();
+    assert_eq!(m.rho_at(&rows, &r, &v, &v, 2), 0.0);
+    assert!(m.half_fit(&rows, &v, &v).is_none());
 }
