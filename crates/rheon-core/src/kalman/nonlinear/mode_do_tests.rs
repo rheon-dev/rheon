@@ -1,0 +1,298 @@
+//! The mode search's edges: rows whose steps converge are not bracketed,
+//! rows held at or past the clip end where the slope says, and every search
+//! ends.
+
+use super::*;
+use std::time::Duration;
+
+/// `f`'s answer, given within 20 seconds: a search that never ends fails here.
+fn within_the_time<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+    let thread = std::thread::spawn(f);
+    for _ in 0..2000 {
+        if thread.is_finished() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(thread.is_finished(), "the search does not end");
+    thread.join().expect("the search does not panic")
+}
+
+fn obs(family: KalmanFamily, link: KalmanLink, var_power: Option<f64>) -> KalmanObs {
+    KalmanObs {
+        family,
+        link,
+        var_power,
+        filter: KalmanFilter::Ekf,
+        ..KalmanObs::default()
+    }
+}
+
+fn poisson() -> KalmanObs {
+    obs(KalmanFamily::Poisson, KalmanLink::Log, None)
+}
+
+/// A row: the prior `N(eta, v)`, its target, weight and scale.
+#[derive(Clone)]
+struct Case {
+    obs: KalmanObs,
+    eta: f64,
+    v: f64,
+    y: f64,
+    w: f64,
+    phi: f64,
+}
+
+impl Case {
+    fn row(&self) -> RowPosterior<'_> {
+        RowPosterior {
+            obs: &self.obs,
+            eta: self.eta,
+            v: self.v,
+            y: self.y,
+            weight: self.w,
+            phi: self.phi,
+        }
+    }
+
+    /// `f'` in the index `e`, from each family's score `w (y − μ) m / (φ V)`
+    /// under the log link.
+    fn slope(&self, e: f64) -> f64 {
+        let p = match self.obs.family {
+            KalmanFamily::Gaussian => 0.0,
+            KalmanFamily::Poisson => 1.0,
+            KalmanFamily::Gamma => 2.0,
+            _ => self.obs.var_power.unwrap_or(1.5),
+        };
+        let score = self.y * (e * (1.0 - p)).exp() - (e * (2.0 - p)).exp();
+        (e - self.eta) / self.v - self.w * score / self.phi
+    }
+}
+
+/// The mode of `case` and the number of rows bracketed finding it.
+fn mode_and_brackets(case: Case) -> (f64, bool, usize) {
+    within_the_time(move || {
+        BRACKETS.with(|c| c.set(0));
+        let m = case.row().mode(None).expect("a mode");
+        (
+            case.eta + m.delta,
+            m.flat,
+            BRACKETS.with(std::cell::Cell::get),
+        )
+    })
+}
+
+/// Rows whose Newton steps reach the rounding floor of the index end there,
+/// and none of them is bracketed: a step within a rounding of the index is
+/// no step, however large the decrement it stands for.
+#[test]
+fn a_row_settled_to_the_index_rounding_is_not_bracketed() {
+    let gaussian = obs(KalmanFamily::Gaussian, KalmanLink::Log, None);
+    // A prior so tight that the step is half a rounding of 1, against a
+    // scale so small that the step's decrement is past the cosmetic floor.
+    let tight = Case {
+        obs: gaussian.clone(),
+        eta: 0.0,
+        v: 1.1e-26,
+        y: 1.0 + 1e-10,
+        w: 1.0,
+        phi: 1e-20,
+    };
+    // A mean of 1e12, whose rounding is a step of a few roundings of 27.6.
+    let far = Case {
+        obs: gaussian,
+        eta: 13.8,
+        v: 1e3,
+        y: 27.6f64.exp(),
+        w: 1.0,
+        phi: 1e-12,
+    };
+    for case in [tight, far] {
+        let (e, flat, n) = mode_and_brackets(case.clone());
+        assert!(!flat, "{}", case.eta);
+        assert_eq!(n, 0, "eta {} -> {e}", case.eta);
+    }
+}
+
+/// A row whose objective falls all the way to the clip ends on it, saying
+/// its far side is flat, and needs no bracket.
+#[test]
+fn a_mode_at_the_clip_is_reached_by_the_steps() {
+    let gamma = obs(KalmanFamily::Gamma, KalmanLink::Log, None);
+    for (case, bound) in [
+        (
+            Case {
+                obs: poisson(),
+                eta: 20.0,
+                v: 100.0,
+                y: 1e20,
+                w: 1.0,
+                phi: 1.0,
+            },
+            ETA_CLIP,
+        ),
+        (
+            Case {
+                obs: poisson(),
+                eta: 29.0,
+                v: 100.0,
+                y: 1e20,
+                w: 1.0,
+                phi: 1.0,
+            },
+            ETA_CLIP,
+        ),
+        (
+            Case {
+                obs: gamma,
+                eta: -20.0,
+                v: 40.0,
+                y: 1e-40,
+                w: 3.0,
+                phi: 1.0,
+            },
+            -ETA_CLIP,
+        ),
+    ] {
+        let (e, flat, n) = mode_and_brackets(case.clone());
+        assert!(flat && (e - bound).abs() < 1e-12, "{}: {e}", case.eta);
+        assert_eq!(n, 0, "eta {}", case.eta);
+    }
+}
+
+/// Rows whose first step overshoots the clip, and whose point on it is not
+/// taken, so the search halves back inside: it ends at the slope's sign
+/// change, with no bracket.
+#[test]
+fn a_step_past_the_clip_that_is_not_taken_is_halved_back_inside() {
+    let of = |obs: KalmanObs, eta: f64, v: f64, y: f64, w: f64, phi: f64| Case {
+        obs,
+        eta,
+        v,
+        y,
+        w,
+        phi,
+    };
+    for case in [
+        of(
+            poisson(),
+            -2.618_817_351_666_830_7,
+            2_089.133_229_278_75,
+            510.0,
+            0.423_014_264_820_507_4,
+            0.235_677_079_967_434_75,
+        ),
+        of(
+            obs(KalmanFamily::Gamma, KalmanLink::Log, None),
+            -3.908_930_099_514_94,
+            370.036_503_064_575_47,
+            1.337_940_150_240_579_7e-6,
+            41.149_625_635_474_14,
+            4.498_160_411_648_149,
+        ),
+        of(
+            obs(KalmanFamily::Gaussian, KalmanLink::Log, None),
+            0.231_729_757_955_960_74,
+            0.980_367_823_834_744_2,
+            1_750_343_532.007_606_5,
+            0.599_914_111_535_386,
+            0.120_674_819_207_782_74,
+        ),
+        of(
+            obs(KalmanFamily::Tweedie, KalmanLink::Log, Some(2.5)),
+            1.169_748_447_836_980_2,
+            5.835_891_994_330_146,
+            0.193_761_943_467_430_75,
+            3.659_322_201_166_999_3,
+            0.723_466_411_177_594_2,
+        ),
+    ] {
+        let (e, flat, n) = mode_and_brackets(case.clone());
+        assert!(!flat, "eta {}", case.eta);
+        assert_eq!(n, 0, "eta {} -> {e}", case.eta);
+        let h = 1e-6 * (1.0 + e.abs());
+        assert!(
+            case.slope(e - h) < 0.0 && case.slope(e + h) > 0.0,
+            "eta {}: {e}",
+            case.eta
+        );
+    }
+}
+
+/// The bracket alone, from an index of 0 exactly, where its first width may
+/// not scale to nothing: it ends at the slope's sign change.
+#[test]
+fn the_bracket_from_an_index_of_zero_finds_the_sign_change() {
+    let case = Case {
+        obs: poisson(),
+        eta: 0.0,
+        v: 1.0,
+        y: 5.0,
+        w: 1.0,
+        phi: 1.0,
+    };
+    let c = case.clone();
+    let (delta, _, flat) = within_the_time(move || c.row().bracketed(0.0, 1.0).expect("a bracket"));
+    let e = case.eta + delta;
+    assert!(!flat, "{e}");
+    assert!(
+        case.slope(e - 1e-9) < 0.0 && case.slope(e + 1e-9) > 0.0,
+        "{e}"
+    );
+}
+
+/// The intercept after one row of target `y`, from the prior `N(eta, v)`.
+fn after_one_row(filter: KalmanFilter, eta: f64, v: f64, y: f64) -> f64 {
+    let cfg = KalmanCfg {
+        n_features: 1,
+        n_targets: 1,
+        fit_intercept: true,
+        decay: Decay::Halflife(200.0),
+        half_life: Vec::new(),
+        q: Some(vec![0.0; 2]),
+        obs_var: None,
+        p0: 1.0,
+        share_p: false,
+        min_weight: 0.0,
+        revert_half_life: vec![f64::INFINITY],
+        standardize: false,
+        min_weight_holds_learning: false,
+        noise_units: false,
+        horizons: Vec::new(),
+        obs: KalmanObs {
+            filter,
+            ..poisson()
+        },
+        coef_prior: None,
+        emit_loglik: false,
+        emit_mahal: false,
+        calibrated_noise: false,
+    };
+    let mut m = Kalman::new(cfg).unwrap();
+    m.beta[0] = vec![eta, 0.0];
+    m.p[0].fill(0.0);
+    m.p[0][0] = v;
+    m.wj[0] = 1.0;
+    crate::OnlineModel::step(&mut m, &[0.0], &[Some(y)], 0.0, 1.0);
+    m.beta[0][0]
+}
+
+/// The unscented step is taken while its index stays inside the clip, and
+/// past it the row takes the iterated step, which is held to the clip.
+#[test]
+fn an_unscented_step_past_the_clip_gives_way_to_the_iterated_one() {
+    let both = |v: f64, y: f64| {
+        (
+            after_one_row(KalmanFilter::Ukf, 29.0, v, y),
+            after_one_row(KalmanFilter::Ekf, 29.0, v, y),
+        )
+    };
+    // A target far above the mean at 29: the unscented index passes 30.
+    let (ukf, ekf) = both(0.01, 1e14);
+    assert_eq!(ukf, ekf);
+    assert!(ukf <= ETA_CLIP, "{ukf}");
+    // A count of 0: the unscented step is short and inside, the iterated
+    // one long, so the two are told apart.
+    let (ukf, ekf) = both(1.0, 0.0);
+    assert!(ukf > 27.0 && ukf < 29.0 && ekf < 5.0, "{ukf} {ekf}");
+}
