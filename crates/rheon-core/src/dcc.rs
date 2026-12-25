@@ -1614,4 +1614,6 @@ impl OnlineModel for Dcc {
 }
 
 #[cfg(test)]
+mod corner_tests;
+#[cfg(test)]
 mod tests;

@@ -1731,6 +1731,17 @@ functions or window operators, outside the `Moves:` grammar.
   cut as a known start's are. An older state is a long history and is read as
   one. Moves: `holt.pred_*`, `holt.resid_*`, `holt.coef`.
 
+- **`dcc`'s start no longer stops at constant correlation while its
+  likelihood still rises.** At `a = b = 0` the correlation does not turn on
+  `b`, so a step solved for both parameters had no solution and the fit broke
+  off there, though a larger `a` alone was better. It went on only where
+  rounding had left `a` at some 1e-16 in place of 0, which the platform
+  decides. The step is now taken in the parameters the rows say something of,
+  and a parameter held at its bound of 0 is exactly 0. On 400 streams of 12 to
+  80 rows the fit stopped short on 68, by up to 2.6 in the likelihood-ratio
+  statistic. No start was wrong: such a fit was withheld, so a start could
+  only come late.
+
 - **`tobit` reads a row far from its fit to full precision** (PLAN 884). A
   censored row enters the fit by its log-likelihood's curvature, which tends
   to 1 as the row goes further past its limit. It was formed as `(1 − zR)/R²`

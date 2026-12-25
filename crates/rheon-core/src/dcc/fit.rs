@@ -10,7 +10,10 @@
 //!        the first with f(θ') ≥ f(θ) + 10⁻⁴ ∇fᵀ(θ' − θ)
 //! ```
 //!
-//! from the best point of a small grid (each projected onto the set). It
+//! from the best point of a small grid (each projected onto the set). Where
+//! a parameter has no information -- `b` at `a = g = 0`, where every `R_t` is
+//! the targets' own whatever `b` is -- its score is 0 too, and the step is in
+//! the others alone (`informed`): the likelihood may still rise in them. It
 //! runs to the rounding: it stops after the iteration that moves no
 //! parameter by more than `10⁻¹⁰` or `f` by more than `10⁻¹² (1 + |f|)`,
 //! when no step ascends, or at 100 iterations. How it stopped decides
@@ -373,6 +376,23 @@ fn grid(p: usize) -> Vec<Vec<f64>> {
     out
 }
 
+/// The information `h` with the diagonal of a parameter that has none set to
+/// the largest of the others', or 1. Its row and column are 0, as is its
+/// score, so a step solved in it leaves that parameter where it is and the
+/// others' as solved without it, where `h` itself has no solution; and it is a
+/// metric to project in, on whose scale that parameter counts as the best
+/// known does.
+fn informed(h: &[f64], p: usize) -> Vec<f64> {
+    let mut out = h.to_vec();
+    let most = (0..p).map(|i| h[i * p + i]).fold(0.0, f64::max);
+    for i in 0..p {
+        if h[i * p + i] == 0.0 {
+            out[i * p + i] = if most > 0.0 { most } else { 1.0 };
+        }
+    }
+    out
+}
+
 /// Maximize the buffer's likelihood over the set with `δ` as the targets
 /// give it; `None` where no grid point has a finite value.
 pub(super) fn fit(rows: &Rows<'_>, p: usize, delta: f64, work: &mut Work) -> Option<Fit> {
@@ -394,6 +414,7 @@ pub(super) fn fit(rows: &Rows<'_>, p: usize, delta: f64, work: &mut Work) -> Opt
         let Some((f, g, h)) = objective(rows, &theta, true, work) else {
             break;
         };
+        let h = informed(&h, p);
         let mut hr = h.clone();
         for i in 0..p {
             hr[i * p + i] += 1e-10 * h[i * p + i];
@@ -503,9 +524,11 @@ pub(super) fn fit(rows: &Rows<'_>, p: usize, delta: f64, work: &mut Work) -> Opt
 }
 
 /// The gain the projected Newton step predicts at `theta`: `gᵀΔ − ½
-/// ΔᵀGΔ`, `Δ = Proj_G(θ + G⁻¹g) − θ`; infinite where `G` does not solve.
+/// ΔᵀGΔ`, `Δ = Proj_G(θ + G⁻¹g) − θ`, in the parameters that have
+/// information ([`informed`]); infinite where `G` does not solve in them.
 pub(super) fn projected_gain(theta: &[f64], g: &[f64], h: &[f64], c: &[f64]) -> f64 {
     let p = theta.len();
+    let h = &informed(h, p);
     let mut hr = h.to_vec();
     for i in 0..p {
         hr[i * p + i] += 1e-10 * h[i * p + i];

@@ -101,8 +101,10 @@ pub(super) fn inside(
 /// constraints held as equalities, `y = x + h⁻¹Aᵀμ` with `A h⁻¹ Aᵀ μ = b −
 /// A x` -- and the feasible point of least distance kept, which for a
 /// convex quadratic over a polyhedron is the minimum (`p ≤ 3`, so at most
-/// 16 faces). Rounding that leaves a coordinate a hair below 0 or the sum
-/// a hair over the cap is taken back onto the face.
+/// 16 faces). A coordinate held at 0 is exactly 0: the solve leaves it a
+/// residue such as `1e-16`, and whether a fit's feedback is 0 would hang on
+/// it. Rounding that leaves another a hair below 0 or the sum a hair over
+/// the cap is taken back onto the face.
 pub(super) fn project(x: &[f64], h: &[f64], c: &[f64], cap: f64) -> Vec<f64> {
     let mut y = vec![0.0; x.len()];
     project_into(x, h, c, cap, &mut y);
@@ -198,6 +200,9 @@ pub(super) fn project_into(x: &[f64], h: &[f64], c: &[f64], cap: f64, out: &mut 
                 for i in 0..p {
                     y[i] += hat[u][i] * mu[u];
                 }
+            }
+            for &r in held[..m].iter().filter(|&&r| r < p) {
+                y[r] = 0.0;
             }
         }
         let sum: f64 = c.iter().zip(&y[..p]).map(|(ci, yi)| ci * yi).sum();
