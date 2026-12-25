@@ -1,13 +1,4 @@
 [[tolerated]]
-file = "crates/rheon-core/src/drift.rs"
-function = "PageHinkley::update"
-mutation = "replace == with !="
-line_has = "if self.cum == f64::NEG_INFINITY {"
-kind = "loop"
-why = """the excess is set back to 0 on every row, so no drift is ever detected \
-and a test that feeds rows until one is does not end"""
-
-[[tolerated]]
 file = "crates/rheon-core/src/drift/adwin.rs"
 function = "Adwin::levels_bound"
 mutation = "replace += with *="

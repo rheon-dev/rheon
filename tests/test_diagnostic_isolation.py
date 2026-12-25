@@ -784,7 +784,7 @@ def test_every_common_diagnostic_parameter_is_a_case():
 
 @pytest.mark.parametrize("kind", sorted(ALL))
 def test_every_pair_left_out_is_refused(kind: str):
-    """``TAKES`` leaves a pair out only where the builder refuses it."""
+    """``TAKES`` leaves a pair out only where a new bank refuses it."""
     for case in CASES.values():
         if case.taken_by(kind):
             continue
@@ -794,4 +794,4 @@ def test_every_pair_left_out_is_refused(kind: str):
             else (case.needs or next(iter(case.kw)))
         )
         with pytest.raises(ValueError, match=pat):
-            _spec(_builder(kind), kind, "rows", case.kw, case.grid)
+            rp.ModelBank([_spec(_builder(kind), kind, "rows", case.kw, case.grid)])

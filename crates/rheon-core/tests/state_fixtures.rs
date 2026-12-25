@@ -1995,6 +1995,8 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 assert!(saved != current.bytes(), "{what}: now converts exactly");
             } else if faded::kept(schema, f.name) {
                 faded::tier_a(&case, &named(&m.state()), &current.bytes(), &what);
+            } else if garch_projection::kept(schema, f.name) {
+                garch_projection::tier_a(&case, &named(&m.state()), &current.bytes(), &what);
             } else if realized_bv::kept(schema, f.name) {
                 realized_bv::tier_a(&case, &named(&m.state()), &current.bytes(), &what);
             } else if renumbered.is_some() {
@@ -2772,6 +2774,8 @@ mod ew_class_predictive;
 mod forms_written;
 #[path = "state_fixtures_parts/ftrl_aged.rs"]
 mod ftrl_aged;
+#[path = "state_fixtures_parts/garch_projection.rs"]
+mod garch_projection;
 #[path = "state_fixtures_parts/gate_bound.rs"]
 mod gate_bound;
 #[path = "state_fixtures_parts/hmm_switching.rs"]

@@ -211,6 +211,15 @@ thread_local! {
     static READ: Cell<Option<Box<HeldRead>>> = const { Cell::new(None) };
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The reads on this thread whose weights were taken in units of the
+    /// heaviest.
+    static RESCALED: Cell<usize> = const { Cell::new(0) };
+    /// The values on this thread whose neighbours were read for their spread.
+    static SPREAD_ASKED: Cell<usize> = const { Cell::new(0) };
+}
+
 /// The level of the rows a refit holds, at the coefficients `b` (the module
 /// docs), `known` their residuals where they are kept: 0 where they are no
 /// fit.
@@ -256,6 +265,8 @@ fn held_level_in(
     });
     if squares < 1e-200 {
         // Weights whose squares leave the doubles' range, in units of one.
+        #[cfg(test)]
+        RESCALED.with(|n| n.set(n.get() + 1));
         v.iter_mut().for_each(|v| *v /= heaviest);
         (total, squares) = v.iter().fold((0.0, 0.0), |s, v| (s.0 + v, s.1 + v * v));
         heaviest = 1.0;
@@ -401,6 +412,8 @@ impl Side {
 /// weight at other values, or of all there is, where it reaches 0; `None`
 /// where it does not, and where there is no other.
 fn apart(own: &Side, other: &Side, at_0: f64, i: usize, row: f64) -> Option<f64> {
+    #[cfg(test)]
+    SPREAD_ASKED.with(|n| n.set(n.get() + 1));
     let x = own.rows[i].0;
     let (inner, outer) = (own.before[i], own.before[i + 1]);
     // The weight and its distances summed, over the values before `a` on this
@@ -792,3 +805,7 @@ impl LevelStore {
 #[cfg(test)]
 #[path = "quantile_level_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "quantile_level_read_tests.rs"]
+mod read_tests;

@@ -39,6 +39,18 @@
 //! weights all `c` it is `c` to the bit; every weight times a power of two
 //! scales `λW/m` by nothing and `m` by that power, to the bit.
 //!
+//! A step that takes `m` below its half is read as the quotient it is of,
+//!
+//! ```text
+//! m ← (λW + w) / (λW/m + 1)
+//! ```
+//!
+//! the same mean with no subtraction. The step's rounding is a few last bits
+//! of the old `m`; down to `m/2` that is a few of the new one, and past it
+//! the subtraction loses a bit more at each halving, until at weights below
+//! the rounding of `m` it is 0 (rows of 1, a gap that decays them away, then
+//! rows of `1e-20`). Above the half the step is the more exact of the two.
+//!
 //! A row learned late, behind rows already learned, comes with its own
 //! weight `w` times the decay `λ^a` it has already taken, so every sum a
 //! model keeps has to be told its power of the decay: `Σ λ^a w` and `Σ λ^2a
@@ -51,7 +63,8 @@
 /// of weight 0 or one that is not finite (it learns nothing, rule 9), the
 /// row's own weight where nothing is held (the first row, or a history
 /// decayed to nothing), else the running mean's step over the history's
-/// decayed count `held / m`.
+/// decayed count `held / m`, taken as a quotient where it more than halves
+/// `m` (the module docs).
 #[inline]
 pub(crate) fn after(m: f64, held: f64, weight: f64) -> f64 {
     // A row of the stream's mean weight leaves it where it is, whatever the
@@ -66,11 +79,12 @@ pub(crate) fn after(m: f64, held: f64, weight: f64) -> f64 {
     if held.is_nan() || held <= 0.0 {
         return weight;
     }
-    let next = m + (weight - m) / (held / m + 1.0);
-    if next.is_finite() && next > 0.0 {
+    let count = held / m + 1.0;
+    let next = m + (weight - m) / count;
+    if next >= 0.5 * m {
         next
     } else {
-        m
+        (held + weight) / count
     }
 }
 
@@ -84,7 +98,8 @@ pub(crate) fn after(m: f64, held: f64, weight: f64) -> f64 {
 /// ```
 ///
 /// so at weights of 1 it stays 1, where the row read at its decayed weight
-/// would be a light one.
+/// would be a light one; past the half, `(λW + λ^a w) / (λW/m + age)`, as
+/// [`after`]'s.
 ///
 /// Out of line and cold: inline, the two forms compile to one branchless
 /// block, and every row in its place then pays for `w / age` and both
@@ -99,11 +114,12 @@ pub(crate) fn after_late(m: f64, held: f64, weight: f64, age: f64) -> f64 {
     if held.is_nan() || held <= 0.0 {
         return own;
     }
-    let next = m + age * (own - m) / (held / m + age);
-    if next.is_finite() && next > 0.0 {
+    let count = held / m + age;
+    let next = m + age * (own - m) / count;
+    if next >= 0.5 * m {
         next
     } else {
-        m
+        (held + weight) / count
     }
 }
 
@@ -246,6 +262,84 @@ pub(crate) const RESIZE_SHARE: f64 = 1e-3;
 #[inline]
 pub(crate) fn resize_due(delta: f64, t: f64, m: f64, sized: f64, rows: f64) -> bool {
     delta.sqrt() * t * (m - sized).abs() / m > RESIZE_SHARE * rows.sqrt()
+}
+
+/// What came of moving the prior a factor holds to another size
+/// (`rls`'s and an
+/// undecayed `krls`'s).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Resized {
+    /// The factor holds the prior at its new size.
+    Moved,
+    /// The factor is as it was: no number stands for the change.
+    Kept,
+    /// The old prior left the rows no digit to be kept by: the fit is to
+    /// start again. The factor is as it was.
+    StartAgain,
+}
+
+/// How a prior was taken out of a factor by hyperbolic rotations.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum TakenOut {
+    /// Whole: what the factor is left with is the rows and the new prior.
+    Whole,
+    /// A pivot is left with no more than its own rounding ([`unresolved`]):
+    /// the factor held no digit of anything but the prior there.
+    Unresolved,
+    /// A pivot is not a finite number above 0 to begin with.
+    Refused,
+}
+
+/// Whether `left`, what a pivot's square `was` keeps once a prior is taken
+/// out of it, is within the rounding of the `rows` rows folded beside that
+/// prior. A rotation rounds a pivot's square by at most `4u` of itself, `u =
+/// ε/2` (the two squares and their sum, `u` each at the most, and the root,
+/// `2u` in the square), so after `rows` of them
+///
+/// ```text
+/// left  <=  4 u · rows · was
+/// ```
+///
+/// is noise: the rows were added below the last digit of the prior, and
+/// their right-hand sides, which had no such prior beside them, were kept.
+/// A fit solved from the two is any number at all.
+pub(crate) fn unresolved(left: f64, was: f64, rows: f64) -> bool {
+    left <= FOLD_ROUNDING * rows * was
+}
+
+/// `4u`, what one rotation rounds a pivot's square by at the most.
+const FOLD_ROUNDING: f64 = 2.0 * f64::EPSILON;
+
+/// Whether the `rows` rows a factor holds, of weight `held` together, are
+/// hidden by the prior they were folded beside, one sized at `sized` and
+/// worth `prior` on each pivot of `pivots`:
+///
+/// - `prior` at the rows' own size, what it is to come down to, is within
+///   the rounding the folds left on it at the old one, `held / rows <= 4 u ·
+///   rows · sized`. A direction the rows say little of would then be held by
+///   that rounding and not by the prior, and its coefficient be any number;
+/// - and the rows weigh no more than the prior in any pivot, so the fit they
+///   made was still nearer the prior than them: setting it back to the prior
+///   takes nothing it had shown.
+///
+/// The first is read ahead of the mean's fall: at the load the mean counts
+/// all the history as one row's, and the prior taken down to it still covers
+/// the rounding that the next hundred rows uncover.
+pub(crate) fn hidden(
+    held: f64,
+    rows: f64,
+    sized: f64,
+    prior: f64,
+    mut pivots: impl Iterator<Item = f64>,
+) -> bool {
+    held / rows <= FOLD_ROUNDING * rows * sized && pivots.all(|r| r * r <= 2.0 * prior)
+}
+
+/// The rows that weigh `held` together: `count` of them by the fit's own
+/// sums; or, where that is under 1, a count no rows make and a state saved
+/// without the sums gives, as many as of the newest one's own weight.
+pub(crate) fn rows_of(count: f64, held: f64, own: f64) -> f64 {
+    if count >= 1.0 { count } else { held / own }
 }
 
 /// Each target's `m`, empty while every one is 1: a stream of weights 0 and

@@ -628,7 +628,7 @@ fn an_empty_window_has_no_critical_value() {
 
 /// PLAN 584 M15-12. The row form's rows are held to the ceiling a group's
 /// state has under every clock form: `window_rows = 10⁷` over ten features
-/// is refused when built, by its bytes.
+/// is refused for a new bank, by its bytes.
 #[test]
 fn the_row_forms_state_is_held_to_the_ceiling() {
     for kind in [
@@ -642,7 +642,11 @@ fn the_row_forms_state_is_held_to_the_ceiling() {
             monitor_rows: 100,
             ..cfg(kind)
         };
-        let e = CorrChange::new(big).unwrap_err();
+        assert!(
+            CorrChange::new(big.clone()).is_ok(),
+            "{kind:?}: a load builds it"
+        );
+        let e = big.refuse_unusable().unwrap_err();
         assert!(e.contains("64 MiB"), "{kind:?}: {e}");
         let small = CorrChangeCfg {
             n_features: 10,
@@ -650,7 +654,7 @@ fn the_row_forms_state_is_held_to_the_ceiling() {
             monitor_rows: 100,
             ..cfg(kind)
         };
-        assert!(CorrChange::new(small).is_ok(), "{kind:?}");
+        assert!(small.refuse_unusable().is_ok(), "{kind:?}");
     }
 }
 

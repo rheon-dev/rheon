@@ -236,3 +236,151 @@ fn an_indefinite_covariance_prior_is_refused_for_a_new_bank_and_spared_on_load()
         "{notices:?}"
     );
 }
+
+/// One spec `s` over `x` (and `z` where the model reads two features), with
+/// `model`'s fields and the spec's own `extra`.
+fn over(features: &str, targets: &str, model: &str, extra: &str) -> Spec {
+    spec(&format!(
+        r#"{{"name": "s", "model": {{{model}}}, "targets": {targets},
+            "features": {features}{extra}}}"#
+    ))
+}
+
+/// Each setting a release took, saved and went on under, and a later one
+/// refuses: the nearest setting a new bank takes, the one it refuses, and
+/// the words. The saved bank of the second loads, re-saves as it was and is
+/// told.
+#[test]
+fn a_setting_a_release_saved_is_refused_for_a_new_bank_and_spared_on_load() {
+    let ridge = |extra: &str| {
+        over(
+            r#"["x"]"#,
+            r#"["y"]"#,
+            r#""type": "ewridge", "window_size": 30"#,
+            &format!(r#", "clock": "t", "gap_cap": 100, "half_life": "inf"{extra}"#),
+        )
+    };
+    let logistic = |extra: &str| {
+        over(
+            r#"["x"]"#,
+            r#"["y"]"#,
+            r#""type": "ftrl", "loss": "logistic""#,
+            &format!(r#", "half_life": 50{extra}"#),
+        )
+    };
+    let corr = |model: &str| {
+        over(
+            r#"["x", "z"]"#,
+            "[]",
+            &format!(r#""type": "corrchange", {model}"#),
+            "",
+        )
+    };
+    let regimes = |rows: u64| {
+        over(
+            r#"["x", "z"]"#,
+            "[]",
+            &format!(
+                r#""type": "hmm", "n_components": 2, "precision_prior": 0.01,
+                    "warm_rows": {rows}"#
+            ),
+            r#", "half_life": 100"#,
+        )
+    };
+    let kernel = |iv: u64| {
+        over(
+            r#"["x"]"#,
+            "[]",
+            &format!(
+                r#""type": "rcov", "kind": "kernel", "block_rows": 100, "noise_stride": 4, "iv_stride": {iv}"#
+            ),
+            r#", "group": "g", "group_close": "monotone""#,
+        )
+    };
+    let shape = |levels: &str| {
+        over(
+            "[]",
+            r#"["y"]"#,
+            &format!(r#""type": "dist_fit", {levels}"#),
+            r#", "half_life": 50"#,
+        )
+    };
+    let runs = |obs: &str| {
+        over(
+            r#"["x"]"#,
+            "[]",
+            &format!(
+                r#""type": "bocpd", "obs_var": [{obs}], "covariance_prior": [1e-150], "mean_prior": [0.0]"#
+            ),
+            "",
+        )
+    };
+    let cases = [
+        (
+            ridge(r#", "embargo": 29"#),
+            ridge(r#", "embargo": 30"#),
+            "window_size is 30, no longer than embargo 30",
+        ),
+        (
+            logistic(r#", "emit_calibration": true"#),
+            logistic(r#", "emit_specification": true"#),
+            "emit_specification",
+        ),
+        (
+            logistic(""),
+            logistic(r#", "emit_tails": true"#),
+            "emit_tails",
+        ),
+        (
+            corr(r#""kind": "monitor", "window_rows": 1000"#),
+            corr(r#""kind": "monitor", "window_rows": 100000000"#),
+            "64 MiB",
+        ),
+        (
+            corr(r#""kind": "window", "window_rows": 20, "n_perm": 19"#),
+            corr(r#""kind": "window", "window_rows": 20, "n_perm": 18"#),
+            "n_perm = 18 draws are too few",
+        ),
+        (
+            corr(r#""kind": "sequential", "window_rows": 20, "monitor_rows": 4"#),
+            corr(r#""kind": "sequential", "window_rows": 20, "monitor_rows": 3"#),
+            "monitor_rows of at least 4",
+        ),
+        (regimes(200), regimes(1_000_000_000), "seed the states"),
+        (kernel(5), kernel(4), "iv_stride must be greater"),
+        (
+            shape(r#""quantiles": [1e-300, 0.5]"#),
+            shape(r#""quantiles": [1e-320, 0.5]"#),
+            "each of quantiles must be a level",
+        ),
+        (
+            shape(r#""quantiles": [0.5], "es_levels": [1e-300]"#),
+            shape(r#""quantiles": [0.5], "es_levels": [1e-320]"#),
+            "each of es_levels must be a level",
+        ),
+        (runs("1e-150"), runs("1e-160"), "not a normal double"),
+    ];
+    for (taken, refuse, why) in cases {
+        if let Err(e) = Bank::new(vec![taken]) {
+            panic!("{why}: the neighbour is taken: {e}");
+        }
+        let e = refused(vec![refuse.clone()]);
+        assert!(e.starts_with(r#"spec "s":"#) && e.contains(why), "{e}");
+        let saved = Bank::resuming(vec![refuse])
+            .unwrap_or_else(|e| panic!("{why}: a release took it: {e}"))
+            .save_bytes()
+            .unwrap();
+        let mut loaded = Bank::load_bytes(&saved, None)
+            .unwrap_or_else(|e| panic!("{why}: a saved state loads: {e}"));
+        assert_eq!(loaded.save_bytes().unwrap(), saved, "{why}");
+        let notices = loaded.take_notices();
+        assert!(
+            notices.iter().any(|n| {
+                let n = n.split_whitespace().collect::<Vec<_>>().join(" ");
+                n.contains(why)
+                    && n.ends_with("A state saved with it still loads; a new bank refuses it.")
+            }),
+            "{why}: {notices:?}"
+        );
+    }
+}

@@ -72,7 +72,7 @@ _STRESS: list[dict[str, object]] = [
 
 def stressed(kind: str) -> tuple[dict, list[str]]:
     """``kind`` with every stress of ``_STRESS`` and every switch of
-    ``_GROWTH`` its builder takes; a refused one (a ``ValueError`` or a
+    ``_GROWTH`` a new bank of it takes; a refused one (a ``ValueError`` or a
     ``TypeError``) is left out. Returns the spec and what it took."""
     kw: dict[str, object] = {"targets": ["y", "z"], "features": ["x0", "x1"], "half_life": 50.0}
     kw.update(MINIMAL[kind])
@@ -89,14 +89,14 @@ def stressed(kind: str) -> tuple[dict, list[str]]:
             continue
         try:
             spec = builder("m", **{**kw, **more})
-            rp.spec.output_fields(spec)
+            rp.ModelBank([spec], threads=1)
         except (TypeError, ValueError):
             continue
         kw = {**kw, **more}
         took.extend(more)
     if "targets" in kw and kw["targets"] == ["y", "z"]:
         try:
-            builder("m", **kw)
+            rp.ModelBank([builder("m", **kw)], threads=1)
         except (TypeError, ValueError):
             kw["targets"] = ["y"]
     return builder("m", **kw), took

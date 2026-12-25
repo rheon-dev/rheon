@@ -4,17 +4,3 @@ function = "Checks::learn"
 mutation = "replace > with >="
 line_has = "let ready = ready && w > 0.0;"
 why = """a weight of 0 is no row to the sandwich either way: `fold`'s own guard `w > 0.0` ages the sums of a row of weight 0 whether or not `ready` is true, so the meat is not folded on it under either form"""
-
-[[equivalent]]
-file = "crates/rheon-polars/src/checks.rs"
-function = "RowView<'_>::weight_at"
-mutation = "replace > with >="
-line_has = "if self.age > 0.0 {\n            self.w * decay.factor(self.age)"
-why = """at an age of 0 the first arm's value is `w * factor(0)`, and `factor(0)` is exactly 1 for every decay (`exp2(-0.0)`, `lam^0`, 1 for no decay), the second arm's `w`"""
-
-[[equivalent]]
-file = "crates/rheon-polars/src/checks.rs"
-function = "RowView<'_>::weights_at"
-mutation = "replace > with >="
-line_has = "if self.age > 0.0 {\n            let f = decay.factor(self.age);"
-why = """at an age of 0 the first arm gives `(w * 1, w * slow_factor(1))`, and `slow_factor(1) = sqrt(sqrt(1))` is exactly 1: the second arm's `(w, w)`"""

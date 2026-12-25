@@ -9,17 +9,6 @@ why = """the reported multiplier is off by twice what the last corrections added
 [[tolerated]]
 file = "crates/rheon-core/src/qp.rs"
 function = "solve_subproblem"
-mutation = "replace += with -="
-line_has = """
-size += t.abs();
-                }
-                let helped"""
-kind = "loop"
-why = """the sum's rounding is then negative, so only a correction that stops halving ends the refinement: a residual of exactly 0 halves 0 for ever, and the solve loops"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/qp.rs"
-function = "solve_subproblem"
 mutation = "replace * with +"
 line_has = "let helped = left.abs() <= 0.5 * last;"
 kind = "loop"
@@ -55,9 +44,9 @@ why = """the stop's largest entry then includes the diagonal, so the sweeps run 
 file = "crates/rheon-core/src/qp.rs"
 function = "solve_subproblem_psd"
 mutation = "replace > with >="
-line_has = "clear |= slope > STEEP * size + mixed + leaked;"
+line_has = "clear |= slope > STEEP * size + leaked;"
 kind = "tie"
-why = """differs only for a slope of exactly the sum of three computed roundings"""
+why = """differs only for a slope of exactly the sum of two computed roundings"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/qp.rs"
@@ -69,9 +58,8 @@ why = """`close_sum` then runs after a direct step too, where it moves a \
 coordinate only if the sum is left past its rounding. Of 3.3 million random \
 problems 780 differed in bits or iterations (from 4 fewer to 2 more), the \
 answers by at most 5.4e-8 of the coefficient, on a nearly singular Hessian. \
-One problem in 3 million parts in status (PLAN 1074): the code answers \
-`Failed` where a sum of terms all 0 is left 5e-324 off, and the mutant closes \
-it, ending `MaxIter` on the optimum"""
+One in 3 million parted in status, where a sum of terms all 0 was left 5e-324 \
+off; `sum_left` now allows that much, and both hold it"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/qp.rs"
@@ -103,3 +91,51 @@ kind = "loop"
 why = """with held coordinates in the sum the size of its terms can turn \
 negative, and so its rounding: where nothing is left of the sum, each pass of \
 the refinement then adds 0 and halves 0, for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_qp"
+mutation = "replace < with <="
+line_has = "&& r.end < alpha"
+kind = "tie"
+why = """differs only where the ray's lowest point is exactly at the bound that blocks: the step is the same either way, and only whether that bound is noted in the working set differs. Measured on six exact ties: the same point, status and iteration count"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_subproblem_psd"
+mutation = "replace < with <="
+line_has = "while steepest * unit < LEAST_SLOPE {"
+kind = "rounding"
+why = """differs only where the slope in the unit so far is exactly 2^-500, so for a slope of 2^-500 or 2^-1000, which the mutant measures in units 2^500 times larger: a ray's length is free. Measured on a slight curvature at that slope: the answer moves by 1 ulp"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_subproblem_psd"
+mutation = "replace < with >"
+line_has = "while steepest * unit < LEAST_SLOPE {"
+kind = "loop"
+why = """every slope above 2^-500 then enlarges the unit until it is infinite, and infinity stays above: the solve loops"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_subproblem_psd"
+mutation = "replace * with /"
+line_has = "while steepest * unit < LEAST_SLOPE {"
+kind = "loop"
+why = """a slope below 2^-500 is divided by a unit that only grows, so it never reaches 2^-500: the solve loops"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_subproblem_psd"
+mutation = "replace /= with %="
+line_has = "unit /= LEAST_SLOPE;"
+kind = "loop"
+why = """1 %= 2^-500 is 0, so the slope in that unit stays 0: the solve loops"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_subproblem_psd"
+mutation = "replace /= with *="
+line_has = "unit /= LEAST_SLOPE;"
+kind = "loop"
+why = """the unit then shrinks to 0, so the slope in it never reaches 2^-500: the solve loops"""

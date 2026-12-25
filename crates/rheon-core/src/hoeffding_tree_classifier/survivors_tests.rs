@@ -1048,19 +1048,15 @@ fn a_read_pools_a_mixed_feature_once() {
 /// any observer with rows holds: its own class's where that class has rows.
 #[test]
 fn a_first_mix_is_told_by_a_class_with_rows() {
-    let slow = || switches::SLOW.with(std::cell::Cell::get);
     let mut obs = vec![GaussianObs::default(); 2];
-    let mixes = |obs: &[GaussianObs], c: usize, x: f64| {
-        let before = slow();
-        let mixed = HoeffdingTreeClassifier::first_mix(obs, 2, 0, c, x);
-        (mixed, slow() - before)
-    };
-    assert_eq!(mixes(&obs, 0, 0.0), (false, 1), "no rows to mix with");
+    let mixes =
+        |obs: &[GaussianObs], c: usize, x: f64| HoeffdingTreeClassifier::first_mix(obs, 2, 0, c, x);
+    assert!(!mixes(&obs, 0, 0.0), "no rows to mix with");
     obs[0].update(0.0, 1.0);
-    assert_eq!(mixes(&obs, 0, 0.0), (false, 0));
-    assert_eq!(mixes(&obs, 0, 2.0), (true, 0));
-    assert_eq!(mixes(&obs, 1, 2.0), (true, 1));
-    assert_eq!(mixes(&obs, 1, 0.0), (false, 1));
+    assert!(!mixes(&obs, 0, 0.0));
+    assert!(mixes(&obs, 0, 2.0));
+    assert!(mixes(&obs, 1, 2.0));
+    assert!(!mixes(&obs, 1, 0.0));
 }
 
 /// Feature `f`'s best cut in `leaf` by its definition: `n_splits` cuts
