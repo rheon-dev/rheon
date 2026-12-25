@@ -389,6 +389,18 @@ impl EwClass {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The rows [`share_unseen`] has formed a mixture for.
+    pub(super) static MIXTURES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// The densities of independent features that climbed the jitter ladder.
+    pub(super) static LADDERS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// The times [`features_log_density`] has taken a log to keep its
+    /// product of variances, or of tail terms, inside the doubles.
+    pub(super) static PRODUCTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub(super) static TAILS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Gives each class of no weight, whose `ell` holds its log share alone, the
 /// density of the seen classes' mixture, so that its probability is its share
 /// whatever the row. `ell` of a seen class is its log share and density.
@@ -396,6 +408,8 @@ fn share_unseen(weights: &[f64], ell: &mut [f64]) {
     if weights.iter().all(|w| *w > 0.0) {
         return;
     }
+    #[cfg(test)]
+    MIXTURES.with(|n| n.set(n.get() + 1));
     let seen = || weights.iter().enumerate().filter(|(_, w)| **w > 0.0);
     let unseen: f64 = (ell.iter().zip(weights))
         .filter(|(_, w)| **w <= 0.0)
@@ -415,7 +429,8 @@ fn share_unseen(weights: &[f64], ell: &mut [f64]) {
 
 /// The log density, less the Gaussian's constant, of independent features,
 /// each a univariate t of `nu` degrees of freedom at `delta` from its centre
-/// and of scale `s` times its variance; `None` where the variances are all 0.
+/// and of scale `s` times its variance; `None` where no jitter of the ladder
+/// makes every variance positive, as where one is not a number.
 ///
 /// Its two sums of logs are each the log of a product, the second kept as
 /// the product less 1, which keeps its digits where every term is near 0.
@@ -429,6 +444,8 @@ pub(super) fn features_log_density(
     let jitter = if (0..k).all(|i| var(i) > 0.0) {
         0.0
     } else {
+        #[cfg(test)]
+        LADDERS.with(|n| n.set(n.get() + 1));
         crate::solve::diagonal_jitter(k, &var)?
     };
     let scale = 1.0 / (s * nu);
@@ -439,12 +456,16 @@ pub(super) fn features_log_density(
         let term = d * (d / v) * scale;
         // Taken out before a factor carries either product past the doubles.
         if !(1e-100..1e100).contains(&v) || !(1e-100..1e100).contains(&(det * v)) {
+            #[cfg(test)]
+            PRODUCTS.with(|n| n.set(n.get() + 1));
             log_det += det.ln() + v.ln();
             det = 1.0;
         } else {
             det *= v;
         }
         if term > 1e100 || over > 1e100 {
+            #[cfg(test)]
+            TAILS.with(|n| n.set(n.get() + 1));
             tail += over.ln_1p() + term.ln_1p();
             over = 0.0;
         } else {
@@ -476,3 +497,7 @@ pub(super) mod costs {
 #[cfg(test)]
 #[path = "predictive_value_tests.rs"]
 mod predictive_value_tests;
+
+#[cfg(test)]
+#[path = "share_unseen_tests.rs"]
+mod share_unseen_tests;
