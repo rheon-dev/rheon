@@ -7,49 +7,23 @@ crates/rheon-core/src/sgt.rs:1037:21: replace > with >= in SgtQoObserver<M>::chi
 crates/rheon-core/src/sgt.rs:1039:18: replace > with == in SgtQoObserver<M>::child_radius_fixed
 crates/rheon-core/src/sgt.rs:1039:18: replace > with < in SgtQoObserver<M>::child_radius_fixed
 crates/rheon-core/src/sgt.rs:1039:18: replace > with >= in SgtQoObserver<M>::child_radius_fixed
-crates/rheon-core/src/sgt.rs:1060:9: replace SgtQoObserver<M>::best_split -> (Option<SgtSplitCandidate>, usize) with (None, 0)
-crates/rheon-core/src/sgt.rs:1060:9: replace SgtQoObserver<M>::best_split -> (Option<SgtSplitCandidate>, usize) with (None, 1)
-crates/rheon-core/src/sgt.rs:1060:9: replace SgtQoObserver<M>::best_split -> (Option<SgtSplitCandidate>, usize) with (Some(Default::default()), 0)
-crates/rheon-core/src/sgt.rs:1060:9: replace SgtQoObserver<M>::best_split -> (Option<SgtSplitCandidate>, usize) with (Some(Default::default()), 1)
 crates/rheon-core/src/sgt.rs:1061:14: replace < with == in SgtQoObserver<M>::best_split
-crates/rheon-core/src/sgt.rs:1061:14: replace < with > in SgtQoObserver<M>::best_split
 crates/rheon-core/src/sgt.rs:1061:14: replace < with <= in SgtQoObserver<M>::best_split
 crates/rheon-core/src/sgt.rs:1097:36: replace / with % in SgtQoObserver<M>::best_split
 crates/rheon-core/src/sgt.rs:1097:36: replace / with * in SgtQoObserver<M>::best_split
-crates/rheon-core/src/sgt.rs:1097:46: replace + with - in SgtQoObserver<M>::best_split
 crates/rheon-core/src/sgt.rs:1097:46: replace + with * in SgtQoObserver<M>::best_split
 crates/rheon-core/src/sgt.rs:1099:21: replace + with - in SgtQoObserver<M>::best_split
-crates/rheon-core/src/sgt.rs:1099:21: replace + with * in SgtQoObserver<M>::best_split
-crates/rheon-core/src/sgt.rs:1098:41: replace * with + in SgtQoObserver<M>::best_split
-crates/rheon-core/src/sgt.rs:1098:41: replace * with / in SgtQoObserver<M>::best_split
-crates/rheon-core/src/sgt.rs:1099:37: replace * with + in SgtQoObserver<M>::best_split
-crates/rheon-core/src/sgt.rs:1099:37: replace * with / in SgtQoObserver<M>::best_split
 crates/rheon-core/src/sgt.rs:1099:28: replace - with + in SgtQoObserver<M>::best_split
 crates/rheon-core/src/sgt.rs:1099:28: replace - with / in SgtQoObserver<M>::best_split
-crates/rheon-core/src/sgt.rs:1100:24: replace += with -= in SgtQoObserver<M>::best_split
 crates/rheon-core/src/sgt.rs:1100:24: replace += with *= in SgtQoObserver<M>::best_split
-crates/rheon-core/src/sgt.rs:1102:21: replace && with || in SgtQoObserver<M>::best_split
-crates/rheon-core/src/sgt.rs:1102:72: replace < with == in SgtQoObserver<M>::best_split
-crates/rheon-core/src/sgt.rs:1102:72: replace < with > in SgtQoObserver<M>::best_split
 crates/rheon-core/src/sgt.rs:1102:72: replace < with <= in SgtQoObserver<M>::best_split
-crates/rheon-core/src/sgt.rs:1102:56: replace * with + in SgtQoObserver<M>::best_split
 crates/rheon-core/src/sgt.rs:1102:56: replace * with / in SgtQoObserver<M>::best_split
-crates/rheon-core/src/sgt.rs:1122:9: replace SgtQoObserver<M>::total -> GradHessStats with Default::default()
 crates/rheon-core/src/sgt.rs:1130:9: replace SgtQoObserver<M>::bytes -> u64 with 0
 crates/rheon-core/src/sgt.rs:1130:9: replace SgtQoObserver<M>::bytes -> u64 with 1
-crates/rheon-core/src/sgt.rs:1131:35: replace + with - in SgtQoObserver<M>::bytes
-crates/rheon-core/src/sgt.rs:1131:35: replace + with * in SgtQoObserver<M>::bytes
 crates/rheon-core/src/sgt.rs:1136:9: replace SgtQoObserver<M>::is_valid_mode -> bool with true
-crates/rheon-core/src/sgt.rs:1136:9: replace SgtQoObserver<M>::is_valid_mode -> bool with false
-crates/rheon-core/src/sgt.rs:1158:16: delete ! in SgtQoObserver<M>::is_valid_mode
 crates/rheon-core/src/sgt.rs:1158:58: replace && with || in SgtQoObserver<M>::is_valid_mode
 crates/rheon-core/src/sgt.rs:1158:39: replace && with || in SgtQoObserver<M>::is_valid_mode
-crates/rheon-core/src/sgt.rs:1158:75: replace > with == in SgtQoObserver<M>::is_valid_mode
-crates/rheon-core/src/sgt.rs:1158:75: replace > with < in SgtQoObserver<M>::is_valid_mode
 crates/rheon-core/src/sgt.rs:1158:75: replace > with >= in SgtQoObserver<M>::is_valid_mode
-crates/rheon-core/src/sgt.rs:1208:9: replace SgtLoss::hessians -> bool with true
-crates/rheon-core/src/sgt.rs:1208:9: replace SgtLoss::hessians -> bool with false
-crates/rheon-core/src/sgt.rs:1208:14: replace == with != in SgtLoss::hessians
 crates/rheon-core/src/sgt.rs:1214:9: replace SgtLoss::leaf_hessian -> f64 with 0.0
 crates/rheon-core/src/sgt.rs:1214:9: replace SgtLoss::leaf_hessian -> f64 with 1.0
 crates/rheon-core/src/sgt.rs:1214:9: replace SgtLoss::leaf_hessian -> f64 with -1.0
@@ -58,33 +32,14 @@ crates/rheon-core/src/sgt.rs:1218:19: replace * with / in SgtLoss::leaf_hessian
 crates/rheon-core/src/sgt.rs:1218:26: replace - with + in SgtLoss::leaf_hessian
 crates/rheon-core/src/sgt.rs:1218:26: replace - with / in SgtLoss::leaf_hessian
 crates/rheon-core/src/sgt.rs:1326:9: replace SgtLeaf::own -> GradHessStats with Default::default()
-crates/rheon-core/src/sgt.rs:1332:9: replace SgtLeaf::held -> GradHessStats with Default::default()
-crates/rheon-core/src/sgt.rs:1334:29: replace > with == in SgtLeaf::held
-crates/rheon-core/src/sgt.rs:1334:29: replace > with < in SgtLeaf::held
-crates/rheon-core/src/sgt.rs:1334:29: replace > with >= in SgtLeaf::held
-crates/rheon-core/src/sgt.rs:1339:9: replace SgtLeaf::restart with ()
-crates/rheon-core/src/sgt.rs:1339:12: delete ! in SgtLeaf::restart
-crates/rheon-core/src/sgt.rs:1360:9: replace SgtLeaf::step_to with ()
 crates/rheon-core/src/sgt.rs:1364:23: replace - with + in SgtLeaf::step_to
-crates/rheon-core/src/sgt.rs:1364:23: replace - with / in SgtLeaf::step_to
-crates/rheon-core/src/sgt.rs:1366:54: replace - with + in SgtLeaf::step_to
-crates/rheon-core/src/sgt.rs:1366:54: replace - with / in SgtLeaf::step_to
 crates/rheon-core/src/sgt.rs:1367:63: replace - with + in SgtLeaf::step_to
-crates/rheon-core/src/sgt.rs:1367:63: replace - with / in SgtLeaf::step_to
-crates/rheon-core/src/sgt.rs:1382:9: replace SgtLeaf::deactivate with ()
 crates/rheon-core/src/sgt.rs:1390:9: replace SgtLeaf::promise -> f64 with 0.0
 crates/rheon-core/src/sgt.rs:1390:9: replace SgtLeaf::promise -> f64 with 1.0
 crates/rheon-core/src/sgt.rs:1390:9: replace SgtLeaf::promise -> f64 with -1.0
 crates/rheon-core/src/sgt.rs:1391:16: replace * with + in SgtLeaf::promise
 crates/rheon-core/src/sgt.rs:1391:16: replace * with / in SgtLeaf::promise
 crates/rheon-core/src/sgt.rs:1395:9: replace SgtLeaf::obs_bytes -> u64 with 0
-crates/rheon-core/src/sgt.rs:1395:9: replace SgtLeaf::obs_bytes -> u64 with 1
-crates/rheon-core/src/sgt.rs:1481:9: replace SgtTree::follows_mean -> bool with true
-crates/rheon-core/src/sgt.rs:1481:9: replace SgtTree::follows_mean -> bool with false
-crates/rheon-core/src/sgt.rs:1481:31: replace && with || in SgtTree::follows_mean
-crates/rheon-core/src/sgt.rs:1487:9: replace SgtTree::predict_raw -> f64 with 0.0
-crates/rheon-core/src/sgt.rs:1487:9: replace SgtTree::predict_raw -> f64 with 1.0
-crates/rheon-core/src/sgt.rs:1487:9: replace SgtTree::predict_raw -> f64 with -1.0
 crates/rheon-core/src/sgt.rs:1492:29: replace + with - in SgtTree::predict_raw
 crates/rheon-core/src/sgt.rs:1492:29: replace + with * in SgtTree::predict_raw
 crates/rheon-core/src/sgt.rs:1493:26: replace > with == in SgtTree::predict_raw
@@ -93,10 +48,6 @@ crates/rheon-core/src/sgt.rs:1493:26: replace > with >= in SgtTree::predict_raw
 crates/rheon-core/src/sgt.rs:1494:60: replace / with % in SgtTree::predict_raw
 crates/rheon-core/src/sgt.rs:1494:60: replace / with * in SgtTree::predict_raw
 crates/rheon-core/src/sgt.rs:1498:29: replace - with + in SgtTree::predict_raw
-crates/rheon-core/src/sgt.rs:1498:29: replace - with / in SgtTree::predict_raw
-crates/rheon-core/src/sgt.rs:1507:9: replace SgtTree::update_squared with ()
-crates/rheon-core/src/sgt.rs:1508:33: replace && with || in SgtTree::update_squared
-crates/rheon-core/src/sgt.rs:1508:86: replace == with != in SgtTree::update_squared
 crates/rheon-core/src/sgt.rs:1508:60: replace + with - in SgtTree::update_squared
 crates/rheon-core/src/sgt.rs:1508:60: replace + with * in SgtTree::update_squared
 crates/rheon-core/src/sgt.rs:1512:44: replace - with + in SgtTree::update_squared
