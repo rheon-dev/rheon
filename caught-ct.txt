@@ -83,3 +83,75 @@ crates/rheon-core/src/holt.rs:968:31: replace * with + in <impl OnlineModel for 
 crates/rheon-core/src/holt.rs:968:37: replace * with / in <impl OnlineModel for Holt>::step_row_into
 crates/rheon-core/src/holt.rs:968:31: replace * with / in <impl OnlineModel for Holt>::step_row_into
 crates/rheon-core/src/holt.rs:968:48: replace * with / in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/holt.rs:961:38: replace * with + in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/holt.rs:961:51: replace * with + in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/holt.rs:985:36: replace * with + in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/holt.rs:1002:63: replace * with + in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/holt.rs:1002:46: replace * with + in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/holt.rs:1015:32: replace * with + in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/holt.rs:1016:35: replace * with + in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/holt.rs:1019:56: replace * with + in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/holt.rs:1038:38: replace * with + in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/holt.rs:1052:33: replace * with + in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/holt.rs:961:38: replace * with / in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/holt.rs:961:51: replace * with / in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/holt.rs:985:36: replace * with / in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/holt.rs:1002:63: replace * with / in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/holt.rs:1002:46: replace * with / in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/holt.rs:1015:32: replace * with / in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/holt.rs:1016:35: replace * with / in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/holt.rs:1019:56: replace * with / in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/holt.rs:1038:38: replace * with / in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/holt.rs:1052:33: replace * with / in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/holt.rs:1075:21: replace * with + in <impl OnlineModel for Holt>::predict
+crates/rheon-core/src/holt.rs:1083:61: replace * with + in <impl OnlineModel for Holt>::predict
+crates/rheon-core/src/holt.rs:1085:40: replace * with + in <impl OnlineModel for Holt>::predict
+crates/rheon-core/src/holt.rs:1075:21: replace * with / in <impl OnlineModel for Holt>::predict
+crates/rheon-core/src/holt.rs:1083:61: replace * with / in <impl OnlineModel for Holt>::predict
+crates/rheon-core/src/holt.rs:1085:40: replace * with / in <impl OnlineModel for Holt>::predict
+crates/rheon-core/src/holt.rs:1082:43: replace + with - in <impl OnlineModel for Holt>::predict
+crates/rheon-core/src/holt.rs:1083:45: replace + with - in <impl OnlineModel for Holt>::predict
+crates/rheon-core/src/holt.rs:1085:36: replace + with - in <impl OnlineModel for Holt>::predict
+crates/rheon-core/src/holt.rs:1086:68: replace + with - in <impl OnlineModel for Holt>::predict
+crates/rheon-core/src/holt.rs:1082:43: replace + with * in <impl OnlineModel for Holt>::predict
+crates/rheon-core/src/holt.rs:1083:45: replace + with * in <impl OnlineModel for Holt>::predict
+crates/rheon-core/src/holt.rs:1085:36: replace + with * in <impl OnlineModel for Holt>::predict
+crates/rheon-core/src/holt.rs:1086:68: replace + with * in <impl OnlineModel for Holt>::predict
+crates/rheon-core/src/holt.rs:1084:28: replace > with == in <impl OnlineModel for Holt>::predict
+crates/rheon-core/src/holt.rs:1084:28: replace > with < in <impl OnlineModel for Holt>::predict
+crates/rheon-core/src/holt.rs:1103:9: replace <impl OnlineModel for Holt>::clock_next with ()
+crates/rheon-core/src/holt.rs:1103:28: replace != with == in <impl OnlineModel for Holt>::clock_next
+crates/rheon-core/src/holt.rs:1150:21: replace || with && in <impl OnlineModel for Holt>::restore
+crates/rheon-core/src/holt.rs:1197:9: replace <impl OnlineModel for Holt>::n_outputs -> usize with 0
+crates/rheon-core/src/holt.rs:1197:9: replace <impl OnlineModel for Holt>::n_outputs -> usize with 1
+crates/rheon-core/src/holt.rs:1197:28: replace * with + in <impl OnlineModel for Holt>::n_outputs
+crates/rheon-core/src/holt.rs:1197:37: replace * with + in <impl OnlineModel for Holt>::n_outputs
+crates/rheon-core/src/holt.rs:1197:28: replace * with / in <impl OnlineModel for Holt>::n_outputs
+crates/rheon-core/src/holt.rs:1197:37: replace * with / in <impl OnlineModel for Holt>::n_outputs
+crates/rheon-core/src/holt.rs:1197:33: replace + with - in <impl OnlineModel for Holt>::n_outputs
+crates/rheon-core/src/holt.rs:1197:33: replace + with * in <impl OnlineModel for Holt>::n_outputs
+crates/rheon-core/src/holt/ets.rs:34:35: replace + with -
+crates/rheon-core/src/holt/ets.rs:34:35: replace + with *
+crates/rheon-core/src/holt/ets.rs:34:31: replace * with +
+crates/rheon-core/src/holt/ets.rs:34:31: replace * with /
+crates/rheon-core/src/holt/ets.rs:117:5: replace decay -> f64 with 0.0
+crates/rheon-core/src/holt/ets.rs:117:5: replace decay -> f64 with 1.0
+crates/rheon-core/src/holt/ets.rs:117:5: replace decay -> f64 with -1.0
+crates/rheon-core/src/holt/ets.rs:120:10: delete - in decay
+crates/rheon-core/src/holt/ets.rs:120:14: replace / with % in decay
+crates/rheon-core/src/holt/ets.rs:120:14: replace / with * in decay
+crates/rheon-core/src/holt/ets.rs:130:5: replace fixed_gain -> f64 with 0.0
+crates/rheon-core/src/holt/ets.rs:130:5: replace fixed_gain -> f64 with 1.0
+crates/rheon-core/src/holt/ets.rs:130:5: replace fixed_gain -> f64 with -1.0
+crates/rheon-core/src/holt/ets.rs:130:17: replace - with + in fixed_gain
+crates/rheon-core/src/holt/ets.rs:130:17: replace - with / in fixed_gain
+crates/rheon-core/src/holt/ets.rs:131:16: replace * with + in fixed_gain
+crates/rheon-core/src/holt/ets.rs:131:16: replace * with / in fixed_gain
+crates/rheon-core/src/holt/ets.rs:132:15: replace + with - in fixed_gain
+crates/rheon-core/src/holt/ets.rs:132:15: replace + with * in fixed_gain
+crates/rheon-core/src/holt.rs:1077:25: replace && with || in <impl OnlineModel for Holt>::predict
+crates/rheon-core/src/holt.rs:1116:9: replace <impl OnlineModel for Holt>::predict_at_into with ()
+crates/rheon-core/src/holt.rs:1116:12: delete ! in <impl OnlineModel for Holt>::predict_at_into
+crates/rheon-core/src/holt.rs:1116:31: replace && with || in <impl OnlineModel for Holt>::predict_at_into
+crates/rheon-core/src/holt/ets.rs:44:9: replace Held::with_capacity -> Self with Default::default()
+crates/rheon-core/src/holt/ets.rs:132:8: replace / with % in fixed_gain
