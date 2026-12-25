@@ -261,7 +261,9 @@ fn a_refined_solve_meets_every_equation_to_its_own_size() {
             .collect();
         let b: Vec<f64> = e.iter().map(|e| e * r.normal()).collect();
         alone = alone.max(worst(&a, &b, &lu_solve(&a, n, &b).unwrap()));
+        FACTORED.set(0);
         refined = refined.max(worst(&a, &b, &lu_solve_refined(&a, n, &b).unwrap()));
+        assert_eq!(FACTORED.get(), 1);
     }
     assert!(
         refined < 4e-15 && alone > 10.0 * refined,
@@ -454,16 +456,52 @@ fn a_walk_ends_at_the_enumerations_answer() {
     let clear = set.walk_from(vec![], &[-1.0, 3.0], &eye);
     assert_eq!(clear, Some(vec![0.0, 3.0]));
     assert_eq!(set.walk_from(vec![0, 1], &[-1.0, -1.0], &eye), None);
-    assert_eq!(set.walk_from(vec![0, 1], &[-1.0, 0.0], &eye), None);
-    // More limits than coordinates, or two sides of one: no walk.
-    assert_eq!(set.walk_from(vec![0, 1, 2], &[-1.0, 3.0], &eye), None);
-    let slab = HalfSpaces {
-        a: vec![1.0, -1.0],
-        b: vec![0.0, -1.0],
-        n: 1,
+    let quadrant = HalfSpaces {
+        a: vec![1.0, 0.0, 0.0, 1.0],
+        b: vec![0.0; 2],
+        n: 2,
     };
-    assert_eq!(slab.walk_from(vec![0], &[-1.0], &[1.0]), Some(vec![0.0]));
-    assert!(slab.opposed(&[0, 1]) && !slab.opposed(&[0]) && !slab.opposed(&[1]));
+    let from = |x: [f64; 2]| quadrant.walk_from(vec![0, 1], &x, &eye);
+    assert_eq!(from([-1.0, -1.0]), Some(vec![0.0, 0.0]));
+    assert_eq!(from([-1.0, 0.0]), None);
+    // More limits than coordinates, or two sides of one, have no point.
+    assert_eq!(set.walk_from(vec![0, 1, 2], &[-1.0, 3.0], &eye), None);
+}
+
+/// Where the sweeps fall short, a projection takes a few solves to the
+/// enumeration's hundreds, and ends at its point.
+#[test]
+fn a_projection_starts_from_where_the_sweeps_stopped() {
+    let mut r = Draw(41);
+    let set = set_of(GarchVol::Garch, 3, 1e-6);
+    let u = [0.05, 0.01, 0.02, 0.05, 0.05, 0.05];
+    let mut solves = [0; 2];
+    let mut short = 0;
+    for _ in 0..300 {
+        // Nearly collinear, so that the sweeps crawl.
+        let c: Vec<f64> = (0..6).map(|_| r.normal()).collect();
+        let cov: Vec<f64> = (0..36)
+            .map(|e| c[e / 6] * c[e % 6] + if e / 6 == e % 6 { 1e-4 } else { 0.0 })
+            .collect();
+        let inv = crate::oracle::inverse(&cov);
+        let m: Vec<f64> = (0..36)
+            .map(|e| 0.5 * (inv[e] + inv[e % 6 * 6 + e / 6]) / (u[e / 6] * u[e % 6]))
+            .collect();
+        let x: Vec<f64> = u.iter().map(|u| 5.0 * u * r.normal()).collect();
+        FACTORED.set(0);
+        let y = set.project_metric(&x, &m).unwrap();
+        let taken = FACTORED.get();
+        if taken == 0 {
+            continue;
+        }
+        FACTORED.set(0);
+        assert_eq!(Some(y), set.project_exact(&x, &m));
+        short += 1;
+        solves[0] += taken;
+        solves[1] += FACTORED.get();
+    }
+    assert!(short >= 30, "{short}");
+    assert!(solves[0] * 5 < solves[1], "{solves:?} in {short}");
 }
 
 /// The unfinished sweeps' guess is the limits within `1e-9` of a standard

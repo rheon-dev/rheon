@@ -549,13 +549,19 @@ impl HalfSpaces {
     /// gives a point in the set.
     pub fn project_exact(&self, x: &[f64], m: &[f64]) -> Option<Vec<f64>> {
         let (n, r) = (self.n, self.rows());
+        // pairs of rows that bound one combination from both sides
+        let opposed = |i: usize, j: usize| {
+            self.row(i).iter().zip(self.row(j)).all(|(a, b)| a == &-b) && self.b[i] != -self.b[j]
+        };
         let mut least: Option<(f64, Vec<f64>)> = None;
         for size in 0..=n.min(r) {
             let mut s: Vec<usize> = (0..size).collect();
             loop {
-                if !self.opposed(&s)
-                    && let Some((y, f, stationary)) = self.kkt(&s, x, m)
-                {
+                let skip = s
+                    .iter()
+                    .enumerate()
+                    .any(|(a, &i)| s[a + 1..].iter().any(|&j| opposed(i, j)));
+                if !skip && let Some((y, f, stationary)) = self.kkt(&s, x, m) {
                     if stationary {
                         return Some(y);
                     }
@@ -576,26 +582,16 @@ impl HalfSpaces {
         least.map(|(_, y)| y)
     }
 
-    /// Whether two of the constraints `s` bound one combination from both
-    /// sides, and so cannot both be active.
-    fn opposed(&self, s: &[usize]) -> bool {
-        let pair = |i: usize, j: usize| {
-            self.row(i).iter().zip(self.row(j)).all(|(a, b)| a == &-b) && self.b[i] != -self.b[j]
-        };
-        let mut rows = s.iter().enumerate();
-        rows.any(|(a, &i)| s[a + 1..].iter().any(|&j| pair(i, j)))
-    }
-
     /// [`Self::project_exact`] by a walk from the set `s`: where a set's point
     /// is not the minimizer, the next is the constraints it breaks and those
-    /// of its own with a multiplier not below 0, until one passes or one
-    /// comes again. `None` where none does, or where another set may pass as
+    /// of its own with a multiplier above 0, until one passes or one comes
+    /// again. `None` where none does, or where another set may pass as
     /// well: with a multiplier of 0 or a constraint met beside the set's own.
     /// So its answer is the enumeration's, for a few solves in place of
     /// hundreds.
     fn walk_from(&self, mut s: Vec<usize>, x: &[f64], m: &[f64]) -> Option<Vec<f64>> {
         let mut seen: Vec<Vec<usize>> = Vec::new();
-        while s.len() <= self.n && !self.opposed(&s) && !seen.contains(&s) {
+        while !seen.contains(&s) {
             let at = self.on_planes(&s, x, m)?;
             let holds = |i: usize| match s.iter().position(|&k| k == i) {
                 Some(c) => at.sides[i] == Side::On && at.multipliers[c] > 0.0,
@@ -605,7 +601,7 @@ impl HalfSpaces {
                 return Some(at.y);
             }
             let next = |&i: &usize| match s.iter().position(|&k| k == i) {
-                Some(c) => at.multipliers[c] >= 0.0,
+                Some(c) => at.multipliers[c] > 0.0,
                 None => at.sides[i] == Side::Outside,
             };
             let next = (0..self.rows()).filter(next).collect();
