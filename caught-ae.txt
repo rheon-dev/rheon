@@ -1999,3 +1999,30 @@ crates/rheon-core/src/hmm/switching.rs:1158:12: delete ! in Hmm::sw_restored
 crates/rheon-core/src/hmm/switching.rs:1189:9: replace Hmm::sw_held -> Vec<HeldRow<'_>> with vec![]
 crates/rheon-core/src/hmm/switching.rs:1189:9: replace Hmm::sw_held -> Vec<HeldRow<'_>> with vec![Default::default()]
 crates/rheon-core/src/hmm/switching.rs:1203:9: replace Hmm::sw_seed with ()
+crates/rheon-core/src/hmm/switching.rs:1270:13: replace / with * in Hmm::sw_seed
+crates/rheon-core/src/hmm/switching.rs:1268:45: replace * with + in Hmm::sw_seed
+crates/rheon-core/src/hmm/switching.rs:1268:36: replace - with + in Hmm::sw_seed
+crates/rheon-core/src/hmm/switching.rs:1268:36: replace - with / in Hmm::sw_seed
+crates/rheon-core/src/hmm/switching.rs:1268:50: replace - with + in Hmm::sw_seed
+crates/rheon-core/src/hmm/switching.rs:1268:50: replace - with / in Hmm::sw_seed
+crates/rheon-core/src/hmm/switching.rs:1271:12: delete ! in Hmm::sw_seed
+crates/rheon-core/src/hmm/switching.rs:1271:16: replace > with == in Hmm::sw_seed
+crates/rheon-core/src/hmm/switching.rs:1271:16: replace > with < in Hmm::sw_seed
+crates/rheon-core/src/hmm/switching.rs:1281:30: replace + with - in Hmm::sw_seed
+crates/rheon-core/src/hmm/switching.rs:1281:30: replace + with * in Hmm::sw_seed
+crates/rheon-core/src/hmm/switching.rs:1281:26: replace * with + in Hmm::sw_seed
+crates/rheon-core/src/hmm/switching.rs:1296:27: replace + with * in Hmm::sw_seed
+crates/rheon-core/src/hmm/switching.rs:1297:17: replace += with -= in Hmm::sw_seed
+crates/rheon-core/src/hmm/switching.rs:1297:17: replace += with *= in Hmm::sw_seed
+crates/rheon-core/src/hmm/switching.rs:1298:34: replace * with + in Hmm::sw_seed
+crates/rheon-core/src/hmm/switching.rs:1298:34: replace * with / in Hmm::sw_seed
+crates/rheon-core/src/hmm/switching.rs:1298:27: replace / with % in Hmm::sw_seed
+crates/rheon-core/src/hmm/switching.rs:1298:27: replace / with * in Hmm::sw_seed
+crates/rheon-core/src/hmm/switching.rs:1299:35: replace * with + in Hmm::sw_seed
+crates/rheon-core/src/hmm/switching.rs:1299:35: replace * with / in Hmm::sw_seed
+crates/rheon-core/src/hmm/switching.rs:1299:49: replace * with + in Hmm::sw_seed
+crates/rheon-core/src/hmm/switching.rs:1299:49: replace * with / in Hmm::sw_seed
+crates/rheon-core/src/hmm/switching.rs:1299:44: replace + with - in Hmm::sw_seed
+crates/rheon-core/src/hmm/switching.rs:1299:44: replace + with * in Hmm::sw_seed
+crates/rheon-core/src/hmm/switching.rs:1314:12: delete ! in Hmm::sw_seed
+crates/rheon-core/src/hmm/switching.rs:1347:16: delete ! in Hmm::sw_seed

@@ -589,9 +589,9 @@ fn fitted(rows: usize, change: impl FnOnce(&mut crate::hmm::HmmCfg)) -> Hmm {
         let x = (i % 3) as f64 - 1.0;
         let y = (i % 4) as f64 - 1.5;
         let exog = (i % 5) as f64 / 4.0;
-        // Under `tvtp` the exogenous value comes first among the targets.
+        // Under `tvtp` the exogenous value follows the target.
         let ys = if tvtp {
-            vec![Some(exog), Some(y)]
+            vec![Some(y), Some(exog)]
         } else {
             vec![Some(y)]
         };
@@ -718,4 +718,208 @@ fn a_regression_smoother_is_held_to_its_settings() {
     refused(&plain, "a smoother the settings do not ask", |b| {
         b.extras.as_mut().unwrap().smoother = lag.extras.as_ref().unwrap().smoother.clone()
     });
+}
+
+#[test]
+fn a_regression_of_three_regimes_restores() {
+    let mut c = regression(3, true);
+    c.warm_rows = 6;
+    let mut m = Hmm::new(c).unwrap();
+    for i in 0..8 {
+        let x = (i % 3) as f64 - 1.0;
+        m.step(&[x], &[Some((i % 4) as f64 - 1.5)], 1.0, 1.0);
+    }
+    restores(&m).unwrap();
+}
+
+#[test]
+fn a_regression_weight_no_stream_writes_is_refused() {
+    let m = fitted(12, |_| {});
+    refused(&m, "n_eff below 0", |b| b.n_eff = -1.0);
+    refused(&m, "n_eff not a number", |b| b.n_eff = f64::NAN);
+    refused(&m, "a chance below 0", |b| (b.p[0], b.p[1]) = (-0.5, 1.5));
+    refused(&m, "no chance anywhere", |b| b.p.fill(0.0));
+    refused(&m, "a count below 0", |b| b.a[1] = -1.0);
+    let warming = fitted(2, |_| {});
+    refused(&warming, "a held weight below 0", |b| b.buffer[0].1 = -1.0);
+    refused(&warming, "a held value not finite", |b| {
+        b.buffer[0].0[0] = f64::INFINITY
+    });
+}
+
+#[test]
+fn a_regression_warm_up_is_held_to_its_cap() {
+    let m = fitted(20, |c| c.warm_clock = Some(30.0));
+    assert!(!m.seeded && !m.buffer.is_empty());
+    let bytes = m.warm_bytes(m.buffer.len());
+    let capped = |cap| {
+        let mut m = m.clone();
+        m.cfg.extras.as_deref_mut().unwrap().max_state_bytes = Some(cap);
+        m
+    };
+    restores(&capped(bytes)).unwrap();
+    assert!(restores(&capped(bytes - 1)).is_err());
+}
+
+/// The seeding of a regression written out from its definition: the pooled
+/// ridge fit, its residuals' variance (at the target's rounding where the fit
+/// is exact), the rows cut into `k` bins of equal weight by residual (or by
+/// its size where only the variance switches), the M-step of the bins, then
+/// batch EM until the log-likelihood stops rising.
+fn seeded_by_hand(c: &crate::hmm::HmmCfg, rows: &[(f64, f64, f64, f64)]) -> (Vec<f64>, Vec<f64>) {
+    let sc = c.switching().unwrap();
+    let (k, m, ridge) = (c.k, 2, c.precision_prior);
+    let p0 = c.prior_rows.unwrap_or(1.0);
+    let dl = SwitchingCfg::stat_len(m);
+    let z: Vec<[f64; 2]> = rows.iter().map(|r| [1.0, r.0]).collect();
+    let y0 = rows[0].1;
+    let w: Vec<f64> = rows.iter().map(|r| r.3).collect();
+    let mut a = vec![ridge, 0.0, 0.0, ridge];
+    let mut h = vec![0.0; 2];
+    for (z, r) in z.iter().zip(rows) {
+        for i in 0..2 {
+            for j in 0..2 {
+                a[i * 2 + j] += r.3 * z[i] * z[j];
+            }
+            h[i] += r.3 * z[i] * (r.1 - y0);
+        }
+    }
+    let beta = crate::oracle::solve(&a, &h);
+    let resid: Vec<f64> = z
+        .iter()
+        .zip(rows)
+        .map(|(z, r)| r.1 - y0 - (z[0] * beta[0] + z[1] * beta[1]))
+        .collect();
+    let wsum: f64 = w.iter().sum();
+    let rmean = w.iter().zip(&resid).map(|(w, e)| w * e).sum::<f64>() / wsum;
+    let mut v = w
+        .iter()
+        .zip(&resid)
+        .map(|(w, e)| w * (e - rmean) * (e - rmean))
+        .sum::<f64>()
+        / wsum;
+    if v <= 0.0 {
+        let scale = rows.iter().map(|r| r.3 * (r.1 - y0).powi(2)).sum::<f64>() / wsum;
+        v = f64::EPSILON * (1.0 + scale);
+    }
+    let centre: Vec<f64> = (0..k).flat_map(|_| [beta[0] + y0, beta[1]]).collect();
+    let psi = vec![v; k];
+    let any = sc.switching.iter().any(|s| *s);
+    let key: Vec<f64> = resid
+        .iter()
+        .map(|e| if any { *e } else { e.abs() })
+        .collect();
+    let mut order: Vec<usize> = (0..rows.len()).collect();
+    order.sort_by(|&i, &j| key[i].total_cmp(&key[j]).then(i.cmp(&j)));
+    let mut stats = vec![0.0; k * dl];
+    let mut cum = 0.0;
+    for &i in &order {
+        let mid = cum + 0.5 * w[i];
+        cum += w[i];
+        let l = ((mid / wsum * k as f64) as usize).min(k - 1);
+        add_stat(
+            &mut stats[l * dl..(l + 1) * dl],
+            &z[i],
+            rows[i].1 - y0,
+            w[i],
+        );
+    }
+    let held: Vec<HeldRow<'_>> = z
+        .iter()
+        .zip(rows)
+        .map(|(z, r)| HeldRow {
+            z,
+            y: r.1,
+            exog: c.tvtp.as_ref().map(|_| r.2),
+            w: r.3,
+        })
+        .collect();
+    let step = |stats: &[f64], var_in: &[f64]| {
+        let ms = MStep {
+            cfg: sc,
+            k,
+            m,
+            ridge,
+            p0,
+            centre: &centre,
+            psi: &psi,
+            var_in,
+            y0,
+        };
+        let (mut coef, mut var) = (Vec::new(), Vec::new());
+        assert!(ms.solve(stats, 1.0, &mut coef, &mut var, &mut Solve::default()));
+        (coef, var)
+    };
+    let (mut coef, mut var) = step(&stats, &psi);
+    let mut model = Hmm::new(c.clone()).unwrap();
+    let mut trans = vec![0.0; k * k];
+    let mut last = f64::NEG_INFINITY;
+    for _ in 0..SEED_ITERATIONS {
+        let ll = model
+            .sw_forward_backward(&held, &coef, &var, y0, &mut stats, &mut trans)
+            .unwrap();
+        if c.tvtp.is_none() {
+            model.a.copy_from_slice(&trans);
+        }
+        (coef, var) = step(&stats, &var);
+        if ll - last <= 1e3 * f64::EPSILON * (1.0 + ll.abs()) {
+            break;
+        }
+        last = ll;
+    }
+    (coef, var)
+}
+
+#[test]
+fn the_regimes_are_seeded_by_batch_em_from_residual_bins() {
+    let data = |i: usize, y: f64| {
+        let x = ((i * 7) % 11) as f64 / 3.0 - 1.5;
+        let exog = ((i * 3) % 5) as f64 / 4.0 - 0.5;
+        (x, y, exog, 1.0 + (i % 3) as f64 / 2.0)
+    };
+    let mixed = |i: usize| {
+        let x = ((i * 7) % 11) as f64 / 3.0 - 1.5;
+        let e = ((i * 13) % 17) as f64 / 8.0 - 1.0;
+        data(i, if i % 8 < 4 { 2.0 + x } else { -3.0 - x / 2.0 } + e)
+    };
+    let constant = |i: usize| data(i, 3.0);
+    let shapes: [(&str, &dyn Fn(usize) -> (f64, f64, f64, f64), bool, bool); 4] = [
+        ("switching", &mixed, true, false),
+        ("variance only", &mixed, false, false),
+        ("an exact fit", &constant, true, false),
+        ("exogenous", &mixed, true, true),
+    ];
+    for (what, row, switching, tvtp) in shapes {
+        let n = 24;
+        let mut c = regression(2, true);
+        c.warm_rows = n;
+        c.precision_prior = 2.0;
+        c.prior_rows = Some(3.0);
+        if tvtp {
+            c.tvtp = Some((vec![0.0, -1.0, 1.0, 0.0], vec![0.0, 2.0, -2.0, 0.0]));
+        }
+        let sc = c.extras.as_deref_mut().unwrap().switching.as_deref_mut();
+        sc.unwrap().switching = vec![switching; 2];
+        let rows: Vec<_> = (0..n).map(row).collect();
+        let mut m = Hmm::new(c.clone()).unwrap();
+        for r in &rows {
+            let ys = if tvtp {
+                vec![Some(r.1), Some(r.2)]
+            } else {
+                vec![Some(r.1)]
+            };
+            m.step(&[r.0], &ys, 1.0, r.3);
+        }
+        assert!(m.seeded, "{what}");
+        let (coef, var) = seeded_by_hand(&c, &rows);
+        let sw = m.sw().unwrap();
+        for (g, w) in sw.coef.iter().zip(&coef).chain(sw.var.iter().zip(&var)) {
+            assert!(
+                (g - w).abs() <= 1e-9 * w.abs().max(1e-300),
+                "{what}: {g} {w}"
+            );
+        }
+        assert_eq!(sw.centre, sw.coef, "{what}");
+        assert_eq!(sw.psi, sw.var, "{what}");
+    }
 }
