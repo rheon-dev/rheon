@@ -327,7 +327,9 @@ def hoeffding_tree_classifier(
     usable spread on a feature, incoming values entering class observers are
     causally clipped to the pre-row pooled mean plus or minus its predictive
     Student-t span (converging to ``±4 sd``). That prevents isolated
-    heavy-tailed spikes from creating phantom splits. Under
+    heavy-tailed spikes from creating phantom splits. The nonzero statistics
+    of a feature that mixes zeros and nonzeros take each nonzero value clipped
+    to the same span of the nonzero values before it. Under
     ``split_test="class_means"``, ``beats_null`` tests one-way ANOVA
     ``F(m - 1, sum(n_c - 1))`` at Bonferroni level ``delta / k`` using
     per-class Kish counts ``n_c = W_c² / sum w_c²``, falling back to

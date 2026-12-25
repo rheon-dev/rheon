@@ -814,7 +814,7 @@ impl Sums {
 /// An exponentially weighted DFT per target; see the module docs.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Spectral {
-    cfg: SpectralCfg,
+    pub(crate) cfg: SpectralCfg,
     sums: Vec<Sums>,
     /// The weight of every row before the next (hard rule 8).
     w_sum: f64,

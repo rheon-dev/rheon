@@ -624,7 +624,7 @@ impl EventWindow {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Hawkes {
-    cfg: HawkesCfg,
+    pub(crate) cfg: HawkesCfg,
     /// `R`, node-major: `a = j U + u`.
     r: Vec<f64>,
     /// `b`, one row of `p = 1 + k` per node.

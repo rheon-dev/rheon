@@ -1458,3 +1458,6 @@ mod ends_tests;
 #[cfg(test)]
 #[path = "prox_bracket_tests.rs"]
 mod bracket_tests;
+#[cfg(test)]
+#[path = "dm_prox_tests.rs"]
+mod dm_tests;

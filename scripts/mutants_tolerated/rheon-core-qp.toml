@@ -55,9 +55,9 @@ why = """the stop's largest entry then includes the diagonal, so the sweeps run 
 file = "crates/rheon-core/src/qp.rs"
 function = "solve_subproblem_psd"
 mutation = "replace > with >="
-line_has = "clear |= slope > STEEP * size + mixed + leaked;"
+line_has = "clear |= slope > STEEP * size + leaked;"
 kind = "tie"
-why = """differs only for a slope of exactly the sum of three computed roundings"""
+why = """differs only for a slope of exactly the sum of two computed roundings"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/qp.rs"
@@ -69,9 +69,8 @@ why = """`close_sum` then runs after a direct step too, where it moves a \
 coordinate only if the sum is left past its rounding. Of 3.3 million random \
 problems 780 differed in bits or iterations (from 4 fewer to 2 more), the \
 answers by at most 5.4e-8 of the coefficient, on a nearly singular Hessian. \
-One problem in 3 million parts in status (PLAN 1074): the code answers \
-`Failed` where a sum of terms all 0 is left 5e-324 off, and the mutant closes \
-it, ending `MaxIter` on the optimum"""
+One in 3 million parted in status, where a sum of terms all 0 was left 5e-324 \
+off; `sum_left` now allows that much, and both hold it"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/qp.rs"

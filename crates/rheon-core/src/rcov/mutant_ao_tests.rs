@@ -54,13 +54,13 @@ fn an_iv_floor_is_a_share_the_automatic_bandwidth_reads() {
 #[test]
 fn the_sparse_grid_is_coarser_than_the_noise_grid() {
     let with = |noise: usize, iv: usize, bandwidth: Option<usize>| {
-        RcovCfg {
+        let c = RcovCfg {
             noise_stride: noise,
             iv_stride: iv,
             bandwidth,
             ..cfg(RcovKind::Kernel, 2)
-        }
-        .validate_within(None)
+        };
+        c.validate_within(None).and_then(|()| c.refuse_unusable())
     };
     let coarse =
         |r: Result<(), String>| r.unwrap_err().contains("must be greater than noise_stride");

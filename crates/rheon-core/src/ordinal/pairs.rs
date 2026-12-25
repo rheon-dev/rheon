@@ -46,10 +46,29 @@ pub(super) fn log_odds_variance(
     if s2 < 0.0 { 0.0 } else { s2 }
 }
 
-/// The link's factor at a cumulative share `p`, `f/(F S)` at `F⁻¹(p)`: how
-/// fast the cumulative log-odds move with the cut value there.
-pub(super) fn link_factor(link: OrdinalLink, p: f64) -> f64 {
-    link.uniform_density(p) / (p * (1.0 - p))
+/// The link's factor `f/(F S)` at the cut value with a share `below` it and
+/// `above` it, `F = below` and `S = above`: how fast the cumulative log-odds
+/// move with the cut value there. The logit's is 1.
+///
+/// The two come as two sums of shares, for one within `1e-16` of 1 rounds to
+/// it and leaves nothing of the other: `f/(F (1 − F))` is 0/0 there. Each
+/// form reads the smaller,
+///
+/// ```text
+/// probit    φ(Φ⁻¹(min(F, S)))/(F S)         cloglog    −ln S/F
+/// ```
+///
+/// with `ln S = ln1p(−F)` where `F` is the smaller. A share the doubles read
+/// as 0 is taken at the least normal one: the factor grows only as the root
+/// of its logarithm, or as its logarithm, and is 1 at the cloglog's lower
+/// end.
+pub(super) fn link_factor(link: OrdinalLink, below: f64, above: f64) -> f64 {
+    let (f, s) = (below.max(f64::MIN_POSITIVE), above.max(f64::MIN_POSITIVE));
+    match link {
+        OrdinalLink::Logit => 1.0,
+        OrdinalLink::Probit => link.uniform_density(f.min(s)) / (f * s),
+        OrdinalLink::Cloglog => -(if f < s { (-f).ln_1p() } else { s.ln() }) / f,
+    }
 }
 
 /// [`Cats`]' ratios with the link's factor read at the stream's cumulative
@@ -61,7 +80,8 @@ pub(super) fn link_factor(link: OrdinalLink, p: f64) -> f64 {
 ///
 /// where `F S/p` is bounded and `h` is 1 under the logit, near `|u|` in the
 /// probit's tails and near `e^u` in the cloglog's upper one: these put
-/// `k_j`, [`link_factor`] at `P_j = π_0 + … + π_j`, in place of `h_j`.
+/// `k_j`, [`link_factor`] with `π_0 + … + π_j` below and the rest above, in
+/// place of `h_j`.
 #[derive(Debug, Clone, Default)]
 pub(super) struct ShareRatios {
     pub lo: Vec<f64>,
@@ -74,12 +94,17 @@ impl ShareRatios {
         self.lo.clear();
         self.hi.clear();
         self.lo.push(0.0);
+        // The share above each cut, summed from the top class down.
+        self.hi.extend_from_slice(&shares[1..]);
+        for j in (1..q).rev() {
+            self.hi[j - 1] += self.hi[j];
+        }
         let mut below = 0.0;
         for (j, share) in shares[..q].iter().enumerate() {
             below += share;
-            let k = link_factor(link, below);
+            let k = link_factor(link, below, self.hi[j]);
             let fs = cats.lf[j] + cats.ls[j];
-            self.hi.push(k * (fs - cats.logp[j]).exp());
+            self.hi[j] = k * (fs - cats.logp[j]).exp();
             self.lo.push(k * (fs - cats.logp[j + 1]).exp());
         }
         self.hi.push(0.0);
