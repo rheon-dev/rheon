@@ -1440,7 +1440,8 @@ fn equal_multiplier_bounds_release_nothing_of_the_sum() {
 }
 
 /// The answer is judged on the gradient at the point it ends on, not the one
-/// the last blocked step left behind.
+/// the last blocked step left behind. The problem is bounded and ends at
+/// `MaxIter` (PLAN 1045); a right `Converged` answer passes too.
 #[test]
 fn a_solve_cut_off_is_judged_where_it_stopped() {
     #[rustfmt::skip]
@@ -1482,7 +1483,9 @@ fn a_sum_out_of_reach_is_refused_at_any_size_of_its_coefficients() {
     refused(1e-6, 1.1e-6, 1.0, 1.0);
 }
 
-/// `Converged` promises the sum, on a badly scaled problem as on any.
+/// `Converged` promises the sum, on a badly scaled problem as on any. The
+/// solve ends `Failed` here (PLAN 1045); a right `Converged` answer passes
+/// too.
 #[test]
 fn a_converged_answer_is_on_its_sum() {
     let h = [
