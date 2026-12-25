@@ -1756,6 +1756,17 @@ functions or window operators, outside the `Moves:` grammar.
   written, but the check of the prior's size went on, divided by the number of
   features and crashed.
 
+- **`rheon-core`'s shard merge takes weights and values at the ends of their
+  range** (PLAN 1050; in 2.2.0; the Rust `shard_merge`, which no Python call
+  or command reaches). A merge divides products near `W² x²` by `W²`. Two
+  shards of weight `1e55` with values `1e100` and `-3e99` took such a product
+  past the largest double, and the merge panicked. At a weight of `8e-100` and
+  a value of `5e-217` the products were below the smallest ordinary double, and
+  finding one mean took some ten million steps. The products are now whole
+  numbers of any size, so each merged mean and co-moment is its exact sums'
+  quotient, rounded once, at every weight and value a row may have. Where the
+  products stayed in range the merge gives the same bits as before.
+
 - **`lasso` reaches its optimum on correlated features, at every penalty**
   (PLAN 908, SLV-02). Coordinate descent closes on the optimum by a factor a
   sweep that the features' correlation sets. Where 50 features share a factor

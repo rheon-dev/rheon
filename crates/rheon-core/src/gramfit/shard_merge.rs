@@ -2221,6 +2221,7 @@ pub fn merge_isotonic(shards: &[&Isotonic]) -> Result<Isotonic, String> {
 }
 
 mod open;
+mod whole;
 pub use open::OpenEwCov;
 
 #[cfg(test)]

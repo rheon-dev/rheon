@@ -833,3 +833,4 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 1048. **`krls`'s digest stops merging after a light row, and the bank may refuse its own saved state**: a digest stops at its bound (13 centroids closed, 26 open), and a state 2.2.0 saved past the bound is cut to it as it loads
 - [x] 1049. **`krls`'s frozen scale is not shrunk as its docs say**: the code was right, the larger of the two variances holds `scale_precision` and the shrunk one does not; the dead term is gone
 - [x] 1044. **`hmm` accepts a `covariance_prior` that is not positive semidefinite, and panics on one with no features**: the second is refused, as with features; the first is 999's, done on its own branch
+- [x] 1050. **`OpenEwCov::moments` overflows on legal shards, and `div_rn` can walk millions of doubles**: numerators and denominators are whole numbers of any size (`shard_merge/whole.rs`), and the first guess is within four doubles; the Rust `shard_merge` alone reaches it, no Python call
