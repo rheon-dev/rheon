@@ -942,7 +942,8 @@ impl HurdlePool {
 /// `None` before a row. Read from every class: an observer holds clipped
 /// values, so one class's nonzero values can all sit at 0. All classes' cannot,
 /// for a value is clipped only where the values before it have spread.
-#[inline]
+#[cold]
+#[inline(never)]
 fn all_zero(col: &[GaussianObs]) -> Option<bool> {
     let mut seen = None;
     for o in col {
@@ -1938,11 +1939,42 @@ impl HoeffdingTreeClassifier {
         }
     }
 
-    /// Whether `xf` is the first row at the leaf to mix an exact zero with a
-    /// nonzero value on feature `f`; not where the leaf has no row yet.
+    /// Whether `xf`, a row of class `c`, is the first row at the leaf to mix
+    /// an exact zero with a nonzero value on feature `f`; not where the leaf
+    /// has no row yet. [`all_zero`]'s question, asked by what `xf` leaves of
+    /// it. After a zero: whether any class has seen another value, for which
+    /// every class is read, and an empty one holds zeros, so the bits but the
+    /// sign's in one word. After a nonzero value: whether none has though
+    /// there were rows, which `c`'s own observer nearly always answers.
     #[inline]
-    fn first_mix(obs: &[GaussianObs], nc: usize, f: usize, xf: f64) -> bool {
-        all_zero(&obs[f * nc..(f + 1) * nc]).is_some_and(|zero_so_far| zero_so_far != (xf == 0.0))
+    fn first_mix(obs: &[GaussianObs], nc: usize, f: usize, c: usize, xf: f64) -> bool {
+        if xf == 0.0 {
+            let seen = |o: &GaussianObs| o.min.to_bits() | o.max.to_bits();
+            let col = &obs[f * nc..(f + 1) * nc];
+            col.iter().fold(0, |any, o| any | seen(o)) << 1 != 0
+        } else {
+            let o = &obs[f * nc + c];
+            o.min == 0.0 && o.max == 0.0 && all_zero(&obs[f * nc..(f + 1) * nc]) == Some(true)
+        }
+    }
+
+    /// Fold the nonzero value `xf` of a row of class `c` at `weight` into a
+    /// feature's nonzero statistics `nz`, held to the span of those before it
+    /// where the observers clip (`clipped`; `col` its observers, `w2` the
+    /// classes' `W2`).
+    #[inline(never)]
+    fn hold_nonzero(
+        nz: &mut [NzObs],
+        (col, w2): (&[GaussianObs], &[f64]),
+        (xf, c, weight): (f64, usize, f64),
+        clipped: bool,
+    ) {
+        let kept = if clipped {
+            split::clip_to_nonzero_span(nz, col, w2, xf)
+        } else {
+            xf
+        };
+        nz[c].update(kept, weight);
     }
 
     /// Start feature `f`'s nonzero statistics at slot `j` of the leaf's
@@ -2390,32 +2422,30 @@ impl HoeffdingTreeClassifier {
                 };
             if hurdle && !*plain_nb {
                 let clipped = !self.legacy_v210_split_rules;
-                let hold = |nz: &mut [NzObs], col: &[GaussianObs], xf: f64| {
-                    let kept = if clipped {
-                        split::clip_to_nonzero_span(nz, col, w2, xf)
-                    } else {
-                        xf
-                    };
-                    nz[c].update(kept, weight);
-                };
                 let mut j = 0usize;
-                for (f, &xf) in x.iter().enumerate().take(k) {
-                    if j < mixed.len() && mixed[j] as usize == f {
+                // The next mixed feature, `mixed[j]`, or none.
+                let at = |mixed: &[u32], j: usize| mixed.get(j).map_or(usize::MAX, |&f| f as usize);
+                let mut next = at(mixed, 0);
+                for (f, &xf) in x[..k].iter().enumerate() {
+                    if f == next {
                         if xf != 0.0 {
-                            hold(
+                            Self::hold_nonzero(
                                 &mut nz[j * nc..(j + 1) * nc],
-                                &obs[f * nc..(f + 1) * nc],
-                                xf,
+                                (&obs[f * nc..(f + 1) * nc], w2),
+                                (xf, c, weight),
+                                clipped,
                             );
                         }
                         j += 1;
-                    } else if Self::first_mix(obs, nc, f, xf) {
+                        next = at(mixed, j);
+                    } else if Self::first_mix(obs, nc, f, c, xf) {
                         Self::mix(obs, mixed, nz, nc, j, f);
                         if xf != 0.0 {
-                            hold(
+                            Self::hold_nonzero(
                                 &mut nz[j * nc..(j + 1) * nc],
-                                &obs[f * nc..(f + 1) * nc],
-                                xf,
+                                (&obs[f * nc..(f + 1) * nc], w2),
+                                (xf, c, weight),
+                                clipped,
                             );
                         }
                         j += 1;

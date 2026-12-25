@@ -158,9 +158,14 @@ pub(crate) fn clip_to_pooled_span(obs: &[GaussianObs], w2_tot: f64, span_sd: f64
 /// variance in it is no subnormal number, whose few bits place the edge apart
 /// from it (values near 1e-162). `span` is at most `2 CLIP_SPAN_SD`, so `var` is
 /// normal from `span^2 = 64` times the least normal number up.
+///
+/// One comparison of the bits, which order as the numbers do from 0 up and
+/// put a negative number and a NaN past infinity.
 #[inline]
-fn is_exact(half_sq: f64) -> bool {
-    (128.0 * f64::MIN_POSITIVE..f64::INFINITY).contains(&half_sq)
+pub(crate) fn is_exact(half_sq: f64) -> bool {
+    const LEAST: u64 = (128.0 * f64::MIN_POSITIVE).to_bits();
+    const ENDLESS: u64 = f64::INFINITY.to_bits();
+    half_sq.to_bits().wrapping_sub(LEAST) < ENDLESS - LEAST
 }
 
 /// `x` held to `mean ± half`, or as it is where that is no finite span.
@@ -184,6 +189,17 @@ fn clamp_to(mean: f64, half: f64, x: f64) -> f64 {
 /// `w2[c] / n` (`obs` the feature's observers, `w2` the classes' `W2`), which
 /// is exact at unit weights and before the first zero.
 pub(crate) fn clip_to_nonzero_span(nz: &[NzObs], obs: &[GaussianObs], w2: &[f64], x: f64) -> f64 {
+    let of = super::pooled(nz);
+    let (w, mean, s) = of;
+    // The span is never under CLIP_SPAN_SD, nor the variance under `s / w`, so
+    // a value well inside those needs neither: no division and no root. (With
+    // one class `x` is what it returns too.)
+    let near = CLIP_SPAN_SD * CLIP_SPAN_SD * (1.0 - 1e-12) * s;
+    let dx = x - mean;
+    if dx * dx * w < near && is_exact(near) && s > 8.0 * f64::MIN_POSITIVE * w && mean.abs() < 1e300
+    {
+        return x;
+    }
     let (mut classes, mut w2_nz) = (0u32, 0.0);
     for ((z, o), &w2c) in nz.iter().zip(obs).zip(w2) {
         if z.n > 0.0 {
@@ -192,15 +208,6 @@ pub(crate) fn clip_to_nonzero_span(nz: &[NzObs], obs: &[GaussianObs], w2: &[f64]
         }
     }
     if classes < 2 {
-        return x;
-    }
-    let of = super::pooled(nz);
-    let (w, mean, s) = of;
-    // The span is never under CLIP_SPAN_SD, so a value well inside that needs
-    // neither the span nor a root.
-    let near = CLIP_SPAN_SD * CLIP_SPAN_SD * (1.0 - 1e-12) * s / (w - w2_nz / w);
-    let dx = x - mean;
-    if is_exact(near) && dx * dx < near && mean.abs() < 1e300 {
         return x;
     }
     let span = clip_span_sd(crate::hoeffding_tree_regressor::qo::kish_n(w, w2_nz));

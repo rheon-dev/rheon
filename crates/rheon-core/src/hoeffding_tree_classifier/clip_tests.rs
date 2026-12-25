@@ -310,7 +310,12 @@ fn the_first_mixed_row_is_told_from_every_class() {
     let (none, zero) = (GaussianObs::default(), seen(0.0, 0.0));
     let first = |obs: &[GaussianObs], xf: f64| {
         let nc = obs.len();
-        HoeffdingTreeClassifier::first_mix(obs, nc, 0, xf)
+        let told = |c| HoeffdingTreeClassifier::first_mix(obs, nc, 0, c, xf);
+        assert!(
+            (1..nc).all(|c| told(c) == told(0)),
+            "whichever class it is of"
+        );
+        told(0)
     };
     for x in [0.0, -0.0, 3.0] {
         assert!(!first(&[none, none, none], x), "no row yet");
@@ -393,4 +398,29 @@ fn a_tree_on_the_old_split_rules_takes_nonzero_values_raw() {
     }
     let far = |m: &HoeffdingTreeClassifier| m.leaves[0].nz.iter().map(|z| z.s).sum::<f64>();
     assert!(far(&m) > 100.0 * far(&clipped), "the outliers are in it");
+}
+
+/// Which squared half-spans the short cut trusts: from 128 of the least normal
+/// number up to the largest double, and neither a negative one nor none.
+#[test]
+fn the_short_cut_trusts_a_normal_finite_half_span() {
+    let least = 128.0 * f64::MIN_POSITIVE;
+    for v in [least, least.next_up(), 1e-300, 1.0, f64::MAX] {
+        assert!(super::split::is_exact(v), "{v:e}");
+    }
+    for v in [
+        least.next_down(),
+        f64::MIN_POSITIVE,
+        5e-324,
+        0.0,
+        -0.0,
+        -1.0,
+        -least,
+        f64::NEG_INFINITY,
+        f64::INFINITY,
+        f64::NAN,
+        -f64::NAN,
+    ] {
+        assert!(!super::split::is_exact(v), "{v:e}");
+    }
 }

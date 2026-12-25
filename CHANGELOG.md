@@ -2697,6 +2697,16 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Performance
 
+- **`hoeffding_tree_classifier`'s nonzero statistics are clipped** (PLAN
+  1035), which costs a leaf where a feature mixes zeros and nonzeros.
+  Instructions a row on x86-64 (Valgrind's count, `adaptive` leaves at the
+  defaults): 10,448 to 11,171 on 8 features half of them zero in 3 classes
+  (6.9%), and 15,651 to 16,617 in 5 (6.2%). Of 200 features with all but 4
+  always zero, each now read in every class for its first nonzero value,
+  181,735 to 187,304 in 5 classes (3.1%) and 305,010 to 314,048 in 10
+  (3.0%); with 98% of the values zero in 5 classes, 273,484 to 276,077 (0.9%).
+  A stream without zeros is where it was: 8,248 to 8,240 on 8 features. The
+  state does not grow.
 - **`fm`'s step in any units** (PLAN 902) reads every feature through its
   running mean and spread and divides each step by its curvature. On arm64
   (instructions retired a row, squared loss) the plain form went from 6,819
