@@ -357,3 +357,84 @@ fn a_fit_no_row_weighs_on_is_not_installed() {
     assert!(!committed);
     assert_eq!(m.beta[0], [0.0]);
 }
+
+/// A second check of `rows` (`[x.., y, w]` each) at the batch fit `b`, the
+/// recursion there already, so that the replay passes.
+fn check_again(m: &mut Glm, rows: Vec<f64>, b: Vec<f64>) -> (bool, f64) {
+    let n = rows.len() / (m.cfg.n_features + 2);
+    let r = &mut m.refit[0];
+    r.rows = rows;
+    r.decay = 1.0;
+    r.learned = n as u32;
+    r.tried = n as u32 / 2;
+    m.beta[0].clone_from(&b);
+    let cfg = m.cfg_at(m.ridge_row(0));
+    let fit = (b, 1, true);
+    let (committed, _) = m.adaptive_check(0, &cfg, Some(&fit), false);
+    (committed, m.work.checks.last().unwrap().moved)
+}
+
+/// A fit is owned past a move of 1/4, not at it. 64 rows at `x = 0`, one of
+/// `y = 67/4` and the rest of `y = 1`, at `b = (1, 0)`: each mean is 1, the
+/// leverage of each row `1/64`, the far row's pull `(1 − 67/4) / (63/64) =
+/// −16` and its deletion moves the intercept by `16/64`, a `ln μ` of exactly
+/// 1/4 at every row. All of it is exact in a double.
+#[test]
+fn a_move_of_exactly_a_quarter_is_not_ownership() {
+    let mut m = raw(GlmFamily::Gamma, 1, GlmLink::Inverse, 1.0);
+    let mut rows = vec![0.0, 1.0 + 63.0 / 4.0, 1.0];
+    for _ in 0..63 {
+        rows.extend([0.0, 1.0, 1.0]);
+    }
+    let (committed, moved) = check_again(&mut m, rows, vec![1.0, 0.0]);
+    assert_eq!(moved, 0.25);
+    assert!(committed);
+}
+
+/// Two rows of the same Cook's distance to the bit, `(2, 0)` and `(0, 2)`
+/// over a design symmetric in the two features: the one that comes first is
+/// watched. Deleting it moves the fit by under 1/4 at every row, and the
+/// check commits; deleting the other moves a row at `(0, 1000)`, of weight
+/// `1e-30`, past it by far.
+#[test]
+fn of_two_rows_tied_in_cooks_distance_the_first_is_watched() {
+    let mut xs = vec![[2.0, 0.0], [0.0, 2.0]];
+    for _ in 0..30 {
+        xs.extend([[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]]);
+    }
+    xs.push([0.0, 1000.0]);
+    let mut rows = Vec::new();
+    for (i, x) in xs.iter().enumerate() {
+        let y = if i < 2 { 1.5 } else { 1.0 };
+        let w = if i + 1 == xs.len() { 1e-30 } else { 1.0 };
+        rows.extend([x[0], x[1], y, w]);
+    }
+    let mut m = raw(GlmFamily::Gamma, 2, GlmLink::Inverse, 1.0);
+    let (committed, moved) = check_again(&mut m, rows, vec![1.0, 0.0, 0.0]);
+    assert!(committed);
+    // From the definition: `(G + P) d = x̃ v s / (1 − h)`, each Fisher weight
+    // 1 and the score `1 − y`, and the move the largest `|x̃'d|` over the rows.
+    let z: Vec<[f64; 3]> = xs.iter().map(|x| [1.0, x[0], x[1]]).collect();
+    let mut a = vec![0.0; 9];
+    a[4] = 1.0;
+    a[8] = 1.0;
+    for (n, z) in z.iter().enumerate() {
+        let w = if n + 1 == xs.len() { 1e-30 } else { 1.0 };
+        for i in 0..3 {
+            for j in 0..3 {
+                a[i * 3 + j] += w * z[i] * z[j];
+            }
+        }
+    }
+    let move_without = |row: usize| {
+        let u = crate::oracle::solve(&a, &z[row]);
+        let h: f64 = z[row].iter().zip(&u).map(|(z, u)| z * u).sum();
+        let pull = (1.0 - 1.5) / (1.0 - h);
+        z.iter()
+            .map(|z| (pull * (z[0] * u[0] + z[1] * u[1] + z[2] * u[2])).abs())
+            .fold(0.0_f64, f64::max)
+    };
+    let (first, second) = (move_without(0), move_without(1));
+    assert!(first < 0.25 && second > 1.0, "{first} {second}");
+    assert!((moved - first).abs() < 1e-9 * first, "{moved} {first}");
+}

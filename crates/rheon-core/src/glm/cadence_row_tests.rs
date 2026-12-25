@@ -297,3 +297,23 @@ fn the_first_period_waits_for_its_share_of_the_weight() {
         assert_eq!(m.beta[0] != [0.0, 0.0], solves, "{w_sum}");
     }
 }
+
+/// A feature of `1e-160` has a mean square of `1e-320`, whose ridge of `1e-10`
+/// underflows to 0: with no intercept to hold, `G + P` has no factor, the
+/// target does not join the cadence, and each row's failure is counted.
+#[test]
+fn a_penalty_that_underflows_leaves_no_factor_to_join_with() {
+    let c = GlmCfg {
+        ridge: 1e-10,
+        fit_intercept: false,
+        solve_every: Some(5.0),
+        ..cfg_of(GlmFamily::Poisson, 1, 0)
+    };
+    let mut m = Glm::new(c).unwrap().unlevelled();
+    for n in 1..4 {
+        m.step(&[1e-160], &[Some(2.0)], 1.0, 1.0);
+        assert_eq!(m.solve_failures, n);
+    }
+    assert!(m.schedule.as_ref().unwrap().held[0].is_none());
+    assert_eq!(m.beta[0], [0.0]);
+}

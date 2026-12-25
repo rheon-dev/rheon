@@ -939,14 +939,6 @@ why = """a leverage equal to the largest writes the same number over it"""
 file = "crates/rheon-core/src/glm/adaptive.rs"
 function = "Glm::adaptive_check"
 mutation = "replace > with >="
-line_has = "let n_kish = if w2_sum > 0.0 {"
-why = """a check runs after its row joins the buffer, with a weight of at least `1e-100`, \
-so `w2_sum` is at least `1e-200`"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/glm/adaptive.rs"
-function = "Glm::adaptive_check"
-mutation = "replace > with >="
 line_has = "_ if w_sum > unit * edf => pearson / (w_sum - unit * edf),"
 columns = [24]
 why = """at `w_sum = u edf` the other arm gives `pearson / 0`, infinite or not a number, \
@@ -967,11 +959,3 @@ mutation = "replace > with >="
 line_has = "_ if w_sum > unit * edf => pearson / (w_sum - unit * edf),"
 why = """at `w_sum = u edf` the other arm gives `pearson / 0`, which the replay refuses \
 as it refuses an infinite dispersion"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/glm/cadence.rs"
-function = "super::Glm::join"
-mutation = "replace && with ||"
-line_has = "if !(self.cfg.fit_intercept && pen.first() == Some(&0.0)) {"
-why = """the intercept's penalty is 0 wherever there is one, so the two differ only with \
-none and a first penalty of 0, which a positive ridge never is"""

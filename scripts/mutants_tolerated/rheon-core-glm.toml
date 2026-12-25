@@ -390,27 +390,24 @@ why = """the index stays 0 on the diagonal, so the walk never ends and the run \
 times out at 120 s, where the tests take 6 s"""
 
 [[tolerated]]
-file = "crates/rheon-core/src/glm/adaptive.rs"
-function = "Glm::adaptive_check"
-mutation = "replace > with >="
-line_has = "if d_i > d_max {"
-kind = "tie"
-why = """differs only where two rows' Cook's distances are equal to the bit, the earlier \
-taken in one and the later in the other"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/glm/adaptive.rs"
-function = "Glm::adaptive_check"
-mutation = "replace > with >="
-line_has = "let owned = moved > ADAPTIVE_H_CUT.sqrt();"
-kind = "tie"
-why = """differs only where the move is exactly 1/4"""
-
-[[tolerated]]
 file = "crates/rheon-core/src/glm/cadence.rs"
 function = "super::Glm::cadence_row"
 mutation = "replace > with >="
 line_has = "let capped = moved.abs() > cap;"
 kind = "tie"
-why = """differs only where the step is exactly the cap: the scale is 1 either way, and \
-the guard's bound of it parts only there"""
+why = """differs only where the step is exactly the cap: the mutant then takes \
+`min(exact, 1)` where the original takes `exact`; a row's exact step is never longer \
+than its Fisher step, and past a power of 2 it is taken only where it is the shorter, \
+so the two differ by the root's last bits at most"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/adaptive.rs"
+function = "Glm::adaptive_check"
+mutation = "replace > with >="
+line_has = "let n_kish = if w2_sum > 0.0 {"
+kind = "input-bound"
+why = """differs only where every square of a buffered weight underflows to 0 while the \
+square of their sum does not (weights near 1.5e-162: 64 rows give `w_sum^2` 9.2e-321): \
+Kish's count is then 0, and infinite in the mutant, which may commit. A late row's \
+weight decays without a floor, so it takes about 540 half-lives of lateness at weight 1, \
+206 at weight 1e-100, past the documented bound"""
