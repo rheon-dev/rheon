@@ -712,3 +712,6 @@ crates/rheon-core/src/ordinal.rs:2607:39: replace + with * in <impl OnlineModel 
 crates/rheon-core/src/ordinal.rs:2607:26: replace * with + in <impl OnlineModel for Ordinal>::step_row_into
 crates/rheon-core/src/ordinal.rs:2624:9: replace <impl OnlineModel for Ordinal>::predict_with_floor -> Step with Default::default()
 crates/rheon-core/src/ordinal.rs:2652:9: replace <impl OnlineModel for Ordinal>::set_state_cap with ()
+crates/rheon-core/src/ordinal.rs:2394:12: replace > with >= in levels_placed
+crates/rheon-core/src/ordinal.rs:2394:62: replace - with + in levels_placed
+crates/rheon-core/src/ordinal.rs:2676:9: replace <impl OnlineModel for Ordinal>::n_targets -> usize with 0

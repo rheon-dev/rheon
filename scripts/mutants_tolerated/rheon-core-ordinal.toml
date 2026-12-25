@@ -276,3 +276,65 @@ why = """the class check has held every class's count, and so every cumulative o
 a half: the two part only where the classes above a threshold hold under 2^-53 of the \
 weight (over 10^15 rows), where `above`, formed by subtraction, rounds to 0 and the \
 original withholds"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "levels_placed"
+mutation = "replace > with >="
+line_has = "if !(m1 > 0.5 && m0 > 0.5) {"
+columns = [17, 29]
+kind = "rounding"
+why = """each side of a threshold holds a class's count, which the class check held above \
+a half, so a side is at exactly a half only by rounding (a class under 2^-53 of the \
+weight)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "levels_placed"
+mutation = "replace -= with +="
+line_has = "above -= w;"
+kind = "rounding"
+why = """it only makes the threshold check looser, and that check repeats the class \
+check: `f(m) = 1/(m - 1/2) + 1/(M - m - 1/2)` falls towards `M/2`, and each side of a \
+threshold holds a class of a count no larger than its own, whose `f` passed. The two \
+part only where rounding puts a one-class side past the limit by its last bits"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "levels_placed"
+mutation = "replace - with +"
+line_has = """
+            return false;
+        }
+        1.0 / (m1 - 0.5) + 1.0 / (m0 - 0.5) <= need"""
+columns = [19, 38]
+kind = "rounding"
+why = """as `replace -= with +=` above: a looser threshold check, which the class check \
+already holds in exact arithmetic"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "levels_placed"
+mutation = "replace - with /"
+line_has = """
+            return false;
+        }
+        1.0 / (m1 - 0.5) + 1.0 / (m0 - 0.5) <= need"""
+columns = [19, 38]
+kind = "rounding"
+why = """as `replace -= with +=` above: `m / 0.5 = 2m >= m - 1/2`, so a looser \
+threshold check, which the class check already holds in exact arithmetic"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "levels_placed"
+mutation = "replace + with -"
+line_has = """
+            return false;
+        }
+        1.0 / (m1 - 0.5) + 1.0 / (m0 - 0.5) <= need"""
+columns = [26]
+kind = "rounding"
+why = """as `replace -= with +=` above: the difference of the two terms is under their \
+sum, so a looser threshold check, which the class check already holds in exact \
+arithmetic"""

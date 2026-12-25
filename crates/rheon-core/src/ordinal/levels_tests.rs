@@ -77,3 +77,17 @@ fn a_share_without_counts_is_not_placed() {
     assert!(!levels_placed(&[1.0, 3.0], 0.0, f64::INFINITY));
     assert!(!levels_placed(&[f64::INFINITY, 1.0], 1.0, f64::INFINITY));
 }
+
+/// Each class's own binomial reads both its counts: a middle class fails on
+/// the term of the rest of the weight while every threshold passes, and a
+/// class of half a count is not placed even where the limit is none.
+#[test]
+fn a_middle_class_is_judged_on_both_its_counts() {
+    // Counts 40, 20, 40 of 100: the middle's `1/19.5 + 1/79.5 = 0.06386`,
+    // over `0.0638`; each threshold's `1/39.5 + 1/59.5 = 0.042`.
+    let cut = 0.0638_f64.sqrt();
+    assert!(!levels_placed(&[4.0, 2.0, 4.0], 1.0, cut));
+    assert!(levels_placed(&[4.0, 2.0, 4.0], 1.0, 0.0639_f64.sqrt()));
+    // Counts 1.5, 0.5, 2: the middle class has half a count.
+    assert!(!levels_placed(&[3.0, 1.0, 4.0], 16.0, f64::INFINITY));
+}

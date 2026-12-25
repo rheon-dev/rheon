@@ -40,6 +40,7 @@ fn the_reported_counts_are_the_states() {
     assert_eq!(m.frozen_room(), 3);
     m.start.frozen = 0;
     assert_eq!((m.n_features(), m.n_outputs()), (2, 4));
+    assert_eq!(m.n_targets(), 1);
     assert_eq!((m.n_eff(), m.labeled_weight()), (0.0, 0.0));
     assert!(!m.started());
     m.w_sum = 7.0;

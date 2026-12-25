@@ -24,11 +24,9 @@ crates/rheon-core/src/ordinal.rs:2384:22: replace && with || in levels_placed
 crates/rheon-core/src/ordinal.rs:2406:23: replace && with || in levels_placed
 crates/rheon-core/src/ordinal.rs:2384:16: replace > with >= in levels_placed
 crates/rheon-core/src/ordinal.rs:2384:49: replace > with >= in levels_placed
-crates/rheon-core/src/ordinal.rs:2394:12: replace > with >= in levels_placed
 crates/rheon-core/src/ordinal.rs:2394:24: replace > with >= in levels_placed
 crates/rheon-core/src/ordinal.rs:2406:17: replace > with >= in levels_placed
 crates/rheon-core/src/ordinal.rs:2406:29: replace > with >= in levels_placed
-crates/rheon-core/src/ordinal.rs:2394:62: replace - with + in levels_placed
 crates/rheon-core/src/ordinal.rs:2409:19: replace - with + in levels_placed
 crates/rheon-core/src/ordinal.rs:2409:38: replace - with + in levels_placed
 crates/rheon-core/src/ordinal.rs:2409:19: replace - with / in levels_placed
@@ -38,4 +36,3 @@ crates/rheon-core/src/ordinal.rs:2403:15: replace -= with += in levels_placed
 crates/rheon-core/src/ordinal.rs:2446:9: replace > with >= in leverage
 crates/rheon-core/src/ordinal.rs:2446:33: replace && with || in leverage
 crates/rheon-core/src/ordinal.rs:2446:15: replace && with || in leverage
-crates/rheon-core/src/ordinal.rs:2676:9: replace <impl OnlineModel for Ordinal>::n_targets -> usize with 0

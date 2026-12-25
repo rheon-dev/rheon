@@ -636,3 +636,19 @@ function = "leverage"
 mutation = "replace > with >="
 line_has = "(s1 > 0.0 && s1.is_finite() && h_max.is_finite()).then_some(refit_rule::Leverage {"
 why = "at `s1 == 0` the Kish size is 0/0, which `Leverage::settled` reads as unsettled, as its one caller reads `None`"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "levels_placed"
+mutation = "replace > with >="
+line_has = "if !(total > 0.0 && total.is_finite() && w2 > 0.0) {"
+columns = [16, 49]
+why = "as `replace && with ||` on this line: the guard only saves the work, the class check returning `false` where it would"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "levels_placed"
+mutation = "replace > with >="
+line_has = "m1 > 0.5 && m0 > 0.5 && 1.0 / (m1 - 0.5) + 1.0 / (m0 - 0.5) <= need"
+columns = [24]
+why = "the rest of the weight holds every other class's count, so a rest at exactly a half means another class at a half or less, which fails anyway"
