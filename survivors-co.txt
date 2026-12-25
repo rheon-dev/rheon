@@ -1,24 +1,9 @@
 crates/rheon-core/src/ordinal.rs:557:5: replace default_ordinal_max_se -> f64 with 1.0
 crates/rheon-core/src/ordinal.rs:1138:28: replace > with >= in Ordinal::read
 crates/rheon-core/src/ordinal.rs:1569:51: replace || with && in Ordinal::dead
-crates/rheon-core/src/ordinal.rs:1718:25: replace > with == in Ordinal::try_start
-crates/rheon-core/src/ordinal.rs:1718:25: replace > with < in Ordinal::try_start
 crates/rheon-core/src/ordinal.rs:1680:52: replace > with >= in Ordinal::try_start
 crates/rheon-core/src/ordinal.rs:1718:25: replace > with >= in Ordinal::try_start
-crates/rheon-core/src/ordinal.rs:1721:30: replace && with || in Ordinal::try_start
-crates/rheon-core/src/ordinal.rs:1772:35: replace && with || in Ordinal::try_start
-crates/rheon-core/src/ordinal.rs:1717:21: replace || with && in Ordinal::try_start
-crates/rheon-core/src/ordinal.rs:1773:42: replace || with && in Ordinal::try_start
-crates/rheon-core/src/ordinal.rs:1721:12: delete ! in Ordinal::try_start
-crates/rheon-core/src/ordinal.rs:1805:16: delete ! in Ordinal::try_start
-crates/rheon-core/src/ordinal.rs:1946:9: replace Ordinal::settled_rules -> bool with true
-crates/rheon-core/src/ordinal.rs:1960:59: replace > with == in Ordinal::settled_rules
-crates/rheon-core/src/ordinal.rs:1965:42: replace > with == in Ordinal::settled_rules
-crates/rheon-core/src/ordinal.rs:1960:59: replace > with < in Ordinal::settled_rules
-crates/rheon-core/src/ordinal.rs:1960:59: replace > with >= in Ordinal::settled_rules
 crates/rheon-core/src/ordinal.rs:1965:42: replace > with >= in Ordinal::settled_rules
-crates/rheon-core/src/ordinal.rs:1962:27: replace >= with < in Ordinal::settled_rules
-crates/rheon-core/src/ordinal.rs:1965:32: replace || with && in Ordinal::settled_rules
 crates/rheon-core/src/ordinal.rs:2384:43: replace && with || in levels_placed
 crates/rheon-core/src/ordinal.rs:2384:22: replace && with || in levels_placed
 crates/rheon-core/src/ordinal.rs:2406:23: replace && with || in levels_placed

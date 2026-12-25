@@ -715,3 +715,18 @@ crates/rheon-core/src/ordinal.rs:2652:9: replace <impl OnlineModel for Ordinal>:
 crates/rheon-core/src/ordinal.rs:2394:12: replace > with >= in levels_placed
 crates/rheon-core/src/ordinal.rs:2394:62: replace - with + in levels_placed
 crates/rheon-core/src/ordinal.rs:2676:9: replace <impl OnlineModel for Ordinal>::n_targets -> usize with 0
+crates/rheon-core/src/ordinal.rs:1717:21: replace || with && in Ordinal::try_start
+crates/rheon-core/src/ordinal.rs:1718:25: replace > with == in Ordinal::try_start
+crates/rheon-core/src/ordinal.rs:1718:25: replace > with < in Ordinal::try_start
+crates/rheon-core/src/ordinal.rs:1721:30: replace && with || in Ordinal::try_start
+crates/rheon-core/src/ordinal.rs:1721:12: delete ! in Ordinal::try_start
+crates/rheon-core/src/ordinal.rs:1772:35: replace && with || in Ordinal::try_start
+crates/rheon-core/src/ordinal.rs:1773:42: replace || with && in Ordinal::try_start
+crates/rheon-core/src/ordinal.rs:1805:16: delete ! in Ordinal::try_start
+crates/rheon-core/src/ordinal.rs:1946:9: replace Ordinal::settled_rules -> bool with true
+crates/rheon-core/src/ordinal.rs:1960:59: replace > with == in Ordinal::settled_rules
+crates/rheon-core/src/ordinal.rs:1960:59: replace > with < in Ordinal::settled_rules
+crates/rheon-core/src/ordinal.rs:1960:59: replace > with >= in Ordinal::settled_rules
+crates/rheon-core/src/ordinal.rs:1962:27: replace >= with < in Ordinal::settled_rules
+crates/rheon-core/src/ordinal.rs:1965:32: replace || with && in Ordinal::settled_rules
+crates/rheon-core/src/ordinal.rs:1965:42: replace > with == in Ordinal::settled_rules

@@ -338,3 +338,21 @@ kind = "rounding"
 why = """as `replace -= with +=` above: the difference of the two terms is under their \
 sum, so a looser threshold check, which the class check already holds in exact \
 arithmetic"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "Ordinal::try_start"
+mutation = "replace > with >="
+line_has = "> prob.objective(&cold, &mut theta, &mut cats)"
+kind = "tie"
+why = """the two part only where the recursion's fit and the cold start have the same \
+penalized log-likelihood to the bit on the try's rows"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "Ordinal::settled_rules"
+mutation = "replace > with >="
+line_has = "if col[e].is_nan() || col[e] > refit_rule::H_CUT {"
+kind = "tie"
+why = """the two part only where a coordinate's prior share is exactly `H_CUT` = 0.0625 \
+to the bit"""
