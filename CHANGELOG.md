@@ -164,26 +164,37 @@ functions or window operators, outside the `Moves:` grammar.
   - The sketch lets go of its rows once the targets show that the level read
     from them is wrong. A bet against the share of targets that should fall
     under the prediction is kept at every row; it gains nothing in expectation
-    while the level is right, so it is wrong at most once in 20 times the rows
-    the fit holds, however often it is read. Over 100 streams of 5,000 rows a
+    while the level is right and the chance of falling under the prediction does
+    not depend on how far out a row is, so there it is wrong at most once in
+    20 times the rows the fit holds, however often it is read. Once it is won, the rows held are
+    aged to weigh together what the rows since it began do, so a level let go
+    by mistake is not left to the next row alone. A row far out in the features
+    stakes less, by `k` over its squared distance from their mean in their own
+    deviations, since what it misses by is the slopes' error. Over 100 streams of 5,000 rows a
     cell, of normal, exponential and Student-t(4) noise at 0.5, 0.9 and 0.99,
-    with a half-life of 500 rows and none, 0 to 6% of the streams ever held
-    less than nine tenths of their rows' weight, and at the end 97.3% to
-    99.9% of it was held on average (95.1% to 99.9% on Student-t(2), where at
-    0.99 a third of the streams ever held less than nine tenths). A drop of
-    20 noise deviations is made good about 20 rows on at the median and 100 at
-    `quantile=0.9`, where the bet, which reads only the side a target falls
+    with a half-life of 500 rows and none, 0 to 3% of the streams ever held
+    less than nine tenths of their rows' weight, and at the end 98.8% to 100%
+    of it was held on average (0 to 1% and 99.8% to 100% on Student-t(2)).
+    A drop of 20 noise deviations is made good to within one about 40 rows on
+    at the median (160 in 2.2.0 at a half-life of 100 rows, 3,900 with none)
+    and 360 to 520 at `quantile=0.9` (300 at a half-life of 100, not within
+    8,000 with none), where the bet, which reads only the side a target falls
     on, sees a drop late.
   - So with no half-life the slopes weigh every row alike, and the level is
     read from the rows since the last jump: 8,000 rows after a change of
-    regime the intercept is 0.036 from the new one at worst over 50 seeds,
+    regime the intercept is 0.038 from the new one at worst over 50 seeds,
     where 2.2.0's was 0.64, and it is no longer that of
     `statsmodels.QuantReg` on all rows.
   - One wild value in a feature does not carry the level off: the features'
     mean its moves are read at takes at most one standard error from a row, at
-    the variance the feature has had in the fit's rows. Each solve also weighs
-    the rows down by what its step of the slopes leaves unknown of their
-    level, `1/(1 + V κ²/σ²)`, `V` the variance of the step across the rows.
+    the variance the feature has had in the fit's rows.That
+    holds for a run of them with no half-life: after 20 or 30 rows 30 to a
+    million deviations out, whose targets do not follow, predictions are 0.95
+    to 1.01 times as far off as 2.2.0's. Under a half-life of 100 or 500 rows
+    each row of the run moves that mean by its one error, and predictions are
+    1.1 to 4.4 times as far off over the next 20 rows and 0.6 to 5.3 times
+    from the 100th on, 26 times in one of 16 cells (30 rows at a million, 0.9
+    and a half-life of 100).
   - The level carries the rounding of the data further than a fit does: where a
     residual is close to the fit it moves by some tens of times what the fit
     does. On a target near 1e9, whose doubles are 1.2e-7 apart, a prediction
@@ -210,13 +221,13 @@ functions or window operators, outside the `Moves:` grammar.
   Measured against 2.2.0 on streams of normal, Student-t(4), skewed and
   heteroscedastic noise (2 to 20 features, levels 0.02 to 0.99, half-lives
   from 8 rows to none), as the geometric mean of the check loss over 2.2.0's:
-  0.67 on first rows (168 cells), 0.80 on settled ones (118), 0.78 with uneven
-  weights and gaps (15), 0.88 after a change of level, slope or spread or
-  under a drift (432), and 0.28 after a large jump of the level under a memory
+  0.67 on first rows (168 cells), 0.79 on settled ones (118), 0.78 with uneven
+  weights and gaps (15), 0.89 after a change of level, slope or spread or
+  under a drift (432), and 0.36 after a large jump of the level under a memory
   of 1,000 rows or none (48, the worst 1.00). The mean distance of the share of
   targets under the prediction from `τ` goes from 0.165 to 0.019 on first rows
-  and from 0.074 to 0.005 on settled ones. Settled coverage at `quantile=0.9`
-  is 0.890 to 0.893 at a half-life of 20 rows, 0.896 to 0.898 at 50 and 0.898
+  and from 0.074 to 0.004 on settled ones. Settled coverage at `quantile=0.9`
+  is 0.893 to 0.895 at a half-life of 20 rows, 0.897 to 0.898 at 50 and 0.898
   to 0.901 from 100 on, where 2.2.0's was 0.887 to 0.927, 0.889 to 0.902 and
   0.890 to 0.905. Single cells are worse: up to 21% on settled rows (at 0.99 on
   heteroscedastic noise), 16% after a break (at 0.99 and a half-life of 30),
@@ -283,11 +294,11 @@ functions or window operators, outside the `Moves:` grammar.
   the share of the rows' weight in the band `r` becomes `r + (1 - r) min(1, p /
   (12 τ(1 - τ)))`. On three sets of 300 clean streams at a half-life of 200
   rows and a `breaks_half_life` of 800 its spread goes from 1.18-1.22 to
-  1.05-1.07 at `quantile=0.5`, from 1.28 to 1.08-1.13 at 0.9, and at
-  `quantile_eps` of 1 and 3 from 1.36 and 1.47 to 1.04-1.06. In a tail it has a
+  1.06-1.07 at `quantile=0.5`, from 1.28 to 1.08-1.12 at 0.9, and at
+  `quantile_eps` of 1 and 3 from 1.36 and 1.47 to 1.06-1.08. In a tail it has a
   mean at such a memory, since the share of targets under the prediction is
-  itself a little short: -0.15 to -0.31 at 0.9, where 7% to 9% of rows pass
-  1.96, and -0.57 to -0.67 at 0.98, with 14% to 18%. A saved state goes on
+  itself a little short: -0.19 to -0.28 at 0.9, where 7% to 9% of rows pass
+  1.96, and -0.65 to -0.71 at 0.98, with 15% to 16%. A saved state goes on
   under the new share, its sums as they were. Moves: `quantile.cusum_*`.
 
 - **`quantile` uses centered MAD residual scale, vanishing *conquer*

@@ -349,14 +349,14 @@ At the median a fit on least-squares rows, all of which are in the band, leaves 
 
 | `q`, `quantile_eps` | memory 50 | memory 200 | memory 800 |
 |---|---:|---:|---:|
-| 0.5, default | 1.01 | 1.02 to 1.03 | 1.06 to 1.08 |
+| 0.5, default | 1.01 | 1.02 to 1.03 | 1.06 to 1.07 |
 | 0.5, `1.0` | 1.01 to 1.02 | 1.02 to 1.03 | 1.06 to 1.08 |
-| 0.5, `3.0` | 1.00 to 1.01 | 1.02 to 1.03 | 1.07 to 1.08 |
+| 0.5, `3.0` | 1.01 | 1.02 to 1.03 | 1.07 |
 | 0.9, default | 1.01 | 1.02 to 1.03 | 1.08 to 1.12 |
 | 0.9, `1.0` | 1.01 to 1.02 | 1.01 to 1.03 | 1.07 to 1.11 |
 | 0.9, `3.0` | 1.01 to 1.02 | 1.02 to 1.03 | 1.08 to 1.11 |
 
-**In a tail, a long memory also sees the fit's own shortfall in coverage.** At `q = 0.9` and a half-life of 200 rows, `0.899` of targets fall at or below the prediction, and at `q = 0.98`, `0.979`. That difference is real, and a CUSUM four times as long as the fit reads it. Its mean there is `-0.19` to `-0.29` at 0.9 and `-0.66` to `-0.71` at 0.98, and `|cusum|` passes `1.96` on 7% to 9% and 15% to 16% of rows. At a memory of 200 those are 5% to 6% and 7%. In a tail keep `breaks_half_life` near the fit's own half-life.
+**In a tail, a long memory also sees the fit's own shortfall in coverage.** At `q = 0.9` and a half-life of 200 rows, `0.899` of targets fall at or below the prediction, and at `q = 0.98`, `0.979`. That difference is real, and a CUSUM four times as long as the fit reads it. Its mean there is `-0.19` to `-0.28` at 0.9 and `-0.65` to `-0.71` at 0.98, and `|cusum|` passes `1.96` on 7% to 9% and 15% to 16% of rows. At a memory of 200 those are 5% to 6% and 7%. In a tail keep `breaks_half_life` near the fit's own half-life.
 
 **Under a hard window (`window_size`), `cusum` uses the exact window-absorption formula.** A hard-window fit cancels less residual variance than an exponential fit of the same Kish size. For fit weights $g(y)$ over past lags and $\kappa = \ln 2 / h$:
 
