@@ -923,3 +923,69 @@ fn the_regimes_are_seeded_by_batch_em_from_residual_bins() {
         assert_eq!(sw.psi, sw.var, "{what}");
     }
 }
+
+/// The online recursion over held rows, at three regimes of three terms, gives
+/// the statistics a forward-backward pass gives, conditioned on the last row,
+/// a row no regime fits well among them.
+#[test]
+fn the_replay_gives_the_smoothed_statistics_at_three_regimes() {
+    let (k, m) = (3, 3);
+    let mut c = regression(k, true);
+    c.n_features = 2;
+    c.extras
+        .as_deref_mut()
+        .unwrap()
+        .switching
+        .as_deref_mut()
+        .unwrap()
+        .switching = vec![true; m];
+    let mut model = Hmm::new(c).unwrap();
+    model.a = vec![3.0, 1.0, 0.5, 0.5, 2.0, 1.0, 1.0, 0.5, 4.0];
+    let z: Vec<[f64; 3]> = (0..12)
+        .map(|i| [1.0, (i % 5) as f64 / 2.0 - 1.0, (i % 3) as f64 - 1.0])
+        .collect();
+    let y: Vec<f64> = (0..12)
+        .map(|i| if i == 7 { 45.0 } else { (i % 4) as f64 - 1.5 })
+        .collect();
+    let held: Vec<HeldRow<'_>> = z
+        .iter()
+        .zip(&y)
+        .enumerate()
+        .map(|(i, (z, y))| HeldRow {
+            z,
+            y: *y,
+            exog: None,
+            w: 1.0 + (i % 2) as f64,
+        })
+        .collect();
+    let coef = vec![-2.0, 0.5, 0.0, 0.0, -0.5, 1.0, 2.0, 1.0, -1.0];
+    let var = vec![1.0, 0.5, 2.0];
+    let dl = SwitchingCfg::stat_len(m);
+    let mut want = vec![0.0; k * dl];
+    let mut trans = vec![0.0; k * k];
+    model
+        .sw_forward_backward(&held, &coef, &var, 0.0, &mut want, &mut trans)
+        .unwrap();
+    model.sw_replay(&held, &coef, &var, 0.0);
+    let mut got = Vec::new();
+    Hmm::sw_expected(model.sw().unwrap(), &model.p, k, 1.0, &mut got);
+    let scale = want.iter().fold(0.0_f64, |s, v| s.max(v.abs()));
+    for (g, w) in got.iter().zip(&want) {
+        assert!((g - w).abs() < 1e-10 * scale, "{g} {w}");
+    }
+}
+
+/// Rows of one regressor value at weights that leave the ridge at their
+/// rounding: neither the fit of the bins nor the first M-step solves, so the
+/// seeding does not converge, and each is counted.
+#[test]
+fn a_seeding_that_cannot_solve_counts_each_failure() {
+    let mut c = regression(2, true);
+    c.warm_rows = 4;
+    let mut m = Hmm::new(c).unwrap();
+    for i in 0..4 {
+        m.step(&[3.0], &[Some((i % 2) as f64)], 1.0, 1e100);
+    }
+    assert!(m.seeded);
+    assert_eq!(m.solve_failures, 3);
+}
