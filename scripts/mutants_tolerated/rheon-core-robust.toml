@@ -84,3 +84,26 @@ at different fits. Over 6,009 short and zero-inflated streams, none of \
 146,902 passes was at it, and of the 13 whose scale had collapsed, none came \
 within a relative 0.66 of it. At it the band would freeze one pass later, at \
 a width under `1e-10` of the first pass's scale"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/robust.rs"
+function = "Robust::refit_target"
+mutation = "replace > with >="
+line_has = "s_try.is_some_and(|s| s > REFIT_ROUNDING * fitted_terms(&rows, &b, intercept));"
+kind = "tie"
+why = """whether a span refit's residual scale is above the rounding of its \
+fitted values: they part only at a scale equal to `256 eps` times the fit's \
+largest terms to the bit, which no stream reaches but by rounding; a scale of \
+0 is `None` before this comparison"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/robust.rs"
+function = "Robust::band_system_into"
+mutation = "delete !"
+line_has = "if self.ridge_relative && !self.cfg.standardize {"
+kind = "rounding"
+why = """`ridge_relative` never holds beside `standardize`, so without the `!` \
+the relative system is built by the other branch: each entry `g / (s_i s_j)` \
+for `(g (1/s_i)) (1/s_j)`: six roundings of `2^-53` between the two forms, and \
+at most 3 ulps apart over 2,000,000 random `g`, `s_i`, `s_j` (`s` from e^-20 \
+to e^20)"""
