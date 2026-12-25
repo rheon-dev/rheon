@@ -1408,3 +1408,5 @@ impl OnlineModel for Fm {
         self.cfg.n_features
     }
 }
+#[cfg(test)]
+mod ct_tests;
