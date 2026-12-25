@@ -25,7 +25,7 @@ fn model(k: usize, nc: usize, decay: Decay, cap_rows: Option<u64>) -> Multinomia
 /// apart from the batch fit's cold start by Newton's method.
 fn signal(i: usize) -> (f64, f64) {
     let x = ((i * 37) % 23) as f64 / 4.0 - 2.75;
-    let y = f64::from(u8::from(x > 0.4) ^ u8::from((i * 11) % 7 == 0));
+    let y = f64::from(u8::from(x > 0.4) ^ u8::from((i * 11).is_multiple_of(7)));
     (x, y)
 }
 
