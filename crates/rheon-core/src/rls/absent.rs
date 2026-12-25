@@ -83,9 +83,25 @@ pub(super) const FOLDS_OF_A_SUM: f64 = ROOT_EPS / f64::EPSILON;
 /// it, has left the normal doubles. Under them a product by `√λ > 1/2` rounds
 /// back to itself: the two stop decaying, and their quotient, the slope, is
 /// any number.
-#[inline]
 pub(super) fn ran_out(d: f64, mut over: impl Iterator<Item = f64>) -> bool {
     d < f64::MIN_POSITIVE || over.any(|v| v != 0.0 && v.abs() < f64::MIN_POSITIVE)
+}
+
+/// Row `i` of the factor, from its pivot, and the entries over it set to 0
+/// where a decay has taken them out of the doubles ([`ran_out`]); whether a
+/// pivot went. A call, so that the rotations keep their registers.
+#[cold]
+#[inline(never)]
+pub(super) fn clear_if_out(row: &mut [f64], u: &mut [Vec<f64>], i: usize) -> bool {
+    if !ran_out(row[0], u.iter().map(|u| u[i])) {
+        return false;
+    }
+    let had = row[0] != 0.0;
+    row.fill(0.0);
+    for u in u {
+        u[i] = 0.0;
+    }
+    had
 }
 
 /// The norm of column `j` of the packed factor above its diagonal, and

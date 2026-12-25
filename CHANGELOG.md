@@ -49,7 +49,9 @@ functions or window operators, outside the `Moves:` grammar.
     a row is rounding, and is set to 0 where it is within the rounding of the
     rows behind the fit. Rotated in, it built a pivot of up to 1,925 units in
     the last place at a half-life of 1,000 rows. The saved state holds one more
-    number, the count of rows whose rounding the sums still carry.
+    number, the rows whose rounding the sums still carry: `n W / (W + w) + 1`
+    after a row of weight `w` beside a held weight `W`. The weight itself does
+    not say, since a gap in the clock takes it and leaves the rounding.
   - A feature is read down to a spread of about 1e-12 of its level with 100
     rows held, so a trend on epoch seconds at a half-life of 10 is as good as
     on seconds from the start.
@@ -3685,7 +3687,7 @@ functions or window operators, outside the `Moves:` grammar.
 - **`rls` with a prior: 4 to 5% fewer instructions a row** (PLAN 906). Whether
   a rotation's sum of squares is a normal number is now one comparison of its
   bits, with the same answer. Counted by Callgrind on the step alone, x86-64:
-  1,262 for 1,315 at 2 features, 1,991 for 2,098 at 5 and 7,658 for 8,035 at
+  1,266 for 1,315 at 2 features, 1,995 for 2,098 at 5 and 7,662 for 8,035 at
   20.
 - **`rls` at its default costs more than it did** (PLAN 906). Without a prior
   each rotated entry is compared with its column's rounding, and one that may
@@ -3695,8 +3697,8 @@ functions or window operators, outside the `Moves:` grammar.
   | features | 2 | 5 | 20 |
   |---|---|---|---|
   | `delta=1`, 2.2.0's default | 1,315 | 2,098 | 8,035 |
-  | no prior, every feature moving | 1,371 (+4.3%) | 2,159 (+2.9%) | 8,107 (+0.9%) |
-  | no prior, one feature that never moves | 1,597 (+21%) | 2,434 (+16%) | 8,611 (+7%) |
+  | no prior, every feature moving | 1,388 (+5.6%) | 2,176 (+3.7%) | 8,124 (+1.1%) |
+  | no prior, one feature that never moves | 1,706 (+30%) | 2,543 (+21%) | 8,720 (+9%) |
 
   A default that learns nothing in small units is the worse fault.
 

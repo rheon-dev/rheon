@@ -930,11 +930,8 @@ fn fold_from<const DECAY: bool, const BARE: bool>(
                 for u in u.iter_mut() {
                     u[i] *= root;
                 }
-                if BARE && absent::ran_out(row[0], u.iter().map(|u| u[i])) {
-                    row.fill(0.0);
-                    for u in u.iter_mut() {
-                        u[i] = 0.0;
-                    }
+                if BARE {
+                    absent::clear_if_out(row, u, i);
                 }
             }
             zi = znext;
@@ -1295,13 +1292,7 @@ impl Rls {
         let mut cleared = false;
         for i in 0..k {
             let at = base(k, i);
-            if absent::ran_out(self.r[at + i], self.u.iter().map(|u| u[i])) {
-                cleared |= self.r[at + i] != 0.0;
-                self.r[at + i..at + k].fill(0.0);
-                for u in &mut self.u {
-                    u[i] = 0.0;
-                }
-            }
+            cleared |= absent::clear_if_out(&mut self.r[at + i..at + k], &mut self.u, i);
         }
         if cleared {
             self.solve();

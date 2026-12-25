@@ -2517,8 +2517,11 @@ def rls(
     it are taken out, counts as rounding where it is within the rounding of
     the rows behind the fit. That is about ``8 * j * n`` units in the last
     place of the most such a row could hold, for the ``j``-th coefficient and
-    ``n`` rows held. With 100 rows held a feature is read down to a spread of
-    about ``1e-12`` of its level. On the first row that moves such a feature,
+    ``n`` rows held. The model keeps ``n`` in its state as the rows whose
+    rounding its sums still carry, ``n W / (W + w) + 1`` after a row of weight
+    ``w`` beside a held weight ``W``: a gap in the clock takes the weight and
+    leaves the rounding. With 100 rows held a feature is read down to a spread
+    of about ``1e-12`` of its level. On the first row that moves such a feature,
     that row alone sets its slope. A feature held at one value for some 2,100
     half-lives has no digit of its slope left, and is then such a feature too.
 

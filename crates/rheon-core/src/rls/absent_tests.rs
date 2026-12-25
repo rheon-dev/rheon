@@ -663,6 +663,40 @@ fn a_saved_fit_goes_on() {
     }
 }
 
+/// A fit saved just after a long gap decides as the one that was not: the
+/// weight held is then a row's, and the folds whose rounding the factor
+/// carries are in the state. Without them the next rows' rounding is a pivot.
+#[test]
+fn a_fit_saved_after_a_long_gap_reads_rounding_as_the_one_that_was_not() {
+    let shape = |x: &[f64]| vec![x[0], x[1] + 3.0, 1000.3 * x[0] + x[1]];
+    let mut lost = 0;
+    for seed in [3, 5, 7, 11] {
+        let mut m = model(3, 5000.0);
+        for (i, (x, y, _, _)) in rows(2, 15_000, seed).iter().enumerate() {
+            let w = if (i / 5000) % 2 == 0 { 1e4 } else { 1.0 };
+            m.step(&shape(x), &[Some(*y)], 1.0, w);
+        }
+        // Thirty half-lives with no target, the gap taken a row at a time.
+        for (x, _, _, _) in rows(2, 300, seed + 1) {
+            m.step(&shape(&x), &[None], 500.0, 1.0);
+        }
+        assert!(m.w_target[0] / m.prior_unit().0 < 2.0 && m.folds > 1000.0);
+        let mut back = Rls::restore(&m.state()).unwrap();
+        assert_eq!(back, m);
+        let mut forgot = m.clone();
+        forgot.folds = 0.0;
+        for (x, y, _, _) in rows(2, 500, seed + 2) {
+            for m in [&mut m, &mut back, &mut forgot] {
+                m.step(&shape(&x), &[Some(y)], 1.0, 1.0);
+            }
+            assert_eq!(back, m);
+            assert_eq!(pivots(&m)[3], 0.0);
+            lost += usize::from(pivots(&forgot)[3] > 0.0);
+        }
+    }
+    assert!(lost > 0, "the count is what keeps the rounding out");
+}
+
 /// Without a prior nothing is sized: the mean weight is kept, both numbers
 /// of it the same, and at weights of 1 none is.
 #[test]
