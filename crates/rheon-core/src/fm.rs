@@ -1120,7 +1120,7 @@ impl Fm {
                     s: &pairs.s,
                     out: partners,
                 });
-                q = whole(steep(false, partners), penalty);
+                q = whole(steep(exact(false), partners), penalty);
             }
         }
         let cap = if q > 1.0 { 1.0 / q } else { 1.0 };
@@ -1429,6 +1429,24 @@ fn by_one(rate: f64) -> f64 {
 #[cfg(test)]
 thread_local! {
     static BY_ONE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The `bound` of the second `Steep` pass, which reads each `|C|²` itself,
+/// counted under test: where the first pass's bound shows the cap is 1 the
+/// second gives the same step, so only the count tells whether it ran.
+#[inline(always)]
+fn exact(bound: bool) -> bool {
+    #[cfg(test)]
+    {
+        EXACT.with(|c| c.set(c.get() + 1));
+    }
+    bound
+}
+
+// How many times this thread has run the pass that reads each `|C|²`.
+#[cfg(test)]
+thread_local! {
+    static EXACT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]

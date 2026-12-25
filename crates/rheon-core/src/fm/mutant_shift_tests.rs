@@ -148,3 +148,34 @@ fn a_row_at_the_targets_bound_or_the_runs_is_learned_as_it_is() {
 fn a_target_without_a_spread_holds_back_no_row() {
     assert_eq!(after_two_out(bound_at_one(0.0, 0.5)), (0.5, 0.0, false));
 }
+
+/// The cap's bound spares the exact sums of the partners on a row it shows to
+/// be ordinary: they are read only where the bound says the step may
+/// overshoot.
+#[test]
+fn the_partners_are_read_only_where_the_bound_says_the_step_may_overshoot() {
+    let mut m = Fm::new(FmCfg {
+        n_features: 3,
+        n_factors: 2,
+        learning_rate: 0.1,
+        ..FmCfg::default()
+    })
+    .unwrap();
+    let mut exact_rows = 0;
+    let mut rows = 0;
+    for i in 0..600 {
+        let t = f64::from(i);
+        let x = [t.sin(), (0.7 * t).cos(), (1.9 * t).sin()];
+        let y = x[0] + 0.5 * x[1] * x[2];
+        let before = EXACT.with(std::cell::Cell::get);
+        m.step(&x, &[Some(y)], 1.0, 1.0);
+        if i >= 200 {
+            rows += 1;
+            exact_rows += EXACT.with(std::cell::Cell::get) - before;
+        }
+    }
+    assert!(
+        exact_rows * 4 < rows,
+        "{exact_rows} exact passes over {rows} rows"
+    );
+}
