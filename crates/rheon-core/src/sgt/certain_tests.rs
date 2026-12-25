@@ -121,10 +121,11 @@ fn a_leafs_step_never_raises_its_rows_loss() {
     assert!(worse_alone > 10, "{worse_alone}");
 }
 
-/// All of a softmax row's trees stepping at once do not raise its log-loss
-/// either, over scores up to hundreds apart and any mix of labels.
+/// A softmax row's log-loss, over scores up to hundreds apart and any mix of
+/// labels: no tree's step raises it alone, and by twice the bound all the
+/// trees' steps together do not either.
 #[test]
-fn a_softmax_rows_steps_together_never_raise_its_loss() {
+fn a_softmax_rows_steps_never_raise_its_loss() {
     let mut s = 11u64;
     let mut u = || {
         s = s
@@ -144,18 +145,18 @@ fn a_softmax_rows_steps_together_never_raise_its_loss() {
                     let sum: f64 = z.iter().map(|v| (v - top).exp()).sum();
                     top + sum.ln() - z.iter().zip(&y).map(|(a, b)| a * b).sum::<f64>()
                 };
-                let at = margins(&z);
-                let moved: Vec<f64> = (0..classes)
-                    .map(|c| {
-                        let p = sigmoid(at[c]);
-                        z[c] - (p - y[c]) / step_hessian(p * (1.0 - p), || at[c], 0.0, 2.0)
-                    })
-                    .collect();
-                let (before, after) = (loss(&z), loss(&moved));
-                assert!(
-                    after <= before + 1e-12 * (1.0 + before),
-                    "{z:?} {y:?} {moved:?}"
-                );
+                let (at, before) = (margins(&z), loss(&z));
+                let most = before + 1e-12 * (1.0 + before);
+                let mut together = z.clone();
+                for c in 0..classes {
+                    let p = sigmoid(at[c]);
+                    let g = p - y[c];
+                    let mut alone = z.clone();
+                    alone[c] -= g / step_hessian(p * (1.0 - p), || at[c], 0.0, 2.0);
+                    assert!(loss(&alone) <= most, "{z:?} {y:?} {alone:?}");
+                    together[c] -= g / (2.0 * bound(at[c]));
+                }
+                assert!(loss(&together) <= most, "{z:?} {y:?} {together:?}");
             }
         }
     }

@@ -108,8 +108,8 @@
 //! a `lambda_value` to hold it, the Newton step of the rows the leaf is wrong on
 //! is past any score the loss has a shape at. Where `h + lambda_value` is under
 //! half the least curvature `c` that bounds the loss from a row's margin, the
-//! row brings `c` instead ([`step_hessian`]). A step then never raises the
-//! loss. At a `lambda_value` of 0.05 or more no row does.
+//! row brings `c` instead ([`step_hessian`]). No tree's step then
+//! raises the loss by itself. At a `lambda_value` of 0.05 or more no row does.
 //!
 //! **Where this leaves the paper.** Gouk et al. and their code compare a
 //! split's `dL(v_j, 0)` with the leaf's `dL(v0, 0)` and then test the lower of

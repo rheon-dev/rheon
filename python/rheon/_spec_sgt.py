@@ -121,7 +121,7 @@ def sgt_classifier(
     ``lambda_value``
         The Newton step's L2 penalty, at least ``0``, against the mean
         Hessian. Under ``0.05`` a row its leaf is all but certain of brings a
-        larger Hessian than its own, so that no step raises the log-loss.
+        larger Hessian than its own, so that no tree's step raises the log-loss.
         Default ``0.1``.
     ``gamma``
         The penalty a split pays, at least ``0``: it must lower a row's
