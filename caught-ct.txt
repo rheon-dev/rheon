@@ -214,3 +214,53 @@ crates/rheon-core/src/fm.rs:658:5: replace sigmoid -> f64 with 0.0
 crates/rheon-core/src/fm.rs:658:5: replace sigmoid -> f64 with 1.0
 crates/rheon-core/src/fm.rs:658:5: replace sigmoid -> f64 with -1.0
 crates/rheon-core/src/fm.rs:658:10: replace >= with < in sigmoid
+crates/rheon-core/src/fm.rs:659:13: replace / with % in sigmoid
+crates/rheon-core/src/fm.rs:662:11: replace / with % in sigmoid
+crates/rheon-core/src/fm.rs:659:13: replace / with * in sigmoid
+crates/rheon-core/src/fm.rs:662:11: replace / with * in sigmoid
+crates/rheon-core/src/fm.rs:659:20: replace + with - in sigmoid
+crates/rheon-core/src/fm.rs:662:18: replace + with - in sigmoid
+crates/rheon-core/src/fm.rs:659:20: replace + with * in sigmoid
+crates/rheon-core/src/fm.rs:662:18: replace + with * in sigmoid
+crates/rheon-core/src/fm.rs:659:23: delete - in sigmoid
+crates/rheon-core/src/fm.rs:840:9: replace Fm::n_eff -> f64 with 0.0
+crates/rheon-core/src/fm.rs:840:9: replace Fm::n_eff -> f64 with 1.0
+crates/rheon-core/src/fm.rs:840:9: replace Fm::n_eff -> f64 with -1.0
+crates/rheon-core/src/fm.rs:845:9: replace Fm::target_weights -> &[f64] with Vec::leak(Vec::new())
+crates/rheon-core/src/fm.rs:845:9: replace Fm::target_weights -> &[f64] with Vec::leak(vec![0.0])
+crates/rheon-core/src/fm.rs:845:9: replace Fm::target_weights -> &[f64] with Vec::leak(vec![1.0])
+crates/rheon-core/src/fm.rs:845:9: replace Fm::target_weights -> &[f64] with Vec::leak(vec![-1.0])
+crates/rheon-core/src/fm.rs:850:9: replace Fm::own_size -> f64 with 0.0
+crates/rheon-core/src/fm.rs:850:9: replace Fm::own_size -> f64 with 1.0
+crates/rheon-core/src/fm.rs:850:9: replace Fm::own_size -> f64 with -1.0
+crates/rheon-core/src/fm.rs:861:9: replace Fm::link -> f64 with 0.0
+crates/rheon-core/src/fm.rs:861:9: replace Fm::link -> f64 with 1.0
+crates/rheon-core/src/fm.rs:861:9: replace Fm::link -> f64 with -1.0
+crates/rheon-core/src/fm.rs:1211:13: replace || with && in Fm::check_restored
+crates/rheon-core/src/fm.rs:1236:13: replace || with && in Fm::check_restored
+crates/rheon-core/src/fm.rs:1235:13: replace || with && in Fm::check_restored
+crates/rheon-core/src/fm.rs:1229:13: replace || with && in Fm::check_restored
+crates/rheon-core/src/fm.rs:1228:13: replace || with && in Fm::check_restored
+crates/rheon-core/src/fm.rs:1227:13: replace || with && in Fm::check_restored
+crates/rheon-core/src/fm.rs:1212:34: replace != with == in Fm::check_restored
+crates/rheon-core/src/fm.rs:1213:51: replace != with == in Fm::check_restored
+crates/rheon-core/src/fm.rs:1215:34: replace != with == in Fm::check_restored
+crates/rheon-core/src/fm.rs:1216:36: replace != with == in Fm::check_restored
+crates/rheon-core/src/fm.rs:1229:16: delete ! in Fm::check_restored
+crates/rheon-core/src/fm.rs:1235:16: delete ! in Fm::check_restored
+crates/rheon-core/src/fm.rs:1236:16: delete ! in Fm::check_restored
+crates/rheon-core/src/fm.rs:1225:58: replace >= with < in Fm::check_restored
+crates/rheon-core/src/fm.rs:1249:9: replace <impl OnlineModel for Fm>::target_n_eff_into -> bool with true
+crates/rheon-core/src/fm.rs:1249:9: replace <impl OnlineModel for Fm>::target_n_eff_into -> bool with false
+crates/rheon-core/src/fm.rs:1255:9: replace <impl OnlineModel for Fm>::min_weight_kish -> bool with true
+crates/rheon-core/src/fm.rs:1255:9: replace <impl OnlineModel for Fm>::min_weight_kish -> bool with false
+crates/rheon-core/src/fm.rs:1259:9: replace <impl OnlineModel for Fm>::set_min_weight_kish with ()
+crates/rheon-core/src/fm.rs:1263:9: replace <impl OnlineModel for Fm>::target_kish_into -> bool with true
+crates/rheon-core/src/fm.rs:1263:9: replace <impl OnlineModel for Fm>::target_kish_into -> bool with false
+crates/rheon-core/src/fm.rs:1332:39: replace + with - in <impl OnlineModel for Fm>::step_row_into
+crates/rheon-core/src/fm.rs:1332:39: replace + with * in <impl OnlineModel for Fm>::step_row_into
+crates/rheon-core/src/fm.rs:1332:26: replace * with + in <impl OnlineModel for Fm>::step_row_into
+crates/rheon-core/src/fm.rs:1332:26: replace * with / in <impl OnlineModel for Fm>::step_row_into
+crates/rheon-core/src/fm.rs:1349:9: replace <impl OnlineModel for Fm>::predict_with_floor -> Step with Default::default()
+crates/rheon-core/src/fm.rs:1404:9: replace <impl OnlineModel for Fm>::n_targets -> usize with 0
+crates/rheon-core/src/fm.rs:1404:9: replace <impl OnlineModel for Fm>::n_targets -> usize with 1
