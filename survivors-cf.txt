@@ -1,5 +1,3 @@
-crates/rheon-polars/src/stream/instance.rs:175:9: replace Instance<'_>::swap_fresh -> KeptFresh with Default::default()
-crates/rheon-polars/src/stream/instance.rs:288:9: replace Instance<'_>::restore_fresh with ()
 crates/rheon-polars/src/stream/label_delay.rs:1060:9: replace Stream::held_clock -> f64 with -1.0
 crates/rheon-polars/src/stream/label_delay.rs:1060:9: replace Stream::held_clock -> f64 with 0.0
 crates/rheon-polars/src/stream/label_delay.rs:1060:9: replace Stream::held_clock -> f64 with 1.0
