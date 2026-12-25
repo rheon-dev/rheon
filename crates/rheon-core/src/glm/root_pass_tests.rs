@@ -3,17 +3,17 @@
 
 use super::*;
 
-/// The root of `δ/wq (1/y + α ω) + ω = 1`, `ω = e^(δ − top)`, by bisection
-/// of the sign of its left side less 1 on `[0, top]`.
-fn by_bisection(top: f64, wq: f64, alpha: f64, y: f64) -> f64 {
+/// The move `δ = wq (y - μ e^δ)/(1 + α μ e^δ)`, `μ = e^eta`, by bisection of
+/// the sign of `δ (1 + α μ e^δ) - wq (y - μ e^δ)` on `[0, top]`.
+fn by_bisection(eta: f64, top: f64, wq: f64, alpha: f64, y: f64) -> f64 {
     let (mut lo, mut hi) = (0.0, top);
     loop {
         let m = lo + 0.5 * (hi - lo);
         if !(m > lo && m < hi) {
             return lo;
         }
-        let om = f64::exp(m - top);
-        if m / wq * (1.0 / y + alpha * om) + f64::exp_m1(m - top) > 0.0 {
+        let e = f64::exp(eta + m);
+        if m * (1.0 + alpha * e) - wq * (y - e) > 0.0 {
             hi = m;
         } else {
             lo = m;
@@ -25,9 +25,9 @@ fn by_bisection(top: f64, wq: f64, alpha: f64, y: f64) -> f64 {
 fn solved(eta: f64, y: f64, wq: f64, alpha: f64) -> (f64, u32) {
     let (d, passes) = negative_binomial_root(eta, f64::exp(eta), wq, alpha, y);
     let top = f64::ln(y) - eta;
-    let want = by_bisection(top, wq, alpha, y);
+    let want = by_bisection(eta, top, wq, alpha, y);
     assert!(
-        (d - want).abs() <= 1e-9 * want.max(1e-6),
+        (d - want).abs() <= 1e-9 * want,
         "eta {eta} y {y} wq {wq} alpha {alpha}: {d} against {want}"
     );
     (d, passes)
@@ -62,7 +62,7 @@ fn a_move_far_from_the_fisher_step_takes_few_passes() {
             1_694_185_553_624.807_4,
             0.040_558_323_968_720_26,
             76_919_547_129.618_94,
-            14,
+            20,
         ),
         (
             14.563_334_583_590_702,

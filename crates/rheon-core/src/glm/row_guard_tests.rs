@@ -65,7 +65,28 @@ fn the_negative_binomial_guard_replaces_only_an_upward_step() {
         alpha: 0.5,
     };
     let (qp, c) = (0.2, 0.3);
-    assert!(row(50.0).scale(1.0, false, 1.0, qp, c).is_some());
+    // The multiplier is the row's move over the step's: `δ = wq (y - μ e^δ)/(1
+    // + α μ e^δ)` at the `q` before the row, `qp/(1 - c qp)`.
+    let (y, wq) = (50.0, qp / (1.0 - c * qp));
+    let (mut lo, mut hi) = (0.0, f64::ln(y / mu));
+    loop {
+        let m = lo + 0.5 * (hi - lo);
+        if !(m > lo && m < hi) {
+            break;
+        }
+        let e = mu * f64::exp(m);
+        if m * (1.0 + 0.5 * e) - wq * (y - e) > 0.0 {
+            hi = m;
+        } else {
+            lo = m;
+        }
+    }
+    let moved = 2.0;
+    let want = lo / moved;
+    let got = row(y).scale(moved, false, 1.0, qp, c).unwrap();
+    assert!((got - want).abs() <= 1e-9 * want, "{got} {want}");
+    let cap = 0.5 * want;
+    assert_eq!(row(y).scale(moved, true, cap, qp, c), Some(cap));
     for (y, moved) in [(50.0, 0.0), (50.0, -1.0), (mu, 1.0), (1.0, 1.0)] {
         assert!(
             row(y).scale(moved, false, 1.0, qp, c).is_none(),

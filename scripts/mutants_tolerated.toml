@@ -5007,7 +5007,7 @@ function = "negative_binomial_root"
 mutation = "replace < with <="
 line_has = "let mut passes = 0;\n    while passes < PROX_PASSES {"
 kind = "below-error"
-why = """one more pass is allowed only at the cap of 64, which no input found reaches: at most 13 passes over 400,000 draws"""
+why = """one more pass is taken only at the cap of 64, met only at `alpha` near the largest double (from about 1e290), where `d / wq` is subnormal; there the two roots part by 2e-9 of a move of 6e-212, far below the rounding of `eta`"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/glm.rs"
@@ -5048,7 +5048,7 @@ mutation = "replace + with -"
 line_has = "next = lo + 0.5 * (hi - lo);"
 columns = [23]
 kind = "below-error"
-why = """the midpoint is reached only where both passes leave the bracket, and the mutant's point is then outside and breaks: over 400,000 draws 93 roots differed, by at most 5.4e-15 of the root"""
+why = """the midpoint is reached only where both passes leave the bracket, and the mutant's point is then outside and breaks: over 400,000 draws 93 roots differed, by at most 5.4e-15 of the root; at `alpha` from about 1e290, where `d / wq` is subnormal, by up to 15% of the root in 200,000 draws, a move of 3e-142, far below the rounding of `eta`"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/glm.rs"
@@ -5057,7 +5057,7 @@ mutation = "replace + with *"
 line_has = "next = lo + 0.5 * (hi - lo);"
 columns = [23]
 kind = "below-error"
-why = """the midpoint is reached only where both passes leave the bracket, and the mutant's point is then outside and breaks: over 400,000 draws 93 roots differed, by at most 5.4e-15 of the root"""
+why = """the midpoint is reached only where both passes leave the bracket, and the mutant's point is then outside and breaks: over 400,000 draws 93 roots differed, by at most 5.4e-15 of the root; at `alpha` from about 1e290, where `d / wq` is subnormal, by up to 15% of the root in 200,000 draws, a move of 3e-142, far below the rounding of `eta`"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/glm.rs"
@@ -5066,7 +5066,7 @@ mutation = "replace * with +"
 line_has = "next = lo + 0.5 * (hi - lo);"
 columns = [29]
 kind = "below-error"
-why = """the midpoint is reached only where both passes leave the bracket, and the mutant's point is then outside and breaks: over 400,000 draws 93 roots differed, by at most 5.4e-15 of the root"""
+why = """the midpoint is reached only where both passes leave the bracket, and the mutant's point is then outside and breaks: over 400,000 draws 93 roots differed, by at most 5.4e-15 of the root; at `alpha` from about 1e290, where `d / wq` is subnormal, by up to 15% of the root in 200,000 draws, a move of 3e-142, far below the rounding of `eta`"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/glm.rs"
@@ -5075,7 +5075,7 @@ mutation = "replace * with /"
 line_has = "next = lo + 0.5 * (hi - lo);"
 columns = [29]
 kind = "below-error"
-why = """the midpoint is reached only where both passes leave the bracket, and the mutant's point is then outside and breaks: over 400,000 draws 93 roots differed, by at most 5.4e-15 of the root"""
+why = """the midpoint is reached only where both passes leave the bracket, and the mutant's point is then outside and breaks: over 400,000 draws 93 roots differed, by at most 5.4e-15 of the root; at `alpha` from about 1e290, where `d / wq` is subnormal, by up to 15% of the root in 200,000 draws, a move of 3e-142, far below the rounding of `eta`"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/glm.rs"
@@ -5084,7 +5084,7 @@ mutation = "replace - with +"
 line_has = "next = lo + 0.5 * (hi - lo);"
 columns = [35]
 kind = "below-error"
-why = """the midpoint is reached only where both passes leave the bracket, and the mutant's point is then outside and breaks: over 400,000 draws 93 roots differed, by at most 5.4e-15 of the root"""
+why = """the midpoint is reached only where both passes leave the bracket, and the mutant's point is then outside and breaks: over 400,000 draws 93 roots differed, by at most 5.4e-15 of the root; at `alpha` from about 1e290, where `d / wq` is subnormal, by up to 15% of the root in 200,000 draws, a move of 3e-142, far below the rounding of `eta`"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/glm.rs"
@@ -5093,4 +5093,4 @@ mutation = "replace - with /"
 line_has = "next = lo + 0.5 * (hi - lo);"
 columns = [35]
 kind = "below-error"
-why = """the midpoint is reached only where both passes leave the bracket, and the mutant's point is then outside and breaks: over 400,000 draws 93 roots differed, by at most 5.4e-15 of the root"""
+why = """the midpoint is reached only where both passes leave the bracket, and the mutant's point is then outside and breaks: over 400,000 draws 93 roots differed, by at most 5.4e-15 of the root; at `alpha` from about 1e290, where `d / wq` is subnormal, by up to 15% of the root in 200,000 draws, a move of 3e-142, far below the rounding of `eta`"""

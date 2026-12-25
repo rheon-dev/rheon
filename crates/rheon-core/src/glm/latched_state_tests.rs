@@ -96,6 +96,8 @@ fn a_target_started_again_is_as_new_and_the_others_are_left() {
     m.obs_events = vec![1.0; 3];
     let before = m.clone();
     let fresh = poisson(GlmLink::Log, true, 3);
+    // Target 1 has a history to lose.
+    assert!(before.w_target[1] > 0.0 && before.beta[1] != fresh.beta[1]);
     m.start_again(1);
     let nf = 2;
     for j in 0..3 {
@@ -127,11 +129,14 @@ fn a_target_started_again_is_as_new_and_the_others_are_left() {
         assert_eq!(got, &want);
     }
     assert!(m.refit[1].done && m.refit[1].over_budget);
+    assert_eq!(m.refit[0], before.refit[0]);
+    assert_eq!(m.refit[2], before.refit[2]);
     assert!(m.level[1].is_some());
 }
 
 /// The cadence's state is sound where it holds a block a target, each of the
-/// model's size and finite, with a finite weight of at least 0.
+/// model's size with a finite factor, penalty and score and an `info` of at
+/// least 0 (infinite allowed), with a finite weight of at least 0.
 #[test]
 fn a_cadence_state_of_the_wrong_shape_or_numbers_is_unsound() {
     let k = 3;
@@ -151,7 +156,7 @@ fn a_cadence_state_of_the_wrong_shape_or_numbers_is_unsound() {
     let mut inf_info = good();
     inf_info.held[0].as_mut().unwrap().info = f64::INFINITY;
     assert!(inf_info.sound(2, k));
-    let damaged: [fn(&mut Schedule); 9] = [
+    let damaged: [fn(&mut Schedule); 11] = [
         |s| s.weight = f64::INFINITY,
         |s| s.weight = -1.0,
         |s| s.held[0].as_mut().unwrap().factor.pop().map_or((), |_| ()),
@@ -161,6 +166,8 @@ fn a_cadence_state_of_the_wrong_shape_or_numbers_is_unsound() {
         |s| s.held[0].as_mut().unwrap().factor[0] = f64::NAN,
         |s| s.held[0].as_mut().unwrap().score[0] = f64::INFINITY,
         |s| s.held[0].as_mut().unwrap().info = -1.0,
+        |s| s.held[0].as_mut().unwrap().pen[0] = f64::INFINITY,
+        |s| s.held[0].as_mut().unwrap().info = f64::NAN,
     ];
     for (i, damage) in damaged.into_iter().enumerate() {
         let mut s = good();
