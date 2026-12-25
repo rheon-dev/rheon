@@ -4820,9 +4820,8 @@ file = "crates/rheon-core/src/sgd.rs"
 function = "Sgd::refit_target"
 mutation = "replace > with >="
 line_has = ".map(|r| if *r > 0.0 { *r } else { 1.0 })"
-why = """every ridge is above 0 -- `refit_ridge` gives `REFIT_RIDGE` where a \
-column has no spread, and a legacy state's is `REFIT_RIDGE` times a scale's \
-square, the scale 1 where unusable -- so `r > 0` and `r >= 0` agree"""
+why = """`pen` is read only where the try's rows do not factor without it, and then \
+a half's do not either, so the try fails whatever `pen` is"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/sgd.rs"
@@ -4845,20 +4844,16 @@ file = "crates/rheon-core/src/sgd.rs"
 function = "Sgd::refit_target"
 mutation = "replace > with =="
 line_has = ".map(|r| if *r > 0.0 { *r } else { 1.0 })"
-why = """every ridge is above 0, so this hands the try a `pen` of 1. The try \
-reads `pen` for a slope no row moves, whose leverage is 0 under any penalty, \
-and where the rows do not factor (collinear features): the halves' normal \
-matrix then does not factor either, so the try fails whatever the leverage"""
+why = """`pen` is read only where the try's rows do not factor without it, and then \
+a half's do not either, so the try fails whatever `pen` is"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/sgd.rs"
 function = "Sgd::refit_target"
 mutation = "replace > with <"
 line_has = ".map(|r| if *r > 0.0 { *r } else { 1.0 })"
-why = """every ridge is above 0, so this hands the try a `pen` of 1. The try \
-reads `pen` for a slope no row moves, whose leverage is 0 under any penalty, \
-and where the rows do not factor (collinear features): the halves' normal \
-matrix then does not factor either, so the try fails whatever the leverage"""
+why = """`pen` is read only where the try's rows do not factor without it, and then \
+a half's do not either, so the try fails whatever `pen` is"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/sgd.rs"
@@ -4905,16 +4900,6 @@ function = "standardize_z_learning"
 mutation = "replace + with -"
 line_has = "c[0] = a * c[0] + a * b * r * r;"
 columns = [25]
-why = """the intercept's slot is 1 on every row, so after its first row the mean is \
-exactly 1, its variance 0 and `r` 0, and the first row is never learned here \
-(`a` is 0): every form of the line leaves 0"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/sgd.rs"
-function = "standardize_z_learning"
-mutation = "replace * with /"
-line_has = "c[0] = a * c[0] + a * b * r * r;"
-columns = [29]
 why = """the intercept's slot is 1 on every row, so after its first row the mean is \
 exactly 1, its variance 0 and `r` 0, and the first row is never learned here \
 (`a` is 0): every form of the line leaves 0"""
@@ -5037,7 +5022,7 @@ function = "<impl pulp::WithSimd for StandardizeZLanes<'_>>::with_simd"
 mutation = "replace > with >="
 line_has = "let small = a < crate::ewdiag::SMALL_SHARE && a > 0.0;"
 columns = [57]
-why = """at `a == 0` the history is empty and `a * cv + ab * r * r` is 0, so no variance is usable and the deviation is not read (through the origin it never is)"""
+why = """the lanes run only where the caller has found `a >= comp::FORGOTTEN`, above 0"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/sgd.rs"

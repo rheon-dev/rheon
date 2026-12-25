@@ -37,6 +37,9 @@ fn close(a: f64, b: f64) -> bool {
     (a - b).abs() <= 1e-9 * a.abs().max(b.abs())
 }
 
+// The weights' unit `u` is their running mean, `Σw / rows`, over rows that all
+// carry the target; `w / u` is what a step reads.
+
 /// While the level's running mean still takes the intercept, the slopes'
 /// rate is capped at what the level's gain `g = w/W` leaves of 1:
 /// `min(lr, (1 - g) / (w|x|²/u + l2))`, and each slope moves by `-rate ·
@@ -70,7 +73,7 @@ fn beside_the_level_the_rate_is_capped_by_what_the_level_leaves() {
             continue;
         }
         let p = before[0] + before[1] * x[0] + before[2] * x[1];
-        let (d, step_w) = (p - y, w / m.own_size(0));
+        let (d, step_w) = (p - y, w * (i + 1) as f64 / total);
         let along = step_w * (x[0] * x[0] + x[1] * x[1]) + l2;
         let gain = w / total;
         let rate = lr.min((1.0 - gain) / along);
@@ -96,18 +99,20 @@ fn adagrads_direct_step_sums_the_gradient_it_takes() {
             ..base()
         })
         .unwrap();
+        let mut total = 0.0;
         for i in 0..30u32 {
             let t = f64::from(i);
             let x = [(t * 0.7).sin() * 2.0 + 0.3, (t * 1.3).cos() - 0.2];
             let y = 1.0 + x[0] - x[1] + (t * 2.9).sin();
             let w = [1.0, 3.0, 0.5][i as usize % 3];
+            total += w;
             let (before, sums) = (m.beta[0].clone(), m.g2[0].clone());
             m.step(&x, &[Some(y)], 1.0, w);
             if i < 2 {
                 continue;
             }
             let p = before[0] + before[1] * x[0] + before[2] * x[1];
-            let (d, step_w) = (p - y, w / m.own_size(0));
+            let (d, step_w) = (p - y, w * f64::from(i + 1) / total);
             for j in 0..2 {
                 let g = d * x[j] * step_w + l2 * before[1 + j];
                 let gained = m.g2[0][1 + j] - sums[1 + j];
@@ -175,4 +180,20 @@ fn kishs_count_reads_only_the_rows_that_teach() {
     let mut out = Vec::new();
     assert!(m.target_kish_into(&mut out));
     assert!((out[0] - w * w / q).abs() < 1e-12, "{out:?}");
+}
+
+/// A rate is kept where its gain only meets the budget, at nothing to move
+/// too: a weight that gives the level's mean the whole step leaves the slopes
+/// a budget of 0, and features of 0 a gain of 0.
+#[test]
+fn a_rate_with_no_budget_and_no_gain_is_kept() {
+    let mut m = Sgd::new(SgdCfg {
+        target_spread: true,
+        ..base()
+    })
+    .unwrap();
+    m.step(&[0.0, 0.0], &[Some(1.0)], 1.0, 1.0);
+    // `w / W = 1e17 / (1e17 + 1)` is 1 in doubles, so the level leaves 0.
+    m.step(&[0.0, 0.0], &[Some(2.0)], 1.0, 1e17);
+    assert_eq!(m.beta[0], [2.0, 0.0, 0.0]);
 }

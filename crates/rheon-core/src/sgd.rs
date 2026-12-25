@@ -4997,7 +4997,9 @@ mod legacy_gate_tests;
 #[inline(always)]
 fn taken<S>(simd: S) -> S {
     #[cfg(test)]
-    LANES_TAKEN.with(|t| t.set(t.get() + 1));
+    {
+        LANES_TAKEN.with(|t| t.set(t.get() + 1));
+    }
     simd
 }
 

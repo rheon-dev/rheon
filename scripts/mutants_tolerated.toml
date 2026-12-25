@@ -1225,35 +1225,6 @@ why = """the mutant gives a row beside which the history is lost (`held + weight
 
 [[tolerated]]
 file = "crates/rheon-core/src/sgd.rs"
-function = "Sgd::refit_target"
-mutation = "replace > with >="
-line_has = "sc > huber_refit::REFIT_ROUNDING * huber_refit::fitted_terms(&rows, &fit, intercept)"
-kind = "tie"
-why = """`sc` is a scale above 0 (`scale_of` gives none at 0), so the two part only \
-where it equals 256 eps times the fitted values' largest terms, to the bit: \
-two continuous statistics of the buffered rows"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/sgd.rs"
-function = "Sgd::refit_target"
-mutation = "replace < with <="
-line_has = "(ri.clamp(-cut, cut), f64::from(u8::from(ri.abs() < cut)))"
-kind = "tie"
-why = """`psi'` at a residual exactly at the cut, `delta` times the try's scale: \
-the fit and the scale are solved from the rows, so no input puts a residual \
-there to the bit; 60 streams' tries hand over on the same rows either way"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/sgd.rs"
-function = "step_cap"
-mutation = "replace > with >="
-line_has = "if lr * along > budget {"
-kind = "rounding"
-why = """at `lr · along == budget` the capped rate `budget / along` is `lr` to \
-within a unit in the last place, what the product's rounding left out"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/sgd.rs"
 function = "Sgd::legacy_gain"
 mutation = "replace > with >="
 line_has = "let along = if c > 0.0 {"
@@ -1261,13 +1232,3 @@ kind = "input-bound"
 why = """at a curvature of 0 the product `weight · 0 · (1 + |z|²)` is 0, as the \
 other branch gives, unless `|z|²` overflows, which needs a standardized value \
 past 1e154; only a state saved before the step's cap keeps this gate"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/sgd.rs"
-function = "<impl OnlineModel for Sgd>::step_row_into"
-mutation = "replace > with >="
-line_has = "lv.count() <= 22.0 || (identity && lr_row.is_some_and(|lr| weight / lv.w > lr))"
-kind = "rounding"
-why = """at `w / W == lr` the mean's step `-(w / W) d` and the rate's `-lr w d` \
-are the same number to rounding, so a level warm on the tie steps as one that \
-is not; only a state saved before the step's cap reads this rule"""

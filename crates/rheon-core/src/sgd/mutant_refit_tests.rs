@@ -1,7 +1,8 @@
 //! When `sgd`'s Huber refit hands its fit over (mutation testing of
 //! `Sgd::refit_target`). `huber` ([`crate::Robust`]) refits the same rows
-//! under the same cut, scale and tries with code of its own, so the learned
-//! rows at which the two hand over are each other's check.
+//! under the same cut, scale and tries, so the learned rows at which the two
+//! hand over are each other's check. The two share `irls` and `try_settled`:
+//! what is held here is `sgd`'s own wiring of them, not the shared rule.
 
 use super::*;
 use crate::{HuberScale, Robust, RobustCfg, RobustLoss};
@@ -151,14 +152,34 @@ fn a_span_refit_waits_while_its_residual_scale_is_only_rounding() {
     let zeros = vec![([0.0], 0.0); 200];
     let (level, level_odd) = (flat(&xs, 1000.0), flat(&xs, 1000.1));
     let noisy = stream(200, 1, 0.0, 0.0, 0);
-    for (what, data, waits) in [
-        ("zeros", &zeros, true),
-        ("a level", &level, true),
-        ("an inexact level", &level_odd, true),
-        ("noise", &noisy, false),
+    // A target of 1 ± 2^-44 by turns on a feature of 0: over an even count of
+    // rows the fit is 1 and the Rms scale 2^-44, which is 256 eps times the
+    // fitted values' terms to the bit: rounding, not yet past it.
+    let at_bound: Vec<([f64; 1], f64)> = (0..200)
+        .map(|i| {
+            (
+                [0.0],
+                1.0 + if i % 2 == 0 { 1.0 } else { -1.0 } * 2f64.powi(-44),
+            )
+        })
+        .collect();
+    let both = [HuberScale::Mad, HuberScale::Rms];
+    for (what, data, waits, scales, span) in [
+        ("zeros", &zeros, true, &both[..], 20.0),
+        ("a level", &level, true, &both[..], 20.0),
+        ("an inexact level", &level_odd, true, &both[..], 20.0),
+        ("noise", &noisy, false, &both[..], 20.0),
+        // A span of 21 closes on the 22nd row, and the retries double it.
+        (
+            "noise at the rounding bound",
+            &at_bound,
+            true,
+            &both[1..],
+            21.0,
+        ),
     ] {
-        for scale in [HuberScale::Mad, HuberScale::Rms] {
-            let (mut a, mut b) = (sgd(scale, 0, Some(20.0)), huber(scale, 0, Some(20.0)));
+        for &scale in scales {
+            let (mut a, mut b) = (sgd(scale, 0, Some(span)), huber(scale, 0, Some(span)));
             let [s, h] = done_rows(&mut a, &mut b, data);
             assert_eq!(s, h, "{what} {scale:?}");
             assert_eq!(s.is_none(), waits, "{what} {scale:?}: {s:?}");
@@ -238,4 +259,25 @@ fn a_waiting_span_refit_retries_at_the_doublings_hubers_does() {
             );
         }
     }
+}
+
+/// A try whose residuals all sit at the cut has no finite variance -- `psi'`
+/// is 0 at `|r| = delta s` -- so it waits, and the fit hands over at the cap.
+/// A target of 1 on a feature of 0 without an intercept: every residual is 1,
+/// the Rms scale 1, and at `delta = 1` the cut 1. The decay is short enough
+/// that a try past its first would settle by its plateau if it had a finite
+/// variance.
+#[test]
+fn a_try_with_every_residual_at_the_cut_waits_for_the_cap() {
+    let mut c = sgd(HuberScale::Rms, 100, None).cfg;
+    c.fit_intercept = false;
+    c.loss = SgdLoss::Huber { delta: 1.0 };
+    c.decay = Decay::Halflife(3.0);
+    let mut m = Sgd::new(c).unwrap();
+    m.adapt_refit();
+    let done = (1..=100).find(|_| {
+        m.step(&[0.0], &[Some(1.0)], 1.0, 1.0);
+        m.refit_status()[0].done
+    });
+    assert_eq!(done, Some(100));
 }

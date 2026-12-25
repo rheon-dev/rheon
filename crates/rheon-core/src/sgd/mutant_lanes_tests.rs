@@ -47,11 +47,13 @@ fn scaler(off: usize, k: usize, rows: usize, st: &mut u64) -> EwDiag {
 /// The admitted weights and decays: a share of about 1e-6 for the history,
 /// an ordinary one, and a history all but forgotten (a share below
 /// `comp::FORGOTTEN`), which only the scalar loop takes from the row back.
-const ADMITS: [(f64, f64); 5] = [
+const ADMITS: [(f64, f64); 6] = [
     (1.0, 1.0),
     (0.9, 2.5),
     (1.0, 1e8),
     (1e-20, 1.0),
+    // A share so small that `a / b` is past the doubles.
+    (1.0, 1e-310),
     // Over a history of one row, a share of exactly 1/1024, where the small
     // share's form of the deviation ends.
     (1.0, 1023.0),

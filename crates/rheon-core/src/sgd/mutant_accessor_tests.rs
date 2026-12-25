@@ -72,7 +72,7 @@ fn a_span_refits_state_bytes_are_its_buffers() {
         assert_eq!(m.state_row_bytes(), Some(2 * row), "{scale:?}");
         let (before, cap) = m.held_state().unwrap();
         assert_eq!(before, held(&m));
-        assert_eq!(cap, m.span_cap());
+        assert_eq!(cap, crate::clock_span::DEFAULT_STATE_BYTES);
         for i in 0..6 {
             stepped(&mut m, i, [Some(1.0 + i as f64), Some(-1.0)], 1.0);
             assert_eq!(m.held_state().unwrap().0, held(&m));
@@ -224,7 +224,9 @@ fn an_unstable_rate_is_the_reason_of_a_model_that_keeps_the_gate() {
 #[test]
 fn a_legacy_level_takes_the_means_step_and_then_the_rates() {
     let y: Vec<f64> = (0..150).map(|i| 5.0 + ((i * 37) % 11) as f64).collect();
-    for lr in [0.2, 0.01] {
+    // At weight 2 and `lr = 1/64`, row 64 meets `w / W = lr` exactly, past 22
+    // rows: the rate's step there is `lr w`, twice the mean's `w / W`.
+    for (lr, w) in [(0.2, 1.0), (0.01, 1.0), (1.0 / 64.0, 2.0)] {
         let mut m = Sgd::new(SgdCfg {
             n_targets: 1,
             target_spread: true,
@@ -236,12 +238,13 @@ fn a_legacy_level_takes_the_means_step_and_then_the_rates() {
         m.warmup.keep_rules_before_584();
         let mut b = 0.0;
         for (i, &y) in y.iter().enumerate() {
-            m.step(&[0.0, 0.0], &[Some(y)], 1.0, 1.0);
+            m.step(&[0.0, 0.0], &[Some(y)], 1.0, w);
+            // Equal weights: Kish's count is the rows, and `w / W` is `1 / t`.
             let t = (i + 1) as f64;
             if i == 0 || t <= 22.0 || 1.0 / t > lr {
                 b += (y - b) / t;
             } else {
-                b += lr * (y - b);
+                b += lr * w * (y - b);
             }
             assert!(
                 (m.beta[0][0] - b).abs() < 1e-9,
