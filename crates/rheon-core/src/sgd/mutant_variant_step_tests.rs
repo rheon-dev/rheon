@@ -288,9 +288,9 @@ fn the_mapped_step_is_the_rules_mapped_back() {
         let want = rules(&c, std, false).and_then(|w| {
             let mut out = vec![-7.0; k];
             let mut shift = 0.0;
-            for i in 0..2 {
+            for (i, slope) in w.slopes.iter().enumerate().take(2) {
                 let j = c.off + i;
-                out[j] = finite(w.slopes[i] / s[j])?;
+                out[j] = finite(slope / s[j])?;
                 shift += m[j] * (out[j] - beta[j]);
             }
             if c.off == 1 {
