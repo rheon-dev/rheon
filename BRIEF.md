@@ -1,4 +1,4 @@
-# Brief: five small faults, on top of the holt fix
+# Brief: seven small faults, on top of the holt fix
 
 Model: Opus high, because each is a correctness fault whose cause is known but whose right answer needs care.
 
@@ -21,7 +21,7 @@ or a file `QUESTION.md` here, never to the owner. No full gate, no `cargo mutant
 5. A CHANGELOG line under Fixed. These entries are not in this branch's docs/records/PLAN.md: leave the plan
    alone, the merge settles it. No reader-facing doc or error message names a task number.
 6. At the end `scripts/quick.sh --extended` and the lints on the final commit, with its counts in the message;
-   delete this brief in the last commit; begin that message with "Done: 1031, 1034 to 1037".
+   delete this brief in the last commit; begin that message with "Done: 1031, 1032, 1034 to 1038".
 
 ## The tasks, in this order
 
@@ -35,6 +35,14 @@ or a file `QUESTION.md` here, never to the owner. No full gate, no `cargo mutant
 
 - 1036. **`PooledClipPlan` is not `clip_to_pooled_span` to the bit where the pooled sum of squares is subnormal** (from the same reading): values near 1e-162, no practical size. Take the exact path there, or correct the comment. XS.
 
+- 1032. **The regression trees' split guard can come a row late** (from the same reading; in 2.2.0). `ObsKishGuard::arm` reads `dw2_0 > 0.0 && dw2_0 < min_dw2`: where the squared weights since the last attempt are lost in rounding, `dw2_0` is 0 and the guard arms, so a split is tried a row after a scan would, and a save and load just before that row moves it. One feature at 0, grace period 2, weights 1, 1, 400,000 of 1e-8, then 6e-3. Test `dw0 > 0.0` in its place. XS, with the tests of batch AI.
+
+- 1038. **`hst` can withhold its whole second window at `window_rows` equal to `min_weight`** (from the reading of the survivors' tests, 2026-12-24; in 2.2.0). Where the first window holds more rows than the warm-up buffer, the replayed root mass can land a rounding under the weight learned, and `score_against` holds it to `min_weight`. Ten trees of height 8, 2 learned features, a buffer of 7,513 rows, `window_rows = min_weight = 10000`: a root of 9999.999999998701, and no score until the third window; 12,000 and 20,000 the same, 8,000 and 25,000 not. Hold the gate to the weight learned, which the state counts, or scale the replay so that its root is that weight. XS.
+
+1032's change is one line in `ObsKishGuard::arm` (hoeffding_tree/qo.rs or beside it): `dw0 > 0.0 && dw2_0 < min_dw2`.
+A survivors' session describes the input that shows it in the message of commit 623ab5b35 on vm/survivors-m.
+For 1038, a test at window_rows = min_weight = 8,000, 10,000, 12,000, 20,000 and 25,000, and one where the
+window is truly under min_weight and must still withhold.
 For 1035 write down first which form is right and why (a leaf's statistics must not depend on when its first zero
 came, and an outlier must not enter them unclipped), then make it; push that reasoning in the commit message.
 Three of its mutants (`first_mix`, `mix`) are held by it: your tests should settle them.
