@@ -210,6 +210,51 @@ fn a_fourth_moment_is_at_least_the_variance_squared() {
     }
 }
 
+/// The carried moment against the rows' own: every row's fourth power along
+/// the direction as it ends, under the weights the model gave them. The carry
+/// is exact for a change of order and approximate for a turn, so this holds
+/// its error, on normal rows whose directions turn a little on each: within a
+/// tenth for the two components, over the last half of the stream. (On t(4)
+/// rows it is within a factor of 2 on most states and off by 10 and more on a
+/// few, which no bound here would hold.)
+#[test]
+fn a_carried_moment_is_near_the_rows_own_on_normal_rows() {
+    let mut spectrum = [1.0; 12];
+    spectrum[..3].copy_from_slice(&[15.0, 4.0, 1.5]);
+    let decay = Decay::Halflife(250.0);
+    let lam = decay.factor(1.0);
+    let mut s = 11u64;
+    let mut m = model(12, 2, PcaMethod::Svd, decay);
+    // Each row's deviation and its share of the moments, `a b` of its own
+    // step times every carry since.
+    let mut rows: Vec<(Vec<f64>, f64)> = Vec::new();
+    let mut worst: f64 = 0.0;
+    for i in 0..3_000 {
+        let x = row_of(&spectrum, None, &mut s);
+        let w = lam * m.n_eff();
+        let (a, b) = (w / (w + 1.0), 1.0 / (w + 1.0));
+        let d: Vec<f64> = x
+            .iter()
+            .zip(m.moments.means())
+            .map(|(x, c)| x - c)
+            .collect();
+        m.step(&x, &[], 1.0, 1.0);
+        rows.iter_mut().for_each(|r| r.1 *= a);
+        rows.push((d, a * b));
+        if i >= 1_500 && i % 100 == 0 {
+            for j in 0..2 {
+                let e = &m.rows[j * 12..(j + 1) * 12];
+                let own: f64 = rows.iter().map(|(d, c)| c * dot(e, d).powi(4)).sum();
+                worst = worst.max((m.fourth[j] / own - 1.0).abs());
+            }
+        }
+    }
+    assert!(worst < 0.1, "{worst}");
+    // Approximate, not exact: a rule that turned the moments as the rows'
+    // own would leave the rounding alone.
+    assert!(worst > 1e-6, "{worst}");
+}
+
 /// `ccipca` and `oja` start again from a row beside whose spread the history
 /// is at most `k` roundings (squared), `2^-100` of it here: the row's whole
 /// square is then its variance, `a b |d|² = 1`, and its fourth moment. Just

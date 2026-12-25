@@ -645,6 +645,62 @@ impl StreamPca {
         }
     }
 
+    /// The fourth moments of a state 2.2.0 or before saved, each one its
+    /// direction cannot have started again.
+    ///
+    /// Those versions stepped a slot's moment along the direction the slot
+    /// held before each row, and left it at its slot when the directions
+    /// changed order. A direction one far row had just made then holds the
+    /// moment of the one it displaced, which never saw the row. The state
+    /// shows it: the moment is below its variance squared, and a mean of
+    /// squares is at least the square of the mean. (Exactly so for the
+    /// variances of `svd` and `oja`, means of `p^2`; `ccipca`'s is an
+    /// estimate of one.) So does a direction in its first rows, for which
+    /// they left out the row that made it.
+    ///
+    /// Such a moment starts at `N l^2`, what one row among `N` of equal weight
+    /// leaves when it holds the whole variance. Against a neighbor of less
+    /// variance `V >= (8/9) N l^2 - g^2` whatever the neighbor's moment, and
+    /// `g <= l`, so the gap's `t` squared is at most `1/(8/9 - 1/N)`, about
+    /// 1.1. It stays there: rows of like weight that add nothing along the
+    /// direction take `l^2` down at least as fast as `F/N`. So the direction
+    /// is withheld until rows give it a moment of its own.
+    fn restart_impossible_moments(&mut self) {
+        let n = self.n_kish().clamp(1.0, f64::MAX);
+        for j in 0..self.vals.len() {
+            let l = self.vals[j];
+            if l <= 0.0 {
+                continue;
+            }
+            // The variance to `[1/2, 1)` and the moment by the same power of
+            // two squared, so every unit reads the same.
+            let e = i64::from(crate::held_median::frexp(l).1);
+            let held = i64::from(self.fourth_scale);
+            let l = crate::sqsum::ldexp(l, -e);
+            let l2 = l * l;
+            // Below the normal doubles the moment has rounded, to 0 at the
+            // last, and tells nothing.
+            if crate::sqsum::ldexp(l2, 2 * e - 4 * held) < f64::MIN_POSITIVE
+                || crate::sqsum::ldexp(self.fourth[j], 4 * held - 2 * e)
+                    >= l2 * (1.0 - PCA_MOMENT_ROUNDING)
+            {
+                continue;
+            }
+            // Below `2^900` at the scale held, as `learn_fourth_scaled` keeps
+            // them: past it every moment moves down by a power of 16.
+            let one_row = n * l2;
+            let top = i64::from(crate::held_median::frexp(one_row).1) + 2 * e;
+            let to = held.max(-(900 - top).div_euclid(4));
+            if to != held {
+                for f in &mut self.fourth {
+                    *f = crate::sqsum::ldexp(*f, -4 * (to - held));
+                }
+                self.fourth_scale = to as i32;
+            }
+            self.fourth[j] = crate::sqsum::ldexp(one_row, 2 * e - 4 * to);
+        }
+    }
+
     fn learn_svd(&mut self, a: f64, ab: f64) {
         let k = self.cfg.n_features;
         let q = self.vals.len();
@@ -849,6 +905,11 @@ impl StreamPca {
 /// freedom, `-2 ln 0.01`: the critical value of the test that two
 /// eigenvalues are equal, at the 1% level.
 pub const PCA_GAP_CRITICAL: f64 = 9.210_340_371_976_184;
+
+/// How far below its variance squared rounding may leave a direction's fourth
+/// moment, relatively: a stream's rows with one value of `p^2` make the two
+/// equal, and each is a running mean of its own.
+const PCA_MOMENT_ROUNDING: f64 = 1e-9;
 
 /// What the gap test reads (the module docs' rule): the kept variances,
 /// their fourth moments `fourth · 16^scale`, Kish's `n`, and the variance at
@@ -1254,6 +1315,9 @@ impl OnlineModel for StreamPca {
                         "its running sums are not numbers a stream writes",
                     ));
                 }
+                if s.schema_version < 76 {
+                    m.restart_impossible_moments();
+                }
                 Ok(m)
             }
             other => Err(StateError::WrongModel {
@@ -1309,6 +1373,8 @@ thread_local! {
 mod gate_tests;
 #[cfg(test)]
 mod mutant_tests;
+#[cfg(test)]
+mod restart_tests;
 #[cfg(test)]
 mod tests;
 
