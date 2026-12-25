@@ -1,5 +1,5 @@
 //! A feature that has had one value in the band and then moves
-//! ([`Robust::moves_a_still_feature`]; docs/PLAN.md task 1129): the row that
+//! ([`Robust::gives_first_spread`]; docs/PLAN.md task 1129): the row that
 //! moves it brings its own curvature, and the target is solved on it.
 
 use super::*;
@@ -288,14 +288,42 @@ fn a_row_at_the_features_value_is_still_a_nudge() {
 }
 
 /// A feature with any spread in the band is the nudge's, whose leverage reads
-/// it, though its slope be 0; and one whose slope is not 0 is not read.
+/// it, though its slope be 0. One with none is not, whatever slope it has: a
+/// kept column's may come from the ridge.
 #[test]
-fn a_feature_with_spread_or_a_slope_is_the_nudges() {
+fn it_is_the_variance_that_says_a_feature_stood_still() {
     let (mut m, _) = stood_still(cfg(0.5, 150.0), 0.0, true);
     m.beta.as_mut().unwrap().0[0][2] = 0.0;
     assert!(is_a_nudge(&m, &[0.0, 5.0, 0.5], 9.0), "it has spread");
     m.beta.as_mut().unwrap().0[0][1] = 1e-3;
-    assert!(is_a_nudge(&m, &[1.0, 0.5, 0.5], 9.0), "it has a slope");
+    assert!(!is_a_nudge(&m, &[1.0, 0.5, 0.5], 9.0), "it has none");
+}
+
+/// A row that enters leaves the feature with spread, so none does so twice:
+/// where the weight it enters at would leave its square under the doubles, it
+/// is a nudge as it was, and the features it can speak of are learned from it.
+#[test]
+fn a_row_that_would_leave_no_spread_does_not_enter() {
+    let (m, _) = stood_still(cfg(0.5, 150.0), 0.0, true);
+    let (mut entered, mut nudged) = (0, 0);
+    for e in 1_500..1_660 {
+        let x = [10f64.powf(-0.1 * f64::from(e)), 0.5, 0.5];
+        let mut after = m.clone();
+        after.step(&x, &[Some(own(&m, &x) + 6.0)], 1.0, 1.0);
+        if is_a_nudge(&m, &x, 6.0) {
+            assert!(after.still(0, 1), "10^-{e}/10");
+            assert_ne!(
+                after.cross[0][2], m.cross[0][2],
+                "10^-{e}/10: it took its step"
+            );
+            nudged += 1;
+        } else {
+            assert!(!after.still(0, 1), "10^-{e}/10");
+            assert!(is_a_nudge(&after, &[0.0, 0.5, 0.5], 9.0), "10^-{e}/10");
+            entered += 1;
+        }
+    }
+    assert!(entered >= 50 && nudged >= 20, "{entered} {nudged}");
 }
 
 /// A row inside the band enters it as it did, at the band's weight, and no
@@ -328,9 +356,14 @@ fn a_row_of_no_weight_and_hubers_rows_are_not_read() {
 
     let mut c = cfg(0.5, 150.0);
     c.loss = RobustLoss::Huber { delta: 1.345 };
-    let (mut m, _) = stood_still(c, 0.0, true);
-    m.zbuf = RowBuf(vec![1.0, 1.0, 0.5, 0.5]);
-    assert!(!m.moves_a_still_feature(0));
+    let (m, _) = stood_still(c, 0.0, true);
+    assert!(!m.may_have_stood_still(0));
+    c = cfg(0.5, 150.0);
+    c.solve_share = None;
+    assert!(
+        !Robust::new(c).unwrap().may_have_stood_still(0),
+        "nothing solved"
+    );
 }
 
 /// A state saved while rows outside the band filled a still feature's
@@ -420,5 +453,170 @@ fn units_do_not_move_what_the_switch_does() {
                 "{fx} {fy} {fw}, row {i}: {got} against {want}"
             );
         }
+    }
+}
+
+/// The row's own solve is its target's alone and off the cadence: what the
+/// cadence counts is as after any row, so the next solve falls where it did.
+/// On a row that is due one, that solve is the only one, and the two leave the
+/// same coefficients and the same level: the level's rows follow either solve.
+#[test]
+fn the_cadence_counts_the_row_as_any_other() {
+    let (m, _) = stood_still(cfg(0.5, 150.0), 0.0, true);
+    let x = [1.0, 0.5, 0.5];
+    let y = own(&m, &x) + 6.0;
+    let counts = |m: &Robust| (m.rows_since_solve, m.weight_since_solve, m.w_raw);
+    let mut after = m.clone();
+    after.step(&x, &[Some(y)], 1.0, 1.0);
+    let mut other = m.clone();
+    other.step(&[0.0, 0.5, 0.5], &[Some(y)], 1.0, 1.0);
+    assert_ne!(after.beta, m.beta);
+    assert_eq!(other.beta, m.beta);
+    assert_eq!(counts(&after), counts(&other));
+    assert_eq!(after.since_solve, other.since_solve);
+
+    let mut due = m.clone();
+    due.cfg.max_rows_between_solves = m.rows_since_solve + 1;
+    due.step(&x, &[Some(y)], 1.0, 1.0);
+    let (to, from) = (
+        &after.beta.as_ref().unwrap()[0],
+        &m.beta.as_ref().unwrap()[0],
+    );
+    let centre = after.level[0].centre();
+    let moved = (0..3).fold(to[0] - from[0], |by, i| {
+        by + (to[i + 1] - from[i + 1]) * centre.mean(i)
+    });
+    assert!(moved.abs() > 1e-6, "the level had a move to follow");
+    assert_eq!(due.beta, after.beta);
+    assert_eq!(due.level, after.level);
+    assert_eq!((due.rows_since_solve, due.weight_since_solve), (0, 0.0));
+}
+
+/// Two features that stood still. A row that moves one clears both: no row
+/// inside the band moved either, so what each holds is of rows outside, and the
+/// one this row does not move takes nothing from it. One that moves both gives both spread,
+/// as it does two that are the same, whose slopes the ridge halves.
+#[test]
+fn every_still_feature_is_cleared_and_each_that_moves_gets_spread() {
+    let mut m = relative(every(cfg(0.5, 150.0), 1_000));
+    let mut d = Draws(31);
+    for i in 0..300 {
+        let x = [0.0, 0.0, d.normal()];
+        m.step(&x, &[Some(1.0 + 0.3 * x[2] + 0.5 * d.normal())], 1.0, 1.0);
+        if i % 50 == 40 {
+            m.solve();
+        }
+    }
+    m.cross[0][1] = 0.7;
+    m.cross[0][2] = -0.4;
+    let mut one = m.clone();
+    one.step(&[1.0, 0.0, 0.5], &[Some(9.0)], 1.0, 1.0);
+    assert!(!one.still(0, 1) && one.still(0, 2));
+    assert_eq!(one.cross[0][2], 0.0);
+    let mut both = m.clone();
+    both.step(&[1.0, 1.0, 0.5], &[Some(9.0)], 1.0, 1.0);
+    assert!(!both.still(0, 1) && !both.still(0, 2));
+    let b = &both.beta.as_ref().unwrap()[0];
+    assert!((b[1] - b[2]).abs() < 1e-6 * b[1].abs(), "{b:?}");
+    assert!(b[1] + b[2] > 6.0 && b[1] + b[2] < 8.0, "{b:?}");
+}
+
+/// A state whose feature has its spread already, a sliver of it or not, is not
+/// the rule's: nothing of it is cleared. That is a state the fault has thrown
+/// too, which goes on as it was.
+#[test]
+fn a_state_whose_feature_has_a_sliver_of_spread_is_left_as_it_is() {
+    let (m, _) = stood_still(cfg(0.5, 150.0), 0.0, true);
+    let mut sliver = m.clone();
+    let x = [1.0, 0.5, 0.5];
+    sliver.step(&x, &[Some(own(&m, &x) + 1e-3)], 1.0, 1.0);
+    sliver.cross[0][1] = 1.2;
+    sliver.solve();
+    assert!(is_a_nudge(&sliver, &x, -400.0));
+    let mut after = sliver.clone();
+    after.step(&x, &[Some(own(&sliver, &x) - 400.0)], 1.0, 1.0);
+    assert!(after.cross[0][1] > 0.5, "{}", after.cross[0][1]);
+}
+
+/// A refit's last pass sums the nudges of every row it holds, so it can leave
+/// a feature a cross-moment with no variance beside it: here the flag's three
+/// rows of 200, 500 off to either side, under an absolute ridge that alone
+/// holds the slope it gives them. The first row that moves the feature clears
+/// it, inside the band or outside.
+#[test]
+fn what_a_refit_leaves_of_a_still_feature_is_cleared() {
+    let mut left = 0;
+    for seed in 1..=40 {
+        let mut c = cfg(0.5, 300.0);
+        c.refit_rows = 200;
+        let mut m = Robust::new(c).unwrap();
+        let mut d = Draws(seed);
+        for i in 0..200 {
+            let on = i % 67 == 66;
+            let side = if (i / 67) % 2 == 0 { 500.0 } else { -500.0 };
+            let x = [f64::from(u8::from(on)), d.normal(), d.normal()];
+            let y = 1.0 + side * x[0] - 0.5 * x[1] + 0.3 * x[2] + 0.5 * d.normal();
+            m.step(&x, &[Some(y)], 1.0, 1.0);
+        }
+        if !m.still(0, 1) || m.cross[0][1] == 0.0 {
+            continue;
+        }
+        left += 1;
+        assert_ne!(m.beta.as_ref().unwrap()[0][1], 0.0);
+        for off in [6.0, 1e-3] {
+            let x = [1.0, 0.5, 0.5];
+            let y = own(&m, &x) + off;
+            let (mut got, mut want) = (m.clone(), m.clone());
+            want.cross[0][1] = 0.0;
+            for m in [&mut got, &mut want] {
+                m.step(&x, &[Some(y)], 1.0, 1.0);
+            }
+            assert!(!got.still(0, 1), "seed {seed}, {off}");
+            assert_eq!(got.cross, want.cross, "seed {seed}, {off}");
+        }
+    }
+    assert!(left > 5, "{left}");
+}
+
+/// A row learned late brings its decay in its weight, and enters at that.
+#[test]
+fn a_late_row_enters_at_its_aged_weight() {
+    let (m, _) = stood_still(cfg(0.5, 150.0), 0.0, true);
+    let x = [1.0, 0.5, 0.5];
+    let y = own(&m, &x) + 6.0;
+    let mut late = m.clone();
+    late.hold_row_age(0.25, 300.0);
+    late.step(&x, &[Some(y)], 1.0, 0.25);
+    let mut now = m.clone();
+    now.step(&x, &[Some(y)], 1.0, 1.0);
+    let lam = m.cfg.decay.factor(1.0);
+    let brought = |after: &Robust| after.wj[0] - lam * m.wj[0];
+    assert!((brought(&late) / brought(&now) - 0.25).abs() < 1e-9);
+    assert!(!late.still(0, 1));
+}
+
+/// A flag on one row in 200, at its own rows after the first five: learned at
+/// a half-life of 500 rows, and at 20 forgotten between them, since a flagged
+/// row outside the band leaves no curvature once the feature has any. 5 off is
+/// never learned.
+#[test]
+fn a_rare_flag_is_learned_where_the_memory_reaches_the_last_one() {
+    for (half_life, least, most) in [(500.0, 0.0, 0.6), (20.0, 3.0, 5.0)] {
+        let mut off = Vec::new();
+        for seed in 1..=4 {
+            let mut m = relative(cfg(0.5, half_life));
+            let mut d = Draws(seed);
+            for i in 0..5_000 {
+                let on = i >= 1_000 && i % 200 == 100;
+                let x = [f64::from(u8::from(on)), d.normal(), d.normal()];
+                let line = 1.0 + 5.0 * x[0] - 0.5 * x[1] + 0.3 * x[2];
+                let p = m.step(&x, &[Some(line + 0.5 * d.normal())], 1.0, 1.0).pred[0];
+                if on && i > 2_000 {
+                    off.push((p - line).abs());
+                }
+            }
+        }
+        let got = mean(&off);
+        assert!(got > least && got < most, "half-life {half_life}: {got}");
     }
 }

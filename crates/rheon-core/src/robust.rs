@@ -79,7 +79,7 @@
 //! as it is, so a feature that has had one value in the band has no curvature
 //! there when a row outside it moves the feature. That row enters the Gram,
 //! at the check loss's secant weight and its own target, and the target is
-//! solved on it ([`Robust::moves_a_still_feature`]; task 1129). About one row
+//! solved on it ([`Robust::gives_first_spread`]; task 1129). About one row
 //! a feature is taken so; as the weight of every row, the secant is what the
 //! first paragraphs refuse.
 //!
@@ -4446,64 +4446,74 @@ impl Robust {
         toward.max(0.0).min(resid.abs())
     }
 
-    /// Whether the row in `zbuf` moves a feature of target `j` that has stood
-    /// still in the band: one whose variance there is 0 (through the origin,
-    /// whose mean square is), from a mean the row's value is off by more than
-    /// a rounding ([`crate::comp::resolved`]). `false` under Huber's loss,
-    /// whose every row enters its Gram.
+    /// Whether the row in `zbuf`, entering at the weight `w` a Gram that holds
+    /// `aged` of it, gives a feature of target `j` its first spread there: one
+    /// whose variance in the band is 0 (through the origin, whose mean square
+    /// is), which the row's deviation from its mean, past a rounding
+    /// ([`crate::comp::resolved`]), brings above 0 in the doubles. So a row
+    /// that could not is none, and no row does it twice.
     ///
     /// Such a feature has no slope: its column is left out of the solve, or
-    /// held at 0 by the ridge. Its variance is read only where the fit's slope
-    /// is 0, so a row costs a pass over the coefficients.
-    ///
-    /// A row outside the band that moves one had no curvature to step
-    /// against. It stepped as if the feature had not moved, or not at all, and
-    /// where it stepped the feature's cross-moment grew with nothing beside it
-    /// until a row fell inside the band and gave it a sliver of variance: an
-    /// indicator of effect 5 that turned on for good got a slope of 209 (task
-    /// 1129). So the row brings its own curvature, the check loss's secant: it
-    /// enters as a least-squares row at its own target and the weight
+    /// held by the ridge alone. A row outside the band that moves one had no
+    /// curvature to step against. It stepped as if the feature had not moved,
+    /// or not at all, and where it stepped the feature's cross-moment grew with
+    /// nothing beside it until a row fell inside the band and gave it a sliver
+    /// of variance: an indicator of effect 5 that turned on for good got a
+    /// slope of 209 (task 1129). So the row brings its own curvature, the check
+    /// loss's secant: it enters as a least-squares row at its own target and
+    /// the weight
     ///
     /// ```text
     /// v = w s |psi(r)| / |r|
     /// ```
     ///
     /// whose score at the fit it was scored with, `v r z`, is the nudge's, and
-    /// whose parabola lies above the check loss with its least at the row's
-    /// target, so that no such row is thrown past it. `|r| >= h`, so `v` is
-    /// under twice a band row's weight. The target is then solved on that row,
-    /// since every row until the next solve would be scored without the
+    /// whose least is at the row's own target, so that the row's fit moves
+    /// toward its target and never past it. It is the loss's secant at that fit
+    /// and not a bound on the loss: off the median the parabola of a row on the
+    /// lighter side lies under the loss beyond the target. `|r| >= h`, so `v`
+    /// is under twice a band row's weight. The target is then solved on that
+    /// row, since every row until the next solve would be scored without the
     /// feature; from there on the feature has spread and the rules in place
     /// hold.
-    fn moves_a_still_feature(&self, j: usize) -> bool {
-        if !matches!(self.cfg.loss, RobustLoss::Quantile { .. }) {
-            return false;
-        }
-        let Some(beta) = self.beta.as_ref().map(|b| &b[j]) else {
-            return false;
-        };
-        let from = usize::from(self.cfg.fit_intercept);
-        // The common row stops here, after one pass over the slopes with no
-        // branch in it.
-        if !beta[from..]
-            .iter()
-            .fold(false, |none, b| none | (*b == 0.0))
-        {
-            return false;
-        }
-        (from..beta.len()).any(|i| {
-            let (cov, x) = (&self.cov[j], self.zbuf[i]);
-            let d = if from == 1 {
-                crate::comp::resolved(cov.deviation(i, x), x, cov.mean(i))
-            } else {
-                x
-            };
-            beta[i] == 0.0 && self.still(j, i) && d * d > 0.0
+    fn gives_first_spread(&self, j: usize, aged: f64, w: f64) -> bool {
+        let cov = &self.cov[j];
+        let total = aged + w;
+        // The Gram's own step, as `EwCov::update` rounds it.
+        let ab = (aged / total) * (w / total);
+        (usize::from(self.cfg.fit_intercept)..self.cfg.k_total()).any(|i| {
+            let x = self.zbuf[i];
+            let d = crate::comp::resolved(cov.deviation(i, x), x, cov.mean(i));
+            self.still(j, i) && (ab * d) * d > 0.0
         })
     }
 
+    /// Whether a column of target `j`'s kept system may have no spread, as
+    /// [`Self::nudge_movement`] found it: one it left out, or one kept that
+    /// makes the movement unbounded.
+    fn may_lack_spread(&self, j: usize, movement: f64) -> bool {
+        let whole = |sys: &BandSystem| sys.keep.len() == self.cfg.n_features;
+        movement == f64::INFINITY || !self.systems.0[j].as_ref().is_some_and(whole)
+    }
+
+    /// Whether a feature of a quantile fit's target `j` may have stood still:
+    /// what a row inside the band is asked before its features' variances are
+    /// read. Where the solve leaves such a feature out its slope is exactly 0,
+    /// which takes one pass with no branch in it. Under an absolute ridge the
+    /// column is kept, and what a refit left in its cross-moment gives it a
+    /// slope of that over the ridge.
+    fn may_have_stood_still(&self, j: usize) -> bool {
+        matches!(self.cfg.loss, RobustLoss::Quantile { .. })
+            && self.beta.as_ref().is_some_and(|b| {
+                !self.scales_relative()
+                    || b[j][usize::from(self.cfg.fit_intercept)..]
+                        .iter()
+                        .fold(false, |none, b| none | (*b == 0.0))
+            })
+    }
+
     /// Whether slot `i` of target `j`'s Gram has no spread at all
-    /// ([`Self::moves_a_still_feature`]).
+    /// ([`Self::gives_first_spread`]).
     fn still(&self, j: usize, i: usize) -> bool {
         let cov = &self.cov[j];
         let spread = if self.cfg.fit_intercept {
@@ -4515,9 +4525,10 @@ impl Robust {
     }
 
     /// The cross-moments of the features target `j`'s band has no spread in
-    /// set to 0, which is what rows inside it leave there: all else came from
-    /// rows outside, in a state saved before they entered the Gram
-    /// ([`Self::moves_a_still_feature`]).
+    /// set to 0, which is what rows inside it leave there. All else came from
+    /// rows outside, with no curvature beside it: in a state saved before they
+    /// entered the Gram ([`Self::gives_first_spread`]), or from the refit's
+    /// last pass, which sums the nudges of every row it holds.
     fn clear_still_features(&mut self, j: usize) {
         for i in usize::from(self.cfg.fit_intercept)..self.cfg.k_total() {
             if self.still(j, i) {
@@ -5059,7 +5070,7 @@ impl OnlineModel for Robust {
         // store, the refit waiting for more ([`Self::level_reads_rows`]).
         let mut stores: Vec<usize> = Vec::new();
         // Targets solved on this row, alone, since it gives a feature its
-        // first spread from outside the band ([`Self::moves_a_still_feature`]).
+        // first spread from outside the band ([`Self::gives_first_spread`]).
         let mut firsts: Vec<usize> = Vec::new();
         for j in 0..m {
             // `σ²`'s weight ages on every row, as `wj` does, and a row adds to
@@ -5176,15 +5187,29 @@ impl OnlineModel for Robust {
             let mut update = self.row_update(yj, pj, scale, weight, band);
             // The weight the row brings the band: none from outside it.
             let mut in_band = weight;
-            if teaches && self.moves_a_still_feature(j) {
-                self.clear_still_features(j);
-                if let RowUpdate::Nudge { nudge } = update {
-                    let w = nudge.abs() / (yj - pj).abs();
-                    update = RowUpdate::Fit { w, target: yj };
-                    in_band = 0.0;
-                    if !due {
-                        firsts.push(j);
+            // How far a unit step moves a row outside the band.
+            let mut movement = f64::INFINITY;
+            if teaches && aged > 0.0 {
+                match update {
+                    RowUpdate::Nudge { nudge } if nudge.is_finite() => {
+                        movement = self.nudge_movement(j);
+                        let w = nudge.abs() / (yj - pj).abs();
+                        if self.may_lack_spread(j, movement) && self.gives_first_spread(j, aged, w)
+                        {
+                            self.clear_still_features(j);
+                            update = RowUpdate::Fit { w, target: yj };
+                            in_band = 0.0;
+                            if !due {
+                                firsts.push(j);
+                            }
+                        }
                     }
+                    RowUpdate::Fit { w, .. }
+                        if self.may_have_stood_still(j) && self.gives_first_spread(j, aged, w) =>
+                    {
+                        self.clear_still_features(j);
+                    }
+                    _ => {}
                 }
             }
             match update {
@@ -5315,7 +5340,6 @@ impl OnlineModel for Robust {
                         // 2026-09-26, G2). The leverage was the Gram's
                         // diagonal reading, which correlated features take
                         // far below the solve's (review 2026-10-05, TC1b).
-                        let movement = self.nudge_movement(j);
                         let raw = nudge / aged;
                         let resid = yj - pj;
                         // The rows since the last solve on this row's side of
