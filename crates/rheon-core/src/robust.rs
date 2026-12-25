@@ -5087,3 +5087,7 @@ mod row_tests;
 #[cfg(test)]
 #[path = "robust/spread_tests.rs"]
 mod spread_tests;
+
+#[cfg(test)]
+#[path = "robust/move_tests.rs"]
+mod move_tests;

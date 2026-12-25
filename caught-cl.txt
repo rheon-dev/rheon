@@ -471,3 +471,88 @@ crates/rheon-core/src/robust.rs:3614:9: replace Robust::effective_spread_scale -
 crates/rheon-core/src/robust.rs:3614:9: replace Robust::effective_spread_scale -> std::borrow::Cow<'_, [Vec<f64>]> with Cow::Owned(Vec::leak(vec![vec![-1.0]]).to_owned())
 crates/rheon-core/src/robust.rs:3619:23: replace && with || in Robust::effective_spread_scale
 crates/rheon-core/src/robust.rs:3631:13: replace && with || in Robust::flush_spread_scale_target
+crates/rheon-core/src/robust.rs:3748:13: replace + with - in Robust::leans
+crates/rheon-core/src/robust.rs:3748:29: replace / with % in Robust::leans
+crates/rheon-core/src/robust.rs:3748:13: replace + with * in Robust::leans
+crates/rheon-core/src/robust.rs:3748:29: replace / with * in Robust::leans
+crates/rheon-core/src/robust.rs:3748:22: replace * with + in Robust::leans
+crates/rheon-core/src/robust.rs:3748:22: replace * with / in Robust::leans
+crates/rheon-core/src/robust.rs:3771:9: replace Robust::nudge_movement -> f64 with 0.0
+crates/rheon-core/src/robust.rs:3771:9: replace Robust::nudge_movement -> f64 with 1.0
+crates/rheon-core/src/robust.rs:3815:31: replace + with - in Robust::nudge_movement
+crates/rheon-core/src/robust.rs:3771:9: replace Robust::nudge_movement -> f64 with -1.0
+crates/rheon-core/src/robust.rs:3815:38: replace + with - in Robust::nudge_movement
+crates/rheon-core/src/robust.rs:3820:33: replace || with && in Robust::nudge_movement
+crates/rheon-core/src/robust.rs:3823:22: replace / with * in Robust::nudge_movement
+crates/rheon-core/src/robust.rs:3838:28: replace + with - in Robust::nudge_movement
+crates/rheon-core/src/robust.rs:3838:28: replace + with * in Robust::nudge_movement
+crates/rheon-core/src/robust.rs:3858:9: replace Robust::band_step -> Option<Vec<f64>> with Some(vec![0.0])
+crates/rheon-core/src/robust.rs:3858:9: replace Robust::band_step -> Option<Vec<f64>> with Some(vec![1.0])
+crates/rheon-core/src/robust.rs:3858:9: replace Robust::band_step -> Option<Vec<f64>> with Some(vec![-1.0])
+crates/rheon-core/src/robust.rs:3870:68: replace + with - in Robust::band_step
+crates/rheon-core/src/robust.rs:3893:27: replace && with || in Robust::move_band_system
+crates/rheon-core/src/robust.rs:3902:46: replace != with == in Robust::move_band_system
+crates/rheon-core/src/robust.rs:3940:9: replace Robust::sum_unit -> f64 with 1.0
+crates/rheon-core/src/robust.rs:3940:9: replace Robust::sum_unit -> f64 with -1.0
+crates/rheon-core/src/robust.rs:3941:19: replace / with % in Robust::sum_unit
+crates/rheon-core/src/robust.rs:3941:19: replace / with * in Robust::sum_unit
+crates/rheon-core/src/robust.rs:3942:31: replace > with == in Robust::sum_unit
+crates/rheon-core/src/robust.rs:3979:21: replace * with + in Robust::solve_sum
+crates/rheon-core/src/robust.rs:3988:15: replace * with + in Robust::solve_sum
+crates/rheon-core/src/robust.rs:3988:15: replace * with / in Robust::solve_sum
+crates/rheon-core/src/robust.rs:3988:41: replace * with + in Robust::solve_sum
+crates/rheon-core/src/robust.rs:3988:41: replace * with / in Robust::solve_sum
+crates/rheon-core/src/robust.rs:4096:9: replace <impl OnlineModel for Robust>::state_warned -> bool with true
+crates/rheon-core/src/robust.rs:4096:9: replace <impl OnlineModel for Robust>::state_warned -> bool with false
+crates/rheon-core/src/robust.rs:4100:9: replace <impl OnlineModel for Robust>::mark_state_warned with ()
+crates/rheon-core/src/robust.rs:4104:9: replace <impl OnlineModel for Robust>::set_state_cap with ()
+crates/rheon-core/src/robust.rs:4122:9: replace <impl OnlineModel for Robust>::held_state -> Option<(u64, u64)> with None
+crates/rheon-core/src/robust.rs:4122:9: replace <impl OnlineModel for Robust>::held_state -> Option<(u64, u64)> with Some((0, 0))
+crates/rheon-core/src/robust.rs:4122:9: replace <impl OnlineModel for Robust>::held_state -> Option<(u64, u64)> with Some((0, 1))
+crates/rheon-core/src/robust.rs:4122:9: replace <impl OnlineModel for Robust>::held_state -> Option<(u64, u64)> with Some((1, 0))
+crates/rheon-core/src/robust.rs:4122:9: replace <impl OnlineModel for Robust>::held_state -> Option<(u64, u64)> with Some((1, 1))
+crates/rheon-core/src/robust.rs:4130:9: replace <impl OnlineModel for Robust>::state_row_bytes -> Option<u64> with None
+crates/rheon-core/src/robust.rs:4130:9: replace <impl OnlineModel for Robust>::state_row_bytes -> Option<u64> with Some(0)
+crates/rheon-core/src/robust.rs:4130:9: replace <impl OnlineModel for Robust>::state_row_bytes -> Option<u64> with Some(1)
+crates/rheon-core/src/robust.rs:4132:17: replace + with - in <impl OnlineModel for Robust>::state_row_bytes
+crates/rheon-core/src/robust.rs:4132:17: replace + with * in <impl OnlineModel for Robust>::state_row_bytes
+crates/rheon-core/src/robust.rs:4131:26: replace * with + in <impl OnlineModel for Robust>::state_row_bytes
+crates/rheon-core/src/robust.rs:4131:26: replace * with / in <impl OnlineModel for Robust>::state_row_bytes
+crates/rheon-core/src/robust.rs:4131:49: replace + with - in <impl OnlineModel for Robust>::state_row_bytes
+crates/rheon-core/src/robust.rs:4131:49: replace + with * in <impl OnlineModel for Robust>::state_row_bytes
+crates/rheon-core/src/robust.rs:4132:22: replace * with + in <impl OnlineModel for Robust>::state_row_bytes
+crates/rheon-core/src/robust.rs:4132:22: replace * with / in <impl OnlineModel for Robust>::state_row_bytes
+crates/rheon-core/src/robust.rs:4132:55: replace == with != in <impl OnlineModel for Robust>::state_row_bytes
+crates/rheon-core/src/robust.rs:4141:9: replace <impl OnlineModel for Robust>::bread_penalty_into -> bool with true
+crates/rheon-core/src/robust.rs:4141:9: replace <impl OnlineModel for Robust>::bread_penalty_into -> bool with false
+crates/rheon-core/src/robust.rs:4145:9: replace <impl OnlineModel for Robust>::support_coef -> Option<Vec<Vec<f64>>> with None
+crates/rheon-core/src/robust.rs:4145:9: replace <impl OnlineModel for Robust>::support_coef -> Option<Vec<Vec<f64>>> with Some(vec![])
+crates/rheon-core/src/robust.rs:4145:9: replace <impl OnlineModel for Robust>::support_coef -> Option<Vec<Vec<f64>>> with Some(vec![vec![1.0]])
+crates/rheon-core/src/robust.rs:4150:9: replace <impl OnlineModel for Robust>::support_kish -> Option<Vec<Option<f64>>> with None
+crates/rheon-core/src/robust.rs:4150:9: replace <impl OnlineModel for Robust>::support_kish -> Option<Vec<Option<f64>>> with Some(vec![])
+crates/rheon-core/src/robust.rs:4150:9: replace <impl OnlineModel for Robust>::support_kish -> Option<Vec<Option<f64>>> with Some(vec![None])
+crates/rheon-core/src/robust.rs:4150:9: replace <impl OnlineModel for Robust>::support_kish -> Option<Vec<Option<f64>>> with Some(vec![Some(0.0)])
+crates/rheon-core/src/robust.rs:4150:9: replace <impl OnlineModel for Robust>::support_kish -> Option<Vec<Option<f64>>> with Some(vec![Some(1.0)])
+crates/rheon-core/src/robust.rs:4150:9: replace <impl OnlineModel for Robust>::support_kish -> Option<Vec<Option<f64>>> with Some(vec![Some(-1.0)])
+crates/rheon-core/src/robust.rs:4168:9: replace <impl OnlineModel for Robust>::target_kish_into -> bool with true
+crates/rheon-core/src/robust.rs:4168:9: replace <impl OnlineModel for Robust>::target_kish_into -> bool with false
+crates/rheon-core/src/robust.rs:4169:12: delete ! in <impl OnlineModel for Robust>::target_kish_into
+crates/rheon-core/src/robust.rs:4622:49: replace > with < in <impl OnlineModel for Robust>::step_row_into
+crates/rheon-core/src/robust.rs:4630:33: replace += with -= in <impl OnlineModel for Robust>::step_row_into
+crates/rheon-core/src/robust.rs:4630:33: replace += with *= in <impl OnlineModel for Robust>::step_row_into
+crates/rheon-core/src/robust.rs:4643:64: replace * with + in <impl OnlineModel for Robust>::step_row_into
+crates/rheon-core/src/robust.rs:4670:23: replace && with || in <impl OnlineModel for Robust>::step_row_into
+crates/rheon-core/src/robust.rs:4952:21: replace && with || in <impl OnlineModel for Robust>::restore
+crates/rheon-core/src/robust.rs:4951:19: replace && with || in <impl OnlineModel for Robust>::restore
+crates/rheon-core/src/robust.rs:4936:59: replace && with || in <impl OnlineModel for Robust>::restore
+crates/rheon-core/src/robust.rs:4940:25: replace && with || in <impl OnlineModel for Robust>::restore
+crates/rheon-core/src/robust.rs:4939:35: replace == with != in <impl OnlineModel for Robust>::restore
+crates/rheon-core/src/robust.rs:4944:51: replace == with != in <impl OnlineModel for Robust>::restore
+crates/rheon-core/src/robust.rs:4951:40: replace == with != in <impl OnlineModel for Robust>::restore
+crates/rheon-core/src/robust.rs:4952:42: replace || with && in <impl OnlineModel for Robust>::restore
+crates/rheon-core/src/robust.rs:4961:48: replace && with || in <impl OnlineModel for Robust>::restore
+crates/rheon-core/src/robust.rs:4982:39: replace && with || in <impl OnlineModel for Robust>::restore
+crates/rheon-core/src/robust.rs:4982:34: replace == with != in <impl OnlineModel for Robust>::restore
+crates/rheon-core/src/robust.rs:4982:67: replace <= with > in <impl OnlineModel for Robust>::restore
+crates/rheon-core/src/robust.rs:4984:20: delete ! in <impl OnlineModel for Robust>::restore
+crates/rheon-core/src/robust.rs:4711:9: replace <impl OnlineModel for Robust>::state -> State with Default::default()
