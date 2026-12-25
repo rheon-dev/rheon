@@ -2119,3 +2119,45 @@ crates/rheon-core/src/kalman/smooth.rs:1623:41: replace + with * in Kalman::smoo
 crates/rheon-core/src/kalman/smooth.rs:1623:35: replace + with - in Kalman::smoother_bytes
 crates/rheon-core/src/kalman/smooth.rs:1623:35: replace + with * in Kalman::smoother_bytes
 crates/rheon-core/src/kalman/smooth.rs:1623:31: replace + with - in Kalman::smoother_bytes
+crates/rheon-core/src/kalman/smooth/span.rs:288:31: replace || with && in Kalman::span_close_all
+crates/rheon-core/src/kalman/smooth/span.rs:85:9: replace <impl PartialEq for Span>::eq -> bool with true
+crates/rheon-core/src/kalman/smooth/span.rs:85:9: replace <impl PartialEq for Span>::eq -> bool with false
+crates/rheon-core/src/kalman/smooth/span.rs:91:13: replace && with || in <impl PartialEq for Span>::eq
+crates/rheon-core/src/kalman/smooth/span.rs:90:13: replace && with || in <impl PartialEq for Span>::eq
+crates/rheon-core/src/kalman/smooth/span.rs:89:13: replace && with || in <impl PartialEq for Span>::eq
+crates/rheon-core/src/kalman/smooth/span.rs:88:13: replace && with || in <impl PartialEq for Span>::eq
+crates/rheon-core/src/kalman/smooth/span.rs:87:13: replace && with || in <impl PartialEq for Span>::eq
+crates/rheon-core/src/kalman/smooth/span.rs:86:13: replace && with || in <impl PartialEq for Span>::eq
+crates/rheon-core/src/kalman/smooth/span.rs:85:29: replace == with != in <impl PartialEq for Span>::eq
+crates/rheon-core/src/kalman/smooth/span.rs:86:27: replace == with != in <impl PartialEq for Span>::eq
+crates/rheon-core/src/kalman/smooth/span.rs:87:28: replace == with != in <impl PartialEq for Span>::eq
+crates/rheon-core/src/kalman/smooth/span.rs:88:26: replace == with != in <impl PartialEq for Span>::eq
+crates/rheon-core/src/kalman/smooth/span.rs:89:28: replace == with != in <impl PartialEq for Span>::eq
+crates/rheon-core/src/kalman/smooth/span.rs:90:34: replace == with != in <impl PartialEq for Span>::eq
+crates/rheon-core/src/kalman/smooth/span.rs:101:5: replace same_row -> bool with true
+crates/rheon-core/src/kalman/smooth/span.rs:101:5: replace same_row -> bool with false
+crates/rheon-core/src/kalman/smooth/span.rs:106:9: replace && with || in same_row
+crates/rheon-core/src/kalman/smooth/span.rs:105:9: replace && with || in same_row
+crates/rheon-core/src/kalman/smooth/span.rs:104:9: replace && with || in same_row
+crates/rheon-core/src/kalman/smooth/span.rs:103:9: replace && with || in same_row
+crates/rheon-core/src/kalman/smooth/span.rs:102:14: replace == with != in same_row
+crates/rheon-core/src/kalman/smooth/span.rs:103:20: replace == with != in same_row
+crates/rheon-core/src/kalman/smooth/span.rs:104:19: replace == with != in same_row
+crates/rheon-core/src/kalman/smooth/span.rs:105:26: replace == with != in same_row
+crates/rheon-core/src/kalman/smooth/span.rs:106:25: replace == with != in same_row
+crates/rheon-core/src/kalman/smooth/span.rs:145:9: replace Span::fits -> bool with true
+crates/rheon-core/src/kalman/smooth/span.rs:153:13: replace && with || in Span::fits
+crates/rheon-core/src/kalman/smooth/span.rs:149:13: replace && with || in Span::fits
+crates/rheon-core/src/kalman/smooth/span.rs:148:13: replace && with || in Span::fits
+crates/rheon-core/src/kalman/smooth/span.rs:147:13: replace && with || in Span::fits
+crates/rheon-core/src/kalman/smooth/span.rs:146:19: replace > with >= in Span::fits
+crates/rheon-core/src/kalman/smooth/span.rs:151:21: replace && with || in Span::fits
+crates/rheon-core/src/kalman/smooth/span.rs:156:44: replace && with || in Span::fits
+crates/rheon-core/src/kalman/smooth/span.rs:220:13: replace + with - in Kalman::obs_bytes
+crates/rheon-core/src/kalman/smooth/span.rs:219:11: replace / with * in Kalman::obs_bytes
+crates/rheon-core/src/kalman/smooth/span.rs:247:9: replace Kalman::span_set_ns with ()
+crates/rheon-core/src/kalman/smooth/span.rs:256:9: replace Kalman::span_close_at with ()
+crates/rheon-core/src/kalman/smooth/span.rs:267:47: replace - with + in Kalman::span_close_at_ns
+crates/rheon-core/src/kalman/smooth/span.rs:267:47: replace - with / in Kalman::span_close_at_ns
+crates/rheon-core/src/kalman/smooth/span.rs:339:27: replace || with && in Kalman::span_close
+crates/rheon-core/src/kalman/smooth/span.rs:455:9: replace Kalman::span_mark_warned with ()

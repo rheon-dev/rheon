@@ -51,3 +51,4 @@ crates/rheon-core/src/kalman/smooth.rs:1158:30: replace * with + in Smoother::pa
 crates/rheon-core/src/kalman/smooth.rs:1158:30: replace * with / in Smoother::pass
 crates/rheon-core/src/kalman/smooth.rs:1434:41: replace < with <= in Kalman::smooth_observe_in
 crates/rheon-core/src/kalman/discount.rs:120:14: replace > with >= in frob_norm
+crates/rheon-core/src/kalman/smooth/span.rs:375:25: replace > with >= in Kalman::span_values_into
