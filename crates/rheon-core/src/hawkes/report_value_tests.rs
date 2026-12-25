@@ -2,7 +2,7 @@
 //! when it reports, against the definitions.
 
 use super::*;
-use crate::{Decay, OnlineModel, Step};
+use crate::{Decay, ModelState, OnlineModel, State, Step};
 
 fn cfg(n: usize, betas: &[f64]) -> HawkesCfg {
     HawkesCfg {
@@ -332,4 +332,61 @@ fn a_decayed_read_ahead_is_the_step_to_that_clock() {
             assert!((a - b).abs() <= 1e-9 * b.abs(), "{d}: {a} {b}");
         }
     }
+}
+
+/// Three nodes of two decays each, with events on the first and last alone.
+fn two_of_three_fired() -> Hawkes {
+    let mut m = Hawkes::new(cfg(3, &[1.0, 2.0])).unwrap();
+    for i in 0..6 {
+        let y = [
+            Some(1.0),
+            Some(0.0),
+            Some(if i % 2 == 0 { 1.0 } else { 0.0 }),
+        ];
+        m.step(&[], &y, 1.0, 1.0);
+    }
+    m
+}
+
+fn state_of(m: &Hawkes) -> State {
+    State::new(ModelState::Hawkes(Box::new(m.clone())))
+}
+
+/// A state saved before `fired` was kept takes each node with an event in its
+/// sums as past, and the others as never fired.
+#[test]
+fn a_state_without_the_fired_marks_reads_them_from_the_sums() {
+    let mut m = two_of_three_fired();
+    m.fired.clear();
+    let back = <Hawkes as OnlineModel>::restore(&state_of(&m)).unwrap();
+    assert_eq!(back.fired, vec![FIRED_AGED, FIRED_NEVER, FIRED_AGED]);
+}
+
+/// Marks of the wrong length, or past any a node can hold, are refused.
+#[test]
+fn damaged_fired_marks_are_refused() {
+    let refused = |fired: Vec<u8>| {
+        let mut m = two_of_three_fired();
+        m.fired = fired;
+        <Hawkes as OnlineModel>::restore(&state_of(&m)).is_err()
+    };
+    assert!(!refused(vec![FIRED_AGED, FIRED_NEVER, FIRED_AGED]));
+    assert!(refused(vec![FIRED_AGED, FIRED_NEVER]));
+    assert!(refused(vec![FIRED_AGED, FIRED_NEVER, FIRED_AGED + 1]));
+}
+
+/// The gate's form is saved only when it is not the in-sample one.
+#[test]
+fn the_form_is_written_only_when_it_is_not_in_sample() {
+    let mut m = two_of_three_fired();
+    let written = |m: &Hawkes| {
+        rmp_serde::to_vec_named(m)
+            .unwrap()
+            .windows(b"inflation_form".len())
+            .any(|w| w == b"inflation_form")
+    };
+    m.set_inflation_form(crate::InflationForm::InSample);
+    assert!(!written(&m));
+    m.set_inflation_form(crate::InflationForm::Bound);
+    assert!(written(&m));
 }
