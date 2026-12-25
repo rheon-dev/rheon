@@ -1,0 +1,96 @@
+crates/rheon-core/src/tobit/fit.rs:26:30: delete -
+crates/rheon-core/src/tobit/fit.rs:64:5: replace density -> f64 with 0.0
+crates/rheon-core/src/tobit/fit.rs:64:5: replace density -> f64 with 1.0
+crates/rheon-core/src/tobit/fit.rs:64:5: replace density -> f64 with -1.0
+crates/rheon-core/src/tobit/fit.rs:64:18: replace * with + in density
+crates/rheon-core/src/tobit/fit.rs:64:30: replace * with + in density
+crates/rheon-core/src/tobit/fit.rs:64:26: replace * with + in density
+crates/rheon-core/src/tobit/fit.rs:64:18: replace * with / in density
+crates/rheon-core/src/tobit/fit.rs:64:30: replace * with / in density
+crates/rheon-core/src/tobit/fit.rs:64:26: replace * with / in density
+crates/rheon-core/src/tobit/fit.rs:64:21: delete - in density
+crates/rheon-core/src/tobit/fit.rs:108:10: replace > with == in ln_cdf
+crates/rheon-core/src/tobit/fit.rs:110:17: replace > with == in ln_cdf
+crates/rheon-core/src/tobit/fit.rs:108:10: replace > with < in ln_cdf
+crates/rheon-core/src/tobit/fit.rs:110:17: replace > with < in ln_cdf
+crates/rheon-core/src/tobit/fit.rs:121:18: replace > with == in excess
+crates/rheon-core/src/tobit/fit.rs:121:18: replace > with < in excess
+crates/rheon-core/src/tobit/fit.rs:121:18: replace > with >= in excess
+crates/rheon-core/src/tobit/fit.rs:167:9: replace RowRead::at -> f64 with 0.0
+crates/rheon-core/src/tobit/fit.rs:167:9: replace RowRead::at -> f64 with 1.0
+crates/rheon-core/src/tobit/fit.rs:167:9: replace RowRead::at -> f64 with -1.0
+crates/rheon-core/src/tobit/fit.rs:185:5: replace midpoint -> f64 with 0.0
+crates/rheon-core/src/tobit/fit.rs:185:5: replace midpoint -> f64 with 1.0
+crates/rheon-core/src/tobit/fit.rs:185:5: replace midpoint -> f64 with -1.0
+crates/rheon-core/src/tobit/fit.rs:185:9: replace * with + in midpoint
+crates/rheon-core/src/tobit/fit.rs:185:9: replace * with / in midpoint
+crates/rheon-core/src/tobit/fit.rs:185:14: replace + with - in midpoint
+crates/rheon-core/src/tobit/fit.rs:185:14: replace + with * in midpoint
+crates/rheon-core/src/tobit/fit.rs:201:23: replace - with + in read_row
+crates/rheon-core/src/tobit/fit.rs:217:24: replace - with + in read_row
+crates/rheon-core/src/tobit/fit.rs:201:23: replace - with / in read_row
+crates/rheon-core/src/tobit/fit.rs:217:24: replace - with / in read_row
+crates/rheon-core/src/tobit/fit.rs:201:19: replace * with + in read_row
+crates/rheon-core/src/tobit/fit.rs:217:34: replace * with + in read_row
+crates/rheon-core/src/tobit/fit.rs:217:30: replace * with + in read_row
+crates/rheon-core/src/tobit/fit.rs:201:19: replace * with / in read_row
+crates/rheon-core/src/tobit/fit.rs:217:34: replace * with / in read_row
+crates/rheon-core/src/tobit/fit.rs:217:30: replace * with / in read_row
+crates/rheon-core/src/tobit/fit.rs:232:5: replace read_any -> Option<RowRead> with None
+crates/rheon-core/src/tobit/fit.rs:232:5: replace read_any -> Option<RowRead> with Some(Default::default())
+crates/rheon-core/src/tobit/fit.rs:232:13: replace == with != in read_any
+crates/rheon-core/src/tobit/fit.rs:270:27: replace != with == in read_bracket
+crates/rheon-core/src/tobit/fit.rs:349:17: replace >= with < in read_bracket
+crates/rheon-core/src/tobit/fit.rs:382:5: replace at -> usize with 0
+crates/rheon-core/src/tobit/fit.rs:382:5: replace at -> usize with 1
+crates/rheon-core/src/tobit/fit.rs:382:21: replace + with - in at
+crates/rheon-core/src/tobit/fit.rs:382:12: replace + with - in at
+crates/rheon-core/src/tobit/fit.rs:382:21: replace + with * in at
+crates/rheon-core/src/tobit/fit.rs:382:12: replace + with * in at
+crates/rheon-core/src/tobit/fit.rs:382:17: replace / with % in at
+crates/rheon-core/src/tobit/fit.rs:382:17: replace / with * in at
+crates/rheon-core/src/tobit/fit.rs:382:7: replace * with + in at
+crates/rheon-core/src/tobit/fit.rs:382:7: replace * with / in at
+crates/rheon-core/src/tobit/fit.rs:398:9: replace Design::p -> usize with 0
+crates/rheon-core/src/tobit/fit.rs:398:9: replace Design::p -> usize with 1
+crates/rheon-core/src/tobit/fit.rs:398:17: replace + with - in Design::p
+crates/rheon-core/src/tobit/fit.rs:398:17: replace + with * in Design::p
+crates/rheon-core/src/tobit/fit.rs:403:9: replace Design::np -> usize with 0
+crates/rheon-core/src/tobit/fit.rs:403:9: replace Design::np -> usize with 1
+crates/rheon-core/src/tobit/fit.rs:403:18: replace + with - in Design::np
+crates/rheon-core/src/tobit/fit.rs:403:18: replace + with * in Design::np
+crates/rheon-core/src/tobit/fit.rs:410:9: replace Design::width -> usize with 0
+crates/rheon-core/src/tobit/fit.rs:410:9: replace Design::width -> usize with 1
+crates/rheon-core/src/tobit/fit.rs:410:21: replace + with - in Design::width
+crates/rheon-core/src/tobit/fit.rs:410:17: replace + with - in Design::width
+crates/rheon-core/src/tobit/fit.rs:410:21: replace + with * in Design::width
+crates/rheon-core/src/tobit/fit.rs:410:17: replace + with * in Design::width
+crates/rheon-core/src/tobit/fit.rs:416:9: replace Design::parts -> (&'a[f64], f64, f64, f64, f64) with (Vec::leak(Vec::new()), 0.0, 0.0, 0.0, 0.0)
+crates/rheon-core/src/tobit/fit.rs:416:9: replace Design::parts -> (&'a[f64], f64, f64, f64, f64) with (Vec::leak(Vec::new()), 0.0, 0.0, 0.0, 1.0)
+crates/rheon-core/src/tobit/fit.rs:416:9: replace Design::parts -> (&'a[f64], f64, f64, f64, f64) with (Vec::leak(Vec::new()), 0.0, 0.0, 0.0, -1.0)
+crates/rheon-core/src/tobit/fit.rs:416:9: replace Design::parts -> (&'a[f64], f64, f64, f64, f64) with (Vec::leak(Vec::new()), 0.0, 0.0, 1.0, 0.0)
+crates/rheon-core/src/tobit/fit.rs:416:9: replace Design::parts -> (&'a[f64], f64, f64, f64, f64) with (Vec::leak(Vec::new()), 0.0, 0.0, 1.0, 1.0)
+crates/rheon-core/src/tobit/fit.rs:416:9: replace Design::parts -> (&'a[f64], f64, f64, f64, f64) with (Vec::leak(Vec::new()), 0.0, 0.0, 1.0, -1.0)
+crates/rheon-core/src/tobit/fit.rs:416:9: replace Design::parts -> (&'a[f64], f64, f64, f64, f64) with (Vec::leak(Vec::new()), 0.0, 0.0, -1.0, 0.0)
+crates/rheon-core/src/tobit/fit.rs:416:9: replace Design::parts -> (&'a[f64], f64, f64, f64, f64) with (Vec::leak(Vec::new()), 0.0, 0.0, -1.0, 1.0)
+crates/rheon-core/src/tobit/fit.rs:416:9: replace Design::parts -> (&'a[f64], f64, f64, f64, f64) with (Vec::leak(Vec::new()), 0.0, 0.0, -1.0, -1.0)
+crates/rheon-core/src/tobit/fit.rs:416:9: replace Design::parts -> (&'a[f64], f64, f64, f64, f64) with (Vec::leak(Vec::new()), 0.0, 1.0, 0.0, 0.0)
+crates/rheon-core/src/tobit/fit.rs:416:9: replace Design::parts -> (&'a[f64], f64, f64, f64, f64) with (Vec::leak(Vec::new()), 0.0, 1.0, 0.0, 1.0)
+crates/rheon-core/src/tobit/fit.rs:416:9: replace Design::parts -> (&'a[f64], f64, f64, f64, f64) with (Vec::leak(Vec::new()), 0.0, 1.0, 0.0, -1.0)
+crates/rheon-core/src/tobit/fit.rs:416:9: replace Design::parts -> (&'a[f64], f64, f64, f64, f64) with (Vec::leak(Vec::new()), 0.0, 1.0, 1.0, 0.0)
+crates/rheon-core/src/tobit/fit.rs:416:9: replace Design::parts -> (&'a[f64], f64, f64, f64, f64) with (Vec::leak(Vec::new()), 0.0, 1.0, 1.0, 1.0)
+crates/rheon-core/src/tobit/fit.rs:416:9: replace Design::parts -> (&'a[f64], f64, f64, f64, f64) with (Vec::leak(Vec::new()), 0.0, 1.0, 1.0, -1.0)
+crates/rheon-core/src/tobit/fit.rs:416:9: replace Design::parts -> (&'a[f64], f64, f64, f64, f64) with (Vec::leak(Vec::new()), 0.0, 1.0, -1.0, 0.0)
+crates/rheon-core/src/tobit/fit.rs:416:9: replace Design::parts -> (&'a[f64], f64, f64, f64, f64) with (Vec::leak(Vec::new()), 0.0, 1.0, -1.0, 1.0)
+crates/rheon-core/src/tobit/fit.rs:416:9: replace Design::parts -> (&'a[f64], f64, f64, f64, f64) with (Vec::leak(Vec::new()), 0.0, 1.0, -1.0, -1.0)
+crates/rheon-core/src/tobit/fit.rs:416:9: replace Design::parts -> (&'a[f64], f64, f64, f64, f64) with (Vec::leak(Vec::new()), 0.0, -1.0, 0.0, 0.0)
+crates/rheon-core/src/tobit/fit.rs:416:9: replace Design::parts -> (&'a[f64], f64, f64, f64, f64) with (Vec::leak(Vec::new()), 0.0, -1.0, 0.0, 1.0)
+crates/rheon-core/src/tobit/fit.rs:416:9: replace Design::parts -> (&'a[f64], f64, f64, f64, f64) with (Vec::leak(Vec::new()), 0.0, -1.0, 0.0, -1.0)
+crates/rheon-core/src/tobit/fit.rs:416:9: replace Design::parts -> (&'a[f64], f64, f64, f64, f64) with (Vec::leak(Vec::new()), 0.0, -1.0, 1.0, 0.0)
+crates/rheon-core/src/tobit/fit.rs:416:9: replace Design::parts -> (&'a[f64], f64, f64, f64, f64) with (Vec::leak(Vec::new()), 0.0, -1.0, 1.0, 1.0)
+crates/rheon-core/src/tobit/fit.rs:416:9: replace Design::parts -> (&'a[f64], f64, f64, f64, f64) with (Vec::leak(Vec::new()), 0.0, -1.0, 1.0, -1.0)
+crates/rheon-core/src/tobit/fit.rs:416:9: replace Design::parts -> (&'a[f64], f64, f64, f64, f64) with (Vec::leak(Vec::new()), 0.0, -1.0, -1.0, 0.0)
+crates/rheon-core/src/tobit/fit.rs:416:9: replace Design::parts -> (&'a[f64], f64, f64, f64, f64) with (Vec::leak(Vec::new()), 0.0, -1.0, -1.0, 1.0)
+crates/rheon-core/src/tobit/fit.rs:416:9: replace Design::parts -> (&'a[f64], f64, f64, f64, f64) with (Vec::leak(Vec::new()), 0.0, -1.0, -1.0, -1.0)
+crates/rheon-core/src/tobit/fit.rs:416:9: replace Design::parts -> (&'a[f64], f64, f64, f64, f64) with (Vec::leak(Vec::new()), 1.0, 0.0, 0.0, 0.0)
+crates/rheon-core/src/tobit/fit.rs:416:9: replace Design::parts -> (&'a[f64], f64, f64, f64, f64) with (Vec::leak(Vec::new()), 1.0, 0.0, 0.0, 1.0)
