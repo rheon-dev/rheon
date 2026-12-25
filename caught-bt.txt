@@ -162,3 +162,9 @@ crates/rheon-polars/src/spec/warmup_rules.rs:208:9: replace Spec::gate_reads_bou
 crates/rheon-polars/src/spec/warmup_rules.rs:208:53: replace && with || in Spec::gate_reads_bound
 crates/rheon-polars/src/spec/warmup_rules.rs:208:37: replace && with || in Spec::gate_reads_bound
 crates/rheon-polars/src/spec/warmup_rules.rs:208:56: delete ! in Spec::gate_reads_bound
+crates/rheon-polars/src/bank.rs:976:5: replace process -> Processed<'s> with Default::default()
+crates/rheon-polars/src/bank/drain.rs:135:5: replace read_parent_post -> Option<Vec<f64>> with None
+crates/rheon-polars/src/bank/drain.rs:135:5: replace read_parent_post -> Option<Vec<f64>> with Some(vec![])
+crates/rheon-polars/src/bank/drain.rs:135:5: replace read_parent_post -> Option<Vec<f64>> with Some(vec![0.0])
+crates/rheon-polars/src/bank/drain.rs:135:5: replace read_parent_post -> Option<Vec<f64>> with Some(vec![1.0])
+crates/rheon-polars/src/bank/drain.rs:135:5: replace read_parent_post -> Option<Vec<f64>> with Some(vec![-1.0])
