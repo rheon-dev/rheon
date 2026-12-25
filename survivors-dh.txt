@@ -1,1 +1,0 @@
-crates/rheon-core/src/multinomial/fit.rs:859:14: replace > with >= in exact_scale
