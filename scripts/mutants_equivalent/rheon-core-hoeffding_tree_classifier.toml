@@ -678,3 +678,51 @@ mutation = "replace < with <="
 line_has = "if dx * dx * w < near && is_exact(near) && s > 8.0 * f64::MIN_POSITIVE * w && mean.abs() < 1e300"
 columns = [94]
 why = """at `|mean| = 1e300` either `x` is the mean, which the exact clamp returns, or `(x − mean)²` overflows and is not below `near`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
+function = "HoeffdingTreeClassifier::learn_leaf"
+mutation = "replace * with +"
+columns = [41]
+line_has = '''
+                        Self::mix(obs, mixed, nz, nc, j, f);
+                        if xf != 0.0 {
+                            Self::hold_nonzero(
+                                &mut nz[j * nc..(j + 1) * nc],
+                                (&obs[f * nc..(f + 1) * nc], w2),'''
+why = """the slice goes to `clip_to_nonzero_span` on a feature's first mixed \
+row, where `mix` has just started the nonzero statistics at none (the column was \
+all zero, as a nonzero `xf` in this branch says), so no class counts and the value \
+is returned before the observers' values are read; every mutated range is in bounds"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
+function = "HoeffdingTreeClassifier::learn_leaf"
+mutation = "replace * with /"
+columns = [41]
+line_has = '''
+                        Self::mix(obs, mixed, nz, nc, j, f);
+                        if xf != 0.0 {
+                            Self::hold_nonzero(
+                                &mut nz[j * nc..(j + 1) * nc],
+                                (&obs[f * nc..(f + 1) * nc], w2),'''
+why = """the slice goes to `clip_to_nonzero_span` on a feature's first mixed \
+row, where `mix` has just started the nonzero statistics at none (the column was \
+all zero, as a nonzero `xf` in this branch says), so no class counts and the value \
+is returned before the observers' values are read; every mutated range is in bounds"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
+function = "HoeffdingTreeClassifier::learn_leaf"
+mutation = "replace + with *"
+columns = [50]
+line_has = '''
+                        Self::mix(obs, mixed, nz, nc, j, f);
+                        if xf != 0.0 {
+                            Self::hold_nonzero(
+                                &mut nz[j * nc..(j + 1) * nc],
+                                (&obs[f * nc..(f + 1) * nc], w2),'''
+why = """the slice goes to `clip_to_nonzero_span` on a feature's first mixed \
+row, where `mix` has just started the nonzero statistics at none (the column was \
+all zero, as a nonzero `xf` in this branch says), so no class counts and the value \
+is returned before the observers' values are read; every mutated range is in bounds"""
