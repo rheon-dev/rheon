@@ -596,7 +596,7 @@ fn walk_from_mode(
         add_outer_packed(acc, p, &g);
         [p * g[0] * g[0], p * g[1] * g[1]]
     };
-    let mode = libm::round(shape.mode / h);
+    let mode = (shape.mode / h).round();
     take(mode, &mut acc);
     for dir in [-1.0, 1.0] {
         let mut k = mode;

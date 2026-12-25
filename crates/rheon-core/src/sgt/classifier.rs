@@ -7,7 +7,7 @@
 //! on the weights changes nothing ([`crate::sgt`], "Units").
 //!
 //! **Portability and contracts.** Sigmoid and softmax probabilities call
-//! pure-Rust `libm::exp` because they compute per-row gradients and Hessians
+//! pure-Rust `libm::exp`, and a certain row's margin `libm::log`, because they compute per-row gradients and Hessians
 //! that accumulate across rows and decide discrete tree splits and leaf
 //! updates; probabilities, tree structures, and saved states are bit-identical
 //! across macOS, Linux, and Windows. A zero-weight row predicts out-of-sample

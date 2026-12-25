@@ -135,6 +135,10 @@
 //! target's unit. The regressor's root predicts its rows' weighted mean until
 //! it splits (`init_pred` left out), so a shift of the target moves every
 //! prediction by the shift and no split.
+//!
+//! **Math library.** Calls `libm::tanh` for a certain row's Hessian, since it
+//! accumulates over a leaf's rows and decides discrete outcomes: which cut
+//! splits a leaf, and whether its step's test passes.
 
 use serde::{Deserialize, Serialize};
 
