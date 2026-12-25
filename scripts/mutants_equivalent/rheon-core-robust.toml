@@ -1,0 +1,132 @@
+[[equivalent]]
+file = "crates/rheon-core/src/robust.rs"
+function = "Robust::row_update"
+mutation = "replace > with >="
+line_has = "let psi = if r > 0.0 { tau } else { tau - 1.0 };"
+why = """the line runs only outside the band, `|r| >= h`, and `h = \
+scale·max(quantile_eps, (k/n)^(2/5))` is positive (a positive scale, \
+`quantile_eps` validated `> 0`), so `r` is never 0 there; a NaN fails both \
+alike"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust.rs"
+function = "Robust::band_scales_into"
+mutation = "replace + with *"
+line_has = "let (v, raw) = (cov.cov(i + 1, i + 1), cov.raw(i + 1, i + 1));"
+columns = [70, 77]
+why = """as `EwRidge::solve_centred`'s: both mutants are inside `raw`'s \
+indices, and `raw` is read only as `variance_is_usable`'s second argument, \
+which it ignores; `cov.raw(i * 1, ..)` is still in range. The line moved here \
+from `Robust::solve_centred` (task 160, TC1b), then from \
+`Robust::band_system`, which tested a copy of the Gram, and into \
+`Robust::band_scales_into` with the solves' kept lists (task 297); REG-18 \
+(task 578g) bound `v` and `raw` on one line, so `columns` names `raw`'s two \
+`+` and leaves `v`'s, the first argument, whose mutants three tests catch \
+(task 170)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust.rs"
+function = "<impl OnlineModel for Robust>::step_row_into"
+mutation = "replace > with >="
+line_has = "let aged_rows = if present > 0.0 {"
+why = """`present`, the target's rows decayed at their weights, rounds to 0 \
+only through a decay that leaves `rows`, the same rows decayed one each, \
+under one row (each counted row adds at least the least subnormal to the \
+one and 1 to the other; 0.8 at most over 200,000 random decay sequences at \
+subnormal weights), so `row_update` takes its warm-up arm, `rows < \
+WARM_ROWS·k`, before it reads `aged_rows`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust.rs"
+function = "<impl OnlineModel for Robust>::step_row_into"
+mutation = "replace > with >="
+line_has = "let step = if raw.abs() > most {"
+why = """at `|raw| = most` both arms give the same double: `most.copysign(raw)` \
+is `raw`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust.rs"
+function = "Robust::refit_target"
+mutation = "replace += with *="
+line_has = "self.refit[j].fail();\n            self.solve_failures += 1;"
+why = """the line runs only when no pass's solve factorizes, and every rung of \
+the jitter ladder fails only on a band system with an entry that is not a \
+finite number: the last adds `1e-3 · trace/k` to a positive semidefinite \
+matrix whose rounding is `ε·k` of its largest entry. A row past \
+`INPUT_BOUND` (1e100) is refused before it reaches the sums, and within it \
+the mean-form Gram's entries are at most `(2e100)²`, so no input reaches \
+the line"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust.rs"
+function = "Robust::refit_target"
+mutation = "replace += with -="
+line_has = "self.refit[j].fail();\n            self.solve_failures += 1;"
+why = """as `*=` on the same line: the line runs only when no rung of the \
+jitter ladder factorizes a band system, which inputs within `INPUT_BOUND` \
+cannot make"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust/quantile_refit.rs"
+function = "Robust::refit_quantile"
+mutation = "replace += with *="
+line_has = "self.refit[j].fail();\n            self.solve_failures += 1;"
+why = """as `huber`'s refit's: the line runs only when the first pass's solve \
+fails at every jitter rung, which needs a band system that is not finite, \
+and rows past `INPUT_BOUND` are refused before they reach the sums"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust/quantile_refit.rs"
+function = "Robust::refit_quantile"
+mutation = "replace += with -="
+line_has = "self.refit[j].fail();\n            self.solve_failures += 1;"
+why = """as `*=` on the same line: unreachable for inputs within `INPUT_BOUND`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust/quantile_refit.rs"
+function = "check_change"
+mutation = "replace > with >="
+line_has = "        } else if e > 0.0 {"
+why = """the branch runs where `|e| >= h`, and `h > 0` (a positive finite \
+scale times a width of at least `quantile_eps > 0`), so `e = 0` reaches it \
+only if `h` underflows to 0. There, with `r` or `r − d` at 0, the change \
+is `−d·τ` against the difference of two losses whose zero term is a signed \
+zero (and likewise below): the value and the size agree, a zero's sign \
+aside, which a sum and an absolute value do not read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust/quantile_refit.rs"
+function = "smoothed_check"
+mutation = "replace > with >="
+line_has = "    } else if r > 0.0 {"
+why = """as `check_change`'s: the branch runs where `|r| >= h > 0`, so `r = 0` reaches it only if `h` underflows to 0, and there both arms give a zero, `τ·0` and `(τ − 1)·0`, of opposite signs, which every caller adds or takes the size of alike."""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust.rs"
+function = "<impl OnlineModel for Robust>::step_row_into"
+mutation = "replace match guard emit with true"
+line_has = "Some(crate::Extra::Huber { scale }) if emit => scale,"
+why = """the guard decides only whether a `Huber` buffer the caller's `Step` \
+brought is kept when `emit` is false: kept, nothing writes it (each write \
+is under `if emit`) and the row ends with `out.extra = emit.then_some(..)`, \
+`None`, dropping it, as the original drops it at the `take` -- the same \
+output and the same allocations (`Vec::new()` allocates nothing). The \
+`false` twin allocates a vector of scales a row and is caught \
+(`huber_reports_its_scales_into_the_kept_buffer`)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust.rs"
+function = "Robust::kish_rows"
+mutation = "replace > with >="
+line_has = "if !(squares > 0.0 && squares.is_finite()) {"
+columns = [22]
+why = """at `squares = 0` the else arm reads `present · (present / 0)` as \
+infinite or NaN, which `n < rows` rejects: `rows` either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust.rs"
+function = "Robust::kish_rows"
+mutation = "replace < with <="
+line_has = "if n < rows { n } else { rows }"
+columns = [14]
+why = """at `n == rows` both arms are the same double"""

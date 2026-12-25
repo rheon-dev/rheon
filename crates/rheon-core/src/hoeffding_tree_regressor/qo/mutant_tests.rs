@@ -239,7 +239,8 @@ fn a_reliability_variance_is_s_over_w_less_w2_over_w() {
 
 #[test]
 fn a_splits_merit_is_the_variance_it_removes() {
-    let (l, r): ([(f64, f64); 3], [(f64, f64); 2]) = (
+    type Rows<const N: usize> = [(f64, f64); N];
+    let (l, r): (Rows<3>, Rows<2>) = (
         [(0.0, 1.0), (1.0, 1.0), (0.5, 1.0)],
         [(5.0, 1.0), (7.0, 1.0)],
     );

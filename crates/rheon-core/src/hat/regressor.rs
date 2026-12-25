@@ -1717,6 +1717,9 @@ impl OnlineModel for HatRegressor {
 }
 
 #[cfg(test)]
+mod split_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::leaf_linear::LeafLinearKind;

@@ -1,0 +1,6 @@
+[[equivalent]]
+file = "crates/rheon-polars/src/formula.rs"
+function = "bare_operator"
+mutation = "replace Node::bare_operator -> Option<&OpNode> with None"
+line_has = "pub fn bare_operator(&self) -> Option<&OpNode> {"
+why = """as `short_cuts` -> false: no formula is bare, so every formula takes the lazy engine, which gives the same values to the bit"""

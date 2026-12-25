@@ -1,0 +1,67 @@
+[[equivalent]]
+file = "crates/rheon-core/src/health_ks.rs"
+function = "asymptotic_two_sided_p"
+mutation = "replace * with /"
+line_has = "if term <= 0.25 * f64::EPSILON * sum {"
+columns = [44]
+why = """in the branch of `z < 0.7` the rule runs on a series whose terms fall by \
+at least `e^{-20}` each, so breaking a term earlier or later adds nothing a double \
+holds: the sum is the same to the bit (checked at 139,000 values of `z` over \
+0.005 to 0.7)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/health_ks.rs"
+function = "ks_2samp_stat_sorted"
+mutation = "replace > with >="
+line_has = "if gap > h {"
+why = """at `gap = h` the assignment writes the value `h` holds"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/health_ks.rs"
+function = "exact_unequal_p"
+mutation = "replace > with >="
+line_has = "if n > m {"
+why = """at equal sizes the swap exchanges equal values (`mg = ng` with them)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/health_ks.rs"
+function = "exact_unequal_p"
+mutation = "replace < with <="
+line_has = "let (nj_lo, nj_hi) = if i < m { bounds(i + 1) } else { (1, 0) };"
+why = """at `i = m` the next row's bounds are read only under `rem_i > 0`, which is\
+false there, and no row follows"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/health_ks.rs"
+function = "exact_unequal_p"
+mutation = "replace > with >="
+line_has = "if rem_i > 0 {"
+why = """at `rem = 0` the step's probability is `p · 0`: adding it to `nxt` or to\
+`p_out` adds 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/health_ks.rs"
+function = "exact_unequal_p"
+mutation = "replace > with >="
+line_has = "if rem_j > 0 {"
+why = """at `rem = 0` the step's probability is `p · 0`: adding it to `row` or to\
+`p_out` adds 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/health_ks.rs"
+function = "asymptotic_two_sided_p"
+mutation = "replace * with /"
+line_has = "if term <= 0.25 * f64::EPSILON * sum.abs() {"
+columns = [44]
+why = """the direct series, `z >= 0.7`: the term that stops it has been added,\
+and under either threshold every later one is under half an ulp of the sum\
+(a later term over the sum is at most `eps e^{-6z^2} / 4` of it); the two\
+read the same bits at 1.4 million `z` from 0.7 to 28"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/health_ks.rs"
+function = "FeatureHealthKs::new_clock"
+mutation = "delete field cache from struct KsScratch expression"
+line_has = "cache: vec![None; k],"
+why = """`test` sizes the cache to the features before it reads it, so a cache \
+left empty is the same from the first read"""

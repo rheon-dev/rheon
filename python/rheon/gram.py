@@ -1406,7 +1406,8 @@ def solve(
         ``coef_sum`` fixes the sum of active slopes to a finite scalar. Solved
         by the same Rust primal active-set QP as bounded
         :func:`rheon.spec.ewridge` (matching it to the bit), emitting
-        :class:`~rheon.ReadinessWarning` if any ridge hits the iteration limit.
+        :class:`~rheon.ReadinessWarning` if any ridge ends on a point that does
+        not meet the optimality conditions.
         Mutually exclusive with ``constraints``. Default ``None``.
 
     .. rubric:: Returns
@@ -1533,8 +1534,9 @@ def solve(
             if any(hit_max_iter):
                 warnings.warn(
                     ReadinessWarning(
-                        "rheon.gram.solve: bounded quadratic program reached its iteration "
-                        "limit on one or more ridges; returning the best feasible iterate."
+                        "rheon.gram.solve: the bounded quadratic program ended on a point "
+                        "that does not meet its optimality conditions on one or more ridges; "
+                        "returning its last iterate."
                     ),
                     stacklevel=_user_stacklevel(),
                 )

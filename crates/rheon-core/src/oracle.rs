@@ -82,6 +82,43 @@ pub(crate) fn quad_form(a: &[f64], u: &[f64]) -> f64 {
     u.iter().zip(solve(a, u)).map(|(ui, xi)| ui * xi).sum()
 }
 
+/// Each row's prediction by the Bayes filter of `y_t = z_tᵀβ_t + N(0, r)`,
+/// `β_t` a random walk whose coefficient `i` steps with variance `q[i]` a
+/// row from `β_0 ~ N(0, p0 I)`: the least mean squared error any forecast
+/// from the rows before it has, given the truth's own `q`, `r` and `p0`. In
+/// the information form, the posterior precision `J` and `h = J β` summed a
+/// row at a time and each walk step inverted out and back by [`inverse`],
+/// which shares no arithmetic with a covariance recursion.
+pub(crate) fn walk_filter(rows: &[(Vec<f64>, f64)], q: &[f64], r: f64, p0: f64) -> Vec<f64> {
+    let n = q.len();
+    let mut j: Vec<f64> = (0..n * n)
+        .map(|ij| if ij / n == ij % n { 1.0 / p0 } else { 0.0 })
+        .collect();
+    let mut h = vec![0.0; n];
+    let mut out = Vec::with_capacity(rows.len());
+    for (t, (z, y)) in rows.iter().enumerate() {
+        let beta = solve(&j, &h);
+        if t > 0 {
+            let mut p = inverse(&j);
+            for i in 0..n {
+                p[i * n + i] += q[i];
+            }
+            j = inverse(&p);
+            h = (0..n)
+                .map(|i| (0..n).map(|c| j[i * n + c] * beta[c]).sum())
+                .collect();
+        }
+        out.push(z.iter().zip(&beta).map(|(a, b)| a * b).sum());
+        for i in 0..n {
+            for c in 0..n {
+                j[i * n + c] += z[i] * z[c] / r;
+            }
+            h[i] += z[i] * y / r;
+        }
+    }
+    out
+}
+
 /// `Tᵀ A T`, row-major, for square `n x n` matrices `T` and `A`, computed by
 /// faer's matrix multiplication.
 pub(crate) fn congruence(t: &[f64], a: &[f64]) -> Vec<f64> {

@@ -1578,6 +1578,8 @@ impl Sandwich {
             l => l,
         };
         if lag == Lag::WindowDefinite {
+            #[cfg(test)]
+            DEFINITE_TESTS.set(DEFINITE_TESTS.get() + 1);
             // The window's meat where it is positive definite; Bartlett's
             // where not, which is by construction (module docs of
             // `hac_kernel`).
@@ -1681,6 +1683,8 @@ impl Sandwich {
         } else {
             left.clear();
             for m in 0..n {
+                #[cfg(test)]
+                SOLVED_ALONE.with(|c| c.set(c.get() + 1));
                 solve_kept(&col[m * pp..(m + 1) * pp], p, p, work, v);
                 left.extend_from_slice(v);
             }
@@ -1694,6 +1698,8 @@ impl Sandwich {
         } else {
             v.clear();
             for m in 0..n {
+                #[cfg(test)]
+                SOLVED_ALONE.with(|c| c.set(c.get() + 1));
                 solve_kept(&left_t[m * pp..(m + 1) * pp], p, p, work, left);
                 v.extend_from_slice(left);
             }
@@ -1772,6 +1778,8 @@ impl Sandwich {
     /// Bartlett's meat and then the window's, from one pass over the lag
     /// sums, appended to `sc.meats`.
     fn push_floored_meats(&self, sc: &mut CovScratch, p: usize) {
+        #[cfg(test)]
+        FLOORED_PAIRS.set(FLOORED_PAIRS.get() + 1);
         let pp = p * p;
         let CovScratch { pos, meats, .. } = sc;
         let at = meats.len();
@@ -2418,6 +2426,14 @@ impl Sandwich {
             solve_wald(solves, out, sub, x)
         })
     }
+}
+
+// What a read does that its result cannot show (`cost_tests`): the
+// definiteness tests of a window's meat, and the pairs of floored meats built.
+#[cfg(test)]
+thread_local! {
+    static DEFINITE_TESTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static FLOORED_PAIRS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]
@@ -3720,6 +3736,9 @@ mod tests {
 }
 
 #[cfg(test)]
+mod cost_tests;
+
+#[cfg(test)]
 mod cover_tests;
 
 #[cfg(test)]
@@ -3727,3 +3746,27 @@ mod kernel_tests;
 
 #[cfg(test)]
 mod penalty_tests;
+
+#[cfg(test)]
+thread_local! {
+    /// The meats this thread solved one at a time ([`Sandwich::sandwiches`]):
+    /// past [`BATCH_MAX`] they must be, up to it they need not be, and no
+    /// output shows which.
+    static SOLVED_ALONE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+#[path = "sandwich/mutant_tests.rs"]
+mod mutant_tests;
+
+#[cfg(test)]
+mod reads_tests;
+
+#[cfg(test)]
+mod state_tests;
+
+#[cfg(test)]
+mod sums_tests;
+
+#[cfg(test)]
+mod guard_tests;

@@ -746,4 +746,6 @@ impl GedFit {
 }
 
 #[cfg(test)]
+mod mutant_tests;
+#[cfg(test)]
 mod tests;

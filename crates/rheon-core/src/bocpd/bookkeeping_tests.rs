@@ -191,3 +191,37 @@ fn a_prune_takes_the_exponential_only_where_it_can_decide() {
     let band = prune_band(1e-300);
     assert!(band.0.is_nan() && band.1.is_nan());
 }
+
+/// A fold of a tail too light to move its heaviest run's joint still drops
+/// that tail's mass from the whole: the sum taken before the fold is of a
+/// joint no longer there, and is not held.
+#[test]
+fn a_fold_of_negligible_runs_does_not_hold_the_sum_from_before_it() {
+    let c = BocpdCfg {
+        max_run: 100,
+        ..cfg(1)
+    };
+    let mut m = Bocpd::new(c).unwrap();
+    let mut g = Normals::new(5);
+    for _ in 0..4 {
+        m.step(&[g.normal()], &[], 1.0, 1.0);
+    }
+    assert_eq!(m.runs.len(), 5);
+    m.cfg.max_run = 3;
+    m.logjoint = vec![
+        -1000.5102238458372,
+        -1000.9986835681925,
+        -1000.0,
+        -1031.0109608948746,
+        -1032.2451986117762,
+    ];
+    let before = log_sum_exp(&m.logjoint);
+    m.prune(None);
+    assert_eq!(m.logjoint.len(), 3);
+    assert_eq!(m.logjoint[2], -1000.0, "the tail moved its heaviest");
+    let after = log_sum_exp(&m.logjoint);
+    assert_ne!(before.to_bits(), after.to_bits());
+    if let Some(z) = m.joint_z.0 {
+        assert_eq!(z.to_bits(), after.to_bits());
+    }
+}

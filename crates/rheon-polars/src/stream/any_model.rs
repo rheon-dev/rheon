@@ -259,11 +259,38 @@ impl AnyModel {
         limit: f64,
     ) -> bool {
         if let AnyModel::Kalman(m) = self {
-            m.bound_gate_into(out, limit) || m.row_error_inflation_at(x, d_clock, Some(weight), out)
+            m.bound_gate_into(out) || m.row_error_inflation_at(x, d_clock, Some(weight), out)
         } else if let (AnyModel::EwRidge(m), Some(pre)) = (self, prior_pre) {
             m.inflation_with_prior_into(Some(pre), out, limit)
         } else {
             self.error_inflation_gate_into(x, d_clock, out, limit)
+        }
+    }
+
+    /// The noise gate's statistic per target for the coefficients a
+    /// `prior_from` parent hands down, which belong to no row: what the gate
+    /// reads of the fit alone, for the gate at `limit`. That is the gate's own
+    /// statistic on every model whose gate ignores the row (`ewridge` with no
+    /// window, with `prior_pre`, its own parent's prior; `rls`; `lasso`;
+    /// `kalman` under the bound), and the row statistic's mean over the design
+    /// where it reads the row (`glm`, and `kalman`'s per-row form of an older
+    /// state). A windowed `ewridge`'s gate reads both, the fit and the row's
+    /// own leverage (`EwRidge::gate_unless_moot`): only the fit's part is read
+    /// here, so it hands down on rows whose features alone withhold it.
+    /// `false` for a model without one.
+    pub fn handover_inflation_into(
+        &self,
+        prior_pre: Option<&[f64]>,
+        out: &mut Vec<f64>,
+        limit: f64,
+    ) -> bool {
+        match self {
+            AnyModel::EwRidge(m) => m.inflation_with_prior_into(prior_pre, out, limit),
+            // `error_inflation_into` reads the fit's own memory once a start
+            // gate has opened, where the gate itself stays open.
+            AnyModel::Rls(m) => m.error_inflation_gate_into(&[], 0.0, out, limit),
+            AnyModel::Kalman(m) => m.bound_gate_into(out) || m.error_inflation_into(out),
+            _ => self.error_inflation_into(out),
         }
     }
 
@@ -275,6 +302,12 @@ impl AnyModel {
             AnyModel::EwRidge(m) => m.unjudged_slots(),
             _ => Vec::new(),
         }
+    }
+
+    /// Whether slot `s` holds a fit solved under a parent's prior
+    /// ([`rheon_core::EwRidge::fit_under_prior`]); no other model takes one.
+    pub fn fit_under_prior(&self, s: usize) -> bool {
+        matches!(self, AnyModel::EwRidge(m) if m.fit_under_prior(s))
     }
 
     /// `&self` per-row error inflation with an optional cold-start `prior_pre`
@@ -436,8 +469,8 @@ impl AnyModel {
 
     /// The next step's row is learned late, its weight aged by `age`
     /// ([`OnlineModel::hold_row_age`]).
-    pub fn hold_row_age(&mut self, age: f64) {
-        dispatch!(self, m => m.hold_row_age(age))
+    pub fn hold_row_age(&mut self, age: f64, clock: f64) {
+        dispatch!(self, m => m.hold_row_age(age, clock))
     }
 
     /// Which window a read at `stamp` reads where it differs from the
@@ -741,18 +774,6 @@ impl AnyModel {
         dispatch!(self, m => m.set_gram_threads(threads))
     }
 
-    /// Whether the bank returns the group's refit reservation as its refits
-    /// run ([`OnlineModel::set_refit_returned`]).
-    pub fn set_refit_returned(&mut self, on: bool) {
-        dispatch!(self, m => m.set_refit_returned(on))
-    }
-
-    /// Whether a sibling `half_life` instance in the same group still holds a
-    /// pending refit ([`OnlineModel::set_sibling_refit_pending`]).
-    pub fn set_sibling_refit_pending(&mut self, on: bool) {
-        dispatch!(self, m => m.set_sibling_refit_pending(on))
-    }
-
     /// Set the model's window edge ([`OnlineModel::set_window_closed`]).
     pub fn set_window_closed(&mut self, closed: rheon_core::WindowClosed) {
         dispatch!(self, m => m.set_window_closed(closed))
@@ -778,6 +799,12 @@ impl AnyModel {
     /// ([`OnlineModel::set_inflation_form`]).
     pub fn set_inflation_form(&mut self, form: rheon_core::InflationForm) {
         dispatch!(self, m => m.set_inflation_form(form))
+    }
+
+    /// The noise gate's limit, for a model whose gate stays open once
+    /// opened ([`OnlineModel::set_inflation_limit`]).
+    pub fn set_inflation_limit(&mut self, limit: f64) {
+        dispatch!(self, m => m.set_inflation_limit(limit))
     }
 
     /// Each slot's spread deflator before the row
@@ -1112,6 +1139,16 @@ impl AnyModel {
             AnyModel::HatRegressor(m) => (Some(m.n_switch_alternate_trees()), None),
             AnyModel::AmRules(m) => (None, Some(m.n_drifts_detected())),
             _ => (None, None),
+        }
+    }
+
+    /// The rows `fm` held back from its coefficients, a feature past its
+    /// bound ([`rheon_core::Fm::rows_passed_over`]), for `summary()`; `None`
+    /// for every other model.
+    pub fn rows_passed_over(&self) -> Option<u64> {
+        match self {
+            AnyModel::Fm(m) => Some(m.rows_passed_over()),
+            _ => None,
         }
     }
 

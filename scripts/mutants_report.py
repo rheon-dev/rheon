@@ -4,7 +4,7 @@
         [--fail-on-missed] [--expect-runs N] [--fail-on-incomplete]
 
 Reads each run's `outcomes.json` (several, for a sharded pass), drops the
-missed mutants `scripts/mutants_equivalent.toml` names, sets apart those
+missed mutants `scripts/mutants_equivalent/` names, sets apart those
 `scripts/mutants_tolerated.toml` names, and prints a Markdown report: the
 counts, then every remaining survivor by file with the line it mutates, then
 every timeout, then the tolerated ones by kind. A timeout a `loop` entry of the
@@ -70,7 +70,18 @@ REPO = Path(__file__).resolve().parents[1]
 #: fails as rheon-core does.
 ADVISORY = ("crates/rheon-polars/src/",)
 FAILING_IN_ADVISORY = ("crates/rheon-polars/src/span.rs",)
-EQUIVALENTS = REPO / "scripts" / "mutants_equivalent.toml"
+#: The mutants no test can catch: on every input the code can receive, the
+#: mutated line computes what the original does. One file a module, named by
+#: its crate and its first path under `src/`.
+#:
+#: Each entry names the file, the function, the mutation as cargo-mutants
+#: spells it, and code the mutated line must contain, and, where a line holds
+#: the same operator twice and only some of them are equivalent, the
+#: `columns` the mutation may sit at. So an entry follows its line when code
+#: above it moves, and lapses when the line itself changes. Add one only with
+#: the reason no input can tell the two apart (docs/TESTING.md, "Mutation
+#: survivors").
+EQUIVALENTS = REPO / "scripts" / "mutants_equivalent"
 TOLERATED = REPO / "scripts" / "mutants_tolerated.toml"
 #: cargo-mutants and nextest colour what they print when CARGO_TERM_COLOR is
 #: `always`, in a file too.
@@ -91,7 +102,11 @@ COMPILER_ERROR = re.compile(r"^error(?:\[E\d+\])?: .*\n(?:.+\n)*?\s*--> \S+\.rs:
 
 
 def load_equivalents(path: Path = EQUIVALENTS) -> list[dict]:
-    return tomllib.loads(path.read_text(encoding="utf-8")).get("equivalent", [])
+    return [
+        entry
+        for file in sorted(path.glob("*.toml"))
+        for entry in tomllib.loads(file.read_text(encoding="utf-8")).get("equivalent", [])
+    ]
 
 
 def load_tolerated(path: Path = TOLERATED) -> list[dict]:
@@ -359,7 +374,7 @@ def report(
         for kind in sorted(kept):
             lines += [f"**{kind}** ({len(kept[kind])})", *sorted(kept[kind]), ""]
     if excused:
-        lines += ["", "### Equivalent, not counted (scripts/mutants_equivalent.toml)", "", *excused]
+        lines += ["", "### Equivalent, not counted (scripts/mutants_equivalent/)", "", *excused]
     return "\n".join(lines).rstrip() + "\n", missed
 
 

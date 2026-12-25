@@ -206,7 +206,6 @@ fn a_single_value_is_tagged_only_where_it_has_no_literal() {
 /// of its elements.
 #[test]
 fn the_optional_nested_list_names_what_it_expected() {
-    use serde::de::IntoDeserializer;
     let mut d = serde_json::Deserializer::from_str("5");
     let e = vec_opt_vec_vec_f64_or_tag::deserialize(&mut d)
         .expect_err("refused")

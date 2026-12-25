@@ -15,6 +15,8 @@ type Spec = [(&'static str, &'static [(&'static str, u32)], &'static str)];
 
 include!("reference_values.rs");
 
+mod mutants;
+mod mutants_scale;
 mod part4;
 mod part5;
 mod scale;

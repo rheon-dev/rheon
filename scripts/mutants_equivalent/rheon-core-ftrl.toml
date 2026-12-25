@@ -1,0 +1,8 @@
+[[equivalent]]
+file = "crates/rheon-core/src/ftrl.rs"
+function = "Ftrl::weight_of"
+mutation = "replace < with <="
+line_has = "let sgn = if zz < 0.0 { -1.0 } else { 1.0 };"
+why = """the line runs only where |zz| > l1, and l1 >= 0 is validated, so zz \
+is never zero there (a NaN zz fails both comparisons alike): < 0 and <= 0 \
+agree on every value it takes"""
