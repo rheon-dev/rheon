@@ -6122,3 +6122,24 @@ function = "constant_variance"
 mutation = "replace * with +"
 line_has = "let sound = fit.decrement * scale <= SOUND_DECREMENT"
 why = "the decrement inside the set is never more than the fit's own, so the second term is true wherever the first is, and `d + s ≤ c` puts both below `c < 1`, where `d · s ≤ c` too"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "fit"
+mutation = "replace > with >="
+line_has = "&& om > 0.0"
+why = "the set holds `ω` at its floor, `10⁻⁶` of the rows' mean square, or above, so `ω = 0` only where every row is 0, and there no start is fitted"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "fit"
+mutation = "replace && with ||"
+line_has = "let qml_scale = if dist == GarchDist::Normal && info.f.is_finite() {"
+why = "a t's factor is 1 whatever this reads, and a normal's likelihood that is not finite gives a factor of 1 too"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "fit"
+mutation = "replace && with ||"
+line_has = "let lr_scale = if dist == GarchDist::Normal && info.f.is_finite() {"
+why = "a t keeps no score outer product, so its scale is 1, and a normal's information that is not finite gives 1 too"
