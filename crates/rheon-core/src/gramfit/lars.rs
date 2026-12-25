@@ -699,3 +699,7 @@ impl Factor {
 #[cfg(test)]
 #[path = "lars_mutant_tests.rs"]
 mod mutant_tests;
+
+#[cfg(test)]
+#[path = "lars_value_tests.rs"]
+mod value_tests;

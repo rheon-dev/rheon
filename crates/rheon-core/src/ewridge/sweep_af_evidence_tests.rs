@@ -62,6 +62,7 @@ fn slot() -> EvidenceSlot {
 /// at least 0, a `kk x kk` covariance with a positive scale and a finite
 /// mean per column, columns inside the features and a positive finite size.
 #[test]
+#[allow(clippy::type_complexity)]
 fn a_slot_of_each_wrong_shape_is_refused() {
     assert!(slot().has_shape(4));
     let mut ok = slot();
@@ -176,6 +177,7 @@ fn each_evidence_slot_is_its_own_target_and_set() {
 /// Under pairwise gaps a slot's size is its target's own Kish size, over the
 /// rows the target is present on.
 #[test]
+#[allow(clippy::needless_range_loop)]
 fn a_pairwise_evidence_fit_reads_its_targets_own_size() {
     let mut c = evidence_cfg(2, 2);
     c.target_gaps = TargetGaps::Pairwise;

@@ -1,0 +1,7 @@
+[[tolerated]]
+file = "crates/rheon-polars/src/atomic.rs"
+function = "clear_stale"
+mutation = "replace > with >="
+line_has = ".is_some_and(|age| age > STALE_AFTER);"
+kind = "tie"
+why = """the two part only for a file whose age is exactly a week, read against `now` taken inside the call: no file can be made exactly that old to the nanosecond at the moment of the read"""

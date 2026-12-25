@@ -1,0 +1,40 @@
+[[tolerated]]
+file = "crates/rheon-core/src/hst.rs"
+function = "bisect_right"
+mutation = "replace + with *"
+line_has = "let mid = lo + (hi - lo) / 2;"
+kind = "loop"
+why = """`mid` can fall below `lo`, so the interval stops shrinking: the loop \
+does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hst.rs"
+function = "bisect_right"
+mutation = "replace < with <="
+line_has = "while lo < hi {"
+kind = "loop"
+why = """with `<=` the loop runs on at `lo == hi`, where a target below the value there leaves `hi` where it is for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hst.rs"
+function = "bisect_right"
+mutation = "replace < with =="
+line_has = "while lo < hi {"
+kind = "loop"
+why = """with `==` the loop runs only at `lo == hi`, where a target below the value there leaves `hi` where it is for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hst.rs"
+function = "bisect_right"
+mutation = "replace / with %"
+line_has = "let mid = lo + (hi - lo) / 2;"
+kind = "loop"
+why = """with `%` the midpoint of a range of one step is its top, so a target below the value there leaves `hi` where it is for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hst.rs"
+function = "bisect_right"
+mutation = "replace + with *"
+line_has = "lo = mid + 1;"
+kind = "loop"
+why = """`lo = mid` makes no step when the midpoint is `lo`, so the loop repeats for ever"""

@@ -60,7 +60,8 @@ fn zero(i: usize) -> bool {
 /// a number clock `t` in quarter steps with one gap past every cap at row
 /// 260, the same instants as a `Datetime` `ts`, a clock `tb` that steps back
 /// on a zero row (300) and on a weighted one (340), each as a `Datetime`
-/// too (`tbs`), a session `s` of 40 rows, label times `lt` and `lts` a
+/// too (`tbs`), a session `s` of 40 rows, the same session on the weighted
+/// rows but another on the zero rows inside one (`sz`), label times `lt` and `lts` a
 /// quarter step to three steps after each row, and a block key `g` for
 /// `rcov`. And `tn`, a number clock whose steps are not sums a double holds
 /// exactly (tenths, and a third), with `tbn` its step back and `ltn` its
@@ -72,7 +73,8 @@ fn frame() -> DataFrame {
     let mut r = lcg(7);
     let mut cols: [Vec<f64>; 12] = Default::default();
     let [t, tb, x0w, x1w, y, yb, w, wb, lt, tn, tbn, ltn] = &mut cols;
-    let (mut x0, mut x1, mut lab, mut g, mut s) = (vec![], vec![], vec![], vec![], vec![]);
+    let (mut x0, mut x1, mut lab, mut g) = (vec![], vec![], vec![], vec![]);
+    let (mut s, mut sz) = (vec![], vec![]);
     let (mut clock, mut odd) = (0.0f64, 0.0f64);
     for i in 0..N {
         if i > 0 {
@@ -119,6 +121,11 @@ fn frame() -> DataFrame {
         lt.push(clock + 0.25 * (1.0 + (12.0 * (r() + 1.0) / 2.0).floor()));
         g.push((i / 50) as i64);
         s.push((i / 40) as i64);
+        sz.push(if z && i % 40 != 0 {
+            -1
+        } else {
+            (i / 40) as i64
+        });
     }
     let ns = |v: &[f64]| {
         Series::new(
@@ -134,7 +141,7 @@ fn frame() -> DataFrame {
     let [f0, f1, f2] = one_factor(N);
     df!("t" => t.clone(), "ts" => ts, "tb" => tb.clone(), "tbs" => tbs, "x0" => x0,
         "x1" => x1, "y" => y.clone(), "yb" => yb.clone(), "lab" => lab, "w" => w.clone(),
-        "wb" => wb.clone(), "lt" => lt.clone(), "lts" => lts, "g" => g, "s" => s,
+        "wb" => wb.clone(), "lt" => lt.clone(), "lts" => lts, "g" => g, "s" => s, "sz" => sz,
         "tn" => tn.clone(), "tbn" => tbn.clone(), "ltn" => ltn.clone(),
         "yg" => gjr_returns(N), "f0" => f0, "f1" => f1, "f2" => f2)
     .unwrap()
@@ -566,6 +573,38 @@ const SPECS: &[(&str, &str, &str, &[Clock])] = &[
         r#"{"type": "ewridge"}"#,
         r#""targets": ["y"], "features": ["x0", "x1"], "half_life": @40, "session": "s",
            "session_gap": "reset""#,
+        ALL,
+    ),
+    // A row of weight 0 that begins a session is scored by a fresh instance,
+    // the stream's own set aside for it: with everything an instance keeps
+    // beside its model, so that whatever is not put back parts the states.
+    // On `sz`, whose session goes on after the row: a restart hides the loss.
+    (
+        "ewridge_session_reset_grid",
+        r#"{"type": "ewridge"}"#,
+        r#""targets": ["y"], "features": ["x0", "x1"], "half_life": [@10, @80],
+           "emit_averaged": true, "emit_selected": true, "session": "sz",
+           "session_gap": "reset""#,
+        ALL,
+    ),
+    (
+        "ewridge_session_reset_diagnostics",
+        r#"{"type": "ewridge"}"#,
+        r#""targets": ["y"], "features": ["x0", "x1"], "half_life": @40, "session": "sz",
+           "session_gap": "reset", "embargo": @3, "gap_cap": @20, "emit_sigma": true,
+           "emit_zscore": true, "emit_metrics": true, "emit_autocorr": true,
+           "emit_calibration": true, "emit_breaks": true, "emit_specification": true,
+           "emit_tails": true, "resid_quantiles": [0.1, 0.9], "conformal": 0.8,
+           "conformal_rate": "auto", "emit_conformal_p": true, "emit_drift": true,
+           "drift_threshold": @20, "drift_action": "reset""#,
+        ALL,
+    ),
+    (
+        "ewridge_session_reset_levels",
+        r#"{"type": "ewridge", "window_size": @30}"#,
+        r#""targets": ["y"], "features": ["x0", "x1"], "half_life": @40, "session": "sz",
+           "session_gap": "reset", "emit_sigma": true,
+           "conformal": [0.5, 0.8], "conformal_symmetric": false, "emit_metrics": true"#,
         ALL,
     ),
     (
@@ -2075,4 +2114,54 @@ fn rule_9s_cut_is_at_exactly_zero() {
             );
         }
     }
+}
+
+/// A bandit draws an arm for each row, the rows held unlearned ahead of it
+/// counted. A row of weight 0 that begins a session under `session_gap =
+/// "reset"` is a fresh stream's first row, which has none ahead: it drew past
+/// the rows the closed session held, so its arm was not the one `predict` and
+/// a fresh bank draw.
+#[test]
+fn a_weight_zero_row_that_begins_a_session_draws_a_fresh_banks_arm() {
+    let n = 12;
+    let df = df!(
+        "x" => (0..n).map(|i| (i as f64).sin()).collect::<Vec<_>>(),
+        "y" => (0..n).map(|i| (i as f64).cos()).collect::<Vec<_>>(),
+        "a" => (0..n).map(|i| if i % 2 == 0 { "a" } else { "b" }).collect::<Vec<_>>(),
+        "t" => (0..n).map(f64::from).collect::<Vec<_>>(),
+        "s" => (0..n).map(|i| i64::from(i == n - 1)).collect::<Vec<_>>(),
+        "w" => (0..n).map(|i| f64::from(i < n - 1)).collect::<Vec<_>>(),
+    )
+    .unwrap();
+    let (before, row) = (df.slice(0, n as usize - 1), df.slice(i64::from(n) - 1, 1));
+    let arm = |cols: Vec<Column>| {
+        let out = DataFrame::new(1, cols)
+            .unwrap()
+            .unnest(["m"], None)
+            .unwrap();
+        cells(out.column("arm").unwrap())[0].clone()
+    };
+    let mut arms = std::collections::BTreeSet::new();
+    for seed in 0..20 {
+        let spec = spec_of(&format!(
+            r#"{{"name": "m", "model": {{"type": "bandit", "arms": ["a", "b"],
+                "policy": "epsilon_greedy", "epsilon": 1.0, "ridge": 1.0, "seed": {seed}}},
+                "targets": ["y", "a"], "features": ["x"], "half_life": 50.0, "clock": "t",
+                "gap_cap": 100.0, "session": "s", "session_gap": "reset", "weight": "w",
+                "embargo": 4.0}}"#
+        ));
+        let bank = || Bank::new(vec![spec.clone()]).unwrap();
+        let mut held = bank();
+        held.fit_predict(&before).unwrap();
+        let predicted = arm(held.predict(&row).unwrap());
+        let drawn = arm(held.fit_predict(&row).unwrap());
+        let fresh = arm(bank().fit_predict(&row).unwrap());
+        let whole = bank().fit_predict(&df).unwrap();
+        let whole = arm(whole.iter().map(|c| c.slice(i64::from(n) - 1, 1)).collect());
+        assert_eq!(drawn, fresh, "seed {seed}: a fresh bank's");
+        assert_eq!(drawn, predicted, "seed {seed}: predict's");
+        assert_eq!(drawn, whole, "seed {seed}: in one chunk");
+        arms.insert(drawn);
+    }
+    assert_eq!(arms.len(), 2, "both arms drawn");
 }

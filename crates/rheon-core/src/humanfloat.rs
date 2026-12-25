@@ -531,7 +531,7 @@ impl Serialize for OptF64 {
 }
 
 #[cfg(test)]
-mod mutant_tests;
+mod tagged_list_tests;
 
 #[cfg(test)]
 mod tests {
@@ -820,3 +820,6 @@ mod tests {
         assert!(from_mp.v[1].as_ref().unwrap()[0][1].is_nan());
     }
 }
+
+#[cfg(test)]
+mod mutant_tests;

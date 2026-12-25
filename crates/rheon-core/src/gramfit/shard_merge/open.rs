@@ -579,3 +579,7 @@ impl OpenEwCov {
             * (1 + usize::from(self.q.is_some()) + self.s.len() + self.p.len() + self.t.len())
     }
 }
+
+#[cfg(test)]
+#[path = "open_value_tests.rs"]
+mod value_tests;

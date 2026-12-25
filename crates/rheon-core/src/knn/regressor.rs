@@ -390,3 +390,7 @@ impl OnlineModel for KnnRegressor {
         self.cfg.knn.n_features
     }
 }
+
+#[cfg(test)]
+#[path = "regressor_mutant_tests.rs"]
+mod mutant_tests;

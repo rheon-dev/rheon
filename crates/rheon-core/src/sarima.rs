@@ -1616,6 +1616,8 @@ impl OnlineModel for Sarima {
 }
 
 #[cfg(test)]
+mod ax_tests;
+#[cfg(test)]
 mod decay_tests;
 #[cfg(test)]
 mod est_tests;

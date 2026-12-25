@@ -1,4 +1,3 @@
-
 [[equivalent]]
 file = "crates/rheon-core/src/qp.rs"
 function = "jacobi_eigh"

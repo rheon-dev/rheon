@@ -5,7 +5,7 @@
 
 Reads each run's `outcomes.json` (several, for a sharded pass), drops the
 missed mutants `scripts/mutants_equivalent/` names, sets apart those
-`scripts/mutants_tolerated.toml` names, and prints a Markdown report: the
+`scripts/mutants_tolerated/` names, and prints a Markdown report: the
 counts, then every remaining survivor by file with the line it mutates, then
 every timeout, then the tolerated ones by kind. A timeout a `loop` entry of the
 tolerated list names, a mutant that makes a loop endless, is listed with the
@@ -82,7 +82,39 @@ FAILING_IN_ADVISORY = ("crates/rheon-polars/src/span.rs",)
 #: the reason no input can tell the two apart (docs/TESTING.md, "Mutation
 #: survivors").
 EQUIVALENTS = REPO / "scripts" / "mutants_equivalent"
-TOLERATED = REPO / "scripts" / "mutants_tolerated.toml"
+#: Survivors kept on purpose: a test could tell each from the original, but
+#: only by a difference no caller can act on, or only where no test build can
+#: go. One file a module, as the equivalents are; the report shows them apart
+#: from the survivors and fails on none of them (task 158).
+#:
+#: An entry matches as an equivalent does (scripts/mutants_equivalent/):
+#: by file, function, the mutation as cargo-mutants spells it, and code the
+#: mutated line must contain. `columns`, where given, are the columns the
+#: mutation may sit at, for a line holding the same operator at a column a
+#: test does catch; a `line_has` over two lines takes in the line before,
+#: for a line whose twin in the same function a test does catch. `kind` says
+#: why the survivor is kept:
+#:
+#:   rounding     the two differ only in a result's last bits
+#:   below-error  the two differ by less than the computation's own error:
+#:                its grid's, or its stopping tolerance
+#:   tie          the two part only at an exact equality of two continuous
+#:                statistics, which no input can be built to reach
+#:   test-build   the line runs only where no test build gets: after a
+#:                debug_assert! has failed, or on a platform the mutation runs
+#:                are not on
+#:   input-bound  the two part only past the documented input bound
+#:   slow         the line runs only where one call costs about 30 s in a
+#:                debug build, too slow for the suite
+#:   loop         the mutant makes a loop endless: an iteration that changes
+#:                nothing repeats for ever, so the test hangs at the time
+#:                limit rather than fails, and only a bound on the iterations
+#:                in the code itself would make it fail. The report sets such
+#:                a timeout apart as it sets a tolerated survivor apart
+#:
+#: tests/test_mutants_report.py checks every entry still finds its line. Add
+#: one only with the measured size of the difference.
+TOLERATED = REPO / "scripts" / "mutants_tolerated"
 #: cargo-mutants and nextest colour what they print when CARGO_TERM_COLOR is
 #: `always`, in a file too.
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
@@ -110,7 +142,11 @@ def load_equivalents(path: Path = EQUIVALENTS) -> list[dict]:
 
 
 def load_tolerated(path: Path = TOLERATED) -> list[dict]:
-    return tomllib.loads(path.read_text(encoding="utf-8")).get("tolerated", [])
+    return [
+        entry
+        for file in sorted(path.glob("*.toml"))
+        for entry in tomllib.loads(file.read_text(encoding="utf-8")).get("tolerated", [])
+    ]
 
 
 def mutation_of(name: str) -> str:
@@ -370,7 +406,7 @@ def report(
             *sorted(hung),
         ]
     if kept:
-        lines += ["", "### Tolerated, not counted (scripts/mutants_tolerated.toml)", ""]
+        lines += ["", "### Tolerated, not counted (scripts/mutants_tolerated/)", ""]
         for kind in sorted(kept):
             lines += [f"**{kind}** ({len(kept[kind])})", *sorted(kept[kind]), ""]
     if excused:

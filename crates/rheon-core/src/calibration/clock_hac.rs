@@ -1105,3 +1105,6 @@ mod tests {
         assert!(checked > 200, "checked={checked}");
     }
 }
+
+#[cfg(test)]
+mod mutant_tests;
