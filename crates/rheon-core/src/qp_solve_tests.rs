@@ -1184,3 +1184,21 @@ fn a_start_past_the_doubles_once_scaled_is_refused() {
     let got = ridge(&a, &[1.0], 0.0, true, None, &open(1), Some(&[1e200]));
     assert_eq!(got.out.status, QpStatus::Converged);
 }
+
+/// On correlations, a column whose variance is not finite is one with none:
+/// it takes no part, and the others are solved as without it.
+#[test]
+fn an_infinite_variance_is_a_column_with_none() {
+    let got = ridge(
+        &[INF, 0.0, 0.0, 2.0],
+        &[1.0, 2.0],
+        0.5,
+        true,
+        None,
+        &open(2),
+        None,
+    );
+    assert_eq!(got.out.status, QpStatus::Converged);
+    assert_eq!(got.beta[0], 0.0);
+    assert!(close(got.beta[1], 2.0 / 3.0, 1e-12), "{:?}", got.beta);
+}
