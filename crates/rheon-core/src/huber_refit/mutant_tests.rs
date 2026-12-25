@@ -67,3 +67,382 @@ fn the_variance_per_row_of_information() {
     let nan = |_: f64| (1.0, f64::NAN);
     assert_eq!(m_rho(&r, &v, Some(2.0), nan), f64::INFINITY);
 }
+
+/// A buffer of `n` rows of `nf` features whose weights decayed to the last
+/// row are `w(i) g(i)`, `g` non-decreasing to 1.
+fn rows_of(nf: usize, g: &[f64], w: impl Fn(usize) -> f64) -> Vec<f64> {
+    let mut buf = Vec::new();
+    for i in 0..g.len() {
+        for f in 0..nf {
+            buf.push(((i * (7 + 6 * f) + f) % 17) as f64 - 8.0);
+        }
+        let lam = if i == 0 { 1.0 } else { g[i - 1] / g[i] };
+        buf.extend([(i % 5) as f64, w(i), lam, lam]);
+    }
+    buf
+}
+
+fn agreeing(k: usize) -> impl Fn(&Rows<'_>, &[f64], &[f64]) -> Option<crate::refit_agree::HalfFit> {
+    move |_, _, _| {
+        Some(crate::refit_agree::HalfFit {
+            b: vec![0.0; k],
+            s: 1.0,
+            rho: 1.0,
+        })
+    }
+}
+
+/// A try is settled where its rows' leverages say so and its halves agree,
+/// and never for a variance that is not a positive finite number, nor for
+/// no rows.
+#[test]
+fn a_try_settles_on_leverages_and_agreeing_halves() {
+    for nf in [1, 2] {
+        let buf = rows_of(nf, &[1.0; 100], |_| 1.0);
+        let rows = Rows::new(&buf, &[], nf);
+        let pen = vec![0.0; nf];
+        let settled = |rho: f64| try_settled(&rows, rho, true, None, &pen, 16, agreeing(nf + 1));
+        assert!(settled(1.0), "{nf}");
+        for rho in [0.0, -1.0, f64::INFINITY, f64::NAN] {
+            assert!(!settled(rho), "{nf} {rho}");
+        }
+        // A rho so large that no leverage is small: not settled.
+        assert!(!settled(1e9), "{nf}");
+        // Halves that do not agree keep it open.
+        let apart = |r: &Rows<'_>, _: &[f64], _: &[f64]| {
+            let first = r.y(0);
+            let mut b = vec![0.0; nf + 1];
+            b[0] = if std::ptr::eq(r.x(0).as_ptr(), rows.x(0).as_ptr()) {
+                first
+            } else {
+                1e6
+            };
+            Some(crate::refit_agree::HalfFit {
+                b,
+                s: 1.0,
+                rho: 1.0,
+            })
+        };
+        assert!(!try_settled(&rows, 1.0, true, None, &pen, 16, apart));
+    }
+    let empty = Rows::new(&[], &[], 1);
+    assert!(!try_settled(
+        &empty,
+        1.0,
+        true,
+        None,
+        &[0.0],
+        16,
+        agreeing(2)
+    ));
+}
+
+/// A try whose oldest half keeps at most 7.5% of its weight, the fade spread
+/// over the rows since (the row midway through them keeping at least that
+/// share to the power 0.65), is settled whatever the leverages say: rows
+/// `n/2 − 1` and `3n/4` are the two it reads.
+#[test]
+fn a_try_past_its_decay_plateau_is_settled() {
+    let profile = |mid: f64| {
+        let mut g = vec![0.001; 40];
+        g[19] = 0.06;
+        g[20] = 0.1;
+        g[21] = 0.1;
+        for v in &mut g[22..30] {
+            *v = 0.1;
+        }
+        g[30] = mid;
+        for v in &mut g[31..40] {
+            *v = 1.0;
+        }
+        g
+    };
+    let open = |mid: f64, w: &dyn Fn(usize) -> f64, first: u32| {
+        let buf = rows_of(1, &profile(mid), w);
+        let rows = Rows::new(&buf, &[], 1);
+        try_settled(&rows, 1e9, true, None, &[0.0], first, agreeing(2))
+    };
+    let two = |_: usize| 2.0;
+    let uneven = |i: usize| if i == 20 || i == 21 { 0.5 } else { 2.0 };
+    // kept = g(19) = 0.06, and 0.06^0.65 is 0.161, under g(30) = 0.17.
+    assert!(open(0.17, &two, 16));
+    assert!(open(0.17, &uneven, 16));
+    // g(30) = 0.15 falls under it: the rows midway have faded too much.
+    assert!(!open(0.15, &two, 16));
+    // The first try reads no plateau.
+    assert!(!open(0.17, &two, 40));
+}
+
+fn learn(b: &mut RefitBuf, cap: u32) -> bool {
+    b.learn_scored(&[2.0], 3.0, 0.5, 1.0, 0.9, 0.8, cap)
+}
+
+/// A buffer is full at its count, and, under the adaptive refit, ready at
+/// each try's rows too; its room is that of its next try.
+#[test]
+fn a_buffer_is_ready_at_its_count_and_its_tries() {
+    let mut b = RefitBuf::new();
+    let ready: Vec<bool> = (0..5).map(|_| learn(&mut b, 5)).collect();
+    assert_eq!(ready, [false, false, false, false, true]);
+
+    let mut b = RefitBuf::new();
+    b.adapt(2, 5);
+    let ready: Vec<bool> = (0..5).map(|_| learn(&mut b, 5)).collect();
+    assert_eq!(ready, [false, true, false, false, true]);
+
+    // Held at the full size from the first row: the count's, or the next
+    // try's.
+    let mut b = RefitBuf::new();
+    learn(&mut b, 64);
+    assert_eq!(b.rows.capacity(), 64 * 5);
+    let mut b = RefitBuf::new();
+    b.adapt(8, 64);
+    learn(&mut b, 64);
+    assert_eq!(b.rows.capacity(), 8 * 5);
+}
+
+/// The tries are set on a buffer that has learned nothing, short of its
+/// count, and end with it.
+#[test]
+fn the_tries_are_set_on_an_empty_buffer_short_of_its_count() {
+    let tries = |first, cap| {
+        let mut b = RefitBuf::new();
+        b.adapt(first, cap);
+        (b.next_try, b.retrying())
+    };
+    assert_eq!(tries(2, 5), (2, true));
+    assert_eq!(tries(5, 5), (0, false));
+    assert_eq!(tries(6, 5), (0, false));
+    let mut learned = RefitBuf::new();
+    learn(&mut learned, 5);
+    learned.adapt(2, 5);
+    assert_eq!(learned.next_try, 0);
+    let mut over = RefitBuf::new();
+    over.give_up_over_budget();
+    over.adapt(2, 5);
+    assert_eq!(over.next_try, 0);
+    let mut taken = RefitBuf::new();
+    taken.adapt(2, 5);
+    taken.take();
+    assert!(!taken.retrying());
+    let mut b = RefitBuf::new();
+    b.abandon();
+    assert!(b.status().abandoned);
+}
+
+/// Reopened, a span's buffer tries again at twice its rows, short of its
+/// count.
+#[test]
+fn a_reopened_buffer_tries_again_at_twice_its_rows() {
+    for (cap, next) in [(5, 0), (6, 0), (7, 6), (100, 6)] {
+        let mut b = RefitBuf::new();
+        for _ in 0..3 {
+            learn(&mut b, 100);
+        }
+        let t = b.take();
+        b.reopen_as(t, &[], 1, cap, false);
+        assert_eq!(b.next_try, next, "{cap}");
+        assert!(b.open(), "{cap}");
+    }
+}
+
+/// An ageing row adds a run of 32 bytes unless it joins the last one, none
+/// before the first learned row or once done.
+#[test]
+fn an_ageing_runs_bytes() {
+    let mut b = RefitBuf::new();
+    assert_eq!(b.age_bytes(0.9, 0.9), 0);
+    learn(&mut b, OPEN);
+    assert_eq!(b.age_bytes(0.9, 0.9), 32);
+    b.age(0.9, 0.9, OPEN);
+    assert_eq!(b.age_bytes(0.9, 0.9), 0);
+    learn(&mut b, OPEN);
+    assert_eq!(b.age_bytes(0.9, 0.9), 32);
+    b.take();
+    assert_eq!(b.age_bytes(0.9, 0.9), 0);
+}
+
+/// Ageing rows after the same learned row, by the same two factors, are one
+/// run; other factors or another learned row start a new one.
+#[test]
+fn ageing_rows_of_one_run_count_up() {
+    let mut b = RefitBuf::new();
+    learn(&mut b, 100);
+    b.age(0.5, 0.25, 100);
+    b.age(0.5, 0.25, 100);
+    assert_eq!(b.ages, [0.5, 0.25, 2.0, 1.0]);
+    b.age(0.5, 0.75, 100);
+    b.age(0.75, 0.75, 100);
+    learn(&mut b, 100);
+    b.age(0.75, 0.75, 100);
+    assert_eq!(b.runs(), 4);
+    assert_eq!(b.ages[12..], [0.75, 0.75, 1.0, 2.0]);
+
+    // Over a span, the rows after one learned row fold into one product.
+    let mut b = RefitBuf::new();
+    learn(&mut b, OPEN);
+    b.age(0.5, 0.25, OPEN);
+    b.age(0.5, 0.25, OPEN);
+    b.age(0.3, 0.1, OPEN);
+    assert_eq!(b.ages, [0.25 * 0.3, 0.0625 * 0.1, 1.0, 1.0]);
+}
+
+/// Past four runs a row of the count the refit is given up.
+#[test]
+fn a_target_past_its_runs_gives_up() {
+    let mut b = RefitBuf::new();
+    learn(&mut b, 2);
+    for k in 1..=4 * 2 {
+        let f = 1.0 / f64::from(k + 1);
+        assert!(b.age(f, f, 2).is_none(), "{k}");
+    }
+    assert!(!b.status().abandoned);
+    assert!(b.age(0.99, 0.99, 2).is_some());
+    assert!(b.status().abandoned && !b.open());
+}
+
+/// A span has passed once its length has run since the first learned row,
+/// and never for a buffer that holds no first stamp or is done.
+#[test]
+fn a_span_passes_from_its_first_stamp() {
+    use crate::Stamp::Ns;
+    let s = 1_000_000_000_i128;
+    let mut b = RefitBuf::new();
+    assert!(!b.span_passed(Ns(100 * s), 3.0));
+    learn(&mut b, OPEN);
+    assert!(!b.span_due(Ns(2 * s), 3.0, 1));
+    assert!(!b.span_passed(Ns(5 * s - 1), 3.0));
+    assert!(b.span_passed(Ns(5 * s), 3.0));
+    assert_eq!(b.learned(), 1);
+    b.take();
+    assert!(!b.span_passed(Ns(100 * s), 3.0));
+}
+
+/// A restored buffer is the one its configuration writes: every clause.
+#[test]
+fn a_restored_buffers_shape_is_checked() {
+    let buffer = |keep_resid: bool| {
+        let mut b = if keep_resid {
+            RefitBuf::keeping_resid()
+        } else {
+            RefitBuf::new()
+        };
+        for _ in 0..3 {
+            learn(&mut b, 10);
+        }
+        b.age(0.9, 0.9, 10);
+        learn(&mut b, 10);
+        b
+    };
+    let fits = |b: &RefitBuf, mad| b.fits(1, 10, mad);
+    assert!(fits(&buffer(false), false));
+    assert!(fits(&buffer(true), true));
+    assert!(!fits(&buffer(true), false), "residuals without the MAD");
+    assert!(!buffer(false).fits(2, 10, false), "another feature count");
+    assert!(!buffer(false).fits(1, 4, false), "full");
+    assert!(buffer(false).fits(1, 5, false), "one short of full");
+
+    let broken = |f: &dyn Fn(&mut RefitBuf)| {
+        let mut b = buffer(true);
+        f(&mut b);
+        fits(&b, true)
+    };
+    assert!(!broken(&|b| b.rows[1 + 1] = 0.0), "no weight");
+    assert!(!broken(&|b| b.rows[1 + 1] = f64::INFINITY), "weight");
+    assert!(!broken(&|b| b.rows[1 + 2] = 1.5), "factor");
+    assert!(!broken(&|b| b.rows[1 + 3] = -0.5), "scale's factor");
+    assert!(!broken(&|b| b.ages[0] = 2.0), "run factor");
+    assert!(!broken(&|b| b.ages[1] = 2.0), "run scale factor");
+    assert!(!broken(&|b| b.ages[2] = 0.0), "empty run");
+    assert!(!broken(&|b| b.ages[2] = 1.5), "part of a row");
+    assert!(!broken(&|b| b.ages[3] = 0.0), "before the first row");
+    assert!(!broken(&|b| b.ages[3] = 5.0), "after the last row");
+    assert!(!broken(&|b| b.ages.push(1.0)), "a run of another size");
+    assert!(!broken(&|b| {
+        for _ in 0..40 {
+            b.ages.extend([1.0, 1.0, 1.0, 4.0]);
+        }
+    }));
+    assert!(!broken(&|b| b.learned = 5), "rows missing");
+    assert!(!broken(&|b| b.resid.as_mut().unwrap().truncate(3)));
+    assert!(!broken(&|b| b.resid.as_mut().unwrap()[0] = -2.0));
+    assert!(!broken(&|b| b.resid.as_mut().unwrap()[0] = f64::INFINITY));
+    assert!(broken(&|b| b.resid.as_mut().unwrap()[0] = 0.0));
+    assert!(broken(&|b| b.resid.as_mut().unwrap()[0] = NOT_TAKEN));
+    assert!(!broken(&|b| b.next_try = 4), "a try already passed");
+    assert!(broken(&|b| b.next_try = 5));
+    assert!(!broken(&|b| b.next_try = 10), "a try at the count");
+    assert!(!broken(&|b| b.abandoned = true));
+    assert!(!broken(&|b| b.failed = true));
+    assert!(!broken(&|b| b.over_budget = true));
+    assert!(!broken(&|b| b.passes = 1));
+
+    // Signed residuals, for quantile alone.
+    let signed = |f: &dyn Fn(&mut RefitBuf)| {
+        let mut b = buffer(true);
+        b.signed = true;
+        f(&mut b);
+        (b.fits_signed(1, 10, true, true), b.fits(1, 10, true))
+    };
+    assert_eq!(signed(&|_| {}), (true, false));
+    assert_eq!(
+        signed(&|b| b.resid.as_mut().unwrap()[0] = -5.0),
+        (true, false)
+    );
+    assert_eq!(
+        signed(&|b| b.resid.as_mut().unwrap()[0] = SIGNED_NOT_TAKEN),
+        (true, false)
+    );
+    assert!(!signed(&|b| b.resid.as_mut().unwrap()[0] = f64::NAN).0);
+    let mut none = buffer(false);
+    none.signed = true;
+    assert!(!none.fits_signed(1, 10, true, true), "no residuals");
+    let mut b = buffer(true);
+    b.signed = true;
+    assert!(!b.fits_signed(1, 10, false, true), "no MAD");
+
+    // Done: it holds nothing and plans no try.
+    let done = |f: &dyn Fn(&mut RefitBuf)| {
+        let mut b = buffer(true);
+        b.take();
+        f(&mut b);
+        fits(&b, true)
+    };
+    assert!(done(&|_| {}));
+    assert!(!done(&|b| b.rows.push(1.0)));
+    assert!(!done(&|b| b.ages.push(1.0)));
+    assert!(!done(&|b| b.next_try = 3));
+    assert!(!done(&|b| b.resid.as_mut().unwrap().push(1.0)));
+}
+
+/// A run past the exact length is one decay by the factor's power.
+#[test]
+fn a_long_run_is_one_decay() {
+    let mut got = Vec::new();
+    Event::age_run(0.5, EXACT_RUN, |l, n| got.push((l, n)));
+    Event::age_run(0.999_999, EXACT_RUN + 1, |l, n| got.push((l, n)));
+    assert_eq!(
+        got,
+        [(0.5, EXACT_RUN), (pow_n(0.999_999, EXACT_RUN + 1), 1)]
+    );
+}
+
+/// Each row's leverage is read from its own features: ten rows far out, the
+/// last ten of 100, leave the try open.
+#[test]
+fn a_try_reads_each_rows_own_features() {
+    let mut buf = rows_of(2, &[1.0; 100], |_| 1.0);
+    for i in 90..100 {
+        buf[i * 6] = 1000.0;
+    }
+    let rows = Rows::new(&buf, &[], 2);
+    assert!(!try_settled(
+        &rows,
+        1.0,
+        true,
+        None,
+        &[0.0, 0.0],
+        16,
+        agreeing(3)
+    ));
+}
