@@ -5769,14 +5769,6 @@ why = """with no square to sum, `n` is 0 and so is the sum, and `NoiseBasis::add
 keeps nothing of `0/0`"""
 
 [[equivalent]]
-file = "crates/rheon-core/src/gramfit/cd.rs"
-function = "warming_up"
-mutation = "replace > with >="
-line_has = "let edge = if dof > k {"
-why = """at `dof == k` the edge is `(1 - sqrt(1))^2 = 0`, the other arm's \
-value (at `k = 0` it would be NaN: no stream found brings `dof = 0` here)"""
-
-[[equivalent]]
 file = "crates/rheon-core/src/gramfit/colstats.rs"
 function = "lower_tile"
 mutation = "delete -"
