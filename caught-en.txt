@@ -103,3 +103,27 @@ crates/rheon-core/src/dcc/fit.rs:406:36: replace > with >= in informed
 crates/rheon-core/src/dcc/region.rs:204:55: replace < with == in project_into
 crates/rheon-core/src/dcc/region.rs:204:55: replace < with > in project_into
 crates/rheon-core/src/dcc/region.rs:204:55: replace < with <= in project_into
+crates/rheon-core/src/normalized_conformal.rs:247:9: replace NormalizedConformal::min_window_for_coverage -> Option<usize> with None
+crates/rheon-core/src/normalized_conformal.rs:247:9: replace NormalizedConformal::min_window_for_coverage -> Option<usize> with Some(0)
+crates/rheon-core/src/normalized_conformal.rs:247:9: replace NormalizedConformal::min_window_for_coverage -> Option<usize> with Some(1)
+crates/rheon-core/src/normalized_conformal.rs:247:28: replace << with >> in NormalizedConformal::min_window_for_coverage
+crates/rheon-core/src/normalized_conformal.rs:248:12: delete ! in NormalizedConformal::min_window_for_coverage
+crates/rheon-core/src/normalized_conformal.rs:248:29: replace && with || in NormalizedConformal::min_window_for_coverage
+crates/rheon-core/src/normalized_conformal.rs:248:23: replace > with == in NormalizedConformal::min_window_for_coverage
+crates/rheon-core/src/normalized_conformal.rs:248:23: replace > with < in NormalizedConformal::min_window_for_coverage
+crates/rheon-core/src/normalized_conformal.rs:248:23: replace > with >= in NormalizedConformal::min_window_for_coverage
+crates/rheon-core/src/normalized_conformal.rs:248:41: replace < with == in NormalizedConformal::min_window_for_coverage
+crates/rheon-core/src/normalized_conformal.rs:248:41: replace < with > in NormalizedConformal::min_window_for_coverage
+crates/rheon-core/src/normalized_conformal.rs:248:41: replace < with <= in NormalizedConformal::min_window_for_coverage
+crates/rheon-core/src/normalized_conformal.rs:251:21: replace <= with > in NormalizedConformal::min_window_for_coverage
+crates/rheon-core/src/normalized_conformal.rs:255:27: replace * with + in NormalizedConformal::min_window_for_coverage
+crates/rheon-core/src/normalized_conformal.rs:255:27: replace * with / in NormalizedConformal::min_window_for_coverage
+crates/rheon-core/src/normalized_conformal.rs:256:21: replace - with + in NormalizedConformal::min_window_for_coverage
+crates/rheon-core/src/normalized_conformal.rs:256:21: replace - with / in NormalizedConformal::min_window_for_coverage
+crates/rheon-core/src/normalized_conformal.rs:261:29: replace << with >> in NormalizedConformal::min_window_for_coverage
+crates/rheon-core/src/normalized_conformal.rs:262:33: replace - with + in NormalizedConformal::min_window_for_coverage
+crates/rheon-core/src/normalized_conformal.rs:262:33: replace - with / in NormalizedConformal::min_window_for_coverage
+crates/rheon-core/src/normalized_conformal.rs:263:18: replace < with == in NormalizedConformal::min_window_for_coverage
+crates/rheon-core/src/normalized_conformal.rs:263:18: replace < with > in NormalizedConformal::min_window_for_coverage
+crates/rheon-core/src/normalized_conformal.rs:263:22: replace * with + in NormalizedConformal::min_window_for_coverage
+crates/rheon-core/src/normalized_conformal.rs:263:22: replace * with / in NormalizedConformal::min_window_for_coverage
