@@ -108,3 +108,11 @@ function = "SgtClassifier::parse_label"
 mutation = "replace || with &&"
 line_has = "if !v.is_finite() || v < 0.0 {"
 why = """a label that is negative or not finite fails the next test too: `v as usize` is 0 or the largest, neither equal to it as a double"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgt/regressor.rs"
+function = "SgtRegressorCfg::validate"
+mutation = "replace > with >="
+columns = [40]
+line_has = "let min_b = if self.n_features > 0 && self.n_targets > 0 && self.max_bins >= 2 {"
+why = """`n_features >= 0` holds for every `usize`, so the mutant also computes `min_state_bytes` for no feature; that arithmetic saturates and cannot panic, and its value is read only in `validate_sgt_common`'s byte check, which asks `n_features > 0` itself"""

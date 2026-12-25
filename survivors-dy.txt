@@ -1,0 +1,242 @@
+crates/rheon-core/src/stats/signed/level.rs:36:5: replace sum -> f64 with 0.0
+crates/rheon-core/src/stats/signed/level.rs:36:5: replace sum -> f64 with 1.0
+crates/rheon-core/src/stats/signed/level.rs:36:5: replace sum -> f64 with -1.0
+crates/rheon-core/src/stats/signed/level.rs:40:16: replace += with -= in sum
+crates/rheon-core/src/stats/signed/level.rs:40:16: replace += with *= in sum
+crates/rheon-core/src/stats/signed/level.rs:43:35: replace + with - in sum
+crates/rheon-core/src/stats/signed/level.rs:43:35: replace + with * in sum
+crates/rheon-core/src/stats/signed/level.rs:43:19: replace + with - in sum
+crates/rheon-core/src/stats/signed/level.rs:43:19: replace + with * in sum
+crates/rheon-core/src/stats/signed/level.rs:43:11: replace + with - in sum
+crates/rheon-core/src/stats/signed/level.rs:43:11: replace + with * in sum
+crates/rheon-core/src/stats/signed/level.rs:43:27: replace + with - in sum
+crates/rheon-core/src/stats/signed/level.rs:43:27: replace + with * in sum
+crates/rheon-core/src/stats/signed/level.rs:48:5: replace edge -> f64 with 0.0
+crates/rheon-core/src/stats/signed/level.rs:48:5: replace edge -> f64 with 1.0
+crates/rheon-core/src/stats/signed/level.rs:48:5: replace edge -> f64 with -1.0
+crates/rheon-core/src/stats/signed/level.rs:48:29: replace / with % in edge
+crates/rheon-core/src/stats/signed/level.rs:48:29: replace / with * in edge
+crates/rheon-core/src/stats/signed/level.rs:53:5: replace part_under -> f64 with 0.0
+crates/rheon-core/src/stats/signed/level.rs:53:5: replace part_under -> f64 with 1.0
+crates/rheon-core/src/stats/signed/level.rs:53:5: replace part_under -> f64 with -1.0
+crates/rheon-core/src/stats/signed/level.rs:53:16: replace / with % in part_under
+crates/rheon-core/src/stats/signed/level.rs:53:16: replace / with * in part_under
+crates/rheon-core/src/stats/signed/level.rs:53:10: replace - with + in part_under
+crates/rheon-core/src/stats/signed/level.rs:53:10: replace - with / in part_under
+crates/rheon-core/src/stats/signed/level.rs:53:22: replace - with + in part_under
+crates/rheon-core/src/stats/signed/level.rs:53:22: replace - with / in part_under
+crates/rheon-core/src/stats/signed/level.rs:85:9: replace Window<BACK>::take -> bool with true
+crates/rheon-core/src/stats/signed/level.rs:85:9: replace Window<BACK>::take -> bool with false
+crates/rheon-core/src/stats/signed/level.rs:85:14: replace > with == in Window<BACK>::take
+crates/rheon-core/src/stats/signed/level.rs:85:14: replace > with < in Window<BACK>::take
+crates/rheon-core/src/stats/signed/level.rs:85:14: replace > with >= in Window<BACK>::take
+crates/rheon-core/src/stats/signed/level.rs:89:28: replace + with - in Window<BACK>::take
+crates/rheon-core/src/stats/signed/level.rs:89:28: replace + with * in Window<BACK>::take
+crates/rheon-core/src/stats/signed/level.rs:91:39: replace - with + in Window<BACK>::take
+crates/rheon-core/src/stats/signed/level.rs:91:39: replace - with / in Window<BACK>::take
+crates/rheon-core/src/stats/signed/level.rs:94:20: replace > with == in Window<BACK>::take
+crates/rheon-core/src/stats/signed/level.rs:94:20: replace > with < in Window<BACK>::take
+crates/rheon-core/src/stats/signed/level.rs:94:20: replace > with >= in Window<BACK>::take
+crates/rheon-core/src/stats/signed/level.rs:96:60: replace / with % in Window<BACK>::take
+crates/rheon-core/src/stats/signed/level.rs:96:60: replace / with * in Window<BACK>::take
+crates/rheon-core/src/stats/signed/level.rs:96:36: replace - with + in Window<BACK>::take
+crates/rheon-core/src/stats/signed/level.rs:96:36: replace - with / in Window<BACK>::take
+crates/rheon-core/src/stats/signed/level.rs:96:42: replace * with + in Window<BACK>::take
+crates/rheon-core/src/stats/signed/level.rs:96:42: replace * with / in Window<BACK>::take
+crates/rheon-core/src/stats/signed/level.rs:96:49: replace + with - in Window<BACK>::take
+crates/rheon-core/src/stats/signed/level.rs:96:49: replace + with * in Window<BACK>::take
+crates/rheon-core/src/stats/signed/level.rs:97:26: replace += with -= in Window<BACK>::take
+crates/rheon-core/src/stats/signed/level.rs:97:26: replace += with *= in Window<BACK>::take
+crates/rheon-core/src/stats/signed/level.rs:97:44: replace * with + in Window<BACK>::take
+crates/rheon-core/src/stats/signed/level.rs:97:44: replace * with / in Window<BACK>::take
+crates/rheon-core/src/stats/signed/level.rs:97:34: replace - with + in Window<BACK>::take
+crates/rheon-core/src/stats/signed/level.rs:97:34: replace - with / in Window<BACK>::take
+crates/rheon-core/src/stats/signed/level.rs:97:52: replace + with - in Window<BACK>::take
+crates/rheon-core/src/stats/signed/level.rs:97:52: replace + with * in Window<BACK>::take
+crates/rheon-core/src/stats/signed/level.rs:97:67: replace * with + in Window<BACK>::take
+crates/rheon-core/src/stats/signed/level.rs:97:67: replace * with / in Window<BACK>::take
+crates/rheon-core/src/stats/signed/level.rs:97:59: replace - with + in Window<BACK>::take
+crates/rheon-core/src/stats/signed/level.rs:97:59: replace - with / in Window<BACK>::take
+crates/rheon-core/src/stats/signed/level.rs:98:27: replace += with -= in Window<BACK>::take
+crates/rheon-core/src/stats/signed/level.rs:98:27: replace += with *= in Window<BACK>::take
+crates/rheon-core/src/stats/signed/level.rs:98:34: replace - with + in Window<BACK>::take
+crates/rheon-core/src/stats/signed/level.rs:98:34: replace - with / in Window<BACK>::take
+crates/rheon-core/src/stats/signed/level.rs:107:9: replace Window<BACK>::goes_on -> bool with true
+crates/rheon-core/src/stats/signed/level.rs:107:9: replace Window<BACK>::goes_on -> bool with false
+crates/rheon-core/src/stats/signed/level.rs:108:23: replace < with == in Window<BACK>::goes_on
+crates/rheon-core/src/stats/signed/level.rs:108:23: replace < with > in Window<BACK>::goes_on
+crates/rheon-core/src/stats/signed/level.rs:108:23: replace < with <= in Window<BACK>::goes_on
+crates/rheon-core/src/stats/signed/level.rs:110:23: replace > with == in Window<BACK>::goes_on
+crates/rheon-core/src/stats/signed/level.rs:110:23: replace > with < in Window<BACK>::goes_on
+crates/rheon-core/src/stats/signed/level.rs:110:23: replace > with >= in Window<BACK>::goes_on
+crates/rheon-core/src/stats/signed/level.rs:118:9: replace Window<BACK>::each -> bool with true
+crates/rheon-core/src/stats/signed/level.rs:118:9: replace Window<BACK>::each -> bool with false
+crates/rheon-core/src/stats/signed/level.rs:145:9: replace Way<'_>::mean -> f64 with 0.0
+crates/rheon-core/src/stats/signed/level.rs:145:9: replace Way<'_>::mean -> f64 with 1.0
+crates/rheon-core/src/stats/signed/level.rs:145:9: replace Way<'_>::mean -> f64 with -1.0
+crates/rheon-core/src/stats/signed/level.rs:148:46: replace * with + in Way<'_>::mean
+crates/rheon-core/src/stats/signed/level.rs:148:46: replace * with / in Way<'_>::mean
+crates/rheon-core/src/stats/signed/level.rs:159:61: replace * with + in Way<'_>::mean
+crates/rheon-core/src/stats/signed/level.rs:159:61: replace * with / in Way<'_>::mean
+crates/rheon-core/src/stats/signed/level.rs:164:37: replace && with || in Way<'_>::mean
+crates/rheon-core/src/stats/signed/level.rs:164:26: replace && with || in Way<'_>::mean
+crates/rheon-core/src/stats/signed/level.rs:166:35: replace && with || in Way<'_>::mean
+crates/rheon-core/src/stats/signed/level.rs:166:24: replace && with || in Way<'_>::mean
+crates/rheon-core/src/stats/signed/level.rs:169:24: replace > with == in Way<'_>::mean
+crates/rheon-core/src/stats/signed/level.rs:169:24: replace > with < in Way<'_>::mean
+crates/rheon-core/src/stats/signed/level.rs:169:24: replace > with >= in Way<'_>::mean
+crates/rheon-core/src/stats/signed/level.rs:170:24: replace / with % in Way<'_>::mean
+crates/rheon-core/src/stats/signed/level.rs:170:24: replace / with * in Way<'_>::mean
+crates/rheon-core/src/stats/signed/level.rs:180:9: replace Side32::spans -> impl Iterator<Item =(f64, f64, f64)>+'_ with ::std::iter::empty()
+crates/rheon-core/src/stats/signed/level.rs:180:9: replace Side32::spans -> impl Iterator<Item =(f64, f64, f64)>+'_ with ::std::iter::once((0.0, 0.0, 0.0))
+crates/rheon-core/src/stats/signed/level.rs:180:9: replace Side32::spans -> impl Iterator<Item =(f64, f64, f64)>+'_ with ::std::iter::once((0.0, 0.0, 1.0))
+crates/rheon-core/src/stats/signed/level.rs:180:9: replace Side32::spans -> impl Iterator<Item =(f64, f64, f64)>+'_ with ::std::iter::once((0.0, 0.0, -1.0))
+crates/rheon-core/src/stats/signed/level.rs:180:9: replace Side32::spans -> impl Iterator<Item =(f64, f64, f64)>+'_ with ::std::iter::once((0.0, 1.0, 0.0))
+crates/rheon-core/src/stats/signed/level.rs:180:9: replace Side32::spans -> impl Iterator<Item =(f64, f64, f64)>+'_ with ::std::iter::once((0.0, 1.0, 1.0))
+crates/rheon-core/src/stats/signed/level.rs:180:9: replace Side32::spans -> impl Iterator<Item =(f64, f64, f64)>+'_ with ::std::iter::once((0.0, 1.0, -1.0))
+crates/rheon-core/src/stats/signed/level.rs:180:9: replace Side32::spans -> impl Iterator<Item =(f64, f64, f64)>+'_ with ::std::iter::once((0.0, -1.0, 0.0))
+crates/rheon-core/src/stats/signed/level.rs:180:9: replace Side32::spans -> impl Iterator<Item =(f64, f64, f64)>+'_ with ::std::iter::once((0.0, -1.0, 1.0))
+crates/rheon-core/src/stats/signed/level.rs:180:9: replace Side32::spans -> impl Iterator<Item =(f64, f64, f64)>+'_ with ::std::iter::once((0.0, -1.0, -1.0))
+crates/rheon-core/src/stats/signed/level.rs:180:9: replace Side32::spans -> impl Iterator<Item =(f64, f64, f64)>+'_ with ::std::iter::once((1.0, 0.0, 0.0))
+crates/rheon-core/src/stats/signed/level.rs:180:9: replace Side32::spans -> impl Iterator<Item =(f64, f64, f64)>+'_ with ::std::iter::once((1.0, 0.0, 1.0))
+crates/rheon-core/src/stats/signed/level.rs:180:9: replace Side32::spans -> impl Iterator<Item =(f64, f64, f64)>+'_ with ::std::iter::once((1.0, 0.0, -1.0))
+crates/rheon-core/src/stats/signed/level.rs:180:9: replace Side32::spans -> impl Iterator<Item =(f64, f64, f64)>+'_ with ::std::iter::once((1.0, 1.0, 0.0))
+crates/rheon-core/src/stats/signed/level.rs:180:9: replace Side32::spans -> impl Iterator<Item =(f64, f64, f64)>+'_ with ::std::iter::once((1.0, 1.0, 1.0))
+crates/rheon-core/src/stats/signed/level.rs:180:9: replace Side32::spans -> impl Iterator<Item =(f64, f64, f64)>+'_ with ::std::iter::once((1.0, 1.0, -1.0))
+crates/rheon-core/src/stats/signed/level.rs:180:9: replace Side32::spans -> impl Iterator<Item =(f64, f64, f64)>+'_ with ::std::iter::once((1.0, -1.0, 0.0))
+crates/rheon-core/src/stats/signed/level.rs:180:9: replace Side32::spans -> impl Iterator<Item =(f64, f64, f64)>+'_ with ::std::iter::once((1.0, -1.0, 1.0))
+crates/rheon-core/src/stats/signed/level.rs:180:9: replace Side32::spans -> impl Iterator<Item =(f64, f64, f64)>+'_ with ::std::iter::once((1.0, -1.0, -1.0))
+crates/rheon-core/src/stats/signed/level.rs:180:9: replace Side32::spans -> impl Iterator<Item =(f64, f64, f64)>+'_ with ::std::iter::once((-1.0, 0.0, 0.0))
+crates/rheon-core/src/stats/signed/level.rs:180:9: replace Side32::spans -> impl Iterator<Item =(f64, f64, f64)>+'_ with ::std::iter::once((-1.0, 0.0, 1.0))
+crates/rheon-core/src/stats/signed/level.rs:180:9: replace Side32::spans -> impl Iterator<Item =(f64, f64, f64)>+'_ with ::std::iter::once((-1.0, 0.0, -1.0))
+crates/rheon-core/src/stats/signed/level.rs:180:9: replace Side32::spans -> impl Iterator<Item =(f64, f64, f64)>+'_ with ::std::iter::once((-1.0, 1.0, 0.0))
+crates/rheon-core/src/stats/signed/level.rs:180:9: replace Side32::spans -> impl Iterator<Item =(f64, f64, f64)>+'_ with ::std::iter::once((-1.0, 1.0, 1.0))
+crates/rheon-core/src/stats/signed/level.rs:180:9: replace Side32::spans -> impl Iterator<Item =(f64, f64, f64)>+'_ with ::std::iter::once((-1.0, 1.0, -1.0))
+crates/rheon-core/src/stats/signed/level.rs:180:9: replace Side32::spans -> impl Iterator<Item =(f64, f64, f64)>+'_ with ::std::iter::once((-1.0, -1.0, 0.0))
+crates/rheon-core/src/stats/signed/level.rs:180:9: replace Side32::spans -> impl Iterator<Item =(f64, f64, f64)>+'_ with ::std::iter::once((-1.0, -1.0, 1.0))
+crates/rheon-core/src/stats/signed/level.rs:180:9: replace Side32::spans -> impl Iterator<Item =(f64, f64, f64)>+'_ with ::std::iter::once((-1.0, -1.0, -1.0))
+crates/rheon-core/src/stats/signed/level.rs:180:49: replace > with == in Side32::spans
+crates/rheon-core/src/stats/signed/level.rs:180:49: replace > with < in Side32::spans
+crates/rheon-core/src/stats/signed/level.rs:180:49: replace > with >= in Side32::spans
+crates/rheon-core/src/stats/signed/level.rs:183:26: replace + with - in Side32::spans
+crates/rheon-core/src/stats/signed/level.rs:183:26: replace + with * in Side32::spans
+crates/rheon-core/src/stats/signed/level.rs:189:9: replace Side32::edges -> (f64, f64) with (0.0, 0.0)
+crates/rheon-core/src/stats/signed/level.rs:189:9: replace Side32::edges -> (f64, f64) with (0.0, 1.0)
+crates/rheon-core/src/stats/signed/level.rs:189:9: replace Side32::edges -> (f64, f64) with (0.0, -1.0)
+crates/rheon-core/src/stats/signed/level.rs:189:9: replace Side32::edges -> (f64, f64) with (1.0, 0.0)
+crates/rheon-core/src/stats/signed/level.rs:189:9: replace Side32::edges -> (f64, f64) with (1.0, 1.0)
+crates/rheon-core/src/stats/signed/level.rs:189:9: replace Side32::edges -> (f64, f64) with (1.0, -1.0)
+crates/rheon-core/src/stats/signed/level.rs:189:9: replace Side32::edges -> (f64, f64) with (-1.0, 0.0)
+crates/rheon-core/src/stats/signed/level.rs:189:9: replace Side32::edges -> (f64, f64) with (-1.0, 1.0)
+crates/rheon-core/src/stats/signed/level.rs:189:9: replace Side32::edges -> (f64, f64) with (-1.0, -1.0)
+crates/rheon-core/src/stats/signed/level.rs:189:25: replace + with - in Side32::edges
+crates/rheon-core/src/stats/signed/level.rs:189:25: replace + with * in Side32::edges
+crates/rheon-core/src/stats/signed/level.rs:191:22: replace + with - in Side32::edges
+crates/rheon-core/src/stats/signed/level.rs:191:22: replace + with * in Side32::edges
+crates/rheon-core/src/stats/signed/level.rs:198:9: replace Side32::place -> Option<(usize, f64)> with None
+crates/rheon-core/src/stats/signed/level.rs:198:9: replace Side32::place -> Option<(usize, f64)> with Some((0, 0.0))
+crates/rheon-core/src/stats/signed/level.rs:198:9: replace Side32::place -> Option<(usize, f64)> with Some((0, 1.0))
+crates/rheon-core/src/stats/signed/level.rs:198:9: replace Side32::place -> Option<(usize, f64)> with Some((0, -1.0))
+crates/rheon-core/src/stats/signed/level.rs:198:9: replace Side32::place -> Option<(usize, f64)> with Some((1, 0.0))
+crates/rheon-core/src/stats/signed/level.rs:198:9: replace Side32::place -> Option<(usize, f64)> with Some((1, 1.0))
+crates/rheon-core/src/stats/signed/level.rs:198:9: replace Side32::place -> Option<(usize, f64)> with Some((1, -1.0))
+crates/rheon-core/src/stats/signed/level.rs:200:16: replace < with == in Side32::place
+crates/rheon-core/src/stats/signed/level.rs:200:16: replace < with > in Side32::place
+crates/rheon-core/src/stats/signed/level.rs:200:16: replace < with <= in Side32::place
+crates/rheon-core/src/stats/signed/level.rs:203:41: replace - with + in Side32::place
+crates/rheon-core/src/stats/signed/level.rs:203:41: replace - with / in Side32::place
+crates/rheon-core/src/stats/signed/level.rs:204:18: replace || with && in Side32::place
+crates/rheon-core/src/stats/signed/level.rs:204:14: replace < with == in Side32::place
+crates/rheon-core/src/stats/signed/level.rs:204:14: replace < with > in Side32::place
+crates/rheon-core/src/stats/signed/level.rs:204:14: replace < with <= in Side32::place
+crates/rheon-core/src/stats/signed/level.rs:204:23: replace == with != in Side32::place
+crates/rheon-core/src/stats/signed/level.rs:208:14: replace >= with < in Side32::place
+crates/rheon-core/src/stats/signed/level.rs:211:31: replace <= with > in Side32::place
+crates/rheon-core/src/stats/signed/level.rs:211:27: replace * with + in Side32::place
+crates/rheon-core/src/stats/signed/level.rs:211:27: replace * with / in Side32::place
+crates/rheon-core/src/stats/signed/level.rs:214:24: replace - with + in Side32::place
+crates/rheon-core/src/stats/signed/level.rs:214:24: replace - with / in Side32::place
+crates/rheon-core/src/stats/signed/level.rs:217:25: replace + with - in Side32::place
+crates/rheon-core/src/stats/signed/level.rs:217:25: replace + with * in Side32::place
+crates/rheon-core/src/stats/signed/level.rs:217:43: replace * with + in Side32::place
+crates/rheon-core/src/stats/signed/level.rs:217:43: replace * with / in Side32::place
+crates/rheon-core/src/stats/signed/level.rs:222:9: replace Side32::part -> f64 with 0.0
+crates/rheon-core/src/stats/signed/level.rs:222:9: replace Side32::part -> f64 with 1.0
+crates/rheon-core/src/stats/signed/level.rs:222:9: replace Side32::part -> f64 with -1.0
+crates/rheon-core/src/stats/signed/level.rs:229:9: replace Side32::outward -> bool with true
+crates/rheon-core/src/stats/signed/level.rs:229:9: replace Side32::outward -> bool with false
+crates/rheon-core/src/stats/signed/level.rs:230:23: replace + with - in Side32::outward
+crates/rheon-core/src/stats/signed/level.rs:230:23: replace + with * in Side32::outward
+crates/rheon-core/src/stats/signed/level.rs:232:31: replace && with || in Side32::outward
+crates/rheon-core/src/stats/signed/level.rs:232:26: replace == with != in Side32::outward
+crates/rheon-core/src/stats/signed/level.rs:232:36: replace > with == in Side32::outward
+crates/rheon-core/src/stats/signed/level.rs:232:36: replace > with < in Side32::outward
+crates/rheon-core/src/stats/signed/level.rs:232:36: replace > with >= in Side32::outward
+crates/rheon-core/src/stats/signed/level.rs:233:19: replace * with + in Side32::outward
+crates/rheon-core/src/stats/signed/level.rs:233:19: replace * with / in Side32::outward
+crates/rheon-core/src/stats/signed/level.rs:233:26: replace - with + in Side32::outward
+crates/rheon-core/src/stats/signed/level.rs:233:26: replace - with / in Side32::outward
+crates/rheon-core/src/stats/signed/level.rs:239:22: replace - with + in Side32::outward
+crates/rheon-core/src/stats/signed/level.rs:239:22: replace - with / in Side32::outward
+crates/rheon-core/src/stats/signed/level.rs:239:42: replace - with + in Side32::outward
+crates/rheon-core/src/stats/signed/level.rs:239:42: replace - with / in Side32::outward
+crates/rheon-core/src/stats/signed/level.rs:246:9: replace Side32::inward -> bool with true
+crates/rheon-core/src/stats/signed/level.rs:246:9: replace Side32::inward -> bool with false
+crates/rheon-core/src/stats/signed/level.rs:246:20: replace + with - in Side32::inward
+crates/rheon-core/src/stats/signed/level.rs:246:20: replace + with * in Side32::inward
+crates/rheon-core/src/stats/signed/level.rs:248:27: replace - with + in Side32::inward
+crates/rheon-core/src/stats/signed/level.rs:248:27: replace - with / in Side32::inward
+crates/rheon-core/src/stats/signed/level.rs:248:23: replace - with + in Side32::inward
+crates/rheon-core/src/stats/signed/level.rs:248:23: replace - with / in Side32::inward
+crates/rheon-core/src/stats/signed/level.rs:250:31: replace && with || in Side32::inward
+crates/rheon-core/src/stats/signed/level.rs:250:26: replace == with != in Side32::inward
+crates/rheon-core/src/stats/signed/level.rs:250:36: replace > with == in Side32::inward
+crates/rheon-core/src/stats/signed/level.rs:250:36: replace > with < in Side32::inward
+crates/rheon-core/src/stats/signed/level.rs:250:36: replace > with >= in Side32::inward
+crates/rheon-core/src/stats/signed/level.rs:251:19: replace * with + in Side32::inward
+crates/rheon-core/src/stats/signed/level.rs:251:19: replace * with / in Side32::inward
+crates/rheon-core/src/stats/signed/level.rs:257:23: replace - with + in Side32::inward
+crates/rheon-core/src/stats/signed/level.rs:257:23: replace - with / in Side32::inward
+crates/rheon-core/src/stats/signed/level.rs:257:43: replace - with + in Side32::inward
+crates/rheon-core/src/stats/signed/level.rs:257:43: replace - with / in Side32::inward
+crates/rheon-core/src/stats/signed/level.rs:264:9: replace Side32::across -> bool with true
+crates/rheon-core/src/stats/signed/level.rs:264:9: replace Side32::across -> bool with false
+crates/rheon-core/src/stats/signed/level.rs:267:22: replace + with - in Side32::across
+crates/rheon-core/src/stats/signed/level.rs:267:22: replace + with * in Side32::across
+crates/rheon-core/src/stats/signed/level.rs:267:32: replace + with - in Side32::across
+crates/rheon-core/src/stats/signed/level.rs:267:32: replace + with * in Side32::across
+crates/rheon-core/src/stats/signed/level.rs:277:9: replace Side32::spread -> f64 with 0.0
+crates/rheon-core/src/stats/signed/level.rs:277:9: replace Side32::spread -> f64 with 1.0
+crates/rheon-core/src/stats/signed/level.rs:277:9: replace Side32::spread -> f64 with -1.0
+crates/rheon-core/src/stats/signed/level.rs:278:15: replace < with == in Side32::spread
+crates/rheon-core/src/stats/signed/level.rs:278:15: replace < with > in Side32::spread
+crates/rheon-core/src/stats/signed/level.rs:278:15: replace < with <= in Side32::spread
+crates/rheon-core/src/stats/signed/level.rs:281:35: replace * with + in Side32::spread
+crates/rheon-core/src/stats/signed/level.rs:281:35: replace * with / in Side32::spread
+crates/rheon-core/src/stats/signed/level.rs:282:25: replace * with + in Side32::spread
+crates/rheon-core/src/stats/signed/level.rs:282:25: replace * with / in Side32::spread
+crates/rheon-core/src/stats/signed/level.rs:285:18: replace == with != in Side32::spread
+crates/rheon-core/src/stats/signed/level.rs:286:54: replace += with -= in Side32::spread
+crates/rheon-core/src/stats/signed/level.rs:286:54: replace += with *= in Side32::spread
+crates/rheon-core/src/stats/signed/level.rs:286:33: replace - with + in Side32::spread
+crates/rheon-core/src/stats/signed/level.rs:286:33: replace - with / in Side32::spread
+crates/rheon-core/src/stats/signed/level.rs:291:28: replace + with - in Side32::spread
+crates/rheon-core/src/stats/signed/level.rs:291:28: replace + with * in Side32::spread
+crates/rheon-core/src/stats/signed/level.rs:292:50: replace += with -= in Side32::spread
+crates/rheon-core/src/stats/signed/level.rs:292:50: replace += with *= in Side32::spread
+crates/rheon-core/src/stats/signed/level.rs:292:29: replace - with + in Side32::spread
+crates/rheon-core/src/stats/signed/level.rs:292:29: replace - with / in Side32::spread
+crates/rheon-core/src/stats/signed/level.rs:292:55: replace * with + in Side32::spread
+crates/rheon-core/src/stats/signed/level.rs:292:55: replace * with / in Side32::spread
+crates/rheon-core/src/stats/signed/level.rs:292:66: replace / with % in Side32::spread
+crates/rheon-core/src/stats/signed/level.rs:292:66: replace / with * in Side32::spread
+crates/rheon-core/src/stats/signed/level.rs:292:61: replace - with + in Side32::spread
+crates/rheon-core/src/stats/signed/level.rs:292:61: replace - with / in Side32::spread
+crates/rheon-core/src/stats/signed/level.rs:292:72: replace - with + in Side32::spread
+crates/rheon-core/src/stats/signed/level.rs:292:72: replace - with / in Side32::spread
+crates/rheon-core/src/stats/signed/level.rs:303:9: replace Side32::room_for with ()
+crates/rheon-core/src/stats/signed/level.rs:304:86: replace + with - in Side32::room_for
+crates/rheon-core/src/stats/signed/level.rs:304:86: replace + with * in Side32::room_for
+crates/rheon-core/src/stats/signed/level.rs:304:48: replace - with + in Side32::room_for
+crates/rheon-core/src/stats/signed/level.rs:304:48: replace - with / in Side32::room_for
+crates/rheon-core/src/stats/signed/level.rs:305:20: replace && with || in Side32::room_for

@@ -100,18 +100,6 @@ other derivative ends on the same root or its neighbour: over 600,000 `lp` from 
 to -7e302, 2,726 results differ, none by more than 1 ulp (the root itself is good to 2 ulps)"""
 
 [[tolerated]]
-file = "crates/rheon-core/src/special.rs"
-function = "ln_gammainc"
-mutation = "replace * with /"
-line_has = "while term > sum * f64::EPSILON * 0.5 {"
-kind = "below-error"
-why = """the series stops at a term under 2 eps of the sum in place of eps / 2, a term or two \
-sooner. Over 400,000 `(a, x)` with `a` from 1e-6 to 1e6, 8,772 results differ: at most \
-4 ulps for `a <= 100`, 40 for `a <= 1e4`, 416 at `a` near 1e6, at most 5.4e-14 \
-relatively. Against mpmath the two errors agree to 1 % at every one of 200 sampled, the \
-most differing among them (1.2e-9 at `a` near 4e5, where the prefactor's rounding rules)"""
-
-[[tolerated]]
 file = "crates/rheon-core/src/special/bessel.rs"
 function = "bessel_k01e"
 mutation = "replace < with <="
@@ -720,3 +708,49 @@ why = """the step is then Newton's, or close to it, where `u` is at most about \
 `10⁻⁷` and the second step squares what the first leaves: over 200,000 `p` \
 the results differ by at most 4 ulps, both forms within 1.7 ulps of mpmath \
 on 300 of those that differ"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special.rs"
+function = "ln_gammainc"
+mutation = "replace * with /"
+line_has = "while term > sum * f64::EPSILON * 0.5 {"
+columns = [37]
+kind = "below-error"
+why = """the series stops at a term under 2 eps of the sum in place of eps / 2, a term or two \
+sooner. Over 400,000 `(a, x)` with `a` from 1e-6 to 1e6, 8,772 results differ: at most \
+4 ulps for `a <= 100`, 40 for `a <= 1e4`, 416 at `a` near 1e6, at most 5.4e-14 \
+relatively. Against mpmath the two errors agree to 1 % at every one of 200 sampled, the \
+most differing among them (1.2e-9 at `a` near 4e5, where the prefactor's rounding rules)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/beta.rs"
+function = "ln_front"
+mutation = "replace > with >="
+line_has = "let lx = if x > 0.5 {"
+kind = "rounding"
+why = """`x` can be a half with `y` not, since `student_t_sf` rounds the two apart, and the \
+two forms then part by the rounding: `student_t_sf(45.30160895184063, \
+2052.235773625486)` is 1.59508692824e-311, the mutant's 1.5950869282394e-311, 1e-13 \
+relative"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/beta.rs"
+function = "ln_front"
+mutation = "replace > with >="
+line_has = "let ly = if y > 0.5 {"
+kind = "rounding"
+why = """`x` one double below a half has `1 - x` a half exactly, so the two forms part by the \
+rounding: `beta_inc_c(1, 1023, 0.49999999999999994)` is 1.112536929253606e-308, the \
+mutant's 1.1125369292537326e-308, 1e-13 relative"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "gamma_inv"
+mutation = "replace > with >="
+line_has = "let mut x = if a > 1.0 && pu < 1e-3 {"
+kind = "below-error"
+why = """at `a = 1` the two starts differ, and at a subnormal level `Q` moves in whole \
+subnormals, so the first `x` with no error stops: `chi2_isf(1e-323, 2.0)` is \
+1487.6612680178944, the mutant's 1487.4938494816427, the exact root, 1.1e-4 \
+relative. Only subnormal levels differ, 1.3% of them from 4e-324 to 4e-4, where the \
+level itself holds a few bits"""

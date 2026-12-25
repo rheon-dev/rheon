@@ -1256,3 +1256,7 @@ impl Problem<'_> {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "fit_edge_tests.rs"]
+mod edge_tests;

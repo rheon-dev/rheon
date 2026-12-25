@@ -104,7 +104,8 @@ refit_base!(
         }
     },
     Robust {
-        /// `quantile`'s sketch has a band on each sign of the residual.
+        /// `quantile` keeps two sketches a target, its scale's and its
+        /// level's, each with a band on either sign of the residual.
         fn after_bytes(&self) -> u64 {
             let cfg = self.cfg();
             if cfg.huber_scale != HuberScale::Mad {
@@ -113,7 +114,7 @@ refit_base!(
             match cfg.loss {
                 RobustLoss::Huber { .. } => mad_bytes(cfg.n_targets),
                 RobustLoss::Quantile { .. } => sketch_bytes(
-                    cfg.n_targets,
+                    cfg.n_targets.saturating_mul(2),
                     2 * (2 * 32 * u64::from(crate::IQR_BAND_OCTAVES) + 1),
                 ),
             }
