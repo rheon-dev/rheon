@@ -4610,3 +4610,271 @@ mutation = "replace < with <="
 line_has = "let neg = |v: f64| if v < 0.0 { v } else { 0.0 };"
 kind = "rounding"
 why = """only a zero's sign in the state moves: at `b = 0` a negative derivative gives `b dQ = -0.0`, and with `N̄ = 0` the added `±0` then shows"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::mon_xi2_scaled"
+mutation = "replace >= with <"
+line_has = "let xi = if rho >= 0.0 {"
+kind = "below-error"
+why = """the two forms of `ξ` are the same algebra, each losing as many \
+digits near `|ρ| = 1`. Against 80-digit arithmetic on 20 pairs of 31 rows, \
+the largest relative error of `mean(ξ²)` was 1.3e-15 against 1.8e-15 at a \
+typical correlation, 1.4e-11 against 2.2e-11 at `1 − ρ² = 1e-4`, and 8.3e-4 \
+against 1.7e-3 at 1e-12"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::read_into"
+mutation = "replace > with >="
+line_has = "if q > crit {"
+kind = "tie"
+why = """`scalar`'s statistic against the table's critical value for the \
+span, two continuous numbers no input can be built to make equal"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/corrchange/crit_table.rs"
+function = "monitor_crit"
+mutation = "replace > with =="
+line_has = "if i > 0 && ROWS[i - 1].t as usize == t {"
+kind = "rounding"
+why = """a span on a row is then interpolated between it and its neighbour, \
+`yl + (yh − yl)·0` (or `·1` past the longest), the row's value to the last \
+bit; no difference in the 253 listed points of the longest row or 20,000 \
+random levels and bandwidths there"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/corrchange/crit_table.rs"
+function = "monitor_crit"
+mutation = "replace > with <"
+line_has = "if i > 0 && ROWS[i - 1].t as usize == t {"
+kind = "rounding"
+why = """as above: `i < 0` never holds, so every span is interpolated"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::mon_xi2_scaled"
+mutation = "replace && with ||"
+line_has = "if max_a > 1e-70 && max_a < 1e70 {"
+kind = "below-error"
+why = """the mutant always anchors at the first row, the other path to the \
+same definition: values within the input bound of 1e100 cannot overflow their \
+differences, and over spans at 1e-99 to 1e99 the two paths' `mean(ξ²)` \
+differed by at most 1.0e-15"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::mon_xi2_scaled"
+mutation = "replace && with ||"
+line_has = "if max_b > 1e-70 && max_b < 1e70 {"
+kind = "below-error"
+why = """as for `max_a`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::mon_xi2_scaled"
+mutation = "replace > with >="
+line_has = "if max_a > 1e-70 && max_a < 1e70 {"
+kind = "rounding"
+why = """parts where a column's largest value is 1e-70 exactly, which rows can give: there
+one path anchors and the other scales, both the definition, apart in the last bits"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::mon_xi2_scaled"
+mutation = "replace < with <="
+line_has = "if max_a > 1e-70 && max_a < 1e70 {"
+kind = "rounding"
+why = """parts where a column's largest value is 1e70 exactly, which rows can give: there
+one path anchors and the other scales, both the definition, apart in the last bits"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::mon_xi2_scaled"
+mutation = "replace > with >="
+line_has = "if max_b > 1e-70 && max_b < 1e70 {"
+kind = "rounding"
+why = """parts where a column's largest value is 1e-70 exactly, which rows can give: there
+one path anchors and the other scales, both the definition, apart in the last bits"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::mon_xi2_scaled"
+mutation = "replace < with <="
+line_has = "if max_b > 1e-70 && max_b < 1e70 {"
+kind = "rounding"
+why = """parts where a column's largest value is 1e70 exactly, which rows can give: there
+one path anchors and the other scales, both the definition, apart in the last bits"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::mon_xi2_scaled"
+mutation = "replace - with +"
+line_has = "((xa - ma).abs(), (xb - mb).abs())"
+columns = [18, 35]
+kind = "rounding"
+why = """`da0` and `db0` enter only the largest deviation, which `u = dx/sx` \
+does not read, so a different one changes `mean(ξ²)` in its last bits (the \
+definition is matched to 1e-9 either way)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::mon_xi2_scaled"
+mutation = "replace - with +"
+line_has = "da_max = da_max.max((xa - ma).abs());"
+kind = "rounding"
+why = """as for `da0`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChange::mon_xi2_scaled"
+mutation = "replace - with +"
+line_has = "db_max = db_max.max((xb - mb).abs());"
+kind = "rounding"
+why = """as for `da0`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/deco/level.rs"
+function = "Nodes::range"
+mutation = "replace > with >="
+line_has = ".partition_point(|s| (1.0 + kappa) / kappa * s > room)"
+kind = "tie"
+why = """parts only where a tail sum times `(1 + κ)/κ` equals the room to the \
+bit, which keeps one more node worth under `2⁻⁶⁰` of the sum"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/deco/level.rs"
+function = "level_of"
+mutation = "replace > with >="
+line_has = "if f > 0.0 {"
+kind = "below-error"
+why = """at `g(ρ) = ū` to the bit the bracket takes `ρ` as its upper end and \
+not its lower: over the same grid the level moved by at most 3.6e-15, the \
+size of the solver's tolerance"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/deco.rs"
+function = "Deco::learn_bounded"
+mutation = "replace * with +"
+line_has = "if hi.is_finite() {\n            let step = b * crate::comp::dev(u, *hi, *lo);\n            if step.abs() <= 0.5 * hi.abs() {"
+kind = "rounding"
+why = """a larger step goes through the compensated add instead of the \
+weighted sum; `u` and its mean lie in `[−1, 1]`, so neither cancels more than \
+their rounding: at most 1.1e-16 over 20,000 rows"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/deco.rs"
+function = "Deco::learn_bounded"
+mutation = "replace * with /"
+line_has = "if hi.is_finite() {\n            let step = b * crate::comp::dev(u, *hi, *lo);\n            if step.abs() <= 0.5 * hi.abs() {"
+kind = "rounding"
+why = """as above: at most 1.1e-16 over 20,000 rows"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/deco.rs"
+function = "Deco::learn_bounded"
+mutation = "replace + with -"
+line_has = "(*hi, *lo) = ((1.0 - b) * (*hi + *lo) + b * u, 0.0);"
+columns = [48]
+kind = "rounding"
+why = """`lo` is under half a unit in `hi`'s last place, so `hi ± lo` rounds \
+to the same or the next double: identical over 20,000 rows"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/deco.rs"
+function = "Deco::learn_ratio"
+mutation = "replace + with -"
+line_has = "(*hi, *lo) = (a * (*hi + *lo) + b * v, 0.0);"
+columns = [44]
+kind = "rounding"
+why = """as in `learn_bounded`: identical over 20,000 rows"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/deco/level.rs"
+function = "level_of"
+mutation = "replace < with <="
+line_has = "let inside = newton > lo && newton < hi && newton.is_finite();"
+kind = "tie"
+why = """parts only where a Newton step lands on the upper end to the bit; over the same solves the level moved by at most 2.8e-17"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/deco/level.rs"
+function = "level_of"
+mutation = "replace * with /"
+line_has = "let tol = 1e-15 * (1.0 + rho.abs());"
+kind = "below-error"
+why = """a slightly stricter stop: the levels part by up to 1.0e-11 near `u = 1` (n = 2, u = 0.9999951547906099,
+warm -0.7144011319521846), still below the original's own error there, up to 2.3e-11"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/deco/level.rs"
+function = "level_of"
+mutation = "replace + with *"
+line_has = "let tol = 1e-15 * (1.0 + rho.abs());"
+kind = "below-error"
+why = """a stricter stop near 0: the levels part by up to 1.0e-11 near `u = 1` (n = 2, u = 0.9999951547906099,
+warm -0.7144011319521846), still below the original's own error there, up to 2.3e-11"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/deco/level.rs"
+function = "level_of"
+mutation = "replace + with -"
+line_has = "let tol = 1e-15 * (1.0 + rho.abs());"
+kind = "below-error"
+why = """a filed fault of the original, not a small difference: near `u = ±1` the mutant is the
+better stop. `level_of(0.9999951547906099, 2, -0.7144011319521846)` returns `1 - ρ` of
+1.566e-12 where it is 1.1738e-11, past the 1e-15 (1 + |ρ|) the docs claim"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/deco/level.rs"
+function = "level_of"
+mutation = "replace || with &&"
+line_has = "if s <= tol || hi - lo <= 1e-15 {"
+kind = "below-error"
+why = """the solve goes on to the second stop or the bracket: over the same solves the level moved by at most 1.6e-15, for 1% more evaluations"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/deco/level.rs"
+function = "level_of"
+mutation = "replace < with <="
+line_has = "if s < p && c * s * s <= tol {"
+kind = "tie"
+why = """needs two successive Newton steps equal to the bit and within ulps of `tol`:
+`c = s/(p*p)` then `c*s*s` at `s = p` is `s` within 3 ulps, so there the mutant
+could stop one step early"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/gramfit/shard_merge.rs"
+function = "merge_audit_moments"
+mutation = "replace + with -"
+line_has = "let d_val = d + d_lo;"
+kind = "rounding"
+why = """`(d, d_lo)` is a normalized two-sum pair, so `d + d_lo` is `d`, and \
+`d - d_lo` differs only where `d` is a power of two: over 20,000 random merges, \
+55 differed, `m2`, `m3` and `m4` by at most 1.6e-16 of `m2`, `m2^1.5`, `m2^2`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/gramfit/shard_merge/open.rs"
+function = "div_rn"
+mutation = "replace || with &&"
+line_has = "if sign(&rb) <= 0 || !b.is_finite() {"
+kind = "loop"
+why = """the walk up no longer stops at the sign change: it steps to infinity, \
+about `2^62` doubles away"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/gramfit/shard_merge/open.rs"
+function = "div_rn"
+mutation = "replace || with &&"
+line_has = "if sign(&ra) >= 0 || !a.is_finite() {"
+kind = "loop"
+why = """as for the walk up: the walk down no longer stops at the sign change"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hawkes.rs"
+function = "EventWindow::has_pending"
+mutation = "replace -= with /="
+line_has = "from -= 1;"
+kind = "loop"
+why = """`from /= 1` leaves `from` as it was, so the walk back over rows at the \
+read's clock repeats for ever"""
