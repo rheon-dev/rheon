@@ -989,3 +989,55 @@ fn a_seeding_that_cannot_solve_counts_each_failure() {
     assert!(m.seeded);
     assert_eq!(m.solve_failures, 3);
 }
+
+/// The batch pass gives the log-likelihood Hamilton's filter gives, and shares
+/// each row's weight among the regimes, over rows enough that unscaled
+/// backward chances would underflow.
+#[test]
+fn the_batch_pass_gives_the_likelihood_and_shares_every_rows_weight() {
+    let pi = [0.9, 0.1, 0.2, 0.8];
+    let coef = vec![-2.0, 1.0, 3.0, -0.5];
+    let var = vec![1.0, 0.5];
+    let mut c = regression(2, false);
+    c.transition = Some(pi.to_vec());
+    let model = Hmm::new(c).unwrap();
+    let n = 3000;
+    let z: Vec<[f64; 2]> = (0..n).map(|i| [1.0, (i % 7) as f64 / 3.0 - 1.0]).collect();
+    let y: Vec<f64> = (0..n).map(|i| ((i * 13) % 11) as f64 / 2.0 - 2.0).collect();
+    let held: Vec<HeldRow<'_>> = z
+        .iter()
+        .zip(&y)
+        .enumerate()
+        .map(|(i, (z, y))| HeldRow {
+            z,
+            y: *y,
+            exog: None,
+            w: 1.0 + (i % 3) as f64,
+        })
+        .collect();
+    let mut p = [0.5, 0.5];
+    let mut want = 0.0;
+    for r in &held {
+        let pred = [0, 1].map(|l| p[0] * pi[l] + p[1] * pi[2 + l]);
+        let f = [0, 1].map(|l| {
+            let mu = coef[2 * l] * r.z[0] + coef[2 * l + 1] * r.z[1];
+            (-(r.y - mu).powi(2) / (2.0 * var[l])).exp()
+                / (2.0 * std::f64::consts::PI * var[l]).sqrt()
+        });
+        let lik = pred[0] * f[0] + pred[1] * f[1];
+        want += lik.ln();
+        p = [0, 1].map(|l| pred[l] * f[l] / lik);
+    }
+    let dl = SwitchingCfg::stat_len(2);
+    let mut stats = vec![0.0; 2 * dl];
+    let mut trans = vec![0.0; 4];
+    let ll = model
+        .sw_forward_backward(&held, &coef, &var, 0.0, &mut stats, &mut trans)
+        .unwrap();
+    assert!((ll - want).abs() < 1e-10 * want.abs(), "{ll} {want}");
+    let total: f64 = held.iter().map(|r| r.w).sum();
+    let shared = stats[dl - 1] + stats[2 * dl - 1];
+    assert!((shared - total).abs() < 1e-10 * total, "{shared} {total}");
+    let pairs: f64 = trans.iter().sum();
+    assert!((pairs - total).abs() < 1e-10 * total, "{pairs} {total}");
+}
