@@ -9,41 +9,6 @@ crates/rheon-core/src/tagged.rs:417:9: replace <impl de::MapAccess<'de> for Acce
 crates/rheon-core/src/tagged.rs:417:9: replace <impl de::MapAccess<'de> for Access<A>>::size_hint -> Option<usize> with Some(0)
 crates/rheon-core/src/tagged.rs:417:9: replace <impl de::MapAccess<'de> for Access<A>>::size_hint -> Option<usize> with Some(1)
 crates/rheon-core/src/tagged.rs:437:9: replace <impl de::VariantAccess<'de> for Access<A>>::unit_variant -> Result<(), A::Error> with Ok(())
-crates/rheon-core/src/run_length.rs:49:9: replace RunValue::same -> bool with true
-crates/rheon-core/src/run_length.rs:49:9: replace RunValue::same -> bool with false
-crates/rheon-core/src/run_length.rs:52:60: replace || with && in RunValue::same
-crates/rheon-core/src/run_length.rs:52:55: replace == with != in RunValue::same
-crates/rheon-core/src/run_length.rs:52:86: replace <= with > in RunValue::same
-crates/rheon-core/src/run_length.rs:55:24: replace || with && in RunValue::same
-crates/rheon-core/src/run_length.rs:55:19: replace == with != in RunValue::same
-crates/rheon-core/src/run_length.rs:55:41: replace <= with > in RunValue::same
-crates/rheon-core/src/run_length.rs:55:30: replace - with + in RunValue::same
-crates/rheon-core/src/run_length.rs:55:30: replace - with / in RunValue::same
-crates/rheon-core/src/run_length.rs:61:9: replace RunValue::as_f64 -> f64 with 0.0
-crates/rheon-core/src/run_length.rs:61:9: replace RunValue::as_f64 -> f64 with 1.0
-crates/rheon-core/src/run_length.rs:61:9: replace RunValue::as_f64 -> f64 with -1.0
-crates/rheon-core/src/run_length.rs:103:9: replace RunLength::tol -> f64 with 0.0
-crates/rheon-core/src/run_length.rs:103:9: replace RunLength::tol -> f64 with 1.0
-crates/rheon-core/src/run_length.rs:103:9: replace RunLength::tol -> f64 with -1.0
-crates/rheon-core/src/run_length.rs:113:9: replace RunLength::step -> Option<u64> with None
-crates/rheon-core/src/run_length.rs:113:9: replace RunLength::step -> Option<u64> with Some(0)
-crates/rheon-core/src/run_length.rs:113:9: replace RunLength::step -> Option<u64> with Some(1)
-crates/rheon-core/src/run_length.rs:113:14: replace > with == in RunLength::step
-crates/rheon-core/src/run_length.rs:113:14: replace > with < in RunLength::step
-crates/rheon-core/src/run_length.rs:113:14: replace > with >= in RunLength::step
-crates/rheon-core/src/run_length.rs:114:27: replace && with || in RunLength::step
-crates/rheon-core/src/run_length.rs:114:23: replace > with == in RunLength::step
-crates/rheon-core/src/run_length.rs:114:23: replace > with < in RunLength::step
-crates/rheon-core/src/run_length.rs:114:23: replace > with >= in RunLength::step
-crates/rheon-core/src/run_length.rs:115:24: replace += with -= in RunLength::step
-crates/rheon-core/src/run_length.rs:115:24: replace += with *= in RunLength::step
-crates/rheon-core/src/run_length.rs:126:9: replace RunLength::current -> Option<u64> with None
-crates/rheon-core/src/run_length.rs:126:9: replace RunLength::current -> Option<u64> with Some(0)
-crates/rheon-core/src/run_length.rs:126:9: replace RunLength::current -> Option<u64> with Some(1)
-crates/rheon-core/src/run_length.rs:126:17: replace > with == in RunLength::current
-crates/rheon-core/src/run_length.rs:126:17: replace > with < in RunLength::current
-crates/rheon-core/src/run_length.rs:126:17: replace > with >= in RunLength::current
-crates/rheon-core/src/run_length.rs:132:9: replace RunLength::restart with ()
 crates/rheon-core/src/runs.rs:81:9: replace Runs::fits -> bool with true
 crates/rheon-core/src/runs.rs:81:9: replace Runs::fits -> bool with false
 crates/rheon-core/src/runs.rs:81:18: replace || with && in Runs::fits

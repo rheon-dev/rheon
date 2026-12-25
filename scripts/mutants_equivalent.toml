@@ -5595,3 +5595,11 @@ line_has = "self.w > 0.0 && self.wins > 0.5 * self.w"
 columns = [16]
 why = """`>=` differs only at `w == 0`, where the wins, never above the weight \
 (`is_valid`), are 0 and not above half of it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/run_length.rs"
+function = "RunLength::step"
+mutation = "replace > with >="
+line_has = "if self.n > 0 && self.last.same(x, self.tol) {"
+why = """they differ only at `n == 0`, where the run's arm makes `n` 0 + 1, \
+the 1 the other arm sets"""
