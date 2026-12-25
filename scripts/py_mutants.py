@@ -27,7 +27,8 @@ every verdict would pass the size `tests/test_repo_hygiene.py` allows.
 
 Needs `.venv` (`uv sync`), `cargo-mutants`, about 12 GB of disk under `--work`
 (`target/py-mutants` unless given) and 2 GB of memory a job. The first run
-builds the extension from nothing and runs the suite twice for its baseline.
+builds the extension from nothing (half an hour on 4 cores) and runs the suite
+once for what each test enters; `--work` keeps both.
 
 How a verdict is reached, and why it can be trusted:
 
@@ -288,6 +289,41 @@ def pilot(mutants: list[Mutant]) -> list[Mutant]:
     names = sorted(m.name for m in mutants if m.file == LIB_RS)
     drawn = set(random.Random(PILOT_SEED).sample(names, PILOT_DRAWN))
     return whole + [m for m in mutants if m.name in drawn]
+
+
+def offset(text: str, at: dict[str, int]) -> int:
+    """Where a cargo-mutants line and column (both from 1) fall in `text`."""
+    lines = text.split("\n")
+    return sum(len(ln) + 1 for ln in lines[: at["line"] - 1]) + at["column"] - 1
+
+
+def blanked(text: str) -> str:
+    """Rust source with its comments and literals blanked, every offset kept."""
+    dull = re.compile(
+        r"""//[^\n]*|/\*.*?\*/|\br(#*)".*?"\1|"(?:\\.|[^"\\])*"|'(?:\\[^']+|[^'\\])'""", re.S
+    )
+    return dull.sub(lambda m: re.sub(r"[^\n]", " ", m[0]), text)
+
+
+def block_around(code: str, body: int, at: int) -> int:
+    """Where the innermost block of statements around `at` begins, inside the
+    function whose body begins at `body`; `body` itself when none is. Only a
+    brace known for a block's by what precedes it is taken: one passed over
+    leaves a wider block, and a wrong one would not compile."""
+    opened = []
+    for i in range(body, at):
+        if code[i] == "{":
+            opened.append(i)
+        elif code[i] == "}" and opened:
+            opened.pop()
+    for i in reversed(opened):
+        before = code[body:i].rstrip()
+        head = re.split(r"[;{}]", before)[-1]
+        if before.endswith(("else", "=>", "|", "loop")) or (
+            re.search(r"\b(if|for|while)\b", head) and not re.search(r"\bmatch\b", head)
+        ):
+            return i + 1
+    return body
 
 
 def sha(*parts: bytes) -> str:
@@ -675,36 +711,50 @@ class Tests:
         self.base_build: Build | None = None
         self._passes: dict[tuple[str, ...], bool] = {}
         self.killers: dict[str, Counter[str]] = defaultdict(Counter)
+        #: A mutant's block, as the probe names it, where it is not the function's.
+        self.block: dict[str, str] = {}
         self._words: dict[str, set[str]] = {}
         self._lock = threading.Lock()
 
     def probed(self) -> dict[str, str]:
         """The sources with a call of the probe at the head of each function
-        that has a mutant."""
+        that has a mutant, and of the innermost block around each mutant that
+        is a change inside one (an operator, a guard, an arm): code whose
+        block is not entered is not run."""
         points: dict[str, dict[int, str]] = defaultdict(dict)
         for m in self.raw:
             fn = m["function"]
-            name = f"{Path(m['file']).name}:{fn['function_name']}"
-            text = self.work.original[m["file"]]
-            starts = [0]
-            for ln in text.split("\n"):
-                starts.append(starts[-1] + len(ln) + 1)
-            at = starts[fn["span"]["start"]["line"] - 1]
+            file = m["file"]
+            text = self.work.original[file]
+            code = blanked(text)
+            at = offset(text, fn["span"]["start"])
             bare = fn["function_name"].split("::")[-1]
-            head = re.compile(rf"^[^\n/]*\bfn {re.escape(bare)}\b", re.M).search(text, at)
+            head = re.compile(rf"\bfn {re.escape(bare)}\b").search(code, at)
             if head is None:
                 raise Stop(f"no `fn {bare}` after line {fn['span']['start']['line']}")
-            points[m["file"]][text.index("{", head.end()) + 1] = name
+            body = code.index("{", head.end()) + 1
+            name = f"{Path(file).name}:{fn['function_name']}"
+            points[file][body] = name
+            if m["genre"] == "FnValue":
+                continue
+            inner = block_around(code, body, offset(text, m["span"]["start"]))
+            if inner != body:
+                points[file][inner] = f"{name}@{inner}"
+                self.block[m["name"]] = f"{name}@{inner}"
         out = {}
-        for file, at_name in points.items():
+        for file, names in points.items():
             text = self.work.original[file]
-            for at in sorted(at_name, reverse=True):
-                call = f' crate::__pymut_reach("{at_name[at]}");'
-                text = text[:at] + call + text[at:]
+            for at in sorted(names, reverse=True):
+                text = f'{text[:at]} crate::__pymut_reach("{names[at]}");{text[at:]}'
             out[file] = text
         return out
 
+    def where(self, m: Mutant) -> str:
+        """The probe whose silence means the mutated code is not run."""
+        return self.block.get(m.name, m.key)
+
     def prepare(self) -> None:
+        probed = self.probed()
         self.base_build = self.work.compile({}, "the unmutated build")
         if self.base_build.lib is None:
             raise Stop(f"the unmutated sources do not compile: {self.base_build.error}")
@@ -726,58 +776,69 @@ class Tests:
         todo = [f for f in want if f not in self.files]
         if todo:
             say(f"{len(todo)} test files to baseline")
-            self._baseline(todo, want)
-        self.base.install(self.base_build)
+            self._baseline(todo, want, probed)
+        else:
+            self.base.install(self.base_build)
         self.base_build.lib.unlink()
         failing = [n for r in self.files.values() for n in r["failing"]]
         say(f"{len(self.files)} test files, {sum(len(r['tests']) for r in self.files.values())} "
             f"tests, {len(failing)} of which fail unmutated and are left out")  # fmt: skip
 
-    def _baseline(self, todo: list[str], want: dict[str, str]) -> None:
+    def _baseline(self, todo: list[str], want: dict[str, str], probed: dict[str, str]) -> None:
         assert self.base_build is not None
         for stale in self.work.reach_dir.iterdir():
             stale.unlink()  # a session's number comes round again
         tail = PROBE.replace("REACH_DIR", str(self.work.reach_dir))
-        probe = self.work.compile(self.probed(), "the probe build", tail)
+        probe = self.work.compile(probed, "the probe build", tail)
         if probe.lib is None:
             raise Stop(f"the probe build does not compile: {probe.error}")
-        copies = [Copy(self.work, f"job{i}") for i in range(self.work.jobs)]
-        entered: dict[str, dict[str, set[str]]] = {}
-        for build, probing in ((probe, True), (self.base_build, False)):
-            free: queue.Queue[Copy] = queue.Queue()
-            for c in copies:
-                c.install(build)
+        free: queue.Queue[Copy] = queue.Queue()
+        for n in range(self.work.jobs):
+            c = Copy(self.work, f"job{n}")
+            c.install(probe)
+            free.put(c)
+        doubtful: list[str] = []
+        count = 0
+
+        def one(file: str) -> None:
+            nonlocal count
+            c = free.get()
+            try:
+                run, entered = self._probe(c, file)
+                with self._lock:
+                    count += 1
+                    if run.kind == "failed":
+                        doubtful.append(file)
+                    else:
+                        self._keep(file, want[file], run, entered)
+                        self._save()
+                    if count % 25 == 0:
+                        say(f"  {count} of {len(todo)} files")
+            finally:
                 free.put(c)
 
-            def one(file: str, probing: bool = probing, free: queue.Queue[Copy] = free) -> None:
-                c = free.get()
-                try:
-                    if probing:
-                        entered[file] = self._probe(c, file)
-                    elif entered[file]:
-                        self._plain(c, file, want[file], entered[file])
-                    else:
-                        self.files[file] = {
-                            "key": want[file], "tests": {}, "failing": [], "serial": [],
-                            "reach": {}, "seconds": 0.0,
-                        }  # fmt: skip
-                finally:
-                    free.put(c)
-
-            with ThreadPoolExecutor(len(copies)) as pool:
-                for n, _ in enumerate(pool.map(one, todo), 1):
-                    if n % 25 == 0:
-                        say(f"  {'probe' if probing else 'plain'}: {n} of {len(todo)} files")
+        with ThreadPoolExecutor(self.work.jobs) as pool:
+            for _ in pool.map(one, todo):
+                pass
+        # A file with a failure is run again alone, on the probe build and then
+        # on the unmutated one, which settles what fails.
+        alone: dict[str, tuple[Run, dict[str, set[str]]]] = {}
+        self.base.install(probe)
+        for file in sorted(doubtful):
+            alone[file] = self._probe(self.base, file)
+        self.base.install(self.base_build)
+        for file, (run, entered) in alone.items():
+            self._plain(file, want[file], run, entered)
             self._save()
         probe.lib.unlink()
 
-    def _probe(self, c: Copy, file: str) -> dict[str, set[str]]:
+    def _probe(self, c: Copy, file: str) -> tuple[Run, dict[str, set[str]]]:
         """The functions the file enters, each with the tests it did so in,
         and `*` where it was outside any (an import, or a child whose
         environment had no test's name)."""
-        run = c.pytest([file], skip=set(), limit=3600, first=False)
+        run = c.pytest([file], skip=set(), limit=7200, first=False)
         if run.kind == "timeout":
-            raise Stop(f"{file} ran past an hour on the unmutated build")
+            raise Stop(f"{file} ran past two hours on the probe build")
         log = self.work.reach_dir / str(run.sid)
         out: dict[str, set[str]] = defaultdict(set)
         if log.exists():
@@ -786,31 +847,45 @@ class Tests:
                 node = re.sub(r" \((setup|call|teardown)\)$", "", test)
                 out[name].add(node if node.startswith(f"{file}::") else "*")
             log.unlink()
-        return dict(out)
+        return run, dict(out)
 
-    def _plain(self, c: Copy, file: str, key: str, entered: dict[str, set[str]]) -> None:
-        run = c.pytest([file], skip=set(), limit=3600, first=False)
-        if run.kind == "timeout":
-            raise Stop(f"{file} ran past an hour on the unmutated build")
-        failing = set(run.failed)
-        if run.kind == "failed" and not failing:
-            failing = {file}  # it cannot be collected, or it crashes: the whole file is out
-        elif failing:
-            # What is left must pass without them, as a mutant will be run.
-            run = c.pytest([file], skip=failing, limit=3600, first=False)
-            failing |= run.failed
+    def _keep(self, file: str, key: str, run: Run, entered: dict[str, set[str]]) -> None:
         self.files[file] = {
             "key": key,
             "tests": {n: round(run.durations[n], 3) for n in sorted(run.passed)},
-            "failing": sorted(failing),
+            "failing": [],
             "serial": sorted(run.serial),
             "seconds": round(run.seconds, 1),
             "reach": {k: sorted(v) for k, v in sorted(entered.items())},
         }
 
+    def _plain(self, file: str, key: str, probed: Run, entered: dict[str, set[str]]) -> None:
+        failing: set[str] = set()
+        run = Run("passed")
+        if entered:
+            run = self.base.pytest([file], skip=set(), limit=7200, first=False)
+            failing = set(run.failed)
+            if run.kind == "failed" and not failing:
+                failing = {file}  # it cannot be collected, or it crashes: all of it is out
+            elif failing:
+                # What is left must pass without them, as a mutant will be run.
+                run = self.base.pytest([file], skip=failing, limit=7200, first=False)
+                failing |= run.failed
+            if run.passed - probed.passed:
+                # Cut short on the probe build: what they enter is not known,
+                # so they may enter anything.
+                names = {
+                    f"{Path(m['file']).name}:{m['function']['function_name']}" for m in self.raw
+                }
+                entered = {name: {"*"} for name in names | set(self.block.values())}
+        self._keep(file, key, run, entered)
+        self.files[file]["failing"] = sorted(failing)
+        for n in sorted(failing):
+            say(f"  fails unmutated, and is left out: {n}")
+
     def _save(self) -> None:
         tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.files), encoding="utf-8")
+        tmp.write_text(json.dumps(dict(self.files)), encoding="utf-8")
         os.replace(tmp, self.path)
 
     # --- choosing ---
@@ -835,7 +910,7 @@ class Tests:
         """The files that enter the mutant's function, likeliest first."""
         files = [
             f for f, r in self.files.items()
-            if f not in r["failing"] and (everything or m.key in r["reach"]) and r["tests"]
+            if f not in r["failing"] and (everything or self.where(m) in r["reach"]) and r["tests"]
         ]  # fmt: skip
         return sorted(files, key=lambda f: (not self.names_it(f, m), self.files[f]["seconds"]))
 
@@ -844,7 +919,7 @@ class Tests:
         per_file: dict[str, list[str]] = {}
         for f in self.reaching(m):
             r = self.files[f]
-            into = r["reach"][m.key]
+            into = r["reach"][self.where(m)]
             nodes = r["tests"] if "*" in into else [n for n in into if n in r["tests"]]
             slow = set(r["serial"])
             per_file[f] = sorted((n for n in nodes if n not in slow), key=r["tests"].__getitem__)
