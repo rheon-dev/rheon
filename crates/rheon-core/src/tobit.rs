@@ -255,6 +255,9 @@ mod cost_tests;
 #[cfg(test)]
 mod tail_tests;
 
+#[cfg(test)]
+mod restore_tests;
+
 use fit::{Design, EXACT, INTERVAL, LEFT, RIGHT};
 
 /// The double below `2^970`, half the last place of `f64::MAX`: a finite
