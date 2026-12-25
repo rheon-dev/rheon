@@ -4878,3 +4878,123 @@ line_has = "from -= 1;"
 kind = "loop"
 why = """`from /= 1` leaves `from` as it was, so the walk back over rows at the \
 read's clock repeats for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/spec_ext.rs"
+function = "Spiegelhalter::update"
+mutation = "replace > with >="
+line_has = "if !(pred.is_finite() && y.is_finite() && w > 0.0 && (0.0..=1.0).contains(&pred)) {"
+kind = "rounding"
+why = """the two part only at `w == 0`, where the row adds a zero to each sum. \
+A sum that is -0.0 (a negative `num` aged by a `λ` of 0) then reads +0.0: the \
+state differs by a zero's sign alone, and `z` is None either way"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/refit_agree.rs"
+function = "huber_half"
+mutation = "replace < with <="
+line_has = "(ri.clamp(-cut, cut), f64::from(u8::from(ri.abs() < cut)))"
+kind = "tie"
+why = """the two part only where a residual is exactly at the cut `δs`, where \
+Huber's `ψ` has no derivative and either of 0 and 1 is a convention: `ρ` \
+differs by that one row"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/refit_agree.rs"
+function = "quantile_half"
+mutation = "replace < with <="
+line_has = "let rho = if r.abs() < h {"
+kind = "rounding"
+why = """the two part only at `|r| == h`, where the smoothed loss's two arms \
+are equal (`τh` above, `(1 − τ)h` below): they differ by the rounding of one \
+row's term, which only the step's acceptance reads"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/refit_agree.rs"
+function = "quantile_half"
+mutation = "replace *= with +="
+line_has = "t *= 0.5;"
+kind = "loop"
+why = """the step halving grows the step instead, so a step that does not \
+lower the loss is retried for ever: cargo-mutants times it out"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/refit_agree.rs"
+function = "quantile_half"
+mutation = "replace *= with /="
+line_has = "t *= 0.5;"
+kind = "loop"
+why = """as above: `t /= 0.5` doubles the step, and the halving never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/refit_agree.rs"
+function = "quantile_half"
+mutation = "replace < with <="
+line_has = "if t < f64::EPSILON {"
+kind = "below-error"
+why = """the mutant gives up one halving earlier: the candidate at `t = 2^-52` \
+of a step no larger `t` could lower the loss with is not tried, a move of \
+2e-16 of the step. Over 40,000 random buffers no fit differed in any bit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/refit_agree.rs"
+function = "quantile_half"
+mutation = "replace < with =="
+line_has = "if t < f64::EPSILON {"
+kind = "below-error"
+why = """`t` is a power of one half, so `t == 2^-52` stops where `t <= 2^-52` \
+does, one halving early: as the entry for `<=`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewridge/evidence.rs"
+function = "mackay_fixed_point"
+mutation = "replace || with &&"
+line_has = """    let ratio = lambda / alpha;
+    if !ratio.is_finite() || ratio < 0.0 {"""
+kind = "input-bound"
+why = """the two part where `λ/α` overflows to +inf here though it was finite at \
+the top of the last pass: this line then returns no fit, and the mutant a fit of \
+slope 0. One feature, n = 100, x and y of standard deviation 1e60 and 1e90, \
+correlation 0.0747604 (`λ = 3.2e128`, `α = 9.9e-181`). No test holds either \
+answer: having none where the same rows in small units have one is the fault \
+filed as PLAN 1051, whose fix changes this line and settles it"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewridge/prior.rs"
+function = "EwRidge::solve_bounded_with_prior"
+mutation = "replace += with -="
+line_has = """let mut init = init_slopes(prev, Some(bp), off, kf);
+                con.project(&mut init, None, &mut proj_scratch);
+                for (v, &di) in init.iter_mut().zip(&d) {
+                    *v *= di;
+                }
+                let mut sol_s = vec![0.0; kf];
+                let out = solve_qp(&parts.a, &rhs, kf, &lo, &hi, eq, &init, qp, &mut sol_s);
+                match out.status {
+                    QpStatus::Converged | QpStatus::MaxIter => {
+                        if out.status == QpStatus::MaxIter {
+                            *failures += 1;"""
+kind = "input-bound"
+why = """the count of a standardized bounded solve that stopped at its iteration \
+cap, max(10 d, 200) steps of the active set, which no input here reaches at any \
+size a test builds; the failed solve's count beside it is held by a test"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewridge/prior.rs"
+function = "EwRidge::solve_bounded_with_prior"
+mutation = "replace += with *="
+line_has = """let mut init = init_slopes(prev, Some(bp), off, kf);
+                con.project(&mut init, None, &mut proj_scratch);
+                for (v, &di) in init.iter_mut().zip(&d) {
+                    *v *= di;
+                }
+                let mut sol_s = vec![0.0; kf];
+                let out = solve_qp(&parts.a, &rhs, kf, &lo, &hi, eq, &init, qp, &mut sol_s);
+                match out.status {
+                    QpStatus::Converged | QpStatus::MaxIter => {
+                        if out.status == QpStatus::MaxIter {
+                            *failures += 1;"""
+kind = "input-bound"
+why = """the count of a standardized bounded solve that stopped at its iteration \
+cap, max(10 d, 200) steps of the active set, which no input here reaches at any \
+size a test builds; the failed solve's count beside it is held by a test"""

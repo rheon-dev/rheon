@@ -721,7 +721,19 @@ fn a_state_whose_clock_keys_or_counts_do_not_fit_is_refused() {
         "a key short",
     );
     refused(&window, &|m| m.clock = None, "no clock");
-    refused(&window, &|m| m.perm_crit = None, "counts without a value");
+    // Counts go with a draw taken, whether or not it yielded a value.
+    refused(
+        &window,
+        &|m| {
+            m.perm_drawn = false;
+            m.perm_crit = None;
+        },
+        "counts without a draw",
+    );
+    let mut valueless = window.clone();
+    valueless.perm_crit = None;
+    let back = CorrChange::restore(&valueless.state()).unwrap();
+    assert_eq!(saved(&back), saved(&valueless));
     refused(&rows, &|m| m.perm_counts = Some([10, 10]), "counts on rows");
     refused(
         &rows,

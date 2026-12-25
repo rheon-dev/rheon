@@ -417,3 +417,6 @@ impl Drop for Sig2Deflators {
         }
     }
 }
+
+#[cfg(test)]
+mod mutant_tests;
