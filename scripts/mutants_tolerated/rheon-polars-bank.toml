@@ -50,8 +50,9 @@ function = "least_cap"
 mutation = "replace / with %"
 line_has = "let mid = low + (high - low) / 2;"
 kind = "loop"
-why = """the middle is `low` where the gap is even, which is refused, so \
-`low` stays and the halving never ends"""
+why = """the middle is `low` where the gap is even, which is refused, so the \
+halving never ends; where it is odd the middle is `low + 1`, which is the \
+least cap itself or leaves an even gap"""
 
 [[tolerated]]
 file = "crates/rheon-polars/src/bank/cap_grown.rs"
@@ -59,8 +60,8 @@ function = "least_cap"
 mutation = "replace - with +"
 line_has = "let mid = low + (high - low) / 2;"
 kind = "loop"
-why = """the middle is past `high` and takes the settings, so `high` rises and \
-the gap never closes"""
+why = """the middle is past `high` and takes the settings, so `high` rises to \
+about three times `low` and stays, and the gap never closes"""
 
 [[tolerated]]
 file = "crates/rheon-polars/src/bank/cap_grown.rs"
@@ -68,5 +69,6 @@ function = "least_cap"
 mutation = "replace - with /"
 line_has = "let mid = low + (high - low) / 2;"
 kind = "loop"
-why = """`high / low / 2` is 0 once `high` is under twice `low`, so the middle \
-is `low`, which is refused, and the halving never ends"""
+why = """the middle is `low + 1` while `high` is twice `low`, which is the \
+least cap itself or is refused; from then on it is `low`, which is refused, \
+and the halving never ends"""

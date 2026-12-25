@@ -1956,6 +1956,12 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **A load under too small a `max_held_rows` names that setting.** Under
+  `label_clock`, a bank saved with more rows held for their labels than the
+  `max_held_rows` given at the load was refused with the advice to raise
+  `max_state_bytes`, which does not size those rows, so following it changed
+  nothing. The message now names `max_held_rows` and the count it needs.
+
 - **The nonlinear `kalman` finds a row's mode where its slope squared
   overflows.** The search read the overflow as an optimum: the index stayed at
   the prior and its variance collapsed, where the mode was at the clip or

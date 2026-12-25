@@ -186,6 +186,8 @@ fn a_rows_widths_are_its_features_and_what_follows_them() {
 /// read past its target and weight.
 #[test]
 fn the_offset_is_added_to_the_linear_predictor() {
+    // Hidden from the compiler, which would fold the logarithm.
+    let ln4 = std::hint::black_box(4f64).ln();
     let both = with(|c| {
         c.offset = true;
         c.exposure = true;
@@ -194,13 +196,13 @@ fn the_offset_is_added_to_the_linear_predictor() {
     let only_exposure = with(|c| c.exposure = true);
     assert_eq!(cfg().offset_of(&[]), 0.0);
     assert_eq!(only_offset.offset_of(&[0.5]), 0.5);
-    assert_eq!(only_exposure.offset_of(&[4.0]), 4f64.ln());
-    assert_eq!(both.offset_of(&[0.5, 4.0]), 0.5 + 4f64.ln());
+    assert_eq!(only_exposure.offset_of(&[std::hint::black_box(4.0)]), ln4);
+    assert_eq!(both.offset_of(&[0.5, 4.0]), 0.5 + ln4);
     assert!(both.offset_of(&[0.5]).is_nan());
 
     let row = [1.0, 2.0, 3.0, 0.5, 4.0];
     let (x, o) = both.split_row(&row);
-    assert_eq!((x, o), (&row[..3], 0.5 + 4f64.ln()));
+    assert_eq!((x, o), (&row[..3], 0.5 + ln4));
     let (x, o) = cfg().split_row(&row[..3]);
     assert_eq!((x, o), (&row[..3], 0.0));
 
@@ -209,7 +211,7 @@ fn the_offset_is_added_to_the_linear_predictor() {
     let buffered = [1.0, 2.0, 3.0, 9.0, 7.0, 0.5, 4.0];
     let eta = 0.1 + 0.2 * 1.0 + 0.3 * 2.0 + 0.4 * 3.0;
     let got = both.eta_buffered(&b, &buffered);
-    assert!((got - (eta + 0.5 + 4f64.ln())).abs() < 1e-12, "{got}");
+    assert!((got - (eta + 0.5 + ln4)).abs() < 1e-12, "{got}");
     let got = cfg().eta_buffered(&b, &buffered[..5]);
     assert!((got - eta).abs() < 1e-12, "{got}");
 }
@@ -290,6 +292,7 @@ fn check(change: impl FnOnce(&mut GlmCfg), says: Option<&[&str]>) {
     }
 }
 
+#[track_caller]
 fn ok(change: impl FnOnce(&mut GlmCfg)) {
     check(change, None);
 }

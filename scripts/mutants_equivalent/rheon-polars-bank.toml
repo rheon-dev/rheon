@@ -24,8 +24,8 @@ file = "crates/rheon-polars/src/bank.rs"
 function = "Bank::load_bytes_under"
 mutation = "replace > with >="
 line_has = "&& need > bank.specs[si].state_cap()"
-why = """`need` is set only where a restored state is past a cap this spec's \
-`max_state_bytes` leaves a part, and it is the least `max_state_bytes` that \
-takes that state (the part times its shares, or the counter's settings and \
-allotments on the bytes counted), so it is above `state_cap()` and never \
-equal to it"""
+why = """`need` is set only where a restored part is past what this spec's \
+`max_state_bytes` leaves it, and is the least `max_state_bytes` that takes it: \
+the part's bytes times its shares and the settings' bytes, or the counter's \
+settings, allotments and bytes. So it is above `state_cap()`. Rows held past \
+`max_held_rows`, a part no cap enlarges, set none"""

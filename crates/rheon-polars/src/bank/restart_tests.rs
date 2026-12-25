@@ -37,6 +37,10 @@ fn edited(bytes: &[u8], put: &[(&str, rmpv::Value)]) -> Vec<u8> {
         fn walk(v: &mut rmpv::Value, put: &[(&str, rmpv::Value)]) {
             match v {
                 rmpv::Value::Map(m) => {
+                    // The drift detector's `delta` is a setting of its own.
+                    if m.iter().any(|(k, _)| k.as_str() == Some("threshold")) {
+                        return;
+                    }
                     for (k, v) in m {
                         match put.iter().find(|(key, _)| k.as_str() == Some(key)) {
                             Some((_, new)) => *v = new.clone(),
