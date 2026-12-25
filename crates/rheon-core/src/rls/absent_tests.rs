@@ -518,6 +518,10 @@ fn no_prior_is_sized() {
     assert_eq!(m.prior_unit, Some(both));
     let mut bread = Vec::new();
     assert!(m.bread_penalty_into(0, 1.0, &mut bread));
+    // Two rows excite two of the three columns, and the last is held.
+    assert_eq!(bread, [0.0, 0.0, f64::INFINITY]);
+    m.step(&[0.5, 0.5], &[Some(2.0)], 1.0, 1.0);
+    assert!(m.bread_penalty_into(0, 1.0, &mut bread));
     assert_eq!(bread, [0.0; 3]);
 }
 
