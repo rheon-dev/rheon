@@ -1693,6 +1693,17 @@ functions or window operators, outside the `Moves:` grammar.
   is 0, and computed can be `-2.8e-17`; after a return 1e10 times the others the
   start's variance came out negative and the point was refused, though the filter
   takes it. A start whose weights are all above 0 does not move.
+- **Rounding no longer decides whether a `garch(vol="figarch")` start is served
+  where `phi` and `beta` are equal** (PLAN 1077). There the two cancel, and the
+  rows cannot tell `omega`, `phi` and `beta` apart along one direction, in which
+  `d` has no part. The error of `d` the start waits on was read from the whole
+  information, singular but for its rounding: 0.061 to 0.071 or infinite by the
+  sign of the last digit. It is now read with that direction left out. Of 24
+  streams of 2,000 rows whose level falls to 1e-5 half way, 13 started and 11
+  waited; all start now. No start of 200 simulated streams of one level moves:
+  the information was never singular on those with long memory, and those of
+  constant variance still wait. Moves: `garch.*` under `vol="figarch"`, from the
+  row such a stream starts on.
 - **`kalman` under the log or logit link no longer stops for good after one far
   target** (PLAN 1028). Past an index of ±30 the mean is flat, and the step
   read it as still rising: each row past it moved nothing and took the
