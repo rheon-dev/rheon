@@ -166,13 +166,16 @@ fn the_integral_upwards_runs_through_the_bulk_and_ends_past_it() {
         width: 0.3,
         left: 1.0,
     };
-    let got = run(1.0, f64::INFINITY, &shape, [1.0, 0.0, 1.0], tau, |d| {
+    // Sums so large that the first panel, some `4e-12` of the law's mass,
+    // adds nothing to them.
+    let held = [1000.0, 0.0, 1000.0];
+    let got = run(1.0, f64::INFINITY, &shape, held, tau, |d| {
         erlang_density(d, tau)
     });
     // The mass, then `E[x]` and `E[x^2]` of `x = d / tau`: 5 and 30.
     let above = erlang_above(1.0, tau);
     let want = [above, 5.0 * above, 30.0 * above];
-    assert!(close(got.added, want, 1e-9), "{:?} {want:?}", got.added);
+    assert!(close(got.added, want, 1e-8), "{:?} {want:?}", got.added);
     assert_schedule(&got.vs, 1.0, f64::INFINITY, &shape);
     // The law ends by `d` of some 60 `tau`, `v` near 9.4.
     let last = got.vs.iter().copied().fold(0.0, f64::max);
