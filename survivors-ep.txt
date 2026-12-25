@@ -1,7 +1,0 @@
-crates/rheon-core/src/qp.rs:1573:37: replace + with * in sum_left
-crates/rheon-core/src/qp.rs:1604:30: replace > with >= in reflect_about_the_largest
-crates/rheon-core/src/qp.rs:1616:57: replace * with + in reflect_about_the_largest
-crates/rheon-core/src/qp.rs:1617:40: replace * with + in reflect_about_the_largest
-crates/rheon-core/src/qp.rs:1618:43: replace / with * in reflect_about_the_largest
-crates/rheon-core/src/qp.rs:1670:18: replace > with >= in lowest_along
-crates/rheon-core/src/qp.rs:1670:41: replace > with >= in lowest_along
