@@ -503,6 +503,8 @@ impl Summary {
     /// what a statistic that is not homogeneous in the deviations (a raw
     /// moment mixes the means in) is read from.
     pub fn unscaled(&self, g: &Group) -> Self {
+        #[cfg(test)]
+        UNSCALED.with(|c| c.set(c.get() + 1));
         let mut out = self.clone();
         rescale(&mut out.c, g, -self.e);
         out.e = 0;
@@ -580,6 +582,8 @@ impl Summary {
                 row_moments_in(&mut self.c, g, a, b, &scaled(d, self.e), p);
             }
         } else {
+            #[cfg(test)]
+            COPIED.with(|c| c.set(c.get() + 1));
             let old = self.c.clone();
             row_moments_in(&mut self.c, g, a, b, &scaled(d, self.e), p);
             if !g.finite(&self.c) {
@@ -674,6 +678,15 @@ impl Summary {
         self.w = w;
         self.fall_back(g);
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The updates this thread formed from a copy of the moments, the bound
+    /// ([`Group::fits`]) not holding, and the summaries it read back at scale 0:
+    /// costs no output shows.
+    pub(crate) static COPIED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub(crate) static UNSCALED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]

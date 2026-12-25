@@ -543,3 +543,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod mutant_tests;

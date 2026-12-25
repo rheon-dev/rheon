@@ -228,12 +228,18 @@ fn the_gram_leverage_holds_to_itself_over_every_form() {
                         share_p,
                         units,
                     );
-                    let mut m = Kalman::new(c).unwrap();
-                    feed(&mut m, 140, 29);
-                    let what = format!(
-                        "intercept {fit_intercept} std {standardize} revert {rname} share_p {share_p} units {units}"
-                    );
-                    hold_to_itself(&m, &what);
+                    // A discount from the half-life, or an explicit process
+                    // noise, one variance a slot.
+                    for q in [None, Some([0.01, 0.02, 0.005, 0.03][..k].to_vec())] {
+                        let mut c = c.clone();
+                        c.q = q.clone();
+                        let mut m = Kalman::new(c).unwrap();
+                        feed(&mut m, 140, 29);
+                        let what = format!(
+                            "intercept {fit_intercept} std {standardize} revert {rname} share_p {share_p} units {units} q {q:?}"
+                        );
+                        hold_to_itself(&m, &what);
+                    }
                 }
             }
         }
@@ -364,6 +370,94 @@ fn unstandardized_the_three_are_the_recursions() {
         }
     }
     assert_eq!(checked, 300);
+}
+
+/// **With an explicit process noise the prior is `Φ P Φ + diag(q·D)`**,
+/// unstandardized: `Φ = diag(2^(-d/r))` and `D = (1 − φ^(2d)) / (1 − φ²)`
+/// with `φ = 2^(-1/r)` the reverting slot's variance over the clock step
+/// `d`, `d` itself on a random walk, and no noise over no clock. In units of
+/// the noise `q` is measured against it, `q / R`.
+#[test]
+fn with_a_process_noise_the_three_are_the_priors_quadratic_forms() {
+    let revert = [f64::INFINITY, 25.0, 6.0];
+    let q = [0.01, 0.02, 0.005];
+    let k = 3;
+    for units in [false, true] {
+        let mut c = kcfg(2, 2, true, false, revert.to_vec(), false, units);
+        c.q = Some(q.to_vec());
+        if !units {
+            c.obs_var = Some(0.3);
+        }
+        let mut m = Kalman::new(c).unwrap();
+        let mut s = 41u64;
+        let mut checked = 0;
+        for i in 0..60 {
+            let x = [3.0 * lcg(&mut s) - 1.5, 1.0 + lcg(&mut s)];
+            let d = match i % 5 {
+                _ if i == 0 => 0.0,
+                1 => 0.0,
+                3 => 4.0,
+                _ => 0.6,
+            };
+            let z = [1.0, x[0], x[1]];
+            let (h, g, dg) = read(&m, &x, d, true);
+            for j in 0..2 {
+                let r = m.readiness_noise(j);
+                let p = m.cov(j).to_vec();
+                if r.is_nan() || p.iter().all(|v| *v == 0.0) {
+                    continue;
+                }
+                let phi: Vec<f64> = revert.iter().map(|h| 0.5f64.powf(d / h)).collect();
+                let mut prior = vec![0.0; k * k];
+                for a in 0..k {
+                    for b in 0..k {
+                        prior[a * k + b] = phi[a] * p[a * k + b] * phi[b];
+                    }
+                    let spread = if revert[a].is_infinite() {
+                        d
+                    } else {
+                        let one = 0.5f64.powf(1.0 / revert[a]);
+                        (1.0 - one.powf(2.0 * d)) / (1.0 - one * one)
+                    };
+                    let noise = if units { q[a] / r } else { q[a] };
+                    if p[a * k + a] != 0.0 {
+                        prior[a * k + a] += noise * spread;
+                    }
+                }
+                let over = if units { 1.0 } else { r };
+                let pz: Vec<f64> = (0..k)
+                    .map(|a| (0..k).map(|b| prior[a * k + b] * z[b]).sum())
+                    .collect();
+                let zpz: f64 = z.iter().zip(&pz).map(|(a, b)| a * b).sum();
+                let tag = format!("units {units} row {i} target {j} d {d}");
+                assert!(
+                    close(h[j], zpz / over, 1e-10),
+                    "{tag}: {} {}",
+                    h[j],
+                    zpz / over
+                );
+                for a in 0..k {
+                    assert!(
+                        close(g[j * k + a], pz[a] / over, 1e-9),
+                        "{tag} [{a}]: {} {}",
+                        g[j * k + a],
+                        pz[a] / over
+                    );
+                    assert!(
+                        close(dg[j * k + a], prior[a * k + a] / over, 1e-10),
+                        "{tag} [{a}]: {} {}",
+                        dg[j * k + a],
+                        prior[a * k + a] / over
+                    );
+                }
+                checked += 1;
+            }
+            let y = 0.5 + x[0] - 2.0 * x[1] + 0.4 * normal(&mut s);
+            let y2 = (i % 3 != 2).then(|| 1.5 - x[0] + 0.4 * normal(&mut s));
+            m.step(&x, &[Some(y), y2], d, 1.0);
+        }
+        assert!(checked > 100, "units {units}: {checked}");
+    }
 }
 
 /// Nothing is read before the filter has what it reads against: a covariance

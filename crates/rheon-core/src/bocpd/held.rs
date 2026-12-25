@@ -18,8 +18,16 @@ pub(super) fn prune_keeps(gap: f64, prune_below: f64, band: (f64, f64)) -> bool 
     if (gap < lo) | (gap > hi) {
         gap > hi
     } else {
+        #[cfg(test)]
+        EXPS_TAKEN.with(|c| c.set(c.get() + 1));
         gap.exp() >= prune_below
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The exponentials [`prune_keeps`] has taken, for a test.
+    pub(super) static EXPS_TAKEN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// The band of [`prune_keeps`] for a `prune_below`.

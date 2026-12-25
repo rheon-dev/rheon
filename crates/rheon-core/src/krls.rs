@@ -1032,8 +1032,8 @@ impl OnlineModel for Krls {
         out.withhold_nan(crate::Reason::NotIdentified);
     }
 
-    fn hold_row_age(&mut self, age: f64) {
-        self.row_age.hold(age);
+    fn hold_row_age(&mut self, age: f64, clock: f64) {
+        self.row_age.hold(age, clock);
     }
 
     fn step_row_into(
@@ -1480,6 +1480,10 @@ impl OnlineModel for Krls {
         self.cfg.n_features
     }
 }
+
+#[cfg(test)]
+#[path = "krls/mutant_tests.rs"]
+mod mutant_tests;
 
 #[cfg(test)]
 #[path = "krls/tests.rs"]

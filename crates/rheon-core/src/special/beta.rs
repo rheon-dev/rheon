@@ -113,6 +113,8 @@ fn front(a: f64, b: f64, x: f64, y: f64, inv_b: f64) -> f64 {
     };
     let v = px * py * inv_b;
     if px.is_normal() && py.is_normal() && v.is_normal() {
+        #[cfg(test)]
+        super::gamma::costs::product();
         return v;
     }
     exp(ln_front(a, b, x, y))
@@ -141,6 +143,8 @@ fn front_exact_y(a: f64, b: f64, x: f64, y: f64, inv_b: f64) -> f64 {
 /// ([`BetaPair`]).
 fn inv_beta(a: f64, b: f64) -> f64 {
     let inv_b = if a + b <= 20.0 {
+        #[cfg(test)]
+        super::gamma::costs::from_gamma();
         libm::tgamma(a + b) / libm::tgamma(a) / libm::tgamma(b)
     } else {
         0.0
@@ -410,6 +414,8 @@ pub fn beta_inc_inv(a: f64, b: f64, p: f64) -> f64 {
     // bracket on the root, and a bisection for a step that leaves it.
     let (mut lo, mut hi) = (0.0f64, 1.0f64);
     for _ in 0..300 {
+        #[cfg(test)]
+        super::gamma::costs::step();
         let y = 1.0 - x;
         let (i, ic) = beta_pair(a, b, x, y);
         let err = if p < 0.5 { i - p } else { q - ic };
@@ -450,3 +456,9 @@ pub fn beta_inc_inv(a: f64, b: f64, p: f64) -> f64 {
     }
     x
 }
+
+#[cfg(test)]
+mod prefix_tests;
+
+#[cfg(test)]
+mod value_tests;

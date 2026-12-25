@@ -3911,6 +3911,17 @@ mod tests;
 mod settle;
 
 #[cfg(test)]
+mod mutant_tests;
+#[cfg(test)]
 mod refit_tests;
 #[cfg(test)]
 mod span_tests;
+
+#[cfg(test)]
+mod bb_tests;
+
+#[cfg(test)]
+mod bb_window_tests;
+
+#[cfg(test)]
+mod bb_merge_tests;

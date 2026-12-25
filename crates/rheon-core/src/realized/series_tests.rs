@@ -484,7 +484,8 @@ fn a_value_past_the_largest_double_is_read_as_nan_each_alone() {
     for r in [1.0, -2.0, 3.0, -1.0] {
         base.learn(r, 1.0, None, None);
     }
-    let cases: [(&dyn Fn(&mut Series), usize); 3] = [
+    type Case<'a> = (&'a dyn Fn(&mut Series), usize);
+    let cases: [Case; 3] = [
         (&|s| s.hi[TV] = f64::MAX, 2),
         (&|s| s.hi[TQ] = f64::MAX, 3),
         (

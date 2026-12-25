@@ -450,14 +450,13 @@ WORKLOAD: list[tuple[str, str, dict, list[str]]] = [
     ("quantile", "quantile", dict(FIT, quantile=0.8), []),
     ("ftrl", "ftrl", dict(FIT, targets=["hit"]), []),
     ("sgd", "sgd", dict(FIT, learning_rate=0.01), []),
-    ("fm", "fm", dict(FIT, n_factors=4, learning_rate=0.02), []),
+    ("fm", "fm", dict(FIT, n_factors=4), []),
     (
-        "fm_ffm_adagrad",
+        "fm_ffm",
         "fm",
         dict(
             FIT,
             n_factors=3,
-            schedule="adagrad",
             fields=["a", "a", "b"],
             loss="logistic",
             targets=["hit"],

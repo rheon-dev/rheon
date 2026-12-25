@@ -31,6 +31,17 @@ fn the_double_before_is_the_next_one_down() {
     }
 }
 
+/// A dimension without span is never cut, even where the uniform draw times
+/// the total rounds up to the total: a point `[0, 1]` and a row a subnormal
+/// away from it in the first dimension alone.
+#[test]
+fn a_dimension_without_span_is_not_cut_at_a_subnormal_total() {
+    for i in 0..64 {
+        let got = draw_cut(&[0.0, 1.0], &[0.0, 1.0], &[5e-324, 1.0], &mut reader(i));
+        assert_eq!(got, (0, 0.0), "{i}");
+    }
+}
+
 /// The paper's cut: a dimension with probability proportional to its span in
 /// the box stretched to the point, and the cut uniform within it. Spans of
 /// 1, 2 and 3, offset from 0, over 60,000 draws: the frequencies are 1/6,

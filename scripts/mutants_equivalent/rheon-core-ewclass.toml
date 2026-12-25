@@ -1,0 +1,200 @@
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClass::n_eff"
+mutation = "replace match guard old.n_eff > 0.0 with true"
+line_has = "Some((f, old)) if old.n_eff > 0.0 => {"
+why = """a snapshot's weight is never negative, so the guard fails only at \
+0, where the subtraction leaves `n_eff` itself -- the factor to the \
+boundary is at most 1 on a clock that does not step back, which the \
+plumbing refuses, and 0 times it is 0 -- which the floor passes or, at 0, \
+returns as the 0 it is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClass::n_eff"
+mutation = "replace > with >="
+line_has = "Some((f, old)) if old.n_eff > 0.0 => {"
+why = """as the guard's other mutant: at a snapshot weight of 0 the \
+subtraction gives back `n_eff`, which is what the other arm returns"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClass::label"
+mutation = "replace < with <="
+line_has = "v.fract() == 0.0 && v < self.cfg.n_classes as f64 {"
+why = """a label of exactly `n_classes` matches no class in `step`'s loop, \
+so every class decays and nothing else reads it: the row is unlabelled \
+either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClass::score"
+mutation = "replace || with &&"
+line_has = "if total <= 0.0 || total.is_nan() {"
+why = """the class weights are finite, so only `total = 0` differs: every \
+class then has weight 0 and is skipped (`shared` factorizes the zero matrix \
+under jitter and reads no column), `ell` stays `−∞`, and the non-finite \
+maximum returns the same nulls"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClass::score"
+mutation = "replace > with >="
+line_has = "seen.extend((0..nc).filter(|&c| weights[c] > 0.0));"
+why = """a class of weight 0 joins the pool at `π = 0`, adding exact zeros to \
+the matrix (its co-moments and ridge are finite), and its own score is \
+`ln 0 − … = −∞`, as the class left out has"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClass::shrink_pooled"
+mutation = "replace > with >="
+line_has = "let n = (q_sum > 0.0).then(|| w_sum * w_sum / q_sum);"
+columns = [24]
+why = """`q_sum == 0` only with no class of weight, where `seen` is empty and \
+the matrix is not shrunk (the caller has total weight)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClassCfg::validate_with_opts"
+mutation = "replace > with >="
+line_has = "if (sum - 1.0).abs() > 1e-6 {"
+why = """`sum - 1.0` is a multiple of `2^-53` and `1e-6` as a double is not, so \
+the two are never equal"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClass::label_kish"
+mutation = "replace > with >="
+line_has = "if w > 0.0 && keeps {"
+why = """`w = 0` only where no row has been learned, where no sum of squares \
+keeps a digit (`0 > 0` is false), so `keeps` is false there; past a window's \
+cut `w` is above `1e-12` of the whole"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClass::label_kish"
+mutation = "replace > with >="
+line_has = "} else if w > 0.0 {"
+why = """at `w = 0` no row has been learned and no window is cut, so the count \
+of rows is `None` and reads 0, the other branch's value"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClass::shrink_pooled"
+mutation = "replace match guard n > 0.0 with true"
+line_has = "Some(n) if n > 0.0 => {"
+why = """a class Kish size of 0 is read only where its weight is subnormal, whose\
+square is 0: `0/0` makes `q_sum` NaN, as the other arm does, and no pooled\
+size follows either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClass::shrink_pooled"
+mutation = "replace > with >="
+line_has = "Some(n) if n > 0.0 => {"
+why = """a class Kish size of 0 is read only where its weight is subnormal, whose\
+square is 0: `0/0` makes `q_sum` NaN, as the other arm does, and no pooled\
+size follows either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClass::shrink_pooled"
+mutation = "replace += with -="
+line_has = "w_sum += weights[c];"
+why = """`w_sum` is every term subtracted as well as added, and is read only\
+squared"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClass::score"
+mutation = "replace match guard vs > 0.0 with true"
+line_has = "Some(vs) if vs > 0.0 => {"
+why = """at `var_smoothing = 0` the floor is `0 · max_var = 0`, the other arm's\
+value (`max_var` is finite: inputs are bounded)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClass::score"
+mutation = "replace > with >="
+line_has = "Some(vs) if vs > 0.0 => {"
+why = """at `var_smoothing = 0` the floor is `0 · max_var = 0`, the other arm's\
+value (`max_var` is finite: inputs are bounded)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClass::score"
+mutation = "replace > with >="
+line_has = "if weights[c] > 0.0 {"
+why = """a class of weight 0 adds `0 · mean` and `0 · (var + diff²)`, both 0: its\
+moments are finite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClass::score"
+mutation = "replace > with >="
+line_has = "if var_i > max_var {"
+why = """at equality the assignment writes the value `max_var` holds"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClass::score"
+mutation = "replace + with -"
+line_has = "let Some(jitter) = crate::solve::diagonal_jitter(k, |i| cov.var(i) + add)"
+why = """this branch is entered only where some `var(i) + add` is not above 0, \
+with `var(i) >= 0` and `add >= 0` the same for every feature: `add` is 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "<impl OnlineModel for EwClass>::target_n_eff_into"
+mutation = "replace match guard old.n_eff > 0.0 with true"
+line_has = "Some((f, old)) if old.n_eff > 0.0 => {"
+why = """a snapshot of weight 0 was taken before the first row: nothing is\
+subtracted, and the window's weight is the total, the other arm's value\
+(both 0 where the total is 0)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "<impl OnlineModel for EwClass>::target_n_eff_into"
+mutation = "replace > with >="
+line_has = "Some((f, old)) if old.n_eff > 0.0 => {"
+why = """a snapshot of weight 0 was taken before the first row: nothing is\
+subtracted, and the window's weight is the total, the other arm's value\
+(both 0 where the total is 0)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "<impl OnlineModel for EwClass>::step_row_into"
+mutation = "replace match guard label.is_some() && nb.transforms() with true"
+line_has = "Some(nb) if label.is_some() && nb.transforms() => {"
+why = """only a likelihood that does not transform, multinomial or complement, or\
+a row without a label is sent here that the guard kept out: the first\
+`transform_into` copies `x` as it is, and an unlabelled row is learned by\
+no class, so `xt` is not read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "<impl OnlineModel for EwClass>::step_row_into"
+mutation = "replace && with ||"
+line_has = "Some(nb) if label.is_some() && nb.transforms() => {"
+why = """only a likelihood that does not transform, multinomial or complement, or\
+a row without a label is sent here that the guard kept out: the first\
+`transform_into` copies `x` as it is, and an unlabelled row is learned by\
+no class, so `xt` is not read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass/naive_bayes.rs"
+function = "NaiveBayes::transforms"
+mutation = "replace NaiveBayes::transforms -> bool with true"
+line_has = "matches!("
+why = """read only to choose whether `transform_into` runs, which for multinomial\
+and complement copies `x` as it is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClass::score"
+mutation = "replace + with -"
+line_has = "let v = (cov.var(i) + add) + jitter;"
+columns = [49]
+why = """the first `+`: this branch is entered only where `add` is 0 (some \
+`var(i) + add` is not above 0, and both terms are at least 0)"""

@@ -527,7 +527,9 @@ def test_ridge_scale_sum_with_and_without_prior_across_gap() -> None:
             f"ridge_scale=sum+prior row {row}: got {preds_p[row]} vs {ref_pred}"
         )
 
-    # 2. ridge_scale="sum" WITHOUT prior_weight: every term scales with lam (matches RLS).
+    # 2. ridge_scale="sum" WITHOUT prior_weight: every term scales with lam (matches RLS,
+    # across a gap that leaves RLS more than the quarter row a coefficient it stops at).
+    df = _gap_frame(n_pre=30, gap=10.0, seed=41)
     common = dict(
         targets=["y"],
         features=["x0", "x1"],

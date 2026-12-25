@@ -943,6 +943,17 @@ fn a_windowed_in_step_target_reports_the_shared_weight_exactly() {
     );
 }
 
+/// A scale of 0 is refused for itself alone, not also as a reach past the
+/// lag bound.
+#[test]
+fn a_scale_of_zero_is_refused_once() {
+    let err = cfg(1, vec![mp(&[2.0], 0, false)], 10.0)
+        .validate()
+        .unwrap_err();
+    assert!(err.contains("scale must be at least 1"), "{err}");
+    assert!(!err.contains("reaches back"), "{err}");
+}
+
 /// A term written without a `scale` is one of the returns as they are.
 #[test]
 fn a_term_written_without_a_scale_is_read_at_scale_one() {
