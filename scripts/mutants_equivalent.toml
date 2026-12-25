@@ -6115,3 +6115,10 @@ function = "collinear"
 mutation = "replace && with ||"
 line_has = "if !d.iter().all(|v| *v > 0.0 && v.is_finite()) {"
 why = "a diagonal below 0 or `∞` makes its own entry −1 or NaN in the scaled matrix, which no pivot passes, so the answer is true all the same"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "constant_variance"
+mutation = "replace * with +"
+line_has = "let sound = fit.decrement * scale <= SOUND_DECREMENT"
+why = "the decrement inside the set is never more than the fit's own, so the second term is true wherever the first is, and `d + s ≤ c` puts both below `c < 1`, where `d · s ≤ c` too"

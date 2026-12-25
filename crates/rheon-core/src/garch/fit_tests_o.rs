@@ -1286,7 +1286,10 @@ fn the_null_fit_is_sound_only_at_its_optimum() {
             assert!(null.sound, "{dist:?} {weight}: {}", null.f);
         }
     }
-    let scale = kish_scale(&rows);
-    let null = constant_variance(GarchDist::T, &rows, v, 1e-100, 0.0, scale);
-    assert!(null.f.is_finite() && !null.sound, "{}", null.f);
+    for weight in [1.0, 1e-20] {
+        let weighted: Vec<[f64; 2]> = rows.iter().map(|r| [r[0], weight]).collect();
+        let scale = kish_scale(&weighted);
+        let null = constant_variance(GarchDist::T, &weighted, v, 1e-100, 0.0, scale);
+        assert!(null.f.is_finite() && !null.sound, "{weight}: {}", null.f);
+    }
 }
