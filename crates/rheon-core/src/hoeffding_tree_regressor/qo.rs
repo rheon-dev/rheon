@@ -1233,7 +1233,9 @@ impl ObsKishGuard {
             let eps_sum = (n_slots as f64 + Self::MAX_SAFE_STEPS as f64) * f64::EPSILON;
             let min_dw = 1.0e7 * eps_sum * w_obs;
             let min_dw2 = 1.0e7 * eps_sum * w2_obs;
-            if (dw0 > 0.0 && dw0 < min_dw) || (dw2_0 > 0.0 && dw2_0 < min_dw2) {
+            // `dw2_0` may be 0 for rows whose squares were lost in rounding,
+            // and `n_inc` then reads 0 for a count that is not.
+            if dw0 > 0.0 && (dw0 < min_dw || dw2_0 < min_dw2) {
                 return;
             }
             let lo = min_dw.max(min_dw2.sqrt()).max(Self::MIN_SAFE_W);

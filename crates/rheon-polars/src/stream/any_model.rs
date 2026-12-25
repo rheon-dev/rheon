@@ -838,6 +838,26 @@ impl AnyModel {
         dispatch!(self, m => m.window_over_budget())
     }
 
+    /// Whether this model kind can start its own fit again
+    /// ([`Self::take_started_again`]): `rls`, and `krls` outside a window,
+    /// whose prior is held in the factor its rows are folded into. Checked
+    /// once per instance in `run_instance`, so every other kind skips it.
+    #[inline]
+    pub fn may_start_again(&self) -> bool {
+        matches!(self, AnyModel::Rls(_) | AnyModel::Krls(_))
+    }
+
+    /// Whether the model started its fit again on a row learned since this
+    /// was last read ([`rheon_core::Rls::take_started_again`]).
+    #[inline]
+    pub fn take_started_again(&mut self) -> bool {
+        match self {
+            AnyModel::Rls(m) => m.take_started_again(),
+            AnyModel::Krls(m) => m.take_started_again(),
+            _ => false,
+        }
+    }
+
     /// Whether this model kind implements a data-sized state-cap warning
     /// ([`OnlineModel::take_state_warning`]). Checked once per instance in
     /// `run_instance` so fixed-state models skip the per-row dispatch.

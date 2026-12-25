@@ -673,7 +673,7 @@ On binary probability models (`sgd`/`ftrl` with `loss="logistic"`, or `glm(famil
 | `hit_rate` | classification accuracy at a `0.5` probability threshold |
 | `r2` | Brier skill score relative to the running base rate |
 | `ic` | point-biserial correlation between predicted probability and `0`/`1` target |
-| `log_loss` | EW binary cross-entropy via `emit_metrics=["log_loss"]` (clipping probabilities at machine epsilon); computed post-run via `rp.eval.metrics(..., binary=True)` |
+| `log_loss` | EW binary cross-entropy via `emit_metrics=["log_loss"]` (clipping probabilities at machine epsilon, and a label past 0 or 1 to that end, as the fit learns it); computed post-run via `rp.eval.metrics(..., binary=True)`, which refuses a label that is not `0` or `1` |
 
 **Selecting individual metrics by name.** Passing a list to `emit_metrics` enables any subset of `ic`, `r2`, `hit_rate`, `mae`, `pinball`, `log_loss`, `coverage`, `width`, and `winkler`. `mae` tracks EW mean `|y − pred|`. `pinball` evaluates the model's quantile on `quantile` / `sgd(loss="quantile")` as `pinball_<t>`, or any custom levels in `metric_quantiles` as `pinball_q<τ>_<t>`. `log_loss` is accepted only on binary probability models. `coverage`, `width`, and `winkler` (Winkler 1972) require `conformal`, un-cross inverted bounds with `min`/`max`, and reuse conformal's `coverage*` fields without duplication. Metrics needing full-window distributions — size-stratified coverage (SSC) and `D²` pinball — live exclusively in `rp.eval`.
 

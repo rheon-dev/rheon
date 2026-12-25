@@ -138,20 +138,6 @@ size that gives no point is solved for ever: the projection never returns, a \
 timeout at any limit"""
 
 [[tolerated]]
-file = "crates/rheon-core/src/garch/linalg.rs"
-function = "HalfSpaces::kkt"
-mutation = "replace < with <="
-line_has = "*l < -1e-12 * top"
-kind = "tie"
-why = """the two part where a multiplier is `-1e-12` of the largest to the \
-bit, which an input reaches: over `x0 >= 0, x1 >= -1e-3, -x1 >= 4e-4` with \
-the identity metric from `(-1e9, 0)` the code returns `(0, -1e-3)` and the \
-mutant `(0, -4e-4)`, which is the minimizer. The mutant's answer is the right \
-one: reading each multiplier against the largest is a known fault of the \
-solve, filed, whose cure rewrites this line and takes this entry with it. No \
-test pins the code's answer"""
-
-[[tolerated]]
 file = "crates/rheon-core/src/garch/fit.rs"
 function = "params_se_identified"
 mutation = "replace > with >="

@@ -58,18 +58,22 @@ def test_a_clocked_embargo_refuses_the_tests_that_read_residuals_as_independent(
     """ARCH LM and White read their residuals as independent in the order
     scored. Under a clocked ``embargo`` the horizon read 0 and they slipped
     past the refusal that holds them under a horizon of rows: ``het_arch``
-    rejected all 300 of 300 clean five-row look-ahead streams."""
+    rejected all 300 of 300 clean five-row look-ahead streams. A new bank
+    refuses them; the builder does not, since a 2.1.0 file of such a spec
+    loads under it."""
+    spec = rp.spec.ewridge("m", **_CLOCKED, **{key: True})
     with pytest.raises(ValueError, match=f"{key} reads its residuals as independent"):
-        rp.spec.ewridge("m", **_CLOCKED, **{key: True})
+        rp.ModelBank([spec])
     # A horizon of 0 on the clock, said outright, takes them.
-    rp.spec.ewridge("m", **_CLOCKED, horizon_span=0.0, **{key: True})
+    rp.ModelBank([rp.spec.ewridge("m", **_CLOCKED, horizon_span=0.0, **{key: True})])
 
 
 def test_a_clocked_embargo_refuses_spiegelhalter():
     kw = dict(_CLOCKED)
+    spec = rp.spec.ftrl("m", **kw, emit_spiegelhalter=True)
     with pytest.raises(ValueError, match="emit_spiegelhalter reads its residuals as independent"):
-        rp.spec.ftrl("m", **kw, emit_spiegelhalter=True)
-    rp.spec.ftrl("m", **kw, horizon_span=0.0, emit_spiegelhalter=True)
+        rp.ModelBank([spec])
+    rp.ModelBank([rp.spec.ftrl("m", **kw, horizon_span=0.0, emit_spiegelhalter=True)])
 
 
 def test_a_clocked_embargo_corrects_the_readers_it_left_at_a_horizon_of_0():
