@@ -122,3 +122,5 @@ crates/rheon-core/src/krls/ald.rs:679:35: replace / with * in AldState::learn
 crates/rheon-core/src/krls/ald.rs:739:57: replace + with - in AldState::resize_ridge
 crates/rheon-core/src/krls/ald.rs:740:70: replace * with + in AldState::resize_ridge
 crates/rheon-core/src/krls/ald.rs:740:70: replace * with / in AldState::resize_ridge
+crates/rheon-core/src/conformal.rs:393:13: replace && with || in Conformal::has_shape
+crates/rheon-core/src/conformal.rs:393:27: replace <= with > in Conformal::has_shape
