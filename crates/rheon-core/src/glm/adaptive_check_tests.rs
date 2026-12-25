@@ -336,3 +336,24 @@ fn a_sliding_buffers_replay_is_read_at_its_dispersion() {
     let (_, replay) = m.adaptive_check(0, &cfg, Some(&fit), false);
     assert!((replay - 0.5).abs() < 1e-12, "{replay}");
 }
+
+/// A fit no row weighs on at all is not installed: under a ridge of `1e300`
+/// rows of weight `1e-100` have leverages that are 0 in a double.
+#[test]
+fn a_fit_no_row_weighs_on_is_not_installed() {
+    let c = GlmCfg {
+        adaptive_refit: true,
+        standardize: Some(false),
+        fit_intercept: false,
+        ridge: 1e300,
+        ..cfg_of(GlmFamily::Poisson, 1, 0)
+    };
+    let mut m = Glm::new(c).unwrap();
+    m.work.x = vec![1.0];
+    held(&mut m, &[(1.0, 1.0, 1e-100); 40], 0);
+    let cfg = m.cfg_at(m.ridge_row(0));
+    let fit = (vec![0.5], 1, true);
+    let (committed, _) = m.adaptive_check(0, &cfg, Some(&fit), false);
+    assert!(!committed);
+    assert_eq!(m.beta[0], [0.0]);
+}

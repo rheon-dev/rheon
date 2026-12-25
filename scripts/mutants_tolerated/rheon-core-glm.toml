@@ -285,3 +285,29 @@ mutation = "replace && with ||"
 line_has = "if disc > 0.0 && qa > 0.0 {"
 kind = "below-error"
 why = "the same root over another bracket: nb identity, eta 3.726930637134948, c 7.853871842727685, y 0.1751552732305781, alpha 1.3756470685309123: 0.9999923089460755 as written, 1.0000087014285273 in the mutant (exact 0.99999344870); 2.0e-5 at most, a triple root's rounding, 1e-15 elsewhere"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/adaptive.rs"
+function = "Glm::adaptive_check"
+mutation = "replace > with >="
+line_has = "if d_i > d_max {"
+kind = "tie"
+why = """differs only where two rows' Cook's distances are equal to the bit, the earlier \
+taken in one and the later in the other"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/adaptive.rs"
+function = "Glm::adaptive_check"
+mutation = "replace > with >="
+line_has = "let owned = moved > ADAPTIVE_H_CUT.sqrt();"
+kind = "tie"
+why = """differs only where the move is exactly 1/4"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/cadence.rs"
+function = "super::Glm::cadence_row"
+mutation = "replace > with >="
+line_has = "let capped = moved.abs() > cap;"
+kind = "tie"
+why = """differs only where the step is exactly the cap: the scale is 1 either way, and \
+the guard's bound of it parts only there"""
