@@ -44,6 +44,23 @@ struct Case {
 }
 
 impl Case {
+    /// The row as the model meets it, its observation's dispersion the
+    /// row's scale.
+    fn new(obs: KalmanObs, eta: f64, v: f64, y: f64, w: f64, phi: f64) -> Self {
+        let obs = KalmanObs {
+            dispersion: phi,
+            ..obs
+        };
+        Case {
+            obs,
+            eta,
+            v,
+            y,
+            w,
+            phi,
+        }
+    }
+
     fn row(&self) -> RowPosterior<'_> {
         RowPosterior {
             obs: &self.obs,
@@ -90,23 +107,9 @@ fn a_row_settled_to_the_index_rounding_is_not_bracketed() {
     let gaussian = obs(KalmanFamily::Gaussian, KalmanLink::Log, None);
     // A prior so tight that the step is half a rounding of 1, against a
     // scale so small that the step's decrement is past the cosmetic floor.
-    let tight = Case {
-        obs: gaussian.clone(),
-        eta: 0.0,
-        v: 1.1e-26,
-        y: 1.0 + 1e-10,
-        w: 1.0,
-        phi: 1e-20,
-    };
+    let tight = Case::new(gaussian.clone(), 0.0, 1.1e-26, 1.0 + 1e-10, 1.0, 1e-20);
     // A mean of 1e12, whose rounding is a step of a few roundings of 27.6.
-    let far = Case {
-        obs: gaussian,
-        eta: 13.8,
-        v: 1e3,
-        y: 27.6f64.exp(),
-        w: 1.0,
-        phi: 1e-12,
-    };
+    let far = Case::new(gaussian, 13.8, 1e3, 27.6f64.exp(), 1.0, 1e-12);
     for case in [tight, far] {
         let (e, flat, n) = mode_and_brackets(case.clone());
         assert!(!flat, "{}", case.eta);
@@ -120,39 +123,9 @@ fn a_row_settled_to_the_index_rounding_is_not_bracketed() {
 fn a_mode_at_the_clip_is_reached_by_the_steps() {
     let gamma = obs(KalmanFamily::Gamma, KalmanLink::Log, None);
     for (case, bound) in [
-        (
-            Case {
-                obs: poisson(),
-                eta: 20.0,
-                v: 100.0,
-                y: 1e20,
-                w: 1.0,
-                phi: 1.0,
-            },
-            ETA_CLIP,
-        ),
-        (
-            Case {
-                obs: poisson(),
-                eta: 29.0,
-                v: 100.0,
-                y: 1e20,
-                w: 1.0,
-                phi: 1.0,
-            },
-            ETA_CLIP,
-        ),
-        (
-            Case {
-                obs: gamma,
-                eta: -20.0,
-                v: 40.0,
-                y: 1e-40,
-                w: 3.0,
-                phi: 1.0,
-            },
-            -ETA_CLIP,
-        ),
+        (Case::new(poisson(), 20.0, 100.0, 1e20, 1.0, 1.0), ETA_CLIP),
+        (Case::new(poisson(), 29.0, 100.0, 1e20, 1.0, 1.0), ETA_CLIP),
+        (Case::new(gamma, -20.0, 40.0, 1e-40, 3.0, 1.0), -ETA_CLIP),
     ] {
         let (e, flat, n) = mode_and_brackets(case.clone());
         assert!(flat && (e - bound).abs() < 1e-12, "{}: {e}", case.eta);
@@ -165,14 +138,7 @@ fn a_mode_at_the_clip_is_reached_by_the_steps() {
 /// change, with no bracket.
 #[test]
 fn a_step_past_the_clip_that_is_not_taken_is_halved_back_inside() {
-    let of = |obs: KalmanObs, eta: f64, v: f64, y: f64, w: f64, phi: f64| Case {
-        obs,
-        eta,
-        v,
-        y,
-        w,
-        phi,
-    };
+    let of = Case::new;
     for case in [
         of(
             poisson(),
@@ -223,14 +189,7 @@ fn a_step_past_the_clip_that_is_not_taken_is_halved_back_inside() {
 /// not scale to nothing: it ends at the slope's sign change.
 #[test]
 fn the_bracket_from_an_index_of_zero_finds_the_sign_change() {
-    let case = Case {
-        obs: poisson(),
-        eta: 0.0,
-        v: 1.0,
-        y: 5.0,
-        w: 1.0,
-        phi: 1.0,
-    };
+    let case = Case::new(poisson(), 0.0, 1.0, 5.0, 1.0, 1.0);
     let c = case.clone();
     let (delta, _, flat) = within_the_time(move || c.row().bracketed(0.0, 1.0).expect("a bracket"));
     let e = case.eta + delta;
@@ -302,14 +261,7 @@ fn an_unscented_step_past_the_clip_gives_way_to_the_iterated_one() {
 /// rounding ends the search, and backtracking stops at that rounding too.
 #[test]
 fn a_row_whose_steps_converge_is_not_bracketed() {
-    let of = |obs: KalmanObs, eta: f64, v: f64, y: f64, w: f64, phi: f64| Case {
-        obs,
-        eta,
-        v,
-        y,
-        w,
-        phi,
-    };
+    let of = Case::new;
     let gaussian = obs(KalmanFamily::Gaussian, KalmanLink::Log, None);
     for case in [
         of(
@@ -352,6 +304,22 @@ fn a_row_whose_steps_converge_is_not_bracketed() {
             33.722_556_754_623_56,
             0.028_443_218_217_767_04,
         ),
+        of(
+            obs(KalmanFamily::Gamma, KalmanLink::Inverse, None),
+            45.885_827_814_277_49,
+            544.790_272_290_822_4,
+            1_863_905_847.243_35,
+            18.777_322_057_087_64,
+            0.955_332_642_342_304_9,
+        ),
+        of(
+            poisson(),
+            -16.549_470_869_011_28,
+            0.126_299_649_036_521_77,
+            950_962_487_626.0,
+            35.280_960_506_324_87,
+            0.363_884_151_376_716_8,
+        ),
     ] {
         let (e, _, n) = mode_and_brackets(case.clone());
         assert_eq!(n, 0, "eta {} -> {e}", case.eta);
@@ -381,14 +349,7 @@ fn assert_first_minimum(case: &Case, e: f64) {
 #[test]
 fn a_row_with_two_minima_ends_at_the_one_first_downhill() {
     let gaussian = obs(KalmanFamily::Gaussian, KalmanLink::Log, None);
-    let of = |obs: KalmanObs, eta: f64, v: f64, y: f64, w: f64, phi: f64| Case {
-        obs,
-        eta,
-        v,
-        y,
-        w,
-        phi,
-    };
+    let of = Case::new;
     for case in [
         of(
             gaussian.clone(),
