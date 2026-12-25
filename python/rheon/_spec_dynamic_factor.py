@@ -204,7 +204,7 @@ def dynamic_factor(
     .. code-block:: text
 
         ['below_warm_rows', 'not_identified', 'series_fitted_exactly']
-        (20, 20, 24)
+        (26, 26, 30)
 
     .. rubric:: See also
 
@@ -243,11 +243,11 @@ def dynamic_factor(
     density under the fit's one-step prediction, ``p_t`` its density with each
     series predicted from its own past alone, by Student's t. The ``j``-th fit
     adds ``1 / (j (j + 1))`` and goes on with what the earlier ones showed. At
-    ``1000`` the buffer, the last row included, is fitted once more and starts
-    the model. For independent normal series the evidence averages at most 1
+    ``1000`` the buffer, the last row included, is fitted once more and that
+    fit starts the model, or the one on trial where it fails a condition. For independent normal series the evidence averages at most 1
     on every row, so by Ville's inequality at most 0.1% of such streams ever
-    start, whatever the weights, the decay and the missing values, if they do
-    not depend on the series' values. No bound is proved for other tails.
+    start, whatever the weights, the decay and the nulls, if they do not
+    depend on the series' values. No bound is proved for other tails.
     Series that share no factor but whose rows depend on each other, each an
     autoregression of its own, are evidence against the null and do start.
 

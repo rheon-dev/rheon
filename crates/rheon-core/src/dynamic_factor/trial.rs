@@ -86,10 +86,8 @@ pub const START_LEVEL: f64 = 0.001;
 /// The evidence and the sums of the exact null.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Trial {
-    /// Whether a fit is on trial: the model's parameters, filter and
-    /// statistics are its own.
-    pub running: bool,
-    /// The fits put on trial, `j`.
+    /// The fits put on trial, `j`. Past 0 one is on trial, and the model's
+    /// parameters, filter and statistics are its own.
     pub fits: u32,
     /// `R`.
     pub evidence: f64,
@@ -122,7 +120,6 @@ pub fn ln_student(d: f64, k: f64, ss: f64, own: f64) -> f64 {
 impl Trial {
     pub fn new(s: &Shape) -> Self {
         Self {
-            running: false,
             fits: 0,
             evidence: 0.0,
             w_max: 0.0,
@@ -141,8 +138,12 @@ impl Trial {
     /// Put the next fit on trial.
     pub fn begin(&mut self) {
         self.fits += 1;
-        self.running = true;
         self.evidence += crate::special::spent_level(1.0, self.fits);
+    }
+
+    /// Whether a fit is on trial.
+    pub fn running(&self) -> bool {
+        self.fits > 0
     }
 
     /// Whether the rows scored have shown that the series share factors.

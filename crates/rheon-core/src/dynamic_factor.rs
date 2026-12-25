@@ -690,7 +690,7 @@ impl DynamicFactor {
         if let Some(st) = self.start.as_mut() {
             st.trial.learn(&s, weight, &k.y);
             let due = st.push(&s, &k.y, weight, lam, self.cfg.buffer_rows());
-            let shown = st.trial.running && st.trial.shown();
+            let shown = st.trial.shown();
             if (due || shown)
                 && let Some(fit) = st.attempt(&s)
             {
@@ -700,9 +700,11 @@ impl DynamicFactor {
                 self.stats = fit.stats;
                 self.a = fit.a;
                 self.p = fit.p;
-                if st.trial.shown() {
-                    self.start = None;
-                }
+            }
+            // On the fit of every row, or where that fails on the one on
+            // trial.
+            if st.trial.shown() {
+                self.start = None;
             }
             if let Some(r) = self.ring.as_mut() {
                 // The buffer's rows are not smoothed; the ring starts at the
@@ -756,7 +758,7 @@ impl DynamicFactor {
             .start
             .as_mut()
             .map(|st| &mut st.trial)
-            .filter(|t| t.running)
+            .filter(|t| t.running())
         else {
             return;
         };

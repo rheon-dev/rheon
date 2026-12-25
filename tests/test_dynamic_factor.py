@@ -86,9 +86,9 @@ def test_chunks_and_a_save_during_the_trial_change_nothing():
     trial lasts, in one chunk, a row at a time, and saved and loaded after
     every row."""
     rng = np.random.default_rng(961)
-    lam = 0.15 * rng.uniform(0.5, 1.5, 6)
-    f, ys = 0.0, np.empty((120, 6))
-    for t in range(120):
+    lam = 0.3 * rng.uniform(0.5, 1.5, 6)
+    f, ys = 0.0, np.empty((140, 6))
+    for t in range(140):
         f = 0.95 * f + rng.standard_normal()
         ys[t] = lam * f + rng.standard_normal(6)
     df = pl.DataFrame({f"y{i}": ys[:, i] for i in range(6)})
@@ -97,10 +97,10 @@ def test_chunks_and_a_save_during_the_trial_change_nothing():
     opened = int(np.argmax(whole.unnest("d")["pred_y0"].is_not_null().to_numpy()))
     assert opened > 16, opened
     bank = rp.ModelBank([spec])
-    rows = [bank.fit_predict(df[t : t + 1]) for t in range(120)]
+    rows = [bank.fit_predict(df[t : t + 1]) for t in range(140)]
     assert pl.concat(rows).equals(whole, null_equal=True)
     bank, rows = rp.ModelBank([spec]), []
-    for t in range(120):
+    for t in range(140):
         rows.append(bank.fit_predict(df[t : t + 1]))
         buf = io.BytesIO()
         bank.save(buf)

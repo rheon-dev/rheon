@@ -42,8 +42,8 @@
 //! a weak persistent factor (coefficient 0.98, variance 1, 8 series, 600
 //! streams) a median 1.0057 of the true filter's squared error past row
 //! 1,000 against 1.0037, and two factors at worst 1.34 against 1.17. Where the
-//! fit on every row fails a condition the start waits under its reason, and
-//! the next fit that passes starts it.
+//! fit on every row fails a condition, the one on trial, which passed them
+//! all, starts the model.
 //!
 //! **Each series' variance is estimated.** A fit passes only where
 //! every series' variance is left more than [`MIN_RESIDUAL_DOF`] residual
@@ -83,7 +83,7 @@
 //! passes the parameters one series' equation or the VAR fits (`max(q + 1,
 //! r p + 1)`), each later one once as many rows have come as had come by the
 //! last, each from its own principal components, and takes the place of the
-//! one on trial, or ends its trial where it fails. The buffer holds what `max_state_bytes` leaves
+//! one on trial where it passes. The buffer holds what `max_state_bytes` leaves
 //! past the model's fixed part, the oldest row leaving as each new one comes.
 
 use std::collections::VecDeque;
@@ -128,8 +128,9 @@ pub struct Start {
     /// Decayed `Σw`, `Σw²` of every row buffered: the first try's timing.
     pub sw: f64,
     pub sw2: f64,
-    /// Why the start waits: the last try's reason ([`Reason::WarmRows`]
-    /// before one), or [`Held::NotIdentified`] while its fit is on trial.
+    /// Why the start waits: [`Reason::WarmRows`] before the first try, then
+    /// the last one's reason, and [`Held::NotIdentified`] once a fit is on
+    /// trial.
     pub held: Held,
     /// The test of the fits.
     pub trial: Trial,
@@ -212,10 +213,10 @@ impl Start {
         }
     }
 
-    /// Fit the buffer: the fit, put on trial, or `None` and why it fails.
+    /// Fit the buffer: the fit, put on trial, or `None`, which leaves the one
+    /// already on trial there, or without one says why the start waits.
     pub fn attempt(&mut self, s: &Shape) -> Option<Fitted> {
         self.next_try = self.seen.saturating_mul(2);
-        self.trial.running = false;
         let rows: Vec<f64> = self.rows.iter().copied().collect();
         match fit(s, &rows, MIN_RESIDUAL_DOF) {
             Ok(fitted) => {
@@ -224,7 +225,9 @@ impl Start {
                 Some(fitted)
             }
             Err(held) => {
-                self.held = held;
+                if !self.trial.running() {
+                    self.held = held;
+                }
                 None
             }
         }

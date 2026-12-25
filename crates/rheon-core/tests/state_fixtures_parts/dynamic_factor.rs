@@ -66,7 +66,7 @@ fn the_dynamic_factor_forms_are_written() {
             assert!(of("w_max").as_f64().unwrap() > 0.0, "{name}");
             let fits = of("fits").as_u64().unwrap();
             assert_eq!(of("evidence").as_f64().unwrap() > 0.0, fits > 0, "{name}");
-            trials.push((of("running").as_bool().unwrap(), fits > 0));
+            trials.push(fits > 0);
             fitted = fits > 0;
             assert!(len(at(s, &["rows"])) > 0, "{name}: buffered rows");
             helds.push(
@@ -140,7 +140,7 @@ fn the_dynamic_factor_forms_are_written() {
     trials.sort_unstable();
     trials.dedup();
     // Before a fit, and with one on trial.
-    assert!(trials.contains(&(false, false)) && trials.contains(&(true, true)));
+    assert_eq!(trials, [false, true]);
     helds.sort();
     helds.dedup();
     assert_eq!(

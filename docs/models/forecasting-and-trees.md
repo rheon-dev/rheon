@@ -1183,13 +1183,15 @@ All the old rows then weigh `√K − 1` of one new row, 0.73 of it with one fac
 
 **The trial.** A fit always explains the rows it was fitted to better than independent series do, and with about as many rows as parameters it does so by a wide margin. So a fit is judged on the rows after it. It runs on them as a started model would, unreported (`withheld_reason` reads `not_identified`), and each row multiplies the evidence by
 
-$$\left(\frac{q_t}{p_t}\right)^{w_t / \max_{s \le t} w_s}$$
+```math
+\left(\frac{q_t}{p_t}\right)^{w_t / \max_{s \le t} w_s}
+```
 
-where `q_t` is the row's density under the fit's one-step prediction, and `p_t` its density when each series is predicted from its own past alone: Student's t about its own mean, with its own variance. The `j`-th fit adds `1 / (j(j+1))` to the evidence and goes on with what the earlier ones showed. At `1000` the buffer is fitted once more, the last row included, and that fit starts the model.
+where `q_t` is the row's density under the fit's one-step prediction, and `p_t` its density when each series is predicted from its own past alone: Student's t about its own mean, with its own variance. The `j`-th fit adds `1 / (j(j+1))` to the evidence and goes on with what the earlier ones showed. At `1000` the buffer is fitted once more, the last row included, and that fit starts the model. Where it fails one of the conditions above, the fit on trial, which passed them, starts it.
 
-If the series are independent and normal, the evidence is on average no more than 1 on every row. By Ville's inequality it then reaches 1,000 on at most 0.1% of streams, however long the stream runs, and for any weights, decay or missing values that do not depend on the series' values. A likelihood-ratio test on the fitted rows has its level only as the rows grow.
+If the series are independent and normal, the evidence is on average no more than 1 on every row. By Ville's inequality it then reaches 1,000 on at most 0.1% of streams, however long the stream runs, and for any weights, decay or nulls that do not depend on the series' values. A likelihood-ratio test on the fitted rows has its level only as the rows grow.
 
-- **Heavy tails.** No bound is proved for series that are not normal. @T3@
+- **Heavy tails.** No bound is proved for series that are not normal. In simulations of 1,000 rows, with 5 to 20 series on 1 or 2 factors, equal or random weights, and none or a fifth of the values null, Student's t on 3 degrees of freedom started on at most 0.1% of streams too.
 - **Rows that depend on each other.** The test compares against series whose rows are independent. Series that share no factor but each follow a strong autoregression of their own, or share one changing volatility, are evidence against that, and the model starts on them.
 
 **A total beside its parts.** A series that is the sum of others, or a copy of one, is fitted exactly by the factors. Its variance goes to 0, and the filter would read the factors from that series alone. Such a panel never starts, and `withheld_reason` stays `series_fitted_exactly` however many rows come. Leave the total out of `targets` and sum the parts' predictions. Leave a copy out. The same reason on the first rows of an ordinary panel passes with more rows; if it stays and no series is a sum or a copy, give fewer `factors`.
@@ -1230,10 +1232,10 @@ print(d.select("factor0", "factor1", "smoothed_factor0").null_count().row(0))
 
 ```text
 ['below_warm_rows', 'not_identified', 'series_fitted_exactly']
-(20, 20, 24)
+(26, 26, 30)
 ```
 
-The first factors are on the twenty-first row. At the start's first try, five rows did not span the eight series. At its next, ten rows left some series' variance four residual degrees of freedom or fewer. The smoothed factors follow five learned rows later.
+The first factors are on the twenty-seventh row. At the start's first try, five rows did not span the eight series. At its next, ten rows left some series' variance four residual degrees of freedom or fewer. The fit on twenty rows went on trial, and six rows showed the factors. The smoothed factors follow five learned rows later.
 
 #### Notes
 

@@ -211,12 +211,11 @@ fn a_row_scores_at_its_weight_over_the_largest_so_far() {
 #[test]
 fn the_fits_share_one_level_and_it_is_reached_at_its_inverse() {
     let mut t = Trial::new(&Shape::new(2, 1, 1, true));
-    assert!(!t.running && !t.shown());
+    assert!(!t.running() && !t.shown());
     let mut given = 0.0;
     for j in 1..=1000 {
-        t.running = false;
         t.begin();
-        assert!(t.running);
+        assert!(t.running());
         assert_eq!(t.fits, j);
         given += 1.0 / (f64::from(j) * (f64::from(j) + 1.0));
         close(t.evidence, given, 1e-14, "the shares given out");
@@ -241,7 +240,7 @@ fn replay(c: &DynamicFactorCfg, rows: &[(f64, f64, Vec<f64>)]) -> usize {
     for (t, (w, step, y)) in rows.iter().enumerate() {
         let before = m.clone();
         m.step(&[], &as_opt(y), *step, *w);
-        let on = before.start.as_ref().is_some_and(|b| b.trial.running);
+        let on = before.start.as_ref().is_some_and(|b| b.trial.running());
         if !on {
             continue;
         }
@@ -338,7 +337,7 @@ fn a_fit_on_trial_runs_as_a_started_model_does() {
     };
     let mut m = DynamicFactor::new(c).unwrap();
     let mut rows = weak.iter();
-    while !m.start.as_ref().is_some_and(|b| b.trial.running) {
+    while !m.start.as_ref().is_some_and(|b| b.trial.running()) {
         m.step(&[], &as_opt(rows.next().unwrap()), 1.0, 1.0);
     }
     let mut by_hand = m.clone();
@@ -352,7 +351,7 @@ fn a_fit_on_trial_runs_as_a_started_model_does() {
         assert!(out.pred.iter().all(|v| v.is_nan()), "reported on trial");
         let want = by_hand.step(&[], &as_opt(y), step, w);
         assert!(want.pred.iter().all(|v| !v.is_nan()));
-        if m.started() || start(&m).trial.fits > fits || !start(&m).trial.running {
+        if m.started() || start(&m).trial.fits > fits {
             break;
         }
         assert_eq!(m.prm, by_hand.prm, "row {t}");
@@ -379,12 +378,12 @@ fn weak_panel(n: usize, phi: f64, seed: u64) -> Vec<Vec<f64>> {
 fn a_row_that_forms_no_update_leaves_the_evidence() {
     let mut m = DynamicFactor::new(cfg(8, 1, 1, true)).unwrap();
     for y in &weak_panel(8, 0.98, 41) {
-        if m.start.as_ref().is_some_and(|b| b.trial.running) {
+        if m.start.as_ref().is_some_and(|b| b.trial.running()) {
             break;
         }
         m.step(&[], &as_opt(y), 1.0, 1.0);
     }
-    assert!(start(&m).trial.running);
+    assert!(start(&m).trial.running());
     let held = start(&m).trial.evidence;
     assert!(held > 0.0);
     // A covariance with no factor.
@@ -408,14 +407,13 @@ fn the_start_is_the_fit_of_every_row_up_to_the_one_that_shows_the_factors() {
         let out = m.step(&[], &as_opt(y), 1.0, 1.0);
         assert!(out.pred.iter().all(|v| v.is_nan()), "row {t}");
         if !m.started() {
-            assert_eq!(start(&m).trial.running, start(&m).trial.fits > 0);
-            if start(&m).trial.running {
+            if start(&m).trial.running() {
                 assert!(!start(&m).trial.shown());
                 assert_eq!(m.own_reason(), Reason::NotIdentified);
             }
             continue;
         }
-        assert!(start(&before).trial.running, "a fit that was on trial");
+        assert!(start(&before).trial.running(), "a fit that was on trial");
         assert!(
             start(&before).next_try > t as u64 + 1,
             "between two tries, so the evidence starts it"
@@ -453,64 +451,79 @@ fn a_later_fit_takes_the_place_of_the_one_on_trial_and_goes_on_with_its_evidence
             let want = start::fit(&m.shape(), &buffered(&m), start::MIN_RESIDUAL_DOF).unwrap();
             assert_eq!(m.prm, want.params);
             assert_eq!((&m.a, &m.p), (&want.a, &want.p));
-            replaced += usize::from(was.running);
+            replaced += usize::from(was.running());
         }
     }
     assert!(replaced >= 1, "{replaced}");
 }
 
-#[test]
-fn factors_shown_wait_for_a_fit_that_passes() {
-    // A total beside its parts, its evidence put past the level by hand: the
-    // fit that evidence calls for leaves the total no degrees of freedom.
-    let parts = panel(5, 1, &[0.9], 64, 9701);
-    let with = |noise: f64, y: &[f64], t: usize| {
+/// A model of six series, the sixth the sum of the others and noise, with a
+/// fit on trial, and the same rows with the total exact, which no fit
+/// passes: put in the buffer, they fail every later try.
+fn on_trial_with_no_fit_to_follow() -> (DynamicFactor, Vec<Vec<f64>>, usize) {
+    let mut d = Draws(9701);
+    let parts = panel(5, 1, &[0.9], 200, 9701).ys;
+    let with = |y: &[f64], noise: f64| {
         let mut y = y.to_vec();
-        y.push(y.iter().sum::<f64>() + noise * ((t * 37 % 11) as f64 - 5.0));
+        y.push(y.iter().sum::<f64>() + noise);
         y
     };
     let mut m = DynamicFactor::new(cfg(6, 1, 1, true)).unwrap();
-    // Noise on the total for as long as it takes to put a fit on trial.
     let mut t = 0;
-    while !m.start.as_ref().is_some_and(|b| b.trial.running) {
-        m.step(&[], &as_opt(&with(1.0, &parts.ys[t], t)), 1.0, 1.0);
+    while !m.start.as_ref().is_some_and(|b| b.trial.running()) {
+        m.step(&[], &as_opt(&with(&parts[t], 3.0 * d.next())), 1.0, 1.0);
         t += 1;
     }
-    trial(&mut m).evidence = 1e300;
-    // The buffer becomes one whose total is exact.
-    let exact: Vec<f64> = parts.ys[..t]
+    let exact: Vec<Vec<f64>> = parts.iter().map(|y| with(y, 0.0)).collect();
+    m.start.as_mut().unwrap().rows = exact[..t]
         .iter()
-        .flat_map(|y| [1.0, 1.0, 0.0].into_iter().chain(with(0.0, y, 0)))
+        .flat_map(|y| [1.0, 1.0, 0.0].iter().chain(y).copied())
         .collect();
-    m.start.as_mut().unwrap().rows = exact.into();
-    m.step(&[], &as_opt(&with(0.0, &parts.ys[t], t)), 1.0, 1.0);
-    assert!(!m.started());
-    assert!(!start(&m).trial.running, "the trial ends");
-    assert!(start(&m).trial.shown(), "what it showed stands");
-    assert_eq!(m.own_reason(), Reason::SeriesFittedExactly);
-    let next = start(&m).next_try;
-    assert_eq!(next, 2 * (t as u64 + 1));
-    // No row before the next try fits again; at it, the buffer sound again,
-    // the fit starts the model with no trial of its own.
-    let sound: Vec<f64> = panel(6, 1, &[0.9], next as usize, 9702)
-        .ys
-        .iter()
-        .flat_map(|y| [1.0, 1.0, 0.0].into_iter().chain(y.iter().copied()))
-        .collect();
-    m.start.as_mut().unwrap().rows = sound.into();
-    for row in t as u64 + 2..=next {
-        assert!(!m.started(), "row {row}");
-        assert_eq!(start(&m).next_try, next);
-        m.step(&[], &as_opt(&parts_row(&parts.ys, row)), 1.0, 1.0);
-    }
-    assert!(m.started());
+    (m, exact, t)
 }
 
-/// Six values of no line, for a row past the buffer the test sets.
-fn parts_row(ys: &[Vec<f64>], row: u64) -> Vec<f64> {
-    let mut y = ys[row as usize].clone();
-    y.push(0.3 * y[0]);
-    y
+/// `m` and the same model started by hand, each a row on.
+fn beside_a_started_one(m: &mut DynamicFactor, y: &[f64]) -> DynamicFactor {
+    let mut by_hand = m.clone();
+    by_hand.start = None;
+    by_hand.step(&[], &as_opt(y), 1.0, 1.0);
+    m.step(&[], &as_opt(y), 1.0, 1.0);
+    by_hand
+}
+
+#[test]
+fn a_try_that_fails_leaves_the_fit_on_trial_there() {
+    let (mut m, exact, t) = on_trial_with_no_fit_to_follow();
+    // The evidence spent, so that the schedule alone fits again.
+    let next = start(&m).next_try as usize;
+    assert_eq!(next, 2 * t);
+    let fits = start(&m).trial.fits;
+    for y in &exact[t..next] {
+        trial(&mut m).evidence = 1e-300;
+        let by_hand = beside_a_started_one(&mut m, y);
+        assert_eq!((&m.prm, &m.stats), (&by_hand.prm, &by_hand.stats));
+        assert_eq!((&m.a, &m.p), (&by_hand.a, &by_hand.p));
+        assert!(!m.started());
+        assert_eq!(start(&m).trial.fits, fits);
+        assert_eq!(m.own_reason(), Reason::NotIdentified);
+    }
+    assert_eq!(start(&m).next_try as usize, 2 * next, "it was tried");
+}
+
+#[test]
+fn factors_shown_start_the_fit_on_trial_where_no_other_passes() {
+    let (mut m, exact, t) = on_trial_with_no_fit_to_follow();
+    // Evidence no row can spend.
+    trial(&mut m).evidence = f64::MAX;
+    let mut rows = buffered(&m);
+    rows.extend([1.0, 1.0, 0.0]);
+    rows.extend(&exact[t]);
+    let held = start::fit(&m.shape(), &rows, start::MIN_RESIDUAL_DOF).err();
+    assert_eq!(held, Some(start::Held::FittedExactly));
+    let by_hand = beside_a_started_one(&mut m, &exact[t]);
+    assert!(m.started());
+    assert_eq!((&m.prm, &m.stats), (&by_hand.prm, &by_hand.stats));
+    assert_eq!((&m.a, &m.p), (&by_hand.a, &by_hand.p));
 }
 
 #[test]
@@ -579,7 +592,7 @@ fn a_state_saved_on_any_row_of_a_trial_continues_to_the_bit() {
     let mut on_trial = 0;
     for cut in 1..ys.len() {
         let m = fed(c.clone(), &ys[..cut]);
-        on_trial += usize::from(m.start.as_ref().is_some_and(|b| b.trial.running));
+        on_trial += usize::from(m.start.as_ref().is_some_and(|b| b.trial.running()));
         let saved = bits(&m);
         let mut back =
             DynamicFactor::restore(&rmp_serde::from_slice::<State>(&saved).unwrap()).unwrap();

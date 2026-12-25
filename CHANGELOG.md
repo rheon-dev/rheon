@@ -891,14 +891,16 @@ functions or window operators, outside the `Moves:` grammar.
   the predictions and filtered factors are statsmodels' `.filter(params)` to
   1.3e-15 and the smoothed factors its `.smooth(params)` to 4.4e-16.
   Estimated, the first rows are buffered until a batch EM fit converges and
-  its one-step predictions of the rows after it, unreported, have beaten
-  each series' own mean and variance by an e-process at `0.001`
-  (`below_warm_rows`, `not_converged`, `not_identified` meanwhile, and
-  `on_bound` for a fit whose VAR is not stable); the buffer is then fitted
-  once more and starts the model. At most 0.1% of streams of independent
-  normal series ever start, at any length and any number of tries: @RATES@. Online
-  EM then steps the parameters from decayed sufficient statistics of the
-  filtered moments, rotated so the factors' innovations stay standard. Each
+  its one-step predictions of the rows after it, unreported, have beaten each
+  series' own mean and variance by an e-process at `0.001` (`below_warm_rows`,
+  `not_converged`, `not_identified` meanwhile, and `on_bound` for a fit whose
+  VAR is not stable); the buffer is then fitted once more and starts the
+  model. At most 0.1% of streams of independent normal series ever start, at
+  any length and any number of tries. In simulations of 1,000 rows at 5 to 20
+  series and 1 or 2 factors, normal and `t(3)` tails, random weights and a
+  fifth of the values missing, at most 0.13% did. Online EM then steps the
+  parameters from decayed sufficient statistics of the filtered moments,
+  rotated so the factors' innovations stay standard. Each
   M-step moves the factors' origin to their weighted mean over the learned
   rows, and the statistics, the filter, the smoother and the intercepts with
   it, so no prediction moves: the level a persistent factor carries is fixed

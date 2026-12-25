@@ -193,7 +193,7 @@ def test_dynamic_factor_starts_on_the_evidence_statsmodels_and_scipy_give(half_l
         before = state
         bank.fit_predict(df[i : i + 1])
         state = _model_state(bank)
-        if before is None or not before["start"]["trial"]["running"]:
+        if before is None or before["start"]["trial"]["fits"] == 0:
             continue
         prm = {k: np.array(v) for k, v in before["prm"].items()}
         a, p = np.array(before["a"]), np.array(before["p"]).reshape(2, 2)
