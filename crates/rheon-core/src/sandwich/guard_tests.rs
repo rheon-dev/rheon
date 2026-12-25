@@ -295,7 +295,8 @@ fn a_tested_variance_that_is_not_finite_and_above_0_gives_no_statistic() {
 
 /// A windowed test of more picks than the stack form holds, each of one
 /// coefficient again, goes to the general form, whose picked covariance is
-/// singular: no statistic.
+/// singular: no statistic. One row, so every entry of it is exactly 4 (the
+/// bread is 1 and the residual 2) and the second pivot exactly 0, on every CPU.
 #[test]
 fn a_windowed_test_of_nine_picks_of_one_coefficient_gives_no_statistic() {
     let mut s = Sandwich::new(1, false, 2).with_kernel(crate::LagKernel {
@@ -303,7 +304,6 @@ fn a_windowed_test_of_nine_picks_of_one_coefficient_gives_no_statistic() {
         horizon: 1,
     });
     s.update(&[1.0], 2.0, 1.0, 1.0);
-    s.update(&[1.0], -2.0, 1.0, 1.0);
-    assert!(s.wald(&[0], true, &[0], &[1.0]).is_some());
+    assert_eq!(s.wald(&[0], true, &[0], &[1.0]), Some(0.25));
     assert_eq!(s.wald(&[0], true, &[0; 9], &[1.0; 9]), None);
 }

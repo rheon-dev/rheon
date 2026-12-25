@@ -328,6 +328,9 @@ fn check(c: Cfg, seed: u64, seen: &mut Seen) {
         // window's meat where it is positive definite, else Bartlett's.
         let bart = definition(&s, Meat::Bartlett, &idx, None);
         let win = definition(&s, Meat::Window, &idx, None);
+        // The crate's own test of definiteness chooses the meat here; its
+        // threshold is held by `hac_kernel.rs`'s tests
+        // (`positive_definiteness_is_tested_without_jitter`).
         let definite = crate::positive_definite(&meat(&s, Meat::Window, &pos), p, &mut Vec::new());
         let lagged = if windowed(c) && definite { &win } else { &bart };
         let got = s.covariance(&idx, true).unwrap();

@@ -241,7 +241,9 @@ fn the_quantile_densitys_bytes_bound_what_it_holds() {
     assert!(bound >= held, "{bound} bytes against {held} saved");
     assert!(bound <= 1 << 20, "{bound}");
     // Each sketch holds at most `2·64·4` buckets of the band beside the two
-    // octaves of 64 its levels span, and the density its seven sums.
+    // octaves of 64 its levels span, and the density its seven sums. This is
+    // the worst case the sketches' band allows, the bound's own count: the
+    // saved bytes above are what checks it.
     let at_most = 2 * (2 * 64 * 4 + 2 * 64) * 8 + 7 * 8;
     assert!(bound >= at_most, "{bound} against {at_most}");
 }
