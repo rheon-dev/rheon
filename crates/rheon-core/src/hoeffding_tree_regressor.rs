@@ -2202,3 +2202,7 @@ mod config_tests;
 #[cfg(test)]
 #[path = "hoeffding_tree_regressor/attempt_tests.rs"]
 mod attempt_tests;
+
+#[cfg(test)]
+#[path = "hoeffding_tree_regressor/accessor_tests.rs"]
+mod accessor_tests;

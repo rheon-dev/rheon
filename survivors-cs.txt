@@ -1,84 +1,21 @@
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1541:29: delete ! in RegTree::has_shape
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1549:71: replace && with || in RegTree::has_shape
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1533:17: replace || with && in RegTree::has_shape
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1538:48: replace || with && in RegTree::has_shape
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1549:21: replace || with && in RegTree::has_shape
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1613:9: replace HoeffdingTreeRegressor::cfg -> &HoeffdingTreeRegressorCfg with Box::leak(Box::new(Default::default()))
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1618:9: replace HoeffdingTreeRegressor::n_eff -> f64 with 0.0
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1618:9: replace HoeffdingTreeRegressor::n_eff -> f64 with 1.0
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1618:9: replace HoeffdingTreeRegressor::n_eff -> f64 with -1.0
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1628:9: replace HoeffdingTreeRegressor::n_nodes -> usize with 0
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1628:9: replace HoeffdingTreeRegressor::n_nodes -> usize with 1
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1630:37: replace + with - in HoeffdingTreeRegressor::n_nodes
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1630:37: replace + with * in HoeffdingTreeRegressor::n_nodes
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1641:9: replace HoeffdingTreeRegressor::n_active_leaves -> usize with 0
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1641:9: replace HoeffdingTreeRegressor::n_active_leaves -> usize with 1
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1646:9: replace HoeffdingTreeRegressor::state_bytes -> u64 with 0
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1646:9: replace HoeffdingTreeRegressor::state_bytes -> u64 with 1
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1698:9: replace HoeffdingTreeRegressor::is_sound -> bool with true
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1698:9: replace HoeffdingTreeRegressor::is_sound -> bool with false
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1698:37: replace && with || in HoeffdingTreeRegressor::is_sound
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1707:34: replace || with && in HoeffdingTreeRegressor::predict_scales
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1712:57: replace || with && in HoeffdingTreeRegressor::predict_scales
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1707:12: delete ! in HoeffdingTreeRegressor::predict_scales
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1707:45: replace < with == in HoeffdingTreeRegressor::predict_scales
 crates/rheon-core/src/hoeffding_tree_regressor.rs:1712:35: replace < with == in HoeffdingTreeRegressor::predict_scales
 crates/rheon-core/src/hoeffding_tree_regressor.rs:1707:45: replace < with > in HoeffdingTreeRegressor::predict_scales
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1712:35: replace < with > in HoeffdingTreeRegressor::predict_scales
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1707:45: replace < with <= in HoeffdingTreeRegressor::predict_scales
 crates/rheon-core/src/hoeffding_tree_regressor.rs:1712:35: replace < with <= in HoeffdingTreeRegressor::predict_scales
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1712:79: replace <= with > in HoeffdingTreeRegressor::predict_scales
 crates/rheon-core/src/hoeffding_tree_regressor.rs:1740:13: replace || with && in HoeffdingTreeRegressor::predict_interval
 crates/rheon-core/src/hoeffding_tree_regressor.rs:1739:13: replace || with && in HoeffdingTreeRegressor::predict_interval
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1746:57: replace || with && in HoeffdingTreeRegressor::predict_interval
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1740:16: delete ! in HoeffdingTreeRegressor::predict_interval
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1751:16: delete ! in HoeffdingTreeRegressor::predict_interval
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1739:24: replace < with == in HoeffdingTreeRegressor::predict_interval
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1740:69: replace < with == in HoeffdingTreeRegressor::predict_interval
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1746:35: replace < with == in HoeffdingTreeRegressor::predict_interval
 crates/rheon-core/src/hoeffding_tree_regressor.rs:1739:24: replace < with > in HoeffdingTreeRegressor::predict_interval
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1740:69: replace < with > in HoeffdingTreeRegressor::predict_interval
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1746:35: replace < with > in HoeffdingTreeRegressor::predict_interval
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1739:24: replace < with <= in HoeffdingTreeRegressor::predict_interval
 crates/rheon-core/src/hoeffding_tree_regressor.rs:1740:69: replace < with <= in HoeffdingTreeRegressor::predict_interval
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1746:35: replace < with <= in HoeffdingTreeRegressor::predict_interval
 crates/rheon-core/src/hoeffding_tree_regressor.rs:1740:57: replace && with || in HoeffdingTreeRegressor::predict_interval
 crates/rheon-core/src/hoeffding_tree_regressor.rs:1740:39: replace && with || in HoeffdingTreeRegressor::predict_interval
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1740:51: replace > with == in HoeffdingTreeRegressor::predict_interval
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1740:51: replace > with < in HoeffdingTreeRegressor::predict_interval
 crates/rheon-core/src/hoeffding_tree_regressor.rs:1740:51: replace > with >= in HoeffdingTreeRegressor::predict_interval
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1746:79: replace <= with > in HoeffdingTreeRegressor::predict_interval
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1802:61: replace || with && in HoeffdingTreeRegressor::read_into
 crates/rheon-core/src/hoeffding_tree_regressor.rs:1802:39: replace < with == in HoeffdingTreeRegressor::read_into
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1802:39: replace < with > in HoeffdingTreeRegressor::read_into
 crates/rheon-core/src/hoeffding_tree_regressor.rs:1802:39: replace < with <= in HoeffdingTreeRegressor::read_into
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1802:83: replace <= with > in HoeffdingTreeRegressor::read_into
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1822:14: delete ! in HoeffdingTreeRegressor::read_with_intervals
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1824:57: replace || with && in HoeffdingTreeRegressor::read_with_intervals
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1824:35: replace < with == in HoeffdingTreeRegressor::read_with_intervals
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1824:35: replace < with > in HoeffdingTreeRegressor::read_with_intervals
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1824:35: replace < with <= in HoeffdingTreeRegressor::read_with_intervals
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1824:79: replace <= with > in HoeffdingTreeRegressor::read_with_intervals
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1827:38: replace + with - in HoeffdingTreeRegressor::read_with_intervals
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1827:38: replace + with * in HoeffdingTreeRegressor::read_with_intervals
 crates/rheon-core/src/hoeffding_tree_regressor.rs:1827:42: replace * with + in HoeffdingTreeRegressor::read_with_intervals
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1827:42: replace * with / in HoeffdingTreeRegressor::read_with_intervals
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1940:9: replace HoeffdingTreeRegressor::has_shape -> bool with true
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1940:9: replace HoeffdingTreeRegressor::has_shape -> bool with false
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1940:59: replace || with && in HoeffdingTreeRegressor::has_shape
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1940:12: delete ! in HoeffdingTreeRegressor::has_shape
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1940:37: replace && with || in HoeffdingTreeRegressor::has_shape
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1940:51: replace >= with < in HoeffdingTreeRegressor::has_shape
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1940:79: replace != with == in HoeffdingTreeRegressor::has_shape
 crates/rheon-core/src/hoeffding_tree_regressor.rs:1953:9: replace <impl OnlineModel for HoeffdingTreeRegressor>::name_nulls with ()
 crates/rheon-core/src/hoeffding_tree_regressor.rs:1953:35: replace > with == in <impl OnlineModel for HoeffdingTreeRegressor>::name_nulls
 crates/rheon-core/src/hoeffding_tree_regressor.rs:1953:35: replace > with < in <impl OnlineModel for HoeffdingTreeRegressor>::name_nulls
 crates/rheon-core/src/hoeffding_tree_regressor.rs:1953:35: replace > with >= in <impl OnlineModel for HoeffdingTreeRegressor>::name_nulls
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1969:62: replace * with + in <impl OnlineModel for HoeffdingTreeRegressor>::step_row_into
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1969:62: replace * with / in <impl OnlineModel for HoeffdingTreeRegressor>::step_row_into
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1982:46: replace && with || in <impl OnlineModel for HoeffdingTreeRegressor>::step_row_into
 crates/rheon-core/src/hoeffding_tree_regressor.rs:1994:63: replace && with || in <impl OnlineModel for HoeffdingTreeRegressor>::step_row_into
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1982:56: replace >= with < in <impl OnlineModel for HoeffdingTreeRegressor>::step_row_into
 crates/rheon-core/src/hoeffding_tree_regressor.rs:1994:40: replace >= with < in <impl OnlineModel for HoeffdingTreeRegressor>::step_row_into
 crates/rheon-core/src/hoeffding_tree_regressor.rs:1986:24: replace += with -= in <impl OnlineModel for HoeffdingTreeRegressor>::step_row_into
 crates/rheon-core/src/hoeffding_tree_regressor.rs:2029:20: replace += with -= in <impl OnlineModel for HoeffdingTreeRegressor>::step_row_into
