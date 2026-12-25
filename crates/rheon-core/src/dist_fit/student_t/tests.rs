@@ -363,3 +363,66 @@ fn a_deep_shortfall_is_the_mean_below_its_quantile() {
         }
     }
 }
+
+/// `P(Z ≤ −z)` at `z` of 2, 10, 30 and 37, by mpmath at 60 digits, the same
+/// to 30 at 120.
+const MPMATH_TAILS: [(f64, [f64; 4]); 3] = [
+    (
+        9.9e-6,
+        [
+            0.022_751_468_230_884_023,
+            7.814_517_503_394_463e-24,
+            3.616_016_403_833_942e-197,
+            5.717_659_251_186_629e-298,
+        ],
+    ),
+    (
+        1e-6,
+        [
+            0.022_750_266_925_659_604,
+            7.639_305_384_089_125e-24,
+            6.010_047_116_831_719e-198,
+            9.149_865_430_901_131e-300,
+        ],
+    ),
+    (
+        1e-9,
+        [
+            0.022_750_132_083_156_624,
+            7.619_872_453_045_539e-24,
+            4.907_709_843_983_731e-198,
+            5.728_258_428_777_57e-300,
+        ],
+    ),
+];
+
+/// Under the expansion the tail is read as far as a double holds it, and is
+/// 0 past that however far: at `z = 10⁴⁴` and beyond the expansion itself
+/// passes the largest double, and the CDF was no number.
+#[test]
+fn the_tail_of_a_nearly_normal_t_ends_at_zero() {
+    for (eta, tails) in MPMATH_TAILS {
+        for (z, want) in [2.0, 10.0, 30.0, 37.0].into_iter().zip(tails) {
+            let got = cdf(-z, eta);
+            assert!((got - want).abs() <= 1e-6 * want, "{eta} {z}: {got:e}");
+            assert_eq!(cdf_sf(z, eta), (1.0 - got, got), "{eta} {z}");
+        }
+    }
+    for eta in [9.99e-6, 1e-9, 1.147e-46, 5e-324] {
+        for z in [
+            40.0,
+            1e3,
+            1e20,
+            9e43,
+            2e44,
+            3e85,
+            1e154,
+            f64::MAX,
+            f64::INFINITY,
+        ] {
+            assert_eq!(cdf_sf(-z, eta), (0.0, 1.0), "{eta:e} {z:e}");
+            assert_eq!(cdf_sf(z, eta), (1.0, 0.0), "{eta:e} {z:e}");
+        }
+    }
+    assert!(cdf(f64::NAN, 1e-9).is_nan());
+}

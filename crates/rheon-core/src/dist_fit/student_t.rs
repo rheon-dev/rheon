@@ -51,7 +51,8 @@
 //! ```
 //!
 //! whose error is of order `η⁴`, below `10⁻¹⁷` there; the CDF inverts that
-//! expansion by Newton steps on `x`.
+//! expansion by Newton steps on `x`, and is 0 or 1 past `|t| = 40`, where
+//! the tail is below the least double.
 //!
 //! **Expected shortfall** (lower tail, `ν > 1`): `E[Z | Z ≤ t_α] =
 //! −(ν + t_α²)/(ν − 1) f(t_α)/α = −(1 + η t_α²)/(1 − η) f(t_α)/α`.
@@ -69,6 +70,10 @@ use crate::special::{
 const ETA_SERIES: f64 = 1.0 / 32.0;
 /// Below this `η` the CDF and quantile are Fisher's expansion.
 const ETA_EXPAND: f64 = 1e-5;
+/// Past this `|z|` the tail of every t of `η < ETA_EXPAND` is below the least
+/// double: it is heaviest at `η = 10⁻⁵`, where it is `e^-798` at 40. The
+/// expansion's `x⁷` passes the largest double at `10⁴⁴`.
+const FAR: f64 = 40.0;
 /// Below this `u` the series of `G(u)`.
 const U_SERIES: f64 = 1e-2;
 const HALF_LN_TAU: f64 = 0.918_938_533_204_672_8; // ½ ln 2π
@@ -308,7 +313,7 @@ pub(crate) fn cdf(z: f64, eta: f64) -> f64 {
         return norm_cdf(z);
     }
     if eta < ETA_EXPAND {
-        if !z.is_finite() {
+        if z.abs() >= FAR {
             return if z > 0.0 { 1.0 } else { 0.0 };
         }
         // the x with expand(x) = z, by Newton from z
