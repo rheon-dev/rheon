@@ -21,11 +21,7 @@ fn split_once(max_depth: usize) -> (SgtTree, SgtTreeParams) {
     };
     let mut t = SgtTree::new(p);
     for i in 0..40 {
-        let (x, level) = if i % 2 == 0 {
-            (0.5, 2.0)
-        } else {
-            (1.5, 4.0)
-        };
+        let (x, level) = if i % 2 == 0 { (0.5, 2.0) } else { (1.5, 4.0) };
         let y = level + 0.7 * (1.3 * f64::from(i)).sin();
         t.update_squared(&[x], y, 1.0, p, u64::MAX);
     }
