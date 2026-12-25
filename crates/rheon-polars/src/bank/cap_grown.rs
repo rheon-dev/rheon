@@ -87,6 +87,8 @@ pub(super) fn raised(
     file: &[Spec],
     needs: &[Need],
 ) -> Option<(Vec<Spec>, Vec<String>)> {
+    #[cfg(test)]
+    ASKED.set(ASKED.get() + 1);
     let mut out = specs.to_vec();
     let mut notices = Vec::new();
     for ((spec, saved), &need) in out.iter_mut().zip(file).zip(needs) {
@@ -157,6 +159,12 @@ fn least_cap(spec: &Spec, was: u64, need: Need) -> Option<u64> {
         }
     }
     Some(high)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The times this thread asked which caps to raise.
+    pub(super) static ASKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]

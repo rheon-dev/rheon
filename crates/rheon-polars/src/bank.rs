@@ -4262,3 +4262,6 @@ mod new_bank_refusals_tests;
 
 #[cfg(test)]
 mod smoothed_tests;
+
+#[cfg(test)]
+mod cap_asked_tests;
