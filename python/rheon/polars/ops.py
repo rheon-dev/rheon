@@ -2456,7 +2456,10 @@ def ewm_profile(
         window has emptied it), so the error is a share of the bin's spread
         about it; a float does the same with one anchor for every bin. Both
         hold more state, about 7 to 15 KB a bin where the default holds 0.5
-        KB on such a series: raise ``max_state_bytes`` with them. Where a
+        KB on such a series: raise ``max_state_bytes`` with them. A bin takes
+        512 bytes for each halving of a value's distance from the anchor, and
+        a double has 52 between a level and its last place, so about 27 KB on
+        each side of the anchor is the most it comes to. Where a
         bin's level drifts far from its anchor the error grows with the
         distance.
     ``window_size``

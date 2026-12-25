@@ -412,6 +412,10 @@ pub struct Rls {
     /// ([`OnlineModel::hold_row_age`]).
     #[serde(skip)]
     row_age: crate::own_size::RowAge,
+    /// Without a prior, the folds whose rounding the factor's entries carry
+    /// ([`absent`], `D`); 0, and not written, with one.
+    #[serde(default, skip_serializing_if = "is_none_folded")]
+    folds: f64,
     /// Without a prior, a bound on `tr A`; not part of the state.
     #[serde(skip)]
     trace: TraceBound,
@@ -439,6 +443,11 @@ impl PartialEq for TraceBound {
 pub(crate) struct PriorUnit {
     pub(crate) mean: f64,
     pub(crate) sized: f64,
+}
+
+/// Whether no fold is counted ([`Rls::folds`]).
+fn is_none_folded(folds: &f64) -> bool {
+    *folds == 0.0
 }
 
 /// Whether [`ProjCache`] holds the projection against the factor `r` as it
@@ -805,7 +814,7 @@ fn fold_bare<const DECAY: bool>(
     u: &mut [Vec<f64>],
     ybuf: &mut [f64],
     root: f64,
-    trace: f64,
+    (trace, folds): (f64, f64),
 ) {
     let k = zbuf.len();
     // Twice the bound of the exact test, for the rounding of `trace`.
@@ -817,7 +826,7 @@ fn fold_bare<const DECAY: bool>(
             return;
         }
         at = [i, i];
-        if absent::is_rounding(r, k, i, root * r[base(k, i) + i], &zbuf[..=i]) {
+        if absent::is_rounding(r, k, i, root * r[base(k, i) + i], &zbuf[..=i], folds) {
             zbuf[i] = 0.0;
         }
     }
@@ -921,6 +930,12 @@ fn fold_from<const DECAY: bool, const BARE: bool>(
                 for u in u.iter_mut() {
                     u[i] *= root;
                 }
+                if BARE && absent::ran_out(row[0], u.iter().map(|u| u[i])) {
+                    row.fill(0.0);
+                    for u in u.iter_mut() {
+                        u[i] = 0.0;
+                    }
+                }
             }
             zi = znext;
             continue;
@@ -1023,6 +1038,7 @@ impl Rls {
             prior_unit: None,
             start: StartGate::default(),
             row_age: Default::default(),
+            folds: 0.0,
             trace: TraceBound::default(),
             cfg,
         })
@@ -1062,6 +1078,9 @@ impl Rls {
         out.seen = seen;
         out.min_weight_kish = template.min_weight_kish;
         out.set_inflation_form(template.inflation_form);
+        if out.bare() && seen {
+            out.folds = absent::FOLDS_OF_A_SUM;
+        }
         out.solve();
         out
     }
@@ -1269,6 +1288,26 @@ impl Rls {
         self.cfg.delta == 0.0
     }
 
+    /// Without a prior, what a pass of decay took out of the normal doubles
+    /// is a direction the fit no longer holds ([`absent::ran_out`]).
+    fn clear_run_out(&mut self) {
+        let k = self.cfg.k_total();
+        let mut cleared = false;
+        for i in 0..k {
+            let at = base(k, i);
+            if absent::ran_out(self.r[at + i], self.u.iter().map(|u| u[i])) {
+                cleared |= self.r[at + i] != 0.0;
+                self.r[at + i..at + k].fill(0.0);
+                for u in &mut self.u {
+                    u[i] = 0.0;
+                }
+            }
+        }
+        if cleared {
+            self.solve();
+        }
+    }
+
     /// The factor the constraints are met in ([`absent::metric`]).
     fn metric(&self) -> std::borrow::Cow<'_, [f64]> {
         if self.bare() {
@@ -1293,7 +1332,7 @@ impl Rls {
                 &mut self.u,
                 &mut self.ybuf,
                 root,
-                trace,
+                (trace, self.folds),
             );
             return;
         }
@@ -1456,7 +1495,7 @@ impl Rls {
     /// `d`: under that it adds less than a row's own share to the leverage.
     #[inline]
     fn leans_on_rounding(&self, i: usize, acc: f64, d: f64, h: f64) -> bool {
-        acc.abs() > d && absent::is_rounding_at(&self.r, self.cfg.k_total(), i, acc, h)
+        acc.abs() > d && absent::is_rounding_at(&self.r, self.cfg.k_total(), i, acc, h, self.folds)
     }
 
     /// `diag(A⁻¹)_i = ‖R⁻ᵀ e_i‖²`, the unit row formed in `e`. Without a
@@ -1948,6 +1987,9 @@ impl OnlineModel for Rls {
             } else {
                 self.fold_row::<false>(root);
             }
+            if self.bare() {
+                self.folds = absent::folds_after(self.folds, held, weight);
+            }
             self.learn_unit(held, weight, late);
             if self.start.any_closed() {
                 let own = crate::own_size::own(weight, late);
@@ -1966,6 +2008,9 @@ impl OnlineModel for Rls {
                 for v in u.iter_mut() {
                     *v *= root;
                 }
+            }
+            if self.bare() {
+                self.clear_run_out();
             }
         }
     }
@@ -2079,6 +2124,12 @@ impl OnlineModel for Rls {
                     return Err(crate::model::damaged(
                         "rls",
                         "its saved mean weight is not a positive number",
+                    ));
+                }
+                if !non_neg(m.folds) {
+                    return Err(crate::model::damaged(
+                        "rls",
+                        "its count of the rows behind its rounding is not a number of at least 0",
                     ));
                 }
                 m.ensure_buffers();

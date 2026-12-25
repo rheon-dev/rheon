@@ -46,13 +46,21 @@ functions or window operators, outside the `Moves:` grammar.
   still counts for one row.
   - A feature the rows say nothing of, one that never moved or repeats others,
     has a coefficient of 0 and a null `se_coef`. What such a feature leaves in
-    a row is rounding, and is set to 0 where its square is under the last place
-    of what the row adds to the feature's sum of squares. Rotated in, it built
-    a pivot of up to 1,925 units in the last place at a half-life of 1,000
-    rows. A feature whose spread is under 1.5e-8 of its level so reads as
-    constant.
+    a row is rounding, and is set to 0 where it is within the rounding of the
+    rows behind the fit. Rotated in, it built a pivot of up to 1,925 units in
+    the last place at a half-life of 1,000 rows. The saved state holds one more
+    number, the count of rows whose rounding the sums still carry.
+  - A feature is read down to a spread of about 1e-12 of its level with 100
+    rows held, so a trend on epoch seconds at a half-life of 10 is as good as
+    on seconds from the start.
+  - The row after a feature first moves is predicted from that one row's
+    slope, as in `ewridge`: 10 standard deviations of the noise rms over 400
+    streams, under the noise from the third row.
   - A feature that goes quiet keeps its slope, where under a prior it wanders
-    past 1e13 after some 50 half-lives.
+    past 1e13 after some 50 half-lives; past some 2,100 half-lives its sums
+    leave the doubles and it has no coefficient until it moves.
+  - Shards merged without a prior read a feature as constant under a spread of
+    1.5e-8 of its level: a merge sums squares, which hold half the digits.
   - The noise gate credits no prior, so it withholds 10 rows at three features
     where it withheld 9.
   - `emit_robust_se` leaves out such a feature too: its errors are null, and

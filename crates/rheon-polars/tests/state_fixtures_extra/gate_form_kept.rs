@@ -93,6 +93,18 @@ pub(crate) fn tier_a(kind: &Kind, again: &[u8], current: &Fixture, f: &Fixture, 
         "{what}: {forms:?} pinned for {:?}",
         specs(f.schema, f)
     );
+    // An `rls` that leaves `delta` out keeps the prior of one row it was
+    // fitted with (PLAN 906).
+    let at = |path: String| all.iter().find(|(p, _)| *p == path).map(|(_, v)| v);
+    for (path, _) in all.iter().filter(|(_, v)| v.as_str() == Some("rls")) {
+        let Some(spec) = path.strip_suffix(".model.type") else {
+            continue;
+        };
+        if at(format!("{spec}.model.delta")).is_none_or(rmpv::Value::is_nil) {
+            let pin = at(format!("{spec}.pinned.rls_delta")).and_then(rmpv::Value::as_f64);
+            assert_eq!(pin, Some(1.0), "{what}{spec}");
+        }
+    }
 }
 
 /// The frame a kept state's fields moved since its schema are read from:

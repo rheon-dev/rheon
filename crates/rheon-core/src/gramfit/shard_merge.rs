@@ -1430,6 +1430,12 @@ pub fn merge_lassos(shards: &[&Lasso]) -> Result<Lasso, String> {
 /// `b = R^T u`), subtracting each shard's prior once and adding the prior back
 /// once before re-factoring via Cholesky. Bit-identical under any permutation
 /// of `shards`.
+///
+/// The sum is one of squares, so it holds half the digits of the factors it
+/// came from. Without a prior a feature whose spread is under `√ε`, `1.5e-8`,
+/// of its level has no pivot in the merged fit, whatever each shard had read,
+/// and the merged fit goes on taking an entry that small for rounding until
+/// new rows outweigh the sum (`rls::absent`, `FOLDS_OF_A_SUM`).
 pub fn merge_rls(shards: &[&Rls]) -> Result<Rls, String> {
     let Some((&first, rest)) = shards.split_first() else {
         return Err("rls: cannot merge an empty slice of shards. Pass at least one shard.".into());

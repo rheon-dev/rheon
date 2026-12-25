@@ -2513,11 +2513,14 @@ def rls(
     nothing about, one that has held one value since the start or is a
     combination of those before it, has a coefficient of 0 and a null
     ``se_coef``, and the intercept or the others carry its part. It is tested
-    on each row: what the row adds to the feature's sum of squares, beyond
-    what the features before it explain, counts as rounding where it is under
-    ``2**-52`` of what the row adds in all. So a feature whose spread is under
-    ``1.5e-8`` of its level reads as constant: subtract the level first. On
-    the first row that moves such a feature, that row alone sets its slope.
+    on each row: what is left of the feature's value, once the features before
+    it are taken out, counts as rounding where it is within the rounding of
+    the rows behind the fit. That is about ``8 * j * n`` units in the last
+    place of the most such a row could hold, for the ``j``-th coefficient and
+    ``n`` rows held. With 100 rows held a feature is read down to a spread of
+    about ``1e-12`` of its level. On the first row that moves such a feature,
+    that row alone sets its slope. A feature held at one value for some 2,100
+    half-lives has no digit of its slope left, and is then such a feature too.
 
     **Square-root stability.** Unlike the textbook inverse-covariance ``P``
     recursion—which loses symmetry under rounding and can collapse a direction

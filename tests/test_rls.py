@@ -333,3 +333,30 @@ class TestNoPrior:
                     assert b[i][4] is None
                     assert np.allclose(b[i][:4], a[i], rtol=1e-6), (name, i)
         assert read > 200
+
+    def test_a_trend_on_epoch_seconds_is_read_at_a_short_memory(self):
+        """The origin of a clock used as a feature is a unit: at a half-life of
+        10 rows the fit on epoch seconds is the one on seconds from the start,
+        and WLS's on seconds from the row."""
+        rng = np.random.default_rng(1970)
+        t = np.arange(400.0)
+        epoch = 1_790_000_000.0
+        y = 0.3 * t + 0.5 * rng.standard_normal(400)
+        df = pl.DataFrame({"t": t, "y": y, "w": 1.0, "x0": epoch + t, "near": t})
+        preds = {}
+        for feature in ("x0", "near"):
+            spec = rp.spec.rls(
+                "m",
+                targets=["y"],
+                features=[feature],
+                clock="t",
+                half_life=10.0,
+                gap_cap=1e9,
+            )
+            preds[feature] = _np(rp.ModelBank([spec]).fit_predict(df), "pred_y")
+        assert np.isfinite(preds["x0"][20:]).all()
+        assert np.max(np.abs(preds["x0"][20:] - preds["near"][20:])) < 1e-5
+        for i in (20, 50, 200, 398):
+            w = 0.5 ** ((i - t[: i + 1]) / 10.0)
+            fit = sm.WLS(y[: i + 1], sm.add_constant(t[: i + 1] - (i + 1)), w).fit()
+            assert abs(preds["x0"][i + 1] - fit.params[0]) < 1e-5, i

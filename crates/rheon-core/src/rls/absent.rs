@@ -15,30 +15,78 @@
 //! So an entry left for rotation `j` counts as rounding where
 //!
 //! ```text
-//! z_j² <= ε h (A_jj),     A_jj = Σ_m R_mj²,  h = 1 − Π c_m²,  ε = 2^-52
+//! |z_j| <= ρ √(h A_jj),     A_jj = Σ_m R_mj²,  h = 1 − Π c_m²
+//! ρ = min(8 (j + 1) (D + 1) ε, √ε),            ε = 2^-52
 //! ```
 //!
 //! `h`, the row's leverage in the pivots before `j`, is its share of them and
-//! so `h A_jj` the most a row inside their span can hold in column `j`: the
-//! test asks whether what the row adds to the column's unexplained sum of
-//! squares is under the last place of what it adds to the column. The
-//! information matrix `A` itself could not hold it. The entry is then 0, a
-//! change to the row's value under `2^-26` of its size, and the pivot stays as
-//! it was. It is free of every column's unit and of the weights', and holds no
-//! count of rows. The rounding stays under it while `4.5 j n ε < 2^-26`, `n`
-//! the rows of the memory: 3 million at `j = 1` were every rounding to add up,
-//! and far more as they fall.
+//! so `√(h A_jj)` the most a row inside their span can hold in column `j`.
+//! `ρ` is what the entry can be off by as a share of that: `j + 1` rotations
+//! of the row, each rounding by at most 8 ulps (Higham 2002, lemma 19.7: `√2
+//! γ_6`), against entries that carry the rounding of `D` folds. The entry is
+//! then 0, and the pivot stays as it was. It is free of every column's unit
+//! and of the weights'.
 //!
-//! What it costs: a feature whose spread is under `1.5e-8` of its level reads
-//! as constant.
+//! **What the entries carry.** A fold takes `R_mj` to `c √λ R_mj + s z_j`, so
+//! the rounding it held comes through at `c² = λ W / (λ W + w)` of the
+//! column's size and the fold adds its own ([`folds_after`]):
+//!
+//! ```text
+//! D ← D λ W / (λ W + w) + 1          on a learned row, and on no other
+//! ```
+//!
+//! `D` is about the rows the fit holds on a steady stream, half of them
+//! without a decay. It is kept, not read off the weight, because the two
+//! part: a decay scales the entries and their rounding alike, so after a gap
+//! the weight is a row's and the rounding still that of all the rows before.
+//! Against `W` over the mean weight the entries of dependent columns read up
+//! to 23 of the units `(j + 1)(n + 1) ε`, at a half-life of 20,000 rows, after
+//! a gap or under weights in blocks of 1 and 10⁴, and more the longer the
+//! memory; against `D`, up to 0.8 on the same streams.
+//!
+//! `√ε` is where the entry's square is under the last place of the column's
+//! sum of squares, so the information matrix itself could not hold it.
+//!
+//! What it costs: a feature whose spread is under `ρ` of its level reads as
+//! constant, some `1e-12` of it at 100 rows held.
 
 use super::{base, is_normal_square};
 
-/// `√ε`, the size against the column's below which an entry is rounding.
+/// `√ε`, the most of its column's size an entry of rounding is taken to be.
 const ROOT_EPS: f64 = 1.0 / (1u64 << 26) as f64;
 
 /// `ε^(1/4)`: see [`metric`].
 const FOURTH_ROOT_EPS: f64 = 1.0 / (1u64 << 13) as f64;
+
+/// The rounding of one rotation, in ulps (the module docs).
+const ROTATION: f64 = 8.0;
+
+/// What entry `j` of a row can be off by once the pivots before it are taken
+/// out, as a share of the most a row in their span holds there: `ρ` of the
+/// module docs, the factor's entries carrying the rounding of `folds` rows.
+fn rounding(j: usize, folds: f64) -> f64 {
+    (ROTATION * (j + 1) as f64 * (folds + 1.0) * f64::EPSILON).min(ROOT_EPS)
+}
+
+/// `D` of the module docs after a row of weight `w > 0` is folded into a fit
+/// that holds `held`, decayed to the row.
+#[inline]
+pub(super) fn folds_after(folds: f64, held: f64, w: f64) -> f64 {
+    folds * (held / (held + w)) + 1.0
+}
+
+/// `D` of a factor formed from a sum of information matrices: past `√ε`,
+/// which is what is left of an entry whose square was summed.
+pub(super) const FOLDS_OF_A_SUM: f64 = ROOT_EPS / f64::EPSILON;
+
+/// Whether the pivot `d` of a decayed row of the factor, or what stands over
+/// it, has left the normal doubles. Under them a product by `√λ > 1/2` rounds
+/// back to itself: the two stop decaying, and their quotient, the slope, is
+/// any number.
+#[inline]
+pub(super) fn ran_out(d: f64, mut over: impl Iterator<Item = f64>) -> bool {
+    d < f64::MIN_POSITIVE || over.any(|v| v != 0.0 && v.abs() < f64::MIN_POSITIVE)
+}
 
 /// The norm of column `j` of the packed factor above its diagonal, and
 /// `diag` on it.
@@ -61,23 +109,31 @@ fn column_norm(r: &[f64], k: usize, j: usize, diag: f64) -> f64 {
 
 /// Whether the last of `row`, what is left of a row's column `j` once the
 /// pivots before it are taken out, is rounding: `diag` is the pivot at `j`
-/// before the row, and the entries before it hold their rotations' sines.
+/// before the row, the entries before it hold their rotations' sines, and
+/// `folds` is `D`.
 #[cold]
 #[inline(never)]
-pub(super) fn is_rounding(r: &[f64], k: usize, j: usize, diag: f64, row: &[f64]) -> bool {
+pub(super) fn is_rounding(
+    r: &[f64],
+    k: usize,
+    j: usize,
+    diag: f64,
+    row: &[f64],
+    folds: f64,
+) -> bool {
     let (z, sines) = (row[j], &row[..j]);
     // `1 - Π (1 - s²)`, with nothing subtracted from 1.
     let h = sines.iter().fold(0.0, |h, s| h + (1.0 - h) * s * s);
-    z.abs() <= ROOT_EPS * h.sqrt() * column_norm(r, k, j, diag)
+    z.abs() <= rounding(j, folds) * h.sqrt() * column_norm(r, k, j, diag)
 }
 
 /// [`is_rounding`] for a row that is read and not learned, whose leverage in
 /// the pivots before `j` is `h`.
 #[cold]
 #[inline(never)]
-pub(super) fn is_rounding_at(r: &[f64], k: usize, j: usize, z: f64, h: f64) -> bool {
+pub(super) fn is_rounding_at(r: &[f64], k: usize, j: usize, z: f64, h: f64, folds: f64) -> bool {
     let norm = column_norm(r, k, j, r[base(k, j) + j]);
-    z.abs() <= ROOT_EPS * h.sqrt() * norm
+    z.abs() <= rounding(j, folds) * h.sqrt() * norm
 }
 
 /// The sum of squares of the factor, `tr A`.

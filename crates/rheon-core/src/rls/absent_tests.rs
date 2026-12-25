@@ -228,50 +228,201 @@ fn a_feature_that_goes_quiet_keeps_its_slope() {
     assert!((m.beta[0][2] + 2.0).abs() < 0.2, "{:?}", m.beta);
 }
 
-/// A feature's spread against its level: its slope is the fit's down to
-/// `2^-26` of it and the feature reads as constant under that.
+/// A feature's spread against its level: its slope is the fit's on the
+/// feature less its level, at a level of 1e5 with a spread of 1e-10 of it,
+/// where the information matrix holds no digit of the spread. At one of 1e-15
+/// the doubles hold a few values of it, and it reads as constant.
 #[test]
-fn a_spread_is_read_down_to_the_last_place_of_the_sum_of_squares() {
-    for (spread, read) in [(1e-6, true), (1e-7, true), (1e-10, false)] {
-        let (mut m, mut s) = (model(2, f64::INFINITY), 4u64);
-        for _ in 0..3000 {
-            let (a, b) = (normal(&mut s), normal(&mut s));
-            let y = a + 0.5 * b + 0.17 * normal(&mut s);
-            m.step(&[a, 1000.0 * (1.0 + spread * b)], &[Some(y)], 1.0, 1.0);
-        }
-        let slope = m.beta[0][2] * 1000.0 * spread;
-        if read {
-            assert!((slope - 0.5).abs() < 0.02, "{spread}: {slope}");
-        } else {
-            assert_eq!(slope, 0.0, "{spread}");
+fn a_spread_is_read_down_to_the_rounding_of_the_rows() {
+    let level = 100_000.0;
+    for hl in [f64::INFINITY, 100.0] {
+        for (spread, read) in [(1e-6, true), (1e-8, true), (1e-10, true), (1e-15, false)] {
+            let mut m = model(2, hl);
+            let mut centred = rows(2, 1500, 4);
+            for row in &mut centred {
+                let x = level * (1.0 + spread * row.0[1]);
+                m.step(&[row.0[0], x], &[Some(row.1)], row.2, row.3);
+                // In units of the spread, exactly what the model was given.
+                row.0[1] = (x - level) / (level * spread);
+            }
+            if !read {
+                assert_eq!((pivots(&m)[2], m.beta[0][2]), (0.0, 0.0), "{spread}");
+                continue;
+            }
+            let (a, b) = equations(&centred, hl, &[0, 1]);
+            let want = oracle::solve(&a, &b);
+            let got = [m.beta[0][1], m.beta[0][2] * level * spread];
+            // The level's own ulps are 1e-6 of a spread of 1e-10.
+            close(&got, &want[1..], 1e-4, &format!("{hl}, {spread}"));
         }
     }
 }
 
-/// Both sides of the entry test, on a column of norm 5 (4 above a pivot of
-/// 3): `2^-26` of the norm times the root of the row's leverage so far.
+/// A trend on epoch seconds at a half-life of 10 rows: the slope is that of
+/// the fit on the seconds since the last row.
 #[test]
-fn an_entry_is_rounding_up_to_the_last_place_of_its_column() {
-    let r = [2.0, 4.0, 3.0];
-    let at = |z: f64, sine: f64, diag: f64| absent::is_rounding(&r, 2, 1, diag, &[sine, z]);
-    let unit = 2f64.powi(-26);
-    for (sine, diag, size) in [(1.0, 3.0, 5.0), (0.5, 3.0, 2.5), (-1.0, 0.0, 4.0)] {
-        let edge = size * unit;
-        assert!(at(edge, sine, diag) && at(-edge, sine, diag), "{size}");
-        assert!(!at(edge.next_up(), sine, diag), "{size}");
+fn a_trend_on_epoch_seconds_is_read() {
+    let (mut m, mut s) = (model(1, 10.0), 77u64);
+    let mut all: Vec<Row> = Vec::new();
+    for i in 0..400 {
+        let t = 1_790_000_000.0 + f64::from(i);
+        let y = 0.3 * f64::from(i) + 0.5 * normal(&mut s);
+        m.step(&[t], &[Some(y)], 1.0, 1.0);
+        all.push((vec![f64::from(i - 399)], y, 1.0, 1.0));
+        if i > 20 {
+            let last = f64::from(i - 399);
+            let since: Vec<Row> = all
+                .iter()
+                .map(|(x, y, d, w)| (vec![x[0] - last], *y, *d, *w))
+                .collect();
+            let (a, b) = equations(&since, 10.0, &[0]);
+            let want = oracle::solve(&a, &b);
+            assert!((m.beta[0][1] - want[1]).abs() < 1e-6, "row {i}");
+            // The fit at the last row, where the level cancels.
+            let fit = m.predict(&[t], 0.0).pred[0];
+            assert!((fit - want[0]).abs() < 1e-5, "row {i}: {fit} {want:?}");
+        }
     }
-    assert!(
-        !at(1e-300, 0.0, 3.0),
-        "a row the pivots before hold no part of"
-    );
-    // Two sines: 1 - (1 - 1/4)(1 - 1/4) = 7/16 of the squares.
+}
+
+/// No pivot is built from rounding over 20,000 rows, under weights in blocks
+/// and after gaps, where the weight held says little of the rounding the
+/// factor carries.
+#[test]
+fn no_pivot_is_built_from_rounding() {
+    for (hl, gap) in [
+        (f64::INFINITY, 1.0),
+        (5000.0, 1.0),
+        (5000.0, 150_000.0),
+        (50.0, 600.0),
+    ] {
+        for block in [1.0, 1e4, 1e-4] {
+            let mut m = model(4, hl);
+            for (i, (x, y, _, _)) in rows(2, 20_000, 19).into_iter().enumerate() {
+                let d = if i % 3500 == 3499 { gap } else { 1.0 };
+                let w = if (i / 3000) % 2 == 0 { 1.0 } else { block };
+                let x = [x[0] + 7.7, 1000.3, 1.7 * (x[0] + 7.7), 1000.3 * x[0] + 2.0];
+                m.step(&x, &[Some(y)], d, w);
+                assert_eq!(pivots(&m)[2..], [0.0; 3], "{hl} {gap} {block}, row {i}");
+            }
+        }
+    }
+}
+
+/// `D`: a row adds the rounding of one fold to what the entries keep, a decay
+/// alone neither adds nor takes any, and a model with a prior counts none.
+#[test]
+fn the_folds_are_counted_by_what_the_entries_keep() {
+    let mut m = model(1, 10.0);
+    let row = |m: &mut Rls, y: Option<f64>, d: f64, w: f64| {
+        m.step(&[1.0], &[y], d, w);
+        m.folds
+    };
+    assert_eq!(row(&mut m, None, 1.0, 1.0), 0.0);
+    assert_eq!(row(&mut m, Some(1.0), 0.0, 3.0), 1.0);
+    // Three of the four units of weight are the first row's.
+    assert_eq!(row(&mut m, Some(1.0), 0.0, 1.0), 1.75);
+    assert_eq!(row(&mut m, None, 5.0, 1.0), 1.75);
+    assert_eq!(row(&mut m, Some(1.0), 5.0, 0.0), 1.75);
+    // Ten units of the clock since: 2 against 2.
+    let next = row(&mut m, Some(1.0), 0.0, 2.0);
+    assert!((next - 1.875).abs() < 1e-12, "{next}");
+    let mut prior = Rls::new(RlsCfg {
+        delta: 1.0,
+        ..cfg(1, 10.0)
+    })
+    .unwrap();
+    assert_eq!(row(&mut prior, Some(1.0), 0.0, 3.0), 0.0);
+    for bad in [-1.0, f64::NAN, f64::INFINITY] {
+        m.folds = bad;
+        assert!(Rls::restore(&m.state()).is_err(), "{bad}");
+    }
+}
+
+/// Both sides of the entry test, on a column of norm 5 (4 above a pivot of
+/// 3): `8 (j + 1) (D + 1)` ulps of the norm times the root of the row's
+/// leverage so far, and never more than `2^-26` of it.
+#[test]
+fn an_entry_is_rounding_up_to_what_its_folds_can_round() {
+    let r = [2.0, 4.0, 3.0];
+    for (folds, unit) in [
+        (0.0, 16.0 * f64::EPSILON),
+        (99.0, 1600.0 * f64::EPSILON),
+        (2f64.powi(22) - 1.0, 2f64.powi(-26)),
+        (1e12, 2f64.powi(-26)),
+    ] {
+        let at =
+            |z: f64, sine: f64, diag: f64| absent::is_rounding(&r, 2, 1, diag, &[sine, z], folds);
+        for (sine, diag, size) in [(1.0, 3.0, 5.0), (0.5, 3.0, 2.5), (-1.0, 0.0, 4.0)] {
+            let edge = size * unit;
+            assert!(at(edge, sine, diag) && at(-edge, sine, diag), "{size}");
+            assert!(!at(edge.next_up(), sine, diag), "{size}");
+        }
+        assert!(
+            !at(1e-300, 0.0, 3.0),
+            "a row the pivots before hold no part of"
+        );
+        let read = |z: f64, h: f64| absent::is_rounding_at(&r, 2, 1, z, h, folds);
+        assert!(read(5.0 * unit, 1.0) && !read((5.0 * unit).next_up(), 1.0));
+        assert!(read(2.5 * unit, 0.25) && !read((2.5 * unit).next_up(), 0.25));
+    }
+    // Two sines: 1 - (1 - 1/4)(1 - 1/4) = 7/16 of the squares; the third
+    // column, so 24 ulps a fold.
     let r3 = [1.0, 0.0, 4.0, 1.0, 0.0, 3.0];
-    let two = |z: f64| absent::is_rounding(&r3, 3, 2, 3.0, &[0.5, 0.5, z]);
-    let edge = 5.0 * unit * (7.0_f64 / 16.0).sqrt();
+    let two = |z: f64| absent::is_rounding(&r3, 3, 2, 3.0, &[0.5, 0.5, z], 9.0);
+    let edge = 5.0 * 240.0 * f64::EPSILON * (7.0_f64 / 16.0).sqrt();
     assert!(two(edge * (1.0 - 1e-14)) && !two(edge * (1.0 + 1e-14)));
-    let read = |z: f64, h: f64| absent::is_rounding_at(&r, 2, 1, z, h);
-    assert!(read(5.0 * unit, 1.0) && !read((5.0 * unit).next_up(), 1.0));
-    assert!(read(2.5 * unit, 0.25) && !read((2.5 * unit).next_up(), 0.25));
+}
+
+/// A pivot, or what stands over it, is out of the normal doubles or is not.
+#[test]
+fn a_direction_runs_out_below_the_normal_doubles() {
+    let least = f64::MIN_POSITIVE;
+    let out = |d: f64, over: &[f64]| absent::ran_out(d, over.iter().copied());
+    assert!(!out(least, &[1.0, -least, 0.0]) && !out(1.0, &[]));
+    assert!(out(least.next_down(), &[1.0]) && out(0.0, &[1.0]));
+    assert!(out(1.0, &[1.0, least.next_down()]) && out(1.0, &[-5e-324]));
+}
+
+/// A feature held at a value for 2,000 half-lives keeps its slope to its
+/// digits. Held for 2,300, its sums have left the doubles, where they stop
+/// decaying: it has no pivot, no coefficient and no variance, in any unit of
+/// the target, and the row after it moves is predicted as by a fit that never
+/// saw it move.
+#[test]
+fn a_feature_held_past_the_doubles_has_no_slope() {
+    for null_rows in [false, true] {
+        for unit in [1.0, 2f64.powi(-20)] {
+            let (mut m, mut never) = (model(2, 1.0), model(2, 1.0));
+            let mut held = f64::NAN;
+            for (i, (x, _, _, _)) in rows(2, 2400, 23).into_iter().enumerate() {
+                let b = if i < 30 { 0.87 + x[1] } else { 0.87 };
+                let y = unit * (3.0 + x[0] + 0.5 * b + 0.01 * (7.0 * i as f64).sin());
+                // Every tenth row teaches nothing, and decays apart.
+                let y = (!null_rows || i % 10 != 9).then_some(y);
+                m.step(&[x[0], b], &[y], 1.0, 1.0);
+                never.step(&[x[0], 0.87], &[y], 1.0, 1.0);
+                let slope = m.beta[0][2] / unit;
+                if i == 150 {
+                    held = slope;
+                    assert!((held - 0.5).abs() < 0.1, "{held}");
+                }
+                if (150..2000).contains(&i) {
+                    assert!((slope - held).abs() < 1e-9, "row {i}: {slope} {held}");
+                }
+                if i >= 2300 {
+                    assert_eq!((pivots(&m)[2], m.beta[0][2]), (0.0, 0.0), "row {i}");
+                }
+            }
+            let Some(crate::CoefVariance::PerNoise(var)) = m.coef_variance() else {
+                panic!("a variance");
+            };
+            assert_eq!(var[0][2], f64::INFINITY);
+            let (a, b) = (m.predict(&[0.4, 2.0], 1.0), never.predict(&[0.4, 2.0], 1.0));
+            let (a, b) = (a.pred[0] / unit, b.pred[0] / unit);
+            assert!((a - b).abs() < 1e-9, "{a} {b}");
+        }
+    }
 }
 
 /// The bound that spares the exact test: with or without it the factor is the
@@ -458,6 +609,15 @@ fn shards_merge_without_a_prior() {
         assert_eq!(pivots(&merged)[2] > 0.0, read);
         let backwards = merge_rls(&parts.iter().rev().collect::<Vec<_>>()).unwrap();
         assert_eq!(merged.r, backwards.r);
+        // A sum of squares holds half the digits of a factor, and the merged
+        // fit goes on as one of them: no row's rounding against it is a pivot.
+        assert_eq!(merged.folds, 2f64.powi(26));
+        let (mut merged, fresh) = (merged, model(3, f64::INFINITY));
+        assert_eq!(merge_rls(&[&fresh, &fresh]).unwrap().folds, 0.0);
+        for (i, (x, y, d, w)) in rows(2, 3000, 32).iter().enumerate() {
+            merged.step(&[x[0], levels[i % 3], x[1]], &[Some(*y)], *d, *w);
+            assert_eq!(pivots(&merged)[2] > 0.0, read, "row {i}");
+        }
     }
 }
 

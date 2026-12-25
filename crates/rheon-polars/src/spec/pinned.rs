@@ -1457,13 +1457,15 @@ impl Spec {
     fn ex_rls_delta(&self) -> Option<Num> {
         match &self.model {
             ModelKind::Rls { delta, .. } => delta.map(Num),
-            _ => None,
+            _ => self.base_spec()?.ok()?.ex_rls_delta(),
         }
     }
 
     fn put_rls_delta(&mut self, v: Num) {
-        if let ModelKind::Rls { delta, .. } = &mut self.model {
-            *delta = Some(v.0);
+        match &mut self.model {
+            ModelKind::Rls { delta, .. } => *delta = Some(v.0),
+            ModelKind::OnlineBaggingRegressor(w) => w.base.put_rls_delta(v.0),
+            _ => {}
         }
     }
 
@@ -2017,7 +2019,8 @@ impl Spec {
                 Era::Current if coef_prior.is_none() => code("rls_delta", 0.0),
                 _ => 1.0,
             })),
-            _ => None,
+            // A wrapper's members are built with its pins (`base_spec`).
+            _ => self.base_spec()?.ok()?.d_rls_delta(era),
         }
     }
 
@@ -2602,6 +2605,36 @@ s: {"max_error_inflation":"inf","min_settled_frac":0.0,"refit_rule":"fixed","rid
         assert_eq!(with(r#""delta": 0.0"#), (0.0, None));
         let (delta, pinned) = with(r#""coef_prior": [[0.0, 2.0]]"#);
         assert_eq!((delta, pinned), (1.0, Some(Num(1.0))));
+    }
+
+    /// A bagging wrapper pins its `rls` base's `delta`, and its members are
+    /// built with the pin; a base that gives `delta`, or that is another
+    /// kind, is pinned to none.
+    #[test]
+    fn a_wrapper_pins_its_bases_prior() {
+        let wrapper = |base: &str| -> Spec {
+            serde_json::from_str(&format!(
+                r#"{{"name": "bag", "model": {{"type": "online_bagging_regressor",
+                "base": {base}}}, "targets": ["y"], "features": ["x"], "half_life": 9.0}}"#
+            ))
+            .unwrap()
+        };
+        let pin = |s: &Spec| s.pins().and_then(|p| p.rls_delta);
+        for (era, want) in [(Era::Current, 0.0), (Era::Released, 1.0)] {
+            let mut s = wrapper(r#"{"type": "rls"}"#);
+            s.pin(era);
+            assert_eq!(pin(&s), Some(Num(want)));
+            let base = s.base_spec().unwrap().unwrap();
+            assert_eq!(base.rls_delta_or_default(), want);
+            // Compared at a load, the pin is the setting it stands for.
+            let given = wrapper(&format!(r#"{{"type": "rls", "delta": {want:?}}}"#));
+            assert_eq!(canonical(s).model, canonical(given).model);
+        }
+        for base in [r#"{"type": "rls", "delta": 0.5}"#, r#"{"type": "ewridge"}"#] {
+            let mut s = wrapper(base);
+            s.pin(Era::Released);
+            assert_eq!(pin(&s), None, "{base}");
+        }
     }
 
     #[test]
