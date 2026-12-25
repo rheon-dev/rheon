@@ -1,6 +1,9 @@
 //! The fit's small parts at their definitions: the 3×3 inverse and the
 //! finiteness of a row's likelihood.
 
+// The checks index coordinates by position, as the formulas do.
+#![allow(clippy::needless_range_loop)]
+
 use super::*;
 use crate::oracle;
 
