@@ -547,3 +547,44 @@ fn a_saved_state_of_the_wrong_shape_is_refused_each_way_alone() {
         "a slot not of the state's size",
     );
 }
+
+fn is_stable(r: usize, p: usize, tr: &[f64]) -> bool {
+    let s = Shape::new(r + 1, r, p, true);
+    filter::stable(&s, tr, &mut Vec::new(), &mut Vec::new())
+}
+
+/// A VAR is stable where every root of its companion is inside the unit
+/// circle. With roots chosen: `f_t = (x + y) f_{t−1} − x y f_{t−2} + η`
+/// has roots `x` and `y`, and two such series side by side, each with its
+/// own two, have all four.
+#[test]
+fn a_var_is_stable_where_its_roots_are_inside_the_circle() {
+    let one = |x: f64, y: f64| [x + y, -x * y];
+    let cases = [
+        (0.5, -0.3, true),
+        (0.9, 0.9, true),
+        (-0.95, 0.2, true),
+        (1.1, 0.2, false),
+        (-1.05, -0.4, false),
+        (1.0, 0.5, false),
+    ];
+    for (x, y, stable) in cases {
+        assert_eq!(is_stable(1, 2, &one(x, y)), stable, "roots {x}, {y}");
+        let [a1, a2] = one(x, y);
+        let [b1, b2] = one(0.3, 0.1);
+        // r = 2, p = 2, row-major `[A_1, A_2]` for each factor.
+        let tr = [a1, 0.0, a2, 0.0, 0.0, b1, 0.0, b2];
+        assert_eq!(is_stable(2, 2, &tr), stable, "two factors, roots {x}, {y}");
+    }
+    assert!(!is_stable(1, 1, &[-1.5]), "a root of -1.5");
+    assert!(is_stable(1, 1, &[-0.5]));
+    assert!(!is_stable(1, 1, &[f64::NAN]));
+}
+
+/// A power past `10^150` is not stable, even where a later power would
+/// vanish: a nilpotent `A` with an entry of `2·10^150` is refused.
+#[test]
+fn a_power_past_1e150_is_not_stable() {
+    assert!(is_stable(2, 1, &[0.0, 0.5, 0.0, 0.0]));
+    assert!(!is_stable(2, 1, &[0.0, 2e150, 0.0, 0.0]));
+}
