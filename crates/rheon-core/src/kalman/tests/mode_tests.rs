@@ -117,7 +117,7 @@ fn a_far_tweedie_row_ends_at_the_mode() {
 
 /// Random rows of every family and link: the objective's slope changes sign
 /// from below 0 to above it across the posterior's index, so it ends at a
-/// minimum and nowhere short of one.
+/// minimum, and nowhere short of one that the posterior can tell.
 #[test]
 #[ignore = "extended: 1.1 million random rows"]
 fn every_step_ends_at_a_minimum() {
@@ -169,11 +169,13 @@ fn every_step_ends_at_a_minimum() {
                 (KalmanFamily::Poisson, _) => (10.0 * u() - 2.0).exp().floor(),
                 _ => (12.0 * u() - 6.0).exp(),
             };
-            let e = step_from(&obs, eta, v, y, w);
+            let (e, p) = posterior(&obs, eta, v, y, w);
             let g = |e: f64| slope(&obs, eta, v, y, w, e);
             // Within a rounding of the index's own and the target's: the
             // terms of `f'` cancel to a few ulps of the larger.
             let h = 1e-6 * (1.0 + e.abs()) * if positive { e.min(1.0) } else { 1.0 };
+            let h = h.max(1e-3 * p.sqrt());
+            let h = if positive { h.min(0.5 * e) } else { h };
             if !(g(e - h) < 0.0 && g(e + h) > 0.0) {
                 bad += 1;
                 if worst.is_empty() {
@@ -199,25 +201,37 @@ fn brackets(f: impl FnOnce()) -> usize {
     BRACKETS.with(std::cell::Cell::get)
 }
 
-/// No step lowers the objective in its own digits, short of the mode by more
-/// than the index's rounding: the mode at 60 digits is found from the slope.
-/// A row whose steps converge is not bracketed.
+/// Where no step lowers the objective in its own digits the slope is
+/// bracketed if the step left is one the posterior can tell, over a
+/// thousandth of its standard deviation, and the index is kept if it is not:
+/// a binomial near a probability of 1, whose `ln(1 − μ)` moves in steps, and
+/// a Poisson row 1.2e-7 of its move short of the mode, `1e-8` of a standard
+/// deviation. A row whose steps converge is not bracketed.
 #[test]
 fn a_row_whose_objective_runs_out_of_digits_ends_at_the_mode() {
-    let obs = KalmanObs {
-        family: KalmanFamily::Poisson,
-        link: KalmanLink::Log,
+    let of = |family: KalmanFamily| KalmanObs {
+        family,
+        link: family.default_link(),
         filter: KalmanFilter::Ekf,
         ..KalmanObs::default()
     };
-    let eta = 3.382_332_478_490_907_2;
+    let binomial = of(KalmanFamily::Binomial);
     let n = brackets(|| {
-        let delta = step_from(&obs, eta, 0.014_209_895_317_881_294, 26.0, 1.0) - eta;
-        let want = -0.034_632_925_095_940_82;
-        assert!((delta / want - 1.0).abs() < 1e-12, "{delta} for {want}");
+        // `η − v w (1 − 0)`, the slope being 1 to the doubles.
+        let e = step_from(&binomial, 29.9, 1e-3, 0.0, 0.5);
+        assert!((e - (29.9 - 5e-4)).abs() < 1e-12, "{e}");
     });
     assert_eq!(n, 1);
-    let n = brackets(|| assert!(step_from(&obs, 1.0, 0.1, 4.0, 1.0) > 1.0));
+    let poisson = of(KalmanFamily::Poisson);
+    let eta = 3.382_332_478_490_907_2;
+    let v = 0.014_209_895_317_881_294;
+    let n = brackets(|| {
+        let delta = step_from(&poisson, eta, v, 26.0, 1.0) - eta;
+        let off = delta + 0.034_632_925_095_940_82;
+        assert!(off != 0.0 && off.abs() < 1e-3 * v.sqrt(), "{delta}");
+    });
+    assert_eq!(n, 0);
+    let n = brackets(|| assert!(step_from(&poisson, 1.0, 0.1, 4.0, 1.0) > 1.0));
     assert_eq!(n, 0);
 }
 
@@ -381,7 +395,7 @@ fn a_prior_past_the_clip_is_searched_by_the_bracket_too() {
             }
             assert!(e.abs() < ETA_CLIP && p < v, "{at}: {e}");
             let g = |e: f64| slope(&obs, eta, v, y, w, e);
-            let h = 1e-6 * (1.0 + e.abs());
+            let h = (1e-6 * (1.0 + e.abs())).max(1e-3 * p.sqrt());
             assert!(g(e - h) < 0.0 && g(e + h) > 0.0, "{at}: {e}");
         }
     });

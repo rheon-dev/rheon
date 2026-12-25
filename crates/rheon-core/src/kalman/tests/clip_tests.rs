@@ -139,7 +139,8 @@ fn the_step_ends_at_the_clipped_objectives_least() {
                         let at = format!("{:?} eta {eta} v {v} y {y} w {w}", obs.family);
                         let want = searched(obs.family, eta, v, y, w);
                         let (got, var) = one(&obs, eta, v, y, w);
-                        assert!((got - want).abs() < 1e-7, "{at}: {got} for {want}");
+                        let tell = 1e-7f64.max(1e-3 * var.sqrt());
+                        assert!((got - want).abs() < tell, "{at}: {got} for {want}");
                         let flat = want.abs() >= ETA_CLIP;
                         let left = if flat {
                             v

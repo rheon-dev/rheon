@@ -1362,6 +1362,12 @@ fn ukf_gain(
 /// power 2.5 under the log link, far below its mean).
 const MAX_NEWTON_STEPS: usize = 100;
 
+/// The square of a thousandth: a Newton decrement is the step it stands for,
+/// squared, in the posterior's own standard deviations, and one of at most a
+/// thousandth of them is lost in the coefficients' uncertainty. A row whose
+/// objective has no digits to show such a step keeps the index it has.
+const COSMETIC: f64 = 1e-6;
+
 /// One row's posterior in its index: the prior `N(η, v)` and the target `y`
 /// at `weight` and scale `φ` ([`Kalman::iterated_step`]).
 pub(super) struct RowPosterior<'a> {
@@ -1532,8 +1538,9 @@ impl RowPosterior<'_> {
             if !moved {
                 // No step lowers `f`: at the mode, or where `f`'s own digits
                 // are fewer than the step needs (a binomial's `ln(1 − μ)`
-                // near `μ = 1`), which the slope settles.
-                settled = near;
+                // near `μ = 1`), which the slope settles where the step left
+                // to take is one the posterior can tell.
+                settled = near || decrement <= COSMETIC;
                 break;
             }
         }
@@ -1764,7 +1771,8 @@ impl Kalman {
     ///
     /// Where the row's own curvature is not positive, Newton's steps can
     /// close on the mode too slowly to reach it in [`MAX_NEWTON_STEPS`]:
-    /// or stop short of it where `f` has too few digits to show a decrease:
+    /// or stop short of it, by more than a thousandth of the posterior's
+    /// standard deviation, where `f` has too few digits to show a decrease:
     /// the sign change of `f'` is then bracketed and bisected
     /// ([`RowPosterior::bracketed`]), which `δ/v` makes sure is there.
     #[inline(never)]
