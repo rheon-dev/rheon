@@ -5201,3 +5201,12 @@ function = "invariant_scale"
 mutation = "replace > with >="
 line_has = "&& weight > 0.0"
 why = """a weight of 0 let through gives `x = 0`, and `-expm1(-0) / zz` is 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgd/variants.rs"
+function = "step_direct_variant"
+mutation = "replace || with &&"
+line_has = "if !w.is_finite() || !qn.is_finite() {"
+why = """the candidate has been found finite here, and `u` and `q` are, so the \
+clip's `w` and `q' = q + (w - z)` are finite together: an infinite `w` makes \
+`q'` infinite, and a finite `w` has `w - z` within the doubles of `-q`"""
