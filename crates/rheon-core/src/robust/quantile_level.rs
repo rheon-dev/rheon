@@ -823,5 +823,6 @@ mod tests;
 #[path = "quantile_level_read_tests.rs"]
 mod read_tests;
 
+#[cfg(test)]
 #[path = "quantile_level_store_tests.rs"]
 mod store_tests;
