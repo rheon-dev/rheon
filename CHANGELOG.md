@@ -2455,6 +2455,13 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Performance
 
+- **Deciding where a bounded solve starts** costs a warm-started solve 8 to
+  32%: 40 to 60 ns at 3 features, 0.2 µs at 8, 1.6 to 2.1 µs at 20 and 10 to
+  20 µs at 50 (native x86-64 timings of the solve alone on a shared machine,
+  a simplex and a box). It is one elimination of the features' matrix beside
+  the one or more the solver factors. Fits without bounds or a fixed sum pay
+  nothing.
+
 - **Counting a window's growth** costs nothing on rows learned in order, 1.0
   to 1.2% on a stream half of whose labels come late, and 0.4 to 0.6% on rows
   fed one to a chunk (Linux x86-64 Callgrind instructions of
