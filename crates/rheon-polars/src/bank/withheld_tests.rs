@@ -67,3 +67,69 @@ fn the_withheld_tests_are_null_and_move_no_other_field() {
             .collect::<Vec<_>>()
     );
 }
+
+/// With no embargo there is no horizon on the clock, and the three tests are
+/// read.
+#[test]
+fn without_a_horizon_on_the_clock_the_tests_are_read() {
+    let mut s = spec(r#", "emit_arch_lm": true, "emit_white": true, "emit_spiegelhalter": true"#);
+    s.embargo = None;
+    let mut bank = Bank::built(vec![s]).unwrap();
+    let out = bank.fit_predict(&rows()).unwrap();
+    let out = out[0].struct_().unwrap().clone();
+    for prefix in ["arch_lm", "white", "spiegelhalter"] {
+        let field = out
+            .fields_as_series()
+            .into_iter()
+            .find(|f| f.name().starts_with(prefix))
+            .unwrap();
+        assert!(field.null_count() < field.len(), "{prefix}");
+    }
+}
+
+/// A new bank refuses each of the three under a horizon on the clock, by its
+/// key, and takes it without one. ARCH LM's and White's on a linear fit,
+/// Spiegelhalter's on a probability.
+#[test]
+fn a_new_bank_refuses_the_tests_under_a_horizon_on_the_clock() {
+    for (model, key) in [
+        ("ewridge", "emit_arch_lm"),
+        ("ewridge", "emit_white"),
+        ("ftrl", "emit_spiegelhalter"),
+    ] {
+        let mut s: Spec = serde_json::from_str(&format!(
+            r#"{{"name": "s", "model": {{"type": "{model}"}}, "targets": ["y"],
+                "features": ["x"], "clock": "t", "gap_cap": 10.0, "half_life": 30.0,
+                "embargo": 2.0, "{key}": true}}"#
+        ))
+        .unwrap();
+        let why = Bank::new(vec![s.clone()]).err().unwrap();
+        assert!(why.contains(key), "{key}: {why}");
+        s.embargo = None;
+        let taken = Bank::new(vec![s]);
+        assert!(taken.is_ok(), "{key}: {:?}", taken.err());
+    }
+}
+
+/// An `rls` that never starts its fit again keeps the diagnostics of its
+/// stream: the residuals' tails are read at the end of it.
+#[test]
+fn a_fit_that_does_not_start_again_keeps_its_diagnostics() {
+    let s: Spec = serde_json::from_str(
+        r#"{"name": "s", "model": {"type": "rls"}, "targets": ["y"], "features": ["x"],
+            "half_life": 30.0, "emit_tails": true}"#,
+    )
+    .unwrap();
+    let mut bank = Bank::new(vec![s]).unwrap();
+    let out = bank.fit_predict(&rows()).unwrap();
+    let out = out[0].struct_().unwrap().clone();
+    let tails: Vec<_> = out
+        .fields_as_series()
+        .into_iter()
+        .filter(|f| f.name().contains("jarque"))
+        .collect();
+    assert!(!tails.is_empty());
+    for f in &tails {
+        assert!(f.get(f.len() - 1).is_ok_and(|v| !v.is_null()), "{f:?}");
+    }
+}
