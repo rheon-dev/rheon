@@ -103,6 +103,28 @@ fn a_metric_step_that_does_not_move_is_none() {
     assert_eq!(metric_newton(&set, &[1.0, 0.5], &m, &[0.5, 0.0]), None);
 }
 
+/// The projection in an ill-conditioned metric can leave a hair outside the
+/// set; the step is pushed back, so it ends inside. Here the metric's own
+/// projection of `θ + d` passes `α + β ≤ 1` by about `5·10⁻¹⁰`.
+#[test]
+fn a_metric_step_ends_inside_the_set() {
+    let set = simplex();
+    let m = [
+        256.812_514_879,
+        -3.487_785_054,
+        -3.487_785_054,
+        0.048_287_619,
+    ];
+    let theta = [0.428_425_599_421, 0.571_574_400_579];
+    let d = [-601.136_609_258, 110.244_894_848];
+    let prop = [theta[0] + d[0], theta[1] + d[1]];
+    let metric = set.project_metric(&prop, &m).unwrap();
+    assert!(!set.holds(&metric, 1e-12), "the case: {metric:?}");
+    let got = metric_newton(&set, &theta, &m, &d).unwrap();
+    let end = [theta[0] + got[0], theta[1] + got[1]];
+    assert!(set.holds(&end, 1e-12), "{end:?}");
+}
+
 /// `x₀ + x₁ ≤ 1` and `x ≥ 0` in three coordinates.
 fn capped() -> HalfSpaces {
     HalfSpaces {
