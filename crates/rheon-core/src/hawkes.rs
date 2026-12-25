@@ -2027,3 +2027,11 @@ mod window_tests;
 fn in_sample(form: &crate::InflationForm) -> bool {
     !form.is_bound()
 }
+
+#[cfg(test)]
+#[path = "hawkes/window_value_tests.rs"]
+mod window_value_tests;
+
+#[cfg(test)]
+#[path = "hawkes/report_value_tests.rs"]
+mod report_value_tests;

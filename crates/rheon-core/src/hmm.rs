@@ -3272,6 +3272,8 @@ impl crate::OnlineModel for Hmm {
 }
 
 #[cfg(test)]
+mod definition_tests;
+#[cfg(test)]
 #[path = "hmm/mutant_tests.rs"]
 mod mutant_tests;
 #[cfg(test)]
@@ -5492,3 +5494,19 @@ mod tests {
         );
     }
 }
+#[cfg(test)]
+mod ae_cfg_tests;
+#[cfg(test)]
+mod ae_conjugate_tests;
+#[cfg(test)]
+mod ae_counts_tests;
+#[cfg(test)]
+mod ae_factor_tests;
+#[cfg(test)]
+mod ae_model_tests;
+#[cfg(test)]
+mod ae_restore_tests;
+#[cfg(test)]
+mod ae_serde_tests;
+#[cfg(test)]
+mod ae_update_tests;

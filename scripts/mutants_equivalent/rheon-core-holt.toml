@@ -35,3 +35,189 @@ line_has = "(1..self.y.len()).any(|i| self.phase[i] == self.phase[i - 1] && self
 columns = [90]
 why = """as above: `<=` rebuilds where `<` would not, and `join`'s own `<` \
 keeps the rows apart"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt.rs"
+function = "gathered_over"
+mutation = "replace < with <="
+line_has = "let step = if x < f64::MIN_POSITIVE {"
+why = """at `x = f64::MIN_POSITIVE` both forms give 1: `-expm1(-x)` is `x` there"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt.rs"
+function = "Holt::mark_slopes_by_rows"
+mutation = "replace > with >="
+line_has = "if self.gain_w[j][1] > 0.0 {"
+why = """restore refuses a trend weight of 0 (`fixed_shape_ok`) before this runs, its only caller"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Holt::read_level_weights"
+mutation = "replace > with >="
+line_has = """let share = if share.is_finite() && share > 0.0 {"""
+columns = [55]
+why = """at a share of 0 both give 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Holt::read_level_weights"
+mutation = "replace < with <="
+line_has = """let waits = self.cfg.start == HoltStart::Known && self.gain_w[j][1] < 0.0;"""
+columns = [81]
+why = """restore refuses a trend weight of 0 before this runs"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Holt::read_young_start"
+mutation = "replace < with <="
+line_has = """if self.cfg.trend_half_life.is_finite() && self.gain_w[j][1] < 0.0 {"""
+columns = [70]
+why = """restore refuses a trend weight of 0 before this runs"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Holt::cut_season_weights"
+mutation = "replace > with >="
+line_has = """if *held > steady {"""
+columns = [22]
+why = """`>=` writes the value already held"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Holt::covered_by_weights"
+mutation = "replace < with <="
+line_has = """if hl < hb {"""
+columns = [19]
+why = """`hl != hb` here: the guard above returns otherwise"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Holt::covered_by_weights"
+mutation = "replace > with >="
+line_has = """if !(hl.is_finite() && hb.is_finite() && hl != hb && missed > 1e-9) {"""
+columns = [69]
+why = """`missed` is `1 - x` with `x` near 1 on the 2^-53 grid, or above 0.5: never 1e-9 exactly"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Holt::learn"
+mutation = "replace < with <="
+line_has = """let share = if self.gain_w[j][1] < 0.0 && self.cfg.start == HoltStart::Known {"""
+columns = [42]
+why = """a trend weight is never 0: restore refuses it and no step writes it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Holt::learn"
+mutation = "replace < with <="
+line_has = """let held = if held < 0.0 {"""
+columns = [36]
+why = """a trend weight is never 0: restore refuses it and no step writes it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Holt::covered_by_weights"
+mutation = "delete -"
+line_has = """let filled = |t: f64, h: f64| -(-(t / h) * std::f64::consts::LN_2).exp_m1() * h;"""
+columns = [39]
+why = """`filled` is read only in a ratio of two of its values, where its sign cancels"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "HoltCfg::validate_forms"
+mutation = "replace < with <="
+line_has = """if !self.seasonal_half_life.is_infinite() || self.seasonal_half_life < 0.0 {"""
+columns = [82]
+why = """`<` and `<=` differ only at 0, which is finite, so the first test already
+refuses it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Holt::phase"
+mutation = "replace || with &&"
+line_has = """if self.cfg.season == HoltSeason::None || m == 0 {"""
+columns = [48]
+why = """a config with a season of no values, or values without a season, is refused,
+so both tests hold together"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Holt::fixed_predict"
+mutation = "replace > with >="
+line_has = """if per > 0 {"""
+columns = [24]
+why = """at `per == 0` there are no horizons: the slice is empty and `forecasts_into`
+loops over none"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Holt::fixed_step"
+mutation = "replace > with >="
+line_has = """if per > 0 {"""
+columns = [24]
+why = """at `per == 0` there are no horizons: the slice is empty and `forecasts_into`
+loops over none"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Holt::holds_enough"
+mutation = "replace / with *"
+line_has = """let v = (1..=(n / 5).min(m - 1))"""
+columns = [25]
+why = """`find` keeps only a `v` whose `start_rows_of(v)` is at most `n`, which is at
+least `5v`, and `n` is short of `start_rows_of(m)` here, so a looser bound
+finds the same `v`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Holt::holds_enough"
+mutation = "replace - with +"
+line_has = """let v = (1..=(n / 5).min(m - 1))"""
+columns = [36]
+why = """`find` keeps only a `v` whose `start_rows_of(v)` is at most `n`, which is at
+least `5v`, and `n` is short of `start_rows_of(m)` here, so a looser bound
+finds the same `v`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Holt::holds_enough"
+mutation = "replace - with /"
+line_has = """let v = (1..=(n / 5).min(m - 1))"""
+columns = [36]
+why = """`find` keeps only a `v` whose `start_rows_of(v)` is at most `n`, which is at
+least `5v`, and `n` is short of `start_rows_of(m)` here, so a looser bound
+finds the same `v`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt.rs"
+function = "<impl OnlineModel for Holt>::step_row_into"
+mutation = "replace * with +"
+line_has = "(held * rh) * p + gain * yj"
+columns = [48]
+why = """reached only where `held * p + w * y` is not finite, so `held * p` \
+is past `f64::MAX - 1e200` (`|y|` and `w` are at most 1e100, a value past \
+them being missing) and the share of `p`, at least `MAX / (held + w)`, is over \
+1e190: `gain * y` and `gain + y`, both at most 1e100, are below half its \
+last bit, and the sum is the same double"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt.rs"
+function = "<impl OnlineModel for Holt>::predict"
+mutation = "replace > with >="
+line_has = "if per > 0 {"
+columns = [28]
+why = """`per` is 0 only where there are no horizons, and then \
+`forecasts_into` loops over none of them and writes nothing into the empty \
+slice it is handed"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "fixed_gain"
+mutation = "replace / with *"
+line_has = "wa / (lam + wa)"
+columns = [8]
+why = """both callers pass `w = 1` (each tests it first), so `wa` is \
+`1 - lam` and `lam + wa` is exactly 1.0 for every `lam` in [0, 1] (the \
+error of rounding `1 - lam`, at most 2^-54, is at most half the spacing \
+below 1, where a tie goes to the even 1.0): `wa * 1` and `wa / 1` are one \
+double"""

@@ -249,9 +249,13 @@ use crate::solve::dot_aug;
 use crate::{Decay, RefitStatus, Stamp, WindowClosed};
 
 #[cfg(test)]
+mod accessor_tests;
+#[cfg(test)]
 mod constant_tests;
 #[cfg(test)]
 mod cost_tests;
+#[cfg(test)]
+mod fit_tests;
 #[cfg(test)]
 mod handover_tests;
 #[cfg(test)]
@@ -261,9 +265,17 @@ mod mutant_tests;
 #[cfg(test)]
 mod refit_clock_tests;
 #[cfg(test)]
+mod refit_tests;
+#[cfg(test)]
 mod review_tests;
 #[cfg(test)]
+mod run_tests;
+#[cfg(test)]
 mod schedule_tests;
+#[cfg(test)]
+mod slide_tests;
+#[cfg(test)]
+mod stream_tests;
 #[cfg(test)]
 mod survivor_tests;
 #[cfg(test)]
@@ -1201,6 +1213,10 @@ struct Work {
     /// test of what commits without it.
     #[cfg(test)]
     replay_refused: bool,
+    /// Tests only: the fits of a window's rows made, for a test that a row
+    /// makes one.
+    #[cfg(test)]
+    window_refits: u64,
 }
 
 impl PartialEq for Work {
@@ -2239,6 +2255,10 @@ impl Expectile {
         let Some(w) = self.window.as_ref() else {
             return;
         };
+        #[cfg(test)]
+        {
+            self.work.window_refits += 1;
+        }
         let fit = &mut self.work.fit;
         fit.ridge = self.cfg.ridge;
         fit.icpt = icpt;

@@ -1667,6 +1667,14 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 eprintln!("{what}: moved from its frozen continuation by at most {moved:e}");
                 continue;
             }
+            if lasso_optimum::kept(schema, f.name) {
+                lasso_optimum::check(&case, &mut m, f, current, schema, &what);
+                continue;
+            }
+            if holt_by_clock::kept(schema, f.name) {
+                holt_by_clock::check(&case, &mut m, f, &what);
+                continue;
+            }
             if prior_units_802::kept(schema, f.name) {
                 prior_units_802::check(&case, &mut m, f, current, schema, &what);
                 continue;
@@ -2608,8 +2616,12 @@ fn every_variant_and_every_case_has_a_fixture() {
         );
     }
     for c in all() {
+        // A `holt` loaded with its trend's weight by rows keeps it so until a
+        // row is learned: its case is saved before one, the rows it was
+        // fitted on in its build (`cases/holt_by_rows.rs`).
+        let loaded = c.name.starts_with("holt_") && c.name.ends_with("slopes_by_rows");
         assert!(
-            c.before > 0 && c.rows().len() == c.before + cases::CONTINUATION,
+            (c.before > 0) != loaded && c.rows().len() == c.before + cases::CONTINUATION,
             "{}",
             c.name
         );
@@ -2717,6 +2729,8 @@ mod glm_own_size;
 mod hst_reference_weight;
 #[path = "state_fixtures_parts/kish.rs"]
 mod kish;
+#[path = "state_fixtures_parts/lasso_optimum.rs"]
+mod lasso_optimum;
 #[path = "state_fixtures_parts/multinomial.rs"]
 mod multinomial;
 #[path = "state_fixtures_parts/naive_bayes.rs"]
@@ -2748,6 +2762,10 @@ mod ftrl_aged;
 mod gate_bound;
 #[path = "state_fixtures_parts/hmm_switching.rs"]
 mod hmm_switching;
+#[path = "state_fixtures_parts/holt_by_clock.rs"]
+mod holt_by_clock;
+#[path = "state_fixtures_parts/holt_by_rows.rs"]
+mod holt_by_rows;
 #[path = "state_fixtures_parts/kalman_discount.rs"]
 mod kalman_discount;
 #[path = "state_fixtures_parts/knn.rs"]

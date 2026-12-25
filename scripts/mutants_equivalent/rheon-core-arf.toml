@@ -4,27 +4,15 @@ function = "ArfClassifier::learn_into"
 mutation = "replace * with +"
 line_has = "let raw_w = (k_draw as f64) * weight;"
 why = """`raw_w` is read only by the guard under it, which never fires: `weight` is \
-at least `MIN_POSITIVE` here and at most 1e100, a usable one no smaller than \
-1e-100, and `k_draw` is at least 1, so the sum or quotient is finite and \
-above 0 as the product is"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/arf/classifier.rs"
-function = "ArfClassifier::learn_into"
-mutation = "replace * with /"
-line_has = "let raw_w = (k_draw as f64) * weight;"
-why = """`raw_w` is read only by the guard under it, which never fires: `weight` is \
-at least `MIN_POSITIVE` here and at most 1e100, a usable one no smaller than \
-1e-100, and `k_draw` is at least 1, so the sum or quotient is finite and \
-above 0 as the product is"""
+above 0 and at most 1e100 here, and `k_draw` is at least 1, so the sum is finite \
+and above 0 as the product is"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/arf/classifier.rs"
 function = "ArfClassifier::learn_into"
 mutation = "replace && with ||"
 line_has = "if !(raw_w.is_finite() && raw_w > 0.0) {"
-why = """the guard never fires: `k_draw >= 1` times a positive usable `weight` is \
-finite and above 0, so both of its sides are true"""
+why = "`k_draw >= 1` times a usable weight above 0 is finite and above 0"
 
 [[equivalent]]
 file = "crates/rheon-core/src/arf/classifier.rs"
@@ -39,27 +27,15 @@ function = "ArfRegressor::learn_into"
 mutation = "replace * with +"
 line_has = "let raw_w = (k_draw as f64) * weight;"
 why = """`raw_w` is read only by the guard under it, which never fires: `weight` is \
-at least `MIN_POSITIVE` here and at most 1e100, a usable one no smaller than \
-1e-100, and `k_draw` is at least 1, so the sum or quotient is finite and \
-above 0 as the product is"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/arf/regressor.rs"
-function = "ArfRegressor::learn_into"
-mutation = "replace * with /"
-line_has = "let raw_w = (k_draw as f64) * weight;"
-why = """`raw_w` is read only by the guard under it, which never fires: `weight` is \
-at least `MIN_POSITIVE` here and at most 1e100, a usable one no smaller than \
-1e-100, and `k_draw` is at least 1, so the sum or quotient is finite and \
-above 0 as the product is"""
+above 0 and at most 1e100 here, and `k_draw` is at least 1, so the sum is finite \
+and above 0 as the product is"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/arf/regressor.rs"
 function = "ArfRegressor::learn_into"
 mutation = "replace && with ||"
 line_has = "if !(raw_w.is_finite() && raw_w > 0.0) {"
-why = """the guard never fires: `k_draw >= 1` times a positive usable `weight` is \
-finite and above 0, so both of its sides are true"""
+why = "`k_draw >= 1` times a usable weight above 0 is finite and above 0"
 
 [[equivalent]]
 file = "crates/rheon-core/src/arf/regressor.rs"
@@ -73,8 +49,7 @@ file = "crates/rheon-core/src/arf/classifier.rs"
 function = "ArfClfLeaf::obs_w_w2"
 mutation = "replace match guard obs.len() >= nc && self.w2.len() == nc with true"
 line_has = "Some(obs) if obs.len() >= nc && self.w2.len() == nc => {"
-why = """a leaf with observers holds one per sub-feature and class and `nc` squared \
-weights (`has_shape` refuses a loaded one that does not)"""
+why = "observers come one a sub-feature and class (`has_shape`)"
 
 [[equivalent]]
 file = "crates/rheon-core/src/arf/classifier.rs"
@@ -100,3 +75,216 @@ mutation = "replace > with >="
 line_has = "                        leaf.counts[cc] > 0.0 && {"
 why = """a class of count 0 has observers no row has reached, whose log density is \
 `-inf`, so it adds nothing to the `any`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf.rs"
+function = "validate_detectors"
+mutation = "replace < with <="
+line_has = "        && w < 1.0"
+columns = [14]
+why = """the next condition is `w < d` with `d < 1.0` already held, so where `w == 1.0` it is false under either"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/classifier.rs"
+function = "ArfClfLeaf::max_count"
+mutation = "replace > with >="
+line_has = "            if c > mx {"
+columns = [18]
+why = """where `c == mx` the assignment stores the value `mx` holds; the counts are sums of positive weights, so no `-0.0` can meet `+0.0`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/classifier.rs"
+function = "ArfClfTree::predict_proba_into"
+mutation = "replace && with ||"
+line_has = "if norm.is_finite() && norm > 0.0 {"
+why = """with a finite `mx` the greatest score adds `exp(0) = 1` and each other term is at most 1, so `norm` is finite and above 0 and both sides are true"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/classifier.rs"
+function = "ArfClfTree::predict_proba_into"
+mutation = "replace > with >="
+line_has = "if norm.is_finite() && norm > 0.0 {"
+columns = [45]
+why = """as above: `norm` is at least 1"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/classifier.rs"
+function = "ArfClfTree::best_candidate_of"
+mutation = "replace < with <="
+line_has = "if o.min < lo {"
+why = """at `o.min == lo` the assignment stores the value `lo` holds"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/classifier.rs"
+function = "ArfClfTree::best_candidate_of"
+mutation = "replace > with >="
+line_has = "if o.max > hi {"
+why = """at `o.max == hi` the assignment stores the value `hi` holds"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/classifier.rs"
+function = "ArfClfTree::best_candidate_of"
+mutation = "replace || with &&"
+line_has = "if !lo.is_finite() || !hi.is_finite() || hi <= lo {"
+why = """`lo` and `hi` are finite together, so the first `&&` changes nothing; with the second, a feature of one value (`hi == lo`) reaches the thresholds, where every class with rows goes left and no right side is above the least share"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/classifier.rs"
+function = "ArfClfTree::learn"
+mutation = "replace < with <="
+line_has = "if w_obs < leaf.last_split_attempt {"
+why = """at `w_obs == last_split_attempt` the assignment stores the value held"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/classifier.rs"
+function = "ArfClfTree::learn"
+mutation = "replace < with <="
+line_has = "if w2_obs < leaf.last_split_attempt_w2 {"
+why = """at `w2_obs == last_split_attempt_w2` the assignment stores the value held"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/classifier.rs"
+function = "ArfClfTree::has_shape"
+mutation = "replace || with &&"
+line_has = "if n_leaves == 0 || n_branches + 1 != n_leaves {"
+why = """an early exit: the walk from the root accepts only a binary tree with every branch and leaf met once, which has one leaf more than branches, and a tree of no leaf has no node the root can name"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/classifier.rs"
+function = "ArfClfTree::has_shape"
+mutation = "replace || with &&"
+line_has = "if !seen_branch.iter().all(|&s| s) || !seen_leaf.iter().all(|&s| s) {"
+why = """past the count check, a walk that met every branch once met every leaf, and the reverse, so the two tests agree"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/classifier.rs"
+function = "ArfClassifier::parse_label"
+mutation = "replace || with &&"
+line_has = "if !v.is_finite() || v < 0.0 {"
+why = """an early return: a negative, infinite or NaN label casts to a class it does not equal, or past the classes, and the next check refuses it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/classifier.rs"
+function = "ArfClassifier::score_into"
+mutation = "replace > with >="
+line_has = "let floor_ready = self.labeled_weight >= self.cfg.min_weight && self.labeled_weight > 0.0;"
+columns = [93]
+why = """with a labeled weight of 0 no row has reached a tree, so none answers (`ready_count` is 0) and the outputs are withheld either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/regressor.rs"
+function = "ArfRegLeaf::predict"
+mutation = "replace match guard pred_mode.uses_linear() with true"
+line_has = "(Some(lm), pred_mode) if pred_mode.uses_linear() => {"
+why = """the one mode that uses no linear model is `Mean`, for which `predict_leaf` returns the mean, the other arm's value"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/regressor.rs"
+function = "ArfRegTree::check_kish_split"
+mutation = "replace < with <="
+line_has = "if w_obs < lf.last_split_attempt {"
+why = """at `w_obs == last_split_attempt` the assignment stores the value held"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/regressor.rs"
+function = "ArfRegTree::check_kish_split"
+mutation = "replace < with <="
+line_has = "if w2_obs < lf.last_split_attempt_w2 {"
+why = """at `w2_obs == last_split_attempt_w2` the assignment stores the value held"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/regressor.rs"
+function = "ArfRegTree::check_kish_split"
+mutation = "replace match guard !obs.is_empty() with true"
+line_has = "Some(obs) if !obs.is_empty() => {"
+why = """a leaf's observers are one a subspace feature, at least one, so a `Some` is never empty"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/regressor.rs"
+function = "ArfRegTree::try_split"
+mutation = "replace && with ||"
+line_has = "if ob.freeze_if_provisional(cfg.max_slots) && si == 0 {"
+why = """`freeze_if_provisional` runs for every observer either way, and the flag only disarms the guard, which `check_kish_split` arms anew after a failed attempt and a split replaces with its leaves; without the pre-prune the guard is never read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/regressor.rs"
+function = "ArfRegTree::try_split"
+mutation = "replace == with !="
+line_has = "if ob.freeze_if_provisional(cfg.max_slots) && si == 0 {"
+why = """as above: the flag only disarms a guard that is armed anew or never read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/regressor.rs"
+function = "ArfRegTree::try_split"
+mutation = "replace < with <="
+line_has = "&& (next_depth as usize) < max_d"
+why = """at `next_depth == max_d` the children are inactive (`ArfRegLeaf::new` makes a leaf active below the cap alone) and their seeded radii are dropped either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/regressor.rs"
+function = "ArfRegTree::has_shape"
+mutation = "replace || with &&"
+line_has = "if n_leaves == 0 || n_branches + 1 != n_leaves {"
+why = """an early exit: the walk from the root accepts only a binary tree with every branch and leaf met once, which has one leaf more than branches, and a tree of no leaf has no node the root can name"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/regressor.rs"
+function = "ArfRegTree::has_shape"
+mutation = "replace || with &&"
+line_has = "if !seen_branch.iter().all(|&s| s) || !seen_leaf.iter().all(|&s| s) {"
+why = """past the count check, a walk that met every branch once met every leaf, and the reverse, so the two tests agree"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/regressor.rs"
+function = "aggregate_predictions"
+mutation = "replace && with ||"
+line_has = "if sum_e > 0.0 && sum_e.is_finite() {"
+why = """the two part where `sum_e` is 0, when every error and so every raw weight is 0, or infinite, when the raw weights are infinite: either way `sum_w` is not finite and positive, and the vote is even"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/regressor.rs"
+function = "aggregate_predictions"
+mutation = "replace > with >="
+line_has = "if sum_e > 0.0 && sum_e.is_finite() {"
+columns = [18]
+why = """at `sum_e == 0` every error and so every raw weight is 0, so `sum_w` is 0 and the vote is even either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/regressor.rs"
+function = "aggregate_predictions"
+mutation = "replace > with >="
+line_has = "if sum_w > 0.0 && sum_w.is_finite() {"
+columns = [22]
+why = """past `sum_e > 0` two or more errors that are at least 0 cannot each equal their sum, so some raw weight is above 0 and `sum_w` is never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/regressor.rs"
+function = "aggregate_predictions"
+mutation = "replace < with <="
+line_has = "if cum == 0.5 && i + 1 < pairs.len() {"
+columns = [44]
+why = """the normalized weights sum to 1 within rounding, so `cum` is 0.5 at no last member and `i + 1` is never `len` here"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/regressor.rs"
+function = "aggregate_predictions"
+mutation = "replace + with *"
+line_has = "if cum == 0.5 && i + 1 < pairs.len() {"
+columns = [40]
+why = """as above: `i * 1 < len` and `i + 1 < len` part only at the last member, where `cum` is near 1"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/regressor.rs"
+function = "aggregate_predictions"
+mutation = "replace - with +"
+line_has = "pairs[pairs.len() - 1].0"
+columns = [35]
+why = """the fallback after the loop is never reached: the normalized weights sum to 1 within rounding, so `cum` passes 0.5 at some member"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/arf/regressor.rs"
+function = "aggregate_predictions"
+mutation = "replace - with /"
+line_has = "pairs[pairs.len() - 1].0"
+columns = [35]
+why = """as above: the line is never reached"""

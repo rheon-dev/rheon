@@ -248,6 +248,8 @@ mod predictive_tests;
 mod product_tests;
 #[cfg(test)]
 mod review_tests;
+#[cfg(test)]
+mod setting_tests;
 mod span;
 #[cfg(test)]
 mod tests_523;

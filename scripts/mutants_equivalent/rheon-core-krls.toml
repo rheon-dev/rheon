@@ -66,3 +66,484 @@ mutation = "replace > with >="
 line_has = "if m > 0 && a.unsolved && a.ill {"
 why = """`unsolved` is never state: only a solve sets it, and a solve with no atom \
 returns with it false. Atoms are never dropped, so no read has `m == 0` with it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls.rs"
+function = "<impl OnlineModel for Krls>::step_row_into"
+mutation = "replace > with >="
+line_has = "&& weight > 0.0"
+why = """a row of weight under the smallest normal returned above, so `weight` is above 0 wherever the line runs"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/ald.rs"
+function = "givens_rank1_update"
+mutation = "replace > with >="
+line_has = "if !(rho > 0.0 && rho.is_finite()) {"
+why = """`rho` is `hypot(lii, vi)`, at least `|vi|`, and the loop has passed over `vi == 0`: `rho` is never 0 here"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/ald.rs"
+function = "hyperbolic_rank1_downdate"
+mutation = "replace > with >="
+line_has = "if !(sq > 0.0 && sq.is_finite() && lii > 0.0) {"
+columns = [48]
+why = """the two part only at `lii == 0`, where `sq = -vi^2` is below 0 (the loop has passed over `vi == 0`) and the first test refuses"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/ald.rs"
+function = "AldState::learn"
+mutation = "replace > with >="
+line_has = "if admit && !(sqrt_delta > 0.0 && sqrt_delta.is_finite()) {"
+columns = [34]
+why = """an admitted row has `delta > thresh * knn >= 0` with `knn` finite and `delta <= knn`, so `sqrt_delta` is finite and above 0: the guard never fires"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/ald.rs"
+function = "AldState::learn"
+mutation = "replace && with ||"
+line_has = "if admit && !(sqrt_delta > 0.0 && sqrt_delta.is_finite()) {"
+columns = [40]
+why = """an admitted row has `delta > thresh * knn >= 0` with `knn` finite and `delta <= knn`, so `sqrt_delta` is finite and above 0: the guard never fires"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/ald.rs"
+function = "AldState::learn"
+mutation = "replace > with >="
+line_has = "if !(w_new > 0.0 && w_new.is_finite()) {"
+columns = [20]
+why = """`w` is at least the smallest normal and `w_old` a sum of weights within the input bound, so `w_new` is finite and above 0: the guard never fires"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/ald.rs"
+function = "AldState::learn"
+mutation = "replace && with ||"
+line_has = "if !(w_new > 0.0 && w_new.is_finite()) {"
+columns = [26]
+why = """`w` is at least the smallest normal and `w_old` a sum of weights within the input bound, so `w_new` is finite and above 0: the guard never fires"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/ald.rs"
+function = "AldState::learn"
+mutation = "replace * with +"
+line_has = "|| !(w * max_psi * max_y).is_finite() {"
+columns = [56, 66]
+why = """this test decides only where `w psi y` overflows and `w psi^2` does not, which needs `psi < |y|`; with `w` and `|y|` within the input bound of 1e100 and `psi^2` finite, neither the product nor either sum can overflow there"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/ald.rs"
+function = "AldState::learn"
+mutation = "replace > with >="
+line_has = "if alpha_w > 0.0 {"
+why = """at `alpha_w == 0` the row's deviations are scaled to 0 and the rotation passes over every zero entry: nothing moves"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/ald.rs"
+function = "AldState::resize_ridge"
+mutation = "replace > with >="
+line_has = "if !(root > 0.0 && root.is_finite()) {"
+why = """a resize is due only where `unit` and `sized` differ by a share of themselves that a ridge above 0 cannot take to a root of 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/ald.rs"
+function = "AldState::resize_ridge"
+mutation = "replace > with >="
+line_has = "if d > 0.0 {"
+why = """`d == 0` has a root of 0 and returned above"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/kernel.rs"
+function = "pow_u32"
+mutation = "replace > with >="
+line_has = "if exp > 0 {"
+columns = [16]
+why = """at `exp == 0` the loop squares its base once more and ends; the base is not read again"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "MiniDigest::push"
+mutation = "replace > with >="
+line_has = "if !(w_new > 0.0 && w_new.is_finite()) {"
+columns = [20]
+why = """`w` is above 0 and `w_sum` at least 0, so `w_new` is above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "MiniDigest::compress"
+mutation = "replace || with &&"
+line_has = "if self.centroids.len() <= 1 || self.w_sum <= 0.0 {"
+why = """an early exit: past it, at most one centroid sorts as it stands and is within the most held"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "MiniDigest::quantile_of_sorted"
+mutation = "replace > with >="
+line_has = "return if first_mid > 0.0 {"
+why = """the arm runs only where `target <= first_mid` and `target = p * w_sum` is above 0, so `first_mid` is above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "MiniDigest::quantile_of_sorted"
+mutation = "replace > with >="
+line_has = "return if span > 0.0 {"
+why = """the arm runs only where `prev_mid < target <= mid`, so `span` is above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "MiniDigest::quantile_of_sorted"
+mutation = "replace > with >="
+line_has = "if tail > 0.0 {"
+why = """past the loop `prev_mid < target = p * w_sum <= w_sum`, so `tail` is above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "MiniDigest::pairwise_diff_iqr"
+mutation = "replace > with >="
+line_has = "|| !(w_sum > 0.0 && w_sum.is_finite())"
+columns = [24]
+why = """at `w_sum == 0` every share is infinite or NaN, so `p_sum` is infinite or no pair is kept, and the answer is `None` either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "MiniDigest::pairwise_diff_iqr"
+mutation = "replace > with >="
+line_has = "|| !(lo.is_finite() && hi.is_finite() && hi > lo)"
+columns = [57]
+why = """at `hi == lo` the support is a point, both quartiles read it and an IQR of 0 is `None`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "MiniDigest::pairwise_diff_iqr"
+mutation = "replace || with &&"
+line_has = "if n_pairs == 0 || !(p_sum > 0.0 && p_sum.is_finite()) {"
+why = """with a pair, `p_sum` is above 0 and at most 1, and with none it is 0 and `n_pairs` refuses: the two tests never disagree with each other"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "MiniDigest::pairwise_diff_iqr"
+mutation = "replace && with ||"
+line_has = "if n_pairs == 0 || !(p_sum > 0.0 && p_sum.is_finite()) {"
+why = """with a pair, `p_sum` is above 0 and at most 1, and with none it is 0 and `n_pairs` refuses: the two tests never disagree with each other"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "MiniDigest::pairwise_diff_iqr"
+mutation = "replace > with >="
+line_has = "if n_pairs == 0 || !(p_sum > 0.0 && p_sum.is_finite()) {"
+columns = [36]
+why = """with a pair, `p_sum` is above 0 and at most 1, and with none it is 0 and `n_pairs` refuses: the two tests never disagree with each other"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleWarmup::update"
+mutation = "replace > with >="
+line_has = "if !(w_new > 0.0 && w_new.is_finite()) {"
+columns = [20]
+why = """the weight held is 0 or more and the row's is above 0, so their sum is never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleWarmup::try_freeze"
+mutation = "replace && with ||"
+line_has = "if !(n_kish > 1.0 && n_kish.is_finite()) {"
+why = """the blocks' Kish size is at most the rows' (a block's weight squared is at least the sum of its rows' squares), and the next test refuses a blocks' size under 4, so this guard refuses nothing on its own"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleWarmup::try_freeze"
+mutation = "replace > with >="
+line_has = "if !(n_kish > 1.0 && n_kish.is_finite()) {"
+why = """the blocks' Kish size is at most the rows' (a block's weight squared is at least the sum of its rows' squares), and the next test refuses a blocks' size under 4, so this guard refuses nothing on its own"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleWarmup::try_freeze"
+mutation = "replace += with -="
+line_has = "bw_sum += blk.w_sum;"
+why = """the sum is read only squared, over the sum of the same squares, so its sign does not show; a total under the normal doubles is refused before this, on the rows' weight"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleWarmup::try_freeze"
+mutation = "replace > with >="
+line_has = "if !(span.is_finite() && span > 0.0) {"
+why = """a span of 0 let through takes the sparse branch, where every quantile is the one value: the same centre (of a feature holding 0.0 and -0.0, maybe the other sign of zero) and no scale, and a stream with no other feature is refused either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleWarmup::try_freeze"
+mutation = "replace > with >="
+line_has = "if iqr_all > 0.0 && (iqr_all / C_IQR).is_finite() && (C_IQR / iqr_all).is_finite() {"
+why = """at a distance of 0 the third test, a finite `C_IQR / 0`, fails"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleWarmup::try_freeze"
+mutation = "replace / with %"
+line_has = "if iqr_all > 0.0 && (iqr_all / C_IQR).is_finite() && (C_IQR / iqr_all).is_finite() {"
+columns = [42]
+why = """a remainder is finite for every finite distance, as the quotient is, and neither is for an infinite one"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleWarmup::try_freeze"
+mutation = "replace && with ||"
+line_has = "if !(inv_s > 0.0 && inv_s.is_finite()) {"
+why = """the quartile distance has a finite quotient either way round here, so its reciprocal is above 0 and finite (checked over the 400 doubles around the least distance that has a finite reciprocal)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleWarmup::try_freeze"
+mutation = "replace > with >="
+line_has = "if !(inv_s > 0.0 && inv_s.is_finite()) {"
+why = """the quartile distance has a finite quotient either way round here, so its reciprocal is above 0 and finite (checked over the 400 doubles around the least distance that has a finite reciprocal)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleWarmup::try_freeze"
+mutation = "replace && with ||"
+line_has = "if !(share > 0.0 && share < 1.0) {"
+why = """a block's share of a finite positive total is above 0, and past 1/2 the blocks' Kish size is under 4, which has been refused: the share is never at either bound"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleWarmup::try_freeze"
+mutation = "replace > with >="
+line_has = "if !(share > 0.0 && share < 1.0) {"
+why = """a block's share of a finite positive total is above 0, and past 1/2 the blocks' Kish size is under 4, which has been refused: the share is never at either bound"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleWarmup::try_freeze"
+mutation = "replace < with <="
+line_has = "if !(share > 0.0 && share < 1.0) {"
+why = """a block's share of a finite positive total is above 0, and past 1/2 the blocks' Kish size is under 4, which has been refused: the share is never at either bound"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleWarmup::try_freeze"
+mutation = "replace && with ||"
+line_has = "if !(liqr > 0.0 && (liqr / C_IQR).is_finite()) {"
+why = """a distance of 0 or below, let through, has no finite logarithm, and the next test but one refuses its pseudo-value"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleWarmup::try_freeze"
+mutation = "replace > with >="
+line_has = "if !(liqr > 0.0 && (liqr / C_IQR).is_finite()) {"
+why = """a distance of 0 or below, let through, has no finite logarithm, and the next test but one refuses its pseudo-value"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleWarmup::try_freeze"
+mutation = "replace / with %"
+line_has = "if !(liqr > 0.0 && (liqr / C_IQR).is_finite()) {"
+columns = [46]
+why = """a remainder is finite for every finite distance, as the quotient is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleWarmup::try_freeze"
+mutation = "replace > with >="
+line_has = "(Some(iqr_dx), Some(iqr_p)) if iqr_dx > 0.0 && iqr_p > 0.0 => {"
+columns = [74]
+why = """a pairwise distance of 0 let through gives an infinite ratio, a correlation clamped to 0 and both factors 1, as the other arm does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleWarmup::try_freeze"
+mutation = "replace > with >="
+line_has = "if !(qiqr > 0.0 && (qiqr / C_IQR).is_finite()) {"
+why = """at a distance of exactly 0 the logarithm is -inf, the growth infinite and the error infinite, so nothing freezes"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleWarmup::try_freeze"
+mutation = "replace / with %"
+line_has = "if !(qiqr > 0.0 && (qiqr / C_IQR).is_finite()) {"
+columns = [46]
+why = """a remainder is finite for every finite distance, as the quotient is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleWarmup::try_freeze"
+mutation = "replace > with >="
+line_has = "if s_fallback > 0.0 && s_fallback.is_finite() && (1.0 / s_fallback).is_finite() {"
+why = """a distance of 0 let through fails the third test, its reciprocal not being finite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleState::observe_post_freeze"
+mutation = "replace > with >="
+line_has = "if *drift_warned || !drift_factor.is_finite() || !(w > 0.0 && w.is_finite()) {"
+columns = [62]
+why = """the next test, on the weight over the unit, refuses every weight this one does: the unit is positive and finite, so the quotient is positive and finite only for such a weight"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleState::observe_post_freeze"
+mutation = "replace && with ||"
+line_has = "if *drift_warned || !drift_factor.is_finite() || !(w > 0.0 && w.is_finite()) {"
+columns = [68]
+why = """the next test, on the weight over the unit, refuses every weight this one does: the unit is positive and finite, so the quotient is positive and finite only for such a weight"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleState::observe_post_freeze"
+mutation = "replace > with >="
+line_has = "if !(u > 0.0 && u.is_finite()) {"
+why = """a row's weight and the warm-up's mean weight are each in [1e-100, 1e100], so their quotient is never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleState::observe_post_freeze"
+mutation = "replace / with %"
+line_has = "let inv_drift_guard = (1.0 / drift_factor) * (1.0 + 4.0 * f64::EPSILON);"
+columns = [36]
+why = """the threshold only spares the division for a variance that cannot be out: above its value here it lets more through, and the ratio's own test against the factor, which is over 1, decides the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleState::observe_post_freeze"
+mutation = "replace / with *"
+line_has = "let inv_drift_guard = (1.0 / drift_factor) * (1.0 + 4.0 * f64::EPSILON);"
+columns = [36]
+why = """the threshold only spares the division for a variance that cannot be out: above its value here it lets more through, and the ratio's own test against the factor, which is over 1, decides the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleState::observe_post_freeze"
+mutation = "replace * with +"
+line_has = "let inv_drift_guard = (1.0 / drift_factor) * (1.0 + 4.0 * f64::EPSILON);"
+columns = [52]
+why = """the threshold only spares the division for a variance that cannot be out: above its value here it lets more through, and the ratio's own test against the factor, which is over 1, decides the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleState::observe_post_freeze"
+mutation = "replace * with +"
+line_has = "let inv_drift_guard = (1.0 / drift_factor) * (1.0 + 4.0 * f64::EPSILON);"
+columns = [65]
+why = """the threshold only spares the division for a variance that cannot be out: above its value here it lets more through, and the ratio's own test against the factor, which is over 1, decides the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleState::observe_post_freeze"
+mutation = "replace * with /"
+line_has = "let inv_drift_guard = (1.0 / drift_factor) * (1.0 + 4.0 * f64::EPSILON);"
+columns = [65]
+why = """the threshold only spares the division for a variance that cannot be out: above its value here it lets more through, and the ratio's own test against the factor, which is over 1, decides the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleState::observe_post_freeze"
+mutation = "replace > with >="
+line_has = "if v > drift_factor || v <= inv_drift_guard {"
+why = """a variance at the factor has a ratio equal to it, which the next test refuses"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleState::observe_post_freeze"
+mutation = "replace > with >="
+line_has = "} else if v > 0.0 {"
+why = """at 0 the reciprocal is infinite, which is what the other arm gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleState::observe_post_freeze"
+mutation = "replace > with >="
+line_has = "if ratio > max_ratio {"
+why = """an equal ratio stores the value already held"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "ScaleWarmup::try_freeze"
+mutation = "replace / with %"
+line_has = "let s_fallback = if w90 > 0.0 && (w90 / C_Q90).is_finite() {"
+columns = [55]
+why = """a remainder is finite for every finite distance, as the quotient is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/window.rs"
+function = "WindowState::drop_at"
+mutation = "replace < with <="
+line_has = "if at < self.stamp.len() {"
+why = """the two differ only at the stamps' length, which `at`, below the rows' count, reaches only where no stamps are kept: removing from an empty queue does nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/window.rs"
+function = "WindowState::drop_at"
+mutation = "replace - with +"
+line_has = "drop_v.reserve(nm - at);"
+why = """only the capacity reserved moves"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/window.rs"
+function = "WindowState::drop_at"
+mutation = "replace > with >="
+line_has = "if !(rho > 0.0 && rho.is_finite()) {"
+why = """the departed entry is not 0, so the diagonal it is added to is never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/window.rs"
+function = "WindowState::factor_row"
+mutation = "replace && with ||"
+line_has = "if !(knn.is_finite() && reg.is_finite()) {"
+why = """with either one infinite or no number the Schur complement is not finite either, and is refused below"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/window.rs"
+function = "WindowState::resize_ridge"
+mutation = "replace && with ||"
+line_has = "if !(m.is_finite() && m > 0.0)"
+why = """every weight in the window is positive and at most 1e100, so their mean is positive and finite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/window.rs"
+function = "WindowState::resize_ridge"
+mutation = "replace > with >="
+line_has = "if !(m.is_finite() && m > 0.0)"
+why = """every weight in the window is positive and at most 1e100, so their mean is positive and finite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/window.rs"
+function = "WindowState::resize_ridge"
+mutation = "replace || with &&"
+line_has = "|| m == self.sized"
+columns = [13]
+why = """a mean equal to the one held is never due a re-sizing, so the last test returns on it too"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/window.rs"
+function = "WindowState::solve"
+mutation = "replace > with >="
+line_has = "if denom > 0.0 && denom.is_finite() {"
+why = """the normalizer is the sum of `A⁻¹1`, above 0 as `1ᵀA⁻¹1` for a positive definite `A`; computed, it was not 0 or below in 400,000 random small linear-kernel windows"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "collect_blocks"
+mutation = "replace < with <="
+line_has = "if blk.lo < lo {"
+why = """the two differ only where the bounds are equal, and storing an equal bound changes at most the sign of a zero"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "collect_blocks"
+mutation = "replace > with >="
+line_has = "if blk.hi > hi {"
+why = """the two differ only where the bounds are equal, and storing an equal bound changes at most the sign of a zero"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "collect_blocks"
+mutation = "replace > with >="
+line_has = "if buf.is_empty() || !(w_sum > 0.0 && w_sum.is_finite()) || !lo.is_finite() || !hi.is_finite() {"
+columns = [34]
+why = """the weight of blocks that hold a centroid is above 0, and with none the buffer is empty, which is tested first"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "FeatureWarmup::halve_blocks"
+mutation = "replace * with +"
+line_has = "if i != 2 * i {"
+why = """the test then also passes at `i = 0`, where it swaps the first block with itself"""

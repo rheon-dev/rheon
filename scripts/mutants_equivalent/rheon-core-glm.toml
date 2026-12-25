@@ -229,7 +229,7 @@ function = "gamma_monotone_rescaled"
 mutation = "replace > with >="
 line_has = "if eta > 0.0 && eta > 1e6 * b {"
 columns = [12]
-why = "`b` is at least 0 for `c, y > 0`, so `eta > 0` follows from the second test, and at `eta = 0` that test fails too"
+why = """`b` is at least 0 for `c, y > 0`, so `η > 0` follows from the second test"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/glm/prox.rs"
@@ -237,7 +237,7 @@ function = "nb_monotone_rescaled"
 mutation = "replace > with >="
 line_has = "if eta > 0.0 && eta > 1e9 * b {"
 columns = [12]
-why = "`b` is at least 0 for `c, y > 0`, so `eta > 0` follows from the second test, and at `eta = 0` that test fails too"
+why = """`b` is at least 0 for `c, y > 0`, so `η > 0` follows from the second test"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/glm/prox.rs"
@@ -245,7 +245,7 @@ function = "ig_monotone_rescaled"
 mutation = "replace > with >="
 line_has = "if eta > 0.0 && eta > 1e5 * b {"
 columns = [12]
-why = "`b` is at least 0 for `c, y > 0`, so `eta > 0` follows from the second test, and at `eta = 0` that test fails too"
+why = """`b` is at least 0 for `c, y > 0`, so `η > 0` follows from the second test"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/glm/prox.rs"
@@ -841,3 +841,89 @@ function = "ig_identity_root"
 mutation = "replace < with <="
 line_has = "if lo2 < t_hi && f(lo2) <= 0.0 && f(t_hi) >= 0.0 {"
 why = """`r2 < 0.75 eh`, so `lo2 < t_hi` always"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "negative_binomial_root"
+mutation = "replace > with >="
+line_has = "if r > 0.0 {"
+why = """at `r = 0` the mutant takes `hi = d`; then `ln_s` is 0, the pass moves by 0 and the loop breaks at the same `d`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "negative_binomial_root"
+mutation = "replace < with <="
+line_has = "} else if r < 0.0 {"
+why = """at `r = 0` the mutant takes `lo = d`; then `ln_s` is 0, the pass moves by 0 and the loop breaks at the same `d`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "negative_binomial_root"
+mutation = "replace > with >="
+line_has = "if r > 0.0 && !inside(next) {"
+why = """`r = 0` has broken out above, and a `NaN` fails both"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/level.rs"
+function = "Level::identified"
+mutation = "replace > with >="
+line_has = "if !(sw > 0.0 && sw.is_finite() && self.w2 > 0.0) {"
+columns = [17]
+why = """a `Σw` of 0 let past the test leaves no family identified: the counts' \
+effective events are 0 and the spread's degrees of freedom are not above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/level.rs"
+function = "Level::identified"
+mutation = "delete match arm GlmFamily::Binomial"
+line_has = "GlmFamily::Binomial => swy * (1.0 - ybar),"
+why = """the binomial reads `scaled` only to refuse a share of 0 or 1, which \
+its effective ones and zeros, each above a half, refuse as well"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/level.rs"
+function = "Level::identified"
+mutation = "replace * with +"
+line_has = "GlmFamily::Binomial => swy * (1.0 - ybar),"
+why = """the binomial reads `scaled` only to refuse a share of 0 or 1, which \
+its effective ones and zeros, each above a half, refuse as well"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/level.rs"
+function = "Level::identified"
+mutation = "replace * with /"
+line_has = "GlmFamily::Binomial => swy * (1.0 - ybar),"
+why = """the binomial reads `scaled` only to refuse a share of 0 or 1, which \
+its effective ones and zeros, each above a half, refuse as well"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/level.rs"
+function = "Level::identified"
+mutation = "replace - with +"
+line_has = "GlmFamily::Binomial => swy * (1.0 - ybar),"
+why = """the binomial reads `scaled` only to refuse a share of 0 or 1, which \
+its effective ones and zeros, each above a half, refuse as well"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/level.rs"
+function = "Level::identified"
+mutation = "replace - with /"
+line_has = "GlmFamily::Binomial => swy * (1.0 - ybar),"
+why = """the binomial reads `scaled` only to refuse a share of 0 or 1, which \
+its effective ones and zeros, each above a half, refuse as well"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/curvature.rs"
+function = "scale"
+mutation = "replace > with >="
+line_has = "if !(one > 0.0 && one.is_finite()) {"
+why = """a `1 + a` of 0 gives a scale of 0, infinity or 1 by the sign of the \
+power, and the last line refuses each"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/curvature.rs"
+function = "scale"
+mutation = "replace < with <="
+line_has = "while d < g.len() {"
+why = """`d` runs over the diagonal of a packed triangle, `i (i + 3) / 2`, and \
+steps past its length without landing on it"""

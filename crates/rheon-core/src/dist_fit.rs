@@ -1946,6 +1946,8 @@ mod johnson_su;
 mod lattice;
 mod lognormal;
 #[cfg(test)]
+mod mutant_ao_tests;
+#[cfg(test)]
 mod mutant_tests;
 mod nig;
 mod skew_t;

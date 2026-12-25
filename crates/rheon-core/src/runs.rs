@@ -293,4 +293,24 @@ mod tests {
         );
         assert_eq!(r.get(2), Some((3.0, 7)));
     }
+
+    /// A state of `k` runs holds none, both halves of all `k`, or keeps none
+    /// at all; anything else is damaged.
+    #[test]
+    fn a_state_of_runs_holds_none_or_both_halves_of_every_one() {
+        assert!(Runs::new(3).fits(3));
+        assert!(!Runs::new(3).fits(2) && !Runs::new(2).fits(3));
+        assert!(Runs::default().fits(3), "written before the runs");
+        assert!(Runs::off().fits(3), "keeps none");
+        let halves = |x: usize, start: usize| Runs {
+            x: vec![0.0; x],
+            start: vec![0; start],
+            off: false,
+        };
+        assert!(halves(2, 2).fits(2));
+        for (x, start) in [(2, 3), (3, 2), (0, 2), (2, 0)] {
+            assert!(!halves(x, start).fits(2), "{x} and {start}");
+            assert!(!halves(x, start).fits(3), "{x} and {start}");
+        }
+    }
 }

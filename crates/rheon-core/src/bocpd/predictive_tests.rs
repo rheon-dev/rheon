@@ -371,3 +371,74 @@ fn the_full_scale_is_taken_as_one_quotient_where_it_can_be_and_in_ratios_where_n
         near(work.sigma[3], want, 1e-14, &what);
     }
 }
+
+/// Where `κₙ dof` overflows because the degrees of freedom are huge, the
+/// scale is still `(κₙ+1)/κₙ/dof`: two prior precisions move the predictive
+/// at `x = μ₀` by `−½ ln` of the ratio of their `1 + 1/κ₀`. The difference of
+/// two is read, not the value: the gamma functions' difference, the same in
+/// both, cancels to 0 at these degrees of freedom.
+#[test]
+fn a_huge_degrees_of_freedom_keeps_the_plus_one_of_the_scale() {
+    let lp = |kappa: f64| {
+        let m = Bocpd::new(BocpdCfg {
+            emission: BocpdEmission::Gaussian,
+            prior_kappa: kappa,
+            prior_nu: Some(1e305),
+            prior_scale: Some(vec![1e305]),
+            prior_mean: Some(vec![0.0]),
+            ..cfg(1)
+        })
+        .unwrap();
+        let run = run_of(1, true, 0.0, 0.0, 0.0);
+        m.log_predictive(
+            &run,
+            &[0.0],
+            &[0.0],
+            &[1e305],
+            None,
+            &mut RunWork::default(),
+        )
+        .unwrap()
+        .0
+    };
+    let got = lp(1e4) - lp(1e300);
+    let want = -0.5 * 1e-4f64.ln_1p();
+    assert!((got - want).abs() < 1e-9, "{got} vs {want}");
+}
+
+/// A prior precision at the bottom of the range, where `(κₙ+1)/κₙ` alone
+/// overflows, still scores a new run: its variance `ψ (κₙ+1)/(κₙ dof)` is
+/// finite.
+#[test]
+fn a_tiny_prior_precision_with_a_finite_variance_scores_the_row() {
+    let (kappa, nu, psi) = (1e-309, 20.0, 1e-300);
+    let m = Bocpd::new(BocpdCfg {
+        emission: BocpdEmission::Gaussian,
+        prior_kappa: kappa,
+        prior_nu: Some(nu),
+        prior_scale: Some(vec![psi]),
+        prior_mean: Some(vec![0.0]),
+        ..cfg(1)
+    })
+    .unwrap();
+    let run = run_of(1, true, 0.0, 0.0, 0.0);
+    let x = 300.0;
+    let got = m
+        .log_predictive(&run, &[x], &[0.0], &[psi], None, &mut RunWork::default())
+        .unwrap()
+        .0;
+    let want = ln_t(x, 0.0, psi / (kappa * nu), nu);
+    assert!((got - want).abs() < 1e-9, "{got} vs {want}");
+}
+
+/// `psi0` is public and takes a configuration as it is: a scale of a length
+/// that is neither 1, `d` nor `d²` reads as the identity, not as its first
+/// number on the diagonal.
+#[test]
+fn a_prior_scale_of_no_readable_length_reads_as_the_identity() {
+    let c = BocpdCfg {
+        prior_scale: Some(vec![3.0, 4.0, 5.0]),
+        ..cfg(2)
+    };
+    assert_eq!(c.psi0(), [1.0, 0.0, 0.0, 1.0]);
+}

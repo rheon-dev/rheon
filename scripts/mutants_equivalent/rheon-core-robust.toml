@@ -130,3 +130,28 @@ mutation = "replace < with <="
 line_has = "if n < rows { n } else { rows }"
 columns = [14]
 why = """at `n == rows` both arms are the same double"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust/quantile_refit.rs"
+function = "Robust::refit_quantile"
+mutation = "replace * with +"
+line_has = "let pass_alpha = if (2.0 * h / alpha).is_finite() {"
+why = """the guard falls back to a weight of 1 only where its \
+quotient is not finite, and it is finite on both sides: a majorizer's pass \
+has a row at or past the band, so `h` is at most the largest residual of rows \
+within the input bound (1e100), and `alpha` is at least 1e-6 (`(2 + h) / alpha` and `2h / alpha` \
+both). `2 / h / alpha` overflows for a tiny band, and a test catches that"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust/quantile_refit.rs"
+function = "Robust::refit_quantile"
+mutation = "replace / with %"
+line_has = "let pass_alpha = if (2.0 * h / alpha).is_finite() {"
+why = """as `replace * with +` on this line: `2h % alpha` is finite whenever `2h` is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust/quantile_refit.rs"
+function = "Robust::refit_quantile"
+mutation = "replace / with *"
+line_has = "let pass_alpha = if (2.0 * h / alpha).is_finite() {"
+why = """as `replace * with +` on this line: `2h * alpha`, `alpha <= 1`, is finite whenever `2h` is"""

@@ -22,12 +22,16 @@
 //! c_ij = (W·T_ij + W·P_ij − S_i·S_j) / W²
 //! ```
 //!
-//! each numerator and denominator exact (products of the sums' exact parts
-//! in expansion arithmetic) and each quotient rounded once to the nearest
-//! double, ties to even ([`div_rn`]). The mean's low part is the remainder
+//! each numerator and denominator exact (products of the sums as whole
+//! numbers, [`Whole`]) and each quotient rounded once to the nearest double,
+//! ties to even ([`div_rn`]). The mean's low part is the remainder
 //! `S_i − m_i·W`, exact, divided the same way. One state opened and
 //! finalized is its own weight, squared-weight sum, means and co-moments
-//! to the bit: its numerator is `w²·c` exactly.
+//! to the bit: its numerator is `w²·c` exactly. That holds while the
+//! products summed above stay clear of the smallest doubles. A two-product
+//! loses what lies under `2^-1074`, so where a weight times a moment is
+//! below about `2^-969` the sums themselves are rounded, and the quotient is
+//! the nearest double to theirs.
 //!
 //! The cost is on the merge alone: 272 bytes an accumulator in memory, `2 +
 //! k + k(k+1)` of them for `k` columns (`2 + 3k` for the diagonal form),
@@ -36,9 +40,9 @@
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use super::whole::Whole;
 use super::{SUPER_ACC_WORDS, SuperAcc, serde_val, two_prod};
 use crate::ewcov::{EwCov, EwCovDiag};
-use crate::exact::Expansion;
 
 /// A [`SuperAcc`] saved as the words its value reaches: those below
 /// `start` are 0, those from `start + words.len()` up are the sign's fill.
@@ -101,65 +105,30 @@ fn add_prod3(acc: &mut SuperAcc, a: f64, b: f64, c: f64) {
     }
 }
 
-/// `±Σ a_i b_j` into `e`, each product split exactly.
-fn add_products(e: &mut Expansion, a: &[f64], b: &[f64], sign: f64) {
-    for &x in a {
-        for &y in b {
-            let (h, l) = two_prod(x, y);
-            e.add(sign * h);
-            if l != 0.0 {
-                e.add(sign * l);
-            }
-        }
-    }
+/// `num − q·den`, exactly, in units `2^-1074` those of `num` and `den`.
+fn residual(num: &Whole, q: f64, den: &Whole) -> Whole {
+    Whole::sum_of_products(&[(1, num, &Whole::of_f64(1.0)), (-1, &Whole::of_f64(q), den)])
 }
 
-fn sign(e: &Expansion) -> i8 {
-    match e.parts().last() {
-        None => 0,
-        Some(&x) if x > 0.0 => 1,
-        Some(_) => -1,
-    }
-}
-
-/// `num − q·den`, exactly.
-fn residual(num: &Expansion, q: f64, den: &[f64]) -> Expansion {
-    let mut r = num.clone();
-    for &d in den {
-        let (h, l) = two_prod(q, d);
-        r.add(-h);
-        if l != 0.0 {
-            r.add(-l);
-        }
-    }
-    r
-}
-
-/// `num / den` rounded once to the nearest double, ties to even, for an
-/// exact numerator and an exact positive denominator (its parts and its
-/// rounded value). The quotient of the rounded values is within a few
-/// units of the answer; the two adjacent doubles that bracket it are found
-/// by the sign of the exact remainder `num − q·den`, and the nearer by the
-/// sign of the sum of their two remainders. Outside the range where the
-/// two-product is exact (a quotient that underflows or overflows), the
-/// quotient of the rounded values is returned.
-pub(crate) fn div_rn(num: &Expansion, den: &[f64], den_value: f64) -> f64 {
-    if num.parts().is_empty() {
+/// `num / den` rounded once to the nearest double, ties to even, for exact
+/// sums in one unit and `den` above 0. The quotient of their leading digits
+/// is within a few units of the answer; the two adjacent doubles that
+/// bracket it are found by the sign of the exact remainder `num − q·den`,
+/// and the nearer by the sign of the sum of their two remainders. A quotient
+/// nearer `2^1024` than the largest double is infinite.
+pub(super) fn div_rn(num: &Whole, den: &Whole) -> f64 {
+    if num.sign() == 0 {
         return 0.0;
     }
-    let q0 = num.value() / den_value;
-    if !q0.is_normal() {
-        return q0;
-    }
+    let q0 = num.near_quotient(den);
     let r0 = residual(num, q0, den);
-    let (a, ra, b, rb) = match sign(&r0) {
-        0 => return q0,
+    let (a, ra, b, rb) = match r0.sign() {
         1 => {
             let (mut a, mut ra) = (q0, r0);
             loop {
                 let b = a.next_up();
                 let rb = residual(num, b, den);
-                if sign(&rb) <= 0 || !b.is_finite() {
+                if rb.sign() <= 0 || !b.is_finite() {
                     break (a, ra, b, rb);
                 }
                 (a, ra) = (b, rb);
@@ -170,26 +139,17 @@ pub(crate) fn div_rn(num: &Expansion, den: &[f64], den_value: f64) -> f64 {
             loop {
                 let a = b.next_down();
                 let ra = residual(num, a, den);
-                if sign(&ra) >= 0 || !a.is_finite() {
+                if ra.sign() >= 0 || !a.is_finite() {
                     break (a, ra, b, rb);
                 }
                 (b, rb) = (a, ra);
             }
         }
     };
-    if sign(&ra) == 0 {
-        return a;
-    }
-    if sign(&rb) == 0 {
-        return b;
-    }
     // The answer `x` is nearer `a` when `x − a < b − x`, that is when
     // `ra < −rb` (both scaled by `den > 0`).
-    let mut s = ra;
-    for &p in rb.parts() {
-        s.add(p);
-    }
-    match sign(&s) {
+    let one = Whole::of_f64(1.0);
+    match Whole::sum_of_products(&[(1, &ra, &one), (1, &rb, &one)]).sign() {
         -1 => a,
         1 => b,
         _ if a.to_bits() & 1 == 0 => a,
@@ -430,27 +390,22 @@ impl OpenEwCov {
         if w <= 0.0 {
             return (w, q, hi, lo, c);
         }
-        let w_parts = self.w.components();
-        let s_parts: Vec<Vec<f64>> = self.s.iter().map(SuperAcc::components).collect();
+        let whole = Whole::of(&self.w);
+        let s: Vec<Whole> = self.s.iter().map(Whole::of).collect();
+        // `W` in the unit of a remainder, `2^-2148`.
+        let finer = Whole::sum_of_products(&[(1, &whole, &Whole::of_f64(1.0))]);
         for i in 0..self.k {
-            let mut num = Expansion::new();
-            for &x in &s_parts[i] {
-                num.add(x);
-            }
-            hi[i] = div_rn(&num, &w_parts, w);
-            let rest = residual(&num, hi[i], &w_parts);
-            lo[i] = div_rn(&rest, &w_parts, w);
+            hi[i] = div_rn(&s[i], &whole);
+            lo[i] = div_rn(&residual(&s[i], hi[i], &whole), &finer);
         }
-        let mut den = Expansion::new();
-        add_products(&mut den, &w_parts, &w_parts, 1.0);
-        let den_parts = den.parts().to_vec();
-        let den_value = den.value();
+        let den = Whole::sum_of_products(&[(1, &whole, &whole)]);
         for (slot, (i, j)) in slots(self.k, self.diag).into_iter().enumerate() {
-            let mut num = Expansion::new();
-            add_products(&mut num, &w_parts, &self.t[slot].components(), 1.0);
-            add_products(&mut num, &w_parts, &self.p[slot].components(), 1.0);
-            add_products(&mut num, &s_parts[i], &s_parts[j], -1.0);
-            c[slot] = div_rn(&num, &den_parts, den_value);
+            let num = Whole::sum_of_products(&[
+                (1, &whole, &Whole::of(&self.t[slot])),
+                (1, &whole, &Whole::of(&self.p[slot])),
+                (-1, &s[i], &s[j]),
+            ]);
+            c[slot] = div_rn(&num, &den);
         }
         (w, q, hi, lo, c)
     }
@@ -579,3 +534,7 @@ impl OpenEwCov {
             * (1 + usize::from(self.q.is_some()) + self.s.len() + self.p.len() + self.t.len())
     }
 }
+
+#[cfg(test)]
+#[path = "open_value_tests.rs"]
+mod value_tests;

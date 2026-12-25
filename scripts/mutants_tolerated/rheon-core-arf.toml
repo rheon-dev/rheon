@@ -1,0 +1,15 @@
+[[tolerated]]
+file = "crates/rheon-core/src/arf/regressor.rs"
+function = "ArfRegTree::check_kish_split"
+mutation = "replace match guard !obs.is_empty() with false"
+line_has = "Some(obs) if !obs.is_empty() => {"
+kind = "rounding"
+why = """the guard's other arm notes the weights read before the attempt. They differ from those after it only where the attempt froze a provisional grid, which rebuckets the same rows: over 200 trees of 200 weighted rows, `max_slots` 4, the noted weight moved on 16 rows by at most 3e-16 of itself"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/arf/regressor.rs"
+function = "ArfRegTree::check_kish_split"
+mutation = "delete !"
+line_has = "Some(obs) if !obs.is_empty() => {"
+kind = "rounding"
+why = """the guard's other arm notes the weights read before the attempt. They differ from those after it only where the attempt froze a provisional grid, which rebuckets the same rows: over 200 trees of 200 weighted rows, `max_slots` 4, the noted weight moved on 16 rows by at most 3e-16 of itself"""

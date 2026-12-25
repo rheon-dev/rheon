@@ -4014,3 +4014,7 @@ mod clock_tests;
 #[cfg(test)]
 #[path = "corrchange_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "corrchange_survivor_tests.rs"]
+mod survivor_tests;

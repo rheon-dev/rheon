@@ -527,8 +527,9 @@ impl OnlineModel for TDigestModel {
         check_schema(s)?;
         match &s.model {
             ModelState::TDigest(m) => {
-                let m = (**m).clone();
+                let mut m = (**m).clone();
                 crate::model::check_cfg("tdigest", m.cfg.validate())?;
+                m.digests.iter_mut().for_each(TDigest::cut_loaded);
                 if !m.has_shape() {
                     return Err(crate::model::damaged(
                         "tdigest",

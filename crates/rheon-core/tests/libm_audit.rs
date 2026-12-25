@@ -377,6 +377,12 @@ const AUDIT: &[Entry] = &[
         note: "the normal distribution function in the logit gate's expected error of a probability",
     },
     Entry {
+        path: "rheon-core/src/gramfit/shard_merge/whole.rs",
+        case: Case::NoPlatformCounterpart,
+        fns: &["scalbn"],
+        note: "Rust f64 has no scalbn method",
+    },
+    Entry {
         path: "rheon-core/src/hat/classifier.rs",
         case: Case::DiscreteOutcome,
         fns: &["exp", "log", "log2"],
