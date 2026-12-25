@@ -194,15 +194,6 @@ only in `out` after a `false` return, which the function leaves unspecified and 
 its one caller (the bank's `gate_moot`) does not read"""
 
 [[equivalent]]
-file = "crates/rheon-core/src/ewridge/sum_unit.rs"
-function = "EwRidge::prior_unit"
-mutation = "replace > with >="
-line_has = "if count > 0.0 && m.is_finite() && m > 0.0 {"
-columns = [18]
-why = """the two part only at a `count` of 0, where `m = (w - f * w_old) / count` \
-is infinite or NaN and `m.is_finite()` refuses it"""
-
-[[equivalent]]
 file = "crates/rheon-core/src/ewridge.rs"
 function = "<impl Clone for StepPrior>::clone"
 mutation = "replace <impl Clone for StepPrior>::clone -> Self with Default::default()"
