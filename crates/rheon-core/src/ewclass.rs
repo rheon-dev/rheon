@@ -4623,6 +4623,9 @@ mod shrink_tests;
 mod mutant_tests;
 
 #[cfg(test)]
+mod kish_tests;
+
+#[cfg(test)]
 mod behaviour_tests;
 
 mod naive_bayes;
