@@ -87,3 +87,13 @@ crates/rheon-polars/src/spec/count_caps.rs:315:19: replace == with != in Spec::w
 crates/rheon-polars/src/spec/count_caps.rs:315:33: replace <= with > in Spec::window_origin_past_cap
 crates/rheon-polars/src/spec/count_caps.rs:318:32: replace > with == in Spec::window_origin_past_cap
 crates/rheon-polars/src/spec/count_caps.rs:318:32: replace > with < in Spec::window_origin_past_cap
+crates/rheon-polars/src/spec/count_caps.rs:318:32: replace > with >= in Spec::window_origin_past_cap
+crates/rheon-polars/src/spec/diagnostics.rs:925:59: replace == with != in Spec::settings_parts
+crates/rheon-polars/src/spec/diagnostics.rs:1405:28: replace && with || in Spec::check_group_parts
+crates/rheon-polars/src/spec/diagnostics.rs:1405:82: replace > with < in Spec::check_group_parts
+crates/rheon-polars/src/spec/pinned.rs:898:19: replace < with == in pin_released
+crates/rheon-polars/src/spec/pinned.rs:898:19: replace < with > in pin_released
+crates/rheon-polars/src/spec/pinned.rs:898:19: replace < with <= in pin_released
+crates/rheon-polars/src/spec/pinned.rs:1009:9: replace Spec::pin_window_lags_origin with ()
+crates/rheon-polars/src/spec/pinned.rs:1017:9: replace Spec::window_origin_uncounted -> bool with true
+crates/rheon-polars/src/spec/pinned.rs:1017:9: replace Spec::window_origin_uncounted -> bool with false
