@@ -21,7 +21,7 @@ fn a_row_without_a_prediction_has_its_whole_weight() {
         cfg.norm = norm;
         let m = Robust::new(cfg).unwrap();
         for pred in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-            let w = weight_of(m.row_update(1.0, pred, Some(1.0), 0.75, 10.0, true));
+            let w = weight_of(m.row_update(1.0, pred, Some(1.0), 0.75, None));
             assert_eq!(w, 0.75, "{norm:?} {pred}");
         }
     }
@@ -38,7 +38,7 @@ fn a_redescending_norm_weighs_the_residual_over_the_scale() {
     for (a, s) in [(1.0, 0.5), (3.0, 2.0), (-2.0, 1.5), (0.5, 0.25)] {
         let t: f64 = a / (s * delta);
         let want = 2.0 * (1.0 - t * t) * (1.0 - t * t);
-        let got = weight_of(m.row_update(10.0 + a, 10.0, Some(s), 2.0, 10.0, true));
+        let got = weight_of(m.row_update(10.0 + a, 10.0, Some(s), 2.0, None));
         assert!((got - want).abs() < 1e-14, "a {a} s {s}: {got} for {want}");
     }
 }
@@ -81,12 +81,12 @@ fn a_replay_holds_the_sums_of_its_rows() {
 
     // The decay of each row's contribution to the last row.
     let mut decay = [1.0_f64; 6];
-    for i in 0..6 {
+    for (i, d) in decay.iter_mut().enumerate() {
         for (later, row) in rows_in.iter().enumerate().skip(i + 1) {
-            decay[i] *= row[3];
+            *d *= row[3];
             // The run of age-only rows comes before learned row 3.
             if later == 3 {
-                decay[i] *= 0.6 * 0.6;
+                *d *= 0.6 * 0.6;
             }
         }
     }
