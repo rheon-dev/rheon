@@ -923,3 +923,67 @@ function = "Kalman::finish_nonlinear_row"
 mutation = "replace > with >="
 line_has = "if self.cfg.standardize && weight > 0.0 {"
 why = """without `standardize` `follow_the_moments` finds no drift and returns, and a row of weight 0 leaves the moments where the last row's call left them"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::discount_factors_with_f"
+mutation = "replace && with ||"
+line_has = "else if f2.is_finite() && f2 > 0.0 {"
+why = """a step of the clock is at least 0, so `f` is at least 1 and `f2` at least 1 or infinite: `f2 > 0` holds, and at an infinite `f2` the guarded `(cap / f2) * (1 - 2e-12)` is the 0 the other arm gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::discount_factors_with_f"
+mutation = "replace > with >="
+line_has = "else if f2.is_finite() && f2 > 0.0 {"
+why = """a step of the clock is at least 0, so `f2 = f * f` is at least 1: no finite `f2` is 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::discount_factors_with_f"
+mutation = "replace > with >="
+line_has = "if fast_thresh > 0.0 {"
+why = """at a threshold of 0 no slot that holds anything passes, so the shortcut answers only with every slope's and the intercept's variance 0 or the intercept open and empty, and answers `Noop`, as the general path does there"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::discount_factors_with_f"
+mutation = "replace && with ||"
+line_has = "if stdz && off == 1 && !open {"
+why = """`sum_p` and `sum_c2` are read only where `stdz`, `off == 1` and `!open` all hold, and there each form of the condition holds too (both `&&`)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::discount_factors_with_f"
+mutation = "replace > with >="
+line_has = "if p0 > 0.0 && p0 <= fast_thresh {"
+why = """`!open` with an intercept means `p0 != 0`, so `p0 > 0` and `p0 >= 0` pick the same values"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::weight_scale"
+mutation = "replace > with >="
+line_has = "(n > 0.0 && v > 0.0 && v.is_finite()).then_some(v)"
+columns = [12]
+why = """at `n = 0` the quotient `v = w / n` is infinite or NaN, which `v.is_finite()` or `v > 0.0` refuses"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::exceeds_anchor_drift"
+mutation = "replace < with <="
+line_has = "|| (ai < 0.55 && 1.0 / ai - 1.0 > ANCHOR_DRIFT)"
+why = """at `a = 0.55` itself `1 / a - 1` is 0.82, under `ANCHOR_DRIFT`, so the pre-filter's two forms answer alike"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::prior_cap"
+mutation = "replace / with *"
+line_has = "self.cfg.p0 * (noise / w)"
+why = """this arm is reached without `obs_var` and out of units of the noise, where no weight is read (`calibrated_cfg` is false) and `w` is 1"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::prior_cap"
+mutation = "replace / with *"
+line_has = "self.basis[pi].noise() {\n            self.cfg.p0 * (r / w)"
+why = """this arm is reached without `obs_var` and out of units of the noise, where no weight is read (`calibrated_cfg` is false) and `w` is 1"""
