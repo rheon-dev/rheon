@@ -181,9 +181,9 @@ fn a_refused_buckets_step_is_carried_to_the_next_learned() {
 
     // Six steps on the level is carried to about -55. The value after has to
     // bring it back above 0, and be small enough to leave the factor there
-    // too: the guard takes one between about 210 and 570.
-    let with = started(&[next, refused, (350.0, 1.0, 12.0)]);
-    let without = started(&[next, (350.0, 6.0, 12.0)]);
+    // too: the guard takes 320, and neither 200 nor 1,000.
+    let with = started(&[next, refused, (320.0, 1.0, 12.0)]);
+    let without = started(&[next, (320.0, 6.0, 12.0)]);
     assert_eq!(with.since[0], 0.0);
     assert_eq!(
         (with.level[0].to_bits(), with.trend[0].to_bits()),
