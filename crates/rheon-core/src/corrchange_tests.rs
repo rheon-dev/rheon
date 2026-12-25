@@ -1816,10 +1816,17 @@ fn a_level_met_exactly_at_x0_puts_the_quantile_at_or_below_it() {
     assert!(q <= x0 && q >= prev(x0), "{q} against {x0}");
 }
 
+/// A new model's configuration, with the refusals a load is spared.
+fn checked(cfg: CorrChangeCfg) -> Result<CorrChange, String> {
+    let m = CorrChange::new(cfg.clone())?;
+    cfg.refuse_unusable()?;
+    Ok(m)
+}
+
 /// An `n_perm` too small for `alpha` can never flag, and is refused by
 /// name with the fewest draws that can; a fixed `crit` reads no draws,
-/// and a state saved with such a pair still loads (`restore` runs
-/// `validate`, not `new`'s refusal), reporting no critical value.
+/// and a state saved with such a pair still loads (neither `restore` nor
+/// `new` runs the refusal), reporting no critical value.
 #[test]
 fn an_n_perm_too_small_to_flag_at_alpha_is_refused_by_name() {
     use crate::{ModelState, OnlineModel};
@@ -1829,28 +1836,28 @@ fn an_n_perm_too_small_to_flag_at_alpha_is_refused_by_name() {
         crit,
         ..cfg(2, CorrChangeKind::Window)
     };
-    let e = CorrChange::new(window(20, 0.01, None)).unwrap_err();
+    let e = checked(window(20, 0.01, None)).unwrap_err();
     assert!(
         e.contains("corrchange: n_perm = 20 draws are too few for the permutation test to flag at alpha = 0.01")
             && e.contains("Set n_perm to 99 or more, or give crit."),
         "{e}"
     );
-    let e = CorrChange::new(window(98, 0.01, None)).unwrap_err();
+    let e = checked(window(98, 0.01, None)).unwrap_err();
     assert!(e.contains("Set n_perm to 99 or more"), "{e}");
-    let e = CorrChange::new(window(MAX_PERM, 1e-7, None)).unwrap_err();
+    let e = checked(window(MAX_PERM, 1e-7, None)).unwrap_err();
     assert!(e.contains("no n_perm up to 1048576 lets"), "{e}");
-    assert!(CorrChange::new(window(99, 0.01, None)).is_ok());
-    assert!(CorrChange::new(window(20, 0.01, Some(0.5))).is_ok());
+    assert!(checked(window(99, 0.01, None)).is_ok());
+    assert!(checked(window(20, 0.01, Some(0.5))).is_ok());
     // Another kind reads no draws.
     assert!(
-        CorrChange::new(CorrChangeCfg {
+        checked(CorrChangeCfg {
             n_perm: 20,
             alpha: 0.01,
             ..cfg(2, CorrChangeKind::Monitor)
         })
         .is_ok()
     );
-    let mut s = CorrChange::new(window(99, 0.01, None)).unwrap().state();
+    let mut s = checked(window(99, 0.01, None)).unwrap().state();
     let ModelState::CorrChange(inner) = &mut s.model else {
         unreachable!()
     };
@@ -1887,7 +1894,7 @@ fn a_configuration_with_two_problems_reports_both() {
 #[test]
 fn a_bad_configuration_is_refused_by_name() {
     let bad = |c: CorrChangeCfg, msg: &str| {
-        let e = CorrChange::new(c).unwrap_err();
+        let e = checked(c).unwrap_err();
         assert!(e.contains(msg), "{e}");
     };
     bad(
@@ -2444,7 +2451,7 @@ fn the_older_kinds_date_their_flags_too() {
 #[test]
 fn a_bad_sequential_configuration_is_refused_by_name() {
     let bad = |c: CorrChangeCfg, msg: &str| {
-        let e = CorrChange::new(c).unwrap_err();
+        let e = checked(c).unwrap_err();
         assert!(e.contains(msg), "{e}");
     };
     bad(seq_cfg(2, 7, 10, 0.0), "window_rows of at least 8");
@@ -4283,7 +4290,7 @@ fn a_released_sequential_state_with_two_monitor_rows_loads() {
         let mut c = back.cfg.clone();
         c.monitor_rows = rows;
         assert!(
-            CorrChange::new(c)
+            c.refuse_unusable()
                 .unwrap_err()
                 .contains("monitor_rows of at least 4")
         );

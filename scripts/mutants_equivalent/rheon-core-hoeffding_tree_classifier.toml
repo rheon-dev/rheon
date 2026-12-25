@@ -599,12 +599,38 @@ file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
 function = "PooledClipPlan::clip"
 mutation = "replace < with <="
 line_has = """
+                let s = o0.s + o1.s + d1 * d1 * nr1;
                 let mean = o0.mean + d1 * r1;
                 let dx = x - mean;
                 let bound = scale_safe * s;
-                if dx * dx < bound && bound.is_finite() && mean.abs() < 1e300 {"""
-columns = [71]
+                if dx * dx < bound && is_exact(bound) && mean.abs() < 1e300 {"""
+columns = [28]
+why = """at `dx² == bound` exactly the clamp returns `x` too: its half-width is above `|dx|` by a relative 5e-13, against roundings of a few 1e-16 where `is_exact(bound)` holds, and `mean ± half` rounded to a double cannot pass the double `x` that lies inside it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
+function = "PooledClipPlan::clip"
+mutation = "replace < with <="
+line_has = """
+                let mean = o0.mean + d1 * r1;
+                let dx = x - mean;
+                let bound = scale_safe * s;
+                if dx * dx < bound && is_exact(bound) && mean.abs() < 1e300 {"""
+columns = [69]
 why = """at `|mean| = 1e300` either `x` is the mean, which the exact clamp returns, or `(x − mean)²` overflows and is not below the bound"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
+function = "PooledClipPlan::clip"
+mutation = "replace < with <="
+line_has = """
+                let s = s1 + o2.s + d2 * d2 * nr2;
+                let mean = m1 + d2 * r2;
+                let dx = x - mean;
+                let bound = scale_safe * s;
+                if dx * dx < bound && is_exact(bound) && mean.abs() < 1e300 {"""
+columns = [28]
+why = """at `dx² == bound` exactly the clamp returns `x` too: its half-width is above `|dx|` by a relative 5e-13, against roundings of a few 1e-16 where `is_exact(bound)` holds, and `mean ± half` rounded to a double cannot pass the double `x` that lies inside it"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
@@ -614,8 +640,8 @@ line_has = """
                 let mean = m1 + d2 * r2;
                 let dx = x - mean;
                 let bound = scale_safe * s;
-                if dx * dx < bound && bound.is_finite() && mean.abs() < 1e300 {"""
-columns = [71]
+                if dx * dx < bound && is_exact(bound) && mean.abs() < 1e300 {"""
+columns = [69]
 why = """at `|mean| = 1e300` either `x` is the mean, which the exact clamp returns, or `(x − mean)²` overflows and is not below the bound"""
 
 [[equivalent]]

@@ -308,6 +308,35 @@ class TestStreamingPointScores:
         want = sk_metrics.log_loss(y[prev], pred[prev], labels=[0.0, 1.0])
         assert abs(float(ll[idx[-1]]) - want) < 1e-12
 
+    @pytest.mark.parametrize("model", ["sgd", "ftrl", "fm"])
+    def test_log_loss_scores_a_label_outside_0_and_1_as_it_is_learned(self, model):
+        """A label of 2 is learned as 1 and one of -1 as 0, so the bank's log
+        loss is scikit-learn's on the clipped labels, and ``rp.eval.metrics``'s
+        on them. On the labels as they are ``rp.eval.metrics`` refuses."""
+        df = _bin_frame(160, seed=23)
+        df = df.with_columns(y=pl.when(pl.col("y") > 0.5).then(2.0).otherwise(-1.0))
+        rate = {"learning_rate": 0.5} if model == "sgd" else {}
+        spec = getattr(rp.spec, model)(
+            "m",
+            targets=["y"],
+            features=["x0", "x1"],
+            loss="logistic",
+            half_life=math.inf,
+            min_weight=5.0,
+            emit_metrics=["log_loss"],
+            **rate,
+        )
+        out = df.with_columns(rp.ModelBank([spec]).fit_predict(df)["m"])
+        pred = out["m"].struct.field("pred_y").to_numpy()
+        last = out["m"].struct.field("log_loss_y")[-1]
+        before = out[:-1].with_columns(pl.col("y").clip(0.0, 1.0))
+        ok = np.isfinite(pred[:-1])
+        want = sk_metrics.log_loss(before["y"].to_numpy()[ok], pred[:-1][ok], labels=[0.0, 1.0])
+        assert abs(last - want) < 1e-12
+        assert abs(rp.eval.metrics(before, spec)["log_loss"][0] - last) < 1e-12
+        with pytest.raises(ValueError, match="under binary the target is a 0/1 label"):
+            rp.eval.metrics(out, spec)
+
     def test_validation_refusals(self):
         # Empty list
         with pytest.raises(ValueError, match="emit_metrics"):

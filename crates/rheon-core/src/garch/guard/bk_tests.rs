@@ -13,7 +13,7 @@ fn the_mean_over_no_residuals_is_zero() {
 
 /// A step that breaks the guard is cut back along itself: the cut point is
 /// `from + t (to − from)`, the same `t` in every coordinate, on the guard's
-/// edge. Every coordinate of both ends is its own and nonzero.
+/// edge. Every coordinate of both ends is nonzero.
 #[test]
 fn the_cut_point_is_on_the_step_and_on_the_guards_edge() {
     let mut tail = vec![0.0; BINS];

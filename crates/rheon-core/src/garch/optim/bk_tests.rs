@@ -74,7 +74,7 @@ fn the_metric_step_is_the_projection_in_the_metric_less_the_point() {
     let set = simplex();
     let m = [4.0, 1.0, 1.0, 2.0];
     for (theta, d) in [
-        ([0.6, 0.4], [0.1, 0.3]),
+        ([0.6, 0.4], [0.2, 0.3]),
         ([0.6, 0.4], [-0.1, 0.05]),
         ([0.3, 0.2], [0.05, 0.1]),
         ([0.5, 0.2], [-2.0, 0.4]),
@@ -123,6 +123,11 @@ fn a_metric_step_ends_inside_the_set() {
     let got = metric_newton(&set, &theta, &m, &d).unwrap();
     let end = [theta[0] + got[0], theta[1] + got[1]];
     assert!(set.holds(&end, 1e-12), "{end:?}");
+    // The exact projection is the corner (0, 1).
+    assert!(
+        end[0].abs() < 1e-9 && (end[1] - 1.0).abs() < 1e-9,
+        "{end:?}"
+    );
 }
 
 /// `x₀ + x₁ ≤ 1` and `x ≥ 0` in three coordinates.

@@ -811,12 +811,12 @@ fn no_platform_math_library_is_called() {
 
 /// PLAN 655 (THY-09 (c)): a level so near 0 that the normal's quantile is
 /// not a finite double (`exp(x²/2)` in `ndtri`'s correction overflows) is
-/// refused at the build, by name, on both sides of the edge; the level at
+/// refused in a new bank, by name, on both sides of the edge; the level at
 /// the edge reports a finite quantile and shortfall on every family's fit
 /// that reads it; and a state saved with such a level still loads (the
-/// refusal is the build's, not `validate`'s).
+/// refusal is `refuse_unusable`'s, not `validate`'s).
 #[test]
-fn a_level_whose_normal_quantile_is_not_finite_is_refused_at_the_build() {
+fn a_level_whose_normal_quantile_is_not_finite_is_refused_for_a_new_bank() {
     use crate::special::ndtri;
     // The least level with a finite normal quantile, by bisection on the
     // doubles' bits.
@@ -833,12 +833,13 @@ fn a_level_whose_normal_quantile_is_not_finite_is_refused_at_the_build() {
     let (edge, below) = (f64::from_bits(hi), f64::from_bits(lo));
     assert!(edge > 1e-312 && edge < 1e-300, "{edge:e}");
     for (q, es) in [(vec![below, 0.5], vec![0.05]), (vec![0.5], vec![below])] {
-        let err = DistFit::new(DistFitCfg {
+        let c = DistFitCfg {
             quantiles: q,
             es_levels: es,
             ..cfg()
-        })
-        .unwrap_err();
+        };
+        assert!(DistFit::new(c.clone()).is_ok(), "a load builds it");
+        let err = c.refuse_unusable().unwrap_err();
         assert!(
             err.contains("normal quantile") && err.contains(&format!("{below:e}")),
             "{err}"
@@ -849,6 +850,7 @@ fn a_level_whose_normal_quantile_is_not_finite_is_refused_at_the_build() {
         es_levels: vec![edge],
         ..cfg()
     };
+    assert!(c.refuse_unusable().is_ok());
     let mut m = DistFit::new(c.clone()).unwrap();
     let rows = stream(200, 3);
     let mut last = None;

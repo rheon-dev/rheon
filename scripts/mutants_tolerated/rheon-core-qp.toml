@@ -55,6 +55,50 @@ why = """the stop's largest entry then includes the diagonal, so the sweeps run 
 file = "crates/rheon-core/src/qp.rs"
 function = "solve_subproblem_psd"
 mutation = "replace > with >="
-line_has = "clear |= slope > STEEP * size + mixed + leaked;"
+line_has = "clear |= slope > STEEP * size + leaked;"
 kind = "tie"
-why = """differs only for a slope of exactly the sum of three computed roundings"""
+why = """differs only for a slope of exactly the sum of two computed roundings"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_qp"
+mutation = "replace && with ||"
+line_has = "if eq_free && !direct_target {"
+kind = "below-error"
+why = """`close_sum` then runs after a direct step too, where it moves a \
+coordinate only if the sum is left past its rounding. Of 3.3 million random \
+problems 780 differed in bits or iterations (from 4 fewer to 2 more), the \
+answers by at most 5.4e-8 of the coefficient, on a nearly singular Hessian. \
+One in 3 million parted in status, where a sum of terms all 0 was left 5e-324 \
+off; `sum_left` now allows that much, and both hold it"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "sum_rounding"
+mutation = "replace sum_rounding -> f64 with -1.0"
+line_has = "4.0 * (d + 2) as f64 * f64::EPSILON * size"
+kind = "loop"
+why = """the direct solve's refinement of the sum ends where what is left is \
+within this rounding or did not halve; with the rounding negative and \
+nothing left, each pass adds 0 and halves 0, for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_subproblem"
+mutation = "replace && with ||"
+line_has = "if !(aw > 0.0 && aw.is_finite()) {"
+kind = "input-bound"
+why = """the two part only at `aw` of 0, below 0 or `+inf`. `aw` is \
+`a' (L L')^-1 a` of a factor whose pivots all pass 1e-13, so it is above 0, \
+and it overflows only where some 25 coordinates each sit at that floor in a \
+chain; `w` then overflows too and both answer `Failed`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_subproblem"
+mutation = "replace += with -="
+line_has = "eq_size += t.abs();"
+kind = "loop"
+why = """with held coordinates in the sum the size of its terms can turn \
+negative, and so its rounding: where nothing is left of the sum, each pass of \
+the refinement then adds 0 and halves 0, for ever"""

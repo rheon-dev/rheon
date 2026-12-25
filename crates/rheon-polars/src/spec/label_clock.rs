@@ -74,33 +74,53 @@ impl Spec {
     /// holds no learned row on any prediction: the equal case too, since a
     /// window that holds only rows exactly its own length old is empty on
     /// any clock whose steps do not land on it. Refused for every windowed
-    /// kind, the running sums and the kinds that keep their rows alike.
-    pub(super) fn check_window_outlasts_embargo(&self) -> Result<(), String> {
-        let Some(embargo) = self.embargo.as_ref() else {
+    /// kind, the running sums and the kinds that keep their rows alike, but
+    /// only where a bank is new: 2.1.0 took one, and a state it saved loads.
+    pub(crate) fn check_window_outlasts_embargo(&self) -> Result<(), String> {
+        let Some((param, shown, embargo)) = self.window_within_embargo() else {
             return Ok(());
         };
+        Err(format!(
+            "spec {:?}: {param} is {shown}, no longer than embargo {embargo}, so the window would \
+             never hold a row the model has learned: a row is learned once it is embargo old, and \
+             has left the window by {param} old. Set {param} longer than embargo, or shorten \
+             embargo.",
+            self.name
+        ))
+    }
+
+    /// What a load says of such a window, whose saved state goes on until
+    /// the rows it holds have left.
+    pub(crate) fn window_runs_out_notice(&self) -> Option<String> {
+        let (param, shown, embargo) = self.window_within_embargo()?;
+        Some(format!(
+            "spec {:?}: no prediction will come once the rows this state holds have left its \
+             window, since {param} {shown} is no longer than embargo {embargo} and each row \
+             learned from now on is older than the window already. To predict, build the bank \
+             again with {param} longer than embargo and fit it on its input.",
+            self.name
+        ))
+    }
+
+    /// The window's parameter, its value and the embargo it does not
+    /// outlast, or nothing.
+    fn window_within_embargo(&self) -> Option<(&'static str, String, &super::Span)> {
+        let embargo = self.embargo.as_ref()?;
         let (param, window, shown) = match (self.model.fit_window_size(), &self.model) {
             (Some(w), _) => ("window_size", w.value(), w.to_string()),
             (None, ModelKind::Expectile { .. } | ModelKind::Isotonic { .. })
             | (None, ModelKind::Krls(_))
             | (None, ModelKind::KnnRegressor(_) | ModelKind::KnnClassifier(_)) => {
-                match self.memory_window() {
-                    Some(w) => ("window_rows", w, crate::spec::num_label(w)),
-                    None => return Ok(()),
-                }
+                let w = self.memory_window()?;
+                ("window_rows", w, crate::spec::num_label(w))
             }
-            _ => return Ok(()),
+            _ => return None,
         };
         let delay = embargo.value();
         if window.is_nan() || delay.is_nan() || window > delay {
-            return Ok(());
+            return None;
         }
-        Err(format!(
-            "spec {:?}: {param} is {}, no longer than embargo {}, so the window would never \
-             hold a row the model has learned: a row is learned once it is embargo old, and has \
-             left the window by {param} old. Set {param} longer than embargo, or shorten embargo.",
-            self.name, shown, embargo,
-        ))
+        Some((param, shown, embargo))
     }
 
     /// Whether a full buffer drops its oldest row rather than refusing the

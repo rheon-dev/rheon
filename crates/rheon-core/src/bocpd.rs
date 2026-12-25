@@ -225,8 +225,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::clock_span::{Place, start_due};
 use crate::solve::{FactorWork, QuadWork, SpdFactor};
+#[cfg(test)]
 use crate::special::ln_gamma_lanczos as ln_gamma;
 
+mod big_nu;
+#[cfg(test)]
+mod big_nu_tests;
 mod birth;
 #[cfg(test)]
 mod birth_tests;
@@ -244,6 +248,8 @@ mod predictive_tests;
 mod product_tests;
 #[cfg(test)]
 mod review_tests;
+#[cfg(test)]
+mod setting_tests;
 mod span;
 #[cfg(test)]
 mod tests_523;
@@ -251,6 +257,7 @@ mod tests_523;
 mod tests_cache;
 #[cfg(test)]
 mod tests_span;
+use big_nu::{BIG_NU, gamma_diff, ln_kernel, ln_sum_prod_1p};
 pub use birth::BocpdPriorLevel;
 pub use extras::BocpdCfgExtras;
 use hazard::NbHazardTable;
@@ -1396,20 +1403,9 @@ pub struct Bocpd {
     kish: crate::sqsum::Squares,
 }
 
-/// The Student-t predictive's gamma terms, `ln Γ((ν+a)/2) − ln Γ(ν/2)`:
-/// `a` is the dimension the density is over, `d` under `gaussian` and 1 per
-/// feature otherwise. Grouped as the density's expression groups them, so
-/// the value is the one the expression took inline.
-fn gamma_diff(nu: f64, a: f64) -> f64 {
-    ln_gamma((nu + a) / 2.0) - ln_gamma(nu / 2.0)
-}
-
 impl Bocpd {
     pub fn new(cfg: BocpdCfg) -> Result<Self, String> {
         cfg.validate()?;
-        // Not in `validate`, which a load runs too: a state saved with such
-        // settings still loads.
-        cfg.refuse_unusable()?;
         let d = cfg.n_features;
         let nb_table = Self::build_nb_table(&cfg, 64);
         Ok(Self {
@@ -1791,7 +1787,7 @@ impl Bocpd {
         if let Some(f) = own {
             factors.give(f);
         }
-        Some((base - 0.5 * (dof + df) * (1.0 + q / dof).ln(), base))
+        Some((base - 0.5 * (dof + df) * ln_kernel(q, dof), base))
     }
 
     /// `(ln π(x), ln π(mode))` for one run under Student-t emissions
@@ -1835,13 +1831,14 @@ impl Bocpd {
                     (nun * std::f64::consts::PI).ln() + var.ln()
                 };
                 let base = gammas - 0.5 * ln_spread;
-                let lp = base - 0.5 * (nun + 1.0) * (1.0 + z * z / nun).ln();
+                let lp = base - 0.5 * (nun + 1.0) * ln_kernel(z * z, nun);
                 return Some((lp, base));
             }
             // Two features or more: `ln(νₙπ var) = ln ψₙ + ln(π(κₙ+1)/κₙ)`,
             // the second term held once a run, and the features' `ln ψₙ` and
             // `ln(1 + z²/νₙ)` taken once a block of 8 as the log of a
-            // product, guarded against overflow.
+            // product, guarded against overflow; at a large `νₙ` the product
+            // of `1 + z²/νₙ` is taken without its 1 ([`ln_sum_prod_1p`]).
             let (gammas, ln_c) = match cache {
                 Some(c) => c.gamma_and_ln_c(run.n, nun, kn),
                 None => (
@@ -1850,7 +1847,8 @@ impl Bocpd {
                 ),
             };
             let ratio = run.n / kn;
-            let (ln_psi, ln_q) = if d <= 8 {
+            let big = nun >= BIG_NU;
+            let (ln_psi, ln_q) = if d <= 8 && !big {
                 let mut low = f64::INFINITY;
                 let mut prod_psi = 1.0;
                 let mut prod_q = 1.0;
@@ -1902,6 +1900,7 @@ impl Bocpd {
         } = work;
         psins.clear();
         qs.clear();
+        let big = nun >= BIG_NU;
         let mut low = f64::INFINITY;
         for i in 0..d {
             let dm = run.mean[i] - mu0[i];
@@ -1909,14 +1908,20 @@ impl Bocpd {
             let z = (x[i] - (mu0[i] + ratio * dm)) / var.sqrt();
             low = low.min(psin);
             psins.push(psin);
-            qs.push(1.0 + z * z / nun);
+            let t = z * z / nun;
+            qs.push(if big { t } else { 1.0 + t });
         }
         let ln_psi = if low >= PARTIAL_FLOOR {
             ln_sum_prod_from_floor(psins)
         } else {
             ln_sum_prod(psins)
         };
-        Some((ln_psi, ln_sum_prod_from_floor(qs)))
+        let ln_q = if big {
+            ln_sum_prod_1p(qs)
+        } else {
+            ln_sum_prod_from_floor(qs)
+        };
+        Some((ln_psi, ln_q))
     }
 
     #[cfg(test)]

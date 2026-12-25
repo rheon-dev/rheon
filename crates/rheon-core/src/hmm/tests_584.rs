@@ -67,6 +67,13 @@ fn a_means_weight_of_zero_is_refused() {
     }
 }
 
+/// A new model's configuration, with the refusal a load is spared.
+fn checked(cfg: HmmCfg) -> Result<Hmm, String> {
+    let m = Hmm::new(cfg.clone())?;
+    cfg.refuse_warm_rows()?;
+    Ok(m)
+}
+
 /// M2-5: `warm_rows` sized a buffer nothing held, where `kmeans` holds
 /// its own to [`crate::KMeans::WARM_BUDGET_MIB`] when the spec is built. A
 /// `warm_rows` past it is refused in `kmeans`' words; the largest that fits
@@ -76,7 +83,7 @@ fn warm_rows_past_the_warm_up_budget_is_refused() {
     let d = 50;
     let row = crate::KMeans::warm_mib(1, d);
     let most = (crate::KMeans::WARM_BUDGET_MIB / row).floor() as usize;
-    let e = Hmm::new(HmmCfg {
+    let e = checked(HmmCfg {
         warm_rows: 1_000_000_000,
         ..cfg(d)
     })
@@ -87,14 +94,14 @@ fn warm_rows_past_the_warm_up_budget_is_refused() {
         "{e}"
     );
     assert!(
-        Hmm::new(HmmCfg {
+        checked(HmmCfg {
             warm_rows: most + 1,
             ..cfg(d)
         })
         .is_err()
     );
     assert!(
-        Hmm::new(HmmCfg {
+        checked(HmmCfg {
             warm_rows: most,
             ..cfg(d)
         })
@@ -112,9 +119,9 @@ fn warm_rows_past_the_warm_up_budget_is_refused() {
         })),
         ..cfg(d)
     };
-    assert!(Hmm::new(capped(most + 1)).is_ok());
-    assert!(Hmm::new(capped(twice)).is_ok());
-    let e = Hmm::new(capped(twice + 1)).unwrap_err();
+    assert!(checked(capped(most + 1)).is_ok());
+    assert!(checked(capped(twice)).is_ok());
+    let e = checked(capped(twice + 1)).unwrap_err();
     assert!(e.contains("or raise max_state_bytes"), "{e}");
     assert!(
         e.contains(&format!("Set warm_rows to {twice} or below")),
@@ -122,7 +129,7 @@ fn warm_rows_past_the_warm_up_budget_is_refused() {
     );
     // A warm-up over a span is held as the rows come, not here.
     assert!(
-        Hmm::new(HmmCfg {
+        checked(HmmCfg {
             warm_rows: 1_000_000_000,
             warm_clock: Some(5.0),
             ..cfg(d)

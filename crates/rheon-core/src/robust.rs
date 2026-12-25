@@ -13,18 +13,23 @@
 //!
 //! Quantile (check loss at level tau) does not reweight: it takes one Newton
 //! step on the check loss smoothed by a uniform kernel of half-width
-//! `h = quantile_eps * s`, linearised at the fit the row was scored with. The
+//! `h = width * s`, linearised at the fit the row was scored with. The
 //! smoothed loss has curvature `1/(2h)` inside the band and none outside, so
-//! with `psi(r) = tau - 1{r < 0}` the row is:
+//! with `psi(r) = tau' - 1{r < 0}` the row is:
 //!
 //! ```text
-//! |r| <  h:  a least-squares row, target y + 2h(tau - 1/2)
+//! |r| <  h:  a least-squares row, target y + 2h(tau' - 1/2)
 //! |r| >= h:  no weight in the Gram; 2h * psi(r) * z into the cross-moment
 //! ```
 //!
+//! `width(n)` and `tau'` are [`quantile_band`]'s: the width with the least
+//! squared error at `n` rows, and never so narrow that it holds fewer rows
+//! than a fit needs; and the level whose smoothed equation the `tau`-quantile
+//! solves, which tends to `tau` as the band narrows.
+//!
 //! Both arms come from one identity: the Newton system's row is
 //! `z z' beta = z z' beta_prior + 2h * psi(r) * z`, and inside the band
-//! `2h * psi(r) = 2h(tau - 1/2) + r`, which folds the prior fit back out. The
+//! `2h * psi(r) = 2h(tau' - 1/2) + r`, which folds the prior fit back out. The
 //! IRLS weight this replaced, `psi(r)/r`, is that step's *secant* where this is
 //! its tangent, and it is unbounded as `r -> 0`: a row whose prior residual
 //! happened to be near zero kept a weight of up to `1/quantile_eps` for ever,
@@ -51,35 +56,43 @@
 //! row's leverage off the Gram's diagonal; the full leverage `u' A^-1 u`
 //! is review 2026-10-05's (TC1b).
 //!
-//! Until the fit's predictions are known to within the noise -- the
-//! estimation variance of a row it has not seen, `σ² (1/n + (k − 1)/(n − k
-//! − 1))` over `n` rows, at most `σ²`, about two rows a coefficient, `n`
-//! Kish's size of the target's rows, `(Σ λᵃ ω)²/Σ λᵃ ω²`, the decayed count
-//! at equal weights ([`Robust::leans`]) --
-//! the quantile fit warms up as ordinary least squares: a Newton step needs a
-//! Hessian, and a band around a fit built from a handful of rows is not one.
-//! And the band is never narrower than `(k/n)^(2/5)` of `s` for the target's
-//! effective sample `n`, its present rows counted one each and decayed, so a
-//! weight's scale reaches neither (docs/PLAN.md task 147) -- the smoothed-quantile bandwidth rate, which a long
-//! stream leaves behind and which keeps the Hessian fed under a short
-//! half-life, where the band's share of the sample is a few rows. The warm-up
-//! read the band's weight until the second review of 2026-09-15 (F3), which a
-//! half-life caps at that share, so a tail quantile at `half_life = 30` kept
-//! falling back into warm-up and covered 0.825 where 0.9 was asked. What
-//! that warm-up also did was rebuild a fit a row at the input bound had
-//! left behind. Such a row sets the Gram and the cross-moment at its own
-//! scale, and a mean-form accumulator forgets only through rows entering
-//! it; every later row is outside the band (its residual is at the bound's
-//! scale, where the band is a fraction of it), so only nudges arrive, each
-//! `2h * psi * z` over the band's weight -- nothing beside the bound's
-//! moments until that weight has decayed to nothing, and a step that
-//! outgrows the band once it has. The fit oscillates, the band's weight
-//! underflows after 1400 half-lives, and the prediction is withheld (the
-//! bounded-extremes contract). So a band holding under one row per
-//! coefficient takes least-squares rows until it holds rows again: from
-//! one row up an outside row's step, `2h * |psi| / wj`, lands inside the
-//! band, and a band the floor keeps at a share of the sample is never near
-//! one row in steady state, so the warm-up's bias does not return.
+//! **Which rows are Newton's.** A Newton step needs a Hessian, and only the
+//! band's rows have one. A row is a least-squares row until the fit's
+//! predictions are known to within the noise -- the estimation variance of a
+//! row it has not seen, `σ² (1/n + (k − 1)/(n − k − 1))` over `n` rows, at
+//! most `σ²`, about two rows a coefficient ([`Robust::leans`]) -- and until
+//! a band holding that many rows shifts the fit by no more than its own noise
+//! can hide: at `n` rows by Kish's size, `(Σ v)²/Σ v²` at the rows' decayed
+//! weights `v = λᵃ ω`, one threshold for a level and a count of
+//! coefficients ([`QuantileBand`]). At eleven coefficients it is 22 rows at
+//! the median, 30 at 0.9 and 186 at 0.99. So a tail under a half-life, whose
+//! band by the bandwidth alone would hold a few rows at its edge, has either
+//! a band wide enough to step on or least-squares rows.
+//!
+//! **What is served.** Least squares fits the mean, and a Newton fit the
+//! smoothed loss under a normal reference, so the prediction served is the
+//! fit's plus the constant that puts its residuals at their `tau`-quantile
+//! ([`quantile_level`]), one rule on both, so nothing jumps where the one
+//! follows the other. The residuals are those at the fit as it stands: of the
+//! rows the refit holds, exactly, and shrunk by how surely they say that it is
+//! not 0; and after them from a sketch, re-centred as the fit moves and let go
+//! once the targets show that the level read from it is not theirs. The prediction is
+//! withheld until the fit is known to within the noise at Kish's size
+//! ([`Robust::serving`]). The fit learns from its own prediction, without the
+//! level.
+//!
+//! **A band the data has left** takes least-squares rows until it holds a row
+//! a coefficient again. A row at the input bound sets the Gram and the
+//! cross-moment at its own scale, and a mean-form accumulator forgets only
+//! through rows entering it; every later row is outside the band (its
+//! residual is at the bound's scale, where the band is a fraction of it), so
+//! only nudges would arrive, each `2h * psi * z` over the band's weight --
+//! nothing beside the bound's moments until that weight has decayed to
+//! nothing, and a step that outgrows the band once it has: the fit
+//! oscillates, the band's weight underflows after 1400 half-lives, and the
+//! prediction is withheld (the bounded-extremes contract). From one row a
+//! coefficient up an outside row's step, `2h * |psi| / wj`, lands inside the
+//! band.
 //!
 //! `s` is the residual scale of that target as the row arrives (under the
 //! RMS, the EW residual std; under the MAD, below, the EW median of `|e|`
@@ -202,7 +215,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use crate::ewcov::HeldSteps;
 use crate::huber_refit::{
@@ -216,7 +229,13 @@ use crate::{Decay, EwCov, EwQuantile, IQR_BAND_OCTAVES, SignedEwQuantile, SpdFac
 
 mod bread_penalty;
 mod norms;
+mod older_squares;
+mod quantile_band;
+mod quantile_centre;
+mod quantile_level;
 pub use norms::HuberNorm;
+pub(crate) use quantile_band::{Drawn, QuantileBand};
+use quantile_level::{HeldResiduals, LevelStore, held_level};
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -301,6 +320,40 @@ pub(crate) fn quantile_width(eps: f64, k: usize, n: f64) -> f64 {
         1.0
     };
     eps.max(rate)
+}
+
+/// A row `x` that target `j` learned at weight `w`, the rows before it aged by
+/// `lam`, in the features' moments the fit keeps for its scales and in those its
+/// level is read at. The Gram's, `gram` before the row with its first `off`
+/// places the intercept's, are neither: it holds a Newton fit's band alone.
+/// What comes back is the share of the row's weight its level takes it at.
+#[inline]
+fn features_learn(
+    spread: &mut [crate::EwDiag],
+    level: &mut [LevelStore],
+    j: usize,
+    (x, lam, w): (&[f64], f64, f64),
+    (gram, off): (&crate::EwCov, usize),
+) -> f64 {
+    if let Some(d) = spread.get_mut(j) {
+        d.update(x, lam, w);
+    }
+    match level.get_mut(j) {
+        Some(q) => level_features(q, (x, lam, w), (gram, off)),
+        None => 0.0,
+    }
+}
+
+/// [`features_learn`]'s for a level. Out of line: `huber` keeps none, and its
+/// row is the shorter without the code.
+#[inline(never)]
+fn level_features(
+    level: &mut LevelStore,
+    (x, lam, w): (&[f64], f64, f64),
+    (gram, off): (&crate::EwCov, usize),
+) -> f64 {
+    let centre = level.centre_mut();
+    centre.update(x, lam, w, |i| gram.var(i + off))
 }
 
 /// One signed residual sketch per target for `quantile` under [`HuberScale::Mad`],
@@ -951,7 +1004,8 @@ pub struct Robust {
     /// quantile that is the band's weight, which a half-life caps at the
     /// band's share of the sample (the second review of 2026-09-15, F1).
     wobs: Vec<f64>,
-    /// Per target, the same rows counted one each, decayed alike: `wobs`
+    /// Per target, the same rows counted one each, decayed alike (a row
+    /// learned late at the decay it has taken): `wobs`
     /// over the rows' mean weight, which the quantile fit's warm-up and band
     /// floor read so that a weight's scale reaches neither (docs/PLAN.md
     /// task 147: rows at weight 100 left the warm-up on their first row,
@@ -1127,6 +1181,11 @@ pub struct Robust {
     /// reads exact raw-weight rows even as `width_i` shrinks. Empty under `huber`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     wband: Vec<f64>,
+    /// Under `quantile` with [`HuberScale::Mad`], per target, what the level
+    /// it is served with is read from once no row of it is held
+    /// ([`quantile_level`]). Empty otherwise.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    level: Vec<LevelStore>,
     #[serde(skip)]
     warning: Option<u64>,
     #[serde(skip)]
@@ -1152,6 +1211,36 @@ pub struct Robust {
     /// ([`OnlineModel::hold_row_age`]).
     #[serde(skip)]
     row_age: crate::own_size::RowAge,
+    /// Per target, how the row in hand is served ([`Serving`]): a step's
+    /// working space. Not state.
+    #[serde(skip)]
+    serving: Servings,
+    /// The quantile fit's band, shared by every fit of its configuration
+    /// ([`Self::band`]). Not state.
+    #[serde(skip)]
+    band: OnceLock<Arc<QuantileBand>>,
+}
+
+/// A step's [`Serving`]s. Two models are equal whatever they hold.
+#[derive(Debug, Clone, Default)]
+struct Servings(Vec<Serving>);
+
+impl PartialEq for Servings {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+/// How a target's prediction is served ([`Robust::serving`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+enum Serving {
+    /// The fit's own.
+    #[default]
+    Fit,
+    /// The fit's plus the quantile of its out-of-sample residuals.
+    Level(f64),
+    /// Not at all: [`crate::Reason::NotIdentified`].
+    Withheld,
 }
 
 impl Serialize for Robust {
@@ -1195,6 +1284,7 @@ impl Serialize for Robust {
             iqr,
             vsq,
             wband,
+            level,
             warning: _,
             cap_for_test: _,
             spread_scale_dirty: _,
@@ -1202,9 +1292,12 @@ impl Serialize for Robust {
             scale_decay_cache: _,
             min_weight_kish: _,
             row_age: _,
+            serving: _,
+            band: _,
         } = self;
         // Positional msgpack: skip trailing optional fields strictly from the back.
-        let has_wband = !wband.is_empty();
+        let has_level = !level.is_empty();
+        let has_wband = has_level || !wband.is_empty();
         let has_vsq = has_wband || !vsq.is_empty();
         let has_iqr = has_vsq || !iqr.is_empty();
         let has_ridge_rel = has_iqr || *ridge_relative;
@@ -1218,7 +1311,8 @@ impl Serialize for Robust {
             + usize::from(has_ridge_rel)
             + usize::from(has_iqr)
             + usize::from(has_vsq)
-            + usize::from(has_wband);
+            + usize::from(has_wband)
+            + usize::from(has_level);
         let eff_spread_scale = self.effective_spread_scale();
         let mut st = serializer.serialize_struct("Robust", len)?;
         st.serialize_field("cfg", cfg)?;
@@ -1269,6 +1363,9 @@ impl Serialize for Robust {
         if has_wband {
             st.serialize_field("wband", wband)?;
         }
+        if has_level {
+            st.serialize_field("level", level)?;
+        }
         st.end()
     }
 }
@@ -1309,6 +1406,7 @@ impl PartialEq for Robust {
             && self.iqr == other.iqr
             && self.vsq == other.vsq
             && self.wband == other.wband
+            && self.level == other.level
     }
 }
 
@@ -1356,6 +1454,7 @@ impl std::fmt::Debug for Robust {
             iqr,
             vsq,
             wband,
+            level,
             warning: _,
             cap_for_test: _,
             spread_scale_dirty: _,
@@ -1363,6 +1462,8 @@ impl std::fmt::Debug for Robust {
             scale_decay_cache: _,
             min_weight_kish: _,
             row_age: _,
+            serving: _,
+            band: _,
             warm_by_variance,
         } = self;
         let eff_spread_scale = self.effective_spread_scale();
@@ -1400,6 +1501,7 @@ impl std::fmt::Debug for Robust {
             .field("iqr", iqr)
             .field("vsq", vsq)
             .field("wband", wband)
+            .field("level", level)
             .field("warm_by_variance", warm_by_variance)
             .field("zbuf", zbuf)
             .field("nudge", nudge)
@@ -1444,6 +1546,9 @@ struct SolveScratch {
     beta: Vec<Vec<f64>>,
     band: Option<BandSystem>,
     held: HeldSteps,
+    /// Each target's residuals of the rows its refit holds, at the fit that
+    /// stands ([`Robust::hold_residuals`]).
+    residuals: Vec<HeldResiduals>,
 }
 
 impl SolveScratch {
@@ -1702,6 +1807,11 @@ impl Robust {
             } else {
                 Vec::new()
             },
+            level: if is_quantile && cfg.huber_scale == HuberScale::Mad {
+                vec![LevelStore::new(cfg.n_features); m]
+            } else {
+                Vec::new()
+            },
             nudge: NudgeScratch::default(),
             scratch: SolveScratch::default(),
             refit: RefitBuf::per_target_signed(
@@ -1721,6 +1831,8 @@ impl Robust {
             scale_decay_cache: crate::shrink::ExpCache::default(),
             min_weight_kish: false,
             row_age: Default::default(),
+            serving: Servings::default(),
+            band: OnceLock::new(),
             seen: if cfg.min_weight_holds_learning {
                 Vec::new()
             } else {
@@ -2092,6 +2204,361 @@ impl Robust {
         }
     }
 
+    /// The quantile fit's band ([`QuantileBand`]) at level `tau`.
+    #[inline]
+    fn band(&self, tau: f64) -> &QuantileBand {
+        self.band.get_or_init(|| {
+            let cfg = &self.cfg;
+            QuantileBand::of(tau, cfg.k_total(), cfg.fit_intercept, cfg.quantile_eps)
+        })
+    }
+
+    /// Target `j`'s rows once `lam` has aged them, counted two ways: their
+    /// decayed count, no more than their weights carry
+    /// ([`Self::kish_rows`]; the count itself in a fit saved before it kept
+    /// their squares, `wsq`), and Kish's size `(Σ v)²/Σ v²` at their decayed
+    /// weights `v = λᵃ ω`, which no further decay moves.
+    #[inline]
+    fn counts(&self, j: usize, lam: f64) -> (f64, f64) {
+        let (present, rows) = (lam * self.wobs[j], lam * self.nobs[j]);
+        let counted = match self.wsq.get(j) {
+            Some(&q) => Self::kish_rows(present, lam * q, rows),
+            None => rows,
+        };
+        let kish = match self.vsq.get(j) {
+            Some(&q) => Self::true_kish(present, (lam * lam) * q, counted),
+            None => counted,
+        };
+        (counted, kish)
+    }
+
+    /// The band a row learned by target `j`, once `lam` has aged its rows, is
+    /// drawn in; `None` for a least-squares row, and under Huber's loss.
+    ///
+    /// The row is a Newton step where the target's warm-up is done -- its
+    /// predictions known to within the noise ([`Self::leans`]) at the rows'
+    /// decayed count -- where the band holds a row a coefficient: a band
+    /// holding fewer is a fit the data has left behind, which takes
+    /// least-squares rows until the band holds rows again -- where there is a
+    /// band to draw at the rows' Kish size ([`QuantileBand::width`]), and
+    /// where the target has a scale to draw it in, which
+    /// [`Self::row_update`] sees to: it has none where half its residuals or
+    /// more are one value.
+    ///
+    /// A least-squares row fits the mean, so it is one only where the level
+    /// of the fit's residuals is served on top ([`Self::reads_level`]). A
+    /// state saved with none to read goes on in a band of [`quantile_width`]
+    /// at `τ`.
+    #[inline]
+    fn row_band(&self, j: usize, lam: f64) -> Option<Drawn> {
+        let RobustLoss::Quantile { tau } = self.cfg.loss else {
+            return None;
+        };
+        let (counted, kish) = self.counts(j, lam);
+        let (k, intercept) = (self.cfg.k_total(), self.cfg.fit_intercept);
+        let warm_done = if self.warm_by_variance {
+            Self::leans(counted, k, intercept)
+        } else {
+            lam * self.nobs[j] >= WARM_ROWS * k as f64
+        };
+        if !warm_done {
+            return None;
+        }
+        // The band's rows, in the same Kish units.
+        let present = lam * self.wobs[j];
+        let band = lam * self.wband.get(j).copied().unwrap_or(self.wj[j]);
+        let band_rows = if present > 0.0 {
+            band * (kish / present)
+        } else {
+            0.0
+        };
+        if band_rows < k as f64 {
+            return None;
+        }
+        self.drawn(j, tau, kish)
+    }
+
+    /// The band of target `j` at `n` rows by Kish's size.
+    #[inline]
+    fn drawn(&self, j: usize, tau: f64, n: f64) -> Option<Drawn> {
+        if !self.reads_level(j) {
+            let width = quantile_width(self.cfg.quantile_eps, self.cfg.k_total(), n);
+            return Some(Drawn { width, tau });
+        }
+        self.band(tau).drawn_at(n)
+    }
+
+    /// How target `j`'s prediction is served: the fit's own plus the level its
+    /// residuals leave ([`Self::level`]), once a fit of its rows is known to
+    /// within its noise ([`Self::leans`]) at their Kish size, and withheld
+    /// before.
+    ///
+    /// Newton rows and least-squares rows are served alike, so nothing jumps
+    /// where the one follows the other: a fit of least-squares rows is the
+    /// conditional mean's, its residuals say so at once, and the level is
+    /// nearly all of the quantile; one of Newton rows is near the quantile,
+    /// and the level is 0 wherever its residuals cannot tell it from it.
+    #[inline]
+    fn serving(&self, j: usize) -> Serving {
+        if !self.reads_level(j) {
+            return Serving::Fit;
+        }
+        let kish = self.counts(j, 1.0).1;
+        if !Self::leans(kish, self.cfg.k_total(), self.cfg.fit_intercept) {
+            return Serving::Withheld;
+        }
+        match self.level(j) {
+            0.0 => Serving::Fit,
+            level => Serving::Level(level),
+        }
+    }
+
+    /// Whether target `j` is served at a level of its residuals: a quantile
+    /// fit whose scale is their MAD. One whose scale is their RMS, a state
+    /// saved before schema 64, goes on as it was saved.
+    #[inline]
+    fn reads_level(&self, j: usize) -> bool {
+        j < self.level.len()
+    }
+
+    /// Whether target `j`'s level is read from the rows its refit holds: the
+    /// first `max(500, 10 k)`, `k` features, the refit's own default. A
+    /// refit told to hold more goes on from the store there, since a read of
+    /// the rows costs a pass over them.
+    #[inline]
+    fn level_reads_rows(&self, j: usize) -> bool {
+        let most = crate::released_refit_rows(self.cfg.n_features) as usize;
+        (self.refit.get(j)).is_some_and(|b| b.open() && b.learned() < most)
+    }
+
+    /// What the residuals of target `j` add to its fit ([`quantile_level`]):
+    /// 0 for a fit at its level as far as they can tell, for one of no rows,
+    /// and for one served as it is ([`Self::reads_level`]).
+    fn level(&self, j: usize) -> f64 {
+        let (RobustLoss::Quantile { tau }, Some(store)) = (self.cfg.loss, self.level.get(j)) else {
+            return 0.0;
+        };
+        if !self.level_reads_rows(j) {
+            return store.level(tau);
+        }
+        match (self.beta.as_ref().map(|b| &b[j]), self.refit.get(j)) {
+            (Some(b), Some(held)) => {
+                let rows = held.rows(self.cfg.n_features);
+                let known = self.scratch.residuals.get(j).and_then(|r| r.of(&rows, b));
+                held_level(&rows, b, known, self.cfg.fit_intercept, tau)
+            }
+            _ => 0.0,
+        }
+    }
+
+    /// Target `j`'s store told of a row of weight `w` that it was off by
+    /// `resid` on, `served` as it says and `taken` the share of its weight it is
+    /// taken at; one taken at none is no part of the level. Out of line, as
+    /// [`level_features`] is.
+    #[inline(never)]
+    fn level_learns(
+        &mut self,
+        j: usize,
+        (resid, w): (f64, f64),
+        taken: f64,
+        served: Option<&Serving>,
+    ) {
+        // Not a row that no fit stood to score: `Withheld`.
+        let level = match served {
+            Some(Serving::Fit) => 0.0,
+            Some(Serving::Level(level)) => *level,
+            Some(Serving::Withheld) | None => return,
+        };
+        let n = self.counts(j, 1.0).1;
+        if let (Some(q), RobustLoss::Quantile { tau }) = (self.level.get_mut(j), self.cfg.loss) {
+            let v = w * taken;
+            if v > 0.0 {
+                q.score((resid - level, v), level, tau, n);
+                q.add(resid, v);
+            }
+        }
+    }
+
+    /// The residuals of the rows each level is read from, kept for the row to
+    /// be served: a solve is due every few rows, and between two only the last
+    /// row's is new.
+    #[inline(never)]
+    fn hold_residuals(&mut self) {
+        let mut kept = std::mem::take(&mut self.scratch.residuals);
+        kept.resize_with(self.level.len(), Default::default);
+        for (j, kept) in kept.iter_mut().enumerate() {
+            if self.level_reads_rows(j)
+                && let (Some(b), Some(held)) = (&self.beta, self.refit.get(j))
+            {
+                let rows = held.rows(self.cfg.n_features);
+                kept.update(&rows, &b[j], self.cfg.fit_intercept);
+            }
+        }
+        self.scratch.residuals = kept;
+    }
+
+    /// Target `j`'s store of the rows `rows`, at the fit that stands.
+    fn level_from(&mut self, j: usize, rows: &Rows<'_>) {
+        if j < self.level.len() {
+            let b = self.beta.as_ref().map_or(&[][..], |b| &b[j]);
+            self.level[j].rebuild(rows, b, self.cfg.fit_intercept);
+        }
+    }
+
+    /// `Σ v²` of each target's rows, for a state saved before it was kept
+    /// ([`older_squares`]). One saved before the squares were counted at all
+    /// goes on reading its rows' count.
+    fn squares_of_an_older_state(&mut self) {
+        if !self.vsq.is_empty() || self.wsq.is_empty() {
+            return;
+        }
+        let lam = self.cfg.decay.factor(1.0);
+        self.vsq = (0..self.cfg.n_targets)
+            .map(|j| {
+                let mut refit = (0.0, 0.0);
+                if let Some(held) = self.refit.get(j) {
+                    held.rows(self.cfg.n_features)
+                        .each_decayed(|_, _, v| refit = (refit.0 + v, refit.1 + v * v));
+                }
+                let gram = &self.cov[j];
+                older_squares::sum_of_squares(&older_squares::Held {
+                    weight: self.wobs[j],
+                    rows: self.nobs[j],
+                    squares: self.wsq[j],
+                    lam,
+                    refit,
+                    gram: (
+                        gram.n_eff(),
+                        gram.q_sum().unwrap_or(0.0),
+                        gram.rows_learned(),
+                    ),
+                })
+            })
+            .collect();
+    }
+
+    /// The stores of a state saved before them ([`LevelStore`]).
+    ///
+    /// One whose refit waits holds its rows, and is read as a new fit is; the
+    /// sizes `|e|` it holds of their one-pass residuals, which its scale is
+    /// read from, get the sign of the row's residual at the fit that stands
+    /// ([`RefitBuf::sign_sizes`]), so that the scale is about their centre. Of
+    /// the rest only the sizes of the residuals are left, some of them against
+    /// a fit that did not stand yet, and no level is read of those: its store
+    /// is empty, and what it was served at counts for the rows it learned
+    /// before, beside those it scores from here on.
+    fn level_of_an_older_state(&mut self) {
+        if !matches!(self.cfg.loss, RobustLoss::Quantile { .. })
+            || self.cfg.huber_scale != HuberScale::Mad
+        {
+            return;
+        }
+        self.level = vec![LevelStore::new(self.cfg.n_features); self.cfg.n_targets];
+        let off = usize::from(self.cfg.fit_intercept);
+        for j in 0..self.cfg.n_targets {
+            // The features' means over every row where it has them, and else
+            // its band's.
+            let (band, every) = (&self.cov[j], self.spread.get(j));
+            let of = |i: usize| every.map_or_else(|| band.mean(i + off), |d| d.mean(i));
+            self.level[j].centre_mut().start(self.wobs[j], of);
+            if let Some(b) = self.beta.as_ref().map(|b| &b[j])
+                && let Some(held) = self.refit.get_mut(j)
+            {
+                let at = |x: &[f64], y: f64| y - fitted(b, x, off == 1);
+                held.sign_sizes(at, self.cfg.n_features);
+            }
+            if self.level_reads_rows(j) {
+                continue;
+            }
+            if let Some(held) = self.refit.get(j).filter(|b| b.open()).cloned() {
+                self.level_from(j, &held.rows(self.cfg.n_features));
+            } else {
+                self.level[j].lacks(self.wobs[j]);
+            }
+        }
+    }
+
+    /// Target `j`'s store told of the solve that has just run: what it moved
+    /// the fit by at the features' centre ([`quantile_centre`]). The fit before
+    /// the solve is the table `solve` put aside.
+    fn level_follows(&mut self, j: usize) {
+        if !self.reads_level(j) || self.level_reads_rows(j) {
+            return;
+        }
+        let mad = self.residual_scale(j).map(|s| s * NORMAL_Q3);
+        let (Some(to), Some(from)) = (self.beta.as_ref().map(|b| &b[j]), self.scratch.beta.get(j))
+        else {
+            return;
+        };
+        let off = usize::from(self.cfg.fit_intercept);
+        let level = &mut self.level[j];
+        let mut by = if off == 1 { to[0] - from[0] } else { 0.0 };
+        for i in off..to.len() {
+            by += (to[i] - from[i]) * level.centre().mean(i - off);
+        }
+        if by != 0.0 {
+            level.follow(by, mad);
+        }
+    }
+
+    /// The level target `j`'s coefficients report in their intercept: what
+    /// [`Self::serving`] adds to the next prediction, whether or not that
+    /// one is withheld, as `coef` waits for no gate. 0 for a fit served as it
+    /// is, and through the origin, whose coefficients have no place for it.
+    fn coef_level(&self, j: usize) -> f64 {
+        if self.cfg.fit_intercept {
+            self.level(j)
+        } else {
+            0.0
+        }
+    }
+
+    /// Every target's [`Serving`], over `to`: `pred` the fit's own
+    /// predictions. A target with none is served as it is, and `to` is left
+    /// empty under Huber's loss.
+    #[inline]
+    fn servings(&self, pred: &[f64], to: &mut Vec<Serving>) {
+        to.clear();
+        if matches!(self.cfg.loss, RobustLoss::Quantile { .. }) {
+            to.extend(
+                pred.chunks(self.cfg.n_sets())
+                    .enumerate()
+                    .map(|(j, slots)| {
+                        if slots.iter().any(|p| p.is_finite()) {
+                            self.serving(j)
+                        } else {
+                            Serving::Fit
+                        }
+                    }),
+            );
+        }
+    }
+
+    /// [`Self::serve`] for a step, whose list is kept for the next one.
+    /// Huber's loss has none and pays one test.
+    #[inline]
+    fn serve_row(&mut self, out: &mut Step, servings: Servings) {
+        if !servings.0.is_empty() {
+            self.serve(out, &servings.0);
+            self.serving = servings;
+        }
+    }
+
+    /// Serve the fit's own predictions in `out` as `servings` says.
+    #[inline]
+    fn serve(&self, out: &mut Step, servings: &[Serving]) {
+        for (slots, serving) in out.pred.chunks_mut(self.cfg.n_sets()).zip(servings) {
+            match serving {
+                Serving::Fit => {}
+                Serving::Level(c) => slots.iter_mut().for_each(|p| *p += c),
+                Serving::Withheld => {
+                    slots.fill(f64::NAN);
+                    out.withheld = crate::Reason::NotIdentified;
+                }
+            }
+        }
+    }
+
     /// Whether `min_weight` withholds this row's output: the weight before
     /// the row, `n_eff`, short of it (or each target's Kish effective sample
     /// size short of the default floor when `min_weight_kish` is set).
@@ -2183,14 +2650,18 @@ impl Robust {
                 .map(|j| self.residual_scale(j).unwrap_or(f64::NAN))
                 .collect(),
         });
-        Step {
+        let mut servings = Vec::new();
+        self.servings(&pred, &mut servings);
+        let mut out = Step {
             pred,
             n_eff,
             extra,
             withheld: crate::Reason::None,
             target_n_eff: Vec::new(),
             target_kish: Vec::new(),
-        }
+        };
+        self.serve(&mut out, &servings);
+        out
     }
 
     /// [`Self::predict_at`]'s `pred` and `n_eff` for a row whose features
@@ -2276,6 +2747,42 @@ impl Robust {
         }
     }
 
+    /// How much of a level in its indicators target `j`'s band leaves there,
+    /// of what a fit of the indicators themselves would absorb: `p / (12
+    /// τ(1 − τ))`, `p` the share of the rows' weight in the band
+    /// ([`crate::cusum_null_smoothed`]). 0 under Huber's loss, and with no
+    /// rows; and once the level is served whole, no row of it held
+    /// ([`quantile_level`]), as the level is the one with a share `τ` of the
+    /// residuals under it and so absorbs the indicators' own mean.
+    ///
+    /// The errors' density is not level across a wide band in a tail, and there
+    /// this reads high (0.35 for 0.33 at 0.9 and one scale, 0.71 for 0.55 at
+    /// two, by quadrature over normal errors), so it is held to 1, the fit
+    /// absorbing nothing, and the CUSUM is the smaller by it.
+    ///
+    /// Of least-squares rows, which are all in the band, `p` is read as at most
+    /// twice the shorter side of the quantile. At the median that is all of
+    /// them, and right: such a fit absorbs the residual's own mean, and `p/(12
+    /// τ(1 − τ))` is 1/3 where normal errors leave 0.36. In a tail the fit is
+    /// served at its residuals' quantile, which absorbs the level whole, and
+    /// the 1/6 and more read here leave the CUSUM the smaller by that.
+    pub fn band_smoothing(&self, j: usize) -> f64 {
+        let RobustLoss::Quantile { tau } = self.cfg.loss else {
+            return 0.0;
+        };
+        let (rows, band) = (self.wobs[j], self.wband.get(j).copied().unwrap_or(0.0));
+        let whole = self.reads_level(j) && !self.level_reads_rows(j);
+        if whole || rows.is_nan() || rows <= 0.0 {
+            return 0.0;
+        }
+        let share = if self.row_band(j, 1.0).is_some() {
+            band / rows
+        } else {
+            (band / rows).min(2.0 * tau.min(1.0 - tau))
+        };
+        (share / (12.0 * tau * (1.0 - tau))).min(1.0)
+    }
+
     /// Per target, how its refit stands ([`RobustCfg::refit_rows`]): empty
     /// when the refit is off.
     pub fn refit_status(&self) -> Vec<crate::RefitStatus> {
@@ -2294,8 +2801,10 @@ impl Robust {
         }
     }
 
-    /// Target `j`'s residual sketch built from what its buffer held.
+    /// Target `j`'s residual sketch, and the store its level is read from,
+    /// built from what its buffer held, no refit having run.
     fn scale_from_held(&mut self, j: usize, t: &crate::huber_refit::Taken) {
+        self.level_from(j, &Rows::new(&t.rows, &t.ages, self.cfg.n_features));
         if t.signed {
             t.rebuild_signed_sketch(self.iqr.get_mut(j), self.cfg.n_features);
         } else {
@@ -2343,8 +2852,30 @@ impl Robust {
         self.w_raw
     }
 
+    /// The fit's own coefficients, a row a slot: what it learns from.
+    /// [`Self::served_row_into`] has those the next row is served with.
     pub fn coefficients(&self) -> Option<&[Vec<f64>]> {
         self.beta.as_deref().map(Vec::as_slice)
+    }
+
+    /// Slot `slot`'s coefficients as the next row is served, over `dst`: the
+    /// fit's own ([`Self::coefficients`]), and under the quantile loss, while
+    /// its rows are least-squares rows, the level it is served with in the
+    /// intercept ([`Self::coef_level`]). `false`, with `dst` untouched, where
+    /// there is no fit or `dst` is not a row long.
+    pub fn served_row_into(&self, slot: usize, dst: &mut [f64]) -> bool {
+        let Some(row) = self.coefficients().and_then(|b| b.get(slot)) else {
+            return false;
+        };
+        if row.len() != dst.len() {
+            return false;
+        }
+        dst.copy_from_slice(row);
+        let level = self.coef_level(slot / self.cfg.n_sets());
+        if level != 0.0 {
+            dst[0] += level;
+        }
+        true
     }
 
     /// What a row does to one target's accumulators (the module docs).
@@ -2359,13 +2890,9 @@ impl Robust {
     /// `pred` is the prediction the row was scored with, so both stay
     /// out-of-sample, and `scale` is the residual scale, `None` until one
     /// exists ([`Self::residual_scale`]).
-    /// `present` is the count of the rows this target was present
-    /// on, decayed to the row (`nobs`), and the band is at least
-    /// `(k/present)^(2/5)` of `scale` wide. `leans` says whether the fit has
-    /// a Hessian a Newton step can lean on: its predictions known to within
-    /// the noise ([`Robust::leans`]) and its band holding a row a
-    /// coefficient. Until it does the quantile fit takes ordinary
-    /// least-squares rows. That is the warm-up, and it is what rebuilds the
+    /// `band` is the band the quantile loss draws the row in
+    /// ([`Self::row_band`]): with none the quantile fit takes an ordinary
+    /// least-squares row. That is the warm-up, and it is what rebuilds the
     /// fit after a gap or a reset has aged the weight away (the module docs).
     fn row_update(
         &self,
@@ -2373,8 +2900,7 @@ impl Robust {
         pred: f64,
         scale: Option<f64>,
         weight: f64,
-        present: f64,
-        leans: bool,
+        band: Option<Drawn>,
     ) -> RowUpdate {
         match self.cfg.loss {
             RobustLoss::Huber { delta } => {
@@ -2403,20 +2929,19 @@ impl Robust {
                     target: yj,
                 }
             }
-            RobustLoss::Quantile { tau } => {
+            RobustLoss::Quantile { .. } => {
                 let least_squares = RowUpdate::Fit {
                     w: weight,
                     target: yj,
                 };
-                if !pred.is_finite() || !leans {
-                    return least_squares;
-                }
                 // A band is a width in units of the scale: with none yet
                 // there is no band, and the row is least squares.
-                let Some(scale) = scale else {
+                let (Some(Drawn { width, tau }), Some(scale)) = (band, scale) else {
                     return least_squares;
                 };
-                let width = quantile_width(self.cfg.quantile_eps, self.cfg.k_total(), present);
+                if !pred.is_finite() {
+                    return least_squares;
+                }
                 let h = scale * width;
                 let r = yj - pred;
                 // Unit-score smoothed Newton equation: divide both the Hessian
@@ -2733,7 +3258,7 @@ impl Robust {
                     let pj = pred[j * nc + weighing];
                     let scale = self.scale_after_age(j, lam_scale);
                     !matches!(
-                        self.row_update(yj, pj, scale, weight, 0.0, false),
+                        self.row_update(yj, pj, scale, weight, None),
                         RowUpdate::Fit { w, .. } if w.is_nan()
                     )
                 }
@@ -3262,16 +3787,19 @@ impl Robust {
     /// state that nothing reads (task 170). The system is written into the
     /// one the target holds, where it holds one, and a factor into its
     /// factor of the same order: the same system as a new one.
-    fn keep_band_system(&mut self, j: usize, sc: &SolveScratch, factor: Option<&SpdFactor>) {
+    fn keep_band_system(&mut self, j: usize, sc: &mut SolveScratch, factor: Option<&SpdFactor>) {
         let slot = self.systems.slot(self.cfg.n_targets, j);
         if !matches!(self.cfg.loss, RobustLoss::Quantile { .. }) {
             *slot = None;
             return;
         }
-        let sys = slot.get_or_insert_with(|| BandSystem {
-            factor: None,
-            keep: Vec::new(),
-            s: Vec::new(),
+        // Else into the lists of the one a band row last dropped.
+        let sys = slot.get_or_insert_with(|| {
+            sc.band.take().unwrap_or_else(|| BandSystem {
+                factor: None,
+                keep: Vec::new(),
+                s: Vec::new(),
+            })
         });
         sys.keep.clone_from(&sc.keep);
         sys.s.clone_from(&sc.s);
@@ -3756,6 +4284,13 @@ impl Robust {
         own + slopes * rows / dof <= rows
     }
 
+    /// The rows, by Kish's size, from which a quantile fit of `k`
+    /// coefficients, an intercept among them or not, is served
+    /// ([`Self::leans`]).
+    pub fn quantile_rows_needed(k: usize, intercept: bool) -> f64 {
+        quantile_band::need_rows(k, intercept)
+    }
+
     /// How far a unit step moves the nudged row's prediction at the next
     /// solve, the row in `zbuf`: `1 + uᵀA⁻¹u` with an intercept, `u` the
     /// row's centred deviations over the kept columns, scaled, and `uᵀA⁻¹u`
@@ -4122,8 +4657,10 @@ impl OnlineModel for Robust {
             .iter()
             .map(SignedEwQuantile::held_bytes)
             .sum::<u64>();
+        let level = self.level.iter().map(LevelStore::held_bytes).sum::<u64>();
         let refit = self.refit.iter().map(RefitBuf::held_bytes).sum::<u64>();
-        Some(mad.saturating_add(iqr).saturating_add(refit))
+        let sketches = mad.saturating_add(iqr).saturating_add(level);
+        Some(sketches.saturating_add(refit))
     }
 
     fn held_state(&self) -> Option<(u64, u64)> {
@@ -4225,6 +4762,16 @@ impl OnlineModel for Robust {
 
         // ---- predict (state before the update) ----
         let any_withheld = self.predict_at_into(x, floor, out);
+        // The fit learns from its own prediction, so `out` takes the level
+        // it is served with last.
+        let mut servings = Servings::default();
+        if matches!(self.cfg.loss, RobustLoss::Quantile { .. }) {
+            std::mem::swap(&mut servings, &mut self.serving);
+            if (0..self.level.len()).any(|j| self.level_reads_rows(j)) {
+                self.hold_residuals();
+            }
+            self.servings(&out.pred, &mut servings.0);
+        }
         // The fit learns from the prediction it makes, whether or not
         // `min_weight` withholds it from the output; only a state written
         // before schema 64 learns from the output's
@@ -4233,6 +4780,12 @@ impl OnlineModel for Robust {
         let own = (!self.cfg.min_weight_holds_learning && any_withheld)
             .then(|| self.slot_predictions(x, floor));
         let pred = own.as_deref().unwrap_or(&out.pred);
+        // How a row withheld by `min_weight` would have been served.
+        let own_servings = own.as_ref().filter(|_| !self.level.is_empty()).map(|own| {
+            let mut to = Vec::new();
+            self.servings(own, &mut to);
+            to
+        });
         // Each target's scale as this row's cut reads it, after its decay
         // and before its residual (`RobustCfg::emit_scale`).
         // The buffer `out` brought, where it holds one.
@@ -4259,6 +4812,7 @@ impl OnlineModel for Robust {
                 }
                 out.extra = Some(crate::Extra::Huber { scale: seen });
             }
+            self.serve_row(out, servings);
             return;
         }
         if self.cfg.refit_clock.is_some() && self.refit.iter().any(RefitBuf::open) {
@@ -4282,6 +4836,7 @@ impl OnlineModel for Robust {
                         }
                         out.extra = Some(crate::Extra::Huber { scale: seen });
                     }
+                    self.serve_row(out, servings);
                     return;
                 }
                 guard.note(held + delta, limit);
@@ -4355,6 +4910,9 @@ impl OnlineModel for Robust {
         // ---- update: Huber reweights the row, the quantile linearises it ----
         // Targets whose refit buffer this row fills (`RobustCfg::refit_rows`).
         let mut refits: Vec<usize> = Vec::new();
+        // Targets whose level passes on this row from the rows held to its
+        // store, the refit waiting for more ([`Self::level_reads_rows`]).
+        let mut stores: Vec<usize> = Vec::new();
         for j in 0..m {
             // `σ²`'s weight ages on every row, as `wj` does, and a row adds to
             // it only with a target, a weight and a prediction to measure the
@@ -4369,6 +4927,9 @@ impl OnlineModel for Robust {
             if let Some(q) = self.iqr.get_mut(j) {
                 q.age(lam_scale);
             }
+            if let Some(q) = self.level.get_mut(j) {
+                q.age(lam);
+            }
             if emit {
                 seen[j] = self.residual_scale(j).unwrap_or(f64::NAN);
             }
@@ -4379,9 +4940,8 @@ impl OnlineModel for Robust {
                     refits.push(j);
                 }
                 self.cov[j].decay(lam);
-                if let Some(d) = self.spread.get_mut(j) {
-                    d.update(x, lam, 0.0);
-                }
+                let gram = (&self.cov[j], usize::from(self.cfg.fit_intercept));
+                features_learn(&mut self.spread, &mut self.level, j, (x, lam, 0.0), gram);
                 self.wj[j] *= lam;
                 self.wobs[j] = present;
                 self.nobs[j] = rows;
@@ -4411,39 +4971,27 @@ impl OnlineModel for Robust {
             } else {
                 crate::gaps::decay_into(lam, self.wobs[j], weight)
             };
+            // The band the row is drawn in, a history forgotten on it read as
+            // none.
+            let band = self.row_band(j, lam_t);
             let (present, rows) = (lam_t * self.wobs[j], lam_t * self.nobs[j]);
             // A row the target is present on counts at its raw weight, whatever
             // the loss then does with it (hard rule 8), and as one row.
             let counts = weight > 0.0 && weight.is_finite();
             self.wobs[j] = present + if counts { weight } else { 0.0 };
             let spread_w = if counts { weight } else { 0.0 };
-            // Huber's count, read in its rows' mean weight alone, takes a
-            // late row at its age; a quantile fit's, which its warm-up reads
-            // too, takes it whole, as every state saved before did.
-            let row = match self.cfg.loss {
-                RobustLoss::Huber { .. } => crate::own_size::aged(1.0, late),
-                RobustLoss::Quantile { .. } => 1.0,
-            };
+            // A row learned late adds its decay, `λᵃ`, to the count and
+            // `λᵃ ω²` to the squares below: `weight` holds one `λᵃ` already.
+            let row = crate::own_size::aged(1.0, late);
             self.nobs[j] = rows + if counts { row } else { 0.0 };
-            // Kish's size of the same rows before this one, from the
-            // squares of their weights, decayed alike; their count in a
-            // quantile fit saved before it kept the squares (`wsq`).
-            let kish = match self.wsq.get_mut(j) {
-                Some(q) => {
-                    let squares = lam_t * *q;
-                    *q = squares + if counts { weight * weight } else { 0.0 };
-                    Self::kish_rows(present, squares, rows)
-                }
-                None => rows,
-            };
-            let bw_n = match self.vsq.get_mut(j) {
-                Some(q) => {
-                    let v_sq = (lam_t * lam_t) * *q;
-                    *q = v_sq + if counts { weight * weight } else { 0.0 };
-                    Self::true_kish(present, v_sq, kish)
-                }
-                None => kish,
-            };
+            let own = crate::own_size::own(weight, late);
+            // The squares of the same rows' weights, `Σ λᵃ ω²` and `Σ v²`.
+            if let Some(q) = self.wsq.get_mut(j) {
+                *q = lam_t * *q + if counts { weight * own } else { 0.0 };
+            }
+            if let Some(q) = self.vsq.get_mut(j) {
+                *q = (lam_t * lam_t) * *q + if counts { weight * weight } else { 0.0 };
+            }
             // The floor's count of the target's rows, which starts over
             // where its history is gone -- forgotten above, or aged to
             // nothing while it was absent -- as a fresh target's does.
@@ -4458,6 +5006,7 @@ impl OnlineModel for Robust {
                 }
             }
             let scale = self.residual_scale(j);
+            let reads_rows = self.reads_level(j) && self.level_reads_rows(j);
             let aged = lam_t * self.wj[j];
             let aged_band = self.wband.get(j).map_or(aged, |&wb| lam_t * wb);
             let pj = pred[j * nc + weighing];
@@ -4474,28 +5023,9 @@ impl OnlineModel for Robust {
             } else {
                 f64::NAN
             };
-            // The warm-up's condition, and the band's: a band holding under
-            // a row a coefficient is a fit the data has left behind, which
-            // takes least-squares rows until the band holds rows again.
-            // Huber's rows have no band, and read neither.
-            let leans = matches!(self.cfg.loss, RobustLoss::Quantile { .. }) && {
-                let (k, intercept) = (self.cfg.k_total(), self.cfg.fit_intercept);
-                // The band's effective Kish count of raw-weight rows, in the
-                // same Kish units as `bw_n` (equals `aged_band * (rows /
-                // present)` under equal undecayed weights).
-                let aged_rows = if present > 0.0 {
-                    aged_band * (bw_n / present)
-                } else {
-                    0.0
-                };
-                let warm_done = if self.warm_by_variance {
-                    Self::leans(kish, k, intercept)
-                } else {
-                    rows >= WARM_ROWS * k as f64
-                };
-                warm_done && aged_rows >= k as f64
-            };
-            match self.row_update(yj, pj, scale, weight, bw_n, leans) {
+            // The share of the row's weight its level takes it at.
+            let taken;
+            match self.row_update(yj, pj, scale, weight, band) {
                 // NaN is `inf / inf` from an overflowed residual against an
                 // overflowed scale; such a row cannot be learned from either.
                 // It is a usable row that fails, and counted as present above;
@@ -4504,9 +5034,9 @@ impl OnlineModel for Robust {
                     // Snapshot any pending `spread_scale` from the last band row
                     // before this rejected row moves `spread` (REG-18).
                     self.flush_spread_scale_target(j);
-                    if let Some(d) = self.spread.get_mut(j) {
-                        d.update(x, lam_t, spread_w);
-                    }
+                    let row = (x, lam_t, spread_w);
+                    let gram = (&self.cov[j], usize::from(self.cfg.fit_intercept));
+                    taken = features_learn(&mut self.spread, &mut self.level, j, row, gram);
                     self.cov[j].decay(lam_t);
                     self.wj[j] = aged;
                     if let Some(wb) = self.wband.get_mut(j) {
@@ -4530,9 +5060,9 @@ impl OnlineModel for Robust {
                 RowUpdate::Fit { w, target } => {
                     // The features' moments over every row the target is learned on,
                     // at the row's weight, decayed as `wobs` is (REG-18).
-                    if let Some(d) = self.spread.get_mut(j) {
-                        d.update(x, lam_t, spread_w);
-                    }
+                    let row = (x, lam_t, spread_w);
+                    let gram = (&self.cov[j], usize::from(self.cfg.fit_intercept));
+                    taken = features_learn(&mut self.spread, &mut self.level, j, row, gram);
                     // The same `a`/`b` as `EwCov::update` forms from the same
                     // weights, and the deviations from the means *before* the
                     // row, as it takes them -- so the cross-moment is read
@@ -4578,9 +5108,9 @@ impl OnlineModel for Robust {
                     // Snapshot any pending `spread_scale` from the last band row
                     // before this outside-band row moves `spread` (REG-18).
                     self.flush_spread_scale_target(j);
-                    if let Some(d) = self.spread.get_mut(j) {
-                        d.update(x, lam_t, spread_w);
-                    }
+                    let row = (x, lam_t, spread_w);
+                    let gram = (&self.cov[j], usize::from(self.cfg.fit_intercept));
+                    taken = features_learn(&mut self.spread, &mut self.level, j, row, gram);
                     // Outside the band a row is one term of the score and none
                     // of the Hessian: no weight in the Gram, and `s * psi(r) * z`
                     // into the cross-moment, which is a mean over `wj` -- so a
@@ -4645,8 +5175,16 @@ impl OnlineModel for Robust {
                     }
                 }
             }
+            let read_rows = reads_rows && !self.level_reads_rows(j);
+            if read_rows && self.refit[j].open() {
+                stores.push(j);
+            }
             if pj.is_finite() {
                 let resid = yj - pj;
+                if !reads_rows && j < self.level.len() {
+                    let served = own_servings.as_ref().unwrap_or(&servings.0).get(j);
+                    self.level_learns(j, (resid, weight), taken, served);
+                }
                 let ws_new = self.wsig[j] + weight;
                 let s2 = (self.wsig[j] * self.sig2[j] + weight * resid * resid) / ws_new;
                 // Skipped when it would not be finite: an `inf` scale makes
@@ -4680,6 +5218,7 @@ impl OnlineModel for Robust {
                 self.rows_since_solve,
             );
             self.solve();
+            (0..self.level.len()).for_each(|j| self.level_follows(j));
             self.first_period_by_share &= !(first && explicit);
             period.put_back(&mut self.since_solve, &mut self.rows_since_solve);
         }
@@ -4689,6 +5228,14 @@ impl OnlineModel for Robust {
         for &j in &refits {
             self.refit_target(j);
         }
+        for &j in &stores {
+            if self.refit[j].open() && !refits.contains(&j) {
+                let held = std::mem::replace(&mut self.refit[j], RefitBuf::new());
+                self.level_from(j, &held.rows(self.cfg.n_features));
+                self.refit[j] = held;
+            }
+        }
+        self.serve_row(out, servings);
         out.extra = emit.then_some(crate::Extra::Huber { scale: seen });
     }
 
@@ -4760,9 +5307,6 @@ impl OnlineModel for Robust {
                          its loss and targets. Load an undamaged copy of the state file, or \
                          rebuild it from its input."
                     )));
-                }
-                if quantile && s.schema_version < 76 && m.vsq.is_empty() && !m.wsq.is_empty() {
-                    m.vsq = m.wsq.clone();
                 }
                 if (!quantile && !m.vsq.is_empty())
                     || (!m.vsq.is_empty() && m.vsq.len() != n)
@@ -4843,6 +5387,8 @@ impl OnlineModel for Robust {
                 // after shape and band-system checks so post-load nudges and
                 // in-band updates continue seamlessly without a step-size jump.
                 if quantile && s.schema_version < 76 {
+                    // Before the Gram's weights are scaled: they are the rows'.
+                    m.squares_of_an_older_state();
                     let intercept = m.cfg.fit_intercept;
                     for j in 0..n {
                         if m.wj[j] > 0.0 {
@@ -4963,6 +5509,26 @@ impl OnlineModel for Robust {
                         "{kind}: it is damaged, since the rows it saved for its refit do not match {kind}_refit_rows. Load an undamaged copy of the state file, or rebuild it from its input."
                     )));
                 }
+                // The store each target's level is read from
+                // ([`quantile_level`]): one a target under the MAD, none
+                // otherwise. A state saved before it starts one from what it
+                // holds ([`Self::level_of_an_older_state`]).
+                if s.schema_version < 76 && m.level.is_empty() {
+                    m.level_of_an_older_state();
+                }
+                let level_fits = if quantile && m.cfg.huber_scale == HuberScale::Mad {
+                    let k = m.cfg.n_features;
+                    m.level.len() == n && m.level.iter().all(|q| q.has_shape(k))
+                } else {
+                    m.level.is_empty()
+                };
+                if !level_fits {
+                    return Err(StateError::Invalid(format!(
+                        "{kind}: it is damaged, since the residuals it saved for its level do \
+                         not match its loss and targets. Load an undamaged copy of the state \
+                         file, or rebuild it from its input."
+                    )));
+                }
                 // Span cap on load (review 2026-11-23, STATE-3): once a span
                 // holds any rows or ageing runs, its bytes must stay within
                 // `max_state_bytes`.
@@ -5053,8 +5619,15 @@ mod gate_tests;
 mod quantile_refit_tests;
 
 #[cfg(test)]
+#[path = "robust/level_tests.rs"]
+mod level_tests;
+
+#[cfg(test)]
 #[path = "robust/equivariance_tests.rs"]
 mod equivariance_tests;
+#[cfg(test)]
+#[path = "robust/late_row_tests.rs"]
+mod late_row_tests;
 
 #[cfg(test)]
 #[path = "robust/equality_tests.rs"]

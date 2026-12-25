@@ -83,14 +83,6 @@ why = """`rho` is `hypot(lii, vi)`, at least `|vi|`, and the loop has passed ove
 
 [[equivalent]]
 file = "crates/rheon-core/src/krls/ald.rs"
-function = "hyperbolic_rank1_downdate"
-mutation = "replace > with >="
-line_has = "if !(sq > 0.0 && sq.is_finite() && lii > 0.0) {"
-columns = [48]
-why = """the two part only at `lii == 0`, where `sq = -vi^2` is below 0 (the loop has passed over `vi == 0`) and the first test refuses"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/krls/ald.rs"
 function = "AldState::learn"
 mutation = "replace > with >="
 line_has = "if admit && !(sqrt_delta > 0.0 && sqrt_delta.is_finite()) {"
@@ -347,30 +339,6 @@ mutation = "replace > with >="
 line_has = "(Some(iqr_dx), Some(iqr_p)) if iqr_dx > 0.0 && iqr_p > 0.0 => {"
 columns = [74]
 why = """a pairwise distance of 0 let through gives an infinite ratio, a correlation clamped to 0 and both factors 1, as the other arm does"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/krls/scale.rs"
-function = "ScaleWarmup::try_freeze"
-mutation = "replace + with -"
-line_has = "let v_shrunk = ((b_kish - 1.0) * v_jack + 4.0 * v_ar1) / (b_kish - 1.0 + 4.0);"
-columns = [57]
-why = """the mutated value is under the weighted mean of the two variances, which never passes the larger of them, and only the largest of the three is read"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/krls/scale.rs"
-function = "ScaleWarmup::try_freeze"
-mutation = "replace - with +"
-line_has = "let v_shrunk = ((b_kish - 1.0) * v_jack + 4.0 * v_ar1) / (b_kish - 1.0 + 4.0);"
-columns = [82]
-why = """the mutated value is under the weighted mean of the two variances, which never passes the larger of them, and only the largest of the three is read"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/krls/scale.rs"
-function = "ScaleWarmup::try_freeze"
-mutation = "replace - with /"
-line_has = "let v_shrunk = ((b_kish - 1.0) * v_jack + 4.0 * v_ar1) / (b_kish - 1.0 + 4.0);"
-columns = [82]
-why = """the mutated value is under the weighted mean of the two variances, which never passes the larger of them, and only the largest of the three is read"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/krls/scale.rs"

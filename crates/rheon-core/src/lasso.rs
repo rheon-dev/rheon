@@ -89,6 +89,7 @@ use crate::{Decay, EwCov, GramPart, TargetGaps, TargetMoments};
 
 // The sweep with no dependent chain, from `split::SPLIT_MIN_K` features
 // (task 479).
+mod bytes;
 mod face;
 mod kish;
 mod settle;
@@ -713,16 +714,6 @@ impl Lasso {
             win.snaps.absorb_late(&lams, |snap, f| {
                 snap.absorb(z, y, &late_err, weight / f[0], w_sel / f[1], gaps);
             });
-        }
-    }
-
-    /// The snapshot the window's ring would take of the model as it
-    /// stands, undecayed: what its shadow sizes the next snapshot by.
-    fn next_snapshot(&self) -> LassoMoments {
-        LassoMoments {
-            acc: self.acc.snapshot(1.0),
-            sel_w: self.sel_w.clone(),
-            sel_err: self.sel_err.clone(),
         }
     }
 
@@ -1437,8 +1428,7 @@ impl Lasso {
                             }
                         }
                     }
-                    // A penalty with no l1 part has none where every slope
-                    // vanishes.
+                    // With no l1 part, none where every slope vanishes.
                     if li == 0 && !own && self.cfg.l1_ratio > 0.0 {
                         let mut way = std::mem::take(&mut support.walk);
                         let vanishes = d[jj].iter().fold(0.0f64, |m, &v| {
@@ -1447,6 +1437,8 @@ impl Lasso {
                         walk::points(l1, vanishes, limit, &mut way);
                         for &l1 in way.iter().rev() {
                             let l2 = l2_of(l1 / self.cfg.l1_ratio);
+                            #[cfg(test)]
+                            switches::walked(l1, l2);
                             descend(
                                 &c,
                                 k,
@@ -1623,6 +1615,8 @@ fn descend(
             if sweep >= max_iter / 4 {
                 systems = (2 * systems).min(k as u32);
             }
+            #[cfg(test)]
+            switches::step(sweep, systems);
             face::step(c, k, d, (l1, l2), positive, b, systems);
             since = Some(0);
         }
@@ -1873,9 +1867,11 @@ impl OnlineModel for Lasso {
     /// (docs/PLAN.md task 115 (d)).
     fn window_shadow(&self) -> Option<crate::WindowShadow> {
         let win = self.win.as_ref()?;
-        Some(crate::WindowShadow::new(win.clock, &win.snaps, || {
-            self.next_snapshot()
-        }))
+        Some(crate::WindowShadow::new(
+            win.clock,
+            &win.snaps,
+            self.next_bytes(),
+        ))
     }
 
     fn window_bytes(&self) -> u64 {
@@ -1885,7 +1881,11 @@ impl OnlineModel for Lasso {
     fn window_could_refuse(&self, rows: usize) -> bool {
         self.win
             .as_ref()
-            .is_some_and(|win| win.snaps.could_refuse(rows, || self.next_snapshot()))
+            .is_some_and(|win| win.snaps.could_refuse(rows, self.next_bytes()))
+    }
+
+    fn window_could_outgrow(&self, rows: usize, growth: crate::WindowGrowth) -> Option<usize> {
+        self.could_outgrow(rows, growth)
     }
     /// `sqrt(1 + df / n_kish)` per (target, path point), as it stands
     /// before the row: `df` the coefficients the last solve left active
@@ -1974,10 +1974,10 @@ impl OnlineModel for Lasso {
             }
             _ => weight,
         };
-        // The window cut at this row's stamp, and a due solve run, before
-        // the row is read (PLAN 688), unless the caller holds it.
-        if !std::mem::take(&mut self.settle_held.0) {
-            self.settle_for_step(d_clock);
+        // Unless the caller holds it, the window is cut at this row
+        // (PLAN 688), and `step_into`'s sizes are read again.
+        if !std::mem::take(&mut self.settle_held.0) && self.settle_for_step(d_clock) {
+            self.targets_kish(&mut out.target_kish);
         }
         let m = self.cfg.n_targets;
         let np = self.cfg.n_lambdas();
@@ -2455,6 +2455,25 @@ impl OnlineModel for Lasso {
 
 #[cfg(test)]
 mod mutant_tests;
+
+#[cfg(test)]
+mod late_window_tests;
+
+#[cfg(test)]
+mod floor_tests;
+#[cfg(test)]
+mod solve_schedule_tests;
+#[cfg(test)]
+mod switches;
+
+#[cfg(test)]
+mod late_tests;
+
+#[cfg(test)]
+mod read_tests;
+
+#[cfg(test)]
+mod state_tests;
 
 #[cfg(test)]
 mod tests {

@@ -528,41 +528,6 @@ impl HmmCfg {
                         self.warm_rows
                     ));
                 }
-                // The buffer holds `warm_rows` rows before the seeding, and
-                // the seeding copies it once more: held to `kmeans`' budget,
-                // in its words, where it grew until memory ran out (review
-                // 584, M2-5). A warm-up over a span is held as rows come.
-                // The budget is the default's bound: a written
-                // max_state_bytes past it is the budget (PLAN 700).
-                // A target's held row is its regressors, the target and the
-                // exogenous value.
-                let width = self
-                    .switching()
-                    .map_or(d, |c| c.n_regressors(d) + usize::from(self.tvtp.is_some()));
-                let mib = crate::KMeans::warm_mib(self.warm_rows, width);
-                let limit = crate::budget::mib_within(
-                    crate::KMeans::WARM_BUDGET_MIB,
-                    self.max_state_bytes(),
-                );
-                let lift = crate::budget::lift(self.max_state_bytes());
-                if self.warm_clock.is_none() && mib > limit {
-                    let most = (limit / crate::KMeans::warm_mib(1, width)).floor();
-                    let (rows, over) = (self.warm_rows, crate::budget::mib_over(mib, limit));
-                    no.refuse(if most >= k as f64 {
-                        format!(
-                            "hmm: the first {rows} rows, which seed the states, would take {over} \
-                             MiB at {d} features, over the {limit} MiB limit. Set warm_rows to \
-                             {most} or below, and at least n_components, or use fewer \
-                             features{lift}."
-                        )
-                    } else {
-                        format!(
-                            "hmm: the first {rows} rows, which seed the states, would take {over} \
-                             MiB at {d} features, over the {limit} MiB limit. Use fewer features, \
-                             or lower n_components and warm_rows to {most} or below{lift}."
-                        )
-                    });
-                }
             }
             (m, _) => no.refuse(format!(
                 "hmm: means and covs must be given together, but only {} is. Give both, or \
@@ -736,7 +701,7 @@ impl Factors {
 /// A Gaussian hidden Markov model; see the module docs.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Hmm {
-    pub(super) cfg: HmmCfg,
+    pub(crate) cfg: HmmCfg,
     /// One accumulator per state under `full` and `tied`; empty under
     /// `diag`, whose states are [`Self::diag_states`], and under `spherical`.
     pub(super) states: Vec<EwCov>,
@@ -3663,7 +3628,8 @@ mod tests {
 
     /// With a uniform `Π` and `learn = false`, the filter is the classifier:
     /// `p̃` is flat, so `p ∝ f` -- exactly what `ew_class`'s posterior is
-    /// when its classes carry equal weight, at the same ridge. The
+    /// under its plug-in Gaussians (`reg_param` 0) when its classes carry
+    /// equal weight, at the same ridge. The
     /// classifier's ridge is its `precision_prior` times each class's decayed
     /// prior scale, 1/100 after 100 rows a class, and `from_moments` starts
     /// the hmm's scale at 1, so the hmm is built at the classifier's
@@ -3684,7 +3650,12 @@ mod tests {
     fn a_uniform_chain_is_the_classifier() {
         use crate::OnlineModel;
         let d = 2;
-        let mut cls = EwClass::new(EwClassCfg {
+        // Its plug-in Gaussians, the hmm's own form.
+        let plug_in = crate::EwClassOpts {
+            reg_param: Some(0.0),
+            ..Default::default()
+        };
+        let cls_cfg = EwClassCfg {
             n_features: d,
             n_classes: 2,
             decay: Decay::Halflife(f64::INFINITY),
@@ -3695,8 +3666,8 @@ mod tests {
             window_every: None,
             max_rows_between_snapshots: None,
             shrinkage: None,
-        })
-        .unwrap();
+        };
+        let mut cls = EwClass::with_opts(cls_cfg, plug_in).unwrap();
         let mut s = 3u64;
         let rows: Vec<(Vec<f64>, usize)> = (0..200)
             .map(|i| {

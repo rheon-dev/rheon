@@ -103,15 +103,6 @@ why = """both parts weigh more than 0 here (the two `weighs` tests above \
 skip the rest), so `ttotal` is never 0"""
 
 [[equivalent]]
-file = "crates/rheon-core/src/gramfit/ridge.rs"
-function = "ridge_fits"
-mutation = "replace > with >="
-line_has = "r2: if var_y > 0.0 {"
-why = """at `var_y == 0` the target is constant, its right side 0 and \
-`resid_var` clamped to 0 at a penalty of 0 or more: `1 - 0/0` is the NaN of \
-the other arm"""
-
-[[equivalent]]
 file = "crates/rheon-core/src/gramfit/cd.rs"
 function = "young"
 mutation = "replace match guard prior_scale < 1.0 with true"
@@ -509,13 +500,6 @@ line_has = "Some(self.cmp(other))"
 why = """`BTreeMap` orders its keys by `Ord::cmp` alone, so `partial_cmp` is never called"""
 
 [[equivalent]]
-file = "crates/rheon-core/src/gramfit/shard_merge/open.rs"
-function = "sign"
-mutation = "replace > with >="
-line_has = "Some(&x) if x > 0.0 => 1,"
-why = """an `Expansion` holds no zero part, so its top part is never 0"""
-
-[[equivalent]]
 file = "crates/rheon-core/src/gramfit/shard_merge.rs"
 function = "ExactGramAcc::update"
 mutation = "replace > with >="
@@ -570,3 +554,32 @@ line_has = "Some(f) if w > 0.0 && (f / w).is_finite() && f / w > 0.0 => f / w,"
 columns = [26]
 why = """the two part only at `w = 0`, where `f / w` is infinite or NaN and the \
 finite test refuses it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/cd.rs"
+function = "warming_up"
+mutation = "replace > with >="
+line_has = "let edge = if dof > k {"
+why = """at `dof == k > 0` the edge is `(1 − sqrt(1))² = 0`, the other arm's value. At \
+`dof == k == 0` it would be NaN, but it is asked only of a `lasso` descent that ran \
+out of sweeps, and one over no column never does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge/whole.rs"
+function = "Whole::of_f64"
+mutation = "replace < with <="
+line_has = "Self::signed(x < 0.0, size)"
+why = """the two differ only where `x` is `0.0` or `-0.0`, whose significand \
+and exponent are 0: every digit of `size` is 0, `signed` pops them all, and \
+there is nothing to negate, so both give the empty number"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge/whole.rs"
+function = "Whole::leading"
+mutation = "replace + with -"
+line_has = ".fold(0.0, |m, &d| m * 4_294_967_296.0 + d as f64);"
+why = """from `m = 0`, `m·2^32 − d` digit by digit is the negation of the \
+original's fold to the bit (rounding to nearest is symmetric, and the \
+first digit folded is the top one, not 0), so `leading` returns `(−top, e)`; \
+its only caller, `near_quotient`, takes `a / b` of two of them, where the \
+signs cancel, and an empty number folds to 0 either way"""

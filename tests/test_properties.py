@@ -390,7 +390,9 @@ def warmed_streams(
 #: learned reaches a row per coefficient: under decay, ``k`` rows read a hair
 #: under ``k``, so the fourth warm row of three coefficients is not yet
 #: fitted.
-WARMED_UNTIL_SCORED = frozenset({"sarima", "glm", "ewridge", "ar", "vector_ar", "tobit"})
+WARMED_UNTIL_SCORED = frozenset(
+    {"sarima", "glm", "ewridge", "ar", "vector_ar", "tobit", "quantile"}
+)
 #: The rows past a warm-up's first prediction it keeps, so the drawn rows
 #: after it follow a start already stepping.
 PAST_THE_FIRST = 5
@@ -850,7 +852,8 @@ SWITCHES: dict[str, dict] = {
     # filter, so the switch adds a second (`SECOND_TARGET`).
     "share_p": {"targets": ["y0", "y1"], "share_p": True},
     "revert": {"revert_half_life": 30.0},
-    "quantile_eps": {"quantile_eps": 0.5},
+    # Past the width the rows call for on this stream, about one scale.
+    "quantile_eps": {"quantile_eps": 2.0},
     "l1_ratio": {"l1_ratio": 0.5},
     "select_half_life": {"select_half_life": 5.0},
     "trend off": {"trend": False},
@@ -906,7 +909,7 @@ SECOND_TARGET = pl.col("y0").reverse().alias("y1")
 
 
 def _takes(model: str, extra: dict, switch: dict) -> bool:
-    """Whether the builder takes ``switch`` for ``model``: probed, so each
+    """Whether a new bank takes ``switch`` for ``model``: probed, so each
     model draws only the switches it accepts and no case is a refusal. A
     switch that builds the plain spec again is not taken: ``standardize=True``
     on a model that standardizes by default ran the plain spec under another
@@ -918,6 +921,7 @@ def _takes(model: str, extra: dict, switch: dict) -> bool:
         return False
     try:
         spec = build(model, extra, **switch)
+        rp.ModelBank([spec], threads=1)
     except (TypeError, ValueError):
         return False
     return not switch or spec != build(model, extra)

@@ -529,3 +529,158 @@ function = "<impl OnlineModel for Ordinal>::step_row_into"
 mutation = "replace && with ||"
 line_has = "if sp.is_finite() && sp > 0.0 {"
 why = "`sp` is finite and positive in the doubles, or `unit_old`, which the other arm returns"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "Ordinal::gate_passes"
+mutation = "replace / with *"
+line_has = "so.v_cov.resize(q * (q + 1) / 2, 0.0);"
+why = "the buffer is the longer by zeros nothing reads: its `q (q + 1) / 2` entries are written over, the decay's blend stops at the prior's (that long), and the pairs index within them"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "Ordinal::gate_passes"
+mutation = "replace < with <="
+line_has = """
+}
+            if rho < 1.0 {"""
+why = """at `rho == 1` the levels' blend `rho v + (1 - rho) bias` is `v` where the \
+bias is finite, and the bias `b' P b` is at most `b' H b = v` (`H = G + P`, `G` \
+positive semidefinite), so it is finite wherever `v` is; where `v` is not, the \
+pair is past every finite limit either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "Ordinal::gate_passes"
+mutation = "replace < with <="
+line_has = """
+}
+        if rho < 1.0 {"""
+why = """at `rho == 1` the blend `rho v + (1 - rho) bias` is `v` where the bias is \
+finite, and the bias `b' P b` is at most `b' H b = v` (`H = G + P`, `G` positive \
+semidefinite), so it is finite wherever `v` is; where `v` is not, the pair is past \
+every finite limit either way. The solve it takes first overwrites `u_mat`, \
+which nothing reads after"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/pairs.rs"
+function = "log_odds_variance"
+mutation = "replace - with +"
+line_has = "(a.min(q - 1), hi[a]),"
+why = "`a < b <= q`, so `a <= q - 1` and `a.min(q + 1)` is `a`, as `a.min(q - 1)` is"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/pairs.rs"
+function = "log_odds_variance"
+mutation = "replace - with /"
+line_has = "(a.min(q - 1), hi[a]),"
+why = "`a < b <= q`, so `a <= q - 1` and `a.min(q / 1)` is `a`, as `a.min(q - 1)` is"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/pairs.rs"
+function = "log_odds_variance"
+mutation = "replace < with <="
+line_has = "if s2 < 0.0 { 0.0 } else { s2 }"
+why = "at `s2 == 0` both arms give +0.0: `s2` starts at +0.0 and adds terms, so it is never -0.0"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "exact_scale"
+mutation = "replace > with >="
+line_has = ".filter(|&(_, &k)| k > 0.0)"
+why = """a class of no pseudo-row adds `0 × observed_along`, and `observed_along` is finite \
+there: 0 for an unscored class, and finite curvatures times squares of the direction, \
+which overflow only past `|Δ| = 1e154`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "exact_scale"
+mutation = "replace > with >="
+line_has = "while !f_hi.is_finite() && hi - lo > 1e-12 {"
+why = """the bracket starts at (0, 1) and is halved, so its width is a power of 2, which is \
+never 1e-12"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "exact_scale"
+mutation = "replace > with >="
+line_has = "if f > 0.0 {"
+why = "`f == 0` has returned above, where `|f| <= 1e-14 gd` with `gd > 0`"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/link.rs"
+function = "softplus"
+mutation = "replace > with >="
+line_has = "if z > 0.0 {"
+why = "at `z = ±0` both arms are `ln_1p(1)` to the bit"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/link.rs"
+function = "ln_norm_cdf"
+mutation = "replace > with >="
+line_has = "if u > 0.0 {"
+why = """at `u = ±0`, `Φ` is exactly 0.5 and both arms read `−ln 2`: `ln_1p(−0.5)` and \
+`ln(0.5)` are the same double"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "default_ordinal_max_se"
+mutation = "replace default_ordinal_max_se -> f64 with 1.0"
+line_has = """
+fn default_ordinal_max_se() -> f64 {
+    DEFAULT_ORDINAL_MAX_SE"""
+why = "the default is `glm`'s, 1.0: the mutant returns the same number"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "Ordinal::dead"
+mutation = "replace || with &&"
+line_has = "if w.theta.iter().any(|v| !v.is_finite()) || w.theta.windows(2).any(|p| p[0] >= p[1]) {"
+why = """a threshold that is not finite, or not above the one before it, leaves a \
+class with no probability at any finite predictor (`ln p` is -inf or NaN), which \
+the last line reads, and a predictor that is not finite returns `true` on the \
+way there: the early return only saves the work"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "levels_placed"
+mutation = "replace && with ||"
+line_has = "if !(total > 0.0 && total.is_finite() && w2 > 0.0) {"
+columns = [22, 43]
+why = """the guard only saves the work: with no weight every class's count is 0 or NaN, with an infinite one \
+`(all - w scale).max(0)` is 0 (inf - inf is NaN), and a `w2` of 0, below 0 or NaN gives \
+no count above a half, so the class check returns `false` in each case"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "leverage"
+mutation = "replace && with ||"
+line_has = "(s1 > 0.0 && s1.is_finite() && h_max.is_finite()).then_some(refit_rule::Leverage {"
+columns = [15, 33]
+why = """`h_max` is finite always (each `h` is capped at 1 by `min`), and an `s1` that is 0 or not finite \
+gives a Kish size of NaN, which `Leverage::settled` reads as unsettled, as its one caller reads `None`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "leverage"
+mutation = "replace > with >="
+line_has = "(s1 > 0.0 && s1.is_finite() && h_max.is_finite()).then_some(refit_rule::Leverage {"
+why = "at `s1 == 0` the Kish size is 0/0, which `Leverage::settled` reads as unsettled, as its one caller reads `None`"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "levels_placed"
+mutation = "replace > with >="
+line_has = "if !(total > 0.0 && total.is_finite() && w2 > 0.0) {"
+columns = [16, 49]
+why = "as `replace && with ||` on this line: the guard only saves the work, the class check returning `false` where it would"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "levels_placed"
+mutation = "replace > with >="
+line_has = "if !(m1 > 0.5 && m0 > 0.5) {"
+columns = [17]
+why = """`below` is at least the first class's weight (a sum of weights of at least 0 \
+only grows), so `m1` is at least that class's count, which the class check held above \
+a half: `m1` is never a half"""

@@ -920,4 +920,6 @@ mod sweep_b_fit4_tests;
 #[cfg(test)]
 mod mutant_tests;
 #[cfg(test)]
+mod standardized_tests;
+#[cfg(test)]
 mod tests;

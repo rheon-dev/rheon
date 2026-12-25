@@ -1,0 +1,7 @@
+[[equivalent]]
+file = "crates/rheon-core/src/class_risk.rs"
+function = "ClassRisk::add"
+mutation = "replace > with >="
+line_has = "let level = if level > 0.0 { level.min(var.row) } else { 0.0 };"
+why = """the two differ at a level of 0, where `level.min(var.row)` is 0 too: \
+`var.row` is a variance, 0 or more, or NaN, which `min` passes over"""

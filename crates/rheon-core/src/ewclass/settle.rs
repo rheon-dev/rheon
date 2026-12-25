@@ -47,9 +47,9 @@ impl EwClass {
         }
     }
 
-    pub(super) fn settle_at(&mut self, now: crate::Stamp) {
+    pub(super) fn settle_at(&mut self, now: crate::Stamp) -> bool {
         let Some(mut win) = self.win.take() else {
-            return;
+            return false;
         };
         let moved = win.snaps.moves_at(now);
         self.settle_win(&mut win, now, false);
@@ -57,12 +57,14 @@ impl EwClass {
         if moved {
             self.factors.invalidate_all();
         }
+        moved
     }
 
-    pub(super) fn settle_for_step(&mut self, d_clock: f64) {
-        if let Some(now) = self.next_stamp(d_clock) {
-            self.settle_at(now);
-        }
+    /// [`Self::settle_at`] the stamp the next step takes; whether the window
+    /// moved.
+    pub(super) fn settle_for_step(&mut self, d_clock: f64) -> bool {
+        self.next_stamp(d_clock)
+            .is_some_and(|now| self.settle_at(now))
     }
 
     /// The copy a read at `now` reads, where it differs from the model.
