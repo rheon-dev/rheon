@@ -39,3 +39,72 @@ count`), which gives the step: the same value but at a floor equal to the count 
 the root's own rounding can exceed it, by at most 1e-12 relative over 3e6 draws at floors of 2 and \
 up, below that rounding; but below a step of 1e-162, where `f * f` underflows and the code takes the \
 step whole (up to a third apart)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dynamic_factor/start.rs"
+function = "pca_start"
+mutation = "replace * with +"
+line_has = "v[i * r + j] = (std::f64::consts::PI * (i as f64 + 0.5) * (j as f64 + 1.0) / n as f64)"
+columns = [50, 69]
+kind = "below-error"
+why = """another starting basis for the subspace iteration, full rank at every shape with `r < n` checked (n to 40, r to 8): the same leading subspace to the stop's bound, `Λ Λᵀ` within 2.7e-8 and the fit's log likelihood within 4.8e-11 of itself (EM stops at 1e-6), the loadings turned within the factors' rotation, which the model does not identify"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dynamic_factor/start.rs"
+function = "pca_start"
+mutation = "replace * with /"
+line_has = "v[i * r + j] = (std::f64::consts::PI * (i as f64 + 0.5) * (j as f64 + 1.0) / n as f64)"
+columns = [50, 69]
+kind = "below-error"
+why = """another starting basis for the subspace iteration, full rank at every shape with `r < n` checked (n to 40, r to 8): the same leading subspace to the stop's bound, `Λ Λᵀ` within 2.7e-8 and the fit's log likelihood within 4.8e-11 of itself (EM stops at 1e-6), the loadings turned within the factors' rotation, which the model does not identify"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dynamic_factor/start.rs"
+function = "pca_start"
+mutation = "replace + with -"
+line_has = "v[i * r + j] = (std::f64::consts::PI * (i as f64 + 0.5) * (j as f64 + 1.0) / n as f64)"
+columns = [62, 81]
+kind = "below-error"
+why = """another starting basis for the subspace iteration, full rank at every shape with `r < n` checked (n to 40, r to 8): the same leading subspace to the stop's bound, `Λ Λᵀ` within 2.7e-8 and the fit's log likelihood within 4.8e-11 of itself (EM stops at 1e-6), the loadings turned within the factors' rotation, which the model does not identify"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dynamic_factor/start.rs"
+function = "pca_start"
+mutation = "replace + with *"
+line_has = "v[i * r + j] = (std::f64::consts::PI * (i as f64 + 0.5) * (j as f64 + 1.0) / n as f64)"
+columns = [62, 81]
+kind = "below-error"
+why = """another starting basis for the subspace iteration, full rank at every shape with `r < n` checked (n to 40, r to 8): the same leading subspace to the stop's bound, `Λ Λᵀ` within 2.7e-8 and the fit's log likelihood within 4.8e-11 of itself (EM stops at 1e-6), the loadings turned within the factors' rotation, which the model does not identify"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dynamic_factor/start.rs"
+function = "pca_start"
+mutation = "replace / with %"
+line_has = "v[i * r + j] = (std::f64::consts::PI * (i as f64 + 0.5) * (j as f64 + 1.0) / n as f64)"
+columns = [88]
+kind = "below-error"
+why = """another starting basis for the subspace iteration, full rank at every shape with `r < n` checked (n to 40, r to 8): the same leading subspace to the stop's bound, `Λ Λᵀ` within 2.7e-8 and the fit's log likelihood within 4.8e-11 of itself (EM stops at 1e-6), the loadings turned within the factors' rotation, which the model does not identify"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dynamic_factor/start.rs"
+function = "pca_start"
+mutation = "replace + with -"
+line_has = "+ if i == j { 1.0 } else { 0.0 };"
+kind = "below-error"
+why = """another starting basis for the subspace iteration, full rank at every shape with `r < n` checked (n to 40, r to 8): the same leading subspace to the stop's bound, `Λ Λᵀ` within 2.7e-8 and the fit's log likelihood within 4.8e-11 of itself (EM stops at 1e-6), the loadings turned within the factors' rotation, which the model does not identify"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dynamic_factor/start.rs"
+function = "pca_start"
+mutation = "replace == with !="
+line_has = "+ if i == j { 1.0 } else { 0.0 };"
+kind = "below-error"
+why = """another starting basis for the subspace iteration, full rank at every shape with `r < n` checked (n to 40, r to 8): the same leading subspace to the stop's bound, `Λ Λᵀ` within 2.7e-8 and the fit's log likelihood within 4.8e-11 of itself (EM stops at 1e-6), the loadings turned within the factors' rotation, which the model does not identify"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dynamic_factor/start.rs"
+function = "pca_start"
+mutation = "replace += with -="
+line_has = "nv[i * r + j] += zi * zv[t * r + j];"
+kind = "below-error"
+why = """the power step's `-G v` has the columns of `G v` with their signs turned: the same subspace at every round, the loadings at most with a column's sign turned, which the model does not identify"""
