@@ -74,3 +74,84 @@ crates/rheon-core/src/sgt.rs:598:35: replace * with / in GradHessStats::loss_cha
 crates/rheon-core/src/sgt.rs:598:44: replace + with - in GradHessStats::loss_change
 crates/rheon-core/src/sgt.rs:1483:33: delete field up from struct GradHessStats expression in SgtTreeParams::asked
 crates/rheon-core/src/sgt.rs:1483:37: delete field down from struct GradHessStats expression in SgtTreeParams::asked
+crates/rheon-core/src/sgt.rs:598:44: replace + with * in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:600:29: replace + with - in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:600:29: replace + with * in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:600:15: replace * with + in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:600:15: replace * with / in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:600:35: replace * with + in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:600:35: replace * with / in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:600:49: replace - with + in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:600:49: replace - with / in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:600:45: replace * with + in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:600:45: replace * with / in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:600:41: replace * with + in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:600:41: replace * with / in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:600:58: replace * with + in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:600:58: replace * with / in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:600:54: replace * with + in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:600:54: replace * with / in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:820:9: replace <impl BinStats for GradStats>::is_valid -> bool with true
+crates/rheon-core/src/sgt.rs:820:9: replace <impl BinStats for GradStats>::is_valid -> bool with false
+crates/rheon-core/src/sgt.rs:1281:21: replace + with - in SgtQoObserver<M>::best_split
+crates/rheon-core/src/sgt.rs:1281:21: replace + with * in SgtQoObserver<M>::best_split
+crates/rheon-core/src/sgt.rs:1280:41: replace * with + in SgtQoObserver<M>::best_split
+crates/rheon-core/src/sgt.rs:1280:41: replace * with / in SgtQoObserver<M>::best_split
+crates/rheon-core/src/sgt.rs:1281:37: replace * with + in SgtQoObserver<M>::best_split
+crates/rheon-core/src/sgt.rs:1281:37: replace * with / in SgtQoObserver<M>::best_split
+crates/rheon-core/src/sgt.rs:1281:28: replace - with + in SgtQoObserver<M>::best_split
+crates/rheon-core/src/sgt.rs:1281:28: replace - with / in SgtQoObserver<M>::best_split
+crates/rheon-core/src/sgt.rs:1469:9: replace SgtTreeParams::row_hessian -> RowHessian with Default::default()  # unviable
+crates/rheon-core/src/sgt.rs:1480:9: replace SgtTreeParams::asked -> GradHessStats with Default::default()
+crates/rheon-core/src/sgt.rs:1538:9: replace SgtLeaf::held -> GradHessStats with Default::default()
+crates/rheon-core/src/sgt.rs:1824:31: replace + with - in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1824:31: replace + with * in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1825:33: replace + with - in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1825:33: replace + with * in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1945:37: replace + with - in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1979:9: replace SgtTree::enforce_cap with ()
+crates/rheon-core/src/sgt.rs:2019:9: replace SgtTree::state_bytes -> u64 with 0
+crates/rheon-core/src/sgt.rs:2019:9: replace SgtTree::state_bytes -> u64 with 1
+crates/rheon-core/src/sgt.rs:2033:9: replace SgtTree::reserved_bytes -> u64 with 0
+crates/rheon-core/src/sgt.rs:2033:9: replace SgtTree::reserved_bytes -> u64 with 1
+crates/rheon-core/src/sgt/classifier.rs:110:9: replace SgtClassifierCfg::min_state_bytes -> u64 with 0
+crates/rheon-core/src/sgt/classifier.rs:110:9: replace SgtClassifierCfg::min_state_bytes -> u64 with 1
+crates/rheon-core/src/sgt/classifier.rs:111:73: replace > with == in SgtClassifierCfg::min_state_bytes
+crates/rheon-core/src/sgt/classifier.rs:111:73: replace > with < in SgtClassifierCfg::min_state_bytes
+crates/rheon-core/src/sgt/classifier.rs:111:73: replace > with >= in SgtClassifierCfg::min_state_bytes
+crates/rheon-core/src/sgt/classifier.rs:112:80: replace > with == in SgtClassifierCfg::min_state_bytes
+crates/rheon-core/src/sgt/classifier.rs:112:80: replace > with < in SgtClassifierCfg::min_state_bytes
+crates/rheon-core/src/sgt/classifier.rs:112:80: replace > with >= in SgtClassifierCfg::min_state_bytes
+crates/rheon-core/src/sgt/classifier.rs:227:5: replace margin -> f64 with 0.0
+crates/rheon-core/src/sgt/classifier.rs:227:5: replace margin -> f64 with 1.0
+crates/rheon-core/src/sgt/classifier.rs:227:5: replace margin -> f64 with -1.0
+crates/rheon-core/src/sgt/classifier.rs:228:29: replace / with % in margin
+crates/rheon-core/src/sgt/classifier.rs:228:29: replace / with * in margin
+crates/rheon-core/src/sgt/classifier.rs:228:36: replace - with + in margin
+crates/rheon-core/src/sgt/classifier.rs:228:36: replace - with / in margin
+crates/rheon-core/src/sgt/classifier.rs:230:66: replace != with == in margin
+crates/rheon-core/src/sgt/classifier.rs:232:54: replace - with + in margin
+crates/rheon-core/src/sgt/classifier.rs:232:54: replace - with / in margin
+crates/rheon-core/src/sgt/classifier.rs:233:23: replace - with + in margin
+crates/rheon-core/src/sgt/classifier.rs:233:23: replace - with / in margin
+crates/rheon-core/src/sgt/classifier.rs:233:16: replace - with + in margin
+crates/rheon-core/src/sgt/classifier.rs:233:16: replace - with / in margin
+crates/rheon-core/src/sgt/columns.rs:53:9: replace GhCols::leave_out_bounds with ()
+crates/rheon-core/src/sgt/columns.rs:56:43: replace == with != in GhCols::leave_out_bounds
+crates/rheon-core/src/sgt/columns.rs:58:27: replace && with || in GhCols::leave_out_bounds
+crates/rheon-core/src/sgt/columns.rs:81:13: replace && with || in GhCols::len
+crates/rheon-core/src/sgt/columns.rs:80:13: replace && with || in GhCols::len
+crates/rheon-core/src/sgt/columns.rs:81:40: replace || with && in GhCols::len
+crates/rheon-core/src/sgt/columns.rs:81:52: replace && with || in GhCols::len
+crates/rheon-core/src/sgt/regressor.rs:115:9: replace SgtRegressorCfg::min_state_bytes -> u64 with 0
+crates/rheon-core/src/sgt/regressor.rs:115:9: replace SgtRegressorCfg::min_state_bytes -> u64 with 1
+crates/rheon-core/src/sgt.rs:324:33: replace > with >= in RowHessian::of_class  # equivalent
+crates/rheon-core/src/sgt.rs:336:41: replace > with >= in RowHessian::of_two_classes  # equivalent
+crates/rheon-core/src/sgt.rs:355:10: replace < with <= in bound_from_margin  # equivalent
+crates/rheon-core/src/sgt.rs:473:44: replace < with <= in GradHessStats::delta_pred  # equivalent
+crates/rheon-core/src/sgt.rs:594:30: replace > with >= in GradHessStats::loss_change  # tolerated
+crates/rheon-core/src/sgt.rs:595:30: replace > with >= in GradHessStats::loss_change  # tolerated
+crates/rheon-core/src/sgt.rs:1942:13: replace && with || in SgtTree::attempt  # killed by cap_depth_tests
+crates/rheon-core/src/sgt.rs:1944:35: replace + with - in SgtTree::attempt  # equivalent
+crates/rheon-core/src/sgt.rs:1944:35: replace + with * in SgtTree::attempt  # equivalent
+crates/rheon-core/src/sgt.rs:1945:37: replace + with * in SgtTree::attempt  # equivalent
