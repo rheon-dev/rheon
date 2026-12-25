@@ -4220,6 +4220,9 @@ collinear too while the rows are fewer than they are: of 86,400 solves at the me
 their first 200 rows, 1,353 moved, every one at a smallest eigenvalue under `1e-15`. And under
 `ridge_scale="sum"` with a ridge of 0 the count `solve_failures`, which now counts each solve of a singular
 system, as `"mean"` does.
+A second cause in the same fits (PLAN 1070): with a fixed sum and collinear features the solver now takes the sum out
+about its largest coefficient, and so the first solve after the load may also split those features differently, toward
+the equal split, while the predictions on the rows seen stay the same to rounding.
 What continues: every other bounded fit, to the bit, and every fit without bounds or a fixed sum. One start above
 the threshold did change, a target's first solve under `prior_from` with a ridge above 0: it began at the prior and
 begins at the weighted mean of the ridge's point and the prior; its bits are expected to hold, since the answer is a
@@ -4475,3 +4478,65 @@ another weight than 2.1.0 on 55 of 120 rows. The relaxation: of
 held to 2.1.0's (`state_fixtures_extra/window_within_embargo.rs`): it is held to the load,
 the re-save, the notice, and no number in a row once the rows held have left the window,
 where 2.1.0 gave one in every row.
+
+A hundred-and-fourteenth, **granted by the user, 2026-12-25** (PLAN 1053, `garch`'s projection onto its limits; tier (b),
+a correction of a computed value).
+A step that would leave the limits goes to the nearest point inside them in the metric of the fit's information. Where
+the sweeps that find it do not settle, it is solved for exactly, and 2.2.0's exact solve could return another point, one
+outside the limits included: it excused a multiplier against the largest, which is of another unit, and took sets of
+limits that cannot all hold at once. No field is added, no schema moves, nothing saved is read under another meaning.
+*Which states*: those of 2.1.0 and 2.2.0 with a `garch`. *What continues*, to the bit and to the byte: every state's
+load and save, and every row until a step is solved exactly. *What moves*, from that row on: the fit's coefficients,
+and the variances, forecasts and standard errors read from it. *What restarts*: nothing. A state goes on from the fit
+it holds.
+There is no bound on the move, because there is none on the old error: on 4,000 random projections it was over 1e-6 of
+a standard error on 471, and up to thousands of standard errors.
+Measured on states that go on, at the final code (macOS arm64, the released 2.2.0 wheel against this build, so with
+PLAN 1027's stop and the start's changes below in it): 10,020 states, each of 3,340 streams saved by 2.2.0 at rows 260,
+400 and 700 and fed the rest of 1,200 rows by both. Ten forms (GARCH normal, t with two inputs and skewed t with three;
+GJR normal and t with one and three inputs; FIGARCH at `truncation=100`; EGARCH with none, one and three inputs), returns
+of sizes `1e-4` to `1e4`, inputs of `1e-9` to `1e9`, `warm_rows=200`. At row 1,200 the coefficients of 368 differ, 326 of
+them in fits that had started. The most is 2.2e-9 of a coefficient, with returns and inputs taken to size 1, and the
+median 2e-14. No variance served moved by more than 3.6e-13 of itself, and none was served on another row. One FIGARCH
+state still waiting gave `not_identified` for `not_converged` on six rows. Which of them reached an exact solve was not
+counted. An earlier form of the solve moved 8 of 4,000 other states (Linux), by up to 6.0e-8 of a coefficient.
+The alternative: keep 2.2.0's solve for old states, behind a mark in the file. They would keep points outside the
+limits, where the variance need not be positive nor the process stationary.
+*The relaxation*: four frozen files, `v72/garch_started`, `v72/garch_skewt`, `v75/garch_started` and
+`v75/garch_skewt`, held to tier (a), saved bytes that load back the same, in place of the current fixture's bytes, which
+they are but for `theta` (`crates/rheon-core/tests/state_fixtures_parts/garch_projection.rs`). Each loads, saves bytes
+that load back the same, and continues to the bit over its own 16 frozen rows; but neither case's fit has been accepted
+by then, so every prediction of those rows is null and `weight_sum` is the one number compared.
+The two current fixtures of the same cases, regenerated on macOS arm64 at the final code, differ from the kept ones in
+the schema and in these coefficients of a fit not yet served, and nowhere else.
+`garch_started`, the second series: `theta[1]`, at its limit of 0, `7.668e-19` to `7.812e-19`.
+`garch_skewt`, the first series: `theta[0]` 1.16813685919 to 1.16813691433 (4.7e-8 of itself), `theta[2]`
+0.50278197474 to 0.50278195127 (4.7e-8), `theta[4]` by 1.3e-11 of itself; the second series: `theta[0]` to `theta[3]`
+by 1.5e-13, 2.4e-12, 1.4e-12 and 3.4e-14 of themselves.
+`crates/rheon-core/src/garch/exact_tests.rs` holds the solve to its definition.
+
+Without a number, **granted by the user, 2026-12-25** (PLAN 1064, 1065 and 1077, what a start of `garch` is judged by;
+tier (b)): no layout changes, no state is refused, no kept or current fixture moves and no check is relaxed. *Which
+states*: a `garch` saved while it still waits for its start. One that has started reads none of this.
+1064, with inputs: the check that the rows tell each input from `omega` scales the information to a unit diagonal
+without a product of two diagonal entries that can leave the doubles. Where that product is an ordinary number the pivots
+are the same to the bit. A model at returns times 1e50 or 1e-39, or times 1e18 at weights of 1e-100, waited for good; it
+starts on the same row in every unit now.
+1065, under `vol="figarch"`: a lag weight that rounding leaves below 0 is read as 0, as the filter reads it, at a point
+inside the parameters' region and where the largest square of the start's rows makes it more than a part in 1e10 of
+`omega`. Elsewhere it is read as 2.2.0 read it. A point on the face `beta = phi + d` was refused after a return 1e10
+times the others at a weight of 1e-20, and misread after one of 1e8.
+1077, under `vol="figarch"` with `warm_rows` or `warm_span` given: where the fit ends at `phi = beta` the rows cannot
+tell `omega`, `phi` and `beta` apart along one direction, in which `d` has no part, and the error of `d` that the start
+waits on is read with that direction left out. 2.2.0 inverted the whole information, singular but for its rounding, and
+got the same error or an infinite one by the sign of the last pivot. `omega`'s own error need not be finite where it sits
+on its floor, which is not tested. So a loaded model may start on a row where 2.2.0 would have kept waiting, and never
+the other way. The default start also needs the errors of `phi` and `beta` to be at most 0.152, which are still read from
+the whole information, so there it waits as it did.
+Measured: 70 `garch` streams of 2,500 rows against the 2.2.0 wheel (the four processes, with an input and without on the
+three that take one, the default start and `warm_rows=400`, five seeds each) give the same output to the bit in all 350
+columns. On 1,063 tries of a start over 200 simulated FIGARCH streams at `truncation=100` the old and the new reading of
+`d`'s error gave one decision. On 24 streams of 2,000 rows whose level falls to 1e-5 half way, at `truncation=100` and
+`warm_rows` given, 2.2.0's reading started 13 and left 11 waiting, one of them otherwise on Linux than on macOS, and all
+24 start now; at the default `truncation` of 1,000 none of the 24 ends at `phi = beta` and all start by either reading.
+`crates/rheon-core/src/garch/start_units_tests.rs` and `start_d_tests.rs` hold them.

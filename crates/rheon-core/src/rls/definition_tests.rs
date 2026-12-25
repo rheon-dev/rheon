@@ -119,15 +119,26 @@ fn a_merged_mean_weight_is_both_the_mean_and_the_size() {
     assert!(m.prior_unit.is_none());
 }
 
-/// A downdate that would leave a pivot of exactly zero is refused, and the
-/// factor is untouched.
+/// A downdate that would leave a pivot of exactly zero leaves nothing but
+/// rounding there, and the factor is untouched.
 #[test]
-fn a_downdate_to_a_zero_pivot_is_refused() {
+fn a_downdate_to_a_zero_pivot_is_unresolved() {
     let (mut r, mut z) = (vec![2.0], vec![2.0]);
     let (mut u, mut y) = (vec![vec![1.0]], vec![0.5]);
     let out = downdate(&mut r, &mut z, &mut u, &mut y, 0, 1.0);
     assert_eq!(out, crate::own_size::TakenOut::Unresolved);
     assert_eq!((r, u), (vec![2.0], vec![vec![1.0]]));
+}
+
+/// A pivot of 0 is no factor to take anything out of: it is refused, not read
+/// as one the rounding hides, and the factor is untouched.
+#[test]
+fn a_downdate_of_a_pivot_of_zero_is_refused() {
+    let (mut r, mut z) = (vec![0.0], vec![1.0]);
+    let (mut u, mut y) = (vec![vec![1.0]], vec![0.5]);
+    let out = downdate(&mut r, &mut z, &mut u, &mut y, 0, 1.0);
+    assert_eq!(out, crate::own_size::TakenOut::Refused);
+    assert_eq!((r, u), (vec![0.0], vec![vec![1.0]]));
 }
 
 /// The two triangular solves give `zᵀA⁻¹z` and `A⁻¹z`; a direction with no
