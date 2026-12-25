@@ -668,12 +668,13 @@ fn random_state(r: &mut Rng, d: usize) -> QpWork {
         2 => BoundState::Upper,
         _ => BoundState::Fixed,
     };
-    let mut w = QpWork::default();
-    w.a = (0..d).map(|_| [1.0, -1.0, 2.0, 0.0][r.below(4)]).collect();
-    w.g = (0..d).map(|_| r.whole(3)).collect();
-    w.g_abs = vec![4.0; d];
-    w.state = (0..d).map(|_| pick(r)).collect();
-    w
+    QpWork {
+        a: (0..d).map(|_| [1.0, -1.0, 2.0, 0.0][r.below(4)]).collect(),
+        g: (0..d).map(|_| r.whole(3)).collect(),
+        g_abs: vec![4.0; d],
+        state: (0..d).map(|_| pick(r)).collect(),
+        ..QpWork::default()
+    }
 }
 
 /// Whether one coordinate allows the multiplier `mu`, by its definition.

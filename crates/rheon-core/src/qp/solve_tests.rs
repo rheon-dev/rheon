@@ -950,7 +950,7 @@ fn a_ridge_solve_is_the_penalised_system_s() {
             got.beta
         );
         // A box, and a sum with it.
-        let sum = (r.below(2) == 0).then(|| 0.5);
+        let sum = (r.below(2) == 0).then_some(0.5);
         let con = Constraint {
             lo: vec![-0.4; k],
             hi: vec![0.6; k],
