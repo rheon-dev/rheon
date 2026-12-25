@@ -85,13 +85,6 @@ crates/rheon-core/src/marglag.rs:1267:36: replace * with + in Matched::axy_from
 crates/rheon-core/src/marglag.rs:1267:36: replace * with / in Matched::axy_from
 crates/rheon-core/src/marglag.rs:1267:27: replace * with + in Matched::axy_from
 crates/rheon-core/src/marglag.rs:1267:27: replace * with / in Matched::axy_from
-crates/rheon-core/src/marglag.rs:1271:9: replace Matched::axy -> std::ops::Range<usize> with Range::new()
-crates/rheon-core/src/marglag.rs:1271:9: replace Matched::axy -> std::ops::Range<usize> with Range::from_iter([0])
-crates/rheon-core/src/marglag.rs:1271:9: replace Matched::axy -> std::ops::Range<usize> with Range::new(0)
-crates/rheon-core/src/marglag.rs:1271:9: replace Matched::axy -> std::ops::Range<usize> with Range::from(0)
-crates/rheon-core/src/marglag.rs:1271:9: replace Matched::axy -> std::ops::Range<usize> with Range::from_iter([1])
-crates/rheon-core/src/marglag.rs:1271:9: replace Matched::axy -> std::ops::Range<usize> with Range::new(1)
-crates/rheon-core/src/marglag.rs:1271:9: replace Matched::axy -> std::ops::Range<usize> with Range::from(1)
 crates/rheon-core/src/marglag.rs:1271:34: replace + with - in Matched::axy
 crates/rheon-core/src/marglag.rs:1271:34: replace + with * in Matched::axy
 crates/rheon-core/src/marglag.rs:1271:54: replace * with + in Matched::axy
@@ -141,4 +134,3 @@ crates/rheon-core/src/marglag.rs:1339:21: replace *= with += in step_pair
 crates/rheon-core/src/marglag.rs:1339:21: replace *= with /= in step_pair
 crates/rheon-core/src/marglag.rs:1340:23: replace *= with += in step_pair
 crates/rheon-core/src/marglag.rs:1340:23: replace *= with /= in step_pair
-crates/rheon-core/src/marglag.rs:1362:25: replace * with / in step_xx

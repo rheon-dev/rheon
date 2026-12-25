@@ -18,3 +18,4 @@ crates/rheon-core/src/marglag.rs:315:63: replace == with != in LagOrigin::has_sh
 crates/rheon-core/src/marglag.rs:469:13: replace && with || in LagMoments::matches
 crates/rheon-core/src/marglag.rs:780:13: replace && with || in MarginalLags::has_shape
 crates/rheon-core/src/marglag.rs:1249:19: replace + with - in Matched::len
+crates/rheon-core/src/marglag.rs:1362:25: replace * with / in step_xx
