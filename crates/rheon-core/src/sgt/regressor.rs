@@ -745,3 +745,6 @@ mod tests {
 
 #[cfg(test)]
 mod wrapper_tests;
+#[cfg(test)]
+#[path = "regressor_dk_tests.rs"]
+mod dk_tests;
