@@ -23,86 +23,7 @@ crates/rheon-core/src/boundary.rs:339:19: delete - in sup_abs_bm_isf
 crates/rheon-core/src/class_risk.rs:143:9: replace ClassSeGate::is_default -> bool with true
 crates/rheon-core/src/class_risk.rs:143:9: replace ClassSeGate::is_default -> bool with false
 crates/rheon-core/src/class_risk.rs:143:15: replace == with != in ClassSeGate::is_default
-crates/rheon-core/src/class_risk.rs:152:5: replace shares_into with ()
-crates/rheon-core/src/class_risk.rs:156:12: replace /= with %= in shares_into
-crates/rheon-core/src/class_risk.rs:156:12: replace /= with *= in shares_into
-crates/rheon-core/src/class_risk.rs:211:9: replace ClassRisk::add -> bool with true
-crates/rheon-core/src/class_risk.rs:211:9: replace ClassRisk::add -> bool with false
-crates/rheon-core/src/class_risk.rs:212:18: replace += with -= in ClassRisk::add
-crates/rheon-core/src/class_risk.rs:212:18: replace += with *= in ClassRisk::add
-crates/rheon-core/src/class_risk.rs:213:13: replace * with + in ClassRisk::add
-crates/rheon-core/src/class_risk.rs:213:13: replace * with / in ClassRisk::add
-crates/rheon-core/src/class_risk.rs:213:25: replace < with == in ClassRisk::add
-crates/rheon-core/src/class_risk.rs:213:25: replace < with > in ClassRisk::add
-crates/rheon-core/src/class_risk.rs:213:25: replace < with <= in ClassRisk::add
-crates/rheon-core/src/class_risk.rs:217:38: replace > with == in ClassRisk::add
-crates/rheon-core/src/class_risk.rs:217:38: replace > with < in ClassRisk::add
 crates/rheon-core/src/class_risk.rs:217:38: replace > with >= in ClassRisk::add
-crates/rheon-core/src/class_risk.rs:218:32: replace + with - in ClassRisk::add
-crates/rheon-core/src/class_risk.rs:218:32: replace + with * in ClassRisk::add
-crates/rheon-core/src/class_risk.rs:218:24: replace * with + in ClassRisk::add
-crates/rheon-core/src/class_risk.rs:218:24: replace * with / in ClassRisk::add
-crates/rheon-core/src/class_risk.rs:218:44: replace * with + in ClassRisk::add
-crates/rheon-core/src/class_risk.rs:218:44: replace * with / in ClassRisk::add
-crates/rheon-core/src/class_risk.rs:218:55: replace - with + in ClassRisk::add
-crates/rheon-core/src/class_risk.rs:218:55: replace - with / in ClassRisk::add
-crates/rheon-core/src/class_risk.rs:220:27: replace * with + in ClassRisk::add
-crates/rheon-core/src/class_risk.rs:220:27: replace * with / in ClassRisk::add
-crates/rheon-core/src/class_risk.rs:222:20: replace += with -= in ClassRisk::add
-crates/rheon-core/src/class_risk.rs:222:20: replace += with *= in ClassRisk::add
-crates/rheon-core/src/class_risk.rs:222:49: replace * with + in ClassRisk::add
-crates/rheon-core/src/class_risk.rs:222:49: replace * with / in ClassRisk::add
-crates/rheon-core/src/class_risk.rs:222:27: replace * with + in ClassRisk::add
-crates/rheon-core/src/class_risk.rs:222:27: replace * with / in ClassRisk::add
-crates/rheon-core/src/class_risk.rs:222:38: replace * with + in ClassRisk::add
-crates/rheon-core/src/class_risk.rs:222:38: replace * with / in ClassRisk::add
-crates/rheon-core/src/class_risk.rs:229:9: replace ClassRisk::serves -> bool with true
-crates/rheon-core/src/class_risk.rs:229:9: replace ClassRisk::serves -> bool with false
-crates/rheon-core/src/class_risk.rs:229:32: replace && with || in ClassRisk::serves
-crates/rheon-core/src/class_risk.rs:229:18: replace <= with > in ClassRisk::serves
-crates/rheon-core/src/class_risk.rs:229:51: replace || with && in ClassRisk::serves
-crates/rheon-core/src/class_risk.rs:229:36: delete ! in ClassRisk::serves
-crates/rheon-core/src/class_risk.rs:229:65: replace <= with > in ClassRisk::serves
-crates/rheon-core/src/class_risk.rs:237:5: replace may_cap -> bool with true
-crates/rheon-core/src/class_risk.rs:237:5: replace may_cap -> bool with false
-crates/rheon-core/src/class_risk.rs:237:53: replace > with == in may_cap
-crates/rheon-core/src/class_risk.rs:237:53: replace > with < in may_cap
-crates/rheon-core/src/class_risk.rs:237:53: replace > with >= in may_cap
-crates/rheon-core/src/class_risk.rs:237:46: replace + with - in may_cap
-crates/rheon-core/src/class_risk.rs:237:46: replace + with * in may_cap
-crates/rheon-core/src/class_risk.rs:237:59: replace * with + in may_cap
-crates/rheon-core/src/class_risk.rs:237:59: replace * with / in may_cap
-crates/rheon-core/src/class_risk.rs:244:5: replace pair_weights -> (f64, f64) with (0.0, 0.0)
-crates/rheon-core/src/class_risk.rs:244:5: replace pair_weights -> (f64, f64) with (0.0, 1.0)
-crates/rheon-core/src/class_risk.rs:244:5: replace pair_weights -> (f64, f64) with (0.0, -1.0)
-crates/rheon-core/src/class_risk.rs:244:5: replace pair_weights -> (f64, f64) with (1.0, 0.0)
-crates/rheon-core/src/class_risk.rs:244:5: replace pair_weights -> (f64, f64) with (1.0, 1.0)
-crates/rheon-core/src/class_risk.rs:244:5: replace pair_weights -> (f64, f64) with (1.0, -1.0)
-crates/rheon-core/src/class_risk.rs:244:5: replace pair_weights -> (f64, f64) with (-1.0, 0.0)
-crates/rheon-core/src/class_risk.rs:244:5: replace pair_weights -> (f64, f64) with (-1.0, 1.0)
-crates/rheon-core/src/class_risk.rs:244:5: replace pair_weights -> (f64, f64) with (-1.0, -1.0)
-crates/rheon-core/src/class_risk.rs:244:8: delete ! in pair_weights
-crates/rheon-core/src/class_risk.rs:247:17: replace + with - in pair_weights
-crates/rheon-core/src/class_risk.rs:247:17: replace + with * in pair_weights
-crates/rheon-core/src/class_risk.rs:248:14: delete - in pair_weights
-crates/rheon-core/src/class_risk.rs:248:20: replace - with + in pair_weights
-crates/rheon-core/src/class_risk.rs:248:20: replace - with / in pair_weights
-crates/rheon-core/src/class_risk.rs:249:31: replace / with % in pair_weights
-crates/rheon-core/src/class_risk.rs:249:31: replace / with * in pair_weights
-crates/rheon-core/src/class_risk.rs:249:27: replace * with + in pair_weights
-crates/rheon-core/src/class_risk.rs:249:27: replace * with / in pair_weights
-crates/rheon-core/src/class_risk.rs:249:23: replace * with + in pair_weights
-crates/rheon-core/src/class_risk.rs:249:23: replace * with / in pair_weights
-crates/rheon-core/src/class_risk.rs:249:44: replace * with + in pair_weights
-crates/rheon-core/src/class_risk.rs:249:44: replace * with / in pair_weights
-crates/rheon-core/src/class_risk.rs:249:39: replace + with - in pair_weights
-crates/rheon-core/src/class_risk.rs:249:39: replace + with * in pair_weights
-crates/rheon-core/src/class_risk.rs:249:51: replace + with - in pair_weights
-crates/rheon-core/src/class_risk.rs:249:51: replace + with * in pair_weights
-crates/rheon-core/src/class_risk.rs:250:25: replace * with + in pair_weights
-crates/rheon-core/src/class_risk.rs:250:25: replace * with / in pair_weights
-crates/rheon-core/src/class_risk.rs:250:57: replace * with + in pair_weights
-crates/rheon-core/src/class_risk.rs:250:57: replace * with / in pair_weights
 crates/rheon-core/src/clock.rs:1401:9: replace ClockState::step_forward_unstamped -> Option<ClockAdvance> with None
 crates/rheon-core/src/clock.rs:1401:9: replace ClockState::step_forward_unstamped -> Option<ClockAdvance> with Some(Default::default())
 crates/rheon-core/src/conformal.rs:184:9: replace HeldRow::take -> Option<LateRow> with None
@@ -211,23 +132,6 @@ crates/rheon-core/src/gw_metrics.rs:306:25: replace > with >= in GwState::try_ne
 crates/rheon-core/src/gw_metrics.rs:386:31: replace < with <= in GwState::step_with
 crates/rheon-core/src/gw_metrics.rs:449:62: replace + with - in GwState::centre
 crates/rheon-core/src/gw_metrics.rs:449:58: replace * with / in GwState::centre
-crates/rheon-core/src/gw_metrics.rs:452:58: replace + with - in GwState::centre
-crates/rheon-core/src/gw_metrics.rs:452:58: replace + with * in GwState::centre
-crates/rheon-core/src/gw_metrics.rs:452:53: replace * with + in GwState::centre
-crates/rheon-core/src/gw_metrics.rs:452:53: replace * with / in GwState::centre
-crates/rheon-core/src/gw_metrics.rs:452:63: replace * with + in GwState::centre
-crates/rheon-core/src/gw_metrics.rs:452:63: replace * with / in GwState::centre
-crates/rheon-core/src/gw_metrics.rs:452:94: replace * with + in GwState::centre
-crates/rheon-core/src/gw_metrics.rs:452:94: replace * with / in GwState::centre
-crates/rheon-core/src/gw_metrics.rs:452:89: replace * with + in GwState::centre
-crates/rheon-core/src/gw_metrics.rs:452:89: replace * with / in GwState::centre
-crates/rheon-core/src/gw_metrics.rs:460:9: replace GwState::stat_with -> Option<f64> with None
-crates/rheon-core/src/gw_metrics.rs:460:9: replace GwState::stat_with -> Option<f64> with Some(0.0)
-crates/rheon-core/src/gw_metrics.rs:460:9: replace GwState::stat_with -> Option<f64> with Some(1.0)
-crates/rheon-core/src/gw_metrics.rs:460:9: replace GwState::stat_with -> Option<f64> with Some(-1.0)
-crates/rheon-core/src/gw_metrics.rs:469:9: replace GwState::sample_stat_with -> Option<f64> with None
-crates/rheon-core/src/gw_metrics.rs:469:9: replace GwState::sample_stat_with -> Option<f64> with Some(0.0)
-crates/rheon-core/src/gw_metrics.rs:469:9: replace GwState::sample_stat_with -> Option<f64> with Some(1.0)
 crates/rheon-core/src/gw_metrics.rs:469:9: replace GwState::sample_stat_with -> Option<f64> with Some(-1.0)
 crates/rheon-core/src/gw_metrics.rs:469:47: replace == with != in GwState::sample_stat_with
 crates/rheon-core/src/gw_metrics.rs:473:9: replace GwState::wald -> Option<f64> with None
