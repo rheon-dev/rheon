@@ -125,45 +125,58 @@ fn a_failed_factor_keeps_the_prior_s_pull() {
     assert!(failed > 1 && taken_after > 0, "{failed} {taken_after}");
 }
 
+fn rnd(s: &mut u64) -> f64 {
+    *s ^= *s << 13;
+    *s ^= *s >> 7;
+    *s ^= *s << 17;
+    (*s >> 11) as f64 / (1u64 << 53) as f64
+}
+
 #[test]
 fn scratch_scan() {
-    for link in [
-        OrdinalLink::Logit,
-        OrdinalLink::Probit,
-        OrdinalLink::Cloglog,
-    ] {
-        for e in [12, 15, 16, 18, 20, 24, 30, 40, 60, 90] {
-            let (mut hit, mut rows, mut back, mut first) = (0, 0, 0, None);
-            for warm in 0..15 {
-                for hx in [-0.85, -0.3, 0.05, 0.5, 0.9] {
-                    for hc in [0.0, 1.0, 2.0] {
-                        let mut m = started(link, 1.0, 1.0);
-                        for i in 200..200 + warm {
-                            let (x, c) = row(i, 1.0);
-                            m.step(&[x], &[Some(c)], 1.0, 1.0);
-                        }
-                        m.step(&[hx], &[Some(hc)], 1.0, 10f64.powi(e));
-                        let mut n = 0;
-                        for i in 200 + warm..320 + warm {
-                            let (x, c) = row(i, 1.0);
-                            let f = m.solve_failures;
-                            m.step(&[x], &[Some(c)], 1.0, 1.0);
-                            if m.solve_failures > f && m.start.installed && !m.work.read_ok {
-                                n += 1;
-                                first.get_or_insert((warm, hx, hc, i));
-                            } else if n > 0 && m.work.read_ok && m.solve_failures == f {
-                                back += 1;
-                                break;
+    for link in [OrdinalLink::Logit, OrdinalLink::Probit, OrdinalLink::Cloglog] {
+        for hl in [2.0, 20.0] {
+            for ridge in [1.0, 1e-3, 1e-14] {
+                for ws in [1.0, 1e-50] {
+                    for heavy in [1.0, 1e12, 1e16, 1e24, 1e40, 1e100] {
+                        let (mut hit, mut rows, mut back, mut done, mut first) = (0, 0, 0, 0, None);
+                        for seed in 1..=400u64 {
+                            let mut s = seed.wrapping_mul(0x9E3779B97F4A7C15);
+                            let mut m = Ordinal::new(OrdinalCfg {
+                                n_features: 1,
+                                n_classes: 3,
+                                link,
+                                ridge,
+                                decay: Decay::Halflife(hl),
+                                ..OrdinalCfg::default()
+                            })
+                            .unwrap();
+                            let mut n = 0;
+                            for i in 0..300 {
+                                let x = 2.0 * rnd(&mut s) - 1.0;
+                                let z = x + rnd(&mut s) - 0.5;
+                                let c = if z > 0.4 { 2.0 } else if z < -0.4 { 0.0 } else { 1.0 };
+                                let w = if i == 200 { ws * heavy } else { ws };
+                                let (f, ins) = (m.solve_failures, m.start.installed);
+                                m.step(&[x], &[Some(c)], 1.0, w);
+                                if ins && m.start.installed && m.solve_failures > f && !m.work.read_ok {
+                                    n += 1;
+                                    first.get_or_insert((seed, i, m.start.done));
+                                } else if n > 0 && m.start.installed && m.work.read_ok && m.solve_failures == f {
+                                    back += 1;
+                                    break;
+                                }
                             }
+                            done += usize::from(m.start.done);
+                            hit += usize::from(n > 0);
+                            rows += n;
                         }
-                        hit += usize::from(n > 0);
-                        rows += n;
+                        if hit > 0 {
+                            println!("SCAN {link:?} hl {hl} ridge {ridge:e} w {ws:e} heavy {heavy:e}: {hit} of 400 ({done} started), {rows} rows, {back} taken after, first {first:?}");
+                        }
                     }
                 }
             }
-            println!(
-                "SCAN {link:?} 1e{e}: {hit} of 225, {rows} rows, {back} taken after, first {first:?}"
-            );
         }
     }
 }
