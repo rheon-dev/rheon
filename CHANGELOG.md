@@ -223,7 +223,8 @@ functions or window operators, outside the `Moves:` grammar.
     combines its members' predictions as served.
   - A row learned late under `label_clock` counts by its age in the warm-up's
     sums, as in its weight. It entered whole, so late rows ended the warm-up
-    early.
+    early. In a saved state the late rows already counted stay counted whole
+    for as long as they weigh.
 
   Measured against 2.2.0 on streams of normal, Student-t(4), skewed and
   heteroscedastic noise (2 to 20 features, levels 0.02 to 0.99, half-lives
