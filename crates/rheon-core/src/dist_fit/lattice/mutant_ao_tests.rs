@@ -35,7 +35,7 @@ fn mass(law: Law, a: f64, b: f64, loc: f64, s: f64) -> f64 {
 /// `ln P` of the bin `(a, b]` and its slopes in `(loc, ln s)`.
 fn binned(law: Law, a: f64, b: f64, loc: f64, s: f64) -> Option<(f64, [f64; 2])> {
     let p = mass(law, a, b, loc, s);
-    if !(p > 0.0) {
+    if p.is_nan() || p <= 0.0 {
         return None;
     }
     let d = 1e-5 * s;
@@ -174,7 +174,7 @@ fn positive_bin(law: Law2, floc: f64, h: f64, m: f64, y: f64) -> Option<(f64, [f
         if fa <= 0.5 { fb - fa } else { sa - sb }
     };
     let base = p(m, 0.0);
-    if !(base > 0.0) {
+    if base.is_nan() || base <= 0.0 {
         return None;
     }
     let d = 1e-5_f64;

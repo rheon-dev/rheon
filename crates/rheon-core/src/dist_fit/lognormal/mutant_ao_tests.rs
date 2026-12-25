@@ -12,7 +12,10 @@ fn the_log_density_is_the_log_of_the_cdfs_slope() {
                 let got = log_density(x, mu, s);
                 let z = (libm::log(x) - mu) / s;
                 let want = -0.5 * z * z - libm::log(x * s * std::f64::consts::TAU.sqrt());
-                assert!((got - want).abs() <= 1e-12 * (1.0 + want.abs()), "{got} {want}");
+                assert!(
+                    (got - want).abs() <= 1e-12 * (1.0 + want.abs()),
+                    "{got} {want}"
+                );
                 let h = 1e-6 * x;
                 let slope = (cdf_sf(x + h, mu, s).0 - cdf_sf(x - h, mu, s).0) / (2.0 * h);
                 if slope > 1e-3 {

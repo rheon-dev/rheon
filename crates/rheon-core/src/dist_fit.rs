@@ -1940,14 +1940,14 @@ mod ged;
 mod johnson_su;
 mod lattice;
 mod lognormal;
+#[cfg(test)]
+mod mutant_ao_tests;
+#[cfg(test)]
+mod mutant_tests;
 mod nig;
 mod skew_t;
 mod skewt_fit;
 mod start;
-#[cfg(test)]
-mod mutant_tests;
-#[cfg(test)]
-mod mutant_ao_tests;
 #[cfg(test)]
 mod state_tests;
 mod student_t;
