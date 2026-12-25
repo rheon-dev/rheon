@@ -5405,3 +5405,59 @@ mutation = "replace < with <="
 line_has = "if !(alpha > 0.0 && alpha < 1.0) {"
 why = """`SupInflationCurve::build` refuses the same levels, so a level let through
 still has no curve"""
+
+# PLAN 546, batch AO (dist_fit): the lattice lognormal's guards.
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lognormal.rs"
+function = "lattice_scores"
+mutation = "replace || with &&"
+line_has = """if bx <= ax || bx.is_nan() || ax.is_nan() {"""
+why = """`f64::max` leaves neither end NaN, and a bin with `bx <= ax` let through
+reads `interval_log_prob`'s `-inf`, with the same pit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lognormal.rs"
+function = "lattice_scores"
+mutation = "replace > with >="
+line_has = """let za = if ax > 0.0 {"""
+why = """at `ax = 0` the other arm, `(ln 0 - μ) / s`, is the same `-inf`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lognormal.rs"
+function = "<impl Family2 for LognormalLattice>::eval"
+mutation = "replace > with >="
+line_has = """let za = if ax > 0.0 {"""
+why = """at `ax = 0` the other arm, `(ln 0 - μ) / s`, is the same `-inf` (`s > 0`)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lognormal.rs"
+function = "<impl Family2 for LognormalLattice>::eval"
+mutation = "replace && with ||"
+line_has = """if !(s > 0.0 && s.is_finite()) {"""
+why = """an `s` this lets through (0, infinite or NaN) gives standardised ends that
+are equal, NaN or a slope that is not finite, so the answer is still `None`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lognormal.rs"
+function = "<impl Family2 for LognormalLattice>::eval"
+mutation = "replace > with >="
+line_has = """if !(s > 0.0 && s.is_finite()) {"""
+why = """an `s` this lets through (0, infinite or NaN) gives standardised ends that
+are equal, NaN or a slope that is not finite, so the answer is still `None`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lognormal.rs"
+function = "<impl Family2 for LognormalLattice>::eval"
+mutation = "replace && with ||"
+line_has = """if !(bx > ax && bx > 0.0) {"""
+why = """`ax >= 0`, so `bx > ax` implies `bx > 0`; a bin with `bx <= ax` let through
+has equal ends, which the interval score refuses, and the answer is `None`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lognormal.rs"
+function = "<impl Family2 for LognormalLattice>::eval"
+mutation = "replace > with >="
+line_has = """if !(bx > ax && bx > 0.0) {"""
+why = """`ax >= 0`, so `bx > ax` implies `bx > 0`; a bin with `bx <= ax` let through
+has equal ends, which the interval score refuses, and the answer is `None`"""

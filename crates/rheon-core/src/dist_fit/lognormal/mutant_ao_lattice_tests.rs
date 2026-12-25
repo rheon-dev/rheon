@@ -171,3 +171,16 @@ fn the_box_holds_the_shape_to_its_bounds() {
     }
     assert_eq!(m.pinned(&[0.0, 0.0]), vec![[1.0, 0.0], [0.0, 1.0]]);
 }
+
+/// A bin whose slope overflows has no evaluation, though its log probability
+/// is a number: `s` subnormal and `μ` on the bin's upper edge, where the
+/// slope in `μ` is `-φ(0) / (0.5 s)`.
+#[test]
+fn a_bin_whose_slope_overflows_is_refused() {
+    let m = LognormalLattice { floc: 0.0, h: 1.0 };
+    let mu = libm::log(2.5);
+    assert!(libm::exp(-740.0) > 0.0);
+    assert!(m.eval(2.0, &[mu, -740.0]).is_none());
+    // At an ordinary spread the same bin has one.
+    assert!(m.eval(2.0, &[mu, 0.0]).is_some());
+}
