@@ -105,3 +105,42 @@ fn only_states_without_decay_or_window_are_merged() {
     let refusal = new(never, Some(10.0)).merge_acc().unwrap_err();
     assert!(refusal.contains("windowed"), "{refusal}");
 }
+
+/// Each solve runs one descent per target and penalty, and each is counted
+/// as an attempt.
+#[test]
+fn every_descent_is_counted_as_an_attempt() {
+    let mut c = cfg();
+    c.n_targets = 2;
+    c.lasso_path = vec![0.1, 0.05, 0.001];
+    let mut m = Lasso::new(c).unwrap();
+    let mut solves = 0;
+    let mut last = 0;
+    for i in 0..20 {
+        let (x, y, w) = row(i);
+        m.step(&x, &[Some(y), Some(-y)], 1.0, w);
+        if m.solve_attempts > last {
+            assert_eq!(m.solve_attempts - last, 6, "row {i}");
+            last = m.solve_attempts;
+            solves += 1;
+        }
+    }
+    assert!(solves >= 5, "{solves}");
+}
+
+/// A windowed model's ring holds snapshots of its sums, so it reports their
+/// bytes; a model with no window reports none.
+#[test]
+fn a_window_reports_the_bytes_its_snapshots_hold() {
+    let run = |window| {
+        let mut m = Lasso::new(LassoCfg { window, ..cfg() }).unwrap();
+        for i in 0..30 {
+            let (x, y, w) = row(i);
+            m.step(&x, &[Some(y)], 1.0, w);
+        }
+        m.window_bytes()
+    };
+    assert_eq!(run(None), 0);
+    // Ten snapshots, each at least a mean, a co-moment and a weight a number.
+    assert!(run(Some(10.0)) >= 10 * 8 * 10);
+}

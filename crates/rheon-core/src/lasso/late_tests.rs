@@ -99,10 +99,12 @@ fn close(got: f64, want: f64, what: &str) {
 }
 
 /// The late row, row 20 learned after row 25, is in the window's weight and
-/// column means while its stamp is under 10 old, and out of both afterwards.
+/// column means while its stamp is under 10 old, and out of both afterwards:
+/// at row 32 by a boundary snapshot taken before the row was learned, at row
+/// 35 by one taken after.
 #[test]
 fn a_late_row_is_in_the_windows_moments_while_its_stamp_is_in_the_window() {
-    for (last, inside) in [(27, true), (35, false)] {
+    for (last, inside) in [(27, true), (32, false), (35, false)] {
         let (m, fed) = run(20, last);
         let rows = held(&fed, last, 8.0);
         assert_eq!(rows.iter().any(|(f, _)| f.at == 20), inside);
@@ -122,7 +124,7 @@ fn a_late_row_is_in_the_windows_moments_while_its_stamp_is_in_the_window() {
 /// half-life, and the weight it is a mean over.
 #[test]
 fn a_late_row_is_in_the_windows_selection_errors_while_its_stamp_is_in_the_window() {
-    for (last, inside) in [(27, true), (35, false)] {
+    for (last, inside) in [(27, true), (32, false), (35, false)] {
         let (m, fed) = run(20, last);
         let rows = held(&fed, last, 5.0);
         assert_eq!(rows.iter().any(|(f, _)| f.at == 20), inside);

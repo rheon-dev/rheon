@@ -133,3 +133,39 @@ fn a_target_with_no_row_in_the_window_is_not_served() {
     assert!(last[3..6].iter().all(|p| p.is_nan()), "{last:?}");
     assert!(last[6..].iter().all(|p| p.is_finite()), "{last:?}");
 }
+
+/// The default floor is a count of rows the bank sets on: the model then
+/// hands each target's Kish size, `(Σw)²/Σw²` of the rows it is present on,
+/// and otherwise hands none.
+#[test]
+fn each_targets_kish_size_is_handed_out_while_the_floor_reads_it() {
+    let mut c = cfg(2, 2);
+    // Each target's Gram is of its own rows.
+    c.target_gaps = TargetGaps::OwnRows;
+    c.min_weight = 3.0;
+    let mut m = Lasso::new(c).unwrap();
+    let mut s = 3u64;
+    let (mut sum, mut sq) = ([0.0; 2], [0.0; 2]);
+    for i in 0..30 {
+        let x = [lcg(&mut s), lcg(&mut s)];
+        let y = [Some(x[0]), (i % 2 == 0).then(|| x[1])];
+        let w = 1.0 + (i % 4) as f64;
+        m.step(&x, &y, if i == 0 { 0.0 } else { 1.0 }, w);
+        for j in 0..2 {
+            if y[j].is_some() {
+                sum[j] += w;
+                sq[j] += w * w;
+            }
+        }
+    }
+    let mut out = vec![7.0];
+    assert!(!m.min_weight_kish());
+    assert!(!m.target_kish_into(&mut out) && out.is_empty(), "{out:?}");
+    m.set_min_weight_kish(true);
+    assert!(m.min_weight_kish());
+    assert!(m.target_kish_into(&mut out));
+    for j in 0..2 {
+        let want = sum[j] * sum[j] / sq[j];
+        assert!((out[j] - want).abs() < 1e-9 * want, "{out:?}: {want}");
+    }
+}

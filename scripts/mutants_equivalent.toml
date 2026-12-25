@@ -6268,3 +6268,21 @@ line_has = "if self.cfg.window.is_some() || self.win.is_some() {"
 why = """the two are one condition: a model holds a window's state exactly \
 when its configuration has `window`, built so by `new` and refused otherwise \
 by `restore`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lasso.rs"
+function = "LassoMoments::absorb"
+mutation = "replace || with &&"
+line_has = "if w <= 0.0 || w.is_nan() {"
+why = """no weight is both at most 0 and NaN, so a row of weight 0 (or of \
+NaN, `0/0` against a decayed-away snapshot) goes on: the sums' own `absorb` \
+returns at once on it, and it has no selection error, since a row is scored \
+only at a weight above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lasso.rs"
+function = "soft_over"
+mutation = "replace < with <="
+line_has = "} else if !POSITIVE && rho < -l1 {"
+why = """the two part only at `rho = -l1`, where the mutant's `(rho + l1) / \
+denom` is `+0.0 / denom`, the `0.0` the original returns"""
