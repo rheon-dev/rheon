@@ -898,7 +898,7 @@ functions or window operators, outside the `Moves:` grammar.
   model. At most 0.1% of streams of independent normal series ever start, at
   any length and any number of tries. In simulations of 1,000 rows at 5 to 20
   series and 1 or 2 factors, normal and `t(3)` tails, random weights and a
-  fifth of the values missing, at most 0.13% did. Online EM then steps the
+  fifth of the values missing, at most 0.1% did. Online EM then steps the
   parameters from decayed sufficient statistics of the filtered moments,
   rotated so the factors' innovations stay standard. Each
   M-step moves the factors' origin to their weighted mean over the learned

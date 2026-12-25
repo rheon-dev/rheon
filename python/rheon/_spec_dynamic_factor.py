@@ -244,12 +244,13 @@ def dynamic_factor(
     series predicted from its own past alone, by Student's t. The ``j``-th fit
     adds ``1 / (j (j + 1))`` and goes on with what the earlier ones showed. At
     ``1000`` the buffer, the last row included, is fitted once more and that
-    fit starts the model, or the one on trial where it fails a condition. For independent normal series the evidence averages at most 1
-    on every row, so by Ville's inequality at most 0.1% of such streams ever
-    start, whatever the weights, the decay and the nulls, if they do not
-    depend on the series' values. No bound is proved for other tails.
-    Series that share no factor but whose rows depend on each other, each an
-    autoregression of its own, are evidence against the null and do start.
+    fit starts the model, or the one on trial where it fails a condition. For
+    independent normal series the evidence averages at most 1 on every row, so
+    by Ville's inequality at most 0.1% of such streams ever start, whatever
+    the weights, the decay and the nulls, if they do not depend on the series'
+    values. No bound is proved for other tails. Series that share no factor
+    but whose rows depend on each other, each an autoregression of its own,
+    are evidence against the null and do start.
 
     **A total beside its parts.** A series that is a sum or a copy of others is
     fitted exactly, so its variance goes to ``0`` and the filter would read the

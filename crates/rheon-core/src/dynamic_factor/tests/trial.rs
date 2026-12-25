@@ -42,11 +42,14 @@ fn a_series_next_value_has_students_density() {
     }
 }
 
+/// Rows, each a weight and its series' values.
+type Weighted = Vec<(f64, Vec<f64>)>;
+
 /// Rows of three series with holes, their weights, and the sums of each
 /// series over the rows that observe it: count, mean, sum of squares.
-fn holed(intercept: bool) -> (Vec<(f64, Vec<f64>)>, Vec<[f64; 3]>) {
+fn holed(intercept: bool) -> (Weighted, Vec<[f64; 3]>) {
     let mut d = Draws(961);
-    let rows: Vec<(f64, Vec<f64>)> = (0..40)
+    let rows: Weighted = (0..40)
         .map(|t| {
             let y = (0..3)
                 .map(|i| {
@@ -559,7 +562,7 @@ fn a_fit_stops_at_the_same_iteration_in_any_units() {
     for scale in [
         &units as &dyn Fn(usize) -> f64,
         &|i: usize| 1.0 / units(i),
-        &|i: usize| if i % 2 == 0 { units(i) } else { 1.0 },
+        &|i: usize| if i.is_multiple_of(2) { units(i) } else { 1.0 },
     ] {
         let two = start::fit(&s, &rows(scale), 0.0).unwrap();
         assert_eq!(one.params.tr, two.params.tr);
