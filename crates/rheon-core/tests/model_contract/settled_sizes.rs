@@ -164,3 +164,16 @@ fn krls_and_isotonic_answer_at_the_window_of_their_row() {
     };
     ss_check(|| Isotonic::new(cfg.clone()).unwrap(), 2, kish_line, true);
 }
+
+#[test]
+fn ew_cov_answers_at_the_window_of_its_row() {
+    let cfg = EwCovCfg {
+        decay: kw_flat(),
+        window: Some(SS_WINDOW),
+        min_weight: SS_FLOOR,
+        stats: vec![EwCovStat::Mean, EwCovStat::Var, EwCovStat::Corr],
+        lags: Vec::new(),
+        ..ew_cov_model_cfg()
+    };
+    ss_check(|| EwCovModel::new(cfg.clone()).unwrap(), 0, kish_line, true);
+}
