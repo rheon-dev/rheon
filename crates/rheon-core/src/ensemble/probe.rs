@@ -88,7 +88,9 @@ impl EnsembleMember for Probe {
         self.n_outputs
     }
     fn member_predict_into(&self, _x: &[f64], d_clock: f64, out: &mut Step) {
-        self.predicted.borrow_mut().push(d_clock);
+        // A field of the probe, not a thread-local scratch, so not one of
+        // `crate::scratch`'s borrows.
+        self.predicted.try_borrow_mut().unwrap().push(d_clock);
         out.pred.clear();
         out.pred.extend_from_slice(&self.pred);
     }
