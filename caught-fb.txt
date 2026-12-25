@@ -64,3 +64,5 @@ crates/rheon-core/src/ensemble/boosting.rs:429:9: replace OnlineBoostingClassifi
 crates/rheon-core/src/ensemble/boosting.rs:438:9: replace OnlineBoostingClassifier<M>::set_min_weight_kish with ()
 crates/rheon-core/src/ensemble/boosting.rs:443:9: replace OnlineBoostingClassifier<M>::target_kish_into -> bool with true
 crates/rheon-core/src/ensemble/boosting.rs:443:9: replace OnlineBoostingClassifier<M>::target_kish_into -> bool with false
+crates/rheon-core/src/ordinal.rs:1479:19: replace || with && in Ordinal::step_fit
+crates/rheon-core/src/ordinal.rs:1479:22: delete ! in Ordinal::step_fit
