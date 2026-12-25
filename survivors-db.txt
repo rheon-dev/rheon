@@ -1,1 +1,0 @@
-crates/rheon-core/src/multinomial.rs:446:5: replace default_max_se -> f64 with 1.0
