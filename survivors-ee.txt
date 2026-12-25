@@ -1,0 +1,315 @@
+crates/rheon-bench/src/lib.rs:1404:9: delete match arm "quantile_start" in warm_of
+crates/rheon-core/src/ar.rs:1477:9: replace <impl OnlineModel for Ar>::window_could_outgrow -> Option<usize> with None
+crates/rheon-core/src/ar.rs:1477:9: replace <impl OnlineModel for Ar>::window_could_outgrow -> Option<usize> with Some(0)
+crates/rheon-core/src/ar.rs:1477:9: replace <impl OnlineModel for Ar>::window_could_outgrow -> Option<usize> with Some(1)
+crates/rheon-core/src/breaks.rs:1096:5: replace cusum_null_smoothed -> f64 with 0.0
+crates/rheon-core/src/breaks.rs:1096:5: replace cusum_null_smoothed -> f64 with 1.0
+crates/rheon-core/src/breaks.rs:1096:5: replace cusum_null_smoothed -> f64 with -1.0
+crates/rheon-core/src/breaks.rs:1096:11: replace + with - in cusum_null_smoothed
+crates/rheon-core/src/breaks.rs:1096:11: replace + with * in cusum_null_smoothed
+crates/rheon-core/src/breaks.rs:1096:18: replace * with + in cusum_null_smoothed
+crates/rheon-core/src/breaks.rs:1096:18: replace * with / in cusum_null_smoothed
+crates/rheon-core/src/breaks.rs:1096:25: replace - with + in cusum_null_smoothed
+crates/rheon-core/src/breaks.rs:1096:25: replace - with / in cusum_null_smoothed
+crates/rheon-core/src/ewcov.rs:894:9: replace EwCov::q_parts -> Option<(f64, i32)> with None
+crates/rheon-core/src/ewcov.rs:894:9: replace EwCov::q_parts -> Option<(f64, i32)> with Some((0.0, 0))
+crates/rheon-core/src/ewcov.rs:894:9: replace EwCov::q_parts -> Option<(f64, i32)> with Some((0.0, 1))
+crates/rheon-core/src/ewcov.rs:894:9: replace EwCov::q_parts -> Option<(f64, i32)> with Some((0.0, -1))
+crates/rheon-core/src/ewcov.rs:894:9: replace EwCov::q_parts -> Option<(f64, i32)> with Some((1.0, 0))
+crates/rheon-core/src/ewcov.rs:894:9: replace EwCov::q_parts -> Option<(f64, i32)> with Some((1.0, 1))
+crates/rheon-core/src/ewcov.rs:894:9: replace EwCov::q_parts -> Option<(f64, i32)> with Some((1.0, -1))
+crates/rheon-core/src/ewcov.rs:894:9: replace EwCov::q_parts -> Option<(f64, i32)> with Some((-1.0, 0))
+crates/rheon-core/src/ewcov.rs:894:9: replace EwCov::q_parts -> Option<(f64, i32)> with Some((-1.0, 1))
+crates/rheon-core/src/ewcov.rs:894:9: replace EwCov::q_parts -> Option<(f64, i32)> with Some((-1.0, -1))
+crates/rheon-core/src/ewcov.rs:3464:9: replace EwCovModel::next_bytes -> usize with 0
+crates/rheon-core/src/ewcov.rs:3464:9: replace EwCovModel::next_bytes -> usize with 1
+crates/rheon-core/src/ewcov.rs:3470:46: replace && with || in EwCovModel::next_bytes
+crates/rheon-core/src/ewcov.rs:3470:21: delete ! in EwCovModel::next_bytes
+crates/rheon-core/src/ewcov.rs:3471:13: replace + with - in EwCovModel::next_bytes
+crates/rheon-core/src/ewcov.rs:3471:13: replace + with * in EwCovModel::next_bytes
+crates/rheon-core/src/ewridge.rs:1307:9: replace EwRidge::next_bytes -> usize with 0
+crates/rheon-core/src/ewridge.rs:1307:9: replace EwRidge::next_bytes -> usize with 1
+crates/rheon-core/src/ewridge.rs:1307:50: delete ! in EwRidge::next_bytes
+crates/rheon-core/src/ewridge.rs:1310:13: replace + with - in EwRidge::next_bytes
+crates/rheon-core/src/ewridge.rs:1310:13: replace + with * in EwRidge::next_bytes
+crates/rheon-core/src/ewridge.rs:1309:13: replace + with - in EwRidge::next_bytes
+crates/rheon-core/src/ewridge.rs:1309:13: replace + with * in EwRidge::next_bytes
+crates/rheon-core/src/ewridge.rs:1308:13: replace + with - in EwRidge::next_bytes
+crates/rheon-core/src/ewridge.rs:1308:13: replace + with * in EwRidge::next_bytes
+crates/rheon-core/src/ewridge.rs:5112:9: replace <impl OnlineModel for EwRidge>::window_could_outgrow -> Option<usize> with None
+crates/rheon-core/src/ewridge.rs:5112:9: replace <impl OnlineModel for EwRidge>::window_could_outgrow -> Option<usize> with Some(0)
+crates/rheon-core/src/ewridge.rs:5112:9: replace <impl OnlineModel for EwRidge>::window_could_outgrow -> Option<usize> with Some(1)
+crates/rheon-core/src/ewridge.rs:5113:34: replace && with || in <impl OnlineModel for EwRidge>::window_could_outgrow
+crates/rheon-core/src/ewridge.rs:5113:58: replace != with == in <impl OnlineModel for EwRidge>::window_could_outgrow
+crates/rheon-core/src/ewridge.rs:5115:36: replace && with || in <impl OnlineModel for EwRidge>::window_could_outgrow
+crates/rheon-core/src/ewridge.rs:5116:19: replace && with || in <impl OnlineModel for EwRidge>::window_could_outgrow
+crates/rheon-core/src/ewridge.rs:5116:12: delete ! in <impl OnlineModel for EwRidge>::window_could_outgrow
+crates/rheon-core/src/ewridge.rs:5116:22: delete ! in <impl OnlineModel for EwRidge>::window_could_outgrow
+crates/rheon-core/src/ewridge.rs:5119:20: delete ! in <impl OnlineModel for EwRidge>::window_could_outgrow
+crates/rheon-core/src/ewridge.rs:5123:32: replace * with + in <impl OnlineModel for EwRidge>::window_could_outgrow
+crates/rheon-core/src/ewridge.rs:5123:32: replace * with / in <impl OnlineModel for EwRidge>::window_could_outgrow
+crates/rheon-core/src/ewridge.rs:5129:64: replace + with - in <impl OnlineModel for EwRidge>::window_could_outgrow
+crates/rheon-core/src/ewridge.rs:5129:64: replace + with * in <impl OnlineModel for EwRidge>::window_could_outgrow
+crates/rheon-core/src/ewridge.rs:5129:57: replace + with - in <impl OnlineModel for EwRidge>::window_could_outgrow
+crates/rheon-core/src/ewridge.rs:5129:57: replace + with * in <impl OnlineModel for EwRidge>::window_could_outgrow
+crates/rheon-core/src/ewridge.rs:5129:51: replace - with + in <impl OnlineModel for EwRidge>::window_could_outgrow
+crates/rheon-core/src/ewridge.rs:5129:51: replace - with / in <impl OnlineModel for EwRidge>::window_could_outgrow
+crates/rheon-core/src/ewridge.rs:5129:45: replace - with + in <impl OnlineModel for EwRidge>::window_could_outgrow
+crates/rheon-core/src/ewridge.rs:5129:45: replace - with / in <impl OnlineModel for EwRidge>::window_could_outgrow
+crates/rheon-core/src/lasso.rs:1888:9: replace <impl OnlineModel for Lasso>::window_could_outgrow -> Option<usize> with None
+crates/rheon-core/src/lasso.rs:1888:9: replace <impl OnlineModel for Lasso>::window_could_outgrow -> Option<usize> with Some(0)
+crates/rheon-core/src/lasso.rs:1888:9: replace <impl OnlineModel for Lasso>::window_could_outgrow -> Option<usize> with Some(1)
+crates/rheon-core/src/leaf_linear.rs:428:9: replace PerceptronLeaf::y_sd_after -> f64 with 0.0
+crates/rheon-core/src/leaf_linear.rs:428:9: replace PerceptronLeaf::y_sd_after -> f64 with 1.0
+crates/rheon-core/src/leaf_linear.rs:428:9: replace PerceptronLeaf::y_sd_after -> f64 with -1.0
+crates/rheon-core/src/leaf_linear.rs:429:51: replace / with % in PerceptronLeaf::y_sd_after
+crates/rheon-core/src/leaf_linear.rs:429:51: replace / with * in PerceptronLeaf::y_sd_after
+crates/rheon-core/src/leaf_linear.rs:560:59: replace * with + in PerceptronLeaf::update
+crates/rheon-core/src/leaf_linear.rs:560:59: replace * with / in PerceptronLeaf::update
+crates/rheon-core/src/leaf_linear.rs:560:68: replace * with + in PerceptronLeaf::update
+crates/rheon-core/src/leaf_linear.rs:560:68: replace * with / in PerceptronLeaf::update
+crates/rheon-core/src/leaf_linear.rs:561:46: replace > with == in PerceptronLeaf::update
+crates/rheon-core/src/leaf_linear.rs:561:46: replace > with < in PerceptronLeaf::update
+crates/rheon-core/src/leaf_linear.rs:561:46: replace > with >= in PerceptronLeaf::update
+crates/rheon-core/src/leaf_linear.rs:562:35: replace * with + in PerceptronLeaf::update
+crates/rheon-core/src/leaf_linear.rs:562:35: replace * with / in PerceptronLeaf::update
+crates/rheon-core/src/leaf_linear.rs:562:43: replace / with % in PerceptronLeaf::update
+crates/rheon-core/src/leaf_linear.rs:562:43: replace / with * in PerceptronLeaf::update
+crates/rheon-core/src/marginal.rs:1169:9: replace Marginal::next_bytes -> usize with 0
+crates/rheon-core/src/marginal.rs:1169:9: replace Marginal::next_bytes -> usize with 1
+crates/rheon-core/src/marginal.rs:1185:13: replace + with - in Marginal::next_bytes
+crates/rheon-core/src/marginal.rs:1185:13: replace + with * in Marginal::next_bytes
+crates/rheon-core/src/marginal.rs:1184:13: replace + with - in Marginal::next_bytes
+crates/rheon-core/src/marginal.rs:1184:13: replace + with * in Marginal::next_bytes
+crates/rheon-core/src/marginal.rs:1183:13: replace + with - in Marginal::next_bytes
+crates/rheon-core/src/marginal.rs:1183:13: replace + with * in Marginal::next_bytes
+crates/rheon-core/src/marginal.rs:1177:13: replace + with - in Marginal::next_bytes
+crates/rheon-core/src/marginal.rs:1177:13: replace + with * in Marginal::next_bytes
+crates/rheon-core/src/marglag.rs:705:9: replace MarginalLags::moments_bytes -> usize with 0
+crates/rheon-core/src/marglag.rs:705:9: replace MarginalLags::moments_bytes -> usize with 1
+crates/rheon-core/src/marglag.rs:707:39: replace + with - in MarginalLags::moments_bytes
+crates/rheon-core/src/marglag.rs:707:39: replace + with * in MarginalLags::moments_bytes
+crates/rheon-core/src/marglag.rs:707:25: replace + with - in MarginalLags::moments_bytes
+crates/rheon-core/src/marglag.rs:707:25: replace + with * in MarginalLags::moments_bytes
+crates/rheon-core/src/marglag.rs:714:13: replace + with - in MarginalLags::moments_bytes
+crates/rheon-core/src/marglag.rs:714:13: replace + with * in MarginalLags::moments_bytes
+crates/rheon-core/src/marglag.rs:713:13: replace + with - in MarginalLags::moments_bytes
+crates/rheon-core/src/marglag.rs:713:13: replace + with * in MarginalLags::moments_bytes
+crates/rheon-core/src/marglag.rs:712:13: replace + with - in MarginalLags::moments_bytes
+crates/rheon-core/src/marglag.rs:712:13: replace + with * in MarginalLags::moments_bytes
+crates/rheon-core/src/marglag.rs:711:13: replace + with - in MarginalLags::moments_bytes
+crates/rheon-core/src/marglag.rs:711:13: replace + with * in MarginalLags::moments_bytes
+crates/rheon-core/src/marglag.rs:710:13: replace + with - in MarginalLags::moments_bytes
+crates/rheon-core/src/marglag.rs:710:13: replace + with * in MarginalLags::moments_bytes
+crates/rheon-core/src/model.rs:1786:9: replace OnlineModel::window_could_outgrow -> Option<usize> with Some(0)
+crates/rheon-core/src/model.rs:1786:9: replace OnlineModel::window_could_outgrow -> Option<usize> with Some(1)
+crates/rheon-core/src/qp.rs:489:5: replace solve_ridge_qp -> QpOutcome with Default::default()
+crates/rheon-core/src/qp.rs:536:9: replace Gram::forgets_its_start -> bool with true
+crates/rheon-core/src/qp.rs:536:9: replace Gram::forgets_its_start -> bool with false
+crates/rheon-core/src/qp.rs:538:65: replace + with - in Gram::forgets_its_start
+crates/rheon-core/src/qp.rs:538:65: replace + with * in Gram::forgets_its_start
+crates/rheon-core/src/qp.rs:538:60: replace + with - in Gram::forgets_its_start
+crates/rheon-core/src/qp.rs:538:60: replace + with * in Gram::forgets_its_start
+crates/rheon-core/src/qp.rs:538:56: replace * with + in Gram::forgets_its_start
+crates/rheon-core/src/qp.rs:538:56: replace * with / in Gram::forgets_its_start
+crates/rheon-core/src/qp.rs:539:46: replace || with && in Gram::forgets_its_start
+crates/rheon-core/src/qp.rs:539:21: replace && with || in Gram::forgets_its_start
+crates/rheon-core/src/qp.rs:552:9: replace Gram::shifted_forgets_its_start -> bool with true
+crates/rheon-core/src/qp.rs:552:9: replace Gram::shifted_forgets_its_start -> bool with false
+crates/rheon-core/src/qp.rs:554:60: replace + with - in Gram::shifted_forgets_its_start
+crates/rheon-core/src/qp.rs:554:60: replace + with * in Gram::shifted_forgets_its_start
+crates/rheon-core/src/qp.rs:554:56: replace * with + in Gram::shifted_forgets_its_start
+crates/rheon-core/src/qp.rs:554:56: replace * with / in Gram::shifted_forgets_its_start
+crates/rheon-core/src/qp.rs:555:46: replace || with && in Gram::shifted_forgets_its_start
+crates/rheon-core/src/qp.rs:555:21: replace && with || in Gram::shifted_forgets_its_start
+crates/rheon-core/src/qp.rs:565:5: replace shifts_forget -> bool with true
+crates/rheon-core/src/qp.rs:565:5: replace shifts_forget -> bool with false
+crates/rheon-core/src/qp.rs:567:43: replace && with || in shifts_forget
+crates/rheon-core/src/qp.rs:567:37: replace > with == in shifts_forget
+crates/rheon-core/src/qp.rs:567:37: replace > with < in shifts_forget
+crates/rheon-core/src/qp.rs:567:37: replace > with >= in shifts_forget
+crates/rheon-core/src/qp.rs:567:52: replace > with == in shifts_forget
+crates/rheon-core/src/qp.rs:567:52: replace > with < in shifts_forget
+crates/rheon-core/src/qp.rs:567:52: replace > with >= in shifts_forget
+crates/rheon-core/src/qp.rs:567:76: replace * with + in shifts_forget
+crates/rheon-core/src/qp.rs:567:76: replace * with / in shifts_forget
+crates/rheon-core/src/qp.rs:567:58: replace * with + in shifts_forget
+crates/rheon-core/src/qp.rs:567:58: replace * with / in shifts_forget
+crates/rheon-core/src/qp.rs:623:38: replace || with && in solve_ridge_qp_of
+crates/rheon-core/src/qp.rs:623:54: replace && with || in solve_ridge_qp_of
+crates/rheon-core/src/qp.rs:623:48: replace > with == in solve_ridge_qp_of
+crates/rheon-core/src/qp.rs:623:48: replace > with < in solve_ridge_qp_of
+crates/rheon-core/src/qp.rs:623:48: replace > with >= in solve_ridge_qp_of
+crates/rheon-core/src/qp.rs:625:9: replace && with || in solve_ridge_qp_of
+crates/rheon-core/src/qp.rs:627:23: replace * with + in solve_ridge_qp_of
+crates/rheon-core/src/qp.rs:627:23: replace * with / in solve_ridge_qp_of
+crates/rheon-core/src/qp.rs:627:37: replace + with - in solve_ridge_qp_of
+crates/rheon-core/src/qp.rs:627:37: replace + with * in solve_ridge_qp_of
+crates/rheon-core/src/qp.rs:627:33: replace * with + in solve_ridge_qp_of
+crates/rheon-core/src/qp.rs:627:33: replace * with / in solve_ridge_qp_of
+crates/rheon-core/src/qp.rs:632:46: replace && with || in solve_ridge_qp_of
+crates/rheon-core/src/qp.rs:632:34: replace && with || in solve_ridge_qp_of
+crates/rheon-core/src/qp.rs:632:27: replace == with != in solve_ridge_qp_of
+crates/rheon-core/src/qp.rs:632:37: delete ! in solve_ridge_qp_of
+crates/rheon-core/src/qp.rs:632:49: delete ! in solve_ridge_qp_of
+crates/rheon-core/src/qp.rs:635:25: replace match guard forgets && w.len() == k && w.iter().all(|v| v.is_finite()) with true in solve_ridge_qp_of
+crates/rheon-core/src/qp.rs:635:25: replace match guard forgets && w.len() == k && w.iter().all(|v| v.is_finite()) with false in solve_ridge_qp_of
+crates/rheon-core/src/qp.rs:638:26: replace match guard !forgets && ridge > 0.0 with true in solve_ridge_qp_of
+crates/rheon-core/src/qp.rs:638:26: replace match guard !forgets && ridge > 0.0 with false in solve_ridge_qp_of
+crates/rheon-core/src/qp.rs:635:49: replace && with || in solve_ridge_qp_of
+crates/rheon-core/src/qp.rs:635:33: replace && with || in solve_ridge_qp_of
+crates/rheon-core/src/qp.rs:635:44: replace == with != in solve_ridge_qp_of
+crates/rheon-core/src/qp.rs:638:35: replace && with || in solve_ridge_qp_of
+crates/rheon-core/src/qp.rs:638:26: delete ! in solve_ridge_qp_of
+crates/rheon-core/src/qp.rs:638:44: replace > with == in solve_ridge_qp_of
+crates/rheon-core/src/qp.rs:638:44: replace > with < in solve_ridge_qp_of
+crates/rheon-core/src/qp.rs:638:44: replace > with >= in solve_ridge_qp_of
+crates/rheon-core/src/qp.rs:810:5: replace forgets_its_start -> bool with true
+crates/rheon-core/src/qp.rs:810:5: replace forgets_its_start -> bool with false
+crates/rheon-core/src/qp.rs:812:16: replace * with + in forgets_its_start
+crates/rheon-core/src/qp.rs:812:16: replace * with / in forgets_its_start
+crates/rheon-core/src/qp.rs:815:21: replace + with - in forgets_its_start
+crates/rheon-core/src/qp.rs:815:21: replace + with * in forgets_its_start
+crates/rheon-core/src/qp.rs:815:17: replace * with + in forgets_its_start
+crates/rheon-core/src/qp.rs:815:17: replace * with / in forgets_its_start
+crates/rheon-core/src/qp.rs:815:36: replace + with - in forgets_its_start
+crates/rheon-core/src/qp.rs:815:36: replace + with * in forgets_its_start
+crates/rheon-core/src/qp.rs:815:32: replace * with + in forgets_its_start
+crates/rheon-core/src/qp.rs:815:32: replace * with / in forgets_its_start
+crates/rheon-core/src/qp.rs:817:17: replace + with - in forgets_its_start
+crates/rheon-core/src/qp.rs:817:17: replace + with * in forgets_its_start
+crates/rheon-core/src/qp.rs:817:13: replace * with + in forgets_its_start
+crates/rheon-core/src/qp.rs:817:13: replace * with / in forgets_its_start
+crates/rheon-core/src/qp.rs:817:50: replace * with + in forgets_its_start
+crates/rheon-core/src/qp.rs:817:50: replace * with / in forgets_its_start
+crates/rheon-core/src/qp.rs:817:38: replace + with - in forgets_its_start
+crates/rheon-core/src/qp.rs:817:38: replace + with * in forgets_its_start
+crates/rheon-core/src/qp.rs:817:33: replace + with - in forgets_its_start
+crates/rheon-core/src/qp.rs:817:33: replace + with * in forgets_its_start
+crates/rheon-core/src/qp.rs:817:29: replace * with + in forgets_its_start
+crates/rheon-core/src/qp.rs:817:29: replace * with / in forgets_its_start
+crates/rheon-core/src/qp.rs:817:57: replace - with + in forgets_its_start
+crates/rheon-core/src/qp.rs:817:57: replace - with / in forgets_its_start
+crates/rheon-core/src/qp.rs:820:51: replace * with + in forgets_its_start
+crates/rheon-core/src/qp.rs:820:51: replace * with / in forgets_its_start
+crates/rheon-core/src/qp.rs:820:46: replace + with - in forgets_its_start
+crates/rheon-core/src/qp.rs:820:46: replace + with * in forgets_its_start
+crates/rheon-core/src/qp.rs:821:27: replace * with + in forgets_its_start
+crates/rheon-core/src/qp.rs:821:27: replace * with / in forgets_its_start
+crates/rheon-core/src/qp.rs:823:12: delete ! in forgets_its_start
+crates/rheon-core/src/qp.rs:823:26: replace && with || in forgets_its_start
+crates/rheon-core/src/qp.rs:823:20: replace > with == in forgets_its_start
+crates/rheon-core/src/qp.rs:823:20: replace > with < in forgets_its_start
+crates/rheon-core/src/qp.rs:823:20: replace > with >= in forgets_its_start
+crates/rheon-core/src/qp.rs:827:27: replace + with - in forgets_its_start
+crates/rheon-core/src/qp.rs:827:27: replace + with * in forgets_its_start
+crates/rheon-core/src/qp.rs:827:23: replace + with - in forgets_its_start
+crates/rheon-core/src/qp.rs:827:23: replace + with * in forgets_its_start
+crates/rheon-core/src/qp.rs:828:28: replace / with % in forgets_its_start
+crates/rheon-core/src/qp.rs:828:28: replace / with * in forgets_its_start
+crates/rheon-core/src/qp.rs:830:20: replace -= with += in forgets_its_start
+crates/rheon-core/src/qp.rs:830:20: replace -= with /= in forgets_its_start
+crates/rheon-core/src/qp.rs:830:25: replace * with + in forgets_its_start
+crates/rheon-core/src/qp.rs:830:25: replace * with / in forgets_its_start
+crates/rheon-core/src/vector_ar.rs:1219:9: replace <impl OnlineModel for VectorAr>::window_could_outgrow -> Option<usize> with None
+crates/rheon-core/src/vector_ar.rs:1219:9: replace <impl OnlineModel for VectorAr>::window_could_outgrow -> Option<usize> with Some(0)
+crates/rheon-core/src/vector_ar.rs:1219:9: replace <impl OnlineModel for VectorAr>::window_could_outgrow -> Option<usize> with Some(1)
+crates/rheon-core/src/ewcov/diag.rs:281:9: replace EwCovDiag::means_lo -> &[f64] with Vec::leak(Vec::new())
+crates/rheon-core/src/ewcov/diag.rs:281:9: replace EwCovDiag::means_lo -> &[f64] with Vec::leak(vec![0.0])
+crates/rheon-core/src/ewcov/diag.rs:281:9: replace EwCovDiag::means_lo -> &[f64] with Vec::leak(vec![1.0])
+crates/rheon-core/src/ewcov/diag.rs:281:9: replace EwCovDiag::means_lo -> &[f64] with Vec::leak(vec![-1.0])
+crates/rheon-core/src/ewridge/bounded.rs:189:36: replace || with && in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:189:52: replace && with || in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:189:46: replace > with == in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:189:46: replace > with < in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:189:46: replace > with >= in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:190:29: replace && with || in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:190:88: replace * with + in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:190:88: replace * with / in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:191:37: replace && with || in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:191:25: replace && with || in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:191:18: replace == with != in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:191:28: delete ! in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:191:40: delete ! in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:192:23: replace += with -= in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:192:23: replace += with *= in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:209:33: replace match guard forgets && p.len() == kc && p.iter().all(|v| v.is_finite()) with true in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:209:33: replace match guard forgets && p.len() == kc && p.iter().all(|v| v.is_finite()) with false in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:212:34: replace match guard !forgets && ridge > 0.0 with true in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:212:34: replace match guard !forgets && ridge > 0.0 with false in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:209:58: replace && with || in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:209:41: replace && with || in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:209:52: replace == with != in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:212:43: replace && with || in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:212:34: delete ! in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:212:52: replace > with == in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:212:52: replace > with < in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/bounded.rs:212:52: replace > with >= in EwRidge::solve_bounded
+crates/rheon-core/src/ewridge/prior.rs:1046:55: replace + with - in EwRidge::solve_bounded_with_prior
+crates/rheon-core/src/ewridge/prior.rs:1046:55: replace + with * in EwRidge::solve_bounded_with_prior
+crates/rheon-core/src/ewridge/prior.rs:1099:33: replace * with + in EwRidge::solve_bounded_with_prior
+crates/rheon-core/src/ewridge/prior.rs:1099:33: replace * with / in EwRidge::solve_bounded_with_prior
+crates/rheon-core/src/ewridge/prior.rs:1099:25: replace * with + in EwRidge::solve_bounded_with_prior
+crates/rheon-core/src/ewridge/prior.rs:1099:25: replace * with / in EwRidge::solve_bounded_with_prior
+crates/rheon-core/src/ewridge/prior.rs:1107:40: replace + with - in EwRidge::solve_bounded_with_prior
+crates/rheon-core/src/ewridge/prior.rs:1107:40: replace + with * in EwRidge::solve_bounded_with_prior
+crates/rheon-core/src/ewridge/prior.rs:1175:48: replace - with + in EwRidge::solve_bounded_with_prior
+crates/rheon-core/src/ewridge/prior.rs:1175:48: replace - with / in EwRidge::solve_bounded_with_prior
+crates/rheon-core/src/ewridge/prior.rs:1175:60: replace * with + in EwRidge::solve_bounded_with_prior
+crates/rheon-core/src/ewridge/prior.rs:1175:60: replace * with / in EwRidge::solve_bounded_with_prior
+crates/rheon-core/src/ewridge/prior.rs:1182:40: replace + with - in EwRidge::solve_bounded_with_prior
+crates/rheon-core/src/ewridge/prior.rs:1182:40: replace + with * in EwRidge::solve_bounded_with_prior
+crates/rheon-core/src/ewridge/prior.rs:1254:33: replace * with + in EwRidge::solve_bounded_with_prior
+crates/rheon-core/src/ewridge/prior.rs:1254:33: replace * with / in EwRidge::solve_bounded_with_prior
+crates/rheon-core/src/ewridge/prior.rs:1254:25: replace * with + in EwRidge::solve_bounded_with_prior
+crates/rheon-core/src/ewridge/prior.rs:1254:25: replace * with / in EwRidge::solve_bounded_with_prior
+crates/rheon-core/src/ewridge/prior.rs:1308:54: replace * with + in EwRidge::solve_bounded_with_prior
+crates/rheon-core/src/ewridge/prior.rs:1308:54: replace * with / in EwRidge::solve_bounded_with_prior
+crates/rheon-core/src/ewridge/prior.rs:1381:31: replace * with + in EwRidge::solve_bounded_with_prior
+crates/rheon-core/src/ewridge/prior.rs:1381:31: replace * with / in EwRidge::solve_bounded_with_prior
+crates/rheon-core/src/ewridge/prior.rs:1429:5: replace penalty_centre -> Vec<f64> with vec![]
+crates/rheon-core/src/ewridge/prior.rs:1429:5: replace penalty_centre -> Vec<f64> with vec![0.0]
+crates/rheon-core/src/ewridge/prior.rs:1429:5: replace penalty_centre -> Vec<f64> with vec![1.0]
+crates/rheon-core/src/ewridge/prior.rs:1429:5: replace penalty_centre -> Vec<f64> with vec![-1.0]
+crates/rheon-core/src/ewridge/prior.rs:1432:53: replace + with - in penalty_centre
+crates/rheon-core/src/ewridge/prior.rs:1432:53: replace + with * in penalty_centre
+crates/rheon-core/src/ewridge/prior.rs:1432:24: replace * with + in penalty_centre
+crates/rheon-core/src/ewridge/prior.rs:1432:24: replace * with / in penalty_centre
+crates/rheon-core/src/ewridge/prior.rs:1432:57: replace * with + in penalty_centre
+crates/rheon-core/src/ewridge/prior.rs:1432:57: replace * with / in penalty_centre
+crates/rheon-core/src/ewridge/prior.rs:1433:22: replace > with == in penalty_centre
+crates/rheon-core/src/ewridge/prior.rs:1433:22: replace > with < in penalty_centre
+crates/rheon-core/src/ewridge/prior.rs:1433:22: replace > with >= in penalty_centre
+crates/rheon-core/src/ewridge/prior.rs:1433:18: replace + with - in penalty_centre
+crates/rheon-core/src/ewridge/prior.rs:1433:18: replace + with * in penalty_centre
+crates/rheon-core/src/ewridge/prior.rs:1433:33: replace / with % in penalty_centre
+crates/rheon-core/src/ewridge/prior.rs:1433:33: replace / with * in penalty_centre
+crates/rheon-core/src/ewridge/prior.rs:1433:38: replace + with - in penalty_centre
+crates/rheon-core/src/ewridge/prior.rs:1433:38: replace + with * in penalty_centre
+crates/rheon-core/src/ewridge/prior.rs:1452:5: replace start -> Vec<f64> with vec![]
+crates/rheon-core/src/ewridge/prior.rs:1452:5: replace start -> Vec<f64> with vec![0.0]
+crates/rheon-core/src/ewridge/prior.rs:1452:5: replace start -> Vec<f64> with vec![1.0]
+crates/rheon-core/src/ewridge/prior.rs:1452:5: replace start -> Vec<f64> with vec![-1.0]
+crates/rheon-core/src/ewridge/prior.rs:1454:16: replace match guard p.iter().all(|v| v.is_finite()) && gram.shifted_forgets_its_start(a, centre.len(), qp, shift) with true in start
+crates/rheon-core/src/ewridge/prior.rs:1454:16: replace match guard p.iter().all(|v| v.is_finite()) && gram.shifted_forgets_its_start(a, centre.len(), qp, shift) with false in start
+crates/rheon-core/src/ewridge/prior.rs:1452:44: replace + with - in start
+crates/rheon-core/src/ewridge/prior.rs:1452:44: replace + with * in start
+crates/rheon-core/src/ewridge/prior.rs:1455:17: replace && with || in start
+crates/rheon-core/src/lasso/bytes.rs:11:9: replace Lasso::next_bytes -> usize with 0
+crates/rheon-core/src/lasso/bytes.rs:11:9: replace Lasso::next_bytes -> usize with 1
+crates/rheon-core/src/lasso/bytes.rs:11:50: delete ! in Lasso::next_bytes
+crates/rheon-core/src/lasso/bytes.rs:13:13: replace + with - in Lasso::next_bytes
+crates/rheon-core/src/lasso/bytes.rs:13:13: replace + with * in Lasso::next_bytes
+crates/rheon-core/src/lasso/bytes.rs:12:13: replace + with - in Lasso::next_bytes
+crates/rheon-core/src/lasso/bytes.rs:12:13: replace + with * in Lasso::next_bytes
+crates/rheon-core/src/lasso/bytes.rs:23:9: replace Lasso::could_outgrow -> Option<usize> with None
+crates/rheon-core/src/lasso/bytes.rs:23:9: replace Lasso::could_outgrow -> Option<usize> with Some(0)
+crates/rheon-core/src/lasso/bytes.rs:23:9: replace Lasso::could_outgrow -> Option<usize> with Some(1)
+crates/rheon-core/src/lasso/bytes.rs:24:26: replace || with && in Lasso::could_outgrow
+crates/rheon-core/src/lasso/bytes.rs:24:12: delete ! in Lasso::could_outgrow
+crates/rheon-core/src/lasso/bytes.rs:24:50: replace == with != in Lasso::could_outgrow
+crates/rheon-core/src/lasso/bytes.rs:27:20: delete ! in Lasso::could_outgrow
+crates/rheon-core/src/lasso/bytes.rs:31:56: replace + with - in Lasso::could_outgrow
+crates/rheon-core/src/lasso/bytes.rs:31:56: replace + with * in Lasso::could_outgrow
+crates/rheon-core/src/lasso/bytes.rs:31:50: replace - with + in Lasso::could_outgrow
+crates/rheon-core/src/lasso/bytes.rs:31:50: replace - with / in Lasso::could_outgrow

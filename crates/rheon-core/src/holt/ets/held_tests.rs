@@ -179,8 +179,10 @@ fn a_refused_buckets_step_is_carried_to_the_next_learned() {
     assert_eq!(started(&[next]).since[0], 0.0);
     assert_eq!(started(&[next, refused]).since[0], 5.0);
 
-    let with = started(&[next, refused, (200.0, 1.0, 12.0)]);
-    let without = started(&[next, (200.0, 6.0, 12.0)]);
+    // Six steps on, the level is carried to near -56. A value learned there
+    // must lift it above 0 and leave the factor above 0: 320 does both.
+    let with = started(&[next, refused, (320.0, 1.0, 12.0)]);
+    let without = started(&[next, (320.0, 6.0, 12.0)]);
     assert_eq!(with.since[0], 0.0);
     assert_eq!(
         (with.level[0].to_bits(), with.trend[0].to_bits()),

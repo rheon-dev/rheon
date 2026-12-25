@@ -118,8 +118,9 @@ def test_an_explicit_cadences_first_period_is_the_default_schedule(model, extra,
     explicit, default = run(**kw), run()
     assert explicit.head(149).equals(default.head(149), null_equal=True)
     # And from the period's end the explicit cadence alone: the fit moves on
-    # rows 149, 299, ... and holds between.
-    coef = explicit["coef"].to_list()
+    # rows 149, 299, ... and holds between. By the slope: a `quantile`'s
+    # intercept carries the level it is served at, which every row moves.
+    coef = [c and c[1] for c in explicit["coef"].to_list()]
     moved = [i for i in range(149, 1_000) if coef[i] != coef[i - 1]]
     assert moved == list(range(149, 1_000, 150)), moved
     # The evidence the period acts: its fit moved on most of its rows (every
@@ -128,7 +129,7 @@ def test_an_explicit_cadences_first_period_is_the_default_schedule(model, extra,
     # / 50` of its floor, a row per unknown, no row can read a solve before
     # the next comes due, and none is run (task 311).
     assert (model == "ewridge") == (coef[0] is None), coef[:3]
-    fits = {tuple(c) for c in coef[:149] if c is not None}
+    fits = {c for c in coef[:149] if c is not None}
     print(f"{model}, {cadence}: {len(fits)} fits in the first period")
     assert len(fits) > 100, len(fits)
 
@@ -193,8 +194,10 @@ def millisecond_rows(n: int, unit: str) -> tuple[pl.DataFrame, np.ndarray]:
 
 def solves(out: pl.DataFrame) -> list[int]:
     """The rows a solve happened at: where ``coef``, written on every row,
-    changes (a row's ``coef`` is the fit after it)."""
-    coef = out["m"].struct.field("coef").to_list()
+    changes (a row's ``coef`` is the fit after it). By the slope alone: a
+    ``quantile``'s intercept carries the level it is served at, which every
+    learned row moves."""
+    coef = [c and c[1] for c in out["m"].struct.field("coef").to_list()]
     return [i for i, c in enumerate(coef) if c is not None and (i == 0 or c != coef[i - 1])]
 
 
@@ -476,6 +479,10 @@ def test_inf_and_any_value_past_the_threshold_never_solve(model, extra, cap):
     inner = next(iter(state.values()))
     assert inner["first_period_by_share"] is False
     coef = inf["coef"].to_list()
+    if model == "quantile":
+        # Its intercept takes in the level it is served with while it warms
+        # up, which moves with each residual; a solve moves the slopes.
+        coef = [c and c[1:] for c in coef]
     moved = [i for i in range(1, df.height) if coef[i] != coef[i - 1]]
     print(f"{model}, cap {cap}: the fit moved on {moved[:6]}... ({len(moved)} rows)")
     if cap is None:

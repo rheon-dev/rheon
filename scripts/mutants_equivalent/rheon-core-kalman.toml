@@ -100,7 +100,8 @@ why = """the mutant adds `g_i z_0` where the original does not -- in every \
 slot when `coupled` is false and in the intercept's when it is true -- \
 and `g_i` is ±0 there: `g` starts at zeros, `coupling` writes `g_0 = 0`, \
 and it returns false before writing or with every `g_i` ±0; `±0 + \
-phi_i z_i` is `phi_i z_i`"""
+phi_i z_i` is `phi_i z_i`. The same line in the discount form reads the \
+`g` that `discount_coupling` leaves, on the same terms, beside `scale_i z_i`"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/kalman.rs"
@@ -923,3 +924,164 @@ function = "Kalman::finish_nonlinear_row"
 mutation = "replace > with >="
 line_has = "if self.cfg.standardize && weight > 0.0 {"
 why = """without `standardize` `follow_the_moments` finds no drift and returns, and a row of weight 0 leaves the moments where the last row's call left them"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::discount_factors_with_f"
+mutation = "replace && with ||"
+line_has = "else if f2.is_finite() && f2 > 0.0 {"
+why = """a step of the clock is at least 0, so `f` is at least 1 and `f2` at least 1 or infinite: `f2 > 0` holds, and at an infinite `f2` the guarded `(cap / f2) * (1 - 2e-12)` is the 0 the other arm gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::discount_factors_with_f"
+mutation = "replace > with >="
+line_has = "else if f2.is_finite() && f2 > 0.0 {"
+why = """a step of the clock is at least 0, so `f2 = f * f` is at least 1: no finite `f2` is 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::discount_factors_with_f"
+mutation = "replace > with >="
+line_has = "if fast_thresh > 0.0 {"
+why = """at a threshold of 0 no slot that holds anything passes, so the shortcut answers only with every slope's and the intercept's variance 0 or the intercept open and empty, and answers `Noop`, as the general path does there"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::discount_factors_with_f"
+mutation = "replace && with ||"
+line_has = "if stdz && off == 1 && !open {"
+why = """`sum_p` and `sum_c2` are read only where `stdz`, `off == 1` and `!open` all hold, and there each form of the condition holds too (both `&&`)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::discount_factors_with_f"
+mutation = "replace > with >="
+line_has = "if p0 > 0.0 && p0 <= fast_thresh {"
+why = """`!open` with an intercept means `p0 != 0`, so `p0 > 0` and `p0 >= 0` pick the same values"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::weight_scale"
+mutation = "replace > with >="
+line_has = "(n > 0.0 && v > 0.0 && v.is_finite()).then_some(v)"
+columns = [12]
+why = """at `n = 0` the quotient `v = w / n` is infinite or NaN, which `v.is_finite()` or `v > 0.0` refuses"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::exceeds_anchor_drift"
+mutation = "replace < with <="
+line_has = "|| (ai < 0.55 && 1.0 / ai - 1.0 > ANCHOR_DRIFT)"
+why = """at `a = 0.55` itself `1 / a - 1` is 0.82, under `ANCHOR_DRIFT`, so the pre-filter's two forms answer alike"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::prior_cap"
+mutation = "replace / with *"
+line_has = "self.cfg.p0 * (noise / w)"
+why = """this arm is reached without `obs_var` and out of units of the noise, where no weight is read (`calibrated_cfg` is false) and `w` is 1"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::prior_cap"
+mutation = "replace / with *"
+line_has = "self.basis[pi].noise() {\n            self.cfg.p0 * (r / w)"
+why = """this arm is reached without `obs_var` and out of units of the noise, where no weight is read (`calibrated_cfg` is false) and `w` is 1"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "RowPosterior<'_>::mode"
+mutation = "replace / with %"
+line_has = "let f0 = 0.0 / (2.0 * v) + weight * obs.deviance_libm(y, mu0) / (2.0 * phi);"
+columns = [30]
+why = """The term is the prior's part of `f` at `δ = 0`, 0 over a number above 0: `iterated_step` refuses a `v` that is not finite and above 0 before the row is made. `0 % (2v)` is 0 as `0 / (2v)` is."""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "RowPosterior<'_>::mode"
+mutation = "replace * with +"
+line_has = "let f0 = 0.0 / (2.0 * v) + weight * obs.deviance_libm(y, mu0) / (2.0 * phi);"
+columns = [37]
+why = """The term is the prior's part of `f` at `δ = 0`, 0 over a number above 0: `iterated_step` refuses a `v` that is not finite and above 0 before the row is made. `0 / (2 + v)` is 0."""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "RowPosterior<'_>::mode"
+mutation = "replace * with /"
+line_has = "let f0 = 0.0 / (2.0 * v) + weight * obs.deviance_libm(y, mu0) / (2.0 * phi);"
+columns = [37]
+why = """The term is the prior's part of `f` at `δ = 0`, 0 over a number above 0: `iterated_step` refuses a `v` that is not finite and above 0 before the row is made. `0 / (2 / v)` is 0, `2 / v` being above 0 or infinite."""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::prior_quad"
+mutation = "replace * with /"
+line_has = "g[i] * za[0] + scale[i] * za[i]"
+columns = [34]
+why = """the first `*` only (column 34; the second is caught): `za[0]` is \
+the intercept's 1, and the discount couples only with an intercept, so \
+`g_i / 1` is `g_i · 1`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::discount_factors_with_f"
+mutation = "replace > with >="
+line_has = "if p0 > 0.0 && d0_upper <= fast_thresh && (any_sized || b < 0.5 * p0) {"
+why = """the arm runs only with an intercept (`off == 1`) that is not open, \
+and `open` is `fit_intercept && p[0] == 0.0`: `p0` is never 0 here"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::discount_factors_with_f"
+mutation = "replace < with <="
+line_has = "if p0 > 0.0 && d0_upper <= fast_thresh && (any_sized || b < 0.5 * p0) {"
+why = """`b` is read only where no slope is sized, where it is 0: the test is \
+`0 < p0 / 2`, true for every `p0` but `2^-1074`, whose half rounds to 0. \
+There the mutant takes the fast path and the original the slow one, which \
+finds one sized slot, so no eigen cap, and makes the same plan from `p0`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::discount_factors_with_f"
+mutation = "replace * with +"
+line_has = "if p0 > 0.0 && d0_upper <= fast_thresh && (any_sized || b < 0.5 * p0) {"
+why = """`b` is 0 where this is read (`replace < with <=` here), and \
+`0 < 0.5 + p0` differs from `0 < 0.5 * p0` only at `p0 = 2^-1074`, where the \
+two paths make the same plan"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::discount_factors_with_f"
+mutation = "replace * with /"
+line_has = "if p0 > 0.0 && d0_upper <= fast_thresh && (any_sized || b < 0.5 * p0) {"
+why = """`b` is 0 where this is read (`replace < with <=` here), and \
+`0 < 0.5 / p0`, above 0 at every finite `p0 > 0`, differs from \
+`0 < 0.5 * p0` only at `p0 = 2^-1074`, where the two paths make the same \
+plan"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "<impl pulp::WithSimd for TakeRowLanes<'_>>::with_simd"
+mutation = "replace > with >="
+line_has = "if nb > 0 {"
+why = """at `nb = 0` the block runs over empty chunks and no last lane: it \
+writes nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "<impl pulp::WithSimd for TakeRowLanes<'_>>::with_simd"
+mutation = "replace > with >="
+line_has = "if nf > 0 {"
+why = """at `nf = 0` the block runs over empty chunks and no last lane: it \
+writes nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "<impl pulp::WithSimd for MatvecSymLanes<'_>>::with_simd"
+mutation = "replace > with >="
+line_has = "if rem_v > 0 || nt > 0 {"
+why = """both `>` on the line: with either test always true, a product with \
+no lane and no entry left over makes one more pass over the rows, in which \
+every write is guarded by `rem_v > 0` or `> 1` or `> 2` or is over `0..nt`, \
+so nothing reaches `out`"""

@@ -2020,9 +2020,7 @@ impl OnlineModel for Spectral {
     fn window_shadow(&self) -> Option<crate::WindowShadow> {
         let win = self.win.as_ref()?;
         let bytes = block_bytes(&self.cfg);
-        Some(crate::WindowShadow::new(win.clock, &win.ring, || {
-            BlockMark(bytes)
-        }))
+        Some(crate::WindowShadow::new(win.clock, &win.ring, bytes))
     }
 
     fn window_bytes(&self) -> u64 {
@@ -2033,7 +2031,7 @@ impl OnlineModel for Spectral {
         let bytes = block_bytes(&self.cfg);
         self.win
             .as_ref()
-            .is_some_and(|win| win.ring.could_refuse(rows, || BlockMark(bytes)))
+            .is_some_and(|win| win.ring.could_refuse(rows, bytes))
     }
 
     fn state(&self) -> State {

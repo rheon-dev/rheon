@@ -265,3 +265,53 @@ mutation = "delete -"
 line_has = "let ln_q = if hi > -5.0 {"
 kind = "below-error"
 why = """the two forms of `ln q` are one identity; `ll` and the ratios differ by at most 2.8e-11, on the narrowest brackets read by their ends (`width * max(1, |m|)` just above 2e-4), where the original is itself off by up to 2.3e-11 and the mutant by 1.4e-11 (against 60-digit arithmetic, `m` from -5 to 0)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit.rs"
+function = "TobitCfg::first_check"
+mutation = "replace TobitCfg::first_check -> u32 with 0"
+line_has = "crate::refit_rule::first_check(self.n_params(), u32::MAX)"
+kind = "loop"
+why = """the tries' schedule doubles from the first check (`while at < n { at *= 2 }` in \
+`Tobit::due`), and doubling 0 gives 0 for ever, so a model that reaches a try never returns"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/refit.rs"
+function = "Tobit::try_fit"
+mutation = "replace && with ||"
+line_has = "while self.start[j].held(d.width()) > room && !self.start[j].done {"
+kind = "loop"
+why = """with `||` a target not yet committed stays in the loop whatever it \
+holds: once its buffer is empty each shed takes nothing, for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/refit.rs"
+function = "Tobit::try_fit"
+mutation = "replace > with <"
+line_has = "while self.start[j].held(d.width()) > room && !self.start[j].done {"
+kind = "loop"
+why = """with `<` the loop runs while the buffer holds less than its room, and \
+shedding only takes rows, so it sheds nothing from an empty buffer for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/refit.rs"
+function = "Tobit::try_fit"
+mutation = "replace + with -"
+line_has = "let scale = (held_w + s.frozen_w).max(unit);"
+kind = "below-error"
+why = """only a sliding buffer's frozen weight is above 0, and taking it off \
+tightens the Newton stop (`DECREMENT * scale`, and the step's rounding slack): \
+over six sliding streams one commit took one more pass and its `psi` moved by \
+1.3e-8 relative, within the stop's own error"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "ln_cdf"
+mutation = "replace > with >="
+line_has = """
+pub(super) fn ln_cdf(a: f64) -> f64 {
+    if a > 0.0 {"""
+kind = "rounding"
+why = """the two part only at `a = 0`, where `ln_1p(-Φ(-0))` and `ln Φ(0)` are \
+both `-ln 2`: the same double here (measured 0), and at most a rounding \
+of it apart on another math library"""

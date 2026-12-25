@@ -53,7 +53,7 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
     if regenerating() {
         return;
     }
-    const FORMS: [(&str, &[&str]); 469] = [
+    const FORMS: [(&str, &[&str]); 481] = [
         // PLAN 753, schema 75: `Σw²` beside each weight the default
         // `min_weight` floor reads on Kish's size.
         ("pa_kish", &["model", "Pa", "kish"]),
@@ -1310,6 +1310,47 @@ fn every_layout_a_schema_moved_is_written_by_a_fixture() {
         ("quantile_uneven", &["model", "Robust", "wsq"]),
         ("quantile_mad", &["model", "Robust", "iqr"]),
         ("quantile_refit_done", &["model", "Robust", "iqr"]),
+        // The store a quantile's level is read from (PLAN 889): one a target,
+        // where the fit has moved on it and its rows' size, and the features'
+        // means where the fit's scales keep none.
+        ("quantile_mad", &["model", "Robust", "level"]),
+        ("quantile_refit_done", &["model", "Robust", "level"]),
+        (
+            "quantile_refit_done",
+            &["model", "Robust", "level", "0", "moved"],
+        ),
+        (
+            "quantile_refit_done",
+            &["model", "Robust", "level", "0", "per_row"],
+        ),
+        // The bet against the level it serves, and the rows a state from before
+        // schema 76 has no residuals of (`a_bet_in_progress_and_the_rows_never_read_are_frozen` holds the values).
+        (
+            "quantile_raw",
+            &["model", "Robust", "level", "0", "bet", "wealth"],
+        ),
+        (
+            "quantile_raw",
+            &["model", "Robust", "level", "0", "bet", "under"],
+        ),
+        (
+            "quantile_raw",
+            &["model", "Robust", "level", "0", "bet", "rows"],
+        ),
+        (
+            "quantile_raw",
+            &["model", "Robust", "level", "0", "bet", "held"],
+        ),
+        (
+            "quantile_older",
+            &["model", "Robust", "level", "0", "unread"],
+        ),
+        (
+            "quantile_older",
+            &["model", "Robust", "level", "0", "stood"],
+        ),
+        ("quantile_raw", &["model", "Robust", "level", "0", "centre"]),
+        ("quantile_raw", &["model", "Robust", "level", "1", "centre"]),
         // `expectile`'s features' moments at the rows' raw weights under a
         // ridge (PLAN 678): each feature's mean and spread beside an
         // intercept, its mean square without one; at weights 0 to 2.5.
@@ -2502,4 +2543,50 @@ fn a_flat_windows_low_parts_are_written_by_a_fixture() {
     ] {
         assert!(found(name).is_empty(), "{name}: a low part under a decay");
     }
+}
+
+/// Past their first values: a target whose bet stands above where one starts,
+/// with the weight of its rows, and one that still counts rows its store never
+/// had, at a level its fit has moved from.
+#[test]
+fn a_bet_in_progress_and_the_rows_never_read_are_frozen() {
+    if regenerating() {
+        return;
+    }
+    let of = |name: &str| -> Vec<[f64; 6]> {
+        let f = frozen::ALL.iter().find(|f| f.name == name).expect(name);
+        let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
+        let level = at(&v, &["model", "Robust", "level"]).unwrap();
+        let read = |t: &rmpv::Value, path: &[&str]| at(t, path).unwrap().as_f64().unwrap();
+        let held = |t: &rmpv::Value| {
+            let of = |v: &rmpv::Value| {
+                v.as_array()
+                    .unwrap()
+                    .iter()
+                    .filter_map(|b| b.as_f64())
+                    .sum::<f64>()
+            };
+            let sides = ["neg", "pos"].map(|s| of(at(t, &["sketch", s, "buckets"]).unwrap()));
+            (sides[0] + sides[1] + read(t, &["sketch", "zero"])) * read(t, &["sketch", "scale"])
+        };
+        (level.as_array().unwrap().iter())
+            .map(|t| {
+                [
+                    read(t, &["bet", "wealth"]),
+                    read(t, &["bet", "held"]),
+                    read(t, &["unread"]),
+                    read(t, &["stood"]).abs(),
+                    read(t, &["top"]),
+                    // Of the weight learned, what no row was taken at.
+                    read(t, &["centre", "w"]) - held(t),
+                ]
+            })
+            .collect()
+    };
+    let (raw, older) = (of("quantile_raw"), of("quantile_older"));
+    let bet = |t: &[f64; 6]| t[0] > 1.0 && t[1] > 0.0;
+    assert!(raw.iter().any(|t| bet(t) && t[2] == 0.0), "{raw:?}");
+    assert!(older.iter().any(|t| t[2] > 0.0 && t[3] > 0.0), "{older:?}");
+    // The heaviest weight a row was taken at, and a row not taken whole.
+    assert!(raw.iter().any(|t| t[4] > 0.0 && t[5] > 1e-9), "{raw:?}");
 }

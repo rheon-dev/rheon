@@ -26,7 +26,8 @@
 //!   (`C_IQR = 2 * Phi^{-1}(0.75) = 1.3489795003921634`), giving a 25%
 //!   breakdown point so isolated gross outliers neither inflate the scale nor
 //!   stall warm-up.
-//! - Effective-sample-size error `RMSE(ln s_j)` combines:
+//! - Effective-sample-size error `RMSE(ln s_j)`, the root of a variance, the
+//!   larger of 1 and 2's, plus a squared bias, the larger of 2 and 3's:
 //!   1. Weighted delete-one-block jackknife variance of `ln s_j` over the `B`
 //!      contiguous dyadic blocks (`B in 8..=16`).
 //!   2. Von Neumann robust lag-1 autocorrelation `r1 = clamp(1 - 0.5 * (s(dx) / s(x))^2, 0, 0.9999)`
@@ -95,7 +96,11 @@ const SIN_B: f64 = 0.5;
 const COS_B: f64 = 0.866_025_403_784_438_6;
 /// Maximum centroids kept in a closed block (`delta + 1`).
 const MAX_BLOCK_CENTROIDS: usize = 13;
-/// Buffer size before compressing an open block or difference digest.
+/// Most centroids a loaded closed block keeps as it is: releases to 2.2.0
+/// could save one more than [`MAX_BLOCK_CENTROIDS`], and read it back.
+const MAX_LOADED_CENTROIDS: usize = MAX_BLOCK_CENTROIDS + 1;
+/// Buffer size before compressing an open block or difference digest, and the
+/// most centroids one holds.
 const OPEN_COMPRESS_AT: usize = 26;
 /// Number of closed dyadic blocks that triggers pairwise merging (`16 -> 8`).
 const MAX_BLOCKS: usize = 16;
@@ -170,14 +175,29 @@ impl MiniDigest {
         self.w_sum = w_new;
         self.centroids.push((x, w));
         if self.centroids.len() >= OPEN_COMPRESS_AT {
-            self.compress();
+            self.compress_to(OPEN_COMPRESS_AT);
         }
     }
 
     /// Compress `self.centroids` in place to at most [`MAX_BLOCK_CENTROIDS`]
-    /// centroids using the exact `k_1` merge limit at `delta = 12` (zero libm,
-    /// zero heap allocation, bit-identical across OSes).
+    /// centroids: what a closed block holds.
     fn compress(&mut self) {
+        self.compress_to(MAX_BLOCK_CENTROIDS);
+    }
+
+    /// Compress `self.centroids` in place to at most `most` centroids using
+    /// the exact `k_1` merge limit at `delta = 12` (zero libm, zero heap
+    /// allocation, bit-identical across OSes).
+    ///
+    /// The limit alone holds the count in exact arithmetic: two neighbours
+    /// left apart span more than one of the scale's 6 units, so there are at
+    /// most 11. In doubles the weights summed in the order of the values can
+    /// pass `w_sum`, summed in the order of the rows, by their rounding. A
+    /// share is then above 1, over every limit, and each centroid too light
+    /// to move the sum would stay apart: one more a row after a few heavy
+    /// rows and then weights of `1e-20`. So the last of the `most` places
+    /// takes all that is left.
+    fn compress_to(&mut self, most: usize) {
         if self.centroids.len() <= 1 || self.w_sum <= 0.0 {
             return;
         }
@@ -203,7 +223,7 @@ impl MiniDigest {
                 (0.5 * (1.0 + s_ab)).clamp(0.0, 1.0)
             };
             let w_cand = cur_w + w;
-            if (w_before + w_cand) / n <= q_lim {
+            if (w_before + w_cand) / n <= q_lim || write + 1 >= most {
                 cur_c += (c - cur_c) * (w / w_cand);
                 cur_w = w_cand;
             } else {
@@ -399,6 +419,16 @@ impl MiniDigest {
                 .all(|&(c, w)| c.is_finite() && w.is_finite() && w > 0.0)
     }
 
+    /// Compress a loaded digest of more than `loads` centroids to `most`:
+    /// releases to 2.2.0 saved such where the weights' rounding stopped the
+    /// merge ([`Self::compress_to`]). One that is damaged otherwise is left
+    /// for [`Self::has_shape`] to refuse, since a merge could hide its damage.
+    fn cut_loaded(&mut self, loads: usize, most: usize) {
+        if self.centroids.len() > loads && self.has_shape(usize::MAX) {
+            self.compress_to(most);
+        }
+    }
+
     fn bytes(&self) -> u64 {
         48u64.saturating_add(16u64.saturating_mul(self.centroids.len() as u64))
     }
@@ -490,12 +520,21 @@ impl FeatureWarmup {
         self.blocks.truncate(pairs);
     }
 
+    /// [`MiniDigest::cut_loaded`] on each sketch, at the most it may hold.
+    fn cut_loaded(&mut self) {
+        for b in &mut self.blocks {
+            b.cut_loaded(MAX_LOADED_CENTROIDS, MAX_BLOCK_CENTROIDS);
+        }
+        self.cur.cut_loaded(OPEN_COMPRESS_AT, OPEN_COMPRESS_AT);
+        self.diffs.cut_loaded(OPEN_COMPRESS_AT, OPEN_COMPRESS_AT);
+    }
+
     fn has_shape(&self, n_blocks: usize) -> bool {
         self.blocks.len() == n_blocks
             && self
                 .blocks
                 .iter()
-                .all(|b| b.has_shape(MAX_BLOCK_CENTROIDS + 1))
+                .all(|b| b.has_shape(MAX_LOADED_CENTROIDS))
             && self.cur.has_shape(OPEN_COMPRESS_AT)
             && self.diffs.has_shape(OPEN_COMPRESS_AT)
             && self
@@ -732,10 +771,9 @@ impl ScaleWarmup {
                 let v_ar1 = (HERMITE_PERSIST * lrv_var + HERMITE_WHITE) / n_kish;
                 let bias_ar1 = 0.5 * lrv_mean / n_kish;
 
-                // Regularize small-B jackknife variance toward the AR(1) prior
-                // (4 prior df) so lucky small-B dips do not trigger early.
-                let v_shrunk = ((b_kish - 1.0) * v_jack + 4.0 * v_ar1) / (b_kish - 1.0 + 4.0);
-                let v_reg = v_jack.max(v_ar1).max(v_shrunk);
+                // The larger of the two, so that few blocks which happen to
+                // agree do not freeze the scale early.
+                let v_reg = v_jack.max(v_ar1);
 
                 // 3. Multi-scale horizon growth across 4 balanced contiguous
                 //    quarters covering all `b_count` blocks.
@@ -1085,6 +1123,16 @@ impl ScaleState {
             })
         } else {
             None
+        }
+    }
+
+    /// Bring a loaded state's sketches within their bounds, which releases to
+    /// 2.2.0 could save them past ([`MiniDigest::cut_loaded`]).
+    pub fn cut_loaded(&mut self) {
+        if let Self::Warming(m) = self {
+            for f in &mut m.features {
+                f.cut_loaded();
+            }
         }
     }
 
