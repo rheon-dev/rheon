@@ -65,8 +65,8 @@ fn the_start_needs_room_for_its_first_try() {
     assert!(e.contains(&format!("{need} bytes")), "{e}");
 }
 
-/// A step that is not finite is undone, the fit left as it stood before the
-/// row, and counted as a failed solve. The last step's prior gradient is
+/// A step that is not finite is undone, the coefficients left as they stood
+/// before the row, and counted as a failed solve. The last step's prior gradient is
 /// poisoned, which the row's gradient takes off.
 #[test]
 fn a_step_that_is_not_finite_is_undone_and_counted() {

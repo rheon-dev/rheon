@@ -168,7 +168,7 @@ fn the_edges_of_the_ranges_are_taken() {
         |m| m.spread[0] = 0.0,
         |m| m.w_sum = 0.0,
         |m| m.start.rows[2] = 2.0,
-        |m| m.start.decay_tried = f64::INFINITY,
+        |m| m.start.decay_tried = f64::MAX,
         |m| m.start.decay_mid = f64::MIN_POSITIVE,
     ];
     for (i, edge) in edges.iter().enumerate() {
