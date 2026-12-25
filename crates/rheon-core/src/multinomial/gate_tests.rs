@@ -306,3 +306,5 @@ fn a_dying_signal_is_what_the_default_guards() {
     assert!(10 * by_row > n, "{by_row} of {n}");
     assert!(cost / by_row as f64 > 1.0, "{}", cost / by_row as f64);
 }
+#[cfg(test)]
+mod floor_tests;

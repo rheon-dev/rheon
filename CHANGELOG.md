@@ -1734,6 +1734,69 @@ functions or window operators, outside the `Moves:` grammar.
   first. The message names the entry. A state saved with such a prior still
   loads and goes on as it did, and a notice says so.
 
+- **`garch`'s start with inputs no longer turns on the units of the returns or
+  the weights** (PLAN 1064). The check that the rows tell each input from
+  `omega` multiplied two entries of the information, a product that leaves the
+  doubles where the entries do not: the start was withheld for good, as inputs
+  not told apart, at returns times 1e50 or 1e-39 and unit weights, or times 1e18
+  at weights of 1e-100. It now ends on the same row at returns times 1e-39 to
+  1e50 and weights of 1e-100 to 1e100. Where the product is an ordinary number
+  nothing moves, to the bit.
+- **`garch(vol="figarch")`'s start reads a lag weight that rounding leaves below
+  0 as 0, as its filter does** (PLAN 1065). At `phi + d = beta` the first weight
+  is 0, and computed can be `-2.8e-17`; after a return 1e10 times the others the
+  start's variance came out negative and the point was refused, though the filter
+  takes it. A start whose weights are all above 0 does not move.
+- **`kalman` under the log or logit link no longer stops for good after one far
+  target** (PLAN 1028). Past an index of ±30 the mean is flat, and the step
+  read it as still rising: each row past it moved nothing and took the
+  coefficients' variance down as if it had taught them. One count of 1e14, or
+  of 1e12, in a Poisson stream of mean 5 left every later prediction at
+  1.07e13, under `ekf` and `ukf` alike. The step is now held to the range the
+  mean moves in, and a row that says only "there or further" leaves the
+  variance as it was. After such a count the median prediction is 40 (`ekf`)
+  and 75 (`ukf`) 100 rows on, 5.7 and 5.9 after 500. A first observation past
+  every mean the link gives (over 1.07e13) no longer starts the level, which
+  waits for the next. Worse than before: a stream of nothing but such targets
+  is withheld where it was served 1.07e13. A model saved after its index had
+  run away does not come back: nearly every prediction is 1.07e13 or 9.4e-14,
+  and it has to be fitted again. Without process noise (`q` of 0) one gross
+  count still weighs as its size. On ordinary streams
+  nothing moves but for a binomial stream's first rows, where a wide prior
+  passes ±30. Moves: `kalman.*` under `filter="ekf"` and `"ukf"`.
+- **`kalman` under `standardize` starts a target first seen late from its first
+  observation** (PLAN 1029). On the nonlinear filters the slopes' prior also
+  gave the intercept a variance, which read as a level already started, at 0:
+  a second Poisson target of mean 60, first seen at row 300, was predicted at
+  1.7 on row 320 and 14 on row 400. It is 59 on both now, as without
+  `standardize`. Moves: `kalman.*` under `filter="ekf"` and `"ukf"`,
+  `standardize=True`, two targets or more.
+- **`kalman`'s iterated step always ends at a minimum of the row's objective,
+  the one downhill of the prior** (PLAN 1030). Its
+  steps could reach their cap short of it, or stop where the objective had too
+  few digits to show the next decrease: 7 of 1.1 million random rows, and none
+  now by more than a thousandth of a standard deviation. No output of 64
+  ordinary streams moves by this.
+- **`garch`'s projection onto its parameters' region ends at the nearest point**
+  (PLAN 1027). Its sweeps could rest for a pass short of it, and were taken as
+  done: one far point under an ill-conditioned metric gave `beta = 0.99944` for
+  0. The point is now held to the optimality conditions and solved exactly
+  where it fails them. No output of 30 `garch`, `gjr` and `egarch` streams
+  moves, nor any saved fixture.
+- **`glm`'s exact step reaches its root at the ends of the doubles** (PLAN 973,
+  1016). Tweedie's power link at a `var_power` next to 1 or in the hundreds
+  could stop on a point that was no root (1.29 for 1.007), run to its cap or
+  give no step. The identity link's step for the negative binomial and the
+  Gamma could take the higher of two minima where `alpha * y` is about 1e14 or
+  more, or where the target is under 1e-290 of the index. The Poisson's square
+  root and identity links gave no step where a product of the weight and the
+  target passed the largest double. A row that ran to the cap and is now
+  solved no longer counts in `solve_failures`. The identity and square-root
+  links are in no release.
+- **`glm`'s Tweedie deviance is a number where a power of the mean passes the
+  largest double** (PLAN 1024). It was NaN, 0 at the mean itself included, at
+  `var_power=30` and a mean of `e^-30`.
+
 - **`tdigest`'s refusal of a level too near 0 or 1 names the smallest
   compression that takes it.** Where a whole number just resolves the level, the
   message could ask for one more.
@@ -3060,6 +3123,11 @@ functions or window operators, outside the `Moves:` grammar.
   `window_size` 30 and 50 a lone penalty of 0.3 takes 1.2 to 1.3 times as long, 0.1
   takes 1.8 to 2.0, 0.01 3.4 to 3.8, `1e-4` 6.4 to 7.8 and 0 16 to 20. A path
   of 0.3, 0.1, 0.03 and 0.01 takes 1.0 times as long there. No state grows.
+
+- **`kalman`'s nonlinear filters cost a little less a row** (PLAN 1028, 1030),
+  their steps held to the link's range included: under Callgrind 1.8% to 2.6% at
+  5 features and 0.9% to 1.2% at 20, `ekf` and `ukf`, on Poisson, binomial and
+  Gamma streams.
 
 - **`dynamic_factor`'s regression a series at a time** (PLAN 905) keeps each
   series' own Gram of the factors, and its row allocates nothing. On arm64

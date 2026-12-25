@@ -85,3 +85,7 @@ impl ShareRatios {
         self.hi.push(0.0);
     }
 }
+
+#[cfg(test)]
+#[path = "pairs_tests.rs"]
+mod pairs_tests;

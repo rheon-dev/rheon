@@ -1314,28 +1314,36 @@ fn the_null_fit_is_sound_only_at_its_optimum() {
 }
 
 /// A FIGARCH constant on its floor is read without its error, however wide:
-/// on a sample that turns calm, the fit's constant sits on the floor.
+/// on a sample that turns calm, the fit's constant sits on the floor. `φ`
+/// and `β` sit at 0 there, where the information is singular, so rounding
+/// decides whether `d`'s error is read (PLAN 1077): the sample is the first
+/// whose error is.
 #[test]
 fn a_figarch_constant_on_its_floor_is_read_without_its_error() {
-    let rows: Vec<[f64; 2]> = sim_figarch(2000, 4, 0.1, 0.2, 0.45, 0.4)
-        .iter()
-        .enumerate()
-        .map(|(t, r)| [r[0] * if t < 1000 { 1.0 } else { 1e-5 }, 1.0])
-        .collect();
-    let v = mean_square(&rows);
+    let read = (3..24).find_map(|seed| {
+        let rows: Vec<[f64; 2]> = sim_figarch(2000, seed, 0.1, 0.2, 0.45, 0.4)
+            .iter()
+            .enumerate()
+            .map(|(t, r)| [r[0] * if t < 1000 { 1.0 } else { 1e-5 }, 1.0])
+            .collect();
+        let v = mean_square(&rows);
+        let got = fit(
+            GarchVol::Figarch,
+            GarchDist::Normal,
+            false,
+            false,
+            30,
+            &rows,
+            &[],
+            v,
+            v,
+        )
+        .expect("a fit");
+        let read = got.d_se.is_some_and(f64::is_finite);
+        read.then_some((rows, v, got))
+    });
+    let (rows, v, got) = read.expect("a sample whose error is read");
     let floor = OMEGA_FLOOR_FRAC * v;
-    let got = fit(
-        GarchVol::Figarch,
-        GarchDist::Normal,
-        false,
-        false,
-        30,
-        &rows,
-        &[],
-        v,
-        v,
-    )
-    .expect("a fit");
     let w = got.theta[0];
     assert!((w - floor).abs() <= 1e-12 * floor, "{w} {floor}");
     let (info, qml, _) = figarch_likelihood_eval(&rows, v, 30, &got.theta, true, kish_scale(&rows));

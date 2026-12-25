@@ -1046,6 +1046,225 @@ kind = "tie"
 why = """`η²` equals `WALD_95` times its variance only to the bit of two continuous statistics."""
 
 [[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (0.0, 0.0, 0.0, 0.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (0.0, 0.0, 0.0, -1.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (0.0, 0.0, 0.0, 1.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (0.0, 1.0, 0.0, 0.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (1.0, 0.0, 0.0, 0.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (1.0, 0.0, 0.0, 1.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (1.0, 1.0, 0.0, 0.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (1.0, 1.0, 0.0, 1.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (1.0, 1.0, 0.0, -1.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (1.0, -1.0, 0.0, -1.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (-1.0, 0.0, 0.0, 1.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (-1.0, 1.0, 0.0, 0.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (-1.0, 1.0, 0.0, 1.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (-1.0, 1.0, 0.0, -1.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (-1.0, -1.0, 0.0, 0.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (-1.0, -1.0, 0.0, 1.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (-1.0, -1.0, 0.0, -1.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/skew_t.rs"
+function = "Shape::cdf_sf"
+mutation = "replace < with <="
+line_has = """        let x = self.b * z + self.a;
+        if x < 0.0 {"""
+kind = "rounding"
+why = """at `x == 0` exactly both arms give `(1 ∓ λ)/2` and its complement, at most
+5.6e-17 apart over 2e6 skews"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/skew_t.rs"
+function = "Shape::ppf"
+mutation = "replace < with <="
+line_has = """let x = if p < 0.5 * lo {"""
+kind = "rounding"
+why = """at `p == (1 − λ)/2` exactly the left arm is 0 and the right one reads the t's
+quantile at ½ to rounding: at most about 3e-16 apart in `b z + a`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/student_t.rs"
+function = "score_const"
+mutation = "replace < with <="
+line_has = """pub(crate) fn score_const(eta: f64) -> f64 {
+    if eta < ETA_SERIES {"""
+kind = "rounding"
+why = """at `η == 1/32` exactly the series and the closed form are 1.2e-12 apart,
+relative"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/student_t.rs"
+function = "scores"
+mutation = "replace < with <="
+line_has = """let quart = if u < U_SERIES {"""
+kind = "rounding"
+why = """at `u == 1/100` exactly the series and the closed form move the `η` score by
+at most 4e-15, relative"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/student_t.rs"
+function = "observed_info"
+mutation = "replace < with <="
+line_has = """let cube = if u < U_SERIES {"""
+kind = "rounding"
+why = """at `u == 1/100` exactly the series and the closed form move `J_η,η` by at
+most 6.2e-12, relative"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/student_t.rs"
+function = "expected_info"
+mutation = "replace < with <="
+line_has = """let iee = if eta < ETA_SERIES {"""
+kind = "rounding"
+why = """at `η == 1/32` exactly the series and the closed form are 5.3e-13 apart,
+relative"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/student_t.rs"
+function = "cdf"
+mutation = "replace + with -"
+line_has = """let d2 = ((25.0 * x2 + 48.0) * x2 + 3.0) / 96.0;"""
+columns = [47]
+kind = "rounding"
+why = """`d2` enters only Newton's derivative, so the root is unmoved: over `z` in
+±38 `x` moves by at most 1 ulp, the CDF by 2.7e-13 relative"""
+
+[[tolerated]]
 file = "crates/rheon-core/src/dist_fit/student_t.rs"
 function = "cdf"
 mutation = "replace + with -"
@@ -1053,3 +1272,355 @@ line_has = "let d = 1.0 + eta * (d1 + eta * (d2 + eta * d3));"
 columns = [37]
 kind = "below-error"
 why = """it changes the slope Newton steps by, not the equation solved, and four steps still reach the root: over `z` from -40 to 40 at `η` from `1e-8` to `9.99e-6` the result moves at most `1.0e-14` relative where `p > 1e-20` and `3.7e-13` at `p = 1.5e-299`, against the expansion's own error there, `4.1e-8` at `z = -37.1` (60-digit `betainc`)."""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/student_t.rs"
+function = "ppf"
+mutation = "replace < with <="
+line_has = """        return ndtri(p);
+    }
+    if eta < ETA_EXPAND {"""
+kind = "rounding"
+why = """at `η == 1e-5` exactly the expansion and the inverse beta are 4.1e-12 apart,
+relative, over 1e5 levels"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/student_t.rs"
+function = "ppf"
+mutation = "replace < with <="
+line_has = """let t2 = if lo < 0.25 {"""
+kind = "rounding"
+why = """at a tail mass of ¼ exactly the two inversions give `t²` within 8.5e-12,
+relative, for `ν` from 0.1 to 1e5"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "phase_avg_info"
+mutation = "replace >= with <"
+line_has = """if p < 1e-8 && step >= 4 {"""
+kind = "below-error"
+why = """where the walk stops among bins under 1e-8, the rest summed in the wider bins:
+at most 1.1e-6 of the diagonal apart over normal and Cauchy laws, against the
+sum's own error of up to 2.3e-3; the laws of its other callers (skewt, ged,
+johnsonsu, nig) are not measured"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "phase_avg_info"
+mutation = "replace > with >="
+line_has = """if tail_mass > 1e-7 {"""
+kind = "tie"
+why = """a tail mass of exactly 1e-7"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "phase_avg_info"
+mutation = "replace > with >="
+line_has = """                    let pm = interval_prob(fa, sa, fb, sb);
+                    if pm > 1e-12 {"""
+kind = "tie"
+why = """a wide bin of mass exactly 1e-12"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "positive_lattice_info"
+mutation = "replace < with =="
+line_has = """if p < prev_p && prev_p > 1e-4 {"""
+columns = [18]
+kind = "below-error"
+why = """the walk stops a few bins sooner or later, the rest summed in the wider bins
+either way: at most 3.8e-4 of the diagonal apart over lognormal laws (mu = -3,
+s = 1, h = 10), where the sum itself is 3.8e-4 from a walk over every bin, and
+2.6e-6 over exponential and Lomax laws"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "positive_lattice_info"
+mutation = "replace < with >"
+line_has = """if p < prev_p && prev_p > 1e-4 {"""
+columns = [18]
+kind = "below-error"
+why = """the walk stops a few bins sooner or later, the rest summed in the wider bins
+either way: at most 3.8e-4 of the diagonal apart over lognormal laws (mu = -3,
+s = 1, h = 10), where the sum itself is 3.8e-4 from a walk over every bin, and
+2.6e-6 over exponential and Lomax laws"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "positive_lattice_info"
+mutation = "replace < with <="
+line_has = """if p < prev_p && prev_p > 1e-4 {"""
+columns = [18]
+kind = "below-error"
+why = """the walk stops a few bins sooner or later, the rest summed in the wider bins
+either way: at most 3.8e-4 of the diagonal apart over lognormal laws (mu = -3,
+s = 1, h = 10), where the sum itself is 3.8e-4 from a walk over every bin, and
+2.6e-6 over exponential and Lomax laws"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "positive_lattice_info"
+mutation = "replace && with ||"
+line_has = """if p < prev_p && prev_p > 1e-4 {"""
+columns = [27]
+kind = "below-error"
+why = """the walk stops a few bins sooner or later, the rest summed in the wider bins
+either way: at most 3.8e-4 of the diagonal apart over lognormal laws (mu = -3,
+s = 1, h = 10), where the sum itself is 3.8e-4 from a walk over every bin, and
+2.6e-6 over exponential and Lomax laws"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "positive_lattice_info"
+mutation = "replace > with =="
+line_has = """if p < prev_p && prev_p > 1e-4 {"""
+columns = [37]
+kind = "below-error"
+why = """the walk stops a few bins sooner or later, the rest summed in the wider bins
+either way: at most 3.8e-4 of the diagonal apart over lognormal laws (mu = -3,
+s = 1, h = 10), where the sum itself is 3.8e-4 from a walk over every bin, and
+2.6e-6 over exponential and Lomax laws"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "positive_lattice_info"
+mutation = "replace > with <"
+line_has = """if p < prev_p && prev_p > 1e-4 {"""
+columns = [37]
+kind = "below-error"
+why = """the walk stops a few bins sooner or later, the rest summed in the wider bins
+either way: at most 3.8e-4 of the diagonal apart over lognormal laws (mu = -3,
+s = 1, h = 10), where the sum itself is 3.8e-4 from a walk over every bin, and
+2.6e-6 over exponential and Lomax laws"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "positive_lattice_info"
+mutation = "replace > with >="
+line_has = """if p < prev_p && prev_p > 1e-4 {"""
+columns = [37]
+kind = "tie"
+why = """a bin of mass exactly 1e-4"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "positive_lattice_info"
+mutation = "replace < with =="
+line_has = """if seen_mode && p < 1e-8 {"""
+kind = "below-error"
+why = """the walk stops a few bins sooner or later, the rest summed in the wider bins
+either way: at most 3.8e-4 of the diagonal apart over lognormal laws (mu = -3,
+s = 1, h = 10), where the sum itself is 3.8e-4 from a walk over every bin, and
+2.6e-6 over exponential and Lomax laws"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "positive_lattice_info"
+mutation = "replace < with <="
+line_has = """if seen_mode && p < 1e-8 {"""
+kind = "tie"
+why = """a bin of mass exactly 1e-8"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "positive_lattice_info"
+mutation = "replace < with =="
+line_has = """if s < 1e-7 {"""
+kind = "below-error"
+why = """the walk stops a few bins sooner or later, the rest summed in the wider bins
+either way: at most 3.8e-4 of the diagonal apart over lognormal laws (mu = -3,
+s = 1, h = 10), where the sum itself is 3.8e-4 from a walk over every bin, and
+2.6e-6 over exponential and Lomax laws"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "positive_lattice_info"
+mutation = "replace < with >"
+line_has = """if s < 1e-7 {"""
+kind = "below-error"
+why = """the walk stops a few bins sooner or later, the rest summed in the wider bins
+either way: at most 3.8e-4 of the diagonal apart over lognormal laws (mu = -3,
+s = 1, h = 10), where the sum itself is 3.8e-4 from a walk over every bin, and
+2.6e-6 over exponential and Lomax laws"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "positive_lattice_info"
+mutation = "replace < with <="
+line_has = """if s < 1e-7 {"""
+kind = "tie"
+why = """a tail mass of exactly 1e-7"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "positive_lattice_info"
+mutation = "replace > with >="
+line_has = """if rem > 1e-7 {"""
+kind = "tie"
+why = """a tail mass of exactly 1e-7"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit.rs"
+function = "DistFit::lognormal_params"
+mutation = "replace + with -"
+line_has = """let mu = hi + lo;"""
+kind = "rounding"
+why = """`hi` is the rounded sum of the mean's two parts, so `hi ± lo` is `hi` but
+at a tie or a power of two: at most 1 ulp of `μ`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "positive_lattice_info"
+mutation = "replace > with >="
+line_has = """            let pm = interval_prob(fa, sa, fb, sb);
+            if pm > 1e-12 {"""
+kind = "tie"
+why = """a wide bin of mass exactly 1e-12"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "<impl Family2 for NormalLattice>::info"
+mutation = "delete -"
+line_has = """(norm_cdf(z), norm_cdf(-z))"""
+kind = "input-bound"
+why = """from the law's own centre, at a step of 0.15 `s` or more, the walk ends
+with under 1e-7 of the mass left and no wide bin is read, until `loc` passes
+about 1e16 steps, where its rounding swamps the step and the information is
+wrong as it stands (`[4, 0, 9]` at 1e16, `[0, 0, 1]` at 1e17, for `[0.92, 0,
+1.71]`)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "<impl Family2 for NormalLattice>::info"
+mutation = "replace - with +"
+line_has = """Some([z / s, z * z - 1.0])"""
+kind = "input-bound"
+why = """from the law's own centre, at a step of 0.15 `s` or more, the walk ends
+with under 1e-7 of the mass left and no wide bin is read, until `loc` passes
+about 1e16 steps, where its rounding swamps the step and the information is
+wrong as it stands (`[4, 0, 9]` at 1e16, `[0, 0, 1]` at 1e17, for `[0.92, 0,
+1.71]`)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "<impl Family2 for NormalLattice>::info"
+mutation = "replace - with /"
+line_has = """Some([z / s, z * z - 1.0])"""
+kind = "input-bound"
+why = """from the law's own centre, at a step of 0.15 `s` or more, the walk ends
+with under 1e-7 of the mass left and no wide bin is read, until `loc` passes
+about 1e16 steps, where its rounding swamps the step and the information is
+wrong as it stands (`[4, 0, 9]` at 1e16, `[0, 0, 1]` at 1e17, for `[0.92, 0,
+1.71]`)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "<impl Family2 for NormalLattice>::info"
+mutation = "replace / with %"
+line_has = """Some([z / s, z * z - 1.0])"""
+kind = "input-bound"
+why = """from the law's own centre, at a step of 0.15 `s` or more, the walk ends
+with under 1e-7 of the mass left and no wide bin is read, until `loc` passes
+about 1e16 steps, where its rounding swamps the step and the information is
+wrong as it stands (`[4, 0, 9]` at 1e16, `[0, 0, 1]` at 1e17, for `[0.92, 0,
+1.71]`)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "<impl Family2 for NormalLattice>::info"
+mutation = "replace / with *"
+line_has = """Some([z / s, z * z - 1.0])"""
+kind = "input-bound"
+why = """from the law's own centre, at a step of 0.15 `s` or more, the walk ends
+with under 1e-7 of the mass left and no wide bin is read, until `loc` passes
+about 1e16 steps, where its rounding swamps the step and the information is
+wrong as it stands (`[4, 0, 9]` at 1e16, `[0, 0, 1]` at 1e17, for `[0.92, 0,
+1.71]`)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "<impl Family2 for NormalLattice>::info"
+mutation = "replace * with +"
+line_has = """Some([z / s, z * z - 1.0])"""
+kind = "input-bound"
+why = """from the law's own centre, at a step of 0.15 `s` or more, the walk ends
+with under 1e-7 of the mass left and no wide bin is read, until `loc` passes
+about 1e16 steps, where its rounding swamps the step and the information is
+wrong as it stands (`[4, 0, 9]` at 1e16, `[0, 0, 1]` at 1e17, for `[0.92, 0,
+1.71]`)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "<impl Family2 for NormalLattice>::info"
+mutation = "replace * with /"
+line_has = """Some([z / s, z * z - 1.0])"""
+kind = "input-bound"
+why = """from the law's own centre, at a step of 0.15 `s` or more, the walk ends
+with under 1e-7 of the mass left and no wide bin is read, until `loc` passes
+about 1e16 steps, where its rounding swamps the step and the information is
+wrong as it stands (`[4, 0, 9]` at 1e16, `[0, 0, 1]` at 1e17, for `[0.92, 0,
+1.71]`)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "<impl Family2 for NormalLattice>::info"
+mutation = "replace - with +"
+line_has = """(norm_cdf(z), norm_cdf(-z))
+            },
+            |x| {
+                let z = (x - loc) / s;"""
+columns = [28]
+kind = "input-bound"
+why = """from the law's own centre, at a step of 0.15 `s` or more, the walk ends
+with under 1e-7 of the mass left and no wide bin is read, until `loc` passes
+about 1e16 steps, where its rounding swamps the step and the information is
+wrong as it stands (`[4, 0, 9]` at 1e16, `[0, 0, 1]` at 1e17, for `[0.92, 0,
+1.71]`)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "<impl Family2 for NormalLattice>::info"
+mutation = "replace - with /"
+line_has = """(norm_cdf(z), norm_cdf(-z))
+            },
+            |x| {
+                let z = (x - loc) / s;"""
+columns = [28]
+kind = "input-bound"
+why = """from the law's own centre, at a step of 0.15 `s` or more, the walk ends
+with under 1e-7 of the mass left and no wide bin is read, until `loc` passes
+about 1e16 steps, where its rounding swamps the step and the information is
+wrong as it stands (`[4, 0, 9]` at 1e16, `[0, 0, 1]` at 1e17, for `[0.92, 0,
+1.71]`)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "<impl Family2 for NormalLattice>::info"
+mutation = "replace / with %"
+line_has = """(norm_cdf(z), norm_cdf(-z))
+            },
+            |x| {
+                let z = (x - loc) / s;"""
+columns = [35]
+kind = "input-bound"
+why = """from the law's own centre, at a step of 0.15 `s` or more, the walk ends
+with under 1e-7 of the mass left and no wide bin is read, until `loc` passes
+about 1e16 steps, where its rounding swamps the step and the information is
+wrong as it stands (`[4, 0, 9]` at 1e16, `[0, 0, 1]` at 1e17, for `[0.92, 0,
+1.71]`)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "<impl Family2 for NormalLattice>::info"
+mutation = "replace / with *"
+line_has = """(norm_cdf(z), norm_cdf(-z))
+            },
+            |x| {
+                let z = (x - loc) / s;"""
+columns = [35]
+kind = "input-bound"
+why = """from the law's own centre, at a step of 0.15 `s` or more, the walk ends
+with under 1e-7 of the mass left and no wide bin is read, until `loc` passes
+about 1e16 steps, where its rounding swamps the step and the information is
+wrong as it stands (`[4, 0, 9]` at 1e16, `[0, 0, 1]` at 1e17, for `[0.92, 0,
+1.71]`)"""
