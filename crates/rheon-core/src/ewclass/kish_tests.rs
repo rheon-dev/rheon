@@ -57,3 +57,17 @@ fn the_labelled_rows_keep_their_kish_size_under_a_deep_decay() {
     m.step(&[1.0, 1.0], &[None], 600.0, 1.0);
     assert!((m.label_kish() - want).abs() < 1e-12, "{}", m.label_kish());
 }
+
+/// [`EwCovDiag`] keeps no scale, so under `diagonal` the squares fade to 0
+/// some 537 half-lives after the last label, and the size with them.
+#[test]
+fn a_diagonal_classifiers_size_fades_to_zero_with_its_squares() {
+    let mut m = EwClass::new(cfg(Covariance::Diagonal, 1.0)).unwrap();
+    assert_eq!(m.label_kish(), 0.0);
+    for (c, w) in [(0.0, 1.0), (1.0, 2.0), (0.0, 3.0)] {
+        m.step(&[w, 1.0], &[Some(c)], 0.0, w);
+    }
+    assert!((m.label_kish() - 36.0 / 14.0).abs() < 1e-12);
+    m.step(&[1.0, 1.0], &[None], 600.0, 1.0);
+    assert_eq!(m.label_kish(), 0.0);
+}

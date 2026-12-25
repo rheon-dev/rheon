@@ -102,3 +102,29 @@ fn a_ring_outgrows_by_its_snapshots_at_their_largest() {
     let (r, _) = ring(10.0, refusing(30));
     assert_eq!(r.could_outgrow(1000, 7, 7), None);
 }
+
+/// A late row can double each snapshot it joins and take one of its own, so
+/// the ring keeps what it held wherever that could pass a refusing budget:
+/// here the five snapshots of two floats come to sixteen floats, which a
+/// budget of fifteen refuses, leaving every one as it was.
+#[test]
+fn a_late_row_that_doubles_the_snapshots_after_it_is_refused_whole() {
+    const F: usize = std::mem::size_of::<f64>();
+    for (budget, taken) in [(15, false), (16, true)] {
+        let mut r = Snapshots::<Vec<f64>>::new(100.0, 1).unwrap();
+        let mut clock = 0.0;
+        for i in 0..5 {
+            let at = 2.0 * f64::from(i);
+            r.stamp_next(Stamp::from(at));
+            r.learn(&mut clock, if i == 0 { 0.0 } else { 2.0 }, || vec![at; 2]);
+        }
+        r.set_budget(refusing(budget * F));
+        let before: Vec<Vec<f64>> = r.iter().collect();
+        r.stamp_next(Stamp::from(5.0));
+        assert!(r.next_is_late());
+        assert_eq!(r.absorb_late(&[], |s, _| s.extend_from_within(..)), taken);
+        assert_eq!(r.over_budget().is_none(), taken, "{budget}");
+        assert_eq!(r.iter().collect::<Vec<_>>() == before, !taken, "{budget}");
+        assert_eq!(r.limit.held, if taken { 16 * F } else { 10 * F });
+    }
+}
