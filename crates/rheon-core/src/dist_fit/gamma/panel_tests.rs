@@ -2,6 +2,7 @@
 //! holds the law ([`bulk_within`]) and the number laid over it.
 
 use super::*;
+use crate::dist_fit::fit2::Family2;
 
 /// The least `d > 0` at which one of the two lower bounds on the fall of the
 /// log density over `d`, away from a point where its slope is `slope >= 0` and
@@ -116,4 +117,19 @@ fn a_bins_panels_are_the_fewest_that_hold_each_to_half_and_four_spreads() {
         assert_eq!((l, r), want, "a {a} ({ua}, {ub}): the range");
         assert_eq!(n, least(r - l, a).min(16), "a {a} ({ua}, {ub}): the panels");
     }
+}
+
+/// A row's bin takes its probability from the incomplete gamma at its edges,
+/// not from the quadrature: an exponential's bin is `e^-za - e^-zb`, at a
+/// place where 8 panels in `u` miss `ln P` by 0.008.
+#[test]
+fn a_rows_bin_takes_its_probability_from_the_incomplete_gamma() {
+    let (za, zb) = (100.0, 150.0);
+    let family = GammaLattice {
+        floc: 0.0,
+        h: zb - za,
+    };
+    let (ll, _) = family.eval(0.5 * (za + zb), &[0.0, 0.0]).unwrap();
+    let want = -za + libm::log1p(-libm::exp(za - zb));
+    assert!((ll - want).abs() <= 1e-10, "{ll} not {want}");
 }
