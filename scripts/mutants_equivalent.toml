@@ -5678,3 +5678,23 @@ line_has = """_ => hi[k].is_finite() && lo[k] < hi[k],"""
 columns = [41]
 why = """where `lo == hi`, held at `hi` is the step held at `lo`, tried first and kept
 on a tie"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/rcov.rs"
+function = "Rcov::bandwidth"
+mutation = "replace && with ||"
+line_has = """                    if v > 0.0 && v.is_finite() && w.is_finite() && w >= 0.0 {"""
+columns = [32, 49, 66]
+why = """under `iv_floor`, a feature this lets through is filtered by `h_from_iv`,
+which asks the same of `w` and a positive finite variance: a `v` of 0 stays 0
+under the floor, and one not finite gives no finite variance"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/rcov.rs"
+function = "Rcov::bandwidth"
+mutation = "replace > with >="
+line_has = """                    if v > 0.0 && v.is_finite() && w.is_finite() && w >= 0.0 {"""
+columns = [26]
+why = """under `iv_floor`, a feature this lets through is filtered by `h_from_iv`,
+which asks the same of `w` and a positive finite variance: a `v` of 0 stays 0
+under the floor, and one not finite gives no finite variance"""
