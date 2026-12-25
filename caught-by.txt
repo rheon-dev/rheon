@@ -1,0 +1,43 @@
+crates/rheon-core/src/rls.rs:501:5: replace floored_decay -> f64 with 0.0
+crates/rheon-core/src/rls.rs:501:5: replace floored_decay -> f64 with -1.0
+crates/rheon-core/src/rls.rs:501:31: replace / with % in floored_decay
+crates/rheon-core/src/rls.rs:501:31: replace / with * in floored_decay
+crates/rheon-core/src/rls.rs:501:39: replace << with >> in floored_decay
+crates/rheon-core/src/rls.rs:502:32: replace * with + in floored_decay
+crates/rheon-core/src/rls.rs:502:32: replace * with / in floored_decay
+crates/rheon-core/src/rls.rs:502:40: replace - with + in floored_decay
+crates/rheon-core/src/rls.rs:502:40: replace - with / in floored_decay
+crates/rheon-core/src/rls.rs:501:5: replace floored_decay -> f64 with 1.0
+crates/rheon-core/src/rls.rs:503:37: replace && with || in floored_decay
+crates/rheon-core/src/rls.rs:503:10: replace >= with < in floored_decay
+crates/rheon-core/src/rls.rs:503:18: replace * with + in floored_decay
+crates/rheon-core/src/rls.rs:503:18: replace * with / in floored_decay
+crates/rheon-core/src/rls.rs:503:25: replace - with + in floored_decay
+crates/rheon-core/src/rls.rs:503:25: replace - with / in floored_decay
+crates/rheon-core/src/rls.rs:503:55: replace > with == in floored_decay
+crates/rheon-core/src/rls.rs:503:55: replace > with < in floored_decay
+crates/rheon-core/src/rls.rs:503:45: replace - with + in floored_decay
+crates/rheon-core/src/rls.rs:503:45: replace - with / in floored_decay
+crates/rheon-core/src/rls.rs:503:51: replace * with + in floored_decay
+crates/rheon-core/src/rls.rs:503:51: replace * with / in floored_decay
+crates/rheon-core/src/rls.rs:503:66: replace * with + in floored_decay
+crates/rheon-core/src/rls.rs:504:15: replace / with % in floored_decay
+crates/rheon-core/src/rls.rs:504:15: replace / with * in floored_decay
+crates/rheon-core/src/rls.rs:965:9: replace Rls::set_start with ()
+crates/rheon-core/src/rls.rs:971:9: replace Rls::start -> &StartGate with Box::leak(Box::new(Default::default()))
+crates/rheon-core/src/rls.rs:977:12: delete ! in Rls::open_start
+crates/rheon-core/src/rls.rs:977:9: replace Rls::open_start with ()
+crates/rheon-core/src/rls.rs:982:13: replace || with && in Rls::open_start
+crates/rheon-core/src/rls.rs:991:9: replace Rls::held_rows -> f64 with 0.0
+crates/rheon-core/src/rls.rs:991:9: replace Rls::held_rows -> f64 with 1.0
+crates/rheon-core/src/rls.rs:991:9: replace Rls::held_rows -> f64 with -1.0
+crates/rheon-core/src/rls.rs:1001:9: replace Rls::step_decay -> f64 with 0.0
+crates/rheon-core/src/rls.rs:1001:9: replace Rls::step_decay -> f64 with 1.0
+crates/rheon-core/src/rls.rs:1001:9: replace Rls::step_decay -> f64 with -1.0
+crates/rheon-core/src/rls.rs:1003:28: replace * with + in Rls::step_decay
+crates/rheon-core/src/rls.rs:1003:28: replace * with / in Rls::step_decay
+crates/rheon-core/src/rls.rs:1004:16: replace == with != in Rls::step_decay
+crates/rheon-core/src/rls.rs:1004:37: replace >= with < in Rls::step_decay
+crates/rheon-core/src/rls.rs:1004:30: replace * with + in Rls::step_decay
+crates/rheon-core/src/rls.rs:1004:30: replace * with / in Rls::step_decay
+UNVIABLE crates/rheon-core/src/rls.rs:935:9: replace Rls::from_merged_info -> Self with Default::default()
