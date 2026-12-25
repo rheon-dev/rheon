@@ -62,3 +62,12 @@ fn a_step_is_against_the_gradient() {
         }
     }
 }
+
+#[test]
+fn two_neighbouring_bins_of_one_index_join() {
+    let of = |idx: i64, x: f64| -> SgtQoSlot<GradStats> { sgt_new_slot(idx, x, 1.0, 1.0, 1.0) };
+    let mut two = vec![of(4, 1.0), of(4, 3.0)];
+    merge_adjacent_sgt_slots(&mut two);
+    assert_eq!(two.len(), 1);
+    assert_eq!((two[0].x_mean, two[0].gh.n), (2.0, 2.0));
+}
