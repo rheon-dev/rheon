@@ -6133,3 +6133,5 @@ mod constrained_shares_tests;
 #[cfg(test)]
 #[path = "ewridge/fresh_bytes_tests.rs"]
 mod fresh_bytes_tests;
+#[cfg(test)]
+mod start_cost_tests;
