@@ -1,8 +1,10 @@
 //! What a solve starts from (the module docs, "Where a solve starts"): the
-//! earlier fit only where the answer forgets it, else the point the ridge and
-//! the prior pull to, and zero with neither. The start is what `QpWork::init`
-//! holds after a solve, so the choice is read there and not through the
-//! answer, which is the same from any start within the solver's tolerance.
+//! earlier fit only where the answer forgets it, and the point the ridge and
+//! the prior pull to, or zero with neither, where it would not. With no
+//! earlier fit, zero on a curved system, prior or none. The start is what
+//! `QpWork::init` holds after a solve, so the choice is read there and not
+//! through the answer, which is the same from any start within the solver's
+//! tolerance.
 
 use super::*;
 use crate::Constraint;
@@ -151,4 +153,40 @@ fn every_shift_must_be_above_twice_the_bound_of_its_entry() {
     // may be below 0).
     assert!(!shifts_forget([(0.0, -1.0)]));
     assert!(!shifts_forget([(0.0, 1.0)]));
+}
+
+/// Whether the answer forgets its start is asked only where that chooses
+/// something: with an earlier fit, or with a ridge and a prior together and
+/// none. The elimination that answers it costs `k^3 / 3`, so a Gram that was
+/// not asked holds no answer.
+#[test]
+fn a_solve_asks_of_the_start_only_where_the_answer_chooses_one() {
+    let asked = |ridge: f64, c0: Option<[f64; 2]>, warm: Option<[f64; 2]>| {
+        let mut gram = Gram::new(false);
+        let mut out = [0.0; 2];
+        solve_ridge_qp_of(
+            &mut gram,
+            &CURVED,
+            &[0.3, 0.3],
+            2,
+            ridge,
+            false,
+            None,
+            c0.as_ref().map(<[f64; 2]>::as_slice),
+            &open(2),
+            warm.as_ref().map(<[f64; 2]>::as_slice),
+            &mut QpWork::default(),
+            &mut out,
+        );
+        gram.forgets.is_some()
+    };
+    // Nothing to choose: no earlier fit, and a ridge or a prior but not both.
+    assert!(!asked(0.1, None, None));
+    assert!(!asked(0.0, Some(C0), None));
+    assert!(!asked(0.0, None, None));
+    // A ridge and a prior choose between the prior's point and zero.
+    assert!(asked(0.1, Some(C0), None));
+    // An earlier fit chooses whether it is the start.
+    assert!(asked(0.0, None, Some(WARM)));
+    assert!(asked(0.1, None, Some(WARM)));
 }
