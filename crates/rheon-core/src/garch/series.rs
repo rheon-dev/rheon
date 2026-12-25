@@ -902,5 +902,9 @@ pub(super) fn bound(cfg: &GarchCfg) -> u64 {
 }
 
 #[cfg(test)]
+#[path = "series_tests_o.rs"]
+mod tests_o;
+
+#[cfg(test)]
 #[path = "series_as_tests.rs"]
 mod as_tests;

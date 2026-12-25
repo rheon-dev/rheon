@@ -1,0 +1,58 @@
+[[equivalent]]
+file = "crates/rheon-core/src/amrules.rs"
+function = "AmRule::find_expansion_literal"
+mutation = "replace < with <="
+line_has = "if self.total_weight < self.last_expansion_at {"
+why = """at equality the two assign the mark the value it holds (both are sums \
+from +0.0, never a signed zero apart)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/amrules.rs"
+function = "AmRule::find_expansion_literal"
+mutation = "replace < with <="
+line_has = "if self.total_w2 < self.last_expansion_w2 {"
+why = "as the weight mark's: at equality the two assign the mark the value it holds"
+
+[[equivalent]]
+file = "crates/rheon-core/src/amrules.rs"
+function = "AmRule::find_expansion_literal"
+mutation = "replace && with ||"
+line_has = "if !(self.total_weight.is_finite() && self.total_weight > 0.0) {"
+why = """the line runs only once the Kish size of the weight since the mark is \
+`n_min` less the slack, above 0: that size is finite and above 0 only where \
+`total_weight` less a mark of at least 0 is, so the weight is finite and above \
+0 and both halves hold"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/amrules.rs"
+function = "AmRule::find_expansion_literal"
+mutation = "replace > with >="
+line_has = "if !(self.total_weight.is_finite() && self.total_weight > 0.0) {"
+why = """as the `&&`'s: the line is reached only with `total_weight` above 0, so \
+the two never meet at 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/amrules.rs"
+function = "AmRule::find_expansion_literal"
+mutation = "replace > with >="
+line_has = "if vr > second_vr {"
+why = """at equality the mutant assigns the runner-up the value it holds, and a \
+signed zero apart moves no difference `best - second`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/amrules.rs"
+function = "AmRulesTarget::learn"
+mutation = "replace > with >="
+line_has = "if nw.is_finite() && nw > 0.0 {"
+why = """the two differ at a sum of 0, which only a row of weight 0 on a fresh \
+target gives (`learn_into` returns on one before it calls `learn`), and there \
+they would assign +0.0 over a sum that is +0.0 already"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/amrules.rs"
+function = "AmRulesTarget::learn"
+mutation = "replace > with >="
+line_has = "if fw.is_finite() && fw > 0.0 {"
+why = """`fw` is a weight of at least 0 plus the row's, which is above 0 \
+(`learn_into` returns on a smaller one before it calls `learn`), so it is never \
+0"""

@@ -44,8 +44,8 @@ pub(crate) struct Cats {
     pub p: Vec<f64>,
     pub a: Vec<f64>,
     pub b: Vec<f64>,
-    lf: Vec<f64>,
-    ls: Vec<f64>,
+    pub(super) lf: Vec<f64>,
+    pub(super) ls: Vec<f64>,
     ld: Vec<f64>,
 }
 
@@ -453,6 +453,7 @@ pub(super) fn add_uniform_info(link: OrdinalLink, q: usize, x: &[f64], w: f64, g
 /// `C Σ_{c=0}^{C−1} (f_c (b_θ[c] − deta) − f_{c−1} (b_θ[c−1] − deta))²` with
 /// `b_θ = T b` streamed as a prefix sum and `f_{-1} = f_q = 0`, zero heap
 /// allocations.
+#[cfg(test)]
 pub(super) fn uniform_quad(link: OrdinalLink, q: usize, deta: f64, b_gamma: &[f64]) -> f64 {
     let c_f = (q + 1) as f64;
     let mut prev = 0.0;
@@ -654,6 +655,8 @@ impl Prior<'_> {
 
     /// `b'Pb` for the solve's matrix `P` ([`Self::info_into`]), the
     /// thresholds' part of `b` in `b[..q]` and the slopes' in `b[q..]`.
+    /// The tests' second reading of [`Self::bilinear`].
+    #[cfg(test)]
     pub(crate) fn quad(
         &self,
         link: OrdinalLink,

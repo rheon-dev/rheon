@@ -2144,3 +2144,58 @@ fn levinson_whitener_and_ma_congruence_properties() {
         }
     }
 }
+
+/// A break is an entry of the buffer, and comes before its row's slot: on a
+/// row that buffers no slot (a regressor missing), a buffer at its cap ends
+/// in a break one entry past it, until the next slot takes the oldest out.
+/// Such a state loads, saves the same bytes and goes on; one entry more, or
+/// one past the cap that ends in a slot, is damage.
+#[test]
+fn a_buffer_at_its_cap_that_ends_in_a_break_loads() {
+    let c = estimated([1, 0, 0], [0, 0, 0, 0], 2);
+    let (ys, x) = flat(400);
+    let mut m = Sarima::new(SarimaCfg {
+        max_state_bytes: Some(Sarima::state_bytes(&c) + 100 * Sarima::buffer_bytes(&c)),
+        ..c
+    })
+    .unwrap();
+    let mut out = Step::default();
+    let step = |m: &mut Sarima, t: usize, out: &mut Step| {
+        m.step_into(&x[2 * t..2 * t + 2], &[Some(ys[t])], 1.0, 1.0, out);
+    };
+    for held in [99, 100] {
+        while m.est[0].buf.len() < held {
+            let t = m.est[0].buf.len();
+            step(&mut m, t, &mut out);
+        }
+        let mut cut = m.clone();
+        cut.clear_lags();
+        cut.clear_lags();
+        assert_eq!(cut.est[0].buf.len(), held + 1);
+        let mut back = Sarima::restore(&cut.state()).unwrap();
+        let bytes = |m: &Sarima| rmp_serde::to_vec(&m.state()).unwrap();
+        assert_eq!(bytes(&back), bytes(&cut));
+        for t in 200..210 {
+            step(&mut cut, t, &mut out);
+            step(&mut back, t, &mut out);
+            assert!(cut.est[0].buf.len() <= 100);
+            assert_eq!(bytes(&back), bytes(&cut), "{held} {t}");
+        }
+    }
+    let mut cut = m.clone();
+    cut.clear_lags();
+    let mut slot = cut.clone();
+    *slot.est[0].buf.weight.back_mut().unwrap() = -1.0;
+    assert!(
+        Sarima::restore(&slot.state()).is_err(),
+        "a slot past the cap"
+    );
+    let mut two = cut.clone();
+    let b = &mut two.est[0].buf;
+    b.w.push_front(f64::NAN);
+    b.weight.push_front(-1.0);
+    for _ in 0..2 {
+        b.xw.push_front(f64::NAN);
+    }
+    assert!(Sarima::restore(&two.state()).is_err(), "two past the cap");
+}

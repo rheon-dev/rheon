@@ -1,0 +1,340 @@
+crates/rheon-polars/src/bank.rs:976:5: replace process -> Processed<'s> with Default::default()
+crates/rheon-polars/src/bank.rs:3042:9: replace Bank::summary_in -> Result<DataFrame, String> with Ok(Default::default())
+crates/rheon-polars/src/stream.rs:758:9: replace Stream::rows_passed_over -> Option<u64> with None
+crates/rheon-polars/src/stream.rs:758:9: replace Stream::rows_passed_over -> Option<u64> with Some(0)
+crates/rheon-polars/src/stream.rs:758:9: replace Stream::rows_passed_over -> Option<u64> with Some(1)
+crates/rheon-polars/src/stream.rs:1109:9: replace Stream::new_shared -> Result<Self, String> with Ok(Default::default())
+crates/rheon-polars/src/stream.rs:1263:9: replace Stream::restore_owned_shared -> Result<Self, String> with Ok(Default::default())
+crates/rheon-polars/src/stream.rs:1273:70: replace < with == in Stream::restore_owned_shared
+crates/rheon-polars/src/stream.rs:1273:70: replace < with > in Stream::restore_owned_shared
+crates/rheon-polars/src/stream.rs:1273:70: replace < with <= in Stream::restore_owned_shared
+crates/rheon-polars/src/stream.rs:2346:9: replace Stream::process_chunk_with_prior -> Result<(), ClockRefusal> with Ok(())
+crates/rheon-polars/src/stream.rs:2511:56: replace && with || in Stream::process_chunk_with_prior
+crates/rheon-polars/src/stream.rs:2511:23: delete ! in Stream::process_chunk_with_prior
+crates/rheon-polars/src/stream.rs:2574:34: replace && with || in Stream::process_chunk_with_prior
+crates/rheon-polars/src/stream.rs:2574:21: replace || with && in Stream::process_chunk_with_prior
+crates/rheon-polars/src/stream.rs:2574:49: replace > with == in Stream::process_chunk_with_prior
+crates/rheon-polars/src/stream.rs:2574:49: replace > with < in Stream::process_chunk_with_prior
+crates/rheon-polars/src/stream.rs:2574:49: replace > with >= in Stream::process_chunk_with_prior
+crates/rheon-polars/src/stream.rs:2603:31: replace > with == in Stream::process_chunk_with_prior
+crates/rheon-polars/src/stream.rs:2603:31: replace > with < in Stream::process_chunk_with_prior
+crates/rheon-polars/src/stream.rs:2603:31: replace > with >= in Stream::process_chunk_with_prior
+crates/rheon-polars/src/stream.rs:3558:5: replace run_instance -> bool with true
+crates/rheon-polars/src/stream.rs:3558:5: replace run_instance -> bool with false
+crates/rheon-polars/src/stream.rs:3673:61: replace || with && in run_instance
+crates/rheon-polars/src/stream.rs:4140:42: replace && with || in run_instance
+crates/rheon-polars/src/stream.rs:4140:21: replace && with || in run_instance
+crates/rheon-polars/src/stream.rs:4140:45: delete ! in run_instance
+crates/rheon-polars/src/stream.rs:4143:39: replace || with && in run_instance
+crates/rheon-polars/src/stream.rs:4693:71: replace || with && in run_instance
+crates/rheon-polars/src/stream.rs:4693:42: replace || with && in run_instance
+crates/rheon-polars/src/stream.rs:5057:32: replace && with || in run_instance
+crates/rheon-polars/src/stream.rs:5057:26: replace > with == in run_instance
+crates/rheon-polars/src/stream.rs:5057:26: replace > with < in run_instance
+crates/rheon-polars/src/stream.rs:5057:26: replace > with >= in run_instance
+crates/rheon-polars/src/summary.rs:898:5: replace summary_frame -> PolarsResult<DataFrame> with PolarsResult::new()
+crates/rheon-polars/src/summary.rs:898:5: replace summary_frame -> PolarsResult<DataFrame> with PolarsResult::from_iter([Default::default()])
+crates/rheon-polars/src/summary.rs:898:5: replace summary_frame -> PolarsResult<DataFrame> with PolarsResult::new(Default::default())
+crates/rheon-polars/src/summary.rs:898:5: replace summary_frame -> PolarsResult<DataFrame> with PolarsResult::from(Default::default())
+crates/rheon-polars/src/bank/cap_prepass.rs:361:5: replace first_refusal -> Result<Vec<bool>, PolarsError> with Ok(vec![])
+crates/rheon-polars/src/bank/cap_prepass.rs:361:5: replace first_refusal -> Result<Vec<bool>, PolarsError> with Ok(vec![true])
+crates/rheon-polars/src/bank/cap_prepass.rs:361:5: replace first_refusal -> Result<Vec<bool>, PolarsError> with Ok(vec![false])
+crates/rheon-polars/src/bank/drain.rs:135:5: replace read_parent_post -> Option<Vec<f64>> with None
+crates/rheon-polars/src/bank/drain.rs:135:5: replace read_parent_post -> Option<Vec<f64>> with Some(vec![])
+crates/rheon-polars/src/bank/drain.rs:135:5: replace read_parent_post -> Option<Vec<f64>> with Some(vec![0.0])
+crates/rheon-polars/src/bank/drain.rs:135:5: replace read_parent_post -> Option<Vec<f64>> with Some(vec![1.0])
+crates/rheon-polars/src/bank/drain.rs:135:5: replace read_parent_post -> Option<Vec<f64>> with Some(vec![-1.0])
+crates/rheon-polars/src/bank/drain.rs:215:9: replace Bank::drain_to_selected -> PolarsResult<u64> with PolarsResult::new()
+crates/rheon-polars/src/bank/drain.rs:215:9: replace Bank::drain_to_selected -> PolarsResult<u64> with PolarsResult::from_iter([0])
+crates/rheon-polars/src/bank/drain.rs:215:9: replace Bank::drain_to_selected -> PolarsResult<u64> with PolarsResult::new(0)
+crates/rheon-polars/src/bank/drain.rs:215:9: replace Bank::drain_to_selected -> PolarsResult<u64> with PolarsResult::from(0)
+crates/rheon-polars/src/bank/drain.rs:215:9: replace Bank::drain_to_selected -> PolarsResult<u64> with PolarsResult::from_iter([1])
+crates/rheon-polars/src/bank/drain.rs:215:9: replace Bank::drain_to_selected -> PolarsResult<u64> with PolarsResult::new(1)
+crates/rheon-polars/src/bank/drain.rs:215:9: replace Bank::drain_to_selected -> PolarsResult<u64> with PolarsResult::from(1)
+crates/rheon-polars/src/bank/fit.rs:296:9: replace Bank::fit_predict_on_pool -> PolarsResult<Vec<StructArray>> with PolarsResult::new()
+crates/rheon-polars/src/bank/fit.rs:296:9: replace Bank::fit_predict_on_pool -> PolarsResult<Vec<StructArray>> with PolarsResult::from_iter([vec![]])
+crates/rheon-polars/src/bank/fit.rs:296:9: replace Bank::fit_predict_on_pool -> PolarsResult<Vec<StructArray>> with PolarsResult::new(vec![])
+crates/rheon-polars/src/bank/fit.rs:296:9: replace Bank::fit_predict_on_pool -> PolarsResult<Vec<StructArray>> with PolarsResult::from(vec![])
+crates/rheon-polars/src/bank/fit.rs:296:9: replace Bank::fit_predict_on_pool -> PolarsResult<Vec<StructArray>> with PolarsResult::from_iter([vec![Default::default()]])
+crates/rheon-polars/src/bank/fit.rs:296:9: replace Bank::fit_predict_on_pool -> PolarsResult<Vec<StructArray>> with PolarsResult::new(vec![Default::default()])
+crates/rheon-polars/src/bank/fit.rs:296:9: replace Bank::fit_predict_on_pool -> PolarsResult<Vec<StructArray>> with PolarsResult::from(vec![Default::default()])
+crates/rheon-polars/src/bank/prior.rs:710:5: replace collect_live_parent_prior -> PriorRows with Default::default()
+crates/rheon-polars/src/spec/renamed.rs:102:5: replace name_renamed -> String with String::new()
+crates/rheon-polars/src/spec/renamed.rs:102:5: replace name_renamed -> String with "xyzzy".into()
+crates/rheon-polars/src/spec/renamed.rs:122:60: replace && with || in name_renamed
+crates/rheon-polars/src/spec/decay_defaults.rs:181:9: replace Spec::default_min_periods -> f64 with 0.0
+crates/rheon-polars/src/spec/decay_defaults.rs:181:9: replace Spec::default_min_periods -> f64 with 1.0
+crates/rheon-polars/src/spec/decay_defaults.rs:181:9: replace Spec::default_min_periods -> f64 with -1.0
+crates/rheon-polars/src/spec/decay_defaults.rs:309:13: delete match arm ModelKind::EwCov{..} | ModelKind::KMeans{centers:None, ..} | ModelKind::Micro{..} | ModelKind::EwClass{..} | ModelKind::Holt{..} in Spec::default_min_periods
+crates/rheon-polars/src/spec/decay_defaults.rs:323:20: replace match guard self.start_gate() && self.max_error_inflation_or_default().is_finite() with true in Spec::default_min_periods
+crates/rheon-polars/src/spec/decay_defaults.rs:323:20: replace match guard self.start_gate() && self.max_error_inflation_or_default().is_finite() with false in Spec::default_min_periods
+crates/rheon-polars/src/spec/decay_defaults.rs:313:51: replace + with - in Spec::default_min_periods
+crates/rheon-polars/src/spec/decay_defaults.rs:313:51: replace + with * in Spec::default_min_periods
+crates/rheon-polars/src/spec/decay_defaults.rs:323:38: replace && with || in Spec::default_min_periods
+crates/rheon-polars/src/spec/fm.rs:75:5: replace fm_cfg -> Result<FmCfg, String> with Ok(Default::default())
+crates/rheon-polars/src/spec/fm.rs:107:26: replace && with || in fm_cfg
+crates/rheon-polars/src/spec/fm.rs:107:29: delete ! in fm_cfg
+crates/rheon-polars/src/spec/multinomial.rs:46:5: replace class_se_gate -> Result<ClassSeGate, String> with Ok(Default::default())
+crates/rheon-polars/src/spec/multinomial.rs:59:5: replace multinomial_cfg -> Result<MultinomialCfg, String> with Ok(Default::default())
+crates/rheon-polars/src/spec/ordinal.rs:51:5: replace ordinal_cfg -> Result<OrdinalCfg, String> with Ok(Default::default())
+crates/rheon-polars/src/spec/sgt.rs:131:5: replace sgt_regressor_cfg -> Result<SgtRegressorCfg, String> with Ok(Default::default())
+crates/rheon-polars/src/spec/warmup_rules.rs:208:9: replace Spec::gate_reads_bound -> bool with true
+crates/rheon-polars/src/spec/warmup_rules.rs:208:9: replace Spec::gate_reads_bound -> bool with false
+crates/rheon-polars/src/spec/warmup_rules.rs:208:53: replace && with || in Spec::gate_reads_bound
+crates/rheon-polars/src/spec/warmup_rules.rs:208:37: replace && with || in Spec::gate_reads_bound
+crates/rheon-polars/src/spec/warmup_rules.rs:208:56: delete ! in Spec::gate_reads_bound
+crates/rheon-polars/src/spec/warmup_rules.rs:216:9: replace Spec::start_gate -> bool with true
+crates/rheon-polars/src/spec/warmup_rules.rs:216:9: replace Spec::start_gate -> bool with false
+crates/rheon-polars/src/spec/warmup_rules.rs:218:13: replace && with || in Spec::start_gate
+crates/rheon-polars/src/spec/warmup_rules.rs:217:13: replace && with || in Spec::start_gate
+crates/rheon-polars/src/spec/warmup_rules.rs:217:16: delete ! in Spec::start_gate
+crates/rheon-polars/src/stream/any_model.rs:261:9: replace AnyModel::error_inflation_gate_with_prior_into -> bool with true
+crates/rheon-polars/src/stream/any_model.rs:261:9: replace AnyModel::error_inflation_gate_with_prior_into -> bool with false
+crates/rheon-polars/src/stream/any_model.rs:262:36: replace || with && in AnyModel::error_inflation_gate_with_prior_into
+crates/rheon-polars/src/stream/any_model.rs:287:9: replace AnyModel::handover_inflation_into -> bool with true
+crates/rheon-polars/src/stream/any_model.rs:287:9: replace AnyModel::handover_inflation_into -> bool with false
+crates/rheon-polars/src/stream/any_model.rs:288:13: delete match arm AnyModel::EwRidge(m) in AnyModel::handover_inflation_into
+crates/rheon-polars/src/stream/any_model.rs:291:13: delete match arm AnyModel::Rls(m) in AnyModel::handover_inflation_into
+crates/rheon-polars/src/stream/any_model.rs:292:13: delete match arm AnyModel::Kalman(m) in AnyModel::handover_inflation_into
+crates/rheon-polars/src/stream/any_model.rs:292:59: replace || with && in AnyModel::handover_inflation_into
+crates/rheon-polars/src/stream/any_model.rs:310:9: replace AnyModel::fit_under_prior -> bool with true
+crates/rheon-polars/src/stream/any_model.rs:310:9: replace AnyModel::fit_under_prior -> bool with false
+crates/rheon-polars/src/stream/any_model.rs:473:9: replace AnyModel::hold_row_age with ()
+crates/rheon-polars/src/stream/any_model.rs:807:9: replace AnyModel::set_inflation_limit with ()
+crates/rheon-polars/src/stream/any_model.rs:1149:9: replace AnyModel::rows_passed_over -> Option<u64> with None
+crates/rheon-polars/src/stream/any_model.rs:1149:9: replace AnyModel::rows_passed_over -> Option<u64> with Some(0)
+crates/rheon-polars/src/stream/any_model.rs:1149:9: replace AnyModel::rows_passed_over -> Option<u64> with Some(1)
+crates/rheon-polars/src/stream/any_model.rs:1150:13: delete match arm AnyModel::Fm(m) in AnyModel::rows_passed_over
+crates/rheon-polars/src/stream/build.rs:346:5: replace build_one_for -> Result<AnyModel, String> with Ok(Default::default())
+crates/rheon-polars/src/stream/drain.rs:124:9: replace Stream::drain_to -> u64 with 0
+crates/rheon-polars/src/stream/drain.rs:124:9: replace Stream::drain_to -> u64 with 1
+crates/rheon-polars/src/stream/drain.rs:263:56: replace && with || in Stream::drain_to
+crates/rheon-polars/src/stream/drain.rs:263:23: delete ! in Stream::drain_to
+crates/rheon-polars/src/stream/drain.rs:373:27: replace && with || in Stream::drain_to
+crates/rheon-polars/src/stream/drain.rs:373:42: replace > with == in Stream::drain_to
+crates/rheon-polars/src/stream/drain.rs:373:42: replace > with < in Stream::drain_to
+crates/rheon-polars/src/stream/drain.rs:373:42: replace > with >= in Stream::drain_to
+crates/rheon-polars/src/stream/drain.rs:397:31: replace > with == in Stream::drain_to
+crates/rheon-polars/src/stream/drain.rs:397:31: replace > with < in Stream::drain_to
+crates/rheon-polars/src/stream/drain.rs:397:31: replace > with >= in Stream::drain_to
+crates/rheon-polars/src/stream/reasons.rs:64:5: replace code_of -> u8 with 0
+crates/rheon-polars/src/stream/reasons.rs:64:5: replace code_of -> u8 with 1
+crates/rheon-polars/src/stream/runs_forward.rs:34:9: replace Stream::clock_runs_forward -> bool with true
+crates/rheon-polars/src/stream/runs_forward.rs:34:9: replace Stream::clock_runs_forward -> bool with false
+crates/rheon-polars/src/stream/runs_forward.rs:39:13: delete match arm (ClockCol::F64(v), None | Some(ClockValue::F64(_))) in Stream::clock_runs_forward
+crates/rheon-polars/src/stream/runs_forward.rs:61:13: delete match arm (ClockCol::Ns(v), None) |(ClockCol::I64(v), None) in Stream::clock_runs_forward
+crates/rheon-polars/src/stream/runs_forward.rs:65:13: delete match arm (ClockCol::Ns(v), Some(ClockValue::Ns(p))) |(ClockCol::I64(v), Some(ClockValue::I64(p))) in Stream::clock_runs_forward
+crates/rheon-polars/src/stream/runs_forward.rs:40:41: replace + with - in Stream::clock_runs_forward
+crates/rheon-polars/src/stream/runs_forward.rs:40:41: replace + with * in Stream::clock_runs_forward
+crates/rheon-polars/src/stream/runs_forward.rs:45:21: delete match arm Some(ClockValue::F64(p)) in Stream::clock_runs_forward
+crates/rheon-polars/src/stream/runs_forward.rs:48:20: delete ! in Stream::clock_runs_forward
+crates/rheon-polars/src/stream/runs_forward.rs:53:21: delete match arm Some(SessionGap::Gap(g)) in Stream::clock_runs_forward
+crates/rheon-polars/src/stream/runs_forward.rs:57:83: replace < with == in Stream::clock_runs_forward
+crates/rheon-polars/src/stream/runs_forward.rs:57:83: replace < with > in Stream::clock_runs_forward
+crates/rheon-polars/src/stream/runs_forward.rs:57:83: replace < with <= in Stream::clock_runs_forward
+crates/rheon-polars/src/stream/runs_forward.rs:57:64: replace + with - in Stream::clock_runs_forward
+crates/rheon-polars/src/stream/runs_forward.rs:57:64: replace + with * in Stream::clock_runs_forward
+crates/rheon-polars/src/stream/runs_forward.rs:57:50: replace + with - in Stream::clock_runs_forward
+crates/rheon-polars/src/stream/runs_forward.rs:57:50: replace + with * in Stream::clock_runs_forward
+crates/rheon-polars/src/stream/runs_forward.rs:57:56: replace - with + in Stream::clock_runs_forward
+crates/rheon-polars/src/stream/runs_forward.rs:57:56: replace - with / in Stream::clock_runs_forward
+crates/rheon-polars/src/stream/runs_forward.rs:57:70: replace * with + in Stream::clock_runs_forward
+crates/rheon-polars/src/stream/runs_forward.rs:57:70: replace * with / in Stream::clock_runs_forward
+crates/rheon-polars/src/stream/runs_forward.rs:62:41: replace + with - in Stream::clock_runs_forward
+crates/rheon-polars/src/stream/runs_forward.rs:62:41: replace + with * in Stream::clock_runs_forward
+crates/rheon-polars/src/stream/runs_forward.rs:66:95: replace + with - in Stream::clock_runs_forward
+crates/rheon-polars/src/stream/runs_forward.rs:66:95: replace + with * in Stream::clock_runs_forward
+crates/rheon-polars/src/stream/runs_forward.rs:75:5: replace non_decreasing -> bool with true
+crates/rheon-polars/src/stream/runs_forward.rs:75:5: replace non_decreasing -> bool with false
+crates/rheon-polars/src/stream/runs_forward.rs:76:9: replace && with || in non_decreasing
+crates/rheon-polars/src/stream/runs_forward.rs:75:42: replace <= with > in non_decreasing
+crates/rheon-polars/src/stream/runs_forward.rs:76:49: replace & with | in non_decreasing
+crates/rheon-polars/src/stream/runs_forward.rs:76:49: replace & with ^ in non_decreasing
+crates/rheon-polars/src/stream/runs_forward.rs:76:57: replace <= with > in non_decreasing
+crates/rheon-polars/src/stream/prior.rs:184:5: replace write_ready_coefs with ()
+crates/rheon-polars/src/stream/prior.rs:226:13: replace && with || in write_ready_coefs
+crates/rheon-polars/src/stream/prior.rs:222:13: replace && with || in write_ready_coefs
+crates/rheon-polars/src/stream/prior.rs:219:13: replace && with || in write_ready_coefs
+crates/rheon-polars/src/stream/prior.rs:222:47: replace >= with < in write_ready_coefs
+crates/rheon-polars/src/stream/prior.rs:226:16: delete ! in write_ready_coefs
+crates/rheon-polars/src/stream/prior.rs:226:41: replace && with || in write_ready_coefs
+crates/rheon-polars/src/stream/refit_room.rs:111:5: replace ordinal_class_notice -> String with String::new()
+crates/rheon-polars/src/stream/refit_room.rs:111:5: replace ordinal_class_notice -> String with "xyzzy".into()
+crates/rheon-polars/src/stream/gate_reach.rs:148:5: replace fewest_coefficients -> Option<Fewest> with None
+crates/rheon-polars/src/stream/gate_reach.rs:148:5: replace fewest_coefficients -> Option<Fewest> with Some(Default::default())
+crates/rheon-polars/src/stream/gate_reach.rs:150:9: delete match arm ModelKind::EwRidge{feature_sets, constraints, coef_min, coef_max, coef_sum, prior_weight, session_shrink, evidence, ..} in fewest_coefficients
+crates/rheon-polars/src/stream/gate_reach.rs:190:9: delete match arm ModelKind::VectorAr(v) in fewest_coefficients
+crates/rheon-polars/src/stream/gate_reach.rs:199:5: replace lagged -> Fewest with Default::default()
+crates/rheon-polars/src/stream/gate_reach.rs:213:16: delete ! in lagged
+crates/rheon-polars/src/stream/gate_reach.rs:267:9: replace Shut<'_>::notice -> String with String::new()
+crates/rheon-polars/src/stream/gate_reach.rs:267:9: replace Shut<'_>::notice -> String with "xyzzy".into()
+crates/rheon-polars/src/stream/gate_reach.rs:284:60: replace / with % in Shut<'_>::notice
+crates/rheon-polars/src/stream/gate_reach.rs:284:60: replace / with * in Shut<'_>::notice
+crates/rheon-polars/src/stream/gate_reach.rs:284:40: replace * with + in Shut<'_>::notice
+crates/rheon-polars/src/stream/gate_reach.rs:284:40: replace * with / in Shut<'_>::notice
+crates/rheon-polars/src/stream/gate_reach.rs:284:33: replace - with + in Shut<'_>::notice
+crates/rheon-polars/src/stream/gate_reach.rs:284:33: replace - with / in Shut<'_>::notice
+crates/rheon-polars/src/stream/gate_reach.rs:284:53: replace - with + in Shut<'_>::notice
+crates/rheon-polars/src/stream/gate_reach.rs:284:53: replace - with / in Shut<'_>::notice
+crates/rheon-polars/src/stream/gate_reach.rs:284:47: replace * with + in Shut<'_>::notice
+crates/rheon-polars/src/stream/gate_reach.rs:284:47: replace * with / in Shut<'_>::notice
+crates/rheon-polars/src/stream/gate_reach.rs:284:67: replace * with + in Shut<'_>::notice
+crates/rheon-polars/src/stream/gate_reach.rs:284:67: replace * with / in Shut<'_>::notice
+crates/rheon-polars/src/stream/selection.rs:54:5: replace fold with ()
+crates/rheon-polars/src/stream/selection.rs:55:27: replace > with == in fold
+crates/rheon-polars/src/stream/selection.rs:55:27: replace > with < in fold
+crates/rheon-polars/src/stream/selection.rs:55:27: replace > with >= in fold
+crates/rheon-polars/src/stream/selection.rs:57:12: replace * with + in fold
+crates/rheon-polars/src/stream/selection.rs:57:12: replace * with / in fold
+crates/rheon-polars/src/stream/selection.rs:68:51: replace + with - in fold
+crates/rheon-polars/src/stream/selection.rs:68:51: replace + with * in fold
+crates/rheon-polars/src/stream/selection.rs:68:45: replace * with + in fold
+crates/rheon-polars/src/stream/selection.rs:68:45: replace * with / in fold
+crates/rheon-core/src/dist_fit.rs:1831:9: replace <impl OnlineModel for DistFit>::restore -> Result<Self, StateError> with Ok(Default::default())
+crates/rheon-core/src/dist_fit.rs:1836:37: replace < with == in <impl OnlineModel for DistFit>::restore
+crates/rheon-core/src/dist_fit.rs:1836:37: replace < with > in <impl OnlineModel for DistFit>::restore
+crates/rheon-core/src/dist_fit.rs:1836:37: replace < with <= in <impl OnlineModel for DistFit>::restore
+crates/rheon-core/src/dist_fit/fit4.rs:298:5: replace standardized_after -> (f64, f64) with (0.0, 0.0)
+crates/rheon-core/src/dist_fit/fit4.rs:298:5: replace standardized_after -> (f64, f64) with (0.0, 1.0)
+crates/rheon-core/src/dist_fit/fit4.rs:298:5: replace standardized_after -> (f64, f64) with (0.0, -1.0)
+crates/rheon-core/src/dist_fit/fit4.rs:298:5: replace standardized_after -> (f64, f64) with (1.0, 0.0)
+crates/rheon-core/src/dist_fit/fit4.rs:298:5: replace standardized_after -> (f64, f64) with (1.0, 1.0)
+crates/rheon-core/src/dist_fit/fit4.rs:298:5: replace standardized_after -> (f64, f64) with (1.0, -1.0)
+crates/rheon-core/src/dist_fit/fit4.rs:298:5: replace standardized_after -> (f64, f64) with (-1.0, 0.0)
+crates/rheon-core/src/dist_fit/fit4.rs:298:5: replace standardized_after -> (f64, f64) with (-1.0, 1.0)
+crates/rheon-core/src/dist_fit/fit4.rs:298:5: replace standardized_after -> (f64, f64) with (-1.0, -1.0)
+crates/rheon-core/src/dist_fit/fit4.rs:315:48: replace + with - in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:48: replace + with * in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:28: replace - with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:28: replace - with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:22: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:22: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:17: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:17: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:44: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:44: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:39: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:39: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:34: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:34: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:62: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:62: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:58: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:58: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:53: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:53: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:71: replace - with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:71: replace - with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:67: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:67: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:75: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:75: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:316:24: replace && with || in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:322:23: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:322:23: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:325:9: replace + with - in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:325:9: replace + with * in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:324:9: replace + with - in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:324:9: replace + with * in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:323:27: replace - with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:323:27: replace - with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:323:23: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:323:23: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:323:18: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:323:18: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:323:54: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:323:54: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:323:42: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:323:42: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:323:37: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:323:37: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:323:33: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:323:33: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:323:48: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:323:48: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:324:28: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:324:28: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:324:24: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:324:24: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:324:20: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:324:20: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:324:15: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:324:15: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:325:22: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:325:22: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:325:18: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:325:18: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:325:14: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:325:14: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:325:35: replace + with - in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:325:35: replace + with * in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:325:31: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:325:31: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:325:27: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:325:27: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:325:43: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:325:43: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:325:39: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:325:39: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:48: replace + with - in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:48: replace + with * in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:28: replace - with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:28: replace - with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:23: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:23: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:18: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:18: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:44: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:44: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:39: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:39: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:34: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:34: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:62: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:62: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:58: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:58: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:53: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:53: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:71: replace - with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:71: replace - with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:67: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:67: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:75: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:75: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:327:24: replace && with || in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:889:9: replace Fit4::begin_overflowed_again with ()
+crates/rheon-core/src/dist_fit/fit4.rs:889:12: delete ! in Fit4::begin_overflowed_again
+crates/rheon-core/src/dist_fit/fit4.rs:889:34: replace && with || in Fit4::begin_overflowed_again
+crates/rheon-core/src/dist_fit/gamma.rs:105:5: replace solve_shape -> Option<f64> with None
+crates/rheon-core/src/dist_fit/gamma.rs:105:5: replace solve_shape -> Option<f64> with Some(0.0)
+crates/rheon-core/src/dist_fit/gamma.rs:105:5: replace solve_shape -> Option<f64> with Some(1.0)
+crates/rheon-core/src/dist_fit/gamma.rs:105:5: replace solve_shape -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with None
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((0.0, 0.0, 0.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((0.0, 0.0, 1.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((0.0, 0.0, -1.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((0.0, 1.0, 0.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((0.0, 1.0, 1.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((0.0, 1.0, -1.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((0.0, -1.0, 0.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((0.0, -1.0, 1.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((0.0, -1.0, -1.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((1.0, 0.0, 0.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((1.0, 0.0, 1.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((1.0, 0.0, -1.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((1.0, 1.0, 0.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((1.0, 1.0, 1.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((1.0, 1.0, -1.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((1.0, -1.0, 0.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((1.0, -1.0, 1.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((1.0, -1.0, -1.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((-1.0, 0.0, 0.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((-1.0, 0.0, 1.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((-1.0, 0.0, -1.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((-1.0, 1.0, 0.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((-1.0, 1.0, 1.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((-1.0, 1.0, -1.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((-1.0, -1.0, 0.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((-1.0, -1.0, 1.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((-1.0, -1.0, -1.0))

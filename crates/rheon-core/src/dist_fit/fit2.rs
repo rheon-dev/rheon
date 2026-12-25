@@ -402,3 +402,6 @@ impl Fit2 {
 
 #[cfg(test)]
 mod sweep_a_tests;
+
+#[cfg(test)]
+mod mutant_tests;

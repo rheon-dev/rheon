@@ -177,6 +177,9 @@ pub fn from_rows(hi: &mut [f64], lo: &mut [f64], d: &[f64], x: &[f64], a: f64) {
 // a damaged vector with zeros (docs/PLAN.md task 198; review round 4, CC8).
 
 #[cfg(test)]
+mod mutant_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

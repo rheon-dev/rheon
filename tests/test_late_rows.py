@@ -347,3 +347,212 @@ def test_a_label_at_the_end_of_the_decays_range_moves_the_interval_whole(form, d
     df = df.with_columns(lt=df["t"].to_numpy() + np.where(np.abs(e) > 2.0, delay, 0.0))
     spec = conformal_spec(form, 0.05, None, gap_cap=5000.0, half_life=2.0, **OPEN)
     assert not off_its_share(df, unnest(fit([spec], df)), form, 6000)
+
+
+def saved(state: Any, key: str) -> Any:
+    """The first value a state's document holds under ``key``, at any depth."""
+    if isinstance(state, dict):
+        if state.get(key) is not None:
+            return state[key]
+        state = list(state.values())
+    if isinstance(state, list):
+        return next((v for x in state if (v := saved(x, key)) is not None), None)
+    return None
+
+
+def learned_before(df: pl.DataFrame) -> np.ndarray:
+    """Which row of weight above 0, counted from 0, each row is learned just
+    before: the first at or past its label's time, and never itself."""
+    t, lt, w = (df[c].to_numpy() for c in ("t", "lt", "w"))
+    return np.maximum(np.searchsorted(t[w > 0], lt), np.cumsum(w > 0))
+
+
+def learned_by_the_end(df: pl.DataFrame, resid: np.ndarray, delay: str) -> tuple[np.ndarray, ...]:
+    """The rows learned by the last row, in the order they were: each one's
+    age behind the newest of them, its own weight and its residual. Under one
+    delay for every row none is late, the control."""
+    t, lt, w = (df[c].to_numpy() for c in ("t", "lt", "w"))
+    j = np.flatnonzero((w > 0) & (learned_before(df) < (w > 0).sum()) & np.isfinite(resid))
+    j = j[np.lexsort((j, lt[j]))]
+    late = (t[j] < np.maximum.accumulate(t[j])).sum()
+    assert late > 100 if delay == "uneven" else late == 0
+    return t[j].max() - t[j], w[j], resid[j]
+
+
+INF = float("inf")
+
+
+@pytest.mark.parametrize("delay", ["uneven", "equal"])
+@pytest.mark.parametrize("weights", ["ones", "uneven", "zeros"])
+@pytest.mark.parametrize("memory", [None, 5.0, 60.0, INF])
+@pytest.mark.parametrize("grid", ["half-lives", "ridges", "ridges, no decay"])
+def test_the_selection_score_ages_a_late_row_at_its_own_memory(grid, memory, weights, delay):
+    """The score that ranks a grid's slots, summed over the rows in their own
+    places, whatever order their labels came in::
+
+        S = sum(a w e**2) / sum(a w),   R = sum(a)
+
+    ``a = 0.5 ** (age / selection_half_life)``, one memory for every slot, by
+    default the geometric mean of the grid's half-lives. The memory is the
+    score's own: it ages the rows of fits that decay nothing too."""
+    df = conformal_frame(delay, weights)
+    kw, slots, default = {
+        "half-lives": ({"half_life": [8.0, 40.0]}, ["@h8", "@h40"], np.sqrt(8.0 * 40.0)),
+        "ridges": ({"ridge": [0.1, 50.0]}, ["__r0.1", "__r50"], 20.0),
+        "ridges, no decay": ({"ridge": [0.1, 50.0], "half_life": INF}, ["__r0.1", "__r50"], INF),
+    }[grid]
+    spec = conformal_spec("one", 0.05, None, emit_selected=True, **kw, **OPEN)
+    bank = rp.ModelBank([{**spec, "selection_half_life": memory}], threads=1)
+    out = unnest(bank.fit_predict(df))
+    scores = np.array(saved(json.loads(bank.write_json()), "selection")).reshape(-1, 3)
+    assert len(scores) == len(slots)
+    for slot, got in zip(slots, scores, strict=True):
+        resid = out[f"resid_y{slot}"].cast(pl.Float64).fill_null(np.nan).to_numpy()
+        age, w, e = learned_by_the_end(df, resid, delay)
+        a = 0.5 ** (age / (memory or default))
+        want = [(a * w * e**2).sum() / (a * w).sum(), (a * w).sum(), a.sum()]
+        np.testing.assert_allclose(got, want, rtol=1e-11)
+
+
+PENALTIES = [0.4, 0.1, 0.02, 0.0]
+
+
+def lasso_run(df: pl.DataFrame, half_life: float, memory: float | None, window: float | None):
+    """A ``lasso`` path over ``df``, its saved state, each row's squared error
+    a penalty, and the penalty chosen before the row."""
+    spec = rp.spec.lasso(
+        "m",
+        targets=["y"],
+        features=["x"],
+        penalties=PENALTIES,
+        select_half_life=memory,
+        half_life=half_life,
+        clock="t",
+        gap_cap=50.0,
+        label_clock="lt",
+        weight="w",
+        window_size=window,
+        **({"max_rows_between_snapshots": 1} if window else {}),
+        **OPEN,
+    )
+    bank = rp.ModelBank([spec], threads=1)
+    out = unnest(bank.fit_predict(df))
+    preds = [out[f"pred_y__p{p:g}"].cast(pl.Float64).fill_null(np.nan) for p in PENALTIES]
+    errors = (df["y"].to_numpy()[:, None] - np.column_stack(preds)) ** 2
+    return json.loads(bank.write_json()), errors, out["penalty_selected_y"].to_numpy()
+
+
+@pytest.mark.parametrize("delay", ["uneven", "equal"])
+@pytest.mark.parametrize("weights", ["ones", "uneven", "zeros"])
+@pytest.mark.parametrize("memory", [None, 5.0, 60.0, INF])
+@pytest.mark.parametrize("half_life", [20.0, INF])
+def test_lassos_selection_error_ages_a_late_row_at_its_own_memory(
+    half_life, memory, weights, delay
+):
+    """The error that ranks ``lasso``'s path is ``sum(a w e**2) / sum(a w)``,
+    ``a = 0.5 ** (age / select_half_life)``, over the rows in their own
+    places: at the model's half-life where it has none of its own, and at its
+    own where the model decays nothing. A row scores once the rows learned
+    before it number two, its coefficients, by Kish's count."""
+    df = conformal_frame(delay, weights)
+    state, errors, _ = lasso_run(df, half_life, memory, None)
+    age, w, row = learned_by_the_end(df, np.arange(len(df), dtype=float), delay)
+    fit = w * 0.5 ** (age / half_life)
+    kish = np.cumsum(fit) ** 2 / np.cumsum(fit**2)
+    e2 = errors[row.astype(int)]
+    scored = np.append(0.0, kish[:-1]) >= 2.0 * (1 - 1e-12)
+    scored &= np.isfinite(e2).all(axis=1)
+    assert scored.sum() > 250
+    aw = (w * 0.5 ** (age / (memory or half_life)))[scored]
+    np.testing.assert_allclose(saved(state, "sel_w"), [aw.sum()], rtol=1e-11)
+    want = (aw[:, None] * e2[scored]).sum(axis=0) / aw.sum()
+    np.testing.assert_allclose(saved(state, "sel_err")[0], want, rtol=1e-10)
+
+
+@pytest.mark.parametrize("delay", ["uneven", "equal"])
+@pytest.mark.parametrize("weights", ["ones", "uneven", "zeros"])
+@pytest.mark.parametrize("memory", [None, 5.0, 200.0])
+@pytest.mark.parametrize("half_life", [20.0, INF])
+def test_lassos_choice_in_a_window_ages_a_late_row_at_its_own_memory(
+    half_life, memory, weights, delay
+):
+    """The penalty chosen before each row has the least error, summed as
+    above over the rows learned by then and under ``window_size`` old at the
+    row: the snapshots a late row is written into hold it at the weight the
+    live sums do."""
+    window = 60.0
+    df = conformal_frame(delay, weights)
+    _, errors, chosen = lasso_run(df, half_life, memory, window)
+    t, w, known = df["t"].to_numpy(), df["w"].to_numpy(), learned_before(df)
+    # The rows of weight up to each row and with it, which is when a label is
+    # learned: a row without weight releases none.
+    so_far = np.cumsum(w > 0)
+    checked = 0
+    for i in range(100, len(df)):
+        inside = (w > 0) & (known < so_far[i]) & (t[i] - t < window)
+        aw = w[inside] * 0.5 ** ((t[i] - t[inside]) / (memory or half_life))
+        total = (aw[:, None] * errors[inside]).sum(axis=0)
+        first, second = np.sort(total)[:2]
+        if second - first > 1e-9 * first:
+            assert chosen[i] == PENALTIES[int(np.argmin(total))], f"row {i}"
+            checked += 1
+    assert checked > 250
+
+
+@pytest.mark.parametrize("delay", ["uneven", "equal"])
+@pytest.mark.parametrize("weights", ["ones", "uneven", "zeros"])
+def test_the_drift_detectors_mean_counts_a_late_row_by_its_age(weights, delay):
+    """Page-Hinkley's reference is the errors' mean, decayed on the clock at
+    the model's rate: a late row's error is ``0.5 ** (age / half_life)`` of
+    one, whatever the row weighs. The first error has no scale to be read in."""
+    df = conformal_frame(delay, weights)
+    bank = rp.ModelBank(
+        [conformal_spec("one", 0.05, None, emit_drift=True, drift_threshold=1e9, **OPEN)], threads=1
+    )
+    out = unnest(bank.fit_predict(df))
+    resid = out["resid_y"].cast(pl.Float64).fill_null(np.nan).to_numpy()
+    age, _, _ = learned_by_the_end(df, resid, delay)
+    detector = saved(json.loads(bank.write_json()), "drift")
+    np.testing.assert_allclose(saved(detector, "w"), (0.5 ** (age[1:] / 20.0)).sum(), rtol=1e-11)
+
+
+def test_a_late_row_adds_no_excess_to_the_drift_detector():
+    """Page-Hinkley's excess is over the clock, which a row learned behind
+    newer ones does not move: a row of the stream that releases late rows
+    alone moves the detector's mean and no part of its excess, and so raises
+    no flag, at a threshold where rows in their places do."""
+    df = conformal_frame("uneven", "ones")
+    t, known = df["t"].to_numpy(), learned_before(df)
+    spec = conformal_spec("one", 0.05, None, emit_drift=True, drift_threshold=2.0, **OPEN)
+    bank = rp.ModelBank([spec], threads=1)
+    newest = -np.inf
+    before: dict[str, float] = {}
+    late_alone = flags = 0
+    for i in range(len(df)):
+        flag = unnest(bank.fit_predict(df[i : i + 1]))["drift_y"][0]
+        after = saved(json.loads(bank.write_json()), "drift")
+        after = {k: saved(after, k) for k in ("n", "mean", "cum", "min_cum")}
+        released = t[known == i]
+        if i > 50 and released.size:
+            if released.max() < newest:
+                late_alone += 1
+                assert not flag, f"row {i}"
+                assert after["n"] == before["n"] + released.size, f"row {i}"
+                assert after["mean"] != before["mean"], f"row {i}"
+                assert [after[k] for k in ("cum", "min_cum")] == [
+                    before[k] for k in ("cum", "min_cum")
+                ], f"row {i}"
+            else:
+                flags += bool(flag)
+        newest = max(newest, *released) if released.size else newest
+        before = after
+    assert late_alone > 50
+    assert flags > 0
+
+
+def test_a_model_that_restarts_on_a_flag_takes_no_label_clock():
+    """A flag that moves with the order of the labels moves no restart: the
+    two are refused together."""
+    with pytest.raises(ValueError, match="label_clock does not work beside drift_action"):
+        spec = conformal_spec("one", 0.05, None, emit_drift=True, drift_action="reset")
+        rp.ModelBank([spec], threads=1)

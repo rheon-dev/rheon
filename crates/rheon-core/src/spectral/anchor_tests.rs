@@ -619,3 +619,169 @@ fn a_departure_in_a_stream_is_measured_from_the_anchor() {
     m.learn(&[Some(1e9 + 5.0 + 1e-4)], 1.0, 1.0, 0.0, &rot);
     assert_eq!(m.anchors, vec![1e9 + 5.0]);
 }
+
+/// [`resolved_under_guard`] is the mean where the spread is under the
+/// guard (`YY <= SPREAD · S`), past the rounding the sums resolve, and the
+/// mean is not 0; `n` is Kish's `A²/Q`.
+#[test]
+fn resolved_under_guard_asks_for_a_spread_under_the_guard_that_the_sums_resolve() {
+    // `m = 2^20`, `S = a·2^40 + YY`, every term exact: the guard is at
+    // `1e-10 S`, about 110 a row, and `R = 8 ε n S` is `n 2^-9` a row.
+    let m = 2f64.powi(20);
+    let one = |yy: f64| [1.0, m, m * m + yy, 1.0];
+    assert_eq!(resolved_under_guard(one(0.02)), Some(m));
+    // A spread the guard sees is not this function's.
+    assert_eq!(resolved_under_guard(one(1000.0)), None);
+    // Under the rounding: rows of one value.
+    assert_eq!(resolved_under_guard(one(2f64.powi(-9))), None);
+    // Four rows' sums at `Q = 16`, one Kish row: the edge, ten times `R`
+    // over `√(2/n)`, is 0.055, and 2^-6 is under it.
+    let four = |yy: f64, q: f64| [4.0, 4.0 * m, 4.0 * m * m + yy, q];
+    assert_eq!(resolved_under_guard(four(2f64.powi(-6), 16.0)), None);
+    assert_eq!(resolved_under_guard(four(2f64.powi(-3), 16.0)), Some(m));
+    // No weight, or not a number, is no mean; nor is a mean of 0.
+    assert_eq!(resolved_under_guard([0.0, 0.0, 0.0, 0.0]), None);
+    assert_eq!(resolved_under_guard([f64::NAN, m, m * m, 1.0]), None);
+    assert_eq!(resolved_under_guard([1.0, 0.0, 0.0, 1.0]), None);
+}
+
+/// The guard and [`shift_due`]'s Kish's rows, `A²/Q`: a spread exactly at
+/// `SPREAD · S` is under the guard, and `n` is the rows' weight squared
+/// over their squared weights.
+#[test]
+fn a_spread_of_exactly_the_guard_is_under_it() {
+    // `yy = s - m b` equals `SPREAD · s` to the bit.
+    let (s, m) = (0.156_421_542_385_487_56, 0.395_501_633_839_666_2);
+    assert_eq!(s - m * m, Spectral::SPREAD * s);
+    // At one Kish row the rounding is far under the spread: resolved.
+    assert_eq!(resolved_under_guard([1.0, m, s, 1.0]), Some(m));
+    // At a million Kish rows it is past it, so only the guard could move
+    // the sums, and it does not see a spread it is equal to.
+    assert_eq!(shift_due([1.0, m, s, 1e-6], None), None);
+    // Kish's rows `A²/Q`: at `A = 1`, `Q = 1` one row, where the edge is
+    // 0.0138; at two it would be 0.039.
+    let m = 2f64.powi(20);
+    assert_eq!(shift_due([1.0, m, m * m + 0.02, 1.0], None), Some(m));
+}
+
+/// A departure whose spread is exactly `1/LEVEL` of the raw sum of squares
+/// after it, `LEVEL λA w d²/(λA + w) == λS + w dev²`, is not past it:
+/// one row of `m = -(2^26 - 1)` (weight 1) met by a row of weight
+/// `2^26 - 1` at `dev = -(2^25 - 1)`, so `d = 2^25` and every term is
+/// exact.
+#[test]
+fn a_departure_at_exactly_its_level_keeps_the_anchor() {
+    let m = -(LEVEL - 1.0);
+    let (w, d) = (LEVEL - 1.0, 2f64.powi(25));
+    let dev = m + d;
+    let h = [1.0, m, m * m, 1.0];
+    let raw = m * m + w * (dev * dev);
+    assert_eq!(raw, LEVEL * (w / (1.0 + w) * (d * d)));
+    assert_eq!(anchor_move(h, None, dev, 1.0, w, true), Anchor::Keep);
+    // A little less of the departure brings less spread against the raw
+    // sum, and moves the anchor.
+    let near = m + d * (1.0 - 1e-6);
+    assert_eq!(anchor_move(h, None, near, 1.0, w, true), Anchor::Flat(m));
+}
+
+/// Values held to an ulp are apart only past [`APART`]` ε` of the largest:
+/// exactly that far, and zeros alone, are one value.
+#[test]
+fn values_exactly_apart_ulps_from_the_largest_are_one_value() {
+    let e = f64::EPSILON;
+    assert!(!values_apart([1.0 - 4.0 * e, 1.0].into_iter()));
+    assert!(values_apart([1.0 - 5.0 * e, 1.0].into_iter()));
+    assert!(!values_apart([0.0, 0.0].into_iter()));
+}
+
+/// Without a count of roundings ([`live_move`]'s `g` is `None`) the linear
+/// sums are held to Kish's rows `A²/Q`: two here, from four rows at
+/// `Q = 8`, so the certificate's bound is `2^-25`.
+#[test]
+fn without_a_count_the_linear_sums_are_held_to_kishs_rows() {
+    let m = 2f64.powi(20);
+    let unit = 2f64.powi(-26);
+    for (units, want) in [
+        (0.5, Anchor::Flat(m)),
+        (1.0, Anchor::Flat(m)),
+        (3.0, Anchor::Restart(m)),
+        (64.0, Anchor::Restart(m)),
+    ] {
+        let mut s = Sums::new(1, true);
+        (s.a, s.q, s.b, s.s) = (4.0, 8.0, 4.0 * m, 4.0 * m * m);
+        s.u[0] = [4.0, 0.0];
+        s.v[0] = [4.0, 0.0];
+        s.x[0] = [4.0 * m + units * unit, 0.0];
+        assert_eq!(live_move(&s, None, m + 1.0, 1.0, 1.0), want, "{units}");
+    }
+}
+
+/// A block of one row moved about an anchor `d` further is the sums of that
+/// row less `d`: `X` of `x − d` is `X − d U`, `B − d A`, and `S` the row's
+/// own square `B²/A`; a block with no row keeps `S = 0`.
+#[test]
+fn a_block_of_one_row_moves_to_the_sums_of_the_shifted_row() {
+    let row = |x: f64| {
+        let w = 2.0;
+        let mut s = Sums::new(2, true);
+        (s.a, s.q, s.b, s.s) = (w, w * w, w * x, w * x * x);
+        // The two frequencies' turns of the row, exact in binary.
+        for (k, (c, sn)) in [(0.5, 0.25), (-0.125, 1.0)].into_iter().enumerate() {
+            s.u[k] = [w * c, w * sn];
+            s.x[k] = [x * w * c, x * w * sn];
+        }
+        s
+    };
+    let mut moved = row(1000.0);
+    moved.shift_one_row(996.0);
+    assert_eq!(moved, row(4.0));
+    let mut empty = Sums::new(2, true);
+    empty.shift_one_row(996.0);
+    assert_eq!(empty, Sums::new(2, true));
+}
+
+/// A window's block holds its origin, its last row, its rows, its weight,
+/// and each target's `X`, `U` (and `V` under Lomb-Scargle) as pairs and
+/// `A`, `B`, `Q`, `S`: 8 bytes a number, counting six shared by the block. The budget
+/// that thins the blocks and the ring that refuses counts them the same.
+#[test]
+fn a_window_block_holds_eight_bytes_a_number() {
+    for (method, each) in [
+        (SpectralMethod::Dft, 4 * 3 + 4),
+        (SpectralMethod::LombScargle, 6 * 3 + 4),
+    ] {
+        let mut m = Spectral::new(SpectralCfg {
+            n_targets: 2,
+            method,
+            window: Some(10.0),
+            ..super::tests::cfg(vec![0.1, 0.2, 0.3], Decay::Halflife(f64::INFINITY))
+        })
+        .unwrap();
+        m.step(&[], &[Some(1.0), Some(2.0)], 0.0, 1.0);
+        let block = m.win.as_ref().unwrap().blocks.back().unwrap();
+        let want = 8 * (6 + 2 * each);
+        assert_eq!(block.bytes(), want, "{method:?}");
+        assert_eq!(block_bytes(&m.cfg), want, "{method:?}");
+    }
+}
+
+/// A window's total written afresh moves its blocks to their mean by the
+/// rows' Kish count, `A² / Q` of the decayed sums: the blocks' weights
+/// decay by `g`, their squared weights by `g²`. One block, decayed by a
+/// half, of sums at `2^20` under the guard: it resolves a spread of `YY =
+/// 1`, at four Kish rows, and not one of `0.3`.
+#[test]
+fn a_windows_total_is_moved_by_its_decayed_kish_rows() {
+    let mean = 2f64.powi(20);
+    for (yy, want) in [(1.0, vec![mean]), (0.3, vec![])] {
+        let mut m = ls_win(1.0, 100.0);
+        m.step(&[], &[Some(1.0)], 0.0, 1.0);
+        let win = m.win.as_mut().unwrap();
+        let block = win.blocks.back_mut().unwrap();
+        let t = &mut block.sums[0];
+        (t.a, t.b, t.s, t.q) = (4.0, 4.0 * mean, 4.0 * mean * mean + yy, 4.0);
+        win.clock = block.last + 1.0;
+        Spectral::retotal(win, &m.cfg, &mut m.anchors);
+        assert_eq!(m.anchors, want, "{yy}");
+    }
+}

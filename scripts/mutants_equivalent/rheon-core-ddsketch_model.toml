@@ -1,0 +1,16 @@
+[[equivalent]]
+file = "crates/rheon-core/src/ddsketch_model.rs"
+function = "<impl OnlineModel for DdSketchModel>::step_row_into"
+mutation = "replace > with >="
+line_has = "if pre_bytes > cap {"
+why = """`self.over.is_none()` is checked above and trimming only removes rows and \
+shrinks buckets (`bytes <= pre_bytes`), so at `pre_bytes == cap` both \
+`HeldCap::admit` calls see `<= cap` and return `true` with no side effect"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ddsketch_model.rs"
+function = "DdSketchModel::merge_parts"
+mutation = "replace || with &&"
+line_has = "if self.cfg.windowed() || self.ring.is_some() {"
+why = """a model has a ring exactly where its settings have a window (`new` \
+makes it so and `restore` refuses any other shape), so the two read the same"""

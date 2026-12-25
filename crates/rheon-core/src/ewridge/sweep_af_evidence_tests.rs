@@ -70,6 +70,7 @@ fn a_slot_of_each_wrong_shape_is_refused() {
     assert!(ok.has_shape(4), "no degree of freedom left");
     ok.lambda = 0.0;
     assert!(ok.has_shape(4), "an unpenalized fit");
+    #[allow(clippy::type_complexity)]
     let bad: [(&str, fn(&mut EvidenceSlot)); 15] = [
         ("alpha 0", |s| s.alpha = 0.0),
         ("alpha -1", |s| s.alpha = -1.0),

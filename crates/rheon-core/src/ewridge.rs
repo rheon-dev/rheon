@@ -2061,7 +2061,9 @@ impl EwRidge {
         read_lam: f64,
     ) {
         #[cfg(test)]
-        unread::SOLVED.with(|c| c.set(c.get() + 1));
+        {
+            unread::SOLVED.with(|c| c.set(c.get() + 1));
+        }
         // A held Gram block goes in before the matrix is read. Solves are
         // scheduled by the clock and the row count, never by a chunk end, so
         // the block boundary this moves is the same whichever way the stream
@@ -4624,8 +4626,19 @@ fn fill_nan(s: &mut [f64]) {
         [a, b] => (*a, *b) = (N, N),
         [a, b, c] => (*a, *b, *c) = (N, N, N),
         [a, b, c, d] => (*a, *b, *c, *d) = (N, N, N, N),
-        _ => s.fill(N),
+        _ => {
+            #[cfg(test)]
+            SLICE_FILLS.with(|c| c.set(c.get() + 1));
+            s.fill(N);
+        }
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The calls [`fill_nan`] handed to `fill`: the short slices write each
+    /// slot themselves, which an output cannot show.
+    static SLICE_FILLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 impl EwRidge {
@@ -4952,7 +4965,13 @@ impl EwRidge {
 impl EwRidge {
     #[cold]
     #[inline(never)]
-    fn commit_step_priors(&mut self) {
+    /// Commit the row's post-row prior. Whether a fit stands that it leaves
+    /// solved with a prior no longer held, or without one now held, and that
+    /// nothing records as such: with no decay the solve keeps no record of
+    /// its prior ([`Self::solved_with_prior`]), so the row must solve again.
+    fn commit_step_priors(&mut self) -> bool {
+        let reads_held = self.beta.is_some() && !self.cfg.decay.decays();
+        let k = self.cfg.k_total();
         let post = self.step_prior.0.as_deref_mut().and_then(|p| {
             p.has_pre = false;
             p.pre.clear();
@@ -4964,13 +4983,21 @@ impl EwRidge {
                 None
             }
         });
-        if let Some(mut post) = post {
-            self.set_dynamic_prior_flat(Some(&post));
-            post.clear();
-            if let Some(p) = self.step_prior.0.as_deref_mut() {
-                p.post = post;
-            }
+        let Some(mut post) = post else {
+            return false;
+        };
+        let held = self.dynamic_prior.as_deref().map(|f| f.0.as_slice());
+        let flipped = reads_held
+            && (0..self.cfg.n_targets).any(|j| {
+                prior::valid_prior_of(held, j, k).is_some()
+                    != prior::valid_flat_prior_of(Some(&post), j, k).is_some()
+            });
+        self.set_dynamic_prior_flat(Some(&post));
+        post.clear();
+        if let Some(p) = self.step_prior.0.as_deref_mut() {
+            p.post = post;
         }
+        flipped
     }
 }
 
@@ -5658,9 +5685,7 @@ impl OnlineModel for EwRidge {
         }
         // Commit the causal post-row dynamic prior only on positive-weight
         // rows (preserving zero-weight immutability) before checking solves.
-        if self.step_prior.has_any() {
-            self.commit_step_priors();
-        }
+        let prior_flipped = self.step_prior.has_any() && self.commit_step_priors();
         // A weight here is usable, finite and `>= 0` (`OnlineModel::step`;
         // `refused_step` steps a row whose weight is not as a row of 0).
         self.rows_since_solve += 1;
@@ -5695,7 +5720,8 @@ impl OnlineModel for EwRidge {
                 } else {
                     self.n_eff() >= self.own_floor()
                 })
-            || own_first;
+            || own_first
+            || prior_flipped;
         if due {
             let period = crate::since::FirstPeriod::keep(
                 first && !explicit,
@@ -5772,7 +5798,7 @@ impl OnlineModel for EwRidge {
         }
     }
 
-    fn hold_row_age(&mut self, age: f64) {
+    fn hold_row_age(&mut self, age: f64, _clock: f64) {
         if (self.cfg.ridge_scale || self.cfg.prior_weight.is_some()) && age > 0.0 && age < 1.0 {
             self.step_prior.0.get_or_insert_with(Box::default).age = Some(age);
         }
@@ -5969,6 +5995,24 @@ mod unread_tests;
 mod output_only_tests;
 
 #[cfg(test)]
+mod evidence_mutant_tests;
+
+#[cfg(test)]
+mod identify_mutant_tests;
+
+#[cfg(test)]
+mod inflation_mutant_tests;
+
+#[cfg(test)]
+mod prior_mutant_tests;
+
+#[cfg(test)]
+mod relative_mutant_tests;
+
+#[cfg(test)]
+mod sum_unit_mutant_tests;
+
+#[cfg(test)]
 mod factor_work_tests;
 
 #[cfg(test)]
@@ -5998,6 +6042,9 @@ mod leverage_oracle_tests;
 mod footprint_tests;
 #[cfg(test)]
 mod wide_shares_tests;
+
+#[cfg(test)]
+mod survivor_tests;
 
 #[cfg(test)]
 mod sweep_af_support_tests;

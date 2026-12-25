@@ -671,3 +671,21 @@ fn values_whose_squares_overflow_leave_a_sound_detector() {
         assert!(b.sound());
     }
 }
+
+/// A range of the caller's other than 1 is written and read back; a range
+/// of 1 is left out of the file, as river's form writes it.
+#[test]
+fn a_fixed_range_survives_the_file() {
+    for r in [1.0, 5.0] {
+        let mut a = Adwin::new(AdwinCfg {
+            range: AdwinRange::Fixed(r),
+            ..cfg()
+        });
+        a.update(0.25);
+        let bytes = rmp_serde::to_vec_named(&a).unwrap();
+        assert_eq!(bytes.windows(5).any(|w| w == b"range"), r != 1.0, "{r}");
+        let back: Adwin = rmp_serde::from_slice(&bytes).unwrap();
+        assert_eq!(back, a);
+        assert_eq!(back.range_now(), r);
+    }
+}

@@ -267,6 +267,14 @@ pub trait EnsembleMember: Clone {
         self.member_step_into(x, y, d_clock, w, out);
     }
 
+    /// The next step's row is learned late, at a decay `age` it has already
+    /// taken over `clock` clock units ([`OnlineModel::hold_row_age`]).
+    /// Nothing for a learner that keeps no sum the age matters to (the
+    /// default).
+    fn member_hold_row_age(&mut self, age: f64, clock: f64) {
+        let _ = (age, clock);
+    }
+
     /// Propagate a per-member packed state byte cap (`None` restores default).
     ///
     /// # Errors
@@ -394,6 +402,11 @@ impl<M: OnlineModel + Clone + Serialize> EnsembleMember for OnlineModelMember<M>
     }
 
     #[inline]
+    fn member_hold_row_age(&mut self, age: f64, clock: f64) {
+        self.0.hold_row_age(age, clock);
+    }
+
+    #[inline]
     fn member_set_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
         self.0.set_state_cap(cap);
         Ok(())
@@ -463,6 +476,11 @@ macro_rules! impl_online_model_member {
                     out: &mut Step,
                 ) {
                     OnlineModel::step_into(self, x, y, d_clock, weight, out);
+                }
+
+                #[inline]
+                fn member_hold_row_age(&mut self, age: f64, clock: f64) {
+                    OnlineModel::hold_row_age(self, age, clock);
                 }
 
                 #[inline]
@@ -1344,6 +1362,9 @@ pub(crate) struct MemberRow<'a> {
     pub y: &'a [Option<f64>],
     pub d_clock: f64,
     pub weight: f64,
+    /// The decay a row learned late has already taken, in `weight`, and its
+    /// age in clock units ([`EnsembleMember::member_hold_row_age`]).
+    pub late: Option<(f64, f64)>,
 }
 
 /// Step `member` on `row` with multiplicity `k` (its resampling count):
@@ -1352,7 +1373,9 @@ pub(crate) struct MemberRow<'a> {
 /// advances by the true elapsed clock once. A row costs one member step
 /// whatever `k` is, where `k` repeated steps cost `k` (a boosting rate
 /// reaches thousands when a long-correct member is first wrong). When `k ==
-/// 0`, accumulates `row.d_clock` into `pending_d_clock`.
+/// 0`, accumulates `row.d_clock` into `pending_d_clock`. A late row's age is
+/// from the newest row the wrapper learned, which the pending clock brings
+/// the member to before it learns the row.
 #[inline]
 pub(crate) fn step_member_k<M: EnsembleMember>(
     member: &mut M,
@@ -1374,6 +1397,9 @@ pub(crate) fn step_member_k<M: EnsembleMember>(
         row.d_clock
     };
     *pending_d_clock = 0.0;
+    if let Some((age, clock)) = row.late {
+        member.member_hold_row_age(age, clock);
+    }
     member.member_step_repeated_into(row.x, row.y, first_d, row.weight, k as u64, scratch);
 }
 
@@ -1401,3 +1427,7 @@ mod n_models_tests {
         assert_eq!(check(257), Ok(()));
     }
 }
+
+#[cfg(test)]
+#[path = "ensemble/mutant_tests.rs"]
+mod mutant_tests;

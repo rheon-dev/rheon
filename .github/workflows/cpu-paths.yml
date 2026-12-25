@@ -97,7 +97,7 @@ jobs:
         ar:: audit:: bandit:: bars:: bocpd:: breaks:: calibration:: clock_kernel:: cluster:: corrchange:: corrchange_tests:: dcc:: deco:: dist_fit:: drift::
         dynamic_factor:: ensemble::
         ewclass:: ewcov::
-        ewdiag:: ewridge:: exact:: expectile:: gaps:: garch:: glm:: gramfit:: gw_metrics:: hawkes:: health_ks:: hoeffding_tree_classifier::
+        ewdiag:: ewridge:: exact:: expectile:: fm:: gaps:: garch:: glm:: gramfit:: gw_metrics:: hawkes:: health_ks:: hoeffding_tree_classifier::
         hmm:: holt:: huber_refit:: inflation:: influence::
         kalman:: knn:: krls:: lasso:: margbins:: multinomial:: oracle:: ordinal:: pieces:: power_variation:: qp:: qp_tests:: rcov:: realized:: refit_agree:: refit_rule:: rls:: robust:: sandwich:: sarima::
         seqtest:: sgd:: shrink:: solve:: spectral::

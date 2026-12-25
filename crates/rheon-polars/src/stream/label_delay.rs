@@ -752,7 +752,7 @@ impl Stream {
         features: &FeatureRows,
         targets: &[Vec<f64>],
         formulas: Option<FormulaTargets<'_>>,
-        // Where to keep each scored row's `Stream::front_cut`, by its `ri`,
+        // Where to keep each input row's `Stream::front_cut`, by its `ri`,
         // for a stream whose drift resets restart instances it may score
         // for; `None` elsewhere.
         mut front_cuts: Option<&mut Vec<Option<f64>>>,
@@ -920,6 +920,10 @@ impl Stream {
                 held_break.session_changed |= plan.session_changed;
                 held_break.blend |= plan.blend;
                 held_break.capped |= plan.capped;
+                // What it hands a child counts the held rows' clock too.
+                if let Some(cuts) = front_cuts.as_deref_mut() {
+                    cuts[plan.ri] = pending.front().map(|r| r.d_clock - r.d_fresh);
+                }
                 out.push(quiet);
                 continue;
             }
@@ -1000,6 +1004,30 @@ impl Stream {
     }
 }
 
+/// The held rows' clock as an instance restarted since the first of them
+/// arrived reads it: `held`, their summed steps, less `cut`, what a fresh
+/// bank does not see of the first one's ([`Stream::front_cut`]); 0 where no
+/// row is held.
+pub(super) fn held_since_restart(held: f64, cut: Option<f64>) -> f64 {
+    cut.map_or(0.0, |cut| held - cut)
+}
+
+/// The held rows' clock `held` as an instance reads it at a row it hands
+/// coefficients down on: whole, or, once `restarted`, since the restart. The
+/// cut is the row's own (`front_cuts`), kept only where a detection restarts
+/// the models, or `own`, the row's, where it is the first held.
+pub(super) fn held_as_read(
+    held: f64,
+    restarted: bool,
+    cut: Option<&Option<f64>>,
+    own: Option<f64>,
+) -> f64 {
+    match cut {
+        Some(cut) if restarted => held_since_restart(held, cut.or(own)),
+        _ => held,
+    }
+}
+
 impl Stream {
     /// Rows currently held waiting for their labels (`embargo`, `label_clock`,
     /// or unresolved formula targets).
@@ -1035,7 +1063,7 @@ impl Stream {
         {
             return held;
         }
-        self.front_cut().map_or(0.0, |cut| held - cut)
+        held_since_restart(held, self.front_cut())
     }
 
     /// Whether pass 1 keeps each row's place on the elapsed clock: where a

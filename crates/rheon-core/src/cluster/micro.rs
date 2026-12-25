@@ -241,6 +241,13 @@ pub const LINK_QUANTILE: f64 = 0.9;
 /// threshold, links and labels to the bit.
 const LINK_MATRIX_MAX: usize = 4096;
 
+// How many linkages this thread has run over the pair matrix: the two ways
+// give the same bits, so only the count tells which ran.
+#[cfg(test)]
+thread_local! {
+    static MATRIX_LINKS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 /// The derived link threshold, squared: [`LINK_FACTOR`] times the
 /// [`LINK_QUANTILE`] (nearest rank) of the nearest-neighbour distances,
 /// whose squares `nn` holds, and never below [`LINK_FLOOR`]` · eps √p`.
@@ -759,6 +766,8 @@ impl Micro {
     /// the nearest-neighbour spacing and for the links: the step as it
     /// always ran, `m²` doubles.
     fn link_by_matrix(&mut self, idx: &[usize]) {
+        #[cfg(test)]
+        MATRIX_LINKS.with(|t| t.set(t.get() + 1));
         let m = idx.len();
         // Pairwise squared distances, upper triangle by (a, b), a < b.
         let mut d2 = vec![0.0; m * m];
@@ -1004,6 +1013,10 @@ impl OnlineModel for Micro {
     }
 }
 
+#[cfg(test)]
+mod mutant_tests;
+#[cfg(test)]
+mod state_tests;
 #[cfg(test)]
 mod tests {
     use super::super::summary::{LONG_HALFLIVES, dist, dist2};
