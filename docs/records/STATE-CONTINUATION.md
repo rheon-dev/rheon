@@ -3782,3 +3782,80 @@ unit spread. A state saved meanwhile, which 2.2.0 refused, takes its weights
 from the window's rows. Every other `isotonic` state continues to the bit;
 nothing restarts; no kept fixture's check is relaxed. `tests/test_isotonic.py`
 and `crates/rheon-core/src/isotonic/tests.rs` hold the new definition.
+
+A hundred-and-sixth, **granted by the user, 2026-12-24** (PLAN 908, SLV-02), for
+a `lasso` state saved by 2.2.0 or by any earlier release that still loads, the
+case of a penalty near 0 below put to them: the descent now reaches the optimum
+it stopped short of on correlated features.
+No field and no layout moves: every state loads, and re-saves bytes that load
+back the same. The definition of the fit does not change; how near the solve
+comes to it does (tier (b)). After the load, a solve over a correlation matrix
+that tells every feature apart starts each penalty from that penalty's own
+saved coefficients, where all but the first started from their neighbour's, and
+steps straight to the minimum over the nonzero slopes where that costs less
+than sweeping on. Over any other matrix it is the solve it was, but that under
+a `window_size` the first penalty is reached from the one at which every slope
+is 0, through penalties each 3 times the next, and reads nothing saved. What
+continues to the bit: `weight_sum`, the running sums, the clocks, the withheld
+rows, and every prediction up to the first solve after the load. What moves:
+from that solve on, the coefficients, the predictions and what is read from
+them. Where the state saved had converged, by what `tol` left. Where its sweeps
+had run out, to the optimum, up to 11 of a slope's standard errors measured (50
+features at a correlation of 0.9, no decay); under a window of fewer rows than
+features at a lone small penalty, to the fit of the window's rows alone, up to
+20 noise standard deviations measured at 1e-4 and 3.2 at 0.01.
+The largest move of a saved model is at a penalty near 0 under a window that
+holds as many rows as the model has parameters. 2.2.0 states of 50 features (51
+parameters) at a penalty of 0 and `window_size=52`, which serves a fit of 51
+rows, saved at row 750 and gone on with for 750 more (6 streams, correlation
+0.7, noise variance 1): the squared error of a prediction averages 12 to 17
+under 2.2.0 and 5,000 to 56,000 here (15,509 over the first 3 streams, where 0
+ends a path and 2.2.0's is 11.9), its median goes from 6 to 52, and the worst
+prediction is off by 4,628 where 2.2.0's is by 18. The true optimum there is
+that bad: least squares of the same rows, solved exactly, averages 50,355 over
+those 3 streams. The old sweeps stopped short of it, and that is what
+the user gave up. With one row to spare (`window_size=53`) it is 11.5 to 342,
+at 55 10 to 27 and at 60 7.7 to 8.0, each equal to the rows' least squares. What
+to do about it, as the CHANGELOG and the model's page say: a larger penalty (4.6
+at 0.1, unmoved), a longer window, or a path with selection (4.78 to 4.47).
+Nothing restarts. The real alternative is to keep the old descent for an old
+state, which would keep the wrong fit.
+Measured on the frozen states against their frozen continuations, relative to
+`1 + |pred|` (macOS arm64, 2026-12-24): `v64/` to `v75/` `lasso` 1.5e-10,
+`lasso_first_period` 2.6e-11 and `lasso_floor` 4.5e-11, `v75/` `lasso_window`
+1.5e-10 and `lasso_window_flat` 1.0e-10, `lasso_positive` to the bit, and
+`v61/` to `v63/` `lasso` 1.2e-10. Every null and every `weight_sum` is the frozen one. A kept
+state saved again holds the coefficients it was saved with, so it is not the
+regenerated fixture of the same case: `v72/` and `v75/` `lasso_first_period`,
+`lasso_floor` and `v75/` `lasso_window_flat` part from it in `beta` by at most
+6.1e-11 and in the selection's error sums (`sel_err`, the window's snapshots'
+too) by 3.0e-11, every other field equal.
+Measured on the released files (`tests/test_released_state.py`), a file gone on
+with against this build's own run of all the rows, relative to `1 + |v|`: 2.1.0
+and 2.2.0 `lasso` 6.5e-12, `enet` 6.9e-12 and `lasso_split` 5.8e-10. 2.2.0's
+`full_lasso` parts by 9.9e-4, in the residual spread and what is read from it at
+a penalty of 0: the file's decayed sums hold the residuals of early solves on
+few rows, which had stopped short, and those fade with the `half_life`. Against
+the release's own continuation, `lasso` moves by 2.6e-10, `enet` by 2.8e-10 and
+`full_lasso` by 1.3e-9 at most, for both releases, and 2.2.0's `lasso_split` by
+5.6e-5 at a penalty of 0 and 6.3e-10 at 0.1.
+The relaxation is 1e-9 throughout, ten times the `tol` the solves stop at
+(1e-10 of the target's spread), which is what sets how far two starts can part;
+x86 and Windows are not measured. `lasso_first_period`, `lasso_floor` and
+`lasso_window_flat` are held to their frozen continuation within 1e-9 of
+`1 + |frozen|` (`lasso` and `lasso_window` had that bound already), `n_eff` and
+the nulls to the bit, and from schema 72 their re-saved `beta` and `sel_err` to
+the current fixture's within 1e-9, every other field equal; the released files
+to this build's own run within 1e-9. `full_lasso` has two bounds of its own. A
+2.1.0 file against 2.1.0's continuation, 5e-9 on `ramsey_reset_*` and `zscore_*`
+(1.3e-9 and 1.03e-9 measured) and 1e-9 on every other field: each divides by a
+small spread, the regression of the residuals on powers of the prediction by its
+own remainder, so a move of the residual at `tol` is a larger one there. A 2.2.0
+file against this build's own run, 2e-3, no matter of `tol`, as above.
+`every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`
+(`state_fixtures_parts/lasso_optimum.rs`) holds the kept states;
+`test_a_released_state_loads_and_goes_on_as_this_builds_own` (`OWN_WITHIN`) and
+`test_a_moved_spec_goes_on_as_its_release_did` (`WITHIN`, `WIDER`) hold the
+released files. Current fixtures regenerated: `lasso`, `lasso_first_period`,
+`lasso_floor`, `lasso_window`, `lasso_window_flat` and `online_bagging_lasso`. No
+kept fixture byte changed.

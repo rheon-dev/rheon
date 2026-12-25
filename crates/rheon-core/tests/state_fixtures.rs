@@ -1667,6 +1667,10 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 eprintln!("{what}: moved from its frozen continuation by at most {moved:e}");
                 continue;
             }
+            if lasso_optimum::kept(schema, f.name) {
+                lasso_optimum::check(&case, &mut m, f, current, schema, &what);
+                continue;
+            }
             if prior_units_802::kept(schema, f.name) {
                 prior_units_802::check(&case, &mut m, f, current, schema, &what);
                 continue;
@@ -2717,6 +2721,8 @@ mod glm_own_size;
 mod hst_reference_weight;
 #[path = "state_fixtures_parts/kish.rs"]
 mod kish;
+#[path = "state_fixtures_parts/lasso_optimum.rs"]
+mod lasso_optimum;
 #[path = "state_fixtures_parts/multinomial.rs"]
 mod multinomial;
 #[path = "state_fixtures_parts/naive_bayes.rs"]

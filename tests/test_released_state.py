@@ -1584,7 +1584,8 @@ def test_a_released_state_loads_and_goes_on_as_this_builds_own(loaded):
     # since the release is named in `DECLARED`, and held here to its row
     # count, since its rows withheld may move too (task 278's `kalman`);
     # `test_a_moved_spec_goes_on_as_its_release_did` holds every field of it
-    # to the release's own continuation.
+    # to the release's own continuation. `OWN_WITHIN` names the specs held
+    # to a bound.
     moved = _moved(version)
     gaps = {}
     for name, _, _, reads in probe.WORKLOAD:
@@ -1614,7 +1615,7 @@ def test_a_released_state_loads_and_goes_on_as_this_builds_own(loaded):
             if got.height:
                 gap = max(gap, _worst_gap(got, want))
         gaps[name] = gap
-    wrong = {k: f"{v:.1e}" for k, v in gaps.items() if v > 0.0}
+    wrong = {k: f"{v:.1e}" for k, v in gaps.items() if not v <= OWN_WITHIN.get((k, version), 0.0)}
     assert not wrong, wrong
 
 
@@ -1680,6 +1681,8 @@ WITHIN: dict[tuple[str, str], float] = {
     ("holt", "1.3.0"): GOLDEN,
     ("full_lasso", "1.3.0"): 1e-9,
     ("lasso_window", "1.3.0"): 1e-9,
+    # Rule 5's hundred-and-sixth exception (PLAN 908), but for `WIDER`.
+    ("full_lasso", "2.1.0"): 1e-9,
     **{
         (name, "1.2.0"): GOLDEN
         for name in ("ridge_window", "ridge_both", "marginal_window", "lasso_window")
@@ -1702,6 +1705,35 @@ WITHIN: dict[tuple[str, str], float] = {
     # inside the golden tolerance (`GOLDEN = 1e-12`).
     ("expectile", "2.2.0"): GOLDEN,
     ("full_expectile", "2.2.0"): GOLDEN,
+}
+
+#: Rule 5's hundred-and-sixth exception (the user's, 2026-12-24; PLAN 908): a
+#: `lasso` solve reaches the optimum it stopped short of on correlated
+#: features, from other starts, so a released file goes on to this build's own
+#: run within what `tol` leaves (1e-10 of the target's spread), not to the bit.
+#: By spec and release, how far, relative to ``1 + |v|``. Measured 2026-12-24
+#: on macOS arm64, the same for both releases: `lasso` 6.5e-12, `enet`
+#: 6.9e-12, `lasso_split` 5.8e-10. A 2.2.0 `full_lasso` parts by 9.9e-4, in the
+#: residual spread and what is read from it at a penalty of 0: its decayed sums
+#: hold the residuals of early solves that had stopped short, which fade with
+#: the half-life. Nulls, `weight_sum` and every other type stay exact.
+OWN_WITHIN: dict[tuple[str, str], float] = {
+    **{
+        (name, version): 1e-9
+        for name in ("lasso", "enet", "lasso_split")
+        for version in ("2.1.0", "2.2.0")
+    },
+    ("full_lasso", "2.2.0"): 2e-3,
+}
+
+#: The same exception, a file against its release's own continuation: the
+#: fields held wider than `WITHIN`, by prefix, for a spec's files of one
+#: release. Each divides by a small spread (the residual's own, or what a
+#: regression of the residuals leaves), so what `tol` leaves of a residual is
+#: more of it: 1.34e-9 in `ramsey_reset_z__p0.05` and 1.03e-9 in
+#: `zscore_z__p0.05`, every other field under 1e-9 (macOS arm64, 2026-12-24).
+WIDER: dict[tuple[str, str], tuple[tuple[str, ...], float]] = {
+    ("full_lasso", "2.1.0"): (("ramsey_reset_", "zscore_"), 5e-9),
 }
 
 #: The `expectile` specs whose 2.1.0 files load with their raw moments seeded
@@ -1989,11 +2021,13 @@ def _differences(
     against: str = "the release's",
     counted: dict[str, int] | None = None,
     converted: np.ndarray | None = None,
+    wider: tuple[tuple[str, ...], float] = ((), 0.0),
 ) -> list[str]:
     """Where ``got`` parts from ``want``, field by field: the first row, both
     values, how many rows and the largest gap relative to ``1 + |v|``. Every
     field ``want`` reports is compared; floats to the bit, or within
-    ``within``; a field starting with a prefix of ``young`` to the bit but
+    ``within``, or within ``wider``'s bound where a field starts with one of
+    its prefixes (`WIDER`); a field starting with a prefix of ``young`` to the bit but
     on rows where it is the release's sum read at a younger share than the
     prefix's filled one (`YOUNG`), which ``counted["young"]`` counts; and,
     where ``converted`` gives the rows held, a field starting with a prefix
@@ -2027,6 +2061,8 @@ def _differences(
                 tol = max(within, ROUNDED[1]) if field.startswith(ROUNDED[0]) else within
                 if field.startswith(UPPER_READ[0]):
                     tol = max(tol, UPPER_READ[1])
+                if field.startswith(wider[0]):
+                    tol = max(tol, wider[1])
                 bad = ~exact & ~(gap <= tol)
                 if converted is not None and field.startswith(CONVERTED):
                     if counted is not None:
@@ -2149,6 +2185,8 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
             else None
         )
         rule = dict(within=_within(name, version), young=young)
+        if (name, version) in WIDER:
+            rule["wider"] = WIDER[(name, version)]
         if name in ZERO_WEIGHT_MOVED and _version(version) <= _version("2.0.0"):
             rule["within"] = max(rule["within"], ZERO_WEIGHT_WITHIN)
         if name in CUT_AT_READ and _version(version) <= _version("2.0.0"):
@@ -2841,6 +2879,11 @@ def test_every_declared_move_names_a_spec_and_a_release():
         else:
             most = 1e-9
         assert (name, since) in DECLARED and 0 < tol <= most, (name, since, tol)
+    # The hundred-and-sixth exception's: only the specs of a `lasso`.
+    kinds = {name: kind for name, kind, *_ in probe.WORKLOAD}
+    for name, _ in [*OWN_WITHIN, *WIDER]:
+        assert kinds[name] == "lasso", name
+    assert set(WIDER) <= set(WITHIN)
     assert set(RESETS) <= {n for n, _ in DECLARED}
 
 
