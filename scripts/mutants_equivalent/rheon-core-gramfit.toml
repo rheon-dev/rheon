@@ -87,14 +87,6 @@ why = """`is_normal()` is false at 0, so `weights[j] > 0.0` and `>= 0.0` agree \
 beside it"""
 
 [[equivalent]]
-file = "crates/rheon-core/src/gramfit/cd.rs"
-function = "warming_up"
-mutation = "replace > with >="
-line_has = "let edge = if dof > k {"
-why = """at `dof == k` the edge is `(1 - sqrt(1))^2 = 0`, the other arm's \
-value (at `k = 0` it would be NaN: no stream found brings `dof = 0` here)"""
-
-[[equivalent]]
 file = "crates/rheon-core/src/gramfit/colstats.rs"
 function = "lower_tile"
 mutation = "delete -"

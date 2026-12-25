@@ -179,3 +179,113 @@ line_has = "if news > top {"
 why = """the arms agree at `news == top`: the first scales `α` and `γ` by `top / \
 news`, exactly 1, and sets `β` to 0, the second sets `β` to `top − news`, which \
 is +0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/dist.rs"
+function = "ln_1p_sq"
+mutation = "replace + with -"
+line_has = "math::ln_1p(n2 * r * r)"
+columns = [48]
+why = """`ln_1p(n2 r²)` is at most 2e-306 here, below half a unit of the last \
+place of `2 ln|m| − ln n2`, which is at least 700, so adding or taking it away \
+gives the same double"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/dist.rs"
+function = "ln_1p_sq"
+mutation = "replace * with +"
+line_has = "math::ln_1p(n2 * r * r)"
+columns = [69]
+why = """the mutated `n2·r + r` is at most 4e-152, so `ln_1p` of it, like \
+`ln_1p(n2 r²)`, is below half a unit of the last place of a sum of at least 700"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/dist.rs"
+function = "scores"
+mutation = "replace * with +"
+line_has = "let r = 1.0 / z;\n            let d = n2 * r * r + 1.0;"
+columns = [28]
+why = """`n2·r + r` is at most 4e-152 in size, so `1 +` it is exactly 1, as \
+`1 + n2 r²` is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/dist.rs"
+function = "scores"
+mutation = "replace / with *"
+line_has = "let w = (nu + 1.0) / d - 1.0;"
+why = """`d = 1 + n2 r²` is exactly 1.0 here, and `x / 1.0` and `x * 1.0` are \
+the same double"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/dist.rs"
+function = "scores"
+mutation = "replace * with /"
+line_has = "(nu + 1.0) / (2.0 * n2 * d);"
+columns = [78]
+why = """`d = 1 + n2 r²` is exactly 1.0 here, so `2 n2 · d` and `2 n2 / d` are \
+the same double"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/dist.rs"
+function = "scores"
+mutation = "replace * with +"
+line_has = "let r = 1.0 / m;\n        let d = n2 * r * r + 1.0;"
+columns = [24]
+why = """`n2·r + r` is at most 4e-152 in size, so `1 +` it is exactly 1, as \
+`1 + n2 r²` is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/dist.rs"
+function = "scores"
+mutation = "replace / with *"
+line_has = "let w = (nu + 1.0) * (b * z / q) * r / d - 1.0;"
+columns = [46]
+why = """`d = 1 + n2 r²` is exactly 1.0 here, and `x / 1.0` and `x * 1.0` are \
+the same double"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/dist.rs"
+function = "scores"
+mutation = "replace * with /"
+line_has = "- (nu + 1.0) * (2.0 * m_nu * n2 * r - 1.0) / (2.0 * n2 * d);"
+columns = [68]
+why = """`d = 1 + n2 r²` is exactly 1.0 here, so `2 n2 · d` and `2 n2 / d` are \
+the same double"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/dist.rs"
+function = "scores"
+mutation = "replace / with *"
+line_has = "let s_lam = b_lam / b - (nu + 1.0) * m_lam * r / d;"
+columns = [56]
+why = """`d = 1 + n2 r²` is exactly 1.0 here, and `x / 1.0` and `x * 1.0` are \
+the same double"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/linalg.rs"
+function = "pivots_clear"
+mutation = "replace > with >="
+line_has = "if !(top > 0.0 && top.is_finite()) {"
+why = """`top` is a fold by `max` from 0, so the two part only at `top == 0`, \
+where no diagonal entry is above 0: the first pivot is then `a[0] ≤ 0`, not \
+above the cut `floor · 0 = 0`, and both return false"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/linalg.rs"
+function = "pivots_clear"
+mutation = "replace && with ||"
+line_has = "if !(top > 0.0 && top.is_finite()) {"
+why = """they part at `top == 0`, where the first pivot `a[0] ≤ 0` fails the \
+cut 0 anyway, and at `top == ∞`, where the cut is `floor · ∞ = ∞` for a \
+positive floor and no finite pivot passes it, nor an infinite one, which is \
+not finite; both return false"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/linalg.rs"
+function = "HalfSpaces::project_exact"
+mutation = "replace + with *"
+line_has = ".any(|(a, &i)| s[a + 1..].iter().any(|&j| opposed(i, j)));"
+why = """`s[a..]` for `s[a + 1..]` adds only the pair of a row with itself, \
+which is opposed only for a row of zeros with `b ≠ 0`; a set holding such a \
+row has a row of zeros in its KKT matrix, which the solve reads as singular, \
+so it gives no point whether it is skipped or tried"""
