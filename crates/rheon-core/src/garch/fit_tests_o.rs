@@ -1085,41 +1085,9 @@ fn sim_figarch(n: usize, seed: u64, om: f64, phi: f64, d: f64, beta: f64) -> Vec
 /// A start's statistic is `2 (f − f₀)` at Kish's scale over its
 /// likelihood-ratio factor, and FIGARCH's gate reads each error at Kish's
 /// count over the kurtosis factor, against its own cut, `ω` on its floor
-/// against none.
-#[test]
-fn a_figarch_starts_statistic_and_gate_are_their_definitions() {
-    let cases = [
-        (0.1, 0.2, 0.45, 0.4, 400, 1),
-        (0.1, 0.2, 0.45, 0.4, 1000, 1),
-        (0.1, 0.2, 0.45, 0.4, 1000, 2),
-        (0.1, 0.2, 0.45, 0.4, 2500, 1),
-        (0.1, 0.2, 0.45, 0.4, 6000, 1),
-        (0.1, 0.2, 0.45, 0.4, 6000, 2),
-        (0.002, 0.1, 0.8, 0.6, 1000, 2),
-        (0.002, 0.1, 0.8, 0.6, 6000, 1),
-        (0.5, 0.1, 0.4, 0.3, 1000, 1),
-        (0.5, 0.1, 0.4, 0.3, 6000, 2),
-    ];
-    let mut samples = Vec::new();
-    for (om, phi, d, beta, n, seed) in cases {
-        for unit in [1.0, 1e3, 1e-3] {
-            let rows: Vec<[f64; 2]> = sim_figarch(n, seed, om, phi, d, beta)
-                .iter()
-                .map(|r| [r[0] * unit, r[1]])
-                .collect();
-            samples.push((format!("{om} {d} {n} {seed} {unit}"), rows));
-        }
-    }
-    // turning calm, where the constant sits on or near its floor
-    for (calm, split, n) in [(1e-2, 1000, 1200), (1e-2, 2000, 2200), (1e-5, 2000, 3000)] {
-        let rows: Vec<[f64; 2]> = sim_figarch(3000, 4, 0.1, 0.2, 0.45, 0.4)
-            .iter()
-            .take(n)
-            .enumerate()
-            .map(|(t, r)| [r[0] * if t < split { 1.0 } else { calm }, 1.0])
-            .collect();
-        samples.push((format!("{calm} {split} {n}"), rows));
-    }
+/// against none. Holds that of each sample, with and without the adaptive
+/// start, and returns how many starts the gate opened and shut.
+fn figarch_starts_are_their_definitions(samples: Vec<(String, Vec<[f64; 2]>)>) -> (usize, usize) {
     let (mut opened, mut shut) = (0, 0);
     for (sample, rows) in samples {
         {
@@ -1174,7 +1142,89 @@ fn a_figarch_starts_statistic_and_gate_are_their_definitions() {
             }
         }
     }
+    (opened, shut)
+}
+
+/// Simulated FIGARCH samples of `(ω, φ, d, β, n, seed)`, each in the units 1,
+/// 1,000 and a thousandth.
+fn figarch_samples(cases: &[(f64, f64, f64, f64, usize, u64)]) -> Vec<(String, Vec<[f64; 2]>)> {
+    let mut samples = Vec::new();
+    for &(om, phi, d, beta, n, seed) in cases {
+        for unit in [1.0, 1e3, 1e-3] {
+            let rows: Vec<[f64; 2]> = sim_figarch(n, seed, om, phi, d, beta)
+                .iter()
+                .map(|r| [r[0] * unit, r[1]])
+                .collect();
+            samples.push((format!("{om} {d} {n} {seed} {unit}"), rows));
+        }
+    }
+    samples
+}
+
+/// Samples turning calm at `split`, where the constant sits on or near its
+/// floor.
+fn calming_samples(cases: &[(f64, usize, usize)]) -> Vec<(String, Vec<[f64; 2]>)> {
+    cases
+        .iter()
+        .map(|&(calm, split, n)| {
+            let rows: Vec<[f64; 2]> = sim_figarch(3000, 4, 0.1, 0.2, 0.45, 0.4)
+                .iter()
+                .take(n)
+                .enumerate()
+                .map(|(t, r)| [r[0] * if t < split { 1.0 } else { calm }, 1.0])
+                .collect();
+            (format!("{calm} {split} {n}"), rows)
+        })
+        .collect()
+}
+
+/// The short samples, among which the gate both opens and shuts.
+#[test]
+fn a_short_figarch_starts_statistic_and_gate_are_their_definitions() {
+    let (opened, shut) = figarch_starts_are_their_definitions(figarch_samples(&[
+        (0.1, 0.2, 0.45, 0.4, 400, 1),
+        (0.1, 0.2, 0.45, 0.4, 1000, 1),
+        (0.1, 0.2, 0.45, 0.4, 1000, 2),
+        (0.002, 0.1, 0.8, 0.6, 1000, 2),
+        (0.5, 0.1, 0.4, 0.3, 1000, 1),
+    ]));
     assert!(opened > 5 && shut > 5, "{opened} {shut}");
+}
+
+#[test]
+fn a_figarch_starts_statistic_and_gate_are_their_definitions_at_2500_and_6000_rows() {
+    figarch_starts_are_their_definitions(figarch_samples(&[
+        (0.1, 0.2, 0.45, 0.4, 2500, 1),
+        (0.1, 0.2, 0.45, 0.4, 6000, 2),
+    ]));
+}
+
+#[test]
+fn a_figarch_starts_statistic_and_gate_are_their_definitions_at_6000_rows() {
+    figarch_starts_are_their_definitions(figarch_samples(&[(0.1, 0.2, 0.45, 0.4, 6000, 1)]));
+}
+
+#[test]
+fn a_persistent_figarch_starts_statistic_and_gate_are_their_definitions() {
+    figarch_starts_are_their_definitions(figarch_samples(&[(0.002, 0.1, 0.8, 0.6, 6000, 1)]));
+}
+
+#[test]
+fn a_figarch_starts_statistic_and_gate_are_their_definitions_under_a_high_constant() {
+    figarch_starts_are_their_definitions(figarch_samples(&[(0.5, 0.1, 0.4, 0.3, 6000, 2)]));
+}
+
+#[test]
+fn a_calming_figarch_starts_statistic_and_gate_are_their_definitions() {
+    figarch_starts_are_their_definitions(calming_samples(&[
+        (1e-2, 1000, 1200),
+        (1e-2, 2000, 2200),
+    ]));
+}
+
+#[test]
+fn a_deeply_calming_figarch_starts_statistic_and_gate_are_their_definitions() {
+    figarch_starts_are_their_definitions(calming_samples(&[(1e-5, 2000, 3000)]));
 }
 
 /// A GARCH-type start's statistic is its likelihood's over the null's at
