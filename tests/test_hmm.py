@@ -747,8 +747,9 @@ def test_the_start_reads_each_feature_in_units_of_its_spread(unit):
 def test_seed_is_reproducible_none_is_zero_and_moves_only_the_drawn_rules(rule):
     """The same ``seed`` gives the same run, ``None`` is 0, and the default
     rule is ``lloyd``. ``k-means++`` and ``lloyd`` draw their starts from the
-    seed, so 0 and 5 seed differently (``lloyd`` here only in which state is
-    which); ``first`` and ``farthest`` draw nothing and do not move."""
+    seed, so 0 and 1 seed differently (``lloyd`` here only in which state is
+    which, which some seeds leave as it was); ``first`` and ``farthest`` draw
+    nothing and do not move."""
     df = blobs(n=600, run=50, seed=3)
 
     def go(**kw):
@@ -756,11 +757,11 @@ def test_seed_is_reproducible_none_is_zero_and_moves_only_the_drawn_rules(rule):
 
     zero = go(seed=0)
     assert zero.equals(go(seed=None))
-    assert go(seed=5).equals(go(seed=5))
+    assert go(seed=1).equals(go(seed=1))
     if rule in ("first", "farthest"):
-        assert zero.equals(go(seed=5))
+        assert zero.equals(go(seed=1))
     else:
-        assert not zero.equals(go(seed=5))
+        assert not zero.equals(go(seed=1))
     if rule == "lloyd":
         default = (
             rp.ModelBank(
