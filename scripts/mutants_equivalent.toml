@@ -6003,3 +6003,31 @@ function = "figarch_likelihood_eval"
 mutation = "replace && with ||"
 line_has = "if !(h > 0.0 && h.is_finite()) {"
 why = "an `h` of `∞` or NaN makes the likelihood not finite, which the check at the end refuses the same way"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "fisher_lin_se"
+mutation = "replace > with >="
+line_has = "if !(scale > 0.0 && scale.is_finite()) || c.len() != p {"
+why = "at a scale of 0, `scale · H` is 0, which no Cholesky factors, so the answer is `∞` all the same"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "fisher_lin_se"
+mutation = "replace && with ||"
+line_has = "if !(scale > 0.0 && scale.is_finite()) || c.len() != p {"
+why = "a scale below 0 or `∞` leaves `scale · H` not positive definite or not finite, which the Cholesky refuses, so the answer is `∞` all the same"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "student_t_expected_info"
+mutation = "replace > with >="
+line_has = "if !(i_ss > 0.0 && i_nn > 0.0"
+why = "`ν` is in `[2.05, 300]` here, where the block is finite and `i_ss` and `i_nn` above 0 (swept in a test), so neither form returns"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "student_t_expected_info"
+mutation = "replace && with ||"
+line_has = "if !(i_ss > 0.0 && i_nn > 0.0"
+why = "`ν` is in `[2.05, 300]` here, where every one of the conditions holds (swept in a test), so any mix of `&&` and `||` of them is true"

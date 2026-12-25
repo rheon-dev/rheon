@@ -534,3 +534,55 @@ fn figarchs_d_is_identified_up_to_its_cut() {
     assert!(!figarch_d_identified(FIGARCH_D_SE_CUT * (1.0 + 1e-9)));
     assert!(!figarch_d_identified(f64::INFINITY));
 }
+
+/// A t's expected information sums the per-row block over `(∂ln s/∂θ, ν)`:
+/// `i_ss Σ w d dᵀ`, `i_sn Σ w d` and `i_nn Σ w`. At `α = β = 0` a GARCH-X
+/// row's variance is `ω + π x_t`.
+#[test]
+fn a_ts_expected_information_is_the_sum_of_its_blocks() {
+    let rows: Vec<[f64; 2]> = (0..40)
+        .map(|i| [0.3 * f64::from(i % 5) - 0.6, 1.0 + f64::from(i % 3)])
+        .collect();
+    let xs: Vec<f64> = (0..40).map(|i| f64::from(i % 4) * 0.5).collect();
+    let (omega, pi, nu, bc) = (2.0, 0.7, 6.0, 1.5);
+    let theta = [omega, 0.0, 0.0, pi, nu];
+    let h = student_t_expected_info(GarchVol::Garch, 4, 1, &rows, &xs, bc, &theta)
+        .expect("an information");
+    let (i_ss, i_sn, i_nn) = dist::student_t_fisher_block(nu);
+    let mut want = [0.0; 25];
+    let mut before = [bc, bc];
+    for (r, x) in rows.iter().zip(&xs) {
+        let (y, w) = (r[0], r[1]);
+        let s = omega + pi * x;
+        let d = [1.0 / s, before[0] / s, before[1] / s, x / s];
+        for i in 0..4 {
+            for j in 0..4 {
+                want[i * 5 + j] += i_ss * w * d[i] * d[j];
+            }
+            want[i * 5 + 4] += i_sn * w * d[i];
+            want[4 * 5 + i] += i_sn * w * d[i];
+        }
+        want[4 * 5 + 4] += i_nn * w;
+        before = [y * y, s];
+    }
+    assert_eq!(h.len(), 25);
+    for (i, (g, w)) in h.iter().zip(&want).enumerate() {
+        assert!((g - w).abs() <= 1e-12 * w.abs().max(1.0), "{i}: {g} {w}");
+    }
+}
+
+/// The t's block is positive and finite over `ν`'s whole range, and a
+/// variance that overflows gives no information.
+#[test]
+fn a_ts_information_is_none_where_the_variance_overflows() {
+    for i in 0..=1000 {
+        let nu = NU_LO * (NU_HI / NU_LO).powf(f64::from(i) / 1000.0);
+        let (i_ss, i_sn, i_nn) = dist::student_t_fisher_block(nu.clamp(NU_LO, NU_HI));
+        assert!(i_ss > 0.0 && i_nn > 0.0, "{nu}: {i_ss} {i_nn}");
+        assert!(i_ss.is_finite() && i_sn.is_finite() && i_nn.is_finite());
+    }
+    let rows = [[1.0, 1.0]];
+    let theta = [1.0, 0.0, 1e308, 6.0];
+    let h = student_t_expected_info(GarchVol::Garch, 3, 0, &rows, &[], 10.0, &theta);
+    assert!(h.is_none(), "{h:?}");
+}
