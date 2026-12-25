@@ -1742,6 +1742,17 @@ functions or window operators, outside the `Moves:` grammar.
   statistic. No start was wrong: such a fit was withheld, so a start could
   only come late.
 
+- **A label that comes past the window no longer stops the bank, nor makes its
+  answer depend on the chunks.** Under `label_clock` and `window_size`, a row
+  as old as the window when its label comes is not learned, and the prediction
+  it was served is still scored. That prediction was read back into a buffer
+  left by the row before. Where such a row was the first a call released the
+  buffer was empty: with `emit_metrics` the call failed with "index out of
+  bounds", and without it the row's residual was lost to `sigma`, `zscore` and
+  the saved state. Every such row is now scored, wherever the chunks fall.
+  Moves: `*.sigma_*` and `*.zscore_*`, in their last digits, and the scores of
+  such rows, where a call begins with one.
+
 - **`tobit` reads a row far from its fit to full precision** (PLAN 884). A
   censored row enters the fit by its log-likelihood's curvature, which tends
   to 1 as the row goes further past its limit. It was formed as `(1 − zR)/R²`
