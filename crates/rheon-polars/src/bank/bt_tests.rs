@@ -1,5 +1,5 @@
 //! What a bank says of its groups, and the refusal of a chunk that would
-//! take a state past its cap, before any of it is learned.
+//! take a state past its bound, before any of it is learned.
 
 use super::*;
 use polars::prelude::*;
@@ -36,25 +36,33 @@ fn a_summary_counts_each_groups_rows() {
     assert_eq!(rows, [Some(7), Some(3)]);
 }
 
-/// A chunk that would take a window's ring past a refusing budget is
-/// refused whole: the refusal says none of it was learned, and the bank's
-/// state is what it was.
+/// A chunk that would hold more rows for their labels than `max_held_rows`
+/// is refused whole, before any group learns from it: the bank's state is
+/// what it was.
 #[test]
-fn a_chunk_past_the_window_budget_teaches_nothing() {
+fn a_chunk_past_the_held_rows_bound_teaches_nothing() {
     let s = spec(
-        r#"{"name": "p", "model": {"type": "ewridge", "window_size": 200.0,
-            "snapshot_every": 1, "window_budget": {"refuse": 0.004}},
-            "targets": ["y"], "features": ["x"], "clock": "t", "gap_cap": 100.0,
-            "half_life": 40.0}"#,
+        r#"{"name": "p", "model": {"type": "ewridge"}, "targets": ["y"], "features": ["x"],
+            "clock": "t", "gap_cap": 100.0, "half_life": 40.0, "embargo": 10.0,
+            "max_held_rows": 12, "group": "g"}"#,
     );
     let mut bank = Bank::new(vec![s]).unwrap();
     bank.fit_predict(&frame(5, 0)).unwrap();
     let before = bank.save_bytes().unwrap();
-    let mut long = frame(400, 0);
-    let t: Vec<f64> = (0..400).map(|i| (i + 5) as f64).collect();
+    // Group b's rows are learned as they go; group a's would pile up.
+    let mut long = frame(30, 4);
+    let t: Vec<f64> = (0..30)
+        .map(|i| {
+            100.0
+                + if i < 4 {
+                    20.0 * i as f64
+                } else {
+                    80.0 + i as f64 / 10.0
+                }
+        })
+        .collect();
     long.with_column(Column::new("t".into(), t)).unwrap();
     let err = bank.fit_predict(&long).unwrap_err().to_string();
-    assert!(err.contains("window_budget"), "{err}");
-    assert!(err.contains("learned none of it"), "{err}");
+    assert!(err.contains("max_held_rows = 12"), "{err}");
     assert_eq!(bank.save_bytes().unwrap(), before);
 }

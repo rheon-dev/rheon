@@ -168,3 +168,7 @@ crates/rheon-polars/src/bank/drain.rs:135:5: replace read_parent_post -> Option<
 crates/rheon-polars/src/bank/drain.rs:135:5: replace read_parent_post -> Option<Vec<f64>> with Some(vec![0.0])
 crates/rheon-polars/src/bank/drain.rs:135:5: replace read_parent_post -> Option<Vec<f64>> with Some(vec![1.0])
 crates/rheon-polars/src/bank/drain.rs:135:5: replace read_parent_post -> Option<Vec<f64>> with Some(vec![-1.0])
+crates/rheon-polars/src/bank.rs:3042:9: replace Bank::summary_in -> Result<DataFrame, String> with Ok(Default::default())
+crates/rheon-polars/src/bank/cap_prepass.rs:361:5: replace first_refusal -> Result<Vec<bool>, PolarsError> with Ok(vec![])
+crates/rheon-polars/src/bank/cap_prepass.rs:361:5: replace first_refusal -> Result<Vec<bool>, PolarsError> with Ok(vec![true])
+crates/rheon-polars/src/bank/cap_prepass.rs:361:5: replace first_refusal -> Result<Vec<bool>, PolarsError> with Ok(vec![false])
