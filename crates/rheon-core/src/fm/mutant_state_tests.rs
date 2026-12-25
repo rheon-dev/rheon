@@ -1,0 +1,89 @@
+//! What an `Fm`'s state is equal to, and when a target's spread is known
+//! (mutation testing of `fm.rs`).
+
+use super::*;
+
+/// Two models are equal where every part of their state is: a change to any
+/// one of them alone parts them.
+#[test]
+fn models_part_on_any_one_part_of_the_state() {
+    let mut m = Fm::new(FmCfg {
+        n_features: 3,
+        n_factors: 2,
+        ..FmCfg::default()
+    })
+    .unwrap();
+    for i in 0..20 {
+        let t = f64::from(i);
+        m.step(
+            &[t.sin(), t.cos(), 1.0],
+            &[Some(t.sin() * t.cos())],
+            1.0,
+            1.0,
+        );
+    }
+    assert_eq!(m.clone(), m);
+    let changed: [(&str, fn(&mut Fm)); 9] = [
+        ("cfg", |m| m.cfg.seed += 1),
+        ("beta", |m| m.beta[0][1] += 1.0),
+        ("latent", |m| m.latent[0][0] += 1.0),
+        ("scaler", |m| m.scaler.weight += 1.0),
+        ("target", |m| m.target[0].mean += 1.0),
+        ("w_sum", |m| m.w_sum += 1.0),
+        ("w_target", |m| m.w_target[0] += 1.0),
+        ("kish", |m| m.set_min_weight_kish(true)),
+        ("own_size", |m| m.own_size = vec![2.0]),
+    ];
+    for (what, change) in changed {
+        let mut other = m.clone();
+        change(&mut other);
+        assert_ne!(other, m, "{what}");
+    }
+}
+
+/// A target that has shown no spread has none known, at a level of 0 too,
+/// where the level's rounding asks nothing of it.
+#[test]
+fn a_target_with_no_spread_has_none_known() {
+    let still = Target {
+        mean: 0.0,
+        var: 0.0,
+        mad: 0.0,
+        crowd: 0.01,
+        ..Target::default()
+    };
+    assert!(!still.known());
+    // Spread enough over rows enough, at the same level: known.
+    let spread = Target {
+        var: 1.0,
+        mad: 0.8,
+        ..still
+    };
+    assert!(spread.known());
+}
+
+/// A latent no pair reads takes no step: with one feature there is no pair,
+/// and a ridge on the latents leaves it exactly where the same stream without
+/// one does -- only the feature's units move it, when its scale becomes known.
+#[test]
+fn a_latent_no_pair_reads_is_left_where_a_ridge_is_not() {
+    let c = |l2_latent| FmCfg {
+        n_features: 1,
+        n_factors: 3,
+        l2_latent,
+        ..FmCfg::default()
+    };
+    let fitted = |l2_latent: f64| {
+        let mut m = Fm::new(c(l2_latent)).unwrap();
+        for i in 0..50 {
+            let t = f64::from(i);
+            m.step(&[t.sin()], &[Some(2.0 * t.sin() + 1.0)], 1.0, 1.0);
+        }
+        assert!(m.target[0].pair > 0.0, "the pairs' unit is known");
+        m
+    };
+    let (ridged, free) = (fitted(0.5), fitted(0.0));
+    assert_eq!(ridged.latent, free.latent);
+    // The settings read back as given.
+    assert_eq!(ridged.cfg(), &c(0.5));
+}

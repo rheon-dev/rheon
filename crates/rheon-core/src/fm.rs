@@ -1408,3 +1408,7 @@ impl OnlineModel for Fm {
         self.cfg.n_features
     }
 }
+
+#[cfg(test)]
+#[path = "fm/mutant_state_tests.rs"]
+mod mutant_state_tests;
