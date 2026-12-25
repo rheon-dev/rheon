@@ -1,0 +1,25 @@
+[[tolerated]]
+file = "crates/rheon-core/src/amf.rs"
+function = "ctw_stop_prob"
+mutation = "replace < with =="
+line_has = "} else if arg < -745.0 {"
+kind = "below-error"
+why = """the arms part only for `arg` in `[-745.14, -745]`, where `exp(arg)` is the smallest subnormal `4.9e-324` against 0: a stopping weight 300 orders of magnitude under the rounding of the sum it goes into"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/amf.rs"
+function = "ctw_stop_prob"
+mutation = "replace < with <="
+line_has = "} else if arg < -745.0 {"
+kind = "below-error"
+why = """at `arg == -745` the mutant gives 0 where `exp` gives `4.9e-324`, as `replace < with ==` on this line: a difference of `4.9e-324` in a probability"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/amf.rs"
+function = "sample_cut_feature"
+mutation = "replace < with <="
+line_has = """
+            (xj - hi, true)
+        } else if xj < lo {"""
+kind = "tie"
+why = """the two part only at `xj == lo`, where the mutant marks a feature of no extension as chosen; the cumulative sum does not move, so it is taken only where `target = u * eta` is 0, `u == 0` exactly, one draw in `2^53`"""

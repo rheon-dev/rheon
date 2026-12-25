@@ -274,6 +274,9 @@ pub(crate) fn back_by(stamp: Stamp, d: f64) -> Stamp {
 }
 
 #[cfg(test)]
+#[path = "since_bj_tests.rs"]
+mod bj_tests;
+#[cfg(test)]
 mod first_period_tests;
 
 #[cfg(test)]
@@ -565,5 +568,18 @@ mod tests {
         assert_eq!(s.last, None);
         assert_eq!(s.from, None);
         assert!(!s.next_on_rows);
+    }
+}
+
+#[cfg(test)]
+mod back_tests {
+    use super::*;
+
+    /// An integer stamp moved back past every finite clock is before every
+    /// stamp.
+    #[test]
+    fn an_integer_stamp_moved_back_without_end_is_minus_infinity() {
+        let got = back_by(Stamp::Int(5, 0.5), f64::INFINITY);
+        assert_eq!(got, Stamp::Raw(f64::NEG_INFINITY, 0.0));
     }
 }

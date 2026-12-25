@@ -152,6 +152,10 @@ pub enum Reason {
     /// under `ew_class`'s categorical naive Bayes that is not an integer
     /// from 0 to its feature's count of categories less one.
     FeatureNotACategory,
+    /// One series of a panel is fitted exactly, or nearly: it is a line of
+    /// the others (a total beside its parts, a copy), or a factor has been
+    /// spent on it alone, so nothing is left to say how it varies.
+    SeriesFittedExactly,
 }
 
 /// Model-specific step extras (docs/PLAN.md §4).
@@ -2040,6 +2044,10 @@ pub trait OnlineModel: Sized {
 }
 
 #[cfg(test)]
+#[path = "model_default_tests.rs"]
+mod default_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -2428,3 +2436,6 @@ mod range_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod provided_tests;

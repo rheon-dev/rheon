@@ -528,11 +528,23 @@ fn nig_theta(a: f64, b: f64, loc: f64, scale: f64) -> [f64; 4] {
     [loc, libm::log(scale), b, 0.5 * libm::log(a * a - b * b)]
 }
 
+/// The normal inverse Gaussian's distribution function and quantile at one
+/// point each, scipy's `norminvgauss(a = 1.5, b = 0.5, loc = 1, scale = 2)`
+/// by mpmath at 30 digits (the density integrated in `asinh`). A test that
+/// draws thousands of quantiles reads it first, so a wrong integral fails here
+/// at once rather than after the draws.
+pub(super) fn assert_nig_quadrature() {
+    let th = nig_theta(1.5, 0.5, 1.0, 2.0);
+    assert!((nig::cdf(0.3, &th) - 0.184_201_774_183_601_7).abs() < 1e-9);
+    assert!((nig::ppf(0.2, &th) - 0.380_660_216_687_253_7).abs() < 1e-9);
+}
+
 /// The normal inverse Gaussian, one target, no decay: a random sample is
 /// recovered, scipy's `a` and `b` reported in the shape slots, and every slot
 /// is the family's own function at the fit.
 #[test]
 fn the_nig_family_recovers_its_fit_and_reports_its_shape() {
+    assert_nig_quadrature();
     let truth = nig_theta(1.5, 0.5, 1.0, 2.0);
     let mut m = DistFit::new(nig_cfg(Decay::Halflife(f64::INFINITY), None)).unwrap();
     for u in uniforms(6_000, 11) {
@@ -562,6 +574,7 @@ fn the_nig_family_recovers_its_fit_and_reports_its_shape() {
 /// value reports (here the solve is held to one step, which no level meets).
 #[test]
 fn an_unconverged_nig_level_is_withheld_by_name() {
+    assert_nig_quadrature();
     let truth = nig_theta(1.5, 0.5, 1.0, 2.0);
     let mut m = DistFit::new(nig_cfg(Decay::Halflife(f64::INFINITY), None)).unwrap();
     for u in uniforms(6_000, 11) {
@@ -592,6 +605,7 @@ fn an_unconverged_nig_level_is_withheld_by_name() {
 /// reported `loc` is `floc` and the rest is recovered.
 #[test]
 fn the_nig_family_at_a_fixed_location_holds_it() {
+    assert_nig_quadrature();
     let truth = nig_theta(1.5, 0.5, 1.0, 2.0);
     let mut m = DistFit::new(nig_cfg(Decay::Halflife(f64::INFINITY), Some(1.0))).unwrap();
     for u in uniforms(6_000, 13) {
@@ -607,6 +621,7 @@ fn the_nig_family_at_a_fixed_location_holds_it() {
 
 #[test]
 fn a_regime_change_under_decay_is_never_reported_far_from_the_nig_maximum() {
+    assert_nig_quadrature();
     let before = nig_theta(1.5, 0.5, 1.0, 2.0);
     let after = nig_theta(1.5, 0.5, 4.0, 8.0);
     regime_change_is_never_reported_far_from_the_maximum(
@@ -618,6 +633,7 @@ fn a_regime_change_under_decay_is_never_reported_far_from_the_nig_maximum() {
 
 #[test]
 fn a_zero_weight_row_leaves_the_nig_fit_as_it_was() {
+    assert_nig_quadrature();
     let truth = nig_theta(1.5, 0.5, 1.0, 2.0);
     let mut m = DistFit::new(nig_cfg(Decay::Halflife(200.0), None)).unwrap();
     for u in uniforms(500, 3) {

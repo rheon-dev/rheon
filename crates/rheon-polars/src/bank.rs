@@ -3063,6 +3063,7 @@ impl Bank {
                     label_inherited: stream.persisted.label_inherited.is_some(),
                     closes: self.summary_closes(spec),
                     drift_changes: stream.drift_changes(),
+                    passed_over: stream.rows_passed_over(),
                     readiness: Some(stream.readiness(&self.specs[spec])),
                     fits: !self.specs[spec].model.reads_every_row(),
                 }

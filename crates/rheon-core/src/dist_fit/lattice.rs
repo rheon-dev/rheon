@@ -630,3 +630,10 @@ impl Family2 for NormalLattice {
         theta.iter().all(|v| v.is_finite())
     }
 }
+
+#[cfg(test)]
+mod mutant_ao_tests;
+#[cfg(test)]
+mod mutant_tests;
+#[cfg(test)]
+mod sweep_b_lattice_tests;

@@ -1565,6 +1565,14 @@ impl Rcov {
     }
 }
 
+// How many times this thread has taken the lagged products by the loop of
+// any width: its bits are the typed loops', so the count is what tells them
+// apart.
+#[cfg(test)]
+thread_local! {
+    static ANY_WIDTH: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 /// One final effective return `y` into the lagged products: `Γ̂_0 += yy'` and
 /// `Γ̂_h += y·fin[len − h]'` for each lag the ring holds, `fin` newest last.
 /// Each entry of `gamma` takes the one product added in place, so the order
@@ -1585,6 +1593,8 @@ fn add_lagged_products(gamma: &mut [f64], y: &[f64], fin: &VecDeque<Vec<f64>>, k
         16 => lagged_products::<16>(gamma, y, fin),
         20 => lagged_products::<20>(gamma, y, fin),
         _ => {
+            #[cfg(test)]
+            ANY_WIDTH.with(|t| t.set(t.get() + 1));
             let mut blocks = gamma.chunks_exact_mut(k * k);
             if let Some(block) = blocks.next() {
                 outer_product_into(block, y, y, k);
@@ -1916,6 +1926,11 @@ impl crate::OnlineModel for Rcov {
         })
     }
 }
+
+#[cfg(test)]
+mod mutant_ao_tests;
+#[cfg(test)]
+mod mutant_tests;
 
 #[cfg(test)]
 mod tests {

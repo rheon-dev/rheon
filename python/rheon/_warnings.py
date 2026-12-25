@@ -270,8 +270,8 @@ class ReadinessWarning(RheonWarning, UserWarning):
       ``half_space_trees`` out-of-range features).
     - **Offline solver iteration limits.** :func:`rheon.gram.lasso_path` issues
       it once per call when coordinate descent hits ``max_iter`` on any
-      penalty, and :func:`rheon.gram.solve` issues it if bounded QP active-set
-      iterations reach their limit. Online ``lasso`` counts non-convergence in
+      penalty, and :func:`rheon.gram.solve` issues it if a bounded solve
+      ends on a point that is not optimal. Online ``lasso`` counts non-convergence in
       :meth:`~rheon.polars.ModelBank.solve_failures` instead.
 
     .. rubric:: Examples

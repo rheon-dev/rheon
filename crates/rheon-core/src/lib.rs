@@ -79,6 +79,7 @@ mod calibration;
 mod cap_shrink;
 pub mod cap_words;
 mod class_metrics;
+mod class_risk;
 mod clock;
 mod clock_drift;
 mod clock_kernel;
@@ -250,6 +251,7 @@ pub use class_metrics::{
     ClassMetrics, ClassMetricsSummary, DEFAULT_CLASS_METRICS_BINS,
     DEFAULT_CLASS_METRICS_COMPRESSION, ReliabilityBin, ReliabilityBinRow, ReliabilityBins,
 };
+pub use class_risk::ClassSeGate;
 pub use clock::{
     ClockAdvance, ClockCfg, ClockState, ClockValue, Decay, Disorder, ExactCaps, OnClockReset,
     PlainStep, SessionGap, Stamp, cmp_int_f64, ns_of_seconds, seconds_of_ns,

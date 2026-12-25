@@ -625,7 +625,8 @@ fn tobit_golden() {
 /// step) under a half-life of 20, each with a start's room of 20 rows, so
 /// it slides at 20 rows and commits on its replay at the try at 32; each
 /// class's probability at the three rows, the first served from the first
-/// try's fit and the second withheld as not identified by the gate. (The
+/// try's fit. The gate reads every row and withholds none, so each
+/// probability is pinned. (The
 /// probit's replay does not pass at 32 rows on this stream.)
 #[test]
 fn ordinal_golden() {
@@ -648,6 +649,7 @@ fn ordinal_golden() {
                 link,
                 decay,
                 max_state_bytes: Some(8 * 5 * 20),
+                max_se: 1e3,
                 ..OrdinalCfg::default()
             })
             .unwrap();
@@ -655,6 +657,31 @@ fn ordinal_golden() {
         }
     }
     check("ordinal", &got, GOLDEN_ORDINAL);
+    // The default gate serves the last of these rows under the logit, at the
+    // same numbers, and withholds the others.
+    let by_default: Vec<f64> = [OrdinalLink::Logit, OrdinalLink::Cloglog]
+        .into_iter()
+        .flat_map(|link| (1..4).map(move |pick| (link, pick)))
+        .flat_map(|(link, pick)| {
+            let mut m = Ordinal::new(OrdinalCfg {
+                n_features: 2,
+                n_classes: 3,
+                link,
+                decay: Decay::Halflife(20.0),
+                max_state_bytes: Some(8 * 5 * 20),
+                ..OrdinalCfg::default()
+            })
+            .unwrap();
+            signature_on(&mut m, pick, rows.clone())
+        })
+        .collect();
+    let served: Vec<usize> = (0..got.len())
+        .filter(|i| !by_default[*i].is_nan())
+        .collect();
+    assert_eq!(served, [2, 5, 8]);
+    for (d, v) in by_default.iter().zip(&got) {
+        assert!(d.is_nan() || d.to_bits() == v.to_bits(), "{d} against {v}");
+    }
 }
 
 #[test]
@@ -4422,22 +4449,22 @@ const GOLDEN_TOBIT: &[f64] = &[
 ];
 const GOLDEN_ORDINAL: &[f64] = &[
     0.409702840864944,
-    f64::NAN,
+    0.015211482224003226,
     0.4851752041931385,
     0.3088252096006926,
-    f64::NAN,
+    0.04385477706422536,
     0.4226209475002487,
     0.2814719495343634,
-    f64::NAN,
+    0.9409337407117714,
     0.09220384830661277,
     0.41488479870170175,
-    f64::NAN,
+    0.014317608230884267,
     0.5243251780190021,
     0.44274072386549745,
-    f64::NAN,
+    0.03914907725786416,
     0.4734351500125946,
     0.14237447743280085,
-    f64::NAN,
+    0.9465333145112516,
     0.0022396719684032707,
 ];
 const GOLDEN_FM: &[f64] = &[
@@ -5304,7 +5331,7 @@ const GOLDEN_SPECTRAL_UNDECAYED: &[f64] = &[
     1.2172479193873467,
     3.7411947465245143,
 ];
-const GOLDEN_HOLT: &[f64] = &[1.510543784944197, 0.05346222911849938, 0.1063893470704486];
+const GOLDEN_HOLT: &[f64] = &[1.466004998081769, 0.14767337816736847, 0.11081235559374888];
 const GOLDEN_SEQTEST: &[f64] = &[-0.6443570163905132, -1.086393303225433, -0.9577414997686987];
 const GOLDEN_SEQTEST_NEG: &[f64] = &[
     -0.9917118216489557,
@@ -7840,28 +7867,28 @@ const GOLDEN_DYNAMIC_FACTOR: &[f64] = &[
     -0.9080567261306067,
     -0.7316717310686084,
     0.2567983183316701,
-    0.470525252151498,
-    -1.4690633631190473,
-    0.6009899674928554,
-    1.612631248164819,
-    0.7197127155916487,
-    -0.11108242369103616,
-    0.29997569060339946,
-    -1.1125602801975794,
-    0.36075174581181857,
-    1.820124973192494,
-    0.07938817128983783,
-    -1.581041252201946,
-    1.366009114444171,
-    -1.7710186535561743,
-    0.9012107680296427,
-    2.533068180730268,
-    1.3459001574024048,
-    -0.9000774934641773,
-    1.6345684046003208,
-    -1.7776073621113464,
-    0.754140310714337,
-    2.771984898886791,
-    0.857006898726155,
-    -0.3571149089051467,
+    f64::NAN,
+    f64::NAN,
+    f64::NAN,
+    f64::NAN,
+    f64::NAN,
+    f64::NAN,
+    0.30876985727361034,
+    -0.9627596834013037,
+    0.19086770141661275,
+    1.8223962020503324,
+    -0.8860224537575141,
+    1.0977743317499258,
+    1.293832733673804,
+    -1.630864814632376,
+    0.6697918863144241,
+    2.49157979830957,
+    0.5820743451367794,
+    -4.2021438570097995,
+    1.5550652322847824,
+    -1.7373798962779146,
+    0.7063296340298919,
+    2.7488239530716188,
+    0.5578765702206452,
+    -3.181656970965953,
 ];

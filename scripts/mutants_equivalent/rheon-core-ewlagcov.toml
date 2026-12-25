@@ -1,0 +1,11 @@
+[[equivalent]]
+file = "crates/rheon-core/src/ewlagcov.rs"
+function = "EwLagCov::update"
+mutation = "replace < with <="
+line_has = "if w < 0.0 {"
+why = """they differ only at `w = 0`. With weight behind the row, `a = \
+lam·W/(lam·W)` is 1 and `b` is 0 exactly, so every cell becomes `c + ±0`, \
+the same double save the sign of a zero, which only an underflow to -0 \
+could reach; the ring takes no zero-weight row either way. With none, the \
+`w_new <= 0` return two lines down is taken. So returning at `w = 0` \
+changes nothing (`a_zero_weight_row_ages_the_matrices_and_stays_out_of_the_ring`)"""

@@ -1,7 +1,7 @@
 //! The softmax logistic regression spec (`multinomial`): its settings,
 //! validation, and the `rheon-core` configuration it builds under a decay.
 
-use rheon_core::{Decay, MultinomialCfg, Refusals};
+use rheon_core::{ClassSeGate, Decay, MultinomialCfg, Refusals};
 use serde::{Deserialize, Serialize};
 
 use super::{ModelKind, Num, Spec};
@@ -22,16 +22,35 @@ pub struct MultinomialSpec {
     /// most the run's max_total_bytes).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_state_bytes: Option<u64>,
-    /// The gate's limit on the standard error of each class contrast at a
-    /// row and of each class's share, on the log-odds scale: above 0,
-    /// `"inf"` no limit; absent is 1. Skipped when absent.
+    /// The gate's limit: a row is served where its expected excess log loss
+    /// is at most `max_se² / 8`; above 0, `"inf"` no limit; absent is 1.
+    /// Skipped when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_se: Option<Num>,
+    /// What the gate holds to that limit: `"log_odds"` (absent), the row's
+    /// expected excess log loss and the same with each class at its share
+    /// of the stream, or `"probability"`, the row's alone. Skipped when
+    /// absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub se_gate: Option<String>,
     /// One column a class, in the order of `classes`, added to that
     /// class's score, `z_c = x̃'β_c + o_c`, read as features are (a null
     /// skips the row). Skipped when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub offset: Option<Vec<String>>,
+}
+
+/// A classifier's `se_gate`, by `glm`'s two words, or the refusal naming
+/// them.
+pub(super) fn class_se_gate(kind: &str, word: Option<&str>) -> Result<ClassSeGate, String> {
+    match word {
+        None | Some("log_odds") => Ok(ClassSeGate::LogOdds),
+        Some("probability") => Ok(ClassSeGate::Probability),
+        Some(other) => Err(format!(
+            "{kind}: {}",
+            super::words_refusal("se_gate", &crate::stream::GLM_SE_GATES, other)
+        )),
+    }
 }
 
 /// Build and validate a [`MultinomialCfg`] from a `multinomial` spec under
@@ -56,6 +75,7 @@ pub fn multinomial_cfg(spec: &Spec, decay: Decay) -> Result<MultinomialCfg, Stri
         max_se: m
             .max_se
             .map_or(rheon_core::DEFAULT_MULTINOMIAL_MAX_SE, |n| n.0),
+        se_gate: class_se_gate("multinomial", m.se_gate.as_deref())?,
         offset: m.offset.is_some(),
     };
     cfg.validate()?;

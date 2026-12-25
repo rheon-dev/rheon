@@ -2144,3 +2144,402 @@ fn levinson_whitener_and_ma_congruence_properties() {
         }
     }
 }
+
+/// A break is an entry of the buffer, and comes before its row's slot: on a
+/// row that buffers no slot (a regressor missing), a buffer at its cap ends
+/// in a break one entry past it, until the next slot takes the oldest out.
+/// Such a state loads, saves the same bytes and goes on; one entry more, or
+/// one past the cap that ends in a slot, is damage.
+#[test]
+fn a_buffer_at_its_cap_that_ends_in_a_break_loads() {
+    let c = estimated([1, 0, 0], [0, 0, 0, 0], 2);
+    let (ys, x) = flat(400);
+    let mut m = Sarima::new(SarimaCfg {
+        max_state_bytes: Some(Sarima::state_bytes(&c) + 100 * Sarima::buffer_bytes(&c)),
+        ..c
+    })
+    .unwrap();
+    let mut out = Step::default();
+    let step = |m: &mut Sarima, t: usize, out: &mut Step| {
+        m.step_into(&x[2 * t..2 * t + 2], &[Some(ys[t])], 1.0, 1.0, out);
+    };
+    for held in [99, 100] {
+        while m.est[0].buf.len() < held {
+            let t = m.est[0].buf.len();
+            step(&mut m, t, &mut out);
+        }
+        let mut cut = m.clone();
+        cut.clear_lags();
+        cut.clear_lags();
+        assert_eq!(cut.est[0].buf.len(), held + 1);
+        let mut back = Sarima::restore(&cut.state()).unwrap();
+        let bytes = |m: &Sarima| rmp_serde::to_vec(&m.state()).unwrap();
+        assert_eq!(bytes(&back), bytes(&cut));
+        for t in 200..210 {
+            step(&mut cut, t, &mut out);
+            step(&mut back, t, &mut out);
+            assert!(cut.est[0].buf.len() <= 100);
+            assert_eq!(bytes(&back), bytes(&cut), "{held} {t}");
+        }
+    }
+    let mut cut = m.clone();
+    cut.clear_lags();
+    let mut slot = cut.clone();
+    *slot.est[0].buf.weight.back_mut().unwrap() = -1.0;
+    assert!(
+        Sarima::restore(&slot.state()).is_err(),
+        "a slot past the cap"
+    );
+    let mut two = cut.clone();
+    let b = &mut two.est[0].buf;
+    b.w.push_front(f64::NAN);
+    b.weight.push_front(-1.0);
+    for _ in 0..2 {
+        b.xw.push_front(f64::NAN);
+    }
+    assert!(Sarima::restore(&two.state()).is_err(), "two past the cap");
+}
+
+/// `transforms` says whether the coordinates the start fits in differ from
+/// the parameters: over every mix of orders and settings, exactly where
+/// `params` moves a point outside the region.
+#[test]
+fn the_shape_says_where_its_coordinates_are_not_the_parameters() {
+    for bits in 0..64u32 {
+        let on = |b: u32| (bits >> b) & 1 == 1;
+        let shape = Shape {
+            k: 1,
+            p: usize::from(on(0)),
+            q: usize::from(on(1)) * 2,
+            sp: usize::from(on(2)) * 2,
+            sq: usize::from(on(3)),
+            s: 4,
+            stationary: on(4),
+            invertible: on(5),
+        };
+        let x = vec![2.0; shape.n()];
+        assert_eq!(shape.transforms(), shape.params(&x).0 != x, "{shape:?}");
+    }
+}
+
+/// A regressor that is 0 on every row, the second of two: the start's `R`
+/// holds 1 on its diagonal and 0 beside it, and the replay's `sum w psi
+/// psi' / W` everywhere else.
+#[test]
+fn a_dead_regressors_place_in_the_starts_curvature_is_its_diagonal() {
+    let shape = Shape {
+        k: 2,
+        p: 0,
+        q: 1,
+        sp: 0,
+        sq: 0,
+        s: 1,
+        stationary: true,
+        invertible: true,
+    };
+    let mut rng = 11;
+    let mut buf = Buffer::default();
+    let mut last = 0.0;
+    for _ in 0..600 {
+        let (x, e) = (normal(&mut rng), normal(&mut rng));
+        buf.w.push_back(1.5 * x + e + 0.4 * last);
+        buf.weight.push_back(1.0);
+        buf.xw.extend([x, 0.0]);
+        last = e;
+    }
+    let a = est::fit(&shape, &buf, est::MAX_SE, 1).unwrap_or_else(|why| panic!("{why:?}"));
+    let sums = est::run(&shape, &buf, &a.par, true);
+    let n = shape.n();
+    for i in 0..n {
+        for j in 0..n {
+            let want = if (i, j) == (1, 1) {
+                1.0
+            } else {
+                sums.h[i * n + j] / sums.w
+            };
+            assert_eq!(a.rp[i * n + j], want, "({i}, {j})");
+        }
+    }
+}
+
+/// The autocovariance matrix, `q x q`, of `x_t + theta_1 x_{t-1} + ... +
+/// theta_q x_{t-q} = e_t` with `var e = 1`, from its moving-average weights.
+fn ar_gamma(theta: &[f64]) -> Vec<f64> {
+    let q = theta.len();
+    let mut psi = vec![1.0];
+    for j in 1..4000 {
+        let next: f64 = (1..=q.min(j)).map(|i| -theta[i - 1] * psi[j - i]).sum();
+        psi.push(next);
+    }
+    let lag = |h: usize| -> f64 { psi[h..].iter().zip(&psi).map(|(a, b)| a * b).sum() };
+    (0..q * q)
+        .map(|at| lag((at / q).abs_diff(at % q)))
+        .collect()
+}
+
+/// `R` around a moving-average block of `theta`'s autocovariance `G`: one
+/// coordinate before it and one after, each tied to the block by `G`'s first
+/// column, once and twice.
+fn around_a_block(theta: &[f64]) -> (Vec<f64>, usize) {
+    let q = theta.len();
+    let (g, n) = (ar_gamma(theta), q + 2);
+    let mut r = vec![0.0; n * n];
+    r[0] = 50.0;
+    r[n * n - 1] = 70.0;
+    r[n - 1] = 3.0;
+    r[(n - 1) * n] = 3.0;
+    for i in 0..q {
+        for j in 0..q {
+            r[(1 + i) * n + 1 + j] = g[i * q + j];
+        }
+        for (other, times) in [(0, 1.0), (n - 1, 2.0)] {
+            r[(1 + i) * n + other] = times * g[i * q];
+            r[other * n + 1 + i] = times * g[i * q];
+        }
+    }
+    (r, n)
+}
+
+/// A step of a moving-average factor's coefficients carries its block of `R`
+/// by the lower-triangular `T` that takes the old autocovariance of `1 /
+/// theta(B)` to the new, `T G(old) T' = G(new)`. So a block that is `G(old)`
+/// becomes `G(new)`; `T` of `G(old)`'s first column is `G(new)`'s first
+/// column times `sqrt(G(old)_00 / G(new)_00)`; and the rest of `R` stands.
+/// Orders 1, 2 and 3, each way.
+#[test]
+fn an_ma_step_carries_its_block_of_the_curvature() {
+    let pairs: [(&[f64], &[f64]); 6] = [
+        (&[0.6], &[-0.3]),
+        (&[-0.2], &[0.7]),
+        (&[0.5, -0.3], &[-0.4, 0.2]),
+        (&[0.9, 0.2], &[0.1, 0.6]),
+        (&[0.4, -0.2, 0.3], &[-0.5, 0.1, -0.2]),
+        (&[-0.6, 0.3, 0.1], &[0.3, 0.3, 0.3]),
+    ];
+    for (old, new) in pairs {
+        let q = old.len();
+        let (mut r, n) = around_a_block(old);
+        let before = r.clone();
+        let mut ma = est::MaWork::default();
+        let (mut pa, mut pb) = (Vec::new(), Vec::new());
+        est::rescale_ma_block(&mut r, n, 1, old, new, &mut pa, &mut pb, &mut ma);
+        let (g0, g1) = (ar_gamma(old), ar_gamma(new));
+        let near = |a: f64, b: f64, at: &str| {
+            assert!(
+                (a - b).abs() <= 1e-10 * b.abs().max(1.0),
+                "{old:?} {new:?} {at}: {a} for {b}"
+            );
+        };
+        let s = (g0[0] / g1[0]).sqrt();
+        for i in 0..q {
+            for j in 0..q {
+                near(r[(1 + i) * n + 1 + j], g1[i * q + j], "block");
+            }
+            for (other, times) in [(0, 1.0), (n - 1, 2.0)] {
+                near(
+                    r[(1 + i) * n + other],
+                    times * s * g1[i * q],
+                    "cross column",
+                );
+                near(r[other * n + 1 + i], times * s * g1[i * q], "cross row");
+            }
+        }
+        for i in [0, n - 1] {
+            for j in [0, n - 1] {
+                near(r[i * n + j], before[i * n + j], "outside");
+            }
+        }
+    }
+}
+
+/// Where either end of a step is not invertible, `R` stands as it was.
+#[test]
+fn an_ma_step_to_or_from_the_outside_leaves_the_curvature() {
+    let pairs: [(&[f64], &[f64]); 7] = [
+        (&[0.6], &[1.0]),
+        (&[0.6], &[-1.5]),
+        (&[1.0], &[0.3]),
+        (&[1.5], &[1.2]),
+        (&[0.5, -0.3], &[0.4, 1.1]),
+        (&[0.4, -1.1], &[0.5, -0.3]),
+        (&[0.5, -0.3], &[2.5, 1.0]),
+    ];
+    for (old, new) in pairs {
+        let q = old.len();
+        let n = q + 1;
+        let mut r: Vec<f64> = (0..n * n)
+            .map(|at| 1.0 + ((at / n) + (at % n)) as f64 + 5.0 * f64::from(at % (n + 1) == 0))
+            .collect();
+        let before = r.clone();
+        let mut ma = est::MaWork::default();
+        let (mut pa, mut pb) = (Vec::new(), Vec::new());
+        est::rescale_ma_block(&mut r, n, 1, old, new, &mut pa, &mut pb, &mut ma);
+        assert_eq!(r, before, "{old:?} {new:?}");
+    }
+}
+
+/// An undecayed run of `shape` at `x` with the curvature `rm` and new rings.
+fn run_at(shape: &Shape, x: Vec<f64>, rm: Vec<f64>) -> est::Run {
+    est::Run {
+        x,
+        sigma2: 1.0,
+        v: 100.0,
+        rm,
+        rings: Rings::new(shape),
+        v2: None,
+        xm: Vec::new(),
+    }
+}
+
+/// A diagonal matrix.
+fn diag(d: &[f64]) -> Vec<f64> {
+    let n = d.len();
+    (0..n * n)
+        .map(|at| if at / n == at % n { d[at / n] } else { 0.0 })
+        .collect()
+}
+
+/// What a saved run of the unconstrained coordinates is refused for, each
+/// alone, and the run left as it was: a vector of the wrong length, a value
+/// not finite, a transformed factor that rounds onto the unit circle, and a
+/// pulled-back curvature with a negative diagonal. A diagonal of 0, and an
+/// untransformed factor outside the circle, are kept.
+#[test]
+#[allow(clippy::type_complexity)]
+fn a_saved_run_is_pulled_back_or_refused() {
+    let shape = Shape {
+        k: 2,
+        p: 1,
+        q: 0,
+        sp: 0,
+        sq: 0,
+        s: 1,
+        stationary: true,
+        invertible: true,
+    };
+    let good = run_at(&shape, vec![1.0, -2.0, 0.5], diag(&[2.0, 3.0, 4.0]));
+    let refused = |run: &est::Run, shape: &Shape, what: &str| {
+        let mut run = run.clone();
+        let before = (run.x.clone(), run.rm.clone());
+        assert!(!run.pull_back_unconstrained(shape), "{what}");
+        let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+        assert_eq!(bits(&run.x), bits(&before.0), "{what}");
+        assert_eq!(bits(&run.rm), bits(&before.1), "{what}");
+    };
+    let broken: [(&str, fn(&mut est::Run)); 7] = [
+        ("a short x", |r| r.x.truncate(2)),
+        ("a long x", |r| r.x.push(0.0)),
+        ("a short curvature", |r| r.rm.truncate(4)),
+        ("a NaN in x", |r| r.x[0] = f64::NAN),
+        ("an infinity in the curvature", |r| r.rm[1] = f64::INFINITY),
+        ("a factor on the circle", |r| r.x[2] = 1e10),
+        ("a negative diagonal", |r| r.rm = diag(&[2.0, 3.0, -4.0])),
+    ];
+    for (what, change) in broken {
+        let mut run = good.clone();
+        change(&mut run);
+        refused(&run, &shape, what);
+    }
+    for first in [diag(&[-1.0, 3.0, 4.0]), diag(&[2.0, -1.0, 4.0])] {
+        refused(
+            &run_at(&shape, good.x.clone(), first),
+            &shape,
+            "a negative one",
+        );
+    }
+    let mut zero = run_at(&shape, good.x.clone(), diag(&[0.0, 0.0, 0.0]));
+    assert!(zero.pull_back_unconstrained(&shape), "a diagonal of 0");
+    let free = Shape {
+        stationary: false,
+        ..shape
+    };
+    let mut outside = run_at(&free, vec![1.0, -2.0, 1.5], good.rm.clone());
+    assert!(
+        outside.pull_back_unconstrained(&free),
+        "an untransformed factor"
+    );
+    assert_eq!(outside.x, vec![1.0, -2.0, 1.5]);
+    assert_eq!(outside.rm, good.rm);
+}
+
+/// One slot of an undecayed run is Ljung and Söderström's step, `R' = R + a
+/// (psi psi' - R)` and `x' = x + a R'^-1 psi e`, and then each
+/// moving-average block of `R'` carried to its new coefficients, the factor's
+/// at `k + p` and the seasonal factor's at `k + p + q + sp`.
+#[test]
+fn a_slot_carries_each_moving_average_block_to_its_new_coefficients() {
+    let shape = Shape {
+        k: 1,
+        p: 2,
+        q: 3,
+        sp: 1,
+        sq: 2,
+        s: 4,
+        stationary: true,
+        invertible: true,
+    };
+    let n = shape.n();
+    let x = vec![0.5, 0.2, -0.1, 0.3, -0.2, 0.1, 0.25, 0.4, -0.3];
+    let mut rm = diag(&vec![2.0; n]);
+    for i in 0..n {
+        for j in 0..n {
+            rm[i * n + j] += 0.1 / (1.0 + (i + j) as f64);
+        }
+    }
+    let mut run = run_at(&shape, x.clone(), rm.clone());
+    let pol = Polys::new(&shape, &x);
+    let mut rng = 3;
+    let (mut xf, mut psi) = (Vec::new(), Vec::new());
+    for _ in 0..20 {
+        let (w, z) = (normal(&mut rng), [normal(&mut rng)]);
+        run.rings
+            .pass(&shape, &pol, Some(w), Some(&z), &mut xf, &mut psi);
+    }
+    let (w, xw) = (1.7, [0.9]);
+    // The slot's `psi` and residual, read from a copy of its rings.
+    let mut rings = run.rings.clone();
+    let e = w - rings.w_hat(&pol, Some(&xw));
+    rings.pass(&shape, &pol, Some(w), Some(&xw), &mut xf, &mut psi);
+    let a = 1.0 / (run.v + 1.0);
+    let mut want: Vec<f64> = (0..n * n)
+        .map(|at| rm[at] + a * (psi[at / n] * psi[at % n] - rm[at]))
+        .collect();
+    let inverse = crate::oracle::inverse(&want);
+    let next: Vec<f64> = (0..n)
+        .map(|i| {
+            let d: f64 = (0..n).map(|j| inverse[i * n + j] * psi[j] * e).sum();
+            x[i] + a * d
+        })
+        .collect();
+    let mut ma = est::MaWork::default();
+    let (mut pa, mut pb) = (Vec::new(), Vec::new());
+    for (off, len) in [(3, 3), (7, 2)] {
+        est::rescale_ma_block(
+            &mut want,
+            n,
+            off,
+            &x[off..off + len],
+            &next[off..off + len],
+            &mut pa,
+            &mut pb,
+            &mut ma,
+        );
+    }
+    run.slot(
+        &shape,
+        Some(w),
+        1.0,
+        Some(&xw),
+        Some(&xw),
+        &mut est::Work::default(),
+    );
+    let near = |a: f64, b: f64| (a - b).abs() <= 1e-9 * b.abs().max(1.0);
+    assert!(x.iter().zip(&next).any(|(a, b)| !near(*a, *b)), "no step");
+    for i in 0..n {
+        assert!(near(run.x[i], next[i]), "x {i}: {} {}", run.x[i], next[i]);
+        for j in 0..n {
+            let (got, want) = (run.rm[i * n + j], want[i * n + j]);
+            assert!(near(got, want), "R ({i}, {j}): {got} {want}");
+        }
+    }
+}

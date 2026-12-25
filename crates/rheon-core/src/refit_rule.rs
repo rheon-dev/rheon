@@ -284,6 +284,10 @@ pub(crate) fn replay(gram: &[f64], pen: &[f64], b_rec: &[f64], b: &[f64], phi: f
         q += d[i] * (gram[at(i, i)] * d[i] + 2.0 * off);
         q += pen.get(i).copied().unwrap_or(0.0) * d[i] * d[i];
     }
+    // `max` would read a NaN `q` as 0, a pass.
+    if !q.is_finite() {
+        return f64::INFINITY;
+    }
     let l = (q.max(0.0) / phi).sqrt();
     if l.is_finite() { l } else { f64::INFINITY }
 }
@@ -416,6 +420,24 @@ pub(crate) fn leverage<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A replay that cannot read its statistic does not pass, whichever part
+    /// is not a number or is infinite; a gap it can read is its size.
+    #[test]
+    fn a_replay_with_a_part_that_is_no_number_does_not_pass() {
+        assert_eq!(replay(&[4.0], &[0.0], &[2.0], &[1.0], 1.0), 2.0);
+        assert_eq!(replay(&[4.0], &[0.0], &[1.0], &[1.0], 1.0), 0.0);
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            for (g, r, b, phi) in [
+                (bad, 2.0, 1.0, 1.0),
+                (4.0, bad, 1.0, 1.0),
+                (4.0, 2.0, bad, 1.0),
+                (4.0, 2.0, 1.0, bad),
+            ] {
+                assert_eq!(replay(&[g], &[0.0], &[r], &[b], phi), f64::INFINITY);
+            }
+        }
+    }
 
     /// The first try at `max(2k, 16)` held to the room, each next at twice
     /// the last held to it.
@@ -624,3 +646,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod behaviour_tests;

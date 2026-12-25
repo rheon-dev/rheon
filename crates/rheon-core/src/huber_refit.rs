@@ -4191,3 +4191,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "huber_refit/mutant_tests.rs"]
+mod mutant_tests;

@@ -427,4 +427,6 @@ impl EnsembleMember for EnsembleBase {
 }
 
 #[cfg(test)]
+mod base_q_tests;
+#[cfg(test)]
 mod survivor_tests;

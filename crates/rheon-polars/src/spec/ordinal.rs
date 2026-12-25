@@ -32,11 +32,17 @@ pub struct OrdinalSpec {
     /// most the run's max_total_bytes).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_state_bytes: Option<u64>,
-    /// The largest standard error at which a row is served, `glm`'s: of
-    /// each cut value at the row and of each class's share and threshold's
-    /// level; above 0, `"inf"` no limit; absent is 1. Skipped when absent.
+    /// The gate's limit: a row is served where its expected excess log loss
+    /// is at most `max_se² / 8`; above 0, `"inf"` no limit; absent is 1.
+    /// Skipped when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_se: Option<Num>,
+    /// What the gate holds to that limit: `"log_odds"` (absent), the row's
+    /// expected excess log loss and the same with each class at its share
+    /// of the stream, or `"probability"`, the row's alone. Skipped when
+    /// absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub se_gate: Option<String>,
 }
 
 /// Build and validate an [`OrdinalCfg`] from an `ordinal` spec under
@@ -59,6 +65,7 @@ pub fn ordinal_cfg(spec: &Spec, decay: Decay) -> Result<OrdinalCfg, String> {
         offset: o.offset.is_some(),
         max_state_bytes: spec.model_state_cap(),
         max_se: o.max_se.map_or(rheon_core::DEFAULT_ORDINAL_MAX_SE, |n| n.0),
+        se_gate: super::multinomial::class_se_gate("ordinal", o.se_gate.as_deref())?,
     };
     cfg.validate()?;
     Ok(cfg)

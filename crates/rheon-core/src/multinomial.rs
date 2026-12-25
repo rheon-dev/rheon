@@ -79,9 +79,13 @@
 //! bytes. `P_t` is the prior's information. The
 //! step factors `G + P_t`, `f³/6` multiply-adds a row. Without decay the fit
 //! tends to the penalized maximum likelihood fit of the rows; under a
-//! half-life, to the maximum likelihood fit of the rows at their decayed
-//! weights `w λ^age`, the prior there only where a class has too little
-//! weight of its own (below).
+//! half-life it follows the maximum likelihood fit of the rows at their
+//! decayed weights `w λ^age`, the prior there only where a class has too
+//! little weight of its own (below). It is one pass, so at a short half-life
+//! it is near that maximum and not at it: at 4 even classes and 10 features
+//! an excess log loss of 0.065 nats against the batch fit's 0.063 at a
+//! half-life of 100 rows, 0.30 against 0.24 at 20 and 0.72 against 0.41 at
+//! 5; with the slopes five times as large, at 20 rows, 0.14 against 0.29.
 //!
 //! **The exact step.** The Newton direction `Δ` is kept and its length `t
 //! ∈ (0, 1]` taken where the row's own log-likelihood, the prior's
@@ -249,25 +253,12 @@
 //! start with its replay not passed, said once by the bank and counted in
 //! `summary()`'s `refit_at_room`.
 //!
-//! **Serving** is split from the commit, and is `glm`'s gate, read at each
-//! row. A row is served where a batch fit has been installed, the learned
-//! rows place every class's share to `max_se` (1 by default, `glm`'s), and
-//! every class contrast at the row is placed to `max_se`; it is withheld as
-//! `not_identified` otherwise, and still learned.
-//!
-//! *The levels*, read each row on the decayed class weights: with `w_c` the
-//! weight of class `c`, `W` all of it and `Σw²` the weights' squares, the
-//! effective counts `n = w_c W/Σw²` and `N = W²/Σw²` give each class's
-//! binomial `glm`'s level rule
-//!
-//! ```text
-//! 1/(n − ½) + 1/(N − n − ½) ≤ max_se²,       n, N − n > ½
-//! ```
-//!
-//! (the exact, trigamma, variance of the log-odds of the share), which no
-//! single row on one side meets. A class listed that no row takes is not
-//! identified, its share the prior's alone, and every prediction is
-//! withheld for as long as none does, as `glm`'s binomial with no event is.
+//! **Serving** is split from the commit, and is read at each row. The
+//! probabilities and the class open and shut together: a row is served
+//! where a batch fit has been installed and what its probabilities are
+//! expected to cost is within `max_se² / 8` nats (`max_se` 1 by default,
+//! `glm`'s); it is withheld as `not_identified` otherwise, and still
+//! learned. The coefficients have a stricter test of their own.
 //!
 //! *The contrasts.* Each `z_a − z_b` at the row has the gradient `v_ab =
 //! (e_a − e_b) ⊗ x̃` in the first class's frame (`e_0 = 0`), and its error
@@ -283,30 +274,64 @@
 //! under decay the scores' covariance is `r G` and the prior adds its
 //! squared bias whole, at the weights over their own size `u`, so no factor
 //! on every weight moves it. At two classes it is `glm`'s binomial
-//! `se_eta`. The largest over the pairs is held to `max_se`: past 1 on the
-//! log-odds scale a probability of one half is off by a factor of `e` in
-//! its odds. Served at the levels alone, fits of 3 classes and 60 features
-//! read their first rows at 3 rows a coefficient worse than the classes'
-//! shares, and after the commit a fit at a half-life of 10 rows was served
-//! for good at a log loss above the shares'. A row that departs from a
-//! feature of no spread over the learned rows is withheld: that slope's
-//! ridge `R m s_i` has no scale. `H` is read as the last step formed it,
-//! `P` at the fit before that step, so the gate costs `C − 1` triangular
-//! solves a read (twice that under decay) and no factor of its own; a read
-//! whose state has moved since (a row that aged it without a step, a state
-//! loaded from a file) forms the same matrix from the state, to the bit.
+//! `se_eta`. `H` is read as the last step formed it, `P` at the fit before
+//! that step, so the gate costs `C − 1` triangular solves a read (twice
+//! that under decay) and no factor of its own; a read whose state has moved
+//! since (a row that aged it without a step, a state loaded from a file)
+//! forms the same matrix from the state, to the bit.
 //!
-//! *The share served.* A half-life of `h` rows holds about `1.44 h` rows'
-//! weight, and with few of them a coefficient the contrasts are placed
-//! only near the mean row. At 3 classes and 3 features (8 coefficients),
-//! the gate serves about 1% of rows at a half-life of 5 rows, 19% at 10,
-//! 57% at 20, 94% at 50 and 99% at 100. The rows withheld first are the
-//! ones far from the mean row, where the fit is often confident: their
-//! log-odds' error is large even where their probabilities are pinned near
-//! 0 or 1, as the gate reads log-odds. Measured against the true model,
-//! the rows withheld at half-lives of 10 and 20 rows were still the worse
-//! predicted (excess log loss 0.126 and 0.078 against 0.070 and 0.052 on
-//! the rows served). A larger `max_se` serves more of them.
+//! *Their cost to the row.* With `π_c = max(w_c, R m/C) / Σ_c max(w_c, R
+//! m/C)` the class's share of the learned weight, the prior's own row under
+//! each, and over the pairs of classes
+//!
+//! ```text
+//! m = p_a + p_b,   ℓ = |z_a − z_b|,   t = max(ℓ − s_ab, 0)
+//! r = m² e^−t/(1 + e^−t)²,   c = max(p_a p_b, min(π_a, π_b) m)
+//! E_row   = ½ Σ_{a<b} (min(r, c) v_ab + r (s_ab² − v_ab))
+//! E_share = ½ Σ_{a<b} π_a π_b s_ab²
+//! ```
+//!
+//! `E_row` is the row's expected excess log loss, each pair weighed one
+//! standard error nearer to even odds, where the fitted probabilities of a
+//! thin fit are overconfident. `v_ab` is the part of `s_ab²` the two
+//! classes' intercepts have were the slopes known, the same expression of
+//! `H`'s and `P`'s intercept blocks (`(C − 1)²`, one small factor, read
+//! where a share can cap a pair, `p_a + p_b > 4 min(π_a, π_b)`):
+//! a class's count places that part, so it is weighed at most at the
+//! classes' share, and the slopes' part never is (`class_risk.rs`). [`ClassSeGate::Probability`] holds it alone to `max_se²
+//! / 8`, and [`ClassSeGate::LogOdds`], the default, `E_share` too: the
+//! contrasts' errors weighed by how much of the stream each touches, so a
+//! row the features place sharply is withheld while its log-odds are
+//! unsure. At two classes of even share that is `s <= max_se`. A row that
+//! departs from a feature of no spread over the learned rows is withheld:
+//! that slope's ridge `R m s_i` has no scale.
+//!
+//! Holding every contrast and every class's share to `max_se` instead
+//! withheld every row while one class was rare or had stopped coming, though
+//! the rows' probabilities were sound: at 4 classes, one of them 0.1% of the
+//! rows, and a half-life of 100 rows it served 1.5% of rows, where this
+//! serves 98.6% at an excess log loss of 0.011. The fitted weight `p_a p_b`
+//! instead of the robust one opened on the overconfident rows of overfitted
+//! fits: at 4 even classes, 10 features and a half-life of 5 rows it served
+//! 3.7% of rows at 1.56 nats.
+//!
+//! *What it does not see* is a change of regime: a class's first rows after
+//! the fit has settled without it, or a signal that dies. A class listed
+//! that no row has taken is served at the share the prior gives it.
+//!
+//! *The coefficients* are log-odds, and a class the rows do not place has
+//! none, so they are reported ([`Multinomial::reports`]) where a batch fit
+//! is installed and the learned rows place every class's share: with `w_c`
+//! the weight of class `c`, `W` all of it and `Σw²` the weights' squares,
+//! the effective counts `n = w_c W/Σw²` and `N = W²/Σw²` give each class's
+//! binomial `glm`'s level rule
+//!
+//! ```text
+//! 1/(n − ½) + 1/(N − n − ½) ≤ max_se²,       n, N − n > ½
+//! ```
+//!
+//! (the exact, trigamma, variance of the log-odds of the share), which no
+//! single row on one side meets.
 //!
 //! **The batch fit**: Newton's method on the penalized log-likelihood `Σ_i
 //! v_i ln p_{y_i} + π` (with `a = 1`), each direction `H⁻¹g` solved on the
@@ -367,12 +392,18 @@ use serde::{Deserialize, Serialize};
 
 use crate::model::{ModelState, OnlineModel, Reason, State, StateError, Step, check_schema};
 use crate::refit_rule;
-use crate::{Decay, RefitStatus};
+use crate::{ClassSeGate, Decay, RefitStatus};
 
 #[cfg(test)]
 mod cost_tests;
 mod fit;
 mod gate;
+#[cfg(test)]
+mod gate_tests;
+#[cfg(test)]
+mod mutant_tests;
+#[cfg(test)]
+mod probe_tests;
 mod restart;
 #[cfg(test)]
 mod review_tests;
@@ -436,17 +467,21 @@ pub struct MultinomialCfg {
     /// information may take: `None` is 256 KiB.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_state_bytes: Option<u64>,
-    /// The largest standard error at which a row is served, `glm`'s (the
-    /// module docs, *Serving*): of each class contrast at the row and of
-    /// each class's share, on the log-odds scale; above 0, `inf` no limit;
-    /// [`DEFAULT_MULTINOMIAL_MAX_SE`] by default, absent from the file at
-    /// it.
+    /// The gate's limit (the module docs, *Serving*): a row is served
+    /// where its expected excess log loss is at most `max_se² / 8`, what
+    /// two classes at even odds have at a log-odds' standard error of
+    /// `max_se`. Above 0, `inf` no limit; [`DEFAULT_MULTINOMIAL_MAX_SE`] by
+    /// default, absent from the file at it.
     #[serde(
         default = "default_max_se",
         skip_serializing_if = "is_default_max_se",
         with = "crate::humanfloat::f64_or_tag"
     )]
     pub max_se: f64,
+    /// What the gate holds to that limit; absent from the file at its
+    /// default.
+    #[serde(default, skip_serializing_if = "ClassSeGate::is_default")]
+    pub se_gate: ClassSeGate,
     /// Each row carries one offset a class after its features, added to
     /// that class's score (the module docs, *The model*). Absent when off.
     #[serde(default, skip_serializing_if = "is_false")]
@@ -464,6 +499,7 @@ impl Default for MultinomialCfg {
             min_weight: 0.0,
             max_state_bytes: None,
             max_se: DEFAULT_MULTINOMIAL_MAX_SE,
+            se_gate: ClassSeGate::LogOdds,
             offset: false,
         }
     }
@@ -696,6 +732,11 @@ struct Work {
     xt: Vec<f64>,
     z: Vec<f64>,
     p: Vec<f64>,
+    /// Each class's share of the learned weight, the gate's.
+    shares: Vec<f64>,
+    /// The intercepts' information, its factor, and its inverse: the gate's.
+    level_l: Vec<f64>,
+    level: Vec<f64>,
     g: Vec<f64>,
     old: Vec<f64>,
     d: Vec<f64>,
@@ -740,6 +781,9 @@ impl Default for Work {
             xt: Vec::new(),
             z: Vec::new(),
             p: Vec::new(),
+            shares: Vec::new(),
+            level_l: Vec::new(),
+            level: Vec::new(),
             g: Vec::new(),
             old: Vec::new(),
             d: Vec::new(),
@@ -959,10 +1003,10 @@ impl Multinomial {
         self.start.done
     }
 
-    /// Whether the fit may be served at some row (the module docs,
-    /// *Serving*): a batch fit is installed, and the learned rows place
-    /// every class's share to `max_se`. A row is served where, beside this,
-    /// every class contrast's standard error at it is at most `max_se`.
+    /// Whether the coefficients are reported (the module docs, *Serving*):
+    /// a batch fit is installed, and the learned rows place every class's
+    /// share to `max_se`. The probabilities have a gate of their own, read
+    /// at each row.
     pub fn reports(&self) -> bool {
         self.start.installed && levels_placed(&self.class_w, self.class_w2, self.cfg.max_se)
     }
@@ -1097,15 +1141,15 @@ impl Multinomial {
         let nc = self.cfg.n_classes;
         pred.clear();
         pred.resize(1 + nc, f64::NAN);
-        if !self.reports() || !self.kish.meets(0, self.w_label, floor) {
+        if !self.start.installed || !self.kish.meets(0, self.w_label, floor) {
             return true;
         }
         let (xf, o) = split(&self.cfg, x);
-        if !self.gate_passes_with_factor(xf, cached, w) {
-            return false;
-        }
         augment(self.cfg.fit_intercept, xf, &mut w.xt);
         fit::softmax(&self.params, self.cfg.kt(), &w.xt, o, &mut w.z, &mut w.p);
+        if !self.gate_passes(xf, cached, w) {
+            return false;
+        }
         let mut best = 0;
         for c in 0..nc {
             pred[1 + c] = w.p[c];
@@ -1640,8 +1684,8 @@ fn apply_second_order(
 /// ```
 ///
 /// so a class with no row on one side, or a single row, is never placed:
-/// a class listed that no row takes withholds the fit for as long as no
-/// row takes it, its share the prior's alone.
+/// a class listed that no row takes withholds the coefficients for as long
+/// as no row takes it, its share the prior's alone.
 fn levels_placed(class_w: &[f64], w2: f64, cut: f64) -> bool {
     let total: f64 = class_w.iter().sum();
     if !(total > 0.0 && total.is_finite() && w2 > 0.0) {
@@ -1657,11 +1701,10 @@ fn levels_placed(class_w: &[f64], w2: f64, cut: f64) -> bool {
 }
 
 impl OnlineModel for Multinomial {
-    /// The fit is not served at any row: no batch fit is installed, or the
-    /// learned rows do not place every class's share.
+    /// The fit is not served at any row: no batch fit is installed.
     #[inline]
     fn own_reason(&self) -> Reason {
-        if self.reports() {
+        if self.start.installed {
             Reason::None
         } else {
             Reason::NotIdentified

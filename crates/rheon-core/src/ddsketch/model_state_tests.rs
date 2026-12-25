@@ -259,16 +259,21 @@ fn a_size_is_zero_before_any_row() {
 #[test]
 fn a_bucket_a_heavy_row_leaves_is_taken_again_from_the_rows() {
     let mut m = model(rows_cfg(1, &[0.5], 3));
-    feed(&mut m, 1.0, 1.0, 1e12);
+    feed(&mut m, 1.0, 1.0, 1e20);
     feed(&mut m, 1.0, 1.0, 0.1);
     feed(&mut m, 2.0, 1.0, 1e11);
-    // The heavy row leaves: its bucket keeps the 0.1 alone.
+    // The heavy row leaves: its bucket keeps the 0.1 alone. Subtracting it
+    // would leave nothing of the sum of squares, since 1e40 absorbs 1e22.
     feed(&mut m, 3.0, 1.0, 1.0);
-    let at = |v: f64| m.sketch(0).weight_at(Slot::of(m.mapping(), v));
-    assert_eq!(at(1.0), 0.1);
     let sum = 0.1 + 1e11 + 1.0;
     let squares = 0.1 * 0.1 + 1e22 + 1.0;
-    assert!(close(m.effective_rows(0), sum * sum / squares));
+    let size = m.effective_rows(0);
+    assert!(close(size, sum * sum / squares), "Kish size {size}");
+    let mut held = Vec::new();
+    assert!(m.target_n_eff_into(&mut held));
+    assert_eq!(held, [sum], "target weight");
+    let at = |v: f64| m.sketch(0).weight_at(Slot::of(m.mapping(), v));
+    assert_eq!(at(1.0), 0.1, "bucket");
 }
 
 /// Rows of like weight leave a window by subtraction: no sum is taken again

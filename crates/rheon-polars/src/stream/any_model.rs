@@ -1142,6 +1142,16 @@ impl AnyModel {
         }
     }
 
+    /// The rows `fm` held back from its coefficients, a feature past its
+    /// bound ([`rheon_core::Fm::rows_passed_over`]), for `summary()`; `None`
+    /// for every other model.
+    pub fn rows_passed_over(&self) -> Option<u64> {
+        match self {
+            AnyModel::Fm(m) => Some(m.rows_passed_over()),
+            _ => None,
+        }
+    }
+
     /// `tobit`'s rows per target by kind ([`rheon_core::Tobit::row_kinds`]),
     /// for `check()`; `None` for every other model.
     pub fn row_kinds(&self) -> Option<Vec<[u64; 5]>> {

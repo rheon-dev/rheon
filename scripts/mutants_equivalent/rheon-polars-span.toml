@@ -1,0 +1,6 @@
+[[equivalent]]
+file = "crates/rheon-polars/src/span.rs"
+function = "format_duration"
+mutation = "replace < with <="
+line_has = "    if ns < 0 {"
+why = "ns == 0 returns \"0s\" two lines earlier, so ns < 0 and ns <= 0 agree wherever the line runs"

@@ -2061,7 +2061,9 @@ impl EwRidge {
         read_lam: f64,
     ) {
         #[cfg(test)]
-        unread::SOLVED.with(|c| c.set(c.get() + 1));
+        {
+            unread::SOLVED.with(|c| c.set(c.get() + 1));
+        }
         // A held Gram block goes in before the matrix is read. Solves are
         // scheduled by the clock and the row count, never by a chunk end, so
         // the block boundary this moves is the same whichever way the stream
@@ -2104,6 +2106,8 @@ impl EwRidge {
         // parked on this thread.
         if !had_own_scratch && beta.capacity() > slots && slots <= 4 {
             beta = Vec::new();
+            #[cfg(test)]
+            OVERSIZE_DROPPED.set(OVERSIZE_DROPPED.get() + 1);
         }
         let has_feature_sets = !self.cfg.feature_sets.is_empty();
         if beta.len() != slots {
@@ -2292,6 +2296,8 @@ impl EwRidge {
             let mr = readers.len();
             // The uncentred right-hand sides, formed only where they are read.
             if !centred && self.cfg.evidence.is_none() {
+                #[cfg(test)]
+                UNCENTRED_FORMED.set(UNCENTRED_FORMED.get() + 1);
                 r.resize_with(mr, Vec::new);
                 for (rj, &j) in r.iter_mut().zip(readers.iter()) {
                     cross.raw_into(j, rj);
@@ -3333,6 +3339,8 @@ impl EwRidge {
         let full_features = self.cfg.feature_sets.is_empty();
         let var = |i: usize| cov.cov(zidx[i + 1], zidx[i + 1]);
         let rel_mode = self.ridge_relative && !standardize;
+        #[cfg(test)]
+        RELATIVE_SOLVES.set(RELATIVE_SOLVES.get() + u32::from(rel_mode));
         keep.clear();
         if rel_mode && full_features {
             Self::prepare_relative_centred_full(cov, kf, s, keep, inv_s);
@@ -4329,6 +4337,16 @@ thread_local! {
     /// kilobytes a group.
     static SOLVE_BUFS: std::cell::Cell<Option<Box<SolveBufs>>> =
         const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Coefficient lists from the thread dropped as too large, solves that
+    /// formed the uncentred right-hand sides, and centred solves that took
+    /// the relative ridge's own path.
+    static RELATIVE_SOLVES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    static OVERSIZE_DROPPED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    static UNCENTRED_FORMED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]
@@ -5977,6 +5995,24 @@ mod unread_tests;
 mod output_only_tests;
 
 #[cfg(test)]
+mod evidence_mutant_tests;
+
+#[cfg(test)]
+mod identify_mutant_tests;
+
+#[cfg(test)]
+mod inflation_mutant_tests;
+
+#[cfg(test)]
+mod prior_mutant_tests;
+
+#[cfg(test)]
+mod relative_mutant_tests;
+
+#[cfg(test)]
+mod sum_unit_mutant_tests;
+
+#[cfg(test)]
 mod factor_work_tests;
 
 #[cfg(test)]
@@ -6009,3 +6045,49 @@ mod wide_shares_tests;
 
 #[cfg(test)]
 mod survivor_tests;
+
+#[cfg(test)]
+mod sweep_af_support_tests;
+
+#[cfg(test)]
+mod sweep_af_accessor_tests;
+
+#[cfg(test)]
+mod sweep_af_state_tests;
+
+#[cfg(test)]
+mod sweep_af_solve_tests;
+
+#[cfg(test)]
+mod sweep_af_evidence_tests;
+
+#[cfg(test)]
+mod sweep_af_normal_tests;
+
+#[cfg(test)]
+mod sweep_af_predict_tests;
+
+#[cfg(test)]
+mod sweep_af_restore_tests;
+
+#[cfg(test)]
+mod sweep_af_bread_tests;
+
+#[cfg(test)]
+mod sweep_af_bounded_tests;
+
+#[cfg(test)]
+mod sweep_af_prior_tests;
+
+#[cfg(test)]
+mod sweep_af_variance_tests;
+
+#[cfg(test)]
+mod sweep_af_floor_tests;
+
+#[cfg(test)]
+mod iteration_limit_tests;
+
+#[cfg(test)]
+#[path = "ewridge/step_prior_tests.rs"]
+mod step_prior_tests;

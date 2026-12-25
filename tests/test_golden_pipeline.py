@@ -55,6 +55,19 @@ def stream(n: int = 120) -> pl.DataFrame:
     # A class label for `ew_class`: which side of its mean `x0` falls on, with
     # a null every 13th row (scored, not learned from).
     label = [None if i % 13 == 5 else ("hi" if v > 0.0 else "lo") for i, v in enumerate(x0)]
+    # Four series on one factor of its own in each group, for
+    # `dynamic_factor`, with nulls: `y0` is a line of `x0` and `x1`, and one
+    # factor spent on it leaves its variance no degrees of freedom.
+    own = np.random.default_rng(905)
+    shocks, noise = own.standard_normal(n), own.standard_normal((n, 4))
+    factor = np.zeros(n)
+    for i in range(n):
+        factor[i] = (0.6 * factor[i - 2] if i > 1 else 0.0) + shocks[i]
+    panel = np.array([5.0, 0.0, -2.0, 1.0]) + np.outer(factor, [1.2, 0.8, -1.0, 1.5]) + 0.7 * noise
+    series = {
+        f"s{j}": [None if (i + 7 * j) % 23 == 3 else float(v) for i, v in enumerate(panel[:, j])]
+        for j in range(4)
+    }
     return pl.DataFrame(
         {
             "t": t,
@@ -67,6 +80,7 @@ def stream(n: int = 120) -> pl.DataFrame:
             "w": w,
             "g": ["a" if i % 2 == 0 else "b" for i in range(n)],
             "session": ["m" if i < n // 2 else "n" for i in range(n)],
+            **series,
         }
     )
 
@@ -916,11 +930,11 @@ def specs() -> list[dict]:
             group="g",
             min_weight=4.0,
         ),
-        # Three series on one factor, a smoother of two rows: the start, the
+        # Four series on one factor, a smoother of two rows: the start, the
         # collapsed filter and the smoother's slots, per group.
         rp.spec.dynamic_factor(
             "dynamic_factor",
-            targets=["y0", "x0", "x1"],
+            targets=["s0", "s1", "s2", "s3"],
             factors=1,
             smooth_lag=2,
             clock="t",
@@ -1329,7 +1343,11 @@ def switched_signature() -> dict[str, float | str | None]:
 #: weights of 0.5, 1 and 1.5 (the largest 9.0e-2 of ``1 + |v|``). No arm
 #: changes. ``tests/test_bandit.py``'s numpy oracle holds ``linucb`` and
 #: ``epsilon_greedy`` to their definition; ``lints`` draws around the same
-#: posterior, and its scores have no oracle of their own.
+#: posterior, and its scores have no oracle of their own. Task 908
+#: (2026-12-24) moved the 12 of ``lasso``'s ``pred`` and ``resid``, by 1.5e-11
+#: of ``1 + |v|`` at most: a solve now ends with a step to the minimum over
+#: its nonzero slopes. They are the values a ``tol`` of 1e-15 and a million
+#: sweeps give; the old ones stood up to 1.9e-11 off those.
 #: PLAN 889 (2026-12-24) moved 6: ``quantile``'s ``pred`` and ``resid`` at all
 #: three rows, whose level is read from the held rows' residuals at the standing
 #: fit, and whose band has a new width (the largest 4.6e-2 of ``1 + |v|``).
@@ -1417,18 +1435,18 @@ GOLDEN: dict[str, float | str | None] = {
     "kalman.withheld_reason@25": None,
     "kalman.withheld_reason@60": None,
     "kalman.withheld_reason@119": None,
-    "lasso.pred_y0__p0.2@25": -4.355626741152896,
-    "lasso.pred_y0__p0.2@60": -0.1710572262432979,
-    "lasso.pred_y0__p0.2@119": -0.26368839582410974,
-    "lasso.resid_y0__p0.2@25": -0.4959790830818198,
-    "lasso.resid_y0__p0.2@60": -0.30098390257378005,
-    "lasso.resid_y0__p0.2@119": 0.2129896248658809,
-    "lasso.pred_y0__p0@25": -4.68437561144585,
-    "lasso.pred_y0__p0@60": -0.2556326067304031,
-    "lasso.pred_y0__p0@119": -0.15976613727738184,
-    "lasso.resid_y0__p0@25": -0.16723021278886652,
-    "lasso.resid_y0__p0@60": -0.21640852208667483,
-    "lasso.resid_y0__p0@119": 0.10906736631915301,
+    "lasso.pred_y0__p0.2@25": -4.355626741152958,
+    "lasso.pred_y0__p0.2@60": -0.17105722623725272,
+    "lasso.pred_y0__p0.2@119": -0.2636883958220039,
+    "lasso.resid_y0__p0.2@25": -0.49597908308175853,
+    "lasso.resid_y0__p0.2@60": -0.3009839025798252,
+    "lasso.resid_y0__p0.2@119": 0.21298962486377504,
+    "lasso.pred_y0__p0@25": -4.684375611445847,
+    "lasso.pred_y0__p0@60": -0.25563260674897026,
+    "lasso.pred_y0__p0@119": -0.1597661372792337,
+    "lasso.resid_y0__p0@25": -0.16723021278886918,
+    "lasso.resid_y0__p0@60": -0.21640852206810768,
+    "lasso.resid_y0__p0@119": 0.10906736632100486,
     "lasso.weight_sum@25": 7.999488060097996,
     "lasso.weight_sum@60": 12.473100285951407,
     "lasso.weight_sum@119": 15.110060335371337,
@@ -2945,29 +2963,35 @@ GOLDEN: dict[str, float | str | None] = {
     "rcov_spot.withheld_reason@25": None,
     "rcov_spot.withheld_reason@60": None,
     "rcov_spot.withheld_reason@119": None,
-    "dynamic_factor.pred_y0@25": None,
-    "dynamic_factor.pred_y0@60": -0.28943340868842793,
-    "dynamic_factor.pred_y0@119": -1.1737885515256101,
-    "dynamic_factor.resid_y0@25": None,
-    "dynamic_factor.resid_y0@60": -0.18260772012865,
-    "dynamic_factor.resid_y0@119": 1.1230897805673812,
-    "dynamic_factor.pred_x0@25": None,
-    "dynamic_factor.pred_x0@60": 0.2872060381476036,
-    "dynamic_factor.pred_x0@119": 0.0832308476188867,
-    "dynamic_factor.resid_x0@25": None,
-    "dynamic_factor.resid_x0@60": -1.961728598259475,
-    "dynamic_factor.resid_x0@119": -0.42779702869915776,
-    "dynamic_factor.pred_x1@25": None,
-    "dynamic_factor.pred_x1@60": 1.749273952389148,
-    "dynamic_factor.pred_x1@119": 2.044551436145137,
-    "dynamic_factor.resid_x1@25": None,
-    "dynamic_factor.resid_x1@60": -4.346160466946978,
-    "dynamic_factor.resid_x1@119": -2.195691665552615,
+    "dynamic_factor.pred_s0@25": None,
+    "dynamic_factor.pred_s0@60": 4.541140093810515,
+    "dynamic_factor.pred_s0@119": 4.970936659329505,
+    "dynamic_factor.resid_s0@25": None,
+    "dynamic_factor.resid_s0@60": -0.6531831318176438,
+    "dynamic_factor.resid_s0@119": -0.6121361042960061,
+    "dynamic_factor.pred_s1@25": None,
+    "dynamic_factor.pred_s1@60": -0.32719614738138575,
+    "dynamic_factor.pred_s1@119": -0.05771785112800851,
+    "dynamic_factor.resid_s1@25": None,
+    "dynamic_factor.resid_s1@60": -0.0731776515095458,
+    "dynamic_factor.resid_s1@119": 0.45043338037275893,
+    "dynamic_factor.pred_s2@25": None,
+    "dynamic_factor.pred_s2@60": -1.891275322222829,
+    "dynamic_factor.pred_s2@119": -2.016994701214953,
+    "dynamic_factor.resid_s2@25": None,
+    "dynamic_factor.resid_s2@60": 0.028327852543990728,
+    "dynamic_factor.resid_s2@119": 1.2441682969146348,
+    "dynamic_factor.pred_s3@25": None,
+    "dynamic_factor.pred_s3@60": 0.9379245244431018,
+    "dynamic_factor.pred_s3@119": 1.0145027178724135,
+    "dynamic_factor.resid_s3@25": None,
+    "dynamic_factor.resid_s3@60": -0.1345990650864317,
+    "dynamic_factor.resid_s3@119": -1.130681262988504,
     "dynamic_factor.factor0@25": None,
-    "dynamic_factor.factor0@60": -0.14233244475260126,
-    "dynamic_factor.factor0@119": 0.5601349952078643,
+    "dynamic_factor.factor0@60": -0.19815820319585065,
+    "dynamic_factor.factor0@119": -0.5396438596698346,
     "dynamic_factor.smoothed_factor0@25": None,
-    "dynamic_factor.smoothed_factor0@60": -0.41512563863841057,
+    "dynamic_factor.smoothed_factor0@60": -0.6416137571043417,
     "dynamic_factor.smoothed_factor0@119": None,
     "dynamic_factor.smoothed_for@25": None,
     "dynamic_factor.smoothed_for@60": 89.0,
@@ -2978,7 +3002,7 @@ GOLDEN: dict[str, float | str | None] = {
     "dynamic_factor.settled_frac@25": 0.5136725262938573,
     "dynamic_factor.settled_frac@60": 0.8564127056253706,
     "dynamic_factor.settled_frac@119": 0.9793826888941736,
-    "dynamic_factor.withheld_reason@25": "not_identified",
+    "dynamic_factor.withheld_reason@25": "series_fitted_exactly",
     "dynamic_factor.withheld_reason@60": None,
     "dynamic_factor.withheld_reason@119": None,
 }

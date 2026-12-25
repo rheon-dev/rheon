@@ -4708,7 +4708,7 @@ tolerance = 0.0
 ideal = 0.0
 worst = 0.00115047
 p95 = 0.00115047
-n = 17
+n = 26
 floor = 0.0025
 
 [case."huber_scale.huber_sgd_cuts.huber_share_0_1_bias_at_1"]
@@ -6246,48 +6246,6 @@ floor = 16.0
 ideal = 0.0
 worst = 4.0
 p95 = 4.0
-n = 50
-floor = 16.0
-
-[case."second_opinion_ets.holtwinters_heuristic.add_add"]
-ideal = 0.0
-worst = 6.0
-p95 = 5.0
-n = 50
-floor = 16.0
-
-[case."second_opinion_ets.holtwinters_heuristic.add_damped"]
-ideal = 0.0
-worst = 5.0
-p95 = 5.0
-n = 50
-floor = 16.0
-
-[case."second_opinion_ets.holtwinters_heuristic.add_none"]
-ideal = 0.0
-worst = 4.0
-p95 = 3.0
-n = 50
-floor = 16.0
-
-[case."second_opinion_ets.holtwinters_heuristic.mul_add"]
-ideal = 0.0
-worst = 7.0
-p95 = 6.0
-n = 50
-floor = 16.0
-
-[case."second_opinion_ets.holtwinters_heuristic.mul_damped"]
-ideal = 0.0
-worst = 7.0
-p95 = 6.0
-n = 50
-floor = 16.0
-
-[case."second_opinion_ets.holtwinters_heuristic.mul_none"]
-ideal = 0.0
-worst = 6.0
-p95 = 6.0
 n = 50
 floor = 16.0
 
@@ -9965,6 +9923,84 @@ n = 50
 ideal = 0.0
 n = 50
 
+[group."dynamic_factor.persistent"]
+tests = [
+    "tests/test_dynamic_factor.py::test_persistent_factors_grid[phi_60]",
+    "tests/test_dynamic_factor.py::test_persistent_factors_grid[phi_98]",
+    "tests/test_dynamic_factor.py::test_persistent_factors_grid[phi_98_and_phi_50]",
+    "tests/test_dynamic_factor.py::test_persistent_factors_grid[phi_99]",
+    "tests/test_dynamic_factor.py::test_persistent_factors_grid[random_walk]",
+    "tests/test_dynamic_factor.py::test_persistent_factors_grid[random_walk_and_phi_50]",
+]
+oracles = { "statsmodels" = "0.15.0" }
+dataset = ""
+
+[case."dynamic_factor.persistent.phi_60"]
+ideal = 0.0
+n = 16
+
+[case."dynamic_factor.persistent.phi_98"]
+ideal = 0.0
+n = 16
+
+[case."dynamic_factor.persistent.phi_98_and_phi_50"]
+ideal = 0.0
+n = 16
+
+[case."dynamic_factor.persistent.phi_99"]
+ideal = 0.0
+n = 16
+
+[case."dynamic_factor.persistent.random_walk"]
+ideal = 0.0
+n = 16
+
+[case."dynamic_factor.persistent.random_walk_and_phi_50"]
+ideal = 0.0
+n = 16
+
+[case."second_opinion_ets.holtwinters_heuristic.add_add_start"]
+ideal = 0.0
+worst = 4.0
+p95 = 3.0
+n = 50
+floor = 16.0
+
+[case."second_opinion_ets.holtwinters_heuristic.add_damped_start"]
+ideal = 0.0
+worst = 4.0
+p95 = 3.0
+n = 50
+floor = 16.0
+
+[case."second_opinion_ets.holtwinters_heuristic.add_none_start"]
+ideal = 0.0
+worst = 2.0
+p95 = 2.0
+n = 50
+floor = 16.0
+
+[case."second_opinion_ets.holtwinters_heuristic.mul_add_start"]
+ideal = 0.0
+worst = 5.0
+p95 = 5.0
+n = 50
+floor = 16.0
+
+[case."second_opinion_ets.holtwinters_heuristic.mul_damped_start"]
+ideal = 0.0
+worst = 5.0
+p95 = 3.0
+n = 50
+floor = 16.0
+
+[case."second_opinion_ets.holtwinters_heuristic.mul_none_start"]
+ideal = 0.0
+worst = 5.0
+p95 = 4.0
+n = 50
+floor = 16.0
+
 # --- raises
 
 [[raised]]
@@ -13080,6 +13116,36 @@ key = "second_opinion_glm_canonical.canonical_links.weights_with_zeros_nulls"
 date = 2026-12-01
 reason = "The case counted null predictions after the first finite one, which was \"after the refit\" while the refit made the first fit. Since an adaptive check installs its fit (review 584, M8-3) predictions start at row 64 where they started at row 64 to 512, and the count read the rows newly predicted as nulls: on outlier_at_row_30 the null rows after the old first prediction are the same on every seed of 20, the rows with no prediction fell from 5,091 to 1,334, and the count's 95th rose from 5 to 7. The grid now counts every row of the stream with no prediction, as the case of the same name ending _unpredicted."
 
+[[retired]]
+key = "second_opinion_ets.holtwinters_heuristic.add_add"
+date = 2026-12-24
+reason = "The case held every forecast after the heuristic start to statsmodels'. `holt` now weighs that start by the rows it was read from, where statsmodels takes it for a long history, so only the fitted states (the level, the slope, the seasonal values once the held rows are replayed) and the first forecast served are statsmodels'. The case of the same name ending _start holds those; the forecasts after them are held to the definitions written out, and statsmodels' whole recursion by the known start, in tests/test_second_opinion_ets.py."
+
+[[retired]]
+key = "second_opinion_ets.holtwinters_heuristic.add_damped"
+date = 2026-12-24
+reason = "The case held every forecast after the heuristic start to statsmodels'. `holt` now weighs that start by the rows it was read from, where statsmodels takes it for a long history, so only the fitted states (the level, the slope, the seasonal values once the held rows are replayed) and the first forecast served are statsmodels'. The case of the same name ending _start holds those; the forecasts after them are held to the definitions written out, and statsmodels' whole recursion by the known start, in tests/test_second_opinion_ets.py."
+
+[[retired]]
+key = "second_opinion_ets.holtwinters_heuristic.add_none"
+date = 2026-12-24
+reason = "The case held every forecast after the heuristic start to statsmodels'. `holt` now weighs that start by the rows it was read from, where statsmodels takes it for a long history, so only the fitted states (the level, the slope, the seasonal values once the held rows are replayed) and the first forecast served are statsmodels'. The case of the same name ending _start holds those; the forecasts after them are held to the definitions written out, and statsmodels' whole recursion by the known start, in tests/test_second_opinion_ets.py."
+
+[[retired]]
+key = "second_opinion_ets.holtwinters_heuristic.mul_add"
+date = 2026-12-24
+reason = "The case held every forecast after the heuristic start to statsmodels'. `holt` now weighs that start by the rows it was read from, where statsmodels takes it for a long history, so only the fitted states (the level, the slope, the seasonal values once the held rows are replayed) and the first forecast served are statsmodels'. The case of the same name ending _start holds those; the forecasts after them are held to the definitions written out, and statsmodels' whole recursion by the known start, in tests/test_second_opinion_ets.py."
+
+[[retired]]
+key = "second_opinion_ets.holtwinters_heuristic.mul_damped"
+date = 2026-12-24
+reason = "The case held every forecast after the heuristic start to statsmodels'. `holt` now weighs that start by the rows it was read from, where statsmodels takes it for a long history, so only the fitted states (the level, the slope, the seasonal values once the held rows are replayed) and the first forecast served are statsmodels'. The case of the same name ending _start holds those; the forecasts after them are held to the definitions written out, and statsmodels' whole recursion by the known start, in tests/test_second_opinion_ets.py."
+
+[[retired]]
+key = "second_opinion_ets.holtwinters_heuristic.mul_none"
+date = 2026-12-24
+reason = "The case held every forecast after the heuristic start to statsmodels'. `holt` now weighs that start by the rows it was read from, where statsmodels takes it for a long history, so only the fitted states (the level, the slope, the seasonal values once the held rows are replayed) and the first forecast served are statsmodels'. The case of the same name ending _start holds those; the forecasts after them are held to the definitions written out, and statsmodels' whole recursion by the known start, in tests/test_second_opinion_ets.py."
+
 [[raised]]
 key = "oracles.quantile_huge_ridge.tau_0_9_n_20000_smoothed.p95"
 from = 0.00336418
@@ -15820,3 +15886,11 @@ to = 0.235738
 date = 2026-12-24
 reason = "PLAN 889: the fit's own intercept, which now carries a level on top, is up to 0.24 of a standard error from the batch-smoothed constant (0.29 before); the intercept served, which is what a row is given, is within 0.26 of `QuantReg`'s where the worst was 0.57, and as far from the true quantile as the sample's own (1.002 times over 300 streams, 95% interval 0.999 to 1.006) (measured on darwin-arm64)"
 changelog = "The prediction adds the level its rows' residuals say the fit is off by"
+
+[[raised]]
+key = "dynamic_factor.panel.excess_mse_over_the_truth.worst"
+from = 0.0090714
+to = 0.0167709
+date = 2026-12-24
+reason = "PLAN 905, taken back in the same branch: raised by hand while a start could leave a series between two and four residual degrees of freedom (seed 40 of 50), then returned to 0.0090714 with the floor of four, under which seed 40 reads 0.0018. The entry stays because the ledger's history holds the raise"
+changelog = "start that leaves a series four or fewer waits"

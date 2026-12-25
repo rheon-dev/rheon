@@ -2234,6 +2234,10 @@ impl OnlineModel for KMeans {
 mod span_tests;
 
 #[cfg(test)]
+mod mutant_tests;
+#[cfg(test)]
+mod state_tests;
+#[cfg(test)]
 mod tests {
     use super::super::summary::{LONG_HALFLIVES, dist};
     use super::*;

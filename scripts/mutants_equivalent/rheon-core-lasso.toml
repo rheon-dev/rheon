@@ -1,0 +1,147 @@
+[[equivalent]]
+file = "crates/rheon-core/src/lasso.rs"
+function = "soft_over"
+mutation = "replace > with >="
+line_has = "if rho > l1 {"
+why = """they differ only at `rho == l1`, where the mutant's `(rho - l1) / \
+denom` is +0 divided by a positive denominator: the 0 the original gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lasso.rs"
+function = "soft_over"
+mutation = "replace < with <="
+line_has = "} else if !POSITIVE && rho < -l1 {"
+why = """they differ only at `rho == -l1`, where the mutant's `(rho + l1) / \
+denom` is +0 divided by a positive denominator: the 0 the original gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lasso.rs"
+function = "Lasso::solve_in"
+mutation = "replace > with >="
+line_has = "if s[i] > 0.0 && start.is_finite() {"
+why = """it adds the features with no scale, whose warm start is then \
+`prev * 0`, the 0 they start at anyway"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lasso.rs"
+function = "<impl OnlineModel for Lasso>::step_row_into"
+mutation = "replace != with =="
+line_has = "if self.zbuf.len() != self.cfg.k_total() {"
+why = """`new` and `restore` both size the buffer at `k_total`, so the branch \
+never runs; the mutant reallocates it every row instead, and the row \
+overwrites every entry before anything reads it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lasso.rs"
+function = "Lasso::reaches_floor"
+mutation = "replace > with >="
+line_has = "if !(weight > 0.0 && weight.is_finite()) {"
+why = """the only weight the two parts on is 0 (a weight reaching the model \
+is finite and >= 0: `refused_step` steps any other as a row of 0), and on \
+a zero-weight row `step` returns before it reads `own_first`, the only use \
+of this answer"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lasso.rs"
+function = "Lasso::reaches_floor"
+mutation = "replace && with ||"
+line_has = "if !(weight > 0.0 && weight.is_finite()) {"
+why = """`weight > 0 || finite` is true for every weight that reaches the model \
+(finite, >= 0), so the guard lets a zero weight through where it returned \
+false; on a zero-weight row `step` returns before it reads `own_first`, \
+the only use of this answer"""
+
+# The same guard in the held gate's twin of `reaches_floor`.
+[[equivalent]]
+file = "crates/rheon-core/src/lasso.rs"
+function = "Lasso::own_first_solve"
+mutation = "replace > with >="
+line_has = "if !(weight > 0.0 && weight.is_finite()) {"
+why = """the only weight the two parts on is 0 (a weight reaching the model \
+is finite and >= 0: `refused_step` steps any other as a row of 0), and on \
+a zero-weight row `step` returns before it reads `own_first`, the only use \
+of this answer"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lasso.rs"
+function = "Lasso::own_first_solve"
+mutation = "replace && with ||"
+line_has = "if !(weight > 0.0 && weight.is_finite()) {"
+why = """`weight > 0 || finite` is true for every weight that reaches the model \
+(finite, >= 0), so the guard lets a zero weight through where it returned \
+false; on a zero-weight row `step` returns before it reads `own_first`, \
+the only use of this answer"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lasso.rs"
+function = "<impl OnlineModel for Lasso>::step_row_into"
+mutation = "replace - with +"
+line_has = "let fine = |yj: f64, p: f64| ((yj - p) * (yj - p)).is_finite();"
+columns = [47, 58]
+why = """`(y + p)·(y − p)` overflows exactly where `(y − p)²` does: a target is at \
+most 1e100 (`INPUT_BOUND`), and a prediction beyond 1e139 or so has `fl(p ± y) = \
+p`, so the two products are the same double, while below it neither overflows \
+(squares of values under 1.3e154); the other `-` is the same product with its \
+factors swapped"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lasso.rs"
+function = "Lasso::standardized_in"
+mutation = "replace == with !="
+line_has = "f64::from(i == j)"
+why = """the entries it changes are a held feature's (scale 0): its own \
+diagonal, which the descent never reads because it skips that feature, \
+and its column, which only ever multiplies its coefficient, held at 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lasso.rs"
+function = "Lasso::standardized_in"
+mutation = "replace + with *"
+line_has = "if crate::variance_is_usable(v, acc.raw(i + off, i + off)) {"
+why = """both mutants are inside the second argument, which \
+`variance_is_usable` ignores; `acc.raw(i * off, ..)` is still in range"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lasso/split.rs"
+function = "cd_sweep_split"
+mutation = "replace + with *"
+line_has = "for m in i + 1..i1 {"
+columns = [28]
+why = """from `i` rather than past it, one more partial sum is taken off: `acc[i]`, \
+whose coordinate this sweep has already read and set, and which the next \
+sweep fills afresh"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lasso.rs"
+function = "Lasso::solve_in"
+mutation = "replace > with >="
+line_has = "if li == 0 && !own && self.cfg.l1_ratio > 0.0 {"
+why = """it adds the walk at an `l1_ratio` of 0, whose every penalty then has \
+an `l2` of `l1 / 0`, infinite: the walk leaves each coefficient at plus or \
+minus 0, and the solve after it sets every one from the others, where a zero \
+of either sign gives the same sum (11950 walked penalties, every output the \
+same to the bit)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lasso/face.rs"
+function = "definite"
+mutation = "replace == with !="
+line_has = "if i % 2 == 0 { size } else { -size }"
+why = """the direction tried is negated whole, so the solution is too, and only \
+the two's squared lengths are read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lasso/face.rs"
+function = "step"
+mutation = "replace > with >="
+line_has = "let short = n > 0"
+why = """with no coefficient other than 0 the system is empty and `along` finds \
+no crossing, so the step stops either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lasso/face.rs"
+function = "along"
+mutation = "replace * with /"
+line_has = ".filter(|&(_, (&i, &z))| z * b[i].signum() < 0.0)"
+why = """`b[i]` is not 0 at `i` in the support, so its signum is 1 or -1, and a \
+product and a quotient by it are the same"""

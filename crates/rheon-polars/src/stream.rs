@@ -119,7 +119,9 @@ pub use model_cfgs::{
     hawkes_cfg, hmm_cfg, huber_model, isotonic_cfg, pca_cfg, power_variation_cfg, quantile_model,
     rcov_cfg, realized_cfg, sarima_cfg, sgd_model, spectral_cfg, tdigest_cfg,
 };
-pub(crate) use model_cfgs::{default_refit_has_room, huber_ridge_scale_sum, solve_every_of};
+pub(crate) use model_cfgs::{
+    GLM_SE_GATES, default_refit_has_room, huber_ridge_scale_sum, solve_every_of,
+};
 
 mod combos;
 pub use combos::{Combo, combo_labels, combos};
@@ -139,7 +141,7 @@ mod label_delay;
 pub use label_delay::{
     HELD_PRIOR_FROM_SCHEMA, PendingRow, ROW_TIME_WINDOW_FROM_SCHEMA, give_old_held_rows_no_prior,
 };
-use label_delay::{LabelRun, held_kind, held_peak};
+use label_delay::{LabelRun, held_as_read, held_kind, held_peak};
 
 /// How a stream's formula targets reach it: which targets are formulas,
 /// each row's number in the bank's stream, in the laid-out row order the
@@ -751,6 +753,14 @@ impl Stream {
             .fold((None, None), |(r, d), (r2, d2)| (add(r, r2), add(d, d2)))
     }
 
+    /// [`AnyModel::rows_passed_over`], summed over the stream's instances.
+    pub fn rows_passed_over(&self) -> Option<u64> {
+        self.models
+            .iter()
+            .filter_map(|(_, m)| m.rows_passed_over())
+            .reduce(u64::saturating_add)
+    }
+
     /// The rows per target by kind where the model counts them
     /// ([`AnyModel::row_kinds`]): the first instance's, since every
     /// instance reads the same rows.
@@ -1261,6 +1271,7 @@ impl Stream {
                 stream.models.len()
             ));
         }
+        let before_76 = saved.models.iter().any(|m| m.schema_version < 76);
         let models = stream
             .models
             .drain(..)
@@ -1504,6 +1515,14 @@ impl Stream {
             &fresh.autocorr,
             |s, l| s.same_shape(l),
         )?;
+        // 2.2.0 and earlier saved a mean squared error past the largest
+        // double, and refused it: read again from the slot's joint moments.
+        if before_76 {
+            p.metrics
+                .iter_mut()
+                .flatten()
+                .for_each(SlotMetrics::mend_mse);
+        }
         // A metrics slot too: its joint moments are indexed by their width
         // on the next scored row, and one a value short loaded on the
         // count alone (review round 5, C2).
@@ -3520,9 +3539,9 @@ fn run_instance(
     // position in `plans`: the rows learned after it in the same output row
     // were learned by the rebuilt model (`Stream::process_chunk`).
     mut fired: Option<&mut Vec<usize>>,
-    // For each row only scored under an `embargo`, by its `ri`, the
-    // `Stream::front_cut` of the rows held when it was scored: what a
-    // restarted instance takes out of the held clock. Kept only where a
+    // For each row only scored under an `embargo`, or skipped, by its `ri`,
+    // the `Stream::front_cut` of the rows held before it: what a restarted
+    // instance takes out of the held clock. Kept only where a
     // drift detection restarts the models, and empty elsewhere, where only
     // a clock reset restarts an instance: it drops every held row, and its
     // own row and every row after it step as a fresh bank's would.
@@ -3823,8 +3842,9 @@ fn run_instance(
                 && plan.ri < n_rows
                 && let Some((cap, row_start)) = capture.as_mut()
             {
-                let held_raw = inst.pending_clock.as_deref().copied().unwrap_or(0.0);
-                let s_now = settled_frac(inst.decay, *inst.decay_time + held_raw);
+                let held = inst.pending_clock.as_deref().copied().unwrap_or(0.0);
+                let held = held_as_read(held, *inst.restarted, front_cuts.get(plan.ri), None);
+                let s_now = settled_frac(inst.decay, *inst.decay_time + held);
                 let up_pre = prior_in.and_then(|pv| pv.pre_at(plan.ri));
                 let pre_dst = cap.pre_mut(*row_start, plan.ri);
                 write_ready_coefs(
@@ -3904,13 +3924,16 @@ fn run_instance(
         // an `embargo` the held rows' clock is read as that fresh bank's too
         // ([`Stream::held_clock`]): the first held row's step from the row
         // that fired is taken out of it, and while no row is held the row
-        // scored is the first. Every use of the step below reads this one.
+        // scored is the first. A row of weight 0 that begins a session is
+        // scored by a fresh model, whose held clock is 0: the rows held are
+        // not its own. Every use of the step below reads this one.
         let restarted = *inst.restarted;
         let held_raw = inst.pending_clock.as_deref().copied().unwrap_or(0.0);
         let (d_clock, held) = match (restarted, held_cap.is_some(), learn) {
             (false, ..) => (plan.d_clock, held_raw),
             (true, false, _) => (plan.d_fresh, held_raw),
             (true, true, true) => (plan.d_fresh, held_raw - (plan.d_clock - plan.d_fresh)),
+            (true, true, false) if plan.zero == Weightless::Fresh => (plan.d_fresh, held_raw),
             (true, true, false) => match front_cuts.get(ri) {
                 Some(Some(cut)) => (plan.d_clock, held_raw - cut),
                 Some(None) => (plan.d_fresh, 0.0),
@@ -4263,8 +4286,10 @@ fn run_instance(
                 // Too old for the window when its label came (PLAN 670):
                 // the fit never takes it. The prediction it was served is
                 // put in place below, for the diagnostics. Its gate reads
-                // the state's Kish sizes, as a step would report them.
-                step.pred.fill(f64::NAN);
+                // the state's Kish sizes, as a step would report them. As
+                // wide as a step's: a run's first row finds no step here.
+                step.pred.clear();
+                step.pred.resize(inst.model.get().n_outputs(), f64::NAN);
                 if kish_min_weight {
                     inst.model.get().target_kish_into(&mut step.target_kish);
                 }
@@ -5527,6 +5552,9 @@ fn run_instance(
             let target_ri = if emit { ri } else { plan.drift_ri };
             if target_ri < n_rows {
                 let held_after = inst.pending_clock.as_deref().copied().unwrap_or(0.0);
+                // The row itself is held by now, the first where none was.
+                let own = plan.buffered.then_some(plan.d_clock - plan.d_fresh);
+                let held_after = held_as_read(held_after, *inst.restarted, front_cuts.get(ri), own);
                 let post_settled = settled_frac(inst.decay, *inst.decay_time + held_after);
                 write_ready_coefs(
                     inst.model.get(),

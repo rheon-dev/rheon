@@ -712,8 +712,10 @@ fn production_libm_calls(src: &str) -> BTreeSet<String> {
                 if depth <= 0 {
                     in_cfg_test = false;
                 }
-            } else if trimmed.contains("mod ") && trimmed.contains(';') {
+            } else if trimmed.contains(';') {
+                // A test-only statement or `mod x;`, without a block of its own.
                 cfg_pending = false;
+                continue;
             }
         } else if in_cfg_test {
             depth += opens - closes;
@@ -880,4 +882,27 @@ fn every_production_libm_call_is_audited_and_documented() {
         errors.len(),
         errors.join("\n  - ")
     );
+}
+
+/// A test-only statement without a block hides nothing after it, and a
+/// test-only block hides itself alone.
+#[test]
+fn a_test_only_line_hides_no_production_call_after_it() {
+    let calls = |src: &str| {
+        production_libm_calls(src)
+            .into_iter()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let after = "fn f(x: f64) -> f64 {\n    libm::exp(x)\n}\n";
+    for line in [
+        "COUNT.with(|c| c.set(c.get() + 1));",
+        "mod tests;",
+        "use a::b;",
+    ] {
+        assert_eq!(calls(&format!("#[cfg(test)]\n{line}\n{after}")), "exp");
+        assert_eq!(calls(&format!("#[cfg(test)] {line}\n{after}")), "exp");
+    }
+    let block = "#[cfg(test)]\nmod tests {\n    fn g() { libm::sin(1.0); }\n}\n";
+    assert_eq!(calls(&format!("{block}{after}")), "exp");
 }
