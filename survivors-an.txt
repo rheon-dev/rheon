@@ -41,29 +41,9 @@ crates/rheon-core/src/dist_fit/t_fit.rs:703:20: delete ! in TFit::status_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:708:22: replace > with >= in TFit::status_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:737:22: replace > with >= in TFit::shape_status
 crates/rheon-core/src/multinomial/restart.rs:19:5: replace forgotten -> bool with true
-crates/rheon-core/src/multinomial/restart.rs:19:10: replace < with <= in forgotten
-crates/rheon-core/src/multinomial/restart.rs:19:32: replace < with <= in forgotten
 crates/rheon-core/src/multinomial/restart.rs:34:9: replace Multinomial::forgets -> bool with true
-crates/rheon-core/src/multinomial/restart.rs:34:9: replace Multinomial::forgets -> bool with false
 crates/rheon-core/src/multinomial/restart.rs:40:13: replace && with || in Multinomial::forgets
 crates/rheon-core/src/multinomial/restart.rs:39:13: replace && with || in Multinomial::forgets
-crates/rheon-core/src/multinomial/restart.rs:38:25: replace || with && in Multinomial::forgets
 crates/rheon-core/src/multinomial/restart.rs:38:45: replace > with == in Multinomial::forgets
-crates/rheon-core/src/multinomial/restart.rs:38:45: replace > with < in Multinomial::forgets
 crates/rheon-core/src/multinomial/restart.rs:38:45: replace > with >= in Multinomial::forgets
-crates/rheon-core/src/multinomial/restart.rs:39:30: replace * with + in Multinomial::forgets
 crates/rheon-core/src/multinomial/restart.rs:39:30: replace * with / in Multinomial::forgets
-crates/rheon-core/src/multinomial/restart.rs:40:16: delete ! in Multinomial::forgets
-crates/rheon-core/src/multinomial/restart.rs:47:9: replace Multinomial::fresh -> bool with true
-crates/rheon-core/src/multinomial/restart.rs:47:9: replace Multinomial::fresh -> bool with false
-crates/rheon-core/src/multinomial/restart.rs:50:13: replace && with || in Multinomial::fresh
-crates/rheon-core/src/multinomial/restart.rs:49:13: replace && with || in Multinomial::fresh
-crates/rheon-core/src/multinomial/restart.rs:48:13: replace && with || in Multinomial::fresh
-crates/rheon-core/src/multinomial/restart.rs:47:22: replace == with != in Multinomial::fresh
-crates/rheon-core/src/multinomial/restart.rs:48:46: replace == with != in Multinomial::fresh
-crates/rheon-core/src/multinomial/restart.rs:49:44: replace == with != in Multinomial::fresh
-crates/rheon-core/src/multinomial/restart.rs:60:9: replace Multinomial::restart with ()
-crates/rheon-core/src/multinomial/restart.rs:79:28: replace += with -= in Multinomial::restart
-crates/rheon-core/src/multinomial/restart.rs:79:28: replace += with *= in Multinomial::restart
-crates/rheon-core/src/multinomial/restart.rs:86:9: replace Multinomial::restarts -> u64 with 0
-crates/rheon-core/src/multinomial/restart.rs:86:9: replace Multinomial::restarts -> u64 with 1
