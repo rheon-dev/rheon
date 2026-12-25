@@ -600,3 +600,7 @@ impl Glm {
         r.frozen += n as u32;
     }
 }
+
+#[cfg(test)]
+#[path = "adaptive_check_tests.rs"]
+mod adaptive_check_tests;

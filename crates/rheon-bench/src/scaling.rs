@@ -2971,3 +2971,6 @@ pub fn scale_setup(arg: &str) -> ScaleRun {
     };
     scale_setup_blocks(c.id, n, 1)
 }
+
+#[cfg(test)]
+mod case_tests;

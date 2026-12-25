@@ -208,6 +208,10 @@ class TestTheSolveSchedule:
             assert np.max(np.abs(b - np.asarray(rlm.params))) < 0.01, (start, b, rlm.params)
 
     def test_quantile_holds_each_blocks_coefficients_to_quantreg_on_the_rows_before_it(self):
+        """The slopes hold for ``K`` rows. The intercept also carries the level
+        the residuals say, which every row moves, so the blocks are read off
+        ``coef``'s slopes, and each prediction is held to be the last row's
+        ``coef`` on its own features."""
         rng = np.random.default_rng(12)
         n = 8000
         x = rng.standard_normal((n, 3))
@@ -221,10 +225,17 @@ class TestTheSolveSchedule:
             half_life=float("inf"),
             solve_every=float("inf"),
             max_rows_between_solves=self.K,
+            coef_every=0,
             min_weight=5.0,
         )
-        pred = _pred(spec, _frame(x, y))
-        blocks = _blocks(pred, x, self.K, 7000, 8000)
+        out = rp.ModelBank([spec]).fit_predict(_frame(x, y))["m"].struct
+        pred, coef = out.field("pred_y").to_numpy(), np.array(out.field("coef").to_list()[6999:])
+        served = np.sum(_design(x[7000:]) * coef[:-1], axis=1)
+        np.testing.assert_allclose(pred[7000:], served, rtol=0.0, atol=1e-7)
+        turns = 7000 + np.flatnonzero((coef[1:, 1:] != coef[:-1, 1:]).any(axis=1)) + 1
+        assert (np.diff(turns) == self.K).all(), turns
+        # A turn at row ``t`` is the fit of the rows before it.
+        blocks = [(int(t), coef[t - 7000]) for t in turns if t < n]
         assert len(blocks) >= 9
         assert not np.allclose(blocks[0][1], blocks[1][1], atol=1e-9)
         for start, b in blocks[::4]:

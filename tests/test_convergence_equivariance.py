@@ -66,6 +66,7 @@ spread, and the quantile fits by up to 0.044).
 
 from __future__ import annotations
 
+import json
 import warnings
 from collections.abc import Callable
 from typing import Any
@@ -73,7 +74,9 @@ from typing import Any
 import numpy as np
 import polars as pl
 import pytest
+from scipy import stats
 
+from reference import NORMAL_Q3, level_of_state, quantile_band
 from rheon import polars as rp
 
 TIER = "mixed"
@@ -450,6 +453,9 @@ LEVEL_EXACT = (
 #: (`pa`), 49 (`holt`, seed 21; p95 47), 16.1 (`kalman`, seed 35) units of
 #: `u * (|L| + max|y|)`.
 LEVEL_FACTOR = 128.0
+#: And a `quantile` whose scale a residual on a bucket's edge moved, by its
+#: worst over the 50 streams with half as much again.
+CROSSED_FACTOR = 200.0
 
 
 def worst_level_deviation(model: str, seed: int, n: int, levels) -> float:
@@ -467,6 +473,100 @@ def worst_level_deviation(model: str, seed: int, n: int, levels) -> float:
     return worst
 
 
+#: The two `quantile` fits' levels, by their builders.
+TAUS = {"quantile_median": 0.5, "quantile_ridge_0": 0.5, "quantile_tail_standardized": 0.9}
+
+
+def quantile_state(spec: dict[str, Any], x: np.ndarray, y: np.ndarray) -> dict[str, Any]:
+    """What a one-target ``quantile`` fit of the rows holds."""
+    bank = rp.ModelBank([spec])
+    bank.fit_predict(pl.DataFrame({"y": y, **{f: x[:, i] for i, f in enumerate(FEATURES)}}))
+    return json.loads(bank.write_json())["states"][0][0][1]["models"][0]["model"]["Robust"]
+
+
+def level_moves(model: str, x: np.ndarray, y: np.ndarray, by: float) -> float:
+    """How far the level a ``quantile`` fit of the rows is served with moves
+    where the fit moves by up to ``by``, from its definition (`reference`).
+
+    The level is ``share(d) (Q - fit)``, ``d`` the weight of the residuals
+    under the fit less ``tau``, so its slope is the weight of the row the fit
+    is at over how far that row is spread: the distance to its neighbour while
+    the rows are held, a bucket's width after. A slope of ``S`` comes on about
+    ``1 / S`` of the rows, so no one number bounds it."""
+    state = quantile_state(X_SCALE[model](1.0) if model in X_SCALE else Y_SCALE[model](1.0), x, y)
+    weight = 0.5 ** (np.arange(len(y))[::-1] / _COMMON["half_life"])
+    at = [level_of_state(state, x, y, weight, TAUS[model], b) for b in (-by, 0.0, by)]
+    return max(abs(at[0] - at[1]), abs(at[2] - at[1]))
+
+
+def differing(a: dict[str, Any], b: dict[str, Any]) -> list[tuple[str, int]]:
+    """The buckets of one sketch that hold another weight in ``b``."""
+    out = []
+    for side in ("neg", "pos"):
+        p, q = (
+            {k: w * s["scale"] for k, w in enumerate(s[side]["buckets"], s[side]["lo"])}
+            for s in (a, b)
+        )
+        out += [(side, k) for k in p.keys() | q.keys() if abs(p.get(k, 0) - q.get(k, 0)) > 1e-9]
+    return out
+
+
+def crossings(a: dict[str, Any], b: dict[str, Any]) -> list[tuple[str, int]]:
+    """The buckets of the scale's sketch that hold another weight in ``b``."""
+    return differing(a["iqr"][0], b["iqr"][0])
+
+
+def level_crossing(model: str, x: np.ndarray, y: np.ndarray, other: np.ndarray) -> float:
+    """The width of the widest bucket of the level's sketch that holds another
+    weight in a fit of ``other``, 0 where none does or where the two fits' bets
+    differ: ``anchor 2^e / 32`` for a bucket of the octave ``e``."""
+    a, b = (quantile_state(Y_SCALE[model](1.0), x, z)["level"][0] for z in (y, other))
+    if a["bet"] != pytest.approx(b["bet"], rel=1e-9, abs=1e-9):
+        return 0.0
+    widths = [
+        a["sketch"][side]["anchor"] * 2.0 ** (k // 32) / 32.0
+        for side, k in differing(a["sketch"], b["sketch"])
+    ]
+    return max(widths, default=0.0)
+
+
+def past_the_bound(
+    model: str,
+    x: np.ndarray,
+    y: np.ndarray,
+    off: np.ndarray,
+    most: float,
+    runs: tuple[np.ndarray, np.ndarray] | None = None,
+) -> list[int]:
+    """The rows whose prediction is off by more than ``most`` and what the
+    level may add there: the move that a fit off by ``most`` makes, or, given
+    the targets of the two ``runs`` compared, `level_crossing`'s width."""
+    rows = np.flatnonzero(off > most)
+    print(model, "rows past the bound:", {int(t): float(off[t] / most) for t in rows})
+    return [
+        int(t)
+        for t in rows
+        if off[t] > most + level_moves(model, x[:t], y[:t], most)
+        and (runs is None or off[t] > most + level_crossing(model, x[:t], runs[0][:t], runs[1][:t]))
+    ]
+
+
+def standard_error(x: np.ndarray, tau: float) -> np.ndarray:
+    """Each prediction's own standard error, of an exact quantile fit of the
+    decayed rows before it under `stream`'s noise."""
+    density = stats.t.pdf(stats.t.ppf(tau, 5), 5) / 0.5
+    z = np.column_stack([np.ones(len(x)), x])
+    lam = 0.5 ** (1.0 / _COMMON["half_life"])
+    a, b, out = np.zeros((K + 1, K + 1)), np.zeros((K + 1, K + 1)), np.full(len(x), np.inf)
+    for t, row in enumerate(z):
+        if t >= 2 * (K + 1):
+            q = np.linalg.solve(a, row)
+            out[t] = np.sqrt(tau * (1.0 - tau) * (q @ b @ q)) / density
+        a = lam * a + np.outer(row, row)
+        b = lam * lam * b + np.outer(row, row)
+    return out
+
+
 class TestLevelShift:
     """The target shifted by a level: the intercept absorbs it, to the
     rounding `LEVEL_FACTOR` derives, and nothing else moves."""
@@ -476,11 +576,90 @@ class TestLevelShift:
         assert worst_level_deviation(model, 0, N_ESSENTIAL, (1e6,)) <= LEVEL_FACTOR
 
     @pytest.mark.extended(reason="a grid: eight models over 50 streams and three levels")
-    @pytest.mark.parametrize("model", LEVEL_EXACT)
+    @pytest.mark.parametrize("model", [m for m in LEVEL_EXACT if not m.startswith("quantile")])
     def test_the_intercept_absorbs_a_level_over_50_streams(self, model):
         tail = [worst_level_deviation(model, s, N_FULL, (1e3, 1e6, -1e9)) for s in SEEDS]
         print(model, "worst:", max(tail), "seed", int(np.argmax(tail)))
         assert max(tail) <= LEVEL_FACTOR, (model, max(tail), int(np.argmax(tail)))
+
+    @pytest.mark.extended(reason="a grid: two models over 50 streams and three levels")
+    @pytest.mark.parametrize("model", ["quantile_median", "quantile_tail_standardized"])
+    def test_a_quantile_absorbs_a_level_over_50_streams(self, model):
+        """The target at `y + L` is rounded to the doubles there, and the same
+        rounded target with the level taken off again is fitted alike: the
+        level is absorbed to `LEVEL_FACTOR`, as in every other model.
+
+        Against the target not rounded, a `quantile` amplifies the rounding in
+        three places. One is its served level's slope (`level_moves`), which
+        each row past the bound is allowed. The second is the sketch the level
+        is read from: a residual kept that is within the rounding of a
+        bucket's edge is counted in the next bucket, and the level, read as if
+        a bucket's weight were spread over it, moves by up to that bucket's
+        width (`level_crossing`) until the row has decayed. It is allowed on
+        rows past the bound where the two sketches differ and the two bets do
+        not. Measured 2026-12-25, over 200 streams for either model at
+        `L = -1e9`: in 10 of the 400 it moves a prediction by more than a
+        thousandth of its standard error, at worst by 0.025 of it. Every other
+        row is within a thousandth.
+
+        The third is its scale, a median
+        absolute deviation read from buckets: where a residual sits within the
+        rounding of a bucket's edge the row is counted in the next one, and
+        the scale may read the next bucket. A stream with no such row is
+        within the bound; in one that has it the band's half-width is off by
+        at most the two buckets the scale is read from, `1/32` of their
+        values, and the fit by at most that times the row's distance from the
+        features' centre, since it is the band's rows' mean of `r / h`, none
+        over 1, that the width multiplies. Measured 2026-12-24: two streams of
+        the 50 have one, for either model, all at `L = -1e9`, and move by 156
+        and 89 units at most, where the others move by 84."""
+        tau, crossed = TAUS[model], []
+        spec = Y_SCALE[model](1.0)
+        for seed in SEEDS:
+            x, y = stream(seed, N_FULL)
+            base = floats(fit(spec, x, y)["pred_y"])
+            se = standard_error(x, tau)
+            for level in (1e3, 1e6, -1e9):
+                unit = U * (abs(level) + float(np.max(np.abs(y))))
+                most = LEVEL_FACTOR * unit
+                got = floats(fit(spec, x, y + level)["pred_y"]) - level
+                back = floats(fit(spec, x, (y + level) - level)["pred_y"])
+                assert np.array_equal(np.isfinite(got), np.isfinite(base))
+                again = np.nan_to_num(np.abs(got - back))
+                runs = (y + level, (y + level) - level)
+                assert past_the_bound(model, x, y, again, most, runs) == [], (seed, level)
+                off = np.nan_to_num(np.abs(got - base))
+                far_off = np.flatnonzero(off / se > 1e-3)
+                split = [level_crossing(model, x[:t], y[:t], y[:t] + level) for t in far_off]
+                assert np.all(np.array(split) > 0.0), (seed, level, np.max(off / se))
+                a, b = quantile_state(spec, x, y), quantile_state(spec, x, y + level)
+                if not crossings(a, b):
+                    runs = (y, y + level)
+                    assert past_the_bound(model, x, y, off, most, runs) == [], (seed, level)
+                    continue
+                crossed.append((seed, level, round(float(off.max() / unit), 1)))
+                resid = y - x @ np.array(a["beta"][0][1:]) - a["beta"][0][0]
+                middle = np.median(resid)
+                mad = np.median(np.abs(resid - middle))
+                read = (2.0 * abs(middle) + mad) / 32.0
+                width = quantile_band(tau, K + 1, True, 1e-6, N_FULL)[0]
+                far = np.sqrt(1.0 + (((x - x.mean(axis=0)) / x.std(axis=0)) ** 2).sum(axis=1))
+                assert np.all(off <= most + far * width * read / NORMAL_Q3), (seed, level)
+                # What it was measured at is far inside that.
+                assert off.max() <= CROSSED_FACTOR * unit, (seed, level, off.max() / unit)
+        print(model, "streams with a residual across a bucket's edge:", crossed)
+        assert any(seed == {0.5: 6, 0.9: 30}[tau] for seed, *_ in crossed)
+
+    def test_the_bounds_fail_a_quantile_that_keeps_part_of_the_level(self):
+        """Through the origin nothing absorbs a level: the bound of the test
+        above is passed on nearly every row, whatever the level's slope."""
+        x, y = stream(0, N_ESSENTIAL)
+        spec = rp.spec.quantile("m", quantile=0.5, fit_intercept=False, **_COMMON)
+        most = LEVEL_FACTOR * U * (1e6 + float(np.max(np.abs(y))))
+        got = floats(fit(spec, x, y + 1e6)["pred_y"]) - 1e6
+        back = floats(fit(spec, x, (y + 1e6) - 1e6)["pred_y"])
+        off = np.nan_to_num(np.abs(got - back))
+        assert np.sum(off > 1e6 * most) > N_ESSENTIAL // 2
 
 
 def coefs(out: pl.DataFrame) -> np.ndarray:
@@ -783,11 +962,28 @@ class TestAffineFeatures:
         assert worst <= FEATURE_SHIFT_FACTOR, (model, worst)
 
     @pytest.mark.extended(reason="a grid: thirteen models over 50 streams")
-    @pytest.mark.parametrize("model", sorted(X_SCALE))
+    @pytest.mark.parametrize("model", sorted(set(X_SCALE) - TAUS.keys()))
     def test_a_shifted_feature_is_absorbed_over_50_streams(self, model):
         tail = [worst_feature_shift_deviation(model, s, N_FULL) for s in SEEDS]
         print(model, "worst:", max(tail), "seed", int(np.argmax(tail)))
         assert max(tail) <= FEATURE_SHIFT_FACTOR, (model, max(tail), int(np.argmax(tail)))
+
+    @pytest.mark.extended(reason="a grid: two models over 50 streams")
+    @pytest.mark.parametrize("model", ["quantile_ridge_0", "quantile_tail_standardized"])
+    def test_a_quantile_absorbs_a_shifted_feature_over_50_streams(self, model):
+        """The same bound, and on a row past it the move of the served level
+        that a fit off by the bound makes there (`level_moves`): measured
+        2026-12-24, one row of one stream for either model, 83 and 149 units,
+        under 1e-6 of the prediction's standard error."""
+        for seed in SEEDS:
+            x, y = stream(seed, N_FULL)
+            base = floats(fit(X_SCALE[model](1.0), x, y)["pred_y"])
+            other = floats(fit(X_SCALE[model](1.0), x + FEATURE_SHIFT, y)["pred_y"])
+            assert np.array_equal(np.isfinite(base), np.isfinite(other))
+            off = np.nan_to_num(np.abs(other - base))
+            most = FEATURE_SHIFT_FACTOR * feature_shift_unit(x)
+            assert past_the_bound(model, x, y, off, most) == [], seed
+            assert np.max(off / standard_error(x, TAUS[model])) <= 1e-3, seed
 
 
 #: The shifts: three levels, one of them a million times the feature's
@@ -807,13 +1003,18 @@ FEATURE_SHIFT_FACTOR = 64.0
 TRUE_BETA = np.array([1.5, -0.7, 2.0])
 
 
+def feature_shift_unit(x: np.ndarray) -> float:
+    """``u * sum_j |beta_j| (|b_j| + max|x_j|)``."""
+    return U * float(np.sum(np.abs(TRUE_BETA) * (np.abs(FEATURE_SHIFT) + np.max(np.abs(x), 0))))
+
+
 def worst_feature_shift_deviation(model: str, seed: int, n: int) -> float:
     """The largest |pred with x + b - pred| in units of
     `u * sum_j |beta_j| (|b_j| + max|x_j|)`."""
     x, y = stream(seed, n)
     base = fit(X_SCALE[model](1.0), x, y)
     other = fit(X_SCALE[model](1.0), x + FEATURE_SHIFT, y)
-    scale = U * float(np.sum(np.abs(TRUE_BETA) * (np.abs(FEATURE_SHIFT) + np.max(np.abs(x), 0))))
+    scale = feature_shift_unit(x)
     worst = 0.0
     for f, g in zip(preds(base), preds(other), strict=True):
         a, b = floats(base[f]), floats(other[g])
