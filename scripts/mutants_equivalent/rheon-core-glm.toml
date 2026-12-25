@@ -1121,3 +1121,14 @@ mutation = "replace match guard emit_se with true"
 line_has = "Some(crate::Extra::Glm { se_eta }) if emit_se => se_eta,"
 why = """the guard only picks the buffer `se_eta` starts from: without `emit_se_eta` it \
 is cleared, not filled and not returned (`emit_se.then_some`), whichever buffer it was"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/cfg.rs"
+function = "default_glm_max_se"
+mutation = "replace default_glm_max_se -> f64 with 1.0"
+line_has = """fn default_glm_max_se() -> f64 {
+    DEFAULT_GLM_MAX_SE"""
+why = """the body is `DEFAULT_GLM_MAX_SE`, which is 1.0, so the mutant returns the \
+same number; a change of that constant would end this, and \
+`settings_tests::the_gate_settings_are_written_only_off_their_defaults` holds a file \
+without `max_se` to 1.0"""
