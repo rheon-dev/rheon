@@ -325,15 +325,25 @@ fn panel(n: usize, b: usize, seed: u64, noise: f64) -> Vec<(f64, f64, bool, Vec<
 /// variances what the components leave.
 #[test]
 fn the_first_parameters_are_the_principal_components() {
-    for p in [1usize, 2] {
-        check_components(p);
+    for (n, r, p) in [(5usize, 2usize, 1usize), (5, 2, 2), (7, 3, 1)] {
+        check_components(n, r, p);
     }
 }
 
-fn check_components(p: usize) {
-    let (n, r) = (5usize, 2usize);
+fn check_components(n: usize, r: usize, p: usize) {
     let s = Shape::new(n, r, p, true);
-    let rows = panel(n, 60, 11, 0.4);
+    let mut rows = panel(n, 60, 11, 0.4);
+    // A third factor on every third series, where one is asked for.
+    if r == 3 {
+        let mut d = Draws(77);
+        let mut g = 0.0;
+        for row in &mut rows {
+            g = 0.5 * g + d.next();
+            for (i, y) in row.3.iter_mut().enumerate() {
+                *y += 3.0 * (1.0 + i as f64) * g * f64::from(u8::from(i % 3 == 0));
+            }
+        }
+    }
     let omega = omega_of(&rows);
     let data = flat(&rows);
     let (means, sds) = moments(&s, &data, &omega).unwrap();
@@ -365,8 +375,8 @@ fn check_components(p: usize) {
     let mut order: Vec<usize> = (0..n).collect();
     order.sort_by(|&a, &b| values[b].total_cmp(&values[a]));
     assert!(
-        values[order[1]] > 1.2 * values[order[2]],
-        "two factors stand out"
+        values[order[r - 1]] > 1.2 * values[order[r]],
+        "the factors stand out"
     );
     // v[i][j]: series i on component j, sign as the eigensolver gives it.
     let v: Vec<Vec<f64>> = (0..n)

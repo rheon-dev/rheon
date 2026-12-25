@@ -14,3 +14,11 @@ mutation = "replace > with >="
 line_has = "if stat > 0.0 && crate::special::chi2_sf(stat, df) <= level {"
 why = """at a statistic of 0 the upper tail is 1, above every level (at most \
 0.0005), so the fit is held either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dynamic_factor/start.rs"
+function = "pca_start"
+mutation = "replace > with >="
+line_has = "if wsum > 0.0 && lin::chol(&sxx, rp, &mut lx) {"
+why = """no weight is below 0, so a `wsum` of 0 leaves `sxx` all zeros, which \
+has no Cholesky factor: the white factors are taken either way"""
