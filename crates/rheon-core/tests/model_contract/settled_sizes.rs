@@ -82,6 +82,19 @@ fn ss_check<M: OnlineModel>(
     }
 }
 
+/// [`ss_check`] for a model that takes no decay beside a window.
+fn ss_check_flat<M: OnlineModel>(
+    build: impl Fn(WindowClosed) -> M,
+    targets: usize,
+    y_of: fn(&[f64], usize) -> f64,
+    own: bool,
+) {
+    for form in ss_forms() {
+        let form = SsForm { half_life: f64::INFINITY, ..form };
+        ss_check_form(&|_, closed| build(closed), targets, y_of, own, &form);
+    }
+}
+
 fn ss_check_form<M: OnlineModel>(
     build: &impl Fn(Decay, WindowClosed) -> M,
     targets: usize,
@@ -198,15 +211,14 @@ fn expectile_answers_at_the_window_of_its_row() {
         refit_rows: 0,
         ..expectile_cfg()
     };
-    ss_check(|_, closed| Expectile::new(cfg(closed)).unwrap(), 2, kish_line, true);
+    ss_check_flat(|closed| Expectile::new(cfg(closed)).unwrap(), 2, kish_line, true);
 }
 
 /// `krls` and `isotonic` hold their rows and read them at the row's place.
 #[test]
 fn krls_and_isotonic_answer_at_the_window_of_their_row() {
-    // `krls` takes no decay beside a window.
     let cfg = |closed| KrlsCfg { closed, window_clock: Some(SS_WINDOW), ..krls_window_clock_cfg() };
-    ss_check(|_, closed| Krls::new(cfg(closed)).unwrap(), 2, kish_line, false);
+    ss_check_flat(|closed| Krls::new(cfg(closed)).unwrap(), 2, kish_line, false);
     let cfg = |decay, closed| IsotonicCfg {
         decay,
         closed,

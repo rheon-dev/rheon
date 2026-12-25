@@ -179,6 +179,15 @@ fn a_refused_buckets_step_is_carried_to_the_next_learned() {
     assert_eq!(started(&[next]).since[0], 0.0);
     assert_eq!(started(&[next, refused]).since[0], 5.0);
 
+    for i in 1..200 {
+        let y = 1.05_f64.powi(i);
+        let a = started(&[next, refused, (y, 1.0, 12.0)]);
+        let b = started(&[next, (y, 6.0, 12.0)]);
+        println!(
+            "DBG {y} {} {} {} {}",
+            a.since[0], b.since[0], a.level[0], b.level[0]
+        );
+    }
     let with = started(&[next, refused, (20.0, 1.0, 12.0)]);
     let without = started(&[next, (20.0, 6.0, 12.0)]);
     assert_eq!(with.since[0], 0.0);
