@@ -792,8 +792,7 @@ fn fold<const DECAY: bool>(
     ybuf: &mut [f64],
     root: f64,
 ) {
-    let mut walk = Walk::default();
-    fold_from::<DECAY, false>(r, zbuf, u, ybuf, root, &mut walk);
+    fold_from::<DECAY, false>(r, zbuf, u, ybuf, root, [0, NONE], 0.0);
 }
 
 /// [`fold`] without a prior: an entry that is its column's rounding is 0
@@ -809,48 +808,58 @@ fn fold_bare<const DECAY: bool>(
     trace: f64,
 ) {
     let k = zbuf.len();
-    let mut walk = Walk {
-        // Twice the bound of the exact test, for the rounding of `trace`.
-        cut: 2.0 * f64::EPSILON * trace,
-        ..Walk::default()
-    };
-    while !fold_from::<DECAY, true>(r, zbuf, u, ybuf, root, &mut walk) {
-        let i = walk.from;
-        let diag = root * r[base(k, i) + i];
-        if absent::is_rounding(r, k, i, diag, zbuf[i], walk.gamma) {
+    // Twice the bound of the exact test, for the rounding of `trace`.
+    let cut = 2.0 * f64::EPSILON * trace;
+    let mut at = [0, NONE];
+    loop {
+        let i = fold_from::<DECAY, true>(r, zbuf, u, ybuf, root, at, cut);
+        if i == k {
+            return;
+        }
+        at = [i, i];
+        if absent::is_rounding(r, k, i, root * r[base(k, i) + i], &zbuf[..=i]) {
             zbuf[i] = 0.0;
-        } else {
-            walk.held = Some(i);
         }
     }
 }
 
-/// Where a pass of rotations stands ([`fold_from`]).
-struct Walk {
-    /// The next rotation.
-    from: usize,
-    /// The square under which an entry is tested against its column.
-    cut: f64,
-    /// The product of the cosines so far.
-    gamma: f64,
-    /// The entry that has been tested and is none.
-    held: Option<usize>,
-}
-
-impl Default for Walk {
-    fn default() -> Self {
-        Self {
-            from: 0,
-            cut: 0.0,
-            gamma: 1.0,
-            held: None,
+/// `Σ v²` in four sums side by side, for the bound on `tr A` alone, whose
+/// rounding decides nothing.
+#[inline]
+fn sum_squares(v: &[f64]) -> f64 {
+    let (fours, rest) = v.as_chunks::<4>();
+    let mut acc = [0.0; 4];
+    for c in fours {
+        for (a, x) in acc.iter_mut().zip(c) {
+            *a += x * x;
         }
     }
+    rest.iter().fold(acc.iter().sum(), |a, x| a + x * x)
 }
 
-/// The rotations of [`fold`] from `walk.from` on. Under `BARE` it returns
-/// `false` at an entry whose square is within `walk.cut`, that rotation not
-/// made; `true` once every one is.
+/// Whether a sum of squares is a normal finite number: one comparison of its
+/// bits, which order as the numbers do from 0 up, with a NaN past infinity.
+#[inline(always)]
+fn is_normal_square(v: f64) -> bool {
+    const LEAST: u64 = f64::MIN_POSITIVE.to_bits();
+    v.to_bits().wrapping_sub(LEAST) < f64::INFINITY.to_bits() - LEAST
+}
+
+/// Whether entry `i` is not the one [`fold_from`] has been told of. A call, so
+/// that a rotation makes the one comparison that seldom holds.
+#[cold]
+#[inline(never)]
+fn untested(i: usize, at: [usize; 2]) -> bool {
+    i != at[1]
+}
+
+/// No entry of a row.
+const NONE: usize = usize::MAX;
+
+/// The rotations of [`fold`] from the first of `at` on. Under `BARE` each
+/// leaves its sine in the entry it takes to 0, and one whose entry's square
+/// is within `cut` is not made: its index is returned, unless it is the second
+/// of `at`, the entry that has been tested. `k` once every one is made.
 #[inline(always)]
 fn fold_from<const DECAY: bool, const BARE: bool>(
     r: &mut [f64],
@@ -858,10 +867,11 @@ fn fold_from<const DECAY: bool, const BARE: bool>(
     u: &mut [Vec<f64>],
     ybuf: &mut [f64],
     root: f64,
-    walk: &mut Walk,
-) -> bool {
+    at: [usize; 2],
+    cut: f64,
+) -> usize {
     let k = zbuf.len();
-    let from = if BARE { walk.from } else { 0 };
+    let from = if BARE { at[0] } else { 0 };
     let mut zi = zbuf.get(from).copied().unwrap_or(0.0);
     // Row `i` is `k - i` entries, from its diagonal, and the next row
     // follows it: each is cut off the front of what is left.
@@ -881,9 +891,8 @@ fn fold_from<const DECAY: bool, const BARE: bool>(
             if zi == 0.0 {
                 break 'rotation None;
             }
-            if BARE && zi * zi <= walk.cut && walk.held != Some(i) {
-                walk.from = i;
-                return false;
+            if BARE && zi * zi <= cut && untested(i, at) {
+                return i;
             }
             let mut rii = row[0];
             if DECAY {
@@ -891,7 +900,7 @@ fn fold_from<const DECAY: bool, const BARE: bool>(
             }
             let squares = rii * rii + zi * zi;
             let mut rho = squares.sqrt();
-            if !(squares >= f64::MIN_POSITIVE && squares.is_finite()) {
+            if !is_normal_square(squares) {
                 // Squares that overflowed (inputs beyond 1e154), or that
                 // are subnormal or 0 (below 1e-154), where the plain root
                 // has lost its bits or is 0/0: `hypot` scales internally
@@ -916,11 +925,8 @@ fn fold_from<const DECAY: bool, const BARE: bool>(
             zi = znext;
             continue;
         };
-        if BARE {
-            walk.gamma *= c;
-        }
         row[0] = rho;
-        zrow[0] = 0.0;
+        zrow[0] = if BARE { s } else { 0.0 };
         if i + 1 < k {
             // The first entry of the row, apart: its working entry is
             // the next rotation's.
@@ -955,7 +961,7 @@ fn fold_from<const DECAY: bool, const BARE: bool>(
         }
         zi = znext;
     }
-    true
+    k
 }
 
 impl Rls {
@@ -1277,7 +1283,7 @@ impl Rls {
         self.proj.state = ProjState::Stale;
         let k = self.cfg.k_total();
         if self.bare() {
-            let row: f64 = self.zbuf[..k].iter().map(|z| z * z).sum();
+            let row = sum_squares(&self.zbuf[..k]);
             let held = self.trace.0.unwrap_or_else(|| 2.0 * absent::trace(&self.r));
             let trace = root * root * held + row;
             self.trace.0 = Some(trace);
@@ -2682,10 +2688,11 @@ mod tests {
             &|c| c.n_targets = 0,
             "needs at least one feature and one target",
         );
-        // delta sets P0 = I/delta, so zero would be an infinite prior variance.
-        bad(&|c| c.delta = 0.0, "delta must be finite and above 0");
-        bad(&|c| c.delta = -1.0, "delta must be finite and above 0");
-        bad(&|c| c.delta = f64::NAN, "delta must be finite and above 0");
+        bad(&|c| c.delta = -1.0, "delta must be finite and at least 0");
+        bad(
+            &|c| c.delta = f64::NAN,
+            "delta must be finite and at least 0",
+        );
         // coef_prior is one vector per target, each of length k_total (2 + intercept).
         bad(
             &|c| c.coef_prior = Some(vec![vec![0.0; 3], vec![0.0; 3]]),
@@ -2713,13 +2720,13 @@ mod tests {
 
         // Every problem at once, each a line of its own.
         let mut two = rls_cfg(2, 1, 100.0, 1.0);
-        two.delta = 0.0;
+        two.delta = -0.5;
         two.min_weight = -1.0;
         let e = two.validate().unwrap_err();
         let lines: Vec<&str> = e.lines().collect();
         assert_eq!(lines.len(), 2, "{e}");
         assert!(
-            lines[0].starts_with("rls: delta must be finite and above 0"),
+            lines[0].starts_with("rls: delta must be finite and at least 0"),
             "{e}"
         );
         assert!(
@@ -3970,6 +3977,8 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+mod absent_tests;
 #[cfg(test)]
 mod floor_tests;
 #[cfg(test)]

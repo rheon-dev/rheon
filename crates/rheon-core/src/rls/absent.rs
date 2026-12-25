@@ -32,7 +32,7 @@
 //! What it costs: a feature whose spread is under `1.5e-8` of its level reads
 //! as constant.
 
-use super::base;
+use super::{base, is_normal_square};
 
 /// `√ε`, the size against the column's below which an entry is rounding.
 const ROOT_EPS: f64 = 1.0 / (1u64 << 26) as f64;
@@ -43,17 +43,32 @@ const FOURTH_ROOT_EPS: f64 = 1.0 / (1u64 << 13) as f64;
 /// The norm of column `j` of the packed factor above its diagonal, and
 /// `diag` on it.
 fn column_norm(r: &[f64], k: usize, j: usize, diag: f64) -> f64 {
-    (0..j).fold(diag, |a, m| a.hypot(r[base(k, m) + j]))
+    // `base(k, m) + j`, which grows by `k - m - 1` from one row to the next.
+    let column = || {
+        (0..j).scan(j, |at, m| {
+            let v = r[*at];
+            *at += k - m - 1;
+            Some(v)
+        })
+    };
+    let squares = column().fold(diag * diag, |a, v| a + v * v);
+    if is_normal_square(squares) {
+        squares.sqrt()
+    } else {
+        column().fold(diag.abs(), f64::hypot)
+    }
 }
 
-/// Whether `z`, what is left of a row's column `j` once the pivots before it
-/// are taken out, is rounding: `gamma` is the product of their rotations'
-/// cosines, `diag` the pivot at `j` before the row.
+/// Whether the last of `row`, what is left of a row's column `j` once the
+/// pivots before it are taken out, is rounding: `diag` is the pivot at `j`
+/// before the row, and the entries before it hold their rotations' sines.
 #[cold]
 #[inline(never)]
-pub(super) fn is_rounding(r: &[f64], k: usize, j: usize, diag: f64, z: f64, gamma: f64) -> bool {
-    let share = ((1.0 - gamma) * (1.0 + gamma)).max(0.0).sqrt();
-    z.abs() <= ROOT_EPS * share * column_norm(r, k, j, diag)
+pub(super) fn is_rounding(r: &[f64], k: usize, j: usize, diag: f64, row: &[f64]) -> bool {
+    let (z, sines) = (row[j], &row[..j]);
+    // `1 - Π (1 - s²)`, with nothing subtracted from 1.
+    let h = sines.iter().fold(0.0, |h, s| h + (1.0 - h) * s * s);
+    z.abs() <= ROOT_EPS * h.sqrt() * column_norm(r, k, j, diag)
 }
 
 /// [`is_rounding`] for a row that is read and not learned, whose leverage in

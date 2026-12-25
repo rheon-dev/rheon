@@ -2345,11 +2345,11 @@ def rls(
     """Fit exponentially weighted recursive least squares with an exact per-row solve.
 
     Reach for ``rls`` when every row must be predicted from coefficients
-    solved through the immediately preceding row under a fading prior, or when
-    ill-conditioned designs benefit from square-root QR updates instead of
-    forming normal equations. Use :func:`ewridge` on long streams where
-    features can stay constant (which causes wind-up here), and :func:`huber`
-    with ``ridge_scale = "sum"`` for the robust equivalent.
+    solved through the immediately preceding row, or when ill-conditioned
+    designs benefit from square-root QR updates instead of forming normal
+    equations. By default it is plain decayed least squares, with no prior.
+    Use :func:`ewridge` where a steady ridge should hold collinear features,
+    and :func:`huber` with ``ridge_scale = "sum"`` for the robust equivalent.
 
     .. rubric:: Parameters
 
@@ -2374,7 +2374,7 @@ def rls(
     rows the fit holds is larger, as at weights that rise row by row, the
     gate reads that. Weights growing for good by more than about ``1 / e`` a
     row, less under a decay, never open it.
-    ``e``, at most ``k_total``, leaves out what ``delta``'s prior still
+    ``e`` is ``k_total``, less what a prior given by ``delta`` still
     decides. On unit weights the first three rows served read a squared error
     of 0.6 to 0.75 of the noise, where a floor of ``k_total`` rows alone
     served 1.3 to 2.5. That floor is the default ``min_weight``. After a long
@@ -2384,14 +2384,20 @@ def rls(
     ``delta``
         Initial prior precision ``A_0 = delta * I`` (equivalent to
         ``P_0 = I / delta`` in classic RLS notation), in summed squared
-        feature units. Finite and above 0; default ``1.0``. Matches
-        :func:`ewridge` with ``ridge_scale = "sum"``: penalizes the intercept
-        as well as slopes and fades as rows arrive. Passing ``ridge`` raises
+        feature units. Finite and at least 0. Default ``None`` is ``0``, no
+        prior, or ``1.0`` where ``coef_prior`` is given. Above 0 it matches
+        :func:`ewridge` with ``ridge_scale = "sum"``: it penalizes the
+        intercept as well as slopes and fades as rows arrive. It is a
+        statement about the units: ``delta = 1`` is one row in which every
+        feature is 1 and the target is 0, which holds back a feature measured
+        in ten-thousandths for a whole stream and pulls a target at a level
+        of 100 toward 0 (*No prior*, below). Passing ``ridge`` raises
         ``TypeError`` pointing to ``delta``.
     ``coef_prior``
-        Initial prior coefficients to shrink toward instead of zero: one
-        finite vector per target in raw feature units, length
-        ``len(features) + fit_intercept``. Default ``None`` starts from zeros.
+        Initial prior coefficients to shrink toward: one finite vector per
+        target in raw feature units, length ``len(features) +
+        fit_intercept``, counted as ``delta`` rows (default ``1.0`` then).
+        Default ``None``.
     ``constraints``
         Linear equality constraints ``(R, r)`` enforcing
         ``R @ beta_slopes = r`` with ``R`` full row rank of shape
@@ -2430,8 +2436,9 @@ def rls(
     In addition to the shared builder checks (:mod:`rheon.spec`):
 
     - ``TypeError`` if ``ridge`` is passed (use ``delta`` instead).
-    - ``ValueError`` if ``delta`` is non-finite or ``<= 0``, if ``coef_prior``
-      has the wrong vector count, wrong length, or non-finite entries, or if
+    - ``ValueError`` if ``delta`` is non-finite or below 0, if ``coef_prior``
+      has the wrong vector count, wrong length, or non-finite entries or is
+      given with ``delta = 0``, or if
       ``constraints`` has the wrong shape, non-finite entries, or rank
       deficiency.
 
@@ -2445,7 +2452,7 @@ def rls(
     .. code-block:: text
 
         A <- λ * A + w * z z'          b_j <- λ * b_j + w * y_j * z        beta_j = A^-1 b_j
-        A_0 = delta * I                b_0j = delta * beta0_j
+        A_0 = delta * I                b_0j = delta * beta0_j        both 0 by default
 
         λ = 0.5 ** (Δclock / half_life)      (or lam ** Δclock)
           = L / n                            where that takes n through L
@@ -2465,8 +2472,7 @@ def rls(
 
     .. rubric:: Examples
 
-    Fit a plane with no decay under a weak prior and print the recovered
-    coefficients:
+    Fit a plane with no decay and print the recovered coefficients:
 
     .. code-block:: python
 
@@ -2479,7 +2485,6 @@ def rls(
 
         rls = rp.spec.rls(
             "rls", targets=["y"], features=["x0", "x1"], half_life=float("inf"),
-            delta=1e-3,                           # weak prior outweighed by rows
         )
         bank = rp.ModelBank([rls])
         bank.fit(pl.scan_parquet("plane.parquet"))  # learn every row, keep no output
@@ -2497,11 +2502,22 @@ def rls(
     .. rubric:: See also
 
     - :func:`ewridge` — matching fit under ``ridge_scale = "sum"``, plus a
-      mean-scale default ridge that resists wind-up.
+      mean-scale default ridge that never fades.
     - :func:`huber` — robust Huber regression supporting ``ridge_scale = "sum"``.
     - :func:`kalman` — state-space regression for random-walk coefficients.
 
     .. rubric:: Notes
+
+    **No prior.** The default fit is unchanged, but for rounding, by the units
+    of the features, of the target and of the weights. A feature the rows say
+    nothing about, one that has held one value since the start or is a
+    combination of those before it, has a coefficient of 0 and a null
+    ``se_coef``, and the intercept or the others carry its part. It is tested
+    on each row: what the row adds to the feature's sum of squares, beyond
+    what the features before it explain, counts as rounding where it is under
+    ``2**-52`` of what the row adds in all. So a feature whose spread is under
+    ``1.5e-8`` of its level reads as constant: subtract the level first. On
+    the first row that moves such a feature, that row alone sets its slope.
 
     **Square-root stability.** Unlike the textbook inverse-covariance ``P``
     recursion—which loses symmetry under rounding and can collapse a direction
@@ -2533,13 +2549,15 @@ def rls(
     of the steps stop at ``L`` at a half-life of one mean step, 8% at three
     and none at 20.
 
-    **Covariance wind-up.** Because ``delta * I`` decays alongside the sums,
-    holding a non-zero feature constant for many half-lives (roughly 40–60
-    half-lives) decays all information separating that slope from the
-    intercept down to rounding noise, causing the slope to wander wildly
-    until the feature moves again. Features held at exact ``0`` do not excite
-    that direction and stay stable. Prefer :func:`ewridge` with its permanent
-    mean-scale ridge whenever features can freeze for extended periods.
+    **A feature that goes quiet.** While a feature holds one value, the
+    information that tells its slope from the intercept decays with nothing to
+    renew it. By default the slope stays where it was: both of its sums decay
+    alike, and rounding is kept out of them. Once the feature moves again the
+    old slope counts for what is left of it, which after many half-lives is
+    nothing, and the first rows set it afresh. With a ``delta`` above 0 the
+    rounding is not kept out, and after roughly 40–60 half-lives the slope
+    wanders wildly until the feature moves again (covariance wind-up). There,
+    prefer :func:`ewridge` with its permanent mean-scale ridge.
     """
     model: dict[str, Any] = {"type": "rls", "delta": delta, "coef_prior": coef_prior}
     if constraints is not None:

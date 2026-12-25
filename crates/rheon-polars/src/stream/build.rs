@@ -687,7 +687,7 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
             Ok(AnyModel::EwRidge(Box::new(m)))
         }
         ModelKind::Rls {
-            delta,
+            delta: _,
             coef_prior,
             constraints,
         } => {
@@ -696,7 +696,7 @@ fn build_bare(spec: &Spec, decay: Decay, group_hash: u64) -> Result<AnyModel, St
                 n_targets: spec.m(),
                 fit_intercept: spec.fit_intercept,
                 decay,
-                delta: delta.unwrap_or(1.0),
+                delta: spec.rls_delta_or_default(),
                 coef_prior: coef_prior.clone(),
                 min_weight: spec.min_periods_or_default(),
                 constraints: constraints.clone(),
