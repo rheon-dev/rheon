@@ -1,0 +1,8 @@
+[[equivalent]]
+file = "crates/rheon-core/src/dynamic_factor/start.rs"
+function = "fit"
+mutation = "replace > with >="
+line_has = "if !(ksum > 0.0 && ksq > 0.0) {"
+columns = [15]
+why = """no weight is below 0, so a `ksum` of 0 is every weight 0, and then \
+`ksq` is 0 too and the second test holds the fit all the same"""
