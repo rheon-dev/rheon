@@ -293,6 +293,11 @@ fn the_tails_standing_is_judged_from_both_sides() {
                 f.fit.as_mut().unwrap().w_t = 100.0;
                 assert_eq!(status(&f), want, "lattice {lattice} {k}");
             }
+            // A variance of 0 identifies nothing.
+            f.kappa = 0.0;
+            f.fit.as_mut().unwrap().w_t = 100.0;
+            assert_eq!(status(&f), TStatus::ShapeUnidentified, "lattice {lattice}");
+            f.kappa = stat / WALD_95 * (1.0 - 1e-9);
             f.fit.as_mut().unwrap().w_t = 49.0;
             assert_eq!(status(&f), TStatus::NotConverged);
         }

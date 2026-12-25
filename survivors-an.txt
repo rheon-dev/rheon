@@ -1,30 +1,8 @@
-crates/rheon-core/src/dist_fit/skewt_fit.rs:363:25: replace && with || in <impl Likelihood<4, 10> for SkewTLikelihood>::ll_score
 crates/rheon-core/src/dist_fit/skewt_fit.rs:395:18: replace && with || in eval_lattice
 crates/rheon-core/src/dist_fit/skewt_fit.rs:395:12: replace > with >= in eval_lattice
-crates/rheon-core/src/dist_fit/skewt_fit.rs:422:17: replace - with + in info_lattice
-crates/rheon-core/src/dist_fit/skewt_fit.rs:422:23: replace * with + in info_lattice
-crates/rheon-core/src/dist_fit/skewt_fit.rs:422:23: replace * with / in info_lattice
 crates/rheon-core/src/dist_fit/skewt_fit.rs:424:18: replace && with || in info_lattice
 crates/rheon-core/src/dist_fit/skewt_fit.rs:424:12: replace > with >= in info_lattice
-crates/rheon-core/src/dist_fit/skewt_fit.rs:436:33: replace / with * in info_lattice
-crates/rheon-core/src/dist_fit/skewt_fit.rs:436:26: replace - with + in info_lattice
-crates/rheon-core/src/dist_fit/skewt_fit.rs:436:26: replace - with / in info_lattice
-crates/rheon-core/src/dist_fit/skewt_fit.rs:438:31: replace / with % in info_lattice
-crates/rheon-core/src/dist_fit/skewt_fit.rs:438:31: replace / with * in info_lattice
-crates/rheon-core/src/dist_fit/skewt_fit.rs:438:24: replace - with + in info_lattice
-crates/rheon-core/src/dist_fit/skewt_fit.rs:438:24: replace - with / in info_lattice
-crates/rheon-core/src/dist_fit/skewt_fit.rs:440:24: replace / with % in info_lattice
-crates/rheon-core/src/dist_fit/skewt_fit.rs:440:24: replace / with * in info_lattice
-crates/rheon-core/src/dist_fit/skewt_fit.rs:440:40: replace + with - in info_lattice
-crates/rheon-core/src/dist_fit/skewt_fit.rs:440:40: replace + with * in info_lattice
-crates/rheon-core/src/dist_fit/skewt_fit.rs:440:47: replace / with % in info_lattice
-crates/rheon-core/src/dist_fit/skewt_fit.rs:440:47: replace / with * in info_lattice
 crates/rheon-core/src/dist_fit/skewt_fit.rs:561:26: replace * with / in SkewTFit::learn
-crates/rheon-core/src/dist_fit/skewt_fit.rs:574:34: replace += with *= in SkewTFit::learn
-crates/rheon-core/src/dist_fit/skewt_fit.rs:574:39: replace * with + in SkewTFit::learn
-crates/rheon-core/src/dist_fit/skewt_fit.rs:577:35: replace * with + in SkewTFit::learn
-crates/rheon-core/src/dist_fit/skewt_fit.rs:577:46: replace - with + in SkewTFit::learn
-crates/rheon-core/src/dist_fit/skewt_fit.rs:577:46: replace - with / in SkewTFit::learn
 crates/rheon-core/src/dist_fit/skewt_fit.rs:592:20: replace * with + in SkewTFit::learn
 crates/rheon-core/src/dist_fit/skewt_fit.rs:592:20: replace * with / in SkewTFit::learn
 crates/rheon-core/src/dist_fit/skewt_fit.rs:592:35: replace * with / in SkewTFit::learn
@@ -32,8 +10,6 @@ crates/rheon-core/src/dist_fit/skewt_fit.rs:598:61: replace * with + in SkewTFit
 crates/rheon-core/src/dist_fit/skewt_fit.rs:602:26: replace > with >= in SkewTFit::learn
 crates/rheon-core/src/dist_fit/skewt_fit.rs:610:19: replace *= with += in SkewTFit::learn
 crates/rheon-core/src/dist_fit/skewt_fit.rs:610:19: replace *= with /= in SkewTFit::learn
-crates/rheon-core/src/dist_fit/skewt_fit.rs:640:9: replace SkewTFit::try_start_lattice -> bool with true
-crates/rheon-core/src/dist_fit/skewt_fit.rs:640:9: replace SkewTFit::try_start_lattice -> bool with false
 crates/rheon-core/src/dist_fit/skewt_fit.rs:690:29: replace || with && in SkewTFit::learn_lattice
 crates/rheon-core/src/dist_fit/skewt_fit.rs:690:36: replace * with + in SkewTFit::learn_lattice
 crates/rheon-core/src/dist_fit/skewt_fit.rs:690:36: replace * with / in SkewTFit::learn_lattice
@@ -41,36 +17,14 @@ crates/rheon-core/src/dist_fit/skewt_fit.rs:690:51: replace * with / in SkewTFit
 crates/rheon-core/src/dist_fit/skewt_fit.rs:700:26: replace > with >= in SkewTFit::learn_lattice
 crates/rheon-core/src/dist_fit/skewt_fit.rs:708:19: replace *= with += in SkewTFit::learn_lattice
 crates/rheon-core/src/dist_fit/skewt_fit.rs:708:19: replace *= with /= in SkewTFit::learn_lattice
-crates/rheon-core/src/dist_fit/skewt_fit.rs:729:42: replace * with + in SkewTFit::learn_lattice
-crates/rheon-core/src/dist_fit/skewt_fit.rs:729:42: replace * with / in SkewTFit::learn_lattice
-crates/rheon-core/src/dist_fit/skewt_fit.rs:729:69: replace * with + in SkewTFit::learn_lattice
-crates/rheon-core/src/dist_fit/skewt_fit.rs:729:69: replace * with / in SkewTFit::learn_lattice
 crates/rheon-core/src/dist_fit/skewt_fit.rs:762:16: replace > with >= in SkewTFit::status_lattice
 crates/rheon-core/src/dist_fit/skewt_fit.rs:762:30: replace > with >= in SkewTFit::status_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:200:30: replace && with || in chol_solve
-crates/rheon-core/src/dist_fit/t_fit.rs:302:25: replace && with || in <impl Likelihood<3, 6> for TLikelihood>::ll_score
 crates/rheon-core/src/dist_fit/t_fit.rs:311:9: replace <impl Likelihood<3, 6> for TLikelihood>::shape_box -> ([f64; 3], [f64; 3]) with ([0.0; 3], [1.0; 3])
 crates/rheon-core/src/dist_fit/t_fit.rs:329:18: replace && with || in eval_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:338:41: replace / with % in eval_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:338:34: replace - with + in eval_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:338:34: replace - with / in eval_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:362:18: replace && with || in info_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:362:12: replace > with >= in info_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:372:34: replace - with + in info_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:372:34: replace - with / in info_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:374:31: replace / with % in info_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:374:31: replace / with * in info_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:374:24: replace - with + in info_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:374:24: replace - with / in info_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:376:22: replace / with % in info_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:376:22: replace / with * in info_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:395:9: replace <impl Likelihood<3, 6> for TLatticeLikelihood>::shape_box -> ([f64; 3], [f64; 3]) with ([0.0; 3], [1.0; 3])
-crates/rheon-core/src/dist_fit/t_fit.rs:500:79: replace >= with < in TFit::learn
-crates/rheon-core/src/dist_fit/t_fit.rs:508:38: replace * with + in TFit::learn
-crates/rheon-core/src/dist_fit/t_fit.rs:509:39: replace * with + in TFit::learn
-crates/rheon-core/src/dist_fit/t_fit.rs:512:35: replace * with + in TFit::learn
 crates/rheon-core/src/dist_fit/t_fit.rs:512:46: replace - with + in TFit::learn
-crates/rheon-core/src/dist_fit/t_fit.rs:512:46: replace - with / in TFit::learn
 crates/rheon-core/src/dist_fit/t_fit.rs:527:20: replace * with + in TFit::learn
 crates/rheon-core/src/dist_fit/t_fit.rs:527:20: replace * with / in TFit::learn
 crates/rheon-core/src/dist_fit/t_fit.rs:527:35: replace * with / in TFit::learn
@@ -99,7 +53,6 @@ crates/rheon-core/src/dist_fit/t_fit.rs:708:45: replace > with >= in TFit::statu
 crates/rheon-core/src/dist_fit/t_fit.rs:737:22: replace > with >= in TFit::shape_status
 crates/rheon-core/src/dist_fit/t_fit.rs:737:45: replace > with >= in TFit::shape_status
 crates/rheon-core/src/multinomial/restart.rs:19:5: replace forgotten -> bool with true
-crates/rheon-core/src/multinomial/restart.rs:19:5: replace forgotten -> bool with false
 crates/rheon-core/src/multinomial/restart.rs:19:24: replace && with || in forgotten
 crates/rheon-core/src/multinomial/restart.rs:19:10: replace < with == in forgotten
 crates/rheon-core/src/multinomial/restart.rs:19:10: replace < with > in forgotten
