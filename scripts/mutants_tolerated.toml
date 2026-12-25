@@ -2164,3 +2164,99 @@ kind = "below-error"
 why = """the solver stops at four ulps of `ln c`, over a series good to about 1e-14:
 another step or midpoint ends on a neighbouring double. At most 2.2e-14 relative
 apart over 8 `ν`, 6 levels and 5 starts"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/skew_t.rs"
+function = "Shape::cdf_sf"
+mutation = "replace < with <="
+line_has = """        let x = self.b * z + self.a;
+        if x < 0.0 {"""
+kind = "rounding"
+why = """at `x == 0` exactly both arms give `(1 ∓ λ)/2` and its complement, at most
+5.6e-17 apart over 2e6 skews"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/skew_t.rs"
+function = "Shape::ppf"
+mutation = "replace < with <="
+line_has = """let x = if p < 0.5 * lo {"""
+kind = "rounding"
+why = """at `p == (1 − λ)/2` exactly the left arm is 0 and the right one reads the t's
+quantile at ½ to rounding: at most about 3e-16 apart in `b z + a`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/student_t.rs"
+function = "score_const"
+mutation = "replace < with <="
+line_has = """pub(crate) fn score_const(eta: f64) -> f64 {
+    if eta < ETA_SERIES {"""
+kind = "rounding"
+why = """at `η == 1/32` exactly the series and the closed form are 1.2e-12 apart,
+relative"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/student_t.rs"
+function = "scores"
+mutation = "replace < with <="
+line_has = """let quart = if u < U_SERIES {"""
+kind = "rounding"
+why = """at `u == 1/100` exactly the series and the closed form move the `η` score by
+at most 4e-15, relative"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/student_t.rs"
+function = "observed_info"
+mutation = "replace < with <="
+line_has = """let cube = if u < U_SERIES {"""
+kind = "rounding"
+why = """at `u == 1/100` exactly the series and the closed form move `J_η,η` by at
+most 6.2e-12, relative"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/student_t.rs"
+function = "expected_info"
+mutation = "replace < with <="
+line_has = """let iee = if eta < ETA_SERIES {"""
+kind = "rounding"
+why = """at `η == 1/32` exactly the series and the closed form are 5.3e-13 apart,
+relative"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/student_t.rs"
+function = "cdf"
+mutation = "replace + with -"
+line_has = """let d2 = ((25.0 * x2 + 48.0) * x2 + 3.0) / 96.0;"""
+columns = [47]
+kind = "rounding"
+why = """`d2` enters only Newton's derivative, so the root is unmoved: over `z` in
+±38 `x` moves by at most 1 ulp, the CDF by 2.7e-13 relative"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/student_t.rs"
+function = "cdf"
+mutation = "replace + with -"
+line_has = """let d = 1.0 + eta * (d1 + eta * (d2 + eta * d3));"""
+columns = [37]
+kind = "rounding"
+why = """`d3` enters only Newton's derivative, so the root is unmoved: over `z` in
+±38 `x` moves by at most 1 ulp, the CDF by 2.7e-13 relative"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/student_t.rs"
+function = "ppf"
+mutation = "replace < with <="
+line_has = """        return ndtri(p);
+    }
+    if eta < ETA_EXPAND {"""
+kind = "rounding"
+why = """at `η == 1e-5` exactly the expansion and the inverse beta are 4.1e-12 apart,
+relative, over 1e5 levels"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/student_t.rs"
+function = "ppf"
+mutation = "replace < with <="
+line_has = """let t2 = if lo < 0.25 {"""
+kind = "rounding"
+why = """at a tail mass of ¼ exactly the two inversions give `t²` within 8.5e-12,
+relative, for `ν` from 0.1 to 1e5"""
