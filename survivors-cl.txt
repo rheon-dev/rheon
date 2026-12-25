@@ -1,73 +1,7 @@
-crates/rheon-core/src/robust.rs:530:9: replace <impl Serialize for RobustCfg>::serialize -> Result<S::Ok, S::Error> with Ok(Default::default())
-crates/rheon-core/src/robust.rs:534:17: replace <impl Serialize for RobustCfg>::serialize::<impl Serialize for HumanF64>::serialize -> Result<S::Ok, S::Error> with Ok(Default::default())
-crates/rheon-core/src/robust.rs:537:27: delete ! in <impl Serialize for RobustCfg>::serialize
 crates/rheon-core/src/robust.rs:538:35: replace || with && in <impl Serialize for RobustCfg>::serialize
-crates/rheon-core/src/robust.rs:539:33: replace || with && in <impl Serialize for RobustCfg>::serialize
 crates/rheon-core/src/robust.rs:540:70: replace + with - in <impl Serialize for RobustCfg>::serialize
 crates/rheon-core/src/robust.rs:540:47: replace + with - in <impl Serialize for RobustCfg>::serialize
-crates/rheon-core/src/robust.rs:540:22: replace + with - in <impl Serialize for RobustCfg>::serialize
 crates/rheon-core/src/robust.rs:540:70: replace + with * in <impl Serialize for RobustCfg>::serialize
-crates/rheon-core/src/robust.rs:540:47: replace + with * in <impl Serialize for RobustCfg>::serialize
-crates/rheon-core/src/robust.rs:540:22: replace + with * in <impl Serialize for RobustCfg>::serialize
-crates/rheon-core/src/robust.rs:612:25: replace != with == in BandSystems::slot
-crates/rheon-core/src/robust.rs:688:9: replace RobustCfg::kind -> &'static str with ""
-crates/rheon-core/src/robust.rs:707:9: replace RobustCfg::first_solve_at -> f64 with -1.0
-crates/rheon-core/src/robust.rs:916:12: delete ! in RobustCfg::validate
-crates/rheon-core/src/robust.rs:923:12: delete ! in RobustCfg::validate
-crates/rheon-core/src/robust.rs:923:44: replace && with || in RobustCfg::validate
-crates/rheon-core/src/robust.rs:842:69: replace == with != in RobustCfg::validate
-crates/rheon-core/src/robust.rs:1306:13: replace && with || in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1305:13: replace && with || in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1304:13: replace && with || in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1303:13: replace && with || in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1302:13: replace && with || in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1301:13: replace && with || in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1300:13: replace && with || in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1299:13: replace && with || in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1298:13: replace && with || in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1297:13: replace && with || in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1296:13: replace && with || in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1295:13: replace && with || in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1294:13: replace && with || in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1293:13: replace && with || in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1292:13: replace && with || in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1291:13: replace && with || in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1290:13: replace && with || in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1289:13: replace && with || in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1288:13: replace && with || in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1287:13: replace && with || in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1286:13: replace && with || in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1285:13: replace && with || in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1284:13: replace && with || in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1283:13: replace && with || in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1282:13: replace && with || in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1281:13: replace && with || in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1280:13: replace && with || in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1279:13: replace && with || in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1281:26: replace == with != in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1282:26: replace == with != in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1283:27: replace == with != in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1284:26: replace == with != in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1285:26: replace == with != in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1286:26: replace == with != in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1287:27: replace == with != in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1288:26: replace == with != in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1289:33: replace == with != in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1290:38: replace == with != in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1291:40: replace == with != in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1292:36: replace == with != in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1293:29: replace == with != in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1294:29: replace == with != in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1295:39: replace == with != in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1296:29: replace == with != in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1297:25: replace == with != in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1298:27: replace == with != in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1299:26: replace == with != in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1300:43: replace == with != in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1301:28: replace == with != in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1302:46: replace == with != in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1303:38: replace == with != in <impl PartialEq for Robust>::eq
-crates/rheon-core/src/robust.rs:1304:25: replace == with != in <impl PartialEq for Robust>::eq
 crates/rheon-core/src/robust.rs:1305:27: replace == with != in <impl PartialEq for Robust>::eq
 crates/rheon-core/src/robust.rs:1306:26: replace == with != in <impl PartialEq for Robust>::eq
 crates/rheon-core/src/robust.rs:1307:28: replace == with != in <impl PartialEq for Robust>::eq
