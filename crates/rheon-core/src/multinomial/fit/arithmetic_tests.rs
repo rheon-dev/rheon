@@ -209,21 +209,18 @@ impl Step {
         )
     }
 
-    /// The row's and the top-up's own slope at `t` along the step.
-    fn own(&self, t: f64) -> f64 {
-        let at = |z: &[f64; 3], d: &[f64; 3]| -> Vec<f64> {
-            z.iter().zip(d).map(|(a, b)| a + t * b).collect()
-        };
-        let p = shares(&at(&self.z, &self.dz));
-        let q = shares(&at(&self.zb, &self.dzb));
-        let total: f64 = self.kappa.iter().sum();
-        self.w * (self.dz[self.y] - dot(&p, &self.dz)) + dot(&self.kappa, &self.dzb)
-            - total * dot(&q, &self.dzb)
-    }
-
-    /// `ψ'(t) = own(t) − t h0 + rest`, `rest` making `ψ'(0) = g'Δ`.
+    /// `ψ'(t) = g'Δ − w (p(t) − p(0))·dz − K (q(t) − q(0))·dzb − t h0`: the
+    /// terms that do not move with `t` cancel on paper, so none is formed.
     fn slope(&self, t: f64) -> f64 {
-        self.own(t) - t * self.h0.max(0.0) + self.gd - self.own(0.0)
+        let moved = |z: &[f64; 3], d: &[f64; 3]| -> f64 {
+            let at: Vec<f64> = z.iter().zip(d).map(|(a, b)| a + t * b).collect();
+            dot(&shares(&at), d) - dot(&shares(z), d)
+        };
+        let total: f64 = self.kappa.iter().sum();
+        self.gd
+            - self.w * moved(&self.z, &self.dz)
+            - total * moved(&self.zb, &self.dzb)
+            - t * self.h0.max(0.0)
     }
 
     /// 1 where `ψ'(1) ≥ 0`, and otherwise its root by bisection.
@@ -284,6 +281,72 @@ fn the_exact_step_is_where_the_rows_and_top_ups_slope_ends() {
         seen[usize::from(want < 1.0)][case % 2] += 1;
     }
     assert!(seen.iter().flatten().all(|&n| n > 300), "{seen:?}");
+}
+
+/// A top-up far heavier than the row keeps its digits, also where one
+/// class's mean row does not move along the step: the term `κ·dzb`, which
+/// cancels from `ψ'`, is 0 here and costs none.
+#[test]
+fn a_heavy_top_up_keeps_the_steps_digits() {
+    let step = Step {
+        z: [0.0; 3],
+        dz: [0.01, -0.01, 0.0],
+        zb: [0.0; 3],
+        dzb: [1e-5, 0.0, -1e-5],
+        kappa: [1e10; 3],
+        y: 0,
+        w: 1.0,
+        gd: 1.0,
+        h0: 0.0,
+    };
+    let (got, want) = (step.scale(), step.root());
+    assert!(want > 0.4 && want < 0.6, "{want}");
+    assert!((got - want).abs() < 1e-8, "{got} {want}");
+}
+
+/// A root within `1e-12` of 0 is found by the bracket's width, in a few
+/// reads: `ψ'` there is all rounding, so its value alone would not stop the
+/// search.
+#[test]
+fn a_root_at_the_brackets_width_stops_the_search() {
+    let step = Step {
+        z: [16.921837353223026, 18.835303067969818, -12.05433103526515],
+        dz: [
+            0.034197600831555444,
+            0.04599689020740194,
+            0.015512584236506958,
+        ],
+        zb: [0.0; 3],
+        dzb: [0.0; 3],
+        kappa: [0.0; 3],
+        y: 1,
+        w: 192_404.235_234_574_9,
+        gd: 5.401759535279747e-12,
+        h0: 2.522_004_597_861_641e-10,
+    };
+    EXACT_PASSES_TAKEN.set(0);
+    let got = step.scale();
+    let reads = EXACT_PASSES_TAKEN.get();
+    assert!(got < 1e-11 && reads < 10, "{got:e} in {reads} reads");
+}
+
+/// Without a top-up the mean row is not read at all.
+#[test]
+fn a_step_without_a_top_up_reads_no_mean_row() {
+    let mut s = Scratch::default();
+    let t = exact_scale(
+        &[0.1, -0.2, 0.4],
+        &[1.0, -0.5, 0.2],
+        1,
+        1.0,
+        &[0.3, 0.1, -0.2],
+        &[0.5, -0.1, 0.2],
+        &[0.0; 3],
+        0.5,
+        1.0,
+        &mut s,
+    );
+    assert!(t > 0.0 && s.fo.is_empty(), "{t} {:?}", s.fo);
 }
 
 /// A direction that does not rise (`g'Δ` not a positive number) is taken
