@@ -154,3 +154,30 @@ fn an_uncalibrated_gate_reads_its_weights_against_one() {
         assert_eq!(got, [want], "row {i}");
     }
 }
+
+/// The bound is a linear-Gaussian filter's: asked for the per-row form
+/// again, or on another observation model, the gate reads each row's own
+/// variance.
+#[test]
+fn only_a_gaussian_filter_asked_for_it_reads_the_bound() {
+    let counts = KalmanObs {
+        family: KalmanFamily::Poisson,
+        link: KalmanLink::Log,
+        filter: KalmanFilter::Ekf,
+        ..Default::default()
+    };
+    let mut got = Vec::new();
+    for (obs, takes) in [(KalmanObs::default(), true), (counts, false)] {
+        let mut c = cfg(2, 1, vec![f64::INFINITY]);
+        c.obs = obs;
+        // A nonlinear family's noise on the states is given, not matched to
+        // a coefficient half-life.
+        (c.half_life, c.q) = (Vec::new(), Some(vec![1e-4; 3]));
+        let mut m = Kalman::new(c).unwrap();
+        assert!(!m.bound_gate_into(&mut got), "before it is asked");
+        m.set_inflation_form(crate::InflationForm::Bound);
+        assert_eq!(m.bound_gate_into(&mut got), takes);
+        m.set_inflation_form(crate::InflationForm::InSample);
+        assert!(!m.bound_gate_into(&mut got), "asked for the per-row form");
+    }
+}
