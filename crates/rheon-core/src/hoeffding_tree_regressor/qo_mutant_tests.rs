@@ -910,8 +910,11 @@ fn at_the_widest_radius_the_nearest_buckets_merge() {
     let o = fed_adaptive(&[-m, 0.0, m], 2);
     assert_eq!(o.adaptive.unwrap().radius, two(1023));
     assert_eq!(w(&o), [1.0, 2.0], "-2 to 0 is wider than 0 to 1");
-    let o = fed_adaptive(&[-two(1023), 0.0, two(1023)], 2);
+    assert_eq!((o.slots[0].x_mean, o.slots[1].x_mean), (-m, m / 2.0));
+    let h = two(1023);
+    let o = fed_adaptive(&[-h, 0.0, h], 2);
     assert_eq!(w(&o), [2.0, 1.0], "a tie takes the lower pair");
+    assert_eq!((o.slots[0].x_mean, o.slots[1].x_mean), (-h / 2.0, h));
 }
 
 /// On a dyadic grid every bucket's index is its mean's, at a power-of-two
@@ -982,4 +985,50 @@ fn at_the_widest_radius_a_new_bucket_goes_to_the_nearest() {
     o.update_adaptive(m, 0.0, 1.0, 1.0, 2);
     let weights: Vec<f64> = o.slots.iter().map(|s| s.y_var.n).collect();
     assert_eq!(weights, [1.0, 3.0]);
+}
+
+/// Frozen from exact points the radius is `8 / max_slots` times their scale,
+/// capped at the power of two under their smallest gap.
+#[test]
+fn exact_points_freeze_at_the_scale_capped_by_their_gap() {
+    let frozen = |rows: &[(f64, f64)], max_slots: usize| {
+        let mut o = QoObserver::new_adaptive_provisional();
+        for &(x, w) in rows {
+            o.update_adaptive(x, 0.0, w, w * w, max_slots);
+        }
+        assert!(o.freeze_if_provisional(max_slots));
+        o.adaptive.unwrap().radius
+    };
+    // Scale 32 (the half range of two points), times 8 / 32.
+    assert_eq!(frozen(&[(0.0, 1.0), (64.0, 1.0)], 32), 8.0);
+    // The same, times 8 / 4, past the gap: the gap's power of two.
+    assert_eq!(
+        frozen(&[(0.0, 1.0), (1.0, 1.0), (2.0, 1.0), (3.0, 1.0)], 4),
+        1.0
+    );
+    // A scale times 8 / 2 past the doubles: the range over the slots.
+    let m = f64::MAX;
+    assert_eq!(frozen(&[(-m, 1.0), (m, 1.0)], 2), m / 2.0);
+}
+
+/// A grid is coarsened at the freeze only while it keeps two buckets, however
+/// wide the scale reaches.
+#[test]
+fn a_frozen_grid_keeps_two_buckets() {
+    let xs: Vec<f64> = (0..40).map(|i| f64::from(i) * 0.5).collect();
+    let mut o = fed_adaptive(&xs, 8);
+    assert!(o.freeze_if_provisional(1));
+    let r = o.adaptive.unwrap().radius;
+    for s in &o.slots {
+        assert_eq!(s.idx, slot_index(s.x_mean, r), "{s:?}");
+    }
+    let (first, last) = (o.slots.first().unwrap().idx, o.slots.last().unwrap().idx);
+    assert_eq!(o.slots.len(), 2, "{:?}", slots(&o));
+    assert_eq!(first >> 1, last >> 1, "one more doubling would leave one");
+    // A scale past the doubles coarsens nothing.
+    let m = f64::MAX;
+    let mut wide = fed_adaptive(&[-m, 0.0, m], 2);
+    let before = wide.adaptive.unwrap().radius;
+    assert!(!wide.freeze_if_provisional(2));
+    assert_eq!(wide.adaptive.unwrap().radius, before);
 }

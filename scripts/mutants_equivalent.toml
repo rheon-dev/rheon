@@ -5560,3 +5560,80 @@ mutation = "replace < with <="
 line_has = "                let idx = slot_index(x, r);\n                let pos = self.slots.partition_point(|s| s.idx < idx);"
 why = """reached only for a bucket no slot holds (one that did was updated), so \
 `s.idx < idx` and `s.idx <= idx` part no slot"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "QoObserver::freeze_if_provisional"
+mutation = "replace > with >="
+line_has = "                if g > 0.0 && g < min_gap {"
+columns = [22]
+why = """two points are never 0 apart, and a gap equal to the least so far leaves it: `min_gap` is the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "QoObserver::freeze_if_provisional"
+mutation = "replace < with <="
+line_has = "                if g > 0.0 && g < min_gap {"
+columns = [33]
+why = """two points are never 0 apart, and a gap equal to the least so far leaves it: `min_gap` is the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "QoObserver::freeze_if_provisional"
+mutation = "replace > with >="
+line_has = "                    if raw.is_finite() && raw > 0.0 {"
+columns = [47]
+why = """`raw == 0` only where the buckets at the quantiles are a few subnormals apart, so the smallest gap is too and caps the radius at its floor `r_floor` either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "QoObserver::freeze_if_provisional"
+mutation = "replace && with ||"
+line_has = "            let mut r = if min_gap.is_finite() && min_gap > 0.0 {"
+why = """at least two distinct points give a finite gap above 0, so the check is always true"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "QoObserver::freeze_if_provisional"
+mutation = "replace > with >="
+line_has = "            let mut r = if min_gap.is_finite() && min_gap > 0.0 {"
+why = """at least two distinct points give a finite gap above 0, so the check is always true"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "QoObserver::freeze_if_provisional"
+mutation = "replace > with >="
+line_has = "            if target.is_finite() && target > 0.0 {"
+columns = [45]
+why = """`target` is `8 / max_slots` times a scale above 0, far above the least subnormal for any `max_slots` a state holds, so it is never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "QoObserver::freeze_if_provisional"
+mutation = "replace > with >="
+line_has = "            while r > r_floor && slot_index(first_x, r) == slot_index(last_x, r) {"
+columns = [21]
+why = """at `r == r_floor` the mutant halves below the floor, which the check below refuses: nothing changes"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "QoObserver::freeze_if_provisional"
+mutation = "replace < with <="
+line_has = "                if !(half >= r_floor && half < r) {"
+why = """`half` is `r / 2` with `r > 0`, so it is below `r` and never equal to it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "QoObserver::freeze_if_provisional"
+mutation = "replace / with %"
+line_has = "None => (abs_diff_finite(first_x, last_x) / (max_slots as f64)).max(r_floor),"
+why = """no scale means the two quantiles are a few subnormals apart, so the smallest \
+gap is too, and caps the radius at its floor `r_floor` whatever this arm reads"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "QoObserver::freeze_if_provisional"
+mutation = "replace / with *"
+line_has = "None => (abs_diff_finite(first_x, last_x) / (max_slots as f64)).max(r_floor),"
+why = """no scale means the two quantiles are a few subnormals apart, so the smallest \
+gap is too, and caps the radius at its floor `r_floor` whatever this arm reads"""
