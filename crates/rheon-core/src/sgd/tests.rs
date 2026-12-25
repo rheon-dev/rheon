@@ -939,6 +939,27 @@ fn the_folded_gradient_check_is_the_short_circuit_verdict() {
     assert_eq!(refusals, 5 * (4 + 3 + 3 + 2));
 }
 
+/// Under AdaGrad without an `l2`, a slot's gradient is `d·z` times the
+/// weight: a residual of `1e200` on a feature of `1e-100` makes one of
+/// `1e100`, whose square the sum of squares holds, and on a feature of
+/// `1e-40` one of `1e160`, whose square it does not.
+#[test]
+fn a_slope_without_an_l2_is_judged_by_the_residual_times_its_feature() {
+    for (z, want) in [(1e-100, true), (1e-40, false)] {
+        let got = slopes_usable(
+            &[0.25, 0.25],
+            &[1.0e-100, z],
+            1e200,
+            1.0,
+            0.0,
+            f64::INFINITY,
+            true,
+            Some(&[0.0, 0.0]),
+        );
+        assert_eq!(got, want, "z {z:e}");
+    }
+}
+
 /// The one-pass check and step at a shared rate (task 314) gives the
 /// two-pass form's verdict and, slot by slot, the bits its update
 /// loop leaves in `β`, on finite rows, on rows refused for a NaN or an
