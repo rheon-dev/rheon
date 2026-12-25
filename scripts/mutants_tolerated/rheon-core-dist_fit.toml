@@ -1268,11 +1268,10 @@ why = """`d2` enters only Newton's derivative, so the root is unmoved: over `z` 
 file = "crates/rheon-core/src/dist_fit/student_t.rs"
 function = "cdf"
 mutation = "replace + with -"
-line_has = """let d = 1.0 + eta * (d1 + eta * (d2 + eta * d3));"""
+line_has = "let d = 1.0 + eta * (d1 + eta * (d2 + eta * d3));"
 columns = [37]
-kind = "rounding"
-why = """`d3` enters only Newton's derivative, so the root is unmoved: over `z` in
-±38 `x` moves by at most 1 ulp, the CDF by 2.7e-13 relative"""
+kind = "below-error"
+why = """it changes the slope Newton steps by, not the equation solved, and four steps still reach the root: over `z` from -40 to 40 at `η` from `1e-8` to `9.99e-6` the result moves at most `1.0e-14` relative where `p > 1e-20` and `3.7e-13` at `p = 1.5e-299`, against the expansion's own error there, `4.1e-8` at `z = -37.1` (60-digit `betainc`)."""
 
 [[tolerated]]
 file = "crates/rheon-core/src/dist_fit/student_t.rs"
