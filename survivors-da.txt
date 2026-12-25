@@ -1,69 +1,17 @@
-crates/rheon-core/src/multinomial/fit.rs:62:12: replace /= with %= in probs
-crates/rheon-core/src/multinomial/fit.rs:62:12: replace /= with *= in probs
-crates/rheon-core/src/multinomial/fit.rs:64:9: replace + with - in probs
-crates/rheon-core/src/multinomial/fit.rs:84:5: replace add_info with ()
-crates/rheon-core/src/multinomial/fit.rs:88:14: replace == with != in add_info
-crates/rheon-core/src/multinomial/fit.rs:92:24: replace * with / in add_info
-crates/rheon-core/src/multinomial/fit.rs:95:22: replace += with -= in add_info
-crates/rheon-core/src/multinomial/fit.rs:95:22: replace += with *= in add_info
-crates/rheon-core/src/multinomial/fit.rs:95:28: replace * with + in add_info
-crates/rheon-core/src/multinomial/fit.rs:95:28: replace * with / in add_info
 crates/rheon-core/src/multinomial/fit.rs:116:54: replace - with + in add_full_info
 crates/rheon-core/src/multinomial/fit.rs:116:54: replace - with / in add_full_info
-crates/rheon-core/src/multinomial/fit.rs:197:5: replace center with ()
-crates/rheon-core/src/multinomial/fit.rs:200:27: replace -= with /= in center
-crates/rheon-core/src/multinomial/fit.rs:207:5: replace to_frame with ()
-crates/rheon-core/src/multinomial/fit.rs:246:5: replace sym_quad -> f64 with 0.0
-crates/rheon-core/src/multinomial/fit.rs:246:5: replace sym_quad -> f64 with -1.0
-crates/rheon-core/src/multinomial/fit.rs:253:11: replace += with -= in sym_quad
-crates/rheon-core/src/multinomial/fit.rs:253:11: replace += with *= in sym_quad
-crates/rheon-core/src/multinomial/fit.rs:267:5: replace factor_in_place -> bool with true
-crates/rheon-core/src/multinomial/fit.rs:267:5: replace factor_in_place -> bool with false
-crates/rheon-core/src/multinomial/fit.rs:268:8: delete ! in factor_in_place
 crates/rheon-core/src/multinomial/fit.rs:268:20: replace && with || in factor_in_place
-crates/rheon-core/src/multinomial/fit.rs:268:14: replace > with == in factor_in_place
-crates/rheon-core/src/multinomial/fit.rs:268:14: replace > with < in factor_in_place
 crates/rheon-core/src/multinomial/fit.rs:268:14: replace > with >= in factor_in_place
-crates/rheon-core/src/multinomial/fit.rs:275:19: replace -= with += in factor_in_place
-crates/rheon-core/src/multinomial/fit.rs:277:18: replace == with != in factor_in_place
-crates/rheon-core/src/multinomial/fit.rs:279:20: delete ! in factor_in_place
 crates/rheon-core/src/multinomial/fit.rs:279:58: replace && with || in factor_in_place
 crates/rheon-core/src/multinomial/fit.rs:279:30: replace && with || in factor_in_place
-crates/rheon-core/src/multinomial/fit.rs:279:24: replace > with == in factor_in_place
-crates/rheon-core/src/multinomial/fit.rs:279:24: replace > with < in factor_in_place
 crates/rheon-core/src/multinomial/fit.rs:279:24: replace > with >= in factor_in_place
-crates/rheon-core/src/multinomial/fit.rs:279:35: replace >= with < in factor_in_place
-crates/rheon-core/src/multinomial/fit.rs:279:50: replace * with + in factor_in_place
-crates/rheon-core/src/multinomial/fit.rs:279:50: replace * with / in factor_in_place
-crates/rheon-core/src/multinomial/fit.rs:284:33: replace / with % in factor_in_place
-crates/rheon-core/src/multinomial/fit.rs:284:33: replace / with * in factor_in_place
-crates/rheon-core/src/multinomial/fit.rs:294:5: replace factor -> bool with false
-crates/rheon-core/src/multinomial/fit.rs:489:31: replace * with / in Prior<'_>::log
-crates/rheon-core/src/multinomial/fit.rs:489:26: replace * with / in Prior<'_>::log
-crates/rheon-core/src/multinomial/fit.rs:505:9: replace Prior<'_>::grad_into with ()
-crates/rheon-core/src/multinomial/fit.rs:510:27: replace * with / in Prior<'_>::grad_into
-crates/rheon-core/src/multinomial/fit.rs:510:44: replace - with / in Prior<'_>::grad_into
-crates/rheon-core/src/multinomial/fit.rs:511:31: replace * with / in Prior<'_>::grad_into
-crates/rheon-core/src/multinomial/fit.rs:519:37: replace + with * in Prior<'_>::grad_into
-crates/rheon-core/src/multinomial/fit.rs:519:32: replace * with / in Prior<'_>::grad_into
-crates/rheon-core/src/multinomial/fit.rs:522:21: replace -= with += in Prior<'_>::grad_into
-crates/rheon-core/src/multinomial/fit.rs:522:21: replace -= with /= in Prior<'_>::grad_into
-crates/rheon-core/src/multinomial/fit.rs:522:46: replace * with + in Prior<'_>::grad_into
-crates/rheon-core/src/multinomial/fit.rs:522:46: replace * with / in Prior<'_>::grad_into
-crates/rheon-core/src/multinomial/fit.rs:522:41: replace * with / in Prior<'_>::grad_into
 crates/rheon-core/src/multinomial/fit.rs:544:59: replace / with % in Prior<'_>::info_into
 crates/rheon-core/src/multinomial/fit.rs:544:59: replace / with * in Prior<'_>::info_into
-crates/rheon-core/src/multinomial/fit.rs:544:42: replace * with + in Prior<'_>::info_into
 crates/rheon-core/src/multinomial/fit.rs:544:42: replace * with / in Prior<'_>::info_into
-crates/rheon-core/src/multinomial/fit.rs:544:33: replace * with + in Prior<'_>::info_into
 crates/rheon-core/src/multinomial/fit.rs:544:33: replace * with / in Prior<'_>::info_into
 crates/rheon-core/src/multinomial/fit.rs:544:49: replace - with + in Prior<'_>::info_into
 crates/rheon-core/src/multinomial/fit.rs:544:49: replace - with / in Prior<'_>::info_into
 crates/rheon-core/src/multinomial/fit.rs:547:33: replace += with -= in Prior<'_>::info_into
-crates/rheon-core/src/multinomial/fit.rs:547:33: replace += with *= in Prior<'_>::info_into
-crates/rheon-core/src/multinomial/fit.rs:551:41: replace += with *= in Prior<'_>::info_into
-crates/rheon-core/src/multinomial/fit.rs:759:5: replace fisher_hv with ()
-crates/rheon-core/src/multinomial/fit.rs:765:19: replace * with + in fisher_hv
 crates/rheon-core/src/multinomial/fit.rs:765:19: replace * with / in fisher_hv
 crates/rheon-core/src/multinomial/fit.rs:765:34: replace - with + in fisher_hv
 crates/rheon-core/src/multinomial/fit.rs:766:14: replace != with == in fisher_hv

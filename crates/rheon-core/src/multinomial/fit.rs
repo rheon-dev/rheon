@@ -1256,3 +1256,6 @@ impl Problem<'_> {
         }
     }
 }
+
+#[cfg(test)]
+mod arithmetic_tests;
