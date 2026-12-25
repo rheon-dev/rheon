@@ -29,6 +29,9 @@ fn trained() -> SgtRegressor {
     m
 }
 
+/// A refused row: its name, features, targets, clock step and weight.
+type Case = (&'static str, Vec<f64>, Vec<Option<f64>>, f64, f64);
+
 /// A `Step` holding what a refusal must overwrite.
 fn junk() -> Step {
     Step {
@@ -84,7 +87,7 @@ fn predict_into_refuses_each_unusable_row_alone_and_takes_a_zero_step() {
 fn learn_into_refuses_each_unusable_row_alone_and_leaves_the_model() {
     let m = trained();
     let y = vec![Some(1.0), Some(1.0)];
-    let mut cases: Vec<(&str, Vec<f64>, Vec<Option<f64>>, f64, f64)> = bad_reads()
+    let mut cases: Vec<Case> = bad_reads()
         .into_iter()
         .map(|(what, x, d)| (what, x, y.clone(), d, 1.0))
         .collect();
