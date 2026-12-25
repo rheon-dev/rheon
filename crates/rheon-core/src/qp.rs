@@ -2171,6 +2171,9 @@ mod optimality_tests;
 #[cfg(test)]
 #[path = "qp_second_linalg_tests.rs"]
 mod second_linalg_tests;
+// Named to run first of this module's tests: a mutant of the refinement that
+// stops early also loops on an exact sum, and the test that fails it must run
+// before the tests it hangs.
 #[cfg(test)]
 #[path = "qp_second_subproblem_tests.rs"]
-mod second_subproblem_tests;
+mod bordered_tests;

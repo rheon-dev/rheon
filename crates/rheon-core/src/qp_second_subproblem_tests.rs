@@ -240,8 +240,8 @@ fn a_singular_block_the_sum_makes_definite_steps_to_the_minimizer() {
             };
             assert!(!direct && ray.is_none(), "{what}");
             near(m, mu, 1e-9, &what);
-            for i in 0..d {
-                near(w.p[i], p[i], 1e-9, &what);
+            for (i, (got, want)) in w.p.iter().zip(&p).enumerate() {
+                near(*got, *want, 1e-9, &format!("{what}, p{i}"));
             }
         }
     }
@@ -535,7 +535,7 @@ fn a_block_that_is_not_finite_has_no_step() {
 /// coordinates, what its rounding leaves of the sum is taken out again, and
 /// `μ` is still each coordinate's `g_i/a_i` to the rounding of its terms.
 #[test]
-fn a_solution_far_larger_than_the_sum_still_meets_it() {
+fn a_big_solution_still_meets_the_sum() {
     for scale in [1.0, 1e3, 1e6] {
         let at = At {
             h: vec![1.0, 0.0, 0.0, 1e-12],

@@ -4354,3 +4354,53 @@ mutation = "replace || with &&"
 line_has = "if left.abs() <= sum_rounding(d, size) || !helped {"
 kind = "loop"
 why = """the refinement then goes on while it halves, and a residual of exactly 0 halves 0 for ever: the solve loops"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "cholesky_strict"
+mutation = "replace + with *"
+line_has = "for i in (j + 1)..n {"
+kind = "rounding"
+why = """the loop then starts at the diagonal and forms `l_jj` again as `s / sqrt(s)` for `sqrt(s)`: at most 2 ulps apart (measured over 2e6 values), on the diagonal alone"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "jacobi_eigh"
+mutation = "replace + with *"
+line_has = """
+for q in (p + 1)..n {
+                max_off"""
+kind = "below-error"
+why = """the stop's largest entry then includes the diagonal, so the sweeps run on to 64, rotating what is between 1e-16 and 1e-15 of the largest entry: an eigenvalue moves by at most that, far under the 1e-12 below which one counts as flat, and eigenvectors turn only among eigenvalues that close"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_subproblem_psd"
+mutation = "replace < with <="
+line_has = "min_eig < -1e-6 * max_eig.max(1.0)"
+kind = "tie"
+why = """differs only for a smallest eigenvalue of exactly -1e-6 of the largest: the line between taking a negative curvature for rounding and refusing it is a convention, either side of which the block is as good"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_subproblem_psd"
+mutation = "replace > with >="
+line_has = "let curved = |j: &usize| evals[*j] > eig_tol;"
+kind = "tie"
+why = """differs only for an eigenvalue of exactly the flat limit, `1e-12` of the largest, a computed number"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_subproblem_psd"
+mutation = "replace > with >="
+line_has = "clear |= slope > STEEP * size + mixed + leaked;"
+kind = "tie"
+why = """differs only for a slope of exactly the sum of three computed roundings"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_subproblem_psd"
+mutation = "replace * with /"
+line_has = "null_norm2 += coeff * coeff;"
+kind = "below-error"
+why = """`null_norm2` is only compared with 0, and `coeff / coeff` is above it for every slope that `coeff * coeff` is: they differ for a slope under 1.5e-162, whose square is 0, where the code takes no ray and the mutant takes one"""
