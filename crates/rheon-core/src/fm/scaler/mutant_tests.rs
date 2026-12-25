@@ -2,6 +2,9 @@
 //! every row is kept with its own weight, decayed as the history is, and the
 //! mean, spread, count of rows and scale switches are taken from that list.
 
+// The loops index several per-feature lists at once, by the feature's number.
+#![allow(clippy::needless_range_loop)]
+
 use super::*;
 use crate::fm::tests::{close, lcg};
 
