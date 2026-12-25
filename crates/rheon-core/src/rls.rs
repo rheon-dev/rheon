@@ -3791,4 +3791,6 @@ mod gate_tests;
 #[cfg(test)]
 mod leverage_tests;
 #[cfg(test)]
+mod merge_info_tests;
+#[cfg(test)]
 mod survivor_tests;
