@@ -157,3 +157,8 @@ crates/rheon-polars/src/spec/warmup_rules.rs:216:9: replace Spec::start_gate -> 
 crates/rheon-polars/src/spec/warmup_rules.rs:218:13: replace && with || in Spec::start_gate
 crates/rheon-polars/src/spec/warmup_rules.rs:217:13: replace && with || in Spec::start_gate
 crates/rheon-polars/src/spec/warmup_rules.rs:217:16: delete ! in Spec::start_gate
+crates/rheon-polars/src/spec/warmup_rules.rs:208:9: replace Spec::gate_reads_bound -> bool with true
+crates/rheon-polars/src/spec/warmup_rules.rs:208:9: replace Spec::gate_reads_bound -> bool with false
+crates/rheon-polars/src/spec/warmup_rules.rs:208:53: replace && with || in Spec::gate_reads_bound
+crates/rheon-polars/src/spec/warmup_rules.rs:208:37: replace && with || in Spec::gate_reads_bound
+crates/rheon-polars/src/spec/warmup_rules.rs:208:56: delete ! in Spec::gate_reads_bound
