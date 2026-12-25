@@ -345,3 +345,77 @@ crates/rheon-core/src/holt/ets.rs:774:9: replace Holt::trend_weights_ok -> bool 
 crates/rheon-core/src/holt/ets.rs:774:29: replace && with || in Holt::trend_weights_ok
 crates/rheon-core/src/holt/ets.rs:774:32: delete ! in Holt::trend_weights_ok
 crates/rheon-core/src/holt/ets.rs:993:9: replace Holt::learn -> bool with true
+crates/rheon-core/src/holt.rs:1034:51: delete ! in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/holt.rs:1037:40: replace / with % in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/holt.rs:1037:40: replace / with * in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/holt.rs:1038:64: replace + with - in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/holt.rs:1038:64: replace + with * in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/holt.rs:1038:38: replace * with + in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/holt.rs:1038:38: replace * with / in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/holt.rs:1038:47: replace / with % in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/holt.rs:1038:47: replace / with * in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/holt.rs:1038:54: replace + with - in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/holt.rs:1038:54: replace + with * in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/holt.rs:1038:76: replace / with % in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/holt.rs:1038:76: replace / with * in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/holt.rs:1038:72: replace / with % in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/holt.rs:1038:72: replace / with * in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/holt.rs:1038:83: replace + with - in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/holt.rs:1038:83: replace + with * in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/holt.rs:1039:26: replace > with < in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/holt/ets.rs:615:46: replace && with || in Holt::read_level_weights
+crates/rheon-core/src/holt/ets.rs:620:73: replace > with >= in Holt::read_level_weights
+crates/rheon-core/src/holt/ets.rs:623:70: replace - with + in Holt::read_level_weights
+crates/rheon-core/src/holt/ets.rs:631:31: replace > with >= in Holt::read_level_weights
+crates/rheon-core/src/holt/ets.rs:631:39: replace * with / in Holt::read_level_weights
+crates/rheon-core/src/holt/ets.rs:631:46: replace + with - in Holt::read_level_weights
+crates/rheon-core/src/holt/ets.rs:663:35: replace - with + in Holt::read_known_slope
+crates/rheon-core/src/holt/ets.rs:732:52: replace > with >= in Holt::read_young_start
+crates/rheon-core/src/holt/ets.rs:993:9: replace Holt::learn -> bool with false
+crates/rheon-core/src/holt/ets.rs:994:48: replace && with || in Holt::learn
+crates/rheon-core/src/holt/ets.rs:994:42: replace < with == in Holt::learn
+crates/rheon-core/src/holt/ets.rs:994:42: replace < with > in Holt::learn
+crates/rheon-core/src/holt/ets.rs:994:66: replace == with != in Holt::learn
+crates/rheon-core/src/holt/ets.rs:996:37: replace / with % in Holt::learn
+crates/rheon-core/src/holt/ets.rs:996:37: replace / with * in Holt::learn
+crates/rheon-core/src/holt/ets.rs:1069:48: replace / with % in Holt::learn
+crates/rheon-core/src/holt/ets.rs:1069:48: replace / with * in Holt::learn
+crates/rheon-core/src/holt/ets.rs:1070:38: replace < with == in Holt::learn
+crates/rheon-core/src/holt/ets.rs:1070:38: replace < with > in Holt::learn
+crates/rheon-core/src/holt/ets.rs:1070:34: replace * with + in Holt::learn
+crates/rheon-core/src/holt/ets.rs:1071:32: replace / with % in Holt::learn
+crates/rheon-core/src/holt/ets.rs:1071:32: replace / with * in Holt::learn
+crates/rheon-core/src/holt/ets.rs:1073:31: replace / with % in Holt::learn
+crates/rheon-core/src/holt/ets.rs:1073:31: replace / with * in Holt::learn
+crates/rheon-core/src/holt/ets.rs:1073:27: replace * with + in Holt::learn
+crates/rheon-core/src/holt/ets.rs:1073:27: replace * with / in Holt::learn
+crates/rheon-core/src/holt/ets.rs:1079:43: replace * with + in Holt::learn
+crates/rheon-core/src/holt/ets.rs:1079:43: replace * with / in Holt::learn
+crates/rheon-core/src/holt/ets.rs:1085:36: replace < with == in Holt::learn
+crates/rheon-core/src/holt/ets.rs:1085:36: replace < with > in Holt::learn
+crates/rheon-core/src/holt/ets.rs:1086:44: delete - in Holt::learn
+crates/rheon-core/src/holt/ets.rs:1093:52: replace + with - in Holt::learn
+crates/rheon-core/src/holt/ets.rs:1093:52: replace + with * in Holt::learn
+crates/rheon-core/src/holt/ets.rs:1093:24: replace * with + in Holt::learn
+crates/rheon-core/src/holt/ets.rs:1093:24: replace * with / in Holt::learn
+crates/rheon-core/src/holt/ets.rs:1093:43: replace * with + in Holt::learn
+crates/rheon-core/src/holt/ets.rs:1093:43: replace * with / in Holt::learn
+crates/rheon-core/src/holt/ets.rs:1093:34: replace - with + in Holt::learn
+crates/rheon-core/src/holt/ets.rs:1093:34: replace - with / in Holt::learn
+crates/rheon-core/src/holt/ets.rs:1093:64: replace * with + in Holt::learn
+crates/rheon-core/src/holt/ets.rs:1093:64: replace * with / in Holt::learn
+crates/rheon-core/src/holt/ets.rs:1093:59: replace - with + in Holt::learn
+crates/rheon-core/src/holt/ets.rs:1093:59: replace - with / in Holt::learn
+crates/rheon-core/src/holt/ets.rs:1127:9: replace Holt::fixed_slope_clock -> f64 with 0.0
+crates/rheon-core/src/holt/ets.rs:1127:9: replace Holt::fixed_slope_clock -> f64 with 1.0
+crates/rheon-core/src/holt/ets.rs:1127:9: replace Holt::fixed_slope_clock -> f64 with -1.0
+crates/rheon-core/src/holt/ets.rs:1129:27: replace != with == in Holt::fixed_slope_clock
+crates/rheon-core/src/holt/ets.rs:1130:26: replace * with + in Holt::fixed_slope_clock
+crates/rheon-core/src/holt/ets.rs:1130:26: replace * with / in Holt::fixed_slope_clock
+crates/rheon-core/src/holt/ets.rs:1133:25: replace > with == in Holt::fixed_slope_clock
+crates/rheon-core/src/holt/ets.rs:1133:25: replace > with < in Holt::fixed_slope_clock
+crates/rheon-core/src/holt/ets.rs:1133:25: replace > with >= in Holt::fixed_slope_clock
+crates/rheon-core/src/holt/ets.rs:1135:28: replace - with + in Holt::fixed_slope_clock
+crates/rheon-core/src/holt/ets.rs:1135:28: replace - with / in Holt::fixed_slope_clock
+crates/rheon-core/src/holt/ets.rs:1135:46: replace * with + in Holt::fixed_slope_clock
+crates/rheon-core/src/holt/ets.rs:1135:46: replace * with / in Holt::fixed_slope_clock
