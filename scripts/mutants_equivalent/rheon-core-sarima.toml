@@ -28,3 +28,42 @@ mutation = "replace > with >="
 line_has = "&& weight > 0.0"
 why = """the one weight `>=` adds is 0, at which `restarts` reads `v < 0`, \
 false for a sum of weights"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sarima.rs"
+function = "<impl Clone for Scratch>::clone"
+mutation = "replace <impl Clone for Scratch>::clone -> Self with Default::default()"
+line_has = "Self::default()"
+why = """the body is `Self::default()`, which is `Default::default()` at type `Self`: the same \
+call spelled otherwise"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sarima/poly.rs"
+function = "square_product"
+mutation = "replace += with -="
+line_has = "s += x[i * r + k] * yk;"
+why = """each product is then negated, exactly, rounding being symmetric; `stationary_cov` reads \
+it only in pairs, `A P` then `(A P) A'`, and in `A A`, itself read only as `A P A'`, so the two \
+signs cancel and `P` is the same to the bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sarima/series.rs"
+function = "<impl Clone for Work>::clone"
+mutation = "replace <impl Clone for Work>::clone -> Self with Default::default()"
+line_has = "Self::default()"
+why = """the body is `Self::default()`, which is `Default::default()` at type `Self`: the same \
+call spelled otherwise"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sarima/transform.rs"
+function = "constrain_into"
+mutation = "replace *= with /="
+line_has = "for v in y.iter_mut() {\n        *v *= sign;"
+why = "`sign` is 1 or -1, and dividing by either is multiplying by it, to the bit"
+
+[[equivalent]]
+file = "crates/rheon-core/src/sarima/transform.rs"
+function = "constrain_into"
+mutation = "replace *= with /="
+line_has = "for v in dy.iter_mut() {\n        *v *= sign;"
+why = "`sign` is 1 or -1, and dividing by either is multiplying by it, to the bit"
