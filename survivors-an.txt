@@ -24,18 +24,12 @@ crates/rheon-core/src/dist_fit/t_fit.rs:329:18: replace && with || in eval_latti
 crates/rheon-core/src/dist_fit/t_fit.rs:362:18: replace && with || in info_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:362:12: replace > with >= in info_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:395:9: replace <impl Likelihood<3, 6> for TLatticeLikelihood>::shape_box -> ([f64; 3], [f64; 3]) with ([0.0; 3], [1.0; 3])
-crates/rheon-core/src/dist_fit/t_fit.rs:512:46: replace - with + in TFit::learn
 crates/rheon-core/src/dist_fit/t_fit.rs:527:20: replace * with + in TFit::learn
 crates/rheon-core/src/dist_fit/t_fit.rs:527:20: replace * with / in TFit::learn
 crates/rheon-core/src/dist_fit/t_fit.rs:527:35: replace * with / in TFit::learn
 crates/rheon-core/src/dist_fit/t_fit.rs:537:26: replace > with >= in TFit::learn
 crates/rheon-core/src/dist_fit/t_fit.rs:545:19: replace *= with += in TFit::learn
 crates/rheon-core/src/dist_fit/t_fit.rs:545:19: replace *= with /= in TFit::learn
-crates/rheon-core/src/dist_fit/t_fit.rs:608:50: replace * with / in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:608:62: replace + with - in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:608:62: replace + with * in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:623:48: replace || with && in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:623:79: replace >= with < in TFit::learn_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:636:29: replace || with && in TFit::learn_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:636:36: replace * with + in TFit::learn_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:636:36: replace * with / in TFit::learn_lattice
@@ -43,22 +37,11 @@ crates/rheon-core/src/dist_fit/t_fit.rs:636:51: replace * with / in TFit::learn_
 crates/rheon-core/src/dist_fit/t_fit.rs:646:26: replace > with >= in TFit::learn_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:655:19: replace *= with += in TFit::learn_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:655:19: replace *= with /= in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:680:42: replace * with + in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:680:42: replace * with / in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:680:69: replace * with + in TFit::learn_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:680:69: replace * with / in TFit::learn_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:703:20: delete ! in TFit::status_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:708:22: replace > with >= in TFit::status_lattice
-crates/rheon-core/src/dist_fit/t_fit.rs:708:45: replace > with >= in TFit::status_lattice
 crates/rheon-core/src/dist_fit/t_fit.rs:737:22: replace > with >= in TFit::shape_status
-crates/rheon-core/src/dist_fit/t_fit.rs:737:45: replace > with >= in TFit::shape_status
 crates/rheon-core/src/multinomial/restart.rs:19:5: replace forgotten -> bool with true
-crates/rheon-core/src/multinomial/restart.rs:19:24: replace && with || in forgotten
-crates/rheon-core/src/multinomial/restart.rs:19:10: replace < with == in forgotten
-crates/rheon-core/src/multinomial/restart.rs:19:10: replace < with > in forgotten
 crates/rheon-core/src/multinomial/restart.rs:19:10: replace < with <= in forgotten
-crates/rheon-core/src/multinomial/restart.rs:19:32: replace < with == in forgotten
-crates/rheon-core/src/multinomial/restart.rs:19:32: replace < with > in forgotten
 crates/rheon-core/src/multinomial/restart.rs:19:32: replace < with <= in forgotten
 crates/rheon-core/src/multinomial/restart.rs:34:9: replace Multinomial::forgets -> bool with true
 crates/rheon-core/src/multinomial/restart.rs:34:9: replace Multinomial::forgets -> bool with false
