@@ -56,8 +56,8 @@ functions or window operators, outside the `Moves:` grammar.
     rows held, so a trend on epoch seconds at a half-life of 10 is as good as
     on seconds from the start.
   - The row after a feature first moves is predicted from that one row's
-    slope, as in `ewridge`: 10 standard deviations of the noise rms over 400
-    streams, under the noise from the third row.
+    slope, as in `ewridge`: 12 standard deviations of the noise rms over 400
+    streams, 1.7 on the row after that and under the noise from the third.
   - A feature that goes quiet keeps its slope, where under a prior it wanders
     past 1e13 after some 50 half-lives; past some 2,100 half-lives its sums
     leave the doubles and it has no coefficient until it moves.
