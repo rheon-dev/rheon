@@ -1706,3 +1706,35 @@ mutation = "replace / with %"
 line_has = "let pw = pi * (wj / w_sum);"
 kind = "below-error"
 why = """as above, on the other centroid's share: at most 2.6e-14"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/krls/window.rs"
+function = "WindowState::len"
+mutation = "replace WindowState::len -> usize with 0"
+line_has = "        self.w.len()"
+kind = "loop"
+why = """an expired row is then never removed, so the loop over the stamps finds it again for ever: every test that drops a row hangs"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/krls/window.rs"
+function = "WindowState::drop_expired"
+mutation = "replace += with *="
+line_has = "i += 1;"
+kind = "loop"
+why = """the index stays at 0 past a row that is kept, so the loop reads that row for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/krls/window.rs"
+function = "WindowState::drop_at"
+mutation = "replace < with =="
+line_has = "if at < self.stamp.len() {"
+kind = "loop"
+why = """an expired row is then never removed, so the loop over the stamps finds it again for ever: every test that drops a row hangs"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/krls/window.rs"
+function = "WindowState::drop_at"
+mutation = "replace < with >"
+line_has = "if at < self.stamp.len() {"
+kind = "loop"
+why = """an expired row is then never removed, so the loop over the stamps finds it again for ever: every test that drops a row hangs"""

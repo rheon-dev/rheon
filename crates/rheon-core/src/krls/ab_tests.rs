@@ -1337,3 +1337,53 @@ fn a_row_is_read_against_every_atom_as_against_each() {
         }
     }
 }
+
+/// The mean weight a window's ridge was sized at is written only once it is
+/// not 1, and comes back as written.
+#[test]
+fn a_window_writes_the_weight_its_ridge_was_sized_at_only_once_it_is_not_1() {
+    use super::window::WindowState;
+    let has = |w: &WindowState| {
+        let bytes = rmp_serde::to_vec_named(w).unwrap();
+        let back: WindowState = rmp_serde::from_slice(&bytes).unwrap();
+        assert_eq!(back.sized, w.sized);
+        bytes.windows(5).any(|b| b == b"sized")
+    };
+    let mut w = WindowState::new(2);
+    assert!(!has(&w));
+    w.sized = 2.0;
+    assert!(has(&w));
+    w.sized = 0.5;
+    assert!(has(&w));
+}
+
+/// A row dropped from the middle of the window takes its own features,
+/// targets, weight and stamp, and leaves the factor of the system without
+/// its row and column.
+#[test]
+fn a_row_dropped_from_the_middle_takes_its_own_targets() {
+    use super::window::WindowState;
+    let mut w = WindowState::new(3);
+    w.x.extend([1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
+    w.y.extend([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0]);
+    w.w.extend([0.5, 1.5, 2.5]);
+    w.stamp
+        .extend([Stamp::from(1.0), Stamp::from(2.0), Stamp::from(3.0)]);
+    let l = [2.0, 0.5, 3.0, 0.25, 0.75, 4.0];
+    w.l_w = l.to_vec();
+    w.drop_at(1, 2, 3, &mut Vec::new());
+    assert_eq!(w.x, [1.0, 2.0, 5.0, 6.0]);
+    assert_eq!(w.y, [1.0, 2.0, 3.0, 7.0, 8.0, 9.0]);
+    assert_eq!(w.w, [0.5, 2.5]);
+    assert_eq!(w.stamp, [Stamp::from(1.0), Stamp::from(3.0)]);
+    // Rows 0 and 2 of `L L'`.
+    let want = [4.0, 0.5, 0.0625 + 0.5625 + 16.0];
+    let got = [
+        w.l_w[0] * w.l_w[0],
+        w.l_w[1] * w.l_w[0],
+        w.l_w[1] * w.l_w[1] + w.l_w[2] * w.l_w[2],
+    ];
+    for (g, e) in got.iter().zip(want) {
+        assert!((g - e).abs() < 1e-12, "{got:?}");
+    }
+}

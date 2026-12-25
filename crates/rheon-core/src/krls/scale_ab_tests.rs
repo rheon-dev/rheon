@@ -1007,3 +1007,44 @@ fn a_scale_state_counts_its_bytes_and_freezes_once() {
     }
     assert!(!s.is_frozen());
 }
+
+/// A frozen state is refused on reload where any one of its fields could not
+/// have been written.
+#[test]
+fn a_frozen_state_is_refused_where_one_field_could_not_have_been_written() {
+    type Spoil = fn(&mut ScaleState);
+    fn parts(s: &mut ScaleState) -> (&mut Vec<f64>, &mut Vec<f64>, &mut f64, &mut f64) {
+        let ScaleState::Frozen {
+            inv_sd,
+            drift_var,
+            w_unit,
+            h_drift,
+            ..
+        } = s
+        else {
+            panic!("not frozen")
+        };
+        (inv_sd, drift_var, w_unit, h_drift)
+    }
+    let good = frozen(&[1.0, 0.0], &[0.0, 0.0], 1.0, 64.0);
+    assert!(good.has_shape(2));
+    assert!(!good.has_shape(1));
+    let breaks: [(&str, Spoil); 9] = [
+        ("a scale below 0", |s| parts(s).0[0] = -1.0),
+        ("no scale above 0", |s| parts(s).0[0] = 0.0),
+        ("a variance below 0", |s| parts(s).1[0] = -1.0),
+        ("an infinite variance", |s| parts(s).1[0] = f64::INFINITY),
+        ("a short variance", |s| {
+            parts(s).1.pop();
+        }),
+        ("a unit of 0", |s| *parts(s).2 = 0.0),
+        ("an infinite unit", |s| *parts(s).2 = f64::INFINITY),
+        ("a half-life under 1", |s| *parts(s).3 = 0.5),
+        ("an infinite half-life", |s| *parts(s).3 = f64::INFINITY),
+    ];
+    for (what, spoil) in breaks {
+        let mut s = good.clone();
+        spoil(&mut s);
+        assert!(!s.has_shape(2), "{what}");
+    }
+}

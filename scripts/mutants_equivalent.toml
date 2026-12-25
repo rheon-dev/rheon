@@ -6332,3 +6332,17 @@ mutation = "replace / with %"
 line_has = "let s_fallback = if w90 > 0.0 && (w90 / C_Q90).is_finite() {"
 columns = [55]
 why = """a remainder is finite for every finite distance, as the quotient is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/window.rs"
+function = "WindowState::drop_at"
+mutation = "replace < with <="
+line_has = "if at < self.stamp.len() {"
+why = """the two differ only at the stamps' length, which `at`, below the rows' count, reaches only where no stamps are kept: removing from an empty queue does nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/window.rs"
+function = "WindowState::drop_at"
+mutation = "replace - with +"
+line_has = "drop_v.reserve(nm - at);"
+why = """only the capacity reserved moves"""
