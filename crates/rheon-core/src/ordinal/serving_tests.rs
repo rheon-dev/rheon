@@ -38,11 +38,14 @@ fn a_read_waits_for_the_start_and_the_floor() {
             "row {i}: {pred:?}"
         );
         assert_eq!(pred.len(), 4);
+        // Nothing is identified until the start installs a fit.
+        assert_eq!(m.own_reason(), Reason::NotIdentified);
         let (x, y) = row(i);
         m.step(&x, &[Some(y)], 1.0, 1.0);
         i += 1;
         assert!(i < 500, "the start never installed");
     }
+    assert_eq!(m.own_reason(), Reason::None);
     let (passed, pred) = served(&m, i as f64);
     assert!(passed && pred.iter().all(|p| !p.is_nan()), "{pred:?}");
     assert!((pred[1] + pred[2] + pred[3] - 1.0).abs() < 1e-12);

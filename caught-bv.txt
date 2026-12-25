@@ -96,3 +96,4 @@ crates/rheon-core/src/start_gate.rs:216:9: replace StartGate::restart with ()
 crates/rheon-core/src/start_gate.rs:232:9: replace StartGate::merged -> Self with Default::default()
 crates/rheon-core/src/start_gate.rs:242:64: replace * with + in StartGate::merged
 crates/rheon-core/src/start_gate.rs:242:64: replace * with / in StartGate::merged
+crates/rheon-core/src/ordinal.rs:2456:9: replace <impl OnlineModel for Ordinal>::own_reason -> Reason with Default::default()

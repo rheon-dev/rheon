@@ -47,7 +47,6 @@ crates/rheon-core/src/ordinal.rs:1324:43: replace - with / in Ordinal::gate_pass
 crates/rheon-core/src/ordinal.rs:1325:38: replace * with + in Ordinal::gate_passes
 crates/rheon-core/src/ordinal.rs:1325:38: replace * with / in Ordinal::gate_passes
 crates/rheon-core/src/ordinal.rs:1336:20: delete ! in Ordinal::gate_passes
-crates/rheon-core/src/ordinal.rs:2456:9: replace <impl OnlineModel for Ordinal>::own_reason -> Reason with Default::default()
 crates/rheon-core/src/ordinal.rs:2482:9: replace <impl OnlineModel for Ordinal>::hold_row_age with ()
 crates/rheon-core/src/ordinal/pairs.rs:25:5: replace log_odds_variance -> f64 with 0.0
 crates/rheon-core/src/ordinal/pairs.rs:25:5: replace log_odds_variance -> f64 with 1.0
