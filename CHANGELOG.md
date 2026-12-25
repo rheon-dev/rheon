@@ -75,7 +75,7 @@ functions or window operators, outside the `Moves:` grammar.
   - A row far from every class now goes to the class with the fewest rows, whose
     density has the heaviest tails. With 3,000 rows of two classes, one at 3%, a
     row 10 standard deviations out gives the rare class 0.9999 under `"full"`,
-    where the Gaussians gave it 0.004.
+    where the Gaussians gave it next to nothing.
   - On heavy-tailed or skewed features a class's own size is a noisier estimate
     than the pool's. At a half-life of 20, settled, 12 lognormal features read
     1.21 where a prior without it reads 1.18, and 12 features of a t of 3

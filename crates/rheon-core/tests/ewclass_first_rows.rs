@@ -232,3 +232,44 @@ fn a_tight_class_is_not_swamped_by_the_others() {
         }
     }
 }
+
+/// A class in units some 160 decades under a value learned in another: its
+/// share of the pooled variance is among the smallest doubles. Every step
+/// returns, and the row at that class's own point is called it.
+#[test]
+fn a_class_in_tiny_units_beside_a_wild_value_is_scored() {
+    for covariance in [Covariance::Full, Covariance::Diagonal] {
+        for tenth in 0..60 {
+            let unit = 10f64.powf(-104.0 + 0.1 * f64::from(tenth));
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let mut m = EwClass::new(EwClassCfg {
+                    n_features: 1,
+                    n_classes: 2,
+                    decay: Decay::Halflife(f64::INFINITY),
+                    min_weight: 0.0,
+                    covariance,
+                    precision_prior: 0.1,
+                    window: None,
+                    window_every: None,
+                    max_rows_between_snapshots: None,
+                    shrinkage: None,
+                })
+                .unwrap();
+                for x in [0.3, -0.7, 0.5, -0.1, 0.9, -0.4] {
+                    m.step(&[unit * x], &[Some(0.0)], 1.0, 1.0);
+                }
+                for x in [2.0, 2.5, 1e60] {
+                    m.step(&[x], &[Some(1.0)], 1.0, 1.0);
+                }
+                tx.send(m.step(&[0.0], &[None], 1.0, 1.0).pred)
+            });
+            let at = format!("{covariance:?} unit={unit:e}");
+            let out = rx
+                .recv_timeout(std::time::Duration::from_secs(20))
+                .unwrap_or_else(|_| panic!("{at}: no return in 20 seconds"));
+            assert!(out.iter().all(|v| v.is_finite()), "{at}: {out:?}");
+            assert_eq!(out[0], 0.0, "{at}: {out:?}");
+        }
+    }
+}

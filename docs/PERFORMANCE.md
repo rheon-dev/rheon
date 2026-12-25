@@ -131,12 +131,22 @@ Throughput in rows per second for each of the twenty-two models shipped in 2.0.0
 
 | model | settings | rows/sec | what sets its speed |
 |---|---|---:|---|
-| `ew_class` | k=20, 3 classes, full covariance | 677,429 | Cholesky-factors a `k × k` matrix per class per row |
-| `ew_class` | k=20, 3 classes, tied covariance | 699,052 | |
-| `ew_class` | k=20, 3 classes, diagonal | 3,140,860 | |
+| `ew_class` | k=20, 3 classes, full covariance | 677,429 | the 2.2.0 build, which factored one class's `k × k` matrix a row: see below |
+| `ew_class` | k=20, 3 classes, tied covariance | 699,052 | the 2.2.0 build |
+| `ew_class` | k=20, 3 classes, diagonal | 3,140,860 | the 2.2.0 build |
 | `kmeans` | 4 features, K=8 | 4,944,615 | computes distance to each center |
 | `kmeans` | k=20, K=8 | 3,150,129 | computes distance to each center |
 | `micro` | 4 features, `eps=1` | 6,884,622 | computes distance to each center |
+
+**`ew_class` has cost more a row since the table was measured, because each class is now scored by its predictive density.** `"full"` factors every class's matrix at every row, since the covariance the classes share is part of each. The model alone was timed on 2026-12-24, at 20 features and 3 classes. The release build of `rheon-core` ran in a Linux x86-64 container, best of 15 runs over 4,000 rows:
+
+| covariance | 2.2.0, µs a row | now, µs a row |
+|---|---:|---:|
+| `"full"` | 3.1 | 6.9 |
+| `"tied"` | 2.9 | 3.0 |
+| `"diag"` | 0.45 | 1.1 |
+
+On arm64 the three now take 4.2, 1.7 and 0.9 µs, so `"diag"` is two to three times faster than `"tied"` and five to six times faster than `"full"`.
 
 [Sequential tests and regimes](models/regimes.md):
 

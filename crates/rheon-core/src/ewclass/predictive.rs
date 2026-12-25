@@ -61,14 +61,25 @@ fn dof(n: f64, means: f64) -> f64 {
 /// rises, so Newton's steps from below the root rise to it. They stop at the
 /// rounding floor: at a step whose square, which bounds what is left, is under
 /// the rounding of `v`, or at one that does not rise. Then `n t e^−u = 3 v`
-/// gives `τ` with no exponential. At `t = 0`, rows all alike, `v` is 0 and
-/// `τ = e^(−(n − 1)/3)`.
+/// gives `τ` with no exponential. At `t = 0`, rows all alike, the root is
+/// `v = 0` and `τ = e^(−(n − 1)/3)`, and next to it `τ` is that to the
+/// rounding.
 pub(super) fn centre_scale(n: f64, t: f64) -> f64 {
     let shift = (n - 1.0) / PRIOR_NU;
     // A class that has decayed to next to nothing of the total can have a `t`
     // past every double.
     let scatter = (n / PRIOR_NU * t).min(f64::MAX);
     let level = scatter.ln() + shift;
+    // Where `e^level` is under half the rounding of 1 (`2^-53 = e^-36.7`) the
+    // solve can add nothing to it: `v = e^level (1 − e^level + ...)`, which is
+    // `e^level` in doubles. So `τ` is its limit at `t = 0`. A root among the
+    // smallest doubles is not to be stepped to, since `v + v step` there
+    // rounds back to `v`. Above, `v` is over `e^-38`, and a step that does
+    // not end the loop is over 1e-8 of it: `v` rises at every one, and the
+    // loop ends.
+    if level < -37.0 {
+        return (-shift).exp();
+    }
     // Below the root: `v = level − ln v` with `v <= level` where `level > 1`,
     // and `v e^v = w` with `e^v <= 1 + w` everywhere.
     let mut v = if level > 1.0 {
@@ -77,9 +88,11 @@ pub(super) fn centre_scale(n: f64, t: f64) -> f64 {
         let w = level.exp();
         w / (1.0 + w)
     };
-    while v > 0.0 {
+    loop {
         let step = (level - v - v.ln()) / (v + 1.0);
-        if step <= 0.0 {
+        let rises = step > 0.0;
+        // A NaN does not rise either.
+        if !rises {
             break;
         }
         let left = step * step / (2.0 * (v + 1.0));
@@ -88,7 +101,7 @@ pub(super) fn centre_scale(n: f64, t: f64) -> f64 {
             break;
         }
     }
-    if v > 0.0 { scatter / v } else { (-shift).exp() }
+    scatter / v
 }
 
 /// What the `k`-variate t of `nu` degrees of freedom has in its log density

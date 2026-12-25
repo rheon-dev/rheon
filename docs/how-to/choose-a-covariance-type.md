@@ -19,7 +19,7 @@ Each class maintains a weight, mean vector, and covariance matrix, and incoming 
 |---|---|
 | `"full"` (default; quadratic discriminant analysis) | General default whenever classes may differ in feature variances or correlations |
 | `"tied"` (linear discriminant analysis; one shared covariance) | Classes differ in location (means) while sharing a similar spread, reducing parameter count |
-| `"diag"` (Gaussian naive Bayes; per-class variances only) | Throughput is the priority: at 20 features and three classes it runs roughly three times faster than `"tied"` and six times faster than `"full"` ([Rows a second for each model](../PERFORMANCE.md#rows-a-second-for-each-model)), and the gap widens with feature count. Because `"diag"` ignores correlations, classes with identical marginals and opposite correlations look indistinguishable |
+| `"diag"` (Gaussian naive Bayes; per-class variances only) | Throughput is the priority: at 20 features and three classes it runs two to three times faster than `"tied"` and five to six times faster than `"full"` ([Rows a second for each model](../PERFORMANCE.md#rows-a-second-for-each-model)), and the gap widens with feature count. Because `"diag"` ignores correlations, classes with identical marginals and opposite correlations look indistinguishable |
 
 1. **Start with `"full"`** as the baseline that captures every class's feature correlations.
 2. **Add `"tied"` and `"diag"` specs side by side in the same bank,** naming each spec after its shape.

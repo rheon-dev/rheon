@@ -272,6 +272,46 @@ fn a_classs_size_is_the_root_of_its_equation() {
     }
 }
 
+/// What `f` gives, or a failure where it has not returned in 20 seconds.
+fn returned<T: Send + 'static>(at: &str, f: impl FnOnce() -> T + Send + 'static) -> T {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || tx.send(f()));
+    rx.recv_timeout(std::time::Duration::from_secs(20))
+        .unwrap_or_else(|_| panic!("{at}: no return in 20 seconds"))
+}
+
+/// Sizes among the smallest doubles, where the root itself would have a few
+/// bits or none, are solved, and so is one on each side of the level under
+/// which the root is taken as its limit: of ordinary doubles, and (from 2,080
+/// rows alike but for the rounding) of the smallest.
+#[test]
+fn a_classs_size_is_solved_down_to_the_smallest_double() {
+    let edge = |by: f64| 3.0 * (-37.0_f64 + by).exp();
+    let mut cases = vec![
+        (1.0, edge(-1e-3)),
+        (1.0, edge(1e-3)),
+        (2_080.0, 1e-320),
+        (2_100.0, 1e-320),
+    ];
+    for n in [1.2, 2.0, 6.0, 19.0] {
+        cases.extend([5e-324, 1e-320, 1e-310].map(|t| (n, t)));
+    }
+    for (n, t) in cases {
+        let at = format!("n={n} t={t:e}");
+        let (got, want) = (
+            returned(&at, move || predictive::centre_scale(n, t)),
+            size_by_halving(n, t),
+        );
+        assert!((got / want - 1.0).abs() < 1e-12, "{at}: {got} {want}");
+    }
+    // What is no size gives a NaN, or some number, and returns.
+    for (n, t) in [(f64::NAN, 1.0), (2.0, f64::NAN), (f64::INFINITY, 1.0)] {
+        returned(&format!("n={n} t={t}"), move || {
+            predictive::centre_scale(n, t)
+        });
+    }
+}
+
 /// A class whose rows are all alike, from its first two on and long after the
 /// ridge has faded, beside classes that vary: every probability is a number,
 /// and a row at the class's own point is called it.
