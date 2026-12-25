@@ -10,7 +10,8 @@ projection. The layout is unchanged; the state holds nothing of it.
 **What moves.** Nothing seen. No fixture of `rheon-core` moves, `garch_figarch` included. Against 2.2.0, 30 `garch`,
 `gjr` and `egarch` streams of 3,000 rows (normal shocks, and Student-t's for the first two) give the same bits in
 every output. Six `figarch` streams were run too and show nothing: their start had not ended by row 3,000, so
-they gave no variance to compare. @@FIG@@
+they gave no variance to compare. On 12 further `figarch` streams of 6,000 rows, whose starts did end, none of 8,135
+projections was solved again, so none can have moved; nor was one of 2,617 on 48 streams of the other three.
 
 An earlier form of the check did move `garch_figarch`, by 6.3e-8 of `omega`. It read a bound at 0 against no size of
 its own, so it sent points the sweeps had right to 1e-14 to the exact solve, and those last bits turned the fit's path.
