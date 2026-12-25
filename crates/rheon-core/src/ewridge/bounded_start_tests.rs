@@ -15,6 +15,78 @@ impl Draw {
     }
 }
 
+fn model(
+    (sum, intercept, standardize): (bool, bool, bool),
+    ridge: f64,
+    prior: Option<f64>,
+    total: Option<f64>,
+) -> EwRidge {
+    EwRidge::new(EwRidgeCfg {
+        n_features: 2,
+        n_targets: 1,
+        fit_intercept: intercept,
+        decay: Decay::Halflife(20.0),
+        ridge: vec![ridge],
+        standardize,
+        ridge_scale: sum,
+        min_weight: 0.0,
+        constraint: Some(Constraint {
+            lo: vec![f64::NEG_INFINITY, -20.0],
+            hi: vec![0.4, 20.0],
+            sum: total,
+        }),
+        prior_weight: prior,
+        feature_sets: vec![],
+        session_shrink: None,
+        long_half_life: None,
+        coef_prior: None,
+        solve_every: 0.0,
+        max_rows_between_solves: 1,
+        solve_share: None,
+        gram_block_rows: 0,
+        target_gaps: TargetGaps::OwnRows,
+        window: None,
+        window_every: None,
+        max_rows_between_snapshots: None,
+        constraints: None,
+        evidence: None,
+        prior_include_intercept: true,
+    })
+    .unwrap()
+}
+
+/// The failures the last 20 of 40 rows count.
+fn counted(sum: bool, intercept: bool, apart: f64, ridge: f64) -> u64 {
+    let mut m = model((sum, intercept, false), ridge, None, None);
+    let mut r = Draw(0x9E37_79B9_7F4A_7C15);
+    let mut before = 0;
+    for i in 0..40 {
+        if i == 20 {
+            before = m.solve_failures;
+        }
+        let a = r.unit() - 0.5;
+        let x = [a, a + apart * (r.unit() - 0.5)];
+        m.step(&x, &[Some(0.7 * a)], 1.0, 1.0);
+    }
+    m.solve_failures - before
+}
+
+/// A solve of equal columns with no ridge is counted as one the rows do not
+/// decide, as often on the sum scale as on the mean; with a ridge, or columns
+/// that part, none is.
+#[test]
+fn a_singular_bounded_solve_is_counted_on_both_scales() {
+    for intercept in [false, true] {
+        let mean = counted(false, intercept, 0.0, 0.0);
+        assert!(mean >= 20, "{mean}");
+        assert_eq!(counted(true, intercept, 0.0, 0.0), mean, "{intercept}");
+        for sum in [false, true] {
+            assert_eq!(counted(sum, intercept, 0.0, 1e-3), 0, "{sum} {intercept}");
+            assert_eq!(counted(sum, intercept, 1.0, 0.0), 0, "{sum} {intercept}");
+        }
+    }
+}
+
 #[test]
 fn a_bounded_fit_forgets_the_fit_before_it() {
     let mut cases = 0;
@@ -38,38 +110,7 @@ fn a_bounded_fit_forgets_the_fit_before_it() {
             for apart in [0.0, 1e-7, 1e-5, 1e-4, 1e-3, 3e-3, 1e-2, 0.1, 1.0] {
                 for total in [None, Some(0.3)] {
                     let k = 2 + usize::from(intercept);
-                    let mut m = EwRidge::new(EwRidgeCfg {
-                        n_features: 2,
-                        n_targets: 1,
-                        fit_intercept: intercept,
-                        decay: Decay::Halflife(20.0),
-                        ridge: vec![ridge],
-                        standardize,
-                        ridge_scale: sum,
-                        min_weight: 0.0,
-                        constraint: Some(Constraint {
-                            lo: vec![f64::NEG_INFINITY, -20.0],
-                            hi: vec![0.4, 20.0],
-                            sum: total,
-                        }),
-                        prior_weight: prior,
-                        feature_sets: vec![],
-                        session_shrink: None,
-                        long_half_life: None,
-                        coef_prior: None,
-                        solve_every: 0.0,
-                        max_rows_between_solves: 1,
-                        solve_share: None,
-                        gram_block_rows: 0,
-                        target_gaps: TargetGaps::OwnRows,
-                        window: None,
-                        window_every: None,
-                        max_rows_between_snapshots: None,
-                        constraints: None,
-                        evidence: None,
-                        prior_include_intercept: true,
-                    })
-                    .unwrap();
+                    let mut m = model((sum, intercept, standardize), ridge, prior, total);
                     let mut r = Draw(0x9E37_79B9_7F4A_7C15);
                     for i in 0..60 {
                         let a = r.unit() - 0.5;
