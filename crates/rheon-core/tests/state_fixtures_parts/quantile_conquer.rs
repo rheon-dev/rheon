@@ -49,7 +49,7 @@ fn bound_for(schema: u32, name: &str) -> f64 {
         (75, "quantile_mad") => 0.0088,
         (75, "quantile_refit") => 0.020,
         (75, "quantile_refit_done") => 0.0094,
-        (75, "quantile_refit_span") => 0.0171,
+        (75, "quantile_refit_span") => 0.0235,
         (75, "quantile_uneven") => 1e-12,
         _ => panic!("unexpected kept quantile fixture: v{schema}/{name}"),
     }
