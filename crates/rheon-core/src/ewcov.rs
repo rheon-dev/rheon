@@ -5113,3 +5113,7 @@ mod mutant_tests;
 
 #[cfg(test)]
 mod read_tests;
+
+#[cfg(test)]
+#[path = "ewcov/bytes_tests.rs"]
+mod bytes_tests;
