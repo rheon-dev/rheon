@@ -50,3 +50,12 @@ crates/rheon-core/src/tobit.rs:1183:9: replace Tobit::recurse with ()
 crates/rheon-core/src/tobit/refit.rs:121:9: replace Tobit::recompute_exact_weights with ()
 crates/rheon-core/src/window.rs:2216:5: replace stamp_slot -> usize with 0
 crates/rheon-core/src/window.rs:2216:5: replace stamp_slot -> usize with 1
+crates/rheon-core/src/ewridge/relative.rs:158:9: replace EwRidge::fill_relative_centred_full with ()
+crates/rheon-core/src/ewridge/relative.rs:163:56: replace + with * in EwRidge::fill_relative_centred_full
+crates/rheon-core/src/ewridge/relative.rs:163:56: replace + with - in EwRidge::fill_relative_centred_full
+crates/rheon-core/src/ewridge/settle.rs:474:9: replace EwRidge::cut_copy_reusing -> Option<Self> with None
+crates/rheon-core/src/ewridge/settle.rs:474:9: replace EwRidge::cut_copy_reusing -> Option<Self> with Some(Default::default())
+crates/rheon-core/src/ewridge/settle.rs:481:62: replace + with * in EwRidge::cut_copy_reusing
+crates/rheon-core/src/ewridge/settle.rs:481:62: replace + with - in EwRidge::cut_copy_reusing
+crates/rheon-core/src/ewridge/settle.rs:514:58: replace + with * in EwRidge::cut_copy_reusing
+crates/rheon-core/src/ewridge/settle.rs:514:58: replace + with - in EwRidge::cut_copy_reusing
