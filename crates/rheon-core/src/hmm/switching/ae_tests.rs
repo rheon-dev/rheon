@@ -1113,3 +1113,30 @@ fn a_held_weight_ages_by_the_clock() {
     assert!(!m.seeded);
     assert_eq!(m.buffer[0].1, 1.5);
 }
+
+/// A target the regressors fit exactly leaves no residual to start the
+/// variances from: they start at the rounding of the target's scale, and the
+/// prior holds them there.
+#[test]
+fn an_exact_fit_starts_the_variances_at_the_targets_rounding() {
+    let mut c = regression(2, true);
+    c.warm_rows = 8;
+    // A ridge below the rounding, so that the fit is exact.
+    c.precision_prior = 1e-300;
+    let sc = c.extras.as_deref_mut().unwrap().switching.as_deref_mut();
+    let sc = sc.unwrap();
+    sc.intercept = false;
+    sc.switching = vec![true];
+    let mut m = Hmm::new(c).unwrap();
+    for _ in 0..8 {
+        m.step(&[1.0], &[Some(3.0)], 1.0, 1.0);
+    }
+    let sw = m.sw().unwrap();
+    assert_eq!(sw.coef, [3.0, 3.0]);
+    // The mean square of the target is 9; each regime holds half the rows'
+    // weight of 8, and `prior_rows` is 1.
+    let want = f64::EPSILON * 10.0 / 5.0;
+    for v in &sw.var {
+        assert!((v - want).abs() < 1e-12 * want, "{v} {want}");
+    }
+}
