@@ -188,3 +188,15 @@ fn ew_class_answers_at_the_window_of_its_row() {
     };
     ss_check(|| EwClass::new(cfg.clone()).unwrap(), 1, kish_label, true);
 }
+
+#[test]
+fn marginal_answers_at_the_window_of_its_row() {
+    let cfg = MarginalCfg {
+        decay: kw_flat(),
+        window: Some(SS_WINDOW),
+        min_weight: vec![SS_FLOOR; 2],
+        lags: Vec::new(),
+        ..marginal_cfg()
+    };
+    ss_check(|| Marginal::new(cfg.clone()).unwrap(), 2, kish_line, true);
+}
