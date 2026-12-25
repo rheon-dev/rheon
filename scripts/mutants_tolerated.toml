@@ -4998,3 +4998,94 @@ kind = "input-bound"
 why = """the count of a standardized bounded solve that stopped at its iteration \
 cap, max(10 d, 200) steps of the active set, which no input here reaches at any \
 size a test builds; the failed solve's count beside it is held by a test"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace * with +"
+line_has = "for &val in &w.c_cur[pos * k..(pos + 1) * k] {"
+columns = [50]
+kind = "input-bound"
+why = """`row_max` only sets `f_lim = min(1e280 / row_max, 1e140)`, which is 1e140 while every entry of the factor is at most 1e140. The two part only past that, a coefficient standard deviation of 1e140 (a prior variance above 1e280)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace * with /"
+line_has = "for &val in &w.c_cur[pos * k..(pos + 1) * k] {"
+columns = [50]
+kind = "input-bound"
+why = """`row_max` only sets `f_lim = min(1e280 / row_max, 1e140)`, which is 1e140 while every entry of the factor is at most 1e140. The two part only past that, a coefficient standard deviation of 1e140 (a prior variance above 1e280)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace + with *"
+line_has = "for &val in &w.c_cur[pos * k..(pos + 1) * k] {"
+columns = [60]
+kind = "input-bound"
+why = """`row_max` only sets `f_lim = min(1e280 / row_max, 1e140)`, which is 1e140 while every entry of the factor is at most 1e140. The two part only past that, a coefficient standard deviation of 1e140 (a prior variance above 1e280)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace > with =="
+line_has = "let f_lim = if row_max > 0.0 {"
+kind = "input-bound"
+why = """`row_max` only sets `f_lim = min(1e280 / row_max, 1e140)`, which is 1e140 while every entry of the factor is at most 1e140. The two part only past that, a coefficient standard deviation of 1e140 (a prior variance above 1e280)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace > with <"
+line_has = "let f_lim = if row_max > 0.0 {"
+kind = "input-bound"
+why = """`row_max` only sets `f_lim = min(1e280 / row_max, 1e140)`, which is 1e140 while every entry of the factor is at most 1e140. The two part only past that, a coefficient standard deviation of 1e140 (a prior variance above 1e280)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace < with <="
+line_has = "if w.evals.first().is_some_and(|&lam| lam < -1e-9 * max_ev) {"
+kind = "tie"
+why = """the two part only where the smallest eigenvalue is exactly `-1e-9` times the largest, both from the decomposition"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace / with %"
+line_has = "ln.sqrt() / lam.sqrt()"
+kind = "input-bound"
+why = """`ln / lam` is not a normal double only where the eigenvalue is past `4.5e307` times its cap"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace / with *"
+line_has = "ln.sqrt() / lam.sqrt()"
+kind = "input-bound"
+why = """`ln / lam` is not a normal double only where the eigenvalue is past `4.5e307` times its cap"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_legacy_elapsed"
+mutation = "replace > with >="
+line_has = "let uniform = if legacy_revert_rate > 0.0 {"
+kind = "rounding"
+why = """at rate 0 the eigen step and `apply_discount_in` are the same law: they part by the rounding of which of the two computes it"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/horizons.rs"
+function = "Kalman::forecasts_into"
+mutation = "replace && with ||"
+line_has = "if dt != 0.0 && !not_sized {"
+kind = "rounding"
+why = """at `dt = 0` or on a covariance with no size, ageing by the span changes nothing: the discount at a factor of 1 rebuilds a capped covariance to rounding, and explicit noise adds 0"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace || with &&"
+line_has = "if sg <= 0.0 || !sg.is_finite() {"
+kind = "rounding"
+why = """a finite factor has finite singular values, and at `sg = 0` the direction adds nothing to the factor itself; `s` is 1 in place of 0 there, which with pinned slots also multiplies their coupling to it, a 0 to rounding: the two part in last bits (in the second reading's port, 1786 of 2000 such cases)"""
