@@ -49,9 +49,9 @@ file = "crates/rheon-core/src/qp.rs"
 function = "solve_ridge_qp"
 mutation = "replace && with ||"
 line_has = "&& work.hi_s.iter().all(|v| !v.is_nan())"
-why = """`solve_qp` refuses a NaN bound and a start that is not finite before it \\
-does anything, with the same `Failed`, 0 iterations and NaN output; the sum \\
-row `1 / di` is finite and positive for every finite positive `di`, so the \\
+why = """`solve_qp` refuses a NaN bound and a start that is not finite before it \
+does anything, with the same `Failed`, 0 iterations and NaN output; the sum \
+row `1 / di` is finite and positive for every finite positive `di`, so the \
 guard only returns early what the solver would return"""
 
 [[equivalent]]
@@ -66,7 +66,7 @@ file = "crates/rheon-core/src/qp.rs"
 function = "solve_ridge_qp"
 mutation = "replace && with ||"
 line_has = "&& work.a_s.iter().all(|v| v.is_finite() && *v > 0.0);"
-why = """as on the lines above; and `v.is_finite() || *v > 0.0` holds, as \\
+why = """as on the lines above; and `v.is_finite() || *v > 0.0` holds, as \
 `&&` does, for `1 / di` of a finite positive `di`"""
 
 [[equivalent]]
@@ -74,7 +74,7 @@ file = "crates/rheon-core/src/qp.rs"
 function = "solve_ridge_qp"
 mutation = "replace > with >="
 line_has = "&& work.a_s.iter().all(|v| v.is_finite() && *v > 0.0);"
-why = """`v = 1 / di` of a finite `di > 0`, a square root of a finite double, \\
+why = """`v = 1 / di` of a finite `di > 0`, a square root of a finite double, \
 lies between about 7e-155 and 5e161 and is never 0"""
 
 [[equivalent]]
@@ -82,7 +82,7 @@ file = "crates/rheon-core/src/qp.rs"
 function = "solve_qp"
 mutation = "replace > with >="
 line_has = "if diag > 0.0 {"
-why = """the two part only at a zero diagonal, whose root, 0 or -0, the \\
+why = """the two part only at a zero diagonal, whose root, 0 or -0, the \
 `s > 0.0` below leaves out: the scale stays 1"""
 
 [[equivalent]]
@@ -90,7 +90,7 @@ file = "crates/rheon-core/src/qp.rs"
 function = "solve_qp"
 mutation = "replace && with ||"
 line_has = "if s.is_finite() && s > 0.0 {"
-why = """`s` is the square root of a diagonal that is finite (checked above) \\
+why = """`s` is the square root of a diagonal that is finite (checked above) \
 and positive, so it is finite and positive: both hold"""
 
 [[equivalent]]
@@ -105,10 +105,10 @@ file = "crates/rheon-core/src/qp.rs"
 function = "solve_qp"
 mutation = "replace && with ||"
 line_has = "if !fresh && (pinned || work.free.is_empty()) {"
-why = """it only recomputes the gradient more often. `recompute_grad` is a \\
-function of `y` alone, and every read of the gradient comes after a \\
-computation at the same `y` (this one, the singular subproblem's own, or the \\
-one after a step), so the extra one writes what a read would not see or \\
+why = """it only recomputes the gradient more often. `recompute_grad` is a \
+function of `y` alone, and every read of the gradient comes after a \
+computation at the same `y` (this one, the singular subproblem's own, or the \
+one after a step), so the extra one writes what a read would not see or \
 already holds"""
 
 [[equivalent]]
@@ -116,10 +116,10 @@ file = "crates/rheon-core/src/qp.rs"
 function = "solve_qp"
 mutation = "replace || with &&"
 line_has = "met = !has_eq || on_sum(work, rhs_eq);"
-why = """without a sum `on_sum` is of an empty row and holds, so both are true. \\
-With one, the mutant's false is made good by `settle`, which asks \\
-`met || meets`: at this line `is_optimal` has just held at the rounding, so \\
-it holds at the looser `GRAD_TOL`, and `meets` is `on_sum` alone, the value \\
+why = """without a sum `on_sum` is of an empty row and holds, so both are true. \
+With one, the mutant's false is made good by `settle`, which asks \
+`met || meets`: at this line `is_optimal` has just held at the rounding, so \
+it holds at the looser `GRAD_TOL`, and `meets` is `on_sum` alone, the value \
 the original set"""
 
 [[equivalent]]
@@ -127,8 +127,8 @@ file = "crates/rheon-core/src/qp.rs"
 function = "reachable_sum"
 mutation = "replace < with <="
 line_has = "let end = if scaled < low {"
-why = """the two part only at `scaled == low`, where the mutant returns the end, \\
-equal to `scaled` and within any slack of it, and the original `scaled`: the \\
+why = """the two part only at `scaled == low`, where the mutant returns the end, \
+equal to `scaled` and within any slack of it, and the original `scaled`: the \
 same number (a zero's sign aside, which the sum does not read)"""
 
 [[equivalent]]
@@ -200,8 +200,8 @@ file = "crates/rheon-core/src/qp.rs"
 function = "distance"
 mutation = "replace > with >="
 line_has = "if r > 0.0 {"
-why = """at `r == 0` the mutant takes `max(worst, 0 / (GRAD_TOL g_abs))`, which \\
-is `worst`: 0 does not raise it, and where `g_abs` is 0 too the quotient is \\
+why = """at `r == 0` the mutant takes `max(worst, 0 / (GRAD_TOL g_abs))`, which \
+is `worst`: 0 does not raise it, and where `g_abs` is 0 too the quotient is \
 NaN, which `f64::max` passes over"""
 
 [[equivalent]]
@@ -210,7 +210,7 @@ function = "line_search"
 mutation = "replace < with <="
 line_has = "|| ((a - best_alpha).abs() <= 1e-15 * best_alpha && bland && i < prev)"
 columns = [84]
-why = """`prev` is a coordinate already scanned and `work.free` lists each \\
+why = """`prev` is a coordinate already scanned and `work.free` lists each \
 once, so `i == prev` never holds"""
 
 [[equivalent]]
@@ -218,5 +218,5 @@ file = "crates/rheon-core/src/qp.rs"
 function = "solve_subproblem"
 mutation = "replace > with >="
 line_has = "if !(aw > 0.0 && aw.is_finite()) {"
-why = """the two part only at `aw == 0`, where `mu = (..) / aw` on the next \\
+why = """the two part only at `aw == 0`, where `mu = (..) / aw` on the next \
 lines is infinite or NaN and returns `Failed` there instead"""

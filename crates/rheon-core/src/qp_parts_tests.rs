@@ -574,7 +574,6 @@ fn a_reachable_sum_is_the_one_asked_or_the_end_of_the_box() {
     let w = work_of(&[1.0], &[], &[0.0], &[1e9]);
     assert_eq!(reachable_sum(&w, 1e9 + 5e-4, 1.0), 1e9);
     assert_eq!(reachable_sum(&w, 1e9 + 5e-2, 1.0), 1e9 + 5e-2);
-    // The end's size counts too, where the sum asked is small beside it.
     let w = work_of(&[1.0, 1.0], &[], &[-1e6, -1e6], &[1e6, -1e6 + 1e-3]);
     assert_eq!(reachable_sum(&w, -2e6 - 5e-7, 1.0), -2e6);
 }
