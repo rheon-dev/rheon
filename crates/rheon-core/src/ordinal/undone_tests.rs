@@ -9,7 +9,7 @@ const HALF_LIFE: f64 = 2.0;
 /// Row `i` of the stream: a feature of size `size`, and its class.
 fn row(i: usize, size: f64) -> (f64, f64) {
     let z = ((i * 7919) % 199) as f64 / 99.0 - 1.0;
-    let c = if i % 5 == 0 {
+    let c = if i.is_multiple_of(5) {
         1.0
     } else if z > 0.0 {
         2.0
