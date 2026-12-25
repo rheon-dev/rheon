@@ -260,4 +260,16 @@ mod tests {
         assert_eq!(sp.vars(), vec![4.0, 400.0]);
         assert_eq!((sp.band(0, 0.5), sp.band(1, 0.5)), (1.0, 10.0));
     }
+
+    /// A variance past what a double holds draws no band: not an infinite
+    /// one, under which no row would teach again.
+    #[test]
+    fn a_variance_past_the_doubles_draws_no_band() {
+        let mut sp = TargetSpread::new(1);
+        for y in [1e200, -1e200] {
+            sp.update(0, Some(y), 1.0, 1.0);
+        }
+        assert_eq!(sp.var(0), f64::INFINITY);
+        assert_eq!(sp.band(0, 0.1), 0.0);
+    }
 }

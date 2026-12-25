@@ -9,25 +9,6 @@ crates/rheon-core/src/tagged.rs:417:9: replace <impl de::MapAccess<'de> for Acce
 crates/rheon-core/src/tagged.rs:417:9: replace <impl de::MapAccess<'de> for Access<A>>::size_hint -> Option<usize> with Some(0)
 crates/rheon-core/src/tagged.rs:417:9: replace <impl de::MapAccess<'de> for Access<A>>::size_hint -> Option<usize> with Some(1)
 crates/rheon-core/src/tagged.rs:437:9: replace <impl de::VariantAccess<'de> for Access<A>>::unit_variant -> Result<(), A::Error> with Ok(())
-crates/rheon-core/src/tails.rs:146:26: replace && with || in Tails::kurtosis
-crates/rheon-core/src/spread.rs:63:9: replace TargetSpread::none -> Self with Default::default()
-crates/rheon-core/src/spread.rs:67:9: replace TargetSpread::is_empty -> bool with true
-crates/rheon-core/src/spread.rs:72:9: replace TargetSpread::has_shape -> bool with true
-crates/rheon-core/src/spread.rs:72:9: replace TargetSpread::has_shape -> bool with false
-crates/rheon-core/src/spread.rs:72:35: replace && with || in TargetSpread::has_shape
-crates/rheon-core/src/spread.rs:72:22: replace == with != in TargetSpread::has_shape
-crates/rheon-core/src/spread.rs:72:66: replace == with != in TargetSpread::has_shape
-crates/rheon-core/src/spread.rs:77:9: replace TargetSpread::var -> f64 with 0.0
-crates/rheon-core/src/spread.rs:77:9: replace TargetSpread::var -> f64 with 1.0
-crates/rheon-core/src/spread.rs:82:9: replace TargetSpread::vars -> Vec<f64> with vec![0.0]
-crates/rheon-core/src/spread.rs:82:9: replace TargetSpread::vars -> Vec<f64> with vec![1.0]
-crates/rheon-core/src/spread.rs:82:9: replace TargetSpread::vars -> Vec<f64> with vec![-1.0]
-crates/rheon-core/src/spread.rs:89:9: replace TargetSpread::band -> f64 with -1.0
-crates/rheon-core/src/spread.rs:90:20: replace && with || in TargetSpread::band
-crates/rheon-core/src/spread.rs:90:14: replace > with == in TargetSpread::band
-crates/rheon-core/src/spread.rs:90:14: replace > with < in TargetSpread::band
-crates/rheon-core/src/spread.rs:91:17: replace * with + in TargetSpread::band
-crates/rheon-core/src/spread.rs:91:17: replace * with / in TargetSpread::band
 crates/rheon-core/src/run_length.rs:49:9: replace RunValue::same -> bool with true
 crates/rheon-core/src/run_length.rs:49:9: replace RunValue::same -> bool with false
 crates/rheon-core/src/run_length.rs:52:60: replace || with && in RunValue::same

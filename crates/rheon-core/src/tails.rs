@@ -415,4 +415,21 @@ mod tests {
         // At 2^-300 the fourth moment is below the doubles: no kurtosis.
         assert_eq!(fed(2f64.powi(-300)).kurtosis(), None);
     }
+
+    /// The other way round: a heavy tail holds `m_4` among the normal
+    /// doubles where `m_2²` is below them (one residual in a thousand, at
+    /// about `3e-76`), and no kurtosis is read from a square that has lost
+    /// its digits.
+    #[test]
+    fn a_squared_variance_below_the_doubles_reads_no_kurtosis() {
+        let mut t = Tails::new();
+        for _ in 0..999 {
+            t.update(0.0, 1.0, 1.0);
+        }
+        t.update(3e-76, 1.0, 1.0);
+        let [m2, _, m4] = t.m.map(|v| v / t.w);
+        assert!(m4.is_normal() && !(m2 * m2).is_normal(), "{m2:e} {m4:e}");
+        assert_eq!(t.kurtosis(), None);
+        assert!(t.skew().is_some(), "m_2^(3/2) is held");
+    }
 }
