@@ -7,22 +7,6 @@ use crate::ddsketch::{DdSketch, Mapping};
 use crate::isotonic::Isotonic;
 use crate::marginal::Marginal;
 
-/// `2^e` exactly over the doubles' range, subnormals included, and infinite
-/// above it.
-#[test]
-fn a_power_of_two_is_exact_over_the_range_and_infinite_above() {
-    for e in [
-        -1074i64, -1073, -1030, -1023, -1022, -1021, -1, 0, 1, 52, 1022, 1023,
-    ] {
-        // Doubling and halving are exact down to the least subnormal.
-        let step = if e < 0 { 0.5 } else { 2.0 };
-        let want = (0..e.unsigned_abs()).fold(1.0, |x, _| x * step);
-        assert_eq!(pow2(e), want, "{e}");
-    }
-    assert_eq!(pow2(1024), f64::INFINITY);
-    assert_eq!(pow2(5000), f64::INFINITY);
-}
-
 /// `L Lᵀ = A` with `L` lower triangular and its upper part zeroed; a pivot
 /// that is not positive or not finite is refused.
 #[test]

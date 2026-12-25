@@ -1846,6 +1846,75 @@ functions or window operators, outside the `Moves:` grammar.
   cure moves numbers on ordinary values, so the others' fields are not
   listed. Moves: `isotonic.pred_*`, `isotonic.resid_*`.
 
+- **`krls` no longer grows, or refuses its own saved state, when rows of far
+  smaller weight follow heavy ones** (PLAN 1048; in 2.2.0). With `gamma` left
+  out, each feature's scale is learned from sketches that hold at most 13
+  points a block. Rounding in the sum of the weights could stop a sketch from
+  merging its points, and each row too light to move that sum was then kept
+  apart. Weights of 0.3, 0.2 and 0.1 and then rows of `1e-20` left 16 points in
+  a block by row 128, where a load takes at most 14, and 57 by row 5,000.
+  Weights that fall by half every 8 rows can do the same. A sketch now stops at
+  its bound, 13 points in a closed block and 26 in an open one, and the last
+  one takes the rest. A state 2.2.0 saved and refused loads, is cut to that,
+  and goes on. A stream whose sketches stayed within their bounds, as they do
+  at weights of like size, is not moved by a bit. Moves: `krls.*`.
+
+- **A decayed `tdigest` no longer grows, or refuses its own saved state, on a
+  falling column** (PLAN 1068; in 2.2.0). The digest holds at most `compression
+  + 1` centroids, 101 at the default. Rounding in the sum of the weights could
+  stop it from merging, and each row too light to move that sum was then kept
+  apart. Under a decay those are the rows more than some 53 half-lives old, and
+  on a falling column they lie above the new ones, where the merge ends. At a
+  half-life of 8 rows, a column falling by 0.01 of its standard deviation a row
+  was refused at its own load by row 800, and held up to 2,933 centroids within
+  16,000 rows (20 streams). The last centroid now takes all that is left, a
+  share of the weight at the rounding of 1. A state 2.2.0 saved and refused
+  loads, is cut to that, and goes on. The ranking scores of `class_metrics` are
+  read from the same digest and take the same bound; there only rows of weights
+  some `1e16` apart reach it. A stream is not moved by a bit until a merge
+  would pass the bound, at a full buffer or inside a read, which merges the
+  buffered rows into a copy. From there its quantiles and tail means move in
+  their last digits: by at most `4e-14` of their size over 39 such streams, and
+  a test holds `1e-12` against 2.2.0's own output. Moves: `tdigest.*`.
+
+- **`krls`'s notes say how the error of a feature's scale is judged** (PLAN
+  1049; in 2.2.0). With `gamma` left out, a scale is frozen once its standard
+  error is within `scale_precision`. The variance in that error is the larger
+  of two estimates, one from blocks of rows and one from the correlation of
+  neighbouring rows. The source also named a weighted mean of the two, which
+  can never be the larger and so did nothing. It is gone, and no output moves.
+  The larger one is the right one: on independent normal and Student t(3) rows
+  it freezes at an error of 0.20 to 0.23 where 0.25 is asked, and the mean at
+  0.26 to 0.29. On skewed or strongly persistent rows both miss it, the larger
+  by less: 0.29 against 0.37 on lognormal rows.
+
+- **`hmm` refuses a `covariance_prior` beside a `target` when it has no
+  features** (PLAN 1044; a `target` is new since 2.2.0). The refusal was
+  written, but the check of the prior's size went on, divided by the number of
+  features and crashed.
+
+- **`rheon-core`'s shard merge takes weights and values at the ends of their
+  range** (PLAN 1050; in 2.2.0; the Rust `shard_merge`, which no Python call
+  or command reaches). A merge divides products near `W² x²` by `W²`. Two
+  shards of weight `1e55` with values `1e100` and `-3e99` took such a product
+  past the largest double, and the merge panicked. At a weight of `8e-100` and
+  a value of `5e-217` the products were below the smallest ordinary double, and
+  finding one mean took some ten million steps. The products are now whole
+  numbers of any size, so each merged mean and co-moment is the quotient of
+  its sums, rounded once, at every weight and value a row may have. The sums
+  are exact while a weight times a value stays clear of the smallest doubles
+  (above about `1e-292`); below that they lose their last bits, as a double
+  does there. Where the products stayed in range the merge gives the same bits
+  as before, but for a mean or co-moment itself below `2.2e-308`, which was
+  rounded twice and is now rounded once. `ExactGramAcc`, the per-row prototype
+  kept for measurement, had the same overflow and takes the same quotient; its
+  co-moments, rounded three times before, move in their last bits. *Cost*:
+  finalizing a merge of 8 shards takes 0.97 million instructions in place of
+  0.47 at 3 columns, and 21.7 million in place of 14.4 at 20, with the same
+  bits (release build, arm64, instructions retired, since the machine was
+  busy). The clock, read on that busy machine, gave some 45 us for 30 at 3
+  columns, and 1.2 to 1.4 ms for 1.3 to 1.6 at 20.
+
 - **`lasso` reaches its optimum on correlated features, at every penalty**
   (PLAN 908, SLV-02). Coordinate descent closes on the optimum by a factor a
   sweep that the features' correlation sets. Where 50 features share a factor
