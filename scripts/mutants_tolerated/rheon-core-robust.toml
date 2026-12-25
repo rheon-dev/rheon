@@ -84,3 +84,33 @@ at different fits. Over 6,009 short and zero-inflated streams, none of \
 146,902 passes was at it, and of the 13 whose scale had collapsed, none came \
 within a relative 0.66 of it. At it the band would freeze one pass later, at \
 a width under `1e-10` of the first pass's scale"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/robust/quantile_band.rs"
+function = "centre"
+mutation = "replace * with /"
+line_has = "if moved <= 1e-9 * w {"
+kind = "below-error"
+why = """the Newton solve stops after a step of `1e-9 / w` in place of `1e-9 w`; at the table's \
+widths the two centres differ by at most 3.3e-13 (levels from 1e-15 to 0.5), and each is \
+within 2.3e-13 of a bisected one"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/robust/quantile_band.rs"
+function = "QuantileBand::build"
+mutation = "replace > with >="
+line_has = "> MOST_SHIFT * sd * held"
+kind = "tie"
+why = """the two part where a shift equals the bound to the bit at a width the bisection tries, \
+which moves `widest` by the bisection's last step; at width 0, where both are 0, `past` is \
+never asked"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/robust/quantile_band.rs"
+function = "QuantileBand::width"
+mutation = "replace < with <="
+line_has = "Some(if n < self.free {"
+kind = "below-error"
+why = """the two part at `n == free` to the bit, where the floor's width and the rest are one by \
+definition: the table's reading of the floor exceeds the rest there by at most 1.4e-10 of \
+the width (levels 0.001 to 0.99, 1 to 51 coefficients), its interpolation's error"""
