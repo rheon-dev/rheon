@@ -748,3 +748,6 @@ fn orthonormalize(v: &mut [f64], n: usize, k: usize) -> bool {
     }
     true
 }
+
+#[cfg(test)]
+mod mutant_tests;
