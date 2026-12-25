@@ -1485,11 +1485,8 @@ impl Hmm {
                     .map(|(i, p)| p * work.pi[i * k + l])
                     .sum();
                 reach[t * k + l] = p;
-                terms[l] = if p > 0.0 {
-                    p.ln() + log_normal(r.y, mu, var[l])
-                } else {
-                    f64::NEG_INFINITY
-                };
+                // `-inf` for a regime the chain cannot be in.
+                terms[l] = p.ln() + log_normal(r.y, mu, var[l]);
             }
             let top = terms.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
             if !top.is_finite() {
@@ -1539,11 +1536,8 @@ impl Hmm {
                     next[i] += xi;
                 }
             }
-            // Its sum is 1 but for rounding, which would add up over the rows.
-            let s: f64 = next.iter().sum();
-            for (o, v) in g.iter_mut().zip(&next) {
-                *o = v / s;
-            }
+            // Its sum stays 1, to a rounding a row.
+            std::mem::swap(&mut g, &mut next);
         }
         Some(ll)
     }
