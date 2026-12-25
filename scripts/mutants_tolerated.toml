@@ -3154,3 +3154,15 @@ line_has = "let b = b_quad.min(b_cub);\n    if eta > 0.0 && eta > 1e9 * b {"
 columns = [25]
 kind = "rounding"
 why = "the second `>` moves the result by 2 ulps at the line: nb identity, alpha 1, eta 7.199459748263971e-67, c 3.149004425422073e-140, y 1.645987546045632e-11 gives eta in the mutant and eta (1 + 3.7e-16) after 2 passes as written"
+
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_qp"
+mutation = "replace && with ||"
+line_has = "if eq_free && !direct_target {"
+kind = "below-error"
+why = """`close_sum` then runs after a direct step too, where it moves a \\
+coordinate only if the sum is left past its rounding. Both answers pass the \\
+same stopping test: on 3.3 million random problems the status never differed, \\
+780 differed in bits or iterations (from 4 fewer to 2 more), and the answers \\
+by at most 5.4e-8 of the coefficient, on a nearly singular Hessian"""

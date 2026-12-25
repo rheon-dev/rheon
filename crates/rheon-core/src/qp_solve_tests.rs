@@ -2,6 +2,7 @@
 //! definitions: refused inputs, the equilibrated system left in the work
 //! buffers, KKT systems solved by `faer` (`crate::oracle`) and closed forms.
 
+use super::optimality_tests::holds_to_the_optimum;
 use super::*;
 use crate::oracle;
 
@@ -439,7 +440,10 @@ fn a_box_that_is_a_point_is_fixed() {
 /// need a release and a blocked step take about 600.
 #[test]
 fn a_problem_of_many_bounds_is_solved_within_the_cap() {
-    let d = 300;
+    // The cap is `max(10 d, 200)`; this takes 2 d, past 200 and past 10 + d.
+    // Not larger: a solver broken into solving every held coordinate would
+    // run all 10 d iterations on d of them.
+    let d = 120;
     let mut h = vec![0.0; d * d];
     for i in 0..d {
         h[i * d + i] = 1.0;
@@ -453,7 +457,7 @@ fn a_problem_of_many_bounds_is_solved_within_the_cap() {
         &vec![0.0; d],
     );
     assert_eq!(got.out.status, QpStatus::Converged);
-    assert!(got.out.iters > 400, "{}", got.out.iters);
+    assert!(got.out.iters > 230, "{}", got.out.iters);
     assert!(got.x.iter().all(|&v| v == 1.0));
 }
 
@@ -1287,4 +1291,96 @@ fn a_start_the_solve_could_not_leave_is_never_served() {
         QpStatus::Converged => assert_eq!(got.x, [1.0, -1.0]),
         QpStatus::MaxIter => panic!("served: {:?}", got.x),
     }
+}
+
+// ----- the active-set loop --------------------------------------------------
+
+/// Converged at the enumerated optimum, in `iters` iterations.
+fn ends_in(
+    iters: usize,
+    h: &[f64],
+    c: &[f64],
+    lo: &[f64],
+    hi: &[f64],
+    eq: Option<(&[f64], f64)>,
+    x0: &[f64],
+) {
+    let got = solve(h, c, lo, hi, eq, x0);
+    assert_eq!(got.out.status, QpStatus::Converged);
+    holds_to_the_optimum(h, c, lo, hi, eq, &got.x, "loop");
+    assert_eq!(got.out.iters, iters, "{:?}", got.x);
+}
+
+/// The bound released is the one whose multiplier is most wrong, until three
+/// steps in a row have moved nothing or `4 d` iterations have gone, and then
+/// Bland's lowest index. Which it is shows in the iterations taken.
+#[test]
+fn blands_rule_takes_over_after_zero_steps_or_four_d_iterations() {
+    // Three steps that move nothing come well before 4 d = 20 iterations:
+    // Bland from there ends in 9, the steepest rule to 20 in 11.
+    #[rustfmt::skip]
+    let h = [
+        6.0, 3.0, -5.0, 4.0, -1.0, //
+        3.0, 7.0, -1.0, 0.0, -2.0, //
+        -5.0, -1.0, 7.0, -5.0, 0.0, //
+        4.0, 0.0, -5.0, 6.0, -1.0, //
+        -1.0, -2.0, 0.0, -1.0, 4.0,
+    ];
+    let c = [2.0, 1.0, -2.0, 0.0, -2.0];
+    let eq = Some((&[1.0, 1.0, 0.0, 1.0, -1.0][..], 2.0));
+    let x0 = [1.0, 1.0, 0.0, 1.0, 1.0];
+    ends_in(9, &h, &c, &[0.0; 5], &[1.0; 5], eq, &x0);
+    // Past 8 = 4 + d iterations and under 4 d = 16, with no run of zero
+    // steps: the steepest rule to the end.
+    #[rustfmt::skip]
+    let h = [
+        1.0, -1.0, 0.0, 2.0, //
+        -1.0, 1.0, 0.0, -2.0, //
+        0.0, 0.0, 0.0, 0.0, //
+        2.0, -2.0, 0.0, 4.0,
+    ];
+    let c = [2.0, -1.0, 0.0, 0.0];
+    let eq = Some((&[1.0, -1.0, 1.0, -1.0][..], 0.0));
+    let (lo, hi) = ([0.0, 0.0, -1.0, -1.0], [1.0, 1.0, 0.0, 0.0]);
+    ends_in(11, &h, &c, &lo, &hi, eq, &[0.0, 1.0, 0.0, -1.0]);
+    // d = 3: the steepest rule from the first iteration.
+    let h = [0.0, 0.0, 0.0, 0.0, 1.0, -1.0, 0.0, -1.0, 5.0];
+    let c = [-1.0, -1.0, -1e-10];
+    let (lo, hi) = ([0.0, -1.0, 0.0], [INF, 2.0, 1.0]);
+    ends_in(4, &h, &c, &lo, &hi, None, &[0.5, -1.0, 1.0]);
+}
+
+/// A point already at its minimum on the free set is not stepped again: it
+/// releases a bound, or ends, in the same iteration.
+#[test]
+fn a_free_set_at_its_minimum_takes_no_further_step() {
+    // A flat problem with nothing to gain ends at once.
+    ends_in(1, &[0.0], &[0.0], &[-1.0], &[1.0], None, &[0.0]);
+    // Every coordinate of the sum held, and the rest stationary.
+    #[rustfmt::skip]
+    let h = [
+        2.0, 1.0, 3.0, -1.0, //
+        1.0, 5.0, 3.0, -2.0, //
+        3.0, 3.0, 5.0, -2.0, //
+        -1.0, -2.0, -2.0, 1.0,
+    ];
+    let c = [0.0, -2.0, -2.0, -2.0];
+    let eq = Some((&[0.0, 0.0, 1.0, -1.0][..], -1.0));
+    let (lo, hi) = ([0.0, 0.0, -1.0, 0.0], [1.0, 1.0, 1.0, INF]);
+    ends_in(4, &h, &c, &lo, &hi, eq, &[0.0, 1.0, -1.0, 0.0]);
+}
+
+/// A direction the Hessian does not curve, its slope slight beside the
+/// gradient's terms, is followed where a bound ends it.
+#[test]
+fn a_slight_slope_that_a_bound_ends_is_followed() {
+    // Along x0 + x1 = 0.3 the objective gains 1e-10 per unit of x0, which
+    // its box ends at 1.
+    let c = [1.0 + 1e-10, 1.0];
+    let eq = Some((&[1.0, 1.0][..], 0.3));
+    let (lo, hi) = ([-INF, -1.0], [1.0, 2.0]);
+    let got = solve(&[0.0; 4], &c, &lo, &hi, eq, &[0.0, 0.3]);
+    assert_eq!(got.out.status, QpStatus::Converged, "{:?}", got.x);
+    assert!(close(got.x[0], 1.0, 1e-12), "{:?}", got.x);
+    assert!(close(got.x[1], -0.7, 1e-12), "{:?}", got.x);
 }

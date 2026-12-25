@@ -99,3 +99,14 @@ function = "solve_qp"
 mutation = "replace > with >="
 line_has = "if s.is_finite() && s > 0.0 {"
 why = "`s` is the square root of a positive double and is never 0"
+
+[[equivalent]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_qp"
+mutation = "replace && with ||"
+line_has = "if !fresh && (pinned || work.free.is_empty()) {"
+why = """it only recomputes the gradient more often. `recompute_grad` is a \\
+function of `y` alone, and every read of the gradient comes after a \\
+computation at the same `y` (this one, the singular subproblem's own, or the \\
+one after a step), so the extra one writes what a read would not see or \\
+already holds"""
