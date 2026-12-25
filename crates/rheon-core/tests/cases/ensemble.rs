@@ -80,7 +80,7 @@ pub(super) fn tree_base(n_classes: usize) -> EnsembleBase {
     ))
 }
 
-fn bag_cfg(n_classes: usize) -> OnlineBaggingClassifierCfg {
+pub(super) fn bag_cfg(n_classes: usize) -> OnlineBaggingClassifierCfg {
     OnlineBaggingClassifierCfg {
         n_classes,
         n_models: 4,
@@ -94,7 +94,7 @@ fn bag_cfg(n_classes: usize) -> OnlineBaggingClassifierCfg {
     }
 }
 
-fn boost_cfg(n_classes: usize) -> OnlineBoostingClassifierCfg {
+pub(super) fn boost_cfg(n_classes: usize) -> OnlineBoostingClassifierCfg {
     OnlineBoostingClassifierCfg {
         n_classes,
         n_models: 4,

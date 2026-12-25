@@ -34,6 +34,7 @@ import sys
 import textwrap
 import tomllib
 import warnings
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -1218,6 +1219,40 @@ def _peak(case: str, spec: dict, src: Path, dst: Path, rows: int) -> float:
     return got["mib"]
 
 
+def _settled(got: float, budget: float, tol: float, again: Callable[[], float]) -> float:
+    """The peak to judge: a reading that would fail its budget on either side
+    is read once more. Past the tolerance the lesser is kept: one reading can
+    read over what the run needs. CI's Windows leg read streaming_5m at
+    114-130 MiB over 14 runs of rheon-dev/rheon (2026-11-21 to 11-28) and
+    once at 155.4 (a15506fc), where the next run, of a tree with the same
+    streamed path, read 118.6. Under the point that tightens the budget the
+    greater is kept: the peak is sampled, and a sample can miss it. The same
+    leg read ewridge_window at 132-152 MiB, and twice at 104 and 112 (CI
+    51818408984). A growth, or a gain, reads past its line twice."""
+    if budget and got > (1 + tol) * budget:
+        return min(got, again())
+    if got < (1 - tol * budgets.TIGHTEN_SHARE["rss"]) * budget:
+        return max(got, again())
+    return got
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "want"),
+    [
+        (131.0, 90.0, 90.0),  # past 30% over: read again, the lesser
+        (131.0, 140.0, 131.0),
+        (130.0, 90.0, 130.0),  # at it: within, read once
+        (92.0, 100.0, 100.0),  # past 7.5% under: read again, the greater
+        (92.0, 80.0, 92.0),
+        (92.5, 100.0, 92.5),  # at it: within, read once
+    ],
+)
+def test_a_peak_that_would_fail_its_budget_is_read_twice(first, second, want):
+    assert _settled(first, 100.0, 0.30, lambda: second) == want
+    # With no budget yet there is nothing to fail: read once.
+    assert _settled(first, 0.0, 0.30, lambda: second) == first
+
+
 @pytest.mark.extended(reason="memory: eight child interpreters, up to five million rows each")
 @pytest.mark.serial
 @pytest.mark.pins
@@ -1230,15 +1265,13 @@ def test_the_peak_memory_of_the_standard_runs_within_its_budget(tmp_path):
         df.write_parquet(src)
         rows = df.height // BAR_ROWS if case == "bars_5m" else df.height
         got = _peak(case, spec, src, dst, rows)
-        # A peak past its budget's tolerance is read once more, and the lesser
-        # kept: a run's peak cannot read under what the run needs, but one
-        # reading can read over it. CI's Windows leg read streaming_5m at
-        # 114-130 MiB over 14 runs of rheon-dev/rheon (2026-11-21 to 11-28)
-        # and once at 155.4 (a15506fc), where the next run, of a tree with
-        # the same streamed path, read 118.6. A growth reads past it twice.
-        budget = doc["rss"].get(case, {}).get(PLATFORM, {}).get("budget", 0.0)
-        if budget and got > (1 + doc["meta"]["tolerance"]["rss"]) * budget:
-            got = min(got, _peak(case, spec, src, dst, rows))
+        table = doc["rss"].get(case, {}).get(PLATFORM, {})
+        got = _settled(
+            got,
+            table.get("budget", 0.0),
+            doc["meta"]["tolerance"]["rss"],
+            functools.partial(_peak, case, spec, src, dst, rows),
+        )
         measured[f"rss.{case}.{PLATFORM}"] = got
         if case == "streaming_5m":
             # The negative control: the same rows read whole and then planned
