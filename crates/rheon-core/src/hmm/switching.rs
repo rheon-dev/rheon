@@ -613,6 +613,12 @@ impl MStep<'_> {
     }
 }
 
+/// The least a row's evidence, about the largest density, and its smoothed
+/// mass, about the largest `β`, may be before they are scaled again:
+/// `2^-511`, whose square is the least normal double. Their product is the
+/// sum a row's expected transitions are divided by.
+const ROOM: f64 = 1.491_668_146_240_041_3e-154;
+
 /// `ln N(y | μ, σ²)`.
 #[inline]
 fn log_normal(y: f64, mu: f64, var: f64) -> f64 {
@@ -1479,22 +1485,36 @@ impl Hmm {
                     log_normal(r.y, mu, var[l])
                 })
                 .collect();
-            let top = logf.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+            let mut top = logf.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
             if !top.is_finite() {
                 return None;
             }
-            for l in 0..k {
-                f[t * k + l] = (logf[l] - top).exp();
-            }
-            let mut z = 0.0;
-            for l in 0..k {
-                let s: f64 = prev
-                    .iter()
-                    .enumerate()
-                    .map(|(i, p)| p * work.pi[i * k + l])
-                    .sum();
-                alpha[t * k + l] = s * f[t * k + l];
-                z += alpha[t * k + l];
+            let reach: Vec<f64> = (0..k)
+                .map(|l| {
+                    let from = prev.iter().enumerate();
+                    from.map(|(i, p)| p * work.pi[i * k + l]).sum()
+                })
+                .collect();
+            // The densities about `top` into `f`, `p̃ f` into `alpha`, and
+            // its sum.
+            let mut read = |top: f64| {
+                let mut z = 0.0;
+                for l in 0..k {
+                    f[t * k + l] = (logf[l] - top).min(0.0).exp();
+                    alpha[t * k + l] = reach[l] * f[t * k + l];
+                    z += alpha[t * k + l];
+                }
+                z
+            };
+            let mut z = read(top);
+            if z < ROOM {
+                // The likeliest regime is one the chain cannot be in: read
+                // the row about the likeliest it can. The density of one it
+                // cannot is then at most 1, which moves no expectation: every
+                // path through it has no mass.
+                let within = (0..k).filter(|&l| reach[l] > 0.0);
+                top = within.map(|l| logf[l]).fold(f64::NEG_INFINITY, f64::max);
+                z = read(top);
             }
             // Also refuses a NaN.
             if z.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
@@ -1514,8 +1534,23 @@ impl Hmm {
         for t in (0..n).rev() {
             let r = &held[t];
             // `γₜ ∝ αₜ βₜ`.
-            let g: Vec<f64> = (0..k).map(|l| alpha[t * k + l] * beta[l]).collect();
-            let gs: f64 = g.iter().sum();
+            let row = &alpha[t * k..(t + 1) * k];
+            let read = |beta: &[f64]| {
+                let g: Vec<f64> = (0..k).map(|l| row[l] * beta[l]).collect();
+                let gs: f64 = g.iter().sum();
+                (g, gs)
+            };
+            let (mut g, mut gs) = read(&beta);
+            if gs < ROOM {
+                // `β` is scaled about a regime the chain is not in: about the
+                // largest where it is, and nothing elsewhere.
+                let within = beta.iter().zip(row).filter(|(_, a)| **a > 0.0);
+                let most = within.map(|(b, _)| *b).fold(0.0, f64::max);
+                for (b, a) in beta.iter_mut().zip(row) {
+                    *b = if *a > 0.0 { *b / most } else { 0.0 };
+                }
+                (g, gs) = read(&beta);
+            }
             for l in 0..k {
                 add_stat(
                     &mut stats[l * dl..(l + 1) * dl],

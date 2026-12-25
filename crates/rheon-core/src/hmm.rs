@@ -2026,6 +2026,52 @@ impl Hmm {
         }
     }
 
+    /// Add a learned row's filtered joint, `ξ(k, l) ∝ pₖ Πₖₗ fₗ`, to the
+    /// counts, from what its read left in the working space. The densities
+    /// are read about the largest of all the states, and where the chain
+    /// cannot reach that one (transitions of exactly 0) the joint can fall
+    /// out of the doubles while the row has a posterior, which is read about
+    /// the largest term it has. The joint is then `ξ(k, l) = P(l | x) pₖ Πₖₗ
+    /// / p̃ₗ`, the same number: a row the filter learns counts by its weight.
+    #[inline]
+    fn learn_counts(&mut self, weight: f64, work: &mut RowWork) {
+        let k = self.cfg.k;
+        let RowWork {
+            pi,
+            pred,
+            logf,
+            post,
+            exps: scaled,
+            joint,
+            ..
+        } = work;
+        let top = logf.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+        scaled.clear();
+        scaled.extend(logf.iter().map(|v| (v - top).exp()));
+        joint.clear();
+        joint.resize(k * k, 0.0);
+        let mut z = 0.0;
+        for kk in 0..k {
+            for l in 0..k {
+                let v = self.p[kk] * pi[kk * k + l] * scaled[l];
+                joint[kk * k + l] = v;
+                z += v;
+            }
+        }
+        if z >= f64::MIN_POSITIVE {
+            for (a, j) in self.a.iter_mut().zip(joint.iter()) {
+                *a += weight * j / z;
+            }
+            return;
+        }
+        for kk in 0..k {
+            for l in (0..k).filter(|&l| pred[l] > 0.0) {
+                let from = self.p[kk] * pi[kk * k + l] / pred[l];
+                self.a[kk * k + l] += weight * post[l] * from;
+            }
+        }
+    }
+
     /// A usable row's step, in the working space ([`RowWork`]).
     fn step_in(
         &mut self,
@@ -2120,30 +2166,7 @@ impl Hmm {
             return;
         }
         if eff.t {
-            let k = self.cfg.k;
-            let RowWork {
-                pi,
-                logf,
-                exps: scaled,
-                joint,
-                ..
-            } = &mut *work;
-            let top = logf.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-            scaled.clear();
-            scaled.extend(logf.iter().map(|v| (v - top).exp()));
-            joint.clear();
-            joint.resize(k * k, 0.0);
-            let mut z = 0.0;
-            for kk in 0..k {
-                for l in 0..k {
-                    let v = self.p[kk] * pi[kk * k + l] * scaled[l];
-                    joint[kk * k + l] = v;
-                    z += v;
-                }
-            }
-            for (a, j) in self.a.iter_mut().zip(joint.iter()) {
-                *a += if z > 0.0 { weight * j / z } else { 0.0 };
-            }
+            self.learn_counts(weight, work);
         }
         if conjugate {
             for (g, &p) in self.data_w_mut().iter_mut().zip(&work.post) {
@@ -2214,30 +2237,7 @@ impl Hmm {
             return;
         }
         if eff.t {
-            let k = self.cfg.k;
-            let RowWork {
-                pi,
-                logf,
-                exps: scaled,
-                joint,
-                ..
-            } = &mut *work;
-            let top = logf.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-            scaled.clear();
-            scaled.extend(logf.iter().map(|v| (v - top).exp()));
-            joint.clear();
-            joint.resize(k * k, 0.0);
-            let mut z = 0.0;
-            for kk in 0..k {
-                for l in 0..k {
-                    let v = self.p[kk] * pi[kk * k + l] * scaled[l];
-                    joint[kk * k + l] = v;
-                    z += v;
-                }
-            }
-            for (a, j) in self.a.iter_mut().zip(joint.iter()) {
-                *a += if z > 0.0 { weight * j / z } else { 0.0 };
-            }
+            self.learn_counts(weight, work);
         }
         self.learn_stabilized(x, weight, d_clock, work);
         let emitted_ok = self.smoothed_read(&out.pred);
@@ -3309,6 +3309,9 @@ impl crate::OnlineModel for Hmm {
 mod tests_522;
 #[cfg(test)]
 mod tests_factor;
+
+#[cfg(test)]
+mod tests_counts;
 
 #[cfg(test)]
 mod tests_stabilized;
@@ -5115,11 +5118,11 @@ mod tests {
     }
 
     /// A row whose most likely state the chain gives no way to reach (no
-    /// prior mass, and counts that never left the first state) has a
-    /// filtered joint of zero everywhere: it teaches the counts nothing,
-    /// rather than `0/0`, and the chain goes on.
+    /// prior mass, and counts that never left the first state) is a row of
+    /// the state it can be in, however unlikely there: the whole of its
+    /// weight is a transition from the first state to itself.
     #[test]
-    fn a_row_the_chain_cannot_reach_teaches_the_counts_nothing() {
+    fn a_row_the_chain_cannot_reach_teaches_the_counts_the_state_it_can() {
         let mut m = Hmm::new(given(HmmCfg {
             transition_prior: 0.0,
             ..cfg(2, 2)
@@ -5138,7 +5141,7 @@ mod tests {
         let a = m.a.clone();
         let out = m.step(&x, &[], 1.0, 1.0);
         assert_eq!(&out.pred[2..4], &[1.0, 0.0], "p̃");
-        assert_eq!(m.a, a);
+        assert_eq!(m.a, vec![a[0] + 1.0, a[1], a[2], a[3]]);
         assert!(m.transition().iter().all(|v| v.is_finite()));
         let next = m.step(&[-3.0, -3.0], &[], 1.0, 1.0);
         assert!(next.pred.iter().all(|v| v.is_finite()), "{next:?}");

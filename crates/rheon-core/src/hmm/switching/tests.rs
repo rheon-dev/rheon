@@ -499,3 +499,76 @@ fn the_state_is_bounded_by_its_shape() {
     let e = Hmm::new(c).unwrap_err();
     assert!(e.contains("bytes a group"), "{e}");
 }
+
+/// The start's pass over rows whose likeliest regime the chain cannot reach:
+/// the expected statistics and transitions are those of every path of the
+/// chain, each path's likelihood a logarithm, and so is the evidence. Such a
+/// row had no density under the regimes the chain can be in, and the start
+/// was given up.
+#[test]
+fn the_starts_pass_reads_rows_likeliest_where_the_chain_cannot_go() {
+    let k = 3;
+    // An intercept alone, unit variances; no way into the third regime, whose
+    // prior mass the uniform start has.
+    let mut c = cfg(k, 0, sc(true, 0, vec![true], false), true);
+    c.transition_prior = 0.0;
+    c.transition = Some(vec![0.6, 0.4, 0.0, 0.3, 0.7, 0.0, 0.5, 0.5, 0.0]);
+    let var = vec![1.0; k];
+    for third in [30.0, 38.0, 39.0, 60.0, 1e3] {
+        let coef = vec![0.0, 1.0, third];
+        for ys in [
+            vec![third],
+            vec![0.2, third, 0.5],
+            vec![third, third - 0.4, third],
+            vec![third; 6],
+        ] {
+            let mut m = Hmm::new(c.clone()).unwrap();
+            m.a = vec![6.0, 4.0, 0.0, 3.0, 7.0, 0.0, 5.0, 5.0, 0.0];
+            let n = ys.len();
+            let rows: Vec<Row> = ys
+                .iter()
+                .enumerate()
+                .map(|(t, y)| (vec![1.0], *y, 1.0 + 0.5 * t as f64))
+                .collect();
+            let pi = m.transition();
+            let dl = SwitchingCfg::stat_len(1);
+            // Every path `s(0) .. s(n)` in base `k`, `s(0)` the start.
+            let path = |code: usize, t: usize| code / k.pow(t as u32) % k;
+            let logs: Vec<f64> = (0..k.pow(n as u32 + 1))
+                .map(|code| {
+                    let start = -(k as f64).ln();
+                    (0..n).fold(start, |sum, t| {
+                        let l = path(code, t + 1);
+                        // About the first regime's density, at mean 0.
+                        let density = coef[l] * (ys[t] - 0.5 * coef[l]);
+                        sum + pi[path(code, t) * k + l].ln() + density
+                    })
+                })
+                .collect();
+            let top = logs.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+            let total: f64 = logs.iter().map(|v| (v - top).exp()).sum();
+            let (mut want_s, mut want_t) = (vec![0.0; k * dl], vec![0.0; k * k]);
+            for (code, v) in logs.iter().enumerate() {
+                let share = (v - top).exp() / total;
+                for (t, (z, y, w)) in rows.iter().enumerate() {
+                    let l = path(code, t + 1);
+                    add_stat(&mut want_s[l * dl..(l + 1) * dl], z, *y, w * share);
+                    want_t[path(code, t) * k + l] += w * share;
+                }
+            }
+            let what = format!("third {third}, {n} rows");
+            let (mut stats, mut trans) = (vec![0.0; k * dl], vec![0.0; k * k]);
+            let ll = m
+                .sw_forward_backward(&held(&rows), &coef, &var, 0.0, &mut stats, &mut trans)
+                .unwrap_or_else(|| panic!("{what}: no evidence"));
+            let first = |y: &f64| -0.5 * ((2.0 * std::f64::consts::PI).ln() + y * y);
+            let want = top + total.ln() + ys.iter().map(first).sum::<f64>();
+            assert!(
+                (ll - want).abs() <= 1e-12 * want.abs(),
+                "{what}: {ll} {want}"
+            );
+            assert!(rel(&stats, &want_s) < 1e-11, "{what}: {stats:?} {want_s:?}");
+            assert!(rel(&trans, &want_t) < 1e-11, "{what}: {trans:?} {want_t:?}");
+        }
+    }
+}
