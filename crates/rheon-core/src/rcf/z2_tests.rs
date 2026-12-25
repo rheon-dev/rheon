@@ -177,3 +177,180 @@ fn a_cut_at_the_boxs_end_does_not_separate() {
         cuts_separate(&f);
     }
 }
+
+/// A forest of three features with a point seen twice, and its first tree's
+/// root, two-level branch and leaves.
+fn grown() -> (RandomCutForest, Vec<bool>) {
+    let mut c = cfg();
+    c.n_features = 3;
+    let mut f = RandomCutForest::new(c).unwrap();
+    for x in [
+        [1.0, 1.0, 0.0],
+        [1.0, 1.0, 0.0],
+        [3.0, 5.0, 1.0],
+        [7.0, 2.0, 2.0],
+        [0.0, 9.0, 3.0],
+        [5.0, 5.0, 5.0],
+        [2.0, 8.0, 4.0],
+        [8.0, 1.0, 6.0],
+    ] {
+        f.step(&x, &[], 1.0, 1.0);
+    }
+    let mut live = vec![false; f.cfg.tree_size + 1];
+    for &s in &f.fifo {
+        live[s as usize] = true;
+    }
+    (f, live)
+}
+
+/// A saved tree broken in one way is refused for that way, whichever side of
+/// each condition it breaks; unbroken, it passes.
+#[test]
+fn a_tree_broken_in_one_way_is_refused_for_that_way() {
+    let (f, live) = grown();
+    let (size, d) = (f.cfg.tree_size, f.cfg.d_eff().unwrap());
+    let good = f.trees[0].clone();
+    assert_eq!(good.validate(size, d, &live), None);
+    let n_nodes = good.nodes.len();
+    let n_boxes = good.boxes.len() / (2 * d);
+    assert!(n_boxes >= 6, "the case no longer has enough branches");
+    let root = good.root as usize;
+    assert!(!good.nodes[root].is_leaf);
+    let (l, r) = (
+        good.nodes[root].left as usize,
+        good.nodes[root].right as usize,
+    );
+    let branch = good
+        .nodes
+        .iter()
+        .enumerate()
+        .find(|(i, n)| !n.is_leaf && *i != root)
+        .map(|(i, _)| i)
+        .unwrap();
+    let leaf = good.nodes.iter().position(|n| n.is_leaf).unwrap();
+    let why = |edit: &dyn Fn(&mut CutTree)| {
+        let mut t = good.clone();
+        edit(&mut t);
+        t.validate(size, d, &live).unwrap_or("accepted")
+    };
+    let refused = |edit: &dyn Fn(&mut CutTree), part: &str| {
+        let got = why(edit);
+        assert!(got.contains(part), "wanted {part:?}, got {got:?}");
+    };
+    refused(&|t| t.boxes.push(0.0), "boxes have the wrong shape");
+    // A free node listed twice, or one that is not there.
+    refused(&|t| t.free_nodes.extend([leaf as u32; 2]), "free node list");
+    refused(&|t| t.free_nodes.push(n_nodes as u32), "free node list");
+    refused(&|t| t.free_boxes.extend([0, 0]), "free box list");
+    refused(&|t| t.free_boxes.push(n_boxes as u32), "free box list");
+    // A root that is free, or past the nodes.
+    refused(&|t| t.free_nodes.push(root as u32), "root index");
+    refused(&|t| t.root = n_nodes as u32, "root index");
+    refused(&|t| t.nodes[root].parent = l as u32, "root has a parent");
+    refused(&|t| t.nodes[root].count = 0, "count 0");
+    refused(
+        &|t| t.nodes[leaf].dim_or_slot = size as u32 + 1,
+        "inactive ring slot",
+    );
+    refused(&|t| t.nodes[leaf].dim_or_slot = 30, "inactive ring slot");
+    refused(&|t| t.nodes[root].dim_or_slot = d as u32, "out of range");
+    refused(
+        &|t| t.nodes[root].cut = f64::NAN,
+        "out of range or non-finite",
+    );
+    refused(&|t| t.nodes[root].box_idx = n_boxes as u32, "branch box");
+    let used = good.nodes[branch].box_idx;
+    refused(&|t| t.nodes[root].box_idx = used, "branch box");
+    let spare = good.nodes[root].box_idx;
+    refused(&|t| t.free_boxes.push(spare), "branch box");
+    // A child out of range on either side, the same node twice, or free.
+    refused(&|t| t.nodes[root].left = n_nodes as u32, "child index");
+    refused(&|t| t.nodes[root].right = n_nodes as u32, "child index");
+    refused(&|t| t.nodes[root].right = l as u32, "child index");
+    refused(&|t| t.free_nodes.push(l as u32), "child index");
+    refused(&|t| t.free_nodes.push(r as u32), "child index");
+    refused(&|t| t.nodes[l].parent = NONE, "parent pointer");
+    refused(&|t| t.nodes[r].parent = NONE, "parent pointer");
+    // A live slot mapped to a branch, or to a leaf no descent reaches.
+    let slot = good
+        .slot_leaf
+        .iter()
+        .enumerate()
+        .position(|(s, _)| live[s])
+        .unwrap();
+    refused(&|t| t.slot_leaf[slot] = root as u32, "reachable leaf");
+    refused(
+        &|t| {
+            let at = t.nodes.len() as u32;
+            let lost = t.nodes[leaf];
+            t.nodes.push(lost);
+            t.slot_leaf[slot] = at;
+        },
+        "reachable leaf",
+    );
+}
+
+/// A forest that has learned nothing is saved and loaded as it is.
+#[test]
+fn an_empty_forest_loads() {
+    let f = RandomCutForest::new(cfg()).unwrap();
+    assert_eq!(RandomCutForest::restore(&f.state()).unwrap(), f);
+}
+
+/// The weight and the count of points learned are read back, a zero-weight
+/// row adding to neither, and the seed drives the cuts.
+#[test]
+fn the_weight_the_count_and_the_seed_are_read_back() {
+    let mut f = RandomCutForest::new(cfg()).unwrap();
+    assert_eq!((f.n_eff(), f.n_learned()), (0.0, 0));
+    for (i, w) in [0.5, 1.5, 0.0, 2.0, 1.0].into_iter().enumerate() {
+        f.step(&[i as f64, (i * i) as f64], &[], 1.0, w);
+    }
+    assert_eq!((f.n_eff(), f.n_learned()), (5.0, 4));
+    let scores = |seed: u64| {
+        let mut c = cfg();
+        c.seed = seed;
+        let mut f = RandomCutForest::new(c).unwrap();
+        (0..30)
+            .map(|i| {
+                let x = [(i as f64 * 0.7).sin(), (i as f64 * 1.3).cos()];
+                f.step(&x, &[], 1.0, 1.0).pred[0]
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(scores(3), scores(3));
+    assert_ne!(scores(3), scores(4));
+}
+
+/// The scratch buffer prints as itself, not as its numbers.
+#[test]
+fn the_scratch_buffer_prints_without_its_numbers() {
+    let w = RcfWork(vec![1.5, 2.5]);
+    assert_eq!(format!("{w:?}"), "RcfWork");
+}
+
+/// A point one double above a box two doubles wide: a cut drawn at the box's
+/// upper end separates the point, to the right, as reading the row does.
+#[test]
+fn a_cut_at_the_boxs_top_separates() {
+    let a = 1.0_f64.next_up();
+    let b = a.next_up();
+    for seed in 0..4 {
+        let mut c = cfg();
+        c.n_features = 1;
+        c.n_trees = 64;
+        c.seed = seed;
+        let mut f = RandomCutForest::new(c).unwrap();
+        for x in [a, b] {
+            f.step(&[x], &[], 1.0, 1.0);
+        }
+        let read = f.predict(&[b.next_up()], 1.0);
+        let step = f.step(&[b.next_up()], &[], 1.0, 1.0);
+        assert_eq!(
+            read.pred[0].to_bits(),
+            step.pred[0].to_bits(),
+            "seed {seed}"
+        );
+        cuts_separate(&f);
+    }
+}

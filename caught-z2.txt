@@ -1841,3 +1841,100 @@ crates/rheon-core/src/rcf.rs:477:40: replace > with == in CutTree::insert_and_co
 crates/rheon-core/src/rcf.rs:477:40: replace > with < in CutTree::insert_and_codisp
 crates/rheon-core/src/rcf.rs:411:52: replace < with <= in CutTree::codisp_if_inserted
 crates/rheon-core/src/rcf.rs:476:52: replace < with <= in CutTree::insert_and_codisp
+crates/rheon-core/src/rcf.rs:477:53: replace >= with < in CutTree::insert_and_codisp
+crates/rheon-core/src/rcf.rs:478:31: replace || with && in CutTree::insert_and_codisp
+crates/rheon-core/src/rcf.rs:500:57: replace + with - in CutTree::insert_and_codisp
+crates/rheon-core/src/rcf.rs:500:57: replace + with * in CutTree::insert_and_codisp
+crates/rheon-core/src/rcf.rs:507:27: replace == with != in CutTree::insert_and_codisp
+crates/rheon-core/src/rcf.rs:522:42: replace <= with > in CutTree::insert_and_codisp
+crates/rheon-core/src/rcf.rs:533:9: replace CutTree::codisp_of_leaf -> f64 with 0.0
+crates/rheon-core/src/rcf.rs:533:9: replace CutTree::codisp_of_leaf -> f64 with 1.0
+crates/rheon-core/src/rcf.rs:533:9: replace CutTree::codisp_of_leaf -> f64 with -1.0
+crates/rheon-core/src/rcf.rs:533:17: replace == with != in CutTree::codisp_of_leaf
+crates/rheon-core/src/rcf.rs:539:45: replace != with == in CutTree::codisp_of_leaf
+crates/rheon-core/src/rcf.rs:542:34: replace == with != in CutTree::codisp_of_leaf
+crates/rheon-core/src/rcf.rs:544:57: replace / with % in CutTree::codisp_of_leaf
+crates/rheon-core/src/rcf.rs:544:57: replace / with * in CutTree::codisp_of_leaf
+crates/rheon-core/src/rcf.rs:556:9: replace CutTree::forget with ()
+crates/rheon-core/src/rcf.rs:559:44: replace > with == in CutTree::forget
+crates/rheon-core/src/rcf.rs:559:44: replace > with < in CutTree::forget
+crates/rheon-core/src/rcf.rs:559:44: replace > with >= in CutTree::forget
+crates/rheon-core/src/rcf.rs:560:54: replace == with != in CutTree::forget
+crates/rheon-core/src/rcf.rs:562:89: replace == with != in CutTree::forget
+crates/rheon-core/src/rcf.rs:566:33: delete - in CutTree::forget
+crates/rheon-core/src/rcf.rs:569:17: replace == with != in CutTree::forget
+crates/rheon-core/src/rcf.rs:576:30: replace == with != in CutTree::forget
+crates/rheon-core/src/rcf.rs:579:14: replace == with != in CutTree::forget
+crates/rheon-core/src/rcf.rs:581:47: replace == with != in CutTree::forget
+crates/rheon-core/src/rcf.rs:589:26: delete - in CutTree::forget
+crates/rheon-core/src/rcf.rs:601:33: replace != with == in CutTree::validate
+crates/rheon-core/src/rcf.rs:601:46: replace + with - in CutTree::validate
+crates/rheon-core/src/rcf.rs:601:46: replace + with * in CutTree::validate
+crates/rheon-core/src/rcf.rs:604:12: delete ! in CutTree::validate
+crates/rheon-core/src/rcf.rs:607:12: delete ! in CutTree::validate
+crates/rheon-core/src/rcf.rs:611:40: replace / with % in CutTree::validate
+crates/rheon-core/src/rcf.rs:611:45: replace * with / in CutTree::validate
+crates/rheon-core/src/rcf.rs:615:19: replace >= with < in CutTree::validate
+crates/rheon-core/src/rcf.rs:623:19: replace >= with < in CutTree::validate
+crates/rheon-core/src/rcf.rs:629:24: replace == with != in CutTree::validate
+crates/rheon-core/src/rcf.rs:638:33: replace >= with < in CutTree::validate
+crates/rheon-core/src/rcf.rs:641:50: replace != with == in CutTree::validate
+crates/rheon-core/src/rcf.rs:650:19: replace >= with < in CutTree::validate
+crates/rheon-core/src/rcf.rs:655:24: replace == with != in CutTree::validate
+crates/rheon-core/src/rcf.rs:660:22: replace >= with < in CutTree::validate
+crates/rheon-core/src/rcf.rs:660:45: delete ! in CutTree::validate
+crates/rheon-core/src/rcf.rs:664:45: replace >= with < in CutTree::validate
+crates/rheon-core/src/rcf.rs:664:57: delete ! in CutTree::validate
+crates/rheon-core/src/rcf.rs:668:23: replace >= with < in CutTree::validate
+crates/rheon-core/src/rcf.rs:674:23: replace >= with < in CutTree::validate
+crates/rheon-core/src/rcf.rs:674:40: replace >= with < in CutTree::validate
+crates/rheon-core/src/rcf.rs:677:42: replace != with == in CutTree::validate
+crates/rheon-core/src/rcf.rs:677:72: replace != with == in CutTree::validate
+crates/rheon-core/src/rcf.rs:680:78: replace != with == in CutTree::validate
+crates/rheon-core/src/rcf.rs:687:58: replace != with == in CutTree::validate
+crates/rheon-core/src/rcf.rs:699:23: replace >= with < in CutTree::validate
+crates/rheon-core/src/rcf.rs:699:37: delete ! in CutTree::validate
+crates/rheon-core/src/rcf.rs:699:53: delete ! in CutTree::validate
+crates/rheon-core/src/rcf.rs:703:28: replace != with == in CutTree::validate
+crates/rheon-core/src/rcf.rs:721:5: replace ring_point -> &[f64] with Vec::leak(vec![0.0])
+crates/rheon-core/src/rcf.rs:721:5: replace ring_point -> &[f64] with Vec::leak(vec![1.0])
+crates/rheon-core/src/rcf.rs:721:5: replace ring_point -> &[f64] with Vec::leak(vec![-1.0])
+crates/rheon-core/src/rcf.rs:721:32: replace * with + in ring_point
+crates/rheon-core/src/rcf.rs:721:32: replace * with / in ring_point
+crates/rheon-core/src/rcf.rs:722:22: replace + with - in ring_point
+crates/rheon-core/src/rcf.rs:722:22: replace + with * in ring_point
+crates/rheon-core/src/rcf.rs:738:9: replace <impl PartialEq for RcfWork>::eq -> bool with false
+crates/rheon-core/src/rcf.rs:789:9: replace RandomCutForest::cfg -> &RandomCutForestCfg with Box::leak(Box::new(Default::default()))
+crates/rheon-core/src/rcf.rs:796:9: replace RandomCutForest::warming -> bool with true
+crates/rheon-core/src/rcf.rs:796:9: replace RandomCutForest::warming -> bool with false
+crates/rheon-core/src/rcf.rs:796:32: replace < with == in RandomCutForest::warming
+crates/rheon-core/src/rcf.rs:796:32: replace < with > in RandomCutForest::warming
+crates/rheon-core/src/rcf.rs:796:32: replace < with <= in RandomCutForest::warming
+crates/rheon-core/src/rcf.rs:796:28: replace + with - in RandomCutForest::warming
+crates/rheon-core/src/rcf.rs:796:28: replace + with * in RandomCutForest::warming
+crates/rheon-core/src/rcf.rs:604:47: replace * with + in CutTree::validate
+crates/rheon-core/src/rcf.rs:604:47: replace * with / in CutTree::validate
+crates/rheon-core/src/rcf.rs:611:40: replace / with * in CutTree::validate
+crates/rheon-core/src/rcf.rs:611:45: replace * with + in CutTree::validate
+crates/rheon-core/src/rcf.rs:615:30: replace || with && in CutTree::validate
+crates/rheon-core/src/rcf.rs:623:30: replace || with && in CutTree::validate
+crates/rheon-core/src/rcf.rs:633:49: replace != with == in CutTree::validate
+crates/rheon-core/src/rcf.rs:638:44: replace || with && in CutTree::validate
+crates/rheon-core/src/rcf.rs:660:42: replace || with && in CutTree::validate
+crates/rheon-core/src/rcf.rs:664:54: replace || with && in CutTree::validate
+crates/rheon-core/src/rcf.rs:668:50: replace || with && in CutTree::validate
+crates/rheon-core/src/rcf.rs:668:34: replace || with && in CutTree::validate
+crates/rheon-core/src/rcf.rs:674:78: replace || with && in CutTree::validate
+crates/rheon-core/src/rcf.rs:674:63: replace || with && in CutTree::validate
+crates/rheon-core/src/rcf.rs:674:51: replace || with && in CutTree::validate
+crates/rheon-core/src/rcf.rs:674:34: replace || with && in CutTree::validate
+crates/rheon-core/src/rcf.rs:677:47: replace || with && in CutTree::validate
+crates/rheon-core/src/rcf.rs:699:50: replace || with && in CutTree::validate
+crates/rheon-core/src/rcf.rs:699:34: replace || with && in CutTree::validate
+crates/rheon-core/src/rcf.rs:732:9: replace <impl std::fmt::Debug for RcfWork>::fmt -> std::fmt::Result with Ok(Default::default())
+crates/rheon-core/src/rcf.rs:800:9: replace RandomCutForest::n_eff -> f64 with 0.0
+crates/rheon-core/src/rcf.rs:800:9: replace RandomCutForest::n_eff -> f64 with 1.0
+crates/rheon-core/src/rcf.rs:800:9: replace RandomCutForest::n_eff -> f64 with -1.0
+crates/rheon-core/src/rcf.rs:804:9: replace RandomCutForest::n_learned -> u64 with 0
+crates/rheon-core/src/rcf.rs:804:9: replace RandomCutForest::n_learned -> u64 with 1
+crates/rheon-core/src/rcf.rs:809:9: replace RandomCutForest::draw_stream -> DrawStream with Default::default()
