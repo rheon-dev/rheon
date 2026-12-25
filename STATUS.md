@@ -1,4 +1,4 @@
-# Status, 2026-12-25 06:12 UTC (deleted in a "Done" commit)
+# Status, 2026-12-25 06:39 UTC (deleted in a "Done" commit)
 
 Nothing has stopped 1055, the review of 1031 to 1038, or 1075: all their code
 is pushed. What is missing is one closing run on the final code, which starts
@@ -13,3 +13,5 @@ In hand already:
   rheon-polars, extended tests included: the ten failures known before, holt's
   nine and sgt's one, and no other; rheon-core's lib tests 5774 passed.
 - on 6acf34a22 (1075), rheon-core's model_contract: 434 passed, 7 ignored.
+- the closing run on 334f4e7f2: static checks 1006 passed, none failed; the
+  Rust tests are compiling, nothing run beside them.
