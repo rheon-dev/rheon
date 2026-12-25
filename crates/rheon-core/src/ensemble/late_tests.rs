@@ -42,8 +42,10 @@ fn bytes<T: serde::Serialize>(t: &T) -> Vec<u8> {
     rmp_serde::to_vec_named(t).unwrap()
 }
 
-/// Forty rows, then `held` rows learned late at half their weight's age where
-/// `late`, then one refused row carrying an age where `spent`, then ten more.
+/// Forty rows, then five more at weight 0.5 and no clock step, each told where
+/// `late` that it is learned a half-life behind rows already learned (the
+/// decay over that gap is the 0.5 of its weight), then a row refused for its
+/// NaN feature, told an age too where `spent`, then ten more.
 fn run<M: OnlineModel>(mut m: M, late: bool, spent: bool) -> M {
     for i in 0..40 {
         let (x, y) = row(i);

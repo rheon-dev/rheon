@@ -467,3 +467,6 @@ impl Bank {
         Ok(total_released)
     }
 }
+
+#[cfg(test)]
+mod bt_tests;

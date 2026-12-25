@@ -1097,6 +1097,11 @@ class Path:
     #: The same model on the same rows from a clean start, where the
     #: measurement has one: the floor a hard start is held against.
     clean: dict[float, Tail] = field(default_factory=dict)
+    #: The intercept's distance from the one the last rows were drawn at,
+    #: where the measurement has one.
+    level: dict[float, Tail] = field(default_factory=dict)
+    #: The same of the slope furthest from its own.
+    slopes: dict[float, Tail] = field(default_factory=dict)
 
     def worst(self, which: str = "oracle") -> list[float]:
         d = {"oracle": self.to_oracle, "truth": self.to_truth, "clean": self.clean}[which]
@@ -1108,6 +1113,8 @@ class Path:
             ("to oracle", self.to_oracle),
             ("to truth", self.to_truth),
             ("clean", self.clean),
+            ("level to truth", self.level),
+            ("slopes to truth", self.slopes),
         ):
             if d:
                 lines.append(f"  {name}: " + " | ".join(f"{x:g}: {d[x]}" for x in self.xs))
@@ -1141,10 +1148,14 @@ def start_from_regime(
     ``start_rows`` of :attr:`Registration.other`, is saved and loaded, and
     goes on with this stream. Its gap to the oracle on every row it saw
     (the other regime's decayed by their age), against the same model's gap
-    from a fresh start on this stream alone (``clean``)."""
+    from a fresh start on this stream alone (``clean``), and its intercept's
+    and its furthest slope's distances from the ones this stream was drawn at
+    (``level``, ``slopes``)."""
     to_o: dict[float, dict[int, float]] = {c: {} for c in cuts}
     to_t: dict[float, dict[int, float]] = {c: {} for c in cuts}
     clean: dict[float, dict[int, float]] = {c: {} for c in cuts}
+    level: dict[float, dict[int, float]] = {c: {} for c in cuts}
+    slopes: dict[float, dict[int, float]] = {c: {} for c in cuts}
     for seed in seeds(n_seeds):
         a = reg.stream(start_rows, seed + 7919, **reg.other)
         b = reg.stream(cuts[-1], seed)
@@ -1156,7 +1167,9 @@ def start_from_regime(
             to_o[c][seed] = gap(cont[c], oracle_at(reg, both, start_rows + c, half_life))
             to_t[c][seed] = gap(cont[c], oracle_at(reg, b, c, half_life))
             clean[c][seed] = gap(fresh[c], oracle_at(reg, b, c, half_life))
-    return Path(list(cuts), _tails(to_o), _tails(to_t), _tails(clean))
+            level[c][seed] = float(abs(cont[c][0] - b.truth[0]))
+            slopes[c][seed] = gap(cont[c][1:], b.truth[1:])
+    return Path(list(cuts), *map(_tails, (to_o, to_t, clean, level, slopes)))
 
 
 def start_at_level(reg: Registration, n_seeds: int, n: int) -> tuple[Tail, Tail]:

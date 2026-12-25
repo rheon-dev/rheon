@@ -33,7 +33,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::ewcov::{Block, NoRider, Rider};
-use crate::window::{EMPTY_FRACTION, TruncWork};
+use crate::window::{EMPTY_FRACTION, MomentsOf, TruncWork};
 use crate::{EwCov, Moments, TargetMoments};
 
 /// Which rows a target's Gram is taken over, where the target is null on
@@ -753,7 +753,7 @@ impl AccSnapOf<'_> {
             .grams
             .iter()
             .map(|g| {
-                crate::Offer::<Moments>::bytes(&crate::window::MomentsOf {
+                crate::Offer::<Moments>::bytes(&MomentsOf {
                     cov: g,
                     lam: self.lam,
                 })
@@ -786,7 +786,7 @@ impl AccSnapOf<'_> {
         // `AccSnap`: `grams` (`GramsSnap`: `grams`, `of`), `wj`, `cross`, `tm`.
         out.dim(acc.grams.grams.len());
         for g in &acc.grams.grams {
-            crate::Offer::<Moments>::write(&crate::window::MomentsOf { cov: g, lam }, out);
+            crate::Offer::<Moments>::write(&MomentsOf { cov: g, lam }, out);
         }
         acc.grams.of.pack(out);
         out.dim(acc.wj.len());
@@ -924,6 +924,26 @@ impl Acc {
             g.keep_square_lo();
         }
         self.tm.keep_square_lo();
+    }
+
+    /// The most bytes a window's snapshot of these can come to: as they
+    /// stand, with a Gram a target more where a row may still part them
+    /// (`parts`), and the low parts a window keeps from its first row
+    /// (`lows`).
+    pub(crate) fn snapshot_bytes(&self, parts: bool, lows: bool) -> usize {
+        let now = AccSnapOf {
+            acc: self,
+            lam: 1.0,
+        }
+        .bytes();
+        let gram = |g: &EwCov| crate::Offer::<Moments>::bytes(&MomentsOf { cov: g, lam: 1.0 });
+        let (n, m) = (self.grams.grams.len(), self.wj.len());
+        let low = std::mem::size_of::<f64>();
+        let lacks = lows && !self.tm.keeps_lo();
+        let gram_low = if lacks { low } else { 0 };
+        let size = self.grams.grams.iter().map(gram).max().unwrap_or(0) + gram_low;
+        let more = if parts { m.saturating_sub(n) } else { 0 };
+        now + n * gram_low + more * size + if lacks { m * low } else { 0 }
     }
 
     pub(crate) fn new(n_targets: usize, k: usize, block_rows: usize, windowed: bool) -> Self {

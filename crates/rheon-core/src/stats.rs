@@ -19,6 +19,7 @@ use std::collections::VecDeque;
 use serde::{Deserialize, Serialize};
 
 mod signed;
+pub(crate) use signed::LevelSketch;
 pub use signed::{IQR_BAND_OCTAVES, SignedEwQuantile};
 
 /// Buckets per octave of [`EwQuantile`]: a bucket spans a ratio of at most

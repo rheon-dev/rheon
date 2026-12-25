@@ -17,15 +17,3 @@ line_has = "ell[c] = log_prior(c) - 0.5 * log_det - 0.5 * q[j];"
 columns = [57]
 kind = "rounding"
 why = "a shift common to every class, as `replace - with +` on this line"
-
-[[tolerated]]
-file = "crates/rheon-core/src/ewclass.rs"
-function = "EwClass::label_kish"
-mutation = "replace > with >="
-line_has = "if let Some((f, old)) = cut.filter(|(_, old)| old.n_eff > 0.0) {"
-kind = "rounding"
-why = """they differ only at a snapshot taken before the first row, which holds \
-nothing to subtract: without decay the mutant then reads the sum of squares \
-with its low part added, at most `k` ulp over `k` rows from the sum alone. Under decay the two part
-only once the squares fall below the doubles, after 540 half-lives without a
-label, where the size read here is itself wrong (PLAN 1040)"""

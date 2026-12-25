@@ -6,7 +6,7 @@
 
 use crate::constraint::{Constraint, Scratch as ProjScratch};
 use crate::gaps::Cross;
-use crate::qp::{QpStatus, QpWork, solve_qp, solve_ridge_qp};
+use crate::qp::{Gram, QpStatus, QpWork, lower_is_definite, solve_qp, solve_ridge_qp_of};
 use crate::{EwCov, TargetGaps};
 
 use super::{EwRidge, Parts};
@@ -37,6 +37,8 @@ impl EwRidge {
         let kf = self.cfg.n_features;
         let kc = self.cfg.k_total();
         let prev: Option<&[Vec<f64>]> = self.beta.as_deref().map(Vec::as_slice);
+        // One matrix for every reader below.
+        let mut gram = Gram::new(self.win.is_none());
 
         if centred {
             // Centered system on slopes 1..=kf, intercept recovered via
@@ -62,7 +64,8 @@ impl EwRidge {
                 let rhs = &cross.c[j][1..=kf];
                 let prior = self.cfg.coef_prior.as_ref().map(|c0| &c0[j][1..=kf]);
                 let warm = prev.and_then(|pb| pb.get(slot)).map(|v| &v[1..=kf]);
-                let out = solve_ridge_qp(
+                let out = solve_ridge_qp_of(
+                    &mut gram,
                     &parts.a,
                     rhs,
                     kf,
@@ -120,7 +123,8 @@ impl EwRidge {
                 let rhs = &r_raw[jj][..kf];
                 let prior = self.cfg.coef_prior.as_ref().map(|c0| c0[j].as_slice());
                 let warm = prev.and_then(|pb| pb.get(slot)).map(Vec::as_slice);
-                let out = solve_ridge_qp(
+                let out = solve_ridge_qp_of(
+                    &mut gram,
                     &parts.a,
                     rhs,
                     kf,
@@ -181,6 +185,13 @@ impl EwRidge {
         }
         let eq = con.sum.map(|s| (eq_a.as_slice(), s));
 
+        // As `solve_ridge_qp` starts, and counts, the mean scale's systems.
+        let asked = prev.is_some() || (ridge > 0.0 && self.cfg.coef_prior.is_some());
+        let forgets = asked && gram.shifted_forgets_its_start(&parts.a, kc, qp, |_| ps * ridge);
+        if ridge == 0.0 && !forgets && !lower_is_definite(&parts.a, kc) {
+            *failures += readers.len() as u64;
+        }
+
         let mut rhs = vec![0.0; kc];
         let mut init = vec![0.0; kc];
         let mut proj_scratch = ProjScratch::default();
@@ -194,10 +205,11 @@ impl EwRidge {
                 }
                 rhs[i] = v;
             }
-            match prev.and_then(|pb| pb.get(slot)) {
-                Some(p) if p.len() == kc && p.iter().all(|v| v.is_finite()) => {
+            match (prev.and_then(|pb| pb.get(slot)), &self.cfg.coef_prior) {
+                (Some(p), _) if forgets && p.len() == kc && p.iter().all(|v| v.is_finite()) => {
                     init.copy_from_slice(p);
                 }
+                (_, Some(c0)) if !forgets && ridge > 0.0 => init.copy_from_slice(&c0[j]),
                 _ => init.fill(0.0),
             }
             con.project(&mut init[off..], None, &mut proj_scratch);

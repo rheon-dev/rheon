@@ -165,3 +165,11 @@ function = "Multinomial::level_variance"
 mutation = "replace += with -="
 line_has = "s1 += p * di;"
 why = """`s1` is read only as `s1 * s1`, so its sign changes nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial/fit.rs"
+function = "exact_scale"
+mutation = "replace > with >="
+line_has = "if f > 0.0 {"
+why = """the two part at `f == 0` alone, which never reaches the line: `gd` is finite and above \
+0 here, so `1e-14 * gd` is at least 0 and `f.abs() <= 1e-14 * gd` has already returned"""

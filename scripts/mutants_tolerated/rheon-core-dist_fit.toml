@@ -1624,3 +1624,21 @@ with under 1e-7 of the mass left and no wide bin is read, until `loc` passes
 about 1e16 steps, where its rounding swamps the step and the information is
 wrong as it stands (`[4, 0, 9]` at 1e16, `[0, 0, 1]` at 1e17, for `[0.92, 0,
 1.71]`)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/fit4.rs"
+function = "standardized_after"
+mutation = "replace * with /"
+line_has = "let s4n = s4 * aq * q - 4.0 * b * aq * (s3 * rq) * sr\n        + 6.0 * ab * b * r * q"
+columns = [20]
+kind = "below-error"
+why = """the second form's `6ab·b·r·q` becomes `6a·r·q`. The second form is \
+reached where a first-form sum is not finite. Where `q^1.5` passes the largest \
+double, the old rows' share `a` is under `2^-682` and `b` is 1.0 exactly, so \
+`ab / b == ab * b`. Where `4ab·sr·s3` passes it, `ab` is above 1/16 and either \
+term is under half an ulp of what it is added to: the difference of the `s4` \
+and `s3` terms, over 1e140 times the term for any `q` above 0, or, where that \
+has underflowed, `ab·r²(a³+b³)`, at least 1/16. Where a sum passes it by \
+rounding alone, the term is added to a number of that size. No bit differs on \
+any of 1.16 million random inputs that reach the second form, run through a \
+port of the function"""
