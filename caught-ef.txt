@@ -16,3 +16,9 @@ crates/rheon-polars/src/stream/window_prepass.rs:141:62: delete ! in Stream::win
 crates/rheon-polars/src/stream/window_prepass.rs:149:45: replace || with && in Stream::window_prepass
 crates/rheon-polars/src/stream/window_prepass.rs:149:16: delete ! in Stream::window_prepass
 crates/rheon-polars/src/stream/window_prepass.rs:149:30: replace && with || in Stream::window_prepass
+crates/rheon-polars/src/stream/window_prepass.rs:62:12: delete ! in Stream::window_prepass
+crates/rheon-polars/src/stream/window_prepass.rs:65:45: replace && with || in Stream::window_prepass
+crates/rheon-polars/src/stream/window_prepass.rs:152:42: delete ! in Stream::window_prepass
+crates/rheon-polars/src/stream/window_prepass.rs:184:9: replace Stream::growth -> WindowGrowth with Default::default()
+crates/rheon-polars/src/stream/window_prepass.rs:185:58: replace != with == in Stream::growth
+crates/rheon-polars/src/stream/window_prepass.rs:193:17: replace || with && in Stream::growth
