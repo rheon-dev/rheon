@@ -470,7 +470,7 @@ impl HalfSpaces {
 
     /// The projection in the metric `M` by its optimality conditions: each
     /// set `S` of at most `n` constraints, fewest first, taken as the active
-    /// one, `[M −A_Sᵀ; A_S 0] [y; λ] = [M x; b_S]` solved by LU, until one
+    /// one, `[M −A_Sᵀ; A_S 0] [y − x; λ] = [0; b_S − A_S x]` solved by LU, until one
     /// gives a point in the set that is stationary with no multiplier below 0
     /// ([`Self::kkt`]). The objective is strictly convex, so such a point,
     /// one that meets the optimality conditions, is the minimizer, and the
@@ -484,27 +484,13 @@ impl HalfSpaces {
     /// pairs are skipped, where 65,399 were all solved before (review 584,
     /// M3-14); a minimizer with three active constraints is found within the
     /// first 697. It runs only where Dykstra's sweeps fall short in
-    /// [`Self::project_metric`]. Where `M` is so near singular that the
-    /// rounding of the multipliers hides their signs on every set, the
-    /// minimizer is still the least of the sets' points that are in the set,
-    /// and that is returned. `None` where no set gives a point in it.
+    /// [`Self::project_metric`]. `None` where no set gives one.
     pub fn project_exact(&self, x: &[f64], m: &[f64]) -> Option<Vec<f64>> {
         let (n, r) = (self.n, self.rows());
-        let mx: Vec<f64> = (0..n)
-            .map(|i| (0..n).map(|j| m[i * n + j] * x[j]).sum())
-            .collect();
         // pairs of rows that bound one combination from both sides
         let opposed = |i: usize, j: usize| {
             self.row(i).iter().zip(self.row(j)).all(|(a, b)| a == &-b) && self.b[i] != -self.b[j]
         };
-        // `(y − x)ᵀ M (y − x)`, and the least of it over the sets' points
-        let off = |y: &[f64]| -> f64 {
-            let d: Vec<f64> = y.iter().zip(x).map(|(y, x)| y - x).collect();
-            (0..n)
-                .map(|i| d[i] * (0..n).map(|j| m[i * n + j] * d[j]).sum::<f64>())
-                .sum()
-        };
-        let mut least: Option<(f64, Vec<f64>)> = None;
         for size in 0..=n.min(r) {
             let mut s: Vec<usize> = (0..size).collect();
             loop {
@@ -512,14 +498,8 @@ impl HalfSpaces {
                     .iter()
                     .enumerate()
                     .any(|(a, &i)| s[a + 1..].iter().any(|&j| opposed(i, j)));
-                if !skip && let Some((y, nearest)) = self.kkt(&s, x, m, &mx) {
-                    if nearest {
-                        return Some(y);
-                    }
-                    let f = off(&y);
-                    if least.as_ref().is_none_or(|(least, _)| f < *least) {
-                        least = Some((f, y));
-                    }
+                if !skip && let Some(y) = self.kkt(&s, x, m) {
+                    return Some(y);
                 }
                 // the next set of this size, in lexicographic order
                 let Some(at) = (0..size).rev().find(|&a| s[a] < r - size + a) else {
@@ -531,29 +511,31 @@ impl HalfSpaces {
                 }
             }
         }
-        least.map(|(_, y)| y)
+        None
     }
 
     /// The point the optimality conditions give with the constraints `s`
-    /// active, where it is in the set, and whether it is the nearest
-    /// ([`Self::project_exact`]); `None` where it is not in it. Each condition is read against the terms it is summed
-    /// from, since the coordinates and the multipliers carry units: `ω` is a
-    /// variance, its multiplier one over a variance, an input's `π` a
-    /// variance over the input.
+    /// active, where it meets them all ([`Self::project_exact`]); `None`
+    /// otherwise. The system is solved for the move `y − x`, and each
+    /// condition is read against the terms it is summed from, since the
+    /// coordinates and the multipliers carry units: `ω` is a variance and
+    /// its multiplier one over a variance, an input's `π` a variance over the
+    /// input.
     ///
-    /// - Each constraint of `s` is met with equality and each other one is
-    ///   not broken, to `10⁻¹²` of its size. Constraints that cannot all be
+    /// - Each constraint of `s` is met with equality and no other one is
+    ///   broken, to `10⁻¹²` of its size. Constraints that cannot all be
     ///   active (`α ≥ 0`, `β ≥ 0` and `α + β ≤ 1 − 10⁻⁴`) make a singular
     ///   system whose last pivot rounding leaves near `10⁻¹⁷`, so it has a
-    ///   solution, one off its own planes. The solution is refined
-    ///   ([`lu_solve_refined`]): without it the right set missed its own
-    ///   plane where `ω`'s floor is far below the other coordinates.
+    ///   solution, one off its own planes. The solve is refined
+    ///   ([`lu_solve_refined`]), since the elimination alone left the right
+    ///   set off its own plane where `ω`'s floor is far below the other
+    ///   coordinates.
     /// - No multiplier is below 0 by more than rounding: with the negative
     ///   ones taken as 0, `M (y − x) = A_Sᵀ λ` still holds in every
     ///   coordinate to the rounding of the system's `q` terms, `4 q ε` of
-    ///   `|M| (|y| + |x|)`. Read against the largest
-    ///   multiplier, one of another unit was excused whatever it moved.
-    fn kkt(&self, s: &[usize], x: &[f64], m: &[f64], mx: &[f64]) -> Option<(Vec<f64>, bool)> {
+    ///   `|M| |y − x|`. Read against the largest multiplier, one of another
+    ///   unit was excused whatever it moved.
+    fn kkt(&self, s: &[usize], x: &[f64], m: &[f64]) -> Option<Vec<f64>> {
         let (n, r) = (self.n, self.rows());
         let q = n + s.len();
         let mut k = vec![0.0; q * q];
@@ -564,13 +546,13 @@ impl HalfSpaces {
                 k[i * q + n + c] = -self.a[row * n + i];
                 k[(n + c) * q + i] = self.a[row * n + i];
             }
-            rhs[i] = mx[i];
         }
         for (c, &row) in s.iter().enumerate() {
-            rhs[n + c] = self.b[row];
+            rhs[n + c] = -self.slack(row, x);
         }
         let sol = lu_solve_refined(&k, q, &rhs)?;
-        let (y, l) = sol.split_at(n);
+        let (d, l) = sol.split_at(n);
+        let y: Vec<f64> = x.iter().zip(d).map(|(x, d)| x + d).collect();
         let met = (0..r).all(|i| {
             let size: f64 = self
                 .row(i)
@@ -579,7 +561,7 @@ impl HalfSpaces {
                 .map(|(a, (y, x))| a.abs() * (y.abs() + x.abs()))
                 .sum::<f64>()
                 + self.b[i].abs();
-            let v = self.slack(i, y);
+            let v = self.slack(i, &y);
             v >= -1e-12 * size && (v <= 1e-12 * size || !s.contains(&i))
         });
         if !met {
@@ -591,14 +573,16 @@ impl HalfSpaces {
                 .zip(l)
                 .map(|(&row, l)| self.a[row * n + i].abs() * (-l).max(0.0))
                 .sum();
-            let size: f64 = (0..n)
-                .map(|j| m[i * n + j].abs() * (y[j].abs() + x[j].abs()))
-                .sum();
+            let size: f64 = (0..n).map(|j| (m[i * n + j] * d[j]).abs()).sum();
             lost <= 4.0 * q as f64 * f64::EPSILON * size
         });
-        Some((y.to_vec(), stationary))
+        stationary.then_some(y)
     }
 }
+
+#[cfg(test)]
+#[path = "exact_tests.rs"]
+mod exact_tests;
 
 #[cfg(test)]
 mod tests {
