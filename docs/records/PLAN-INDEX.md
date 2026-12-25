@@ -883,3 +883,4 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 1057. **`dist_fit` never serves positive data rounded to a step far below its level** -- the information is summed from the mode's bin both ways and integrated past it, and a wide `gamma` bin takes more nodes; the hundred-and-eleventh exception; what is left is 1124
 - [x] 1059. **`hmm`'s transition counts lose a row it read** -- the densities are scaled about the largest among the states in reach, in the regression's start too
 - [x] 1076. **`sgt_classifier` at `lambda_value` 0 never leaves a class it is certain of** -- a step the mean Hessian would take too far goes by the least curvature that bounds the loss; what is left is 1122 and 1123
+- [x] 1126. **`lasso` chose a returning target's penalty on errors its window had dropped** -- the window's errors are read for a row that folded one, not for any row of the target

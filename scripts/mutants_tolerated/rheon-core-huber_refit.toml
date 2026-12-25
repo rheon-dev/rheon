@@ -23,7 +23,7 @@ length 0, whose root is its one point"""
 file = "crates/rheon-core/src/huber_refit.rs"
 function = "huber_location"
 mutation = "replace > with >="
-line_has = "        (a > 0.0).then(|| (cut * net + b - level) / a)"
+line_has = "        (a > 0.0).then_some((cut * net + b - level) / a)"
 kind = "tie"
 why = """with no row inside the band at the segment's midpoint `a = 0`, and \
 the mutant divides `c·net − level` by it: `+inf` clamps to the segment's \

@@ -35,6 +35,6 @@ file = "crates/rheon-polars/src/bank.rs"
 function = "Bank::load_bytes_under"
 mutation = "replace < with <="
 line_has = "if found < crate::checks::COVER_FROM_SCHEMA {"
-why = """a file saved at schema `COVER_FROM_SCHEMA` itself has its coverage sums \
-(that is what the schema is, and every sandwich a spec builds keeps them), and \
-`seed_cover` leaves a sandwich that has them as it is (`get_or_insert_with`)"""
+why = """the two part only at a file of schema 73, `COVER_FROM_SCHEMA` itself, \
+and none gets here: no release carried 73, so `loads_schema` refuses it by its \
+number further up"""

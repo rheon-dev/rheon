@@ -1975,6 +1975,15 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **`lasso` keeps a target's penalty on its first rows back after an absence
+  longer than `window_size`.** The path point is chosen on the errors inside
+  the window. The first row of the target after such an absence, on which it is
+  not predicted yet and so folds no error, had the choice made again from what
+  rounding left of the errors the window had dropped. The choice now stands
+  until a row is scored. A saved model goes on under this from the row after
+  the load. Moves: `lasso.penalty_selected_*`, and `lasso.pred_*`,
+  `lasso.resid_*`, `lasso.coef` and `lasso.sigma_*` where the choice differs,
+  on a windowed path with a target absent for longer than its window.
 - **A load under too small a `max_held_rows` names that setting.** Under
   `label_clock`, a bank saved with more rows held for their labels than the
   `max_held_rows` given at the load was refused with the advice to raise
