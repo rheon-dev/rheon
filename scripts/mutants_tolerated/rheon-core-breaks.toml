@@ -246,3 +246,22 @@ mutation = "replace -= with /="
 line_has = "s -= 1.0;"
 kind = "loop"
 why = """`s / 1.0` leaves `s` unmoved, so `s > 0.0` never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "part_mul"
+mutation = "replace += with *="
+line_has = "i += 4;"
+kind = "loop"
+why = """the row cursor starts at 0, which a product leaves at 0: the first \
+four rows are summed again and again, so nothing but the hang shows it"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "part_rows"
+mutation = "replace += with *="
+line_has = "j += 8;"
+kind = "loop"
+why = """the column cursor of the first row block starts at 0, which a \
+product leaves at 0: the first eight columns are summed again and again, so \
+nothing but the hang shows it"""

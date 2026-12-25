@@ -619,7 +619,16 @@ impl EwFactor {
     /// `σ` back into `[1/4, 1]` by powers of two: `L·2⁻ᵉ` and `σ·4ᵉ`, the
     /// same `M`. `σ`'s exponent picks `e`, so no logarithm decides a bit.
     fn lift_sigma(&mut self) {
+        #[cfg(test)]
+        let mut passes = 0;
         while self.sigma < SIGMA_FLOOR {
+            // For the tests: a lift takes one pass, two from a subnormal
+            // `σ`, so more is a wrong `e` (or a loop that does not end).
+            #[cfg(test)]
+            {
+                passes += 1;
+                assert!(passes <= 2, "lifting σ: pass {passes}, σ {:e}", self.sigma);
+            }
             let biased = (self.sigma.to_bits() >> 52) & 0x7ff;
             // `σ` in `[2ᵖ, 2ᵖ⁺¹)` with `p <= -3`; a subnormal `σ` reads as
             // `p = -1023` and is lifted in more than one pass.
@@ -828,6 +837,73 @@ mod tests {
             );
             let after: Vec<u64> = f.matrix().iter().map(|x| x.to_bits()).collect();
             assert_eq!(before, after, "σ {sigma:e}");
+        }
+    }
+
+    /// A subnormal `σ`, whose exponent reads as -1023, is lifted into range
+    /// in two passes.
+    #[test]
+    fn a_subnormal_sigma_is_lifted_in_two_passes() {
+        for sigma in [f64::from_bits(1), f64::MIN_POSITIVE / 2.0] {
+            let mut f = identity_factor(2, 1.0, 0.5);
+            f.sigma = sigma;
+            f.lift_sigma();
+            assert!(
+                (SIGMA_FLOOR..=1.0).contains(&f.sigma),
+                "{sigma:e}: {}",
+                f.sigma
+            );
+        }
+    }
+
+    /// A row of weight 0 ages the weight by `λ` even where that rounds it to
+    /// 0: nothing else of the state is read, and no row is learned.
+    #[test]
+    fn a_row_of_no_weight_ages_the_smallest_weight_to_zero() {
+        let mut v = Vec::new();
+        let mut f = identity_factor(2, f64::from_bits(1), 1.0);
+        assert!(f.update(&[1.0, 1.0], 0.5, 0.0, 1.0, &mut v));
+        assert_eq!(f.w_sum, 0.0);
+    }
+
+    /// A row whose share `b` of the weight is too small to move `a` from 1
+    /// still moves `M` by `a·b·δδᵀ`, which a far row makes large: at a weight
+    /// of `1e17` a deviation of `1e10` adds `1e-17 · 1e20 = 1000` to `M`.
+    #[test]
+    fn a_far_row_of_a_tiny_share_moves_the_matrix() {
+        let mut v = Vec::new();
+        let mut f = identity_factor(2, 1e17, 1.0);
+        assert!(f.update(&[1e10, 0.0], 1.0, 1.0, 1.0, &mut v));
+        let m = f.matrix();
+        assert!((m[0] - 1001.0).abs() < 1e-9, "{m:?}");
+        assert_eq!(&m[1..], [0.0, 0.0, 1.0]);
+    }
+
+    /// A factor of order 2 whose `L Lᵀ` has an off-diagonal, at weight 1.
+    fn correlated_factor() -> EwFactor {
+        EwFactor::try_from(EwFactorState {
+            w_sum: 1.0,
+            m: vec![0.0; 2],
+            m_lo: vec![0.0; 2],
+            precision_scale: 1.0,
+            sigma: 1.0,
+            l: vec![1.0, 0.5, 1.0],
+        })
+        .unwrap()
+    }
+
+    /// Where a decay leaves `σ` below the normal range, `M` starts again at
+    /// the ridge it has reached (diagonal), dropping what it kept; at the
+    /// smallest normal double it keeps it. The row is at the means, so it
+    /// adds nothing of its own.
+    #[test]
+    fn sigma_below_the_normal_range_starts_again_at_the_ridge() {
+        let mut v = Vec::new();
+        for (lam, restarts) in [(f64::from_bits(1 << 14), true), (f64::MIN_POSITIVE, false)] {
+            let mut f = correlated_factor();
+            assert!(f.update(&[0.0, 0.0], lam, 1.0, 1.0, &mut v));
+            let m = f.matrix();
+            assert_eq!(m[1] == 0.0, restarts, "λ {lam:e}: {m:?}");
         }
     }
 
