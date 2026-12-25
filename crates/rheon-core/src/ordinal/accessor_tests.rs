@@ -32,6 +32,13 @@ fn the_coefficients_are_the_slopes_and_the_thresholds() {
 #[test]
 fn the_reported_counts_are_the_states() {
     let mut m = model();
+    assert_eq!(m.cfg().n_features, 2);
+    // Frozen rows take the room of their sums, `m (m + 3) / 2 = 14` numbers
+    // in rows of 5, and none where none is frozen.
+    assert_eq!(m.frozen_room(), 0);
+    m.start.frozen = 9;
+    assert_eq!(m.frozen_room(), 3);
+    m.start.frozen = 0;
     assert_eq!((m.n_features(), m.n_outputs()), (2, 4));
     assert_eq!((m.n_eff(), m.labeled_weight()), (0.0, 0.0));
     assert!(!m.started());

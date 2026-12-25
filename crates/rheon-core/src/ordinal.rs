@@ -2708,3 +2708,7 @@ mod config_tests;
 #[cfg(test)]
 #[path = "ordinal/accessor_tests.rs"]
 mod accessor_tests;
+
+#[cfg(test)]
+#[path = "ordinal/moment_tests.rs"]
+mod moment_tests;
