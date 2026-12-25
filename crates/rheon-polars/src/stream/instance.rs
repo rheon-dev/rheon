@@ -30,7 +30,7 @@ pub(super) fn checks_of_first(
     let row = RowView {
         preds: &none,
         resid: &none,
-        huber_cut: None,
+        of_robust: None,
         inflation: None,
         gram_h: None,
         gram_g_inv_x: None,

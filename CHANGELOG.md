@@ -1989,9 +1989,15 @@ functions or window operators, outside the `Moves:` grammar.
   Poisson fit, a `corrchange` with a row window past 64 MiB, too few
   permutation draws or too short a monitored span, `warm_rows` of `hmm` past
   256 MiB, and an `iv_stride` of `rcov` no longer than its `noise_stride`
-  (2.0.0). A bank with a window no longer than its embargo loads and
-  re-saves, and withholds every prediction: a window now holds a row by its
-  own time, so by the time such a row is learned it has left the window.
+  (2.0.0).
+  **The predictions of a bank whose window is no longer than its `embargo`
+  stop.** 2.0.0 and 2.1.0 dropped a row from the window that long after it was
+  learned, so they predicted from rows already older than the window. A window
+  now holds a row by its own time, and by the time such a row is learned it
+  has left. The bank loads, re-saves, and predicts until the rows it was saved
+  with have left the window, then withholds every prediction; a notice says
+  so at the load. To predict, build the bank again with a window longer than
+  the embargo, and fit it on its input.
   A builder of `rheon.polars.spec` no longer refuses these settings;
   `ModelBank` does.
 

@@ -3954,6 +3954,10 @@ impl Bank {
                 .filter(|(_, r)| **r)
                 .map(|(s, _)| old_horizon::restart_notice(s)),
         );
+        // A window its embargo outlasts empties for good: said first of what
+        // the settings bring, since the predictions stop.
+        bank.notices
+            .extend(bank.specs.iter().filter_map(Spec::window_runs_out_notice));
         bank.notices
             .extend(bank.specs.iter().flat_map(Spec::moved_defaults));
         // What a new bank refuses, said once and carried on with: the state

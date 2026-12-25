@@ -2400,6 +2400,11 @@ fn kinds() -> Vec<Kind> {
             run: bounded_prior::run,
         },
         Kind {
+            name: window_within_embargo::NAME,
+            first: window_within_embargo::first,
+            run: window_within_embargo::run,
+        },
+        Kind {
             name: independence_withheld::NAME,
             first: independence_withheld::first,
             run: independence_withheld::run,
@@ -3428,7 +3433,7 @@ const KEPT_COUNTS: &[(u32, usize)] = &[
     (63, 8),
     (64, 11),
     (67, 18),
-    (72, 77),
+    (72, 78),
     (75, 92),
 ];
 
@@ -3438,12 +3443,14 @@ const KEPT_COUNTS: &[(u32, usize)] = &[
 /// S4's check; a state of schema 64 cannot be written now, so the gap is
 /// named rather than filled. The second: 2.2.0 refused
 /// `bank_independence_withheld`'s specs and 2.1.0's file of them alike, so no
-/// state of schema 75 has the case.
+/// state of schema 75 has the case; and the third, `bank_window_within_embargo`,
+/// the same.
 const KNOWN_GAPS: &[(&str, &str)] = &[
     ("v63", "with_windows"),
     ("v63", "with_windows_int"),
     ("v63", "with_windows_quantile"),
     ("v72", independence_withheld::NAME),
+    ("v72", window_within_embargo::NAME),
 ];
 
 /// The names one set holds that the next does not, each set given as a
@@ -3596,6 +3603,11 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
             if independence_withheld::kept(schema, f.name) {
                 // Rule 5's sixty-fifth exception, as amended.
                 independence_withheld::held(f, &what);
+                continue;
+            }
+            if window_within_embargo::kept(schema, f.name) {
+                // Rule 5's hundred-and-thirteenth exception.
+                window_within_embargo::held(f, &what);
                 continue;
             }
             if held_prior::given_none(schema, f.name) {
@@ -4514,6 +4526,8 @@ mod quantile_conquer;
 mod refit_fixed_kept;
 #[path = "state_fixtures_extra/tobit.rs"]
 mod tobit;
+#[path = "state_fixtures_extra/window_within_embargo.rs"]
+mod window_within_embargo;
 use moved_since::moved_since;
 #[path = "state_fixtures_extra/forms_frozen.rs"]
 mod forms_frozen;
