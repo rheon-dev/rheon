@@ -1,0 +1,9 @@
+crates/rheon-core/src/own_size.rs:82:26: replace + with - in after
+crates/rheon-core/src/own_size.rs:82:26: replace + with * in after
+crates/rheon-core/src/own_size.rs:82:22: replace / with % in after
+crates/rheon-core/src/own_size.rs:82:22: replace / with * in after
+crates/rheon-core/src/own_size.rs:83:18: replace + with - in after
+crates/rheon-core/src/own_size.rs:83:18: replace + with * in after
+crates/rheon-core/src/own_size.rs:83:33: replace / with % in after
+crates/rheon-core/src/own_size.rs:83:33: replace / with * in after
+crates/rheon-core/src/own_size.rs:83:28: replace - with + in after
