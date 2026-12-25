@@ -443,6 +443,13 @@ fn apart(own: &Side, other: &Side, at_0: f64, i: usize, row: f64) -> Option<f64>
     (seen > 0.0).then(|| sum / seen)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The rows [`radius`] has kept on this thread: what a test reads to see
+    /// that a row past the reach is passed over, which moves no value.
+    static RADIUS_KEPT: Cell<u64> = const { Cell::new(0) };
+}
+
 /// How far from 0 the nearest `w` of the weight reaches, infinite where there
 /// is less: those kept are the nearest so far, with no more of them than `w`
 /// takes. The heaviest come first, as the newest.
@@ -455,6 +462,8 @@ fn radius(r: &[f64], v: &[f64], w: f64) -> f64 {
             continue;
         }
         let at = kept.partition_point(|e| e.0 <= size);
+        #[cfg(test)]
+        RADIUS_KEPT.with(|n| n.set(n.get() + 1));
         kept.insert(at, (size, v));
         held += v;
         while let Some(&(size, v)) = kept.last()
@@ -792,3 +801,7 @@ impl LevelStore {
 #[cfg(test)]
 #[path = "quantile_level_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "quantile_level_store_tests.rs"]
+mod store_tests;
