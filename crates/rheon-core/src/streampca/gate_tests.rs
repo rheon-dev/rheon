@@ -210,6 +210,34 @@ fn a_fourth_moment_is_at_least_the_variance_squared() {
     }
 }
 
+/// `ccipca` and `oja` start again from a row beside whose spread the history
+/// is at most `k` roundings (squared), `2^-100` of it here: the row's whole
+/// square is then its variance, `a b |d|² = 1`, and its fourth moment. Just
+/// above that the direction is turned: `ccipca`'s holds `a b |p| |d| = 0.6`,
+/// and `oja`'s the variance along where it stood, `a b p² = 0.36`.
+#[test]
+fn a_row_beside_which_the_history_is_nothing_starts_the_directions_again() {
+    let at = 2f64.powi(-99);
+    for (method, turned) in [(PcaMethod::Ccipca, 0.6), (PcaMethod::Oja, 0.36)] {
+        for (l, want) in [(at, 1.0), (at.next_up(), turned)] {
+            let mut m = model(4, 1, method, Decay::Lam(0.5));
+            m.rows[..4].copy_from_slice(&[0.6, 0.8, 0.0, 0.0]);
+            m.vals = vec![l, 0.0];
+            m.fourth = vec![1.0, 0.0];
+            m.scratch.d = vec![2.0, 0.0, 0.0, 0.0];
+            m.learn(0.5, 0.5, 1.0);
+            let what = format!("{method:?} at {l:e}");
+            assert!((m.vals[0] - want).abs() < 1e-15, "{what}: {}", m.vals[0]);
+            if want == 1.0 {
+                assert_eq!(m.rows[..4], [1.0, 0.0, 0.0, 0.0], "{what}");
+                assert_eq!(m.fourth[0], 4.0, "{what}");
+            } else {
+                assert!(m.fourth[0] > 0.5, "{what}: {}", m.fourth[0]);
+            }
+        }
+    }
+}
+
 /// One row cannot pass the gap test, at any size and wherever it comes: a
 /// stream with an exact tie (each axis in turn, both signs), then one row
 /// `10^s` out, and no component is written on any later row. The gap it

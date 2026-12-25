@@ -63,56 +63,92 @@
 //! A direction not yet started takes the deviation's residual against the
 //! started ones, as `ccipca`'s does.
 //!
-//! **Which components are emitted, and when.** Component `j` is emitted
-//! while the data tells it apart from its neighbors: two components whose
-//! eigenvalues are equal are not identified, any rotation of the two being
-//! as good, and two whose sample eigenvalues differ by no more than their
-//! sampling error may be equal. The test is the likelihood ratio for the
-//! equality of two eigenvalues of a normal covariance (Anderson 1963), with
-//! `N` Kish's effective number of rows, `W^2 / sum w^2` under the weights
-//! and the decay:
+//! A row whose deviation is so far out that the history's spread is under
+//! its rounding starts `ccipca`'s and `oja`'s directions again, as the first
+//! rows do: a turned direction would keep part of its old place, and read
+//! the row's variance short by the turn.
+//!
+//! **What is emitted, and when.** The variance along component `j`, and its
+//! share of the trace, once `N`, Kish's effective number of rows `W^2 / sum
+//! w^2` under the weights and the decay, exceeds `j + 1`: `N` rows span at
+//! most `N - 1` dimensions, so before that the variance is 0 by the count of
+//! the rows and no estimate. A tie does not withhold it: two equal
+//! eigenvalues are each as well estimated as one alone.
+//!
+//! The direction, and the row's score on it, while the data also tells the
+//! component apart from its neighbors, the one above it and the one below:
+//! two components whose eigenvalues are equal are not identified, any
+//! rotation of the two being as good. For the pair `l >= m` it asks two
+//! things, each at `c = 9.2103`, the 99th percentile of the chi-squared
+//! distribution with 2 degrees of freedom:
 //!
 //! ```text
-//! (N - 1) ln( ((l + m) / 2)^2 / (l m) )  >  (1 + kappa) 9.2103   (chi-squared, 2 df, at 1%)
+//! (N - 1) ln( ((l + m) / 2)^2 / (l m) )  >  c         (the eigenvalues differ)
+//! N g^2  >  c V,   g = l - m                          (the gap is past its own error)
+//! V = F_l + F_m - (2/3) sqrt(F_l F_m) - g^2
 //! ```
 //!
-//! for `j` and the component above it, and for `j` and the one below,
-//! where `1 + kappa` scales the critical value: the statistic is
-//! chi-squared for normal rows and `1 + kappa` times one for an elliptical
-//! law of kurtosis parameter `kappa` (Muirhead and Waternaux 1980), so on
-//! heavy tails the normal test's size grows (measured at a tie, 4,000
-//! draws: multivariate t(8) rows passed 9.21 on 4.6% of draws, t(5) on 13
-//! to 15%). `kappa` is read from the rows themselves, the kept directions'
-//! pooled standardized fourth moment, `1 + kappa = sum m4_j / (3 sum
-//! l_j^2)`, `m4_j` the mean of `(e_j . d)^4` under the recursion the
-//! variance along `e_j` takes; never below the normal's 1, where a lighter
-//! tail would loosen the test on its estimate's small-sample bias alone
-//! (a sample's kurtosis reads low on few rows). With it the size at a tie
-//! was 1.05% at t(5) on 200 rows, 0.78% on 2,000, and 0.90% and 0.97% on
-//! normal rows. A fourth power passes the largest double from a deviation
-//! of about `1e77` along a direction, inside the inputs' range, so the
-//! `m4_j` are kept as the moments of `(e_j . d) 2^-s`, beside the exponent
-//! `s`: 0, the plain arithmetic, while they stay inside the doubles, and
-//! moved by an exact power of two past that and back once they fit again.
-//! The ratio is read with its numerator and denominator taken by one power
-//! of two, so the same rows in any unit read the same `1 + kappa`, to the
-//! bit wherever the plain arithmetic would have stayed inside the doubles.
-//! A
-//! neighbor of no variance (below the trace's rounding) is told apart once
-//! `N` exceeds the rows that could leave it at none, `N > i + 1` for the
-//! neighbor at index `i`, since `N` rows span at most `N - 1` dimensions.
-//! Under a decay `N` stops near `(1 + lam)/(1 - lam)`, so a component whose
-//! neighbor at index `i` has no variance is never written while that is at
-//! most `i + 1`: for `i = 2`, at a half-life of a row or less (2.7 at 0.9
-//! rows). The rows of positive weight would not stop there, but they count
-//! a row decayed to nothing as one that spans the data.
+//! The first is the likelihood ratio for the equality of two eigenvalues of
+//! a normal covariance (Anderson 1963). It assumes normal rows, and heavy
+//! tails or one far row pass it. The second assumes no law: `F_j` is the
+//! mean of `(e_j . d)^4` under the recursion the variance along `e_j` takes,
+//! and `V` estimates the variance of `(e_l . d)^2 - (e_m . d)^2`, whose mean
+//! `g` is: its mean square less `g^2`, the cross moment `E[p_l^2 p_m^2]`
+//! taken as an elliptical law has it, `sqrt(F_l F_m) / 3`. So the second is
+//! `g`'s `t` statistic squared.
+//!
+//! One row cannot pass it. Where a single row of size `s` along its own
+//! direction holds nearly all the variance, `l = s^2/N` and `F_l = s^4/N`,
+//! so `N g^2 / V` is `N / (N - 1)`, about 1 whatever `s` is, against 9.21:
+//! some nine rows have to agree on a direction before it is written.
+//!
+//! A neighbor of no variance (at or below the trace's rounding) has no
+//! ratio. In place of the first condition `N` must exceed the rows that
+//! could leave it at none, `N > i + 1` for the neighbor at index `i`; the
+//! second stays as it is, since a row far enough out leaves every other
+//! direction under the trace's rounding. On normal rows, `F = 3 l^2`, the
+//! second is then `N > 2 c`, 18.4 rows. Under a decay `N` stops near `(1 +
+//! lam)/(1 - lam)`, so at a half-life of about 6 rows or less no direction
+//! is written on normal rows. `V` is not above 0 where `F_l` is near `l^2`
+//! (rows all of one size along `e_l`) with `F_m` far above `m^2`, or where
+//! the fourth powers are under the smallest double (deviations below about
+//! `1e-77`): the first condition then decides alone.
+//!
 //! `j` itself needs a variance above the trace's rounding. One direction
 //! more than `n_components` is kept so the last emitted component has a
 //! neighbor to be told apart from. No count of rows enters: the first rows
-//! are withheld because `N` is small, and a stream whose spectrum has a tie
-//! is withheld at the tie for as long as the test cannot tell it apart.
-//! Under `svd` truncated below the data's rank the kept neighbor's
-//! variance is an underestimate, so the gap reads wider than it is.
+//! are withheld because `N` is small, and a tie for as long as the test
+//! cannot tell it apart. Under `svd` truncated below the data's rank the
+//! kept neighbor's variance is an underestimate, so the gap reads wider than
+//! it is.
+//!
+//! **The fourth moments** are stepped after the directions, `F' = a F + a b
+//! p^4`, so a direction a row has just made holds that row's own fourth
+//! power. `p` is `e_j' . d`, the row on the direction as it now stands, for
+//! `svd` and `ccipca`, and for `oja` the projection its variance took.
+//! `svd` turns its directions among one another and sorts them, so a moment
+//! left at its place would be read along another direction: a far row's own
+//! direction, sinking below the stream's as it is forgotten, would find a
+//! moment that never saw the row. Its moments are carried first,
+//!
+//! ```text
+//! sqrt(F_j) <- sum_i (e_j' . e_i)^2 sqrt(F_i)
+//! ```
+//!
+//! exact for a change of order, and for a turn exact where the law is
+//! elliptical (there `sqrt(F)` is a multiple of the variance, which adds in
+//! the same way). A turn spread over many rows loses the cross moments the
+//! `q` numbers cannot hold: a far row some tens of times the others, without
+//! decay or under a long one, can still have its direction written for a
+//! while as it crosses a stream's own.
+//!
+//! A fourth power passes the largest double from a deviation of about `1e77`
+//! along a direction, inside the inputs' range, so the moments are kept as
+//! those of `(e_j . d) 2^-s`, beside the exponent `s`: 0, the plain
+//! arithmetic, while they stay inside the doubles, and moved by an exact
+//! power of two past that and back once they fit again. The test takes
+//! every term by one power of two, so the same rows in any unit read the
+//! same.
 //!
 //! **`oja` is emitted only where its rate finds the direction.** The test
 //! is of two eigenvalue estimates. `svd`'s and `ccipca`'s variances are
@@ -339,8 +375,8 @@ pub struct StreamPca {
     /// The variance along each direction, in the mean form.
     vals: Vec<f64>,
     /// The fourth moment along each direction, `(e_j . d)^4` under the
-    /// recursion its variance takes: the rows' kurtosis the gap test is
-    /// scaled by (the module docs). Kept as the moments of `(e_j . d) 2^-s`,
+    /// recursion its variance takes: what the gap test reads the gap's own
+    /// error from (the module docs). Kept as the moments of `(e_j . d) 2^-s`,
     /// so the fourth moments are `fourth · 16^s`, `s` [`Self::fourth_scale`].
     fourth: Vec<f64>,
     /// The power of two `fourth` is kept at: 0, and not written, while the
@@ -495,6 +531,19 @@ impl StreamPca {
         let mut old = std::mem::take(&mut self.scratch.old);
         old.clear();
         old.extend_from_slice(&self.rows);
+        // `ccipca` and `oja` turn a direction by a step, so one held from a
+        // history under the rounding of the row's own spread would keep part
+        // of its place, and read the row's variance short by the turn: they
+        // start from the row, as after a history forgotten whole. `svd`'s
+        // rotation leaves nothing of it.
+        if self.cfg.method != PcaMethod::Svd {
+            let d2 = dot(&self.scratch.d, &self.scratch.d);
+            if a * self.vals.iter().sum::<f64>() <= started_floor(ab * d2, k) {
+                self.rows.fill(0.0);
+                self.vals.fill(0.0);
+                self.fourth.fill(0.0);
+            }
+        }
         match self.cfg.method {
             PcaMethod::Svd => {
                 self.learn_svd(a, ab);
@@ -564,7 +613,7 @@ impl StreamPca {
     /// stay inside the doubles, and the scale comes back to 0, and the
     /// plain step, once they fit there. A moment far below the largest
     /// (`2^-1000` of it and less) may round to a subnormal or 0, which moves
-    /// the pooled ratio by no more than its rounding.
+    /// the gap's error by no more than its rounding.
     #[cold]
     #[inline(never)]
     fn learn_fourth_scaled(&mut self, from: usize, a: f64, ab: f64) {
