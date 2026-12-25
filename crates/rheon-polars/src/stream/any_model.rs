@@ -789,6 +789,15 @@ impl AnyModel {
         dispatch!(self, m => m.window_could_refuse(rows))
     }
 
+    /// [`OnlineModel::window_could_outgrow`].
+    pub fn window_could_outgrow(
+        &self,
+        rows: usize,
+        growth: rheon_core::WindowGrowth,
+    ) -> Option<usize> {
+        dispatch!(self, m => m.window_could_outgrow(rows, growth))
+    }
+
     /// The default schedule in an explicit cadence's first period
     /// ([`OnlineModel::set_first_period_by_share`]).
     pub fn set_first_period_by_share(&mut self, on: bool) {

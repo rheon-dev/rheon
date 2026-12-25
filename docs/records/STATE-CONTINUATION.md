@@ -4078,3 +4078,44 @@ is 1.01 and 1.04 times 2.2.0's. Where the trend drifted on through the gap the e
 0.9 times 2.2.0's after 300 half-lives, 1.4 after 1,000, 2.4 after 3,000 and 4.1 after 10,000 (192 series a line;
 PLAN 1042); where the series stood still it is 1.00. The 50 forecasts
 after a gap of 30 to 1,000 half-lives have about half 2.2.0's error or less.
+
+A hundred-and-eighth, **granted by the user, 2026-12-25** (PLAN 982, a tree's perceptron leaf and the step a wild target throws): with
+`leaf_model="perceptron"` and `leaf_standardize`, both defaults, a row whose step alone would carry the leaf's
+prediction past the row's own target takes the step that would reach it:
+`alpha = a min(1, s / (s' a (1 + |z|^2)))`, where it was `a`. `s` and `s'` are the target's spread in the leaf before
+and after the row, and `a` the implicit step. The old step was taken in units of `s` and read in units of `s'`, so a
+target `D` off moved the prediction by about `D^2`. A change of definition (tier (c)); no field is added and no
+schema moves.
+Which released states: those of 2.2.0 with a `hoeffding_tree_regressor` that serves linear leaves. `hat_regressor`,
+`amrules`, `arf_regressor` and the online wrappers are in no released bank, and 2.1.0 has no linear leaf.
+What moves, from the first row after the load on which a leaf's step is cut: the leaf's `bias` and `weights`, the
+predictions served from it, and what is read from its errors: the choice between the leaf's mean and its model, the
+leaf's residual spread and intervals, the drift tests on those residuals and so which subtree is replaced, and every
+residual diagnostic of the spec.
+What continues, to the bit and to the byte: a leaf until such a row; its means and spreads, which do not read the
+step; unstandardized and ridge leaves; `leaf_prediction="mean"`. What restarts: nothing. A state goes on from the fit
+it holds, one that a wild target has already thrown included: that fit comes back at the rate it did before.
+The alternative: keep the old step for old states, behind a mark in the file. They would then go on as 2.2.0 does on
+every row, and keep the fault: one target far off would still throw such a leaf by its square.
+Measured on states that go on. 2,000 leaves each saved at row 5, 10, 30, 100, 300 and 1,000 of a clean stream (three
+standard normal features, noise 0.5 on a signal of spread 2.3) under the old step, then fed 2,000 more rows under
+each step: 12 of those saved at row 5 differ, by at most 0.78 of the target's spread, and none of the rest differs in
+a bit. The nearest target that would have parted them on the next row, in the leaf's own spreads: for the first
+hundredth of the states and for the median, 24 and 84 at row 30, 90 and 274 at row 300, 156 and 494 at row 1,000. The
+review found the same on 8,000 leaf and 1,600 tree states of its own. The 2.2.0 wheel's file of the release probe
+goes on under this build as under that wheel, to the bit (`tests/test_released_state.py`).
+What a user may see worse: over a leaf's first 100 rows, 5.3% of 4,000 clean streams err by over 10% more than under
+the old step and 4.5% by over 10% less (74% are equal); the review found 3 to 9%, 8 to 12% under unequal weights, and
+14% of streams of the default tree worse over rows 20 to 100 after targets jump by 1,000 standard deviations and stay.
+The relaxation: one kept file, `v75/bank_hoeffding_tree_leaves` (a 2.2.0 bank whose tree names its linear leaves).
+It loads and continues to the bit against its own frozen frames, but it keeps the fit its leaves were saved with,
+and the current fixture of the same case is written under the new step, so what it saves is no longer that
+fixture's bytes. It is held to tier (a), saved bytes that load back the same, and to the current fixture to the bit in
+every field but those read from the standardized leaves' fit: their `bias` and `weights`, their errors' mean, spread
+and quantiles, and the stream's own last prediction, residual, interval and residual variance
+(`state_fixtures_extra/leaf_step.rs`). The other kept files with a tree (`bank_hoeffding_tree` of 72 and 75,
+`bank_pinned` of 75) are under the ninetieth already and need nothing more. Eight current fixtures are regenerated:
+`amrules`, `arf_regressor`, `online_bagging_amrules` and `online_bagging_regressor_hat_draws` in `rheon-core`, and
+`bank_hoeffding_tree`, `bank_hoeffding_tree_leaves`, `bank_online_ensembles` and `bank_pinned` in `rheon-polars`.
+`crates/rheon-core/src/leaf_linear/overshoot_tests.rs` holds the step to its definition and the five models to an
+error in proportion to the target.

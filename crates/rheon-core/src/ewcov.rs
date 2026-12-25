@@ -3450,10 +3450,18 @@ fn slots<'a>(rest: &mut &'a mut [f64], n: usize) -> &'a mut [f64] {
 }
 
 impl EwCovModel {
-    /// The snapshot the window's ring would take of the model as it
-    /// stands, undecayed: what its shadow sizes the next snapshot by.
-    fn next_snapshot(&self) -> crate::Moments {
-        crate::Moments::of(&self.cov, 1.0)
+    /// The bytes of the snapshot the window's ring would take of the model
+    /// as it stands, undecayed, with the low parts a window without decay
+    /// keeps from its first row: what its shadow sizes the next one by.
+    fn next_bytes(&self) -> usize {
+        use crate::Offer;
+        let now = crate::window::MomentsOf {
+            cov: &self.cov,
+            lam: 1.0,
+        }
+        .bytes();
+        let lacks = !self.cfg.decay.decays() && self.cov.q_lo().is_none();
+        now + if lacks { std::mem::size_of::<f64>() } else { 0 }
     }
 
     pub fn new(cfg: EwCovCfg) -> Result<Self, String> {
@@ -4729,9 +4737,11 @@ impl crate::OnlineModel for EwCovModel {
     /// (docs/PLAN.md task 115 (d)).
     fn window_shadow(&self) -> Option<crate::WindowShadow> {
         let win = self.win.as_ref()?;
-        Some(crate::WindowShadow::new(win.clock, &win.snaps, || {
-            self.next_snapshot()
-        }))
+        Some(crate::WindowShadow::new(
+            win.clock,
+            &win.snaps,
+            self.next_bytes(),
+        ))
     }
 
     fn window_bytes(&self) -> u64 {
@@ -4741,7 +4751,7 @@ impl crate::OnlineModel for EwCovModel {
     fn window_could_refuse(&self, rows: usize) -> bool {
         self.win
             .as_ref()
-            .is_some_and(|win| win.snaps.could_refuse(rows, || self.next_snapshot()))
+            .is_some_and(|win| win.snaps.could_refuse(rows, self.next_bytes()))
     }
 
     /// The step, into the caller's buffer (task 270, M-4).

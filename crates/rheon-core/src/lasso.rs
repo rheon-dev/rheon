@@ -728,14 +728,17 @@ impl Lasso {
         }
     }
 
-    /// The snapshot the window's ring would take of the model as it
-    /// stands, undecayed: what its shadow sizes the next snapshot by.
-    fn next_snapshot(&self) -> LassoMoments {
-        LassoMoments {
-            acc: self.acc.snapshot(1.0),
-            sel_w: self.sel_w.clone(),
-            sel_err: self.sel_err.clone(),
-        }
+    /// The bytes of the snapshot the window's ring would take of the model
+    /// as it stands, undecayed, with the low parts a window without decay
+    /// keeps from its first row: what its shadow sizes the next one by.
+    fn next_bytes(&self) -> usize {
+        let acc = self.acc.snapshot_bytes(false, !self.cfg.decay.decays());
+        acc + crate::window::floats(&self.sel_w)
+            + self
+                .sel_err
+                .iter()
+                .map(|e| crate::window::floats(e))
+                .sum::<usize>()
     }
 
     pub fn new(cfg: LassoCfg) -> Result<Self, String> {
@@ -1897,9 +1900,11 @@ impl OnlineModel for Lasso {
     /// (docs/PLAN.md task 115 (d)).
     fn window_shadow(&self) -> Option<crate::WindowShadow> {
         let win = self.win.as_ref()?;
-        Some(crate::WindowShadow::new(win.clock, &win.snaps, || {
-            self.next_snapshot()
-        }))
+        Some(crate::WindowShadow::new(
+            win.clock,
+            &win.snaps,
+            self.next_bytes(),
+        ))
     }
 
     fn window_bytes(&self) -> u64 {
@@ -1909,7 +1914,20 @@ impl OnlineModel for Lasso {
     fn window_could_refuse(&self, rows: usize) -> bool {
         self.win
             .as_ref()
-            .is_some_and(|win| win.snaps.could_refuse(rows, || self.next_snapshot()))
+            .is_some_and(|win| win.snaps.could_refuse(rows, self.next_bytes()))
+    }
+
+    /// A Gram a target where a row can part them.
+    fn window_could_outgrow(&self, rows: usize, growth: crate::WindowGrowth) -> Option<usize> {
+        let win = self.win.as_ref()?;
+        if !growth.parts || self.cfg.target_gaps == crate::gaps::TargetGaps::Pairwise {
+            return None;
+        }
+        let lows = !self.cfg.decay.decays();
+        let now = self.acc.snapshot_bytes(false, lows);
+        let most = self.acc.snapshot_bytes(true, lows);
+        let next = self.next_bytes();
+        win.snaps.could_outgrow(rows, next, next - now + most)
     }
     /// `sqrt(1 + df / n_kish)` per (target, path point), as it stands
     /// before the row: `df` the coefficients the last solve left active

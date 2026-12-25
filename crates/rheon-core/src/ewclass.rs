@@ -832,10 +832,29 @@ struct View {
 }
 
 impl EwClass {
-    /// The snapshot the window's ring would take of the model as it
-    /// stands, undecayed: what its shadow sizes the next snapshot by.
-    fn next_snapshot(&self) -> ClassMoments {
-        ClassMoments::of(self.n_eff, &self.classes, &self.diag_classes, 1.0)
+    /// The bytes of the snapshot the window's ring would take of the model
+    /// as it stands, undecayed, with the low parts a window without decay
+    /// keeps from its first row: what its shadow sizes the next one by.
+    fn next_bytes(&self) -> usize {
+        use crate::Offer;
+        let now = ClassesOf {
+            n_eff: self.n_eff,
+            classes: &self.classes,
+            diag: &self.diag_classes,
+            lam: 1.0,
+        }
+        .bytes();
+        let lack = if self.cfg.decay.decays() {
+            0
+        } else {
+            self.classes.iter().filter(|c| c.q_lo().is_none()).count()
+                + self
+                    .diag_classes
+                    .iter()
+                    .filter(|c| c.q_lo().is_none())
+                    .count()
+        };
+        now + lack * std::mem::size_of::<f64>()
     }
 
     pub fn new(cfg: EwClassCfg) -> Result<Self, String> {
@@ -1924,9 +1943,11 @@ impl OnlineModel for EwClass {
     /// (docs/PLAN.md task 115 (d)).
     fn window_shadow(&self) -> Option<crate::WindowShadow> {
         let win = self.win.as_ref()?;
-        Some(crate::WindowShadow::new(win.clock, &win.snaps, || {
-            self.next_snapshot()
-        }))
+        Some(crate::WindowShadow::new(
+            win.clock,
+            &win.snaps,
+            self.next_bytes(),
+        ))
     }
 
     fn window_bytes(&self) -> u64 {
@@ -1936,7 +1957,7 @@ impl OnlineModel for EwClass {
     fn window_could_refuse(&self, rows: usize) -> bool {
         self.win
             .as_ref()
-            .is_some_and(|win| win.snaps.could_refuse(rows, || self.next_snapshot()))
+            .is_some_and(|win| win.snaps.could_refuse(rows, self.next_bytes()))
     }
 
     fn step_row_into(

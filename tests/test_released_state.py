@@ -525,6 +525,10 @@ DECLARED: dict[tuple[str, str], str] = {
         "exploration widths by sigma_hat, and default linucb to alpha='auto'"
         for name in ("bandit", "bandit_lints", "bandit_eps_greedy")
     },
+    # PLAN 982 (rule 5's hundred-and-eighth exception): the perceptron leaf's
+    # step is cut at the row's own target.
+    ("hoeffding_tree_regressor", "2.2.0"): "the next release, Fixed: a tree's perceptron leaf "
+    "never steps past the row's own target",
     # PLAN 828 (the next release's Performance; rule 5's ninety-fourth
     # exception, tier (b), the user's grant of 2026-12-21): `expectile` and
     # `glm` age their refit buffers in O(1) via one running decay factor.

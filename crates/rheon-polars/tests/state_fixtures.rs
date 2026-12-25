@@ -3630,6 +3630,9 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
             } else if leaf_prediction_kept::kept(schema, f) {
                 // The ninetieth, as the eighty-second.
                 leaf_prediction_kept::tier_a(&kind, &again, current, f, &what);
+            } else if leaf_step::kept(schema, f.name) {
+                // Rule 5's hundred-and-eighth exception (PLAN 982).
+                leaf_step::tier_a(&kind, &again, current, f, &what);
             } else if quantile_conquer::kept(schema, f.name) {
                 // Rule 5's ninety-third exception (PLAN 821).
                 quantile_conquer::tier_a(&kind, &again, f, &what);
@@ -4467,6 +4470,8 @@ mod label_window_bits;
 mod label_window_kept;
 #[path = "state_fixtures_extra/leaf_prediction_kept.rs"]
 mod leaf_prediction_kept;
+#[path = "state_fixtures_extra/leaf_step.rs"]
+mod leaf_step;
 #[path = "state_fixtures_extra/like_weight.rs"]
 mod like_weight;
 #[path = "state_fixtures_extra/moments_seeded.rs"]
