@@ -244,3 +244,10 @@ mutation = "replace > with >="
 line_has = "let h0 = if h0 > 0.0 { h0 } else { 0.0 };"
 why = """the arms differ only for `h0 = −0.0`, and `t · h0` subtracted is the same for \
 either zero"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial.rs"
+function = "default_max_se"
+mutation = "replace default_max_se -> f64 with 1.0"
+line_has = "DEFAULT_MULTINOMIAL_MAX_SE"
+why = """the default is `glm`'s `DEFAULT_GLM_MAX_SE`: holds while that constant is 1.0"""
