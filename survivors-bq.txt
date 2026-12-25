@@ -1,63 +1,8 @@
-crates/rheon-core/src/glm.rs:3599:9: replace Glm::short_history -> bool with true
-crates/rheon-core/src/glm.rs:3599:9: replace Glm::short_history -> bool with false
-crates/rheon-core/src/glm.rs:3600:24: replace * with + in Glm::short_history
-crates/rheon-core/src/glm.rs:3600:24: replace * with / in Glm::short_history
-crates/rheon-core/src/glm.rs:3603:13: replace && with || in Glm::short_history
-crates/rheon-core/src/glm.rs:3602:13: replace && with || in Glm::short_history
-crates/rheon-core/src/glm.rs:3601:14: replace < with == in Glm::short_history
-crates/rheon-core/src/glm.rs:3601:14: replace < with > in Glm::short_history
 crates/rheon-core/src/glm.rs:3601:14: replace < with <= in Glm::short_history
-crates/rheon-core/src/glm.rs:3603:32: replace * with + in Glm::short_history
-crates/rheon-core/src/glm.rs:3603:32: replace * with / in Glm::short_history
-crates/rheon-core/src/glm.rs:3603:46: replace * with + in Glm::short_history
-crates/rheon-core/src/glm.rs:3603:46: replace * with / in Glm::short_history
-crates/rheon-core/src/glm.rs:3603:41: replace + with - in Glm::short_history
-crates/rheon-core/src/glm.rs:3603:41: replace + with * in Glm::short_history
-crates/rheon-core/src/glm.rs:3603:70: replace > with == in Glm::short_history
-crates/rheon-core/src/glm.rs:3603:70: replace > with < in Glm::short_history
-crates/rheon-core/src/glm.rs:3603:70: replace > with >= in Glm::short_history
-crates/rheon-core/src/glm.rs:3624:9: replace Glm::learn_scales with ()
-crates/rheon-core/src/glm.rs:3636:27: replace && with || in Glm::learn_scales
-crates/rheon-core/src/glm.rs:3636:30: delete ! in Glm::learn_scales
-crates/rheon-core/src/glm.rs:3637:51: replace * with + in Glm::learn_scales
-crates/rheon-core/src/glm.rs:3637:51: replace * with / in Glm::learn_scales
-crates/rheon-core/src/glm.rs:3638:26: replace + with - in Glm::learn_scales
-crates/rheon-core/src/glm.rs:3638:26: replace + with * in Glm::learn_scales
-crates/rheon-core/src/glm.rs:3939:9: replace RowGuard::for_row -> Option<Self> with None
-crates/rheon-core/src/glm.rs:3939:9: replace RowGuard::for_row -> Option<Self> with Some(Default::default())
 crates/rheon-core/src/glm.rs:3947:61: replace && with || in RowGuard::for_row
-crates/rheon-core/src/glm.rs:3947:30: replace == with != in RowGuard::for_row
-crates/rheon-core/src/glm.rs:3947:73: replace == with != in RowGuard::for_row
-crates/rheon-core/src/glm.rs:3973:9: replace RowGuard::with_second_order -> Self with Default::default()
-crates/rheon-core/src/glm.rs:3974:58: delete field y from struct Target expression in RowGuard::with_second_order
-crates/rheon-core/src/glm.rs:3974:65: replace - with + in RowGuard::with_second_order
-crates/rheon-core/src/glm.rs:3974:65: replace - with / in RowGuard::with_second_order
-crates/rheon-core/src/glm.rs:3983:9: replace RowGuard::scale -> Option<f64> with None
-crates/rheon-core/src/glm.rs:3983:9: replace RowGuard::scale -> Option<f64> with Some(0.0)
-crates/rheon-core/src/glm.rs:3983:9: replace RowGuard::scale -> Option<f64> with Some(1.0)
-crates/rheon-core/src/glm.rs:3983:9: replace RowGuard::scale -> Option<f64> with Some(-1.0)
-crates/rheon-core/src/glm.rs:3995:18: replace match guard moved > 0.0 && y > mu with true in RowGuard::scale
-crates/rheon-core/src/glm.rs:3995:18: replace match guard moved > 0.0 && y > mu with false in RowGuard::scale
 crates/rheon-core/src/glm.rs:3995:30: replace && with || in RowGuard::scale
-crates/rheon-core/src/glm.rs:3995:24: replace > with == in RowGuard::scale
-crates/rheon-core/src/glm.rs:3995:24: replace > with < in RowGuard::scale
 crates/rheon-core/src/glm.rs:3995:24: replace > with >= in RowGuard::scale
-crates/rheon-core/src/glm.rs:3995:35: replace > with == in RowGuard::scale
-crates/rheon-core/src/glm.rs:3995:35: replace > with < in RowGuard::scale
 crates/rheon-core/src/glm.rs:3995:35: replace > with >= in RowGuard::scale
-crates/rheon-core/src/glm.rs:3996:28: replace / with % in RowGuard::scale
-crates/rheon-core/src/glm.rs:3996:28: replace / with * in RowGuard::scale
-crates/rheon-core/src/glm.rs:3996:35: replace - with + in RowGuard::scale
-crates/rheon-core/src/glm.rs:3996:35: replace - with / in RowGuard::scale
-crates/rheon-core/src/glm.rs:3996:39: replace * with + in RowGuard::scale
-crates/rheon-core/src/glm.rs:3996:39: replace * with / in RowGuard::scale
-crates/rheon-core/src/glm.rs:3997:80: replace / with % in RowGuard::scale
-crates/rheon-core/src/glm.rs:3997:80: replace / with * in RowGuard::scale
-crates/rheon-core/src/glm.rs:3997:63: replace * with + in RowGuard::scale
-crates/rheon-core/src/glm.rs:3997:63: replace * with / in RowGuard::scale
-crates/rheon-core/src/glm.rs:4185:5: replace negative_binomial_root -> (f64, u32) with (0.0, 0)
-crates/rheon-core/src/glm.rs:4185:5: replace negative_binomial_root -> (f64, u32) with (0.0, 1)
-crates/rheon-core/src/glm.rs:4185:5: replace negative_binomial_root -> (f64, u32) with (1.0, 0)
 crates/rheon-core/src/glm.rs:4185:5: replace negative_binomial_root -> (f64, u32) with (1.0, 1)
 crates/rheon-core/src/glm.rs:4185:5: replace negative_binomial_root -> (f64, u32) with (-1.0, 0)
 crates/rheon-core/src/glm.rs:4185:5: replace negative_binomial_root -> (f64, u32) with (-1.0, 1)
