@@ -4998,3 +4998,99 @@ kind = "input-bound"
 why = """the count of a standardized bounded solve that stopped at its iteration \
 cap, max(10 d, 200) steps of the active set, which no input here reaches at any \
 size a test builds; the failed solve's count beside it is held by a test"""
+
+# Batch BQ: the negative binomial's root; measured on a Python port of the solver.
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm.rs"
+function = "negative_binomial_root"
+mutation = "replace < with <="
+line_has = "let mut passes = 0;\n    while passes < PROX_PASSES {"
+kind = "below-error"
+why = """one more pass is allowed only at the cap of 64, which no input found reaches: at most 13 passes over 400,000 draws"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm.rs"
+function = "negative_binomial_root"
+mutation = "replace < with <="
+line_has = "let ln_s = if r.abs() < 0.5 {"
+kind = "tie"
+why = """the two part only at `|r| = 0.5` exactly, where `ln_1p(r)` and `ln(s)` agree to the last bits"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm.rs"
+function = "negative_binomial_root"
+mutation = "replace > with =="
+line_has = "if r > 0.0 && !inside(next) {"
+kind = "below-error"
+why = """the rescue's Newton pass on `S` runs only at convergence in every input tried, where it lands outside the bracket too: over 1.4 million draws no root or pass count differed"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm.rs"
+function = "negative_binomial_root"
+mutation = "replace > with <"
+line_has = "if r > 0.0 && !inside(next) {"
+kind = "below-error"
+why = """the rescue's Newton pass on `S` runs only at convergence in every input tried, where it lands outside the bracket too: over 1.4 million draws no root or pass count differed"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm.rs"
+function = "negative_binomial_root"
+mutation = "replace - with +"
+line_has = "next = d - r / slope;"
+kind = "below-error"
+why = """`d + r / slope` is above `hi = d` and the rescue's `d - r / slope` landed outside the bracket in every one of 272,000 rescues over 1,000,000 draws, so both take the midpoint"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm.rs"
+function = "negative_binomial_root"
+mutation = "replace + with -"
+line_has = "next = lo + 0.5 * (hi - lo);"
+columns = [23]
+kind = "below-error"
+why = """the midpoint is reached only where both passes leave the bracket, and the mutant's point is then outside and breaks: over 400,000 draws 93 roots differed, by at most 5.4e-15 of the root"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm.rs"
+function = "negative_binomial_root"
+mutation = "replace + with *"
+line_has = "next = lo + 0.5 * (hi - lo);"
+columns = [23]
+kind = "below-error"
+why = """the midpoint is reached only where both passes leave the bracket, and the mutant's point is then outside and breaks: over 400,000 draws 93 roots differed, by at most 5.4e-15 of the root"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm.rs"
+function = "negative_binomial_root"
+mutation = "replace * with +"
+line_has = "next = lo + 0.5 * (hi - lo);"
+columns = [29]
+kind = "below-error"
+why = """the midpoint is reached only where both passes leave the bracket, and the mutant's point is then outside and breaks: over 400,000 draws 93 roots differed, by at most 5.4e-15 of the root"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm.rs"
+function = "negative_binomial_root"
+mutation = "replace * with /"
+line_has = "next = lo + 0.5 * (hi - lo);"
+columns = [29]
+kind = "below-error"
+why = """the midpoint is reached only where both passes leave the bracket, and the mutant's point is then outside and breaks: over 400,000 draws 93 roots differed, by at most 5.4e-15 of the root"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm.rs"
+function = "negative_binomial_root"
+mutation = "replace - with +"
+line_has = "next = lo + 0.5 * (hi - lo);"
+columns = [35]
+kind = "below-error"
+why = """the midpoint is reached only where both passes leave the bracket, and the mutant's point is then outside and breaks: over 400,000 draws 93 roots differed, by at most 5.4e-15 of the root"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm.rs"
+function = "negative_binomial_root"
+mutation = "replace - with /"
+line_has = "next = lo + 0.5 * (hi - lo);"
+columns = [35]
+kind = "below-error"
+why = """the midpoint is reached only where both passes leave the bracket, and the mutant's point is then outside and breaks: over 400,000 draws 93 roots differed, by at most 5.4e-15 of the root"""

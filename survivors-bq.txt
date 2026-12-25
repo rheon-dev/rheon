@@ -4,71 +4,13 @@ crates/rheon-core/src/glm.rs:3995:30: replace && with || in RowGuard::scale
 crates/rheon-core/src/glm.rs:3995:24: replace > with >= in RowGuard::scale
 crates/rheon-core/src/glm.rs:3995:35: replace > with >= in RowGuard::scale
 crates/rheon-core/src/glm.rs:4189:51: replace - with + in negative_binomial_root
-crates/rheon-core/src/glm.rs:4192:18: replace < with <= in negative_binomial_root
 crates/rheon-core/src/glm.rs:4193:16: replace += with *= in negative_binomial_root
-crates/rheon-core/src/glm.rs:4198:14: replace > with >= in negative_binomial_root
-crates/rheon-core/src/glm.rs:4200:21: replace < with <= in negative_binomial_root
 crates/rheon-core/src/glm.rs:4207:31: replace < with == in negative_binomial_root
 crates/rheon-core/src/glm.rs:4207:31: replace < with > in negative_binomial_root
-crates/rheon-core/src/glm.rs:4207:31: replace < with <= in negative_binomial_root
-crates/rheon-core/src/glm.rs:4208:26: replace - with + in negative_binomial_root
-crates/rheon-core/src/glm.rs:4208:26: replace - with / in negative_binomial_root
-crates/rheon-core/src/glm.rs:4208:37: replace / with % in negative_binomial_root
-crates/rheon-core/src/glm.rs:4208:37: replace / with * in negative_binomial_root
-crates/rheon-core/src/glm.rs:4208:30: replace * with + in negative_binomial_root
-crates/rheon-core/src/glm.rs:4208:30: replace * with / in negative_binomial_root
-crates/rheon-core/src/glm.rs:4210:38: replace && with || in negative_binomial_root
-crates/rheon-core/src/glm.rs:4210:33: replace > with == in negative_binomial_root
-crates/rheon-core/src/glm.rs:4210:33: replace > with < in negative_binomial_root
 crates/rheon-core/src/glm.rs:4210:33: replace > with >= in negative_binomial_root
-crates/rheon-core/src/glm.rs:4210:43: replace < with == in negative_binomial_root
-crates/rheon-core/src/glm.rs:4210:43: replace < with > in negative_binomial_root
-crates/rheon-core/src/glm.rs:4210:43: replace < with <= in negative_binomial_root
-crates/rheon-core/src/glm.rs:4211:20: replace && with || in negative_binomial_root
-crates/rheon-core/src/glm.rs:4211:14: replace > with == in negative_binomial_root
-crates/rheon-core/src/glm.rs:4211:14: replace > with < in negative_binomial_root
-crates/rheon-core/src/glm.rs:4211:14: replace > with >= in negative_binomial_root
-crates/rheon-core/src/glm.rs:4211:23: delete ! in negative_binomial_root
-crates/rheon-core/src/glm.rs:4212:22: replace - with + in negative_binomial_root
-crates/rheon-core/src/glm.rs:4212:22: replace - with / in negative_binomial_root
 crates/rheon-core/src/glm.rs:4212:26: replace / with % in negative_binomial_root
 crates/rheon-core/src/glm.rs:4212:26: replace / with * in negative_binomial_root
-crates/rheon-core/src/glm.rs:4214:29: replace <= with > in negative_binomial_root
-crates/rheon-core/src/glm.rs:4214:18: replace - with + in negative_binomial_root
-crates/rheon-core/src/glm.rs:4214:18: replace - with / in negative_binomial_root
-crates/rheon-core/src/glm.rs:4214:51: replace * with + in negative_binomial_root
-crates/rheon-core/src/glm.rs:4214:51: replace * with / in negative_binomial_root
-crates/rheon-core/src/glm.rs:4214:36: replace * with + in negative_binomial_root
-crates/rheon-core/src/glm.rs:4214:36: replace * with / in negative_binomial_root
-crates/rheon-core/src/glm.rs:4217:12: delete ! in negative_binomial_root
-crates/rheon-core/src/glm.rs:4218:23: replace + with - in negative_binomial_root
-crates/rheon-core/src/glm.rs:4218:23: replace + with * in negative_binomial_root
-crates/rheon-core/src/glm.rs:4218:29: replace * with + in negative_binomial_root
-crates/rheon-core/src/glm.rs:4218:29: replace * with / in negative_binomial_root
-crates/rheon-core/src/glm.rs:4218:35: replace - with + in negative_binomial_root
-crates/rheon-core/src/glm.rs:4218:35: replace - with / in negative_binomial_root
-crates/rheon-core/src/glm.rs:4219:16: delete ! in negative_binomial_root
 crates/rheon-core/src/glm.rs:4611:9: replace <impl OnlineModel for Glm>::hold_row_age with ()
-crates/rheon-core/src/glm.rs:4622:9: replace <impl OnlineModel for Glm>::step_row_into with ()
-crates/rheon-core/src/glm.rs:4652:13: replace || with && in <impl OnlineModel for Glm>::step_row_into
-crates/rheon-core/src/glm.rs:4652:64: replace && with || in <impl OnlineModel for Glm>::step_row_into
-crates/rheon-core/src/glm.rs:4652:48: replace && with || in <impl OnlineModel for Glm>::step_row_into
-crates/rheon-core/src/glm.rs:4652:58: replace > with == in <impl OnlineModel for Glm>::step_row_into
-crates/rheon-core/src/glm.rs:4652:58: replace > with < in <impl OnlineModel for Glm>::step_row_into
-crates/rheon-core/src/glm.rs:4652:58: replace > with >= in <impl OnlineModel for Glm>::step_row_into
-crates/rheon-core/src/glm.rs:4656:29: replace && with || in <impl OnlineModel for Glm>::step_row_into
-crates/rheon-core/src/glm.rs:4656:66: delete ! in <impl OnlineModel for Glm>::step_row_into
-crates/rheon-core/src/glm.rs:4739:56: replace && with || in <impl OnlineModel for Glm>::step_row_into
-crates/rheon-core/src/glm.rs:4739:50: replace > with == in <impl OnlineModel for Glm>::step_row_into
-crates/rheon-core/src/glm.rs:4739:50: replace > with < in <impl OnlineModel for Glm>::step_row_into
-crates/rheon-core/src/glm.rs:4739:50: replace > with >= in <impl OnlineModel for Glm>::step_row_into
-crates/rheon-core/src/glm.rs:4740:44: replace && with || in <impl OnlineModel for Glm>::step_row_into
-crates/rheon-core/src/glm.rs:4744:16: delete ! in <impl OnlineModel for Glm>::step_row_into
-crates/rheon-core/src/glm.rs:4774:25: replace && with || in <impl OnlineModel for Glm>::step_row_into
-crates/rheon-core/src/glm.rs:4773:40: replace > with == in <impl OnlineModel for Glm>::step_row_into
-crates/rheon-core/src/glm.rs:4773:40: replace > with < in <impl OnlineModel for Glm>::step_row_into
-crates/rheon-core/src/glm.rs:4773:40: replace > with >= in <impl OnlineModel for Glm>::step_row_into
-crates/rheon-core/src/glm.rs:4774:67: replace <= with > in <impl OnlineModel for Glm>::step_row_into
 crates/rheon-core/src/glm.rs:4774:62: replace * with + in <impl OnlineModel for Glm>::step_row_into
 crates/rheon-core/src/glm.rs:4774:62: replace * with / in <impl OnlineModel for Glm>::step_row_into
 crates/rheon-core/src/glm.rs:4774:85: replace * with + in <impl OnlineModel for Glm>::step_row_into
