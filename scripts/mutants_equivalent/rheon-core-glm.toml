@@ -870,3 +870,22 @@ why = """`total` is at least `weight`, so where `weight > 0` it is above 0; at a
 0 the step has `f = 0 / total = 0`, which leaves every mean square and mean as it was \
 (`d²` is finite under the input bound) and the weight at `λW + 0`, as the other \
 branch does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "variance_power"
+mutation = "delete match arm GlmFamily::NegativeBinomial"
+line_has = "GlmFamily::NegativeBinomial => f64::NAN,"
+why = """no reader's answer moves with the value for the negative binomial: the guard \
+and the curvature re-read take it under a power-variance log link alone, a level keeps \
+raw weights only there, and a deletion's move reads `p − 1` only under a link other \
+than the identity and the square root, which the influence reads (links not defined at \
+0) do not reach for this family"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "row_variance"
+mutation = "replace < with <="
+line_has = "let v = rho * if spread < 0.0 { 0.0 } else { spread };"
+why = """they differ only at a `spread` of 0, where `spread` is `a − a = +0`, the \
+value the other arm gives"""
