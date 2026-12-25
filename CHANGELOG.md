@@ -1729,6 +1729,19 @@ functions or window operators, outside the `Moves:` grammar.
   cure moves numbers on ordinary values, so the others' fields are not
   listed. Moves: `isotonic.pred_*`, `isotonic.resid_*`.
 
+- **`krls` no longer grows, or refuses its own saved state, when rows of far
+  smaller weight follow heavy ones** (PLAN 1048; in 2.2.0). With `gamma` left
+  out, each feature's scale is learned from sketches that hold at most 13
+  points a block. Rounding in the sum of the weights could stop a sketch from
+  merging its points, and each row too light to move that sum was then kept
+  apart. Weights of 0.3, 0.2 and 0.1 and then rows of `1e-20` left 16 points in
+  a block by row 128, where a load takes at most 14, and 57 by row 5,000.
+  Weights that fall by half every 8 rows can do the same. A sketch now stops at
+  its bound, 13 points in a closed block and 26 in an open one, and the last
+  one takes the rest. A state 2.2.0 saved and refused loads, is cut to that,
+  and goes on. A stream whose sketches stayed within their bounds, as they do
+  at weights of like size, is not moved by a bit. Moves: `krls.*`.
+
 - **`lasso` reaches its optimum on correlated features, at every penalty**
   (PLAN 908, SLV-02). Coordinate descent closes on the optimum by a factor a
   sweep that the features' correlation sets. Where 50 features share a factor
