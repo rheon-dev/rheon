@@ -18,6 +18,9 @@ fn family(family: GlmFamily, power: f64) -> Family {
     }
 }
 
+/// A change to a level, and what it breaks.
+type Edit = (&'static str, fn(&mut Level));
+
 /// A level's sums: `Σ w y` = `swy`, `Σ w²` = `w2`, `Σ w y²` = `wy2`, and
 /// under an offset the rows' own `Σ w`.
 fn level(swy: f64, w2: f64, wy2: f64, raw: Option<f64>) -> Level {
@@ -218,7 +221,7 @@ fn a_restored_levels_sums_are_checked() {
         edit(&mut lv);
         !lv.sound(2, false)
     };
-    let edits: [(&str, fn(&mut Level)); 10] = [
+    let edits: [Edit; 10] = [
         ("xy[0] NaN", |l| l.xy[0] = f64::NAN),
         ("xy[1] infinite", |l| l.xy[1] = f64::INFINITY),
         ("xy[1] -infinite", |l| l.xy[1] = f64::NEG_INFINITY),
