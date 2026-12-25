@@ -167,11 +167,13 @@ fn a_dead_fit_gives_a_class_no_probability() {
     .unwrap();
     m.params = vec![0.0, 0.0, 1.0, 0.0];
     assert!(!m.dead());
-    // `η = -720`: `e^(θ + 720)` overflows, and the top class is unscored.
-    m.mean = vec![-720.0, 0.0, 0.0];
+    // `η = 2 · -360`: `e^(θ + 720)` overflows, and the top class is
+    // unscored.
+    m.params = vec![0.0, 0.0, 2.0, 0.0];
+    m.mean = vec![-360.0, 0.0, 0.0];
     assert!(m.dead());
     // At `η = 720` every class still has a probability in the doubles.
-    m.mean = vec![720.0, 0.0, 0.0];
+    m.mean = vec![360.0, 0.0, 0.0];
     assert!(!m.dead());
 }
 
@@ -194,4 +196,20 @@ fn a_history_of_less_than_one_row_is_forgotten() {
     let mut fresh = model();
     fresh.start.tried = 1;
     assert!(!fresh.forgets(0.25, 1.0), "nothing to forget");
+}
+
+/// A fit is as new with no labeled weight, no curvature and no row learned,
+/// all three.
+#[test]
+fn a_new_fit_has_no_weight_curvature_or_row() {
+    let mut m = model();
+    assert!(m.fresh());
+    m.w_label = 1.0;
+    assert!(!m.fresh());
+    m.w_label = 0.0;
+    m.gram[2] = 1.0;
+    assert!(!m.fresh());
+    m.gram[2] = 0.0;
+    m.start.learned = 1;
+    assert!(!m.fresh());
 }
