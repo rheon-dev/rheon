@@ -79,10 +79,11 @@ mod frozen {
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use cases::{Case, Fixture, Out, agree, all, hex, load, named, saved, writer};
+use cases::{Case, Fixture, Out, agree, all, hex, load, named, writer};
 use rheon_core::{
     MIN_SCHEMA_VERSION, ModelState, RELEASED_SCHEMA_VERSIONS, SCHEMA_VERSION, State, loads_schema,
 };
+use sarima_level::saved;
 
 /// The schemas before the current one whose fixtures are kept, each under
 /// `tests/state_fixtures/v<N>/` and loaded by this build: `previous` lists
@@ -2805,6 +2806,8 @@ mod refit_forms;
 mod refit_slide;
 #[path = "state_fixtures_parts/rls_long_step.rs"]
 mod rls_long_step;
+#[path = "state_fixtures_parts/sarima_level.rs"]
+mod sarima_level;
 #[path = "state_fixtures_parts/shrink_diag.rs"]
 mod shrink_diag;
 #[path = "state_fixtures_parts/smooth_span.rs"]

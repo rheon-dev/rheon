@@ -7165,7 +7165,8 @@ pub fn all() -> Vec<Case> {
         // Its parameters estimated, saved 300 rows in: the first target's
         // start accepted from its buffer and the recursion's steps since,
         // its rings and `R`; the second, whose level its regressors leave
-        // to the autoregression, still buffering.
+        // to the autoregression, still buffering. The stream itself waits
+        // longer since PLAN 1133 (`state_fixtures_parts/sarima_level.rs`).
         case!(
             "sarima_estimated",
             "Sarima",
