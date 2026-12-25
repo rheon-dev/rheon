@@ -4327,3 +4327,30 @@ mutation = "replace += with -="
 line_has = "mu += more;"
 kind = "rounding"
 why = """the reported multiplier is off by twice what the last corrections added to it, rounding of the sum's residual: over qp's tests (9,368 solves that corrected) at most 8.1e-16 of the terms of any free gradient, which is held to 4e-11 of them"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_subproblem"
+mutation = "replace += with -="
+line_has = """
+size += t.abs();
+                }
+                let helped"""
+kind = "loop"
+why = """the sum's rounding is then negative, so only a correction that stops halving ends the refinement: a residual of exactly 0 halves 0 for ever, and the solve loops"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_subproblem"
+mutation = "replace * with +"
+line_has = "let helped = left.abs() <= 0.5 * last;"
+kind = "loop"
+why = """a correction that gains nothing then counts as helping, so a residual that stalls above its rounding is corrected for ever: the guard is what ends it"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_subproblem"
+mutation = "replace || with &&"
+line_has = "if left.abs() <= sum_rounding(d, size) || !helped {"
+kind = "loop"
+why = """the refinement then goes on while it halves, and a residual of exactly 0 halves 0 for ever: the solve loops"""

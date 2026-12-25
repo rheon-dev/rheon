@@ -585,3 +585,90 @@ fn a_sum_along_the_first_coordinate_either_way_round() {
         }
     }
 }
+
+/// A block that is not finite has no step either: an entry that is NaN, or
+/// infinite, whatever the gradient.
+#[test]
+fn a_hessian_that_is_not_finite_has_no_step() {
+    for bad in [f64::NAN, f64::INFINITY] {
+        for h in [vec![bad, 0.0, 0.0, bad], vec![bad, 0.0, 0.0, 1.0]] {
+            let at = At {
+                h,
+                c: vec![1.0, 1.0],
+                a: vec![1.0, 1.0],
+                y: vec![0.0, 0.0],
+                state: vec![BoundState::Free; 2],
+            };
+            let (_, got) = at.step(false, 0.0, false, f64::INFINITY);
+            assert_eq!(got, Step::Failed, "{:?}", at.h);
+        }
+    }
+}
+
+/// `H` whose first two columns are one, a third coordinate curved as `third`,
+/// and `c = (C + δ, C, p)`: the slope along `(1, −1, 0)/√2` is `δ/√2`, summed
+/// from terms of size `√2·C`.
+fn two_columns_of_one(third: f64, c: f64, slope: f64, p: f64, a: [f64; 3]) -> At {
+    #[rustfmt::skip]
+    let h = vec![
+        1.0, 1.0, 0.0,
+        1.0, 1.0, 0.0,
+        0.0, 0.0, third,
+    ];
+    At {
+        h,
+        c: vec![c + slope * std::f64::consts::SQRT_2, c, p],
+        a: a.to_vec(),
+        y: vec![0.0; 3],
+        state: vec![BoundState::Free; 3],
+    }
+}
+
+fn ray_of(at: &At, has_eq: bool) -> Option<bool> {
+    let (_, got) = at.step(has_eq, 0.0, false, GRAD_TOL);
+    let Step::Took { ray, .. } = got else {
+        panic!("{got:?}")
+    };
+    ray
+}
+
+/// A ray's slope is clear past `100 × GRAD_TOL` of its terms: `C = 1e9`, so
+/// that the two limits are `0.057` and `5.7`.
+#[test]
+fn a_slope_between_the_two_tolerances_is_a_ray_that_is_not_clear() {
+    let at = |slope| two_columns_of_one(1.0, 1e9, slope, 0.0, [1.0; 3]);
+    assert_eq!(ray_of(&at(0.01), false), None);
+    assert_eq!(ray_of(&at(0.7), false), Some(false));
+    assert_eq!(ray_of(&at(7.0), false), Some(true));
+}
+
+/// What a curved direction's eigenvector leaks of its slope along a flat one,
+/// `ε λ_max/λ_k` of it, is taken off both limits: a third coordinate of
+/// curvature `1e-10` with a slope that leaks about 1.
+#[test]
+fn what_a_curved_direction_leaks_is_not_a_slope() {
+    // `4 (3 + 2) ε · λ_max/λ_k` with `λ_max = 2`, `λ_k = 1e-10`.
+    let share = 20.0 * f64::EPSILON * 2e10;
+    let p = 1.0 / share;
+    let at = |slope| two_columns_of_one(1e-10, 1e9, slope, p, [1.0; 3]);
+    assert_eq!(ray_of(&at(0.5), false), None, "under 0.057 + 1");
+    assert_eq!(ray_of(&at(3.0), false), Some(false));
+    assert_eq!(ray_of(&at(6.0), false), Some(false), "under 5.7 + 1");
+    assert_eq!(ray_of(&at(7.5), false), Some(true));
+}
+
+/// Under a sum, the reflection that takes it out leaves every entry of the
+/// gradient the rounding of the largest, and that is taken off both limits
+/// too. The sum is the third coordinate's alone, whose gradient is `1e9`, so
+/// that the rounding is `4.4e-6` beside limits of `5.7e-8` and `5.7e-6`.
+#[test]
+fn what_the_sums_reflection_mixes_in_is_not_a_slope() {
+    let at = |slope| two_columns_of_one(1.0, 1e3, slope, 1e9, [0.0, 0.0, 1.0]);
+    assert_eq!(ray_of(&at(3e-6), true), None, "under 5.7e-8 + 4.4e-6");
+    assert_eq!(
+        ray_of(&at(8e-6), true),
+        Some(false),
+        "under 5.7e-6 + 4.4e-6"
+    );
+    assert_eq!(ray_of(&at(2e-5), true), Some(true));
+}
