@@ -290,16 +290,6 @@ why = """A variance here is `clamp_rounding`'s, never below 0 or `-0.0`, so the 
 
 [[equivalent]]
 file = "crates/rheon-core/src/robust/quantile_band.rs"
-function = "bisect"
-mutation = "replace || with &&"
-line_has = "if mid <= lo || mid >= hi"
-why = """the loop's early exit: without it `mid` equals `lo` or `hi` once they are adjacent, and \
-`f` there sets that same bound again. Both callers give an `f` false at `lo = 0` (a shift of \
-0 past a bound of 0; a width of 0 at least `quantile_eps`, above 0) and `hi` moves only \
-where `f` holds, so the answer is the same"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/robust/quantile_band.rs"
 function = "QuantileBand::build"
 mutation = "replace > with >="
 line_has = "let upper = tau > 0.5;"

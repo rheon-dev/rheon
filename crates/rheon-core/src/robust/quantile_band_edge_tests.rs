@@ -101,7 +101,14 @@ fn the_rows_needed_are_the_larger_root() {
 #[test]
 fn a_bisection_returns_where_the_condition_starts_to_hold() {
     for (lo, hi, edge) in [(0.0, 1.0, 0.3), (-2.0, 7.0, 5.25), (1.0, 3.0, 2.0)] {
-        assert_eq!(bisect(lo, hi, |x| x >= edge), edge);
+        // It stops where the ends are neighbours, and not at its cap of 200.
+        let asked = std::cell::Cell::new(0);
+        let ask = |x: f64| {
+            asked.set(asked.get() + 1);
+            x >= edge
+        };
+        assert_eq!(bisect(lo, hi, ask), edge);
+        assert!(asked.get() <= 60, "{} asked", asked.get());
     }
     let root = bisect(0.0, 2.0, |x| x * x >= 2.0);
     assert!(near(root, std::f64::consts::SQRT_2, 1e-15), "{root}");

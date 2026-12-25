@@ -56,7 +56,8 @@ kind = "rounding"
 why = """the two part only at `by == 0`, in which half is spread first. Each \
 half's values stay in their own half, so only `zero` can take a sum from \
 both, and only from buckets whose values are under 2.2e-308 (an anchor under \
-1): at most an ulp of the weight at 0"""
+1): some ulps of the weight at 0, the rounding of one sum taken in two \
+orders. `follow`, the one caller outside tests, never passes 0"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/stats/signed/level.rs"
