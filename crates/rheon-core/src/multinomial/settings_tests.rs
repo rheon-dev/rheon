@@ -66,7 +66,8 @@ fn the_start_needs_room_for_its_first_try() {
 }
 
 /// A step that is not finite is undone, the fit left as it stood before the
-/// row, and counted as a failed solve.
+/// row, and counted as a failed solve. The last step's prior gradient is
+/// poisoned, which the row's gradient takes off.
 #[test]
 fn a_step_that_is_not_finite_is_undone_and_counted() {
     let mut m = Multinomial::new(cfg(2, 3)).unwrap();
@@ -83,12 +84,12 @@ fn a_step_that_is_not_finite_is_undone_and_counted() {
         m.step(x, &[Some(*y as f64)], 1.0, 1.0);
     }
     assert!(m.started());
-    m.params[0] = f64::INFINITY;
     let before = m.params.clone();
     let failures = m.solve_failures();
     for n in 1..=2 {
         let (x, y) = &data[n];
-        m.step(x, &[Some(*y as f64)], 1.0, 1.0);
+        m.work.old = vec![f64::INFINITY; before.len()];
+        m.step_fit(x, &[], *y, 1.0, 1.0, 0.0);
         assert_eq!(m.params, before, "step {n}");
         assert_eq!(m.solve_failures(), failures + n as u64, "step {n}");
     }

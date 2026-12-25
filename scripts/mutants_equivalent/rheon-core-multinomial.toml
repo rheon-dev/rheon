@@ -165,3 +165,10 @@ function = "Multinomial::level_variance"
 mutation = "replace += with -="
 line_has = "s1 += p * di;"
 why = """`s1` is read only as `s1 * s1`, so its sign changes nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial.rs"
+function = "default_max_se"
+mutation = "replace default_max_se -> f64 with 1.0"
+line_has = "DEFAULT_MULTINOMIAL_MAX_SE"
+why = """the default is `glm`'s `DEFAULT_GLM_MAX_SE`, which is 1.0"""
