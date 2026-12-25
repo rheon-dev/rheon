@@ -91,20 +91,18 @@ def opening(y: np.ndarray, x: np.ndarray) -> int:
     return opened
 
 
-def largest(y: np.ndarray, x: np.ndarray, constant: int | None) -> tuple[float, float]:
-    """The largest standard error the rule reads, in innovations; and the
-    largest with every feature read in its standard deviation, the constant
-    alone at its size, and no level."""
+def largest(y: np.ndarray, x: np.ndarray, constant: int | None) -> float:
+    """The largest standard error the rule reads, in innovations."""
     k = x.shape[1]
     fit = SARIMAX(y, exog=x, order=(1, 0, 0)).fit(disp=0, cov_type="oim")
     cov = np.asarray(fit.cov_params())[:k, :k] / fit.params[-1]
-    sd, rms, mean = x.std(axis=0), np.sqrt((x**2).mean(axis=0)), x.mean(axis=0)
     beside = np.array([constant is not None and i != constant for i in range(k)])
-    se = np.sqrt(np.diag(cov))
-    ruled = [*(se * np.where(beside, sd, rms)), fit.bse[k]]
+    unit = np.where(beside, x.std(axis=0), np.sqrt((x**2).mean(axis=0)))
+    read = [*(np.sqrt(np.diag(cov)) * unit), fit.bse[k]]
     if constant is None:
-        ruled.append(np.sqrt(mean @ cov @ mean))
-    return max(ruled), max([*(se * np.where(sd > 0.0, sd, rms)), fit.bse[k]])
+        mean = x.mean(axis=0)
+        read.append(np.sqrt(mean @ cov @ mean))
+    return float(max(read))
 
 
 @pytest.mark.parametrize("case", CASES)
@@ -112,8 +110,8 @@ def test_a_start_opens_where_sarimax_knows_the_level(case: str) -> None:
     features, constant = CASES[case]
     y, x = stream(features, 3)
     n = opening(y, x)
-    at, _ = largest(y[:n], x[:n], constant)
+    at = largest(y[:n], x[:n], constant)
     before = int(n / 1.5)
-    last, _ = largest(y[:before], x[:before], constant)
+    last = largest(y[:before], x[:before], constant)
     assert at <= MAX_SE * (1.0 + APART), f"opened at {n}, {at}"
     assert last > MAX_SE * (1.0 - APART), f"opened at {n}, {last} at {before}"
