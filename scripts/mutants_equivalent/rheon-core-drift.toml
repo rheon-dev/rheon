@@ -244,3 +244,12 @@ mutation = "replace > with >="
 line_has = "if self.n > self.warm_start && self.errors > self.warm_start && self.k > 1.0 {"
 columns = [19, 80]
 why = """on the rows' count: `errors <= n`, so `errors > warm_start`, the next operand, already puts `n` past it. On `k > 1`: at `k == 1` `sq` is `d (d - mean) = 0` and `var` is `0 / 0`, which every comparison refuses"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/drift.rs"
+function = "PageHinkley::step"
+mutation = "replace < with <="
+line_has = "if self.cum < self.min_cum {"
+why = """at `cum == min_cum` the mutant stores the same value; the two could differ \
+only in the sign of a zero, and `cum` is never −0.0: it starts (and resets) \
+at +0.0, and a round-to-nearest sum is −0.0 only when both terms are"""

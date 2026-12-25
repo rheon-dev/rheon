@@ -111,3 +111,24 @@ crates/rheon-core/src/kalman/nonlinear.rs:1512:56: replace + with * in RowPoster
 crates/rheon-core/src/kalman/nonlinear.rs:1512:56: replace + with - in RowPosterior<'_>::mode
 crates/rheon-core/src/kalman/nonlinear.rs:1512:63: replace + with * in RowPosterior<'_>::mode
 crates/rheon-core/src/kalman/nonlinear.rs:1512:63: replace + with - in RowPosterior<'_>::mode
+crates/rheon-core/src/bocpd.rs:2643:47: replace > with >= in Bocpd::learn
+crates/rheon-core/src/bocpd.rs:480:24: replace match guard v.len() == 1 with true in BocpdCfg::psi0_into
+crates/rheon-core/src/bocpd.rs:957:16: replace > with >= in Run::add_student
+crates/rheon-core/src/bocpd.rs:999:16: replace > with >= in Run::add_known_var
+crates/rheon-core/src/boundary.rs:250:15: replace < with == in solved_quantile
+crates/rheon-core/src/boundary.rs:252:12: replace += with *= in solved_quantile
+crates/rheon-core/src/boundary.rs:252:12: replace += with -= in solved_quantile
+crates/rheon-core/src/cluster/micro.rs:811:29: replace + with * in Micro::link_by_pairs
+crates/rheon-core/src/corrchange.rs:1886:18: replace > with >= in CorrChange::influence_into
+crates/rheon-core/src/corrchange.rs:1886:24: replace && with || in CorrChange::influence_into
+crates/rheon-core/src/corrchange.rs:1886:31: replace > with >= in CorrChange::influence_into
+crates/rheon-core/src/corrchange.rs:1932:14: replace > with >= in CorrChange::bartlett_sd
+crates/rheon-core/src/corrchange.rs:3467:25: replace + with * in CorrChange::monitor_holm
+crates/rheon-core/src/drift.rs:174:21: replace == with != in PageHinkley::step
+crates/rheon-core/src/ewcov.rs:4524:46: replace > with >= in EwCovModel::read_tail_into
+crates/rheon-core/src/ewcov.rs:4671:25: replace > with >= in <impl crate::OnlineModel for EwCovModel>::stamp_next
+crates/rheon-core/src/ewcov.rs:4903:25: replace > with >= in <impl crate::OnlineModel for EwCovModel>::step_row_into
+crates/rheon-core/src/garch/fit.rs:1252:29: replace > with >= in unit_diagonal
+crates/rheon-core/src/garch/fit.rs:1252:35: replace && with || in unit_diagonal
+crates/rheon-core/src/glm.rs:1707:24: replace > with >= in factor_ridged
+crates/rheon-core/src/gw_metrics.rs:483:18: replace < with <= in GwState::wald
