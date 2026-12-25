@@ -391,6 +391,16 @@ def test_the_refusals():
         rp.ops.ewm_profile("x", period="1d", bins=0, half_life="1d")
     with pytest.raises(TypeError, match="bias is given"):
         rp.ops.ewm_profile("x", period="1d", bins=24, half_life="1d", bias=True)
+    for kw in ({}, {"stat": "var"}, {"harmonics": 2, "bins": None}):
+        with pytest.raises(TypeError, match="center is given"):
+            rp.ops.ewm_profile(
+                "x", **{"period": "1d", "bins": 24, "half_life": "1d", **kw}, center=1.0
+            )
+    for bad in (float("nan"), float("inf"), "last"):
+        with pytest.raises(ValueError, match="center must be"):
+            rp.ops.ewm_profile(
+                "x", period="1d", bins=24, half_life="1d", stat="quantile", quantile=0.5, center=bad
+            )
     with pytest.raises(ValueError, match="stat must be"):
         rp.ops.ewm_profile("x", period="1d", bins=24, half_life="1d", stat="median")  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="min_samples must be an integer of at least 1"):
@@ -532,6 +542,49 @@ def test_the_quantile_is_numpys_weighted_inverted_cdf_within_the_sketch(
                 assert abs(a - b) <= ALPHA * abs(b) * (1 + 1e-9), (q, i, a, b)
 
 
+@pytest.mark.parametrize("window", [None, 3.0])
+def test_a_quantile_about_its_bins_first_value_is_within_a_share_of_the_spread(
+    window: float | None,
+):
+    """At a level of 1,000 the default is off by a share of the level. About
+    each bin's first value ``c`` the quantile ``v`` is within the sketch's
+    share of ``|v - c|``, against NumPy's; about the level, of ``|v - 1000|``."""
+    df = stream(14, seed=22).with_columns(x=pl.col("x") + 1000.0)
+    kw: dict[str, Any] = {
+        "period": "1d",
+        "bins": 12,
+        "half_life": "2d",
+        "weight": "w",
+        "stat": "quantile",
+        "quantile": 0.5,
+    }
+    if window is not None:
+        kw["window_size"] = f"{int(window)}d"
+    out = run(
+        df,
+        zero=rp.ops.ewm_profile("x", **kw),
+        named=rp.ops.ewm_profile("x", center=0.0, **kw),
+        level=rp.ops.ewm_profile("x", center=1000, **kw),
+        first=rp.ops.ewm_profile("x", center="first", **kw),
+    )
+    assert out["named"].equals(out["zero"])
+    bucket = phase_ns(pl.col("t"), "1d") * 12 // DAY
+    span = None if window is None else window * 86_400.0
+    want = weighted_quantile(df, 0.5, bucket, 2 * 86_400.0, "right", span)
+    held = pl.col("x").is_not_null() & (pl.col("w") > 0)
+    reach = (pl.col("x").filter(held).max() - pl.col("x").filter(held).min()).over("g", bucket)
+    spread = df.select(reach.alias("r"))["r"].to_list()
+    worst = 0.0
+    for i, b in enumerate(want):
+        assert (out["first"][i] is None) == (b is None), i
+        if b is None:
+            continue
+        assert abs(out["level"][i] - b) <= ALPHA * abs(b - 1000.0) * (1 + 1e-9) + 1e-12, i
+        assert abs(out["first"][i] - b) <= ALPHA * spread[i] * (1 + 1e-9), i
+        worst = max(worst, abs(out["zero"][i] - b))
+    assert worst > 1.0
+
+
 def windowed() -> dict[str, pl.Expr]:
     kw = {"period": "1d", "bins": 6, "half_life": "2d", "weight": "w", "window_size": "2d"}
     return {
@@ -540,6 +593,7 @@ def windowed() -> dict[str, pl.Expr]:
         "s": rp.ops.ewm_profile(
             "x", stat="quantile", quantile=0.3, period="1d", bins=6, half_life="1d"
         ),
+        "c": rp.ops.ewm_profile("x", stat="quantile", quantile=0.5, center="first", **kw),
     }
 
 

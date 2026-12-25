@@ -917,6 +917,16 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Added
 
+- **`rp.ops.ewm_profile(stat="quantile")` takes a `center`** (PLAN 906,
+  SKT-02), as `ewm_quantile` does: a number, or `"first"` for each bin's own
+  first value. A bin's quantile is within 0.78% of its distance from the
+  center, and the center was 0, so a profile of 0.2 at a level of 100 came out
+  flat, off by up to 0.8. About `"first"` the error is a share of the bin's own
+  spread, under 0.0031 on that stream. The default stays 0.0, and every output
+  and saved byte at it is as before: with a center among the values a bin holds
+  7 to 15 KB where it held 0.5, so 24 bins pass the default `max_state_bytes`
+  once a bin has some hundreds of rows. The cap counts what a row would add
+  about the center in force.
 - **`glm`'s binomial can judge a row by its probability's error:
   `se_gate="probability"`** (PLAN 864). The gate withholds a row whose
   log-odds has a standard error above `max_se`, which withholds first the rows

@@ -2446,16 +2446,19 @@ def ewm_profile(
         ``stat="quantile"``; refused otherwise).
     ``center``
         For ``stat="quantile"`` only: the anchor ``c`` of each bin's sketch,
-        ``"first"`` or a finite float (default ``0.0``). A bin's values are
+        a finite float (default ``0.0``) or ``"first"``. A bin's values are
         bucketed as ``x - c``, so its quantile is within 0.78% of
         ``|x - c|``. At the default that is a share of the values' level:
         a series at 100 is read to about 0.8 whatever its spread, and a
-        profile finer than that comes out flat. ``"first"`` anchors each bin
-        at its own first value (again once a window has emptied it), so the
-        error is a share of the bin's spread about it; a float near the level
-        does the same with one anchor for every bin. Both take more state
-        (see ``max_state_bytes``). Where a bin's level drifts far from its
-        anchor the error grows with the distance.
+        profile finer than that comes out flat. **Pass a float near the level
+        or** ``"first"`` **for a series far from 0 beside its spread.**
+        ``"first"`` anchors each bin at its own first value (again once a
+        window has emptied it), so the error is a share of the bin's spread
+        about it; a float does the same with one anchor for every bin. Both
+        hold more state, about 7 to 15 KB a bin where the default holds 0.5
+        KB on such a series: raise ``max_state_bytes`` with them. Where a
+        bin's level drifts far from its anchor the error grows with the
+        distance.
     ``window_size``
         Optional hard clock-time cutoff beyond which older observations drop
         out of their phase (retaining per-row window state).
@@ -2481,10 +2484,12 @@ def ewm_profile(
         Per-group byte cap (default 262,144; at most the run's
         ``max_total_bytes``). Binned mode holds 56 bytes per bin (plus
         80–104 bytes per windowed row). A quantile's sketch adds 512 bytes a
-        bin for each power of two that ``|x - center|`` spans, on each side:
-        about 0.5 KB a bin for a series that stays near 100 at the default
-        ``center``, and 7 to 15 KB with ``center`` among the values, which
-        for 24 bins passes the default cap after some hundreds of rows a bin.
+        bin for each power of two that ``|x - center|`` spans, on each side.
+        A series that stays near 100 spans one at the default ``center``. With
+        ``center`` among the values it spans more as the bin's rows grow, since
+        some fall ever nearer to it: with ``"first"``, 24 bins of a series
+        with a spread of 0.2 took 172,032 bytes at 80 rows a bin, 233,472 at
+        400 and 294,400 at 2,000, the last past the default cap.
         Harmonic mode holds
         ``8 * (10 * harmonics + 6)`` bytes for mean or
         ``8 * (18 * harmonics + 7)`` for variance/std. Warns once via
