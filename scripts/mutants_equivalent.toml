@@ -5741,3 +5741,32 @@ function = "ppnd16"
 mutation = "replace < with <="
 line_has = "let tail = if q < 0.0 { p } else { 1.0 - p };"
 why = """the line is reached only with `|q| > 0.425`, so `q` is never 0, where the two differ"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/philox.rs"
+function = "LaneReader::next_word"
+mutation = "replace | with ^"
+line_has = "let j = self.j_high | self.block_idx;"
+why = """every caller gives `j_high` as a multiple of 2^32 (a tree or member in the high half) and `block_idx` is under 2^32 short of 2^34 words drawn from one reader, so the two share no bit, where `|` and `^` are one"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/philox.rs"
+function = "ppnd16"
+mutation = "replace < with <="
+line_has = "if q < 0.0 { -v } else { v }"
+why = """the tail branch has `|q| > 0.425`, so `q` is never 0, where the two differ"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/philox.rs"
+function = "LaneReader::next_poisson"
+mutation = "replace < with <="
+line_has = "if us < 0.013 && v > us {"
+columns = [19]
+why = """`us` is `0.5 - |u|` of a multiple of 2^-53, so itself one, and 0.013 is not: the two are never equal, where `<` and `<=` differ"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/philox.rs"
+function = "LaneReader::sample_without_replacement"
+mutation = "replace || with &&"
+line_has = "if m == 0 || n == 0 {"
+why = """with `m` 0 and `n` not, no index is swapped and the pool is cut to nothing; with `n` 0, `m >= n` returns the empty range: an empty vector either way, and no word drawn"""
