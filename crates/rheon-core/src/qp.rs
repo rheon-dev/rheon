@@ -2166,9 +2166,7 @@ mod tests;
 mod optimality_tests;
 
 #[cfg(test)]
-#[path = "qp_parts_tests.rs"]
 mod parts_tests;
 
 #[cfg(test)]
-#[path = "qp_solve_tests.rs"]
 mod solve_tests;
