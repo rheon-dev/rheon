@@ -1430,6 +1430,8 @@ mod ready;
 #[cfg(test)]
 mod refit_reserved_tests;
 pub(crate) mod refusals;
+#[cfg(test)]
+mod restart_tests;
 pub(crate) mod total;
 #[cfg(test)]
 mod unjudged_tests;
