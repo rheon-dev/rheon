@@ -12,12 +12,16 @@
 //! A state saved before schema 76 loads under tier (a)/(c):
 //! - pre-76 `mad` sketches (unsigned `|e|`) remain as a fallback until the fresh
 //!   `iqr` sketches accumulate spread after load;
-//! - pre-76 open refit buffers (`signed = false`) keep reading their stored
-//!   unsigned `|e|` until their refit runs, at which point the refit computes
-//!   exact signed residuals and populates `iqr`;
-//! - `vsq` is seeded from `wsq` when `wsq` is present (exact for undecayed
-//!   streams, decaying to true `sum v_i^2` under forgetting), and kept empty
-//!   when `wsq` is empty (pre-73 states);
+//! - pre-76 open refit buffers (`signed = false`) take each `|e|`'s sign from
+//!   its row's residual at the standing fit as they load (PLAN 889);
+//! - each target under the MAD starts the store its level is read from, out of
+//!   the rows held or, past the refit, empty beside the weight of the rows it
+//!   never had (PLAN 889, rule 5's hundred-and-twelfth exception:
+//!   `quantile_mad` and the `quantile_refit*` bounds below are its moves);
+//! - `vsq` is the rows' own where the refit's rows or the Gram hold every one,
+//!   and otherwise what rows of one weight and one step apart have
+//!   (`robust::older_squares`, PLAN 889); it is kept empty when `wsq` is empty
+//!   (pre-73 states);
 //! - `n_eff` (`weight_sum`) and nullity continue to the bit; every prediction
 //!   stays within its measured bound.
 
@@ -32,21 +36,20 @@ pub(super) fn kept(schema: u32, name: &str) -> bool {
 fn bound_for(schema: u32, name: &str) -> f64 {
     match (schema, name) {
         (61..=67, "quantile") => 0.0024,
-        (64 | 67, "quantile_mad") => 0.0044,
-        (64 | 67, "quantile_refit") => 0.0078,
-        (64, "quantile_refit_done") => 0.0165,
-        (67, "quantile_refit_done") => 0.0160,
+        (64 | 67, "quantile_mad") => 0.0089,
+        (64 | 67, "quantile_refit") => 0.042,
+        (64 | 67, "quantile_refit_done") => 0.0198,
         (72, "quantile") => 0.0075,
-        (72, "quantile_mad") => 0.0360,
-        (72, "quantile_refit") => 0.0078,
+        (72, "quantile_mad") => 0.0582,
+        (72, "quantile_refit") => 0.022,
         (72, "quantile_refit_done") => 0.0144,
-        (72, "quantile_refit_span") => 0.0170,
+        (72, "quantile_refit_span") => 0.0212,
         (72, "quantile_uneven") => 0.0130,
-        (75, "quantile") => 0.0057,
-        (75, "quantile_mad") => 0.0116,
-        (75, "quantile_refit") => 0.0123,
-        (75, "quantile_refit_done") => 0.0060,
-        (75, "quantile_refit_span") => 0.0168,
+        (75, "quantile") => 0.0025,
+        (75, "quantile_mad") => 0.0088,
+        (75, "quantile_refit") => 0.020,
+        (75, "quantile_refit_done") => 0.0094,
+        (75, "quantile_refit_span") => 0.0235,
         (75, "quantile_uneven") => 1e-12,
         _ => panic!("unexpected kept quantile fixture: v{schema}/{name}"),
     }
@@ -73,6 +76,11 @@ pub(super) fn check(case: &Case, m: &mut Box<dyn Run>, f: &Fixture, schema: u32,
         assert_eq!(got.pred.len(), frozen.pred.len(), "{what}, row {i}");
         for (g, w) in got.pred.iter().zip(&frozen.pred) {
             assert_eq!(g.is_nan(), w.is_nan(), "{what}, row {i}: {g} against {w}");
+            // Past the refit, or without one, a state predicts what the release
+            // that saved it did until it learns.
+            if i == 0 && matches!(f.name, "quantile_mad" | "quantile_refit_done") {
+                assert_eq!(g.to_bits(), w.to_bits(), "{what}: {g} against {w}");
+            }
             if g.is_nan() || g.to_bits() == w.to_bits() {
                 continue;
             }

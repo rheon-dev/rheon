@@ -4224,3 +4224,138 @@ The relaxation: none. No kept or current fixture moves.
 `crates/rheon-core/src/ewridge/bounded_start_tests.rs` solves one state from fits it never had, on every path;
 `crates/rheon-core/tests/bounded_start.rs` holds the model to a fresh solve of moments summed from the rows.
 `crates/rheon-core/src/qp_start_tests.rs` holds the condition on both sides of its turn, in any units of the features.
+
+A hundred-and-twelfth, **granted by the user, 2026-12-25** (PLAN 889): a
+`quantile` state saved before schema 76 goes on under the served level, a
+change of definition (tier (c)). *Which states*: every `quantile` target under
+the MAD scale (schema 64 on). One under the RMS scale (1.0.0 to 1.3.0, schemas
+61 to 63) keeps no residuals a level could be read from and goes on in its old
+band with none. *What continues*: the coefficients, the Gram, the scale's
+sketch, the weights and counts, the rows held for the refit and its clock, all
+as the ninety-third says; `n_eff` to the bit; every other spec of a bank to the
+bit. *What starts*: the store the
+level is read from. Where the refit still waits, its rows are held, so the
+level is read from their residuals at the standing fit, exactly as a stream
+that never stopped reads it; and the one-pass sizes `|e|` those rows carry,
+from which the warm scale is read, take the sign of the same residuals at load.
+Without the signs the scale was the median of `|e|` about 0, grew with the
+fit's own distance from its level, and with the new band's level fed back: a
+state saved at row 20 to 200 at a half-life of 12 ran to predictions near
+-2,000. Where the refit is past, or there is none, only
+the sketch of `|e|` is left, sizes of residuals of which some were taken before
+any fit stood. No level is read of those: the store starts empty and takes the
+rows this build predicts. The rows it never had weigh `U` in the level served,
+the weight the state holds, and are at the level they were served at, 0 at the
+intercept of the fit as it was saved (`unread`, `stood`); so the first
+prediction is 2.2.0's to the bit, and the level comes in as new rows outweigh
+them: under a half-life with it, and with none only as they outnumber them. A
+bet won against that level lets those rows go, and the store with them where
+the store is the greater share. (A store built from the sizes, with guessed
+signs, was tried first: 32 states outside the Cauchy streams then ran more than
+20 noise deviations off, most of them saved at rows 5 and 20.) The features'
+means and variances, which the slopes are read at, are the scale's where it
+kept them and the Gram's otherwise. The rows read from the load on are taken by
+those means, the store and the bet at one weight, their own cut to the inverse
+of their leverage where that is past 1; the bet starts even, and the heaviest
+weight it stakes against (`top`) is that of the first row after the load. A
+target's count of rows (`nobs`, `wsq`) goes on as saved: late rows it counted
+whole decay out as counted, and one that comes after the load counts by its age.
+`Σv²` starts too, which Kish's size is read from and 2.2.0 did
+not keep; it replaces the ninety-third's seed, `wsq`, whose rows decay once a
+step where these decay twice, and which read a settled stream at half its size.
+It is the rows' own, exactly, where the refit's held rows or the Gram hold every
+row. (A state saved before schema 73 kept neither sum, and goes on reading its
+rows' count.) Otherwise it is `wsq (1 + λⁿ) / (1 + λ)`, `n` the rows learned, exact for
+rows of one weight a unit of the clock apart. *What cannot be known*: that sum
+where the weights are uneven, or the steps are, and rows have left the Gram and
+the refit's buffer. The same form is then right on average over weights drawn
+alike, and for one state the size read is 0.16 to 1.93 of the true one under
+log-normal weights and 0.01 to 1.6 with one row in a hundred a thousand times as
+heavy. It is wrong for as long as those rows weigh. *What restarts*: nothing. *What moves*: the
+band (its width by the rows in hand), so which rows are Newton steps; the
+prediction, by the level; nulls, `not_identified` until Kish's size reaches
+about two rows a coefficient, also in the middle of a stream under very uneven
+weights; `coef`'s intercept; and the diagnostics fed by the residuals, of which
+`cusum_*` is also divided, while the refit still waits, by a share that counts
+what the band's smoothing leaves of a level, its sums going on as saved.
+*A state that only predicts* moves where its refit still waits: 58 to 80% by
+save row of the first predictions after the load move, by a median of 0.06 of
+the noise's scale at the median level, 0.6 at 0.1 and 0.9, and 1.3 to 1.9 at
+0.02 and 0.99, among those that move. Past the refit, or without one, it
+predicts what 2.2.0 does to the bit. Of all the first predictions 2.2.0 gives,
+12% are withheld, as a run of this build that never stopped withholds them,
+until Kish's size reaches two rows a coefficient.
+*Measured* on 60,750 states of 2.2.0 (135 streams of normal, Student-t(3),
+exponential, heteroscedastic and Cauchy noise; weights equal, log-normal, or
+with one row in a hundred a thousand times as heavy; 1, 3 and 10 features;
+levels 0.02 to 0.99; half-lives of 5 rows to none; saved at rows 5, 20, 60, 200,
+499, 500, 501, 1,500 and 3,000; the refit on and off), each of which re-saves
+bytes that load back the same. The check loss over the 100 rows after the load,
+geometric mean by save row and without the Cauchy streams, against 2.2.0's own
+continuation and against a run of this build that never stopped:
+
+| weights | over 2.2.0's | over a run that never stopped, refit on / off | worst stream over 2.2.0's |
+|---|---|---|---|
+| equal | 0.59 to 0.88 | at most 1.04 / 1.13 | 2.02 (0.99, half-life 5, saved at 1,500) |
+| log-normal | 0.45 to 0.84 | at most 1.11 / 1.36 | 5.74 (0.99, heteroscedastic noise, half-life 1,000, saved at 500) |
+| 1% heavy rows | 0.50 to 0.84 | at most 1.32 / 1.45 | 3.41 (0.99, normal noise, half-life 1,000, saved at 3,000) |
+
+0.59% of the streams are past 1.5 times 2.2.0's. The worst from there on is 3.6
+times over the next 200 rows (heavy rows, normal noise, 0.99, half-life 1,000,
+saved at row 1,500) and 2.8 over the 700 after (heavy rows, heteroscedastic
+noise, 0.99, no half-life, saved at 501). Over a run that never stopped the
+worst is 3.7 times at equal weights, 8.2 at log-normal ones and 10.4 with heavy
+rows, all at 0.99 over the first 100 rows. On the Cauchy streams the geometric
+mean over the 1,000 rows is 0.85 of 2.2.0's and 1.01 of a run that never
+stopped's, and the worst 8 times (0.02, heavy rows, no half-life, saved at 501) and
+12 times (0.99, heavy rows, no half-life, saved at 1,500). 71 states are, on
+some row, more than 20 noise deviations off and more than three times as far as
+either other run: 66 on Cauchy streams, up to 1,787 deviations off where 2.2.0's
+continuation is 20 and the run that never stopped 127; 5 not, up to 40, under
+heavy rows, where one wild row is among the few the level is read from. 2.2.0's
+own continuation is that far off, beyond both others, in 682 states, 151 of them
+not Cauchy. The mean distance of the share of targets under the prediction from `τ`
+in the first 100 rows is 0.052, against 2.2.0's 0.137 and 0.033 of a run that
+never stopped. 329 states turn null on a row where neither 2.2.0 nor the run
+that never stopped does: none at equal weights, 202 under log-normal ones (a
+median of 1 row, at most 18) and 127 with heavy rows (a median of 20, at most
+360).
+*The relaxation asked for*: the kept fixtures of the
+ninety-third exception are held to the moves below in place of its own
+(`quantile_conquer.rs` in `crates/rheon-core/tests/state_fixtures_parts/` and
+`crates/rheon-polars/tests/state_fixtures_extra/`). The core
+files' predictions move by, at most, of `1 + |frozen|` (macOS arm64; the
+ninety-third's bound in brackets): `v64..v67/quantile_mad` `8.11e-3`
+(`4.4e-3`), `v64..v67/quantile_refit` `3.80e-2` (`7.8e-3`),
+`v64..v67/quantile_refit_done` `1.72e-2` (`1.65e-2`), `v72/quantile_mad`
+`5.29e-2` (`3.60e-2`), `v72/quantile_refit` `1.98e-2` (`7.8e-3`),
+`v72/quantile_refit_span` `1.93e-2` (`1.70e-2`), `v75/quantile_refit` `1.81e-2`
+(`1.23e-2`), `v75/quantile_refit_done` `8.5e-3` (`6.0e-3`),
+`v75/quantile_refit_span` `2.14e-2` (`1.68e-2`: a row whose level is one step
+of its read away, not a fault. Row 8 after the load has a leverage of 1.07 and
+is taken at 0.936 of its weight. At row 14 the store holds 11.6 rows of weight
+and 0.7181 of them are under the fit, where row 8 whole would make it 0.7193.
+The level is 0 while that share is within half a row of `tau`, an edge at
+0.7183, so row 14 is served a level of 0.0093 and would have had none; a row
+later the two are 1.7e-4 apart); the others stay
+within the ninety-third's, `quantile` and `quantile_uneven` (the RMS) moving as
+it says and `v75/quantile_uneven` not at all. Of the banks', `bank_breaks_factor`
+moves most (`v75`): predictions `5.04e-2`, residuals
+`7.73e-2`, coefficients `7.68e-2`, `studentized_*` `0.66`, `cusum_sq_*` `0.39`,
+`cusum_*` `1.07`; then `v72/bank_calibration_clock_embargo` (`3.20e-2`,
+`4.55e-2`, `calibration_wald_*` `0.64`), `v72/bank_robust_se_types` (residuals
+`2.99e-2`, coefficients `1.99e-2`, `support_coef` `1.31e-6`, `se_coef_*`
+`2.45e-2`), `bank_robust_se_warming` (`v72` `warm_quantile`'s predictions
+`8.77e-3`, residuals `2.07e-2` and `support_coef` `3.71e-7`; `v75` `se_coef_*`
+`1.73e-2`) and `v75/bank_diagnosed` (coefficients `7.48e-4`,
+`calibration_coverage_*` `1.68e-2`, `calibration_wald_*` `0.50`). No null moved in any.
+`tests/test_released_state.py` reads the released wheels' own `quantile` files
+of 1.4.0 to 2.0.0 as it does those of 2.1.0 and 2.2.0 under the ninety-third:
+`weight_sum`, `withheld_reason` and every null the release's, the values the new
+rule's. Those files are inside their least-squares warm-up, where the
+ninety-third let nothing move, and now carry the level. `pred_*` parts from the
+release's by up to `0.40` of `1 + |v|` in the files of 1.4.0 to 2.0.0 and 2.2.0
+and `0.46` in 2.1.0's, held to half as much again. The five schema-76 core
+fixtures under the MAD and four schema-76 bank fixtures were regenerated, and
+`quantile_raw`, whose store keeps the features' means, is new; no `v61..v75`
+file was touched.

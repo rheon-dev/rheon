@@ -1051,24 +1051,37 @@ OWN_SIZE.update({name: "2.2.0" for name, kind, _, _ in probe.WORKLOAD if kind ==
 #: `wband` seeded from `wj`, and `wj`/`cov` rescaled to unit-score units at
 #: load. Files of `1.0.0..2.0.0` saved `warm_by_variance = false` and stay in
 #: the 40*k = 160-row OLS warm-up throughout the 400-row probe (`~133` rows per
-#: group), so they never take a quantile Newton step and continue as their
-#: release did (`PIT_SEEDED` aside on `full_quantile`); files of `2.1.0..2.2.0`
-#: (`warm_by_variance = true`) leave warm-up in the first half, so `weight_sum`,
-#: `withheld_reason`, and nullity continue to the bit while predictions,
-#: coefficients, and residual-fed diagnostics go on under the new rule
-#: (`_own_size`, measured 2026-12-22 on macOS arm64: `2.1.0` `quantile` `pred_y`
-#: 1.5e-1, `2.2.0` `pred_y` 1.4e-1; `full_quantile` diagnostics up to 7.1).
+#: group), so they never take a quantile Newton step; files of `2.1.0..2.2.0`
+#: (`warm_by_variance = true`) leave warm-up in the first half.
+#: Since PLAN 889 a fit under the MAD (`1.4.0` on) also serves the level its
+#: rows' residuals call for, on least-squares rows too, read from what the file
+#: holds of them; this part's exception to rule 5 awaits the user. So
+#: `weight_sum`, `withheld_reason` and nullity continue to the bit while
+#: predictions, coefficients and residual-fed diagnostics go on under the new
+#: rule (`_own_size`). A file of `1.0.0..1.3.0` keeps the RMS and no level, and
+#: continues as its release did (`PIT_SEEDED` aside on `full_quantile`).
 QUANTILE_CONQUER: dict[str, tuple[str, str]] = {
-    name: ("2.1.0", "2.2.0") for name, kind, _, _ in probe.WORKLOAD if kind == "quantile"
+    name: ("1.4.0", "2.2.0") for name, kind, _, _ in probe.WORKLOAD if kind == "quantile"
 }
 DECLARED.update(
     {
         (name, since): "the next release, Changed: `quantile` uses a centered MAD residual "
         "scale, the vanishing bandwidth `((k + ln n) / n)^0.4` over true Kish size, and "
-        "unit-score Newton weights"
+        "unit-score Newton weights, and serves the level its rows' residuals call for"
         for name, (_, since) in QUANTILE_CONQUER.items()
     }
 )
+#: How far a `quantile` file's predictions may part from its release's, each
+#: over `1 + |v|`: the worst measured (0.403; 0.464 of 2.1.0's) with half as much
+#: again, by release.
+QUANTILE_PRED = {
+    "1.4.0": 0.61,
+    "1.5.0": 0.61,
+    "1.6.0": 0.61,
+    "2.0.0": 0.61,
+    "2.1.0": 0.7,
+    "2.2.0": 0.61,
+}
 #: The workload's `bandit` specs, which read each arm's sums over the learned
 #: rows' decayed mean weight since PLAN 802 (the next release's Changed; rule
 #: 5's ninety-seventh exception, the user's, 2026-12-22). A 2.2.0 file keeps no
@@ -2288,6 +2301,8 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
                         mine, want, OWN_SIZE_GATES
                     )
                 wrong[f"{name}.{table}"] = _own_size(mine, want, name, table == "rows")
+                if table == "rows" and name in QUANTILE_CONQUER:
+                    wrong[f"{name}.rows' pred"] = _quantile_pred(mine, want, version)
                 continue
             if replayed:
                 used["replayed"] += 1
@@ -2732,6 +2747,19 @@ def _own_size(got: pl.DataFrame, want: pl.DataFrame, name: str, rows: bool) -> l
             out.append(f"{c} at row {row}: {u[row]!r} against the release's {v[row]!r}")
     if rows and not moved:
         out.append("goes on as the release did: take it off OWN_SIZE or REPLAYED")
+    return out
+
+
+def _quantile_pred(got: pl.DataFrame, want: pl.DataFrame, version: str) -> list[str]:
+    """Where a `quantile` file's predictions are further from the release's
+    than `QUANTILE_PRED`."""
+    got, want = _plain(got), _plain(want)
+    out = []
+    for c in (c for c in want.columns if c.split(".", 1)[-1].startswith("pred_")):
+        a, b = got[c].to_numpy().astype(float), want[c].to_numpy().astype(float)
+        off = np.nan_to_num(np.abs(a - b) / (1.0 + np.abs(b)))
+        if off.max() > QUANTILE_PRED[version]:
+            out.append(f"{c} at row {off.argmax()}: {off.max():.3g} of 1 + |v| from the release's")
     return out
 
 

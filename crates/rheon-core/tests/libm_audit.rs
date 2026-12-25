@@ -527,6 +527,12 @@ const AUDIT: &[Entry] = &[
         note: "Andrews/Ramsay weights drive the redescending IRLS refit's converged() stop at the rounding and feed the saved Gram",
     },
     Entry {
+        path: "rheon-core/src/robust/quantile_band.rs",
+        case: Case::DiscreteOutcome,
+        fns: &["exp"],
+        note: "the band's table, built once a level, and its threshold, which decides whether a row is a least-squares row",
+    },
+    Entry {
         path: "rheon-core/src/root.rs",
         case: Case::NoPlatformCounterpart,
         fns: &["scalbn"],

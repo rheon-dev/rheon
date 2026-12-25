@@ -803,6 +803,7 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 885. **A row learned late steps the conformal interval by its own weight, and counts by its age in `glm`'s gate sums and the Tweedie's row counts**
 - [x] 886. **A bounded `ewridge` fit under `prior_from` reads the noise gate as the same fit without bounds does**
 - [x] 903. **`sgt_regressor` and `sgt_classifier` count rows by Kish's size, cost a split in the leaf's own variance and start the regressor's root at its rows' mean, so a factor on the weights or the target changes no split; a split must beat the leaf's own step at `delta` over the cuts scored, on bins that outlast that step, by a variance right whatever a weight says of the noise and again with its two sides taken as of one law**
+- [x] 889. **`quantile` serves the level its rows' residuals call for, on least-squares rows and Newton rows alike, in a band that holds the rows its fit needs**
 - [x] 904. **`multinomial` and `ordinal` withhold a whole row for one class not placed**
 - [x] 890. **A row learned late enters the warm-ups of `pa`, `sgd` and `ftrl`, `sgd`'s level, `kmeans`'s slow variance, Page-Hinkley's mean, `lasso`'s selection error, and a wrapper's members and calibration at its own weight and age**
 - [x] 898. **The selection scores age a late row at `selection_half_life`**

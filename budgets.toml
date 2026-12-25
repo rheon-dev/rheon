@@ -276,11 +276,15 @@ budget = 7342026
 
 [instructions.quantile]
 what = "quantile, the median, 20 features, half-life 1000: AnyModel::step_into, into one kept Step"
-budget = 14431956
+budget = 17903506
 
 [instructions.quantile_refit]
 what = "quantile, the median, 20 features, half-life 1000, the refit of the first 2,500 rows on the block's 500th row: AnyModel::step_into, into one kept Step"
-budget = 51460974
+budget = 60775349
+
+[instructions.quantile_start]
+what = "quantile, the median, 20 features, half-life 1000, a stream's first 1,000 rows, the first 500 of them held: AnyModel::step_into, into one kept Step"
+budget = 53036953
 
 [instructions.ftrl]
 what = "ftrl, 20 features, logistic loss, half-life 1000: AnyModel::step_into, into one kept Step"
@@ -5487,3 +5491,59 @@ to = 98187489
 date = 2026-12-24
 reason = "PLAN 908: each class is scored by its posterior predictive density, whose matrix holds the pooled one, so `full` factorizes every class's matrix at every row where it refactored the row's own class alone (97,314,489), and the size a class's prior is taken to is read under a prior on its log, one scalar root a class a row (the rest). The first buys the first rows of every class: the class that occurred was given under one in a million on a tenth to a quarter of them. The second lets a class much tighter than the others be found so: at a half-life of 20 and variances of 0.1, 1 and 10, 1.0 rows in 100 more are called rightly at 2 features and 1.9 more at 6 than under the closed form it replaces, which fell behind release 2.2.0 at 2. Counted with Callgrind on Linux x86-64 in a cloud container, where ew_class_bernoulli, which did not change, reads 7,836,496 against its 7,843,646"
 changelog = "`ew_class`'s predictive densities"
+
+[[raised]]
+key = "instructions.quantile"
+from = 14431956
+to = 16256155
+date = 2026-12-24
+reason = "PLAN 889: every prediction adds the level its rows' residuals say the fit is off by, read from a sketch of them, whose rows are taken at the inverse of a leverage past 1 and let go by a bet kept at every row, for a check loss 0.80 of 2.2.0's on settled rows, 0.67 on first ones, 0.89 after a break and 0.35 after a large jump; provisional: the old budget times the arm64 ratio of the two builds' blocks (+12.6%), nothing added, until CI's first Linux count corrects it"
+changelog = "`quantile` pays for the level it serves"
+
+[[raised]]
+key = "instructions.quantile_refit"
+from = 51460974
+to = 58114878
+date = 2026-12-24
+reason = "PLAN 889: every prediction adds the level its rows' residuals say the fit is off by, read from a sketch of them, whose rows are taken at the inverse of a leverage past 1 and let go by a bet kept at every row, for a check loss 0.80 of 2.2.0's on settled rows, 0.67 on first ones, 0.89 after a break and 0.35 after a large jump; provisional: the old budget times the arm64 ratio of the two builds' blocks (+12.9%), nothing added, until CI's first Linux count corrects it"
+changelog = "`quantile` pays for the level it serves"
+
+[[raised]]
+key = "instructions.quantile"
+from = 16256155
+to = 17208406
+date = 2026-12-24
+reason = "PLAN 889: every prediction adds the level its rows' residuals say the fit is off by, read from a sketch of them, whose rows are taken at the inverse of a leverage past 1 and let go by a bet kept at every row, for a check loss 0.80 of 2.2.0's on settled rows, 0.67 on first ones, 0.89 after a break and 0.35 after a large jump; provisional: main's budget times the arm64 ratio of the two builds' blocks (+19.2% over main), nothing added, until CI's first Linux count corrects it"
+changelog = "`quantile` pays for the level it serves"
+
+[[raised]]
+key = "instructions.quantile_refit"
+from = 58114878
+to = 59356724
+date = 2026-12-24
+reason = "PLAN 889: every prediction adds the level its rows' residuals say the fit is off by, read from a sketch of them, whose rows are taken at the inverse of a leverage past 1 and let go by a bet kept at every row, for a check loss 0.80 of 2.2.0's on settled rows, 0.67 on first ones, 0.89 after a break and 0.35 after a large jump; provisional: main's budget times the arm64 ratio of the two builds' blocks (+15.3% over main), nothing added, until CI's first Linux count corrects it"
+changelog = "`quantile` pays for the level it serves"
+
+[[raised]]
+key = "instructions.quantile_start"
+from = 57981940
+to = 58897133
+date = 2026-12-24
+reason = "PLAN 889: every prediction adds the level its rows' residuals say the fit is off by, read from a sketch of them, whose rows are taken at the inverse of a leverage past 1 and let go by a bet kept at every row, for a check loss 0.80 of 2.2.0's on settled rows, 0.67 on first ones, 0.89 after a break and 0.35 after a large jump; provisional: this build's arm64 block at the ratio of the `quantile` case's Linux budget to its arm64 block, until CI's first Linux count corrects it"
+changelog = "`quantile` pays for the level it serves"
+
+[[raised]]
+key = "instructions.quantile"
+from = 17208406
+to = 17903506
+date = 2026-12-24
+reason = "PLAN 889: every prediction adds the level its rows' residuals say the fit is off by, read from a sketch of them, whose rows are taken at the inverse of a leverage past 1 and let go by a bet kept at every row, for a check loss 0.80 of 2.2.0's on settled rows, 0.67 on first ones, 0.89 after a break and 0.35 after a large jump; provisional: main's budget times the arm64 ratio of the two builds' blocks (+24.1% over main), nothing added, until CI's first Linux count corrects it"
+changelog = "`quantile` pays for the level it serves"
+
+[[raised]]
+key = "instructions.quantile_refit"
+from = 59356724
+to = 60775349
+date = 2026-12-24
+reason = "PLAN 889: every prediction adds the level its rows' residuals say the fit is off by, read from a sketch of them, whose rows are taken at the inverse of a leverage past 1 and let go by a bet kept at every row, for a check loss 0.80 of 2.2.0's on settled rows, 0.67 on first ones, 0.89 after a break and 0.35 after a large jump; provisional: main's budget times the arm64 ratio of the two builds' blocks (+18.1% over main), nothing added, until CI's first Linux count corrects it"
+changelog = "`quantile` pays for the level it serves"

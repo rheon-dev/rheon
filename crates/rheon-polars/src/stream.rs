@@ -1071,7 +1071,7 @@ mod gate_reach_tests;
 mod instance;
 mod selection;
 mod support_notice;
-pub(crate) use gate_reach::unreachable_gate_notices;
+pub(crate) use gate_reach::{unreachable_gate_notices, unreachable_quantile_notices};
 mod unmet;
 mod unmet_floor;
 use unmet::{Unmet, half_life_need, solve_floor};
@@ -1087,7 +1087,8 @@ use state_cap::{calibration_cap_notice, feature_ks_cap_notice, state_cap_notice}
 pub(crate) use state_cap::{cap_words, feature_ks_words, fixed_span};
 use state_cap::{hold_checks_to_cap, hold_models_to_cap, hold_rings_to_cap};
 use unmet_floor::{
-    Projection, inflation_notice, unmet_floor_notice, unsolved_notice, unstable_rate_notice,
+    Projection, inflation_notice, unidentified, unmet_floor_notice, unsolved_notice,
+    unstable_rate_notice,
 };
 use weightless::Weightless;
 pub use window_prepass::Prepass;
@@ -3179,10 +3180,8 @@ pub struct Scratch {
     eps: Vec<f64>,
     /// Each slot's residual over its deflator, which the spread folds.
     r_defl: Vec<f64>,
-    /// A `huber` fit's cut `δ s_j` per target as the row was scored, NaN
-    /// where it has no scale yet, for its M-estimator's sandwich (review
-    /// 584, M10-3).
-    huber_cut: Vec<f64>,
+    /// Per target as the row was scored ([`crate::checks::read_robust`]).
+    of_robust: Vec<f64>,
     /// Per-target Kish effective sample size read before the row's update for
     /// `huber` and `quantile` when using the default `min_weight` floor.
     target_kish: Vec<f64>,
@@ -3531,6 +3530,10 @@ fn run_instance(
     // row tops out at `2c - 1` for a weight ceiling of `c` rows' worth;
     // `quantile` counts its rows at their decay, as a weight, so `c`.
     let kish_squares_decay = !matches!(inst.spec.model, ModelKind::Quantile { .. });
+    // A `quantile` fit's own gate, where the settings alone do not say it
+    // stays shut (`unreachable_quantile_notices`).
+    let quantile_need = gate_reach::quantile_need(inst.spec)
+        .filter(|_| inst.spec.clock.is_some() || inst.spec.weight.is_some());
     let decay_half = half_life_of(inst.decay);
     let has_conformal_delay =
         inst.conformal.is_some() || inst.conformal_multi.is_some() || inst.conformal_p.is_some();
@@ -4094,19 +4097,10 @@ fn run_instance(
             }
         }
 
-        // A `huber` fit's cuts as the row is scored, before its step moves
-        // them: the M-estimator's sandwich reads the row's score at them.
-        // A `quantile` fit is a `Robust` too, with no cut: its sandwich
-        // takes its own scores ([`crate::checks`]).
-        let has_huber_cut = inst.checks.is_some()
-            && inst.spec.emit_robust_se
-            && matches!(inst.spec.model, ModelKind::Huber { .. })
-            && matches!(inst.model.get(), AnyModel::Robust(_));
-        if has_huber_cut && let AnyModel::Robust(m) = inst.model.get() {
-            sc.huber_cut.clear();
-            sc.huber_cut
-                .extend((0..inst.spec.m()).map(|j| m.huber_cut(j).unwrap_or(f64::NAN)));
-        }
+        // What the checks read of a robust fit, as the row is scored and
+        // before its step moves it.
+        let has_robust = inst.checks.is_some()
+            && crate::checks::read_robust(inst.spec, inst.model.get(), &mut sc.of_robust);
         // The instance's kept step, its buffers reused (task 270, M-4).
         let step = &mut sc.step;
         if learn {
@@ -4519,6 +4513,11 @@ fn run_instance(
         if reason == 0 {
             reason = code_of(step.withheld);
         }
+        // Withheld for want of rows: waited on as the noise gate, which
+        // `quantile` has none of.
+        let too_few =
+            quantile_need.is_some() && reason == code_of(rheon_core::Reason::NotIdentified);
+        gate_withheld |= too_few;
         // A target withheld because its learning rate is past its stability
         // bound: said once an instance, with the way out.
         if step.withheld == rheon_core::Reason::UnstableRate && !inst.notified.unstable {
@@ -4546,6 +4545,17 @@ fn run_instance(
         } else {
             withheld_for(&mut inst.notified.gate_since, gate_withheld, judged, now)
         };
+        if too_few
+            && !inst.notified.unreachable
+            && judged
+            && waited >= half
+            && let Some(need) = quantile_need
+            && w > 0.0
+        {
+            let steps = rounding_steps(inst.steps, inst.notified);
+            let kish = 2.0 * settled_weight(step.n_eff, w, learned, steps) / w - 1.0;
+            unidentified(inst.notified, inst.spec, inst.decay, kish, need);
+        }
         let unmet =
             (reason == REASON_INFLATION && !inst.notified.unreachable && judged && waited >= half)
                 .then(|| Unmet {
@@ -5096,7 +5106,7 @@ fn run_instance(
                 let row = RowView {
                     preds: &step.pred,
                     resid: &sc.r,
-                    huber_cut: has_huber_cut.then_some(sc.huber_cut.as_slice()),
+                    of_robust: has_robust.then_some(sc.of_robust.as_slice()),
                     inflation: (has_row_infl && checks_row_infl).then_some(sc.row_infl.as_slice()),
                     gram_h: has_gram_lev.then_some(sc.gram_h.as_slice()),
                     gram_g_inv_x: (has_gram_lev && inst.spec.emit_dfbetas)
