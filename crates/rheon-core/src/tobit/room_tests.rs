@@ -2,6 +2,8 @@
 //! ones together, the commit on the replay alone once it slides, and the
 //! shedding of rows past a smaller room.
 
+#![allow(clippy::needless_range_loop)]
+
 use super::tests::{cfg, stream};
 use super::*;
 use crate::OnlineModel;
