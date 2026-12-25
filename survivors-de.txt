@@ -1,9 +1,4 @@
 crates/rheon-core/src/rls.rs:735:58: replace > with >= in downdate
-crates/rheon-core/src/rls.rs:1044:37: replace || with && in Rls::learn_unit
-crates/rheon-core/src/rls.rs:1044:30: replace != with == in Rls::learn_unit
-crates/rheon-core/src/rls.rs:1044:46: replace != with == in Rls::learn_unit
-crates/rheon-core/src/rls.rs:1086:25: replace && with || in Rls::resize
 crates/rheon-core/src/rls.rs:1086:19: replace > with >= in Rls::resize
 crates/rheon-core/src/rls.rs:1091:20: replace > with >= in Rls::resize
 crates/rheon-core/src/rls.rs:1320:65: replace + with * in Rls::solve_gram_in
-crates/rheon-core/src/rls.rs:1545:18: replace > with >= in <impl OnlineModel for Rls>::row_gram_leverage_into

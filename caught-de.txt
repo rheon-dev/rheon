@@ -32,3 +32,8 @@ crates/rheon-core/src/rls.rs:1870:39: replace && with || in <impl OnlineModel fo
 crates/rheon-core/src/rls.rs:1870:49: replace > with < in <impl OnlineModel for Rls>::restore
 crates/rheon-core/src/rls.rs:1870:49: replace > with >= in <impl OnlineModel for Rls>::restore
 crates/rheon-core/src/rls.rs:1870:86: replace > with >= in <impl OnlineModel for Rls>::restore
+crates/rheon-core/src/rls.rs:1044:37: replace || with && in Rls::learn_unit
+crates/rheon-core/src/rls.rs:1044:30: replace != with == in Rls::learn_unit
+crates/rheon-core/src/rls.rs:1044:46: replace != with == in Rls::learn_unit
+crates/rheon-core/src/rls.rs:1086:25: replace && with || in Rls::resize
+crates/rheon-core/src/rls.rs:1545:18: replace > with >= in <impl OnlineModel for Rls>::row_gram_leverage_into
