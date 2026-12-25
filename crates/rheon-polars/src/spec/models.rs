@@ -1918,7 +1918,10 @@ impl Spec {
                         lag_list,
                         cross_lags.as_deref(),
                     );
-                    let bytes = (b < u64::MAX).then(|| b.checked_mul(instances)).flatten();
+                    let bytes = (b < u64::MAX)
+                        .then(|| b.checked_mul(instances))
+                        .flatten()
+                        .and_then(|b| b.checked_add(self.window_origin_bytes()));
                     no.take(
                         rheon_core::check_lag_ceiling_bytes(
                             "lags",

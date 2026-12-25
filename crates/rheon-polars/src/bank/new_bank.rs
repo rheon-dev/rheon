@@ -20,6 +20,7 @@ pub(super) fn refusals(specs: &[Spec], derived: &[SpecDerived]) -> Vec<String> {
     for (si, spec) in specs.iter().enumerate() {
         out.extend(negative_ukf_beta(spec));
         out.extend(indefinite_covariance_prior(spec));
+        out.extend(spec.window_origin_past_cap());
         if let (Some((a, b)), Some(cmp)) = (derived[si].compare, spec.model.compares()) {
             out.extend(side_with_a_formula_target(spec, "a", cmp.a, &specs[a]));
             out.extend(side_with_a_formula_target(spec, "b", cmp.b, &specs[b]));

@@ -565,7 +565,7 @@ pub(crate) fn check_lags(lags: &[usize], cross_lags: Option<&[usize]>) -> Result
 /// targets at `lags` (and `cross_lags`, else the same list), before the
 /// first row: the two rings of `max(lags)` rows and the lagged sums, as
 /// if each target kept its own feature moments. Saturating (review 584,
-/// X3-3).
+/// X3-3). A windowed model keeps [`marginal_origin_bytes`] beside them.
 pub fn marginal_lag_bytes(p: usize, t: usize, lags: &[usize], cross_lags: Option<&[usize]>) -> u64 {
     let max = lags.iter().copied().max().unwrap_or(0) as u64;
     let (p, t) = (p as u64, t as u64);
@@ -581,6 +581,30 @@ pub fn marginal_lag_bytes(p: usize, t: usize, lags: &[usize], cross_lags: Option
         )
         .saturating_mul(8);
     ring.saturating_add(sums)
+}
+
+/// The bytes [`MarginalLags::with_origin`] sets aside for its origin
+/// ([`LagOrigin`]), which a windowed model keeps beside
+/// [`marginal_lag_bytes`]: per lag and target the lagged side of each
+/// feature and of the target, the sides now over the matched rows
+/// ([`Matched`]), a byte for each value's flag and two doubles a feature
+/// (its origin and a zero) and one a target. Saturating.
+pub fn marginal_origin_bytes(
+    p: usize,
+    t: usize,
+    lags: &[usize],
+    cross_lags: Option<&[usize]>,
+) -> u64 {
+    let (p, t) = (p as u64, t as u64);
+    let l = lags.len() as u64;
+    let n_cross = cross_lags.map_or(l, |c| c.len() as u64);
+    let pt = p.saturating_mul(t);
+    // `bx` and `by`, then `ax`, `ayx`, `wx`, `ay` and `wy`, then `axy`.
+    let sums = l
+        .saturating_mul(pt.saturating_mul(2).saturating_add(t.saturating_mul(5)))
+        .saturating_add(n_cross.saturating_mul(pt));
+    let point = p.saturating_mul(17).saturating_add(t.saturating_mul(9));
+    sums.saturating_mul(8).saturating_add(point)
 }
 
 impl MarginalLags {
@@ -2058,6 +2082,9 @@ mod tests {
 #[cfg(test)]
 #[path = "marglag/bl_tests.rs"]
 mod bl_tests;
+#[cfg(test)]
+#[path = "marglag/origin_bytes_tests.rs"]
+mod origin_bytes_tests;
 
 #[cfg(test)]
 mod shape_tests {

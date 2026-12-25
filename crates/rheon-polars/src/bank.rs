@@ -4172,6 +4172,9 @@ mod prior_tests;
 mod new_bank_tests;
 
 #[cfg(test)]
+mod window_lags_cap_tests;
+
+#[cfg(test)]
 mod kept_buffers_tests;
 
 #[cfg(test)]

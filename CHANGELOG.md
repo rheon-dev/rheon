@@ -1944,6 +1944,16 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **`marginal`'s `lags` under a `window_size` are held to `max_state_bytes`
+  with all the bytes they set aside** (PLAN 1062). Under a window the lagged
+  moments are kept about a fixed origin, with sums of their own, which the
+  check before the first row left out: 7.5 MB counted at lags 1, 2 and 4,
+  10,000 features and 10 targets, where 14.9 MB are held. A new bank whose
+  `max_state_bytes` is under the whole is now refused, naming the bytes to ask
+  for, and the notice of a spec that gives no cap, and the refusal of a lag
+  past its ceiling, count them too. 2.2.0 took such a cap; a state saved with
+  one still loads, goes on as it did, and says so. Without a window nothing
+  changes, and no output moves.
 - **`sarima`'s start waits for a level whatever constant carries it** (PLAN
   1108). A constant feature's coefficient is held to `max_se` in units of the
   constant's own size, since it has no spread. The start knew a constant by a
