@@ -474,8 +474,9 @@ fn a_failed_step_keeps_the_prior_s_pull() {
 /// DESIGN 5 and 8: a declared class no row takes holds its probability at
 /// the mean row near the share its floor gives it, `κ/W` (within a factor
 /// of 3, at half-lives of 20 and 100 over 6,000 rows), every parameter
-/// finite and no step failing. While it is empty no row is served; once
-/// every class is present at the defaults a served row has no top-up.
+/// finite and no step failing. While it is empty no coefficient is
+/// reported, and a row served has it at a small share; once the rows place
+/// every class at the defaults there is no top-up.
 #[test]
 fn an_empty_class_holds_at_its_floor() {
     for h in [20.0, 100.0] {
@@ -484,7 +485,8 @@ fn an_empty_class_holds_at_its_floor() {
         for t in 0..6_000 {
             let (x, c) = draw(&mut s, 1.0, Some(1));
             let st = learn(&mut m, &x, c, 1.0, 1.0);
-            assert!(st.pred.iter().all(|v| v.is_nan()), "h {h}: row {t} served");
+            assert!(!m.reports(), "h {h}: row {t}");
+            assert!(st.pred[2].is_nan() || st.pred[2] < 0.2, "h {h}: row {t}");
             assert!(m.params.iter().all(|p| p.is_finite()));
         }
         assert!(m.started());
@@ -501,16 +503,16 @@ fn an_empty_class_holds_at_its_floor() {
             "h {h}: {} against {share}",
             w.p[1]
         );
-        // The class comes: served rows read no top-up.
+        // The class comes: a fit that places it reads no top-up.
         let mut served = 0;
         for _ in 0..2_000 {
             let (x, c) = draw(&mut s, 1.0, None);
             let k = kappa_of(&m);
-            let st = learn(&mut m, &x, c, 1.0, 1.0);
-            if st.pred.iter().all(|v| v.is_finite()) {
-                served += 1;
-                assert!(k.iter().all(|&v| v == 0.0), "h {h}: served at {k:?}");
+            if m.reports() {
+                assert!(k.iter().all(|&v| v == 0.0), "h {h}: reported at {k:?}");
             }
+            let st = learn(&mut m, &x, c, 1.0, 1.0);
+            served += usize::from(st.pred.iter().all(|v| v.is_finite()));
         }
         assert!(served > 500, "h {h}: {served}");
     }
@@ -828,9 +830,9 @@ fn short_half_lives_are_served() {
     }
 }
 
-/// The gate: a row far from the learned rows is withheld where a row at
-/// their mean is served, its contrasts' errors past `max_se`; `max_se` of
-/// `inf` serves both. The factor it reads after a row that aged the state
+/// The gate: a row far off the learned rows, along a direction the classes'
+/// scores hardly tell apart, is withheld where a row at their mean is
+/// served; `max_se` of `inf` serves both. The factor it reads after a row that aged the state
 /// without a step, formed from the state, is the step's to the bit.
 #[test]
 fn the_gate_reads_the_row() {
@@ -842,16 +844,16 @@ fn the_gate_reads_the_row() {
     }
     assert!(m.start.installed && m.reports());
     let mean = m.mean.clone();
-    let mut w = Work::default();
-    assert!(m.gate_passes(&mean, &mut w));
-    assert!(!m.gate_passes(&[40.0, -60.0, 20.0], &mut w));
+    let far = [40.0, -60.0, 20.0];
+    assert_eq!(m.predict(&mean, 0.0).withheld, Reason::None);
+    assert_eq!(m.predict(&far, 0.0).withheld, Reason::NotIdentified);
     let free = MultinomialCfg {
         max_se: f64::INFINITY,
         ..m.cfg.clone()
     };
     let mut open = m.clone();
     open.cfg = free;
-    assert!(open.gate_passes(&[40.0, -60.0, 20.0], &mut w));
+    assert_eq!(open.predict(&far, 0.0).withheld, Reason::None);
     // The cached factor against the one formed from the state (lower triangle to the bit).
     let cached = m.work.ld.clone();
     assert!(m.work.read_ok);

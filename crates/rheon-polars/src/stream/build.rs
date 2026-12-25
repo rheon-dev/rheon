@@ -360,6 +360,7 @@ pub(super) fn build_one_for(
     // `kalman`, per row).
     if spec.takes_inflation_form() {
         m.set_inflation_form(spec.inflation_form());
+        m.set_inflation_limit(spec.max_error_inflation_or_default());
     }
     // The default `min_weight` floor, a count of the fit's unknowns, reads
     // Kish's effective size of the rows, which a count of rows meets

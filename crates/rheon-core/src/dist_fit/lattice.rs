@@ -632,4 +632,7 @@ impl Family2 for NormalLattice {
 }
 
 #[cfg(test)]
+mod sweep_b_lattice_tests;
+
+#[cfg(test)]
 mod mutant_tests;

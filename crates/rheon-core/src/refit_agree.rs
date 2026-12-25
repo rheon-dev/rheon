@@ -936,9 +936,11 @@ mod tests {
         let buf = rows_of(33, 1, 0.0, lam, 11);
         let rows = Rows::new(&buf, &[], 1);
         let v = weights_of(&buf, 1, lam);
-        let seen = std::cell::RefCell::new(Vec::new());
+        let seen = std::sync::Mutex::new(Vec::new());
         let fit = |r: &Rows<'_>, w: &[f64], ws: &[f64]| {
-            seen.borrow_mut().push((r.len(), w.to_vec(), ws.to_vec()));
+            seen.lock()
+                .unwrap()
+                .push((r.len(), w.to_vec(), ws.to_vec()));
             Some(HalfFit {
                 b: vec![0.0, 0.0],
                 s: 1.0,
@@ -946,7 +948,7 @@ mod tests {
             })
         };
         assert!(halves_agree(&rows, true, 16, fit));
-        let got = seen.borrow().clone();
+        let got = seen.lock().unwrap().clone();
         assert_eq!(got.len(), 2);
         assert_eq!((got[0].0, got[1].0), (16, 17));
         for (j, want) in v.iter().enumerate() {
@@ -955,9 +957,9 @@ mod tests {
             assert!((got[half].2[at] - want).abs() <= 1e-15 * want, "row {j}");
         }
         for first in [33, 34] {
-            seen.borrow_mut().clear();
+            seen.lock().unwrap().clear();
             assert!(!halves_agree(&rows, true, first, fit), "first {first}");
-            assert!(seen.borrow().is_empty());
+            assert!(seen.lock().unwrap().is_empty());
         }
         assert!(halves_agree(&rows, true, 32, fit));
     }

@@ -830,4 +830,7 @@ mod tests {
 }
 
 #[cfg(test)]
+mod sweep_af_fixed_point_tests;
+
+#[cfg(test)]
 mod mutant_tests;

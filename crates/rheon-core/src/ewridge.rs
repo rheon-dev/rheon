@@ -2106,6 +2106,8 @@ impl EwRidge {
         // parked on this thread.
         if !had_own_scratch && beta.capacity() > slots && slots <= 4 {
             beta = Vec::new();
+            #[cfg(test)]
+            OVERSIZE_DROPPED.set(OVERSIZE_DROPPED.get() + 1);
         }
         let has_feature_sets = !self.cfg.feature_sets.is_empty();
         if beta.len() != slots {
@@ -2294,6 +2296,8 @@ impl EwRidge {
             let mr = readers.len();
             // The uncentred right-hand sides, formed only where they are read.
             if !centred && self.cfg.evidence.is_none() {
+                #[cfg(test)]
+                UNCENTRED_FORMED.set(UNCENTRED_FORMED.get() + 1);
                 r.resize_with(mr, Vec::new);
                 for (rj, &j) in r.iter_mut().zip(readers.iter()) {
                     cross.raw_into(j, rj);
@@ -3335,6 +3339,8 @@ impl EwRidge {
         let full_features = self.cfg.feature_sets.is_empty();
         let var = |i: usize| cov.cov(zidx[i + 1], zidx[i + 1]);
         let rel_mode = self.ridge_relative && !standardize;
+        #[cfg(test)]
+        RELATIVE_SOLVES.set(RELATIVE_SOLVES.get() + u32::from(rel_mode));
         keep.clear();
         if rel_mode && full_features {
             Self::prepare_relative_centred_full(cov, kf, s, keep, inv_s);
@@ -4335,6 +4341,16 @@ thread_local! {
 
 #[cfg(test)]
 thread_local! {
+    /// Coefficient lists from the thread dropped as too large, solves that
+    /// formed the uncentred right-hand sides, and centred solves that took
+    /// the relative ridge's own path.
+    static RELATIVE_SOLVES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    static OVERSIZE_DROPPED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    static UNCENTRED_FORMED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+thread_local! {
     /// Every list a solve on this thread is lent ([`SOLVE_BUFS`]) and the
     /// model's spare fit filled with NaN, or `usize::MAX`, to its length
     /// before each solve (review 584, M9-13): a list read before it is
@@ -4610,8 +4626,19 @@ fn fill_nan(s: &mut [f64]) {
         [a, b] => (*a, *b) = (N, N),
         [a, b, c] => (*a, *b, *c) = (N, N, N),
         [a, b, c, d] => (*a, *b, *c, *d) = (N, N, N, N),
-        _ => s.fill(N),
+        _ => {
+            #[cfg(test)]
+            SLICE_FILLS.with(|c| c.set(c.get() + 1));
+            s.fill(N);
+        }
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The calls [`fill_nan`] handed to `fill`: the short slices write each
+    /// slot themselves, which an output cannot show.
+    static SLICE_FILLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 impl EwRidge {
@@ -4938,7 +4965,13 @@ impl EwRidge {
 impl EwRidge {
     #[cold]
     #[inline(never)]
-    fn commit_step_priors(&mut self) {
+    /// Commit the row's post-row prior. Whether a fit stands that it leaves
+    /// solved with a prior no longer held, or without one now held, and that
+    /// nothing records as such: with no decay the solve keeps no record of
+    /// its prior ([`Self::solved_with_prior`]), so the row must solve again.
+    fn commit_step_priors(&mut self) -> bool {
+        let reads_held = self.beta.is_some() && !self.cfg.decay.decays();
+        let k = self.cfg.k_total();
         let post = self.step_prior.0.as_deref_mut().and_then(|p| {
             p.has_pre = false;
             p.pre.clear();
@@ -4950,13 +4983,21 @@ impl EwRidge {
                 None
             }
         });
-        if let Some(mut post) = post {
-            self.set_dynamic_prior_flat(Some(&post));
-            post.clear();
-            if let Some(p) = self.step_prior.0.as_deref_mut() {
-                p.post = post;
-            }
+        let Some(mut post) = post else {
+            return false;
+        };
+        let held = self.dynamic_prior.as_deref().map(|f| f.0.as_slice());
+        let flipped = reads_held
+            && (0..self.cfg.n_targets).any(|j| {
+                prior::valid_prior_of(held, j, k).is_some()
+                    != prior::valid_flat_prior_of(Some(&post), j, k).is_some()
+            });
+        self.set_dynamic_prior_flat(Some(&post));
+        post.clear();
+        if let Some(p) = self.step_prior.0.as_deref_mut() {
+            p.post = post;
         }
+        flipped
     }
 }
 
@@ -5644,9 +5685,7 @@ impl OnlineModel for EwRidge {
         }
         // Commit the causal post-row dynamic prior only on positive-weight
         // rows (preserving zero-weight immutability) before checking solves.
-        if self.step_prior.has_any() {
-            self.commit_step_priors();
-        }
+        let prior_flipped = self.step_prior.has_any() && self.commit_step_priors();
         // A weight here is usable, finite and `>= 0` (`OnlineModel::step`;
         // `refused_step` steps a row whose weight is not as a row of 0).
         self.rows_since_solve += 1;
@@ -5681,7 +5720,8 @@ impl OnlineModel for EwRidge {
                 } else {
                     self.n_eff() >= self.own_floor()
                 })
-            || own_first;
+            || own_first
+            || prior_flipped;
         if due {
             let period = crate::since::FirstPeriod::keep(
                 first && !explicit,
@@ -5758,7 +5798,7 @@ impl OnlineModel for EwRidge {
         }
     }
 
-    fn hold_row_age(&mut self, age: f64) {
+    fn hold_row_age(&mut self, age: f64, _clock: f64) {
         if (self.cfg.ridge_scale || self.cfg.prior_weight.is_some()) && age > 0.0 && age < 1.0 {
             self.step_prior.0.get_or_insert_with(Box::default).age = Some(age);
         }
@@ -6002,3 +6042,48 @@ mod leverage_oracle_tests;
 mod footprint_tests;
 #[cfg(test)]
 mod wide_shares_tests;
+
+#[cfg(test)]
+mod survivor_tests;
+
+#[cfg(test)]
+mod sweep_af_support_tests;
+
+#[cfg(test)]
+mod sweep_af_accessor_tests;
+
+#[cfg(test)]
+mod sweep_af_state_tests;
+
+#[cfg(test)]
+mod sweep_af_solve_tests;
+
+#[cfg(test)]
+mod sweep_af_evidence_tests;
+
+#[cfg(test)]
+mod sweep_af_normal_tests;
+
+#[cfg(test)]
+mod sweep_af_predict_tests;
+
+#[cfg(test)]
+mod sweep_af_restore_tests;
+
+#[cfg(test)]
+mod sweep_af_bread_tests;
+
+#[cfg(test)]
+mod sweep_af_bounded_tests;
+
+#[cfg(test)]
+mod sweep_af_prior_tests;
+
+#[cfg(test)]
+mod sweep_af_variance_tests;
+
+#[cfg(test)]
+mod sweep_af_floor_tests;
+
+#[cfg(test)]
+mod iteration_limit_tests;

@@ -3666,4 +3666,63 @@ mod tests {
             }
         }
     }
+
+    /// A row taken into a history that a gap left almost nothing of reads
+    /// as the row, however far the old mean lay: the step is taken from the
+    /// row back, where one forward from a mean at `1e20` rounds the row
+    /// away. At a history weight of 1 and of `1e-45`.
+    #[test]
+    fn a_row_after_a_forgetting_gap_is_the_mean() {
+        for held in [1.0, 1e-45] {
+            let mut c = Cross::new(1, 1);
+            c.w = held;
+            c.m = vec![1e20];
+            let (lam, w) = (1e-40, 1.0);
+            let b = c.share(lam, w);
+            c.advance(&[1.0], lam, w, b);
+            assert_eq!(c.m[0] + c.m_lo[0], 1.0, "history of weight {held}");
+        }
+    }
+
+    /// A window's snapshot with any one low part kept is not a snapshot.
+    #[test]
+    fn a_snapshot_keeping_one_low_part_is_refused() {
+        let mut snap = Cross::new(2, 3);
+        (snap.m_lo, snap.my_lo) = (Vec::new(), Vec::new());
+        assert!(!snap.has_shape(2, 3, false), "the targets' low parts kept");
+        snap.mj_lo.clear();
+        assert!(snap.has_shape(2, 3, false));
+    }
+
+    /// A snapshot whose target reads one Gram past the last is refused.
+    #[test]
+    fn a_snapshot_reading_past_its_grams_is_refused() {
+        let good = learned(&stream(6, 2), 0.9, TargetGaps::OwnRows).snapshot(1.0);
+        assert!(good.has_shape(2, 2));
+        let mut past = good.clone();
+        past.grams.of[1] = past.grams.grams.len();
+        assert!(!past.has_shape(2, 2));
+    }
+
+    /// The blocked merge sums every row of the block: here the target's
+    /// coefficient is 0 on all rows of each group of four but the second.
+    #[test]
+    fn a_block_whose_groups_have_one_live_row_is_the_rows() {
+        let y = [0.0, 4.0, 0.0, 0.0, 0.0, -4.0, 0.0, 0.0];
+        let rows: Vec<[f64; 2]> = (0..8)
+            .map(|i| [f64::from(i), f64::from(i * i % 5)])
+            .collect();
+        let [by_block, by_row] = [8, 0].map(|block_rows| {
+            let mut acc = Acc::new(1, 2, block_rows, false);
+            for (z, &y) in rows.iter().zip(&y) {
+                acc.learn(z, &[Some(y)], 1.0, 1.0, TargetGaps::OwnRows);
+            }
+            acc.flush();
+            acc.cross.c[0].clone()
+        });
+        assert!(by_row.iter().any(|c| c.abs() > 1.0), "{by_row:?}");
+        for (a, b) in by_block.iter().zip(&by_row) {
+            assert!(close(*a, *b, 1e-12), "{by_block:?} {by_row:?}");
+        }
+    }
 }

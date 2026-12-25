@@ -1,4 +1,4 @@
-"""`scripts/mutants_report.py`, `scripts/mutants_equivalent.toml` and
+"""`scripts/mutants_report.py`, `scripts/mutants_equivalent/` and
 `scripts/mutants_tolerated.toml`: the report the mutation-testing jobs print,
 and the mutants it does not count (task 158). And
 `scripts/mutants_shards.py`, which sizes the changed lines' pass (task 219)."""
@@ -54,6 +54,17 @@ def test_every_equivalent_still_finds_its_line():
             operator = e["mutation"].split()[1]
             for column in e["columns"]:
                 assert line[column - 1 :].startswith(operator), (e["line_has"], column)
+
+
+def test_every_equivalent_is_in_its_modules_file():
+    """A file is named by its entries' crate and first path under ``src/``,
+    so an entry is found, and added, in one place."""
+    files = sorted(report_mod.EQUIVALENTS.glob("*.toml"))
+    assert files
+    for f in files:
+        for name in re.findall(r'^file = "([^"]+)"', f.read_text(encoding="utf-8"), re.M):
+            crate, module = re.fullmatch(r"crates/([^/]+)/src/([^/.]+).*\.rs", name).groups()
+            assert f.stem == f"{crate}-{module}", (f.name, name)
 
 
 #: The reasons `scripts/mutants_tolerated.toml`'s header gives for keeping a
@@ -461,16 +472,10 @@ def test_testing_md_counts_the_lists_it_describes():
     each is read from the list it describes, so a removed entry (task 243
     took ``Bocpd::prune``'s with its line and left 226 standing, review 7
     D-2) fails here, not in a reader's arithmetic."""
-    import tomllib
-
     text = (REPO / "docs/TESTING.md").read_text(encoding="utf-8")
-    equivalent = tomllib.loads(
-        (REPO / "scripts/mutants_equivalent.toml").read_text(encoding="utf-8")
-    )
-    n_eq = len(equivalent["equivalent"])
-    assert f"That file holds {n_eq}\nentries" in text, n_eq
-    tolerated = tomllib.loads((REPO / "scripts/mutants_tolerated.toml").read_text(encoding="utf-8"))
-    entries = tolerated["tolerated"]
+    n_eq = len(report_mod.load_equivalents())
+    assert f"Those files hold {n_eq}\nentries" in text, n_eq
+    entries = report_mod.load_tolerated()
     # An entry names one mutant per column it gives, else the one on its line.
     named = sum(len(e["columns"]) if isinstance(e.get("columns"), list) else 1 for e in entries)
     assert f"names {named}, in {len(entries)} entries" in text, (named, len(entries))

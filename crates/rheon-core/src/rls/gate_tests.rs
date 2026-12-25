@@ -1,6 +1,6 @@
-//! The noise gate's two statistics (PLAN 763): the bound a spec's model
-//! reads, against `bound_ratio` at Kish's size of the learned rows, and
-//! the in-sample form a state saved before schema 76 keeps, to its bits.
+//! The noise gate's two forms: the start gate a spec's model reads, against
+//! `bound_ratio` at the rows learned since the start, and the in-sample form
+//! a state saved before schema 76 keeps, to its bits.
 
 use super::*;
 use crate::OnlineModel;
@@ -32,23 +32,35 @@ fn gate(m: &Rls) -> f64 {
     out[0]
 }
 
-/// Under the bound the gate reads `sqrt(1 + e / (n - e - 1))` at `n =
-/// s₁² / s₂` and `e = gate_count()` (equal to `k` when the prior is
-/// negligible); in-sample it reads `sqrt(1 + k s₂ / s₁²)` as before,
-/// bit-for-bit unchanged. With no decay and unit weights `n` is the rows
-/// learned: without a prior the bound shuts `√2` through `2k + 1` rows and
-/// the in-sample form through `k` (a row with a null target learns nothing,
-/// and counts in neither).
+/// `m` on the bound, with a limit no ratio is under, so its gate never
+/// opens and its statistic can be read past where it would have.
+fn held(mut m: Rls) -> Rls {
+    m.set_inflation_form(crate::InflationForm::Bound);
+    m.set_inflation_limit(1.0);
+    m
+}
+
+const SQ2: f64 = std::f64::consts::SQRT_2;
+
+/// The size the gate reads while it is closed.
+fn counted(m: &Rls) -> Option<f64> {
+    m.start.counted(0, m.prior_unit().0)
+}
+
+/// While its gate is closed the bound reads `sqrt(1 + e / (N - e - 1))` at
+/// `N` the rows learned and `e = gate_count()` (equal to `k` when the prior
+/// is negligible); in-sample it reads `sqrt(1 + k s₂ / s₁²)`, bit for bit.
+/// Without a prior the bound shuts `√2` through `2k + 1` rows and the
+/// in-sample form through `k` (a row with a null target learns nothing, and
+/// counts in neither).
 #[test]
 fn the_bound_and_the_in_sample_form_read_their_own_statistics() {
     let mut no_prior_cfg = cfg(f64::INFINITY);
     // Below machine epsilon relative to tr(A), so `e == k` even at the exact
     // `learned = 2k + 1` tie where `bound_ratio(k, 2k + 1) == sqrt(2)`.
     no_prior_cfg.delta = 1e-18;
-    let mut no_prior = Rls::new(no_prior_cfg).unwrap();
-    no_prior.set_inflation_form(crate::InflationForm::Bound);
-    let mut bound = Rls::new(cfg(f64::INFINITY)).unwrap();
-    bound.set_inflation_form(crate::InflationForm::Bound);
+    let mut no_prior = held(Rls::new(no_prior_cfg).unwrap());
+    let mut bound = held(Rls::new(cfg(f64::INFINITY)).unwrap());
     let mut kept = Rls::new(cfg(f64::INFINITY)).unwrap();
     let k = 5.0;
     let limit = 2f64.sqrt();
@@ -66,11 +78,10 @@ fn the_bound_and_the_in_sample_form_read_their_own_statistics() {
         let g_b = gate(&bound);
         let want_e = crate::bound_ratio(bound.gate_count(), learned);
         assert_eq!(g_b.to_bits(), want_e.to_bits(), "{i}");
-        // Fast-path `error_inflation_gate_into` agrees with `error_inflation_into`
-        // on which side of `limit` every row sits.
-        let mut g_fast = Vec::new();
-        assert!(bound.error_inflation_gate_into(&[], 0.0, &mut g_fast, limit));
-        assert_eq!(g_fast[0] >= limit, g_b >= limit, "{i}");
+        // A closed gate's row reads the stream's statistic.
+        let mut at_gate = Vec::new();
+        assert!(bound.error_inflation_gate_into(&[], 0.0, &mut at_gate, limit));
+        assert_eq!(at_gate, vec![g_b; 2], "{i}");
 
         let want = if learned > 0.0 {
             (1.0 + k * (learned / learned) / learned).sqrt()
@@ -89,42 +100,109 @@ fn the_bound_and_the_in_sample_form_read_their_own_statistics() {
     }
 }
 
-/// Under decay and uneven weights the bound reads Kish's size of the
-/// decayed weights, the recursion by hand, at `e = gate_count()` (and at
-/// `k` once the prior is negligible), to a few roundings.
+/// At unit weights the gate opens on the same row at every memory, once
+/// `N > 2 e + 1`: a half-life of one row, whose Kish size tops out at 3,
+/// and no decay alike. Once open its rows read 1 at the gate and the stream
+/// the in-sample form's statistic, to the bit; and it stays open through a
+/// row a thousand times the others' weight, a gap of 50 half-lives, a row
+/// of weight 0 and one with a null target.
 #[test]
-fn under_decay_the_bound_reads_kish_of_the_decayed_weights() {
-    let mut m = Rls::new(cfg(20.0)).unwrap();
-    m.set_inflation_form(crate::InflationForm::Bound);
-    let mut np_cfg = cfg(20.0);
-    np_cfg.delta = 1e-12;
-    let mut m_np = Rls::new(np_cfg).unwrap();
-    m_np.set_inflation_form(crate::InflationForm::Bound);
-    let lam = (-1.0f64 / 20.0).exp2();
-    let (mut s1, mut s2) = (0.0, 0.0);
-    let mut s = 9u64;
-    for i in 0..300usize {
-        let n = if s2 > 0.0 { s1 * s1 / s2 } else { 0.0 };
-        let want = crate::bound_ratio(m.gate_count(), n);
-        let got = gate(&m);
-        assert!(
-            got == want || (got - want).abs() <= 1e-12 * want,
-            "{i}: {got} against {want}"
-        );
-        let want_k = crate::bound_ratio(5.0, n);
-        let got_np = gate(&m_np);
-        assert!(
-            got_np == want_k || (got_np - want_k).abs() <= 1e-10 * want_k,
-            "{i}: no-prior {got_np} against {want_k}"
-        );
+fn it_opens_past_two_rows_a_coefficient_at_any_memory_and_stays_open() {
+    for hl in [1.0, 5.0, 50.0, f64::INFINITY] {
+        let mut m = Rls::new(cfg(hl)).unwrap();
+        m.set_inflation_form(crate::InflationForm::Bound);
+        let mut in_sample = Rls::new(cfg(hl)).unwrap();
+        let mut opened = None;
+        let mut s = 5u64;
+        for i in 0..60usize {
+            let mut at_gate = Vec::new();
+            assert!(m.error_inflation_gate_into(&[], 0.0, &mut at_gate, SQ2));
+            if m.start.is_closed(0) {
+                assert!(opened.is_none() && at_gate[0] >= SQ2, "row {i}");
+            } else {
+                opened.get_or_insert(i);
+                assert_eq!(at_gate, vec![1.0; 2]);
+                assert_eq!(gate(&m).to_bits(), gate(&in_sample).to_bits());
+            }
+            let x: Vec<f64> = (0..4).map(|_| 4.0 * lcg(&mut s) - 2.0).collect();
+            let (d, w, seen) = match i {
+                0 => (0.0, 1.0, true),
+                40 => (1.0, 1e3, true),
+                44 if hl.is_finite() => (50.0 * hl, 1.0, true),
+                48 => (1.0, 0.0, true),
+                52 => (1.0, 1.0, false),
+                _ => (1.0, 1.0, true),
+            };
+            for m in [&mut m, &mut in_sample] {
+                m.step(&x, &[Some(x[0]), seen.then_some(x[1])], d, w);
+            }
+        }
+        let at = opened.expect("opens");
+        assert!((10..=12).contains(&at), "half-life {hl}: row {at}");
+    }
+}
+
+/// A row counts for its weight over the decayed mean weight, its own in it,
+/// and for one row at most, and the rows so capped for no more than they
+/// weigh against the mean now, summed here by hand from the weights; a row
+/// of weight 0 or with a null target for nothing; free of the weights' unit.
+#[test]
+fn a_row_counts_for_its_share_of_the_mean_weight_and_once_at_most() {
+    let lam = 0.5f64.powf(1.0 / 20.0);
+    for heavy in [true, false] {
+        let mut ms = [1.0, 1e-3, 1e3].map(|c| (c, held(Rls::new(cfg(20.0)).unwrap())));
+        let (mut sum, mut rows, mut n, mut kept) = (0.0, 0.0, 0.0, 0.0);
+        let mut want = 0.0f64;
+        let mut s = 9u64;
+        for i in 0..300usize {
+            let x: Vec<f64> = (0..4).map(|_| lcg(&mut s)).collect();
+            let w = match (i, heavy) {
+                (0, true) => 100.0,
+                (_, true) => 1.0,
+                _ => 0.2 + 3.0 * lcg(&mut s),
+            };
+            let w = if i % 11 == 7 { 0.0 } else { w };
+            let y = (i % 13 != 4).then_some(x[3]);
+            let (d, l) = if i == 0 { (0.0, 1.0) } else { (1.0, lam) };
+            (sum, rows) = (l * sum, l * rows);
+            if w > 0.0 && y.is_some() {
+                (sum, rows) = (sum + w, rows + 1.0);
+                n += (w * rows / sum).min(1.0);
+                kept += w.min(sum / rows);
+                want = f64::min(n, kept * rows / sum);
+            }
+            for (c, m) in &mut ms {
+                m.step(&x, &[Some(x[1]), y], d, w * *c);
+                let got = counted(m).unwrap();
+                assert!(
+                    (got - want).abs() <= 1e-9 * want,
+                    "heavy {heavy}, unit {c}, row {i}: {got} against {want}"
+                );
+                let ratio = crate::bound_ratio(m.gate_count(), got.max(m.held_rows()));
+                assert_eq!(gate(m).to_bits(), ratio.to_bits());
+            }
+        }
+        assert!(want > 150.0 && want < 260.0, "{want}");
+    }
+}
+
+/// A row learned late, handed at its weight times the decay it has already
+/// taken, counts at its own weight: rows of weight 1 count one each.
+#[test]
+fn a_late_row_counts_at_its_own_weight() {
+    let mut m = held(Rls::new(cfg(20.0)).unwrap());
+    let mut s = 21u64;
+    for i in 0..30usize {
         let x: Vec<f64> = (0..4).map(|_| lcg(&mut s)).collect();
-        let w = 0.2 + 3.0 * lcg(&mut s);
-        let d = if i == 0 { 0.0 } else { 1.0 };
-        let l = if i == 0 { 1.0 } else { lam };
-        m.step(&x, &[Some(x[1]), Some(x[3])], d, w);
-        m_np.step(&x, &[Some(x[1]), Some(x[3])], d, w);
-        s1 = l * s1 + w;
-        s2 = l * l * s2 + w * w;
+        let (d, w) = if i % 3 == 2 {
+            m.hold_row_age(0.25, 40.0);
+            (0.0, 0.25)
+        } else {
+            (1.0, 1.0)
+        };
+        m.step(&x, &[Some(x[0]), Some(x[1])], d, w);
+        let got = counted(&m).unwrap();
+        assert!((got - (i + 1) as f64).abs() < 1e-12, "row {i}: {got}");
     }
 }
 
@@ -238,7 +316,7 @@ fn constraints_return_conservative_free_count_avoiding_undercount() {
         matrix: vec![vec![1.0, 0.0]],
         rhs: vec![0.0],
     };
-    let mut m = Rls::new(RlsCfg {
+    let m = Rls::new(RlsCfg {
         n_features: 2,
         n_targets: 1,
         fit_intercept: false,
@@ -249,7 +327,7 @@ fn constraints_return_conservative_free_count_avoiding_undercount() {
         constraints: Some(lc),
     })
     .unwrap();
-    m.set_inflation_form(crate::InflationForm::Bound);
+    let mut m = held(m);
     for i in 0..100usize {
         m.step(
             &[0.0, 1.0],
@@ -280,15 +358,21 @@ fn faded_none_two_row_floor_and_weight_scale_invariance() {
     c.delta = 100.0;
     let mut strong = Rls::new(c.clone()).unwrap();
     strong.set_inflation_form(crate::InflationForm::Bound);
-    let limit = 2f64.sqrt();
     // 0 learned rows: infinite.
     assert!(gate(&strong).is_infinite());
     strong.step(&[0.2, -0.3, 0.5, -0.1], &[Some(0.4), Some(0.1)], 0.0, 1.0);
     // 1 learned row: still infinite (one formula everywhere, >= 2 learned rows).
     assert!(gate(&strong).is_infinite());
-    strong.step(&[-0.4, 0.7, -0.2, 0.3], &[Some(-0.2), Some(0.5)], 1.0, 1.0);
-    // 2 learned rows with a 100-row prior: served (< sqrt(2)).
-    assert!(gate(&strong) < limit, "row 2: {}", gate(&strong));
+    assert!(strong.start.is_closed(0));
+    let mut weak = strong.clone();
+    weak.faded = None;
+    for m in [&mut strong, &mut weak] {
+        m.step(&[-0.4, 0.7, -0.2, 0.3], &[Some(-0.2), Some(0.5)], 1.0, 1.0);
+    }
+    // 2 learned rows with a 100-row prior open the gate; without the
+    // prior's share kept in the state, they do not.
+    assert!(!strong.start.is_closed(0));
+    assert_eq!(counted(&weak), Some(2.0));
 
     // `faded == None` returns `k_total` (no credit).
     let mut pre_faded = strong.clone();
@@ -300,11 +384,7 @@ fn faded_none_two_row_floor_and_weight_scale_invariance() {
     base_c.delta = 25.0;
     let mut ms: Vec<Rls> = [1e-3, 1.0, 1e3]
         .into_iter()
-        .map(|_| {
-            let mut r = Rls::new(base_c.clone()).unwrap();
-            r.set_inflation_form(crate::InflationForm::Bound);
-            r
-        })
+        .map(|_| held(Rls::new(base_c.clone()).unwrap()))
         .collect();
     let scales = [1e-3_f64, 1.0, 1e3];
     let mut s = 29u64;
@@ -332,59 +412,220 @@ fn faded_none_two_row_floor_and_weight_scale_invariance() {
     }
 }
 
-/// The form is the state's: `Bound` is written and loads as itself;
-/// `InSample` is not written, so a state saved before the field loads as
-/// it, and a state of the in-sample form saves the bytes it did.
+/// The gate is the state's: saved closed or open, loaded and stepped on, a
+/// fit continues to the bit and saves the bytes it loaded; the in-sample
+/// form writes neither the form nor the gate, so a state saved before them
+/// loads as it.
 #[test]
-fn the_form_travels_with_the_state() {
+fn it_saves_and_continues_on_both_sides_of_the_opening() {
+    let mut s = 13u64;
+    let rows: Vec<Vec<f64>> = (0..60)
+        .map(|_| (0..4).map(|_| lcg(&mut s)).collect())
+        .collect();
+    let step = |m: &mut Rls, i: usize| {
+        let x = &rows[i];
+        let d = if i == 0 { 0.0 } else { 1.0 };
+        m.step(x, &[Some(x[0]), Some(x[1])], d, 1.0).pred
+    };
+    for at in [6usize, 40] {
+        let mut m = Rls::new(cfg(5.0)).unwrap();
+        m.set_inflation_form(crate::InflationForm::Bound);
+        for i in 0..at {
+            step(&mut m, i);
+        }
+        assert_eq!(counted(&m), (at == 6).then_some(6.0));
+        let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
+        let mut back = Rls::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
+        assert_eq!(rmp_serde::to_vec_named(&back.state()).unwrap(), bytes);
+        for i in at..60 {
+            assert_eq!(step(&mut m, i), step(&mut back, i));
+            assert_eq!(gate(&back).to_bits(), gate(&m).to_bits());
+            assert_eq!(m.start, back.start);
+        }
+        assert!(!back.start.is_closed(0));
+    }
+    let mut plain = Rls::new(cfg(5.0)).unwrap();
+    for i in 0..60 {
+        step(&mut plain, i);
+    }
+    let named = rmp_serde::to_vec_named(&plain.state()).unwrap();
+    let v = format!("{}", rmpv::decode::read_value(&mut &named[..]).unwrap());
+    assert!(!v.contains("inflation_form") && !v.contains("start"), "{v}");
+}
+
+/// A state on the bound without its gate, as a development build wrote it,
+/// one with a gate too many or a count below 0, and an in-sample one with a
+/// gate, are refused.
+#[test]
+fn a_damaged_gate_is_refused() {
     let mut m = Rls::new(cfg(30.0)).unwrap();
     m.set_inflation_form(crate::InflationForm::Bound);
-    let mut plain = Rls::new(cfg(30.0)).unwrap();
-    let mut s = 13u64;
-    for i in 0..50usize {
+    m.step(&[0.1, 0.2, 0.3, 0.4], &[Some(1.0), Some(2.0)], 0.0, 1.0);
+    let loads = |m: &Rls| Rls::restore(&m.state()).is_ok();
+    assert!(loads(&m));
+    let mut bad = m.clone();
+    bad.start = StartGate::default();
+    assert!(!loads(&bad));
+    bad.start.set_on(true, 2);
+    assert!(!loads(&bad));
+    bad.start = StartGate::default();
+    bad.start.set_on(true, 1);
+    bad.start.count(0, -1.0, 1.0);
+    assert!(!loads(&bad));
+    let mut bad = m.clone();
+    bad.inflation_form = crate::InflationForm::InSample;
+    assert!(!loads(&bad));
+}
+
+/// The count's ratio, `O(1)`, opens the gate where it is under the limit;
+/// `gate_count()`, `O(k²)`, is read on a row the count leaves shut, once,
+/// and never once the gate is open.
+#[test]
+fn the_determined_count_is_read_only_while_the_gate_is_closed() {
+    let reads = || GATE_COUNTS.with(std::cell::Cell::get);
+    let mut m = Rls::new(cfg(f64::INFINITY)).unwrap();
+    m.set_inflation_form(crate::InflationForm::Bound);
+    let mut s = 3u64;
+    let mut open_rows = 0;
+    for rows in 1..=40 {
         let x: Vec<f64> = (0..4).map(|_| lcg(&mut s)).collect();
-        for r in [&mut m, &mut plain] {
-            r.step(
+        let (n, closed) = (reads(), m.start.is_closed(0));
+        m.step(&x, &[Some(x[0]), Some(x[1])], 1.0, 1.0);
+        let by_count = crate::bound_ratio(5.0, f64::from(rows)) < SQ2;
+        assert_eq!(reads() - n, usize::from(closed && !by_count), "{rows}");
+        open_rows += usize::from(!closed);
+    }
+    assert!(open_rows > 25);
+}
+
+/// Shards of an undecayed stream merge to a gate at the sum of their
+/// counts, open where that opens it or where any shard's is, in any order.
+#[test]
+fn a_merge_pools_the_counts() {
+    let mut s = 31u64;
+    let mut shard = |rows: usize| {
+        let mut m = Rls::new(cfg(f64::INFINITY)).unwrap();
+        m.set_inflation_form(crate::InflationForm::Bound);
+        for i in 0..rows {
+            let x: Vec<f64> = (0..4).map(|_| 4.0 * lcg(&mut s) - 2.0).collect();
+            m.step(
                 &x,
                 &[Some(x[0]), Some(x[1])],
                 if i == 0 { 0.0 } else { 1.0 },
                 1.0,
             );
         }
-    }
-    let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
-    let back = Rls::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
-    assert_eq!(gate(&back).to_bits(), gate(&m).to_bits());
-    assert_eq!(rmp_serde::to_vec_named(&back.state()).unwrap(), bytes);
-    let named = rmp_serde::to_vec_named(&plain.state()).unwrap();
-    let v = rmpv::decode::read_value(&mut &named[..]).unwrap();
-    assert!(!format!("{v}").contains("inflation_form"), "{v}");
-    assert!(
-        format!("{}", rmpv::decode::read_value(&mut &bytes[..]).unwrap())
-            .contains("inflation_form")
-    );
+        m
+    };
+    let (a, b, c, open) = (shard(3), shard(4), shard(6), shard(30));
+    let merged = |of: &[&Rls]| counted(&crate::gramfit::shard_merge::merge_rls(of).unwrap());
+    assert_eq!(merged(&[&a, &b]), Some(7.0));
+    assert_eq!(merged(&[&a, &b, &c]), None);
+    assert_eq!(merged(&[&c, &a, &b]), None);
+    assert!(!open.start.is_closed(0));
+    assert_eq!(merged(&[&a, &open]), None);
 }
 
-/// The count's ratio, `O(1)`, decides a row where it is under the gate's
-/// limit: `gate_count()`, `O(k²)`, is at most the count's `k`, so it could
-/// only read the ratio lower still. It is read on the rows the count would
-/// withhold, those at or past the limit, and on no other.
+/// A shard of rows a millionth of the others' weight adds nothing to the
+/// size the merged gate reads: five of them beside five usual rows count
+/// for five, at the pooled mean weight, in either order.
 #[test]
-fn the_determined_count_is_read_only_where_the_count_would_withhold() {
-    let reads = || GATE_COUNTS.with(std::cell::Cell::get);
-    let mut m = Rls::new(cfg(f64::INFINITY)).unwrap();
-    m.set_inflation_form(crate::InflationForm::Bound);
-    let mut s = 3u64;
-    let mut out = Vec::new();
-    for rows in 1..=40 {
-        let x: Vec<f64> = (0..4).map(|_| lcg(&mut s)).collect();
-        m.step(&x, &[Some(x[0]), Some(x[1])], 1.0, 1.0);
-        let by_count = crate::bound_ratio(5.0, f64::from(rows));
-        for limit in [1.01, 1.2, by_count, by_count.next_up(), f64::INFINITY] {
-            let n = reads();
-            assert!(m.error_inflation_gate_into(&[], 0.0, &mut out, limit));
-            let read = usize::from(by_count >= limit);
-            assert_eq!(reads() - n, read, "{rows} rows, limit {limit}");
+fn a_merge_counts_a_light_shard_at_the_pooled_weight() {
+    let mut s = 37u64;
+    let mut shard = |rows: usize, w: f64| {
+        let mut m = held(Rls::new(cfg(f64::INFINITY)).unwrap());
+        for i in 0..rows {
+            let x: Vec<f64> = (0..4).map(|_| lcg(&mut s)).collect();
+            let d = if i == 0 { 0.0 } else { 1.0 };
+            m.step(&x, &[Some(x[0]), Some(x[1])], d, w);
         }
+        m
+    };
+    let (light, usual) = (shard(5, 1e-6), shard(5, 1.0));
+    assert_eq!((counted(&light), counted(&usual)), (Some(5.0), Some(5.0)));
+    for of in [[&light, &usual], [&usual, &light]] {
+        let m = crate::gramfit::shard_merge::merge_rls(&of).unwrap();
+        // The pooled mean is `5.000005 / 10`: a usual row counts once, a
+        // light one 2e-6.
+        assert!((counted(&m).unwrap() - 5.00001).abs() < 1e-8);
+    }
+}
+
+/// Weights that rise after the first rows do not open the gate on the rows
+/// before the rise. By a step (8 rows of weight 1e-6, then weight 1), by
+/// the count of each row at its own time alone it opened with 5 of those;
+/// it opens now only once the rows of weight 1 alone would
+/// carry it, `n > 2 e + 1` with the light ones worth nothing. By a ratio, it
+/// opens where past rows still hold their weight: at 2% a row on the count,
+/// which goes up to about 50, and at 12%, where the count stops near 9 of the
+/// 11 it needs, on Kish's size of the rows the fit holds (17.7 undecayed,
+/// 13.5 at a half-life of 20). At 50% that stops at 5 for 5 coefficients,
+/// and it never opens.
+#[test]
+fn weights_that_rise_do_not_open_it_on_the_rows_before() {
+    let opens = |hl: f64, weight: &dyn Fn(usize) -> f64| {
+        let mut m = Rls::new(cfg(hl)).unwrap();
+        m.set_inflation_form(crate::InflationForm::Bound);
+        let mut s = 41u64;
+        (0..300usize).find(|&i| {
+            let x: Vec<f64> = (0..4).map(|_| 4.0 * lcg(&mut s) - 2.0).collect();
+            let d = if i == 0 { 0.0 } else { 1.0 };
+            m.step(&x, &[Some(x[0]), Some(x[1])], d, weight(i));
+            !m.start.is_closed(0)
+        })
+    };
+    for hl in [20.0, f64::INFINITY] {
+        // Rows of weight 1 learned when it opens.
+        let heavy = opens(hl, &|i| if i < 8 { 1e-6 } else { 1.0 }).unwrap() - 7;
+        assert!((11..=40).contains(&heavy), "half-life {hl}: {heavy}");
+        assert!(opens(hl, &|i| 1.02f64.powi(i as i32)).is_some());
+        assert!(opens(hl, &|i| 1.12f64.powi(i as i32)).is_some());
+        assert_eq!(opens(hl, &|i| 1.5f64.powi(i as i32)), None);
+    }
+}
+
+/// The gate reads the larger of the two sizes, whichever it is: at equal
+/// weights the count, at weights that rise or fall row by row Kish's size of
+/// the rows the fit holds, `(Σ λ^age w)² / Σ λ^(2 age) w²` summed here from
+/// the rows themselves.
+#[test]
+fn the_gate_reads_the_larger_of_the_count_and_the_rows_held() {
+    for (hl, growth) in [
+        (20.0, 1.05),
+        (f64::INFINITY, 1.07),
+        (20.0, 0.98),
+        (20.0, 1.0),
+    ] {
+        let mut m = held(Rls::new(cfg(hl)).unwrap());
+        let lam: f64 = (-1.0 / hl).exp2();
+        let mut ws: Vec<f64> = Vec::new();
+        let mut s = 47u64;
+        let mut by_held = 0;
+        for i in 0..120i32 {
+            let x: Vec<f64> = (0..4).map(|_| 4.0 * lcg(&mut s) - 2.0).collect();
+            let w = f64::powi(growth, i);
+            m.step(
+                &x,
+                &[Some(x[0]), Some(x[1])],
+                if i == 0 { 0.0 } else { 1.0 },
+                w,
+            );
+            ws.push(w);
+            let sum = |p: i32| -> f64 {
+                ws.iter()
+                    .rev()
+                    .zip(0..)
+                    .map(|(w, age)| (lam.powi(age) * w).powi(p))
+                    .sum()
+            };
+            let want = sum(1).powi(2) / sum(2);
+            assert!((m.held_rows() - want).abs() <= 1e-9 * want, "row {i}");
+            let n = counted(&m).unwrap();
+            by_held += i32::from(want > n * (1.0 + 1e-9));
+            let ratio = crate::bound_ratio(m.gate_count(), n.max(m.held_rows()));
+            assert_eq!(gate(&m).to_bits(), ratio.to_bits(), "row {i}");
+        }
+        assert_eq!(by_held > 60, growth != 1.0, "{hl} {growth}: {by_held}");
+        assert_eq!(by_held == 0, growth == 1.0, "{hl} {growth}: {by_held}");
     }
 }

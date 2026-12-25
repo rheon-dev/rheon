@@ -1,0 +1,13 @@
+[[equivalent]]
+file = "crates/rheon-polars/src/merge.rs"
+function = "Merge::assemble"
+mutation = "replace + with *"
+line_has = ".all(|(n, &(p, r))| base[p as usize] + r == n as IdxSize);"
+why = """`in_order` only says whether the gather can be skipped: where it is false the gather by the picks' own positions is taken, which for picks that are in order is the identity, so the rows are the same bits either way; and the mutant is false for any two picks or more (the second pick is row 0 of a part with a base above 0, or row 1 of part 0, whose base is 0, and `0 * r != 1`), so it only ever takes that gather"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/merge.rs"
+function = "Merge::assemble"
+mutation = "replace == with !="
+line_has = ".all(|(n, &(p, r))| base[p as usize] + r == n as IdxSize);"
+why = """the parts are made in the order the picks first use them, so the first pick is row 0 of part 0 and `base[0] + 0 == 0`: `all(!=)` is never true, `in_order` is false, and the gather by the identity is taken, the rows the stacked parts are"""

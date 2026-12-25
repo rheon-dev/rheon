@@ -21,6 +21,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::drift::{Adwin, AdwinCfg, AdwinRange};
 
+#[cfg(test)]
+mod budget_tests;
 pub mod classifier;
 pub mod regressor;
 
@@ -215,6 +217,10 @@ pub(crate) fn validate_detectors(
         ));
     }
 }
+
+#[cfg(test)]
+#[path = "arf/mutant_tests.rs"]
+mod mutant_tests;
 
 #[cfg(test)]
 mod tests {

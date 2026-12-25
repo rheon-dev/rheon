@@ -1,0 +1,86 @@
+[[equivalent]]
+file = "crates/rheon-core/src/influence.rs"
+function = "Influence::update"
+mutation = "replace > with >="
+line_has = "if e.is_finite() && infl.is_finite() && infl >= 1.0 && w > 0.0 {"
+why = """at `w = 0` the mutant adds `0` to the weight and `0 · v²` to the \
+squares, `v` finite by the line's own tests, which leaves both sums \
+as they were"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/influence.rs"
+function = "Influence::of"
+mutation = "replace * with /"
+line_has = "Some(e * (1.0 - r * r).sqrt() / s)"
+columns = [20]
+why = """on this branch `r = 1/infl < 7.5e-155`, so the root is exactly 1 and `e * 1` is `e / 1`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/influence.rs"
+function = "Influence::of"
+mutation = "replace - with +"
+line_has = "Some(e * (1.0 - r * r).sqrt() / s)"
+why = """on this branch `r * r < 1e-308`, so `1 + r * r` is 1 as `1 - r * r` is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/influence.rs"
+function = "Influence::of"
+mutation = "replace * with +"
+line_has = "Some(e * (1.0 - r * r).sqrt() / s)"
+columns = [31]
+why = """on this branch `r + r < 1.5e-154`, so `1 - (r + r)` is 1 as `1 - r * r` is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/influence.rs"
+function = "Influence::update_weighted"
+mutation = "replace > with >="
+line_has = "if e.is_finite() && h_unit.is_finite() && h_unit >= 0.0 && w > 0.0 {"
+columns = [70]
+why = """a row of weight 0 adds `v2 = 0` and weight 0: the spread is only aged"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/influence.rs"
+function = "Influence::cooks_distance"
+mutation = "replace > with >="
+line_has = "if !(w_full > 0.0 && q_full > 0.0 && q_full.is_finite()) {"
+columns = [21]
+why = """`w_full = lam self.w + w` with `w > 0` and `self.w > 0`, so it is never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/influence.rs"
+function = "Influence::dfbetas_into"
+mutation = "replace || with &&"
+line_has = "|| self.q <= 0.0"
+why = """either alone still returns false: at `q = 0` the spread `s_ext` is 0 and at `w = 0` it is infinite, which the next guard refuses"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/influence.rs"
+function = "Influence::dfbetas_into"
+mutation = "replace > with >="
+line_has = "if !(s_ext > 0.0 && s_ext.is_finite()) {"
+columns = [20]
+why = """at `s_ext = 0` every value is ±inf or NaN, which is not written, so it returns false all the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/influence.rs"
+function = "Influence::dfbetas_into"
+mutation = "replace && with ||"
+line_has = "if !(uj.is_finite() && dj.is_finite()) {"
+columns = [33]
+why = """a non-finite `uj` or `dj` makes `post_var` NaN or infinite, which the guard below skips"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/influence.rs"
+function = "Influence::dfbetas_into"
+mutation = "replace > with >="
+line_has = "if post_var > 0.0 && post_var.is_finite() {"
+columns = [25]
+why = """at `post_var = 0` the value is ±inf or NaN, which is not written"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/influence.rs"
+function = "Influence::dfbetas_into"
+mutation = "replace && with ||"
+line_has = "if post_var > 0.0 && post_var.is_finite() {"
+columns = [31]
+why = """a `post_var` of 0 or below gives a value that is not finite and not written; it is never +inf, `dj` being finite"""

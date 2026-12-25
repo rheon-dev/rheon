@@ -1,0 +1,781 @@
+crates/rheon-bench/src/lib.rs:637:5: replace case_spec -> (Value, Shape) with (Default::default(), Default::default())
+crates/rheon-bench/src/scaling.rs:954:5: replace model_case -> ModelCase with Default::default()
+crates/rheon-bench/src/scaling.rs:1665:9: delete match arm ("sgt_classifier", "k" | "classes" | "history") |("sgt_regressor", "k" | "targets" | "history") in model_case
+crates/rheon-bench/src/scaling.rs:1673:17: delete match arm "classes" | "targets" in model_case
+crates/rheon-bench/src/scaling.rs:1674:22: replace match guard classify with true in model_case
+crates/rheon-bench/src/scaling.rs:1674:22: replace match guard classify with false in model_case
+crates/rheon-core/src/bandit.rs:1242:9: replace Bandit::score_with_equi with ()
+crates/rheon-core/src/boundary.rs:325:5: replace sup_abs_bm_isf -> f64 with 0.0
+crates/rheon-core/src/boundary.rs:325:5: replace sup_abs_bm_isf -> f64 with 1.0
+crates/rheon-core/src/boundary.rs:325:5: replace sup_abs_bm_isf -> f64 with -1.0
+crates/rheon-core/src/boundary.rs:333:28: replace * with + in sup_abs_bm_isf
+crates/rheon-core/src/boundary.rs:333:28: replace * with / in sup_abs_bm_isf
+crates/rheon-core/src/boundary.rs:334:37: replace > with == in sup_abs_bm_isf
+crates/rheon-core/src/boundary.rs:334:37: replace > with < in sup_abs_bm_isf
+crates/rheon-core/src/boundary.rs:334:37: replace > with >= in sup_abs_bm_isf
+crates/rheon-core/src/boundary.rs:337:30: replace - with + in sup_abs_bm_isf
+crates/rheon-core/src/boundary.rs:337:30: replace - with / in sup_abs_bm_isf
+crates/rheon-core/src/boundary.rs:337:36: replace * with + in sup_abs_bm_isf
+crates/rheon-core/src/boundary.rs:337:36: replace * with / in sup_abs_bm_isf
+crates/rheon-core/src/boundary.rs:339:24: replace * with + in sup_abs_bm_isf
+crates/rheon-core/src/boundary.rs:339:24: replace * with / in sup_abs_bm_isf
+crates/rheon-core/src/boundary.rs:339:19: delete - in sup_abs_bm_isf
+crates/rheon-core/src/class_risk.rs:143:9: replace ClassSeGate::is_default -> bool with true
+crates/rheon-core/src/class_risk.rs:143:9: replace ClassSeGate::is_default -> bool with false
+crates/rheon-core/src/class_risk.rs:143:15: replace == with != in ClassSeGate::is_default
+crates/rheon-core/src/class_risk.rs:152:5: replace shares_into with ()
+crates/rheon-core/src/class_risk.rs:156:12: replace /= with %= in shares_into
+crates/rheon-core/src/class_risk.rs:156:12: replace /= with *= in shares_into
+crates/rheon-core/src/class_risk.rs:211:9: replace ClassRisk::add -> bool with true
+crates/rheon-core/src/class_risk.rs:211:9: replace ClassRisk::add -> bool with false
+crates/rheon-core/src/class_risk.rs:212:18: replace += with -= in ClassRisk::add
+crates/rheon-core/src/class_risk.rs:212:18: replace += with *= in ClassRisk::add
+crates/rheon-core/src/class_risk.rs:213:13: replace * with + in ClassRisk::add
+crates/rheon-core/src/class_risk.rs:213:13: replace * with / in ClassRisk::add
+crates/rheon-core/src/class_risk.rs:213:25: replace < with == in ClassRisk::add
+crates/rheon-core/src/class_risk.rs:213:25: replace < with > in ClassRisk::add
+crates/rheon-core/src/class_risk.rs:213:25: replace < with <= in ClassRisk::add
+crates/rheon-core/src/class_risk.rs:217:38: replace > with == in ClassRisk::add
+crates/rheon-core/src/class_risk.rs:217:38: replace > with < in ClassRisk::add
+crates/rheon-core/src/class_risk.rs:217:38: replace > with >= in ClassRisk::add
+crates/rheon-core/src/class_risk.rs:218:32: replace + with - in ClassRisk::add
+crates/rheon-core/src/class_risk.rs:218:32: replace + with * in ClassRisk::add
+crates/rheon-core/src/class_risk.rs:218:24: replace * with + in ClassRisk::add
+crates/rheon-core/src/class_risk.rs:218:24: replace * with / in ClassRisk::add
+crates/rheon-core/src/class_risk.rs:218:44: replace * with + in ClassRisk::add
+crates/rheon-core/src/class_risk.rs:218:44: replace * with / in ClassRisk::add
+crates/rheon-core/src/class_risk.rs:218:55: replace - with + in ClassRisk::add
+crates/rheon-core/src/class_risk.rs:218:55: replace - with / in ClassRisk::add
+crates/rheon-core/src/class_risk.rs:220:27: replace * with + in ClassRisk::add
+crates/rheon-core/src/class_risk.rs:220:27: replace * with / in ClassRisk::add
+crates/rheon-core/src/class_risk.rs:222:20: replace += with -= in ClassRisk::add
+crates/rheon-core/src/class_risk.rs:222:20: replace += with *= in ClassRisk::add
+crates/rheon-core/src/class_risk.rs:222:49: replace * with + in ClassRisk::add
+crates/rheon-core/src/class_risk.rs:222:49: replace * with / in ClassRisk::add
+crates/rheon-core/src/class_risk.rs:222:27: replace * with + in ClassRisk::add
+crates/rheon-core/src/class_risk.rs:222:27: replace * with / in ClassRisk::add
+crates/rheon-core/src/class_risk.rs:222:38: replace * with + in ClassRisk::add
+crates/rheon-core/src/class_risk.rs:222:38: replace * with / in ClassRisk::add
+crates/rheon-core/src/class_risk.rs:229:9: replace ClassRisk::serves -> bool with true
+crates/rheon-core/src/class_risk.rs:229:9: replace ClassRisk::serves -> bool with false
+crates/rheon-core/src/class_risk.rs:229:32: replace && with || in ClassRisk::serves
+crates/rheon-core/src/class_risk.rs:229:18: replace <= with > in ClassRisk::serves
+crates/rheon-core/src/class_risk.rs:229:51: replace || with && in ClassRisk::serves
+crates/rheon-core/src/class_risk.rs:229:36: delete ! in ClassRisk::serves
+crates/rheon-core/src/class_risk.rs:229:65: replace <= with > in ClassRisk::serves
+crates/rheon-core/src/class_risk.rs:237:5: replace may_cap -> bool with true
+crates/rheon-core/src/class_risk.rs:237:5: replace may_cap -> bool with false
+crates/rheon-core/src/class_risk.rs:237:53: replace > with == in may_cap
+crates/rheon-core/src/class_risk.rs:237:53: replace > with < in may_cap
+crates/rheon-core/src/class_risk.rs:237:53: replace > with >= in may_cap
+crates/rheon-core/src/class_risk.rs:237:46: replace + with - in may_cap
+crates/rheon-core/src/class_risk.rs:237:46: replace + with * in may_cap
+crates/rheon-core/src/class_risk.rs:237:59: replace * with + in may_cap
+crates/rheon-core/src/class_risk.rs:237:59: replace * with / in may_cap
+crates/rheon-core/src/class_risk.rs:244:5: replace pair_weights -> (f64, f64) with (0.0, 0.0)
+crates/rheon-core/src/class_risk.rs:244:5: replace pair_weights -> (f64, f64) with (0.0, 1.0)
+crates/rheon-core/src/class_risk.rs:244:5: replace pair_weights -> (f64, f64) with (0.0, -1.0)
+crates/rheon-core/src/class_risk.rs:244:5: replace pair_weights -> (f64, f64) with (1.0, 0.0)
+crates/rheon-core/src/class_risk.rs:244:5: replace pair_weights -> (f64, f64) with (1.0, 1.0)
+crates/rheon-core/src/class_risk.rs:244:5: replace pair_weights -> (f64, f64) with (1.0, -1.0)
+crates/rheon-core/src/class_risk.rs:244:5: replace pair_weights -> (f64, f64) with (-1.0, 0.0)
+crates/rheon-core/src/class_risk.rs:244:5: replace pair_weights -> (f64, f64) with (-1.0, 1.0)
+crates/rheon-core/src/class_risk.rs:244:5: replace pair_weights -> (f64, f64) with (-1.0, -1.0)
+crates/rheon-core/src/class_risk.rs:244:8: delete ! in pair_weights
+crates/rheon-core/src/class_risk.rs:247:17: replace + with - in pair_weights
+crates/rheon-core/src/class_risk.rs:247:17: replace + with * in pair_weights
+crates/rheon-core/src/class_risk.rs:248:14: delete - in pair_weights
+crates/rheon-core/src/class_risk.rs:248:20: replace - with + in pair_weights
+crates/rheon-core/src/class_risk.rs:248:20: replace - with / in pair_weights
+crates/rheon-core/src/class_risk.rs:249:31: replace / with % in pair_weights
+crates/rheon-core/src/class_risk.rs:249:31: replace / with * in pair_weights
+crates/rheon-core/src/class_risk.rs:249:27: replace * with + in pair_weights
+crates/rheon-core/src/class_risk.rs:249:27: replace * with / in pair_weights
+crates/rheon-core/src/class_risk.rs:249:23: replace * with + in pair_weights
+crates/rheon-core/src/class_risk.rs:249:23: replace * with / in pair_weights
+crates/rheon-core/src/class_risk.rs:249:44: replace * with + in pair_weights
+crates/rheon-core/src/class_risk.rs:249:44: replace * with / in pair_weights
+crates/rheon-core/src/class_risk.rs:249:39: replace + with - in pair_weights
+crates/rheon-core/src/class_risk.rs:249:39: replace + with * in pair_weights
+crates/rheon-core/src/class_risk.rs:249:51: replace + with - in pair_weights
+crates/rheon-core/src/class_risk.rs:249:51: replace + with * in pair_weights
+crates/rheon-core/src/class_risk.rs:250:25: replace * with + in pair_weights
+crates/rheon-core/src/class_risk.rs:250:25: replace * with / in pair_weights
+crates/rheon-core/src/class_risk.rs:250:57: replace * with + in pair_weights
+crates/rheon-core/src/class_risk.rs:250:57: replace * with / in pair_weights
+crates/rheon-core/src/clock.rs:1401:9: replace ClockState::step_forward_unstamped -> Option<ClockAdvance> with None
+crates/rheon-core/src/clock.rs:1401:9: replace ClockState::step_forward_unstamped -> Option<ClockAdvance> with Some(Default::default())
+crates/rheon-core/src/conformal.rs:184:9: replace HeldRow::take -> Option<LateRow> with None
+crates/rheon-core/src/conformal.rs:184:9: replace HeldRow::take -> Option<LateRow> with Some(Default::default())
+crates/rheon-core/src/corrchange.rs:3905:9: replace <impl crate::OnlineModel for CorrChange>::restore -> Result<Self, crate::StateError> with Ok(Default::default())
+crates/rheon-core/src/corrchange.rs:3951:21: replace || with && in <impl crate::OnlineModel for CorrChange>::restore
+crates/rheon-core/src/corrchange.rs:3950:21: replace || with && in <impl crate::OnlineModel for CorrChange>::restore
+crates/rheon-core/src/corrchange.rs:3950:37: replace != with == in <impl crate::OnlineModel for CorrChange>::restore
+crates/rheon-core/src/corrchange.rs:3950:50: replace && with || in <impl crate::OnlineModel for CorrChange>::restore
+crates/rheon-core/src/corrchange.rs:3951:49: replace && with || in <impl crate::OnlineModel for CorrChange>::restore
+crates/rheon-core/src/corrchange.rs:3951:52: delete ! in <impl crate::OnlineModel for CorrChange>::restore
+crates/rheon-core/src/corrchange.rs:3951:73: replace && with || in <impl crate::OnlineModel for CorrChange>::restore
+crates/rheon-core/src/corrchange.rs:3951:61: replace && with || in <impl crate::OnlineModel for CorrChange>::restore
+crates/rheon-core/src/ddsketch_model.rs:704:9: replace DdSketchModel::sum_again with ()
+crates/rheon-core/src/drift.rs:138:9: replace PageHinkley::update -> bool with true
+crates/rheon-core/src/drift.rs:138:9: replace PageHinkley::update -> bool with false
+crates/rheon-core/src/drift.rs:148:9: replace PageHinkley::update_late -> bool with true
+crates/rheon-core/src/drift.rs:148:9: replace PageHinkley::update_late -> bool with false
+crates/rheon-core/src/drift.rs:148:16: replace > with == in PageHinkley::update_late
+crates/rheon-core/src/drift.rs:148:16: replace > with < in PageHinkley::update_late
+crates/rheon-core/src/drift.rs:148:16: replace > with >= in PageHinkley::update_late
+crates/rheon-core/src/drift.rs:159:9: replace PageHinkley::step -> bool with true
+crates/rheon-core/src/drift.rs:159:9: replace PageHinkley::step -> bool with false
+crates/rheon-core/src/drift.rs:164:16: replace += with -= in PageHinkley::step
+crates/rheon-core/src/drift.rs:164:16: replace += with *= in PageHinkley::step
+crates/rheon-core/src/drift.rs:165:31: replace + with - in PageHinkley::step
+crates/rheon-core/src/drift.rs:165:31: replace + with * in PageHinkley::step
+crates/rheon-core/src/drift.rs:165:22: replace * with + in PageHinkley::step
+crates/rheon-core/src/drift.rs:165:22: replace * with / in PageHinkley::step
+crates/rheon-core/src/drift.rs:166:19: replace += with -= in PageHinkley::step
+crates/rheon-core/src/drift.rs:166:19: replace += with *= in PageHinkley::step
+crates/rheon-core/src/drift.rs:166:44: replace / with % in PageHinkley::step
+crates/rheon-core/src/drift.rs:166:44: replace / with * in PageHinkley::step
+crates/rheon-core/src/drift.rs:166:26: replace * with + in PageHinkley::step
+crates/rheon-core/src/drift.rs:166:26: replace * with / in PageHinkley::step
+crates/rheon-core/src/drift.rs:166:31: replace - with + in PageHinkley::step
+crates/rheon-core/src/drift.rs:166:31: replace - with / in PageHinkley::step
+crates/rheon-core/src/ensemble.rs:275:9: replace EnsembleMember::member_hold_row_age with ()
+crates/rheon-core/src/ensemble.rs:406:9: replace <impl EnsembleMember for OnlineModelMember<M>>::member_hold_row_age with ()
+crates/rheon-core/src/ensemble.rs:1387:5: replace step_member_k with ()
+crates/rheon-core/src/ewclass.rs:1302:9: replace EwClass::shrunk_class -> bool with true
+crates/rheon-core/src/ewclass.rs:1302:9: replace EwClass::shrunk_class -> bool with false
+crates/rheon-core/src/ewclass.rs:1347:9: replace EwClass::shrink_pooled with ()
+crates/rheon-core/src/ewclass.rs:1501:9: replace EwClass::score with ()
+crates/rheon-core/src/ewcov.rs:210:5: replace rank_one_lower_rows with ()
+crates/rheon-core/src/ewcov.rs:278:9: replace <impl CoStep for EachRow>::rank_one with ()
+crates/rheon-core/src/ewcov.rs:825:9: replace EwCov::precision_with_log_det -> Option<(Vec<f64>, f64)> with None
+crates/rheon-core/src/ewcov.rs:825:9: replace EwCov::precision_with_log_det -> Option<(Vec<f64>, f64)> with Some((vec![], 0.0))
+crates/rheon-core/src/ewcov.rs:825:9: replace EwCov::precision_with_log_det -> Option<(Vec<f64>, f64)> with Some((vec![], 1.0))
+crates/rheon-core/src/ewcov.rs:825:9: replace EwCov::precision_with_log_det -> Option<(Vec<f64>, f64)> with Some((vec![], -1.0))
+crates/rheon-core/src/ewcov.rs:825:9: replace EwCov::precision_with_log_det -> Option<(Vec<f64>, f64)> with Some((vec![0.0], 0.0))
+crates/rheon-core/src/ewcov.rs:825:9: replace EwCov::precision_with_log_det -> Option<(Vec<f64>, f64)> with Some((vec![0.0], 1.0))
+crates/rheon-core/src/ewcov.rs:825:9: replace EwCov::precision_with_log_det -> Option<(Vec<f64>, f64)> with Some((vec![0.0], -1.0))
+crates/rheon-core/src/ewcov.rs:825:9: replace EwCov::precision_with_log_det -> Option<(Vec<f64>, f64)> with Some((vec![1.0], 0.0))
+crates/rheon-core/src/ewcov.rs:825:9: replace EwCov::precision_with_log_det -> Option<(Vec<f64>, f64)> with Some((vec![1.0], 1.0))
+crates/rheon-core/src/ewcov.rs:825:9: replace EwCov::precision_with_log_det -> Option<(Vec<f64>, f64)> with Some((vec![1.0], -1.0))
+crates/rheon-core/src/ewcov.rs:825:9: replace EwCov::precision_with_log_det -> Option<(Vec<f64>, f64)> with Some((vec![-1.0], 0.0))
+crates/rheon-core/src/ewcov.rs:825:9: replace EwCov::precision_with_log_det -> Option<(Vec<f64>, f64)> with Some((vec![-1.0], 1.0))
+crates/rheon-core/src/ewcov.rs:825:9: replace EwCov::precision_with_log_det -> Option<(Vec<f64>, f64)> with Some((vec![-1.0], -1.0))
+crates/rheon-core/src/ewcov.rs:1816:9: replace EwCov::rank_one_resolved with ()
+crates/rheon-core/src/ewcov.rs:3798:9: replace EwCovModel::mahal_and_loglik_in -> (f64, f64) with (0.0, 0.0)
+crates/rheon-core/src/ewcov.rs:3798:9: replace EwCovModel::mahal_and_loglik_in -> (f64, f64) with (0.0, 1.0)
+crates/rheon-core/src/ewcov.rs:3798:9: replace EwCovModel::mahal_and_loglik_in -> (f64, f64) with (0.0, -1.0)
+crates/rheon-core/src/ewcov.rs:3798:9: replace EwCovModel::mahal_and_loglik_in -> (f64, f64) with (1.0, 0.0)
+crates/rheon-core/src/ewcov.rs:3798:9: replace EwCovModel::mahal_and_loglik_in -> (f64, f64) with (1.0, 1.0)
+crates/rheon-core/src/ewcov.rs:3798:9: replace EwCovModel::mahal_and_loglik_in -> (f64, f64) with (1.0, -1.0)
+crates/rheon-core/src/ewcov.rs:3798:9: replace EwCovModel::mahal_and_loglik_in -> (f64, f64) with (-1.0, 0.0)
+crates/rheon-core/src/ewcov.rs:3798:9: replace EwCovModel::mahal_and_loglik_in -> (f64, f64) with (-1.0, 1.0)
+crates/rheon-core/src/ewcov.rs:3798:9: replace EwCovModel::mahal_and_loglik_in -> (f64, f64) with (-1.0, -1.0)
+crates/rheon-core/src/ewcov.rs:4287:9: replace EwCovModel::read_into_diag_shrunk with ()
+crates/rheon-core/src/ewm_moments.rs:1037:9: replace Ring::restack with ()
+crates/rheon-core/src/ewm_moments.rs:1037:40: replace * with + in Ring::restack
+crates/rheon-core/src/ewm_moments.rs:1037:40: replace * with / in Ring::restack
+crates/rheon-core/src/ewm_moments.rs:1037:32: replace / with % in Ring::restack
+crates/rheon-core/src/ewm_moments.rs:1037:32: replace / with * in Ring::restack
+crates/rheon-core/src/ewm_moments.rs:1539:9: replace EwmMoments::push_ring with ()
+crates/rheon-core/src/ewm_moments.rs:1606:9: replace EwmMoments::learn_row with ()
+crates/rheon-core/src/ewm_moments.rs:2127:9: replace EwmMoments::checked -> Result<Self, crate::StateError> with Ok(Default::default())
+crates/rheon-core/src/ewm_moments.rs:2138:13: replace && with || in EwmMoments::checked
+crates/rheon-core/src/ewm_moments.rs:2137:13: replace && with || in EwmMoments::checked
+crates/rheon-core/src/ewm_moments.rs:2137:23: replace <= with > in EwmMoments::checked
+crates/rheon-core/src/ewm_moments.rs:2138:31: replace != with == in EwmMoments::checked
+crates/rheon-core/src/ewm_moments.rs:2138:23: replace % with / in EwmMoments::checked
+crates/rheon-core/src/ewm_moments.rs:2138:23: replace % with + in EwmMoments::checked
+crates/rheon-core/src/ewridge.rs:2063:9: replace EwRidge::solve_in with ()
+crates/rheon-core/src/ewridge.rs:3311:9: replace EwRidge::solve_centred -> Option<Solved> with None
+crates/rheon-core/src/ewridge.rs:3311:9: replace EwRidge::solve_centred -> Option<Solved> with Some(Default::default())
+crates/rheon-core/src/ewridge.rs:4620:5: replace fill_nan with ()
+crates/rheon-core/src/ewridge.rs:4626:9: delete match arm [a, b, c, d] in fill_nan
+crates/rheon-core/src/ewridge.rs:4971:9: replace EwRidge::commit_step_priors -> bool with true
+crates/rheon-core/src/ewridge.rs:4971:9: replace EwRidge::commit_step_priors -> bool with false
+crates/rheon-core/src/ewridge.rs:4971:46: replace && with || in EwRidge::commit_step_priors
+crates/rheon-core/src/ewridge.rs:4971:49: delete ! in EwRidge::commit_step_priors
+crates/rheon-core/src/ewridge.rs:4989:13: replace && with || in EwRidge::commit_step_priors
+crates/rheon-core/src/ewridge.rs:4991:21: replace != with == in EwRidge::commit_step_priors
+crates/rheon-core/src/ewridge.rs:5478:9: replace <impl OnlineModel for EwRidge>::step_row_into with ()
+crates/rheon-core/src/ewridge.rs:5686:55: replace && with || in <impl OnlineModel for EwRidge>::step_row_into
+crates/rheon-core/src/ewridge.rs:5722:13: replace || with && in <impl OnlineModel for EwRidge>::step_row_into
+crates/rheon-core/src/ewridge.rs:5721:13: replace || with && in <impl OnlineModel for EwRidge>::step_row_into
+crates/rheon-core/src/ftrl.rs:588:9: replace Ftrl::weight_of -> f64 with 0.0
+crates/rheon-core/src/ftrl.rs:588:9: replace Ftrl::weight_of -> f64 with 1.0
+crates/rheon-core/src/ftrl.rs:588:9: replace Ftrl::weight_of -> f64 with -1.0
+crates/rheon-core/src/ftrl.rs:1453:9: replace <impl OnlineModel for Ftrl>::hold_row_age with ()
+crates/rheon-core/src/ftrl.rs:1466:9: replace <impl OnlineModel for Ftrl>::step_row_into with ()
+crates/rheon-core/src/gw_metrics.rs:33:5: replace gw_checked_state_bytes -> Option<u64> with None
+crates/rheon-core/src/gw_metrics.rs:33:5: replace gw_checked_state_bytes -> Option<u64> with Some(0)
+crates/rheon-core/src/gw_metrics.rs:33:5: replace gw_checked_state_bytes -> Option<u64> with Some(1)
+crates/rheon-core/src/gw_metrics.rs:45:30: replace > with == in gw_checked_state_bytes
+crates/rheon-core/src/gw_metrics.rs:45:30: replace > with < in gw_checked_state_bytes
+crates/rheon-core/src/gw_metrics.rs:45:30: replace > with >= in gw_checked_state_bytes
+crates/rheon-core/src/gw_metrics.rs:71:5: replace cholesky_quad_form_in -> Option<f64> with None
+crates/rheon-core/src/gw_metrics.rs:71:5: replace cholesky_quad_form_in -> Option<f64> with Some(0.0)
+crates/rheon-core/src/gw_metrics.rs:71:5: replace cholesky_quad_form_in -> Option<f64> with Some(1.0)
+crates/rheon-core/src/gw_metrics.rs:71:5: replace cholesky_quad_form_in -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/gw_metrics.rs:83:5: replace quad_form_over -> Option<f64> with None
+crates/rheon-core/src/gw_metrics.rs:83:5: replace quad_form_over -> Option<f64> with Some(0.0)
+crates/rheon-core/src/gw_metrics.rs:83:5: replace quad_form_over -> Option<f64> with Some(1.0)
+crates/rheon-core/src/gw_metrics.rs:83:5: replace quad_form_over -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/gw_metrics.rs:96:18: replace == with != in quad_form_over
+crates/rheon-core/src/gw_metrics.rs:97:20: delete ! in quad_form_over
+crates/rheon-core/src/gw_metrics.rs:97:36: replace && with || in quad_form_over
+crates/rheon-core/src/gw_metrics.rs:97:41: replace > with == in quad_form_over
+crates/rheon-core/src/gw_metrics.rs:97:41: replace > with < in quad_form_over
+crates/rheon-core/src/gw_metrics.rs:97:41: replace > with >= in quad_form_over
+crates/rheon-core/src/gw_metrics.rs:162:9: replace GwWork::try_new -> Result<Self, String> with Ok(Default::default())
+crates/rheon-core/src/gw_metrics.rs:202:9: replace GwWork::quad_form -> Option<f64> with None
+crates/rheon-core/src/gw_metrics.rs:202:9: replace GwWork::quad_form -> Option<f64> with Some(0.0)
+crates/rheon-core/src/gw_metrics.rs:202:9: replace GwWork::quad_form -> Option<f64> with Some(1.0)
+crates/rheon-core/src/gw_metrics.rs:202:9: replace GwWork::quad_form -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/gw_metrics.rs:238:5: replace end_weight -> f64 with 0.0
+crates/rheon-core/src/gw_metrics.rs:238:5: replace end_weight -> f64 with 1.0
+crates/rheon-core/src/gw_metrics.rs:238:5: replace end_weight -> f64 with -1.0
+crates/rheon-core/src/gw_metrics.rs:238:23: replace - with + in end_weight
+crates/rheon-core/src/gw_metrics.rs:238:23: replace - with / in end_weight
+crates/rheon-core/src/gw_metrics.rs:238:19: replace + with - in end_weight
+crates/rheon-core/src/gw_metrics.rs:238:19: replace + with * in end_weight
+crates/rheon-core/src/gw_metrics.rs:239:19: replace / with % in end_weight
+crates/rheon-core/src/gw_metrics.rs:239:19: replace / with * in end_weight
+crates/rheon-core/src/gw_metrics.rs:239:7: replace * with + in end_weight
+crates/rheon-core/src/gw_metrics.rs:239:7: replace * with / in end_weight
+crates/rheon-core/src/gw_metrics.rs:239:12: replace + with - in end_weight
+crates/rheon-core/src/gw_metrics.rs:239:12: replace + with * in end_weight
+crates/rheon-core/src/gw_metrics.rs:239:26: replace * with + in end_weight
+crates/rheon-core/src/gw_metrics.rs:239:26: replace * with / in end_weight
+crates/rheon-core/src/gw_metrics.rs:239:41: replace + with - in end_weight
+crates/rheon-core/src/gw_metrics.rs:239:41: replace + with * in end_weight
+crates/rheon-core/src/gw_metrics.rs:262:9: replace GwState::try_new_unchecked -> Result<Self, String> with Ok(Default::default())
+crates/rheon-core/src/gw_metrics.rs:306:25: replace > with == in GwState::try_new_unchecked
+crates/rheon-core/src/gw_metrics.rs:306:25: replace > with < in GwState::try_new_unchecked
+crates/rheon-core/src/gw_metrics.rs:306:25: replace > with >= in GwState::try_new_unchecked
+crates/rheon-core/src/gw_metrics.rs:331:9: replace GwState::step_with with ()
+crates/rheon-core/src/gw_metrics.rs:386:31: replace < with == in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:386:31: replace < with > in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:386:31: replace < with <= in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:387:52: replace + with - in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:387:52: replace + with * in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:389:24: replace += with -= in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:389:24: replace += with *= in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:389:30: replace * with + in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:389:30: replace * with / in GwState::step_with
+crates/rheon-core/src/gw_metrics.rs:433:9: replace GwState::centre with ()
+crates/rheon-core/src/gw_metrics.rs:435:22: replace == with != in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:441:65: replace % with / in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:441:65: replace % with + in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:441:58: replace - with + in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:441:58: replace - with / in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:441:41: replace + with - in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:441:41: replace + with * in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:443:69: replace * with + in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:443:69: replace * with / in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:444:20: replace += with -= in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:444:20: replace += with *= in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:444:26: replace * with + in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:444:26: replace * with / in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:447:29: replace + with - in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:447:29: replace + with * in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:447:22: replace + with - in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:447:22: replace + with * in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:447:45: replace / with % in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:447:45: replace / with * in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:447:33: replace * with + in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:447:33: replace * with / in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:447:38: replace + with - in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:447:38: replace + with * in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:447:52: replace * with + in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:447:52: replace * with / in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:449:46: replace * with + in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:449:46: replace * with / in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:449:31: replace * with + in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:449:31: replace * with / in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:449:62: replace + with - in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:449:62: replace + with * in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:449:58: replace * with + in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:449:58: replace * with / in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:452:36: replace += with -= in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:452:36: replace += with *= in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:452:31: replace + with - in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:452:31: replace + with * in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:452:27: replace * with + in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:452:27: replace * with / in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:452:83: replace - with + in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:452:83: replace - with / in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:452:79: replace / with % in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:452:79: replace / with * in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:452:58: replace + with - in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:452:58: replace + with * in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:452:53: replace * with + in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:452:53: replace * with / in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:452:63: replace * with + in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:452:63: replace * with / in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:452:94: replace * with + in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:452:94: replace * with / in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:452:89: replace * with + in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:452:89: replace * with / in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:460:9: replace GwState::stat_with -> Option<f64> with None
+crates/rheon-core/src/gw_metrics.rs:460:9: replace GwState::stat_with -> Option<f64> with Some(0.0)
+crates/rheon-core/src/gw_metrics.rs:460:9: replace GwState::stat_with -> Option<f64> with Some(1.0)
+crates/rheon-core/src/gw_metrics.rs:460:9: replace GwState::stat_with -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/gw_metrics.rs:469:9: replace GwState::sample_stat_with -> Option<f64> with None
+crates/rheon-core/src/gw_metrics.rs:469:9: replace GwState::sample_stat_with -> Option<f64> with Some(0.0)
+crates/rheon-core/src/gw_metrics.rs:469:9: replace GwState::sample_stat_with -> Option<f64> with Some(1.0)
+crates/rheon-core/src/gw_metrics.rs:469:9: replace GwState::sample_stat_with -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/gw_metrics.rs:469:47: replace == with != in GwState::sample_stat_with
+crates/rheon-core/src/gw_metrics.rs:473:9: replace GwState::wald -> Option<f64> with None
+crates/rheon-core/src/gw_metrics.rs:473:9: replace GwState::wald -> Option<f64> with Some(0.0)
+crates/rheon-core/src/gw_metrics.rs:473:9: replace GwState::wald -> Option<f64> with Some(1.0)
+crates/rheon-core/src/gw_metrics.rs:473:9: replace GwState::wald -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/gw_metrics.rs:510:19: replace && with || in GwState::wald
+crates/rheon-core/src/gw_metrics.rs:510:32: replace > with == in GwState::wald
+crates/rheon-core/src/gw_metrics.rs:510:32: replace > with < in GwState::wald
+crates/rheon-core/src/gw_metrics.rs:510:32: replace > with >= in GwState::wald
+crates/rheon-core/src/gw_metrics.rs:516:19: replace && with || in GwState::wald
+crates/rheon-core/src/gw_metrics.rs:516:32: replace == with != in GwState::wald
+crates/rheon-core/src/gw_metrics.rs:686:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![]
+crates/rheon-core/src/gw_metrics.rs:686:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(0, 0, None)]
+crates/rheon-core/src/gw_metrics.rs:686:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(0, 0, Some(0.0))]
+crates/rheon-core/src/gw_metrics.rs:686:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(0, 0, Some(1.0))]
+crates/rheon-core/src/gw_metrics.rs:686:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(0, 0, Some(-1.0))]
+crates/rheon-core/src/gw_metrics.rs:686:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(0, 1, None)]
+crates/rheon-core/src/gw_metrics.rs:686:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(0, 1, Some(0.0))]
+crates/rheon-core/src/gw_metrics.rs:686:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(0, 1, Some(1.0))]
+crates/rheon-core/src/gw_metrics.rs:686:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(0, 1, Some(-1.0))]
+crates/rheon-core/src/gw_metrics.rs:686:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(1, 0, None)]
+crates/rheon-core/src/gw_metrics.rs:686:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(1, 0, Some(0.0))]
+crates/rheon-core/src/gw_metrics.rs:686:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(1, 0, Some(1.0))]
+crates/rheon-core/src/gw_metrics.rs:686:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(1, 0, Some(-1.0))]
+crates/rheon-core/src/gw_metrics.rs:686:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(1, 1, None)]
+crates/rheon-core/src/gw_metrics.rs:686:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(1, 1, Some(0.0))]
+crates/rheon-core/src/gw_metrics.rs:686:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(1, 1, Some(1.0))]
+crates/rheon-core/src/gw_metrics.rs:686:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(1, 1, Some(-1.0))]
+crates/rheon-core/src/health.rs:104:9: replace FeatureHealth::update_aged with ()
+crates/rheon-core/src/health.rs:115:12: delete ! in FeatureHealth::update_aged
+crates/rheon-core/src/health.rs:115:22: replace && with || in FeatureHealth::update_aged
+crates/rheon-core/src/health.rs:115:16: replace > with == in FeatureHealth::update_aged
+crates/rheon-core/src/health.rs:115:16: replace > with < in FeatureHealth::update_aged
+crates/rheon-core/src/health.rs:115:16: replace > with >= in FeatureHealth::update_aged
+crates/rheon-core/src/health.rs:115:32: replace > with == in FeatureHealth::update_aged
+crates/rheon-core/src/health.rs:115:32: replace > with < in FeatureHealth::update_aged
+crates/rheon-core/src/health.rs:115:32: replace > with >= in FeatureHealth::update_aged
+crates/rheon-core/src/health.rs:118:40: replace > with == in FeatureHealth::update_aged
+crates/rheon-core/src/health.rs:118:40: replace > with < in FeatureHealth::update_aged
+crates/rheon-core/src/health.rs:118:40: replace > with >= in FeatureHealth::update_aged
+crates/rheon-core/src/health.rs:119:30: replace > with == in FeatureHealth::update_aged
+crates/rheon-core/src/health.rs:119:30: replace > with < in FeatureHealth::update_aged
+crates/rheon-core/src/health.rs:119:30: replace > with >= in FeatureHealth::update_aged
+crates/rheon-core/src/health_ks.rs:676:9: replace FeatureHealthKs::test -> (f64, f64) with (0.0, 0.0)
+crates/rheon-core/src/health_ks.rs:676:9: replace FeatureHealthKs::test -> (f64, f64) with (0.0, 1.0)
+crates/rheon-core/src/health_ks.rs:676:9: replace FeatureHealthKs::test -> (f64, f64) with (0.0, -1.0)
+crates/rheon-core/src/health_ks.rs:676:9: replace FeatureHealthKs::test -> (f64, f64) with (1.0, 0.0)
+crates/rheon-core/src/health_ks.rs:676:9: replace FeatureHealthKs::test -> (f64, f64) with (1.0, 1.0)
+crates/rheon-core/src/health_ks.rs:676:9: replace FeatureHealthKs::test -> (f64, f64) with (1.0, -1.0)
+crates/rheon-core/src/health_ks.rs:676:9: replace FeatureHealthKs::test -> (f64, f64) with (-1.0, 0.0)
+crates/rheon-core/src/health_ks.rs:676:9: replace FeatureHealthKs::test -> (f64, f64) with (-1.0, 1.0)
+crates/rheon-core/src/health_ks.rs:676:9: replace FeatureHealthKs::test -> (f64, f64) with (-1.0, -1.0)
+crates/rheon-core/src/hmm.rs:3123:9: replace <impl crate::OnlineModel for Hmm>::restore -> Result<Self, crate::StateError> with Ok(Default::default())
+crates/rheon-core/src/hmm.rs:3175:21: delete match arm (None, None) in <impl crate::OnlineModel for Hmm>::restore
+crates/rheon-core/src/hoeffding_tree_classifier.rs:850:9: replace HurdlePool::of -> Self with Default::default()
+crates/rheon-core/src/hoeffding_tree_classifier.rs:904:9: replace HurdlePool::term -> f64 with 0.0
+crates/rheon-core/src/hoeffding_tree_classifier.rs:904:9: replace HurdlePool::term -> f64 with 1.0
+crates/rheon-core/src/hoeffding_tree_classifier.rs:904:9: replace HurdlePool::term -> f64 with -1.0
+crates/rheon-core/src/hoeffding_tree_classifier.rs:941:22: replace + with - in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:941:22: replace + with * in HurdlePool::term
+crates/rheon-core/src/hoeffding_tree_classifier.rs:1254:9: replace HoeffdingTreeClassifier::nb_class_finite_terms -> Option<usize> with None
+crates/rheon-core/src/hoeffding_tree_classifier.rs:1254:9: replace HoeffdingTreeClassifier::nb_class_finite_terms -> Option<usize> with Some(0)
+crates/rheon-core/src/hoeffding_tree_classifier.rs:1254:9: replace HoeffdingTreeClassifier::nb_class_finite_terms -> Option<usize> with Some(1)
+crates/rheon-core/src/hoeffding_tree_classifier.rs:1520:9: replace HoeffdingTreeClassifier::score_nb_overflow_fallback -> Option<usize> with None
+crates/rheon-core/src/hoeffding_tree_classifier.rs:1520:9: replace HoeffdingTreeClassifier::score_nb_overflow_fallback -> Option<usize> with Some(0)
+crates/rheon-core/src/hoeffding_tree_classifier.rs:1520:9: replace HoeffdingTreeClassifier::score_nb_overflow_fallback -> Option<usize> with Some(1)
+crates/rheon-core/src/hoeffding_tree_classifier.rs:1575:9: replace HoeffdingTreeClassifier::nb_scored -> Option<u64> with None
+crates/rheon-core/src/hoeffding_tree_classifier.rs:1575:9: replace HoeffdingTreeClassifier::nb_scored -> Option<u64> with Some(0)
+crates/rheon-core/src/hoeffding_tree_classifier.rs:1575:9: replace HoeffdingTreeClassifier::nb_scored -> Option<u64> with Some(1)
+crates/rheon-core/src/hoeffding_tree_classifier.rs:1941:9: replace HoeffdingTreeClassifier::first_mix -> bool with true
+crates/rheon-core/src/hoeffding_tree_classifier.rs:1941:9: replace HoeffdingTreeClassifier::first_mix -> bool with false
+crates/rheon-core/src/hst.rs:467:5: replace weighted_quantile_bounds -> Option<(f64, f64)> with None
+crates/rheon-core/src/hst.rs:467:5: replace weighted_quantile_bounds -> Option<(f64, f64)> with Some((0.0, 0.0))
+crates/rheon-core/src/hst.rs:467:5: replace weighted_quantile_bounds -> Option<(f64, f64)> with Some((0.0, 1.0))
+crates/rheon-core/src/hst.rs:467:5: replace weighted_quantile_bounds -> Option<(f64, f64)> with Some((0.0, -1.0))
+crates/rheon-core/src/hst.rs:467:5: replace weighted_quantile_bounds -> Option<(f64, f64)> with Some((1.0, 0.0))
+crates/rheon-core/src/hst.rs:467:5: replace weighted_quantile_bounds -> Option<(f64, f64)> with Some((1.0, 1.0))
+crates/rheon-core/src/hst.rs:467:5: replace weighted_quantile_bounds -> Option<(f64, f64)> with Some((1.0, -1.0))
+crates/rheon-core/src/hst.rs:467:5: replace weighted_quantile_bounds -> Option<(f64, f64)> with Some((-1.0, 0.0))
+crates/rheon-core/src/hst.rs:467:5: replace weighted_quantile_bounds -> Option<(f64, f64)> with Some((-1.0, 1.0))
+crates/rheon-core/src/hst.rs:467:5: replace weighted_quantile_bounds -> Option<(f64, f64)> with Some((-1.0, -1.0))
+crates/rheon-core/src/kalman.rs:1404:9: replace <impl TryFrom<KalmanV4> for Kalman>::try_from -> Result<Self, String> with Ok(Default::default())
+crates/rheon-core/src/kalman.rs:1427:13: replace || with && in <impl TryFrom<KalmanV4> for Kalman>::try_from
+crates/rheon-core/src/kalman.rs:1426:13: replace || with && in <impl TryFrom<KalmanV4> for Kalman>::try_from
+crates/rheon-core/src/kalman.rs:1426:16: delete ! in <impl TryFrom<KalmanV4> for Kalman>::try_from
+crates/rheon-core/src/kalman.rs:1426:31: replace + with - in <impl TryFrom<KalmanV4> for Kalman>::try_from
+crates/rheon-core/src/kalman.rs:1426:31: replace + with * in <impl TryFrom<KalmanV4> for Kalman>::try_from
+crates/rheon-core/src/kalman.rs:1427:16: delete ! in <impl TryFrom<KalmanV4> for Kalman>::try_from
+crates/rheon-core/src/kalman.rs:3018:9: replace Kalman::age_state with ()
+crates/rheon-core/src/kalman.rs:3298:9: replace Kalman::size_again with ()
+crates/rheon-core/src/kalman.rs:4305:9: replace <impl OnlineModel for Kalman>::error_inflation_into -> bool with true
+crates/rheon-core/src/kalman.rs:4305:9: replace <impl OnlineModel for Kalman>::error_inflation_into -> bool with false
+crates/rheon-core/src/kalman.rs:4340:9: replace <impl OnlineModel for Kalman>::error_inflation_gate_into -> bool with true
+crates/rheon-core/src/kalman.rs:4340:9: replace <impl OnlineModel for Kalman>::error_inflation_gate_into -> bool with false
+crates/rheon-core/src/kalman.rs:4340:48: replace && with || in <impl OnlineModel for Kalman>::error_inflation_gate_into
+crates/rheon-core/src/kalman.rs:4354:9: replace <impl OnlineModel for Kalman>::set_inflation_limit with ()
+crates/rheon-core/src/kalman.rs:5036:9: replace Kalman::step_as with ()
+crates/rheon-core/src/kalman.rs:5381:64: replace / with % in Kalman::step_as
+crates/rheon-core/src/kalman.rs:5381:64: replace / with * in Kalman::step_as
+crates/rheon-core/src/kalman.rs:5492:25: replace && with || in Kalman::step_as
+crates/rheon-core/src/kalman.rs:5492:19: replace > with == in Kalman::step_as
+crates/rheon-core/src/kalman.rs:5492:19: replace > with < in Kalman::step_as
+crates/rheon-core/src/kalman.rs:5492:19: replace > with >= in Kalman::step_as
+crates/rheon-core/src/krls.rs:925:9: replace Krls::read_at_key_into with ()
+crates/rheon-core/src/krls.rs:1048:9: replace <impl OnlineModel for Krls>::hold_row_age with ()
+crates/rheon-core/src/krls.rs:1059:9: replace <impl OnlineModel for Krls>::step_row_into with ()
+crates/rheon-core/src/pa.rs:644:9: replace <impl OnlineModel for Pa>::hold_row_age with ()
+crates/rheon-core/src/pa.rs:660:9: replace <impl OnlineModel for Pa>::step_row_into with ()
+crates/rheon-core/src/philox.rs:404:9: replace LaneReader::next_poisson -> u64 with 0
+crates/rheon-core/src/philox.rs:404:9: replace LaneReader::next_poisson -> u64 with 1
+crates/rheon-core/src/power_variation.rs:487:9: replace Window::rebuild_weight with ()
+crates/rheon-core/src/rcov.rs:1583:5: replace add_lagged_products with ()
+crates/rheon-core/src/realized.rs:430:9: replace Window::rebuild_weight with ()
+crates/rheon-core/src/refit_rule.rs:273:5: replace replay -> f64 with 0.0
+crates/rheon-core/src/refit_rule.rs:273:5: replace replay -> f64 with 1.0
+crates/rheon-core/src/refit_rule.rs:273:5: replace replay -> f64 with -1.0
+crates/rheon-core/src/refit_rule.rs:288:8: delete ! in replay
+crates/rheon-core/src/robust.rs:4177:9: replace <impl OnlineModel for Robust>::hold_row_age with ()
+crates/rheon-core/src/sandwich.rs:1571:9: replace Sandwich::covariance_with_meat -> Option<()> with None
+crates/rheon-core/src/sandwich.rs:1571:9: replace Sandwich::covariance_with_meat -> Option<()> with Some(())
+crates/rheon-core/src/sandwich.rs:1661:9: replace Sandwich::sandwiches -> Option<()> with None
+crates/rheon-core/src/sandwich.rs:1661:9: replace Sandwich::sandwiches -> Option<()> with Some(())
+crates/rheon-core/src/sandwich.rs:1781:9: replace Sandwich::push_floored_meats with ()
+crates/rheon-core/src/sarima.rs:1479:9: replace <impl OnlineModel for Sarima>::restore -> Result<Self, StateError> with Ok(Default::default())
+crates/rheon-core/src/sarima.rs:1584:21: replace || with && in <impl OnlineModel for Sarima>::restore
+crates/rheon-core/src/sarima.rs:1583:20: delete ! in <impl OnlineModel for Sarima>::restore
+crates/rheon-core/src/sarima.rs:1583:40: replace && with || in <impl OnlineModel for Sarima>::restore
+crates/rheon-core/src/sarima.rs:1583:55: replace <= with > in <impl OnlineModel for Sarima>::restore
+crates/rheon-core/src/sarima.rs:1584:57: replace > with == in <impl OnlineModel for Sarima>::restore
+crates/rheon-core/src/sarima.rs:1584:57: replace > with < in <impl OnlineModel for Sarima>::restore
+crates/rheon-core/src/sarima.rs:1584:57: replace > with >= in <impl OnlineModel for Sarima>::restore
+crates/rheon-core/src/sgd.rs:3343:9: replace <impl pulp::WithSimd for StandardizeLanes<'_>>::with_simd -> Self::Output with Default::default()
+crates/rheon-core/src/sgd.rs:4239:9: replace <impl OnlineModel for Sgd>::hold_row_age with ()
+crates/rheon-core/src/sgd.rs:4261:9: replace <impl OnlineModel for Sgd>::step_row_into with ()
+crates/rheon-core/src/sgd.rs:4586:40: replace || with && in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4586:32: replace <= with > in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4586:53: replace && with || in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4586:91: replace > with == in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4586:91: replace > with < in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4586:91: replace > with >= in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4586:84: replace / with % in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4586:84: replace / with * in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4591:26: replace || with && in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4592:36: replace / with % in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/sgd.rs:4592:36: replace / with * in <impl OnlineModel for Sgd>::step_row_into
+crates/rheon-core/src/solve.rs:997:5: replace llt_lanes -> Result<(), usize> with Ok(())
+crates/rheon-core/src/solve.rs:1065:5: replace lanes_pass with ()
+crates/rheon-core/src/solve.rs:1306:5: replace solve_in_place with ()
+crates/rheon-core/src/solve.rs:1632:5: replace factorize_as_given -> bool with true
+crates/rheon-core/src/solve.rs:1632:5: replace factorize_as_given -> bool with false
+crates/rheon-core/src/solve.rs:1633:23: replace && with || in factorize_as_given
+crates/rheon-core/src/solve.rs:1633:18: replace == with != in factorize_as_given
+crates/rheon-core/src/solve.rs:1633:36: replace == with != in factorize_as_given
+crates/rheon-core/src/solve.rs:1666:5: replace solve_definite_in -> bool with true
+crates/rheon-core/src/solve.rs:1666:5: replace solve_definite_in -> bool with false
+crates/rheon-core/src/solve.rs:1672:8: delete ! in solve_definite_in
+crates/rheon-core/src/special.rs:384:9: replace CmEbConst::bound -> f64 with 0.0
+crates/rheon-core/src/special.rs:384:9: replace CmEbConst::bound -> f64 with 1.0
+crates/rheon-core/src/special.rs:384:9: replace CmEbConst::bound -> f64 with -1.0
+crates/rheon-core/src/stats.rs:1069:9: replace SlotMetrics::mend_mse with ()
+crates/rheon-core/src/stats.rs:1070:33: replace || with && in SlotMetrics::mend_mse
+crates/rheon-core/src/stats.rs:1070:36: delete ! in SlotMetrics::mend_mse
+crates/rheon-core/src/stats.rs:1073:27: replace - with + in SlotMetrics::mend_mse
+crates/rheon-core/src/stats.rs:1073:27: replace - with / in SlotMetrics::mend_mse
+crates/rheon-core/src/stats.rs:1074:59: replace + with - in SlotMetrics::mend_mse
+crates/rheon-core/src/stats.rs:1074:59: replace + with * in SlotMetrics::mend_mse
+crates/rheon-core/src/stats.rs:1074:39: replace - with + in SlotMetrics::mend_mse
+crates/rheon-core/src/stats.rs:1074:39: replace - with / in SlotMetrics::mend_mse
+crates/rheon-core/src/stats.rs:1074:28: replace + with - in SlotMetrics::mend_mse
+crates/rheon-core/src/stats.rs:1074:28: replace + with * in SlotMetrics::mend_mse
+crates/rheon-core/src/stats.rs:1074:45: replace * with + in SlotMetrics::mend_mse
+crates/rheon-core/src/stats.rs:1074:45: replace * with / in SlotMetrics::mend_mse
+crates/rheon-core/src/stats.rs:1074:63: replace * with + in SlotMetrics::mend_mse
+crates/rheon-core/src/stats.rs:1074:63: replace * with / in SlotMetrics::mend_mse
+crates/rheon-core/src/stats.rs:1128:9: replace SlotMetrics::update_with with ()
+crates/rheon-core/src/stats.rs:1137:46: replace + with - in SlotMetrics::update_with
+crates/rheon-core/src/stats.rs:1137:46: replace + with * in SlotMetrics::update_with
+crates/rheon-core/src/stats.rs:1137:25: replace * with + in SlotMetrics::update_with
+crates/rheon-core/src/stats.rs:1137:25: replace * with / in SlotMetrics::update_with
+crates/rheon-core/src/stats.rs:1138:19: replace - with + in SlotMetrics::update_with
+crates/rheon-core/src/stats.rs:1138:19: replace - with / in SlotMetrics::update_with
+crates/rheon-core/src/stats.rs:1139:60: replace / with % in SlotMetrics::update_with
+crates/rheon-core/src/stats.rs:1139:60: replace / with * in SlotMetrics::update_with
+crates/rheon-core/src/stats.rs:1139:47: replace + with - in SlotMetrics::update_with
+crates/rheon-core/src/stats.rs:1139:47: replace + with * in SlotMetrics::update_with
+crates/rheon-core/src/stats.rs:1139:36: replace * with + in SlotMetrics::update_with
+crates/rheon-core/src/stats.rs:1139:36: replace * with / in SlotMetrics::update_with
+crates/rheon-core/src/stats.rs:1139:31: replace - with + in SlotMetrics::update_with
+crates/rheon-core/src/stats.rs:1139:31: replace - with / in SlotMetrics::update_with
+crates/rheon-core/src/stats.rs:1139:55: replace * with + in SlotMetrics::update_with
+crates/rheon-core/src/stats.rs:1139:55: replace * with / in SlotMetrics::update_with
+crates/rheon-core/src/stats.rs:1139:51: replace * with + in SlotMetrics::update_with
+crates/rheon-core/src/stats.rs:1139:51: replace * with / in SlotMetrics::update_with
+crates/rheon-core/src/stats.rs:1140:12: delete ! in SlotMetrics::update_with
+crates/rheon-core/src/stats.rs:1143:50: replace + with - in SlotMetrics::update_with
+crates/rheon-core/src/stats.rs:1143:50: replace + with * in SlotMetrics::update_with
+crates/rheon-core/src/stats.rs:1143:39: replace * with + in SlotMetrics::update_with
+crates/rheon-core/src/stats.rs:1143:39: replace * with / in SlotMetrics::update_with
+crates/rheon-core/src/stats.rs:1143:31: replace / with % in SlotMetrics::update_with
+crates/rheon-core/src/stats.rs:1143:31: replace / with * in SlotMetrics::update_with
+crates/rheon-core/src/stats.rs:1143:26: replace - with + in SlotMetrics::update_with
+crates/rheon-core/src/stats.rs:1143:26: replace - with / in SlotMetrics::update_with
+crates/rheon-core/src/stats.rs:1143:66: replace * with + in SlotMetrics::update_with
+crates/rheon-core/src/stats.rs:1143:66: replace * with / in SlotMetrics::update_with
+crates/rheon-core/src/stats.rs:1143:62: replace * with + in SlotMetrics::update_with
+crates/rheon-core/src/stats.rs:1143:62: replace * with / in SlotMetrics::update_with
+crates/rheon-core/src/stats.rs:1143:54: replace / with % in SlotMetrics::update_with
+crates/rheon-core/src/stats.rs:1143:54: replace / with * in SlotMetrics::update_with
+crates/rheon-core/src/stats.rs:1149:13: replace || with && in SlotMetrics::update_with
+crates/rheon-core/src/stats.rs:1148:13: replace || with && in SlotMetrics::update_with
+crates/rheon-core/src/stats.rs:1147:13: replace || with && in SlotMetrics::update_with
+crates/rheon-core/src/stats.rs:1146:13: replace || with && in SlotMetrics::update_with
+crates/rheon-core/src/stats.rs:1145:12: delete ! in SlotMetrics::update_with
+crates/rheon-core/src/stats.rs:1146:16: delete ! in SlotMetrics::update_with
+crates/rheon-core/src/stats.rs:1147:18: replace <= with > in SlotMetrics::update_with
+crates/rheon-core/src/stats.rs:1148:16: delete ! in SlotMetrics::update_with
+crates/rheon-core/src/stats.rs:1148:29: replace && with || in SlotMetrics::update_with
+crates/rheon-core/src/stats.rs:1149:16: delete ! in SlotMetrics::update_with
+crates/rheon-core/src/streampca.rs:656:9: replace StreamPca::learn_ccipca with ()
+crates/rheon-core/src/streampca.rs:693:27: replace < with == in StreamPca::learn_ccipca
+crates/rheon-core/src/streampca.rs:693:27: replace < with > in StreamPca::learn_ccipca
+crates/rheon-core/src/streampca.rs:693:27: replace < with <= in StreamPca::learn_ccipca
+crates/rheon-core/src/streampca.rs:698:32: replace && with || in StreamPca::learn_ccipca
+crates/rheon-core/src/streampca.rs:698:26: replace > with == in StreamPca::learn_ccipca
+crates/rheon-core/src/streampca.rs:698:26: replace > with < in StreamPca::learn_ccipca
+crates/rheon-core/src/streampca.rs:698:26: replace > with >= in StreamPca::learn_ccipca
+crates/rheon-core/src/streampca.rs:698:38: replace < with == in StreamPca::learn_ccipca
+crates/rheon-core/src/streampca.rs:698:38: replace < with > in StreamPca::learn_ccipca
+crates/rheon-core/src/streampca.rs:698:38: replace < with <= in StreamPca::learn_ccipca
+crates/rheon-core/src/streampca.rs:699:42: replace * with + in StreamPca::learn_ccipca
+crates/rheon-core/src/streampca.rs:699:42: replace * with / in StreamPca::learn_ccipca
+crates/rheon-core/src/streampca.rs:699:37: replace / with % in StreamPca::learn_ccipca
+crates/rheon-core/src/streampca.rs:699:37: replace / with * in StreamPca::learn_ccipca
+crates/rheon-core/src/streampca.rs:699:47: replace / with % in StreamPca::learn_ccipca
+crates/rheon-core/src/streampca.rs:699:47: replace / with * in StreamPca::learn_ccipca
+crates/rheon-core/src/streampca.rs:705:23: replace * with + in StreamPca::learn_ccipca
+crates/rheon-core/src/streampca.rs:705:23: replace * with / in StreamPca::learn_ccipca
+crates/rheon-core/src/streampca.rs:712:30: replace / with % in StreamPca::learn_ccipca
+crates/rheon-core/src/streampca.rs:712:30: replace / with * in StreamPca::learn_ccipca
+crates/rheon-core/src/streampca.rs:712:26: replace / with % in StreamPca::learn_ccipca
+crates/rheon-core/src/streampca.rs:712:26: replace / with * in StreamPca::learn_ccipca
+crates/rheon-core/src/streampca.rs:1115:9: replace <impl OnlineModel for StreamPca>::restore_owned -> Result<Self, StateError> with Ok(Default::default())
+crates/rheon-core/src/streampca.rs:1136:37: replace < with == in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:1136:37: replace < with > in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:1136:37: replace < with <= in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:1139:69: replace && with || in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:1139:58: replace && with || in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:1139:31: replace < with == in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:1139:31: replace < with > in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:1139:31: replace < with <= in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:1139:63: replace > with == in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:1139:63: replace > with < in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:1139:63: replace > with >= in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:1139:92: replace >= with < in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:1139:79: replace - with + in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:1139:79: replace - with / in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:1139:75: replace * with + in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:1139:75: replace * with / in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:1140:58: replace /= with %= in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:1140:58: replace /= with *= in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/tdigest_model.rs:176:9: replace TDigestModelCfg::validate -> Result<(), String> with Ok(())
+crates/rheon-core/src/tdigest_model.rs:213:34: replace - with + in TDigestModelCfg::validate
+crates/rheon-core/src/tdigest_model.rs:213:34: replace - with / in TDigestModelCfg::validate
+crates/rheon-core/src/tdigest_model.rs:215:50: replace / with % in TDigestModelCfg::validate
+crates/rheon-core/src/tdigest_model.rs:215:50: replace / with * in TDigestModelCfg::validate
+crates/rheon-core/src/tdigest_model.rs:215:57: replace * with + in TDigestModelCfg::validate
+crates/rheon-core/src/tdigest_model.rs:215:57: replace * with / in TDigestModelCfg::validate
+crates/rheon-core/src/tobit.rs:1459:9: replace <impl OnlineModel for Tobit>::hold_row_age with ()
+crates/rheon-core/src/arf/classifier.rs:1413:9: replace ArfClfMember::caps_beside -> (u64, u64) with (0, 0)
+crates/rheon-core/src/arf/classifier.rs:1413:9: replace ArfClfMember::caps_beside -> (u64, u64) with (0, 1)
+crates/rheon-core/src/arf/classifier.rs:1413:9: replace ArfClfMember::caps_beside -> (u64, u64) with (1, 0)
+crates/rheon-core/src/arf/classifier.rs:1413:9: replace ArfClfMember::caps_beside -> (u64, u64) with (1, 1)
+crates/rheon-core/src/arf/classifier.rs:1415:34: replace / with % in ArfClfMember::caps_beside
+crates/rheon-core/src/arf/classifier.rs:1415:34: replace / with * in ArfClfMember::caps_beside
+crates/rheon-core/src/arf/classifier.rs:1416:63: replace && with || in ArfClfMember::caps_beside
+crates/rheon-core/src/arf/classifier.rs:1416:39: replace <= with > in ArfClfMember::caps_beside
+crates/rheon-core/src/arf/classifier.rs:1416:56: replace - with + in ArfClfMember::caps_beside
+crates/rheon-core/src/arf/classifier.rs:1416:56: replace - with / in ArfClfMember::caps_beside
+crates/rheon-core/src/arf/classifier.rs:1416:71: replace >= with < in ArfClfMember::caps_beside
+crates/rheon-core/src/arf/classifier.rs:1424:24: replace - with + in ArfClfMember::caps_beside
+crates/rheon-core/src/arf/classifier.rs:1424:24: replace - with / in ArfClfMember::caps_beside
+crates/rheon-core/src/arf/classifier.rs:1431:9: replace ArfClfMember::split_caps -> (u64, u64) with (0, 0)
+crates/rheon-core/src/arf/classifier.rs:1431:9: replace ArfClfMember::split_caps -> (u64, u64) with (0, 1)
+crates/rheon-core/src/arf/classifier.rs:1431:9: replace ArfClfMember::split_caps -> (u64, u64) with (1, 0)
+crates/rheon-core/src/arf/classifier.rs:1431:9: replace ArfClfMember::split_caps -> (u64, u64) with (1, 1)
+crates/rheon-core/src/arf/classifier.rs:1462:9: replace ArfClfMember::try_spawn_background with ()
+crates/rheon-core/src/arf/regressor.rs:804:9: replace ArfRegTree::check_kish_split with ()
+crates/rheon-core/src/arf/regressor.rs:1302:9: replace ArfRegMember::caps_beside -> (u64, u64) with (0, 0)
+crates/rheon-core/src/arf/regressor.rs:1302:9: replace ArfRegMember::caps_beside -> (u64, u64) with (0, 1)
+crates/rheon-core/src/arf/regressor.rs:1302:9: replace ArfRegMember::caps_beside -> (u64, u64) with (1, 0)
+crates/rheon-core/src/arf/regressor.rs:1302:9: replace ArfRegMember::caps_beside -> (u64, u64) with (1, 1)
+crates/rheon-core/src/arf/regressor.rs:1304:34: replace / with % in ArfRegMember::caps_beside
+crates/rheon-core/src/arf/regressor.rs:1304:34: replace / with * in ArfRegMember::caps_beside
+crates/rheon-core/src/arf/regressor.rs:1305:63: replace && with || in ArfRegMember::caps_beside
+crates/rheon-core/src/arf/regressor.rs:1305:39: replace <= with > in ArfRegMember::caps_beside
+crates/rheon-core/src/arf/regressor.rs:1305:56: replace - with + in ArfRegMember::caps_beside
+crates/rheon-core/src/arf/regressor.rs:1305:56: replace - with / in ArfRegMember::caps_beside
+crates/rheon-core/src/arf/regressor.rs:1305:71: replace >= with < in ArfRegMember::caps_beside
+crates/rheon-core/src/arf/regressor.rs:1313:24: replace - with + in ArfRegMember::caps_beside
+crates/rheon-core/src/arf/regressor.rs:1313:24: replace - with / in ArfRegMember::caps_beside
+crates/rheon-core/src/arf/regressor.rs:1320:9: replace ArfRegMember::split_caps -> (u64, u64) with (0, 0)
+crates/rheon-core/src/arf/regressor.rs:1320:9: replace ArfRegMember::split_caps -> (u64, u64) with (0, 1)
+crates/rheon-core/src/arf/regressor.rs:1320:9: replace ArfRegMember::split_caps -> (u64, u64) with (1, 0)
+crates/rheon-core/src/arf/regressor.rs:1320:9: replace ArfRegMember::split_caps -> (u64, u64) with (1, 1)
+crates/rheon-core/src/arf/regressor.rs:1351:9: replace ArfRegMember::try_spawn_background with ()
+crates/rheon-core/src/bocpd/held.rs:17:5: replace prune_keeps -> bool with true
+crates/rheon-core/src/bocpd/held.rs:17:5: replace prune_keeps -> bool with false
+crates/rheon-core/src/breaks/read.rs:122:5: replace t_upper -> f64 with 0.0
+crates/rheon-core/src/breaks/read.rs:122:5: replace t_upper -> f64 with 1.0
+crates/rheon-core/src/breaks/read.rs:122:5: replace t_upper -> f64 with -1.0
+crates/rheon-core/src/breaks/read.rs:347:5: replace chi2_isf_newton -> Option<f64> with None
+crates/rheon-core/src/breaks/read.rs:347:5: replace chi2_isf_newton -> Option<f64> with Some(0.0)
+crates/rheon-core/src/breaks/read.rs:347:5: replace chi2_isf_newton -> Option<f64> with Some(1.0)
+crates/rheon-core/src/breaks/read.rs:347:5: replace chi2_isf_newton -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/breaks/read.rs:397:5: replace wald_on_chi2 -> Option<f64> with None
+crates/rheon-core/src/breaks/read.rs:397:5: replace wald_on_chi2 -> Option<f64> with Some(0.0)
+crates/rheon-core/src/breaks/read.rs:397:5: replace wald_on_chi2 -> Option<f64> with Some(1.0)
+crates/rheon-core/src/breaks/read.rs:397:5: replace wald_on_chi2 -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/cluster/kmeans.rs:1957:9: replace <impl OnlineModel for KMeans>::hold_row_age with ()
+crates/rheon-core/src/cluster/kmeans.rs:1972:9: replace <impl OnlineModel for KMeans>::step_row_into with ()
+crates/rheon-core/src/cluster/micro.rs:769:9: replace Micro::link_by_matrix with ()
+crates/rheon-core/src/cluster/summary.rs:493:9: replace FeatureMoments::absorb with ()
+crates/rheon-core/src/cluster/summary.rs:501:9: replace FeatureMoments::absorb_late with ()
+crates/rheon-core/src/cluster/summary.rs:528:31: replace * with + in FeatureMoments::absorb_late
+crates/rheon-core/src/cluster/summary.rs:528:31: replace * with / in FeatureMoments::absorb_late
+crates/rheon-core/src/cluster/summary.rs:552:9: replace FeatureMoments::step_long with ()
+crates/rheon-core/src/cluster/summary.rs:555:30: replace + with - in FeatureMoments::step_long
+crates/rheon-core/src/cluster/summary.rs:555:30: replace + with * in FeatureMoments::step_long
+crates/rheon-core/src/cluster/summary.rs:555:26: replace * with + in FeatureMoments::step_long
+crates/rheon-core/src/cluster/summary.rs:555:26: replace * with / in FeatureMoments::step_long
+crates/rheon-core/src/cluster/summary.rs:556:32: replace + with - in FeatureMoments::step_long
+crates/rheon-core/src/cluster/summary.rs:556:32: replace + with * in FeatureMoments::step_long
+crates/rheon-core/src/cluster/summary.rs:556:28: replace * with + in FeatureMoments::step_long
+crates/rheon-core/src/cluster/summary.rs:556:28: replace * with / in FeatureMoments::step_long
+crates/rheon-core/src/drift/detector.rs:120:9: replace DriftDetector::update_late -> bool with true
+crates/rheon-core/src/drift/detector.rs:120:9: replace DriftDetector::update_late -> bool with false
+crates/rheon-core/src/drift/detector.rs:121:37: replace match guard scale.is_finite() && scale > 0.0 with true in DriftDetector::update_late
+crates/rheon-core/src/drift/detector.rs:121:37: replace match guard scale.is_finite() && scale > 0.0 with false in DriftDetector::update_late
+crates/rheon-core/src/drift/detector.rs:121:55: replace && with || in DriftDetector::update_late
+crates/rheon-core/src/drift/detector.rs:121:64: replace > with == in DriftDetector::update_late
+crates/rheon-core/src/drift/detector.rs:121:64: replace > with < in DriftDetector::update_late
+crates/rheon-core/src/drift/detector.rs:121:64: replace > with >= in DriftDetector::update_late
+crates/rheon-core/src/drift/detector.rs:122:40: replace / with % in DriftDetector::update_late
+crates/rheon-core/src/drift/detector.rs:122:40: replace / with * in DriftDetector::update_late
+crates/rheon-core/src/ensemble/bagging.rs:729:9: replace OnlineBaggingClassifier<M>::step_into with ()
+crates/rheon-core/src/ensemble/bagging.rs:839:9: replace OnlineBaggingClassifier<M>::hold_row_age with ()
+crates/rheon-core/src/ensemble/bagging.rs:845:9: replace OnlineBaggingClassifier<M>::drop_row_age with ()
+crates/rheon-core/src/ensemble/bagging.rs:1478:9: replace OnlineBaggingRegressor<M>::step_into with ()
+crates/rheon-core/src/ensemble/bagging.rs:1592:9: replace OnlineBaggingRegressor<M>::hold_row_age with ()
+crates/rheon-core/src/ensemble/bagging.rs:1598:9: replace OnlineBaggingRegressor<M>::drop_row_age with ()
+crates/rheon-core/src/ensemble/base.rs:356:9: replace <impl EnsembleMember for EnsembleBase>::member_hold_row_age with ()
+crates/rheon-core/src/ensemble/boosting.rs:831:9: replace OnlineBoostingClassifier<M>::step_into with ()
+crates/rheon-core/src/ensemble/boosting.rs:1012:9: replace OnlineBoostingClassifier<M>::hold_row_age with ()
+crates/rheon-core/src/ensemble/boosting.rs:1018:9: replace OnlineBoostingClassifier<M>::drop_row_age with ()
+crates/rheon-core/src/ensemble/pool_calibrator.rs:328:9: replace PoolCalibrator::learn with ()
+crates/rheon-core/src/ensemble/pool_calibrator.rs:341:9: replace PoolCalibrator::learn_late with ()
+crates/rheon-core/src/ensemble/pool_calibrator.rs:348:9: replace PoolCalibrator::learn_without_share with ()
+crates/rheon-core/src/ensemble/pool_calibrator.rs:360:9: replace PoolCalibrator::learn_with with ()
+crates/rheon-core/src/ensemble/pool_calibrator.rs:364:33: replace + with - in PoolCalibrator::learn_with
+crates/rheon-core/src/ensemble/pool_calibrator.rs:364:33: replace + with * in PoolCalibrator::learn_with
+crates/rheon-core/src/ensemble/pool_calibrator.rs:364:46: replace + with - in PoolCalibrator::learn_with
+crates/rheon-core/src/ensemble/pool_calibrator.rs:364:46: replace + with * in PoolCalibrator::learn_with
+crates/rheon-core/src/ensemble/pool_calibrator.rs:364:50: replace * with + in PoolCalibrator::learn_with
+crates/rheon-core/src/ensemble/pool_calibrator.rs:364:50: replace * with / in PoolCalibrator::learn_with
+crates/rheon-core/src/ensemble/pool_calibrator.rs:368:51: replace / with % in PoolCalibrator::learn_with
+crates/rheon-core/src/ensemble/pool_calibrator.rs:368:51: replace / with * in PoolCalibrator::learn_with
+crates/rheon-core/src/ensemble/pool_calibrator.rs:368:46: replace * with + in PoolCalibrator::learn_with
+crates/rheon-core/src/ensemble/pool_calibrator.rs:368:46: replace * with / in PoolCalibrator::learn_with
+crates/rheon-core/src/ewcov/lower.rs:298:9: replace LowerTriangle::upper_rows_corr with ()
+crates/rheon-core/src/ewm_moments/layout.rs:506:9: replace Summary::unscaled -> Self with Default::default()
+crates/rheon-core/src/ewm_moments/layout.rs:578:9: replace Summary::row_at_scale with ()
+crates/rheon-core/src/ewridge/inflation.rs:50:9: replace EwRidge::inflation_unless_moot -> bool with true
+crates/rheon-core/src/ewridge/inflation.rs:50:9: replace EwRidge::inflation_unless_moot -> bool with false
+crates/rheon-core/src/ewridge/inflation.rs:129:9: replace EwRidge::solved_with_prior -> bool with true
+crates/rheon-core/src/ewridge/inflation.rs:129:9: replace EwRidge::solved_with_prior -> bool with false
+crates/rheon-core/src/ewridge/inflation.rs:141:20: replace >= with < in EwRidge::solved_with_prior
+crates/rheon-core/src/ewridge/inflation.rs:151:9: replace EwRidge::form_of -> crate::InflationForm with Default::default()
+crates/rheon-core/src/ewridge/inflation.rs:162:9: replace EwRidge::read_under_prior -> bool with true
+crates/rheon-core/src/ewridge/inflation.rs:162:9: replace EwRidge::read_under_prior -> bool with false
+crates/rheon-core/src/ewridge/inflation.rs:162:27: replace <= with > in EwRidge::read_under_prior
+crates/rheon-core/src/ewridge/inflation.rs:172:9: replace EwRidge::fit_under_prior -> bool with true
+crates/rheon-core/src/ewridge/inflation.rs:172:9: replace EwRidge::fit_under_prior -> bool with false
+crates/rheon-core/src/ewridge/inflation.rs:174:13: replace && with || in EwRidge::fit_under_prior
+crates/rheon-core/src/ewridge/inflation.rs:174:41: replace / with % in EwRidge::fit_under_prior
+crates/rheon-core/src/ewridge/inflation.rs:174:41: replace / with * in EwRidge::fit_under_prior
+crates/rheon-core/src/ewridge/settle.rs:822:9: replace same_copy_tests::refusal -> Option<String> with None
+crates/rheon-core/src/ewridge/settle.rs:822:9: replace same_copy_tests::refusal -> Option<String> with Some(String::new())
+crates/rheon-core/src/ewridge/settle.rs:822:9: replace same_copy_tests::refusal -> Option<String> with Some("xyzzy".into())
+crates/rheon-core/src/ewridge/warmup.rs:189:9: replace EwRidge::sig2_deflators -> Sig2Deflators with Default::default()
+crates/rheon-core/src/ewridge/warmup.rs:189:12: delete ! in EwRidge::sig2_deflators
+crates/rheon-core/src/ewridge/warmup.rs:245:9: replace EwRidge::eps_of -> f64 with 0.0
+crates/rheon-core/src/ewridge/warmup.rs:245:9: replace EwRidge::eps_of -> f64 with 1.0
+crates/rheon-core/src/ewridge/warmup.rs:245:9: replace EwRidge::eps_of -> f64 with -1.0
+crates/rheon-core/src/ewridge/warmup.rs:287:9: replace EwRidge::spread_eps_into -> bool with true
+crates/rheon-core/src/ewridge/warmup.rs:287:9: replace EwRidge::spread_eps_into -> bool with false
+crates/rheon-core/src/ewridge/warmup.rs:287:12: delete ! in EwRidge::spread_eps_into
+crates/rheon-core/src/gramfit/shard_merge.rs:1486:5: replace merge_rls -> Result<Rls, String> with Ok(Default::default())
+crates/rheon-core/src/hmm/switching.rs:1110:9: replace Hmm::sw_restored -> Result<Self, crate::StateError> with Ok(Default::default())
+crates/rheon-core/src/hmm/switching.rs:1121:13: delete match arm (None, None) in Hmm::sw_restored
+crates/rheon-core/src/hoeffding_tree_classifier/split.rs:163:5: replace clip_from_pooled -> f64 with 0.0
+crates/rheon-core/src/hoeffding_tree_classifier/split.rs:163:5: replace clip_from_pooled -> f64 with 1.0
+crates/rheon-core/src/hoeffding_tree_classifier/split.rs:163:5: replace clip_from_pooled -> f64 with -1.0
+crates/rheon-core/src/kalman/smooth.rs:659:9: replace Smoother::is_valid -> bool with true
+crates/rheon-core/src/kalman/smooth.rs:659:9: replace Smoother::is_valid -> bool with false
+crates/rheon-core/src/kalman/smooth.rs:681:29: replace && with || in Smoother::is_valid
+crates/rheon-core/src/kalman/smooth.rs:676:29: replace && with || in Smoother::is_valid
+crates/rheon-core/src/kalman/smooth.rs:676:48: replace || with && in Smoother::is_valid
+crates/rheon-core/src/kalman/smooth.rs:676:61: replace == with != in Smoother::is_valid
+crates/rheon-core/src/kalman/smooth.rs:676:66: replace * with + in Smoother::is_valid
+crates/rheon-core/src/kalman/smooth.rs:676:66: replace * with / in Smoother::is_valid
+crates/rheon-core/src/kalman/smooth.rs:682:33: replace || with && in Smoother::is_valid
+crates/rheon-core/src/kalman/smooth.rs:681:44: replace == with != in Smoother::is_valid
+crates/rheon-core/src/kalman/smooth.rs:682:64: replace && with || in Smoother::is_valid
+crates/rheon-core/src/kalman/smooth.rs:682:46: replace && with || in Smoother::is_valid
+crates/rheon-core/src/kalman/smooth.rs:682:37: delete ! in Smoother::is_valid
+crates/rheon-core/src/kalman/smooth.rs:682:78: replace == with != in Smoother::is_valid
+crates/rheon-core/src/krls/kernel.rs:199:9: replace KernelEval<'_>::eval_slice with ()
+crates/rheon-core/src/realized/series.rs:142:9: replace LmRing::resum with ()
+crates/rheon-core/src/realized/series.rs:420:9: replace Series::rebuild with ()
+crates/rheon-core/src/realized/series.rs:540:9: replace Series::read_nonfinite with ()
+crates/rheon-core/src/sarima/est.rs:767:9: replace Buffer::push_break with ()
+crates/rheon-core/src/sarima/est.rs:767:36: replace && with || in Buffer::push_break
+crates/rheon-core/src/sarima/est.rs:767:12: delete ! in Buffer::push_break
+crates/rheon-core/src/sarima/est.rs:767:39: delete ! in Buffer::push_break
+crates/rheon-core/src/sarima/est.rs:774:9: replace Buffer::ends_in_break -> bool with true
+crates/rheon-core/src/sarima/est.rs:774:9: replace Buffer::ends_in_break -> bool with false
+crates/rheon-core/src/sarima/est.rs:774:28: replace == with != in Buffer::ends_in_break
+crates/rheon-core/src/special/bessel.rs:52:5: replace bessel_k01e -> (f64, f64) with (0.0, 0.0)
+crates/rheon-core/src/special/bessel.rs:52:5: replace bessel_k01e -> (f64, f64) with (0.0, 1.0)
+crates/rheon-core/src/special/bessel.rs:52:5: replace bessel_k01e -> (f64, f64) with (0.0, -1.0)
+crates/rheon-core/src/special/bessel.rs:52:5: replace bessel_k01e -> (f64, f64) with (1.0, 0.0)
+crates/rheon-core/src/special/bessel.rs:52:5: replace bessel_k01e -> (f64, f64) with (1.0, 1.0)
+crates/rheon-core/src/special/bessel.rs:52:5: replace bessel_k01e -> (f64, f64) with (1.0, -1.0)
+crates/rheon-core/src/special/bessel.rs:52:5: replace bessel_k01e -> (f64, f64) with (-1.0, 0.0)
+crates/rheon-core/src/special/bessel.rs:52:5: replace bessel_k01e -> (f64, f64) with (-1.0, 1.0)
+crates/rheon-core/src/special/bessel.rs:52:5: replace bessel_k01e -> (f64, f64) with (-1.0, -1.0)
+crates/rheon-core/src/special/beta.rs:108:5: replace front -> f64 with 0.0
+crates/rheon-core/src/special/beta.rs:108:5: replace front -> f64 with 1.0
+crates/rheon-core/src/special/beta.rs:108:5: replace front -> f64 with -1.0
+crates/rheon-core/src/special/beta.rs:145:5: replace inv_beta -> f64 with 0.0
+crates/rheon-core/src/special/beta.rs:145:5: replace inv_beta -> f64 with 1.0
+crates/rheon-core/src/special/beta.rs:145:5: replace inv_beta -> f64 with -1.0
+crates/rheon-core/src/special/beta.rs:367:5: replace beta_inc_inv -> f64 with 0.0
+crates/rheon-core/src/special/beta.rs:367:5: replace beta_inc_inv -> f64 with 1.0
+crates/rheon-core/src/special/beta.rs:367:5: replace beta_inc_inv -> f64 with -1.0
+crates/rheon-core/src/special/gamma.rs:246:5: replace prefix -> f64 with 0.0
+crates/rheon-core/src/special/gamma.rs:246:5: replace prefix -> f64 with 1.0
+crates/rheon-core/src/special/gamma.rs:246:5: replace prefix -> f64 with -1.0
+crates/rheon-core/src/special/gamma.rs:630:5: replace gamma_inv -> f64 with 0.0
+crates/rheon-core/src/special/gamma.rs:630:5: replace gamma_inv -> f64 with 1.0
+crates/rheon-core/src/special/gamma.rs:630:5: replace gamma_inv -> f64 with -1.0
+crates/rheon-core/src/special/normal.rs:163:5: replace ndtri_ln -> f64 with 0.0
+crates/rheon-core/src/special/normal.rs:163:5: replace ndtri_ln -> f64 with 1.0
+crates/rheon-core/src/special/normal.rs:163:5: replace ndtri_ln -> f64 with -1.0

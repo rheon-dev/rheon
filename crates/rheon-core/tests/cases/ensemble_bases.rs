@@ -191,7 +191,7 @@ pub(super) fn cases() -> Vec<Case> {
             },
             restore: restore::<BoostingClassifierModel>,
             n_features: K,
-            targets: Targets::Class(2),
+            targets: Targets::Binary,
             before: 400,
         },
         regressor(

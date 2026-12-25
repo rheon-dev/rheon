@@ -1121,3 +1121,7 @@ impl ScaleState {
 #[cfg(test)]
 #[path = "scale_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "scale_ab_tests.rs"]
+mod ab_tests;

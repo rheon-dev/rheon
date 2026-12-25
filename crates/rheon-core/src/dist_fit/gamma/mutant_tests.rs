@@ -8,16 +8,15 @@ const ZETA2: f64 = std::f64::consts::PI * std::f64::consts::PI / 6.0;
 const ZETA3: f64 = 1.202_056_903_159_594_3;
 
 /// Stirling's tail is what is left of `ln Γ(a)` once
-/// `(a − ½) ln a − a + ½ ln 2π` is taken off. At `a = 20`, the smallest it
-/// is asked for, every term of the series down to `a⁻⁹` is above the
-/// rounding of that difference.
+/// `(a − ½) ln a − a + ½ ln 2π` is taken off, here by mpmath at 60 digits.
+/// At `a = 20`, the smallest it is asked for, the series cut after `a⁻⁹` is
+/// `1·10⁻¹⁷` off and one cut after `a⁻⁷` is `1.6·10⁻¹⁵` off. The difference
+/// itself cannot be taken in doubles to this: `ln Γ(20)` rounds by `7·10⁻¹⁵`.
 #[test]
 fn stirlings_tail_is_the_rest_of_ln_gamma() {
-    let a: f64 = 20.0;
-    let want = libm::lgamma(a)
-        - ((a - 0.5) * libm::log(a) - a + 0.5 * libm::log(2.0 * std::f64::consts::PI));
-    let got = stirling_tail(a);
-    assert!((got - want).abs() < 1e-13, "{got:e} {want:e}");
+    let want = 0.004_166_319_691_996_922;
+    let got = stirling_tail(20.0);
+    assert!((got - want).abs() < 3e-17, "{got:e} {want:e}");
 }
 
 /// The information's `g(a) = ln a − ψ(a)` for a shape so small that `1/a`

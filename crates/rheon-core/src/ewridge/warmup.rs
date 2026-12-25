@@ -181,12 +181,26 @@ impl EwRidge {
 
     /// The deflators of `sig2`'s fold, the first slot's of each target, as
     /// the state stands before the row is learned, at the sizes the gate
-    /// reads: none (every one 1) off the bound or under a hierarchical prior.
+    /// reads: none (every one 1) off the bound, and 1 for a target read
+    /// under a hierarchical prior ([`Self::read_under_prior`]).
     /// In lists lent from the thread ([`DEFLATOR_BUFS`]) only when needed,
     /// and set back when the value drops.
     pub(super) fn sig2_deflators(&self, bound: bool) -> Sig2Deflators {
-        if !bound || self.cfg.prior_weight.is_some() {
+        if !bound {
             return Sig2Deflators::Uniform(1.0);
+        }
+        if self.cfg.prior_weight.is_some() {
+            let m = self.cfg.n_targets;
+            if (0..m).all(|j| self.read_under_prior(j)) {
+                return Sig2Deflators::Uniform(1.0);
+            }
+            let mut b = DEFLATOR_BUFS.take().unwrap_or_default();
+            self.gate_sizes_into(&mut b);
+            let p = self.combo_coefficients(0);
+            let DeflatorBufs { eps, sizes, .. } = &mut *b;
+            eps.clear();
+            eps.extend(sizes.iter().enumerate().map(|(j, n)| self.eps_of(j, p, *n)));
+            return Sig2Deflators::Bufs(Some(b));
         }
         if self.win.is_none() {
             if self.cfg.target_gaps != TargetGaps::Pairwise {
@@ -225,6 +239,15 @@ impl EwRidge {
         Sig2Deflators::Bufs(Some(b))
     }
 
+    /// Target `j`'s deflator at `p` unknowns and Kish's size `n`, of a model
+    /// with a hierarchical prior: 1 while it is read under the prior.
+    fn eps_of(&self, j: usize, p: f64, n: Option<f64>) -> f64 {
+        if self.read_under_prior(j) {
+            return 1.0;
+        }
+        n.map_or(f64::INFINITY, |n| crate::bound_ratio(p, n))
+    }
+
     /// When unwindowed pairwise targets all hold bitwise identical weights
     /// and squared weights, every target shares one `n_kish` (computed once,
     /// with no TLS lend).
@@ -256,16 +279,28 @@ impl EwRidge {
     }
 
     /// Per slot, the spread's deflator `eps` as the state stands before the
-    /// row, under `Bound` and with no hierarchical prior (whose fit borrows
-    /// from its parent from the first row, and is folded as it is served),
-    /// at the sizes the noise gate reads. Infinite where the slot's target
-    /// has no Kish size above `p + 1`.
+    /// row, under `Bound`, at the sizes the noise gate reads. Infinite where
+    /// the slot's target has no Kish size above `p + 1`. A target read under
+    /// a hierarchical prior borrows from its parent from the first row, and
+    /// is folded as it is served, at 1; `false` where every target is.
     pub(super) fn spread_eps_into(&self, out: &mut Vec<f64>) -> bool {
-        if !self.inflation_form.is_bound() || self.cfg.prior_weight.is_some() {
+        if !self.inflation_form.is_bound() {
             return false;
         }
         let nc = self.cfg.n_combos();
         out.clear();
+        if self.cfg.prior_weight.is_some() {
+            if (0..self.cfg.n_targets).all(|j| self.read_under_prior(j)) {
+                return false;
+            }
+            crate::scratch::lend(&DEFLATOR_BUFS, |b| {
+                self.gate_sizes_into(b);
+                for (j, n) in b.sizes.iter().enumerate() {
+                    out.extend((0..nc).map(|c| self.eps_of(j, self.combo_coefficients(c), *n)));
+                }
+            });
+            return true;
+        }
         if self.win.is_none() {
             if self.cfg.target_gaps != TargetGaps::Pairwise {
                 let (of, grams) = (&self.acc.grams.of, &self.acc.grams.grams);

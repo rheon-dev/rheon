@@ -1,0 +1,98 @@
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "sup_abs_bm_cdf"
+mutation = "replace < with <="
+line_has = "if term < 1e-18 {"
+why = """as `kolmogorov_cdf`'s: summed to the end or cut at the first term \
+under 1e-18, the series is the same double at every one of 1.06 million \
+`x` from 1e-3 to 40"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "sup_abs_bm_cdf"
+mutation = "replace < with =="
+line_has = "if term < 1e-18 {"
+why = """the series is then summed to its 400th term, but the terms after the \
+first one under 1e-18 fall like `e^{−n²π²/(8x²)}` and sum to under half an \
+ulp of the partial sum: the same double at every one of 1.06 million `x` \
+from 1e-3 to 40"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "bernoulli"
+mutation = "replace < with <="
+line_has = "if z.abs() < 1e-8 {"
+why = """they differ only at `|z| = 1e-8` exactly, a floating-point \
+coincidence of the flux arithmetic that the solve can meet only below `c = \
+0.02`, where its mass is at its rounding floor (the law's own value \
+underflows)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "boundary_cdf"
+mutation = "replace < with <="
+line_has = "while t < t_end {"
+why = """they differ only when `t`, a sum of steps of 0.002, lands exactly on \
+`t_end`, a logarithm of `c`, a floating-point coincidence; and then by one \
+more step of a solve that has settled (doubling `t_end` moves the result \
+by under 1e-14)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "boundary_quantile"
+mutation = "replace > with >="
+line_has = "if !(p > 0.0 && p < 1.0) || !(0.0..0.5).contains(&gamma) {"
+why = """the guard is redundant: for a `p` outside (0, 1) \
+`sup_abs_bm_quantile` returns NaN, for a `γ` outside [0, 1/2) \
+`boundary_cdf` does, and the regula falsi carries a NaN through to the \
+result, so every form of the guard gives NaN for the same inputs"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "boundary_quantile"
+mutation = "replace && with ||"
+line_has = "if !(p > 0.0 && p < 1.0) || !(0.0..0.5).contains(&gamma) {"
+why = """the guard is redundant (see `replace > with >=`): a `p` it lets \
+through returns NaN by way of `sup_abs_bm_quantile`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "boundary_quantile"
+mutation = "replace < with <="
+line_has = "if !(p > 0.0 && p < 1.0) || !(0.0..0.5).contains(&gamma) {"
+why = """the guard is redundant (see `replace > with >=`): `p = 1` returns \
+NaN by way of `sup_abs_bm_quantile`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "boundary_quantile"
+mutation = "replace || with &&"
+line_has = "if !(p > 0.0 && p < 1.0) || !(0.0..0.5).contains(&gamma) {"
+why = """the guard is redundant (see `replace > with >=`): a bad `p` returns \
+NaN by way of `sup_abs_bm_quantile`, a bad `γ` by way of `boundary_cdf`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "boundary_quantile"
+mutation = "replace < with <="
+line_has = "while fhi < 0.0 {"
+why = """they differ only when `boundary_cdf(q0 + 1)` is `p` exactly, a \
+floating-point coincidence, and then both return `q0 + 1`: the original as \
+the bracket's right end, the mutant as its left"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "boundary_quantile"
+mutation = "replace < with <="
+line_has = "if fm.abs() < 1e-11 || (hi - lo).abs() < 1e-9 {"
+why = """both mutants: they differ only when a step's residual is exactly \
+1e-11 or the bracket exactly 1e-9 wide, a floating-point coincidence no \
+input can be built to reach"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "boundary_quantile"
+mutation = "replace < with <="
+line_has = "if fm < 0.0 {"
+why = """`fm = 0` never reaches this line: the stopping test just above breaks \
+on `|fm| < 1e-11`; a NaN fails both alike"""

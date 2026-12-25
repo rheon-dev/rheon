@@ -87,13 +87,13 @@ fn wald_per_unit_kappa(theta: &[f64; 4], fixed_loc: bool) -> f64 {
 }
 
 /// The shape is identified where its joint Wald statistic, `x' (κV)⁻¹ x`,
-/// passes `χ²₂(0.90)`'s 5.138: at a Kish ratio just under the one where it is
+/// passes 5.138, the 0.95 quantile of `½χ²₁ + ½χ²₂`: at a Kish ratio just under the one where it is
 /// equal, and not just over, with the location fitted or fixed.
 #[test]
 fn the_shape_is_identified_where_its_joint_statistic_passes() {
     for theta in [[0.0, 0.0, 0.2, 0.4], [1.0, -0.5, 0.1, -0.6]] {
         for fixed in [false, true] {
-            let edge = wald_per_unit_kappa(&theta, fixed) / WALD2_95;
+            let edge = wald_per_unit_kappa(&theta, fixed) / 5.138_380_785_321_452;
             assert!(edge > 0.0);
             let under = held(theta, edge * (1.0 - 1e-6));
             assert_eq!(under.shape_status(&theta, fixed), TStatus::Identified);
@@ -171,8 +171,9 @@ fn a_cells_probability_is_the_difference_of_the_distribution_function() {
 }
 
 /// The lattice information sums its far tails in coarse bins read at the
-/// continuous density's score, `eval`'s, in the stepped coordinates: the sum
-/// taken over that score is the lattice's information.
+/// continuous density's score, `eval`'s, in the stepped coordinates. This
+/// checks that choice alone: the expected sum is the same walk as the code's,
+/// with that score named for its tails.
 #[test]
 fn the_lattice_informations_tails_read_the_densitys_score() {
     let (theta, width) = ([0.0, 0.0, 0.3, 0.9], 1.0);

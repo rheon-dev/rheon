@@ -369,7 +369,17 @@ fn each_targets_deflator_is_at_its_own_size() {
     }
     let mut c = cfg(1);
     c.prior_weight = Some(1.0);
+    // Under a prior given to it a target is folded as served; with a
+    // `prior_weight` and no prior it is gated as the model alone.
+    let mut m = bound(c.clone());
+    let rows = learn(&mut m, 9, |_, _| false);
+    close(
+        m.sig2_deflators(true).at(0),
+        eps(3.0, kish(&rows.w, |_| true)),
+        "no prior",
+    );
     let mut m = bound(c);
+    m.set_dynamic_prior(Some(vec![vec![0.0; 3]])).unwrap();
     learn(&mut m, 9, |_, _| false);
     assert_eq!(m.sig2_deflators(true).at(0), 1.0);
 }
@@ -402,13 +412,18 @@ fn the_spread_has_no_deflator_off_the_bound_or_under_a_prior() {
     learn(&mut off, 9, |_, _| false);
     let mut c = cfg(1);
     c.prior_weight = Some(1.0);
-    let mut prior = bound(c);
+    let mut prior = bound(c.clone());
+    prior.set_dynamic_prior(Some(vec![vec![0.0; 3]])).unwrap();
     learn(&mut prior, 9, |_, _| false);
     for m in [off, prior] {
-        let mut out = vec![-7.0];
-        assert!(!m.spread_eps_into(&mut out));
-        assert_eq!(out, vec![-7.0]);
+        assert!(!m.spread_eps_into(&mut Vec::new()));
     }
+    // A `prior_weight` with no prior given is the model alone.
+    let mut alone = bound(c);
+    let rows = learn(&mut alone, 9, |_, _| false);
+    let mut out = Vec::new();
+    assert!(alone.spread_eps_into(&mut out));
+    close(out[0], eps(3.0, kish(&rows.w, |_| true)), "no prior");
 }
 
 /// Pairwise targets alike to the bit share one size, held apart where either
