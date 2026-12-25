@@ -30,7 +30,7 @@ import sys
 
 # The test oracles, and the test-only modules that non-test code reads under
 # `cfg(test)` (switches, counters, the test pool).
-ALWAYS = r"^oracle(::|$)|(^|::)(switches|test_pool|held)$|^hmm::tests_(584|shape|stabilized|factor)$"
+ALWAYS = r"^oracle(::|$)|(^|::)(switches|test_pool|held|costs)$|^hmm::tests_(584|shape|stabilized|factor)$"
 
 
 def main() -> None:
