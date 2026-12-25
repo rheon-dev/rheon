@@ -2457,6 +2457,9 @@ impl OnlineModel for Lasso {
 mod mutant_tests;
 
 #[cfg(test)]
+mod late_window_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
