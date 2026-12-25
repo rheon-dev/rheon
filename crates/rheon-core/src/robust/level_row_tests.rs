@@ -289,3 +289,10 @@ fn an_older_state_of_a_fit_that_reads_no_level_gets_no_store() {
         assert!(old.level.is_empty(), "{loss:?} {huber_scale:?}");
     }
 }
+
+/// A store's centre holds one `f64` a feature, which the state's size counts.
+#[test]
+fn a_centre_holds_a_mean_for_each_feature() {
+    let (m, _) = learned(0, 3);
+    assert_eq!(m.level[0].centre().held_bytes(), 2 * 8);
+}
