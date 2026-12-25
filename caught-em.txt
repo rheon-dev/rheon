@@ -80,3 +80,15 @@ crates/rheon-core/src/hoeffding_tree_classifier/split.rs:407:23: replace * with 
 crates/rheon-core/src/hoeffding_tree_classifier/split.rs:407:23: replace * with / in PooledClipPlan::clip
 crates/rheon-core/src/hoeffding_tree_classifier/split.rs:407:69: replace < with == in PooledClipPlan::clip
 crates/rheon-core/src/hoeffding_tree_classifier/split.rs:407:69: replace < with > in PooledClipPlan::clip
+crates/rheon-core/src/hoeffding_tree_classifier/split.rs:197:44: replace * with / in clip_to_nonzero_span
+crates/rheon-core/src/hoeffding_tree_classifier/split.rs:197:29: replace * with / in clip_to_nonzero_span
+crates/rheon-core/src/hoeffding_tree_classifier/split.rs:197:51: replace - with + in clip_to_nonzero_span
+crates/rheon-core/src/hoeffding_tree_classifier/split.rs:199:20: replace < with == in clip_to_nonzero_span
+crates/rheon-core/src/hoeffding_tree_classifier/split.rs:199:50: replace > with == in clip_to_nonzero_span
+crates/rheon-core/src/hoeffding_tree_classifier/split.rs:199:50: replace > with < in clip_to_nonzero_span
+crates/rheon-core/src/hoeffding_tree_classifier/split.rs:199:76: replace * with + in clip_to_nonzero_span
+crates/rheon-core/src/hoeffding_tree_classifier/split.rs:199:76: replace * with / in clip_to_nonzero_span
+crates/rheon-core/src/hoeffding_tree_classifier/split.rs:199:56: replace * with + in clip_to_nonzero_span
+crates/rheon-core/src/hoeffding_tree_classifier/split.rs:199:56: replace * with / in clip_to_nonzero_span
+crates/rheon-core/src/hoeffding_tree_classifier/split.rs:199:94: replace < with == in clip_to_nonzero_span
+crates/rheon-core/src/hoeffding_tree_classifier/split.rs:199:94: replace < with > in clip_to_nonzero_span
