@@ -316,7 +316,7 @@ fn a_state_in_comoments_from_schema_69_on_loads_as_saved() {
         means: Some([vec![-1.0; d], vec![1.0; d]].concat()),
         covs: Some(
             (0..2 * d * d)
-                .map(|i| f64::from(u8::from(i % (d * d) % (d + 1) == 0)))
+                .map(|i| f64::from(u8::from((i % (d * d)).is_multiple_of(d + 1))))
                 .collect(),
         ),
         ..cfg(d, Decay::Lam(0.9))
