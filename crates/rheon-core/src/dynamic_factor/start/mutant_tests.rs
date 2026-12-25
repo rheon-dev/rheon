@@ -1029,3 +1029,24 @@ fn the_subspace_iteration_stops_once_it_has_converged() {
         assert!((2..200).contains(&taken), "r {r}: {taken} rounds");
     }
 }
+
+/// The start is a function of its rows: the same rows give the same first
+/// parameters and the same accepted fit, to the bit, loadings' turn and all.
+#[test]
+fn the_same_rows_give_the_same_start() {
+    let s = Shape::new(5, 2, 1, true);
+    let rows = panel(5, 80, 11, 0.4);
+    let omega = omega_of(&rows);
+    let data = flat(&rows);
+    let (means, sds) = moments(&s, &data, &omega).unwrap();
+    let bits = |p: &Params| -> Vec<u64> {
+        [&p.lam, &p.mu, &p.s2, &p.tr]
+            .iter()
+            .flat_map(|v| v.iter().map(|x| x.to_bits()))
+            .collect()
+    };
+    let first = || bits(&pca_start(&s, &data, &omega, &means, &sds).unwrap());
+    assert_eq!(first(), first());
+    let accepted = || bits(&fit(&s, &data, 1, MIN_RESIDUAL_DOF).ok().unwrap().params);
+    assert_eq!(accepted(), accepted());
+}
