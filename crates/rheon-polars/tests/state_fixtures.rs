@@ -3705,6 +3705,9 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
             } else if hst_reference_weight::kept(schema, f.name) {
                 // Rule 5's eightieth exception.
                 hst_reference_weight::tier_a(&kind, &again, current, f, &what);
+            } else if holt_by_clock::kept(schema, f.name) {
+                // Rule 5's hundred-and-seventh exception (PLAN 908).
+                holt_by_clock::tier_a(&kind, &again, current, f, &what);
             } else if held_prior::unscaled_spread(schema, f.name) {
                 // Rule 5's hundred-and-fourth exception (PLAN 888).
                 held_prior::spread_tier_a(&kind, &again, current, f, &what);
@@ -3809,6 +3812,8 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     &robust_cover::within(schema, f.name),
                     // Rule 5's ninety-ninth exception (PLAN 885).
                     &conformal_own_step::within(schema, f.name),
+                    // Rule 5's hundred-and-seventh exception (PLAN 908).
+                    &holt_by_clock::within(schema, f.name),
                 ]
                 .concat();
                 // Rule 5's fifty-ninth exception.
@@ -3840,7 +3845,7 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     want,
                     &format!("{what}: {name}"),
                 );
-                if windowed {
+                if windowed || holt_by_clock::kept(schema, f.name) {
                     same_within(
                         &format!("{what}: {name}, the first row"),
                         &got.slice(0, 1),
@@ -4448,6 +4453,8 @@ mod glm_reread;
 mod hac_review;
 #[path = "state_fixtures_extra/held_prior.rs"]
 mod held_prior;
+#[path = "state_fixtures_extra/holt_by_clock.rs"]
+mod holt_by_clock;
 #[path = "state_fixtures_extra/hst_reference_weight.rs"]
 mod hst_reference_weight;
 #[path = "state_fixtures_extra/kept_as_stored.rs"]

@@ -67,3 +67,38 @@ finite) or infinite (an infinite end or a rise that overflowed, over a \
 finite width, so `x - x1` is finite); `x - x1` is below 0 and not 0, so \
 `0 * d` and `0 / d` are both a zero and `inf * d` and `inf / d` the same \
 infinity (the slope NaN gives NaN either way)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/isotonic.rs"
+function = "Isotonic::merge_parts"
+mutation = "replace || with &&"
+line_has = "if self.cfg.windowed() || self.ring.is_some() {"
+why = "a state holds a ring exactly where its settings are windowed: `new` makes it so and `has_shape` refuses a restored state where it is not"
+
+[[equivalent]]
+file = "crates/rheon-core/src/isotonic.rs"
+function = "Isotonic::has_shape"
+mutation = "replace - with /"
+line_has = "(1..n).all(|i| (t.x[i - 1], t.v[i - 1]) <= (t.x[i], t.v[i]))"
+why = """a windowed state's rows are also held to the ring's rows sorted by `(x, y)`, to the bit, which refuses whatever order this clause would"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/isotonic/fit.rs"
+function = "pava"
+mutation = "replace > with >="
+line_has = "if n > 1 {"
+why = "`n` of 0 has returned, and at `n` of 1 the write to `r[1]` is in bounds (`r` holds `n + 1`) and never read: the backward fill reads `r[0]` alone"
+
+[[equivalent]]
+file = "crates/rheon-core/src/isotonic/fit.rs"
+function = "isotonic"
+mutation = "replace > with >="
+line_has = "if lo > f64::NEG_INFINITY || hi < f64::INFINITY {"
+why = "`lo >= -inf` is every `lo`, so the clip always runs, and a clip to infinite ends leaves a finite value as it is (the pooled values are finite: rows are)"
+
+[[equivalent]]
+file = "crates/rheon-core/src/isotonic/fit.rs"
+function = "isotonic"
+mutation = "replace < with <="
+line_has = "if lo > f64::NEG_INFINITY || hi < f64::INFINITY {"
+why = "`hi <= inf` is every `hi`, so the clip always runs, and a clip to infinite ends leaves a finite value as it is (the pooled values are finite: rows are)"

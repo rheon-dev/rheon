@@ -96,12 +96,12 @@ sigma2: 1.070
 
 ## Fit seasonal Holt-Winters with `holt`
 
-When you want explicit smoothing half-lives, multiplicative seasonality, or a damped trend without maximum-likelihood optimization, use `rp.spec.holt` with `seasonal="add"` or `seasonal="mul"`. On unit-weighted row clocks, it reproduces statsmodels' `ExponentialSmoothing` recursion operation for operation while supporting arbitrary clocks and weights.
+When you want explicit smoothing half-lives, multiplicative seasonality, or a damped trend without maximum-likelihood optimization, use `rp.spec.holt` with `seasonal="add"` or `seasonal="mul"`. From given starting states on unit-weighted row clocks, it reproduces statsmodels' `ExponentialSmoothing` recursion operation for operation while supporting arbitrary clocks and weights.
 
 1. **Choose `seasonal="add"` or `seasonal="mul"` and set `seasonal_periods`.** Use `"add"` when seasonal swings have constant amplitude. Use `"mul"` when swings scale proportionally with the level (every target value must stay strictly positive, or the row is tagged `target_not_positive` and skipped for learning).
 2. **Set `half_life`, `trend_half_life`, and `seasonal_half_life`.** Setting `seasonal_half_life=float("inf")` freezes seasonal factors at their starting values. On a temporal clock, pass `period` (such as `period="1d"`) so each of the `seasonal_periods` slots covers `period / seasonal_periods`.
 3. **Optionally damp the trend with `damping_half_life`.** Damping multiplies the carried trend by `0.5 ** (1 / damping_half_life)` per clock unit so long extrapolations level off rather than diverging.
-4. **Choose `start="heuristic"` or `start="known"`.** Seasonal and damped `holt` forms require one of these two starts. `start="heuristic"` fits initial states from the first five seasons (withholding them as `below_warm_rows` or `below_min_weight`), while `start="known"` starts immediately from `initial_level`, `initial_trend`, and `initial_seasonal`.
+4. **Choose `start="heuristic"` or `start="known"`.** Seasonal and damped `holt` forms require one of these two starts. `start="heuristic"` fits initial states from the first five seasons (withholding them as `below_warm_rows` or `below_min_weight`), while `start="known"` starts immediately from `initial_level`, `initial_trend`, and `initial_seasonal`. `holt` reads a known start as the state of a fit that has run for a long time on rows like the ones to come. It reads a heuristic one as an estimate from the rows it held, so its gains begin larger and settle over a few half-lives. The rows set their own rate and unit of weight, and several rows in one bucket each count.
 
 This recipe fits additive damped Holt-Winters and multiplicative Holt-Winters on `hourly.parquet` (where `y` stays strictly positive) and inspects the learned seasonal terms:
 

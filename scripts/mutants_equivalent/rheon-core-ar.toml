@@ -61,3 +61,47 @@ function = "<impl OnlineModel for Ar>::read_key_holds"
 mutation = "replace match guard f.read_differs_at(stamp) with true"
 line_has = "Some(f) if f.read_differs_at(stamp) => f.read_key_holds(stamp, key),"
 why = """every fit takes every row, so where any fit's read differs, the first fit's does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ar.rs"
+function = "Ar::definite"
+mutation = "replace < with <="
+line_has = "if l.len() < n * n {"
+why = """`l` is the model's `work.l`, empty or already `n × n` for the model's `n`\
+(`select_order` sizes it the same): each form resizes it to `n × n` where\
+it is empty, and where it is `n × n` the resize does nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ar.rs"
+function = "Ar::definite"
+mutation = "replace * with +"
+line_has = "if l.len() < n * n {"
+why = """`l` is the model's `work.l`, empty or already `n × n` for the model's `n`\
+(`select_order` sizes it the same): each form resizes it to `n × n` where\
+it is empty, and where it is `n × n` the resize does nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ar.rs"
+function = "Ar::definite"
+mutation = "replace * with /"
+line_has = "if l.len() < n * n {"
+why = """`l` is the model's `work.l`, empty or already `n × n` for the model's `n`\
+(`select_order` sizes it the same): each form resizes it to `n × n` where\
+it is empty, and where it is `n × n` the resize does nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ar.rs"
+function = "Ar::definite"
+mutation = "replace > with >="
+line_has = "                if !(d > 0.0 && a > Self::DEFINITE * d) {"
+columns = [24]
+why = """at `d = 0` the pivot `a = d − s` is at most 0 and not above `1e-10 · d = 0`,\
+so the second clause refuses it as the first does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ar.rs"
+function = "Ar::definite"
+mutation = "replace > with >="
+line_has = "let a = d - s;\n            if !(d > 0.0 && a > Self::DEFINITE * d) {"
+columns = [20]
+why = "as on the centred form's line: at `d = 0` the second clause refuses the pivot"
