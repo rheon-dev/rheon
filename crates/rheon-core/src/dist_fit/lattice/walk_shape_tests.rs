@@ -12,7 +12,7 @@ fn assert_near(got: [f64; 3], want: [f64; 3], what: &str) {
     let root = (want[0] * want[2]).sqrt();
     for (i, scale) in [want[0], root, want[2]].into_iter().enumerate() {
         assert!(
-            (got[i] - want[i]).abs() <= 1e-7 * scale.abs(),
+            (got[i] - want[i]).abs() <= 1e-8 * scale.abs(),
             "{what}: entry {i}, {got:?} not {want:?}"
         );
     }
@@ -47,8 +47,8 @@ fn a_heavy_weibull_laws_information_is_the_integral_past_its_bins() {
 }
 
 /// A gamma law of a small shape, under a step a millionth of its scale: the bins
-/// cover a sliver by `floc`, and the panels past them are long, up to `1/a`
-/// below the bulk at `ln scale`.
+/// cover a sliver by `floc`, and the panels past them are long, half the way to
+/// the bulk at `ln scale` each.
 #[test]
 fn a_small_gamma_shapes_information_is_the_integral_past_its_bins() {
     for (a, want) in [
