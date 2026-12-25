@@ -552,3 +552,16 @@ fn a_normal_square_is_told_by_its_bits() {
         assert_eq!(sum_squares(&v[..n]), want);
     }
 }
+
+/// The robust errors leave out what the fit does: a column with no pivot has
+/// an infinite penalty, and one with a pivot none.
+#[test]
+fn a_column_with_no_pivot_is_held_in_the_bread() {
+    let mut m = model(3, 200.0);
+    let mut out = Vec::new();
+    for (x, y, d, w) in rows(2, 60, 14) {
+        feed(&mut m, &[(vec![x[0], 0.87, x[1]], y, d, w)]);
+    }
+    assert!(m.bread_penalty_into(0, 1.0, &mut out));
+    assert_eq!(out, [0.0, 0.0, f64::INFINITY, 0.0]);
+}

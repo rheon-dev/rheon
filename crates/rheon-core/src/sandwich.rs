@@ -1518,6 +1518,20 @@ impl Sandwich {
         }
     }
 
+    /// The features of `idx` the fit is free to move: all but those `pen`
+    /// holds, by an infinite penalty. A held coefficient has no error, and its
+    /// column may be another's copy or never move, in which case the bread
+    /// over it is singular but for its rounding, whose inverse is no variance.
+    fn free<'a>(&self, idx: &'a [usize], pen: Option<&[f64]>) -> std::borrow::Cow<'a, [usize]> {
+        let off = usize::from(self.intercept);
+        let held = |i: usize| pen.is_some_and(|p| p.get(i + off) == Some(&f64::INFINITY));
+        if idx.iter().any(|&i| held(i)) {
+            idx.iter().copied().filter(|&i| !held(i)).collect()
+        } else {
+            std::borrow::Cow::Borrowed(idx)
+        }
+    }
+
     /// The penalty `pen` (the layout `coef` reads, the bread's units) added
     /// to `bread`, the `p × p` bread over `pos`, in the frame the sums are
     /// kept in. For a quantile fit, the fit's Hessian is `f (B + P)`, and
@@ -1867,13 +1881,16 @@ impl Sandwich {
     /// layout `coef` reads and the bread's units, a sum over rows at the
     /// sandwich's own weights ([`Self::weight_sum`]). In the frame the sums
     /// are kept in, about the features' origin `c`, a penalty `p₀` on the
-    /// intercept is `p₀ (θ₀ − c'θ)²`, so it adds off the diagonal too.
+    /// intercept is `p₀ (θ₀ − c'θ)²`, so it adds off the diagonal too. An
+    /// infinite one holds the coefficient, whose error is NaN and which the
+    /// others' are read without.
     pub fn standard_errors_penalized(
         &self,
         idx: &[usize],
         hac: bool,
         pen: Option<&[f64]>,
     ) -> Option<Vec<f64>> {
+        let idx = &*self.free(idx, pen);
         let off = usize::from(self.intercept);
         let p = idx.len() + off;
         let scale = self.ready_scale()?;
@@ -1898,6 +1915,7 @@ impl Sandwich {
         hac: bool,
         pen: Option<&[f64]>,
     ) -> (Option<Vec<f64>>, Option<Vec<f64>>) {
+        let idx = &*self.free(idx, pen);
         let off = usize::from(self.intercept);
         let Some(scale) = self.ready_scale() else {
             return (None, None);
@@ -1949,6 +1967,7 @@ impl Sandwich {
         kind: RobustSeType,
         pen: Option<&[f64]>,
     ) -> Option<Vec<f64>> {
+        let idx = &*self.free(idx, pen);
         let off = usize::from(self.intercept);
         let p = idx.len() + off;
         let (meat, scale) = self.variant_meat_and_scale(kind, p)?;

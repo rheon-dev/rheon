@@ -316,3 +316,20 @@ class TestNoPrior:
         for i in range(14, self.N):
             assert coef[i][4] == 0.0, i
             assert errors[i][4] is None and None not in errors[i][:4], i
+
+    @pytest.mark.parametrize("dead", ["constant", "copy"])
+    def test_robust_errors_leave_it_out_too(self, dead: str):
+        df = self.stream(np.ones(3), np.zeros(3), 1.0)
+        df = df.with_columns(x9=pl.lit(0.87) if dead == "constant" else 1.7 * pl.col("x1"))
+        kw = {"emit_robust_se": True, "robust_se_lags": 2}
+        base, more = self.fit(df, **kw), self.fit(df, ["x0", "x1", "x2", "x9"], **kw)
+        read = 0
+        for name in ("se_coef_hc0", "se_coef_hac"):
+            a, b = (o["m"].struct.field(name).to_list() for o in (base, more))
+            for i in range(self.N):
+                assert (a[i] is None) == (b[i] is None), (name, i)
+                if a[i] is not None:
+                    read += 1
+                    assert b[i][4] is None
+                    assert np.allclose(b[i][:4], a[i], rtol=1e-6), (name, i)
+        assert read > self.N

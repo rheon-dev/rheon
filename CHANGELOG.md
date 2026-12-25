@@ -55,8 +55,8 @@ functions or window operators, outside the `Moves:` grammar.
     past 1e13 after some 50 half-lives.
   - The noise gate credits no prior, so it withholds 10 rows at three features
     where it withheld 9.
-  - With a feature that repeats another, `emit_robust_se`'s errors are null,
-    where the prior had held them finite.
+  - `emit_robust_se` leaves out such a feature too: its errors are null, and
+    the others' are those of the fit without it.
   - `check()` holds `rls` to no level or scale of its features unless a prior
     is given.
 

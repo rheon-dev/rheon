@@ -1830,6 +1830,16 @@ impl OnlineModel for Rls {
         };
         out.clear();
         out.resize(self.cfg.k_total(), self.cfg.delta * p * self.prior_unit().1);
+        // Without a prior a column with no pivot has its coefficient held at
+        // 0 ([`absent`]); under constraints they place it.
+        if self.bare() && self.cfg.constraints.is_none() {
+            let k = self.cfg.k_total();
+            for (i, p) in out.iter_mut().enumerate() {
+                if self.r[base(k, i) + i] == 0.0 {
+                    *p = f64::INFINITY;
+                }
+            }
+        }
         true
     }
 
