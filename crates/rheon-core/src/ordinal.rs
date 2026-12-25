@@ -502,6 +502,8 @@ mod recheck_tests;
 mod review_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod undone_tests;
 
 pub use link::OrdinalLink;
 
