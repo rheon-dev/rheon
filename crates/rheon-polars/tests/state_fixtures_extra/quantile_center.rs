@@ -62,7 +62,8 @@ fn the_profile_center_fixture_freezes_each_bins_anchor() {
     let firsts = all
         .iter()
         .filter(|(p, v)| is(p, ".center") && v.as_str() == Some("first"));
-    assert_eq!(firsts.count(), 2);
+    // Two operators, each in the formula the file keeps and in its own state.
+    assert_eq!(firsts.count(), 4);
     let origins: Vec<f64> = all
         .iter()
         .filter(|(p, _)| is(p, ".origin"))

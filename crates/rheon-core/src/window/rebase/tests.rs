@@ -384,6 +384,11 @@ fn a_loss_is_read_at_equal_weights() {
     assert_eq!(of(1.0, 5, 50, 2.0, Some((4.0, true))), (1.0, 0.0));
     assert_eq!(of(1.0, 5, 50, 2.0, Some((4.1, true))), (1.0, 0.0));
     assert_eq!(of(1.0, 5, 0, 2.0, None), (5.0, 1.0));
+    // One row, and a spread within the rounding of a weight 1e6 times less.
+    assert_eq!(of(1.0, 1, 50, 2.0, Some((3.0, true))).1, 0.0);
+    let near = 4.0 * (1.0 - 1e-9);
+    assert_eq!(of(1e6, 5, 50, 2.0, Some((near, true))).1, 0.0);
+    assert!(of(1e3, 5, 50, 2.0, Some((near, true))).1 > 0.0);
     let one_row = ByWeight::of(1.0, 5, 50, 2.0, Some((4.0, true)));
     assert_eq!(one_row.loss(1e30, 1e-9, 5), Loss::None);
     assert_eq!(one_row.loss(1e30, 0.0, 5), Loss::None);
@@ -417,8 +422,12 @@ fn a_column_whose_run_is_forgotten_starts_no_window_over() {
         }
         moments_loss(&cov, &old.unwrap(), 1.0)
     };
-    for level in [0.0, 0.3, 1e3, -1e8] {
+    // Held, after a value past its own by 1e9 and after ordinary ones.
+    for level in [0.0, 0.3, -1.0] {
         assert_eq!(run(level, 0.0, level + 1e9), Loss::Half, "{level}");
+    }
+    for level in [0.3, 1e3, -1e8] {
+        assert_eq!(run(level, 0.0, level + 1.0), Loss::None, "{level}");
     }
     for level in [0.0, 0.3, 1e3] {
         assert_eq!(run(level, 1.0, 1e9), Loss::All, "{level}");
@@ -432,13 +441,18 @@ fn a_column_whose_run_is_forgotten_starts_no_window_over() {
     );
 }
 
-/// Both sides of the mean's rounding.
+/// The mean's rounding, and both sides of what an unproven column's is held
+/// to: half the digits of the value it holds.
 #[test]
-fn a_mean_tells_a_move_past_its_rounding() {
-    let floor = 64.0 * f64::EPSILON * (2.0 + 3.0 * 5.0 + 2.0 * 5.0 + 5.0);
-    let at = |x: f64| moved((2.0, 3.0), (5.0, 5.0), x, 1.0, 4);
-    assert!(!at(5.0));
-    assert!(!at(5.0 + 0.99 * floor));
-    assert!(at(5.0 + 1.01 * floor));
-    assert!(at(5.0 - 1.01 * floor));
+fn a_mean_is_good_to_the_largest_value_held() {
+    let (mean, rounding) = mean_left((2.0, 3.0), (5.0, 4.0), 1.0, 4);
+    assert_eq!(mean, 7.0);
+    let terms = 2.0 + 3.0 * 5.0 + 2.0 * 4.0;
+    assert_eq!(rounding, 64.0 * f64::EPSILON * terms);
+    let mark = 2f64.powi(-26);
+    for value in [1.0, -1.0] {
+        assert_eq!(unproven(value, mark), Loss::None);
+        assert_eq!(unproven(value, 1.001 * mark), Loss::Half);
+    }
+    assert_eq!(unproven(0.0, 1e-300), Loss::Half);
 }

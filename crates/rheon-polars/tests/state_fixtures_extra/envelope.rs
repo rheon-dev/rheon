@@ -53,7 +53,7 @@ fn every_current_fixture_is_written_in_the_envelope() {
             ("checkpoint", 1),
             ("merge", 6),
             ("refresh_time", 6),
-            ("windows", 21)
+            ("windows", 22)
         ]
     );
     // A checkpoint's stages, each a whole state of its kind; and the bank's

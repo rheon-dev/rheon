@@ -4,7 +4,8 @@
 
 use super::*;
 use crate::window::rebase::{
-    ByWeight, Loss, loss, moments_loss, moments_stay, shares, target_stays, variance, weight_left,
+    ByWeight, Loss, loss, mean_left, moments_loss, moments_stay, shares, target_stays, unproven,
+    variance, weight_left,
 };
 
 impl Acc {
@@ -18,8 +19,7 @@ impl Acc {
     /// where its square has none, and a target that does not move has none
     /// (Cauchy-Schwarz). So a target's loss is `All` only where a
     /// cross-moment stands above its own rounding ([`Self::moves_with_a_slot`]),
-    /// and otherwise `Half`, by which its sums are rebased and go on from no
-    /// spread, which is right for one that does not move.
+    /// and otherwise what [`unproven`] says.
     pub(crate) fn loss(&self, old: &AccSnap, f: f64) -> Loss {
         let (Some(told), false) = (old.tm.as_ref(), self.grams.has_pending()) else {
             return Loss::None;
@@ -58,7 +58,9 @@ impl Acc {
             let l = ByWeight::of(g, rows, self.cross.nj[j], w, Some(q)).loss(before, left, rows);
             worst = worst.max(match l {
                 Loss::All if !self.moves_with_a_slot(old, j, (ratio, g), before, rows) => {
-                    Loss::Half
+                    let m = (self.tm.means()[j], told.means()[j]);
+                    let (mean, rounding) = mean_left((ratio, g), m, before, rows);
+                    unproven(mean, rounding)
                 }
                 l => l,
             });

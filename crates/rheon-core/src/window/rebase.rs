@@ -25,8 +25,10 @@
 //!   ([`Snapshots::start_over`]), and the weight it reports is that of the
 //!   rows it is read from. So may a column be that did not move, for which 0 is
 //!   right: only one known to have moved starts the window over, by what is
-//!   linear in it, its mean ([`moved`]) or a target's cross-moments. Past about
-//!   1e14 spreads those have no digit either, and the sums are rebased.
+//!   linear in it, its mean ([`mean_left`]) or a target's cross-moments. One
+//!   not known to have is left as it is, or rebased where the value left was
+//!   far enough past its own ([`unproven`]). Past about 1e14 spreads what is
+//!   linear has no digit either, and the sums are rebased.
 //!
 //! The marks read what the last value to leave took, not one before it: of two
 //! in a window, 1e9 and then 1e5, the first is followed by a rebuild that keeps
@@ -140,7 +142,9 @@ pub(crate) struct ByWeight {
 impl ByWeight {
     /// Of a window of `rows` and weight `w`, `g = W/W_R`, among `all` learned;
     /// `q` its squares' sum and whether that keeps a digit
-    /// ([`crate::sqsum::window_q`]), `None` where none is kept at all.
+    /// ([`crate::sqsum::window_q`]), `None` where none is kept at all. One row
+    /// has no spread, and neither has a window whose `spread` is no more than
+    /// the rounding its weight carries, `ε·g`.
     pub(crate) fn of(g: f64, rows: u64, all: u64, w: f64, q: Option<(f64, bool)>) -> Self {
         let n = rows as f64;
         let inverse = match q {
@@ -150,7 +154,11 @@ impl ByWeight {
         };
         Self {
             heavier: (g * n / all.max(1) as f64).max(1.0),
-            spread: (1.0 - inverse).max(0.0),
+            spread: if rows <= 1 || 1.0 - inverse <= super::rounding_floor(g) {
+                0.0
+            } else {
+                1.0 - inverse
+            },
         }
     }
 
@@ -340,8 +348,8 @@ pub(crate) fn target_stays(shares: (f64, f64), (c, c_mid, d): (f64, f64, f64)) -
 /// value on the last one. The first is forgotten where rows come late, and a
 /// feature that did not move then leaves the same rounding as one whose spread
 /// is lost. So a feature's loss is [`Loss::All`] only where it is known to have
-/// moved ([`moved`]), and otherwise [`Loss::Half`], by which its sums go on
-/// from no spread, as is right for one that did not.
+/// moved, the window's mean ([`mean_left`]) not being its last value, and
+/// otherwise what [`unproven`] says.
 #[inline]
 fn worst(
     now: Sums<'_>,
@@ -362,10 +370,17 @@ fn worst(
     let by_weight = ByWeight::of(shares.1, rows, all, w, q);
     let lost = |i: usize| {
         let (before, left) = of(i);
-        let moves = |x| moved(shares, (now.m[i], m_old[i]), x, before, rows);
-        match by_weight.loss(before, left, rows) {
-            Loss::All if !last(i).is_some_and(moves) => Loss::Half,
-            l => l,
+        match (by_weight.loss(before, left, rows), last(i)) {
+            (Loss::All, None) => Loss::None,
+            (Loss::All, Some(x)) => {
+                let (mean, rounding) = mean_left(shares, (now.m[i], m_old[i]), before, rows);
+                if (mean - x).abs() > rounding + super::rounding_floor(x.abs()) {
+                    Loss::All
+                } else {
+                    unproven(x, rounding)
+                }
+            }
+            (l, _) => l,
         }
     };
     (0..now.m.len())
@@ -378,15 +393,33 @@ fn worst(
 /// A snapshot's weight, its squares' sum and low part, and its count of rows.
 type Edge = (f64, Option<f64>, Option<f64>, Option<u64>);
 
-/// Whether a feature took another value than its last, `x`, inside the window:
-/// the window's mean is then not `x`. The mean is linear in the feature, and
-/// keeps digits where its square has none: its rounding is `ε` of the largest
-/// value the sums have held, at most `√(n·B)`, and of the means at their level.
+/// The mean of the rows left in a window and what its rounding can be. It is
+/// linear in the values, and keeps digits where their square has none: `ε` of
+/// the largest the sums have held, at most `√(n·B)`, and of the means at their
+/// level.
 #[inline]
-fn moved((ratio, g): (f64, f64), (m, m_old): (f64, f64), x: f64, before: f64, rows: u64) -> bool {
-    let mean = m - ratio * (m_old - m);
-    let terms = (rows as f64 * before).sqrt() + g * m.abs() + ratio * m_old.abs() + x.abs();
-    (mean - x).abs() > super::rounding_floor(terms)
+pub(crate) fn mean_left(
+    (ratio, g): (f64, f64),
+    (m, m_old): (f64, f64),
+    before: f64,
+    rows: u64,
+) -> (f64, f64) {
+    let terms = (rows as f64 * before).sqrt() + g * m.abs() + ratio * m_old.abs();
+    (m - ratio * (m_old - m), super::rounding_floor(terms))
+}
+
+/// The [`Loss`] of a column that leaves a remainder of rounding and is not
+/// known to have moved, about `value` with a mean good to `rounding`. One that
+/// holds a value has lost nothing, and its sums are left as they are, unless
+/// half the digits of the value itself are gone, as after one 1e9 times it:
+/// then they are rebuilt, whatever the column did.
+#[inline]
+pub(crate) fn unproven(value: f64, rounding: f64) -> Loss {
+    if rounding > value.abs() / HALF_THE_DIGITS {
+        Loss::Half
+    } else {
+        Loss::None
+    }
 }
 
 impl Moments {
