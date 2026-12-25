@@ -49,3 +49,18 @@ crates/rheon-core/src/realized/series.rs:241:53: replace * with / in lm_jump
 crates/rheon-core/src/realized/series.rs:241:49: replace * with + in lm_jump
 crates/rheon-core/src/realized/series.rs:241:49: replace * with / in lm_jump
 crates/rheon-core/src/realized/series.rs:247:13: replace <= with > in lm_jump
+crates/rheon-core/src/ensemble/bagging.rs:387:9: replace OnlineBaggingClassifier<M>::min_weight_kish -> bool with true
+crates/rheon-core/src/ensemble/bagging.rs:387:9: replace OnlineBaggingClassifier<M>::min_weight_kish -> bool with false
+crates/rheon-core/src/ensemble/bagging.rs:396:9: replace OnlineBaggingClassifier<M>::set_min_weight_kish with ()
+crates/rheon-core/src/ensemble/bagging.rs:401:9: replace OnlineBaggingClassifier<M>::target_kish_into -> bool with true
+crates/rheon-core/src/ensemble/bagging.rs:401:9: replace OnlineBaggingClassifier<M>::target_kish_into -> bool with false
+crates/rheon-core/src/ensemble/bagging.rs:1235:9: replace OnlineBaggingRegressor<M>::min_weight_kish -> bool with true
+crates/rheon-core/src/ensemble/bagging.rs:1235:9: replace OnlineBaggingRegressor<M>::min_weight_kish -> bool with false
+crates/rheon-core/src/ensemble/bagging.rs:1244:9: replace OnlineBaggingRegressor<M>::set_min_weight_kish with ()
+crates/rheon-core/src/ensemble/bagging.rs:1249:9: replace OnlineBaggingRegressor<M>::target_kish_into -> bool with true
+crates/rheon-core/src/ensemble/bagging.rs:1249:9: replace OnlineBaggingRegressor<M>::target_kish_into -> bool with false
+crates/rheon-core/src/ensemble/boosting.rs:429:9: replace OnlineBoostingClassifier<M>::min_weight_kish -> bool with true
+crates/rheon-core/src/ensemble/boosting.rs:429:9: replace OnlineBoostingClassifier<M>::min_weight_kish -> bool with false
+crates/rheon-core/src/ensemble/boosting.rs:438:9: replace OnlineBoostingClassifier<M>::set_min_weight_kish with ()
+crates/rheon-core/src/ensemble/boosting.rs:443:9: replace OnlineBoostingClassifier<M>::target_kish_into -> bool with true
+crates/rheon-core/src/ensemble/boosting.rs:443:9: replace OnlineBoostingClassifier<M>::target_kish_into -> bool with false
