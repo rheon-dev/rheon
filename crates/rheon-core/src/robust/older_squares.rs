@@ -108,3 +108,7 @@ fn step(rows: f64, lam: f64, taken: u64) -> f64 {
 #[cfg(test)]
 #[path = "older_squares_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "older_squares_edge_tests.rs"]
+mod edge_tests;
