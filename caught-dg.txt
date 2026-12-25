@@ -13,3 +13,37 @@ crates/rheon-core/src/sarima/est.rs:2213:24: replace && with || in Est::buffer
 crates/rheon-core/src/sarima/est.rs:2213:47: replace >= with < in Est::buffer
 crates/rheon-core/src/sarima/est.rs:2213:71: replace * with / in Est::buffer
 crates/rheon-core/src/sarima/est.rs:2214:36: replace >= with < in Est::buffer
+crates/rheon-core/src/sarima/est.rs:1098:17: replace + with - in ols
+crates/rheon-core/src/sarima/est.rs:1098:17: replace + with * in ols
+crates/rheon-core/src/sarima/est.rs:1098:13: replace * with / in ols
+crates/rheon-core/src/sarima/est.rs:1115:10: replace <= with > in grid
+crates/rheon-core/src/sarima/est.rs:1122:23: replace /= with %= in grid
+crates/rheon-core/src/sarima/est.rs:1122:23: replace /= with *= in grid
+crates/rheon-core/src/sarima/est.rs:1131:23: delete - in grid
+crates/rheon-core/src/sarima/est.rs:1182:5: replace best_loglik -> Option<f64> with None
+crates/rheon-core/src/sarima/est.rs:1216:22: replace / with * in fit
+crates/rheon-core/src/sarima/est.rs:1225:33: replace * with / in fit
+crates/rheon-core/src/sarima/est.rs:1259:37: replace > with >= in fit
+crates/rheon-core/src/sarima/est.rs:1264:29: replace * with / in fit
+crates/rheon-core/src/sarima/est.rs:1299:18: replace > with == in fit
+crates/rheon-core/src/sarima/est.rs:1299:18: replace > with < in fit
+crates/rheon-core/src/sarima/est.rs:1299:33: replace > with < in fit
+crates/rheon-core/src/sarima/est.rs:1304:19: replace > with < in fit
+crates/rheon-core/src/sarima/est.rs:1304:35: replace > with == in fit
+crates/rheon-core/src/sarima/est.rs:1304:35: replace > with < in fit
+crates/rheon-core/src/sarima/est.rs:1305:13: delete field sp from struct Shape expression in fit
+crates/rheon-core/src/sarima/est.rs:1306:13: delete field sq from struct Shape expression in fit
+crates/rheon-core/src/sarima/est.rs:1314:62: replace * with + in fit
+crates/rheon-core/src/sarima/est.rs:1314:62: replace * with / in fit
+crates/rheon-core/src/sarima/est.rs:1315:24: replace || with && in fit
+crates/rheon-core/src/sarima/est.rs:1315:30: replace < with == in fit
+crates/rheon-core/src/sarima/est.rs:1602:27: replace / with % in Run::of
+crates/rheon-core/src/sarima/est.rs:1602:38: replace * with + in Run::of
+crates/rheon-core/src/sarima/est.rs:1750:47: replace && with || in Run::slot
+crates/rheon-core/src/sarima/est.rs:1761:78: replace * with / in Run::slot
+crates/rheon-core/src/sarima/est.rs:1766:27: replace * with / in Run::slot
+crates/rheon-core/src/sarima/est.rs:1781:31: replace += with -= in Run::slot
+crates/rheon-core/src/sarima/est.rs:1781:31: replace += with *= in Run::slot
+crates/rheon-core/src/sarima/est.rs:1781:41: replace - with + in Run::slot
+crates/rheon-core/src/sarima/est.rs:1782:29: replace += with -= in Run::slot
+crates/rheon-core/src/sarima/est.rs:1782:39: replace * with + in Run::slot
