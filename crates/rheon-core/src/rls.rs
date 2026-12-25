@@ -3785,3 +3785,6 @@ mod floor_tests;
 mod gate_tests;
 #[cfg(test)]
 mod leverage_tests;
+
+#[cfg(test)]
+mod definition_tests;
