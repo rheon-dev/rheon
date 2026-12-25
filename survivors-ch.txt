@@ -1,3 +1,0 @@
-crates/rheon-core/src/lasso/face.rs:96:22: replace == with != in definite
-crates/rheon-core/src/lasso/face.rs:182:27: replace > with >= in step
-crates/rheon-core/src/lasso/face.rs:217:44: replace * with / in along
