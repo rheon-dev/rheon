@@ -1286,3 +1286,7 @@ impl OnlineModel for VectorAr {
 mod settle;
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[path = "vector_ar/outgrow_tests.rs"]
+mod outgrow_tests;

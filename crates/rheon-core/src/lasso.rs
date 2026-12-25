@@ -5906,3 +5906,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "lasso/bytes_tests.rs"]
+mod bytes_tests;
