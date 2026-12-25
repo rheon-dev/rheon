@@ -162,7 +162,9 @@ pub(super) fn prox_root(eta: f64, c: f64, y: f64, m: f64) -> Option<Root> {
         while passes < PROX_PASSES {
             let next = u - (u - a - c * mu) / (1.0 + c * m * mu / u);
             if !(next > u && next.is_finite()) {
-                at_root = (next - u).abs() <= ROOT_ROUNDING * (1.0 + 1.0 / m) * u;
+                // Below the least normal double a step can round to none.
+                at_root = u >= f64::MIN_POSITIVE
+                    && (next - u).abs() <= ROOT_ROUNDING * (1.0 + 1.0 / m) * u;
                 break;
             }
             u = next;

@@ -18,7 +18,6 @@ fn the_power_links_step_reaches_its_root_at_extreme_powers() {
         (1.1, 1.0, 1.0, 1000.0, 1.000_105_249_117_331_2),
         (0.9, 1000.0, 0.0, 1000.0, 1.009_164_393_858_762_2),
         (-10.0, 10.0, 0.0, 0.001, 0.033_900_567_987_083_585),
-        (5.0, 1.0, 1.0, 1000.0, 4.0),
         (-3.0, 2.0, 0.5, 1000.0, 0.999_084_311_920_948_5),
         (2.0, 0.001, 3.0, 0.001, 1.997_999_308_093_144),
         (
@@ -43,6 +42,12 @@ fn the_power_links_step_reaches_its_root_at_extreme_powers() {
         let r = got.unwrap();
         assert!((r.mu.ln() + m * r.u.ln()).abs() < 1e-9, "{at}: {}", r.mu);
     }
+}
+
+/// A root whose mean is no double gives no step: `4^(−1000)`.
+#[test]
+fn the_power_links_step_is_none_where_its_mean_underflows() {
+    assert!(prox_root(5.0, 1.0, 1.0, 1000.0).is_none());
 }
 
 /// `f(u) = u − η + c (y − u^(−m))` is below 0 just under the step's index

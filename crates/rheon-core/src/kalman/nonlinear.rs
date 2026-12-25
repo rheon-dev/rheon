@@ -1521,7 +1521,10 @@ impl RowPosterior<'_> {
                 t *= 0.5;
             }
             if !moved {
-                settled = true;
+                // No step lowers `f`: at the mode, or where `f`'s own digits
+                // are fewer than the step needs (a binomial's `ln(1 − μ)`
+                // near `μ = 1`), which the slope settles.
+                settled = near;
                 break;
             }
         }
@@ -1738,6 +1741,7 @@ impl Kalman {
     ///
     /// Where the row's own curvature is not positive, Newton's steps can
     /// close on the mode too slowly to reach it in [`MAX_NEWTON_STEPS`]:
+    /// or stop short of it where `f` has too few digits to show a decrease:
     /// the sign change of `f'` is then bracketed and bisected
     /// ([`RowPosterior::bracketed`]), which `δ/v` makes sure is there.
     #[inline(never)]
