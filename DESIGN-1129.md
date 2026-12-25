@@ -1,7 +1,8 @@
 # PLAN 1129: a feature that had one value and then moves (design, not for merging)
 
-For the coordinator's review. Nothing here is built on the branch. The figures come from a prototype outside the tree, on `robust.rs` as it stood at bfa7f5c03. The merged
-code differs from that in test hooks only.
+For the coordinator's review. **Section 10, added after the design was sent, has a wider form that measured better and that I now recommend, and the one thing against it.** The rule of
+sections 2 to 9 is what the branch builds until the review answers. The figures of sections 4 to 8 come from a prototype outside the tree, on `robust.rs` as it stood at bfa7f5c03; the
+merged code differs from that in test hooks only.
 
 **The cure is contained: about 40 lines in `robust.rs`, no state, no schema change.** I would take it into 2.3.0.
 
@@ -53,13 +54,14 @@ In the streams below it was met about once in each.
 ## 3. Both sides of each condition
 
 - **The feature lacks spread, or has very little.** With a small variance the leverage is large, and the bound in place brings the row to its target and no further, almost
-  wholly by that feature's slope. With none, a least-squares row alone in that direction does the same. So the two sides meet: in both, the first row is met by the feature's slope.
+  wholly by that feature's slope. With none, a least-squares row alone in that direction does the same. So the two sides meet on the first row. They do not on the rows after it: a row held
+  by the bound leaves no curvature, and one that enters does (section 10).
 - **The row moves it, or does not.** A row at the feature's old value says nothing of its slope, and its deviation is 0. It keeps the nudge, which reads the other features'
   leverage rightly. This is every row of a stream with a feature that never varies: no bit moves there.
 - **Outside the band, or inside.** Inside, the row already enters the Gram. Only (1) applies, and in a stream run on this build the cross-moment is 0 there already, or a rounding.
 - **A feature that varies.** Never touched. Two features that were equal and then part are not touched either: both have spread, and the ridge holds their difference.
 - **Decay.** Mean-form moments keep the ratio of variance to mean square until it is lost to rounding, so a flag off for some half-lives still has spread and the bound in place
-  serves it. A flag off for so long that it lacks spread is new again.
+  serves it. **This was wrong in one respect**, found when the build was measured: the variance fades and is never 0 again, but the ridge comes to outweigh it. Section 10.
 
 It is a condition on the Gram and the row. It counts no rows and has no tuned number.
 
@@ -86,9 +88,9 @@ The 50 left on a flag is the first row it fires on at an effect of 50, which no 
 and `standardize`. **Bits moved**: a stream from its first row that moves a feature that lacked spread, whether that row is outside the band or, by a rounding, inside. Indicators that turn on
 moved 330 of 480 streams, rare flags 372 of 480. These are common data, so `Moves: quantile.*` is a real move for people with flags, and the table is what they get for it.
 
-**Cost**: +0.08%, 0.10%, 0.26% and 0.24% of a row's instructions at 1, 5, 20 and 50 features (cachegrind, a normal stream). Whether any feature lacks spread is read once a solve and
-kept beside the nudge's working space. That is not state: it is read from the Gram, and a loaded model reads it again. Only where one does is the row looked at. The extra solve
-comes once for each feature that turns on.
+**Cost**, as built: +1.3%, 1.3%, 0.7% and 0.4% of a row's instructions at 1, 5, 20 and 50 features (cachegrind, a normal stream). The prototype read whether any feature lacks spread
+once a solve and kept it, at 0.08% to 0.26%. That could part a loaded model from one that never stopped, since a variance can underflow between two solves. So the build reads it
+on each row, from the state: a feature is looked at only where the fit's slope is exactly 0. The extra solve comes once for each feature that turns on.
 
 **No state**, and nothing grows.
 
@@ -140,6 +142,43 @@ its definition through `crate::oracle`, each side of the four conditions, two ta
 holds a filled cross-moment; the brief's stream through the bank. `docs/models/regression.md`, a CHANGELOG entry with its Performance line, the text for saved states.
 
 **If it is not taken**: until then, leave the feature out until it has varied, or start the model again (a new group or session) when it first moves. `huber` and `expectile` have no such fault.
+
+## 10. A wider form, found while building
+
+**What the rule above leaves.** A flag on 1 row in 200 at a half-life of 20 is 4.4 off at its own rows (5 is never learning it), and at 100 rows 1.2. Now and then the flag's row falls outside
+the band by its noise. It then adds no curvature, while the gap between flags takes the spread down by `2^-10`. After two or three such rows in a run the ridge outweighs the spread, the
+slope goes, and every later flag is outside for good. The variance is not 0, so the rule does not see it. The code before did the same, or worse.
+
+**The form.** A row outside the band whose step would pass its own residual, `|step| u'A^-1 u > |r|`, is not cut to the residual. It enters at the secant weight and is solved on, as in (2) and
+(3). A feature that lacks spread stays as in (1) to (3): it is the limit, with no leverage to read. The bound of task 1017 stays for the steps that are under this line one by one and
+pass their target together.
+
+**Why there.** `|step| u'A^-1 u > |r|` is `v h > 1`, `v` the secant weight and `h` the row's leverage over the band's weight: the row's own curvature is more than all the band has along it.
+It is where the present bound starts to bind, so it brings no number. A row that has entered has `v h / (1 + v h) < 1` after it, so one like it does not fire next.
+
+**Measured** on top of the rule as built, 12 to 40 streams a cell:
+
+| | rule as built | wider |
+|---|---|---|
+| a flag on 1 row in 200, at the flag: half-life 20 / 100 / 500, the median | 4.39 / 1.23 / 0.26 | 0.40 / 0.29 / 0.19 |
+| two features equal for 1,500 rows, then apart: worst | 187 | 2.3 |
+| a feature starts to vary: worst | 21 | 2.0 |
+| a shift of 100 deviations (1017): worst at 0.5 / 0.99 | 1.5 / 2.5 | 0.73 / 1.2 |
+| a shift of 10,000: worst at 0.5 | 143 | 0.57 |
+| heavy-tailed features, no change: mean error of the last 300 rows | 1 | 0.96 to 1.01, lower in 19 of 20 cells |
+| normal features | 1 | 0.98 to 1.00 |
+| a row's instructions at 1, 5, 20 and 50 features, over the code before | +1.3%, 1.3%, 0.7%, 0.4% | +1.1%, 0.7%, 0.0%, -0.1% |
+
+It fires on 0 to 6 rows of a stream of 3,000. Without the solve on the row it is worse at 0.99 (9.4 after a shift of 100).
+
+**What is against it.**
+
+- **It moves a kept fixture, so it needs a numbered relaxation from the owner.** `v75/quantile_refit_done` parts at row 14 by 1.47e-2 of `1 + |frozen|`, past what the hundred-and-twelfth
+  exception allows it. The test stops at the first, so there may be more. The current set is written the same. The goldens pass. The bank's fixtures were not run under it.
+- **It moves ordinary streams.** Of 120 each: heavy-tailed 69 to 119 by half-life; normal 79 at a half-life of 20, 18 at 100, 5 at 500 and none without one.
+- Its outputs after a shift are not 1017's, whose figures and text would be written again.
+
+**Two features whose combination is new** (each moved before): the rule as built never meets them, and they are sound without it: 0.012 to 0.041 off at the median over the last 300 rows.
 
 ## Not checked
 
