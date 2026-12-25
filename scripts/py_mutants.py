@@ -631,6 +631,10 @@ class Copy:
         env["VIRTUAL_ENV"] = str(venv)
         env["PYO3_PYTHON"] = str(venv / "bin" / "python")
         env["RHEON_TEST_BINARIES"] = str(self.work.binaries)
+        # Several jobs' OpenMP threads (XGBoost's, LightGBM's) spinning for each
+        # other on a few cores take minutes over a second's test; asleep, they
+        # compute the same.
+        env.setdefault("OMP_WAIT_POLICY", "passive")
         return env
 
     def pytest(self, args: list[str], *, skip: set[str], limit: float, first: bool = True) -> Run:
