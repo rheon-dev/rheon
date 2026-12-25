@@ -1,0 +1,37 @@
+crates/rheon-core/src/kalman.rs:4274:9: replace <impl OnlineModel for Kalman>::min_weight_kish -> bool with false
+crates/rheon-core/src/kalman.rs:4278:9: replace <impl OnlineModel for Kalman>::set_min_weight_kish with ()
+crates/rheon-core/src/kalman.rs:4509:52: replace != with == in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4515:25: replace && with || in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4514:25: replace && with || in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4517:45: replace != with == in <impl OnlineModel for Kalman>::row_gram_leverage_into
+crates/rheon-core/src/kalman.rs:4765:55: replace * with + in <impl OnlineModel for Kalman>::predict
+crates/rheon-core/src/kalman.rs:4765:55: replace * with / in <impl OnlineModel for Kalman>::predict
+crates/rheon-core/src/kalman.rs:4766:74: replace || with && in <impl OnlineModel for Kalman>::predict
+crates/rheon-core/src/kalman.rs:4774:55: replace / with % in <impl OnlineModel for Kalman>::predict
+crates/rheon-core/src/kalman.rs:4774:55: replace / with * in <impl OnlineModel for Kalman>::predict
+crates/rheon-core/src/kalman.rs:4775:52: replace == with != in <impl OnlineModel for Kalman>::predict
+crates/rheon-core/src/kalman.rs:4775:60: delete ! in <impl OnlineModel for Kalman>::predict
+crates/rheon-core/src/kalman.rs:4776:71: replace * with + in <impl OnlineModel for Kalman>::predict
+crates/rheon-core/src/kalman.rs:4776:71: replace * with / in <impl OnlineModel for Kalman>::predict
+crates/rheon-core/src/kalman.rs:4776:56: delete - in <impl OnlineModel for Kalman>::predict
+crates/rheon-core/src/kalman.rs:4776:63: replace / with % in <impl OnlineModel for Kalman>::predict
+crates/rheon-core/src/kalman.rs:4776:63: replace / with * in <impl OnlineModel for Kalman>::predict
+crates/rheon-core/src/kalman.rs:4784:55: replace * with / in <impl OnlineModel for Kalman>::predict
+crates/rheon-core/src/kalman.rs:4785:74: replace || with && in <impl OnlineModel for Kalman>::predict
+crates/rheon-core/src/kalman.rs:4785:54: replace || with && in <impl OnlineModel for Kalman>::predict
+crates/rheon-core/src/kalman.rs:4785:83: replace && with || in <impl OnlineModel for Kalman>::predict
+crates/rheon-core/src/kalman.rs:4788:44: delete ! in <impl OnlineModel for Kalman>::predict
+crates/rheon-core/src/kalman.rs:4794:58: replace / with % in <impl OnlineModel for Kalman>::predict
+crates/rheon-core/src/kalman.rs:4794:58: replace / with * in <impl OnlineModel for Kalman>::predict
+crates/rheon-core/src/kalman.rs:4108:71: replace + with * in <impl pulp::WithSimd for MatvecSymLanes<'_>>::with_simd
+crates/rheon-core/src/kalman.rs:4115:22: replace > with >= in <impl pulp::WithSimd for MatvecSymLanes<'_>>::with_simd
+crates/rheon-core/src/kalman.rs:4122:26: replace + with - in <impl pulp::WithSimd for MatvecSymLanes<'_>>::with_simd
+crates/rheon-core/src/kalman.rs:4122:26: replace + with * in <impl pulp::WithSimd for MatvecSymLanes<'_>>::with_simd
+crates/rheon-core/src/kalman.rs:4260:9: replace <impl OnlineModel for Kalman>::own_reason -> crate::Reason with Default::default()
+crates/rheon-core/src/kalman.rs:4274:9: replace <impl OnlineModel for Kalman>::min_weight_kish -> bool with true
+crates/rheon-core/src/kalman.rs:4284:9: replace <impl OnlineModel for Kalman>::target_kish_into -> bool with true
+crates/rheon-core/src/kalman.rs:4284:9: replace <impl OnlineModel for Kalman>::target_kish_into -> bool with false
+crates/rheon-core/src/kalman.rs:4775:57: replace && with || in <impl OnlineModel for Kalman>::predict
+crates/rheon-core/src/kalman.rs:4793:53: replace && with || in <impl OnlineModel for Kalman>::predict  # caught by kalman/dj_predict_tests.rs, proven by hand
+crates/rheon-core/src/kalman.rs:4701:25: replace && with || in <impl OnlineModel for Kalman>::predict  # equivalent, listed
+crates/rheon-core/src/kalman.rs:4704:39: replace && with || in <impl OnlineModel for Kalman>::predict  # equivalent, listed

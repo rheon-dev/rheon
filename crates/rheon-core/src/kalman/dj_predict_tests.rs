@@ -164,3 +164,53 @@ fn predict_reports_what_step_would_under_noise_prior_and_reversion() {
     }
     assert!(finite_forecasts > 100_000, "{finite_forecasts}");
 }
+
+/// A diffuse intercept stays diffuse across the clock: a covariance whose
+/// intercept is unsized and whose slopes are sized takes no noise on it, nor
+/// the correction the slopes' noise would carry to it, and `predict`'s
+/// forecast variances are `step`'s. The state is set by hand: the filter's
+/// own first rows size the intercept before any slope.
+#[test]
+fn an_unsized_intercept_takes_no_noise_across_the_clock() {
+    for form in [CovarianceForm::Covariance, CovarianceForm::SquareRoot] {
+        let c = Case {
+            q: true,
+            prior: false,
+            revert: 0,
+            standardize: true,
+            share_p: false,
+            intercept: true,
+            noise: Noise::Units,
+            form,
+        };
+        let mut m = filter(c);
+        // Stationary features, so the moments drift from the anchor without
+        // passing the bound that re-maps it: the map's correction to the
+        // intercept is not 0.
+        let at = |i: usize| {
+            let t = i as f64;
+            [3.0 + (1.3 * t).sin(), -2.0 + (0.7 * t).cos()]
+        };
+        for i in 0..20 {
+            let x = at(i);
+            m.step(&x, &[Some(x[0] - x[1]), Some(x[1])], 1.0, 1.0);
+        }
+        let k = K + 1;
+        let (mut a, mut shift) = (vec![1.0; k], vec![0.0; k]);
+        m.map_into(&[true; 3], &mut a, &mut shift);
+        assert!(shift[1] != 0.0 && shift[2] != 0.0, "{shift:?}");
+        for p in &mut m.p {
+            for i in 0..k {
+                p[i] = 0.0;
+                p[i * k] = 0.0;
+            }
+        }
+        let x = at(20);
+        let y = [Some(1.0), Some(2.0)];
+        let read = m.predict(&x, 2.5);
+        let got = m.clone().step(&x, &y, 2.5, 1.0);
+        assert_eq!(bits(&read.pred), bits(&got.pred), "{form:?}");
+        assert_eq!(read.withheld, got.withheld, "{form:?}");
+        assert!(read.pred[2..].iter().any(|v| v.is_finite()), "{form:?}");
+    }
+}

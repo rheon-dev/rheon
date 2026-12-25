@@ -1,0 +1,3 @@
+crates/rheon-core/src/kalman.rs:4136:15: replace && with || in matvec_sym
+crates/rheon-core/src/kalman.rs:4136:10: replace >= with < in matvec_sym
+crates/rheon-core/src/kalman.rs:4136:28: replace == with != in matvec_sym

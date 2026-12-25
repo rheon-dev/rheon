@@ -923,3 +923,21 @@ function = "Kalman::finish_nonlinear_row"
 mutation = "replace > with >="
 line_has = "if self.cfg.standardize && weight > 0.0 {"
 why = """without `standardize` `follow_the_moments` finds no drift and returns, and a row of weight 0 leaves the moments where the last row's call left them"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "<impl OnlineModel for Kalman>::predict"
+mutation = "replace && with ||"
+line_has = "if aged && self.cfg.standardize {"
+why = """`a` and `c` are read only where `aged` holds, so forming them on an \
+unaged read changes nothing; and on an unstandardized filter `map_into` \
+gives `a = 1`, `c = 0`, what they already hold"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "<impl OnlineModel for Kalman>::predict"
+mutation = "replace && with ||"
+line_has = "let coupled = if aged && reverts {"
+why = """over no clock `phi` is 1 on every slot, and without reversion it \
+is 1 over any clock, so `phi` is what the other arm writes and `coupling` \
+finds `g = c (1 - 1) = 0` and couples nothing"""
