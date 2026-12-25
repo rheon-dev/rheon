@@ -2365,6 +2365,76 @@ functions or window operators, outside the `Moves:` grammar.
   fields of `emit_breaks` and `emit_tails`. Every chunking now gives the outputs and the saved
   state of the undivided stream, whose outputs do not move.
 
+- **`garch` steps to the nearest point inside its limits** (PLAN 1053). A step that would
+  leave the limits (`α, β ≥ 0`, `α + β ≤ 0.9999` and the like) goes to the
+  nearest point inside them. Where the usual sweeps do not settle, that point
+  is solved for exactly, and the exact solve could return one that is not the
+  nearest: with an input of a very large size, whose limit is in other units
+  than the rest, or in a corner where limits that cannot all hold at once
+  were taken together, a point outside them. Against 700-bit arithmetic on
+  5,596 random points over the four processes, with inputs up to `1e10`, 640
+  were wrong, and now none is.
+  - Where the nearest point is on a limit that does not push it, rounding
+    could leave the exact solve without an answer. It then takes the nearest
+    of the points it found inside the limits.
+  - It is also much cheaper. With eight inputs whose effect is 0 a solve took
+    about 4 ms and takes about 7 µs, and one of GJR's 10 µs and now 3 µs.
+  - Few fits reach it. Over 1,600 streams of 800 rows, at the limits and off
+    them, with inputs up to `1e9` and without, no fit without an input moved
+    by a bit; with inputs 15 had some output move, the final coefficients by
+    at most 2.3e-7 of themselves and the likelihood not at all. That is what
+    these streams showed and no bound: where the old point was far off, the
+    fit moves as far. A fit without an input can move too, where its data are
+    far from a GARCH process: on two streams of 300 rows of a linear signal,
+    a skewed-`t` fit's constant moved by 4.7e-8 of itself, and a coefficient
+    at its limit of 0 by 1e-20.
+  - A state saved by 2.2.0 or earlier goes on from the fit it holds, to the
+    bit until a step is solved for exactly, and from there under the new
+    solve. Of 4,000 saved states 144 reached such a step in up to 940 more
+    rows, and 8 moved, by at most 6.0e-8 in a coefficient. Nothing saved
+    changes, and nothing restarts.
+
+  Moves: `garch.*` from the first step that is solved for exactly, because
+  the old solve could return another point than the nearest.
+
+- **`rheon.gram.solve` reaches the optimum of bounded problems of very uneven
+  scale** (PLAN 1070, 1045, 1074). Under `coef_min`, `coef_max` or `coef_sum`, on a Gram matrix of
+  low rank whose features are in units a million apart or more, the solve
+  could stop short of the optimum and give the point it had come to. The
+  solver compared a number with the rounding of others far larger, or of its
+  own square. Each is now read beside the terms it is summed from: a slope
+  beside its own, whatever another feature's is; a slope under `1.5e-162`,
+  which was read as none; a sum of coefficients under about `1e-308`, which
+  was held to a rounding of 0; and a descent along features the data hardly
+  curve ends at its lowest point, where it ran on to a bound and came back
+  until the steps ran out.
+  - On random Gram matrices of rank 1 to 3 and 2 to 5 features, with units
+    from `1e-6` to `1e6`, 850 of 400,000 solves without a ridge or with one of
+    `1e-6` stopped short where the right-hand side was not one the rows could
+    give, and 4 do now; where it was, 27, and now 1. With units within `1e3`
+    of each other none did before or does now.
+  - The solver alone, given 3.2 million random problems with closed bounds,
+    each with an answer, of sums and slopes over many powers of ten, left
+    6,070 unsolved and now 49. No answer it called converged was wrong in
+    exact arithmetic, before or now.
+  - `ewridge`'s own fits do not reach such a scale. Over 4.9 million fits of
+    simulated streams, with columns equal, nearly equal, constant or `1e9`
+    apart in units, none changed its status, and 8 moved by any bit, all with
+    a sum and columns that are equal, nearly equal or sums of others. Those 8
+    had `ridge=0`; without `standardize`, a ridge under about `1e-14` of such
+    columns' second moments is lost to rounding, and a fit moves there as
+    well. Two of the 8 moved visibly, along the direction those columns
+    leave open: one now splits two equal columns equally, 69 and 69 where it
+    read 28 and 110. A state saved by 2.2.0 or earlier goes on from the fit it
+    holds, and nothing saved changes.
+  - A solve with a sum and collinear columns takes 2 to 7% longer (4 and 8
+    features, unridged); any other takes what it did.
+
+  Moves: `ewridge.coef` and `ewridge.pred` with `coef_sum` and collinear
+  columns, under `ridge=0` or, without `standardize`, a ridge under about
+  `1e-14` of those columns' second moments, because the sum is taken out about
+  its largest coefficient where the first one hid a slope.
+
 - **A bounded or fixed-sum fit no longer depends on the fit before it where
   features are collinear** (PLAN 1019). `ewridge` under `coef_min`, `coef_max` or
   `coef_sum` started each solve from its last fit. Between two equal columns,

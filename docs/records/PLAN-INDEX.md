@@ -856,3 +856,7 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 961. **`dynamic_factor`'s start accepts independent series far more often than its test promises** -- each fit now goes on trial over the rows after it, and an e-process at `0.001` against each series' own Student predictive starts the model; the level is exact for normal series that are independent over the rows
 - [x] 1071. **`dynamic_factor`'s `stationary` stops on the largest entry alone** -- the doubling now settles when every variance has, each on its own scale; a third factor beside one of variance 1e20 read 2.998 for 5.263
 - [x] 1073. **`dynamic_factor`'s `step_decay` is off by up to a third where `f * f` underflows** -- Kish's count is formed from `f * (f * sq)`
+- [x] 1053. **`garch`'s projection onto its limits can miss the limits or the nearest point** -- each limit and multiplier is read on its own terms, the least objective is taken where rounding refuses every set, and a walk from the sweeps' point saves most solves
+- [x] 1045. **`solve_qp` answers `Failed` on a feasible, bounded problem of very uneven scale** -- each slope is read beside its own terms; of its three problems two converge and the third is unbounded to its rounding; no model reaches such a scale
+- [x] 1070. **`solve_qp` takes no ray for a slope under 1.5e-162** -- a ray is measured in units where its square is a double; what is left is 1101
+- [x] 1074. **`solve_qp` answers `Failed` where 5e-324 is left of the sum** -- the allowance has a floor of a few least doubles

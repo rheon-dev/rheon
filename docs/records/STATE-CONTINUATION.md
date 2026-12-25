@@ -4209,6 +4209,9 @@ collinear too while the rows are fewer than they are: of 86,400 solves at the me
 their first 200 rows, 1,353 moved, every one at a smallest eigenvalue under `1e-15`. And under
 `ridge_scale="sum"` with a ridge of 0 the count `solve_failures`, which now counts each solve of a singular
 system, as `"mean"` does.
+A second cause in the same fits (PLAN 1070): with a fixed sum and collinear features the solver now takes the sum out
+about its largest coefficient, and so the first solve after the load may also split those features differently, toward
+the equal split, while the predictions on the rows seen stay the same to rounding.
 What continues: every other bounded fit, to the bit, and every fit without bounds or a fixed sum. One start above
 the threshold did change, a target's first solve under `prior_from` with a ridge above 0: it began at the prior and
 begins at the weighted mean of the ridge's point and the prior; its bits are expected to hold, since the answer is a
@@ -4359,3 +4362,38 @@ and `0.46` in 2.1.0's, held to half as much again. The five schema-76 core
 fixtures under the MAD and four schema-76 bank fixtures were regenerated, and
 `quantile_raw`, whose store keeps the features' means, is new; no `v61..v75`
 file was touched.
+
+**Awaiting the user, not granted, and so without a number** (PLAN 1053, `garch`'s projection onto its limits; tier (b),
+a correction of a computed value). No check is relaxed for it:
+`every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes` fails on macOS until it is granted or refused.
+A step that would leave the limits goes to the nearest point inside them in the metric of the fit's information. Where
+the sweeps that find it do not settle, it is solved for exactly, and 2.2.0's exact solve could return another point, one
+outside the limits included: it excused a multiplier against the largest, which is of another unit, and took sets of
+limits that cannot all hold at once. No field is added, no schema moves, nothing saved is read under another meaning.
+*Which states*: those of 2.1.0 and 2.2.0 with a `garch`. *What continues*, to the bit and to the byte: every state's
+load and save, and every row until a step is solved exactly. *What moves*, from that row on: the fit's coefficients,
+and the variances, forecasts and standard errors read from it. *What restarts*: nothing. A state goes on from the fit
+it holds.
+There is no bound on the move, because there is none on the old error: on 4,000 random projections it was over 1e-6 of
+a standard error on 471, and up to thousands of standard errors.
+Measured on states that go on (Linux, before the exact solve's last two changes, a walk from the sweeps' point and the
+least objective where rounding refuses every set; not run again since). 4,000 states of ten forms (GARCH, GJR, FIGARCH
+and EGARCH, normal, t and skewed t, up to three inputs, sizes to `1e9`), each saved by 2.2.0's solve at row 260, 400 or
+700 and fed the rest of 1,200 rows under each solve: 144 reach an exact solve, and 8 of them part, all with inputs, by
+at most 6.0e-8 in a coefficient, 2.8e-8 of a variance and 2.8e-7 in the log-likelihood. None parts without reaching
+one. With PLAN 1027's stop, which sends more steps to the exact solve, 223 reach it and 56 part from 2.2.0, by at most
+5.5e-4 in a coefficient and 3.3e-4 of a variance; one FIGARCH state's log-likelihood moves by 150. That is 1027's part
+of it: between the two exact solves under its stop the most is 4.1e-8, 6.8e-8 and 1.5e-7.
+The alternative: keep 2.2.0's solve for old states, behind a mark in the file. They would keep points outside the
+limits, where the variance need not be positive nor the process stationary.
+*The relaxation asked for*: four frozen files, `v72/garch_started`, `v72/garch_skewt`, `v75/garch_started` and
+`v75/garch_skewt`, held to tier (a), saved bytes that load back the same, in place of the current fixture's bytes. Each
+loads, saves bytes that load back the same, and continues to the bit over its own 16 frozen rows; but neither case's
+fit has been accepted by then, so every prediction of those rows is null and `weight_sum` is the one number compared.
+The two current fixtures of the same cases, regenerated on macOS arm64 at the final code, differ from the kept ones in
+the schema and in these coefficients of a fit not yet served, and nowhere else.
+`garch_started`, the second series: `theta[1]`, at its limit of 0, `7.668e-19` to `7.812e-19`.
+`garch_skewt`, the first series: `theta[0]` 1.16813685919 to 1.16813691433 (4.7e-8 of itself), `theta[2]`
+0.50278197474 to 0.50278195127 (4.7e-8), `theta[4]` by 1.3e-11 of itself; the second series: `theta[0]` to `theta[3]`
+by 1.5e-13, 2.4e-12, 1.4e-12 and 3.4e-14 of themselves.
+`crates/rheon-core/src/garch/exact_tests.rs` holds the solve to its definition.
