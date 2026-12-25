@@ -532,18 +532,6 @@ thread_local! {
     static CORR_BUF: std::cell::Cell<Vec<f64>> = const { std::cell::Cell::new(Vec::new()) };
 }
 
-#[cfg(test)]
-thread_local! {
-    /// Where a test sets it: each exact step a descent takes, as its sweep and
-    /// the most systems it may solve.
-    static FACE_STEPS: std::cell::RefCell<Option<Vec<(u32, u32)>>> =
-        const { std::cell::RefCell::new(None) };
-    /// Where a test sets it: each penalty a solve walks through, as its l1
-    /// and l2 parts.
-    static WALKED: std::cell::RefCell<Option<Vec<(f64, f64)>>> =
-        const { std::cell::RefCell::new(None) };
-}
-
 /// The largest correlation matrix [`CORR_BUF`] keeps, in entries: 4 MiB,
 /// 724 features. A wider one is made for its solve and dropped after, as
 /// every one was, so a thread holds no more than this between solves.
@@ -1460,11 +1448,7 @@ impl Lasso {
                         for &l1 in way.iter().rev() {
                             let l2 = l2_of(l1 / self.cfg.l1_ratio);
                             #[cfg(test)]
-                            crate::scratch::with_borrow_mut(&WALKED, |walked| {
-                                if let Some(walked) = walked {
-                                    walked.push((l1, l2));
-                                }
-                            });
+                            record_tests::walked(l1, l2);
                             descend(
                                 &c,
                                 k,
@@ -1642,11 +1626,7 @@ fn descend(
                 systems = (2 * systems).min(k as u32);
             }
             #[cfg(test)]
-            crate::scratch::with_borrow_mut(&FACE_STEPS, |steps| {
-                if let Some(steps) = steps {
-                    steps.push((sweep, systems));
-                }
-            });
+            record_tests::step(sweep, systems);
             face::step(c, k, d, (l1, l2), positive, b, systems);
             since = Some(0);
         }
@@ -2485,6 +2465,8 @@ mod late_window_tests;
 
 #[cfg(test)]
 mod floor_tests;
+#[cfg(test)]
+mod record_tests;
 #[cfg(test)]
 mod solve_schedule_tests;
 

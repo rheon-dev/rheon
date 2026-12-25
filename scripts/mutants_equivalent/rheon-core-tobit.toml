@@ -291,3 +291,28 @@ line_has = "let had = self.start[j].tried > 0 && self.started(j);"
 why = """a target has a fit only once a try installed it, and a try sets \
 `tried` to the rows learned, at least 1, before it, so where `started` holds \
 `tried > 0` does too"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "root"
+mutation = "replace > with >="
+line_has = "if !(theta > 0.0 && theta.is_finite()) {"
+why = """they part only at `θ = 0`, past which `n / θ` is infinite or NaN, so \
+the last coefficient of `y` is no number and the root is refused by the next \
+check, `ψ` untouched either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "start"
+mutation = "replace > with >="
+line_has = "let s = if w > 0.0 { (s2 / w).sqrt() } else { 0.0 };"
+why = """they part only at `w = 0`, where `s2` is 0 and `s2 / w` NaN, and a \
+spread that is NaN is taken as 1 as a spread of 0 is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "fit"
+mutation = "replace > with >="
+line_has = "if wk.trial[p] > 0.0 {"
+why = """they part only at `θ = 0`, where `evaluate` gives no likelihood, so \
+the trial is not taken either way"""
