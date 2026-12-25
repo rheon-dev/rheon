@@ -23,3 +23,4 @@ correlated 0 to 0.75, warm-started along decayed streams, none differs in a bit 
 The relaxation: none. No kept or current fixture moves.
 `crates/rheon-core/src/ewridge/bounded_start_tests.rs` solves one state from fits it never had, on every path;
 `crates/rheon-core/tests/bounded_start.rs` holds the model to a fresh solve of moments summed from the rows.
+`crates/rheon-core/src/qp_start_tests.rs` holds the condition on both sides of its turn, in any units of the features.
