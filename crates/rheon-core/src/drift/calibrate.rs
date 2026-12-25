@@ -454,3 +454,7 @@ mod tests {
         assert_eq!(kswin_window_size(usize::MAX), usize::MAX);
     }
 }
+
+#[cfg(test)]
+#[path = "calibrate_mutant_tests.rs"]
+mod mutant_tests;

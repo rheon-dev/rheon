@@ -5131,3 +5131,449 @@ mutation = "replace && with ||"
 line_has = "if disc > 0.0 && qa > 0.0 {"
 kind = "below-error"
 why = "the same root over another bracket: nb identity, eta 3.726930637134948, c 7.853871842727685, y 0.1751552732305781, alpha 1.3756470685309123: 0.9999923089460755 as written, 1.0000087014285273 in the mutant (exact 0.99999344870); 2.0e-5 at most, a triple root's rounding, 1e-15 elsewhere"
+
+[[tolerated]]
+file = "crates/rheon-core/src/amf.rs"
+function = "ctw_stop_prob"
+mutation = "replace < with =="
+line_has = "} else if arg < -745.0 {"
+kind = "below-error"
+why = """the arms part only for `arg` in `[-745.14, -745]`, where `exp(arg)` is the smallest subnormal `4.9e-324` against 0: a stopping weight 300 orders of magnitude under the rounding of the sum it goes into"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/amf.rs"
+function = "ctw_stop_prob"
+mutation = "replace < with <="
+line_has = "} else if arg < -745.0 {"
+kind = "below-error"
+why = """at `arg == -745` the mutant gives 0 where `exp` gives `4.9e-324`, as `replace < with ==` on this line: a difference of `4.9e-324` in a probability"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/amf.rs"
+function = "sample_cut_feature"
+mutation = "replace < with <="
+line_has = """
+            (xj - hi, true)
+        } else if xj < lo {"""
+kind = "tie"
+why = """the two part only at `xj == lo`, where the mutant marks a feature of no extension as chosen; the cumulative sum does not move, so it is taken only where `target = u * eta` is 0, `u == 0` exactly, one draw in `2^53`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/drift/adwin.rs"
+function = "Adwin::levels_bound"
+mutation = "replace += with *="
+line_has = "levels += 1;"
+kind = "loop"
+why = """`levels` stays 1 where the window needs a second level, so the `while` repeats for ever and the test that counts the levels hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "page_hinkley_wald_exponent"
+mutation = "replace * with +"
+line_has = "lo = 0.5 * hi;"
+kind = "below-error"
+why = """starts the bracket at 1.5 instead of 0.5: the same root to 2.5e-15 at \
+`delta >= 0.1` and to 3.7e-9 at `delta >= 1e-4` (40,000 random settings); below \
+that the root is the search's own rounding noise (`f` is below its own rounding \
+there), and one may find no root where the other returns noise"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "page_hinkley_wald_exponent"
+mutation = "replace || with &&"
+line_has = "if steps > 100 || lo < 1e-12 {"
+kind = "below-error"
+why = """lets the halving go on past `lo < 1e-12`, which is reached only where `f` \
+near 0 is its own rounding: there the original finds no root and the mutant \
+returns a noise one (cap 6.599929446601552e-2, `delta` 1.3194823444223222e-11: \
+`None` against 4.9e-16, the exact root being 3.6e-7). Neither is an answer; the \
+entry goes when the search is made exact at a small `delta`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "page_hinkley_wald_exponent"
+mutation = "replace < with =="
+line_has = "if steps > 100 || lo < 1e-12 {"
+kind = "below-error"
+why = """lets the halving go on past `lo < 1e-12`, which is reached only where `f` \
+near 0 is its own rounding: there the original finds no root and the mutant \
+returns a noise one (cap 6.599929446601552e-2, `delta` 1.3194823444223222e-11: \
+`None` against 4.9e-16, the exact root being 3.6e-7). Neither is an answer; the \
+entry goes when the search is made exact at a small `delta`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "page_hinkley_wald_exponent"
+mutation = "replace < with <="
+line_has = "while f(hi) < 0.0 {"
+kind = "tie"
+why = """the two part only where `f(hi)` is exactly 0"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "page_hinkley_wald_exponent"
+mutation = "replace < with <="
+line_has = "if f(mid) < 0.0 {"
+kind = "below-error"
+why = """differs where `f(mid)` rounds to exactly 0 near the root: at most 3.8e-13 of the root for `delta` 0.01 to 2, and 1.5e-4 of it at a cap of 0.0056 and `delta` 1.26e-5 (roots 4.49690e11 and 4.49757e11), both inside `f`'s rounding there"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "cusum_threshold"
+mutation = "replace > with >="
+line_has = "if ln_rhs > 36.0 {"
+kind = "tie"
+why = """the two part only at `ln_rhs == 36` exactly, where both arms solve the same equation"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "cusum_threshold"
+mutation = "replace + with -"
+line_has = "x = ln_rhs + libm::log1p((x + 1.0) * libm::exp(-x));"
+columns = [28, 45]
+kind = "below-error"
+why = """the correction `(x + 1) e^-x / rhs` is at most `8.6e-15` against an `x` of 36 or more: at most 8.9e-16 of the threshold"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "cusum_threshold"
+mutation = "replace + with *"
+line_has = "x = ln_rhs + libm::log1p((x + 1.0) * libm::exp(-x));"
+columns = [45]
+kind = "below-error"
+why = """the correction `(x + 1) e^-x / rhs` is at most `8.6e-15` against an `x` of 36 or more: at most 8.9e-16 of the threshold"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "cusum_threshold"
+mutation = "replace < with <="
+line_has = "} else if ln_rhs < -14.0 {"
+kind = "tie"
+why = """the two part only at `ln_rhs == -14` exactly, where both arms solve the same equation"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "cusum_threshold"
+mutation = "replace * with +"
+line_has = "let mut b = libm::sqrt(2.0 * arl);"
+kind = "below-error"
+why = """moves Newton's start (`sqrt(2 + arl)` for `sqrt(2 arl)`); eight steps converge to the same root, at most 4.4e-16 apart"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "cusum_threshold"
+mutation = "replace + with -"
+line_has = "2.0 * delta * (1.0 / 3.0 + x * (1.0 / 6.0 + x * (1.0 / 20.0 + x / 90.0)));"
+columns = [46, 63, 81]
+kind = "below-error"
+why = """moves only the slope `df` of Newton's step, not the `f` it solves: the eight steps converge to the same root, at most 4.4e-16 (4 ulp) apart"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "cusum_threshold"
+mutation = "replace + with *"
+line_has = "2.0 * delta * (1.0 / 3.0 + x * (1.0 / 6.0 + x * (1.0 / 20.0 + x / 90.0)));"
+columns = [46, 63, 81]
+kind = "below-error"
+why = """moves only the slope `df` of Newton's step, not the `f` it solves: the eight steps converge to the same root, at most 4.4e-16 (4 ulp) apart"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "cusum_threshold"
+mutation = "replace * with /"
+line_has = "2.0 * delta * (1.0 / 3.0 + x * (1.0 / 6.0 + x * (1.0 / 20.0 + x / 90.0)));"
+columns = [33, 50, 67]
+kind = "below-error"
+why = """moves only the slope `df` of Newton's step, not the `f` it solves: the eight steps converge to the same root, at most 4.4e-16 (4 ulp) apart"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "cusum_threshold"
+mutation = "replace / with %"
+line_has = "2.0 * delta * (1.0 / 3.0 + x * (1.0 / 6.0 + x * (1.0 / 20.0 + x / 90.0)));"
+columns = [40, 57, 74, 85]
+kind = "below-error"
+why = """moves only the slope `df` of Newton's step, not the `f` it solves: the eight steps converge to the same root, at most 4.4e-16 (4 ulp) apart"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "cusum_threshold"
+mutation = "replace / with *"
+line_has = "2.0 * delta * (1.0 / 3.0 + x * (1.0 / 6.0 + x * (1.0 / 20.0 + x / 90.0)));"
+columns = [40, 57, 74, 85]
+kind = "below-error"
+why = """moves only the slope `df` of Newton's step, not the `f` it solves: the eight steps converge to the same root, at most 4.4e-16 (4 ulp) apart"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "cusum_threshold"
+mutation = "replace * with +"
+line_has = "2.0 * delta * (1.0 / 3.0 + x * (1.0 / 6.0 + x * (1.0 / 20.0 + x / 90.0)));"
+columns = [50, 67]
+kind = "below-error"
+why = """moves only the slope `df` of Newton's step, not the `f` it solves: the eight steps converge to the same root, at most 4.4e-16 (4 ulp) apart"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "cusum_threshold"
+mutation = "replace + with -"
+line_has = "let df = b * poly + 0.5 * b * b * dpoly;"
+kind = "below-error"
+why = """moves only the slope `df` of Newton's step, not the `f` it solves: the eight steps converge to the same root, at most 4.4e-16 (4 ulp) apart"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "cusum_threshold"
+mutation = "replace * with /"
+line_has = "let df = b * poly + 0.5 * b * b * dpoly;"
+columns = [28, 41, 45]
+kind = "below-error"
+why = """moves only the slope `df` of Newton's step, not the `f` it solves: the eight steps converge to the same root, at most 4.4e-16 (4 ulp) apart"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "cusum_threshold"
+mutation = "replace < with <="
+line_has = "if libm::expm1(mid) - mid < rhs {"
+kind = "below-error"
+why = """differs where `expm1(mid) - mid` meets `rhs` exactly in the bisection: at most 4.5e-16 absolute in `h` (2.9e-15 of it in the usual range, and 9.8e-14 of it where `b - 1.166` cancels, as at rate 0.1 and `delta` 2.3, `h = 0.0045`)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/knn/rbf.rs"
+function = "RbfCfg::powers"
+mutation = "replace += with *="
+line_has = "combo[i] += 1;"
+kind = "loop"
+why = """`combo[i]` never moves, so the odometer repeats one monomial for ever and the test that lists the monomials grows `out` without bound, until the kernel kills it for memory"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/knn/rbf.rs"
+function = "solve"
+mutation = "replace > with >="
+line_has = "if v > best {"
+kind = "rounding"
+why = """equal pivots are ordinary (the column of ones, neighbors on a grid), and \
+either order solves the same system, each to its rounding. Of 6,000 systems of \
+4 to 7 neighbors on a 5 x 5 grid, degree 1, 854 differ, by at most 7.1e-14. \
+With two neighbors 0.001 apart, by at most 7.3e-7 where the values are 0 to 8 \
+(linear, grid spaced 1e5) and 1.3e-7 of the estimate (thin plate, spaced 1e3), \
+as far as that system's conditioning carries the last bit. No null differed"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "page_hinkley_wald_exponent"
+mutation = "replace *= with /="
+line_has = """
+lo = hi;
+        hi *= 2.0;"""
+kind = "below-error"
+why = """`hi` 0.5 and `lo` 1 then walk the next loop's first two steps to the original's bracket; it differs only where `f` is its own rounding (cap 1.778e-8, `delta` 2.6e-17: a root of 1.6253 against 0.7748), where neither answer is one"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/knn/window.rs"
+function = "KnnWindow::len"
+mutation = "replace KnnWindow::len -> usize with 0"
+line_has = "self.ring.w.len()"
+kind = "loop"
+why = """`trim` pops the oldest row while it has left; the mutant leaves the test true with nothing popped, or pops nothing, so it repeats for ever and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/knn/window.rs"
+function = "KnnWindow::oldest_has_left"
+mutation = "replace KnnWindow::oldest_has_left -> bool with true"
+line_has = "self.left_at(cfg, now) > 0"
+kind = "loop"
+why = """`trim` pops the oldest row while it has left; the mutant leaves the test true with nothing popped, or pops nothing, so it repeats for ever and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/knn/window.rs"
+function = "KnnWindow::oldest_has_left"
+mutation = "replace > with =="
+line_has = "self.left_at(cfg, now) > 0"
+kind = "loop"
+why = """`trim` pops the oldest row while it has left; the mutant leaves the test true with nothing popped, or pops nothing, so it repeats for ever and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/knn/window.rs"
+function = "KnnWindow::oldest_has_left"
+mutation = "replace > with >="
+line_has = "self.left_at(cfg, now) > 0"
+kind = "loop"
+why = """`trim` pops the oldest row while it has left; the mutant leaves the test true with nothing popped, or pops nothing, so it repeats for ever and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/knn/window.rs"
+function = "KnnWindow::left_at"
+mutation = "replace KnnWindow::left_at -> usize with 1"
+line_has = "let Some(span) = cfg.window_clock else {"
+kind = "loop"
+why = """`trim` pops the oldest row while it has left; the mutant leaves the test true with nothing popped, or pops nothing, so it repeats for ever and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/knn/window.rs"
+function = "KnnWindow::pop_oldest"
+mutation = "replace KnnWindow::pop_oldest with ()"
+line_has = "if self.len() == 0 {"
+kind = "loop"
+why = """`trim` pops the oldest row while it has left; the mutant leaves the test true with nothing popped, or pops nothing, so it repeats for ever and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/knn/window.rs"
+function = "KnnWindow::pop_oldest"
+mutation = "replace == with !="
+line_has = "if self.len() == 0 {"
+kind = "loop"
+why = """`pop_oldest` returns early on every window that holds a row, so `trim`, which pops while the oldest has left, repeats for ever and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic.rs"
+function = "Isotonic::scale_now"
+mutation = "replace += with *="
+line_has = "i += 1;"
+kind = "loop"
+why = """the index never leaves 0 past a point that stays, so the walk over the points repeats for ever and the test that moves the origin hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic.rs"
+function = "Isotonic::oldest_has_left"
+mutation = "replace Isotonic::oldest_has_left -> bool with true"
+line_has = "let Some(span) = self.cfg.window_clock else {"
+kind = "loop"
+why = """`trim` pops the oldest row while it has left, and `pop_oldest` does nothing on an empty ring, so a test that always says a row has left repeats for ever and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic.rs"
+function = "lower_bound"
+mutation = "replace < with <="
+line_has = """
+fn lower_bound(xs: &[f64], ys: &[f64], x: f64, y: f64) -> usize {
+    let (mut lo, mut hi) = (0, xs.len());
+    while lo < hi {"""
+kind = "loop"
+why = """the binary search then never narrows to the row it looks for, so a row that leaves the window keeps the search turning and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic.rs"
+function = "lower_bound"
+mutation = "replace / with %"
+line_has = """
+fn lower_bound(xs: &[f64], ys: &[f64], x: f64, y: f64) -> usize {
+    let (mut lo, mut hi) = (0, xs.len());
+    while lo < hi {
+        let mid = (lo + hi) / 2;"""
+kind = "loop"
+why = """the binary search then never narrows to the row it looks for, so a row that leaves the window keeps the search turning and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic.rs"
+function = "lower_bound"
+mutation = "replace + with -"
+line_has = """
+fn lower_bound(xs: &[f64], ys: &[f64], x: f64, y: f64) -> usize {
+    let (mut lo, mut hi) = (0, xs.len());
+    while lo < hi {
+        let mid = (lo + hi) / 2;
+        if (xs[mid], ys[mid]) < (x, y) {
+            lo = mid + 1;"""
+kind = "loop"
+why = """the binary search then never narrows to the row it looks for, so a row that leaves the window keeps the search turning and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic.rs"
+function = "lower_bound"
+mutation = "replace + with *"
+line_has = """
+fn lower_bound(xs: &[f64], ys: &[f64], x: f64, y: f64) -> usize {
+    let (mut lo, mut hi) = (0, xs.len());
+    while lo < hi {
+        let mid = (lo + hi) / 2;
+        if (xs[mid], ys[mid]) < (x, y) {
+            lo = mid + 1;"""
+kind = "loop"
+why = """the binary search then never narrows to the row it looks for, so a row that leaves the window keeps the search turning and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic.rs"
+function = "upper_bound"
+mutation = "replace + with -"
+line_has = """
+fn upper_bound(xs: &[f64], ys: &[f64], x: f64, y: f64) -> usize {
+    let (mut lo, mut hi) = (0, xs.len());
+    while lo < hi {
+        let mid = (lo + hi) / 2;
+        if (xs[mid], ys[mid]) <= (x, y) {
+            lo = mid + 1;"""
+kind = "loop"
+why = """the binary search then stops narrowing past the rows below the new one, so a window's insert keeps the search turning and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic.rs"
+function = "upper_bound"
+mutation = "replace + with *"
+line_has = """
+fn upper_bound(xs: &[f64], ys: &[f64], x: f64, y: f64) -> usize {
+    let (mut lo, mut hi) = (0, xs.len());
+    while lo < hi {
+        let mid = (lo + hi) / 2;
+        if (xs[mid], ys[mid]) <= (x, y) {
+            lo = mid + 1;"""
+kind = "loop"
+why = """the binary search then stops narrowing past the rows below the new one, so a window's insert keeps the search turning and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic/blocks.rs"
+function = "Rows<'_>::point"
+mutation = "replace Rows<'_>::point -> (usize, f64, f64) with (0, 0.0, 1.0)"
+line_has = """
+fn point(&self, i: usize) -> (usize, f64, f64) {
+        if !self.windowed {"""
+kind = "loop"
+why = """`point` names the row after the point it sums; a row it does not move past keeps the walk over a block's points on that point, so it repeats for ever and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic/blocks.rs"
+function = "Rows<'_>::point"
+mutation = "replace Rows<'_>::point -> (usize, f64, f64) with (1, 0.0, -1.0)"
+line_has = """
+fn point(&self, i: usize) -> (usize, f64, f64) {
+        if !self.windowed {"""
+kind = "loop"
+why = """`point` names the row after the point it sums; a row it does not move past keeps the walk over a block's points on that point, so it repeats for ever and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic/blocks.rs"
+function = "Rows<'_>::point"
+mutation = "replace Rows<'_>::point -> (usize, f64, f64) with (1, 1.0, 0.0)"
+line_has = """
+fn point(&self, i: usize) -> (usize, f64, f64) {
+        if !self.windowed {"""
+kind = "loop"
+why = """`point` names the row after the point it sums; a row it does not move past keeps the walk over a block's points on that point, so it repeats for ever and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic/blocks.rs"
+function = "Rows<'_>::point"
+mutation = "replace + with *"
+line_has = "return (i + 1, self.w[i], self.v[i]);"
+kind = "loop"
+why = """`point` names the row after the point it sums; a row it does not move past keeps the walk over a block's points on that point, so it repeats for ever and the test hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic/fit.rs"
+function = "pava"
+mutation = "replace += with *="
+line_has = """
+while i < n - 1 && xb >= x[i + 1] {
+                i += 1;"""
+kind = "loop"
+why = "`i *= 1` leaves the forward pooling on the row it took, which still violates, so it repeats for ever and the test hangs at the time limit"
+
+[[tolerated]]
+file = "crates/rheon-core/src/isotonic/fit.rs"
+function = "pava"
+mutation = "replace += with *="
+line_has = """
+r[b + 1] = i + 1;
+        i += 1;"""
+kind = "loop"
+why = "`i *= 1` leaves the walk over the rows where it is, so it repeats for ever and the test hangs at the time limit"
