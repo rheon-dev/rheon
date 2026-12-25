@@ -72,7 +72,7 @@ why = """the pre-pass replays only a spec that keeps a window ring (the bank \
 filters on it, and a stream without one could refuse nothing), and every such \
 model reads at its stamp (`reads_at_stamp` includes `cuts_at_reads`, which is \
 `keeps_window_ring`). The two differ only without a `label_clock`, where the \
-rows released are an `embargo`'s, whose replay plan already carries the held \
+rows released are an `embargo`'s or a formula target's, whose replay plan already carries the held \
 row's own stamp"""
 
 [[equivalent]]
@@ -101,6 +101,8 @@ function = "run_instance"
 mutation = "replace > with >="
 line_has = "&& w > 0.0"
 columns = [18]
-why = """the two differ only at `w == 0` with `waited >= half`, and a row of \
-weight 0 is weightless (`Weightless::of` never returns `No` for it, and it is \
-held for no label and no embargo), for which `waited` is NaN"""
+why = """the two differ only at `w == 0`, where `kish` is a division by \
+0: `settled_weight(n_eff, 0, ..)` is above 0 or 0, so `kish` is infinite or \
+not a number, and `unidentified` says nothing unless `kish < need`. A row of \
+weight 0 does not come here at all (`waited` is NaN for it); a late label's \
+row does, where its weight times its age's decay underflows"""

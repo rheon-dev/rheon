@@ -41,4 +41,6 @@ why = """at `from == 0.15·total` exactly the mutant opens its window at the \
 sample's smallest value rather than at −∞, so what lies under it is summed \
 apart and taken off `from` and `to`: the same mean to rounding (largest \
 difference 3.9e-16, 3.5 units in the last place of 0.5, over 20,000 random \
-columns of values in (−0.5, 0.5), 11,072 of them differing at all)"""
+columns of values in (−0.5, 0.5), 11,072 of them differing at all; it grows \
+with the rows and with how narrow the span is, 2.4e-15 at 4,000 rows and a \
+span of 1/4,000 of the weight)"""
