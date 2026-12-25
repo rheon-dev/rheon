@@ -163,3 +163,11 @@ mutation = "replace > with >="
 line_has = "if v > 0.0 {"
 columns = [18]
 why = """The two differ only at `v = w * taken = 0`, where `LevelStore::score` and `LevelStore::add` each return before they change anything, holding `w > 0.0` themselves."""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust.rs"
+function = "Robust::served_row_into"
+mutation = "replace / with *"
+line_has = "let level = self.coef_level(slot / self.cfg.n_sets());"
+columns = [42]
+why = """A quantile fit takes no feature sets (`RobustCfg::validate` refuses them), so `n_sets()` is 1 there and `slot * 1 == slot / 1`. Under Huber's loss no level is kept, so `coef_level` is 0 for every index, in range or not."""
