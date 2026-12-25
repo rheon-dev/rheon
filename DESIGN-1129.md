@@ -48,7 +48,7 @@ target. So the row cannot be thrown past it. The refit already takes this row in
 
 **Why the module docs' case against secant weights does not reach it.** They refuse `psi(r)/r` as the weight of every row: it has no bound as `r` goes to 0, and it holds the fit
 short of the quantile for good. Here `|r| >= h`, so `v` is less than twice what a row in the band weighs. And one row a feature takes it: from then on the feature has spread.
-In the streams below it was met about once each.
+In the streams below it was met about once in each.
 
 ## 3. Both sides of each condition
 
@@ -100,14 +100,20 @@ comes once for each feature that turns on.
   with no curvature beside it. This is needed: without (1), a state saved 200 rows after an indicator turned on, by the code as it stands, is thrown harder than before (to 670 at a
   half-life of 500, and 900 with none, where the old rule gives 243 and 5.5).
 - With (1), states saved 20 and 200 rows after it: worst 1.6, against 446 under the old rule. Saved at 500 rows: at the median 2.9. At 0.9 and a half-life of 500 the throwing row
-  has already entered by then, the feature has spread, and the state goes on as now (136 and 144).
+  has already entered by then, the feature has spread, and the state goes on as now (136 and 144). So does any state saved after the feature gained its spread: on a feature that starts
+  to vary, saved 20 rows on, 9e2 at worst where the old rule gives 2e3.
 - It needs the owner's yes, as 1017's did. The alternative is a mark in the state, which would keep the fault for old files.
-- **Fixtures**: rheon-core's, current and kept, all pass on the prototype with rules 2 and the reading of 1's condition (its goldens and model contract too), but for `garch_figarch`, which
-  fails on this box without it. @POLARS@
+- **Fixtures**: none moves, current or kept. rheon-core's pass on the prototype with the whole rule, but for `garch_figarch`, which fails on this box without it; its goldens and model
+  contract pass too, and rheon-polars' 59 fixture tests.
 
 ## 6. Present tests that state the old rule
 
-@TESTS@
+Of the core's 417 tests under `robust`, 414 pass on the prototype. Three hold what the rule changes, and would be rewritten to hold the new side:
+
+- `a_nudge_along_a_feature_with_no_spread_takes_no_step` and `a_nudge_on_a_feature_without_spread_is_bounded_by_the_residual`: under an absolute ridge, that such a row moves nothing. They
+  date from a bound with no curvature to read (G2, task 252), where the choice was no step or an unbounded one. Their point, that the row is not thrown past its target, stands.
+- `a_place_never_seen_is_not_in_the_level`: the level takes none of the 20 rows after a feature goes from 0 to 1e6. It takes none of the first still. From the second on the fit has the
+  feature, so those rows' residuals are the noise.
 
 ## 7. Tried and refused
 
@@ -115,7 +121,7 @@ comes once for each feature that turns on.
 |---|---|
 | no step for such a row | never learns the feature: 5 off for 1,500 rows |
 | the feature kept in the solve, held by the ridge alone | 7e5 off on a flag that fires on 1% of rows. It would also change which columns a saved band system holds, so states now valid would be refused as damaged |
-| a least-squares row at the full weight `w`, or at a band row's `w / (2 w_h)` | cures it too, and is a little nearer where a feature starts to vary. But the row's score jumps with `\|r\|`. With 5% of targets 50 off, a rare flag whose first row is one of them is still 1.0 to 1.9 off at the end in the worst stream, against 0.06 |
+| a least-squares row at the full weight `w`, or at a band row's `w / (2 w_h)` | cures it too, and is a little nearer where a feature starts to vary. But the row's pull grows with `\|r\|`. With 5% of targets 50 off, a rare flag whose first row is one of them is still 1.0 to 1.9 off at the end in the worst stream at the median, against 0.06 |
 | (2) without the solve in (3) | at 0.99 and the default cadence the rows before the next solve, all 5 off, reach the level, which then serves 3.7 too high over rows 50 to 200, against 0.32 |
 | (2) without clearing in (1) | throws saved states, above |
 
