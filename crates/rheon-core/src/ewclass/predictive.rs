@@ -454,3 +454,6 @@ pub(super) fn features_log_density(
     let each = t_constant(nu, 1) - 0.5 * s.ln();
     Some(k as f64 * each - 0.5 * log_det - 0.5 * (nu + 1.0) * tail)
 }
+#[cfg(test)]
+#[path = "predictive_value_tests.rs"]
+mod predictive_value_tests;

@@ -1,0 +1,65 @@
+//! The ratio of gammas behind the t's constant, and the classes' sizes.
+
+use super::*;
+
+/// `Γ(z + ½) / Γ(z)` for a whole `z`: `(√π/2)` times `(k − ½)/(k − 1)` for
+/// `k` from 2 to `z`, by `Γ(x + 1) = x Γ(x)` from `z = 1`.
+fn gamma_ratio(z: u32) -> f64 {
+    (2..=z).fold(std::f64::consts::PI.sqrt() / 2.0, |r, k| {
+        r * (f64::from(k) - 0.5) / (f64::from(k) - 1.0)
+    })
+}
+
+/// `half_step` is `ln Γ(z + ½) − ln Γ(z) − ½ ln z`, stepped up below 16 and
+/// from its series above, to the exact value's rounding.
+#[test]
+fn half_a_step_of_the_gamma_is_its_exact_value() {
+    for z in [1, 2, 5, 15, 16, 17, 20, 33] {
+        let want = gamma_ratio(z).ln() - 0.5 * f64::from(z).ln();
+        let got = half_step(f64::from(z));
+        assert!((got - want).abs() < 6e-15, "{z}: {got} against {want}");
+    }
+}
+
+/// A class's size is Kish's count of its rows, `(Σw)² / Σw²`, 0 for a class
+/// of no weight; the whole is `1 / Σ π² / n` over the classes with a share.
+#[test]
+fn a_classes_size_is_kishs_count_and_none_is_none() {
+    let weights = [[3.0, 1.0].as_slice(), &[2.0, 2.0, 2.0], &[]];
+    let classes: Vec<EwCov> = weights
+        .iter()
+        .map(|w| {
+            let mut c = EwCov::new(1);
+            for &w in *w {
+                c.update(&[1.0], 1.0, w);
+            }
+            c
+        })
+        .collect();
+    let want: Vec<f64> = weights
+        .iter()
+        .map(|w| {
+            let (s, q): (f64, f64) = w.iter().fold((0.0, 0.0), |(s, q), w| (s + w, q + w * w));
+            if q > 0.0 { s * s / q } else { 0.0 }
+        })
+        .collect();
+    let shares = [4.0, 6.0, 0.0];
+    let mut of = Vec::new();
+    let total = EwClass::sizes((&classes, &[]), &shares, 10.0, &mut of);
+    assert_eq!(of, want);
+    let inverse: f64 = (0..2).map(|c| (shares[c] / 10.0).powi(2) / want[c]).sum();
+    assert!((total - 1.0 / inverse).abs() < 1e-12 * total, "{total}");
+    let diags: Vec<EwCovDiag> = weights
+        .iter()
+        .map(|w| {
+            let mut c = EwCovDiag::with_precision_prior(1, 0.1).unwrap();
+            for &w in *w {
+                c.update(&[1.0], 1.0, w);
+            }
+            c
+        })
+        .collect();
+    let total_diag = EwClass::sizes((&[], &diags), &shares, 10.0, &mut of);
+    assert_eq!(of, want);
+    assert_eq!(total_diag, total);
+}
