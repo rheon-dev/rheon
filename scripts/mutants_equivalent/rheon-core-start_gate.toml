@@ -1,0 +1,27 @@
+[[equivalent]]
+file = "crates/rheon-core/src/start_gate.rs"
+function = "StartGate::size"
+mutation = "replace > with >="
+line_has = "Some(if held > n { held } else { n })"
+why = "at `held == n` both arms are that number (neither is -0.0: each is a count or a ratio of sums of squares, from +0.0)"
+
+[[equivalent]]
+file = "crates/rheon-core/src/start_gate.rs"
+function = "StartGate::counted"
+mutation = "replace < with <="
+line_has = "Some(if now < n { now } else { n })"
+why = "at `now == n` both arms are that number"
+
+[[equivalent]]
+file = "crates/rheon-core/src/start_gate.rs"
+function = "StartGate::count"
+mutation = "replace < with <="
+line_has = "*n += if share < 1.0 { share } else { 1.0 };"
+why = "at `share == 1` both arms add 1"
+
+[[equivalent]]
+file = "crates/rheon-core/src/start_gate.rs"
+function = "StartGate::count"
+mutation = "replace > with >="
+line_has = "*m += if w > mean { mean } else { w };"
+why = "at `w == mean` both arms add that number"
