@@ -34,8 +34,8 @@ fn a_tweedie_deviance_is_a_number_wherever_its_powers_end() {
 
 /// `(p, y, μ, d)`: `y` a part in 10⁷ and one in 10⁹ off the mean.
 const BESIDE: [(f64, f64, f64, f64); 2] = [
-    (12.0, 1.39999986e-31, 1.4e-31, 3.457_162_682_632_695_8e294),
-    (1_000.0, 0.48999999951, 0.49, 1.528_664_745_164_587_8e291),
+    (12.0, 1.39999986e-31, 1.4e-31, 3.457_162_682_632_696e294),
+    (1_000.0, 0.48999999951, 0.49, 1.528_664_745_164_588e291),
 ];
 
 /// The end of the powers' range the deviance itself is inside: `y^(2−p)`

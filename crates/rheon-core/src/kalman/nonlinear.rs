@@ -1385,7 +1385,7 @@ struct RowMode {
 
 impl RowPosterior<'_> {
     /// `(μ, f(δ))`, `None` where the link has no mean or `f` is no number.
-    #[inline]
+    #[inline(always)]
     fn at(&self, d: f64) -> Option<(f64, f64)> {
         let (_, mu) = self.obs.mean_libm(self.eta + d)?;
         let f = d * d / (2.0 * self.v)
@@ -1402,6 +1402,7 @@ impl RowPosterior<'_> {
 
     /// The posterior's mode ([`Kalman::iterated_step`]'s docs), `None` where
     /// the row gives none.
+    #[inline(always)]
     fn mode(&self, cached_mu0: Option<f64>) -> Option<RowMode> {
         let &Self {
             obs,
@@ -1414,7 +1415,15 @@ impl RowPosterior<'_> {
         let (lo, hi) = obs.clip();
         let past = eta < lo || eta > hi;
         // The side of the clip `η + δ` stands on, 0 inside it.
-        let side = |e: f64| f64::from(i8::from(e >= hi) - i8::from(e <= lo));
+        let side = |e: f64| {
+            if lo < e && e < hi {
+                0.0
+            } else if e >= hi {
+                1.0
+            } else {
+                -1.0
+            }
+        };
         let mut edge = side(eta);
         let mu0_opt = cached_mu0.or_else(|| obs.mean_libm(eta).map(|(_, mu)| mu));
         let (mut delta, mut mu, mut f) = match mu0_opt {
@@ -1488,30 +1497,24 @@ impl RowPosterior<'_> {
             let mut moved = false;
             let mut held = false;
             while t * step.abs() > f64::EPSILON * (1.0 + (eta + delta).abs()) {
-                let whole = delta + t * step;
-                let past = eta + whole > hi || eta + whole < lo;
-                if past && held {
-                    t *= 0.5;
-                    continue;
-                }
-                let (cand, t_cand) = if past {
+                let mut cand = delta + t * step;
+                let mut t_cand = t;
+                let mut to = 0.0;
+                if !(lo < eta + cand && eta + cand < hi) {
+                    // Held to the clip, and tried there once.
+                    if held {
+                        t *= 0.5;
+                        continue;
+                    }
                     held = true;
-                    let cand = (eta + whole).clamp(lo, hi) - eta;
-                    (cand, (cand - delta) / step)
-                } else {
-                    (whole, t)
-                };
+                    to = step.signum();
+                    cand = (eta + cand).clamp(lo, hi) - eta;
+                    t_cand = (cand - delta) / step;
+                }
                 if let Some((muc, fc)) = self.at(cand)
                     && (fc <= f - 1e-4 * t_cand * decrement || near)
                 {
-                    delta = cand;
-                    mu = muc;
-                    f = fc;
-                    edge = if past {
-                        step.signum()
-                    } else {
-                        side(eta + cand)
-                    };
+                    (delta, mu, f, edge) = (cand, muc, fc, to);
                     moved = true;
                     break;
                 }

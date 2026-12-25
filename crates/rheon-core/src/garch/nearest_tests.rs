@@ -132,7 +132,7 @@ fn every_projection_is_the_nearest_point() {
 /// shocks), and ones whose parameters lie on the set's faces, where the
 /// projections are.
 #[test]
-#[ignore = "extended: 48 streams of 6,000 rows"]
+#[ignore = "extended: 60 streams of 6,000 rows"]
 fn few_projections_of_a_stream_are_solved_twice() {
     use crate::garch::{Garch, GarchCfg, GarchDist, GarchVol};
     use crate::model::OnlineModel;
@@ -170,6 +170,18 @@ fn few_projections_of_a_stream_are_solved_twice() {
             GarchDist::Normal,
         ),
         ("near 1", [0.001, 0.1, 0.8999], GarchVol::Gjr, GarchDist::T),
+        (
+            "ordinary",
+            [0.05, 0.08, 0.9],
+            GarchVol::Figarch,
+            GarchDist::Normal,
+        ),
+        (
+            "no effect",
+            [1.0, 0.0, 0.0],
+            GarchVol::Figarch,
+            GarchDist::Normal,
+        ),
     ] {
         PROJECTED.with(|c| c.set((0, 0)));
         for seed in 0..6u64 {
@@ -185,7 +197,7 @@ fn few_projections_of_a_stream_are_solved_twice() {
                 n_targets: 1,
                 vol,
                 dist,
-                truncation: None,
+                truncation: (vol == GarchVol::Figarch).then_some(100),
                 variance_targeting: false,
                 warm_rows: 500,
                 warm_span: None,

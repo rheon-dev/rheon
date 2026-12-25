@@ -344,7 +344,17 @@ impl HalfSpaces {
         let eye: Vec<f64> = (0..n * n)
             .map(|e| f64::from(u8::from(e / n == e % n)))
             .collect();
-        self.project_exact(x, &eye).unwrap_or(y)
+        let z = self.project_exact(x, &eye);
+        #[cfg(test)]
+        if let Some(z) = &z {
+            let d = y
+                .iter()
+                .zip(z)
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0, f64::max);
+            println!("TMP plain n {} off {d:e} x {x:?} y {y:?} z {z:?}", self.n);
+        }
+        z.unwrap_or(y)
     }
 
     /// Dykstra's sweeps from `x` and the cleanup [`Self::project`]
@@ -388,6 +398,10 @@ impl HalfSpaces {
                 let size = if scaled { a.abs().max(1.0) } else { 1.0 };
                 (a - b).abs() < 1e-14 * size
             });
+            #[cfg(test)]
+            if still && !self.complementary(&y, &inc) {
+                println!("TMP rested");
+            }
             if still {
                 nearest = self.complementary(&y, &inc);
                 break;
@@ -482,7 +496,17 @@ impl HalfSpaces {
         if nearest && finite {
             return Some(y);
         }
-        self.project_exact(x, m).or_else(|| finite.then_some(y))
+        let e = self.project_exact(x, m);
+        #[cfg(test)]
+        if let Some(z) = &e {
+            let d = y
+                .iter()
+                .zip(z)
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0, f64::max);
+            println!("TMP metric n {} off {d:e} x {x:?} y {y:?} z {z:?}", self.n);
+        }
+        e.or_else(|| finite.then_some(y))
     }
 
     /// The projection in the metric `M` by its optimality conditions: each
