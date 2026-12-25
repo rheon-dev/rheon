@@ -5,31 +5,7 @@ crates/rheon-polars/src/summary.rs:898:5: replace summary_frame -> PolarsResult<
 crates/rheon-polars/src/stream/build.rs:346:5: replace build_one_for -> Result<AnyModel, String> with Ok(Default::default())
 crates/rheon-polars/src/stream/reasons.rs:64:5: replace code_of -> u8 with 0
 crates/rheon-polars/src/stream/reasons.rs:64:5: replace code_of -> u8 with 1
-crates/rheon-polars/src/stream/runs_forward.rs:45:21: delete match arm Some(ClockValue::F64(p)) in Stream::clock_runs_forward
-crates/rheon-polars/src/stream/runs_forward.rs:48:20: delete ! in Stream::clock_runs_forward
-crates/rheon-polars/src/stream/runs_forward.rs:53:21: delete match arm Some(SessionGap::Gap(g)) in Stream::clock_runs_forward
-crates/rheon-polars/src/stream/runs_forward.rs:57:83: replace < with == in Stream::clock_runs_forward
-crates/rheon-polars/src/stream/runs_forward.rs:57:83: replace < with > in Stream::clock_runs_forward
-crates/rheon-polars/src/stream/runs_forward.rs:57:83: replace < with <= in Stream::clock_runs_forward
-crates/rheon-polars/src/stream/runs_forward.rs:57:64: replace + with - in Stream::clock_runs_forward
-crates/rheon-polars/src/stream/runs_forward.rs:57:64: replace + with * in Stream::clock_runs_forward
-crates/rheon-polars/src/stream/runs_forward.rs:57:50: replace + with - in Stream::clock_runs_forward
-crates/rheon-polars/src/stream/runs_forward.rs:57:50: replace + with * in Stream::clock_runs_forward
-crates/rheon-polars/src/stream/runs_forward.rs:57:56: replace - with + in Stream::clock_runs_forward
-crates/rheon-polars/src/stream/runs_forward.rs:57:56: replace - with / in Stream::clock_runs_forward
 crates/rheon-polars/src/stream/runs_forward.rs:57:70: replace * with + in Stream::clock_runs_forward
-crates/rheon-polars/src/stream/runs_forward.rs:57:70: replace * with / in Stream::clock_runs_forward
-crates/rheon-polars/src/stream/runs_forward.rs:62:41: replace + with - in Stream::clock_runs_forward
-crates/rheon-polars/src/stream/runs_forward.rs:62:41: replace + with * in Stream::clock_runs_forward
-crates/rheon-polars/src/stream/runs_forward.rs:66:95: replace + with - in Stream::clock_runs_forward
-crates/rheon-polars/src/stream/runs_forward.rs:66:95: replace + with * in Stream::clock_runs_forward
-crates/rheon-polars/src/stream/runs_forward.rs:75:5: replace non_decreasing -> bool with true
-crates/rheon-polars/src/stream/runs_forward.rs:75:5: replace non_decreasing -> bool with false
-crates/rheon-polars/src/stream/runs_forward.rs:76:9: replace && with || in non_decreasing
-crates/rheon-polars/src/stream/runs_forward.rs:75:42: replace <= with > in non_decreasing
-crates/rheon-polars/src/stream/runs_forward.rs:76:49: replace & with | in non_decreasing
-crates/rheon-polars/src/stream/runs_forward.rs:76:49: replace & with ^ in non_decreasing
-crates/rheon-polars/src/stream/runs_forward.rs:76:57: replace <= with > in non_decreasing
 crates/rheon-polars/src/stream/prior.rs:184:5: replace write_ready_coefs with ()
 crates/rheon-polars/src/stream/prior.rs:226:13: replace && with || in write_ready_coefs
 crates/rheon-polars/src/stream/prior.rs:222:13: replace && with || in write_ready_coefs
