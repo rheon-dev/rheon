@@ -1,30 +1,3 @@
-crates/rheon-core/src/kalman.rs:2976:46: replace || with && in Kalman::check_revert_underflow
-crates/rheon-core/src/kalman.rs:2995:9: replace Kalman::cached_scalar_discount_f -> Option<f64> with None
-crates/rheon-core/src/kalman.rs:2995:37: replace == with != in Kalman::cached_scalar_discount_f
-crates/rheon-core/src/kalman.rs:3078:39: replace && with || in Kalman::age_state
-crates/rheon-core/src/kalman.rs:3078:74: replace > with == in Kalman::age_state
-crates/rheon-core/src/kalman.rs:3078:74: replace > with < in Kalman::age_state
-crates/rheon-core/src/kalman.rs:3078:74: replace > with >= in Kalman::age_state
-crates/rheon-core/src/kalman.rs:3101:30: replace || with && in Kalman::age_state
-crates/rheon-core/src/kalman.rs:3101:21: delete ! in Kalman::age_state
-crates/rheon-core/src/kalman.rs:3146:26: replace || with && in Kalman::add_process_noise
-crates/rheon-core/src/kalman.rs:3156:20: delete ! in Kalman::add_process_noise
-crates/rheon-core/src/kalman.rs:3157:34: replace += with -= in Kalman::add_process_noise
-crates/rheon-core/src/kalman.rs:3157:34: replace += with *= in Kalman::add_process_noise
-crates/rheon-core/src/kalman.rs:3157:29: replace + with - in Kalman::add_process_noise
-crates/rheon-core/src/kalman.rs:3157:29: replace + with * in Kalman::add_process_noise
-crates/rheon-core/src/kalman.rs:3157:25: replace * with + in Kalman::add_process_noise
-crates/rheon-core/src/kalman.rs:3157:25: replace * with / in Kalman::add_process_noise
-crates/rheon-core/src/kalman.rs:3162:25: replace && with || in Kalman::add_process_noise
-crates/rheon-core/src/kalman.rs:3208:12: delete ! in Kalman::size_slots_as
-crates/rheon-core/src/kalman.rs:3217:27: replace + with - in Kalman::size_slots_as
-crates/rheon-core/src/kalman.rs:3217:27: replace + with * in Kalman::size_slots_as
-crates/rheon-core/src/kalman.rs:3311:41: replace / with * in Kalman::size_again
-crates/rheon-core/src/kalman.rs:3313:49: replace / with * in Kalman::size_again
-crates/rheon-core/src/kalman.rs:3323:35: replace / with % in Kalman::size_again
-crates/rheon-core/src/kalman.rs:3323:35: replace / with * in Kalman::size_again
-crates/rheon-core/src/kalman.rs:3325:49: replace / with % in Kalman::size_again
-crates/rheon-core/src/kalman.rs:3325:49: replace / with * in Kalman::size_again
 crates/rheon-core/src/kalman.rs:3431:36: replace && with || in Kalman::prior_quad
 crates/rheon-core/src/kalman.rs:3431:41: replace > with == in Kalman::prior_quad
 crates/rheon-core/src/kalman.rs:3431:41: replace > with < in Kalman::prior_quad

@@ -3226,6 +3226,8 @@ impl Kalman {
         }
         let off = usize::from(self.cfg.fit_intercept);
         let mut seeded = false;
+        #[cfg(test)]
+        SIZING_LOOPS.with(|c| c.set(c.get() + 1));
         for i in 0..k {
             if self.sized::<FACTOR>(pi, i) || !self.current_scale(i).1 {
                 continue;
@@ -5503,6 +5505,16 @@ impl Kalman {
 }
 
 #[cfg(test)]
+thread_local! {
+    /// The calls of `Kalman::size_slots_as` that go through the slots one by
+    /// one: those its read of the diagonal does not settle.
+    static SIZING_LOOPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+#[path = "kalman/dd_tests.rs"]
+mod dd_tests;
+#[cfg(test)]
 #[path = "kalman/load_shape_tests.rs"]
 mod load_shape_tests;
 #[cfg(test)]
@@ -5510,6 +5522,3 @@ mod tests;
 #[cfg(test)]
 #[path = "kalman/zero_weight_start_tests.rs"]
 mod zero_weight_start_tests;
-#[cfg(test)]
-#[path = "kalman/dd_tests.rs"]
-mod dd_tests;

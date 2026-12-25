@@ -161,3 +161,156 @@ fn a_cap_past_a_slot_by_more_than_the_doubles_span_still_bounds_it() {
     let (made, ..) = plan::<false>(&m, &[1e-100], 1.0, 1e300, Some(1e250));
     assert!((uniform(&made) / 1e200 - 1.0).abs() < 1e-12);
 }
+
+/// Reversion that leaves nothing of a slot is recorded once, at the first
+/// clock step that does it.
+#[test]
+fn a_reversion_underflow_keeps_the_first_step_that_hit_it() {
+    let mut m = filter(true, 3, vec![10.0], true);
+    m.cfg.revert_half_life = vec![1.0];
+    let row = |m: &mut Kalman, d: f64| {
+        m.step(&[1.0, 2.0], &[Some(1.0)], d, 1.0);
+    };
+    row(&mut m, 0.0);
+    row(&mut m, 1e6);
+    row(&mut m, 2e6);
+    assert_eq!(m.revert_underflow(), Some((1e6, 1.0)));
+}
+
+/// The factor `2^(d / (2 h))` is kept for one finite half-life shared by the
+/// slots, and there is none to keep otherwise.
+#[test]
+fn a_shared_finite_half_life_has_one_cached_factor() {
+    let mut shared = filter(false, 2, vec![10.0], false);
+    for d in [1.0, 3.0, 1.0] {
+        assert_eq!(
+            shared.cached_scalar_discount_f(d),
+            Some((d / 20.0).exp2()),
+            "d = {d}"
+        );
+    }
+    for half_life in [vec![f64::INFINITY], vec![10.0, 20.0]] {
+        let mut m = filter(false, 2, half_life.clone(), false);
+        assert_eq!(m.cached_scalar_discount_f(1.0), None, "{half_life:?}");
+    }
+}
+
+/// `M Δ Mᵀ` for the map `M = [[1, c_1, c_2], [0, a_1, 0], [0, 0, a_2]]` from
+/// the anchor's coordinates to the current ones.
+fn in_current_coordinates(delta: &[f64], a: &[f64], c: &[f64]) -> Vec<f64> {
+    let k = a.len();
+    let map = |i: usize, j: usize| {
+        if i == j {
+            a[i]
+        } else if i == 0 {
+            c[j]
+        } else {
+            0.0
+        }
+    };
+    let mut out = vec![0.0; k * k];
+    for i in 0..k {
+        for j in 0..k {
+            for r in 0..k {
+                for s in 0..k {
+                    out[i * k + j] += map(i, r) * delta[r * k + s] * map(j, s);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Explicit `q` over a step `d` adds `q_i d` to each sized slot's variance in
+/// current coordinates, and nothing else: not to a slot unsized before the
+/// step, and not to a diffuse intercept.
+#[test]
+fn process_noise_is_diagonal_in_current_coordinates() {
+    let (q, d) = ([0.3, 0.5, 0.7], 2.0);
+    let a = [1.0, 2.0, 4.0];
+    let c = [0.0, 3.0, -5.0];
+    for (sized, open) in [
+        ([true, true, true], false),
+        ([true, true, false], false),
+        ([false, true, true], true),
+    ] {
+        let mut m = filter(true, 3, vec![10.0], true);
+        m.cfg.q = Some(q.to_vec());
+        m.map_a = a.to_vec();
+        m.map_c = c.to_vec();
+        let before = vec![9.0, 1.0, 1.0, 1.0, 8.0, 1.0, 1.0, 1.0, 7.0];
+        m.p[0] = before.clone();
+        m.add_process_noise::<false>(0, 1.0, d, open, &sized);
+        let delta: Vec<f64> = m.p[0].iter().zip(&before).map(|(x, y)| x - y).collect();
+        let got = in_current_coordinates(&delta, &a, &c);
+        // A diffuse intercept is left as it is: its row and column take
+        // nothing, and its current value has no variance to speak of.
+        let from = usize::from(open);
+        if open {
+            for j in 0..3 {
+                assert_eq!((delta[j], delta[j * 3]), (0.0, 0.0), "intercept, {j}");
+            }
+        }
+        for i in from..3 {
+            for j in from..3 {
+                let noisy = i == j && sized[i];
+                let want = if noisy { q[i] * d } else { 0.0 };
+                assert!(
+                    (got[i * 3 + j] - want).abs() < 1e-12,
+                    "sized {sized:?}, open {open}, ({i}, {j}): {} for {want}",
+                    got[i * 3 + j]
+                );
+            }
+        }
+    }
+}
+
+/// A covariance whose every slot is sized is read off its diagonal; one with
+/// an unsized slot is gone through slot by slot.
+#[test]
+fn a_sized_covariance_is_settled_by_its_diagonal() {
+    let loops = |p: &[f64]| {
+        let mut m = filter(true, 3, vec![10.0], true);
+        // Rows, so that the filter holds its features' anchors.
+        for i in 0..3 {
+            let v = f64::from(i);
+            m.step(&[v, v * v], &[Some(v)], 1.0, 1.0);
+        }
+        m.p[0] = p.to_vec();
+        let before = SIZING_LOOPS.with(std::cell::Cell::get);
+        m.size_slots(0, 1.0, true);
+        SIZING_LOOPS.with(std::cell::Cell::get) - before
+    };
+    assert_eq!(loops(&diagonal(&[1.0, 2.0, 3.0])), 0);
+    assert_eq!(loops(&diagonal(&[1.0, 2.0, 0.0])), 1);
+}
+
+/// A covariance sized again takes `p0` times the noise over the stream's mean
+/// row weight, `p0 / w` in units of the noise, on every slot.
+#[test]
+fn a_covariance_sized_again_takes_the_prior_at_the_rows_weight_scale() {
+    let (p0, r, w) = (3.0, 2.0, 4.0);
+    for standardize in [false, true] {
+        for obs_var in [None, Some(r)] {
+            let mut m = filter(true, 3, vec![10.0], standardize);
+            m.cfg.obs_var = obs_var;
+            m.cfg.p0 = p0;
+            for i in 0..6 {
+                let v = f64::from(i);
+                m.step(&[v, v * v], &[Some(v)], 1.0, 1.0);
+            }
+            m.wj = vec![w * 5.0];
+            m.wn = vec![5.0];
+            m.live = vec![false; 3];
+            m.size_again(0);
+            let want = p0 * obs_var.unwrap_or(1.0) / w;
+            for i in 0..3 {
+                assert!(
+                    (m.p[0][i * 3 + i] - want).abs() < 1e-12,
+                    "standardize {standardize}, obs_var {obs_var:?}, slot {i}: {} for {want}",
+                    m.p[0][i * 3 + i]
+                );
+            }
+        }
+    }
+}
