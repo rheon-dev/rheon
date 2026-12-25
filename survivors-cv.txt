@@ -54,22 +54,4 @@ crates/rheon-core/src/glm/cadence.rs:386:33: replace += with -= in super::Glm::c
 crates/rheon-core/src/glm/cadence.rs:367:37: replace += with *= in super::Glm::cadence_solve
 crates/rheon-core/src/glm/cadence.rs:379:33: replace += with *= in super::Glm::cadence_solve
 crates/rheon-core/src/glm/cadence.rs:386:33: replace += with *= in super::Glm::cadence_solve
-crates/rheon-core/src/glm/cadence.rs:406:9: replace super::Glm::run_cadence with ()
-crates/rheon-core/src/glm/cadence.rs:411:66: replace || with && in super::Glm::run_cadence
-crates/rheon-core/src/glm/cadence.rs:423:36: replace || with && in super::Glm::run_cadence
-crates/rheon-core/src/glm/cadence.rs:423:23: replace || with && in super::Glm::run_cadence
-crates/rheon-core/src/glm/cadence.rs:411:77: replace >= with < in super::Glm::run_cadence
-crates/rheon-core/src/glm/cadence.rs:413:44: replace >= with < in super::Glm::run_cadence
-crates/rheon-core/src/glm/cadence.rs:420:63: replace >= with < in super::Glm::run_cadence
-crates/rheon-core/src/glm/cadence.rs:413:31: replace && with || in super::Glm::run_cadence
-crates/rheon-core/src/glm/cadence.rs:422:31: replace && with || in super::Glm::run_cadence
-crates/rheon-core/src/glm/cadence.rs:430:36: replace && with || in super::Glm::run_cadence
-crates/rheon-core/src/glm/cadence.rs:413:74: replace * with + in super::Glm::run_cadence
-crates/rheon-core/src/glm/cadence.rs:419:31: replace * with + in super::Glm::run_cadence
 crates/rheon-core/src/glm/cadence.rs:413:74: replace * with / in super::Glm::run_cadence
-crates/rheon-core/src/glm/cadence.rs:419:31: replace * with / in super::Glm::run_cadence
-crates/rheon-core/src/glm/cadence.rs:422:34: delete ! in super::Glm::run_cadence
-crates/rheon-core/src/glm/cadence.rs:423:12: delete ! in super::Glm::run_cadence
-crates/rheon-core/src/glm/cadence.rs:426:54: delete ! in super::Glm::run_cadence
-crates/rheon-core/src/glm/cadence.rs:430:28: delete ! in super::Glm::run_cadence
-crates/rheon-core/src/glm/cadence.rs:430:25: replace &= with |= in super::Glm::run_cadence
