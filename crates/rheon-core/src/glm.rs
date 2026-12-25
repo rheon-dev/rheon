@@ -5308,3 +5308,6 @@ impl OnlineModel for Glm {
         self.cfg.n_features
     }
 }
+#[cfg(test)]
+#[path = "glm/row_guard_tests.rs"]
+mod row_guard_tests;
