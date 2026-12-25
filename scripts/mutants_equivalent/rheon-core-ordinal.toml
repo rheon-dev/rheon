@@ -582,3 +582,12 @@ function = "log_odds_variance"
 mutation = "replace < with <="
 line_has = "if s2 < 0.0 { 0.0 } else { s2 }"
 why = "at `s2 == 0` both arms give +0.0: `s2` starts at +0.0 and adds terms, so it is never -0.0"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "default_ordinal_max_se"
+mutation = "replace default_ordinal_max_se -> f64 with 1.0"
+line_has = """
+fn default_ordinal_max_se() -> f64 {
+    DEFAULT_ORDINAL_MAX_SE"""
+why = "the default is `glm`'s, 1.0: the mutant returns the same number"
