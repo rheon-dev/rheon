@@ -289,8 +289,12 @@ fn a_row_with_no_finite_loss_ages_the_weight_alone() {
     // Each score's own overflow, with that score alone.
     assert_aged(three(true, &[], false), -1e308, 1e308);
     assert_aged(three(false, &[0.5], false), -1e308, 1e308);
-    // `y ln p + (1 − y) ln(1 − p)` past the doubles at a huge target.
-    assert_aged(three(false, &[], true), 0.9, 1e308);
+    // The log loss alone breaks at no finite target: a label is scored as the
+    // end of [0, 1] it is learned as.
+    let (mut huge, mut one) = (three(false, &[], true), three(false, &[], true));
+    huge.update(0.9, 1e308, 0.5, 1.0);
+    one.update(0.9, 1.0, 0.5, 1.0);
+    assert_eq!(huge, one);
 }
 
 /// A residual that is finite is scored however large the forecast and the

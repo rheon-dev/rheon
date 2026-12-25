@@ -47,14 +47,15 @@ fn ss_forms() -> [SsForm; 4] {
 }
 
 /// `(Σw)² / Σw²` and `Σw` of the rows inside the window at row `i`, each
-/// weight decayed to the last row before `i` of weight above 0. Without a
-/// decay the sums are of whole numbers and exact.
+/// weight decayed to the row before `i`: a model ages at every step, and it is
+/// the bank that hands a row of weight 0 no time. Without a decay the sums are
+/// of whole numbers and exact.
 fn ss_oracle(at: &[f64], w: &[u64], i: usize, form: &SsForm) -> (f64, f64) {
     let inside = |j: &usize| match form.closed {
         WindowClosed::Right => at[i] - at[*j] < SS_WINDOW,
         WindowClosed::Both => at[i] - at[*j] <= SS_WINDOW,
     };
-    let last = (0..i).rev().find(|&j| w[j] > 0).map_or(0.0, |j| at[j]);
+    let last = at[i.saturating_sub(1)];
     let (s, q) = (0..i).filter(inside).fold((0.0, 0.0), |(s, q), j| {
         let u = w[j] as f64 * 0.5_f64.powf((last - at[j]) / form.half_life);
         (s + u, q + u * u)
@@ -68,9 +69,10 @@ fn ss_oracle(at: &[f64], w: &[u64], i: usize, form: &SsForm) -> (f64, f64) {
 /// Where `own` says every row counts whole toward every target, the sizes are
 /// held to the oracle too, and the null predictions to the floor: on Kish's
 /// size where the model reads that, else on the weight. `build` takes the
-/// decay; every [`ss_forms`] is run.
+/// decay and, for a model whose settings hold it, the closed end; every one of
+/// [`ss_forms`] is run.
 fn ss_check<M: OnlineModel>(
-    build: impl Fn(Decay) -> M,
+    build: impl Fn(Decay, WindowClosed) -> M,
     targets: usize,
     y_of: fn(&[f64], usize) -> f64,
     own: bool,
@@ -81,14 +83,14 @@ fn ss_check<M: OnlineModel>(
 }
 
 fn ss_check_form<M: OnlineModel>(
-    build: &impl Fn(Decay) -> M,
+    build: &impl Fn(Decay, WindowClosed) -> M,
     targets: usize,
     y_of: fn(&[f64], usize) -> f64,
     own: bool,
     form: &SsForm,
 ) {
     let decay = Decay::Halflife(form.half_life);
-    let (mut m, mut twin) = (build(decay), build(decay));
+    let (mut m, mut twin) = (build(decay, form.closed), build(decay, form.closed));
     m.set_min_weight_kish(true); // the floor taken as the default one
     twin.set_min_weight_kish(true);
     m.set_window_closed(form.closed);
@@ -149,7 +151,7 @@ fn lasso_answers_at_the_window_of_its_row() {
         min_weight: SS_FLOOR,
         ..lasso_cfg()
     };
-    ss_check(|decay| Lasso::new(cfg(decay)).unwrap(), 1, kish_line, true);
+    ss_check(|decay, _| Lasso::new(cfg(decay)).unwrap(), 1, kish_line, true);
 }
 
 #[test]
@@ -162,54 +164,57 @@ fn ewridge_answers_at_the_window_of_its_row() {
             target_gaps,
             ..ewridge_cfg()
         };
-        ss_check(|decay| EwRidge::new(cfg(decay)).unwrap(), 2, kish_line, true);
+        ss_check(|decay, _| EwRidge::new(cfg(decay)).unwrap(), 2, kish_line, true);
     }
 }
 
 #[test]
 fn ar_answers_at_the_window_of_its_row() {
     let cfg = |decay| ArCfg { decay, window: Some(SS_WINDOW), ..ar_cfg() };
-    ss_check(|decay| Ar::new(cfg(decay)).unwrap(), 2, kish_line, false);
+    ss_check(|decay, _| Ar::new(cfg(decay)).unwrap(), 2, kish_line, false);
 }
 
 #[test]
 fn vector_ar_answers_at_the_window_of_its_row() {
     let cfg = |decay| VectorArCfg { decay, window: Some(SS_WINDOW), ..vector_ar_cfg() };
-    ss_check(|decay| VectorAr::new(cfg(decay)).unwrap(), 2, kish_line, false);
+    ss_check(|decay, _| VectorAr::new(cfg(decay)).unwrap(), 2, kish_line, false);
 }
 
 #[test]
 fn spectral_answers_at_the_window_of_its_row() {
     let cfg = |decay| SpectralCfg { decay, window: Some(SS_WINDOW), ..spectral_cfg() };
     let targets = spectral_cfg().n_targets;
-    ss_check(|decay| Spectral::new(cfg(decay)).unwrap(), targets, kish_line, false);
+    ss_check(|decay, _| Spectral::new(cfg(decay)).unwrap(), targets, kish_line, false);
 }
 
 /// `expectile` writes both sizes itself, from the rows it holds.
 #[test]
 fn expectile_answers_at_the_window_of_its_row() {
-    let cfg = |decay| ExpectileCfg {
+    let cfg = |decay, closed| ExpectileCfg {
         decay,
+        closed,
         window_clock: Some(SS_WINDOW),
         min_weight: SS_FLOOR,
         refit_rows: 0,
         ..expectile_cfg()
     };
-    ss_check(|decay| Expectile::new(cfg(decay)).unwrap(), 2, kish_line, true);
+    ss_check(|decay, closed| Expectile::new(cfg(decay, closed)).unwrap(), 2, kish_line, true);
 }
 
 /// `krls` and `isotonic` hold their rows and read them at the row's place.
 #[test]
 fn krls_and_isotonic_answer_at_the_window_of_their_row() {
-    let cfg = |decay| KrlsCfg { decay, window_clock: Some(SS_WINDOW), ..krls_window_clock_cfg() };
-    ss_check(|decay| Krls::new(cfg(decay)).unwrap(), 2, kish_line, false);
-    let cfg = |decay| IsotonicCfg {
+    // `krls` takes no decay beside a window.
+    let cfg = |closed| KrlsCfg { closed, window_clock: Some(SS_WINDOW), ..krls_window_clock_cfg() };
+    ss_check(|_, closed| Krls::new(cfg(closed)).unwrap(), 2, kish_line, false);
+    let cfg = |decay, closed| IsotonicCfg {
         decay,
+        closed,
         window_clock: Some(SS_WINDOW),
         min_weight: SS_FLOOR,
         ..isotonic_cfg()
     };
-    ss_check(|decay| Isotonic::new(cfg(decay)).unwrap(), 2, kish_line, true);
+    ss_check(|decay, closed| Isotonic::new(cfg(decay, closed)).unwrap(), 2, kish_line, true);
 }
 
 #[test]
@@ -222,7 +227,7 @@ fn ew_cov_answers_at_the_window_of_its_row() {
         lags: Vec::new(),
         ..ew_cov_model_cfg()
     };
-    ss_check(|decay| EwCovModel::new(cfg(decay)).unwrap(), 0, kish_line, true);
+    ss_check(|decay, _| EwCovModel::new(cfg(decay)).unwrap(), 0, kish_line, true);
 }
 
 #[test]
@@ -233,7 +238,7 @@ fn ew_class_answers_at_the_window_of_its_row() {
         min_weight: SS_FLOOR,
         ..ew_class_cfg()
     };
-    ss_check(|decay| EwClass::new(cfg(decay)).unwrap(), 1, kish_label, true);
+    ss_check(|decay, _| EwClass::new(cfg(decay)).unwrap(), 1, kish_label, true);
 }
 
 #[test]
@@ -245,5 +250,5 @@ fn marginal_answers_at_the_window_of_its_row() {
         lags: Vec::new(),
         ..marginal_cfg()
     };
-    ss_check(|decay| Marginal::new(cfg(decay)).unwrap(), 2, kish_line, true);
+    ss_check(|decay, _| Marginal::new(cfg(decay)).unwrap(), 2, kish_line, true);
 }

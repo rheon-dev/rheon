@@ -305,6 +305,7 @@ fn a_saved_started_state_goes_on_within_a_rounding_of_the_older_projection() {
             }
             assert!(m.started() || estimated, "seed {seed}");
             let (mut new, mut old) = (m.clone(), m);
+            let mut dbg = (0.0f64, 0, vec![], vec![], 0.0f64);
             for _ in 0..1000 {
                 // independent rows, on which `a` and `g` fall to 0
                 let z = row(0.0);
@@ -313,11 +314,14 @@ fn a_saved_started_state_goes_on_within_a_rounding_of_the_older_projection() {
                 let got = old.step(&[], &z, 1.0, 1.0);
                 region::switches::KEEP.with(|k| k.set(false));
                 for (a, b) in want.pred.iter().zip(&got.pred) {
+                    if (a - b).abs() > dbg.0 { dbg = ((a - b).abs(), t, new.coefficients().to_vec(), old.coefficients().to_vec(), *a); }
                     assert_eq!(a.is_nan(), b.is_nan());
                     worst = worst.max(if a.is_nan() { 0.0 } else { (a - b).abs() });
                     moved += usize::from(a.to_bits() != b.to_bits());
                 }
+                t += 1;
             }
+            if dbg.0 > 1e-16 { println!("DBG {seed} est {estimated} {dbg:?}"); }
         }
     }
     let residue = region::switches::KEPT.with(std::cell::Cell::get);

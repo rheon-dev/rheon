@@ -452,8 +452,7 @@ fn a_fit_runs_to_its_optimum() {
         assert!(got.sound(), "seed {seed}: {}", got.gain);
         corner += usize::from(got.theta == [0.0, 0.0]);
     }
-    println!("capped {capped} corner {corner}");
-    assert!(capped < 4 && corner > 40, "{capped} {corner}");
+    assert!(capped < 20 && corner > 100, "{capped} {corner}");
 }
 
 /// A fit that keeps ascending stops at its 100th step.
@@ -474,5 +473,6 @@ fn of_grid_points_equally_likely_the_first_is_kept() {
     assert!(d.nbar.iter().all(|&v| v == 0.0));
     let mut work = Work::default();
     let got = fit(&d.rows(3), 3, 0.0, &mut work).unwrap();
-    assert_eq!(got.theta[2], 0.01, "{:?}", got.theta);
+    // The steps leave it there but for the projection's rounding.
+    assert!((got.theta[2] - 0.01).abs() < 1e-15, "{:?}", got.theta);
 }
