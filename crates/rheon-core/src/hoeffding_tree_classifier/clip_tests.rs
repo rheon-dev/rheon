@@ -333,3 +333,64 @@ fn the_first_mixed_row_is_told_from_every_class() {
         }
     }
 }
+
+/// The span is the Student-t's: `t sqrt(1 + 1/n)` sd, `t` the quantile at a
+/// normal's 4 sd (scipy's `t.isf(norm.sf(4), n - 1)`, below) to the expansion's
+/// own remainder, `585/nu^5` and up to `700/nu^5` at 9 degrees; at most 8 sd;
+/// and none until more than 3 rows.
+#[test]
+fn the_span_is_the_t_prediction_interval() {
+    for (n, t) in [
+        (10.0, 6.998_639_109_58),
+        (15.0, 5.618_583_148_66),
+        (30.0, 4.670_454_922_87),
+        (100.0, 4.178_450_761_05),
+        (300.0, 4.057_580_292_71),
+        (1e4, 4.001_700_811_58),
+    ] {
+        let nu: f64 = n - 1.0;
+        let short = t - clip_span_sd(n).unwrap() / (1.0 + 1.0 / n).sqrt();
+        let remainder = 585.0 / nu.powi(5);
+        assert!(
+            short > remainder * 0.99 - 1e-10 && short < remainder * 1.2 + 1e-10,
+            "{n}: {short:e}"
+        );
+    }
+    for n in [3.000_001, 4.0, 8.0] {
+        assert_eq!(clip_span_sd(n), Some(8.0));
+    }
+    for n in [0.0, 1.0, 3.0, f64::NAN, f64::INFINITY] {
+        assert_eq!(clip_span_sd(n), None);
+    }
+}
+
+/// A tree on 2.1.0's split rules clips nothing, before a feature's first zero
+/// or after it: its nonzero statistics are the raw values' (mean and squared
+/// deviations written out here), an outlier whole.
+#[test]
+fn a_tree_on_the_old_split_rules_takes_nonzero_values_raw() {
+    let mut rows = nonzero_rows(120, 2, 40, 5);
+    rows.insert(60, (0.0, 0, 1.0));
+    let mut m = HoeffdingTreeClassifier::new(cfg(1, 2)).unwrap();
+    m.legacy_v210_split_rules = true;
+    for &(x, c, w) in &rows {
+        m.step(&[x], &[Some(c as f64)], 1.0, w);
+    }
+    let clipped = learned(2, &rows);
+    for c in 0..2 {
+        let own: Vec<f64> = rows
+            .iter()
+            .filter(|r| r.1 == c && r.0 != 0.0)
+            .map(|r| r.0)
+            .collect();
+        let n = own.len() as f64;
+        let mean = own.iter().sum::<f64>() / n;
+        let ss: f64 = own.iter().map(|x| (x - mean).powi(2)).sum();
+        let z = m.leaves[0].nz[c];
+        assert_eq!(z.n, n);
+        assert!((z.mean / mean - 1.0).abs() < 1e-12, "{} {mean}", z.mean);
+        assert!((z.s / ss - 1.0).abs() < 1e-12, "{} {ss}", z.s);
+    }
+    let far = |m: &HoeffdingTreeClassifier| m.leaves[0].nz.iter().map(|z| z.s).sum::<f64>();
+    assert!(far(&m) > 100.0 * far(&clipped), "the outliers are in it");
+}

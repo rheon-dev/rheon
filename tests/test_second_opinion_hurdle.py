@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import numpy as np
 import polars as pl
+from scipy import stats
 
 from rheon import polars as rp
 
@@ -31,6 +32,8 @@ class TestHoeffdingTreeClassifierHurdleLeaf:
     learns it. A root that never splits keeps every row in one leaf."""
 
     N, CLASSES, NU0 = 600, ("a", "b", "c"), 5.0
+    #: The Student-t quantile of a normal's 4 sd, in powers of ``1 / nu``.
+    T_EXPANSION = (377.758984375, 181.34375, 64.125, 17.0, 4.0)
 
     @staticmethod
     def _kept(v: np.ndarray, y: np.ndarray) -> np.ndarray:
@@ -45,7 +48,7 @@ class TestHoeffdingTreeClassifierHurdleLeaf:
             sd = np.std(before, ddof=1)
             if np.unique(y[:i]).size < 2 or sd == 0:
                 continue
-            t = np.polyval([377.758984375, 181.34375, 64.125, 17.0, 4.0], 1.0 / (i - 1))
+            t = np.polyval(TestHoeffdingTreeClassifierHurdleLeaf.T_EXPANSION, 1.0 / (i - 1))
             half = min(t * np.sqrt(1.0 + 1.0 / i), 8.0) * sd
             kept[i] = np.clip(v[i], before.mean() - half, before.mean() + half)
         return kept
@@ -102,6 +105,16 @@ class TestHoeffdingTreeClassifierHurdleLeaf:
             joint += g.predict_joint_log_proba(np.array([[at[f]]]))[0] - np.log(g.class_prior_)
         p = np.exp(joint - joint.max())
         return p / p.sum()
+
+    def test_the_clips_expansion_is_scipys_t_quantile(self):
+        """:meth:`_kept`'s polynomial against scipy's ``t.isf(norm.sf(4), nu)``
+        over the counts this stream clips at under the 8 sd cap: it falls short
+        by the expansion's next term, between 580 and 700 over ``nu**5``
+        (585 in the limit; 1.7e-3 of ``t`` at 9 degrees, 6e-11 at 299)."""
+        nu = np.arange(9.0, 300.0)
+        t = stats.t.isf(stats.norm.sf(4.0), nu)
+        remainder = (t - np.polyval(self.T_EXPANSION, 1.0 / nu)) * nu**5
+        assert np.all((remainder > 580.0) & (remainder < 700.0)), remainder
 
     def test_its_naive_bayes_is_bernoulli_nb_times_gaussian_nb(self):
         frame, x, y = self._stream()
