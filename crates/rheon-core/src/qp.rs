@@ -114,7 +114,9 @@
 //! tied by a sum to one that has them at `1e8` times its coefficient, curves
 //! by `1e-16`, which is every digit of a single term and not the rounding of
 //! larger ones. The descent then ends at its lowest point, or at a bound
-//! before it.
+//! before it. The rounding that the reflection leaves on the coordinates a
+//! ray does not move is no part of its curvature: squared, it would end a
+//! slope under `1e-34` where it starts.
 //!
 //! ## Where a solve starts
 //!
@@ -318,8 +320,9 @@ pub enum QpStatus {
     /// curve has a slope past the tolerance and no end. `sol` holds it.
     MaxIter,
     /// There is no fit to serve: the objective is unbounded below on the
-    /// feasible set, the box cannot meet the sum, no step was taken from a
-    /// start that is not optimal, or inputs contained non-finite or strongly
+    /// feasible set, or its lowest point lies so far out that the sum cannot
+    /// be held there; the box cannot meet the sum; no step was taken from a
+    /// start that is not optimal; or inputs contained non-finite or strongly
     /// indefinite values.
     Failed,
 }
@@ -1618,6 +1621,24 @@ fn reflect_about_the_largest(work: &mut QpWork, norm: f64) {
     }
 }
 
+/// A ray `z` reflected back through `I - beta u u'`, with each entry that is
+/// within the reflection's own rounding read as the 0 it stands for: the
+/// ray's curvature is a sum of its entries' products, and one of rounding
+/// alone has none.
+fn reflected_ray(u: &[f64], beta: f64, z: &[f64]) -> Vec<f64> {
+    let terms = u.iter().zip(z).map(|(u, z)| (u * z).abs());
+    let shared = beta * terms.sum::<f64>();
+    let nf = z.len();
+    let mut p = z.to_vec();
+    apply_householder_vec(u, beta, &mut p);
+    for ((p, z), u) in p.iter_mut().zip(z).zip(u) {
+        if p.abs() <= sum_rounding(nf, z.abs() + u.abs() * shared) {
+            *p = 0.0;
+        }
+    }
+    p
+}
+
 /// The step along the ray `p` to its lowest point, or infinity where it does
 /// not curve: where `p'Hp` is at most `flat` of the terms it is summed from.
 /// A direction the eigenvalues call flat has `p'Hp <= flat |p|^2`, and terms
@@ -2244,9 +2265,13 @@ fn solve_subproblem_psd(
     };
 
     // Map `q` back to `p_F = p_0 + Z q` (or `Z q` for a zero-curvature ray).
+    let mut along = Vec::new();
     let p_f = if has_eq {
         let mut zq = vec![0.0; nf];
         zq[1..].copy_from_slice(&q);
+        if ray.is_some() {
+            along = reflected_ray(&hh_v, hh_beta, &zq);
+        }
         apply_householder_vec(&hh_v, hh_beta, &mut zq);
         if ray.is_some() {
             zq
@@ -2266,7 +2291,7 @@ fn solve_subproblem_psd(
 
     let ray = ray.map(|(clear, flat)| Ray {
         clear,
-        end: lowest_along(work, &p_f, flat),
+        end: lowest_along(work, if has_eq { &along } else { &p_f }, flat),
     });
 
     // Equality multiplier `mu = a_F^T (g_F + H_FF p_F) / ||a_F||^2`.

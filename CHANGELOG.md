@@ -1589,17 +1589,20 @@ functions or window operators, outside the `Moves:` grammar.
   - `ewridge`'s own fits do not reach such a scale. Over 4.9 million fits of
     simulated streams, with columns equal, nearly equal, constant or `1e9`
     apart in units, none changed its status, and 8 moved by any bit, all with
-    `ridge=0`, a sum, and columns that are equal, nearly equal or sums of
-    others. Two of the 8 moved visibly, along the direction those columns
+    a sum and columns that are equal, nearly equal or sums of others. Those 8
+    had `ridge=0`; without `standardize`, a ridge under about `1e-12` of such
+    columns' second moments is lost to rounding, and a fit moves there as
+    well. Two of the 8 moved visibly, along the direction those columns
     leave open: one now splits two equal columns equally, 69 and 69 where it
     read 28 and 110. A state saved by 2.2.0 or earlier goes on from the fit it
     holds, and nothing saved changes.
   - A solve with a sum and collinear columns takes 2 to 7% longer (4 and 8
     features, unridged); any other takes what it did.
 
-  Moves: `ewridge.coef` and `ewridge.pred` with `ridge=0`, `coef_sum` and
-  collinear columns, on 8 of 4.9 million fits, because the sum is taken out
-  about its largest coefficient where the first one hid a slope.
+  Moves: `ewridge.coef` and `ewridge.pred` with `coef_sum` and collinear
+  columns, under `ridge=0` or, without `standardize`, a ridge under about
+  `1e-12` of those columns' second moments, because the sum is taken out about
+  its largest coefficient where the first one hid a slope.
 
 - **A bounded or fixed-sum fit no longer depends on the fit before it where
   features are collinear.** `ewridge` under `coef_min`, `coef_max` or

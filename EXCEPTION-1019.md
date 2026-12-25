@@ -15,6 +15,9 @@ without an intercept, for features whose means are some hundreds of times their 
 nearer to collinear, in the review's 5,280 pairs of solves at a smallest eigenvalue under about `1e-11`. And under
 `ridge_scale="sum"` with a ridge of 0 the count `solve_failures`, which now counts each solve of a singular
 system, as `"mean"` does.
+A second cause in the same fits (PLAN 1070): with a fixed sum and collinear features the solver now takes the sum out
+about its largest coefficient, and so the first solve after the load may also split those features differently, toward
+the equal split, while the predictions on the rows seen stay the same to rounding.
 What continues: every other bounded fit, to the bit, and every fit without bounds or a fixed sum. One start above
 the threshold did change, a target's first solve under `prior_from` with a ridge above 0: it began at the prior and
 begins at the weighted mean of the ridge's point and the prior; its bits are expected to hold, since the answer is a

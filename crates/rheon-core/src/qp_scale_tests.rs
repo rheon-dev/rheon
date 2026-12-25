@@ -261,8 +261,8 @@ fn the_reflection_moves_only_where_it_must() {
 /// Problems of low rank with coordinates that have no moments, every box
 /// closed, so that each has an optimum: with coefficients of the sum and
 /// linear terms each over many powers of ten, the answer is `Converged` and
-/// optimal in exact arithmetic. One of the 24,000 is cut off, at a vertex: a
-/// step of 1 in its coordinate of `1e-8` moves the sum by less than the last
+/// optimal in exact arithmetic. One of the 24,000, named below, is cut off at
+/// a vertex: a step of 1 in its coordinate of `1e-8` moves the sum by less than the last
 /// bit of another's `2e9`.
 #[test]
 fn a_problem_of_uneven_scale_is_solved() {
@@ -276,7 +276,6 @@ fn a_problem_of_uneven_scale_is_solved() {
                 ten(e - span)
             }
     };
-    let mut cut = Vec::new();
     for (row, linear) in [(0, 0), (0, 4), (4, 2), (9, 2), (0, 8), (9, 8)] {
         for seed in 0..4_000 {
             let mut draw = Draw(seed * 7919 + 1);
@@ -327,12 +326,115 @@ fn a_problem_of_uneven_scale_is_solved() {
             let (got, x) = solve(&h, &c, &lo, &hi, eq, &start);
             let tag = format!("row 1e{row}, linear 1e{linear}, seed {seed}: {x:?}");
             if got.status != QpStatus::Converged {
-                cut.push(tag);
+                assert_eq!((row, linear, seed), (9, 2, 1293), "{tag}: {:?}", got.status);
                 continue;
             }
             let miss = Miss::of(&h, &c, &lo, &hi, eq, &x);
             assert!(miss.optimal(d), "{tag}: {miss:?}");
         }
     }
-    assert!(cut.len() <= 1, "{}: {cut:?}", cut.len());
+}
+
+/// A ray's curvature is read without the rounding its reflection leaves on
+/// the coordinates it does not move: beside a curved one on the same sum, a
+/// slope is followed however slight. The two flat ones rise together.
+#[test]
+fn a_slight_slope_beside_a_curved_coordinate_is_followed() {
+    let mut h = [0.0; 9];
+    h[8] = 1.0;
+    let (lo, hi) = ([-2.0; 3], [2.0; 3]);
+    let eq = Some((&[1.0, -1.0, -1.0][..], 0.0));
+    for decade in [1e-20, 1e-30, 1e-33, 1e-34, 1e-40, 1e-80, 1e-300] {
+        for part in 0..20 {
+            let c = [decade * (1.0 + f64::from(part) * 0.45), 0.0, 0.0];
+            let (got, x) = solve(&h, &c, &lo, &hi, eq, &[0.0; 3]);
+            assert_eq!(got.status, QpStatus::Converged, "{c:?}: {x:?}");
+            for (x, want) in x.iter().zip([2.0, 2.0, 0.0]) {
+                assert!((x - want).abs() <= 1e-15, "{c:?}: {x:?}");
+            }
+        }
+    }
+}
+
+/// Two equal columns in units a million times the third's, unstandardized,
+/// under a ridge of at most 2e-15 of their moments: they share the sum
+/// equally, by symmetry, and together take the `t` of it for which `(m + r /
+/// 2) t = (3.75 + r) (1 - t) + 4.25`. The reflection about the third left
+/// them unequal, `7.628317e-13` and `7.628825e-13` for `7.628571e-13`.
+#[test]
+fn equal_columns_split_the_sum_equally_under_a_slight_ridge() {
+    let m = 5.25e12;
+    let a = [m, m, 0.0, m, m, 0.0, 0.0, 0.0, 3.75];
+    let con = Constraint {
+        lo: vec![-INF; 3],
+        hi: vec![INF; 3],
+        sum: Some(1.0),
+    };
+    for ridge in [0.0, 1e-12, 1e-6, 1e-2] {
+        let mut x = [0.0; 3];
+        let mut work = QpWork::default();
+        let got = solve_ridge_qp(
+            &a,
+            &[0.0, 0.0, -4.25],
+            3,
+            ridge,
+            false,
+            None,
+            None,
+            &con,
+            None,
+            &mut work,
+            &mut x,
+        );
+        assert_eq!(got.status, QpStatus::Converged, "{ridge}: {x:?}");
+        let c = 3.75 + ridge;
+        let half = 0.5 * (c + 4.25) / (m + 0.5 * ridge + c);
+        for x in &x[..2] {
+            assert!(
+                (x - half).abs() <= 1e-14 * half,
+                "{ridge}: {x:e} for {half:e}"
+            );
+        }
+        assert!((x[2] - 1.0).abs() <= 1e-11, "{ridge}: {x:?}");
+    }
+}
+
+/// A pass that shrinks what is left by less than half is the last: this
+/// nearly singular block takes seven iterations, the last of them one that
+/// gained too little to go on. A problem that ends sooner does not reach
+/// that rule.
+#[test]
+fn a_pass_that_gains_less_than_half_is_the_last() {
+    let h = [
+        8.000_000_000_1,
+        0.0,
+        4.0,
+        0.0,
+        1e-7,
+        0.0,
+        4.0,
+        0.0,
+        2.000_000_1,
+    ];
+    let c = [1.0, 1.0, 1e-10];
+    let eq = Some((&[1.0, -1.0, 1.0][..], -1.0));
+    let (lo, hi) = ([-INF; 3], [INF, INF, 0.0]);
+    let (got, x) = solve(&h, &c, &lo, &hi, eq, &[-1.0; 3]);
+    assert_eq!((got.status, got.iters), (QpStatus::Converged, 7), "{x:?}");
+    holds_to_the_optimum(&h, &c, &lo, &hi, eq, &x, "seven");
+}
+
+/// An entry of a reflected ray is 0 within the rounding of what it is the
+/// difference of, its own and its share, and not beyond it.
+#[test]
+fn a_reflected_ray_drops_its_own_rounding_alone() {
+    // `I - u u'` with `u = (1, 1)` takes `(t, 1)` to `(-1, -t)`, the second
+    // a difference of terms of 1 and 1: `16 ε` of 2.
+    let at = |t: f64| reflected_ray(&[1.0, 1.0], 1.0, &[t, 1.0]);
+    let eps = f64::EPSILON;
+    assert_eq!(at(30.0 * eps), vec![-1.0, 0.0]);
+    assert!((at(34.0 * eps)[1] + 34.0 * eps).abs() <= eps);
+    // An entry the reflection takes nothing from keeps every digit.
+    let kept = reflected_ray(&[1.0, 0.0], 2.0, &[1.0, 1e-30]);
+    assert_eq!(kept, vec![-1.0, 1e-30]);
 }
