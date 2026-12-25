@@ -131,3 +131,7 @@ crates/rheon-core/src/multinomial.rs:1429:13: replace || with && in Multinomial:
 crates/rheon-core/src/multinomial.rs:1428:13: replace || with && in Multinomial::check_restored
 crates/rheon-core/src/multinomial.rs:1427:13: replace || with && in Multinomial::check_restored
 crates/rheon-core/src/multinomial.rs:1426:13: replace || with && in Multinomial::check_restored
+crates/rheon-core/src/multinomial.rs:1356:16: replace &= with |= in Multinomial::step_fit
+crates/rheon-core/src/multinomial.rs:1364:33: replace += with -= in Multinomial::step_fit
+crates/rheon-core/src/multinomial.rs:1364:33: replace += with *= in Multinomial::step_fit
+crates/rheon-core/src/multinomial.rs:1411:20: replace - with / in Multinomial::check_restored

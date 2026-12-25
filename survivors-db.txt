@@ -1,5 +1,1 @@
 crates/rheon-core/src/multinomial.rs:446:5: replace default_max_se -> f64 with 1.0
-crates/rheon-core/src/multinomial.rs:1356:16: replace &= with |= in Multinomial::step_fit
-crates/rheon-core/src/multinomial.rs:1364:33: replace += with -= in Multinomial::step_fit
-crates/rheon-core/src/multinomial.rs:1364:33: replace += with *= in Multinomial::step_fit
-crates/rheon-core/src/multinomial.rs:1411:20: replace - with / in Multinomial::check_restored
