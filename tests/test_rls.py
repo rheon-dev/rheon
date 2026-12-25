@@ -218,3 +218,101 @@ class TestDeltaLimits:
         print({k: f"{v:.3g}" for k, v in errs.items()})
         assert errs[1e10] < 1e-5
         assert 5e3 < errs[1e6] / errs[1e10] < 2e4, errs
+
+
+class TestNoPrior:
+    """The default, ``delta=0``: decayed least squares and no prior, against
+    statsmodels' WLS over the rows learned (task 906, SLV-01)."""
+
+    K, N, HALF = 3, 400, 60.0
+
+    def stream(self, scale: np.ndarray, level: np.ndarray, target: float) -> pl.DataFrame:
+        rng = np.random.default_rng(906)
+        x = rng.standard_normal((self.N, self.K))
+        y = x @ np.array([1.0, -0.5, 0.25]) + 0.3 * rng.standard_normal(self.N) + target
+        cols = {f"x{j}": level[j] + scale[j] * x[:, j] for j in range(self.K)}
+        return pl.DataFrame(
+            {"t": np.arange(float(self.N)), "y": y, "w": rng.uniform(0.5, 2.0, self.N), **cols}
+        )
+
+    def fit(
+        self, df: pl.DataFrame, features: list[str] | None = None, **kw: object
+    ) -> pl.DataFrame:
+        spec = rp.spec.rls(
+            "m",
+            targets=["y"],
+            features=features or ["x0", "x1", "x2"],
+            clock="t",
+            half_life=self.HALF,
+            gap_cap=1e9,
+            weight="w",
+            coef_every=0,
+            emit_se_coef=True,
+            **kw,
+        )
+        return rp.ModelBank([spec]).fit_predict(df)
+
+    def wls(self, df: pl.DataFrame, i: int, features: list[str]):
+        """The fit of rows ``0..=i``, decayed to row ``i``."""
+        d = df[: i + 1]
+        w = d["w"].to_numpy() * 0.5 ** ((i - d["t"].to_numpy()) / self.HALF)
+        return sm.WLS(d["y"].to_numpy(), sm.add_constant(d.select(features).to_numpy()), w).fit()
+
+    UNITS = (
+        (np.ones(3), np.zeros(3), 0.0),
+        (np.array([1e-4, 1e4, 1.0]), np.zeros(3), 0.0),
+        (np.ones(3), np.array([50.0, -100.0, 0.0]), 100.0),
+        (np.array([1e-6, 1.0, 1e3]), np.array([0.01, 0.0, 1e5]), -1e4),
+    )
+
+    def test_the_default_is_the_weighted_fit_in_any_units(self):
+        for scale, level, target in self.UNITS:
+            df = self.stream(scale, level, target)
+            out = self.fit(df)
+            coef = out["m"].struct.field("coef").to_list()
+            pred = _np(out, "pred_y")
+            assert np.isnan(pred[:9]).all() and np.isfinite(pred[12:]).all()
+            # The oracle's columns in unit scale: on the raw ones, 11 decades
+            # apart, its own pseudo-inverse is off by more than the tolerance.
+            unit = df.with_columns((pl.col(f"x{j}") - level[j]) / scale[j] for j in range(self.K))
+            for i in (12, 40, 150, self.N - 2):
+                fit = self.wls(unit, i, ["x0", "x1", "x2"])
+                got = np.array(coef[i], dtype=float).ravel()
+                x = unit.select("x0", "x1", "x2").row(i + 1)
+                want = float(fit.params @ np.array([1.0, *x]))
+                assert abs(pred[i + 1] - want) < 1e-6, (scale, i)
+                assert np.allclose(got[1:] * scale, fit.params[1:], atol=1e-6)
+
+    def test_the_fit_is_the_same_in_every_unit_and_under_one_row_is_not(self):
+        def error(kw: dict[str, float]) -> list[float]:
+            errors = []
+            for scale, level, target in self.UNITS:
+                pred = _np(self.fit(self.stream(scale, level, target), **kw), "pred_y") - target
+                errors.append(pred[20:100])
+            return [float(np.max(np.abs(e - errors[0]))) for e in errors[1:]]
+
+        assert max(error({})) < 1e-6
+        assert min(error({"delta": 1.0})) > 0.05
+
+    @pytest.mark.parametrize("dead", ["constant", "zero", "copy", "sum"])
+    def test_a_feature_the_rows_say_nothing_of_has_no_coefficient(self, dead: str):
+        """The fit is the one without it, its coefficient 0 and its standard
+        error null; what repeats is the later column."""
+        df = self.stream(np.ones(3), np.zeros(3), 1.0)
+        column = {
+            "constant": pl.lit(0.87),
+            "zero": pl.lit(0.0),
+            "copy": pl.col("x1"),
+            "sum": pl.col("x0") + pl.col("x1"),
+        }[dead]
+        df = df.with_columns(x9=column)
+        base, more = self.fit(df), self.fit(df, ["x0", "x1", "x2", "x9"])
+        a, b = _np(base, "pred_y"), _np(more, "pred_y")
+        both = np.isfinite(a) & np.isfinite(b)
+        assert both[14:].all()
+        assert np.max(np.abs(a[both] - b[both])) < 1e-9
+        coef = more["m"].struct.field("coef").to_list()
+        errors = more["m"].struct.field("se_coef").to_list()
+        for i in range(14, self.N):
+            assert coef[i][4] == 0.0, i
+            assert errors[i][4] is None and None not in errors[i][:4], i

@@ -246,7 +246,7 @@ impl Moments {
             ql: self.ql,
             rows: self.rows,
         };
-        let cut = super::subtract(now, base, f, |_, _| None, work);
+        let cut = super::subtract::<false>(now, base, f, |_, _| None, work);
         self.w = cut.map_or(0.0, |c| c.0);
         self.q = self.q.map(|_| cut.and_then(|c| c.1).unwrap_or(0.0));
         self.ql = self.ql.map(|_| 0.0);
@@ -271,7 +271,7 @@ impl DiagMoments {
             ql: self.ql,
             rows: self.rows,
         };
-        let cut = super::subtract_diag(now, base, f, |_, _| None, work);
+        let cut = super::subtract_diag::<false>(now, base, f, |_, _| None, work);
         self.w = cut.map_or(0.0, |c| c.0);
         self.q = self.q.map(|_| cut.and_then(|c| c.1).unwrap_or(0.0));
         self.ql = self.ql.map(|_| 0.0);

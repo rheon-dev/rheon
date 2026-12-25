@@ -2193,14 +2193,20 @@ fn truncated_parts(
     work: &mut TruncWork,
 ) -> Option<(f64, Option<f64>)> {
     let now = rebase::Sums::of(cov);
-    subtract(now, old, f, |i, row| cov.held_from(i, row), work)
+    subtract::<true>(now, old, f, |i, row| cov.held_from(i, row), work)
 }
 
 /// [`truncated_parts`] of any sums, a snapshot's as well as the live ones:
 /// `held` gives the value a feature has held on every row since a learned
 /// row, where the caller keeps the runs that know.
+///
+/// `READ` says the result is read as a window, where a variance that is only
+/// rounding is no spread and takes its co-moments with it. Sums kept to be
+/// subtracted from later ones ([`rebase`]) keep both as the subtraction
+/// leaves them: a co-moment with a wild feature is linear in it, and has
+/// digits where the feature's square has none.
 #[inline]
-fn subtract(
+fn subtract<const READ: bool>(
     now: rebase::Sums<'_>,
     old: &Moments,
     f: f64,
@@ -2261,7 +2267,7 @@ fn subtract(
         // rounding through `d`, the means' at the level, does (task 217).
         let terms = g * c_now[ii] + ratio * c_old[ii];
         let level = ratio * g * d[i].abs() * (now.m[i].abs() + old.m[i].abs());
-        unresolved[i] = cen[ii] <= rounding_floor(terms + level);
+        unresolved[i] = READ && cen[ii] <= rounding_floor(terms + level);
     }
     for i in (0..k).filter(|&i| unresolved[i]) {
         no_spread(cen, k, i);
@@ -2645,12 +2651,12 @@ fn truncated_diag_parts(
     work: &mut TruncWork,
 ) -> Option<(f64, Option<f64>)> {
     let now = rebase::Sums::of_diag(cov);
-    subtract_diag(now, old, f, |i, row| cov.held_from(i, row), work)
+    subtract_diag::<true>(now, old, f, |i, row| cov.held_from(i, row), work)
 }
 
 /// [`subtract`] of the diagonal alone.
 #[inline]
-fn subtract_diag(
+fn subtract_diag<const READ: bool>(
     now: rebase::Sums<'_>,
     old: &DiagMoments,
     f: f64,
@@ -2682,7 +2688,7 @@ fn subtract_diag(
         let c = crate::solve::clamp_rounding(c);
         let terms = g * c_now[i] + ratio * c_old[i];
         let level = ratio * g * d[i].abs() * (now.m[i].abs() + old.m[i].abs());
-        cen[i] = if c <= rounding_floor(terms + level) {
+        cen[i] = if READ && c <= rounding_floor(terms + level) {
             0.0
         } else {
             c
