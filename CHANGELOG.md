@@ -1707,6 +1707,27 @@ functions or window operators, outside the `Moves:` grammar.
   weight 0 and capped gaps. Moves: `*.settled_frac*`, and under `prior_from`
   `ewridge.*`.
 
+- **A row of weight 0 that begins a session no longer wipes a grid's selection
+  scores** (PLAN 1043). Under `session_gap="reset"` or `group_close="session"`
+  such a row is scored by a fresh instance, and the stream's own is put back
+  after it. The scores `emit_selected` and `emit_averaged` rank a grid's slots
+  on were not put back. Where the next weighted row was still in the old
+  session, it had no selection or average, and the rows after it had ones
+  ranked only on the rows since. In a grid of half-lives 10 and 80 with such
+  rows scattered through it, the average moved on 232 of the 387 weighted
+  rows. The slots' own predictions were right. 2.2.0 has the fault.
+  - The rows a bank holds unlearned under an `embargo` were not set aside
+    either. An `epsilon_greedy` `bandit` draws past them, so on such a row its
+    `arm` and `p_arm` could differ from what `predict` and a fresh bank give.
+    The row teaches nothing, so no other row moved.
+
+  A state 2.2.0 saved after such a row holds the wiped scores. It loads and
+  goes on from them, ranking on the rows learned since, as it would have in
+  2.2.0; what the wipe lost cannot be recovered, and matters less with each
+  `selection_half_life`. Nothing else in a saved state was touched. Moves:
+  `*.selected_*`, `*.pred_*__selected`, `*.pred_*__averaged`, `bandit.arm`,
+  `bandit.p_arm`.
+
 - **`tdigest`'s refusal of a level too near 0 or 1 names the smallest
   compression that takes it.** Where a whole number just resolves the level, the
   message could ask for one more.
