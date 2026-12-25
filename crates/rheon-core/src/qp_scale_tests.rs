@@ -124,8 +124,6 @@ fn a_slight_part_of_the_sum_leaves_a_coordinate_its_slope() {
             h[3 * steep] = 4.0;
             let mut c = [-1.0; 2];
             c[steep] = 4.0;
-            let mut want = [0.0; 2];
-            want[steep] = 1.0;
             let start = [1.0; 2];
             let (got, x) = solve(
                 &h,

@@ -1556,6 +1556,39 @@ functions or window operators, outside the `Moves:` grammar.
   Moves: `garch.*` where a step is solved for exactly, by at most 2.3e-7 of a
   coefficient on the streams tried.
 
+- **`rheon.gram.solve` reaches the optimum of bounded problems of very uneven
+  scale.** Under `coef_min`, `coef_max` or `coef_sum`, on a Gram matrix of
+  low rank whose features are in units a million apart or more, the solve
+  could stop short of the optimum and give the point it had come to. The
+  solver compared a number with the rounding of others far larger, or of its
+  own square. Each is now read beside the terms it is summed from: a slope
+  beside its own, whatever another feature's is; a slope under `1.5e-162`,
+  which was read as none; a sum of coefficients under about `1e-308`, which
+  was held to a rounding of 0; and a descent along features the data hardly
+  curve ends at its lowest point, where it ran on to a bound and came back
+  until the steps ran out.
+  - On random Gram matrices of rank 1 to 3 and 2 to 5 features, with units
+    from `1e-6` to `1e6`, 850 of 400,000 solves without a ridge or with one of
+    `1e-6` stopped short where the right-hand side was not one the rows could
+    give, and 4 do now; where it was, 27, and now 1. With units within `1e3`
+    of each other none did before or does now.
+  - The solver alone, given 3.2 million random problems with closed bounds,
+    each with an answer, of sums and slopes over many powers of ten, left
+    6,070 unsolved and now 49. No answer it called converged was wrong in
+    exact arithmetic, before or now.
+  - `ewridge`'s own fits do not reach such a scale. Over 4.9 million fits of
+    simulated streams, with columns equal, nearly equal, constant or `1e9`
+    apart in units, none changed its status, and 8 moved by any bit, all with
+    `ridge=0`, a sum, and columns that are equal, nearly equal or sums of
+    others. Two of the 8 moved visibly, along the direction those columns
+    leave open: one now splits two equal columns equally, 69 and 69 where it
+    read 28 and 110. A state saved by 2.2.0 or earlier goes on from the fit it
+    holds, and nothing saved changes.
+
+  Moves: `ewridge.coef` and `ewridge.pred` with `ridge=0`, `coef_sum` and
+  collinear columns, on 8 of 4.9 million fits, because the sum is taken out
+  about its largest coefficient where the first one hid a slope.
+
 - **A bounded or fixed-sum fit no longer depends on the fit before it where
   features are collinear.** `ewridge` under `coef_min`, `coef_max` or
   `coef_sum` starts each solve from its last fit. Between two equal columns,

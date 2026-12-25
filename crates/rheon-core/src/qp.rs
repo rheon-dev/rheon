@@ -1271,7 +1271,12 @@ pub fn solve_qp(
             }
             let (mut alpha, mut blocker) = (0.0, None);
             if !at_minimum {
-                (alpha, blocker) = line_search(work, direct_target, ray.map(|r| r.end), bland);
+                (alpha, blocker) = line_search(work, direct_target, ray.is_some(), bland);
+                if let Some(r) = ray
+                    && r.end < alpha
+                {
+                    (alpha, blocker) = (r.end, None);
+                }
                 let slight_ray = ray.is_some_and(|r| !r.clear);
                 if slight_ray && !(alpha > 0.0 && alpha.is_finite()) {
                     // Nothing ends this descent, or a bound does before it
@@ -1814,13 +1819,12 @@ fn close_sum(work: &mut QpWork, rhs_eq: f64) {
     work.y[i] = (work.y[i] + left / work.a[i]).clamp(work.lo[i], work.hi[i]);
 }
 
-/// Ratio test along `work.p` on `work.free`, a whole step or, on a ray, as far
-/// as its lowest point, `ray_end`. Returns `(alpha, blocker)`; `alpha` is
-/// infinite on a ray that nothing ends.
+/// Ratio test along `work.p` on `work.free`. Returns `(alpha, blocker)`;
+/// `alpha` is infinite on a ray that no bound ends.
 fn line_search(
     work: &QpWork,
     direct_target: bool,
-    ray_end: Option<f64>,
+    is_ray: bool,
     bland: bool,
 ) -> (f64, Option<(usize, BoundState)>) {
     // A singular block's step is rotated out of its eigenvectors, so each of
@@ -1832,7 +1836,7 @@ fn line_search(
         let p_max = work.free.iter().map(|&i| work.p[i].abs());
         1e-14 * p_max.fold(0.0f64, f64::max)
     };
-    let mut best_alpha = ray_end.unwrap_or(1.0);
+    let mut best_alpha = if is_ray { f64::INFINITY } else { 1.0 };
     let mut blocker: Option<(usize, BoundState)> = None;
     for &i in &work.free {
         let pi = work.p[i];
