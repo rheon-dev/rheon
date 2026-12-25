@@ -298,3 +298,147 @@ fn a_backing_off_start_waits_for_its_kish_ratio() {
     assert!(s.fit(&lik, None).is_none());
     assert_eq!(s, before);
 }
+
+/// `Edge` with limit edges, and `h`'s log likelihood rising or falling.
+struct Limited {
+    edge: Edge,
+    edges: Vec<(usize, bool, bool)>,
+}
+
+impl Likelihood<3, 6> for Limited {
+    fn ll_score(&self, y: f64, theta: &[f64; 3]) -> Option<(f64, [f64; 3])> {
+        self.edge.ll_score(y, theta)
+    }
+    fn info(&self, theta: &[f64; 3]) -> Option<[f64; 6]> {
+        self.edge.info(theta)
+    }
+    fn shape_box(&self) -> ([f64; 3], [f64; 3]) {
+        self.edge.shape_box()
+    }
+    fn guess(&self, loc: f64, sd: f64) -> Option<[f64; 3]> {
+        self.edge.guess(loc, sd)
+    }
+    fn pinned(&self, theta: &[f64; 3]) -> Vec<[f64; 3]> {
+        self.edge.pinned(theta)
+    }
+    fn limit_edges(&self) -> Vec<(usize, bool, bool)> {
+        self.edges.clone()
+    }
+}
+
+/// A maximum held on a bound that is a limit of the family is no start; on any
+/// other bound, or inside the box, it starts.
+#[test]
+fn a_maximum_on_a_limit_edge_is_no_start() {
+    let n = 40;
+    for (c, edges, starts) in [
+        (1.0, vec![(2, false, true)], false),
+        (1.0, vec![(2, true, false)], true),
+        (-1.0, vec![(2, true, false)], false),
+        (-1.0, vec![(2, false, true)], true),
+    ] {
+        // The pinned gradient is not `h`'s own, so no profile is read, which
+        // would hold `h` where every limit flag on it fires.
+        let lik = Limited {
+            edge: Edge {
+                c,
+                unit: 10.0,
+                dir: [0.0, 1.0, 1.0],
+            },
+            edges,
+        };
+        let got = spread(n).fit(&lik, None);
+        assert_eq!(got.is_some(), starts, "c {c} {:?}: {got:?}", lik.edges);
+    }
+}
+
+/// The edge's likelihood ratio is per unit of the rows' Kish size, `2 Δℓ / (κ
+/// W)`: at rows of weight 5 a fall of 12 within reach is 4.8 and starts, one of
+/// 5 is 2 and does not.
+#[test]
+fn an_edges_ratio_is_per_kish_row() {
+    let n = 40;
+    let rows: Vec<(f64, f64)> = (0..n)
+        .map(|i| (((i * 7) % n) as f64 / n as f64 - 0.5, 5.0))
+        .collect();
+    for (cn, starts) in [(24.0, true), (10.0, false)] {
+        let lik = Edge {
+            c: cn / n as f64,
+            unit: 0.05,
+            dir: [0.0, 0.0, 1.0],
+        };
+        let got = buffered(&rows).fit(&lik, None);
+        assert_eq!(got.is_some(), starts, "{cn}: {got:?}");
+    }
+}
+
+/// A fixed location is no free coordinate of the start's maximum: with the
+/// location fixed at the sample's mean, where its score is exactly 0, two
+/// coordinates are free, and the start comes at 34 rows as their precision
+/// asks, not at the three coordinates' 39.
+#[test]
+fn a_fixed_location_is_not_counted_free() {
+    let n = 34;
+    let rows: Vec<(f64, f64)> = (0..n)
+        .map(|i| {
+            let x = (i / 2 + 1) as f64 / n as f64;
+            (if i % 2 == 0 { x } else { -x }, 1.0)
+        })
+        .collect();
+    let lik = Edge {
+        c: 0.0,
+        unit: 1.0,
+        dir: [0.0, 0.0, 1.0],
+    };
+    assert!(buffered(&rows).fit(&lik, Some(0.0)).is_some());
+}
+
+/// `f`'s result, failing where it has not come in 30 s: a step halving that
+/// never ends fails here rather than hanging the run.
+fn ends<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        tx.send(f()).ok();
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(30))
+        .expect("an ascent did not end")
+}
+
+/// A likelihood flat in the location and the third coordinate, whose location
+/// score says it rises.
+struct Flat {
+    g: [f64; 3],
+}
+
+impl Likelihood<3, 6> for Flat {
+    fn ll_score(&self, _y: f64, _theta: &[f64; 3]) -> Option<(f64, [f64; 3])> {
+        Some((0.0, self.g))
+    }
+    fn info(&self, _theta: &[f64; 3]) -> Option<[f64; 6]> {
+        Some([1.0, 0.0, 0.0, 1.0, 0.0, 1.0])
+    }
+    fn shape_box(&self) -> ([f64; 3], [f64; 3]) {
+        ([0.0, 0.0, -1.0], [0.0, 0.0, 1.0])
+    }
+    fn guess(&self, _loc: f64, _sd: f64) -> Option<[f64; 3]> {
+        None
+    }
+    fn pinned(&self, _theta: &[f64; 3]) -> Vec<[f64; 3]> {
+        Vec::new()
+    }
+}
+
+/// An ascent that finds no rise, though the score says there is one and no
+/// cusp explains it, is no maximum.
+#[test]
+fn an_ascent_without_a_rise_is_no_maximum() {
+    for g in [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0]] {
+        let found = ends(move || {
+            let s = buffered(&[(1.0, 1.0), (2.0, 1.0)]);
+            let (mut lo, mut hi) = Flat { g }.param_box(None);
+            s.ascend(&Flat { g }, [0.0; 3], &mut lo, &mut hi, 2.0, 0.5)
+                .is_some()
+        });
+        assert!(!found, "{g:?}");
+    }
+}
