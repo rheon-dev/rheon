@@ -202,3 +202,37 @@ fn a_negative_ukf_beta_is_refused_for_a_new_bank_and_spared_on_load() {
         "{notices:?}"
     );
 }
+
+/// `hmm` over two features under a `covariance_prior`.
+fn regimes(prior: &str) -> Vec<Spec> {
+    vec![spec(&format!(
+        r#"{{"name": "h", "model": {{"type": "hmm", "n_components": 2, "precision_prior": 0.01,
+            "means": [-2, -2, 2, 2], "covs": [1, 0, 0, 1, 1, 0, 0, 1],
+            "covariance_prior": {prior}, "covariance_weight": 3}},
+            "targets": [], "features": ["a", "b"], "half_life": 100}}"#
+    ))]
+}
+
+/// A `covariance_prior` with a covariance where a variance is 0 is no
+/// covariance: 2.2.0 took it and served no density. A new bank refuses it;
+/// a state saved with one loads, re-saves as it was and is told.
+#[test]
+fn an_indefinite_covariance_prior_is_refused_for_a_new_bank_and_spared_on_load() {
+    Bank::new(regimes("[0, 0, 0, 0]")).expect("no prior scatter");
+    Bank::new(regimes("[1, 0, 0, 0]")).expect("one feature's alone");
+    let why = r#"spec "h": the matrix in covariance_prior must be positive semidefinite, but entry (0, 1) is 1"#;
+    let e = refused(regimes("[0, 1, 1, 0]"));
+    assert!(e.starts_with(why), "{e}");
+    let saved = Bank::resuming(regimes("[0, 1, 1, 0]"))
+        .expect("2.2.0 took it")
+        .save_bytes()
+        .unwrap();
+    let mut loaded = Bank::load_bytes(&saved, None).expect("a saved state loads");
+    assert_eq!(loaded.save_bytes().unwrap(), saved);
+    let notices = loaded.take_notices();
+    assert!(
+        notices.iter().any(|n| n.starts_with(why)
+            && n.ends_with("A state saved with it still loads; a new bank refuses it.")),
+        "{notices:?}"
+    );
+}

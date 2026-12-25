@@ -156,3 +156,21 @@ fn the_near_normal_distribution_function_far_out_is_0_and_1() {
         }
     }
 }
+
+/// Far enough out that the expansion's seventh power passes the doubles
+/// (`|z|` from about `9.4e43`), the distribution function is 0 or 1 as it is
+/// just short of there. mpmath at 60 digits: the tail beyond `8e43` is under
+/// `10^-4500000` at each of these `η`.
+#[test]
+fn the_near_normal_distribution_function_holds_past_the_expansions_range() {
+    let eta = 9e-6;
+    // Either side of where the first step is a number.
+    assert!(expand(8e43, eta).is_finite() && !expand(1e44, eta).is_finite());
+    for eta in [eta, 1e-12, 1e-300] {
+        for z in [8e43, 1e44, 1e46, 1e60, 1e155, f64::MAX] {
+            assert_eq!(cdf(z, eta), 1.0, "{z:e}, {eta:e}");
+            assert_eq!(cdf(-z, eta), 0.0, "-{z:e}, {eta:e}");
+            assert_eq!(cdf_sf(z, eta), (1.0, 0.0), "{z:e}, {eta:e}");
+        }
+    }
+}
