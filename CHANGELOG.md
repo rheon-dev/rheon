@@ -2262,15 +2262,23 @@ functions or window operators, outside the `Moves:` grammar.
     pull at the fit is the step it took before. Its target is solved on that
     row, whatever the cadence, so that no other row is scored without the
     feature. About one row a feature is taken so.
-  - The first row of a feature is believed, as `huber` believes it: where that
-    row's target is wild, so is the feature's slope until the next row that
-    moves it. A flag that fires far more seldom than the half-life is still
-    forgotten: on one row in 200 at a half-life of 20 rows it is 4.4 off for 5.
-  - A stream keeps its bits up to its first row that moves a feature the band
-    has seen no change in. Normal, heavy-tailed and always-constant features
-    keep them all.
-  - A saved state goes on under the new rule. What it holds for a feature that
-    stood still is dropped at the first row that moves it. Moves: `quantile.*`.
+  - The first row of a feature is believed, as `huber` believes it. Where that
+    row's target is wild, so is the feature's slope until later rows correct
+    it: the next prediction with the feature on is as far off as the target
+    was.
+  - A flag that fires far more seldom than the half-life is still forgotten:
+    on one row in 200 it is 4.4 off for 5 at a half-life of 20 rows and 1.2 at
+    100, where it was 5.0 off at each.
+  - A saved state goes on under the new rule. What it holds in the
+    cross-moment of a feature that stood still starts again at the first row
+    that moves it, and the rest continues. A state whose fit the fault has
+    already thrown is not healed: refit it.
+  - Who moves: a stream with a feature that has had one value on every row in
+    the band, from the first row after the first fit that moves it. That is
+    any dummy, and any level of a one-hot, first seen after the first fit on a
+    row outside the band. A stream whose features have all varied on rows in
+    the band by the first fit keeps its bits, and a feature that never varies
+    moves none. Moves: `quantile.*`.
 
 - **A row of weight 0 that begins a session no longer reads a `settled_frac`
   below 0, and a restarted parent no longer hands its coefficients down early**
@@ -4165,7 +4173,7 @@ functions or window operators, outside the `Moves:` grammar.
   same size. x86 was not timed.
 
 - **`quantile` looks for a feature that has stood still** (PLAN 1129), which
-  costs a row 0.4% to 1.3% more instructions at 50 to 1 features, and no state:
+  costs a row 0.2% to 0.6% more instructions at 1 to 50 features, and no state:
   it learns a feature that turns on from its first row.
 
 - **`quantile` checks a row's step against the rows since the last solve**

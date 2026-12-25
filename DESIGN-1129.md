@@ -34,18 +34,18 @@ the variance beside it, and its first row already gives it a slope.
 
 ## 2. The rule
 
-Let a feature *lack spread* where its variance in the band's Gram is not usable (`variance_is_usable`; through the origin, where its raw second moment is 0). A row of weight above 0
-*moves* it where its deviation from the band's mean is not a rounding (`comp::resolved`). On a row that moves a feature that lacks spread:
+Let a feature *lack spread* where its variance in the band's Gram is exactly 0 (through the origin, where its mean square is). A row of weight above 0 *moves* it where its deviation
+from the band's mean is not a rounding (`comp::resolved`) and would leave it a variance above 0 in the doubles. On a row that moves a feature that lacks spread:
 
 1. The cross-moments of the features that lack spread are set to 0.
 2. If the row is outside the band, it enters as a least-squares row at the check loss's secant weight, with its own target: `v = w s |psi(r)| / |r|`, target `y`.
-3. In case 2 the target is solved on that row, alone, as after its refit (`resolve_target`): no other target moves, and the cadence is left as it stands.
+3. In case 2 the target is solved on that row, alone, as after its refit (`resolve_target`): no other target moves, the level follows the solve, and the cadence is left as it stands. A row that is due a solve has that one alone.
 
 Every other row takes the rules in place.
 
 **Why this weight.** The nudge puts `w s psi(r) z` into the score. A row of weight `v` and target `y` puts `v r z` there, the same number: the score at the fit it was scored with does
-not change. What is added is the curvature `v z z'`. It is the curvature of the parabola that touches the check loss at `r` and lies above it, whose minimum is at the row's own
-target. So the row cannot be thrown past it. The refit already takes this row in the same case (`band_misses_active_feature`, `Pass::Majorize`).
+not change. What is added is the curvature `v z z'`. It is the curvature of the secant parabola at `r`, whose minimum is at the row's own
+target. So the row's fit moves toward its target and never past it.
 
 **Why the module docs' case against secant weights does not reach it.** They refuse `psi(r)/r` as the weight of every row: it has no bound as `r` goes to 0, and it holds the fit
 short of the quantile for good. Here `|r| >= h`, so `v` is less than twice what a row in the band weighs. And one row a feature takes it: from then on the feature has spread.
@@ -54,8 +54,8 @@ In the streams below it was met about once in each.
 ## 3. Both sides of each condition
 
 - **The feature lacks spread, or has very little.** With a small variance the leverage is large, and the bound in place brings the row to its target and no further, almost
-  wholly by that feature's slope. With none, a least-squares row alone in that direction does the same. So the two sides meet on the first row. They do not on the rows after it: a row held
-  by the bound leaves no curvature, and one that enters does (section 10).
+  wholly by that feature's slope. With none, a least-squares row alone in that direction does the same. The two sides do not meet: a row held by the bound leaves no curvature, and one that
+  enters does (section 10).
 - **The row moves it, or does not.** A row at the feature's old value says nothing of its slope, and its deviation is 0. It keeps the nudge, which reads the other features'
   leverage rightly. This is every row of a stream with a feature that never varies: no bit moves there.
 - **Outside the band, or inside.** Inside, the row already enters the Gram. Only (1) applies, and in a stream run on this build the cross-moment is 0 there already, or a rounding.
@@ -88,9 +88,9 @@ The 50 left on a flag is the first row it fires on at an effect of 50, which no 
 and `standardize`. **Bits moved**: a stream from its first row that moves a feature that lacked spread, whether that row is outside the band or, by a rounding, inside. Indicators that turn on
 moved 330 of 480 streams, rare flags 372 of 480. These are common data, so `Moves: quantile.*` is a real move for people with flags, and the table is what they get for it.
 
-**Cost**, as built: +1.3%, 1.3%, 0.7% and 0.4% of a row's instructions at 1, 5, 20 and 50 features (cachegrind, a normal stream). The prototype read whether any feature lacks spread
+**Cost**, as built: +0.4%, 0.6%, 0.3% and 0.2% of a row's instructions at 1, 5, 20 and 50 features (callgrind, a normal stream). The prototype read whether any feature lacks spread
 once a solve and kept it, at 0.08% to 0.26%. That could part a loaded model from one that never stopped, since a variance can underflow between two solves. So the build reads it
-on each row, from the state: a feature is looked at only where the fit's slope is exactly 0. The extra solve comes once for each feature that turns on.
+on each row, from the state: outside the band where the solve left a column out or found none of its curvature, inside it where a slope is exactly 0 or the ridge is absolute. The extra solve comes once for each feature that turns on.
 
 **No state**, and nothing grows.
 
@@ -132,6 +132,8 @@ Of the core's 417 tests under `robust`, 414 pass on the prototype. Three hold wh
 - **A feature's first row is believed.** If its target is wild, the slope is wild until the next row that moves the feature: 51 off on a flag that fires on 5% of rows with 5% of targets
   50 off, where the code as it stands is 6.8 off at worst and never learns the flag. `huber` does the same on such streams (50).
 - **A first row that moves the feature only a little** gives a slope of noise over that small step: the 21 in the table, at 0.99. A row inside the band has this today.
+- **A feature seen rarely under a half-life short of its gap**: 4.3 off at a half-life of 20, 1.2 to 1.4 at 100 (5.0 before). The ridge is relative to all rows' spread, which each
+  such row refreshes while none adds to the band.
 - **At 0.99 the level** may still serve too high for some hundred rows (PLAN 1088, 1131).
 - Of 1089, only the still feature is near this, and its own streams are not on this machine: to be run in the build.
 

@@ -477,7 +477,16 @@ fn the_cadence_counts_the_row_as_any_other() {
 
     let mut due = m.clone();
     due.cfg.max_rows_between_solves = m.rows_since_solve + 1;
-    due.step(&x, &[Some(y)], 1.0, 1.0);
+    let mut other = due.clone();
+    // What a row's systems cost, one of them its solve's.
+    let reads = |m: &mut Robust, x: &[f64]| {
+        let from = costs::get(costs::SCALE_READS);
+        m.step(x, &[Some(y)], 1.0, 1.0);
+        costs::get(costs::SCALE_READS) - from
+    };
+    let got = reads(&mut due, &x);
+    assert_eq!(got, reads(&mut other, &[0.0, 0.5, 0.5]));
+    assert!(got > 0);
     let (to, from) = (
         &after.beta.as_ref().unwrap()[0],
         &m.beta.as_ref().unwrap()[0],
