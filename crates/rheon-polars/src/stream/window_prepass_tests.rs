@@ -85,15 +85,8 @@ fn the_growth_of_a_chunks_targets_is_read_from_its_own_rows() {
     let rows = [0, 1, 2];
     let sp = spec(RIDGE, r#", "targets": ["y0", "y1"]"#);
     let parts = |y1: &[f64], formulas: bool| {
-        s.growth(
-            &sp,
-            &[y0.clone(), y1.to_vec()],
-            None,
-            &rows,
-            2,
-            formulas,
-        )
-        .parts
+        s.growth(&sp, &[y0.clone(), y1.to_vec()], None, &rows, 2, formulas)
+            .parts
     };
     assert!(!parts(&y1, false), "a gap before the run or past it");
     assert!(parts(&y1, true), "a formula's targets are unknown");
@@ -128,10 +121,7 @@ fn the_growth_of_a_chunks_weights_is_read_from_its_own_rows() {
         w[at] = 0.5;
         assert!(weighs(&sp, Some(&w)), "row {at}");
     }
-    let late = spec(
-        RIDGE,
-        r#", "targets": ["y0"], "label_clock": "t_known""#,
-    );
+    let late = spec(RIDGE, r#", "targets": ["y0"], "label_clock": "t_known""#);
     assert!(weighs(&late, None));
 }
 
@@ -218,14 +208,8 @@ fn a_residual_ring_is_counted_with_the_models_rings() {
 /// the rows the replay would take.
 #[test]
 fn a_shadow_is_grown_only_where_the_rows_can_part_the_targets() {
-    let size = snapshot_bytes(&stream(&ridge(
-        1.0,
-        r#", "targets": ["y0", "y1"]"#,
-    )));
-    let sp = ridge(
-        mib(10.5 * size as f64),
-        r#", "targets": ["y0", "y1"]"#,
-    );
+    let size = snapshot_bytes(&stream(&ridge(1.0, r#", "targets": ["y0", "y1"]"#)));
+    let sp = ridge(mib(10.5 * size as f64), r#", "targets": ["y0", "y1"]"#);
     let s = stream(&sp);
     let grown = |most: usize, parts: bool| {
         let shadows = s.window_shadows(
@@ -239,7 +223,10 @@ fn a_shadow_is_grown_only_where_the_rows_can_part_the_targets() {
         shadows[0].1
     };
     assert!(!grown(10, false), "no row parts the targets");
-    assert!(grown(10, true), "a ring of ten, each grown, passes the budget");
+    assert!(
+        grown(10, true),
+        "a ring of ten, each grown, passes the budget"
+    );
     assert!(!grown(2, true), "two snapshots, grown, still fit");
 }
 
@@ -331,9 +318,7 @@ fn frame(n: usize, session_rows: usize, zero_every: usize) -> DataFrame {
         .collect();
     let known: Vec<f64> = t.iter().map(|v| v + 3.0).collect();
     let s: Vec<String> = (0..n).map(|i| format!("s{}", i / session_rows)).collect();
-    let prior: Vec<Series> = (0..n)
-        .map(|_| Series::new("".into(), [0.0, 2.0]))
-        .collect();
+    let prior: Vec<Series> = (0..n).map(|_| Series::new("".into(), [0.0, 2.0])).collect();
     df!("t" => t, "x0" => x, "y0" => y0, "y1" => y1, "w" => w,
         "t_known" => known, "s" => s, "p" => prior)
     .unwrap()
@@ -387,12 +372,7 @@ fn a_ring_whose_rows_weigh_is_refused_whole() {
 #[test]
 fn a_ring_behind_an_embargo_is_refused_whole() {
     let df = frame(60, 1000, 5);
-    let sp = |b: f64| {
-        ridge(
-            b,
-            r#", "targets": ["y0"], "embargo": 4.0, "weight": "w""#,
-        )
-    };
+    let sp = |b: f64| ridge(b, r#", "targets": ["y0"], "embargo": 4.0, "weight": "w""#);
     every_budget(&sp, &df, 11);
 }
 

@@ -75,7 +75,9 @@ fn a_robust_fit_is_read_only_where_a_diagnostic_needs_it() {
 }
 
 fn frame(n: usize) -> DataFrame {
-    let x: Vec<f64> = (0..n).map(|i| ((i * 37) % 101) as f64 / 101.0 - 0.5).collect();
+    let x: Vec<f64> = (0..n)
+        .map(|i| ((i * 37) % 101) as f64 / 101.0 - 0.5)
+        .collect();
     let noise = |i: usize, k: usize| ((i * k) % 97) as f64 / 97.0 - 0.5;
     let y0: Vec<f64> = (0..n).map(|i| 2.0 * x[i] + noise(i, 53)).collect();
     // Seldom present, and heavy-tailed: its band is wider for its rows.
@@ -137,13 +139,13 @@ fn a_huber_cut_does_not_enter_the_cusum_null() {
     let df = frame(600);
     let model = r#"{"type": "huber"}"#;
     let with = r#", "emit_breaks": true, "emit_robust_se": true"#;
-    let plain = run(spec(model, r#""y0""#, r#", "emit_breaks": true"#), &df, "cusum_y0");
-    let both = run(spec(model, r#""y0""#, with), &df, "cusum_y0");
-    assert!(
-        plain.iter().flatten().count() > 100,
-        "{:?}",
-        &plain[590..]
+    let plain = run(
+        spec(model, r#""y0""#, r#", "emit_breaks": true"#),
+        &df,
+        "cusum_y0",
     );
+    let both = run(spec(model, r#""y0""#, with), &df, "cusum_y0");
+    assert!(plain.iter().flatten().count() > 100, "{:?}", &plain[590..]);
     assert_eq!(plain, both);
 }
 
@@ -153,7 +155,9 @@ fn a_huber_cut_does_not_enter_the_cusum_null() {
 #[test]
 fn one_wild_row_barely_moves_a_huber_fits_robust_errors() {
     let n = 400;
-    let x: Vec<f64> = (0..n).map(|i| ((i * 37) % 101) as f64 / 101.0 - 0.5).collect();
+    let x: Vec<f64> = (0..n)
+        .map(|i| ((i * 37) % 101) as f64 / 101.0 - 0.5)
+        .collect();
     let y: Vec<f64> = (0..n)
         .map(|i| {
             let wild = if i == 300 { 1e6 } else { 0.0 };
@@ -167,10 +171,7 @@ fn one_wild_row_barely_moves_a_huber_fits_robust_errors() {
         r#", "emit_robust_se": true, "coef_every": 1"#,
     );
     let out = Bank::new(vec![sp]).unwrap().fit_predict(&df).unwrap();
-    let out = DataFrame::new(n, out)
-        .unwrap()
-        .unnest(["m"], None)
-        .unwrap();
+    let out = DataFrame::new(n, out).unwrap().unnest(["m"], None).unwrap();
     let name = "se_coef_hc0";
     let se = out
         .column(name)
@@ -184,6 +185,10 @@ fn one_wild_row_barely_moves_a_huber_fits_robust_errors() {
     let before = largest(299);
     assert!(before > 0.0, "{before}");
     for row in [301, 320, n - 1] {
-        assert!(largest(row) < 1.5 * before, "{row}: {} {before}", largest(row));
+        assert!(
+            largest(row) < 1.5 * before,
+            "{row}: {} {before}",
+            largest(row)
+        );
     }
 }
