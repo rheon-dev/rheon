@@ -102,3 +102,82 @@ crates/rheon-core/src/robust/quantile_level.rs:314:31: replace > with >= in eith
 crates/rheon-core/src/robust/quantile_level.rs:315:22: replace += with -= in either_side_of_0
 crates/rheon-core/src/robust/quantile_level.rs:315:22: replace += with *= in either_side_of_0
 crates/rheon-core/src/robust/quantile_level.rs:315:32: replace && with || in either_side_of_0
+crates/rheon-core/src/robust/quantile_level.rs:315:37: replace <= with > in either_side_of_0
+crates/rheon-core/src/robust/quantile_level.rs:316:22: replace += with *= in either_side_of_0
+crates/rheon-core/src/robust/quantile_level.rs:316:32: replace && with || in either_side_of_0
+crates/rheon-core/src/robust/quantile_level.rs:316:22: replace += with -= in either_side_of_0
+crates/rheon-core/src/robust/quantile_level.rs:321:18: replace == with != in either_side_of_0
+crates/rheon-core/src/robust/quantile_level.rs:322:22: replace += with -= in either_side_of_0
+crates/rheon-core/src/robust/quantile_level.rs:322:22: replace += with *= in either_side_of_0
+crates/rheon-core/src/robust/quantile_level.rs:329:16: replace > with < in either_side_of_0
+crates/rheon-core/src/robust/quantile_level.rs:340:5: replace spread -> (f64, f64) with (0.0, 0.0)
+crates/rheon-core/src/robust/quantile_level.rs:340:5: replace spread -> (f64, f64) with (0.0, 1.0)
+crates/rheon-core/src/robust/quantile_level.rs:340:5: replace spread -> (f64, f64) with (0.0, -1.0)
+crates/rheon-core/src/robust/quantile_level.rs:340:5: replace spread -> (f64, f64) with (1.0, 0.0)
+crates/rheon-core/src/robust/quantile_level.rs:340:5: replace spread -> (f64, f64) with (1.0, 1.0)
+crates/rheon-core/src/robust/quantile_level.rs:340:5: replace spread -> (f64, f64) with (1.0, -1.0)
+crates/rheon-core/src/robust/quantile_level.rs:340:5: replace spread -> (f64, f64) with (-1.0, 0.0)
+crates/rheon-core/src/robust/quantile_level.rs:340:5: replace spread -> (f64, f64) with (-1.0, 1.0)
+crates/rheon-core/src/robust/quantile_level.rs:340:5: replace spread -> (f64, f64) with (-1.0, -1.0)
+crates/rheon-core/src/robust/quantile_level.rs:340:29: replace + with * in spread
+crates/rheon-core/src/robust/quantile_level.rs:340:29: replace + with - in spread
+crates/rheon-core/src/robust/quantile_level.rs:340:35: replace * with + in spread
+crates/rheon-core/src/robust/quantile_level.rs:340:35: replace * with / in spread
+crates/rheon-core/src/robust/quantile_level.rs:340:52: replace + with * in spread
+crates/rheon-core/src/robust/quantile_level.rs:340:52: replace + with - in spread
+crates/rheon-core/src/robust/quantile_level.rs:340:58: replace * with + in spread
+crates/rheon-core/src/robust/quantile_level.rs:340:58: replace * with / in spread
+crates/rheon-core/src/robust/quantile_level.rs:352:24: replace == with != in spread
+crates/rheon-core/src/robust/quantile_level.rs:347:14: replace == with != in spread
+crates/rheon-core/src/robust/quantile_level.rs:354:36: replace < with == in spread
+crates/rheon-core/src/robust/quantile_level.rs:354:36: replace < with > in spread
+crates/rheon-core/src/robust/quantile_level.rs:355:47: replace - with + in spread
+crates/rheon-core/src/robust/quantile_level.rs:355:47: replace - with / in spread
+crates/rheon-core/src/robust/quantile_level.rs:356:47: replace - with + in spread
+crates/rheon-core/src/robust/quantile_level.rs:356:47: replace - with / in spread
+crates/rheon-core/src/robust/quantile_level.rs:356:51: replace / with % in spread
+crates/rheon-core/src/robust/quantile_level.rs:356:51: replace / with * in spread
+crates/rheon-core/src/robust/quantile_level.rs:360:33: replace - with + in spread
+crates/rheon-core/src/robust/quantile_level.rs:360:33: replace - with / in spread
+crates/rheon-core/src/robust/quantile_level.rs:360:44: replace * with + in spread
+crates/rheon-core/src/robust/quantile_level.rs:360:44: replace * with / in spread
+crates/rheon-core/src/robust/quantile_level.rs:360:51: replace - with + in spread
+crates/rheon-core/src/robust/quantile_level.rs:360:51: replace - with / in spread
+crates/rheon-core/src/robust/quantile_level.rs:360:62: replace * with + in spread
+crates/rheon-core/src/robust/quantile_level.rs:360:62: replace * with / in spread
+crates/rheon-core/src/robust/quantile_level.rs:361:23: replace += with -= in spread
+crates/rheon-core/src/robust/quantile_level.rs:365:20: replace += with -= in spread
+crates/rheon-core/src/robust/quantile_level.rs:365:20: replace += with *= in spread
+crates/rheon-core/src/robust/quantile_level.rs:365:31: replace + with - in spread
+crates/rheon-core/src/robust/quantile_level.rs:365:31: replace + with * in spread
+crates/rheon-core/src/robust/quantile_level.rs:382:9: replace Side::sum -> f64 with 0.0
+crates/rheon-core/src/robust/quantile_level.rs:382:9: replace Side::sum -> f64 with 1.0
+crates/rheon-core/src/robust/quantile_level.rs:382:9: replace Side::sum -> f64 with -1.0
+crates/rheon-core/src/robust/quantile_level.rs:385:17: replace += with -= in Side::sum
+crates/rheon-core/src/robust/quantile_level.rs:384:28: replace == with != in Side::sum
+crates/rheon-core/src/robust/quantile_level.rs:389:45: replace + with - in Side::sum
+crates/rheon-core/src/robust/quantile_level.rs:385:17: replace += with *= in Side::sum
+crates/rheon-core/src/robust/quantile_level.rs:393:26: replace + with - in Side::sum
+crates/rheon-core/src/robust/quantile_level.rs:393:26: replace + with * in Side::sum
+crates/rheon-core/src/robust/quantile_level.rs:393:37: replace + with - in Side::sum
+crates/rheon-core/src/robust/quantile_level.rs:393:37: replace + with * in Side::sum
+crates/rheon-core/src/robust/quantile_level.rs:393:41: replace * with + in Side::sum
+crates/rheon-core/src/robust/quantile_level.rs:393:41: replace * with / in Side::sum
+crates/rheon-core/src/robust/quantile_level.rs:404:5: replace apart -> Option<f64> with None
+crates/rheon-core/src/robust/quantile_level.rs:404:5: replace apart -> Option<f64> with Some(0.0)
+crates/rheon-core/src/robust/quantile_level.rs:404:5: replace apart -> Option<f64> with Some(1.0)
+crates/rheon-core/src/robust/quantile_level.rs:404:5: replace apart -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/robust/quantile_level.rs:405:55: replace + with - in apart
+crates/rheon-core/src/robust/quantile_level.rs:405:55: replace + with * in apart
+crates/rheon-core/src/robust/quantile_level.rs:410:24: replace - with + in apart
+crates/rheon-core/src/robust/quantile_level.rs:410:24: replace - with / in apart
+crates/rheon-core/src/robust/quantile_level.rs:410:51: replace - with + in apart
+crates/rheon-core/src/robust/quantile_level.rs:410:51: replace - with / in apart
+crates/rheon-core/src/robust/quantile_level.rs:410:40: replace - with + in apart
+crates/rheon-core/src/robust/quantile_level.rs:410:40: replace - with / in apart
+crates/rheon-core/src/robust/quantile_level.rs:410:55: replace * with + in apart
+crates/rheon-core/src/robust/quantile_level.rs:410:55: replace * with / in apart
+crates/rheon-core/src/robust/quantile_level.rs:410:62: replace - with + in apart
+crates/rheon-core/src/robust/quantile_level.rs:410:62: replace - with / in apart
+crates/rheon-core/src/robust/quantile_level.rs:412:36: replace + with - in apart
+TIMEOUT crates/rheon-core/src/robust/quantile_level.rs:361:23: replace += with *= in spread
