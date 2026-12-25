@@ -5019,3 +5019,136 @@ function = "Kalman::forecasts_into"
 mutation = "replace && with ||"
 line_has = "if off == 1 && !open {"
 why = """without an intercept `c` is 0, so the coupling terms are 0, and `open` is never true here (see `i < off` above)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/smooth.rs"
+function = "Smoother::pass_one"
+mutation = "replace * with +"
+line_has = "if w.gv.len() != k * k {"
+why = """the resize inside gives `gv` its `k*k`, the length it has whenever it is not empty, so which lengths the condition lets through changes nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/smooth.rs"
+function = "Smoother::pass_one"
+mutation = "replace * with +"
+line_has = "if w.v.len() != k * k {"
+why = """with variances, `v` is given by the caller at `k*k` (the pending triangle filled out, or `P` itself), so the resize inside never changes a length"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/smooth.rs"
+function = "Smoother::pass_one"
+mutation = "replace * with +"
+line_has = "w.v.resize(k * k, 0.0);"
+why = """with variances, `v` is given by the caller at `k*k` (the pending triangle filled out, or `P` itself), so the resize inside never changes a length"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/smooth.rs"
+function = "Smoother::pass_one"
+mutation = "replace * with /"
+line_has = "if w.gv.len() != k * k {"
+why = """the resize inside gives `gv` its `k*k`, the length it has whenever it is not empty, so which lengths the condition lets through changes nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/smooth.rs"
+function = "Smoother::pass_one"
+mutation = "replace * with /"
+line_has = "if w.v.len() != k * k {"
+why = """with variances, `v` is given by the caller at `k*k` (the pending triangle filled out, or `P` itself), so the resize inside never changes a length"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/smooth.rs"
+function = "Smoother::pass_one"
+mutation = "replace * with /"
+line_has = "w.v.resize(k * k, 0.0);"
+why = """with variances, `v` is given by the caller at `k*k` (the pending triangle filled out, or `P` itself), so the resize inside never changes a length"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/smooth.rs"
+function = "Smoother::pass_one"
+mutation = "replace != with =="
+line_has = "if w.v.len() != k * k {"
+why = """with variances, `v` is given by the caller at `k*k` (the pending triangle filled out, or `P` itself), so the resize inside never changes a length"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/smooth.rs"
+function = "Smoother::pass"
+mutation = "replace * with +"
+line_has = "if w.gv.len() != k * k {"
+why = """the resize inside gives `gv` its `k*k`, the length it has whenever it is not empty, so which lengths the condition lets through changes nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/smooth.rs"
+function = "Smoother::pass"
+mutation = "replace * with +"
+line_has = "if w.v.len() != k * k {"
+why = """with variances, `v` is given by the caller at `k*k` (the pending triangle filled out, or `P` itself), so the resize inside never changes a length"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/smooth.rs"
+function = "Smoother::pass"
+mutation = "replace * with +"
+line_has = "w.v.resize(k * k, 0.0);"
+why = """with variances, `v` is given by the caller at `k*k` (the pending triangle filled out, or `P` itself), so the resize inside never changes a length"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/smooth.rs"
+function = "Smoother::pass"
+mutation = "replace * with /"
+line_has = "if w.gv.len() != k * k {"
+why = """the resize inside gives `gv` its `k*k`, the length it has whenever it is not empty, so which lengths the condition lets through changes nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/smooth.rs"
+function = "Smoother::pass"
+mutation = "replace * with /"
+line_has = "if w.v.len() != k * k {"
+why = """with variances, `v` is given by the caller at `k*k` (the pending triangle filled out, or `P` itself), so the resize inside never changes a length"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/smooth.rs"
+function = "Smoother::pass"
+mutation = "replace * with /"
+line_has = "w.v.resize(k * k, 0.0);"
+why = """with variances, `v` is given by the caller at `k*k` (the pending triangle filled out, or `P` itself), so the resize inside never changes a length"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/smooth.rs"
+function = "Smoother::pass"
+mutation = "replace != with =="
+line_has = "if w.v.len() != k * k {"
+why = """with variances, `v` is given by the caller at `k*k` (the pending triangle filled out, or `P` itself), so the resize inside never changes a length"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/smooth.rs"
+function = "Smoother::pass"
+mutation = "replace != with =="
+line_has = "if w.tmp.len() != k {"
+why = """the pass follows a link, which left `tmp` holding every target's `k` prior coefficients, at least `k`: the pass reads its first `k`, and the mutant resizes only where the length is `k` already"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/smooth.rs"
+function = "Smoother::link"
+mutation = "replace > with >="
+line_has = "if self.se && k > 0 {"
+why = """a filter has at least one slot, so `k > 0` and `k >= 0` agree"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/smooth.rs"
+function = "Kalman::smooth_observe_in"
+mutation = "replace < with <="
+line_has = "if s.row.uniform_discount.len() < s.rings.len() {"
+why = """at equal lengths the resize changes nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/smooth.rs"
+function = "Smoother::repair_discount_gain"
+mutation = "replace > with >="
+line_has = "if ev > 0.0 {"
+why = """an eigenvalue of 0 adds `0 · v vᵀ`, which is 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/smooth.rs"
+function = "Smoother::repair_discount_gain"
+mutation = "replace * with /"
+line_has = "p_phi[c * n + r] = v;"
+why = """`c / n` is 0, so the mutant's write lands in row 0, past its diagonal or on it with its own value: only upper entries of `p_phi` differ, and they reach nothing but the upper triangle of `diff`, of which the eigensolver reads the lower alone"""

@@ -500,17 +500,37 @@ fn an_indefinite_step_solves_the_gain_on_the_priors_majorizer() {
     }
 }
 
+/// The check allows rounding on the diagonal: a step indefinite by `1e-12` of
+/// the largest variance along `(1, −1, 0)` alone keeps its gain's bits.
+#[test]
+fn a_step_indefinite_by_rounding_keeps_the_gain() {
+    let p_n = about_axes(&[1.0, 2.0, 3.0]);
+    // `P⁻ = P_n − δ v vᵀ`: `K ≈ −δ v vᵀ`.
+    let v = [1.0, -1.0, 0.0];
+    let delta = 1e-12 / 2.0;
+    let prior: Vec<f64> = (0..9)
+        .map(|at| p_n[at] - delta * v[at / 3] * v[at % 3])
+        .collect();
+    let identity = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+    let c = case(&p_n, &identity, prior, &p_n, true);
+    let mut s = Smoother::new(1, true, 1);
+    let mut g = s.gain(&c.pend, &c.prior, 3).unwrap();
+    let before: Vec<u64> = g.iter().map(|v| v.to_bits()).collect();
+    s.repair_discount_gain(&c.pend, &c.prior, 3, false, &mut g);
+    assert_eq!(g.iter().map(|v| v.to_bits()).collect::<Vec<_>>(), before);
+}
+
 /// A slot newly sized has no filtered variance, so `P_phi` is rank-deficient:
 /// the gain is solved against `P_phi + (P⁻ − P_phi)₊`.
 #[test]
 fn a_newly_sized_slot_takes_the_euclidean_majorizer() {
     let mut p_n = about_axes(&[1.0, 2.0, 3.0]);
     for i in 0..3 {
-        p_n[2 * 3 + i] = 0.0;
-        p_n[i * 3 + 2] = 0.0;
+        p_n[i] = 0.0;
+        p_n[i * 3] = 0.0;
     }
-    // `F` keeps slot 2 apart, so `P_phi` is 0 there.
-    let f = [0.9, 0.1, 0.0, -0.2, 0.8, 0.0, 0.0, 0.0, 1.0];
+    // `F` keeps slot 0 apart, so `P_phi` is 0 there.
+    let f = [1.0, 0.0, 0.0, 0.0, 0.9, 0.1, 0.0, -0.2, 0.8];
     let p_phi = mm(&mm(&f, &p_n, 3), &t(&f, 3), 3);
     let prior: Vec<f64> = p_phi
         .iter()
@@ -737,7 +757,8 @@ fn the_nonlinear_filters_smoother_is_the_backward_pass() {
 }
 
 /// The gain is checked for an indefinite step only after a discount that did
-/// not scale its covariance alike, never under explicit `q`, which adds.
+/// not scale its covariance alike: not under explicit `q`, which adds, nor
+/// under one half-life once its slots are sized.
 #[test]
 fn only_an_uneven_discount_is_checked_for_a_repair() {
     let repairs = |half: Vec<f64>, q: Option<Vec<f64>>| {
@@ -747,13 +768,18 @@ fn only_an_uneven_discount_is_checked_for_a_repair() {
         c.half_life = half;
         c.q = q;
         let mut m = Kalman::new(c).unwrap().with_smoother(2, true).unwrap();
-        let before = REPAIRS.with(std::cell::Cell::get);
-        for i in 0..20 {
+        let mut before = 0;
+        // Past the first rows, which size the slots.
+        for i in 0..30 {
+            if i == 10 {
+                before = REPAIRS.with(std::cell::Cell::get);
+            }
             let v = values(2, 700 + i);
             m.step(&v, &[Some(v[0]), Some(v[1])], 1.0, 1.0);
         }
         REPAIRS.with(std::cell::Cell::get) - before
     };
     assert_eq!(repairs(vec![], Some(vec![0.01; 3])), 0, "explicit q");
+    assert_eq!(repairs(vec![40.0], None), 0, "one half-life");
     assert!(repairs(vec![40.0, 10.0, 80.0], None) > 0, "uneven");
 }
