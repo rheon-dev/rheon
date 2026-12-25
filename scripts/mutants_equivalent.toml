@@ -6471,3 +6471,12 @@ mutation = "replace > with >="
 line_has = "if s > 0.0 && q > 0.0 { s * s / q } else { 0.0 }"
 columns = [14]
 why = """the two part only at `s = 0` with `q > 0`, where `s * s / q` is 0 too"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge/open.rs"
+function = "OpenEwCov::precision_scale"
+mutation = "replace > with >="
+line_has = "Some(f) if w > 0.0 && (f / w).is_finite() && f / w > 0.0 => f / w,"
+columns = [26]
+why = """the two part only at `w = 0`, where `f / w` is infinite or NaN and the \
+finite test refuses it"""
