@@ -387,6 +387,14 @@ impl EwClass {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The rows [`share_unseen`] has formed a mixture for.
+    pub(super) static MIXTURES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// The densities of independent features that climbed the jitter ladder.
+    pub(super) static LADDERS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Gives each class of no weight, whose `ell` holds its log share alone, the
 /// density of the seen classes' mixture, so that its probability is its share
 /// whatever the row. `ell` of a seen class is its log share and density.
@@ -394,6 +402,8 @@ fn share_unseen(weights: &[f64], ell: &mut [f64]) {
     if weights.iter().all(|w| *w > 0.0) {
         return;
     }
+    #[cfg(test)]
+    MIXTURES.with(|n| n.set(n.get() + 1));
     let seen = || weights.iter().enumerate().filter(|(_, w)| **w > 0.0);
     let unseen: f64 = (ell.iter().zip(weights))
         .filter(|(_, w)| **w <= 0.0)
@@ -427,6 +437,8 @@ pub(super) fn features_log_density(
     let jitter = if (0..k).all(|i| var(i) > 0.0) {
         0.0
     } else {
+        #[cfg(test)]
+        LADDERS.with(|n| n.set(n.get() + 1));
         crate::solve::diagonal_jitter(k, &var)?
     };
     let scale = 1.0 / (s * nu);
@@ -454,3 +466,7 @@ pub(super) fn features_log_density(
     let each = t_constant(nu, 1) - 0.5 * s.ln();
     Some(k as f64 * each - 0.5 * log_det - 0.5 * (nu + 1.0) * tail)
 }
+
+#[cfg(test)]
+#[path = "share_unseen_tests.rs"]
+mod share_unseen_tests;
