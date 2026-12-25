@@ -429,3 +429,7 @@ crates/rheon-core/src/glm.rs:4936:42: replace >= with < in <impl OnlineModel for
 crates/rheon-core/src/glm.rs:4853:29: delete match arm (Some(span), Some(now)) in <impl OnlineModel for Glm>::step_row_into
 crates/rheon-core/src/glm.rs:5058:9: replace <impl OnlineModel for Glm>::set_first_period_by_share with ()
 crates/rheon-core/src/glm.rs:5060:34: replace && with || in <impl OnlineModel for Glm>::set_first_period_by_share
+crates/rheon-core/src/glm.rs:4936:17: replace && with || in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4935:17: replace && with || in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4934:17: replace && with || in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4838:51: replace == with != in <impl OnlineModel for Glm>::step_row_into
