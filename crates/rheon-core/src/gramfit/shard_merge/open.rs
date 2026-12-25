@@ -110,6 +110,15 @@ fn residual(num: &Whole, q: f64, den: &Whole) -> Whole {
     Whole::sum_of_products(&[(1, num, &Whole::of_f64(1.0)), (-1, &Whole::of_f64(q), den)])
 }
 
+/// The walk from [`Whole::near_quotient`]'s guess is a few doubles. A test
+/// build stops a longer one, so that a broken guess or remainder fails a
+/// test rather than walking the doubles for ever.
+#[cfg(test)]
+fn count_step(steps: &mut u32) {
+    *steps += 1;
+    assert!(*steps <= 16, "no bracket in {steps} doubles from the guess");
+}
+
 /// `num / den` rounded once to the nearest double, ties to even, for exact
 /// sums in one unit and `den` above 0. The quotient of their leading digits
 /// is within a few units of the answer; the two adjacent doubles that
@@ -122,10 +131,14 @@ pub(super) fn div_rn(num: &Whole, den: &Whole) -> f64 {
     }
     let q0 = num.near_quotient(den);
     let r0 = residual(num, q0, den);
+    #[cfg(test)]
+    let mut steps = 0;
     let (a, ra, b, rb) = match r0.sign() {
         1 => {
             let (mut a, mut ra) = (q0, r0);
             loop {
+                #[cfg(test)]
+                count_step(&mut steps);
                 let b = a.next_up();
                 let rb = residual(num, b, den);
                 if rb.sign() <= 0 || !b.is_finite() {
@@ -137,6 +150,8 @@ pub(super) fn div_rn(num: &Whole, den: &Whole) -> f64 {
         _ => {
             let (mut b, mut rb) = (q0, r0);
             loop {
+                #[cfg(test)]
+                count_step(&mut steps);
                 let a = b.next_down();
                 let ra = residual(num, a, den);
                 if ra.sign() >= 0 || !a.is_finite() {

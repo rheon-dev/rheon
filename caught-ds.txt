@@ -11,3 +11,61 @@ crates/rheon-core/src/gramfit/shard_merge/whole.rs:29:19: replace & with | in ca
 crates/rheon-core/src/gramfit/shard_merge/whole.rs:29:19: replace & with ^ in carry
 crates/rheon-core/src/gramfit/shard_merge/whole.rs:30:14: replace >>= with <<= in carry
 crates/rheon-core/src/gramfit/shard_merge/whole.rs:48:27: replace == with != in Whole::signed
+crates/rheon-core/src/gramfit/shard_merge/open.rs:131:30: replace <= with > in div_rn
+crates/rheon-core/src/gramfit/shard_merge/open.rs:142:30: replace >= with < in div_rn
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:26:5: replace carry with ()
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:28:14: replace += with -= in carry
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:38:52: replace < with == in Whole::of_digits
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:38:52: replace < with > in Whole::of_digits
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:38:52: replace < with <= in Whole::of_digits
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:40:44: delete - in Whole::of_digits
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:52:47: delete - in Whole::signed
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:61:37: replace & with | in Whole::of
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:61:37: replace & with ^ in Whole::of
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:61:57: replace >> with << in Whole::of
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:66:71: replace >> with << in Whole::of
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:74:32: replace & with | in Whole::of_f64
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:74:32: replace & with ^ in Whole::of_f64
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:74:45: replace - with + in Whole::of_f64
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:74:45: replace - with / in Whole::of_f64
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:75:38: replace >> with << in Whole::of_f64
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:77:13: delete match arm 0 in Whole::of_f64
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:78:24: replace + with - in Whole::of_f64
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:78:24: replace + with * in Whole::of_f64
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:78:29: replace << with >> in Whole::of_f64
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:78:41: replace - with + in Whole::of_f64
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:78:41: replace - with / in Whole::of_f64
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:80:31: replace << with >> in Whole::of_f64
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:80:38: replace % with / in Whole::of_f64
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:80:38: replace % with + in Whole::of_f64
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:82:24: replace & with | in Whole::of_f64
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:82:24: replace & with ^ in Whole::of_f64
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:82:41: replace & with | in Whole::of_f64
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:82:41: replace & with ^ in Whole::of_f64
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:82:34: replace >> with << in Whole::of_f64
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:82:50: replace >> with << in Whole::of_f64
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:83:24: replace < with == in Whole::of_f64
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:83:24: replace < with > in Whole::of_f64
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:90:71: replace != with == in Whole::sum_of_products
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:92:32: replace <= with > in Whole::sum_of_products
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:92:37: replace + with - in Whole::sum_of_products
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:92:37: replace + with * in Whole::sum_of_products
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:93:40: replace + with - in Whole::sum_of_products
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:93:40: replace + with * in Whole::sum_of_products
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:93:36: replace + with - in Whole::sum_of_products
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:93:36: replace + with * in Whole::sum_of_products
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:95:30: replace += with -= in Whole::sum_of_products
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:95:30: replace += with *= in Whole::sum_of_products
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:95:25: replace + with - in Whole::sum_of_products
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:95:25: replace + with * in Whole::sum_of_products
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:95:54: replace * with + in Whole::sum_of_products
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:95:54: replace * with / in Whole::sum_of_products
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:95:38: replace * with + in Whole::sum_of_products
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:95:38: replace * with / in Whole::sum_of_products
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:103:9: replace Whole::sign -> i64 with 0
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:103:9: replace Whole::sign -> i64 with 1
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:103:9: replace Whole::sign -> i64 with -1
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:108:9: replace Whole::leading -> (f64, i32) with (0.0, 0)
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:108:9: replace Whole::leading -> (f64, i32) with (0.0, 1)
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:108:9: replace Whole::leading -> (f64, i32) with (0.0, -1)
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:112:52: replace + with * in Whole::leading
