@@ -1,0 +1,39 @@
+crates/rheon-core/src/robust.rs:4417:9: replace Robust::left_of_residual -> f64 with 0.0
+crates/rheon-core/src/robust.rs:4417:9: replace Robust::left_of_residual -> f64 with 1.0
+crates/rheon-core/src/robust.rs:4417:9: replace Robust::left_of_residual -> f64 with -1.0
+crates/rheon-core/src/robust.rs:4424:55: replace * with + in Robust::left_of_residual
+crates/rheon-core/src/robust.rs:4424:55: replace * with / in Robust::left_of_residual
+crates/rheon-core/src/robust.rs:4424:71: replace / with % in Robust::left_of_residual
+crates/rheon-core/src/robust.rs:4424:71: replace / with * in Robust::left_of_residual
+crates/rheon-core/src/robust.rs:4424:66: replace + with - in Robust::left_of_residual
+crates/rheon-core/src/robust.rs:4424:66: replace + with * in Robust::left_of_residual
+crates/rheon-core/src/robust.rs:4425:56: replace - with + in Robust::left_of_residual
+crates/rheon-core/src/robust.rs:4425:56: replace - with / in Robust::left_of_residual
+crates/rheon-core/src/robust.rs:4428:35: replace * with + in Robust::left_of_residual
+crates/rheon-core/src/robust.rs:4428:35: replace * with / in Robust::left_of_residual
+crates/rheon-core/src/robust.rs:4428:70: replace / with % in Robust::left_of_residual
+crates/rheon-core/src/robust.rs:4428:70: replace / with * in Robust::left_of_residual
+crates/rheon-core/src/robust.rs:4428:48: replace + with - in Robust::left_of_residual
+crates/rheon-core/src/robust.rs:4428:48: replace + with * in Robust::left_of_residual
+crates/rheon-core/src/robust.rs:4428:62: replace * with + in Robust::left_of_residual
+crates/rheon-core/src/robust.rs:4428:62: replace * with / in Robust::left_of_residual
+crates/rheon-core/src/robust.rs:4430:15: replace - with + in Robust::left_of_residual
+crates/rheon-core/src/robust.rs:4430:15: replace - with / in Robust::left_of_residual
+crates/rheon-core/src/robust.rs:4433:13: delete - in Robust::left_of_residual
+crates/rheon-core/src/robust.rs:5215:40: replace - with + in <impl OnlineModel for Robust>::step_row_into
+crates/rheon-core/src/robust.rs:5215:40: replace - with / in <impl OnlineModel for Robust>::step_row_into
+crates/rheon-core/src/robust.rs:5224:62: replace / with % in <impl OnlineModel for Robust>::step_row_into
+crates/rheon-core/src/robust.rs:5224:62: replace / with * in <impl OnlineModel for Robust>::step_row_into
+crates/rheon-core/src/robust.rs:5225:52: replace && with || in <impl OnlineModel for Robust>::step_row_into
+crates/rheon-core/src/robust.rs:5225:46: replace > with == in <impl OnlineModel for Robust>::step_row_into
+crates/rheon-core/src/robust.rs:5225:46: replace > with < in <impl OnlineModel for Robust>::step_row_into
+crates/rheon-core/src/robust.rs:5225:46: replace > with >= in <impl OnlineModel for Robust>::step_row_into
+crates/rheon-core/src/robust.rs:5225:85: replace > with == in <impl OnlineModel for Robust>::step_row_into
+crates/rheon-core/src/robust.rs:5225:85: replace > with < in <impl OnlineModel for Robust>::step_row_into
+crates/rheon-core/src/robust.rs:5225:85: replace > with >= in <impl OnlineModel for Robust>::step_row_into
+crates/rheon-core/src/robust.rs:5225:74: replace * with + in <impl OnlineModel for Robust>::step_row_into
+crates/rheon-core/src/robust.rs:5225:74: replace * with / in <impl OnlineModel for Robust>::step_row_into
+crates/rheon-core/src/robust.rs:5225:62: replace * with + in <impl OnlineModel for Robust>::step_row_into
+crates/rheon-core/src/robust.rs:5225:62: replace * with / in <impl OnlineModel for Robust>::step_row_into
+crates/rheon-core/src/robust.rs:5230:41: replace / with % in <impl OnlineModel for Robust>::step_row_into
+crates/rheon-core/src/robust.rs:5230:41: replace / with * in <impl OnlineModel for Robust>::step_row_into
