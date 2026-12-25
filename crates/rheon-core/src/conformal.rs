@@ -380,7 +380,8 @@ impl Conformal {
     }
 
     /// Whether a restored tracker keeps the shape every row relies on: a
-    /// level in `(0, 1)` and a rate above 0, a multiplier and a kept radius
+    /// level in `(0, 1]` (1 is `1 − c` of a coverage `c` under the rounding
+    /// of 1, which a spec takes) and a rate above 0, a multiplier and a kept radius
     /// that are each NaN (not started) or a finite number at least 0, a
     /// coverage in `[0, 1]`, and weights and counts that are finite and at
     /// least 0. A file that says otherwise is damaged (review 2026-11-23,
@@ -389,7 +390,7 @@ impl Conformal {
         let unset_or_held = |v: f64| v.is_nan() || (v.is_finite() && v >= 0.0);
         let held = |v: f64| v.is_finite() && v >= 0.0;
         self.alpha > 0.0
-            && self.alpha < 1.0
+            && self.alpha <= 1.0
             && self.rate.is_finite()
             && self.rate > 0.0
             && unset_or_held(self.m)
@@ -960,7 +961,8 @@ mod tests {
         }
         assert!(c.has_shape());
         for edit in [
-            &(|c: &mut Conformal| c.alpha = 1.0) as &dyn Fn(&mut Conformal),
+            &(|c: &mut Conformal| c.alpha = 1.0 + f64::EPSILON) as &dyn Fn(&mut Conformal),
+            &|c| c.alpha = 0.0,
             &|c| c.rate = 0.0,
             &|c| c.m = -1.0,
             &|c| c.m = f64::INFINITY,
@@ -975,6 +977,20 @@ mod tests {
             let mut d = c.clone();
             edit(&mut d);
             assert!(!d.has_shape(), "{d:?}");
+        }
+    }
+
+    /// A coverage under the rounding of 1 is `α = 1` exactly, which a spec
+    /// takes: the tracker it makes saved a state that was refused as damaged.
+    #[test]
+    fn a_coverage_under_the_rounding_of_one_restores() {
+        for coverage in [1e-320, 1e-17, 0.5] {
+            let mut c = Conformal::new(coverage, 0.05).unwrap();
+            assert_eq!(c.alpha == 1.0, coverage < 0.5, "{coverage:e}");
+            for i in 0..50 {
+                c.update(f64::from(i % 5) - 2.0, 1.0, 0.99, 1.0);
+            }
+            assert!(c.has_shape(), "{c:?}");
         }
     }
 

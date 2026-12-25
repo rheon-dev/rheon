@@ -867,3 +867,6 @@ mod mutant_tests;
 
 #[cfg(test)]
 mod late_tests;
+
+#[cfg(test)]
+mod size_tests;

@@ -1127,7 +1127,7 @@ impl Schedule {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Expectile {
-    cfg: ExpectileCfg,
+    pub(crate) cfg: ExpectileCfg,
     /// The solve cadence's place, under a `solve_every` above 0; `None`
     /// where every row solves.
     #[serde(default, skip_serializing_if = "Option::is_none")]

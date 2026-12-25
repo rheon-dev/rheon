@@ -307,7 +307,7 @@ fn the_links_factor_is_one_under_the_logit_and_grows_in_the_others_tails() {
         ),
     ] {
         for (p, k) in [0.01, 0.5, 0.99].into_iter().zip(want) {
-            let got = pairs::link_factor(link, p);
+            let got = pairs::link_factor(link, p, 1.0 - p);
             assert!((got - k).abs() < 1e-6, "{link:?} {p}: {got}");
         }
     }

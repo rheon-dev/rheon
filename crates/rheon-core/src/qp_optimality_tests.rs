@@ -1483,3 +1483,6 @@ fn the_residuals_tell_inside_from_on_a_bound_in_a_narrow_box() {
     assert!(at(5e-10).stationarity_err > 0.9);
     assert!(at(0.0).dual_err > 0.9);
 }
+
+#[path = "qp_scale_tests.rs"]
+mod scale;

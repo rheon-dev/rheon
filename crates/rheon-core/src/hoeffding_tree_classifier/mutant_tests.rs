@@ -56,9 +56,13 @@ fn scaled_rows(n: usize, shown: Shown, scale: f64) -> Vec<([f64; 2], f64)> {
 }
 
 fn fed(cfg: HoeffdingTreeClassifierCfg, data: &[([f64; 2], f64)]) -> HoeffdingTreeClassifier {
+    let k = cfg.n_features;
     let mut m = HoeffdingTreeClassifier::new(cfg).unwrap();
     for (x, y) in data {
-        m.step(x, &[Some(*y)], 1.0, 1.0);
+        // Any feature past the two is 0 throughout.
+        let mut x = x.to_vec();
+        x.resize(k, 0.0);
+        m.step(&x, &[Some(*y)], 1.0, 1.0);
     }
     m
 }
