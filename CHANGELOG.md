@@ -1534,6 +1534,39 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **`hmm` counts a row whose likeliest state the chain cannot be in.** Where a
+  transition is exactly 0 (a `transition` with zeros, or
+  `transition_prior=0`), a row over 745 nats likelier under a state the chain
+  could not reach moved the states, the filter and `weight_sum`, but not the
+  transition counts. The counts read the densities about the largest of all
+  the states, beside which every one the chain could be in was 0; from 708
+  nats they lost digits. Such a row now adds its weight, split by its own
+  posterior. In 2.2.0 as well: with states at 0, 1 and 1000 and no way into the
+  third, rows at 1000 taught the second state's transitions nothing.
+  - The start of a Markov-switching `hmm` (`target`) gave up its fit at such a
+    row and counted a solve failure; it now reads the row.
+  - Every other row keeps its bits. A state saved by 2.2.0 or earlier goes on
+    from the counts it holds, and counts such rows from its next one on.
+
+  Moves: `hmm.predicted_*` and the filter's outputs from the first such row on,
+  because the counts now hold it.
+- **`dist_fit`'s `pit` is 0 or 1 at a value enormously far out, not null.** For
+  `family="t"` and `"skewt"` at more than 100,000 degrees of freedom the
+  distribution function is read from a series whose `x⁷` passes the largest
+  double from about `1e44` scales out, and the report was null, with
+  `withheld_reason="infinite"`. The tail there is below the least double, as
+  it is from 40 scales on. In 2.2.0 as well. The fit does not change.
+- **The incomplete beta function keeps its digits at shapes of some hundreds.**
+  `I_x(a, b)` is `x^a (1 − x)^b` over a constant, and with both shapes large
+  the two powers' product can be under the least normal double while the
+  constant, near `1e-250`, brings the value back. The digits lost in between
+  were not noticed: on 3,000 random shapes from 20 to 2,000, 32 values were off
+  by over `1e-12` of themselves and the worst by a fifth; the worst is now
+  `1e-12`. Over 87,000 more, 335 moved, none with a shape under 140: tail
+  probabilities under `2e-10` by more than `1e-9` of themselves, larger ones
+  in their last digits. The F test's p-values read it, where both degrees of
+  freedom are some hundreds. Student's t, whose second shape is a half, keeps
+  its bits down to `1e-307`.
 - **`garch` steps to the nearest point inside its limits.** A step that would
   leave the limits (`α, β ≥ 0`, `α + β ≤ 0.9999` and the like) goes to the
   nearest point inside them. Where the usual sweeps do not settle, that point
