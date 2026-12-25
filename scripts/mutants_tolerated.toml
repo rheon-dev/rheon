@@ -1717,38 +1717,6 @@ which the mutant passes on as the lean: only the sign of a zero, and \
 [[tolerated]]
 file = "crates/rheon-core/src/boundary.rs"
 function = "sup_abs_bm_isf"
-mutation = "delete -"
-line_has = "let x0 = (-2.0 * libm::log(0.25 * alpha)).max(1.0).sqrt();"
-kind = "rounding"
-why = """another bracket can end one double away, as the tail is not monotone at
-its last bit: at levels near 0.5, such as 0.49658252650694024, the two differ by 1 ulp
-(13 to 57 of 3 million levels; libm 0.2.16)"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/boundary.rs"
-function = "sup_abs_bm_isf"
-mutation = "replace * with +"
-line_has = "let x0 = (-2.0 * libm::log(0.25 * alpha)).max(1.0).sqrt();"
-columns = [24, 41]
-kind = "rounding"
-why = """another bracket can end one double away, as the tail is not monotone at
-its last bit: at levels near 0.5, such as 0.49658252650694024, the two differ by 1 ulp
-(13 to 57 of 3 million levels; libm 0.2.16)"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/boundary.rs"
-function = "sup_abs_bm_isf"
-mutation = "replace * with /"
-line_has = "let x0 = (-2.0 * libm::log(0.25 * alpha)).max(1.0).sqrt();"
-columns = [24, 41]
-kind = "rounding"
-why = """another bracket can end one double away, as the tail is not monotone at
-its last bit: at levels near 0.5, such as 0.49658252650694024, the two differ by 1 ulp
-(13 to 57 of 3 million levels; libm 0.2.16)"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/boundary.rs"
-function = "sup_abs_bm_isf"
 mutation = "replace * with +"
 line_has = "let mut l = 0.5 * x0;"
 kind = "rounding"
@@ -2269,7 +2237,8 @@ line_has = """if p < 1e-8 && step >= 4 {"""
 kind = "below-error"
 why = """where the walk stops among bins under 1e-8, the rest summed in the wider bins:
 at most 1.1e-6 of the diagonal apart over normal and Cauchy laws, against the
-sum's own error of up to 2.3e-3"""
+sum's own error of up to 2.3e-3; the laws of its other callers (skewt, ged,
+johnsonsu, nig) are not measured"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/dist_fit/lattice.rs"
@@ -2296,8 +2265,9 @@ line_has = """if p < prev_p && prev_p > 1e-4 {"""
 columns = [18]
 kind = "below-error"
 why = """the walk stops a few bins sooner or later, the rest summed in the wider bins
-either way: at most 2.6e-6 of the diagonal apart over exponential and Lomax
-laws, at or under the sum's own error there"""
+either way: at most 3.8e-4 of the diagonal apart over lognormal laws (mu = -3,
+s = 1, h = 10), where the sum itself is 3.8e-4 from a walk over every bin, and
+2.6e-6 over exponential and Lomax laws"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/dist_fit/lattice.rs"
@@ -2307,8 +2277,9 @@ line_has = """if p < prev_p && prev_p > 1e-4 {"""
 columns = [18]
 kind = "below-error"
 why = """the walk stops a few bins sooner or later, the rest summed in the wider bins
-either way: at most 2.6e-6 of the diagonal apart over exponential and Lomax
-laws, at or under the sum's own error there"""
+either way: at most 3.8e-4 of the diagonal apart over lognormal laws (mu = -3,
+s = 1, h = 10), where the sum itself is 3.8e-4 from a walk over every bin, and
+2.6e-6 over exponential and Lomax laws"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/dist_fit/lattice.rs"
@@ -2318,8 +2289,9 @@ line_has = """if p < prev_p && prev_p > 1e-4 {"""
 columns = [18]
 kind = "below-error"
 why = """the walk stops a few bins sooner or later, the rest summed in the wider bins
-either way: at most 2.6e-6 of the diagonal apart over exponential and Lomax
-laws, at or under the sum's own error there"""
+either way: at most 3.8e-4 of the diagonal apart over lognormal laws (mu = -3,
+s = 1, h = 10), where the sum itself is 3.8e-4 from a walk over every bin, and
+2.6e-6 over exponential and Lomax laws"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/dist_fit/lattice.rs"
@@ -2329,8 +2301,9 @@ line_has = """if p < prev_p && prev_p > 1e-4 {"""
 columns = [27]
 kind = "below-error"
 why = """the walk stops a few bins sooner or later, the rest summed in the wider bins
-either way: at most 2.6e-6 of the diagonal apart over exponential and Lomax
-laws, at or under the sum's own error there"""
+either way: at most 3.8e-4 of the diagonal apart over lognormal laws (mu = -3,
+s = 1, h = 10), where the sum itself is 3.8e-4 from a walk over every bin, and
+2.6e-6 over exponential and Lomax laws"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/dist_fit/lattice.rs"
@@ -2340,8 +2313,9 @@ line_has = """if p < prev_p && prev_p > 1e-4 {"""
 columns = [37]
 kind = "below-error"
 why = """the walk stops a few bins sooner or later, the rest summed in the wider bins
-either way: at most 2.6e-6 of the diagonal apart over exponential and Lomax
-laws, at or under the sum's own error there"""
+either way: at most 3.8e-4 of the diagonal apart over lognormal laws (mu = -3,
+s = 1, h = 10), where the sum itself is 3.8e-4 from a walk over every bin, and
+2.6e-6 over exponential and Lomax laws"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/dist_fit/lattice.rs"
@@ -2351,8 +2325,9 @@ line_has = """if p < prev_p && prev_p > 1e-4 {"""
 columns = [37]
 kind = "below-error"
 why = """the walk stops a few bins sooner or later, the rest summed in the wider bins
-either way: at most 2.6e-6 of the diagonal apart over exponential and Lomax
-laws, at or under the sum's own error there"""
+either way: at most 3.8e-4 of the diagonal apart over lognormal laws (mu = -3,
+s = 1, h = 10), where the sum itself is 3.8e-4 from a walk over every bin, and
+2.6e-6 over exponential and Lomax laws"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/dist_fit/lattice.rs"
@@ -2370,8 +2345,9 @@ mutation = "replace < with =="
 line_has = """if seen_mode && p < 1e-8 {"""
 kind = "below-error"
 why = """the walk stops a few bins sooner or later, the rest summed in the wider bins
-either way: at most 2.6e-6 of the diagonal apart over exponential and Lomax
-laws, at or under the sum's own error there"""
+either way: at most 3.8e-4 of the diagonal apart over lognormal laws (mu = -3,
+s = 1, h = 10), where the sum itself is 3.8e-4 from a walk over every bin, and
+2.6e-6 over exponential and Lomax laws"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/dist_fit/lattice.rs"
@@ -2388,8 +2364,9 @@ mutation = "replace < with =="
 line_has = """if s < 1e-7 {"""
 kind = "below-error"
 why = """the walk stops a few bins sooner or later, the rest summed in the wider bins
-either way: at most 2.6e-6 of the diagonal apart over exponential and Lomax
-laws, at or under the sum's own error there"""
+either way: at most 3.8e-4 of the diagonal apart over lognormal laws (mu = -3,
+s = 1, h = 10), where the sum itself is 3.8e-4 from a walk over every bin, and
+2.6e-6 over exponential and Lomax laws"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/dist_fit/lattice.rs"
@@ -2398,8 +2375,9 @@ mutation = "replace < with >"
 line_has = """if s < 1e-7 {"""
 kind = "below-error"
 why = """the walk stops a few bins sooner or later, the rest summed in the wider bins
-either way: at most 2.6e-6 of the diagonal apart over exponential and Lomax
-laws, at or under the sum's own error there"""
+either way: at most 3.8e-4 of the diagonal apart over lognormal laws (mu = -3,
+s = 1, h = 10), where the sum itself is 3.8e-4 from a walk over every bin, and
+2.6e-6 over exponential and Lomax laws"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/dist_fit/lattice.rs"
@@ -2582,3 +2560,23 @@ with under 1e-7 of the mass left and no wide bin is read, until `loc` passes
 about 1e16 steps, where its rounding swamps the step and the information is
 wrong as it stands (`[4, 0, 9]` at 1e16, `[0, 0, 1]` at 1e17, for `[0.92, 0,
 1.71]`)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "solved_quantile"
+mutation = "replace < with <="
+line_has = "while fhi < 0.0 {"
+kind = "tie"
+why = """they differ only when `boundary_cdf(q0 + 1)` is `p` exactly, and then both
+return `q0 + 1` to rounding: one forms `(hi * flo) / flo`, the other
+`(lo * fhi) / fhi`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "solved_quantile"
+mutation = "replace < with <="
+line_has = "if fm.abs() < 1e-11 || (hi - lo).abs() < 1e-9 {"
+columns = [21, 48]
+kind = "tie"
+why = """both mutants: they differ only when a step's residual is exactly 1e-11 or
+the bracket exactly 1e-9 wide"""

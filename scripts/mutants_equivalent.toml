@@ -997,24 +997,6 @@ NaN by way of `sup_abs_bm_quantile`, a bad `γ` by way of `boundary_cdf`"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/boundary.rs"
-function = "solved_quantile"
-mutation = "replace < with <="
-line_has = "while fhi < 0.0 {"
-why = """they differ only when `boundary_cdf(q0 + 1)` is `p` exactly, a \
-floating-point coincidence, and then both return `q0 + 1`: the original as \
-the bracket's right end, the mutant as its left"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/boundary.rs"
-function = "solved_quantile"
-mutation = "replace < with <="
-line_has = "if fm.abs() < 1e-11 || (hi - lo).abs() < 1e-9 {"
-why = """both mutants: they differ only when a step's residual is exactly \
-1e-11 or the bracket exactly 1e-9 wide, a floating-point coincidence no \
-input can be built to reach"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/boundary.rs"
 function = "boundary_quantile"
 mutation = "replace < with <="
 line_has = "if fm < 0.0 {"
@@ -5129,9 +5111,7 @@ function = "sup_abs_bm_isf"
 mutation = "replace < with <="
 line_has = "while sup_abs_bm_sf(l) < alpha {"
 why = """the loop is never entered below a level of 0.5, where `x0 > 2`:
-`P(sup > x0 / 2) >= 4 (Φ(-x0 / 2) - Φ(-3 x0 / 2))`, which is above the level.
-At `α <= 1e-323`, where `0.25 α` underflows, the original hangs in this loop
-(a fault filed); from 1.5e-323 up the entry holds"""
+`P(sup > x0 / 2) >= 4 (Φ(-x0 / 2) - Φ(-3 x0 / 2))`, which is above the level"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/boundary.rs"
@@ -5139,9 +5119,7 @@ function = "sup_abs_bm_isf"
 mutation = "replace < with =="
 line_has = "while sup_abs_bm_sf(l) < alpha {"
 why = """the loop is never entered below a level of 0.5, where `x0 > 2`:
-`P(sup > x0 / 2) >= 4 (Φ(-x0 / 2) - Φ(-3 x0 / 2))`, which is above the level.
-At `α <= 1e-323`, where `0.25 α` underflows, the original hangs in this loop
-(a fault filed); from 1.5e-323 up the entry holds"""
+`P(sup > x0 / 2) >= 4 (Φ(-x0 / 2) - Φ(-3 x0 / 2))`, which is above the level"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/boundary.rs"
@@ -5149,9 +5127,7 @@ function = "sup_abs_bm_isf"
 mutation = "replace *= with +="
 line_has = "l *= 0.5;"
 why = """the loop is never entered below a level of 0.5, where `x0 > 2`:
-`P(sup > x0 / 2) >= 4 (Φ(-x0 / 2) - Φ(-3 x0 / 2))`, which is above the level.
-At `α <= 1e-323`, where `0.25 α` underflows, the original hangs in this loop
-(a fault filed); from 1.5e-323 up the entry holds"""
+`P(sup > x0 / 2) >= 4 (Φ(-x0 / 2) - Φ(-3 x0 / 2))`, which is above the level"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/boundary.rs"
@@ -5167,9 +5143,7 @@ function = "sup_abs_bm_isf"
 mutation = "replace *= with /="
 line_has = "l *= 0.5;"
 why = """the loop is never entered below a level of 0.5, where `x0 > 2`:
-`P(sup > x0 / 2) >= 4 (Φ(-x0 / 2) - Φ(-3 x0 / 2))`, which is above the level.
-At `α <= 1e-323`, where `0.25 α` underflows, the original hangs in this loop
-(a fault filed); from 1.5e-323 up the entry holds"""
+`P(sup > x0 / 2) >= 4 (Φ(-x0 / 2) - Φ(-3 x0 / 2))`, which is above the level"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/boundary.rs"

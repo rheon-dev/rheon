@@ -389,3 +389,20 @@ fn an_old_state_inside_a_short_stretch_closes_it() {
         }
     }
 }
+
+/// One case of the bandwidth by hand, so the rule and its constant are held
+/// apart from the code's own: with `iv_floor` at 1, every noise 0.01 and
+/// every sparse variance 1, `H = ⌈3.5134 · 0.1^0.8 · 300^0.6⌉ = ⌈17.06⌉`.
+#[test]
+fn the_bandwidth_of_a_case_worked_by_hand() {
+    let c = RcovCfg {
+        iv_floor: Some(1.0),
+        ..cfg(RcovKind::Kernel, 2)
+    };
+    let mut r = Rcov::new(c).unwrap();
+    r.dense = strided(&[2.0, 2.0], 100);
+    r.sparse = strided(&[1.0, 1.0], 10);
+    assert_eq!(r.dense.noise(), [0.01, 0.01]);
+    assert_eq!(r.sparse.mean_rv(), [1.0, 1.0]);
+    assert_eq!(r.bandwidth(300.0, &[], 40), 18);
+}
