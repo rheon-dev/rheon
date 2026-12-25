@@ -71,7 +71,7 @@ impl Longhand {
                 .zip(self.pen_held)
                 .map(|(a, p)| p * a * a)
                 .sum::<f64>();
-            mult -= 0.5 * mu * v.max(0.0).min(1.0 / 16.0);
+            mult -= 0.5 * mu * v.clamp(0.0, 1.0 / 16.0);
         }
         let moved = mult * qp;
         let step = if moved.abs() > self.cap {
@@ -84,8 +84,8 @@ impl Longhand {
                 self.g[i * 3 + j] += mu * z[i] * z[j];
             }
         }
-        for i in 0..3 {
-            self.e[i] += step * z[i];
+        for (e, zi) in self.e.iter_mut().zip(z) {
+            *e += step * zi;
         }
         let sigma = 1.0 + s / self.g[0];
         if sigma > 0.0 {
