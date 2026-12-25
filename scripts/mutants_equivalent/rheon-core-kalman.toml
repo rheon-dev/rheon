@@ -941,3 +941,13 @@ line_has = "let coupled = if aged && reverts {"
 why = """over no clock `phi` is 1 on every slot, and without reversion it \
 is 1 over any clock, so `phi` is what the other arm writes and `coupling` \
 finds `g = c (1 - 1) = 0` and couples nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/gate.rs"
+function = "retention"
+mutation = "replace > with >="
+line_has = "if before > 0.0 && after > 0.0 && rho.is_finite() {"
+columns = [30]
+why = """the second test only (`after > 0.0`; the first is caught): where \
+`after` is `0.0` or `-0.0`, `rho = before / after` is infinite or NaN and \
+the third test fails, so both give 1"""
