@@ -124,3 +124,46 @@ fn a_failed_factor_keeps_the_prior_s_pull() {
     }
     assert!(failed > 1 && taken_after > 0, "{failed} {taken_after}");
 }
+
+#[test]
+fn scratch_scan() {
+    for link in [
+        OrdinalLink::Logit,
+        OrdinalLink::Probit,
+        OrdinalLink::Cloglog,
+    ] {
+        for e in [12, 15, 16, 18, 20, 24, 30, 40, 60, 90] {
+            let (mut hit, mut rows, mut back, mut first) = (0, 0, 0, None);
+            for warm in 0..15 {
+                for hx in [-0.85, -0.3, 0.05, 0.5, 0.9] {
+                    for hc in [0.0, 1.0, 2.0] {
+                        let mut m = started(link, 1.0, 1.0);
+                        for i in 200..200 + warm {
+                            let (x, c) = row(i, 1.0);
+                            m.step(&[x], &[Some(c)], 1.0, 1.0);
+                        }
+                        m.step(&[hx], &[Some(hc)], 1.0, 10f64.powi(e));
+                        let mut n = 0;
+                        for i in 200 + warm..320 + warm {
+                            let (x, c) = row(i, 1.0);
+                            let f = m.solve_failures;
+                            m.step(&[x], &[Some(c)], 1.0, 1.0);
+                            if m.solve_failures > f && m.start.installed && !m.work.read_ok {
+                                n += 1;
+                                first.get_or_insert((warm, hx, hc, i));
+                            } else if n > 0 && m.work.read_ok && m.solve_failures == f {
+                                back += 1;
+                                break;
+                            }
+                        }
+                        hit += usize::from(n > 0);
+                        rows += n;
+                    }
+                }
+            }
+            println!(
+                "SCAN {link:?} 1e{e}: {hit} of 225, {rows} rows, {back} taken after, first {first:?}"
+            );
+        }
+    }
+}

@@ -1468,7 +1468,6 @@ impl Ordinal {
             age: self.ridge_age,
         };
         prior.info_into(link, &w.theta, beta, &mut w.so.cats, &mut w.h);
-        self.pull = 0.0;
         // The gate reads `H` where this step read it.
         self.step_at.clone_from(&self.params);
         #[cfg(test)]
@@ -1476,6 +1475,8 @@ impl Ordinal {
         #[cfg(not(test))]
         let failed = false;
         if failed || !fit::factor(&w.h, m, &mut w.l) {
+            // No step: the prior's pull keeps the decay since the last
+            // step that was taken.
             self.solve_failures += 1;
             return;
         }
@@ -1542,7 +1543,9 @@ impl Ordinal {
                 }
             }
             std::mem::swap(&mut self.params, &mut w.cand);
+            self.pull = 0.0;
         } else {
+            // Not finite: no step either, and the pull is kept.
             self.solve_failures += 1;
         }
     }

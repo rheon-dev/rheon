@@ -1735,6 +1735,12 @@ functions or window operators, outside the `Moves:` grammar.
   prior's gradient had taken since the last step; the next step then added the
   prior back over too few rows. Reached at weights of 1e50 by a feature that goes
   from 1e-100 to 1e100. The model is in no release.
+- **`ordinal`'s row that gives no step keeps the prior's pull** (PLAN 1115). The
+  decay the prior's gradient has taken since the last step was set to 0 before
+  the row's matrix was factored, so a row whose matrix has no factor, or whose
+  step is past the largest double, lost it, and the next step added the prior
+  back over too few rows. It is now set to 0 by a step that is taken, as
+  `multinomial`'s is. The model is in no release.
 - **`kalman` under the log or logit link no longer stops for good after one far
   target** (PLAN 1028). Past an index of ±30 the mean is flat, and the step
   read it as still rising: each row past it moved nothing and took the
