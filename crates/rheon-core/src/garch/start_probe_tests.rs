@@ -83,17 +83,22 @@ fn the_curvature_on_a_face_is_the_likelihoods_hessian() {
         ("inside", [0.1, 0.2, 0.4, 0.55], 0.0),
         ("off", [0.1, 0.2, 0.4, 0.2 + 0.4], 1e-3),
     ] {
-        let rows = series(theta, 7);
-        let bc = backcast(&rows);
-        let mut at = theta;
-        at[3] += off;
-        let obj = |x: &[f64], g: bool| figarch_likelihood(&rows, bc, M, x, g);
-        let got = curvature(&obj, &at, &[1.0; 4]).expect(name);
-        let want = hessian(&rows, bc, at);
-        for e in 0..16 {
-            let size = (want[e / 4 * 5] * want[e % 4 * 5]).sqrt();
-            let gap = (got[e] - want[e]).abs() / size;
-            assert!(gap < 1e-5, "{name} {e}: {} for {}", got[e], want[e]);
+        // Samples whose Hessian is positive definite at each point, without
+        // which there is no curvature to read.
+        for seed in [2, 3, 9] {
+            let rows = series(theta, seed);
+            let bc = backcast(&rows);
+            let mut at = theta;
+            at[3] += off;
+            let obj = |x: &[f64], g: bool| figarch_likelihood(&rows, bc, M, x, g);
+            let got = curvature(&obj, &at, &[1.0; 4]).expect(name);
+            let want = hessian(&rows, bc, at);
+            let gap = |e: usize| {
+                let size = (want[e / 4 * 5] * want[e % 4 * 5]).sqrt();
+                (got[e] - want[e]).abs() / size
+            };
+            let worst = (0..16).map(gap).fold(0.0, f64::max);
+            assert!(worst < 1e-5, "{name} {seed}: off by {worst:e}");
         }
     }
 }
