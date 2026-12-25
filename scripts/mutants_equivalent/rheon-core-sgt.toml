@@ -52,3 +52,11 @@ function = "<impl BinStats for GradStats>::take"
 mutation = "replace > with >="
 line_has = "if !(w > 0.0 && sq >= f64::MIN_POSITIVE && w2.is_finite() && g.is_finite()) {"
 why = """at `w = 0` or `-0` the square is 0, below the least normal double, and the row is refused by the next test all the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgt/regressor.rs"
+function = "SgtRegressorCfg::validate"
+mutation = "replace > with >="
+columns = [40]
+line_has = "let min_b = if self.n_features > 0 && self.n_targets > 0 && self.max_bins >= 2 {"
+why = """`n_features >= 0` holds for every `usize`, so the mutant also computes `min_state_bytes` for no feature; that arithmetic saturates and cannot panic, and its value is read only in `validate_sgt_common`'s byte check, which asks `n_features > 0` itself"""
