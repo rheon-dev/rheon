@@ -153,7 +153,7 @@ pub(super) fn check(
                 (true, true) => {}
             }
         }
-        for c in got.pred.chunks_exact(FIELDS) {
+        for c in got.pred.as_chunks::<FIELDS>().0 {
             let null = c[2].is_nan();
             assert!(c[2..].iter().all(|v| v.is_nan() == null), "{what}: {c:?}");
         }

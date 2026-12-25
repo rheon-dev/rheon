@@ -683,7 +683,7 @@ impl StreamPca {
             }
             // The variance to `[1/2, 1)` and the moment by the same power of
             // two squared, so every unit reads the same.
-            let e = i64::from(crate::held_median::frexp(l).1);
+            let e = crate::held_median::frexp(l).1;
             let held = i64::from(self.fourth_scale);
             let l = crate::sqsum::ldexp(l, -e);
             let l2 = l * l;
@@ -698,7 +698,7 @@ impl StreamPca {
             // Below `2^900` at the scale held, as `learn_fourth_scaled` keeps
             // them: past it every moment moves down by a power of 16.
             let one_row = n * l2;
-            let top = i64::from(crate::held_median::frexp(one_row).1) + 2 * e;
+            let top = crate::held_median::frexp(one_row).1 + 2 * e;
             let to = held.max(-(900 - top).div_euclid(4));
             if to != held {
                 for f in &mut self.fourth {
