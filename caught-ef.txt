@@ -1,0 +1,2 @@
+crates/rheon-polars/src/stream/window_prepass.rs:51:9: replace Stream::window_prepass -> Prepass with Default::default()
+crates/rheon-polars/src/stream/window_prepass.rs:51:31: replace + with - in Stream::window_prepass
