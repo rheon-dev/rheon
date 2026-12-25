@@ -4,10 +4,6 @@ crates/rheon-bench/src/scaling.rs:1665:9: delete match arm ("sgt_classifier", "k
 crates/rheon-bench/src/scaling.rs:1673:17: delete match arm "classes" | "targets" in model_case
 crates/rheon-bench/src/scaling.rs:1674:22: replace match guard classify with true in model_case
 crates/rheon-bench/src/scaling.rs:1674:22: replace match guard classify with false in model_case
-crates/rheon-core/src/bandit.rs:1242:9: replace Bandit::score_with_equi with ()
-crates/rheon-core/src/boundary.rs:325:5: replace sup_abs_bm_isf -> f64 with 0.0
-crates/rheon-core/src/boundary.rs:325:5: replace sup_abs_bm_isf -> f64 with 1.0
-crates/rheon-core/src/boundary.rs:325:5: replace sup_abs_bm_isf -> f64 with -1.0
 crates/rheon-core/src/boundary.rs:333:28: replace * with + in sup_abs_bm_isf
 crates/rheon-core/src/boundary.rs:333:28: replace * with / in sup_abs_bm_isf
 crates/rheon-core/src/boundary.rs:334:37: replace > with == in sup_abs_bm_isf
@@ -38,29 +34,6 @@ crates/rheon-core/src/corrchange.rs:3951:52: delete ! in <impl crate::OnlineMode
 crates/rheon-core/src/corrchange.rs:3951:73: replace && with || in <impl crate::OnlineModel for CorrChange>::restore
 crates/rheon-core/src/corrchange.rs:3951:61: replace && with || in <impl crate::OnlineModel for CorrChange>::restore
 crates/rheon-core/src/ddsketch_model.rs:704:9: replace DdSketchModel::sum_again with ()
-crates/rheon-core/src/drift.rs:138:9: replace PageHinkley::update -> bool with true
-crates/rheon-core/src/drift.rs:138:9: replace PageHinkley::update -> bool with false
-crates/rheon-core/src/drift.rs:148:9: replace PageHinkley::update_late -> bool with true
-crates/rheon-core/src/drift.rs:148:9: replace PageHinkley::update_late -> bool with false
-crates/rheon-core/src/drift.rs:148:16: replace > with == in PageHinkley::update_late
-crates/rheon-core/src/drift.rs:148:16: replace > with < in PageHinkley::update_late
-crates/rheon-core/src/drift.rs:148:16: replace > with >= in PageHinkley::update_late
-crates/rheon-core/src/drift.rs:159:9: replace PageHinkley::step -> bool with true
-crates/rheon-core/src/drift.rs:159:9: replace PageHinkley::step -> bool with false
-crates/rheon-core/src/drift.rs:164:16: replace += with -= in PageHinkley::step
-crates/rheon-core/src/drift.rs:164:16: replace += with *= in PageHinkley::step
-crates/rheon-core/src/drift.rs:165:31: replace + with - in PageHinkley::step
-crates/rheon-core/src/drift.rs:165:31: replace + with * in PageHinkley::step
-crates/rheon-core/src/drift.rs:165:22: replace * with + in PageHinkley::step
-crates/rheon-core/src/drift.rs:165:22: replace * with / in PageHinkley::step
-crates/rheon-core/src/drift.rs:166:19: replace += with -= in PageHinkley::step
-crates/rheon-core/src/drift.rs:166:19: replace += with *= in PageHinkley::step
-crates/rheon-core/src/drift.rs:166:44: replace / with % in PageHinkley::step
-crates/rheon-core/src/drift.rs:166:44: replace / with * in PageHinkley::step
-crates/rheon-core/src/drift.rs:166:26: replace * with + in PageHinkley::step
-crates/rheon-core/src/drift.rs:166:26: replace * with / in PageHinkley::step
-crates/rheon-core/src/drift.rs:166:31: replace - with + in PageHinkley::step
-crates/rheon-core/src/drift.rs:166:31: replace - with / in PageHinkley::step
 crates/rheon-core/src/ensemble.rs:275:9: replace EnsembleMember::member_hold_row_age with ()
 crates/rheon-core/src/ensemble.rs:406:9: replace <impl EnsembleMember for OnlineModelMember<M>>::member_hold_row_age with ()
 crates/rheon-core/src/ensemble.rs:1387:5: replace step_member_k with ()
@@ -132,35 +105,6 @@ crates/rheon-core/src/gw_metrics.rs:306:25: replace > with >= in GwState::try_ne
 crates/rheon-core/src/gw_metrics.rs:386:31: replace < with <= in GwState::step_with
 crates/rheon-core/src/gw_metrics.rs:449:62: replace + with - in GwState::centre
 crates/rheon-core/src/gw_metrics.rs:449:58: replace * with / in GwState::centre
-crates/rheon-core/src/gw_metrics.rs:469:9: replace GwState::sample_stat_with -> Option<f64> with Some(-1.0)
-crates/rheon-core/src/gw_metrics.rs:469:47: replace == with != in GwState::sample_stat_with
-crates/rheon-core/src/gw_metrics.rs:473:9: replace GwState::wald -> Option<f64> with None
-crates/rheon-core/src/gw_metrics.rs:473:9: replace GwState::wald -> Option<f64> with Some(0.0)
-crates/rheon-core/src/gw_metrics.rs:473:9: replace GwState::wald -> Option<f64> with Some(1.0)
-crates/rheon-core/src/gw_metrics.rs:473:9: replace GwState::wald -> Option<f64> with Some(-1.0)
-crates/rheon-core/src/gw_metrics.rs:510:19: replace && with || in GwState::wald
-crates/rheon-core/src/gw_metrics.rs:510:32: replace > with == in GwState::wald
-crates/rheon-core/src/gw_metrics.rs:510:32: replace > with < in GwState::wald
-crates/rheon-core/src/gw_metrics.rs:510:32: replace > with >= in GwState::wald
-crates/rheon-core/src/gw_metrics.rs:516:19: replace && with || in GwState::wald
-crates/rheon-core/src/gw_metrics.rs:516:32: replace == with != in GwState::wald
-crates/rheon-core/src/gw_metrics.rs:686:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![]
-crates/rheon-core/src/gw_metrics.rs:686:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(0, 0, None)]
-crates/rheon-core/src/gw_metrics.rs:686:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(0, 0, Some(0.0))]
-crates/rheon-core/src/gw_metrics.rs:686:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(0, 0, Some(1.0))]
-crates/rheon-core/src/gw_metrics.rs:686:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(0, 0, Some(-1.0))]
-crates/rheon-core/src/gw_metrics.rs:686:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(0, 1, None)]
-crates/rheon-core/src/gw_metrics.rs:686:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(0, 1, Some(0.0))]
-crates/rheon-core/src/gw_metrics.rs:686:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(0, 1, Some(1.0))]
-crates/rheon-core/src/gw_metrics.rs:686:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(0, 1, Some(-1.0))]
-crates/rheon-core/src/gw_metrics.rs:686:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(1, 0, None)]
-crates/rheon-core/src/gw_metrics.rs:686:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(1, 0, Some(0.0))]
-crates/rheon-core/src/gw_metrics.rs:686:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(1, 0, Some(1.0))]
-crates/rheon-core/src/gw_metrics.rs:686:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(1, 0, Some(-1.0))]
-crates/rheon-core/src/gw_metrics.rs:686:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(1, 1, None)]
-crates/rheon-core/src/gw_metrics.rs:686:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(1, 1, Some(0.0))]
-crates/rheon-core/src/gw_metrics.rs:686:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(1, 1, Some(1.0))]
-crates/rheon-core/src/gw_metrics.rs:686:9: replace GwRunner::summary -> Vec<(u32, u64, Option<f64>)> with vec![(1, 1, Some(-1.0))]
 crates/rheon-core/src/hmm.rs:3123:9: replace <impl crate::OnlineModel for Hmm>::restore -> Result<Self, crate::StateError> with Ok(Default::default())
 crates/rheon-core/src/hmm.rs:3175:21: delete match arm (None, None) in <impl crate::OnlineModel for Hmm>::restore
 crates/rheon-core/src/arf/classifier.rs:1413:9: replace ArfClfMember::caps_beside -> (u64, u64) with (0, 0)
@@ -229,16 +173,6 @@ crates/rheon-core/src/cluster/summary.rs:556:32: replace + with - in FeatureMome
 crates/rheon-core/src/cluster/summary.rs:556:32: replace + with * in FeatureMoments::step_long
 crates/rheon-core/src/cluster/summary.rs:556:28: replace * with + in FeatureMoments::step_long
 crates/rheon-core/src/cluster/summary.rs:556:28: replace * with / in FeatureMoments::step_long
-crates/rheon-core/src/drift/detector.rs:120:9: replace DriftDetector::update_late -> bool with true
-crates/rheon-core/src/drift/detector.rs:120:9: replace DriftDetector::update_late -> bool with false
-crates/rheon-core/src/drift/detector.rs:121:37: replace match guard scale.is_finite() && scale > 0.0 with true in DriftDetector::update_late
-crates/rheon-core/src/drift/detector.rs:121:37: replace match guard scale.is_finite() && scale > 0.0 with false in DriftDetector::update_late
-crates/rheon-core/src/drift/detector.rs:121:55: replace && with || in DriftDetector::update_late
-crates/rheon-core/src/drift/detector.rs:121:64: replace > with == in DriftDetector::update_late
-crates/rheon-core/src/drift/detector.rs:121:64: replace > with < in DriftDetector::update_late
-crates/rheon-core/src/drift/detector.rs:121:64: replace > with >= in DriftDetector::update_late
-crates/rheon-core/src/drift/detector.rs:122:40: replace / with % in DriftDetector::update_late
-crates/rheon-core/src/drift/detector.rs:122:40: replace / with * in DriftDetector::update_late
 crates/rheon-core/src/ensemble/bagging.rs:729:9: replace OnlineBaggingClassifier<M>::step_into with ()
 crates/rheon-core/src/ensemble/bagging.rs:839:9: replace OnlineBaggingClassifier<M>::hold_row_age with ()
 crates/rheon-core/src/ensemble/bagging.rs:845:9: replace OnlineBaggingClassifier<M>::drop_row_age with ()
