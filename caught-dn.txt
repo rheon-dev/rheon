@@ -125,3 +125,15 @@ crates/rheon-core/src/kalman/nonlinear.rs:1491:30: replace / with % in RowPoster
 crates/rheon-core/src/kalman/nonlinear.rs:1491:30: replace / with * in RowPosterior<'_>::mode
 crates/rheon-core/src/kalman/nonlinear.rs:1491:24: delete - in RowPosterior<'_>::mode
 crates/rheon-core/src/kalman/nonlinear.rs:1492:16: delete ! in RowPosterior<'_>::mode
+crates/rheon-core/src/kalman/nonlinear.rs:1467:49: replace * with / in RowPosterior<'_>::mode
+crates/rheon-core/src/kalman/nonlinear.rs:1483:34: replace + with * in RowPosterior<'_>::mode
+crates/rheon-core/src/kalman/nonlinear.rs:1483:30: replace / with % in RowPosterior<'_>::mode
+crates/rheon-core/src/kalman/nonlinear.rs:1483:30: replace / with * in RowPosterior<'_>::mode
+crates/rheon-core/src/kalman/nonlinear.rs:1483:51: replace / with % in RowPosterior<'_>::mode
+crates/rheon-core/src/kalman/nonlinear.rs:1483:47: replace * with + in RowPosterior<'_>::mode
+crates/rheon-core/src/kalman/nonlinear.rs:1483:47: replace * with / in RowPosterior<'_>::mode
+crates/rheon-core/src/kalman/nonlinear.rs:1483:43: replace * with + in RowPosterior<'_>::mode
+crates/rheon-core/src/kalman/nonlinear.rs:1483:43: replace * with / in RowPosterior<'_>::mode
+crates/rheon-core/src/kalman/nonlinear.rs:1483:58: replace * with + in RowPosterior<'_>::mode
+crates/rheon-core/src/kalman/nonlinear.rs:1485:36: replace > with < in RowPosterior<'_>::mode
+crates/rheon-core/src/kalman/nonlinear.rs:1493:17: replace || with && in RowPosterior<'_>::mode
