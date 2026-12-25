@@ -2284,3 +2284,6 @@ mod tests {
 #[cfg(test)]
 #[path = "regressor/mutant_tests.rs"]
 mod mutant_tests;
+
+#[cfg(test)]
+mod split_tests;

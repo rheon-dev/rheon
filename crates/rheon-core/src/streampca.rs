@@ -1218,3 +1218,6 @@ thread_local! {
 mod mutant_tests;
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod tiny_tests;

@@ -671,3 +671,179 @@ fn scale_precision_and_drift_factor_validation_and_damaged_state_refusals() {
     }));
     assert!(Krls::restore(&one_const.state()).is_ok());
 }
+
+/// The warm-up of `m`, which has not frozen.
+fn warming(m: &mut Krls) -> &mut ScaleWarmup {
+    match m.scale.as_deref_mut() {
+        Some(ScaleState::Warming(w)) => w,
+        _ => panic!("the scale is frozen"),
+    }
+}
+
+fn through_bytes(m: &Krls) -> Result<Krls, crate::StateError> {
+    let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
+    Krls::restore(&rmp_serde::from_slice::<State>(&bytes).unwrap())
+}
+
+/// Weights whose sum rounds up (`.3 + .2 + .1` against `.1 + .2 + .3`) and
+/// then rows too light to move it. Release 2.2.0 left each of those rows a
+/// centroid of its own, 16 of them in a closed block by row 128 and 57 by
+/// row 5,000, and refused the state it had saved. Weights that halve every
+/// 8 rows can do the same.
+#[test]
+fn rows_too_light_to_move_the_weight_leave_the_sketches_bounded() {
+    let light = |i: usize| match i {
+        0 => (2.0, 0.3),
+        1 => (1.0, 0.2),
+        2 => (0.0, 0.1),
+        _ => (i as f64, 1e-20),
+    };
+    let mut seed = 7u64;
+    let falling: Vec<(f64, f64)> = (0..2000)
+        .map(|i| (normal(&mut seed), 0.7 * 0.5_f64.powf(i as f64 / 8.0)))
+        .collect();
+    let streams = [(0..5000).map(light).collect::<Vec<_>>(), falling];
+    for (s, rows) in streams.iter().enumerate() {
+        let mut m = Krls::new(auto_cfg(KernelKind::Rbf, 1, DEFAULT_SCALE_PRECISION)).unwrap();
+        for (i, &(x, w)) in rows.iter().enumerate() {
+            m.step(&[x], &[Some(x)], 1.0, w);
+            let warm = warming(&mut m);
+            let f = &warm.features[0];
+            assert!(f.cur.centroids.len() <= OPEN_COMPRESS_AT, "{s} {i}");
+            assert!(f.diffs.centroids.len() <= OPEN_COMPRESS_AT, "{s} {i}");
+            for b in &warm.features[0].blocks {
+                assert!(
+                    b.centroids.len() <= MAX_BLOCK_CENTROIDS,
+                    "stream {s} row {i}"
+                );
+                let kept: f64 = b.centroids.iter().map(|c| c.1).sum();
+                assert!((kept - b.w_sum).abs() <= 1e-14 * b.w_sum, "{s} {i}");
+            }
+            assert!(warm.current_bytes() <= ScaleWarmup::max_bytes(1), "{s} {i}");
+            if i % 16 == 15 {
+                let back = through_bytes(&m).unwrap_or_else(|e| panic!("{s} {i}: {e}"));
+                assert!(back.scale == m.scale, "stream {s} row {i}");
+            }
+        }
+    }
+}
+
+/// Two rows of weight `1e-20`, three whose weights sum past their total, and
+/// `k` more of `1e-20`: all but the first two stay apart, so `k + 4` are
+/// left while there is room.
+fn stalled(k: usize) -> MiniDigest {
+    let mut centroids = vec![(-2.0, 1e-20), (-1.0, 1e-20), (0.0, 0.1), (1.0, 0.2)];
+    centroids.push((2.0, 0.3));
+    centroids.extend((0..k).map(|i| (3.0 + i as f64, 1e-20)));
+    MiniDigest {
+        hi: centroids[centroids.len() - 1].0,
+        centroids,
+        w_sum: 0.3 + 0.2 + 0.1,
+        lo: -2.0,
+    }
+}
+
+/// The bound takes a hand only where the merge would leave more than 13:
+/// at 13 every light row is still apart, and past them the last place holds
+/// the rest at their mean.
+#[test]
+fn a_digest_is_cut_at_thirteen_centroids_and_no_sooner() {
+    let mut d = stalled(9);
+    d.compress();
+    assert_eq!(d.centroids.len(), 13);
+    assert_eq!(d.centroids[11..], [(10.0, 1e-20), (11.0, 1e-20)]);
+
+    let mut d = stalled(10);
+    d.compress();
+    assert_eq!(d.centroids.len(), 13);
+    assert_eq!(d.centroids[11..], [(10.0, 1e-20), (11.5, 2e-20)]);
+
+    // An open sketch keeps the 26 it may hold, as 2.2.0's did.
+    let mut d = stalled(20);
+    d.push(23.0, 1e-20);
+    assert_eq!(d.centroids.len(), 25);
+    d.push(24.0, 1e-20);
+    d.push(25.0, 1e-20);
+    assert_eq!(d.centroids.len(), 26);
+    assert_eq!(d.centroids[24..], [(23.0, 1e-20), (24.5, 2e-20)]);
+}
+
+/// What 2.2.0 saved past the bounds loads, cut to them, and goes on; what a
+/// load took before is kept as it is, and damage is refused at any length.
+#[test]
+fn a_saved_state_past_the_bounds_is_cut_as_it_loads() {
+    let mut m = Krls::new(auto_cfg(KernelKind::Rbf, 1, DEFAULT_SCALE_PRECISION)).unwrap();
+    for i in 0..41 {
+        // One weight holds the scale back from freezing.
+        m.step(
+            &[i as f64],
+            &[Some(1.0)],
+            1.0,
+            if i == 0 { 1e6 } else { 1.0 },
+        );
+    }
+    assert!(warming(&mut m).cur_count > 0);
+    let sketch = |m: &mut Krls, at: usize, d: MiniDigest| {
+        let f = &mut warming(m).features[0];
+        *[&mut f.blocks[2], &mut f.cur, &mut f.diffs][at] = d;
+    };
+    let held = |m: &mut Krls, at: usize| {
+        let f = &warming(m).features[0];
+        [&f.blocks[2], &f.cur, &f.diffs][at].clone()
+    };
+    for (at, loads, most) in [(0, 14, 13), (1, 26, 26), (2, 26, 26)] {
+        let of = |n: usize| stalled(n - 5);
+        let mut kept = m.clone();
+        sketch(&mut kept, at, of(loads));
+        assert!(through_bytes(&kept).unwrap().scale == kept.scale, "{at}");
+
+        let mut long = m.clone();
+        sketch(&mut long, at, of(loads + 1));
+        let mut back = through_bytes(&long).unwrap();
+        let mut cut = of(loads + 1);
+        cut.compress_to(most);
+        assert_eq!(cut.centroids.len(), most);
+        assert_eq!(held(&mut back, at), cut);
+        // What it saves loads as it stands.
+        assert!(through_bytes(&back).unwrap().scale == back.scale, "{at}");
+        back.step(&[0.5], &[Some(1.0)], 1.0, 1.0);
+        assert!(through_bytes(&back).is_ok());
+
+        // A merge would have hidden this weight.
+        let mut bad = of(loads + 1);
+        bad.centroids[1].1 = -1e-21;
+        let mut damaged = m.clone();
+        sketch(&mut damaged, at, bad);
+        assert!(through_bytes(&damaged).is_err(), "{at}");
+    }
+}
+
+/// `scale_precision` is the standard error the frozen `ln s` is to have, and
+/// on independent rows it has it, by the larger of the jackknife's variance
+/// and the lag-1 formula's. Their mean weighted by degrees of freedom, a
+/// shrinkage, does not reach it: it froze at an error of 0.28 where 0.25 was
+/// asked, on the blocks that happen to agree. Nor does it wait far longer
+/// than the precision needs, which would end well under it.
+///
+/// The rows are Student's t at 3 degrees of freedom, whose interquartile
+/// range over the normal's is `0.764892 / 0.674490`.
+#[test]
+fn a_frozen_scale_has_the_precision_asked() {
+    let truth = (0.764_892_3_f64 / 0.674_489_75).ln();
+    let mut seed = 2024u64;
+    let (mut sum, n) = (0.0, 2000);
+    for _ in 0..n {
+        let mut scale = ScaleState::new(1);
+        loop {
+            let z = normal(&mut seed);
+            let chi: f64 = (0..3).map(|_| normal(&mut seed).powi(2)).sum();
+            if scale.observe_and_maybe_freeze(&[z / (chi / 3.0).sqrt()], 1.0, 0.25) {
+                break;
+            }
+        }
+        let e = -scale.inv_sd().unwrap()[0].ln() - truth;
+        sum += e * e;
+    }
+    let rmse = (sum / f64::from(n)).sqrt();
+    assert!(rmse < 0.25 && rmse > 0.2, "{rmse}");
+}

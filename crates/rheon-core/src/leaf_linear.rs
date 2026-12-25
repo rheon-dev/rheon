@@ -18,7 +18,8 @@
 //!      `y_hat = mu_y + sd_y * (bias + w^T z)`, and updates via the closed-form
 //!      proximal (implicit) SGD step for squared loss with L2 shrinkage:
 //!      ```text
-//!      alpha  = (2 * lr * w_row) / (1 + 2 * lr * w_row * (1 + ||z||^2))
+//!      a      = (2 * lr * w_row) / (1 + 2 * lr * w_row * (1 + ||z||^2))
+//!      alpha  = a * min(1, sd_y / (sd_y' * a * (1 + ||z||^2)))
 //!      bias  <- bias + alpha * (y_std - z_hat)
 //!      w_j   <- (w_j + alpha * (y_std - z_hat) * z_j) / (1 + 2 * lr * l2)
 //!      ```
@@ -26,6 +27,32 @@
 //!      weights at every feature and weight magnitude up to
 //!      [`crate::INPUT_BOUND`], while making predictions affine-invariant in
 //!      both features and target.
+//!
+//!      The factor on `a` is the row's own pull on the spread. The step is
+//!      taken in the units before the row, `sd_y`, and every prediction after
+//!      it reads it in the units the row leaves, `sd_y'`. In fixed units the
+//!      implicit step moves the prediction at the row by `a (1 + ||z||^2)` of
+//!      the row's residual, which is below 1: toward the target and never past
+//!      it. Read in `sd_y'` the same step moves it by
+//!      `(sd_y' / sd_y) a (1 + ||z||^2)`. After `n` rows a target `D` away
+//!      gives `sd_y' ~ D / sqrt(n)`, so without the factor the move grows as
+//!      `D^2`; and a leaf of a few rows overshoots on ordinary ones. The
+//!      factor cuts the step to the one that would land on the row's target,
+//!      and is 1 on every row whose step would not pass it. That is the
+//!      step's own term: the row moves the means and the spreads too, so the
+//!      prediction served next is short of the target or somewhat past it.
+//!      The error a wild target leaves is then in proportion to it. It is not
+//!      made robust: a target that far off is still learned. The overshoot
+//!      also learned faster, by chance, on some streams: of 4,000 clean ones,
+//!      5.3% erred by over 10% more over their first 100 rows without it and
+//!      4.5% by over 10% less.
+//!
+//!      The form not taken converts every step, `alpha = a sd_y / sd_y'`, as
+//!      if the spread had not moved. It is about nine times nearer after a
+//!      wild target, but it changes every row's step, and most leaves then
+//!      warm up more slowly: the median clean stream's error over its first
+//!      300 rows was 1 to 3% larger in four of five models, where the bound
+//!      left it no larger in any.
 //!    - With `standardize = false`: unstandardized online SGD matching
 //!      `river.linear_model.LinearRegression(optimizer=SGD(lr), intercept_lr=lr,
 //!      l2=l2)` with gradient clipping (`clip = 1e12`) and finite-state guards.
@@ -394,6 +421,15 @@ impl PerceptronLeaf {
         }
     }
 
+    /// The target's spread once a row of target `y` and weight `w` is
+    /// learned: what [`Self::update`]'s own moments come to after it.
+    #[inline]
+    fn y_sd_after(&self, y: f64, w: f64) -> f64 {
+        let n = sat_add(self.w_sum, w);
+        let mean = welford_mean(self.y_mean, y, w / n);
+        Self::std_of(welford_s(self.y_s, self.y_mean, mean, y, w), n)
+    }
+
     #[allow(clippy::needless_range_loop)]
     fn predict(&self, x: &[f64]) -> Option<f64> {
         if self.w_sum <= 0.0 {
@@ -517,6 +553,15 @@ impl PerceptronLeaf {
                             1.0 / norm2
                         } else {
                             0.0
+                        };
+                        // The step is read in the spread this row leaves: where
+                        // that alone carries the prediction past the row's
+                        // own target, it is cut to reach it (the module docs).
+                        let reach = self.y_sd_after(y, w) * (alpha * norm2);
+                        let alpha = if reach > y_sd {
+                            alpha * (y_sd / reach)
+                        } else {
+                            alpha
                         };
                         let step = alpha * err;
                         if step.is_finite() {
@@ -1563,6 +1608,9 @@ fn sat_mul(a: f64, b: f64) -> f64 {
         -f64::MAX
     }
 }
+
+#[cfg(test)]
+mod overshoot_tests;
 
 #[cfg(test)]
 mod tests {

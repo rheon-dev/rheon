@@ -1,0 +1,13 @@
+[[equivalent]]
+file = "crates/rheon-core/src/comp.rs"
+function = "threshold"
+mutation = "replace > with >="
+line_has = "let top = if ax > am { ax } else { am };"
+why = """at equal magnitudes either is the value"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/comp.rs"
+function = "threshold"
+mutation = "replace > with >="
+line_has = "let top = if top > f64::MAX { f64::MAX } else { top };"
+why = """at the largest double both arms give the largest double"""

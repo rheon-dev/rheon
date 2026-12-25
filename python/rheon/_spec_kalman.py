@@ -204,7 +204,9 @@ def kalman(
         ``"logit"`` (binomial default), ``"inverse"`` (Gamma only), or
         ``"power"`` (Tweedie only). ``"inverse"`` and ``"power"`` require
         ``fit_intercept=True`` and withhold predictions as ``not_identified``
-        whenever prior ``eta <= 0``.
+        whenever prior ``eta <= 0``. ``"log"`` and ``"logit"`` hold ``eta`` to
+        ``+-30``: a target whose best ``eta`` is there or past it says only
+        that, and leaves the coefficients' variance as it was.
     ``var_power``
         Tweedie variance power ``p`` (finite, ``> 1``, ``!= 2``; default
         ``1.5``). Refused for other families.

@@ -73,4 +73,9 @@ fn the_dynamic_factor_bank_holds_each_form_when_saved() {
             && v.as_f64().is_some_and(|x| x.is_finite() && x != 0.0)),
         "no estimate's statistics past its start"
     );
+    assert!(
+        !all.iter()
+            .any(|(p, _)| ours(p) && p.contains(".start.trial.")),
+        "the estimate is still on trial"
+    );
 }
