@@ -184,3 +184,45 @@ fn a_bin_whose_slope_overflows_is_refused() {
     // At an ordinary spread the same bin has one.
     assert!(m.eval(2.0, &[mu, 0.0]).is_some());
 }
+
+/// Where the mass runs past the 80th bin, the information is the bins' sum to
+/// there and then eight bins each three times as far out, each scored by the
+/// continuous score at its geometric middle.
+#[test]
+fn a_heavy_tail_past_the_summed_bins_is_summed_in_widening_ones() {
+    for (floc, h, mu, s) in [(3.0, 0.1, 0.0, 2.0), (1.0, 0.2, 1.0, 1.5)] {
+        let m = LognormalLattice { floc, h };
+        let got = m.info(&[mu, f64::ln(s)]).expect("information");
+        let mut want = [0.0f64; 3];
+        let mut add = |p: f64, g: [f64; 2]| {
+            want[0] += p * g[0] * g[0];
+            want[1] += p * g[0] * g[1];
+            want[2] += p * g[1] * g[1];
+        };
+        for k in 0..=80 {
+            let y = floc + f64::from(k) * h;
+            let a = (y - 0.5 * h - floc).max(0.0);
+            let b = y + 0.5 * h - floc;
+            let (_, g) = binned(y, floc, h, mu, f64::ln(s));
+            add(bin(a, b, mu, s), g);
+        }
+        let mut near = 80.5 * h;
+        for _ in 0..8 {
+            let far = 3.0 * near;
+            let u = (libm::log(libm::sqrt(near * far)) - mu) / s;
+            let p = bin(near, far, mu, s);
+            if p > 1e-12 {
+                add(p, [u / s, u * u - 1.0]);
+            }
+            near = far;
+        }
+        for i in 0..3 {
+            assert!(
+                (got[i] - want[i]).abs() <= 1e-6 * (want[0] + want[2]),
+                "floc {floc} h {h} mu {mu} s {s} [{i}]: {} {}",
+                got[i],
+                want[i]
+            );
+        }
+    }
+}
