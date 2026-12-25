@@ -1,12 +1,8 @@
-crates/rheon-core/src/kalman.rs:1015:9: replace <impl PartialEq for RevertUnderflow>::eq -> bool with false
 crates/rheon-core/src/kalman.rs:1394:9: replace Kalman::age_shared_kish with ()
 crates/rheon-core/src/kalman.rs:1429:13: replace || with && in <impl TryFrom<KalmanV4> for Kalman>::try_from
-crates/rheon-core/src/kalman.rs:1522:19: delete ! in <impl TryFrom<KalmanV4> for Kalman>::try_from
 crates/rheon-core/src/kalman.rs:1526:48: replace > with == in <impl TryFrom<KalmanV4> for Kalman>::try_from
 crates/rheon-core/src/kalman.rs:1526:48: replace > with < in <impl TryFrom<KalmanV4> for Kalman>::try_from
 crates/rheon-core/src/kalman.rs:1526:48: replace > with >= in <impl TryFrom<KalmanV4> for Kalman>::try_from
-crates/rheon-core/src/kalman.rs:1528:34: replace > with == in <impl TryFrom<KalmanV4> for Kalman>::try_from
-crates/rheon-core/src/kalman.rs:1528:34: replace > with < in <impl TryFrom<KalmanV4> for Kalman>::try_from
 crates/rheon-core/src/kalman.rs:1528:34: replace > with >= in <impl TryFrom<KalmanV4> for Kalman>::try_from
 crates/rheon-core/src/kalman.rs:1844:9: replace Kalman::coefficient_row_into -> bool with true
 crates/rheon-core/src/kalman.rs:1844:9: replace Kalman::coefficient_row_into -> bool with false

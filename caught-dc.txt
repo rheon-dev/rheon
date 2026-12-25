@@ -1,0 +1,4 @@
+crates/rheon-core/src/kalman.rs:1015:9: replace <impl PartialEq for RevertUnderflow>::eq -> bool with false
+crates/rheon-core/src/kalman.rs:1522:19: delete ! in <impl TryFrom<KalmanV4> for Kalman>::try_from
+crates/rheon-core/src/kalman.rs:1528:34: replace > with == in <impl TryFrom<KalmanV4> for Kalman>::try_from
+crates/rheon-core/src/kalman.rs:1528:34: replace > with < in <impl TryFrom<KalmanV4> for Kalman>::try_from
