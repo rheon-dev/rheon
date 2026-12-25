@@ -43,17 +43,61 @@ impl Short {
         region::delta(&self.qbar, &self.nbar, 2, &mut Vec::new()).unwrap()
     }
 
-    fn fit(&self) -> fit::Fit {
-        let rows = fit::Rows {
+    fn rows(&self) -> fit::Rows<'_> {
+        fit::Rows {
             z: &self.z,
             stride: 2,
             w: &self.w,
             k: 2,
             qbar: &self.qbar,
             nbar: &self.nbar,
-        };
+        }
+    }
+
+    fn fit(&self) -> fit::Fit {
         let p = if self.nbar.is_empty() { 2 } else { 3 };
-        crate::scratch::with_borrow_mut(&WORK, |w| fit::fit(&rows, p, self.delta(), w)).unwrap()
+        let delta = self.delta();
+        crate::scratch::with_borrow_mut(&WORK, |w| fit::fit(&self.rows(), p, delta, w)).unwrap()
+    }
+
+    /// The model's score and information at `theta`.
+    fn score(&self, theta: &[f64]) -> (Vec<f64>, Vec<f64>) {
+        let (_, g, h) = crate::scratch::with_borrow_mut(&WORK, |w| {
+            fit::objective(&self.rows(), theta, true, w)
+        })
+        .unwrap();
+        (g, h)
+    }
+
+    /// How far the likelihood-ratio statistic rises from `theta` within a
+    /// small step of `a`, or of `g`, inside the set.
+    fn rise(&self, theta: &[f64]) -> f64 {
+        let here = self.likelihood(theta);
+        let mut best = here;
+        for i in [0, 2] {
+            if i >= theta.len() {
+                continue;
+            }
+            for step in [1e-4, 1e-3, 5e-3] {
+                let mut th = theta.to_vec();
+                th[i] += step;
+                let c = fit::coefs(th.len(), self.delta());
+                if c.iter().zip(&th).map(|(c, t)| c * t).sum::<f64>() <= PERSISTENCE_CAP {
+                    best = best.max(self.likelihood(&th));
+                }
+            }
+        }
+        2.0 * (best - here)
+    }
+
+    /// The stream of the family below at `seed`.
+    fn of(seed: u64, asymmetric: bool) -> Self {
+        Self::new(
+            12 + (seed as usize * 7) % 69,
+            0.3,
+            asymmetric,
+            1 + 7919 * seed,
+        )
     }
 
     /// `Σ −½(ln(1 − ρ²) + (z₁² − 2ρz₁z₂ + z₂²)/(1 − ρ²))`, `ρ` the
@@ -85,39 +129,23 @@ impl Short {
 
 /// The likelihood rises in no direction of `a` (or of `g`) from where the fit
 /// stops. At `a = b = 0` it does not turn on `b`, and a step solved for both
-/// parameters there had no solution, so the fit of 68 of these 400 streams
+/// parameters there had no solution, so the fit of 68 of the first 400 streams
 /// stopped below a point that `a` alone led to. (A higher point past a dip is
 /// another maximum, which no ascent finds.)
 #[test]
 fn the_fit_goes_on_from_a_corner_where_b_says_nothing() {
     for asymmetric in [false, true] {
-        let (mut short, mut at_corner, mut most) = (0, 0, 0.0f64);
-        for seed in 0..400u64 {
-            let n = 12 + (seed as usize * 7) % 69;
-            let s = Short::new(n, 0.3, asymmetric, 1 + 7919 * seed);
+        let (mut short, mut at_corner) = (vec![], 0);
+        for seed in 0..400 {
+            let s = Short::of(seed, asymmetric);
             let got = s.fit();
-            let here = s.likelihood(&got.theta);
             at_corner += usize::from(got.theta.iter().all(|v| *v == 0.0));
-            let mut best = here;
-            for i in [0, 2] {
-                if i >= got.theta.len() {
-                    continue;
-                }
-                for step in [1e-4, 1e-3, 5e-3] {
-                    let mut th = got.theta.clone();
-                    th[i] += step;
-                    let c = fit::coefs(th.len(), s.delta());
-                    if c.iter().zip(&th).map(|(c, t)| c * t).sum::<f64>() <= PERSISTENCE_CAP {
-                        best = best.max(s.likelihood(&th));
-                    }
-                }
-            }
-            if best > here + 1e-9 {
-                short += 1;
-                most = most.max(2.0 * (best - here));
+            let rise = s.rise(&got.theta);
+            if rise > 2e-9 {
+                short.push((seed, got.theta, rise));
             }
         }
-        assert_eq!(short, 0, "asymmetric {asymmetric}: by up to {most}");
+        assert!(short.is_empty(), "asymmetric {asymmetric}: {short:?}");
         assert!(at_corner > 20, "{at_corner}");
     }
 }
@@ -144,8 +172,18 @@ fn the_gain_at_the_corner_is_the_informed_parameters() {
     assert!((both - want).abs() < 1e-10, "{both} against {want}");
     // No parameter informed: nothing to gain.
     assert_eq!(gain(&[0.0, 0.0], &[0.0; 4]), 0.0);
-    // Little information is information, and the step takes it, to the bound.
-    let faint = gain(&[0.0, 1e-3], &[80.0, 0.0, 0.0, 1e-6]);
+    // Little information is information where the recursion has feedback, and
+    // the step takes it, to the bound; without, it is a rounding's.
+    let faint_at = |a: f64| {
+        fit::projected_gain(
+            &[a, 0.0],
+            &[0.0, 1e-3],
+            &[80.0, 0.0, 0.0, 1e-6],
+            &[1.0, 1.0],
+        )
+    };
+    assert_eq!(faint_at(0.0), 0.0);
+    let faint = faint_at(1e-9);
     let want = 1e-3 * PERSISTENCE_CAP - 0.5 * 1e-6 * PERSISTENCE_CAP.powi(2);
     assert!((faint - want).abs() < 1e-9, "{faint} against {want}");
 }
@@ -174,4 +212,65 @@ fn a_coordinate_held_at_its_bound_is_exactly_there() {
         }
     }
     assert!(held > 1000 && free > 1000, "{held} {free}");
+}
+
+/// The same at `a = 0` and `b > 0`, where the recursion leaves `b` a residue
+/// for its information: a step solved in it threw `b` to an end by the sign
+/// of a rounding, the likelihood did not change, and the fit stopped there
+/// though it rises in `a` at that end. These are the streams of the family,
+/// of its first 4,000, on which that befell this crate or a port of it.
+#[test]
+fn a_rounding_does_not_throw_b_where_the_feedback_is_zero() {
+    let symmetric = [
+        680, 715, 1278, 1289, 1348, 1644, 2598, 2886, 3014, 3408, 3498, 3911,
+    ];
+    let asymmetric = [
+        1021, 1090, 1300, 1381, 1405, 1557, 1644, 1750, 1991, 2725, 3241, 3478,
+    ];
+    for (seeds, asymmetric) in [(symmetric, false), (asymmetric, true)] {
+        for seed in seeds {
+            let s = Short::of(seed, asymmetric);
+            let got = s.fit();
+            let rise = s.rise(&got.theta);
+            assert!(
+                rise <= 2e-9,
+                "{asymmetric}, {seed}: {:?} {rise:e}",
+                got.theta
+            );
+            assert!(got.sound(), "{asymmetric}, {seed}: {:e}", got.gain);
+        }
+    }
+}
+
+/// What `b` says is read from `theta`: nothing where the feedback is 0,
+/// whatever residue the sums leave, and what they hold anywhere else.
+#[test]
+fn b_is_uninformed_exactly_where_the_feedback_is_zero() {
+    // The residue is there: an iterate of a stream above.
+    let (g, h) = Short::of(1644, false).score(&[0.0, 0.386_130_993_613_542_6]);
+    assert!(g[1] != 0.0 && h[3] > 0.0 && h[3] < 1e-20, "{g:?} {h:?}");
+
+    let (g, h) = ([-0.6, 1e-17], [80.0, 1e-16, 1e-16, 1e-31]);
+    let apart = (vec![-0.6, 0.0], vec![80.0, 0.0, 0.0, 80.0]);
+    assert_eq!(fit::informed(&[0.0, 0.4], &g, &h), apart);
+    assert_eq!(fit::informed(&[0.0, 0.0], &g, &h), apart);
+    let as_is = (g.to_vec(), h.to_vec());
+    assert_eq!(fit::informed(&[1e-300, 0.4], &g, &h), as_is);
+
+    let g3 = [-0.6, 1e-17, 0.2];
+    let h3 = [80.0, 1e-16, 30.0, 1e-16, 1e-31, 1e-15, 30.0, 1e-15, 90.0];
+    let as_is = (g3.to_vec(), h3.to_vec());
+    assert_eq!(fit::informed(&[0.0, 0.4, 0.01], &g3, &h3), as_is);
+    assert_eq!(fit::informed(&[0.01, 0.4, 0.0], &g3, &h3), as_is);
+    let apart = (
+        vec![-0.6, 0.0, 0.2],
+        vec![80.0, 0.0, 30.0, 0.0, 90.0, 0.0, 30.0, 0.0, 90.0],
+    );
+    assert_eq!(fit::informed(&[0.0, 0.4, 0.0], &g3, &h3), apart);
+
+    // Another parameter's is nothing where it is exactly 0, as before.
+    let (g, h) = fit::informed(&[0.1, 0.4], &[0.0, 1.0], &[0.0, 0.0, 0.0, 5.0]);
+    assert_eq!((g, h), (vec![0.0, 1.0], vec![5.0, 0.0, 0.0, 5.0]));
+    let (_, h) = fit::informed(&[0.0, 0.4], &[0.0, 0.0], &[0.0; 4]);
+    assert_eq!(h, [1.0, 0.0, 0.0, 1.0], "nothing known at all");
 }

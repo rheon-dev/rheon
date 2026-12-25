@@ -1732,15 +1732,17 @@ functions or window operators, outside the `Moves:` grammar.
   one. Moves: `holt.pred_*`, `holt.resid_*`, `holt.coef`.
 
 - **`dcc`'s start no longer stops at constant correlation while its
-  likelihood still rises.** At `a = b = 0` the correlation does not turn on
-  `b`, so a step solved for both parameters had no solution and the fit broke
-  off there, though a larger `a` alone was better. It went on only where
-  rounding had left `a` at some 1e-16 in place of 0, which the platform
-  decides. The step is now taken in the parameters the rows say something of,
-  and a parameter held at its bound of 0 is exactly 0. On 400 streams of 12 to
-  80 rows the fit stopped short on 68, by up to 2.6 in the likelihood-ratio
-  statistic. No start was wrong: such a fit was withheld, so a start could
-  only come late. Moves: `dcc.corr_*`, `dcc.loglik`, `dcc.coef`.
+  likelihood still rises.** Where `a = 0` (and `g = 0`) the correlation does
+  not turn on `b`. At `b = 0` a step solved for both parameters then had no
+  solution and the fit broke off, though a larger `a` alone was better; at
+  `b > 0` rounding left `b` a trace of information, the step threw it to an
+  end of its range, and the fit stopped there. The step is now taken in the
+  parameters the rows say something of, and a parameter held at its bound of 0
+  is exactly 0. On 400 streams of 12 to 80 rows the fit stopped short on 68, by
+  up to 2.6 in the likelihood-ratio statistic. No start was wrong: such a fit
+  was withheld, so a start could only come late. A model saved before its
+  start may start on an earlier try; one saved after it continues within 1e-15
+  of a correlation. Moves: `dcc.corr_*`, `dcc.loglik`, `dcc.coef`.
 
 - **A label that comes past the window no longer stops the bank, nor makes its
   answer depend on the chunks.** Under `label_clock` and `window_size`, a row
