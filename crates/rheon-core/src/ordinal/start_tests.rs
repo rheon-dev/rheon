@@ -9,7 +9,7 @@ const FIRST: usize = 16;
 /// slope 0.
 fn near_the_initial_fit(i: usize) -> ([f64; 1], f64) {
     let y = [0.0, 0.0, 1.0, 2.0][(i / 2) % 4];
-    ([if i % 2 == 0 { 1.0 } else { -1.0 }], y)
+    ([if i.is_multiple_of(2) { 1.0 } else { -1.0 }], y)
 }
 
 fn stepped(m: &mut Ordinal, rows: usize) {
