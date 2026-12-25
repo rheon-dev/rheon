@@ -5323,3 +5323,12 @@ mod row_guard_tests;
 
 #[cfg(test)]
 mod survivors_cw_tests;
+
+#[cfg(test)]
+mod step_line_tests;
+
+#[cfg(test)]
+mod guard_line_tests;
+
+#[cfg(test)]
+mod row_read_tests;

@@ -1106,3 +1106,75 @@ where `f(t_lo)` underflows to 0 (`α s` past `2^500`, `y/s` small): it adds the 
 keeps (`P < 0` from `y` up to that root, so `Φ` falls all the way there); `α = 2^580` to \
 2^700 with `c` set for `r1 == y` give the same roots and passes either way. Elsewhere \
 `f(t_lo) < 0` and no candidate is added"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "Glm::row_error_inflation_inner"
+mutation = "replace && with ||"
+line_has = "if h.is_finite() && h >= 0.0 {"
+why = """`h = W s²` is a Fisher weight times a variance, never below 0, so only a NaN \
+or an infinite `h` fails the line, and both leave the slot at `+∞`: NaN fails each \
+side of `||` as well, and `√(1 + ∞)` is `∞`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "Glm::prox_learn"
+mutation = "replace > with >="
+line_has = "if q0 > 0.0 && q1 > 0.0 && q0.is_finite() && q1.is_finite() {"
+columns = [19, 31]
+why = """a `q0` or `q1` of 0 makes the ratio `q0 / q1` 0, `+∞` or NaN, so `gamma`, a \
+positive power of it, is too, and the next line refuses it, as the original does here"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "Glm::learn_scales"
+mutation = "replace > with >="
+line_has = "if weight > 0.0 && total > 0.0 && x.iter().all(|v| v.is_finite()) {"
+columns = [19, 34]
+why = """`total` is at least `weight`, so where `weight > 0` it is above 0; at a weight of \
+0 the step has `f = 0 / total = 0`, which leaves every mean square and mean as it was \
+(`d²` is finite under the input bound) and the weight at `λW + 0`, as the other \
+branch does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "variance_power"
+mutation = "delete match arm GlmFamily::NegativeBinomial"
+line_has = "GlmFamily::NegativeBinomial => f64::NAN,"
+why = """no reader's answer moves with the value for the negative binomial: the guard \
+and the curvature re-read take it under a power-variance log link alone, a level keeps \
+raw weights only there, and a deletion's move reads `p − 1` only under a link other \
+than the identity and the square root, which the influence reads (links not defined at \
+0) do not reach for this family"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "row_variance"
+mutation = "replace < with <="
+line_has = "let v = rho * if spread < 0.0 { 0.0 } else { spread };"
+why = """they differ only at a `spread` of 0, where `spread` is `a − a = +0`, the \
+value the other arm gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "guard_root"
+mutation = "replace < with <="
+line_has = "if -h_lo < hi {"
+why = """they differ only where `−h(0) = hi`, and then give `hi` the value it has"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "guard_root"
+mutation = "replace > with >="
+line_has = "let next = if h > 0.0 {"
+why = """they differ only at `h = 0` exactly, where the mutant takes the pass `d − 0`, \
+which does not move `d`, so it stops at the `next == d` below, as the original stops at \
+its `else`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "<impl OnlineModel for Glm>::step_row_into"
+mutation = "replace match guard emit_se with true"
+line_has = "Some(crate::Extra::Glm { se_eta }) if emit_se => se_eta,"
+why = """the guard only picks the buffer `se_eta` starts from: without `emit_se_eta` it \
+is cleared, not filled and not returned (`emit_se.then_some`), whichever buffer it was"""
