@@ -37,3 +37,7 @@ crates/rheon-core/src/robust.rs:5225:62: replace * with + in <impl OnlineModel f
 crates/rheon-core/src/robust.rs:5225:62: replace * with / in <impl OnlineModel for Robust>::step_row_into
 crates/rheon-core/src/robust.rs:5230:41: replace / with % in <impl OnlineModel for Robust>::step_row_into
 crates/rheon-core/src/robust.rs:5230:41: replace / with * in <impl OnlineModel for Robust>::step_row_into
+crates/rheon-core/src/solve.rs:2631:9: replace QuadWork::solution -> &[f64] with Vec::leak(Vec::new())
+crates/rheon-core/src/solve.rs:2631:9: replace QuadWork::solution -> &[f64] with Vec::leak(vec![0.0])
+crates/rheon-core/src/solve.rs:2631:9: replace QuadWork::solution -> &[f64] with Vec::leak(vec![1.0])
+crates/rheon-core/src/solve.rs:2631:9: replace QuadWork::solution -> &[f64] with Vec::leak(vec![-1.0])
