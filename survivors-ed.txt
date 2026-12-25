@@ -23,15 +23,10 @@ crates/rheon-core/src/dynamic_factor.rs:694:21: replace || with && in DynamicFac
 crates/rheon-core/src/dynamic_factor.rs:749:9: replace DynamicFactor::learn with ()
 crates/rheon-core/src/dynamic_factor.rs:757:9: replace DynamicFactor::try_row with ()
 crates/rheon-core/src/dynamic_factor.rs:914:29: replace && with || in <impl OnlineModel for DynamicFactor>::restore
-crates/rheon-core/src/ewclass.rs:853:9: replace EwClass::next_bytes -> usize with 0
-crates/rheon-core/src/ewclass.rs:853:9: replace EwClass::next_bytes -> usize with 1
 crates/rheon-core/src/ewclass.rs:865:17: replace + with - in EwClass::next_bytes
 crates/rheon-core/src/ewclass.rs:865:17: replace + with * in EwClass::next_bytes
 crates/rheon-core/src/ewclass.rs:871:13: replace + with - in EwClass::next_bytes
-crates/rheon-core/src/ewclass.rs:871:13: replace + with * in EwClass::next_bytes
-crates/rheon-core/src/ewclass.rs:871:20: replace * with + in EwClass::next_bytes
 crates/rheon-core/src/ewclass.rs:871:20: replace * with / in EwClass::next_bytes
-crates/rheon-core/src/ewclass.rs:1039:9: replace EwClass::label_kish -> f64 with 0.0
 crates/rheon-core/src/ewclass.rs:1039:9: replace EwClass::label_kish -> f64 with 1.0
 crates/rheon-core/src/ewclass.rs:1039:9: replace EwClass::label_kish -> f64 with -1.0
 crates/rheon-core/src/ewclass.rs:1043:62: replace > with == in EwClass::label_kish
@@ -185,17 +180,6 @@ crates/rheon-core/src/dynamic_factor/start.rs:379:21: replace += with -= in unit
 crates/rheon-core/src/dynamic_factor/start.rs:379:21: replace += with *= in units
 crates/rheon-core/src/dynamic_factor/start.rs:379:27: replace * with + in units
 crates/rheon-core/src/dynamic_factor/start.rs:379:27: replace * with / in units
-crates/rheon-core/src/dynamic_factor/trial.rs:118:5: replace numbers -> u64 with 0
-crates/rheon-core/src/dynamic_factor/trial.rs:118:5: replace numbers -> u64 with 1
-crates/rheon-core/src/dynamic_factor/trial.rs:118:11: replace + with - in numbers
-crates/rheon-core/src/dynamic_factor/trial.rs:118:11: replace + with * in numbers
-crates/rheon-core/src/dynamic_factor/trial.rs:118:7: replace * with + in numbers
-crates/rheon-core/src/dynamic_factor/trial.rs:118:7: replace * with / in numbers
-crates/rheon-core/src/dynamic_factor/trial.rs:125:5: replace ln_student -> f64 with 0.0
-crates/rheon-core/src/dynamic_factor/trial.rs:125:5: replace ln_student -> f64 with 1.0
-crates/rheon-core/src/dynamic_factor/trial.rs:125:5: replace ln_student -> f64 with -1.0
-crates/rheon-core/src/dynamic_factor/trial.rs:125:26: replace - with + in ln_student
-crates/rheon-core/src/dynamic_factor/trial.rs:125:26: replace - with / in ln_student
 crates/rheon-core/src/dynamic_factor/trial.rs:125:36: replace * with + in ln_student
 crates/rheon-core/src/dynamic_factor/trial.rs:125:36: replace * with / in ln_student
 crates/rheon-core/src/dynamic_factor/trial.rs:125:43: replace + with - in ln_student

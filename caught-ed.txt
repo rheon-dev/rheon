@@ -1,0 +1,16 @@
+crates/rheon-core/src/ewclass.rs:853:9: replace EwClass::next_bytes -> usize with 0
+crates/rheon-core/src/ewclass.rs:853:9: replace EwClass::next_bytes -> usize with 1
+crates/rheon-core/src/ewclass.rs:871:13: replace + with * in EwClass::next_bytes
+crates/rheon-core/src/ewclass.rs:871:20: replace * with + in EwClass::next_bytes
+crates/rheon-core/src/ewclass.rs:1039:9: replace EwClass::label_kish -> f64 with 0.0
+crates/rheon-core/src/dynamic_factor/trial.rs:118:5: replace numbers -> u64 with 0
+crates/rheon-core/src/dynamic_factor/trial.rs:118:5: replace numbers -> u64 with 1
+crates/rheon-core/src/dynamic_factor/trial.rs:118:11: replace + with - in numbers
+crates/rheon-core/src/dynamic_factor/trial.rs:118:11: replace + with * in numbers
+crates/rheon-core/src/dynamic_factor/trial.rs:118:7: replace * with + in numbers
+crates/rheon-core/src/dynamic_factor/trial.rs:118:7: replace * with / in numbers
+crates/rheon-core/src/dynamic_factor/trial.rs:125:5: replace ln_student -> f64 with 0.0
+crates/rheon-core/src/dynamic_factor/trial.rs:125:5: replace ln_student -> f64 with 1.0
+crates/rheon-core/src/dynamic_factor/trial.rs:125:5: replace ln_student -> f64 with -1.0
+crates/rheon-core/src/dynamic_factor/trial.rs:125:26: replace - with + in ln_student
+crates/rheon-core/src/dynamic_factor/trial.rs:125:26: replace - with / in ln_student
