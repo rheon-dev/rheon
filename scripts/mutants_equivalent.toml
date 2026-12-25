@@ -5413,7 +5413,7 @@ is not finite and is `None`"""
 file = "crates/rheon-core/src/sandwich.rs"
 function = "Sandwich::wald_windowed_small"
 mutation = "replace > with >="
-line_has = "if !(diag > 0.0 && diag.is_finite()) {"
+line_has = "                    diag -= ljk * ljk;\n                }\n                if !(diag > 0.0 && diag.is_finite()) {"
 columns = [27]
 why = """a pivot of exactly 0 passes: its `yj` divides by 0, the statistic is \
 then infinite or NaN to the end of the loop, and the last check gives `None`"""
