@@ -1192,3 +1192,41 @@ crates/rheon-core/src/rcov.rs:1844:37: replace == with != in <impl crate::Online
 crates/rheon-core/src/rcov.rs:1845:37: replace < with == in <impl crate::OnlineModel for Rcov>::restore
 crates/rheon-core/src/rcov.rs:1845:37: replace < with > in <impl crate::OnlineModel for Rcov>::restore
 crates/rheon-core/src/rcov.rs:1845:37: replace < with <= in <impl crate::OnlineModel for Rcov>::restore
+crates/rheon-core/src/dist_fit/lognormal.rs:166:26: replace - with + in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:166:26: replace - with / in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:168:27: replace - with + in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:168:27: replace - with / in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:169:22: replace <= with > in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:172:45: replace / with % in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:172:39: replace - with + in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:172:39: replace - with / in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:173:25: replace / with % in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:173:25: replace / with * in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:173:36: replace - with + in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:173:36: replace - with / in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:173:32: replace * with + in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:173:32: replace * with / in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lattice.rs:451:36: replace < with == in phase_avg_info
+crates/rheon-core/src/dist_fit/lattice.rs:456:47: replace < with == in phase_avg_info
+crates/rheon-core/src/dist_fit/lattice.rs:456:47: replace < with > in phase_avg_info
+crates/rheon-core/src/dist_fit/lattice.rs:465:41: replace + with - in phase_avg_info
+crates/rheon-core/src/dist_fit/lattice.rs:465:56: replace * with / in phase_avg_info
+crates/rheon-core/src/dist_fit/lattice.rs:509:23: replace + with - in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:509:29: replace * with + in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:529:33: replace - with + in positive_lattice_info
+crates/rheon-core/src/dist_fit/lattice.rs:572:25: replace && with || in <impl Family2 for NormalLattice>::eval
+crates/rheon-core/src/dist_fit/lattice.rs:616:58: replace * with / in <impl Family2 for NormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/trusted.rs:211:60: replace || with && in step_in_box
+crates/rheon-core/src/dist_fit/trusted.rs:211:53: replace < with == in step_in_box
+crates/rheon-core/src/dist_fit/trusted.rs:211:53: replace < with <= in step_in_box
+crates/rheon-core/src/dist_fit/trusted.rs:211:88: replace > with == in step_in_box
+crates/rheon-core/src/dist_fit/trusted.rs:211:88: replace > with >= in step_in_box
+crates/rheon-core/src/dist_fit/trusted.rs:400:29: replace > with >= in converged_in
+crates/rheon-core/src/dist_fit/trusted.rs:420:9: delete match arm 1 in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:419:20: replace < with <= in box_step
+crates/rheon-core/src/dist_fit/trusted.rs:461:47: replace > with >= in box_step
+crates/rheon-core/src/dist_fit.rs:192:9: replace DistFamily::name -> &'static str with ""
+crates/rheon-core/src/dist_fit.rs:192:9: replace DistFamily::name -> &'static str with "xyzzy"
+crates/rheon-core/src/dist_fit.rs:207:9: replace DistFamily::from_name -> Option<Self> with None
+crates/rheon-core/src/dist_fit.rs:207:49: replace == with != in DistFamily::from_name
+crates/rheon-core/src/dist_fit.rs:360:15: replace > with >= in DistFitCfg::takes
