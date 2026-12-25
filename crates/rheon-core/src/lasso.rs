@@ -1448,7 +1448,7 @@ impl Lasso {
                         for &l1 in way.iter().rev() {
                             let l2 = l2_of(l1 / self.cfg.l1_ratio);
                             #[cfg(test)]
-                            record_tests::walked(l1, l2);
+                            switches::walked(l1, l2);
                             descend(
                                 &c,
                                 k,
@@ -1626,7 +1626,7 @@ fn descend(
                 systems = (2 * systems).min(k as u32);
             }
             #[cfg(test)]
-            record_tests::step(sweep, systems);
+            switches::step(sweep, systems);
             face::step(c, k, d, (l1, l2), positive, b, systems);
             since = Some(0);
         }
@@ -2464,9 +2464,9 @@ mod mutant_tests;
 mod late_window_tests;
 
 #[cfg(test)]
-mod record_tests;
-#[cfg(test)]
 mod solve_schedule_tests;
+#[cfg(test)]
+mod switches;
 
 #[cfg(test)]
 mod tests {
