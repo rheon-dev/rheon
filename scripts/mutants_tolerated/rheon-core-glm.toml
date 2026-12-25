@@ -315,7 +315,7 @@ exact value is 0, in a direction no row has spread; every other refused case giv
 file = "crates/rheon-core/src/glm.rs"
 function = "guard_root"
 mutation = "replace < with <="
-line_has = "} else if h < 0.0 {"
+line_has = "by_h\n        } else if h < 0.0 {"
 kind = "rounding"
 why = """differs only at `h = 0` exactly, a root already, where the mutant goes on to the \
 pass on `k = ln δ − ln(wq G)`, whose 0 is rounded: it moves the root by that rounding \
