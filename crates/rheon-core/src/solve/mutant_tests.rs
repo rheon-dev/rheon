@@ -295,7 +295,7 @@ fn a_moved_factor_is_the_moved_matrixs() {
 }
 
 /// Factors of one matrix are equal, of different ones not; a saved one loads
-/// as it was, and one that no fit could have made is refused.
+/// as it was.
 #[test]
 fn a_saved_factor_loads_as_it_was() {
     let a = spd(3, 4);
@@ -443,7 +443,7 @@ fn a_quad_form_is_the_solutions_dot() {
 }
 
 /// The 1-norm estimate is that of the matrix where its largest column is
-/// found by the iteration, and never above it.
+/// found by the iteration.
 #[test]
 fn a_norm_estimate_is_the_largest_columns() {
     let estimate = |b: &[f64], k: usize| {

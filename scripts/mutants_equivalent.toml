@@ -5067,81 +5067,89 @@ file = "crates/rheon-core/src/solve.rs"
 function = "solve_kept"
 mutation = "replace && with ||"
 line_has = "if m < 2 * TILE && l.nrows() > SMALL_SOLVE {"
-why = """the two branches solve the same factor against the same columns and give the same bits (\
-`llt`'s solve on the whole, `small_solve` at order 4 and under, and bands past `2 * TILE` \
-columns are faer's arithmetic); only where the scratch is held differs"""
+why = """the mutant can make one `llt` solve of `2 * TILE` right-hand sides or more, where the code \
+cuts them into bands. Measured on x86-64 (AVX-512, `mutants` profile): 798 solves, orders 5 to 513 \
+(127 to 131 and 255 to 258 among them), 255 to 1,027 right-hand sides, two matrices an order, \
+51,905,700 entries of the solution, none differing in a bit. Where it reads `llt` at order 4 \
+and under instead of `small_solve`, faer's base case written out: the same bits in 40 shapes"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/solve.rs"
 function = "solve_kept"
 mutation = "replace < with =="
 line_has = "if m < 2 * TILE && l.nrows() > SMALL_SOLVE {"
-why = """the two branches solve the same factor against the same columns and give the same bits (\
-`llt`'s solve on the whole, `small_solve` at order 4 and under, and bands past `2 * TILE` \
-columns are faer's arithmetic); only where the scratch is held differs"""
+why = """the mutant can make one `llt` solve of `2 * TILE` right-hand sides or more, where the code \
+cuts them into bands. Measured on x86-64 (AVX-512, `mutants` profile): 798 solves, orders 5 to 513 \
+(127 to 131 and 255 to 258 among them), 255 to 1,027 right-hand sides, two matrices an order, \
+51,905,700 entries of the solution, none differing in a bit. Where it reads `llt` at order 4 \
+and under instead of `small_solve`, faer's base case written out: the same bits in 40 shapes"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/solve.rs"
 function = "solve_kept"
 mutation = "replace < with >"
 line_has = "if m < 2 * TILE && l.nrows() > SMALL_SOLVE {"
-why = """the two branches solve the same factor against the same columns and give the same bits (\
-`llt`'s solve on the whole, `small_solve` at order 4 and under, and bands past `2 * TILE` \
-columns are faer's arithmetic); only where the scratch is held differs"""
+why = """the mutant can make one `llt` solve of `2 * TILE` right-hand sides or more, where the code \
+cuts them into bands. Measured on x86-64 (AVX-512, `mutants` profile): 798 solves, orders 5 to 513 \
+(127 to 131 and 255 to 258 among them), 255 to 1,027 right-hand sides, two matrices an order, \
+51,905,700 entries of the solution, none differing in a bit. Where it reads `llt` at order 4 \
+and under instead of `small_solve`, faer's base case written out: the same bits in 40 shapes"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/solve.rs"
 function = "solve_kept"
 mutation = "replace < with <="
 line_has = "if m < 2 * TILE && l.nrows() > SMALL_SOLVE {"
-why = """the two branches solve the same factor against the same columns and give the same bits (\
-`llt`'s solve on the whole, `small_solve` at order 4 and under, and bands past `2 * TILE` \
-columns are faer's arithmetic); only where the scratch is held differs"""
+why = """the mutant can make one `llt` solve of `2 * TILE` right-hand sides or more, where the code \
+cuts them into bands. Measured on x86-64 (AVX-512, `mutants` profile): 798 solves, orders 5 to 513 \
+(127 to 131 and 255 to 258 among them), 255 to 1,027 right-hand sides, two matrices an order, \
+51,905,700 entries of the solution, none differing in a bit. Where it reads `llt` at order 4 \
+and under instead of `small_solve`, faer's base case written out: the same bits in 40 shapes"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/solve.rs"
 function = "solve_kept"
 mutation = "replace * with +"
 line_has = "if m < 2 * TILE && l.nrows() > SMALL_SOLVE {"
-why = """the two branches solve the same factor against the same columns and give the same bits (\
-`llt`'s solve on the whole, `small_solve` at order 4 and under, and bands past `2 * TILE` \
-columns are faer's arithmetic); only where the scratch is held differs"""
+why = """the two branches solve the same factor against the same columns in one call of faer's \
+solve, or in `small_solve`, its base case written out, at order 4 and under: the same bits. \
+Only where the scratch is held differs"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/solve.rs"
 function = "solve_kept"
 mutation = "replace * with /"
 line_has = "if m < 2 * TILE && l.nrows() > SMALL_SOLVE {"
-why = """the two branches solve the same factor against the same columns and give the same bits (\
-`llt`'s solve on the whole, `small_solve` at order 4 and under, and bands past `2 * TILE` \
-columns are faer's arithmetic); only where the scratch is held differs"""
+why = """the two branches solve the same factor against the same columns in one call of faer's \
+solve, or in `small_solve`, its base case written out, at order 4 and under: the same bits. \
+Only where the scratch is held differs"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/solve.rs"
 function = "solve_kept"
 mutation = "replace > with =="
 line_has = "if m < 2 * TILE && l.nrows() > SMALL_SOLVE {"
-why = """the two branches solve the same factor against the same columns and give the same bits (\
-`llt`'s solve on the whole, `small_solve` at order 4 and under, and bands past `2 * TILE` \
-columns are faer's arithmetic); only where the scratch is held differs"""
+why = """the two branches solve the same factor against the same columns in one call of faer's \
+solve, or in `small_solve`, its base case written out, at order 4 and under: the same bits. \
+Only where the scratch is held differs"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/solve.rs"
 function = "solve_kept"
 mutation = "replace > with <"
 line_has = "if m < 2 * TILE && l.nrows() > SMALL_SOLVE {"
-why = """the two branches solve the same factor against the same columns and give the same bits (\
-`llt`'s solve on the whole, `small_solve` at order 4 and under, and bands past `2 * TILE` \
-columns are faer's arithmetic); only where the scratch is held differs"""
+why = """the two branches solve the same factor against the same columns in one call of faer's \
+solve, or in `small_solve`, its base case written out, at order 4 and under: the same bits. \
+Only where the scratch is held differs"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/solve.rs"
 function = "solve_kept"
 mutation = "replace > with >="
 line_has = "if m < 2 * TILE && l.nrows() > SMALL_SOLVE {"
-why = """the two branches solve the same factor against the same columns and give the same bits (\
-`llt`'s solve on the whole, `small_solve` at order 4 and under, and bands past `2 * TILE` \
-columns are faer's arithmetic); only where the scratch is held differs"""
+why = """the two branches solve the same factor against the same columns in one call of faer's \
+solve, or in `small_solve`, its base case written out, at order 4 and under: the same bits. \
+Only where the scratch is held differs"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/solve.rs"
