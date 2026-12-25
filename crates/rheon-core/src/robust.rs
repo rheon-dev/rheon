@@ -5071,3 +5071,7 @@ mod bank_reads_tests;
 #[cfg(test)]
 #[path = "robust/adaptive_tests.rs"]
 mod adaptive_tests;
+
+#[cfg(test)]
+#[path = "robust/half_fit_tests.rs"]
+mod half_fit_tests;
