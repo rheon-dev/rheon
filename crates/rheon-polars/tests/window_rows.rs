@@ -262,7 +262,7 @@ fn drift_brute(
         let caa: f64 = (0..a.len()).map(|j| w[j] * (a[j] - ma).powi(2)).sum();
         let cad: f64 = (0..a.len()).map(|j| w[j] * (a[j] - ma) * (d[j] - md)).sum();
         lags.push(Some(md));
-        slopes.push((caa > 0.0).then(|| cad / caa));
+        slopes.push((caa > 0.0).then_some(cad / caa));
     }
     (lags, slopes)
 }
@@ -343,7 +343,7 @@ fn steps_brute(
             if bias {
                 Some(b)
             } else {
-                (1.0 - r2 > 64.0 * f64::EPSILON).then(|| b / (1.0 - r2))
+                (1.0 - r2 > 64.0 * f64::EPSILON).then_some(b / (1.0 - r2))
             }
         };
         out.push(match stat {

@@ -195,7 +195,7 @@ why = """as the line above it, on the other side of 0"""
 file = "crates/rheon-core/src/robust/quantile_level.rs"
 function = "apart"
 mutation = "replace > with >="
-line_has = "(seen > 0.0).then(|| sum / seen)"
+line_has = "(seen > 0.0).then_some(sum / seen)"
 kind = "rounding"
 why = """`seen`, the weight at other values, is 0 with `sum` above 0 only where \
 every other value is farther out on the same side and their weight, all of it, \

@@ -331,21 +331,6 @@ mod tests;
 #[cfg(test)]
 pub(super) use switches::{CERTIFICATE_OFF, CERTIFIED, FLOORED, LONG_WAY};
 
-#[cfg(test)]
-mod switches {
-    thread_local! {
-        /// The window solves on this thread the certificate decided.
-        pub(crate) static CERTIFIED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-        /// The solves on this thread the long way judged.
-        pub(crate) static LONG_WAY: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-        /// The window pushes on this thread whose pivot was floored.
-        pub(crate) static FLOORED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-        /// Set, the certificate never decides on this thread: what a test
-        /// sets to run the long way on the same stream and compare.
-        pub(crate) static CERTIFICATE_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    }
-}
-
 /// What a test counts ([`count`]).
 #[derive(Clone, Copy)]
 pub(super) enum Counter {
@@ -368,5 +353,20 @@ pub(super) fn count(_which: Counter) {
             Counter::Floored => &FLOORED,
         };
         key.with(|c| c.set(c.get() + 1));
+    }
+}
+
+#[cfg(test)]
+mod switches {
+    thread_local! {
+        /// The window solves on this thread the certificate decided.
+        pub(crate) static CERTIFIED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+        /// The solves on this thread the long way judged.
+        pub(crate) static LONG_WAY: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+        /// The window pushes on this thread whose pivot was floored.
+        pub(crate) static FLOORED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+        /// Set, the certificate never decides on this thread: what a test
+        /// sets to run the long way on the same stream and compare.
+        pub(crate) static CERTIFICATE_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     }
 }

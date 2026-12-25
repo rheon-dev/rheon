@@ -428,7 +428,7 @@ impl Shut<'_> {
                         hi = mid;
                     }
                 }
-                (lo > 0.0).then(|| std::f64::consts::LN_2 / lo)
+                (lo > 0.0).then_some(std::f64::consts::LN_2 / lo)
             }
         }
     }

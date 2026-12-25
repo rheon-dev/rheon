@@ -125,7 +125,7 @@ why = """a weight of 0 returned above, and none is negative or a NaN here, so \
 file = "crates/rheon-core/src/marginal.rs"
 function = "shared_mix"
 mutation = "replace > with >="
-line_has = "(w_new > 0.0).then(|| (lam * w_before / w_new, w / w_new))"
+line_has = "(w_new > 0.0).then_some((lam * w_before / w_new, w / w_new))"
 why = """every caller has returned, or takes no mix, on a row of weight 0: `w > 0`, \
 so `w_new > 0`"""
 

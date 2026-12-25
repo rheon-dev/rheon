@@ -164,7 +164,7 @@ fn kept(d: f64, tau: f64, per_row: f64) -> f64 {
 /// `p + 1`.
 fn unshrunk(p: usize, m: f64) -> Option<f64> {
     let p = p as f64;
-    (m > p + 1.0).then(|| 1.0 / (1.0 - p / m))
+    (m > p + 1.0).then_some(1.0 / (1.0 - p / m))
 }
 
 /// The share of the heaviest row's weight up to which a row is left out of a
@@ -453,7 +453,7 @@ fn apart(own: &Side, other: &Side, at_0: f64, i: usize, row: f64) -> Option<f64>
     if far < f64::INFINITY {
         return Some((sum + (row - seen) * far) / row);
     }
-    (seen > 0.0).then(|| sum / seen)
+    (seen > 0.0).then_some(sum / seen)
 }
 
 #[cfg(test)]

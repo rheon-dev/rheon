@@ -1092,7 +1092,7 @@ impl SlotMetrics {
     /// worse than predicting the running mean.
     pub fn r2(&self) -> Option<f64> {
         let var_y = self.joint.var(1);
-        (var_y > 0.0).then(|| 1.0 - self.mse / var_y)
+        (var_y > 0.0).then_some(1.0 - self.mse / var_y)
     }
 
     /// Sign agreement (`binary = false`) or accuracy at a 0.5 threshold

@@ -2689,7 +2689,7 @@ impl EwRidge {
                     }
                     none => {
                         *none = Some(System {
-                            a: solved.a.as_slice().to_vec().into(),
+                            a: solved.a.to_vec().into(),
                             z: solved.keep.iter().map(|&p| zidx[p]).collect(),
                             s: solved.s.clone(),
                             mean: solved.mean.clone(),
