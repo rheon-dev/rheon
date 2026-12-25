@@ -81,7 +81,7 @@ fn largest(a: &Accepted, x: &Rows, w: &[f64], units: &[Unit], level: bool) -> (f
     if level {
         let mut m = mean.clone();
         m.resize(n, 0.0);
-        all.push((oracle::quad_form(&cov, &m) / kish).sqrt());
+        all.push((oracle::quad_form(&a.rp, &m) / kish).sqrt());
     }
     let at = (0..all.len()).max_by(|&i, &j| all[i].total_cmp(&all[j]));
     (all[at.unwrap()], at.unwrap())
@@ -370,8 +370,13 @@ fn a_trends_step_waits_whatever_its_rounding() {
     for (by, from) in [(0.1, 5e4), (0.1, 1e8), (0.1, 1e9), (1.0 / 86_400.0, 1.7e9)] {
         assert_eq!(opens([1, 1, 0], &ys, &trend(by, from)), Some(one), "{from}");
     }
-    let beside: Rows = trend(0.1, 1e9).iter().map(|r| vec![1.0, r[0]]).collect();
-    assert_eq!(opens([1, 1, 0], &ys, &beside), Some(one));
+    let beside = |by: f64, from: f64| -> Rows {
+        let x = trend(by, from);
+        x.iter().map(|r| vec![1.0, r[0]]).collect()
+    };
+    let one = opens([1, 1, 0], &ys, &beside(1.0, 0.0)).expect("opens");
+    assert!(one > 2_000, "{one}");
+    assert_eq!(opens([1, 1, 0], &ys, &beside(0.1, 1e9)), Some(one));
 }
 
 /// Which rows a decayed model serves, a gap of `gap` rows before row `at`.
@@ -408,9 +413,29 @@ fn a_decayed_run_holds_a_trends_step_on_every_row() {
     }
 }
 
+/// A trend's step beside a feature that drifts: the step is the constant on
+/// every row, so the feature's unit does not turn with the step's rounding.
+#[test]
+fn a_decayed_run_reads_a_feature_beside_a_trends_step_in_its_deviation() {
+    let ys = drifting(9_000);
+    let at = |by: f64, from: f64| {
+        let (mut s, mut sum) = (6, 0.0);
+        let x: Rows = (0..ys.len())
+            .map(|t| {
+                sum += 3.0 + normal(&mut s);
+                vec![by * (from + t as f64), sum]
+            })
+            .collect();
+        served([1, 1, 0], &ys, &x, 6_000, 15_000.0)
+    };
+    let one = at(1.0, 0.0);
+    assert!(one[5_999] && one[6_001..].iter().filter(|s| !**s).count() > 1_000);
+    assert!(at(0.1, 5e4) == one);
+}
+
 /// A regressor that varied and then holds, no constant beside it, carries
 /// the level from there on, and the running gate holds it: after a gap the
-/// level is not known, and is withheld for as long as a constant's is.
+/// level is not known, and the rows withheld are one run, near a constant's.
 #[test]
 fn a_regressor_that_stopped_moving_is_held_as_a_level() {
     let ys = level_series(9_000);
@@ -420,7 +445,22 @@ fn a_regressor_that_stopped_moving_is_held_as_a_level() {
     let held = served([1, 0, 0], &ys, &x, 6_000, 15_000.0);
     let constant = served([1, 0, 0], &ys, &vec![vec![0.3]; ys.len()], 6_000, 15_000.0);
     assert!(held[5_999]);
-    assert_eq!(held[6_001..], constant[6_001..]);
+    // The rows from before it stopped still tell a little of the level.
+    let turns = |s: &[bool]| s.windows(2).filter(|w| w[0] != w[1]).count();
+    let withheld = |s: &[bool]| s.iter().filter(|s| !**s).count() as f64;
+    let (h, c) = (&held[6_001..], &constant[6_001..]);
+    assert_eq!((turns(h), turns(c)), (1, 1));
+    assert!(withheld(c) > 2_000.0 && withheld(h) > 0.75 * withheld(c));
+}
+
+/// The deviation beside a constant, the root mean square with none, for the
+/// constant itself, and for a second regressor of no spread.
+#[test]
+fn a_size_is_what_a_regressor_adds() {
+    assert_eq!(size(1, 0.5, 2.0, Some(0)), 0.5);
+    assert_eq!(size(0, 0.5, 2.0, Some(0)), 2.0);
+    assert_eq!(size(0, 0.5, 2.0, None), 2.0);
+    assert_eq!(size(1, 0.0, 2.0, Some(0)), 2.0);
 }
 
 fn carrier(parts: &[(f64, f64)], kish: f64) -> Option<usize> {

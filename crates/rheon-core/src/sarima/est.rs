@@ -70,10 +70,12 @@
 //! rows); and its information is conditioned (each standard error of a
 //! coefficient the prediction reads finite and at most the spec's
 //! `max_se`, [`MAX_SE`] by default, in units free of the target's: a
-//! polynomial's coefficient as it is, a regressor's coefficient times its
-//! regressor's standard deviation over the innovations' (its root mean
-//! square where it has no spread, a constant), not `sigma2`'s, which is
-//! concentrated out and enters neither the prediction nor the step), and
+//! polynomial's coefficient as it is, a regressor's coefficient times what
+//! its regressor adds beyond the constant the model carries, over the
+//! innovations' deviation: its standard deviation where another regressor is
+//! a constant, its root mean square where none is or it is the constant
+//! ([`size`]; "The level" below), not `sigma2`'s, which is concentrated out
+//! and enters neither the prediction nor the step), and
 //! each factor pair (`phi_p` with `theta_q`, `Phi_P` with `Theta_Q`) is
 //! supported: the likelihood-ratio statistic against the fit with the pair
 //! removed, at Kish's count, at least χ²₂'s point at the try's share of the
@@ -103,6 +105,31 @@
 //! the parameters held, which builds the rings, `R` and the weight `V`,
 //! and is dropped. Under a decay the same gate is read again before each
 //! report, at the run as it stands ([`Run::gate`]).
+//!
+//! # The level
+//!
+//! A regressor `x = m + v` of mean `m` carries `beta m`, a level, and `beta
+//! v`. Beside a constant regressor the level is the constant's, held at the
+//! constant's size, and an error in `beta` costs `v` alone: its size is the
+//! deviation of `x`. With no constant the error costs `m` too, and its size
+//! is the root mean square. The two differ most where they matter most: an
+//! AR(1) of coefficient `phi` has `var(beta) = sigma2 / n / ((1 - phi)^2 m^2 +
+//! (1 + phi^2) s^2)` for a white `v` of deviation `s`, whose level part is
+//! `1 / (1 - phi)^2` as uncertain as its slope part is `1 / (1 + phi^2)`, 41
+//! times at 0.8; in its deviation a small `s` reads as a small standard
+//! error whatever is known of the level. What a constant is, is read on the
+//! differenced regressors, as every regressor is: under `d = 1` a constant
+//! differences to 0 and carries nothing, and a trend's step is the constant,
+//! which carries the drift.
+//!
+//! Regressors none of which is a constant may carry a level between them
+//! that no one of them does: of `k` indicators that sum to 1 each
+//! coefficient is a level, read at the root of its share of the rows, `1 /
+//! sqrt(k)`, and every one passes on a level `sqrt(k)` times past the bound.
+//! So with no constant the level at their means `m` is held too: `sqrt(m'
+//! cov(beta) m / sigma2)` at most the bound. One regressor's is implied by
+//! its own check (`|m|` is at most its root mean square); beside a constant
+//! the constant's own check holds the level.
 //!
 //! # The step
 //!
@@ -1043,10 +1070,11 @@ type Spreads = (Vec<f64>, Vec<f64>, Vec<bool>, f64, Vec<f64>);
 
 /// Whether a regressor of weighted squares `m2 = sum w x^2`, `about = sum w
 /// (x - mean)^2` of them about its mean, is one constant: where they are at
-/// most `2^-53` of `m2`, which rounds away beside it. The information's sums are squares too, so beside a
-/// constant such a regressor is a second one, and alone its coefficient is a
-/// level's. A trend's step under `d = 1` is one but for the rounding of the
-/// trend's values.
+/// most `2^-53` of `m2`, which rounds away beside it. The information's sums
+/// are squares too, so beside a constant such a regressor is a second one. A
+/// trend's step under `d = 1` is one while the trend's values are under
+/// about 1e8 of its steps; past that their rounding is a spread, and the
+/// step is read as any regressor is.
 fn is_constant(about: f64, m2: f64) -> bool {
     about <= 0.5 * f64::EPSILON * m2
 }
@@ -1263,8 +1291,9 @@ fn best_loglik(
 
 /// The start's fit of `buf` and its gate: `Ok` with the accepted start, or
 /// `Err` with the condition it failed. `bound` is the largest standard
-/// error accepted: an ARMA coefficient's as it is, a regressor's
-/// standardized. A regressor whose every observed value is 0 has its
+/// error accepted: an ARMA coefficient's as it is, a regressor's at its
+/// [`size`], the level's of regressors with no constant among them ("The
+/// level" in the module docs). A regressor whose every observed value is 0 has its
 /// coefficient held at 0 and is not checked: it carries no information.
 /// `j` is the try's place among the start's tries, from 1, which sets the
 /// share of the level its pair test is read at ([`pair_lr_cut`]).
@@ -1352,7 +1381,7 @@ pub(crate) fn fit(shape: &Shape, buf: &Buffer, bound: f64, j: u32) -> Result<Acc
             near_bound = true;
         }
     }
-    if constant.is_none() && shape.k > 0 {
+    if constant.is_none() {
         // No constant is held for the level: the one the regressors carry
         // between them, `m' beta` at their means `m`, is held itself. A set
         // of indicators that sums to 1 shares it out, each coefficient read
@@ -1939,9 +1968,11 @@ impl Run {
     /// 2. `NotIdentified`: `R` is not positive definite, or a coefficient
     ///    the prediction reads has `se_i = sqrt(sigma2 (R^-1)_ii / n) unit_i`
     ///    past `bound` or not finite (`unit_i` 1 for a polynomial's
-    ///    coefficient, a regressor's standard deviation over the
-    ///    innovations' for its own, its root mean square where it has no
-    ///    spread; a regressor whose mean square is 0 is not read).
+    ///    coefficient, a regressor's [`size`] over the innovations'
+    ///    deviation for its own, read from its decayed mean and mean
+    ///    square; a regressor whose mean square is 0 is not read); or, with
+    ///    no regressor a constant ([`level_carrier`]), the level at the
+    ///    regressors' means has.
     /// 3. `NotIdentified`: a factor pair `b` (`phi_p` with `theta_q`, `Phi_P`
     ///    with `Theta_Q`) has `n b' [(R^-1)_bb]^-1 b / sigma2` under the pair
     ///    test's cut at the first try (15.2): the Wald form of the start's
@@ -2340,11 +2371,11 @@ impl Est {
 #[path = "constant_tests.rs"]
 mod constant_tests;
 #[cfg(test)]
-#[path = "unit_tests.rs"]
-mod unit_tests;
-#[cfg(test)]
 #[path = "est_layout_tests.rs"]
 mod est_layout_tests;
+#[cfg(test)]
+#[path = "unit_tests.rs"]
+mod unit_tests;
 
 #[cfg(test)]
 #[path = "est/dg_tests.rs"]

@@ -81,7 +81,8 @@ def sarima(
         startup fit, finite and above ``0``. Default ``0.1``; smaller values
         wait longer for tighter startup estimates. Checks raw standard errors
         for ARMA terms and scale-free standardized standard errors for
-        exogenous features (``sigma2`` is unchecked).
+        exogenous features (``sigma2`` is unchecked): with no constant among
+        the features, the level they carry is held to it too (see Notes).
     ``spacing``
         Duration of one slot in clock units (a number of clock units, or a
         duration such as ``"1h"`` on a temporal clock). Steps of ``n`` slots
@@ -226,7 +227,14 @@ def sarima(
     each AR/MA pair does not cancel (such as ``(1, 0, 1)`` on white noise).
     Standardized feature checks reject collinear exogenous columns (at
     correlation ``0.99995``, polynomial SE hit ``0.044`` while feature SE
-    remained ``3.7``). Rejected startups retry whenever Kish's count grows by
+    remained ``3.7``). A feature's standard error is in units of what the
+    feature adds beyond a constant one: times its standard deviation over the
+    innovations' where another feature is constant, times its root mean
+    square where none is, since its coefficient then sets the level as well
+    as the slope. With no constant feature the level at the features' means,
+    ``m' beta``, is held to ``max_se`` too, which a set of indicators that
+    sums to 1 shares out between them. After differencing a constant is 0
+    and a trend is a constant. Rejected startups retry whenever Kish's count grows by
     50%; once accepted, the buffer replays into the online filter and is freed.
 
     **Reference parity and outliers.** Across five specs and eight seeds at

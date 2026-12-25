@@ -197,8 +197,11 @@
 //!    autocorrelation at least `1 - 1e-3` in size;
 //! 2. `not_identified`: `R` is not positive definite, or a coefficient the
 //!    prediction reads has `sqrt(sigma2 (R^-1)_ii / n)`, in its units (a
-//!    regressor's times its standard deviation over the innovations', from
-//!    its decayed mean and mean square), past `max_se`;
+//!    regressor's times, over the innovations' deviation, its own deviation
+//!    where another regressor is a constant and its root mean square where
+//!    none is, from its decayed mean and mean square), past `max_se`; or,
+//!    with no constant among the regressors, the level they carry at their
+//!    means has;
 //! 3. `not_identified`: a factor pair `b` (`phi_p` with `theta_q`, `Phi_P`
 //!    with `Theta_Q`) has `n b' [(R^-1)_bb]^-1 b / sigma2` under 15.2, the
 //!    start's first cut: the Wald form of the start's likelihood-ratio test
@@ -475,9 +478,12 @@ pub struct SarimaEstimate {
     pub enforce_invertibility: bool,
     /// The start's fit is accepted only with every standard error at most
     /// this, each in units free of the target's: an ARMA coefficient's as
-    /// it is (the coefficients are unit-free), a feature's coefficient's
-    /// times the feature's standard deviation over the innovations',
-    /// and `sigma2`'s relative to `sigma2`. The regressors' check is a
+    /// it is (the coefficients are unit-free), and a feature's coefficient's
+    /// times, over the innovations' standard deviation, the feature's own
+    /// where another feature is a constant and its root mean square where
+    /// none is: the coefficient then carries the level too, and with no
+    /// constant the level all the features carry, at their means, is held to
+    /// this as well. `sigma2`'s is not read. The regressors' check is a
     /// rule of its own: identical or near-collinear regressors leave the
     /// polynomials identified, so they pass the ARMA check, while the split
     /// of their effect between them is not, and a start read from such a
