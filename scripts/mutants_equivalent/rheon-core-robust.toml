@@ -155,3 +155,11 @@ function = "Robust::refit_quantile"
 mutation = "replace / with *"
 line_has = "let pass_alpha = if (2.0 * h / alpha).is_finite() {"
 why = """as `replace * with +` on this line: `2h * alpha`, `alpha <= 1`, is finite whenever `2h` is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust.rs"
+function = "Robust::level_learns"
+mutation = "replace > with >="
+line_has = "if v > 0.0 {"
+columns = [18]
+why = """The two differ only at `v = w * taken = 0`, where `LevelStore::score` and `LevelStore::add` each return before they change anything, holding `w > 0.0` themselves."""

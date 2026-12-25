@@ -5621,5 +5621,8 @@ mod equivariance_tests;
 #[path = "robust/late_row_tests.rs"]
 mod late_row_tests;
 #[cfg(test)]
+#[path = "robust/level_row_tests.rs"]
+mod level_row_tests;
+#[cfg(test)]
 #[path = "robust/row_band_tests.rs"]
 mod row_band_tests;
