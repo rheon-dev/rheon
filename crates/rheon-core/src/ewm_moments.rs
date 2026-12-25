@@ -2432,3 +2432,7 @@ thread_local! {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[path = "ewm_moments/restack_tests.rs"]
+mod restack_tests;
