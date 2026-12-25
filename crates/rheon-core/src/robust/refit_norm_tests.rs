@@ -142,3 +142,69 @@ fn an_unsettled_try_leaves_the_scale_of_its_residuals() {
     let s = m.residual_scale(0).expect("a scale");
     assert!(s < 2.0, "the noise is of size 1: {s}");
 }
+
+/// A span's refit on rows that are fit to rounding, or are all 0, is not
+/// identified and keeps them; one whose noise is past the rounding closes.
+#[test]
+fn a_span_refit_tells_rounding_from_noise() {
+    let mut c = adaptive(RobustLoss::Huber { delta: 1.345 }).cfg().clone();
+    c.refit_rows = 0;
+    c.refit_clock = Some(30.0);
+    c.ridge = 0.0;
+    for (level, noise, done) in [
+        (1000.0, 1e-12, false),
+        (0.0, 0.0, false),
+        (1000.0, 1e-6, true),
+    ] {
+        let mut m = Robust::new(c.clone()).unwrap();
+        for i in 0..40_u32 {
+            let x = (f64::from(i) * 0.37).sin();
+            let e = noise * (f64::from(i) * 2.71).sin();
+            let slope = if level > 0.0 { 2.0 * x } else { 0.0 };
+            m.step(&[x], &[Some(level + slope + e)], 1.0, 1.0);
+        }
+        let status = m.refit_status()[0];
+        assert_eq!(status.done, done, "{level} noise {noise}: {status:?}");
+    }
+}
+
+/// Past its span, a refit that did not identify its fit tries again at twice
+/// its rows and no sooner.
+#[test]
+fn a_span_refit_tries_again_at_twice_its_rows() {
+    let mut c = adaptive(RobustLoss::Huber { delta: 1.345 }).cfg().clone();
+    c.refit_rows = 0;
+    c.refit_clock = Some(9.0);
+    c.ridge = 0.0;
+    let mut m = Robust::new(c).unwrap();
+    let mut done_at = None;
+    for i in 0..60_u32 {
+        let x = (f64::from(i) * 0.37).sin();
+        let e = if i < 10 {
+            0.0
+        } else {
+            (f64::from(i) * 2.71).sin()
+        };
+        m.step(&[x], &[Some(1000.0 + 2.0 * x + e)], 1.0, 1.0);
+        if m.refit_status()[0].done && done_at.is_none() {
+            done_at = Some(i);
+        }
+    }
+    // Ten rows close the span and fit exactly; the next try is at 20 rows.
+    assert_eq!(done_at, Some(19));
+}
+
+/// An unsettled try leaves the scale of its residuals, not of anything else
+/// the rows hold.
+#[test]
+fn an_unsettled_try_on_quiet_rows_leaves_a_small_scale() {
+    let mut m = adaptive(RobustLoss::Huber { delta: 1.345 });
+    for (x, y) in one(40, 0.0, 3) {
+        // The same stream with its noise a thousandth as large.
+        let y = 1000.0 + 2.0 * x[0] + 1e-3 * (y - 1000.0 - 2.0 * x[0]);
+        m.step(&x, &[Some(y)], 1.0, 1.0);
+    }
+    assert!(!m.refit_status()[0].done, "tried at 16 and 32, not settled");
+    let s = m.residual_scale(0).expect("a scale");
+    assert!(s < 0.01, "the noise is of size 0.001: {s}");
+}

@@ -83,3 +83,14 @@ line_has = """fn stream_row(rows: &Rows<'_>, r: &[f64], i: usize, h: f64, tau: f
 columns = [19]
 kind = "tie"
 why = """a row at `|r| = h` exactly, a residual against the scale times the width, is a band row or a nudge; the two part nowhere else."""
+
+[[tolerated]]
+file = "crates/rheon-core/src/robust.rs"
+function = "Robust::refit_target"
+mutation = "replace > with >="
+line_has = "s_try.is_some_and(|s| s > REFIT_ROUNDING * fitted_terms(&rows, &b, intercept));"
+kind = "tie"
+why = """whether a span refit's residual scale is above the rounding of its \
+fitted values: they part only at a scale equal to `256 eps` times the fit's \
+largest terms to the bit, which no stream reaches but by rounding; a scale of \
+0 is `None` before this comparison"""
