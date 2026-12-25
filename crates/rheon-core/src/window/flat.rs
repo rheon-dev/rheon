@@ -1294,7 +1294,7 @@ mod tests {
         let fp: usize = want.iter().map(|e| e.snap.footprint()).sum();
         assert_eq!(ring.footprint(), fp, "{at}: the counted bytes");
         assert_eq!(
-            ring.back_footprint(),
+            ring.places().last().map(|(_, _, bytes)| bytes),
             want.back().map(|e| e.snap.footprint()),
             "{at}"
         );
@@ -1452,7 +1452,7 @@ mod tests {
             let total: usize = want.iter().map(|c| c.bytes).sum();
             assert_eq!(ring.footprint(), total, "step {step}");
             assert_eq!(
-                ring.back_footprint(),
+                ring.places().last().map(|(_, _, bytes)| bytes),
                 want.back().map(|c| c.bytes),
                 "step {step}"
             );
