@@ -226,7 +226,6 @@ Setting `window_size` drops every row older than that span so its weight becomes
 | **decayed clock age** | a row's age accumulates clock steps after `gap_cap` and `session_gap` are applied |
 | **stepwise edge** | when a row ages past `window_size`, its remaining weight drops to zero at once, creating small steps absent from plain exponential decay |
 | **subtraction precision** | numerical precision drops as the discarded weight share grows; errors are negligible when `window_size` is at least three half-lives, and increase as the window approaches one half-life |
-| **after a wild value** | sums that have held a value far outside the others round every later row at its scale, which subtraction cannot undo; except in `marginal`, the sums are rebuilt at the window's own scale once the value has left, and where it was some `1e8` times the spread or more, the window starts over from the next row and `weight_sum` counts from there |
 | **`weight_sum` ceiling** | `weight_sum` reflects only weight inside the window, so `min_weight` tests a quantity that plateaus once the window fills |
 | **empty window on large gaps** | a single step longer than `window_size` (after `gap_cap`) empties the window so subsequent rows return nulls rather than stale estimates; keeping `gap_cap` shorter than `window_size` prevents accidental emptying |
 

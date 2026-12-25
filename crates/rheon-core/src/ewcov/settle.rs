@@ -66,53 +66,6 @@ impl EwCovModel {
         moved
     }
 
-    /// The sums rebuilt at the window's scale where what has left it would
-    /// cost the rest its digits ([`crate::window::rebase`]): on a learned
-    /// row, once it has been read and before it is added.
-    pub(super) fn mend_window(&mut self) {
-        use crate::window::rebase::{Loss, moments_loss, moments_stay};
-        let Some(win) = self.win.as_mut().filter(|w| !w.snaps.is_guarded()) else {
-            return;
-        };
-        let Some((f, old)) = win.snaps.cut(win.clock, self.cfg.decay, 0) else {
-            return;
-        };
-        if old.w == 0.0 {
-            return;
-        }
-        match moments_loss(&self.cov, old, f) {
-            Loss::None => {
-                let (clock, cov) = (win.clock, &self.cov);
-                win.snaps
-                    .guard_by(clock, self.cfg.decay, |mid, f| moments_stay(cov, mid, f));
-            }
-            Loss::Half => {
-                let view = self.view().into_owned();
-                self.cov.stand_on(&view);
-                let mut work = crate::window::TruncWork::default();
-                if let Some(win) = self.win.as_mut() {
-                    win.snaps.rebase(&[self.cfg.decay], |edge, snap, f| {
-                        snap.less(edge, f[0], &mut work);
-                    });
-                }
-            }
-            Loss::All => {
-                self.cov.start_over();
-                if let Some(win) = self.win.as_mut() {
-                    let none = crate::Moments::of(&self.cov, 1.0);
-                    win.snaps.start_over(win.clock, none);
-                    if let Some(first) = win.firsts.as_mut() {
-                        first.snapshot(self.cov.rows_learned());
-                        first.trim(self.cov.rows_learned());
-                    }
-                }
-                if self.cfg.pca > 0 {
-                    self.set_fit_age(Some(FitAge::Due));
-                }
-            }
-        }
-    }
-
     /// [`Self::settle_at`] the stamp the next step takes; whether the window
     /// moved.
     pub(super) fn settle_for_step(&mut self, d_clock: f64) -> bool {

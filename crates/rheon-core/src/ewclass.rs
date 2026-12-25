@@ -2081,9 +2081,6 @@ impl OnlineModel for EwClass {
                 .iter_mut()
                 .for_each(EwCovDiag::keep_square_lo);
         }
-        if weight > 0.0 {
-            self.mend_window();
-        }
         // The snapshot is every class's moments as they stand *before* this
         // row, decayed to this row's clock, so subtracting it later retains
         // this row and everything after; keyed by the row's stamp (task 175).

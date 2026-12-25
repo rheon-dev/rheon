@@ -77,12 +77,6 @@ Each snapshot-based model truncates its own statistics under `window_size`, and 
 
 **To bin `marginal` features beside a hard window, run binning in a separate spec without `window_size`.** To retain `marginal` lag correlations inside a hard window, pass `window_lags=True` (see its docstring for snapshot memory sizing). `ew_cov` refuses `lags` alongside `window_size`.
 
-## Expect a window to begin again after a wild value
-
-**A value some `1e8` times its column's spread empties the window as it leaves.** While it is inside, the running sums are at its scale, and a `float64` keeps none of the other rows' digits beside it: they cannot be recovered by subtracting it. So on the row after it leaves, the window begins again, for every column of the spec: `weight_sum` counts from 1, and predictions are null until the model's warm-up gates open. A smaller value costs no rows. Past about `1e5`, in a window of 200, the sums are rebuilt at the window's own scale as it leaves, and the fit is unchanged. The digits it cost the rows beside it are back once those rows have left too. `marginal` does neither, and keeps a wild value's rounding.
-
-To keep the window through such a value, give its row a weight of 0 or a null, so the model never learns it. [Data quality](../DATA-QUALITY.md) covers how to find them.
-
 ## Cap the snapshots' memory
 
 **Use `window_budget` to bound snapshot-ring memory per `(spec, group)` pair in MiB.** Snapshot memory scales linearly with stored snapshots: for a 20-column `ew_cov`, a 1,000-row window with per-row snapshots takes about `3 MB` per group, shrinking proportionally as snapshot spacing increases.

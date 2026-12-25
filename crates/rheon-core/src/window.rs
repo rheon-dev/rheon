@@ -345,7 +345,6 @@ impl WindowShadow {
                 ring: places,
                 decay: Products::default(),
                 limit: ring.limit.clone(),
-                guard: rebase::Guard::default(),
                 next: None,
                 emptied: ring.emptied,
                 newest_learned: ring.newest_learned,
@@ -901,11 +900,6 @@ pub struct Snapshots<S: Pack + Footprint + Clone> {
     /// state, and two rings that differ only here are equal.
     #[serde(skip)]
     limit: Limit,
-    /// How far the edge may move before the sums are tested again for what a
-    /// wild value took from them ([`rebase`]). Not state: it spares tests
-    /// that would find nothing, so a ring without it reads the same.
-    #[serde(skip)]
-    guard: rebase::Guard,
     /// The next learned row's stamp, which the caller hands before it steps
     /// the model ([`Self::stamp_next`]) and the step takes. Not state: the
     /// handed stamp is for one step, and a saved ring holds none.
@@ -1086,7 +1080,6 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
             ring: Ring::new(),
             decay: Products::default(),
             limit: Limit::default(),
-            guard: rebase::Guard::default(),
             next: None,
             emptied: false,
             newest_learned: None,
@@ -1256,7 +1249,6 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
             if let Some(bytes) = self.ring.pop_front() {
                 self.limit.held = self.limit.held.saturating_sub(bytes);
             }
-            self.guard.moved();
         }
     }
 
@@ -1375,7 +1367,6 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
         self.limit.held += snap.bytes();
         self.ring.push_offer(clock, now, self.decay, snap);
         self.emptied = true;
-        self.guard = rebase::Guard::default();
     }
 
     /// The ring a read at `now` reads, as one snapshot, for a copy of the
@@ -1399,7 +1390,6 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
             ring: Ring::new(),
             decay: self.decay,
             limit: Limit::default(),
-            guard: rebase::Guard::default(),
             next: None,
             emptied: self.emptied,
             newest_learned: self.newest_learned,
@@ -1442,7 +1432,6 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
             ring: _,
             decay,
             limit,
-            guard,
             next,
             emptied,
             newest_learned,
@@ -1454,7 +1443,6 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
         *since = self.since;
         *decay = self.decay;
         *limit = Limit::default();
-        *guard = rebase::Guard::default();
         *next = None;
         *emptied = self.emptied;
         *newest_learned = self.newest_learned;
@@ -1639,8 +1627,6 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
         }
         self.decay.take(lams);
         self.since = self.since.saturating_add(1);
-        // The row may be one the rows the guard stands on do not hold.
-        self.guard = rebase::Guard::default();
         if self.limit.over.is_some() {
             return false;
         }
@@ -1773,7 +1759,6 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
                     self.every = self.every.saturating_mul(2);
                     self.spacing *= 2.0;
                     self.limit.held = self.bytes();
-                    self.guard = rebase::Guard::default();
                 }
             }
         }
@@ -2207,32 +2192,11 @@ fn truncated_parts(
     f: f64,
     work: &mut TruncWork,
 ) -> Option<(f64, Option<f64>)> {
-    let now = rebase::Sums::of(cov);
-    subtract::<true>(now, old, f, |i, row| cov.held_from(i, row), work)
-}
-
-/// [`truncated_parts`] of any sums, a snapshot's as well as the live ones:
-/// `held` gives the value a feature has held on every row since a learned
-/// row, where the caller keeps the runs that know.
-///
-/// `READ` says the result is read as a window, where a variance that is only
-/// rounding is no spread and takes its co-moments with it. Sums kept to be
-/// subtracted from later ones ([`rebase`]) keep both as the subtraction
-/// leaves them: a co-moment with a wild feature is linear in it, and has
-/// digits where the feature's square has none.
-#[inline]
-fn subtract<const READ: bool>(
-    now: rebase::Sums<'_>,
-    old: &Moments,
-    f: f64,
-    held: impl Fn(usize, u64) -> Option<f64>,
-    work: &mut TruncWork,
-) -> Option<(f64, Option<f64>)> {
-    let k = now.m.len();
-    let w_now = now.w;
+    let k = cov.k();
+    let w_now = cov.n_eff();
     let w_old = f * old.w;
     let w = w_now - w_old;
-    if w <= EMPTY_FRACTION * w_now || !w.is_finite() || !now.holds_rows_past(old.rows) {
+    if w <= EMPTY_FRACTION * w_now || !w.is_finite() || !old.holds_rows(cov) {
         return None;
     }
     // `ratio = W_u / W_R` and `g = W / W_R`, so `C_R = g·C - ratio·C_u -
@@ -2246,16 +2210,16 @@ fn subtract<const READ: bool>(
     } = work;
     let d = sized(d, k);
     for (i, di) in d.iter_mut().enumerate() {
-        *di = old.m[i] - now.m[i];
+        *di = old.m[i] - cov.mean(i);
     }
     let mean = sized(mean, k);
     for (i, mi) in mean.iter_mut().enumerate() {
-        *mi = now.m[i] - ratio * d[i];
+        *mi = cov.mean(i) - ratio * d[i];
     }
     // The lower triangles alone: both matrices keep no other
     // ([`crate::LowerTriangle`]), and `set_moments` reads no other. Every
     // entry of `cen` is written below.
-    let (c_now, c_old) = (now.c, old.c.packed());
+    let (c_now, c_old) = (cov.comoments().packed(), old.c.packed());
     let cen = sized(cen, c_now.len());
     let unresolved = sized(unresolved, k);
     for i in 0..k {
@@ -2281,8 +2245,8 @@ fn subtract<const READ: bool>(
         // hold that term to, the mutants of 2026-09-27 showed). Its
         // rounding through `d`, the means' at the level, does (task 217).
         let terms = g * c_now[ii] + ratio * c_old[ii];
-        let level = ratio * g * d[i].abs() * (now.m[i].abs() + old.m[i].abs());
-        unresolved[i] = READ && cen[ii] <= rounding_floor(terms + level);
+        let level = ratio * g * d[i].abs() * (cov.mean(i).abs() + old.m[i].abs());
+        unresolved[i] = cen[ii] <= rounding_floor(terms + level);
     }
     for i in (0..k).filter(|&i| unresolved[i]) {
         no_spread(cen, k, i);
@@ -2297,7 +2261,7 @@ fn subtract<const READ: bool>(
     // 1e-12 under a long window and a long half-life: review 2026-09-25.)
     if let Some(rows) = old.rows {
         for (i, m) in mean.iter_mut().enumerate() {
-            if let Some(value) = held(i, rows + 1) {
+            if let Some(value) = cov.held_from(i, rows + 1) {
                 *m = value;
                 no_spread(cen, k, i);
             }
@@ -2311,7 +2275,19 @@ fn subtract<const READ: bool>(
     // view carries the sum whose Kish size is the window's count of rows,
     // which the weight's subtraction keeps its digits for, and 0 (no size)
     // in a snapshot with no count (`crate::sqsum::window_sum`; PLAN 778).
-    Some((w, now.window_q(old.rows, (old.q, old.ql), f, w)))
+    let q = match (cov.q_sum(), old.q) {
+        (Some(q_now), Some(q_then)) => {
+            let rows = old.rows.map(|r| cov.rows_learned().saturating_sub(r));
+            Some(crate::sqsum::window_sum(
+                w,
+                crate::sqsum::window_q(q_now, cov.q_lo(), q_then, old.ql, f, rows),
+                cov.rows_learned(),
+                old.rows,
+            ))
+        }
+        _ => None,
+    };
+    Some((w, q))
 }
 
 #[cfg(test)]
@@ -2665,45 +2641,32 @@ fn truncated_diag_parts(
     f: f64,
     work: &mut TruncWork,
 ) -> Option<(f64, Option<f64>)> {
-    let now = rebase::Sums::of_diag(cov);
-    subtract_diag::<true>(now, old, f, |i, row| cov.held_from(i, row), work)
-}
-
-/// [`subtract`] of the diagonal alone.
-#[inline]
-fn subtract_diag<const READ: bool>(
-    now: rebase::Sums<'_>,
-    old: &DiagMoments,
-    f: f64,
-    held: impl Fn(usize, u64) -> Option<f64>,
-    work: &mut TruncWork,
-) -> Option<(f64, Option<f64>)> {
-    let k = now.m.len();
-    let w_now = now.w;
+    let k = cov.k();
+    let w_now = cov.n_eff();
     let w_old = f * old.w;
     let w = w_now - w_old;
-    if w <= EMPTY_FRACTION * w_now || !w.is_finite() || !now.holds_rows_past(old.rows) {
+    if w <= EMPTY_FRACTION * w_now || !w.is_finite() || !old.holds_rows(cov) {
         return None;
     }
     let (ratio, g) = (w_old / w, w_now / w);
     let TruncWork { d, mean, cen, .. } = work;
     let d = sized(d, k);
     for (i, di) in d.iter_mut().enumerate() {
-        *di = old.m[i] - now.m[i];
+        *di = old.m[i] - cov.mean(i);
     }
     let mean = sized(mean, k);
     for (i, mi) in mean.iter_mut().enumerate() {
-        *mi = now.m[i] - ratio * d[i];
+        *mi = cov.mean(i) - ratio * d[i];
     }
-    let (c_now, c_old) = (now.c, &old.v);
+    let (c_now, c_old) = (cov.comoments(), &old.v);
     // Every entry is written below.
     let cen = sized(cen, k);
     for i in 0..k {
         let c = g * c_now[i] - ratio * c_old[i] - ratio * g * d[i] * d[i];
         let c = crate::solve::clamp_rounding(c);
         let terms = g * c_now[i] + ratio * c_old[i];
-        let level = ratio * g * d[i].abs() * (now.m[i].abs() + old.m[i].abs());
-        cen[i] = if READ && c <= rounding_floor(terms + level) {
+        let level = ratio * g * d[i].abs() * (cov.mean(i).abs() + old.m[i].abs());
+        cen[i] = if c <= rounding_floor(terms + level) {
             0.0
         } else {
             c
@@ -2711,14 +2674,26 @@ fn subtract_diag<const READ: bool>(
     }
     if let Some(rows) = old.rows {
         for i in 0..k {
-            if let Some(value) = held(i, rows + 1) {
+            if let Some(value) = cov.held_from(i, rows + 1) {
                 mean[i] = value;
                 cen[i] = 0.0;
             }
         }
     }
     // As [`truncated_parts`]' Kish sum.
-    Some((w, now.window_q(old.rows, (old.q, old.ql), f, w)))
+    let q = match (cov.q_sum(), old.q) {
+        (Some(q_now), Some(q_then)) => {
+            let rows = old.rows.map(|r| cov.rows_learned().saturating_sub(r));
+            Some(crate::sqsum::window_sum(
+                w,
+                crate::sqsum::window_q(q_now, cov.q_lo(), q_then, old.ql, f, rows),
+                cov.rows_learned(),
+                old.rows,
+            ))
+        }
+        _ => None,
+    };
+    Some((w, q))
 }
 
 /// The rounding a window's subtraction leaves in a variance formed from
@@ -2774,8 +2749,6 @@ pub fn truncated_scalar(
     }
     Some((w, mean + (f * w_old / w) * (mean - mean_old)))
 }
-
-pub(crate) mod rebase;
 
 #[cfg(test)]
 mod late_growth_tests;

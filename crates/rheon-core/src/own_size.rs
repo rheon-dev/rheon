@@ -107,21 +107,6 @@ pub(crate) fn after_late(m: f64, held: f64, weight: f64, age: f64) -> f64 {
     }
 }
 
-/// The mean weight of the rows left where those behind a mean `m_old` of
-/// weight `w_old` are taken from those behind `m` of weight `w`: `(W − W_u) /
-/// (W/m − W_u/m_u)`, each term of the denominator a decayed count of rows.
-/// `m` where no row is left, or the sums cancel to their rounding.
-#[inline]
-pub(crate) fn left((m, w): (f64, f64), (m_old, w_old): (f64, f64)) -> f64 {
-    let count = w / m - w_old / m_old;
-    let left = (w - w_old) / count;
-    if count > 0.0 && left.is_finite() && left > 0.0 {
-        left
-    } else {
-        m
-    }
-}
-
 /// The decay the next step's row has already taken, where it is learned
 /// late, and its age in clock units
 /// ([`crate::OnlineModel::hold_row_age`]). Not state: a copy starts without

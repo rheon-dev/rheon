@@ -1,8 +1,0 @@
-[[equivalent]]
-file = "crates/rheon-core/src/own_size.rs"
-function = "left"
-mutation = "replace > with >="
-line_has = "if count > 0.0 && left.is_finite() && left > 0.0 {"
-columns = [14]
-why = """the two part only at a `count` of 0, where `left = (w - w_old) / count` \
-is infinite or NaN and `left.is_finite()` refuses it"""

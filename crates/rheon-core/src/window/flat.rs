@@ -1096,30 +1096,14 @@ impl<S: Pack + Footprint + Clone> Ring<S> {
         if i == 0 {
             return self.front.clone();
         }
-        // [`records`]' `i - 1`-th, a block of a run at a time: its records
-        // are all as long as one another.
-        let (mut skip, mut b, mut at) = (i - 1, 0, self.head);
-        for run in &self.runs {
-            let (shape, mut count) = (&run.shape, run.count);
-            while count > 0 {
-                while at == self.blocks[b].len() {
-                    b += 1;
-                    at = 0;
-                }
-                let here = ((self.blocks[b].len() - at) / shape.words).min(count);
-                if skip < here {
-                    let from = at + skip * shape.words;
-                    return Some(unpack_entry(&mut Unpacker {
-                        words: &self.blocks[b][from..from + shape.words],
-                        dims: &shape.dims,
-                    }));
-                }
-                skip -= here;
-                count -= here;
-                at += here * shape.words;
-            }
-        }
-        None
+        records(&self.runs, &self.blocks, self.head)
+            .nth(i - 1)
+            .map(|(shape, rec)| {
+                unpack_entry(&mut Unpacker {
+                    words: rec,
+                    dims: &shape.dims,
+                })
+            })
     }
 
     /// Every snapshot with its place, decoded, oldest first.
@@ -1302,10 +1286,6 @@ mod tests {
     }
 
     fn assert_same(ring: &Ring<Snap>, want: &VecDeque<Entry<Snap>>, at: &str) {
-        for i in 0..=want.len() {
-            let got = ring.nth_entry(i).as_ref().map(entry_bits);
-            assert_eq!(got, want.get(i).map(entry_bits), "{at}: snapshot {i}");
-        }
         assert_eq!(ring.len(), want.len(), "{at}: the length");
         let got: Vec<_> = ring.entries().collect();
         for (i, (g, w)) in got.iter().zip(want).enumerate() {

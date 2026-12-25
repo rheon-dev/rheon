@@ -317,12 +317,6 @@ impl EwCovDiag {
         self.runs.started_by(self.k, i, row)
     }
 
-    /// [`EwCov::last_value`].
-    pub(crate) fn last_value(&self, i: usize) -> Option<f64> {
-        let (x, start) = self.runs.get(i)?;
-        (start != u64::MAX).then_some(x)
-    }
-
     /// One observation with decay `lam` and weight `w`, [`EwCov::update`]'s
     /// arithmetic on the diagonal (the [module docs](self)): `O(k)`.
     pub fn update(&mut self, x: &[f64], lam: f64, w: f64) {
@@ -479,27 +473,6 @@ impl EwCovDiag {
         self.q_sum = q_sum;
         self.q_lo = self.q_lo.map(|_| 0.0);
         self.runs.forget();
-    }
-
-    /// [`EwCov::stand_on`].
-    pub(crate) fn stand_on(&mut self, view: &EwCovDiag) {
-        self.m.copy_from_slice(&view.m);
-        self.m_lo.fill(0.0);
-        self.v.copy_from_slice(&view.v);
-        self.w_sum = view.w_sum;
-        self.q_sum = view.q_sum;
-        self.q_lo = self.q_lo.map(|_| 0.0);
-        self.precision_scale = view.precision_scale;
-    }
-
-    /// [`EwCov::start_over`].
-    pub(crate) fn start_over(&mut self) {
-        self.m.fill(0.0);
-        self.m_lo.fill(0.0);
-        self.v.fill(0.0);
-        self.w_sum = 0.0;
-        self.q_sum = self.q_sum.map(|_| 0.0);
-        self.q_lo = self.q_lo.map(|_| 0.0);
     }
 
     /// The precision prior of a window's view, once `w_sum` is the window's,

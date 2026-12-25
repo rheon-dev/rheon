@@ -1984,35 +1984,6 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
-- **A window without a half-life no longer keeps a wild value's rounding for
-  good** (PLAN 981). `ewridge`, `lasso`, `ar`, `vector_ar`, `ew_cov` and
-  `ew_class` subtract a snapshot of their running sums at the window's edge.
-  With no half-life the sums never shrink, so one value of 1e9 beside a spread
-  of 1 left them at 1e18, every later row was rounded at that scale, and the
-  window read those roundings to the end of the stream. Over the rows from two
-  windows after the value, against the same stream without it and in standard
-  deviations of the output: 1e6 left 2e-5 to 2e-4 and 1e7 up to 2.3e-2; from
-  1e8, `ewridge` and the two autoregressions were null on every row or nearly,
-  and `lasso`, `ew_cov` and `ew_class` were off by 25, 2.9 and 2.7. All six are
-  now the stream's without the value, within rounding.
-  - Once the part taken off is 2^26 times what is left of a variance, so that
-    over half its digits are gone, the sums are rebuilt at the window's own
-    scale. What the window reads on that row does not change.
-  - Where what is left is no larger than its rounding can be, from a value of
-    some 1e8 spreads, no digit is left to rebuild from. The window starts over
-    from the next row, for every column of the spec, and `weight_sum` counts
-    from there. The row the value leaves on is still read before that.
-  - Rows that shared the window with a value were rounded beside it, so the
-    first window after it can still be off, by up to 7e-3 at 1e7, and
-    can start over within that window where a few rows are left without digits.
-  - No other stream changes a bit. A state saved by 2.2.0 that holds such a
-    value is rebuilt on its next learned row.
-  - A windowed row costs 0.2% to 1.5% more instructions, and a wild value one
-    pass over the snapshots as it leaves: on a stream with one in every window
-    of 200 rows a row costs 3.8 times as much for `ewridge` at 2 features, 1.6
-    for `ew_cov` and 1.3 for `ew_class`.
-  - `marginal` does not do this yet, and `spectral`, which sums its blocks
-    afresh, never needed it.
 - **A row of weight 0 that begins a session no longer reads a `settled_frac`
   below 0, and a restarted parent no longer hands its coefficients down early**
   (PLAN 1033). Both are under `embargo` with `drift_action="reset"`, and 2.2.0

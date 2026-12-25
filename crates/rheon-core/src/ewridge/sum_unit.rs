@@ -43,12 +43,8 @@ impl EwRidge {
     /// Set the targets' mean weights a shard merge pooled, and solve at
     /// them.
     pub(crate) fn set_sum_units(&mut self, m: Vec<f64>) {
-        self.set_own_sizes(m);
-        self.solve();
-    }
-
-    pub(super) fn set_own_sizes(&mut self, m: Vec<f64>) {
         self.own_size = (!crate::own_size::unit(&m)).then(|| Box::new(m));
+        self.solve();
     }
 
     /// Target `j`'s prior weight as its solve adds it (PLAN 802):
@@ -85,8 +81,15 @@ impl EwRidge {
             return live;
         };
         let (w, w_old) = (self.acc.wj[j], old.acc.weight_of(j));
-        let then = crate::own_size::of(&old.own_size, j);
-        crate::own_size::left((live, w), (then, f * w_old))
+        let count = w / live - f * w_old / crate::own_size::of(&old.own_size, j);
+        let m = (w - f * w_old) / count;
+        // A target with no row inside has no fit, and one whose sums cancel
+        // to the rounding no mean: the mean over its rows so far.
+        if count > 0.0 && m.is_finite() && m > 0.0 {
+            m
+        } else {
+            live
+        }
     }
 
     /// Each target's mean weight after a row of `weight` at decay `lam`

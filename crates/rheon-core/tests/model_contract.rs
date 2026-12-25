@@ -32,7 +32,6 @@ include!("model_contract/recovery_since_2_0.rs");
 include!("model_contract/stamped.rs");
 include!("model_contract/kish_floor.rs");
 include!("model_contract/kish_window.rs");
-include!("model_contract/window_rebuild.rs");
 include!("model_contract/settled_sizes.rs");
 include!("model_contract/weight_scale.rs");
 include!("model_contract/late_rows.rs");
