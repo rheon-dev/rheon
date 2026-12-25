@@ -1,0 +1,64 @@
+[[equivalent]]
+file = "crates/rheon-core/src/calibration/clock_hac.rs"
+function = "chol2"
+mutation = "replace > with >="
+line_has = "if !(m00 > 0.0 && m00.is_finite() && m01.is_finite() && m11.is_finite()) {"
+why = """at `m00 = 0` `l10 = m01/0` is NaN or infinite, so `d11 = m11 - l10²` is NaN or -inf and the next guard returns None"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/calibration/clock_hac.rs"
+function = "chol2"
+mutation = "replace && with ||"
+line_has = "if !(m00 > 0.0 && m00.is_finite() && m01.is_finite() && m11.is_finite()) {"
+why = "a `||` only lets more through, and each extra value makes `l00`, `l11` or `d11` fail a later guard"
+
+[[equivalent]]
+file = "crates/rheon-core/src/calibration/clock_hac.rs"
+function = "chol2"
+mutation = "replace > with >="
+line_has = "if !(d11 > 0.0 && d11.is_finite()) {"
+why = """at `d11 = 0`, `l11 = 0` fails the last guard's `l11 > 0.0`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/calibration/clock_hac.rs"
+function = "chol2"
+mutation = "replace && with ||"
+line_has = "if !(d11 > 0.0 && d11.is_finite()) {"
+why = """a negative finite `d11` gives `l11 = NaN` and an infinite one `l11 = inf`, \
+each refused by the last guard"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/calibration/clock_hac.rs"
+function = "chol2"
+mutation = "replace > with >="
+line_has = "(l00 > 0.0 && l11 > 0.0 && l00.is_finite() && l10.is_finite() && l11.is_finite())"
+why = "`l00` and `l11` are roots of finite positives, so above 0"
+
+[[equivalent]]
+file = "crates/rheon-core/src/calibration/clock_hac.rs"
+function = "chol2"
+mutation = "replace && with ||"
+line_has = "(l00 > 0.0 && l11 > 0.0 && l00.is_finite() && l10.is_finite() && l11.is_finite())"
+why = "`l00`, `l11` and `l10` are finite here: a non-finite `l10` left `d11` non-finite above"
+
+[[equivalent]]
+file = "crates/rheon-core/src/calibration/clock_hac.rs"
+function = "ClockHac::try_update"
+mutation = "replace * with /"
+line_has = "let u = [we * z[0], we * z[1]];"
+columns = [21]
+why = """`z[0]` is 1.0, so `we * z[0]` and `we / z[0]` are both `we`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/calibration.rs"
+function = "Coverage::update"
+mutation = "replace > with >="
+line_has = "if self.lags > 0 {"
+why = "at `lags = 0` the ring stays empty and `g` is `None`"
+
+[[equivalent]]
+file = "crates/rheon-core/src/calibration/clock_hac.rs"
+function = "ClockHac::wald"
+mutation = "replace && with ||"
+line_has = "if !(dc[0].is_finite() && dc[1].is_finite()) {"
+why = "a non-finite coefficient makes `q` non-finite, and `wald_of` returns None"

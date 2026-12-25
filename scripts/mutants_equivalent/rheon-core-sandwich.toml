@@ -1,0 +1,204 @@
+[[equivalent]]
+file = "crates/rheon-core/src/sandwich.rs"
+function = "Sandwich::update"
+mutation = "replace > with >="
+line_has = "if self.lags > 0 {"
+why = """the guard spares the ring's push at no lags; let through at \
+`lags = 0`, the row is pushed and `truncate(0)` drops it at once, so the \
+ring stays empty as before"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sandwich.rs"
+function = "QuantileDensity::bandwidth"
+mutation = "replace && with ||"
+line_has = "if !(n.is_finite() && lo > 0.0 && hi < 1.0) {"
+why = """where the guard returns early, the body would return `None` too: \
+past `(0, 1)`, `ndtri` is NaN, or infinite at 0 and 1, so `h` is not a finite \
+number above 0; at an infinite Kish count `hall_sheather` is 0 and `h` is 0; \
+a NaN count makes `h` NaN. Where the guard passes, the looser condition passes"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sandwich.rs"
+function = "QuantileDensity::bandwidth"
+mutation = "replace > with >="
+line_has = "if !(n.is_finite() && lo > 0.0 && hi < 1.0) {"
+why = """where the guard returns early, the body would return `None` too: \
+past `(0, 1)`, `ndtri` is NaN, or infinite at 0 and 1, so `h` is not a finite \
+number above 0; at an infinite Kish count `hall_sheather` is 0 and `h` is 0; \
+a NaN count makes `h` NaN. Where the guard passes, the looser condition passes"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sandwich.rs"
+function = "QuantileDensity::bandwidth"
+mutation = "replace < with <="
+line_has = "if !(n.is_finite() && lo > 0.0 && hi < 1.0) {"
+why = """where the guard returns early, the body would return `None` too: \
+past `(0, 1)`, `ndtri` is NaN, or infinite at 0 and 1, so `h` is not a finite \
+number above 0; at an infinite Kish count `hall_sheather` is 0 and `h` is 0; \
+a NaN count makes `h` NaN. Where the guard passes, the looser condition passes"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sandwich.rs"
+function = "Sandwich::add_penalty"
+mutation = "replace && with ||"
+line_has = "if self.intercept && i > 0 {"
+why = """`c` is called only for a position above 0, and only where `p0`, so only \
+with an intercept (the slopes-alone arm `continue`s): `i > 0` and `i >= 0` \
+agree there, and so do `&&` and `||`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sandwich.rs"
+function = "Sandwich::add_penalty"
+mutation = "replace > with >="
+line_has = "if self.intercept && i > 0 {"
+why = """`c` is called only for a position above 0, and only where `p0`, so only \
+with an intercept (the slopes-alone arm `continue`s): `i > 0` and `i >= 0` \
+agree there, and so do `&&` and `||`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sandwich.rs"
+function = "Sandwich::add_penalty"
+mutation = "delete -"
+line_has = "(0, j) => -p0 * c(j),"
+why = """this arm writes row 0 of the bread, above its diagonal, which the \
+factorization never reads (`solve.rs`'s `rung_entry` is 0 there and its \
+jitter reads the diagonal alone)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sandwich.rs"
+function = "Sandwich::add_penalty"
+mutation = "replace * with +"
+line_has = "(0, j) => -p0 * c(j),"
+why = """this arm writes row 0 of the bread, above its diagonal, which the \
+factorization never reads (`solve.rs`'s `rung_entry` is 0 there and its \
+jitter reads the diagonal alone)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sandwich.rs"
+function = "Sandwich::add_penalty"
+mutation = "replace * with /"
+line_has = "(0, j) => -p0 * c(j),"
+why = """this arm writes row 0 of the bread, above its diagonal, which the \
+factorization never reads (`solve.rs`'s `rung_entry` is 0 there and its \
+jitter reads the diagonal alone)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sandwich.rs"
+function = "Sandwich::sandwiches"
+mutation = "replace && with ||"
+line_has = "if self.intercept && !centred {"
+columns = [27]
+why = """the first of the two such guards only fills `c`, the origin, which the \
+second alone reads, under this same condition: through the origin or \
+centred, `c` is formed and never read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sandwich.rs"
+function = "Sandwich::add_lags_both"
+mutation = "replace == with !="
+line_has = "if b == 0.0 && w == 0.0 {"
+columns = [30]
+why = """Bartlett's weight `b = 1 - l/(L+1)` is above 0 at every lag `l <= L` \
+kept, so `b == 0.0` is false, and with it the whole condition"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sandwich.rs"
+function = "Sandwich::wald_windowed_small"
+mutation = "replace == with !="
+line_has = "if off == 1 {"
+why = """`pos[0]` is 0 from its initializer already, and without an intercept the \
+loop that follows writes `pos[0]` over: the same positions either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sandwich.rs"
+function = "Sandwich::wald_windowed_small"
+mutation = "replace > with >="
+line_has = "if !(diag > 0.0 && diag.is_finite()) {"
+columns = [23]
+why = """a bread pivot of exactly 0 passes: its inverse is infinite, every solved \
+column then holds an entry that is not finite, every diagonal of `U' M U` \
+with it, and Bartlett's statistic, read first, is `None` as before"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sandwich.rs"
+function = "Sandwich::wald_windowed_small"
+mutation = "replace + with *"
+line_has = "for i in j + 1..p {"
+why = """the loop then starts at `i = j` and writes the factor's diagonal entry \
+over, which nothing reads: the solves divide by `inv_diag`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sandwich.rs"
+function = "Sandwich::wald_windowed_small"
+mutation = "replace * with /"
+line_has = "sub[b * q + a] = val;"
+why = """`b < q`, so the index is `a`, in row 0 above the diagonal; the factor \
+reads the diagonal and below alone, and `sub[b * q + a]` is above it too"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sandwich.rs"
+function = "Sandwich::wald_windowed_small"
+mutation = "replace > with >="
+line_has = "if !(a00 > 0.0 && a00.is_finite()) {"
+columns = [26]
+why = """a variance of exactly 0 (either sign) passes: with one coefficient \
+`d² / a00` is then not finite and the result is `None`; with two, `l00` is 0, \
+`l10` is infinite or NaN and `d1` fails its own check"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sandwich.rs"
+function = "Sandwich::wald_windowed_small"
+mutation = "replace > with >="
+line_has = "if !(d1 > 0.0 && d1.is_finite()) {"
+why = """a second pivot of exactly 0 passes: `y1` divides by 0, so the statistic \
+is not finite and is `None`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sandwich.rs"
+function = "Sandwich::wald_windowed_small"
+mutation = "replace > with >="
+line_has = "                    diag -= ljk * ljk;\n                }\n                if !(diag > 0.0 && diag.is_finite()) {"
+columns = [27]
+why = """a pivot of exactly 0 passes: its `yj` divides by 0, the statistic is \
+then infinite or NaN to the end of the loop, and the last check gives `None`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sandwich.rs"
+function = "Sandwich::wald_windowed_small"
+mutation = "replace + with -"
+line_has = "ls[row_j + j] = ld;"
+why = """`row_j - j` lies in row `j - 1`, factorized and read for the last time, \
+or at 0 for `j = 0`; no factor's diagonal is read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sandwich.rs"
+function = "Sandwich::wald_windowed_small"
+mutation = "replace + with *"
+line_has = "for i in j + 1..q {"
+why = """the loop then starts at `i = j` and writes the factor's diagonal entry \
+over, which nothing reads"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sandwich.rs"
+function = "Sandwich::wald"
+mutation = "replace * with +"
+line_has = "mu.reserve(p * q);"
+why = """a capacity asked for before the pushes: the vector grows to the same \
+contents whatever is asked"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sandwich.rs"
+function = "Sandwich::wald"
+mutation = "replace * with /"
+line_has = "mu.reserve(p * q);"
+why = """a capacity asked for before the pushes: the vector grows to the same \
+contents whatever is asked"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sandwich.rs"
+function = "Sandwich::wald"
+mutation = "replace * with /"
+line_has = "sub[b * q + a] = val;"
+why = """`b < q`, so the index is `a`, in row 0 above the diagonal; the \
+factorization reads the diagonal and below alone, and `sub[b * q + a]` is \
+above it too"""

@@ -1,11 +1,11 @@
-# Brief: find and settle surviving mutants, batch AJ
+# Brief: find and settle surviving mutants, batch CF
 
-This file is the session's instructions, and `survivors-aj.txt` its input, with `strip_tests.py` as a tool. Delete all three, and `caught-aj.txt`,
+This file is the session's instructions, and `survivors-cf.txt` its input, with `strip_tests.py` as a tool. Delete all three, and `caught-cf.txt`,
 in the branch's last commit; they are not for merging.
 
 `cargo mutants` changes one operator at a time and runs the tests; a change that no test notices is a
 survivor. Each needs a test that fails when the change is made, or a proof that no input can tell the two
-apart. All must be settled before release 2.3.0. `survivors-aj.txt` lists 2776 mutants that NO run has
+apart. All must be settled before release 2.3.0. `survivors-cf.txt` lists 85 mutants that NO run has
 tested yet, so most of them will be caught by the tests in place: this session finds the survivors itself, by the steps
 below, then settles them. Measure the first run and choose the size of the next from it, at about 15 minutes a run. A coordinator reviews this branch, merges it, and
 alone runs the full gate and pushes `main`. The earlier batches of this branch are received; keep their tests as they are. Twenty-five other sessions have other files.
@@ -19,11 +19,11 @@ and mutation traps; commits `97206bfc5` and `35fe48c66` for the pattern.
 
 ## The files, in this order
 
-By top module: `garch` 2776;
-all under `crates/rheon-core/src/`. Take a module at a time, in the list's order. Line numbers are those of `main` at 0ab74ae5b. Other sessions may have settled known survivors in
+the lines merged on the evening of 2026-12-24: in rheon-core `dist_fit/student_t.rs`, `dist_fit/nig.rs`, `sgd.rs`, `ewridge.rs`, `ewridge/`, `window.rs`, `tobit.rs` and `tobit/refit.rs`; in rheon-polars `stream/label_delay.rs`, `stream.rs`, `stream/instance.rs` and `bank/new_bank.rs`. NOT all under rheon-core: they are;
+all under `crates/rheon-core/src/`. Take a module at a time, in the list's order. Line numbers are those of this branch, which now stands on the merged branch at d5d3698dd: fetch and reset to it before you start. Other sessions may have settled known survivors in
 these modules: none is in this list. Put your tests in files of your own.
-A sweep on GitHub works towards these files from the other end of the alphabet. If it reaches one of yours, the coordinator
-pushes its results here as `swept-caught.txt` and `swept-missed.txt`: fetch before each run and leave those out of it.
+The code is new, and most of it came with tests of its own: run those first. For the rheon-polars files read `rheon-polars` for `rheon-core` in the commands below, and run a mutant against `crates/rheon-polars/tests/` too (leave out `--cargo-arg=--lib`) before you call it a survivor. Other sessions have other lines of some of these files, so put your tests in files of your own. A mutant whose text is already in `scripts/mutants_equivalent/` or `scripts/mutants_tolerated/` needs only a check that the reason still holds. New test files end in
+`_tests.rs`.
 
 ## Which still survive
 
@@ -44,7 +44,7 @@ pushes its results here as `swept-caught.txt` and `swept-missed.txt`: fetch befo
    **A run is worth something only if its tests ran.** Two filters after `--`, or a misspelt one, make cargo test refuse or run
    nothing, and every mutant then reads as caught or as missed. Run the same command without a mutant first and see the number
    of tests; afterwards no log of a caught mutant may lack a failing test (`grep -L 'test result: FAILED' .../log/*`).
-4. Move the caught ones to `caught-aj.txt` at the root, keep those still missed in `survivors-aj.txt`, and push, so that a
+4. Move the caught ones to `caught-cf.txt` at the root, keep those still missed in `survivors-cf.txt`, and push, so that a
    restart repeats nothing.
 5. A mutant missed by the module's own tests may be caught by another. Before writing a test, make the
    mutation by hand and run `cargo test -p rheon-core --lib`; several mutants can share one such run only
@@ -59,8 +59,8 @@ value. Write that test first, prove it on a sample, and say how the rest follow.
    `crate::oracle`, never a copy of the code. Test both sides of every threshold. One test for mutants of one cause.
 2. Prove it: make the mutation by hand, see the test fail, restore the source, see it pass. Never commit a mutated source.
 3. If no input can tell the two apart, after you have tried to find one, add an entry with the reason to
-   `scripts/mutants_equivalent.toml`, in its neighbours' form. A tie, a difference by rounding or below the computation's own
-   error, or a loop made endless goes to `scripts/mutants_tolerated.toml` with its measured size. Correct the counts in
+   `scripts/mutants_equivalent/<crate>-<module>.toml` (one file a module on the merged branch; `rheon-core-dynamic_factor.toml` here), in its neighbours' form. A tie, a difference by rounding or below the computation's own
+   error, or a loop made endless goes to the file of the same name in `scripts/mutants_tolerated/` with its measured size. Correct the counts in
    `docs/TESTING.md` and run `tests/test_mutants_report.py`. A broken fast path with an exact fallback is not
    equivalent: hold it with a `cfg(test)` counter, as `crates/rheon-core/src/glm/cost_tests.rs` does.
 4. Commit and push after each group of mutants and at least every 30 minutes, whichever is sooner. The message lists the

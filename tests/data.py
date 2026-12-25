@@ -17,6 +17,7 @@ import time
 import urllib.error
 import urllib.request
 import zipfile
+from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
@@ -134,6 +135,33 @@ OFFLINE_SKIP = "offline: could not download "
 #: took a CI run down as a crash rather than a skip). An HTTP error is an
 #: ``OSError`` too, and is sorted by its status first (:func:`is_transient`).
 _TRANSIENT = (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException)
+
+
+def one_factor(df: pl.DataFrame, columns: Sequence[str] = ("y", "x0", "x1")) -> pl.DataFrame:
+    """``df`` with ``columns`` made a panel of one factor, an autoregression
+    at 0.6: loadings 1, -0.8, 1.2, 0.9 in turn, noise of standard deviation
+    0.7, each column's nulls and NaNs where they were. ``dynamic_factor`` needs one:
+    where a target is a line of two independent others, one factor fits that
+    target exactly, its variance keeps no degrees of freedom, and the start
+    is held on every row."""
+    rng = np.random.default_rng([905, df.height, len(columns)])
+    f, eps = 0.0, rng.standard_normal(df.height)
+    factor = np.empty(df.height)
+    for i, e in enumerate(eps):
+        f = 0.6 * f + float(e)
+        factor[i] = f
+    loadings = (1.0, -0.8, 1.2, 0.9)
+    new = {
+        c: loadings[j % 4] * factor + 0.7 * rng.standard_normal(df.height)
+        for j, c in enumerate(columns)
+    }
+    return df.with_columns(
+        pl.when(pl.col(c).is_null() | pl.col(c).is_nan())
+        .then(pl.col(c))
+        .otherwise(pl.Series(c, v))
+        .alias(c)
+        for c, v in new.items()
+    )
 
 
 def is_transient(e: BaseException) -> bool:

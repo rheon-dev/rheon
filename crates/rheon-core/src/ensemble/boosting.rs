@@ -245,6 +245,10 @@ pub struct OnlineBoostingClassifier<M> {
     /// The calibration of the emitted pool ([`PoolCalibrator`]), learned
     /// only where `cfg.calibration` is on.
     pool_calibrator: PoolCalibrator,
+    /// A late row's age, held for the next step
+    /// ([`OnlineModel::hold_row_age`](crate::OnlineModel::hold_row_age)).
+    #[serde(skip)]
+    row_age: crate::own_size::RowAge,
 }
 
 impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
@@ -295,6 +299,7 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
 
         Ok(Self {
             pending_d_clock: vec![0.0; cfg.n_models],
+            row_age: Default::default(),
             correct_weight: vec![0.0; cfg.n_models],
             wrong_weight: vec![0.0; cfg.n_models],
             order_position: (0..cfg.n_models).collect(),
@@ -823,6 +828,7 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
         weight: f64,
         out: &mut Step,
     ) {
+        let late = self.row_age.take_both();
         let need_oos = self.cfg.uses_adwin();
         let mut oos_preds = Vec::new();
         let (mut pools, mut tempered) = (Vec::new(), Vec::new());
@@ -886,8 +892,9 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
         // The calibration learns the row at its own weight, from the
         // tempered pools of the forecast it read, before any member learns.
         if pooled.calibrated {
+            let age = late.map(|(age, _)| age);
             self.pool_calibrator
-                .learn(&tempered, self.cfg.n_classes, c, weight);
+                .learn_late(&tempered, self.cfg.n_classes, c, weight, age);
         }
 
         // Feed out-of-sample 0/1 error into ADWIN before updating members.
@@ -949,6 +956,7 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
                     y: &y_one,
                     d_clock,
                     weight,
+                    late,
                 },
                 &mut scratch,
             );
@@ -996,6 +1004,20 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
         }
     }
 
+    /// A late row's age, for the next step
+    /// ([`OnlineModel::hold_row_age`](crate::OnlineModel::hold_row_age)): its
+    /// members learn the row at it, and the calibration counts it by it.
+    #[inline]
+    pub(crate) fn hold_row_age(&mut self, age: f64, clock: f64) {
+        self.row_age.hold(age, clock);
+    }
+
+    /// Drop a held age: the row it was for is refused.
+    #[inline]
+    pub(crate) fn drop_row_age(&mut self) {
+        self.row_age.take();
+    }
+
     /// `min_weight` set to `floor`, returning the one it held: the floor
     /// the bank reads a row it scores and does not step against.
     pub(crate) fn replace_min_weight(&mut self, floor: f64) -> f64 {
@@ -1028,6 +1050,9 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
         out
     }
 }
+
+#[cfg(test)]
+mod survivor_tests;
 
 #[cfg(test)]
 mod tests {

@@ -1,0 +1,10 @@
+[[tolerated]]
+file = "crates/rheon-core/src/rcf.rs"
+function = "draw_cut"
+mutation = "replace < with <="
+line_has = "if chosen.is_none() && r < acc {"
+kind = "tie"
+why = """the two part only where `r = total * u` equals a partial sum of the \
+spans, in one draw of about 2^53, or in half the draws where the spans are \
+subnormal: with two of 5e-324 the first is then drawn 0.25 of the time or 0.75, \
+where its share is 0.5, so neither is the better"""

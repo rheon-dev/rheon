@@ -259,10 +259,20 @@ def test_giacomini_white_matches_statsmodels_and_streams(instrument_lags, lags):
     ]
     H = np.column_stack(cols)
     Z = H * y[:, None]
-    S = S_hac_simple(Z, nlags=lags, weights_func=weights_bartlett)
+    # At positive lags about the mean score, against Sun's scaled F.
+    S = S_hac_simple(
+        Z - (Z.mean(axis=0) if lags else 0.0), nlags=lags, weights_func=weights_bartlett
+    )
     zs = Z.sum(axis=0)
     want_gw = float(zs @ np.linalg.solve(S, zs))
-    want_p = float(sp_stats.chi2.sf(want_gw, df=H.shape[1]))
+    q = H.shape[1]
+    if lags:
+        ratio = (lags + 1) / len(y)
+        a = ratio * (1 + (q - 1) * 2 / 3)
+        dof = max(math.ceil(1.5 / ratio), q) - q + 1
+        want_p = float(sp_stats.f.sf(want_gw / (q * (math.exp(a) + 1 + a) / 2), q, dof))
+    else:
+        want_p = float(sp_stats.chi2.sf(want_gw, df=q))
 
     assert got_df["n"][0] == len(y)
     assert got_df["df"][0] == H.shape[1]

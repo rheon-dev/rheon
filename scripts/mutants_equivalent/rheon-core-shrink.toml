@@ -1,0 +1,104 @@
+[[equivalent]]
+file = "crates/rheon-core/src/shrink.rs"
+function = "ExpCache::get_or"
+mutation = "replace | with ^"
+line_has = "if ((m0 | m1) | (m2 | m3)) != 0 {"
+columns = [17, 23, 29]
+why = """each `m` is all ones or zero, and at most one of them is all ones: a key \
+is inserted only on a miss, so no two slots hold the same bits, and the four \
+empty slots hold four different NaNs. So `|` and `^` of them agree"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/shrink.rs"
+function = "ExpCache::get_or"
+mutation = "replace | with ^"
+line_has = "let out = ((v0 & m0) | (v1 & m1)) | ((v2 & m2) | (v3 & m3));"
+columns = [34, 47, 60]
+why = """as above: at most one `v & m` is not zero, the one slot holding the \
+step, so `|` and `^` of the four agree"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/shrink.rs"
+function = "aarch64_neon"
+mutation = "replace aarch64_neon -> Option<pulp::aarch64::Neon> with None"
+line_has = "static NEON: std::sync::OnceLock<Option<pulp::aarch64::Neon>>"
+why = """the function is `#[cfg(target_arch = "aarch64")]`'s: it is not compiled \
+where the tests and the mutation pass run (x86-64), so no test there can run it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/shrink.rs"
+function = "aarch64_neon"
+mutation = "replace aarch64_neon -> Option<pulp::aarch64::Neon> with Some(Default::default())"
+line_has = "static NEON: std::sync::OnceLock<Option<pulp::aarch64::Neon>>"
+why = """as above: not compiled where the mutation pass runs"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/shrink.rs"
+function = "corr_frob2_and_fourth_in"
+mutation = "replace < with <="
+line_has = "if scratch.len() < 3 * k {"
+why = """the two part only where `scratch.len() == 3 * k`, and resizing a \
+vector to its own length changes nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/shrink.rs"
+function = "DiagFourth::learn_plain"
+mutation = "replace < with <="
+line_has = "if scratch.len() < 5 * k {"
+why = """the two part only where `scratch.len() == 5 * k`, and resizing a \
+vector to its own length changes nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/shrink.rs"
+function = "DiagFourth::learn_scaled"
+mutation = "replace > with >="
+line_has = "let want_d = if ad > 0.0 && ad.is_finite() {"
+why = """the guard only repeats `steps_past`'s own: it gives -100000 for 0, \
+as the other branch does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/shrink.rs"
+function = "DiagFourth::learn_scaled"
+mutation = "replace && with ||"
+line_has = "let want_d = if ad > 0.0 && ad.is_finite() {"
+why = """`ad` is `|d_i|`: the guard only repeats `steps_past`'s own, which \
+gives -100000 for 0, infinity and NaN, as the other branch does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/shrink.rs"
+function = "DiagFourth::learn_scaled"
+mutation = "replace > with >="
+line_has = "let want_c = if cii > 0.0 && cii.is_finite() {"
+why = """as for `want_d`: `steps_past` gives -100000 for 0 itself"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/shrink.rs"
+function = "DiagFourth::learn_scaled"
+mutation = "replace && with ||"
+line_has = "let want_c = if cii > 0.0 && cii.is_finite() {"
+why = """as for `want_d`: `steps_past` gives -100000 for every value the \
+guard excludes, a negative one included"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/shrink.rs"
+function = "DiagFourth::learn_scaled"
+mutation = "replace > with >="
+line_has = "} else if lb > 0 {"
+why = """the two part only at `lb == 0`, where the later branches give 0 as \
+well: `want.max(0)` of a `want` under -128 is 0, and otherwise 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/shrink.rs"
+function = "<impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd"
+mutation = "replace > with >="
+line_has = "if n > 0 {"
+why = """`n` counts the whole lanes; at 0 every slice the block takes is empty \
+and its loop runs no pass"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/shrink.rs"
+function = "<impl pulp::WithSimd for DiagFourthLanes<'_>>::with_simd"
+mutation = "replace > with >="
+line_has = "if nt > 0 {"
+why = """as above, for the tail: at `nt == 0` the slices are empty and the \
+loop runs no pass"""

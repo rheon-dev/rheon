@@ -56,7 +56,7 @@ MODELS = [
     ("quantile", {"quantile": 0.5}),
     ("ftrl", {}),
     ("sgd", {"learning_rate": 0.01}),
-    ("fm", {"n_factors": 3, "learning_rate": 0.02}),
+    ("fm", {"n_factors": 3}),
     ("tobit", {}),
     ("pa", {}),
     ("glm", {}),

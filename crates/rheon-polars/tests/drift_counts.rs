@@ -203,7 +203,7 @@ fn the_counts_are_null_on_another_kind() {
     let mut bank = Bank::new(vec![serde_json::from_str(text).unwrap()]).unwrap();
     bank.fit_predict(&frame()).unwrap();
     let s = bank.summary(0, None).unwrap();
-    for c in ["n_replaced", "n_dropped"] {
+    for c in ["n_replaced", "n_dropped", "n_passed_over"] {
         assert_eq!(s.column(c).unwrap().null_count(), s.height(), "{c}");
     }
 }

@@ -1424,3 +1424,6 @@ mod tests {
         assert!(d.n_eff() > 0.0);
     }
 }
+
+#[cfg(test)]
+mod mutant_tests;

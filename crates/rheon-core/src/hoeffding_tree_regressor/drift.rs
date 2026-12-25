@@ -780,3 +780,7 @@ fn remap_link(link: Link, bmap: &[u32], lmap: &[u32]) -> Link {
         Link::LeafAlt(l) => Link::LeafAlt(lmap[l] as usize),
     }
 }
+
+#[cfg(test)]
+#[path = "drift_node_tests.rs"]
+mod node_tests;

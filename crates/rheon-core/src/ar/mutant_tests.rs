@@ -61,7 +61,11 @@ fn a_ridge_or_a_spacing_out_of_range_is_refused() {
             ridge,
             ..cfg(vec![1], 0)
         };
-        assert!(c.validate().is_err(), "ridge {ridge}");
+        let why = c.validate().expect_err("refused");
+        assert!(
+            why.contains("to 0 for least squares"),
+            "ridge {ridge}: {why}"
+        );
     }
 }
 
@@ -217,7 +221,8 @@ fn a_window_is_settled_and_read_at_a_stamp() {
     assert!(!key.same(&crate::CutKey::UNMOVED));
     assert!(m.read_key_holds(later, &key));
     assert!(!m.read_key_holds(later, &crate::CutKey::UNMOVED));
-    // A row target 0 has no value on leaves only target 1 to read anew.
+    // Every fit takes every row, so after a row target 0 has no value on,
+    // the first fit's key still holds.
     let mut one = m.clone();
     one.step(&[], &[None, Some(10.0)], 1.0, 1.0);
     let at = Stamp::from(31.0);
@@ -288,4 +293,17 @@ fn the_window_budget_is_the_groups() {
     let one = refuse.fits[0].window_over_budget().unwrap().0;
     assert_eq!(over, 2 * one);
     let _ = full;
+}
+
+/// The prediction under a floor of 0 is the one the model's own floor, 0,
+/// gives, settled or not.
+#[test]
+fn the_floored_predictions_read_the_model() {
+    let mut m = fed(cfg(vec![1], 0), &series(20));
+    let want = m.predict(&[], 1.0);
+    assert!(want.pred[0].is_finite());
+    let floored = m.predict_with_floor(&[], &[None], 1.0, 0.0);
+    assert_eq!(floored.pred, want.pred);
+    let settled = m.predict_settled_with_floor(&[], &[None], 1.0, 0.0);
+    assert_eq!(settled.pred, want.pred);
 }

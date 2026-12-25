@@ -1,0 +1,49 @@
+[[tolerated]]
+file = "crates/rheon-core/src/bandit.rs"
+function = "ArmState::fold_centred"
+mutation = "replace < with <="
+line_has = "if a_share < crate::comp::FORGOTTEN {"
+kind = "tie"
+why = """`a_share == FORGOTTEN` exactly: the two arms are the same mean in exact arithmetic"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/bandit.rs"
+function = "Bandit::coefficients"
+mutation = "replace || with &&"
+line_has = "if !has_ctx || ak == 0 {"
+kind = "tie"
+why = """the two part only where an arm's decayed weight is at least the smallest \
+normal number and the pooled weight, which holds it, below: the two decay \
+products rounding apart at that exact edge. Everywhere else the arm reads `w_arm = 0` and zero coefficients"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/bandit.rs"
+function = "Bandit::sigma_hat_and_df_at"
+mutation = "replace && with ||"
+line_has = "}\n        let (m_r, m_r_lo) = if fit_icpt && has_ctx {"
+kind = "tie"
+why = """the two part only where an arm's decayed weight is at least the smallest \
+normal number and the pooled weight, which holds it, below: the two decay \
+products rounding apart at that exact edge. Through the origin `read_equi` reads no `m_r`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/bandit.rs"
+function = "<impl OnlineModel for Bandit>::step_row_into"
+mutation = "replace < with <="
+line_has = "eq.arm_w[a] = if prev_aw < f64::MIN_POSITIVE {"
+kind = "below-error"
+why = """a weight of at least `WEIGHT_FLOOR` (1e-100) absorbs any such \
+`prev_aw` to the bit, but a row learned late is handed `w·age`, which the floor does not bound \
+(an age of 2^-1000 gives 1e-301). There at `prev_aw == MIN_POSITIVE` the mutant drops it, and `arm_w` moves by at most 2.3e-308 \
+absolute: nothing beside `ridge` (1 unless set) or the other arms' weights, so it moves no score"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/bandit.rs"
+function = "<impl OnlineModel for Bandit>::step_row_into"
+mutation = "replace < with =="
+line_has = "eq.arm_w[a] = if prev_aw < f64::MIN_POSITIVE {"
+kind = "below-error"
+why = """a weight of at least `WEIGHT_FLOOR` (1e-100) absorbs any such \
+`prev_aw` to the bit, but a row learned late is handed `w·age`, which the floor does not bound \
+(an age of 2^-1000 gives 1e-301). There the mutant adds a `prev_aw` below the smallest normal number and drops one equal to it, and `arm_w` moves by at most 2.3e-308 \
+absolute: nothing beside `ridge` (1 unless set) or the other arms' weights, so it moves no score"""

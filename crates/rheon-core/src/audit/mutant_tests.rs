@@ -90,7 +90,9 @@ fn many_shards_counters_merge_as_misra_gries_summaries_do() {
     let b = fed(&c, &[1.0, 1.0, 2.0, 2.0, 2.0, 3.0, 3.0, 3.0]);
     let m = Audit::merge_many_exact(&[&a, &b]).unwrap();
     let counts = &m.columns[0].counts;
-    // Sums 7, 6 and 3: the third largest, 3, is taken from each.
+    // Past its cap of 2, `b` has decremented twice, to 2 and 3 at 1 each. The
+    // sums are then 5, 4 and 1: the third largest, 1, is taken from each, and
+    // the decrements are 0, 2 and that 1.
     assert_eq!(
         counts
             .counts

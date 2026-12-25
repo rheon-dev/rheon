@@ -674,7 +674,12 @@ impl Smoother {
                         of_ok(&s.of)
                             && s.c.len() == per * k
                             && (s.g.is_empty() || s.g.len() == k * k)
-                            && s.kk.len() == tri_len
+                            // A break's slot takes the pending pair's
+                            // triangle as it stands, which a covariance of
+                            // discounts holds without the variances too, for
+                            // the gain's check. Nothing reads it there.
+                            && (s.kk.len() == tri_len
+                                || (!self.se && s.g.is_empty() && s.kk.len() == tri(k)))
                     })
                     && r.pending.as_ref().is_none_or(|p| {
                         of_ok(&p.of)
@@ -813,6 +818,8 @@ impl Smoother {
         reverts: bool,
         g: &mut [f64],
     ) {
+        #[cfg(test)]
+        REPAIRS.with(|c| c.set(c.get() + 1));
         let have_p = !pend.p.is_empty();
         if !have_p && reverts {
             return;
@@ -1632,4 +1639,13 @@ impl Kalman {
             s.next = Some(label);
         }
     }
+}
+
+#[cfg(test)]
+mod mutant_tests;
+
+#[cfg(test)]
+thread_local! {
+    /// The gains this thread checked for an indefinite discount step.
+    static REPAIRS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }

@@ -681,3 +681,6 @@ mod tests {
         assert!(diag.has_shape(3) && !diag.has_shape(2));
     }
 }
+
+#[cfg(test)]
+mod mutant_tests;

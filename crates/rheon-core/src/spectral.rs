@@ -213,8 +213,8 @@
 //! and near `2^40`: within `1e-12` of the power. A row costs one `sin` and
 //! `cos` a frequency for its phase and `O(F)` for the read; a block closing
 //! or leaving another one each, and the reference moving `O(B F)`. The
-//! window holds its blocks, `8 (4 + n (4F + 3))` bytes each for `n`
-//! targets (`8 (4 + n (6F + 4))` under Lomb-Scargle), at most one a row
+//! window holds its blocks, `8 (6 + n (4F + 4))` bytes each for `n`
+//! targets (`8 (6 + n (6F + 4))` under Lomb-Scargle), at most one a row
 //! inside it, and the total, the size of the state's sums; a budget thins
 //! them by merging neighbors, the younger turned once to the older's
 //! origin, or refuses the run. The blocks are begun on the schedule every
@@ -2128,6 +2128,15 @@ mod count_tests;
 
 #[cfg(test)]
 mod turn_tests;
+
+#[cfg(test)]
+mod power_tests;
+
+#[cfg(test)]
+mod window_tests;
+
+#[cfg(test)]
+mod model_tests;
 
 mod settle;
 

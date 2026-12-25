@@ -371,7 +371,13 @@ fn a_damaged_states_vectors_are_refused() {
         bad
     };
     damaged(&edit(&|r, _| r.flip = 1_000_000), "a flip past the ring");
-    damaged(&edit(&|r, _| r.flip = 1), "a flip inside a block");
+    // Release 2.2.0 saved numbers off a boundary up to the oldest row's, and
+    // those load (`tests/ewm_moments_late_state.rs`); none after it.
+    assert_eq!(m.ring.as_ref().unwrap().first, 24);
+    damaged(
+        &edit(&|r, _| r.flip = r.first + 1),
+        "a flip inside a block after the oldest row",
+    );
     damaged(
         &edit(&|r, stride| r.vals.extend(vec![1.0; 3 * stride])),
         "more rows than the window holds",

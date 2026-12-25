@@ -459,3 +459,6 @@ pub fn beta_inc_inv(a: f64, b: f64, p: f64) -> f64 {
 
 #[cfg(test)]
 mod prefix_tests;
+
+#[cfg(test)]
+mod value_tests;

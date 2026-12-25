@@ -1029,6 +1029,15 @@ struct Ring {
     stamps: VecDeque<Stamp>,
 }
 
+impl Ring {
+    /// `F` to the last boundary of the blocks of `block` rows at or before
+    /// the oldest row held: every read starts at or past it, as where the
+    /// front is spent, and begins the stacks again.
+    fn restack(&mut self, block: u64) {
+        self.flip = self.first / block * block;
+    }
+}
+
 /// A run of a window's rows: every group's summary (the weight's last) and
 /// the product of the rows' decays.
 #[derive(Debug, Clone)]
@@ -1530,6 +1539,7 @@ impl EwmMoments {
         let stride = self.stride();
         let span = self.cfg.window_clock;
         let rows = self.cfg.window_rows;
+        let block = self.cfg.block_rows();
         let r = self.ring.as_mut().expect("a window keeps a ring");
         if let (Some(_), Some(now)) = (span, now)
             && crate::window::stamp_slot(&r.stamps, now) < r.stamps.len()
@@ -1540,7 +1550,9 @@ impl EwmMoments {
             // stored as the one the decays of the rows after it, and those
             // pending, bring to `w` now; those rows' own are as they were.
             // The rows after it are numbered one on, so the stacks are begun
-            // again from the window's first row.
+            // again: `F` goes to the last block boundary at or before the
+            // oldest row held, so every read starts at or past it, as where
+            // the front is spent.
             let at = crate::window::stamp_slot(&r.stamps, now);
             let after: f64 = (at..r.stamps.len())
                 .map(|n| r.vals[n * stride])
@@ -1551,7 +1563,7 @@ impl EwmMoments {
                 let row = [1.0, kept].into_iter().chain(z.iter().copied());
                 crate::window::insert_run(&mut r.vals, at * stride, row);
                 crate::window::insert_run(&mut r.stamps, at, [now]);
-                r.flip = r.first;
+                r.restack(block);
                 self.stacks = Stacks::default();
             }
             return;
@@ -2114,6 +2126,19 @@ impl EwmMoments {
     pub(crate) fn checked(mut self) -> Result<Self, crate::StateError> {
         crate::model::check_cfg("ewm_moments", self.cfg.validate())?;
         self.derived = self.cfg.derive();
+        // Release 2.2.0 set `F` to the oldest row's number after a row
+        // learned late, off a block's boundary, and kept it there while the
+        // window lay inside one block, its oldest row moving on. No row held
+        // is before such an `F`, so every read starts past it and the stacks
+        // begin again, from the boundary too. One after the oldest row was
+        // never saved off a boundary, and is refused.
+        let block = self.cfg.block_rows();
+        if let Some(r) = &mut self.ring
+            && r.flip <= r.first
+            && r.flip % block != 0
+        {
+            r.restack(block);
+        }
         if !self.has_shape() {
             return Err(crate::model::damaged(
                 "ewm_moments",

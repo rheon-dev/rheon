@@ -253,7 +253,7 @@ fn a_gap_before_a_check_is_no_plateau() {
 /// half-life of 20 rows, no gap: at the check of 256 rows the rows of the
 /// check at 128 keep `2^(−128/20)` of their weight and the midway row
 /// `2^(−63/20)`, more than its square root, so the plateau commits. So it
-/// does where the gap (of 6 half-lives, short of the restart's line) comes
+/// does where the gap (of 6 half-lives) comes
 /// just after the last check: the midway row came after it, and the 125
 /// rows since the gap hold the fit.
 #[test]

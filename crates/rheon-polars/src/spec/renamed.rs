@@ -64,6 +64,24 @@ pub const RENAMED_WHERE_EXPECTED: &[(&str, &str)] = &[
     ("reset_on_flag", "change_action"),
 ];
 
+/// Settings one model had and dropped, each with a key of that model's
+/// (where serde lists it as expected, the refused field is that model's) and
+/// what does its work now: `fm`'s, before its first release (docs/PLAN.md
+/// task 902).
+const DROPPED: &[(&str, &str, &str)] = &[
+    (
+        "clip_gradient",
+        "latent_rate",
+        "fm takes no clip_gradient: each row's step is already held to the row's own error",
+    ),
+    (
+        "init_std",
+        "latent_rate",
+        "fm takes init_scale in place of init_std: the pairs' share of the score at the start, \
+         in the target's standard deviations",
+    ),
+];
+
 /// The values task 196 renamed (docs/PLAN.md §18): the model `type` tag
 /// (N1, the builder's, the README's and the core's spelling) and an
 /// `ew_cov` statistic (N10, beside `partial_corr`). A spec naming the old
@@ -98,6 +116,11 @@ pub fn name_renamed(msg: &str) -> String {
     for (old, new) in RENAMED_WHERE_EXPECTED {
         if msg.contains(&format!("unknown field `{old}`")) && msg.contains(&format!("`{new}`")) {
             return format!("{msg}; {old} was renamed {new}");
+        }
+    }
+    for (old, beside, why) in DROPPED {
+        if msg.contains(&format!("unknown field `{old}`")) && msg.contains(&format!("`{beside}`")) {
+            return format!("{msg}; {why}");
         }
     }
     for (old, new) in RENAMED_VALUES {

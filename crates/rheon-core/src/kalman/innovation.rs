@@ -361,6 +361,8 @@ impl Kalman {
     /// The state a row's step reads, without the smoother or any scratch:
     /// what a load gives, which steps as the model does (chunk invariance).
     fn scoring_copy(&self) -> Self {
+        #[cfg(test)]
+        SCORING_COPIES.with(|c| c.set(c.get() + 1));
         Self {
             cfg: self.cfg.clone(),
             stats: self.stats.clone(),
@@ -421,7 +423,7 @@ mod tests {
     fn no_platform_math_library_is_called() {
         let src = include_str!("innovation.rs");
         let code: String = src
-            .split("#[cfg(test)]")
+            .split("\n#[cfg(test)]")
             .next()
             .unwrap()
             .lines()
@@ -440,4 +442,13 @@ mod tests {
             );
         }
     }
+}
+
+#[cfg(test)]
+mod mutant_tests;
+
+#[cfg(test)]
+thread_local! {
+    /// The copies this thread took to score a row's diagnostics.
+    static SCORING_COPIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
