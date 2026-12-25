@@ -3,8 +3,7 @@ file = "crates/rheon-core/src/dependence.rs"
 function = "DependenceCfg::fixed_bytes"
 mutation = "replace match guard self.has_mi() with true"
 line_has = "            Some(w) if self.has_mi() => {"
-why = """the arm is reached only without rank measures, and `validate` refuses an \
-empty list of measures before it counts bytes, so mutual information is asked"""
+why = "`validate` refuses an empty list of measures before counting bytes"
 
 [[equivalent]]
 file = "crates/rheon-core/src/dependence.rs"
@@ -14,8 +13,7 @@ line_has = """
                 let w = h.ws[r];
                 w_sum += w;
                 let non_unit = u64::from(w != 1.0);"""
-why = """the counts off weight 1 that `live_weights` returns are bound to `_` by \
-both of its callers"""
+why = "both callers bind these counts to `_`"
 
 [[equivalent]]
 file = "crates/rheon-core/src/dependence.rs"
@@ -26,8 +24,7 @@ line_has = """
                         tw_buf[t] += w;
                         tw2_buf[t] += w * w;
                         nu_buf[t] += non_unit;"""
-why = """the counts off weight 1 that `live_weights` returns are bound to `_` by \
-both of its callers"""
+why = "both callers bind these counts to `_`"
 
 [[equivalent]]
 file = "crates/rheon-core/src/dependence.rs"
@@ -38,17 +35,14 @@ line_has = """
                         tw_buf[t] += w;
                         tw2_buf[t] += w * w;
                         nu_buf[t] += non_unit;"""
-why = """the counts off weight 1 that `live_weights` returns are bound to `_` by \
-both of its callers"""
+why = "both callers bind these counts to `_`"
 
 [[equivalent]]
 file = "crates/rheon-core/src/dependence.rs"
 function = "Dependence::live_weights"
 mutation = "replace + with *"
 line_has = "                    if br.yb[r * nt + t] != DEPENDENCE_NO_BIN {"
-why = """the branches that sum the ring past `skip` rows are not reached: every read \
-is at a stamp the window has already been trimmed to, or one at which no row \
-has left, so `skip` is 0 and the running sums are returned before them"""
+why = "every read is at a stamp already trimmed to, or one no row has left by: `skip` is 0 and the sums return first"
 
 [[equivalent]]
 file = "crates/rheon-core/src/dependence.rs"
@@ -57,6 +51,4 @@ mutation = "replace += with -="
 line_has = """
                     if br.yb[r * nt + t] != DEPENDENCE_NO_BIN {
                         tw_buf[t] += w;"""
-why = """the branches that sum the ring past `skip` rows are not reached: every read \
-is at a stamp the window has already been trimmed to, or one at which no row \
-has left, so `skip` is 0 and the running sums are returned before them"""
+why = "every read is at a stamp already trimmed to, or one no row has left by: `skip` is 0 and the sums return first"

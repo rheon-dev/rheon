@@ -3,9 +3,7 @@ file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
 function = "ClfLeaf::obs_w_w2"
 mutation = "replace match guard obs.len() >= nc && self.w2.len() == nc with true"
 line_has = "Some(obs) if obs.len() >= nc && self.w2.len() == nc => {"
-why = """a leaf with observers holds one per feature and class and `nc` \
-squared weights (`has_shape` refuses a loaded one that does not), and the \
-loaders, which run before that check, do not call this"""
+why = "observers come one a feature and class (`has_shape`); the loaders run before it but do not call this"
 
 [[equivalent]]
 file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
@@ -20,8 +18,7 @@ file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
 function = "HoeffdingTreeClassifier::nb_hurdle_sum"
 mutation = "replace / with *"
 line_has = "let k = obs.len() / nc;"
-why = """`k` only caps `x.iter().take(k)`, and a row holds exactly the \
-`n_features = obs.len() / nc` values, so any larger cap takes the same ones"""
+why = "`k` only caps a row of exactly `n_features` values"
 
 [[equivalent]]
 file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
@@ -30,9 +27,7 @@ mutation = "replace > with >="
 line_has = """                && (!finite
                     || (0..nc).any(|cc| {
                         leaf.counts[cc] > 0.0"""
-why = """this asks whether any class can score a plain feature. A class with \
-no weight has seen no row, so its observer is empty, its variance 0 and its \
-log density `-inf`: taking it in cannot turn the answer to yes"""
+why = "a class with no weight has log density `-inf`, so it cannot turn the answer to yes"
 
 [[equivalent]]
 file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
@@ -48,8 +43,7 @@ function = "HoeffdingTreeClassifier::nb_scored"
 mutation = "replace < with <="
 columns = [71]
 line_has = "if s > 1e-100 && s < 1e100 && d > 1e-100 && d < 1e100 {"
-why = """they part only at `d = 1e100`, where the other arm divides `s` in \
-`(1e-100, 1e100)` by it: a positive finite variance, the same `true`"""
+why = "differs at `d = 1e100`, where both arms give `true`"
 
 [[equivalent]]
 file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
@@ -63,38 +57,28 @@ file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
 function = "HoeffdingTreeClassifier::best_candidate_of"
 mutation = "replace < with <="
 line_has = "if o.min < lo {"
-why = """they part only where `o.min == lo`, which assigns the value held. \
-Between `0.0` and `-0.0` only the sign of a zero changes, and each cut is \
-`lo` plus a step times `i`, which is `+0.0` from either"""
+why = "assigns the value held (a signed zero gives the same cuts)"
 
 [[equivalent]]
 file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
 function = "HoeffdingTreeClassifier::best_candidate_of"
 mutation = "replace > with >="
 line_has = "if o.max > hi {"
-why = """they part only where `o.max == hi`, which assigns the value held; a \
-signed zero changes only the sign of `hi - lo` at 0, which the next line \
-refuses either way"""
+why = "assigns the value held; a signed zero changes nothing"
 
 [[equivalent]]
 file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
 function = "HoeffdingTreeClassifier::best_candidate_of"
 mutation = "replace || with &&"
 line_has = "if !lo.is_finite() || !hi.is_finite() || hi <= lo {"
-why = """`lo` and `hi` are finite together (both set from any observer with a \
-row), and without a row `hi <= lo` holds too, so both mutants still return \
-there. Where finite with `hi == lo`, going on finds no candidate: the one \
-cut is at `lo`, every class goes left whole, and an empty right branch is \
-under any `min_branch_fraction`"""
+why = "`lo` and `hi` are finite together; on a constant feature every row goes left of the one cut, so no candidate comes of going on"
 
 [[equivalent]]
 file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
 function = "HoeffdingTreeClassifier::learn_row"
 mutation = "replace && with ||"
 line_has = "&& self.cfg.merit_preprune"
-why = """`lean_y` only has the read also compute the row's lean terms, and \
-`learn_leaf` reads those only under an adaptive leaf with the pre-prune, \
-where both forms give the row's class"""
+why = "`lean_y`'s extra terms are read only where both forms give the row's class"
 
 [[equivalent]]
 file = "crates/rheon-core/src/hoeffding_tree_classifier/nb_prior.rs"
@@ -108,17 +92,14 @@ file = "crates/rheon-core/src/hoeffding_tree_classifier/nb_prior.rs"
 function = "TwoPartPool::predictive"
 mutation = "replace > with >="
 line_has = "if !(d > 0.0 && d.is_finite()) {"
-why = """at `d = 0` with `n > 0` one of `n_nz / d` and `n_zero / d` is infinite \
-or NaN, so the next guard returns the same pair"""
+why = "at `d = 0` the next guard returns the same pair"
 
 [[equivalent]]
 file = "crates/rheon-core/src/hoeffding_tree_classifier/nb_prior.rs"
 function = "TwoPartPool::predictive"
 mutation = "replace && with ||"
 line_has = "if !(kp.is_finite() && kz.is_finite() && (kp + kz + 2.0).is_finite()) {"
-why = """`kp = n_nz / d` and `kz` are at most `n / d`, the class's Kish count \
-of rows, so on every stream all three are finite and the guard does not fire \
-either way"""
+why = "`kp` and `kz` are at most the Kish count, so all are finite on every stream"
 
 [[equivalent]]
 file = "crates/rheon-core/src/hoeffding_tree_classifier/nb_prior.rs"

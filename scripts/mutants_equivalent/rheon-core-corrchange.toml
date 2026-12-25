@@ -307,7 +307,7 @@ file = "crates/rheon-core/src/corrchange.rs"
 function = "min_perm"
 mutation = "replace += with -="
 line_has = "b += 1;"
-why = """this loop never runs: the closed form `ceil(1/alpha) - 1` it starts from already has a rejection, and the loop above steps down only while one remains"""
+why = "the loop never runs: `ceil(1/alpha) - 1` already has a rejection"
 
 [[equivalent]]
 file = "crates/rheon-core/src/corrchange.rs"
@@ -364,7 +364,7 @@ function = "CorrChange::read_into"
 mutation = "replace + with *"
 line_has = "for b in (a + 1)..self.cfg.n_features {"
 columns = [37]
-why = """the added pair `(a, a)` has `rho = 1` within rounding, which `influence_into` refuses: no statistic, no verdict, nothing held"""
+why = "the pair `(a, a)` has `rho = 1`, which `influence_into` refuses"
 
 [[equivalent]]
 file = "crates/rheon-core/src/corrchange.rs"
@@ -378,7 +378,7 @@ file = "crates/rheon-core/src/corrchange.rs"
 function = "CorrChange::read_into"
 mutation = "replace && with ||"
 line_has = "if flag && at > 0 {"
-why = """a flag is a statistic above a positive critical value, which a CUSUM reaches only at `at >= 1`, and `at` stays 0 with no flag"""
+why = "a CUSUM flags only at `at >= 1`; with no flag `at` is 0"
 
 [[equivalent]]
 file = "crates/rheon-core/src/corrchange.rs"
