@@ -52,7 +52,7 @@ fn a_model_counts_its_targets_features_and_outputs() {
 /// class, decayed, apart from the weight of every row.
 #[test]
 fn the_one_targets_weight_is_the_labelled_rows() {
-    let mut m = model(1, 2, Decay::Halflife(1.0), None);
+    let mut m = model(1, 2, Decay::Lam(0.5), None);
     m.step(&[1.0], &[Some(1.0)], 1.0, 2.0);
     m.step(&[1.0], &[None], 1.0, 3.0);
     // Two rows of age 1 apart: the first halves once; the second carries no
@@ -104,9 +104,22 @@ fn the_grown_bytes_are_the_buffer_and_the_kept_factor() {
     m.work.hook.replay_refused = true;
     feed(&mut m, 10, 20);
     assert!(m.start.installed && !m.start.done);
+    // At `f = 2`, `C = 2`: the factor's `f²` and `f`, three `f × 1` buffers
+    // and 14 numbers of second-order scratch, 26 numbers of 8 bytes, and no
+    // Cholesky scratch below order 80.
     let factor = m.factor_bytes();
-    assert!(factor > 0);
+    assert_eq!(factor, 208);
     assert_eq!(m.grown_bytes(), Some(8 * 4 * 20 + factor));
+    m.work.hook.replay_refused = false;
+    for i in 20..2000 {
+        feed(&mut m, i, i + 1);
+        if m.start.done {
+            break;
+        }
+    }
+    assert!(m.start.done, "the start never committed");
+    assert_eq!(m.buffered(), 0);
+    assert_eq!(m.grown_bytes(), Some(factor));
 }
 
 /// The cap a bank sets is the cap the buffer's room is read from.
@@ -282,8 +295,8 @@ fn a_try_starts_from_the_recursions_fit_where_it_is_better() {
     assert_eq!(m.start.passes, 1);
 }
 
-/// A fit that is not finite, in its coefficients alone or in all of it, is
-/// not installed: the model withholds and keeps its rows.
+/// A fit whose coefficients are not finite is not installed, whatever its
+/// information reads: the model withholds and keeps its rows.
 #[test]
 fn a_batch_fit_that_is_not_finite_is_not_installed() {
     let mut m = model(1, 2, Decay::Halflife(f64::INFINITY), None);
@@ -411,8 +424,9 @@ fn the_slide_adds_each_row_it_frees_to_the_frozen_sums_in_the_frame() {
             1.0,
         ]
     };
-    for i in 0..16 {
-        m.start.rows.extend_from_slice(&row(i));
+    let made: Vec<[f64; 8]> = (0..16).map(row).collect();
+    for r in &made {
+        m.start.rows.extend_from_slice(r);
     }
     let v: Vec<f64> = (0..16)
         .map(|i| if i == 1 { 0.0 } else { 0.5 + 0.25 * i as f64 })
@@ -432,7 +446,7 @@ fn the_slide_adds_each_row_it_frees_to_the_frozen_sums_in_the_frame() {
     let mut score = vec![0.0; f];
     // 16 held of a room of 20 with a block of 4: 4 rows go.
     for i in [0, 2, 3] {
-        let r = row(i);
+        let r = made[i];
         let xt = [1.0, r[0], r[1]];
         let z: Vec<f64> = (0..nc)
             .map(|c| (0..kt).map(|e| beta(c, e) * xt[e]).sum::<f64>() + r[k + c])
@@ -460,7 +474,7 @@ fn the_slide_adds_each_row_it_frees_to_the_frozen_sums_in_the_frame() {
     m.slide(&params, &v);
     assert_eq!(m.start.frozen, 6);
     assert_eq!(m.buffered(), 12);
-    assert_eq!(&m.start.rows[..8], &row(4));
+    assert_eq!(&m.start.rows[..8], &made[4]);
     for a in 0..f {
         let want = start_score[a] + score[a];
         let have = m.start.frozen_score[a];
@@ -714,6 +728,28 @@ fn a_leverage_at_half_the_cut_is_not_counted_above_it() {
         let got = leverage(&plain.problem(), &[0.0, 0.0], &l).unwrap();
         assert_eq!(got.hi_count, above, "{v}");
     }
+}
+
+/// The replay reads infinite where it cannot be read: where the weights' own
+/// size `Σv²/Σv` is not finite (a weight of `1e200`, whose square overflows;
+/// `v / inf` would else read 0, a pass), and where the recursion's fit has
+/// another length than the try's.
+#[test]
+fn a_replay_that_cannot_be_read_is_infinite() {
+    let rec = [0.5, -0.5];
+    // Four rows of weight 1: `Δ'HΔ` is 1 from the rows and 1 from the ridge,
+    // and `u = 1`.
+    let plain = Plain::new(4, 1.0, 2.0);
+    let read = replay(&plain.problem(), &rec, &plain.fitted());
+    assert!((read - 2f64.sqrt()).abs() < 1e-12, "{read}");
+    // A longer fit and a shorter one.
+    let prob = plain.problem();
+    for other in [&[0.5, -0.5, 9.0][..], &[0.5]] {
+        assert_eq!(replay(&prob, other, &plain.fitted()), f64::INFINITY);
+    }
+    let heavy = Plain::new(1, 1e200, 2.0);
+    let read = replay(&heavy.problem(), &rec, &heavy.fitted());
+    assert_eq!(read, f64::INFINITY);
 }
 
 /// Rows that weigh nothing determine nothing: no leverages are read.

@@ -194,23 +194,6 @@ last line returns the same infinity"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/multinomial/start.rs"
-function = "replay"
-mutation = "replace && with ||"
-line_has = "if !(phi > 0.0 && phi.is_finite()) || rec.len() != fitted.params.len() {"
-why = """`phi = Σv²/Σv` is never infinite: it is at most the largest weight, and a row's weight \
-is at most `1e100`, so `Σv²` cannot overflow; at `phi` 0 or not a number both paths return \
-infinity"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/multinomial/start.rs"
-function = "replay"
-mutation = "replace || with &&"
-line_has = "if !(phi > 0.0 && phi.is_finite()) || rec.len() != fitted.params.len() {"
-why = """the two lengths are both `C k̃`, always; with them equal the mutant differs only in \
-letting a `phi` of 0 or not a number through to the division, which returns the same infinity"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/multinomial/start.rs"
 function = "leverage"
 mutation = "replace * with /"
 line_has = "fit::forward_from(l, ua, a * kt);"
