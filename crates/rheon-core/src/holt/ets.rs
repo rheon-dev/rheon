@@ -1478,3 +1478,5 @@ pub(crate) fn heuristic(
 mod cover_tests;
 #[cfg(test)]
 mod held_tests;
+#[cfg(test)]
+mod cj_tests;
