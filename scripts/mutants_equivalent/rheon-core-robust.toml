@@ -143,38 +143,6 @@ refuses any), so the loop runs over nothing"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/robust.rs"
-function = "Robust::replay_rows"
-mutation = "replace *= with +="
-line_has = '''if !w.is_finite() || w <= 0.0 {
-                self.cov[j].decay(lam);
-                self.wj[j] = aged;
-                if let Some(wb) = self.wband.get_mut(j) {
-                    *wb *= lam;'''
-why = """the branch takes a fit row of weight 0 or not finite: a Huber residual \
-of `inf`, where `wband` is empty (only a quantile keeps one, and `restore` \
-refuses any other). A quantile's fit row weighs its own weight (above 0, a \
-learned row's), `alpha >= BLEND_ALPHA_MIN` of it, or `1/(2 width)` of it with \
-`width >= min(1, ((k + ln n)/n)^(2/5))`, so under any weight a row can carry \
-(1e100 at most, hard rule 9) it is above 0 and finite"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/robust.rs"
-function = "Robust::replay_rows"
-mutation = "replace *= with /="
-line_has = '''if !w.is_finite() || w <= 0.0 {
-                self.cov[j].decay(lam);
-                self.wj[j] = aged;
-                if let Some(wb) = self.wband.get_mut(j) {
-                    *wb *= lam;'''
-why = """the branch takes a fit row of weight 0 or not finite: a Huber residual \
-of `inf`, where `wband` is empty (only a quantile keeps one, and `restore` \
-refuses any other). A quantile's fit row weighs its own weight (above 0, a \
-learned row's), `alpha >= BLEND_ALPHA_MIN` of it, or `1/(2 width)` of it with \
-`width >= min(1, ((k + ln n)/n)^(2/5))`, so under any weight a row can carry \
-(1e100 at most, hard rule 9) it is above 0 and finite"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/robust.rs"
 function = "Robust::band_system_into"
 mutation = "replace && with ||"
 line_has = "if self.ridge_relative && !self.cfg.standardize {"
@@ -218,13 +186,6 @@ function = "Robust::band_scales_into"
 mutation = "replace * with /"
 line_has = "crate::variance_is_usable(var, var + m * m)"
 why = """as `replace + with -` on this line: the second argument is ignored; a division gives a float, not a panic"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/robust.rs"
-function = "Robust::band_scales_into"
-mutation = "replace > with >="
-line_has = "if !(v > 0.0 && v.is_finite()) {"
-why = """parts only at a spread scale of exactly 0, a feature constant over every row the target is learned on; the band's rows are some of those, so its band variance is exactly 0 and the check below fails it too"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/robust.rs"

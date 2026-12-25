@@ -51,12 +51,14 @@ fn a_redescending_norm_weighs_the_residual_over_the_scale() {
 fn a_replay_holds_the_sums_of_its_rows() {
     let mut m = adaptive(RobustLoss::Quantile { tau: 0.5 });
     // Each row: x, y, raw weight, lam, lam of the scale.
-    let rows_in: [[f64; 5]; 5] = [
+    let rows_in: [[f64; 5]; 6] = [
         [0.5, 1.0, 1.0, 1.0, 1.0],
         [-1.0, 3.0, 2.0, 0.5, 0.5],
         [2.0, -1.0, 1.5, 0.8, 0.8],
         [1.0, 0.0, 1.0, 0.9, 0.9],
         [3.0, 4.0, 0.5, 0.7, 0.7],
+        // A fit row of weight 0: it ages the sums and is in none of them.
+        [7.0, 9.0, 5.0, 0.75, 0.75],
     ];
     let buf: Vec<f64> = rows_in.concat();
     // Two rows of age only, by 0.6, after the third learned row.
@@ -65,6 +67,10 @@ fn a_replay_holds_the_sums_of_its_rows() {
     let updates = |i: usize| match i {
         1 => RowUpdate::Nudge { nudge: 0.25 },
         4 => RowUpdate::Nudge { nudge: -0.1 },
+        5 => RowUpdate::Fit {
+            w: 0.0,
+            target: 100.0,
+        },
         _ => RowUpdate::Fit {
             w: 3.0 + i as f64,
             target: rows_in[i][1],
@@ -74,8 +80,8 @@ fn a_replay_holds_the_sums_of_its_rows() {
     m.replay_rows(0, &rows, &mut z, updates);
 
     // The decay of each row's contribution to the last row.
-    let mut decay = [1.0_f64; 5];
-    for i in 0..5 {
+    let mut decay = [1.0_f64; 6];
+    for i in 0..6 {
         for (later, row) in rows_in.iter().enumerate().skip(i + 1) {
             decay[i] *= row[3];
             // The run of age-only rows comes before learned row 3.
@@ -86,7 +92,7 @@ fn a_replay_holds_the_sums_of_its_rows() {
     }
     let (mut w, mut wb, mut wy, mut wz) = (0.0, 0.0, 0.0, [0.0; 2]);
     for (i, row) in rows_in.iter().enumerate() {
-        if i == 1 || i == 4 {
+        if i == 1 || i == 4 || i == 5 {
             continue;
         }
         let u = (3.0 + i as f64) * decay[i];
@@ -107,7 +113,7 @@ fn a_replay_holds_the_sums_of_its_rows() {
     let ybar = wy / w;
     let mut cross = [0.0; 2];
     for (i, row) in rows_in.iter().enumerate() {
-        if i == 1 || i == 4 {
+        if i == 1 || i == 4 || i == 5 {
             continue;
         }
         let u = (3.0 + i as f64) * decay[i];

@@ -89,6 +89,9 @@ fn spread_choices() -> Vec<Vec<f64>> {
     vec![
         Vec::new(),
         vec![2.5, 0.5, 7.0, 1.5],
+        // A spread scale of 0 as the only unusable one: that column takes the
+        // band's, however its variance compares.
+        vec![2.5, 0.0, 7.0, 1.5],
         vec![2.5, 0.0, f64::NAN, f64::INFINITY],
         vec![-1.0, 0.5, -0.0, 4.0],
         vec![3.0, 2.0],

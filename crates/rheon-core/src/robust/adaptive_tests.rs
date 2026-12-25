@@ -15,7 +15,10 @@ fn a_clean_streams_fit_settles_past_64_rows_and_within_the_room() {
         assert!(huber > 64 && huber < 1000, "seed {seed}: huber at {huber}");
         let quantile = commit_row(&mut adaptive(RobustLoss::Quantile { tau: 0.7 }), &data)
             .expect("commits within the room");
-        assert!(quantile < 1000, "seed {seed}: quantile at {quantile}");
+        assert!(
+            quantile > 64 && quantile < 1000,
+            "seed {seed}: quantile at {quantile}"
+        );
     }
 }
 

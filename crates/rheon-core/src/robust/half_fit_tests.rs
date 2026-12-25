@@ -47,7 +47,7 @@ fn buffer(data: &[(f64, f64)]) -> Vec<f64> {
         .collect()
 }
 
-fn median(mut a: Vec<f64>) -> f64 {
+pub(super) fn median(mut a: Vec<f64>) -> f64 {
     a.sort_by(f64::total_cmp);
     let n = a.len();
     // The least value with half the rows at or below it.

@@ -4,7 +4,7 @@
 //! altogether leave the last fit; a refit no pass solves counts one failure;
 //! and an unsettled try's buffer is read as the residuals it left.
 
-use super::half_fit_tests::{irls, least_squares, leverage_data};
+use super::half_fit_tests::{irls, least_squares, leverage_data, median};
 use super::refit_tests::{adaptive, one};
 use super::*;
 use crate::OnlineModel;
@@ -87,7 +87,11 @@ fn a_norm_that_rejects_every_row_keeps_the_warm_fit_and_its_sums() {
     let warm = irls(&data, least_squares(&data), huber);
     let m = refit_of(cfg(1e-6, rows), &data);
     assert_fit(&m, warm, 1e-4, "rejected");
-    assert!(m.wj[0] > 0.5 * f64::from(rows), "{}", m.wj[0]);
+    // The Huber weights at that fit, about its median absolute residual.
+    let r: Vec<f64> = data.iter().map(|&(x, y)| y - warm.0 - warm.1 * x).collect();
+    let s = median(r.iter().map(|r| r.abs()).collect()) / 0.674_489_750_196_081_7;
+    let want: f64 = r.iter().map(|r| huber(r.abs() / s)).sum();
+    assert!((m.wj[0] - want).abs() < 1e-2, "{} for {want}", m.wj[0]);
 }
 
 /// A system no jitter factorizes, here a ridge that is not a number, leaves the

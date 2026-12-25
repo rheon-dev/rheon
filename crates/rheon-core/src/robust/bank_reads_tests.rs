@@ -50,6 +50,11 @@ fn a_rows_bytes_are_its_doubles_in_each_open_refit() {
                 "nf {nf} {huber_scale:?}"
             );
             assert!(m.refit.iter().all(RefitBuf::open));
+            let held = |m: &Robust| m.refit.iter().map(RefitBuf::held_bytes).sum::<u64>();
+            let before = held(&m);
+            let x = vec![0.5; nf];
+            m.step(&x, &[Some(1.0), Some(2.0), Some(3.0)], 1.0, 1.0);
+            assert_eq!(held(&m) - before, 3 * per, "nf {nf} {huber_scale:?}");
             m.refit_give_up();
             assert_eq!(m.state_row_bytes(), Some(0), "nf {nf} {huber_scale:?}");
         }
@@ -87,7 +92,10 @@ fn a_warning_once_given_is_remembered() {
 /// target, from the rows the target was present on.
 #[test]
 fn kishs_size_is_read_only_where_the_floor_asks_for_it() {
-    let mut m = Robust::new(cfg(2, HuberScale::Rms, None)).unwrap();
+    let mut c = cfg(2, HuberScale::Rms, None);
+    // No residual reaches the cut, so every row keeps its own weight.
+    c.loss = RobustLoss::Huber { delta: 1e6 };
+    let mut m = Robust::new(c).unwrap();
     // Unequal weights, and the second target missing on every third row, so
     // each target's size is its own.
     for i in 0..12_u32 {
@@ -97,8 +105,11 @@ fn kishs_size_is_read_only_where_the_floor_asks_for_it() {
         let y1 = (i % 3 != 0).then(|| x[0] - x[1]);
         m.step(&x, &[Some(x[0]), y1, Some(x[1])], 1.0, w);
     }
-    let want: Vec<f64> = (0..3).map(|j| m.target_kish_obs(j)).collect();
-    assert!(want[0] > 0.0 && want[0] != want[1]);
+    // (Σw)²/Σw² of the weights 1, 2, 3, 4 three times over: 30²/90; without
+    // every third row, 20²/60.
+    let want = [10.0, 20.0 / 3.0, 10.0];
+    let near =
+        |got: &[f64]| got.len() == 3 && got.iter().zip(&want).all(|(g, w)| (g - w).abs() < 1e-12);
 
     assert!(!m.min_weight_kish());
     let mut out = vec![9.0];
@@ -108,15 +119,15 @@ fn kishs_size_is_read_only_where_the_floor_asks_for_it() {
     m.set_min_weight_kish(true);
     assert!(m.min_weight_kish());
     assert!(m.target_kish_into(&mut out));
-    assert_eq!(out, want);
+    assert!(near(&out), "{out:?}");
 
     let mut n_eff = vec![9.0];
     assert!(m.target_n_eff_into(&mut n_eff));
     assert_eq!(n_eff, m.wobs);
 
-    let support: Vec<Option<f64>> = m.cov.iter().map(EwCov::n_kish).collect();
-    assert_eq!(m.support_kish(), Some(support));
-    assert!(m.support_kish().is_some_and(|s| s.len() == 3));
+    let support = m.support_kish().expect("a size a target");
+    let support: Vec<f64> = support.into_iter().map(|s| s.expect("rows")).collect();
+    assert!(near(&support), "{support:?}");
 }
 
 /// Before the first solve there are no data shares to report; after it, one
