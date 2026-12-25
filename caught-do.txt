@@ -127,3 +127,4 @@ crates/rheon-core/src/kalman/nonlinear.rs:1704:67: replace + with * in Kalman::u
 crates/rheon-core/src/kalman/nonlinear.rs:1511:56: replace + with * in RowPosterior<'_>::mode
 crates/rheon-core/src/kalman/nonlinear.rs:1524:36: replace - with / in RowPosterior<'_>::mode
 crates/rheon-core/src/kalman/nonlinear.rs:1527:33: replace - with + in RowPosterior<'_>::mode
+crates/rheon-core/src/kalman/nonlinear.rs:1585:41: replace * with + in RowPosterior<'_>::bracketed

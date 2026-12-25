@@ -313,3 +313,74 @@ mutation = "replace += with *="
 line_has = "i += 4;"
 kind = "loop"
 why = """`i` starts at 0 and stays 0: the loop over four rows at a time does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "RowPosterior<'_>::mode"
+mutation = "replace > with >="
+line_has = """while t * step.abs() > f64::EPSILON * (1.0 + (eta + delta).abs()) {"""
+columns = [34]
+kind = "tie"
+why = """a backtracked step exactly the index's rounding long; no row of 1.2e6 random
+ones reached it"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "RowPosterior<'_>::mode"
+mutation = "replace < with <="
+line_has = """if !(lo < eta + cand && eta + cand < hi) {"""
+columns = [25, 52]
+kind = "tie"
+why = """a step ending exactly on a bound of the clip: held there or not, it is the same
+point; no row of 1.2e6 random ones reached it"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "RowPosterior<'_>::mode"
+mutation = "replace - with +"
+line_has = """t_cand = (cand - delta) / step;"""
+columns = [36]
+kind = "below-error"
+why = """the share of the step a held point is read as sets only the decrease asked of
+it: 1 of 1.2e6 random rows parts, its index by 1.1e-10 of 1 + |index|"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "RowPosterior<'_>::bracketed"
+mutation = "replace * with /"
+line_has = """let mut width = f64::EPSILON.sqrt() * (1.0 + (eta + delta).abs());"""
+columns = [45]
+kind = "rounding"
+why = """the first width sets only where the bisection starts, which ends on a
+neighbouring double where the slope's last bits disagree: at most 1.1e-11 of
+1 + |index| apart, 57 of 1.2e6 random rows"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "RowPosterior<'_>::bracketed"
+mutation = "replace + with -"
+line_has = """let mut width = f64::EPSILON.sqrt() * (1.0 + (eta + delta).abs());"""
+columns = [59]
+kind = "rounding"
+why = """`|eta - delta|` changes only the first width of a bracket: at most 1.1e-11 of
+1 + |index| apart, 64 of 1.2e6 random rows"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "RowPosterior<'_>::bracketed"
+mutation = "replace + with *"
+line_has = """let mut width = f64::EPSILON.sqrt() * (1.0 + (eta + delta).abs());"""
+columns = [59]
+kind = "rounding"
+why = """`|eta * delta|` changes only the first width of a bracket: at most 1.1e-11 of
+1 + |index| apart, 52 of 1.2e6 random rows"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "RowPosterior<'_>::bracketed"
+mutation = "replace < with <="
+line_has = """if slope(mid)?.1 * down < 0.0 {"""
+columns = [37]
+kind = "tie"
+why = """a slope of exactly 0 at a midpoint, where either half holds the root: at most
+1.1e-14 of 1 + |index| apart over 1.2e6 random rows"""

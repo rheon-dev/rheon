@@ -923,3 +923,21 @@ function = "Kalman::finish_nonlinear_row"
 mutation = "replace > with >="
 line_has = "if self.cfg.standardize && weight > 0.0 {"
 why = """without `standardize` `follow_the_moments` finds no drift and returns, and a row of weight 0 leaves the moments where the last row's call left them"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "RowPosterior<'_>::bracketed"
+mutation = "replace * with /"
+line_has = """if g * down >= 0.0 {"""
+columns = [18]
+why = """`down` is 1 or -1 (the sign of the slope) or NaN, so `g / down` is `g * down`
+to the bit, or NaN as it is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "RowPosterior<'_>::bracketed"
+mutation = "replace * with /"
+line_has = """if slope(mid)?.1 * down < 0.0 {"""
+columns = [30]
+why = """`down` is 1 or -1 (the sign of the slope) or NaN, so dividing by it is
+multiplying by it, to the bit"""
