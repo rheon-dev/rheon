@@ -461,3 +461,9 @@ crates/rheon-core/src/ensemble/pool_calibrator.rs:348:9: replace PoolCalibrator:
 crates/rheon-core/src/gw_metrics.rs:306:25: replace > with >= in GwState::try_new_unchecked
 crates/rheon-core/src/gw_metrics.rs:449:62: replace + with - in GwState::centre
 crates/rheon-core/src/gw_metrics.rs:449:58: replace * with / in GwState::centre
+crates/rheon-bench/src/lib.rs:637:5: replace case_spec -> (Value, Shape) with (Default::default(), Default::default())
+crates/rheon-bench/src/scaling.rs:954:5: replace model_case -> ModelCase with Default::default()
+crates/rheon-bench/src/scaling.rs:1665:9: delete match arm ("sgt_classifier", "k" | "classes" | "history") |("sgt_regressor", "k" | "targets" | "history") in model_case
+crates/rheon-bench/src/scaling.rs:1673:17: delete match arm "classes" | "targets" in model_case
+crates/rheon-bench/src/scaling.rs:1674:22: replace match guard classify with true in model_case
+crates/rheon-bench/src/scaling.rs:1674:22: replace match guard classify with false in model_case
