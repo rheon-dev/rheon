@@ -1098,7 +1098,7 @@ impl EwRidge {
                     let rel_i = if rel { cov.cov(i, i).max(0.0) } else { 1.0 };
                     (wj * ridge * rel_i, tau)
                 };
-                let centre = penalty_centre(bp, c0, off..kc, &weights);
+                let centre = penalty_centre(bp, c0, off..kc, weights);
                 let mut init = start(
                     prev,
                     off,
@@ -1173,7 +1173,7 @@ impl EwRidge {
                 let eq_a: Vec<f64> = d.iter().map(|&di| 1.0 / di).collect();
                 let eq = con.sum.map(|s| (eq_a.as_slice(), s));
                 let weights = |i| (if usable[i - off] { wj * ridge } else { 0.0 }, tau);
-                let centre = penalty_centre(bp, c0, off..kc, &weights);
+                let centre = penalty_centre(bp, c0, off..kc, weights);
                 let mut init = start(
                     prev,
                     off,
@@ -1253,7 +1253,7 @@ impl EwRidge {
                     let rel_i = if rel { cov.raw(i, i).max(0.0) } else { 1.0 };
                     (wj * ridge * rel_i, tau)
                 };
-                let centre = penalty_centre(bp, c0, 0..kf, &weights);
+                let centre = penalty_centre(bp, c0, 0..kf, weights);
                 let mut init = start(
                     prev,
                     0,
@@ -1306,7 +1306,7 @@ impl EwRidge {
                 let eq_a: Vec<f64> = d.iter().map(|&di| 1.0 / di).collect();
                 let eq = con.sum.map(|s| (eq_a.as_slice(), s));
                 let weights = |i| (if usable[i] { wj * ridge } else { 0.0 }, tau);
-                let centre = penalty_centre(bp, c0, 0..kf, &weights);
+                let centre = penalty_centre(bp, c0, 0..kf, weights);
                 let mut init = start(
                     prev,
                     0,
@@ -1379,7 +1379,7 @@ impl EwRidge {
             rhs[i] = v;
         }
         let weights = |i| (ps * ridge, if pool_slot(i) { tau } else { 0.0 });
-        let centre = penalty_centre(bp, c0, 0..kc, &weights);
+        let centre = penalty_centre(bp, c0, 0..kc, weights);
         let mut init = start(
             prev,
             0,

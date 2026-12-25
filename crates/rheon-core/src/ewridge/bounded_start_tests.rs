@@ -162,7 +162,8 @@ fn a_bounded_fit_forgets_the_fit_before_it() {
 
 /// Between equal columns the split is the prior's on every path, whether it
 /// comes from `prior_from`, from `coef_prior` or from both, and an earlier
-/// fit moves no bit of it.
+/// fit moves no bit of it. Under a penalty of 1e-9 the solve itself finds the
+/// split; under one of 1e-15 only the start holds it.
 #[test]
 fn the_split_between_equal_columns_is_the_priors() {
     for (sum, intercept, standardize) in [
@@ -177,6 +178,10 @@ fn the_split_between_equal_columns_is_the_priors() {
             ("prior_from", 0.0, Some(1e-9), false),
             ("coef_prior", 1e-9, None, true),
             ("both", 1e-9, Some(1e-9), true),
+            // So weak that the solver leaves the split where it starts.
+            ("a weak prior_from", 0.0, Some(1e-15), false),
+            ("a weak coef_prior", 1e-15, None, true),
+            ("both weak", 1e-15, Some(1e-15), true),
         ] {
             let k = 2 + usize::from(intercept);
             let mut to = vec![0.0; k - 2];
