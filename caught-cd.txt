@@ -29,3 +29,24 @@ crates/rheon-polars/src/stream/runs_forward.rs:75:42: replace <= with > in non_d
 crates/rheon-polars/src/stream/runs_forward.rs:76:49: replace & with | in non_decreasing
 crates/rheon-polars/src/stream/runs_forward.rs:76:49: replace & with ^ in non_decreasing
 crates/rheon-polars/src/stream/runs_forward.rs:76:57: replace <= with > in non_decreasing
+crates/rheon-polars/src/stream/reasons.rs:64:5: replace code_of -> u8 with 0
+crates/rheon-polars/src/stream/reasons.rs:64:5: replace code_of -> u8 with 1
+crates/rheon-polars/src/stream/runs_forward.rs:57:70: replace * with + in Stream::clock_runs_forward
+crates/rheon-polars/src/stream/prior.rs:184:5: replace write_ready_coefs with ()
+crates/rheon-polars/src/stream/prior.rs:226:13: replace && with || in write_ready_coefs
+crates/rheon-polars/src/stream/prior.rs:222:13: replace && with || in write_ready_coefs
+crates/rheon-polars/src/stream/prior.rs:219:13: replace && with || in write_ready_coefs
+crates/rheon-polars/src/stream/prior.rs:222:47: replace >= with < in write_ready_coefs
+crates/rheon-polars/src/stream/prior.rs:226:16: delete ! in write_ready_coefs
+crates/rheon-polars/src/stream/prior.rs:226:41: replace && with || in write_ready_coefs
+crates/rheon-polars/src/stream/gate_reach.rs:148:5: replace fewest_coefficients -> Option<Fewest> with None
+crates/rheon-polars/src/stream/gate_reach.rs:150:9: delete match arm ModelKind::EwRidge{feature_sets, constraints, coef_min, coef_max, coef_sum, prior_weight, session_shrink, evidence, ..} in fewest_coefficients
+crates/rheon-polars/src/stream/gate_reach.rs:190:9: delete match arm ModelKind::VectorAr(v) in fewest_coefficients
+crates/rheon-polars/src/stream/gate_reach.rs:213:16: delete ! in lagged
+crates/rheon-polars/src/stream/gate_reach.rs:267:9: replace Shut<'_>::notice -> String with String::new()
+crates/rheon-polars/src/stream/gate_reach.rs:267:9: replace Shut<'_>::notice -> String with "xyzzy".into()
+crates/rheon-polars/src/stream/gate_reach.rs:284:60: replace / with % in Shut<'_>::notice
+crates/rheon-polars/src/stream/gate_reach.rs:284:60: replace / with * in Shut<'_>::notice
+crates/rheon-polars/src/stream/gate_reach.rs:284:40: replace * with + in Shut<'_>::notice
+crates/rheon-polars/src/stream/gate_reach.rs:284:33: replace - with + in Shut<'_>::notice
+crates/rheon-polars/src/stream/gate_reach.rs:284:33: replace - with / in Shut<'_>::notice
