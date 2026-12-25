@@ -266,3 +266,38 @@ crates/rheon-core/src/dist_fit/nig.rs:706:29: replace * with / in NigFamily<MEAN
 crates/rheon-core/src/dist_fit/nig.rs:706:40: replace * with + in NigFamily<MEAN>::jacobian
 crates/rheon-core/src/dist_fit/nig.rs:706:40: replace * with / in NigFamily<MEAN>::jacobian
 crates/rheon-core/src/dist_fit/nig.rs:716:21: delete -
+crates/rheon-core/src/dist_fit/nig.rs:250:41: replace - with + in Grid::lo
+crates/rheon-core/src/dist_fit/nig.rs:250:41: replace - with / in Grid::lo
+crates/rheon-core/src/dist_fit/nig.rs:254:41: replace + with - in Grid::hi
+crates/rheon-core/src/dist_fit/nig.rs:254:41: replace + with * in Grid::hi
+crates/rheon-core/src/dist_fit/nig.rs:699:22: replace * with + in NigFamily<MEAN>::jacobian
+crates/rheon-core/src/dist_fit/nig.rs:705:28: replace / with % in NigFamily<MEAN>::jacobian
+crates/rheon-core/src/dist_fit/nig.rs:705:28: replace / with * in NigFamily<MEAN>::jacobian
+crates/rheon-core/src/dist_fit/nig.rs:705:24: delete - in NigFamily<MEAN>::jacobian
+crates/rheon-core/src/dist_fit/nig.rs:721:9: replace <impl Family4 for NigFamily<MEAN>>::natural -> Theta with Default::default()
+crates/rheon-core/src/dist_fit/nig.rs:725:9: replace <impl Family4 for NigFamily<MEAN>>::eval_natural -> (f64, [f64; 4]) with (0.0, [1.0; 4])
+crates/rheon-core/src/dist_fit/nig.rs:725:9: replace <impl Family4 for NigFamily<MEAN>>::eval_natural -> (f64, [f64; 4]) with (0.0, [-1.0; 4])
+crates/rheon-core/src/dist_fit/nig.rs:725:9: replace <impl Family4 for NigFamily<MEAN>>::eval_natural -> (f64, [f64; 4]) with (1.0, [1.0; 4])
+crates/rheon-core/src/dist_fit/nig.rs:725:9: replace <impl Family4 for NigFamily<MEAN>>::eval_natural -> (f64, [f64; 4]) with (1.0, [-1.0; 4])
+crates/rheon-core/src/dist_fit/nig.rs:725:9: replace <impl Family4 for NigFamily<MEAN>>::eval_natural -> (f64, [f64; 4]) with (-1.0, [1.0; 4])
+crates/rheon-core/src/dist_fit/nig.rs:725:9: replace <impl Family4 for NigFamily<MEAN>>::eval_natural -> (f64, [f64; 4]) with (-1.0, [-1.0; 4])
+crates/rheon-core/src/dist_fit/nig.rs:733:9: replace <impl Family4 for NigFamily<MEAN>>::jacobian_at -> [[f64; 4]; 4] with [[1.0; 4]; 4]
+crates/rheon-core/src/dist_fit/nig.rs:733:9: replace <impl Family4 for NigFamily<MEAN>>::jacobian_at -> [[f64; 4]; 4] with [[-1.0; 4]; 4]
+crates/rheon-core/src/dist_fit/nig.rs:738:9: replace <impl Family4 for NigFamily<MEAN>>::eval -> Option<(f64, [f64; 4])> with None
+crates/rheon-core/src/dist_fit/nig.rs:738:9: replace <impl Family4 for NigFamily<MEAN>>::eval -> Option<(f64, [f64; 4])> with Some((0.0, [0.0; 4]))
+crates/rheon-core/src/dist_fit/nig.rs:738:9: replace <impl Family4 for NigFamily<MEAN>>::eval -> Option<(f64, [f64; 4])> with Some((0.0, [1.0; 4]))
+crates/rheon-core/src/dist_fit/nig.rs:738:9: replace <impl Family4 for NigFamily<MEAN>>::eval -> Option<(f64, [f64; 4])> with Some((0.0, [-1.0; 4]))
+crates/rheon-core/src/dist_fit/nig.rs:738:9: replace <impl Family4 for NigFamily<MEAN>>::eval -> Option<(f64, [f64; 4])> with Some((1.0, [0.0; 4]))
+crates/rheon-core/src/dist_fit/nig.rs:738:9: replace <impl Family4 for NigFamily<MEAN>>::eval -> Option<(f64, [f64; 4])> with Some((1.0, [1.0; 4]))
+crates/rheon-core/src/dist_fit/nig.rs:738:9: replace <impl Family4 for NigFamily<MEAN>>::eval -> Option<(f64, [f64; 4])> with Some((1.0, [-1.0; 4]))
+crates/rheon-core/src/dist_fit/nig.rs:738:9: replace <impl Family4 for NigFamily<MEAN>>::eval -> Option<(f64, [f64; 4])> with Some((-1.0, [0.0; 4]))
+crates/rheon-core/src/dist_fit/nig.rs:738:9: replace <impl Family4 for NigFamily<MEAN>>::eval -> Option<(f64, [f64; 4])> with Some((-1.0, [1.0; 4]))
+crates/rheon-core/src/dist_fit/nig.rs:738:9: replace <impl Family4 for NigFamily<MEAN>>::eval -> Option<(f64, [f64; 4])> with Some((-1.0, [-1.0; 4]))
+crates/rheon-core/src/dist_fit/nig.rs:739:12: delete ! in <impl Family4 for NigFamily<MEAN>>::eval
+crates/rheon-core/src/dist_fit/nig.rs:745:62: replace * with + in <impl Family4 for NigFamily<MEAN>>::eval
+crates/rheon-core/src/dist_fit/nig.rs:745:62: replace * with / in <impl Family4 for NigFamily<MEAN>>::eval
+crates/rheon-core/src/dist_fit/nig.rs:758:12: delete ! in <impl Family4 for NigFamily<MEAN>>::info
+crates/rheon-core/src/dist_fit/nig.rs:769:9: replace <impl Family4 for NigFamily<MEAN>>::start -> Option<Theta> with None
+crates/rheon-core/src/dist_fit/nig.rs:769:9: replace <impl Family4 for NigFamily<MEAN>>::start -> Option<Theta> with Some(Default::default())
+crates/rheon-core/src/dist_fit/nig.rs:769:29: replace * with + in <impl Family4 for NigFamily<MEAN>>::start
+crates/rheon-core/src/dist_fit/nig.rs:769:29: replace * with / in <impl Family4 for NigFamily<MEAN>>::start

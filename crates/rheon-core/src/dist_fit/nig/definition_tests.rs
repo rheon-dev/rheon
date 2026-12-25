@@ -86,13 +86,13 @@ fn the_distribution_function_moves_with_location_and_scale() {
 fn the_jacobian_is_the_derivative_of_the_map() {
     fn check<const MEAN: bool>() {
         for phi in [[0.3, -0.7, 0.9, 0.5], [-1.0, 0.4, -1.3, -0.8]] {
-            let j = NigFamily::<MEAN>::jacobian(&phi);
+            let j = NigFamily::<MEAN>::jacobian_at(&phi);
             for c in 0..4 {
                 let h = 1e-6;
                 let at = |d: f64| {
                     let mut p = phi;
                     p[c] += d;
-                    NigFamily::<MEAN>::scipy(&p)
+                    NigFamily::<MEAN>::natural(&p)
                 };
                 let (up, down) = (at(h), at(-h));
                 for r in 0..4 {
@@ -138,4 +138,25 @@ fn the_familys_density_scores_and_tails_agree() {
             assert!((sc[i] - want).abs() < 1e-6, "{y} {i}: {} {want}", sc[i]);
         }
     }
+}
+
+/// A row is not read in `φ` where its log density and scores are numbers but
+/// a score in `φ` is not: far out against a strong skew the skew's score is
+/// about `4 a x` where the log density is about `2 a x`, and at
+/// `a x = 6·10³⁰⁷` only the first is past the doubles.
+#[test]
+fn a_row_with_a_score_past_the_doubles_is_not_read() {
+    let ln_zeta = libm::log(1e4);
+    let phi = [
+        0.0,
+        libm::log(libm::cosh(4.0)) - 0.5 * ln_zeta,
+        -4.0,
+        ln_zeta,
+    ];
+    let theta = NigAtLoc::natural(&phi);
+    assert!(theta[1].abs() < 1e-12, "a scale of 1: {theta:?}");
+    assert!(log_density(2.2e302, &theta).is_finite());
+    assert!(scores(2.2e302, &theta).iter().all(|v| v.is_finite()));
+    assert!(NigAtLoc::eval(2.2e302, &phi).is_none());
+    assert!(NigAtLoc::eval(1.0, &phi).is_some());
 }
