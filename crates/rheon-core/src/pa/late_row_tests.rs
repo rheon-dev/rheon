@@ -15,7 +15,7 @@ fn a_late_row_counts_as_its_age_of_a_row_in_the_mean_weight() {
         n_features: 2,
         n_targets: 1,
         fit_intercept: true,
-        decay: Decay::Halflife(f64::INFINITY),
+        decay: Decay::Halflife(2.5),
         mode: PaMode::Pa,
         c: 1.0,
         eps: 0.0,
@@ -27,15 +27,15 @@ fn a_late_row_counts_as_its_age_of_a_row_in_the_mean_weight() {
     .unwrap();
     for i in 0..10 {
         let x = [f64::from(i).sin(), f64::from(i).cos()];
-        m.step(&x, &[Some(x[0] - 2.0 * x[1] + 0.5)], 1.0, 1.0);
+        m.step(&x, &[Some(x[0] - 2.0 * x[1] + 0.5)], 0.0, 1.0);
     }
     let (x, y) = ([0.7, -0.3], [Some(9.0)]);
     let before = m.coefficients()[0].clone();
     // A row far heavier than the rest takes the whole projection.
     let mut full = m.clone();
-    full.step(&x, &y, 1.0, 100.0);
+    full.step(&x, &y, 0.0, 100.0);
     m.hold_row_age(0.25, 5.0);
-    m.step(&x, &y, 1.0, 0.5);
+    m.step(&x, &y, 0.0, 0.5);
     let share = 0.5 / (10.5 / 10.25);
     for ((b, f), got) in before
         .iter()

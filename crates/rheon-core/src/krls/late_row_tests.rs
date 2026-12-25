@@ -26,7 +26,7 @@ fn a_late_row_counts_as_its_age_of_a_row_in_the_mean_weight() {
         window_rows: None,
         window_clock: None,
         closed: WindowClosed::Right,
-        decay: Decay::Halflife(f64::INFINITY),
+        decay: Decay::Halflife(2.5),
         min_weight: 0.0,
         emit_n_atoms: true,
         max_state_bytes: Some(64 << 20),
@@ -38,13 +38,13 @@ fn a_late_row_counts_as_its_age_of_a_row_in_the_mean_weight() {
     };
     for i in 0..10 {
         let x = f64::from(i) * 0.3;
-        m.step(&[x], &[Some(x.sin())], 1.0, 1.0);
+        m.step(&[x], &[Some(x.sin())], 0.0, 1.0);
     }
     m.hold_row_age(0.25, 5.0);
-    m.step(&[0.4], &[Some(1.0)], 1.0, 0.5);
+    m.step(&[0.4], &[Some(1.0)], 0.0, 0.5);
     let want = 10.5 / 10.25;
     assert!((unit(&m) - want).abs() < 1e-15, "{} {want}", unit(&m));
-    m.step(&[-0.4], &[Some(0.0)], 1.0, 1.0);
+    m.step(&[-0.4], &[Some(0.0)], 0.0, 1.0);
     let want = 11.5 / 11.25;
     assert!((unit(&m) - want).abs() < 1e-15, "{} {want}", unit(&m));
 }
