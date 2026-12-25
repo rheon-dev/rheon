@@ -122,11 +122,11 @@ fn adagrads_gradient_carries_the_ridge_on_the_standardized_slope() {
         let free = after(&m, 0.0, target_spread, 1.0);
         let held = after(&m, 0.5, target_spread, 1.0);
         let scales = scales_of(free.scaler.as_ref().unwrap(), 1);
-        for i in 1..3 {
+        for (i, &scale) in scales.iter().enumerate().skip(1) {
             // The free step's gradient, its sign the step's opposite.
             let step = free.beta[0][i] - m.beta[0][i];
             let g0 = -step.signum() * (free.g2[0][i] - m.g2[0][i]).sqrt();
-            let want = g0 + 0.5 * scales[i] * m.beta[0][i];
+            let want = g0 + 0.5 * scale * m.beta[0][i];
             let got = (held.g2[0][i] - m.g2[0][i]).sqrt();
             assert!(
                 (got - want.abs()).abs() <= 1e-9 * want.abs(),
