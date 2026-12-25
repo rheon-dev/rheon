@@ -58,3 +58,32 @@ crates/rheon-core/src/shrink.rs:825:5: replace corr_frob2_and_fourth_in -> (usiz
 crates/rheon-core/src/shrink.rs:1345:9: replace DiagFourth::learn_plain -> bool with false
 crates/rheon-core/src/shrink.rs:1345:9: replace DiagFourth::learn_plain -> bool with true
 crates/rheon-core/src/sqsum.rs:70:5: replace add_scaled with ()
+crates/rheon-core/src/hmm/options.rs:621:9: replace HmmCfg::refuse_indefinite_prior -> Result<(), String> with Ok(())
+crates/rheon-core/src/hmm/options.rs:630:44: replace * with + in HmmCfg::refuse_indefinite_prior
+crates/rheon-core/src/hmm/options.rs:630:44: replace * with / in HmmCfg::refuse_indefinite_prior
+crates/rheon-core/src/hmm/options.rs:631:33: replace > with < in HmmCfg::refuse_indefinite_prior
+crates/rheon-core/src/hmm/options.rs:631:33: replace > with == in HmmCfg::refuse_indefinite_prior
+crates/rheon-core/src/hmm/options.rs:631:33: replace > with >= in HmmCfg::refuse_indefinite_prior
+crates/rheon-core/src/hmm/options.rs:639:38: replace * with + in HmmCfg::refuse_indefinite_prior
+crates/rheon-core/src/hmm/options.rs:639:38: replace * with / in HmmCfg::refuse_indefinite_prior
+crates/rheon-core/src/hmm/options.rs:639:42: replace + with * in HmmCfg::refuse_indefinite_prior
+crates/rheon-core/src/hmm/options.rs:639:42: replace + with - in HmmCfg::refuse_indefinite_prior
+crates/rheon-core/src/hmm/options.rs:639:47: replace == with != in HmmCfg::refuse_indefinite_prior
+crates/rheon-core/src/hmm/options.rs:641:41: replace * with + in HmmCfg::refuse_indefinite_prior
+crates/rheon-core/src/hmm/options.rs:641:41: replace * with / in HmmCfg::refuse_indefinite_prior
+crates/rheon-core/src/hmm/options.rs:641:45: replace + with * in HmmCfg::refuse_indefinite_prior
+crates/rheon-core/src/hmm/options.rs:641:45: replace + with - in HmmCfg::refuse_indefinite_prior
+crates/rheon-core/src/hmm/options.rs:641:50: replace != with == in HmmCfg::refuse_indefinite_prior
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:402:5: replace weighted_quantile_scale -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:402:5: replace weighted_quantile_scale -> Option<f64> with Some(0.0)
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:402:5: replace weighted_quantile_scale -> Option<f64> with Some(1.0)
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:419:55: replace + with * in weighted_quantile_scale
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:419:55: replace + with - in weighted_quantile_scale
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:553:5: replace slot_index_large -> i64 with -1
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:553:5: replace slot_index_large -> i64 with 0
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:553:5: replace slot_index_large -> i64 with 1
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:556:53: replace + with * in slot_index_large
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:556:53: replace + with - in slot_index_large
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:742:9: replace QoObserver::update_w2 with ()
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:760:55: replace + with * in QoObserver::update_w2
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:760:55: replace + with - in QoObserver::update_w2
