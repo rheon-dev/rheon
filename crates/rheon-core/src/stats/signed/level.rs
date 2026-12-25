@@ -36,6 +36,12 @@ thread_local! {
     /// The buckets and points offered to the windows of reads on this thread
     /// ([`Window::take`]).
     static TAKEN: Cell<usize> = const { Cell::new(0) };
+
+pub(crate) mod switches {
+    thread_local! {
+        /// The buckets summed to place a point ([`super::Side32::place`]).
+        pub static SUMMED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
 }
 
 /// `Σ w`, four lanes at a time.
@@ -218,8 +224,16 @@ impl Side32 {
             return Some((n, self.total));
         }
         let before = if 2 * i <= n {
+            #[cfg(test)]
+            {
+                switches::SUMMED.with(|c| c.set(c.get() + i));
+            }
             sum(&self.buckets[..i])
         } else {
+            #[cfg(test)]
+            {
+                switches::SUMMED.with(|c| c.set(c.get() + (n - i)));
+            }
             self.total - sum(&self.buckets[i..])
         };
         let (lo, hi) = self.edges(i);
@@ -616,3 +630,5 @@ mod cost_tests;
 mod store_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod walk_tests;
