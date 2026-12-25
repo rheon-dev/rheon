@@ -484,11 +484,44 @@ fn an_eigenvalue_at_the_rounding_of_the_largest_is_flat() {
     }
 }
 
+/// An eigenvalue at exactly the flat limit, `1e-12` of the largest, is flat:
+/// the slope along it makes a ray, and is not dropped with the direction.
+#[test]
+fn a_slope_along_an_eigenvalue_at_the_flat_limit_is_a_ray() {
+    #[rustfmt::skip]
+    let h = vec![
+        1.0, 0.0, 0.0,
+        0.0, 1e-12, 0.0,
+        0.0, 0.0, 0.0,
+    ];
+    let at = At {
+        h,
+        c: vec![0.0, 1.0, 0.0],
+        a: vec![1.0; 3],
+        y: vec![0.0; 3],
+        state: vec![BoundState::Free; 3],
+    };
+    let (w, got) = at.step(false, 0.0, false, GRAD_TOL);
+    let want = Step::Took {
+        mu: 0.0,
+        direct: false,
+        ray: Some(true),
+    };
+    assert_eq!(got, want);
+    assert_eq!(w.p, [0.0, 1.0, 0.0]);
+}
+
 /// A block with curvature downward past its rounding has no minimum, and
 /// one with curvature downward within it is taken for flat.
 #[test]
 fn a_block_curving_downward_is_refused_past_its_rounding() {
-    for (low, refused) in [(-0.5, true), (-2e-6, true), (-5e-7, false), (-1e-9, false)] {
+    for (low, refused) in [
+        (-0.5, true),
+        (-2e-6, true),
+        (-1e-6, false),
+        (-5e-7, false),
+        (-1e-9, false),
+    ] {
         for top in [1.0, 4.0] {
             let at = At {
                 h: vec![top, 0.0, 0.0, low * top],

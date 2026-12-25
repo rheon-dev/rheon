@@ -4345,7 +4345,7 @@ function = "solve_subproblem"
 mutation = "replace * with +"
 line_has = "let helped = left.abs() <= 0.5 * last;"
 kind = "loop"
-why = """a correction that gains nothing then counts as helping, so a residual that stalls above its rounding is corrected for ever: the guard is what ends it"""
+why = """a correction that gains nothing then counts as helping, so a residual that stalls above its rounding is corrected for ever: where the terms are under about 1e-300 their rounding limit underflows, and a residual of a few 5e-324 stalls above it"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/qp.rs"
@@ -4371,23 +4371,7 @@ line_has = """
 for q in (p + 1)..n {
                 max_off"""
 kind = "below-error"
-why = """the stop's largest entry then includes the diagonal, so the sweeps run on to 64, rotating what is between 1e-16 and 1e-15 of the largest entry: an eigenvalue moves by at most that, far under the 1e-12 below which one counts as flat, and eigenvectors turn only among eigenvalues that close"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/qp.rs"
-function = "solve_subproblem_psd"
-mutation = "replace < with <="
-line_has = "min_eig < -1e-6 * max_eig.max(1.0)"
-kind = "tie"
-why = """differs only for a smallest eigenvalue of exactly -1e-6 of the largest: the line between taking a negative curvature for rounding and refusing it is a convention, either side of which the block is as good"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/qp.rs"
-function = "solve_subproblem_psd"
-mutation = "replace > with >="
-line_has = "let curved = |j: &usize| evals[*j] > eig_tol;"
-kind = "tie"
-why = """differs only for an eigenvalue of exactly the flat limit, `1e-12` of the largest, a computed number"""
+why = """the stop's largest entry then includes the diagonal, so the sweeps run on to 64, rotating what is between 1e-16 and 1e-15 of the largest entry: an eigenvalue moves by at most that, far under the 1e-12 below which one counts as flat, and a vector turns by up to that over the gap to its neighbour, 1e-3 where the gap is 1e-12 of the largest, which is the error the code leaves by not rotating it"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/qp.rs"
@@ -4396,11 +4380,3 @@ mutation = "replace > with >="
 line_has = "clear |= slope > STEEP * size + mixed + leaked;"
 kind = "tie"
 why = """differs only for a slope of exactly the sum of three computed roundings"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/qp.rs"
-function = "solve_subproblem_psd"
-mutation = "replace * with /"
-line_has = "null_norm2 += coeff * coeff;"
-kind = "below-error"
-why = """`null_norm2` is only compared with 0, and `coeff / coeff` is above it for every slope that `coeff * coeff` is: they differ for a slope under 1.5e-162, whose square is 0, where the code takes no ray and the mutant takes one"""
