@@ -332,27 +332,26 @@ fn a_guard_holds_for_the_edges_it_was_found_for() {
     assert!(!ring.is_guarded(), "a ring of one is tested on every row");
 }
 
-/// A window whose weight one row holds has no spread to lose: it is rebuilt,
-/// not begun again.
+/// A weight is no wild value: a window whose spread is small by its weights
+/// alone, light rows after heavy ones or one heavy row among light ones, is
+/// left as it was. The same values with a wild one before them are told.
 #[test]
-fn one_heavy_row_loses_no_spread() {
-    let run = |heavy: f64| {
-        let (mut full, mut diag) = (
-            EwCov::new(1),
-            EwCovDiag::with_precision_prior(1, 1.0).unwrap(),
-        );
+fn a_weight_is_not_a_wild_value() {
+    // 200 rows of 1, and the window's 12 at `light` but its fifth, `heavy`.
+    let run = |light: f64, heavy: f64, wild: f64| {
+        let (mut full, mut s) = (EwCov::new(1), 5u64);
+        let mut diag = EwCovDiag::with_precision_prior(1, 1.0).unwrap();
         let mut old = None;
-        let rows = [
-            (1.0, 1.0),
-            (7.0, heavy),
-            (2.0, 1.0),
-            (3.0, heavy),
-            (4.0, 1.0),
-        ];
-        for (i, (x, w)) in rows.into_iter().enumerate() {
-            if i == 2 {
+        for i in 0..212 {
+            if i == 200 {
                 old = Some((Moments::of(&full, 1.0), DiagMoments::of(&diag, 1.0)));
             }
+            let x = lcg(&mut s) * if i == 100 { wild } else { 1.0 };
+            let w = match i {
+                204 => heavy,
+                _ if i < 200 => 1.0,
+                _ => light,
+            };
             full.update(&[x], 1.0, w);
             diag.update(&[x], 1.0, w);
         }
@@ -361,46 +360,35 @@ fn one_heavy_row_loses_no_spread() {
         assert_eq!(diag_loss(&diag, &old.1, 1.0), l);
         l
     };
-    assert_eq!(run(1.0), Loss::None);
-    assert_eq!(run(1e12), Loss::Half);
-    assert_eq!(run(1e100), Loss::Half);
-    let q = |a: f64, b: f64| (Some(a), None, Some(b), None);
-    let of = |w: f64, left: f64| unless_one_row(Loss::All, w, q(left + 1.0, 1.0), 1.0, 3);
-    assert_eq!(of(2.0, 4.0), Loss::Half);
-    assert_eq!(of(2.0, 3.9), Loss::All);
-    assert_eq!(
-        unless_one_row(Loss::All, 2.0, (None, None, None, None), 1.0, 3),
-        Loss::All
-    );
-    assert_eq!(
-        unless_one_row(Loss::None, 2.0, q(5.0, 1.0), 1.0, 3),
-        Loss::None
-    );
+    for light in [1.0, 1e-3, 1e-7, 1e-9] {
+        assert_eq!(run(light, light, 1.0), Loss::None, "{light}");
+        assert_eq!(run(light, 1.0, 1.0), Loss::None, "{light}, one of 1");
+    }
+    for heavy in [1e3, 1e12, 1e100] {
+        assert_eq!(run(1.0, heavy, 1.0), Loss::None, "{heavy}");
+    }
+    assert_eq!(run(1.0, 1.0, 1e6), Loss::Half);
+    assert_eq!(run(1.0, 1.0, 1e9), Loss::All);
+    assert_eq!(run(1e-3, 1e-3, 1e9), Loss::All);
 }
 
-/// Light rows after heavy ones are no loss, whatever the ratio of the
-/// weights; the same values on rows of one weight, one of them wild, are.
+/// What the weights make of a variance's two sides.
 #[test]
-fn a_weight_is_not_a_wild_value() {
-    assert_eq!(heavier(10.0, 5, 50), 1.0);
-    assert_eq!(heavier(1e6, 5, 50), 1e5);
-    assert_eq!(heavier(1.0, 5, 50), 1.0);
-    let run = |light: f64, wild: f64| {
-        let (mut cov, mut s) = (EwCov::new(1), 5u64);
-        let mut old = None;
-        for i in 0..212 {
-            if i == 200 {
-                old = Some(Moments::of(&cov, 1.0));
-            }
-            let x = lcg(&mut s) * if i == 100 { wild } else { 1.0 };
-            cov.update(&[x], 1.0, if i < 200 { 1.0 } else { light });
-        }
-        moments_loss(&cov, &old.unwrap(), 1.0)
+fn a_loss_is_read_at_equal_weights() {
+    let of = |g, rows, all, w, q| {
+        let b = ByWeight::of(g, rows, all, w, q);
+        (b.heavier, b.spread)
     };
-    for light in [1e-3, 1e-7, 1e-9] {
-        assert_eq!(run(light, 1.0), Loss::None, "{light}");
-    }
-    assert_eq!(run(1.0, 1e6), Loss::Half);
-    assert_eq!(run(1.0, 1e9), Loss::All);
-    assert_eq!(run(1e-3, 1e9), Loss::All);
+    assert_eq!(of(10.0, 5, 50, 5.0, Some((5.0, true))), (1.0, 0.8));
+    assert_eq!(of(1e6, 5, 50, 5.0, Some((9.0, false))), (1e5, 0.8));
+    assert_eq!(of(1.0, 5, 50, 2.0, Some((4.0, true))), (1.0, 0.0));
+    assert_eq!(of(1.0, 5, 50, 2.0, Some((4.1, true))), (1.0, 0.0));
+    assert_eq!(of(1.0, 5, 0, 2.0, None), (5.0, 1.0));
+    let one_row = ByWeight::of(1.0, 5, 50, 2.0, Some((4.0, true)));
+    assert_eq!(one_row.loss(1e30, 1e-9, 5), Loss::None);
+    assert_eq!(one_row.loss(1e30, 0.0, 5), Loss::None);
+    let half = ByWeight::of(1.0, 5, 50, 2.0, Some((2.0, true)));
+    let mark = 2f64.powi(26);
+    assert_eq!(half.loss(2.0 * mark, 1.0, 5), Loss::None);
+    assert_eq!(half.loss(2.0 * mark + 1.0, 1.0, 5), Loss::Half);
 }

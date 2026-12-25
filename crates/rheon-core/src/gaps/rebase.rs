@@ -4,8 +4,7 @@
 
 use super::*;
 use crate::window::rebase::{
-    Loss, heavier, loss, moments_loss, moments_stay, shares, target_stays, unless_one_row,
-    variance, weight_left,
+    ByWeight, Loss, loss, moments_loss, moments_stay, shares, target_stays, variance, weight_left,
 };
 
 impl Acc {
@@ -43,12 +42,20 @@ impl Acc {
             }
             let (c, c_old, d) = self.tm.against(told, j);
             let (before, left) = variance((ratio, g), c, c_old, d);
+            if loss(before, left, 0) == Loss::None {
+                continue;
+            }
             let rows = self.window_rows_of(old, j);
-            let (q, lo) = (Some(self.tm.q_value(j)), self.tm.q_lo_value(j));
-            let q = (q, lo, Some(told.q_value(j)), told.q_lo_value(j));
+            let q = crate::sqsum::window_q(
+                self.tm.q_value(j),
+                self.tm.q_lo_value(j),
+                told.q_value(j),
+                told.q_lo_value(j),
+                f,
+                Some(rows),
+            );
             let w = self.wj[j] - f * old.wj[j];
-            let u = heavier(g, rows, self.cross.nj[j]);
-            let l = unless_one_row(loss(before / u, left, rows), w, q, f, rows);
+            let l = ByWeight::of(g, rows, self.cross.nj[j], w, Some(q)).loss(before, left, rows);
             worst = worst.max(match l {
                 Loss::All if !self.moves_with_a_slot(old, j, (ratio, g), before, rows) => {
                     Loss::Half

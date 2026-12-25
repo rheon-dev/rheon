@@ -23,16 +23,15 @@
 //! - at `L ≤ n·ε·B` what is left may be rounding alone. No subtraction brings
 //!   it back, so the window **starts over** from the next row
 //!   ([`Snapshots::start_over`]), and the weight it reports is that of the
-//!   rows it is read from. Where one row holds all of the window's weight
-//!   there was no spread to lose, and the sums are rebased.
+//!   rows it is read from.
 //!
 //! The marks read what the last value to leave took, not one before it: of two
 //! in a window, 1e9 and then 1e5, the first is followed by a rebuild that keeps
 //! what the second is rounded at, and the second leaves rows whose digits the
 //! first had taken. The window reads those until they leave too, and no longer.
 //!
-//! `B` is read at equal weights ([`heavier`]): a weight far from the others is
-//! not a wild value, and light rows after heavy ones are read as before.
+//! Both are read at equal weights ([`ByWeight`]): a weight far from the others
+//! is not a wild value, and light rows after heavy ones are read as before.
 //!
 //! On rows of one scale `B/L` is about the rows learned over the rows inside,
 //! so no ordinary stream meets either before some 67 million windows' worth.
@@ -115,16 +114,48 @@ fn stays((ratio, g): (f64, f64), c: f64, c_old: f64, d: f64) -> bool {
     before + 2.0 * g * apart * apart <= q * left && 2.0 * g <= q
 }
 
-/// How much heavier the rows so far are than the window's, on average, and at
-/// least 1: `(W/n)/(W_R/n_R)`, `g = W/W_R`, over the `rows` of the window and
-/// `all` learned. A variance before the subtraction is read over this, at
-/// equal weights: rows of 1e-6 after rows of 1 leave a variance 1e6 times
-/// smaller than their values do, and are no reason to rebuild, which would
-/// cost their Kish size the count it is read by where its digits are gone
-/// ([`crate::sqsum::window_sum`]).
-#[inline]
-pub(crate) fn heavier(g: f64, rows: u64, all: u64) -> f64 {
-    (g * rows as f64 / all.max(1) as f64).max(1.0)
+/// What of a variance's two sides is the rows' weights and not their values,
+/// which is all a rebuild answers.
+///
+/// - `heavier`: the rows so far against the window's, on average and at least
+///   1, `(W/n)/(W_R/n_R)`. Rows of 1e-6 after rows of 1 leave a variance 1e6
+///   times smaller than their values do.
+/// - `spread`: `1 − Q_R/W_R²`, one less Kish's size inverted, which the
+///   window's weighted variance is of its values' on average. One heavy row
+///   among light ones leaves nearly none, and a row that holds all the weight
+///   none at all: there is then no spread to have lost.
+///
+/// Such a window is left as it was. A rebuild would cost its Kish size the
+/// count it is read by where its digits are gone
+/// ([`crate::sqsum::window_sum`]): 2.9 for 11 rows of 1e-7 under a decay.
+#[derive(Clone, Copy)]
+pub(crate) struct ByWeight {
+    heavier: f64,
+    spread: f64,
+}
+
+impl ByWeight {
+    /// Of a window of `rows` and weight `w`, `g = W/W_R`, among `all` learned;
+    /// `q` its squares' sum and whether that keeps a digit
+    /// ([`crate::sqsum::window_q`]), `None` where none is kept at all.
+    pub(crate) fn of(g: f64, rows: u64, all: u64, w: f64, q: Option<(f64, bool)>) -> Self {
+        let n = rows as f64;
+        let inverse = match q {
+            Some((q, true)) => (q / w) / w,
+            Some((_, false)) => 1.0 / n,
+            None => 0.0,
+        };
+        Self {
+            heavier: (g * n / all.max(1) as f64).max(1.0),
+            spread: (1.0 - inverse).max(0.0),
+        }
+    }
+
+    /// The [`Loss`] of [`loss`], each side read at equal weights.
+    #[inline]
+    pub(crate) fn loss(self, before: f64, left: f64, rows: u64) -> Loss {
+        loss(before / self.heavier, left / self.spread, rows)
+    }
 }
 
 /// The [`Loss`] of a sum of squares `before` the subtraction and `left` after
@@ -248,26 +279,21 @@ impl<'a> Sums<'a> {
 /// subtracted, `f` the decay since. A feature that held one value over the
 /// window loses nothing: its spread is 0 by its run, not by the subtraction.
 pub(crate) fn moments_loss(cov: &EwCov, old: &Moments, f: f64) -> Loss {
-    let c = cov.comoments().packed();
+    let (c, c_old) = (cov.comoments().packed(), old.c.packed());
     let at = |i: usize| crate::ewcov::row_at(i) + i;
     let Some(shares) = shares(cov.n_eff(), f * old.w).filter(|_| old.holds_rows(cov)) else {
         return Loss::None;
     };
-    let rows = rows_since(cov.rows_learned(), old.rows);
-    let u = heavier(shares.1, rows, cov.rows_learned());
-    let l = worst(
+    let held = |i, r| cov.held_from(i, r);
+    let of = |i: usize| variance(shares, c[at(i)], c_old[at(i)], old.m[i] - cov.means()[i]);
+    worst(
         cov.k(),
-        rows,
-        old.rows,
-        |i, r| cov.held_from(i, r),
-        |i| {
-            let d = old.m[i] - cov.means()[i];
-            let (before, left) = variance(shares, c[at(i)], old.c.packed()[at(i)], d);
-            (before / u, left)
-        },
-    );
-    let q = (cov.q_sum(), cov.q_lo(), old.q, old.ql);
-    unless_one_row(l, cov.n_eff() - f * old.w, q, f, rows)
+        Sums::of(cov),
+        (old.w, old.q, old.ql, old.rows),
+        f,
+        held,
+        of,
+    )
 }
 
 /// [`moments_loss`] of a diagonal accumulator.
@@ -275,47 +301,19 @@ pub(crate) fn diag_loss(cov: &EwCovDiag, old: &DiagMoments, f: f64) -> Loss {
     let Some(shares) = shares(cov.n_eff(), f * old.w).filter(|_| old.holds_rows(cov)) else {
         return Loss::None;
     };
-    let rows = rows_since(cov.rows_learned(), old.rows);
-    let u = heavier(shares.1, rows, cov.rows_learned());
-    let l = worst(
-        cov.k(),
-        rows,
-        old.rows,
-        |i, r| cov.held_from(i, r),
-        |i| {
-            let d = old.m[i] - cov.means()[i];
-            let (before, left) = variance(shares, cov.comoments()[i], old.v[i], d);
-            (before / u, left)
-        },
-    );
-    let q = (cov.q_sum(), cov.q_lo(), old.q, old.ql);
-    unless_one_row(l, cov.n_eff() - f * old.w, q, f, rows)
-}
-
-/// `l`, but [`Loss::Half`] for [`Loss::All`] where one row holds the window's
-/// weight to its rounding, as one of weight 1e100 beside rows of 1 does: the
-/// spread is then 0 to rounding whatever the values are, and none of it is
-/// lost. So where Kish's size of the window, its weight `w` squared over the
-/// sum `Q − f² Q_u` of squares, is 1; `(Q, its low part, Q_u, its low part)`
-/// as [`crate::sqsum::window_q`] reads them.
-#[inline]
-pub(crate) fn unless_one_row(
-    l: Loss,
-    w: f64,
-    (q, lo, q_old, lo_old): (Option<f64>, Option<f64>, Option<f64>, Option<f64>),
-    f: f64,
-    rows: u64,
-) -> Loss {
-    let (Loss::All, Some(q), Some(q_old)) = (l, q, q_old) else {
-        return l;
+    let held = |i, r| cov.held_from(i, r);
+    let of = |i: usize| {
+        let d = old.m[i] - cov.means()[i];
+        variance(shares, cov.comoments()[i], old.v[i], d)
     };
-    let (left, keeps) = crate::sqsum::window_q(q, lo, q_old, lo_old, f, Some(rows));
-    let round = rows.max(64) as f64 * f64::EPSILON;
-    if keeps && w * w <= left * (1.0 + round) {
-        Loss::Half
-    } else {
-        l
-    }
+    worst(
+        cov.k(),
+        Sums::of_diag(cov),
+        (old.w, old.q, old.ql, old.rows),
+        f,
+        held,
+        of,
+    )
 }
 
 /// Whether every feature of `cov` keeps every edge up to the snapshot `mid`
@@ -343,27 +341,36 @@ pub(crate) fn target_stays(shares: (f64, f64), (c, c_mid, d): (f64, f64, f64)) -
     stays(shares, c, c_mid, d)
 }
 
-fn rows_since(now: u64, then: Option<u64>) -> u64 {
-    then.map_or(0, |r| now.saturating_sub(r))
-}
-
+/// The worst [`Loss`] of the `k` pairs `of` gives, before the subtraction and
+/// after: told by the pairs as they are, which costs least, and only where one
+/// of those is told, at equal weights.
 #[inline]
 fn worst(
     k: usize,
-    rows: u64,
-    then: Option<u64>,
+    now: Sums<'_>,
+    (w_old, q_old, lo_old, then): (f64, Option<f64>, Option<f64>, Option<u64>),
+    f: f64,
     held: impl Fn(usize, u64) -> Option<f64>,
     of: impl Fn(usize) -> (f64, f64),
 ) -> Loss {
-    let mut worst = Loss::None;
-    for i in 0..k {
-        let (before, left) = of(i);
-        let l = loss(before, left, rows);
-        if l > worst && then.is_none_or(|r| held(i, r + 1).is_none()) {
-            worst = l;
-        }
+    let told = |(before, left)| loss(before, left, 0) != Loss::None;
+    if !(0..k).any(|i| told(of(i))) {
+        return Loss::None;
     }
-    worst
+    let all = now.rows.unwrap_or(0);
+    let rows = then.map_or(0, |r| all.saturating_sub(r));
+    let w = now.w - f * w_old;
+    let q = now.q.zip(q_old);
+    let q = q.map(|(q, old)| crate::sqsum::window_q(q, now.ql, old, lo_old, f, Some(rows)));
+    let by_weight = ByWeight::of(now.w / w, rows, all, w, q);
+    (0..k)
+        .filter(|&i| then.is_none_or(|r| held(i, r + 1).is_none()))
+        .map(|i| {
+            let (before, left) = of(i);
+            by_weight.loss(before, left, rows)
+        })
+        .max()
+        .unwrap_or(Loss::None)
 }
 
 impl Moments {
