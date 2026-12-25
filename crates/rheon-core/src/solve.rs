@@ -2895,6 +2895,8 @@ mod mutant_tests;
 #[cfg(test)]
 mod pool_tests;
 #[cfg(test)]
+mod quad_work_tests;
+#[cfg(test)]
 mod small_tests;
 
 #[cfg(test)]
