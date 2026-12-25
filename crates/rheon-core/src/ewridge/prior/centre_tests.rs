@@ -12,7 +12,7 @@ fn the_penalties_centre_is_the_weighted_mean_of_their_targets() {
     assert_eq!(
         penalty_centre(&bp, Some(&c0), 1..4, weights),
         [
-            (3.0 * 4.0 + 1.0 * -2.0) / 4.0,
+            (3.0 * 4.0 - 2.0) / 4.0,
             (0.5 * -1.0 + 1.5 * 5.0) / 2.0,
             0.0,
         ]
