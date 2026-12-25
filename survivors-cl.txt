@@ -1,103 +1,38 @@
-crates/rheon-core/src/robust.rs:1850:21: replace || with && in Robust::own_solve
-crates/rheon-core/src/robust.rs:1861:44: replace > with >= in Robust::own_solve
 crates/rheon-core/src/robust.rs:1899:43: replace || with && in Robust::adapt_refit
-crates/rheon-core/src/robust.rs:1912:9: replace Robust::adaptive_try -> bool with false
-crates/rheon-core/src/robust.rs:1912:54: replace < with > in Robust::adaptive_try
-crates/rheon-core/src/robust.rs:1928:9: replace Robust::try_settled -> bool with true
-crates/rheon-core/src/robust.rs:1931:32: replace - with + in Robust::try_settled
-crates/rheon-core/src/robust.rs:1931:32: replace - with / in Robust::try_settled
-crates/rheon-core/src/robust.rs:1969:38: replace * with / in Robust::rho_at
-crates/rheon-core/src/robust.rs:2042:38: replace / with % in Robust::half_fit
 crates/rheon-core/src/robust.rs:2042:38: replace / with * in Robust::half_fit
-crates/rheon-core/src/robust.rs:2067:32: replace - with + in Robust::half_fit
-crates/rheon-core/src/robust.rs:2067:32: replace - with / in Robust::half_fit
 crates/rheon-core/src/robust.rs:2077:20: replace && with || in Robust::half_fit
 crates/rheon-core/src/robust.rs:2077:14: replace > with >= in Robust::half_fit
-crates/rheon-core/src/robust.rs:2100:36: replace <= with > in Robust::withheld
-crates/rheon-core/src/robust.rs:2129:9: replace Robust::mask_kish_withheld -> bool with true
-crates/rheon-core/src/robust.rs:2135:16: delete ! in Robust::mask_kish_withheld
-crates/rheon-core/src/robust.rs:2129:57: replace <= with > in Robust::mask_kish_withheld
-crates/rheon-core/src/robust.rs:2136:24: replace * with + in Robust::mask_kish_withheld
-crates/rheon-core/src/robust.rs:2136:38: replace * with + in Robust::mask_kish_withheld
 crates/rheon-core/src/robust.rs:2136:24: replace * with / in Robust::mask_kish_withheld
 crates/rheon-core/src/robust.rs:2136:38: replace * with / in Robust::mask_kish_withheld
-crates/rheon-core/src/robust.rs:2136:33: replace + with - in Robust::mask_kish_withheld
-crates/rheon-core/src/robust.rs:2136:33: replace + with * in Robust::mask_kish_withheld
 crates/rheon-core/src/robust.rs:2201:36: replace <= with > in Robust::predict_at_into
 crates/rheon-core/src/robust.rs:2204:42: replace == with != in Robust::predict_at_into
-crates/rheon-core/src/robust.rs:2205:20: delete ! in Robust::predict_at_into
-crates/rheon-core/src/robust.rs:2225:44: replace * with + in Robust::predict_at_into
-crates/rheon-core/src/robust.rs:2225:44: replace * with / in Robust::predict_at_into
 crates/rheon-core/src/robust.rs:2273:9: replace Robust::huber_cut -> Option<f64> with None
 crates/rheon-core/src/robust.rs:2273:9: replace Robust::huber_cut -> Option<f64> with Some(0.0)
 crates/rheon-core/src/robust.rs:2273:9: replace Robust::huber_cut -> Option<f64> with Some(1.0)
 crates/rheon-core/src/robust.rs:2273:9: replace Robust::huber_cut -> Option<f64> with Some(-1.0)
 crates/rheon-core/src/robust.rs:2274:81: replace * with + in Robust::huber_cut
 crates/rheon-core/src/robust.rs:2274:81: replace * with / in Robust::huber_cut
-crates/rheon-core/src/robust.rs:2347:9: replace Robust::coefficients -> Option<&[Vec<f64>]> with Some(Vec::leak(vec![vec![0.0]]))
-crates/rheon-core/src/robust.rs:2347:9: replace Robust::coefficients -> Option<&[Vec<f64>]> with Some(Vec::leak(vec![vec![1.0]]))
-crates/rheon-core/src/robust.rs:2347:9: replace Robust::coefficients -> Option<&[Vec<f64>]> with Some(Vec::leak(vec![vec![-1.0]]))
 crates/rheon-core/src/robust.rs:2385:36: replace match guard pred.is_finite() with true in Robust::row_update
-crates/rheon-core/src/robust.rs:2435:39: replace * with + in Robust::row_update
-crates/rheon-core/src/robust.rs:2435:39: replace * with / in Robust::row_update
-crates/rheon-core/src/robust.rs:2430:53: replace - with + in Robust::row_update
-crates/rheon-core/src/robust.rs:2433:61: replace - with + in Robust::row_update
-crates/rheon-core/src/robust.rs:2430:53: replace - with / in Robust::row_update
-crates/rheon-core/src/robust.rs:2433:61: replace - with / in Robust::row_update
-crates/rheon-core/src/robust.rs:2389:41: replace || with && in Robust::row_update
-crates/rheon-core/src/robust.rs:2411:38: replace || with && in Robust::row_update
-crates/rheon-core/src/robust.rs:2389:34: replace <= with > in Robust::row_update
-crates/rheon-core/src/robust.rs:2389:46: replace == with != in Robust::row_update
-crates/rheon-core/src/robust.rs:2392:34: replace == with != in Robust::row_update
-crates/rheon-core/src/robust.rs:2395:56: replace / with % in Robust::row_update
-crates/rheon-core/src/robust.rs:2429:35: replace / with % in Robust::row_update
 crates/rheon-core/src/robust.rs:2395:56: replace / with * in Robust::row_update
-crates/rheon-core/src/robust.rs:2429:35: replace / with * in Robust::row_update
-crates/rheon-core/src/robust.rs:2411:20: delete ! in Robust::row_update
-crates/rheon-core/src/robust.rs:2411:41: delete ! in Robust::row_update
-crates/rheon-core/src/robust.rs:2455:9: replace Robust::refit_target with ()
-crates/rheon-core/src/robust.rs:2670:58: replace * with + in Robust::refit_target
 crates/rheon-core/src/robust.rs:2670:58: replace * with / in Robust::refit_target
 crates/rheon-core/src/robust.rs:2638:33: replace += with -= in Robust::refit_target
-crates/rheon-core/src/robust.rs:2649:33: replace += with -= in Robust::refit_target
 crates/rheon-core/src/robust.rs:2638:33: replace += with *= in Robust::refit_target
-crates/rheon-core/src/robust.rs:2649:33: replace += with *= in Robust::refit_target
 crates/rheon-core/src/robust.rs:2541:45: replace - with + in Robust::refit_target
 crates/rheon-core/src/robust.rs:2584:45: replace - with + in Robust::refit_target
-crates/rheon-core/src/robust.rs:2652:23: replace - with + in Robust::refit_target
-crates/rheon-core/src/robust.rs:2666:33: replace - with + in Robust::refit_target
 crates/rheon-core/src/robust.rs:2680:33: replace - with + in Robust::refit_target
 crates/rheon-core/src/robust.rs:2541:45: replace - with / in Robust::refit_target
 crates/rheon-core/src/robust.rs:2584:45: replace - with / in Robust::refit_target
-crates/rheon-core/src/robust.rs:2652:23: replace - with / in Robust::refit_target
-crates/rheon-core/src/robust.rs:2666:33: replace - with / in Robust::refit_target
 crates/rheon-core/src/robust.rs:2680:33: replace - with / in Robust::refit_target
 crates/rheon-core/src/robust.rs:2536:39: replace / with % in Robust::refit_target
 crates/rheon-core/src/robust.rs:2590:47: delete ! in Robust::refit_target
-crates/rheon-core/src/robust.rs:2648:26: delete ! in Robust::refit_target
-crates/rheon-core/src/robust.rs:2671:16: delete ! in Robust::refit_target
-crates/rheon-core/src/robust.rs:2675:44: delete ! in Robust::refit_target
 crates/rheon-core/src/robust.rs:2590:58: replace && with || in Robust::refit_target
-crates/rheon-core/src/robust.rs:2648:23: replace && with || in Robust::refit_target
-crates/rheon-core/src/robust.rs:2675:26: replace && with || in Robust::refit_target
 crates/rheon-core/src/robust.rs:2590:52: replace > with == in Robust::refit_target
-crates/rheon-core/src/robust.rs:2670:41: replace > with == in Robust::refit_target
 crates/rheon-core/src/robust.rs:2590:52: replace > with < in Robust::refit_target
-crates/rheon-core/src/robust.rs:2670:41: replace > with < in Robust::refit_target
 crates/rheon-core/src/robust.rs:2590:52: replace > with >= in Robust::refit_target
 crates/rheon-core/src/robust.rs:2670:41: replace > with >= in Robust::refit_target
-crates/rheon-core/src/robust.rs:2675:41: replace || with && in Robust::refit_target
-crates/rheon-core/src/robust.rs:2758:9: replace Robust::age_refit -> bool with true
-crates/rheon-core/src/robust.rs:2758:9: replace Robust::age_refit -> bool with false
-crates/rheon-core/src/robust.rs:2779:24: replace >= with < in Robust::age_refit
-crates/rheon-core/src/robust.rs:2837:35: replace match guard b.retrying() with true in Robust::buffer_row
 crates/rheon-core/src/robust.rs:2837:35: replace match guard b.retrying() with false in Robust::buffer_row
-crates/rheon-core/src/robust.rs:2854:20: replace + with - in Robust::span_refit_least
-crates/rheon-core/src/robust.rs:2854:20: replace + with * in Robust::span_refit_least
-crates/rheon-core/src/robust.rs:2962:46: replace *= with += in Robust::replay_rows
 crates/rheon-core/src/robust.rs:2970:29: replace *= with += in Robust::replay_rows
 crates/rheon-core/src/robust.rs:2989:25: replace *= with += in Robust::replay_rows
-crates/rheon-core/src/robust.rs:2962:46: replace *= with /= in Robust::replay_rows
 crates/rheon-core/src/robust.rs:2970:29: replace *= with /= in Robust::replay_rows
 crates/rheon-core/src/robust.rs:2989:25: replace *= with /= in Robust::replay_rows
 crates/rheon-core/src/robust.rs:3019:13: replace && with || in Robust::replay_rows

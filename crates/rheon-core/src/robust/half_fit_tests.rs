@@ -57,7 +57,11 @@ fn median(mut a: Vec<f64>) -> f64 {
 /// Iteratively reweighted least squares of a line, from `start`, at the weight
 /// of each residual over its median-absolute-residual scale, the slope held by
 /// a half's ridge: `1e-6` of the feature's spread over the rows.
-fn irls(data: &[(f64, f64)], start: (f64, f64), weight: impl Fn(f64) -> f64) -> (f64, f64) {
+pub(super) fn irls(
+    data: &[(f64, f64)],
+    start: (f64, f64),
+    weight: impl Fn(f64) -> f64,
+) -> (f64, f64) {
     irls_passes(data, start, weight, 2000)
 }
 
@@ -90,12 +94,12 @@ fn irls_passes(
     b
 }
 
-fn least_squares(data: &[(f64, f64)]) -> (f64, f64) {
+pub(super) fn least_squares(data: &[(f64, f64)]) -> (f64, f64) {
     irls(data, (0.0, 0.0), |_| 1.0)
 }
 
 /// A third of the rows sit far out along the feature, off the line of the rest.
-fn leverage_data() -> Vec<(f64, f64)> {
+pub(super) fn leverage_data() -> Vec<(f64, f64)> {
     (0..100)
         .map(|i| {
             let t = (f64::from(i) * 0.618_034).fract();

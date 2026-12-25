@@ -5075,3 +5075,7 @@ mod adaptive_tests;
 #[cfg(test)]
 #[path = "robust/half_fit_tests.rs"]
 mod half_fit_tests;
+
+#[cfg(test)]
+#[path = "robust/refit_norm_tests.rs"]
+mod refit_norm_tests;
