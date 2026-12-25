@@ -259,3 +259,55 @@ impl Crossing {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod saved_tests {
+    use super::*;
+
+    /// A saved bar is read back where its running quantity is of its kind's
+    /// form, and refused, naming the kind, where it is not.
+    #[test]
+    fn a_saved_bar_is_read_only_in_its_kinds_form() {
+        let exact = |v: f64| {
+            let mut e = Expansion::new();
+            e.add(v);
+            Running::Exact(e)
+        };
+        for (kind, running) in [
+            (BarKind::Count, Running::Count(3)),
+            (BarKind::Sum, exact(2.0)),
+            (BarKind::Sum, exact(0.0)),
+            (BarKind::Imbalance, exact(-2.0)),
+        ] {
+            let got = Crossing::from_parts(kind, running.clone()).unwrap();
+            assert_eq!(got.running(), &running, "{kind:?}");
+        }
+        for (kind, running, name) in [
+            (BarKind::Count, exact(2.0), "count"),
+            (BarKind::Sum, exact(-2.0), "sum"),
+            (BarKind::Sum, Running::Count(3), "sum"),
+            (BarKind::Imbalance, Running::Count(3), "imbalance"),
+        ] {
+            let said = Crossing::from_parts(kind, running).unwrap_err();
+            assert!(said.contains(&format!("a {name} bar")), "{said}");
+        }
+    }
+
+    /// A bar's bytes are its own, and under an exact sum the parts that sum
+    /// keeps.
+    #[test]
+    fn a_bars_bytes_are_its_own_and_its_sums_parts() {
+        let own = std::mem::size_of::<Crossing>();
+        assert_eq!(Crossing::new(BarKind::Count).bytes(), own);
+        let mut c = Crossing::new(BarKind::Sum);
+        for q in [1e16, 1.0, 1e-16] {
+            c.step(&[q], 1e300).unwrap();
+        }
+        let Running::Exact(e) = c.running() else {
+            panic!("an exact sum");
+        };
+        let parts = e.bytes() - std::mem::size_of::<Vec<f64>>();
+        assert!(parts >= 16, "{parts}");
+        assert_eq!(c.bytes(), own + parts);
+    }
+}

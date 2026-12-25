@@ -32,6 +32,14 @@ pub struct Slot {
     pub j: Vec<f64>,
 }
 
+/// The pass back's working space, and the gain's.
+#[derive(Debug, Clone, Default)]
+pub struct Back {
+    mean: Vec<f64>,
+    next: Vec<f64>,
+    gain: super::start::Gain,
+}
+
 /// The ring and the labels it needs.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Ring {
@@ -73,50 +81,79 @@ impl Ring {
 
     /// Before row `t`'s update: link the last filtered pair `a`, `p` to the
     /// prediction in `w` (recomputed here at `prm`).
-    pub fn link(&mut self, s: &Shape, prm: &Params, a: &[f64], p: &[f64], w: &mut Work) {
+    pub fn link(
+        &mut self,
+        s: &Shape,
+        prm: &Params,
+        a: &[f64],
+        p: &[f64],
+        w: &mut Work,
+        back: &mut Back,
+    ) {
         if !self.linked {
             return;
         }
         let m = s.m;
-        let mut gain = Vec::new();
-        let slot = if super::start::smoother_gain(s, prm, a, p, w, &mut gain) {
-            let mut c = a.to_vec();
+        // The slot that leaves a full ring holds the one that enters.
+        let mut slot = if self.slots.len() == self.lag {
+            self.slots.pop_front()
+        } else {
+            None
+        }
+        .unwrap_or_else(|| Slot {
+            label: None,
+            c: Vec::with_capacity(m),
+            j: Vec::with_capacity(m * m),
+        });
+        slot.label = self.prev;
+        slot.c.clear();
+        slot.c.extend_from_slice(a);
+        if super::start::smoother_gain(s, prm, a, p, w, &mut back.gain, &mut slot.j) {
             for i in 0..m {
-                c[i] -= (0..m).map(|k| gain[i * m + k] * w.a_pred[k]).sum::<f64>();
-            }
-            Slot {
-                label: self.prev,
-                c,
-                j: gain,
+                slot.c[i] -= (0..m).map(|k| slot.j[i * m + k] * w.a_pred[k]).sum::<f64>();
             }
         } else {
-            Slot {
-                label: self.prev,
-                c: a.to_vec(),
-                j: vec![0.0; m * m],
-            }
-        };
-        if self.slots.len() == self.lag {
-            self.slots.pop_front();
+            slot.j.clear();
+            slot.j.resize(m * m, 0.0);
         }
         self.slots.push_back(slot);
+    }
+
+    /// `α ← α − e`, `e = [δ, …, δ]`, in every slot: with each smoothed mean
+    /// moved by `e`, `m_s = c_s + J_s m_{s+1}` holds for `c_s − (I − J_s) e`.
+    pub fn shift(&mut self, s: &Shape, delta: &[f64]) {
+        for slot in &mut self.slots {
+            for (i, (c, j)) in slot.c.iter_mut().zip(slot.j.chunks_exact(s.m)).enumerate() {
+                let je: f64 = j.iter().enumerate().map(|(k, v)| v * delta[k % s.r]).sum();
+                *c -= delta[i % s.r] - je;
+            }
+        }
     }
 
     /// After row `t`'s update to `a`: the smoothed factors of the oldest
     /// slot into `out` (`r` of them) and its label, once the ring is full;
     /// `None` before.
-    pub fn back(&self, s: &Shape, a: &[f64], out: &mut [f64]) -> Option<Option<ClockValue>> {
+    pub fn back(
+        &self,
+        s: &Shape,
+        a: &[f64],
+        out: &mut [f64],
+        w: &mut Back,
+    ) -> Option<Option<ClockValue>> {
         if self.slots.len() < self.lag {
             return None;
         }
         let m = s.m;
-        let mut mean = a.to_vec();
-        let mut next = vec![0.0; m];
+        let (mean, next) = (&mut w.mean, &mut w.next);
+        mean.clear();
+        mean.extend_from_slice(a);
+        next.clear();
+        next.resize(m, 0.0);
         for slot in self.slots.iter().rev() {
             for (i, nx) in next.iter_mut().enumerate() {
                 *nx = slot.c[i] + (0..m).map(|k| slot.j[i * m + k] * mean[k]).sum::<f64>();
             }
-            std::mem::swap(&mut mean, &mut next);
+            std::mem::swap(mean, next);
         }
         out[..s.r].copy_from_slice(&mean[..s.r]);
         self.slots.front().map(|x| x.label)

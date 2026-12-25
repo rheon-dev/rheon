@@ -17,7 +17,7 @@ Prepare the following before running sparse selection:
 
 **Scale `penalties` proportionally with target units.** For each penalty `l`, `l` times `l1_ratio` (`1` by default) acts as an L1 threshold measured in target units. Multiplying a target by 10 therefore requires multiplying every pure-lasso penalty by 10 to select the exact same columns.
 
-1. **List `penalties` in strictly decreasing order**, finite and non-negative, in the target's units. Keep the list concise because every solve runs one coordinate descent per penalty.
+1. **List `penalties` in strictly decreasing order**, finite and non-negative, in the target's units. Keep the list concise because every solve runs one coordinate descent per penalty. Under a `window_size` that holds about as many rows as there are features, include a large penalty: at one near 0 the fit is least squares with hardly a row to spare, whose errors have almost no bound.
 2. **Rescale penalties whenever target units change.** Measuring a target in cents instead of dollars requires penalties 100 times larger.
 3. **Read `penalty_selected_<t>` per row** for the active penalty and `bank.coef()` for coefficients across the full path.
 
@@ -94,35 +94,37 @@ steady = rp.spec.lasso("steady", targets=["y"], penalties=penalties, select_half
 
 Each solve stops after `max_iter` coordinate-descent passes (`100` by default) or once every coefficient moves by less than `tol` (`1e-10` by default) times the target's spread. If the largest standardized feature-target covariance exceeds that spread, `tol` scales against that covariance instead. Hitting the iteration cap leaves that penalty short of the true lasso optimum.
 
-**Increase `max_iter` whenever `bank.solve_failures()` reports non-convergent descents.** Strongly correlated features slow coordinate descent most. See *The descent* in `rheon.spec.lasso`'s Notes for pass counts under collinearity.
+**Drop a repeated feature, or increase `max_iter`, whenever `bank.solve_failures()` reports non-convergent descents.** Correlated features slow coordinate descent, so a solve also steps straight to the minimum over its nonzero slopes wherever that costs less than sweeping on. One pair of features whose correlation is within about `1e-8` of 1 turns that step off for the whole solve, so slopes on other correlated features can stop short of their optimum too. See *Coordinate-descent convergence* in `rheon.spec.lasso`'s Notes.
 
 1. **Check `bank.solve_failures()` after fitting.** For `lasso`, it counts every per-target, per-penalty descent that hit `max_iter`. It skips initial warm-up descents while the fit's Kish effective row count grows toward roughly `2.3` rows per feature at the default `max_iter` (see `ModelBank.solve_failures`). Under short decay or a `window_size` whose effective rows stay below that floor after aging, every hit is counted.
-2. **Increase `max_iter` and refit** until `bank.solve_failures()` returns `0`.
+2. **Drop one of two features that repeat each other and refit.** More sweeps help little there. Otherwise, increase `max_iter` until `bank.solve_failures()` returns `0`.
 
-Make `x1` nearly collinear with `x0` and check failure counts across three `max_iter` settings, reusing `x`, `rng`, `n`, `names`, `penalties`, and `common`:
+Make `x1` repeat `x0` to about five digits and check failure counts at two `max_iter` settings and with `x1` dropped, reusing `x`, `rng`, `n`, `names`, `penalties`, and `common`:
 
 ```python
-# Make x1 nearly collinear with x0 to slow coordinate descent.
-x[:, 1] = x[:, 0] + 0.3 * rng.standard_normal(n)
+# Make x1 repeat x0 to about five digits.
+x[:, 1] = x[:, 0] + 1e-5 * rng.standard_normal(n)
 y = 2.0 * x[:, 0] - 1.5 * x[:, 2] + 1.0 * x[:, 3] + rng.standard_normal(n)
 pl.DataFrame(x, schema=names).with_columns(y=y).write_parquet("repeats.parquet")
 
-# Compare solve failure counts across three max_iter limits.
+# Compare solve failure counts at two max_iter limits, and without x1.
 specs = [rp.spec.lasso(f"max_iter_{m}", targets=["y"], penalties=penalties, max_iter=m, **common)
-         for m in (100, 1_000, 10_000)]
+         for m in (100, 1_000)]
+kept = common | {"features": [c for c in names if c != "x1"]}
+specs.append(rp.spec.lasso("without_x1", targets=["y"], penalties=penalties, **kept))
 bank = rp.ModelBank(specs)
 bank.fit(pl.scan_parquet("repeats.parquet"))
 for spec, failures in bank.solve_failures().select("spec", "solve_failures").iter_rows():
-    print(f"{spec:>14}: {failures} descents ran out of sweeps")
+    print(f"{spec:>13}: {failures} descents ran out of sweeps")
 ```
 
 ```text
-  max_iter_100: 7427 descents ran out of sweeps
- max_iter_1000: 0 descents ran out of sweeps
-max_iter_10000: 0 descents ran out of sweeps
+ max_iter_100: 13386 descents ran out of sweeps
+max_iter_1000: 13415 descents ran out of sweeps
+   without_x1: 0 descents ran out of sweeps
 ```
 
-Thousands of descents stop early at `max_iter=100`, while `1,000` and `10,000` let every solve reach tolerance cleanly.
+Ten times the sweeps leave as many descents short, while dropping the repeated feature lets every solve reach tolerance.
 
 ## Keep every slope at or above 0
 
@@ -303,7 +305,7 @@ Control sparsity, penalty selection memory, convergence, and sign constraints wi
 
 | what you see | what it means | what to do |
 |---|---|---|
-| `bank.solve_failures()` returns a positive count | correlated features slowed coordinate descent past `max_iter` sweeps | increase `max_iter` (such as `1_000`) and refit until failures reach `0` |
+| `bank.solve_failures()` returns a positive count | features that repeat one another, or more nonzero slopes than effective rows, kept coordinate descent going past `max_iter` sweeps | drop a repeated feature, or increase `max_iter` (such as `1_000`) and refit until failures reach `0` |
 | noise features enter after rescaling the target | L1 penalties scale linearly with target units | rescale `penalties` by the same multiplier applied to the target |
 | small negative weights on noise features in long-only models | unconstrained coordinate descent allows negative slopes at low penalties | set `positive=True` to keep all slopes non-negative |
 | `ReadinessWarning` from `rheon.gram.lasso_path` | coordinate descent stopped before `tol` at a penalty point | increase `max_iter` or trace exact knots with `rheon.gram.lars_path` |

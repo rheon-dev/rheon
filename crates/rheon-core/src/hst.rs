@@ -421,6 +421,13 @@ const LEARNED_Q_HI: f64 = 0.95 - 1.0e-9;
 /// rows buffered identify both ([`HalfSpaceTrees::first_marks_identified`]).
 const LEARNED_MARKS: [f64; 2] = [0.05, 0.95];
 
+#[cfg(test)]
+thread_local! {
+    /// The boxes this thread has read on weights scaled by the largest,
+    /// their sum being past the doubles.
+    static SCALED_BOXES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 /// Kish's size `(Σw)²/Σw²` of the rows in a first-window buffer: the rows
 /// of equal weight its weighted quantiles are worth; 0 with none.
 fn warm_kish(warm_buf: &[f64], stride: usize) -> f64 {
@@ -481,6 +488,8 @@ fn weighted_quantile_bounds(
         if !(max_w > 0.0 && max_w.is_finite()) {
             return None;
         }
+        #[cfg(test)]
+        SCALED_BOXES.with(|n| n.set(n.get() + 1));
         let inv = 1.0 / max_w;
         total_w = 0.0;
         for &(_, w) in pairs.iter() {
@@ -1613,6 +1622,10 @@ impl OnlineModel for HalfSpaceTrees {
 
 #[cfg(test)]
 mod clock_tests;
+#[cfg(test)]
+mod mutant_tests;
+#[cfg(test)]
+mod sweep_p_tests;
 
 #[cfg(test)]
 mod tests {

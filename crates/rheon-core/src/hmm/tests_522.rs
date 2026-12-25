@@ -463,3 +463,95 @@ fn hmm_522_refusals_are_clear() {
     }));
     check(c, "past max_state_bytes");
 }
+
+/// `given_cfg` with a `covariance_prior`.
+fn with_prior(d: usize, k: usize, cov: HmmCovariance, prior: &[f64]) -> HmmCfg {
+    let mut cfg = given_cfg(d, k, cov, 20.0);
+    cfg.extras = Some(Box::new(HmmCfgExtras {
+        covariance_prior: Some(prior.to_vec()),
+        ..Default::default()
+    }));
+    cfg
+}
+
+/// A `covariance_prior` with a zero on its diagonal is positive semidefinite
+/// only if that row and column are zero. The reference is the matrix's least
+/// eigenvalue ([`crate::oracle::sym_eigen`]).
+#[test]
+fn a_covariance_prior_with_a_zero_variance_holds_no_covariance_there() {
+    let least = |m: &[f64]| {
+        let (values, _) = crate::oracle::sym_eigen(m);
+        values.into_iter().fold(f64::INFINITY, f64::min)
+    };
+    let refused: [(usize, &[f64], &str); 5] = [
+        (2, &[0.0, 1.0, 1.0, 0.0], "(0, 1) is 1"),
+        (2, &[0.0, -1e-9, -1e-9, 0.0], "(0, 1) is -0.000000001"),
+        // A covariance too small to show beside the other variance.
+        (2, &[1.0, 1e-7, 1e-7, 0.0], "(1, 0) is 0.0000001"),
+        (
+            3,
+            &[2.0, 0.0, 0.0, 0.0, 0.0, 1e-8, 0.0, 1e-8, 3.0],
+            "(1, 2) is 0.00000001",
+        ),
+        (
+            3,
+            &[2.0, 0.5, 1e-8, 0.5, 3.0, 0.0, 1e-8, 0.0, 0.0],
+            "(2, 0) is 0.00000001",
+        ),
+    ];
+    for (d, m, entry) in refused {
+        assert!(least(m) < 0.0, "{m:?}");
+        for cov in [HmmCovariance::Full, HmmCovariance::Shared] {
+            let cfg = with_prior(d, 2, cov, m);
+            let e = cfg.refuse_indefinite_prior().unwrap_err();
+            assert!(
+                e.contains("must be positive semidefinite") && e.contains(entry),
+                "{m:?}: {e}"
+            );
+            assert!(!e.contains("for state"), "{e}");
+        }
+    }
+    let taken: [(usize, &[f64]); 3] = [
+        (2, &[0.0; 4]),
+        (2, &[1.0, 0.0, 0.0, 0.0]),
+        (3, &[2.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 3.0]),
+    ];
+    for (d, m) in taken {
+        assert!(least(m) >= 0.0, "{m:?}");
+        for cov in [HmmCovariance::Full, HmmCovariance::Shared] {
+            with_prior(d, 2, cov, m).refuse_indefinite_prior().unwrap();
+        }
+    }
+    // One matrix a state: the second is the one named, and only it.
+    let two = [1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0];
+    let cfg = with_prior(2, 2, HmmCovariance::Full, &two);
+    let e = cfg.refuse_indefinite_prior().unwrap_err();
+    assert!(e.contains("for state 1 (counting from 0)"), "{e}");
+    assert!(!e.contains("for state 0"), "{e}");
+}
+
+/// A model of such a prior is built, saved and loaded, saves the same bytes
+/// and goes on as it did: a bank saved with one builds the model as it loads.
+#[test]
+fn a_saved_state_with_an_indefinite_covariance_prior_still_loads() {
+    let prior = [0.0, 1.0, 1.0, 0.0];
+    let mut m = Hmm::new(with_prior(2, 2, HmmCovariance::Full, &prior)).unwrap();
+    let row = |i: usize| {
+        let s = if i % 7 < 4 { -2.0 } else { 3.0 };
+        [s + (i as f64 * 1.3).sin(), s + (i as f64 * 2.1).cos()]
+    };
+    for i in 0..60 {
+        m.step(&row(i), &[], 1.0, 1.0);
+    }
+    let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
+    let mut back = Hmm::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap();
+    assert_eq!(rmp_serde::to_vec_named(&back.state()).unwrap(), bytes);
+    for i in 60..120 {
+        let (a, b) = (
+            m.step(&row(i), &[], 1.0, 1.0),
+            back.step(&row(i), &[], 1.0, 1.0),
+        );
+        let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+        assert_eq!(bits(&a.pred), bits(&b.pred), "row {i}");
+    }
+}

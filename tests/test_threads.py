@@ -40,6 +40,7 @@ import polars as pl
 import pytest
 
 import child
+from data import one_factor
 from kinds import CLASSIFIERS
 from rheon import _rheon as native
 from rheon import polars as rp
@@ -625,6 +626,8 @@ def kind_frame(case: str) -> pl.DataFrame:
                 ret[idx] = e
             cols[col] = ret
         df = df.with_columns(**cols)
+    if builder == "dynamic_factor":
+        df = one_factor(df)
     return df
 
 

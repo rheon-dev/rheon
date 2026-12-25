@@ -16,12 +16,15 @@ clock.
   condition in the decays; statsmodels to the same exact value at its own
   looser bound, since Windows Server 2022 read its damped forms up to 63
   ulps from ``holt``.
-- ``ExponentialSmoothing`` with the heuristic start, from the row after the
-  rows it reads. The start is the same definition in another order (a least
-  squares line by its normal equations, where statsmodels takes NumPy's
-  ``pinv``; the moving average summed afresh, where pandas keeps a running
-  sum), and the replay carries that rounding on: measured at most 7 ulps of
-  the prediction over seeds 0-49 of 600 rows (Linux x86-64), held at 16.
+- ``ExponentialSmoothing`` with the heuristic start: the states fitted once
+  its rows are replayed, and the first forecast served. The start is the same
+  definition in another order (a least squares line by its normal equations,
+  where statsmodels takes NumPy's ``pinv``; the moving average summed afresh,
+  where pandas keeps a running sum), and the replay carries that rounding on:
+  held at 16 ulps. From there ``holt`` weighs the start as the rows it was
+  read from and statsmodels as a long history, so the forecasts after the
+  first are held to the definitions written out. statsmodels' own go on from
+  ``holt``'s known start handed its heuristic states, at every row.
 - ``ETSModel`` with the known start, for the forms without a season and with
   an additive one, both error types, whose recursions are one (the error
   type enters the likelihood, not the states): ``smoothing_trend`` is
@@ -36,7 +39,7 @@ clock.
 
 - The heuristic start on a clock that is not one row a bucket (task 613):
   with several rows a bucket, ``ExponentialSmoothing`` with the heuristic
-  start on the buckets' means, within the same 16 ulps; on rows Monday to
+  start on the buckets' means, the first forecast within the same 16 ulps; on rows Monday to
   Friday under 7 values a week, ``_initialization_heuristic`` at
   ``seasonal_periods=5`` on the weekdays for the season, pandas' centred
   moving average and NumPy's ``polyfit`` for the line against the days,
@@ -50,9 +53,10 @@ The six seasonal forms over seeds 0-49 are the oracle grids
 (``TestFiftySeeds``), recorded in ``oracles.toml`` as
 ``second_opinion_ets.*`` (Linux x86-64, 2026-11-24): with the known start,
 ``holt`` against the exact recursion at 50 digits, in units of ``u·(|v| +
-c)``, and ``ExponentialSmoothing`` a second opinion; with the heuristic start at most
-4 to 7 ulps by form; ``ETSModel``, additive season, at most 4 (no trend), 6
-(additive) and 8 (damped) ulps under either error type.
+c)``, and ``ExponentialSmoothing`` a second opinion; with the heuristic start
+the states and the first forecast alone, in ulps; ``ETSModel``, additive
+season, at most 4 (no trend), 6 (additive) and 8 (damped) ulps under either
+error type.
 """
 
 from __future__ import annotations
@@ -273,7 +277,9 @@ def test_every_form_is_statsmodels_exponential_smoothing(season, trend, damped, 
 def test_the_heuristic_start_is_statsmodels(season, trend, damped):
     """Withheld as the model's own warm-up while the start holds its rows
     (10 without a season, 5 seasons with one), then statsmodels' heuristic
-    start learned forward."""
+    start: its states and the first forecast. The forecasts after it are
+    not statsmodels', whose gains take ten rows for a long history: they are
+    the weighted means that go on from the held rows' own weight."""
     y = _series(600, season, 3)
     out = _fit(_spec(season, trend, damped, start="heuristic"), pl.DataFrame({"y": y}))
     n = 5 * M if season else 10
@@ -281,8 +287,32 @@ def test_the_heuristic_start_is_statsmodels(season, trend, damped):
     assert np.isnan(pred[:n]).all() and not np.isnan(pred[n:]).any()
     assert out["withheld_reason"][:n].to_list() == ["below_warm_rows"] * n
     assert out["withheld_reason"][n:].is_null().all()
+    assert _start_ulps(season, trend, damped, 3) <= 16.0
+    cfg = _cfg(season, trend, damped, _statsmodels_start(y[:n], season, trend))
+    steps = np.ones(600) - (np.arange(600) == 0)
+    want = _written_out(cfg, range(600), y, np.ones(600), steps, held=n, line=9.0)
+    np.testing.assert_allclose(pred[n:], want[n:], rtol=1e-12)
+    theirs = np.asarray(_holtwinters(y, season, trend, damped, start="heuristic").fittedvalues)
+    assert np.abs(pred[n + 1 :] - theirs[n + 1 :]).max() > 1e-3
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2])
+@pytest.mark.parametrize(("season", "trend", "damped"), FORMS)
+def test_a_known_start_handed_statsmodels_heuristic_states_is_its_whole_fit(
+    season, trend, damped, seed
+):
+    """For statsmodels' recursion from its heuristic start, at every row from
+    the first, hand its initial states to ``start="known"``."""
+    y = _series(600, season, seed)
+    level, slope, seasonal = _statsmodels_start(y[: _heuristic_rows(season)], season, trend)
+    given = {"initial_level": level}
+    if trend:
+        given["initial_trend"] = slope
+    if season:
+        given["initial_seasonal"] = seasonal
+    pred = _fit(_spec(season, trend, damped, **given), pl.DataFrame({"y": y}))["pred_y"].to_numpy()
     res = _holtwinters(y, season, trend, damped, start="heuristic")
-    assert _ulps(pred[n:], np.asarray(res.fittedvalues)[n:]) <= 16.0
+    assert _ulps(pred, np.asarray(res.fittedvalues)) <= 16.0
 
 
 @pytest.mark.parametrize("error", ["add", "mul"])
@@ -323,13 +353,81 @@ def _heuristic_rows(season) -> int:
     return 5 * M if season else 10
 
 
+def _statsmodels_start(y, season, trend) -> tuple[float, float, list[float]]:
+    """statsmodels' heuristic level, slope and seasonal values on ``y``."""
+    level, slope, seasonal = _initialization_heuristic(
+        y,
+        trend="add" if trend else None,
+        seasonal=season or None,
+        seasonal_periods=M if season else None,
+    )
+    return float(level), float(slope) if trend else 0.0, [] if not season else list(seasonal)
+
+
+def _cfg(season, trend, damped, start: tuple[float, float, list[float]]) -> dict:
+    """The definitions' parameters at this file's half-lives, a row a bucket,
+    from the states ``start``."""
+    return dict(
+        m=M,
+        period=float(M),
+        period_units=M,
+        season=season,
+        level=start[0],
+        trend=start[1],
+        seasonal=start[2],
+        has_trend=trend,
+        h_level=H_LEVEL,
+        h_trend=H_TREND,
+        h_season=H_SEASON,
+        h_damp=H_DAMP if damped else np.inf,
+    )
+
+
 @functools.cache
 def _grid_pred(start: str, season, trend, damped, seed: int) -> np.ndarray:
-    """``holt``'s predictions on seed ``seed``'s 600 rows, from the first
-    row the start predicts."""
+    """``holt``'s predictions on seed ``seed``'s 600 rows."""
     y = _series(600, season, seed)
-    pred = _fit(_spec(season, trend, damped, start=start), pl.DataFrame({"y": y}))["pred_y"]
-    return pred.to_numpy()[_heuristic_rows(season) if start == "heuristic" else 0 :]
+    return _fit(_spec(season, trend, damped, start=start), pl.DataFrame({"y": y}))[
+        "pred_y"
+    ].to_numpy()
+
+
+@functools.cache
+def _grid_start(season, trend, damped, seed: int) -> np.ndarray:
+    """What the heuristic start gives on seed ``seed``'s rows: the level, the
+    slope and the seasonal values once its rows are held and replayed, then
+    the first forecast."""
+    n = _heuristic_rows(season)
+    y = _series(600, season, seed)
+    bank = rp.ModelBank([_spec(season, trend, damped, start="heuristic")])
+    bank.fit(pl.DataFrame({"y": y[:n]}))
+    states = {r["term"]: r["coef"] for r in bank.coef().iter_rows(named=True)}
+    seasonal = [states[f"seasonal_{p}"] for p in range(M)] if season else []
+    pred = bank.fit_predict(pl.DataFrame({"y": y[n : n + 1]}))["h"].struct.field("pred_y")[0]
+    return np.array([states["level"], states["trend"] if trend else 0.0, *seasonal, pred])
+
+
+def _start_ulps(season, trend, damped, seed: int) -> float:
+    """The largest distance of ``_grid_start`` from statsmodels' states after
+    the same rows and its forecast of the next, in ulps of the level: the
+    slope and an added season are differences of levels. A factor's is in
+    ulps of the factor."""
+    n = _heuristic_rows(season)
+    got = _grid_start(season, trend, damped, seed)
+    res = _holtwinters(_series(600, season, seed), season, trend, damped, start="heuristic")
+    level = np.asarray(res.level)[n - 1]
+    want = np.array(
+        [
+            level,
+            np.asarray(res.trend)[n - 1] if trend else 0.0,
+            *(np.asarray(res.season)[n - M : n] if season else []),
+            np.asarray(res.fittedvalues)[n],
+        ]
+    )
+    size = np.full(len(want), abs(level))
+    if season == "mul":
+        size[2:-1] = np.abs(want[2:-1])
+    return float(np.max(np.abs(got - want) / np.spacing(size)))
 
 
 ledger.guard(
@@ -340,7 +438,7 @@ ledger.guard(
 )
 ledger.guard(
     "holtwinters_heuristic",
-    lambda: [_grid_pred("heuristic", *f, s) for f in SEASONAL_FORMS for s in GRID_SEEDS],
+    lambda: [_grid_start(*f, s) for f in SEASONAL_FORMS for s in GRID_SEEDS],
     oracles=["statsmodels"],
     bits=52,
 )
@@ -409,19 +507,14 @@ class TestFiftySeeds:
 
     @pytest.mark.oracle_grid(reason="50 seeds x 6 seasonal forms, the heuristic start")
     def test_holtwinters_heuristic(self):
+        """The states the heuristic start fits and the first forecast served,
+        against statsmodels'. The forecasts after it are weighed otherwise by
+        design, and held to the definitions written out
+        (``test_the_heuristic_start_is_statsmodels``)."""
         worst = {}
         for f in SEASONAL_FORMS:
-            n = _heuristic_rows(f[0])
-            ulps = [
-                _ulps(
-                    _grid_pred("heuristic", *f, s),
-                    np.asarray(
-                        _holtwinters(_series(600, f[0], s), *f, start="heuristic").fittedvalues
-                    )[n:],
-                )
-                for s in GRID_SEEDS
-            ]
-            ledger.record("holtwinters_heuristic", _form(*f), ulps, floor=16.0)
+            ulps = [_start_ulps(*f, s) for s in GRID_SEEDS]
+            ledger.record("holtwinters_heuristic", f"{_form(*f)}_start", ulps, floor=16.0)
             worst[_form(*f)] = max(ulps)
         print(f"ExponentialSmoothing, heuristic start, worst ulps: {worst}")
         assert max(worst.values()) <= 16.0, worst
@@ -448,16 +541,22 @@ class TestFiftySeeds:
 # --- what statsmodels cannot compute: the definitions written out ------------
 
 
-def _written_out(cfg: dict, clock, ys, ws, steps):
-    """The model from its definitions: the level's and trend's updates
-    weighted means whose weight ``W`` starts at the first learned step's
-    saturation, ``1/(1 − λ)``, and is decayed and grown (PLAN 584 B2,
-    M13-4); a seasonal value a weighted mean of its
-    visits' rows, its weight ``W`` starting at a visit's saturation and
-    decayed and grown (PLAN 584 M13-4); the damped slope ``(l' − l) φ^s /
-    φ_s``; the phase from each row's own clock value against the epoch, in
-    integers (a clock column, M13-11); the steps as the stream decays by
-    them. Returns each row's prediction."""
+def _written_out(cfg: dict, clock, ys, ws, steps, held=None, line=0.0):
+    """The model from its definitions: the level's update a weighted mean
+    whose weight is ``A / u``, the weight of the rows learned since the start
+    over the share ``u`` of a settled span they fill; a seasonal value a weighted mean of its
+    visits' rows, its weight ``W`` starting where a bucket's share of the
+    level's, one lot a season, saturates, and decayed and grown; a slope counted by the clock it was
+    measured over, ``s``, up to ``√3/ln 2`` trend half-lives, whatever its row's
+    weight, so its weight starts at that over ``1 − λ``; the damped slope
+    ``(l' − l) φ^s / φ_s``; the phase from each row's own clock value
+    against the epoch, in integers (a clock column, M13-11); the steps as
+    the stream decays by them. Returns each row's prediction.
+
+    With ``held``, the states are read from the first ``held`` rows, the slope
+    over ``line`` of their clock, and once those are replayed each piece weighs
+    what it was read from: the level the rows' own weight, the slope at most
+    ``line``, a seasonal value at most its visits' weight."""
     m, period = cfg["m"], cfg["period"]
     seasonal, mul = cfg["season"] is not None, cfg["season"] == "mul"
     level, slope = cfg["level"], cfg["trend"]
@@ -470,14 +569,23 @@ def _written_out(cfg: dict, clock, ys, ws, steps):
     def half(s, h):
         return 0.5 ** (s / h) if np.isfinite(h) else 1.0
 
-    weights = {"level": None, "trend": None}
+    weights = {"trend": None}
+    # the level's rows since the start, decayed, and the share of a settled
+    # span they have yet to fill
+    rows, unfilled = 0.0, 1.0
+    own = [0.0] * m  # each phase's visits' weight
 
-    def mean(old, new, lam, w, which):
-        held = 1.0 / (1.0 - lam) if weights[which] is None else weights[which]
-        weights[which] = lam * held + w
-        return (lam * held * old + w * new) / (lam * held + w)
+    def mean(old, new, lam, share, which, start=1.0):
+        held = start / (1.0 - lam) if weights[which] is None else weights[which]
+        weights[which] = lam * held + share
+        return (lam * held * old + share * new) / weights[which]
 
-    for c, y, w, d in zip(clock, ys, ws, steps, strict=True):
+    for i, (c, y, w, d) in enumerate(zip(clock, ys, ws, steps, strict=True)):
+        if i == held:
+            unfilled = 0.0
+            if cfg["has_trend"]:
+                weights["trend"] = min(weights["trend"], line)
+            wp = [None if a is None else min(a, o) for a, o in zip(wp, own, strict=True)]
         if w == 0.0:
             # Weight 0: predicted at its own phase, and counted in no clock.
             s = since + d
@@ -499,19 +607,26 @@ def _written_out(cfg: dict, clock, ys, ws, steps):
             since = s
             continue
         obs = y / seas[p] if mul else y - (seas[p] if seasonal else 0.0)
-        new_level = mean(big, obs, half(s, cfg["h_level"]), w, "level")
+        lam = half(s, cfg["h_level"])
+        rows, unfilled = lam * rows + w, lam * unfilled
+        gain = w * (1.0 - unfilled) / rows
+        new_level = big + gain * (obs - big)
         if cfg["has_trend"]:
             damped = np.isfinite(cfg["h_damp"])
             carried = slope * (half(s, cfg["h_damp"]) if damped else 1.0)
             rise = (new_level - level) * (half(s, cfg["h_damp"]) / phi_s if damped else 1.0 / s)
-            slope = mean(carried, rise, half(s, cfg["h_trend"]), w, "trend")
+            c = min(s, 3**0.5 / np.log(2) * cfg["h_trend"])
+            slope = mean(carried, rise, half(s, cfg["h_trend"]), c, "trend", start=c)
         if seasonal:
             gap = period if at[p] is None else decayed - at[p]
             seen = y / big if mul else y - big
             lam = half(gap, cfg["h_season"])
-            held = 1.0 / (1.0 - lam) if wp[p] is None else wp[p]
-            seas[p] = (lam * held * seas[p] + w * seen) / (lam * held + w)
-            wp[p] = lam * held + w
+            # a bucket's share of the level's weight, one lot a season
+            bucket = rows / (1.0 - unfilled) * (1.0 - half(period / m, cfg["h_level"]))
+            held_p = bucket / (1.0 - lam) if wp[p] is None else wp[p]
+            seas[p] = (lam * held_p * seas[p] + w * seen) / (lam * held_p + w)
+            wp[p] = lam * held_p + w
+            own[p] += w
             at[p] = decayed
         level, since = new_level, 0.0
     return np.array(preds)
@@ -746,9 +861,10 @@ def test_rows_sharing_a_bucket_start_as_statsmodels_on_the_bucket_means(season, 
     """Several rows a bucket: the start reads each bucket's weighted mean as
     one value at the clock of its last row, so with each bucket's weights
     summing to 1 and its last row a bucket after the last one's, the
-    stream from the start on is statsmodels' ``ExponentialSmoothing`` with
+    first forecast is that of statsmodels' ``ExponentialSmoothing`` with
     the heuristic start on the bucket means, within the 16 ulps the start
-    is held to at one row a bucket. Such a stream never started before."""
+    is held to at one row a bucket, and the stream goes on from it as from
+    those means."""
     frame, means, single = _dense_frame(season, 4)
     spec = _spec(season, trend, damped, start="heuristic", clock="t", gap_cap=100.0, weight="w")
     out = _fit(spec, frame)
@@ -758,7 +874,13 @@ def test_rows_sharing_a_bucket_start_as_statsmodels_on_the_bucket_means(season, 
     assert np.isnan(pred[held]).all()
     assert out["withheld_reason"].filter(pl.Series(held)).eq("below_warm_rows").all()
     res = _holtwinters(means, season, trend, damped, start="heuristic")
-    assert _ulps(pred[~held], np.asarray(res.fittedvalues)[single:]) <= 16.0
+    first = np.asarray(res.fittedvalues)[single : single + 1]
+    assert _ulps(pred[~held][:1], first) <= 16.0
+    cfg = _cfg(season, trend, damped, _statsmodels_start(means[:single], season, trend))
+    n = len(means)
+    steps = np.ones(n) - (np.arange(n) == 0)
+    want = _written_out(cfg, range(n), means, np.ones(n), steps, held=single, line=9.0)
+    np.testing.assert_allclose(pred[~held], want[single:], rtol=1e-12)
 
 
 def _weekday_frame(season: str, seed: int, n: int = 60 * 7) -> pl.DataFrame:
@@ -782,8 +904,8 @@ def test_a_week_of_weekdays_starts_as_statsmodels_on_the_weekdays(season):
     its line is the least-squares line (NumPy's ``polyfit``) through the
     first 10 values of pandas' centred moving average over 5, against
     their days, one day before the first at ``x = 0``; and from those
-    states every prediction is the definitions written out. Such a stream
-    never started before: the mean of no Saturdays held it off."""
+    states every prediction is the definitions written out, the slope
+    weighed by the days those 10 values span."""
     frame = _weekday_frame(season, 2)
     days, y = frame["t"].to_numpy(), frame["y"].to_numpy()
     spec = rp.spec.holt(
@@ -826,7 +948,9 @@ def test_a_week_of_weekdays_starts_as_statsmodels_on_the_weekdays(season):
         h_damp=np.inf,
     )
     steps = np.diff(days, prepend=days[0])
-    want = _written_out(cfg, days.astype(int).tolist(), list(y), np.ones(len(y)), steps)
+    want = _written_out(
+        cfg, days.astype(int).tolist(), list(y), np.ones(len(y)), steps, held=n, line=x[-1] - x[0]
+    )
     # Measured at most 1.0e-15 apart (macOS arm64).
     np.testing.assert_allclose(pred[n:], want[n:], rtol=1e-12)
 

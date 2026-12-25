@@ -153,11 +153,11 @@ fn what_is_not_a_score_or_a_weight_changes_nothing() {
 }
 
 /// An entry whose decayed weight falls under the least normal number is
-/// dropped.
+/// dropped, though the weight, `1·10⁻³¹⁰`, is above 0.
 #[test]
 fn a_weight_decayed_to_nothing_drops_its_entry() {
     let mut c = ring(&[(1.0, 1e-300)]);
-    c.push_decayed(2.0, 1.0, 1e-30);
+    c.push_decayed(2.0, 1.0, 1e-10);
     let held: Vec<f64> = c.entries().iter().map(|e| e.score).collect();
     assert_eq!(held, [2.0]);
 }
@@ -262,4 +262,16 @@ fn an_unsound_state_is_told() {
         bad.entries[0] = NormalizedScore { score, weight };
         assert!(!bad.sound(100), "{score} {weight}");
     }
+}
+
+/// An interval with an end past any number is none, though the radius is
+/// finite: at either end.
+#[test]
+fn an_interval_with_an_end_past_any_number_is_none() {
+    let mut c = NormalizedConformal::new(4);
+    c.push(f64::MAX, 1.0);
+    assert_eq!(c.quantile(0.5), Some(f64::MAX));
+    assert_eq!(c.interval(0.0, 1.0, 0.5), Some((-f64::MAX, f64::MAX)));
+    assert_eq!(c.interval(-f64::MAX, 1.0, 0.5), None);
+    assert_eq!(c.interval(f64::MAX, 1.0, 0.5), None);
 }

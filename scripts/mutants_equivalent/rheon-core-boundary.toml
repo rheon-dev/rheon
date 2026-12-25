@@ -1,0 +1,373 @@
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "sup_abs_bm_cdf"
+mutation = "replace < with <="
+line_has = "if term < 1e-18 {"
+why = """as `kolmogorov_cdf`'s: summed to the end or cut at the first term \
+under 1e-18, the series is the same double at every one of 1.06 million \
+`x` from 1e-3 to 40"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "sup_abs_bm_cdf"
+mutation = "replace < with =="
+line_has = "if term < 1e-18 {"
+why = """the series is then summed to its 400th term, but the terms after the \
+first one under 1e-18 fall like `e^{−n²π²/(8x²)}` and sum to under half an \
+ulp of the partial sum: the same double at every one of 1.06 million `x` \
+from 1e-3 to 40"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "bernoulli"
+mutation = "replace < with <="
+line_has = "if z.abs() < 1e-8 {"
+why = """they differ only at `|z| = 1e-8` exactly, a floating-point \
+coincidence of the flux arithmetic that the solve can meet only below `c = \
+0.02`, where its mass is at its rounding floor (the law's own value \
+underflows)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "boundary_cdf"
+mutation = "replace < with <="
+line_has = "while t < t_end {"
+why = """they differ only when `t`, a sum of steps of 0.002, lands exactly on \
+`t_end`, a logarithm of `c`, a floating-point coincidence; and then by one \
+more step of a solve that has settled (doubling `t_end` moves the result \
+by under 1e-14)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "boundary_quantile"
+mutation = "replace > with >="
+line_has = "if !(p > 0.0 && p < 1.0) || !(0.0..0.5).contains(&gamma) {"
+why = """the guard is redundant: for a `p` outside (0, 1) \
+`sup_abs_bm_quantile` returns NaN, for a `γ` outside [0, 1/2) \
+`boundary_cdf` does, and the regula falsi carries a NaN through to the \
+result, so every form of the guard gives NaN for the same inputs"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "boundary_quantile"
+mutation = "replace && with ||"
+line_has = "if !(p > 0.0 && p < 1.0) || !(0.0..0.5).contains(&gamma) {"
+why = """the guard is redundant (see `replace > with >=`): a `p` it lets \
+through returns NaN by way of `sup_abs_bm_quantile`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "boundary_quantile"
+mutation = "replace < with <="
+line_has = "if !(p > 0.0 && p < 1.0) || !(0.0..0.5).contains(&gamma) {"
+why = """the guard is redundant (see `replace > with >=`): `p = 1` returns \
+NaN by way of `sup_abs_bm_quantile`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "boundary_quantile"
+mutation = "replace || with &&"
+line_has = "if !(p > 0.0 && p < 1.0) || !(0.0..0.5).contains(&gamma) {"
+why = """the guard is redundant (see `replace > with >=`): a bad `p` returns \
+NaN by way of `sup_abs_bm_quantile`, a bad `γ` by way of `boundary_cdf`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "boundary_quantile"
+mutation = "replace < with <="
+line_has = "if fm < 0.0 {"
+why = """`fm = 0` never reaches this line: the stopping test just above breaks \
+on `|fm| < 1e-11`; a NaN fails both alike"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "sup_abs_bm_sf"
+mutation = "replace < with =="
+line_has = "if term < 1e-18 {"
+why = """as `sup_abs_bm_cdf`'s: the same double at every one of 39,999 `x` from
+0.001 to 40"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "sup_abs_bm_sf"
+mutation = "replace * with /"
+line_has = "if term <= 0.25 * f64::EPSILON * sum.abs() {"
+columns = [40]
+why = """the second `*`: the term tested is already added, and those after the
+later or earlier stop are below an ulp of the sum: no difference at any
+of 3 million `x`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "sup_abs_bm_isf"
+mutation = "replace < with <="
+line_has = "while sup_abs_bm_sf(l) < alpha {"
+why = """the loop is never entered below a level of 0.5, where `x0 > 2`:
+`P(sup > x0 / 2) >= 4 (Φ(-x0 / 2) - Φ(-3 x0 / 2))`, which is above the level"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "sup_abs_bm_isf"
+mutation = "replace < with =="
+line_has = "while sup_abs_bm_sf(l) < alpha {"
+why = """the loop is never entered below a level of 0.5, where `x0 > 2`:
+`P(sup > x0 / 2) >= 4 (Φ(-x0 / 2) - Φ(-3 x0 / 2))`, which is above the level"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "sup_abs_bm_isf"
+mutation = "replace *= with +="
+line_has = "l *= 0.5;"
+why = """the loop is never entered below a level of 0.5, where `x0 > 2`:
+`P(sup > x0 / 2) >= 4 (Φ(-x0 / 2) - Φ(-3 x0 / 2))`, which is above the level"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "sup_abs_bm_isf"
+mutation = "replace *= with +="
+line_has = "h *= 2.0;"
+why = """the loop is never entered below a level of 0.5: `P(sup > 3 x0 / 2) <=
+2 e^(-9 x0² / 8) = 2 (α / 4)^(9/4) < α`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "sup_abs_bm_isf"
+mutation = "replace *= with /="
+line_has = "l *= 0.5;"
+why = """the loop is never entered below a level of 0.5, where `x0 > 2`:
+`P(sup > x0 / 2) >= 4 (Φ(-x0 / 2) - Φ(-3 x0 / 2))`, which is above the level"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "sup_abs_bm_isf"
+mutation = "replace *= with /="
+line_has = "h *= 2.0;"
+why = """the loop is never entered below a level of 0.5: `P(sup > 3 x0 / 2) <=
+2 e^(-9 x0² / 8) = 2 (α / 4)^(9/4) < α`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "sup_abs_bm_isf"
+mutation = "replace > with =="
+line_has = "while sup_abs_bm_sf(h) > alpha {"
+why = """the loop is never entered below a level of 0.5: `P(sup > 3 x0 / 2) <=
+2 e^(-9 x0² / 8) = 2 (α / 4)^(9/4) < α`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "sup_abs_bm_isf"
+mutation = "replace > with >="
+line_has = "while sup_abs_bm_sf(h) > alpha {"
+why = """the loop is never entered below a level of 0.5: `P(sup > 3 x0 / 2) <=
+2 e^(-9 x0² / 8) = 2 (α / 4)^(9/4) < α`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "sup_abs_bm_isf"
+mutation = "delete !"
+line_has = "if !h.is_finite() {"
+why = """the loop is never entered below a level of 0.5: `P(sup > 3 x0 / 2) <=
+2 e^(-9 x0² / 8) = 2 (α / 4)^(9/4) < α`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "sup_abs_bm_isf"
+mutation = "replace || with &&"
+line_has = "if mid == lo || mid == hi {"
+why = """once the midpoint is an end, each further pass leaves both ends as they
+are or moves one onto the other, and the answer, their midpoint, is the
+same: the same double at all 2,996 levels"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "solved_quantile"
+mutation = "replace < with <="
+line_has = """if fm < 0.0 {"""
+why = """the two part only at `fm = 0`, where the residual's stop has already returned"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "cvz_weights"
+mutation = "replace += with -="
+line_has = """acc += cj[i + 1];"""
+why = """every weight is the same double: the sums are near `±3.8e19`, and `S / (S - 1)`
+and `S / (S + 1)` both round to 1 where the terms differ"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "cvz_weights"
+mutation = "replace + with -"
+line_has = """let d = acc + cj[0];"""
+why = """`cj[0] = 1` is below half an ulp of `acc`, near `3.8e19`: the same `d` to the bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "cvz_weights"
+mutation = "replace + with *"
+line_has = """let d = acc + cj[0];"""
+why = """`cj[0]` is 1, and `acc + 1` is `acc` to the bit, near `3.8e19`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "sup_t_sf"
+mutation = "replace || with &&"
+line_has = """if c.is_nan() || nu.is_nan() || nu <= 0.0 {"""
+why = """a NaN `c` or `ν`, and a `ν <= 0`, reach `student_t_sf`, which answers NaN, so
+the sum and its clamp are NaN as the guard's answer is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "sup_t_sf"
+mutation = "replace >= with <"
+line_has = """if k >= 1 && ak <= 0.25 * f64::EPSILON * sum.abs() {"""
+why = """the mutant stops only at `k = 0`, where `a_0` is never below `ε/4` of itself,
+so it sums every term: those the early stop skips are below an ulp of the sum"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "mixture_crit_exact"
+mutation = "replace > with >="
+line_has = """if !(nu > 0.0 && nu.is_finite() && alpha > 0.0 && alpha < 1.0 && q0 > 0.0 && q0.is_finite()) {"""
+columns = [13]
+why = """the first `>`: at `nu = 0`, `sup_t_sf` is NaN and the next guard returns NaN"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "mixture_crit_exact"
+mutation = "replace < with <="
+line_has = """while flo < alpha {"""
+why = """where a halved `lo` reads the level to the bit, the mutant halves once more
+and the doubling that follows returns that same point, `hi = 2 lo`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "mixture_crit_exact"
+mutation = "replace * with /"
+line_has = """let mut hi = (lo * 2.0).min(max_c);"""
+why = """`hi = lo / 2` reads above the level, so the doubling loop runs once more and
+stands on the same pair, `lo` and `2 lo`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "mixture_crit_exact"
+mutation = "replace && with ||"
+line_has = """let u_mid = if g_hi.is_finite() && g_lo > g_hi {"""
+why = """`g_hi` is finite only where `fhi > 0`, and there `g_hi < 0 < g_lo`, both sides
+of a level neither end reads exactly: `||` differs only at `g_hi = -inf`, whose secant is `u_lo`, refused by the
+margin, so it bisects as the original does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "mixture_crit_exact"
+mutation = "replace > with >="
+line_has = """let u_mid = if g_hi.is_finite() && g_lo > g_hi {"""
+why = """`g_hi` is finite only where `fhi > 0`, and there `g_hi < 0 < g_lo`, both sides
+of a level neither end reads exactly, so `g_lo = g_hi` never happens"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "mixture_crit_exact"
+mutation = "replace > with >="
+line_has = """let mut g_hi = if fhi > 0.0 {"""
+why = """at `fhi = 0` the logarithm is `-inf`, the other arm's value"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "mixture_crit_exact"
+mutation = "replace > with >="
+line_has = """g_hi = if fm > 0.0 {"""
+why = """at `fm = 0` the logarithm is `-inf`, the other arm's value"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "mixture_crit_exact"
+mutation = "replace || with &&"
+line_has = """if u_mid == u_lo || u_mid == u_hi {"""
+why = """past the span's stop the ends are at least four ulps apart, so a midpoint is
+neither end and both tests are false"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "SupInflationCurve::build"
+mutation = "replace > with >="
+line_has = "if !(alpha > 0.0 && alpha < 1.0) {"
+why = """a level this lets through has no quantile (`sup_abs_bm_isf` is NaN), so
+the next guard returns `None`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "SupInflationCurve::build"
+mutation = "replace && with ||"
+line_has = "if !(alpha > 0.0 && alpha < 1.0) {"
+why = """a level this lets through has no quantile (`sup_abs_bm_isf` is NaN), so
+the next guard returns `None`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "SupInflationCurve::build"
+mutation = "replace < with <="
+line_has = "if !(alpha > 0.0 && alpha < 1.0) {"
+why = """a level this lets through has no quantile (`sup_abs_bm_isf` is NaN), so
+the next guard returns `None`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "SupInflationCurve::build"
+mutation = "replace > with >="
+line_has = """if !(q0 > 0.0 && q0.is_finite()) {"""
+why = """for a level in (0, 1) the quantile is positive and finite, and both forms
+pass it; no other level reaches this line"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "SupInflationCurve::build"
+mutation = "replace && with ||"
+line_has = """if !(q0 > 0.0 && q0.is_finite()) {"""
+why = """for a level in (0, 1) the quantile is positive and finite, and both forms
+pass it; no other level reaches this line"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "SupInflationCurve::build"
+mutation = "replace && with ||"
+line_has = """if c.is_finite() && c > 0.0 {"""
+why = """the solver returns NaN or a positive finite root, on which both forms agree"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "SupInflationCurve::build"
+mutation = "replace > with >="
+line_has = """if c.is_finite() && c > 0.0 {"""
+why = """the solver never returns 0, so `c >= 0` and `c > 0` agree"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "SupInflationCurve::eval"
+mutation = "replace || with &&"
+line_has = """if nu.is_nan() || nu <= 0.0 {"""
+why = """a NaN or non-positive `ν` falls through to `mixture_crit_exact`, which returns
+NaN, and so does the mutant"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "sup_inflation_curve"
+mutation = "replace > with >="
+line_has = "if !(alpha > 0.0 && alpha < 1.0) {"
+why = """`SupInflationCurve::build` refuses the same levels, so a level let through
+still has no curve"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "sup_inflation_curve"
+mutation = "replace && with ||"
+line_has = "if !(alpha > 0.0 && alpha < 1.0) {"
+why = """`SupInflationCurve::build` refuses the same levels, so a level let through
+still has no curve"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/boundary.rs"
+function = "sup_inflation_curve"
+mutation = "replace < with <="
+line_has = "if !(alpha > 0.0 && alpha < 1.0) {"
+why = """`SupInflationCurve::build` refuses the same levels, so a level let through
+still has no curve"""

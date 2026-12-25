@@ -1,0 +1,52 @@
+[[equivalent]]
+file = "crates/rheon-core/src/stl.rs"
+function = "Stl::fit"
+mutation = "replace + with *"
+line_has = "let m = n + 2 * np;"
+why = """`m` only sizes the work vectors, which are read and written by index up \
+to `n + 2 p`; a series shorter than the period panics either way, and from \
+`n >= p >= 2` on, `n * 2 p` is at least `n + 2 p`, so the vectors are only longer"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/stl.rs"
+function = "Stl::ss"
+mutation = "replace + with *"
+line_has = "let nleft = if k + 1 > ns { k + 1 - ns } else { 1 };"
+columns = [30]
+why = """`k * 1 > ns` parts from `k + 1 > ns` only at `k == ns`, where \
+`k + 1 - ns` is 1, what the other arm gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/stl.rs"
+function = "est"
+mutation = "replace > with >="
+line_has = "if len > n {"
+why = """the two part only at `len == n`, where the step adds `(len - n) / 2 == 0`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/stl.rs"
+function = "est"
+mutation = "replace > with >="
+line_has = "if h > 0.0 && ideg > 0 {"
+columns = [10]
+why = """at `h == 0` the window is the one row `xs`, whose normalized weight is 1: \
+the weighted position is `xs` exactly and the spread `c` 0, so `sqrt(c) > 0.001 \
+(n - 1)` is false and the branch changes nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/stl.rs"
+function = "ess"
+mutation = "replace + with *"
+line_has = "if i + 1 < nsh {"
+why = """the two part only at `i == nsh - 1`, where both arms take `[1, len]`: the \
+span is odd and below `n`, so `2 nsh - 1 == len < n` and that row is not among \
+the last `nsh`, and the middle arm's window at it starts at row 1"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/stl.rs"
+function = "ess"
+mutation = "replace < with <="
+line_has = "if i + 1 < nsh {"
+why = """the two part only at `i + 1 == nsh`, where both arms take `[1, len]`: the \
+span is odd and below `n`, so the row is not among the last `nsh`, and the \
+middle arm's window at it is `[1, len]`"""

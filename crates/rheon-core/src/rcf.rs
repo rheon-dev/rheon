@@ -1086,6 +1086,9 @@ impl OnlineModel for RandomCutForest {
 }
 
 #[cfg(test)]
+mod mutant_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -1412,3 +1415,6 @@ mod tests {
         assert_eq!(given.cap_bytes(), 1 << 20);
     }
 }
+
+#[cfg(test)]
+mod z2_tests;

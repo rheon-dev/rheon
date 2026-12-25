@@ -86,3 +86,7 @@ impl Multinomial {
         self.work.restarts
     }
 }
+
+#[cfg(test)]
+#[path = "restart_tests.rs"]
+mod restart_tests;

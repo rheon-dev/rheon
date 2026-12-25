@@ -269,6 +269,12 @@ pub(crate) fn face_basis(set: &HalfSpaces, x: &[f64], units: &[f64]) -> Vec<Vec<
     z
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The active sets this thread has solved.
+    pub(super) static KKT_SOLVES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Half-spaces `A x ≥ b`, `A` row-major with `n` columns.
 #[derive(Debug, Clone)]
 pub(crate) struct HalfSpaces {
@@ -486,6 +492,8 @@ impl HalfSpaces {
     /// active, where it is in the set and its multipliers are at 0 or above
     /// ([`Self::project_exact`]); `None` otherwise.
     fn kkt(&self, s: &[usize], x: &[f64], m: &[f64], mx: &[f64]) -> Option<Vec<f64>> {
+        #[cfg(test)]
+        KKT_SOLVES.set(KKT_SOLVES.get() + 1);
         let (n, r) = (self.n, self.rows());
         let q = n + s.len();
         let mut k = vec![0.0; q * q];
@@ -646,3 +654,7 @@ mod tests {
         assert!(m[1] > 0.8999 && hs.holds(&m, 1e-12), "{m:?}");
     }
 }
+
+#[cfg(test)]
+#[path = "linalg_tests_o.rs"]
+mod tests_o;

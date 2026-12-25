@@ -36,7 +36,7 @@ from rheon import corr, gram
 from rheon import polars as rp
 from rheon.polars import _eval_compare
 
-TIER = "essential"
+TIER = "mixed"
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -365,7 +365,7 @@ def test_py02_docstrings_and_howto_update_advice_and_drop_refuted_claim():
     assert "no number of lags holds 5%" not in howto
     assert "fixed-b" in dm_doc
     assert "1.3" in dm_doc and "1.3" in howto
-    assert "over-reject" in gw_doc.lower() or "normal" in gw_doc.lower()
+    assert "about its mean" in gw_doc and "F(q, K)" in gw_doc
 
 
 # ---------------------------------------------------------------------------
@@ -373,10 +373,31 @@ def test_py02_docstrings_and_howto_update_advice_and_drop_refuted_claim():
 # ---------------------------------------------------------------------------
 
 
+def _gw_by_definition(z: np.ndarray, lags: int, horizon: int) -> tuple[float, float]:
+    """The centred Wald form over statsmodels' Bartlett sums, and its upper
+    tail: the statistic times the share the weights keep of the long-run
+    variance of a sum over ``horizon`` rows (both variances read off that
+    sum's autocovariance matrix), against Sun's (2014) scaled ``F``."""
+    n, q = z.shape
+    total = z.sum(axis=0)
+    s_mat = S_hac_simple(z - total / n, nlags=lags, weights_func=weights_bartlett)
+    gw = float(total @ np.linalg.solve(s_mat, total))
+    apart = np.abs(np.arange(-horizon, horizon + 1))
+    rho = 1.0 - apart / horizon
+    k = np.maximum(0.0, 1.0 - apart / (lags + 1))
+    b = (lags + 1) / n
+    a = b * (1 + (q - 1) * 2 / 3)
+    kappa = (math.exp(a) + 1 + a) / 2
+    dof = max(math.ceil(1 / (b * 2 / 3)), q) - q + 1
+    share = float(k @ rho / rho.sum())
+    return gw, float(sp_stats.f.sf(share * gw / (q * kappa), q, dof))
+
+
 def test_giacomini_white_horizon_default_lags_and_statsmodels_oracle():
     """``lags=None`` defaults to ``0`` at ``horizon=1`` (bit-identical) and
     ``2 * horizon`` when ``horizon > 1``, matching statsmodels ``S_hac_simple``
-    and ``scipy.stats.chi2.sf`` to 1e-12 on both DataFrame and LazyFrame."""
+    of the demeaned scores and ``scipy.stats.f.sf`` to 1e-12 on both DataFrame
+    and LazyFrame."""
     rng = np.random.default_rng(202606)
     n = 320
     ra = rng.standard_normal(n)
@@ -400,10 +421,7 @@ def test_giacomini_white_horizon_default_lags_and_statsmodels_oracle():
     y = d[h:]
     h_mat = np.column_stack([np.ones(len(y)), d[: len(d) - h]])
     z_mat = h_mat * y[:, None]
-    s_mat = S_hac_simple(z_mat, nlags=2 * h, weights_func=weights_bartlett)
-    zs = z_mat.sum(axis=0)
-    want_gw = float(zs @ np.linalg.solve(s_mat, zs))
-    want_p = float(sp_stats.chi2.sf(want_gw, df=h_mat.shape[1]))
+    want_gw, want_p = _gw_by_definition(z_mat, 2 * h, h)
     assert np.isclose(gw5_def["gw"][0], want_gw, rtol=1e-12)
     assert np.isclose(gw5_def["p_value"][0], want_p, rtol=1e-12)
 
@@ -419,6 +437,125 @@ def test_giacomini_white_default_lags_holds_null_size_at_h5_and_h20():
         res = rp.eval.giacomini_white(df, a="a", b="b", loss=lambda e: e, horizon=h, group="g")
         rej = float((res["p_value"] < 0.05).mean())
         assert rej <= hi, (h, rej)
+
+
+def _squared_loss_frame(
+    rng: np.random.Generator, streams: int, n: int, h: int, gap: float
+) -> pl.DataFrame:
+    """``streams`` pairs of forecasters of an ``h``-row sum: independent
+    MA(``h - 1``) errors of unit variance, the second's variance ``1 + gap``."""
+
+    def errors() -> np.ndarray:
+        cs = np.cumsum(np.pad(rng.standard_normal((streams, n + h - 1)), ((0, 0), (1, 0))), 1)
+        return ((cs[:, h:] - cs[:, :-h]) / math.sqrt(h)).ravel()
+
+    return pl.DataFrame(
+        {
+            "g": np.repeat(np.arange(streams, dtype=np.int32), n),
+            "a": pl.DataFrame({"resid_y": errors()}).to_struct("a"),
+            "b": pl.DataFrame({"resid_y": errors() * math.sqrt(1.0 + gap)}).to_struct("b"),
+        }
+    )
+
+
+@pytest.mark.parametrize(("n", "h"), [(100, 5), (250, 12), (250, 20)])
+def test_giacomini_white_rejects_a_large_gap_on_a_short_sample(n, h):
+    """A second forecaster whose squared loss is 51 times the first's. With
+    the variance about zero the statistic stopped near ``n / (2 h + 1)``: at
+    250 rows and ``h = 20``, 5.6, under ``χ²(2)``'s 5% value, so no stream
+    was rejected at 5%, and at each of these none at 1%. The same frame's
+    true null is held."""
+    rng = np.random.default_rng(90801)
+    kw = dict(a="a", b="b", horizon=h, group="g")
+    far = rp.eval.giacomini_white(_squared_loss_frame(rng, 200, n, h, 50.0), **kw)
+    assert (far["p_value"] < 0.05).mean() > 0.6
+    assert (far["p_value"] < 0.01).mean() > 0.15
+    assert far["gw"].max() > 3 * n / (2 * h + 1)
+    null = rp.eval.giacomini_white(_squared_loss_frame(rng, 200, n, h, 0.0), **kw)
+    assert (null["p_value"] < 0.05).mean() <= 0.08
+
+
+@pytest.mark.parametrize("instrument_lags", [0, 1])
+@pytest.mark.parametrize("lags", [0, 2])
+def test_giacomini_white_has_no_evidence_in_a_differential_that_never_varies(lags, instrument_lags):
+    """The second spec's loss is above the first's by the same 0.1 on every
+    row: 0/0 at every ``lags``. At ``lags=0`` the variance about zero is the
+    differential's own square, which gave ``gw = 300`` over 300 rows, a
+    p-value of 3e-67. A differential that moves by a hundred-thousandth of
+    itself is read."""
+    rng = np.random.default_rng(90803)
+    n = 300
+    for moves, read in ((0.0, False), (1e-6, True)):
+        a = np.full(n, 0.5)
+        df = _two_spec_df(a, a + 0.1 + moves * rng.standard_normal(n))
+        got = rp.eval.giacomini_white(
+            df, a="a", b="b", loss=lambda e: e, lags=lags, instrument_lags=instrument_lags
+        )
+        assert got["n"][0] == n - instrument_lags
+        assert (got["gw"][0] is not None, got["p_value"][0] is not None) == (read, read)
+
+
+#: The largest share of true nulls rejected at 5%, over the rows and lags of
+#: the test below, by horizon: a differential itself a sum over ``h`` rows, and
+#: squared losses. Of 10,000 streams a cell: a standard error of 0.003 at most.
+_GW_NULL_RATES = {
+    1: {"widest": 0.0532, "squared": 0.0471},
+    2: {"widest": 0.0728, "squared": 0.0423},
+    5: {"widest": 0.0948, "squared": 0.0387},
+    12: {"widest": 0.1066, "squared": 0.0343},
+    20: {"widest": 0.1005, "squared": 0.0324},
+}
+
+
+@pytest.mark.extended(reason="a size simulation of 75,000 streams")
+@pytest.mark.parametrize("h", sorted(_GW_NULL_RATES))
+def test_giacomini_white_holds_its_size_at_every_horizon_and_lag(h):
+    """A true null at 5%, over the widest overlap ``h``-row errors have (the
+    differential itself a sum over ``h`` rows) and over squared losses, at the
+    least lags the horizon allows, the default and three horizons, wherever
+    the sample is long enough to be read: at most the rate measured there and
+    three standard errors of this simulation's own. The variance about zero
+    against ``χ²`` rejected up to 13% of these, at ``lags = h - 1``."""
+    rng = np.random.default_rng(90802 + h)
+    streams = 2500
+    for n in (100, 250, 500):
+        frames = {
+            "widest": (_ma_overlap_frame(rng, streams, n, h), lambda e: e),
+            "squared": (_squared_loss_frame(rng, streams, n, h, 0.0), "squared"),
+        }
+        for what, (df, loss) in frames.items():
+            for lags in sorted({max(h - 1, 1), 2 * h, 3 * h}):
+                res = rp.eval.giacomini_white(
+                    df, a="a", b="b", loss=loss, horizon=h, lags=lags, group="g"
+                )
+                if (n - h) / (lags + 1) < 4:
+                    assert res["p_value"].null_count() == streams
+                    continue
+                rej = float((res["p_value"] < 0.05).mean())
+                rate = _GW_NULL_RATES[h][what]
+                most = rate + 3 * math.sqrt(rate * (1 - rate) / streams)
+                assert rej <= most, (what, n, h, lags, rej, most)
+
+
+@pytest.mark.parametrize("q", [1, 2, 3])
+def test_giacomini_white_p_value_holds_the_fixed_b_limit(q):
+    """The scaled ``F`` against the limit it stands for, simulated from its
+    definition (independent normal scores, statsmodels' weights): a 5% tail
+    is 5% or less, by no more than the approximation gives at wide lags."""
+    rng = np.random.default_rng(90810 + q)
+    n, reps = 200, 3000
+    for lags in (3, 19, 39):
+        x = rng.standard_normal((reps, n, q))
+        total = x.sum(axis=1)
+        x -= total[:, None, :] / n
+        w = weights_bartlett(lags)
+        v = w[0] * np.einsum("rti,rtj->rij", x, x)
+        for lag in range(1, lags + 1):
+            g = np.einsum("rti,rtj->rij", x[:, lag:], x[:, :-lag])
+            v += w[lag] * (g + g.transpose(0, 2, 1))
+        wald = np.einsum("ri,ri->r", total, np.linalg.solve(v, total[..., None])[..., 0])
+        p = np.array([_eval_compare._gw_pvalue(float(s), q, n, lags, 1) for s in wald])
+        assert 0.025 <= (p < 0.05).mean() <= 0.065, (q, lags)
 
 
 def test_giacomini_white_warns_when_explicit_lags_below_horizon_minus_1():

@@ -84,6 +84,16 @@ impl Reads {
     }
 }
 
+// For the tests: Halley steps taken, reads by the general route, and the
+// route of the last `t` tail (1: the central mass, 2: the tail pair, 3:
+// `student_t_sf`).
+#[cfg(test)]
+thread_local! {
+    static STEPS: Cell<usize> = const { Cell::new(0) };
+    static GENERAL: Cell<usize> = const { Cell::new(0) };
+    static T_ROUTE: Cell<u8> = const { Cell::new(0) };
+}
+
 thread_local! {
     /// The last `(ν, k)`'s pairs on this thread: a `Cell` of a `Copy`
     /// value, taken and set back, never borrowed.
@@ -110,6 +120,8 @@ fn with_reads<T>(nu: f64, k: usize, f: impl FnOnce(&mut Reads) -> T) -> T {
 /// 400`, `z` read 8.1607 for 8.1676); else [`student_t_sf`]'s tail.
 fn t_upper(r: &mut Reads, ax: f64, nu: f64) -> f64 {
     if ax * ax < nu && nu < 5e5 {
+        #[cfg(test)]
+        T_ROUTE.set(1);
         let (mass, outside) = r.t_mid.pair(ax * ax / (nu + ax * ax));
         if mass <= 0.5 {
             0.5 - 0.5 * mass
@@ -117,6 +129,8 @@ fn t_upper(r: &mut Reads, ax: f64, nu: f64) -> f64 {
             0.5 * outside
         }
     } else if nu < 5e5 {
+        #[cfg(test)]
+        T_ROUTE.set(2);
         let t2 = ax * ax;
         if t2.is_finite() {
             0.5 * r.t_tail.pair(nu / (nu + t2)).0
@@ -124,6 +138,8 @@ fn t_upper(r: &mut Reads, ax: f64, nu: f64) -> f64 {
             0.0
         }
     } else {
+        #[cfg(test)]
+        T_ROUTE.set(3);
         student_t_sf(ax, nu)
     }
 }
@@ -344,6 +360,8 @@ fn chi2_isf_newton(r: &mut Reads, k: usize, q: f64, w: f64, nu: f64) -> Option<f
         *r.gamma_a1.get_or_insert_with(|| gamma_half_int(k))
     };
     for _ in 0..100 {
+        #[cfg(test)]
+        STEPS.set(STEPS.get() + 1);
         let (g, d) = if upper {
             chi2_ln_q(k, x)?
         } else {
@@ -383,7 +401,11 @@ pub fn wald_on_chi2(w: f64, k: usize, nu: f64) -> Option<f64> {
         return Some(w);
     }
     let kf = k as f64;
-    let general = |sf: f64| chi2_isf(sf.max(f64::MIN_POSITIVE), kf);
+    let general = |sf: f64| {
+        #[cfg(test)]
+        GENERAL.set(GENERAL.get() + 1);
+        chi2_isf(sf.max(f64::MIN_POSITIVE), kf)
+    };
     with_reads(nu, k, |r| {
         let sf = f_upper(r, w, kf, nu);
         if sf.is_nan() {
@@ -407,3 +429,6 @@ pub fn wald_on_chi2(w: f64, k: usize, nu: f64) -> Option<f64> {
         Some(fast.unwrap_or_else(|| general(sf)))
     })
 }
+
+#[cfg(test)]
+mod tests;

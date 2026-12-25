@@ -1,0 +1,124 @@
+[[equivalent]]
+file = "crates/rheon-core/src/realized.rs"
+function = "Realized::bytes_with"
+mutation = "replace + with -"
+line_has = "self.window.as_ref().map(|w| w.rows.len() + extra),"
+why = """`bytes_with` is private and every caller passes 0 (`held_state` and \
+the step's own note), so `len + 0` and `len - 0` are the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/realized.rs"
+function = "Realized::drop_oldest"
+mutation = "replace && with ||"
+line_has = "} else if (held && old.w.abs() >= f64::MAX * f64::EPSILON)"
+why = """`held` is `w_hi` at the largest double, which a window's weight \
+never reaches: a weight is at most 1e100 (`INPUT_BOUND`), so reaching \
+`f64::MAX` takes over 1e208 rows. With `held` false, `held || x` is `x`, \
+and `x`, a weight of `MAX·ε ≈ 4e292` or more, is false too"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/realized.rs"
+function = "Realized::drop_oldest"
+mutation = "replace >= with <"
+line_has = "} else if (held && old.w.abs() >= f64::MAX * f64::EPSILON)"
+why = """as above: `held` is false for every window a stream of rows makes, \
+so what stands beside it is never read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/realized.rs"
+function = "Realized::drop_oldest"
+mutation = "replace * with +"
+line_has = "} else if (held && old.w.abs() >= f64::MAX * f64::EPSILON)"
+why = """as above: `held` is false for every window a stream of rows makes, \
+so what stands beside it is never read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/realized.rs"
+function = "Realized::drop_oldest"
+mutation = "replace * with /"
+line_has = "} else if (held && old.w.abs() >= f64::MAX * f64::EPSILON)"
+why = """as above: `held` is false for every window a stream of rows makes, \
+so what stands beside it is never read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/realized/series.rs"
+function = "Series::read"
+mutation = "replace > with >="
+line_has = "let z = if rv > 0.0 && bv > 0.0 && bv < f64::INFINITY {"
+columns = [23]
+why = """they part only at `rv = 0` with `bv > 0`, where `1 − bv/0` is \
+`−inf`, so `z` is not finite and is read as `NaN`, what the guard gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/realized/series.rs"
+function = "Series::read"
+mutation = "replace < with <="
+line_has = "let z = if rv > 0.0 && bv > 0.0 && bv < f64::INFINITY {"
+why = """they part only at `bv = inf` (`π/2` times a sum near the largest \
+double), where `rv`, a sum held at that double, is finite: `1 − inf/rv` is \
+`−inf`, so `z` is not finite and is read as `NaN`, what the guard gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/realized/series.rs"
+function = "Series::read"
+mutation = "replace match guard ring.weight() > 0.0 with true"
+line_has = "Some(ring) if ring.weight() > 0.0 => (ring.variance(), ring.count()),"
+why = """a ring of weight 0 holds no product, where `variance` is `0/0` and \
+`count` 0: the `(NaN, 0.0)` the other arm gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/realized/series.rs"
+function = "Series::read"
+mutation = "replace > with >="
+line_has = "Some(ring) if ring.weight() > 0.0 => (ring.variance(), ring.count()),"
+why = """a ring of weight 0 holds no product, where `variance` is `0/0` and \
+`count` 0: the `(NaN, 0.0)` the other arm gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/realized/series.rs"
+function = "Series::read"
+mutation = "replace match guard sigma2 > 0.0 with true"
+line_has = "Some(r) if sigma2 > 0.0 => r / sigma2.sqrt(),"
+why = """where `sigma2` is not above 0 (0, or a rounding below it) `r / sigma2.sqrt()` \
+is infinite or NaN, and `read` turns every value that is not finite into the \
+`NaN` the other arm gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/realized/series.rs"
+function = "Series::read"
+mutation = "replace > with >="
+line_has = "Some(r) if sigma2 > 0.0 => r / sigma2.sqrt(),"
+why = """where `sigma2` is not above 0 (0, or a rounding below it) `r / sigma2.sqrt()` \
+is infinite or NaN, and `read` turns every value that is not finite into the \
+`NaN` the other arm gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/realized/series.rs"
+function = "Series::read"
+mutation = "replace + with -"
+line_has = "if (rv + bv + tv + tq_raw + z.abs() + lm.abs()) < f64::INFINITY {"
+columns = [16]
+why = """the `+` before `bv`: the two part only for a `bv` past the largest double, \
+where `z` is NaN by its own guard, so the sum is not finite either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/realized/series.rs"
+function = "Series::read"
+mutation = "replace + with -"
+line_has = "if (rv + bv + tv + tq_raw + z.abs() + lm.abs()) < f64::INFINITY {"
+columns = [45]
+why = """the `+` before `lm.abs()`: `lm = r / sqrt(sigma2)` with `|r| <= 1e100` and \
+`sigma2` a positive double is below 5e261, never infinite, and far below half \
+an ulp of the largest double, so it neither makes the guard's value non-finite \
+nor stops it being so"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/realized/series.rs"
+function = "Series::read"
+mutation = "replace + with *"
+line_has = "if (rv + bv + tv + tq_raw + z.abs() + lm.abs()) < f64::INFINITY {"
+columns = [45]
+why = """the `+` before `lm.abs()`: `lm = r / sqrt(sigma2)` with `|r| <= 1e100` and \
+`sigma2` a positive double is below 5e261, never infinite, and far below half \
+an ulp of the largest double, so it neither makes the guard's value non-finite \
+nor stops it being so"""

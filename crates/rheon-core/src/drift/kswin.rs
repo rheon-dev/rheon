@@ -320,3 +320,7 @@ impl Kswin {
 #[cfg(test)]
 #[path = "kswin_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "kswin_mutant_tests.rs"]
+mod mutant_tests;

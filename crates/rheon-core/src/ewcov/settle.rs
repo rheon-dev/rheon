@@ -191,3 +191,6 @@ impl EwCovModel {
         );
     }
 }
+
+#[cfg(test)]
+mod mutant_tests;

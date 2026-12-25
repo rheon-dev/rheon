@@ -7,29 +7,62 @@
 //!
 //! Per row and target, with `s` the clock since the target was last observed
 //! -- this row's delta included -- `w` the row's weight, `e = y − pred` the
-//! forecast error, and `W`, `V` the weight the level and the trend have
-//! gathered, each decayed on its own half-life, `λ_l = 0.5^(s/level_half_life)`
-//! and `λ_b = 0.5^(s/trend_half_life)`:
+//! forecast error, `W` the weight the level has gathered and `V` the clock the
+//! trend has, each decayed on its own half-life, `λ_l =
+//! 0.5^(s/level_half_life)` and `λ_b = 0.5^(s/trend_half_life)`:
 //!
 //! ```text
 //! pred  = l + b·s                                  (extrapolate s clock units ahead)
 //! textbook:  g_t = w/(λ_l·W + w)                   W' = λ_l·W + w
-//!            h_t = w/(λ_b·V + w) · g/s             V' = λ_b·V + w    (s > 0)
+//!            h_t = g·(c/s)/(λ_b·V + c)             V' = λ_b·V + c,  c = min(s, √3·h_b/ln 2)
 //! line fit:  S0' = S0 + w     ā' = S0·(ā + s)/S0'    Q' = Q + S0·w·(ā + s)²/S0'
 //!            g_f = w·(1/S0' + ā'²/Q')              h_f = w·ā'/Q'
 //! l' = pred + g·e     g = max(g_f, g_t)
 //! b' = b + h·e        h = max(h_f, h_t)
 //! ```
 //!
-//! **The textbook gains** are weighted means, of what the row observes and
-//! what the state forecast, as every accumulator here is: `l'` is then
-//! `(λ_l·W·pred + w·y)/(λ_l·W + w)`, and `b'` the weighted mean of `b` and
-//! the slope the level moved at, `(l' − l)/s`. A row at weight `w` counts `w`
-//! times. At `w = 1` with `W` saturated this is the textbook recursion, `α =
-//! 1 − λ_l`, `β = 1 − λ_b`. The textbook form read the weight only as "learn
-//! or not" -- a row at weight 0.5 moved the level as far as one at 1 -- and at
-//! an infinite half-life its rate was 0, so the level froze at the first row
-//! and a trend never learned (review 2026-09-12, S29/S30).
+//! **The textbook gains** are weighted means, of what the row observes and what
+//! the state forecast, as every accumulator here is: `l'` is then
+//! `(λ_l·W·pred + w·y)/(λ_l·W + w)`, and `b'` the weighted mean of `b` and the
+//! slope the level moved at, `(l' − l)/s`, counted at the clock `s`. A row at weight
+//! `w` counts `w` times. At `w = 1` with `W` saturated this is the textbook
+//! recursion, `α = 1 − λ_l`, `β = 1 − λ_b`. The textbook form read the weight
+//! only as "learn or not" -- a row at weight 0.5 moved the level as far as one
+//! at 1 -- and at an infinite half-life its rate was 0, so the level froze at
+//! the first row and a trend never learned (review 2026-09-12, S29/S30).
+//!
+//! **A slope counts by the clock it was measured over**, `s`, so the trend is
+//! the level's total move over its total clock,
+//! `Σ λ_b^age·(l' − l) / Σ λ_b^age·s`, and no step's length divides anything.
+//! That follows from the model the recursion estimates, a level that wanders
+//! and a slope that drifts, seen through noise. Its exact filter moves the
+//! level by `g = P_ll/(P_ll + r/w)` of the error and the slope by
+//! `P_bl/(P_ll + r/w)`, which is `g·P_bl/P_ll`, `P` the covariance of the two
+//! before the row and `r/w` the row's noise. So the slope moves by `P_bl/P_ll`
+//! of what the row moved the level by, and that ratio is what `1/(λ_b·V + s)`
+//! stands for. It holds neither the row's step, as the step goes to 0, nor its
+//! weight, ever: a slope counted at `w·s` divided a heavy row's move by the
+//! clock of the light one before it at the same stamp. And the row leaves it
+//! as it was, `P_bl` and `P_ll` both shrinking by `1 − g`, so rows of one
+//! stamp are one batch: a second one moves the trend by `(l' − l)/V`, their
+//! order is of no account, and a row of weight 2 is two of weight 1. On rows
+//! evenly apart `s` cancels and the recursion at one weight is the textbook's.
+//! Weighed by `w` alone, each row's noise entered the trend as `g·e/s`, and one
+//! step a ten-thousandth of the others outweighed them all.
+//!
+//! **And by no more than the clock it tells most at.** A slope over a stretch
+//! `s` is the slope's mean over it, and misses the slope at its end by the
+//! slope's own drift, of variance `q_b·s/3`, and by the level's wandering over
+//! the stretch, `q_l/s`, `q_b` and `q_l` what the two gather a clock unit. So
+//! it tells more as `s` grows, most at `√(3·q_l/q_b)`, and less after. With the
+//! variances that make the gains `α` and `α·β` the steady state, `q_b = (α·β)²`
+//! and `q_l = α²·(1 + β) − 2·α·β`, that is `√3/β` or less, and `1/β` is a
+//! settled clock, `h_b/ln 2` for the trend's half-life `h_b`. So a slope counts
+//! `c = min(s, √3·h_b/ln 2)`, two and a half half-lives at most ([`slope_clock`]):
+//! `V' = λ_b·V + c`, and `(l' − l)·c/s` joins the total. At its whole step, one
+//! gap of a thousand half-lives held the gap's mean slope for ten more. The
+//! weight stays at its top rather than falling again past it, since each later
+//! row counts the little clock it covers, and would take the trend at once.
 //!
 //! **The line fit's gains** are those of the weighted least-squares line
 //! through every observation so far, on the clock, read at the last: `S0` its
@@ -55,12 +88,13 @@
 //! fit, never slower than the textbook. `trend_half_life = inf` is the whole
 //! history's drift: the line fit's gain on the slope, and the weighted
 //! least-squares slope exactly only when the level does not decay either --
-//! beside a finite level half-life the slope learns from errors against a
-//! level that forgets, and lands near the line fit's, 2.2e-3 to 1.0e-2 of it
-//! off at a level half-life of 5 (review round 10, S4-2). A row at the last row's clock (`s =
-//! 0`) is a second observation the level takes in; the textbook trend holds,
-//! since a move over no clock has no slope, and the line fit's moves by its
-//! own gain, as a least-squares slope does.
+//! beside a finite level half-life the slope learns from errors against a level
+//! that forgets, and lands near the line fit's, 2.2e-3 to 1.0e-2 of it off at a
+//! level half-life of 5 (review round 10, S4-2). A row at the last row's clock
+//! (`s = 0`) is a second observation of one moment: the level takes it in, and
+//! the trend moves by what it adds to the level's total move over the clock
+//! already gathered, or by the line fit's own gain. While no clock has been
+//! gathered (`V = 0`) there is no slope to correct, and it holds.
 //!
 //! **A state saved before the line fit** (schema 63 and earlier) keeps none
 //! and goes on with the textbook gains alone, the recursion it was fitted
@@ -76,9 +110,9 @@
 //!
 //! On a row that observes every target, `s` is the row's own delta `d`.
 //! Deriving the decays from half-lives keeps the parameter meaning the same
-//! as everywhere else in this library: a half-life is in clock units, so an
-//! irregular clock is handled correctly instead of every row counting the
-//! same.
+//! as everywhere else in this library: a half-life is in clock units. On an
+//! irregular clock the level's evidence fades by its age, and a slope's by
+//! its age and in proportion to the clock it was measured over.
 //!
 //! **Forecasts at horizons** (`forecast_spans`, spans of the clock `Δ ≥ 0` past
 //! the row read): from the level and trend as they stand before the row,
@@ -94,14 +128,21 @@
 //! count of rows: the clock of rows to come is not known. Each target's
 //! slots follow the predictions, two a horizon.
 //!
-//! **The fixed forms** (`start = known | heuristic`, task 488;
-//! `holt/ets.rs`): a season `S` of `m` values over `P` clock units, added or
-//! a factor, and a trend damped by `φ` a clock unit. Every gain is a
-//! weighted mean's, `g = w/(λ·W + w)` over the row's step, `W` the weight it
-//! holds, which starts saturated at the stream's cadence, `1/(1 − λ)` at the
-//! first learned step (a phase's at a visit a season), so unit rows at one
-//! step read the fixed `1 − λ` to the bit; and, with `p` the row's phase `⌊m·(c − c₀)/P⌋ mod m` of its raw
-//! clock and `L = l + φ_s·b`, `φ_s = φ(1 − φ^s)/(1 − φ)`:
+//! **The fixed forms** (`start = known | heuristic`, task 488; `holt/ets.rs`):
+//! a season `S` of `m` values over `P` clock units, added or a factor, and a
+//! trend damped by `φ` a clock unit. A known start is the state of a fit that has
+//! long run on rows like the ones to come, one clock unit (a season's bucket)
+//! before the first row. The level's gain is `g = w/W`, `W = A/u`: `A` the
+//! weight of the rows learned since the start, decayed, over the share
+//! `u = 1 − λ_l^T` of a settled span they fill, `T` the clock since the start
+//! stood. The trend's is `h = s/(λ_b·V + s)`, `V` a clock that starts settled,
+//! `s/(1 − λ_b)`, at the first learned step; a seasonal value's
+//! `γ = w/(λ·W + w)`, `W` starting settled at a phase's first learned row at
+//! the weight one bucket carries at the level's rate,
+//! `(A/u)·(1 − λ_l^(P/m))/(1 − λ_s^P)`. So rows of
+//! weight 1 at one step read the fixed `1 − λ` to the bit; and, with `p` the row's phase
+//! `⌊m·(c − c₀)/P⌋ mod m` of its raw clock and `L = l + φ_s·b`,
+//! `φ_s = φ(1 − φ^s)/(1 − φ)`:
 //!
 //! ```text
 //! pred  = L + S[p]  |  L·S[p]  |  L
@@ -114,6 +155,13 @@
 //! trend's gain. The slope the level moved at, `(l' − l)·φ^s/φ_s`, is
 //! `(l' − l)/s` for an undamped trend, and for a damped one it is the carried
 //! trend `φ^s·b` when the row was forecast exactly.
+//!
+//! A heuristic start is an estimate from the rows it held, and is weighed as
+//! one. Its states are statsmodels', and its held rows are replayed through
+//! the recursion above, so its first forecast is that of a known start handed
+//! the same states. From there `u = 1` and `W = A`, the held rows' own weight;
+//! `V` is at most the clock its line spans; and a phase's `W` at most its held
+//! visits' weight. The gains so begin larger, and settle to the same ones.
 //!
 //! **A row the model cannot learn from is transparent.** A null target, or a
 //! zero weight -- and a weight below the smallest normal double, `2⁻¹⁰²²`,
@@ -132,6 +180,18 @@ use crate::model::{ModelState, OnlineModel, State, StateError, Step, check_schem
 mod ets;
 #[cfg(test)]
 mod ets_tests;
+#[cfg(test)]
+mod gap_tests;
+#[cfg(test)]
+mod heuristic_tests;
+#[cfg(test)]
+mod season_tests;
+#[cfg(test)]
+mod start_tests;
+#[cfg(test)]
+mod uneven_tests;
+#[cfg(test)]
+mod young_tests;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HoltCfg {
@@ -251,6 +311,50 @@ fn decay_over(s: f64, h: f64) -> f64 {
     }
 }
 
+/// A step of the clock at or below this, `2⁻¹⁰²⁴`, has no finite reciprocal,
+/// so no slope is measured over it alone: while the trend has gathered no
+/// other clock it holds, as where every row so far shares one clock.
+const NO_CLOCK: f64 = f64::from_bits(1 << 50);
+
+/// The clock the slopes of a fit gathered over the last `span` of clock, each
+/// decayed by its age at half-life `h`, where they were measured over steps
+/// of `s`: `Σ λ^(i·s)·s = s·(1 − λ^span)/(1 − λ^s)`. That is `(1 −
+/// λ^span)·h/ln 2` as the step goes to 0, and little more at any step short
+/// beside the half-life, so it hardly turns on which step is read.
+fn gathered_over(span: f64, s: f64, h: f64) -> f64 {
+    let r = std::f64::consts::LN_2 / h;
+    let seen = -(-span * r).exp_m1();
+    let x = s * r;
+    // `x/(1 − 2^(−s/h))`, 1 at a step of 0.
+    let step = if x < f64::MIN_POSITIVE {
+        1.0
+    } else {
+        x / -(-x).exp_m1()
+    };
+    seen * step / r
+}
+
+/// The clock a slope measured over a step of `s` counts, at the trend
+/// half-life `h`: the step, up to `√3` settled clocks, `√3·h/ln 2`, the longest
+/// at which a slope tells most of the slope now (the module docs).
+#[inline]
+fn slope_clock(s: f64, h: f64) -> f64 {
+    const MOST: f64 = 1.732_050_807_568_877_2 * std::f64::consts::LOG2_E;
+    s.min(MOST * h)
+}
+
+/// [`gathered_over`] where each of the steps counts as a slope's
+/// ([`slope_clock`]): it, to the bit, at steps under the cap.
+fn slopes_gathered_over(span: f64, s: f64, h: f64) -> f64 {
+    let c = slope_clock(s, h);
+    let whole = gathered_over(span, s, h);
+    if c < s { whole * (c / s) } else { whole }
+}
+
+/// The first schema whose states count a slope by the clock it was measured
+/// over. One of an earlier schema holds the trend's weight counted by rows.
+const SLOPES_ON_THE_CLOCK: u32 = 76;
+
 /// The seasonal component of a `holt` fit.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -273,7 +377,8 @@ pub enum HoltStart {
     Warm,
     /// Initial states given, and every gain the fixed one from row 1.
     Known,
-    /// statsmodels' heuristic on the first rows, then those rows replayed.
+    /// statsmodels' heuristic on the first rows, then those rows replayed,
+    /// weighed as the rows it was read from.
     Heuristic,
 }
 
@@ -363,7 +468,15 @@ pub struct Holt {
     #[serde(default)]
     w_level: Vec<f64>,
     /// Per target, the weight the trend has gathered, on the trend's
-    /// half-life: `V` in the module docs.
+    /// half-life: `V` in the module docs, a span of clock. Below 0,
+    /// under the warm start, it is a weight a release before counted by rows
+    /// (`Σ λ^age·w`, negated), which the target's next learned row puts on
+    /// the clock ([`gathered_over`]). A fixed form keeps its trend's in
+    /// `gain_w`, and here the share `u`, in `[0, 1]`, of the span a settled
+    /// level's weight covers that the rows learned since the start fill
+    /// (`ets.rs`, `LevelMean`); or, under a known start whose trend's `gain_w`
+    /// is below 0, the share of a settled clock its target's rows cover, `u`
+    /// being `w_level/gain_w` until the next learned row takes it back.
     #[serde(default)]
     w_trend: Vec<f64>,
     /// Per target, the line fit to every observation so far, undecayed
@@ -391,7 +504,8 @@ pub struct Holt {
     /// Per target and phase, the weight its value has gathered, decayed on
     /// the seasonal half-life over the clock since it was last learned: the
     /// weighted mean's `W` its gain reads. NaN before its first learned row,
-    /// which sets it at the saturation of one row a visit.
+    /// which sets it at the saturation of one bucket's rows a visit, their
+    /// weight read off the level's.
     #[serde(default)]
     season_w: Vec<Vec<f64>>,
     /// The decayed clock, the sum of every step's `d_clock`: what a phase's
@@ -407,12 +521,16 @@ pub struct Holt {
     #[serde(default)]
     held: Vec<ets::Held>,
     /// Per target, under a fixed form, the weight the level's and the
-    /// trend's weighted means hold, `W` in their gains `w / (λ·W + w)`: a
-    /// known or fitted start is a state whose weight is saturated at the
-    /// stream's cadence, `1/(1 − λ)` at its first learned step (NaN before
-    /// it), `[level, trend]` a target. Empty under the warm start, whose
-    /// gains read `w_level` and `w_trend`, and then not written, so a warm
-    /// state's bytes are the ones it had before the field.
+    /// trend's means hold, the `W` and `V` in their gains, `[level, trend]` a
+    /// target, NaN before the first learned step: the level's is the settled
+    /// weight of the rows learned since the start, `A/u`, `A` in `w_level`
+    /// and `u` in `w_trend`; the trend's is the clock its slopes were
+    /// measured over, saturated at the first learned step, and where a
+    /// release before counted it by rows, minus a share it is read by: the
+    /// rows' of the slope under a known start, and that of the saturated clock
+    /// under a heuristic one. Empty under the warm start, whose gains read
+    /// `w_level` and `w_trend`, and then not written, so a warm state's bytes
+    /// are the ones it had before the field.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     gain_w: Vec<[f64; 2]>,
     /// The raw clock of the row the next step or prediction is for, handed
@@ -527,6 +645,58 @@ impl Holt {
             decay_over(s, self.cfg.level_half_life),
             decay_over(s, self.cfg.trend_half_life),
         )
+    }
+
+    /// Mark the weights the trend's gain reads as counted by rows, as a
+    /// release before kept them: below 0, until the target's next learned
+    /// row puts them on the clock ([`gathered_over`]), which reads its step.
+    /// The warm start's is negated; a fixed form's becomes minus a share, a
+    /// heuristic start's of a settled clock, the whole, and a known start's as
+    /// [`Self::read_known_slope`] reads it. [`Self::fixed_slope_clock`] puts
+    /// either on the clock.
+    fn mark_slopes_by_rows(&mut self) {
+        if self.cfg.fixed() {
+            for j in 0..self.cfg.n_targets {
+                if self.gain_w[j][1] > 0.0 {
+                    if self.cfg.start == HoltStart::Known {
+                        self.read_known_slope(j);
+                    } else {
+                        self.gain_w[j][1] = -1.0;
+                    }
+                }
+            }
+        } else {
+            let counts = self.w_trend.iter_mut();
+            counts.filter(|w| **w > 0.0).for_each(|w| *w = -*w);
+        }
+    }
+
+    /// The warm start's trend weight, marked as counted by rows, read as the
+    /// clock those rows covered, at the target's first learned row since the
+    /// load, a step `s` after its last. The steps are not in the state: the
+    /// line fit's mean age, half the clock it has seen on rows evenly spread,
+    /// says how much clock there was, and `s` stands for each step. On even
+    /// steps that is the clock itself. No row's weight is read: the history's
+    /// may have been any.
+    #[cold]
+    #[inline(never)]
+    fn put_slopes_on_the_clock(&mut self, j: usize, s: f64) {
+        let h = self.cfg.trend_half_life;
+        let span = self.fit_age.get(j).map(|age| 2.0 * age);
+        self.w_trend[j] = match span {
+            Some(span) if h.is_infinite() => span,
+            // A state with no line fit holds no clock. Under a level that
+            // decays, the level's weight says what weight a clock unit
+            // carried; under one that does not, nothing does, and its rows
+            // are read as rows of weight 1 at the step at hand, or a clock
+            // unit apart at a row on the last one's clock.
+            None if h.is_infinite() && self.cfg.level_half_life.is_finite() => {
+                let level = gathered_over(f64::INFINITY, s, self.cfg.level_half_life);
+                -self.w_trend[j] / self.w_level[j] * level
+            }
+            None if h.is_infinite() => -self.w_trend[j] * if s > 0.0 { s } else { 1.0 },
+            span => slopes_gathered_over(span.unwrap_or(f64::INFINITY), s, h),
+        };
     }
 
     pub fn cfg(&self) -> &HoltCfg {
@@ -761,6 +931,9 @@ impl OnlineModel for Holt {
             } else {
                 self.decays(s)
             };
+            if self.w_trend[j] < 0.0 {
+                self.put_slopes_on_the_clock(j, s);
+            }
             // The line fit's gains, where the state keeps one and fits a
             // trend; without a trend the level's weighted mean below is
             // already the larger gain (`λ·W ≤ S0`).
@@ -799,27 +972,34 @@ impl OnlineModel for Holt {
             };
             self.w_level[j] = held + weight;
             if self.cfg.trend {
-                // The textbook trend: a weighted mean of the slopes the
-                // level moved at, whose gain on the error is `w/(λ_b·V + w)
-                // · g/s`. A move over no clock has no slope, and an infinite
-                // trend half-life none to give where the line fit is kept:
-                // the line fit's slope is then the whole history's drift.
-                // The reciprocals of the trend's denominator and of the
-                // clock step, each divided into once. `ri = 1/s` is infinite
-                // at `s = 0`, and at a step below `2⁻¹⁰²⁴`, which is read as
-                // no clock (review fable2, C7): `textbook` is false there,
-                // so neither the comparison nor `by_textbook` below reads it.
-                let ri = 1.0 / s;
-                let clocked = ri.is_finite();
-                let textbook = clocked && (line.is_none() || self.cfg.trend_half_life.is_finite());
+                // The textbook trend: the mean of the slopes the level moved
+                // at, each counted by the clock it was measured over: the
+                // level's total move over its total clock, whose gain on the
+                // error is `g/(λ_b·V + s)`. The row's weight is in `g`, how
+                // far it moved the level, and nowhere else. At the last
+                // row's clock (`s = 0`) the gain is `g/V`: the move joins the
+                // total and the clock stands. An infinite trend half-life
+                // has none to give where the line fit is kept: the line
+                // fit's slope is then the whole history's drift.
+                let textbook = line.is_none() || self.cfg.trend_half_life.is_finite();
                 let held_b = lam_b * self.w_trend[j];
-                let rb = 1.0 / (held_b + weight);
+                // The clock the slope counts, and the level's move and gain
+                // at that share of the step: a step past what a slope tells
+                // most at is rare, and every other keeps its arithmetic.
+                let mut c = s;
+                let mut moved = self.level[j] - prev_level;
+                let mut gain_b = level_gain;
+                if s > slope_clock(s, self.cfg.trend_half_life) {
+                    c = slope_clock(s, self.cfg.trend_half_life);
+                    moved *= c / s;
+                    gain_b *= c / s;
+                }
+                // The reciprocal of the trend's denominator, divided into
+                // once: the row needs none of its clock step.
+                let gathered = held_b + c;
+                let rb = 1.0 / gathered;
                 let trend = self.trend[j];
-                let level = self.level[j];
-                let by_textbook = || {
-                    let slope = (level - prev_level) * ri;
-                    (held_b * trend + weight * slope) * rb
-                };
+                let by_textbook = || (held_b * trend + moved) * rb;
                 let next = match (line, textbook) {
                     // Both gains are on offer: both trends are formed and
                     // the larger gain's is kept by a select, not a branch.
@@ -832,7 +1012,7 @@ impl OnlineModel for Holt {
                     // the textbook arm's few operations on every row
                     // instead, which overlap the rest of the row.
                     (Some((_, h)), true) => std::hint::select_unpredictable(
-                        h > weight * rb * level_gain * ri,
+                        h > rb * gain_b,
                         trend + h * error,
                         by_textbook(),
                     ),
@@ -840,37 +1020,31 @@ impl OnlineModel for Holt {
                     (None, true) => by_textbook(),
                     (None, false) => trend,
                 };
-                // A trend past the largest double: `w·slope` alone past it,
-                // which the mean of shares forms in range; or the slope
-                // itself, a move over a clock step so small that it is not
-                // a double (`y = 0, 10` a step of `1e-308` apart), read as
-                // a step of no clock, as one whose reciprocal is infinite
-                // is, so the trend holds. An infinite trend made the level
-                // NaN on the next row, for good (review 2026-11-23, REG-4).
-                // A finite trend takes neither branch: its bits are as
-                // before.
-                let (next, clocked) = if next.is_finite() {
-                    (next, clocked)
+                // Out of the doubles' range the trend is formed from the
+                // slope itself and the ratio of the two clocks: `λ_b·V·b`
+                // past the largest double, or a step whose reciprocal is
+                // while the trend has gathered no other clock. A slope that
+                // is itself not a double (`y = 0, 10` a step of `1e-308`
+                // apart) is not taken, and one over no clock with none
+                // gathered before it (`V = 0`) is none: the trend holds,
+                // where an infinite one made the level NaN on the next row,
+                // for good (review 2026-11-23, REG-4). A trend in range
+                // takes neither branch.
+                let in_range = next.is_finite() && gathered.is_finite();
+                let (next, keep) = if in_range || !textbook {
+                    (if next.is_finite() { next } else { trend }, in_range)
                 } else {
-                    let by_textbook = match (line, textbook) {
-                        (Some((_, h)), true) => {
-                            h.partial_cmp(&(weight * rb * level_gain * ri))
-                                != Some(std::cmp::Ordering::Greater)
-                        }
-                        (None, true) => true,
-                        _ => false,
-                    };
-                    let slope = (level - prev_level) * ri;
-                    let shares = (held_b * rb) * trend + (weight * rb) * slope;
-                    if by_textbook && shares.is_finite() {
-                        (shares, clocked)
+                    let ratio = held_b / c;
+                    let mean = trend * (ratio / (1.0 + ratio)) + moved / c / (1.0 + ratio);
+                    if s > NO_CLOCK && mean.is_finite() {
+                        (mean, gathered.is_finite())
                     } else {
                         (trend, false)
                     }
                 };
                 self.trend[j] = next;
-                if clocked {
-                    self.w_trend[j] = held_b + weight;
+                if keep {
+                    self.w_trend[j] = gathered;
                 }
             }
             self.since[j] = 0.0;
@@ -986,6 +1160,19 @@ impl OnlineModel for Holt {
                     ));
                 }
                 m.reserve_held();
+                let by_rows = s.schema_version < SLOPES_ON_THE_CLOCK;
+                if !m.trend_weights_ok(by_rows) {
+                    return Err(crate::model::damaged(
+                        "holt",
+                        "its trend's weight is out of range",
+                    ));
+                }
+                if by_rows {
+                    m.mark_slopes_by_rows();
+                    if m.cfg.fixed() {
+                        m.read_level_weights();
+                    }
+                }
                 Ok(m)
             }
             other => Err(StateError::WrongModel {
@@ -1100,7 +1287,8 @@ mod tests {
     /// are each a weighted mean of what the row observes and what the state
     /// held, `(λ·W·old + w·new)/(λ·W + w)`, with `W` the weight each has
     /// gathered and `λ` its decay over the clock since the target was last
-    /// observed (review 2026-09-12, S29/S30). The whole model until the line
+    /// observed (review 2026-09-12, S29/S30); a slope counts by the
+    /// clock it was measured over. The whole model until the line
     /// fit (task 278, D-H), and still a state's saved before it.
     fn textbook(
         cfg: &HoltCfg,
@@ -1134,10 +1322,11 @@ mod tests {
                     let prev = level;
                     level = (held * p + w * y) / (held + w);
                     w_level = held + w;
-                    if s > 0.0 {
-                        let held = decay(s, cfg.trend_half_life) * w_trend;
-                        trend = (held * trend + w * (level - prev) / s) / (held + w);
-                        w_trend = held + w;
+                    let held = decay(s, cfg.trend_half_life) * w_trend;
+                    if held + s > 0.0 {
+                        // The level's moves over the clock they took.
+                        trend = (held * trend + (level - prev)) / (held + s);
+                        w_trend = held + s;
                     }
                     since = 0.0;
                 } else {
@@ -1207,18 +1396,14 @@ mod tests {
                     let g = g_fit.max(g_book);
                     level = p + g * e;
                     w_level = held + w;
-                    if s > 0.0 {
-                        let held = decay(s, cfg.trend_half_life) * w_trend;
-                        let h_book = if cfg.trend_half_life.is_infinite() {
-                            0.0
-                        } else {
-                            w / (held + w) * g / s
-                        };
-                        trend += h_fit.max(h_book) * e;
-                        w_trend = held + w;
+                    let held = decay(s, cfg.trend_half_life) * w_trend;
+                    let h_book = if cfg.trend_half_life.is_infinite() || held + s == 0.0 {
+                        0.0
                     } else {
-                        trend += h_fit * e;
-                    }
+                        g / (held + s)
+                    };
+                    trend += h_fit.max(h_book) * e;
+                    w_trend = held + s;
                     since = 0.0;
                 } else {
                     since = s;
@@ -1345,14 +1530,13 @@ mod tests {
     }
 
     /// A repeated timestamp is a second observation at the same time: the
-    /// level takes it in, as a weighted mean takes any row. The textbook
-    /// trend holds, since a move over no clock has no slope; the line fit's
-    /// does not, since a second observation at one time still moves a
-    /// least-squares slope, by the fit's own gain (task 278, D-H). The
-    /// textbook form's rate was 0 at `d = 0`, so such a row once changed
-    /// nothing (S29).
+    /// level takes it in, as a weighted mean takes any row, and so does the
+    /// slope, by the line fit's own gain (task 278, D-H) or, in the textbook
+    /// form, by what the level's move adds to its total over the clock
+    /// gathered so far, `(l' − l)/V`. The textbook form's rate was 0 at `d =
+    /// 0`, so such a row once changed nothing (S29).
     #[test]
-    fn a_zero_gap_folds_the_row_into_the_level_and_the_line_fits_slope() {
+    fn a_zero_gap_folds_the_row_into_the_level_and_the_slope() {
         let c = cfg(5.0, 20.0);
         let mut ys: Vec<Option<f64>> = (0..30).map(|i| Some(2.0 * i as f64)).collect();
         let mut ds: Vec<f64> = (0..30).map(|i| if i == 0 { 0.0 } else { 1.0 }).collect();
@@ -1364,14 +1548,16 @@ mod tests {
         }
         let (l, t) = (m.level()[0], m.trend()[0]);
         assert!(t > 0.5, "there should be a trend: {t}");
-        let t_old = old.trend()[0];
+        let (l_old, t_old, clock) = (old.level()[0], old.trend()[0], old.w_trend[0]);
         m.step(&[], &[Some(-1000.0)], 0.0, 1.0);
         old.step(&[], &[Some(-1000.0)], 0.0, 1.0);
-        assert_eq!(
-            old.trend()[0],
-            t_old,
-            "the textbook trend holds at a zero gap"
+        let want = t_old + (old.level()[0] - l_old) / clock;
+        assert!(
+            want < t_old - 1.0 && (old.trend()[0] / want - 1.0).abs() < 1e-12,
+            "the textbook trend: {} against {want}",
+            old.trend()[0]
         );
+        assert_eq!(old.w_trend[0], clock, "and no clock is added");
         assert!(m.trend()[0] < t, "the line fit's slope takes the row in");
         assert!(
             m.level()[0] < l,
@@ -2112,10 +2298,10 @@ mod tests {
 
     /// Task 281 (mutants): on a target's second observation, `s` after its
     /// first and at the same weight, the line fit's slope gain `h = 1/s`
-    /// ties the textbook trend's `w/(0 + w) · g/s` with `g = 1`, and at a
+    /// ties the textbook trend's `g/(0 + s)` with `g = 1`, and at a
     /// tie the textbook's slope stands: `(level − previous)·(1/s)`, to the
     /// bit, where the line's step `h·(y − p)` rounds otherwise on these
-    /// values. The trend's weight is then the row's. (Task 291a: with the
+    /// values. The trend's clock is then the step. (Task 291a: with the
     /// reciprocals kept, `h = (s/2)·(1/(s²/2))` and the textbook's
     /// `1·(1/s)` are the same double at `s = 3`, so the forms part only
     /// where `(y0 + (y1 − y0)) − y0` rounds away from `y1 − y0`: these
@@ -2137,7 +2323,7 @@ mod tests {
             "the two forms part here"
         );
         assert_eq!(m.trend()[0].to_bits(), textbook.to_bits());
-        assert_eq!(m.w_trend[0], 1.0);
+        assert_eq!(m.w_trend[0], s);
     }
 
     /// Every prediction, level and trend of a 400-row stream digested
@@ -2228,21 +2414,21 @@ mod tests {
         let bits = |v: &[f64]| v.iter().map(|p| p.to_bits()).collect::<Vec<_>>();
         let want = [
             (
-                0xd5e4_f9e3_229f_e96f_u64,
+                0x960d_7aa9_a450_6594_u64,
                 [
-                    0x4034_6a48_2656_6dda_u64,
-                    0x404e_b926_46ed_cfd4,
-                    0x405a_c556_48da_f6d5,
-                    0x4061_984f_589c_ae42,
+                    0x4034_453e_746f_d658_u64,
+                    0x404e_c3dc_e61e_ed2c,
+                    0x405a_af1a_3b7d_8c5e,
+                    0x4062_5217_b275_d696,
                 ],
             ),
             (
-                0x1016_03b8_5ea3_3ea8,
+                0xa418_904a_25cb_3129,
                 [
-                    0x4034_397f_9f7f_1d5a,
-                    0x4050_01f1_612c_849b,
-                    0x405b_391f_b64f_a4c8,
-                    0x4062_b4c0_b017_d1c6,
+                    0x4034_3fb1_b7ed_8d5f,
+                    0x404f_8392_0e66_077f,
+                    0x405a_86af_44bb_e7a6,
+                    0x4062_8fe8_7ea2_08e0,
                 ],
             ),
             (
@@ -2512,3 +2698,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod shape_tests;

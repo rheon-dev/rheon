@@ -43,16 +43,46 @@ fn ordinal() {
     }
 }
 
+/// The parity on a gate that reads every row and withholds none: the
+/// probes' binary label all but separates on its features, and the default
+/// gate withholds most of such a stream, as `multinomial`'s does. A `max_se`
+/// of 1,000 keeps every solve the gate makes, the factor formed from the
+/// state included.
 #[test]
 fn ordinal_predict_is_the_step() {
-    for cfg in [ordinal_cfg(), ordinal_probit_cfg()] {
+    let open = |cfg: OrdinalCfg| OrdinalCfg { max_se: 1e3, ..cfg };
+    for cfg in [ordinal_cfg(), ordinal_probit_cfg()].map(open) {
         predict_is_the_step_without_the_step(move || Ordinal::new(cfg.clone()).unwrap(), 1, true);
     }
     let cloglog = OrdinalCfg {
         link: OrdinalLink::Cloglog,
-        ..ordinal_cfg()
+        ..open(ordinal_cfg())
     };
     predict_is_the_step_without_the_step(move || Ordinal::new(cloglog.clone()).unwrap(), 1, true);
+}
+
+/// The same parity under the default gate, on a stream it serves some rows
+/// of and withholds others: a withheld row names its reason from both.
+#[test]
+fn ordinal_predict_is_the_step_where_the_gate_withholds() {
+    for cfg in [ordinal_cfg(), ordinal_probit_cfg()] {
+        let mut m = Ordinal::new(cfg.clone()).unwrap();
+        let (mut s, mut seen) = (20261224u64, [0usize; 2]);
+        for i in 0..600 {
+            let x: Vec<f64> = (0..K).map(|_| lcg(&mut s) * 2.0).collect();
+            let noise: f64 = (0..12).map(|_| lcg(&mut s)).sum();
+            let y = f64::from(0.4 * x[0] - 0.2 * x[1] + noise > 0.3);
+            let y = [(lcg(&mut s) < 0.8).then_some(y)];
+            let p = m.predict_reported(&x, &y, 1.0);
+            let step = m.step(&x, &y, 1.0, 1.0);
+            same_step("ordinal", i, &p, &step);
+            let served = step.pred.iter().all(|v| v.is_finite());
+            assert_eq!(served, step.withheld == Reason::None, "row {i}: {step:?}");
+            assert!(served || step.pred.iter().all(|v| v.is_nan()), "row {i}: {step:?}");
+            seen[usize::from(served)] += 1;
+        }
+        assert!(seen.iter().all(|n| *n > 10), "withheld and served: {seen:?}");
+    }
 }
 
 /// A row at the bound is a row like any other to a fit of the classes: its

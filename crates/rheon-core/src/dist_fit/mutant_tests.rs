@@ -25,6 +25,10 @@ fn fit_numbers(p: u64, info: bool) -> u64 {
     3 * p + p * (p + 1) / 2 + 1 + if info { p * (p + 1) / 2 } else { 0 }
 }
 
+/// The counts are [`DistFitCfg::target_bytes`]' own account of the fields a
+/// target holds, a ceiling on the state in memory rather than the size of a
+/// saved one, which packs each number with a tag of its own.
+///
 /// A target's state outside its start's buffer is its moments (the weight, a
 /// mean, its low part and a second moment: 32 bytes) and, for a fit by
 /// likelihood, eight bytes per number of its family: the Kish ratio (and, for
@@ -227,6 +231,7 @@ fn simpson(f: impl Fn(f64) -> f64, a: f64, b: f64) -> f64 {
 /// outside `dist_fit`'s own lattice module.
 #[test]
 fn a_lattice_value_is_scored_by_the_mass_of_its_interval() {
+    crate::dist_fit::tests::assert_nig_quadrature();
     let h = 0.5;
     let truth = [1.0, libm::log(2.0), 0.5, libm::log(1.5)];
     let nig_truth = [1.0, libm::log(2.0), 0.5, 0.5 * libm::log(1.5 * 1.5 - 0.25)];
