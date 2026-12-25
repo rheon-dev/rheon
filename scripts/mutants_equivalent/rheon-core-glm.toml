@@ -841,3 +841,13 @@ function = "ig_identity_root"
 mutation = "replace < with <="
 line_has = "if lo2 < t_hi && f(lo2) <= 0.0 && f(t_hi) >= 0.0 {"
 why = """`r2 < 0.75 eh`, so `lo2 < t_hi` always"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "ridge_share"
+mutation = "replace > with >="
+line_has = ".filter(|&e| pen[e] > 0.0 && g[at(e, e)] > 0.0)"
+columns = [29]
+why = """`pen[e] >= 0` also lets in an unpenalized coefficient, whose share is \
+`0 · [(G + P)⁻¹]_ee`: 0, which the fold from 0 by `f64::max` passes over, \
+and NaN (`0 · ∞`), which `f64::max` drops"""
