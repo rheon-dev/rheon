@@ -419,3 +419,101 @@ crates/rheon-core/src/holt/ets.rs:1135:28: replace - with + in Holt::fixed_slope
 crates/rheon-core/src/holt/ets.rs:1135:28: replace - with / in Holt::fixed_slope_clock
 crates/rheon-core/src/holt/ets.rs:1135:46: replace * with + in Holt::fixed_slope_clock
 crates/rheon-core/src/holt/ets.rs:1135:46: replace * with / in Holt::fixed_slope_clock
+crates/rheon-core/src/holt/ets.rs:691:35: replace * with / in Holt::covered_by_weights
+crates/rheon-core/src/holt/ets.rs:693:59: replace && with || in Holt::covered_by_weights
+crates/rheon-core/src/holt/ets.rs:693:47: replace && with || in Holt::covered_by_weights
+crates/rheon-core/src/holt/ets.rs:693:29: replace && with || in Holt::covered_by_weights
+crates/rheon-core/src/holt/ets.rs:696:33: replace * with + in Holt::covered_by_weights
+crates/rheon-core/src/holt/ets.rs:696:29: delete - in Holt::covered_by_weights
+crates/rheon-core/src/holt/ets.rs:699:85: replace * with + in Holt::covered_by_weights
+crates/rheon-core/src/holt/ets.rs:702:49: replace < with == in Holt::covered_by_weights
+crates/rheon-core/src/holt/ets.rs:702:49: replace < with > in Holt::covered_by_weights
+crates/rheon-core/src/holt/ets.rs:732:66: replace > with >= in Holt::read_young_start
+crates/rheon-core/src/holt/ets.rs:732:81: replace < with <= in Holt::read_young_start
+crates/rheon-core/src/holt/ets.rs:737:49: replace && with || in Holt::read_young_start
+crates/rheon-core/src/holt/ets.rs:1070:34: replace * with / in Holt::learn
+crates/rheon-core/src/holt/ets.rs:1135:35: replace - with + in Holt::fixed_slope_clock
+crates/rheon-core/src/holt/ets.rs:1135:35: replace - with / in Holt::fixed_slope_clock
+crates/rheon-core/src/holt/ets.rs:1135:61: replace * with + in Holt::fixed_slope_clock
+crates/rheon-core/src/holt/ets.rs:1135:61: replace * with / in Holt::fixed_slope_clock
+crates/rheon-core/src/holt/ets.rs:1135:49: delete - in Holt::fixed_slope_clock
+crates/rheon-core/src/holt/ets.rs:1135:56: replace / with % in Holt::fixed_slope_clock
+crates/rheon-core/src/holt/ets.rs:1135:56: replace / with * in Holt::fixed_slope_clock
+crates/rheon-core/src/holt/ets.rs:1136:17: replace * with + in Holt::fixed_slope_clock
+crates/rheon-core/src/holt/ets.rs:1136:17: replace * with / in Holt::fixed_slope_clock
+crates/rheon-core/src/holt/ets.rs:1136:25: replace / with % in Holt::fixed_slope_clock
+crates/rheon-core/src/holt/ets.rs:1136:25: replace / with * in Holt::fixed_slope_clock
+crates/rheon-core/src/holt/ets.rs:1147:9: replace Holt::bucket_weight -> f64 with 0.0
+crates/rheon-core/src/holt/ets.rs:1147:9: replace Holt::bucket_weight -> f64 with 1.0
+crates/rheon-core/src/holt/ets.rs:1147:9: replace Holt::bucket_weight -> f64 with -1.0
+crates/rheon-core/src/holt/ets.rs:1147:21: replace - with + in Holt::bucket_weight
+crates/rheon-core/src/holt/ets.rs:1147:21: replace - with / in Holt::bucket_weight
+crates/rheon-core/src/holt/ets.rs:1148:28: replace == with != in Holt::bucket_weight
+crates/rheon-core/src/holt/ets.rs:1148:36: replace / with % in Holt::bucket_weight
+crates/rheon-core/src/holt/ets.rs:1148:36: replace / with * in Holt::bucket_weight
+crates/rheon-core/src/holt/ets.rs:1151:28: replace * with + in Holt::bucket_weight
+crates/rheon-core/src/holt/ets.rs:1151:28: replace * with / in Holt::bucket_weight
+crates/rheon-core/src/holt/ets.rs:1152:31: replace && with || in Holt::bucket_weight
+crates/rheon-core/src/holt/ets.rs:1152:41: replace > with == in Holt::bucket_weight
+crates/rheon-core/src/holt/ets.rs:1152:41: replace > with < in Holt::bucket_weight
+crates/rheon-core/src/holt/ets.rs:1152:41: replace > with >= in Holt::bucket_weight
+crates/rheon-core/src/holt/ets.rs:1226:9: replace Holt::fit_start with ()
+crates/rheon-core/src/holt/ets.rs:1302:24: replace += with -= in Holt::fit_start
+crates/rheon-core/src/holt/ets.rs:1302:24: replace += with *= in Holt::fit_start
+crates/rheon-core/src/holt/ets.rs:1322:9: replace Holt::weigh_start with ()
+crates/rheon-core/src/holt/ets.rs:1322:49: replace && with || in Holt::weigh_start
+crates/rheon-core/src/holt/ets.rs:1322:68: replace > with == in Holt::weigh_start
+crates/rheon-core/src/holt/ets.rs:1322:68: replace > with < in Holt::weigh_start
+crates/rheon-core/src/holt/ets.rs:1329:28: replace != with == in Holt::weigh_start
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (0.0, 0.0, vec![], 0.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (0.0, 0.0, vec![], 1.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (0.0, 0.0, vec![], -1.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (0.0, 0.0, vec![0.0], 0.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (0.0, 0.0, vec![0.0], 1.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (0.0, 0.0, vec![0.0], -1.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (0.0, 0.0, vec![1.0], 0.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (0.0, 0.0, vec![1.0], 1.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (0.0, 0.0, vec![1.0], -1.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (0.0, 0.0, vec![-1.0], 0.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (0.0, 0.0, vec![-1.0], 1.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (0.0, 0.0, vec![-1.0], -1.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (0.0, 1.0, vec![], 0.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (0.0, 1.0, vec![], 1.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (0.0, 1.0, vec![], -1.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (0.0, 1.0, vec![0.0], 0.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (0.0, 1.0, vec![0.0], 1.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (0.0, 1.0, vec![0.0], -1.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (0.0, 1.0, vec![1.0], 0.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (0.0, 1.0, vec![1.0], 1.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (0.0, 1.0, vec![1.0], -1.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (0.0, 1.0, vec![-1.0], 0.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (0.0, 1.0, vec![-1.0], 1.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (0.0, 1.0, vec![-1.0], -1.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (0.0, -1.0, vec![], 0.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (0.0, -1.0, vec![], 1.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (0.0, -1.0, vec![], -1.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (0.0, -1.0, vec![0.0], 0.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (0.0, -1.0, vec![0.0], 1.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (0.0, -1.0, vec![0.0], -1.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (0.0, -1.0, vec![1.0], 0.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (0.0, -1.0, vec![1.0], 1.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (0.0, -1.0, vec![1.0], -1.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (0.0, -1.0, vec![-1.0], 0.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (0.0, -1.0, vec![-1.0], 1.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (0.0, -1.0, vec![-1.0], -1.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (1.0, 0.0, vec![], 0.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (1.0, 0.0, vec![], 1.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (1.0, 0.0, vec![], -1.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (1.0, 0.0, vec![0.0], 0.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (1.0, 0.0, vec![0.0], 1.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (1.0, 0.0, vec![0.0], -1.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (1.0, 0.0, vec![1.0], 0.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (1.0, 0.0, vec![1.0], 1.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (1.0, 0.0, vec![1.0], -1.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (1.0, 0.0, vec![-1.0], 0.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (1.0, 0.0, vec![-1.0], 1.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (1.0, 0.0, vec![-1.0], -1.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (1.0, 1.0, vec![], 0.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (1.0, 1.0, vec![], 1.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (1.0, 1.0, vec![], -1.0)
+crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (1.0, 1.0, vec![0.0], 0.0)
