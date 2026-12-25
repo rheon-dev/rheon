@@ -476,3 +476,33 @@ fn two_constants_are_told_apart_without_a_variance() {
     assert!(light(2.0).differs(&heavy, 0.5));
     assert!(!heavy.differs(&light(1.0), 0.5));
 }
+
+/// A change needs both p values under the level: one equal to it is not under.
+/// The levels here are the two tests' own p values, to the bit.
+#[test]
+fn a_p_value_at_the_level_is_no_change() {
+    let unit = |g: &[f64]| fed(&g.iter().map(|&g| (g, 1.0, 1.0)).collect::<Vec<_>>());
+    // The fewer rows nearly alike: the test of one law has the larger p.
+    let a = unit(&[0.0, 0.25, 0.0, 0.25, 0.0]);
+    let b = unit(&[
+        1.5, -0.5, 2.0, 0.25, 3.0, 1.0, 0.75, -1.0, 2.5, 1.25, 0.5, 2.25,
+    ]);
+    let (n, var) = GradHessStats::one_law_var(&[a, b], 0.0);
+    let t = (a.g_mean - b.g_mean) / (var * (1.0 / a.kish_n() + 1.0 / b.kish_n())).sqrt();
+    let one = f_sf(t * t, 1.0, n - 2.0);
+    assert!(!a.differs(&b, one));
+    assert!(a.differs(&b, one.next_up()));
+    // The fewer rows the noisier: Welch's has the larger p.
+    let a = unit(&[4.0, -1.0, 3.5, 1.0]);
+    let b = unit(&[
+        0.0, 0.25, -0.25, 0.5, 0.0, 0.25, -0.5, 0.25, 0.0, -0.25, 0.5, 0.25,
+    ]);
+    let (na, nb) = (a.kish_n(), b.kish_n());
+    let (va, vb) = (a.g_var() / na, b.g_var() / nb);
+    let t = (a.g_mean - b.g_mean) / (va + vb).sqrt();
+    let (sa, sb) = (va / (va + vb), vb / (va + vb));
+    let df = 1.0 / (sa * sa / (na - 1.0) + sb * sb / (nb - 1.0));
+    let welch = f_sf(t * t, 1.0, df);
+    assert!(!a.differs(&b, welch));
+    assert!(a.differs(&b, welch.next_up()));
+}
