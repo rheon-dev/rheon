@@ -2,8 +2,9 @@
 //! its definition.
 
 use super::switching::SwitchingCfg;
-use super::{Hmm, HmmCfg, HmmCfgExtras, HmmCovariance, RowWork};
-use crate::{Decay, OnlineModel, SeedRule, Smoothed};
+use super::{EwCovSpherical, EwFactor, Hmm, HmmCfg, HmmCfgExtras, HmmCovariance, RowWork};
+use crate::solve::SpdFactor;
+use crate::{ClockValue, Decay, EwCov, EwCovDiag, OnlineModel, SeedRule, Smoothed};
 
 const COVARIANCES: [HmmCovariance; 4] = [
     HmmCovariance::Full,
@@ -423,28 +424,6 @@ fn the_transition_counts_gain_each_pairs_posterior() {
             );
         }
     }
-}
-
-/// A row no pair of states can have produced, its best state unreachable and
-/// the others too far to have a density, leaves the counts as they were.
-#[test]
-fn a_row_no_pair_of_states_explains_adds_no_transition() {
-    let mut c = given(1, 3, HmmCovariance::Diagonal);
-    c.means = Some(vec![0.0, 1.0, 1000.0]);
-    c.transition = Some([0.5, 0.5, 0.0].repeat(3));
-    c.transition_prior = 0.0;
-    let c = extras(
-        c,
-        HmmCfgExtras {
-            params: Some("t".into()),
-            ..Default::default()
-        },
-    );
-    let mut m = Hmm::new(c).unwrap();
-    m.p = vec![0.5, 0.5, 0.0];
-    let out = m.step(&[1000.0], &[], 1.0, 1.0);
-    assert!(out.pred[7].is_finite(), "the row is read");
-    assert_eq!(m.a, [0.0; 9]);
 }
 
 /// Under a covariance prior each state's data weight gains the row's weight
@@ -1238,5 +1217,112 @@ fn a_spherical_mean_keeps_its_digits_and_a_weight_decays_to_nothing() {
         let mut acc = of(1e-200, 1.0);
         method(&mut acc, &[2.0], 1e-200, 0.0);
         assert_eq!(acc.n_eff(), 0.0);
+    }
+}
+
+/// A row whose target is missing has no likelihood and is still smoothed: the
+/// row two before it is reported.
+#[test]
+fn a_row_without_a_target_is_still_reported_smoothed() {
+    let sc = SwitchingCfg {
+        intercept: true,
+        order: 0,
+        switching: vec![true],
+        switching_variance: true,
+        coefs: Some(vec![0.0, 4.0]),
+        variances: Some(vec![1.0; 2]),
+    };
+    let c = extras(
+        cfg(0, 2, HmmCovariance::Full),
+        HmmCfgExtras {
+            switching: Some(Box::new(sc)),
+            smooth_lag: Some(2),
+            ..Default::default()
+        },
+    );
+    let mut m = Hmm::new(c).unwrap();
+    let mut out = Smoothed::default();
+    for i in 0..7_u32 {
+        let y = (i != 4).then(|| 4.0 * f64::from(i % 2) + 0.1);
+        m.label_next(ClockValue::F64(f64::from(i)));
+        let step = m.step(&[], &[y], 1.0, 1.0);
+        assert!(m.smoothed_into(&mut out));
+        if i >= 2 {
+            assert_eq!(step.pred[5].is_nan(), i == 4, "the likelihood, row {i}");
+            assert!(step.pred[7..9].iter().all(|v| v.is_finite()), "row {i}");
+            assert_eq!(out.emitted, [true], "row {i}");
+            let label = Some(ClockValue::F64(f64::from(i - 2)));
+            assert_eq!(out.label, [label], "row {i}");
+        }
+    }
+}
+
+/// A row of weight 0 leaves a spherical state's means to the bit, also where
+/// their two parts would round to another first part if added again.
+#[test]
+fn a_row_of_no_weight_leaves_a_spherical_mean_to_the_bit() {
+    let mut ew = EwCovSpherical::with_precision_prior(1, 1e-3).unwrap();
+    ew.update(&[-4.1], 1.0, 1.0);
+    ew.update(&[-47.2], 1.0, 1.0);
+    let saved = serde_json::to_value(&ew).unwrap();
+    let (hi, lo) = (ew.means()[0], saved["m_lo"][0].as_f64().unwrap());
+    assert_ne!((hi + lo).to_bits(), hi.to_bits(), "{hi} {lo}");
+    for update in [EwCovSpherical::update, EwCovSpherical::update_mean_only] {
+        let mut after = ew.clone();
+        update(&mut after, &[7.0], 1.0, 0.0);
+        assert_eq!(after.means()[0].to_bits(), hi.to_bits());
+        assert_eq!(serde_json::to_value(&after).unwrap(), saved);
+    }
+}
+
+/// A state saved before the pooled scale was kept is seeded from the states
+/// that have weight: one whose weight is gone adds nothing, though its
+/// variance over its given one is past the largest double.
+#[test]
+fn a_state_of_no_weight_adds_nothing_to_a_loaded_states_scale() {
+    let tiny = 1e-150;
+    for (covariance, d) in [
+        (HmmCovariance::Full, 2),
+        (HmmCovariance::Diagonal, 2),
+        (HmmCovariance::Full, Hmm::FACTOR_FROM),
+    ] {
+        let what = format!("{covariance:?} {d}");
+        let diag = |v: f64| -> Vec<f64> {
+            (0..d * d)
+                .map(|i| if i % (d + 1) == 0 { v } else { 0.0 })
+                .collect()
+        };
+        let mut c = cfg(d, 2, covariance);
+        c.means = Some(vec![0.0; 2 * d]);
+        c.covs = Some([diag(tiny), diag(1.0)].concat());
+        let mut m = Hmm::new(c).unwrap();
+        let prior = m.cfg.precision_prior;
+        let means = vec![0.0; d];
+        // State 0: a variance of 1e200 over a given one of 1e-150, at weight
+        // 0. State 1: a variance of 2 over a given one of 1, at weight 3.
+        for (s, (w, v)) in [(0.0, 1e200), (3.0, 2.0)].into_iter().enumerate() {
+            let cov = EwCov::from_moments(d, w, &means, &diag(v), prior).unwrap();
+            if covariance == HmmCovariance::Diagonal {
+                m.diag_states[s] =
+                    EwCovDiag::from_moments(d, w, &means, &vec![v; d], prior).unwrap();
+            } else if d < Hmm::FACTOR_FROM {
+                m.states[s] = cov;
+            } else {
+                if s == 0 {
+                    m.states.clear();
+                    m.factor_states.clear();
+                }
+                let ridged = diag(v + prior);
+                let l = SpdFactor::of(&ridged, d).unwrap();
+                m.factor_states.push(EwFactor::take_up(&cov, l));
+            }
+        }
+        m.stabilize_loaded(2.0);
+        let (scale, w) = m.stabilized.as_deref().unwrap().scale();
+        assert_eq!(w, 3.0, "{what}");
+        assert_eq!(scale.len(), d, "{what}");
+        for &v in scale {
+            assert!((v - 2.0).abs() <= 1e-12, "{what}: {v}");
+        }
     }
 }

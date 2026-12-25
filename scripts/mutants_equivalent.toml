@@ -5671,51 +5671,23 @@ why = """it decides only the capacity reserved for a list that is filled by `pus
 
 [[equivalent]]
 file = "crates/rheon-core/src/hmm.rs"
-function = "Hmm::smoothed_read"
-mutation = "replace - with /"
-line_has = "pred.len() >= k && pred[pred.len() - k..].iter().all(|v| v.is_finite())"
-why = """the longer tail adds outputs that are numbers wherever the smoothed ones, the last `k`, are: a read that fails or is withheld leaves every output NaN"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/hmm.rs"
 function = "Hmm::update_states"
 mutation = "replace += with -="
 line_has = "self.solve_failures += 1;"
-why = """never reached: a factor's update fails only on a step past every number, and the row it follows was read, so it has a finite density under each state (values past 1e100 are missing)"""
+why = """never reached outside a test: a `full` model that learns `m` and `c` without a conjugate prior always has `stabilized`, which steps through `learn_stabilized`, and no other model keeps factors, so `update_states` meets a factor form only under the test switch `NO_PRIOR`"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/hmm.rs"
 function = "Hmm::update_states"
 mutation = "replace += with *="
 line_has = "self.solve_failures += 1;"
-why = """never reached: a factor's update fails only on a step past every number, and the row it follows was read, so it has a finite density under each state (values past 1e100 are missing)"""
+why = """never reached outside a test: a `full` model that learns `m` and `c` without a conjugate prior always has `stabilized`, which steps through `learn_stabilized`, and no other model keeps factors, so `update_states` meets a factor form only under the test switch `NO_PRIOR`"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/hmm.rs"
 function = "Hmm::seed_stabilized_with"
 mutation = "replace > with >="
 line_has = "if w > 0.0 {"
-why = """a state of no weight adds 0 times a finite variance to the pooled sum and 0 to its weight"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/hmm.rs"
-function = "Hmm::seed_stabilized_with"
-mutation = "replace match guard c.n_eff() == 0.0 with false"
-line_has = "(Some(c), _) if c.n_eff() == 0.0 => 0.0,"
-why = """a state of no weight adds 0 times a finite variance to the pooled sum and 0 to its weight"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/hmm.rs"
-function = "Hmm::seed_stabilized_with"
-mutation = "replace match guard self.factor_states[s].n_eff() == 0.0 with false"
-line_has = "(None, Some(_)) if self.factor_states[s].n_eff() == 0.0 => 0.0,"
-why = """a state of no weight adds 0 times a finite variance to the pooled sum and 0 to its weight"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/hmm.rs"
-function = "Hmm::seed_stabilized_with"
-mutation = "replace match guard self.diag_states[s].n_eff() == 0.0 with false"
-line_has = "(None, None) if self.diag_states[s].n_eff() == 0.0 => 0.0,"
 why = """a state of no weight adds 0 times a finite variance to the pooled sum and 0 to its weight"""
 
 [[equivalent]]
@@ -5730,7 +5702,7 @@ file = "crates/rheon-core/src/hmm/factor.rs"
 function = "EwFactor::update"
 mutation = "replace > with >="
 line_has = "// `comp::FORGOTTEN` (review 2026-11-23, REG-7).\n        if b > 0.0 && a < crate::comp::FORGOTTEN {"
-why = """`b = w / w_new` is 0, with `w > 0` here, only by underflow, and then `a = w_old / w_new` is 1, which is not below `FORGOTTEN`"""
+why = """`b = w / w_new` is 0 only by underflow or at `w = 0`, and then `a = lam W / w_new` is 1, which is not below `FORGOTTEN`"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/hmm/factor.rs"
@@ -5803,20 +5775,6 @@ line_has = "sum += acc;\n        }\n        if !(sum > 0.0 && sum.is_finite()) {
 why = """it lets a sum of 0 through, whose values are NaN and leave every later sum of the pass NaN, which the pass's end refuses; a sum of at most k terms of at most 1 is never infinite"""
 
 [[equivalent]]
-file = "crates/rheon-core/src/hmm/spherical.rs"
-function = "EwCovSpherical::update"
-mutation = "replace > with >="
-line_has = "sq += d * d;\n            if b > 0.0 {"
-why = """at `b = 0` the step adds 0 times the deviation to a mean and its low part that already sum to it"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/hmm/spherical.rs"
-function = "EwCovSpherical::update_mean_only"
-mutation = "replace > with >="
-line_has = "let b = w / w_new;\n        if b > 0.0 {"
-why = """at `b = 0` the step adds 0 times the deviation to a mean and its low part that already sum to it"""
-
-[[equivalent]]
 file = "crates/rheon-core/src/hmm/stabilized.rs"
 function = "Stabilized::refresh_target"
 mutation = "replace > with >="
@@ -5835,11 +5793,4 @@ file = "crates/rheon-core/src/hmm/stabilized.rs"
 function = "Stabilized::set_spread_cut"
 mutation = "replace > with >="
 line_has = "Some((lo, hi)) if lo > 0.0 && hi.is_finite() => 2.0 * TAU / (hi / lo).sqrt(),"
-why = """at `lo = 0` the formula gives `2 TAU / inf`, the 0 of the other arm"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/hmm/stabilized.rs"
-function = "Stabilized::observe"
-mutation = "replace > with >="
-line_has = "let (r, ei) = if held && ei > cap {"
-why = """at `e = cap` the winsorized value is `cap` and `r` is 1, and a factor of 1 changes no bit of a cross product"""
+why = """at `lo = +0` the formula gives `2 TAU / inf`, the 0 of the other arm"""

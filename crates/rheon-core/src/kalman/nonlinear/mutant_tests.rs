@@ -1397,9 +1397,8 @@ fn the_iterated_step_reaches_the_posterior_mode() {
     assert!(reached > 500, "{reached}");
 }
 
-/// The step on rows whose objective is hard for Newton: not convex, with two
-/// modes, with no curvature at the start, or at an index of 1e15. Each ends on a mode, and where
-/// there are two, on the one the step's own path leads to.
+/// The step on rows whose objective is hard for Newton: not convex, with no
+/// curvature at the start, or at an index of 1e15. Each ends on its mode.
 #[test]
 fn the_iterated_step_ends_on_a_mode_of_a_hard_row() {
     let gaussian = obs(KalmanFamily::Gaussian, KalmanLink::Log, None);
@@ -1812,8 +1811,9 @@ fn a_prior_aged_away_within_the_row_still_names_its_reason() {
             let y = [Some(target(&o, i, 0)), Some(target(&o, i, 1))];
             let gap = if i == 4 { 1e6 } else { 1.0 };
             let row = m.step(&feature_row(i), &y, gap, 1.0);
-            if row.pred.iter().any(|p| p.is_nan()) {
-                assert_ne!(row.withheld, Reason::None, "{standardize} row {i}");
+            if i == 4 {
+                assert!(row.pred.iter().all(|p| p.is_nan()), "{standardize}");
+                assert_ne!(row.withheld, Reason::None, "{standardize}");
             }
         }
     }

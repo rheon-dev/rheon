@@ -3306,7 +3306,7 @@ impl crate::OnlineModel for Hmm {
 }
 
 #[cfg(test)]
-mod mutant_tests;
+mod definition_tests;
 #[cfg(test)]
 mod tests_522;
 #[cfg(test)]

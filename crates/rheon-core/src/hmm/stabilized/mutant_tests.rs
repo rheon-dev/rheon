@@ -402,3 +402,15 @@ fn a_move_takes_every_coordinate_to_its_target() {
         }
     }
 }
+
+/// A coordinate whose floor underflows to 0 and whose row is 0 there is not
+/// held to anything: its cross products stay 0.
+#[test]
+fn a_row_of_zeros_at_a_floor_of_zero_leaves_the_covariances_numbers() {
+    let mut st = plain(3).with_pooled();
+    st.seed_with(&[0.0, 1e-300, 1e-300], &[0.0; 3], 4.0);
+    assert_eq!(st.psi()[0], 0.0);
+    st.eo = vec![0.0; 3];
+    st.observe(1.0, 1.0, &[0.0, 1e-300, 1e-300]);
+    assert_eq!(st.cross(), [0.0; 3]);
+}
