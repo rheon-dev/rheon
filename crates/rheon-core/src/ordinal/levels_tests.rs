@@ -54,7 +54,7 @@ fn the_levels_are_placed_by_each_class_and_each_cumulative_share() {
     assert!(yes > 500 && no > 500, "{yes} {no}");
 }
 
-/// At the limit the levels are placed, and one bit past it they are not:
+/// At the limit the levels are placed, and just past it they are not:
 /// two classes of 2.5 counts each have a variance of `1/2 + 1/2`.
 #[test]
 fn a_variance_at_the_limit_places_the_levels() {

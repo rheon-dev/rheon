@@ -604,15 +604,6 @@ way there: the early return only saves the work"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/ordinal.rs"
-function = "Ordinal::try_start"
-mutation = "replace > with >="
-line_has = "let plateau = doubling && self.start.tried > 0 && self.plateaued();"
-why = """at `tried == 0` `plateaued` is false: `decay_tried` and `decay_mid` are the \
-same number there (1 from a new start, both rescaled alike), so `kept_mid` is \
-`kept`, never at least `kept^0.65` for a `kept` the plateau takes"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/ordinal.rs"
 function = "levels_placed"
 mutation = "replace && with ||"
 line_has = "if !(total > 0.0 && total.is_finite() && w2 > 0.0) {"
@@ -649,6 +640,8 @@ why = "as `replace && with ||` on this line: the guard only saves the work, the 
 file = "crates/rheon-core/src/ordinal.rs"
 function = "levels_placed"
 mutation = "replace > with >="
-line_has = "m1 > 0.5 && m0 > 0.5 && 1.0 / (m1 - 0.5) + 1.0 / (m0 - 0.5) <= need"
-columns = [24]
-why = "the rest of the weight holds every other class's count, so a rest at exactly a half means another class at a half or less, which fails anyway"
+line_has = "if !(m1 > 0.5 && m0 > 0.5) {"
+columns = [17]
+why = """`below` is at least the first class's weight (a sum of weights of at least 0 \
+only grows), so `m1` is at least that class's count, which the class check held above \
+a half: `m1` is never a half"""

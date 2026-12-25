@@ -187,9 +187,8 @@ fn the_cold_start_puts_the_thresholds_at_the_cumulative_shares() {
     assert_eq!(got[2..], [0.0, 0.0]);
 }
 
-/// A fit with a class at every weight of the guard: a row is served only
-/// where the learned weights, their squared-decay sum and their squares are
-/// all above 0.
+/// A row is served only where the learned weights, their squared-decay sum
+/// and their squares are all above 0.
 #[test]
 fn a_read_without_weights_is_withheld_by_the_gate() {
     let mut m = model(OrdinalCfg::default());

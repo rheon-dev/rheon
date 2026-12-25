@@ -258,35 +258,32 @@ and the mutant returns under 1e-317 where the guard returns 0"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/ordinal.rs"
-function = "Ordinal::read"
-mutation = "replace > with >="
-line_has = "if w.cats.p[c] > w.cats.p[best] {"
-kind = "tie"
-why = """the two part only where two classes' probabilities are equal to the bit, \
-where the original takes the lower class and the mutant the higher: thresholds \
-exactly symmetric about the row's predictor, which no fit reaches"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/ordinal.rs"
 function = "levels_placed"
 mutation = "replace && with ||"
 line_has = "if !(m1 > 0.5 && m0 > 0.5) {"
 kind = "rounding"
-why = """the class check has held every class's count, and so every cumulative one, above \
-a half: the two part only where the classes above a threshold hold under 2^-53 of the \
-weight (over 10^15 rows), where `above`, formed by subtraction, rounds to 0 and the \
-original withholds"""
+why = """the class check held every class's count, and so every cumulative one, above a \
+half in exact arithmetic, but `above` is formed by subtraction and `m0` can round to a \
+half or less. At `max_se = inf` that takes a last class a few ulps above a half, at a \
+weight of about 3,000: weights [2719.6523101778926, 384.82869164843555, \
+0.42369360259143457] with `w2` 2631.056512218518 are not placed, and are under the \
+mutant. Under a finite `max_se`, only a class under 2^-53 of the weight parts them"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/ordinal.rs"
 function = "levels_placed"
 mutation = "replace > with >="
-line_has = "if !(m1 > 0.5 && m0 > 0.5) {"
-columns = [17, 29]
+line_has = """
+// A threshold with no row on one side: the T1 case above.
+        if !(m1 > 0.5 && m0 > 0.5) {"""
+columns = [29]
 kind = "rounding"
-why = """each side of a threshold holds a class's count, which the class check held above \
-a half, so a side is at exactly a half only by rounding (a class under 2^-53 of the \
-weight)"""
+why = """`m0` is read from `above`, formed by subtraction, so it can round to exactly a \
+half though every class above passed. At `max_se = inf` that takes a last class a few \
+ulps above a half, at a weight of about 3,000: weights [507.05512846962785, \
+2548.848931597846, 0.323892596128211] with `w2` 1979.7792118955101 are not placed, \
+and are under the mutant. Under a finite `max_se`, only a class under 2^-53 of the \
+weight parts them"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/ordinal.rs"
@@ -356,3 +353,15 @@ line_has = "if col[e].is_nan() || col[e] > refit_rule::H_CUT {"
 kind = "tie"
 why = """the two part only where a coordinate's prior share is exactly `H_CUT` = 0.0625 \
 to the bit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "levels_placed"
+mutation = "replace > with >="
+line_has = "m1 > 0.5 && m0 > 0.5 && 1.0 / (m1 - 0.5) + 1.0 / (m0 - 0.5) <= need"
+columns = [24]
+kind = "rounding"
+why = """`m0` is `all - w * scale`, a subtraction, so it can round to exactly a half \
+while the other class's own count is a few ulps above one. At `max_se = inf`, weights \
+[0.26397750696879857, 1306.967505080043] with `w2` 690.1594156087951 are not placed, \
+and are under the mutant"""

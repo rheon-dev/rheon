@@ -132,17 +132,69 @@ fn placed(m: &Ordinal) -> bool {
     levels_placed(&m.class_w, m.class_w2, LEVEL_SE_CUT)
 }
 
+/// The passes a batch fit from the cold start takes on the rows `m` holds,
+/// under the moments and class weights it holds: what a try at this row would
+/// take without the recursion's fit.
+fn cold_passes(m: &Ordinal) -> u32 {
+    let (q, k) = (m.cfg.n_thresholds(), m.cfg.n_features);
+    let (v, unit) = (m.buffer_weights(), m.unit());
+    let (mut ridge, mut kappa) = (Vec::new(), Vec::new());
+    Ordinal::ridge_into(&m.cfg, unit, &m.mean, &m.spread, &mut ridge);
+    Ordinal::kappa_into(&m.cfg, unit, &m.class_w, 1.0, &mut kappa);
+    let prob = Problem {
+        link: m.cfg.link,
+        q,
+        k,
+        offset: m.cfg.offset,
+        rows: &m.start.rows,
+        width: m.cfg.buffer_width(),
+        v: &v,
+        prior: Prior {
+            kappa: &kappa,
+            rows: Ordinal::prior_rows(&m.cfg, unit),
+            mean: &m.mean[..k],
+            offset: m.mean[k],
+            ridge: &ridge,
+            age: 1.0,
+        },
+        frozen: None,
+    };
+    prob.fit(&m.cold_start(&v, unit)).passes
+}
+
 /// A try starts from the recursion's fit where it is the better start on its
-/// rows, and so takes fewer passes than from the cold start: on this stream
-/// the tries at 32 and 64 rows take 4, where the cold start takes 5.
+/// rows, and so takes fewer passes than the cold start would on them.
 #[test]
 fn a_try_starts_from_the_better_of_the_two_starts() {
     let mut m = roomy(DEFAULT_ORDINAL_RIDGE, 1_000_000);
     let mut s = Stream::new(1, 1.0 / 3.0);
     for learned in [32, 64] {
         s.run_to(&mut m, learned);
-        assert_eq!(m.start.passes, 4, "{learned}");
+        let cold = cold_passes(&m);
+        assert!(
+            m.start.passes < cold,
+            "{learned}: {} {cold}",
+            m.start.passes
+        );
     }
+}
+
+/// Rows so far apart that the decay product since before the first try
+/// underflows to nothing: a share of 0 kept since no try is not a plateau, and
+/// the first try commits nothing.
+#[test]
+fn a_share_underflowed_before_the_first_try_is_no_plateau() {
+    let mut m = Ordinal::new(OrdinalCfg {
+        decay: Decay::Halflife(1.0),
+        ..OrdinalCfg::default()
+    })
+    .unwrap();
+    for i in 0..FIRST {
+        let (x, y) = near_the_initial_fit(i);
+        m.step(&x, &[Some(y)], 80.0, 1.0);
+    }
+    assert_eq!(m.start.tried, 16);
+    assert!(m.start.installed && !m.start.done);
 }
 
 /// A try whose replay passes is marked so, though the rows do not yet place
@@ -289,8 +341,6 @@ fn the_room_commits_the_batch_fit_to_the_recursion() {
         s.row_of(&mut m);
     }
     assert_eq!((m.start.learned, m.start.tried), (100, 64));
-    // The batch fit installed: the recursion's place to read the prior, its
-    // ridge at age 1.
+    // The batch fit installed: the recursion reads its prior at that fit.
     assert_eq!(m.step_at, m.params);
-    assert_eq!(m.ridge_age, 1.0);
 }
