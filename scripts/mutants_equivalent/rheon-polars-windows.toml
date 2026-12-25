@@ -32,3 +32,21 @@ function = "Windows::push"
 mutation = "replace || with &&"
 line_has = "|| r.3.reset\n"
 why = """the term `r.1.capped && r.3.reset` loses only a reset of the group's own clock, which needs a step back that no span past the doubles meets (refused as a step back first); and a capped row is carried by `r.3.capped`"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/windows.rs"
+function = "close"
+mutation = "delete field w from struct Acc expression"
+line_has = """
+s: k.discount_slot(otau - t.tau, &mut q.decay.fwd().disc_open) * x,
+                            w: 0.0,"""
+why = """the field's value is the literal 0.0, which `..Acc::default()` fills in its place: the same struct"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/windows/read.rs"
+function = "fill_forward"
+mutation = "delete field w from struct Acc expression"
+line_has = """
+s: if v.is_nan() { 0.0 } else { v },
+                w: 0.0,"""
+why = """the field's value is the literal 0.0, which `..Acc::default()` fills in its place: the same struct"""

@@ -63,3 +63,15 @@ crates/rheon-polars/src/windows/read.rs:53:17: delete field s from struct Acc ex
 crates/rheon-polars/src/windows/read.rs:55:17: delete field n from struct Acc expression in fill_forward
 crates/rheon-polars/src/windows/cross/exact.rs:232:13: delete field neg from struct Self expression in Big::sub
 crates/rheon-polars/src/windows/profile/harm.rs:813:17: delete field tau from struct Gram expression in Harm::turn_over
+crates/rheon-polars/src/windows.rs:3485:25: delete field s from struct Acc expression in Windows::push
+crates/rheon-polars/src/windows.rs:3486:25: delete field w from struct Acc expression in Windows::push
+crates/rheon-polars/src/windows.rs:3487:25: delete field n from struct Acc expression in Windows::push
+crates/rheon-polars/src/windows.rs:4170:25: delete field n from struct Acc expression in close
+crates/rheon-polars/src/windows_frame.rs:1075:25: delete field op from struct MomentsDef expression in plan
+crates/rheon-polars/src/windows/acc.rs:132:26: delete field n from struct Acc expression in Acc::plus_point
+crates/rheon-polars/src/windows/acc.rs:202:25: delete field q from struct Acc expression in merge
+crates/rheon-polars/src/windows/acc.rs:202:28: delete field e from struct Acc expression in merge
+crates/rheon-polars/src/windows/acc.rs:205:25: delete field q from struct Acc expression in merge
+crates/rheon-polars/src/windows/acc.rs:205:28: delete field e from struct Acc expression in merge
+crates/rheon-polars/src/windows/plain.rs:326:17: delete field n from struct Acc expression in fold_op
+crates/rheon-polars/src/windows/seasonal.rs:160:13: delete field component from struct StlDef expression in StlDef::same_fit

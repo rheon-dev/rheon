@@ -2512,6 +2512,8 @@ mod empty_sum_tests;
 mod extrema_tests;
 #[cfg(test)]
 mod far_tests;
+#[cfg(test)]
+mod field_tests;
 mod held_mass;
 #[cfg(test)]
 mod int_clock_tests;
