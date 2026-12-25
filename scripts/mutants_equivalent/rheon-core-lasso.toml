@@ -11,8 +11,8 @@ file = "crates/rheon-core/src/lasso.rs"
 function = "soft_over"
 mutation = "replace < with <="
 line_has = "} else if !POSITIVE && rho < -l1 {"
-why = """they differ only at `rho == -l1`, where the mutant's `(rho + l1) / \
-denom` is +0 divided by a positive denominator: the 0 the original gives"""
+why = """the two part only at `rho = -l1`, where the mutant's `(rho + l1) / \
+denom` is `+0.0 / denom`, the `0.0` the original returns"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/lasso.rs"
@@ -121,3 +121,75 @@ an `l2` of `l1 / 0`, infinite: the walk leaves each coefficient at plus or \
 minus 0, and the solve after it sets every one from the others, where a zero \
 of either sign gives the same sum (11950 walked penalties, every output the \
 same to the bit)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lasso/face.rs"
+function = "definite"
+mutation = "replace == with !="
+line_has = "if i % 2 == 0 { size } else { -size }"
+why = """the direction tried is negated whole, so the solution is too, and only \
+the two's squared lengths are read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lasso/face.rs"
+function = "step"
+mutation = "replace > with >="
+line_has = "let short = n > 0"
+why = """with no coefficient other than 0 the system is empty and `along` finds \
+no crossing, so the step stops either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lasso/face.rs"
+function = "along"
+mutation = "replace * with /"
+line_has = ".filter(|&(_, (&i, &z))| z * b[i].signum() < 0.0)"
+why = """`b[i]` is not 0 at `i` in the support, so its signum is 1 or -1, and a \
+product and a quotient by it are the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lasso.rs"
+function = "Lasso::merge_acc"
+mutation = "replace || with &&"
+line_has = "if self.cfg.window.is_some() || self.win.is_some() {"
+why = """the two are one condition: a model holds a window's state exactly \
+when its configuration has `window`, built so by `new` and refused otherwise \
+by `restore`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lasso.rs"
+function = "LassoMoments::absorb"
+mutation = "replace || with &&"
+line_has = "if w <= 0.0 || w.is_nan() {"
+why = """no weight is both at most 0 and NaN, so a row of weight 0 (or of \
+NaN, `0/0` against a decayed-away snapshot) goes on: the sums' own `absorb` \
+returns at once on it, and it has no selection error, since a row is scored \
+only at a weight above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lasso.rs"
+function = "<impl OnlineModel for Lasso>::step_row_into"
+mutation = "replace || with &&"
+line_has = "if holds || weight <= 0.0 {"
+why = """only scratch differs. The sizes taken before the row are read by \
+`reaches_floor` alone, only where `!holds`, and it answers `false` at a \
+weight of 0, whose row returns before the answer is read; where the mutant \
+fills them under `holds`, nothing reads them"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lasso.rs"
+function = "late_errors"
+mutation = "replace * with +"
+line_has = "if (e * e).is_finite() { e * e } else { f64::NAN }"
+columns = [23]
+why = """it parts from the original only where `e + e` is finite and `e * e` \
+is not, giving `+inf` for NaN, and the one reader, `LassoMoments::absorb`, \
+passes over every error that is not finite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lasso.rs"
+function = "Lasso::solve_in"
+mutation = "replace > with >="
+line_has = "*all > 0"
+why = """`all` is read only where the window's view is some, which needs a \
+boundary snapshot of weight other than 0, and such a snapshot counts at least \
+one row: both sides are true there"""

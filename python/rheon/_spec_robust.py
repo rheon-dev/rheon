@@ -356,8 +356,8 @@ def quantile(
     ``min_weight``, ``group``, ``weight``, and diagnostics) are documented in
     :mod:`rheon.spec`. ``min_weight`` checks each target's own decayed raw row
     weights (not band weight) and withholds output only; each target waits for
-    one learned row per coefficient before its first prediction and uses
-    ordinary least squares during initial Kish warm-up.
+    two learned rows or so per coefficient, by Kish's size of their weights,
+    before its first prediction (``not_identified`` until then).
 
     ``targets``
         Target columns to fit independently.
@@ -390,11 +390,10 @@ def quantile(
     ``quantile_eps``
         Explicit lower floor on the uniform-kernel smoothing band half-width in
         units of the centered MAD residual scale ``s`` (finite and positive).
-        When omitted (``None``, the default), the band shrinks automatically at
-        the rate ``((k + ln max(n, 1)) / n)^0.4`` (clamped to ``1.0``, with a
-        numerical floor of ``1e-6``) over the target's true decayed Kish sample
-        size ``n``, eliminating asymptotic smoothing bias at tail quantiles.
-        Pass a positive value to hold a fixed smoothing floor.
+        When omitted (``None``, the default), the band is as wide as the rows
+        in hand call for and shrinks as they grow (Update equation below), with
+        a numerical floor of ``1e-6``. Pass a positive value to hold a fixed
+        smoothing floor.
     ``quantile_refit_rows``
         Positive-weight learned rows per target buffered for a one-time exact
         smoothed check-loss refit before continuing online. Defaults to
@@ -428,15 +427,18 @@ def quantile(
 
     ``pred_<t>``, ``resid_<t>``
         Per-target out-of-sample quantile prediction and signed residual
-        ``y - pred_<t>`` (about a fraction ``tau`` of residuals are negative
-        once converged).
+        ``y - pred_<t>``. Once converged, about a fraction ``tau`` of the
+        residuals are negative on average over rows, not at each feature value
+        where the noise's shape varies with the features.
     ``weight_sum``
         Accumulated weight before the row and before its decay.
     ``settled_frac``, ``withheld_reason``
         Standard readiness fields (:mod:`rheon.spec`).
     ``coef``
         Flat ``List(Float64)`` of coefficients per target, intercept first when
-        ``fit_intercept=True`` (:func:`coef_index`).
+        ``fit_intercept=True`` (:func:`coef_index`). The intercept includes the
+        level the prediction is served with (below), which moves between solves
+        too.
     ``support_coef``
         Per-coefficient data share ``1 - ridge * (S^-1)_jj`` on ``coef`` rows
         (:mod:`rheon.spec`).
@@ -457,23 +459,98 @@ def quantile(
     .. rubric:: Update equation
 
     One Newton step per row on the uniform-kernel smoothed check loss, using
-    out-of-sample residual ``e = y - pred``, score
-    ``psi(e) = tau - 1{e < 0}``, centered MAD residual scale ``s``, relative
-    band half-width ``w_h = max(quantile_eps, min(1, ((k + ln max(n, 1)) / n)^0.4))``
-    (``quantile_eps`` defaults to ``1e-6`` when omitted), half-width
-    ``h = w_h * s``, band system ``A``, centered deviation ``u``, and design
-    vector ``z = [1, x]``:
+    the fit's own out-of-sample residual ``e``, centered MAD residual scale
+    ``s``, band half-width ``h = w_h * s``, band system ``A``, centered
+    deviation ``u``, design vector ``z = [1, x]``, and score
+    ``psi(e) = tau_h - 1{e < 0}``:
 
     .. code-block:: text
 
         |e| <  h:  least-squares row into band Gram at weight w / (2 * w_h)
-                   with target y + 2h * (tau - 0.5)
+                   with target y + 2h * (tau_h - 0.5)
         |e| >= h:  no weight added to band Gram; add w * s * psi(e) * z to
                    cross-moment (step capped at |e| / (1 + u' * A^(-1) * u))
 
-    During initial warm-up, while ``s == 0``, or whenever the band Gram holds
-    fewer than one row per coefficient, rows enter as ordinary least-squares
-    rows to keep the Hessian well-defined.
+    With ``k`` coefficients, ``n = (sum v)^2 / sum v^2`` Kish's size of the
+    rows' decayed weights ``v``, ``Phi`` and ``phi`` the standard normal's
+    distribution and density, and ``q = Phi^-1(tau)``:
+
+    .. code-block:: text
+
+        w_h     = max(quantile_eps, min(1, w_n), w_need)
+        w_n     = (3k / (q_e^2 * phi(q_e) * n))^(1/3),   q_e = max(|q|, sqrt(2))
+        w_need  : n * (Phi(c + w) - Phi(c - w)) = rows a fit needs, about 2k
+        c = c(w): the mean of Phi over [c - w, c + w] is tau
+        tau_h   = the mean of Phi over [q - w_h, q + w_h]
+
+    A row is an ordinary least-squares row instead while there is no such band:
+    until the decayed count of rows reaches about ``2k``, while the band that
+    holds its rows would shift the fit by more than two of its standard errors
+    (``|c(w_need) - q| > 2 * sqrt(k * tau * (1 - tau) / n) / phi(q)``), while
+    ``s == 0``, and whenever the band Gram holds fewer than one row per
+    coefficient.
+
+    The prediction adds to the fit the level its residuals say it is off by.
+    While the refit's rows are held, the residuals are those of every held row
+    at the fit as it now stands, ``r_i = y_i - z_i' * beta``:
+
+    .. code-block:: text
+
+        pred   = z' * beta + share * Q_tau / (1 - k / n)
+        share  = max(0, 1 - tau * (1 - tau) / (n * d^2)),   d = F(0) - tau
+        Q_tau  = mean of the weighted u-quantile of the r_i over u in
+                 [tau - c, tau + c],   c = min(1 / (2n), tau, 1 - tau)
+        F(0)   = share of the weight under 0
+
+    with no level while ``n <= k + 1``; ``1 - k / n`` is what a fit shrinks its
+    own rows' residuals by. ``Q_tau`` is over one row's worth of weight, so a
+    row far out counts by its weight, and at equal weights it is the quantile
+    that places each residual at the midpoint of its weight. ``F(0)`` spreads
+    each residual evenly to either side of it by half the mean distance of the
+    nearest ``1 / n`` of the weight at other values, since a step of the fit
+    may leave a row at 0 to rounding. Where ``d`` says the fit is off to one
+    side and ``Q_tau`` to the other, there is no level either.
+
+    Once no row is held, each residual ``e`` is kept as it was scored, moved
+    with the fit:
+
+    .. code-block:: text
+
+        omega += (b0' - b0) + (b' - b)' * x_mean     at each solve
+        keep   e + omega
+        pred   = z' * beta + Q_tau - omega
+
+    with ``Q_tau`` of the values kept and ``x_mean`` the features' decayed
+    means, so a residual is read against the fit that stands and not the one it
+    was scored by. There is no level while ``omega`` is itself within ``c`` of
+    the ``tau``-quantile. The fit learns from ``z' * beta``, without the level.
+
+    A row far out in the features misses its prediction by the slopes' error,
+    which says nothing of the level. ``Q_tau`` and ``x_mean`` take a row of
+    weight ``w`` at the weight ``v``, whole up to a leverage of 1:
+
+    .. code-block:: text
+
+        v  = w * min(1, 1 / (s * d2)),   s = w / (weight learned, with w)
+        d2 = sum_i (x_i - x_mean_i)^2 / Var(x_i)
+
+    The values kept are let go once the targets fall on either side of the
+    prediction in other shares than ``tau`` allows:
+
+    .. code-block:: text
+
+        W     <- max(1, W * (1 + u * (f - 1)))
+        u      = v / (the heaviest v kept, this one with them)
+        f      = p_hat / p0 under the prediction,
+                 (1 - p_hat) / (1 - p0) over it
+        p0     = (tau * m + 1/2) / (m + 1),   m rows kept
+        W > n / 0.05:  age them all to the weight of the rows
+                       since W was last 1
+
+    with ``p_hat`` the share under the prediction since then and ``n`` the
+    rows of the fit. While the level is right, and a row's side does not depend
+    on the rows before it, that happens at most once in ``20 * n`` rows, though
+    ``W`` is read at every one.
 
     .. rubric:: Examples
 
@@ -515,33 +592,79 @@ def quantile(
     **Smoothed Newton step vs. IRLS.** Reweighting by the check loss's secant
     ``psi(e) / e`` stalls on near-zero residuals because the weight diverges.
     The uniform-kernel smoothed loss has uniform curvature ``1 / (2h)`` inside
-    ``|e| < h`` and constant slope outside, so the Newton step converges to
-    ``statsmodels.QuantReg`` (within 0.005 vs. 0.007 standard error on 20,000
-    skewed rows, where secant IRLS stopped 0.164 short).
+    ``|e| < h`` and constant slope outside, so the Newton steps close in on the
+    exact fit: over 30 streams of 20,000 rows with exponential noise and no
+    decay, the intercept ended a median 0.3 to 0.5 of its standard errors from
+    ``statsmodels.QuantReg``'s and 2.0 at most, the slopes 0.2 and 0.5, at
+    quantiles 0.5 and 0.9.
 
     **Scale, vanishing bandwidth, and band-Gram fallback.** ``s`` tracks the
     centered MAD ``Q_0.5(|e - Q_0.5(e)|) / Phi^-1(3/4)`` via a bounded signed
     quantile sketch (exact weighted centered MAD while the refit buffer waits),
     providing shift invariance at tail quantiles and a 50% breakdown point
-    against one-sided outliers. When ``quantile_eps`` is omitted, the relative
-    bandwidth ``w_h = ((k + ln max(n, 1)) / n)^0.4`` (clamped to ``1.0``,
-    numerical floor ``1e-6``, with ``n`` the target's true decayed Kish
-    effective sample size) shrinks to zero on long streams while keeping the
-    band populated under short half-lives. Dividing both sides of each row's
-    Newton equation by ``2 * w_h`` keeps every row at unit weight in the
-    smoothed objective even as ``w_h`` shrinks. Warm-up uses ordinary least
-    squares until Kish's effective sample size reaches about ``2k`` rows (where
-    unseen-row prediction variance matches noise variance). If an extreme row
-    or gap later empties the band below one raw-weight row per coefficient,
-    rows temporarily fall back to ordinary least squares until the band Gram
-    refills.
+    against one-sided outliers. ``w_n`` is the width with the least squared
+    error of a typical prediction (Kaplan and Sun 2017) under normal noise, no
+    wider than the scale. ``w_need`` keeps enough rows in the band for its
+    Hessian where few targets lie near the quantile: a tail level under a short
+    half-life. Smoothing over a band moves the solution, so the equation is run
+    at ``tau_h``, whose solution under normal noise is the ``tau``-quantile;
+    ``tau_h`` tends to ``tau`` as the band narrows. Dividing both sides of each
+    row's Newton equation by ``2 * w_h`` keeps every row at unit weight in the
+    smoothed objective even as ``w_h`` shrinks.
+
+    **Least-squares rows, and how long they last.** At 11 coefficients a band
+    is drawn from 22 rows by Kish's size at the median, 30 at the 0.9 level and
+    186 at 0.99. That size levels off at about ``2.9 * half_life / d`` for rows
+    ``d`` apart, so at those levels a half-life under about 16, 16 and 65 rows
+    keeps every row a least-squares row for good (at the first two it is the
+    decayed count, which levels off at ``1.44 * half_life / d``, that stays
+    under ``2k``). A least-squares fit is of the conditional mean, and the
+    level is what makes its predictions quantiles.
+
+    **The level.** An exact quantile fit has a share ``tau`` of its own rows
+    at or below it, whatever the slopes: that is the condition its intercept
+    solves, and the level is what the intercept is short of it. While rows are
+    held ``share`` is near 1 on least-squares rows at a tail and 0 wherever the
+    residuals are within a standard error of their level, since those are the
+    fit's own rows. After that the level is added whole. It is one number for every row: it
+    gives the asked share of targets on average, and the shape of the fit is
+    left as it is, so under noise whose spread varies with the features a
+    least-squares fit's lines at every ``tau`` are parallel. Few rows cannot
+    place an extreme level: past ``1 - 1 / (2n)`` it nears the largest
+    residual.
+
+    **After a change.** With no half-life the slopes weigh every row alike,
+    and the level is read from the rows since the last jump. After one of the
+    target's level the predictions are back on ``tau`` of the new rows once
+    those before it are let go, within a hundred rows at the median and about
+    five hundred in a tail, where an exact fit of every row stays off for thousands;
+    and ``coef``'s intercept is not that fit's. Give a stream whose slopes
+    change a half-life.
+
+    **When predictions are null.** A fit is known to within the noise once
+    Kish's size reaches about ``2k`` rows, and predictions are withheld as
+    ``not_identified`` before that. A half-life below about ``0.71 * k`` rows
+    never serves, which a :class:`~rheon.ReadinessWarning` says. Under very
+    unequal weights one heavy row takes the size down, so single rows turn null
+    in the middle of a stream. With ``fit_intercept=False`` the coefficients
+    have no place for the level: ``pred_<t>`` includes it and ``coef`` does not.
+
+    **Without the refit.** The level is exact while the refit's rows are held
+    and read from a second signed sketch after it, within 2.2% of a residual's
+    distance from it. With ``quantile_refit_rows=0`` no row is ever held, and
+    the first rows' residuals are kept as fits on barely a row a coefficient
+    scored them: the first predictions are worse, on single streams by
+    several times in check loss. Keep the refit where the first rows matter.
+    Its price is time: reading the held rows is a pass over them for every
+    prediction, so until they are let go a row costs several times what a
+    later one does.
 
     **Initial refit and memory.** At ``quantile_refit_rows`` (or
     ``quantile_refit_span``), Newton steps with backtracking line search
     minimize the smoothed check loss ``sum(v_i * rho_h(r_i))`` plus ridge to
     ``1e-10 * s`` (or 200 passes), falling back to a full-Gram majorizer step
     whenever the band holds fewer rows than coefficients, then rebuild the
-    running sums and signed centered-MAD sketch. Buffered rows take
+    running sums and both signed sketches. Buffered rows take
     ``(features + 10) * 8`` bytes per target (``(features + 26) * 8`` reserved
     against ``refit_budget`` per target per instance).
     """

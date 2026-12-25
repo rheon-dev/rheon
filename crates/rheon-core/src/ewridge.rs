@@ -1300,15 +1300,14 @@ impl EwRidge {
         total
     }
 
-    /// The snapshot the window's ring would take of the model as it
-    /// stands, undecayed: what its shadow sizes the next snapshot by.
-    fn next_snapshot(&self) -> RidgeMoments {
-        RidgeMoments {
-            acc: self.acc.snapshot(1.0),
-            wsig: self.wsig.clone(),
-            sig2: self.sig2.clone(),
-            own_size: self.own_sizes().to_vec(),
-        }
+    /// The bytes of the snapshot the window's ring would take of the model
+    /// as it stands, undecayed, with the low parts a window without decay
+    /// keeps from its first row: what its shadow sizes the next one by.
+    fn next_bytes(&self) -> usize {
+        let acc = self.acc.snapshot_bytes(false, !self.cfg.decay.decays());
+        acc + crate::window::floats(&self.wsig)
+            + crate::window::floats(&self.sig2)
+            + crate::window::floats(self.own_sizes())
     }
 
     pub fn new(cfg: EwRidgeCfg) -> Result<Self, String> {
@@ -5090,9 +5089,11 @@ impl OnlineModel for EwRidge {
     /// (docs/PLAN.md task 115 (d)).
     fn window_shadow(&self) -> Option<crate::WindowShadow> {
         let win = self.win.as_ref()?;
-        Some(crate::WindowShadow::new(win.clock, &win.snaps, || {
-            self.next_snapshot()
-        }))
+        Some(crate::WindowShadow::new(
+            win.clock,
+            &win.snaps,
+            self.next_bytes(),
+        ))
     }
 
     fn window_bytes(&self) -> u64 {
@@ -5102,7 +5103,30 @@ impl OnlineModel for EwRidge {
     fn window_could_refuse(&self, rows: usize) -> bool {
         self.win
             .as_ref()
-            .is_some_and(|win| win.snaps.could_refuse(rows, || self.next_snapshot()))
+            .is_some_and(|win| win.snaps.could_refuse(rows, self.next_bytes()))
+    }
+
+    /// A Gram a target where a row can part them, and the mean weights where
+    /// a row can give the fit some.
+    fn window_could_outgrow(&self, rows: usize, growth: crate::WindowGrowth) -> Option<usize> {
+        let win = self.win.as_ref()?;
+        let parts = growth.parts && self.cfg.target_gaps != TargetGaps::Pairwise;
+        let own = crate::window::floats(self.own_sizes());
+        let weighs = growth.weighs && self.cfg.prior_weight.is_some();
+        if !parts && !weighs {
+            return None;
+        }
+        let lows = !self.cfg.decay.decays();
+        let now = self.acc.snapshot_bytes(false, lows);
+        let most = self.acc.snapshot_bytes(parts, lows);
+        let own_most = if weighs {
+            self.cfg.n_targets * std::mem::size_of::<f64>()
+        } else {
+            own
+        };
+        let next = self.next_bytes();
+        win.snaps
+            .could_outgrow(rows, next, next - now - own + most + own_most)
     }
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
         out.clear();
@@ -6044,6 +6068,8 @@ mod footprint_tests;
 mod wide_shares_tests;
 
 #[cfg(test)]
+mod bounded_start_tests;
+#[cfg(test)]
 mod survivor_tests;
 
 #[cfg(test)]
@@ -6087,3 +6113,7 @@ mod sweep_af_floor_tests;
 
 #[cfg(test)]
 mod iteration_limit_tests;
+
+#[cfg(test)]
+#[path = "ewridge/step_prior_tests.rs"]
+mod step_prior_tests;

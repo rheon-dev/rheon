@@ -13,6 +13,7 @@ import numpy as np
 import polars as pl
 import pytest
 
+from ew_class_reference import posteriors
 from rheon import polars as rp
 
 TIER = "essential"
@@ -284,8 +285,8 @@ class TestClassShrinkageIsScikitLearns:
     """``ew_class(shrinkage=...)`` against scikit-learn at unit weights and
     no decay, the class priors the class proportions: ``tied`` is the
     estimator on the class-centred rows (the pooled matrix shrunk once), and
-    ``full`` is each class's ``LedoitWolf`` or ``OAS`` covariance through
-    ``scipy.stats.multivariate_normal.logpdf`` plus ``ln pi_c``, softmaxed.
+    ``full`` is each class's ``LedoitWolf`` or ``OAS`` covariance, each through
+    scipy's predictive densities (``ew_class_reference``).
     ``precision_prior`` is required and added after shrinkage: at 1e-12 it
     moves the posteriors by under 1e-12 here.
 
@@ -334,12 +335,11 @@ class TestClassShrinkageIsScikitLearns:
         """``tied`` shrinks the pooled within-class matrix once (review 584,
         M11-3): the estimator on the class-centred rows with
         ``assume_centered=True`` (its matrix the pooled one, its ``n`` the
-        rows', its fourth moment the pooled one), then each class's Gaussian
-        score against it through scipy plus ``ln pi_c``, softmaxed.
+        rows', its fourth moment the pooled one), then each class's predictive
+        density over it through scipy.
         scikit-learn's ``LinearDiscriminantAnalysis(covariance_estimator=)``
         shrinks each class at its own size and then pools, about as many
         times too hard as there are classes."""
-        from scipy.stats import multivariate_normal
         from sklearn.covariance import LedoitWolf, ShrunkCovariance
 
         x, y = self._rows(240, 31)
@@ -353,32 +353,27 @@ class TestClassShrinkageIsScikitLearns:
                 "oas": PaperOAS(assume_centered=True),
                 "fixed": ShrunkCovariance(shrinkage=0.3, assume_centered=True),
             }[kind].fit(centred)
-            ell = np.array(
-                [
-                    np.log((ys == c).mean())
-                    + multivariate_normal(means[c], est.covariance_).logpdf(x[i])
-                    for c in range(self.NC)
-                ]
-            )
-            want = np.exp(ell - ell.max()) / np.exp(ell - ell.max()).sum()
+            counts = np.bincount(ys, minlength=self.NC)
+            covs = [np.cov(xs[ys == c].T, bias=True) for c in range(self.NC)]
+            ridges = 1e-12 / counts
+            pooled = est.covariance_
+            want = posteriors(x[i], counts, counts, means, covs, ridges, "tied", pooled=pooled)
             got = [out[f"p_{c}"][i] for c in range(self.NC)]
             np.testing.assert_allclose(got, want, rtol=0, atol=1e-10)
 
     @pytest.mark.parametrize("kind", ["ledoit_wolf", "oas", "fixed"])
     def test_full_is_each_class_estimator_through_scipy(self, kind):
-        from scipy.stats import multivariate_normal
 
         x, y = self._rows(240, 32)
         out = self._out(x, y, "full", kind)
         for i in [30, 31, 90, 239]:
-            ell = []
-            for c in range(self.NC):
-                xc = x[:i][y[:i] == c]
-                cov = self._est(kind).fit(xc).covariance_
-                prior = len(xc) / i
-                ell.append(np.log(prior) + multivariate_normal(xc.mean(0), cov).logpdf(x[i]))
-            ell = np.array(ell)
-            want = np.exp(ell - ell.max()) / np.exp(ell - ell.max()).sum()
+            xs, ys = x[:i], y[:i]
+            counts = np.bincount(ys, minlength=self.NC)
+            means = [xs[ys == c].mean(0) for c in range(self.NC)]
+            covs = [np.cov(xs[ys == c].T, bias=True) for c in range(self.NC)]
+            shrunk = [self._est(kind).fit(xs[ys == c]).covariance_ for c in range(self.NC)]
+            ridges = 1e-12 / counts
+            want = posteriors(x[i], counts, counts, means, covs, ridges, "full", shrunk=shrunk)
             got = [out[f"p_{c}"][i] for c in range(self.NC)]
             np.testing.assert_allclose(got, want, rtol=0, atol=1e-10)
 
@@ -684,7 +679,6 @@ class TestDiagonalShrinkage:
     @pytest.mark.parametrize("shape", ["full", "tied"])
     @pytest.mark.parametrize("kind", ["ledoit_wolf", "oas", "fixed"])
     def test_ew_class_diagonal_oracle_and_rescaling_invariance(self, shape, kind):
-        from scipy.stats import multivariate_normal
         from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
 
         p, nc, n = 4, 3, 240
@@ -724,8 +718,12 @@ class TestDiagonalShrinkage:
 
             # Exact oracle on scaled data:
             sub_x, sub_y = xs[:i], y[:i]
+            counts = np.bincount(sub_y, minlength=nc)
+            means = np.array([sub_x[sub_y == c].mean(0) for c in range(nc)])
+            raw = [np.cov(sub_x[sub_y == c].T, bias=True) for c in range(nc)]
+            given: dict[str, Any] = {}
             if shape == "full":
-                ell = []
+                given["shrunk"] = []
                 for c in range(nc):
                     xc = sub_x[sub_y == c]
                     xc_c = xc - xc.mean(axis=0)
@@ -740,11 +738,8 @@ class TestDiagonalShrinkage:
                     else:
                         sh_c = 0.3
                     cov = (1.0 - sh_c) * s_emp + sh_c * np.diag(np.diag(s_emp))
-                    ell.append(
-                        np.log(len(xc) / i) + multivariate_normal(xc.mean(0), cov).logpdf(xs[i])
-                    )
+                    given["shrunk"].append(cov)
             else:
-                means = np.array([sub_x[sub_y == c].mean(0) for c in range(nc)])
                 centred = sub_x - means[sub_y]
                 s_emp = (centred.T @ centred) / i
                 sd = np.sqrt(np.diag(s_emp))
@@ -756,13 +751,8 @@ class TestDiagonalShrinkage:
                     sh_p = _target_d_oas(r_p, float(i))
                 else:
                     sh_p = 0.3
-                cov = (1.0 - sh_p) * s_emp + sh_p * np.diag(np.diag(s_emp))
-                ell = [
-                    np.log((sub_y == c).mean()) + multivariate_normal(means[c], cov).logpdf(xs[i])
-                    for c in range(nc)
-                ]
-            ell_a = np.array(ell)
-            want = np.exp(ell_a - ell_a.max()) / np.exp(ell_a - ell_a.max()).sum()
+                given["pooled"] = (1.0 - sh_p) * s_emp + sh_p * np.diag(np.diag(s_emp))
+            want = posteriors(xs[i], counts, counts, means, raw, 1e-12 / counts, shape, **given)
             np.testing.assert_allclose(p_scaled, want, rtol=0, atol=1e-9)
 
         # Also check scikit-learn LinearDiscriminantAnalysis(solver="lsqr", shrinkage="auto"):

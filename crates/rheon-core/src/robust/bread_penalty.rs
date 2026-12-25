@@ -153,3 +153,7 @@ mod slot_tests {
         assert_eq!(read(&both, 6), None);
     }
 }
+
+#[cfg(test)]
+#[path = "bread_penalty_tests.rs"]
+mod value_tests;

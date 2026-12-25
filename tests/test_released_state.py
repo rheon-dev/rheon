@@ -525,6 +525,10 @@ DECLARED: dict[tuple[str, str], str] = {
         "exploration widths by sigma_hat, and default linucb to alpha='auto'"
         for name in ("bandit", "bandit_lints", "bandit_eps_greedy")
     },
+    # PLAN 982 (rule 5's hundred-and-eighth exception): the perceptron leaf's
+    # step is cut at the row's own target.
+    ("hoeffding_tree_regressor", "2.2.0"): "the next release, Fixed: a tree's perceptron leaf "
+    "never steps past the row's own target",
     # PLAN 828 (the next release's Performance; rule 5's ninety-fourth
     # exception, tier (b), the user's grant of 2026-12-21): `expectile` and
     # `glm` age their refit buffers in O(1) via one running decay factor.
@@ -1047,24 +1051,37 @@ OWN_SIZE.update({name: "2.2.0" for name, kind, _, _ in probe.WORKLOAD if kind ==
 #: `wband` seeded from `wj`, and `wj`/`cov` rescaled to unit-score units at
 #: load. Files of `1.0.0..2.0.0` saved `warm_by_variance = false` and stay in
 #: the 40*k = 160-row OLS warm-up throughout the 400-row probe (`~133` rows per
-#: group), so they never take a quantile Newton step and continue as their
-#: release did (`PIT_SEEDED` aside on `full_quantile`); files of `2.1.0..2.2.0`
-#: (`warm_by_variance = true`) leave warm-up in the first half, so `weight_sum`,
-#: `withheld_reason`, and nullity continue to the bit while predictions,
-#: coefficients, and residual-fed diagnostics go on under the new rule
-#: (`_own_size`, measured 2026-12-22 on macOS arm64: `2.1.0` `quantile` `pred_y`
-#: 1.5e-1, `2.2.0` `pred_y` 1.4e-1; `full_quantile` diagnostics up to 7.1).
+#: group), so they never take a quantile Newton step; files of `2.1.0..2.2.0`
+#: (`warm_by_variance = true`) leave warm-up in the first half.
+#: Since PLAN 889 a fit under the MAD (`1.4.0` on) also serves the level its
+#: rows' residuals call for, on least-squares rows too, read from what the file
+#: holds of them; this part's exception to rule 5 awaits the user. So
+#: `weight_sum`, `withheld_reason` and nullity continue to the bit while
+#: predictions, coefficients and residual-fed diagnostics go on under the new
+#: rule (`_own_size`). A file of `1.0.0..1.3.0` keeps the RMS and no level, and
+#: continues as its release did (`PIT_SEEDED` aside on `full_quantile`).
 QUANTILE_CONQUER: dict[str, tuple[str, str]] = {
-    name: ("2.1.0", "2.2.0") for name, kind, _, _ in probe.WORKLOAD if kind == "quantile"
+    name: ("1.4.0", "2.2.0") for name, kind, _, _ in probe.WORKLOAD if kind == "quantile"
 }
 DECLARED.update(
     {
         (name, since): "the next release, Changed: `quantile` uses a centered MAD residual "
         "scale, the vanishing bandwidth `((k + ln n) / n)^0.4` over true Kish size, and "
-        "unit-score Newton weights"
+        "unit-score Newton weights, and serves the level its rows' residuals call for"
         for name, (_, since) in QUANTILE_CONQUER.items()
     }
 )
+#: How far a `quantile` file's predictions may part from its release's, each
+#: over `1 + |v|`: the worst measured (0.403; 0.464 of 2.1.0's) with half as much
+#: again, by release.
+QUANTILE_PRED = {
+    "1.4.0": 0.61,
+    "1.5.0": 0.61,
+    "1.6.0": 0.61,
+    "2.0.0": 0.61,
+    "2.1.0": 0.7,
+    "2.2.0": 0.61,
+}
 #: The workload's `bandit` specs, which read each arm's sums over the learned
 #: rows' decayed mean weight since PLAN 802 (the next release's Changed; rule
 #: 5's ninety-seventh exception, the user's, 2026-12-22). A 2.2.0 file keeps no
@@ -1445,6 +1462,20 @@ DECLARED.update(
         for name in TREND_ON_THE_CLOCK
     }
 )
+
+#: Rule 5's hundred-and-ninth exception (PLAN 908, CLS-02): `ew_class` under a
+#: Gaussian likelihood scores each class by what its rows predict, not by a
+#: Gaussian at their moments. A prediction is a function of the saved sums
+#: alone, and those go on. So a file of 2.1.0 or later still goes on as this
+#: build's own to the bit, in every field; and an older file, whose sums part
+#: from this build's own by the entries above, is held in every field but
+#: ``class`` and ``p_*`` to its release's own continuation, as before, and in
+#: those two to this build's own within the spec's bound here, relative to
+#: ``1 + |v|``, measured over every release of them: 4.3e-16 in `ew_class`,
+#: and 0.012 in `ew_class_window`, whose sums were cut from the window at
+#: another row (`CUT_AT_READ`).
+PREDICTIVE: dict[str, float] = {"ew_class": 1e-15, "ew_class_window": 0.013}
+PREDICTIVE_SINCE = "2.0.0"
 
 #: Each build's states, written once a module run: the loading test and the
 #: continuation test read the same files.
@@ -2171,6 +2202,7 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
         "kish": 0,
         "cut_at_read": 0,
         "trend_on_the_clock": 0,
+        "predictive": 0,
         "label_window": 0,
         "identified": 0,
         "pit": 0,
@@ -2269,6 +2301,8 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
                         mine, want, OWN_SIZE_GATES
                     )
                 wrong[f"{name}.{table}"] = _own_size(mine, want, name, table == "rows")
+                if table == "rows" and name in QUANTILE_CONQUER:
+                    wrong[f"{name}.rows' pred"] = _quantile_pred(mine, want, version)
                 continue
             if replayed:
                 used["replayed"] += 1
@@ -2349,6 +2383,26 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
                     against="this build's own",
                 )
                 continue
+            if (
+                table == "rows"
+                and name in PREDICTIVE
+                and _version(version) <= _version(PREDICTIVE_SINCE)
+            ):
+                # Under the predictive densities (`PREDICTIVE`).
+                used["predictive"] += 1
+                own = rp.ModelBank(_in_sample(specs))
+                own.fit_predict(probe.stream().head(probe.HALF))
+                ours = _plain(own.fit_predict(second).select(name))
+                mine, want = _plain(mine), _plain(want)
+                served = [f"{name}.class"] + [c for c in want.columns if ".p_" in c]
+                assert len(served) > 2, (name, want.columns)
+                wrong[f"{name}.rows' probabilities"] = _differences(
+                    mine.select(served),
+                    ours.select(served),
+                    against="this build's own",
+                    within=PREDICTIVE[name],
+                ) + _class_from_probabilities(mine.drop_nulls(served), name)
+                mine, want = mine.drop(served), want.drop(served)
             left = np.ones(second.height, dtype=bool)
             if table == "rows" and name in RESETS:
                 after = _after_reset(mine, second, name, RESETS[name])
@@ -2492,6 +2546,10 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
         n for n in names if n in TREND_ON_THE_CLOCK and _version(version) <= _version("2.2.0")
     ]
     assert used["trend_on_the_clock"] == len(trended), used
+    predicted = [
+        n for n in names if n in PREDICTIVE and _version(version) <= _version(PREDICTIVE_SINCE)
+    ]
+    assert used["predictive"] == len(predicted), used
     keyed = [n for n in names if n in LABEL_WINDOW and _version(version) <= _version("2.1.0")]
     assert used["label_window"] == len(keyed), used
     # A 2.1.0 file of an `IDENTIFIED` spec is held to this build's own
@@ -2689,6 +2747,19 @@ def _own_size(got: pl.DataFrame, want: pl.DataFrame, name: str, rows: bool) -> l
             out.append(f"{c} at row {row}: {u[row]!r} against the release's {v[row]!r}")
     if rows and not moved:
         out.append("goes on as the release did: take it off OWN_SIZE or REPLAYED")
+    return out
+
+
+def _quantile_pred(got: pl.DataFrame, want: pl.DataFrame, version: str) -> list[str]:
+    """Where a `quantile` file's predictions are further from the release's
+    than `QUANTILE_PRED`."""
+    got, want = _plain(got), _plain(want)
+    out = []
+    for c in (c for c in want.columns if c.split(".", 1)[-1].startswith("pred_")):
+        a, b = got[c].to_numpy().astype(float), want[c].to_numpy().astype(float)
+        off = np.nan_to_num(np.abs(a - b) / (1.0 + np.abs(b)))
+        if off.max() > QUANTILE_PRED[version]:
+            out.append(f"{c} at row {off.argmax()}: {off.max():.3g} of 1 + |v| from the release's")
     return out
 
 
@@ -3246,3 +3317,91 @@ def test_a_bank_of_the_release_before_the_refit_resumes_without_it_in_its_groups
     q = restored.filter(pl.col("g") == "c")["m"].struct.field("pred_y").to_numpy()
     differ = np.flatnonzero(~((p == q) | (np.isnan(p) & np.isnan(q))))
     assert differ.size and differ[0] >= 500, differ[:3]
+
+
+#: Fits ``rows`` rows a call and saves the bank after each number of rows in
+#: ``cuts``, under the wheel that runs it, printing for each whether that
+#: wheel loads its own file.
+_REFUSED_SCRIPT = """
+import json, sys
+import polars as pl
+from rheon import polars as rp
+spec, data, out, cuts = json.loads(sys.argv[1]), sys.argv[2], sys.argv[3], json.loads(sys.argv[4])
+df, bank, at, loads = pl.read_parquet(data), rp.ModelBank([spec]), 0, []
+for cut in cuts:
+    bank.fit_predict(df.slice(at, cut - at))
+    at = cut
+    bank.save(f"{out}/{cut}.state")
+    try:
+        rp.ModelBank.load(f"{out}/{cut}.state", specs=[spec])
+        loads.append(True)
+    except ValueError:
+        loads.append(False)
+bank.fit_predict(df.slice(at)).write_parquet(f"{out}/rest.parquet")
+print(json.dumps(loads))
+"""
+
+
+def _light_after_heavy() -> tuple[dict, pl.DataFrame, list[int]]:
+    """`krls` with its scale learned, on weights of 0.3, 0.2 and 0.1 and then
+    rows of 1e-20, too light to move their sum."""
+    i = np.arange(1_200)
+    x = np.where(i < 3, 2.0 - i, i).astype(float)
+    w = np.where(i < 3, 0.1 * (3.0 - i), 1e-20)
+    spec = rp.spec.krls("m", features=["x"], targets=["y"], kernel="rbf", weight="w")
+    return spec, pl.DataFrame({"x": x, "y": np.sin(x), "w": w}), [64, 128, 1_024]
+
+
+def _falling() -> tuple[dict, pl.DataFrame, list[int]]:
+    """`tdigest` at a half-life of 8 rows on a falling level: the rows of no
+    weight left lie above the new ones."""
+    rng = np.random.default_rng(1)
+    y = -0.01 * np.arange(3_000) + rng.standard_normal(3_000)
+    spec = rp.spec.tdigest("m", targets=["y"], quantiles=[0.25, 0.5, 0.75], half_life=8.0)
+    return spec, pl.DataFrame({"y": y}), [400, 800, 1_600, 2_400]
+
+
+@pytest.mark.parametrize("stream", [_light_after_heavy, _falling])
+def test_a_state_2_2_0_saved_and_refused_loads_and_goes_on(stream, tmp_path):
+    """2.2.0 saved sketches of more points than its own load takes, where
+    rounding in the sum of the weights stopped them from merging. Those files
+    load here, as the ones 2.2.0 loads do, and go on as 2.2.0 itself went on
+    from the rows, whose sketch was never cut: what is cut holds a share of
+    the weight at the rounding of 1. What the bank saves then loads too."""
+    if not _online():
+        pytest.skip("offline: the released wheel cannot be downloaded")
+    spec, df, cuts = stream()
+    data = tmp_path / "rows.parquet"
+    df.write_parquet(data)
+    ran = subprocess.run(
+        [
+            str(compare.released_python("2.2.0")),
+            "-I",
+            "-c",
+            _REFUSED_SCRIPT,
+            json.dumps(spec),
+            str(data),
+            str(tmp_path),
+            json.dumps(cuts),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    loads = json.loads(ran.stdout)
+    # A file on each side: one 2.2.0 loads and one it refuses.
+    assert set(loads) == {True, False}, loads
+    then = pl.read_parquet(tmp_path / "rest.parquet")
+    for cut in cuts:
+        bank = rp.ModelBank.load(tmp_path / f"{cut}.state", specs=[spec])
+        out = bank.fit_predict(df.slice(cut))
+        again = rp.ModelBank.load_bytes(bank.save_bytes(), specs=[spec])
+        assert again.save_bytes() == bank.save_bytes(), cut
+        for name in then["m"].struct.fields:
+            theirs = then["m"].struct.field(name)
+            if not theirs.dtype.is_float():
+                continue
+            a = theirs.to_numpy()
+            b = out["m"].struct.field(name).to_numpy()[-then.height :]
+            np.testing.assert_allclose(b, a, rtol=1e-12, atol=1e-12, err_msg=f"{cut} {name}")

@@ -584,6 +584,45 @@ line_has = "if s2 < 0.0 { 0.0 } else { s2 }"
 why = "at `s2 == 0` both arms give +0.0: `s2` starts at +0.0 and adds terms, so it is never -0.0"
 
 [[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "exact_scale"
+mutation = "replace > with >="
+line_has = ".filter(|&(_, &k)| k > 0.0)"
+why = """a class of no pseudo-row adds `0 × observed_along`, and `observed_along` is finite \
+there: 0 for an unscored class, and finite curvatures times squares of the direction, \
+which overflow only past `|Δ| = 1e154`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "exact_scale"
+mutation = "replace > with >="
+line_has = "while !f_hi.is_finite() && hi - lo > 1e-12 {"
+why = """the bracket starts at (0, 1) and is halved, so its width is a power of 2, which is \
+never 1e-12"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "exact_scale"
+mutation = "replace > with >="
+line_has = "if f > 0.0 {"
+why = "`f == 0` has returned above, where `|f| <= 1e-14 gd` with `gd > 0`"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/link.rs"
+function = "softplus"
+mutation = "replace > with >="
+line_has = "if z > 0.0 {"
+why = "at `z = ±0` both arms are `ln_1p(1)` to the bit"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/link.rs"
+function = "ln_norm_cdf"
+mutation = "replace > with >="
+line_has = "if u > 0.0 {"
+why = """at `u = ±0`, `Φ` is exactly 0.5 and both arms read `−ln 2`: `ln_1p(−0.5)` and \
+`ln(0.5)` are the same double"""
+
+[[equivalent]]
 file = "crates/rheon-core/src/ordinal.rs"
 function = "default_ordinal_max_se"
 mutation = "replace default_ordinal_max_se -> f64 with 1.0"
