@@ -987,3 +987,27 @@ function = "Kalman::prior_cap"
 mutation = "replace / with *"
 line_has = "self.basis[pi].noise() {\n            self.cfg.p0 * (r / w)"
 why = """this arm is reached without `obs_var` and out of units of the noise, where no weight is read (`calibrated_cfg` is false) and `w` is 1"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "RowPosterior<'_>::mode"
+mutation = "replace / with %"
+line_has = "let f0 = 0.0 / (2.0 * v) + weight * obs.deviance_libm(y, mu0) / (2.0 * phi);"
+columns = [30]
+why = """The term is the prior's part of `f` at `δ = 0`, 0 over a number above 0: `iterated_step` refuses a `v` that is not finite and above 0 before the row is made. `0 % (2v)` is 0 as `0 / (2v)` is."""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "RowPosterior<'_>::mode"
+mutation = "replace * with +"
+line_has = "let f0 = 0.0 / (2.0 * v) + weight * obs.deviance_libm(y, mu0) / (2.0 * phi);"
+columns = [37]
+why = """The term is the prior's part of `f` at `δ = 0`, 0 over a number above 0: `iterated_step` refuses a `v` that is not finite and above 0 before the row is made. `0 / (2 + v)` is 0."""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "RowPosterior<'_>::mode"
+mutation = "replace * with /"
+line_has = "let f0 = 0.0 / (2.0 * v) + weight * obs.deviance_libm(y, mu0) / (2.0 * phi);"
+columns = [37]
+why = """The term is the prior's part of `f` at `δ = 0`, 0 over a number above 0: `iterated_step` refuses a `v` that is not finite and above 0 before the row is made. `0 / (2 / v)` is 0, `2 / v` being above 0 or infinite."""
