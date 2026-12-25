@@ -1748,8 +1748,10 @@ functions or window operators, outside the `Moves:` grammar.
   of two estimates, one from blocks of rows and one from the correlation of
   neighbouring rows. The source also named a weighted mean of the two, which
   can never be the larger and so did nothing. It is gone, and no output moves.
-  The larger one is the right one: on independent rows it freezes at an error
-  of 0.20 to 0.22 where 0.25 is asked, and the mean at 0.26 to 0.29.
+  The larger one is the right one: on independent normal and Student t(3) rows
+  it freezes at an error of 0.20 to 0.23 where 0.25 is asked, and the mean at
+  0.26 to 0.29. On skewed or strongly persistent rows both miss it, the larger
+  by less: 0.29 against 0.37 on lognormal rows.
 
 - **`hmm` refuses a `covariance_prior` beside a `target` when it has no
   features** (PLAN 1044; a `target` is new since 2.2.0). The refusal was

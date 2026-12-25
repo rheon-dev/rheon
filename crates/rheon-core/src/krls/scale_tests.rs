@@ -816,7 +816,8 @@ fn a_saved_state_past_the_bounds_is_cut_as_it_loads() {
 /// on independent rows it has it, by the larger of the jackknife's variance
 /// and the lag-1 formula's. Their mean weighted by degrees of freedom, a
 /// shrinkage, does not reach it: it froze at an error of 0.28 where 0.25 was
-/// asked, on the blocks that happen to agree.
+/// asked, on the blocks that happen to agree. Nor does it wait far longer
+/// than the precision needs, which would end well under it.
 ///
 /// The rows are Student's t at 3 degrees of freedom, whose interquartile
 /// range over the normal's is `0.764892 / 0.674490`.
@@ -838,5 +839,5 @@ fn a_frozen_scale_has_the_precision_asked() {
         sum += e * e;
     }
     let rmse = (sum / f64::from(n)).sqrt();
-    assert!(rmse < 0.25, "{rmse}");
+    assert!(rmse < 0.25 && rmse > 0.2, "{rmse}");
 }
