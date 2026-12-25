@@ -716,7 +716,7 @@ fn a_rows_scatter_is_its_deviations_from_the_states_it_found() {
             let st = before.stabilized.as_deref().unwrap();
             let post = m.filtered();
             let mut e = [0.0; 3];
-            for s in 0..2 {
+            for (s, &p) in post.iter().enumerate() {
                 for i in 0..3 {
                     let (mean, g) = if spherical {
                         let g = st.shape().map_or(1.0, |sh| sh.diag(s)[0]);
@@ -725,7 +725,7 @@ fn a_rows_scatter_is_its_deviations_from_the_states_it_found() {
                         let g = st.shape().map_or(1.0, |sh| sh.diag(s)[i]);
                         (before.state_diag(s).unwrap().mean(i), g)
                     };
-                    e[i] += post[s] * (x[i] - mean).powi(2) / g;
+                    e[i] += p * (x[i] - mean).powi(2) / g;
                 }
             }
             let got = &m.stabilized.as_deref().unwrap().e;

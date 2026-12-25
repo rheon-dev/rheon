@@ -196,7 +196,8 @@ fn a_loaded_pooled_state_is_refused_where_any_one_part_is_damaged() {
     };
     for good in [&fresh, &factored] {
         assert!(built(good.clone()));
-        let damage: [(&str, fn(&mut Parts)); 11] = [
+        type Damage = (&'static str, fn(&mut Parts));
+        let damage: [Damage; 11] = [
             ("a shape", |p| p.shape = true),
             ("a shaped state", |p| {
                 p.shape = true;
