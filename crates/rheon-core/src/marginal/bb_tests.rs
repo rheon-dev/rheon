@@ -24,6 +24,9 @@ fn cfg(p: usize, t: usize) -> MarginalCfg {
 const P: usize = 3;
 const T: usize = 2;
 
+/// Features, targets and a weight.
+type Row = ([f64; P], [Option<f64>; T], f64);
+
 fn empty() -> MarginalMoments {
     MarginalMoments {
         w_sum: 0.0,
@@ -41,7 +44,7 @@ fn empty() -> MarginalMoments {
 }
 
 /// Features, targets (some missing) and a weight of 1 to 3 per row.
-fn rows() -> Vec<([f64; P], [Option<f64>; T], f64)> {
+fn rows() -> Vec<Row> {
     let mut g = crate::SplitMix64::new(29);
     (0..40)
         .map(|i| {
@@ -59,16 +62,14 @@ fn rows() -> Vec<([f64; P], [Option<f64>; T], f64)> {
 /// row, per target the weight, squared weight and count of the rows with the
 /// target, and over them the weighted means and the weighted mean-form
 /// (co)variances about those means.
-fn definition(rows: &[([f64; P], [Option<f64>; T], f64)]) -> MarginalMoments {
+fn definition(rows: &[Row]) -> MarginalMoments {
     let mut m = empty();
     m.w_sum = rows.iter().map(|r| r.2).sum();
     for t in 0..T {
         let held: Vec<_> = rows.iter().filter(|r| r.1[t].is_some()).collect();
         let w: f64 = held.iter().map(|r| r.2).sum();
-        let mean = |f: &dyn Fn(&([f64; P], [Option<f64>; T], f64)) -> f64| {
-            held.iter().map(|r| r.2 * f(r)).sum::<f64>() / w
-        };
-        let y = |r: &([f64; P], [Option<f64>; T], f64)| r.1[t].unwrap();
+        let mean = |f: &dyn Fn(&Row) -> f64| held.iter().map(|r| r.2 * f(r)).sum::<f64>() / w;
+        let y = |r: &Row| r.1[t].unwrap();
         m.wt[t] = w;
         m.qt[t] = held.iter().map(|r| r.2 * r.2).sum();
         m.rows.as_mut().unwrap()[t] = held.len() as u64;
