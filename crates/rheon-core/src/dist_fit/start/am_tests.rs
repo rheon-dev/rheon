@@ -170,3 +170,131 @@ fn a_buffer_is_sound_where_each_of_its_numbers_is() {
         assert!(s.sound(2), "{s:?}");
     }
 }
+
+/// A normal in `(μ, ln s)` with a third coordinate `h` in `[0, 1]` in which
+/// the log likelihood rises by `c` a row per unit, so its maximum is at
+/// `h = 1`; `h`'s information is `1 / unit`, and the start pins `ln s` and
+/// the pinned gradient `dir`.
+struct Edge {
+    c: f64,
+    unit: f64,
+    dir: [f64; 3],
+}
+
+impl Likelihood<3, 6> for Edge {
+    fn ll_score(&self, y: f64, theta: &[f64; 3]) -> Option<(f64, [f64; 3])> {
+        let s = libm::exp(theta[1]);
+        let z = (y - theta[0]) / s;
+        let ll = -theta[1] - 0.5 * z * z + self.c * theta[2];
+        Some((ll, [z / s, z * z - 1.0, self.c]))
+    }
+    fn info(&self, theta: &[f64; 3]) -> Option<[f64; 6]> {
+        let s2 = libm::exp(2.0 * theta[1]);
+        Some([1.0 / s2, 0.0, 0.0, 2.0, 0.0, 1.0 / self.unit])
+    }
+    fn shape_box(&self) -> ([f64; 3], [f64; 3]) {
+        ([0.0, 0.0, 0.0], [0.0, 0.0, 1.0])
+    }
+    fn guess(&self, loc: f64, sd: f64) -> Option<[f64; 3]> {
+        Some([loc, libm::log(sd), 0.5])
+    }
+    fn pinned(&self, _theta: &[f64; 3]) -> Vec<[f64; 3]> {
+        vec![[0.0, 1.0, 0.0], self.dir]
+    }
+}
+
+/// `n` rows of a fixed spread, each of weight 1.
+fn spread(n: usize) -> Start {
+    buffered(
+        &(0..n)
+            .map(|i| (((i * 7) % n) as f64 / n as f64 - 0.5, 1.0))
+            .collect::<Vec<_>>(),
+    )
+}
+
+/// A maximum held on a pinned coordinate's bound starts where the profile
+/// falls by the likelihood-ratio test's `χ²₁` within `min(1.96/4,
+/// √(0.2 · unit))` of the bound: at `unit = 0.05` that reach is 0.1, where
+/// `c n = 10` falls by 2, short of 3.84.
+#[test]
+fn an_edge_maximum_starts_only_where_the_profile_falls_within_its_reach() {
+    let n = 40;
+    for (unit, starts) in [(0.05, false), (10.0, true)] {
+        let lik = Edge {
+            c: 10.0 / n as f64,
+            unit,
+            dir: [0.0, 0.0, 1.0],
+        };
+        let got = spread(n).fit(&lik, None);
+        assert_eq!(got.is_some(), starts, "{unit}: {got:?}");
+    }
+}
+
+/// An edge coordinate whose unit standard error is infinite pins nothing: no
+/// start, however steeply the likelihood falls from it.
+#[test]
+fn an_edge_coordinate_without_information_is_no_start() {
+    let n = 40;
+    let lik = Edge {
+        c: 10.0 / n as f64,
+        unit: 1e-320,
+        dir: [0.0, 0.0, 1.0],
+    };
+    // 1 / unit overflows to an information of infinity.
+    assert!(spread(n).fit(&lik, None).is_none());
+    let lik = Edge {
+        c: 10.0 / n as f64,
+        unit: 1e308,
+        dir: [0.0, 0.0, 10.0],
+    };
+    assert!(spread(n).fit(&lik, None).is_none(), "unit = ∞");
+}
+
+/// A pinned quantity with no free direction, here a fixed location, has no
+/// precision: no start.
+#[test]
+fn a_pinned_coordinate_held_fixed_is_no_start() {
+    let lik = Edge {
+        c: 0.0,
+        unit: 1.0,
+        dir: [1.0, 0.0, 0.0],
+    };
+    assert!(spread(40).fit(&lik, Some(0.0)).is_none());
+}
+
+/// A buffer of no weight is not tried: its wait stays 0.
+#[test]
+fn an_empty_or_overflowing_buffer_waits_for_nothing() {
+    let lik = Edge {
+        c: 0.0,
+        unit: 1.0,
+        dir: [0.0, 0.0, 1.0],
+    };
+    for rows in [vec![], vec![(1.0, 1e308), (2.0, 1e308)]] {
+        let mut s = Start {
+            rows: rows.iter().map(|&(y, w)| [y, w]).collect(),
+            ..Start::default()
+        };
+        assert!(s.fit(&lik, None).is_none());
+        assert_eq!((s.wait, s.cand.len()), (0, 0), "{rows:?}");
+    }
+}
+
+/// While it backs off after a try that fell short, a warm start is tried only
+/// once the Kish ratio is down to what that try asked for.
+#[test]
+fn a_backing_off_start_waits_for_its_kish_ratio() {
+    let lik = Edge {
+        c: 0.0,
+        unit: 1.0,
+        dir: [0.0, 0.0, 1.0],
+    };
+    let mut s = spread(10);
+    assert!(s.fit(&lik, None).is_none(), "ten rows are too few");
+    assert_eq!(s.cand.len(), 3);
+    assert!(s.wait > 0);
+    s.push(0.1, 1.0, 100);
+    let before = s.clone();
+    assert!(s.fit(&lik, None).is_none());
+    assert_eq!(s, before);
+}
