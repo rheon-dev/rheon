@@ -38,3 +38,39 @@ line_has = "while high - low > 1 {"
 kind = "loop"
 why = """at `high - low == 1` the middle is `low` again, which is refused, so \
 `low` stays and the halving never ends"""
+
+[[tolerated]]
+file = "crates/rheon-polars/src/bank/cap_grown.rs"
+function = "least_cap"
+mutation = "replace - with +"
+line_has = "while high - low > 1 {"
+kind = "loop"
+why = """`high + low > 1` holds for any two caps, so at `high - low == 1` the \
+middle is `low` again, which is refused, and the halving never ends"""
+
+[[tolerated]]
+file = "crates/rheon-polars/src/bank/cap_grown.rs"
+function = "least_cap"
+mutation = "replace / with %"
+line_has = "let mid = low + (high - low) / 2;"
+kind = "loop"
+why = """the middle is `low` where the gap is even, which is refused, so \
+`low` stays and the halving never ends"""
+
+[[tolerated]]
+file = "crates/rheon-polars/src/bank/cap_grown.rs"
+function = "least_cap"
+mutation = "replace - with +"
+line_has = "let mid = low + (high - low) / 2;"
+kind = "loop"
+why = """the middle is past `high` and takes the settings, so `high` rises and \
+the gap never closes"""
+
+[[tolerated]]
+file = "crates/rheon-polars/src/bank/cap_grown.rs"
+function = "least_cap"
+mutation = "replace - with /"
+line_has = "let mid = low + (high - low) / 2;"
+kind = "loop"
+why = """`high / low / 2` is 0 once `high` is under twice `low`, so the middle \
+is `low`, which is refused, and the halving never ends"""
