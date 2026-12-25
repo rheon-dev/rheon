@@ -75,8 +75,8 @@ fn learn(m: &mut EwRidge, n: usize, absent: impl Fn(usize, usize) -> bool) -> Ro
             .map(|j| (!absent(j, t)).then(|| x[0] - x[1] + j as f64 + 0.1 * lcg(&mut s)))
             .collect();
         rows.w.push(w);
-        for j in 0..targets {
-            rows.present[j].push(y[j].is_some());
+        for (present, y) in rows.present.iter_mut().zip(&y) {
+            present.push(y.is_some());
         }
         m.step(&x, &y, 1.0, w);
     }
