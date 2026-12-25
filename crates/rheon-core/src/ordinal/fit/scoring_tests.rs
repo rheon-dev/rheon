@@ -150,6 +150,22 @@ fn a_fit_short_of_its_stop_takes_the_most_passes_and_no_more() {
     assert_eq!((got.passes, got.converged), (FIT_PASSES, false), "{got:?}");
 }
 
+/// Far from the optimum, at a decrement well above [`DECREMENT_CONVERGED`]
+/// of the fit's weight, a step is judged by the objective's own value, not by
+/// its slopes alone.
+#[test]
+fn a_step_far_from_the_optimum_is_judged_by_the_objective() {
+    let rows = three_classes(40, 3);
+    OBJECTIVE_READS.set(0);
+    let got = fit_at(OrdinalLink::Logit, &rows, 1.0, 3.0);
+    let reads = OBJECTIVE_READS.get();
+    assert!(
+        got.converged && reads >= 2,
+        "{reads} reads in {}",
+        got.passes
+    );
+}
+
 /// One exact-step call with no top-up.
 struct Step {
     link: OrdinalLink,
@@ -240,12 +256,12 @@ fn a_direction_with_no_ascent_is_taken_whole() {
     }
 }
 
-/// The root of `ψ'` is found by regula falsi, which reads it a few times; a
-/// bisection to the same width reads it about 40 times.
-#[test]
-fn the_exact_steps_root_is_found_in_few_reads() {
+/// The reads of `ψ'` over 3,000 seeded steps whose lengths, row weights and
+/// `g'Δ` over the length squared lie in the three ranges, for those whose
+/// root is inside `(0, 1)`: how many, their mean and their most.
+fn reads_of_roots(len: (f64, f64), w: (f64, f64), gd: (f64, f64)) -> (u32, f64, u32) {
     let mut s = 7_u64;
-    let mut uniform = move |lo: f64, hi: f64| {
+    let mut uniform = move |(lo, hi): (f64, f64)| {
         s = s.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
         lo + (hi - lo) * (s >> 11) as f64 / (1u64 << 53) as f64
     };
@@ -256,29 +272,45 @@ fn the_exact_steps_root_is_found_in_few_reads() {
     ];
     let (mut roots, mut reads, mut most) = (0_u32, 0_u32, 0_u32);
     for case in 0..3000 {
-        let t0 = uniform(-1.5, -0.5);
-        let scale = uniform(0.1, 3.0);
+        let t0 = uniform((-1.5, -0.5));
+        let scale = uniform(len);
         let step = Step {
             link: links[case % 3],
-            theta: [t0, t0 + uniform(0.2, 1.2)],
-            x: [uniform(-1.5, 1.5), uniform(-1.5, 1.5)],
-            beta: [uniform(-0.7, 0.7), uniform(-0.7, 0.7)],
-            d: std::array::from_fn(|_| scale * uniform(-1.0, 1.0)),
-            y: (uniform(0.0, 3.0) as usize).min(2),
-            w: uniform(0.3, 4.0),
-            gd: uniform(0.01, 2.0) * scale * scale,
+            theta: [t0, t0 + uniform((0.2, 1.2))],
+            x: [uniform((-1.5, 1.5)), uniform((-1.5, 1.5))],
+            beta: [uniform((-0.7, 0.7)), uniform((-0.7, 0.7))],
+            d: std::array::from_fn(|_| scale * uniform((-1.0, 1.0))),
+            y: (uniform((0.0, 3.0)) as usize).min(2),
+            w: uniform(w),
+            gd: uniform(gd) * scale * scale,
         };
         SLOPE_READS.set(0);
-        let t = step.scale(None);
-        if t < 1.0 {
+        if step.scale(None) < 1.0 {
             let n = SLOPE_READS.get();
             roots += 1;
             reads += n;
             most = most.max(n);
         }
     }
-    let mean = f64::from(reads) / f64::from(roots);
+    (roots, f64::from(reads) / f64::from(roots), most)
+}
+
+/// The root of `ψ'` is found by regula falsi, which reads it a few times; a
+/// bisection to the same width reads it about 40 times. Over the short steps
+/// here it takes 15.0 reads a root (1,945 roots, 41 the most).
+#[test]
+fn the_exact_steps_root_is_found_in_few_reads() {
+    let (roots, mean, most) = reads_of_roots((0.1, 3.0), (0.3, 4.0), (0.01, 2.0));
     assert!(roots > 1000, "{roots}");
-    // 15.0 reads a root over these 1,945, 41 the most.
     assert!(mean < 18.0, "{mean} reads a root, {most} the most");
+}
+
+/// Long steps curve `ψ'` so that regula falsi would keep one end for good;
+/// halving that end's value when the other moves twice running (Illinois)
+/// keeps every root here within 41 reads.
+#[test]
+fn a_long_steps_root_does_not_stall_at_one_end() {
+    let (roots, mean, most) = reads_of_roots((1.0, 10.0), (1.0, 20.0), (2.0, 50.0));
+    assert!(roots > 1000, "{roots}");
+    assert!(most < 60, "{mean} reads a root, {most} the most");
 }

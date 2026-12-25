@@ -1400,6 +1400,8 @@ impl Problem<'_> {
     /// the middle classes was passed over (a cloglog stream of 100,000
     /// rows, its start ended at its room on thresholds 0 apart).
     pub(crate) fn objective(&self, params: &[f64], theta: &mut Vec<f64>, cats: &mut Cats) -> f64 {
+        #[cfg(test)]
+        OBJECTIVE_READS.with(|n| n.set(n.get() + 1));
         thresholds_into(&params[..self.q], theta);
         let beta = &params[self.q..];
         let mut s = 0.0;
@@ -1928,6 +1930,12 @@ pub(crate) fn exact_scale(
 #[cfg(test)]
 thread_local! {
     pub(crate) static SLOPE_READS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+// The times a fit's objective was read, for the test of which steps it judges.
+#[cfg(test)]
+thread_local! {
+    pub(crate) static OBJECTIVE_READS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
 /// The most passes [`exact_scale`]'s root takes.
