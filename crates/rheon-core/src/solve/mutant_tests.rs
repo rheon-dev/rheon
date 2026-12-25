@@ -157,16 +157,24 @@ fn the_lanes_factorize_the_matrix_two_at_a_time() {
             let a = spd(n, n as u64 + 1);
             let mut l = square(&a, n);
             let before = SHORT_COLUMNS.with(|t| t.get());
+            let vectors = VECTORS.with(|t| t.get());
             let r = pulp::Simd::vectorize(simd, Lanes(l.as_mut().try_as_col_major_mut().unwrap()));
             assert_eq!(r, Ok(()), "order {n}");
             // Only a column shorter than a vector goes a row at a time: the one
             // of length 1 here.
             assert_eq!(SHORT_COLUMNS.with(|t| t.get()) - before, 1, "order {n}");
+            // Every other column is worked in just the vectors that cover it,
+            // none twice.
+            let cover: usize = (2..=n).map(|len| len.div_ceil(2)).sum();
+            assert_eq!(VECTORS.with(|t| t.get()) - vectors, cover, "order {n}");
             let err = off(&l, &a, n);
             assert!(err < 1e-12, "order {n}: {err}");
         }
     });
 }
+
+/// One way of factoring a packed matrix, with what it may add to it.
+type Variant = fn(&mut FactorWork, &[f64], &[f64], &[f64], &[f64]) -> Option<SpdFactor>;
 
 /// A factorization into a held matrix of the right order refills it where
 /// it is, each rung's matrix made from the packed triangle: the factor is
@@ -205,11 +213,7 @@ fn a_packed_system_is_factorized_as_the_dense_one() {
         let r = vec![1.0; k];
         let zeros = vec![0.0; k];
         // Each variant with no ridge and no shrinkage, so its system is `a`.
-        #[allow(clippy::type_complexity)]
-        let variants: [(
-            &str,
-            fn(&mut FactorWork, &[f64], &[f64], &[f64], &[f64]) -> Option<SpdFactor>,
-        ); 3] = [
+        let variants: [(&str, Variant); 3] = [
             ("ridged", |w, c, _, _, _| w.factor_ridged(c, 0.0, 5)),
             ("shrunk", |w, c, z, _, _| w.factor_shrunk(c, 1.0, z, 5)),
             ("toward", |w, c, _, r, g| {
@@ -369,7 +373,7 @@ fn certified(l: &[[f64; 3]; 3]) -> bool {
             return false;
         }
         z[i] = (1.0 + s) / l[i][i];
-        for v in &l[i][..=i] {
+        for &v in l[i].iter().take(i + 1) {
             top = top.max(v.abs());
         }
     }
@@ -392,9 +396,9 @@ fn the_inverses_certificate_is_its_bound() {
                 [-a * shape[0], 2.0, 0.0],
                 [a * shape[1], -a * shape[2], 0.5],
             ];
-            for i in 0..3 {
-                for j in 0..=i {
-                    f.l[(i, j)] = l[i][j];
+            for (i, row) in l.iter().enumerate() {
+                for (j, &v) in row.iter().enumerate().take(i + 1) {
+                    f.l[(i, j)] = v;
                 }
             }
             let want = certified(&l);

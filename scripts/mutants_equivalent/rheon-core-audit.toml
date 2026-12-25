@@ -220,17 +220,11 @@ file = "crates/rheon-core/src/audit.rs"
 function = "Audit::merged_sketch"
 mutation = "replace |= with &="
 line_has = "*ra |= *rb;"
-why = """two clock-windowed sketches reach the merge only when \
-`sketch_refusal` passes them (`merge_with` drops the sketch otherwise), and \
-it refuses where either has `on_rows` set: both flags are `false`, and \
-`false | false` is `false & false`"""
+why = "`sketch_refusal` refuses either with `on_rows`, so both flags are false here"
 
 [[equivalent]]
 file = "crates/rheon-core/src/audit.rs"
 function = "Audit::merge_with"
 mutation = "replace > with >="
 line_has = "if d.steps > 0 {"
-why = """they differ only where `d.steps = 0`, and then `d.max_step` is 0, its \
-start, since only a counted step writes it: with `c.steps > 0` the mutant \
-takes `c.max_step.max(0)`, a step being 0 or more, and with `c.steps = 0` \
-it copies 0 over 0"""
+why = "differs only at `d.steps = 0`, where `d.max_step` is 0: the maximum or copy is the same"

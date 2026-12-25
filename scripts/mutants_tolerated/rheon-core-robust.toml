@@ -1,0 +1,85 @@
+[[tolerated]]
+file = "crates/rheon-core/src/robust.rs"
+function = "<impl OnlineModel for Robust>::step_row_into"
+mutation = "replace && with ||"
+line_has = "if nudge.is_finite() && aged > 0.0 {"
+kind = "input-bound"
+why = """`aged` is 0 or `nudge` not finite only with weights near 5e-324, \
+past the input bound"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/robust.rs"
+function = "<impl OnlineModel for Robust>::step_row_into"
+mutation = "replace > with >="
+line_has = "if nudge.is_finite() && aged > 0.0 {"
+kind = "input-bound"
+why = "as `replace && with ||` on this line"
+
+[[tolerated]]
+file = "crates/rheon-core/src/robust/quantile_refit.rs"
+function = "Robust::refit_quantile"
+mutation = "replace < with <="
+line_has = """                            scale = Some(h / width);
+                            let inside = kish_of_weights_where(&v, |i| r[i].abs() < h);"""
+kind = "tie"
+why = """the band's Kish count of rows in a pass (the converged fit's count, \
+indented less, is a separate line): they part only at a residual exactly the \
+band's half-width, `|r_i| = h`, a continuous statistic against the scale \
+times the width"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/robust/quantile_refit.rs"
+function = "Robust::refit_quantile"
+mutation = "replace < with <="
+line_has = """            Some(h) => {
+                let inside = kish_of_weights_where(&v, |i| r[i].abs() < h);"""
+columns = [71]
+kind = "tie"
+why = """the converged fit's Kish count of the band's rows, the pass's twin above: \
+they part only at a residual exactly the band's half-width, `|r_i| = h`, a \
+continuous statistic against the scale times the width. The count's other \
+mutants are caught: a band of exactly a row a coefficient is rebuilt as \
+the stream, its rows counted one each \
+(`a_converged_band_of_a_row_a_coefficient_is_rebuilt_as_the_stream`)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/robust/quantile_refit.rs"
+function = "Robust::refit_quantile"
+mutation = "replace match guard !done && (accel_maj || matches!(pass, Pass::Newton(_))) with true"
+line_has = "if !done && (accel_maj || matches!(pass, Pass::Newton(_))) =>"
+kind = "below-error"
+why = """on the pass the stop accepts, the mutant also damps the step: a \
+step that moves no fitted value by more than `1e-10` of the scale, which \
+lowers `F` or raises it within `F`'s rounding, so `damped_step` returns it \
+whole. Measured over 120 streams (seeds 200-239 at `τ` 0.5, 0.9 and 0.25, \
+400 rows, refit at 300): 0 of 48,000 predictions moved"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/robust/quantile_refit.rs"
+function = "majorizer_row"
+mutation = "replace < with <="
+line_has = """fn majorizer_row(rows: &Rows<'_>, r: &[f64], i: usize, h: f64, tau: f64) -> RowUpdate {
+    let step = if r[i].abs() < h {"""
+kind = "tie"
+why = """at `|r| = h` the two arms are the same target in real arithmetic, \
+`r + 2h(τ − ½) = 2hτ` at `r = h` and `2h(τ − 1)` at `r = −h`, `2hψ(r)` \
+either way; they part only at a residual exactly the band's half-width, \
+and then by its rounding"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/robust/quantile_refit.rs"
+function = "smoothed_check"
+mutation = "replace < with <="
+line_has = "    if r.abs() < h {"
+kind = "tie"
+why = """at `|r| = h` both arms are `τh` (or `(τ − 1)h` at `r = −h`) in real arithmetic, the loss being continuous there; they part only at a residual exactly the band's half-width, and then by rounding."""
+
+[[tolerated]]
+file = "crates/rheon-core/src/robust/quantile_refit.rs"
+function = "stream_row"
+mutation = "replace < with <="
+line_has = """fn stream_row(rows: &Rows<'_>, r: &[f64], i: usize, h: f64, tau: f64) -> RowUpdate {
+    if r[i].abs() < h {"""
+columns = [19]
+kind = "tie"
+why = """a row at `|r| = h` exactly, a residual against the scale times the width, is a band row or a nudge; the two part nowhere else."""

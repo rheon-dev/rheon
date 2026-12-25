@@ -392,6 +392,24 @@ fn the_cut_is_at_wide_shares_columns() {
     });
 }
 
+/// The columns are read from 256 columns on, the order from which the full
+/// solve is cut in two: a narrower fit, 200 features here, keeps the full
+/// solve's shares to the bit.
+#[test]
+fn under_256_columns_the_shares_stay_the_full_solves() {
+    let k = 200;
+    let s = Stream::of(Design::Factors, 2 * k, k, 3);
+    let mut m = wide(k);
+    run_to(&mut m, &s, 0, 1.0);
+    let p = m.ready.pending[0].clone().unwrap();
+    assert!(p.numbers && p.shares.get().is_none());
+    let before = COLUMNS_TAKEN.with(std::cell::Cell::get);
+    let edf = m.ready.edf_at(0);
+    assert_eq!(COLUMNS_TAKEN.with(std::cell::Cell::get), before);
+    let (want, _) = p.shares_of(&p.factor.inverse_diagonal(k));
+    assert_eq!(edf.to_bits(), want.to_bits());
+}
+
 fn reload(m: &EwRidge) -> EwRidge {
     let bytes = rmp_serde::to_vec_named(&m.state()).unwrap();
     EwRidge::restore(&rmp_serde::from_slice(&bytes).unwrap()).unwrap()

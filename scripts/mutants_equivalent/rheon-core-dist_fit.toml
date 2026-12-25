@@ -733,7 +733,7 @@ file = "crates/rheon-core/src/dist_fit/fit2.rs"
 function = "Fit2::learn"
 mutation = "replace < with <="
 line_has = "lo[k] < hi[k]"
-why = """the two part only where `lo == hi`, a fixed location of the normal's lattice, where `step_in_box` holds the coordinate on its first solve's direction and solves the rest again: the same step"""
+why = """the two part only where `lo == hi`, a fixed location of the normal's lattice. With `cur` there too, any gradient that is a number is `<= 0` or `>= 0`, so the second half of the condition already holds the coordinate. Only a damaged state whose location is not the fixed one would part them (`theta_in_bounds` does not read the fixed location)"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/dist_fit/weibull.rs"
@@ -770,7 +770,7 @@ file = "crates/rheon-core/src/dist_fit/t_fit.rs"
 function = "eval_lattice"
 mutation = "replace > with >="
 line_has = "if !(s > 0.0 && s.is_finite()) {"
-why = """a scale of 0 let through is refused by `interval_eval`, which wants `scale_hint > 0`"""
+why = "With `||` or `>=`, the two differ only for a scale of 0 or infinity, which `interval_eval`'s first check (`scale_hint > 0.0 && scale_hint.is_finite()`) refuses the same way; nothing before it has an effect."
 
 [[equivalent]]
 file = "crates/rheon-core/src/dist_fit/trusted.rs"
@@ -785,3 +785,435 @@ function = "Shape::lower_es"
 mutation = "delete -"
 line_has = "self.a + hi * hi * self.g_partial(-x / hi)"
 why = """`g_partial(m)` reads `m` through `tau * tau` and `log_density(tau)`, both even: the same bits"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/ged/fit.rs"
+function = "obs_at"
+mutation = "replace || with &&"
+line_has = "if z == 0.0 || !z.is_finite() {"
+why = """every `z` the guard refuses leaves an entry that is not finite, which the \
+last check refuses: at `z = 0`, `o_mm = ν(ν−1)·0/0` is NaN; at an infinite `z`, \
+`T = ∞` makes `o_ss` infinite; NaN carries through"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/ged/fit.rs"
+function = "eval_lattice"
+mutation = "replace && with ||"
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = """a scale the mutant lets through (0 or infinite) is refused by \
+`lattice::interval_eval`, whose `scale_hint` it is and which asks for one \
+above 0 and finite; NaN is refused by both forms"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/ged/fit.rs"
+function = "eval_lattice"
+mutation = "replace > with >="
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = """as `replace && with ||` on this line: `lattice::interval_eval` refuses a \
+scale of 0 itself"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/ged/fit.rs"
+function = "info_lattice"
+mutation = "replace > with >="
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = """a scale of 0 let through is refused by `lattice::phase_avg_info`, whose \
+`scale_hint` it is and which asks for one above 0 and finite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/ged/fit.rs"
+function = "info_lattice"
+mutation = "replace && with ||"
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = """a scale the mutant lets through (0 or infinite) is refused by \
+`lattice::phase_avg_info`; NaN is refused by both forms"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/weibull.rs"
+function = "eval_cont"
+mutation = "replace || with &&"
+line_has = "if x <= 0.0 || x.is_nan() {"
+why = """what the guard refuses the last check refuses: at `x <= 0` or NaN, \
+`cw = c (ln x − ln λ)` is −∞ or NaN, so the score in `ln c`, `1 + (1 − u) cw`, \
+is not finite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/weibull.rs"
+function = "eval_cont"
+mutation = "replace && with ||"
+line_has = "if !(c.is_finite() && u.is_finite()) {"
+why = """an infinite `c` or `u` leaves the log density or the score infinite or \
+NaN, which the last check refuses (checked over a grid of extreme inputs: no \
+output moves)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/weibull.rs"
+function = "eval_interval"
+mutation = "replace && with ||"
+line_has = "if !(bx > ax && bx > 0.0) {"
+why = """the two part where `ax` is NaN, or where `bx <= ax`, which gives no \
+width: the quadrature's weights are then not positive and it returns `None`. \
+No caller passes a NaN `ax`, both taking it through `max(0.0)`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/weibull.rs"
+function = "eval_interval"
+mutation = "replace > with >="
+line_has = "if !(bx > ax && bx > 0.0) {"
+why = """`bx >= ax` lets an empty cell through, which the quadrature refuses for \
+having no weight; `bx >= 0` lets `bx = 0` through with `ax < 0`, whose closed \
+form has no probability and returns `None`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/weibull.rs"
+function = "eval_interval"
+mutation = "replace > with >="
+line_has = "let (cwa, ua) = if ax > 0.0 {"
+why = """at `ax = 0` the mutant takes `cwa = c (ln 0 − ln λ) = −∞` and `u_a = 0`; \
+`cwa` is read only where `ax > 0`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/weibull.rs"
+function = "eval_interval"
+mutation = "replace && with ||"
+line_has = "if !(d > 0.0 && d.is_finite()) {"
+why = """`d = −expm1(−du)` is finite wherever it is positive or 0 here, and at \
+`d = 0` the mutant's `ln 0` and score are not finite, so it falls through to \
+the quadrature, which refuses `ax <= 0`, the one way `du = 0` arrives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/weibull.rs"
+function = "eval_interval"
+mutation = "replace > with >="
+line_has = "if !(d > 0.0 && d.is_finite()) {"
+why = "as `replace && with ||` on this line: `d = 0` ends at the same refusal"
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/weibull.rs"
+function = "eval_interval"
+mutation = "replace > with >="
+line_has = "let term_a = if ax > 0.0 { ua * cwa } else { 0.0 };"
+why = "at `ax = 0`, `u_a` and `cwa` are both 0, so `ua * cwa` is the 0 of the other branch"
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/weibull.rs"
+function = "eval_interval"
+mutation = "replace || with &&"
+line_has = "if ax <= 0.0 || ax.is_nan() {"
+why = """a cell with `ax <= 0` reaches here only where its closed form failed; \
+the quadrature's nodes from `ln 0 = −∞` are not numbers, so it returns `None` \
+all the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/weibull.rs"
+function = "eval_interval"
+mutation = "replace > with >="
+line_has = "if l > lmax {"
+why = "at `l == lmax` the assignment leaves `lmax` as it is"
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/weibull.rs"
+function = "eval_interval"
+mutation = "replace && with ||"
+line_has = "if !(sum_w > 0.0 && sum_w.is_finite()) {"
+why = """a sum of 0 let through gives `ln 0 = −∞`, refused by the finiteness \
+check below; a NaN sum is refused by both forms, and the sum is bounded"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/weibull.rs"
+function = "eval_interval"
+mutation = "replace > with >="
+line_has = "if !(sum_w > 0.0 && sum_w.is_finite()) {"
+why = "as `replace && with ||` on this line: a sum of 0 is refused below"
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/weibull.rs"
+function = "<impl Family2 for WeibullCont>::initial_guess"
+mutation = "replace || with &&"
+line_has = "if x <= 0.0 || x.is_nan() {"
+why = """a row at `x <= 0` or NaN let through makes `ln x` −∞ or NaN, the \
+variance NaN, and the guard on it returns `None`, as this one does (the line \
+in `eval_cont` with the same text is equivalent by its own route)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/start.rs"
+function = "Likelihood::limit_edges"
+mutation = "replace Likelihood::limit_edges -> Vec<(usize, bool, bool)> with vec![]"
+line_has = "Vec::new()"
+why = "`vec![]` is `Vec::new()`"
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/start.rs"
+function = "Start::fit"
+mutation = "replace < with <="
+line_has = "&& lo[k] < hi[k]"
+why = """the mutant sends a pinned coordinate held fixed (`lo = hi`, the \
+location under `floc`) to the edge's profile, which is held at the same value \
+and so falls by nothing: no start, as the path the guard leaves it on gives by \
+a unit error of 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/start.rs"
+function = "Start::fit"
+mutation = "replace > with >="
+line_has = "if !(unit.is_finite() && unit > 0.0) {"
+columns = [47]
+why = """at `unit = 0` the reach is 0, the profile is the maximum itself and its \
+ratio 0, short of `χ²₁`: no start either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/start.rs"
+function = "Start::ascend"
+mutation = "replace < with <="
+line_has = "lo[k] < hi[k]"
+why = """a fixed coordinate (`lo = hi = θ`) is excluded by the bound terms \
+anyway, its finite score being at most or at least 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/skewt_fit.rs"
+function = "eval_lattice"
+mutation = "replace > with >="
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = "With `||` or `>=`, the two differ only for a scale of 0 or infinity, which `interval_eval`'s first check (`scale_hint > 0.0 && scale_hint.is_finite()`) refuses the same way; nothing before it has an effect."
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/skewt_fit.rs"
+function = "eval_lattice"
+mutation = "replace && with ||"
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = "With `||` or `>=`, the two differ only for a scale of 0 or infinity, which `interval_eval`'s first check (`scale_hint > 0.0 && scale_hint.is_finite()`) refuses the same way; nothing before it has an effect."
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/skewt_fit.rs"
+function = "info_lattice"
+mutation = "replace > with >="
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = "With `||` or `>=`, the two differ only for a scale of 0 or infinity, which `phase_avg_info`'s first check (`scale_hint > 0.0 && scale_hint.is_finite()`) refuses the same way; nothing before it has an effect."
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/skewt_fit.rs"
+function = "info_lattice"
+mutation = "replace && with ||"
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = "With `||` or `>=`, the two differ only for a scale of 0 or infinity, which `phase_avg_info`'s first check (`scale_hint > 0.0 && scale_hint.is_finite()`) refuses the same way; nothing before it has an effect."
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/t_fit.rs"
+function = "eval_lattice"
+mutation = "replace && with ||"
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = "With `||` or `>=`, the two differ only for a scale of 0 or infinity, which `interval_eval`'s first check (`scale_hint > 0.0 && scale_hint.is_finite()`) refuses the same way; nothing before it has an effect."
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/t_fit.rs"
+function = "info_lattice"
+mutation = "replace > with >="
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = "With `||` or `>=`, the two differ only for a scale of 0 or infinity, which `phase_avg_info`'s first check (`scale_hint > 0.0 && scale_hint.is_finite()`) refuses the same way; nothing before it has an effect."
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/t_fit.rs"
+function = "info_lattice"
+mutation = "replace && with ||"
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = "With `||` or `>=`, the two differ only for a scale of 0 or infinity, which `phase_avg_info`'s first check (`scale_hint > 0.0 && scale_hint.is_finite()`) refuses the same way; nothing before it has an effect."
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/t_fit.rs"
+function = "<impl Likelihood<3, 6> for TLikelihood>::shape_box"
+mutation = "replace <impl Likelihood<3, 6> for TLikelihood>::shape_box -> ([f64; 3], [f64; 3]) with ([0.0; 3], [1.0; 3])"
+line_has = """    fn info(&self, theta: &[f64; 3]) -> Option<[f64; 6]> {
+        let i = info_at(1.0, theta);
+        i.iter().all(|v| v.is_finite()).then_some(i)
+    }
+
+    fn shape_box(&self) -> ([f64; 3], [f64; 3]) {
+        ([0.0, 0.0, 0.0], [0.0, 0.0, ETA_MAX])"""
+why = "`shape_box` is read only by the default `param_box`, which overwrites entries 0 and 1; entry 2 is `(0, 1)` in both, since `ETA_MAX` is 1."
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/t_fit.rs"
+function = "<impl Likelihood<3, 6> for TLatticeLikelihood>::shape_box"
+mutation = "replace <impl Likelihood<3, 6> for TLatticeLikelihood>::shape_box -> ([f64; 3], [f64; 3]) with ([0.0; 3], [1.0; 3])"
+line_has = """    fn info(&self, theta: &[f64; 3]) -> Option<[f64; 6]> {
+        info_lattice(theta, self.h)
+    }
+
+    fn shape_box(&self) -> ([f64; 3], [f64; 3]) {
+        ([0.0, 0.0, 0.0], [0.0, 0.0, ETA_MAX])"""
+why = "`shape_box` is read only by the default `param_box`, which overwrites entries 0 and 1; entry 2 is `(0, 1)` in both, since `ETA_MAX` is 1."
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lognormal.rs"
+function = "lattice_scores"
+mutation = "replace || with &&"
+line_has = """if bx <= ax || bx.is_nan() || ax.is_nan() {"""
+why = """`f64::max` leaves neither end NaN, and a bin with `bx <= ax` let through
+reads `interval_log_prob`'s `-inf`, with the same pit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lognormal.rs"
+function = "lattice_scores"
+mutation = "replace > with >="
+line_has = """let za = if ax > 0.0 {"""
+why = """at `ax = 0` the other arm, `(ln 0 - μ) / s`, is the same `-inf`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lognormal.rs"
+function = "<impl Family2 for LognormalLattice>::eval"
+mutation = "replace > with >="
+line_has = """let za = if ax > 0.0 {"""
+why = """at `ax = 0` the other arm, `(ln 0 - μ) / s`, is the same `-inf` (`s > 0`)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lognormal.rs"
+function = "<impl Family2 for LognormalLattice>::eval"
+mutation = "replace && with ||"
+line_has = """if !(s > 0.0 && s.is_finite()) {"""
+why = """an `s` this lets through (0, infinite or NaN) gives standardised ends that
+are equal, NaN or a slope that is not finite, so the answer is still `None`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lognormal.rs"
+function = "<impl Family2 for LognormalLattice>::eval"
+mutation = "replace > with >="
+line_has = """if !(s > 0.0 && s.is_finite()) {"""
+why = """an `s` this lets through (0, infinite or NaN) gives standardised ends that
+are equal, NaN or a slope that is not finite, so the answer is still `None`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lognormal.rs"
+function = "<impl Family2 for LognormalLattice>::eval"
+mutation = "replace && with ||"
+line_has = """if !(bx > ax && bx > 0.0) {"""
+why = """`ax >= 0`, so `bx > ax` implies `bx > 0`; a bin with `bx <= ax` let through
+has equal ends, which the interval score refuses, and the answer is `None`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lognormal.rs"
+function = "<impl Family2 for LognormalLattice>::eval"
+mutation = "replace > with >="
+line_has = """if !(bx > ax && bx > 0.0) {"""
+why = """`ax >= 0`, so `bx > ax` implies `bx > 0`; a bin with `bx <= ax` let through
+has equal ends, which the interval score refuses, and the answer is `None`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/student_t.rs"
+function = "cdf"
+mutation = "replace < with <="
+line_has = """if z < 0.0 { tail } else { 1.0 - tail }"""
+why = """at `z = ±0` the tail is `½ (1 − 0)`, exactly ½, so `tail` and `1.0 - tail` are
+the same double"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/student_t.rs"
+function = "ppf"
+mutation = "replace || with &&"
+line_has = """if p.is_nan() || !(0.0..=1.0).contains(&p) {"""
+why = """a NaN level fails both sides. A level outside `[0, 1]` let through asks
+`beta_inc_inv` for twice a negative mass, which is NaN, and so is the quantile"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/student_t.rs"
+function = "ppf"
+mutation = "replace < with <="
+line_has = """if p < 0.5 { -t } else { t }"""
+why = """`p == 0.5` returned 0 above, so `p < 0.5` and `p <= 0.5` agree here"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "phase_avg_info"
+mutation = "replace > with >="
+line_has = """if p > 0.0 && p.is_finite() {"""
+why = """`eval_bin` gives finite slopes and `ln p`, or `None`, so a `p` of 0 adds
+nothing and `p` is never infinite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "phase_avg_info"
+mutation = "replace && with ||"
+line_has = """if p > 0.0 && p.is_finite() {"""
+why = """`eval_bin` gives finite slopes and `ln p`, or `None`, so a `p` of 0 adds
+nothing and `p` is never infinite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "phase_avg_info"
+mutation = "replace < with <="
+line_has = """let tail_mass = if dir < 0 { f_edge } else { s_edge };"""
+why = """`dir` is -1 or 1"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "positive_lattice_info"
+mutation = "replace > with >="
+line_has = """if p > 0.0 && p.is_finite() {"""
+why = """`eval_bin` gives finite slopes and `ln p`, or `None`, so a `p` of 0 adds
+nothing and `p` is never infinite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "positive_lattice_info"
+mutation = "replace && with ||"
+line_has = """if p > 0.0 && p.is_finite() {"""
+why = """`eval_bin` gives finite slopes and `ln p`, or `None`, so a `p` of 0 adds
+nothing and `p` is never infinite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "<impl Family2 for NormalLattice>::eval"
+mutation = "replace && with ||"
+line_has = """if !(s > 0.0 && s.is_finite()) {"""
+why = """an `s` of 0 or infinity let through gives ends that are equal, or a
+location slope of 0/0, so the answer is still `None`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "<impl Family2 for NormalLattice>::eval"
+mutation = "replace > with >="
+line_has = """if !(s > 0.0 && s.is_finite()) {"""
+why = """an `s` of 0 or infinity let through gives ends that are equal, or a
+location slope of 0/0, so the answer is still `None`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "<impl Family2 for NormalLattice>::info"
+mutation = "replace && with ||"
+line_has = """if !(s > 0.0 && s.is_finite()) {"""
+why = """`s` of 0 or infinity let through is refused by `phase_avg_info`'s own guard
+on the scale"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "<impl Family2 for NormalLattice>::info"
+mutation = "replace > with >="
+line_has = """if !(s > 0.0 && s.is_finite()) {"""
+why = """`s` of 0 or infinity let through is refused by `phase_avg_info`'s own guard
+on the scale"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/trusted.rs"
+function = "box_step"
+mutation = "replace && with ||"
+line_has = """_ => hi[k].is_finite() && lo[k] < hi[k],"""
+columns = [32]
+why = """a step held at an infinite bound makes the free coordinates' right side
+non-finite, which `solve` refuses, so that pattern gives no step"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/trusted.rs"
+function = "box_step"
+mutation = "replace < with <="
+line_has = """_ => hi[k].is_finite() && lo[k] < hi[k],"""
+columns = [41]
+why = """where `lo == hi`, held at `hi` is the step held at `lo`, tried first and kept
+on a tie"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lognormal.rs"
+function = "<impl Family2 for LognormalLattice>::info"
+mutation = "replace || with &&"
+line_has = """if d <= 0.0 || d.is_nan() {"""
+why = """the score is read only at a wide bin's middle, at or above `floc`; at
+`floc` itself its logarithm is not finite, and the caller leaves such a score
+out"""

@@ -137,6 +137,8 @@ impl FeatureHealth {
 #[cfg(test)]
 mod late_tests;
 #[cfg(test)]
+mod one_memory_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -324,5 +326,29 @@ mod tests {
             ..FeatureHealth::new(2)
         };
         assert!(!slow_only.has_shape(2));
+    }
+}
+
+#[cfg(test)]
+mod aged_tests {
+    use super::*;
+
+    /// A row with a feature that is not finite teaches nothing, and leaves
+    /// every feature's reading a number.
+    #[test]
+    fn a_row_with_a_missing_feature_leaves_the_readings_finite() {
+        let mut h = FeatureHealth::new(2);
+        for i in 0..40 {
+            let v = f64::from(i % 7);
+            h.update(&[v, -v], 0.9, 1.0);
+        }
+        h.update(&[f64::NAN, 1.0], 0.9, 1.0);
+        for i in 0..2 {
+            let (ratio, shift) = h.read(i).expect("a reading");
+            assert!(
+                ratio.is_finite() && shift.is_finite(),
+                "{i}: {ratio} {shift}"
+            );
+        }
     }
 }

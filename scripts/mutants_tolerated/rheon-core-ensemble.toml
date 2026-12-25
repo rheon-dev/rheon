@@ -1,0 +1,38 @@
+[[tolerated]]
+file = "crates/rheon-core/src/ensemble/bagging.rs"
+function = "OnlineBaggingClassifier<M>::draw_k"
+mutation = "replace < with <="
+line_has = "usize::from(reader.next_u01() < (err / (1.0 - err)))"
+kind = "tie"
+why = """the two part only where a uniform draw on `2^-53` steps equals \
+`err / (1 - err)` to the bit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ensemble/bagging.rs"
+function = "OnlineBaggingClassifier<M>::draw_k"
+mutation = "replace < with <="
+line_has = """                }
+            }
+            BaggingMethod::Leveraging(LeveragingRule::Half) => usize::from(reader.next_u01() < 0.5),"""
+kind = "tie"
+why = "the two part only where a uniform draw is 0.5 to the bit, a chance of `2^-53`"
+
+[[tolerated]]
+file = "crates/rheon-core/src/ensemble/bagging.rs"
+function = "OnlineBaggingRegressor<M>::draw_k"
+mutation = "replace < with <="
+line_has = """                reader.next_poisson(self.cfg.lambda_value) as usize
+            }
+            BaggingMethod::Leveraging(LeveragingRule::Half) => usize::from(reader.next_u01() < 0.5),"""
+kind = "tie"
+why = "the two part only where a uniform draw is 0.5 to the bit, a chance of `2^-53`"
+
+[[tolerated]]
+file = "crates/rheon-core/src/ensemble.rs"
+function = "PoolLean::lean"
+mutation = "replace > with >="
+line_has = "if r > 0.0 { r.min(1.0) } else { 0.0 }"
+kind = "rounding"
+why = """they part where `A / B` underflows to `-0.0` (`A = -5e-324`, `B = 4`), \
+which the mutant passes on as the lean: only the sign of a zero, and \
+`s + a (b - s)` is the same"""

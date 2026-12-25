@@ -440,4 +440,26 @@ mod tests {
         bad.slots[0] = 3;
         assert!(bad.read().is_err());
     }
+
+    /// The observers' counts, their slot counts and their radii are one
+    /// entry an observer: a state where any one disagrees is refused.
+    #[test]
+    fn observer_columns_of_unlike_length_are_refused() {
+        let one = || {
+            let mut c = QoCols::default();
+            c.push(Some(&[QoObserver {
+                slots: Vec::new(),
+                adaptive: None,
+            }]));
+            c
+        };
+        assert!(one().read().is_ok());
+        let mut counted = one();
+        counted.per[0] = Some(2);
+        let mut radii = one();
+        radii.radius.push(None);
+        for bad in [counted, radii] {
+            assert!(bad.read().is_err(), "{bad:?}");
+        }
+    }
 }

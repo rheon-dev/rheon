@@ -1,0 +1,69 @@
+[[tolerated]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
+function = "HurdlePool::of"
+mutation = "replace * with /"
+columns = [26]
+line_has = """    ) -> Self {
+        switches::pool();
+        let col = &obs[f * nc..(f + 1) * nc];"""
+kind = "rounding"
+why = """the window starting at `f / nc` still takes one observer of each \
+class, from another feature, and every observer of a class holds the same \
+weight, so only the order the pooled weight is summed in changes: at most 2 \
+ulp of it at 3 classes and 4 at 10, over 2,000,000 draws each; none at whole \
+weights"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
+function = "HoeffdingTreeClassifier::best_candidate_of"
+mutation = "replace / with %"
+line_has = "let r = (i as f64) / denom;"
+kind = "input-bound"
+why = """reached only where `(cut_hi - cut_lo) / denom` is not finite, which \
+needs observed values near the largest double, past the input bound of 1e100"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/nb_prior.rs"
+function = "TwoPartPool::predictive"
+mutation = "replace > with >="
+line_has = "let (p1, q1) = if d > 0.0 && d.is_finite() {"
+kind = "rounding"
+why = """they part only at `d = 0`, which no leaf gives: `n_nz / n` and \
+`n_zero / n` for `p` and `1 - p`, within 1 ulp of 1"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
+function = "class_means_f_stat"
+mutation = "replace || with &&"
+line_has = "if m < 2 || !n_eff.is_finite() || !grand_mean.is_finite() {"
+columns = [36]
+kind = "input-bound"
+why = """the mean of finite means is finite, and where the sum of the sizes is infinite the sum of the degrees of freedom, each a size less 1, is too and the next test refuses; a Kish size is at most the class's row count, so the two could part only past any reachable state"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
+function = "PooledClipPlan::clip"
+mutation = "replace < with <="
+line_has = """
+                let s = o0.s + o1.s + d1 * d1 * nr1;
+                let mean = o0.mean + d1 * r1;
+                let dx = x - mean;
+                let bound = scale_safe * s;
+                if dx * dx < bound && bound.is_finite() && mean.abs() < 1e300 {"""
+columns = [28]
+kind = "below-error"
+why = """at `dx² == bound` exactly, the two part only where the pooled squares are subnormal, and `s` then holds few bits: with `s = 1e-322` over two classes of ten unit weights and a span of 4, `x = 9.1647e-162` is kept by one and clamped to `8.891e-162` by the other, 3%, under the error of `s` itself (about 5%)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
+function = "PooledClipPlan::clip"
+mutation = "replace < with <="
+line_has = """
+                let s = s1 + o2.s + d2 * d2 * nr2;
+                let mean = m1 + d2 * r2;
+                let dx = x - mean;
+                let bound = scale_safe * s;
+                if dx * dx < bound && bound.is_finite() && mean.abs() < 1e300 {"""
+columns = [28]
+kind = "below-error"
+why = """at `dx² == bound` exactly, the two part only where the pooled squares are subnormal, and `s` then holds few bits: with `s = 1e-322` over two classes of ten unit weights and a span of 4, `x = 9.1647e-162` is kept by one and clamped to `8.891e-162` by the other, 3%, under the error of `s` itself (about 5%)"""

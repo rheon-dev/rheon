@@ -1,5 +1,33 @@
 [[equivalent]]
 file = "crates/rheon-core/src/qp.rs"
+function = "jacobi_eigh"
+mutation = "replace > with =="
+line_has = "let t = if tau.abs() > 1e150 {"
+why = """the branch is never taken: a rotation is made only for `|a_pq| > 1e-16 frob_scale` (at least the largest entry), and no diagonal difference passes `2n` times that, so `|tau|` is under `n·1e16`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/qp.rs"
+function = "jacobi_eigh"
+mutation = "replace > with >="
+line_has = "let t = if tau.abs() > 1e150 {"
+why = """as `replace > with ==` on this line: `|tau|` is under `n·1e16`, never 1e150"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/qp.rs"
+function = "jacobi_eigh"
+mutation = "replace / with %"
+line_has = "0.5 / tau"
+why = """the line is in the branch of `|tau| > 1e150`, which no input takes: `|tau|` is under `n·1e16`, as said of `replace > with ==`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/qp.rs"
+function = "jacobi_eigh"
+mutation = "replace / with *"
+line_has = "0.5 / tau"
+why = """as `replace / with %` on this line: the branch is never taken"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/qp.rs"
 function = "kkt_residuals"
 mutation = "replace > with >="
 line_has = "if (at_lo && a[i] > 0.0) || (at_hi && a[i] < 0.0) {"

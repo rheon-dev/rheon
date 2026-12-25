@@ -1239,3 +1239,11 @@ mod accessor_tests;
 #[cfg(test)]
 #[path = "isotonic/mutant_tests.rs"]
 mod mutant_tests;
+
+#[cfg(test)]
+#[path = "isotonic/ac_tests.rs"]
+mod ac_tests;
+
+#[cfg(test)]
+#[path = "isotonic/late_rows_tests.rs"]
+mod late_rows_tests;

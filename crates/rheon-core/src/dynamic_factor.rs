@@ -899,3 +899,35 @@ impl OnlineModel for DynamicFactor {
         self.n_out()
     }
 }
+
+#[cfg(test)]
+mod bytes_tests {
+    use super::*;
+
+    /// The bytes are the fixed part and the rows the start still holds.
+    #[test]
+    fn the_bytes_grow_by_the_rows_the_start_holds() {
+        let cfg = DynamicFactorCfg {
+            n_targets: 3,
+            factors: 1,
+            factor_order: 1,
+            fit_intercept: true,
+            params: None,
+            smooth_lag: None,
+            decay: crate::Decay::Lam(1.0),
+            min_weight: 0.0,
+            max_state_bytes: None,
+        };
+        let fixed = cfg.fixed_bytes().expect("small");
+        let mut m = DynamicFactor::new(cfg).unwrap();
+        assert_eq!(m.state_bytes(), fixed);
+        let y = [Some(1.0), Some(-1.0), Some(0.5)];
+        crate::OnlineModel::step(&mut m, &[], &y, 1.0, 1.0);
+        let held = m.start.as_ref().expect("starting").rows.len() as u64;
+        assert!(held > 0);
+        assert_eq!(m.state_bytes(), fixed + 8 * held);
+    }
+}
+
+#[cfg(test)]
+mod aw_tests;

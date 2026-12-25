@@ -782,6 +782,15 @@ fn solve_with_fixed_columns(
     Some(outcome)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// A lower iteration limit for [`solve_qp`] on this thread, for the tests
+    /// of what a caller does with [`QpStatus::MaxIter`]: no input is known to
+    /// reach the real one.
+    pub(crate) static MAX_ITER_CAP: std::cell::Cell<Option<usize>> =
+        const { std::cell::Cell::new(None) };
+}
+
 /// Solve `min_{x in R^d} 0.5 x^T H x - c^T x` subject to `lo <= x <= hi`
 /// and optional `a^T x = rhs`, starting from a primal-feasible `x_init`.
 ///
@@ -997,6 +1006,8 @@ pub fn solve_qp(
     work.tried.resize(d, false);
 
     let max_iter = (10 * d).max(200);
+    #[cfg(test)]
+    let max_iter = MAX_ITER_CAP.get().map_or(max_iter, |cap| cap.min(max_iter));
     let mut zero_steps = 0usize;
     let mut last_dropped = [None; 2];
     // How far the last full step left the free set from stationary, where it
@@ -2158,6 +2169,9 @@ fn jacobi_eigh(a_in: &[f64], n: usize) -> (Vec<f64>, Vec<f64>) {
 }
 
 #[cfg(test)]
+#[path = "qp_mutant_tests.rs"]
+mod mutant_tests;
+#[cfg(test)]
 #[path = "qp_tests.rs"]
 mod tests;
 
@@ -2165,6 +2179,15 @@ mod tests;
 #[path = "qp_optimality_tests.rs"]
 mod optimality_tests;
 
+#[cfg(test)]
+#[path = "qp_second_linalg_tests.rs"]
+mod second_linalg_tests;
+// Named to run first of this module's tests: a mutant of the refinement that
+// stops early also loops on an exact sum, and the test that fails it must run
+// before the tests it hangs.
+#[cfg(test)]
+#[path = "qp_second_subproblem_tests.rs"]
+mod bordered_tests;
 #[cfg(test)]
 mod parts_tests;
 

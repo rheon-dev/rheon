@@ -354,4 +354,17 @@ mod tests {
         assert!(bound <= compact + compact / 4, "{bound} vs {compact}");
         let _ = named;
     }
+
+    /// A Kish sum is written as one number or two, and is counted as two.
+    #[test]
+    fn a_kish_sum_is_counted_as_two_numbers() {
+        struct Kish;
+        impl serde::Serialize for Kish {
+            fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+                s.serialize_newtype_struct(crate::sqsum::KISH_SUM, &1.5f64)
+            }
+        }
+        assert_eq!(encoded_len_bound(&Kish), HEADER + 2 * NUMBER);
+        assert_eq!(encoded_len_bound(&Kish), 23);
+    }
 }

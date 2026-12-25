@@ -299,6 +299,8 @@ impl LowerTriangle {
             && keep.is_none_or(f64::is_finite)
             && std[..k].iter().all(|&s| (1e-150..=1e150).contains(&s));
         if fast {
+            #[cfg(test)]
+            CORR_LANES.with(|n| n.set(n.get() + 1));
             crate::shrink::dispatch_simd(UpperRowsCorrLanes {
                 c: &self.v,
                 k,
@@ -477,6 +479,12 @@ impl<'de> Deserialize<'de> for LowerTriangle {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         Vec::<f64>::deserialize(d).map(Self::from)
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The correlation reads this thread has taken on the lanes.
+    pub(in crate::ewcov) static CORR_LANES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 struct UpperRowsCorrLanes<'a> {
@@ -744,3 +752,6 @@ mod tests {
         assert_ne!(odd, LowerTriangle::from(vec![1.0, 3.0]));
     }
 }
+
+#[cfg(test)]
+mod mutant_tests;

@@ -112,3 +112,11 @@ function = "accumulate"
 mutation = "replace * with /"
 line_has = "let width = if threads > 1 && k >= 2 * FOLD_BAND_MIN {"
 why = "as `replace > with <` here: a band width moves which thread sums a column, not the sum"
+
+[[equivalent]]
+file = "crates/rheon-core/src/gaps.rs"
+function = "Grams::update_with"
+mutation = "delete match arm 0"
+line_has = "0 => {}"
+why = """every Gram has a reader (a split moves only some of its targets, and \
+`Acc::has_shape` refuses a Gram nobody reads), so no flag is 0"""

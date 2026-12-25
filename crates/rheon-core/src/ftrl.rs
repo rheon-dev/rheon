@@ -3078,3 +3078,7 @@ mod standardize_tests;
 #[cfg(test)]
 #[path = "ftrl/survivor_tests.rs"]
 mod survivor_tests;
+
+#[cfg(test)]
+#[path = "ftrl/late_row_tests.rs"]
+mod late_row_tests;

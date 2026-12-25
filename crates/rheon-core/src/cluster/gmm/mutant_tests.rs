@@ -370,3 +370,18 @@ fn a_state_of_the_wrong_shape_is_refused() {
     one.last_fewer = Some(fit(0));
     assert!(!one.has_shape());
 }
+
+/// Rows whose weighted squared distances all underflow to 0 give no start,
+/// whichever row is drawn first: no second centre is drawn from weights that
+/// are all 0.
+#[test]
+fn rows_whose_distances_underflow_give_no_start() {
+    let mut cfg = GmmCfg::new(1, 2, GmmCovariance::Full);
+    cfg.reg_covar = GmmRegCovar::Absolute(1e-6);
+    let xs = [0.0, 0.0, 0.0, 1e-160];
+    let ws = [1e-5; 4];
+    for seed in 0..64 {
+        let got = kmeanspp(&cfg, &xs, &ws, 2, &mut SplitMix64::new(seed), None);
+        assert!(got.is_none(), "seed {seed}");
+    }
+}

@@ -318,25 +318,143 @@ every diagonal but `-0.0`, a zero pivot the factorization refuses either way"""
 [[equivalent]]
 file = "crates/rheon-core/src/solve.rs"
 function = "llt_lanes"
-mutation = "replace % with /"
-line_has = "let tail = len % lanes != 0;"
-why = """a pass with the moved-up vector where the count divides computes the last \
-full vector's rows twice, in the same pass and from the same values, so to the \
-same bits: `len / lanes != 0` here is always true and changes no number"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/solve.rs"
-function = "llt_lanes"
-mutation = "replace % with +"
-line_has = "let tail = len % lanes != 0;"
-why = """as `len / lanes` there: the moved-up vector computed where the count \
-divides writes the last full vector's rows again with the same bits"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/solve.rs"
-function = "llt_lanes"
 mutation = "replace - with /"
 line_has = "let last = full.min(if tail { group - 1 } else { group });"
 why = """it only lets the last pass hold `group` full vectors beside the moved-up \
 one instead of `group - 1`: how many sums are held in registers at once, not \
 which products each takes or in what order"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/solve.rs"
+function = "factorize_shrunk_plus_into"
+mutation = "replace && with ||"
+line_has = "    let diag = |i: usize| entry(crate::ewcov::row_at(i) + i);\n    let trace: f64 = (0..k).map(diag).sum();\n    let base = jitter_base(trace, k, diag);\n    let threads = crate::pieces::degree();\n    if !(l.nrows() == k && l.ncols() == k) {"
+why = """`l` is the spare's matrix, `k x k` (`FactorWork::spare` gives only a factor of order \
+`k`), or `Mat::new()`, 0 x 0: the two conditions agree on both"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/solve.rs"
+function = "<impl Clone for EigenvaluesWork>::clone"
+mutation = "replace <impl Clone for EigenvaluesWork>::clone -> Self with Default::default()"
+line_has = "impl Clone for EigenvaluesWork {\n    fn clone(&self) -> Self {\n        Self::default()"
+why = """`Self::default()` is `Default::default()` at `Self`: the same call"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/solve.rs"
+function = "solve_kept"
+mutation = "replace && with ||"
+line_has = "if m < 2 * TILE && l.nrows() > SMALL_SOLVE {"
+why = """the mutant can make one `llt` solve of `2 * TILE` right-hand sides or more, where the code \
+cuts them into bands. Measured on x86-64 (AVX-512, `mutants` profile): 798 solves, orders 5 to 513 \
+(127 to 131 and 255 to 258 among them), 255 to 1,027 right-hand sides, two matrices an order, \
+51,905,700 entries of the solution, none differing in a bit. Where it reads `llt` at order 4 \
+and under instead of `small_solve`, faer's base case written out: the same bits in 40 shapes"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/solve.rs"
+function = "solve_kept"
+mutation = "replace < with =="
+line_has = "if m < 2 * TILE && l.nrows() > SMALL_SOLVE {"
+why = """the mutant can make one `llt` solve of `2 * TILE` right-hand sides or more, where the code \
+cuts them into bands. Measured on x86-64 (AVX-512, `mutants` profile): 798 solves, orders 5 to 513 \
+(127 to 131 and 255 to 258 among them), 255 to 1,027 right-hand sides, two matrices an order, \
+51,905,700 entries of the solution, none differing in a bit. Where it reads `llt` at order 4 \
+and under instead of `small_solve`, faer's base case written out: the same bits in 40 shapes"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/solve.rs"
+function = "solve_kept"
+mutation = "replace < with >"
+line_has = "if m < 2 * TILE && l.nrows() > SMALL_SOLVE {"
+why = """the mutant can make one `llt` solve of `2 * TILE` right-hand sides or more, where the code \
+cuts them into bands. Measured on x86-64 (AVX-512, `mutants` profile): 798 solves, orders 5 to 513 \
+(127 to 131 and 255 to 258 among them), 255 to 1,027 right-hand sides, two matrices an order, \
+51,905,700 entries of the solution, none differing in a bit. Where it reads `llt` at order 4 \
+and under instead of `small_solve`, faer's base case written out: the same bits in 40 shapes"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/solve.rs"
+function = "solve_kept"
+mutation = "replace < with <="
+line_has = "if m < 2 * TILE && l.nrows() > SMALL_SOLVE {"
+why = """the mutant can make one `llt` solve of `2 * TILE` right-hand sides or more, where the code \
+cuts them into bands. Measured on x86-64 (AVX-512, `mutants` profile): 798 solves, orders 5 to 513 \
+(127 to 131 and 255 to 258 among them), 255 to 1,027 right-hand sides, two matrices an order, \
+51,905,700 entries of the solution, none differing in a bit. Where it reads `llt` at order 4 \
+and under instead of `small_solve`, faer's base case written out: the same bits in 40 shapes"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/solve.rs"
+function = "solve_kept"
+mutation = "replace * with +"
+line_has = "if m < 2 * TILE && l.nrows() > SMALL_SOLVE {"
+why = """the two branches solve the same factor against the same columns in one call of faer's \
+solve, or in `small_solve`, its base case written out, at order 4 and under: the same bits. \
+Only where the scratch is held differs"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/solve.rs"
+function = "solve_kept"
+mutation = "replace * with /"
+line_has = "if m < 2 * TILE && l.nrows() > SMALL_SOLVE {"
+why = """the two branches solve the same factor against the same columns in one call of faer's \
+solve, or in `small_solve`, its base case written out, at order 4 and under: the same bits. \
+Only where the scratch is held differs"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/solve.rs"
+function = "solve_kept"
+mutation = "replace > with =="
+line_has = "if m < 2 * TILE && l.nrows() > SMALL_SOLVE {"
+why = """the two branches solve the same factor against the same columns in one call of faer's \
+solve, or in `small_solve`, its base case written out, at order 4 and under: the same bits. \
+Only where the scratch is held differs"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/solve.rs"
+function = "solve_kept"
+mutation = "replace > with <"
+line_has = "if m < 2 * TILE && l.nrows() > SMALL_SOLVE {"
+why = """the two branches solve the same factor against the same columns in one call of faer's \
+solve, or in `small_solve`, its base case written out, at order 4 and under: the same bits. \
+Only where the scratch is held differs"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/solve.rs"
+function = "solve_kept"
+mutation = "replace > with >="
+line_has = "if m < 2 * TILE && l.nrows() > SMALL_SOLVE {"
+why = """the two branches solve the same factor against the same columns in one call of faer's \
+solve, or in `small_solve`, its base case written out, at order 4 and under: the same bits. \
+Only where the scratch is held differs"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/solve.rs"
+function = "SpdFactor::inverse_trace"
+mutation = "replace - with +"
+line_has = "work.resize(k - c, 0.0);"
+why = """`work` is longer by `2c` zeros that nothing reads: each column's update stops at the \
+end of the factor's column"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/solve/inverse_columns.rs"
+function = "SpdFactor::inverse_diagonal_columns"
+mutation = "replace * with +"
+line_has = "None => (j..n).map(|i| col[i] * col[i]).sum(),"
+why = """the line is the branch for a column that is not column-major, which a matrix faer made never \
+is: no run reaches it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/solve/inverse_columns.rs"
+function = "SpdFactor::inverse_diagonal_columns"
+mutation = "replace * with /"
+line_has = "None => (j..n).map(|i| col[i] * col[i]).sum(),"
+why = """as `replace * with +` on this line: the branch is never reached"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/solve.rs"
+function = "factorize_as_given"
+mutation = "replace && with ||"
+line_has = "if l.nrows() == k && l.ncols() == k {"
+why = """the kept factor is always square, every writer making it `k` by `k`: one \
+side is `k` exactly where the other is"""

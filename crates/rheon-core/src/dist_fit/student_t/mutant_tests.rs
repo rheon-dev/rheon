@@ -14,7 +14,7 @@ const NEAR_NORMAL: f64 = 9.9e-6;
 #[test]
 fn the_near_normal_distribution_function_is_students() {
     for (z, want, rel) in [
-        (-8.0, 6.286_296_768_828_304e-16, 1e-12),
+        (-8.0, 6.286_296_768_828_305e-16, 1e-12),
         (-2.5, 0.006_210_451_653_382_589, 1e-13),
         (3.0, 0.998_649_772_882_287_2, 1e-14),
     ] {
@@ -142,5 +142,35 @@ fn the_series_coefficients_are_their_derivation() {
         let r = 2.0 * (-1.0_f64).powi(m as i32) - (-3.0_f64).powi(m as i32);
         let iee = -((m * (m + 1)) as f64) * c(m) - 0.5 * r;
         assert!(near(IEE_SERIES[k], iee), "I {k}: {} {iee}", IEE_SERIES[k]);
+    }
+}
+
+/// Far out under the switch, where the tail's mass is under the smallest
+/// double, the distribution function is exactly 0 below and 1 above.
+#[test]
+fn the_near_normal_distribution_function_far_out_is_0_and_1() {
+    for eta in [1e-9, 1e-6, 9e-6] {
+        for z in [1e4, 77_800.540_234_334_84, 285_640.970_318_824_34, 1e6, 1e7] {
+            assert_eq!(cdf(z, eta), 1.0, "{eta} {z}");
+            assert_eq!(cdf(-z, eta), 0.0, "{eta} {z}");
+        }
+    }
+}
+
+/// Far enough out that the expansion's seventh power passes the doubles
+/// (`|z|` from about `9.4e43`), the distribution function is 0 or 1 as it is
+/// just short of there. mpmath at 60 digits: the tail beyond `8e43` is under
+/// `10^-4500000` at each of these `η`.
+#[test]
+fn the_near_normal_distribution_function_holds_past_the_expansions_range() {
+    let eta = 9e-6;
+    // Either side of where the first step is a number.
+    assert!(expand(8e43, eta).is_finite() && !expand(1e44, eta).is_finite());
+    for eta in [eta, 1e-12, 1e-300] {
+        for z in [8e43, 1e44, 1e46, 1e60, 1e155, f64::MAX] {
+            assert_eq!(cdf(z, eta), 1.0, "{z:e}, {eta:e}");
+            assert_eq!(cdf(-z, eta), 0.0, "-{z:e}, {eta:e}");
+            assert_eq!(cdf_sf(z, eta), (1.0, 0.0), "{z:e}, {eta:e}");
+        }
     }
 }
