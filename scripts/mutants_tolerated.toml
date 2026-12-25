@@ -3166,3 +3166,13 @@ coordinate only if the sum is left past its rounding. Both answers pass the \\
 same stopping test: on 3.3 million random problems the status never differed, \\
 780 differed in bits or iterations (from 4 fewer to 2 more), and the answers \\
 by at most 5.4e-8 of the coefficient, on a nearly singular Hessian"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "sum_rounding"
+mutation = "replace sum_rounding -> f64 with -1.0"
+line_has = "4.0 * (d + 2) as f64 * f64::EPSILON * size"
+kind = "loop"
+why = """the direct solve's refinement of the sum ends where what is left is \
+within this rounding or did not halve; with the rounding negative and \
+nothing left, each pass adds 0 and halves 0, for ever"""

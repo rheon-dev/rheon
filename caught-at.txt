@@ -546,3 +546,95 @@ crates/rheon-core/src/qp.rs:1216:8: delete ! in solve_qp
 crates/rheon-core/src/qp.rs:1274:51: replace * with + in reachable_sum
 crates/rheon-core/src/qp.rs:1274:51: replace * with / in reachable_sum
 crates/rheon-core/src/qp.rs:1275:29: replace * with / in reachable_sum
+crates/rheon-core/src/qp.rs:1309:34: replace || with && in settle
+crates/rheon-core/src/qp.rs:1310:19: replace || with && in settle
+crates/rheon-core/src/qp.rs:1314:51: replace == with != in settle
+crates/rheon-core/src/qp.rs:1309:26: delete ! in settle
+crates/rheon-core/src/qp.rs:1316:57: replace <= with > in settle
+crates/rheon-core/src/qp.rs:1316:45: replace - with + in settle
+crates/rheon-core/src/qp.rs:1316:45: replace - with / in settle
+crates/rheon-core/src/qp.rs:1321:43: replace || with && in settle
+crates/rheon-core/src/qp.rs:1321:29: replace && with || in settle
+crates/rheon-core/src/qp.rs:1321:24: delete ! in settle
+crates/rheon-core/src/qp.rs:1321:62: replace <= with > in settle
+crates/rheon-core/src/qp.rs:1328:12: delete ! in settle
+crates/rheon-core/src/qp.rs:1350:5: replace sum_left -> (f64, f64) with (0.0, 0.0)
+crates/rheon-core/src/qp.rs:1350:5: replace sum_left -> (f64, f64) with (0.0, 1.0)
+crates/rheon-core/src/qp.rs:1350:5: replace sum_left -> (f64, f64) with (0.0, -1.0)
+crates/rheon-core/src/qp.rs:1350:5: replace sum_left -> (f64, f64) with (1.0, 0.0)
+crates/rheon-core/src/qp.rs:1350:5: replace sum_left -> (f64, f64) with (1.0, 1.0)
+crates/rheon-core/src/qp.rs:1350:5: replace sum_left -> (f64, f64) with (1.0, -1.0)
+crates/rheon-core/src/qp.rs:1350:5: replace sum_left -> (f64, f64) with (-1.0, 0.0)
+crates/rheon-core/src/qp.rs:1350:5: replace sum_left -> (f64, f64) with (-1.0, 1.0)
+crates/rheon-core/src/qp.rs:1350:5: replace sum_left -> (f64, f64) with (-1.0, -1.0)
+crates/rheon-core/src/qp.rs:1352:19: replace * with + in sum_left
+crates/rheon-core/src/qp.rs:1352:19: replace * with / in sum_left
+crates/rheon-core/src/qp.rs:1353:14: replace -= with += in sum_left
+crates/rheon-core/src/qp.rs:1353:14: replace -= with /= in sum_left
+crates/rheon-core/src/qp.rs:1354:14: replace += with -= in sum_left
+crates/rheon-core/src/qp.rs:1354:14: replace += with *= in sum_left
+crates/rheon-core/src/qp.rs:1362:5: replace sum_rounding -> f64 with 0.0
+crates/rheon-core/src/qp.rs:1362:5: replace sum_rounding -> f64 with 1.0
+crates/rheon-core/src/qp.rs:1362:41: replace * with + in sum_rounding
+crates/rheon-core/src/qp.rs:1362:41: replace * with / in sum_rounding
+crates/rheon-core/src/qp.rs:1362:26: replace * with + in sum_rounding
+crates/rheon-core/src/qp.rs:1362:26: replace * with / in sum_rounding
+crates/rheon-core/src/qp.rs:1362:9: replace * with + in sum_rounding
+crates/rheon-core/src/qp.rs:1362:9: replace * with / in sum_rounding
+crates/rheon-core/src/qp.rs:1362:14: replace + with - in sum_rounding
+crates/rheon-core/src/qp.rs:1362:14: replace + with * in sum_rounding
+crates/rheon-core/src/qp.rs:1366:5: replace on_sum -> bool with true
+crates/rheon-core/src/qp.rs:1366:5: replace on_sum -> bool with false
+crates/rheon-core/src/qp.rs:1367:16: replace <= with > in on_sum
+crates/rheon-core/src/qp.rs:1373:5: replace room_for_sum -> Option<usize> with None
+crates/rheon-core/src/qp.rs:1373:5: replace room_for_sum -> Option<usize> with Some(0)
+crates/rheon-core/src/qp.rs:1373:5: replace room_for_sum -> Option<usize> with Some(1)
+crates/rheon-core/src/qp.rs:1378:44: replace > with == in room_for_sum
+crates/rheon-core/src/qp.rs:1378:44: replace > with < in room_for_sum
+crates/rheon-core/src/qp.rs:1379:44: replace < with == in room_for_sum
+crates/rheon-core/src/qp.rs:1379:44: replace < with > in room_for_sum
+crates/rheon-core/src/qp.rs:1382:46: replace * with + in room_for_sum
+crates/rheon-core/src/qp.rs:1382:46: replace * with / in room_for_sum
+crates/rheon-core/src/qp.rs:1382:32: replace - with / in room_for_sum
+crates/rheon-core/src/qp.rs:1383:35: replace && with || in room_for_sum
+crates/rheon-core/src/qp.rs:1383:19: replace == with != in room_for_sum
+crates/rheon-core/src/qp.rs:1383:28: replace > with == in room_for_sum
+crates/rheon-core/src/qp.rs:1383:28: replace > with < in room_for_sum
+crates/rheon-core/src/qp.rs:1383:43: replace > with == in room_for_sum
+crates/rheon-core/src/qp.rs:1383:43: replace > with < in room_for_sum
+crates/rheon-core/src/qp.rs:1383:43: replace > with >= in room_for_sum
+crates/rheon-core/src/qp.rs:1414:14: replace == with != in multipliers
+crates/rheon-core/src/qp.rs:1420:37: replace < with == in multipliers
+crates/rheon-core/src/qp.rs:1420:37: replace < with > in multipliers
+crates/rheon-core/src/qp.rs:1420:46: replace > with == in multipliers
+crates/rheon-core/src/qp.rs:1420:46: replace > with < in multipliers
+crates/rheon-core/src/qp.rs:1421:37: replace > with == in multipliers
+crates/rheon-core/src/qp.rs:1421:37: replace > with < in multipliers
+crates/rheon-core/src/qp.rs:1421:46: replace < with == in multipliers
+crates/rheon-core/src/qp.rs:1421:46: replace < with > in multipliers
+crates/rheon-core/src/qp.rs:1423:27: replace / with % in multipliers
+crates/rheon-core/src/qp.rs:1423:27: replace / with * in multipliers
+crates/rheon-core/src/qp.rs:1424:41: replace / with % in multipliers
+crates/rheon-core/src/qp.rs:1424:41: replace / with * in multipliers
+crates/rheon-core/src/qp.rs:1424:25: replace * with + in multipliers
+crates/rheon-core/src/qp.rs:1424:25: replace * with / in multipliers
+crates/rheon-core/src/qp.rs:1425:23: replace && with || in multipliers
+crates/rheon-core/src/qp.rs:1425:36: replace > with == in multipliers
+crates/rheon-core/src/qp.rs:1425:36: replace > with < in multipliers
+crates/rheon-core/src/qp.rs:1425:28: replace - with + in multipliers
+crates/rheon-core/src/qp.rs:1425:28: replace - with / in multipliers
+crates/rheon-core/src/qp.rs:1426:22: replace - with + in multipliers
+crates/rheon-core/src/qp.rs:1426:22: replace - with / in multipliers
+crates/rheon-core/src/qp.rs:1429:23: replace && with || in multipliers
+crates/rheon-core/src/qp.rs:1429:36: replace < with == in multipliers
+crates/rheon-core/src/qp.rs:1429:36: replace < with > in multipliers
+crates/rheon-core/src/qp.rs:1429:28: replace + with - in multipliers
+crates/rheon-core/src/qp.rs:1429:28: replace + with * in multipliers
+crates/rheon-core/src/qp.rs:1430:22: replace + with - in multipliers
+crates/rheon-core/src/qp.rs:1430:22: replace + with * in multipliers
+crates/rheon-core/src/qp.rs:1411:5: replace multipliers -> MuRange with Default::default()  [unviable]
+crates/rheon-core/src/qp.rs:1321:78: replace * with + in settle
+crates/rheon-core/src/qp.rs:1321:78: replace * with / in settle
+crates/rheon-core/src/qp.rs:1382:32: replace - with + in room_for_sum
+crates/rheon-core/src/qp.rs:1425:36: replace > with >= in multipliers
+crates/rheon-core/src/qp.rs:1429:36: replace < with <= in multipliers

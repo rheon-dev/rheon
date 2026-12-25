@@ -137,3 +137,60 @@ function = "reachable_sum"
 mutation = "replace > with >="
 line_has = "} else if scaled > high {"
 why = "as for `low` above: at `scaled == high` both return the same number"
+
+[[equivalent]]
+file = "crates/rheon-core/src/qp.rs"
+function = "room_for_sum"
+mutation = "replace > with >="
+line_has = "BoundState::Lower => work.a[i] > 0.0,"
+why = """the two part only at `a[i] == 0.0`, whose room is `(hi - lo) * 0`, 0 or \
+NaN: never above `most`, so it is never chosen either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/qp.rs"
+function = "room_for_sum"
+mutation = "replace < with <="
+line_has = "BoundState::Upper => work.a[i] < 0.0,"
+why = """the two part only at `a[i] == 0.0`, whose room is `(hi - lo) * 0`, 0 or \
+NaN: never above `most`, so it is never chosen either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/qp.rs"
+function = "room_for_sum"
+mutation = "replace > with >="
+line_has = "if raises == (left > 0.0) && room > most {"
+columns = [28]
+why = """the only caller asks when `on_sum` fails, where `|left|` is above a \
+rounding that is 0 or more: `left` is not 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/qp.rs"
+function = "multipliers"
+mutation = "replace < with <="
+line_has = "BoundState::Lower => (a < 0.0, a > 0.0),"
+why = """a coordinate with `a == 0.0` was skipped above, so the two comparisons \
+with 0 agree on every one that reaches this line"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/qp.rs"
+function = "multipliers"
+mutation = "replace > with >="
+line_has = "BoundState::Lower => (a < 0.0, a > 0.0),"
+why = """a coordinate with `a == 0.0` was skipped above, so the two comparisons \
+with 0 agree on every one that reaches this line"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/qp.rs"
+function = "multipliers"
+mutation = "replace < with <="
+line_has = "BoundState::Upper => (a > 0.0, a < 0.0),"
+why = """a coordinate with `a == 0.0` was skipped above, so the two comparisons \
+with 0 agree on every one that reaches this line"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/qp.rs"
+function = "multipliers"
+mutation = "replace > with >="
+line_has = "BoundState::Upper => (a > 0.0, a < 0.0),"
+why = """a coordinate with `a == 0.0` was skipped above, so the two comparisons \
+with 0 agree on every one that reaches this line"""

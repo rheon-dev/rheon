@@ -1565,3 +1565,23 @@ fn a_converged_answer_is_on_its_sum() {
         );
     }
 }
+
+/// A coordinate the point already holds is put at 0 only where it is rounding
+/// of its own size, not where it is merely small beside the others.
+#[test]
+fn a_small_coordinate_of_the_answer_is_kept() {
+    // The last coordinate is flat, so the start is asked before any step:
+    // it meets every condition exactly and is the answer as it stands.
+    #[rustfmt::skip]
+    let h = [
+        1.0, 0.0, 0.5, 0.0, //
+        0.0, 1.0, -0.5, 0.0, //
+        0.5, -0.5, 1.0, 0.0, //
+        0.0, 0.0, 0.0, 0.0,
+    ];
+    let c = [1.0, 1.0, 1e-17, 0.0];
+    let x0 = [1.0, 1.0, 1e-17, 0.0];
+    let got = solve(&h, &c, &[-INF; 4], &[INF; 4], None, &x0);
+    assert_eq!(got.out.status, QpStatus::Converged);
+    assert_eq!(got.x, x0);
+}

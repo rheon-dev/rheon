@@ -638,6 +638,25 @@ fn the_bound_freed_for_the_sum_is_the_one_with_the_most_room() {
     // A coordinate of no room cannot help.
     w.hi = vec![0.0; 5];
     assert_eq!(room_for_sum(&w, 5, -1.0), None);
+    // Room is the width of the box, not the size of its ends.
+    w.lo = vec![10.0, 0.0, 0.0, 0.0, 0.0];
+    w.hi = vec![11.0, 5.0, 0.0, 0.0, 0.0];
+    w.a = vec![1.0, 1.0, 0.0, 0.0, 0.0];
+    w.state = vec![BoundState::Lower; 5];
+    w.y = w.lo.clone();
+    assert_eq!(room_for_sum(&w, 5, 20.0), Some(1));
+}
+
+/// Of coordinates asking alike, the first names each end of the range.
+#[test]
+fn equal_requests_for_the_multiplier_name_the_first() {
+    let mut w = work_of(&[1.0, 1.0, 1.0, 1.0], &[0.0; 4], &[0.0; 4], &[0.0; 4]);
+    w.g = vec![2.0; 4];
+    w.g_abs = vec![1.0; 4];
+    w.state = vec![BoundState::Free; 4];
+    let got = multipliers(&w, 0..4, 0.0);
+    assert_eq!((got.lo, got.hi), (2.0, 2.0));
+    assert_eq!((got.lo_at, got.hi_at), (Some(0), Some(0)));
 }
 
 // ----- the multipliers and the conditions -----------------------------------
