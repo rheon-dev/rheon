@@ -926,10 +926,11 @@ impl Acc {
         self.tm.keep_square_lo();
     }
 
-    /// The bytes a window's snapshot of these holds, and the most one can
-    /// come to: a Gram a target where a row may still part them (`parts`),
-    /// and the low parts a window keeps from its first row (`lows`).
-    pub(crate) fn snapshot_bytes(&self, parts: bool, lows: bool) -> (usize, usize) {
+    /// The most bytes a window's snapshot of these can come to: as they
+    /// stand, with a Gram a target more where a row may still part them
+    /// (`parts`), and the low parts a window keeps from its first row
+    /// (`lows`).
+    pub(crate) fn snapshot_bytes(&self, parts: bool, lows: bool) -> usize {
         let now = AccSnapOf {
             acc: self,
             lam: 1.0,
@@ -942,8 +943,7 @@ impl Acc {
         let gram_low = if lacks { low } else { 0 };
         let size = self.grams.grams.iter().map(gram).max().unwrap_or(0) + gram_low;
         let more = if parts { m.saturating_sub(n) } else { 0 };
-        let most = now + n * gram_low + more * size + if lacks { m * low } else { 0 };
-        (now, most)
+        now + n * gram_low + more * size + if lacks { m * low } else { 0 }
     }
 
     pub(crate) fn new(n_targets: usize, k: usize, block_rows: usize, windowed: bool) -> Self {

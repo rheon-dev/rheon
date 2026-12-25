@@ -1044,14 +1044,6 @@ impl<S: Pack + Footprint + Clone> Ring<S> {
         self.newest
     }
 
-    /// The bytes the budget counts of the newest snapshot.
-    pub(super) fn back_footprint(&self) -> Option<usize> {
-        match self.runs.back() {
-            Some(run) => Some(run.shape.footprint),
-            None => self.front.as_ref().map(|e| e.snap.footprint()),
-        }
-    }
-
     /// The bytes the budget counts of every snapshot.
     pub(super) fn footprint(&self) -> usize {
         self.front.as_ref().map_or(0, |e| e.snap.footprint())

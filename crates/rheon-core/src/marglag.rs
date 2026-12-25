@@ -700,6 +700,20 @@ impl MarginalLags {
         &self.lags
     }
 
+    /// The bytes a budget counts of [`Self::moments`].
+    pub(crate) fn moments_bytes(&self) -> usize {
+        let sums = |m: &[Vec<f64>]| m.iter().map(|v| crate::window::floats(v)).sum::<usize>();
+        let sides = self.origin.as_ref().map_or(0, |o| {
+            sums(&o.bx) + sums(&o.by) + crate::window::floats(&o.matched)
+        });
+        sums(&self.cyy)
+            + sums(&self.cxx)
+            + sums(&self.cxy)
+            + sums(&self.cyx)
+            + sides
+            + std::mem::size_of::<usize>()
+    }
+
     /// The moments as they stand, for a `window`'s snapshot (task 137); the
     /// ring of raw rows is not in it, being the last `max(lags)` learned
     /// rows, inside any window.

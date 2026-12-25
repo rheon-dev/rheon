@@ -317,18 +317,14 @@ pub struct WindowShadow {
 }
 
 impl WindowShadow {
-    /// The shadow of `ring`, whose model's clock is `clock`. Its snapshots
-    /// are taken at the newest one's size, or, in an empty ring, at the size
-    /// of the one `make` forms: the closure the model hands `offer`.
-    pub fn new<S: Pack + Footprint + Clone, V: Offer<S>>(
+    /// The shadow of `ring`, whose model's clock is `clock` and whose next
+    /// snapshot is `snapshot` bytes, by the model as it stands: the newest
+    /// one held was taken before the last row, which may have grown it.
+    pub fn new<S: Pack + Footprint + Clone>(
         clock: f64,
         ring: &Snapshots<S>,
-        make: impl FnOnce() -> V,
+        snapshot: usize,
     ) -> Self {
-        let snapshot = match ring.ring.back_footprint() {
-            Some(bytes) => bytes,
-            None => make().bytes(),
-        };
         let mut places = Ring::new();
         for (clock, stamp, bytes) in ring.ring.places() {
             places.push_back(Entry {
@@ -441,7 +437,7 @@ impl WindowShadow {
     /// budget at all: a row adds at most one snapshot, so a ring that fits
     /// that many more needs no replay.
     pub fn could_refuse(&self, rows: usize) -> bool {
-        self.ring.limit.could_refuse(rows, || self.snapshot)
+        self.ring.limit.could_refuse(rows, self.snapshot)
     }
 }
 
@@ -987,11 +983,11 @@ struct Limit {
 impl Limit {
     /// Whether `rows` more snapshots of `snapshot` bytes each could take
     /// the ring past a refusing budget ([`WindowShadow::could_refuse`]).
-    fn could_refuse(&self, rows: usize, snapshot: impl FnOnce() -> usize) -> bool {
+    fn could_refuse(&self, rows: usize, snapshot: usize) -> bool {
         match self.budget {
             Some(b @ WindowBudget::Refuse(_)) => {
                 self.over.is_some()
-                    || (self.held + rows.saturating_mul(snapshot())) as f64 > b.bytes()
+                    || (self.held + rows.saturating_mul(snapshot)) as f64 > b.bytes()
             }
             _ => false,
         }
@@ -1702,12 +1698,10 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
 
     /// [`WindowShadow::could_refuse`] of this ring's shadow, without forming
     /// it: whether `rows` learned rows could take the ring past a refusing
-    /// budget, its next snapshot sized as its newest, or, in an empty ring,
-    /// as the one `make` forms.
-    pub fn could_refuse<V: Offer<S>>(&self, rows: usize, make: impl FnOnce() -> V) -> bool {
-        self.limit.could_refuse(rows, || {
-            self.ring.back_footprint().unwrap_or_else(|| make().bytes())
-        })
+    /// budget, each snapshot to come `snapshot` bytes, the model's own as it
+    /// stands.
+    pub fn could_refuse(&self, rows: usize, snapshot: usize) -> bool {
+        self.limit.could_refuse(rows, snapshot)
     }
 
     /// `most`, the most bytes a snapshot of the model can reach on the rows
@@ -1723,7 +1717,7 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
             held: grown,
             ..self.limit.clone()
         };
-        limit.could_refuse(rows, || most).then_some(most)
+        limit.could_refuse(rows, most).then_some(most)
     }
 
     /// A refusing budget's overrun: the bytes the ring reached, and the
@@ -4209,7 +4203,7 @@ mod tests {
             ring.set_budget(Some(WindowBudget::Refuse(TEN)));
             ring.offer(start, || 0);
             ring.trim(start);
-            let mut shadow = WindowShadow::new(start, &ring, || 0);
+            let mut shadow = WindowShadow::new(start, &ring, 8);
             let mut clock = start;
             let mut tripped = None;
             for i in 1..40 {
@@ -4248,12 +4242,12 @@ mod tests {
     fn could_refuse_says_whether_rows_could_cross_a_refusing_budget() {
         let refuse = Some(WindowBudget::Refuse(TEN));
         // Four snapshots of eight bytes held, room for six more.
-        let shadow = WindowShadow::new(3.0, &ring_of(4, 1e9, refuse), || 0);
+        let shadow = WindowShadow::new(3.0, &ring_of(4, 1e9, refuse), 8);
         assert!(!shadow.could_refuse(0));
         assert!(!shadow.could_refuse(6), "eighty bytes: the budget exactly");
         assert!(shadow.could_refuse(7), "eighty-eight");
         for budget in [None, Some(WindowBudget::Thin(TEN))] {
-            let shadow = WindowShadow::new(3.0, &ring_of(4, 1e9, budget), || 0);
+            let shadow = WindowShadow::new(3.0, &ring_of(4, 1e9, budget), 8);
             assert!(!shadow.could_refuse(1000), "{budget:?}");
         }
         let over = ring_of(12, 1e9, refuse);
@@ -4262,7 +4256,7 @@ mod tests {
             Some((96, Cadence::EVERY_ROW)),
             "the fixture"
         );
-        assert!(WindowShadow::new(11.0, &over, || 0).could_refuse(0));
+        assert!(WindowShadow::new(11.0, &over, 8).could_refuse(0));
     }
 
     /// The accessors: the window as given, the snapshots oldest first, and
@@ -4616,7 +4610,7 @@ mod tests {
                 ring.set_budget(Some(budget));
                 ring.offer(clocks[0], || 0);
                 ring.trim(clocks[0]);
-                let mut shadow = WindowShadow::new(clocks[0], &ring, || 0);
+                let mut shadow = WindowShadow::new(clocks[0], &ring, 8);
                 for (i, w) in clocks.windows(2).enumerate() {
                     ring.settle(Stamp::from(w[1]), w[0], || i + 1);
                     ring.offer(w[1], || i + 1);

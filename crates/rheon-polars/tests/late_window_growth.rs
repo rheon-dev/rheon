@@ -311,3 +311,54 @@ fn a_first_chunk_counts_what_an_undecayed_window_keeps() {
         }
     }
 }
+
+/// One row that lacks a target parts the model's Grams once it is learned,
+/// so the next snapshot is larger than the newest held, though no row after
+/// it lacks a target. A budget that the rows up to there fit in, and the
+/// larger snapshot does not, refuses the row after it before it is learned,
+/// whole and row by row.
+#[test]
+fn the_next_snapshot_is_sized_by_the_model_not_by_the_newest_held() {
+    let (n, lacks) = (45, 30);
+    let mut df = frame(n, 3);
+    let z: Vec<Option<f64>> = (0..n)
+        .map(|i| (i != lacks).then_some((i % 7) as f64))
+        .collect();
+    df.with_column(Column::new("z".into(), z)).unwrap();
+    for (kind, more) in [("ewridge", ""), ("lasso", r#""penalties": [0.1],"#)] {
+        let at = |bytes: usize, size: usize| {
+            let mib = bytes as f64 / (1024.0 * 1024.0);
+            let s: Spec = serde_json::from_str(&format!(
+                r#"{{"name": "m", "model": {{"type": "{kind}", {more} "window_size": 60.0,
+                    "window_budget": {{"refuse": {mib}}}}}, "targets": ["y", "z"],
+                    "features": ["x0", "x1"], "clock": "t", "gap_cap": 50.0,
+                    "half_life": 30.0, "min_weight": 0.0}}"#
+            ))
+            .unwrap();
+            let mut bank = Bank::new(vec![s]).unwrap();
+            for start in (0..n).step_by(size) {
+                let before = bank.save_bytes().unwrap();
+                if let Err(e) = bank.fit_predict(&df.slice(start as i64, size)) {
+                    let tag = format!("{kind} at {bytes} bytes, pieces of {size}");
+                    assert!(bank.save_bytes().ok() == Some(before), "{tag}: {e}");
+                    return Some(refused_row(&e.to_string(), start));
+                }
+            }
+            None
+        };
+        let one = (8..4000)
+            .step_by(8)
+            .find(|b| at(*b, 1) != Some(0))
+            .unwrap_or_else(|| panic!("{kind}: no budget holds one snapshot"));
+        // A snapshot before each row up to the one that lacks a target; the
+        // next would fit at their size.
+        let mut on_the_next = 0;
+        for off in [-8, 0, 8, 16, 32, 64] {
+            let bytes = ((lacks + 2) * one).checked_add_signed(off).unwrap();
+            let rows = [n, 7, 1].map(|size| at(bytes, size));
+            assert_eq!(rows, [rows[0]; 3], "{kind} at {bytes} bytes");
+            on_the_next += usize::from(rows[0] == Some(lacks + 1));
+        }
+        assert!(on_the_next > 1, "{kind}: {on_the_next}");
+    }
+}
