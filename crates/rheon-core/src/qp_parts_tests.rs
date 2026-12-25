@@ -823,6 +823,13 @@ fn stationary_is_about_the_free_coordinates_and_the_sum() {
     assert!(is_stationary(&w, false, 0.0));
     w.g = vec![5e-11, 0.0, 0.0];
     assert!(!is_stationary(&w, false, 0.0));
+    // The tolerance is a share of the terms the gradient is summed from.
+    w.g_abs = vec![1e-3, 1e3, 1.0];
+    w.g = vec![1e-12, 1e-8, 0.0];
+    assert!(!is_stationary(&w, false, 0.0));
+    w.g = vec![3e-14, 3e-8, 0.0];
+    assert!(is_stationary(&w, false, 0.0));
+    w.g_abs = vec![1.0; 3];
     // With the sum, equal gradients are stationary at a common multiplier.
     w.g = vec![2.0, 2.0, 0.0];
     assert!(is_stationary(&w, true, 1.0));
@@ -1208,4 +1215,20 @@ fn settling_reads_the_sum() {
     assert!(settle(&mut w, 2, true, rhs, false));
     let (mut w, rhs) = mk(1e-3);
     assert!(!settle(&mut w, 2, true, rhs, false));
+}
+
+/// A component of a singular step no larger than its noise, `1e-14` of the
+/// largest, is not a move: it blocks nothing, even on its bound.
+#[test]
+fn a_component_at_the_steps_noise_blocks_nothing() {
+    let w = step_work(&[0.0, 0.0], &[1e-14, 1.0], &[-1.0; 2], &[0.0, 0.5]);
+    assert_eq!(
+        line_search(&w, false, false, false),
+        (0.5, Some((1, BoundState::Upper)))
+    );
+    let w = step_work(&[0.0, 0.0], &[-1e-14, 1.0], &[0.0, -1.0], &[1.0, 0.5]);
+    assert_eq!(
+        line_search(&w, false, false, false),
+        (0.5, Some((1, BoundState::Upper)))
+    );
 }
