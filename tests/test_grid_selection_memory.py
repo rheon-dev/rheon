@@ -27,6 +27,7 @@ from __future__ import annotations
 import numpy as np
 import polars as pl
 import pytest
+from polars.testing import assert_frame_equal
 
 from rheon import polars as rp
 
@@ -198,3 +199,65 @@ def test_selection_beats_every_fixed_slot_when_the_best_one_changes():
     sel, avg = _excess("switch", seeds=4)
     assert sel < -40e-4, sel
     assert avg < -40e-4, avg
+
+
+def _with_a_weightless_session() -> pl.DataFrame:
+    """Rows of session 0, one row of weight 0 in session 1 at row 60, session
+    0 again, and session 2 from row 90."""
+    i = pl.int_range(120)
+    return _stream(120, seed=3).with_columns(
+        s=pl.when(i == 60).then(1).when(i >= 90).then(2).otherwise(0),
+        w=pl.when(i == 60).then(0.0).otherwise(1.0),
+    )
+
+
+@pytest.mark.parametrize(
+    "grid",
+    [{"half_life": GRID}, {"half_life": 50.0, "ridge": [1e-6, 0.5, 5.0]}],
+    ids=["half_life", "ridge"],
+)
+@pytest.mark.parametrize("embargo", [None, 4.0])
+def test_a_weight_zero_row_that_begins_a_session_leaves_the_scores(grid, embargo):
+    """Under ``session_gap="reset"`` a row of weight 0 in another session is
+    scored by a fresh model and leaves the stream as it was. It wiped the
+    grid's scores, so the rows after it had no selection, or another one,
+    until the scores were back. In one chunk, and saved and loaded after
+    every row, the other rows are those of the stream without it; the row
+    itself reads what ``predict`` and a fresh bank do. A session that begins
+    with a weight still starts the scores over."""
+    df = _with_a_weightless_session()
+    kw = {"session": "s", "session_gap": "reset", "weight": "w", **grid}
+    if embargo is not None:
+        kw["embargo"] = embargo
+    spec = rp.spec.ewridge(
+        "m", targets=["y"], features=["x1", "x2"], emit_selected=True, emit_averaged=True, **kw
+    )
+
+    def run(bank, rows):
+        return bank.fit_predict(rows)["m"].struct.unnest()
+
+    one = run(rp.ModelBank([spec]), df)
+    without = run(rp.ModelBank([spec]), df.filter(pl.col("w") > 0))
+    assert without["selected_y"][60:89].null_count() == 0
+    assert_frame_equal(pl.concat([one[:60], one[61:]]), without, check_exact=True)
+
+    bank, parts = rp.ModelBank([spec]), []
+    for i in range(len(df)):
+        if i == 60:
+            predicted = bank.predict(df[i : i + 1])["m"].struct.unnest()
+        parts.append(run(bank, df[i : i + 1]))
+        bank = rp.ModelBank.load(bank.save_bytes(), specs=[spec])
+    many = pl.concat(parts)
+    at_chunk_ends = [c for c in one.columns if "coef" in c]
+    assert_frame_equal(many.drop(at_chunk_ends), one.drop(at_chunk_ends), check_exact=True)
+
+    row = many[60:61]
+    fresh = run(rp.ModelBank([spec]), df[60:61])
+    assert_frame_equal(row, fresh, check_exact=True)
+    same = [c for c in predicted.columns if c.startswith(("pred_", "selected_"))]
+    assert "pred_y__selected" in same
+    assert_frame_equal(row.select(same), predicted.select(same), check_exact=True)
+
+    # Session 2 begins with a weight, at row 90: a fresh bank from there.
+    started = run(rp.ModelBank([spec]), df[90:])
+    assert_frame_equal(one[90:], started, check_exact=True)

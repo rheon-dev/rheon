@@ -180,3 +180,90 @@ fn each_tag_reads_back_to_the_bit() {
     assert_eq!(untagged("nan:0x7ff8"), None);
     assert_eq!(untagged("nan:0x7ff000000000000g"), None);
 }
+
+/// Whether a value was told the format is human readable, on the way out and
+/// on the way in.
+#[derive(Debug, PartialEq)]
+struct Readable(bool);
+
+impl Serialize for Readable {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let readable = s.is_human_readable();
+        s.serialize_bool(readable)
+    }
+}
+
+impl<'de> Deserialize<'de> for Readable {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let readable = d.is_human_readable();
+        bool::deserialize(d)?;
+        Ok(Self(readable))
+    }
+}
+
+/// The wrappers answer for the format they wrap: JSON is human readable,
+/// msgpack is not, and a value that asks, to pick its own form, is told so.
+#[test]
+fn the_wrappers_are_as_readable_as_their_format() {
+    assert_eq!(to_json(&Readable(false)), "true");
+    assert_eq!(from_json::<Readable>("true").unwrap(), Readable(true));
+    let mut packed = Vec::new();
+    Readable(true)
+        .serialize(Ser(&mut rmp_serde::Serializer::new(&mut packed)))
+        .unwrap();
+    assert_eq!(packed, rmp_serde::to_vec(&false).unwrap());
+    let back = Readable::deserialize(De(&mut rmp_serde::Deserializer::new(&packed[..])));
+    assert_eq!(back.unwrap(), Readable(false));
+}
+
+/// How many entries a list or a map said it holds before any was read.
+#[derive(Debug, PartialEq)]
+struct Hint(Option<usize>);
+
+impl<'de> Deserialize<'de> for Hint {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Entries;
+        impl<'de> Visitor<'de> for Entries {
+            type Value = Hint;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a list or a map")
+            }
+            fn visit_seq<A: de::SeqAccess<'de>>(self, mut a: A) -> Result<Hint, A::Error> {
+                let hint = a.size_hint();
+                while a.next_element::<f64>()?.is_some() {}
+                Ok(Hint(hint))
+            }
+            fn visit_map<A: de::MapAccess<'de>>(self, mut a: A) -> Result<Hint, A::Error> {
+                let hint = a.size_hint();
+                while a.next_entry::<String, f64>()?.is_some() {}
+                Ok(Hint(hint))
+            }
+        }
+        d.deserialize_any(Entries)
+    }
+}
+
+/// A list or a map read through the wrapper still says how long it is, so
+/// what reads it can make its room once.
+#[test]
+fn a_length_passes_through_the_wrapper() {
+    fn read(packed: &[u8]) -> Hint {
+        Hint::deserialize(De(&mut rmp_serde::Deserializer::new(packed))).unwrap()
+    }
+    let list = rmp_serde::to_vec(&[1.0, 2.0, 3.0]).unwrap();
+    assert_eq!(read(&list), Hint(Some(3)));
+    let map: BTreeMap<String, f64> = [("a".to_string(), 1.0), ("b".to_string(), 2.0)].into();
+    assert_eq!(read(&rmp_serde::to_vec(&map).unwrap()), Hint(Some(2)));
+}
+
+/// A unit variant written with something beside its name is refused, as
+/// without the wrapper, and a value of the wrong kind is told what was
+/// expected of it.
+#[test]
+fn a_variant_or_a_struct_of_the_wrong_form_is_refused() {
+    assert!(matches!(from_json::<Shape>(r#""Unit""#), Ok(Shape::Unit)));
+    assert!(from_json::<Shape>(r#"{"Unit":null}"#).is_ok());
+    assert!(from_json::<Shape>(r#"{"Unit":5}"#).is_err());
+    let e = from_json::<State>("7").unwrap_err().to_string();
+    assert!(e.contains("expected struct State"), "{e}");
+}

@@ -404,6 +404,8 @@ impl pulp::WithSimd for ScaleSliceLanes<'_> {
 
     #[inline(always)]
     fn with_simd<S: pulp::Simd>(self, simd: S) -> Self::Output {
+        #[cfg(test)]
+        SIMD_SCALES.with(|c| c.set(c.get() + 1));
         let (pv, pt) = S::as_mut_simd_f64s(self.p);
         let vm = simd.splat_f64s(self.mult);
         let (p4, p_rem) = pv.as_chunks_mut::<4>();
@@ -680,3 +682,12 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+thread_local! {
+    /// The uniform scales this thread gave the vector kernel.
+    static SIMD_SCALES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+mod mutant_tests;

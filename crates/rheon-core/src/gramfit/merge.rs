@@ -481,3 +481,7 @@ pub fn within_cross(parts: &[GramArrays<'_>], cols: &[usize], signs: &[f64]) -> 
     }
     cc
 }
+
+#[cfg(test)]
+#[path = "merge_value_tests.rs"]
+mod value_tests;

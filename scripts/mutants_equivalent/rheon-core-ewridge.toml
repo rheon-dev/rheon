@@ -399,3 +399,89 @@ function = "mackay_fixed_point"
 mutation = "replace += with -="
 line_has = "                sum += v[(a, m)] * c[m];"
 why = """the loop reads `coef` only in its stopping rule, `sum |coef - old| <= tol sum |coef|`, which a change of sign of every pass leaves as it is; the coefficients returned are formed again after the loop"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/evidence.rs"
+function = "solve_evidence_combo"
+mutation = "replace * with /"
+line_has = "(alp_num / (f64::EPSILON * (1.0 + yy))).min(1e30)"
+why = """reached only where `yy + 2α₂` is not above 0, so `yy` is 0 (`yy` is `n` \
+times a sum of squares, `α₂` at least 0): `ε (1 + 0)` and `ε / (1 + 0)` are the \
+same number"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/evidence.rs"
+function = "solve_evidence_combo"
+mutation = "replace + with -"
+line_has = "(alp_num / (f64::EPSILON * (1.0 + yy))).min(1e30)"
+why = """as above: `yy` is 0 here, and `1 + 0` is `1 - 0`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/relative.rs"
+function = "EwRidge::solve_scaled_through_origin"
+mutation = "replace < with <="
+line_has = "let flat = if kk < kc {"
+why = """`kk <= kc` always, and at `kk == kc` no column has a scale of 0, so the \
+filtered list is empty, as the other branch's"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/settle.rs"
+function = "EwRidge::cut_copy_reusing"
+mutation = "replace match guard old.win.is_some() with true"
+line_has = "Some(mut old) if old.win.is_some() => {"
+why = """`old` is an earlier copy of the same model (the only caller passes back \
+what this returned), so it has a window exactly when the model does, and this \
+arm runs under a window"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/settle.rs"
+function = "EwRidge::cut_copy_reusing"
+mutation = "replace match guard old.win.is_none() with true"
+line_has = "Some(mut old) if old.win.is_none() => {"
+why = """as above: with no window on the model, the copy passed back has none"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/settle.rs"
+function = "EwRidge::read_lam_at"
+mutation = "replace > with >="
+line_has = "if dt > 0.0 && dt.is_finite() {"
+why = """the two differ at `dt == 0` only, where `Decay::factor` is exactly 1 \
+for a half-life (which is positive) and for a lambda, the value of the other arm"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/settle.rs"
+function = "EwRidge::read_lam_step"
+mutation = "replace > with >="
+line_has = "if d_clock > 0.0 && d_clock.is_finite() {"
+why = """as above: at `d_clock == 0` the decay factor is exactly 1"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/identify.rs"
+function = "EwRidge::row_identification_into"
+mutation = "replace > with >="
+line_has = "if self.cfg.min_weight > 0.0 {"
+why = """they differ at a `min_weight` of 0, where the block returns only for a \
+weight below 0 (none is) and otherwise writes a list this call does not read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/prior.rs"
+function = "scale_w"
+mutation = "replace < with <="
+line_has = "if read_lam < 1.0 { w * read_lam } else { w }"
+why = """the two differ at `read_lam == 1` only, where `w * 1.0` is `w` to the bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/prior.rs"
+function = "EwRidge::solve_centred_std_prior"
+mutation = "replace + with *"
+line_has = ".filter(|&i| crate::variance_is_usable(var(i), cov.raw(zidx[i + 1], zidx[i + 1]))),"
+why = """both `+` on the line index `cov.raw`, the second moment \
+`variance_is_usable` is passed and does not read; `zidx[i]` is in bounds"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/prior.rs"
+function = "EwRidge::solve_bounded_with_prior"
+mutation = "replace + with *"
+line_has = "if crate::variance_is_usable(v, cov.raw(i + 1, i + 1)) {"
+why = """as in the standardized solve: both `+` index `cov.raw`, which \
+`variance_is_usable` is passed and does not read; `i` is in bounds"""

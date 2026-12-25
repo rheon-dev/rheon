@@ -2042,6 +2042,10 @@ mod tests {
 }
 
 #[cfg(test)]
+#[path = "marglag/bl_tests.rs"]
+mod bl_tests;
+
+#[cfg(test)]
 mod shape_tests {
     use super::*;
 

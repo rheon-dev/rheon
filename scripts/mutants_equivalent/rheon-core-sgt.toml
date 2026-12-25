@@ -1,5 +1,46 @@
 [[equivalent]]
 file = "crates/rheon-core/src/sgt.rs"
+function = "SgtQoObserver<M>::child_radius_fixed"
+mutation = "replace > with >="
+line_has = "if std_prop > 0.0 {"
+why = """at `std_prop = 0` or `-0` the radius `std_prop * sd` is 0, under `MIN_ADAPTED_RADIUS`, so the radius held is returned either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgt.rs"
+function = "SgtQoObserver<M>::child_radius_fixed"
+mutation = "replace > with >="
+line_has = "if v > 0.0 {"
+why = """`reliability_var` returns 0 or a positive number; at `v = 0` the radius `std_prop * 0` is 0, or NaN for an infinite `std_prop`, and neither is taken, so the radius held is returned either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgt.rs"
+function = "SgtTree::attempt"
+mutation = "replace < with <="
+line_has = "&& self.branches.len() < (i32::MAX as usize) - 1;"
+why = """the line above has asked for fewer than 2^31 - 2 leaves, and a tree \
+holds one leaf more than it has branches, so the original and the mutant are \
+both true wherever this line is read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgt.rs"
+function = "SgtTree::attempt"
+mutation = "replace - with +"
+line_has = "&& self.branches.len() < (i32::MAX as usize) - 1;"
+why = """the line above has asked for fewer than 2^31 - 2 leaves, and a tree \
+holds one leaf more than it has branches, so the original and the mutant are \
+both true wherever this line is read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgt.rs"
+function = "SgtTree::attempt"
+mutation = "replace - with /"
+line_has = "&& self.branches.len() < (i32::MAX as usize) - 1;"
+why = """the line above has asked for fewer than 2^31 - 2 leaves, and a tree \
+holds one leaf more than it has branches, so the original and the mutant are \
+both true wherever this line is read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgt.rs"
 function = "GradHessStats::take"
 mutation = "replace > with >="
 line_has = "if !(w > 0.0 && sq >= f64::MIN_POSITIVE && w2.is_finite() && (g + h).is_finite()) {"
