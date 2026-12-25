@@ -1957,3 +1957,6 @@ mod tests {
         assert!(!unweighted.sound(1, &cfg));
     }
 }
+
+#[cfg(test)]
+mod mutant_tests;

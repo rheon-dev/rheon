@@ -3838,3 +3838,114 @@ why = """it changes the rounding allowance of the projection's radius, a few \
 units of `eps·scale`: over 100,000 solves none takes more evaluations than \
 its bound, about 10,000 (column 44) take a different count, fewer in all, and \
 the roots, 37,000 to 38,000 of them other doubles, lie within the tolerance"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCov::flush_riding"
+mutation = "replace || with &&"
+line_has = "if self.pending.x.len() != n * k || self.pending.w.len() != n {"
+kind = "test-build"
+why = """the `debug_assert_eq!`s of both lengths just above panic first in any \
+test build; in a release build only a damaged state file reaches the line"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCov::flush_riding"
+mutation = "replace || with &&"
+line_has = "if w_new <= 0.0 || w_new.is_nan() {"
+kind = "test-build"
+why = """`debug_assert!(w_new > 0.0)` just above panics first in any test \
+build, and `step_factors` refuses a row that would leave no weight"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCov::flush_riding"
+mutation = "replace < with <="
+line_has = """for ((i, mi), lo) in self.m.iter_mut().enumerate().zip(self.m_lo.iter_mut()) {
+            if a < crate::comp::FORGOTTEN {"""
+kind = "tie"
+why = """the two part only where the history's share is `FORGOTTEN` (2⁻⁵²) to \
+the bit, which a history of weight 1 and a block of weight 2⁵² − 1 reach. \
+There the mutant's form, from the row back, is the nearer one: a mean of 1e18 \
+taking rows at 1 reads 256 as written and 223.04 under the mutant, the exact \
+value. So a test that told them apart would pin the worse answer"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCov::flush_riding"
+mutation = "replace > with >="
+line_has = """crate::comp::add(mi, lo, delta[i]);
+                }
+                if a > 0.0 {"""
+kind = "rounding"
+why = """at `a = 0` the mutant adds `−0` to the mean's pair, which holds the \
+same number and at most splits it a rounding step apart, and only where the \
+block's residue exceeds its mean"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCov::update_mean_only"
+mutation = "replace < with <="
+line_has = """.map(|((&xi, &mi), &li)| crate::comp::dev(xi, mi, li)),
+            );
+            if a < crate::comp::FORGOTTEN {"""
+kind = "tie"
+why = """the two part only where the history's share is `FORGOTTEN` (2⁻⁵²) to \
+the bit, which weights of 1 then 2⁵² − 1 reach. There the mutant's form, from \
+the row back, is the nearer one: x of 1e18 then 1 gives a mean of 256 as \
+written and 223.04 under the mutant, the exact value. So a test that told them \
+apart would pin the worse answer"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCov::update_by"
+mutation = "replace < with <="
+line_has = "if b > 0.0 && a < crate::comp::FORGOTTEN {"
+kind = "tie"
+why = """the two part only where the history's share is `FORGOTTEN` (2⁻⁵²) to \
+the bit, which weights of 1 then 2⁵² − 1 reach. There the mutant's form, from \
+the row back, is the nearer one: x of 1e18 then 1 gives a mean of 256 as \
+written and 223.04 under the mutant, the exact value. So a test that told them \
+apart would pin the worse answer"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/leaf_linear.rs"
+function = "LeafQuantiles::update_band"
+mutation = "replace && with ||"
+line_has = "while self.sketch.buckets_len() > max_bins\n                && self"
+kind = "loop"
+why = """above the cap the condition is true before anything is collapsed, so \
+the empty body repeats for ever: the collapsing was the condition's own right \
+side, which `||` never reaches"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hst.rs"
+function = "bisect_right"
+mutation = "replace < with <="
+line_has = "while lo < hi {"
+kind = "loop"
+why = """with `<=` the loop runs on at `lo == hi`, where a target below the value there leaves `hi` where it is for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hst.rs"
+function = "bisect_right"
+mutation = "replace < with =="
+line_has = "while lo < hi {"
+kind = "loop"
+why = """with `==` the loop runs only at `lo == hi`, where a target below the value there leaves `hi` where it is for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hst.rs"
+function = "bisect_right"
+mutation = "replace / with %"
+line_has = "let mid = lo + (hi - lo) / 2;"
+kind = "loop"
+why = """with `%` the midpoint of a range of one step is its top, so a target below the value there leaves `hi` where it is for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hst.rs"
+function = "bisect_right"
+mutation = "replace + with *"
+line_has = "lo = mid + 1;"
+kind = "loop"
+why = """`lo = mid` makes no step when the midpoint is `lo`, so the loop repeats for ever"""

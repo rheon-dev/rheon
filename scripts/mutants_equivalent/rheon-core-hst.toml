@@ -5,3 +5,125 @@ mutation = "replace < with <="
 line_has = "} else if lo < 0.0 {"
 why = """`lo == 0` never gets here: its half-width is 0.5, and `(-0.5, 0.5)` \
 is returned above"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hst.rs"
+function = "warm_kish"
+mutation = "replace += with -="
+line_has = "w += v;"
+why = """`w` is read only as `w·(w/q)` and through `is_finite`, which a change of sign leaves as they were"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hst.rs"
+function = "nondegenerate_bounds"
+mutation = "replace < with <="
+line_has = "let b = hi + pad;\n            if a.is_finite() && b.is_finite() && a < b {"
+why = """this branch has `lo < hi`, and a padding of half their distance puts \
+`a` at most at `lo` and `b` at least at `hi`, so `a == b` cannot happen"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hst.rs"
+function = "nondegenerate_bounds"
+mutation = "replace > with >="
+line_has = "} else if lo > 0.0 {"
+why = """a `lo` of 0 takes a half of 0.5, whose ends are finite and apart, so it never gets here"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hst.rs"
+function = "weighted_quantile_bounds"
+mutation = "replace > with >="
+line_has = "let weight_scale = if total_w > 0.0 && total_w.is_finite() {"
+why = """every row kept has a weight above 0, so the sum of at least two is above 0, never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hst.rs"
+function = "weighted_quantile_bounds"
+mutation = "replace && with ||"
+line_has = "if !(max_w > 0.0 && max_w.is_finite()) {"
+why = """here the weights' sum is past the doubles, so every kept weight is finite and above 0 and their largest is both"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hst.rs"
+function = "weighted_quantile_bounds"
+mutation = "replace > with >="
+line_has = "if !(max_w > 0.0 && max_w.is_finite()) {"
+why = """here the weights' sum is past the doubles, so their largest is above 0, never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hst.rs"
+function = "weighted_quantile_bounds"
+mutation = "replace && with ||"
+line_has = "if !(total_w > 0.0 && total_w.is_finite()) {"
+why = """the weights scaled by the largest are each at most 1 (within the rounding of its reciprocal) and the largest is about 1, so their sum is finite and above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hst.rs"
+function = "weighted_quantile_bounds"
+mutation = "replace > with >="
+line_has = "if !(total_w > 0.0 && total_w.is_finite()) {"
+why = """the weights scaled by the largest sum to about 1 or more, never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hst.rs"
+function = "weighted_quantile_bounds"
+mutation = "replace && with ||"
+line_has = "if centre.is_finite() && span.is_finite() {"
+why = """the centre of two finite marks is finite, and a span that is not gives a half-width of infinity, whose ends the check below refuses, so the answer is the two marks either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hst.rs"
+function = "weighted_quantile_bounds"
+mutation = "replace < with <="
+line_has = "if a.is_finite() && b.is_finite() && a < b {"
+why = """the half-width is 1.7 of the marks' distance and the centre lies between them, so the two ends are never the same double"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hst.rs"
+function = "<impl Clone for PendingLearnedCache>::clone"
+mutation = "replace <impl Clone for PendingLearnedCache>::clone -> Self with Default::default()"
+line_has = "Self(OnceLock::new())"
+why = """the type derives `Default`, which is an empty `OnceLock`: what `clone` \
+builds"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hst.rs"
+function = "HalfSpaceTrees::record_explicit_oob"
+mutation = "replace < with <="
+line_has = "if v < lo {"
+why = """the arm is for a `v` outside `[lo, hi]`, and `lo < hi`, so `v == lo` does not reach it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hst.rs"
+function = "HalfSpaceTrees::record_explicit_oob"
+mutation = "replace > with >="
+line_has = "if v > hi {"
+why = """the arm is for a `v` outside `[lo, hi]`, and `lo < hi`, so `v == hi` does not reach it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hst.rs"
+function = "HalfSpaceTrees::flush_explicit_oob"
+mutation = "replace > with >="
+line_has = ".retain(|e| w_tot > 0.0 && e.oob_weight > min_oob_w);"
+columns = [31]
+why = """with `w_tot = 0` no marker has weight above the 0 it would need: every learned row's weight is in `w_tot`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hst.rs"
+function = "HalfSpaceTrees::record_warm_row"
+mutation = "replace > with >="
+line_has = "} else if max_rows > 0 {"
+why = """with a cap of 0 rows the slot drawn, at least 0, is never below the cap, so nothing is written"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hst.rs"
+function = "HalfSpaceTrees::score_with"
+mutation = "replace && with ||"
+line_has = "if !(ref_mass > 0.0 && ref_mass.is_finite()) {"
+why = """a mass of 0 gives `1 - 0/0` and an infinite one `1 - inf/inf`, NaN either way, and a NaN mass is refused by both forms"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hst.rs"
+function = "HalfSpaceTrees::score_with"
+mutation = "replace > with >="
+line_has = "if !(ref_mass > 0.0 && ref_mass.is_finite()) {"
+why = """a reference mass of 0 reads every node as 0, so the score is `1 - 0/0`, NaN, as refused"""
