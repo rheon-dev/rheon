@@ -2351,6 +2351,9 @@ impl OnlineModel for Lasso {
 }
 
 #[cfg(test)]
+mod floor_tests;
+
+#[cfg(test)]
 mod late_tests;
 
 #[cfg(test)]
