@@ -623,3 +623,18 @@ fn a_stationary_covariance_past_1e150_is_refused() {
     assert!(stationary(2, &[0.0, 1e80, 0.0, 0.0]).is_none());
     assert!(stationary(2, &[0.0, 1e70, 0.0, 0.0]).is_some());
 }
+
+/// The factor's diagonal is the root of its pivot, rounded once, and a pivot
+/// is judged against its own diagonal entry: `[[1e-6, 1e-3], [1e-3, 1]]`
+/// less `1e-11` of the second pivot is refused, being `1e-11` of its
+/// diagonal of 1, however small its neighbour.
+#[test]
+fn a_pivot_is_the_root_of_what_is_left_and_judged_against_its_diagonal() {
+    let mut l = Vec::new();
+    assert!(lin::chol(&[2.0], 1, &mut l));
+    assert_eq!(l[0], 2.0f64.sqrt());
+    let a01 = 1e-3 * (1.0 - 5e-12);
+    assert!(!lin::chol(&[1e-6, a01, a01, 1.0], 2, &mut l));
+    let a01 = 1e-3 * (1.0 - 5e-10);
+    assert!(lin::chol(&[1e-6, a01, a01, 1.0], 2, &mut l));
+}
