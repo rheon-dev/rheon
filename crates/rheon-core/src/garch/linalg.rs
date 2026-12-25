@@ -918,3 +918,7 @@ mod tests_o;
 #[cfg(test)]
 #[path = "nearest_tests.rs"]
 mod nearest_tests;
+
+#[cfg(test)]
+#[path = "project_tests.rs"]
+mod project_tests;

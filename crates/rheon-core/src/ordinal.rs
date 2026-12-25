@@ -2692,3 +2692,35 @@ impl OnlineModel for Ordinal {
 #[cfg(test)]
 #[path = "ordinal/serving_tests.rs"]
 mod serving_tests;
+
+#[cfg(test)]
+#[path = "ordinal/restore_tests.rs"]
+mod restore_tests;
+
+#[cfg(test)]
+#[path = "ordinal/levels_tests.rs"]
+mod levels_tests;
+
+#[cfg(test)]
+#[path = "ordinal/equality_tests.rs"]
+mod equality_tests;
+
+#[cfg(test)]
+#[path = "ordinal/config_tests.rs"]
+mod config_tests;
+
+#[cfg(test)]
+#[path = "ordinal/accessor_tests.rs"]
+mod accessor_tests;
+
+#[cfg(test)]
+#[path = "ordinal/moment_tests.rs"]
+mod moment_tests;
+
+#[cfg(test)]
+#[path = "ordinal/start_tests.rs"]
+mod start_tests;
+
+#[cfg(test)]
+#[path = "ordinal/step_tests.rs"]
+mod step_tests;
