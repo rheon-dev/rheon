@@ -1,7 +1,3 @@
-crates/rheon-core/src/rls.rs:503:55: replace > with >= in floored_decay
-crates/rheon-core/src/rls.rs:503:66: replace * with / in floored_decay
-crates/rheon-core/src/rls.rs:1004:23: replace || with && in Rls::step_decay
-crates/rheon-core/src/rls.rs:1340:9: replace Rls::kish_rows -> Option<f64> with None
 crates/rheon-core/src/kalman/gate.rs:138:9: replace Held::age with ()
 crates/rheon-core/src/kalman/gate.rs:138:16: replace *= with += in Held::age
 crates/rheon-core/src/kalman/gate.rs:138:16: replace *= with /= in Held::age
