@@ -114,6 +114,11 @@ REJECTED = [
     ),
     (rp.spec.rls, dict(half_life=10.0, delta=-1.0), "delta must be finite and at least 0"),
     (
+        rp.spec.rls,
+        dict(half_life=10.0, delta=0.0, coef_prior=[[0.0, 1.0]]),
+        "coef_prior is given with delta = 0",
+    ),
+    (
         rp.spec.lasso,
         dict(half_life=10.0, penalties=[0.1, 0.1]),
         "penalties must run from the largest to the smallest",

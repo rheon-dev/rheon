@@ -2631,8 +2631,8 @@ functions or window operators, outside the `Moves:` grammar.
   first row it learns it is put on the clock, from the clock the fit has
   seen and that row's step: exactly, on even steps. A slope that short steps
   had already thrown when it was saved is forgotten at the trend's
-  half-life. A state whose trend weight is not a number is refused. Moves:
-  `holt.pred_*`, `holt.resid_*`, `holt.coef`, `holt.forecast_*`.
+  half-life. A state whose trend weight is not a number is refused. What is
+  read from the residuals moves with them. Moves: `holt.*`.
 
 - **`holt`'s known and heuristic starts read neither the clock's unit nor the
   weights' into their level.** A known start is the state of a fit that has
