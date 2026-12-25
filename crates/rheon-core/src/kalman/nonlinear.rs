@@ -2514,6 +2514,8 @@ impl Kalman {
 }
 
 #[cfg(test)]
+mod clip_edge_tests;
+#[cfg(test)]
 mod mutant_tests;
 
 #[cfg(test)]

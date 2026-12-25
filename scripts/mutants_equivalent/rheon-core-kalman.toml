@@ -923,3 +923,27 @@ function = "Kalman::finish_nonlinear_row"
 mutation = "replace > with >="
 line_has = "if self.cfg.standardize && weight > 0.0 {"
 why = """without `standardize` `follow_the_moments` finds no drift and returns, and a row of weight 0 leaves the moments where the last row's call left them"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "RowPosterior<'_>::mode"
+mutation = "replace / with %"
+line_has = "let f0 = 0.0 / (2.0 * v) + weight * obs.deviance_libm(y, mu0) / (2.0 * phi);"
+columns = [30]
+why = """The term is the prior's part of `f` at `δ = 0`, 0 over a number above 0: `iterated_step` refuses a `v` that is not finite and above 0 before the row is made. `0 % (2v)` is 0 as `0 / (2v)` is."""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "RowPosterior<'_>::mode"
+mutation = "replace * with +"
+line_has = "let f0 = 0.0 / (2.0 * v) + weight * obs.deviance_libm(y, mu0) / (2.0 * phi);"
+columns = [37]
+why = """The term is the prior's part of `f` at `δ = 0`, 0 over a number above 0: `iterated_step` refuses a `v` that is not finite and above 0 before the row is made. `0 / (2 + v)` is 0."""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "RowPosterior<'_>::mode"
+mutation = "replace * with /"
+line_has = "let f0 = 0.0 / (2.0 * v) + weight * obs.deviance_libm(y, mu0) / (2.0 * phi);"
+columns = [37]
+why = """The term is the prior's part of `f` at `δ = 0`, 0 over a number above 0: `iterated_step` refuses a `v` that is not finite and above 0 before the row is made. `0 / (2 / v)` is 0, `2 / v` being above 0 or infinite."""
