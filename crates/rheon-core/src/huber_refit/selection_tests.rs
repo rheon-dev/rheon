@@ -69,7 +69,13 @@ fn the_median_is_the_first_value_reaching_half_the_weight() {
                 .collect();
             let ones: Vec<f64> = (0..n).map(|_| 1.0).collect();
             let equal: Vec<f64> = (0..n)
-                .map(|_| if g.next_u64() % 4 == 0 { 0.0 } else { 0.25 })
+                .map(|_| {
+                    if g.next_u64().is_multiple_of(4) {
+                        0.0
+                    } else {
+                        0.25
+                    }
+                })
                 .collect();
             let unequal: Vec<f64> = (0..n).map(|_| (g.next_u64() % 5) as f64).collect();
             let small: Vec<f64> = unequal.iter().map(|w| w * 1e-250).collect();
