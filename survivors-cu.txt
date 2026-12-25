@@ -1,9 +1,0 @@
-crates/rheon-core/src/glm/curvature.rs:121:14: replace > with >= in scale
-crates/rheon-core/src/glm/curvature.rs:128:13: replace < with <= in scale
-crates/rheon-core/src/glm/curvature.rs:131:11: replace += with *= in scale
-crates/rheon-core/src/glm/level.rs:127:17: replace > with >= in Level::identified
-crates/rheon-core/src/glm/level.rs:133:13: delete match arm GlmFamily::Binomial in Level::identified
-crates/rheon-core/src/glm/level.rs:133:40: replace * with + in Level::identified
-crates/rheon-core/src/glm/level.rs:133:40: replace * with / in Level::identified
-crates/rheon-core/src/glm/level.rs:133:47: replace - with + in Level::identified
-crates/rheon-core/src/glm/level.rs:133:47: replace - with / in Level::identified
