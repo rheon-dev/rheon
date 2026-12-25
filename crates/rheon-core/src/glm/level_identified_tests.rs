@@ -47,6 +47,9 @@ fn a_counts_level_needs_its_effective_events() {
         let lv = level(m * w2 / sw, w2, 0.0, None);
         assert_eq!(lv.identified(&fam, sw, 100.0, 0.95), is, "m {m}");
     }
+    // Half an event exactly (`Σwy Σw / Σw² = 1 · 2 / 4`), no bound at all.
+    let lv = level(1.0, 4.0, 0.0, None);
+    assert!(!lv.identified(&fam, 2.0, f64::INFINITY, 0.95));
 }
 
 /// The negative binomial's adds `α Σw²/(Σw)²`, the overdispersion's own share.
@@ -64,6 +67,8 @@ fn an_overdispersed_counts_level_needs_more_events() {
         let lv = level(m * w2 / sw, w2, 0.0, None);
         assert_eq!(lv.identified(&fam, sw, 100.0, 0.95), is, "m {m}");
     }
+    let lv = level(1.0, 4.0, 0.0, None);
+    assert!(!lv.identified(&fam, 2.0, f64::INFINITY, 0.95));
 }
 
 /// The binomial's needs both outcomes: `1/(m₁ − 0.5) + 1/(m₀ − 0.5) ≤ cut²`,
@@ -86,6 +91,11 @@ fn a_shares_level_needs_both_outcomes() {
     assert!(!identified(30.0, 0.4, 100.0));
     assert!(identified(0.6, 30.0, 100.0));
     assert!(identified(30.0, 0.6, 100.0));
+    // Half of either exactly: `Σw = 4`, `Σw² = 4`, and `m` of 0.5 and 3.5.
+    for swy in [0.5, 3.5] {
+        let lv = level(swy, 4.0, 0.0, None);
+        assert!(!lv.identified(&fam, 4.0, f64::INFINITY, 0.95), "Σwy {swy}");
+    }
     // Every outcome 1: a share of 1 has no log-odds.
     assert!(!level(7.0, w2, 0.0, None).identified(&fam, 7.0, 100.0, 0.95));
 }
@@ -166,4 +176,37 @@ fn a_level_without_its_sums_is_not_identified() {
     assert!(!level(5.0, 4.0, 12.5, Some(2.0)).identified(&gamma, 2.0, 100.0, 0.95));
     // A cut of 0 allows no spread at all.
     assert!(!level(5.0, 1.0, 12.5, None).identified(&gamma, 2.0, 0.0, 0.95));
+}
+
+/// A row ages each sum by its own degree: `Σwy`, `Σwy²` and the rows' own
+/// `Σw` by `λ`, `Σw²` by `λ²`.
+#[test]
+fn a_row_ages_each_sum_by_its_degree() {
+    for raw in [None, Some(12.0)] {
+        let mut lv = Level {
+            xy: vec![8.0, -4.0],
+            wy2: 20.0,
+            w2: 16.0,
+            raw,
+        };
+        lv.decay(0.5);
+        assert_eq!(lv.xy, [4.0, -2.0]);
+        assert_eq!((lv.wy2, lv.w2, lv.raw), (10.0, 4.0, raw.map(|r| r / 2.0)));
+    }
+}
+
+/// A restored level is taken only with each sum finite and each weight's at
+/// least 0, at the length and the offset the spec gives.
+#[test]
+fn a_restored_levels_sums_are_checked() {
+    let with = |raw: Option<f64>| level(1.0, 1.0, 1.0, raw);
+    assert!(with(None).sound(2, false));
+    for r in [0.0, 3.0] {
+        assert!(with(Some(r)).sound(2, true), "{r}");
+    }
+    for r in [-1.0, f64::INFINITY, f64::NAN] {
+        assert!(!with(Some(r)).sound(2, true), "{r}");
+    }
+    assert!(!with(None).sound(2, true));
+    assert!(!with(Some(1.0)).sound(2, false));
 }
