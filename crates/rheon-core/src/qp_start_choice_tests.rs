@@ -112,7 +112,10 @@ fn a_gram_takes_the_shortcut_only_for_a_sum_of_outer_products_above_twice_the_bo
     let work = &mut QpWork::default();
     // The shift is weighed against the diagonal with the shift in it: `t > at *
     // (1 + t)`, that is `t > at / (1 - at)`.
-    for (t, fires) in [(at / (1.0 - at) * 1.01, true), (at / (1.0 - at) * 0.99, false)] {
+    for (t, fires) in [
+        (at / (1.0 - at) * 1.01, true),
+        (at / (1.0 - at) * 0.99, false),
+    ] {
         for of_rows in [true, false] {
             let want = of_rows && fires;
             let got = Gram::new(of_rows).forgets_its_start(&A, 2, work, |_| t);
