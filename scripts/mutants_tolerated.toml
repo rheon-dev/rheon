@@ -1269,80 +1269,6 @@ why = """`row_max` only sets `f_lim = min(1e280 / row_max, 1e140)`, which is 1e1
 [[tolerated]]
 file = "crates/rheon-core/src/kalman/discount.rs"
 function = "Kalman::apply_discount_eigen"
-mutation = "replace &= with |="
-line_has = """
-                        let fs = if f.is_finite() { f.min(f_lim) } else { f_lim };
-                        exact &= f.is_finite() && f == fs;"""
-kind = "input-bound"
-why = """`exact` keeps the shortcuts off where a factor was clamped to `f_lim`, at least 1e140 unless an entry of the factor is past 1e140. A shortcut and the decomposition part there only where a clamped factor leaves a direction under the cap: a variance below `cap / 1e280`"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/kalman/discount.rs"
-function = "Kalman::apply_discount_eigen"
-mutation = "replace && with ||"
-line_has = """
-                        let fs = if f.is_finite() { f.min(f_lim) } else { f_lim };
-                        exact &= f.is_finite() && f == fs;"""
-kind = "input-bound"
-why = """`exact` keeps the shortcuts off where a factor was clamped to `f_lim`, at least 1e140 unless an entry of the factor is past 1e140. A shortcut and the decomposition part there only where a clamped factor leaves a direction under the cap: a variance below `cap / 1e280`"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/kalman/discount.rs"
-function = "Kalman::apply_discount_eigen"
-mutation = "replace + with -"
-line_has = ".map(|&fp| w.p_cur[fp * r + fp])"
-columns = [47]
-kind = "input-bound"
-why = """`f_lim = min(sqrt(1e280 / diag_max), 1e70)` is 1e70 while the largest diagonal is at most 1e140; the two part only past that, a variance above 1e140"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/kalman/discount.rs"
-function = "Kalman::apply_discount_eigen"
-mutation = "replace * with /"
-line_has = ".map(|&fp| w.p_cur[fp * r + fp])"
-columns = [43]
-kind = "input-bound"
-why = """`f_lim = min(sqrt(1e280 / diag_max), 1e70)` is 1e70 while the largest diagonal is at most 1e140; the two part only past that, a variance above 1e140"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/kalman/discount.rs"
-function = "Kalman::apply_discount_eigen"
-mutation = "replace > with =="
-line_has = "let f_lim = if diag_max > 0.0 {"
-kind = "input-bound"
-why = """`f_lim = min(sqrt(1e280 / diag_max), 1e70)` is 1e70 while the largest diagonal is at most 1e140; the two part only past that, a variance above 1e140"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/kalman/discount.rs"
-function = "Kalman::apply_discount_eigen"
-mutation = "replace > with <"
-line_has = "let f_lim = if diag_max > 0.0 {"
-kind = "input-bound"
-why = """`f_lim = min(sqrt(1e280 / diag_max), 1e70)` is 1e70 while the largest diagonal is at most 1e140; the two part only past that, a variance above 1e140"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/kalman/discount.rs"
-function = "Kalman::apply_discount_eigen"
-mutation = "replace &= with |="
-line_has = """
-                    let fs = if f.is_finite() { f.min(f_lim) } else { f_lim };
-                    exact &= f.is_finite() && f == fs;"""
-kind = "input-bound"
-why = """`exact` keeps the dense shortcuts off where a factor was clamped to `f_lim` (1e70 for ordinary variances). A shortcut and the decomposition part there only where a clamped factor leaves a direction under the cap: a variance below `cap / 1e140`"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/kalman/discount.rs"
-function = "Kalman::apply_discount_eigen"
-mutation = "replace && with ||"
-line_has = """
-                    let fs = if f.is_finite() { f.min(f_lim) } else { f_lim };
-                    exact &= f.is_finite() && f == fs;"""
-kind = "input-bound"
-why = """`exact` keeps the dense shortcuts off where a factor was clamped to `f_lim` (1e70 for ordinary variances). A shortcut and the decomposition part there only where a clamped factor leaves a direction under the cap: a variance below `cap / 1e140`"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/kalman/discount.rs"
-function = "Kalman::apply_discount_eigen"
 mutation = "replace < with <="
 line_has = "if w.evals.first().is_some_and(|&lam| lam < -1e-9 * max_ev) {"
 kind = "tie"
@@ -1367,14 +1293,6 @@ why = """`ln / lam` is not a normal double only where the eigenvalue is past `4.
 [[tolerated]]
 file = "crates/rheon-core/src/kalman/discount.rs"
 function = "Kalman::apply_legacy_elapsed"
-mutation = "replace == with !="
-line_has = "Some(r0) => same_r &= r_i == r0,"
-kind = "rounding"
-why = """for equal half-lives the mutant undoes `Phi` and discounts instead of discounting at the combined rate: the same numbers to rounding, one transition more"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/kalman/discount.rs"
-function = "Kalman::apply_legacy_elapsed"
 mutation = "replace > with >="
 line_has = "let uniform = if legacy_revert_rate > 0.0 {"
 kind = "rounding"
@@ -1387,3 +1305,11 @@ mutation = "replace && with ||"
 line_has = "if dt != 0.0 && !not_sized {"
 kind = "rounding"
 why = """at `dt = 0` or on a covariance with no size, ageing by the span changes nothing: the discount at a factor of 1 rebuilds a capped covariance to rounding, and explicit noise adds 0"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/discount.rs"
+function = "Kalman::apply_discount_eigen"
+mutation = "replace || with &&"
+line_has = "if sg <= 0.0 || !sg.is_finite() {"
+kind = "rounding"
+why = """a finite factor has finite singular values, and at `sg = 0` the direction adds nothing to the factor itself; `s` is 1 in place of 0 there, which with pinned slots also multiplies their coupling to it, a 0 to rounding: the two part in last bits (in the second reading's port, 1786 of 2000 such cases)"""
