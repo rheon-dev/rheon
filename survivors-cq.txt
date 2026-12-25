@@ -25,10 +25,6 @@ crates/rheon-core/src/robust/norms.rs:175:43: replace > with < in HuberNorm::fil
 crates/rheon-core/src/robust/norms.rs:175:43: replace > with >= in HuberNorm::fill_weights
 crates/rheon-core/src/robust/norms.rs:184:32: replace / with % in HuberNorm::fill_weights
 crates/rheon-core/src/robust/norms.rs:184:32: replace / with * in HuberNorm::fill_weights
-crates/rheon-core/src/robust/quantile_refit.rs:81:43: replace / with %
-crates/rheon-core/src/robust/quantile_refit.rs:81:43: replace / with *
-crates/rheon-core/src/robust/quantile_refit.rs:138:5: replace force_cap -> bool with true
-crates/rheon-core/src/robust/quantile_refit.rs:138:5: replace force_cap -> bool with false
 crates/rheon-core/src/robust/quantile_refit.rs:398:44: replace || with && in Robust::refit_quantile
 crates/rheon-core/src/robust/quantile_refit.rs:501:34: replace || with && in Robust::refit_quantile
 crates/rheon-core/src/robust/quantile_refit.rs:473:71: replace < with == in Robust::refit_quantile
@@ -92,84 +88,4 @@ crates/rheon-core/src/robust/quantile_refit.rs:361:42: replace match guard accel
 crates/rheon-core/src/robust/quantile_refit.rs:361:42: replace match guard accel_maj with false in Robust::refit_quantile
 crates/rheon-core/src/robust/quantile_refit.rs:398:24: replace match guard !done && (accel_maj || matches!(pass, Pass::Newton(_))) with true in Robust::refit_quantile
 crates/rheon-core/src/robust/quantile_refit.rs:398:24: replace match guard !done && (accel_maj || matches!(pass, Pass::Newton(_))) with false in Robust::refit_quantile
-crates/rheon-core/src/robust/quantile_refit.rs:524:9: replace Robust::refit_done -> bool with true
-crates/rheon-core/src/robust/quantile_refit.rs:524:9: replace Robust::refit_done -> bool with false
-crates/rheon-core/src/robust/quantile_refit.rs:525:12: delete ! in Robust::refit_done
-crates/rheon-core/src/robust/quantile_refit.rs:533:29: replace * with + in Robust::refit_done
-crates/rheon-core/src/robust/quantile_refit.rs:535:58: replace * with + in Robust::refit_done
-crates/rheon-core/src/robust/quantile_refit.rs:539:56: replace * with + in Robust::refit_done
-crates/rheon-core/src/robust/quantile_refit.rs:533:29: replace * with / in Robust::refit_done
-crates/rheon-core/src/robust/quantile_refit.rs:535:58: replace * with / in Robust::refit_done
-crates/rheon-core/src/robust/quantile_refit.rs:539:56: replace * with / in Robust::refit_done
-crates/rheon-core/src/robust/quantile_refit.rs:535:42: replace && with || in Robust::refit_done
-crates/rheon-core/src/robust/quantile_refit.rs:539:63: replace && with || in Robust::refit_done
-crates/rheon-core/src/robust/quantile_refit.rs:535:34: replace == with != in Robust::refit_done
-crates/rheon-core/src/robust/quantile_refit.rs:535:51: replace >= with < in Robust::refit_done
-crates/rheon-core/src/robust/quantile_refit.rs:539:22: replace || with && in Robust::refit_done
-crates/rheon-core/src/robust/quantile_refit.rs:539:15: replace <= with > in Robust::refit_done
-crates/rheon-core/src/robust/quantile_refit.rs:539:32: replace <= with > in Robust::refit_done
-crates/rheon-core/src/robust/quantile_refit.rs:539:39: replace + with - in Robust::refit_done
-crates/rheon-core/src/robust/quantile_refit.rs:539:39: replace + with * in Robust::refit_done
-crates/rheon-core/src/robust/quantile_refit.rs:557:9: replace Robust::damped_done -> bool with true
-crates/rheon-core/src/robust/quantile_refit.rs:557:9: replace Robust::damped_done -> bool with false
-crates/rheon-core/src/robust/quantile_refit.rs:557:12: delete ! in Robust::damped_done
-crates/rheon-core/src/robust/quantile_refit.rs:561:29: replace * with + in Robust::damped_done
-crates/rheon-core/src/robust/quantile_refit.rs:563:58: replace * with + in Robust::damped_done
-crates/rheon-core/src/robust/quantile_refit.rs:567:39: replace * with + in Robust::damped_done
-crates/rheon-core/src/robust/quantile_refit.rs:561:29: replace * with / in Robust::damped_done
-crates/rheon-core/src/robust/quantile_refit.rs:563:58: replace * with / in Robust::damped_done
-crates/rheon-core/src/robust/quantile_refit.rs:567:39: replace * with / in Robust::damped_done
-crates/rheon-core/src/robust/quantile_refit.rs:563:42: replace && with || in Robust::damped_done
-crates/rheon-core/src/robust/quantile_refit.rs:567:46: replace && with || in Robust::damped_done
-crates/rheon-core/src/robust/quantile_refit.rs:563:34: replace == with != in Robust::damped_done
-crates/rheon-core/src/robust/quantile_refit.rs:563:51: replace >= with < in Robust::damped_done
-crates/rheon-core/src/robust/quantile_refit.rs:567:15: replace <= with > in Robust::damped_done
-crates/rheon-core/src/robust/quantile_refit.rs:567:22: replace + with - in Robust::damped_done
-crates/rheon-core/src/robust/quantile_refit.rs:567:22: replace + with * in Robust::damped_done
-crates/rheon-core/src/robust/quantile_refit.rs:607:9: replace Robust::damped_step -> Option<(Vec<f64>, bool)> with None
-crates/rheon-core/src/robust/quantile_refit.rs:607:9: replace Robust::damped_step -> Option<(Vec<f64>, bool)> with Some((vec![], true))
-crates/rheon-core/src/robust/quantile_refit.rs:607:9: replace Robust::damped_step -> Option<(Vec<f64>, bool)> with Some((vec![], false))
-crates/rheon-core/src/robust/quantile_refit.rs:607:9: replace Robust::damped_step -> Option<(Vec<f64>, bool)> with Some((vec![0.0], true))
-crates/rheon-core/src/robust/quantile_refit.rs:607:9: replace Robust::damped_step -> Option<(Vec<f64>, bool)> with Some((vec![0.0], false))
-crates/rheon-core/src/robust/quantile_refit.rs:607:9: replace Robust::damped_step -> Option<(Vec<f64>, bool)> with Some((vec![1.0], true))
-crates/rheon-core/src/robust/quantile_refit.rs:607:9: replace Robust::damped_step -> Option<(Vec<f64>, bool)> with Some((vec![1.0], false))
-crates/rheon-core/src/robust/quantile_refit.rs:607:9: replace Robust::damped_step -> Option<(Vec<f64>, bool)> with Some((vec![-1.0], true))
-crates/rheon-core/src/robust/quantile_refit.rs:607:9: replace Robust::damped_step -> Option<(Vec<f64>, bool)> with Some((vec![-1.0], false))
-crates/rheon-core/src/robust/quantile_refit.rs:642:9: replace Robust::damped_step_with -> Option<(Vec<f64>, bool)> with None
-crates/rheon-core/src/robust/quantile_refit.rs:642:9: replace Robust::damped_step_with -> Option<(Vec<f64>, bool)> with Some((vec![], true))
-crates/rheon-core/src/robust/quantile_refit.rs:642:9: replace Robust::damped_step_with -> Option<(Vec<f64>, bool)> with Some((vec![], false))
-crates/rheon-core/src/robust/quantile_refit.rs:642:9: replace Robust::damped_step_with -> Option<(Vec<f64>, bool)> with Some((vec![0.0], true))
-crates/rheon-core/src/robust/quantile_refit.rs:642:9: replace Robust::damped_step_with -> Option<(Vec<f64>, bool)> with Some((vec![0.0], false))
-crates/rheon-core/src/robust/quantile_refit.rs:642:9: replace Robust::damped_step_with -> Option<(Vec<f64>, bool)> with Some((vec![1.0], true))
-crates/rheon-core/src/robust/quantile_refit.rs:642:9: replace Robust::damped_step_with -> Option<(Vec<f64>, bool)> with Some((vec![1.0], false))
-crates/rheon-core/src/robust/quantile_refit.rs:642:9: replace Robust::damped_step_with -> Option<(Vec<f64>, bool)> with Some((vec![-1.0], true))
-crates/rheon-core/src/robust/quantile_refit.rs:642:9: replace Robust::damped_step_with -> Option<(Vec<f64>, bool)> with Some((vec![-1.0], false))
-crates/rheon-core/src/robust/quantile_refit.rs:687:27: replace < with == in Robust::damped_step_with
-crates/rheon-core/src/robust/quantile_refit.rs:687:27: replace < with > in Robust::damped_step_with
-crates/rheon-core/src/robust/quantile_refit.rs:687:27: replace < with <= in Robust::damped_step_with
-crates/rheon-core/src/robust/quantile_refit.rs:701:5: replace check_change -> (f64, f64) with (-1.0, -1.0)
-crates/rheon-core/src/robust/quantile_refit.rs:713:36: replace / with % in check_change
-crates/rheon-core/src/robust/quantile_refit.rs:750:5: replace blended_row -> RowUpdate with Default::default()
-crates/rheon-core/src/robust/quantile_refit.rs:750:19: replace < with == in blended_row
-crates/rheon-core/src/robust/quantile_refit.rs:750:19: replace < with > in blended_row
 crates/rheon-core/src/robust/quantile_refit.rs:750:19: replace < with <= in blended_row
-crates/rheon-core/src/robust/quantile_refit.rs:753:31: replace + with - in blended_row
-crates/rheon-core/src/robust/quantile_refit.rs:758:38: replace + with - in blended_row
-crates/rheon-core/src/robust/quantile_refit.rs:753:31: replace + with * in blended_row
-crates/rheon-core/src/robust/quantile_refit.rs:758:38: replace + with * in blended_row
-crates/rheon-core/src/robust/quantile_refit.rs:753:41: replace * with + in blended_row
-crates/rheon-core/src/robust/quantile_refit.rs:753:37: replace * with + in blended_row
-crates/rheon-core/src/robust/quantile_refit.rs:757:22: replace * with + in blended_row
-crates/rheon-core/src/robust/quantile_refit.rs:758:58: replace * with + in blended_row
-crates/rheon-core/src/robust/quantile_refit.rs:758:45: replace * with + in blended_row
-crates/rheon-core/src/robust/quantile_refit.rs:753:41: replace * with / in blended_row
-crates/rheon-core/src/robust/quantile_refit.rs:753:37: replace * with / in blended_row
-crates/rheon-core/src/robust/quantile_refit.rs:757:22: replace * with / in blended_row
-crates/rheon-core/src/robust/quantile_refit.rs:758:58: replace * with / in blended_row
-crates/rheon-core/src/robust/quantile_refit.rs:758:45: replace * with / in blended_row
-crates/rheon-core/src/robust/quantile_refit.rs:753:48: replace - with + in blended_row
-crates/rheon-core/src/robust/quantile_refit.rs:758:31: replace - with + in blended_row
-crates/rheon-core/src/robust/quantile_refit.rs:753:48: replace - with / in blended_row
-crates/rheon-core/src/robust/quantile_refit.rs:758:31: replace - with / in blended_row
-crates/rheon-core/src/robust/quantile_refit.rs:758:49: replace / with % in blended_row
-crates/rheon-core/src/robust/quantile_refit.rs:758:49: replace / with * in blended_row

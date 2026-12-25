@@ -828,3 +828,7 @@ mod unit_tests;
 #[cfg(test)]
 #[path = "quantile_refit_stop_tests.rs"]
 mod stop_tests;
+
+#[cfg(test)]
+#[path = "quantile_refit_path_tests.rs"]
+mod path_tests;

@@ -89,9 +89,17 @@ fn each_norms_weight_is_its_pieces() {
             "{n:?} at {u}: {got} against {want}"
         );
     }
+    // `(a, b, c)` are `(δ, 2δ, 4δ)`: at `δ = 3`, `5.5` is in `(a, b]` and `7`
+    // in `(b, c)`.
+    for (u, want) in [(5.5, 3.0 / 5.5), (7.0, 3.0 * 5.0 / (7.0 * 6.0))] {
+        let got = Hampel.weight(u, 3.0);
+        assert!((got - want).abs() <= 1e-15, "at {u}: {got} against {want}");
+    }
     // Past `4δ` the weight is 0 at any tuning, one too small for the third
     // piece's products among them.
     assert_eq!(Hampel.weight(4.0 * 1e-200, 1e-200), 0.0);
+    // Tukey's piece is `u < δ`, so at a tuning of 0 no residual is inside it.
+    assert_eq!(Tukey.weight(0.0, 0.0), 0.0);
 }
 
 /// A residual that is not finite: a norm that redescends weighs an infinite
