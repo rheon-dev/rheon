@@ -87,3 +87,9 @@ crates/rheon-core/src/garch/linalg.rs:440:30: replace <= with > in HalfSpaces::c
 crates/rheon-core/src/garch/linalg.rs:440:39: replace * with + in HalfSpaces::complementary
 crates/rheon-core/src/garch/linalg.rs:440:39: replace * with / in HalfSpaces::complementary
 crates/rheon-core/src/garch/linalg.rs:492:20: replace && with || in HalfSpaces::project_metric
+crates/rheon-core/src/expectile.rs:2260:37: replace += with -= in Expectile::refit_window_of
+crates/rheon-core/src/expectile.rs:2260:37: replace += with *= in Expectile::refit_window_of
+crates/rheon-core/src/ftrl.rs:1337:17: replace ftrl_max_abs_n::<impl pulp::WithSimd for MaxLanes<'_>>::with_simd -> Self::Output with Default::default()
+crates/rheon-core/src/hmm/factor.rs:622:9: replace EwFactor::lift_sigma with ()
+crates/rheon-core/src/hmm/factor.rs:629:24: replace += with -= in EwFactor::lift_sigma
+crates/rheon-core/src/hmm/factor.rs:629:24: replace += with *= in EwFactor::lift_sigma
