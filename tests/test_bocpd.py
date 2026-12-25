@@ -11,9 +11,12 @@ truncation, what the robust emission actually buys, and the arithmetic of
 `P(r = 0)` that is the reason the reported number is `P(r <= 1)`.
 """
 
+import base64
 import itertools
 import json
+import math
 import warnings
+import zlib
 from datetime import timedelta
 from math import expm1, inf, lgamma, log, pi
 
@@ -22,6 +25,7 @@ import polars as pl
 import pytest
 from scipy.special import logsumexp
 from scipy.stats import multivariate_t
+from scipy.stats import t as student_t
 
 from rheon import polars as rp
 
@@ -1902,3 +1906,193 @@ def test_an_obs_var_past_the_doubles_beside_its_prior_is_refused_at_the_build():
     ):
         with pytest.raises(ValueError, match=rf"(?s)obs_var.*{word}.*not a normal double"):
             rp.ModelBank([rp.spec.bocpd("b", features=["x0"], mean_prior=[0.0], **kw)])
+
+
+def _t_scores(x, nu, hazard):
+    """Algorithm 1 for one feature under ``mu0 = 0``, ``kappa0 = 1`` and a
+    prior variance of 1 worth ``nu`` rows, each run's density scipy's
+    ``t.logpdf``, which is within 6e-15 of mpmath at 1e8 to 1e100 degrees of
+    freedom. The posterior mean and scatter are in raw sums."""
+    h = 1.0 / hazard
+    n, sx, sxx = np.zeros(1), np.zeros(1), np.zeros(1)
+    ln_joint = np.zeros(1)
+    scores, p_change = [], []
+    for v in x:
+        kn = 1.0 + n
+        mun = sx / kn
+        # `(nu + S) / (nu + n)`, as 1 plus what the rows move it by.
+        spread = sxx - sx * sx / kn
+        var = (1.0 + (spread - n) / (nu + n)) * (kn + 1.0) / kn
+        lp = student_t.logpdf((v - mun) / np.sqrt(var), nu + n) - 0.5 * np.log(var)
+        scores.append(logsumexp(ln_joint + lp))
+        grown = ln_joint + lp + np.log1p(-h)
+        ln_joint = np.concatenate([[logsumexp(ln_joint + lp) + np.log(h)], grown])
+        ln_joint -= logsumexp(ln_joint)
+        p_change.append(np.exp(ln_joint[:2]).sum())
+        n = np.concatenate([[0.0], n + 1.0])
+        sx = np.concatenate([[0.0], sx + v])
+        sxx = np.concatenate([[0.0], sxx + v * v])
+    return np.array(scores), np.array(p_change)
+
+
+@pytest.mark.parametrize("nu", [1e8, 1e10, 1e12, 1e14, 1e16, 1e20, 1e100])
+def test_a_prior_worth_very_many_rows_scores_as_scipys_student_t(nu):
+    """At a large ``degrees_of_freedom_prior`` the predictive is a difference
+    of two log gammas of size ``nu ln nu`` and ``(nu + 1)/2 ln(1 + z**2/nu)``.
+    Taken as written they were noise of 8e-3 nats at 1e12 and of whole nats
+    from 1e14, and from 1e16 a break of five standard deviations went
+    unseen."""
+    x = np.concatenate([normals(300, 11), normals(300, 12, loc=5.0)])
+    out = run(
+        x,
+        hazard_rows=100.0,
+        prune_below=0.0,
+        max_run=700,
+        mean_prior=[0.0],
+        mean_precision_prior=1.0,
+        covariance_prior=[nu],
+        degrees_of_freedom_prior=nu,
+    )
+    scores, p_change = _t_scores(x, nu, 100.0)
+    # Tolerance: raw sums against centred ones through the platform's
+    # library.
+    assert out["loglik"].to_list()[1:] == pytest.approx(list(scores[1:]), abs=1e-10)
+    assert out["p_change"].to_list()[1:] == pytest.approx(list(p_change[1:]), abs=1e-10)
+    seen = out["p_change"].to_numpy()
+    assert seen[300:304].max() > 0.5
+    assert np.nanmax(seen[20:300]) < 0.5
+
+
+#: A `bocpd` at 1e8 degrees of freedom after 60 rows of `_frozen_rows`, saved
+#: by 2.2.0, compressed and in base 85; and 2.2.0's own `loglik` and
+#: `p_change` for the 40 rows after it.
+_FROZEN_STATE = (
+    r"c-pO3eT>}172klG1|==0Dn(I9A*Fy6A)<mJs=#r#L5QYBtttwFKZ?w(J@z_h&p00YzJdq|A*GZwyHV2~Q5tgD_3h"
+    r"_<KrYE41<q`u&|*|X|L93bqy<5xs;WxW1gaFJeV&=McSBC4QuiOfH#6@y@4b2R=C?lyY-E^f!_8w#Ze<?waCyKaS"
+    r"~-WvKxGiS%%tT0DV@4D@)W6G5ikd<tavuFu}qMS$8&*AHEiuEdm|1Ga#VG+i98xbt`^qCS5c`IPOEefxh5hiR^pX"
+    r"q%|u4s#)v46Yf`ruW#n&G4r0}eHx$$1oQ4e-W2R7D(LvCtEoP!kzg*ZA+s$<BAR*gR4VUJ8<|#Ssp|Ih&KEWVcbS"
+    r"SLYXjlP#MQsSVw&Kzu7B-~Yu@Ys!BfP43$ThIXisQpo9V5?oaV$^jrl*+1!>)=Q?^K{#R2>Lwd1UE|W$HLAS;!76"
+    r"267Y?IpGPg0w7O8I+!TT!;X?eU{PV1#nFZhDJWnPP7Gnw$a`VkHi;tTnOJ7n^DL}ECXgB)jbp&BOI`3pw~!a(%wi"
+    r"inyJWQ0<f9D3kzl>m;2L+Cwd(PZg5j7)!s9$E5PqDoA&d!M&%(MeHw_y}<58wk7fW0ld#<UnR!yaZSB(`;C8FX&e"
+    r"TCDI08>-8`iOX@g;_YsEs^h00CHO|iTSp!SjdpOYObk!tp@)nP;hXP(?ap`V3enp7B<BIQsZFD5VSEPLPVCCb43b"
+    r"{btp=DP9mI~ixK2vMtnP_r}(riBZgZ?6R~qqItW{{@FkHhxG$z|s$%;SU23PXwZ$iflB2`IxS6M}ISNa7O^O_N$h"
+    r"25%ntwjyTztwthU#w}O~j5xNBJUIx=J1+%geXsy7i9b@?4-Ckb$*ULrO|~gC=DaSy=U8u7d3xTn-urhD&`XZ17K9"
+    r"R}6;}j!6jCc73L7lly+T@-2aM***~U?;3sY+fysIHMpu+P_R~@o5NU};2n$=i~A1moZvl)6?aZCHIHr7?q2tcX0;"
+    r"=@C+<_vmQ>x?Qzz}LuqCo{CAWTBwgTOyyg9V05IVn~qJIe|Vn@^dB|RHJj)M|+t74G&X-^U(49XE-zEgD~CLJs4n"
+    r">q8z;bVW@lXR|*<`DINBrH0*SsB)_gHM+%OcKEHR4jKpf5g5$RVw@hESio8nD#E?sVHIQ-&}p*`nOJg^0{ELsW;h"
+    r"fZ{~lu;pZ2gdiPZh)4wBo-vfKMp%kXq>4I67!Yu2Cd3kH_m%U$qU%*7@?_=oXR~GfACxz+hg6ThA*<4-PcU-`Hpz"
+    r"pr>sgcn|VOFLvE4#g^9XWx|FF7b+K6+&7kN&mn!lE#%QkYfUFtfGFhc}T?2@`GkJ-ThIBR7wA!K_JP)^x+{@0%U0"
+    r"{d%c@`Ntj0!)s6ec2RHErZ8)}VaAr9zV6;&O2T~W)S7$7KV1~&h7{(8ZkX0xj}JH3_i>o)lGZa{e(w2;iw1RL3Ug"
+    r"yO%$chW9_qQ(6);y|t8w6+W(SPc1#@!>b8|P$<YV*3$R8!l)z?^?fA+N(J78qBRxN65q44-0jKT+>+_CzqC-z3+L"
+    r"p_B@e%gN#gtZIhtLKh^u>RHM4~K_9xb57hhhIMj!p8Hnk7j=ZLht+8CwA=tq3_J<jSnw?kiF&Nf!uTP$SsG~t{MU"
+    r"1&P}IZ`|fp7_`_#5y}o(Fihw9s*Q4zBg%cA)y!|8>5p=;@<a}L29+DiY9Cw96mG=gq7ikX|Fj>BsnADuOSpqlF&S"
+    r"rW9qj?%S9Uc@^A#8HFO;{=pCYni%^ty9~gSAru9)_2A_YuNQ_hc^l)!BgQIPer)ZnENHn+{?vbubR8w~j63utjX9"
+    r"+mn~t);N!0Kw^4pf?NPgEbdR{KaWrmhC~0OS-|N?L0WGuRNJ(sP?1!rkW!^W)j}+$7(-_>UoAt5wf#~5FOGb?Zm#"
+    r"beNr6V$n+!6x{tMfq`QTUo{<9w_(fr^3@PjKC2EQ2aT?zqbXN3tt%>K)kiD%N&CO6W=ITt1^j9ikaqVS+hzV{^er"
+    r"3uV7ApwPQ%n*w)kL6E%G1~r5S&%@b7$wC_EqUExAK!5((BQ;KN)0I~dG(u}8dBp`zHK9S<k>1eQ5|c&O)g0{duO;"
+    r"did`z7!%SU#6|hXJn@6L-qZzhEG#pO1X}6k3#K0^wE#_i!4);Z4aU2jE%T(asjBgXRZ+D<lpLo3i@hyvq-Vya5CZ"
+    r"&P77sjA<MA_`N5B2Tq9xuUO(fqlEQs0kXSy6)BqW<%L`jWQt-01%SqOM^TjVPXJ<Me21@^1#5L#s-t2YeI6ofVn("
+    r"R>LQ7DiCVU0`AW1P9||j>ApKQBsirw$sOqyInm<(Z>+d4Q+@zusz9*d|ATLzUUv7}@2z{|!3!V%2j&~N=l"
+)
+_FROZEN_LOGLIK = [
+    -1.1363524457608962,
+    -1.071979196882865,
+    -1.5569479294512563,
+    -1.156515618987809,
+    -1.7961966402881993,
+    -1.4140844650680078,
+    -1.0030989348107588,
+    -1.005659357562723,
+    -1.3629506301596377,
+    -1.0577598470876466,
+    -6.5200642360676,
+    -2.2687584332379362,
+    -1.1413819989849263,
+    -1.238449440721267,
+    -1.0909419836142413,
+    -1.0624143944258309,
+    -1.0151107345140642,
+    -1.8749843967237432,
+    -1.29662262504396,
+    -1.4572198820641675,
+    -1.2973789793190398,
+    -1.1870814749653589,
+    -1.2760619654000511,
+    -1.1123744679027563,
+    -1.1956160451079267,
+    -1.1353274891247964,
+    -1.7268366166960063,
+    -1.2902654227186239,
+    -1.0776038161128152,
+    -1.1361462763438652,
+    -1.0302553151002884,
+    -1.6176517533310664,
+    -1.4189846561660038,
+    -1.2538788422449536,
+    -1.3186793586285428,
+    -1.4400671110986347,
+    -1.0170883064453244,
+    -1.475203729747301,
+    -0.9928724646592442,
+    -1.8629192688019809,
+]
+_FROZEN_P_CHANGE = [
+    0.022420616537351695,
+    0.02227049500029099,
+    0.02366641203728993,
+    0.022470531298275757,
+    0.024653014938479514,
+    0.023185784614485477,
+    0.022120743142389293,
+    0.022126709254820263,
+    0.023029324446220176,
+    0.02223906891542614,
+    0.5136591083832842,
+    0.02672467152085129,
+    0.02223545772554702,
+    0.0225228354391074,
+    0.02210925701265858,
+    0.022047613986549596,
+    0.021971795212108115,
+    0.024890044789714384,
+    0.022540887681176038,
+    0.02294107231518672,
+    0.02269525190644139,
+    0.022407318968673217,
+    0.02248389614004411,
+    0.0221285847300885,
+    0.022424462913872914,
+    0.02227906071084652,
+    0.02380569706899479,
+    0.022677335764080982,
+    0.022142839930801086,
+    0.022181578673359643,
+    0.021980482745229648,
+    0.023759770493616356,
+    0.02307322787254858,
+    0.02244518979831685,
+    0.02258967805112651,
+    0.02313558730604298,
+    0.022010607933954002,
+    0.023007308019323852,
+    0.021925245257834906,
+    0.02484001446827845,
+]
+
+
+def _frozen_rows() -> list[float]:
+    return [
+        0.9 * math.sin(1.7 * i) + 0.5 * math.cos(0.31 * i * i) + (4.0 if i >= 70 else 0.0)
+        for i in range(100)
+    ]
+
+
+def test_a_state_saved_at_a_large_prior_goes_on_within_its_own_noise():
+    """A state 2.2.0 saved at 1e8 degrees of freedom goes on as 2.2.0 did,
+    but for the noise its own two forms put in each row's score."""
+    bank = rp.ModelBank.load_bytes(zlib.decompress(base64.b85decode(_FROZEN_STATE)))
+    out = bank.fit_predict(pl.DataFrame({"x": _frozen_rows()[60:]}))["b"].struct.unnest()
+    ll = np.abs(out["loglik"].to_numpy() - np.array(_FROZEN_LOGLIK))
+    # The bound the CHANGELOG states; and it is not to the bit.
+    assert 1e-10 < ll.max() <= 4e-7
+    assert out["p_change"].to_list() == pytest.approx(_FROZEN_P_CHANGE, abs=2e-8)

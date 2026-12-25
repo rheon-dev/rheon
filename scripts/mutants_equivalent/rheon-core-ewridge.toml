@@ -81,17 +81,6 @@ return false; a window returns false before it in both"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/ewridge.rs"
-function = "EwRidge::solve_in"
-mutation = "replace * with + in"
-line_has = "if ready.support.len() != m * nc {"
-why = """the branch only resizes `support` to `m * nc`, and `support` is empty \
-before the first solve and `m * nc` long after every one (`restore` refuses \
-any other length, `fit_has_shape`); the model's `m` and `nc` never change. \
-With `m + nc` the branch is entered on every length but `m + nc`, which \
-`support` never has unless it equals `m * nc`, where the resize is a no-op"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/ewridge.rs"
 function = "<impl OnlineModel for EwRidge>::row_gram_leverage_into"
 mutation = "replace || with &&"
 line_has = "if self.beta.is_none() || self.ready.system_of.len() != n_slots {"

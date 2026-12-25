@@ -146,7 +146,9 @@
 //!   scores): each dimensionless dynamics parameter within `1 / (2
 //!   Φ⁻¹(0.9995)) ≈ 0.152` times its domain's width, so a two-sided 99.9%
 //!   interval cannot span the domain (GARCH's `α` and `β`, GJR's `α`, `γ`,
-//!   `β`, EGARCH's `α`, `γ/2`, `β`, FIGARCH's `d`, a t's `2/ν`, a skewed
+//!   `β`, EGARCH's `α`, `γ/2`, `β`, FIGARCH's `d` -- at `φ = β`, where the
+//!   rows leave one direction of `(ω, φ, β)` untold, with that direction
+//!   left out (`fit::figarch_d_se`) --, a t's `2/ν`, a skewed
 //!   t's `λ/2`); and without inputs, the rates the handoff to the online
 //!   steps needs told from 0 relative to their size: `ω` (`SE(ω)/ω ≤ 1 /
 //!   Φ⁻¹(0.90)`), the shock feedback (`α`, GJR's `α + γ/2`; `≤ 1 /

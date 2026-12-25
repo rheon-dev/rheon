@@ -333,10 +333,12 @@
 //! shares do not, and read at the row they shut the soundest rows, where the
 //! lowest class is all but certain, and kept the worst. So `s̃²` reads each
 //! `h_j` at the stream's cumulative share `P_j = π_0 + … + π_j`, `k_j =
-//! f(F⁻¹(P_j))/(P_j(1 − P_j))`: [`ClassSeGate::LogOdds`] holds the error on
-//! the link's scale. A class deep in a tail then has log-odds less sure than
-//! the gate reads, by `h/k`: under the cloglog, at a cut value's standard
-//! error of 0.03, a class at `10⁻¹⁶` is known to a factor of 3.
+//! f(F⁻¹(P_j))/(P_j(1 − P_j))`, `1 − P_j` summed from the classes above, so
+//! that a class no row has taken leaves it above 0:
+//! [`ClassSeGate::LogOdds`] holds the error on the link's scale. A class deep
+//! in a tail then has log-odds less sure than the gate reads, by `h/k`:
+//! under the cloglog, at a cut value's standard error of 0.03, a class at
+//! `10⁻¹⁶` is known to a factor of 3.
 //!
 //! Holding each cut value and each class's share to `max_se` instead
 //! withheld every row while one class was rare or had stopped coming, though
@@ -481,6 +483,8 @@ use crate::model::{ModelState, OnlineModel, Reason, State, StateError, Step, che
 use crate::refit_rule;
 use crate::{ClassSeGate, Decay, RefitStatus};
 
+#[cfg(test)]
+mod end_share_tests;
 mod fit;
 #[cfg(test)]
 mod gate_tests;
@@ -500,6 +504,8 @@ mod recheck_tests;
 mod review_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod undone_tests;
 
 pub use link::OrdinalLink;
 
@@ -810,6 +816,8 @@ struct Hook {
     /// Turn off the second-order bias term to compare against first-order
     /// Fisher scoring.
     first_order: bool,
+    /// Every step's factorization fails.
+    factor_fails: bool,
 }
 
 /// Ordinal (cumulative-link) regression fitted online (the module docs).
@@ -1462,10 +1470,15 @@ impl Ordinal {
             age: self.ridge_age,
         };
         prior.info_into(link, &w.theta, beta, &mut w.so.cats, &mut w.h);
-        self.pull = 0.0;
         // The gate reads `H` where this step read it.
         self.step_at.clone_from(&self.params);
-        if !fit::factor(&w.h, m, &mut w.l) {
+        #[cfg(test)]
+        let failed = w.hook.factor_fails;
+        #[cfg(not(test))]
+        let failed = false;
+        if failed || !fit::factor(&w.h, m, &mut w.l) {
+            // No step: the prior's pull keeps the decay since the last
+            // step that was taken.
             self.solve_failures += 1;
             return;
         }
@@ -1532,7 +1545,9 @@ impl Ordinal {
                 }
             }
             std::mem::swap(&mut self.params, &mut w.cand);
+            self.pull = 0.0;
         } else {
+            // Not finite: no step either, and the pull is kept.
             self.solve_failures += 1;
         }
     }

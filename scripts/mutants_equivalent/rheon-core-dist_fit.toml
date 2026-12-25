@@ -475,13 +475,6 @@ why = """a bin with za >= zb, za = 0, zb = inf or a NaN end that is let through 
 [[equivalent]]
 file = "crates/rheon-core/src/dist_fit/gamma.rs"
 function = "gamma_positive_bin_gl"
-mutation = "replace && with ||"
-line_has = "if !(ub > ua && ua.is_finite() && ub.is_finite()) {"
-why = """a bin with za >= zb, za = 0, zb = inf or a NaN end that is let through sums no weight, or a negative one, and the checks on lmax and sum_w refuse it: None either way"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/dist_fit/gamma.rs"
-function = "gamma_positive_bin_gl"
 mutation = "replace > with >="
 line_has = "if !(sum_w > 0.0 && sum_w.is_finite()) {"
 why = """sum_w = 0 gives ln_p = -inf, which the finiteness check after refuses: None either way"""
@@ -502,66 +495,59 @@ why = """for a in [A_MIN, A_MAX], the only shapes the callers pass, the three ar
 
 [[equivalent]]
 file = "crates/rheon-core/src/dist_fit/gamma.rs"
-function = "<impl Family2 for GammaLattice>::eval"
+function = "GammaLattice::bin"
 mutation = "replace > with >="
 line_has = "if !(scale > 0.0 && scale.is_finite() && a > 0.0 && a.is_finite()) {"
 why = """a scale or shape of 0, inf or NaN that is let through gives an empty or NaN bin in z, which the series and the quadrature refuse: None either way"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/dist_fit/gamma.rs"
-function = "<impl Family2 for GammaLattice>::eval"
+function = "GammaLattice::bin"
 mutation = "replace && with ||"
 line_has = "if !(scale > 0.0 && scale.is_finite() && a > 0.0 && a.is_finite()) {"
 why = """a scale or shape of 0, inf or NaN that is let through gives an empty or NaN bin in z, which the series and the quadrature refuse: None either way"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/dist_fit/gamma.rs"
-function = "<impl Family2 for GammaLattice>::eval"
+function = "GammaLattice::bin"
 mutation = "replace > with >="
 line_has = "if !(bx > ax && bx > 0.0) {"
 why = """ax is max(y - h/2 - floc, 0), so bx > ax gives bx > 0, and bx == ax (a y past the step's last bit, or a bin ending at floc) is a bin of no width that the quadrature and the series refuse: None either way"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/dist_fit/gamma.rs"
-function = "<impl Family2 for GammaLattice>::eval"
+function = "GammaLattice::bin"
 mutation = "replace && with ||"
 line_has = "if !(bx > ax && bx > 0.0) {"
 why = """ax is max(y - h/2 - floc, 0), so bx > ax gives bx > 0, and bx == ax (a y past the step's last bit, or a bin ending at floc) is a bin of no width that the quadrature and the series refuse: None either way"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/dist_fit/gamma.rs"
-function = "<impl Family2 for GammaLattice>::eval"
+function = "GammaLattice::bin"
 mutation = "replace && with ||"
 line_has = "return (ll.is_finite() && g_lns.is_finite() && g_lna.is_finite())"
 why = """ll, g_lns and g_lna are finite together: ll is the log of a probability above 0 (or the series' finite ln p), g_lns is -exp of a finite log, and g_lna a finite mean of finite moments"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/dist_fit/gamma.rs"
-function = "<impl Family2 for GammaLattice>::eval"
+function = "GammaLattice::bin"
 mutation = "replace && with ||"
 line_has = "(ll.is_finite() && g_lns.is_finite() && g_lna.is_finite()).then_some((ll, [g_lns, g_lna]))"
 why = """ll, g_lns and g_lna are finite together: ll is the log of a probability above 0 (or the series' finite ln p), g_lns is -exp of a finite log, and g_lna a finite mean of finite moments"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/dist_fit/gamma.rs"
-function = "<impl Family2 for GammaLattice>::eval"
+function = "GammaLattice::bin"
 mutation = "replace > with >="
 line_has = "if !(fb > 0.0 && fb.is_finite()) {"
 why = """here zb > a + 1, so fb = P(a, zb) is over 1/2: above 0 and finite either way"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/dist_fit/gamma.rs"
-function = "<impl Family2 for GammaLattice>::eval"
+function = "GammaLattice::bin"
 mutation = "replace && with ||"
 line_has = "if !(fb > 0.0 && fb.is_finite()) {"
 why = """here zb > a + 1, so fb = P(a, zb) is over 1/2: above 0 and finite either way"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/dist_fit/gamma.rs"
-function = "<impl Family2 for GammaLattice>::info"
-mutation = "replace || with &&"
-line_has = "if d <= 0.0 || d.is_nan() {"
-why = """d is never NaN here, and a d at or below floc that is scored gives ln of 0 or less, -inf or NaN, which the caller drops as it drops None"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/dist_fit/gamma.rs"
@@ -1210,10 +1196,78 @@ why = """where `lo == hi`, held at `hi` is the step held at `lo`, tried first an
 on a tie"""
 
 [[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "positive_lattice_info"
+mutation = "replace < with <="
+line_has = "if seen_mode && p < 1e-8 && cdf_sf(y + 0.5 * h).1 < 1e-7 {"
+columns = [35]
+why = """`p` is `libm::exp` of a double, and no double has exactly `1e-8` for its \
+exponential: the two next to `ln 1e-8` give 11 ulps below it and 11 above, and the \
+function's error is under one ulp"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "walk_from_mode"
+mutation = "replace * with /"
+line_has = "let edge = (k + 0.5 * dir) * h;"
+columns = [29]
+why = """the first `*`: `dir` is -1 or 1, so `0.5 / dir` is `0.5 * dir`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "walk_from_mode"
+mutation = "replace > with >="
+line_has = "if dir > 0.0 {"
+why = """`dir` is -1 or 1, never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "past_edge"
+mutation = "replace > with >="
+line_has = "let dir = if end > edge { 1.0 } else { -1.0 };"
+why = """the two differ at `end == edge` alone, where the first panel is 0 \
+long: its points are the edge's whatever `dir`, each weighed 0, and the call \
+returns"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "past_edge"
+mutation = "replace > with >="
+line_has = "let rises = dir > 0.0 && v < shape.bulk;"
+columns = [25]
+why = """`dir` is -1 or 1, never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "<impl Family2 for GammaLattice>::info"
+mutation = "replace + with -"
+line_has = "bulk: ln_s + libm::log(a.max(1.0)),"
+why = """up to `a = 1` the term is `ln 1 = 0`. Above it `left` is `width` to the bit, so
+`past_edge`'s panels are `width` long whatever `bulk` is, and `bulk` only says
+where an empty panel may end the sum on the right, which starts more than 80
+bins above the mode `scale (a - 1)`: from there to `ln(scale a)` none is empty"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/gamma.rs"
+function = "<impl Family2 for GammaLattice>::info"
+mutation = "replace && with ||"
+line_has = ".filter(|(lf, g)| lf.is_finite() && g.iter().all(|v| v.is_finite()))"
+why = """the log density and the score are read from the same `d / scale`, and are
+finite or not together: both at a positive finite one, neither at 0 or infinity
+(a `z` so small that `z/a` is 0 at `a >= 20` lies below every bin the walk reaches)"""
+
+[[equivalent]]
 file = "crates/rheon-core/src/dist_fit/lognormal.rs"
 function = "<impl Family2 for LognormalLattice>::info"
-mutation = "replace || with &&"
-line_has = """if d <= 0.0 || d.is_nan() {"""
-why = """the score is read only at a wide bin's middle, at or above `floc`; at
-`floc` itself its logarithm is not finite, and the caller leaves such a score
-out"""
+mutation = "replace && with ||"
+line_has = ".filter(|(lf, g)| lf.is_finite() && g[1].is_finite())"
+why = """the log density is `-ln d - ln s - c - u^2/2` and `g[1]` is `u^2 - 1`: both
+finite where `d` is and `u^2` does not overflow, and neither otherwise (the density halves
+`u` first, a factor 2 later, at `|u|` of 1.3e154, which no walked law reaches)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/weibull.rs"
+function = "<impl Family2 for WeibullLattice>::info"
+mutation = "replace > with >="
+line_has = "mode: if c > 1.0 {"
+why = """at `c = 1` the other branch is `scale * exp(ln1p(-1))`, `scale * 0`, the same 0"""

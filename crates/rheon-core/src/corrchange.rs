@@ -522,6 +522,37 @@ pub fn min_perm(alpha: f64) -> Option<usize> {
 }
 
 impl CorrChangeCfg {
+    /// Refuses settings whose rows a group has no room for, or whose test
+    /// can report nothing: a row window past its room, a monitored period
+    /// too short to compare, and too few draws for the permutation test to
+    /// flag at `alpha`. Neither `validate` nor [`CorrChange::new`] calls it:
+    /// a load of a bank runs both, and a state saved with such settings
+    /// loads and goes on. The caller asks where a model is new.
+    pub fn refuse_unusable(&self) -> Result<(), String> {
+        check_new(self)?;
+        if self.kind == CorrChangeKind::Window
+            && self.crit.is_none()
+            && perm_rejections(self.alpha, self.n_perm) == 0
+        {
+            if let Some(b) = min_perm(self.alpha) {
+                return Err(format!(
+                    "corrchange: n_perm = {} draws are too few for the permutation test to flag \
+                     at alpha = {}. Set n_perm to {b} or more, or give crit.",
+                    self.n_perm, self.alpha
+                ));
+            }
+            // The least alpha the most draws can flag at, rounded up so the
+            // remedy holds.
+            let least = up_to_three(1.0 / (MAX_PERM as f64 + 1.0));
+            return Err(format!(
+                "corrchange: no n_perm up to {MAX_PERM} lets the permutation test flag at alpha = \
+                 {}. Set alpha to {least} or more and n_perm to {MAX_PERM}, or give crit.",
+                self.alpha
+            ));
+        }
+        Ok(())
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         let mut no = crate::Refusals::new();
         // The decay first: every model checks it in its own `new`, where only
@@ -1479,7 +1510,7 @@ fn check_new(cfg: &CorrChangeCfg) -> Result<(), String> {
         let width = if cfg.scalar { 1 } else { cfg.n_features } as u64;
         let rows = match cfg.kind {
             CorrChangeKind::Monitor => cfg.span_rows as u64,
-            CorrChangeKind::Window => 2 * cfg.span_rows as u64,
+            CorrChangeKind::Window => (cfg.span_rows as u64).saturating_mul(2),
             CorrChangeKind::Sequential => {
                 (cfg.span_rows as u64).saturating_add(cfg.monitor_rows as u64)
             }
@@ -1522,30 +1553,6 @@ fn check_new(cfg: &CorrChangeCfg) -> Result<(), String> {
 impl CorrChange {
     pub fn new(cfg: CorrChangeCfg) -> Result<Self, String> {
         cfg.validate()?;
-        check_new(&cfg)?;
-        // Refused here and not in `validate`, which a restored state runs
-        // too: a state saved with such a pair still loads, and reports no
-        // critical value (task 278, ff).
-        if cfg.kind == CorrChangeKind::Window
-            && cfg.crit.is_none()
-            && perm_rejections(cfg.alpha, cfg.n_perm) == 0
-        {
-            if let Some(b) = min_perm(cfg.alpha) {
-                return Err(format!(
-                    "corrchange: n_perm = {} draws are too few for the permutation test to flag \
-                     at alpha = {}. Set n_perm to {b} or more, or give crit.",
-                    cfg.n_perm, cfg.alpha
-                ));
-            }
-            // The least alpha the most draws can flag at, rounded up so the
-            // remedy holds.
-            let least = up_to_three(1.0 / (MAX_PERM as f64 + 1.0));
-            return Err(format!(
-                "corrchange: no n_perm up to {MAX_PERM} lets the permutation test flag at alpha = \
-                 {}. Set alpha to {least} or more and n_perm to {MAX_PERM}, or give crit.",
-                cfg.alpha
-            ));
-        }
         let d = cfg.n_features;
         let seq_crit = Self::sequential_crit_of(&cfg);
         let sums = Self::sums_of(&cfg);
@@ -4011,3 +4018,7 @@ mod tests;
 #[cfg(test)]
 #[path = "corrchange_survivor_tests.rs"]
 mod survivor_tests;
+
+#[cfg(test)]
+#[path = "corrchange_remedy_tests.rs"]
+mod remedy_tests;

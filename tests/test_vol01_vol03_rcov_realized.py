@@ -228,7 +228,7 @@ def test_rvl02_stride_refusal_and_small_sample_factor() -> None:
     common = dict(features=["r"], group="b", group_close="monotone", block_rows=4_680, psd=False)
     for ns, is_ in ((1, 1), (4, 4), (6, 2)):
         with pytest.raises(ValueError, match="iv_stride") as exc:
-            rp.spec.rcov("rk", noise_stride=ns, iv_stride=is_, **common)
+            rp.ModelBank([rp.spec.rcov("rk", noise_stride=ns, iv_stride=is_, **common)])
         assert "noise_stride" in str(exc.value)
     # Fixed bandwidth and plain/preavg still accept arbitrary positive strides.
     rp.spec.rcov("rk_fix", bandwidth=5, noise_stride=4, iv_stride=1, **common)

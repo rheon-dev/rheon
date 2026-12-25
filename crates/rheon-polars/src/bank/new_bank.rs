@@ -11,7 +11,7 @@
 use super::SpecDerived;
 use super::prior::{parent_counts_another_delay_clock, test_counts_another_delay_clock};
 use crate::span::Span;
-use crate::spec::{SessionGapSpec, Spec};
+use crate::spec::{ModelKind, SessionGapSpec, Spec};
 
 /// Every refusal of these specs, in spec order: a spec's own first, then
 /// those of the specs it reads.
@@ -19,7 +19,7 @@ pub(super) fn refusals(specs: &[Spec], derived: &[SpecDerived]) -> Vec<String> {
     let mut out = Vec::new();
     for (si, spec) in specs.iter().enumerate() {
         out.extend(negative_ukf_beta(spec));
-        out.extend(indefinite_covariance_prior(spec));
+        out.extend(unusable_settings(spec));
         out.extend(spec.window_origin_past_cap());
         if let (Some((a, b)), Some(cmp)) = (derived[si].compare, spec.model.compares()) {
             out.extend(side_with_a_formula_target(spec, "a", cmp.a, &specs[a]));
@@ -64,7 +64,7 @@ fn side_with_a_formula_target(test: &Spec, role: &str, name: &str, side: &Spec) 
 /// row reads the extended filter instead (half the rows of a random stream
 /// at `β = −1`), so the setting buys nothing a filter can use.
 fn negative_ukf_beta(spec: &Spec) -> Option<String> {
-    let crate::spec::ModelKind::Kalman {
+    let ModelKind::Kalman {
         ukf_beta: Some(beta),
         ..
     } = &spec.model
@@ -83,17 +83,41 @@ fn negative_ukf_beta(spec: &Spec) -> Option<String> {
     })
 }
 
-/// An `hmm` spec whose `covariance_prior` has a covariance where a variance
-/// is 0 ([`rheon_core::HmmCfg::refuse_indefinite_prior`]): 2.2.0 took it,
-/// and `loglik` was null on every row but the first.
-fn indefinite_covariance_prior(spec: &Spec) -> Option<String> {
-    if !matches!(spec.model, crate::spec::ModelKind::Hmm { .. }) {
-        return None;
-    }
-    let cfg = crate::stream::hmm_cfg(spec).ok()?;
+/// A spec's own settings that an earlier release took and no stream can
+/// use, every problem in one message. `Spec::check` and a model's own `new`
+/// do not make these checks, since a load of a bank runs both.
+fn unusable_settings(spec: &Spec) -> Option<String> {
     let mut no = rheon_core::Refusals::new();
-    no.take(cfg.refuse_indefinite_prior());
+    no.take(spec.check_window_outlasts_embargo());
+    spec.check_constant_variance(&mut no);
+    spec.check_independence_on_clock(&mut no);
+    no.take(unusable_by_its_model(spec));
     crate::spec::render_refusal(&spec.name, spec.model.kind_name(), &no).err()
+}
+
+/// The refusals a model's configuration makes of its own settings, where a
+/// model is new. The specs are checked, so a configuration that cannot be
+/// built is not met here.
+fn unusable_by_its_model(spec: &Spec) -> Result<(), String> {
+    match &spec.model {
+        ModelKind::Bocpd { .. } => crate::stream::bocpd_cfg(spec)?.refuse_unusable(),
+        ModelKind::CorrChange { .. } => crate::stream::corrchange_cfg(spec)?.refuse_unusable(),
+        // The levels are read at no decay.
+        ModelKind::DistFit { .. } => {
+            crate::stream::dist_fit_cfg(spec, rheon_core::Decay::Lam(1.0))?.refuse_unusable()
+        }
+        // 2.2.0 took an indefinite prior, and `loglik` was null on every row
+        // but the first.
+        ModelKind::Hmm { .. } => {
+            let cfg = crate::stream::hmm_cfg(spec)?;
+            let mut no = rheon_core::Refusals::new();
+            no.take(cfg.refuse_warm_rows());
+            no.take(cfg.refuse_indefinite_prior());
+            no.finish()
+        }
+        ModelKind::Rcov { .. } => crate::stream::rcov_cfg(spec)?.refuse_unusable(),
+        _ => Ok(()),
+    }
 }
 
 /// A setting as a message shows it: none, or a name or a word in quotes.

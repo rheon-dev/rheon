@@ -672,7 +672,7 @@ impl AmfRegTarget {
                 ready += 1;
             }
         }
-        (ready > 0).then(|| sum / (ready as f64))
+        (ready > 0).then_some(sum / (ready as f64))
     }
 
     /// Add the row's out-of-sample error `y - pred` at weight `w` to the

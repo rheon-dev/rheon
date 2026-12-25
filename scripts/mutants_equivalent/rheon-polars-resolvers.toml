@@ -46,16 +46,6 @@ why = """as `replace > with ==` here: either branch feeds each core the same row
 [[equivalent]]
 file = "crates/rheon-polars/src/resolvers.rs"
 function = "resolve_targets"
-mutation = "replace r.is_err() with false"
-line_has = "let refused = r.is_err();"
-why = """only an error path reads it: a pass that does not stop at the first \
-refusal feeds the groups after it, whose cores the bank puts back to the \
-snapshot it takes wherever a formula can refuse (a cast, a second formula \
-spec, a ring that can refuse), and where none can, no group refuses"""
-
-[[equivalent]]
-file = "crates/rheon-polars/src/resolvers.rs"
-function = "resolve_targets"
 mutation = "replace > with =="
 line_has = "let shared = (groups.len() > 1)"
 why = """the guard only skips the evaluation of the chunk's inputs (the \

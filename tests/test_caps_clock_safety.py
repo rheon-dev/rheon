@@ -88,13 +88,16 @@ def test_vector_ar_and_hmm_and_corrchange_cap_refusals() -> None:
 
     # corrchange row window past 64 MiB can be raised via max_state_bytes.
     with pytest.raises(ValueError, match="max_state_bytes"):
-        rp.spec.corrchange("cc", features=["x0", "x1"], window_rows=4_194_305)
+        rp.ModelBank([rp.spec.corrchange("cc", features=["x0", "x1"], window_rows=4_194_305)])
     raised = rp.spec.corrchange(
         "cc", features=["x0", "x1"], window_rows=4_194_305, max_state_bytes=67_108_880
     )
     assert raised["max_state_bytes"] == 67_108_880
     with pytest.raises(ValueError, match="window_rows"):
-        rp.spec.corrchange("cc", features=["x0", "x1"], window_rows=50, max_state_bytes=10_000)
+        spec = rp.spec.corrchange(
+            "cc", features=["x0", "x1"], window_rows=50, max_state_bytes=10_000
+        )
+        rp.ModelBank([spec])
 
 
 def test_kmeans_respects_sub_256mib_cap_and_warms_linearly() -> None:

@@ -19,7 +19,8 @@ fn cfg(n_classes: usize) -> SgtClassifierCfg {
 /// one tree of two classes and one of each class above.
 fn least(n_classes: usize) -> u64 {
     let trees = if n_classes == 2 { 1 } else { n_classes as u64 };
-    let per_tree = sgt_tree_struct_bytes(2, 1, 0) + sgt_obs_reserve(2, 32, n_classes > 2);
+    let per_tree =
+        sgt_tree_struct_bytes(2, 1, 0, n_classes > 2) + sgt_obs_reserve(2, 32, n_classes > 2);
     48 + trees * per_tree
 }
 

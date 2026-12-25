@@ -94,6 +94,15 @@ impl Spec {
         self.emit_specification && self.clock_horizon().is_some()
     }
 
+    /// ARCH LM, White's and Spiegelhalter's tests are withheld under a
+    /// horizon on the clock, which only a state 2.1.0 saved has beside them
+    /// (a new bank refuses it): each reads its residuals as independent, no
+    /// long-run form of the three is built, and a look-ahead target's
+    /// residuals share the shocks of the rows inside the horizon.
+    pub fn independence_withheld(&self) -> bool {
+        self.clock_horizon().is_some()
+    }
+
     /// Ljung and Box's lags as the tests are built: none where withheld.
     pub fn ljung_box_lags_kept(&self) -> usize {
         if self.ljung_box_withheld() {
