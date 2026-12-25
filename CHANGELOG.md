@@ -1768,8 +1768,9 @@ functions or window operators, outside the `Moves:` grammar.
 - **`hoeffding_tree_classifier`: values near 1e-162 are clipped at the same
   edge whichever path the row takes** (PLAN 1036). There a feature's pooled
   sum of squares is a subnormal number of few bits, and the per-row short cut
-  could keep a value that the span itself cuts. The short cut is no longer
-  taken there. Moves: `hoeffding_tree_classifier.class`,
+  could keep a value that the span itself cuts: there the two edges lay up to
+  a few percent of the span apart. The short cut is no longer taken there.
+  Moves: `hoeffding_tree_classifier.class`,
   `hoeffding_tree_classifier.p_*`, for such values alone.
 
 - **`hoeffding_tree_regressor`, `hat_regressor` and `arf_regressor` try a
