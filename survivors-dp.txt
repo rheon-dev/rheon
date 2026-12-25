@@ -1,10 +1,7 @@
 crates/rheon-core/src/family.rs:753:35: replace * with + in Family::unit_deviance_with
-crates/rheon-core/src/family.rs:753:40: replace + with - in Family::unit_deviance_with
-crates/rheon-core/src/family.rs:753:40: replace + with * in Family::unit_deviance_with
 crates/rheon-core/src/family.rs:753:63: replace * with + in Family::unit_deviance_with
 crates/rheon-core/src/family.rs:753:63: replace * with / in Family::unit_deviance_with
 crates/rheon-core/src/family.rs:753:81: replace - with + in Family::unit_deviance_with
-crates/rheon-core/src/family.rs:753:81: replace - with / in Family::unit_deviance_with
 crates/rheon-core/src/family.rs:753:69: replace / with % in Family::unit_deviance_with
 crates/rheon-core/src/family.rs:753:69: replace / with * in Family::unit_deviance_with
 crates/rheon-core/src/family.rs:753:76: replace - with + in Family::unit_deviance_with
@@ -20,15 +17,11 @@ crates/rheon-core/src/family.rs:755:47: replace && with || in Family::unit_devia
 crates/rheon-core/src/family.rs:755:41: replace > with >= in Family::unit_deviance_with
 crates/rheon-core/src/family.rs:755:53: replace > with >= in Family::unit_deviance_with
 crates/rheon-core/src/family.rs:763:31: replace - with + in Family::unit_deviance_with
-crates/rheon-core/src/family.rs:763:31: replace - with / in Family::unit_deviance_with
 crates/rheon-core/src/family.rs:765:29: replace > with == in Family::unit_deviance_with
 crates/rheon-core/src/family.rs:765:29: replace > with < in Family::unit_deviance_with
 crates/rheon-core/src/family.rs:765:29: replace > with >= in Family::unit_deviance_with
-crates/rheon-core/src/family.rs:772:63: replace && with || in Family::unit_deviance_with
-crates/rheon-core/src/family.rs:772:52: replace && with || in Family::unit_deviance_with
 crates/rheon-core/src/family.rs:772:57: replace > with >= in Family::unit_deviance_with
 crates/rheon-core/src/family.rs:772:68: replace > with >= in Family::unit_deviance_with
-crates/rheon-core/src/family.rs:777:65: replace * with / in Family::unit_deviance_with
 crates/rheon-core/src/family.rs:778:32: replace > with >= in Family::unit_deviance_with
 crates/rheon-core/src/garch/linalg.rs:351:47: replace == with != in HalfSpaces::project
 crates/rheon-core/src/garch/linalg.rs:351:43: replace / with % in HalfSpaces::project

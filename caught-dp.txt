@@ -93,3 +93,10 @@ crates/rheon-core/src/ftrl.rs:1337:17: replace ftrl_max_abs_n::<impl pulp::WithS
 crates/rheon-core/src/hmm/factor.rs:622:9: replace EwFactor::lift_sigma with ()
 crates/rheon-core/src/hmm/factor.rs:629:24: replace += with -= in EwFactor::lift_sigma
 crates/rheon-core/src/hmm/factor.rs:629:24: replace += with *= in EwFactor::lift_sigma
+crates/rheon-core/src/family.rs:753:40: replace + with - in Family::unit_deviance_with
+crates/rheon-core/src/family.rs:753:40: replace + with * in Family::unit_deviance_with
+crates/rheon-core/src/family.rs:753:81: replace - with / in Family::unit_deviance_with
+crates/rheon-core/src/family.rs:763:31: replace - with / in Family::unit_deviance_with
+crates/rheon-core/src/family.rs:772:63: replace && with || in Family::unit_deviance_with
+crates/rheon-core/src/family.rs:772:52: replace && with || in Family::unit_deviance_with
+crates/rheon-core/src/family.rs:777:65: replace * with / in Family::unit_deviance_with

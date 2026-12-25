@@ -157,15 +157,45 @@ fn the_tweedie_deviance_past_its_terms_range_is_its_definition() {
     }
 }
 
+/// A Tweedie deviance with the log link, power `p`.
+fn tweedie(p: f64) -> Family {
+    Family {
+        family: GlmFamily::Tweedie,
+        link: GlmLink::Log,
+        power: p,
+    }
+}
+
 /// A deviance is never below 0, at a count of 0 and a mean whose powers
 /// pass the doubles too.
 #[test]
 fn a_deviance_at_zero_and_a_subnormal_mean_is_not_below_zero() {
-    let f = Family {
-        family: GlmFamily::Tweedie,
-        link: GlmLink::Log,
-        power: 1.99,
-    };
-    let d = f.unit_deviance(0.0, 1e-320);
-    assert!(d >= 0.0, "{d}");
+    for mu in [5e-324, 1e-320] {
+        let d = tweedie(1.99).unit_deviance(0.0, mu);
+        assert!(d >= 0.0, "{mu:e}: {d}");
+    }
+}
+
+/// An amount above 0 at a mean of 0, which a log link reaches by underflow,
+/// is as far from it as a deviance goes: `+∞`, the limit as `μ → 0`.
+#[test]
+fn the_deviance_of_an_amount_at_a_mean_of_zero_is_infinite() {
+    for p in [1.001, 1.5, 1.99, 3.0, 5.0] {
+        for y in [1e-3, 1.0, 3.0] {
+            let d = tweedie(p).unit_deviance(y, 0.0);
+            assert_eq!(d, f64::INFINITY, "{p} {y}");
+        }
+    }
+}
+
+/// A missing amount or mean, and a mean below 0, where the deviance is not
+/// defined, give NaN, never a number that reads as a fit.
+#[test]
+fn a_deviance_without_its_arguments_is_not_a_number() {
+    for p in [1.001, 1.5, 1.99] {
+        for (y, mu) in [(f64::NAN, 1.0), (1.0, f64::NAN), (1.0, -1.0)] {
+            let d = tweedie(p).unit_deviance(y, mu);
+            assert!(d.is_nan(), "{p} {y} {mu}: {d}");
+        }
+    }
 }
