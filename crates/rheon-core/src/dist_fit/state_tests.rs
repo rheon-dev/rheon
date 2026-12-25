@@ -122,6 +122,7 @@ fn a_cap_set_on_a_running_group_trims_every_start_buffer() {
 /// check on computed slots leaves out exactly the two.
 #[test]
 fn an_unconverged_level_leaves_exactly_the_level_slots_unchecked() {
+    crate::dist_fit::tests::assert_nig_quadrature();
     let mut cfg = fam_cfg(DistFamily::Nig, None);
     (cfg.n_targets, cfg.quantiles, cfg.es_levels) = (1, vec![0.05], vec![0.05]);
     let mut m = DistFit::new(cfg).unwrap();
