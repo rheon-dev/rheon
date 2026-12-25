@@ -1,0 +1,5 @@
+crates/rheon-core/src/ftrl.rs:588:9: replace Ftrl::weight_of -> f64 with 0.0
+crates/rheon-core/src/ftrl.rs:588:9: replace Ftrl::weight_of -> f64 with 1.0
+crates/rheon-core/src/ftrl.rs:588:9: replace Ftrl::weight_of -> f64 with -1.0
+crates/rheon-core/src/ftrl.rs:1453:9: replace <impl OnlineModel for Ftrl>::hold_row_age with ()
+crates/rheon-core/src/ftrl.rs:1466:9: replace <impl OnlineModel for Ftrl>::step_row_into with ()
