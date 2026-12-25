@@ -2836,6 +2836,8 @@ impl Kalman {
                 }
             }
         }
+        #[cfg(test)]
+        DIAGONAL_READS.with(|n| n.set(n.get() + 1));
         forms::current_diag_of::<FACTOR>(p, a, c, off, self.cfg.standardize, diag);
         if open {
             diag[0] = 0.0;
@@ -3676,6 +3678,13 @@ impl Kalman {
             1.0
         }
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The discount plans on this thread that read the current diagonal,
+    /// those the shortcut did not answer.
+    static DIAGONAL_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// How [`Kalman::discount_factors`] instructs a covariance or quadratic form to

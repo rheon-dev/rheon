@@ -2773,6 +2773,7 @@ mod tied;
 mod merwe_guards;
 
 mod discount;
+mod discount_plan_tests;
 mod gate;
 mod gate_survivor_tests;
 mod gram_leverage;
