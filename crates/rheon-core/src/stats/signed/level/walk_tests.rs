@@ -137,3 +137,65 @@ fn the_least_normal_point_is_above_the_zero() {
     assert_eq!(share(0.0), 0.0);
     assert_eq!(share(f64::MIN_POSITIVE / 2.0), 0.0);
 }
+
+/// A weight spread from 0 covers the two bands' 12 octaves under its top, each
+/// bucket by its length, what lies nearer 0 going to the lowest.
+#[test]
+fn a_spread_from_zero_covers_twelve_octaves() {
+    let mut side = Side32::new(true);
+    assert_eq!(side.spread(0.0, 1.0, 1.0), 0.0);
+    // From 2^-12 to the bucket 1 starts: 12 octaves of 32 and one more.
+    assert_eq!((side.lo, side.buckets.len()), (-12 * 32, 385));
+    let first = 2f64.powi(-12) * (1.0 + 1.0 / 32.0);
+    assert_eq!(side.buckets[0], first);
+    // The last whole bucket is [1 - 1/64, 1); the one 1 starts holds nothing.
+    assert_eq!(side.buckets[383], 1.0 / 64.0);
+    assert_eq!(side.buckets[384], 0.0);
+}
+
+/// The least normal magnitude is a value: a spread reaching it is held in a
+/// bucket, and only one under it is a zero's weight.
+#[test]
+fn a_spread_up_to_the_least_normal_magnitude_is_held() {
+    let mut side = Side32::new(true);
+    assert_eq!(side.spread(0.0, f64::MIN_POSITIVE, 3.0), 0.0);
+    assert_eq!(side.buckets, [3.0]);
+    let mut side = Side32::new(true);
+    assert_eq!(side.spread(0.0, f64::MIN_POSITIVE / 2.0, 3.0), 3.0);
+    assert!(side.buckets.is_empty());
+}
+
+/// Where a row needs a bucket past the capacity, room is made for half as many
+/// buckets again as are held, and for no more than a half can hold.
+#[test]
+fn room_is_made_for_half_as_many_buckets_again() {
+    // Buckets 0 to `n - 1`, at just that capacity.
+    let held = |n: i32| {
+        let mut q = LevelSketch::new(1.0, 1.0);
+        q.reserve_for(&[edge(0), edge(n - 1)]);
+        q.add(edge(0), 1.0);
+        q.add(edge(n - 1), 1.0);
+        let got = (q.pos.buckets.len(), q.pos.buckets.capacity());
+        assert_eq!(got, (n as usize, n as usize));
+        q
+    };
+    // A value within what is held asks for none.
+    let mut q = held(100);
+    q.add(edge(50), 1.0);
+    assert_eq!(q.pos.buckets.capacity(), 100);
+    // The first value of a half takes its one bucket, however far from 1.
+    let mut q = LevelSketch::new(1.0, 1.0);
+    q.add(2f64.powi(-900), 1.0);
+    assert!(q.pos.buckets.capacity() < 8, "{}", q.pos.buckets.capacity());
+    let mut q = held(100);
+    q.add(edge(100), 1.0);
+    assert_eq!((q.pos.buckets.len(), q.pos.buckets.capacity()), (101, 150));
+    // Further than half again: what it needs.
+    let mut q = held(100);
+    q.add(edge(199), 1.0);
+    assert_eq!((q.pos.buckets.len(), q.pos.buckets.capacity()), (200, 200));
+    // Half again of 300 is past the 385 of one half's 12 octaves.
+    let mut q = held(300);
+    q.add(edge(300), 1.0);
+    assert_eq!((q.pos.buckets.len(), q.pos.buckets.capacity()), (301, 385));
+}

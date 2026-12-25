@@ -157,3 +157,10 @@ function = "Side32::inward"
 mutation = "replace && with ||"
 line_has = "let w = if j == i && w > 0.0 {"
 why = """every bucket between the point's own and 0 ends at or under the point, so its share under it is 1 and its weight is kept whole"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/stats/signed/level.rs"
+function = "Side32::inward"
+mutation = "replace > with >="
+line_has = "let w = if j == i && w > 0.0 {"
+why = """the two differ only at a weight of 0, which any share leaves of no weight to the walk"""
