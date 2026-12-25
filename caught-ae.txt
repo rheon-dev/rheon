@@ -2371,3 +2371,9 @@ crates/rheon-core/src/hmm/switching.rs:907:16: replace *= with /= in Hmm::sw_ste
 crates/rheon-core/src/hmm/switching.rs:966:30: replace * with / in Hmm::sw_step_in
 crates/rheon-core/src/hmm/switching.rs:1298:62: replace - with + in Hmm::sw_seed
 crates/rheon-core/src/hmm/switching.rs:1298:62: replace - with / in Hmm::sw_seed
+crates/rheon-core/src/hmm/switching.rs:1274:84: replace / with % in Hmm::sw_seed
+crates/rheon-core/src/hmm/switching.rs:1274:84: replace / with * in Hmm::sw_seed
+crates/rheon-core/src/hmm/switching.rs:1275:30: replace * with / in Hmm::sw_seed
+crates/rheon-core/src/hmm/switching.rs:1275:37: replace + with - in Hmm::sw_seed
+crates/rheon-core/src/hmm/switching.rs:1329:37: replace += with -= in Hmm::sw_seed
+crates/rheon-core/src/hmm/switching.rs:1329:37: replace += with *= in Hmm::sw_seed

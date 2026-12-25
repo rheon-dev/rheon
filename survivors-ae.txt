@@ -4,12 +4,6 @@ crates/rheon-core/src/hmm/switching.rs:784:28: replace > with >= in Hmm::sw_read
 crates/rheon-core/src/hmm/switching.rs:1117:33: replace match guard self.cfg.smooth_span().is_some() with true in Hmm::sw_restored
 crates/rheon-core/src/hmm/switching.rs:1233:13: delete field switching from struct SwitchingCfg expression in Hmm::sw_seed
 crates/rheon-core/src/hmm/switching.rs:1234:13: delete field switching_variance from struct SwitchingCfg expression in Hmm::sw_seed
-crates/rheon-core/src/hmm/switching.rs:1274:84: replace / with % in Hmm::sw_seed
-crates/rheon-core/src/hmm/switching.rs:1274:84: replace / with * in Hmm::sw_seed
-crates/rheon-core/src/hmm/switching.rs:1275:30: replace * with / in Hmm::sw_seed
-crates/rheon-core/src/hmm/switching.rs:1275:37: replace + with - in Hmm::sw_seed
-crates/rheon-core/src/hmm/switching.rs:1329:37: replace += with -= in Hmm::sw_seed
-crates/rheon-core/src/hmm/switching.rs:1329:37: replace += with *= in Hmm::sw_seed
 crates/rheon-core/src/hmm/switching.rs:1355:42: replace * with / in Hmm::sw_seed
 crates/rheon-core/src/hmm/switching.rs:1355:49: replace + with * in Hmm::sw_seed
 crates/rheon-core/src/hmm/switching.rs:1401:49: replace / with % in Hmm::sw_replay

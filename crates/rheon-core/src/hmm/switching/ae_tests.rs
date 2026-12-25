@@ -1140,3 +1140,23 @@ fn an_exact_fit_starts_the_variances_at_the_targets_rounding() {
         assert!((v - want).abs() < 1e-12 * want, "{v} {want}");
     }
 }
+
+/// A chain that goes to one regime with certainty, over rows only the other
+/// could give: the batch pass has no density for them, and the seeding counts
+/// that and its not converging.
+#[test]
+fn a_seeding_whose_chain_cannot_give_its_rows_counts_both_failures() {
+    let mut c = regression(2, true);
+    c.warm_rows = 8;
+    // Variances from the bins alone.
+    c.prior_rows = Some(1e-10);
+    c.tvtp = Some((vec![0.0, -1000.0, 0.0, -1000.0], vec![0.0; 4]));
+    let mut m = Hmm::new(c).unwrap();
+    for i in 0..8 {
+        let level = if i < 4 { 0.0 } else { 1000.0 };
+        let y = level + 0.01 * (i % 3) as f64;
+        m.step(&[(i % 2) as f64], &[Some(y), Some(0.0)], 1.0, 1.0);
+    }
+    assert!(m.seeded);
+    assert_eq!(m.solve_failures, 2);
+}
