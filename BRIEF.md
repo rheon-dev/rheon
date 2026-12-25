@@ -48,3 +48,9 @@ ones with `scripts/mutants_equivalent/` and `scripts/mutants_tolerated/`: none m
 - Ask the owner nothing: write "Question:" in a commit message and go on. The coordinating session, "polars-online", reads the branch.
 - At the end: the module tests, `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and a last commit titled
   "Done: EG" with the seconds before and after for each test, and what was not checked.
+
+## Where it stands (15:11 UTC, wip; deleted with this file)
+
+All ten tests are changed and pushed. rcov: 133 mutants of the bandwidth path, 125 caught, 8 listed, none new.
+Left: the lasso cut's mutants (140 of 223 run: 54 caught by the window tests, 86 for a second pass against
+every lasso test), then the module tests, cargo fmt --check, clippy and "Done: EG".
