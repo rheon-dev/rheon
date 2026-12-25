@@ -112,6 +112,17 @@ whose coordinate this sweep has already read and set, and which the next \
 sweep fills afresh"""
 
 [[equivalent]]
+file = "crates/rheon-core/src/lasso.rs"
+function = "Lasso::solve_in"
+mutation = "replace > with >="
+line_has = "if li == 0 && !own && self.cfg.l1_ratio > 0.0 {"
+why = """it adds the walk at an `l1_ratio` of 0, whose every penalty then has \
+an `l2` of `l1 / 0`, infinite: the walk leaves each coefficient at plus or \
+minus 0, and the solve after it sets every one from the others, where a zero \
+of either sign gives the same sum (11950 walked penalties, every output the \
+same to the bit)"""
+
+[[equivalent]]
 file = "crates/rheon-core/src/lasso/face.rs"
 function = "definite"
 mutation = "replace == with !="
