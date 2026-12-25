@@ -866,3 +866,27 @@ mutation = "replace * with +"
 line_has = "GlmFamily::Binomial => swy * (1.0 - ybar),"
 why = """the binomial reads `scaled` only to refuse a share of 0 or 1, which \
 its effective ones and zeros, each above a half, refuse as well"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/level.rs"
+function = "Level::identified"
+mutation = "replace * with /"
+line_has = "GlmFamily::Binomial => swy * (1.0 - ybar),"
+why = """the binomial reads `scaled` only to refuse a share of 0 or 1, which \
+its effective ones and zeros, each above a half, refuse as well"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/level.rs"
+function = "Level::identified"
+mutation = "replace - with +"
+line_has = "GlmFamily::Binomial => swy * (1.0 - ybar),"
+why = """the binomial reads `scaled` only to refuse a share of 0 or 1, which \
+its effective ones and zeros, each above a half, refuse as well"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/level.rs"
+function = "Level::identified"
+mutation = "replace - with /"
+line_has = "GlmFamily::Binomial => swy * (1.0 - ybar),"
+why = """the binomial reads `scaled` only to refuse a share of 0 or 1, which \
+its effective ones and zeros, each above a half, refuse as well"""
