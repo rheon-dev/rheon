@@ -149,3 +149,63 @@ crates/rheon-core/src/glm.rs:4773:40: replace > with == in <impl OnlineModel for
 crates/rheon-core/src/glm.rs:4773:40: replace > with < in <impl OnlineModel for Glm>::step_row_into
 crates/rheon-core/src/glm.rs:4773:40: replace > with >= in <impl OnlineModel for Glm>::step_row_into
 crates/rheon-core/src/glm.rs:4774:67: replace <= with > in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:3601:14: replace < with <= in Glm::short_history
+crates/rheon-core/src/glm.rs:3947:61: replace && with || in RowGuard::for_row
+crates/rheon-core/src/glm.rs:3995:30: replace && with || in RowGuard::scale
+crates/rheon-core/src/glm.rs:3995:24: replace > with >= in RowGuard::scale
+crates/rheon-core/src/glm.rs:3995:35: replace > with >= in RowGuard::scale
+crates/rheon-core/src/glm.rs:4189:51: replace - with + in negative_binomial_root
+crates/rheon-core/src/glm.rs:4193:16: replace += with *= in negative_binomial_root
+crates/rheon-core/src/glm.rs:4207:31: replace < with == in negative_binomial_root
+crates/rheon-core/src/glm.rs:4207:31: replace < with > in negative_binomial_root
+crates/rheon-core/src/glm.rs:4210:33: replace > with >= in negative_binomial_root
+crates/rheon-core/src/glm.rs:4212:26: replace / with * in negative_binomial_root
+crates/rheon-core/src/glm.rs:4774:62: replace * with + in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4774:62: replace * with / in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4774:85: replace * with + in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4774:85: replace * with / in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:5179:21: replace && with || in <impl OnlineModel for Glm>::restore
+crates/rheon-core/src/glm.rs:5180:25: replace || with && in <impl OnlineModel for Glm>::restore
+crates/rheon-core/src/glm.rs:5180:73: replace == with != in <impl OnlineModel for Glm>::restore
+crates/rheon-core/src/glm.rs:5289:37: replace < with == in <impl OnlineModel for Glm>::restore
+crates/rheon-core/src/glm.rs:5289:37: replace < with > in <impl OnlineModel for Glm>::restore
+crates/rheon-core/src/glm.rs:5289:37: replace < with <= in <impl OnlineModel for Glm>::restore
+crates/rheon-core/src/glm/cadence.rs:109:9: replace Schedule::sound -> bool with true
+crates/rheon-core/src/glm/cadence.rs:109:9: replace Schedule::sound -> bool with false
+crates/rheon-core/src/glm/cadence.rs:197:9: replace super::Glm::cadence_row with ()
+crates/rheon-core/src/glm/cadence.rs:291:30: replace + with - in super::Glm::cadence_row
+crates/rheon-core/src/glm/cadence.rs:291:30: replace + with * in super::Glm::cadence_row
+crates/rheon-core/src/glm/cadence.rs:291:34: replace * with + in super::Glm::cadence_row
+crates/rheon-core/src/glm/cadence.rs:291:34: replace * with / in super::Glm::cadence_row
+crates/rheon-core/src/glm/cfg.rs:177:9: replace GlmCfg::counts_events -> bool with false
+crates/rheon-core/src/glm/latched.rs:41:9: replace Glm::past_the_clip -> bool with true
+crates/rheon-core/src/glm/latched.rs:41:9: replace Glm::past_the_clip -> bool with false
+crates/rheon-core/src/glm/latched.rs:42:36: replace || with && in Glm::past_the_clip
+crates/rheon-core/src/glm/latched.rs:42:12: delete ! in Glm::past_the_clip
+crates/rheon-core/src/glm/latched.rs:42:39: delete ! in Glm::past_the_clip
+crates/rheon-core/src/glm/latched.rs:45:35: replace * with + in Glm::past_the_clip
+crates/rheon-core/src/glm/latched.rs:45:49: replace * with + in Glm::past_the_clip
+crates/rheon-core/src/glm/latched.rs:45:49: replace * with / in Glm::past_the_clip
+crates/rheon-core/src/glm/latched.rs:45:44: replace + with - in Glm::past_the_clip
+crates/rheon-core/src/glm/latched.rs:45:44: replace + with * in Glm::past_the_clip
+crates/rheon-core/src/glm/latched.rs:46:39: replace * with + in Glm::past_the_clip
+crates/rheon-core/src/glm/latched.rs:46:53: replace * with + in Glm::past_the_clip
+crates/rheon-core/src/glm/latched.rs:46:53: replace * with / in Glm::past_the_clip
+crates/rheon-core/src/glm/latched.rs:46:48: replace + with - in Glm::past_the_clip
+crates/rheon-core/src/glm/latched.rs:46:48: replace + with * in Glm::past_the_clip
+crates/rheon-core/src/glm/latched.rs:49:28: replace - with + in Glm::past_the_clip
+crates/rheon-core/src/glm/latched.rs:49:28: replace - with / in Glm::past_the_clip
+crates/rheon-core/src/glm/latched.rs:49:41: replace - with + in Glm::past_the_clip
+crates/rheon-core/src/glm/latched.rs:49:41: replace - with / in Glm::past_the_clip
+crates/rheon-core/src/glm/latched.rs:53:35: replace * with + in Glm::past_the_clip
+crates/rheon-core/src/glm/latched.rs:53:35: replace * with / in Glm::past_the_clip
+crates/rheon-core/src/glm/latched.rs:56:20: replace && with || in Glm::past_the_clip
+crates/rheon-core/src/glm/latched.rs:56:14: replace > with == in Glm::past_the_clip
+crates/rheon-core/src/glm/latched.rs:56:14: replace > with < in Glm::past_the_clip
+crates/rheon-core/src/glm/latched.rs:56:14: replace > with >= in Glm::past_the_clip
+crates/rheon-core/src/glm/latched.rs:56:58: replace < with == in Glm::past_the_clip
+crates/rheon-core/src/glm/latched.rs:56:58: replace < with > in Glm::past_the_clip
+crates/rheon-core/src/glm/latched.rs:56:58: replace < with <= in Glm::past_the_clip
+crates/rheon-core/src/glm/latched.rs:56:49: replace * with + in Glm::past_the_clip
+crates/rheon-core/src/glm/latched.rs:56:49: replace * with / in Glm::past_the_clip
+crates/rheon-core/src/glm/latched.rs:56:40: replace * with + in Glm::past_the_clip
