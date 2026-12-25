@@ -110,9 +110,17 @@ fn jacobi_eigh_rotates_each_shape_of_pair() {
         [-2.0, 1.0, 1.0, 3.0],
         [1.0, 1e-9, 1e-9, 1.0],
         [1e8, 3.0, 3.0, 1.0],
+        [1.0, 0.5, 0.5, 0.0],
     ] {
         check_eigen(&a, 2, &format!("{a:?}"));
     }
+    // The one entry off the diagonal in the first row, every other place
+    // beside it 0.
+    check_eigen(
+        &[1.0, 0.5, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0],
+        3,
+        "one entry",
+    );
     // A large first entry, and a pair far smaller, of equal diagonals.
     let graded = [1e8, 0.0, 0.0, 0.0, 1.0, 0.4, 0.0, 0.4, 1.0];
     check_eigen(&graded, 3, "graded");
