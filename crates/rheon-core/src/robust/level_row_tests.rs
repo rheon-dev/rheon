@@ -120,3 +120,172 @@ fn a_state_without_squared_weights_loads_and_counts_its_rows() {
     let (counted, kish) = old.counts(0, 1.0);
     assert_eq!((counted, kish), (old.nobs[0], old.nobs[0]));
 }
+
+/// A solve that moves the fit moves the level's rows by what it moved at the
+/// features' centre, `Δb₀ + Δb₁x̄₀ + Δb₂x̄₁`: held beside the sketch while
+/// within the residuals' median absolute deviation, `0.6745 s`, and folded
+/// into it past that.
+#[test]
+fn a_move_of_the_fit_moves_the_level_by_its_move_at_the_centre() {
+    let (m, _) = learned(0, 300);
+    let s = m.residual_scale(0).expect("a scale");
+    let mad = s * 0.674_489_750_196_081_7;
+    let mean = [0, 1].map(|i| m.level[0].centre().mean(i));
+    assert!(mean[1] > 1.0);
+    for by in [0.5 * s, s, -s, 3.0 * s] {
+        let mut m = m.clone();
+        // The move is `by`, a third of it from each coefficient.
+        let from = m.beta.as_ref().expect("a fit")[0].clone();
+        let step = [by / 3.0, by / 3.0 / mean[0], by / 3.0 / mean[1]];
+        let back: Vec<f64> = from.iter().zip(step).map(|(b, d)| b - d).collect();
+        let moved =
+            (from[0] - back[0]) + (from[1] - back[1]) * mean[0] + (from[2] - back[2]) * mean[1];
+        assert!((moved - by).abs() < 1e-9 * s);
+        m.scratch.beta = vec![back];
+        let mut want = m.level[0].clone();
+        want.follow(moved, Some(mad));
+        m.level_follows(0);
+        assert!(m.level[0] == want, "{by}");
+    }
+}
+
+/// A target whose level is read from the rows its refit holds keeps them, and
+/// a move of the fit is nothing to its store.
+#[test]
+fn a_move_of_the_fit_leaves_a_store_that_is_not_read() {
+    let (mut m, _) = learned(100_000, 120);
+    let before = m.level[0].clone();
+    let from = m.beta.as_ref().expect("a fit")[0].clone();
+    m.scratch.beta = vec![from.iter().map(|b| b - 5.0).collect()];
+    m.level_follows(0);
+    assert!(m.level[0] == before);
+}
+
+/// The lower weighted median of `(value, weight)` pairs.
+fn median(mut v: Vec<(f64, f64)>) -> f64 {
+    v.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let half = 0.5 * v.iter().map(|p| p.1).sum::<f64>();
+    let mut up_to = 0.0;
+    for (value, w) in v {
+        up_to += w;
+        if up_to >= half {
+            return value;
+        }
+    }
+    unreachable!()
+}
+
+/// A state of 2.2.0, saved before the signed residuals and the stores, its
+/// refit still to come: the sizes `|e|` it holds take the signs of the rows'
+/// residuals at the fit that stands, so the scale is about their centre, and
+/// the features' means start from its band's, where it has no others.
+#[test]
+fn an_older_state_signs_its_sizes_at_the_standing_fit_and_keeps_the_bands_centre() {
+    let half_life: f64 = 60.0;
+    let lam = 0.5f64.powf(1.0 / half_life);
+    for intercept in [true, false] {
+        let mut c = cfg(100_000);
+        c.fit_intercept = intercept;
+        let mut m = Robust::new(c).unwrap();
+        let mut s = 29u64;
+        let mut u = move || {
+            s = s
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            ((s >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+        };
+        // Each row's features, target, weight and the size of its one-pass
+        // residual, `None` where no fit stood to score it.
+        let mut fed: Vec<([f64; 2], f64, f64, Option<f64>)> = Vec::new();
+        for _ in 0..200 {
+            let x = [2.0 * u() - 1.0, 3.0 * u()];
+            let y = 1.0 + 2.0 * x[0] - x[1] - u().ln();
+            let w = 0.25 + 2.0 * u();
+            let size = m.beta.as_ref().map(|b| {
+                let b = &b[0];
+                let fit = if intercept {
+                    b[0] + b[1] * x[0] + b[2] * x[1]
+                } else {
+                    b[0] * x[0] + b[1] * x[1]
+                };
+                (y - fit).abs()
+            });
+            m.step(&x, &[Some(y)], 1.0, w);
+            fed.push((x, y, w, size.filter(|e| e.is_finite())));
+        }
+        let mut st = m.state();
+        let crate::ModelState::Robust(r) = &mut st.model else {
+            unreachable!()
+        };
+        r.refit.iter_mut().for_each(|b| b.as_sizes(2));
+        r.mad = mad_sketches(HuberScale::Mad, r.cfg.mad_anchor, 1);
+        r.iqr.clear();
+        r.level.clear();
+        r.vsq.clear();
+        r.wband.clear();
+        st.schema_version = 75;
+        let old = Robust::restore(&st).unwrap();
+
+        let off = usize::from(intercept);
+        for i in 0..2 {
+            assert_eq!(
+                old.level[0].centre().mean(i).to_bits(),
+                m.cov[0].mean(i + off).to_bits(),
+                "{intercept}: {i}"
+            );
+        }
+
+        let b = &old.beta.as_ref().expect("a fit")[0];
+        let signed: Vec<(f64, f64)> = fed
+            .iter()
+            .enumerate()
+            .filter_map(|(i, (x, y, w, size))| {
+                let fit = if intercept {
+                    b[0] + b[1] * x[0] + b[2] * x[1]
+                } else {
+                    b[0] * x[0] + b[1] * x[1]
+                };
+                let aged = w * lam.powi((fed.len() - 1 - i) as i32);
+                size.map(|e| (e.copysign(y - fit), aged))
+            })
+            .collect();
+        let centre = median(signed.clone());
+        let mad = median(signed.iter().map(|p| ((p.0 - centre).abs(), p.1)).collect());
+        let want = mad / 0.674_489_750_196_081_7;
+        let got = old.residual_scale(0).expect("a scale");
+        assert!(
+            (got - want).abs() <= 0.03 * want,
+            "{intercept}: {got} against {want}"
+        );
+    }
+}
+
+/// Only a quantile fit whose scale is its residuals' MAD reads a level: an
+/// older state of `huber`, or of a quantile fit on the RMS, loads with no
+/// store.
+#[test]
+fn an_older_state_of_a_fit_that_reads_no_level_gets_no_store() {
+    for (loss, huber_scale) in [
+        (RobustLoss::Huber { delta: 1.5 }, HuberScale::Mad),
+        (RobustLoss::Quantile { tau: 0.8 }, HuberScale::Rms),
+    ] {
+        let mut c = cfg(0);
+        (c.loss, c.huber_scale) = (loss, huber_scale);
+        let mut m = Robust::new(c).unwrap();
+        for i in 0..40 {
+            let x = [f64::from(i % 7) - 3.0, f64::from(i % 5)];
+            m.step(&x, &[Some(x[0] - x[1] + f64::from(i % 3))], 1.0, 1.0);
+        }
+        let mut st = m.state();
+        let crate::ModelState::Robust(r) = &mut st.model else {
+            unreachable!()
+        };
+        r.iqr.clear();
+        r.level.clear();
+        r.vsq.clear();
+        r.wband.clear();
+        st.schema_version = 75;
+        let old = Robust::restore(&st).unwrap();
+        assert!(old.level.is_empty(), "{loss:?} {huber_scale:?}");
+    }
+}
