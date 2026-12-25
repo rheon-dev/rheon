@@ -25,6 +25,12 @@ fn cfg(family: KalmanFamily, filter: KalmanFilter, targets: usize, standardize: 
             family,
             link: KalmanLink::Log,
             filter,
+            // Near the draws' own: `1/60` of the square of the mean.
+            dispersion: if family == KalmanFamily::Gamma {
+                0.02
+            } else {
+                1.0
+            },
             ..KalmanObs::default()
         },
         coef_prior: None,

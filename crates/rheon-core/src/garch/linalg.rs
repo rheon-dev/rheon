@@ -277,6 +277,13 @@ pub(crate) struct HalfSpaces {
     pub n: usize,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The projections solved by sweeps, and those whose sweeps did not end
+    /// at the nearest point.
+    pub(super) static PROJECTED: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
+}
+
 impl HalfSpaces {
     fn rows(&self) -> usize {
         self.b.len()
@@ -394,6 +401,11 @@ impl HalfSpaces {
                 }
             }
         }
+        #[cfg(test)]
+        PROJECTED.with(|c| {
+            let (all, off) = c.get();
+            c.set((all + 1, off + usize::from(!nearest)));
+        });
         (y, nearest)
     }
 

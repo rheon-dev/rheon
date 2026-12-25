@@ -172,7 +172,7 @@ pub(super) fn prox_root(eta: f64, c: f64, y: f64, m: f64) -> Option<Root> {
         if at_root {
             return root(u, mu, passes);
         }
-        return prox_root_bracketed(a, c, m, passes);
+        return prox_root_bracketed(a, c, m);
     }
     let hi = if a >= 0.0 {
         a + c * ms
@@ -184,9 +184,11 @@ pub(super) fn prox_root(eta: f64, c: f64, y: f64, m: f64) -> Option<Root> {
     let (mut u, mut mu) = (hi, hi.powf(-m));
     let mut at_root = false;
     while passes < PROX_PASSES {
-        let next = mu - (u - c * mu - a) / (e * u / mu - c);
+        let slope = e * u / mu - c;
+        let next = mu - (u - c * mu - a) / slope;
         if !(next > mu && next.is_finite()) {
-            at_root = (next - mu).abs() <= ROOT_ROUNDING * (1.0 + m) * mu;
+            // A mean that underflows has no slope to step by.
+            at_root = slope.is_finite() && (next - mu).abs() <= ROOT_ROUNDING * (1.0 + m) * mu;
             break;
         }
         mu = next;
@@ -196,7 +198,7 @@ pub(super) fn prox_root(eta: f64, c: f64, y: f64, m: f64) -> Option<Root> {
     if at_root {
         return root(u, mu, passes);
     }
-    prox_root_bracketed(a, c, m, passes)
+    prox_root_bracketed(a, c, m)
 }
 
 /// The step Newton's method takes at the root by rounding alone, relative to
@@ -210,7 +212,7 @@ const ROOT_ROUNDING: f64 = 64.0 * f64::EPSILON;
 /// at least `a` and `c^(1/(m + 1))`, and at most the larger of `2a` and
 /// `(2c)^(1/(m + 1))`; for `a < 0`, `u` and `−a` sum to `c u^(−m)`, so
 /// neither is more than all of it and one is at least half.
-fn prox_root_bracketed(a: f64, c: f64, m: f64, passes: u32) -> Option<Root> {
+fn prox_root_bracketed(a: f64, c: f64, m: f64) -> Option<Root> {
     if !(a.is_finite() && m > 0.0 && m.is_finite()) {
         return None;
     }
@@ -232,8 +234,10 @@ fn prox_root_bracketed(a: f64, c: f64, m: f64, passes: u32) -> Option<Root> {
     if !(f(lo) <= 0.0 && f(hi) >= 0.0) {
         return None;
     }
-    let mut passes = passes;
-    loop {
+    // To an ulp of `u`, or of `ln u` where that is more: at most 63 halvings
+    // of the doubles' whole range.
+    let mut passes = 0;
+    while hi - lo > f64::EPSILON * lo.abs().max(1.0) {
         let mid = 0.5 * (lo + hi);
         if mid <= lo || mid >= hi {
             break;
@@ -654,7 +658,7 @@ fn prox_unit_deviance(fam: &Family, y: f64, mu: f64) -> f64 {
         }
         GlmFamily::NegativeBinomial => {
             let a = fam.power;
-            if y > 0.0 && a * y > 1.0 {
+            if y > 0.0 && a * y > 1.0 && a * mu > 1.0 {
                 // `y ln(y/μ)` and the other term agree to a part in `α y`,
                 // and what is left is a part in `(α y)²` of either. With
                 // `ln((1 + αy)/(1 + αμ)) = L + ln(1 + t)`, `L = ln(y/μ)` and

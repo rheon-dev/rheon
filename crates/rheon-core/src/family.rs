@@ -747,15 +747,16 @@ impl Family {
                 };
                 let d = 2.0
                     * (a - y * M::powf(mu, 1.0 - p) / (1.0 - p) + M::powf(mu, 2.0 - p) / (2.0 - p));
-                if !d.is_nan() {
+                if d.is_finite() {
                     return d;
                 }
-                let d = 2.0 * (a + M::powf(mu, 1.0 - p) * (mu / (2.0 - p) - y / (1.0 - p)));
-                if !d.is_nan() || !(y > 0.0 && mu > 0.0) {
+                let at_once = 2.0 * (a + M::powf(mu, 1.0 - p) * (mu / (2.0 - p) - y / (1.0 - p)));
+                let d = if d.is_nan() { at_once } else { d };
+                if d.is_finite() || !(y > 0.0 && mu > 0.0 && y.is_finite() && mu.is_finite()) {
                     return d;
                 }
-                // `y^(2 − p)` and `μ^(2 − p)` are both past the largest
-                // double. With `l = ln(y/μ)` the deviance is `2 μ^(2 − p)
+                // A power of `y` or of `μ` is past the largest double, two of
+                // them perhaps with opposite signs. With `l = ln(y/μ)` the deviance is `2 μ^(2 − p)
                 // [(e^((2 − p) l) − 1) − (2 − p) (e^l − 1)] / ((1 − p) (2 −
                 // p))`, whose bracket is 0 at the mean and above it beside.
                 let q = y / mu;

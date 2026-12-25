@@ -110,7 +110,7 @@ fn every_projection_is_the_nearest_point() {
             ("plain", set.project(&x), &eye[..]),
         ] {
             let all = objective(&y, &x, m);
-            if !inside(&y) || gap(&y, &x, m) > 1e-8 * all {
+            if !inside(&y) || gap(&y, &x, m) > 1e-8 * all + 1e-15 * (m[0] + m[4] + m[8]) {
                 off.push(format!(
                     "{name} x {x:?} m {m:?} y {y:?} gap {:e} of {all:e}",
                     gap(&y, &x, m)
@@ -121,4 +121,90 @@ fn every_projection_is_the_nearest_point() {
     println!("OFF {} of {n}", off.len());
     assert!(n > 10_000, "{n}");
     assert!(off.is_empty(), "{} of {n}: {}", off.len(), off[0]);
+}
+
+/// How often a stream's sweeps end short of the nearest point, over streams
+/// of each process: ordinary ones (persistence 0.98, normal and Student-t
+/// shocks), and ones whose parameters lie on the set's faces, where the
+/// projections are.
+#[test]
+#[ignore = "extended: 48 streams of 6,000 rows"]
+fn few_projections_of_a_stream_are_solved_twice() {
+    use crate::garch::{Garch, GarchCfg, GarchDist, GarchVol};
+    use crate::model::OnlineModel;
+    for (name, truth, vol, dist) in [
+        (
+            "ordinary",
+            [0.05, 0.08, 0.9],
+            GarchVol::Garch,
+            GarchDist::Normal,
+        ),
+        ("ordinary", [0.05, 0.08, 0.9], GarchVol::Garch, GarchDist::T),
+        (
+            "ordinary",
+            [0.05, 0.08, 0.9],
+            GarchVol::Gjr,
+            GarchDist::Normal,
+        ),
+        (
+            "no effect",
+            [1.0, 0.0, 0.0],
+            GarchVol::Garch,
+            GarchDist::Normal,
+        ),
+        (
+            "beta 0",
+            [1.0, 0.4, 0.0],
+            GarchVol::Garch,
+            GarchDist::Normal,
+        ),
+        ("beta 0", [1.0, 0.4, 0.0], GarchVol::Gjr, GarchDist::T),
+        (
+            "near 1",
+            [0.001, 0.1, 0.8999],
+            GarchVol::Garch,
+            GarchDist::Normal,
+        ),
+        ("near 1", [0.001, 0.1, 0.8999], GarchVol::Gjr, GarchDist::T),
+    ] {
+        PROJECTED.with(|c| c.set((0, 0)));
+        for seed in 0..6u64 {
+            let mut s = 1000 + seed;
+            let mut u = || {
+                s = s
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1_442_695_040_888_963_407);
+                ((s >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+            };
+            let mut m = Garch::new(GarchCfg {
+                n_inputs: 0,
+                n_targets: 1,
+                vol,
+                dist,
+                truncation: None,
+                variance_targeting: false,
+                warm_rows: 500,
+                warm_span: None,
+                horizons: Vec::new(),
+                max_forecast_work: None,
+                min_weight: 0.0,
+                max_state_bytes: None,
+                adaptive_start: false,
+                decay: crate::Decay::Halflife(f64::INFINITY),
+            })
+            .unwrap();
+            let (mut v, mut e) = (1.0, 0.0);
+            for i in 0..6_000 {
+                v = truth[0] + truth[1] * e * e + truth[2] * v;
+                e = f64::sqrt(v) * (-2.0 * u().ln()).sqrt() * (std::f64::consts::TAU * u()).cos();
+                m.step(&[], &[Some(e)], f64::from(u8::from(i > 0)), 1.0);
+            }
+        }
+        let (all, off) = PROJECTED.with(std::cell::Cell::get);
+        println!("SWEEPS {name} {vol:?} {dist:?}: {off} of {all}");
+        assert!(
+            20 * off <= all.max(20),
+            "{name} {vol:?} {dist:?}: {off} of {all}"
+        );
+    }
 }

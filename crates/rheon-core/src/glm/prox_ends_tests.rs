@@ -82,6 +82,10 @@ fn the_power_links_step_is_a_root_over_random_rows() {
             if f(mid) < 0.0 { lo = mid } else { hi = mid }
         }
         let got = prox_root(eta, c, y, m).map(|r| r.u.ln());
+        // A mean past the doubles' range is no step.
+        if (m * lo).abs() > 700.0 {
+            continue;
+        }
         // The terms cancel to a few ulps of the largest, over the slope.
         let (e, p) = (lo.exp(), c * (-m * lo).exp());
         let size = e + eta.abs() + c * y + p * (1.0 + m * lo.abs());
