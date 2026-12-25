@@ -21,19 +21,24 @@ fn spec(model: &str, features: usize, extra: &str) -> Spec {
 
 /// The default floor is a count of rows: a model without an intercept
 /// counts one row more than its features, whether `fit_intercept` is on or
-/// off, so turning the flag does not move its first reported row.
+/// off, so turning the flag does not move its first reported row. `holt`
+/// reads no features, so its floor is one row.
 #[test]
 fn a_model_without_an_intercept_floors_at_a_row_more_than_its_features() {
-    for model in [
-        r#""type": "ew_cov""#,
-        r#""type": "kmeans", "n_clusters": 2"#,
-        r#""type": "micro", "eps": 0.3"#,
-        r#""type": "ew_class", "classes": ["a", "b"], "precision_prior": 1.0"#,
-        r#""type": "holt""#,
+    for (model, features, floor) in [
+        (r#""type": "ew_cov""#, 3, 4.0),
+        (r#""type": "kmeans", "n_clusters": 2"#, 3, 4.0),
+        (r#""type": "micro", "eps": 0.3"#, 3, 4.0),
+        (
+            r#""type": "ew_class", "classes": ["a", "b"], "precision_prior": 1.0"#,
+            3,
+            4.0,
+        ),
+        (r#""type": "holt""#, 0, 1.0),
     ] {
         for extra in ["", r#", "fit_intercept": false"#] {
-            let s = spec(model, 3, extra);
-            assert_eq!(s.default_min_periods(), 4.0, "{model}{extra}");
+            let s = spec(model, features, extra);
+            assert_eq!(s.default_min_periods(), floor, "{model}{extra}");
         }
     }
 }

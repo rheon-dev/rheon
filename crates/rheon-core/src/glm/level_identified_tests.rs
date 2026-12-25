@@ -209,4 +209,28 @@ fn a_restored_levels_sums_are_checked() {
     }
     assert!(!with(None).sound(2, true));
     assert!(!with(Some(1.0)).sound(2, false));
+    // A level not yet given a row holds nothing but zeros.
+    assert!(Level::new(2, false).sound(2, false));
+    // Each sum of a stream is finite, and the squares' and the squared
+    // weights' at least 0; `xy`'s sign is the targets'.
+    let broken = |edit: fn(&mut Level)| {
+        let mut lv = with(None);
+        edit(&mut lv);
+        !lv.sound(2, false)
+    };
+    let edits: [(&str, fn(&mut Level)); 10] = [
+        ("xy[0] NaN", |l| l.xy[0] = f64::NAN),
+        ("xy[1] infinite", |l| l.xy[1] = f64::INFINITY),
+        ("xy[1] -infinite", |l| l.xy[1] = f64::NEG_INFINITY),
+        ("xy short", |l| l.xy.truncate(1)),
+        ("wy2 below 0", |l| l.wy2 = -1.0),
+        ("wy2 infinite", |l| l.wy2 = f64::INFINITY),
+        ("wy2 NaN", |l| l.wy2 = f64::NAN),
+        ("w2 below 0", |l| l.w2 = -1.0),
+        ("w2 infinite", |l| l.w2 = f64::INFINITY),
+        ("w2 NaN", |l| l.w2 = f64::NAN),
+    ];
+    for (what, edit) in edits {
+        assert!(broken(edit), "{what}");
+    }
 }

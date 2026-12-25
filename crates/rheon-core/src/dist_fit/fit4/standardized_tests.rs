@@ -119,6 +119,32 @@ fn a_third_moment_near_the_largest_double_is_not_lost() {
     assert!(close(got4 / want4, 1.0), "R: {got4} != {want4}");
 }
 
+/// The same overflow with the decay at 1, where the two shares are alike,
+/// `a = 5/9` and `b = 4/9`, rather than `b = 1`: the sample's values at
+/// 1e-5 of their size, a saved third moment of 1.7e308, a fourth of 1, and a
+/// row at 1e100. Here `q` is about 1e-209 and `r` about 4.05, so every factor
+/// of the second sums that is not beside `q` shows in the result.
+///
+/// The expected values are the definition of the two moments after the row,
+/// with `m₃ = s₃ c₂^{3/2}`, `m₄ = s₄ c₂²` and `d` the row's distance from
+/// the mean,
+/// `c₂' = a c₂ + ab d²`,
+/// `c₃' = a m₃ − 3ab d c₂ + ab(a² − b²) d³`,
+/// `c₄' = a m₄ − 4ab d m₃ + 6ab² d² c₂ + ab(a³ + b³) d⁴`,
+/// `S = c₃'/c₂'^{3/2}` and `R = c₄'/c₂'²`, computed from these doubles in
+/// Python: the sample's sums, `a`, `b` and `d` in exact `fractions`, the
+/// rest in `decimal` at 60 digits.
+#[test]
+fn a_large_third_moment_at_even_shares_keeps_every_term() {
+    let points = SAMPLE.map(|(y, w)| (y * 1e-5, w));
+    let (m, ..) = taken(&points);
+    let weight: f64 = SAMPLE.iter().map(|p| p.1).sum();
+    let (got3, got4) = standardized_after(1.7e308, 1.0, &m, 1e100, 1.0, 0.8 * weight);
+    let (want3, want4) = (0.223_618_243_794_679_68, 1.049_959_049_388_560_5);
+    assert!(close(got3, want3), "S: {got3} != {want3}");
+    assert!(close(got4, want4), "R: {got4} != {want4}");
+}
+
 #[test]
 fn restored_moments_that_are_not_finite_begin_again_and_others_stay() {
     let again = |s3: f64, s4: f64| {

@@ -52,8 +52,9 @@ fn a_new_model_reports_its_configuration_and_two_roots() {
     assert_eq!(m.cfg(), &c);
     assert_eq!((m.n_features(), m.n_targets()), (3, 2));
     assert_eq!((m.n_nodes(), m.n_active_leaves(0), m.n_eff()), (2, 1, 0.0));
-    // Two trees of one leaf each, which have seen no row.
-    assert_eq!(m.state_bytes(), 2 * reg_struct_bytes(1, 0));
+    // Two trees of one leaf each, which have seen no row: each 40 bytes of
+    // header and 51 of the leaf.
+    assert_eq!(m.state_bytes(), 182);
 }
 
 #[test]
