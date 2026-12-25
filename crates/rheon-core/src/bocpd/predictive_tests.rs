@@ -351,7 +351,7 @@ fn a_vanishing_prior_precision_leaves_a_new_run_no_predictive() {
 fn the_full_scale_is_taken_as_one_quotient_where_it_can_be_and_in_ratios_where_not() {
     let mut work = RunWork::default();
     for (kappa, nu, rows, p, want) in [
-        (1.0, 4e305, 1e4, 4e305, 1.000_099_990_000_999_9),
+        (1.0, 4e305, 1e4, 4e305, 1.000_099_990_001),
         (1e-320, 1e13, 0.0, 1e-307, 1.000_011_132_941_358),
     ] {
         let m = Bocpd::new(BocpdCfg {
