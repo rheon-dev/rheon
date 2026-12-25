@@ -1,46 +1,5 @@
-crates/rheon-core/src/ordinal.rs:1116:9: replace Ordinal::read -> bool with false
-crates/rheon-core/src/ordinal.rs:1118:23: replace + with * in Ordinal::read
 crates/rheon-core/src/ordinal.rs:1119:34: replace || with && in Ordinal::read
-crates/rheon-core/src/ordinal.rs:1119:12: delete ! in Ordinal::read
-crates/rheon-core/src/ordinal.rs:1119:37: delete ! in Ordinal::read
-crates/rheon-core/src/ordinal.rs:1130:12: delete ! in Ordinal::read
-crates/rheon-core/src/ordinal.rs:1162:9: replace Ordinal::gate_passes -> bool with true
-crates/rheon-core/src/ordinal.rs:1162:9: replace Ordinal::gate_passes -> bool with false
-crates/rheon-core/src/ordinal.rs:1223:27: replace * with + in Ordinal::gate_passes
-crates/rheon-core/src/ordinal.rs:1223:27: replace * with / in Ordinal::gate_passes
-crates/rheon-core/src/ordinal.rs:1225:28: replace + with - in Ordinal::gate_passes
-crates/rheon-core/src/ordinal.rs:1225:28: replace + with * in Ordinal::gate_passes
-crates/rheon-core/src/ordinal.rs:1225:24: replace * with + in Ordinal::gate_passes
-crates/rheon-core/src/ordinal.rs:1225:24: replace * with / in Ordinal::gate_passes
-crates/rheon-core/src/ordinal.rs:1236:22: replace += with -= in Ordinal::gate_passes
-crates/rheon-core/src/ordinal.rs:1236:22: replace += with *= in Ordinal::gate_passes
-crates/rheon-core/src/ordinal.rs:1241:37: replace / with % in Ordinal::gate_passes
 crates/rheon-core/src/ordinal.rs:1241:37: replace / with * in Ordinal::gate_passes
-crates/rheon-core/src/ordinal.rs:1241:27: replace * with + in Ordinal::gate_passes
-crates/rheon-core/src/ordinal.rs:1241:27: replace * with / in Ordinal::gate_passes
-crates/rheon-core/src/ordinal.rs:1241:32: replace + with - in Ordinal::gate_passes
-crates/rheon-core/src/ordinal.rs:1241:32: replace + with * in Ordinal::gate_passes
-crates/rheon-core/src/ordinal.rs:1244:45: replace * with + in Ordinal::gate_passes
-crates/rheon-core/src/ordinal.rs:1244:45: replace * with / in Ordinal::gate_passes
-crates/rheon-core/src/ordinal.rs:1244:58: replace * with + in Ordinal::gate_passes
-crates/rheon-core/src/ordinal.rs:1244:58: replace * with / in Ordinal::gate_passes
-crates/rheon-core/src/ordinal.rs:1244:53: replace + with - in Ordinal::gate_passes
-crates/rheon-core/src/ordinal.rs:1244:53: replace + with * in Ordinal::gate_passes
-crates/rheon-core/src/ordinal.rs:1244:76: replace * with + in Ordinal::gate_passes
-crates/rheon-core/src/ordinal.rs:1244:76: replace * with / in Ordinal::gate_passes
-crates/rheon-core/src/ordinal.rs:1244:89: replace * with + in Ordinal::gate_passes
-crates/rheon-core/src/ordinal.rs:1244:89: replace * with / in Ordinal::gate_passes
-crates/rheon-core/src/ordinal.rs:1244:84: replace + with - in Ordinal::gate_passes
-crates/rheon-core/src/ordinal.rs:1244:84: replace + with * in Ordinal::gate_passes
-crates/rheon-core/src/ordinal.rs:1245:71: replace * with + in Ordinal::gate_passes
-crates/rheon-core/src/ordinal.rs:1245:71: replace * with / in Ordinal::gate_passes
-crates/rheon-core/src/ordinal.rs:1249:55: replace / with % in Ordinal::gate_passes
-crates/rheon-core/src/ordinal.rs:1249:55: replace / with * in Ordinal::gate_passes
-crates/rheon-core/src/ordinal.rs:1258:33: replace * with + in Ordinal::gate_passes
-crates/rheon-core/src/ordinal.rs:1258:33: replace * with / in Ordinal::gate_passes
-crates/rheon-core/src/ordinal.rs:1265:51: replace * with + in Ordinal::gate_passes
-crates/rheon-core/src/ordinal.rs:1265:51: replace * with / in Ordinal::gate_passes
-crates/rheon-core/src/ordinal.rs:1265:62: replace + with - in Ordinal::gate_passes
 crates/rheon-core/src/ordinal.rs:1265:62: replace + with * in Ordinal::gate_passes
 crates/rheon-core/src/ordinal.rs:1265:58: replace * with + in Ordinal::gate_passes
 crates/rheon-core/src/ordinal.rs:1265:58: replace * with / in Ordinal::gate_passes
