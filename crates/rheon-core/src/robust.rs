@@ -5063,3 +5063,7 @@ mod system_tests;
 #[cfg(test)]
 #[path = "robust/rho_tests.rs"]
 mod rho_tests;
+
+#[cfg(test)]
+#[path = "robust/bank_reads_tests.rs"]
+mod bank_reads_tests;
