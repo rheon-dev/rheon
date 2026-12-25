@@ -1,52 +1,7 @@
 crates/rheon-core/src/rls.rs:503:55: replace > with >= in floored_decay
 crates/rheon-core/src/rls.rs:503:66: replace * with / in floored_decay
 crates/rheon-core/src/rls.rs:1004:23: replace || with && in Rls::step_decay
-crates/rheon-core/src/rls.rs:1004:48: replace * with + in Rls::step_decay
-crates/rheon-core/src/rls.rs:1004:48: replace * with / in Rls::step_decay
-crates/rheon-core/src/rls.rs:1007:33: replace / with % in Rls::step_decay
-crates/rheon-core/src/rls.rs:1007:33: replace / with * in Rls::step_decay
-crates/rheon-core/src/rls.rs:1012:9: replace Rls::free_count -> f64 with 0.0
-crates/rheon-core/src/rls.rs:1012:9: replace Rls::free_count -> f64 with 1.0
-crates/rheon-core/src/rls.rs:1012:9: replace Rls::free_count -> f64 with -1.0
 crates/rheon-core/src/rls.rs:1340:9: replace Rls::kish_rows -> Option<f64> with None
-crates/rheon-core/src/rls.rs:1340:9: replace Rls::kish_rows -> Option<f64> with Some(0.0)
-crates/rheon-core/src/rls.rs:1340:9: replace Rls::kish_rows -> Option<f64> with Some(1.0)
-crates/rheon-core/src/rls.rs:1340:9: replace Rls::kish_rows -> Option<f64> with Some(-1.0)
-crates/rheon-core/src/rls.rs:1361:9: replace Rls::gate_count -> f64 with 0.0
-crates/rheon-core/src/rls.rs:1361:9: replace Rls::gate_count -> f64 with 1.0
-crates/rheon-core/src/rls.rs:1361:9: replace Rls::gate_count -> f64 with -1.0
-crates/rheon-core/src/rls.rs:1387:9: replace Rls::start_ratio -> Option<f64> with None
-crates/rheon-core/src/rls.rs:1387:9: replace Rls::start_ratio -> Option<f64> with Some(0.0)
-crates/rheon-core/src/rls.rs:1387:9: replace Rls::start_ratio -> Option<f64> with Some(1.0)
-crates/rheon-core/src/rls.rs:1387:9: replace Rls::start_ratio -> Option<f64> with Some(-1.0)
-crates/rheon-core/src/rls.rs:1394:9: replace Rls::in_sample_ratio -> f64 with 0.0
-crates/rheon-core/src/rls.rs:1394:9: replace Rls::in_sample_ratio -> f64 with 1.0
-crates/rheon-core/src/rls.rs:1394:9: replace Rls::in_sample_ratio -> f64 with -1.0
-crates/rheon-core/src/rls.rs:1396:29: replace + with - in Rls::in_sample_ratio
-crates/rheon-core/src/rls.rs:1396:29: replace + with * in Rls::in_sample_ratio
-crates/rheon-core/src/rls.rs:1396:53: replace / with % in Rls::in_sample_ratio
-crates/rheon-core/src/rls.rs:1396:53: replace / with * in Rls::in_sample_ratio
-crates/rheon-core/src/rls.rs:1396:49: replace * with + in Rls::in_sample_ratio
-crates/rheon-core/src/rls.rs:1396:49: replace * with / in Rls::in_sample_ratio
-crates/rheon-core/src/rls.rs:1452:9: replace <impl OnlineModel for Rls>::error_inflation_into -> bool with true
-crates/rheon-core/src/rls.rs:1452:9: replace <impl OnlineModel for Rls>::error_inflation_into -> bool with false
-crates/rheon-core/src/rls.rs:1468:9: replace <impl OnlineModel for Rls>::error_inflation_gate_into -> bool with true
-crates/rheon-core/src/rls.rs:1468:9: replace <impl OnlineModel for Rls>::error_inflation_gate_into -> bool with false
-crates/rheon-core/src/rls.rs:1479:9: replace <impl OnlineModel for Rls>::set_inflation_form with ()
-crates/rheon-core/src/rls.rs:1484:9: replace <impl OnlineModel for Rls>::set_inflation_limit with ()
-crates/rheon-core/src/rls.rs:1533:9: replace <impl OnlineModel for Rls>::row_gram_leverage_into -> bool with true
-crates/rheon-core/src/rls.rs:1533:9: replace <impl OnlineModel for Rls>::row_gram_leverage_into -> bool with false
-crates/rheon-core/src/rls.rs:1662:9: replace <impl OnlineModel for Rls>::hold_row_age with ()
-crates/rheon-core/src/rls.rs:1675:9: replace <impl OnlineModel for Rls>::step_row_into with ()
-crates/rheon-core/src/rls.rs:1705:20: replace *= with += in <impl OnlineModel for Rls>::step_row_into
-crates/rheon-core/src/rls.rs:1705:20: replace *= with /= in <impl OnlineModel for Rls>::step_row_into
-crates/rheon-core/src/rls.rs:1706:16: replace != with == in <impl OnlineModel for Rls>::step_row_into
-crates/rheon-core/src/rls.rs:1708:45: replace * with + in <impl OnlineModel for Rls>::step_row_into
-crates/rheon-core/src/rls.rs:1708:45: replace * with / in <impl OnlineModel for Rls>::step_row_into
-crates/rheon-core/src/rls.rs:1710:20: replace += with -= in <impl OnlineModel for Rls>::step_row_into
-crates/rheon-core/src/rls.rs:1710:20: replace += with *= in <impl OnlineModel for Rls>::step_row_into
-crates/rheon-core/src/rls.rs:1795:9: replace <impl OnlineModel for Rls>::restore -> Result<Self, StateError> with Ok(Default::default())
-crates/rheon-core/src/rls.rs:1811:20: delete ! in <impl OnlineModel for Rls>::restore
 crates/rheon-core/src/kalman/gate.rs:138:9: replace Held::age with ()
 crates/rheon-core/src/kalman/gate.rs:138:16: replace *= with += in Held::age
 crates/rheon-core/src/kalman/gate.rs:138:16: replace *= with /= in Held::age
