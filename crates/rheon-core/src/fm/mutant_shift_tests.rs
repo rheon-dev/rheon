@@ -99,3 +99,52 @@ fn after_a_gap_that_forgets_the_bound_reads_the_rows_own_weight() {
         m.target[0].mean
     );
 }
+
+/// A fitted model whose target has a level of 0, the variance `var` and, after
+/// its last row, the run's square `run`, over a weight of 3: a row of weight 1
+/// then has a share of 1/4, so one 2 out has `ν d² = 1` to the bit.
+fn bound_at_one(var: f64, run: f64) -> Fm {
+    let mut m = Fm::new(FmCfg {
+        n_features: 2,
+        n_factors: 2,
+        ..FmCfg::default()
+    })
+    .unwrap();
+    for i in 0..50 {
+        let t = f64::from(i);
+        m.step(&[t.sin(), t.cos()], &[Some(t.sin())], 1.0, 1.0);
+    }
+    m.w_target[0] = 3.0;
+    let t = &mut m.target[0];
+    (t.mean, t.var, t.run) = (0.0, var, run);
+    // Known: a normal spread over many rows.
+    (t.mad, t.crowd) = (0.8 * var.sqrt(), 0.01);
+    m
+}
+
+/// The target after a row 2 out: `(its mean, its run, whether it was held)`.
+fn after_two_out(mut m: Fm) -> (f64, f64, bool) {
+    let passed = m.rows_passed_over();
+    m.step(&[0.1, -0.1], &[Some(2.0)], 1.0, 1.0);
+    let t = &m.target[0];
+    (t.mean, t.run, m.rows_passed_over() > passed)
+}
+
+/// The target's bound is strict: a row whose `ν d²` is just the variance is
+/// read as it is and starts no run, and one that is just what a run has to
+/// pass is let in.
+#[test]
+fn a_row_at_the_targets_bound_or_the_runs_is_learned_as_it_is() {
+    // `ν d² = s² = 1`.
+    assert_eq!(after_two_out(bound_at_one(1.0, 0.0)), (0.5, 0.0, false));
+    // A run whose square the row meets exactly, `ν d² = 1` past `s² = 0.5`.
+    assert_eq!(after_two_out(bound_at_one(0.5, 1.0)), (0.5, 0.0, false));
+    // Past it, the row is held: nothing moves, and the run's square doubles.
+    assert_eq!(after_two_out(bound_at_one(0.5, 0.75)), (0.0, 1.5, true));
+}
+
+/// A target with no spread holds back no row, whatever run its state has.
+#[test]
+fn a_target_without_a_spread_holds_back_no_row() {
+    assert_eq!(after_two_out(bound_at_one(0.0, 0.5)), (0.5, 0.0, false));
+}
