@@ -1,0 +1,17 @@
+crates/rheon-polars/src/stream.rs:1109:9: replace Stream::new_shared -> Result<Self, String> with Ok(Default::default())
+crates/rheon-polars/src/stream.rs:1263:9: replace Stream::restore_owned_shared -> Result<Self, String> with Ok(Default::default())
+crates/rheon-polars/src/stream.rs:1273:70: replace < with == in Stream::restore_owned_shared
+crates/rheon-polars/src/stream.rs:1273:70: replace < with > in Stream::restore_owned_shared
+crates/rheon-polars/src/stream.rs:1273:70: replace < with <= in Stream::restore_owned_shared
+crates/rheon-polars/src/stream.rs:2346:9: replace Stream::process_chunk_with_prior -> Result<(), ClockRefusal> with Ok(())
+crates/rheon-polars/src/stream.rs:2603:31: replace > with == in Stream::process_chunk_with_prior
+crates/rheon-polars/src/stream.rs:2603:31: replace > with < in Stream::process_chunk_with_prior
+crates/rheon-polars/src/stream.rs:2603:31: replace > with >= in Stream::process_chunk_with_prior
+crates/rheon-polars/src/stream.rs:3558:5: replace run_instance -> bool with true
+crates/rheon-polars/src/stream.rs:3558:5: replace run_instance -> bool with false
+crates/rheon-polars/src/stream.rs:5061:26: replace > with == in run_instance
+crates/rheon-polars/src/stream.rs:5061:26: replace > with < in run_instance
+crates/rheon-polars/src/stream/any_model.rs:287:9: replace AnyModel::handover_inflation_into -> bool with true
+crates/rheon-polars/src/stream/any_model.rs:287:9: replace AnyModel::handover_inflation_into -> bool with false
+crates/rheon-polars/src/stream/drain.rs:124:9: replace Stream::drain_to -> u64 with 0
+crates/rheon-polars/src/stream/drain.rs:124:9: replace Stream::drain_to -> u64 with 1
