@@ -5308,3 +5308,6 @@ impl OnlineModel for Glm {
         self.cfg.n_features
     }
 }
+
+#[cfg(test)]
+mod step_line_tests;
