@@ -59,3 +59,47 @@ crates/rheon-core/src/hoeffding_tree_classifier.rs:2462:52: replace + with * in 
 crates/rheon-core/src/hoeffding_tree_classifier.rs:2463:55: replace * with + in HoeffdingTreeClassifier::learn_leaf
 crates/rheon-core/src/hoeffding_tree_classifier.rs:2463:55: replace * with / in HoeffdingTreeClassifier::learn_leaf
 crates/rheon-core/src/hoeffding_tree_classifier.rs:2463:50: replace + with - in HoeffdingTreeClassifier::learn_leaf
+crates/rheon-core/src/dcc/fit.rs:394:5: replace informed -> (Vec<f64>, Vec<f64>) with (vec![], vec![])
+crates/rheon-core/src/dcc/fit.rs:394:5: replace informed -> (Vec<f64>, Vec<f64>) with (vec![], vec![0.0])
+crates/rheon-core/src/dcc/fit.rs:394:5: replace informed -> (Vec<f64>, Vec<f64>) with (vec![], vec![1.0])
+crates/rheon-core/src/dcc/fit.rs:394:5: replace informed -> (Vec<f64>, Vec<f64>) with (vec![], vec![-1.0])
+crates/rheon-core/src/dcc/fit.rs:394:5: replace informed -> (Vec<f64>, Vec<f64>) with (vec![0.0], vec![])
+crates/rheon-core/src/dcc/fit.rs:394:5: replace informed -> (Vec<f64>, Vec<f64>) with (vec![0.0], vec![0.0])
+crates/rheon-core/src/dcc/fit.rs:394:5: replace informed -> (Vec<f64>, Vec<f64>) with (vec![0.0], vec![1.0])
+crates/rheon-core/src/dcc/fit.rs:394:5: replace informed -> (Vec<f64>, Vec<f64>) with (vec![0.0], vec![-1.0])
+crates/rheon-core/src/dcc/fit.rs:394:5: replace informed -> (Vec<f64>, Vec<f64>) with (vec![1.0], vec![])
+crates/rheon-core/src/dcc/fit.rs:394:5: replace informed -> (Vec<f64>, Vec<f64>) with (vec![1.0], vec![0.0])
+crates/rheon-core/src/dcc/fit.rs:394:5: replace informed -> (Vec<f64>, Vec<f64>) with (vec![1.0], vec![1.0])
+crates/rheon-core/src/dcc/fit.rs:394:5: replace informed -> (Vec<f64>, Vec<f64>) with (vec![1.0], vec![-1.0])
+crates/rheon-core/src/dcc/fit.rs:394:5: replace informed -> (Vec<f64>, Vec<f64>) with (vec![-1.0], vec![])
+crates/rheon-core/src/dcc/fit.rs:394:5: replace informed -> (Vec<f64>, Vec<f64>) with (vec![-1.0], vec![0.0])
+crates/rheon-core/src/dcc/fit.rs:394:5: replace informed -> (Vec<f64>, Vec<f64>) with (vec![-1.0], vec![1.0])
+crates/rheon-core/src/dcc/fit.rs:394:5: replace informed -> (Vec<f64>, Vec<f64>) with (vec![-1.0], vec![-1.0])
+crates/rheon-core/src/dcc/fit.rs:396:24: replace && with || in informed
+crates/rheon-core/src/dcc/fit.rs:396:17: replace == with != in informed
+crates/rheon-core/src/dcc/fit.rs:396:58: replace == with != in informed
+crates/rheon-core/src/dcc/fit.rs:399:17: replace + with - in informed
+crates/rheon-core/src/dcc/fit.rs:399:17: replace + with * in informed
+crates/rheon-core/src/dcc/fit.rs:400:21: replace + with - in informed
+crates/rheon-core/src/dcc/fit.rs:400:21: replace + with * in informed
+crates/rheon-core/src/dcc/fit.rs:400:17: replace * with + in informed
+crates/rheon-core/src/dcc/fit.rs:400:17: replace * with / in informed
+crates/rheon-core/src/dcc/fit.rs:403:39: replace + with - in informed
+crates/rheon-core/src/dcc/fit.rs:403:39: replace + with * in informed
+crates/rheon-core/src/dcc/fit.rs:403:35: replace * with + in informed
+crates/rheon-core/src/dcc/fit.rs:403:35: replace * with / in informed
+crates/rheon-core/src/dcc/fit.rs:405:25: replace == with != in informed
+crates/rheon-core/src/dcc/fit.rs:405:20: replace + with - in informed
+crates/rheon-core/src/dcc/fit.rs:405:20: replace + with * in informed
+crates/rheon-core/src/dcc/fit.rs:405:16: replace * with + in informed
+crates/rheon-core/src/dcc/fit.rs:405:16: replace * with / in informed
+crates/rheon-core/src/dcc/fit.rs:406:21: replace + with - in informed
+crates/rheon-core/src/dcc/fit.rs:406:21: replace + with * in informed
+crates/rheon-core/src/dcc/fit.rs:406:17: replace * with + in informed
+crates/rheon-core/src/dcc/fit.rs:406:17: replace * with / in informed
+crates/rheon-core/src/dcc/fit.rs:406:36: replace > with == in informed
+crates/rheon-core/src/dcc/fit.rs:406:36: replace > with < in informed
+crates/rheon-core/src/dcc/fit.rs:406:36: replace > with >= in informed
+crates/rheon-core/src/dcc/region.rs:204:55: replace < with == in project_into
+crates/rheon-core/src/dcc/region.rs:204:55: replace < with > in project_into
+crates/rheon-core/src/dcc/region.rs:204:55: replace < with <= in project_into
