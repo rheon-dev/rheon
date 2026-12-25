@@ -1593,6 +1593,17 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **`ew_class` goes on serving after a long stretch with no label.** Under the
+  default `min_weight` the model withheld every row from about 537 half-lives
+  after the last label until enough new ones came. The floor is held against
+  Kish's size of the labelled rows, `(Σw)² / Σw²`, which no decay moves, but
+  `Σw²` was read as a plain double, and it is 0 there. It is now read at a scale
+  of its own, as the other models read it, and the size stands still until the
+  weight itself passes the doubles, at some 1,022 half-lives. A state saved by
+  an earlier release goes on the same way. No other size moves. Under
+  `covariance_type="diag"` the model keeps no such scale and still withholds.
+  Moves: `ew_class.class` and `ew_class.p_*`, on rows that were withheld.
+
 - **A windowed `ewm_moments` under `label_clock` loads every state it
   saves.** A row learned late goes among the window's rows in the order of
   their times, and the summaries the window is read through begin again from a

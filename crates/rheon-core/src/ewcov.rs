@@ -859,6 +859,13 @@ impl EwCov {
         }
     }
 
+    /// [`Self::q_sum`] in parts, `(q, s)` of `q · 4^s`, which hold it where it
+    /// is below the doubles.
+    #[inline]
+    pub(crate) fn q_parts(&self) -> Option<(f64, i32)> {
+        self.q_sum.q.map(|q| (q, self.q_sum.s))
+    }
+
     /// What [`Self::q_sum`]'s adds left out, at its scale: `None` where it
     /// is not kept ([`Self::keep_square_lo`]) or there is no sum.
     #[inline]
