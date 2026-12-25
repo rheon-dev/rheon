@@ -9,6 +9,7 @@ use crate::oracle;
 mod gaps;
 mod level;
 mod streams;
+mod trial;
 
 /// A seeded standard normal stream (Philox words through `ppnd16`).
 struct Draws(u64);
@@ -237,6 +238,23 @@ fn the_start_is_the_stationary_covariance() {
     let s = Shape::new(3, 1, 1, true);
     assert!(filter::stationary(&s, &[1.0]).is_none());
     assert_eq!(filter::start_cov(&s, &[1.0]), vec![1.0, 0.0, 0.0, 1.0]);
+}
+
+#[test]
+fn each_factors_variance_settles_on_its_own_scale() {
+    // The first factor's variance is 1e20 beside a third one of 1 / (1 -
+    // 0.81), whose last doublings are far under the first one's rounding.
+    let s = Shape::new(5, 3, 1, true);
+    let var = [0.0, 1e10, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.9];
+    let p0 = filter::stationary(&s, &var).expect("a stable VAR");
+    for (i, want) in [1.0 + 1e20, 1.0, 1.0 / 0.19].into_iter().enumerate() {
+        // The factor now, and a row ago.
+        for at in [i, 3 + i] {
+            close(p0[at * s.m + at] / want, 1.0, 1e-14, "a factor's variance");
+        }
+    }
+    // Its covariance with itself a row ago.
+    close(p0[2 * s.m + 5], 0.9 / 0.19, 1e-14, "a lag's covariance");
 }
 
 #[test]
