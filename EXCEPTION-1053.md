@@ -4,9 +4,9 @@ was, and fails on macOS once the two current fixtures below are regenerated.**
 The question, in plain words:
 
 > A saved GARCH model carries on from the fit it holds. When a later update would leave the allowed range, 2.2.0
-> sometimes put it at the wrong point; the new build puts it at the nearest allowed one. So a saved model can part
-> from what 2.2.0 would have done, from that update on. In our tests such changes were tiny, but nothing bounds
-> them. May old models take the corrected step, and may four old test files stop matching the new ones exactly?
+> sometimes put it at the wrong point; the new build uses the nearest allowed one. From there a saved model can
+> differ from what 2.2.0 would have done. In our tests the changes were tiny, but nothing bounds them. May saved
+> models take the corrected step, and may four old test files stop matching the new ones exactly?
 
 The Nth, **to be granted by the user** (PLAN 1053, `garch`'s projection onto its limits): a step that would leave the
 limits goes to the nearest point inside them in the metric of the fit's information. Where the sweeps that find it do
