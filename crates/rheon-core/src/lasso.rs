@@ -2476,6 +2476,9 @@ mod read_tests;
 mod state_tests;
 
 #[cfg(test)]
+mod window_fit_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -2704,7 +2707,7 @@ mod tests {
         }
     }
 
-    fn lcg(state: &mut u64) -> f64 {
+    pub(super) fn lcg(state: &mut u64) -> f64 {
         *state = state
             .wrapping_mul(6364136223846793005)
             .wrapping_add(1442695040888963407);
@@ -3026,7 +3029,7 @@ mod tests {
         assert_eq!(light.sel_w[0], 0.0, "21 rows of Kish's size 1 scored");
     }
 
-    fn cfg(k: usize, m: usize, path: Vec<f64>) -> LassoCfg {
+    pub(super) fn cfg(k: usize, m: usize, path: Vec<f64>) -> LassoCfg {
         LassoCfg {
             min_weight_holds_learning: false,
             n_features: k,
@@ -4704,68 +4707,6 @@ mod tests {
             }
         }
         assert!(fitted > 0);
-    }
-
-    /// A fit is of the rows in the window and of nothing before them: a
-    /// long run's is the one of a model fed those rows alone, at the default
-    /// `max_iter`, over a path and at one penalty. A window of `w` serves a
-    /// fit of `w - 1` rows: of fewer than the 20 features, of as many, one
-    /// more and well past them.
-    /// Where the rows are too few most descents end short of `tol`, and one
-    /// that started from its own last solution ended somewhere that solution
-    /// chose: 0.1 to 13 noise standard deviations away on 50 features.
-    #[test]
-    fn a_windows_fit_is_the_one_of_its_rows_alone() {
-        let k = 20;
-        let mut short = 0;
-        for window in [12.0, 20.0, 21.0, 22.0, 30.0, 60.0] {
-            for path in [
-                vec![0.3, 0.1, 1e-2, 1e-4, 0.0],
-                vec![1e-2],
-                vec![1e-4],
-                vec![0.0],
-            ] {
-                let mut c = cfg(k, 1, path.clone());
-                c.window = Some(window);
-                c.min_weight = 0.0;
-                c.max_iter = 100;
-                c.tol = 1e-10;
-                let mut s = 11u64;
-                let rows: Vec<(Vec<f64>, f64)> = (0..160)
-                    .map(|_| {
-                        let f = lcg(&mut s);
-                        let x: Vec<f64> = (0..k).map(|_| 0.8 * f + 0.6 * lcg(&mut s)).collect();
-                        let y = x
-                            .iter()
-                            .enumerate()
-                            .map(|(j, v)| (1.0 - j as f64 / 9.5) * v);
-                        (x.clone(), y.sum::<f64>() + 0.5 * lcg(&mut s))
-                    })
-                    .collect();
-                let mut long = Lasso::new(c.clone()).unwrap();
-                for (i, (x, y)) in rows.iter().enumerate() {
-                    if i >= 130 {
-                        let mut fresh = Lasso::new(c.clone()).unwrap();
-                        for (q, (x, y)) in rows[i - window as usize..i].iter().enumerate() {
-                            fresh.step(x, &[Some(*y)], if q == 0 { 0.0 } else { 1.0 }, 1.0);
-                        }
-                        let (a, b) = (long.coefficients().unwrap(), fresh.coefficients().unwrap());
-                        for (lam, (a, b)) in path.iter().zip(a[0].iter().zip(&b[0])) {
-                            let gap = a[0] - b[0]
-                                + (0..k).map(|j| x[j] * (a[j + 1] - b[j + 1])).sum::<f64>();
-                            assert!(
-                                gap.abs() < 1e-6,
-                                "window {window}, {path:?} at {lam}, row {i}: {gap:e}"
-                            );
-                        }
-                    }
-                    long.step(x, &[Some(*y)], if i == 0 { 0.0 } else { 1.0 }, 1.0);
-                }
-                assert!(window < 22.0 || long.solve_failures == 0, "window {window}");
-                short += long.solve_failures;
-            }
-        }
-        assert!(short > 1000, "{short} descents ended short of `tol`");
     }
 
     /// A long-short target on features that share a factor -- slopes from
