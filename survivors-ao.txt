@@ -70,30 +70,13 @@ crates/rheon-core/src/dist_fit/lattice.rs:521:22: replace < with > in positive_l
 crates/rheon-core/src/dist_fit/lattice.rs:521:22: replace < with <= in positive_lattice_info
 crates/rheon-core/src/dist_fit/lattice.rs:528:12: replace > with >= in positive_lattice_info
 crates/rheon-core/src/dist_fit/lattice.rs:529:33: replace - with + in positive_lattice_info
-crates/rheon-core/src/dist_fit/lattice.rs:533:40: replace + with - in positive_lattice_info
-crates/rheon-core/src/dist_fit/lattice.rs:533:40: replace + with * in positive_lattice_info
-crates/rheon-core/src/dist_fit/lattice.rs:535:19: replace > with == in positive_lattice_info
-crates/rheon-core/src/dist_fit/lattice.rs:535:19: replace > with < in positive_lattice_info
 crates/rheon-core/src/dist_fit/lattice.rs:535:19: replace > with >= in positive_lattice_info
-crates/rheon-core/src/dist_fit/lattice.rs:536:31: replace + with - in positive_lattice_info
-crates/rheon-core/src/dist_fit/lattice.rs:536:31: replace + with * in positive_lattice_info
-crates/rheon-core/src/dist_fit/lattice.rs:536:47: replace * with + in positive_lattice_info
-crates/rheon-core/src/dist_fit/lattice.rs:536:47: replace * with / in positive_lattice_info
 crates/rheon-core/src/dist_fit/lattice.rs:538:21: replace && with || in positive_lattice_info
 crates/rheon-core/src/dist_fit/lattice.rs:564:22: replace && with || in <impl Family2 for NormalLattice>::eval
 crates/rheon-core/src/dist_fit/lattice.rs:564:16: replace > with >= in <impl Family2 for NormalLattice>::eval
-crates/rheon-core/src/dist_fit/lattice.rs:567:24: replace * with / in <impl Family2 for NormalLattice>::eval
-crates/rheon-core/src/dist_fit/lattice.rs:571:21: replace / with % in <impl Family2 for NormalLattice>::eval
-crates/rheon-core/src/dist_fit/lattice.rs:571:21: replace / with * in <impl Family2 for NormalLattice>::eval
 crates/rheon-core/src/dist_fit/lattice.rs:572:25: replace && with || in <impl Family2 for NormalLattice>::eval
 crates/rheon-core/src/dist_fit/lattice.rs:578:22: replace && with || in <impl Family2 for NormalLattice>::info
 crates/rheon-core/src/dist_fit/lattice.rs:578:16: replace > with >= in <impl Family2 for NormalLattice>::info
-crates/rheon-core/src/dist_fit/lattice.rs:581:25: replace / with % in <impl Family2 for NormalLattice>::info
-crates/rheon-core/src/dist_fit/lattice.rs:581:25: replace / with * in <impl Family2 for NormalLattice>::info
-crates/rheon-core/src/dist_fit/lattice.rs:581:30: replace * with + in <impl Family2 for NormalLattice>::info
-crates/rheon-core/src/dist_fit/lattice.rs:581:30: replace * with / in <impl Family2 for NormalLattice>::info
-crates/rheon-core/src/dist_fit/lattice.rs:589:35: replace / with % in <impl Family2 for NormalLattice>::info
-crates/rheon-core/src/dist_fit/lattice.rs:589:35: replace / with * in <impl Family2 for NormalLattice>::info
 crates/rheon-core/src/dist_fit/lattice.rs:590:40: delete - in <impl Family2 for NormalLattice>::info
 crates/rheon-core/src/dist_fit/lattice.rs:593:35: replace / with % in <impl Family2 for NormalLattice>::info
 crates/rheon-core/src/dist_fit/lattice.rs:593:35: replace / with * in <impl Family2 for NormalLattice>::info
@@ -105,32 +88,7 @@ crates/rheon-core/src/dist_fit/lattice.rs:594:36: replace - with + in <impl Fami
 crates/rheon-core/src/dist_fit/lattice.rs:594:36: replace - with / in <impl Family2 for NormalLattice>::info
 crates/rheon-core/src/dist_fit/lattice.rs:594:32: replace * with + in <impl Family2 for NormalLattice>::info
 crates/rheon-core/src/dist_fit/lattice.rs:594:32: replace * with / in <impl Family2 for NormalLattice>::info
-crates/rheon-core/src/dist_fit/lattice.rs:606:9: replace <impl Family2 for NormalLattice>::initial_guess -> Option<[f64; 2]> with Some([0.0; 2])
-crates/rheon-core/src/dist_fit/lattice.rs:606:9: replace <impl Family2 for NormalLattice>::initial_guess -> Option<[f64; 2]> with Some([1.0; 2])
-crates/rheon-core/src/dist_fit/lattice.rs:606:9: replace <impl Family2 for NormalLattice>::initial_guess -> Option<[f64; 2]> with Some([-1.0; 2])
-crates/rheon-core/src/dist_fit/lattice.rs:609:59: replace * with + in <impl Family2 for NormalLattice>::initial_guess
-crates/rheon-core/src/dist_fit/lattice.rs:609:54: replace / with % in <impl Family2 for NormalLattice>::initial_guess
-crates/rheon-core/src/dist_fit/lattice.rs:609:54: replace / with * in <impl Family2 for NormalLattice>::initial_guess
-crates/rheon-core/src/dist_fit/lattice.rs:609:67: replace - with + in <impl Family2 for NormalLattice>::initial_guess
-crates/rheon-core/src/dist_fit/lattice.rs:609:67: replace - with / in <impl Family2 for NormalLattice>::initial_guess
-crates/rheon-core/src/dist_fit/lattice.rs:610:27: replace || with && in <impl Family2 for NormalLattice>::initial_guess
-crates/rheon-core/src/dist_fit/lattice.rs:613:25: replace > with == in <impl Family2 for NormalLattice>::initial_guess
-crates/rheon-core/src/dist_fit/lattice.rs:613:25: replace > with < in <impl Family2 for NormalLattice>::initial_guess
-crates/rheon-core/src/dist_fit/lattice.rs:613:25: replace > with >= in <impl Family2 for NormalLattice>::initial_guess
-crates/rheon-core/src/dist_fit/lattice.rs:614:24: replace * with + in <impl Family2 for NormalLattice>::initial_guess
-crates/rheon-core/src/dist_fit/lattice.rs:614:24: replace * with / in <impl Family2 for NormalLattice>::initial_guess
-crates/rheon-core/src/dist_fit/lattice.rs:615:25: replace < with == in <impl Family2 for NormalLattice>::initial_guess
-crates/rheon-core/src/dist_fit/lattice.rs:615:25: replace < with > in <impl Family2 for NormalLattice>::initial_guess
-crates/rheon-core/src/dist_fit/lattice.rs:615:25: replace < with <= in <impl Family2 for NormalLattice>::initial_guess
-crates/rheon-core/src/dist_fit/lattice.rs:616:38: replace * with + in <impl Family2 for NormalLattice>::initial_guess
-crates/rheon-core/src/dist_fit/lattice.rs:616:38: replace * with / in <impl Family2 for NormalLattice>::initial_guess
-crates/rheon-core/src/dist_fit/lattice.rs:616:58: replace * with + in <impl Family2 for NormalLattice>::initial_guess
 crates/rheon-core/src/dist_fit/lattice.rs:616:58: replace * with / in <impl Family2 for NormalLattice>::initial_guess
-crates/rheon-core/src/dist_fit/lattice.rs:625:9: replace <impl Family2 for NormalLattice>::pinned -> Vec<[f64; 2]> with vec![]
-crates/rheon-core/src/dist_fit/lattice.rs:625:9: replace <impl Family2 for NormalLattice>::pinned -> Vec<[f64; 2]> with vec![[1.0; 2]]
-crates/rheon-core/src/dist_fit/lattice.rs:625:9: replace <impl Family2 for NormalLattice>::pinned -> Vec<[f64; 2]> with vec![[-1.0; 2]]
-crates/rheon-core/src/dist_fit/lattice.rs:629:9: replace <impl Family2 for NormalLattice>::theta_in_bounds -> bool with true
-crates/rheon-core/src/dist_fit/lattice.rs:629:9: replace <impl Family2 for NormalLattice>::theta_in_bounds -> bool with false
 crates/rheon-core/src/dist_fit/trusted.rs:211:60: replace || with && in step_in_box
 crates/rheon-core/src/dist_fit/trusted.rs:211:53: replace < with == in step_in_box
 crates/rheon-core/src/dist_fit/trusted.rs:211:53: replace < with <= in step_in_box
@@ -150,11 +108,8 @@ crates/rheon-core/src/dist_fit.rs:192:9: replace DistFamily::name -> &'static st
 crates/rheon-core/src/dist_fit.rs:207:9: replace DistFamily::from_name -> Option<Self> with None
 crates/rheon-core/src/dist_fit.rs:207:9: replace DistFamily::from_name -> Option<Self> with Some(Default::default())
 crates/rheon-core/src/dist_fit.rs:207:49: replace == with != in DistFamily::from_name
-crates/rheon-core/src/dist_fit.rs:353:9: replace DistFitCfg::takes -> bool with true
 crates/rheon-core/src/dist_fit.rs:360:15: replace > with >= in DistFitCfg::takes
 crates/rheon-core/src/dist_fit.rs:401:68: replace + with - in DistFitCfg::target_bytes
-crates/rheon-core/src/dist_fit.rs:572:13: replace + with - in <impl Serialize for DistFit>::serialize
-crates/rheon-core/src/dist_fit.rs:571:13: replace + with * in <impl Serialize for DistFit>::serialize
 crates/rheon-core/src/dist_fit.rs:855:21: replace + with - in DistFit::lognormal_params
 crates/rheon-core/src/rcov.rs:1475:64: replace && with || in Rcov::bandwidth
 crates/rheon-core/src/rcov.rs:1475:47: replace && with || in Rcov::bandwidth
