@@ -1,39 +1,4 @@
-crates/rheon-core/src/robust/quantile_level.rs:158:5: replace kept -> f64 with 0.0
-crates/rheon-core/src/robust/quantile_level.rs:158:5: replace kept -> f64 with 1.0
-crates/rheon-core/src/robust/quantile_level.rs:158:5: replace kept -> f64 with -1.0
-crates/rheon-core/src/robust/quantile_level.rs:158:24: replace * with + in kept
-crates/rheon-core/src/robust/quantile_level.rs:158:24: replace * with / in kept
-crates/rheon-core/src/robust/quantile_level.rs:158:47: replace * with + in kept
-crates/rheon-core/src/robust/quantile_level.rs:158:47: replace * with / in kept
-crates/rheon-core/src/robust/quantile_level.rs:158:33: replace * with + in kept
-crates/rheon-core/src/robust/quantile_level.rs:158:33: replace * with / in kept
-crates/rheon-core/src/robust/quantile_level.rs:158:40: replace - with + in kept
-crates/rheon-core/src/robust/quantile_level.rs:158:40: replace - with / in kept
-crates/rheon-core/src/robust/quantile_level.rs:159:11: replace > with == in kept
-crates/rheon-core/src/robust/quantile_level.rs:159:11: replace > with < in kept
 crates/rheon-core/src/robust/quantile_level.rs:159:11: replace > with >= in kept
-crates/rheon-core/src/robust/quantile_level.rs:159:23: replace - with + in kept
-crates/rheon-core/src/robust/quantile_level.rs:159:23: replace - with / in kept
-crates/rheon-core/src/robust/quantile_level.rs:159:29: replace / with % in kept
-crates/rheon-core/src/robust/quantile_level.rs:159:29: replace / with * in kept
-crates/rheon-core/src/robust/quantile_level.rs:166:5: replace unshrunk -> Option<f64> with None
-crates/rheon-core/src/robust/quantile_level.rs:166:5: replace unshrunk -> Option<f64> with Some(0.0)
-crates/rheon-core/src/robust/quantile_level.rs:166:5: replace unshrunk -> Option<f64> with Some(1.0)
-crates/rheon-core/src/robust/quantile_level.rs:166:5: replace unshrunk -> Option<f64> with Some(-1.0)
-crates/rheon-core/src/robust/quantile_level.rs:167:8: replace > with == in unshrunk
-crates/rheon-core/src/robust/quantile_level.rs:167:8: replace > with < in unshrunk
-crates/rheon-core/src/robust/quantile_level.rs:167:8: replace > with >= in unshrunk
-crates/rheon-core/src/robust/quantile_level.rs:167:12: replace + with - in unshrunk
-crates/rheon-core/src/robust/quantile_level.rs:167:12: replace + with * in unshrunk
-crates/rheon-core/src/robust/quantile_level.rs:167:31: replace / with % in unshrunk
-crates/rheon-core/src/robust/quantile_level.rs:167:31: replace / with * in unshrunk
-crates/rheon-core/src/robust/quantile_level.rs:167:38: replace - with + in unshrunk
-crates/rheon-core/src/robust/quantile_level.rs:167:38: replace - with / in unshrunk
-crates/rheon-core/src/robust/quantile_level.rs:167:42: replace / with % in unshrunk
-crates/rheon-core/src/robust/quantile_level.rs:167:42: replace / with * in unshrunk
-crates/rheon-core/src/robust/quantile_level.rs:172:28: replace / with %
-crates/rheon-core/src/robust/quantile_level.rs:172:28: replace / with *
-crates/rheon-core/src/robust/quantile_level.rs:172:36: replace << with >>
 crates/rheon-core/src/robust/quantile_level.rs:186:9: replace HeldResiduals::update with ()
 crates/rheon-core/src/robust/quantile_level.rs:186:24: replace || with && in HeldResiduals::update
 crates/rheon-core/src/robust/quantile_level.rs:186:19: replace != with == in HeldResiduals::update
