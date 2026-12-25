@@ -114,7 +114,12 @@ fn an_adopted_config_is_shared() {
 fn a_snapshot_takes_a_late_rows_residual_at_its_weight() {
     let mut m = EwRidge::new(cfg(2, 1)).unwrap();
     feed(&mut m, &rows(10, 2, 1, 3));
-    let mut snap = m.next_snapshot();
+    let mut snap = RidgeMoments {
+        acc: m.acc.snapshot(1.0),
+        wsig: m.wsig.clone(),
+        sig2: m.sig2.clone(),
+        own_size: m.own_sizes().to_vec(),
+    };
     snap.wsig = vec![3.0];
     snap.sig2 = vec![0.1];
     let z = [1.0, 0.5, -0.5];

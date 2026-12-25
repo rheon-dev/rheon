@@ -131,3 +131,15 @@ why = """the two part only where the recursion's fit and the cold start read the
 to the bit; at the same parameters both take the same start. The objective is flat at its maximum, so \
 two starts that differ there by about 1e-9 can tie to the bit; both starts converge to the \
 same fit, the objective being concave, to within the fit's stop rule"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/multinomial/fit.rs"
+function = "exact_scale"
+mutation = "replace < with <="
+line_has = "let t = if t > lo && t < hi { t } else { 0.5 * (lo + hi) };"
+kind = "below-error"
+why = """the two part only where the secant's `t` rounds onto `hi`, as where `ψ'(1)` is \
+negative and tiny beside `g'Δ` and `t` rounds to 1: the mutant returns 1 where the code \
+halves and stops short of it. Over 200,000 one-row steps built to reach it, 494 differ, \
+`t` by at most 1.1e-8, and both ends hold `|ψ'| <= 1.1e-16 g'Δ`, inside the stop at \
+`1e-14 g'Δ`"""

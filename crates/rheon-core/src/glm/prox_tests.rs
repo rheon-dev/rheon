@@ -599,19 +599,18 @@ fn after_a_refit_one_far_target_leaves_no_run_of_nulls() {
     }
 }
 
-/// **A root that runs to the pass cap stands, and is counted.** At `p =
-/// 1.001` (`m = 1000`), `η = 0`, `c = 1e-14` and `y = 0`, Newton's passes in
-/// the mean climb from a bound `3^1000` too loose and run to the cap
-/// (found by a search over `p` from 1.001 to 500 and thirty orders of `η`,
-/// `c` and `y`; nothing short of `p = 1.001` came near it). Each pass stays
-/// below the root, so the step toward it stands, and the model counts it
-/// in `solve_failures`, as a refit run to its cap is. The same row through
-/// a model: a given-up target, every coefficient 0, a ridge of `1e17` so
-/// that `c = w q/(p − 1) = 1e-14`.
+/// **A row whose Newton's passes run to their cap is solved, and is no
+/// failure.** At `p = 1.001` (`m = 1000`), `η = 0`, `c = 1e-14` and `y = 0`,
+/// the passes in the mean climb from a bound `3^1000` too loose and run to
+/// the cap below the root, `c^(1/(m + 1))`; the root is then bracketed. The
+/// same row through a model: a given-up target, every coefficient 0, a ridge
+/// of `1e17` so that `c = w q/(p − 1) = 1e-14`.
 #[test]
-fn a_root_at_the_pass_cap_stands_and_is_counted() {
+fn a_row_past_the_pass_cap_is_solved_and_is_no_failure() {
     let r = prox_root(0.0, 1e-14, 0.0, 1000.0).unwrap();
-    assert_eq!(r.passes, PROX_PASSES);
+    assert!(r.passes < PROX_PASSES, "{}", r.passes);
+    let want = 1e-14f64.powf(1.0 / 1001.0);
+    assert!((r.u - want).abs() < 1e-14, "{} for {want}", r.u);
     let mut m = Glm::new(GlmCfg {
         ridge: 1e17,
         ..canonical_cfg(GlmFamily::Tweedie, GlmLink::Power, 1.001, 1, 10)
@@ -619,8 +618,8 @@ fn a_root_at_the_pass_cap_stands_and_is_counted() {
     .unwrap();
     m.refit_give_up();
     m.step(&[0.0], &[Some(0.0)], 1.0, 1.0);
-    assert_eq!(m.solve_failures(), 1);
-    assert!(m.beta[0][0] > 0.0, "{:?}", m.beta[0]);
+    assert_eq!(m.solve_failures(), 0);
+    assert!((m.beta[0][0] - want).abs() < 1e-12, "{:?}", m.beta[0]);
 }
 
 /// **A solve that fails is counted, and the row teaches nothing.** `G + R

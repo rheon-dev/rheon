@@ -7,22 +7,6 @@ use crate::ddsketch::{DdSketch, Mapping};
 use crate::isotonic::Isotonic;
 use crate::marginal::Marginal;
 
-/// `2^e` exactly over the doubles' range, subnormals included, and infinite
-/// above it.
-#[test]
-fn a_power_of_two_is_exact_over_the_range_and_infinite_above() {
-    for e in [
-        -1074i64, -1073, -1030, -1023, -1022, -1021, -1, 0, 1, 52, 1022, 1023,
-    ] {
-        // Doubling and halving are exact down to the least subnormal.
-        let step = if e < 0 { 0.5 } else { 2.0 };
-        let want = (0..e.unsigned_abs()).fold(1.0, |x, _| x * step);
-        assert_eq!(pow2(e), want, "{e}");
-    }
-    assert_eq!(pow2(1024), f64::INFINITY);
-    assert_eq!(pow2(5000), f64::INFINITY);
-}
-
 /// `L Lᵀ = A` with `L` lower triangular and its upper part zeroed; a pivot
 /// that is not positive or not finite is refused.
 #[test]
@@ -67,6 +51,13 @@ fn zero() -> Big {
 
 fn total(values: &[f64]) -> Big {
     values.iter().fold(zero(), |s, &v| s + big(v))
+}
+
+/// The number an accumulator holds, from its whole number of units of
+/// `2^-1074`, the least double.
+fn held(acc: &SuperAcc) -> Big {
+    let units = whole::tests::value(&Whole::of(acc));
+    units.with_rounding().with_precision(2200).value() * big(f64::from_bits(1))
 }
 
 /// A double of any sign with an exponent in `-span..=span`.
@@ -268,7 +259,7 @@ fn spread(seed: u64, n: usize) -> Vec<f64> {
 }
 
 /// The accumulator holds every sum exactly: added one at a time, merged in
-/// parts, split into its components, and rounded once.
+/// parts, read as a whole number, and rounded once.
 #[test]
 fn an_accumulator_holds_the_exact_sum() {
     for (seed, n) in [(1, 1), (2, 3), (3, 40), (4, 200)] {
@@ -278,10 +269,7 @@ fn an_accumulator_holds_the_exact_sum() {
             acc.add_f64(x);
         }
         let exact = total(&v);
-        // The parts are doubles whose exact sum is the value.
-        let parts = acc.components();
-        assert!(parts.iter().all(|p| p.is_finite()), "seed {seed}");
-        assert_eq!(total(&parts), exact, "seed {seed}");
+        assert_eq!(held(&acc), exact, "seed {seed}");
         assert_eq!(acc.to_f64(), exact.to_f64().value(), "seed {seed}");
         // Merged in two parts, either way round.
         let (mut a, mut b) = (SuperAcc::new(), SuperAcc::new());
@@ -300,7 +288,8 @@ fn an_accumulator_holds_the_exact_sum() {
         }
         assert!(acc.is_zero());
         assert_eq!(acc.to_f64(), 0.0);
-        assert!(acc.components().is_empty());
+        assert_eq!(Whole::of(&acc).sign(), 0);
+        assert_eq!(held(&acc), zero());
     }
     let mut acc = SuperAcc::new();
     assert!(acc.is_zero());
@@ -402,7 +391,7 @@ fn a_product_enters_the_accumulator_exactly() {
         assert!(acc.is_zero());
     }
     acc.add_prod(a, b);
-    assert_eq!(total(&acc.components()), big(a) * big(b));
+    assert_eq!(held(&acc), big(a) * big(b));
     acc.add_prod(-a, b);
     assert!(acc.is_zero());
 }
@@ -417,11 +406,7 @@ fn a_sum_past_the_largest_double_keeps_its_sign() {
             acc.add_f64(x);
         }
         assert_eq!(acc.to_f64(), f64::INFINITY.copysign(x));
-        let parts = acc.components();
-        assert!(
-            !parts.is_empty() && parts.iter().all(|p| *p * x > 0.0),
-            "{x:e}"
-        );
+        assert_eq!(held(&acc), big(x) * big(32_768.0), "{x:e}");
     }
 }
 
@@ -451,7 +436,7 @@ fn an_accumulator_rounds_at_the_edges_of_its_words() {
         vec![-1.0, -(2f64.powi(-60))],
     ] {
         assert_eq!(acc(&v).to_f64(), total(&v).to_f64().value(), "{v:?}");
-        assert_eq!(total(&acc(&v).components()), total(&v), "{v:?}");
+        assert_eq!(held(&acc(&v)), total(&v), "{v:?}");
     }
     // A tie broken by a bit beside it in the same word.
     let tie = [1.0, 2f64.powi(-53), 2f64.powi(-60)];
@@ -463,7 +448,7 @@ fn an_accumulator_rounds_at_the_edges_of_its_words() {
         a.merge_assign(&b);
     }
     assert_eq!(a.to_f64(), f64::INFINITY);
-    assert!(a.components().iter().all(|p| *p > 0.0));
+    assert_eq!(held(&a), big(f64::MAX) * big(2f64.powi(70)));
 }
 
 /// The accumulator's sums for rows of any weight are the exact sums of the
@@ -496,19 +481,15 @@ fn a_gram_accumulator_holds_the_exact_weighted_sums() {
     }
     let exact =
         |f: &dyn Fn(&[f64]) -> Big| rows.iter().fold(zero(), |s, (x, w)| s + big(*w) * f(x));
-    assert_eq!(total(&acc.w_sum.components()), exact(&|_| big(1.0)));
+    assert_eq!(held(&acc.w_sum), exact(&|_| big(1.0)));
     let squares = rows.iter().fold(zero(), |s, (_, w)| s + big(*w) * big(*w));
-    assert_eq!(total(&acc.q_sum.components()), squares);
+    assert_eq!(held(&acc.q_sum), squares);
     let mut idx = 0;
     for i in 0..k {
-        assert_eq!(
-            total(&acc.sx[i].components()),
-            exact(&|x| big(x[i])),
-            "x{i}"
-        );
+        assert_eq!(held(&acc.sx[i]), exact(&|x| big(x[i])), "x{i}");
         for j in 0..=i {
             let want = exact(&|x| big(x[i]) * big(x[j]));
-            assert_eq!(total(&acc.sxx[idx].components()), want, "x{i}x{j}");
+            assert_eq!(held(&acc.sxx[idx]), want, "x{i}x{j}");
             idx += 1;
         }
     }

@@ -73,9 +73,8 @@ def ew_class(
         error naming the row.
     ``covariance_type``
         Covariance structure across ``k`` features under the Gaussian likelihood:
-        ``"full"`` (default, per-class
-        covariance for QDA; refactors only the row's own class, or all classes under
-        ``window_size``), ``"tied"`` (prior-weighted pooled covariance for LDA; one
+        ``"full"`` (default, per-class covariance for QDA; one factorization per class
+        per row), ``"tied"`` (prior-weighted pooled covariance for LDA; one
         factorization per row), or ``"diag"`` (variances only for Gaussian naive Bayes;
         ``O(k)`` per class).
     ``precision_prior``
@@ -110,14 +109,18 @@ def ew_class(
     ``reg_param``
         Non-fading covariance regularizer in ``[0, 1]`` blending
         ``(1 - reg_param) * C_c + reg_param * I``, matching scikit-learn's
-        ``QuadraticDiscriminantAnalysis(reg_param=...)``. Refused alongside
-        ``var_smoothing`` or ``shrinkage``. Default ``None``.
+        ``QuadraticDiscriminantAnalysis(reg_param=...)``. Classes are then scored by
+        scikit-learn's Gaussians at the running moments, which are overconfident while a
+        class has few rows. Refused alongside ``var_smoothing`` or ``shrinkage``.
+        Default ``None``.
     ``var_smoothing``
         Non-fading variance floor for ``covariance_type="diag"`` (finite and
         non-negative), adding ``var_smoothing * max_i total_var_i`` (pooled via the law
         of total variance) to each class variance, matching scikit-learn's
-        ``GaussianNB(var_smoothing=...)``. Refused on ``"full"`` or ``"tied"`` and
-        alongside ``reg_param``. Default ``None``.
+        ``GaussianNB(var_smoothing=...)``. Classes are then scored by scikit-learn's
+        Gaussians at the running moments, which are overconfident while a class has few
+        rows. Refused on ``"full"`` or ``"tied"`` and alongside ``reg_param``. Default
+        ``None``.
     ``shrinkage``
         Covariance shrinkage applied before ``precision_prior``: ``"ledoit_wolf"`` or
         ``"oas"`` (estimated from running moments), or a fixed intensity in ``[0, 1]``.
@@ -178,8 +181,9 @@ def ew_class(
         Most probable class as an ``Enum`` in ``classes`` order (first on ties). Null
         before ``min_weight`` or before any labeled row is seen.
     ``p_<class>``
-        Posterior probability for each class in ``classes`` order, summing to 1 (0.0 for
-        any class not yet seen).
+        Posterior probability for each class in ``classes`` order, summing to 1. A class
+        not yet seen has its ``priors`` entry, or else ``1 / C`` of one row's share; 0.0
+        under ``reg_param``, ``var_smoothing`` or a discrete ``likelihood``.
     ``weight_sum``
         Decayed accumulated weight before the current row across all accepted rows
         (whether ``label`` is null or not), or inside the hard window.
@@ -216,14 +220,25 @@ def ew_class(
 
     .. code-block:: text
 
-        pi_c    = n_c / sum_c' n_c'                        (or fixed priors)
+        pi_c    = n_c / sum_c' n_c'
+        k_c     = n_c**2 / (sum of the class's squared decayed weights)    (rows, by Kish)
+        N       = (sum_c n_c)**2 / (sum of every class's)
         omega_c = precision_prior * s_c
-        M_c     = C_c + omega_c * I                        ("full")
-        M       = sum_c pi_c * (C_c + omega_c * I)         ("tied")
-        M_c     = diag(C_c) + omega_c * I                  ("diag")
-        l_c     = ln pi_c - 0.5 * ln det M_c - 0.5 * (x - mu_c)' M_c**(-1) (x - mu_c)
-        p_c     = exp(l_c - max l) / sum_c' exp(l_c' - max l)
+        M_c     = C_c + omega_c * I                            (its diagonal under "diag")
+        M       = sum_c pi_c * M_c
+        P       = (N * M + (k + 2) * diag(M)) / (N + k + 2)
+        t_c     = mean_i C_c[i, i] / sum_c' pi_c' C_c'[i, i]
+        tau_c   = exp(u) at the root of k_c * t_c * exp(-u) - (k_c - 1) - 3 * u
+        "full"  nu = k_c + 2,   S_c = (k_c * M_c + (k + 2) * tau_c * P) / nu * (1 + 1 / k_c)
+        "tied"  nu = N + 3 - sum_c pi_c * N / k_c,   S_c = (N + k + 2) * P / nu * (1 + 1 / k_c)
+        "diag"  "full" at k = 1, one feature at a time, the densities multiplied
+        q_c     = (N * pi_c + 1 / C) / (N + 1)                             (or the fixed priors)
+        l_c     = ln q_c + ln t_nu(x; mu_c, S_c)                           (multivariate Student t)
+        p_c     = q_c if class c is not yet seen, else its part of the rest by exp(l_c)
 
+    ``k`` is the number of features and ``C`` of classes. Under ``reg_param`` or
+    ``var_smoothing`` the score is scikit-learn's,
+    ``l_c = ln pi_c - 0.5 * ln det M_c - 0.5 * (x - mu_c)' M_c**(-1) (x - mu_c)``.
     Under ``shrinkage``, ``C_c`` is replaced by ``(1 - s) * C_c + s * T`` before adding
     ``omega_c * I``. Under a discrete ``likelihood``, with ``N_c = λ * n_c`` and
     ``S_cj = λ * n_c * mu_cj`` the class's weight and count of slot ``j`` decayed to the
@@ -298,6 +313,19 @@ def ew_class(
     - :func:`kmeans`, for unsupervised clustering.
 
     .. rubric:: Notes
+
+    **The density a class's rows predict.** A Gaussian at the running moments takes them
+    for the truth, and while a class has few rows its covariance has next to no spread in
+    some direction, so the class that occurs can be given less than one in a million.
+    Each class is scored instead by its posterior predictive density: the Gaussian
+    averaged over the means and covariances its rows leave open, a multivariate Student t
+    (Murphy, 2007, *Conjugate Bayesian analysis of the Gaussian distribution*). It is wide
+    while the rows are few and the Gaussian once they are many. The prior is worth
+    ``k + 2`` rows at the covariance the classes share, taken to the class's own overall
+    size, ``tau_c``, itself read under 3 rows of prior on its log at the pool's. On
+    heavy-tailed or skewed features that size is a noisier estimate than the
+    pool's, which costs some log loss against a prior without it. The class with the
+    fewest rows has the heaviest tails, so a row far from every class goes to it.
 
     **Default diagonal shrinkage and pooled tied shrinkage.** Under ``shrinkage`` with
     default ``shrinkage_target="diagonal"``, the intensity is estimated from the

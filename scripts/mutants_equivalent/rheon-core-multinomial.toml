@@ -167,6 +167,14 @@ line_has = "s1 += p * di;"
 why = """`s1` is read only as `s1 * s1`, so its sign changes nothing"""
 
 [[equivalent]]
+file = "crates/rheon-core/src/multinomial/fit.rs"
+function = "exact_scale"
+mutation = "replace > with >="
+line_has = "if f > 0.0 {"
+why = """the two part at `f == 0` alone, which never reaches the line: `gd` is finite and above \
+0 here, so `1e-14 * gd` is at least 0 and `f.abs() <= 1e-14 * gd` has already returned"""
+
+[[equivalent]]
 file = "crates/rheon-core/src/multinomial.rs"
 function = "levels_placed"
 mutation = "replace && with ||"
@@ -199,3 +207,47 @@ mutation = "replace * with /"
 line_has = "fit::forward_from(l, ua, a * kt);"
 why = """`a / kt <= a * kt`, so the solve starts earlier over entries of `ua` that are 0, each \
 of which stays `+0` under the subtractions of zeros, to the bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial/fit.rs"
+function = "add_full_info"
+mutation = "replace - with /"
+line_has = "let last = if a == b { i } else { kt - 1 };"
+why = """`kt / 1` makes the slice one longer than `x̃`, and `zip` stops at `x̃`'s end; the \
+longer slice ends within the same row, `b·kt ≤ (a − 1)·kt` for `b < a`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial/fit.rs"
+function = "factor_in_place"
+mutation = "replace && with ||"
+line_has = "if !(top > 0.0 && top.is_finite()) {"
+why = """a diagonal with no positive entry, or with an infinite one, is refused by a pivot: \
+the first, at most its diagonal entry, is not above 0, or the infinite entry's is not \
+finite. The early return only leaves `h` as it was, which a refusal does not promise. \
+This holds for `m >= 1`, as every caller has (`C >= 2`, a coefficient a class); \
+at `m = 0` the mutant returns true"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial/fit.rs"
+function = "factor_in_place"
+mutation = "replace > with >="
+line_has = "if !(top > 0.0 && top.is_finite()) {"
+why = """at `top == 0` no diagonal entry is above 0, so the first pivot refuses; the early \
+return only leaves `h` as it was, which a refusal does not promise. \
+This holds for `m >= 1`, as every caller has (`C >= 2`, a coefficient a class); \
+at `m = 0` the mutant returns true"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial/fit.rs"
+function = "exact_scale"
+mutation = "replace > with >="
+line_has = "let h0 = if h0 > 0.0 { h0 } else { 0.0 };"
+why = """the arms differ only for `h0 = −0.0`, and `t · h0` subtracted is the same for \
+either zero"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial.rs"
+function = "default_max_se"
+mutation = "replace default_max_se -> f64 with 1.0"
+line_has = "DEFAULT_MULTINOMIAL_MAX_SE"
+why = """the default is `glm`'s `DEFAULT_GLM_MAX_SE`: holds while that constant is 1.0"""
