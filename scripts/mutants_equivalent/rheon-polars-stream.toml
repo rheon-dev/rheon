@@ -86,3 +86,21 @@ plan carries under an `embargo`. With one it differs only for a direct row \
 that learns, and there is none: `hold_for_label` holds every accepted row \
 with a label and plans one without with `learn` false; such a row would index \
 `released` with `usize::MAX`"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/stream/unmet_floor.rs"
+function = "unidentified_notice"
+mutation = "delete -"
+line_has = "let lives = |n: f64| -((n - 1.0) / (n + 1.0)).log2();"
+why = """`lives` is read only in the ratio `lives(kish) / lives(need)`, and \
+negating both operands of a division gives the same quotient to the bit"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/stream.rs"
+function = "run_instance"
+mutation = "replace > with >="
+line_has = "&& w > 0.0"
+columns = [18]
+why = """the two differ only at `w == 0` with `waited >= half`, and a row of \
+weight 0 is weightless (`Weightless::of` never returns `No` for it, and it is \
+held for no label and no embargo), for which `waited` is NaN"""

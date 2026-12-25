@@ -45,3 +45,37 @@ crates/rheon-polars/src/stream/window_prepass.rs:229:13: replace || with && in S
 crates/rheon-polars/src/stream/window_prepass.rs:241:9: replace Stream::window_shadows -> Vec<(WindowShadow, bool)> with vec![]
 crates/rheon-polars/src/stream/window_prepass.rs:241:9: replace Stream::window_shadows -> Vec<(WindowShadow, bool)> with vec![(Default::default(), true)]
 crates/rheon-polars/src/stream/window_prepass.rs:241:9: replace Stream::window_shadows -> Vec<(WindowShadow, bool)> with vec![(Default::default(), false)]
+crates/rheon-polars/src/stream/gate_reach.rs:139:5: replace quantile_need -> Option<f64> with None
+crates/rheon-polars/src/stream/gate_reach.rs:139:5: replace quantile_need -> Option<f64> with Some(0.0)
+crates/rheon-polars/src/stream/gate_reach.rs:139:5: replace quantile_need -> Option<f64> with Some(1.0)
+crates/rheon-polars/src/stream/gate_reach.rs:139:5: replace quantile_need -> Option<f64> with Some(-1.0)
+crates/rheon-polars/src/stream/gate_reach.rs:140:26: replace + with - in quantile_need
+crates/rheon-polars/src/stream/gate_reach.rs:140:26: replace + with * in quantile_need
+crates/rheon-polars/src/stream/gate_reach.rs:152:5: replace unreachable_quantile_notices -> Vec<String> with vec![]
+crates/rheon-polars/src/stream/gate_reach.rs:152:5: replace unreachable_quantile_notices -> Vec<String> with vec![String::new()]
+crates/rheon-polars/src/stream/gate_reach.rs:152:5: replace unreachable_quantile_notices -> Vec<String> with vec!["xyzzy".into()]
+crates/rheon-polars/src/stream/gate_reach.rs:155:29: replace || with && in unreachable_quantile_notices
+crates/rheon-polars/src/stream/gate_reach.rs:163:22: replace < with == in unreachable_quantile_notices
+crates/rheon-polars/src/stream/gate_reach.rs:163:22: replace < with > in unreachable_quantile_notices
+crates/rheon-polars/src/stream/gate_reach.rs:163:29: replace * with + in unreachable_quantile_notices
+crates/rheon-polars/src/stream/gate_reach.rs:163:29: replace * with / in unreachable_quantile_notices
+crates/rheon-polars/src/stream/gate_reach.rs:163:36: replace - with + in unreachable_quantile_notices
+crates/rheon-polars/src/stream/gate_reach.rs:163:36: replace - with / in unreachable_quantile_notices
+crates/rheon-polars/src/stream/gate_reach.rs:164:34: replace + with - in unreachable_quantile_notices
+crates/rheon-polars/src/stream/gate_reach.rs:164:34: replace + with * in unreachable_quantile_notices
+crates/rheon-polars/src/stream/gate_reach.rs:165:37: replace / with % in unreachable_quantile_notices
+crates/rheon-polars/src/stream/gate_reach.rs:165:37: replace / with * in unreachable_quantile_notices
+crates/rheon-polars/src/stream/gate_reach.rs:165:39: delete - in unreachable_quantile_notices
+crates/rheon-polars/src/stream/gate_reach.rs:165:54: replace / with % in unreachable_quantile_notices
+crates/rheon-polars/src/stream/gate_reach.rs:165:54: replace / with * in unreachable_quantile_notices
+crates/rheon-polars/src/stream/gate_reach.rs:165:47: replace - with + in unreachable_quantile_notices
+crates/rheon-polars/src/stream/gate_reach.rs:165:47: replace - with / in unreachable_quantile_notices
+crates/rheon-polars/src/stream/gate_reach.rs:165:62: replace + with - in unreachable_quantile_notices
+crates/rheon-polars/src/stream/gate_reach.rs:165:62: replace + with * in unreachable_quantile_notices
+crates/rheon-polars/src/stream/unmet_floor.rs:447:5: replace unidentified with ()
+crates/rheon-polars/src/stream/unmet_floor.rs:447:19: replace && with || in unidentified
+crates/rheon-polars/src/stream/unmet_floor.rs:447:13: replace > with == in unidentified
+crates/rheon-polars/src/stream/unmet_floor.rs:447:13: replace > with < in unidentified
+crates/rheon-polars/src/stream/unmet_floor.rs:447:13: replace > with >= in unidentified
+crates/rheon-polars/src/stream/unmet_floor.rs:447:27: replace < with == in unidentified
+crates/rheon-polars/src/stream/unmet_floor.rs:447:27: replace < with > in unidentified

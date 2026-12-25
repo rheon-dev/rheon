@@ -18,3 +18,13 @@ function = "RowView<'_>::weights_at"
 mutation = "replace > with >="
 line_has = "if self.age > 0.0 {\n            let f = decay.factor(self.age);"
 why = """at an age of 0 the first arm gives `(w * 1, w * slow_factor(1))`, and `slow_factor(1) = sqrt(sqrt(1))` is exactly 1: the second arm's `(w, w)`"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/checks.rs"
+function = "Checks::read"
+mutation = "replace / with *"
+line_has = "let share = match row.of_robust.and_then(|v| v.get(slot / nc)) {"
+why = """the value read is used only where `cfg.quantile` is some (the arm's \
+guard), and a `quantile` spec has one combination (`combos` gives every kind \
+but `ewridge` and `huber` a single one, and `quantile` takes no \
+`feature_sets`), so `nc` is 1 there and `slot * 1` is `slot / 1`"""
