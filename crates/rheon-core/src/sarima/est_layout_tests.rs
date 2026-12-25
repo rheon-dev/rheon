@@ -155,8 +155,13 @@ fn a_factor_outside_the_region_is_seen_at_its_own_place() {
             }
         }
     }
-    // Just inside, every factor is.
+    // Each factor near its bound on its own, and no factor read into its
+    // neighbour: a slice running over one would not be inside.
     let sh = apart();
+    let par = [0.0, 0.0, 0.9, 0.0, 0.9, 0.0, 0.0, 0.9, 0.9];
+    assert!(sh.inside(&par, &mut a, &mut b) && sh.ma_inside(&par, &mut a, &mut b));
+    assert!(!sh.par_on_bound(&par, &mut a, &mut b));
+    // Just inside, every factor is.
     for at in [2, 4, 7, 8] {
         let par = only(at, 0.5);
         assert!(sh.inside(&par, &mut a, &mut b) && sh.ma_inside(&par, &mut a, &mut b));
@@ -236,8 +241,8 @@ fn ring(l: usize, base: f64) -> VecDeque<f64> {
 /// of the season.
 #[test]
 fn the_prediction_and_psi_read_the_rings_at_their_lags() {
-    let sh = shape(2, 2, 1, 1, 2, 4);
-    let par = [0.7, -0.4, 0.4, -0.2, 0.3, 0.35, 0.2, -0.1];
+    let sh = shape(2, 2, 1, 2, 2, 4);
+    let par = [0.7, -0.4, 0.4, -0.2, 0.3, 0.35, 0.15, 0.2, -0.1];
     let pol = Polys::new(&sh, &par);
     let l = sh.lags();
     let mut r = Rings::new(&sh);
@@ -270,6 +275,7 @@ fn the_prediction_and_psi_read_the_rings_at_their_lags() {
         at(3.0, 2),
         at(5.0, 1),
         at(4.0, 4),
+        at(4.0, 8),
         at(6.0, 4),
         at(6.0, 8),
     ];
