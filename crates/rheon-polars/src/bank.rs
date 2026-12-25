@@ -1432,6 +1432,8 @@ mod refit_reserved_tests;
 pub(crate) mod refusals;
 #[cfg(test)]
 mod restart_tests;
+#[cfg(test)]
+mod smoothed_tests;
 pub(crate) mod total;
 #[cfg(test)]
 mod unjudged_tests;
