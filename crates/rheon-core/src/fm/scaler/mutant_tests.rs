@@ -453,3 +453,132 @@ fn a_scaler_no_stream_writes_is_refused() {
         assert_eq!(s.is_valid(), ok, "weight {weight}, rows {rows}");
     }
 }
+
+/// The two ties of a run, in numbers a double holds: a row's share of 1/2,
+/// so `ν (x − m)²` is half a square. At the bar the row is the feature's new
+/// level and ends the run; one double past it, it is held back. A square
+/// equal to the variance is not past a bound at all.
+#[test]
+fn a_run_ends_at_its_bar_and_is_held_past_it() {
+    let past = |v: f64| f64::from_bits(v.to_bits() + 1);
+    let bound = |var: f64, run: Vec<f64>, x: f64| {
+        let mut s = Scaler::new(1, false);
+        (s.var, s.mad, s.known) = (vec![var], vec![var.sqrt()], vec![var]);
+        (s.weight, s.rows, s.sum, s.sum_sq) = (1.0, 1.0, 100.0, 100.0);
+        s.run = run;
+        let (mut row, mut held) = (Row::default(), Held::default());
+        s.read(&[x], 1.0, &mut row);
+        let any = s.bound(&[x], 1.0, 1.0, &mut row, &mut held);
+        (any, s.run, held)
+    };
+    let (any, run, held) = bound(1.0, vec![2.0], 2.0);
+    assert!(!any && run.is_empty(), "at the bar: {run:?} {held:?}");
+    let (any, run, held) = bound(1.0, vec![2.0], past(2.0));
+    assert!(
+        any && held.rest.len() == 1 && held.first.is_empty(),
+        "{held:?}"
+    );
+    assert_eq!(run, [4.0], "the next is held to twice the bar");
+    let (any, run, held) = bound(2.0, Vec::new(), 2.0);
+    assert!(!any && run.is_empty(), "at the variance: {held:?}");
+    let (any, run, held) = bound(2.0, Vec::new(), past(2.0));
+    assert!(
+        any && held.first.len() == 1 && held.rest.is_empty(),
+        "{held:?}"
+    );
+    assert_eq!(run, [4.0]);
+}
+
+/// A row past a feature's bound leaves `rows · mad² / var` as it was, the
+/// value being the bound's and no evidence of the spread, and the scale known
+/// at the variance that value is in, in any unit.
+#[test]
+fn a_row_past_a_bound_says_nothing_of_how_well_the_spread_is_known() {
+    for unit in [1e-3, 1.0, 1e3] {
+        let mut s = 3;
+        let mut scaler = Scaler::new(2, true);
+        let (mut row, mut moves) = (Row::default(), Moves::default());
+        for _ in 0..80 {
+            let x = [unit * lcg(&mut s), lcg(&mut s)];
+            scaler.read(&x, 0.97, &mut row);
+            scaler.learn(&x, &row, 0.97, 1.0, None, None, &mut moves);
+        }
+        let bears = |s: &Scaler| s.sum * s.sum / s.sum_sq * s.mad[0] * s.mad[0] / s.var[0];
+        let (before, var) = (bears(&scaler), scaler.var[0]);
+        assert!(
+            scaler.is_known(0) && before >= 1.0 / 0.09,
+            "{unit}: {before}"
+        );
+        let x = [1e3 * unit, 0.2];
+        let mut held = Held::default();
+        scaler.read(&x, 0.97, &mut row);
+        assert!(scaler.bound(&x, 0.97, 1.0, &mut row, &mut held), "{unit}");
+        scaler.learn(&x, &row, 0.97, 1.0, None, Some(&held), &mut moves);
+        assert!(
+            scaler.var[0] > 1.5 * var && scaler.var[0] < 2.0 * var,
+            "{unit}"
+        );
+        // The mean absolute deviation is at most the standard deviation,
+        // which binds for no uniform column.
+        assert!(scaler.mad[0] < scaler.var[0].sqrt());
+        close(bears(&scaler), before, 1e-12, "bears");
+        assert_eq!(scaler.known[0], scaler.var[0], "{unit}");
+    }
+}
+
+/// A known scale whose spread has gone to 0 is lost, and its coefficient is
+/// not multiplied by 0: a row of weight 1e100 on the mean, after rows of
+/// weight 1e-100, leaves no spread in a double.
+#[test]
+fn a_spread_gone_to_nothing_leaves_its_coefficient_as_it_is() {
+    let mut s = Scaler::new(1, false);
+    let (mut row, mut moves) = (Row::default(), Moves::default());
+    for t in 0..60 {
+        let x = [if t % 2 == 0 { 1e-80 } else { -1e-80 }];
+        s.read(&x, 1.0, &mut row);
+        s.learn(&x, &row, 1.0, 1e-100, None, None, &mut moves);
+    }
+    assert!(s.is_known(0) && s.var[0] > 1e-200);
+    s.read(&[0.0], 1.0, &mut row);
+    s.learn(&[0.0], &row, 1.0, 1e100, None, None, &mut moves);
+    assert_eq!(s.var[0], 0.0);
+    assert!(!s.is_known(0));
+    assert_eq!(moves.rescaled, [(0, 1.0)]);
+}
+
+/// A variance of `(1e-100)²` is the least a scale is known at, and is still
+/// known at it: only one under it is lost for its size.
+#[test]
+fn a_scale_at_the_least_variance_is_not_lost() {
+    let under = f64::from_bits(1e-200f64.to_bits() - 1);
+    assert!(!lost(1e-190, 1e-200, 1e-200));
+    assert!(lost(1e-190, under, 1e-200));
+}
+
+/// A heavy row past a bound, 60 rows' weight after 100 of them: the count of
+/// rows falls to 12.4 and the value's own place in the mean absolute
+/// deviation would leave the scale short of known, but the spread is as well
+/// known as before the row, at the most a standard deviation: the scale is
+/// known at the variance with the row in it.
+#[test]
+fn a_heavy_row_past_a_bound_leaves_the_scale_known_at_the_new_variance() {
+    let mut s = 3;
+    let mut scaler = Scaler::new(1, true);
+    let (mut row, mut moves) = (Row::default(), Moves::default());
+    for _ in 0..100 {
+        let x = [1e3 * lcg(&mut s)];
+        scaler.read(&x, 1.0, &mut row);
+        scaler.learn(&x, &row, 1.0, 1.0, None, None, &mut moves);
+    }
+    let var = scaler.var[0];
+    assert!(scaler.is_known(0));
+    let mut held = Held::default();
+    scaler.read(&[1e7], 1.0, &mut row);
+    assert!(scaler.bound(&[1e7], 1.0, 60.0, &mut row, &mut held));
+    scaler.learn(&[1e7], &row, 1.0, 60.0, None, Some(&held), &mut moves);
+    let rows = scaler.sum * scaler.sum / scaler.sum_sq;
+    assert!(rows > 1.0 / 0.09 && rows < 13.0, "{rows}");
+    assert_eq!(scaler.mad[0], scaler.var[0].sqrt(), "at most the spread");
+    assert!(scaler.var[0] > 1.2 * var && scaler.known[0] != var);
+    assert_eq!(scaler.known[0], scaler.var[0]);
+}
