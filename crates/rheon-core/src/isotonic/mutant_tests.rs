@@ -187,8 +187,6 @@ fn a_merged_state_fits_its_points_within_the_cap() {
     assert_eq!(merged.held(0), 3);
 }
 
-type Parts = Vec<(Vec<f64>, Vec<f64>, Vec<f64>, f64)>;
-
 /// A merge takes its points within the cap, 40 bytes a distinct point, and
 /// refuses one byte past it.
 #[test]
