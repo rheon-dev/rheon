@@ -23,7 +23,10 @@
 //! - at `L ≤ n·ε·B` what is left may be rounding alone. No subtraction brings
 //!   it back, so the window **starts over** from the next row
 //!   ([`Snapshots::start_over`]), and the weight it reports is that of the
-//!   rows it is read from.
+//!   rows it is read from. So may a column be that did not move, for which 0 is
+//!   right: only one known to have moved starts the window over, by what is
+//!   linear in it, its mean ([`moved`]) or a target's cross-moments. Past about
+//!   1e14 spreads those have no digit either, and the sums are rebased.
 //!
 //! The marks read what the last value to leave took, not one before it: of two
 //! in a window, 1e9 and then 1e5, the first is followed by a rebuild that keeps
@@ -284,16 +287,10 @@ pub(crate) fn moments_loss(cov: &EwCov, old: &Moments, f: f64) -> Loss {
     let Some(shares) = shares(cov.n_eff(), f * old.w).filter(|_| old.holds_rows(cov)) else {
         return Loss::None;
     };
-    let held = |i, r| cov.held_from(i, r);
+    let runs = (|i, r| cov.held_from(i, r).is_some(), |i| cov.last_value(i));
     let of = |i: usize| variance(shares, c[at(i)], c_old[at(i)], old.m[i] - cov.means()[i]);
-    worst(
-        cov.k(),
-        Sums::of(cov),
-        (old.w, old.q, old.ql, old.rows),
-        f,
-        held,
-        of,
-    )
+    let edge = (old.w, old.q, old.ql, old.rows);
+    worst(Sums::of(cov), (edge, &old.m), (f, shares), runs, of)
 }
 
 /// [`moments_loss`] of a diagonal accumulator.
@@ -301,19 +298,13 @@ pub(crate) fn diag_loss(cov: &EwCovDiag, old: &DiagMoments, f: f64) -> Loss {
     let Some(shares) = shares(cov.n_eff(), f * old.w).filter(|_| old.holds_rows(cov)) else {
         return Loss::None;
     };
-    let held = |i, r| cov.held_from(i, r);
+    let runs = (|i, r| cov.held_from(i, r).is_some(), |i| cov.last_value(i));
     let of = |i: usize| {
         let d = old.m[i] - cov.means()[i];
         variance(shares, cov.comoments()[i], old.v[i], d)
     };
-    worst(
-        cov.k(),
-        Sums::of_diag(cov),
-        (old.w, old.q, old.ql, old.rows),
-        f,
-        held,
-        of,
-    )
+    let edge = (old.w, old.q, old.ql, old.rows);
+    worst(Sums::of_diag(cov), (edge, &old.m), (f, shares), runs, of)
 }
 
 /// Whether every feature of `cov` keeps every edge up to the snapshot `mid`
@@ -341,20 +332,26 @@ pub(crate) fn target_stays(shares: (f64, f64), (c, c_mid, d): (f64, f64, f64)) -
     stays(shares, c, c_mid, d)
 }
 
-/// The worst [`Loss`] of the `k` pairs `of` gives, before the subtraction and
-/// after: told by the pairs as they are, which costs least, and only where one
-/// of those is told, at equal weights.
+/// The worst [`Loss`] of the pairs `of` gives, one a feature, before the
+/// subtraction and after: told by the pairs as they are, which costs least, and
+/// only where one of those is told, at equal weights.
+///
+/// `runs` are whether a feature has held one value since a learned row, and the
+/// value on the last one. The first is forgotten where rows come late, and a
+/// feature that did not move then leaves the same rounding as one whose spread
+/// is lost. So a feature's loss is [`Loss::All`] only where it is known to have
+/// moved ([`moved`]), and otherwise [`Loss::Half`], by which its sums go on
+/// from no spread, as is right for one that did not.
 #[inline]
 fn worst(
-    k: usize,
     now: Sums<'_>,
-    (w_old, q_old, lo_old, then): (f64, Option<f64>, Option<f64>, Option<u64>),
-    f: f64,
-    held: impl Fn(usize, u64) -> Option<f64>,
+    ((w_old, q_old, lo_old, then), m_old): (Edge, &[f64]),
+    (f, shares): (f64, (f64, f64)),
+    (held, last): (impl Fn(usize, u64) -> bool, impl Fn(usize) -> Option<f64>),
     of: impl Fn(usize) -> (f64, f64),
 ) -> Loss {
     let told = |(before, left)| loss(before, left, 0) != Loss::None;
-    if !(0..k).any(|i| told(of(i))) {
+    if !(0..now.m.len()).any(|i| told(of(i))) {
         return Loss::None;
     }
     let all = now.rows.unwrap_or(0);
@@ -362,15 +359,34 @@ fn worst(
     let w = now.w - f * w_old;
     let q = now.q.zip(q_old);
     let q = q.map(|(q, old)| crate::sqsum::window_q(q, now.ql, old, lo_old, f, Some(rows)));
-    let by_weight = ByWeight::of(now.w / w, rows, all, w, q);
-    (0..k)
-        .filter(|&i| then.is_none_or(|r| held(i, r + 1).is_none()))
-        .map(|i| {
-            let (before, left) = of(i);
-            by_weight.loss(before, left, rows)
-        })
+    let by_weight = ByWeight::of(shares.1, rows, all, w, q);
+    let lost = |i: usize| {
+        let (before, left) = of(i);
+        let moves = |x| moved(shares, (now.m[i], m_old[i]), x, before, rows);
+        match by_weight.loss(before, left, rows) {
+            Loss::All if !last(i).is_some_and(moves) => Loss::Half,
+            l => l,
+        }
+    };
+    (0..now.m.len())
+        .filter(|&i| !then.is_some_and(|r| held(i, r + 1)))
+        .map(lost)
         .max()
         .unwrap_or(Loss::None)
+}
+
+/// A snapshot's weight, its squares' sum and low part, and its count of rows.
+type Edge = (f64, Option<f64>, Option<f64>, Option<u64>);
+
+/// Whether a feature took another value than its last, `x`, inside the window:
+/// the window's mean is then not `x`. The mean is linear in the feature, and
+/// keeps digits where its square has none: its rounding is `ε` of the largest
+/// value the sums have held, at most `√(n·B)`, and of the means at their level.
+#[inline]
+fn moved((ratio, g): (f64, f64), (m, m_old): (f64, f64), x: f64, before: f64, rows: u64) -> bool {
+    let mean = m - ratio * (m_old - m);
+    let terms = (rows as f64 * before).sqrt() + g * m.abs() + ratio * m_old.abs() + x.abs();
+    (mean - x).abs() > super::rounding_floor(terms)
 }
 
 impl Moments {

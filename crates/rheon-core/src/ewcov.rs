@@ -685,6 +685,13 @@ impl EwCov {
         self.runs.started_by(self.k, i, row)
     }
 
+    /// The value of feature `i` on the last row learned, where the runs know
+    /// it: none before the first, nor right after they were forgotten.
+    pub(crate) fn last_value(&self, i: usize) -> Option<f64> {
+        let (x, start) = self.runs.get(i)?;
+        (start != u64::MAX).then_some(x)
+    }
+
     /// Learned rows so far: the count a window's snapshot records, in which
     /// the runs' start rows are indices.
     pub fn rows_learned(&self) -> u64 {

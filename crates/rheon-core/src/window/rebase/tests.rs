@@ -392,3 +392,53 @@ fn a_loss_is_read_at_equal_weights() {
     assert_eq!(half.loss(2.0 * mark, 1.0, 5), Loss::None);
     assert_eq!(half.loss(2.0 * mark + 1.0, 1.0, 5), Loss::Half);
 }
+
+/// A column that did not move leaves what one whose spread is lost does. With
+/// its run forgotten, as after a late row, its mean tells them apart: the sums
+/// are rebuilt, and the window begins again only for one that moved.
+#[test]
+fn a_column_whose_run_is_forgotten_starts_no_window_over() {
+    let run = |level: f64, spread: f64, wild: f64| {
+        let (mut cov, mut s) = (EwCov::new(1), 8u64);
+        let mut old = None;
+        for i in 0..240 {
+            if i == 200 {
+                old = Some(Moments::of(&cov, 1.0));
+            }
+            let x = match i {
+                100 => wild,
+                _ if i < 200 => level + lcg(&mut s),
+                _ => level + spread * lcg(&mut s),
+            };
+            cov.update(&[x], 1.0, 1.0);
+            if i == 230 {
+                cov.forget_runs();
+            }
+        }
+        moments_loss(&cov, &old.unwrap(), 1.0)
+    };
+    for level in [0.0, 0.3, 1e3, -1e8] {
+        assert_eq!(run(level, 0.0, level + 1e9), Loss::Half, "{level}");
+    }
+    for level in [0.0, 0.3, 1e3] {
+        assert_eq!(run(level, 1.0, 1e9), Loss::All, "{level}");
+        assert_eq!(run(level, 1.0, 1e6), Loss::Half, "{level}");
+        assert_eq!(run(level, 1.0, level), Loss::None, "{level}");
+    }
+    assert_eq!(
+        run(0.0, 1.0, 1e17),
+        Loss::Half,
+        "the mean has no digit either"
+    );
+}
+
+/// Both sides of the mean's rounding.
+#[test]
+fn a_mean_tells_a_move_past_its_rounding() {
+    let floor = 64.0 * f64::EPSILON * (2.0 + 3.0 * 5.0 + 2.0 * 5.0 + 5.0);
+    let at = |x: f64| moved((2.0, 3.0), (5.0, 5.0), x, 1.0, 4);
+    assert!(!at(5.0));
+    assert!(!at(5.0 + 0.99 * floor));
+    assert!(at(5.0 + 1.01 * floor));
+    assert!(at(5.0 - 1.01 * floor));
+}

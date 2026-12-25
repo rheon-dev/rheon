@@ -317,6 +317,12 @@ impl EwCovDiag {
         self.runs.started_by(self.k, i, row)
     }
 
+    /// [`EwCov::last_value`].
+    pub(crate) fn last_value(&self, i: usize) -> Option<f64> {
+        let (x, start) = self.runs.get(i)?;
+        (start != u64::MAX).then_some(x)
+    }
+
     /// One observation with decay `lam` and weight `w`, [`EwCov::update`]'s
     /// arithmetic on the diagonal (the [module docs](self)): `O(k)`.
     pub fn update(&mut self, x: &[f64], lam: f64, w: f64) {
