@@ -2,19 +2,9 @@ crates/rheon-core/src/robust/quantile_level.rs:315:37: replace <= with > in eith
 crates/rheon-core/src/robust/quantile_level.rs:316:22: replace += with -= in either_side_of_0
 crates/rheon-core/src/robust/quantile_level.rs:316:22: replace += with *= in either_side_of_0
 crates/rheon-core/src/robust/quantile_level.rs:316:32: replace && with || in either_side_of_0
-crates/rheon-core/src/robust/quantile_level.rs:316:37: replace > with == in either_side_of_0
-crates/rheon-core/src/robust/quantile_level.rs:316:37: replace > with < in either_side_of_0
-crates/rheon-core/src/robust/quantile_level.rs:316:37: replace > with >= in either_side_of_0
-crates/rheon-core/src/robust/quantile_level.rs:320:38: replace > with == in either_side_of_0
-crates/rheon-core/src/robust/quantile_level.rs:320:38: replace > with < in either_side_of_0
-crates/rheon-core/src/robust/quantile_level.rs:320:38: replace > with >= in either_side_of_0
 crates/rheon-core/src/robust/quantile_level.rs:321:18: replace == with != in either_side_of_0
 crates/rheon-core/src/robust/quantile_level.rs:322:22: replace += with -= in either_side_of_0
 crates/rheon-core/src/robust/quantile_level.rs:322:22: replace += with *= in either_side_of_0
-crates/rheon-core/src/robust/quantile_level.rs:323:25: replace > with == in either_side_of_0
-crates/rheon-core/src/robust/quantile_level.rs:323:25: replace > with < in either_side_of_0
-crates/rheon-core/src/robust/quantile_level.rs:323:25: replace > with >= in either_side_of_0
-crates/rheon-core/src/robust/quantile_level.rs:329:16: replace > with == in either_side_of_0
 crates/rheon-core/src/robust/quantile_level.rs:329:16: replace > with < in either_side_of_0
 crates/rheon-core/src/robust/quantile_level.rs:329:16: replace > with >= in either_side_of_0
 crates/rheon-core/src/robust/quantile_level.rs:340:5: replace spread -> (f64, f64) with (0.0, 0.0)
