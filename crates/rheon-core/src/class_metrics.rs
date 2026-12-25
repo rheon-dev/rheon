@@ -622,6 +622,10 @@ impl ClassMetrics {
 }
 
 #[cfg(test)]
+#[path = "class_metrics/mutant_tests.rs"]
+mod mutant_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

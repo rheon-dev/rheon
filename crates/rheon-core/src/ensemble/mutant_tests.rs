@@ -25,12 +25,14 @@ fn the_leans_sums_stay_finite_and_sound() {
     assert!(!sum(f64::INFINITY, 1.0).sound());
     assert!(!sum(0.0, f64::INFINITY).sound());
     assert!(!sum(0.0, -1.0).sound());
-    // `A` moves ten times as far as `B` on this row: at this weight `w A`
-    // overflows and `w B` does not.
-    let mut l = PoolLean::default();
-    l.learn(&[0.0, 1.0, 0.1, 0.9], 0, f64::MAX / 0.1);
-    assert!(l.sound(), "{} {}", l.cov, l.var);
-    assert_eq!((l.cov, l.var), (0.0, 0.0));
+    // This row moves `A` by `0.2 w` and `B` by `0.02 w`, both finite at the
+    // largest weight: only the sum that already holds the largest number
+    // passes it, `A` in the first and `B` in the second.
+    for start in [sum(f64::MAX, 0.0), sum(0.0, f64::MAX)] {
+        let mut l = start;
+        l.learn(&[0.0, 1.0, 0.1, 0.9], 0, f64::MAX);
+        assert_eq!((l.cov, l.var), (start.cov, start.var));
+    }
 }
 
 /// The class of a pooled read is the first of the largest.

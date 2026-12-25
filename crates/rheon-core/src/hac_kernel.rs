@@ -253,6 +253,9 @@ pub fn clock_rows(mass: f64, spacing: f64, rows: f64) -> Option<(f64, f64)> {
 }
 
 #[cfg(test)]
+mod mutant_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

@@ -832,3 +832,5 @@ mod tests {
 
 #[cfg(test)]
 mod behaviour_tests;
+#[cfg(test)]
+mod mutant_tests;

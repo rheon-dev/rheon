@@ -1,16 +1,36 @@
-//! The noise gate's bound on `kalman`: Kish's size of the rows the filter
-//! has learned, at the weights its own memory gives them.
+//! The noise gate's bound on `kalman`: a start gate ([`crate::start_gate`]),
+//! which holds the filter back until the rows since its start have pinned
+//! its coefficients.
 //!
-//! **What the gate reads.** A spec's filter reads `ewridge`'s bound
-//! ([`crate::InflationForm::Bound`]),
+//! **What the gate reads.** Per target, `ewridge`'s bound
+//! ([`crate::InflationForm::Bound`]) at the rows counted since the start,
 //!
 //! ```text
-//! error_inflation = sqrt(1 + e / (n_kish - e - 1))
+//! error_inflation = sqrt(1 + e / (N - e - 1)),    N = Σ min(1, w / w̄)
 //! ```
 //!
 //! with `e` the coefficients the rows have determined, at most `k_total`
-//! (below): infinite while `n_kish <= e + 1`, so the default gate at `√2`
-//! withholds while `n_kish <= 2 e + 1`.
+//! (below), and `w̄` the target's own decayed mean weight a row, `wj / wr`,
+//! at most `Σ min(w, w̄)` over that mean now, or, where that is larger,
+//! Kish's size of the rows the target's fit holds ([`crate::start_gate`];
+//! "The filter's memory" below). It is
+//! judged after each row of weight above
+//! 0, so before the next row is predicted, and the default gate at `√2`
+//! opens at `N > 2 e + 1` and stays open until the covariance is sized
+//! again.
+//!
+//! **A target counts its own rows under `share_p` too.** One covariance is
+//! then every target's, and it narrows on each row any of them observes,
+//! but a target's coefficients move only on its own: beside a target seen on
+//! every row, one seen on 40% of them had 14 rows of its own for 11
+//! coefficients where the covariance had 34, and read 10.8 noise variances
+//! over the first ten served. `e` is the covariance's, `s₁` with it.
+//! The count is of rows and does not see the gain: narrowed on the rows the
+//! target missed, `P` takes smaller steps than its own rows would, so part
+//! of the start is left when the gate opens. The same target opens on 24
+//! rows of its own at 5.0 to 9.2 noise variances (7.0 to 12.2 with pinned
+//! coefficients; two draws of 200 streams), where a covariance of its own
+//! reads 0.96.
 //!
 //! **The prior is credited.** A prior is information, and precisions add:
 //! with `V_prior` the prior's own predictive variance at an average row over
@@ -22,7 +42,8 @@
 //! 1)`, and the same formula read at `e = k n / (n + m)` is at or above that
 //! at every `n` and `m`: the rows' share of the information, coefficient by
 //! coefficient. Standardized, the rows' information on slope `i` is `s₁`
-//! and its share `s₁ / A_ii <= s₁ (A⁻¹)_ii = s₁ P_ii`, so
+//! and its share `s₁ / A_ii <= s₁ (A⁻¹)_ii = s₁ P_ii`, `s₁ = Σ w` over the
+//! rows since the start, so
 //!
 //! ```text
 //! e = Σ_i min(1, s₁ P_ii)
@@ -33,157 +54,110 @@
 //! where `P` is absolute). The intercept counts 1, its prior diffuse (under
 //! `obs_var`, where it has one, it is counted whole, which errs toward
 //! withholding), and so does a slot not yet sized. Without `standardize` the
-//! features' scales are not in the state, and `e = k_total`. At unit weights
+//! features' scales are not in the state, and `e = k_total`, as it is for a
+//! filter whose noise is not calibrated ([`super::KalmanCfg::calibrated_noise`],
+//! which every spec's is), whose `w̄` is read as 1. At unit weights
 //! with no drift a slope reads `n / (n + 1 / p0)`: a prior is `1 / p0` rows
 //! a slope, and `p0`'s default of 1 moves the gate by under a row. Both `s₁`
 //! and `P` are scale-free together (the prior is `p0 / w̄` in units of the
-//! noise), and the filter's retention ages the rows and the prior alike, so
-//! under a cap that binds for good `s₁ P_ii` returns to 1 and the count is
-//! whole again; `1 - P_ii / p0`, the prior counted whole for ever, read 25
-//! to 90 times under the realized error there. `e` never exceeds `k_total`,
-//! so the gate reads it only on a row the count would withhold, `O(k)`; it
+//! noise). `s₁` is not aged while a discount widens `P`, nor cut to `N`'s
+//! rows where one is heavy, so there `s₁ P_ii` overstates the share, toward
+//! withholding. `e` never
+//! exceeds `k_total`; it is read, `O(k)`, only on the rows of the start. It
 //! takes the prior at its word, as `ewridge`'s ridge does, and does not see
 //! a prior that is wrong. One formula serves from a learned row: a prior
 //! strong enough alone still waits for four rows, the diffuse intercept's
 //! first among them.
 //!
-//! **Why not the filter's own per-row variance.** Under `coef_half_life`
-//! the filter is the discount form, `P⁻ = P / λ^d` (capped at the prior),
-//! which in information form is `A <- λ^d A + w z z'`: exponentially
-//! weighted least squares, the recursion `rls` runs, so `P⁻ = A⁻¹`. The
-//! filter's `z' P⁻ z w` is then `rls`'s row leverage `z' A⁻¹ z s₂ / s₁`
-//! times `s₁ / s₂`: the variance of a model whose coefficients walk, the
-//! estimate's sampling variance plus the walk's. While the memory fills
-//! every weight is near 1 and the two agree; once it has filled
-//! `s₂ / s₁ = λ / (1 + λ)`, so the filter's reads about twice `rls`'s on
-//! the same fit (measured over 20 streams of 3,000 rows: 2.01 to 2.14
-//! times, against `(1 + λ) / λ` = 2.01 to 2.15, at five and ten features
-//! and memories of 5 to 50 rows, while the two models' realized error
-//! against the true mean agreed to three digits). The walk's half is a
-//! constant of the spec that no row cures: a gate on the sum withheld for
-//! good the high-leverage rows of a settled filter, 9.5% of rows at five
-//! features and `coef_half_life = 10`, 57% at ten, whose realized error on a
-//! still truth was 0.5 to 0.64 times the noise variance. The bound reads
-//! the sampling part alone, as `ewridge`, `ar`, `vector_ar` and `rls` do.
-//! The per-row value stays the field `emit_error_inflation` writes.
+//! **Why not at the filter's own memory.** Aged by the filter's retention,
+//! the sums' Kish size tops out at `(1 + λ)/(1 − λ)`, `λ = 2^(−1/h)` a row
+//! under `coef_half_life = h`: 14.5 at `h = 5`, against a need of 23 at ten
+//! features. The bound there is a constant of the spec that no row cures,
+//! and it is not the error either: it claims infinite or 4.6 noise
+//! variances where filters of 10 and 20 features and half-lives of 2 to 14
+//! settle at 0.6 to 1.4 on a truth that does not move, and on one that
+//! walks the short memory is what tracks it. What the gate is for is the
+//! start: without it the rows from `k + 2` to `2 k + 3` are served at 1.6
+//! to 5 noise variances, and with it the first ten served read 0.7 to 1.7
+//! (300 streams a cell).
 //!
-//! **The filter's memory.** The sums are aged by the filter's own
-//! retention, not the spec's `half_life` (the standardizer's and the noise
-//! estimate's memory):
+//! **Why not the filter's own per-row variance.** Under `coef_half_life`
+//! `z' P⁻ z / R` is the variance of a model whose coefficients walk, the
+//! estimate's sampling variance plus the walk's, about twice `rls`'s
+//! leverage on the same fit once settled. The walk's half is a constant of
+//! the spec too: a gate on the sum withheld for good the high-leverage rows
+//! of a settled filter, 9.5% of rows at five features and `coef_half_life =
+//! 10`, 57% at ten, whose realized error on a still truth was 0.5 to 0.64
+//! times the noise variance. It stays the field `emit_error_inflation`
+//! writes, and its mean over the design is the statistic the summary
+//! reports once the gate has opened.
+//!
+//! **The filter's memory.** The rows a target's fit holds are aged by the
+//! filter's own retention, not the spec's `half_life` (the standardizer's
+//! and the noise estimate's memory):
 //!
 //! ```text
 //! ρ   = tr(P before the row's ageing) / tr(P⁻ after it)
-//! s₁ <- ρ s₁ + w,    s₂ <- ρ² s₂ + w²,    n_kish = s₁² / s₂
+//! h₁ <- ρ h₁ + w,    h₂ <- ρ² h₂ + w²,    n_held = h₁² / h₂
 //! ```
 //!
-//! with `w` added on each row the covariance takes. `ρ` is `λ^d` under a
-//! scalar `coef_half_life`, 1 under an infinite one, more than `λ^d` where
-//! the prior's cap binds, a trace-weighted mean under per-coefficient
-//! half-lives, and defined under an explicit `q`. The ageing is taken row
-//! by row, so between two observations the ratios multiply to the traces'
-//! ratio across the whole span, however rows of no observation or of
-//! weight 0 split it (hard rule 9). A covariance sized again after losing
-//! its definiteness starts its sums afresh, as it starts its `P`.
+//! with `w` added on each row the target takes. `ρ` is `λ^d` under a scalar
+//! `coef_half_life`, 1 under an infinite one, more than `λ^d` where the
+//! prior's cap binds, a trace-weighted mean under per-coefficient
+//! half-lives, and defined under an explicit `q`. The ageing is taken row by
+//! row, so between two observations the ratios multiply to the traces' ratio
+//! across the whole span, however rows of no observation or of weight 0
+//! split it. The sums are a target's own under `share_p` too, for the reason
+//! its count is.
 //!
-//! Measured against the true mean (400 simulated streams of 150 rows, unit
-//! weights), the first three rows served read an estimation error of 0.63
-//! to 0.89 times the noise variance, where the floor of `k_total` rows
-//! served them at 2.5 to 5; every filter whose memory's Kish ceiling
-//! `(1 + λ)/(1 − λ)` clears `2 k_total + 1` withheld no row after its
-//! warm-up, and every one at or under it, whose settled error was 0.91 to
-//! 1.42 times the noise, withheld every row. Under an explicit `q` the
-//! bound read on these sums tracked the realized error (0.056 against
-//! 0.056 at `k = 10`, `q = 1e-4`; 0.611 against 0.537 at `1e-2`), where the
-//! filter's own claim read twice to eight times it.
-//!
-//! **State.** Two numbers a covariance, the sum of weights and the sum of
-//! their squares (at a power of two of its own, [`crate::sqsum`]), kept and
-//! written only under the bound (schema 76): a state saved before it reads
+//! **State.** While a target's gate is closed, two numbers
+//! ([`crate::start_gate::StartGate`]) and its `h₁` and `h₂` (with a power of
+//! two); a mark for each pair once it is open; and `s₁`, one a
+//! covariance, 0 once every gate that reads it is open; written only under the bound (schema 76). A state saved before it reads
 //! the per-row form and goes on as it was fitted.
 
 use serde::{Deserialize, Serialize};
 
 use super::Kalman;
-use super::forms::trace_of;
-use crate::sqsum::Squares;
+use crate::start_gate::StartGate;
 
-/// The gate's sums, one pair a covariance: empty, and not written, while
-/// the gate reads the per-row form.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-pub(super) struct GateSums {
-    /// `s₁`, the learned rows' weights aged by `ρ`.
-    pub(super) s1: Vec<f64>,
-    /// `s₂`, their squares aged by `ρ²`.
-    s2: Squares,
-}
+/// Kish's sums of the rows one target's fit holds, aged by the filter's
+/// retention (the module doc).
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub(super) struct Held(
+    /// `Σ w`, each row's weight aged by the `ρ` of every step since.
+    f64,
+    /// `Σ w²`, each aged by its square, at a power of two of its own
+    /// ([`crate::sqsum`]): `q` and `s` of `q · 4^s`.
+    f64,
+    i32,
+);
 
-impl GateSums {
-    /// Whether the gate reads the bound.
-    #[inline]
-    pub(super) fn is_on(&self) -> bool {
-        !self.s1.is_empty()
+impl Held {
+    fn age(&mut self, rho: f64) {
+        self.0 *= rho;
+        crate::sqsum::add(&mut self.1, &mut self.2, rho, 0.0);
     }
 
-    /// Sums for `n_p` covariances that have learned nothing, or none.
-    pub(super) fn set_on(&mut self, on: bool, n_p: usize) {
-        if !on {
-            *self = Self::default();
-        } else if !self.is_on() {
-            let none = vec![0.0; n_p];
-            *self = Self {
-                s1: none.clone(),
-                s2: Squares::as_counts(&none),
-            };
-        }
+    fn take(&mut self, w: f64) {
+        self.0 += w;
+        crate::sqsum::add(&mut self.1, &mut self.2, 1.0, w);
     }
 
-    /// Whether a loaded set is whole: none kept, or a pair for each of
-    /// `n_p` covariances, each a number of at least 0.
-    pub(super) fn fits(&self, n_p: usize) -> bool {
-        if !self.is_on() {
-            return self.s2.fits(0) && !self.s2.is_on();
-        }
-        self.s1.len() == n_p
-            && self.s2.fits(n_p)
-            && self.s2.is_on()
-            && self.s1.iter().all(|w| *w >= 0.0 && w.is_finite())
+    fn rows(&self) -> f64 {
+        crate::sqsum::count(self.0, self.1, self.2).unwrap_or(0.0)
     }
 
-    /// Age covariance `pi`'s sums by `rho`, its retention across a step.
-    #[inline]
-    pub(super) fn age(&mut self, pi: usize, rho: f64) {
-        if rho != 1.0 {
-            self.s1[pi] *= rho;
-            self.s2.decay(pi, rho);
-        }
-    }
-
-    /// Add a row of weight `w` that covariance `pi` took.
-    #[inline]
-    pub(super) fn take(&mut self, pi: usize, w: f64) {
-        self.s1[pi] += w;
-        self.s2.add_to(pi, 1.0, w);
-    }
-
-    /// Start covariance `pi`'s sums afresh.
-    pub(super) fn restart(&mut self, pi: usize) {
-        self.s1[pi] = 0.0;
-        self.s2.add_to(pi, 0.0, 0.0);
-    }
-
-    /// Kish's size of covariance `pi`'s rows, `s₁² / s₂`: 0 before it has
-    /// learned one.
-    #[inline]
-    pub(super) fn kish(&self, pi: usize) -> f64 {
-        self.s2.count(pi, self.s1[pi])
+    fn fits(&self) -> bool {
+        [self.0, self.1].iter().all(|v| v.is_finite() && *v >= 0.0)
+            && crate::sqsum::scale_fits(self.2)
     }
 }
 
 /// `tr(P)` before a step over `tr(P)` after it, where both are numbers
 /// above 0, and at most 1: an ageing that shrinks `P` (a reverting slot's
 /// pull toward 0) learns nothing, so it keeps every row's weight rather
-/// than adding to it. 1 otherwise (a covariance unsized, or one that took
-/// no step).
+/// than adding to it. 1 otherwise.
 #[inline]
 pub(super) fn retention(before: f64, after: f64) -> f64 {
     let rho = before / after;
@@ -194,85 +168,203 @@ pub(super) fn retention(before: f64, after: f64) -> f64 {
     }
 }
 
-impl Kalman {
-    /// Covariance `pi`'s trace before the row's ageing, where the gate
-    /// reads the bound.
+/// The gates: empty, and not written, while the gate reads the
+/// per-row form.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub(super) struct Gate {
+    /// A target's rows counted since the start, or open.
+    pub(super) start: StartGate,
+    /// `s₁` a covariance, the weights it took since the start, whole and
+    /// unaged; 0 once every gate on it is open.
+    pub(super) weight: Vec<f64>,
+    /// The rows a target's fit holds, while its gate is closed; `None`
+    /// once open.
+    pub(super) held: Vec<Option<Held>>,
+}
+
+impl Gate {
+    /// Whether the gate reads the bound.
     #[inline]
-    pub(super) fn gate_trace<const FACTOR: bool>(&self, pi: usize) -> Option<f64> {
-        self.gate
-            .is_on()
-            .then(|| trace_of::<FACTOR>(&self.p[pi], self.cfg.k_total()))
+    pub(super) fn is_on(&self) -> bool {
+        !self.start.is_off()
     }
 
-    /// Age covariance `pi`'s gate sums by its retention across the row's
-    /// step, from its trace `before` it ([`Self::gate_trace`]).
-    #[inline]
-    pub(super) fn age_gate<const FACTOR: bool>(&mut self, pi: usize, before: Option<f64>) {
-        if let Some(b) = before {
-            let after = trace_of::<FACTOR>(&self.p[pi], self.cfg.k_total());
-            self.gate.age(pi, retention(b, after));
+    fn set_on(&mut self, on: bool, n_targets: usize, n_p: usize) {
+        if on != self.is_on() {
+            self.start.set_on(on, n_targets);
+            self.weight = vec![0.0; if on { n_p } else { 0 }];
+            self.held = vec![Some(Held::default()); if on { n_targets } else { 0 }];
         }
     }
 
-    /// The noise gate's statistic per target under the bound, the same for
-    /// every row ([`Kalman::error_inflation_into`]'s field), for the gate at
-    /// `limit`: `false`, and `out` untouched, where the gate reads each
-    /// row's own variance. Below `limit` the count's ratio may stand in
-    /// ([`crate::OnlineModel::error_inflation_gate_into`]).
-    pub fn bound_gate_into(&self, out: &mut Vec<f64>, limit: f64) -> bool {
-        self.gate_bound_into(out, limit)
+    /// Whether a loaded set is whole: none kept, or a gate for each target,
+    /// its rows held beside it while it is closed, and a weight for each of
+    /// `n_p` covariances, each number at least 0.
+    pub(super) fn fits(&self, n_targets: usize, n_p: usize) -> bool {
+        let (n, p) = if self.is_on() {
+            (n_targets, n_p)
+        } else {
+            (0, 0)
+        };
+        self.start.fits(n)
+            && self.weight.len() == p
+            && self.weight.iter().all(|w| w.is_finite() && *w >= 0.0)
+            && self.held.len() == n
+            && self
+                .held
+                .iter()
+                .enumerate()
+                .all(|(j, h)| h.is_some() == self.start.is_closed(j) && h.is_none_or(|h| h.fits()))
     }
 
-    /// The gate's statistic per target under the bound (the module doc),
-    /// into `out`: `false`, and `out` untouched, under the per-row form.
-    /// Read at `e` wherever the count's ratio is at or above `limit`; below
-    /// it the count's stands in, `e` never exceeding the count, so a slot's
-    /// side of `limit` is exact (`f64::NEG_INFINITY` reads `e` always).
-    pub(super) fn gate_bound_into(&self, out: &mut Vec<f64>, limit: f64) -> bool {
+    /// Close the gates of `targets`, all of covariance `pi`'s, and count
+    /// from 0.
+    pub(super) fn restart(&mut self, pi: usize, targets: std::ops::Range<usize>) {
+        if self.is_on() {
+            for j in targets {
+                self.start.restart(j);
+                self.held[j] = Some(Held::default());
+            }
+            self.weight[pi] = 0.0;
+        }
+    }
+
+    fn open(&mut self, j: usize) {
+        self.start.open(j);
+        self.held[j] = None;
+    }
+}
+
+impl Kalman {
+    /// The noise gate's statistic per target under the bound, the same for
+    /// every row: `false`, and `out` untouched, where the gate reads each
+    /// row's own variance. A closed gate's ratio ([`Self::start_ratio`]);
+    /// 1, under any limit, once it is open.
+    pub fn bound_gate_into(&self, out: &mut Vec<f64>) -> bool {
         if !self.gate.is_on() {
             return false;
         }
-        let k = self.cfg.k_total() as f64;
-        let mut shared: Option<f64> = None;
         out.clear();
-        out.extend((0..self.cfg.n_targets).map(|j| {
-            let pi = if self.cfg.share_p { 0 } else { j };
-            let n = self.gate.kish(pi);
-            let by_count = crate::bound_ratio(k, n);
-            if by_count < limit {
-                return by_count;
-            }
-            let e = if self.cfg.share_p {
-                *shared.get_or_insert_with(|| self.gate_count(pi))
-            } else {
-                self.gate_count(pi)
-            };
-            crate::bound_ratio(e, n)
-        }));
+        out.extend((0..self.cfg.n_targets).map(|j| self.start_ratio(j).unwrap_or(1.0)));
         true
+    }
+
+    /// The covariance target `j` reads.
+    #[inline]
+    fn covariance_of(&self, j: usize) -> usize {
+        if self.cfg.share_p { 0 } else { j }
+    }
+
+    /// Target `j`'s own decayed mean weight a row; 1 before it has a row,
+    /// and where the noise is not calibrated, whose rows are not counted.
+    #[inline]
+    pub(super) fn own_mean_weight(&self, j: usize) -> f64 {
+        match self.wr.get(j) {
+            Some(n) if self.calibrated() && *n > 0.0 => self.wj[j] / n,
+            _ => 1.0,
+        }
+    }
+
+    /// The size target `j`'s gate reads while it is closed, of its own rows
+    /// alone: the larger of those since the start and those its fit holds.
+    pub(super) fn gate_size(&self, j: usize) -> Option<f64> {
+        self.gate
+            .start
+            .size(j, self.own_mean_weight(j), self.held_rows(j))
+    }
+
+    /// Kish's size of the rows target `j`'s fit holds; 0 before it has one.
+    pub(super) fn held_rows(&self, j: usize) -> f64 {
+        self.gate
+            .held
+            .get(j)
+            .copied()
+            .flatten()
+            .map_or(0.0, |h| h.rows())
+    }
+
+    /// `sqrt(1 + e / (n - e - 1))` of target `j` at the size of its own rows
+    /// while its gate is closed (the module doc), `None` once it is open or
+    /// where there is none. `O(k)`.
+    pub(super) fn start_ratio(&self, j: usize) -> Option<f64> {
+        let n = self.gate_size(j)?;
+        let e = self.gate_count(self.covariance_of(j));
+        Some(crate::bound_ratio(e, n))
+    }
+
+    /// Count a row of `weight` target `j` learned, its own weight already
+    /// with the row in it.
+    #[inline]
+    pub(super) fn count_start(&mut self, j: usize, weight: f64) {
+        if self.gate.start.is_closed(j) {
+            let mean = self.own_mean_weight(j);
+            self.gate.start.count(j, weight, mean);
+            if let Some(h) = &mut self.gate.held[j] {
+                h.take(weight);
+            }
+        }
+    }
+
+    /// Age the rows held by each closed gate on covariance `pi` by `rho`,
+    /// its retention across a step.
+    pub(super) fn age_start(&mut self, pi: usize, rho: f64) {
+        if rho != 1.0 {
+            for j in self.targets_of(pi) {
+                if let Some(h) = &mut self.gate.held[j] {
+                    h.age(rho);
+                }
+            }
+        }
+    }
+
+    /// Whether a closed gate reads covariance `pi`.
+    #[inline]
+    pub(super) fn any_start_on(&self, pi: usize) -> bool {
+        self.targets_of(pi).any(|j| self.gate.start.is_closed(j))
+    }
+
+    /// Add a row covariance `pi` took at `weight` to its `s₁`, while a
+    /// closed gate reads it.
+    #[inline]
+    pub(super) fn weigh_start(&mut self, pi: usize, weight: f64) {
+        if self.any_start_on(pi) {
+            self.gate.weight[pi] += weight;
+        }
+    }
+
+    /// Open each closed gate whose rows now pin its fit: read after a row,
+    /// the moments and any covariance sized again with it.
+    pub(super) fn open_starts(&mut self) {
+        for pi in 0..self.p.len() {
+            if !self.any_start_on(pi) {
+                continue;
+            }
+            let e = self.gate_count(pi);
+            for j in self.targets_of(pi) {
+                let (mean, held) = (self.own_mean_weight(j), self.held_rows(j));
+                if self.gate.start.opens(j, e, mean, held) {
+                    self.gate.open(j);
+                }
+            }
+            if !self.any_start_on(pi) {
+                self.gate.weight[pi] = 0.0;
+            }
+        }
     }
 
     /// `e`, the coefficients covariance `pi`'s rows have determined: `Σ_i
     /// min(1, s₁ P_ii)` in the current standardized coordinates and in units
-    /// of the noise, the intercept and a slot not yet sized counting 1, and
-    /// `k_total` where the scales or the noise are not in the state (the
-    /// module doc). At most `k_total`, and `O(k)`.
+    /// of the noise, the intercept and a slot not yet sized
+    /// counting 1, and `k_total` where the scales or the noise are not in
+    /// the state (the module doc). At most `k_total`, and `O(k)`.
     pub(super) fn gate_count(&self, pi: usize) -> f64 {
         let k = self.cfg.k_total();
-        if !self.cfg.standardize {
+        if !self.cfg.standardize || !self.calibrated() {
             return k as f64;
         }
-        // `P` in units of the noise, or absolute over a given noise; a
-        // noise learned into the gain (a state before the noise was a
-        // scale) is the row's, and earns no credit.
-        let unit = if self.units() {
-            1.0
-        } else if let Some(r) = self.cfg.obs_var {
-            1.0 / r
-        } else {
-            return k as f64;
-        };
-        let s1 = self.gate.s1[pi];
+        // `P` in units of the noise, or absolute over a given noise.
+        let unit = self.cfg.obs_var.map_or(1.0, |r| 1.0 / r);
+        let s1 = self.gate.weight[pi];
         let off = usize::from(self.cfg.fit_intercept);
         let factor = self.factor();
         let p = &self.p[pi];
@@ -299,10 +391,10 @@ impl Kalman {
         e
     }
 
-    /// Have the gate read the bound, or the per-row form: the sums started
-    /// for a filter that has learned nothing, as a spec builds it.
+    /// Have the gate read the bound, closed for a filter that has learned
+    /// nothing, as a spec builds it; or the per-row form.
     pub(super) fn set_gate_bound(&mut self, on: bool) {
         let on = on && self.cfg.obs.is_gaussian_identity();
-        self.gate.set_on(on, self.p.len());
+        self.gate.set_on(on, self.cfg.n_targets, self.p.len());
     }
 }

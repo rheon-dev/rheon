@@ -607,3 +607,6 @@ pub(super) fn settled_view(r: &Readiness) -> Cow<'_, Readiness> {
         Cow::Borrowed(r)
     }
 }
+
+#[cfg(test)]
+mod survivor_tests;

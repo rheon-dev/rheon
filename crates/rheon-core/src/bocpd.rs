@@ -230,12 +230,16 @@ use crate::special::ln_gamma_lanczos as ln_gamma;
 mod birth;
 #[cfg(test)]
 mod birth_tests;
+#[cfg(test)]
+mod bookkeeping_tests;
 mod extras;
 mod hazard;
 mod held;
 mod ln_prod;
 #[cfg(test)]
 mod mutant_tests;
+#[cfg(test)]
+mod predictive_tests;
 #[cfg(test)]
 mod product_tests;
 #[cfg(test)]

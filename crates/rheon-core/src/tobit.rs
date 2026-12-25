@@ -1216,6 +1216,8 @@ impl Tobit {
             // past the largest double needs them read.
             && (g_bound.max(s_bound) < HALF_LAST_PLACE
                 || (0..np).all(|i| {
+                    #[cfg(test)]
+                    SUMS_READ.with(|c| c.set(c.get() + 1));
                     (self.gram[j][fit::at(i, i)].abs() + g_bound).is_finite()
                         && (self.score[j][i].abs() + s_bound).is_finite()
                 }));
@@ -1455,8 +1457,8 @@ impl OnlineModel for Tobit {
         self.kish.counts_into(&self.w_target, out)
     }
 
-    fn hold_row_age(&mut self, age: f64) {
-        self.row_age.hold(age);
+    fn hold_row_age(&mut self, age: f64, clock: f64) {
+        self.row_age.hold(age, clock);
     }
 
     fn step_row_into(
@@ -1623,3 +1625,18 @@ impl OnlineModel for Tobit {
         self.cfg.n_features
     }
 }
+
+#[cfg(test)]
+thread_local! {
+    /// The sums the recursion's overflow guard has read on this thread, for
+    /// the cost test: read on every row, they give the same numbers.
+    static SUMS_READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+fn sums_read() -> usize {
+    SUMS_READ.with(std::cell::Cell::get)
+}
+
+#[cfg(test)]
+mod row_tests;

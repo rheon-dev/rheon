@@ -1312,8 +1312,9 @@ pub struct CorrChange {
     #[serde(default, skip_serializing_if = "VecDeque::is_empty")]
     keys: VecDeque<Stamp>,
     /// `window` under `window_size`: the rows in the two windows the
-    /// critical value in force was drawn over, `(n₁, n₂)`, by which it is
-    /// rescaled to each report's.
+    /// last draw was taken over, `(n₁, n₂)`, by which its critical value is
+    /// rescaled to each report's, and by which windows far from them are
+    /// drawn over again. Kept for a draw that yielded no value.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     perm_counts: Option<[u64; 2]>,
     /// The bytes a clock form's next row would have taken the state to,
@@ -3941,11 +3942,13 @@ impl crate::OnlineModel for CorrChange {
                     m.ring_rows != 0
                 };
                 // A clock form's clock is kept with it, and only there; a
-                // clock window keys every ring row; the counts a value was
-                // drawn over, only there.
+                // clock window keys every ring row; the counts of the last
+                // draw, only there and only after one. A draw that yielded
+                // no value keeps its counts too: they say when the windows
+                // are far enough from it to draw again.
                 let wrong_clock = m.clock.is_some() != on_clock
                     || m.keys.len() != if window && on_clock { m.ring.len() } else { 0 }
-                    || (m.perm_counts.is_some() && !(window && on_clock && m.perm_crit.is_some()))
+                    || (m.perm_counts.is_some() && !(window && on_clock && m.perm_drawn))
                     // The clock since the last draw, exactly where the cfg
                     // draws by the clock (review 2026-11-23, REGIME-1).
                     || m.since_draw.is_some() != m.cfg.permute_every.is_some();
@@ -3991,6 +3994,9 @@ impl crate::OnlineModel for CorrChange {
 }
 
 #[cfg(test)]
+#[path = "corrchange_mutant_tests.rs"]
+mod mutant_tests;
+#[cfg(test)]
 #[path = "corrchange_span_tests.rs"]
 mod span_tests;
 
@@ -4001,3 +4007,7 @@ mod clock_tests;
 #[cfg(test)]
 #[path = "corrchange_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "corrchange_survivor_tests.rs"]
+mod survivor_tests;

@@ -1,0 +1,12 @@
+[[tolerated]]
+file = "crates/rheon-core/src/cap_words.rs"
+function = "check_alloc_bound"
+mutation = "replace > with >="
+line_has = "if limit > 0 && bytes > limit as u128 {"
+columns = [18]
+kind = "test-build"
+why = """`limit` is 0 only where the host's memory cannot be read: on Windows, which \
+ships, or any platform but Linux and macOS, and on Linux where `/proc/meminfo` is unreadable. \
+There the mutant refuses every reservation past 1 GiB, and \
+`a_reservation_past_a_gib_is_held_to_the_hosts_memory` (`cap_words_alloc_tests.rs`), an \
+essential test that CI runs on Windows, fails; no mutation run is on such a platform"""

@@ -22,7 +22,7 @@ fn a_deviation_is_clipped_only_past_its_ceiling() {
         let edge = (CLIP * var).sqrt();
         for d in [0.3 * edge, 0.9 * edge, -0.9 * edge, 1.5 * edge, -3.0 * edge] {
             let mut m = started(var, 4.0);
-            m.step_long(0, d, 1.0);
+            m.step_long(0, d, 1.0, 1.0);
             let (a, b) = (0.8, 0.2);
             let c = d.clamp(-edge, edge);
             let want = a * var + a * b * c * c;

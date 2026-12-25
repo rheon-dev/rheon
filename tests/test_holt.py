@@ -207,7 +207,9 @@ def test_the_default_trend_half_life_is_four_level_half_lives(half_life):
     """Unset, the trend forgets at four times the level's half-life: the
     same model as ``trend_half_life = 4 * half_life`` given, to the bit, on
     an irregular clock with uneven weights; a trend memory a part in a
-    thousand longer is another model (task 278, batch 27)."""
+    thousand longer is another model (task 278, batch 27), where the stream
+    outlives it: while next to nothing is forgotten every row takes the line
+    fit's slope, which reads no half-life."""
     rng = np.random.default_rng(3)
     n = 2000
     t = np.cumsum(rng.uniform(0.2, 2.0, n))
@@ -218,7 +220,8 @@ def test_the_default_trend_half_life_is_four_level_half_lives(half_life):
     given = _run(df, trend_half_life=4.0 * half_life, **kw)
     assert default.equals(given, null_equal=True)
     longer = _run(df, trend_half_life=4.004 * half_life, **kw)
-    assert not longer["m"].struct.field("pred_y0").equals(default["m"].struct.field("pred_y0"))
+    same = longer["m"].struct.field("pred_y0").equals(default["m"].struct.field("pred_y0"))
+    assert same == (half_life > t[-1])
 
 
 def test_the_default_trend_half_life_follows_lam_and_inf():

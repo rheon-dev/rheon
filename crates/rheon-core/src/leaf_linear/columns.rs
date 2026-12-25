@@ -257,3 +257,6 @@ mod tests {
         assert!(bad.read().is_err());
     }
 }
+
+#[cfg(test)]
+mod mutant_tests;

@@ -1,0 +1,9 @@
+[[equivalent]]
+file = "crates/rheon-core/src/since.rs"
+function = "back_by"
+mutation = "replace + with *"
+line_has = ".unwrap_or(Stamp::Raw(whole as f64 + frac - d, 0.0)),"
+why = """reached only where `int_back_by` has no answer, which is where `d` is \
+infinite or NaN; `whole as f64 + frac` and `whole as f64 * frac` are then both \
+finite (a stamp's fraction is within one unit), and a finite number less `d` \
+is `−d` (or NaN) whatever the number"""

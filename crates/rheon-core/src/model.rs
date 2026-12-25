@@ -152,6 +152,10 @@ pub enum Reason {
     /// under `ew_class`'s categorical naive Bayes that is not an integer
     /// from 0 to its feature's count of categories less one.
     FeatureNotACategory,
+    /// One series of a panel is fitted exactly, or nearly: it is a line of
+    /// the others (a total beside its parts, a copy), or a factor has been
+    /// spent on it alone, so nothing is left to say how it varies.
+    SeriesFittedExactly,
 }
 
 /// Model-specific step extras (docs/PLAN.md §4).
@@ -1459,13 +1463,17 @@ pub trait OnlineModel: Sized {
 
     /// The next step's row is learned late, behind rows already learned, and
     /// its weight is the row's own times `age`, the decay between the two
-    /// (above 0 and under 1). A model that reads the rows' mean weight counts
-    /// the row at `age`, not as a light row. Not state: it applies to the
-    /// next step and the step clears it. Hence the default, for a model whose
-    /// sums take the decayed weight and nothing else: one that keeps a count
-    /// of rows, a mean weight, or a sum with the decay and the weight at
-    /// different powers takes it.
-    fn hold_row_age(&mut self, _age: f64) {}
+    /// (above 0, and 1 where the model decays nothing), and `clock` how far
+    /// apart they are in clock units. A model that reads the rows' mean
+    /// weight counts the row at `age`, not as a light row; a sum with a decay
+    /// of its own takes the row's own weight at that decay over `clock`,
+    /// which `age` does not say where the model decays nothing. Not state: it
+    /// applies to the next step and the step clears it. Hence the default,
+    /// for a model whose sums take the decayed weight and nothing else: one
+    /// that keeps a count of rows, a mean weight, an undecayed sum, a sum with
+    /// a decay of its own, or one with the decay and the weight at different
+    /// powers takes it.
+    fn hold_row_age(&mut self, _age: f64, _clock: f64) {}
 
     /// A copy of the model that a read at `stamp` without the step reads,
     /// where it differs from the model itself (PLAN 688; TIME-RULES rule
@@ -1673,23 +1681,6 @@ pub trait OnlineModel: Sized {
     /// hence the default.
     fn set_state_cap(&mut self, _cap: Option<u64>) {}
 
-    /// Whether the caller returns a group's refit reservation, taken
-    /// against a spec's `refit_budget`, once every refit of the group has
-    /// run. A model that starts a target again with its refit of the first
-    /// rows armed (`glm`, after a history of less than one row) arms it only
-    /// while its group still holds the room: a reservation taken again on a
-    /// row of one group's stream is one no other group's admission could
-    /// see. A setting of the run, not of the fit, so a caller sets it again
-    /// after restoring a model; a model that never arms a refit again
-    /// ignores it -- hence the default.
-    fn set_refit_returned(&mut self, _on: bool) {}
-
-    /// Whether a sibling model instance in the same group (another `half_life`
-    /// sharing the group's `refit_budget` reservation) still has a pending
-    /// refit. Set per row by the stream runner on grouped returning specs;
-    /// never state.
-    fn set_sibling_refit_pending(&mut self, _on: bool) {}
-
     /// Whether the half-of-the-cap warning of the state the data sizes was
     /// raised: the latch a caller reads to say a notice once a group. `false`
     /// for a model whose state the settings fix.
@@ -1887,6 +1878,13 @@ pub trait OnlineModel: Sized {
     /// the default.
     fn set_inflation_form(&mut self, _form: crate::InflationForm) {}
 
+    /// Set the limit the noise gate withholds at, for a model that keeps
+    /// whether its gate has opened (`rls` and a linear-Gaussian `kalman`
+    /// under [`crate::InflationForm::Bound`]): a setting, not state, given as
+    /// a spec builds the model and as a state loads. `√2` until it is. No
+    /// other model has a use for it.
+    fn set_inflation_limit(&mut self, _limit: f64) {}
+
     /// The same for *this* row's features, `x` at `d_clock` after the last
     /// row: `sqrt(1 + h(x))` per slot, `h(x)` the estimation variance of
     /// the row's prediction over the noise, so a row whose `x` leans on a
@@ -2044,6 +2042,10 @@ pub trait OnlineModel: Sized {
         self.n_targets()
     }
 }
+
+#[cfg(test)]
+#[path = "model_default_tests.rs"]
+mod default_tests;
 
 #[cfg(test)]
 mod tests {
@@ -2436,4 +2438,4 @@ mod range_tests {
 }
 
 #[cfg(test)]
-mod default_tests;
+mod provided_tests;

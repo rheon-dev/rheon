@@ -1267,3 +1267,7 @@ fn ig_identity_root(fam: &Family, eta: f64, c: f64, y: f64) -> Option<Root> {
     }
     pick_global_min(fam, eta, c, y, &cands[..n_cands])
 }
+
+#[cfg(test)]
+#[path = "prox_fn_tests.rs"]
+mod fn_tests;

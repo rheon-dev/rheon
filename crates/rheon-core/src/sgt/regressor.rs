@@ -2,7 +2,11 @@
 //! and Frank 2019) supporting multi-target streaming squared-error minimization
 //! via second-order Newton leaf updates, bounded dynamic quantization
 //! observers, exact Chan-Pébay gradient/Hessian statistics, one-sided
-//! `F_{1, W - 1}` split tests, and strict per-group packed byte caps.
+//! `F_{1, n - 1}` tests, and strict per-group packed byte caps.
+//!
+//! A constant factor on the weights changes nothing, a factor or a shift of a
+//! target carries to its predictions, and neither changes a split
+//! ([`crate::sgt`], "Units").
 //!
 //! Each target maintains an independent [`crate::sgt::SgtTree`] sharing
 //! `max_state_bytes / n_targets`, so missing targets on individual rows leave
@@ -21,7 +25,7 @@ use crate::model::{
     ModelState, OnlineModel, Reason, State, StateError, Step, all_usable, check_schema, usable,
 };
 use crate::sgt::{
-    DEFAULT_MAX_DEPTH, SgtTree, SgtTreeParams, sgt_obs_reserve, sgt_tree_struct_bytes,
+    DEFAULT_MAX_DEPTH, SgtLoss, SgtTree, SgtTreeParams, sgt_obs_reserve, sgt_tree_struct_bytes,
     validate_sgt_common,
 };
 
@@ -37,21 +41,24 @@ pub struct SgtRegressorCfg {
     pub n_features: usize,
     /// Number of regression targets (`>= 1`; default `1`).
     pub n_targets: usize,
-    /// Significance level of the one-sided `F_{1, W - 1}` split/update test in
-    /// `(0, 1)` (default `1e-7`).
+    /// Significance level of the one-sided `F_{1, n - 1}` test of a leaf's step,
+    /// and of a split over the cuts scored, in `(0, 1)` (default `1e-7`).
     pub delta: f64,
-    /// Learned weight at a leaf between split/update attempts (`> 0`, finite;
-    /// default `200.0`).
+    /// Rows at a leaf between split/update attempts, counted by Kish's
+    /// `n = W^2 / W2` (`> 0`, finite; default `200.0`).
     pub grace_period: f64,
-    /// Initial prediction value at each root leaf (finite; default `0.0`).
-    pub init_pred: f64,
+    /// Starting prediction of each root leaf, finite and in the target's unit;
+    /// `None` (default) has the root predict its rows' weighted mean until it
+    /// splits.
+    #[serde(default)]
+    pub init_pred: Option<f64>,
     /// Optional maximum tree depth (`None` = unbounded up to `u16::MAX`).
     pub max_depth: Option<usize>,
     /// L2 step regularization `lambda_value >= 0` in `-g_bar / (h_bar + lambda_value)`
     /// (default `0.1`).
     pub lambda_value: f64,
-    /// Split penalty `gamma >= 0` (`+ 2 * gamma / W` per binary split; default
-    /// `1.0`).
+    /// Split penalty `gamma >= 0`: a split must lower a row's loss by more than
+    /// `2 * gamma / n` of the leaf's gradient variance (default `1.0`).
     pub gamma: f64,
     /// Initial dynamic quantization radius (`None` = adaptive per-feature
     /// root sizing; `Some(r)` with finite `r > 0` fixes the initial root bin
@@ -78,7 +85,7 @@ impl Default for SgtRegressorCfg {
             n_targets: 1,
             delta: 1e-7,
             grace_period: 200.0,
-            init_pred: 0.0,
+            init_pred: None,
             max_depth: None,
             lambda_value: 0.1,
             gamma: 1.0,
@@ -106,7 +113,7 @@ impl SgtRegressorCfg {
     /// Minimum bytes needed for one active root leaf per target.
     pub fn min_state_bytes(&self) -> u64 {
         let per_tree = sgt_tree_struct_bytes(self.n_features, 1, 0)
-            .saturating_add(sgt_obs_reserve(self.n_features, self.max_bins));
+            .saturating_add(sgt_obs_reserve(self.n_features, self.max_bins, false));
         self.fixed_overhead_bytes()
             .saturating_add(per_tree.saturating_mul(self.n_targets as u64))
     }
@@ -123,6 +130,7 @@ impl SgtRegressorCfg {
             delta: self.delta,
             grace_period: self.grace_period,
             init_pred: self.init_pred,
+            loss: SgtLoss::Squared,
             max_depth: self.max_depth.unwrap_or(DEFAULT_MAX_DEPTH),
             lambda_value: self.lambda_value,
             gamma: self.gamma,
@@ -263,10 +271,7 @@ impl SgtRegressor {
     /// `max_bins` (`<= cfg.cap()`).
     pub fn reserved_bytes(&self) -> u64 {
         let tb = self.targets.iter().fold(0u64, |acc, t| {
-            acc.saturating_add(
-                t.tree
-                    .reserved_bytes(self.cfg.n_features, self.cfg.max_bins),
-            )
+            acc.saturating_add(t.tree.reserved_bytes(self.cfg.tree_params()))
         });
         self.cfg.fixed_overhead_bytes().saturating_add(tb)
     }
@@ -306,10 +311,9 @@ impl SgtRegressor {
     fn apply_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
         self.cfg.max_state_bytes = cap;
         let budget = self.cfg.per_tree_budget();
+        let p = self.cfg.tree_params();
         for target in &mut self.targets {
-            target
-                .tree
-                .enforce_cap(self.cfg.n_features, self.cfg.max_bins, budget);
+            target.tree.enforce_cap(p, budget);
         }
         Ok(())
     }
@@ -348,7 +352,7 @@ impl SgtRegressor {
         Ok(self)
     }
 
-    fn score_into(&self, x: &[f64], out: &mut Step, raw_out: Option<&mut Vec<f64>>) {
+    fn score_into(&self, x: &[f64], out: &mut Step) {
         out.n_eff = self.w_sum;
         out.extra = None;
         out.withheld = Reason::None;
@@ -356,23 +360,18 @@ impl SgtRegressor {
         out.pred.clear();
         out.pred.reserve(self.targets.len());
 
-        let mut raws = Vec::with_capacity(self.targets.len());
+        let p = self.cfg.tree_params();
         let mut any_unseen = false;
         for target in &self.targets {
             out.target_n_eff.push(target.labeled_weight);
-            let raw = target.tree.predict_raw(x);
-            raws.push(raw);
             if target.labeled_weight <= 0.0 {
                 any_unseen = true;
                 out.pred.push(f64::NAN);
             } else if target.labeled_weight < self.cfg.min_weight {
                 out.pred.push(f64::NAN);
             } else {
-                out.pred.push(raw);
+                out.pred.push(target.tree.predict_raw(x, p));
             }
-        }
-        if let Some(ro) = raw_out {
-            *ro = raws;
         }
         if any_unseen {
             out.withhold(if self.w_sum > 0.0 {
@@ -403,7 +402,7 @@ impl SgtRegressor {
             self.write_refused(out);
             return;
         }
-        self.score_into(x, out, None);
+        self.score_into(x, out);
     }
 
     /// Out-of-sample prediction followed by squared-error gradient/Hessian
@@ -428,15 +427,14 @@ impl SgtRegressor {
             self.write_refused(out);
             return;
         }
-        let mut raws = Vec::new();
-        self.score_into(x, out, Some(&mut raws));
+        self.score_into(x, out);
         if weight < f64::MIN_POSITIVE {
             return;
         }
         self.w_sum += weight;
 
-        let p = self.cfg.tree_params();
         let budget = self.cfg.per_tree_budget();
+        let p = self.cfg.tree_params();
         for (ti, target) in self.targets.iter_mut().enumerate() {
             let Some(yv) = y[ti] else {
                 continue;
@@ -445,12 +443,7 @@ impl SgtRegressor {
                 continue;
             }
             target.labeled_weight += weight;
-            let g = raws[ti] - yv;
-            if g.is_finite() {
-                target
-                    .tree
-                    .update_with_grad_hess(x, g, 1.0, weight, p, budget);
-            }
+            target.tree.update_squared(x, yv, weight, p, budget);
         }
     }
 }
@@ -627,16 +620,25 @@ mod tests {
             gamma: 1.0,
             ..Default::default()
         };
-        let mut m = SgtRegressor::new(cfg).unwrap();
-        for _ in 0..80 {
-            m.step(&[3.0, 3.0], &[Some(5.0)], 1.0, 1.0);
+        // Left out, `init_pred` has the root predict its rows' mean, which has
+        // no step to take; set, the leaf steps to the target.
+        for (init_pred, steps) in [(None, 0), (Some(0.0), 4)] {
+            let mut m = SgtRegressor::new(SgtRegressorCfg {
+                init_pred,
+                ..cfg.clone()
+            })
+            .unwrap();
+            for _ in 0..80 {
+                m.step(&[3.0, 3.0], &[Some(5.0)], 1.0, 1.0);
+            }
+            let pred = m.predict(&[3.0, 3.0], 1.0).pred[0];
+            assert!(
+                (pred - 5.0).abs() < 1e-3,
+                "expected convergence to 5.0 on noiseless constant target, got {pred}"
+            );
+            assert_eq!(m.n_node_updates(), steps);
+            assert_eq!(m.n_splits(), 0);
         }
-        let pred = m.predict(&[3.0, 3.0], 1.0).pred[0];
-        assert!(
-            (pred - 5.0).abs() < 1e-3,
-            "expected convergence to 5.0 on noiseless constant target, got {pred}"
-        );
-        assert_eq!(m.n_node_updates(), 4);
     }
 
     #[test]

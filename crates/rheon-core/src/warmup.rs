@@ -49,7 +49,8 @@
 //! because the question is how many rows the moments have seen, not how
 //! many they hold now: an EW count tops out at `(1 + λ) / (1 − λ)`, 14.5 at
 //! a half-life of 5, and never switched a short half-life, which is where
-//! the wander costs most. The tail is decayed because it is the scaler's:
+//! the wander costs most, and it takes a row learned late, behind newer
+//! ones, at its own weight. The tail is decayed because it is the scaler's:
 //! an outlier the moments have forgotten no longer widens the scale's error,
 //! where an undecayed sum held the switch off for good after one row at the
 //! input bound. It is never read below the normal law's 2, since over the
@@ -174,8 +175,8 @@ pub struct Warmup {
     /// 0, and not written, while the weights square to doubles. Schema 72.
     w2_scale: i32,
     /// The scaler's weighted rows, `N`, decayed by the scaler's own factor,
-    /// so that `W / N` is one row's weight ([`Self::row_weight`]). Schema
-    /// 72.
+    /// so that `W / N` is one row's weight ([`Self::row_weight`]); a row
+    /// learned late is `λ^a` of one, `a` its age. Schema 72.
     rows: f64,
     /// The rows' weights, then each feature's variance's terms, each with
     /// its squares and decayed by the scaler's factor, until the switch;
@@ -389,14 +390,15 @@ impl Warmup {
     /// kept at `floor` at least (`sgd.rs`'s `scaler_decay`), and the
     /// warm-up with it: the scaler's weighted rows take the scaler's factor,
     /// and until the switch the row joins Kish's count and each feature's
-    /// terms. `true` on the row that makes the switch.
+    /// terms. `late` is the decay a row learned late has already taken, in
+    /// `weight`. `true` on the row that makes the switch.
     pub(crate) fn learn_row(
         &mut self,
         sc: &mut EwDiag,
         raw: &[f64],
         off: usize,
         lam: f64,
-        weight: f64,
+        (weight, late): (f64, Option<f64>),
         floor: f64,
     ) -> bool {
         let factor = crate::sgd::scaler_decay(sc, lam, weight, floor);
@@ -404,14 +406,14 @@ impl Warmup {
             self.take_terms(sc, raw, off, factor, weight);
         }
         sc.update(raw, factor, weight);
-        // The same operation as the scaler's weight, `λ·W + w`, so at unit
-        // weights the two are the same double and one row's weight is 1.
-        self.rows = factor * self.rows + if weight > 0.0 { 1.0 } else { 0.0 };
+        self.count_rows(factor, weight, late);
         if self.switched {
             return false;
         }
-        self.w += weight;
-        crate::sqsum::add(&mut self.w2, &mut self.w2_scale, 1.0, weight);
+        // Undecayed, so a row learned late counts at its own weight.
+        let own = crate::own_size::own(weight, self.aged_by(late));
+        self.w += own;
+        crate::sqsum::add(&mut self.w2, &mut self.w2_scale, 1.0, own);
         self.switched = if self.legacy {
             self.count() >= 22.0
         } else {
@@ -434,9 +436,26 @@ impl Warmup {
     /// `standardize_row_learning`): its weighted rows take the same factor.
     /// Only once switched, where the row joins no count and no term.
     #[inline]
-    pub(crate) fn count_row(&mut self, factor: f64, weight: f64) {
+    pub(crate) fn count_row(&mut self, factor: f64, weight: f64, late: Option<f64>) {
         debug_assert!(self.switched);
-        self.rows = factor * self.rows + if weight > 0.0 { 1.0 } else { 0.0 };
+        self.count_rows(factor, weight, late);
+    }
+
+    /// The scaler's weighted rows after one of `weight`, `N ← λ N + 1`: the
+    /// same operation as the scaler's weight, `λ·W + w`, so at unit weights
+    /// the two are the same double and one row's weight is 1. A row learned
+    /// `late` is `λ^a` of one, as its weight in `W` is `λ^a` of its own.
+    #[inline]
+    fn count_rows(&mut self, factor: f64, weight: f64, late: Option<f64>) {
+        let row = crate::own_size::aged(1.0, self.aged_by(late));
+        self.rows = factor * self.rows + if weight > 0.0 { row } else { 0.0 };
+    }
+
+    /// The decay a row learned `late` has taken, as the sums here read it:
+    /// none in a warm-up that goes on under the rules it was saved under.
+    #[inline]
+    fn aged_by(&self, late: Option<f64>) -> Option<f64> {
+        late.filter(|_| !self.legacy)
     }
 
     /// Each feature's term of the row, read off the scaler before it learns
@@ -538,7 +557,7 @@ mod tests {
         for (i, x) in rows.iter().enumerate() {
             raw[1..].copy_from_slice(x);
             let (_, floor) = w.read(sc.n_eff(), weight(i));
-            if w.learn_row(&mut sc, &raw, 1, lam, weight(i), floor) {
+            if w.learn_row(&mut sc, &raw, 1, lam, (weight(i), None), floor) {
                 assert!(w.switched() && w.terms.is_empty());
                 return Some(i + 1);
             }
@@ -663,7 +682,7 @@ mod tests {
             assert_eq!(w.row_weight(sc.n_eff()), 1.0, "before any row");
             for i in 0..200 {
                 let (_, floor) = w.read(sc.n_eff(), c);
-                w.learn_row(&mut sc, &[1.0, f64::from(i % 7)], 1, lam, c, floor);
+                w.learn_row(&mut sc, &[1.0, f64::from(i % 7)], 1, lam, (c, None), floor);
                 let one = w.row_weight(sc.n_eff());
                 if exact {
                     assert_eq!(one, c, "row {i}");
@@ -683,7 +702,7 @@ mod tests {
                 &[1.0, lcg(&mut 7u64.wrapping_add(i))],
                 1,
                 lam,
-                wt,
+                (wt, None),
                 floor,
             );
         }
@@ -692,7 +711,7 @@ mod tests {
         // A row of weight 0 moves neither sum.
         let before = (w.rows, sc.n_eff());
         let (_, floor) = w.read(sc.n_eff(), 0.0);
-        w.learn_row(&mut sc, &[1.0, 3.0], 1, 1.0, 0.0, floor);
+        w.learn_row(&mut sc, &[1.0, 3.0], 1, 1.0, (0.0, None), floor);
         assert_eq!((w.rows, sc.n_eff()), before);
     }
 
@@ -737,12 +756,32 @@ mod tests {
         );
         let mut sc = EwDiag::new(2);
         let mut rows = 0;
-        while !w.learn_row(&mut sc, &[1.0, f64::from(rows % 5)], 1, 1.0, 1.0, 0.0) {
+        while !w.learn_row(
+            &mut sc,
+            &[1.0, f64::from(rows % 5)],
+            1,
+            1.0,
+            (1.0, None),
+            0.0,
+        ) {
             rows += 1;
+            assert!(rows < 100, "the switch never came");
         }
         let n = w.count();
         assert!((22.0..23.0).contains(&n), "{n}");
         assert!(w.terms.is_empty());
+        // Its rules are the ones it was saved under for a late row too: the
+        // weight as handed, and a whole row.
+        let mut old: Warmup = rmp_serde::from_slice(&bytes).unwrap();
+        old.learn_row(
+            &mut EwDiag::new(2),
+            &[1.0, 2.0],
+            1,
+            1.0,
+            (0.5, Some(0.5)),
+            0.0,
+        );
+        assert_eq!((old.w, old.w2, old.rows), (6.5, 10.25, 1.0));
         let none = rmp_serde::to_vec_named(&Old {
             w: 0.0,
             w2: 0.0,
@@ -822,3 +861,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod mutant_tests;

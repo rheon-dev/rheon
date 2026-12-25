@@ -155,6 +155,12 @@ pub(crate) struct LateRow {
     age: f64,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The updates that took a late row's path ([`HeldRow::take`]).
+    pub(crate) static LATE_PATHS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The [`LateRow`] the next update is of, if it is of one. Not state: a copy
 /// starts without one, and no comparison of two trackers reads it.
 #[derive(Debug, Default)]
@@ -175,6 +181,8 @@ impl HeldRow {
 
     #[inline]
     pub(crate) fn take(&mut self) -> Option<LateRow> {
+        #[cfg(test)]
+        LATE_PATHS.with(|n| n.set(n.get() + 1));
         self.0.take()
     }
 }
@@ -928,6 +936,14 @@ pub fn norm_ppf(p: f64) -> f64 {
         -tail((-2.0 * ln_basic(1.0 - p)).sqrt())
     }
 }
+
+#[cfg(test)]
+#[path = "conformal_coverage_tests.rs"]
+mod coverage_tests;
+
+#[cfg(test)]
+#[path = "conformal_recursion_tests.rs"]
+mod recursion_tests;
 
 #[cfg(test)]
 mod tests {

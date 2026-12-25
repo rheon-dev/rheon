@@ -172,6 +172,159 @@ fn the_stale_prior_fixture_freezes_its_forms() {
     assert_eq!(latest, Some(1), "the bank keeps no latest_label");
 }
 
+/// Whether `name` of `schema` holds a residual spread folded unscaled on the
+/// rows its column gave no prior for, as 2.2.0 folded it (rule 5's
+/// hundred-and-fourth exception, PLAN 888).
+pub(crate) fn unscaled_spread(schema: u32, name: &str) -> bool {
+    schema == 75 && name == "bank_stale_prior"
+}
+
+/// The most such a spread may lie above the current fixture's: just over the
+/// largest of the four, 0.43% (macOS arm64, 2026-12-24).
+const SPREAD_ABOVE: f64 = 5e-3;
+
+/// Walk two states of one shape and collect each leaf that differs, under the
+/// key it is in: its two numbers, or `None` where either is no float.
+fn parted(
+    a: &rmpv::Value,
+    b: &rmpv::Value,
+    key: &str,
+    out: &mut Vec<(String, Option<(f64, f64)>)>,
+) {
+    use rmpv::Value;
+    let bits = |v: &Value| {
+        let mut out = Vec::new();
+        rmpv::encode::write_value(&mut out, v).unwrap();
+        out
+    };
+    if bits(a) == bits(b) {
+        return;
+    }
+    match (a, b) {
+        (Value::Map(x), Value::Map(y))
+            if x.len() == y.len() && x.iter().zip(y).all(|(p, q)| p.0 == q.0) =>
+        {
+            for ((k, v), (_, w)) in x.iter().zip(y) {
+                parted(v, w, k.as_str().unwrap_or("?"), out);
+            }
+        }
+        (Value::Array(x), Value::Array(y)) if x.len() == y.len() => {
+            for (v, w) in x.iter().zip(y) {
+                parted(v, w, key, out);
+            }
+        }
+        (Value::F64(x), Value::F64(y)) => out.push((key.into(), Some((*x, *y)))),
+        _ => out.push((key.into(), None)),
+    }
+}
+
+/// What parts `again` from `current` beyond the exception: nothing, where
+/// `sig2` and `resid_var` alone differ, each above the current by at most
+/// [`SPREAD_ABOVE`] for both targets, and the checksum with them.
+fn beyond_the_spread(again: &[u8], current: &[u8]) -> Result<(), String> {
+    let read = |b: &[u8]| rmpv::decode::read_value(&mut &b[..]).unwrap();
+    let mut out = Vec::new();
+    parted(&read(again), &read(current), "", &mut out);
+    let mut keys = Vec::new();
+    for (key, pair) in &out {
+        match pair {
+            None if key == "checksum" => continue,
+            Some((x, y))
+                if (key == "sig2" || key == "resid_var")
+                    && x > y
+                    && x / y - 1.0 <= SPREAD_ABOVE =>
+            {
+                keys.push(key.as_str());
+            }
+            _ => return Err(format!("{key}: {pair:?}")),
+        }
+    }
+    keys.sort_unstable();
+    if keys == ["resid_var", "resid_var", "sig2", "sig2"] {
+        Ok(())
+    } else {
+        Err(format!("the spreads that differ: {keys:?}"))
+    }
+}
+
+/// A kept file of [`unscaled_spread`]: loaded and saved, it is the current
+/// fixture but for the four spreads, and it saves bytes that load back the
+/// same. Its frames are held to the bit as every kept file's are.
+pub(crate) fn spread_tier_a(kind: &Kind, again: &[u8], current: &Fixture, f: &Fixture, what: &str) {
+    beyond_the_spread(again, &unhex(current.state)).unwrap_or_else(|e| panic!("{what}: {e}"));
+    let (resaved, _) =
+        (kind.run)(again, &from_ipc(f.input)).unwrap_or_else(|e| panic!("{what}: {e}"));
+    assert!(resaved == again, "{what}: saved, loaded, saved");
+}
+
+/// The relaxation is one kept file's, and of it the four spreads alone: any
+/// other field changed, a spread too far off, below the current one or not
+/// moved, is refused.
+#[test]
+fn the_unscaled_spread_is_one_files_and_nothing_else_in_it() {
+    let files: Vec<_> = previous_sets()
+        .into_iter()
+        .flat_map(|(schema, set)| set.iter().map(move |f| (schema, f.name)))
+        .filter(|(schema, name)| unscaled_spread(*schema, name))
+        .collect();
+    assert_eq!(files, [(75, "bank_stale_prior")]);
+    if regenerating() {
+        return;
+    }
+
+    /// Multiply the first float at or under every `keys` field by `by`.
+    fn scale(v: &mut rmpv::Value, keys: &[&str], by: f64, n: &mut usize) {
+        fn first(v: &mut rmpv::Value, by: f64) -> bool {
+            match v {
+                rmpv::Value::F64(x) => {
+                    *x *= by;
+                    true
+                }
+                rmpv::Value::Array(a) => a.iter_mut().any(|v| first(v, by)),
+                _ => false,
+            }
+        }
+        match v {
+            rmpv::Value::Map(m) => {
+                for (k, v) in m {
+                    if k.as_str().is_some_and(|k| keys.contains(&k)) {
+                        *n += usize::from(first(v, by));
+                    } else {
+                        scale(v, keys, by, n);
+                    }
+                }
+            }
+            rmpv::Value::Array(a) => a.iter_mut().for_each(|v| scale(v, keys, by, n)),
+            _ => {}
+        }
+    }
+    let current = frozen::ALL
+        .iter()
+        .find(|f| f.name == "bank_stale_prior")
+        .unwrap();
+    let current = unhex(current.state);
+    let sets = previous_sets();
+    let kept = sets.iter().find(|(schema, _)| *schema == 75).unwrap().1;
+    let kept = kept.iter().find(|f| f.name == "bank_stale_prior").unwrap();
+    let (again, _) = stale_run(&unhex(kept.state), &from_ipc(kept.input)).unwrap();
+    beyond_the_spread(&again, &current).unwrap();
+    assert!(beyond_the_spread(&current, &current).is_err(), "not moved");
+    for (keys, by) in [
+        (["sig2", "sig2"], 1.01),
+        (["resid_var", "resid_var"], 0.99),
+        (["wsig", "resid_w"], 1.0 + 1e-9),
+        (["beta", "beta"], 1.0 + 1e-9),
+    ] {
+        let mut v = rmpv::decode::read_value(&mut &again[..]).unwrap();
+        let mut n = 0;
+        scale(&mut v, &keys, by, &mut n);
+        let mut bytes = Vec::new();
+        rmpv::encode::write_value(&mut bytes, &v).unwrap();
+        assert!(n > 0, "{keys:?}: no such field");
+        assert!(beyond_the_spread(&bytes, &current).is_err(), "{keys:?}");
+    }
+}
+
 /// Each held row's `xs` in a state file, by its spec's index: every map
 /// that is a held row (it has `xs` and `arrived`) under that spec's
 /// groups.

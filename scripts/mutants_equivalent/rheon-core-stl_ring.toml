@@ -1,0 +1,15 @@
+[[equivalent]]
+file = "crates/rheon-core/src/stl_ring.rs"
+function = "StlRing::fits"
+mutation = "replace > with >="
+line_has = "w > 0 && self.values.len() == w && self.head < w && self.count <= w"
+why = """the two part only at `w == 0`, where `self.head < w` is false for any \
+`usize` head, so both refuse"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/stl_ring.rs"
+function = "StlRing::window"
+mutation = "replace % with +"
+line_has = "let start = (self.head + w - self.count) % w;"
+why = """`start` is read only as `(start + i) % w`, so a `w` added to it, or left \
+in it, reads the same slot"""

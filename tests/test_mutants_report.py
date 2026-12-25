@@ -1,5 +1,5 @@
-"""`scripts/mutants_report.py`, `scripts/mutants_equivalent.toml` and
-`scripts/mutants_tolerated.toml`: the report the mutation-testing jobs print,
+"""`scripts/mutants_report.py`, `scripts/mutants_equivalent/` and
+`scripts/mutants_tolerated/`: the report the mutation-testing jobs print,
 and the mutants it does not count (task 158). And
 `scripts/mutants_shards.py`, which sizes the changed lines' pass (task 219)."""
 
@@ -56,7 +56,19 @@ def test_every_equivalent_still_finds_its_line():
                 assert line[column - 1 :].startswith(operator), (e["line_has"], column)
 
 
-#: The reasons `scripts/mutants_tolerated.toml`'s header gives for keeping a
+@pytest.mark.parametrize("which", ["EQUIVALENTS", "TOLERATED"])
+def test_every_entry_is_in_its_modules_file(which):
+    """A file is named by its entries' crate and first path under ``src/``,
+    so an entry is found, and added, in one place."""
+    files = sorted(getattr(report_mod, which).glob("*.toml"))
+    assert files
+    for f in files:
+        for name in re.findall(r'^file = "([^"]+)"', f.read_text(encoding="utf-8"), re.M):
+            crate, module = re.fullmatch(r"crates/([^/]+)/src/([^/.]+).*\.rs", name).groups()
+            assert f.stem == f"{crate}-{module}", (f.name, name)
+
+
+#: The reasons the comment on `mutants_report.TOLERATED` gives for keeping a
 #: survivor; an entry names one of them.
 KINDS = {"rounding", "below-error", "tie", "test-build", "input-bound", "slow", "loop"}
 
@@ -66,8 +78,8 @@ def test_every_tolerated_entry_still_finds_its_line_and_column():
     mutation replaces, so a column cannot drift off the operator it names."""
     entries = report_mod.load_tolerated()
     assert entries, "the list is empty"
-    header = report_mod.TOLERATED.read_text(encoding="utf-8").split("[[tolerated]]")[0]
-    assert all(f"#   {k} " in header for k in KINDS), "the header names each kind"
+    script = (REPO / "scripts/mutants_report.py").read_text(encoding="utf-8")
+    assert all(f"#:   {k} " in script for k in KINDS), "the comment on TOLERATED names each kind"
     for e in entries:
         assert {"file", "function", "mutation", "line_has", "kind", "why"} <= set(e), e
         assert set(e) <= {"file", "function", "mutation", "line_has", "kind", "why", "columns"}, e
@@ -461,16 +473,10 @@ def test_testing_md_counts_the_lists_it_describes():
     each is read from the list it describes, so a removed entry (task 243
     took ``Bocpd::prune``'s with its line and left 226 standing, review 7
     D-2) fails here, not in a reader's arithmetic."""
-    import tomllib
-
     text = (REPO / "docs/TESTING.md").read_text(encoding="utf-8")
-    equivalent = tomllib.loads(
-        (REPO / "scripts/mutants_equivalent.toml").read_text(encoding="utf-8")
-    )
-    n_eq = len(equivalent["equivalent"])
-    assert f"That file holds {n_eq}\nentries" in text, n_eq
-    tolerated = tomllib.loads((REPO / "scripts/mutants_tolerated.toml").read_text(encoding="utf-8"))
-    entries = tolerated["tolerated"]
+    n_eq = len(report_mod.load_equivalents())
+    assert f"Those files hold {n_eq}\nentries" in text, n_eq
+    entries = report_mod.load_tolerated()
     # An entry names one mutant per column it gives, else the one on its line.
     named = sum(len(e["columns"]) if isinstance(e.get("columns"), list) else 1 for e in entries)
     assert f"names {named}, in {len(entries)} entries" in text, (named, len(entries))

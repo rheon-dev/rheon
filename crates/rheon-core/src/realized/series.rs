@@ -139,6 +139,8 @@ impl LmRing {
 
     /// The sums summed again from the products held.
     fn resum(&mut self) {
+        #[cfg(test)]
+        RESUMS.with(|c| c.set(c.get() + 1));
         (self.p_hi, self.p_lo, self.w_hi, self.w_lo) = (0.0, 0.0, 0.0, 0.0);
         (self.w2_hi, self.w2_lo) = (0.0, 0.0);
         for &(wp, w) in &self.products {
@@ -415,6 +417,8 @@ impl Series {
     /// from each it holds, a product from each whose return before it is
     /// held too, a triple from each whose two returns before it are.
     fn rebuild(&mut self, k: usize) {
+        #[cfg(test)]
+        REBUILDS.with(|c| c.set(c.get() + 1));
         let (mut hi, mut lo) = (0.0, 0.0);
         for (i, e) in self.held.iter().enumerate() {
             let x = match k {
@@ -533,6 +537,8 @@ impl Series {
         beta: f64,
         out: &mut Vec<f64>,
     ) {
+        #[cfg(test)]
+        NONFINITE_READS.with(|c| c.set(c.get() + 1));
         let finite_or_nan = |v: f64| if v.is_finite() { v } else { f64::NAN };
         let lm = finite_or_nan(lm);
         out.extend([
@@ -545,6 +551,15 @@ impl Series {
             lm_jump(lm, n, m, beta),
         ]);
     }
+}
+
+// How often this thread has summed Lee and Mykland's window again, and how
+// often a window's sum or read a row that was not all finite.
+#[cfg(test)]
+thread_local! {
+    static RESUMS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static REBUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static NONFINITE_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]
