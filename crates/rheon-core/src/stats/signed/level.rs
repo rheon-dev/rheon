@@ -31,6 +31,14 @@ thread_local! {
     static SPARE: Cell<Option<Box<[Vec<f64>; 2]>>> = const { Cell::new(None) };
 }
 
+#[cfg(test)]
+pub(crate) mod switches {
+    thread_local! {
+        /// The buckets summed to place a point ([`super::Side32::place`]).
+        pub static SUMMED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+}
+
 /// `Σ w`, four lanes at a time.
 fn sum(w: &[f64]) -> f64 {
     let (four, rest) = w.as_chunks::<4>();
@@ -209,8 +217,16 @@ impl Side32 {
             return Some((n, self.total));
         }
         let before = if 2 * i <= n {
+            #[cfg(test)]
+            {
+                switches::SUMMED.with(|c| c.set(c.get() + i));
+            }
             sum(&self.buckets[..i])
         } else {
+            #[cfg(test)]
+            {
+                switches::SUMMED.with(|c| c.set(c.get() + (n - i)));
+            }
             self.total - sum(&self.buckets[i..])
         };
         let (lo, hi) = self.edges(i);

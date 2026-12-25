@@ -129,3 +129,31 @@ function = "Window<BACK>::take"
 mutation = "replace > with >="
 line_has = "if w > 0.0 {"
 why = """a bucket of no weight spans no ranks: its top is not above its bottom, so nothing is added and the walk does not move"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/stats/signed/level.rs"
+function = "Side32::spans"
+mutation = "replace > with >="
+line_has = "let filled = |(_, w): &(i32, &f64)| **w > 0.0;"
+why = """the spans are read only to move the buckets, and `LevelSketch::spread` does nothing with a weight of 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/stats/signed/level.rs"
+function = "Side32::outward"
+mutation = "replace && with ||"
+line_has = "let w = if n == 0 && w > 0.0 {"
+why = """every bucket past the point's own starts at or above the point, so its share under it is 0 and its weight is kept whole; a bucket of weight 0 stays of no weight to the walk"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/stats/signed/level.rs"
+function = "Side32::outward"
+mutation = "replace > with >="
+line_has = "let w = if n == 0 && w > 0.0 {"
+why = """the two differ only at a weight of 0, which any share leaves of no weight to the walk"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/stats/signed/level.rs"
+function = "Side32::inward"
+mutation = "replace && with ||"
+line_has = "let w = if j == i && w > 0.0 {"
+why = """every bucket between the point's own and 0 ends at or under the point, so its share under it is 1 and its weight is kept whole"""

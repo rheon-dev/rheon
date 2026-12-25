@@ -90,3 +90,50 @@ fn a_window_of_no_rows_reads_nothing() {
         }
     }
 }
+
+/// Twelve buckets of weight 1, one to each value from 1 up by a bucket's width.
+fn twelve() -> Side32 {
+    let mut q = LevelSketch::new(1.0, 1.0);
+    for k in 0..12 {
+        q.add(1.0 + f64::from(k) / 32.0, 1.0);
+    }
+    assert_eq!(q.pos.buckets, [1.0; 12]);
+    q.pos
+}
+
+/// The weight under a point is summed from the end nearer to it, so no more
+/// than half the buckets are added.
+#[test]
+fn a_point_is_placed_by_the_shorter_run_of_buckets() {
+    let side = twelve();
+    for i in 0..12 {
+        let far = 1.0 + (f64::from(i) + 0.5) / 32.0;
+        let before = switches::SUMMED.with(std::cell::Cell::get);
+        let (at, under) = side.place(far).unwrap();
+        let summed = switches::SUMMED.with(std::cell::Cell::get) - before;
+        assert_eq!(at, i as usize);
+        assert_eq!(under, f64::from(i) + 0.5);
+        assert_eq!(summed, i.min(12 - i) as usize, "bucket {i}");
+    }
+}
+
+/// The least normal magnitude is a value, not the zero: what is held as 0 is
+/// all under it.
+#[test]
+fn the_least_normal_point_is_above_the_zero() {
+    let mut q = LevelSketch::new(1.0, 1.0);
+    q.add(0.0, 1.0);
+    q.add(1.0, 1.0);
+    let share = |c: f64| {
+        let seen = std::cell::Cell::new(f64::NAN);
+        q.off(c, 0.25, 0.01, |d| {
+            seen.set(d);
+            0.0
+        });
+        seen.get()
+    };
+    // Half the weight under it, of which a quarter is asked.
+    assert_eq!(share(f64::MIN_POSITIVE), 0.25);
+    assert_eq!(share(0.0), 0.0);
+    assert_eq!(share(f64::MIN_POSITIVE / 2.0), 0.0);
+}
