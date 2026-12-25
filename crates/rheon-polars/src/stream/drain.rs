@@ -571,3 +571,6 @@ impl Stream {
         }
     }
 }
+
+#[cfg(test)]
+mod drift_tests;

@@ -160,3 +160,37 @@ fn one_reversion_shrinks_the_forecast_and_integrates_it() {
     }
     assert!(checked > 400, "{checked}");
 }
+
+/// `predict` reads what `step` writes where the row's gap is aged over a
+/// covariance whose intercept is still open and whose first rows were not
+/// learned: at `p0 = 1e109` and features of 1e100, `z' P z` overflows, so
+/// the step skips the covariance's update but counts the row. The horizons
+/// then read the aged copy, which must carry the same process noise.
+#[test]
+fn predict_ages_an_open_covariance_as_step_does() {
+    for k in [1usize, 2] {
+        for form in [CovarianceForm::Covariance, CovarianceForm::SquareRoot] {
+            let c = KalmanCfg {
+                horizons: vec![1.0],
+                n_features: k,
+                n_targets: 1,
+                q: Some(vec![1.0; k + 1]),
+                p0: 1e109,
+                min_weight: 0.0,
+                standardize: false,
+                ..cfg(vec![f64::INFINITY], false, false)
+            };
+            assert!(c.noise_units);
+            let mut m = Kalman::new(c).unwrap().with_covariance_form(form).unwrap();
+            for _ in 0..2 {
+                m.step(&vec![1e100; k], &[Some(1e-55)], 1.0, 1.0);
+            }
+            let x = vec![1.0; k];
+            let read = m.predict(&x, 1.0).pred;
+            let got = m.step(&x, &[Some(1e-55)], 1.0, 1.0).pred;
+            let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+            assert!(got[3].is_finite(), "k {k} {form:?}: {got:?}");
+            assert_eq!(bits(&got), bits(&read), "k {k} {form:?}");
+        }
+    }
+}

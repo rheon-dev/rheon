@@ -170,6 +170,12 @@ class TestWeights:
                 "not_identified",
             ]
             assert all(p is not None for p in preds[at + 3 :]), f"{model}: {preds}"
+        elif model == "quantile":
+            # Its least-squares fit of two coefficients is withheld until it is
+            # known to within the noise, 4.3 rows by Kish's size: the fifth row
+            # of weight, the zero-weight row between them counting for none.
+            assert _f(out, "withheld_reason")[at + 1] == "not_identified"
+            assert all(p is not None for p in preds[at + 2 :]), f"{model}: {preds}"
         elif model in ("ar", "vector_ar"):
             # They learn a row once its lag is there, and solve first at
             # Kish's size of a row per coefficient: three rows of a half-life
@@ -510,7 +516,9 @@ class TestDegenerateSolves:
         first past 3, so the solve at the end of row 23 fits it and it is
         predicted from row 24, where the bank's gate opens for it.
         ``ewridge``'s noise gate is off: it holds the target until Kish's
-        size of its rows passes ``2p + 1``, four rows more."""
+        size of its rows passes ``2p + 1``, four rows more. ``quantile``'s has
+        no switch: it withholds a least-squares fit of three coefficients
+        until their Kish size passes 6.4, the seventh row, and says so."""
         n = 80
         rng = np.random.default_rng(0)
         x0, x1 = rng.normal(size=n), rng.normal(size=n)
@@ -543,9 +551,10 @@ class TestDegenerateSolves:
         assert late and early, out.columns
         for c in late:
             assert (out[c] == 0.0).sum() == 0, f"{model}: {c} predicted from zeros"
-            assert out[c][:24].null_count() == 24, f"{model}: {c}"
-            assert out[c][24:].null_count() == 0, f"{model}: {c}"
-            r = np.corrcoef(out[c][24:].to_numpy(), b[24:])[0, 1]
+            opens = 27 if model == "quantile" else 24
+            assert out[c][:opens].null_count() == opens, f"{model}: {c}"
+            assert out[c][opens:].null_count() == 0, f"{model}: {c}"
+            r = np.corrcoef(out[c][opens:].to_numpy(), b[opens:])[0, 1]
             assert r > 0.95, f"{model}: {c} against b: {r}"
         for c in early:
             assert out[c].drop_nulls().len() > 70, f"{model}: {c}"

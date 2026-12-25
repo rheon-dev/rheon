@@ -193,15 +193,17 @@ fn a_parameter_that_is_not_finite_is_refused_wherever_it_is() {
 fn the_cap_holds_the_fixed_state_and_the_first_trys_rows_to_the_byte() {
     let c = cfg(3, 2, 1, true);
     let fixed = c.fixed_bytes().unwrap();
-    let buffer = 5 * (3 + 3) * 8;
+    // The start's test, `3 n + 2` numbers, and its rows.
+    let buffer = 8 * (3 * 3 + 1) + 5 * (3 + 3) * 8;
     let mut at = c.clone();
     at.max_state_bytes = Some(fixed + buffer);
     DynamicFactor::new(at.clone()).unwrap();
     at.max_state_bytes = Some(fixed + buffer - 1);
     let e = DynamicFactor::new(at).unwrap_err();
-    assert!(e.contains("start's buffer"), "{e}");
     assert!(
-        e.contains(&format!("at least {buffer} more for the 5 rows")),
+        e.contains(&format!(
+            "its start at least {buffer} more for its test and the 5 rows"
+        )),
         "{e}"
     );
     // At given parameters there is no start and no buffer.
@@ -215,7 +217,7 @@ fn the_cap_holds_the_fixed_state_and_the_first_trys_rows_to_the_byte() {
     given_cfg.max_state_bytes = Some(fixed - 1);
     let e = DynamicFactor::new(given_cfg).unwrap_err();
     assert!(e.contains(&format!("takes {fixed} bytes past")), "{e}");
-    assert!(!e.contains("buffer"), "{e}");
+    assert!(!e.contains("start"), "{e}");
 }
 
 /// The buffer holds as many rows as the cap leaves after the fixed state:
@@ -224,7 +226,8 @@ fn the_cap_holds_the_fixed_state_and_the_first_trys_rows_to_the_byte() {
 #[test]
 fn the_start_buffers_as_many_rows_as_the_cap_leaves_room_for() {
     let mut c = cfg(3, 1, 1, true);
-    let fixed = c.fixed_bytes().unwrap();
+    // The state the settings fix and the start's test.
+    let fixed = c.fixed_bytes().unwrap() + 8 * (3 * 3 + 1);
     let mut probe = DynamicFactor::new(c.clone()).unwrap();
     let ys = rows(100);
     probe.step(&[], &opt(&ys[0]), 1.0, 1.0);
@@ -511,7 +514,7 @@ fn a_saved_state_of_the_wrong_shape_is_refused_each_way_alone() {
     refused(&fixed, &|m| _ = m.prm.tr.pop(), "a transition short");
     refused(
         &fixed,
-        &|m| m.start = Some(start::Start::new()),
+        &|m| m.start = Some(start::Start::new(&m.shape())),
         "a start at given parameters",
     );
     // Five series buffering, the rows eight numbers each.
@@ -528,7 +531,9 @@ fn a_saved_state_of_the_wrong_shape_is_refused_each_way_alone() {
     );
     refused(
         &waiting,
-        &|m| m.cfg.max_state_bytes = Some(m.cfg.fixed_bytes().unwrap() + 4 * 8 * 8),
+        &|m| {
+            m.cfg.max_state_bytes = Some(m.cfg.fixed_bytes().unwrap() + 8 * (3 * 5 + 1) + 4 * 8 * 8)
+        },
         "a buffer past the cap's rows",
     );
     let smoothed = started(DynamicFactorCfg {

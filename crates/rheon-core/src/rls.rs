@@ -456,6 +456,9 @@ thread_local! {
     /// The `O(k²)` reads of the determined coefficient count on this thread
     /// ([`Rls::gate_count`]).
     static GATE_COUNTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// The steps on this thread that left the cheap test for the floor's
+    /// arithmetic ([`floored_decay`]).
+    static FLOORS_READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 thread_local! {
@@ -499,6 +502,8 @@ struct RlsBufs {
 #[inline(never)]
 fn floored_decay(lam: f64, n: f64, quarter: f64, kish: f64) -> f64 {
     const ROUNDING: f64 = 1.0 / (1u64 << 40) as f64;
+    #[cfg(test)]
+    FLOORS_READ.with(|c| c.set(c.get() + 1));
     let line = quarter.min(0.5 * (kish - 1.0));
     if n >= line * (1.0 - ROUNDING) && line - lam * n > ROUNDING * n {
         (line / n).min(1.0)
@@ -3785,6 +3790,10 @@ mod floor_tests;
 mod gate_tests;
 #[cfg(test)]
 mod leverage_tests;
+#[cfg(test)]
+mod merge_info_tests;
+#[cfg(test)]
+mod survivor_tests;
 
 #[cfg(test)]
 mod definition_tests;

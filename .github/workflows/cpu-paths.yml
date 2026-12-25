@@ -99,7 +99,7 @@ jobs:
         ewclass:: ewcov::
         ewdiag:: ewridge:: exact:: expectile:: fm:: gaps:: garch:: glm:: gramfit:: gw_metrics:: hawkes:: health_ks:: hoeffding_tree_classifier::
         hmm:: holt:: huber_refit:: inflation:: influence::
-        kalman:: knn:: krls:: lasso:: margbins:: multinomial:: oracle:: ordinal:: pieces:: power_variation:: qp:: qp_tests:: rcov:: realized:: refit_agree:: refit_rule:: rls:: robust:: sandwich:: sarima::
+        kalman:: knn:: krls:: lasso:: leaf_linear:: margbins:: multinomial:: oracle:: ordinal:: pieces:: power_variation:: qp:: qp_second_linalg_tests:: qp_second_subproblem_tests:: qp_tests:: rcov:: realized:: refit_agree:: refit_rule:: rls:: robust:: sandwich:: sarima::
         seqtest:: sgd:: shrink:: solve:: spectral::
         spec_ext:: specification:: stats:: streampca:: tobit:: vector_ar:: window_moments::
         clock_kernel:: clock_span:: ewlagcov:: ftrl:: health:: held_median_tests:: lincon:: marginal:: pa:: scratch::

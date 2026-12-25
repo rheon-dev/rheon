@@ -887,6 +887,13 @@ impl EwCov {
         }
     }
 
+    /// [`Self::q_sum`] in parts, `(q, s)` of `q · 4^s`, which hold it where it
+    /// is below the doubles.
+    #[inline]
+    pub(crate) fn q_parts(&self) -> Option<(f64, i32)> {
+        self.q_sum.q.map(|q| (q, self.q_sum.s))
+    }
+
     /// What [`Self::q_sum`]'s adds left out, at its scale: `None` where it
     /// is not kept ([`Self::keep_square_lo`]) or there is no sum.
     #[inline]
@@ -3450,10 +3457,18 @@ fn slots<'a>(rest: &mut &'a mut [f64], n: usize) -> &'a mut [f64] {
 }
 
 impl EwCovModel {
-    /// The snapshot the window's ring would take of the model as it
-    /// stands, undecayed: what its shadow sizes the next snapshot by.
-    fn next_snapshot(&self) -> crate::Moments {
-        crate::Moments::of(&self.cov, 1.0)
+    /// The bytes of the snapshot the window's ring would take of the model
+    /// as it stands, undecayed, with the low parts a window without decay
+    /// keeps from its first row: what its shadow sizes the next one by.
+    fn next_bytes(&self) -> usize {
+        use crate::Offer;
+        let now = crate::window::MomentsOf {
+            cov: &self.cov,
+            lam: 1.0,
+        }
+        .bytes();
+        let lacks = !self.cfg.decay.decays() && self.cov.q_lo().is_none();
+        now + if lacks { std::mem::size_of::<f64>() } else { 0 }
     }
 
     pub fn new(cfg: EwCovCfg) -> Result<Self, String> {
@@ -4729,9 +4744,11 @@ impl crate::OnlineModel for EwCovModel {
     /// (docs/PLAN.md task 115 (d)).
     fn window_shadow(&self) -> Option<crate::WindowShadow> {
         let win = self.win.as_ref()?;
-        Some(crate::WindowShadow::new(win.clock, &win.snaps, || {
-            self.next_snapshot()
-        }))
+        Some(crate::WindowShadow::new(
+            win.clock,
+            &win.snaps,
+            self.next_bytes(),
+        ))
     }
 
     fn window_bytes(&self) -> u64 {
@@ -4741,7 +4758,7 @@ impl crate::OnlineModel for EwCovModel {
     fn window_could_refuse(&self, rows: usize) -> bool {
         self.win
             .as_ref()
-            .is_some_and(|win| win.snaps.could_refuse(rows, || self.next_snapshot()))
+            .is_some_and(|win| win.snaps.could_refuse(rows, self.next_bytes()))
     }
 
     /// The step, into the caller's buffer (task 270, M-4).
@@ -4766,8 +4783,10 @@ impl crate::OnlineModel for EwCovModel {
         }
         // The window cut at this row's stamp (PLAN 688), unless the stream
         // has brought it there.
-        if !std::mem::take(&mut self.settle_held) {
-            self.settle_for_step(d_clock);
+        // `step_into` read the sizes before the cut: where it moved, the
+        // report takes those of the rows left. The floor reads its own.
+        if !std::mem::take(&mut self.settle_held) && self.settle_for_step(d_clock) {
+            self.target_kish_into(&mut out.target_kish);
         }
         // Statistics are read before this row is folded in, so an `ew_cov`
         // column is usable as a feature for the same row without leaking it.
