@@ -77,17 +77,6 @@ fn cholesky_lower_in_place(a: &mut [f64], k: usize) -> bool {
     true
 }
 
-/// `2^e` exactly for `e` in `-1074..=1023`, infinite above.
-fn pow2(e: i64) -> f64 {
-    if e > 1023 {
-        f64::INFINITY
-    } else if e >= -1022 {
-        f64::from_bits(((e + 1023) as u64) << 52)
-    } else {
-        f64::from_bits(1u64 << (e + 1074))
-    }
-}
-
 /// Number of 64-bit words in [`SuperAcc`]: `ceil((1023 + 1074 + 1) / 64) + 1 = 34`.
 pub const SUPER_ACC_WORDS: usize = 34;
 
@@ -426,40 +415,6 @@ impl SuperAcc {
         out
     }
 
-    /// The exact value as doubles that sum to it: each 32-bit half of a word
-    /// of the magnitude at its place (bit `b` is `2^(b - 1074)`), which a
-    /// double holds exactly, signed. Few are nonzero: those the values
-    /// summed reach. A part past the largest double is infinite.
-    #[allow(clippy::needless_range_loop)]
-    pub(crate) fn components(&self) -> Vec<f64> {
-        let neg = (self.words[SUPER_ACC_WORDS - 1] >> 63) != 0;
-        let mag = if neg {
-            let mut m = [0u64; SUPER_ACC_WORDS];
-            let mut carry = true;
-            for i in 0..SUPER_ACC_WORDS {
-                let (v, c) = (!self.words[i]).overflowing_add(u64::from(carry));
-                m[i] = v;
-                carry = c;
-            }
-            m
-        } else {
-            self.words
-        };
-        let sign = if neg { -1.0 } else { 1.0 };
-        let mut out = Vec::new();
-        for (i, &w) in mag.iter().enumerate() {
-            for half in 0..2 {
-                let c = (w >> (32 * half)) & 0xffff_ffff;
-                if c == 0 {
-                    continue;
-                }
-                let e = (64 * i + 32 * half) as i64 - 1074;
-                out.push(sign * (c as f64) * pow2(e));
-            }
-        }
-        out
-    }
-
     /// Round the exact accumulated value once to nearest IEEE-754 `f64`
     /// (ties to even).
     #[allow(clippy::needless_range_loop)]
@@ -628,9 +583,10 @@ impl ExactGramAcc {
     /// c_ij = (W·S_ij − S_i·S_j) / W²
     /// ```
     ///
-    /// with the numerator formed in exact expansion arithmetic from the
-    /// sums' exact parts and rounded once, then divided by `W²`: a few
-    /// rounding errors of `c_ij` itself, at any offset of the columns. The
+    /// with numerator and denominator exact, as whole numbers of any size,
+    /// and the quotient rounded once, at any offset of the columns and any
+    /// weight. As doubles `W·S_ij` passes the largest one at a weight of
+    /// `1e55` on a value of `1e100`, and the read panicked. The
     /// raw form, `S_ij/W − m_i m_j` in doubles, loses every digit of the
     /// spread once the offset's square passes it by `2^53`.
     pub fn to_ewcov(&self) -> EwCov {
@@ -641,24 +597,16 @@ impl ExactGramAcc {
             return out;
         }
         let means: Vec<f64> = self.sx.iter().map(|s| s.to_f64() / w).collect();
-        let w_parts = self.w_sum.components();
-        let sx_parts: Vec<Vec<f64>> = self.sx.iter().map(SuperAcc::components).collect();
+        let whole = Whole::of(&self.w_sum);
+        let sx: Vec<Whole> = self.sx.iter().map(Whole::of).collect();
+        let den = Whole::sum_of_products(&[(1, &whole, &whole)]);
         let mut lower = Vec::with_capacity(self.sxx.len());
         let mut idx = 0;
         for i in 0..self.k {
             for j in 0..=i {
-                let mut num = Expansion::new();
-                for &a in &w_parts {
-                    for b in self.sxx[idx].components() {
-                        exp_add_prod(&mut num, a, b);
-                    }
-                }
-                for &a in &sx_parts[i] {
-                    for &b in &sx_parts[j] {
-                        exp_add_prod(&mut num, -a, b);
-                    }
-                }
-                lower.push(num.value() / w / w);
+                let sxx = Whole::of(&self.sxx[idx]);
+                let num = Whole::sum_of_products(&[(1, &whole, &sxx), (-1, &sx[i], &sx[j])]);
+                lower.push(open::div_rn(&num, &den));
                 idx += 1;
             }
         }
@@ -2223,6 +2171,7 @@ pub fn merge_isotonic(shards: &[&Isotonic]) -> Result<Isotonic, String> {
 mod open;
 mod whole;
 pub use open::OpenEwCov;
+use whole::Whole;
 
 #[cfg(test)]
 mod contract_tests;

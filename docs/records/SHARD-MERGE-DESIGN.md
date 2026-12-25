@@ -60,7 +60,9 @@ Achieving invariance across arbitrary shardings has two distinct levels:
 >   (2026-12-09):* it now forms `W·Sxx − Sx·Sxᵀ` from the sums' exact parts in expansion arithmetic,
 >   rounds it once and divides by `W²`; at offset `1e8` it matches the oracle's exactly rounded
 >   co-moment within 8 rounding errors (`exact_gram_centres_exactly_at_an_offset_of_1e8`). The
->   `SuperAcc` column below predates the fix.
+>   `SuperAcc` column below predates the fix. *Since PLAN 1050* both are whole numbers of any size and
+>   their quotient is rounded once: as doubles `W·Sxx` overflowed at a weight of `1e55` on a value of
+>   `1e100`.
 > - `merge_audit_moments` rounds each shard's rescaled moments, its deviation `d`, and the `d²`, `d³`,
 >   `d⁴` and cross terms to `f64` before the exact sum: it is permutation-invariant, but not exact (its
 >   doc now says so).

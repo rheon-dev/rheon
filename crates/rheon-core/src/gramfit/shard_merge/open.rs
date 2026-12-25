@@ -27,7 +27,11 @@
 //! ties to even ([`div_rn`]). The mean's low part is the remainder
 //! `S_i − m_i·W`, exact, divided the same way. One state opened and
 //! finalized is its own weight, squared-weight sum, means and co-moments
-//! to the bit: its numerator is `w²·c` exactly.
+//! to the bit: its numerator is `w²·c` exactly. That holds while the
+//! products summed above stay clear of the smallest doubles. A two-product
+//! loses what lies under `2^-1074`, so where a weight times a moment is
+//! below about `2^-969` the sums themselves are rounded, and the quotient is
+//! the nearest double to theirs.
 //!
 //! The cost is on the merge alone: 272 bytes an accumulator in memory, `2 +
 //! k + k(k+1)` of them for `k` columns (`2 + 3k` for the diagonal form),

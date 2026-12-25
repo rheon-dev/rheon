@@ -4,7 +4,7 @@
 use dashu_float::FBig;
 
 use super::super::open::div_rn;
-use super::super::{merge_ewcov_diags, merge_ewcovs};
+use super::super::{ExactGramAcc, merge_ewcov_diags, merge_ewcovs};
 use super::*;
 use crate::ewcov::{EwCov, EwCovDiag};
 
@@ -207,7 +207,8 @@ fn a_quotient_half_way_goes_to_the_even_double() {
 /// One row a shard, at weights and values up to the `1e100` a row may have:
 /// `W²x²` passes the largest double, where the merge panicked; and at a
 /// weight of `8e-100` on a value of `5e-217`, where it took some ten million
-/// steps for one mean. Release 2.2.0 has both.
+/// steps for one mean. Release 2.2.0 has both. The per-row prototype,
+/// [`ExactGramAcc`], fed the same rows, reads the same moments.
 #[test]
 fn shards_at_the_ends_of_the_range_merge() {
     for rows in [
@@ -234,13 +235,25 @@ fn shards_at_the_ends_of_the_range_merge() {
         let got = merge_ewcovs(&[&full[0], &full[1]]).unwrap();
         let diag = full.each_ref().map(EwCovDiag::of);
         let var = merge_ewcov_diags(&[&diag[0], &diag[1]]).unwrap();
+        let mut rowwise = ExactGramAcc::new(2);
+        for (x, w) in &pairs {
+            rowwise.update(x, *w);
+        }
+        let raw = rowwise.to_ewcov();
         near(got.n_eff(), w, "weight");
+        near(raw.n_eff(), w, "prototype weight");
         for i in 0..2 {
             near(got.mean(i), m[i].0, "mean");
             near(var.mean(i), m[i].0, "diagonal mean");
             near(var.comoment(i), c[2 * i], "variance");
+            near(raw.mean(i), m[i].0, "prototype mean");
             for j in 0..=i {
                 near(got.comoments().get(2, i, j), c[i + j], "co-moment");
+                near(
+                    raw.comoments().get(2, i, j),
+                    c[i + j],
+                    "prototype co-moment",
+                );
             }
         }
     }

@@ -1780,9 +1780,20 @@ functions or window operators, outside the `Moves:` grammar.
   past the largest double, and the merge panicked. At a weight of `8e-100` and
   a value of `5e-217` the products were below the smallest ordinary double, and
   finding one mean took some ten million steps. The products are now whole
-  numbers of any size, so each merged mean and co-moment is its exact sums'
-  quotient, rounded once, at every weight and value a row may have. Where the
-  products stayed in range the merge gives the same bits as before.
+  numbers of any size, so each merged mean and co-moment is the quotient of
+  its sums, rounded once, at every weight and value a row may have. The sums
+  are exact while a weight times a value stays clear of the smallest doubles
+  (above about `1e-292`); below that they lose their last bits, as a double
+  does there. Where the products stayed in range the merge gives the same bits
+  as before, but for a mean or co-moment itself below `2.2e-308`, which was
+  rounded twice and is now rounded once. `ExactGramAcc`, the per-row prototype
+  kept for measurement, had the same overflow and takes the same quotient; its
+  co-moments, rounded three times before, move in their last bits. *Cost*:
+  finalizing a merge of 8 shards takes 0.97 million instructions in place of
+  0.47 at 3 columns, and 21.7 million in place of 14.4 at 20, with the same
+  bits (release build, arm64, instructions retired, since the machine was
+  busy). The clock, read on that busy machine, gave some 45 us for 30 at 3
+  columns, and 1.2 to 1.4 ms for 1.3 to 1.6 at 20.
 
 - **`lasso` reaches its optimum on correlated features, at every penalty**
   (PLAN 908, SLV-02). Coordinate descent closes on the optimum by a factor a
