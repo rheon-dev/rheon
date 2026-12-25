@@ -221,6 +221,7 @@ fn no_row_is_reported_smoothed_while_the_read_is_withheld() {
             },
         );
         c.min_weight = min_weight;
+        c.learn = false;
         let mut m = Hmm::new(c).unwrap();
         let mut out = Smoothed::default();
         for i in 0..8 {
@@ -228,9 +229,8 @@ fn no_row_is_reported_smoothed_while_the_read_is_withheld() {
             let step = m.step(&row(i, 1, 2), &[], 1.0, weight);
             out.emitted.clear();
             assert!(m.smoothed_into(&mut out));
-            let read = step.pred.iter().all(|v| v.is_finite());
-            assert_eq!(read, min_weight == 0.0 && i > 0 || read, "row {i}");
             if min_weight > 0.0 {
+                assert!(step.pred.iter().all(|v| v.is_nan()), "row {i}");
                 assert_eq!(out.emitted, [false], "row {i}");
             } else if i > 2 {
                 assert_eq!(out.emitted, [true], "row {i}");
@@ -304,9 +304,10 @@ fn a_spherical_rows_likelihood_adds_the_ridge_to_the_variance() {
     );
 }
 
-/// Under `params` a state learns only what it names: with two states far
-/// apart the row is wholly the near one's, whose mean (or variance) takes it
-/// at the row's weight, and the other is left to the bit.
+/// Under `params` a state learns only what it names, at the row's weight times
+/// the state's posterior: a mean moves to the mean of what it held and the
+/// row, a variance to that of the squares about the mean that stays. A
+/// covariance alone is learned here under a covariance prior.
 #[test]
 fn a_partial_update_gives_each_state_its_share_of_the_row() {
     for covariance in [
@@ -315,45 +316,68 @@ fn a_partial_update_gives_each_state_its_share_of_the_row() {
         HmmCovariance::Spherical,
     ] {
         for params in ["m", "c"] {
-            let mut c = given(1, 2, covariance);
-            c.means = Some(vec![0.0, 1000.0]);
-            c = extras(
-                c,
+            let c = extras(
+                given(1, 2, covariance),
                 HmmCfgExtras {
                     params: Some(params.into()),
+                    covariance_prior: (params == "c").then(|| {
+                        vec![
+                            1.0;
+                            if covariance == HmmCovariance::Spherical {
+                                2
+                            } else {
+                                1
+                            }
+                        ]
+                    }),
+                    covariance_weight: (params == "c").then_some(3.0),
                     ..Default::default()
                 },
             );
             let mut m = Hmm::new(c).unwrap();
-            let read = |m: &Hmm, s: usize| -> (f64, f64) {
+            // Each state's weight, mean and variance.
+            let read = |m: &Hmm, s: usize| -> (f64, f64, f64) {
                 match covariance {
                     HmmCovariance::Full => {
                         let c = m.state_cov(s).unwrap();
-                        (c.mean(0), c.comoments().packed()[0])
+                        (c.n_eff(), c.mean(0), c.comoments().packed()[0])
                     }
                     HmmCovariance::Diagonal => {
                         let c = m.state_diag(s).unwrap();
-                        (c.mean(0), c.var(0))
+                        (c.n_eff(), c.mean(0), c.var(0))
                     }
                     _ => {
                         let c = m.state_spherical(s).unwrap();
-                        (c.means()[0], c.var())
+                        (c.n_eff(), c.means()[0], c.var())
                     }
                 }
             };
-            let far = read(&m, 1);
-            let near = read(&m, 0);
-            m.step(&[3.0], &[], 1.0, 2.0);
-            let what = format!("{covariance:?} {params}");
-            assert_eq!(m.filtered(), [1.0, 0.0], "{what}");
-            assert_eq!(read(&m, 1), far, "{what}");
-            let got = read(&m, 0);
-            // The given state weighs 1 (`means_weight`), the row 2.
-            if params == "m" {
-                assert!((got.0 - 2.0).abs() < 1e-12, "{what}: {}", got.0);
-            } else {
-                assert_eq!(got.0, near.0, "{what}");
-                assert!(got.1 != near.1 && got.1.is_finite(), "{what}: {}", got.1);
+            // Two rows: the second moves states that hold the first.
+            for (x, weight) in [(1.5, 2.0), (2.7, 0.5)] {
+                let before = [read(&m, 0), read(&m, 1)];
+                m.step(&[x], &[], 1.0, weight);
+                let post = m.filtered().to_vec();
+                for s in 0..2 {
+                    let what = format!("{covariance:?} {params} {x} state {s}");
+                    let (w, mean, var) = before[s];
+                    let share = weight * post[s];
+                    assert!(share > 1e-3, "{what}: both states take a share");
+                    let got = read(&m, s);
+                    let (want_mean, want_var) = if params == "m" {
+                        ((w * mean + share * x) / (w + share), var)
+                    } else {
+                        (mean, (w * var + share * (x - mean).powi(2)) / (w + share))
+                    };
+                    assert!((got.0 - (w + share)).abs() < 1e-12, "{what}: {}", got.0);
+                    assert!((got.1 - want_mean).abs() < 1e-12, "{what}: {}", got.1);
+                    if params == "c" {
+                        assert!(
+                            (got.2 - want_var).abs() < 1e-12,
+                            "{what}: {} {want_var}",
+                            got.2
+                        );
+                    }
+                }
             }
         }
     }
@@ -409,6 +433,13 @@ fn a_row_no_pair_of_states_explains_adds_no_transition() {
     c.means = Some(vec![0.0, 1.0, 1000.0]);
     c.transition = Some([0.5, 0.5, 0.0].repeat(3));
     c.transition_prior = 0.0;
+    let c = extras(
+        c,
+        HmmCfgExtras {
+            params: Some("t".into()),
+            ..Default::default()
+        },
+    );
     let mut m = Hmm::new(c).unwrap();
     m.p = vec![0.5, 0.5, 0.0];
     let out = m.step(&[1000.0], &[], 1.0, 1.0);

@@ -5654,3 +5654,45 @@ function = "Kalman::finish_nonlinear_row"
 mutation = "replace > with >="
 line_has = "if self.cfg.standardize && weight > 0.0 {"
 why = """without `standardize` `follow_the_moments` finds no drift and returns, and a row of weight 0 leaves the moments where the last row's call left them"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm.rs"
+function = "HmmCfg::validate"
+mutation = "replace + with *"
+line_has = ".flat_map(|i| ((i + 1)..d).map(move |j| (i, j)))"
+why = """`i * 1` adds the diagonal, whose entry differs from itself by 0, or by NaN, which is above no tolerance"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm.rs"
+function = "Hmm::build"
+mutation = "replace && with ||"
+line_has = "let mut states = if !spherical && !diagonal {"
+why = """it decides only the capacity reserved for a list that is filled by `push` either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm.rs"
+function = "Hmm::build"
+mutation = "delete !"
+line_has = "let mut states = if !spherical && !diagonal {"
+why = """it decides only the capacity reserved for a list that is filled by `push` either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm.rs"
+function = "Hmm::smoothed_read"
+mutation = "replace - with /"
+line_has = "pred.len() >= k && pred[pred.len() - k..].iter().all(|v| v.is_finite())"
+why = """the longer tail adds outputs that are numbers wherever the smoothed ones, the last `k`, are: a read that fails or is withheld leaves every output NaN"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm.rs"
+function = "Hmm::update_states"
+mutation = "replace += with -="
+line_has = "self.solve_failures += 1;"
+why = """never reached: a factor's update fails only on a step past every number, and the row it follows was read, so it has a finite density under each state (values past 1e100 are missing)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm.rs"
+function = "Hmm::update_states"
+mutation = "replace += with *="
+line_has = "self.solve_failures += 1;"
+why = """never reached: a factor's update fails only on a step past every number, and the row it follows was read, so it has a finite density under each state (values past 1e100 are missing)"""
