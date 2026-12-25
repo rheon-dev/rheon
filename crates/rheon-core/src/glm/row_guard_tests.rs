@@ -106,3 +106,11 @@ fn a_history_is_short_under_the_row_and_under_one_of_its_rows_with_some_spread()
     m.x_weight = vec![2.0];
     assert!(!m.short_history(0, 0.5, 3.0));
 }
+
+/// A late row's age is held for the next step, with its clock.
+#[test]
+fn a_late_rows_age_is_held_for_the_next_step() {
+    let mut m = Glm::new(super::tests::cfg_of(GlmFamily::Poisson, 2, 0)).unwrap();
+    OnlineModel::hold_row_age(&mut m, 0.5, 2.0);
+    assert_eq!(m.row_age.take_both(), Some((0.5, 2.0)));
+}
