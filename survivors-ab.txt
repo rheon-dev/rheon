@@ -57,52 +57,9 @@ crates/rheon-core/src/krls/window.rs:407:28: replace && with || in WindowState::
 crates/rheon-core/src/krls/window.rs:407:33: replace > with >= in WindowState::resize_ridge
 crates/rheon-core/src/krls/window.rs:468:28: replace && with || in WindowState::solve
 crates/rheon-core/src/krls/window.rs:468:22: replace > with >= in WindowState::solve
-crates/rheon-core/src/krls/window.rs:470:61: replace * with / in WindowState::solve
-crates/rheon-core/src/krls/window.rs:470:56: replace + with - in WindowState::solve
-crates/rheon-core/src/krls/window.rs:470:56: replace + with * in WindowState::solve
-crates/rheon-core/src/krls/window.rs:472:33: replace / with % in WindowState::solve
-crates/rheon-core/src/krls/window.rs:472:33: replace / with * in WindowState::solve
-crates/rheon-core/src/krls/window.rs:475:29: replace -= with += in WindowState::solve
-crates/rheon-core/src/krls/window.rs:475:29: replace -= with /= in WindowState::solve
-crates/rheon-core/src/krls/window.rs:475:36: replace * with + in WindowState::solve
-crates/rheon-core/src/krls/window.rs:475:36: replace * with / in WindowState::solve
-crates/rheon-core/src/krls/window.rs:504:46: replace / with % in WindowState::judge
 crates/rheon-core/src/krls/window.rs:504:46: replace / with * in WindowState::judge
-crates/rheon-core/src/krls/window.rs:504:33: replace * with + in WindowState::judge
 crates/rheon-core/src/krls/window.rs:504:33: replace * with / in WindowState::judge
-crates/rheon-core/src/krls/window.rs:518:9: replace WindowState::has_shape -> bool with true
-crates/rheon-core/src/krls/window.rs:518:9: replace WindowState::has_shape -> bool with false
-crates/rheon-core/src/krls/window.rs:521:48: replace > with == in WindowState::has_shape
-crates/rheon-core/src/krls/window.rs:521:48: replace > with < in WindowState::has_shape
-crates/rheon-core/src/krls/window.rs:521:48: replace > with >= in WindowState::has_shape
-crates/rheon-core/src/krls/window.rs:528:13: replace || with && in WindowState::has_shape
-crates/rheon-core/src/krls/window.rs:527:13: replace || with && in WindowState::has_shape
-crates/rheon-core/src/krls/window.rs:526:13: replace || with && in WindowState::has_shape
-crates/rheon-core/src/krls/window.rs:525:25: replace != with == in WindowState::has_shape
-crates/rheon-core/src/krls/window.rs:525:30: replace * with + in WindowState::has_shape
-crates/rheon-core/src/krls/window.rs:525:30: replace * with / in WindowState::has_shape
-crates/rheon-core/src/krls/window.rs:526:29: replace != with == in WindowState::has_shape
-crates/rheon-core/src/krls/window.rs:526:34: replace * with + in WindowState::has_shape
-crates/rheon-core/src/krls/window.rs:526:34: replace * with / in WindowState::has_shape
-crates/rheon-core/src/krls/window.rs:527:33: replace != with == in WindowState::has_shape
-crates/rheon-core/src/krls/window.rs:528:31: replace != with == in WindowState::has_shape
 crates/rheon-core/src/krls/window.rs:536:13: replace || with && in WindowState::has_shape
-crates/rheon-core/src/krls/window.rs:535:13: replace || with && in WindowState::has_shape
-crates/rheon-core/src/krls/window.rs:534:13: replace || with && in WindowState::has_shape
 crates/rheon-core/src/krls/window.rs:533:13: replace || with && in WindowState::has_shape
-crates/rheon-core/src/krls/window.rs:532:12: delete ! in WindowState::has_shape
-crates/rheon-core/src/krls/window.rs:533:16: delete ! in WindowState::has_shape
-crates/rheon-core/src/krls/window.rs:534:16: delete ! in WindowState::has_shape
-crates/rheon-core/src/krls/window.rs:534:53: replace && with || in WindowState::has_shape
-crates/rheon-core/src/krls/window.rs:534:59: replace > with == in WindowState::has_shape
-crates/rheon-core/src/krls/window.rs:534:59: replace > with < in WindowState::has_shape
-crates/rheon-core/src/krls/window.rs:534:59: replace > with >= in WindowState::has_shape
-crates/rheon-core/src/krls/window.rs:535:16: delete ! in WindowState::has_shape
-crates/rheon-core/src/krls/window.rs:536:16: delete ! in WindowState::has_shape
 crates/rheon-core/src/krls/window.rs:536:41: replace && with || in WindowState::has_shape
-crates/rheon-core/src/krls/window.rs:536:55: replace > with == in WindowState::has_shape
-crates/rheon-core/src/krls/window.rs:536:55: replace > with < in WindowState::has_shape
 crates/rheon-core/src/krls/window.rs:536:55: replace > with >= in WindowState::has_shape
-crates/rheon-core/src/krls/window.rs:541:41: replace <= with > in WindowState::has_shape
-crates/rheon-core/src/krls/window.rs:541:36: replace + with - in WindowState::has_shape
-crates/rheon-core/src/krls/window.rs:541:36: replace + with * in WindowState::has_shape
