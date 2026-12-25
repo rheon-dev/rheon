@@ -221,3 +221,115 @@ fn struck_nodes_leave_the_system_of_the_rest() {
         }
     }
 }
+
+/// The trait's reports: a null with no floor to name it is unidentified, the
+/// noise gate's form is kept, and the state-cap warning and cap are held.
+#[test]
+fn the_trait_names_unidentified_nulls_and_keeps_the_form_warning_and_cap() {
+    let mut m = Hawkes::new(HawkesCfg {
+        min_weight: 2.0,
+        ..cfg(2, &[1.0])
+    })
+    .unwrap();
+    for (n_eff, want) in [
+        (3.0, crate::Reason::NotIdentified),
+        (1.0, crate::Reason::None),
+    ] {
+        let mut step = Step {
+            withheld: crate::Reason::None,
+            target_n_eff: Vec::new(),
+            target_kish: Vec::new(),
+            pred: vec![f64::NAN; 2],
+            n_eff,
+            extra: None,
+        };
+        OnlineModel::name_nulls(&m, &mut step);
+        assert_eq!(step.withheld, want, "{n_eff}");
+    }
+    OnlineModel::set_inflation_form(&mut m, crate::InflationForm::Bound);
+    assert_eq!(m.inflation_form, crate::InflationForm::Bound);
+    assert!(!m.state_warned());
+    m.mark_state_warned();
+    assert!(m.state_warned());
+    for cap in [Some(1234), None] {
+        m.set_state_cap(cap);
+        assert_eq!(m.cfg.max_state_bytes, cap);
+    }
+}
+
+/// A clock window's state is counted at the rows it holds and grows by one
+/// row's bytes, and its span is inclusive only under `closed="both"`; no other
+/// model has either.
+#[test]
+fn a_clock_window_reports_its_bytes_and_span() {
+    for (closed, inclusive) in [(WindowClosed::Right, false), (WindowClosed::Both, true)] {
+        let mut m = Hawkes::new(HawkesCfg {
+            window_clock: Some(100.0),
+            closed,
+            ..cfg(2, &[1.0])
+        })
+        .unwrap();
+        for mark in [1.0, 0.0, 1.0] {
+            m.step(&[], &[Some(mark), Some(1.0)], 1.0, 1.0);
+        }
+        let rows = m.window_rows();
+        assert_eq!(rows, 3);
+        let at = Hawkes::clock_state_bytes(2, 1, rows);
+        let held = m.held_state().unwrap();
+        assert_eq!(held, (at, m.cfg.cap()));
+        assert_eq!(
+            m.state_row_bytes(),
+            Some(Hawkes::clock_state_bytes(2, 1, rows + 1) - at)
+        );
+        let span = m.state_clock_span().unwrap();
+        assert_eq!((span.span, span.inclusive), (100.0, inclusive));
+        assert!(span.span_ns.is_none() && !span.clears_on_gap);
+    }
+    let flat = Hawkes::new(cfg(2, &[1.0])).unwrap();
+    assert_eq!(flat.held_state(), None);
+    assert_eq!(flat.state_row_bytes(), None);
+    assert!(flat.state_clock_span().is_none());
+}
+
+/// The inflation counts the coefficients of the nodes with an event in the
+/// window, not of those without one.
+#[test]
+fn the_inflation_counts_only_nodes_with_events_in_the_window() {
+    let mut m = Hawkes::new(HawkesCfg {
+        window_events: Some(10),
+        ..cfg(2, &[1.0])
+    })
+    .unwrap();
+    for _ in 0..4 {
+        m.step(&[], &[Some(1.0), Some(0.0)], 1.0, 1.0);
+    }
+    let mut out = Vec::new();
+    assert!(m.error_inflation_into(&mut out));
+    let want = m.inflation_form.ratio(2.0, m.node_events_kish(0));
+    assert_eq!(out[0], want.unwrap());
+    assert_eq!(out[1], f64::INFINITY);
+}
+
+/// Under decay, a read some clock ahead is the step that reaches it: the sums
+/// decayed together, then the same solve.
+#[test]
+fn a_decayed_read_ahead_is_the_step_to_that_clock() {
+    let mut g = crate::SplitMix64::new(52);
+    let mut m = Hawkes::new(HawkesCfg {
+        decay: Decay::Halflife(4.0),
+        ..cfg(2, &[1.0, 3.0])
+    })
+    .unwrap();
+    for _ in 0..60 {
+        let y = [0.4, 0.3].map(|p| Some(f64::from(u8::from(g.uniform() < p))));
+        m.step(&[], &y, 2.0 * g.uniform(), 1.0);
+    }
+    for d in [0.3, 2.0, 9.0] {
+        let ahead = m.predict(&[], d).pred;
+        let step = m.clone().step(&[], &[Some(0.0), Some(0.0)], d, 1.0).pred;
+        assert!(ahead.iter().all(|p| p.is_finite()), "{d}: {ahead:?}");
+        for (a, b) in ahead.iter().zip(&step) {
+            assert!((a - b).abs() <= 1e-9 * b.abs(), "{d}: {a} {b}");
+        }
+    }
+}
