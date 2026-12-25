@@ -187,8 +187,6 @@ mod heuristic_tests;
 #[cfg(test)]
 mod season_tests;
 #[cfg(test)]
-mod shape_tests;
-#[cfg(test)]
 mod start_tests;
 #[cfg(test)]
 mod uneven_tests;
@@ -2700,3 +2698,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod shape_tests;
