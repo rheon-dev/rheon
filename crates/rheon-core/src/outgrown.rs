@@ -57,3 +57,7 @@ impl State {
 #[cfg(test)]
 #[path = "outgrown_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "outgrown_caps_tests.rs"]
+mod caps_tests;

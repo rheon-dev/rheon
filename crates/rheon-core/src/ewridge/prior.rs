@@ -1750,3 +1750,6 @@ impl EwRidge {
 
 #[cfg(test)]
 mod sweep_af_finish_tests;
+
+#[cfg(test)]
+mod centre_tests;

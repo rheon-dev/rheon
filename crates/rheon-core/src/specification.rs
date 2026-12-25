@@ -484,7 +484,7 @@ impl Specification {
     }
 
     fn n_kish(&self) -> Option<f64> {
-        (self.w2 > 0.0).then(|| self.w * self.w / self.w2)
+        (self.w2 > 0.0).then_some(self.w * self.w / self.w2)
     }
 
     /// Ljung and Box's `Q` over the tested lags, or Box and Pierce's where

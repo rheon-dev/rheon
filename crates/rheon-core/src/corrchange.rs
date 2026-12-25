@@ -4018,3 +4018,7 @@ mod tests;
 #[cfg(test)]
 #[path = "corrchange_survivor_tests.rs"]
 mod survivor_tests;
+
+#[cfg(test)]
+#[path = "corrchange_remedy_tests.rs"]
+mod remedy_tests;

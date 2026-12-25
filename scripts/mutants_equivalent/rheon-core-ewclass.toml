@@ -49,7 +49,7 @@ the matrix (its co-moments and ridge are finite), and its own score is \
 file = "crates/rheon-core/src/ewclass.rs"
 function = "EwClass::shrink_pooled"
 mutation = "replace > with >="
-line_has = "let n = (q_sum > 0.0).then(|| w_sum * w_sum / q_sum);"
+line_has = "let n = (q_sum > 0.0).then_some(w_sum * w_sum / q_sum);"
 columns = [24]
 why = """`q_sum == 0` only with no class of weight, where `seen` is empty and \
 the matrix is not shrunk (the caller has total weight)"""

@@ -23,6 +23,12 @@ struct GhCols {
     g_var2: Vec<f64>,
     h_var2: Vec<f64>,
     gh_cov2: Vec<f64>,
+    /// What the rows ask of a step ([`super::RowHessian`]), left out where
+    /// that is their mean Hessian either way.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    up: Vec<f64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    down: Vec<f64>,
 }
 
 impl GhCols {
@@ -36,6 +42,23 @@ impl GhCols {
         self.g_var2.push(g.g_var2);
         self.h_var2.push(g.h_var2);
         self.gh_cov2.push(g.gh_cov2);
+        self.up.push(g.up);
+        self.down.push(g.down);
+    }
+
+    /// Leave out `up` and `down` where they say no more than `h_mean`: always
+    /// outside softmax, and under it from the `lambda_value` that no row's
+    /// bound passes.
+    fn leave_out_bounds(&mut self) {
+        let same = |a: &[f64]| {
+            a.iter()
+                .zip(&self.h_mean)
+                .all(|(a, h)| a.to_bits() == h.to_bits())
+        };
+        if same(&self.up) && same(&self.down) {
+            self.up.clear();
+            self.down.clear();
+        }
     }
 
     fn len(&self, what: &str, hessians: bool) -> Result<usize, String> {
@@ -52,7 +75,11 @@ impl GhCols {
             self.h_var2.len(),
             self.gh_cov2.len(),
         ];
-        if all_of_len(n, &grad) && all_of_len(if hessians { n } else { 0 }, &hess) {
+        let bounds = [self.up.len(), self.down.len()];
+        if all_of_len(n, &grad)
+            && all_of_len(if hessians { n } else { 0 }, &hess)
+            && (all_of_len(0, &bounds) || hessians && all_of_len(n, &bounds))
+        {
             Ok(n)
         } else {
             Err(format!(
@@ -72,6 +99,8 @@ impl GhCols {
             g_var2: self.g_var2[i],
             h_var2: self.h_var2[i],
             gh_cov2: self.gh_cov2[i],
+            up: *self.up.get(i).unwrap_or(&self.h_mean[i]),
+            down: *self.down.get(i).unwrap_or(&self.h_mean[i]),
         }
     }
 
@@ -223,6 +252,9 @@ impl From<&SgtTree> for SgtTreeCols {
                     c.push_observers(o, GhCols::push);
                 }
             }
+        }
+        for gh in [&mut c.since, &mut c.stats, &mut c.slot_gh] {
+            gh.leave_out_bounds();
         }
         c
     }

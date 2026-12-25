@@ -257,6 +257,8 @@ mod tests_523;
 mod tests_cache;
 #[cfg(test)]
 mod tests_span;
+#[cfg(test)]
+mod zero_first_row_tests;
 use big_nu::{BIG_NU, gamma_diff, ln_kernel, ln_sum_prod_1p};
 pub use birth::BocpdPriorLevel;
 pub use extras::BocpdCfgExtras;

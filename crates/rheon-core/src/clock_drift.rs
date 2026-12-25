@@ -155,7 +155,7 @@ impl ClockDrift {
     /// arrivals of weight have no spread (`C_aa = 0`): one row, or rows
     /// that all arrived at one time.
     pub fn slope(&self) -> Option<f64> {
-        (self.c_aa > 0.0).then(|| self.c_ad / self.c_aa)
+        (self.c_aa > 0.0).then_some(self.c_ad / self.c_aa)
     }
 
     /// Forget every row: a new session, a reset of the clock, or a gap past
@@ -336,7 +336,7 @@ mod tests {
             .zip(&om)
             .map(|(r, o)| o * (r.1 - ma) * (r.2 - md))
             .sum();
-        (Some(md), (caa > 0.0).then(|| cad / caa))
+        (Some(md), (caa > 0.0).then_some(cad / caa))
     }
 
     /// Rows of `(τ, a, d, w)` through the update, each step `τ_i − τ_{i−1}`.

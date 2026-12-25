@@ -145,7 +145,7 @@ the ring"""
 file = "crates/rheon-core/src/dependence.rs"
 function = "Dependence::read_into_with_scratch"
 mutation = "replace && with ||"
-line_has = "let mm_n = (want_mi_mm && tw2 > 0.0).then(|| tw * tw / tw2);"
+line_has = "let mm_n = (want_mi_mm && tw2 > 0.0).then_some(tw * tw / tw2);"
 why = """`mm_n` is used only where `mi_mm` was asked, and a size of 0 weight makes it \
 NaN or infinite, which `mi_from_slice` refuses as it does none"""
 
@@ -153,7 +153,7 @@ NaN or infinite, which `mi_from_slice` refuses as it does none"""
 file = "crates/rheon-core/src/dependence.rs"
 function = "Dependence::read_into_with_scratch"
 mutation = "replace > with >="
-line_has = "let mm_n = (want_mi_mm && tw2 > 0.0).then(|| tw * tw / tw2);"
+line_has = "let mm_n = (want_mi_mm && tw2 > 0.0).then_some(tw * tw / tw2);"
 why = """`mm_n` is used only where `mi_mm` was asked, and a size of 0 weight makes it \
 NaN or infinite, which `mi_from_slice` refuses as it does none"""
 

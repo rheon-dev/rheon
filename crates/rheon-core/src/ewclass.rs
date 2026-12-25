@@ -1512,7 +1512,7 @@ impl EwClass {
                 }
             }
         }
-        let n = (q_sum > 0.0).then(|| w_sum * w_sum / q_sum);
+        let n = (q_sum > 0.0).then_some(w_sum * w_sum / q_sum);
         let diag_arg = has_diag_m.then_some((&*m_pool, diag_at.as_slice()));
         let s = crate::shrink::intensity(sh, pooled, k, n, fourth.map(|f| (f, at)), diag_arg);
         let mut out_stack = [0.0_f64; 256];

@@ -144,7 +144,8 @@ def test_the_workflow_gates_every_push_and_pull_request_and_a_release_calls_it()
     call = release["jobs"]["budgets"]
     assert call["uses"] == "./.github/workflows/budgets.yml"
     assert call["with"]["release-check"] == "${{ needs.version.outputs.version }}"
-    assert "budgets" in release["jobs"]["publish"]["needs"]
+    assert "budgets" in release["jobs"]["ready"]["needs"]
+    assert "ready" in release["jobs"]["publish"]["needs"]
 
 
 #: The variables that stop the wall clock under the counts.
