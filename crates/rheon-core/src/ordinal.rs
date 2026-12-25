@@ -2684,3 +2684,7 @@ impl OnlineModel for Ordinal {
         1 + self.cfg.n_classes
     }
 }
+
+#[cfg(test)]
+#[path = "ordinal/serving_tests.rs"]
+mod serving_tests;
