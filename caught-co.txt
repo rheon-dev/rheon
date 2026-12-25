@@ -81,3 +81,21 @@ crates/rheon-core/src/ordinal.rs:889:13: replace && with || in <impl PartialEq f
 crates/rheon-core/src/ordinal.rs:888:13: replace && with || in <impl PartialEq for Ordinal>::eq
 crates/rheon-core/src/ordinal.rs:887:13: replace && with || in <impl PartialEq for Ordinal>::eq
 crates/rheon-core/src/ordinal.rs:886:13: replace && with || in <impl PartialEq for Ordinal>::eq
+crates/rheon-core/src/ordinal.rs:907:5: replace split -> (&'a[f64], f64) with (Vec::leak(Vec::new()), 0.0)
+crates/rheon-core/src/ordinal.rs:907:5: replace split -> (&'a[f64], f64) with (Vec::leak(Vec::new()), 1.0)
+crates/rheon-core/src/ordinal.rs:907:5: replace split -> (&'a[f64], f64) with (Vec::leak(Vec::new()), -1.0)
+crates/rheon-core/src/ordinal.rs:907:5: replace split -> (&'a[f64], f64) with (Vec::leak(vec![0.0]), 0.0)
+crates/rheon-core/src/ordinal.rs:907:5: replace split -> (&'a[f64], f64) with (Vec::leak(vec![0.0]), 1.0)
+crates/rheon-core/src/ordinal.rs:907:5: replace split -> (&'a[f64], f64) with (Vec::leak(vec![0.0]), -1.0)
+crates/rheon-core/src/ordinal.rs:907:5: replace split -> (&'a[f64], f64) with (Vec::leak(vec![1.0]), 0.0)
+crates/rheon-core/src/ordinal.rs:907:5: replace split -> (&'a[f64], f64) with (Vec::leak(vec![1.0]), 1.0)
+crates/rheon-core/src/ordinal.rs:907:5: replace split -> (&'a[f64], f64) with (Vec::leak(vec![1.0]), -1.0)
+crates/rheon-core/src/ordinal.rs:907:5: replace split -> (&'a[f64], f64) with (Vec::leak(vec![-1.0]), 0.0)
+crates/rheon-core/src/ordinal.rs:907:5: replace split -> (&'a[f64], f64) with (Vec::leak(vec![-1.0]), 1.0)
+crates/rheon-core/src/ordinal.rs:907:5: replace split -> (&'a[f64], f64) with (Vec::leak(vec![-1.0]), -1.0)
+crates/rheon-core/src/ordinal.rs:2637:13: delete field pred from struct Step expression in <impl OnlineModel for Ordinal>::predict
+crates/rheon-core/src/ordinal.rs:2638:13: delete field n_eff from struct Step expression in <impl OnlineModel for Ordinal>::predict
+crates/rheon-core/src/ordinal.rs:649:26: replace * with / in OrdinalCfg::validate
+crates/rheon-core/src/ordinal.rs:649:58: replace + with - in OrdinalCfg::validate
+crates/rheon-core/src/ordinal.rs:649:58: replace + with * in OrdinalCfg::validate
+crates/rheon-core/src/ordinal.rs:885:13: replace && with || in <impl PartialEq for Ordinal>::eq
