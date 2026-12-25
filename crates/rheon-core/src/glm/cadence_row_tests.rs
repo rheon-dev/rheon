@@ -22,6 +22,10 @@ struct Longhand {
     pen_held: [f64; 3],
     info: f64,
     beta: Vec<f64>,
+    /// The rows' decayed weights and squared weights, `Σ λ^age` and
+    /// `Σ λ^(2 age)`, before the row.
+    w: f64,
+    d: f64,
 }
 
 impl Longhand {
@@ -36,6 +40,8 @@ impl Longhand {
             pen_held: [0.0; 3],
             info: 0.0,
             beta: vec![0.0; 3],
+            w: 0.0,
+            d: 0.0,
         }
     }
 
@@ -64,6 +70,14 @@ impl Longhand {
         let q: f64 = z.iter().zip(&a).map(|(u, v)| u * v).sum();
         let shrink = 1.0 + mu * q;
         let qp = q / shrink;
+        // The share of the fit's variance that decay leaves, `λ d / w`.
+        let rho = if self.w > 0.0 {
+            self.lam * self.d / self.w
+        } else {
+            1.0
+        };
+        self.w = self.lam * self.w + 1.0;
+        self.d = self.lam * self.lam * self.d + 1.0;
         let mut mult = s;
         if self.second_order {
             let v = q - a
@@ -71,7 +85,7 @@ impl Longhand {
                 .zip(self.pen_held)
                 .map(|(a, p)| p * a * a)
                 .sum::<f64>();
-            mult -= 0.5 * mu * v.clamp(0.0, 1.0 / 16.0);
+            mult -= 0.5 * mu * (rho * v.max(0.0)).min(1.0 / 16.0);
         }
         let moved = mult * qp;
         let step = if moved.abs() > self.cap {
@@ -135,6 +149,7 @@ fn a_cadences_row_is_its_definition() {
         (1.0, 0.04, false),
         (1.0, f64::INFINITY, true),
         (0.97, 0.04, false),
+        (0.97, f64::INFINITY, true),
     ] {
         let every = 9;
         let mut m = model(lam, cap, second_order, every);
@@ -209,7 +224,7 @@ fn a_guarded_step_is_counted() {
     let mut m = model(1.0, f64::INFINITY, false, 100);
     m.work.unguarded = false;
     m.step(&[0.5, -0.5], &[Some(500.0)], 1.0, 1.0);
-    assert!(m.work.guarded > 0);
+    assert_eq!(m.work.guarded, 1);
 }
 
 /// A block held at penalty `pen`, with the steps `score`, for the next solve.
@@ -300,7 +315,9 @@ fn the_first_period_waits_for_its_share_of_the_weight() {
 
 /// A feature of `1e-160` has a mean square of `1e-320`, whose ridge of `1e-10`
 /// underflows to 0: with no intercept to hold, `G + P` has no factor, the
-/// target does not join the cadence, and each row's failure is counted.
+/// target does not join the cadence, and each row's failure is counted. Such
+/// a row's products are below the doubles, so learning nothing of it is
+/// accepted.
 #[test]
 fn a_penalty_that_underflows_leaves_no_factor_to_join_with() {
     let c = GlmCfg {

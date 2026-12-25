@@ -395,7 +395,8 @@ fn a_move_of_exactly_a_quarter_is_not_ownership() {
 /// over a design symmetric in the two features: the one that comes first is
 /// watched. Deleting it moves the fit by under 1/4 at every row, and the
 /// check commits; deleting the other moves a row at `(0, 1000)`, of weight
-/// `1e-30`, past it by far.
+/// `1e-30`, past it by far. Which of two tied rows is watched is not a
+/// promise: this holds the rule as it is.
 #[test]
 fn of_two_rows_tied_in_cooks_distance_the_first_is_watched() {
     let mut xs = vec![[2.0, 0.0], [0.0, 2.0]];
