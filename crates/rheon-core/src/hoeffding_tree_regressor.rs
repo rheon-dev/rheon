@@ -2198,3 +2198,7 @@ mod split_statistic_tests;
 #[cfg(test)]
 #[path = "hoeffding_tree_regressor/config_tests.rs"]
 mod config_tests;
+
+#[cfg(test)]
+#[path = "hoeffding_tree_regressor/attempt_tests.rs"]
+mod attempt_tests;

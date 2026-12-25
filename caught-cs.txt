@@ -157,3 +157,46 @@ crates/rheon-core/src/hoeffding_tree_regressor.rs:1063:18: replace < with > in R
 crates/rheon-core/src/hoeffding_tree_regressor.rs:1066:19: replace < with > in RegTree::check_kish_split
 crates/rheon-core/src/hoeffding_tree_regressor.rs:1112:9: replace RegTree::learn with ()
 crates/rheon-core/src/hoeffding_tree_regressor.rs:1133:27: replace += with -= in RegTree::learn_at
+crates/rheon-core/src/hoeffding_tree_regressor.rs:689:28: replace - with + in kish_t2
+crates/rheon-core/src/hoeffding_tree_regressor.rs:689:28: replace - with / in kish_t2
+crates/rheon-core/src/hoeffding_tree_regressor.rs:908:23: delete ! in RegTree::state_bytes
+crates/rheon-core/src/hoeffding_tree_regressor.rs:1063:18: replace < with == in RegTree::check_kish_split
+crates/rheon-core/src/hoeffding_tree_regressor.rs:1066:19: replace < with == in RegTree::check_kish_split
+crates/rheon-core/src/hoeffding_tree_regressor.rs:1078:34: replace match guard !obs.is_empty() with false in RegTree::check_kish_split
+crates/rheon-core/src/hoeffding_tree_regressor.rs:1194:34: replace == with != in RegTree::learn_leaf
+crates/rheon-core/src/hoeffding_tree_regressor.rs:1240:18: replace <= with > in RegTree::attempt_split
+crates/rheon-core/src/hoeffding_tree_regressor.rs:1265:29: replace && with || in RegTree::attempt_split
+crates/rheon-core/src/hoeffding_tree_regressor.rs:1313:38: replace && with || in RegTree::attempt_split
+crates/rheon-core/src/hoeffding_tree_regressor.rs:1329:21: replace && with || in RegTree::attempt_split
+crates/rheon-core/src/hoeffding_tree_regressor.rs:1351:22: replace == with != in RegTree::attempt_split
+crates/rheon-core/src/hoeffding_tree_regressor.rs:1269:27: replace += with -= in RegTree::attempt_split
+crates/rheon-core/src/hoeffding_tree_regressor.rs:1269:27: replace += with *= in RegTree::attempt_split
+crates/rheon-core/src/hoeffding_tree_regressor.rs:1281:42: replace match guard c.merit.total_cmp(bm).is_ge() with true in RegTree::attempt_split
+crates/rheon-core/src/hoeffding_tree_regressor.rs:1281:42: replace match guard c.merit.total_cmp(bm).is_ge() with false in RegTree::attempt_split
+crates/rheon-core/src/hoeffding_tree_regressor.rs:1305:32: replace + with - in RegTree::attempt_split
+crates/rheon-core/src/hoeffding_tree_regressor.rs:1305:61: replace + with - in RegTree::attempt_split
+crates/rheon-core/src/hoeffding_tree_regressor.rs:1307:25: replace + with - in RegTree::attempt_split
+crates/rheon-core/src/hoeffding_tree_regressor.rs:1305:32: replace + with * in RegTree::attempt_split
+crates/rheon-core/src/hoeffding_tree_regressor.rs:1305:61: replace + with * in RegTree::attempt_split
+crates/rheon-core/src/hoeffding_tree_regressor.rs:1307:25: replace + with * in RegTree::attempt_split
+crates/rheon-core/src/hoeffding_tree_regressor.rs:1309:47: replace / with % in RegTree::attempt_split
+crates/rheon-core/src/hoeffding_tree_regressor.rs:1309:34: replace / with % in RegTree::attempt_split
+crates/rheon-core/src/hoeffding_tree_regressor.rs:1313:45: replace / with % in RegTree::attempt_split
+crates/rheon-core/src/hoeffding_tree_regressor.rs:1309:47: replace / with * in RegTree::attempt_split
+crates/rheon-core/src/hoeffding_tree_regressor.rs:1309:34: replace / with * in RegTree::attempt_split
+crates/rheon-core/src/hoeffding_tree_regressor.rs:1313:45: replace / with * in RegTree::attempt_split
+crates/rheon-core/src/hoeffding_tree_regressor.rs:1309:54: replace * with + in RegTree::attempt_split
+crates/rheon-core/src/hoeffding_tree_regressor.rs:1309:54: replace * with / in RegTree::attempt_split
+crates/rheon-core/src/hoeffding_tree_regressor.rs:1313:32: replace > with == in RegTree::attempt_split
+crates/rheon-core/src/hoeffding_tree_regressor.rs:1313:32: replace > with < in RegTree::attempt_split
+crates/rheon-core/src/hoeffding_tree_regressor.rs:1312:28: replace > with >= in RegTree::attempt_split
+crates/rheon-core/src/hoeffding_tree_regressor.rs:1313:66: replace || with && in RegTree::attempt_split
+crates/rheon-core/src/hoeffding_tree_regressor.rs:1321:13: replace || with && in RegTree::attempt_split
+crates/rheon-core/src/hoeffding_tree_regressor.rs:1313:54: replace < with == in RegTree::attempt_split
+crates/rheon-core/src/hoeffding_tree_regressor.rs:1342:38: replace < with == in RegTree::attempt_split
+crates/rheon-core/src/hoeffding_tree_regressor.rs:1313:54: replace < with > in RegTree::attempt_split
+crates/rheon-core/src/hoeffding_tree_regressor.rs:1313:73: replace < with > in RegTree::attempt_split
+crates/rheon-core/src/hoeffding_tree_regressor.rs:1342:38: replace < with > in RegTree::attempt_split
+crates/rheon-core/src/hoeffding_tree_regressor.rs:1313:60: replace - with + in RegTree::attempt_split
+crates/rheon-core/src/hoeffding_tree_regressor.rs:1313:60: replace - with / in RegTree::attempt_split
+crates/rheon-core/src/hoeffding_tree_regressor.rs:1332:12: delete ! in RegTree::attempt_split
