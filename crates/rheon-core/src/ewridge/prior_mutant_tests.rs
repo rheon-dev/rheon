@@ -732,34 +732,43 @@ fn an_equality_that_cannot_be_projected_is_a_failed_solve() {
 /// column a row is.
 #[test]
 fn a_pinned_slope_adds_nothing_to_a_rows_ratio() {
-    let mode = Mode {
-        standardize: true,
-        ..Mode::base()
-    };
-    let mut c = mode.cfg();
-    c.n_targets = 1;
-    c.constraints = Some(LinearConstraints {
-        matrix: vec![vec![1.0, 0.0, 0.0]],
-        rhs: vec![0.5],
-    });
-    let mut m = EwRidge::new(c).unwrap();
-    m.set_identify_limit(Some(1e6));
-    m.set_dynamic_prior(Some(vec![mode.dynamic()[0].clone()]))
-        .unwrap();
-    for (x, y, w) in &rows(None) {
-        m.step(&[x[0], 1.5, -1.0], &[Some(y[0])], 1.0, *w);
+    for intercept in [true, false] {
+        let mode = Mode {
+            intercept,
+            standardize: true,
+            ..Mode::base()
+        };
+        // The other two columns' one point.
+        let held = flat_point(intercept);
+        let mut c = mode.cfg();
+        c.n_targets = 1;
+        c.constraints = Some(LinearConstraints {
+            matrix: vec![vec![1.0, 0.0, 0.0]],
+            rhs: vec![0.5],
+        });
+        let mut m = EwRidge::new(c).unwrap();
+        m.set_identify_limit(Some(1e6));
+        m.set_dynamic_prior(Some(vec![mode.dynamic()[0].clone()]))
+            .unwrap();
+        for (x, y, w) in &rows(None) {
+            m.step(&[x[0], held[1], held[2]], &[Some(y[0])], 1.0, *w);
+        }
+        assert!((m.coefficients().unwrap()[0][usize::from(intercept)] - 0.5).abs() < 1e-12);
+        let ratio = |x0: f64| {
+            let mut out = Vec::new();
+            assert!(m.row_identification_into(
+                &[x0, held[1], held[2]],
+                &mut out,
+                f64::NEG_INFINITY
+            ));
+            out[0]
+        };
+        let (near, far) = (ratio(0.5), ratio(100.0));
+        assert!(
+            near.is_finite() && (far - near).abs() < 1e-9,
+            "{near} {far}"
+        );
     }
-    assert!((m.coefficients().unwrap()[0][1] - 0.5).abs() < 1e-12);
-    let ratio = |x0: f64| {
-        let mut out = Vec::new();
-        assert!(m.row_identification_into(&[x0, 1.5, -1.0], &mut out, f64::NEG_INFINITY));
-        out[0]
-    };
-    let (near, far) = (ratio(0.5), ratio(100.0));
-    assert!(
-        near.is_finite() && (far - near).abs() < 1e-9,
-        "{near} {far}"
-    );
 }
 
 /// With every column constant there is no system to solve: under an equality
@@ -872,5 +881,60 @@ fn a_zero_column_through_the_origin_takes_the_prior() {
             );
         }
         assert_eq!(m.solve_failures, 0);
+    }
+}
+
+/// The point of the box `[lo, hi]`, on `sum` where given, closest to `p`:
+/// `clip(p − ν)`, with `ν` bisected onto the sum.
+fn closest(p: &[f64], lo: f64, hi: f64, sum: Option<f64>) -> Vec<f64> {
+    let at = |nu: f64| -> Vec<f64> { p.iter().map(|&v| (v - nu).clamp(lo, hi)).collect() };
+    let Some(sum) = sum else { return at(0.0) };
+    let (mut under, mut over) = (-100.0, 100.0);
+    for _ in 0..200 {
+        let mid = 0.5 * (under + over);
+        if at(mid).iter().sum::<f64>() > sum {
+            under = mid;
+        } else {
+            over = mid;
+        }
+    }
+    at(under)
+}
+
+/// Under bounds, a target with no rows takes its prior, the slopes moved to
+/// the closest point of the box and on the sum, though its Gram has rows.
+#[test]
+fn a_bounded_target_with_no_weight_takes_the_prior() {
+    for intercept in [true, false] {
+        for standardize in [false, true] {
+            for sum in [None, Some(0.6), Some(0.1)] {
+                let mode = Mode {
+                    intercept,
+                    standardize,
+                    gaps: true,
+                    ..Mode::base()
+                };
+                let mut c = mode.cfg();
+                c.constraint = Some(crate::Constraint {
+                    lo: vec![-0.1; K],
+                    hi: vec![0.45; K],
+                    sum,
+                });
+                let mut m = EwRidge::new(c).unwrap();
+                m.set_dynamic_prior(Some(mode.dynamic())).unwrap();
+                for (x, y, w) in &rows(None) {
+                    m.step(x, &[Some(y[0]), None], 1.0, *w);
+                }
+                let prior = mode.dynamic()[1].clone();
+                let off = usize::from(intercept);
+                let mut want = prior[..off].to_vec();
+                want.extend(closest(&prior[off..], -0.1, 0.45, sum));
+                close(
+                    &m.coefficients().unwrap()[1],
+                    &want,
+                    &format!("{intercept} {standardize} {sum:?}"),
+                );
+            }
+        }
     }
 }
