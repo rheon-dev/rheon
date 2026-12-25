@@ -6101,3 +6101,17 @@ function = "params_se_identified"
 mutation = "replace * with +"
 line_has = "GarchVol::Gjr => theta[1] + 0.5 * theta[2] > 0.0,"
 why = "within the set `α + γ ≥ 0`, so `α + 0.5 + γ` is above 0 wherever `α + γ/2` is, and the block that follows refuses a feedback of 0 or less exactly"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "collinear"
+mutation = "replace > with >="
+line_has = "if !d.iter().all(|v| *v > 0.0 && v.is_finite()) {"
+why = "a diagonal of 0 makes its own entry `0/0` in the scaled matrix, which no pivot passes, so the answer is true all the same"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "collinear"
+mutation = "replace && with ||"
+line_has = "if !d.iter().all(|v| *v > 0.0 && v.is_finite()) {"
+why = "a diagonal below 0 or `∞` makes its own entry −1 or NaN in the scaled matrix, which no pivot passes, so the answer is true all the same"
