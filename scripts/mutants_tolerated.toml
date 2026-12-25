@@ -1723,23 +1723,6 @@ above, which a test's flag can force, and whose own `||`s the tests catch"""
 [[tolerated]]
 file = "crates/rheon-core/src/ftrl.rs"
 function = "Ftrl::teach"
-mutation = "replace * with +"
-line_has = "let zw_max = z_max * weight;"
-kind = "input-bound"
-why = """`z + w` for `z w`, read only to ask whether a square of it is finite: the two part only where the product `z w` overflows its square, a feature past the input bound of 1e100"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/ftrl.rs"
-function = "Ftrl::teach"
-mutation = "replace * with +"
-line_has = "fisher_var * zw_max * zw_max)"
-columns = [45, 54]
-kind = "input-bound"
-why = """read only to ask whether the sum is finite: the two part only where the product `z w` overflows its square, a feature past the input bound of 1e100"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/ftrl.rs"
-function = "Ftrl::teach"
 mutation = "replace && with ||"
 line_has = "if !(new_my.is_finite() && new_vy.is_finite()) {"
 kind = "input-bound"

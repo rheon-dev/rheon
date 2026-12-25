@@ -921,6 +921,32 @@ impl Ftrl {
     }
 }
 
+/// The kernels [`count_lanes`] counts.
+#[cfg(test)]
+const LANE_KERNELS: usize = 5;
+
+#[cfg(test)]
+thread_local! {
+    /// The calls this thread made of each kernel across vector lanes: the
+    /// teach kernels (Fisher, capped, plain), the maximum's and the weights'.
+    /// Their scalar twins give the same bits, so only the count shows which
+    /// ran.
+    static LANE_CALLS: std::cell::Cell<[usize; LANE_KERNELS]> =
+        const { std::cell::Cell::new([0; LANE_KERNELS]) };
+}
+
+/// Count a call of kernel `i` where `S` has lanes.
+#[cfg(test)]
+fn count_lanes<S: pulp::Simd>(i: usize) {
+    if !S::IS_SCALAR {
+        LANE_CALLS.with(|c| {
+            let mut calls = c.get();
+            calls[i] += 1;
+            c.set(calls);
+        });
+    }
+}
+
 /// Fused owed-decay + Fisher-information FTRL-Proximal coordinate update kernel
 /// for decayed logistic slopes, executing every IEEE-754 operation unfused in
 /// exact scalar order.
@@ -962,6 +988,8 @@ impl pulp::WithSimd for FtrlTeachFisherLanes<'_> {
             zz,
             prox,
         } = self;
+        #[cfg(test)]
+        count_lanes::<S>(0);
         let (zv, zt) = S::as_simd_f64s(zbuf);
         let (cv, ct) = S::as_simd_f64s(coef);
         let (nv, nt) = S::as_mut_simd_f64s(n);
@@ -1101,6 +1129,8 @@ impl pulp::WithSimd for FtrlTeachCappedLanes<'_> {
             zz,
             prox,
         } = self;
+        #[cfg(test)]
+        count_lanes::<S>(1);
         let (zv, zt) = S::as_simd_f64s(zbuf);
         let (cv, ct) = S::as_simd_f64s(coef);
         let (nv, nt) = S::as_mut_simd_f64s(n);
@@ -1224,6 +1254,8 @@ impl pulp::WithSimd for FtrlTeachLanes<'_> {
             zz,
             prox,
         } = self;
+        #[cfg(test)]
+        count_lanes::<S>(2);
         let (zv, zt) = S::as_simd_f64s(zbuf);
         let (cv, ct) = S::as_simd_f64s(coef);
         let (nv, nt) = S::as_mut_simd_f64s(n);
@@ -1302,6 +1334,8 @@ fn ftrl_max_abs_n(zbuf: &[f64], n: &[f64]) -> (f64, f64) {
             type Output = (f64, f64);
             #[inline(always)]
             fn with_simd<S: pulp::Simd>(self, simd: S) -> Self::Output {
+                #[cfg(test)]
+                count_lanes::<S>(3);
                 let (zv, zt) = S::as_simd_f64s(self.z);
                 let (nv, nt) = S::as_simd_f64s(self.n);
                 let mut vz = simd.splat_f64s(0.0);
@@ -1354,6 +1388,8 @@ impl pulp::WithSimd for FtrlWeightsForgetsLanes<'_> {
             prox,
             coef,
         } = self;
+        #[cfg(test)]
+        count_lanes::<S>(4);
         let (zzv, zzt) = S::as_simd_f64s(zz);
         let (pv, pt) = S::as_simd_f64s(prox);
         let (cv, ct) = S::as_mut_simd_f64s(coef);

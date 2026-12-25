@@ -182,3 +182,69 @@ fn a_gradient_with_no_rate_is_no_fit() {
         }
     }
 }
+
+/// Each step's kernels run across vector lanes, where the CPU has them, from
+/// eight slopes and not below: the Fisher teach under the logistic loss with
+/// a half-life, the capped one under a finite `max_step`, the plain one
+/// otherwise, the maximum each teach reads (x86-64 alone has a kernel for
+/// it), and the weights under a half-life.
+#[test]
+fn the_lane_kernels_run_for_wide_rows_alone() {
+    #[cfg(target_arch = "x86_64")]
+    let lanes = usize::from(crate::sgd::x86_v3().is_some());
+    #[cfg(target_arch = "aarch64")]
+    let lanes = usize::from(crate::shrink::aarch64_neon().is_some());
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+    let lanes = 0;
+    let max = if cfg!(target_arch = "x86_64") {
+        lanes
+    } else {
+        0
+    };
+    let fisher = cfg(FtrlLoss::Logistic, false, 1);
+    let mut capped = cfg(FtrlLoss::Squared, false, 1);
+    capped.decay = Decay::Lam(1.0);
+    capped.max_step = Some(1.0);
+    let mut plain = capped.clone();
+    plain.max_step = None;
+    // The calls of each kernel over one row, in `count_lanes`' order.
+    for (c, want) in [
+        (fisher, [lanes, 0, 0, max, lanes]),
+        (capped, [0, lanes, 0, max, 0]),
+        (plain, [0, 0, lanes, max, 0]),
+    ] {
+        for (slopes, want) in [(16, want), (3, [0; LANE_KERNELS])] {
+            let mut c = c.clone();
+            c.n_features = slopes;
+            let mut m = Ftrl::new(c).unwrap();
+            let x: Vec<f64> = (0..slopes).map(|i| 0.1 * (i + 1) as f64).collect();
+            let before = LANE_CALLS.with(std::cell::Cell::get);
+            m.step(&x, &[Some(1.0)], 1.0, 1.0);
+            let after = LANE_CALLS.with(std::cell::Cell::get);
+            let ran: [usize; LANE_KERNELS] = std::array::from_fn(|i| after[i] - before[i]);
+            assert_eq!(ran, want, "{slopes} slopes");
+        }
+    }
+}
+
+/// An `alpha` near the smallest doubles is accepted, and there whether the
+/// root of a row's squared gradient over it is a double decides whether the
+/// row is learned: the Fisher information of the decayed logistic loss at a
+/// prediction of 0.5 is `(z w)² / 4`, its root `z w / 2`.
+#[test]
+fn a_tiny_alpha_learns_a_row_whose_rate_is_a_double() {
+    let mut c = cfg(FtrlLoss::Logistic, false, 1);
+    // `0.5 / 4.5e-309` is `1.1e308`, a double; `1 / 4.5e-309` is not.
+    c.alpha = 4.5e-309;
+    let mut m = Ftrl::new(c.clone()).unwrap();
+    m.step(&[0.5], &[Some(1.0)], 1.0, 1.0);
+    assert_eq!(m.n[0], [0.25, 0.0625]);
+    assert_eq!(m.target_weights(), [1.0]);
+
+    // `0.5e100 / 1e-210` is past the doubles, so the row is not learned.
+    c.alpha = 1e-210;
+    let mut m = Ftrl::new(c).unwrap();
+    m.step(&[1e100], &[Some(1.0)], 1.0, 1.0);
+    assert_eq!(m.n[0], [0.0, 0.0]);
+    assert_eq!(m.target_weights(), [0.0]);
+}
