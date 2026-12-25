@@ -80,3 +80,22 @@ fn a_share_rounded_to_one_does_not_reach_the_logits_gate() {
     let (passed, pred) = served(&m, 0.0);
     assert!(passed && pred.iter().all(|p| !p.is_nan()), "{pred:?}");
 }
+
+/// A row learned late, its age handed ahead of it, adds `age · weight` to
+/// `Σ λ^2a w`, the weights at their decay squared: the weight handed holds
+/// one `λ^a` already. A row in its place adds its weight.
+#[test]
+fn a_late_rows_age_reaches_the_squared_decay_sum() {
+    let mut m = Ordinal::new(OrdinalCfg::default()).unwrap();
+    for i in 0..60 {
+        let (x, y) = row(i);
+        m.step(&x, &[Some(y)], 1.0, 1.0);
+    }
+    assert_eq!(m.w_d2, 60.0);
+    m.hold_row_age(0.25, 1.0);
+    m.step(&[0.4], &[Some(1.0)], 0.0, 2.0);
+    assert_eq!(m.w_d2, 60.5);
+    // The age is that row's alone.
+    m.step(&[0.4], &[Some(1.0)], 1.0, 2.0);
+    assert_eq!(m.w_d2, 62.5);
+}

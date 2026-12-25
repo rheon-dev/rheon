@@ -1,16 +1,6 @@
 crates/rheon-core/src/ordinal.rs:1241:37: replace / with * in Ordinal::gate_passes
 crates/rheon-core/src/ordinal.rs:1269:20: replace < with <= in Ordinal::gate_passes
 crates/rheon-core/src/ordinal.rs:1288:16: replace < with <= in Ordinal::gate_passes
-crates/rheon-core/src/ordinal.rs:2482:9: replace <impl OnlineModel for Ordinal>::hold_row_age with ()
 crates/rheon-core/src/ordinal/pairs.rs:34:18: replace - with + in log_odds_variance
 crates/rheon-core/src/ordinal/pairs.rs:34:18: replace - with / in log_odds_variance
 crates/rheon-core/src/ordinal/pairs.rs:46:11: replace < with <= in log_odds_variance
-crates/rheon-core/src/ordinal/pairs.rs:82:28: replace * with / in ShareRatios::read
-crates/rheon-core/src/ordinal/pairs.rs:82:34: replace - with + in ShareRatios::read
-crates/rheon-core/src/ordinal/pairs.rs:82:34: replace - with / in ShareRatios::read
-crates/rheon-core/src/ordinal/pairs.rs:83:28: replace * with + in ShareRatios::read
-crates/rheon-core/src/ordinal/pairs.rs:83:28: replace * with / in ShareRatios::read
-crates/rheon-core/src/ordinal/pairs.rs:83:34: replace - with + in ShareRatios::read
-crates/rheon-core/src/ordinal/pairs.rs:83:34: replace - with / in ShareRatios::read
-crates/rheon-core/src/ordinal/pairs.rs:83:48: replace + with - in ShareRatios::read
-crates/rheon-core/src/ordinal/pairs.rs:83:48: replace + with * in ShareRatios::read
