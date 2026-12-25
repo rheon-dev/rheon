@@ -1230,3 +1230,7 @@ crates/rheon-core/src/dist_fit.rs:192:9: replace DistFamily::name -> &'static st
 crates/rheon-core/src/dist_fit.rs:207:9: replace DistFamily::from_name -> Option<Self> with None
 crates/rheon-core/src/dist_fit.rs:207:49: replace == with != in DistFamily::from_name
 crates/rheon-core/src/dist_fit.rs:360:15: replace > with >= in DistFitCfg::takes
+crates/rheon-core/src/dist_fit/lognormal.rs:155:69: replace * with + in <impl Family2 for LognormalLattice>::info
+crates/rheon-core/src/dist_fit/lognormal.rs:186:28: replace * with / in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:201:30: replace * with / in <impl Family2 for LognormalLattice>::initial_guess
+crates/rheon-core/src/dist_fit/lognormal.rs:201:25: replace * with / in <impl Family2 for LognormalLattice>::initial_guess

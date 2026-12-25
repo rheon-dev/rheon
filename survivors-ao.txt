@@ -20,11 +20,7 @@ crates/rheon-core/src/dist_fit/lognormal.rs:130:22: replace && with || in <impl 
 crates/rheon-core/src/dist_fit/lognormal.rs:130:17: replace > with >= in <impl Family2 for LognormalLattice>::eval
 crates/rheon-core/src/dist_fit/lognormal.rs:130:28: replace > with >= in <impl Family2 for LognormalLattice>::eval
 crates/rheon-core/src/dist_fit/lognormal.rs:133:24: replace > with >= in <impl Family2 for LognormalLattice>::eval
-crates/rheon-core/src/dist_fit/lognormal.rs:155:69: replace * with + in <impl Family2 for LognormalLattice>::info
 crates/rheon-core/src/dist_fit/lognormal.rs:169:29: replace || with && in <impl Family2 for LognormalLattice>::info
-crates/rheon-core/src/dist_fit/lognormal.rs:186:28: replace * with / in <impl Family2 for LognormalLattice>::initial_guess
-crates/rheon-core/src/dist_fit/lognormal.rs:201:30: replace * with / in <impl Family2 for LognormalLattice>::initial_guess
-crates/rheon-core/src/dist_fit/lognormal.rs:201:25: replace * with / in <impl Family2 for LognormalLattice>::initial_guess
 crates/rheon-core/src/dist_fit/lattice.rs:426:24: replace && with || in phase_avg_info
 crates/rheon-core/src/dist_fit/lattice.rs:426:18: replace > with >= in phase_avg_info
 crates/rheon-core/src/dist_fit/lattice.rs:441:41: replace >= with < in phase_avg_info
