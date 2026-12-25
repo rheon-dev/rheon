@@ -49,7 +49,7 @@ fn a_refit_draws_the_band_its_scale_draws() {
     }
     for n in [9.0_f64, 40.0, 1e7] {
         let got = m.refit_band(0.8, n).expect("a band");
-        let width = ((3.0 + n.ln()) / n).powf(0.4).min(1.0).max(0.2);
+        let width = ((3.0 + n.ln()) / n).powf(0.4).clamp(0.2, 1.0);
         assert!((got.width - width).abs() < 1e-15, "{n}: {}", got.width);
         assert_eq!(got.tau, 0.8);
     }
