@@ -7,3 +7,19 @@ kind = "loop"
 why = """`i` starts at 0 and `0 * 4` is 0, so the four-row pass repeats the \
 block's first four rows for ever on any block of four rows or more: \
 nothing leaves the loop for a test to read before the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/gaps.rs"
+function = "Cross::learn"
+mutation = "replace < with <="
+line_has = "if bj > 0.0 && aj < crate::comp::FORGOTTEN {"
+kind = "tie"
+why = """at a share of exactly `ε` the mean is stepped from the row back rather than from the mean forward: the same number in exact arithmetic, the two within about 4·2⁻⁵³ of the row's distance from the mean"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/gaps.rs"
+function = "Cross::advance"
+mutation = "replace < with <="
+line_has = "if a < crate::comp::FORGOTTEN {"
+kind = "tie"
+why = """at a share of exactly `ε` the all-row mean is stepped from the row back rather than from the mean forward: the same number in exact arithmetic, the two within about 4·2⁻⁵³ of the row's distance from the mean"""

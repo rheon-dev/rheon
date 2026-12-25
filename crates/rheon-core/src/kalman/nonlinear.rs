@@ -33,7 +33,8 @@
 //! method on the row's own curvature (Fisher scoring where it is not
 //! positive) to the index's rounding, with a line search that never leaves
 //! the link's domain ([`Kalman::iterated_step`]). Its first step from the
-//! prior, Fisher's, is the extended Kalman filter's; iterated it is the iterated EKF, whose mode a link's curvature
+//! prior, Fisher's, is the extended Kalman filter's; past the log and logit
+//! links' clip the row's likelihood is flat and teaches nothing; iterated it is the iterated EKF, whose mode a link's curvature
 //! does not move off, and it cannot land on `η ≤ 0`. The unscented filter's
 //! step stands where its sigma points keep to the domain and its posterior
 //! index is no less likely under the row than the prior's; elsewhere the row
@@ -349,6 +350,16 @@ impl KalmanObs {
             KalmanLink::Inverse | KalmanLink::Power => {
                 self.glm_family()?.mean_with::<LibmMath>(eta)
             }
+        }
+    }
+
+    /// The indices the link forms a mean of its own at: `±ETA_CLIP` under the
+    /// log and logit links, past which the mean is flat, every number under
+    /// the others.
+    pub(super) fn clip(&self) -> (f64, f64) {
+        match self.link {
+            KalmanLink::Log | KalmanLink::Logit => (-ETA_CLIP, ETA_CLIP),
+            _ => (f64::NEG_INFINITY, f64::INFINITY),
         }
     }
 
@@ -1344,10 +1355,268 @@ fn ukf_gain(
     }
 }
 
-/// The most Newton steps [`Kalman::iterated_step`] takes on one row: a
-/// guard against a loop the convergence test never ends, never reached on a
-/// well-posed row, whose steps converge quadratically.
+/// The Newton steps [`RowPosterior::mode`] takes on one row before it brackets
+/// the mode instead: never reached where they converge quadratically, but
+/// where the row's curvature is not positive the steps are Fisher scoring's,
+/// which can close on the mode too slowly to reach it (a Tweedie target of
+/// power 2.5 under the log link, far below its mean).
 const MAX_NEWTON_STEPS: usize = 100;
+
+/// The square of a thousandth: a Newton decrement is the step it stands for,
+/// squared, in the posterior's own standard deviations, and one of at most a
+/// thousandth of them is lost in the coefficients' uncertainty. A row whose
+/// objective has no digits to show such a step keeps the index it has.
+const COSMETIC: f64 = 1e-6;
+
+/// One row's posterior in its index: the prior `N(η, v)` and the target `y`
+/// at `weight` and scale `φ` ([`Kalman::iterated_step`]).
+pub(super) struct RowPosterior<'a> {
+    pub(super) obs: &'a KalmanObs,
+    pub(super) eta: f64,
+    pub(super) v: f64,
+    pub(super) y: f64,
+    pub(super) weight: f64,
+    pub(super) phi: f64,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The rows whose mode was bracketed ([`RowPosterior::bracketed`]).
+    pub(super) static BRACKETS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Where a row's posterior has its mode, the minimum of `f` downhill of the
+/// prior: `δ` from the prior's index and the mean there.
+struct RowMode {
+    delta: f64,
+    mu: f64,
+    /// Whether the likelihood is flat on the mode's far side: at the link's
+    /// clip or past it, where the row says nothing of how far past.
+    flat: bool,
+}
+
+impl RowPosterior<'_> {
+    /// `(μ, f(δ))`, `None` where the link has no mean or `f` is no number.
+    #[inline(always)]
+    fn at(&self, d: f64) -> Option<(f64, f64)> {
+        let (_, mu) = self.obs.mean_libm(self.eta + d)?;
+        let f = d * d / (2.0 * self.v)
+            + self.weight * self.obs.deviance_libm(self.y, mu) / (2.0 * self.phi);
+        f.is_finite().then_some((mu, f))
+    }
+
+    /// `f'(δ)` inside the clip, `μ` the mean there.
+    #[inline]
+    fn slope(&self, d: f64, mu: f64) -> f64 {
+        let (m, var) = (self.obs.inv_link_deriv_libm(mu), self.obs.variance_libm(mu));
+        d / self.v - self.weight * (self.y - mu) * m / (self.phi * var)
+    }
+
+    /// The posterior's mode ([`Kalman::iterated_step`]'s docs), `None` where
+    /// the row gives none.
+    #[inline(always)]
+    fn mode(&self, cached_mu0: Option<f64>) -> Option<RowMode> {
+        let &Self {
+            obs,
+            eta,
+            v,
+            y,
+            weight,
+            phi,
+        } = self;
+        let (lo, hi) = obs.clip();
+        let past = eta < lo || eta > hi;
+        // The side of the clip `η + δ` stands on, 0 inside it.
+        let side = |e: f64| {
+            if lo < e && e < hi {
+                0.0
+            } else if e >= hi {
+                1.0
+            } else {
+                -1.0
+            }
+        };
+        let mut edge = side(eta);
+        let mu0_opt = cached_mu0.or_else(|| obs.mean_libm(eta).map(|(_, mu)| mu));
+        let (mut delta, mut mu, mut f) = match mu0_opt {
+            Some(mu0) => {
+                // `d = 0.0`: `eta + 0.0 == eta`, reusing `mu0` avoids redundant
+                // `mean_libm` (`libm::exp`) evaluations on every row.
+                let f0 = 0.0 / (2.0 * v) + weight * obs.deviance_libm(y, mu0) / (2.0 * phi);
+                if !f0.is_finite() {
+                    return None;
+                }
+                (0.0, mu0, f0)
+            }
+            None => {
+                let start = obs.start_mean(y, weight).and_then(|mu| obs.link_libm(mu))?;
+                let d0 = start - eta;
+                let (mu0, f0) = self.at(d0)?;
+                (d0, mu0, f0)
+            }
+        };
+        // From past the clip the search starts at the bound, and what it
+        // finds inside must beat the flat side's least, the prior's index.
+        let (stay, mu_stay) = (f, mu);
+        if past {
+            delta = eta.clamp(lo, hi) - eta;
+            (mu, f) = self.at(delta)?;
+        }
+        // The rounding `f` is read at: a decrease below it is no decrease
+        // the doubles can show, and a step at the index's rounding no step.
+        let floor = |f: f64| 4.0 * f64::EPSILON * (1.0 + f.abs());
+        let mut flat = false;
+        let mut settled = false;
+        for _ in 0..MAX_NEWTON_STEPS {
+            let m = obs.inv_link_deriv_libm(mu);
+            let var = obs.variance_libm(mu);
+            let grad = delta / v - weight * (y - mu) * m / (phi * var);
+            // At the clip, `f` still falling outward and rising past it.
+            if grad * edge < 0.0 {
+                (flat, settled) = (true, true);
+                break;
+            }
+            // Newton's step where the row's curvature is positive, the
+            // posterior's own (quadratic convergence on any link); Fisher
+            // scoring's where it is not, away from the mode on a link that
+            // is not canonical, which still descends.
+            let fisher = 1.0 / v + weight * m * m / (phi * var);
+            let newton = 1.0 / v + obs.curvature_at(y, mu, m, var, weight, phi);
+            let fisher = if newton > 0.0 && newton.is_finite() {
+                newton
+            } else {
+                fisher
+            };
+            let decrement = grad * grad / fisher;
+            let step = -grad / fisher;
+            if !(decrement.is_finite() && step.is_finite())
+                || step.abs() <= f64::EPSILON * (1.0 + (eta + delta).abs())
+            {
+                settled = true;
+                break;
+            }
+            // Backtracking from the whole step: sufficient decrease, or,
+            // where the decrement is below `f`'s rounding, the whole step
+            // inside the domain, `f` no longer able to judge it (a unit
+            // deviance's terms cancel to a few ulps of their size, past `f`'s
+            // own rounding). Fisher scoring is Newton's
+            // method only on a canonical link and converges linearly on
+            // another, so `δ` is settled by its step reaching the rounding
+            // floor, not by `f`'s: a decrement at `f`'s rounding leaves `δ`
+            // about `√u` off. A step past the clip is held to it.
+            let near = decrement <= floor(f);
+            let mut t = 1.0;
+            let mut moved = false;
+            let mut held = false;
+            while t * step.abs() > f64::EPSILON * (1.0 + (eta + delta).abs()) {
+                let mut cand = delta + t * step;
+                let mut t_cand = t;
+                let mut to = 0.0;
+                if !(lo < eta + cand && eta + cand < hi) {
+                    // Held to the clip, and tried there once.
+                    if held {
+                        t *= 0.5;
+                        continue;
+                    }
+                    held = true;
+                    to = step.signum();
+                    cand = (eta + cand).clamp(lo, hi) - eta;
+                    t_cand = (cand - delta) / step;
+                }
+                if let Some((muc, fc)) = self.at(cand)
+                    && (fc <= f - 1e-4 * t_cand * decrement || near)
+                {
+                    (delta, mu, f, edge) = (cand, muc, fc, to);
+                    moved = true;
+                    break;
+                }
+                if near {
+                    break;
+                }
+                t *= 0.5;
+            }
+            if !moved {
+                // No step lowers `f`: at the mode, or where `f`'s own digits
+                // are fewer than the step needs (a binomial's `ln(1 − μ)`
+                // near `μ = 1`), which the slope settles where the step left
+                // to take is one the posterior can tell.
+                settled = near || decrement <= COSMETIC;
+                break;
+            }
+        }
+        if !settled {
+            (delta, mu, flat) = self.bracketed(delta, mu)?;
+            if past {
+                f = self.at(delta)?.1;
+            }
+        }
+        if past && f >= stay {
+            return Some(RowMode {
+                delta: 0.0,
+                mu: mu_stay,
+                flat: true,
+            });
+        }
+        Some(RowMode { delta, mu, flat })
+    }
+
+    /// The minimum of `f` downhill of `δ`, whose mean is `μ`, by bracketing
+    /// and bisecting the sign change of `f'`, which its prior's term makes
+    /// sure of: `(δ, μ, flat)`. `f` can fall all the way to the clip, whose
+    /// far side is flat, or, on a link with a domain of its own, so near the
+    /// domain's edge that the index cannot show the sign change: the last
+    /// index inside is the mode then, to the index's rounding, with the
+    /// row's own curvature.
+    pub(super) fn bracketed(&self, delta: f64, mu: f64) -> Option<(f64, f64, bool)> {
+        #[cfg(test)]
+        BRACKETS.with(|c| c.set(c.get() + 1));
+        let (lo, hi) = self.obs.clip();
+        let eta = self.eta;
+        let slope = |d: f64| -> Option<(f64, f64)> {
+            let (_, mu) = self.obs.mean_libm(eta + d)?;
+            let g = self.slope(d, mu);
+            (!g.is_nan()).then_some((mu, g))
+        };
+        let down = -self.slope(delta, mu).signum();
+        let (mut near, mut mu_near) = (delta, mu);
+        let mut width = f64::EPSILON.sqrt() * (1.0 + (eta + delta).abs());
+        let mut far;
+        loop {
+            let to = (eta + near + down * width).clamp(lo, hi);
+            far = to - eta;
+            if !self.obs.link.defined_at_zero() && eta + far <= 0.0 {
+                // Halfway to the edge of the link's domain.
+                far = 0.5 * (eta + near) - eta;
+            }
+            let Some((mu_far, g)) = slope(far) else {
+                return Some((near, mu_near, false));
+            };
+            if g * down >= 0.0 {
+                break;
+            }
+            if to == lo || to == hi {
+                return Some((far, mu_far, true));
+            }
+            if far == near {
+                return Some((near, mu_near, false));
+            }
+            (near, mu_near) = (far, mu_far);
+            width *= 2.0;
+        }
+        loop {
+            let mid = near + 0.5 * (far - near);
+            if mid == near || mid == far {
+                break;
+            }
+            if slope(mid)?.1 * down < 0.0 {
+                near = mid;
+            } else {
+                far = mid;
+            }
+        }
+        Some((near, slope(near)?.0, false))
+    }
+}
 
 impl Kalman {
     /// Whether target `j`'s intercept is open, waiting for the observation
@@ -1366,13 +1635,17 @@ impl Kalman {
     /// η̃`, and the intercept takes the variance of that reading, `R / m²`
     /// with `R = φ V(μ₀) / w` and `m = dμ/dη` at `μ₀`, beside the slopes'
     /// `z' P z`: the diffuse step's `P_00 = z' P z + R / m²`, `P_0i = −(P
-    /// z)_i`. A start the observation does not give leaves it open.
+    /// z)_i`. A start the observation does not give leaves it open, and so
+    /// does an observation past every mean the link gives (`|g(μ₀)| > 30`
+    /// under the log or logit link): the likelihood is flat past the clip,
+    /// so it says the level is there or further and does not place it.
     pub(super) fn level_start(&mut self, j: usize, y: f64, weight: f64, r_scale: f64) -> bool {
         let obs = &self.cfg.obs;
         let Some(mu0) = obs.start_mean(y, weight) else {
             return false;
         };
-        let Some(eta0) = obs.link_libm(mu0) else {
+        let (lo, hi) = obs.clip();
+        let Some(eta0) = obs.link_libm(mu0).filter(|e| (lo..=hi).contains(e)) else {
             return false;
         };
         let m0 = obs.inv_link_deriv_libm(mu0);
@@ -1424,6 +1697,13 @@ impl Kalman {
                 .map(|(z, g)| z * g)
                 .sum::<f64>();
         let eta = self.zb[j];
+        // Past the clip every sigma point can read one mean, whose gain is 0
+        // whatever the target, and an index there is one the row did not
+        // place: the iterated step holds it to the clip.
+        let (lo, hi) = obs.clip();
+        if !(lo..=hi).contains(&eta) || !(lo..=hi).contains(&(eta + delta)) {
+            return false;
+        }
         // `P z`: the scalar-index rule's quadrature read it already, the
         // full rule's did not.
         if obs.ukf_rule == UkfRule::Merwe {
@@ -1477,6 +1757,24 @@ impl Kalman {
     /// start_mean`). Then `b ← b⁻ + (δ / v) P z` and `P ← P⁻ − s K Kᵀ` with
     /// `K = m P z / s`, `s = m² v + φ V / w`, read at the mode. `false`, with
     /// nothing moved, where the row gives no step.
+    ///
+    /// Under the log and logit links the mean is flat past `|η| = 30`, so
+    /// `f` there is its prior's term and a constant, and its least on that
+    /// side is at the bound, or at the prior's own index where that lies
+    /// past it. A step past the bound is held to it, and a prior past it is
+    /// searched from it, inward. Where the least is on the flat side the row
+    /// says only that the index is there or further: the curvature it gives
+    /// is 0, so `P` stays as it was, and a row whose prior is already there
+    /// moves nothing. Read with `m = μ` there, as inside, each such row took
+    /// `P` down as a count of `e^30` would, while no step it proposed lowered
+    /// `f`, and the filter never moved again.
+    ///
+    /// Where the row's own curvature is not positive, Newton's steps can
+    /// close on the mode too slowly to reach it in [`MAX_NEWTON_STEPS`]:
+    /// or stop short of it, by more than a thousandth of the posterior's
+    /// standard deviation, where `f` has too few digits to show a decrease:
+    /// the sign change of `f'` is then bracketed and bisected
+    /// ([`RowPosterior::bracketed`]), which `δ/v` makes sure is there.
     #[inline(never)]
     pub(super) fn iterated_step(
         &mut self,
@@ -1498,96 +1796,22 @@ impl Kalman {
         if !(v > 0.0 && v.is_finite()) {
             return false;
         }
-        let eta = self.zb[j];
         let phi = r_scale;
-        let f_at = |d: f64| -> Option<(f64, f64)> {
-            let (_, mu) = obs.mean_libm(eta + d)?;
-            let f = d * d / (2.0 * v) + weight * obs.deviance_libm(y, mu) / (2.0 * phi);
-            f.is_finite().then_some((mu, f))
+        let row = RowPosterior {
+            obs: &obs,
+            eta: self.zb[j],
+            v,
+            y,
+            weight,
+            phi,
         };
-        let mu0_opt = cached_mu0.or_else(|| obs.mean_libm(eta).map(|(_, mu)| mu));
-        let (mut delta, mut mu, mut f) = match mu0_opt {
-            Some(mu0) => {
-                // `d = 0.0`: `eta + 0.0 == eta`, reusing `mu0` avoids redundant
-                // `mean_libm` (`libm::exp`) evaluations on every row.
-                let f0 = 0.0 / (2.0 * v) + weight * obs.deviance_libm(y, mu0) / (2.0 * phi);
-                if !f0.is_finite() {
-                    return false;
-                }
-                (0.0, mu0, f0)
-            }
-            None => {
-                let Some(start) = obs.start_mean(y, weight).and_then(|mu| obs.link_libm(mu)) else {
-                    return false;
-                };
-                let d0 = start - eta;
-                let Some((mu0, f0)) = f_at(d0) else {
-                    return false;
-                };
-                (d0, mu0, f0)
-            }
+        let Some(RowMode { delta, mu, flat }) = row.mode(cached_mu0) else {
+            return false;
         };
-        // The rounding `f` is read at: a decrease below it is no decrease
-        // the doubles can show, and a step at the index's rounding no step.
-        let floor = |f: f64| 4.0 * f64::EPSILON * (1.0 + f.abs());
-        for _ in 0..MAX_NEWTON_STEPS {
-            let m = obs.inv_link_deriv_libm(mu);
-            let var = obs.variance_libm(mu);
-            let grad = delta / v - weight * (y - mu) * m / (phi * var);
-            // Newton's step where the row's curvature is positive, the
-            // posterior's own (quadratic convergence on any link); Fisher
-            // scoring's where it is not, away from the mode on a link that
-            // is not canonical, which still descends.
-            let fisher = 1.0 / v + weight * m * m / (phi * var);
-            let newton = 1.0 / v + obs.curvature_at(y, mu, m, var, weight, phi);
-            let fisher = if newton > 0.0 && newton.is_finite() {
-                newton
-            } else {
-                fisher
-            };
-            let decrement = grad * grad / fisher;
-            let step = -grad / fisher;
-            if !(decrement.is_finite() && step.is_finite())
-                || step.abs() <= f64::EPSILON * (1.0 + (eta + delta).abs())
-            {
-                break;
-            }
-            // Backtracking from the whole step: sufficient decrease, or,
-            // where the decrement is below `f`'s rounding, the whole step
-            // inside the domain, `f` no longer able to judge it (a unit
-            // deviance's terms cancel to a few ulps of their size, past `f`'s
-            // own rounding). Fisher scoring is Newton's
-            // method only on a canonical link and converges linearly on
-            // another, so `δ` is settled by its step reaching the rounding
-            // floor, not by `f`'s: a decrement at `f`'s rounding leaves `δ`
-            // about `√u` off.
-            let near = decrement <= floor(f);
-            let mut t = 1.0;
-            let mut moved = false;
-            while t * step.abs() > f64::EPSILON * (1.0 + (eta + delta).abs()) {
-                let cand = delta + t * step;
-                if let Some((muc, fc)) = f_at(cand)
-                    && (fc <= f - 1e-4 * t * decrement || near)
-                {
-                    delta = cand;
-                    mu = muc;
-                    f = fc;
-                    moved = true;
-                    break;
-                }
-                if near {
-                    break;
-                }
-                t *= 0.5;
-            }
-            if !moved {
-                break;
-            }
-        }
+        let along = delta / v;
         let m = obs.inv_link_deriv_libm(mu);
         let r = phi * obs.variance_libm(mu) / weight;
         let s = m * m * v + r;
-        let along = delta / v;
         if !(s > 0.0 && s.is_finite() && r > 0.0 && along.is_finite() && m.is_finite()) {
             return false;
         }
@@ -1600,7 +1824,9 @@ impl Kalman {
         for (b, pz) in self.beta[j].iter_mut().zip(&self.pz) {
             *b += along * pz;
         }
-        take_rank1_sym(&mut self.p[j], &self.gain, s);
+        if !flat {
+            take_rank1_sym(&mut self.p[j], &self.gain, s);
+        }
         true
     }
 
@@ -1804,7 +2030,10 @@ impl Kalman {
                 self.anchor_slot_here(i);
             }
             let a = self.map_a[i];
-            let open = self.open::<false>(pi);
+            // `open` is the linear filter's alone: here the intercept waits
+            // for the observation that starts the level, and a slope's
+            // variance on it would read as a level already started, at 0.
+            let open = self.level_open(pi);
             let cc = (off == 1 && !open).then(|| self.map_c[i] / a);
             self.add_slot_as::<false>(pi, i, v, a, cc);
             self.live[i] = true;
