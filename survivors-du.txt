@@ -1,5 +1,3 @@
-crates/rheon-core/src/robust/quantile_level.rs:277:18: replace > with >= in held_level_in
-crates/rheon-core/src/robust/quantile_level.rs:308:25: replace * with + in either_side_of_0
 crates/rheon-core/src/robust/quantile_level.rs:315:37: replace <= with > in either_side_of_0
 crates/rheon-core/src/robust/quantile_level.rs:316:22: replace += with -= in either_side_of_0
 crates/rheon-core/src/robust/quantile_level.rs:316:22: replace += with *= in either_side_of_0
