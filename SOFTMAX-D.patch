@@ -1,0 +1,103 @@
+diff --git a/crates/rheon-core/src/sgt.rs b/crates/rheon-core/src/sgt.rs
+index 6d0240843..96431787d 100644
+--- a/crates/rheon-core/src/sgt.rs
++++ b/crates/rheon-core/src/sgt.rs
+@@ -234,7 +234,12 @@ pub struct GradHessStats {
+     pub h_var2: f64,
+     /// Mean cross deviation of the two, under `w^2`.
+     pub gh_cov2: f64,
++    #[serde(default)]
++    pub up: f64,
++    #[serde(default)]
++    pub down: f64,
+ }
++thread_local!(pub static EXTRA: std::cell::Cell<Option<(f64, f64)>> = const { std::cell::Cell::new(None) });
+ 
+ /// `a` moved the share `r` of the way to `b`; `a` itself where they are equal.
+ #[inline]
+@@ -268,6 +273,9 @@ impl GradHessStats {
+         let r = w / n;
+         self.g_mean = toward(self.g_mean, g, r);
+         self.h_mean = toward(self.h_mean, h, r);
++        let (u, d) = EXTRA.get().unwrap_or((h, h));
++        self.up = toward(self.up, u, r);
++        self.down = toward(self.down, d, r);
+         self.join(g, h, 0.0, 0.0, 0.0, sq / w2);
+         self.n = n;
+         self.w2 = w2;
+@@ -308,6 +316,8 @@ impl GradHessStats {
+         let r = b.n / n;
+         m.g_mean = toward(self.g_mean, b.g_mean, r);
+         m.h_mean = toward(self.h_mean, b.h_mean, r);
++        m.up = toward(self.up, b.up, r);
++        m.down = toward(self.down, b.down, r);
+         m.join(
+             b.g_mean2,
+             b.h_mean2,
+@@ -324,11 +334,17 @@ impl GradHessStats {
+     /// Optimal regularized Newton shift `-mean_g / (mean_h + lambda_value)`.
+     #[inline]
+     pub fn delta_pred(&self, lambda_value: f64) -> f64 {
+-        let denom = self.h_mean.max(0.0) + lambda_value + f64::MIN_POSITIVE;
++        let b = self.bound(-self.g_mean);
++        let h = if self.h_mean + lambda_value >= 0.5 * b { self.h_mean } else { b };
++        let denom = h.max(0.0) + lambda_value + f64::MIN_POSITIVE;
+         let d = -self.g_mean / denom;
+         if d.is_finite() { d } else { 0.0 }
+     }
+ 
++    fn bound(&self, v: f64) -> f64 {
++        if v > 0.0 { self.up } else { self.down }
++    }
++
+     /// Kish's effective number of rows `W^2 / W2`.
+     #[inline]
+     pub fn kish_n(&self) -> f64 {
+@@ -441,7 +457,7 @@ impl GradHessStats {
+     #[inline]
+     pub fn loss_change(&self, v: f64, u: f64) -> f64 {
+         let a = v - u;
+-        a * self.g_mean + 0.5 * a * (v + u) * self.h_mean
++        a * self.g_mean + 0.5 * a * (v + u) * self.bound(v).max(self.h_mean)
+     }
+ 
+     /// Weighted mean of `d = (v - u)(g + u h)`, the slope at `u` of a row's
+@@ -644,6 +660,8 @@ impl BinStats for GradStats {
+             w2: self.w2,
+             g_mean: self.g_mean,
+             h_mean: h,
++            up: h,
++            down: h,
+             g_mean2: self.g_mean2,
+             h_mean2: h,
+             g_var2: self.g_var2,
+diff --git a/crates/rheon-core/src/sgt/classifier.rs b/crates/rheon-core/src/sgt/classifier.rs
+index 31f35ee64..65e37117e 100644
+--- a/crates/rheon-core/src/sgt/classifier.rs
++++ b/crates/rheon-core/src/sgt/classifier.rs
+@@ -536,7 +536,11 @@ impl SgtClassifier {
+                 let pc = probs[ci];
+                 let g = pc - if ci == c { 1.0 } else { 0.0 };
+                 let margin = || margin(&logits, ci, pc);
+-                let h = step_hessian(pc * (1.0 - pc), margin, lambda, RowTrees::OneAClass);
++                let h = pc * (1.0 - pc);
++                let b = if lambda >= 0.11 { h } else { let m = margin().abs(); if m < 1e-6 { 0.5 } else { libm::tanh(0.5 * m) / m } };
++                // A step up moves a margin above 0 away from 0.
++                let above = pc > 0.5;
++                super::EXTRA.set(Some(if above { (h, b) } else { (b, h) }));
+                 tree.update_with_grad_hess(x, g, h, weight, p, budget);
+             }
+         }
+diff --git a/crates/rheon-core/src/sgt/columns.rs b/crates/rheon-core/src/sgt/columns.rs
+index 1bda57609..0658cf595 100644
+--- a/crates/rheon-core/src/sgt/columns.rs
++++ b/crates/rheon-core/src/sgt/columns.rs
+@@ -63,6 +63,8 @@ impl GhCols {
+ 
+     fn get(&self, i: usize) -> GradHessStats {
+         GradHessStats {
++            up: 0.0,
++            down: 0.0,
+             n: self.n[i],
+             w2: self.w2[i],
+             g_mean: self.g_mean[i],
