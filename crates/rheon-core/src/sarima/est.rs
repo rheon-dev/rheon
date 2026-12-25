@@ -2231,3 +2231,7 @@ impl Est {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "est/dg_tests.rs"]
+mod dg_tests;

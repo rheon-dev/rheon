@@ -1,0 +1,685 @@
+//! The start's fit, its gate and the recursive step against their
+//! definitions: least squares, the grid, the concentrated log-likelihood,
+//! the standard errors and pair test at their exact thresholds, the
+//! prediction-error step, the running gate and the buffer's schedule.
+
+use super::*;
+use crate::oracle;
+
+fn shape(k: usize, p: usize, q: usize, sp: usize, sq: usize) -> Shape {
+    Shape {
+        k,
+        p,
+        q,
+        sp,
+        sq,
+        s: 4,
+        stationary: false,
+        invertible: false,
+    }
+}
+
+fn lcg(s: &mut u64) -> f64 {
+    *s = s
+        .wrapping_mul(6364136223846793005)
+        .wrapping_add(1442695040888963407);
+    ((*s >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+}
+
+fn normal(s: &mut u64) -> f64 {
+    let (u, v) = (lcg(s), lcg(s));
+    (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()
+}
+
+fn near(got: f64, want: f64, tol: f64, what: &str) {
+    assert!(
+        (got - want).abs() <= tol * want.abs().max(1.0),
+        "{what}: {got} against {want}"
+    );
+}
+
+/// Rows of three regressors (a varying one, a constant and one that is
+/// always 0), a target linear in them, and weights that are not equal.
+struct Linear {
+    buf: Buffer,
+    x: Vec<[f64; 3]>,
+    y: Vec<f64>,
+    w: Vec<f64>,
+}
+
+fn linear(n: usize, seed: u64) -> Linear {
+    let mut s = seed;
+    let (mut buf, mut x, mut y, mut w) = (Buffer::default(), Vec::new(), Vec::new(), Vec::new());
+    for i in 0..n {
+        let row = [2.0 + normal(&mut s), 5.0, 0.0];
+        let target = 0.7 * row[0] - 0.3 * row[1] + 0.5 * normal(&mut s);
+        let weight = 1.0 + (i % 3) as f64;
+        buf.push(target, weight, Some(&row), 3);
+        x.push(row);
+        y.push(target);
+        w.push(weight);
+    }
+    Linear { buf, x, y, w }
+}
+
+impl Linear {
+    /// `sum w x_i x_j` and `sum w x_i y` over the live regressors, 2.
+    fn normal_equations(&self) -> ([f64; 4], [f64; 2]) {
+        let (mut a, mut b) = ([0.0; 4], [0.0; 2]);
+        for ((row, &y), &w) in self.x.iter().zip(&self.y).zip(&self.w) {
+            for i in 0..2 {
+                b[i] += w * row[i] * y;
+                for j in 0..2 {
+                    a[i * 2 + j] += w * row[i] * row[j];
+                }
+            }
+        }
+        (a, b)
+    }
+
+    fn beta(&self) -> Vec<f64> {
+        let (a, b) = self.normal_equations();
+        oracle::solve(&a, &b)
+    }
+
+    /// `-(W/2) ln(S/W)` at the least squares' `S`.
+    fn loglik(&self) -> f64 {
+        let beta = self.beta();
+        let (mut s, mut sw) = (0.0, 0.0);
+        for ((row, &y), &w) in self.x.iter().zip(&self.y).zip(&self.w) {
+            let e = y - beta[0] * row[0] - beta[1] * row[1];
+            s += w * e * e;
+            sw += w;
+        }
+        -0.5 * sw * (s / sw).ln()
+    }
+}
+
+#[test]
+fn the_grids_start_for_the_regressors_is_weighted_least_squares() {
+    let data = linear(60, 4);
+    let got = ols(&shape(3, 0, 0, 0, 0), &data.buf, &[false, false, true]);
+    let want = data.beta();
+    near(got[0], want[0], 1e-10, "beta 0");
+    near(got[1], want[1], 1e-10, "beta 1");
+    assert_eq!(got[2], 0.0);
+}
+
+/// Every combination of `-0.55`, 0 and `0.55` for up to four polynomial
+/// coefficients, else 0 and each one alone at `±0.55`, the regressors' at
+/// their least squares in front.
+#[test]
+fn the_grid_is_every_combination_of_up_to_four_coefficients() {
+    let sorted = |mut v: Vec<Vec<f64>>| {
+        v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        v
+    };
+    for m in [0usize, 2, 4] {
+        let shape = shape(1, m, 0, 0, 0);
+        let mut want = vec![vec![0.25]];
+        for _ in 0..m {
+            want = want
+                .iter()
+                .flat_map(|head| {
+                    [-0.55, 0.0, 0.55].map(|v| {
+                        let mut row = head.clone();
+                        row.push(v);
+                        row
+                    })
+                })
+                .collect();
+        }
+        assert_eq!(sorted(grid(&shape, &[0.25])), sorted(want), "{m}");
+    }
+    let shape = shape(1, 3, 2, 0, 0);
+    let mut want = vec![vec![0.25, 0.0, 0.0, 0.0, 0.0, 0.0]];
+    for i in 1..=5 {
+        for v in [-0.55, 0.55] {
+            let mut row = want[0].clone();
+            row[i] = v;
+            want.push(row);
+        }
+    }
+    assert_eq!(sorted(grid(&shape, &[0.25])), sorted(want));
+}
+
+/// With nothing to fit the likelihood is read at the target itself; with
+/// regressors alone, at their least squares.
+#[test]
+fn the_best_likelihood_is_the_least_squares_one() {
+    let data = linear(50, 9);
+    let (mut s, mut sw) = (0.0, 0.0);
+    for (&y, &w) in data.y.iter().zip(&data.w) {
+        s += w * y * y;
+        sw += w;
+    }
+    let got = best_loglik(&shape(0, 0, 0, 0, 0), &data.buf, &[], &[], &[]).unwrap();
+    near(got, -0.5 * sw * (s / sw).ln(), 1e-12, "no parameter");
+    let got = best_loglik(
+        &shape(3, 0, 0, 0, 0),
+        &data.buf,
+        &[1.0, 1.0, 1.0],
+        &[0.0, 0.0, 0.0],
+        &[false, false, true],
+    )
+    .unwrap();
+    near(got, data.loglik(), 1e-8, "regressors");
+}
+
+/// The regressors' standard errors from the information at the fit: each
+/// varying coefficient's times its regressor's standard deviation over the
+/// innovations', the constant's times its root mean square, the dead one's
+/// not read. The gate passes at the largest and not just under it.
+#[test]
+fn the_gate_reads_each_standard_error_at_its_regressors_unit() {
+    for seed in [1, 2, 3] {
+        let data = linear(80, seed);
+        let shape = shape(3, 0, 0, 0, 0);
+        let Ok(a) = fit(&shape, &data.buf, 1e9, 1) else {
+            panic!("no start at a loose bound");
+        };
+        let sw: f64 = data.w.iter().sum();
+        let sw2: f64 = data.w.iter().map(|w| w * w).sum();
+        let kish = sw * sw / sw2;
+        let beta = data.beta();
+        near(a.par[0], beta[0], 1e-8, "par 0");
+        near(a.par[1], beta[1], 1e-8, "par 1");
+        near(a.v, sw, 1e-12, "v");
+        near(a.w2, sw2, 1e-12, "w2");
+        let (xx, _) = data.normal_equations();
+        let info: Vec<f64> = xx.iter().map(|v| v / sw / a.sigma2).collect();
+        let inverse = oracle::inverse(&info);
+        let mean: f64 = data
+            .x
+            .iter()
+            .zip(&data.w)
+            .map(|(r, w)| w * r[0])
+            .sum::<f64>()
+            / sw;
+        let square: f64 = data
+            .x
+            .iter()
+            .zip(&data.w)
+            .map(|(r, w)| w * r[0] * r[0])
+            .sum::<f64>()
+            / sw;
+        let units = [(square - mean * mean).sqrt(), 5.0];
+        let largest = (0..2)
+            .map(|i| (inverse[i * 2 + i] / kish).sqrt() * units[i] / a.sigma2.sqrt())
+            .fold(0.0_f64, f64::max);
+        let at = |bound: f64| fit(&shape, &data.buf, bound, 1).map(|_| ());
+        assert_eq!(at(largest * (1.0 + 1e-6)), Ok(()), "seed {seed}");
+        assert_eq!(
+            at(largest * (1.0 - 1e-6)),
+            Err(SarimaWait::NotIdentified),
+            "seed {seed}"
+        );
+    }
+}
+
+/// `n` slots of `y_t = phi y_{t-s} + e_t + theta e_{t-s}`, each weighted
+/// `weight`.
+fn arma(phi: f64, theta: f64, s: usize, n: usize, seed: u64, weight: f64) -> Buffer {
+    let mut rng = seed;
+    let (mut y, mut e) = (vec![0.0; n + 200], vec![0.0; n + 200]);
+    for t in s..n + 200 {
+        e[t] = normal(&mut rng);
+        y[t] = phi * y[t - s] + e[t] + theta * e[t - s];
+    }
+    let mut buf = Buffer::default();
+    for &v in &y[200..] {
+        buf.push(v, weight, None, 0);
+    }
+    buf
+}
+
+/// The pair test: at the `j`-th try a pair is kept where `2 (l_full -
+/// l_reduced) kish / W` reaches χ²₂'s point at `0.001 / (j (j + 1))`, which
+/// rises with `j`; so the start passes at the last try whose point it
+/// reaches and not at the next.
+fn pair_at_its_cut(full: Shape, reduced: Shape, buf: &Buffer, n: usize) {
+    let Ok(a) = fit(&full, buf, 1e9, 1) else {
+        panic!("the pair is not kept at the first try");
+    };
+    let loglik = -0.5 * a.v * a.sigma2.ln();
+    let beta = ols(&reduced, buf, &[]);
+    let without = best_loglik(&reduced, buf, &vec![1.0; reduced.n()], &beta, &[]).unwrap();
+    let kish = n as f64;
+    let lr = 2.0 * (loglik - without) * kish / a.v;
+    let cut = |j: u32| -2.0 * (0.001 / (f64::from(j) * f64::from(j + 1))).ln();
+    assert!(
+        lr > cut(1) + 0.01 && lr < cut(2000),
+        "choose a series: {lr}"
+    );
+    let first_over = (2..).find(|&j| cut(j) > lr).unwrap();
+    assert!((cut(first_over) - lr).abs() > 1e-6 && (cut(first_over - 1) - lr).abs() > 1e-6);
+    let at = |j: u32| fit(&full, buf, 1e9, j).map(|_| ());
+    assert_eq!(at(first_over - 1), Ok(()), "lr {lr}");
+    assert_eq!(at(first_over), Err(SarimaWait::NotIdentified), "lr {lr}");
+}
+
+#[test]
+fn the_pair_test_keeps_a_pair_where_the_rows_support_it() {
+    // An ARMA(1, 1) near cancellation, at weights of 2 to hold the
+    // statistic's scale to Kish's count.
+    let buf = arma(0.55, -0.15, 1, 160, 5, 2.0);
+    pair_at_its_cut(shape(0, 1, 1, 0, 0), shape(0, 0, 0, 0, 0), &buf, 160);
+    let buf = arma(0.55, -0.15, 4, 160, 8, 2.0);
+    pair_at_its_cut(shape(0, 0, 0, 1, 1), shape(0, 0, 0, 0, 0), &buf, 160);
+    // White noise supports no pair: removing both leaves it as it is.
+    for (seed, s, full) in [(3, 1, shape(0, 1, 1, 0, 0)), (4, 4, shape(0, 0, 0, 1, 1))] {
+        let buf = arma(0.0, 0.0, s, 120, seed, 1.0);
+        assert_eq!(
+            fit(&full, &buf, 1e9, 1).map(|_| ()),
+            Err(SarimaWait::NotIdentified),
+            "seed {seed}"
+        );
+    }
+}
+
+/// The convergence and the gate are read per unit of Kish's count, so a
+/// common scale on every weight moves neither the fit nor the verdict.
+#[test]
+fn the_start_is_the_same_at_any_scale_of_the_weights() {
+    let shape = shape(0, 1, 0, 0, 0);
+    let at = |c: f64| {
+        let buf = arma(0.7, 0.0, 1, 300, 21, c);
+        fit(&shape, &buf, MAX_SE, 1).map(|a| (a.par[0], a.sigma2))
+    };
+    let (par, sigma2) = at(1.0).unwrap();
+    for c in [1e30, 1e-30] {
+        let (p, s) = at(c).unwrap_or_else(|why| panic!("{c}: {why:?}"));
+        near(p, par, 1e-9, "par");
+        near(s, sigma2, 1e-9, "sigma2");
+    }
+}
+
+fn accepted() -> Accepted {
+    Accepted {
+        par: vec![0.5, -0.25],
+        sigma2: 2.0,
+        v: 30.0,
+        w2: 24.0,
+        rp: vec![1.0, 0.0, 0.0, 1.0],
+        moments: vec![1.0, 2.0],
+        rings: Rings::new(&shape(1, 1, 0, 0, 0)),
+    }
+}
+
+/// A decayed run's weights are the buffer's divided by its forward scale,
+/// `V2` by its square; an undecayed run takes them as they are.
+#[test]
+fn a_run_takes_its_weights_at_the_buffers_scale() {
+    let run = Run::of(accepted(), 4.0, true);
+    assert_eq!(
+        (run.v, run.v2, &run.xm[..]),
+        (7.5, Some(1.5), &[1.0, 2.0][..])
+    );
+    let run = Run::of(accepted(), 4.0, false);
+    assert_eq!((run.v, run.v2), (30.0, None));
+    assert!(run.xm.is_empty());
+}
+
+fn regression_run(decayed: bool) -> Run {
+    Run {
+        x: vec![0.0, 0.0],
+        sigma2: 1.0,
+        v: 4.0,
+        rm: vec![1.5, 0.25, 0.25, 0.75],
+        rings: Rings::new(&shape(2, 0, 0, 0, 0)),
+        v2: decayed.then_some(4.0),
+        xm: if decayed {
+            vec![0.0, 1.0, 0.0, 1.0]
+        } else {
+            Vec::new()
+        },
+    }
+}
+
+/// With regressors alone `psi` is the row's regressors and the step is
+/// recursive weighted least squares: `a = w / (V + w)`, `R' = R + a (x x' -
+/// R)`, the parameters by `a R'^{-1} x e`, `sigma2` by `a (e² - sigma2)`,
+/// and under a decay each regressor's mean and mean square by `a`.
+#[test]
+fn the_step_is_recursive_least_squares_on_the_regressors() {
+    let shape = shape(2, 0, 0, 0, 0);
+    let mut s = 17;
+    for decayed in [false, true] {
+        let mut run = regression_run(decayed);
+        let (mut x, mut r, mut sigma2, mut v, mut v2) =
+            (vec![0.0, 0.0], run.rm.clone(), 1.0, 4.0, 4.0);
+        let mut xm = run.xm.clone();
+        let mut work = Work::default();
+        for i in 0..20 {
+            let row = [1.0 + normal(&mut s), normal(&mut s)];
+            let w = 2.0 * row[0] - row[1] + 0.3 * normal(&mut s);
+            let weight = 1.0 + (i % 3) as f64;
+            let hat = run.slot(&shape, Some(w), weight, Some(&row), Some(&row), &mut work);
+            let want_hat = x[0] * row[0] + x[1] * row[1];
+            near(hat, want_hat, 1e-10, "prediction");
+            let e = w - want_hat;
+            v += weight;
+            v2 += weight * weight;
+            let a = weight / v;
+            for i in 0..2 {
+                for j in 0..2 {
+                    r[i * 2 + j] += a * (row[i] * row[j] - r[i * 2 + j]);
+                }
+            }
+            if decayed {
+                for m in 0..2 {
+                    xm[2 * m] += a * (row[m] - xm[2 * m]);
+                    xm[2 * m + 1] += a * (row[m] * row[m] - xm[2 * m + 1]);
+                }
+            }
+            let step = oracle::solve(&r, &[row[0] * e, row[1] * e]);
+            x[0] += a * step[0];
+            x[1] += a * step[1];
+            sigma2 += a * (e * e - sigma2);
+            for (got, want) in run.x.iter().zip(&x) {
+                near(*got, *want, 1e-9, "parameter");
+            }
+            for (got, want) in run.rm.iter().zip(&r) {
+                near(*got, *want, 1e-10, "R");
+            }
+            near(run.sigma2, sigma2, 1e-10, "sigma2");
+            assert_eq!(run.v, v);
+            assert_eq!(run.v2, decayed.then_some(v2));
+            assert_eq!(run.xm.len(), xm.len());
+            for (got, want) in run.xm.iter().zip(&xm) {
+                near(*got, *want, 1e-10, "moments");
+            }
+        }
+    }
+}
+
+/// A regressor that differences to 0 since the start, its row of `R` 0 off
+/// the diagonal, keeps that diagonal; the others' still step.
+#[test]
+fn a_regressor_that_is_always_0_keeps_its_diagonal() {
+    let shape = shape(2, 0, 0, 0, 0);
+    let mut run = regression_run(false);
+    run.rm = vec![2.0, 0.0, 0.0, 3.0];
+    run.slot(
+        &shape,
+        Some(1.0),
+        1.0,
+        Some(&[1.0, 0.0]),
+        Some(&[1.0, 0.0]),
+        &mut Work::default(),
+    );
+    assert_eq!(run.rm[3], 3.0);
+    assert_eq!(run.rm[0], 2.0 + (1.0 - 2.0) / 5.0);
+}
+
+/// A row of weight 0 learns nothing: the parameters and the sums stay, and
+/// the rings keep nothing of its own.
+#[test]
+fn a_row_of_weight_0_keeps_nothing_in_the_rings() {
+    let shape = shape(0, 1, 0, 0, 0);
+    let mut start = regression_run(false);
+    start.x = vec![0.5];
+    start.rm = vec![1.0];
+    start.rings = Rings::new(&shape);
+    let mut work = Work::default();
+    for v in [1.0, -0.5, 2.0] {
+        start.slot(&shape, Some(v), 1.0, None, None, &mut work);
+    }
+    let mut skipped = start.clone();
+    skipped.slot(&shape, Some(7.0), 0.0, None, None, &mut work);
+    let mut missing = start.clone();
+    missing.slot(&shape, None, 1.0, None, None, &mut work);
+    assert_eq!(skipped, missing);
+    assert_eq!((skipped.v, skipped.sigma2), (start.v, start.sigma2));
+}
+
+/// A run's step is underdetermined only where `V + w < n w`.
+#[test]
+fn a_run_restarts_where_its_weight_is_under_one_row_a_coordinate() {
+    let mut run = regression_run(true);
+    run.v = 3.0;
+    assert!(!run.restarts(4, 1.0));
+    run.v = 2.5;
+    assert!(run.restarts(4, 1.0));
+    assert!(!run.restarts(0, 1.0));
+}
+
+/// The running gate: Kish's count `V² / V2`, each standard error
+/// `sqrt(sigma2 (R^-1)_ii / n)` in the coefficient's unit, and each factor
+/// pair's Wald statistic against the cut.
+#[test]
+fn the_running_gate_reads_the_standard_errors_and_the_pair() {
+    let shape = shape(1, 0, 0, 0, 0);
+    let mut run = regression_run(true);
+    run.x = vec![0.3];
+    run.rm = vec![2.0];
+    run.sigma2 = 4.0;
+    run.v = 8.0;
+    run.v2 = Some(2.0);
+    // Mean 1, mean square 5: a standard deviation of 2.
+    run.xm = vec![1.0, 5.0];
+    // n = 32, se = sqrt(4 · 1/2 / 32) · 2 / 2 = 0.25.
+    let mut work = Work::default();
+    assert_eq!(run.gate(&shape, 0.25 + 1e-12, &mut work), None);
+    assert_eq!(
+        run.gate(&shape, 0.25 - 1e-12, &mut work),
+        Some(SarimaWait::NotIdentified)
+    );
+    // A constant regressor is read in its root mean square.
+    run.xm = vec![3.0, 9.0];
+    // se = sqrt(1/16) · 3 / 2 = 0.375.
+    assert_eq!(run.gate(&shape, 0.375 + 1e-12, &mut work), None);
+    assert!(run.gate(&shape, 0.375 - 1e-12, &mut work).is_some());
+    for (what, spoil) in [
+        ("no weight", (0.0, 2.0, 4.0)),
+        ("no sum of squares", (8.0, 0.0, 4.0)),
+        ("no variance", (8.0, 2.0, 0.0)),
+        ("an infinite variance", (8.0, 2.0, f64::INFINITY)),
+    ] {
+        let mut bad = run.clone();
+        (bad.v, bad.sigma2) = (spoil.0, spoil.2);
+        bad.v2 = Some(spoil.1);
+        assert_eq!(
+            bad.gate(&shape, 1e9, &mut work),
+            Some(SarimaWait::NotIdentified),
+            "{what}"
+        );
+    }
+}
+
+/// An ARMA(1, 1) pair with `R` the identity: the Wald statistic is `n |b|² /
+/// sigma2`, 5 here exactly, kept at a cut of 5 and dropped above it.
+#[test]
+fn the_running_gate_keeps_a_pair_whose_statistic_reaches_the_cut() {
+    let shape = shape(0, 1, 1, 0, 0);
+    let mut run = regression_run(true);
+    run.x = vec![0.5, 0.25];
+    run.rm = vec![1.0, 0.0, 0.0, 1.0];
+    run.sigma2 = 1.0;
+    run.v = 32.0;
+    run.v2 = Some(64.0);
+    run.xm = Vec::new();
+    run.rings = Rings::new(&shape);
+    let mut work = Work {
+        pair_cut: 5.0,
+        ..Work::default()
+    };
+    assert_eq!(run.gate(&shape, 1e9, &mut work), None);
+    work.pair_cut = 5.000_001;
+    assert_eq!(
+        run.gate(&shape, 1e9, &mut work),
+        Some(SarimaWait::NotIdentified)
+    );
+}
+
+#[test]
+fn kish_of_an_empty_buffer_is_0() {
+    let mut est = Est::new();
+    assert_eq!(est.kish(), 0.0);
+    (est.sw, est.sw2) = (6.0, 12.0);
+    assert_eq!(est.kish(), 3.0);
+}
+
+/// Going back to the start drops everything; a target that was still
+/// filling its differencing keeps filling, any other buffers at once.
+#[test]
+fn forgetting_goes_back_to_filling_or_to_buffering() {
+    let mut filling = Est::new();
+    filling.sw = 1.0;
+    filling.forget();
+    assert_eq!((filling.wait, filling.sw), (SarimaWait::Filling, 0.0));
+    let mut tried = Est::new();
+    tried.wait = SarimaWait::NotConverged;
+    tried.tries = 3;
+    tried.forget();
+    assert_eq!((tried.wait, tried.tries), (SarimaWait::Buffering, 0));
+    let mut started = Est::new();
+    started.run = Some(regression_run(false));
+    started.forget();
+    assert_eq!(started.wait, SarimaWait::Buffering);
+    assert!(started.run.is_none());
+}
+
+/// A buffer holds an entry only before the start.
+#[test]
+fn a_target_is_buffering_while_it_holds_an_entry_and_no_run() {
+    let mut est = Est::new();
+    assert!(!est.buffering());
+    est.buf.push_unseen(0);
+    assert!(est.buffering());
+    est.run = Some(regression_run(false));
+    assert!(!est.buffering());
+}
+
+/// Past the ceiling the buffer's weights come down by a power of two and
+/// the forward scale keeps the rest; the ratios they read are unchanged.
+#[test]
+fn the_forward_scale_stays_under_its_ceiling() {
+    let ceiling = super::super::forward_ceiling();
+    let mut est = Est::new();
+    est.buf.push(1.0, 4.0, None, 0);
+    (est.sw, est.sw2) = (4.0, 16.0);
+    est.forward = ceiling / 2.0;
+    est.decay(0.5);
+    assert!(est.forward < ceiling, "{}", est.forward);
+    let by = est.buf.weight[0] / 4.0;
+    near(est.forward, ceiling / by.recip(), 1e-12, "the scale kept");
+    near(est.sw, 4.0 * by, 0.0, "sum w");
+    near(est.sw2, 16.0 * by * by, 0.0, "sum w²");
+}
+
+/// `scale_down` multiplies every positive weight by `2^-k` and `sum w²` by
+/// `2^-2k`, in steps a double holds; a weight that would reach 0 stops at
+/// the least subnormal and the markers of unseen runs and breaks stay.
+#[test]
+fn scaling_down_keeps_every_positive_weight_positive() {
+    let mut est = Est::new();
+    est.buf.push(1.0, 3.0, None, 0);
+    est.buf.push_unseen(0);
+    est.buf.push_break(0);
+    (est.sw, est.sw2) = (3.0, 9.0);
+    est.scale_down(3);
+    assert_eq!(est.buf.weight, [0.375, -1.0, f64::NEG_INFINITY]);
+    assert_eq!((est.sw, est.sw2), (0.375, 0.140_625));
+    let mut est = Est::new();
+    est.buf.push(1.0, 1.0, None, 0);
+    (est.sw, est.sw2) = (2.0f64.powi(600), 2.0f64.powi(600));
+    est.scale_down(600);
+    assert_eq!(est.buf.weight, [2.0f64.powi(-600)]);
+    assert_eq!((est.sw, est.sw2), (1.0, 2.0f64.powi(-600)));
+    est.scale_down(1100);
+    assert_eq!(est.buf.weight, [f64::from_bits(1)]);
+}
+
+fn gate(floor: f64, cap: usize, decays: bool) -> Gate {
+    Gate {
+        floor,
+        bound: MAX_SE,
+        cap,
+        decays,
+    }
+}
+
+/// A buffered slot is one observed with a weight above 0 and its regressors
+/// known: its weight at the forward scale counts in the sums; one without
+/// regressors is an unseen entry, and one without a target keeps them.
+#[test]
+fn a_buffer_takes_a_slot_as_seen_only_where_it_is_weighed_and_known() {
+    let shape = shape(1, 0, 0, 0, 0);
+    let at = gate(f64::INFINITY, 100, false);
+    let mut est = Est::new();
+    est.forward = 2.0;
+    est.buffer(&shape, Some(1.0), 1.5, Some(&[1.0]), &at);
+    assert_eq!((est.sw, est.sw2, est.since), (3.0, 9.0, 1));
+    assert_eq!(est.wait, SarimaWait::Buffering);
+    for (w, weight, x) in [
+        (Some(1.0), 0.0, Some(&[1.0][..])),
+        (None, 1.0, Some(&[1.0][..])),
+        (Some(1.0), 1.0, None),
+        (Some(1.0), 1.0, None),
+    ] {
+        est.buffer(&shape, w, weight, x, &at);
+    }
+    assert_eq!((est.sw, est.since), (3.0, 1));
+    // The rows with regressors and nothing observed keep them; the two
+    // without are one run of unseen slots.
+    assert_eq!(est.buf.weight, [3.0, 0.0, 0.0, -2.0]);
+    assert_eq!(est.buf.xw.len(), 4);
+}
+
+/// Past the cap the oldest entry goes, its weight out of both sums.
+#[test]
+fn a_buffer_at_its_cap_drops_its_oldest_entry() {
+    let shape = shape(0, 0, 0, 0, 0);
+    let at = gate(f64::INFINITY, 2, false);
+    let mut est = Est::new();
+    for weight in [1.0, 2.0, 3.0] {
+        est.buffer(&shape, Some(0.0), weight, None, &at);
+    }
+    assert_eq!(est.buf.weight, [2.0, 3.0]);
+    assert_eq!((est.sw, est.sw2), (5.0, 13.0));
+}
+
+/// A fit is tried once Kish's count passes the floor, then as it grows by
+/// half, and at the cap, or under a decay, once half the buffer has turned
+/// over since the last try. Every try fails here: a series of zeros.
+#[test]
+fn a_failed_start_is_tried_again_on_its_schedule() {
+    let shape = shape(0, 1, 0, 0, 0);
+    for (cap, decays, weights) in [
+        (1000, false, [1.0; 40]),
+        (10, false, [1.0; 40]),
+        (1000, true, [1.0; 40]),
+    ] {
+        let mut est = Est::new();
+        let at = gate(2.0, cap, decays);
+        let (mut since, mut next, mut tries) = (0u64, 0.0_f64, 0u32);
+        let mut held: Vec<f64> = Vec::new();
+        for (i, &weight) in weights.iter().enumerate() {
+            // A decayed buffer's weights settle: hold Kish's count down.
+            let weight = if decays {
+                weight * 1.25_f64.powi(i as i32)
+            } else {
+                weight
+            };
+            est.buffer(&shape, Some(0.0), weight, None, &at);
+            held.push(weight);
+            if held.len() > cap {
+                held.remove(0);
+            }
+            since += 1;
+            let sw: f64 = held.iter().sum();
+            let kish = sw * sw / held.iter().map(|w| w * w).sum::<f64>();
+            let turned = (held.len() >= cap && since as f64 >= 0.5 * cap as f64)
+                || (decays && since as f64 >= 0.5 * held.len() as f64);
+            if kish > 2.0 && (kish >= next || turned) {
+                since = 0;
+                next = 1.5 * kish;
+                tries += 1;
+            }
+            assert_eq!(est.tries, tries, "cap {cap}, decays {decays}, row {i}");
+            assert_eq!(est.since, since, "cap {cap}, decays {decays}, row {i}");
+        }
+        assert!(tries > 3, "{tries}");
+    }
+}
