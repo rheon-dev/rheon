@@ -109,3 +109,7 @@ crates/rheon-core/src/amf/regressor.rs:675:16: replace > with < in AmfRegTarget:
 crates/rheon-core/src/amf/regressor.rs:675:16: replace > with >= in AmfRegTarget::forest_mean
 crates/rheon-core/src/amf/regressor.rs:675:35: replace / with % in AmfRegTarget::forest_mean
 crates/rheon-core/src/amf/regressor.rs:675:35: replace / with * in AmfRegTarget::forest_mean
+crates/rheon-polars/src/stream/gate_reach.rs:431:21: replace > with == in Shut<'_>::half_life_needed
+crates/rheon-polars/src/stream/gate_reach.rs:431:21: replace > with < in Shut<'_>::half_life_needed
+crates/rheon-polars/src/stream/gate_reach.rs:431:61: replace / with % in Shut<'_>::half_life_needed
+crates/rheon-polars/src/stream/gate_reach.rs:431:61: replace / with * in Shut<'_>::half_life_needed
