@@ -1,7 +1,4 @@
 crates/rheon-core/src/tobit/fit.rs:108:10: replace > with >= in ln_cdf
-crates/rheon-core/src/tobit/fit.rs:110:17: replace > with >= in ln_cdf
-crates/rheon-core/src/tobit/fit.rs:225:42: replace && with || in read_row
-crates/rheon-core/src/tobit/fit.rs:225:23: replace && with || in read_row
 crates/rheon-core/src/tobit/fit.rs:416:9: replace Design::parts -> (&'a[f64], f64, f64, f64, f64) with (Vec::leak(Vec::new()), 1.0, 0.0, 0.0, -1.0)
 crates/rheon-core/src/tobit/fit.rs:416:9: replace Design::parts -> (&'a[f64], f64, f64, f64, f64) with (Vec::leak(Vec::new()), 1.0, 0.0, 1.0, 0.0)
 crates/rheon-core/src/tobit/fit.rs:416:9: replace Design::parts -> (&'a[f64], f64, f64, f64, f64) with (Vec::leak(Vec::new()), 1.0, 0.0, 1.0, 1.0)

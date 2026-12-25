@@ -265,3 +265,15 @@ mutation = "delete -"
 line_has = "let ln_q = if hi > -5.0 {"
 kind = "below-error"
 why = """the two forms of `ln q` are one identity; `ll` and the ratios differ by at most 2.8e-11, on the narrowest brackets read by their ends (`width * max(1, |m|)` just above 2e-4), where the original is itself off by up to 2.3e-11 and the mutant by 1.4e-11 (against 60-digit arithmetic, `m` from -5 to 0)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/fit.rs"
+function = "ln_cdf"
+mutation = "replace > with >="
+line_has = """
+pub(super) fn ln_cdf(a: f64) -> f64 {
+    if a > 0.0 {"""
+kind = "rounding"
+why = """the two part only at `a = 0`, where `ln_1p(-Φ(-0))` and `ln Φ(0)` are \
+both `-ln 2`: the same double here (measured 0), and at most a rounding \
+of it apart on another math library"""
