@@ -311,6 +311,7 @@ struct Scratch {
     d: Vec<f64>,
     u: Vec<f64>,
     v: Vec<f64>,
+    p: Vec<f64>,
     old: Vec<f64>,
     stack: Vec<f64>,
     norms: Vec<f64>,
@@ -404,67 +405,19 @@ impl StreamPca {
     /// docs' rule), from the state as it stands.
     pub fn separated(&self, j: usize) -> bool {
         let tr = self.trace();
-        let n = self.n_kish();
-        separated(
-            &self.vals,
-            j,
+        let gaps = self.gaps(self.n_kish(), tr);
+        gaps.separated(j) && self.rate_finds(j, tr)
+    }
+
+    /// What the gap test reads, at Kish's `n` and the trace `tr`.
+    fn gaps(&self, n: f64, tr: f64) -> Gaps<'_> {
+        Gaps {
+            vals: &self.vals,
+            fourth: &self.fourth,
+            scale: self.fourth_scale,
             n,
-            tr,
-            self.cfg.n_features,
-            self.kurtosis_scale(),
-        ) && self.rate_finds(j, tr)
-    }
-
-    /// `1 + kappa`, the factor by which the rows' tails stretch the gap
-    /// test's statistic (Muirhead and Waternaux 1980): the kept directions'
-    /// pooled standardized fourth moment, `sum m4_j / (3 sum l_j^2)`, read
-    /// as `1` for normal rows and never below it (the module docs). `1`
-    /// before a direction has a variance.
-    pub fn kurtosis_scale(&self) -> f64 {
-        let (mut m4, mut l2) = (0.0, 0.0);
-        for (l, f) in self.vals.iter().zip(&self.fourth) {
-            if *l > 0.0 {
-                m4 += f;
-                l2 += l * l;
-            }
+            floor: tr * f64::EPSILON * self.cfg.n_features as f64,
         }
-        if self.fourth_scale != 0 || !(l2.is_finite() && m4.is_finite()) {
-            return self.kurtosis_scale_scaled();
-        }
-        let r = m4 / (3.0 * l2);
-        if r > 1.0 { r } else { 1.0 }
-    }
-
-    /// [`Self::kurtosis_scale`] where the fourth moments are kept at a power
-    /// of two, or the variances' squares pass the largest double: the same
-    /// ratio with its numerator and denominator taken by the same power of
-    /// two, `2^-2e` with `2^e` above the largest variance, so it rounds as
-    /// the plain one does wherever that one stays inside the doubles, and is
-    /// the same number for the same rows in any unit. Read as 1 where its
-    /// numerator underflows, and infinite, no gap passing, where it
-    /// overflows: tails past the doubles' reach.
-    #[cold]
-    #[inline(never)]
-    fn kurtosis_scale_scaled(&self) -> f64 {
-        let top = self
-            .vals
-            .iter()
-            .fold(0.0_f64, |m, l| if l.is_finite() { m.max(*l) } else { m });
-        if top <= 0.0 {
-            return 1.0;
-        }
-        let (_, e) = crate::held_median::frexp(top);
-        let (mut m4, mut l2) = (0.0, 0.0);
-        for (l, f) in self.vals.iter().zip(&self.fourth) {
-            if *l > 0.0 {
-                m4 += f;
-                let ls = crate::sqsum::ldexp(*l, -e);
-                l2 += ls * ls;
-            }
-        }
-        let num = crate::sqsum::ldexp(m4, 4 * i64::from(self.fourth_scale) - 2 * e);
-        let r = num / (3.0 * l2);
-        if r > 1.0 { r } else { 1.0 }
     }
 
     /// Whether the method's own rate has found component `j` against its
@@ -490,19 +443,25 @@ impl StreamPca {
         }
         let tr = self.trace();
         let n = self.n_kish();
-        let tails = self.kurtosis_scale();
+        let gaps = self.gaps(n, tr);
         // The unbiased factor under unequal weights, `W^2 / (W^2 - sum w^2)`
         // (scikit-learn's `n - 1` at unit weights).
         let w2 = w * w;
         let unbias = w2 / (w2 - self.q_sum);
         for j in 0..r {
-            if !(separated(&self.vals, j, n, tr, k, tails) && self.rate_finds(j, tr)) {
+            // The rows span at most `N - 1` dimensions, so fewer hold no
+            // `j`-th variance; `oja`'s are eigenvalues only where its rate
+            // finds the direction.
+            if !(n > (j + 1) as f64 && self.rate_finds(j, tr)) {
                 continue;
             }
-            let e = &self.rows[j * k..(j + 1) * k];
             let slot = &mut out[j * (k + 3)..(j + 1) * (k + 3)];
             slot[0] = unbias * self.vals[j];
             slot[1] = self.vals[j] / tr;
+            if !gaps.separated(j) {
+                continue;
+            }
+            let e = &self.rows[j * k..(j + 1) * k];
             slot[2..2 + k].copy_from_slice(e);
             let mut score = 0.0;
             for (i, ei) in e.iter().enumerate() {
@@ -530,19 +489,57 @@ impl StreamPca {
             // Nothing added: a carry of exactly 1 leaves every direction.
             return;
         }
-        // The fourth moment along each direction before the row, under the
-        // recursion its variance takes (`a l + a b p^2`): the plain step
-        // while the scale is 0 and each result stays inside the doubles, and
-        // from the first one that does not, the step at a power of two.
         let k = self.cfg.n_features;
+        self.scratch.p.clear();
+        self.scratch.p.resize(self.vals.len(), 0.0);
+        let mut old = std::mem::take(&mut self.scratch.old);
+        old.clear();
+        old.extend_from_slice(&self.rows);
+        match self.cfg.method {
+            PcaMethod::Svd => {
+                self.learn_svd(a, ab);
+                self.carry_fourth(&old);
+            }
+            PcaMethod::Ccipca => self.learn_ccipca(a, ab),
+            PcaMethod::Oja => self.learn_oja(a, ab, b, tr_new),
+        }
+        self.learn_fourth(a, ab);
+        sign_for_continuity(&mut self.rows, &old, k);
+        self.scratch.old = old;
+    }
+
+    /// The fourth moments of the directions before the row, `old`, carried
+    /// to those after it, and the row's projection on each. `svd` turns its
+    /// directions among one another and sorts them, so a moment left at its
+    /// place would be read along another direction (the module docs).
+    fn carry_fourth(&mut self, old: &[f64]) {
+        let k = self.cfg.n_features;
+        let sc = &mut self.scratch;
+        sc.v.clear();
+        sc.v.extend(self.fourth.iter().map(|f| f.sqrt()));
+        for (j, e) in self.rows.chunks_exact(k).enumerate() {
+            let mut root = 0.0;
+            for (o, r) in old.chunks_exact(k).zip(&sc.v) {
+                let c = dot(e, o);
+                root += c * c * r;
+            }
+            self.fourth[j] = root * root;
+            sc.p[j] = dot(e, &sc.d);
+        }
+    }
+
+    /// The fourth moments' step, `a f + a b p^4`, `p` the row's projection on
+    /// each direction (`scratch.p`): the plain one while the scale is 0 and each
+    /// result stays inside the doubles, and from the first one that does
+    /// not, the step at a power of two.
+    fn learn_fourth(&mut self, a: f64, ab: f64) {
         let mut from = if self.fourth_scale == 0 {
             None
         } else {
             Some(0)
         };
         if from.is_none() {
-            for (j, f) in self.fourth.iter_mut().enumerate() {
-                let p = dot(&self.rows[j * k..(j + 1) * k], &self.scratch.d);
+            for (j, (f, p)) in self.fourth.iter_mut().zip(&self.scratch.p).enumerate() {
                 let p2 = p * p;
                 let next = a * *f + ab * (p2 * p2);
                 if !next.is_finite() {
@@ -555,16 +552,6 @@ impl StreamPca {
         if let Some(from) = from {
             self.learn_fourth_scaled(from, a, ab);
         }
-        let mut old = std::mem::take(&mut self.scratch.old);
-        old.clear();
-        old.extend_from_slice(&self.rows);
-        match self.cfg.method {
-            PcaMethod::Svd => self.learn_svd(a, ab),
-            PcaMethod::Ccipca => self.learn_ccipca(a, ab),
-            PcaMethod::Oja => self.learn_oja(a, ab, b, tr_new),
-        }
-        sign_for_continuity(&mut self.rows, &old, self.cfg.n_features);
-        self.scratch.old = old;
     }
 
     /// The fourth moments' step at a power of two, for the directions from
@@ -581,11 +568,10 @@ impl StreamPca {
     #[cold]
     #[inline(never)]
     fn learn_fourth_scaled(&mut self, from: usize, a: f64, ab: f64) {
-        let k = self.cfg.n_features;
         let held = i64::from(self.fourth_scale);
-        let top_p = (from..self.fourth.len()).fold(0.0_f64, |m, j| {
-            m.max(dot(&self.rows[j * k..(j + 1) * k], &self.scratch.d).abs())
-        });
+        let top_p = self.scratch.p[from..]
+            .iter()
+            .fold(0.0_f64, |m, p| m.max(p.abs()));
         let top_f = self.fourth.iter().fold(0.0_f64, |m, f| m.max(*f));
         let to = [
             crate::shrink::steps_past(top_p, 200, 1),
@@ -601,7 +587,7 @@ impl StreamPca {
         }
         let sd = crate::sqsum::ldexp(1.0, -to);
         for j in from..self.fourth.len() {
-            let p = dot(&self.rows[j * k..(j + 1) * k], &self.scratch.d) * sd;
+            let p = self.scratch.p[j] * sd;
             let p2 = p * p;
             self.fourth[j] = a * self.fourth[j] + ab * (p2 * p2);
         }
@@ -712,6 +698,7 @@ impl StreamPca {
                 *ei = vi / m / r;
             }
             self.vals[j] = n;
+            sc.p[j] = dot(&sc.d, e);
             let p = dot(u, e);
             for (ui, ei) in u.iter_mut().zip(e.iter()) {
                 *ui -= p * ei;
@@ -743,6 +730,7 @@ impl StreamPca {
                 *ei += eta * p * di;
             }
             self.vals[j] = a * self.vals[j] + ab * p * p;
+            sc.p[j] = p;
         }
         // The started directions, orthonormal in order (modified
         // Gram-Schmidt); then at most one direction started from what is
@@ -799,6 +787,7 @@ impl StreamPca {
                     *ei = ui / n;
                 }
                 self.vals[started] = ab * u2;
+                sc.p[started] = n;
             }
         }
     }
@@ -809,33 +798,58 @@ impl StreamPca {
 /// eigenvalues are equal, at the 1% level.
 pub const PCA_GAP_CRITICAL: f64 = 9.210_340_371_976_184;
 
-/// Whether component `j` of the variances `vals` is told apart from its
-/// neighbors at Kish's `n` and the trace `tr` (the module docs' rule).
-fn separated(vals: &[f64], j: usize, n: f64, tr: f64, k: usize, tails: f64) -> bool {
-    let lj = vals[j];
-    // Above the trace's rounding: a direction of no variance, or of
-    // rounding alone, is no direction.
-    let floor = tr * f64::EPSILON * k as f64;
-    if !(n > 1.0 && lj.is_finite() && floor.is_finite() && lj > floor) {
-        return false;
-    }
-    // Two eigenvalues told apart (the module docs): a neighbor of no
-    // variance is told apart once the rows could have given it some, past
-    // the dimensions the rows so far span; two of some variance by the test
-    // of their equality, `(n - 1) ln(((l + m) / 2)^2 / (l m))` past the
-    // critical value. `libm`'s `log`, so the decision is the same on every
-    // platform for the same state.
-    let apart = |l: f64, m: f64, below: usize| {
-        let (hi, lo) = if l >= m { (l, m) } else { (m, l) };
-        if lo <= floor {
-            return n > (below + 1) as f64;
+/// What the gap test reads (the module docs' rule): the kept variances,
+/// their fourth moments `fourth · 16^scale`, Kish's `n`, and the variance at
+/// the trace's rounding, at or below which a direction has none.
+struct Gaps<'a> {
+    vals: &'a [f64],
+    fourth: &'a [f64],
+    scale: i32,
+    n: f64,
+    floor: f64,
+}
+
+impl Gaps<'_> {
+    /// Whether component `j` has a variance and is told apart from the ones
+    /// kept above and below it.
+    fn separated(&self, j: usize) -> bool {
+        let lj = self.vals[j];
+        if !(self.n > 1.0 && lj.is_finite() && self.floor.is_finite() && lj > self.floor) {
+            return false;
         }
-        let am = 0.5 * (hi + lo);
-        (n - 1.0) * libm::log(am / hi * (am / lo)) > tails * PCA_GAP_CRITICAL
-    };
-    let above = j == 0 || apart(vals[j - 1], lj, j - 1);
-    let below = j + 1 >= vals.len() || apart(lj, vals[j + 1], j + 1);
-    above && below
+        (j == 0 || self.apart(j, j - 1)) && (j + 1 >= self.vals.len() || self.apart(j, j + 1))
+    }
+
+    /// Whether component `j`, of some variance, is told apart from its
+    /// neighbor `i`: their variances differ, by the likelihood ratio of two
+    /// equal eigenvalues, or, beside a neighbor of none, once the rows could
+    /// have given it some, past the dimensions the rows so far span; and the
+    /// gap is past its own error, its `t` statistic squared past the same
+    /// critical value. `libm`'s `log`, so the decision is the same on every
+    /// platform for the same state.
+    fn apart(&self, j: usize, i: usize) -> bool {
+        let (hi, lo) = if self.vals[j] >= self.vals[i] {
+            (j, i)
+        } else {
+            (i, j)
+        };
+        let (l, m) = (self.vals[hi], self.vals[lo]);
+        let differ = if m <= self.floor {
+            self.n > (i + 1) as f64
+        } else {
+            let am = 0.5 * (l + m);
+            (self.n - 1.0) * libm::log(am / l * (am / m)) > PCA_GAP_CRITICAL
+        };
+        // Every term taken by one power of two, the larger variance to
+        // `[1/2, 1)`, so the squares stay inside the doubles and the same
+        // rows in any unit read the same.
+        let (_, e) = crate::held_median::frexp(l);
+        let g = crate::sqsum::ldexp(l, -e) - crate::sqsum::ldexp(m, -e);
+        let f = |i: usize| crate::sqsum::ldexp(self.fourth[i], 4 * i64::from(self.scale) - 2 * e);
+        let (fl, fm) = (f(hi), f(lo));
+        let v = fl + fm - 2.0 / 3.0 * (fl * fm).sqrt() - g * g;
+        differ && self.n * g * g > PCA_GAP_CRITICAL * v
+    }
 }
 
 /// Whether Oja's rate `c/t`, `c = learning_rate / tr` per unit of variance,
@@ -1214,6 +1228,8 @@ thread_local! {
     static SVD_SUBNORMALS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
+#[cfg(test)]
+mod gate_tests;
 #[cfg(test)]
 mod mutant_tests;
 #[cfg(test)]
