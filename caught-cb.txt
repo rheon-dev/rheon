@@ -35,3 +35,17 @@ crates/rheon-core/src/ewridge/inflation.rs:129:9: replace EwRidge::solved_with_p
 crates/rheon-core/src/ewridge/inflation.rs:141:20: replace >= with < in EwRidge::solved_with_prior
 crates/rheon-core/src/ewridge/inflation.rs:151:9: replace EwRidge::form_of -> crate::InflationForm with Default::default()
 crates/rheon-core/src/ewridge/inflation.rs:162:9: replace EwRidge::read_under_prior -> bool with true
+crates/rheon-core/src/ewridge/inflation.rs:162:9: replace EwRidge::read_under_prior -> bool with false
+crates/rheon-core/src/ewridge/inflation.rs:162:27: replace <= with > in EwRidge::read_under_prior
+crates/rheon-core/src/ewridge/inflation.rs:172:9: replace EwRidge::fit_under_prior -> bool with true
+crates/rheon-core/src/ewridge/inflation.rs:172:9: replace EwRidge::fit_under_prior -> bool with false
+crates/rheon-core/src/ewridge/inflation.rs:174:13: replace && with || in EwRidge::fit_under_prior
+crates/rheon-core/src/ewridge/inflation.rs:174:41: replace / with % in EwRidge::fit_under_prior
+crates/rheon-core/src/ewridge/inflation.rs:174:41: replace / with * in EwRidge::fit_under_prior
+crates/rheon-core/src/ewridge/warmup.rs:189:12: delete ! in EwRidge::sig2_deflators
+crates/rheon-core/src/ewridge/warmup.rs:245:9: replace EwRidge::eps_of -> f64 with 0.0
+crates/rheon-core/src/ewridge/warmup.rs:245:9: replace EwRidge::eps_of -> f64 with 1.0
+crates/rheon-core/src/ewridge/warmup.rs:245:9: replace EwRidge::eps_of -> f64 with -1.0
+crates/rheon-core/src/ewridge/warmup.rs:287:9: replace EwRidge::spread_eps_into -> bool with true
+crates/rheon-core/src/ewridge/warmup.rs:287:9: replace EwRidge::spread_eps_into -> bool with false
+crates/rheon-core/src/ewridge/warmup.rs:287:12: delete ! in EwRidge::spread_eps_into

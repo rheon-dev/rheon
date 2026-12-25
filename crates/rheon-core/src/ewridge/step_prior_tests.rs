@@ -86,3 +86,38 @@ fn a_prior_that_comes_before_the_first_fit_does_not_solve_early() {
         assert!(m.coefficients().is_none(), "{:?}", m.coefficients());
     }
 }
+
+/// Whether a fit stands under a prior is told per slot, a target's and one of
+/// its two ridges: the target whose rows brought a prior, at both, and the
+/// other at neither. A target read from the rows alone stays so when a prior
+/// is armed for the next row, and one with no row of its own is read from the
+/// prior it is handed.
+#[test]
+fn each_slot_and_target_says_whether_its_fit_is_under_a_prior() {
+    for half_life in [f64::INFINITY, 20.0] {
+        let mut c = cfg(half_life);
+        c.n_targets = 2;
+        c.ridge = vec![0.25, 1.0];
+        c.max_rows_between_solves = 1;
+        let mut m = EwRidge::new(c.clone()).unwrap();
+        #[rustfmt::skip]
+        let first_only = [2.0, 0.5, -1.0, f64::NAN, f64::NAN, f64::NAN];
+        for i in 0..6 {
+            let t = f64::from(i);
+            m.set_step_priors_flat(None, Some(&first_only));
+            m.step(&[t.sin(), (2.0 * t).cos()], &[Some(t), Some(-t)], 1.0, 1.0);
+        }
+        let slots: Vec<bool> = (0..4).map(|s| m.fit_under_prior(s)).collect();
+        assert_eq!(slots, [true, true, false, false], "{half_life}");
+        let both = [2.0, 0.5, -1.0, 2.0, 0.5, -1.0];
+        m.set_step_priors_flat(Some(&both), None);
+        assert!(m.read_under_prior(0), "{half_life}");
+        assert!(!m.read_under_prior(1), "{half_life}");
+
+        let mut cold = EwRidge::new(c).unwrap();
+        assert!(!cold.read_under_prior(0), "{half_life}");
+        cold.set_step_priors_flat(Some(&both), None);
+        assert!(cold.read_under_prior(0), "{half_life}");
+        assert!(!cold.fit_under_prior(0), "no fit yet, {half_life}");
+    }
+}
