@@ -951,3 +951,12 @@ columns = [30]
 why = """the second test only (`after > 0.0`; the first is caught): where \
 `after` is `0.0` or `-0.0`, `rho = before / after` is infinite or NaN and \
 the third test fails, so both give 1"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "<impl OnlineModel for Kalman>::predict"
+mutation = "replace && with ||"
+line_has = "let mut v: f64 = if aged && reverts {"
+why = """where the mutant alone takes this arm (one of the two false), `phi` \
+is 1 on every slot and nothing is coupled (as at `let coupled` above), so \
+`transit` leaves the copy of `b` as it is and the sum is the other arm's"""

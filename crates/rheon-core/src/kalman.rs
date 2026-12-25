@@ -5511,6 +5511,8 @@ mod dj_matvec_tests;
 #[cfg(test)]
 mod dj_predict_tests;
 #[cfg(test)]
+mod dj_step_tests;
+#[cfg(test)]
 mod dj_trait_tests;
 #[cfg(test)]
 #[path = "kalman/load_shape_tests.rs"]
