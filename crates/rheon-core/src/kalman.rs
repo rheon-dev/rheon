@@ -5503,4 +5503,10 @@ impl Kalman {
 }
 
 #[cfg(test)]
+#[path = "kalman/load_shape_tests.rs"]
+mod load_shape_tests;
+#[cfg(test)]
 mod tests;
+#[cfg(test)]
+#[path = "kalman/zero_weight_start_tests.rs"]
+mod zero_weight_start_tests;

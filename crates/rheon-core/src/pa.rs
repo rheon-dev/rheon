@@ -2480,3 +2480,6 @@ mod tests {
 
 #[cfg(test)]
 mod behaviour_tests;
+#[cfg(test)]
+#[path = "pa/late_row_tests.rs"]
+mod late_row_tests;
