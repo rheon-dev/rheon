@@ -49,7 +49,10 @@ fn close(a: GradHessStats, b: GradHessStats, tol: f64) {
         (a.h_var2, b.h_var2),
         (a.gh_cov2, b.gh_cov2),
     ] {
-        assert!((x - y).abs() <= tol, "{a:?}\n{b:?}");
+        // Of the larger, and of 1 where both are under it: two orders of a sum
+        // of 60 terms part by up to 60 units of its last place.
+        let room = tol * x.abs().max(y.abs()).max(1.0);
+        assert!((x - y).abs() <= room, "{a:?}\n{b:?}");
     }
 }
 

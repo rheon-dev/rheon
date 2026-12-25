@@ -108,3 +108,37 @@ fn a_certain_leaf_is_split_where_the_feature_tells_the_class() {
         }
     }
 }
+
+/// Three classes, whose trees step together: a leaf certain of one, whose
+/// rows come to be a mix of two, comes to the rows' shares in the first ten
+/// attempts and stays there. By the condition of one tree's step it swung
+/// between the two classes, for thousands of rows at a `lambda_value` of 0.04
+/// and 0.1 and without end at 0.05, losing 3 to 10 nats a row.
+#[test]
+fn a_certain_softmax_leaf_settles_on_a_mix_of_two_classes() {
+    for lambda in [0.0, 1e-6, 0.01, 0.04, 0.05, 0.1, 0.11] {
+        for certain in 0..3 {
+            for share in [0.5, 0.3, 0.7] {
+                let mut m = model(3, lambda, 0.0);
+                for _ in 0..10_000 {
+                    step(&mut m, 0.0, certain);
+                }
+                let mut s = 9;
+                for block in 0..6 {
+                    let (mut loss, mut ones) = (0.0, 0.0);
+                    for _ in 0..2_000 {
+                        let class = usize::from(uniform(&mut s) < share);
+                        loss -= step(&mut m, 0.0, class)[class].ln() / 2e3;
+                        ones += class as f64 / 2e3;
+                    }
+                    let entropy = -ones * ones.ln() - (1.0 - ones) * (1.0 - ones).ln();
+                    let at = format!("lambda={lambda} certain={certain} share={share}");
+                    assert!(
+                        block == 0 || loss < entropy + 0.05,
+                        "{at} block {block}: loss {loss} entropy {entropy}"
+                    );
+                }
+            }
+        }
+    }
+}

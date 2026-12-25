@@ -107,9 +107,10 @@
 //! The Hessian `p (1 - p)` of a certain class is next to 0, and then 0. Without
 //! a `lambda_value` to hold it, the Newton step of the rows the leaf is wrong on
 //! is past any score the loss has a shape at. Where `h + lambda_value` is under
-//! half the least curvature `c` that bounds the loss from a row's margin, the
-//! row brings `c` instead ([`step_hessian`]). No tree's step then
-//! raises the loss by itself. At a `lambda_value` of 0.05 or more no row does.
+//! half the least curvature that bounds the loss from a row's margin, along the
+//! steps of all its trees, the row brings that curvature instead
+//! ([`step_hessian`]), and the steps do not raise the loss. At a `lambda_value`
+//! of 0.05 or more for two classes, and 0.11 for more, no row does.
 //!
 //! **Where this leaves the paper.** Gouk et al. and their code compare a
 //! split's `dL(v_j, 0)` with the leaf's `dL(v0, 0)` and then test the lower of
@@ -1234,15 +1235,42 @@ impl SgtLoss {
     }
 }
 
-/// From this `lambda_value` up a step never needs [`step_hessian`]'s bound:
-/// `c(m) / 2 - p (1 - p)` is at most 0.0434, at a margin of 3.6.
-const LAMBDA_BOUNDS: f64 = 0.05;
+/// How many trees a row's step moves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RowTrees {
+    /// One tree of logits, for two classes.
+    One,
+    /// A tree a class under a softmax, all stepping together.
+    OneAClass,
+}
+
+impl RowTrees {
+    /// The curvature that bounds the loss along the trees' steps together,
+    /// over that along one tree's own.
+    #[inline]
+    fn together(self) -> f64 {
+        match self {
+            Self::One => 1.0,
+            Self::OneAClass => 2.0,
+        }
+    }
+
+    /// From this `lambda_value` up no row needs [`step_hessian`]'s bound: what
+    /// a row's `p (1 - p)` lacks of half the bound is at most 0.04348 for one
+    /// tree, at a margin of 4.46, and 0.10643 for a tree a class, at 3.28.
+    #[inline]
+    fn lambda_bounds(self) -> f64 {
+        match self {
+            Self::One => 0.05,
+            Self::OneAClass => 0.11,
+        }
+    }
+}
 
 /// The Hessian a row of class probability `p` brings to a step: its own,
 /// `h = p (1 - p)`, or where a step by it could raise the row's log-loss, the
 /// least curvature that cannot. `margin` is the score less the log of the
-/// other classes' summed exponentials, so that `p = sigmoid(margin)`; `trees`
-/// is how many trees of one row step at once, 2 for the most that matter.
+/// other classes' summed exponentials, so that `p = sigmoid(margin)`.
 ///
 /// **Why not `h` alone.** `h` is the curvature at the score a step starts
 /// from. A certain leaf's is `e^-|m|`, and 0 once `p` rounds to 1, while the
@@ -1256,38 +1284,43 @@ const LAMBDA_BOUNDS: f64 = 0.05;
 /// ```
 /// the least that does so, which touches it again at `-m` (Jaakkola and
 /// Jordan 2000; de Leeuw and Lange 2009). It is 1/4 at 0, never below `h`, and
-/// falls as `1 / 2|m|`, not as `e^-|m|`: no margin loses it to rounding. A
-/// step `-g / D` lowers a quadratic of curvature `c`, and so the loss, for
-/// every `D` over `c / 2`. The bounds add over rows, so the same holds of a
-/// leaf's step, and of a side's of a cut, by the rows' means.
+/// falls as `1 / 2|m|`, not as `e^-|m|`: no margin loses it to rounding.
 ///
-/// So `h` stands while `h + lambda_value >= c / 2`, and else the row brings the
-/// Hessian that makes the sum the bound's own `c`. Rows a certain leaf is all
-/// wrong on then take it from `m` to `-m`, as sure of their class as it was of
-/// the other; rows of both classes, between. At the default `lambda_value` of
-/// 0.1 the sum is at least `0.95 c` at every margin, so nothing changes there.
+/// Under a softmax a row's trees step together, and where two share its slope
+/// the margin moves by both steps. The loss lies under `sum_k c(m_k) v_k^2` past
+/// its slope along any steps `v_k`: checked over 25 million random rows of 2 to
+/// 10 classes, and met to 3e-7 at two, not proved for more. So the bound is `b =
+/// 2 c` a tree, and `b = c` for one tree.
 ///
-/// Under softmax a row's trees step together. Where two share its slope, the
-/// margin moves by both steps, so the bound is twice `c`: with `c` a leaf of
-/// two classes in equal parts would swing between `m` and `-m`.
+/// A step `-g / D` lowers a quadratic of curvature `b`, and so the loss, for
+/// every `D` over `b / 2`. The bounds add over rows, so the same holds of a
+/// leaf's step, and of a side's of a cut, by the rows' means. So `h` stands
+/// while `h + lambda_value >= b / 2`, and else the row brings `b`:
+/// `lambda_value` is added to it as to any Hessian, and a cut's loss change is
+/// the bound's own.
+///
+/// At the default `lambda_value` of 0.1 one tree never needs it. A tree a class
+/// does at margins of 2.52 to 4.30, where a leaf of two classes in equal parts
+/// swung between the two by a step of its own Hessians.
 #[inline]
 pub(crate) fn step_hessian(
     h: f64,
     margin: impl FnOnce() -> f64,
     lambda_value: f64,
-    trees: f64,
+    trees: RowTrees,
 ) -> f64 {
-    // `c / 2` is at most 1/8.
-    if lambda_value >= LAMBDA_BOUNDS || h + lambda_value >= 0.125 {
+    let together = trees.together();
+    // `b / 2` is at most `together / 8`.
+    if lambda_value >= trees.lambda_bounds() || h + lambda_value >= 0.125 * together {
         return h;
     }
-    // Over 1.7 here, since `h < 1/8`.
+    // Not 0: at a margin of 0 `h` is 1/4.
     let m = margin().abs();
-    let c = libm::tanh(0.5 * m) / (2.0 * m);
-    if h + lambda_value >= 0.5 * c {
+    let bound = together * (libm::tanh(0.5 * m) / (2.0 * m));
+    if h + lambda_value >= 0.5 * bound {
         h
     } else {
-        trees * c - lambda_value
+        bound
     }
 }
 
@@ -1356,7 +1389,7 @@ impl SgtTreeParams {
     fn row_hessian(self, f: f64) -> f64 {
         let h = self.loss.leaf_hessian(f);
         match self.loss {
-            SgtLoss::Logistic => step_hessian(h, || f, self.lambda_value, 1.0),
+            SgtLoss::Logistic => step_hessian(h, || f, self.lambda_value, RowTrees::One),
             SgtLoss::Squared | SgtLoss::Softmax => h,
         }
     }
