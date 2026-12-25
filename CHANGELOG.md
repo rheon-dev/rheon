@@ -2215,8 +2215,7 @@ functions or window operators, outside the `Moves:` grammar.
   0.5. It took three or more rows to a solve, so a stream solved on every row
   was safe: one under `max_rows_between_solves=1`, and one with no half-life
   or under `lam` unless `solve_every` is set. A feature with one value until
-  it moves, an indicator that turns on for good, is not cured by this and
-  still throws the fit at every cadence (PLAN 1129).
+  it moves is the next entry's.
   - A row outside the smoothing band steps the fit by its side alone, and the
     step was held to that row's residual, so that the next solve brings the row
     at most to its target. But all rows between two solves are scored at one
@@ -2242,6 +2241,36 @@ functions or window operators, outside the `Moves:` grammar.
     distance from the true quantile is 0.995 to 1.003 times what it was in each
     of 240 cells of such streams.
   - A saved state goes on under the new rule. Moves: `quantile.*`.
+
+- **`quantile` learns a feature that had one value and then moves**
+  (PLAN 1129). An indicator that turned on for good after 1,500 rows, its
+  effect ten times the noise's deviation, was left out of the fit for 300 rows
+  and more and then got a slope of about 200 for 5: on 12 streams at a
+  half-life of 500 rows the errors reached 240, and with no half-life the fit
+  never learned it. It is now learned from its first row, and the largest error
+  from 50 rows on is 0.7 at the median, in units of the target whose noise is
+  0.5. 2.2.0 has the fault at every cadence. A feature that starts to vary,
+  that changes from one value to another, or that fires on one row in a hundred
+  had it too.
+  - A row outside the smoothing band stepped the fit and brought it no
+    curvature. Where the feature it moved had stood still in the band there was
+    none to step against, so the feature was left out of the solve while its
+    cross-moment grew. The first such row inside the band gave it a sliver of
+    variance, and the next solve divided the one by the other.
+  - A row outside the band that moves such a feature now enters as a
+    least-squares row at its own target, at the weight `w s |psi| / |r|` whose
+    pull at the fit is the step it took before. Its target is solved on that
+    row, whatever the cadence, so that no other row is scored without the
+    feature. About one row a feature is taken so.
+  - The first row of a feature is believed, as `huber` believes it: where that
+    row's target is wild, so is the feature's slope until the next row that
+    moves it. A flag that fires far more seldom than the half-life is still
+    forgotten: on one row in 200 at a half-life of 20 rows it is 4.4 off for 5.
+  - A stream keeps its bits up to its first row that moves a feature the band
+    has seen no change in. Normal, heavy-tailed and always-constant features
+    keep them all.
+  - A saved state goes on under the new rule. What it holds for a feature that
+    stood still is dropped at the first row that moves it. Moves: `quantile.*`.
 
 - **A row of weight 0 that begins a session no longer reads a `settled_frac`
   below 0, and a restarted parent no longer hands its coefficients down early**
@@ -4134,6 +4163,10 @@ functions or window operators, outside the `Moves:` grammar.
   components), `ccipca` 10% slower at 8 columns and 2 components and within
   2%, or up to 6% faster, elsewhere, `oja` 1% to 12% faster. The state is the
   same size. x86 was not timed.
+
+- **`quantile` looks for a feature that has stood still** (PLAN 1129), which
+  costs a row 0.4% to 1.3% more instructions at 50 to 1 features, and no state:
+  it learns a feature that turns on from its first row.
 
 - **`quantile` checks a row's step against the rows since the last solve**
   (PLAN 1017), which costs a row 0.2% to 0.5% more instructions at 1 to 50

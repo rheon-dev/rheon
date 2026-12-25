@@ -137,3 +137,26 @@ def test_a_save_between_two_solves_after_a_shift_goes_on_to_the_bit(cut, tmp_pat
     whole.save(tmp_path / "m.state")
     loaded = rp.ModelBank.load(tmp_path / "m.state")
     assert_frame_equal(loaded.fit_predict(df[cut:]), whole.fit_predict(df[cut:]), check_exact=True)
+
+
+@pytest.mark.parametrize("half_life", [500.0, float("inf")])
+@pytest.mark.parametrize("cadence", [{}, {"max_rows_between_solves": 1}], ids=["default", "rows"])
+def test_an_indicator_that_turns_on_for_good_is_learned(half_life, cadence):
+    """0 for 1,500 rows and then 1, at an effect of ten noise deviations. A fit
+    that never learns it is 5 off, which bounds what may be served from 50 rows
+    on. 2.2.0 went to 165 on every seed at a half-life of 500, and stayed 5 off
+    without one."""
+    for seed in range(6):
+        rng = np.random.default_rng(100 + seed)
+        x = rng.standard_normal((3000, 3))
+        x[:, 0] = np.arange(3000) >= 1500
+        line = 1.0 + x @ np.array([5.0, -0.5, 0.3])
+        cols = {f: x[:, i] for i, f in enumerate(FEATURES)}
+        df = pl.DataFrame(cols | {"y": line + 0.5 * rng.standard_normal(3000)})
+        spec = rp.spec.quantile(
+            "m", targets=["y"], features=FEATURES, quantile=0.5, half_life=half_life, **cadence
+        )
+        pred = rp.ModelBank([spec]).fit_predict(df)["m"].struct.field("pred_y").to_numpy()
+        off = np.abs(pred - line)
+        assert np.max(off[1550:]) < 5.0, seed
+        assert np.mean(off[-300:]) < 0.1, seed
