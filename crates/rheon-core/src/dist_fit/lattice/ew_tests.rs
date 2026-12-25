@@ -4,7 +4,14 @@
 //! them.
 
 use super::*;
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
+
+/// `v` onto the list a `Fn` closure keeps.
+fn note(list: &Cell<Vec<f64>>, v: f64) {
+    let mut kept = list.take();
+    kept.push(v);
+    list.set(kept);
+}
 
 fn close(got: [f64; 3], want: [f64; 3], tol: f64) -> bool {
     (0..3).all(|i| (got[i] - want[i]).abs() <= tol * (want[0].abs() + want[2].abs()))
@@ -104,14 +111,14 @@ fn run(
     scale: f64,
     density: impl Fn(f64) -> f64,
 ) -> Run {
-    let vs = RefCell::new(Vec::new());
+    let vs = Cell::new(Vec::new());
     let mut acc = before;
     past_edge(
         edge,
         end,
         shape,
         |d| {
-            vs.borrow_mut().push(d.ln());
+            note(&vs, d.ln());
             Some((density(d).ln(), [1.0, d / scale]))
         },
         &mut acc,
@@ -211,7 +218,7 @@ fn walked(
     density: impl Fn(f64) -> f64,
     scale: f64,
 ) -> ([f64; 3], Vec<f64>, usize) {
-    let asked = RefCell::new(Vec::new());
+    let asked = Cell::new(Vec::new());
     let scored = Cell::new(0);
     let acc = walk_from_mode(
         floc,
@@ -219,7 +226,7 @@ fn walked(
         shape,
         |y| {
             let k = (y - floc) / h;
-            asked.borrow_mut().push(k);
+            note(&asked, k);
             (k >= -1e-9).then(|| (bin(k).ln(), [1.0, k / 100.0]))
         },
         |d| {
@@ -273,14 +280,14 @@ fn the_walk_ends_at_the_first_bin_that_adds_nothing() {
     // entry's at a time, so that its own terms alone decide.
     let bin = |k: f64| (-(k - mode).abs()).exp();
     for score in [[1000.0, 1000.0], [1000.0, 0.0], [0.0, 1000.0]] {
-        let asked = RefCell::new(Vec::new());
+        let asked = Cell::new(Vec::new());
         walk_from_mode(
             floc,
             h,
             &shape,
             |y| {
                 let k = (y - floc) / h;
-                asked.borrow_mut().push(k);
+                note(&asked, k);
                 Some((bin(k).ln(), score))
             },
             |_| None,
@@ -345,7 +352,7 @@ fn a_walk_that_ends_near_floc_takes_the_bins_left_one_by_one() {
             left: 0.5,
         };
         // Nothing to add upwards, so what is scored is the integral below.
-        let asked = RefCell::new(Vec::new());
+        let asked = Cell::new(Vec::new());
         let below = Cell::new(0);
         walk_from_mode(
             floc,
@@ -353,7 +360,7 @@ fn a_walk_that_ends_near_floc_takes_the_bins_left_one_by_one() {
             &shape,
             |y| {
                 let k = (y - floc) / h;
-                asked.borrow_mut().push(k);
+                note(&asked, k);
                 Some((bin(k).ln(), [1.0, k / 100.0]))
             },
             |d| {
