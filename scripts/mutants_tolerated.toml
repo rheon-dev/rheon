@@ -4262,3 +4262,60 @@ why = """the two part only where `r = total * u` equals a partial sum of the \
 spans, in one draw of about 2^53, or in half the draws where the spans are \
 subnormal: with two of 5e-324 the first is then drawn 0.25 of the time or 0.75, \
 where its share is 0.5, so neither is the better"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/philox.rs"
+function = "LaneReader::next_poisson"
+mutation = "replace < with =="
+line_has = "if k_f < 0.0 {"
+kind = "below-error"
+why = """a negative candidate is rejected by the full test anyway, its `lgamma` infinite; only a candidate of 0 is treated differently, and above the rate of 30 where PTRS runs a draw is 0 with probability under e^-30, about 1e-13"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/philox.rs"
+function = "LaneReader::next_poisson"
+mutation = "replace < with <="
+line_has = "if k_f < 0.0 {"
+kind = "below-error"
+why = """as `replace < with ==` on this line: only a candidate of 0 is treated differently, probability under e^-30, about 1e-13"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/philox.rs"
+function = "LaneReader::next_poisson"
+mutation = "replace > with >="
+line_has = "if us < 0.013 && v > us {"
+columns = [32]
+kind = "tie"
+why = """`v` and `us` are equal only where both are one multiple of 2^-53, probability under 2^-52 a candidate inside `us < 0.013`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/philox.rs"
+function = "LaneReader::next_poisson"
+mutation = "replace *= with +="
+line_has = "prod *= self.next_u01_open();"
+kind = "loop"
+why = """the product grows and is never at most `exp(-rate)`: every draw at a rate of 30 or less loops, and only the run's time limit stops it"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/philox.rs"
+function = "LaneReader::next_poisson"
+mutation = "replace *= with /="
+line_has = "prod *= self.next_u01_open();"
+kind = "loop"
+why = """as `replace *= with +=` on this line: the product grows, and every draw loops"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/philox.rs"
+function = "LaneReader::next_poisson"
+mutation = "replace - with +"
+line_has = "let u = self.next_u01() - 0.5;"
+kind = "loop"
+why = """`us = 0.5 - |u|` is then never above 0, so the quick rejection drops every candidate: every draw past a rate of 30 loops"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/philox.rs"
+function = "LaneReader::next_poisson"
+mutation = "replace < with >"
+line_has = "if k_f < 0.0 {"
+kind = "loop"
+why = """every positive candidate is skipped and a negative one is rejected by the full test: every draw past a rate of 30 loops"""
