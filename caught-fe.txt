@@ -1,0 +1,16 @@
+crates/rheon-polars/src/window_quantile.rs:429:13: delete field origin from struct Self expression in QSide::with_origin
+crates/rheon-polars/src/windows.rs:3492:25: delete field s from struct Acc expression in Windows::push
+crates/rheon-polars/src/windows.rs:3493:25: delete field n from struct Acc expression in Windows::push
+crates/rheon-polars/src/windows.rs:4155:29: delete field s from struct Acc expression in close
+crates/rheon-polars/src/windows.rs:4156:29: delete field w from struct Acc expression in close
+crates/rheon-polars/src/windows.rs:4157:29: delete field n from struct Acc expression in close
+crates/rheon-polars/src/windows.rs:4168:25: delete field s from struct Acc expression in close
+crates/rheon-polars/src/windows.rs:4169:25: delete field w from struct Acc expression in close
+crates/rheon-polars/src/windows.rs:4186:29: delete field s from struct Acc expression in close
+crates/rheon-polars/src/windows.rs:4188:29: delete field n from struct Acc expression in close
+crates/rheon-polars/src/windows.rs:4479:29: delete field s from struct Acc expression in forward_step_one_narrow_mean
+crates/rheon-polars/src/windows.rs:4480:29: delete field w from struct Acc expression in forward_step_one_narrow_mean
+crates/rheon-polars/src/windows.rs:4481:29: delete field n from struct Acc expression in forward_step_one_narrow_mean
+crates/rheon-polars/src/windows.rs:4502:17: delete field s from struct Acc expression in forward_step_one_narrow_mean
+crates/rheon-polars/src/windows.rs:4503:17: delete field w from struct Acc expression in forward_step_one_narrow_mean
+crates/rheon-polars/src/windows.rs:4504:17: delete field n from struct Acc expression in forward_step_one_narrow_mean
