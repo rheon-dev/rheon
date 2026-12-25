@@ -2701,3 +2701,7 @@ mod tests {
 
 #[cfg(test)]
 mod shape_tests;
+#[cfg(test)]
+mod ct_config_tests;
+#[cfg(test)]
+mod ct_fit_tests;

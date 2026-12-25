@@ -109,73 +109,11 @@ crates/rheon-core/src/fm.rs:1349:9: replace <impl OnlineModel for Fm>::predict_w
 crates/rheon-core/src/fm.rs:1383:9: replace <impl OnlineModel for Fm>::state -> State with Default::default()
 crates/rheon-core/src/fm.rs:1404:9: replace <impl OnlineModel for Fm>::n_targets -> usize with 0
 crates/rheon-core/src/fm.rs:1404:9: replace <impl OnlineModel for Fm>::n_targets -> usize with 1
-crates/rheon-core/src/holt.rs:272:5: replace infinite -> f64 with 0.0
-crates/rheon-core/src/holt.rs:272:5: replace infinite -> f64 with 1.0
-crates/rheon-core/src/holt.rs:272:5: replace infinite -> f64 with -1.0
-crates/rheon-core/src/holt.rs:438:38: replace == with != in HoltCfg::validate
-crates/rheon-core/src/holt.rs:439:28: replace == with != in HoltCfg::validate
-crates/rheon-core/src/holt.rs:411:32: replace > with == in HoltCfg::validate
-crates/rheon-core/src/holt.rs:411:32: replace > with < in HoltCfg::validate
-crates/rheon-core/src/holt.rs:411:32: replace > with >= in HoltCfg::validate
-crates/rheon-core/src/holt.rs:421:23: delete ! in HoltCfg::validate
-crates/rheon-core/src/holt.rs:441:12: delete ! in HoltCfg::validate
-crates/rheon-core/src/holt.rs:441:57: delete ! in HoltCfg::validate
-crates/rheon-core/src/holt.rs:421:39: replace && with || in HoltCfg::validate
-crates/rheon-core/src/holt.rs:440:13: replace && with || in HoltCfg::validate
-crates/rheon-core/src/holt.rs:439:13: replace && with || in HoltCfg::validate
-crates/rheon-core/src/holt.rs:441:54: replace && with || in HoltCfg::validate
-crates/rheon-core/src/holt.rs:441:38: replace && with || in HoltCfg::validate
-crates/rheon-core/src/holt.rs:421:46: replace >= with < in HoltCfg::validate
-crates/rheon-core/src/holt.rs:635:22: replace + with - in Holt::line_fit_gains
-crates/rheon-core/src/holt.rs:635:22: replace + with * in Holt::line_fit_gains
-crates/rheon-core/src/holt.rs:627:21: replace * with + in Holt::line_fit_gains
-crates/rheon-core/src/holt.rs:627:16: replace * with + in Holt::line_fit_gains
-crates/rheon-core/src/holt.rs:635:16: replace * with + in Holt::line_fit_gains
-crates/rheon-core/src/holt.rs:635:34: replace * with + in Holt::line_fit_gains
-crates/rheon-core/src/holt.rs:635:28: replace * with + in Holt::line_fit_gains
-crates/rheon-core/src/holt.rs:635:49: replace * with + in Holt::line_fit_gains
-crates/rheon-core/src/holt.rs:635:43: replace * with + in Holt::line_fit_gains
-crates/rheon-core/src/holt.rs:637:16: replace * with + in Holt::line_fit_gains
-crates/rheon-core/src/holt.rs:627:21: replace * with / in Holt::line_fit_gains
-crates/rheon-core/src/holt.rs:627:16: replace * with / in Holt::line_fit_gains
-crates/rheon-core/src/holt.rs:635:16: replace * with / in Holt::line_fit_gains
-crates/rheon-core/src/holt.rs:635:34: replace * with / in Holt::line_fit_gains
-crates/rheon-core/src/holt.rs:635:28: replace * with / in Holt::line_fit_gains
-crates/rheon-core/src/holt.rs:635:49: replace * with / in Holt::line_fit_gains
-crates/rheon-core/src/holt.rs:635:43: replace * with / in Holt::line_fit_gains
-crates/rheon-core/src/holt.rs:637:16: replace * with / in Holt::line_fit_gains
-crates/rheon-core/src/holt.rs:624:39: replace && with || in Holt::line_fit_gains
-crates/rheon-core/src/holt.rs:712:9: replace Holt::forecasts_into with ()
-crates/rheon-core/src/holt.rs:714:19: replace * with + in Holt::forecasts_into
-crates/rheon-core/src/holt.rs:714:32: replace * with + in Holt::forecasts_into
-crates/rheon-core/src/holt.rs:715:19: replace * with + in Holt::forecasts_into
-crates/rheon-core/src/holt.rs:715:33: replace * with + in Holt::forecasts_into
-crates/rheon-core/src/holt.rs:715:42: replace * with + in Holt::forecasts_into
-crates/rheon-core/src/holt.rs:715:53: replace * with + in Holt::forecasts_into
-crates/rheon-core/src/holt.rs:714:19: replace * with / in Holt::forecasts_into
-crates/rheon-core/src/holt.rs:714:32: replace * with / in Holt::forecasts_into
-crates/rheon-core/src/holt.rs:715:19: replace * with / in Holt::forecasts_into
-crates/rheon-core/src/holt.rs:715:33: replace * with / in Holt::forecasts_into
-crates/rheon-core/src/holt.rs:715:42: replace * with / in Holt::forecasts_into
-crates/rheon-core/src/holt.rs:715:53: replace * with / in Holt::forecasts_into
-crates/rheon-core/src/holt.rs:714:28: replace + with - in Holt::forecasts_into
-crates/rheon-core/src/holt.rs:714:37: replace + with - in Holt::forecasts_into
-crates/rheon-core/src/holt.rs:715:23: replace + with - in Holt::forecasts_into
-crates/rheon-core/src/holt.rs:715:38: replace + with - in Holt::forecasts_into
-crates/rheon-core/src/holt.rs:715:47: replace + with - in Holt::forecasts_into
-crates/rheon-core/src/holt.rs:714:28: replace + with * in Holt::forecasts_into
-crates/rheon-core/src/holt.rs:714:37: replace + with * in Holt::forecasts_into
-crates/rheon-core/src/holt.rs:715:23: replace + with * in Holt::forecasts_into
-crates/rheon-core/src/holt.rs:715:38: replace + with * in Holt::forecasts_into
-crates/rheon-core/src/holt.rs:715:47: replace + with * in Holt::forecasts_into
-crates/rheon-core/src/holt.rs:776:9: replace Holt::ready -> bool with true
-crates/rheon-core/src/holt.rs:776:9: replace Holt::ready -> bool with false
 crates/rheon-core/src/holt.rs:777:40: replace || with && in Holt::ready
 crates/rheon-core/src/holt.rs:777:33: replace <= with > in Holt::ready
 crates/rheon-core/src/holt.rs:777:54: replace > with == in Holt::ready
 crates/rheon-core/src/holt.rs:777:54: replace > with < in Holt::ready
 crates/rheon-core/src/holt.rs:777:54: replace > with >= in Holt::ready
-crates/rheon-core/src/holt.rs:779:24: replace >= with < in Holt::ready
 crates/rheon-core/src/holt.rs:786:9: replace <impl OnlineModel for Holt>::min_weight_kish -> bool with true
 crates/rheon-core/src/holt.rs:786:9: replace <impl OnlineModel for Holt>::min_weight_kish -> bool with false
 crates/rheon-core/src/holt.rs:791:9: replace <impl OnlineModel for Holt>::set_min_weight_kish with ()
