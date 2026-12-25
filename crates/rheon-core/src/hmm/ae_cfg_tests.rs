@@ -38,14 +38,19 @@ fn with(mut c: HmmCfg, set: impl FnOnce(&mut HmmCfgExtras)) -> HmmCfg {
     c
 }
 
+/// What a new bank checks: a load leaves the warm-up's size out.
+fn checked(c: &HmmCfg) -> Result<(), String> {
+    c.validate().and_then(|()| c.refuse_warm_rows())
+}
+
 fn ok(c: &HmmCfg) {
-    if let Err(e) = c.validate() {
+    if let Err(e) = checked(c) {
         panic!("{e}");
     }
 }
 
 fn refuses(c: &HmmCfg, says: &str) {
-    let why = c.validate().expect_err(says);
+    let why = checked(c).expect_err(says);
     assert!(why.contains(says), "{says}: {why}");
 }
 
@@ -164,7 +169,7 @@ fn the_warm_up_buffer_may_take_its_budget_and_no_more() {
     let mut wide = cfg(most as usize + 1, d, HmmCovariance::Diagonal);
     wide.extras = None;
     wide.warm_rows = wide.k;
-    let why = wide.validate().unwrap_err();
+    let why = wide.refuse_warm_rows().unwrap_err();
     assert!(why.contains("lower n_components and warm_rows to"), "{why}");
     assert!(why.contains(&format!("to {most} or below")), "{why}");
 }

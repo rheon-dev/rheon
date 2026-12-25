@@ -1271,21 +1271,17 @@ fn a_column_with_no_spread_meets_the_sum_the_others_cannot() {
     }
 }
 
-/// A solve that neither converged nor moved has no fit to serve: its start is
-/// never handed back as one. The solve ends `Failed` here though [1, -1] is
-/// the answer (PLAN 1045); a right `Converged` answer passes too.
+/// A slight slope beside a far steeper one is followed: read beside the other
+/// it was rounding, and the solve ended `Failed` at its start.
 #[test]
-fn a_start_the_solve_could_not_leave_is_never_served() {
+fn a_slight_slope_beside_a_steep_one_is_followed() {
     // x0 is held at 1 by the sum; x1, out of it and flat, slopes down to its
     // lower bound by 1e-10 beside a gradient of 3e6 on x0.
     let h = [4.0, 0.0, 0.0, 0.0];
     let eq = Some((&[1.0, 0.0][..], 1.0));
     let got = solve(&h, &[3e6, -1e-10], &[-1.0; 2], &[2.0; 2], eq, &[1.0, 1.0]);
-    match got.out.status {
-        QpStatus::Failed => assert!(got.x.iter().all(|v| v.is_nan()), "{:?}", got.x),
-        QpStatus::Converged => assert_eq!(got.x, [1.0, -1.0]),
-        QpStatus::MaxIter => panic!("served: {:?}", got.x),
-    }
+    assert_eq!(got.out.status, QpStatus::Converged);
+    assert_eq!(got.x, [1.0, -1.0]);
 }
 
 // ----- the active-set loop --------------------------------------------------
@@ -1411,11 +1407,15 @@ fn a_nearly_singular_block_is_refined_to_its_optimum() {
     let got = solve(&h, &c, &lo, &hi, None, &[-1.0, 0.0, 0.0, 0.0]);
     assert_eq!(got.out.status, QpStatus::Converged, "{:?}", got.x);
     holds_to_the_optimum(&h, &c, &lo, &hi, None, &got.x, "lowered");
-    // A pass that shrinks what is left by less than half is the last.
+    // The sum, taken out about its largest coefficient (the second's, 1 beside
+    // 1e-5 and 2e-5 where each diagonal is scaled to 1), leaves one refinement
+    // to do. About the first it left a gradient of rounding,
+    // and took seven iterations, the last a pass that gained less than half:
+    // `a_pass_that_gains_less_than_half_is_the_last` holds that rule now.
     let h = [8.0 + 1e-9, 0.0, 4.0, 0.0, 1e-9, 0.0, 4.0, 0.0, 2.0 + 1e-9];
     let eq = Some((&[1.0, -1.0, 1.0][..], -1.0));
     let (lo, hi) = ([-INF; 3], [INF, INF, 0.0]);
-    ends_in(7, &h, &[1.0, 1.0, 1e-10], &lo, &hi, eq, &[-1.0; 3]);
+    ends_in(3, &h, &[1.0, 1.0, 1e-10], &lo, &hi, eq, &[-1.0; 3]);
 }
 
 /// Where every coordinate of the sum is held and their multipliers agree,
@@ -1435,8 +1435,8 @@ fn equal_multiplier_bounds_release_nothing_of_the_sum() {
 }
 
 /// The answer is judged on the gradient at the point it ends on, not the one
-/// the last blocked step left behind. The problem is bounded and ends at
-/// `MaxIter` (PLAN 1045); a right `Converged` answer passes too.
+/// the last blocked step left behind. A sum row of `1e5` beside `1e-3` once ran
+/// this problem to its last step.
 #[test]
 fn a_solve_cut_off_is_judged_where_it_stopped() {
     #[rustfmt::skip]
@@ -1455,13 +1455,8 @@ fn a_solve_cut_off_is_judged_where_it_stopped() {
     let eq = Some((&[1.0, 1e5, 1.0, 0.0, 3.0, 0.001, -1.0][..], -2.0));
     let x0 = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0];
     let got = solve(&h, &c, &lo, &hi, eq, &x0);
-    match got.out.status {
-        QpStatus::Converged => {
-            holds_to_the_optimum(&h, &c, &lo, &hi, eq, &got.x, "cut off");
-        }
-        QpStatus::MaxIter => {}
-        QpStatus::Failed => panic!("{:?}", got.x),
-    }
+    assert_eq!(got.out.status, QpStatus::Converged, "{:?}", got.x);
+    holds_to_the_optimum(&h, &c, &lo, &hi, eq, &got.x, "cut off");
 }
 
 /// A sum the box cannot reach is refused however large or small its
@@ -1479,8 +1474,10 @@ fn a_sum_out_of_reach_is_refused_at_any_size_of_its_coefficients() {
 }
 
 /// `Converged` promises the sum, on a badly scaled problem as on any. The
-/// solve ends `Failed` here (PLAN 1045), so this asserts nothing about the
-/// point today and stands as a guard; a right `Converged` answer passes too.
+/// solve ends `Failed` here, as it should: along `(1, -1.6e7, 0, -0.98, 0, 0,
+/// 0)` the objective falls to a point `1e17` out, its curvature 269 of terms
+/// of `1e13`, where no double holds the sum. So this asserts nothing about
+/// the point and stands as a guard.
 #[test]
 fn a_converged_answer_is_on_its_sum() {
     let h = [

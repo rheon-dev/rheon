@@ -912,10 +912,16 @@ fn the_guard_takes_single_rows_within_its_weights() {
         }
     }
     // Too little gathered since the attempt to be told apart from rounding.
-    for (at, ok) in [(99.9999, false), (99.99, true), (100.0, true)] {
+    for (at, ok) in [(99.9999, false), (99.99, true)] {
         let g = armed([100.0, 100.0, at, 50.0, 1e9], 3);
         assert_eq!(takes(g, 1.0, 1.0), ok, "{at}");
         let g = armed([100.0, 100.0, 50.0, at, 1e9], 3);
         assert_eq!(takes(g, 1.0, 1.0), ok, "{at}");
     }
+    // No weight since the attempt is an attempt just made. Weight and no
+    // squares is what rounding lost: rows of 1e-8 beside rows of 1.
+    let g = armed([100.0, 100.0, 100.0, 50.0, 1e9], 3);
+    assert!(takes(g, 1.0, 1.0));
+    let g = armed([100.0, 100.0, 50.0, 100.0, 1e9], 3);
+    assert!(!takes(g, 1.0, 1.0));
 }

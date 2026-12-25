@@ -15,6 +15,7 @@
 //! copy ran first, the instances go a plan at a time together and stop at
 //! that plan.
 
+use super::state_cap::PastCap;
 use super::*;
 use crate::spec::Counter;
 
@@ -206,7 +207,7 @@ pub(super) fn run_caps(spec: &Spec, models: &mut [(String, AnyModel)]) -> Option
 impl Stream {
     /// A restored group's parts on its counter, together, at the caller's
     /// cap: a state past it is refused at the load in the counter's words.
-    pub(super) fn hold_counter_to_cap(&self, spec: &Spec) -> Result<(), String> {
+    pub(super) fn hold_counter_to_cap(&self, spec: &Spec) -> Result<(), PastCap> {
         let Some(c) = self.counter else {
             return Ok(());
         };
@@ -220,12 +221,14 @@ impl Stream {
             cap: c.cap,
             parts: Vec::new(),
         };
-        Err(crate::bank::refusals::over_counter_message(
+        let why = crate::bank::refusals::over_counter_message(
             spec,
             "",
             &over,
             crate::bank::refusals::CapFound::AtLoad,
-        ))
+        );
+        let top = c.settings.saturating_add(c.allotments);
+        Err(PastCap::new(why, top.saturating_add(bytes)))
     }
 
     /// How a run of `plans` follows the counter: it records the parts after

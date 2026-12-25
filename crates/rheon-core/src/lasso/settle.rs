@@ -51,10 +51,10 @@ impl Lasso {
     }
 
     /// Bring the window to a read at `now` ([`crate::Snapshots::settle`])
-    /// and the path to it ([`Self::settle_fit`]).
-    pub(super) fn settle_at(&mut self, now: crate::Stamp) {
+    /// and the path to it ([`Self::settle_fit`]); whether the window moved.
+    pub(super) fn settle_at(&mut self, now: crate::Stamp) -> bool {
         let Some(win) = self.win.as_mut() else {
-            return;
+            return false;
         };
         let moved = win.snaps.settle(now, win.clock, || LassoOf {
             acc: crate::gaps::AccSnapOf {
@@ -66,12 +66,14 @@ impl Lasso {
             sel_err: &self.sel_err,
         });
         self.settle_fit(moved);
+        moved
     }
 
-    pub(super) fn settle_for_step(&mut self, d_clock: f64) {
-        if let Some(now) = self.next_stamp(d_clock) {
-            self.settle_at(now);
-        }
+    /// [`Self::settle_at`] the stamp the next step takes; whether the window
+    /// moved.
+    pub(super) fn settle_for_step(&mut self, d_clock: f64) -> bool {
+        self.next_stamp(d_clock)
+            .is_some_and(|now| self.settle_at(now))
     }
 
     /// The path at a read: as `ewridge`'s fit ([`crate::EwRidge`]'s

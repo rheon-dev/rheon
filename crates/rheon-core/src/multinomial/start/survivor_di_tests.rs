@@ -4,7 +4,6 @@
 //! leverages it reads.
 
 use super::super::fit::{Fitted, Problem};
-use super::super::*;
 use super::*;
 use crate::model::OnlineModel;
 use crate::{ModelState, oracle};
@@ -258,7 +257,7 @@ fn the_first_try_reads_no_plateau() {
     assert_eq!(m.start.tried, 0);
     // Every row's product at arrival the product now, so each weighs its own
     // weight; the older products are what a renormalization left.
-    for r in m.start.rows.chunks_exact_mut(4) {
+    for r in m.start.rows.as_chunks_mut::<4>().0 {
         r[3] = 1e-30;
     }
     m.start.decay = 1e-30;
@@ -318,7 +317,7 @@ fn an_unconverged_room_drops_the_oldest_quarter() {
     feed(&mut m, 0, 40);
     assert_eq!(m.buffered(), 30);
     assert_eq!(m.start.rows.len(), 30 * 4);
-    for (i, r) in m.start.rows.chunks_exact(4).enumerate() {
+    for (i, r) in m.start.rows.as_chunks::<4>().0.iter().enumerate() {
         let (x, y) = signal(10 + i);
         assert_eq!(&r[..3], &[x, y, 1.0], "row {i}");
     }

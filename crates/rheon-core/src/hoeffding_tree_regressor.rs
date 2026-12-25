@@ -1568,7 +1568,7 @@ impl RegTree {
 /// Online Hoeffding tree regressor (see module documentation).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HoeffdingTreeRegressor {
-    cfg: HoeffdingTreeRegressorCfg,
+    pub(crate) cfg: HoeffdingTreeRegressorCfg,
     trees: Vec<RegTree>,
     /// Accumulated positive weight over all accepted rows: `n_eff`.
     w_sum: f64,
@@ -1649,6 +1649,12 @@ impl HoeffdingTreeRegressor {
     /// Worst-case packed bytes reserved across all targets.
     pub fn reserved_bytes(&self) -> u64 {
         self.trees.iter().map(|t| t.reserved_bytes(&self.cfg)).sum()
+    }
+
+    /// The least cap under which every target's tree fits its even share.
+    pub(crate) fn least_cap(&self) -> u64 {
+        let most = self.trees.iter().map(|t| t.reserved_bytes(&self.cfg)).max();
+        most.unwrap_or(0).saturating_mul(self.cfg.n_targets as u64)
     }
 
     /// Alternates grown, swapped in and pruned so far on target `j`'s tree.

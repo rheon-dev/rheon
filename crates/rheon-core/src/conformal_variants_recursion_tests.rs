@@ -275,12 +275,20 @@ fn a_restored_signed_tracker_is_held_to_each_bound() {
         sound.update(f64::from(t % 5) - 1.0, 1.0, 0.9, 1.0);
     }
     assert!(sound.has_shape());
+    // `1 − c` of a coverage `c` under the rounding of 1.
+    let mut whole = sound.clone();
+    whole.alpha = 1.0;
+    assert!(whole.has_shape());
     let mut negative = sound.clone();
     (negative.m_lo, negative.m_hi) = (-1.0, -2.0);
     assert!(negative.has_shape(), "no clamp at 0");
     type Edit = fn(&mut SignedConformal, f64);
     let damage: [(&str, Edit, &[f64]); 9] = [
-        ("alpha", |c, v| c.alpha = v, &[0.0, 1.0, -0.5, nan]),
+        (
+            "alpha",
+            |c, v| c.alpha = v,
+            &[0.0, 1.0 + f64::EPSILON, -0.5, nan],
+        ),
         ("rate", |c, v| c.rate = v, &[0.0, -1.0, inf, nan]),
         ("m_lo", |c, v| c.m_lo = v, &[inf, nan]),
         ("m_hi", |c, v| c.m_hi = v, &[-inf, nan]),

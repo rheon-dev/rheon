@@ -14,9 +14,9 @@ fn cdf(link: OrdinalLink, u: f64) -> f64 {
 #[test]
 fn the_link_factor_is_the_density_over_the_shares_variance() {
     for p in [0.05, 0.3, 0.5, 0.9] {
-        assert!((link_factor(OrdinalLink::Logit, p) - 1.0).abs() < 1e-15);
+        assert!((link_factor(OrdinalLink::Logit, p, 1.0 - p) - 1.0).abs() < 1e-15);
         let want = -(1.0_f64 - p).ln() / p;
-        let got = link_factor(OrdinalLink::Cloglog, p);
+        let got = link_factor(OrdinalLink::Cloglog, p, 1.0 - p);
         assert!((got - want).abs() < 1e-14 * want, "{p}: {got} {want}");
     }
 }
