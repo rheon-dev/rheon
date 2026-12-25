@@ -1473,6 +1473,12 @@ impl OnlineModel for Ar {
         self.fits.iter().any(|f| f.window_could_refuse(rows))
     }
 
+    fn window_could_outgrow(&self, rows: usize, growth: crate::WindowGrowth) -> Option<usize> {
+        self.fits
+            .iter()
+            .find_map(|f| f.window_could_outgrow(rows, growth))
+    }
+
     fn state(&self) -> State {
         State::new(ModelState::Ar(Box::new(self.clone())))
     }

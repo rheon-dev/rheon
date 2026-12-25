@@ -499,3 +499,33 @@ fn the_state_is_bounded_by_its_shape() {
     let e = Hmm::new(c).unwrap_err();
     assert!(e.contains("bytes a group"), "{e}");
 }
+
+/// PLAN 1044: `covariance_prior` and `covariance_weight` are refused beside
+/// a target, each by one message. The check of the matrix's size went on
+/// past that refusal, and with no features it divided by 0.
+#[test]
+fn a_covariance_prior_beside_a_target_is_refused_once() {
+    for d in [0, 1] {
+        let plain = || cfg(3, d, sc(true, 1, vec![true; 2 + d], false), true);
+        plain().validate().expect("without a covariance prior");
+        for (prior, weight, param) in [
+            (Some(vec![1.0]), None, "covariance_prior"),
+            // Neither a scalar nor a matrix, which only a Gaussian state is told.
+            (Some(vec![1.0; 5]), None, "covariance_prior"),
+            (None, Some(4.0), "covariance_weight"),
+        ] {
+            let mut c = plain();
+            let ex = c.extras.as_deref_mut().unwrap();
+            ex.covariance_prior = prior;
+            ex.covariance_weight = weight;
+            let e = c.validate().expect_err("refused");
+            assert_eq!(
+                e,
+                format!(
+                    "hmm: {param} is a Gaussian state's parameter, and a model with a target has \
+                     regimes of a regression instead. Leave {param} out, or leave the target out."
+                )
+            );
+        }
+    }
+}

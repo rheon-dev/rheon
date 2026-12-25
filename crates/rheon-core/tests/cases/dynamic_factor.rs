@@ -1,8 +1,8 @@
 //! Core state fixture cases for the dynamic factor model (`dynamic_factor`,
 //! PLAN 811): an estimate started on a realistic stream of four series of
 //! one correlation (a one-factor panel) with a smoother; its start on the
-//! first rows, on rows that do not span the series, and on four
-//! independent series, withheld by its test, short of convergence, on a
+//! first rows, on rows that do not span the series, with a fit on trial, and
+//! on four independent series, withheld by its test, short of convergence, on a
 //! bound and with a series fitted exactly; given parameters of two factors at order 2 without an
 //! intercept; and an estimate under a decay without an intercept. Kept
 //! apart from `cases/mod.rs` to hold that file under the repository's
@@ -80,8 +80,25 @@ pub(super) fn cases() -> Vec<Case> {
             Targets::Correlated(4, false, true),
             4
         ),
-        // Four independent series: every try fails the test against them,
-        // and the start holds `not_identified` with its tries counted.
+        // Saved while a fit is on trial, the model starting on the rows
+        // after the save: the fit's parameters, filter and statistics, the
+        // evidence so far, and each series' own sums, under a smoother that
+        // holds nothing yet.
+        case!(
+            "dynamic_factor_on_trial",
+            "DynamicFactor",
+            DynamicFactor,
+            DynamicFactor::new(DynamicFactorCfg {
+                smooth_lag: Some(2),
+                ..cfg(4)
+            })
+            .unwrap(),
+            0,
+            Targets::Correlated(4, false, true),
+            10
+        ),
+        // Four independent series: a fit is on trial, the evidence against
+        // independence spent, and the start holds `not_identified`.
         case!(
             "dynamic_factor_independent",
             "DynamicFactor",

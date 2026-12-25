@@ -670,6 +670,39 @@ impl RefitBuf {
         self.signed
     }
 
+    /// The sizes `|e|` a buffer of a state saved before the signed ones holds,
+    /// each given the sign of its row's residual `r` at the fit that stands:
+    /// the rows learned since then are held with theirs.
+    pub(crate) fn sign_sizes(&mut self, r: impl Fn(&[f64], f64) -> f64, nf: usize) {
+        let rows = Rows::new(&self.rows, &self.ages, nf);
+        let Some(e) = self.resid.as_mut().filter(|_| !self.signed) else {
+            return;
+        };
+        for (i, e) in e.iter_mut().enumerate() {
+            *e = if *e == NOT_TAKEN {
+                SIGNED_NOT_TAKEN
+            } else {
+                e.copysign(r(rows.x(i), rows.y(i)))
+            };
+        }
+        self.signed = true;
+        self.rebuild_median(nf);
+    }
+
+    /// The same buffer as a build before the signed residuals held it.
+    #[cfg(test)]
+    pub(crate) fn as_sizes(&mut self, nf: usize) {
+        self.signed = false;
+        for e in self.resid.iter_mut().flatten() {
+            *e = if *e == SIGNED_NOT_TAKEN {
+                NOT_TAKEN
+            } else {
+                e.abs()
+            };
+        }
+        self.rebuild_median(nf);
+    }
+
     /// Whether the target's MAD is read from this buffer's `|e|`, not from
     /// its sketch: the buffer keeps them and the refit has not run
     /// ([`Self::warm_scale`]). The sketch takes no row while it is.
@@ -1008,6 +1041,11 @@ impl RefitBuf {
                 .is_some_and(|first| crate::clock_span::span_reached(now, first, span))
     }
 
+    /// The rows held, of `nf` features.
+    pub(crate) fn rows(&self, nf: usize) -> Rows<'_> {
+        Rows::new(&self.rows, &self.ages, nf)
+    }
+
     /// The rows learned since the buffer opened.
     pub(crate) fn learned(&self) -> usize {
         self.learned as usize
@@ -1333,19 +1371,35 @@ impl<'a> Rows<'a> {
     /// the scale's (`true`): `v_i = w_i · Π_{after i} λ`.
     fn decayed(&self, scale: bool) -> Vec<f64> {
         let mut v = vec![0.0; self.len()];
-        let mut age = 1.0;
-        for e in self.events().into_iter().rev() {
-            match e {
-                Event::Age { lam, lam_s, count } => {
-                    age *= pow_n(if scale { lam_s } else { lam }, count);
-                }
-                Event::Row(i) => {
-                    v[i] = self.w(i) * age;
-                    age *= if scale { self.lam_s(i) } else { self.lam(i) };
-                }
-            }
-        }
+        let mut at = self.len();
+        self.newest_first(scale, |_, _, w| {
+            at -= 1;
+            v[at] = w;
+        });
         v
+    }
+
+    /// `f(x, y, v)` of each learned row from the last back, `v` its raw weight
+    /// decayed as [`Self::decayed_weights`] has it.
+    pub(crate) fn each_decayed(&self, f: impl FnMut(&[f64], f64, f64)) {
+        self.newest_first(false, f);
+    }
+
+    #[inline(always)]
+    fn newest_first(&self, scale: bool, mut f: impl FnMut(&[f64], f64, f64)) {
+        let (nf, mut age) = (self.nf, 1.0);
+        // [`Self::events`] from the last back.
+        let (runs, _) = self.ages.as_chunks::<4>();
+        let mut left = runs.len();
+        for (i, row) in self.buf.chunks_exact(nf + 4).enumerate().rev() {
+            while left > 0 && runs[left - 1][3] as usize > i {
+                left -= 1;
+                age *= pow_n(runs[left][usize::from(scale)], runs[left][2] as u64);
+            }
+            let (x, rest) = row.split_at(nf);
+            f(x, rest[0], rest[1] * age);
+            age *= rest[2 + usize::from(scale)];
+        }
     }
 
     /// The learned rows' weights decayed by the model's clock: the fit's.
@@ -1622,12 +1676,12 @@ pub(crate) fn weighted_median_into(a: &[f64], v: &[f64], e: &mut Vec<(u64, f64)>
     if total.is_finite() && total >= 1e-200 {
         let half = 0.5 * total;
         let margin = 4.0 * (n + 256) as f64 * f64::EPSILON * total;
-        if let Some((key, below, upto)) = weighted_select(e, half)
-            && below < half - margin
-            && upto >= half + margin
+        if let Some(at) = weighted_select(e, half)
+            && at.below < half - margin
+            && at.upto >= half + margin
         {
             count_median(0);
-            return from_total_key(key);
+            return from_total_key(at.key);
         }
     }
     count_median(1);
@@ -1754,13 +1808,131 @@ fn from_total_key(k: u64) -> f64 {
     f64::from_bits(b ^ (neg >> 1))
 }
 
+/// The mean of the values `a` over the running weights `[from, to]` of the
+/// `total`, the values sorted; `None` where none has weight.
+///
+/// A few of the values say about where those are. One pass sums what lies
+/// below and keeps what lies between, and where the weights asked for are in
+/// it, only that is selected from, in `e`, whose room is kept.
+pub(crate) fn weighted_mean_between(
+    e: &mut Vec<(u64, f64)>,
+    a: &[f64],
+    v: &[f64],
+    total: f64,
+    from: f64,
+    to: f64,
+) -> Option<f64> {
+    const SAMPLE: usize = 16;
+    // One zero: `-0` and `0` are one value.
+    let entry = |(&x, &w): (&f64, &f64)| (total_key(x + 0.0), w);
+    if a.len() > 4 * SAMPLE {
+        let mut few = [(0, 0.0); SAMPLE];
+        for (i, e) in few.iter_mut().enumerate() {
+            let at = i * a.len() / SAMPLE;
+            *e = entry((&a[at], &v[at]));
+        }
+        few.sort_unstable_by_key(|&(k, _)| k);
+        let all: f64 = few.iter().map(|e| e.1).sum();
+        // The sampled ranks' own error, about, either side.
+        let wide = 0.15 * total;
+        let rank = |at: f64| {
+            let mut cum = 0.0;
+            few.iter().position(|e| {
+                cum += e.1 / all * total;
+                cum >= at
+            })
+        };
+        let low = if from > wide { rank(from - wide) } else { None };
+        let low = low.map_or(f64::NEG_INFINITY, |i| from_total_key(few[i].0));
+        let high = rank(to + wide).map_or(f64::INFINITY, |i| from_total_key(few[i].0));
+        let (mut below, mut held) = (0.0, 0.0);
+        e.clear();
+        for (x, w) in a.iter().zip(v) {
+            // Added on every row, as 0 where it is not below: which side the
+            // next value is on is a coin's toss to a branch.
+            below += if *x < low { *w } else { 0.0 };
+            if *x >= low && *x <= high && *w > 0.0 {
+                held += w;
+                e.push(entry((x, w)));
+            }
+        }
+        if below < from.max(f64::MIN_POSITIVE) && below + held >= to {
+            return mean_between(e, from - below, to - below);
+        }
+    }
+    let some = a.iter().zip(v).filter(|e| *e.1 > 0.0);
+    e.clear();
+    e.extend(some.map(entry));
+    mean_between(e, from, to)
+}
+
+/// [`weighted_mean_between`] over `(key, weight)`, by selection.
+fn mean_between(e: &mut [(u64, f64)], from: f64, to: f64) -> Option<f64> {
+    let lo = select_or_sort(e, from)?;
+    let first = from_total_key(lo.key);
+    if lo.upto >= to {
+        return Some(first);
+    }
+    // What is past the first value is past it in `e` too, and so on to the
+    // last: only the rest is looked through.
+    let rest = &mut e[lo.end..];
+    let Some(hi) = select_or_sort(rest, to - lo.upto) else {
+        return Some(first);
+    };
+    let part = (lo.upto - from).max(0.0);
+    let (mut seen, mut sum) = (part, part * first);
+    for &(k, w) in &rest[..hi.start] {
+        seen += w;
+        sum += w * from_total_key(k);
+    }
+    let part = (to - lo.upto - hi.below).clamp(0.0, hi.upto - hi.below);
+    (seen, sum) = (seen + part, sum + part * from_total_key(hi.key));
+    Some(if seen > 0.0 { sum / seen } else { first })
+}
+
+/// [`weighted_select`], or a sort where that finds no side to keep: the last
+/// value where rounding leaves the whole weight under `target`. `None` where
+/// there is none.
+fn select_or_sort(e: &mut [(u64, f64)], target: f64) -> Option<Crossing> {
+    weighted_select(e, target).or_else(|| {
+        e.sort_unstable_by_key(|&(k, _)| k);
+        let mut c: Option<Crossing> = None;
+        for g in e.chunk_by(|a, b| a.0 == b.0) {
+            let (below, start) = c.as_ref().map_or((0.0, 0), |c| (c.upto, c.end));
+            let upto = below + g.iter().map(|&(_, w)| w).sum::<f64>();
+            c = Some(Crossing {
+                key: g[0].0,
+                below,
+                upto,
+                start,
+                end: start + g.len(),
+            });
+            if upto >= target {
+                break;
+            }
+        }
+        c
+    })
+}
+
+/// Where a running weight reaches its target: the key, the weight below it
+/// and the weight up to it, and the entries that hold it, every smaller key
+/// before them and every larger one after.
+struct Crossing {
+    key: u64,
+    below: f64,
+    upto: f64,
+    start: usize,
+    end: usize,
+}
+
 /// The key at which a weighted selection over `e` (`(key, weight)`,
 /// reordered in place) finds the running weight reaching `half`, with the
 /// weight below that key and the weight up to it, as its own sums found
 /// them: three-way partitions about a median of three, keeping the side
 /// the crossing is on. `None` where those sums leave no side to keep, or
 /// after 64 partitions (a run of poor pivots); the caller then sorts.
-fn weighted_select(e: &mut [(u64, f64)], half: f64) -> Option<(u64, f64, f64)> {
+fn weighted_select(e: &mut [(u64, f64)], half: f64) -> Option<Crossing> {
     let (mut lo, mut hi) = (0, e.len());
     let mut below = 0.0;
     for _ in 0..64 {
@@ -1792,7 +1964,13 @@ fn weighted_select(e: &mut [(u64, f64)], half: f64) -> Option<(u64, f64, f64)> {
         if to >= half {
             hi = lo + lt;
         } else if through >= half {
-            return Some((pivot, to, through));
+            return Some(Crossing {
+                key: pivot,
+                below: to,
+                upto: through,
+                start: lo + lt,
+                end: lo + gt,
+            });
         } else {
             below = through;
             lo += gt;
@@ -1992,6 +2170,44 @@ pub(crate) struct RebuiltQuantile {
     pub iqr: Option<SignedEwQuantile>,
 }
 
+/// The anchors a signed sketch of `resid` at the weights `vs` takes on its
+/// negative and its positive half: each half's own weighted median magnitude,
+/// the other's where a half is empty, and 1 where neither has one.
+pub(crate) fn side_anchors(resid: &[f64], vs: &[f64]) -> (f64, f64) {
+    let held = || Vec::with_capacity(resid.len());
+    let (mut neg_mags, mut neg_w) = (held(), held());
+    let (mut pos_mags, mut pos_w) = (held(), held());
+    for (&r, &w) in resid.iter().zip(vs) {
+        if w > 0.0 {
+            if r < 0.0 {
+                neg_mags.push(-r);
+                neg_w.push(w);
+            } else if r > 0.0 {
+                pos_mags.push(r);
+                pos_w.push(w);
+            }
+        }
+    }
+    let valid = |a: f64| a.is_finite() && a >= f64::MIN_POSITIVE;
+    let neg_med = weighted_median(&neg_mags, &neg_w);
+    let pos_med = weighted_median(&pos_mags, &pos_w);
+    let a_neg = if valid(neg_med) {
+        neg_med
+    } else if valid(pos_med) {
+        pos_med
+    } else {
+        1.0
+    };
+    let a_pos = if valid(pos_med) {
+        pos_med
+    } else if valid(neg_med) {
+        neg_med
+    } else {
+        1.0
+    };
+    (a_neg, a_pos)
+}
+
 /// A signed IQR sketch built from buffered signed residuals `resid`, anchored
 /// on each sign half at that half's positive weighted median (falling back to
 /// the opposite half's median when one half is empty, preserving scale
@@ -2009,38 +2225,7 @@ pub(crate) fn one_pass_signed_sketch(
                 *vi = 0.0;
             }
         }
-        let mut neg_mags = Vec::new();
-        let mut neg_w = Vec::new();
-        let mut pos_mags = Vec::new();
-        let mut pos_w = Vec::new();
-        for (&r, &w) in resid.iter().zip(&vs) {
-            if w > 0.0 {
-                if r < 0.0 {
-                    neg_mags.push(-r);
-                    neg_w.push(w);
-                } else if r > 0.0 {
-                    pos_mags.push(r);
-                    pos_w.push(w);
-                }
-            }
-        }
-        let valid = |a: f64| a.is_finite() && a >= f64::MIN_POSITIVE;
-        let neg_med = weighted_median(&neg_mags, &neg_w);
-        let pos_med = weighted_median(&pos_mags, &pos_w);
-        let a_neg = if valid(neg_med) {
-            neg_med
-        } else if valid(pos_med) {
-            pos_med
-        } else {
-            1.0
-        };
-        let a_pos = if valid(pos_med) {
-            pos_med
-        } else if valid(neg_med) {
-            neg_med
-        } else {
-            1.0
-        };
+        let (a_neg, a_pos) = side_anchors(resid, &vs);
         q.anchor_sides(a_neg, a_pos);
     }
     for e in rows.events_iter() {

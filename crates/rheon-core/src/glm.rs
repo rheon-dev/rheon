@@ -1801,7 +1801,7 @@ struct GlmBufs {
 /// intercept with a log or logit link, rows past this ceiling are withheld as
 /// `not_identified` while still being learned.
 #[cfg(test)]
-const LINEAR_PRED_VAR_CUT: f64 = DEFAULT_GLM_MAX_SE * DEFAULT_GLM_MAX_SE;
+const LINEAR_PRED_VAR_CUT: f64 = 1.0;
 
 /// The default of [`GlmCfg::max_se`]: the square root of
 /// [`LINEAR_PRED_VAR_CUT`].
@@ -5308,3 +5308,27 @@ impl OnlineModel for Glm {
         self.cfg.n_features
     }
 }
+#[cfg(test)]
+#[path = "glm/events_tests.rs"]
+mod events_tests;
+#[cfg(test)]
+#[path = "glm/latched_state_tests.rs"]
+mod latched_state_tests;
+#[cfg(test)]
+#[path = "glm/root_pass_tests.rs"]
+mod root_pass_tests;
+#[cfg(test)]
+#[path = "glm/row_guard_tests.rs"]
+mod row_guard_tests;
+
+#[cfg(test)]
+mod survivors_cw_tests;
+
+#[cfg(test)]
+mod step_line_tests;
+
+#[cfg(test)]
+mod guard_line_tests;
+
+#[cfg(test)]
+mod row_read_tests;

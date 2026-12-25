@@ -6,3 +6,11 @@ line_has = "Some(v) if v.is_finite() && weight > 0.0 => self.0[j].update_one(v, 
 why = """at weight 0 the guard's two arms agree: `update_one(v, lam, 0)` and \
 `update_one(0.0, lam, 0)` both age the weight by `lam` and skip the moments \
 (`b = 0`), whatever `v` is (`a_row_of_no_weight_learns_nothing_whatever_its_value`)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/spread.rs"
+function = "TargetSpread::band"
+mutation = "replace > with >="
+line_has = "        if v > 0.0 && v.is_finite() {"
+why = """the two differ at a variance of 0 alone, where `eps·√0` is the same 0 (a \
+variance is a sum of squares from `+0`, never `−0`, and `eps` is finite)"""

@@ -2173,6 +2173,8 @@ impl Kalman {
     /// 281 (3)'s budget).
     fn mark_live<const FACTOR: bool>(&mut self) {
         if !FACTOR && self.p.len() == 1 && self.beta.len() == 1 {
+            #[cfg(test)]
+            ONE_COVARIANCE_MARKS.with(|n| n.set(n.get() + 1));
             let k = self.cfg.k_total();
             let p0 = &self.p[0];
             let b0 = &self.beta[0];
@@ -2223,6 +2225,8 @@ impl Kalman {
             let (hi, lo) = (&self.anchor_hi[1..k], &self.anchor_lo[1..k]);
             let n = k - 1;
             if n >= 8 && var.iter().all(|&v| v > 0.0 && v < f64::INFINITY) {
+                #[cfg(test)]
+                VECTOR_MAPS.with(|n| n.set(n.get() + 1));
                 map_off1_simd(var, m, m_lo, hi, lo, sa, a_s, c_s);
                 return;
             }
@@ -2836,6 +2840,8 @@ impl Kalman {
                 }
             }
         }
+        #[cfg(test)]
+        DIAGONAL_READS.with(|n| n.set(n.get() + 1));
         forms::current_diag_of::<FACTOR>(p, a, c, off, self.cfg.standardize, diag);
         if open {
             diag[0] = 0.0;
@@ -3226,6 +3232,8 @@ impl Kalman {
         }
         let off = usize::from(self.cfg.fit_intercept);
         let mut seeded = false;
+        #[cfg(test)]
+        SIZING_LOOPS.with(|c| c.set(c.get() + 1));
         for i in 0..k {
             if self.sized::<FACTOR>(pi, i) || !self.current_scale(i).1 {
                 continue;
@@ -3678,6 +3686,18 @@ impl Kalman {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The discount plans on this thread that read the current diagonal,
+    /// those the shortcut did not answer.
+    static DIAGONAL_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// The rows on this thread whose live slots were marked from one
+    /// covariance and one target's coefficients.
+    static ONE_COVARIANCE_MARKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// The maps from the anchor on this thread formed in the vector loop.
+    static VECTOR_MAPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// How [`Kalman::discount_factors`] instructs a covariance or quadratic form to
 /// apply the discount step.
 enum DiscountPlan {
@@ -3907,6 +3927,13 @@ impl pulp::WithSimd for MapOff1Lanes<'_> {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The rows whose gain `step_as` gave the vector kernel on this thread:
+    /// its bits are the scalar loops', so only a count tells which ran.
+    static TILED_GAINS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// SIMD `gain[i] = pz[i] / s_inn` and optional `beta[i] += gain[i] * err`:
 /// strictly unfused IEEE-754 `div_f64s`/`mul_f64s`/`add_f64s`, bit-identical
 /// to the scalar loops.
@@ -3974,6 +4001,8 @@ impl pulp::WithSimd for TakeRowLanes<'_> {
 
     #[inline(always)]
     fn with_simd<S: pulp::Simd>(self, simd: S) -> Self::Output {
+        #[cfg(test)]
+        TAKE_ROW_LANES.with(|c| c.set(c.get() + 1));
         let Self { p, gain, pz } = self;
         let k = gain.len();
         assert!(p.len() >= k * k && pz.len() >= k);
@@ -4126,6 +4155,13 @@ impl pulp::WithSimd for MatvecSymLanes<'_> {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The products [`matvec_sym`] gave the register-tiled kernel on this
+    /// thread: its bits are the plain loop's, so only a count tells which ran.
+    static TILED_PRODUCTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// `pz = P z` for a bit-symmetric covariance `P`: dispatched to register-tiled
 /// symmetric SIMD for `k >= 8`, and four-row [`matvec`] otherwise.
 pub(super) fn matvec_sym(p: &[f64], z: &[f64], out: &mut [f64]) {
@@ -4134,6 +4170,10 @@ pub(super) fn matvec_sym(p: &[f64], z: &[f64], out: &mut [f64]) {
         return;
     }
     if k >= 8 && out.len() == k {
+        #[cfg(test)]
+        {
+            TILED_PRODUCTS.with(|n| n.set(n.get() + 1));
+        }
         crate::shrink::dispatch_simd(MatvecSymLanes { p, z, out });
         return;
     }
@@ -5356,6 +5396,10 @@ impl Kalman {
                     err = 0.0;
                 }
                 if k >= 8 {
+                    #[cfg(test)]
+                    {
+                        TILED_GAINS.with(|n| n.set(n.get() + 1));
+                    }
                     crate::shrink::dispatch_simd(GainAndBetaLanes {
                         pz: &self.pz,
                         gain: &mut self.gain,
@@ -5502,6 +5546,30 @@ impl Kalman {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The calls of `Kalman::size_slots_as` that go through the slots one by
+    /// one: those its read of the diagonal does not settle.
+    static SIZING_LOOPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// The rows taken out of a covariance in SIMD lanes (`take_the_row`).
+    static TAKE_ROW_LANES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+#[path = "kalman/dd_tests.rs"]
+mod dd_tests;
+#[cfg(test)]
+mod dj_gate_tests;
+#[cfg(test)]
+mod dj_gram_tests;
+#[cfg(test)]
+mod dj_matvec_tests;
+#[cfg(test)]
+mod dj_predict_tests;
+#[cfg(test)]
+mod dj_step_tests;
+#[cfg(test)]
+mod dj_trait_tests;
 #[cfg(test)]
 #[path = "kalman/load_shape_tests.rs"]
 mod load_shape_tests;

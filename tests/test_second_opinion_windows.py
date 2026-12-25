@@ -13,7 +13,7 @@ a library can be handed:
   ``closed="right"`` (age less than ``W``) and the last ``W`` under
   ``"both"`` (age at most ``W``): ``RollingWLS`` with ``window=W - 1`` or
   ``W``.
-- ``ew_class`` is a Gaussian per class over the rows inside:
+- ``ew_class`` under ``reg_param=0`` is a Gaussian per class over the rows inside:
   ``scipy.stats.multivariate_normal`` of numpy's class means and
   population covariances.
 - ``marginal``'s table is numpy's weighted mean, covariance, correlation and
@@ -180,7 +180,7 @@ def _class_rows(n: int, seed: int) -> tuple[np.ndarray, np.ndarray]:
 
 
 class TestEwClassIsScipysGaussianAtTheEdge:
-    """``ew_class`` at ``half_life = inf`` with a tiny precision prior: each
+    """``ew_class`` at ``half_life = inf`` and ``reg_param = 0`` with a tiny precision prior: each
     row's ``p_a`` is the posterior of the two classes' Gaussians over the
     rows inside the window, by ``scipy.stats.multivariate_normal``, with the
     class prior each class's share of those rows. ``closed="both"`` keeps
@@ -212,6 +212,7 @@ class TestEwClassIsScipysGaussianAtTheEdge:
             classes=["a", "b"],
             covariance_type=shape,
             precision_prior=self.PRIOR,
+            reg_param=0.0,
             half_life=float("inf"),
             window_size=self.WINDOW,
             closed=closed,
@@ -391,6 +392,7 @@ class TestWindowedGaussian:
             classes=["a", "b"],
             covariance_type=shape,
             precision_prior=self.PRIOR,
+            reg_param=0.0,
             half_life=float("inf"),
             window_size=window,
             min_weight=0,

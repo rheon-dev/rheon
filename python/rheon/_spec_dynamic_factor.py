@@ -100,11 +100,11 @@ def dynamic_factor(
     ``settled_frac``, ``withheld_reason``
         Shared readiness fields (:mod:`rheon.spec`). ``withheld_reason`` reads
         ``below_warm_rows`` while the start buffers, ``not_identified`` while
-        its rows are too few to span the series or its fit fails the test
-        against independent series, ``series_fitted_exactly`` while the
-        factors fit one series exactly (its variance left four residual
-        degrees of freedom or fewer; Notes, "A total beside its parts"),
-        ``not_converged`` when its EM runs out of
+        its rows are too few to span the series or its fit's predictions
+        have not yet beaten each series' own mean and variance,
+        ``series_fitted_exactly`` while the factors fit one series exactly
+        (its variance left four residual degrees of freedom or fewer; Notes,
+        "A total beside its parts"), ``not_converged`` when its EM runs out of
         iterations, or ``on_bound`` when its fit's VAR is not stable.
     ``coef``
         Post-row parameters per series: ``intercept`` (with
@@ -204,7 +204,7 @@ def dynamic_factor(
     .. code-block:: text
 
         ['below_warm_rows', 'not_identified', 'series_fitted_exactly']
-        (20, 20, 24)
+        (26, 26, 30)
 
     .. rubric:: See also
 
@@ -220,21 +220,42 @@ def dynamic_factor(
     few rows collapses and stays collapsed. So the first rows are buffered
     and fitted by batch EM (each E-step the filter and the Rauch-Tung-Striebel
     smoother over the buffer), started from the principal components of the
-    buffer's correlation. A fit is accepted once EM has converged (the
+    buffer's correlation. A fit must converge (the standardized series'
     log-likelihood moving by under ``1e-6`` of itself, within 500 iterations,
-    statsmodels' ``DynamicFactorMQ.fit`` rule) and a likelihood-ratio test
-    against independent series passes at ``0.001`` spent over every try. The
-    first try comes once Kish's count of the buffered rows passes the
-    parameters of one series' equation or of the VAR's; each later one once
-    the rows seen have doubled. A try whose buffer does not span the series
-    (its standardized rows' Gram not positive definite) is not fitted, since
-    EM there drives a series' variance to its floor; a fit whose VAR is not
+    statsmodels' ``DynamicFactorMQ.fit`` rule), and then goes on trial: the
+    model starts once its predictions of the rows after it have beaten each
+    series' own mean and variance. The first try comes once Kish's count of
+    the buffered rows passes the parameters of one series' equation or of the
+    VAR's; each later one once the rows seen have doubled. A try whose buffer
+    does not span the series (its standardized rows' Gram not positive
+    definite) is not fitted, since EM there drives a series' variance to its
+    floor; a fit whose VAR is not
     stable is not accepted, nor is one that leaves some series' variance four
     residual degrees of freedom or fewer: the filter weighs a series by ``1 /
     σ²_i``, whose own variance is finite only past four, and in practice a
     factor has been spent on that one series. The buffer holds what ``max_state_bytes``
     leaves past the model's fixed part, its oldest row leaving as each new one
     comes.
+
+    **The trial.** A fit explains the rows it was fitted to better than
+    independent series do, the more so the fewer they are, so it is judged on
+    the rows after it. It runs on them unreported, and each multiplies the
+    evidence by ``(q_t / p_t) ** min(1, w_t Σω / Σω²)``: ``q_t`` the row's
+    density under the fit's one-step prediction, ``p_t`` its density with each
+    series predicted from its own past alone, by Student's t, and ``ω`` the
+    weights of the rows before it, decayed to it. The ``j``-th fit
+    adds ``1 / (j (j + 1))`` and goes on with what the earlier ones showed. At
+    ``1000`` the buffer, the last row included, is fitted once more and that
+    fit starts the model, or the one on trial where it fails a condition. For
+    independent normal series the evidence averages at most 1 on every row, so
+    by Ville's inequality at most 0.1% of such streams ever start, whatever
+    the weights, the decay and the nulls, if they do not depend on the series'
+    values. No bound is proved for other tails: with 2% of the values at 20
+    standard deviations 2.8% of streams started within 1,000 rows. Nor does a
+    start say that the factors are common. Eight independent autoregressions
+    of coefficient 0.9 always started, one factor following one series, at
+    0.90 times the squared error of the series' running means. A factor that
+    loads on one series is that series' own.
 
     **A total beside its parts.** A series that is a sum or a copy of others is
     fitted exactly, so its variance goes to ``0`` and the filter would read the
@@ -298,8 +319,8 @@ def dynamic_factor(
     1)``: the parameters ``8 (n r + 2 n + r² p)`` bytes, the filter ``8 (m +
     m²)``, the weights ``8 (n + 2)``, the statistics ``8 ((m + 1)² + n (2 r +
     6 + r (r + 1) / 2) + 1)``, a smoother ``8 L (m + m² + 3)``, and until the
-    start is accepted the buffer, ``8 (n + 3)`` a row. At ``n = 100``, ``r =
-    3``, ``p = 2``: about 20 KB.
+    start is accepted its test ``8 (3 n + 1)`` and the buffer, ``8 (n + 3)`` a
+    row. At ``n = 100``, ``r = 3``, ``p = 2``: about 20 KB.
     """
     model: dict[str, Any] = {"type": "dynamic_factor", "factors": factors}
     # Each absent when not given, as the Rust spec leaves it out, so a bank

@@ -1,0 +1,24 @@
+[[equivalent]]
+file = "crates/rheon-core/src/fm.rs"
+function = "Fm::gains"
+mutation = "replace > with >="
+line_has = "if t.pair == 0.0 && t.var > 0.0 && scaler::borne(t.level / unit * t.mad * t.mad, t.var) {"
+columns = [35]
+why = """at a variance of 0 the pairs' unit would be set to its root, 0, which it \
+already is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/fm.rs"
+function = "Fm::descend"
+mutation = "replace > with >="
+line_has = "let latents = scored && g.pair > 0.0;"
+why = """`scored` is that the target's unit was above 0 before the row, and a unit \
+once taken stays until a restart, which follows the step: `g.pair > 0` holds \
+wherever `scored` does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/fm.rs"
+function = "Fm::descend"
+mutation = "replace > with >="
+line_has = "let cap = if q > 1.0 { 1.0 / q } else { 1.0 };"
+why = """at `q == 1` the cap `1 / q` is 1"""

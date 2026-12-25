@@ -67,6 +67,7 @@ fn alternates_recover_after_a_change_of_concept() {
             LeafLinearCfg::default(),
             0.6,
             1.5,
+            4,
         ),
         (
             "ridge",
@@ -77,6 +78,7 @@ fn alternates_recover_after_a_change_of_concept() {
             },
             0.5,
             1.5,
+            4,
         ),
         (
             "adaptive_perceptron",
@@ -84,11 +86,14 @@ fn alternates_recover_after_a_change_of_concept() {
             LeafLinearCfg::default(),
             0.95,
             0.2,
+            // The gain varies by 0.15 from stream to stream, about a mean of
+            // 0.3 (over 24): four streams' mean can fall below 0.2.
+            8,
         ),
     ];
-    for (label, pred_mode, leaf_model, max_ratio, min_gain) in modes {
+    for (label, pred_mode, leaf_model, max_ratio, min_gain, seeds) in modes {
         let mut gains = Vec::new();
-        for seed in 0..4u64 {
+        for seed in 0..seeds {
             let rows = shift_stream(seed, 9_000, 3, 4_000, 0.5);
             let mut c_plain = cfg(3, None);
             c_plain.leaf_prediction = pred_mode;

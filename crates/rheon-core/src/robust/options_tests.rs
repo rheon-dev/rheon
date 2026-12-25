@@ -723,6 +723,9 @@ fn a_solve_in_any_working_space_gives_the_same_bits() {
                 loss: quantile,
                 standardize: true,
                 huber_scale_decay: None,
+                // A solve at every row would take the dropped system back at once.
+                solve_every: 20.0,
+                max_rows_between_solves: 100,
                 ..huber(3, 2)
             },
         ),

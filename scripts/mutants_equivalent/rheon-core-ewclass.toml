@@ -64,23 +64,6 @@ the two are never equal"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/ewclass.rs"
-function = "EwClass::label_kish"
-mutation = "replace > with >="
-line_has = "if w > 0.0 && keeps {"
-why = """`w = 0` only where no row has been learned, where no sum of squares \
-keeps a digit (`0 > 0` is false), so `keeps` is false there; past a window's \
-cut `w` is above `1e-12` of the whole"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/ewclass.rs"
-function = "EwClass::label_kish"
-mutation = "replace > with >="
-line_has = "} else if w > 0.0 {"
-why = """at `w = 0` no row has been learned and no window is cut, so the count \
-of rows is `None` and reads 0, the other branch's value"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/ewclass.rs"
 function = "EwClass::shrink_pooled"
 mutation = "replace match guard n > 0.0 with true"
 line_has = "Some(n) if n > 0.0 => {"
