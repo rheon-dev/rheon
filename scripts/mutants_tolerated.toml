@@ -1749,3 +1749,58 @@ last: `α = (n − c − γ)/SSE` needs a residual sum near the largest double, 
 where targets within the input bound hold it under `n · 1e200`. No input found \
 in 4 million random draws of yᵀy, n, e and the hyperpriors up to 1e308. The \
 `==` and `<=` mutants beside it part at `λ = 0`, which a test holds"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewridge/prior.rs"
+function = "EwRidge::solve_bounded_with_prior"
+mutation = "replace *= with /="
+line_has = """let mut init = init_slopes(prev, Some(bp), off, kf);
+                con.project(&mut init, None, &mut proj_scratch);
+                for (v, &di) in init.iter_mut().zip(&d) {
+                    *v *= di;"""
+kind = "tie"
+why = """it moves only where the active-set solve of a strictly convex program \
+starts: the minimum is unique and the returned point is solved from the final \
+working set, so a start can matter only through a tie between working sets at a \
+degenerate minimum, by rounding. Measured: 1056 bounded fits (every mode of \
+`prior_mutant_tests`, four sums, three boxes) equal to the bit, failures too"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewridge/prior.rs"
+function = "EwRidge::solve_bounded_with_prior"
+mutation = "replace += with -="
+line_has = """let mut init = init_slopes(prev, Some(bp), off, kf);
+                con.project(&mut init, None, &mut proj_scratch);
+                for (v, &di) in init.iter_mut().zip(&d) {
+                    *v *= di;
+                }
+                let mut sol_s = vec![0.0; kf];
+                let out = solve_qp(&parts.a, &rhs, kf, &lo, &hi, eq, &init, qp, &mut sol_s);
+                match out.status {
+                    QpStatus::Converged | QpStatus::MaxIter => {
+                        if out.status == QpStatus::MaxIter {
+                            *failures += 1;"""
+kind = "input-bound"
+why = """the count of a standardized bounded solve that stopped at its iteration \
+cap, max(10 d, 200) steps of the active set, which no input here reaches at any \
+size a test builds; the failed solve's count beside it is held by a test"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewridge/prior.rs"
+function = "EwRidge::solve_bounded_with_prior"
+mutation = "replace += with *="
+line_has = """let mut init = init_slopes(prev, Some(bp), off, kf);
+                con.project(&mut init, None, &mut proj_scratch);
+                for (v, &di) in init.iter_mut().zip(&d) {
+                    *v *= di;
+                }
+                let mut sol_s = vec![0.0; kf];
+                let out = solve_qp(&parts.a, &rhs, kf, &lo, &hi, eq, &init, qp, &mut sol_s);
+                match out.status {
+                    QpStatus::Converged | QpStatus::MaxIter => {
+                        if out.status == QpStatus::MaxIter {
+                            *failures += 1;"""
+kind = "input-bound"
+why = """the count of a standardized bounded solve that stopped at its iteration \
+cap, max(10 d, 200) steps of the active set, which no input here reaches at any \
+size a test builds; the failed solve's count beside it is held by a test"""

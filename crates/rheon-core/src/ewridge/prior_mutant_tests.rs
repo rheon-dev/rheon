@@ -444,11 +444,13 @@ fn a_linear_equality_holds_the_minimum_on_it() {
 #[test]
 fn a_bounded_prior_fit_meets_its_kkt_conditions() {
     for mode in Mode::all() {
-        if mode.standardize && mode.constant.is_some() {
-            continue;
-        }
         for sum in [None, Some(0.6)] {
-            let data = rows(mode.constant);
+            let mut data = rows(mode.constant);
+            // A column standardized through the origin has no spread only
+            // where it is zero.
+            if let (false, true, Some(c)) = (mode.intercept, mode.standardize, mode.constant) {
+                data.iter_mut().for_each(|r| r.0[c] = 0.0);
+            }
             let (lo, hi) = (vec![-0.1; K], vec![0.45; K]);
             let mut c = mode.cfg();
             c.constraint = Some(crate::Constraint {
@@ -460,14 +462,30 @@ fn a_bounded_prior_fit_meets_its_kkt_conditions() {
             let off = usize::from(mode.intercept);
             for t in 0..2 {
                 let what = format!("{mode:?} sum {sum:?} target {t}");
-                let (a, b, _) = mode.equations(t, &data);
+                let (mut a, mut b, fixed) = mode.equations(t, &data);
                 let kc = mode.k_total();
+                // A column with no spread is held to its prior by the prior's
+                // weight alone, in rows of the target's mean weight.
+                let of_t: Vec<f64> = data
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| t == 0 || !mode.gaps || i % 3 != 2)
+                    .map(|(_, r)| r.2)
+                    .collect();
+                let tau = TAU * of_t.iter().sum::<f64>() / of_t.len() as f64;
+                for (at, p) in fixed.iter().enumerate() {
+                    if let Some(p) = p {
+                        a[at * kc + at] += tau;
+                        b[at] += tau * p;
+                    }
+                }
                 let beta = &m.coefficients().unwrap()[t];
                 let grad: Vec<f64> = (0..kc)
                     .map(|i| (0..kc).map(|j| a[i * kc + j] * beta[j]).sum::<f64>() - b[i])
                     .collect();
                 let scale: f64 = b.iter().map(|v| v.abs()).fold(1.0, f64::max);
                 let tol = 1e-7 * scale;
+                assert_eq!(m.solve_failures, 0, "{what}");
                 if mode.intercept {
                     assert!(grad[0].abs() <= tol, "{what}: {grad:?}");
                 }
@@ -936,5 +954,35 @@ fn a_bounded_target_with_no_weight_takes_the_prior() {
                 );
             }
         }
+    }
+}
+
+/// A prior too large to multiply by its weight leaves no program to solve: no
+/// fit, and one failed solve a target a row.
+#[test]
+fn a_prior_past_the_bounded_solves_range_is_a_failed_solve() {
+    for mode in Mode::all() {
+        if mode.gaps || mode.constant.is_some() || mode.static_prior || mode.relative {
+            continue;
+        }
+        let mut c = mode.cfg();
+        c.constraint = Some(crate::Constraint {
+            lo: vec![-1.0; K],
+            hi: vec![1.0; K],
+            sum: None,
+        });
+        let mut m = EwRidge::new(c).unwrap();
+        let huge = vec![1.7e308; mode.k_total()];
+        m.set_dynamic_prior(Some(vec![huge.clone(), huge])).unwrap();
+        for (i, (x, y, w)) in rows(None)[..5].iter().enumerate() {
+            let before = m.solve_failures;
+            m.step(x, &[Some(y[0]), Some(y[1])], 1.0, *w);
+            assert_eq!(m.solve_failures, before + 2, "{mode:?} row {i}");
+        }
+        let beta = m.coefficients().unwrap();
+        assert!(
+            beta.iter().flatten().all(|b| b.is_nan()),
+            "{mode:?} {beta:?}"
+        );
     }
 }
