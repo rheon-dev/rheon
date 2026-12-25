@@ -1761,6 +1761,17 @@ functions or window operators, outside the `Moves:` grammar.
   is now formed in integers. No window under `2^26` rows, about 67 million, is
   judged otherwise than before.
 
+- **`hoeffding_tree_classifier`: an outlier leaves the same mark in a leaf
+  whenever a feature's first zero comes** (PLAN 1035). The statistics a leaf
+  keeps of a mixed feature's nonzero values took each value clipped to the
+  span of those before it until the feature's first exact zero, and as it came
+  afterwards: with one value of 1000 among 40 rows a class's mean was 5.2 or
+  54.8 by the row the first zero came in. They are now clipped throughout,
+  to the span of the nonzero values alone, so many zeros do not make a rare
+  value an outlier. And a nonzero value clipped to exactly 0 no longer counts
+  as a zero, which hid the feature's first true zero. A saved state loads as
+  before; a value past the span that it has already learned stays in it.
+
 - **`tobit` reads a row far from its fit to full precision** (PLAN 884). A
   censored row enters the fit by its log-likelihood's curvature, which tends
   to 1 as the row goes further past its limit. It was formed as `(1 − zR)/R²`

@@ -102,10 +102,15 @@
 //! The statistics are allocated at the feature's first row that mixes the
 //! two kinds of value, `24 C + 4` bytes, derived from the observers there (a
 //! class's full statistics where every row was nonzero, none where every
-//! row was zero), which is what statistics kept from the leaf's first row
-//! would hold, to the bit; the cap is checked at that event. A stream with
-//! no exact zero never allocates them and its naive Bayes is the plain
-//! Gaussian, to the bit.
+//! row was zero); the cap is checked at that event. They are the nonzero
+//! rows' alone, each value clipped to the span ([`split::clip_span_sd`]) of
+//! the nonzero values before it pooled over the classes, which before the
+//! first zero is the clip the observers take. So at unit weights they are
+//! what statistics kept from the leaf's first row would hold, to the bit,
+//! in whatever row the first zero came; at unequal weights the span reads
+//! the nonzero rows' `W2` at each class's mean row weight `d`, no sum of
+//! their own squares being kept. A stream with no exact zero never
+//! allocates them and its naive Bayes is the plain Gaussian, to the bit.
 //!
 //! **Per-group memory cap (`max_state_bytes`).** Default 256 KB, at most
 //! the run's `max_total_bytes`. Packed state bytes are
@@ -677,7 +682,8 @@ struct ClfLeaf {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     mixed: Vec<u32>,
     /// Per mixed feature (in `mixed`'s order) and class, the statistics of
-    /// the class's nonzero values (`len == mixed.len() * n_classes`).
+    /// the class's nonzero values, each clipped to the span of those before
+    /// it (`len == mixed.len() * n_classes`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     nz: Vec<NzObs>,
     /// A leaf whose observers learned before the hurdle was kept (schema 72)
@@ -930,6 +936,24 @@ impl HurdlePool {
         }
         libm::log(p) + log_pdf_at(xf, mean, var)
     }
+}
+
+/// Whether every value a feature's class observers have seen is an exact zero;
+/// `None` before a row. Read from every class: an observer holds clipped
+/// values, so one class's nonzero values can all sit at 0. All classes' cannot,
+/// for a value is clipped only where the values before it have spread.
+#[inline]
+fn all_zero(col: &[GaussianObs]) -> Option<bool> {
+    let mut seen = None;
+    for o in col {
+        if o.n > 0.0 {
+            if o.min != 0.0 || o.max != 0.0 {
+                return Some(false);
+            }
+            seen = Some(true);
+        }
+    }
+    seen
 }
 
 /// Chan's merge of the classes' nonzero statistics: their pooled weight,
@@ -1914,31 +1938,18 @@ impl HoeffdingTreeClassifier {
         }
     }
 
-    /// Whether `x` (feature `f`, a row of class `c`) is the first row at the
-    /// leaf to mix an exact zero with a nonzero value on `f`. Until then the
-    /// feature's rows are all zero or all nonzero, so any class's observer
-    /// that has a row tells which: its `min` and `max` are both 0 exactly
-    /// when its values are.
+    /// Whether `xf` is the first row at the leaf to mix an exact zero with a
+    /// nonzero value on feature `f`; not where the leaf has no row yet.
     #[inline]
-    fn first_mix(obs: &[GaussianObs], nc: usize, f: usize, c: usize, xf: f64) -> bool {
-        let o = &obs[f * nc + c];
-        let o = if o.n > 0.0 {
-            o
-        } else {
-            match obs[f * nc..(f + 1) * nc].iter().find(|o| o.n > 0.0) {
-                Some(o) => o,
-                None => return false,
-            }
-        };
-        let zero_so_far = o.min == 0.0 && o.max == 0.0;
-        zero_so_far != (xf == 0.0)
+    fn first_mix(obs: &[GaussianObs], nc: usize, f: usize, xf: f64) -> bool {
+        all_zero(&obs[f * nc..(f + 1) * nc]).is_some_and(|zero_so_far| zero_so_far != (xf == 0.0))
     }
 
     /// Start feature `f`'s nonzero statistics at slot `j` of the leaf's
     /// mixed features, from what its observers hold before the first mixed
     /// row: a class's full statistics where the feature's rows were all
-    /// nonzero, none where they were all zero. So they are what statistics
-    /// kept from the leaf's first row would hold, to the bit.
+    /// nonzero, none where they were all zero. Every nonzero row before it is
+    /// in them as [`split::clip_to_nonzero_span`] holds each one after it.
     #[cold]
     #[inline(never)]
     fn mix(
@@ -1950,10 +1961,7 @@ impl HoeffdingTreeClassifier {
         f: usize,
     ) {
         let col = &obs[f * nc..(f + 1) * nc];
-        let zero_so_far = col
-            .iter()
-            .find(|o| o.n > 0.0)
-            .is_some_and(|o| o.min == 0.0 && o.max == 0.0);
+        let zero_so_far = all_zero(col) == Some(true);
         mixed.insert(j, f as u32);
         let at = j * nc;
         nz.splice(
@@ -2381,17 +2389,34 @@ impl HoeffdingTreeClassifier {
                     None
                 };
             if hurdle && !*plain_nb {
+                let clipped = !self.legacy_v210_split_rules;
+                let hold = |nz: &mut [NzObs], col: &[GaussianObs], xf: f64| {
+                    let kept = if clipped {
+                        split::clip_to_nonzero_span(nz, col, w2, xf)
+                    } else {
+                        xf
+                    };
+                    nz[c].update(kept, weight);
+                };
                 let mut j = 0usize;
                 for (f, &xf) in x.iter().enumerate().take(k) {
                     if j < mixed.len() && mixed[j] as usize == f {
                         if xf != 0.0 {
-                            nz[j * nc + c].update(xf, weight);
+                            hold(
+                                &mut nz[j * nc..(j + 1) * nc],
+                                &obs[f * nc..(f + 1) * nc],
+                                xf,
+                            );
                         }
                         j += 1;
-                    } else if Self::first_mix(obs, nc, f, c, xf) {
+                    } else if Self::first_mix(obs, nc, f, xf) {
                         Self::mix(obs, mixed, nz, nc, j, f);
                         if xf != 0.0 {
-                            nz[j * nc + c].update(xf, weight);
+                            hold(
+                                &mut nz[j * nc..(j + 1) * nc],
+                                &obs[f * nc..(f + 1) * nc],
+                                xf,
+                            );
                         }
                         j += 1;
                         grew = true;
@@ -2910,6 +2935,10 @@ impl OnlineModel for HoeffdingTreeClassifier {
 #[cfg(test)]
 #[path = "hoeffding_tree_classifier/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "hoeffding_tree_classifier/clip_tests.rs"]
+mod clip_tests;
 
 #[cfg(test)]
 #[path = "hoeffding_tree_classifier/kish_leftovers_tests.rs"]
