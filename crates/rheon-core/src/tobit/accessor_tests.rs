@@ -206,3 +206,38 @@ fn the_buffers_bytes_and_the_room() {
     assert_eq!(said, [1]);
     assert!(m.refit_status()[1].at_room && !m.refit_status()[0].at_room);
 }
+
+/// The model's answers to the bank: its shape, the bytes it has grown to,
+/// each target's weight, the Kish floor's switch and the state's cap.
+#[test]
+fn the_model_answers_for_the_bank() {
+    let mut m = two_targets(400);
+    assert_eq!((m.n_targets(), m.n_features()), (2, 2));
+    assert_eq!(m.grown_bytes(), Some(m.state_bytes()));
+    assert!(m.state_bytes() > 1);
+    let mut out = vec![9.0];
+    assert!(m.target_n_eff_into(&mut out));
+    assert_eq!(out, m.target_weights());
+    assert!(!m.min_weight_kish());
+    m.set_min_weight_kish(true);
+    assert!(m.min_weight_kish());
+    m.set_min_weight_kish(false);
+    assert!(!m.min_weight_kish());
+    m.set_state_cap(Some(4321));
+    assert_eq!(m.cfg().max_state_bytes, Some(4321));
+}
+
+/// A read at a floor of its own holds it for that read alone.
+#[test]
+fn a_read_at_a_floor_leaves_the_models_floor() {
+    let mut m = two_targets(400);
+    let x = [0.2, 0.1, 0.0];
+    let own = m.predict(&x, 1.0);
+    assert!(own.pred.iter().all(|p| p.is_finite()));
+    let high = m.predict_with_floor(&x, &[], 1.0, 1e9);
+    assert_eq!(high.pred.len(), 2);
+    assert!(high.pred.iter().all(|p| p.is_nan()), "{:?}", high.pred);
+    let low = m.predict_with_floor(&x, &[], 1.0, 0.0);
+    assert_eq!(low.pred, own.pred);
+    assert_eq!(m.cfg().min_weight, 0.0);
+}
