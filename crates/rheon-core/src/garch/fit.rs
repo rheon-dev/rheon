@@ -106,6 +106,15 @@ pub(super) fn figarch_set(floor: f64) -> HalfSpaces {
     }
 }
 
+/// Whether `θ`, its `ω`, `d` and `β` in their ranges, is in [`figarch_set`]
+/// where the weights' signs turn on it: `φ ≥ 0`, `2φ + d ≤ 1` and `β ≤ φ +
+/// d`, each to the `10⁻¹²` a projection leaves.
+fn figarch_held(theta: &[f64]) -> bool {
+    let (phi, d, beta) = (theta[1], theta[2], theta[3]);
+    let out = (-phi).max(2.0 * phi + d - 1.0).max(beta - phi - d);
+    out <= 1e-12
+}
+
 /// The variance-targeted GARCH(1,1)'s free `(α, β)`: `α, β ≥ 0`, `α + β ≤ 1
 /// − 10⁻⁴`.
 pub(super) fn ab_set() -> HalfSpaces {
@@ -512,14 +521,19 @@ fn figarch_likelihood_eval(
     }
     // weights, and the tail sums past each lag the buffer reaches
     let mut wts = vec![[0.0; 4]; m + 2];
-    // A weight rounding leaves a hair below 0 is 0, as the filter reads it,
-    // where the largest square makes it a part of a variance, which is `ω`
-    // at least. Under `10⁻¹⁰` of that it moves the likelihood by less than
-    // the decrement a fit stops at (`10⁻⁶` nats) over the rows a buffer
-    // holds, and stays as it is: a fit on the face `β = φ + d` keeps its bits.
+    // At a point the set holds every weight is at least 0, so one below it is
+    // the rounding of 0 and is read as 0, as the filter reads it, where the
+    // largest square makes it a part of a variance, which is `ω` at least.
+    // Under `10⁻¹⁰` of that it moves the likelihood by less than the
+    // decrement a fit stops at (`10⁻⁶` nats) over the rows a buffer holds,
+    // and stays as it is: a fit on the face `β = φ + d` keeps its bits. The
+    // slopes beside it stay too: they are the one-sided ones into the set.
+    // Off the set a weight is truly below 0 and stays: `optim::curvature`
+    // probes there, and needs the function its slopes are of.
     let largest = rows.iter().fold(bc, |v, r| v.max(r[0] * r[0]));
+    let held = figarch_held(theta);
     figarch_weights(theta, m, grad, |j, lam, lp, ld, lb| {
-        let lam = if -lam * largest > 1e-10 * theta[0] {
+        let lam = if held && -lam * largest > 1e-10 * theta[0] {
             0.0
         } else {
             lam
@@ -1798,3 +1812,7 @@ mod start_units_tests;
 #[cfg(test)]
 #[path = "start_d_tests.rs"]
 mod start_d_tests;
+
+#[cfg(test)]
+#[path = "start_probe_tests.rs"]
+mod start_probe_tests;
