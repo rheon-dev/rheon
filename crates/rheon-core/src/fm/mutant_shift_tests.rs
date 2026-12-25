@@ -35,7 +35,7 @@ fn a_move_that_would_leave_the_doubles_leaves_the_weights() {
     let beta = [0.0, 1e300, 1e300];
     assert_eq!(moved(&m, [1e10, 1e10], beta), beta);
     // A weight overflows while the level, at half the slopes' move, stays
-    // finite: `v² · 0.5 = 1e308` added to a weight of 1e308.
+    // finite: `v² · 0.25 = 1e308` added to a weight of 1e308.
     let m = pairs(2e154, 1.0);
     let beta = [0.0, 1e308, 1e308];
     assert_eq!(moved(&m, [0.25, 0.25], beta), beta);
@@ -154,30 +154,34 @@ fn a_target_without_a_spread_holds_back_no_row() {
 /// overshoot.
 #[test]
 fn the_partners_are_read_only_where_the_bound_says_the_step_may_overshoot() {
-    let mut m = Fm::new(FmCfg {
-        n_features: 3,
-        n_factors: 2,
-        learning_rate: 0.1,
-        ..FmCfg::default()
-    })
-    .unwrap();
-    let mut exact_rows = 0;
-    let mut rows = 0;
-    for i in 0..600 {
-        let t = f64::from(i);
-        let x = [t.sin(), (0.7 * t).cos(), (1.9 * t).sin()];
-        let y = x[0] + 0.5 * x[1] * x[2];
-        let before = EXACT.with(std::cell::Cell::get);
-        m.step(&x, &[Some(y)], 1.0, 1.0);
-        if i >= 200 {
-            rows += 1;
-            exact_rows += EXACT.with(std::cell::Cell::get) - before;
+    // The exact passes over rows `from..to` of one stream.
+    let passes = |learning_rate: f64, from: u32, to: u32| {
+        let mut m = Fm::new(FmCfg {
+            n_features: 3,
+            n_factors: 2,
+            learning_rate,
+            ..FmCfg::default()
+        })
+        .unwrap();
+        let mut counted = 0;
+        for i in 0..to {
+            let t = f64::from(i);
+            let x = [t.sin(), (0.7 * t).cos(), (1.9 * t).sin()];
+            let y = x[0] + 0.5 * x[1] * x[2];
+            let before = EXACT.with(std::cell::Cell::get);
+            m.step(&x, &[Some(y)], 1.0, 1.0);
+            if i >= from {
+                counted += EXACT.with(std::cell::Cell::get) - before;
+            }
         }
-    }
-    assert!(
-        exact_rows * 4 < rows,
-        "{exact_rows} exact passes over {rows} rows"
-    );
+        counted
+    };
+    // A slow rate leaves the cap at 1, which the bound alone shows.
+    let spared = passes(0.1, 200, 600);
+    assert!(spared * 4 < 400, "{spared} exact passes over 400 rows");
+    // At 100 the rate is above 1 while the features' own share is about 3:
+    // `q > 1` on ordinary rows, which read the partners.
+    assert!(passes(100.0, 20, 80) > 0);
 }
 
 /// A step is refused only where a number it leaves is not finite: features in
@@ -284,10 +288,38 @@ fn a_capped_step_under_a_huge_rate_is_taken() {
     .unwrap();
     m.step(&[0.5, -0.5], &[Some(0.0)], 1.0, 1.0);
     m.step(&[1.5, 0.5], &[Some(1e10)], 1.0, 1.0);
-    // Restarted, the weights would be 0.
-    assert!(
-        m.beta[0][1] != 0.0 && m.beta[0][2] != 0.0,
-        "{:?}",
-        m.beta[0]
-    );
+    // Both features are read at z = 1, own share 2, so `q = 3η` and the capped
+    // step takes a third of the error on each.
+    for j in 1..3 {
+        let b = m.beta[0][j];
+        assert!((b - 1e10 / 3.0).abs() < 1e-12 * 1e10, "{:?}", m.beta[0]);
+    }
+}
+
+/// Before the pairs' unit is known no pair is read, so the weights are the same
+/// whatever the latents: here some 1e154, whose slopes over a move of the
+/// centres are past the doubles.
+#[test]
+fn before_the_pairs_unit_is_known_the_weights_do_not_depend_on_the_latents() {
+    let fitted = |init_scale: f64| {
+        let mut m = Fm::new(FmCfg {
+            n_features: 2,
+            n_factors: 10,
+            init_scale,
+            ..FmCfg::default()
+        })
+        .unwrap();
+        for (x, y) in [
+            ([1000.0, 1003.0], 1.0),
+            ([1002.0, 1001.0], 3.0),
+            ([1001.0, 1004.0], 0.0),
+            ([1004.0, 1000.0], 5.0),
+            ([1003.0, 1002.0], 2.0),
+        ] {
+            m.step(&x, &[Some(y)], 1.0, 1.0);
+        }
+        assert_eq!(m.target[0].pair, 0.0);
+        m.coefficients()
+    };
+    assert_eq!(fitted(1e308), fitted(0.01));
 }
