@@ -75,6 +75,14 @@
 //! band by the bandwidth alone would hold a few rows at its edge, has either
 //! a band wide enough to step on or least-squares rows.
 //!
+//! **A feature that has stood still.** Rows outside the band leave the Gram
+//! as it is, so a feature that has had one value in the band has no curvature
+//! there when a row outside it moves the feature. That row enters the Gram,
+//! at the check loss's secant weight and its own target, and the target is
+//! solved on it ([`Robust::moves_a_still_feature`]; task 1129). About one row
+//! a feature is taken so; as the weight of every row, the secant is what the
+//! first paragraphs refuse.
+//!
 //! **What is served.** Least squares fits the mean, and a Newton fit the
 //! smoothed loss under a normal reference, so the prediction served is the
 //! fit's plus the constant that puts its residuals at their `tau`-quantile
@@ -4438,6 +4446,80 @@ impl Robust {
         toward.max(0.0).min(resid.abs())
     }
 
+    /// Whether the row in `zbuf` moves a feature of target `j` that has stood
+    /// still in the band: one whose variance there is 0 (through the origin,
+    /// whose mean square is), from a mean the row's value is off by more than
+    /// a rounding ([`crate::comp::resolved`]). `false` under Huber's loss,
+    /// whose every row enters its Gram.
+    ///
+    /// Such a feature has no slope: its column is left out of the solve, or
+    /// held at 0 by the ridge. Its variance is read only where the fit's slope
+    /// is 0, so a row costs a pass over the coefficients.
+    ///
+    /// A row outside the band that moves one had no curvature to step
+    /// against. It stepped as if the feature had not moved, or not at all, and
+    /// where it stepped the feature's cross-moment grew with nothing beside it
+    /// until a row fell inside the band and gave it a sliver of variance: an
+    /// indicator of effect 5 that turned on for good got a slope of 209 (task
+    /// 1129). So the row brings its own curvature, the check loss's secant: it
+    /// enters as a least-squares row at its own target and the weight
+    ///
+    /// ```text
+    /// v = w s |psi(r)| / |r|
+    /// ```
+    ///
+    /// whose score at the fit it was scored with, `v r z`, is the nudge's, and
+    /// whose parabola lies above the check loss with its least at the row's
+    /// target, so that no such row is thrown past it. `|r| >= h`, so `v` is
+    /// under twice a band row's weight. The target is then solved on that row,
+    /// since every row until the next solve would be scored without the
+    /// feature; from there on the feature has spread and the rules in place
+    /// hold.
+    fn moves_a_still_feature(&self, j: usize) -> bool {
+        if !matches!(self.cfg.loss, RobustLoss::Quantile { .. }) {
+            return false;
+        }
+        let Some(beta) = self.beta.as_ref().map(|b| &b[j]) else {
+            return false;
+        };
+        let from = usize::from(self.cfg.fit_intercept);
+        (from..beta.len()).any(|i| {
+            beta[i] == 0.0 && self.still(j, i) && {
+                let (cov, x) = (&self.cov[j], self.zbuf[i]);
+                let d = if from == 1 {
+                    crate::comp::resolved(cov.deviation(i, x), x, cov.mean(i))
+                } else {
+                    x
+                };
+                d * d > 0.0
+            }
+        })
+    }
+
+    /// Whether slot `i` of target `j`'s Gram has no spread at all
+    /// ([`Self::moves_a_still_feature`]).
+    fn still(&self, j: usize, i: usize) -> bool {
+        let cov = &self.cov[j];
+        let spread = if self.cfg.fit_intercept {
+            cov.cov(i, i)
+        } else {
+            cov.raw(i, i)
+        };
+        spread == 0.0
+    }
+
+    /// The cross-moments of the features target `j`'s band has no spread in
+    /// set to 0, which is what rows inside it leave there: all else came from
+    /// rows outside, in a state saved before they entered the Gram
+    /// ([`Self::moves_a_still_feature`]).
+    fn clear_still_features(&mut self, j: usize) {
+        for i in usize::from(self.cfg.fit_intercept)..self.cfg.k_total() {
+            if self.still(j, i) {
+                self.cross[j][i] = 0.0;
+            }
+        }
+    }
+
     /// The step a row inside the band makes to target `j`'s kept band
     /// system, read before the Gram moves: `v` with `A' = a·A + v vᵀ` before
     /// any rescaling, or `None` where no move is exact or wanted (task 170).
@@ -4970,6 +5052,9 @@ impl OnlineModel for Robust {
         // Targets whose level passes on this row from the rows held to its
         // store, the refit waiting for more ([`Self::level_reads_rows`]).
         let mut stores: Vec<usize> = Vec::new();
+        // Targets solved on this row, alone, since it gives a feature its
+        // first spread from outside the band ([`Self::moves_a_still_feature`]).
+        let mut firsts: Vec<usize> = Vec::new();
         for j in 0..m {
             // `σ²`'s weight ages on every row, as `wj` does, and a row adds to
             // it only with a target, a weight and a prediction to measure the
@@ -5082,7 +5167,21 @@ impl OnlineModel for Robust {
             };
             // The share of the row's weight its level takes it at.
             let taken;
-            match self.row_update(yj, pj, scale, weight, band) {
+            let mut update = self.row_update(yj, pj, scale, weight, band);
+            // The weight the row brings the band: none from outside it.
+            let mut in_band = weight;
+            if teaches && self.moves_a_still_feature(j) {
+                self.clear_still_features(j);
+                if let RowUpdate::Nudge { nudge } = update {
+                    let w = nudge.abs() / (yj - pj).abs();
+                    update = RowUpdate::Fit { w, target: yj };
+                    in_band = 0.0;
+                    if !due {
+                        firsts.push(j);
+                    }
+                }
+            }
+            match update {
                 // NaN is `inf / inf` from an overflowed residual against an
                 // overflowed scale; such a row cannot be learned from either.
                 // It is a usable row that fails, and counted as present above;
@@ -5151,7 +5250,7 @@ impl OnlineModel for Robust {
                     self.cov[j].update(&self.zbuf, lam_t, w);
                     self.wj[j] = wj_new;
                     if let Some(wb) = self.wband.get_mut(j) {
-                        *wb = aged_band + weight;
+                        *wb = aged_band + in_band;
                     }
                     // Defer `refresh_spread_scale(j)` until a solve, nudge,
                     // rejected fit, refit, or save reads `spread_scale[j]`.
@@ -5293,6 +5392,10 @@ impl OnlineModel for Robust {
             (0..self.level.len()).for_each(|j| self.level_follows(j));
             self.first_period_by_share &= !(first && explicit);
             period.put_back(&mut self.since_solve, &mut self.rows_since_solve);
+        }
+        for &j in &firsts {
+            self.resolve_target(j, self.fitted(j));
+            self.level_follows(j);
         }
         // The refits, after the row's own update, scale and solve: the row
         // was predicted before any of them, so it stays out of sample (hard
@@ -5790,3 +5893,7 @@ mod served_tests;
 #[cfg(test)]
 #[path = "robust/summed_steps_tests.rs"]
 mod summed_steps_tests;
+
+#[cfg(test)]
+#[path = "robust/still_feature_tests.rs"]
+mod still_feature_tests;

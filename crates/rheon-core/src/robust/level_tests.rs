@@ -1220,8 +1220,10 @@ fn a_run_past_the_fits_reach_is_not_in_the_level() {
 }
 
 /// A feature that stood at 0 for 3,000 rows and is at 1e6 in the next 20, the
-/// target with it: the fit knows nothing of the place, and the level's rows, its
-/// bet and the heaviest weight are to the bit what they were, aged.
+/// target with it. At the first of them the fit knows nothing of the place, and
+/// the level's rows, its bet and the heaviest weight are to the bit what they
+/// were, aged. It is solved on that row (task 1129), so the rest are off by the
+/// noise, and what is served is.
 #[test]
 fn a_place_never_seen_is_not_in_the_level() {
     for (half_life, tau) in [(f64::INFINITY, 0.5), (500.0, 0.9)] {
@@ -1232,8 +1234,12 @@ fn a_place_never_seen_is_not_in_the_level() {
             let run = i >= 3_000;
             let at = [x[0], if run { 1e6 } else { 0.0 }, x[2]];
             let mut want = fit.level[0].clone();
-            fit.step(&at, &[Some(y + 0.5 * at[1])], 1.0, 1.0);
-            if run {
+            let line = 1.0 + x[0] + 0.25 * x[2] + 0.5 * at[1];
+            let p = fit.step(&at, &[Some(y + 0.5 * at[1])], 1.0, 1.0).pred[0];
+            if i > 3_000 {
+                assert!((p - line).abs() < 5.0, "{i}: {p} for {line}");
+            }
+            if i == 3_000 {
                 want.age(lam);
                 let now = &fit.level[0];
                 assert_eq!(
