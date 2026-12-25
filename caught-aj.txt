@@ -1078,3 +1078,66 @@ crates/rheon-core/src/garch/fit.rs:1000:13: replace && with || in params_se_iden
 crates/rheon-core/src/garch/fit.rs:999:13: replace && with || in params_se_identified
 crates/rheon-core/src/garch/fit.rs:998:16: replace > with >= in params_se_identified
 crates/rheon-core/src/garch/fit.rs:999:25: replace > with >= in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1002:21: replace <= with > in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1003:37: replace || with && in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1003:45: replace <= with > in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1007:20: replace / with % in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1007:20: replace / with * in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1008:12: delete ! in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1008:16: replace > with == in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1008:16: replace > with < in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1011:25: replace / with % in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1011:25: replace / with * in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1018:16: delete ! in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1018:20: replace > with == in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1018:20: replace > with < in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1021:40: replace - with + in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1021:32: replace * with + in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1021:32: replace * with / in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1021:44: replace * with + in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1021:44: replace * with / in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1022:19: replace += with -= in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1022:19: replace += with *= in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1026:28: replace * with / in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1027:12: delete ! in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1027:21: replace > with == in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1027:21: replace > with < in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1030:30: replace / with % in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1030:30: replace / with * in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1031:46: replace * with + in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1031:46: replace * with / in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1031:29: replace - with + in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1031:29: replace - with / in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1031:56: replace / with % in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1031:56: replace / with * in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1032:47: replace <= with > in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1036:60: replace > with == in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1036:60: replace > with < in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1037:56: replace > with == in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1037:56: replace > with < in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1037:39: replace + with - in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1037:39: replace + with * in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1037:45: replace * with / in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1040:12: delete ! in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1048:21: replace && with || in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1047:46: replace <= with > in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1048:53: replace <= with > in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1051:46: replace <= with > in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1052:53: replace <= with > in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1053:53: replace <= with > in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1056:46: replace <= with > in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1057:59: replace <= with > in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1057:28: replace * with + in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1057:28: replace * with / in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1058:53: replace <= with > in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1062:12: delete ! in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1070:19: replace && with || in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1070:14: replace == with != in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1076:17: replace || with && in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1073:16: delete ! in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1074:23: replace <= with > in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1075:20: delete ! in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1076:35: replace && with || in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1076:21: delete ! in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1076:44: replace > with == in params_se_identified
+crates/rheon-core/src/garch/fit.rs:1076:44: replace > with < in params_se_identified
