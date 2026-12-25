@@ -1162,6 +1162,55 @@ fn targeting_steps_alpha_and_beta_and_sets_omega_by_the_mean_square() {
     );
 }
 
+/// Under variance targeting a learned row's score is `½ r ∂ln s` in `(α,
+/// β)`, `r = (min(z², 4) − κ) / m` with `κ` and `m` the running means of
+/// `min(z², 4)` and `z² 1(z² < 4)` with the row, and undivided while `m` is
+/// 0; `ω = v̄ (1 − α − β)` at the running mean square with the row.
+#[test]
+fn a_targeted_row_steps_by_its_huber_score_over_the_slope() {
+    let c = GarchCfg {
+        variance_targeting: true,
+        ..garch()
+    };
+    let h0 = spd(2, 17);
+    for (kappa0, slope0, e) in [(0.8, 0.5, 1.5), (2.0, 0.0, 3.0)] {
+        let mut s = stepping(&c, &h0);
+        s.kappa = kappa0;
+        s.slope = slope0;
+        let theta = s.theta.clone();
+        let (w, var, dl) = (1.0, 1.0, [0.5, 1.5, -0.4]);
+        s.learn(&c, e, &[], w, var, &dl, false);
+        let a = w / 100.0;
+        let v = 1.0 + a * (e * e - 1.0);
+        let z2 = e * e / var;
+        let clipped = z2.min(4.0);
+        let kappa = kappa0 + a * (clipped - kappa0);
+        let slope = slope0 + a * (if z2 < 4.0 { z2 } else { 0.0 } - slope0);
+        let mut r = clipped - kappa;
+        if slope > 0.0 {
+            r /= slope;
+        }
+        let df = [dl[1] - v * dl[0], dl[2] - v * dl[0]];
+        let h: Vec<f64> = (0..4)
+            .map(|t| h0[t] + a * (0.5 * df[t / 2] * df[t % 2] - h0[t]))
+            .collect();
+        let g = [0.5 * r * df[0], 0.5 * r * df[1]];
+        let step = newton(&h, &g, a);
+        assert!(step.iter().all(|d| d.abs() < 0.02), "{step:?}");
+        near(s.kappa, kappa, 1e-14, "kappa");
+        near(s.slope, slope, 1e-14, "slope");
+        for i in 0..2 {
+            near(s.theta[1 + i] - theta[1 + i], step[i], 1e-8, "step");
+        }
+        near(
+            s.theta[0],
+            v * (1.0 - s.theta[1] - s.theta[2]),
+            1e-14,
+            "omega",
+        );
+    }
+}
+
 /// `ω` is held at least `10⁻⁶` of the running mean square.
 #[test]
 fn the_step_keeps_omega_at_its_floor() {
@@ -1281,6 +1330,29 @@ fn the_projection_is_the_minimizer_with_the_shape_free() {
         }
     }
     assert!(tried > 40, "{tried} points outside");
+}
+
+/// Where the metric's own projection ends outside the set by its rounding,
+/// the point is pushed back onto it, so no weight stays below 0 by more than
+/// that rounding's rounding.
+#[test]
+fn a_point_the_metric_leaves_outside_is_pushed_back() {
+    let set = fitting::ab_set();
+    let prop = [3.982644327496978, 1.6081547336408901];
+    let h = [
+        0.0017442702596776258,
+        0.00023424501002442528,
+        0.00023424501002442528,
+        8.216327605019366e-5,
+    ];
+    let own = set.project_metric(&prop, &h).unwrap();
+    assert!(
+        own[1] < -1e-12,
+        "the metric's own point is outside: {own:?}"
+    );
+    let (y, _) = project(&set, &prop, &h, 2);
+    assert!(y[0] >= -1e-13 && y[1] >= -1e-13, "{y:?}");
+    assert!(y[0] + y[1] <= 1.0 - 1e-4 + 1e-13, "{y:?}");
 }
 
 /// A point inside the set is its own projection, and the shape does not move.

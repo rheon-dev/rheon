@@ -151,3 +151,203 @@ crates/rheon-core/src/garch/series.rs:404:20: replace match guard !identified(cf
 crates/rheon-core/src/garch/series.rs:404:20: replace match guard !identified(cfg.vol, cfg.q(), f.lr, self.refits.saturating_add(1)) || f.collinear with false in Series::settle
 crates/rheon-core/src/garch/series.rs:412:24: replace match guard !f.sound with true in Series::settle
 crates/rheon-core/src/garch/series.rs:412:24: replace match guard !f.sound with false in Series::settle
+crates/rheon-core/src/garch/series.rs:416:24: replace match guard !f.se_ok with true in Series::settle
+crates/rheon-core/src/garch/series.rs:416:24: replace match guard !f.se_ok with false in Series::settle
+crates/rheon-core/src/garch/series.rs:396:23: replace == with != in Series::settle
+crates/rheon-core/src/garch/series.rs:405:21: replace || with && in Series::settle
+crates/rheon-core/src/garch/series.rs:404:20: delete ! in Series::settle
+crates/rheon-core/src/garch/series.rs:412:24: delete ! in Series::settle
+crates/rheon-core/src/garch/series.rs:416:24: delete ! in Series::settle
+crates/rheon-core/src/garch/series.rs:425:12: delete ! in Series::settle
+crates/rheon-core/src/garch/series.rs:426:67: replace * with + in Series::settle
+crates/rheon-core/src/garch/series.rs:426:67: replace * with / in Series::settle
+crates/rheon-core/src/garch/series.rs:444:27: replace * with + in Series::settle
+crates/rheon-core/src/garch/series.rs:444:27: replace * with / in Series::settle
+crates/rheon-core/src/garch/series.rs:444:40: replace * with + in Series::settle
+crates/rheon-core/src/garch/series.rs:444:40: replace * with / in Series::settle
+crates/rheon-core/src/garch/series.rs:444:35: replace + with - in Series::settle
+crates/rheon-core/src/garch/series.rs:444:35: replace + with * in Series::settle
+crates/rheon-core/src/garch/series.rs:446:21: replace > with == in Series::settle
+crates/rheon-core/src/garch/series.rs:446:21: replace > with < in Series::settle
+crates/rheon-core/src/garch/series.rs:446:21: replace > with >= in Series::settle
+crates/rheon-core/src/garch/series.rs:447:38: replace * with + in Series::settle
+crates/rheon-core/src/garch/series.rs:447:38: replace * with / in Series::settle
+crates/rheon-core/src/garch/series.rs:451:48: replace * with + in Series::settle
+crates/rheon-core/src/garch/series.rs:451:48: replace * with / in Series::settle
+crates/rheon-core/src/garch/series.rs:478:9: replace Series::buffer_row -> bool with true
+crates/rheon-core/src/garch/series.rs:483:22: replace * with + in Series::buffer_row
+crates/rheon-core/src/garch/series.rs:483:22: replace * with / in Series::buffer_row
+crates/rheon-core/src/garch/series.rs:484:27: replace && with || in Series::buffer_row
+crates/rheon-core/src/garch/series.rs:484:23: replace > with == in Series::buffer_row
+crates/rheon-core/src/garch/series.rs:484:23: replace > with < in Series::buffer_row
+crates/rheon-core/src/garch/series.rs:484:23: replace > with >= in Series::buffer_row
+crates/rheon-core/src/garch/series.rs:484:30: delete ! in Series::buffer_row
+crates/rheon-core/src/garch/series.rs:487:33: replace * with + in Series::buffer_row
+crates/rheon-core/src/garch/series.rs:487:33: replace * with / in Series::buffer_row
+crates/rheon-core/src/garch/series.rs:487:54: replace * with + in Series::buffer_row
+crates/rheon-core/src/garch/series.rs:487:54: replace * with / in Series::buffer_row
+crates/rheon-core/src/garch/series.rs:487:49: replace + with - in Series::buffer_row
+crates/rheon-core/src/garch/series.rs:487:49: replace + with * in Series::buffer_row
+crates/rheon-core/src/garch/series.rs:488:41: replace % with / in Series::buffer_row
+crates/rheon-core/src/garch/series.rs:488:41: replace % with + in Series::buffer_row
+crates/rheon-core/src/garch/series.rs:488:36: replace + with - in Series::buffer_row
+crates/rheon-core/src/garch/series.rs:488:36: replace + with * in Series::buffer_row
+crates/rheon-core/src/garch/series.rs:489:26: replace += with -= in Series::buffer_row
+crates/rheon-core/src/garch/series.rs:489:26: replace += with *= in Series::buffer_row
+crates/rheon-core/src/garch/series.rs:491:42: replace - with + in Series::buffer_row
+crates/rheon-core/src/garch/series.rs:491:42: replace - with / in Series::buffer_row
+crates/rheon-core/src/garch/series.rs:491:38: replace + with - in Series::buffer_row
+crates/rheon-core/src/garch/series.rs:491:38: replace + with * in Series::buffer_row
+crates/rheon-core/src/garch/series.rs:491:51: replace / with % in Series::buffer_row
+crates/rheon-core/src/garch/series.rs:491:51: replace / with * in Series::buffer_row
+crates/rheon-core/src/garch/series.rs:498:26: replace != with == in Series::buffer_row
+crates/rheon-core/src/garch/series.rs:500:49: replace * with + in Series::buffer_row
+crates/rheon-core/src/garch/series.rs:500:49: replace * with / in Series::buffer_row
+crates/rheon-core/src/garch/series.rs:505:24: replace += with -= in Series::buffer_row
+crates/rheon-core/src/garch/series.rs:505:24: replace += with *= in Series::buffer_row
+crates/rheon-core/src/garch/series.rs:507:23: replace > with == in Series::buffer_row
+crates/rheon-core/src/garch/series.rs:507:23: replace > with < in Series::buffer_row
+crates/rheon-core/src/garch/series.rs:507:23: replace > with >= in Series::buffer_row
+crates/rheon-core/src/garch/series.rs:508:24: replace += with -= in Series::buffer_row
+crates/rheon-core/src/garch/series.rs:508:24: replace += with *= in Series::buffer_row
+crates/rheon-core/src/garch/series.rs:509:31: replace >= with < in Series::buffer_row
+crates/rheon-core/src/garch/series.rs:516:23: replace >= with < in Series::buffer_row
+crates/rheon-core/src/garch/series.rs:544:9: replace Series::learn with ()
+crates/rheon-core/src/garch/series.rs:564:9: replace Series::learn_as with ()
+crates/rheon-core/src/garch/series.rs:565:32: replace + with - in Series::learn_as
+crates/rheon-core/src/garch/series.rs:565:32: replace + with * in Series::learn_as
+crates/rheon-core/src/garch/series.rs:566:19: replace / with % in Series::learn_as
+crates/rheon-core/src/garch/series.rs:566:19: replace / with * in Series::learn_as
+crates/rheon-core/src/garch/series.rs:568:36: replace + with - in Series::learn_as
+crates/rheon-core/src/garch/series.rs:568:36: replace + with * in Series::learn_as
+crates/rheon-core/src/garch/series.rs:568:40: replace * with + in Series::learn_as
+crates/rheon-core/src/garch/series.rs:568:40: replace * with / in Series::learn_as
+crates/rheon-core/src/garch/series.rs:568:46: replace - with + in Series::learn_as
+crates/rheon-core/src/garch/series.rs:568:46: replace - with / in Series::learn_as
+crates/rheon-core/src/garch/series.rs:572:25: replace / with % in Series::learn_as
+crates/rheon-core/src/garch/series.rs:572:25: replace / with * in Series::learn_as
+crates/rheon-core/src/garch/series.rs:574:29: replace + with - in Series::learn_as
+crates/rheon-core/src/garch/series.rs:574:29: replace + with * in Series::learn_as
+crates/rheon-core/src/garch/series.rs:574:33: replace * with + in Series::learn_as
+crates/rheon-core/src/garch/series.rs:574:33: replace * with / in Series::learn_as
+crates/rheon-core/src/garch/series.rs:575:30: replace + with - in Series::learn_as
+crates/rheon-core/src/garch/series.rs:575:30: replace + with * in Series::learn_as
+crates/rheon-core/src/garch/series.rs:575:34: replace * with + in Series::learn_as
+crates/rheon-core/src/garch/series.rs:575:34: replace * with / in Series::learn_as
+crates/rheon-core/src/garch/series.rs:575:45: replace - with + in Series::learn_as
+crates/rheon-core/src/garch/series.rs:575:45: replace - with / in Series::learn_as
+crates/rheon-core/src/garch/series.rs:575:40: replace * with + in Series::learn_as
+crates/rheon-core/src/garch/series.rs:575:40: replace * with / in Series::learn_as
+crates/rheon-core/src/garch/series.rs:582:53: replace / with % in Series::learn_as
+crates/rheon-core/src/garch/series.rs:582:39: replace * with + in Series::learn_as
+crates/rheon-core/src/garch/series.rs:582:39: replace * with / in Series::learn_as
+crates/rheon-core/src/garch/series.rs:582:34: replace + with - in Series::learn_as
+crates/rheon-core/src/garch/series.rs:582:48: replace + with - in Series::learn_as
+crates/rheon-core/src/garch/series.rs:584:34: replace + with - in Series::learn_as
+crates/rheon-core/src/garch/series.rs:594:31: replace - with + in Series::learn_as
+crates/rheon-core/src/garch/series.rs:596:23: replace += with -= in Series::learn_as
+crates/rheon-core/src/garch/series.rs:596:23: replace += with *= in Series::learn_as
+crates/rheon-core/src/garch/series.rs:596:28: replace * with + in Series::learn_as
+crates/rheon-core/src/garch/series.rs:596:28: replace * with / in Series::learn_as
+crates/rheon-core/src/garch/series.rs:596:39: replace - with + in Series::learn_as
+crates/rheon-core/src/garch/series.rs:596:39: replace - with / in Series::learn_as
+crates/rheon-core/src/garch/series.rs:597:23: replace += with -= in Series::learn_as
+crates/rheon-core/src/garch/series.rs:597:23: replace += with *= in Series::learn_as
+crates/rheon-core/src/garch/series.rs:597:28: replace * with + in Series::learn_as
+crates/rheon-core/src/garch/series.rs:597:28: replace * with / in Series::learn_as
+crates/rheon-core/src/garch/series.rs:597:68: replace - with + in Series::learn_as
+crates/rheon-core/src/garch/series.rs:597:68: replace - with / in Series::learn_as
+crates/rheon-core/src/garch/series.rs:597:37: replace < with == in Series::learn_as
+crates/rheon-core/src/garch/series.rs:597:37: replace < with > in Series::learn_as
+crates/rheon-core/src/garch/series.rs:597:37: replace < with <= in Series::learn_as
+crates/rheon-core/src/garch/series.rs:605:20: replace - with / in Series::learn_as
+crates/rheon-core/src/garch/series.rs:608:37: replace * with + in Series::learn_as
+crates/rheon-core/src/garch/series.rs:608:29: replace * with + in Series::learn_as
+crates/rheon-core/src/garch/series.rs:611:38: replace + with - in Series::learn_as
+crates/rheon-core/src/garch/series.rs:611:38: replace + with * in Series::learn_as
+crates/rheon-core/src/garch/series.rs:611:42: replace * with + in Series::learn_as
+crates/rheon-core/src/garch/series.rs:611:42: replace * with / in Series::learn_as
+crates/rheon-core/src/garch/series.rs:611:65: replace - with + in Series::learn_as
+crates/rheon-core/src/garch/series.rs:611:65: replace - with / in Series::learn_as
+crates/rheon-core/src/garch/series.rs:611:57: replace * with + in Series::learn_as
+crates/rheon-core/src/garch/series.rs:611:57: replace * with / in Series::learn_as
+crates/rheon-core/src/garch/series.rs:611:49: replace * with + in Series::learn_as
+crates/rheon-core/src/garch/series.rs:611:49: replace * with / in Series::learn_as
+crates/rheon-core/src/garch/series.rs:615:62: replace + with - in Series::learn_as
+crates/rheon-core/src/garch/series.rs:616:33: replace == with != in Series::learn_as
+crates/rheon-core/src/garch/series.rs:619:29: replace * with / in Series::learn_as
+crates/rheon-core/src/garch/series.rs:628:38: replace + with - in Series::learn_as
+crates/rheon-core/src/garch/series.rs:628:38: replace + with * in Series::learn_as
+crates/rheon-core/src/garch/series.rs:628:42: replace * with + in Series::learn_as
+crates/rheon-core/src/garch/series.rs:628:42: replace * with / in Series::learn_as
+crates/rheon-core/src/garch/series.rs:628:59: replace - with + in Series::learn_as
+crates/rheon-core/src/garch/series.rs:628:59: replace - with / in Series::learn_as
+crates/rheon-core/src/garch/series.rs:628:51: replace * with + in Series::learn_as
+crates/rheon-core/src/garch/series.rs:628:51: replace * with / in Series::learn_as
+crates/rheon-core/src/garch/series.rs:632:12: delete ! in Series::learn_as
+crates/rheon-core/src/garch/series.rs:636:13: replace && with || in Series::learn_as
+crates/rheon-core/src/garch/series.rs:635:13: replace && with || in Series::learn_as
+crates/rheon-core/src/garch/series.rs:634:13: replace && with || in Series::learn_as
+crates/rheon-core/src/garch/series.rs:633:13: replace && with || in Series::learn_as
+crates/rheon-core/src/garch/series.rs:635:24: replace || with && in Series::learn_as
+crates/rheon-core/src/garch/series.rs:635:17: delete ! in Series::learn_as
+crates/rheon-core/src/garch/series.rs:635:47: replace && with || in Series::learn_as
+crates/rheon-core/src/garch/series.rs:648:16: replace += with -= in Series::learn_as
+crates/rheon-core/src/garch/series.rs:648:16: replace += with *= in Series::learn_as
+crates/rheon-core/src/garch/series.rs:648:21: replace * with + in Series::learn_as
+crates/rheon-core/src/garch/series.rs:648:21: replace * with / in Series::learn_as
+crates/rheon-core/src/garch/series.rs:648:26: replace - with + in Series::learn_as
+crates/rheon-core/src/garch/series.rs:648:26: replace - with / in Series::learn_as
+crates/rheon-core/src/garch/series.rs:650:16: replace == with != in Series::learn_as
+crates/rheon-core/src/garch/series.rs:651:50: replace += with -= in Series::learn_as
+crates/rheon-core/src/garch/series.rs:651:50: replace += with *= in Series::learn_as
+crates/rheon-core/src/garch/series.rs:651:37: replace / with % in Series::learn_as
+crates/rheon-core/src/garch/series.rs:651:37: replace / with * in Series::learn_as
+crates/rheon-core/src/garch/series.rs:669:9: replace Series::step with ()
+crates/rheon-core/src/garch/series.rs:672:23: replace + with * in Series::step
+crates/rheon-core/src/garch/series.rs:672:18: replace * with + in Series::step
+crates/rheon-core/src/garch/series.rs:672:42: replace * with + in Series::step
+crates/rheon-core/src/garch/series.rs:672:42: replace * with / in Series::step
+crates/rheon-core/src/garch/series.rs:672:49: replace * with / in Series::step
+crates/rheon-core/src/garch/series.rs:677:49: replace * with / in Series::step
+crates/rheon-core/src/garch/series.rs:680:31: replace + with * in Series::step
+crates/rheon-core/src/garch/series.rs:680:46: replace + with - in Series::step
+crates/rheon-core/src/garch/series.rs:680:46: replace + with * in Series::step
+crates/rheon-core/src/garch/series.rs:685:42: replace * with + in Series::step
+crates/rheon-core/src/garch/series.rs:686:72: replace + with * in Series::step
+crates/rheon-core/src/garch/series.rs:689:19: replace > with == in Series::step
+crates/rheon-core/src/garch/series.rs:689:19: replace > with < in Series::step
+crates/rheon-core/src/garch/series.rs:689:19: replace > with >= in Series::step
+crates/rheon-core/src/garch/series.rs:693:23: replace > with == in Series::step
+crates/rheon-core/src/garch/series.rs:694:57: replace + with - in Series::step
+crates/rheon-core/src/garch/series.rs:694:57: replace + with * in Series::step
+crates/rheon-core/src/garch/series.rs:694:52: replace + with * in Series::step
+crates/rheon-core/src/garch/series.rs:728:5: replace project -> (Vec<f64>, Vec<f64>) with (vec![], vec![-1.0])
+crates/rheon-core/src/garch/series.rs:728:5: replace project -> (Vec<f64>, Vec<f64>) with (vec![-1.0], vec![0.0])
+crates/rheon-core/src/garch/series.rs:729:16: replace - with + in project
+crates/rheon-core/src/garch/series.rs:737:10: replace > with == in project
+crates/rheon-core/src/garch/series.rs:738:35: replace * with + in project
+crates/rheon-core/src/garch/series.rs:739:48: replace + with - in project
+crates/rheon-core/src/garch/series.rs:739:48: replace + with * in project
+crates/rheon-core/src/garch/series.rs:739:43: replace + with - in project
+crates/rheon-core/src/garch/series.rs:739:43: replace + with * in project
+crates/rheon-core/src/garch/series.rs:745:60: replace * with + in project
+crates/rheon-core/src/garch/series.rs:745:60: replace * with / in project
+crates/rheon-core/src/garch/series.rs:745:55: replace + with * in project
+crates/rheon-core/src/garch/series.rs:755:65: replace * with / in project
+crates/rheon-core/src/garch/series.rs:756:26: replace + with - in project
+crates/rheon-core/src/garch/series.rs:756:26: replace + with * in project
+crates/rheon-core/src/garch/series.rs:756:21: replace * with / in project
+crates/rheon-core/src/garch/series.rs:756:38: replace * with / in project
+crates/rheon-core/src/garch/series.rs:768:41: replace * with + in project
+crates/rheon-core/src/garch/series.rs:768:41: replace * with / in project
+crates/rheon-core/src/garch/series.rs:768:31: replace * with / in project
+crates/rheon-core/src/garch/series.rs:768:49: replace - with / in project
+crates/rheon-core/src/garch/series.rs:799:5: replace exact with ()
+crates/rheon-core/src/garch/series.rs:799:8: delete ! in exact
+crates/rheon-core/src/garch/series.rs:813:29: delete - in exact
+crates/rheon-core/src/garch/series.rs:816:29: replace + with - in exact
+crates/rheon-core/src/garch/series.rs:816:29: replace + with * in exact
+crates/rheon-core/src/garch/series.rs:816:35: replace * with + in exact
+crates/rheon-core/src/garch/series.rs:816:35: replace * with / in exact
+crates/rheon-core/src/garch/series.rs:817:27: replace - with + in exact

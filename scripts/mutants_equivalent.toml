@@ -5959,3 +5959,37 @@ function = "mackay_fixed_point"
 mutation = "replace += with -="
 line_has = "                sum += v[(a, m)] * c[m];"
 why = """the loop reads `coef` only in its stopping rule, `sum |coef - old| <= tol sum |coef|`, which a change of sign of every pass leaves as it is; the coefficients returned are formed again after the loop"""
+
+# garch/series.rs (batch AS).
+[[equivalent]]
+file = "crates/rheon-core/src/garch/series.rs"
+function = "Series::start"
+mutation = "replace > with >="
+line_has = "if self.buffer.len() > most {"
+why = """at `len == most` the mutant drains no row (`gone` 0): the sum of no weights \
+leaves `w_sum` at the double it was (`forward` is 1 or at least 1/2, never 0) and \
+`dropped` grows by 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/series.rs"
+function = "Series::learn_as"
+mutation = "replace + with *"
+line_has = "let mut h = [0.0; (MAX_K + 2) * (MAX_K + 3) / 2];"
+why = """either `+` made `*` only lengthens the scratch triangle (180 and 252 against \
+105), and only its first `self.h.len()` entries are read or written"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/series.rs"
+function = "Series::learn_as"
+mutation = "replace / with *"
+line_has = "let mut h = [0.0; (MAX_K + 2) * (MAX_K + 3) / 2];"
+why = """`/ 2` made `* 2` only lengthens the scratch triangle (420 against 105), and \
+only its first `self.h.len()` entries are read or written"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/series.rs"
+function = "Series::learn_as"
+mutation = "replace + with *"
+line_has = "let mut sc = [0.0; MAX_K + 2];"
+why = """`MAX_K * 2` is 24 scratch scores against 14, and only the first `n_free` \
+entries, at most 14, are read or written"""
