@@ -1,6 +1,7 @@
 //! A windowed `lasso` learning a row late (one whose stamp is older than a
-//! learned row's): the window holds it by its stamp and weighs it from the
-//! row it was learned on, in the fit's sums and in the errors the penalty is
+//! learned row's): the window holds it by its stamp, and the weight handed
+//! decays from the row it was learned on (a stream hands one already decayed
+//! by the row's age), in the fit's sums and in the errors the penalty is
 //! chosen by. Each is a closed form over the rows the window holds.
 
 use super::*;

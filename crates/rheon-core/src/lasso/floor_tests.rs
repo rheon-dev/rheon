@@ -37,46 +37,112 @@ fn lcg(state: &mut u64) -> f64 {
     ((*state >> 11) as f64 / (1u64 << 53) as f64) * 2.0 - 1.0
 }
 
-/// `rows` rows of 50 correlated features and one target, a clock unit
-/// apart, under `window`: the descents that ran out of sweeps and counted,
-/// after row 400 and in all.
-fn failures(window: f64, rows: usize) -> (u64, u64) {
+/// What [`stopped_short`] leaves: the descents that ran out of sweeps and
+/// counted, after row 400 and in all, and the last fit's squared error on the
+/// rows its window holds at the path's unpenalized point, beside that of an
+/// exact solve.
+struct Short {
+    at_row_400: u64,
+    all: u64,
+    fit: f64,
+    exact: f64,
+}
+
+/// `rows` rows of 50 features and one target, a clock unit apart, under
+/// `window`, on which the sweeps cannot settle: every feature is the first
+/// plus a trace, the second's of `1e-9`, under the rounding of the Gram, so
+/// that the problem has no one solution to a double and is swept alone, the
+/// others' of `1e-2`. The target is the first plus the third's trace, which
+/// the sweeps resolve at a crawl.
+///
+/// The exact solve is least squares by LU ([`crate::oracle`]) on the first
+/// feature and the traces of `1e-2` themselves, which are well apart. Each is
+/// a combination of the model's features, so the model's optimum at no
+/// penalty has no more squared error than it has.
+fn stopped_short(window: f64, rows: usize) -> Short {
     let k = 50;
     let mut c = cfg(k, 1);
     c.window = Some(window);
     let mut m = Lasso::new(c).unwrap();
     let mut s = 13u64;
     let mut at_row_400 = 0;
+    let mut seen: Vec<(Vec<f64>, Vec<f64>, f64)> = Vec::new();
     for i in 0..rows {
-        let common = lcg(&mut s);
-        let x: Vec<f64> = (0..k).map(|_| 0.7 * common + lcg(&mut s)).collect();
-        let y = x[0] - 0.5 * x[1] + 0.25 * x[2] + 0.5 * lcg(&mut s);
+        let first = lcg(&mut s);
+        let traces: Vec<f64> = (1..k).map(|_| lcg(&mut s)).collect();
+        let mut x = vec![first; k];
+        x[1] += 1e-9 * traces[0];
+        for j in 2..k {
+            x[j] += 1e-2 * traces[j - 1];
+        }
+        let y = first + traces[1] + 0.1 * lcg(&mut s);
         m.step(&x, &[Some(y)], if i == 0 { 0.0 } else { 1.0 }, 1.0);
         if i == 399 {
             at_row_400 = m.solve_failures;
         }
+        let apart = [&[1.0, first], &traces[1..]].concat();
+        seen.push((x, apart, y));
     }
-    (at_row_400, m.solve_failures)
+    let held = &seen[seen.len().saturating_sub(window as usize)..];
+    let n = k;
+    let mut a = vec![0.0; n * n];
+    let mut b = vec![0.0; n];
+    for (_, z, y) in held {
+        for p in 0..n {
+            b[p] += z[p] * y;
+            for q in 0..n {
+                a[p * n + q] += z[p] * z[q];
+            }
+        }
+    }
+    let solved = crate::oracle::solve(&a, &b);
+    let beta = &m.coefficients().unwrap()[0][2];
+    let dot = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(a, b)| a * b).sum::<f64>();
+    let (mut fit, mut exact) = (0.0, 0.0);
+    for (x, z, y) in held {
+        fit += (y - beta[0] - dot(&beta[1..], x)).powi(2);
+        exact += (y - dot(&solved, z)).powi(2);
+    }
+    Short {
+        at_row_400,
+        all: m.solve_failures,
+        fit,
+        exact,
+    }
 }
 
 /// Under `pairwise`, a window that has dropped no row is still warming up:
 /// its sweeps running out at 50 features, on a Kish size under the 115 that
-/// 100 sweeps need, is not a failure.
+/// 100 sweeps need, is not a failure. They do run out: the fit at no penalty
+/// is far from the exact solve's.
 #[test]
 fn a_pairwise_window_that_has_dropped_no_row_is_in_its_warm_up() {
-    assert_eq!(failures(2000.0, 100).1, 0);
+    let run = stopped_short(2000.0, 100);
+    assert!(
+        run.fit > 10.0 * run.exact,
+        "the sweeps settled: {} against {}",
+        run.fit,
+        run.exact
+    );
+    assert_eq!(run.all, 0);
 }
 
 /// Once rows age out of it, a pairwise window of 80 rows holds no more
 /// however long the stream, so its sweeps running out counts.
 #[test]
 fn a_pairwise_window_that_drops_rows_counts_its_failures() {
-    let (at_row_400, all) = failures(80.0, 900);
-    assert!(at_row_400 > 0, "none counted in the first 400 rows");
+    let run = stopped_short(80.0, 900);
     assert!(
-        all - at_row_400 >= 300,
+        run.fit > 10.0 * run.exact,
+        "the sweeps settled: {} against {}",
+        run.fit,
+        run.exact
+    );
+    assert!(run.at_row_400 > 0, "none counted in the first 400 rows");
+    assert!(
+        run.all - run.at_row_400 >= 300,
         "{} counted after",
-        all - at_row_400
+        run.all - run.at_row_400
     );
 }
 
