@@ -7,7 +7,6 @@ crates/rheon-core/src/multinomial.rs:1691:16: replace > with >= in levels_placed
 crates/rheon-core/src/multinomial.rs:1691:49: replace > with >= in levels_placed
 crates/rheon-core/src/multinomial.rs:1695:20: replace * with + in levels_placed
 crates/rheon-core/src/multinomial.rs:1695:20: replace * with / in levels_placed
-crates/rheon-core/src/multinomial.rs:1698:27: replace * with + in levels_placed
 crates/rheon-core/src/multinomial.rs:1698:41: replace - with + in levels_placed
 crates/rheon-core/src/multinomial.rs:1699:12: replace > with >= in levels_placed
 crates/rheon-core/src/multinomial.rs:1699:24: replace > with >= in levels_placed

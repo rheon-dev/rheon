@@ -165,3 +165,54 @@ function = "Multinomial::level_variance"
 mutation = "replace += with -="
 line_has = "s1 += p * di;"
 why = """`s1` is read only as `s1 * s1`, so its sign changes nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial.rs"
+function = "levels_placed"
+mutation = "replace && with ||"
+line_has = "if !(total > 0.0 && total.is_finite() && w2 > 0.0) {"
+why = """an early exit only, for `class_w` of at least two entries, each finite and not negative: \
+the two part where `total` is 0 or not finite, or `w2` is not above 0, and there the loop \
+below answers `false` too (`total` 0 makes every `n` 0; a `w2` of 0 or a `total` past the \
+largest double makes the scale 0 or infinite, so `n` or `N − n` is 0 or not a number)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial.rs"
+function = "levels_placed"
+mutation = "replace > with >="
+line_has = "if !(total > 0.0 && total.is_finite() && w2 > 0.0) {"
+why = """an early exit only: the two part at `total` or `w2` of exactly 0, where the loop below \
+answers `false` too (every `n` is 0, or `N − n` is not a number)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial/start.rs"
+function = "replay"
+mutation = "replace > with >="
+line_has = "if !(phi > 0.0 && phi.is_finite()) || rec.len() != fitted.params.len() {"
+why = """the two part at `phi == 0`, where `q.max(0.0) / phi` is infinite or `0 / 0`, and the \
+last line returns the same infinity"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial/start.rs"
+function = "replay"
+mutation = "replace && with ||"
+line_has = "if !(phi > 0.0 && phi.is_finite()) || rec.len() != fitted.params.len() {"
+why = """`phi = Σv²/Σv` is never infinite: it is at most the largest weight, and a row's weight \
+is at most `1e100`, so `Σv²` cannot overflow; at `phi` 0 or not a number both paths return \
+infinity"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial/start.rs"
+function = "replay"
+mutation = "replace || with &&"
+line_has = "if !(phi > 0.0 && phi.is_finite()) || rec.len() != fitted.params.len() {"
+why = """the two lengths are both `C k̃`, always; with them equal the mutant differs only in \
+letting a `phi` of 0 or not a number through to the division, which returns the same infinity"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/multinomial/start.rs"
+function = "leverage"
+mutation = "replace * with /"
+line_has = "fit::forward_from(l, ua, a * kt);"
+why = """`a / kt <= a * kt`, so the solve starts earlier over entries of `ua` that are 0, each \
+of which stays `+0` under the subtractions of zeros, to the bit"""
