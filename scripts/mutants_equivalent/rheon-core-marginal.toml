@@ -101,3 +101,127 @@ mutation = "replace > with >="
 line_has = "if self.defer.n > 0 {"
 why = """a flush with nothing held changes no state: `flush_rows` only frees \
 `defer`'s buffers, which serde skips and every reader ignores"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/marginal.rs"
+function = "Marginal::defer_bins"
+mutation = "replace && with ||"
+line_has = "if hist.is_empty() && x.iter().any(|v| v.is_finite()) {"
+why = """every `x` here is usable -- a row with a missing feature goes back through \
+`step` as zeros of weight 0, which `row_weight` ends above -- so `any` is true, \
+and marking a histogram written that already holds weight changes nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/marginal.rs"
+function = "Marginal::advance_target"
+mutation = "replace > with >="
+line_has = """
+CE3).
+        if w > 0.0 {"""
+why = """a weight of 0 returned above, and none is negative or a NaN here, so \
+`w > 0` on every row that reaches it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/marginal.rs"
+function = "shared_mix"
+mutation = "replace > with >="
+line_has = "(w_new > 0.0).then_some((lam * w_before / w_new, w / w_new))"
+why = """every caller has returned, or takes no mix, on a row of weight 0: `w > 0`, \
+so `w_new > 0`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/marginal.rs"
+function = "Binned::cap"
+mutation = "replace && with ||"
+line_has = "if budget.is_finite() && budget >= 0.0 {"
+why = """`validate` (and a load) refuses a `bin_budget` that is not above 0, NaN included, so the two \
+conditions part only at `inf`, where `cap.min(u64::MAX)` is the `cap` the other branch gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/marginal.rs"
+function = "Marginal::merge_parts"
+mutation = "replace || with &&"
+line_has = "if self.cfg.window.is_some() || self.win.is_some() {"
+why = """`win` is built exactly where `cfg.window` is set (and a load refuses a state where they differ), \
+so `a || b` and `a && b` are both `a`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/marginal.rs"
+function = "Marginal::merge_parts"
+mutation = "replace || with &&"
+line_has = "|| !self.cfg.lags.is_empty()"
+columns = [13]
+why = """`lag` is built exactly where `lags` is not empty, and `cross_lags` is refused without \
+`lags` (both checked when a state loads), so the three conditions are true together or the \
+last two only with them: the first `||` made `&&` reads `(a && b) || c`, which with `a == b` and `c` only with `b` \
+is the original"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/marginal.rs"
+function = "Marginal::merge_parts"
+mutation = "replace || with &&"
+line_has = "|| self.cfg.cross_lags.as_ref().is_some_and(|v| !v.is_empty())"
+columns = [13]
+why = """`lag` is built exactly where `lags` is not empty, and `cross_lags` is refused without \
+`lags` (both checked when a state loads), so the three conditions are true together or the \
+last two only with them: the second `||` made `&&` reads `a || (b && c)`, which with `c` only where `a` holds is \
+the original"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/marginal.rs"
+function = "Marginal::merge_parts"
+mutation = "delete !"
+line_has = "|| self.cfg.cross_lags.as_ref().is_some_and(|v| !v.is_empty())"
+why = """`lag` is built exactly where `lags` is not empty, and `cross_lags` is refused without \
+`lags` (both checked when a state loads), so the three conditions are true together or the \
+last two only with them: the closure then reads an empty `cross_lags`, which is only kept with `lags`, where the \
+first conditions already refuse"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/marginal.rs"
+function = "Marginal::target_kish"
+mutation = "replace > with >="
+line_has = "if w > 0.0 && keeps {"
+why = """they part only at a window's weight of 0, which holds no row of the target: a squared weight that \
+keeps a digit is above 0, so the mutant's `0 / q` is the 0 the other arms give"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/marginal.rs"
+function = "Marginal::pair"
+mutation = "replace > with >="
+line_has = ".filter(|&n| n > 0.0)"
+why = """the arm runs only where the window holds rows of the target (`held`), so the count of its rows \
+is at least 1 and `n >= 0` keeps the same counts"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/marginal.rs"
+function = "Marginal::advance_target"
+mutation = "replace *= with /="
+line_has = "*lo *= lam * lam;"
+why = """`qt_lo` is kept only without a decay (`keep_square_lo`), where `lam` is 1, so `lo /= 1` and \
+`lo *= 1` are both `lo`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/marginal.rs"
+function = "Marginal::advance_target"
+mutation = "replace * with /"
+line_has = "*lo *= lam * lam;"
+why = """`qt_lo` is kept only without a decay (`keep_square_lo`), where `lam` is 1, so `lam / lam` and \
+`lam * lam` are both 1"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/marginal/settle.rs"
+function = "Marginal::settle_at"
+mutation = "replace > with >="
+line_has = "if win.snaps.moves_at(now) && self.defer.n > 0 {"
+why = """with no row held the mutant calls `flush`, which then learns nothing and only clears the held-row \
+buffers, which are not state"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/marginal/settle.rs"
+function = "Marginal::n_eff_at"
+mutation = "replace match guard old.w_sum != 0.0 with true"
+line_has = "Some((f, old)) if old.w_sum != 0.0 => empty_or("
+why = """at `old.w_sum == 0` the mutant reads `empty_or(w − f·0, w) = empty_or(w, w)`, which is `w` for a \
+weight above 0 (not within `EMPTY_FRACTION` of itself) and 0 for a weight of 0: what the other arm \
+gives"""

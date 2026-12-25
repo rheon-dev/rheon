@@ -141,7 +141,7 @@ Related models and offline tools:
 
 **Linear equality constraints (`constraints=(R, r)`).** Passing a full-row-rank `q × k` matrix `R` and length-`q` vector `r` constrains the `k` slopes to satisfy `R β_slopes = r` while leaving any intercept free. Both `ewridge` and `rls` solve the constrained quadratic program by exact null-space projection `β_c = β_u − A Rᵀ (R A Rᵀ)⁻¹ (R β_u − r)`. Both project `se_coef`, `error_inflation`, and `support_coef` via `A_c = A − A Rᵀ (R A Rᵀ)⁻¹ R A`, preserving exact parity between `rls` and `ewridge(ridge_scale="sum")`. In TOML or JSON, write `constraints = { matrix = [[...]], rhs = [...] }`. Equality constraints cannot be combined with `feature_sets`, `coef_min`, `coef_max`, or `coef_sum`, and are refused if `R` is rank-deficient or if `q < 1` or `q > k`.
 
-**Box bounds and fixed slope sums (`coef_min`, `coef_max`, `coef_sum`).** Passing slope bounds (`coef_min` and `coef_max`, as scalars or per-feature lists using `-inf`/`inf` for unbounded entries) or a fixed sum (`coef_sum`) solves a constrained ridge quadratic program in original feature units, even when `standardize=True`. A warm-started primal active-set solver runs on `ewridge`'s solve schedule and leaves the intercept unconstrained when `fit_intercept=True`. Setting `coef_min=0.0, coef_sum=1.0` fits simplex-constrained convex combinations directly.
+**Box bounds and fixed slope sums (`coef_min`, `coef_max`, `coef_sum`).** Passing slope bounds (`coef_min` and `coef_max`, as scalars or per-feature lists using `-inf`/`inf` for unbounded entries) or a fixed sum (`coef_sum`) solves a constrained ridge quadratic program in original feature units, even when `standardize=True`. A warm-started primal active-set solver runs on `ewridge`'s solve schedule and leaves the intercept unconstrained when `fit_intercept=True`. Setting `coef_min=0.0, coef_sum=1.0` fits simplex-constrained convex combinations directly. Each solve starts from the last fit only where every direction of the features has enough spread for the answer not to depend on it (two features correlated below about 0.99999). Between features closer than that, it starts from where the ridge and the priors pull to, or from zero. The split between them is then the same whatever fit came before.
 
 Under box or sum constraints, `ewridge` keeps `min_weight` at `0` and gates readiness on the unconstrained `max_error_inflation` over the same moments. Because the constrained fit projects the unconstrained estimate onto a convex set containing the true coefficients (in the Gram's metric), its estimation error cannot exceed the unconstrained error. A bare row-per-unknown count says nothing about conditioning, whereas checking the unconstrained noise gate requires one `k × k` factorization per solve. A zero-variance feature takes the value in its box closest to `0` (or to `coef_prior` when set), and the remaining features satisfy `coef_sum` without it—matching how linear equality constraints drop constant columns. If the Hessian is singular (collinear features at `ridge = 0`), the solver starts from the projection of zero so `rheon.gram.solve` stays deterministic across Grams, incrementing `solve_failures`. A solve that ends short of its optimality conditions, each read in its own coefficient's scale, increments `solve_failures` identically; one that ends off the sum also keeps the previous fit. Because active constraint sets depend on the data, `support_coef` is omitted, and `emit_se_coef`, `emit_robust_se`, `emit_error_inflation`, `emit_influence`, `feature_sets`, and `constraints` are refused.
 
@@ -265,7 +265,7 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 #### The update
 
-`lasso` accumulates the same centered running sums as `ewridge`. On each scheduled solve, it runs warm-started coordinate descent across `penalties` on standardized moments: the first penalty starts from the previous solve, and each subsequent penalty starts from the previous penalty's solution. Let `C` be the feature correlation matrix, `s_i` the standard deviation of feature `i`, and `c_i = cov(x_i, y)/s_i`. Here `b_i = β_i·s_i` is the standardized slope, and `s_y` is the target spread (standard deviation with an intercept, or root mean square without one). Each coordinate pass steps every `i`:
+`lasso` accumulates the same centered running sums as `ewridge`. On each scheduled solve, it runs warm-started coordinate descent across `penalties` on standardized moments. Where `C` tells every feature apart, each penalty starts from its own solution at the previous solve. On fewer rows than features, or with a repeated feature, each starts from the previous penalty's solution instead, so a windowed fit holds nothing of the rows the window has dropped. The first penalty of a windowed fit is reached from the one at which every slope is 0, through penalties each 3 times the next. At a penalty near 0 a window holding about as many rows as there are parameters serves nearly unbounded errors. Over 50 features and rows one clock unit apart, `window_size=52` serves a fit of 51 rows for 51 parameters, with none to spare. The squared error averaged 15,509 there at 0 and 4.6 at 0.1. That is the optimum's own error, not a fault of the descent, and it climbs steeply as the window fills up to the parameter count. Give a larger penalty, a longer window, or a path of penalties and serve the selected one. Let `C` be the feature correlation matrix, `s_i` the standard deviation of feature `i`, and `c_i = cov(x_i, y)/s_i`. Here `b_i = β_i·s_i` is the standardized slope, and `s_y` is the target spread (standard deviation with an intercept, or root mean square without one). Each coordinate pass steps every `i`:
 
 ```math
 \begin{aligned}
@@ -280,7 +280,7 @@ Without an intercept, moments are uncentered, features scale by root mean square
 
 #### Example
 
-**Track an entire penalty path and read the online winner on every row.** Here 3 of 20 features drive the target, and the selected penalty recovers exactly those three nonzero slopes:
+**Track an entire penalty path and read the online winner on every row.** Here 3 of 20 features drive the target, and the selected penalty recovers exactly those three nonzero slopes. A penalty is a threshold in the target's units, so the grid is written as multiples of the target's standard deviation:
 
 ```python
 import numpy as np
@@ -295,11 +295,14 @@ y = 2.0 * x[:, 0] - 1.5 * x[:, 1] + 1.0 * x[:, 2] + rng.standard_normal(n)
 names = [f"x{i}" for i in range(k)]
 pl.DataFrame(x, schema=names).with_columns(y=y).write_parquet("wide.parquet")
 
+# The target's standard deviation, the unit the penalties are stated in.
+sd = pl.scan_parquet("wide.parquet").select(pl.col("y").std()).collect().item()
+
 # Fit four decreasing penalties together and select the lowest-error penalty online.
 las = rp.spec.lasso(
     "las", targets=["y"], features=names,
     half_life=float("inf"),                  # equal weight on every row
-    penalties=[0.3, 0.1, 0.03, 0.01],        # warm-started path from strongest to weakest penalty
+    penalties=[m * sd for m in (0.1, 0.03, 0.01, 0.003)],   # strongest to weakest
 )
 bank = rp.ModelBank([las])
 out = pl.concat(bank.fit_predict_batches(pl.scan_parquet("wide.parquet")))   # stream output chunks
@@ -307,16 +310,16 @@ out = pl.concat(bank.fit_predict_batches(pl.scan_parquet("wide.parquet")))   # s
 chosen = out["las"].struct.field("penalty_selected_y")[-1]
 slopes = bank.coef().filter(pl.col("penalty") == chosen, pl.col("term") != "intercept")
 kept = slopes.filter(pl.col("coef") != 0.0)
-print(f"penalty in force at the last row: {chosen}")
+print(f"penalty in force at the last row: {chosen / sd:.2f} times the sd of y")
 print("planted: x0 2.00, x1 -1.50, x2 1.00, the other 17 0")
 print(f"coefficients left nonzero: {kept.height} of {slopes.height}:",
       {r["term"]: round(r["coef"], 2) for r in kept.iter_rows(named=True)})
 ```
 
 ```text
-penalty in force at the last row: 0.03
+penalty in force at the last row: 0.01 times the sd of y
 planted: x0 2.00, x1 -1.50, x2 1.00, the other 17 0
-coefficients left nonzero: 3 of 20: {'x0': 1.97, 'x1': -1.44, 'x2': 0.99}
+coefficients left nonzero: 3 of 20: {'x0': 1.97, 'x1': -1.45, 'x2': 0.99}
 ```
 
 #### See also
@@ -609,7 +612,7 @@ Exponentially weighted quantile regression targeting the conditional `quantile` 
 | **Inputs & outputs** | `targets`, `features` → `pred_<t>`, `resid_<t>`, `coef`, `support_coef`. |
 | **Cost & state** | $O(k^2)$ per-target Newton step + scheduled solve; $O(k^2)$ per target (+ temporary refit buffer). |
 | **Decay & window** | `half_life` decays per-target sums and centered MAD scale; refuses `window_size`. |
-| **Warm-up & gates** | Omitted default `min_weight` equals unknowns (`k + fit_intercept`) checked against each target's Kish size (explicit `min_weight` reads raw weight); one-time exact refit at `quantile_refit_rows` (default 500 up to 100 features). |
+| **Warm-up & gates** | Omitted default `min_weight` equals unknowns (`k + fit_intercept`) checked against each target's Kish size (explicit `min_weight` reads raw weight); withholds `not_identified` until about two rows a coefficient by Kish's size of the decayed weights, and takes least-squares rows, served at the level of their residuals, until the rows carry a band (more of them at a tail level); one-time exact refit at `quantile_refit_rows` (default 500 up to 100 features). |
 
 Use `quantile` for a conditional median immune to extreme targets, or for conditional tails such as the `0.9` quantile of returns where a conditional mean misses tail behavior. Use [`huber`](#huber--robust-regression) for a robust mean, and [`sgd`](#sgd--stochastic-gradient-descent) with `loss="quantile"` when `O(k)` per-row updates are required instead of `O(k²)`.
 
@@ -617,18 +620,101 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 #### The update
 
-`quantile` takes one out-of-sample Newton step per row on the check loss smoothed over a uniform kernel of half-width `h`, linearized around the pre-row fit. Let `e` be the residual, `τ` be `quantile`, and `σ` be the target's centered MAD residual scale (`Q_0.5(|e - Q_0.5(e)|)` divided by `Φ⁻¹(3/4) = 0.6745`, giving shift invariance at tail quantiles and a 50% breakdown point). Here `k` is the coefficient count, `n` is the target's true decayed Kish effective sample size `(Σ v_i)² / Σ v_i²`, and `w_h` is the dimensionless relative half-width (`quantile_eps` defaults to a numerical floor of `1e-6` when omitted). Let `A` be the factorized in-band system and `u` be the deviation from band feature means. Symbols `z`, `w`, `S_j`, and `η_j` follow the [notation table](../MODELS.md#models):
+`quantile` takes one out-of-sample Newton step per row on the check loss smoothed over a uniform kernel of half-width `h`, linearized around the pre-row fit. Let `e` be the residual, `τ` be `quantile`, and `σ` be the target's centered MAD residual scale (`Q_0.5(|e - Q_0.5(e)|)` divided by `Φ⁻¹(3/4) = 0.6745`, giving shift invariance at tail quantiles and a 50% breakdown point). `w_h` is the band's half-width in units of `σ` and `τ_h` the level the smoothed equation is run at (both below). Let `A` be the factorized in-band system and `u` be the deviation from band feature means. Symbols `z`, `w`, `S_j`, and `η_j` follow the [notation table](../MODELS.md#models):
 
 ```math
 \begin{aligned}
-\psi_\tau(e) &= \tau - \mathbf{1}\{e < 0\} \\
-w_h &= \max\!\left(\text{quantile\_eps},\; \min\!\left(1,\; \left(\frac{k + \ln\max(n, 1)}{n}\right)^{2/5}\right)\right), \quad h = \sigma \cdot w_h && \text{(band half-width)} \\
-\lvert e \rvert < h: &\quad \text{least-squares update to } S_j, \eta_j \text{ at weight } \frac{w}{2 w_h} \text{ with target } y + 2 h \bigl(\tau - \tfrac{1}{2}\bigr) \\
-\lvert e \rvert \ge h: &\quad S_j \text{ unchanged; add } w \cdot \sigma\, \psi_\tau(e)\, z \text{ into } \eta_j \text{ over band weight, capped at } \frac{\lvert e \rvert}{1 + u^\top A^{-1} u}
+\psi(e) &= \tau_h - \mathbf{1}\{e < 0\}, \qquad h = \sigma \cdot w_h && \text{(band half-width)} \\
+\lvert e \rvert < h: &\quad \text{least-squares update to } S_j, \eta_j \text{ at weight } \frac{w}{2 w_h} \text{ with target } y + 2 h \bigl(\tau_h - \tfrac{1}{2}\bigr) \\
+\lvert e \rvert \ge h: &\quad S_j \text{ unchanged; add } w \cdot \sigma\, \psi(e)\, z \text{ into } \eta_j \text{ over band weight, capped at } \frac{\lvert e \rvert}{1 + u^\top A^{-1} u}
 \end{aligned}
 ```
 
-Dividing both sides of the smoothed Newton equation by `2 w_h` keeps every row at unit weight `w` in the objective even as `w_h` shrinks with `n`, while preserving exact target-scale and weight-scale equivariance. The leverage cap ensures no single row moves its own prediction past its target residual. Rows fall back to plain least squares until `σ > 0` and while out-of-sample predictive variance `σ²(1/n + (k − 1)/(n − k − 1))` exceeds `σ²` (roughly two rows per coefficient). As in [`ewridge`](#ewridge--exponentially-weighted-ridge-regression), omitting `ridge` under `standardize=False` uses variance-relative penalties `ridge_factor * c_ii` (default `1e-6 * c_ii`), and columns without usable spread inside the smoothing band are dropped from the solve (coefficient `0`) rather than divided by tiny `ridge`. During the initial exact refit (triggered at `quantile_refit_rows`), if a smoothing band holds an active feature constant, the refit falls back to a majorizer pass. Omitting `min_weight` checks the default floor (`k + fit_intercept`) against each target's Kish effective sample size, while an explicit `min_weight` checks raw decayed weight. Under `emit_robust_se`, penalized quantile bread matrices preserve target-scale equivariance without double-dividing by band width and residual density. See *Warm-up and rebuilding*, *The band*, and *The refit of the first rows* in the docstring's Notes.
+Dividing both sides of the smoothed Newton equation by `2 w_h` keeps every row at unit weight `w` in the objective even as `w_h` shrinks with `n`, while preserving exact target-scale and weight-scale equivariance. The leverage cap ensures no single row moves its own prediction past its target residual. As in [`ewridge`](#ewridge--exponentially-weighted-ridge-regression), omitting `ridge` under `standardize=False` uses variance-relative penalties `ridge_factor * c_ii` (default `1e-6 * c_ii`), and columns without usable spread inside the smoothing band are dropped from the solve (coefficient `0`) rather than divided by tiny `ridge`. During the initial exact refit, if a smoothing band holds an active feature constant, the refit falls back to a majorizer pass. Omitting `min_weight` checks the default floor (`k + fit_intercept`) against each target's Kish effective sample size, while an explicit `min_weight` checks raw decayed weight. Under `emit_robust_se`, penalized quantile bread matrices preserve target-scale equivariance without double-dividing by band width and residual density.
+
+**The band is as wide as the rows in hand call for.** Let `k` be the coefficient count, the intercept included, `n` the target's decayed Kish size `(Σ v)² / Σ v²`, `Φ` and `φ` the standard normal's distribution and density, and `q = Φ⁻¹(τ)`:
+
+```math
+\begin{aligned}
+w_h &= \max\bigl(\text{quantile\_eps},\; \min(1, w_n),\; w_\text{need}\bigr) \\
+w_n &= \left(\frac{3k}{q_e^2\, \varphi(q_e)\, n}\right)^{1/3}, \quad q_e = \max(\lvert q \rvert, \sqrt 2) \\
+w_\text{need} &: \; n \bigl(\Phi(c + w) - \Phi(c - w)\bigr) = \text{the rows a fit needs, about } 2k
+\end{aligned}
+```
+
+`w_n` is the width with the least squared error of a typical prediction under normal noise (Kaplan and Sun 2017). `w_need` keeps enough rows inside the band to determine its Hessian. It governs at a tail level under a short half-life, where few targets lie near the quantile. At `τ = 0.99`, 11 coefficients and a half-life of 70 rows, a band as wide as the scale would hold 10 rows by Kish's size, and 22 are needed. Smoothing moves the solution, because the density is not flat over the band: `c(w)` above is the residual quantile the smoothed equation at `τ` would settle on. The equation is therefore run at `τ_h`, the mean of `Φ` over `[q − w_h, q + w_h]`, whose solution under normal noise is the `τ`-quantile. `τ_h` tends to `τ` as the band narrows, so the fit's limit does not depend on the noise being normal. `quantile_eps` defaults to a numerical floor of `1e-6`.
+
+**Where no such band exists, a row enters as an ordinary least-squares row.** That is until the decayed count of rows reaches about `2k`, while `σ = 0`, and whenever the band holds less than one row a coefficient. It is also while the band that would hold enough rows shifts the fit by more than two of its standard errors, `|c(w_need) − q| > 2 √(k τ(1 − τ)/n) / φ(q)`. At 11 coefficients the last ends at 22 rows by Kish's size at the median, 30 at the 0.9 level and 186 at 0.99. Kish's size levels off near `2.9 · half_life` for rows one unit apart, so there a half-life under about 16, 16 and 65 rows keeps every row a least-squares row for good.
+
+**The prediction adds the level that the rows' residuals say the fit is off by.** An exact quantile fit has a share `τ` of its own rows at or below it, whatever its slopes: that is the condition its intercept solves. A least-squares fit is of the mean and does not meet it, and a smoothed one meets it only nearly. While the refit's rows are held, the residuals are those of every held row at the fit as it now stands, `r_i = y_i − z_i'β`, with decayed weights `v_i`:
+
+```math
+\begin{aligned}
+\hat y &= z^\top \beta + \alpha\, \frac{Q_\tau}{1 - k/n}, \qquad \alpha = \max\!\left(0,\; 1 - \frac{\tau (1 - \tau)}{n\, d^2}\right), \qquad d = F(0) - \tau \\
+Q_\tau &= \text{the mean of the weighted } u\text{-quantile of } r \text{ over } u \in [\tau - c, \tau + c], \qquad c = \min\bigl(\tfrac{1}{2n}, \tau, 1 - \tau\bigr)
+\end{aligned}
+```
+
+The window `[τ − c, τ + c]` is one row's worth of weight wide. At equal weights that is the quantile that places each residual at the midpoint of its weight and joins them by lines. At uneven ones a residual counts by its weight in the window, so an outlier whose weight has decayed to nothing sets no level however far out it is. `F(0)` is the share of the weight under 0. Each residual is spread evenly to either side of itself, by half the mean distance of the nearest `1/n` of the weight at other values. A step of the fit may leave a row at 0 to rounding, and counted whole it would change sides on that rounding. At equal weights this spreads the residual nearest 0 half way to its nearer neighbor and moves no other. So `d` is how far the share of rows below the fit is from `τ`, and `τ(1 − τ)/n` is its variance at a fit on its level. So `α` is near 1 where the residuals say the fit is off its level, as after least-squares rows at a tail. It is 0 where they are within a standard error of it, as at the median of symmetric noise. One rule covers both kinds of row, so nothing jumps where one gives way to the other. `1 − k/n` is what a fit of `k` coefficients shrinks the residuals of its own rows by; up to `n = k + 1` there is no level.
+
+**Once no row is held, a residual moves with the fit.** The rows are gone by then and each residual `e` was scored by an earlier fit. `ω` counts what the fit has moved by since, at the features' decayed means `x̄`, and the level is read about it, whole:
+
+```math
+\begin{aligned}
+\omega &\leftarrow \omega + (\beta_0' - \beta_0) + (\beta' - \beta)^\top \bar x \quad \text{at each solve}, \qquad \text{keep } e + \omega \\
+\hat y &= z^\top \beta + Q_\tau - \omega
+\end{aligned}
+```
+
+with `Q` of the values kept. `α` is left out because these are errors on rows the fit had not seen, so what they say of its level is what the next row will find. Shrunk, a fit on a short memory would stay part of the way to its level on every row, always on the mean's side. There is no level while `ω` is itself within half a row of the `τ`-quantile. Without `ω`, a fit that has moved to a new level would still be served the distance its old residuals say it is off by, and count the move twice. The values are in a signed sketch of fixed size, within 2.2% of a residual's distance from the fit. The refit starts it from the held rows' residuals at the refitted coefficients. Reading held rows costs a pass over them for every prediction, so while they are held (at most 500, or 10 a coefficient) a row costs several times what a later one does.
+
+**A row past the fit's reach counts for less in the level.** A row far out in the features misses its prediction by the slopes' error there, which says nothing of the level. With `s` the row's share of the weight learned and `Var(x_i)` the feature's variance in the rows the coefficients are read from, `x̄` and the residuals kept take a row of weight `w` at the weight `v`:
+
+```math
+d^2 = \sum_i \frac{(x_i - \bar x_i)^2}{\mathop{\mathrm{Var}}\nolimits(x_i)}, \qquad v = w \min\!\left(1,\; \frac{1}{s\, d^2}\right)
+```
+
+`s·d²` is the row's leverage, the variance of the fit's own error there over the noise's. Up to 1 the residual is mostly noise, and the row counts whole: after 2,500 rows with no half-life, that is out to 50 deviations in one feature. Past it the residual is mostly the slopes' error, and the row counts at the weight where the two are equal. So one value at a million deviations moves nothing the level is read from, and neither does a run of them, until the fit has a row of the run in its band and with it the feature's new spread. A feature that has been constant so far has no variance: a row off the constant is not counted at all until the fit has one.
+
+**Residuals that no longer say where the targets are are let go.** `ω` corrects a residual for what the fit has moved by at `x̄`. It does not say why the fit moved. After a jump of the target the old rows lie to one side of the new ones, and with no half-life they would never be forgotten. What shows it is the prediction served. While its level is right, the next target is under it with the chance `p₀ = (τm + ½)/(m + 1)`, that of a quantile read of `m` rows, whatever the noise. So the rows are bet against that chance, at the share `p̂` of them that has been under it since the bet began:
+
+```math
+f = \begin{cases} \hat p / p_0 & \text{under the prediction} \\ (1 - \hat p)/(1 - p_0) & \text{over it} \end{cases}
+\qquad W \leftarrow \max\bigl(1,\; W (1 + u\,(f - 1))\bigr)
+```
+
+`u = v / max(v_top, v)` is the row's weight `v` over the heaviest one kept. The stake has to be in proportion to `v`: the level is the quantile of the rows at those weights, so where some kinds of row fall under it more often than others, only stakes in the same proportion balance out. While the level is right the bet then gains nothing in expectation, whatever the fit misses in the features. For rows whose sides do not depend on the rows before them, `W` passes `n/0.05` at most once in twenty times the `n` rows the fit holds, however often it is looked at (Ville's inequality). Once it does, all the residuals kept are aged until together they weigh what the rows since the bet began do. The new rows then count for as much as the old ones, and a level let go by mistake is not left to the next row alone. After a jump the bet is won again until the old rows are few. At the median a jump of 20 noise deviations is seen within about 20 rows, and the level is back within about 40. Noise that comes in runs looks to the bet like a level that keeps moving, and the level follows it. Where each noise value keeps 0.8 of the last, that predicts the next row slightly better (check loss 0.3% to 1.5% lower) and sits 2 to 6 times further from the long-run quantile than a fit without the bet. The bet reads only which side a target fell on, so at `τ = 0.9` a drop is seen late: it puts every target on the side nine in ten were on already. There each win takes about 100 rows, and the level is back after 350 to 450.
+
+Where a residual is close to the fit, the level moves by some tens of times what the fit does, and carries the rounding of the data that much further. On a target near `1e9`, whose doubles are `1.2e-7` apart, a prediction may be off by about `2e-5`. Where a kept residual sits within that rounding of a bucket's edge it is counted in the next one: in 10 of 400 streams that moved predictions for some tens of rows by more, at worst by `1.6e-3`, 0.025 of a standard error. With features near `1e9` it is typically off by under `1e-6`, and by about `1e-4` for some rows while the level crosses a jump. Subtract a level that large first if the last digits matter.
+
+**Measured, the share of targets at or under the prediction is near the one asked from the first predictions on.** Each cell is that share, then the check loss over the true quantile's, on 200 streams of 10 features with Student-t(4) noise:
+
+| `quantile` | `half_life` | rows 30 to 100 | rows 100 to 400 | rows 1,000 to 3,000 |
+|---|---|---|---|---|
+| 0.5 | 10 | 0.500 / 1.28 | 0.499 / 1.26 | 0.500 / 1.26 |
+| 0.5 | none | 0.499 / 1.18 | 0.499 / 1.04 | 0.500 / 1.00 |
+| 0.9 | 10 | 0.903 / 1.25 | 0.902 / 1.24 | 0.887 / 1.23 |
+| 0.9 | 100 | 0.881 / 1.20 | 0.874 / 1.05 | 0.899 / 1.04 |
+| 0.9 | none | 0.883 / 1.20 | 0.886 / 1.05 | 0.900 / 1.01 |
+| 0.99 | 10 | 0.988 / 1.22 | 0.990 / 1.18 | 0.976 / 1.26 |
+| 0.99 | 100 | 0.982 / 1.21 | 0.988 / 1.08 | 0.989 / 1.05 |
+| 0.99 | none | 0.982 / 1.21 | 0.988 / 1.06 | 0.989 / 1.03 |
+
+At a half-life of 10 rows every row here is a least-squares row, and the level alone places the prediction.
+
+**Under a short half-life a tail quantile covers slightly less than it is asked for, for good.** The fit and its level are read from few rows, and the error of both puts some targets over a line that is right for the rows it was read from. From row 4,000 of 20,000, on three streams a cell of normal, Student-t(4) and exponential noise at 3 and 10 features, the share at or under `quantile=0.9` was:
+
+| `half_life` | 20 | 50 | 100 | 200 | 1,000 |
+|---|---|---|---|---|---|
+| share at or under | 0.893 to 0.895 | 0.897 to 0.898 | 0.898 to 0.899 | 0.899 to 0.900 | 0.900 to 0.901 |
+
+At `quantile=0.98` it was 0.972 to 0.980 up to a half-life of 200, and at 0.5 within 0.002 of the level. A longer half-life brings it closer, and where the share itself must hold, as for an interval, [`conformal`](../how-to/put-an-interval-on-a-prediction.md) corrects for the errors it sees.
+
+**With no half-life the slopes weigh every row alike, and the level is read from the rows since the last jump.** The slopes are those of the check loss on every row in memory, whatever regime it came from. The level follows the rows as they are now. Take a drop of 20 noise deviations at row 2,000, at `quantile=0.9`. Over 20 streams the prediction is back within one of the new level from about the 500th row on with no half-life and the 360th at a half-life of 100 rows, and at the median from about the 40th. The fit itself moves later, once enough new rows are in memory. While it does, the prediction is off by up to 0.7 on average: from row 1,000 to 3,000 after the jump at a half-life of 1,000 rows, and for thousands more with none. An exact fit of the same rows, `statsmodels.QuantReg`'s, stays above every new target until the old rows are under a tenth of the weight. So `coef`'s intercept after a change is not `QuantReg`'s on all rows. Give a stream whose slopes change a half-life, which they follow. `weight_sum` counts the rows the slopes are fitted on, not the fewer the level may be read from.
+
+The level is one number for every row, so it gives the asked share of targets on average over rows that are alike and leaves the shape of the fit alone. Under noise whose spread varies with the features, a least-squares fit's lines at two values of `quantile` are parallel, where a fit on enough rows for a band spreads them: coverage is then right on average and wrong at each end of the feature. Few rows cannot place an extreme level either: past `1 − 1/(2n)` the level nears the largest residual held.
+
+`pred` is null with `not_identified` until Kish's size reaches about `2k` rows; under a half-life below about `0.71 k` rows it stays null, and a [`ReadinessWarning`](../explanation/warm-up-and-readiness.md) says so. Under very unequal weights one heavy row takes Kish's size down, so single rows turn null in the middle of a stream. `coef`'s intercept includes the level, so the last `coef` applied to a row is its prediction, and it moves with each new residual, between two solves too. With `fit_intercept=False` there is no intercept to hold it: `pred` includes it and `coef` does not. What the fit learns never includes it.
 
 #### Example
 
@@ -682,7 +768,7 @@ See [The refit of the first rows](../explanation/robust-scale.md#the-refit-of-th
 |---|---|
 | each row is linearized around the pre-row fit | every row after the refit, or every row when the refit is disabled or skipped |
 | `σ` is an exponentially weighted centered MAD (exact before refit, signed-sketch-estimated afterward or without refit) rather than the offline scale of final residuals | every row |
-| the check loss is kernel-smoothed across the shrinking band `[-h, h]` | every row (vanishes as `((k + ln n) / n)^0.4` unless an explicit `quantile_eps` floor is set) |
+| the check loss is kernel-smoothed across the shrinking band `[-h, h]` | every row (the band narrows as `n^(-1/3)` unless an explicit `quantile_eps` floor is set) |
 
 See *Why a Newton step* and *The scale* in the docstring's Notes for skewed-noise comparisons against `QuantReg` and MAD versus RMS scaling.
 
@@ -811,7 +897,7 @@ g_0 &= \mathop{\mathrm{clamp}}\nolimits(d,\, \pm \text{clip}) \cdot \frac{w}{\ba
 
 With `l1 > 0`, `sgd` applies Tsuruoka et al.'s cumulative L1 penalty alongside `l2` (matching scikit-learn's `SGDRegressor(penalty="l1"/"elasticnet")`). With `invariant=True` (squared loss on non-AdaGrad schedules), each row takes Karampatziakis and Langford's importance-weight-invariant step `−expm1(−lr·(w/w̄)·‖z‖²) / ‖z‖²`. With `average=True`, predictions use a decay-weighted Polyak-Ruppert running average of the live iterates.
 
-Because `λ·W` is the pre-row weight decayed to the current clock and `Gᵢ` decays by `λ` identically, an intervening zero-weight row leaves subsequent learning rates unchanged. Under a finite `half_life` (or `lam < 1`), omitting both `schedule` and `learning_rate` selects `schedule="inv_scaling"`, `power=1.0`, `learning_rate=1.0`. Its step gain `(w/w̄) / (1 + λW/w̄) = w / (w̄ + λW)` is the running mean's `1 / t` at weights all equal, whatever their size, and approaches `1 − λ`, matching the stream's half-life.
+Because `λ·W` is the pre-row weight decayed to the current clock and `Gᵢ` decays by `λ` identically, an intervening zero-weight row leaves subsequent learning rates unchanged. Under a finite `half_life` (or `lam < 1`), omitting both `schedule` and `learning_rate` selects `schedule="inv_scaling"`, `power=1.0`, `learning_rate=1.0`. Its step gain `(w/w̄) / (1 + λW/w̄) = w / (w̄ + λW)` is the running mean's `1 / t` at weights all equal, whatever their size, and approaches `1 − λ`, matching the stream's half-life under `loss="squared"`. The step is not divided by the loss's curvature (`p(1 − p)` under `logistic`, the rate under `poisson`), so under those two losses the fit's memory is not the half-life. Use [`glm`](#glm--generalized-linear-models-poisson-gamma-binomial-tweedie) for them under a half-life.
 
 `w̄` is the weights' own size: the rows' mean weight, each row counted by its decay since (`λ^a`). A row's weight is read over it wherever the step reads the weight: the gradient, the inverse-scaling rate, the step cap and the intercept's running-mean comparison below. So `learning_rate`, `l1` and `l2` mean the same, and the fit is the same, at weights times any constant: weights in grams or in kilograms fit alike. `w̄` is `c` at weights all `c` and exactly 1 at weights of 0 and 1. The first row is the stream's own size whatever its weight, and a row far heavier than the rest makes the rest light beside it until it fades. Without decay (`half_life=inf`), omitting them keeps `schedule="constant"` with `learning_rate=0.01`. Setting `learning_rate` explicitly without `schedule` keeps `schedule="constant"`, and setting `schedule="inv_scaling"` explicitly keeps `learning_rate=0.01` and `power=0.5`. On strongly correlated features under a long half-life, first-order convergence along weak eigenvectors scales as `1 / ((1 − λ)·λ_min)`. Prefer [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) when features are strongly correlated.
 
@@ -917,6 +1003,8 @@ Passive-aggressive regression taking the smallest coefficient step needed to pul
 | **Warm-up & gates** | Default `min_weight` equals unknowns (`k + fit_intercept`); `mode` (`"pa"`, `"pa1"`, `"pa2"`) bounds noise steps. |
 
 Use `pa` for `O(k)` per-row updates without tuning a learning rate. Use [`sgd`](#sgd--stochastic-gradient-descent) when you need other losses or an explicit learning-rate schedule, and [`ewridge`](#ewridge--exponentially-weighted-ridge-regression) for exact moment-based ridge regression.
+
+**On a noisy target, set `average=True`.** The plain iterate steps toward each row outside the margin, noise included, while the average smooths those steps and follows a change more slowly. `half_life` does not fade the coefficients: it ages `weight_sum`, the feature scaler, `s_y` and that average. Under `"pa1"`, `c` is in the target's units, so rescale it with the target.
 
 Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.pa), and output fields in [OUTPUTS.md](../OUTPUTS.md#pa). Shared spec settings live in [What every spec takes](../MODELS.md#what-every-spec-takes).
 

@@ -74,58 +74,223 @@ runs"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/special/beta.rs"
-function = "ln_front"
-mutation = "replace > with >="
-line_has = "let lx = if x > 0.5 {"
-why = """at exactly a half the two forms are the same double: `libm::log1p(-0.5)` and \
-`libm::log(0.5)` agree to the bit, and every other input takes the same arm either way"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/special/beta.rs"
-function = "ln_front"
-mutation = "replace > with >="
-line_has = "let ly = if y > 0.5 {"
-why = """at exactly a half the two forms are the same double: `libm::log1p(-0.5)` and \
-`libm::log(0.5)` agree to the bit, and every other input takes the same arm either way"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/special/beta.rs"
 function = "beta_cf"
 mutation = "replace < with <="
 line_has = "if d.abs() < TINY {"
-why = """the two part only for a value of exactly ±1e-300, and none is: `d` and `c` \
-are `1 + z`, which in doubles is 0 or at least 2^-53 in size"""
+why = "`d` and `c` are `1 + z`: 0 or at least 2^-53 in size, never exactly ±1e-300"
 
 [[equivalent]]
 file = "crates/rheon-core/src/special/beta.rs"
 function = "beta_cf"
 mutation = "replace < with <="
 line_has = "if c.abs() < TINY {"
-why = """the two part only for a value of exactly ±1e-300, and none is: `d` and `c` \
-are `1 + z`, which in doubles is 0 or at least 2^-53 in size"""
+why = "`d` and `c` are `1 + z`: 0 or at least 2^-53 in size, never exactly ±1e-300"
 
 [[equivalent]]
 file = "crates/rheon-core/src/special/gamma.rs"
 function = "ln_prefix"
 mutation = "replace < with <="
 line_has = "} else if a < 1.0 {"
-why = """at `a = 1` both arms subtract 0 (`ln_gamma(1)` and `ln_gamma_1p(1)` are \
-exactly 0, and `ln 1` is 0), so they give the same bits"""
+why = "at `a = 1` both arms subtract exactly 0"
 
 [[equivalent]]
 file = "crates/rheon-core/src/special/gamma.rs"
 function = "gamma_pq"
 mutation = "replace < with =="
 line_has = "if c.abs() < TINY {"
+why = "in this arm `x >= a + 1`, so by induction every `c_i >= i + 2`: the floor never applies"
+
+[[equivalent]]
+file = "crates/rheon-core/src/special.rs"
+function = "student_t_sf"
+mutation = "replace / with %"
+line_has = "let r = df / ta / ta;"
+why = """this arm runs only where `t²` overflows, `t >= 1.3·10¹⁵⁴`, and its \
+tail is above 0 only for `df` under about 2, where either `%` gives an `r` \
+under `10⁻¹⁵⁰`, whose `log1p` adds nothing to logs of some −700; a larger \
+`df` reads a tail of 0 whatever `r` is (`x >= 1` or a huge negative log)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special.rs"
+function = "student_t_sf"
+mutation = "replace - with +"
+line_has = "let ln_x = libm::log(df) - 2.0 * libm::log(ta) - libm::log1p(r);"
+columns = [60]
+why = """as for `r` on the line above: where the tail is above 0, `r` is \
+under `10⁻³⁰⁰` and `ln x` near −700 takes it in neither way; a `df` near \
+`t²` reads a tail of 0 either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special.rs"
+function = "student_t_sf"
+mutation = "delete -"
+line_has = "let ln_y = -libm::log1p(r);"
+why = """`ln y` enters the far tail's log as `b ln y` with `b = ½`, beside \
+`a ln x` of some −700: where the tail is above 0, `r` is under `10⁻³⁰⁰`, and \
+a larger one belongs to a `df` whose tail is 0 either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special.rs"
+function = "student_t_sf"
+mutation = "replace > with >="
+line_has = "if t > 0.0 { tail } else { 1.0 - tail }"
+why = "`t == 0` returned ½ before this line"
+
+[[equivalent]]
+file = "crates/rheon-core/src/special.rs"
+function = "student_t_isf"
+mutation = "replace < with <="
+line_has = "if q < 0.5 { t } else { -t }"
+why = "they part only at `q = 0.5`, which has returned 0 above"
+
+[[equivalent]]
+file = "crates/rheon-core/src/special.rs"
+function = "chi2_isf"
+mutation = "replace && with ||"
+line_has = "if !(df > 0.0 && df.is_finite()) {"
+why = """the guard repeats the gamma inverse's: a `df` it lets through that the \
+guard would refuse (negative, zero or infinite) reaches `gamma_q_inv` with `a` \
+outside its domain, which returns NaN as the guard does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special.rs"
+function = "chi2_isf"
+mutation = "replace > with >="
+line_has = "if !(df > 0.0 && df.is_finite()) {"
+why = "as `&& with ||`: at `df = 0` `gamma_q_inv(0, q)` is NaN too"
+
+[[equivalent]]
+file = "crates/rheon-core/src/special.rs"
+function = "CmEbConst::bound"
+mutation = "replace > with >="
+line_has = "if !(v >= 0.0 && v.is_finite() && alpha_side > 0.0 && alpha_side < 1.0) {"
+why = """at `alpha_side = 0` the threshold is `ln ∞`, which no doubling \
+passes, so the bound is NaN as the guard returns"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special/beta.rs"
+function = "ln_gamma_acc"
+mutation = "replace < with <="
+line_has = "if x < 1.0 {"
+why = """at `x = 1` both forms are 0 to the bit: `ln_gamma_1p(1) − ln 1` and \
+`ln_gamma_1p(0)`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special/beta.rs"
+function = "ln_gamma_acc"
+mutation = "replace < with <="
+line_has = "} else if x < 20.0 {"
+why = """no caller passes 20: a shape is read here only below 20, and a sum of \
+20 with both shapes below it has a `Γ` ratio that is a normal number, which is \
+taken without this function"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special/beta.rs"
+function = "ln_beta"
+mutation = "replace < with <="
+line_has = "let (lo, hi) = if a < b { (a, b) } else { (b, a) };"
+why = "where `a = b` both orders are the same pair"
+
+[[equivalent]]
+file = "crates/rheon-core/src/special/beta.rs"
+function = "ln_beta_inc_far"
+mutation = "replace && with ||"
+line_has = "if !(a > 0.0 && b > 0.0) || x * (a + b + 2.0) >= a + 1.0 {"
+why = """a guard with one shape allowed at 0 or below reaches `ln_beta`, which returns NaN for a shape that is not \
+above 0, and the result is NaN as the guard's is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special/beta.rs"
+function = "ln_beta_inc_far"
+mutation = "replace > with >="
+line_has = "if !(a > 0.0 && b > 0.0) || x * (a + b + 2.0) >= a + 1.0 {"
+why = """a shape of 0 let through reaches `ln_beta`, which returns NaN for a shape that is not \
+above 0, and the result is NaN as the guard's is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special/beta.rs"
+function = "beta_inc_xy"
+mutation = "replace || with &&"
+line_has = "|| y.is_nan()"
+why = """it drops the tests for a NaN `x` or `y` alone, which the two range \
+tests below refuse: no range holds a NaN"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special/beta.rs"
+function = "beta_inc_inv"
+mutation = "replace > with >="
+line_has = "if err > 0.0 {"
+why = """an `err` of 0 has left the loop on the line before, and a NaN fails \
+both comparisons"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special/beta.rs"
+function = "beta_inc_inv"
+mutation = "replace < with <="
+line_has = "} else if q < 0.1 {"
+why = """the two part only at `q = 0.1`, and `q = 1 − p` is never that double: \
+`p` under 0.1 has taken the arm before, up to ½ `q` is at least ½, and above \
+½ `q` is exact, a multiple of `2⁻⁵³`, which the double 0.1 is not"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "ln_gamma_p"
+mutation = "replace < with <="
+line_has = "let lp = if a < 1.0 {"
+why = """the two part only at `a = 1`, where both arms are `ln x − x` less a \
+log gamma that is `+0`: `ln_gamma_1p(1)` and `ln_gamma(1)` to the bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "gamma_pq"
+mutation = "replace * with /"
+line_has = "if d.abs() <= s.abs() * EPS * 0.5 {"
+columns = [41]
+why = """the series stops at a term within `2ε` of the sum rather than `ε/2`, and \
+no term after one moves the sum: with `x < 1.5` a term within `2ε` comes past \
+the 12th, where the next is under an eighth of it, or at `x ≤ 0.21`, where \
+it is smaller still, so each is under half a unit of the sum"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "gamma_pq"
+mutation = "replace < with =="
+line_has = "d = an * d + b;\n            if d.abs() < TINY {"
 why = """the floor never applies: in this arm `x >= a + 1`, where by induction every \
-`c_i = b_i + a_i / c_(i-1)` is at least `x - a + i + 1 >= i + 2` (`b_i = x - a + 2i + 1`; \
-`a_i = -i(i - a)` is at least 0 up to `i = a`, and past it `|a_i| / c_(i-1) <= i`)"""
+`c_i` and `d_i` is at least `x - a + i + 1 >= i + 2`, as the entry for the \
+`c` floor's `==` has it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "gamma_pq"
+mutation = "replace < with <="
+line_has = "d = an * d + b;\n            if d.abs() < TINY {"
+why = """the floor never applies: in this arm `x >= a + 1`, where by induction every \
+`c_i` and `d_i` is at least `x - a + i + 1 >= i + 2`, as the entry for the \
+`c` floor's `==` has it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special/gamma.rs"
+function = "gamma_pq"
+mutation = "replace < with <="
+line_has = "c = b + an / c;\n            if c.abs() < TINY {"
+why = """the floor never applies: in this arm `x >= a + 1`, where by induction every \
+`c_i` and `d_i` is at least `x - a + i + 1 >= i + 2`, as the entry for the \
+`c` floor's `==` has it"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/special/gamma.rs"
 function = "gamma_inv"
 mutation = "replace > with >="
-line_has = "let mut x = if a > 1.0 && pu < 1e-3 {"
-why = """at `a = 1` the deep-tail start is the exact root `-ln q` and the other start is \
-close to it; Newton takes both to the same double (a million upper tails below 1e-3 give \
-the same bits), the mutant's in one step fewer"""
+line_has = "if err > 0.0 {"
+why = """an `err` of 0 has left the loop on the line before, and a NaN fails \
+both comparisons"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/special/normal.rs"
+function = "ndtri"
+mutation = "replace || with &&"
+line_has = "if p.is_nan() || !(0.0..=1.0).contains(&p) {"
+why = """a NaN is in no range, so it is refused all the same; a `p` outside \
+`[0, 1]` goes on to `norm_ppf`, which returns NaN, and the Halley steps keep \
+it"""

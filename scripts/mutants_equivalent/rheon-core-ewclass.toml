@@ -49,7 +49,157 @@ the matrix (its co-moments and ridge are finite), and its own score is \
 file = "crates/rheon-core/src/ewclass.rs"
 function = "EwClass::shrink_pooled"
 mutation = "replace > with >="
-line_has = "let n = (q_sum > 0.0).then(|| w_sum * w_sum / q_sum);"
+line_has = "let n = (q_sum > 0.0).then_some(w_sum * w_sum / q_sum);"
 columns = [24]
 why = """`q_sum == 0` only with no class of weight, where `seen` is empty and \
 the matrix is not shrunk (the caller has total weight)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClassCfg::validate_with_opts"
+mutation = "replace > with >="
+line_has = "if (sum - 1.0).abs() > 1e-6 {"
+why = """`sum - 1.0` is a multiple of `2^-53` and `1e-6` as a double is not, so \
+the two are never equal"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClass::shrink_pooled"
+mutation = "replace match guard n > 0.0 with true"
+line_has = "Some(n) if n > 0.0 => {"
+why = """a class Kish size of 0 is read only where its weight is subnormal, whose\
+square is 0: `0/0` makes `q_sum` NaN, as the other arm does, and no pooled\
+size follows either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClass::shrink_pooled"
+mutation = "replace > with >="
+line_has = "Some(n) if n > 0.0 => {"
+why = """a class Kish size of 0 is read only where its weight is subnormal, whose\
+square is 0: `0/0` makes `q_sum` NaN, as the other arm does, and no pooled\
+size follows either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClass::shrink_pooled"
+mutation = "replace += with -="
+line_has = "w_sum += weights[c];"
+why = """`w_sum` is every term subtracted as well as added, and is read only\
+squared"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClass::score"
+mutation = "replace match guard vs > 0.0 with true"
+line_has = "Some(vs) if vs > 0.0 => {"
+why = """at `var_smoothing = 0` the floor is `0 · max_var = 0`, the other arm's\
+value (`max_var` is finite: inputs are bounded)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClass::score"
+mutation = "replace > with >="
+line_has = "Some(vs) if vs > 0.0 => {"
+why = """at `var_smoothing = 0` the floor is `0 · max_var = 0`, the other arm's\
+value (`max_var` is finite: inputs are bounded)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClass::score"
+mutation = "replace > with >="
+line_has = "if weights[c] > 0.0 {"
+why = """a class of weight 0 adds `0 · mean` and `0 · (var + diff²)`, both 0: its\
+moments are finite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClass::score"
+mutation = "replace > with >="
+line_has = "if var_i > max_var {"
+why = """at equality the assignment writes the value `max_var` holds"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClass::score"
+mutation = "replace + with -"
+line_has = "let Some(jitter) = crate::solve::diagonal_jitter(k, |i| cov.var(i) + add)"
+why = """this branch is entered only where some `var(i) + add` is not above 0, \
+with `var(i) >= 0` and `add >= 0` the same for every feature: `add` is 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "<impl OnlineModel for EwClass>::target_n_eff_into"
+mutation = "replace match guard old.n_eff > 0.0 with true"
+line_has = "Some((f, old)) if old.n_eff > 0.0 => {"
+why = """a snapshot of weight 0 was taken before the first row: nothing is\
+subtracted, and the window's weight is the total, the other arm's value\
+(both 0 where the total is 0)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "<impl OnlineModel for EwClass>::target_n_eff_into"
+mutation = "replace > with >="
+line_has = "Some((f, old)) if old.n_eff > 0.0 => {"
+why = """a snapshot of weight 0 was taken before the first row: nothing is\
+subtracted, and the window's weight is the total, the other arm's value\
+(both 0 where the total is 0)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "<impl OnlineModel for EwClass>::step_row_into"
+mutation = "replace match guard label.is_some() && nb.transforms() with true"
+line_has = "Some(nb) if label.is_some() && nb.transforms() => {"
+why = """only a likelihood that does not transform, multinomial or complement, or\
+a row without a label is sent here that the guard kept out: the first\
+`transform_into` copies `x` as it is, and an unlabelled row is learned by\
+no class, so `xt` is not read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "<impl OnlineModel for EwClass>::step_row_into"
+mutation = "replace && with ||"
+line_has = "Some(nb) if label.is_some() && nb.transforms() => {"
+why = """only a likelihood that does not transform, multinomial or complement, or\
+a row without a label is sent here that the guard kept out: the first\
+`transform_into` copies `x` as it is, and an unlabelled row is learned by\
+no class, so `xt` is not read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass/naive_bayes.rs"
+function = "NaiveBayes::transforms"
+mutation = "replace NaiveBayes::transforms -> bool with true"
+line_has = "matches!("
+why = """read only to choose whether `transform_into` runs, which for multinomial\
+and complement copies `x` as it is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass.rs"
+function = "EwClass::score"
+mutation = "replace + with -"
+line_has = "let v = (cov.var(i) + add) + jitter;"
+columns = [49]
+why = """the first `+`: this branch is entered only where `add` is 0 (some \
+`var(i) + add` is not above 0, and both terms are at least 0)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass/predictive.rs"
+function = "centre_scale"
+mutation = "replace > with >="
+line_has = "let mut v = if level > 1.0 {"
+why = """the two part only at `level = 1`, where the mutant starts at the root `v = 1` and Newton's steps from below reach the same double"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass/predictive.rs"
+function = "centre_scale"
+mutation = "replace > with >="
+line_has = "let rises = step > 0.0;"
+why = """at a step of 0 the mutant adds `v * 0`, then `left` is 0 and the loop ends with the same `v`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass/predictive.rs"
+function = "share_unseen"
+mutation = "replace > with >="
+line_has = "l if l > t || l.is_nan() => l,"
+why = """the two differ only where `l` equals `t`, and then either writes the same \
+number: equal log scores are one value, and -0 and 0 give the same exponentials"""

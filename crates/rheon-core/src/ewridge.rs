@@ -1300,15 +1300,14 @@ impl EwRidge {
         total
     }
 
-    /// The snapshot the window's ring would take of the model as it
-    /// stands, undecayed: what its shadow sizes the next snapshot by.
-    fn next_snapshot(&self) -> RidgeMoments {
-        RidgeMoments {
-            acc: self.acc.snapshot(1.0),
-            wsig: self.wsig.clone(),
-            sig2: self.sig2.clone(),
-            own_size: self.own_sizes().to_vec(),
-        }
+    /// The bytes of the snapshot the window's ring would take of the model
+    /// as it stands, undecayed, with the low parts a window without decay
+    /// keeps from its first row: what its shadow sizes the next one by.
+    fn next_bytes(&self) -> usize {
+        let acc = self.acc.snapshot_bytes(false, !self.cfg.decay.decays());
+        acc + crate::window::floats(&self.wsig)
+            + crate::window::floats(&self.sig2)
+            + crate::window::floats(self.own_sizes())
     }
 
     pub fn new(cfg: EwRidgeCfg) -> Result<Self, String> {
@@ -2061,7 +2060,9 @@ impl EwRidge {
         read_lam: f64,
     ) {
         #[cfg(test)]
-        unread::SOLVED.with(|c| c.set(c.get() + 1));
+        {
+            unread::SOLVED.with(|c| c.set(c.get() + 1));
+        }
         // A held Gram block goes in before the matrix is read. Solves are
         // scheduled by the clock and the row count, never by a chunk end, so
         // the block boundary this moves is the same whichever way the stream
@@ -2688,7 +2689,7 @@ impl EwRidge {
                     }
                     none => {
                         *none = Some(System {
-                            a: solved.a.as_slice().to_vec().into(),
+                            a: solved.a.to_vec().into(),
                             z: solved.keep.iter().map(|&p| zidx[p]).collect(),
                             s: solved.s.clone(),
                             mean: solved.mean.clone(),
@@ -5088,9 +5089,11 @@ impl OnlineModel for EwRidge {
     /// (docs/PLAN.md task 115 (d)).
     fn window_shadow(&self) -> Option<crate::WindowShadow> {
         let win = self.win.as_ref()?;
-        Some(crate::WindowShadow::new(win.clock, &win.snaps, || {
-            self.next_snapshot()
-        }))
+        Some(crate::WindowShadow::new(
+            win.clock,
+            &win.snaps,
+            self.next_bytes(),
+        ))
     }
 
     fn window_bytes(&self) -> u64 {
@@ -5100,7 +5103,30 @@ impl OnlineModel for EwRidge {
     fn window_could_refuse(&self, rows: usize) -> bool {
         self.win
             .as_ref()
-            .is_some_and(|win| win.snaps.could_refuse(rows, || self.next_snapshot()))
+            .is_some_and(|win| win.snaps.could_refuse(rows, self.next_bytes()))
+    }
+
+    /// A Gram a target where a row can part them, and the mean weights where
+    /// a row can give the fit some.
+    fn window_could_outgrow(&self, rows: usize, growth: crate::WindowGrowth) -> Option<usize> {
+        let win = self.win.as_ref()?;
+        let parts = growth.parts && self.cfg.target_gaps != TargetGaps::Pairwise;
+        let own = crate::window::floats(self.own_sizes());
+        let weighs = growth.weighs && self.cfg.prior_weight.is_some();
+        if !parts && !weighs {
+            return None;
+        }
+        let lows = !self.cfg.decay.decays();
+        let now = self.acc.snapshot_bytes(false, lows);
+        let most = self.acc.snapshot_bytes(parts, lows);
+        let own_most = if weighs {
+            self.cfg.n_targets * std::mem::size_of::<f64>()
+        } else {
+            own
+        };
+        let next = self.next_bytes();
+        win.snaps
+            .could_outgrow(rows, next, next - now - own + most + own_most)
     }
     fn target_n_eff_into(&self, out: &mut Vec<f64>) -> bool {
         out.clear();
@@ -5993,6 +6019,24 @@ mod unread_tests;
 mod output_only_tests;
 
 #[cfg(test)]
+mod evidence_mutant_tests;
+
+#[cfg(test)]
+mod identify_mutant_tests;
+
+#[cfg(test)]
+mod inflation_mutant_tests;
+
+#[cfg(test)]
+mod prior_mutant_tests;
+
+#[cfg(test)]
+mod relative_mutant_tests;
+
+#[cfg(test)]
+mod sum_unit_mutant_tests;
+
+#[cfg(test)]
 mod factor_work_tests;
 
 #[cfg(test)]
@@ -6023,6 +6067,8 @@ mod footprint_tests;
 #[cfg(test)]
 mod wide_shares_tests;
 
+#[cfg(test)]
+mod bounded_start_tests;
 #[cfg(test)]
 mod survivor_tests;
 
@@ -6064,3 +6110,28 @@ mod sweep_af_variance_tests;
 
 #[cfg(test)]
 mod sweep_af_floor_tests;
+
+#[cfg(test)]
+mod iteration_limit_tests;
+
+#[cfg(test)]
+mod bounded_asked_tests;
+#[cfg(test)]
+mod ill_start_tests;
+#[cfg(test)]
+mod split_weight_tests;
+#[cfg(test)]
+#[path = "ewridge/step_prior_tests.rs"]
+mod step_prior_tests;
+#[cfg(test)]
+mod window_bytes_tests;
+
+#[cfg(test)]
+#[path = "ewridge/constrained_shares_tests.rs"]
+mod constrained_shares_tests;
+
+#[cfg(test)]
+#[path = "ewridge/fresh_bytes_tests.rs"]
+mod fresh_bytes_tests;
+#[cfg(test)]
+mod start_cost_tests;

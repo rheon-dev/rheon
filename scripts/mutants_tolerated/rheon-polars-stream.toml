@@ -1,0 +1,11 @@
+[[tolerated]]
+file = "crates/rheon-polars/src/stream/gate_reach.rs"
+function = "unreachable_quantile_notices"
+mutation = "replace < with <="
+line_has = "(ceiling < need * (1.0 - SLACK)).then(|| {"
+kind = "tie"
+why = """the two part only where a decay's ceiling `(1 + λ)/(1 - λ)` is \
+`need * (1 - SLACK)` to the bit, one part in 10^9 under the need (four \
+features at `λ = 0.8249365443844882` is one such), and there \
+by one notice; `SLACK` is a margin against rounding, so which side of its own \
+edge it falls on is nothing a caller can act on"""

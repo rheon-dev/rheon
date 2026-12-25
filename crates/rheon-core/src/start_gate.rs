@@ -249,3 +249,7 @@ impl StartGate {
         out
     }
 }
+
+#[cfg(test)]
+#[path = "start_gate/mutant_tests.rs"]
+mod mutant_tests;

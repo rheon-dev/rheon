@@ -2067,7 +2067,7 @@ impl Sgd {
         // `gbuf`; `None` where the gradient is not usable.
         let mut delta = |i: usize, g: f64| -> Option<f64> {
             match lr_row {
-                Some(lr) => g.is_finite().then(|| -(lr * g)),
+                Some(lr) => g.is_finite().then_some(-(lr * g)),
                 None => {
                     // The sum with the square in it, not the square alone:
                     // a sum past the largest double is kept for good
@@ -2902,7 +2902,7 @@ pub(crate) fn standardize_row(
     {
         let (a, b) = inc.weights();
         pulp::Simd::vectorize(
-            simd,
+            taken(simd),
             StandardizeLanes {
                 off,
                 a,
@@ -2925,7 +2925,7 @@ pub(crate) fn standardize_row(
     {
         let (a, b) = inc.weights();
         pulp::Simd::vectorize(
-            simd,
+            taken(simd),
             StandardizeLanes {
                 off,
                 a,
@@ -2977,12 +2977,12 @@ pub(crate) fn standardize_z_into(
         };
         #[cfg(target_arch = "x86_64")]
         if let Some(simd) = x86_v3() {
-            pulp::Simd::vectorize(simd, lanes);
+            pulp::Simd::vectorize(taken(simd), lanes);
             return;
         }
         #[cfg(target_arch = "aarch64")]
         if let Some(simd) = crate::shrink::aarch64_neon() {
-            pulp::Simd::vectorize(simd, lanes);
+            pulp::Simd::vectorize(taken(simd), lanes);
             return;
         }
     }
@@ -3047,7 +3047,7 @@ pub(crate) fn standardize_z_learning(
     if n >= LANES_FROM
         && let Some(simd) = x86_v3()
     {
-        pulp::Simd::vectorize(simd, lanes);
+        pulp::Simd::vectorize(taken(simd), lanes);
         sc.set_n_eff(w_new);
         return Some(factor);
     }
@@ -3055,7 +3055,7 @@ pub(crate) fn standardize_z_learning(
     if n >= LANES_FROM
         && let Some(simd) = crate::shrink::aarch64_neon()
     {
-        pulp::Simd::vectorize(simd, lanes);
+        pulp::Simd::vectorize(taken(simd), lanes);
         sc.set_n_eff(w_new);
         return Some(factor);
     }
@@ -3120,7 +3120,7 @@ pub(crate) fn standardize_row_learning(
     if n >= LANES_FROM
         && let Some(simd) = x86_v3()
     {
-        pulp::Simd::vectorize(simd, lanes);
+        pulp::Simd::vectorize(taken(simd), lanes);
         sc.set_n_eff(w_new);
         return Some(factor);
     }
@@ -3128,7 +3128,7 @@ pub(crate) fn standardize_row_learning(
     if n >= LANES_FROM
         && let Some(simd) = crate::shrink::aarch64_neon()
     {
-        pulp::Simd::vectorize(simd, lanes);
+        pulp::Simd::vectorize(taken(simd), lanes);
         sc.set_n_eff(w_new);
         return Some(factor);
     }
@@ -4942,6 +4942,58 @@ mod weight_unit_tests;
 mod mutant_tests;
 
 #[cfg(test)]
+#[path = "sgd/mutant_serde_tests.rs"]
+mod mutant_serde_tests;
+
+#[cfg(test)]
+#[path = "sgd/mutant_ridge_tests.rs"]
+mod mutant_ridge_tests;
+
+#[cfg(test)]
+#[path = "sgd/mutant_state_tests.rs"]
+mod mutant_state_tests;
+
+#[cfg(test)]
+#[path = "sgd/mutant_refit_tests.rs"]
+mod mutant_refit_tests;
+
+#[cfg(test)]
+#[path = "sgd/mutant_step_tests.rs"]
+mod mutant_step_tests;
+
+#[cfg(test)]
+#[path = "sgd/mutant_curvature_tests.rs"]
+mod mutant_curvature_tests;
+
+#[cfg(test)]
+#[path = "sgd/mutant_check_tests.rs"]
+mod mutant_check_tests;
+
+#[cfg(test)]
+#[path = "sgd/mutant_lanes_tests.rs"]
+mod mutant_lanes_tests;
+
+#[cfg(test)]
+#[path = "sgd/mutant_variant_tests.rs"]
+mod mutant_variant_tests;
+
+#[cfg(test)]
+#[path = "sgd/mutant_accessor_tests.rs"]
+mod mutant_accessor_tests;
+
+#[cfg(test)]
+#[path = "sgd/mutant_row_tests.rs"]
+mod mutant_row_tests;
+
+#[cfg(test)]
+#[path = "sgd/mutant_extras_tests.rs"]
+mod mutant_extras_tests;
+
+#[cfg(test)]
+#[path = "sgd/mutant_variant_step_tests.rs"]
+mod mutant_variant_step_tests;
+
+#[cfg(test)]
 #[path = "sgd/one_step_tests.rs"]
 mod one_step_tests;
 
@@ -4956,3 +5008,21 @@ mod variant_mapped_tests;
 #[cfg(test)]
 #[path = "sgd/legacy_gate_tests.rs"]
 mod legacy_gate_tests;
+
+/// The vector unit a standardization is about to run in, counted under test:
+/// the lanes and the loop give the same bits, so only the count tells which
+/// ran (`sgd/mutant_lanes_tests.rs`).
+#[inline(always)]
+fn taken<S>(simd: S) -> S {
+    #[cfg(test)]
+    {
+        LANES_TAKEN.with(|t| t.set(t.get() + 1));
+    }
+    simd
+}
+
+// How many times this thread has run a standardization in lanes.
+#[cfg(test)]
+thread_local! {
+    static LANES_TAKEN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}

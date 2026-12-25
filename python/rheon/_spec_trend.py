@@ -99,18 +99,24 @@ def holt(
         Initialization rule. ``"warm"`` (default) starts from zero weight with
         adaptive line-fit warm-up and supports non-seasonal, undamped fits
         only. ``"known"`` starts from ``initial_level``, ``initial_trend``, and
-        ``initial_seasonal`` with fixed steady-state gains from row 1.
+        ``initial_seasonal``, read as the state of a fit that has run for a
+        long time on rows like the ones to come. A level that is a guess is
+        kept for a half-life: use ``"warm"`` or ``"heuristic"`` for one.
         ``"heuristic"`` buffers each target's opening rows (10 without a
         season, or 5 seasons) to estimate starting states before replaying
         them, withholding those rows as ``below_min_weight`` when
-        ``min_weight > 0`` or ``below_warm_rows`` otherwise.
+        ``min_weight > 0`` or ``below_warm_rows`` otherwise. The estimates are
+        weighed as the rows they came from, so its gains begin larger than a
+        known start's and settle to the same ones.
     ``initial_level``
-        Starting level one step before the first row under ``start="known"``:
-        one float for a single target or one per target. Default ``None``.
+        Starting level under ``start="known"``, one unit of the clock before
+        the first row (a second on a temporal clock), or one season bucket
+        under ``seasonal``: one float for a single target or one per target.
+        Default ``None``.
     ``initial_trend``
-        Starting slope per unit of the clock one step before the first row
-        under ``start="known"``: one float for a single target or one per
-        target. Default ``None``.
+        Starting slope per unit of the clock, at the same moment as
+        ``initial_level``, under ``start="known"``: one float for a single
+        target or one per target. Default ``None``.
     ``initial_seasonal``
         Starting seasonal values under ``start="known"`` with ``seasonal``: a
         list of ``seasonal_periods`` floats starting at phase 0 (or one list
@@ -171,10 +177,12 @@ def holt(
     For each row and target, let ``s`` be the elapsed clock since the target's
     previous observation (each step capped at ``gap_cap`` or set to
     ``session_gap`` at a session change), ``w`` the row weight, ``e = y - pred``
-    the residual, ``l`` the level, ``b`` the slope, and ``W``, ``V`` the
-    decayed weights of level and slope. Decay factors are
+    the residual, ``l`` the level, ``b`` the slope, ``W`` the level's decayed
+    weight, and ``V`` the decayed clock the slope was measured over. Decay factors are
     ``lam_l = 0.5 ** (s / half_life)`` and
-    ``lam_b = 0.5 ** (s / trend_half_life)``. The warm-start form also tracks
+    ``lam_b = 0.5 ** (s / trend_half_life)``. A slope measured over the step
+    counts the clock ``c = min(s, sqrt(3) / log(2) * trend_half_life)``, which
+    is ``s`` up to 2.5 trend half-lives. The warm-start form also tracks
     undecayed line-fit sums ``S0`` (weight), ``a`` (mean age), and ``Q``
     (age sum of squares):
 
@@ -182,15 +190,15 @@ def holt(
 
         pred = l + b * s                          extrapolate s clock units ahead
         textbook:  g_t = w / (lam_l * W + w)      W' = lam_l * W + w
-                   h_t = w / (lam_b * V + w) * g / s
-                                                  V' = lam_b * V + w   (s > 0)
+                   h_t = g * (c / s) / (lam_b * V + c)
+                                                  V' = lam_b * V + c
         line fit:  S0' = S0 + w
                    a'  = S0 * (a + s) / S0'
                    Q'  = Q + S0 * w * (a + s)**2 / S0'
                    g_f = w * (1 / S0' + a'**2 / Q')
                    h_f = w * a' / Q'
         l' = pred + g * e      g = g_f under half_life = inf, else max(g_f, g_t)
-        b' = b + h * e         h = h_f under trend_half_life = inf or s = 0,
+        b' = b + h * e         h = h_f under trend_half_life = inf,
                                else max(h_f, h_t)
 
     Multi-horizon extrapolations project the pre-row level and trend across
@@ -257,6 +265,26 @@ def holt(
     first observation, accumulating ``ln n`` noise drift (up to 11 on a flat
     40,000-row stream with noise 0.5 across 50 seeds).
 
+    **Uneven steps.** A slope measured over a step ``s`` counts ``s``, so
+    once the textbook gains take over the trend is the level's total move over
+    its total clock, each step's share decayed by its age. A short step carries
+    mostly noise divided by a small ``s`` and so moves the trend little. A
+    row's weight counts in how far it moves the level and nowhere else. A row
+    at the last row's clock (``s = 0``) adds what it moves the level by to the
+    total move and nothing to the clock. While every row so far shares one
+    clock there is no slope, and ``b`` stays ``0``. On a clock of even steps
+    the step cancels and the recursion is the textbook's.
+
+    **Very long gaps.** A slope measured over a stretch ``s`` is the mean slope
+    over it, and differs from the slope at its end for two reasons. The slope
+    itself drifted meanwhile, with a variance that grows as ``s``. The level
+    wandered too, which blurs the slope by a variance that falls as ``1 / s``.
+    So a longer stretch tells more, up to a length where the two balance, and
+    less past it. For any two half-lives that length is at most ``sqrt(3) /
+    log(2)``, about 2.5, trend half-lives. A slope over a longer step counts
+    that much clock and no more. Counted at its whole step, one gap of 1,000
+    half-lives would hold the gap's mean slope for ten half-lives after it.
+
     **Simple exponential smoothing.** With ``trend=False``, the level equals
     the weighted mean of observations at weights ``w * 0.5 ** (age /
     half_life)``, matching pandas' ``ewm(adjust=True)`` at unit weights.
@@ -267,14 +295,68 @@ def holt(
     exponential-smoothing variance assumes fixed gains on evenly spaced,
     equal-weight rows and ``holt`` stores no noise variance of its own.
 
-    **Seasons, damping, and fixed starts.** Under ``start="known"`` or
-    ``"heuristic"``, gains follow weighted means seeded at steady-state
-    saturation ``1 / (1 - lam)`` so unit-weight evenly spaced rows match
-    statsmodels' ``ExponentialSmoothing`` operation for operation. Let
+    **Seasons, damping, and fixed starts.** Under ``start="known"``, the start
+    is read as the state of a fit that has run for a long time on rows like
+    the ones to come. The first learned row moves the
+    level by ``u = 1 - 0.5 ** (T / half_life)`` of its error whatever its
+    weight, ``T`` the clock since the start stood, one clock unit (a season
+    bucket under ``seasonal``) before the first row. From then on the level is
+    a weighted mean of weight ``A / u``, ``A`` the decayed weight of the rows
+    learned since the start: they have filled the share ``u`` of the span a
+    steady-state weight covers. The slope counts ``c`` here too, from the
+    steady-state ``V = c / (1 - lam_b)``. So
+
+    - every weight times a constant changes no forecast;
+    - rows of weight 1 at the start's own step match statsmodels'
+      ``ExponentialSmoothing`` operation for operation, and at another even
+      step reach its constant gain as ``(n - 1) / n`` at row ``n``;
+    - the first rows set the unit of weight: a first row 100 times lighter or
+      heavier than the rest costs about 1.7 times the error over the next ten
+      rows, gone after about 50;
+    - on rows much closer than one clock unit the first row is taken at a large
+      gain and the start is mostly given up (2.6 times the error over ten rows
+      at 60 rows a unit): give the clock in a unit near the rows' spacing;
+    - rows at one clock value are taken in the order they come until the start
+      is forgotten, which moves a forecast by up to 0.5 noise standard
+      deviations early on, and a row of weight 2 is only near the row twice.
+
+    Under ``start="heuristic"``, the start is an estimate from the rows it
+    held, and is weighed as one. The states are those of statsmodels'
+    heuristic, and the held rows are replayed from them as a known start would
+    learn them. So on rows of weight 1 a step apart the first forecast served
+    is that of statsmodels' ``ExponentialSmoothing``. From there:
+
+    - the level weighs what the held rows do (``u = 1``);
+    - the slope's ``V`` is at most the clock its line was fitted over, ten
+      values;
+    - a seasonal value weighs at most what its phase's held rows do.
+
+    So the gains begin larger than the constant ones and settle to them over a
+    few half-lives. A line through ten rows is a poor history, and the longer
+    the half-lives, the longer a fit that takes it for one stays wrong. For
+    statsmodels' whole recursion from its heuristic states, pass those states
+    to ``start="known"``.
+
+    Under a known start, a seasonal value starts as the level does. At its
+    phase's first learned row its weight ``W_p`` begins at
+    ``b / (1 - 0.5 ** (P / seasonal_half_life))``. Here
+    ``b = (A / u) * (1 - 0.5 ** (P / m / half_life))`` is the weight one bucket
+    carries at the rate the level has seen. A weighted mean of the phase's rows
+    goes on from it. One row of weight 1 a bucket is the constant gain, and
+    several rows a bucket each count from the first season. Without a level
+    ``half_life`` each phase's first row sets its own unit. Every phase is
+    taken to get the same share of the rows: one whose rows weigh ten times or
+    a tenth of the others' has up to 1.15 times the error, for about three
+    seasonal half-lives. A first row 100 times lighter than the rest gives its
+    phase's starting value up (3 to 5 times the error in that phase for two or
+    three seasons), and one 100 times heavier slows the phases first seen after
+    it (1.2 times the error, for a few seasonal half-lives).
+
+    Let
     ``phi = 0.5 ** (1 / damping_half_life)``,
     ``phi_s = phi * (1 - phi ** s) / (1 - phi)`` (``s`` undamped),
-    ``L = l + phi_s * b``, ``alpha = w / (lam_l * W_l + w)``,
-    ``beta = w / (lam_b * W_b + w)``, and
+    ``L = l + phi_s * b``, ``alpha = w * u / A``,
+    ``beta = c / (lam_b * V + c)``, and
     ``gamma = w / (lam_g * W_p + w)`` where ``lam_g`` decays over elapsed clock
     since phase ``p`` was last learned:
 
@@ -300,10 +382,11 @@ def holt(
     ``with_columns`` before the bank and pass it as ``group=``.
 
     **Tied clocks, null targets, and non-positive values.** Two rows at the
-    same clock value contribute both observations to the level under
-    ``start="warm"`` while leaving the textbook slope unchanged; under
-    ``start="known"`` or ``"heuristic"``, a zero clock step gives zero gain and
-    learns nothing. Null targets leave ``l`` and ``b`` unchanged, preserve
+    same clock value are both learned, under every start: each moves the level
+    as a row of its weight, and the slope by that move over the clock behind
+    it. Under ``"warm"`` their order changes neither beyond what rounding and
+    the change from the line fit's gains to the textbook's leave. Null targets
+    leave ``l`` and ``b`` unchanged, preserve
     seasonal phase position, carry elapsed clock forward, and still count in
     ``weight_sum``. Zero-weight rows never advance any clock or phase; use a
     null target to hold a phase slot on a row clock. Under ``seasonal="mul"``,

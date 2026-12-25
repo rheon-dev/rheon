@@ -1489,9 +1489,10 @@ impl RowPosterior<'_> {
             };
             let decrement = grad * grad / fisher;
             let step = -grad / fisher;
-            if !(decrement.is_finite() && step.is_finite())
-                || step.abs() <= f64::EPSILON * (1.0 + (eta + delta).abs())
-            {
+            // The step alone: the slope's square may pass the doubles where
+            // the step is one, and then no decrease is enough and the mode is
+            // bracketed below.
+            if !step.is_finite() || step.abs() <= f64::EPSILON * (1.0 + (eta + delta).abs()) {
                 settled = true;
                 break;
             }
@@ -2514,6 +2515,15 @@ impl Kalman {
 }
 
 #[cfg(test)]
+mod clip_edge_tests;
+#[cfg(test)]
+mod line_search_floor_tests;
+#[cfg(test)]
+mod mutant_tests;
+#[cfg(test)]
+mod newton_step_tests;
+
+#[cfg(test)]
 mod tests {
     /// Every transcendental in `kalman/nonlinear.rs` calls the `libm` crate,
     /// never the platform's math library (matching `garch::tests::no_platform_math_library_is_called`).
@@ -2602,3 +2612,5 @@ mod tests {
         assert_eq!(gain(-2.0, 1.0, 1.0, 1.0, 2.0).0, Err(NoGain::Undefined));
     }
 }
+#[cfg(test)]
+mod mode_do_tests;

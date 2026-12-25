@@ -155,6 +155,10 @@ pub struct CheckCfg {
     /// The coefficients per slot, as `coef` lays them out: the features and
     /// the spec's intercept.
     width: usize,
+    /// Whether `spiegelhalter`, `arch_lm` and `white` are in the checks
+    /// buffer with no accumulator behind them, null on every row
+    /// ([`Spec::independence_withheld`]).
+    withheld: [bool; 3],
     /// Whether `cooks_distance_<slot>` is in the checks buffer (since
     /// `influence_w` is shared with `emit_dfbetas`).
     emit_cooks_distance: bool,
@@ -222,6 +226,8 @@ impl CheckCfg {
             combo_features,
             intercept: spec.fit_intercept || spec.k() == 0,
             width: spec.k() + usize::from(spec.fit_intercept),
+            withheld: [spec.emit_spiegelhalter, spec.emit_arch_lm, spec.emit_white]
+                .map(|on| on && spec.independence_withheld()),
             emit_cooks_distance: spec.emit_cooks_distance,
             plain_bread: !matches!(spec.model, ModelKind::Huber { .. }),
             n_constraints: match &spec.model {
@@ -264,9 +270,11 @@ impl CheckCfg {
         );
         // `quantile` absorbs its coverage the same way: its indicators' CUSUM
         // (task 232 (6)) read a spread of 0.75 at its memory and 0.49-0.56
-        // at four times it, the shares' 0.71 and 0.45, and over the share
-        // 1.06 and 1.10-1.24. `sgd`'s quantile loss keeps the gradient fits'
-        // plain sum: over the share it read 0.98-1.51.
+        // at four times it, the shares' 0.71 and 0.45. What its band's
+        // smoothing leaves unabsorbed is added as a row is read
+        // ([`read_robust`]): over both 1.00-1.04 and 1.00-1.06 (PLAN 889),
+        // 1.18-1.28 at four times without it. `sgd`'s quantile loss keeps
+        // the gradient fits' plain sum: over the share it read 0.98-1.51.
         let quantile_fit = matches!(spec.model, ModelKind::Quantile { .. });
         if (least_squares || quantile_fit) && spec.fit_intercept {
             cfg.cusum_absorber = Some((window, h_fit));
@@ -288,6 +296,32 @@ impl CheckCfg {
     }
 }
 
+/// What the checks read of a robust fit as a row is scored, per target, into
+/// `out`; `false`, and nothing read, where they read nothing.
+///
+/// - Of a `huber` fit, its cut, which its M-estimator's sandwich scores the
+///   row at (review 584, M10-3); NaN where it has no scale yet.
+/// - Of a `quantile` fit, how much its band's smoothing leaves of its
+///   indicators' level ([`rheon_core::Robust::band_smoothing`]), which the
+///   CUSUM's null share reads (PLAN 889).
+pub fn read_robust(spec: &Spec, model: &crate::AnyModel, out: &mut Vec<f64>) -> bool {
+    let crate::AnyModel::Robust(m) = model else {
+        return false;
+    };
+    out.clear();
+    let targets = 0..spec.m();
+    match spec.model {
+        ModelKind::Huber { .. } if spec.emit_robust_se => {
+            out.extend(targets.map(|j| m.huber_cut(j).unwrap_or(f64::NAN)));
+        }
+        ModelKind::Quantile { .. } if spec.emit_breaks => {
+            out.extend(targets.map(|j| m.band_smoothing(j)));
+        }
+        _ => return false,
+    }
+    true
+}
+
 /// One row as the diagnostics read it, per slot of the instance.
 pub struct RowView<'a> {
     /// Each slot's prediction: under an embargo, at a release, the one the
@@ -295,9 +329,8 @@ pub struct RowView<'a> {
     pub preds: &'a [f64],
     /// Each slot's residual, NaN where there is none.
     pub resid: &'a [f64],
-    /// A `huber` fit's cut per target as the row was scored (NaN where it
-    /// has no scale yet): its M-estimator's sandwich scores the row at it.
-    pub huber_cut: Option<&'a [f64]>,
+    /// What [`read_robust`] read of a robust fit, per target.
+    pub of_robust: Option<&'a [f64]>,
     /// Each slot's error inflation for the row's features, where the model
     /// reads one (`ewridge`, `rls`, `kalman`); `None` stands in 1.
     pub inflation: Option<&'a [f64]>,
@@ -426,6 +459,7 @@ impl Checks {
     pub fn new(spec: &Spec, n_slots: usize) -> Self {
         let on = |flag: bool, n: usize| if flag { n } else { 0 };
         let quantile = spec.quantile_level();
+        let independent = !spec.independence_withheld();
         // The window a declared horizon's readers take beside Bartlett's.
         let window = spec.hac_window();
         let cal_proto = match spec.calibration_clock_bandwidth() {
@@ -536,13 +570,16 @@ impl Checks {
                 .then(|| FeatureHealth::new(spec.k())),
             arch_lm: vec![
                 ArchLm::new(spec.arch_lm_lags_or_default());
-                on(spec.emit_arch_lm, n_slots)
+                on(spec.emit_arch_lm && independent, n_slots)
             ],
             white: vec![
                 WhiteTest::new(spec.k(), spec.white_interaction_terms_or_default());
-                on(spec.emit_white, n_slots)
+                on(spec.emit_white && independent, n_slots)
             ],
-            spiegelhalter: vec![Spiegelhalter::new(); on(spec.emit_spiegelhalter, n_slots)],
+            spiegelhalter: vec![
+                Spiegelhalter::new();
+                on(spec.emit_spiegelhalter && independent, n_slots)
+            ],
             influence_w: vec![
                 Influence::new();
                 on(spec.emit_cooks_distance || spec.emit_dfbetas, n_slots)
@@ -697,7 +734,9 @@ impl Checks {
     /// forms on the clock, empty ([`Breaks::adopt_clock`],
     /// [`Specification::adopt_clock`], [`Sandwich::adopt_clock`]), where the
     /// set was saved before the horizon was read and its calibration keeps
-    /// the clock it read then. Every other accumulator and sum goes on.
+    /// the clock it read then. The three tests the horizon withholds
+    /// ([`Spec::independence_withheld`]) drop their sums. Every other
+    /// accumulator and sum goes on.
     pub fn adopt_clock_forms(&mut self, spec: &Spec) {
         let n = self
             .breaks
@@ -713,6 +752,11 @@ impl Checks {
         }
         for (s, f) in self.sandwich.iter_mut().zip(&fresh.sandwich) {
             s.adopt_clock(f);
+        }
+        if spec.independence_withheld() {
+            self.arch_lm = Vec::new();
+            self.white = Vec::new();
+            self.spiegelhalter = Vec::new();
         }
     }
 
@@ -930,6 +974,7 @@ impl Checks {
             out[(v * n_slots + slot) * n_rows + ri] = x.unwrap_or(f64::NAN);
         };
         let mut v = 0;
+        let [no_spiegelhalter, no_arch_lm, no_white] = cfg.withheld;
         if !self.calibration.is_empty() {
             for (slot, c) in self.calibration.iter().enumerate() {
                 put(v, slot, c.slope());
@@ -950,6 +995,9 @@ impl Checks {
                 put(v, slot, s.z());
             }
             v += 1;
+        } else if no_spiegelhalter {
+            (0..n_slots).for_each(|slot| put(v, slot, None));
+            v += 1;
         }
         if !self.breaks.is_empty() {
             let nc = cfg.combo_features.len().max(1);
@@ -961,6 +1009,12 @@ impl Checks {
                 let share = cfg.cusum_absorber.map_or(1.0, |(window, h_fit)| {
                     rheon_core::cusum_null_at(window, h_fit, cfg.h_breaks, x)
                 });
+                let share = match row.of_robust.and_then(|v| v.get(slot / nc)) {
+                    Some(&left) if cfg.quantile.is_some() => {
+                        rheon_core::cusum_null_smoothed(share, left)
+                    }
+                    _ => share,
+                };
                 let sq_share = rheon_core::cusum_sq_null_at(cfg.h_breaks, x, b.scale_lead(x));
                 put(v + 1, slot, b.cusum(share));
                 put(v + 2, slot, b.cusum_sq(sq_share));
@@ -1005,6 +1059,9 @@ impl Checks {
                 put(v, slot, a.lm());
             }
             v += 1;
+        } else if no_arch_lm {
+            (0..n_slots).for_each(|slot| put(v, slot, None));
+            v += 1;
         }
         if !self.white.is_empty() {
             let nc = cfg.combo_features.len().max(1);
@@ -1012,6 +1069,9 @@ impl Checks {
                 let idx = cfg.combo_features.get(slot % nc);
                 put(v, slot, idx.and_then(|idx| wt.lm(idx)));
             }
+            v += 1;
+        } else if no_white {
+            (0..n_slots).for_each(|slot| put(v, slot, None));
             v += 1;
         }
         if !self.tails.is_empty() {
@@ -1637,7 +1697,7 @@ impl Checks {
                 // its raw residual let one draw of a heavy tail (|e| of 57
                 // among 20,000 rows of t(2) noise) carry a slope's error 48%
                 // above the M-estimator's.
-                match row.huber_cut {
+                match row.of_robust.filter(|_| !s.is_quantile()) {
                     // The bread's weight `ψ'` is read from the row's
                     // residual, so a row with none, or none yet scored with
                     // a cut, folds nothing.
@@ -1710,7 +1770,7 @@ mod tests {
         RowView {
             preds: &[],
             resid: &[],
-            huber_cut: None,
+            of_robust: None,
             inflation: None,
             gram_h: None,
             gram_g_inv_x: None,
@@ -1780,7 +1840,7 @@ mod tests {
                 let view = RowView {
                     preds: &preds,
                     resid,
-                    huber_cut: cut,
+                    of_robust: cut,
                     inflation: None,
                     gram_h: None,
                     gram_g_inv_x: None,
@@ -1822,3 +1882,7 @@ mod tests {
         assert_ne!(s[0], s[2]);
     }
 }
+
+#[cfg(test)]
+#[path = "checks_robust_tests.rs"]
+mod robust_tests;

@@ -948,7 +948,7 @@ fn objective(h: &[f64], c: &[f64], x: &[Exact]) -> (Exact, Exact) {
 
 /// Hold a converged answer to the enumerated optimum: the objective above
 /// the least by no more than `1e-10` of its terms.
-fn holds_to_the_optimum(
+pub(super) fn holds_to_the_optimum(
     h: &[f64],
     c: &[f64],
     lo: &[f64],
@@ -1483,3 +1483,6 @@ fn the_residuals_tell_inside_from_on_a_bound_in_a_narrow_box() {
     assert!(at(5e-10).stationarity_err > 0.9);
     assert!(at(0.0).dual_err > 0.9);
 }
+
+#[path = "qp_scale_tests.rs"]
+mod scale;

@@ -489,6 +489,12 @@ impl HmmCfg {
                 );
             }
         }
+        // The rest is `covariance_prior` and `covariance_weight`, refused above
+        // beside a target, where there may be no features to divide a
+        // matrix's size by.
+        if ex.switching.is_some() {
+            return;
+        }
         let has_cp = ex.covariance_prior.is_some() || ex.covariance_weight.is_some();
         if has_cp {
             if self.prior_rows.is_some() {
@@ -603,6 +609,98 @@ impl HmmCfg {
                 }
             }
         }
+    }
+}
+
+impl HmmCfg {
+    /// Refuses a warm-up whose rows a group has no room for. The buffer
+    /// holds `warm_rows` rows before the seeding, and the seeding copies it
+    /// once more: held to `kmeans`' budget, in its words, or to a written
+    /// `max_state_bytes` past it. A warm-up over a span is held as rows come.
+    ///
+    /// Not called by `validate` or [`super::Hmm::new`], for the reason
+    /// [`Self::refuse_indefinite_prior`] gives: 2.0.0 let the buffer grow,
+    /// and a state it saved loads.
+    pub fn refuse_warm_rows(&self) -> Result<(), String> {
+        let (k, d) = (self.k, self.n_features);
+        let given = match self.switching() {
+            Some(c) => c.coefs.is_some(),
+            None => self.means.is_some() && self.covs.is_some(),
+        };
+        if given || self.warm_clock.is_some() {
+            return Ok(());
+        }
+        // A target's held row is its regressors, the target and the
+        // exogenous value.
+        let width = self
+            .switching()
+            .map_or(d, |c| c.n_regressors(d) + usize::from(self.tvtp.is_some()));
+        let mib = crate::KMeans::warm_mib(self.warm_rows, width);
+        let limit =
+            crate::budget::mib_within(crate::KMeans::WARM_BUDGET_MIB, self.max_state_bytes());
+        if mib <= limit {
+            return Ok(());
+        }
+        let lift = crate::budget::lift(self.max_state_bytes());
+        let most = (limit / crate::KMeans::warm_mib(1, width)).floor();
+        let (rows, over) = (self.warm_rows, crate::budget::mib_over(mib, limit));
+        Err(if most >= k as f64 {
+            format!(
+                "hmm: the first {rows} rows, which seed the states, would take {over} MiB at {d} \
+                 features, over the {limit} MiB limit. Set warm_rows to {most} or below, and at \
+                 least n_components, or use fewer features{lift}."
+            )
+        } else {
+            format!(
+                "hmm: the first {rows} rows, which seed the states, would take {over} MiB at {d} \
+                 features, over the {limit} MiB limit. Use fewer features, or lower n_components \
+                 and warm_rows to {most} or below{lift}."
+            )
+        })
+    }
+
+    /// Refuses a `covariance_prior` matrix with a covariance where a variance
+    /// is 0, which no model can use: under `[0, 1, 1, 0]` a state has no
+    /// density. A positive semidefinite matrix has `|mᵢⱼ| ≤ √(mᵢᵢ mⱼⱼ)`, so a
+    /// 0 on its diagonal has zeros along its row and column;
+    /// [`Self::validate`] cannot see one that has not, its allowance being a
+    /// share of the largest variance.
+    ///
+    /// Neither `validate` nor [`super::Hmm::new`] calls it: a load of a bank
+    /// runs both, and a state saved with such a prior loads. The caller asks
+    /// where a model is new.
+    pub fn refuse_indefinite_prior(&self) -> Result<(), String> {
+        let mut no = crate::Refusals::new();
+        let d = self.n_features;
+        let prior = self
+            .extras
+            .as_deref()
+            .and_then(|e| e.covariance_prior.as_deref())
+            .filter(|_| matches!(self.covariance, HmmCovariance::Full | HmmCovariance::Shared))
+            .unwrap_or_default();
+        // `validate` has held its length to 1 or whole matrices.
+        let blocks = prior.chunks_exact((d * d).max(1));
+        let many = blocks.len() > 1;
+        for (s, block) in blocks.enumerate() {
+            let who = if many {
+                format!("for state {s} (counting from 0) ")
+            } else {
+                String::new()
+            };
+            let bad = (0..d)
+                .filter(|&i| block[i * d + i] == 0.0)
+                .flat_map(|i| (0..d).flat_map(move |j| [(i, j), (j, i)]))
+                .find(|&(i, j)| block[i * d + j] != 0.0);
+            if let Some((i, j)) = bad {
+                no.refuse(format!(
+                    "hmm: the matrix in covariance_prior {who}must be positive semidefinite, but \
+                     entry ({i}, {j}) is {} where the variance of one of the two features is 0. \
+                     Set that covariance to 0, or give the feature a variance above 0.",
+                    block[i * d + j]
+                ));
+            }
+        }
+        no.finish()
     }
 }
 

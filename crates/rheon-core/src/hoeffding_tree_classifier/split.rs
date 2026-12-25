@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::SplitCriterion;
-use super::observer::GaussianObs;
+use super::observer::{GaussianObs, NzObs};
 
 /// Half-width, in pooled standard deviations, of the candidate threshold grid
 /// under `merit_preprune = true` (review 2026-12-11, TREE-05; audited under
@@ -78,7 +78,13 @@ pub(crate) fn pooled_obs(obs: &[GaussianObs]) -> (f64, f64, f64) {
 /// variance is not positive and finite).
 #[inline]
 pub(crate) fn pooled_mean_sd(obs: &[GaussianObs], w2_tot: f64) -> Option<(f64, f64)> {
-    let (w, mean, s) = pooled_obs(obs);
+    mean_sd_of(pooled_obs(obs), w2_tot)
+}
+
+/// `(mean, sd)` of a pooled `(weight, mean, sum of squared deviations)` whose
+/// rows' squared weights sum to `w2_tot`, as [`pooled_mean_sd`] reads them.
+#[inline]
+fn mean_sd_of((w, mean, s): (f64, f64, f64), w2_tot: f64) -> Option<(f64, f64)> {
     if !(w > 0.0 && w2_tot > 0.0) {
         return None;
     }
@@ -144,13 +150,71 @@ pub(crate) fn clip_to_pooled_span(obs: &[GaussianObs], w2_tot: f64, span_sd: f64
     let Some((mean, sd)) = pooled_mean_sd(obs, w2_tot) else {
         return x;
     };
-    let half = span_sd * sd;
-    let lo = mean - half;
-    let hi = mean + half;
+    clamp_to(mean, span_sd * sd, x)
+}
+
+/// Whether a squared half-span `span^2 var` is compared with a squared distance
+/// as finely as the clip's own edge is set: finite, and large enough that the
+/// variance in it is no subnormal number, whose few bits place the edge apart
+/// from it (values near 1e-162). `span` is at most `2 CLIP_SPAN_SD`, so `var` is
+/// normal from `span^2 = 64` times the least normal number up.
+///
+/// One comparison of the bits, which order as the numbers do from 0 up and
+/// put a negative number and a NaN past infinity.
+#[inline]
+pub(crate) fn is_exact(half_sq: f64) -> bool {
+    const LEAST: u64 = (128.0 * f64::MIN_POSITIVE).to_bits();
+    const ENDLESS: u64 = f64::INFINITY.to_bits();
+    half_sq.to_bits().wrapping_sub(LEAST) < ENDLESS - LEAST
+}
+
+/// `x` held to `mean ± half`, or as it is where that is no finite span.
+#[inline]
+fn clamp_to(mean: f64, half: f64, x: f64) -> f64 {
+    let (lo, hi) = (mean - half, mean + half);
     if lo.is_finite() && hi.is_finite() && lo < hi {
         x.clamp(lo, hi)
     } else {
         x
+    }
+}
+
+/// The nonzero value `x` as a feature's nonzero statistics `nz` take it: held
+/// to the pooled span of the nonzero values before it, by the rule
+/// [`clip_to_pooled_span`] holds an observer's value to, read from the nonzero
+/// rows alone. So an outlier enters as the span's edge whether it comes before
+/// the feature's first zero, where the observers clip it, or after; and a rare
+/// value is not taken for one because the zeros around it are many. The
+/// nonzero rows' squared weight is read at each class's mean row weight
+/// `w2[c] / n` (`obs` the feature's observers, `w2` the classes' `W2`), which
+/// is exact at unit weights and before the first zero.
+pub(crate) fn clip_to_nonzero_span(nz: &[NzObs], obs: &[GaussianObs], w2: &[f64], x: f64) -> f64 {
+    let of = super::pooled(nz);
+    let (w, mean, s) = of;
+    // The span is never under CLIP_SPAN_SD, nor the variance under `s / w`, so
+    // a value well inside those needs neither: no division and no root. (With
+    // one class `x` is what it returns too.)
+    let near = CLIP_SPAN_SD * CLIP_SPAN_SD * (1.0 - 1e-12) * s;
+    let dx = x - mean;
+    if dx * dx * w < near && is_exact(near) && s > 8.0 * f64::MIN_POSITIVE * w && mean.abs() < 1e300
+    {
+        return x;
+    }
+    super::switches::nz_clamp();
+    let (mut classes, mut w2_nz) = (0u32, 0.0);
+    for ((z, o), &w2c) in nz.iter().zip(obs).zip(w2) {
+        if z.n > 0.0 {
+            classes += 1;
+            w2_nz += if z.n == o.n { w2c } else { z.n * (w2c / o.n) };
+        }
+    }
+    if classes < 2 {
+        return x;
+    }
+    let span = clip_span_sd(crate::hoeffding_tree_regressor::qo::kish_n(w, w2_nz));
+    match (span, mean_sd_of(of, w2_nz)) {
+        (Some(span_sd), Some((mean, sd))) => clamp_to(mean, span_sd * sd, x),
+        _ => x,
     }
 }
 
@@ -160,6 +224,7 @@ pub(crate) fn clip_to_pooled_span(obs: &[GaussianObs], w2_tot: f64, span_sd: f64
 #[cold]
 #[inline(never)]
 fn clip_from_pooled(mean: f64, s: f64, denom: f64, span_sd: f64, x: f64) -> f64 {
+    super::switches::cold_clip();
     let var = s / denom;
     if !(mean.is_finite() && var.is_finite() && var > 0.0) {
         return x;
@@ -168,14 +233,7 @@ fn clip_from_pooled(mean: f64, s: f64, denom: f64, span_sd: f64, x: f64) -> f64 
     if !(sd.is_finite() && sd > 0.0) {
         return x;
     }
-    let half = span_sd * sd;
-    let lo = mean - half;
-    let hi = mean + half;
-    if lo.is_finite() && hi.is_finite() && lo < hi {
-        x.clamp(lo, hi)
-    } else {
-        x
-    }
+    clamp_to(mean, span_sd * sd, x)
 }
 
 /// Compact per-row precomputed Chan-merge schedule for [`clip_to_pooled_span`]
@@ -185,7 +243,8 @@ fn clip_from_pooled(mean: f64, s: f64, denom: f64, span_sd: f64, x: f64) -> f64 
 /// Specializes the common 2-class and 3-class active cases in registers
 /// (no stack array initialization or inner loop) and skips division and
 /// `var.sqrt()` on every in-bounds observation, remaining bit-identical to
-/// [`clip_to_pooled_span`].
+/// [`clip_to_pooled_span`]: a value within `1e-12` of the span's edge, and any
+/// where [`is_exact`] fails, takes that path.
 pub(crate) enum PooledClipPlan {
     Clip2 {
         c0: u8,
@@ -317,7 +376,7 @@ impl PooledClipPlan {
                 let mean = o0.mean + d1 * r1;
                 let dx = x - mean;
                 let bound = scale_safe * s;
-                if dx * dx < bound && bound.is_finite() && mean.abs() < 1e300 {
+                if dx * dx < bound && is_exact(bound) && mean.abs() < 1e300 {
                     x
                 } else {
                     clip_from_pooled(mean, s, denom, span_sd, x)
@@ -346,7 +405,7 @@ impl PooledClipPlan {
                 let mean = m1 + d2 * r2;
                 let dx = x - mean;
                 let bound = scale_safe * s;
-                if dx * dx < bound && bound.is_finite() && mean.abs() < 1e300 {
+                if dx * dx < bound && is_exact(bound) && mean.abs() < 1e300 {
                     x
                 } else {
                     clip_from_pooled(mean, s, denom, span_sd, x)

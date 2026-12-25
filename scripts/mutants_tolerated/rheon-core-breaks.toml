@@ -1,0 +1,258 @@
+[[tolerated]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "Breaks::elapsed"
+mutation = "replace * with +"
+line_has = "let next = p - f / ((3.0 * p + 2.0) * p + 1.0);"
+columns = [38, 49]
+kind = "below-error"
+why = """a wrong Newton derivative, `(3 + p + 2)p + 1` or `(3p + 2) + p + 1`, \
+overestimates `f'` on `[0, 1]`, so the steps still fall monotonically onto \
+the same root, only linearly, and stop where the computed `f` reaches its \
+rounding floor. The code's root is good only to `Δp = 4u·t/f'(p)` (it \
+evaluates `1 + p + p² + p³ − t` near `t`), and `x` to `4Δp/p`: measured on \
+4,000 levels of `[1, 4]` and both ends to `1e-14`, the original lands at \
+0.77 of that bound from the cancellation-free bisection's root, these at \
+0.57 and 0.60 (`the_sums_age_is_the_cubics_root` allows 2; the `3 / p` \
+twin lands at 326 and is caught)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "Breaks::elapsed"
+mutation = "replace || with &&"
+line_has = "if next >= p || next.is_nan() {"
+kind = "below-error"
+why = """the loop then never breaks and runs its 100 steps: past the root a \
+Newton step moves `p` within the computed `f`'s rounding floor, so `p` \
+wanders by a few ulps there; measured as above, 0.62 of the bound against \
+the original's 0.77 (`next` is never NaN: `f' ≥ 1` on `[0, 1]`)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "window_j"
+mutation = "replace < with <="
+line_has = """
+    let y = u * l;
+    if v < 1e-8 {"""
+kind = "below-error"
+why = """at `v = 1e-8` exactly the no-decay form is read in place of the \
+general one, which is the switch's purpose: the general form subtracts \
+`near − far` and divides by `2v`, losing `u/v` of itself and more at small \
+`ℓ`. Measured at `v = 1e-8` over `u` in {1e-3 .. 5}, `ℓ` in {0.1, 0.5, 1}, \
+both signs: the two differ by at most 3.1e-7 relative, where the exact \
+difference of the functions is `O(v) = 1e-8`, so the gap is the general \
+form's own rounding at the switch"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "scaled_h_neg"
+mutation = "replace < with <="
+line_has = "if y < 0.1 {"
+kind = "below-error"
+why = """at `y = 0.1` exactly the series (14 terms, truncation under `1e-25`) \
+is read in place of the closed form `(1 + e^y (y − 1))/y²`, which cancels \
+there: the two differ by 1.0e-14 to 5.0e-14 relative (scale 0.1, 1, 5), \
+the closed form's own rounding"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/pit.rs"
+function = "t_as_normal"
+mutation = "replace < with <="
+line_has = "let tail = if x2 < nu && nu < 5e5 {"
+columns = [22]
+kind = "tie"
+why = """the two part only where `x² == ν` exactly, which sends the row to the Student's `t` tail instead of the central-mass pair; both arms are the same function there (`y = ½`), and the eight exact ties `x = √ν` for `ν` from 4 to 250,000 read the same bits under either"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/pit.rs"
+function = "t_as_normal"
+mutation = "replace > with >="
+line_has = "} else if nu >= 5e5 && 128.0 * x2 * x2 > nu && x2.is_finite() {"
+columns = [44]
+kind = "tie"
+why = """the two part only where `128 x⁴ == ν` exactly, as at `ν = 524288`, `x = 8`, where the Student's `t` tail and the incomplete beta each hold `z` to the rounding (6e-15 and 1.4e-15 of it against mpmath): a tie of two continuous statistics, whose arms agree to the computation's own error"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/pit.rs"
+function = "chi2_ratio_as_normal"
+mutation = "replace < with <="
+line_has = "if y < 685.0 {"
+kind = "tie"
+why = """parts only at `y == 685`, where the error-function form and the log form give\
+ the same `z` to 1.9e-16 relative (at eight such points found)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/pit.rs"
+function = "chi2_ratio_as_normal"
+mutation = "replace || with &&"
+line_has = "if y >= 1e12 || !w.is_finite() {"
+kind = "below-error"
+why = """the far form is a shortcut: the Mills series gives the same `z` from `y = 1e12`\
+ on, at most 1.8e-16 relative apart, measured over 3269 points, `a` from 200 to 5e307 and `ratio` from 1e-300 to 1e10"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/pit.rs"
+function = "chi2_ratio_as_normal"
+mutation = "replace * with +"
+line_has = "if a * phi > 700.0 {"
+kind = "below-error"
+why = """the arm is a shortcut past `gamma_pq`, whose own fallback reads the same log\
+ tail: the two ways give `z` at most 2.3e-16 relative apart, measured over 3269 points, `a` from 200 to 5e307 and `ratio` from 1e-300 to 1e10"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/pit.rs"
+function = "chi2_ratio_as_normal"
+mutation = "replace * with /"
+line_has = "if a * phi > 700.0 {"
+kind = "below-error"
+why = """the arm is a shortcut past `gamma_pq`, whose own fallback reads the same log\
+ tail: the two ways give `z` at most 2.3e-16 relative apart, measured over 3269 points, `a` from 200 to 5e307 and `ratio` from 1e-300 to 1e10"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/pit.rs"
+function = "chi2_ratio_as_normal"
+mutation = "replace > with <"
+line_has = "if a * phi > 700.0 {"
+kind = "below-error"
+why = """the arm is a shortcut past `gamma_pq`, whose own fallback reads the same log\
+ tail: the two ways give `z` at most 2.3e-16 relative apart, measured over 3269 points, `a` from 200 to 5e307 and `ratio` from 1e-300 to 1e10"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/pit.rs"
+function = "chi2_ratio_as_normal"
+mutation = "replace > with =="
+line_has = "if a * phi > 700.0 {"
+kind = "below-error"
+why = """the arm is a shortcut past `gamma_pq`, whose own fallback reads the same log\
+ tail: the two ways give `z` at most 2.3e-16 relative apart, measured over 3269 points, `a` from 200 to 5e307 and `ratio` from 1e-300 to 1e10"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/pit.rs"
+function = "chi2_ratio_as_normal"
+mutation = "replace > with >="
+line_has = "if a * phi > 700.0 {"
+kind = "tie"
+why = """parts only at `a phi == 700`, between two ways to the same `z` at most 2.3e-16\
+ relative apart"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "Breaks::fold_factor"
+mutation = "replace > with >="
+line_has = "(wn > 0.0 && wn.is_finite()).then_some(wn)"
+kind = "rounding"
+why = """only the sign of a zero in the saved ring differs. A scaled weight of 0 takes\
+ two groups with different references: a quantile fit whose first row, weight 1,\
+ has an indicator only, whose second, weight 1e100, a score only, and then a\
+ discounted weight of 1e-300, 0 in group 1's reference. At a `z` below 0 the\
+ mutant's entry holds -0.0 where the original's holds +0.0; every later sum is\
+ the same to the bit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/pit.rs"
+function = "chi2_ratio_as_normal"
+mutation = "replace < with <="
+line_has = "let phi = if s.abs() < 0.5 {"
+kind = "tie"
+why = """the two part only at `|s| = 0.5` exactly. There `S1 = 1`,\
+ `Z2 = 0.49999999999999994` rounds `s` to -0.5 with the ratio below 0.5, and the\
+ forms give `phi` one rounding apart, which then only picks the route at\
+ `a phi > 700`: at `df = 7248.358458773852`, z is -37.41075905636976 against\
+ -37.41075905636977, 1.9e-16 relative"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/read.rs"
+function = "f_upper"
+mutation = "replace < with <="
+line_has = "if x < 0.5 {"
+kind = "tie"
+why = """the two part only at `x == 0.5` exactly, a ratio of the statistic and the \
+degrees of freedom, where either side of the split reads the same tail"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/read.rs"
+function = "chi2_ln_p"
+mutation = "replace > with >="
+line_has = "while term > sum * f64::EPSILON * 0.5 {"
+kind = "tie"
+why = """the two part only where a term is exactly half an ulp's share of the sum, \
+two independently rounded doubles"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/read.rs"
+function = "chi2_ln_p"
+mutation = "replace * with /"
+line_has = "while term > sum * f64::EPSILON * 0.5 {"
+columns = [37]
+kind = "rounding"
+why = """the series stops where a term is under two ulps of the sum rather than half \
+of one: over 200,000 draws of `k` in 3..=300 and `h` to `1.5 k / 2 + 5` the sums \
+differ by at most 3.3 ulps"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/read.rs"
+function = "chi2_isf_newton"
+mutation = "replace < with <="
+line_has = "let upper = q < 0.5;"
+kind = "tie"
+why = """at `q == 0.5` exactly the two sides solve the same quantile by `ln Q` or by \
+`ln P`; only the rounding of the two differs"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/read.rs"
+function = "wald_on_chi2"
+mutation = "replace < with <="
+line_has = "1 if sf < 0.5 => {"
+kind = "tie"
+why = """at a tail of exactly 0.5 the normal quantile's square and the general \
+quantile are the same number up to their rounding"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/read.rs"
+function = "f_inv"
+mutation = "replace += with -="
+line_has = "a += 1.0;"
+kind = "loop"
+why = """`a` falls instead of rising, so `a < k / 2` never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/read.rs"
+function = "f_inv"
+mutation = "replace += with *="
+line_has = "a += 1.0;"
+kind = "loop"
+why = """`a * 1.0` leaves `a` unmoved, so `a < k / 2` never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/read.rs"
+function = "gamma_half_int"
+mutation = "replace -= with +="
+line_has = "s -= 1.0;"
+kind = "loop"
+why = """`s` rises instead of falling, so `s > 0.0` never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks/read.rs"
+function = "gamma_half_int"
+mutation = "replace -= with /="
+line_has = "s -= 1.0;"
+kind = "loop"
+why = """`s / 1.0` leaves `s` unmoved, so `s > 0.0` never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "part_mul"
+mutation = "replace += with *="
+line_has = "i += 4;"
+kind = "loop"
+why = """the row cursor starts at 0, which a product leaves at 0: the first \
+four rows are summed again and again, so nothing but the hang shows it"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/breaks.rs"
+function = "part_rows"
+mutation = "replace += with *="
+line_has = "j += 8;"
+kind = "loop"
+why = """the column cursor of the first row block starts at 0, which a \
+product leaves at 0: the first eight columns are summed again and again, so \
+nothing but the hang shows it"""

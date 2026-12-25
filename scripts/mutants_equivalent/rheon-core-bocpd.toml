@@ -1,14 +1,5 @@
 [[equivalent]]
 file = "crates/rheon-core/src/bocpd.rs"
-function = "BocpdCfg::psi0"
-mutation = "replace match guard v.len() == 1 with true"
-line_has = "Some(v) if v.len() == 1 => {"
-why = """`validate` admits a `prior_scale` of one value or of `d·d`, and the \
-arm above takes `d·d` first (at `d = 1` the two are one length), so the \
-guard is true wherever it is reached"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/bocpd.rs"
 function = "BocpdCfg::validate"
 mutation = "replace + with *"
 line_has = ".flat_map(|i| ((i + 1)..d).map(move |j| (i, j)))"
@@ -18,48 +9,12 @@ passes the tolerance"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/bocpd.rs"
-function = "Run::add"
-mutation = "replace > with >="
-line_has = "if !(w > 0.0 && n_new > 0.0) {"
-why = """the second `>`: `w > 0` and `n ≥ 0` make `n_new = n + w` positive, \
-so `>= 0` admits nothing more; the first `>` is caught \
-(`a_row_of_no_weight_moves_nothing_in_a_run`)"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/bocpd.rs"
-function = "Bocpd::read"
-mutation = "replace > with >="
-line_has = "if p > 0.0 {"
-why = """at `p = 0` the mutant's `ln 0 + ln π = −∞` is the `−∞` the \
-other branch gives: a log density is never `+∞`, and a NaN one makes the \
-row's normaliser NaN and the row null either way"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/bocpd.rs"
-function = "Bocpd::read"
-mutation = "replace > with >="
-line_has = "let short = if new.len() > 1 {"
-why = """`new` holds a slot more than the runs, and there is always a run \
-(`restore` refuses an empty vector and `prune` never drops `r = 0`), so \
-its length is at least 2 and both tests hold"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/bocpd.rs"
 function = "Bocpd::prune"
 mutation = "replace > with >="
 line_has = "if self.cfg.prune_below > 0.0 {"
 why = """at `prune_below = 0` every run passes `exp(l − z) >= 0` (the log \
 joint is finite or `−∞`, and `z` is finite here), so the retain keeps \
 them all"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/bocpd.rs"
-function = "<impl crate::OnlineModel for Bocpd>::step_row_into"
-mutation = "replace > with >="
-line_has = "let (rel, w_mean, w_rows) = if weight > 0.0 {"
-why = """at weight 0 the mutant's relative weight feeds only the update, \
-which the zero-weight return discards, and the mean and count it forms \
-are stored only past that return; the row's outputs do not read it"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/bocpd/held.rs"
@@ -96,14 +51,6 @@ why = """as the fold above: the product shifted left leaves the index's low bits
 
 [[equivalent]]
 file = "crates/rheon-core/src/bocpd.rs"
-function = "BocpdCfg::psi0_into"
-mutation = "replace match guard v.len() == 1 with true"
-line_has = "            Some(v) if v.len() == 1 => {"
-why = """the guard is asked only of a length that is neither `d·d` nor `d`, and \
-`validate`, which a new model and a load both run, refuses every such length but 1"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/bocpd.rs"
 function = "Run::add_student"
 mutation = "replace > with >="
 columns = [31]
@@ -131,38 +78,10 @@ is never 0"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/bocpd.rs"
-function = "<impl Clone for Work>::clone"
-mutation = "replace <impl Clone for Work>::clone -> Self with Default::default()"
-line_has = """
-impl Clone for Work {
-    fn clone(&self) -> Self {"""
-why = "the body is `Self::default()`, which is `Default::default()`"
-
-[[equivalent]]
-file = "crates/rheon-core/src/bocpd/held.rs"
-function = "<impl Clone for HeldZ>::clone"
-mutation = "replace <impl Clone for HeldZ>::clone -> Self with Default::default()"
-line_has = """
-impl Clone for HeldZ {
-    fn clone(&self) -> Self {"""
-why = "the body is `Self::default()`, which is `Default::default()`"
-
-[[equivalent]]
-file = "crates/rheon-core/src/bocpd/held.rs"
-function = "<impl Clone for LengthTerms>::clone"
-mutation = "replace <impl Clone for LengthTerms>::clone -> Self with Default::default()"
-line_has = """
-impl Clone for LengthTerms {
-    fn clone(&self) -> Self {"""
-why = "the body is `Self::default()`, which is `Default::default()`"
-
-[[equivalent]]
-file = "crates/rheon-core/src/bocpd.rs"
 function = "Bocpd::read_into"
 mutation = "replace > with >="
 line_has = "            if p > 0.0 {"
-why = """the two differ at `p = 0`, where `p.ln()` is `−∞` and the run's log \
-predictive is a number or `−∞`, so the sum is `−∞` either way"""
+why = "at `p = 0`, `ln p` is -inf and the sum is -inf either way"
 
 [[equivalent]]
 file = "crates/rheon-core/src/bocpd.rs"
@@ -177,8 +96,7 @@ file = "crates/rheon-core/src/bocpd.rs"
 function = "Bocpd::learn"
 mutation = "replace > with >="
 line_has = "        if self.runs.len() > self.max_runs() {"
-why = """the two differ where the runs number exactly the most the cap holds, and \
-`cap_runs` returns at once there (its own cut is that number or 2, the larger)"""
+why = "differs only at exactly the cap, where `cap_runs` returns at once"
 
 [[equivalent]]
 file = "crates/rheon-core/src/bocpd/held.rs"
@@ -193,18 +111,7 @@ file = "crates/rheon-core/src/bocpd/held.rs"
 function = "prune_keeps"
 mutation = "replace < with <="
 line_has = "    if (gap < lo) | (gap > hi) {"
-why = """they differ at `gap == lo` alone, `ln(prune_below) − 0.001`, where the \
-exponential is below `prune_below` and `gap > hi` is false: both answer no"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/bocpd/held.rs"
-function = "prune_keeps"
-mutation = "replace > with >="
-line_has = """
-        gap > hi
-    } else {"""
-why = """reached only with `gap < lo` or `gap > hi`, where `gap > hi` and \
-`gap >= hi` agree"""
+why = "differs at `gap == lo` alone, where both answer no"
 
 [[equivalent]]
 file = "crates/rheon-core/src/bocpd/held.rs"
@@ -219,3 +126,91 @@ function = "LengthTerms::gamma_and_ln_pi"
 mutation = "replace * with /"
 line_has = "            return (gamma_diff(nu, a), (nu * std::f64::consts::PI).ln());"
 why = "reached only where `nu` is NaN, and the logarithm is NaN either way"
+
+[[equivalent]]
+file = "crates/rheon-core/src/bocpd.rs"
+function = "scale_settled"
+mutation = "replace > with >="
+line_has = "let kish = if v2 > 0.0 { v1 / v2 * v1 } else { 0.0 };"
+why = """the two differ at `v2 = 0` alone, where no row is held or every weight is 0, \
+so `v1 = 0` and the mutant's size is NaN: the test on it is false, as it is of 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bocpd.rs"
+function = "<impl crate::OnlineModel for Bocpd>::predict_with"
+mutation = "delete field extra from struct crate::Step expression"
+line_has = "extra: None,"
+why = """the struct's `..Default::default()` gives the same `None`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bocpd/extras.rs"
+function = "BocpdCfg::validate_extras"
+mutation = "replace > with >="
+line_has = "if per > 0 && cap / per < 2 {"
+why = """`per` is 8 bytes times a run's words, at least `3 + 2d`, so it is never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bocpd/extras.rs"
+function = "Bocpd::log_predictive_known_var"
+mutation = "replace > with >="
+line_has = "if !(pv > 0.0 && pv.is_finite()) {"
+why = """`pv` is a variance of the row's, `s²` above 0 plus one not below 0, so it is \
+never 0, and were it, `ln pv` would leave `mode` not finite and the row refused \
+below all the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bocpd/extras.rs"
+function = "Bocpd::log_predictive_known_var"
+mutation = "replace && with ||"
+line_has = "if !(pv > 0.0 && pv.is_finite()) {"
+why = """a `pv` that only one of the two passes is infinite, or 0 or below: its log is \
+then infinite or NaN, `mode` is not finite, and `(lp.is_finite() && \
+mode.is_finite())` refuses the row as the early return does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bocpd/extras.rs"
+function = "Bocpd::read_known_var_into"
+mutation = "replace > with >="
+line_has = "if pre[i] > 0.0 {"
+why = """at `pre[i] = 0` the mutant takes `ln 0 + logpi`, which is `−∞`, the value the \
+other branch gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bocpd/extras.rs"
+function = "Bocpd::read_known_var_into"
+mutation = "replace > with >="
+line_has = "let short = if new.len() > 1 {"
+why = """`new` holds one entry a run and one for the run born on the row, two at \
+least, so both take the sum"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bocpd/hazard.rs"
+function = "NbHazardTable::ensure_len"
+mutation = "replace < with <="
+line_has = "if self.entries.len() < target {"
+why = """at `len == target` the mutant reserves 0 and pushes over an empty range"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bocpd/hazard.rs"
+function = "NbHazardTable::ensure_len"
+mutation = "replace - with +"
+line_has = "self.entries.reserve(target - self.entries.len());"
+why = """`reserve` sets spare capacity alone, and the pushes after it fill the table \
+to the same length"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bocpd/hazard.rs"
+function = "NbHazardTable::ensure_len"
+mutation = "replace - with /"
+line_has = "self.entries.reserve(target - self.entries.len());"
+why = """`reserve` sets spare capacity alone, and the pushes after it fill the table \
+to the same length"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/bocpd.rs"
+function = "scale_settled"
+mutation = "replace + with -"
+line_has = "let (v1, v2) = weights.fold((0.0f64, 0.0f64), |(a, b), &w| (a + w, b + w * w));"
+columns = [67]
+why = """the first sum is negated, and Kish's size is `v1 / v2 * v1`, the same \
+for `−v1`"""

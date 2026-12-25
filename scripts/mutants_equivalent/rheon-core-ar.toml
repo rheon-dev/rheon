@@ -1,0 +1,130 @@
+[[equivalent]]
+file = "crates/rheon-core/src/ar.rs"
+function = "<impl Clone for Work>::clone"
+mutation = "replace <impl Clone for Work>::clone -> Self with Default::default()"
+line_has = "Self::default()"
+why = """the body is `Self::default()`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ar.rs"
+function = "Ar::select_order"
+mutation = "replace > with >="
+line_has = "if !(w > 0.0 && kish > 0.0) {"
+columns = [16]
+why = """at `w = 0` Kish's size is 0 or absent, and the second test or the `?` above returns `None` all the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ar.rs"
+function = "Ar::select_order"
+mutation = "replace > with >="
+line_has = "let value = if rss > 0.0 {"
+why = """at `rss = 0` the logarithm is minus infinity, the value the other arm writes"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ar.rs"
+function = "Ar::inflation"
+mutation = "replace match guard n > 0.0 && !self.chosen[j].is_empty() with true"
+line_has = "(Some(q), Some(n)) if n > 0.0 && !self.chosen[j].is_empty() => {"
+why = """`orders[j]` is `Some` only where `recheck` left `chosen[j]` filled. A decay after \
+that can take the weight below the normal doubles, and Kish's `n` to 0, with the \
+order still chosen; `ratio` gives none unless `n > 0`, so the mutant reads NaN too. `restore` does not \
+check that `orders` and `chosen` pair: this is over the states a model writes"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ar.rs"
+function = "Ar::inflation"
+mutation = "replace && with ||"
+line_has = "(Some(q), Some(n)) if n > 0.0 && !self.chosen[j].is_empty() => {"
+why = """`orders[j]` is `Some` only where `recheck` left `chosen[j]` filled. A decay after \
+that can take the weight below the normal doubles, and Kish's `n` to 0, with the \
+order still chosen; `ratio` gives none unless `n > 0`, so the mutant reads NaN too. `restore` does not \
+check that `orders` and `chosen` pair: this is over the states a model writes"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ar.rs"
+function = "Ar::inflation"
+mutation = "replace > with >="
+line_has = "(Some(q), Some(n)) if n > 0.0 && !self.chosen[j].is_empty() => {"
+why = """`orders[j]` is `Some` only where `recheck` left `chosen[j]` filled. A decay after \
+that can take the weight below the normal doubles, and Kish's `n` to 0, with the \
+order still chosen; `ratio` gives none unless `n > 0`, so the mutant reads NaN too. `restore` does not \
+check that `orders` and `chosen` pair: this is over the states a model writes"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ar.rs"
+function = "<impl OnlineModel for Ar>::coef_variance"
+mutation = "replace match guard !self.chosen[j].is_empty() with true"
+line_has = "(true, Some(q), Some(n)) if !self.chosen[j].is_empty() => {"
+why = """`orders[j]` is `Some` only where `recheck` left `chosen[j]` filled"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ar.rs"
+function = "<impl OnlineModel for Ar>::spread_inflation_into"
+mutation = "replace match guard !self.chosen[j].is_empty() with true"
+line_has = "(Some(q), Some(n)) if !self.chosen[j].is_empty() => {"
+why = """`orders[j]` is `Some` only where `recheck` left `chosen[j]` filled"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ar.rs"
+function = "<impl OnlineModel for Ar>::read_key_holds"
+mutation = "replace match guard f.read_differs_at(stamp) with true"
+line_has = "Some(f) if f.read_differs_at(stamp) => f.read_key_holds(stamp, key),"
+why = """every fit takes every row, so where any fit's read differs, the first fit's does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ar.rs"
+function = "Ar::definite"
+mutation = "replace < with <="
+line_has = "if l.len() < n * n {"
+why = """`l` is the model's `work.l`, empty or already `n × n` for the model's `n`\
+(`select_order` sizes it the same): each form resizes it to `n × n` where\
+it is empty, and where it is `n × n` the resize does nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ar.rs"
+function = "Ar::definite"
+mutation = "replace * with +"
+line_has = "if l.len() < n * n {"
+why = """`l` is the model's `work.l`, empty or already `n × n` for the model's `n`\
+(`select_order` sizes it the same): each form resizes it to `n × n` where\
+it is empty, and where it is `n × n` the resize does nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ar.rs"
+function = "Ar::definite"
+mutation = "replace * with /"
+line_has = "if l.len() < n * n {"
+why = """`l` is the model's `work.l`, empty or already `n × n` for the model's `n`\
+(`select_order` sizes it the same): each form resizes it to `n × n` where\
+it is empty, and where it is `n × n` the resize does nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ar.rs"
+function = "Ar::definite"
+mutation = "replace > with >="
+line_has = "                if !(d > 0.0 && a > Self::DEFINITE * d) {"
+columns = [24]
+why = """at `d = 0` the pivot `a = d − s` is at most 0 and not above `1e-10 · d = 0`,\
+so the second clause refuses it as the first does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ar.rs"
+function = "Ar::definite"
+mutation = "replace > with >="
+line_has = "let a = d - s;\n            if !(d > 0.0 && a > Self::DEFINITE * d) {"
+columns = [20]
+why = "as on the centred form's line: at `d = 0` the second clause refuses the pivot"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ar.rs"
+function = "<impl OnlineModel for Ar>::window_could_outgrow"
+mutation = "replace <impl OnlineModel for Ar>::window_could_outgrow -> Option<usize> with None"
+line_has = """fn window_could_outgrow(&self, rows: usize, growth: crate::WindowGrowth) -> Option<usize> {
+        self.fits"""
+why = """each fit is a one-target `EwRidge` with no `ridge_scale` and no \
+`prior_weight`, so it has one Gram that no row parts and keeps no own size: \
+no snapshot in its ring grows, and `could_outgrow` answers `None`. Only in a \
+state saved before 2.2.0, windowed with no decay, whose snapshots lack the \
+Kish sum's low part, does it answer `Some`; they do not grow either, so the \
+pre-pass counts them too large and leaves the refusal to the ring, which \
+refuses the same rows"""

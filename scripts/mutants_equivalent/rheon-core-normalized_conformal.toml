@@ -1,0 +1,37 @@
+[[equivalent]]
+file = "crates/rheon-core/src/normalized_conformal.rs"
+function = "NormalizedConformal::push"
+mutation = "replace < with <="
+line_has = "if idx < self.sorted.len() {"
+why = """the evicted entry is in `sorted` (the debug assertion above), so `idx` is never its length"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/normalized_conformal.rs"
+function = "NormalizedConformal::push_decayed"
+mutation = "replace < with <="
+line_has = "if !(lam.is_finite() && lam > 0.0 && lam < 1.0) {"
+why = """`lam == 1.0` has returned above"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/normalized_conformal.rs"
+function = "NormalizedConformal::quantile"
+mutation = "replace < with <="
+line_has = "if !(coverage.is_finite() && coverage > 0.0 && coverage < 1.0) || self.sorted.is_empty() {"
+why = """at a coverage of 1 the rank is `n + 1`, past `n`, which the next test returns `None` for"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/normalized_conformal.rs"
+function = "NormalizedConformal::quantile"
+mutation = "replace > with >="
+line_has = "if !(total_w.is_finite() && total_w > 0.0) {"
+why = """a window that is not empty holds only weights of `MIN_POSITIVE` or more, so their sum is above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/normalized_conformal.rs"
+function = "NormalizedConformal::min_window_for_coverage"
+mutation = "replace < with <="
+line_has = "if n < 2 * from {"
+why = """the two part only where `n` is `2^(e+1)`. At `e` one under the top \
+power the next pass gives that same `2^(e+1)`: its `ceil((m - from) / d)` is no \
+larger, so it takes `from`. At the top power `2^(e+1)` is over `exact`, which \
+`least` already holds"""

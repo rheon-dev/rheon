@@ -102,10 +102,15 @@
 //! The statistics are allocated at the feature's first row that mixes the
 //! two kinds of value, `24 C + 4` bytes, derived from the observers there (a
 //! class's full statistics where every row was nonzero, none where every
-//! row was zero), which is what statistics kept from the leaf's first row
-//! would hold, to the bit; the cap is checked at that event. A stream with
-//! no exact zero never allocates them and its naive Bayes is the plain
-//! Gaussian, to the bit.
+//! row was zero); the cap is checked at that event. They are the nonzero
+//! rows' alone, each value clipped to the span ([`split::clip_span_sd`]) of
+//! the nonzero values before it pooled over the classes, which before the
+//! first zero is the clip the observers take. So at unit weights they are
+//! what statistics kept from the leaf's first row would hold, to the bit,
+//! in whatever row the first zero came; at unequal weights the span reads
+//! the nonzero rows' `W2` at each class's mean row weight `d`, no sum of
+//! their own squares being kept. A stream with no exact zero never
+//! allocates them and its naive Bayes is the plain Gaussian, to the bit.
 //!
 //! **Per-group memory cap (`max_state_bytes`).** Default 256 KB, at most
 //! the run's `max_total_bytes`. Packed state bytes are
@@ -686,7 +691,8 @@ struct ClfLeaf {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     mixed: Vec<u32>,
     /// Per mixed feature (in `mixed`'s order) and class, the statistics of
-    /// the class's nonzero values (`len == mixed.len() * n_classes`).
+    /// the class's nonzero values, each clipped to the span of those before
+    /// it (`len == mixed.len() * n_classes`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     nz: Vec<NzObs>,
     /// A leaf whose observers learned before the hurdle was kept (schema 72)
@@ -847,6 +853,7 @@ impl HurdlePool {
         f: usize,
         xf: f64,
     ) -> Self {
+        switches::pool();
         let col = &obs[f * nc..(f + 1) * nc];
         let (mut w, mut w2) = (0.0, 0.0);
         for (o, &w2c) in col.iter().zip(&leaf.w2[..nc]) {
@@ -937,8 +944,27 @@ impl HurdlePool {
                 f64::NEG_INFINITY
             };
         }
-        libm::log(p) + log_pdf_at(xf, mean, var)
+        libm::log(p) + switches::log_pdf_at(xf, mean, var)
     }
+}
+
+/// Whether every value a feature's class observers have seen is an exact zero;
+/// `None` before a row. Read from every class: an observer holds clipped
+/// values, so one class's nonzero values can all sit at 0. All classes' cannot,
+/// for a value is clipped only where the values before it have spread.
+#[cold]
+#[inline(never)]
+fn all_zero(col: &[GaussianObs]) -> Option<bool> {
+    let mut seen = None;
+    for o in col {
+        if o.n > 0.0 {
+            if o.min != 0.0 || o.max != 0.0 {
+                return Some(false);
+            }
+            seen = Some(true);
+        }
+    }
+    seen
 }
 
 /// Chan's merge of the classes' nonzero statistics: their pooled weight,
@@ -982,7 +1008,7 @@ struct SplitCand {
 /// Online Hoeffding tree classifier (see module documentation).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HoeffdingTreeClassifier {
-    cfg: HoeffdingTreeClassifierCfg,
+    pub(crate) cfg: HoeffdingTreeClassifierCfg,
     leaves: Vec<ClfLeaf>,
     branches: Vec<ClfBranch>,
     root: NodeRef,
@@ -1250,6 +1276,7 @@ impl HoeffdingTreeClassifier {
         tot: f64,
         scored: Option<u64>,
     ) -> Option<usize> {
+        switches::slow_read();
         let nc = self.cfg.n_classes;
         let mut best: Option<usize> = None;
         let mut best_v = f64::NEG_INFINITY;
@@ -1515,6 +1542,7 @@ impl HoeffdingTreeClassifier {
         scored: Option<u64>,
         out: &mut Step,
     ) -> Option<usize> {
+        switches::slow_read();
         let nc = self.cfg.n_classes;
         if self.cfg.merit_preprune {
             let mut best = 0usize;
@@ -1604,6 +1632,7 @@ impl HoeffdingTreeClassifier {
                         } else {
                             #[cfg(test)]
                             NB_SCORED_DIVIDED.set(NB_SCORED_DIVIDED.get() + 1);
+                            switches::slow_read();
                             row[cc].var_at_denom(d) > 0.0
                         }
                     }
@@ -1927,31 +1956,49 @@ impl HoeffdingTreeClassifier {
         }
     }
 
-    /// Whether `x` (feature `f`, a row of class `c`) is the first row at the
-    /// leaf to mix an exact zero with a nonzero value on `f`. Until then the
-    /// feature's rows are all zero or all nonzero, so any class's observer
-    /// that has a row tells which: its `min` and `max` are both 0 exactly
-    /// when its values are.
+    /// Whether `xf`, a row of class `c`, is the first row at the leaf to mix
+    /// an exact zero with a nonzero value on feature `f`; not where the leaf
+    /// has no row yet. [`all_zero`]'s question, asked by what `xf` leaves of
+    /// it. After a zero: whether any class has seen another value, for which
+    /// every class is read, and an empty one holds zeros, so the bits but the
+    /// sign's in one word. After a nonzero value: whether none has though
+    /// there were rows, which `c`'s own observer nearly always answers.
     #[inline]
     fn first_mix(obs: &[GaussianObs], nc: usize, f: usize, c: usize, xf: f64) -> bool {
-        let o = &obs[f * nc + c];
-        let o = if o.n > 0.0 {
-            o
+        if xf == 0.0 {
+            let seen = |o: &GaussianObs| o.min.to_bits() | o.max.to_bits();
+            let col = &obs[f * nc..(f + 1) * nc];
+            col.iter().fold(0, |any, o| any | seen(o)) << 1 != 0
         } else {
-            match obs[f * nc..(f + 1) * nc].iter().find(|o| o.n > 0.0) {
-                Some(o) => o,
-                None => return false,
-            }
+            let o = &obs[f * nc + c];
+            o.min == 0.0 && o.max == 0.0 && all_zero(&obs[f * nc..(f + 1) * nc]) == Some(true)
+        }
+    }
+
+    /// Fold the nonzero value `xf` of a row of class `c` at `weight` into a
+    /// feature's nonzero statistics `nz`, held to the span of those before it
+    /// where the observers clip (`clipped`; `col` its observers, `w2` the
+    /// classes' `W2`).
+    #[inline(never)]
+    fn hold_nonzero(
+        nz: &mut [NzObs],
+        (col, w2): (&[GaussianObs], &[f64]),
+        (xf, c, weight): (f64, usize, f64),
+        clipped: bool,
+    ) {
+        let kept = if clipped {
+            split::clip_to_nonzero_span(nz, col, w2, xf)
+        } else {
+            xf
         };
-        let zero_so_far = o.min == 0.0 && o.max == 0.0;
-        zero_so_far != (xf == 0.0)
+        nz[c].update(kept, weight);
     }
 
     /// Start feature `f`'s nonzero statistics at slot `j` of the leaf's
     /// mixed features, from what its observers hold before the first mixed
     /// row: a class's full statistics where the feature's rows were all
-    /// nonzero, none where they were all zero. So they are what statistics
-    /// kept from the leaf's first row would hold, to the bit.
+    /// nonzero, none where they were all zero. Every nonzero row before it is
+    /// in them as [`split::clip_to_nonzero_span`] holds each one after it.
     #[cold]
     #[inline(never)]
     fn mix(
@@ -1963,10 +2010,7 @@ impl HoeffdingTreeClassifier {
         f: usize,
     ) {
         let col = &obs[f * nc..(f + 1) * nc];
-        let zero_so_far = col
-            .iter()
-            .find(|o| o.n > 0.0)
-            .is_some_and(|o| o.min == 0.0 && o.max == 0.0);
+        let zero_so_far = all_zero(col) == Some(true);
         mixed.insert(j, f as u32);
         let at = j * nc;
         nz.splice(
@@ -2394,17 +2438,32 @@ impl HoeffdingTreeClassifier {
                     None
                 };
             if hurdle && !*plain_nb {
+                let clipped = !self.legacy_v210_split_rules;
                 let mut j = 0usize;
-                for (f, &xf) in x.iter().enumerate().take(k) {
-                    if j < mixed.len() && mixed[j] as usize == f {
+                // The next mixed feature, `mixed[j]`, or none.
+                let at = |mixed: &[u32], j: usize| mixed.get(j).map_or(usize::MAX, |&f| f as usize);
+                let mut next = at(mixed, 0);
+                for (f, &xf) in x[..k].iter().enumerate() {
+                    if f == next {
                         if xf != 0.0 {
-                            nz[j * nc + c].update(xf, weight);
+                            Self::hold_nonzero(
+                                &mut nz[j * nc..(j + 1) * nc],
+                                (&obs[f * nc..(f + 1) * nc], w2),
+                                (xf, c, weight),
+                                clipped,
+                            );
                         }
                         j += 1;
+                        next = at(mixed, j);
                     } else if Self::first_mix(obs, nc, f, c, xf) {
                         Self::mix(obs, mixed, nz, nc, j, f);
                         if xf != 0.0 {
-                            nz[j * nc + c].update(xf, weight);
+                            Self::hold_nonzero(
+                                &mut nz[j * nc..(j + 1) * nc],
+                                (&obs[f * nc..(f + 1) * nc], w2),
+                                (xf, c, weight),
+                                clipped,
+                            );
                         }
                         j += 1;
                         grew = true;
@@ -2923,9 +2982,80 @@ impl OnlineModel for HoeffdingTreeClassifier {
 #[cfg(test)]
 #[path = "hoeffding_tree_classifier/mutant_tests.rs"]
 mod mutant_tests;
+
+#[cfg(test)]
+mod switches {
+    thread_local! {
+        pub(super) static TAKEN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+        pub(super) static SLOW: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+    thread_local! {
+        pub(super) static POOLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+    thread_local! {
+        pub(super) static COLD_CLIPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+    thread_local! {
+        pub(super) static NZ_CLAMPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+    /// A nonzero value that left [`super::split::clip_to_nonzero_span`]'s
+    /// short cut for the exact clamp.
+    pub(super) fn nz_clamp() {
+        NZ_CLAMPS.with(|n| n.set(n.get() + 1));
+    }
+    /// A row's clip plan that left its short form for the exact clamp.
+    pub(super) fn cold_clip() {
+        COLD_CLIPS.with(|n| n.set(n.get() + 1));
+    }
+    /// A mixed feature's statistics of every class, pooled.
+    pub(super) fn pool() {
+        POOLS.with(|n| n.set(n.get() + 1));
+    }
+    /// A read that left its short form: no class had a finite score, or a
+    /// variance had to be formed to know it is above 0, or a class without
+    /// rows sent `first_mix` to another's.
+    pub(super) fn slow_read() {
+        SLOW.with(|n| n.set(n.get() + 1));
+    }
+    /// [`super::log_pdf_at`] for a hurdle factor read by two logarithms,
+    /// counted under test: an ordinary row takes the one-logarithm form.
+    pub(super) fn log_pdf_at(x: f64, mean: f64, v: f64) -> f64 {
+        TAKEN.with(|n| n.set(n.get() + 1));
+        super::log_pdf_at(x, mean, v)
+    }
+}
+#[cfg(not(test))]
+mod switches {
+    pub(super) use super::log_pdf_at;
+    #[inline(always)]
+    pub(super) fn slow_read() {}
+    #[inline(always)]
+    pub(super) fn pool() {}
+    #[inline(always)]
+    pub(super) fn cold_clip() {}
+    #[inline(always)]
+    pub(super) fn nz_clamp() {}
+}
+
+#[cfg(test)]
+#[path = "hoeffding_tree_classifier/survivors_tests.rs"]
+mod survivors_tests;
+
 #[cfg(test)]
 #[path = "hoeffding_tree_classifier/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "hoeffding_tree_classifier/clip_tests.rs"]
+mod clip_tests;
+
+#[cfg(test)]
+#[path = "hoeffding_tree_classifier/em_tests.rs"]
+mod em_tests;
+
+#[cfg(test)]
+#[path = "hoeffding_tree_classifier/feature_column_tests.rs"]
+mod feature_column_tests;
 
 #[cfg(test)]
 #[path = "hoeffding_tree_classifier/kish_leftovers_tests.rs"]

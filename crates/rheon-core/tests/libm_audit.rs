@@ -326,19 +326,25 @@ const AUDIT: &[Entry] = &[
         path: "rheon-core/src/dynamic_factor/filter.rs",
         case: Case::DiscreteOutcome,
         fns: &["log"],
-        note: "the start's EM stopping rule and likelihood-ratio test read the log-density",
+        note: "the start's EM stopping rule and its test read the log-density",
     },
     Entry {
         path: "rheon-core/src/dynamic_factor/lin.rs",
         case: Case::DiscreteOutcome,
         fns: &["log"],
-        note: "the log-determinant in the start's likelihood-ratio test",
+        note: "the log-determinant in the density the start's test reads",
     },
     Entry {
         path: "rheon-core/src/dynamic_factor/start.rs",
         case: Case::DiscreteOutcome,
         fns: &["log"],
-        note: "the start's independent-series null in its likelihood-ratio test",
+        note: "the series' units in the log-likelihood EM stops by",
+    },
+    Entry {
+        path: "rheon-core/src/dynamic_factor/trial.rs",
+        case: Case::DiscreteOutcome,
+        fns: &["exp", "lgamma", "log", "log1p"],
+        note: "the evidence that starts the model, against its level",
     },
     Entry {
         path: "rheon-core/src/ensemble/boosting.rs",
@@ -375,6 +381,12 @@ const AUDIT: &[Entry] = &[
         case: Case::NoPlatformCounterpart,
         fns: &["erfc"],
         note: "the normal distribution function in the logit gate's expected error of a probability",
+    },
+    Entry {
+        path: "rheon-core/src/gramfit/shard_merge/whole.rs",
+        case: Case::NoPlatformCounterpart,
+        fns: &["scalbn"],
+        note: "Rust f64 has no scalbn method",
     },
     Entry {
         path: "rheon-core/src/hat/classifier.rs",
@@ -515,6 +527,12 @@ const AUDIT: &[Entry] = &[
         note: "Andrews/Ramsay weights drive the redescending IRLS refit's converged() stop at the rounding and feed the saved Gram",
     },
     Entry {
+        path: "rheon-core/src/robust/quantile_band.rs",
+        case: Case::DiscreteOutcome,
+        fns: &["exp"],
+        note: "the band's table, built once a level, and its threshold, which decides whether a row is a least-squares row",
+    },
+    Entry {
         path: "rheon-core/src/root.rs",
         case: Case::NoPlatformCounterpart,
         fns: &["scalbn"],
@@ -545,10 +563,16 @@ const AUDIT: &[Entry] = &[
         note: "continuous VW invariant step; move to f64::exp_m1 on macOS sgd_variants refresh",
     },
     Entry {
+        path: "rheon-core/src/sgt.rs",
+        case: Case::DiscreteOutcome,
+        fns: &["tanh"],
+        note: "a certain row's Hessian feeds a leaf's steps and discrete F-test splits",
+    },
+    Entry {
         path: "rheon-core/src/sgt/classifier.rs",
         case: Case::DiscreteOutcome,
-        fns: &["exp"],
-        note: "SGT classifier sigmoid/softmax probabilities feed gradients/Hessians into discrete F-test splits",
+        fns: &["exp", "log"],
+        note: "SGT classifier sigmoid/softmax probabilities and margins feed gradients/Hessians into discrete F-test splits",
     },
     Entry {
         path: "rheon-core/src/special.rs",

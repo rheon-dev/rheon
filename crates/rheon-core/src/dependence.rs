@@ -1058,7 +1058,7 @@ impl Dependence {
             let base_t = t * nm * k;
             // Miller-Madow's count: Kish's size of the target's weights.
             let tw2 = live_tw2[t];
-            let mm_n = (want_mi_mm && tw2 > 0.0).then(|| tw * tw / tw2);
+            let mm_n = (want_mi_mm && tw2 > 0.0).then_some(tw * tw / tw2);
 
             for j in 0..k {
                 // MI & MI_MM
@@ -2621,3 +2621,12 @@ impl OnlineModel for Dependence {
         self.cfg.n_targets * self.cfg.measures.len() * self.cfg.n_features
     }
 }
+
+#[cfg(test)]
+mod survivor_read_tests;
+#[cfg(test)]
+mod survivor_state_tests;
+#[cfg(test)]
+mod survivor_tests;
+#[cfg(test)]
+mod survivor_unit_tests;

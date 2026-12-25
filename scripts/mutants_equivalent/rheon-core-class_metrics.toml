@@ -1,14 +1,5 @@
 [[equivalent]]
 file = "crates/rheon-core/src/class_metrics.rs"
-function = "ReliabilityBins::mce"
-mutation = "replace > with >="
-line_has = """        for b in &self.bins {
-            if b.weight_sum > 0.0 {
-                let gap"""
-why = """an empty bin's gap is `0/0 - 0/0`, a NaN, which `f64::max` passes over"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/class_metrics.rs"
 function = "ClassMetrics::roc_auc"
 mutation = "replace || with &&"
 line_has = """
@@ -31,8 +22,7 @@ line_has = """
         let w_pos: f64 = pos.iter().map(|c| c.1).sum();
         let w_neg: f64 = neg.iter().map(|c| c.1).sum();
         if w_pos <= 0.0 || w_neg <= 0.0 {"""
-why = """reached only with both classes' weights above 0, and each digest holds \
-every such row, so both sums are above 0 and neither operator returns"""
+why = "both classes have weight above 0 here, so both digest sums are above 0"
 
 [[equivalent]]
 file = "crates/rheon-core/src/class_metrics.rs"
@@ -58,8 +48,7 @@ line_has = """
         let w_pos: f64 = pos.iter().map(|c| c.1).sum();
         let w_neg: f64 = neg.iter().map(|c| c.1).sum();
         if w_pos <= 0.0 || w_neg <= 0.0 {"""
-why = """reached only with both classes' weights above 0, and each digest holds \
-every such row, so both sums are above 0 and neither operator returns"""
+why = "both classes have weight above 0 here, so both digest sums are above 0"
 
 [[equivalent]]
 file = "crates/rheon-core/src/class_metrics.rs"
@@ -75,9 +64,7 @@ function = "ClassMetrics::pr_auc"
 mutation = "replace > with =="
 columns = [28]
 line_has = "        while pi > 0 || ni > 0 {"
-why = """the mutant `ni` side holds only where the loop's other side does, or ends \
-the loop early with negatives left and every positive counted: further \
-negatives add nothing to the average precision"""
+why = "differs only by ending early once every positive is counted; further negatives add nothing to the average precision"
 
 [[equivalent]]
 file = "crates/rheon-core/src/class_metrics.rs"
@@ -85,9 +72,7 @@ function = "ClassMetrics::pr_auc"
 mutation = "replace > with <"
 columns = [28]
 line_has = "        while pi > 0 || ni > 0 {"
-why = """the mutant `ni` side holds only where the loop's other side does, or ends \
-the loop early with negatives left and every positive counted: further \
-negatives add nothing to the average precision"""
+why = "differs only by ending early once every positive is counted; further negatives add nothing to the average precision"
 
 [[equivalent]]
 file = "crates/rheon-core/src/class_metrics.rs"

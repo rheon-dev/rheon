@@ -5,7 +5,9 @@
 
 use rheon_core::Decay;
 
-use super::{Unmet, half_life_need, half_life_of, projected_figure, settled_weight, solve_floor};
+use super::{
+    Notified, Unmet, half_life_need, half_life_of, projected_figure, settled_weight, solve_floor,
+};
 use crate::spec::{ModelKind, Spec};
 
 /// Where a readiness warning sends its reader: the reference section on
@@ -439,6 +441,55 @@ fn unsolved_bound_notice(spec: &Spec, decay: Decay, at: &Unmet, p: f64, unmet: &
     )
 }
 
+/// Say once that the Kish size `kish` a `quantile` instance's rows tend to is
+/// under the `need` its coefficients take.
+pub(super) fn unidentified(said: &mut Notified, spec: &Spec, decay: Decay, kish: f64, need: f64) {
+    if kish > 1.0 && kish < need {
+        said.unreachable = true;
+        said.restart_waits();
+        said.raise(unidentified_notice(spec, decay, kish, need));
+    }
+}
+
+/// The warning that a `quantile` spec's predictions have been withheld as
+/// `not_identified` for a half-life past 95% settled, and stay so: the rows'
+/// Kish size, projected at their spacing and weight so far to `kish`, tops
+/// out under the `need` its coefficients take. Kish's size of an unbroken
+/// stream a decay `λ` apart is `(1 + λ)/(1 − λ)`, so it reaches `need` at
+/// `λ = (need − 1)/(need + 1)`.
+fn unidentified_notice(spec: &Spec, decay: Decay, kish: f64, need: f64) -> String {
+    use crate::figures::{Round, three_figures};
+    // The rows' spacing in half-lives, from the `λ` that gives `kish`.
+    let lives = |n: f64| -((n - 1.0) / (n + 1.0)).log2();
+    let half_life = half_life_of(decay) * lives(kish) / lives(need);
+    let to =
+        decay_above(spec, decay, half_life).map_or_else(String::new, |v| format!(" above {v}"));
+    let decay_name = match decay {
+        Decay::Lam(_) => "lam",
+        Decay::Halflife(_) => "half_life",
+    };
+    let (faster, at_rate) = if spec.clock.is_some() {
+        (
+            " unless the rows come faster",
+            "At the row rate seen so far",
+        )
+    } else {
+        ("", "At this decay")
+    };
+    let k = spec.k() + usize::from(spec.fit_intercept);
+    let s = if k == 1 { "" } else { "s" };
+    format!(
+        "{}every prediction has been withheld (withheld_reason \"not_identified\") for the last \
+         half-life, with the model within 5% of its steady state. {at_rate}, the rows' effective \
+         number (Kish's size) tops out near {}, below the {} that the model's {k} coefficient{s} \
+         need, so predictions stay withheld{faster}. Increase {decay_name}{to}, or use fewer \
+         features, as {READY_LINK} explains.",
+        instance_name(spec, decay),
+        three_figures(kish, Round::Down),
+        three_figures(need, Round::Up),
+    )
+}
+
 /// `max_error_inflation` as a warning names it: as the spec wrote it, or,
 /// where the spec left it out, its default (√2 for `ewridge`) to three
 /// figures, said to be the default.
@@ -524,3 +575,7 @@ pub(super) fn unstable_rate_notice(spec: &Spec, target: &str) -> String {
         spec.k()
     )
 }
+
+#[cfg(test)]
+#[path = "unmet_floor_tests.rs"]
+mod tests;

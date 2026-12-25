@@ -10,7 +10,11 @@
 //!        the first with f(θ') ≥ f(θ) + 10⁻⁴ ∇fᵀ(θ' − θ)
 //! ```
 //!
-//! from the best point of a small grid (each projected onto the set). It
+//! from the best point of a small grid (each projected onto the set). Where
+//! a parameter has no information -- `b` wherever `a = g = 0`, where every
+//! `R_t` is the targets' own whatever `b` is -- its score is 0 too, and the
+//! step is in the others alone (`informed`): the likelihood may still rise in
+//! them. It
 //! runs to the rounding: it stops after the iteration that moves no
 //! parameter by more than `10⁻¹⁰` or `f` by more than `10⁻¹² (1 + |f|)`,
 //! when no step ascends, or at 100 iterations. How it stopped decides
@@ -373,6 +377,38 @@ fn grid(p: usize) -> Vec<Vec<f64>> {
     out
 }
 
+/// The score `g` and information `h` at `theta` as a step reads them, with a
+/// parameter of which the rows say nothing set apart: its score, row and
+/// column 0 and its diagonal the largest of the others', or 1. A step solved in
+/// them leaves that parameter where it is and the others' as solved without
+/// it, where `h` itself has no solution; and `h` is a metric to project in, on
+/// whose scale that parameter counts as the best known does.
+///
+/// `b` is one wherever the feedback is 0 (`a = 0`, and `g = 0` in the
+/// asymmetric model): every `Q_t` is `Q̄` then, whatever `b` is. That is read
+/// from `theta`. At `b > 0` the recursion forms `(1 − b) Q̄ + b Q̄`, which is
+/// `Q̄` only to rounding, so its information is a residue of some `1e-31` and
+/// its score one of `1e-17`: a step of `1e15` either way, by the sign of a
+/// rounding. Any other parameter is one where its information is exactly 0.
+pub(super) fn informed(theta: &[f64], g: &[f64], h: &[f64]) -> (Vec<f64>, Vec<f64>) {
+    let p = theta.len();
+    let (mut g, mut h) = (g.to_vec(), h.to_vec());
+    if theta[0] == 0.0 && theta.get(2).is_none_or(|g| *g == 0.0) {
+        g[1] = 0.0;
+        for i in 0..p {
+            h[p + i] = 0.0;
+            h[i * p + 1] = 0.0;
+        }
+    }
+    let most = (0..p).map(|i| h[i * p + i]).fold(0.0, f64::max);
+    for i in 0..p {
+        if h[i * p + i] == 0.0 {
+            h[i * p + i] = if most > 0.0 { most } else { 1.0 };
+        }
+    }
+    (g, h)
+}
+
 /// Maximize the buffer's likelihood over the set with `δ` as the targets
 /// give it; `None` where no grid point has a finite value.
 pub(super) fn fit(rows: &Rows<'_>, p: usize, delta: f64, work: &mut Work) -> Option<Fit> {
@@ -394,6 +430,7 @@ pub(super) fn fit(rows: &Rows<'_>, p: usize, delta: f64, work: &mut Work) -> Opt
         let Some((f, g, h)) = objective(rows, &theta, true, work) else {
             break;
         };
+        let (g, h) = informed(&theta, &g, &h);
         let mut hr = h.clone();
         for i in 0..p {
             hr[i * p + i] += 1e-10 * h[i * p + i];
@@ -503,18 +540,20 @@ pub(super) fn fit(rows: &Rows<'_>, p: usize, delta: f64, work: &mut Work) -> Opt
 }
 
 /// The gain the projected Newton step predicts at `theta`: `gᵀΔ − ½
-/// ΔᵀGΔ`, `Δ = Proj_G(θ + G⁻¹g) − θ`; infinite where `G` does not solve.
+/// ΔᵀGΔ`, `Δ = Proj_G(θ + G⁻¹g) − θ`, in the parameters that have
+/// information ([`informed`]); infinite where `G` does not solve in them.
 pub(super) fn projected_gain(theta: &[f64], g: &[f64], h: &[f64], c: &[f64]) -> f64 {
     let p = theta.len();
-    let mut hr = h.to_vec();
+    let (g, h) = informed(theta, g, h);
+    let mut hr = h.clone();
     for i in 0..p {
         hr[i * p + i] += 1e-10 * h[i * p + i];
     }
-    let Some(d) = solve_small(&hr, p, g) else {
+    let Some(d) = solve_small(&hr, p, &g) else {
         return f64::INFINITY;
     };
     let trial: Vec<f64> = theta.iter().zip(&d).map(|(t, d)| t + d).collect();
-    let full = project(&trial, h, c, PERSISTENCE_CAP);
+    let full = project(&trial, &h, c, PERSISTENCE_CAP);
     let delta: Vec<f64> = full.iter().zip(theta).map(|(a, b)| a - b).collect();
     let lin: f64 = g.iter().zip(&delta).map(|(g, d)| g * d).sum();
     let quad: f64 = (0..p)
@@ -522,3 +561,6 @@ pub(super) fn projected_gain(theta: &[f64], g: &[f64], h: &[f64], c: &[f64]) -> 
         .sum();
     (lin - 0.5 * quad).abs()
 }
+
+#[cfg(test)]
+mod mutant_tests;

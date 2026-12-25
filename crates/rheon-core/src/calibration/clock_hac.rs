@@ -339,12 +339,13 @@ impl ClockHac {
             && self.origin.is_none_or(f64::is_finite)
             && self.bread.iter().chain(&self.meat).all(|v| v.is_finite())
             && self.window.is_some() == self.meat_w.is_some()
-            // The window's meat need not be positive: its lags weigh at 1.
+            // Neither meat need be positive. The window's lags weigh at 1; and
+            // Bartlett's is a square only in exact arithmetic: rows of one
+            // stamp whose scores cancel, residuals of 0.1, 0.1, 0.1 and -0.3,
+            // leave a rounding below 0, which `wald` reads as no variance.
             && self.meat_w.is_none_or(|m| m.iter().all(|v| v.is_finite()))
             && self.bread[0] >= 0.0
             && self.bread[3] >= 0.0
-            && self.meat[0] >= 0.0
-            && self.meat[3] >= 0.0
             && Self::bytes_for(self.ring.len()) <= self.cap_bytes
             && self.over.is_none_or(|b| b > self.cap_bytes)
             && self
@@ -857,6 +858,33 @@ mod tests {
         (*state >> 11) as f64 / (1u64 << 53) as f64 - 0.5
     }
 
+    /// Rows of one stamp whose scores cancel have a long-run variance of 0,
+    /// and its running sum lands a rounding either side: the state is one a
+    /// load takes, its Wald is withheld, and the next row goes on from it. A
+    /// sum that is no number is damage, as is a design below 0.
+    #[test]
+    fn a_meat_a_rounding_below_zero_is_sound() {
+        let mut c = ClockHac::new(3.0, None, DEFAULT_STATE_BYTES);
+        for y in [0.1, 0.1, 0.1, -0.3] {
+            assert!(c.try_update(0.0, y, 1.0, 1.0, 0.0, None));
+        }
+        assert!(c.meat[0] < 0.0 && c.meat[0] > -1e-15, "{:?}", c.meat);
+        assert!(c.has_shape(3.0, None));
+        assert_eq!(c.wald(0.1, 0.1), None);
+        for pred in [1.0, -1.0, 0.5] {
+            assert!(c.try_update(pred, 2.0 * pred + 0.3, 1.0, 1.0, 5.0, None));
+        }
+        assert!(c.meat[0] > 0.0 && c.wald(0.1, 0.1).is_some());
+        for i in [0, 3] {
+            let mut bad = c.clone();
+            bad.meat[i] = f64::NAN;
+            assert!(!bad.has_shape(3.0, None), "meat {i}");
+            let mut bad = c.clone();
+            bad.bread[i] = -1.0;
+            assert!(!bad.has_shape(3.0, None), "bread {i}");
+        }
+    }
+
     /// On a unit-step numeric clock `t = 0, 1, 2, ...`, bandwidth `B = 2 * E`
     /// with `w(dt) = 1 - dt / B` for `0 <= dt < B` equals discrete Newey-West
     /// Bartlett HAC at `maxlags = 2 * E - 1` (`1 - l / (L + 1)`) to rounding!
@@ -1105,3 +1133,6 @@ mod tests {
         assert!(checked > 200, "checked={checked}");
     }
 }
+
+#[cfg(test)]
+mod mutant_tests;

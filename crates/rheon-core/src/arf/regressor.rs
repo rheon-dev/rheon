@@ -40,6 +40,13 @@ use crate::model::{
 use crate::philox::{DrawStream, LANE_ARF_POISSON, LANE_ARF_SUBSPACE};
 use crate::tree_columns::{BranchCols, Lists, QoCols, VarCols, all_of_len, flatten, link, unlink};
 
+// Scans of a leaf's whole observed weight, which the guard spares between
+// attempts: what its test counts.
+#[cfg(test)]
+thread_local! {
+    static EXACT_SCANS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 /// Packed forest-level header bytes.
 const ARF_REG_FOREST_HEADER_BYTES: u64 = 64;
 /// Packed per-target fixed header bytes (`target_weight`, `rows_learned`).
@@ -794,6 +801,8 @@ impl ArfRegTree {
         stream_id: u64,
         seq: &mut u64,
     ) {
+        #[cfg(test)]
+        EXACT_SCANS.with(|c| c.set(c.get() + 1));
         let (w_obs, w2_obs, n_slots) = {
             let Some(obs) = self.leaves[li].obs.as_deref() else {
                 return;
@@ -2275,3 +2284,6 @@ mod tests {
 #[cfg(test)]
 #[path = "regressor/mutant_tests.rs"]
 mod mutant_tests;
+
+#[cfg(test)]
+mod split_tests;

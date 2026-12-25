@@ -14,13 +14,6 @@ why = """as the line above: `s` is ±1, and `x / ±1` is `x * ±1` exactly"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/seqtest.rs"
-function = "<impl OnlineModel for SeqTest>::step_row_into"
-mutation = "replace > with >="
-line_has = "if s > 0.0 {"
-why = """`s` is ±1, never 0 (a zero target continues above), so `>` and `>=` agree"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/seqtest.rs"
 function = "SeqTest::outputs_into"
 mutation = "replace * with +"
 line_has = "pred.reserve(SLOTS * m);"
@@ -34,3 +27,19 @@ function = "SeqTest::outputs_into"
 mutation = "replace * with /"
 line_has = "pred.reserve(SLOTS * m);"
 why = """as `replace * with +` here: a capacity, not a value"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/seqtest.rs"
+function = "<impl OnlineModel for SeqTest>::step_row_into"
+mutation = "replace | with ^"
+line_has = "self.n_pos[j] += f64::from_bits((up * ONE) | (down * NEG_ZERO));"
+why = """one of `up` and `down` is 0, so one side of the `|` is 0 and `^` gives \
+the same bits"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/seqtest.rs"
+function = "<impl OnlineModel for SeqTest>::step_row_into"
+mutation = "replace | with ^"
+line_has = "self.n_neg[j] += f64::from_bits((down * ONE) | (up * NEG_ZERO));"
+why = """one of `up` and `down` is 0, so one side of the `|` is 0 and `^` gives \
+the same bits"""

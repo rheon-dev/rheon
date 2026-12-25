@@ -66,7 +66,7 @@
 //! (`EwRidge::set_identify_limit`) can still withhold a row whose own
 //! leverage is large; a remedy lifts only the shared ceiling.
 
-use rheon_core::Decay;
+use rheon_core::{Decay, Robust};
 
 use super::unmet::{kish_needed, solve_floor};
 use super::unmet_floor::{decay_above, instance_name, max_label};
@@ -128,6 +128,57 @@ pub(crate) fn unreachable_gate_notices(spec: &Spec) -> Vec<String> {
                     fewest: &fewest,
                 };
                 at.notice()
+            })
+        })
+        .collect()
+}
+
+/// The rows by Kish's size a `quantile` fit is served from
+/// ([`Robust::quantile_rows_needed`]); `None` for another kind.
+pub(super) fn quantile_need(spec: &Spec) -> Option<f64> {
+    matches!(spec.model, ModelKind::Quantile { .. }).then(|| {
+        let k = spec.k() + usize::from(spec.fit_intercept);
+        Robust::quantile_rows_needed(k, spec.fit_intercept)
+    })
+}
+
+/// The same for a `quantile` spec, whose predictions are withheld as
+/// `not_identified` until its rows' Kish size carries its coefficients: one
+/// notice per half-life at which a row clock's ceiling `(1 + λ)/(1 - λ)` is
+/// under that size. With a clock or a weight column nothing is certain
+/// before the rows (the module docs), and the stream's own notice speaks
+/// (`unmet_floor::unidentified_notice`).
+pub(crate) fn unreachable_quantile_notices(spec: &Spec) -> Vec<String> {
+    let Some(need) = quantile_need(spec) else {
+        return Vec::new();
+    };
+    if spec.clock.is_some() || spec.weight.is_some() {
+        return Vec::new();
+    }
+    spec.decays()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|(_, decay)| {
+            let ceiling = geometric_kish(decay.factor(1.0));
+            (ceiling < need * (1.0 - SLACK)).then(|| {
+                let k = spec.k() + usize::from(spec.fit_intercept);
+                let half_life = 1.0 / -((need - 1.0) / (need + 1.0)).log2();
+                let to = decay_above(spec, decay, half_life)
+                    .map_or_else(String::new, |v| format!(" above {v}"));
+                let name = match decay {
+                    Decay::Lam(_) => "lam",
+                    Decay::Halflife(_) => "half_life",
+                };
+                format!(
+                    "{}every prediction stays withheld (withheld_reason \"not_identified\"): {} keeps \
+                     the rows' effective number (Kish's size) below {}, and the model's {} need {}. \
+                     Increase {name}{to}, or use fewer features, as {READY_LINK} explains.",
+                    instance_name(spec, decay),
+                    decay_label(decay),
+                    three_figures(ceiling, Round::Up),
+                    coefficients(k),
+                    three_figures(need, Round::Up),
+                )
             })
         })
         .collect()
@@ -377,7 +428,7 @@ impl Shut<'_> {
                         hi = mid;
                     }
                 }
-                (lo > 0.0).then(|| std::f64::consts::LN_2 / lo)
+                (lo > 0.0).then_some(std::f64::consts::LN_2 / lo)
             }
         }
     }
@@ -457,3 +508,11 @@ impl JoinOr for Vec<String> {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "gate_reach/cd_tests.rs"]
+mod cd_tests;
+
+#[cfg(test)]
+#[path = "gate_reach_quantile_tests.rs"]
+mod quantile_tests;

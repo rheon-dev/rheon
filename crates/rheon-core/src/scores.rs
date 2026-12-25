@@ -18,8 +18,9 @@
 //! - **Pinball loss** at level `q ∈ (0, 1)`:
 //!   `s_t = max(q (y_t − pred_t), (q − 1) (y_t − pred_t))`.
 //! - **Binary log loss**:
-//!   `s_t = −(y_t ln p' + (1 − y_t) ln(1 − p'))` with
-//!   `p' = clip(pred_t, ε, 1 − ε)`, `ε = f64::EPSILON`, using the portable
+//!   `s_t = −(y' ln p' + (1 − y') ln(1 − p'))` with
+//!   `p' = clip(pred_t, ε, 1 − ε)`, `ε = f64::EPSILON`, and
+//!   `y' = clip(y_t, 0, 1)`, the label a logistic fit learns, using the portable
 //!   pure-Rust `libm::log` so state and outputs are bit-identical across OSes
 //!   and match scikit-learn's `log_loss`.
 //! - **Interval width**: `s_t = u − l` where `l = min(lo, hi)`, `u = max(lo, hi)`.
@@ -38,9 +39,13 @@ pub fn pinball_loss(y: f64, pred: f64, q: f64) -> f64 {
 
 /// Per-row binary log loss with probability clipped to `[f64::EPSILON, 1 - f64::EPSILON]`
 /// and pure-Rust [`libm::log`] for cross-OS bit-exactness (matching
-/// scikit-learn `log_loss` clip).
+/// scikit-learn `log_loss` clip). The label is clipped to `[0, 1]` too, as
+/// the logistic fits learn it: 2 is scored as the 1 it was taught as. Scored
+/// as 2 it had no least loss, and read below 0 at a `p` above 0.62. So the
+/// loss is never negative.
 #[inline]
 pub fn binary_log_loss(y: f64, p: f64) -> f64 {
+    let y = y.clamp(0.0, 1.0);
     let pc = p.clamp(f64::EPSILON, 1.0 - f64::EPSILON);
     -(y * libm::log(pc) + (1.0 - y) * libm::log(1.0 - pc))
 }
@@ -145,13 +150,17 @@ impl SlotScores {
 
     /// Verify deserialized shape matches a freshly constructed accumulator
     /// for the same spec.
+    ///
+    /// The log loss need not be positive: a build that scored a label outside
+    /// `[0, 1]` as it came saved means below 0, and such a file loads and goes
+    /// on, its mean moving toward the losses of the rows after it.
     pub fn matches_shape(&self, expected: &Self) -> bool {
         self.w.is_finite()
             && self.w >= 0.0
             && self.mae.is_some() == expected.mae.is_some()
             && self.mae.is_none_or(|v| v.is_finite() && v >= 0.0)
             && self.log_loss.is_some() == expected.log_loss.is_some()
-            && self.log_loss.is_none_or(|v| v.is_finite() && v >= 0.0)
+            && self.log_loss.is_none_or(f64::is_finite)
             && self.pinball_levels == expected.pinball_levels
             && self.pinball.len() == expected.pinball.len()
             && self.pinball.iter().all(|&v| v.is_finite() && v >= 0.0)
@@ -318,6 +327,10 @@ impl SlotIntervalScores {
 }
 
 #[cfg(test)]
+#[path = "scores_bj_tests.rs"]
+mod bj_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -373,6 +386,44 @@ mod tests {
         assert!(exact.is_finite() && exact < 1e-15);
     }
 
+    /// A label outside `[0, 1]` is scored as the end it is learned as, one
+    /// inside as it is, and no label or probability gives a loss below 0.
+    #[test]
+    fn binary_log_loss_scores_a_label_as_it_is_learned() {
+        for i in 0..=100 {
+            let p = f64::from(i) / 100.0;
+            for (y, learned) in [(2.0, 1.0), (1e100, 1.0), (-1.0, 0.0), (-1e100, 0.0)] {
+                assert_eq!(binary_log_loss(y, p), binary_log_loss(learned, p));
+            }
+            for y in [0.0, -0.0, 0.25, 0.7, 1.0, 1.5] {
+                assert!(binary_log_loss(y, p) >= 0.0, "{y} at {p}");
+            }
+        }
+        // A soft label's own: the entropy of 0.7 where p is 0.7.
+        let h = -(0.7f64 * 0.7f64.ln() + 0.3 * 0.3f64.ln());
+        assert!((binary_log_loss(0.7, 0.7) - h).abs() < 1e-15);
+    }
+
+    /// Which saved means load: a log loss of any sign, as an older build
+    /// saved one, but no other score below 0, and nothing that is no number.
+    #[test]
+    fn a_saved_log_loss_may_be_negative_and_no_other_score() {
+        let fresh = SlotScores::new(true, &[0.5], true);
+        let with = |edit: &dyn Fn(&mut SlotScores)| {
+            let mut s = fresh.clone();
+            s.update(0.4, 1.0, 1.0, 1.0);
+            edit(&mut s);
+            s.matches_shape(&fresh)
+        };
+        assert!(with(&|_| ()));
+        assert!(with(&|s| s.log_loss = Some(-0.4)));
+        assert!(!with(&|s| s.log_loss = Some(f64::NAN)));
+        assert!(!with(&|s| s.log_loss = Some(f64::INFINITY)));
+        assert!(!with(&|s| s.log_loss = None));
+        assert!(!with(&|s| s.mae = Some(-0.4)));
+        assert!(!with(&|s| s.pinball[0] = -0.4));
+    }
+
     #[test]
     fn interval_width_and_winkler_uncross_bounds() {
         // Crossed interval: lo = 5.0 > hi = 3.0 -> l = 3.0, u = 5.0, width = 2.0.
@@ -408,5 +459,19 @@ mod tests {
         assert!(s.pinball(0).unwrap().is_finite());
         assert!(s.log_loss().unwrap().is_finite());
         assert!((s.weight() - 0.5).abs() < 1e-15);
+    }
+}
+
+#[cfg(test)]
+mod level_tests {
+    use super::*;
+
+    /// The levels tracked are the levels asked for.
+    #[test]
+    fn a_slot_tracks_the_levels_it_was_given() {
+        assert_eq!(
+            SlotIntervalScores::new(&[0.5, 0.9, 0.99], true, false).n_levels(),
+            3
+        );
     }
 }

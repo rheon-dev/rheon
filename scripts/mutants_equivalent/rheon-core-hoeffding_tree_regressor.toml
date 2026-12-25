@@ -1,0 +1,509 @@
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "pow2_floor"
+mutation = "replace < with <="
+line_has = "if v < f64::MIN_POSITIVE {"
+why = """the two part only at `v == f64::MIN_POSITIVE`, which the subnormal arm, \
+scaling by `2^54` and back exactly, returns as the normal arm does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "pow2_ceil"
+mutation = "replace < with <="
+line_has = "if v < f64::MIN_POSITIVE {"
+why = """the two part only at `v == f64::MIN_POSITIVE`, which the subnormal arm, \
+scaling by `2^54` and back exactly, returns as the normal arm does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "pow2_nearest"
+mutation = "replace < with <="
+line_has = "if v < f64::MIN_POSITIVE {"
+why = """the two part only at `v == f64::MIN_POSITIVE`, a power of two, which the \
+subnormal arm, scaling by `2^54` and back exactly, returns as the normal arm does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "safe_radius_floor"
+mutation = "replace > with >="
+line_has = "if scaled.is_finite() && scaled > f64::MIN_POSITIVE {"
+why = """the two part only at `scaled == f64::MIN_POSITIVE`, a power of two, whose \
+`pow2_ceil` is itself, what the other arm returns"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "abs_diff_finite"
+mutation = "replace * with +"
+line_has = "let full = half * 2.0;"
+why = """this branch runs only where `|b - a|` rounds past `f64::MAX`, so `half`, \
+its half, is at least `2^1023`: `half * 2.0` is infinite and `half` returned, and \
+`half + 2.0` is `half`, returned too"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "TargetVar::update_with"
+mutation = "replace > with >="
+line_has = "if c > 0.0 {"
+why = """the two part only at `c == 0`, where the mutant adds a zero to `s`, a \
+finite number at least 0, and leaves it as it was"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "TargetVar::var"
+mutation = "replace > with >="
+line_has = "if self.n > 1.0 {"
+why = """the two part only at `n == 1`, where `s / 0.0` is infinite or NaN, which \
+the finite check reads as 0.0, what the other arm returns"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "kish_n"
+mutation = "replace > with >="
+line_has = "if w > 0.0 && w2 > 0.0 {"
+columns = [10]
+why = """the two part only at `w == 0`, where `w * (w / w2)` is 0 or NaN; a result that is not finite reads as 0, what \
+the other arm returns"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "kish_n"
+mutation = "replace > with >="
+line_has = "if w > 0.0 && w2 > 0.0 {"
+columns = [22]
+why = """the two part only at `w2 == 0`, where `w * (w / 0)` is infinite; a result that is not finite reads as 0, what \
+the other arm returns"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "reliability_var"
+mutation = "replace > with >="
+line_has = "if tv.n > 0.0 && w2 > 0.0 {"
+columns = [13]
+why = """the two part only at `n == 0`, where `d = 0 - w2 / 0` is not above 0 and 0.0 is read, as the other arm does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "reliability_var"
+mutation = "replace > with >="
+line_has = "if d > 0.0 {"
+why = """the two part only at `d == 0`, where `s / 0.0` is infinite or NaN, which the finite check reads as 0.0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "variance_reduction_kish"
+mutation = "replace > with >="
+line_has = "if kish_n(l.n, lw2) >= min_child_weight && kish_n(r.n, rw2) >= min_child_weight && p.n > 0.0 {"
+columns = [92]
+why = """the two part only at a total weight of 0, where each side's share `n_side / 0` is infinite or NaN, so the merit is not finite and read as 0.0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "variance_reduction"
+mutation = "replace > with >="
+line_has = "if left.n >= min_child_weight && right.n >= min_child_weight && pre.n > 0.0 {"
+columns = [75]
+why = """the two part only at a total weight of 0, where each side's share `n_side / 0` is infinite or NaN, so the merit is not finite and read as 0.0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "weighted_quantile_scale"
+mutation = "replace > with >="
+line_has = "        let w = w_of(s);\n        if w > 0.0 && w.is_finite() {"
+columns = [14]
+why = """a weight of 0 adds 0 to the sum, so the sum is the same with it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "weighted_quantile_scale"
+mutation = "replace > with >="
+line_has = "let weight_scale = if total_w > 0.0 && total_w.is_finite() {"
+columns = [35]
+why = """the two part only at a sum of 0, which only weights that are not above 0 give: the walk below passes over them all and reads no quantile, what the rescaling arm returns for them"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "weighted_quantile_scale"
+mutation = "replace > with >="
+line_has = ".filter(|w| w.is_finite() && *w > 0.0)"
+columns = [45]
+why = """a weight of 0 does not raise the largest weight above 0, and where there is none the largest is 0 either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "weighted_quantile_scale"
+mutation = "replace && with ||"
+line_has = "if !(max_w > 0.0 && max_w.is_finite()) {"
+columns = [26]
+why = """`max_w` is a fold of finite weights above 0 from 0, so it is finite: the two part only at `max_w == 0`, where the rescaled sum is 0 too and no quantile is read either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "weighted_quantile_scale"
+mutation = "replace > with >="
+line_has = "if !(max_w > 0.0 && max_w.is_finite()) {"
+columns = [20]
+why = """the two part only at `max_w == 0`, where the rescaled sum is 0 and no quantile is read either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "weighted_quantile_scale"
+mutation = "replace > with >="
+line_has = "            let w = w_of(s);\n            if w > 0.0 && w.is_finite() {"
+columns = [18]
+why = """a weight of 0 adds 0 to the rescaled sum"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "weighted_quantile_scale"
+mutation = "replace && with ||"
+line_has = "if !(total_w > 0.0 && total_w.is_finite()) {"
+columns = [28]
+why = """this arm runs only after the sum of the weights overflowed, so the rescaled \
+sum is about 1 or more and at most the number of slots: both conditions always hold"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "weighted_quantile_scale"
+mutation = "replace > with >="
+line_has = "if !(total_w > 0.0 && total_w.is_finite()) {"
+columns = [22]
+why = """the two part only at a sum of 0, which no rescaled sum of a largest weight of 1 is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "weighted_quantile_scale"
+mutation = "replace match guard mid > pm with true"
+line_has = "Some((pm, px)) if mid > pm => {"
+why = """interpolation runs only for a bucket whose middle reaches the target while no \
+earlier one did, so `pm < target <= mid` and the guard is always true"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "weighted_quantile_scale"
+mutation = "replace > with >="
+line_has = "Some((pm, px)) if mid > pm => {"
+columns = [35]
+why = """interpolation runs only for a bucket whose middle reaches the target while no \
+earlier one did, so `pm < target <= mid` and the guard is always true"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "weighted_quantile_scale"
+mutation = "replace && with ||"
+line_has = "if !(q_lo.is_finite() && q_hi.is_finite() && q_hi > q_lo) {"
+columns = [27]
+why = """whatever this check lets through that it would not have, a `q_hi` at or \
+below `q_lo` or a value not finite, leaves `half` at most 0 or not finite, which \
+the last line reads as no scale"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "weighted_quantile_scale"
+mutation = "replace && with ||"
+line_has = "if !(q_lo.is_finite() && q_hi.is_finite() && q_hi > q_lo) {"
+columns = [47]
+why = """whatever this check lets through that it would not have, a `q_hi` at or \
+below `q_lo` or a value not finite, leaves `half` at most 0 or not finite, which \
+the last line reads as no scale"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "weighted_quantile_scale"
+mutation = "replace > with >="
+line_has = "if !(q_lo.is_finite() && q_hi.is_finite() && q_hi > q_lo) {"
+columns = [55]
+why = """whatever this check lets through that it would not have, a `q_hi` at or \
+below `q_lo` or a value not finite, leaves `half` at most 0 or not finite, which \
+the last line reads as no scale"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "slot_index"
+mutation = "replace < with <="
+line_has = "if q.abs() < EXACT_INT_BOUND {"
+why = """the two part only at `|q| == 2^52`, an integer, whose floor both arms give exactly"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "QoObserver::promote_exact_to_dyadic"
+mutation = "replace > with >="
+line_has = "if g > 0.0 && g < min_gap {"
+columns = [18]
+why = """the gaps only choose where the promotion starts doubling. Grids of power-of-two \
+radii nest, and no two points share a bucket at or under their smallest gap, so from \
+that start or from the floor `r_floor` the first grid of at most `max_slots` buckets \
+(at least 1, so two or more points and a finite gap) is the same, to the bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "QoObserver::promote_exact_to_dyadic"
+mutation = "replace < with <="
+line_has = "if g > 0.0 && g < min_gap {"
+columns = [29]
+why = """the gaps only choose where the promotion starts doubling. Grids of power-of-two \
+radii nest, and no two points share a bucket at or under their smallest gap, so from \
+that start or from the floor `r_floor` the first grid of at most `max_slots` buckets \
+(at least 1, so two or more points and a finite gap) is the same, to the bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "QoObserver::promote_exact_to_dyadic"
+mutation = "replace && with ||"
+line_has = "let mut r = if min_gap.is_finite() && min_gap > 0.0 {"
+columns = [44]
+why = """the gaps only choose where the promotion starts doubling. Grids of power-of-two \
+radii nest, and no two points share a bucket at or under their smallest gap, so from \
+that start or from the floor `r_floor` the first grid of at most `max_slots` buckets \
+(at least 1, so two or more points and a finite gap) is the same, to the bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "QoObserver::promote_exact_to_dyadic"
+mutation = "replace > with >="
+line_has = "let mut r = if min_gap.is_finite() && min_gap > 0.0 {"
+columns = [55]
+why = """the gaps only choose where the promotion starts doubling. Grids of power-of-two \
+radii nest, and no two points share a bucket at or under their smallest gap, so from \
+that start or from the floor `r_floor` the first grid of at most `max_slots` buckets \
+(at least 1, so two or more points and a finite gap) is the same, to the bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "QoObserver::coarsen_dyadic_and_insert"
+mutation = "replace < with <="
+line_has = "                let idx = slot_index(x, r);\n                let pos = self.slots.partition_point(|s| s.idx < idx);"
+why = """reached only for a bucket no slot holds (one that did was updated), so \
+`s.idx < idx` and `s.idx <= idx` part no slot"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "QoObserver::freeze_if_provisional"
+mutation = "replace > with >="
+line_has = "                if g > 0.0 && g < min_gap {"
+columns = [22]
+why = """two points are never 0 apart, and a gap equal to the least so far leaves it: `min_gap` is the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "QoObserver::freeze_if_provisional"
+mutation = "replace < with <="
+line_has = "                if g > 0.0 && g < min_gap {"
+columns = [33]
+why = """two points are never 0 apart, and a gap equal to the least so far leaves it: `min_gap` is the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "QoObserver::freeze_if_provisional"
+mutation = "replace > with >="
+line_has = "                    if raw.is_finite() && raw > 0.0 {"
+columns = [47]
+why = """`raw == 0` only where the buckets at the quantiles are a few subnormals apart, so the smallest gap is too and caps the radius at its floor `r_floor` either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "QoObserver::freeze_if_provisional"
+mutation = "replace && with ||"
+line_has = "            let mut r = if min_gap.is_finite() && min_gap > 0.0 {"
+why = """at least two distinct points give a finite gap above 0, so the check is always true"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "QoObserver::freeze_if_provisional"
+mutation = "replace > with >="
+line_has = "            let mut r = if min_gap.is_finite() && min_gap > 0.0 {"
+why = """at least two distinct points give a finite gap above 0, so the check is always true"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "QoObserver::freeze_if_provisional"
+mutation = "replace > with >="
+line_has = "            while r > r_floor && slot_index(first_x, r) == slot_index(last_x, r) {"
+columns = [21]
+why = """at `r == r_floor` the mutant halves below the floor, which the check below refuses: nothing changes"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "QoObserver::freeze_if_provisional"
+mutation = "replace < with <="
+line_has = "                if !(half >= r_floor && half < r) {"
+why = """`half` is `r / 2` with `r > 0`, so it is below `r` and never equal to it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "QoObserver::freeze_if_provisional"
+mutation = "replace / with %"
+line_has = "None => (abs_diff_finite(first_x, last_x) / (max_slots as f64)).max(r_floor),"
+why = """no scale means the two quantiles are a few subnormals apart, so the smallest \
+gap is too, and caps the radius at its floor `r_floor` whatever this arm reads"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "QoObserver::freeze_if_provisional"
+mutation = "replace / with *"
+line_has = "None => (abs_diff_finite(first_x, last_x) / (max_slots as f64)).max(r_floor),"
+why = """no scale means the two quantiles are a few subnormals apart, so the smallest \
+gap is too, and caps the radius at its floor `r_floor` whatever this arm reads"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "QoObserver::child_radius_from_slice"
+mutation = "replace > with >="
+line_has = "        let mut r = raw.max(r_floor);\n        while r > r_floor && slot_index(first_x, r) == slot_index(last_x, r) {"
+columns = [17]
+why = """at `r == r_floor` the mutant halves below the floor, which the check below refuses: nothing changes"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "QoObserver::child_radius_from_slice"
+mutation = "replace < with <="
+line_has = "            let half = r * 0.5;\n            if !(half >= r_floor && half < r) {"
+why = """`half` is `r / 2` with `r > 0`, so it is below `r` and never equal to it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "ObsKishGuard::arm"
+mutation = "replace || with &&"
+line_has = "        if !safe_limit.is_finite() || safe_limit < 1.0 {"
+why = """`safe_limit` is finite (the grace period and the increments are), and one below 1 gives 0 steps if it goes on: disarmed either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "ObsKishGuard::arm"
+mutation = "replace || with &&"
+line_has = "            if !lo.is_finite() || lo > Self::MAX_SAFE_W {"
+columns = [32]
+why = """`lo` is finite and at most `1e7 (65536 + 4096) eps` times a sum of at most \
+`1e140`, or its square root: below `1e139`, so this never returns"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "ObsKishGuard::arm"
+mutation = "replace > with =="
+line_has = "            if !lo.is_finite() || lo > Self::MAX_SAFE_W {"
+columns = [38]
+why = """`lo` is finite and at most `1e7 (65536 + 4096) eps` times a sum of at most \
+`1e140`, or its square root: below `1e139`, so this never returns"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "ObsKishGuard::arm"
+mutation = "replace > with >="
+line_has = "            if !lo.is_finite() || lo > Self::MAX_SAFE_W {"
+columns = [38]
+why = """`lo` is finite and at most `1e7 (65536 + 4096) eps` times a sum of at most \
+`1e140`, or its square root: below `1e139`, so this never returns"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "QoObserver::best_split"
+mutation = "replace > with >="
+line_has = "        let pre_pos = pre_obs.n > 0.0;"
+why = """the two part only for buckets of no weight at all, where every merit is 0 either way: a share `0 / 0` is not finite and reads as 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "QoObserver::is_valid_mode"
+mutation = "replace > with >="
+line_has = "                            && a.radius > 0.0"
+why = """this check runs only where `a.radius != 0.0`, so `>= 0.0` and `> 0.0` \
+agree on every radius it sees"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/drift.rs"
+function = "RegTree::watch_step"
+mutation = "replace < with <="
+line_has = "verdict = race.add(r_alt < r_main, w, w2, alt_cfg.switch_significance);"
+why = "The line runs only where `r_alt != r_main`. There `<` and `<=` agree, a NaN error included, which makes both false."
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor.rs"
+function = "RegTree::learn_leaf"
+mutation = "replace && with ||"
+line_has = "|| (update_conformal && self.leaf_conformal.is_some())"
+why = "The mutant also calls `update_leaf_extras` where a leaf has no model and no sketch and one of the two holds without the other. There it writes nothing: each of its blocks asks for a model, a sketch, or both of the two."
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor.rs"
+function = "RegTree::has_shape"
+mutation = "replace || with &&"
+line_has = "if n_leaves == 0 || n_branches + 1 + n_alts != n_leaves {"
+why = "A tree that fails this count fails the walk below too. The walk asks every branch and leaf to be reached once, from the root or from an alternate that hangs outside any other, with one watch a node; full binary subtrees reached so hold `branches + 1 + alternates` leaves. With no leaf both operands are true, so the line itself still refuses."
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor.rs"
+function = "kish_t2"
+mutation = "replace > with >="
+line_has = "if !(l.n > 0.0 && r.n > 0.0 && lw2 > 0.0 && rw2 > 0.0) {"
+columns = [14]
+why = """a side of `n = 0` with squared weights above 0 has a Kish count `n (n / w2)` of 0, which `nl > 0.0` below refuses with the same `None`; one without them is refused here"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor.rs"
+function = "kish_t2"
+mutation = "replace > with >="
+line_has = "if !(l.n > 0.0 && r.n > 0.0 && lw2 > 0.0 && rw2 > 0.0) {"
+columns = [27]
+why = """a side of `n = 0` with squared weights above 0 has a Kish count `n (n / w2)` of 0, which `nr > 0.0` below refuses with the same `None`; one without them is refused here"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor.rs"
+function = "RegTree::check_kish_split"
+mutation = "replace < with <="
+line_has = "if w_obs < leaf.last_split_attempt {"
+why = """Where the two are equal, the line assigns the value already there; both are sums of weights, never -0.0."""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor.rs"
+function = "RegTree::check_kish_split"
+mutation = "replace < with <="
+line_has = "if w2_obs < leaf.last_split_attempt_w2 {"
+why = """Where the two are equal, the line assigns the value already there; both are sums of squared weights, never -0.0."""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor.rs"
+function = "RegTree::check_kish_split"
+mutation = "replace match guard !obs.is_empty() with true"
+line_has = "Some(obs) if !obs.is_empty() => {"
+why = """The observers are those `obs[0]` was read from on entry, above: a failed attempt merges their slots and drops none of them, so the guard is always true here."""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor.rs"
+function = "RegTree::attempt_split"
+mutation = "replace && with ||"
+line_has = "if ob.freeze_if_provisional(cfg.max_slots) && f == 0 {"
+why = """The line only sets the flag that resets `kish_guard`, and no reset made here is ever read. Where the attempt fails, `check_kish_split` arms the guard again, which starts by clearing it; where it splits, the leaf is replaced. Without the pre-prune the guard is never consulted."""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor.rs"
+function = "RegTree::attempt_split"
+mutation = "replace == with !="
+line_has = "if ob.freeze_if_provisional(cfg.max_slots) && f == 0 {"
+why = """The line only sets the flag that resets `kish_guard`, and no reset made here is ever read. Where the attempt fails, `check_kish_split` arms the guard again, which starts by clearing it; where it splits, the leaf is replaced. Without the pre-prune the guard is never consulted."""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor.rs"
+function = "RegTree::attempt_split"
+mutation = "replace < with <="
+line_has = "&& (next_depth as usize) < max_d"
+why = """The mutant also sizes radii for children born at `max_depth`. `RegLeaf::new` keeps none for a leaf that deep, so they are dropped."""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor.rs"
+function = "<impl OnlineModel for HoeffdingTreeRegressor>::step_row_into"
+mutation = "replace > with >="
+line_has = "tree.target_weight >= self.cfg.min_weight && tree.target_weight > 0.0;"
+why = """A tree whose target weight is 0 has learned no row, so its one leaf holds none, and `predict_leaf` returns NaN for such a leaf: the value the line's false branch pushes."""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor.rs"
+function = "<impl OnlineModel for HoeffdingTreeRegressor>::restore"
+mutation = "replace < with <="
+line_has = "if s.schema_version < 74 {"
+why = """The two differ at schema 74 alone, which no release carried and `SCHEMA_VERSION` has passed: `check_schema` refuses it before this line."""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor.rs"
+function = "<impl OnlineModel for HoeffdingTreeRegressor>::restore"
+mutation = "replace * with /"
+line_has = "(w_at * (w2_obs / w_obs)).clamp(0.0, w2_obs)"
+why = """Every schema that reaches here (before 73, the only loadable ones below 74) had `seed_w2` set each slot's `w2` to its weight just above, and `total_w_w2` adds both over the same slots in the same order, so `w2_obs / w_obs` is exactly 1."""

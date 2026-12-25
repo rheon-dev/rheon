@@ -244,3 +244,110 @@ fn parts_of_two_are_canonical_or_refused() {
     assert!(Expansion::from_parts(vec![]).is_ok());
     assert!(Expansion::from_parts(vec![f64::MAX, f64::MAX]).is_err());
 }
+
+/// Parts that overlap are rounded into the canonical form, a sum past a
+/// double refused.
+#[test]
+fn checked_canonicalize_rounds_parts_that_overlap() {
+    let mut e = Expansion {
+        parts: vec![1.0, 1.0],
+    };
+    assert!(e.checked_canonicalize());
+    assert_eq!(e.parts(), [2.0]);
+    let mut past = Expansion {
+        parts: vec![1e308, 1e308],
+    };
+    assert!(!past.checked_canonicalize());
+}
+
+/// A saved sum is the list of its parts, read back as the same sum.
+#[test]
+fn a_saved_sum_is_read_back_as_itself() {
+    let mut e = Expansion::new();
+    for x in [1.0, p2(-60), -3.5] {
+        e.add(x);
+    }
+    let saved = serde_json::to_string(&e).unwrap();
+    assert_eq!(serde_json::from_str::<Vec<f64>>(&saved).unwrap(), e.parts());
+    let back: Expansion = serde_json::from_str(&saved).unwrap();
+    assert_eq!(back, e);
+    assert!(!back.is_zero());
+}
+
+/// A damaged list is refused for what is wrong with it: a part that is
+/// zero or not finite and more parts than the most one holds are told from a
+/// list that is only out of form.
+#[test]
+fn a_damaged_list_is_refused_for_what_is_wrong_with_it() {
+    let why = |parts: Vec<f64>| Expansion::from_parts(parts).unwrap_err();
+    for bad in [
+        vec![0.0],
+        vec![f64::NAN],
+        vec![f64::INFINITY],
+        vec![1.0; MAX_PARTS + 1],
+    ] {
+        assert!(why(bad.clone()).contains("zero, not finite"), "{bad:?}");
+    }
+    assert!(why(vec![1.0; MAX_PARTS]).contains("not in the form"));
+}
+
+#[test]
+fn bytes_are_the_lists_header_and_its_capacity() {
+    let e = Expansion {
+        parts: Vec::with_capacity(5),
+    };
+    assert_eq!(e.bytes(), std::mem::size_of::<Vec<f64>>() + 40);
+}
+
+/// A sum whose magnitude and the term's together reach `2^1020` takes
+/// nothing, from an empty sum too.
+#[test]
+fn add_checked_reads_the_two_magnitudes_together() {
+    let mut e = Expansion::new();
+    assert!(!e.add_checked(p2(1021)));
+    assert!(!e.add_checked(-p2(1020)));
+    assert!(e.is_zero());
+}
+
+/// At the sum rounded, the comparison reads the part below it.
+#[test]
+fn a_comparison_at_the_top_part_reads_the_next() {
+    for (lo, side) in [(-p2(-60), Ordering::Less), (p2(-60), Ordering::Greater)] {
+        let mut e = Expansion::new();
+        e.add(1.0);
+        e.add(lo);
+        assert_eq!(e.parts(), [lo, 1.0]);
+        assert_eq!(e.cmp_f64(1.0), side);
+    }
+}
+
+/// An estimate that is too high by one is stepped down, one too low by one
+/// stepped up, to the floor of the exact quotient.
+#[test]
+fn floor_div_steps_from_its_estimate_to_the_floor() {
+    // `1 − 2^-60` rounds to 1: the estimate over 1 is 1, the floor 0.
+    let mut e = Expansion::new();
+    e.add(1.0);
+    e.add(-p2(-60));
+    let before = e.clone();
+    assert_eq!(e.floor_div(1.0), Ok(0));
+    assert_eq!(e, before);
+    // Three times the double 0.7, exactly: its rounding over 0.7 is below
+    // 3, the floor 3, with nothing left.
+    let mut e = Expansion::new();
+    for _ in 0..3 {
+        e.add(0.7);
+    }
+    assert!(e.value() / 0.7 < 3.0);
+    assert_eq!(e.floor_div(0.7), Ok(3));
+    assert!(e.is_zero());
+}
+
+/// A count at `2^53` is past what a double's estimate steps to exactly.
+#[test]
+fn floor_div_refuses_an_estimate_at_the_limit() {
+    let mut e = Expansion::new();
+    e.add(p2(53));
+    assert_eq!(e.floor_div(1.0), Err(FloorDiv::TooMany));
+    assert_eq!(e.value(), p2(53));
+}

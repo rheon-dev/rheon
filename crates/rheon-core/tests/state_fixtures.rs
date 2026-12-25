@@ -917,7 +917,7 @@ const CUT_AT_READ: &[&str] = &[
     "vector_ar_window",
 ];
 
-use per_node::{PER_NODE_INFORMATION, per_node_differs};
+use per_node::{PER_NODE_INFORMATION, PER_NODE_STATE, RESOLUTION_START, bound_differs, bound_of};
 
 /// The other windowed cases with a precision prior whose kept states
 /// (schemas 61 to 71) hold no record of a window's first learned rows
@@ -1182,8 +1182,8 @@ fn still_holds(case: &Case) -> bool {
     let Some(f) = frozen::ALL.iter().find(|f| f.name == case.name) else {
         return false;
     };
-    if PER_NODE_INFORMATION.contains(&f.name) {
-        return per_node_differs(case, f).is_none();
+    if let Some(bound) = bound_of(f.name) {
+        return bound_differs(case, f, bound).is_none();
     }
     let (m, _) = saved(case);
     if named(&m.state()) != f.bytes() {
@@ -1667,6 +1667,14 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 eprintln!("{what}: moved from its frozen continuation by at most {moved:e}");
                 continue;
             }
+            if lasso_optimum::kept(schema, f.name) {
+                lasso_optimum::check(&case, &mut m, f, current, schema, &what);
+                continue;
+            }
+            if holt_by_clock::kept(schema, f.name) {
+                holt_by_clock::check(&case, &mut m, f, &what);
+                continue;
+            }
             if prior_units_802::kept(schema, f.name) {
                 prior_units_802::check(&case, &mut m, f, current, schema, &what);
                 continue;
@@ -1987,6 +1995,8 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 assert!(saved != current.bytes(), "{what}: now converts exactly");
             } else if faded::kept(schema, f.name) {
                 faded::tier_a(&case, &named(&m.state()), &current.bytes(), &what);
+            } else if garch_projection::kept(schema, f.name) {
+                garch_projection::tier_a(&case, &named(&m.state()), &current.bytes(), &what);
             } else if realized_bv::kept(schema, f.name) {
                 realized_bv::tier_a(&case, &named(&m.state()), &current.bytes(), &what);
             } else if renumbered.is_some() {
@@ -2035,6 +2045,8 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
             let mut ftrl_worst = 0.0f64;
             let kalman_moved = kalman_discount::kept(schema, f.name);
             let mut kalman_worst = 0.0f64;
+            let predictive = ew_class_predictive::kept(schema, f.name);
+            let mut predictive_moved = 0.0f64;
             for (i, (row, want)) in f.rows().iter().zip(f.outs()).enumerate() {
                 if ftrl_moved {
                     let got = m.step(row);
@@ -2056,6 +2068,13 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                         &mut kalman_worst,
                         &format!("{what}, row {i} after the save"),
                     );
+                    continue;
+                }
+                if predictive {
+                    let what = format!("{what}, row {i} after the save");
+                    let (got, now) = (m.step(row), &current_outs[i]);
+                    let moved = &mut predictive_moved;
+                    ew_class_predictive::check_row(&got, now, &want, tol, moved, &what);
                     continue;
                 }
                 if let Some(b) = brier.as_mut() {
@@ -2234,6 +2253,9 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                     kalman_worst > 0.0 && kalman_worst <= 0.35,
                     "{what}: kalman max relative move {kalman_worst:.6e}"
                 );
+            }
+            if predictive {
+                ew_class_predictive::done(schema, f.name, predictive_moved, &what);
             }
             if let Some(b) = brier {
                 b.done(&what);
@@ -2608,8 +2630,12 @@ fn every_variant_and_every_case_has_a_fixture() {
         );
     }
     for c in all() {
+        // A `holt` loaded with its trend's weight by rows keeps it so until a
+        // row is learned: its case is saved before one, the rows it was
+        // fitted on in its build (`cases/holt_by_rows.rs`).
+        let loaded = c.name.starts_with("holt_") && c.name.ends_with("slopes_by_rows");
         assert!(
-            c.before > 0 && c.rows().len() == c.before + cases::CONTINUATION,
+            (c.before > 0) != loaded && c.rows().len() == c.before + cases::CONTINUATION,
             "{}",
             c.name
         );
@@ -2717,6 +2743,8 @@ mod glm_own_size;
 mod hst_reference_weight;
 #[path = "state_fixtures_parts/kish.rs"]
 mod kish;
+#[path = "state_fixtures_parts/lasso_optimum.rs"]
+mod lasso_optimum;
 #[path = "state_fixtures_parts/multinomial.rs"]
 mod multinomial;
 #[path = "state_fixtures_parts/naive_bayes.rs"]
@@ -2740,14 +2768,22 @@ mod sequential_level;
 use kish::{holds_observers, w2_seeded_bound, w2_seeded_rule};
 #[path = "state_fixtures_parts/dynamic_factor.rs"]
 mod dynamic_factor_forms;
+#[path = "state_fixtures_parts/ew_class_predictive.rs"]
+mod ew_class_predictive;
 #[path = "state_fixtures_parts/forms_written.rs"]
 mod forms_written;
 #[path = "state_fixtures_parts/ftrl_aged.rs"]
 mod ftrl_aged;
+#[path = "state_fixtures_parts/garch_projection.rs"]
+mod garch_projection;
 #[path = "state_fixtures_parts/gate_bound.rs"]
 mod gate_bound;
 #[path = "state_fixtures_parts/hmm_switching.rs"]
 mod hmm_switching;
+#[path = "state_fixtures_parts/holt_by_clock.rs"]
+mod holt_by_clock;
+#[path = "state_fixtures_parts/holt_by_rows.rs"]
+mod holt_by_rows;
 #[path = "state_fixtures_parts/kalman_discount.rs"]
 mod kalman_discount;
 #[path = "state_fixtures_parts/knn.rs"]
@@ -4134,8 +4170,8 @@ fn the_committed_fixtures_are_what_this_build_writes() {
             .unwrap_or_else(|| {
                 panic!("{file}: no committed fixture; regenerate with `{REGENERATE}`")
             });
-        let why = if PER_NODE_INFORMATION.contains(&f.name) {
-            per_node_differs(case, f)
+        let why = if let Some(bound) = bound_of(f.name) {
+            bound_differs(case, f, bound)
         } else if f.writer == writer() {
             let committed = std::fs::read_to_string(dir().join(&file))
                 .unwrap_or_else(|e| panic!("{file}: {e}"));
@@ -5500,12 +5536,29 @@ fn the_per_node_information_states_hold_their_bound() {
     for name in PER_NODE_INFORMATION {
         let f = frozen::ALL.iter().find(|f| f.name == *name).unwrap();
         let case = case_of(f);
-        assert_eq!(per_node_differs(&case, f), None, "{name}");
+        assert_eq!(bound_differs(&case, f, PER_NODE_STATE), None, "{name}");
         if *name == "dist_fit_nig_heavy" {
             let (m, _) = saved(&case);
             assert!(named(&m.state()) != f.bytes(), "{name}: written to the bit");
         }
     }
+}
+
+/// Rule 5's hundred-and-eleventh exception ([`RESOLUTION_START`]): the written
+/// state is the frozen file's within its bound and not to the bit, and the
+/// next bound of ten under it would not hold.
+#[test]
+fn the_resolution_start_holds_its_bound() {
+    if regenerating() {
+        return;
+    }
+    let f = frozen::ALL.iter().find(|f| f.name == RESOLUTION_START);
+    let f = f.unwrap();
+    let case = case_of(f);
+    let bound = bound_of(RESOLUTION_START).unwrap();
+    assert_eq!(bound_differs(&case, f, bound), None);
+    assert!(bound_differs(&case, f, 0.1 * bound).is_some());
+    assert_eq!(bound_of("dist_fit_resolution"), None);
 }
 
 /// The solve cadence's forms on `expectile`, and its raw-unit ridge's

@@ -344,3 +344,7 @@ mod tests {
         assert!(flags <= 5 * 15, "{flags}");
     }
 }
+
+#[cfg(test)]
+#[path = "eddm_mutant_tests.rs"]
+mod mutant_tests;

@@ -337,7 +337,26 @@ where `q = e^(−x)`, `D` is the scale's lead ahead of the sum, and `N = D + 1 �
 | `cusum_sq`, steady-state share | 11% to 16% | 5.0% to 15% | 4.9% to 5.2% |
 | `cusum_sq`, fill-adjusted share | 6.2% to 6.7% | 5.0% to 5.2% | 4.8% to 5.0% |
 
-The slight residual excess above 5% during the first 150 rows reflects sampling noise in the young studentizing scale. These figures were measured before `z` was read through Student's t. Under it, simulated Gaussian streams put `cusum_sq` at 4.8% young and 5.0% late. On 200 clean `ewridge` streams in the bank (half-life 50, breaks memory 200), the first 150 rows read 5.6% for `cusum` and 5.1% for `cusum_sq`. `quantile` with an intercept absorbs coverage identically and applies the same adjustment. Across 30 clean streams at `q = 0.5`, its `cusum` spread was `1.03`, `1.06`, and `1.10` at memories 50, 200, and 800 (reaching up to `1.25` at `q = 0.9`, memory 800). Because `huber`, `holt`, and gradient models (`sgd`, `pa`, `ftrl`) absorb levels at model-specific paces, they use the unadjusted sum.
+The slight residual excess above 5% during the first 150 rows reflects sampling noise in the young studentizing scale. These figures were measured before `z` was read through Student's t. Under it, simulated Gaussian streams put `cusum_sq` at 4.8% young and 5.0% late. On 200 clean `ewridge` streams in the bank (half-life 50, breaks memory 200), the first 150 rows read 5.6% for `cusum` and 5.1% for `cusum_sq`. Because `huber`, `holt`, and gradient models (`sgd`, `pa`, `ftrl`) absorb levels at model-specific paces, they use the unadjusted sum.
+
+**On `quantile`, the share is this one once the fit's level is read from its rows.** The CUSUM sums the indicators of falling below the prediction. The [level the prediction adds](models/regression.md#quantile--robust-regression) is the one with a share `q` of the residuals under it, so it absorbs the indicators' own mean, as the formula above takes a fit to do. While the rows of the first refit are held (the first 500 by default), the level is only partly added and the fit absorbs less. A row inside its band moves it by where in the band it fell, not by which side it fell on. With $`p`$ the share of the rows' weight in the band, the variance share $`r`$ is then
+
+```math
+r_q = r + (1 - r)\, \min\left(1,\; \frac{p}{12\, q\,(1 - q)}\right)
+```
+
+At the median a fit on least-squares rows, all of which are in the band, leaves `1/3`. In a tail `p` is read as at most twice the shorter side of `q` for such a fit. Spread of `cusum` on three sets of 300 clean streams (`half_life=200`, rows 4,800 to 6,400):
+
+| `q`, `quantile_eps` | memory 50 | memory 200 | memory 800 |
+|---|---:|---:|---:|
+| 0.5, default | 1.01 | 1.02 to 1.03 | 1.06 to 1.08 |
+| 0.5, `1.0` | 1.01 to 1.02 | 1.02 to 1.03 | 1.06 to 1.08 |
+| 0.5, `3.0` | 1.01 | 1.02 to 1.03 | 1.07 to 1.08 |
+| 0.9, default | 1.01 | 1.02 to 1.03 | 1.08 to 1.12 |
+| 0.9, `1.0` | 1.01 to 1.02 | 1.01 to 1.03 | 1.07 to 1.11 |
+| 0.9, `3.0` | 1.01 to 1.02 | 1.02 to 1.03 | 1.08 to 1.11 |
+
+**In a tail, a long memory also sees the fit's own shortfall in coverage.** At `q = 0.9` and a half-life of 200 rows, `0.899` of targets fall at or below the prediction, and at `q = 0.98`, `0.979`. That difference is real, and a CUSUM four times as long as the fit reads it. Its mean there is `-0.19` to `-0.29` at 0.9 and `-0.65` to `-0.70` at 0.98, and `|cusum|` passes `1.96` on 7% to 9% and 15% to 16% of rows. At a memory of 200 those are 5% to 6% and 7%. In a tail keep `breaks_half_life` near the fit's own half-life.
 
 **Under a hard window (`window_size`), `cusum` uses the exact window-absorption formula.** A hard-window fit cancels less residual variance than an exponential fit of the same Kish size. For fit weights $g(y)$ over past lags and $\kappa = \ln 2 / h$:
 
@@ -360,7 +379,7 @@ With an unweighted window of width $`W`$ and $`u = W \ln 2 / h`$, this simplifie
 | model | clean `cusum` spread (memory 50 / 200 / 800) | breaks caught by `\|cusum\| > 3` | breaks caught by `break_wald` |
 |---|---|---|---|
 | `ewridge`, `rls`, `lasso`, `kalman` | 1.03 / 1.05-1.06 / 1.05-1.06 | 100% / 100% / 100% | 93% / 100% / 100% |
-| `quantile` | 1.03 / 1.06 / 1.10 | 100% / 100% / 100% | 93% / 100% / 100% |
+| `quantile` | 1.02 / 1.02 / 1.01 | 100% / 100% / 100% | 93% / 100% / 100% |
 | `huber` | 0.95 / 0.81 / 0.62 | 100% / 100% / 100% | 93% / 100% / 100% |
 | `holt` | 0.91 / 0.74 / 0.51 | 78% / 53% / 5% | 20% / 100% / 100% |
 | `ftrl` | 0.77 / 0.53 / 0.39 | 93% / 92% / 50% | 93% / 100% / 100% |
@@ -654,7 +673,7 @@ On binary probability models (`sgd`/`ftrl` with `loss="logistic"`, or `glm(famil
 | `hit_rate` | classification accuracy at a `0.5` probability threshold |
 | `r2` | Brier skill score relative to the running base rate |
 | `ic` | point-biserial correlation between predicted probability and `0`/`1` target |
-| `log_loss` | EW binary cross-entropy via `emit_metrics=["log_loss"]` (clipping probabilities at machine epsilon); computed post-run via `rp.eval.metrics(..., binary=True)` |
+| `log_loss` | EW binary cross-entropy via `emit_metrics=["log_loss"]` (clipping probabilities at machine epsilon, and a label past 0 or 1 to that end, as the fit learns it); computed post-run via `rp.eval.metrics(..., binary=True)`, which refuses a label that is not `0` or `1` |
 
 **Selecting individual metrics by name.** Passing a list to `emit_metrics` enables any subset of `ic`, `r2`, `hit_rate`, `mae`, `pinball`, `log_loss`, `coverage`, `width`, and `winkler`. `mae` tracks EW mean `|y − pred|`. `pinball` evaluates the model's quantile on `quantile` / `sgd(loss="quantile")` as `pinball_<t>`, or any custom levels in `metric_quantiles` as `pinball_q<τ>_<t>`. `log_loss` is accepted only on binary probability models. `coverage`, `width`, and `winkler` (Winkler 1972) require `conformal`, un-cross inverted bounds with `min`/`max`, and reuse conformal's `coverage*` fields without duplication. Metrics needing full-window distributions — size-stratified coverage (SSC) and `D²` pinball — live exclusively in `rp.eval`.
 
@@ -693,7 +712,7 @@ For anytime-valid monitoring you can inspect on every row, use `rp.eval.seqtest`
 **Additional model-comparison tools in `rp.eval`:**
 
 - **`rp.eval.diebold_mariano` options:** supports `loss="squared"|"absolute"|"pinball"|"linex"` (with `quantile` or `linex_a`) and one-sided tests (`alternative="greater"|"less"`, default `"two-sided"`). `reference` defaults to `None` (`"fixed-b"` when `lags > 0`, `"normal"` when `lags == 0`, or explicit `"fixed-b"`, `"normal"`, or `"t"`). Harvey-Leybourne-Newbold (1997) adjustment (`harvey_correction=True`, default `False`) is refused beside `reference="fixed-b"` because fixed-b already accounts for Bartlett's finite-sample bias — pass `reference="t"` or `"normal"` when enabling it.
-- **`rp.eval.giacomini_white`:** tests equal *conditional* predictive ability (Giacomini and White 2006) via `E[h_t · d_t] = 0` against instruments `h_t` known at prediction time. Instruments include a constant, `d_{t-horizon}` plus `instrument_lags - 1` prior lags, and optional `instruments` columns. Set `horizon=h` for `h`-row look-ahead targets, since lag-1 differentials share `h - 1` shocks and otherwise trigger 100% false rejection on long streams. `lags` defaults to `None`, resolving to `0` at `horizon=1` and `2 * horizon` when `horizon > 1` (explicit `lags < horizon - 1` emits a warning). It streams Wald chi-squared statistics and p-values in one pass within `max_state_bytes` (default `256 KiB` per group per target), with optional `half_life` for EW tracking.
+- **`rp.eval.giacomini_white`:** tests equal *conditional* predictive ability (Giacomini and White 2006) via `E[h_t · d_t] = 0` against instruments `h_t` known at prediction time. Instruments include a constant, `d_{t-horizon}` plus `instrument_lags - 1` prior lags, and optional `instruments` columns. Set `horizon=h` for `h`-row look-ahead targets, since lag-1 differentials share `h - 1` shocks and otherwise trigger 100% false rejection on long streams. `lags` defaults to `None`, resolving to `0` at `horizon=1` and `2 * horizon` when `horizon > 1` (explicit `lags < horizon - 1` emits a warning). At `lags=0` the Wald statistic is read against `χ²(q)`; at positive `lags` its variance is centered and it is read against a scaled `F(q, K)` that widens with `(lags + 1) / n`. It streams statistics and p-values in one pass within `max_state_bytes` (default `256 KiB` per group per target), with optional `half_life` for EW tracking.
 - **`rp.eval.mean_seqtest`:** anytime-valid sequential test and confidence sequence for bounded loss differentials (`|d_t| <= bound`) using conjugate-mixture empirical Bernstein bounds (`method="cm_eb"`, Howard et al. 2021) or predictable plug-in betting (`method="betting"`, Waudby-Smith and Ramdas 2024). Because both assume martingale differences, serially correlated or look-ahead differentials reject nearly every true null (`99.8%` on zero-mean AR(1) `0.9` streams) — test one row per block longer than error memory.
 
 ### Evaluating an output frame
@@ -717,7 +736,7 @@ For anytime-valid monitoring you can inspect on every row, use `rp.eval.seqtest`
 | `warm_rows` (`kmeans`, `hmm`, `bocpd`, `half_space_trees` learned bounds, Hoeffding trees, Mondrian forests; `kalman` initial target prior sizing; `garch`, `dcc`, and `dist_fit` startup buffers; `deco` standardizer before exceeding 5 effective rows; `holt` heuristic start) | `below_warm_rows` |
 | numerical conditioning (`ewridge` normal equations past conditioning limit, see [`ewridge`](models/regression.md#ewridge--exponentially-weighted-ridge-regression); `krls` kernel system; `gmm` covariance failing Cholesky even with `reg_covar`, which resets from that row) | `ill_conditioned` |
 | legacy learning-rate divergence (`sgd` states saved before per-step rate capping, where mean squared step gain exceeded twice mean gain) | `unstable_rate` |
-| unidentifiable fit (`garch` or `dcc` likelihood ratio against constant variance/correlation below 0.999 χ², see [`garch`](models/volatility-and-distributions.md#garch--how-large-will-the-next-return-be) and [`dcc`](models/volatility-and-distributions.md#dcc--how-do-the-correlations-move-from-row-to-row); `vector_ar` non-PD moments; `isotonic` out-of-bounds with `"nan"`; `krls`, Hoeffding tree, or Mondrian forest before first row or empty window; `hawkes` unexcited terms; `glm` level or linear index past SE ceiling; `gmm` start) | `not_identified` |
+| unidentifiable fit (`garch` or `dcc` likelihood ratio against constant variance/correlation below 0.999 χ², see [`garch`](models/volatility-and-distributions.md#garch--how-large-will-the-next-return-be) and [`dcc`](models/volatility-and-distributions.md#dcc--how-do-the-correlations-move-from-row-to-row); `vector_ar` non-PD moments; `quantile` with too few rows for its least-squares warm-up to predict to within the noise; `isotonic` out-of-bounds with `"nan"`; `krls`, Hoeffding tree, or Mondrian forest before first row or empty window; `hawkes` unexcited terms; `glm` level or linear index past SE ceiling; `gmm` start) | `not_identified` |
 | scale-ratio shift (`corrchange`, `kind="monitor"` span where both the correlation statistic and `x̃² − ỹ²` CUSUM crossed critical value, leaving `flag` null) | `scale_ratio_moved` |
 | insufficient component separation (`pca` eigenvalue gap below separation test; `gmm` BIC below separation threshold) | `not_separated` |
 | extreme tail query (`tdigest` or `ddsketch` quantile outside expected sample range `1/(n + 1)` to `n/(n + 1)`, see [`tdigest`](models/volatility-and-distributions.md#tdigest--where-do-this-columns-quantiles-stand)) | `level_beyond_sample` |

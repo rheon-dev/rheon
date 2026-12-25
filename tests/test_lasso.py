@@ -440,3 +440,189 @@ def test_a_wide_lasso_is_the_same_in_chunks_after_a_save_and_in_a_window():
             b = rp.ModelBank.load_bytes(a.save_bytes(), specs=[spec])
             rest = df.slice(split)
             assert a.fit_predict(rest)["m"].equals(b.fit_predict(rest)["m"]), (kw, split)
+
+
+def _factor_frame(k: int, rho: float, n: int, seed: int) -> pl.DataFrame:
+    """Rows of ``k`` features correlated ``rho`` through one common factor, the
+    target's slopes a ramp from -1 to 1: what the common factor carries is
+    near 0, so the fit is all in the directions descent is slowest along."""
+    rng = np.random.default_rng(seed)
+    x = np.sqrt(rho) * rng.standard_normal((n, 1)) + np.sqrt(1 - rho) * rng.standard_normal((n, k))
+    y = x @ np.linspace(-1.0, 1.0, k) + rng.standard_normal(n)
+    cols = {f"x{i}": x[:, i] for i in range(k)}
+    return pl.DataFrame({"t": np.arange(n, dtype=float), "y": y, **cols})
+
+
+@pytest.mark.parametrize(("k", "rho"), [(20, 0.9), (50, 0.7)])
+@pytest.mark.parametrize("l1_ratio", [1.0, 0.5])
+def test_correlated_features_are_solved_at_every_penalty(k, rho, l1_ratio):
+    """Each penalty's fit over correlated features is scikit-learn's, run to
+    a duality gap of 1e-14, at the defaults' 100 sweeps and with none counted
+    out of sweeps past the warm-up. Cyclic descent alone closes by about a
+    hundredth a sweep here, and each penalty but the first started again from
+    its neighbour's fit at every solve, so the smaller ones stopped short by
+    several standard errors, on settled streams as on new ones."""
+    from sklearn.linear_model import ElasticNet
+
+    n, path = 1500, [0.3, 0.1, 0.03, 0.01]
+    df = _factor_frame(k, rho, n, 90820 + k)
+    names = [f"x{i}" for i in range(k)]
+    spec = rp.spec.lasso(
+        "m",
+        targets=["y"],
+        features=names,
+        penalties=path,
+        l1_ratio=l1_ratio,
+        half_life=float("inf"),
+        max_rows_between_solves=50,
+    )
+    bank = rp.ModelBank([spec])
+    bank.fit_predict(df)
+    assert bank.solve_failures()["solve_failures"].sum() == 0
+    x, y = df.select(names).to_numpy(), df["y"].to_numpy()
+    sd = x.std(axis=0)
+    coef = bank.coef()
+    for penalty in path:
+        want = ElasticNet(alpha=penalty, l1_ratio=l1_ratio, tol=1e-14, max_iter=1_000_000).fit(
+            (x - x.mean(axis=0)) / sd, y
+        )
+        rows = coef.filter(pl.col("penalty") == penalty)
+        slopes = dict(zip(rows["term"], rows["coef"], strict=True))
+        got = np.array([slopes[c] for c in names]) * sd
+        assert np.abs(got - want.coef_).max() < 1e-6, penalty
+
+
+def test_correlated_features_are_the_same_in_chunks_and_after_a_save():
+    """The exact step keeps nothing between solves: one chunk, chunks of 37
+    rows, and a bank saved and loaded mid-stream give the same bits."""
+    df = _factor_frame(20, 0.9, 900, 90830)
+    spec = rp.spec.lasso(
+        "m",
+        targets=["y"],
+        features=[f"x{i}" for i in range(20)],
+        penalties=[0.1, 0.01, 0.0],
+        half_life=200.0,
+    )
+    whole = rp.ModelBank([spec]).fit_predict(df)["m"]
+    bank = rp.ModelBank([spec])
+    parts = []
+    for at in range(0, 900, 37):
+        if at == 37 * 12:
+            bank = rp.ModelBank.load_bytes(bank.save_bytes())
+        parts.append(bank.fit_predict(df[at : at + 37])["m"])
+    many = pl.concat(parts)
+    coef = whole.struct.field("coef")
+    keep = coef.is_not_null()
+    assert many.struct.field("coef").filter(keep).equals(coef.filter(keep))
+    assert many.struct.unnest().drop("coef").equals(whole.struct.unnest().drop("coef"))
+
+
+@pytest.mark.parametrize("rho", [0.0, 0.9])
+def test_an_elastic_net_on_fewer_rows_than_features_is_solved(rho):
+    """60 features on 40 rows under ``l1_ratio=0.5``: the ridge part tells
+    every feature apart, so each penalty has one optimum, scikit-learn's at a
+    duality gap of 1e-14, reached in the defaults' 100 sweeps. The exact step
+    there meets many slopes that change sign on the way."""
+    from sklearn.linear_model import ElasticNet
+
+    n, k, path = 40, 60, [0.3, 0.1, 0.03, 0.01, 0.005]
+    df = _factor_frame(k, rho, n, 90860)
+    names = [f"x{i}" for i in range(k)]
+    spec = rp.spec.lasso(
+        "m",
+        targets=["y"],
+        features=names,
+        penalties=path,
+        l1_ratio=0.5,
+        half_life=float("inf"),
+        min_weight=0.0,
+        solve_every=1,
+    )
+    whole = rp.ModelBank([spec])
+    out = whole.fit_predict(df)["m"]
+    x, y = df.select(names).to_numpy(), df["y"].to_numpy()
+    sd = x.std(axis=0)
+    coef = whole.coef()
+    for penalty in path:
+        want = ElasticNet(alpha=penalty, l1_ratio=0.5, tol=1e-14, max_iter=1_000_000).fit(
+            (x - x.mean(axis=0)) / sd, y
+        )
+        rows = coef.filter(pl.col("penalty") == penalty)
+        slopes = dict(zip(rows["term"], rows["coef"], strict=True))
+        got = np.array([slopes[c] for c in names]) * sd
+        assert np.abs(got - want.coef_).max() < 1e-7, penalty
+    bank = rp.ModelBank([spec])
+    parts = []
+    for at in range(0, n, 7):
+        bank = rp.ModelBank.load_bytes(bank.save_bytes())
+        parts.append(bank.fit_predict(df[at : at + 7])["m"])
+    many = pl.concat(parts).struct.unnest().drop("coef")
+    assert many.equals(out.struct.unnest().drop("coef"))
+    assert bank.coef().equals(coef)
+
+
+def test_a_lone_penalty_over_a_full_one_hot_set_is_near_its_optimum():
+    """Every level of a category given its own column is singular at any row
+    count. At ``window_size=300`` a lone 0.01 predicts within half a noise
+    standard deviation of scikit-learn's fit of the window's rows, at the
+    defaults."""
+    from sklearn.linear_model import Lasso
+
+    rng = np.random.default_rng(90870)
+    n, k, window = 420, 30, 300
+    x = np.sqrt(0.9) * rng.standard_normal((n, 1)) + np.sqrt(0.1) * rng.standard_normal((n, k))
+    level = np.eye(4)[rng.integers(0, 4, n)]
+    y = x @ np.linspace(1.0, -1.0, k) + level @ np.array([0.5, -0.5, 1.0, 0.0])
+    y += rng.standard_normal(n)
+    x = np.column_stack([x, level])
+    names = [f"x{i}" for i in range(k + 4)]
+    df = pl.DataFrame({"y": y, **{c: x[:, i] for i, c in enumerate(names)}})
+    spec = rp.spec.lasso(
+        "m",
+        targets=["y"],
+        features=names,
+        penalties=[0.01],
+        half_life=float("inf"),
+        window_size=window,
+        solve_every=1,
+    )
+    out = rp.ModelBank([spec]).fit_predict(df)["m"].struct.unnest()
+    pred = out[next(c for c in out.columns if c.startswith("pred_y"))].to_numpy()
+    gaps = []
+    for i in range(window + 20, n, 10):
+        # A row as old as the window is out of it.
+        rows = slice(i - window + 1, i)
+        mean, sd = x[rows].mean(axis=0), x[rows].std(axis=0)
+        fit = Lasso(alpha=0.01, tol=1e-10, max_iter=1_000_000).fit((x[rows] - mean) / sd, y[rows])
+        gaps.append(pred[i] - fit.predict(((x[i] - mean) / sd)[None])[0])
+    assert np.sqrt(np.mean(np.square(gaps))) < 0.5
+
+
+@pytest.mark.parametrize("penalties", [[0.1, 0.01, 1e-4, 0.0], [0.01], [1e-4], [0.0]])
+@pytest.mark.parametrize("window", [12, 21, 30, 60])
+def test_a_windows_fit_reads_nothing_of_the_rows_it_dropped(window, penalties):
+    """A model run over 400 rows and one fed only the last ``window`` of them
+    predict the next row alike, at the default ``max_iter``. The fit is of the
+    ``window - 1`` rows in the window at that row: under, at and over the 20
+    features. The first penalty's own last solution, which
+    holds rows the window has dropped, once decided the fit of a window of
+    fewer rows than features."""
+    df = _factor_frame(20, 0.7, 401, 90850)
+    spec = rp.spec.lasso(
+        "m",
+        targets=["y"],
+        features=[f"x{i}" for i in range(20)],
+        penalties=penalties,
+        half_life=float("inf"),
+        window_size=window,
+        min_weight=5.0,
+        solve_every=1,
+    )
+    long, fresh = rp.ModelBank([spec]), rp.ModelBank([spec])
+    long.fit_predict(df[:400])
+    fresh.fit_predict(df[400 - window : 400])
+    got, want = (b.fit_predict(df[400:])["m"].struct.unnest() for b in (long, fresh))
+    preds = [c for c in got.columns if c.startswith("pred_y")]
+    assert preds
+    for c in preds:
+        assert got[c][0] == pytest.approx(want[c][0], abs=1e-6), c

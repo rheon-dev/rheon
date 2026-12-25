@@ -818,6 +818,8 @@ impl Smoother {
         reverts: bool,
         g: &mut [f64],
     ) {
+        #[cfg(test)]
+        REPAIRS.with(|c| c.set(c.get() + 1));
         let have_p = !pend.p.is_empty();
         if !have_p && reverts {
             return;
@@ -1638,3 +1640,14 @@ impl Kalman {
         }
     }
 }
+
+#[cfg(test)]
+mod mutant_tests;
+
+#[cfg(test)]
+thread_local! {
+    /// The gains this thread checked for an indefinite discount step.
+    static REPAIRS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+#[cfg(test)]
+mod dd_tests;

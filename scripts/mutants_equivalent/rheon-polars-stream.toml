@@ -45,3 +45,64 @@ function = "run_instance"
 mutation = "replace > with >="
 line_has = "let late = plan.learn && plan.label > 0.0;"
 why = """at `plan.label == 0.0` the row takes `decay.factor(0.0)`, which is 1 exactly for every decay (`exp2(-0.0)`, `lam^0`, 1 for no decay), so `w_own * 1` is `w_own`, the weight of a row that is not late"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/stream/selection.rs"
+function = "fold"
+mutation = "replace > with >="
+line_has = "let (w, row) = if age > 0.0 {"
+why = """at an age of 0 the decay's factor is exactly 1 for every form of decay (`Decay::factor`), so the row's weight and count are those the other arm gives"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/stream/window_prepass.rs"
+function = "Stream::window_prepass"
+mutation = "replace > with >="
+line_has = "if plan.accept && !plan.learn && plan.w > 0.0 && !plan.weightless() {"
+why = """the two differ only for an accepted plan of weight 0 with `learn` \
+false that is not weightless, and there is none: the schedule plans every row \
+of weight 0 through `weightless_plan` (`if w == Some(0.0)`), whose class is \
+never `Weightless::No`, and a held row released later has `learn` true"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/stream/window_prepass.rs"
+function = "Stream::window_prepass"
+mutation = "replace && with ||"
+line_has = "let own_stamps = spec.label_clock.is_some() && spec.reads_at_stamp();"
+why = """the pre-pass replays only a spec that keeps a window ring (the bank \
+filters on it, and a stream without one could refuse nothing), and every such \
+model reads at its stamp (`reads_at_stamp` includes `cuts_at_reads`, which is \
+`keeps_window_ring`). The two differ only without a `label_clock`, where the \
+rows released are an `embargo`'s or a formula target's, whose replay plan already carries the held \
+row's own stamp"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/stream/window_prepass.rs"
+function = "Stream::window_prepass"
+mutation = "replace && with ||"
+line_has = "let stamp = if own_stamps && !plan.direct() {"
+why = """`own_stamps` is whether the spec has a `label_clock` (above). Without \
+one the `||` takes a released row's own stamp, which is the stamp its replay \
+plan carries under an `embargo`. With one it differs only for a direct row \
+that learns, and there is none: `hold_for_label` holds every accepted row \
+with a label and plans one without with `learn` false; such a row would index \
+`released` with `usize::MAX`"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/stream/unmet_floor.rs"
+function = "unidentified_notice"
+mutation = "delete -"
+line_has = "let lives = |n: f64| -((n - 1.0) / (n + 1.0)).log2();"
+why = """`lives` is read only in the ratio `lives(kish) / lives(need)`, and \
+negating both operands of a division gives the same quotient to the bit"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/stream.rs"
+function = "run_instance"
+mutation = "replace > with >="
+line_has = "&& w > 0.0"
+columns = [18]
+why = """the two differ only at `w == 0`, where `kish` is a division by \
+0: `settled_weight(n_eff, 0, ..)` is above 0 or 0, so `kish` is infinite or \
+not a number, and `unidentified` says nothing unless `kish < need`. A row of \
+weight 0 does not come here at all (`waited` is NaN for it); a late label's \
+row does, where its weight times its age's decay underflows"""

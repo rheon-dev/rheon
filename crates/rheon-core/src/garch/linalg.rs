@@ -117,34 +117,109 @@ pub(crate) fn chol_solve_in(a: &[f64], n: usize, bx: &mut [f64], l: &mut Vec<f64
 /// `A x = b` by Gaussian elimination with partial pivoting, `None` for a
 /// singular `A` or an answer that is not finite.
 pub(crate) fn lu_solve(a: &[f64], n: usize, b: &[f64]) -> Option<Vec<f64>> {
-    let mut m = a.to_vec();
-    let mut x = b.to_vec();
-    for c in 0..n {
-        let p = (c..n).max_by(|&i, &j| m[i * n + c].abs().total_cmp(&m[j * n + c].abs()))?;
-        if m[p * n + c] == 0.0 || !m[p * n + c].is_finite() {
-            return None;
-        }
-        if p != c {
-            for k in 0..n {
-                m.swap(c * n + k, p * n + k);
+    Lu::of(a, n)?.solve(b)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The matrices eliminated.
+    static FACTORED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The factors of a square matrix's elimination, `P A = L U` with `L`'s
+/// diagonal of ones left out, and the row each one of `P A` was.
+#[derive(Debug)]
+struct Lu {
+    lu: Vec<f64>,
+    from: Vec<usize>,
+}
+
+impl Lu {
+    /// `None` where a column has no pivot, or one that is not finite.
+    fn of(a: &[f64], n: usize) -> Option<Self> {
+        #[cfg(test)]
+        FACTORED.set(FACTORED.get() + 1);
+        let mut m = a.to_vec();
+        let mut from: Vec<usize> = (0..n).collect();
+        for c in 0..n {
+            let p = (c..n).max_by(|&i, &j| m[i * n + c].abs().total_cmp(&m[j * n + c].abs()))?;
+            if m[p * n + c] == 0.0 || !m[p * n + c].is_finite() {
+                return None;
             }
-            x.swap(c, p);
-        }
-        for i in c + 1..n {
-            let f = m[i * n + c] / m[c * n + c];
-            for k in c..n {
-                m[i * n + k] -= f * m[c * n + k];
+            if p != c {
+                for k in 0..n {
+                    m.swap(c * n + k, p * n + k);
+                }
+                from.swap(c, p);
             }
-            x[i] -= f * x[c];
+            for i in c + 1..n {
+                let f = m[i * n + c] / m[c * n + c];
+                m[i * n + c] = f;
+                for k in c + 1..n {
+                    m[i * n + k] -= f * m[c * n + k];
+                }
+            }
         }
+        Some(Self { lu: m, from })
     }
-    for i in (0..n).rev() {
-        for k in i + 1..n {
-            x[i] -= m[i * n + k] * x[k];
+
+    /// `x` of `A x = b`, `None` where it is not finite.
+    fn solve(&self, b: &[f64]) -> Option<Vec<f64>> {
+        let n = self.from.len();
+        let mut x: Vec<f64> = self.from.iter().map(|&i| b[i]).collect();
+        for i in 1..n {
+            for k in 0..i {
+                x[i] -= self.lu[i * n + k] * x[k];
+            }
         }
-        x[i] /= m[i * n + i];
+        for i in (0..n).rev() {
+            for k in i + 1..n {
+                x[i] -= self.lu[i * n + k] * x[k];
+            }
+            x[i] /= self.lu[i * n + i];
+        }
+        x.iter().all(|v| v.is_finite()).then_some(x)
     }
-    x.iter().all(|v| v.is_finite()).then_some(x)
+}
+
+/// [`lu_solve`], refined while each step at least halves the largest
+/// residual, `|b − A x|_i` over `(|A| |x| + |b|)_i`: each equation is then
+/// met to the rounding of its own terms, where the elimination alone meets
+/// it to that of the largest. The matrix is eliminated once.
+fn lu_solve_refined(a: &[f64], n: usize, b: &[f64]) -> Option<Vec<f64>> {
+    let residual = |x: &[f64]| {
+        let mut worst = 0.0f64;
+        let r: Vec<f64> = (0..n)
+            .map(|i| {
+                let (mut r, mut size) = (b[i], b[i].abs());
+                for (a, x) in a[i * n..(i + 1) * n].iter().zip(x) {
+                    r -= a * x;
+                    size += (a * x).abs();
+                }
+                if r != 0.0 {
+                    worst = worst.max(r.abs() / size);
+                }
+                r
+            })
+            .collect();
+        (r, worst)
+    };
+    let factors = Lu::of(a, n)?;
+    let mut x = factors.solve(b)?;
+    let (mut r, mut worst) = residual(&x);
+    while worst > 0.0 {
+        // A residual past the doubles has no correction: `x` stands.
+        let Some(d) = factors.solve(&r) else {
+            break;
+        };
+        let next: Vec<f64> = x.iter().zip(&d).map(|(x, d)| x + d).collect();
+        let (nr, nw) = residual(&next);
+        if nw > 0.5 * worst {
+            break;
+        }
+        (x, r, worst) = (next, nr, nw);
+    }
+    Some(x)
 }
 
 /// A matrix with each diagonal entry raised by `rel` of its own size: a
@@ -269,6 +344,12 @@ pub(crate) fn face_basis(set: &HalfSpaces, x: &[f64], units: &[f64]) -> Vec<Vec<
     z
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The active sets this thread has solved.
+    pub(super) static KKT_SOLVES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Half-spaces `A x ≥ b`, `A` row-major with `n` columns.
 #[derive(Debug, Clone)]
 pub(crate) struct HalfSpaces {
@@ -331,7 +412,9 @@ impl HalfSpaces {
     ///
     /// A sweep can move nothing while the increments still do, short of the
     /// nearest point: sweeps that do not end at the optimality conditions
-    /// ([`Self::dykstra`]) are solved exactly ([`Self::project_exact`]).
+    /// ([`Self::dykstra`]) are solved exactly, by a walk from the constraints
+    /// they stopped at ([`Self::walk_from`]) and, where that ends at none, by
+    /// [`Self::project_exact`].
     pub fn project(&self, x: &[f64]) -> Vec<f64> {
         if self.holds(x, 1e-15) {
             return x.to_vec();
@@ -344,7 +427,9 @@ impl HalfSpaces {
         let eye: Vec<f64> = (0..n * n)
             .map(|e| f64::from(u8::from(e / n == e % n)))
             .collect();
-        self.project_exact(x, &eye).unwrap_or(y)
+        self.walk_from(self.met(&y), x, &eye)
+            .or_else(|| self.project_exact(x, &eye))
+            .unwrap_or(y)
     }
 
     /// Dykstra's sweeps from `x` and the cleanup [`Self::project`]
@@ -443,7 +528,9 @@ impl HalfSpaces {
     /// constraints bind on parameters it barely tells apart; in the step's
     /// own metric it is. Where `M` is ill-conditioned the planes in `u` meet
     /// at narrow angles the sweeps crawl along: where they do not reach
-    /// their stop in 2,000 sweeps, the projection is solved exactly instead
+    /// their stop in 2,000 sweeps, the projection is solved exactly instead,
+    /// by a walk from the constraints the sweeps' point is on
+    /// ([`Self::walk_from`]) and, where that ends at none, by trying every set
     /// ([`Self::project_exact`]). At a condition of `10⁸` the unfinished
     /// sweeps' point was up to 1 off the minimizer in the parameters' units
     /// and outside the set, and the caller took its Euclidean projection
@@ -486,16 +573,30 @@ impl HalfSpaces {
         if nearest && finite {
             return Some(y);
         }
-        self.project_exact(x, m).or_else(|| finite.then_some(y))
+        self.walk_from(moved.met(&z), x, m)
+            .or_else(|| self.project_exact(x, m))
+            .or_else(|| finite.then_some(y))
     }
 
-    /// The projection in the metric `M` by its optimality conditions: each
-    /// set `S` of at most `n` constraints, fewest first, taken as the active
-    /// one, `[M −A_Sᵀ; A_S 0] [y; λ] = [M x; b_S]` solved by LU, until one
-    /// gives a point in the set (each other constraint's slack at least
-    /// `−10⁻¹²` of its size) whose multipliers are all at least `−10⁻¹²` of
-    /// the largest. The objective is strictly convex, so such a point, one
-    /// that meets the optimality conditions, is the minimizer, and the
+    /// The constraints whose planes the unfinished sweeps' point `z` is past,
+    /// or within `10⁻⁹` of, in the coordinates of the metric: standard
+    /// errors. They are a guess at those active at the minimizer, which
+    /// decides only the order the sets are tried in.
+    fn met(&self, z: &[f64]) -> Vec<usize> {
+        let on = |&i: &usize| {
+            let length = self.row(i).iter().map(|a| a * a).sum::<f64>().sqrt();
+            self.slack(i, z) <= 1e-9 * length
+        };
+        (0..self.rows()).filter(on).collect()
+    }
+
+    /// The projection in the metric `M`, positive definite, by its optimality
+    /// conditions: each set `S` of at most `n` constraints, fewest first,
+    /// taken as the active one,
+    /// `[M −A_Sᵀ; A_S 0] [y − x; λ] = [0; b_S − A_S x]` solved by LU, until one
+    /// gives a point in the set that is stationary with no multiplier below 0
+    /// ([`Self::kkt`]). The objective is strictly convex, so such a point,
+    /// one that meets the optimality conditions, is the minimizer, and the
     /// first found is returned. A set holding two constraints that bound one
     /// combination from both sides (`ν ≥ 2.05` and `ν ≤ 300`), which cannot
     /// both be active, is skipped. So the solves, each of order `n + s`, are
@@ -506,16 +607,22 @@ impl HalfSpaces {
     /// pairs are skipped, where 65,399 were all solved before (review 584,
     /// M3-14); a minimizer with three active constraints is found within the
     /// first 697. It runs only where Dykstra's sweeps fall short in
-    /// [`Self::project_metric`]. `None` where no set gives one.
+    /// [`Self::project_metric`].
+    ///
+    /// Where the minimizer is on a constraint whose multiplier is 0, rounding
+    /// can refuse every set: the point without that constraint is off it by
+    /// the solve's own error, about `ε` times the condition of `M`, and its
+    /// multiplier with it is read on either side of 0. The points in the set
+    /// that the solves gave are then compared, and the one of the least
+    /// objective returned: the minimizer is one of them. `None` where no set
+    /// gives a point in the set.
     pub fn project_exact(&self, x: &[f64], m: &[f64]) -> Option<Vec<f64>> {
         let (n, r) = (self.n, self.rows());
-        let mx: Vec<f64> = (0..n)
-            .map(|i| (0..n).map(|j| m[i * n + j] * x[j]).sum())
-            .collect();
         // pairs of rows that bound one combination from both sides
         let opposed = |i: usize, j: usize| {
             self.row(i).iter().zip(self.row(j)).all(|(a, b)| a == &-b) && self.b[i] != -self.b[j]
         };
+        let mut least: Option<(f64, Vec<f64>)> = None;
         for size in 0..=n.min(r) {
             let mut s: Vec<usize> = (0..size).collect();
             loop {
@@ -523,8 +630,13 @@ impl HalfSpaces {
                     .iter()
                     .enumerate()
                     .any(|(a, &i)| s[a + 1..].iter().any(|&j| opposed(i, j)));
-                if !skip && let Some(y) = self.kkt(&s, x, m, &mx) {
-                    return Some(y);
+                if !skip && let Some((y, f, stationary)) = self.kkt(&s, x, m) {
+                    if stationary {
+                        return Some(y);
+                    }
+                    if least.as_ref().is_none_or(|(least, _)| f < *least) {
+                        least = Some((f, y));
+                    }
                 }
                 // the next set of this size, in lexicographic order
                 let Some(at) = (0..size).rev().find(|&a| s[a] < r - size + a) else {
@@ -536,13 +648,80 @@ impl HalfSpaces {
                 }
             }
         }
+        least.map(|(_, y)| y)
+    }
+
+    /// [`Self::project_exact`] by a walk from the set `s`: where a set's point
+    /// is not the minimizer, the next is the constraints it breaks and those
+    /// of its own with a multiplier above 0, until one passes or one comes
+    /// again. `None` where none does, or where another set may pass as
+    /// well: with a multiplier of 0 or a constraint met beside the set's own.
+    /// So its answer is the enumeration's, to the rounding of the solve, for a
+    /// few solves in place of hundreds.
+    fn walk_from(&self, mut s: Vec<usize>, x: &[f64], m: &[f64]) -> Option<Vec<f64>> {
+        let mut seen: Vec<Vec<usize>> = Vec::new();
+        while !seen.contains(&s) {
+            let at = self.on_planes(&s, x, m)?;
+            let holds = |i: usize| match s.iter().position(|&k| k == i) {
+                Some(c) => at.sides[i] == Side::On && at.multipliers[c] > 0.0,
+                None => at.sides[i] == Side::Inside,
+            };
+            if (0..self.rows()).all(holds) {
+                return Some(at.y);
+            }
+            let next = |&i: &usize| match s.iter().position(|&k| k == i) {
+                Some(c) => at.multipliers[c] > 0.0,
+                None => at.sides[i] == Side::Outside,
+            };
+            let next = (0..self.rows()).filter(next).collect();
+            seen.push(std::mem::replace(&mut s, next));
+        }
         None
     }
 
-    /// The point the optimality conditions give with the constraints `s`
-    /// active, where it is in the set and its multipliers are at 0 or above
-    /// ([`Self::project_exact`]); `None` otherwise.
-    fn kkt(&self, s: &[usize], x: &[f64], m: &[f64], mx: &[f64]) -> Option<Vec<f64>> {
+    /// The point nearest `x` on the planes of the constraints `s`, where it
+    /// is in the set ([`Self::project_exact`]): the point, its objective
+    /// `(y − x)ᵀ M (y − x)`, and whether it is the minimizer. Each constraint
+    /// of `s` is met with equality and no other one is broken. Constraints
+    /// that cannot all be active (`α ≥ 0`, `β ≥ 0` and `α + β ≤ 1 − 10⁻⁴`)
+    /// make a singular system whose last pivot rounding leaves near `10⁻¹⁷`,
+    /// so it has a solution, one off its own planes.
+    ///
+    /// It is the minimizer where no multiplier is below 0. One read against
+    /// the largest multiplier, which is of another unit, was excused whatever
+    /// it moved, so there is no allowance: where rounding leaves one that is
+    /// 0 below it, the points' objectives decide.
+    fn kkt(&self, s: &[usize], x: &[f64], m: &[f64]) -> Option<(Vec<f64>, f64, bool)> {
+        #[cfg(test)]
+        KKT_SOLVES.set(KKT_SOLVES.get() + 1);
+        let at = self.on_planes(s, x, m)?;
+        let met = |i: usize| match at.sides[i] {
+            Side::On => true,
+            Side::Inside => !s.contains(&i),
+            Side::Outside => false,
+        };
+        if !(0..self.rows()).all(met) {
+            return None;
+        }
+        let d: Vec<f64> = at.y.iter().zip(x).map(|(y, x)| y - x).collect();
+        let along = |row: &[f64]| row.iter().zip(&d).map(|(m, d)| m * d).sum::<f64>();
+        let objective = m
+            .chunks_exact(self.n)
+            .zip(&d)
+            .map(|(row, d)| d * along(row));
+        let stationary = at.multipliers.iter().all(|l| *l >= 0.0);
+        Some((at.y, objective.sum(), stationary))
+    }
+
+    /// The point nearest `x` on the planes of the constraints `s`, solved for
+    /// as the move `y − x`; `None` where the system is singular. Each
+    /// constraint is read against the terms it is summed from, since the
+    /// coordinates and the multipliers carry units: `ω` is a variance and its
+    /// multiplier one over a variance, an input's `π` a variance over the
+    /// input. It is on its plane to `10⁻¹²` of its size. The solve is refined
+    /// ([`lu_solve_refined`]), since the elimination alone left the right set
+    /// off its own plane where `ω`'s floor is far below the other coordinates.
+    fn on_planes(&self, s: &[usize], x: &[f64], m: &[f64]) -> Option<OnPlanes> {
         let (n, r) = (self.n, self.rows());
         let q = n + s.len();
         let mut k = vec![0.0; q * q];
@@ -553,14 +732,14 @@ impl HalfSpaces {
                 k[i * q + n + c] = -self.a[row * n + i];
                 k[(n + c) * q + i] = self.a[row * n + i];
             }
-            rhs[i] = mx[i];
         }
         for (c, &row) in s.iter().enumerate() {
-            rhs[n + c] = self.b[row];
+            rhs[n + c] = -self.slack(row, x);
         }
-        let sol = lu_solve(&k, q, &rhs)?;
-        let y = &sol[..n];
-        let inside = (0..r).filter(|i| !s.contains(i)).all(|i| {
+        let mut sol = lu_solve_refined(&k, q, &rhs)?;
+        let multipliers = sol.split_off(n);
+        let y: Vec<f64> = x.iter().zip(&sol).map(|(x, d)| x + d).collect();
+        let side = |i: usize| {
             let size: f64 = self
                 .row(i)
                 .iter()
@@ -568,15 +747,43 @@ impl HalfSpaces {
                 .map(|(a, (y, x))| a.abs() * (y.abs() + x.abs()))
                 .sum::<f64>()
                 + self.b[i].abs();
-            self.slack(i, y) >= -1e-12 * size
-        });
-        let top = sol[n..].iter().fold(1.0f64, |t, l| t.max(l.abs()));
-        if !inside || sol[n..].iter().any(|l| *l < -1e-12 * top) {
-            return None;
-        }
-        Some(y.to_vec())
+            let v = self.slack(i, &y);
+            if v > 1e-12 * size {
+                Side::Inside
+            } else if v >= -1e-12 * size {
+                Side::On
+            } else {
+                Side::Outside
+            }
+        };
+        let sides = (0..r).map(side).collect();
+        Some(OnPlanes {
+            y,
+            multipliers,
+            sides,
+        })
     }
 }
+
+/// Where a point is of a constraint's plane, to the rounding of the terms.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Side {
+    Inside,
+    On,
+    Outside,
+}
+
+/// The nearest point on some constraints' planes ([`HalfSpaces::on_planes`]):
+/// each of theirs' multiplier, and its side of every constraint.
+struct OnPlanes {
+    y: Vec<f64>,
+    multipliers: Vec<f64>,
+    sides: Vec<Side>,
+}
+
+#[cfg(test)]
+#[path = "exact_tests.rs"]
+mod exact_tests;
 
 #[cfg(test)]
 mod tests {
@@ -711,3 +918,11 @@ mod tests_o;
 #[cfg(test)]
 #[path = "nearest_tests.rs"]
 mod nearest_tests;
+
+#[cfg(test)]
+#[path = "linalg_lu_tests.rs"]
+mod lu_tests;
+
+#[cfg(test)]
+#[path = "project_tests.rs"]
+mod project_tests;

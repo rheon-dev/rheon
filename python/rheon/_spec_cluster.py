@@ -614,7 +614,10 @@ def micro(
         Notes).
     ``standardize``
         Measure distances in units of each feature's exponentially weighted standard
-        deviation. Default ``True``; ``False`` uses raw feature units.
+        deviation. Default ``True``; ``False`` uses raw feature units. Until a feature
+        has a variance, its distances are divided by 1, a number in its own units, so a
+        second row in very small units joins the first row's summary. Rescale such
+        features to the order of 1 if the opening rows matter.
     ``scale_floor``
         Minimum variance floor as a fraction of each feature's long-run variance under
         ``standardize=True`` (finite and non-negative; default ``0.1``, ``0`` disables).

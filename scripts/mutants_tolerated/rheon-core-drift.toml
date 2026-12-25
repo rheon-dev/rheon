@@ -1,0 +1,189 @@
+[[tolerated]]
+file = "crates/rheon-core/src/drift/adwin.rs"
+function = "Adwin::levels_bound"
+mutation = "replace += with *="
+line_has = "levels += 1;"
+kind = "loop"
+why = """`levels` stays 1 where the window needs a second level, so the `while` repeats for ever and the test that counts the levels hangs at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "page_hinkley_wald_exponent"
+mutation = "replace * with +"
+line_has = "lo = 0.5 * hi;"
+kind = "below-error"
+why = """starts the bracket at 1.5 instead of 0.5: the same root to 2.5e-15 at \
+`delta >= 0.1` and to 3.7e-9 at `delta >= 1e-4` (40,000 random settings); below \
+that the root is the search's own rounding noise (`f` is below its own rounding \
+there), and one may find no root where the other returns noise"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "page_hinkley_wald_exponent"
+mutation = "replace || with &&"
+line_has = "if steps > 100 || lo < 1e-12 {"
+kind = "below-error"
+why = """lets the halving go on past `lo < 1e-12`, which is reached only where `f` \
+near 0 is its own rounding: there the original finds no root and the mutant \
+returns a noise one (cap 6.599929446601552e-2, `delta` 1.3194823444223222e-11: \
+`None` against 4.9e-16, the exact root being 3.6e-7). Neither is an answer; the \
+entry goes when the search is made exact at a small `delta`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "page_hinkley_wald_exponent"
+mutation = "replace < with =="
+line_has = "if steps > 100 || lo < 1e-12 {"
+kind = "below-error"
+why = """lets the halving go on past `lo < 1e-12`, which is reached only where `f` \
+near 0 is its own rounding: there the original finds no root and the mutant \
+returns a noise one (cap 6.599929446601552e-2, `delta` 1.3194823444223222e-11: \
+`None` against 4.9e-16, the exact root being 3.6e-7). Neither is an answer; the \
+entry goes when the search is made exact at a small `delta`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "page_hinkley_wald_exponent"
+mutation = "replace < with <="
+line_has = "while f(hi) < 0.0 {"
+kind = "tie"
+why = """the two part only where `f(hi)` is exactly 0"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "page_hinkley_wald_exponent"
+mutation = "replace < with <="
+line_has = "if f(mid) < 0.0 {"
+kind = "below-error"
+why = """differs where `f(mid)` rounds to exactly 0 near the root: at most 3.8e-13 of the root for `delta` 0.01 to 2, and 1.5e-4 of it at a cap of 0.0056 and `delta` 1.26e-5 (roots 4.49690e11 and 4.49757e11), both inside `f`'s rounding there"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "cusum_threshold"
+mutation = "replace > with >="
+line_has = "if ln_rhs > 36.0 {"
+kind = "tie"
+why = """the two part only at `ln_rhs == 36` exactly, where both arms solve the same equation"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "cusum_threshold"
+mutation = "replace + with -"
+line_has = "x = ln_rhs + libm::log1p((x + 1.0) * libm::exp(-x));"
+columns = [28, 45]
+kind = "below-error"
+why = """the correction `(x + 1) e^-x / rhs` is at most `8.6e-15` against an `x` of 36 or more: at most 8.9e-16 of the threshold"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "cusum_threshold"
+mutation = "replace + with *"
+line_has = "x = ln_rhs + libm::log1p((x + 1.0) * libm::exp(-x));"
+columns = [45]
+kind = "below-error"
+why = """the correction `(x + 1) e^-x / rhs` is at most `8.6e-15` against an `x` of 36 or more: at most 8.9e-16 of the threshold"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "cusum_threshold"
+mutation = "replace < with <="
+line_has = "} else if ln_rhs < -14.0 {"
+kind = "tie"
+why = """the two part only at `ln_rhs == -14` exactly, where both arms solve the same equation"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "cusum_threshold"
+mutation = "replace * with +"
+line_has = "let mut b = libm::sqrt(2.0 * arl);"
+kind = "below-error"
+why = """moves Newton's start (`sqrt(2 + arl)` for `sqrt(2 arl)`); eight steps converge to the same root, at most 4.4e-16 apart"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "cusum_threshold"
+mutation = "replace + with -"
+line_has = "2.0 * delta * (1.0 / 3.0 + x * (1.0 / 6.0 + x * (1.0 / 20.0 + x / 90.0)));"
+columns = [46, 63, 81]
+kind = "below-error"
+why = """moves only the slope `df` of Newton's step, not the `f` it solves: the eight steps converge to the same root, at most 4.4e-16 (4 ulp) apart"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "cusum_threshold"
+mutation = "replace + with *"
+line_has = "2.0 * delta * (1.0 / 3.0 + x * (1.0 / 6.0 + x * (1.0 / 20.0 + x / 90.0)));"
+columns = [46, 63, 81]
+kind = "below-error"
+why = """moves only the slope `df` of Newton's step, not the `f` it solves: the eight steps converge to the same root, at most 4.4e-16 (4 ulp) apart"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "cusum_threshold"
+mutation = "replace * with /"
+line_has = "2.0 * delta * (1.0 / 3.0 + x * (1.0 / 6.0 + x * (1.0 / 20.0 + x / 90.0)));"
+columns = [33, 50, 67]
+kind = "below-error"
+why = """moves only the slope `df` of Newton's step, not the `f` it solves: the eight steps converge to the same root, at most 4.4e-16 (4 ulp) apart"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "cusum_threshold"
+mutation = "replace / with %"
+line_has = "2.0 * delta * (1.0 / 3.0 + x * (1.0 / 6.0 + x * (1.0 / 20.0 + x / 90.0)));"
+columns = [40, 57, 74, 85]
+kind = "below-error"
+why = """moves only the slope `df` of Newton's step, not the `f` it solves: the eight steps converge to the same root, at most 4.4e-16 (4 ulp) apart"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "cusum_threshold"
+mutation = "replace / with *"
+line_has = "2.0 * delta * (1.0 / 3.0 + x * (1.0 / 6.0 + x * (1.0 / 20.0 + x / 90.0)));"
+columns = [40, 57, 74, 85]
+kind = "below-error"
+why = """moves only the slope `df` of Newton's step, not the `f` it solves: the eight steps converge to the same root, at most 4.4e-16 (4 ulp) apart"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "cusum_threshold"
+mutation = "replace * with +"
+line_has = "2.0 * delta * (1.0 / 3.0 + x * (1.0 / 6.0 + x * (1.0 / 20.0 + x / 90.0)));"
+columns = [50, 67]
+kind = "below-error"
+why = """moves only the slope `df` of Newton's step, not the `f` it solves: the eight steps converge to the same root, at most 4.4e-16 (4 ulp) apart"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "cusum_threshold"
+mutation = "replace + with -"
+line_has = "let df = b * poly + 0.5 * b * b * dpoly;"
+kind = "below-error"
+why = """moves only the slope `df` of Newton's step, not the `f` it solves: the eight steps converge to the same root, at most 4.4e-16 (4 ulp) apart"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "cusum_threshold"
+mutation = "replace * with /"
+line_has = "let df = b * poly + 0.5 * b * b * dpoly;"
+columns = [28, 41, 45]
+kind = "below-error"
+why = """moves only the slope `df` of Newton's step, not the `f` it solves: the eight steps converge to the same root, at most 4.4e-16 (4 ulp) apart"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "cusum_threshold"
+mutation = "replace < with <="
+line_has = "if libm::expm1(mid) - mid < rhs {"
+kind = "below-error"
+why = """differs where `expm1(mid) - mid` meets `rhs` exactly in the bisection: at most 4.5e-16 absolute in `h` (2.9e-15 of it in the usual range, and 9.8e-14 of it where `b - 1.166` cancels, as at rate 0.1 and `delta` 2.3, `h = 0.0045`)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/drift/calibrate.rs"
+function = "page_hinkley_wald_exponent"
+mutation = "replace *= with /="
+line_has = """
+lo = hi;
+        hi *= 2.0;"""
+kind = "below-error"
+why = """`hi` 0.5 and `lo` 1 then walk the next loop's first two steps to the original's bracket; it differs only where `f` is its own rounding (cap 1.778e-8, `delta` 2.6e-17: a root of 1.6253 against 0.7748), where neither answer is one"""

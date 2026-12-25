@@ -2,7 +2,7 @@
 //! hazard branches, the warm-up's start under its cap, the bytes and reasons
 //! it reports, and the flags a saved state leaves out when false.
 
-use super::held::EXPS_TAKEN;
+use super::held::{EXPS_TAKEN, LengthSlot};
 use super::tests::{Normals, cfg};
 use super::*;
 use crate::{OnlineModel, Reason};
@@ -190,4 +190,71 @@ fn a_prune_takes_the_exponential_only_where_it_can_decide() {
     // A cut too near the subnormals for the margin decides nothing.
     let band = prune_band(1e-300);
     assert!(band.0.is_nan() && band.1.is_nan());
+}
+
+/// A fold of a tail too light to move its heaviest run's joint still drops
+/// that tail's mass from the whole: the sum taken before the fold is of a
+/// joint no longer there, and is not held.
+#[test]
+fn a_fold_of_negligible_runs_does_not_hold_the_sum_from_before_it() {
+    let c = BocpdCfg {
+        max_run: 100,
+        ..cfg(1)
+    };
+    let mut m = Bocpd::new(c).unwrap();
+    let mut g = Normals::new(5);
+    for _ in 0..4 {
+        m.step(&[g.normal()], &[], 1.0, 1.0);
+    }
+    assert_eq!(m.runs.len(), 5);
+    m.cfg.max_run = 3;
+    m.logjoint = vec![
+        -1000.5102238458372,
+        -1000.9986835681925,
+        -1000.0,
+        -1031.0109608948746,
+        -1032.2451986117762,
+    ];
+    let before = log_sum_exp(&m.logjoint);
+    m.prune(None);
+    assert_eq!(m.logjoint.len(), 3);
+    assert_eq!(m.logjoint[2], -1000.0, "the tail moved its heaviest");
+    let after = log_sum_exp(&m.logjoint);
+    assert_ne!(before.to_bits(), after.to_bits());
+    if let Some(z) = m.joint_z.0 {
+        assert_eq!(z.to_bits(), after.to_bits());
+    }
+}
+
+/// A table of sixteen empty slots.
+fn sixteen_slots() -> LengthTerms {
+    let empty = LengthSlot {
+        key: LengthTerms::EMPTY,
+        gamma: 0.0,
+        ln_pi: 0.0,
+    };
+    let mut t = LengthTerms::default();
+    t.slots.resize(16, empty);
+    t
+}
+
+/// A key whose slot another holds is looked for in the next one along, and
+/// from the last slot the next is the first.
+#[test]
+fn a_taken_slot_sends_the_probe_to_the_next_one_along() {
+    for want in [3usize, 15] {
+        let mut t = sixteen_slots();
+        // A key whose own slot is `want`: where every slot holds it, it is
+        // found in its own.
+        let bits = (1..10_000u64)
+            .map(|i| (i as f64).to_bits())
+            .find(|&b| {
+                t.slots.iter_mut().for_each(|s| s.key = b);
+                t.find(b) == want
+            })
+            .expect("a key of each slot");
+        let mut t = sixteen_slots();
+        t.slots[want].key = 1.0f64.to_bits() ^ 1;
+        assert_eq!(t.find(bits), (want + 1) % 16, "from slot {want}");
+    }
 }

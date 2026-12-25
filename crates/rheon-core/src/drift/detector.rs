@@ -711,3 +711,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "detector_mutant_tests.rs"]
+mod mutant_tests;

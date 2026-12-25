@@ -789,6 +789,15 @@ impl AnyModel {
         dispatch!(self, m => m.window_could_refuse(rows))
     }
 
+    /// [`OnlineModel::window_could_outgrow`].
+    pub fn window_could_outgrow(
+        &self,
+        rows: usize,
+        growth: rheon_core::WindowGrowth,
+    ) -> Option<usize> {
+        dispatch!(self, m => m.window_could_outgrow(rows, growth))
+    }
+
     /// The default schedule in an explicit cadence's first period
     /// ([`OnlineModel::set_first_period_by_share`]).
     pub fn set_first_period_by_share(&mut self, on: bool) {
@@ -827,6 +836,30 @@ impl AnyModel {
     /// A refusing budget's overrun ([`OnlineModel::window_over_budget`]).
     pub fn window_over_budget(&self) -> Option<(usize, rheon_core::Cadence)> {
         dispatch!(self, m => m.window_over_budget())
+    }
+
+    /// Whether this model kind can start its own fit again
+    /// ([`Self::take_started_again`]): `rls`, and `krls` outside a window,
+    /// whose prior is held in the factor its rows are folded into. Checked
+    /// once per instance in `run_instance`, so every other kind skips it.
+    #[inline]
+    pub fn may_start_again(&self) -> bool {
+        matches!(self, AnyModel::Rls(_) | AnyModel::Krls(_))
+    }
+
+    /// Whether the model started its fit again on a row learned since this
+    /// was last read ([`rheon_core::Rls::take_started_again`]).
+    #[inline]
+    pub fn take_started_again(&mut self) -> bool {
+        match self {
+            AnyModel::Rls(m) => m.take_started_again(),
+            AnyModel::Krls(m) => m.take_started_again(),
+            _ => {
+                #[cfg(test)]
+                ASKED_IN_VAIN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                false
+            }
+        }
     }
 
     /// Whether this model kind implements a data-sized state-cap warning
@@ -1275,7 +1308,8 @@ impl AnyModel {
         match self {
             AnyModel::EwRidge(m) => copy(m.coefficients().and_then(|b| b.get(j)), dst),
             AnyModel::Rls(m) => copy(m.coefficients().get(j), dst),
-            AnyModel::Robust(m) => copy(m.coefficients().and_then(|b| b.get(j)), dst),
+            // As the next row is served: `quantile`'s level in its intercept.
+            AnyModel::Robust(m) => m.served_row_into(j, dst),
             // Flattened to (target x path point) rows, as `coefficients`.
             AnyModel::Lasso(m) => copy(
                 m.coefficients()
@@ -1290,10 +1324,14 @@ impl AnyModel {
             AnyModel::Glm(m) => m.coefficient_row_into(j, dst),
             AnyModel::Expectile(m) => m.coefficient_row_into(j, dst),
             AnyModel::Tobit(m) => m.coefficient_row_into(j, dst),
-            _ => copy(
-                self.coefficients().as_ref().and_then(|rows| rows.get(j)),
-                dst,
-            ),
+            _ => {
+                #[cfg(test)]
+                ROWS_THROUGH_COEFFICIENTS.with(|n| n.set(n.get() + 1));
+                copy(
+                    self.coefficients().as_ref().and_then(|rows| rows.get(j)),
+                    dst,
+                )
+            }
         }
     }
 
@@ -1306,7 +1344,14 @@ impl AnyModel {
                 .coefficients()
                 .map(|b| b.iter().flat_map(|per_t| per_t.iter().cloned()).collect()),
             AnyModel::Kalman(m) => Some(m.coefficients()),
-            AnyModel::Robust(m) => m.coefficients().map(|b| b.to_vec()),
+            // As the next row is served: `quantile`'s level in its intercept.
+            AnyModel::Robust(m) => m.coefficients().map(|b| {
+                let mut rows = b.to_vec();
+                for (slot, row) in rows.iter_mut().enumerate() {
+                    m.served_row_into(slot, row);
+                }
+                rows
+            }),
             AnyModel::Ftrl(m) => Some(m.coefficients()),
             // ew_cov has no coefficients: its outputs are the statistics.
             AnyModel::EwCov(_) => None,
@@ -1497,3 +1542,24 @@ mod counted_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod wrapper_tests;
+
+/// For the tests: the calls of [`AnyModel::take_started_again`] on a kind
+/// that never starts again. A row asks only a kind that may
+/// ([`AnyModel::may_start_again`]), so this stays 0.
+#[cfg(test)]
+pub(super) static ASKED_IN_VAIN: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
+#[cfg(test)]
+thread_local! {
+    /// The coefficient rows this thread read through [`AnyModel::coefficients`],
+    /// a copy of every row, for [`AnyModel::coefficient_row_into`].
+    static ROWS_THROUGH_COEFFICIENTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+#[path = "any_model_row_tests.rs"]
+mod row_tests;

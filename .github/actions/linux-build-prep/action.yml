@@ -1,6 +1,6 @@
 # The Linux runner prep every workflow that builds this workspace needs
 # (docs/SIMPLIFICATION.md, S7). It was five copies of the same ten lines, in
-# ci.yml, leakcheck.yml, mutants.yml, polars-canary.yml and release.yml.
+# ci.yml, leakcheck.yml, mutants.yml, polars-canary.yml and suites.yml.
 #
 # Why each part exists:
 # - Disk. The Ubuntu image starts with 9.3 GB free, and the restored target/

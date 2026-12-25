@@ -1,0 +1,9 @@
+[[tolerated]]
+file = "crates/rheon-core/src/spec_ext.rs"
+function = "Spiegelhalter::update"
+mutation = "replace > with >="
+line_has = "if !(pred.is_finite() && y.is_finite() && w > 0.0 && (0.0..=1.0).contains(&pred)) {"
+kind = "rounding"
+why = """the two part only at `w == 0`, where the row adds a zero to each sum. \
+A sum that is -0.0 (a negative `num` aged by a `λ` of 0) then reads +0.0: the \
+state differs by a zero's sign alone, and `z` is None either way"""

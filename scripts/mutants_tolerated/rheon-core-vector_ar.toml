@@ -1,0 +1,9 @@
+[[tolerated]]
+file = "crates/rheon-core/src/vector_ar/fit.rs"
+function = "Factor::coefficients"
+mutation = "replace + with *"
+line_has = "let s: f64 = (i + 1..m).map(|q| self.l[q * d + i] * out[q * k + c]).sum();"
+kind = "rounding"
+why = """the range then starts at `i`, adding `l[i][i] · out[i][c]` with `out[i][c]` \
+still 0: only the sign of a zero can differ, an empty sum being -0.0 (`S = [16]`, \
+`S_zy = [-5e-324]` gives `B = +0.0` as written and `-0.0` mutated)"""

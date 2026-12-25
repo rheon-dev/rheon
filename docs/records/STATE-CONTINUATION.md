@@ -1836,11 +1836,22 @@ its clock accumulator (`Checks::holds_calibration_clock`; with no group, a
 schema of 72 or 73) and whose readers hold no form on the clock. A file of
 a release before 2.1.0 (schema 67 and older) read no horizon in the
 calibration either, holds no clock accumulator, and is pinned like the
-rest, under no exception. One that also has `emit_arch_lm`, `emit_white`
-or `emit_spiegelhalter`, which no horizon carries, is refused with the
-cause and the remedy (build again without them, or with
-`horizon_span=0`), not as damage. No kept fixture reaches it: no `v72/` or
-`v73/` set has this combination. What restarts, at the load, empty, on the
+rest, under no exception. Amended 2026-12-25 (PLAN 1060): one that also has
+`emit_arch_lm`, `emit_white` or `emit_spiegelhalter`, which no horizon
+carries, was refused until then with the cause and the remedy, against tier
+(a), which has no exception. It now loads like the rest, with any of the
+three alone too: the horizon its calibration reads is kept, the readers
+above restart, and the three tests are withheld, their sums dropped at the
+load and `arch_lm_*`, `white_*` and `spiegelhalter_*` null on every row
+after it. They do not run on as saved, since under that horizon they reject
+an exact fit; Ljung and Box's lags are withheld there for the same reason. A
+notice gives the cause and the way out (build again without them, or with
+`horizon_span=0` where the target does not look ahead), the re-save keeps
+the settings and loads back the same, and a new bank refuses them.
+`v72/bank_independence_withheld.rs`, written by 2.1.0's released wheel, holds
+it: every other field but the breaks' to the bit of 2.1.0's own
+continuation (macOS arm64). No kept fixture has the restarted readers
+beside no such test. What restarts, at the load, empty, on the
 clock, in each group: the breaks' long-run factor and clock ring
 (`Breaks::adopt_clock`, then `restart_factor`), so `cusum_*`,
 `cusum_sq_*` and `break_wald_*`; Breusch and Pagan's and RESET's
@@ -1875,7 +1886,7 @@ they read again (`break_wald` a number after the load).
 `crates/rheon-polars/tests/state_fixtures_extra/calibration_kept.rs`
 holds a schema-73 file of this shape built from this build's own (the
 calibration and every field but the restarted readers' to the bit, the
-re-save stable, the ARCH LM refusal), and `tests/test_released_state.py`
+re-save stable), and `tests/test_released_state.py`
 (`CALIBRATION_KEPT`, `RESTARTED_READERS`, `_restarts`, `_pinned`) every
 release's file: 2.1.0's restarts, 1.0.0 to 2.0.0's are pinned.
 
@@ -2872,8 +2883,8 @@ weight in its own units, to the bit. What restarts: a state saved before,
 with other weights, reads the mean at 1 for its history and goes on under
 the new reading from its fit as saved, the mean moving from its first
 weighted row after the load. Every fixture case's stream weighs rows 0.5,
-1, 2.5 and 0, so every case of these models moves but `sgd_unstable` and
-`sgd_tiny_weights`. The relaxation, on the kept core states (the kept sets
+1, 2.5 and 0, so every case of these models moves but `sgd_unstable` (and
+`sgd_tiny_weights`, until the hundred-and-thirteenth). The relaxation, on the kept core states (the kept sets
 61 to 64, 67, 72 and 75): each loads, re-saves bytes that load back the
 same (tier (a)), holds `cfg`, `w_sum`, `w_target` and (`pa`, `ftrl`,
 `sgd`) `kish` as the current fixture's to the bit, goes on to the bit in
@@ -2881,12 +2892,12 @@ same (tier (a)), holds `cfg`, `w_sum`, `w_target` and (`pa`, `ftrl`,
 does, and is held to that continuation in every prediction (and `sgd`'s
 Huber scale) within 0.1 of `1 + |frozen|` for `pa`, 0.15 for `ftrl`, 3.2e-2
 for `sgd`, 3e-2 for `krls`, 1e-3 for sum-scale `huber`, and to the bit for
-`rls`. Measured (`|got − frozen| / (1 + |frozen|)`, macOS arm64,
+`rls`, but for the three cases the hundred-and-thirteenth names. Measured (`|got − frozen| / (1 + |frozen|)`, macOS arm64,
 2026-12-19, `RHEON_PRINT_MOVES=1`, `.claude/coord/prior-units-788/fixtures_moves.log`):
 `pa` at most 0.092 (`v61/pa_warming`), `ftrl` 0.149
 (`v72/ftrl_standardized`), `sgd` 0.031 (`v61/sgd_warming`), `krls` 0.028,
 `huber_sum` 6.8e-4, `rls` none (no row of the continuations is due a
-re-size). The kept banks (`bank_regression_variants`, specs `pa_avg` and
+re-size, but for `v75/rls_tiny_weights` since the hundred-and-thirteenth). The kept banks (`bank_regression_variants`, specs `pa_avg` and
 `sgd_var`; `bank_krls`; `bank_label_clock`, `bank_constrained`,
 `bank_robust_se_warming`, whose `rls` specs moved): each loads, re-saves
 bytes that load back the same, differs from the current fixture's state
@@ -3782,3 +3793,806 @@ unit spread. A state saved meanwhile, which 2.2.0 refused, takes its weights
 from the window's rows. Every other `isotonic` state continues to the bit;
 nothing restarts; no kept fixture's check is relaxed. `tests/test_isotonic.py`
 and `crates/rheon-core/src/isotonic/tests.rs` hold the new definition.
+
+A hundred-and-sixth, **granted by the user, 2026-12-24** (PLAN 908, SLV-02), for
+a `lasso` state saved by 2.2.0 or by any earlier release that still loads, the
+case of a penalty near 0 below put to them: the descent now reaches the optimum
+it stopped short of on correlated features.
+No field and no layout moves: every state loads, and re-saves bytes that load
+back the same. The definition of the fit does not change; how near the solve
+comes to it does (tier (b)). After the load, a solve over a correlation matrix
+that tells every feature apart starts each penalty from that penalty's own
+saved coefficients, where all but the first started from their neighbour's, and
+steps straight to the minimum over the nonzero slopes where that costs less
+than sweeping on. Over any other matrix it is the solve it was, but that under
+a `window_size` the first penalty is reached from the one at which every slope
+is 0, through penalties each 3 times the next, and reads nothing saved. What
+continues to the bit: `weight_sum`, the running sums, the clocks, the withheld
+rows, and every prediction up to the first solve after the load. What moves:
+from that solve on, the coefficients, the predictions and what is read from
+them. Where the state saved had converged, by what `tol` left. Where its sweeps
+had run out, to the optimum, up to 11 of a slope's standard errors measured (50
+features at a correlation of 0.9, no decay); under a window of fewer rows than
+features at a lone small penalty, to the fit of the window's rows alone, up to
+20 noise standard deviations measured at 1e-4 and 3.2 at 0.01.
+The largest move of a saved model is at a penalty near 0 under a window that
+holds as many rows as the model has parameters. 2.2.0 states of 50 features (51
+parameters) at a penalty of 0 and `window_size=52`, which serves a fit of 51
+rows, saved at row 750 and gone on with for 750 more (6 streams, correlation
+0.7, noise variance 1): the squared error of a prediction averages 12 to 17
+under 2.2.0 and 5,000 to 56,000 here (15,509 over the first 3 streams, where 0
+ends a path and 2.2.0's is 11.9), its median goes from 6 to 52, and the worst
+prediction is off by 4,628 where 2.2.0's is by 18. The true optimum there is
+that bad: least squares of the same rows, solved exactly, averages 50,355 over
+those 3 streams. The old sweeps stopped short of it, and that is what
+the user gave up. With one row to spare (`window_size=53`) it is 11.5 to 342,
+at 55 10 to 27 and at 60 7.7 to 8.0, each equal to the rows' least squares. What
+to do about it, as the CHANGELOG and the model's page say: a larger penalty (4.6
+at 0.1, unmoved), a longer window, or a path with selection (4.78 to 4.47).
+Nothing restarts. The real alternative is to keep the old descent for an old
+state, which would keep the wrong fit.
+Measured on the frozen states against their frozen continuations, relative to
+`1 + |pred|` (macOS arm64, 2026-12-24): `v64/` to `v75/` `lasso` 1.5e-10,
+`lasso_first_period` 2.6e-11 and `lasso_floor` 4.5e-11, `v75/` `lasso_window`
+1.5e-10 and `lasso_window_flat` 1.0e-10, `lasso_positive` to the bit, and
+`v61/` to `v63/` `lasso` 1.2e-10. Every null and every `weight_sum` is the frozen one. A kept
+state saved again holds the coefficients it was saved with, so it is not the
+regenerated fixture of the same case: `v72/` and `v75/` `lasso_first_period`,
+`lasso_floor` and `v75/` `lasso_window_flat` part from it in `beta` by at most
+6.1e-11 and in the selection's error sums (`sel_err`, the window's snapshots'
+too) by 3.0e-11, every other field equal.
+Measured on the released files (`tests/test_released_state.py`), a file gone on
+with against this build's own run of all the rows, relative to `1 + |v|`: 2.1.0
+and 2.2.0 `lasso` 6.5e-12, `enet` 6.9e-12 and `lasso_split` 5.8e-10. 2.2.0's
+`full_lasso` parts by 9.9e-4, in the residual spread and what is read from it at
+a penalty of 0: the file's decayed sums hold the residuals of early solves on
+few rows, which had stopped short, and those fade with the `half_life`. Against
+the release's own continuation, `lasso` moves by 2.6e-10, `enet` by 2.8e-10 and
+`full_lasso` by 1.3e-9 at most, for both releases, and 2.2.0's `lasso_split` by
+5.6e-5 at a penalty of 0 and 6.3e-10 at 0.1.
+The relaxation is 1e-9 throughout, ten times the `tol` the solves stop at
+(1e-10 of the target's spread), which is what sets how far two starts can part;
+x86 and Windows are not measured. `lasso_first_period`, `lasso_floor` and
+`lasso_window_flat` are held to their frozen continuation within 1e-9 of
+`1 + |frozen|` (`lasso` and `lasso_window` had that bound already), `n_eff` and
+the nulls to the bit, and from schema 72 their re-saved `beta` and `sel_err` to
+the current fixture's within 1e-9, every other field equal; the released files
+to this build's own run within 1e-9. `full_lasso` has two bounds of its own. A
+2.1.0 file against 2.1.0's continuation, 5e-9 on `ramsey_reset_*` and `zscore_*`
+(1.3e-9 and 1.03e-9 measured) and 1e-9 on every other field: each divides by a
+small spread, the regression of the residuals on powers of the prediction by its
+own remainder, so a move of the residual at `tol` is a larger one there. A 2.2.0
+file against this build's own run, 2e-3, no matter of `tol`, as above.
+`every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`
+(`state_fixtures_parts/lasso_optimum.rs`) holds the kept states;
+`test_a_released_state_loads_and_goes_on_as_this_builds_own` (`OWN_WITHIN`) and
+`test_a_moved_spec_goes_on_as_its_release_did` (`WITHIN`, `WIDER`) hold the
+released files. Current fixtures regenerated: `lasso`, `lasso_first_period`,
+`lasso_floor`, `lasso_window`, `lasso_window_flat` and `online_bagging_lasso`. No
+kept fixture byte changed.
+
+A hundred-and-seventh, **granted by the user, 2026-12-24, the heuristic start apart from the rest** (PLAN 908): `holt`'s trend
+weighs a slope by the clock it was measured over. Each learned row reads a slope, the
+level's move over its step, and the trend is the mean of those slopes. Through schema
+75 each slope counted its row's weight whatever its step, so the trend's weight in the
+state (`w_trend` under the warm start, the second number of each `gain_w` pair under a
+known or heuristic start) is a decayed sum of row weights, `Σ λ^age·w`. From schema 76
+it is the decayed clock those slopes were measured over, `Σ λ^age·s`, and the trend is
+the level's total move over that clock: `V' = λ_b·V + s`,
+`b' = (λ_b·V·b + (l' − l))/(λ_b·V + s)`. A row at the last row's stamp adds its move
+and no clock. The layout is unchanged; the meaning of that one number is not.
+
+What a state of schema 61 to 75 keeps, to the bit: the level, the trend, the level's
+weight, the line fit, the season and its weights, the rows a heuristic start holds,
+`weight_sum`. So the first forecast after the load is the one 2.2.0 would have served:
+0 difference over 528 states saved by the 2.2.0 wheel after 2,000 rows (11 kinds of
+clock and weight, 6 seeds, 8 targets).
+
+What is converted: the trend's weight. The steps it was gathered over are not in the
+state, so it is read from the clock the fit has seen (twice the line fit's mean age;
+all of it where a state keeps no line fit) and the step of the target's next learned
+row, `(1 − λ_b^span)·s/(1 − λ_b^s)`, which at a step of 0 is
+`(1 − λ_b^span)·half-life/ln 2`. On even steps that is the weight a model of this
+build has gathered, whatever the rows' weights. Until that row the old number stays in
+its place below 0, and a state saved in between holds it so: a form of the field new
+in schema 76, frozen by the fixture `[holt_slopes_by_rows]`.
+
+How far the forecasts then move, against a model of this build that never stopped
+(48 states a clock, level half-life 50, trend half-life 200, in noise standard
+deviations; median, ninth decile, largest):
+
+| clock | first 200 clock units | 200 to 600 | 600 to 1,000 | past 1,000 |
+|---|---|---|---|---|
+| even, one weight | 4e-16 / 2e-15 / 4e-15 | 1e-15 / 4e-15 / 1e-14 | the same | the same |
+| uniform(0.5, 1.5) steps | 0.012 / 0.028 / 0.041 | 0.009 / 0.016 / 0.027 | 0.001 / 0.003 / 0.004 | under 0.0004 |
+| lognormal steps, sigma 1 | 0.07 / 0.15 / 0.31 | 0.04 / 0.09 / 0.16 | 0.007 / 0.015 / 0.026 | under 0.003 |
+| whole stamps, about 3 rows each | 0.014 / 0.033 / 0.049 | 0.009 / 0.022 / 0.036 | 0.001 / 0.003 / 0.006 | under 0.0005 |
+| Poisson arrivals at 1 ms | 0.47 / 1.7 / 4.8 | 0.23 / 0.85 / 3.0 | 0.04 / 0.11 / 0.52 | under 0.06 |
+| Poisson arrivals | 0.61 / 3.0 / 12 | 0.28 / 1.5 / 11 | 0.05 / 0.32 / 2.1 | under 0.2 |
+| a fifth of rows 0.01 after the last | 0.67 / 1.8 / 5.9 | 0.51 / 1.7 / 5.6 | 0.10 / 0.29 / 1.1 | under 0.11 |
+
+On even steps at one weight the state goes on as if it had never stopped, to rounding.
+Elsewhere the difference is the slope the state brought with it: 2.2.0 had let short
+steps throw it, this build keeps it as it finds it and forgets it at the trend's
+half-life, a factor of two each half-life. Over the first trend half-life after the
+load the forecast's error is about what 2.2.0's would have been had it gone on (0.86 to
+1.4 times it; 1.0 to 5.9 times the exact filter's on these clocks), and it reaches the
+never-stopped model's (1.00 times the exact filter's) in about five trend half-lives.
+No forecast is null that 2.2.0 served, and none is NaN.
+
+At uneven weights (lognormal, of log standard deviation 1; 2 in the third line) the definition
+changes on even steps too, a heavy row's slope no longer outweighing the history. The same
+measurement (48 states a line, other draws than the table above):
+
+| clock | first 200 clock units | 200 to 600 | 600 to 1,000 | past 1,000 |
+|---|---|---|---|---|
+| even, one weight | 5e-16 / 2e-15 / 4e-15 | 1e-15 / 3e-15 / 6e-15 | 9e-16 / 4e-15 / 1e-14 | 2e-15 / 1e-14 / 1e-14 |
+| even, sigma 1 | 0.047 / 0.12 / 0.18 | 0.025 / 0.086 / 0.14 | 0.004 / 0.014 / 0.023 | under 0.003 |
+| even, sigma 2 | 7.9 / 220 / 730 | 6.3 / 140 / 480 | 0.72 / 15 / 50 | 0.07 / 0.92 / 3.1 |
+| Poisson arrivals, sigma 1 | 1.2 / 4.2 / 7.8 | 0.83 / 3.4 / 7.0 | 0.14 / 0.79 / 1.7 | under 0.12 |
+| whole stamps, about 3 rows each, sigma 1 | 0.039 / 0.065 / 0.13 | 0.020 / 0.041 / 0.066 | 0.003 / 0.005 / 0.010 | none that late |
+
+The large ones are 2.2.0's own slopes, thrown by a heavy row and saved: over the first 200 clock
+units its error going on would have been 165 times the exact filter's at sigma 2 on even steps, the
+loaded state's is 205, and a model of this build that never stopped has 1.15. Medians over the draws; on
+the other lines the three are 1.14, 1.15 and 1.01; 8.0, 13 and 1.03; 1.23, 1.23 and 1.05. The first
+forecast after the load was 2.2.0's to the bit in all 432 states of this run and none was null.
+
+And the level's weight under a known start, which a state of schema 75 or earlier holds as a count of rows
+begun at one row of weight 1 a clock unit, and which is read from the load on as `A/u`, `u = A/W`: the
+forecast at the load is the saved state's, and later ones move where the state's rows were not of weight 1
+one first step apart. A `W` above `A/(1 − λ^T)`, more than the rows can hold over the clock since the start,
+is cut to that. On the library (24 states a line, saved by 2.2.0 after 60 rows,
+half-life 20 rows, 8 targets, the level's rms error over the next 200 rows for 2.2.0 going on, the loaded
+state, and this build never stopped; then the largest move of a forecast against 2.2.0's):
+
+| known start, rows | 2.2.0 | loaded | never stopped | largest move |
+|---|---|---|---|---|
+| one row a unit, weight 1 | 0.174 | 0.174 | 0.174 | 4e-15 |
+| hourly rows on a clock in seconds | 0.364 | 0.174 | 0.176 | 1.1 |
+| sixty rows a unit | 0.339 | 0.339 | 0.190 | 3e-5 |
+| every weight 1,000 | 0.195 | 0.195 | 0.174 | 2e-6 |
+| every weight 0.001 | 0.361 | 0.180 | 0.174 | 1.0 |
+
+And the trend's clock under that start, read young. A state of schema 75 counts its slopes by rows, and keeps
+beside the count it holds, `V_n`, its rows' own, `n`. So `q = n/V_n` is the share of its slope that is the
+rows', as `A/W` is of its level, and the slope is put on the clock at `(1 − λ_b^T)/q` of a settled one, at
+most all of it, `T` the clock the rows covered, from that target's own first one: what is left of the count's start,
+`V_n − n = λ_b^{T₁}/(1 − λ_b^{s₁})`, gives the step `s₁` it was learned over, leading nulls included. Past some 20 trend
+half-lives that is lost in rounding, and the target's weight against the stream's and against `n` says it. The first row, whose slope was read over the clock unit before
+it, stands for one of the rows' steps. On rows of weight 1 a unit apart `q = 1 − λ_b^T` and the clock is
+settled, to rounding. `-q` is held in the state until the next learned row, and `1 − λ_b^T` in
+`w_trend`, where `u = A/W` is formed again then (`holt_known_slopes_by_rows`). The
+error of the forecast against the signal over rows 11 to 50, then 51 to 200, after the load
+(level half-life 20 rows, trend 80, 120 series a cell; 2.2.0 going on, loaded):
+
+| known start | saved after 1 row | 2 | 3 | 15 | 60 |
+|---|---|---|---|---|---|
+| unit steps, weight 1 | the same, moves 2e-15 | the same | the same | the same | the same |
+| sixty rows a unit | 1.048, 0.480; 1.113, 0.505 | 0.908, 0.416; 0.936, 0.426 | 0.822, 0.367; 0.841, 0.373 | 1.017, 0.370; 1.018, 0.371 | 0.572, 0.231; 0.572, 0.231 |
+| weight 1,000 | 0.676, 0.226; 0.705, 0.230 | 0.693, 0.222; 0.704, 0.223 | 0.661, 0.216; 0.667, 0.217 | 0.531, 0.210; 0.531, 0.210 | 0.237, 0.199; 0.237, 0.199 |
+| weight 30 | 0.400, 0.212; 0.525, 0.229 | 0.381, 0.206; 0.441, 0.212 | 0.367, 0.188; 0.399, 0.190 | 0.323, 0.200; 0.324, 0.200 | 0.205, 0.190; 0.205, 0.190 |
+| hourly rows in seconds | 0.125, 0.388; 0.147, 0.179 | 0.133, 0.343; 0.153, 0.179 | 0.144, 0.376; 0.148, 0.181 | 0.159, 0.364; 0.161, 0.184 | 0.267, 0.406; 0.194, 0.187 |
+| weight 0.001 | 0.128, 0.340; 0.152, 0.181 | 0.143, 0.349; 0.148, 0.174 | 0.140, 0.296; 0.161, 0.186 | 0.185, 0.341; 0.150, 0.183 | 0.251, 0.318; 0.183, 0.179 |
+
+Saved after 1,000 rows the largest move of a forecast is 7e-2 (hourly rows in seconds) and 2e-5 or less on the
+first four lines. The first forecast after the load is 2.2.0's in every cell. A target that began with 60, 600 or
+6,000 nulls at sixty rows a unit, saved 15 of its rows on: 1.263, 0.404 loaded and going on; 1.306, 0.422 the same;
+1.111, 0.399 loaded and 1.085, 0.381 going on. The first four lines are worse
+than 2.2.0 going on by at most 1.31 times, weight 30 after one row: its level is read at `u = A/W`, which goes
+on as if as many such rows had come before the start.
+
+And a seasonal value's weight under that start, which such a state holds, for a phase it has learned, as a
+count begun at one row of weight 1 a visit, and for a phase it has not, as unset: an unset one begins at the
+weight a bucket carries at the level's rate, and a learned one above that is cut to it where a bucket's rows
+weigh less than one of weight 1; the forecast at the load is the saved state's, and later ones move where the
+state's rows were not one of weight 1 a bucket.
+
+On the library (six phases, level half-life 2 seasons, seasonal 3, 24 states a
+line, saved by 2.2.0 after 3 seasons; the error of the forecast's signal over the next 3 seasons, then the
+rest, for 2.2.0 going on, the loaded state, and this build never stopped; then the largest move of a forecast
+against 2.2.0's). The first forecast after the load moved in no line, and none was null:
+
+| known start, rows a bucket, weight | 2.2.0 | loaded | never stopped | largest move |
+|---|---|---|---|---|
+| 1, 1 | 0.433, 0.446 | 0.433, 0.446 | 0.433, 0.446 | 7e-15 |
+| 3, 1 | 0.357, 0.331 | 0.357, 0.331 | 0.340, 0.328 | 0.004 |
+| 12, 1 | 0.253, 0.268 | 0.253, 0.268 | 0.258, 0.250 | 0.001 |
+| 1, 1,000 | 0.777, 0.686 | 0.777, 0.686 | 0.433, 0.446 | 5e-5 |
+| 1, 0.001 | 0.613, 0.738 | 0.456, 0.438 | 0.433, 0.446 | 2.5 |
+| 3, 0.001 | 0.617, 0.903 | 0.387, 0.323 | 0.340, 0.328 | 2.9 |
+
+The additive form; the multiplicative and the damped ones are within 0.02 of it but at weight 1,000, where the
+damped one's figures are lower throughout (0.696, 0.565). Largest move of a fresh fit, all
+forms: 4.5.
+
+**The heuristic start, a part of its own.** Under `start="heuristic"` the fitted start is weighed by the rows
+it was read from (the level by their weight, the trend by at most the clock its line spans, a seasonal value
+by at most its visits' weight) in place of the weight of a long history, so every prediction after the first
+served one moves, at one row of weight 1 a clock unit too, where it had been statsmodels'; a saved state's
+values continue and its level's and trend's weights are read as its rows' own. The clock `T` since the start
+is not in such a state, but the weight it began at is, `λ^T = (W − A)·(1 − λ)`. While that is above 1e-9 the
+level is read at `W = A`, `u = 1`, the trend at the share `1 − λ_b^t` of a settled clock, `t = T` less the
+first step, the clock from its first row (held below 0 until
+the next learned row, a form frozen by `holt_heuristic_slopes_by_rows`), and light rows' seasonal weights are
+cut as a known start's are; under it the state is a long history, read at `u = A/W`. The first forecast after
+the load moved in no line and none was null. Measured as the known start was, 24 states a line, saved after 60 rows
+without a season and after 6 seasons with one:
+
+| heuristic start, rows | 2.2.0 | loaded | never stopped | largest move |
+|---|---|---|---|---|
+| no season, one row a unit, weight 1 | 1.65 | 1.21 | 0.345 | 1.9 |
+| no season, hourly rows on a clock in seconds | 13.7 | 1.86 | 0.298 | 34 |
+| no season, sixty rows a unit | 0.410 | 0.407 | 0.284 | 0.021 |
+| no season, every weight 1,000 | 0.361 | 0.361 | 0.345 | 0.008 |
+| no season, every weight 0.001 | 12.5 | 2.14 | 0.345 | 37 |
+| season, one a bucket, weight 1 | 0.905, 0.695 | 0.862, 0.585 | 0.712, 0.472 | 0.42 |
+| season, three a bucket, weight 1 | 0.454, 0.433 | 0.446, 0.412 | 0.435, 0.365 | 0.10 |
+| season, twelve a bucket, weight 1 | 0.332, 0.260 | 0.330, 0.257 | 0.363, 0.259 | 0.024 |
+| season, one a bucket, weight 1,000 | 0.704, 0.592 | 0.703, 0.591 | 0.712, 0.472 | 0.008 |
+| season, one a bucket, weight 0.001 | 3.72, 5.51 | 1.99, 0.568 | 0.712, 0.472 | 14 |
+
+2.2.0's docs promised that every prediction under `start="heuristic"` is statsmodels'. That is
+withdrawn: the fitted states and the first forecast are, and statsmodels' whole recursion is had by handing its
+states to `start="known"`. The oracle grid `holtwinters_heuristic` narrows to those, its six cases retired in
+`oracles.toml` and six new ones in their place. What it buys is above. What it costs
+against 2.2.0: the first season served at 1.35 times the error with twelve rows of weight
+1 a bucket, 1.17 with three, 1.25 at lognormal weights; 1.4 times over the first ten forecasts without a trend
+at every weight 1,000; up to 3% over the first two seasons where the half-lives are short beside the held rows;
+and a wild value just after the start moves the next forecast 3.4 times as far. Saved 15 rows in (rows 11 to 50
+and 51 to 200 after the load; 2.2.0 going on, then loaded): unit steps 2.104, 1.543 and 0.964, 0.343; sixty
+rows a unit 1.331, 0.459 and 1.244, 0.396; weight 1,000 0.849, 0.319 and 0.825, 0.306.
+
+The choice: the trend is kept and its weight converted. The alternatives, not taken:
+to start a loaded trend again from 0, which throws away a good slope on every even
+clock to cure a bad one on uneven ones, and the state cannot say which it holds; and
+to keep the old recursion for old states, which needs a flag in the state and keeps
+the fault.
+
+The relaxation: the kept `holt` fixtures of schemas 61 to 75 go on under the new definition in place of to
+the bit. Each loads, serves the frozen first forecast to the bit, gives no null the frozen rows do not and
+the same `weight_sum`, and re-saves bytes that load back the same and go on to the bit. The largest move
+over the 16 rows after the save, absolute:
+
+| case | 61, 62, 63 | 64, 67 | 72, 75 |
+|---|---|---|---|
+| `holt` | 5.9e-3 | 6.1e-3 | 6.1e-3 |
+| `holt_inf` | | 0 | 0 |
+| `holt_trending` | | | 2.7e-2 |
+| `holt_known_horizons` | | | 4.9e-2 |
+| `holt_season_add` | | | 7.3e-3 |
+| `holt_season_mul_damped` | | | 4.1e-3 |
+| `holt_heuristic` | | | 7.0e-3 |
+| `holt_heuristic_holding` | | | 3.4e-3 |
+
+The current set (schema 76, in no release) is regenerated for `holt` (3.4e-3),
+`holt_trending` (2.2e-2), `holt_inf` (its forecasts 0; the trend's weight in its bytes) and
+`holt_heuristic_holding` (3.4e-3), and for `holt_heuristic`, `holt_known_horizons`, `holt_season_add` and
+`holt_season_mul_damped`, which this build refuses: they hold a count of rows where a share in `[0, 1]` is
+kept now, and only a development build wrote that schema. Three fixtures are new, `holt_slopes_by_rows`,
+`holt_known_slopes_by_rows` and `holt_heuristic_slopes_by_rows`: a trend weight of an earlier release, loaded
+and saved before a row is learned.
+`holt_golden` moves by up to 9.4e-2 and `the_arithmetic_is_pinned_to_the_bit` by its bits; both are
+pinned again (their streams have uneven steps and weights). In `crates/rheon-polars` one fixture moves,
+`bank_plan525`, whose `holt_kh` is a known start, in the current set and in schemas 72's and 75's: its predictions by up to 0.065 of
+`1 + |pred|`, its first row after the save by nothing.
+The rules are `state_fixtures_parts/holt_by_clock.rs` and `state_fixtures_extra/holt_by_clock.rs`.
+`crates/rheon-core/src/holt/uneven_tests.rs`, `start_tests.rs`, `season_tests.rs` and `heuristic_tests.rs`,
+`tests/test_holt_uneven_clock.py` and `tests/test_holt_seasonal_start.py` hold the new definition, and
+`tests/test_released_state.py` has its entry.
+
+**A long step's slope is capped.** A slope over a step `s` counts `c = min(s, √3·h_b/ln 2)`, about 2.5 trend
+half-lives, `V' = λ_b·V + c`. The mean slope over `s` misses the slope at its end by `q_b·s/3 + q_l/s`, least at
+`√(3·q_l/q_b)`, which is at most `√3` settled clocks for the drift any two half-lives are the steady state of.
+A step up to the cap keeps every bit. Late after a gap of 30 or 100 trend half-lives the error over forecasts 201 to 600
+is 1.01 and 1.04 times 2.2.0's. Where the trend drifted on through the gap the error over forecasts 51 to 600 is
+0.9 times 2.2.0's after 300 half-lives, 1.4 after 1,000, 2.4 after 3,000 and 4.1 after 10,000 (192 series a line;
+PLAN 1042); where the series stood still it is 1.00. The 50 forecasts
+after a gap of 30 to 1,000 half-lives have about half 2.2.0's error or less.
+
+A hundred-and-eighth, **granted by the user, 2026-12-25** (PLAN 982, a tree's perceptron leaf and the step a wild target throws): with
+`leaf_model="perceptron"` and `leaf_standardize`, both defaults, a row whose step alone would carry the leaf's
+prediction past the row's own target takes the step that would reach it:
+`alpha = a min(1, s / (s' a (1 + |z|^2)))`, where it was `a`. `s` and `s'` are the target's spread in the leaf before
+and after the row, and `a` the implicit step. The old step was taken in units of `s` and read in units of `s'`, so a
+target `D` off moved the prediction by about `D^2`. A change of definition (tier (c)); no field is added and no
+schema moves.
+Which released states: those of 2.2.0 with a `hoeffding_tree_regressor` that serves linear leaves. `hat_regressor`,
+`amrules`, `arf_regressor` and the online wrappers are in no released bank, and 2.1.0 has no linear leaf.
+What moves, from the first row after the load on which a leaf's step is cut: the leaf's `bias` and `weights`, the
+predictions served from it, and what is read from its errors: the choice between the leaf's mean and its model, the
+leaf's residual spread and intervals, the drift tests on those residuals and so which subtree is replaced, and every
+residual diagnostic of the spec.
+What continues, to the bit and to the byte: a leaf until such a row; its means and spreads, which do not read the
+step; unstandardized and ridge leaves; `leaf_prediction="mean"`. What restarts: nothing. A state goes on from the fit
+it holds, one that a wild target has already thrown included: that fit comes back at the rate it did before.
+The alternative: keep the old step for old states, behind a mark in the file. They would then go on as 2.2.0 does on
+every row, and keep the fault: one target far off would still throw such a leaf by its square.
+Measured on states that go on. 2,000 leaves each saved at row 5, 10, 30, 100, 300 and 1,000 of a clean stream (three
+standard normal features, noise 0.5 on a signal of spread 2.3) under the old step, then fed 2,000 more rows under
+each step: 12 of those saved at row 5 differ, by at most 0.78 of the target's spread, and none of the rest differs in
+a bit. The nearest target that would have parted them on the next row, in the leaf's own spreads: for the first
+hundredth of the states and for the median, 24 and 84 at row 30, 90 and 274 at row 300, 156 and 494 at row 1,000. The
+review found the same on 8,000 leaf and 1,600 tree states of its own. The 2.2.0 wheel's file of the release probe
+goes on under this build as under that wheel, to the bit (`tests/test_released_state.py`).
+What a user may see worse: over a leaf's first 100 rows, 5.3% of 4,000 clean streams err by over 10% more than under
+the old step and 4.5% by over 10% less (74% are equal); the review found 3 to 9%, 8 to 12% under unequal weights, and
+14% of streams of the default tree worse over rows 20 to 100 after targets jump by 1,000 standard deviations and stay.
+The relaxation: one kept file, `v75/bank_hoeffding_tree_leaves` (a 2.2.0 bank whose tree names its linear leaves).
+It loads and continues to the bit against its own frozen frames, but it keeps the fit its leaves were saved with,
+and the current fixture of the same case is written under the new step, so what it saves is no longer that
+fixture's bytes. It is held to tier (a), saved bytes that load back the same, and to the current fixture to the bit in
+every field but those read from the standardized leaves' fit: their `bias` and `weights`, their errors' mean, spread
+and quantiles, and the stream's own last prediction, residual, interval and residual variance
+(`state_fixtures_extra/leaf_step.rs`). The other kept files with a tree (`bank_hoeffding_tree` of 72 and 75,
+`bank_pinned` of 75) are under the ninetieth already and need nothing more. Eight current fixtures are regenerated:
+`amrules`, `arf_regressor`, `online_bagging_amrules` and `online_bagging_regressor_hat_draws` in `rheon-core`, and
+`bank_hoeffding_tree`, `bank_hoeffding_tree_leaves`, `bank_online_ensembles` and `bank_pinned` in `rheon-polars`.
+`crates/rheon-core/src/leaf_linear/overshoot_tests.rs` holds the step to its definition and the five models to an
+error in proportion to the target.
+
+A hundred-and-ninth, **granted by the user, 2026-12-25** (PLAN 908, CLS-02, with 1040): an `ew_class` state
+under its Gaussian likelihood, saved before, goes on under the predictive densities: each class is scored by a Student t
+over its own rows and the pooled matrix, in place of the Gaussian at its
+moments, and a class not yet seen has `1/C` of one row's share in place of 0.
+What moves: `class` and every `p_<class>`, on every row after the load.
+What continues: every state's sums, to the bit and to the byte (the layout
+does not change, and learning is not touched), so `coef`, `weight_sum` and the
+withheld rows; every state under `reg_param` or `var_smoothing`, and every
+discrete likelihood's, in every output.
+A bagging or boosting classifier over an `ew_class` base goes on from its
+saved members too, but learns from here by the new predictions: its drift
+detectors, its members' votes and the weight a row is given by a member's error
+all read them, so its sums after the load are not those the old build would
+have reached. No released bank holds such an ensemble.
+The default `min_weight` too: more than some 537 half-lives after the last label, `"full"` and `"tied"` states
+read the labelled rows' size at a scale of their own and go on being served, where 2.2.0 withheld every row
+(PLAN 1040). At every other age that size is the same to the bit.
+What restarts: nothing. A prediction is a function of the saved sums alone, so
+from its first row a loaded state predicts to the bit what a model that ran on
+this build from the stream's start does.
+Measured on 1,232 states written by the 2.2.0 wheel, at eleven rows from 0 to
+399 of 112 specs (3 and 12 features; `"full"`, `"tied"`, `"diag"`; no decay, a
+half-life of 20, that with a window of 40, with `shrinkage="oas"`, with
+`reg_param=0.1`; classes steady, one late, one leaving, spreads of 0.5 to 2):
+none refused, every one saved again to bytes that load and save the same, none
+apart from the model that never stopped, no row null in one build only. The
+first probability after the load moves by a median of 0.05 (`"full"`), 0.03
+(`"tied"`) and 0.02 (`"diag"`) from row 80 on, and by at most 1.00, 0.49 and
+0.77; before row 80 by a median of 0.10, 0.06 and 0.02 and at most 1.00, 0.89
+and 0.32. Under `reg_param` by 0. The new probabilities have the lower log loss
+in every cell of that table.
+Those medians mix the specs. The largest moves are under `"full"` at a
+half-life of 20 with 12 features (rows 1,000 to 3,000 of four streams of three
+classes, variances 0.5, 1 and 2, the features correlated at 0.3): the
+probability moves by a median of 0.32 and the class named changes on 39% of the
+rows; on classes half as far apart by 0.42 and on 46%. That is also where 2.2.0
+was worst: a log loss of 2.89 and 57% right there, 0.77 and 67% now.
+A saved state cannot be moved to `reg_param=0.0` to keep its old numbers: the
+load refuses it, since its specs are not the bank's. Only a model started with
+`reg_param=0.0` gives them.
+The real alternative, scoring a loaded state by its old Gaussians for its life,
+would keep the fault in the models that have run longest, and needs a mark in
+the saved state.
+The relaxation, of kept files under a Gaussian likelihood alone. In `rheon-core`: `ew_class` of schemas 61 to 75,
+`ew_class_diag` of 64 to 75, `ew_class_full_oas` and `ew_class_tied_lw` of 72 and 75, and `ew_class_full_oas_diag`,
+`ew_class_tied_lw_diag`, `ew_class_window_flat` and `ew_class_window_flat_diag` of 75. Each loads and saves the current
+fixture's bytes, as before, which is every sum to the bit; goes on as the current fixture does, every output to the bit;
+keeps the frozen continuation's `weight_sum` to the bit and its nulls; and its probabilities part from the frozen ones
+by at most the case's largest move, rounded up:
+
+| case | largest move of a probability |
+|---|---|
+| `ew_class` | 0.66 |
+| `ew_class_diag` | 0.73 |
+| `ew_class_full_oas` | 0.38 |
+| `ew_class_full_oas_diag` | 0.34 |
+| `ew_class_tied_lw` | 0.25 |
+| `ew_class_tied_lw_diag` | 0.43 |
+| `ew_class_window_flat` | 0.44 |
+| `ew_class_window_flat_diag` | 0.16 |
+
+`ew_class_window` and `ew_class_fixed_window` are under the fifty-seventh already, and `ew_class_priors_reg` and
+`ew_class_var_smoothing` go on to the bit. No kept file of `rheon-polars` moves. The current set is regenerated for
+the ten Gaussian cases, whose saved states keep every byte, and for `online_bagging_leveraging_me` and, in
+`rheon-polars`, `bank_online_ensembles`, whose members learn from the predictions.
+The rule is `state_fixtures_parts/ew_class_predictive.rs`; `tests/test_released_state.py` holds a file of 2.1.0
+or 2.2.0 to this build's own continuation to the bit in every field, and an older one to its release's own in every
+field but `class` and `p_*`, with those two held to this build's own: within `1e-15` for `ew_class`, and within 0.013 for
+`ew_class_window`, whose older sums were cut from the window at another row (the fifty-seventh).
+`crates/rheon-core/src/ewclass/predictive_tests.rs`, `crates/rheon-core/tests/ewclass_first_rows.rs` and
+`ewclass_long_gap.rs`, and `tests/test_ew_class_predictive.py` hold the new definition.
+
+A hundred-and-tenth, **granted by the user, 2026-12-25** (PLAN 1019, where a bounded solve starts): `ewridge` under `coef_min`, `coef_max` or
+`coef_sum` starts a solve from its last fit only where the Hessian, each coordinate scaled to a diagonal of 1, has
+its smallest eigenvalue above `sqrt(4e-11) = 6.3e-6`, the square root of the solver's tolerance on its gradient.
+Elsewhere it starts from the point the ridge and the priors pull to, or from zero. A singular system under
+`ridge_scale="mean"` with a ridge of 0 already started from zero; `ridge_scale="sum"`, a prior, and a system that is
+nearly singular did not, and kept a part of the last fit that the rows do not decide. A change of definition
+(tier (c)): wherever the solve converges, the fit is now a function of the moments alone. A solve that fails still
+serves the fit before it, and one stopped at its cap returns where it got to; both are counted, and neither is new. No
+field is added and no schema moves.
+What may move, from the first solve after the load: `coef`, `pred_*` and what is read from the residuals, where
+features are collinear or nearly so. The start changes for two features correlated above about 0.99999 (or, under `ridge_scale="sum"` or
+without an intercept, for features whose means are some hundreds of times their spreads); the answer changes only much
+nearer to collinear, in the review's 5,280 pairs of solves at a smallest eigenvalue under about `1e-11`. Features are
+collinear too while the rows are fewer than they are: of 86,400 solves at the merge, of 3 to 50 features over
+their first 200 rows, 1,353 moved, every one at a smallest eigenvalue under `1e-15`. And under
+`ridge_scale="sum"` with a ridge of 0 the count `solve_failures`, which now counts each solve of a singular
+system, as `"mean"` does.
+A second cause in the same fits (PLAN 1070): with a fixed sum and collinear features the solver now takes the sum out
+about its largest coefficient, and so the first solve after the load may also split those features differently, toward
+the equal split, while the predictions on the rows seen stay the same to rounding.
+What continues: every other bounded fit, to the bit, and every fit without bounds or a fixed sum. One start above
+the threshold did change, a target's first solve under `prior_from` with a ridge above 0: it began at the prior and
+begins at the weighted mean of the ridge's point and the prior; its bits are expected to hold, since the answer is a
+direct solve on the final working set, and no fixture moves. What restarts:
+nothing. The saved coefficients are served until the next solve, which reads the saved moments. There is an
+alternative, to keep the old start for old states, but it would need a mark in the file, and the old answer is one
+that a second solve of the same moments does not give.
+Measured: two equal features, `y = 2a` for 200 rows and then `0.1a` for 200, a half-life of 20, slopes at most
+`[0.1, 10]`, `ridge_scale="sum"`: `(0.1, 0.0019)` before, `(0.0510, 0.0510)` now, as `gram.solve` reads. The
+predictions of both are the same wherever the two features are equal. Of 28,800 solves of 3, 8, 20 and 50 features
+correlated 0 to 0.75, warm-started along decayed streams, none differs in a bit from the solver before.
+The relaxation: none. No kept or current fixture moves.
+`crates/rheon-core/src/ewridge/bounded_start_tests.rs` solves one state from fits it never had, on every path;
+`crates/rheon-core/tests/bounded_start.rs` holds the model to a fresh solve of moments summed from the rows.
+`crates/rheon-core/src/qp_start_tests.rs` holds the condition on both sides of its turn, in any units of the features.
+
+A hundred-and-eleventh, **granted by the user, 2026-12-25** (PLAN 1057):
+`dist_fit`'s `lognormal`, `gamma` and `weibull` under a `resolution`. The
+information of a rounded row is a sum over the bins. It was right only where the
+first 81 bins above `floc` hold the law but for 1e-7. Elsewhere it is now summed
+from the law's mode outwards. The `gamma` also reads a bin over
+four of its spreads wide at more nodes, in a row's own score too.
+
+What continues: every saved state loads and saves the same bytes, and goes on
+to the bit where the first 81 bins hold the law and, for the `gamma`, no bin that
+holds any of the law to 1e-15 is over `4/√a` wide in `ln(y − floc)`: four spreads at the mean,
+and 3.5 for a bin 2.5 spreads under it at a shape of 400. From there up to four
+spreads, where the bin was read by one 8-point panel and now is by two, a row's
+score moves by at most 2.5e-6 of a spread within three spreads of the mean and
+1.1e-5 at four, and an entry of the information by at most 2e-6 of itself, each
+to the right value (the two rules side by side over shapes of 9 to 1e6;
+`a_gamma_bin_up_to_four_spreads_moves_to_its_right_score`,
+`crates/rheon-core/src/dist_fit/lattice/tests.rs`).
+What moves, each to the right value:
+- A law far above `floc` for its spread. 2.2.0 served nothing there, or held a
+  `weibull` at its first fit.
+- A law that starts at `floc` and is wider than 81 steps, as waiting times
+  recorded to a hundredth of their mean are. 2.2.0 ran on information that
+  was off: for an exponential at a step of 0.003 to 0.05 of its scale, 31 to
+  38% too much for the scale. The fits served, and their steps and
+  their test of convergence read it.
+- A `gamma` whose step is over four of its spreads. 2.2.0's score of the bin
+  that holds the law was off by 1e-3 of itself at 5 spreads and 3% at 6, and
+  had the wrong sign and size from 8.
+What restarts: nothing.
+Measured on 27 states of 2.2.0, three families at levels of 50 and 100, saved
+at rows 40, 1,000 and 2,300 of 4,000: all loaded, and all ended within 3e-3 of
+the never-stopped model's parameters. The longest wait to the first served row
+was 2,990 rows, a `weibull` that 2.2.0 had held at a wrong fit, saved at row 40.
+
+The relaxation: the fixture `dist_fit_gamma_resolution` is not what this build
+writes to the bit. `the_committed_fixtures_are_what_this_build_writes` trains the
+model anew for 300 rows. The start's search ends where the likelihood stops
+rising at the rounding, and its path now passes right information. The state
+written is held within `10⁻⁶` of the fixture's, each double relative to its
+frozen twin, and its layout to the letter (`RESOLUTION_START`,
+`RESOLUTION_STATE` and `the_resolution_start_holds_its_bound`,
+`crates/rheon-core/tests/state_fixtures_parts/per_node.rs` and
+`state_fixtures.rs`), as the forty-eighth's are; a regeneration leaves the file
+while it holds. The bound, measured on Linux x86-64 on 2026-12-25 and rounded
+up: 12 of the state's 46 doubles differ, all one target's, a sum of slopes that
+nearly cancels by 5.5e-7 of itself, the parameters by 4.5e-8 and 6.5e-9, the
+information by 1.0e-8. On macOS arm64, where the file was written, the largest
+is the same 5.5e-7 of the same sum (read at the merge, 2e009bb46). The next 16 rows of the state trained anew differ by at most
+1.2e-8.
+The file itself loads, goes on to the bit and saves its own bytes again, and
+2.2.0's file of the case (`v75/`) converts to its bytes, so it stays as
+committed: renewed, that conversion would fail instead. No layout changed and
+there is no schema bump. Every other fixture of `dist_fit` stays to the bit.
+The alternative, the former sum for saved states, would keep them from serving,
+and needs a mark in the saved state.
+
+A hundred-and-twelfth, **granted by the user, 2026-12-25** (PLAN 889): a
+`quantile` state saved before schema 76 goes on under the served level, a
+change of definition (tier (c)). *Which states*: every `quantile` target under
+the MAD scale (schema 64 on). One under the RMS scale (1.0.0 to 1.3.0, schemas
+61 to 63) keeps no residuals a level could be read from and goes on in its old
+band with none. *What continues*: the coefficients, the Gram, the scale's
+sketch, the weights and counts, the rows held for the refit and its clock, all
+as the ninety-third says; `n_eff` to the bit; every other spec of a bank to the
+bit. *What starts*: the store the
+level is read from. Where the refit still waits, its rows are held, so the
+level is read from their residuals at the standing fit, exactly as a stream
+that never stopped reads it; and the one-pass sizes `|e|` those rows carry,
+from which the warm scale is read, take the sign of the same residuals at load.
+Without the signs the scale was the median of `|e|` about 0, grew with the
+fit's own distance from its level, and with the new band's level fed back: a
+state saved at row 20 to 200 at a half-life of 12 ran to predictions near
+-2,000. Where the refit is past, or there is none, only
+the sketch of `|e|` is left, sizes of residuals of which some were taken before
+any fit stood. No level is read of those: the store starts empty and takes the
+rows this build predicts. The rows it never had weigh `U` in the level served,
+the weight the state holds, and are at the level they were served at, 0 at the
+intercept of the fit as it was saved (`unread`, `stood`); so the first
+prediction is 2.2.0's to the bit, and the level comes in as new rows outweigh
+them: under a half-life with it, and with none only as they outnumber them. A
+bet won against that level lets those rows go, and the store with them where
+the store is the greater share. (A store built from the sizes, with guessed
+signs, was tried first: 32 states outside the Cauchy streams then ran more than
+20 noise deviations off, most of them saved at rows 5 and 20.) The features'
+means and variances, which the slopes are read at, are the scale's where it
+kept them and the Gram's otherwise. The rows read from the load on are taken by
+those means, the store and the bet at one weight, their own cut to the inverse
+of their leverage where that is past 1; the bet starts even, and the heaviest
+weight it stakes against (`top`) is that of the first row after the load. A
+target's count of rows (`nobs`, `wsq`) goes on as saved: late rows it counted
+whole decay out as counted, and one that comes after the load counts by its age.
+`Σv²` starts too, which Kish's size is read from and 2.2.0 did
+not keep; it replaces the ninety-third's seed, `wsq`, whose rows decay once a
+step where these decay twice, and which read a settled stream at half its size.
+It is the rows' own, exactly, where the refit's held rows or the Gram hold every
+row. (A state saved before schema 73 kept neither sum, and goes on reading its
+rows' count.) Otherwise it is `wsq (1 + λⁿ) / (1 + λ)`, `n` the rows learned, exact for
+rows of one weight a unit of the clock apart. *What cannot be known*: that sum
+where the weights are uneven, or the steps are, and rows have left the Gram and
+the refit's buffer. The same form is then right on average over weights drawn
+alike, and for one state the size read is 0.16 to 1.93 of the true one under
+log-normal weights and 0.01 to 1.6 with one row in a hundred a thousand times as
+heavy. It is wrong for as long as those rows weigh. *What restarts*: nothing. *What moves*: the
+band (its width by the rows in hand), so which rows are Newton steps; the
+prediction, by the level; nulls, `not_identified` until Kish's size reaches
+about two rows a coefficient, also in the middle of a stream under very uneven
+weights; `coef`'s intercept; and the diagnostics fed by the residuals, of which
+`cusum_*` is also divided, while the refit still waits, by a share that counts
+what the band's smoothing leaves of a level, its sums going on as saved.
+*A state that only predicts* moves where its refit still waits: 58 to 80% by
+save row of the first predictions after the load move, by a median of 0.06 of
+the noise's scale at the median level, 0.6 at 0.1 and 0.9, and 1.3 to 1.9 at
+0.02 and 0.99, among those that move. Past the refit, or without one, it
+predicts what 2.2.0 does to the bit. Of all the first predictions 2.2.0 gives,
+12% are withheld, as a run of this build that never stopped withholds them,
+until Kish's size reaches two rows a coefficient.
+*Measured* on 60,750 states of 2.2.0 (135 streams of normal, Student-t(3),
+exponential, heteroscedastic and Cauchy noise; weights equal, log-normal, or
+with one row in a hundred a thousand times as heavy; 1, 3 and 10 features;
+levels 0.02 to 0.99; half-lives of 5 rows to none; saved at rows 5, 20, 60, 200,
+499, 500, 501, 1,500 and 3,000; the refit on and off), each of which re-saves
+bytes that load back the same. The check loss over the 100 rows after the load,
+geometric mean by save row and without the Cauchy streams, against 2.2.0's own
+continuation and against a run of this build that never stopped:
+
+| weights | over 2.2.0's | over a run that never stopped, refit on / off | worst stream over 2.2.0's |
+|---|---|---|---|
+| equal | 0.59 to 0.88 | at most 1.04 / 1.13 | 2.02 (0.99, half-life 5, saved at 1,500) |
+| log-normal | 0.45 to 0.84 | at most 1.11 / 1.36 | 5.74 (0.99, heteroscedastic noise, half-life 1,000, saved at 500) |
+| 1% heavy rows | 0.50 to 0.84 | at most 1.32 / 1.45 | 3.41 (0.99, normal noise, half-life 1,000, saved at 3,000) |
+
+0.59% of the streams are past 1.5 times 2.2.0's. The worst from there on is 3.6
+times over the next 200 rows (heavy rows, normal noise, 0.99, half-life 1,000,
+saved at row 1,500) and 2.8 over the 700 after (heavy rows, heteroscedastic
+noise, 0.99, no half-life, saved at 501). Over a run that never stopped the
+worst is 3.7 times at equal weights, 8.2 at log-normal ones and 10.4 with heavy
+rows, all at 0.99 over the first 100 rows. On the Cauchy streams the geometric
+mean over the 1,000 rows is 0.85 of 2.2.0's and 1.01 of a run that never
+stopped's, and the worst 8 times (0.02, heavy rows, no half-life, saved at 501) and
+12 times (0.99, heavy rows, no half-life, saved at 1,500). 71 states are, on
+some row, more than 20 noise deviations off and more than three times as far as
+either other run: 66 on Cauchy streams, up to 1,787 deviations off where 2.2.0's
+continuation is 20 and the run that never stopped 127; 5 not, up to 40, under
+heavy rows, where one wild row is among the few the level is read from. 2.2.0's
+own continuation is that far off, beyond both others, in 682 states, 151 of them
+not Cauchy. The mean distance of the share of targets under the prediction from `τ`
+in the first 100 rows is 0.052, against 2.2.0's 0.137 and 0.033 of a run that
+never stopped. 329 states turn null on a row where neither 2.2.0 nor the run
+that never stopped does: none at equal weights, 202 under log-normal ones (a
+median of 1 row, at most 18) and 127 with heavy rows (a median of 20, at most
+360).
+*The relaxation asked for*: the kept fixtures of the
+ninety-third exception are held to the moves below in place of its own
+(`quantile_conquer.rs` in `crates/rheon-core/tests/state_fixtures_parts/` and
+`crates/rheon-polars/tests/state_fixtures_extra/`). The core
+files' predictions move by, at most, of `1 + |frozen|` (macOS arm64; the
+ninety-third's bound in brackets): `v64..v67/quantile_mad` `8.11e-3`
+(`4.4e-3`), `v64..v67/quantile_refit` `3.80e-2` (`7.8e-3`),
+`v64..v67/quantile_refit_done` `1.72e-2` (`1.65e-2`), `v72/quantile_mad`
+`5.29e-2` (`3.60e-2`), `v72/quantile_refit` `1.98e-2` (`7.8e-3`),
+`v72/quantile_refit_span` `1.93e-2` (`1.70e-2`), `v75/quantile_refit` `1.81e-2`
+(`1.23e-2`), `v75/quantile_refit_done` `8.5e-3` (`6.0e-3`),
+`v75/quantile_refit_span` `2.14e-2` (`1.68e-2`: a row whose level is one step
+of its read away, not a fault. Row 8 after the load has a leverage of 1.07 and
+is taken at 0.936 of its weight. At row 14 the store holds 11.6 rows of weight
+and 0.7181 of them are under the fit, where row 8 whole would make it 0.7193.
+The level is 0 while that share is within half a row of `tau`, an edge at
+0.7183, so row 14 is served a level of 0.0093 and would have had none; a row
+later the two are 1.7e-4 apart); the others stay
+within the ninety-third's, `quantile` and `quantile_uneven` (the RMS) moving as
+it says and `v75/quantile_uneven` not at all. Of the banks', `bank_breaks_factor`
+moves most (`v75`): predictions `5.04e-2`, residuals
+`7.73e-2`, coefficients `7.68e-2`, `studentized_*` `0.66`, `cusum_sq_*` `0.39`,
+`cusum_*` `1.07`; then `v72/bank_calibration_clock_embargo` (`3.20e-2`,
+`4.55e-2`, `calibration_wald_*` `0.64`), `v72/bank_robust_se_types` (residuals
+`2.99e-2`, coefficients `1.99e-2`, `support_coef` `1.31e-6`, `se_coef_*`
+`2.45e-2`), `bank_robust_se_warming` (`v72` `warm_quantile`'s predictions
+`8.77e-3`, residuals `2.07e-2` and `support_coef` `3.71e-7`; `v75` `se_coef_*`
+`1.73e-2`) and `v75/bank_diagnosed` (coefficients `7.48e-4`,
+`calibration_coverage_*` `1.68e-2`, `calibration_wald_*` `0.50`). No null moved in any.
+`tests/test_released_state.py` reads the released wheels' own `quantile` files
+of 1.4.0 to 2.0.0 as it does those of 2.1.0 and 2.2.0 under the ninety-third:
+`weight_sum`, `withheld_reason` and every null the release's, the values the new
+rule's. Those files are inside their least-squares warm-up, where the
+ninety-third let nothing move, and now carry the level. `pred_*` parts from the
+release's by up to `0.40` of `1 + |v|` in the files of 1.4.0 to 2.0.0 and 2.2.0
+and `0.46` in 2.1.0's, held to half as much again. The five schema-76 core
+fixtures under the MAD and four schema-76 bank fixtures were regenerated, and
+`quantile_raw`, whose store keeps the features' means, is new; no `v61..v75`
+file was touched.
+A hundred-and-thirteenth, **granted by the user, 2026-12-25** (PLAN 1039; the window of
+PLAN 1060 at the end): the mean weight that sizes a prior, a ridge or a step reaches the
+rows' scale from any older one. The eighty-seventh gave a state saved before it a mean
+of 1 for its history, moving from its first weighted row after the load. As the mean was
+taken, `m + (w − m)/(λW/m + 1)`, it could not move for a state whose rows and history
+both weigh under about 1e-16: the correction cancels `m` to 0, and the guard kept 1.
+Those states read `w` over 1 for good: `sgd` took steps of nothing, `rls`'s prior stayed
+worth rows of 1, and neither learned. Now, where that form leaves less than half of `m`,
+the mean is `(λW + w)/(λW/m + 1)`, the same number with no subtraction, and they switch
+as the eighty-seventh says every such state does. (tier (c).)
+
+Which states: a `pa`, `sgd`, `ftrl`, `rls`, `krls`, or sum-scale `ewridge`, `huber`
+or `quantile` state saved by 2.2.0 or before, whose rows weigh under about 1e-16; and an
+`rls` state, or a `krls` one without decay, up to the weights given below, whose model
+starts again. Every other saved state goes on as under the eighty-seventh, to the bit. One
+live stream moves beside them, whatever saved it: `rls` under a decay, where a gap of
+about 50 half-lives or more follows a fit that holds about one row and the next row
+weighs under about 4.4e-16 of it (in 400,000 random streams of 1 to 6 rows before the
+gap, 5,119 started again, each with one row before it). No schema and no field moves.
+
+What continues. In `sgd` and the other models but `rls` and `krls`: the coefficients
+saved, `n_eff`, `w_sum`, `w_target`, Kish's sums and `cfg`, so the same rows are served
+and withheld; the predictions served move, as the steps are of another size. In `rls` and
+`krls` where the model does not start again: the same.
+
+What restarts, in `rls` and in `krls` without a decay. The prior is held in the factor
+the rows were folded into, and taken down to the rows' own size by a downdate. The model
+starts again under either of two conditions, `u = 2^-53`, `W` the weight held, `n` Kish's
+size of the rows held, or, where that is below one row, `W` over the newest row's weight,
+and `4u` what one fold rounds a pivot's square by at the most:
+
+- the prior at one row's weight, `W/n`, is within the rounding of `n` folds at the size
+  it was held at, `W/n <= 4 u n sized`, and it outweighs the rows in every pivot (for a
+  state saved without a mean, weights under `4.4e-16 n`: 1.8e-14 for 40 rows, 4.4e-13
+  for 1,000);
+- a pivot is left with `4 u n` of its square or less.
+
+It is then a new model from that row, which it learns as its first, to the bit: the
+factor at the prior alone, the right-hand sides, the coefficients at `coef_prior`,
+`weight_sum`, each target's weight, Kish's sums, the mean and its count, and the noise
+gate; in `krls` the dictionary too. The bank restarts with it what a drift reset does:
+the residuals' spread, `settled_frac`'s clock, the selection scores, the residual
+quantiles, autocorrelation, metrics, conformal and drift sums, and the diagnostics. So
+the floors withhold its first rows as a new model's. One thing stays: `krls`'s bandwidth
+measured from the features (`gamma` left out), which holds no digit of the factor.
+
+The second condition, and the first under about `4u` a row, are where digits are lost:
+taking the prior out leaves its rounding under right-hand sides that were kept, and
+coefficients of any size (up to 6,000 where the rows' own were 2, the same recursion run
+in Python). The first reaches `n` times further, where the factor still reads its rows:
+kept, 1,000 rows of 1e-14 give coefficients 0.022 off, of 3e-13 7.3e-4. The restart is
+the conservative choice there. The line is the worst case of the rounding, above which
+every pivot keeps the prior it is heading to whatever the features; the second condition
+alone is not safe, as features collinear to 1% at 40 rows of 1e-15 gave 6.9 times the
+targets' spread in 1 stream of 12; and each fit let go was at least half prior, 2.2.0
+having it predict close to its prior. A finer test is PLAN 1107.
+
+It makes three sentences of the eighty-seventh false, for the three kept cases below and
+for no other:
+
+- "every case of these models moves but `sgd_unstable` and `sgd_tiny_weights`":
+  `sgd_tiny_weights` moves;
+- "within ... 3.2e-2 for `sgd` ... and to the bit for `rls`": not in these three;
+- "`rls` none (no row of the continuations is due a re-size)": `v75/rls_tiny_weights`
+  has one.
+
+The relaxation, on three kept core states and per case, the other cases of `sgd` and
+`rls` staying at 3.2e-2 and at the bit. Largest `|got − frozen| / (1 + |frozen|)` of a
+prediction over the frozen continuation (macOS arm64, 2026-12-25):
+
+| kept state | bound before | measured | bound |
+|---|---|---|---|
+| `v72/sgd_tiny_weights` | 3.2e-2 | 0.2738 | 0.28 |
+| `v75/sgd_tiny_weights` | 3.2e-2 | 0.2738 | 0.28 |
+| `v75/rls_tiny_weights` | 0 (the bit) | 1.034e-2 | 1.04e-2 |
+
+In none of the three does the model start again: `n_eff` is the frozen one to the bit on
+every row. No kept state reaches the restart; tests hold it to a fresh model and a fresh
+bank to the bit (`rls_resize_tests.rs` and `krls/ridge_tests.rs` in `rheon-core`,
+`fit_restart.rs` in `rheon-polars`). Everything else the eighty-seventh holds of them is held as it was. `v72/rls_tiny_weights`
+goes on to the bit. `bound` in
+`crates/rheon-core/tests/state_fixtures_parts/own_size_788.rs` names the three.
+
+The alternative, not taken: keep `m = 1` for these states. It keeps a fit that never
+learns, for the weights under the rounding of 1 only; a state at weights of 1e-15
+switches today and one at 1e-17 does not. After 2.3.0 the change would also move states
+that release saves with a mean left behind by a gap, so it costs least now.
+
+The window of PLAN 1060, granted the same day ("Load, stop predicting"): a bank saved by
+2.0.0 or 2.1.0 whose `window_size` (`window_rows` of `krls` and the kinds that keep their
+rows) is no longer than its `embargo`. Those releases dropped a row from the window that
+long after it was learned, so they predicted from rows already older than the window; a
+window holds a row by its own time since (time rule 4), so a row has left such a window by
+the time it is learned. 2.2.0 refused the file, against tier (a). It loads, re-saves the
+same, and goes on from the rows it holds until they have left the window; from there every
+field read from the window is null, and `withheld_reason` names the gate or the fit that
+held it, there being no reason of an empty window's own. A notice says that no prediction
+will come and to build the bank again with a window longer than the embargo. The alternative,
+not taken: a window of `window_size + embargo`, a setting its owner never gave, and near to
+what those releases read but not the same: on the kept file's stream 2.2.0 under it holds
+another weight than 2.1.0 on 55 of 120 rows. The relaxation: of
+`v72/bank_window_within_embargo`, written by 2.1.0's released wheel, the continuation is not
+held to 2.1.0's (`state_fixtures_extra/window_within_embargo.rs`): it is held to the load,
+the re-save, the notice, and no number in a row once the rows held have left the window,
+where 2.1.0 gave one in every row.
+
+A hundred-and-fourteenth, **granted by the user, 2026-12-25** (PLAN 1053, `garch`'s projection onto its limits; tier (b),
+a correction of a computed value).
+A step that would leave the limits goes to the nearest point inside them in the metric of the fit's information. Where
+the sweeps that find it do not settle, it is solved for exactly, and 2.2.0's exact solve could return another point, one
+outside the limits included: it excused a multiplier against the largest, which is of another unit, and took sets of
+limits that cannot all hold at once. No field is added, no schema moves, nothing saved is read under another meaning.
+*Which states*: those of 2.1.0 and 2.2.0 with a `garch`. *What continues*, to the bit and to the byte: every state's
+load and save, and every row until a step is solved exactly. *What moves*, from that row on: the fit's coefficients,
+and the variances, forecasts and standard errors read from it. *What restarts*: nothing. A state goes on from the fit
+it holds.
+There is no bound on the move, because there is none on the old error: on 4,000 random projections it was over 1e-6 of
+a standard error on 471, and up to thousands of standard errors.
+Measured on states that go on, at the final code (macOS arm64, the released 2.2.0 wheel against this build, so with
+PLAN 1027's stop and the start's changes below in it): 10,020 states, each of 3,340 streams saved by 2.2.0 at rows 260,
+400 and 700 and fed the rest of 1,200 rows by both. Ten forms (GARCH normal, t with two inputs and skewed t with three;
+GJR normal and t with one and three inputs; FIGARCH at `truncation=100`; EGARCH with none, one and three inputs), returns
+of sizes `1e-4` to `1e4`, inputs of `1e-9` to `1e9`, `warm_rows=200`. At row 1,200 the coefficients of 368 differ, 326 of
+them in fits that had started. The most is 2.2e-9 of a coefficient, with returns and inputs taken to size 1, and the
+median 2e-14. No variance served moved by more than 3.6e-13 of itself, and none was served on another row. One FIGARCH
+state still waiting gave `not_identified` for `not_converged` on six rows. Which of them reached an exact solve was not
+counted. An earlier form of the solve moved 8 of 4,000 other states (Linux), by up to 6.0e-8 of a coefficient.
+The alternative: keep 2.2.0's solve for old states, behind a mark in the file. They would keep points outside the
+limits, where the variance need not be positive nor the process stationary.
+*The relaxation*: four frozen files, `v72/garch_started`, `v72/garch_skewt`, `v75/garch_started` and
+`v75/garch_skewt`, held to tier (a), saved bytes that load back the same, in place of the current fixture's bytes, which
+they are but for `theta` (`crates/rheon-core/tests/state_fixtures_parts/garch_projection.rs`). Each loads, saves bytes
+that load back the same, and continues to the bit over its own 16 frozen rows; but neither case's fit has been accepted
+by then, so every prediction of those rows is null and `weight_sum` is the one number compared.
+The two current fixtures of the same cases, regenerated on macOS arm64 at the final code, differ from the kept ones in
+the schema and in these coefficients of a fit not yet served, and nowhere else.
+`garch_started`, the second series: `theta[1]`, at its limit of 0, `7.668e-19` to `7.812e-19`.
+`garch_skewt`, the first series: `theta[0]` 1.16813685919 to 1.16813691433 (4.7e-8 of itself), `theta[2]`
+0.50278197474 to 0.50278195127 (4.7e-8), `theta[4]` by 1.3e-11 of itself; the second series: `theta[0]` to `theta[3]`
+by 1.5e-13, 2.4e-12, 1.4e-12 and 3.4e-14 of themselves.
+`crates/rheon-core/src/garch/exact_tests.rs` holds the solve to its definition.
+
+Without a number, **granted by the user, 2026-12-25** (PLAN 1064, 1065 and 1077, what a start of `garch` is judged by;
+tier (b)): no layout changes, no state is refused, no kept or current fixture moves and no check is relaxed. *Which
+states*: a `garch` saved while it still waits for its start. One that has started reads none of this.
+1064, with inputs: the check that the rows tell each input from `omega` scales the information to a unit diagonal
+without a product of two diagonal entries that can leave the doubles. Where that product is an ordinary number the pivots
+are the same to the bit. A model at returns times 1e50 or 1e-39, or times 1e18 at weights of 1e-100, waited for good; it
+starts on the same row in every unit now.
+1065, under `vol="figarch"`: a lag weight that rounding leaves below 0 is read as 0, as the filter reads it, at a point
+inside the parameters' region and where the largest square of the start's rows makes it more than a part in 1e10 of
+`omega`. Elsewhere it is read as 2.2.0 read it. A point on the face `beta = phi + d` was refused after a return 1e10
+times the others at a weight of 1e-20, and misread after one of 1e8.
+1077, under `vol="figarch"` with `warm_rows` or `warm_span` given: where the fit ends at `phi = beta` the rows cannot
+tell `omega`, `phi` and `beta` apart along one direction, in which `d` has no part, and the error of `d` that the start
+waits on is read with that direction left out. 2.2.0 inverted the whole information, singular but for its rounding, and
+got the same error or an infinite one by the sign of the last pivot. `omega`'s own error need not be finite where it sits
+on its floor, which is not tested. So a loaded model may start on a row where 2.2.0 would have kept waiting, and never
+the other way. The default start also needs the errors of `phi` and `beta` to be at most 0.152, which are still read from
+the whole information, so there it waits as it did.
+Measured: 70 `garch` streams of 2,500 rows against the 2.2.0 wheel (the four processes, with an input and without on the
+three that take one, the default start and `warm_rows=400`, five seeds each) give the same output to the bit in all 350
+columns. On 1,063 tries of a start over 200 simulated FIGARCH streams at `truncation=100` the old and the new reading of
+`d`'s error gave one decision. On 24 streams of 2,000 rows whose level falls to 1e-5 half way, at `truncation=100` and
+`warm_rows` given, 2.2.0's reading started 13 and left 11 waiting, one of them otherwise on Linux than on macOS, and all
+24 start now; at the default `truncation` of 1,000 none of the 24 ends at `phi = beta` and all start by either reading.
+`crates/rheon-core/src/garch/start_units_tests.rs` and `start_d_tests.rs` hold them.

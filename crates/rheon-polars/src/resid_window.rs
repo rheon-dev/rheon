@@ -280,21 +280,19 @@ impl ResidWindow {
     /// The ring's shadow (docs/PLAN.md task 115 (d)): each snapshot a spread
     /// of `n_slots` slots, as `learn` takes one.
     pub fn shadow(&self, n_slots: usize) -> WindowShadow {
-        WindowShadow::new(self.clock, &self.snaps, || Spread {
-            w: vec![0.0; n_slots],
-            var: vec![0.0; n_slots],
-            n: vec![0; n_slots],
-        })
+        WindowShadow::new(self.clock, &self.snaps, Self::spread_bytes(n_slots)).unsettled()
+    }
+
+    /// The bytes of a [`Spread`] of `n_slots`: a weight, a variance and a
+    /// count each.
+    fn spread_bytes(n_slots: usize) -> usize {
+        n_slots * (2 * std::mem::size_of::<f64>() + std::mem::size_of::<u64>())
     }
 
     /// [`WindowShadow::could_refuse`] of [`Self::shadow`], without forming
     /// it.
     pub fn could_refuse(&self, n_slots: usize, rows: usize) -> bool {
-        self.snaps.could_refuse(rows, || Spread {
-            w: vec![0.0; n_slots],
-            var: vec![0.0; n_slots],
-            n: vec![0; n_slots],
-        })
+        self.snaps.could_refuse(rows, Self::spread_bytes(n_slots))
     }
 
     /// A refusing budget's overrun: the ring's bytes and its cadence.
@@ -538,3 +536,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "resid_window_tests.rs"]
+mod ring_tests;

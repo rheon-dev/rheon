@@ -11,7 +11,7 @@ run from zero to a tolerance at which the start cannot matter, on the
 documented solve schedule.
 """
 
-import math
+import json
 import warnings
 
 import numpy as np
@@ -21,7 +21,7 @@ import pytest
 import ledger
 from counted import counted, counts
 from data import synthetic
-from reference import NORMAL_Q3, ftrl_ref, kalman_ref, lasso_ref, robust_ref
+from reference import NORMAL_Q3, ftrl_ref, kalman_ref, lasso_ref, quantile_band, robust_ref
 from rheon import polars as rp
 
 TIER = "mixed"
@@ -822,7 +822,7 @@ class TestRobustOracles:
             standardize=True,
         )
 
-    @pytest.mark.parametrize("eps", [0.1, 0.5])
+    @pytest.mark.parametrize("eps", [0.3, 0.5])
     def test_quantile_eps_values(self, eps):
         df, _ = synthetic(seed=93, n_groups=1, n_rows=250, k=2, null_frac=0.0)
         self._compare(
@@ -843,8 +843,8 @@ class TestRobustOracles:
         y = 1.0 + 2.0 * x[:, 0] - x[:, 1] + rng.exponential(1.0, n)
         return x * np.asarray(scales), y
 
-    @staticmethod
-    def _quantile_fit(x, y, tau, **kw):
+    @classmethod
+    def _quantile_fit(cls, x, y, tau, **kw):
         """The last fit and the band's scale ``s`` before the last row, with
         no decay and a solve on every row. Without decay ``s`` is the median
         of every scored ``|e|`` over ``Phi^-1(3/4)`` (``robust.rs``'s module
@@ -854,6 +854,12 @@ class TestRobustOracles:
         the sketch's buckets here moved the oracle's bandwidth by a bucket
         with any change of anchor). ``min_weight = 0`` reports every
         residual the scale learned from (it withholds the output alone)."""
+        bank, s = cls._quantile_bank(x, y, tau, **kw)
+        return bank.coef("m")["coef"].to_numpy(), s
+
+    @staticmethod
+    def _quantile_bank(x, y, tau, **kw):
+        """The bank after the rows, and the scale `_quantile_fit` returns."""
         spec = rp.spec.quantile(
             "m",
             targets=["y"],
@@ -871,7 +877,14 @@ class TestRobustOracles:
         resid = out["m"].struct.field("resid_y").drop_nulls().to_numpy()
         med = np.quantile(resid, 0.5, method="inverted_cdf")
         mad = np.quantile(np.abs(resid - med), 0.5, method="inverted_cdf")
-        return bank.coef("m")["coef"].to_numpy(), float(mad / NORMAL_Q3)
+        return bank, float(mad / NORMAL_Q3)
+
+    @staticmethod
+    def _own_beta(bank):
+        """The fit's own coefficients, which the state holds without the
+        level the fit is served at."""
+        state = json.loads(bank.write_json())["states"][0][0][1]["models"][0]
+        return np.array(state["model"]["Robust"]["beta"][0])
 
     @staticmethod
     def _smoothed(z, y, tau, h):
@@ -894,90 +907,74 @@ class TestRobustOracles:
     def _huge_ridge(self, n, seed, tau):
         """At ``ridge = 1e9`` the slopes are gone and the intercept, which
         no ridge touches, is the tau-quantile of ``y`` alone. Returns the
-        slopes, the intercept's distance from ``QuantReg`` on a constant in
-        units of its standard error, and from the batch-smoothed constant
-        at the stream's bandwidth."""
+        slopes, and three distances in units of ``QuantReg``'s standard error
+        on a constant: the intercept served from ``QuantReg``'s, the
+        batch-smoothed constant's at the stream's band and level from
+        ``QuantReg``'s, and the fit's own intercept, which the state holds
+        without its level, from the batch-smoothed constant; and the last in
+        the target's units."""
         import statsmodels.api as sm
 
         x, y = self._quantile_rows(n, seed)
-        coef, s = self._quantile_fit(x, y, tau, ridge=1e9)
+        bank, s = self._quantile_bank(x, y, tau, ridge=1e9)
+        coef = bank.coef("m")["coef"].to_numpy()
         fit = sm.QuantReg(y, np.ones((n, 1))).fit(q=tau)
-        width = max(1e-6, min(1.0, ((3.0 + math.log(max(n, 1))) / n) ** 0.4))
-        smoothed = self._smoothed(np.ones((n, 1)), y, tau, width * s)[0]
-        se = fit.bse[0]
-        return (
-            coef[1:],
-            abs(coef[0] - fit.params[0]) / se,
-            abs(coef[0] - smoothed),
-            abs(smoothed - fit.params[0]) / se,
-            abs(coef[0] - smoothed) / se,
-        )
+        width, level = quantile_band(tau, 3, True, 1e-6, n)
+        smoothed = self._smoothed(np.ones((n, 1)), y, level, width * s)[0]
+        far = [
+            coef[0] - fit.params[0],
+            smoothed - fit.params[0],
+            self._own_beta(bank)[0] - smoothed,
+        ]
+        return coef[1:], *(abs(d) / fit.bse[0] for d in far), abs(far[2])
 
-    # Bounds for the huge ridge (task 278 (b07), measured 2026-10-25 over
-    # seeds 0-49; re-measured 2026-10-26 with the band in the MAD, D-Q: the
-    # slopes 2.2e-9, the smoothed constant 0.0211 / 0.0063 / 0.0015 at tau
-    # 0.5 and 0.224 / 0.057 / 0.018 at 0.9, QuantReg 0.60 and 2.74 standard
-    # errors at 20,000 rows, every bound below still holding). The slopes: a
-    # ridge of 1e9 over a cross-moment of about 2
-    # leaves 2e-9 (measured 2.08e-9 at most). Against the batch-smoothed
-    # constant, the worst seed at 5,000 / 20,000 / 80,000 rows: 0.0213 /
-    # 0.0060 / 0.0015 at tau 0.5, 0.204 / 0.066 / 0.018 at tau 0.9 -- a rate
-    # faster than 1/sqrt(n) (the worst fell 14 and 11 times over 16 times the
-    # rows); the bounds are 1.5 times those. Against QuantReg the worst was
-    # 0.59 and 1.97 standard errors at 20,000 rows; the gap there is the
-    # band's smoothing, which does not shrink with n while the standard
-    # error does (3.86 at 80,000 rows at tau 0.9), so that check is held at
-    # 20,000 rows only.
-    #
-    # Re-measured 2026-10-26 with the first rows refit to the converged
-    # smoothed fit (D-Q2), seeds 0-49: against the batch-smoothed constant
-    # 0.0039 / 0.0011 / 0.00037 at tau 0.5 and 0.011 / 0.0059 / 0.0034 at
-    # 0.9, lower at every length, so at 0.9 the worst no longer falls four
-    # times over 16 times the rows (3.3 times): in QuantReg's standard
-    # errors it sits at 0.18 / 0.19 / 0.21, a fifth of one at every length.
-    # Against QuantReg the worst is 0.66 / 0.45 / 0.62 and 2.01 / 3.94 /
-    # 6.26 standard errors, the batch-smoothed fit's own 0.66 / 0.44 / 0.61
-    # and 1.98 / 3.89 / 6.17: the stream is the smoothed estimator, and its
-    # band's bias, not the stream, is what grows in standard errors. So the
-    # grid holds the stream within 0.3 standard errors of the batch-smoothed
-    # fit and of its distance from QuantReg at every length, where it held
-    # 3 standard errors from QuantReg at 20,000 rows and the fourfold fall.
-    HUGE_RIDGE_SMOOTHED = {0.5: (0.032, 0.009, 0.0023), 0.9: (0.3, 0.1, 0.027)}
+    # The huge ridge (task 278 (b07)). The slopes: a ridge of 1e9 over a
+    # cross-moment of about 2 leaves 2e-9 (measured 2.2e-9 at most). The
+    # intercept a row is served with and reports is the smoothed fit's and
+    # its level (PLAN 889), which aims at the quantile itself, so it is held
+    # to `QuantReg` at every length; before the level it was the smoothed
+    # estimator, whose bias does not shrink with the rows while the standard
+    # error does, 3.94 and 6.26 of them at 20,000 and 80,000 rows at tau 0.9,
+    # so it was held at 20,000 rows only, at seed 3.
+    # Worst over seeds 0-49 at 5,000 / 20,000 / 80,000 rows: 0.09 / 0.05 /
+    # 0.26 at tau 0.5, 0.09 / 0.05 / 0.23 at 0.9, held to 1.5 times the most.
+    # The fit's own intercept is still the smoothed estimator: 0.19 / 0.13 /
+    # 0.23 and 0.23 / 0.23 / 0.24 from the batch-smoothed constant.
+    HUGE_RIDGE_SE = 0.39
+    HUGE_RIDGE_OWN_SE = 0.3
 
     @pytest.mark.parametrize("tau", [0.5, 0.9])
     def test_a_huge_ridge_leaves_quantreg_on_a_constant(self, tau):
-        slopes, in_se, smoothed, _, _ = self._huge_ridge(20_000, 3, tau)
+        slopes, in_se, _, own, _ = self._huge_ridge(20_000, 3, tau)
         assert np.max(np.abs(slopes)) <= 1e-8, slopes
-        assert in_se <= 3.0, in_se
-        assert smoothed <= self.HUGE_RIDGE_SMOOTHED[tau][1], smoothed
+        assert in_se <= self.HUGE_RIDGE_SE, in_se
+        assert own <= self.HUGE_RIDGE_OWN_SE, own
 
     @pytest.mark.oracle_grid(reason="50 seeds at three lengths and two levels, against QuantReg")
     @pytest.mark.parametrize("tau", [0.5, 0.9])
     def test_a_huge_ridge_over_fifty_seeds(self, tau):
-        for n, bound in zip((5_000, 20_000, 80_000), self.HUGE_RIDGE_SMOOTHED[tau], strict=True):
+        for n in (5_000, 20_000, 80_000):
             runs = [self._huge_ridge(n, seed, tau) for seed in range(50)]
             slopes = max(float(np.max(np.abs(r[0]))) for r in runs)
             in_se = np.array([r[1] for r in runs])
             smoothed = np.array([r[2] for r in runs])
-            bias_se = np.array([r[3] for r in runs])
-            stream_se = np.array([r[4] for r in runs])
+            own = np.array([r[3] for r in runs])
             print(
                 f"tau {tau}, n {n}: slopes {slopes:.3g}; QuantReg worst {in_se.max():.3f} se "
-                f"(seed {in_se.argmax()}), p95 {np.quantile(in_se, 0.95):.3f}; smoothed worst "
-                f"{smoothed.max():.4f} (seed {smoothed.argmax()}), p95 "
-                f"{np.quantile(smoothed, 0.95):.4f}"
+                f"(seed {in_se.argmax()}), p95 {np.quantile(in_se, 0.95):.3f}; the batch-smoothed "
+                f"constant's worst {smoothed.max():.3f} se, and the fit's own from it "
+                f"{own.max():.3f} (seed {own.argmax()})"
             )
             t = f"tau_{tau:g}_n_{n}".replace(".", "_")
             ledger.record(
                 "quantile_huge_ridge", f"{t}_slopes", [np.max(np.abs(r[0])) for r in runs]
             )
             ledger.record("quantile_huge_ridge", f"{t}_quantreg_se", in_se)
-            ledger.record("quantile_huge_ridge", f"{t}_smoothed", smoothed)
-            ledger.record("quantile_huge_ridge", f"{t}_smoothed_in_se", stream_se)
+            ledger.record("quantile_huge_ridge", f"{t}_smoothed", [r[4] for r in runs])
+            ledger.record("quantile_huge_ridge", f"{t}_smoothed_in_se", own)
             assert slopes <= 1e-8, (n, slopes)
-            assert smoothed.max() <= bound, (n, smoothed.max(), smoothed.argmax())
-            assert stream_se.max() <= 0.3, (n, stream_se.max(), stream_se.argmax())
-            assert (in_se <= bias_se + 0.3).all(), (n, np.flatnonzero(in_se > bias_se + 0.3))
+            assert in_se.max() <= self.HUGE_RIDGE_SE, (n, in_se.max(), in_se.argmax())
+            assert own.max() <= self.HUGE_RIDGE_OWN_SE, (n, own.max(), own.argmax())
 
     def _mixed_scales(self, seed, tau):
         """Features at 1e-3 and 1e3 under the default ridge of 1e-6:
@@ -1035,60 +1032,69 @@ class TestRobustOracles:
         assert plain.min() > 10.0, (plain.min(), plain.argmin())
 
     def _eps_gap(self, n, seed, eps):
-        """At ``quantile_eps = eps`` and tau 0.9: the stream's distance from
-        the batch-smoothed fit at its own bandwidth ``eps * s``, and from the
-        one at the other level's (0.5 for 0.1, 0.1 for 0.5)."""
+        """At ``quantile_eps = eps`` and tau 0.9: the distance of the fit's
+        own coefficients, which the state holds without the level it is
+        served at, from the batch-smoothed fit's at the stream's band and
+        level, from the one's at the other setting's (0.5, and 0.3 for 0.5),
+        and of the intercept served from ``QuantReg``'s in standard errors."""
+        import statsmodels.api as sm
+
         x, y = self._quantile_rows(n, seed)
-        coef, s = self._quantile_fit(x, y, 0.9, quantile_eps=eps)
+        bank, s = self._quantile_bank(x, y, 0.9, quantile_eps=eps)
+        beta = self._own_beta(bank)
         z = np.column_stack([np.ones(n), x])
-        own = self._smoothed(z, y, 0.9, eps * s)
-        other = self._smoothed(z, y, 0.9, (0.6 - eps) * s)
-        return float(np.max(np.abs(coef - own))), float(np.max(np.abs(coef - other)))
+        gaps = []
+        for e in (eps, 0.3 if eps == 0.5 else 0.5):
+            width, level = quantile_band(0.9, 3, True, e, n)
+            gaps.append(float(np.abs(beta - self._smoothed(z, y, level, width * s)).max()))
+        exact = sm.QuantReg(y, z).fit(q=0.9)
+        served = bank.coef("m")["coef"][0]
+        return gaps[0], gaps[1], abs(served - exact.params[0]) / exact.bse[0]
 
-    # Bounds for quantile_eps (task 278 (b07); re-measured 2026-10-26 over
-    # seeds 0-49 at tau 0.9 with the band in the MAD, D-Q; k / n is small
-    # enough at these lengths that the floor never binds): the worst seed's
-    # distance from the batch-smoothed fit at 5,000 / 20,000 / 80,000 rows
-    # was 0.184 / 0.090 / 0.019 at eps 0.1 (seeds 3, 47, 19) and 0.112 /
-    # 0.063 / 0.034 at eps 0.5 (seeds 36, 47, 46) -- the early rows' nudges
-    # and band rows, which a stream with no decay never forgets. At eps 0.1
-    # that shrinks faster than 1/sqrt(n) (9.5 times over 16 times the rows),
-    # at eps 0.5 more slowly (3.3 times): the MAD of these residuals, a
-    # skewed noise read at its 0.9 quantile, is about 1.5 times their RMS,
-    # so the same eps is a band half as wide again as it was, holding more
-    # of the early rows at their own bandwidths. In the RMS the worst was
-    # 0.236 / 0.122 / 0.028 and 0.103 / 0.040 / 0.016. Bounds 1.5 times the
-    # measured, the rate held at a quarter and at 2.5 times less. From 20,000
-    # rows every seed sat nearer its own level's fit than the other's (at
-    # 5,000, 0 and 2 seeds of 50 did not).
-    EPS_BOUNDS = {0.1: (0.28, 0.14, 0.03), 0.5: (0.17, 0.095, 0.051)}
-    EPS_RATE = {0.1: 4.0, 0.5: 2.5}
+    # Bounds for quantile_eps (task 278 (b07); measured for PLAN 889 over
+    # seeds 0-49 at 5,000 / 20,000 / 80,000 rows): the worst seed's distance
+    # from the batch-smoothed fit is 0.0412 / 0.0155 / 0.0039 at eps 0.1,
+    # 0.0262 / 0.0094 / 0.0038 at 0.3 and 0.0197 / 0.0070 / 0.0023 at 0.5, each
+    # falling faster than 1/sqrt(n); the bounds are 1.5 times those. The floor
+    # of 0.1 is under the band these rows ask for until 80,000 (0.183 and
+    # 0.115 before), so only 0.3 and 0.5 bind at every length. From 20,000 rows
+    # on every seed is nearer its own setting's fit than the other's. The
+    # intercept's worst distance from `QuantReg`'s: 0.62 standard errors.
+    EPS_BOUNDS = {
+        0.1: (0.062, 0.0235, 0.0059),
+        0.3: (0.0395, 0.0142, 0.0057),
+        0.5: (0.030, 0.0105, 0.0035),
+    }
+    EPS_RATE = 4.0
+    EPS_SE = 0.93
 
-    @pytest.mark.parametrize("eps", [0.1, 0.5])
+    @pytest.mark.parametrize("eps", [0.3, 0.5])
     def test_quantile_eps_is_the_batch_smoothed_fit_at_its_bandwidth(self, eps):
-        own, other = self._eps_gap(20_000, 3, eps)
+        own, other, in_se = self._eps_gap(20_000, 3, eps)
         assert own <= self.EPS_BOUNDS[eps][1], own
         assert own < other, (own, other)
+        assert in_se <= self.EPS_SE, in_se
 
-    @pytest.mark.oracle_grid(reason="50 seeds at three lengths and two levels, each a batch fit")
-    @pytest.mark.parametrize("eps", [0.1, 0.5])
+    @pytest.mark.oracle_grid(reason="50 seeds at three lengths and three levels, each a batch fit")
+    @pytest.mark.parametrize("eps", [0.1, 0.3, 0.5])
     def test_quantile_eps_over_fifty_seeds(self, eps):
         worst = []
         for n, bound in zip((5_000, 20_000, 80_000), self.EPS_BOUNDS[eps], strict=True):
             runs = np.array([self._eps_gap(n, seed, eps) for seed in range(50)])
-            own, other = runs[:, 0], runs[:, 1]
+            own, other, in_se = runs.T
             t = f"eps_{eps:g}_n_{n}".replace(".", "_")
             ledger.record("quantile_eps", f"{t}_from_the_smoothed_fit", own)
             print(
                 f"eps {eps}, n {n}: worst {own.max():.4f} (seed {own.argmax()}), p95 "
                 f"{np.quantile(own, 0.95):.4f}; nearer the other level's fit on "
-                f"{int((other <= own).sum())} seeds"
+                f"{int((other <= own).sum())} seeds; the intercept's worst {in_se.max():.2f} se"
             )
+            assert in_se.max() <= self.EPS_SE, (n, in_se.max(), in_se.argmax())
             assert own.max() <= bound, (n, own.max(), own.argmax())
             if n >= 20_000:
                 assert (own < other).all(), (n, np.flatnonzero(other <= own))
             worst.append(own.max())
-        assert worst[-1] <= worst[0] / self.EPS_RATE[eps], worst
+        assert worst[-1] <= worst[0] / self.EPS_RATE, worst
 
 
 #: The oracle ledger's inputs (tests/ledger.py) for the three quantile grids
@@ -1109,7 +1115,7 @@ ledger.guard(
     oracles=["statsmodels"],
 )
 ledger.guard(
-    "quantile_eps", lambda: [_quantile_guard(taus=(0.9,), quantile_eps=e) for e in (0.1, 0.5)]
+    "quantile_eps", lambda: [_quantile_guard(taus=(0.9,), quantile_eps=e) for e in (0.1, 0.3, 0.5)]
 )
 
 

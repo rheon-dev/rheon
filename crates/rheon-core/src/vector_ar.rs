@@ -1215,6 +1215,10 @@ impl OnlineModel for VectorAr {
         self.fit.window_could_refuse(rows)
     }
 
+    fn window_could_outgrow(&self, rows: usize, growth: crate::WindowGrowth) -> Option<usize> {
+        self.fit.window_could_outgrow(rows, growth)
+    }
+
     fn state(&self) -> State {
         State::new(ModelState::VectorAr(Box::new(self.clone())))
     }
@@ -1282,3 +1286,7 @@ impl OnlineModel for VectorAr {
 mod settle;
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[path = "vector_ar/outgrow_tests.rs"]
+mod outgrow_tests;

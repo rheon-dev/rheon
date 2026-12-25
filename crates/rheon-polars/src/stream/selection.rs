@@ -99,3 +99,7 @@ pub(super) fn emit(
 pub(crate) fn slots(kept: &mut Option<Box<Vec<Vec<Score>>>>) -> &mut [Vec<Score>] {
     kept.as_deref_mut().map_or(&mut [], Vec::as_mut_slice)
 }
+
+#[cfg(test)]
+#[path = "selection/cd_tests.rs"]
+mod cd_tests;

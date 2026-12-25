@@ -98,10 +98,48 @@
 //!   one does before it starts, the point stays where it is along `v` and
 //!   the other directions are solved.
 //!
-//! Two roundings are taken off the slope first, for they are not its own: a
-//! computed eigenvector is off by `ε λ_max / λ_k` toward each other one, and
-//! carries that much of the slope along it; and the reflection that takes
-//! the sum out leaves each entry of `g` the rounding of the largest.
+//! A rounding is taken off the slope first, for it is not its own: a computed
+//! eigenvector is off by `ε λ_max / λ_k` toward each other one, and carries
+//! that much of the slope along it.
+//!
+//! The reflection that takes the sum out takes from each entry of `g` its
+//! share of the multiplier, `μ a_i`. About the coordinate of the largest
+//! `|a_i|` that share is rounded to its own size, and is nothing for a
+//! coordinate out of the sum. About one of a small `|a_i|` it is a difference
+//! of far larger numbers, so the reflection is about the first coordinate
+//! unless that leaves some entry a rounding past its tolerance, and about the
+//! largest then.
+//!
+//! A flat direction may still curve: a coordinate with no moments of its own,
+//! tied by a sum to one that has them at `1e8` times its coefficient, curves
+//! by `1e-16`, which is every digit of a single term and not the rounding of
+//! larger ones. The descent then ends at its lowest point, or at a bound
+//! before it. The rounding that the reflection leaves on the coordinates a
+//! ray does not move is no part of its curvature: squared, it would end a
+//! slope under `1e-34` where it starts.
+//!
+//! ## Where a solve starts
+//!
+//! The answer is to be a function of the problem, and the start is no part
+//! of it. The gradient is held to `4e-11` of the terms it is summed from, so
+//! along a direction of curvature `λ`, in the working units, the answer is
+//! known to about `4e-11 / λ` of the terms' size, and what is not known the
+//! start may decide. Where the smallest curvature `λ_min` is at
+//! `sqrt(4e-11) = 6.3e-6` the answer holds half the digits the gradient does
+//! there, and fewer below. An earlier fit is the start only above that. Under
+//! it, a fit kept the split between two equal columns that some earlier rows
+//! had given it.
+//!
+//! `λ_min` is the smallest eigenvalue of the Hessian scaled to a unit
+//! diagonal, so the condition is that `H - 6.3e-6 diag(H)` is positive
+//! definite, which the pivots of its elimination decide
+//! ([`forgets_its_start`]). The free coordinates' own system has a smallest
+//! curvature at least the whole's, with a sum or without, so the condition
+//! holds for whatever bounds the answer is on.
+//!
+//! Elsewhere the start is the centre of the penalty: the point the ridge and
+//! the priors pull to, or zero with neither. Along a direction the rows say
+//! nothing of, that is where the minimum is.
 
 use crate::constraint::{Constraint, Scratch as ProjScratch};
 
@@ -113,6 +151,15 @@ const GRAD_TOL: f64 = 4e-11;
 /// whose descent nothing ends is unbounded. Between this and [`GRAD_TOL`] it
 /// may be the rounding of the moments, and is no evidence.
 const STEEP: f64 = 100.0 * GRAD_TOL;
+
+/// The least curvature, in the working units, at which a solve may start from
+/// an earlier fit: `sqrt(GRAD_TOL)` (the module docs, "Where a solve
+/// starts").
+const START_CURVATURE: f64 = 6.324_555_320_336_759e-6;
+
+/// The least slope a ray is measured in, `2^-500`: its square is still a
+/// double, with room for the terms it is multiplied by.
+const LEAST_SLOPE: f64 = 3.054_936_363_499_605e-151;
 
 /// The rounding of a bound taken through a scale and back, relative to it.
 const BOUND_ROUNDING: f64 = 4.0 * f64::EPSILON;
@@ -273,8 +320,9 @@ pub enum QpStatus {
     /// curve has a slope past the tolerance and no end. `sol` holds it.
     MaxIter,
     /// There is no fit to serve: the objective is unbounded below on the
-    /// feasible set, the box cannot meet the sum, no step was taken from a
-    /// start that is not optimal, or inputs contained non-finite or strongly
+    /// feasible set, or its lowest point lies so far out that the sum cannot
+    /// be held there; the box cannot meet the sum; no step was taken from a
+    /// start that is not optimal; or inputs contained non-finite or strongly
     /// indefinite values.
     Failed,
 }
@@ -458,6 +506,103 @@ pub fn solve_ridge_qp(
     work: &mut QpWork,
     out: &mut [f64],
 ) -> QpOutcome {
+    solve_ridge_qp_of(
+        &mut Gram::default(),
+        a_mat,
+        rhs,
+        k,
+        ridge,
+        standardize,
+        raw_diag,
+        coef_prior,
+        constraint,
+        warm_start,
+        work,
+        out,
+    )
+}
+
+/// What is known of a matrix that several solves share, the targets' of one
+/// Gram at one ridge.
+#[derive(Debug, Default)]
+pub(crate) struct Gram {
+    /// Whether it is a sum of outer products, as the moments of rows are and
+    /// a window's, one such sum less another, may not be.
+    pub(crate) of_rows: bool,
+    /// Whether its solves may start from an earlier fit, once one has asked.
+    forgets: Option<bool>,
+}
+
+impl Gram {
+    pub(crate) fn new(of_rows: bool) -> Self {
+        Self {
+            of_rows,
+            forgets: None,
+        }
+    }
+
+    /// [`forgets_its_start`], asked once. A sum of outer products with
+    /// `shift(i)` added to its diagonal has a smallest curvature of at least
+    /// the least share of a diagonal entry that is its shift, which settles
+    /// most fits with a ridge or a prior: twice the bound, so that the
+    /// rounding of the moments does not decide it.
+    pub(crate) fn forgets_its_start(
+        &mut self,
+        a: &[f64],
+        k: usize,
+        work: &mut QpWork,
+        shift: impl Fn(usize) -> f64,
+    ) -> bool {
+        let of_rows = self.of_rows;
+        *self.forgets.get_or_insert_with(|| {
+            let shares = (0..k).map(|i| (shift(i), a[i * k + i] + shift(i)));
+            of_rows && shifts_forget(shares) || forgets_its_start(a, k, work, &shift)
+        })
+    }
+
+    /// [`Self::forgets_its_start`] of a matrix whose diagonal has the shifts
+    /// in it.
+    pub(crate) fn shifted_forgets_its_start(
+        &mut self,
+        a: &[f64],
+        k: usize,
+        work: &mut QpWork,
+        shift: impl Fn(usize) -> f64,
+    ) -> bool {
+        let of_rows = self.of_rows;
+        *self.forgets.get_or_insert_with(|| {
+            let shares = (0..k).map(|i| (shift(i), a[i * k + i]));
+            of_rows && shifts_forget(shares) || forgets_its_start(a, k, work, |_| 0.0)
+        })
+    }
+}
+
+/// Whether every one of `shifts` is above `2 START_CURVATURE` of the
+/// diagonal entry `whole` it is part of ([`Gram::forgets_its_start`]). No
+/// shift says nothing, whatever the entry: a sum of squares is never below 0,
+/// and one read from a state file may be.
+fn shifts_forget(shifts: impl IntoIterator<Item = (f64, f64)>) -> bool {
+    shifts
+        .into_iter()
+        .all(|(shift, whole)| shift > 0.0 && shift > 2.0 * START_CURVATURE * whole)
+}
+
+/// [`solve_ridge_qp`] with what is known of its matrix.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn solve_ridge_qp_of(
+    gram: &mut Gram,
+    a_mat: &[f64],
+    rhs: &[f64],
+    k: usize,
+    ridge: f64,
+    standardize: bool,
+    raw_diag: Option<&[f64]>,
+    coef_prior: Option<&[f64]>,
+    constraint: &Constraint,
+    warm_start: Option<&[f64]>,
+    work: &mut QpWork,
+    out: &mut [f64],
+) -> QpOutcome {
     debug_assert_eq!(a_mat.len(), k * k);
     debug_assert_eq!(rhs.len(), k);
     debug_assert_eq!(out.len(), k);
@@ -491,13 +636,26 @@ pub fn solve_ridge_qp(
     // 3,000 singular problems; review 584, M10-6). There the start is the
     // projection of zero, as a cold solve's is, so `rheon.gram.solve` and
     // the model agree on every Gram.
-    let singular = ridge == 0.0 && !lower_is_definite(a_mat, k);
-    work.singular = singular;
+    // A nearly singular one keeps as much of its start, within the
+    // tolerance (the module docs, "Where a solve starts").
+    // Asked only where the answer chooses anything: a solve from nothing with
+    // no prior starts from zero either way.
+    let asked = warm_start.is_some() || (ridge > 0.0 && coef_prior.is_some());
+    let forgets = asked
+        && gram.forgets_its_start(a_mat, k, work, |i| {
+            if standardize {
+                ridge * a_mat[i * k + i]
+            } else {
+                ridge
+            }
+        });
+    work.singular = ridge == 0.0 && !forgets && !lower_is_definite(a_mat, k);
     work.init.clear();
-    match warm_start {
-        Some(w) if !singular && w.len() == k && w.iter().all(|v| v.is_finite()) => {
+    match (warm_start, coef_prior) {
+        (Some(w), _) if forgets && w.len() == k && w.iter().all(|v| v.is_finite()) => {
             work.init.extend_from_slice(w);
         }
+        (_, Some(c0)) if !forgets && ridge > 0.0 => work.init.extend_from_slice(c0),
         _ => work.init.resize(k, 0.0),
     }
     constraint.project(&mut work.init, None, &mut work.proj);
@@ -655,11 +813,54 @@ pub fn solve_ridge_qp(
     outcome
 }
 
+/// Whether a solve of the `k × k` Hessian `H` whose lower triangle is in
+/// `a`, with `shift(i)` added to its diagonal, may start from an earlier
+/// fit: its smallest curvature, each coordinate scaled to a diagonal of 1,
+/// is above [`START_CURVATURE`] (the module docs, "Where a solve starts").
+/// Scaling by a positive diagonal keeps a matrix definite or not, so that is
+/// whether `H - START_CURVATURE diag(H)` is, by the pivots of its
+/// elimination, which needs neither the scales nor a root. It is worked in
+/// `work.l_ff`, which the solve writes over.
+pub(crate) fn forgets_its_start(
+    a: &[f64],
+    k: usize,
+    work: &mut QpWork,
+    shift: impl Fn(usize) -> f64,
+) -> bool {
+    #[cfg(test)]
+    ELIMINATIONS.set(ELIMINATIONS.get() + 1);
+    let u = &mut work.l_ff;
+    u.clear();
+    u.resize(k * k, 0.0);
+    for i in 0..k {
+        for j in 0..i {
+            u[j * k + i] = a[i * k + j];
+        }
+        u[i * k + i] = (a[i * k + i] + shift(i)) * (1.0 - START_CURVATURE);
+    }
+    for p in 0..k {
+        let (done, rest) = u.split_at_mut((p + 1) * k);
+        let row = &done[p * k..];
+        let pivot = row[p];
+        if !(pivot > 0.0 && pivot.is_finite()) {
+            return false;
+        }
+        for (i, below) in rest.chunks_exact_mut(k).enumerate() {
+            let i = p + 1 + i;
+            let f = row[i] / pivot;
+            for (b, r) in below[i..].iter_mut().zip(&row[i..]) {
+                *b -= f * r;
+            }
+        }
+    }
+    true
+}
+
 /// Whether the symmetric `k × k` matrix whose lower triangle is in `a`
 /// (row-major) is positive definite: a Cholesky factor with every pivot a
 /// finite number above the rounding of its own diagonal, `64 ε a_ii` (a
 /// duplicated column's pivot is that rounding, of either sign).
-fn lower_is_definite(a: &[f64], k: usize) -> bool {
+pub(crate) fn lower_is_definite(a: &[f64], k: usize) -> bool {
     let mut l = vec![0.0; k * k];
     for i in 0..k {
         for j in 0..=i {
@@ -780,6 +981,18 @@ fn solve_with_fixed_columns(
         out[i] = out_r[r];
     }
     Some(outcome)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A lower iteration limit for [`solve_qp`] on this thread, for the tests
+    /// of what a caller does with [`QpStatus::MaxIter`]: no input is known to
+    /// reach the real one.
+    pub(crate) static MAX_ITER_CAP: std::cell::Cell<Option<usize>> =
+        const { std::cell::Cell::new(None) };
+    /// The eliminations [`forgets_its_start`] made on this thread: the fit
+    /// does not show one made for nothing.
+    pub(crate) static ELIMINATIONS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 /// Solve `min_{x in R^d} 0.5 x^T H x - c^T x` subject to `lo <= x <= hi`
@@ -997,6 +1210,8 @@ pub fn solve_qp(
     work.tried.resize(d, false);
 
     let max_iter = (10 * d).max(200);
+    #[cfg(test)]
+    let max_iter = MAX_ITER_CAP.get().map_or(max_iter, |cap| cap.min(max_iter));
     let mut zero_steps = 0usize;
     let mut last_dropped = [None; 2];
     // How far the last full step left the free set from stationary, where it
@@ -1080,6 +1295,11 @@ pub fn solve_qp(
             let (mut alpha, mut blocker) = (0.0, None);
             if !at_minimum {
                 (alpha, blocker) = line_search(work, direct_target, ray.is_some(), bland);
+                if let Some(r) = ray
+                    && r.end < alpha
+                {
+                    (alpha, blocker) = (r.end, None);
+                }
                 let slight_ray = ray.is_some_and(|r| !r.clear);
                 if slight_ray && !(alpha > 0.0 && alpha.is_finite()) {
                     // Nothing ends this descent, or a bound does before it
@@ -1353,7 +1573,10 @@ fn sum_left(work: &QpWork, rhs_eq: f64) -> (f64, f64) {
         left -= t;
         size += t.abs();
     }
-    (left, sum_rounding(work.a.len(), size))
+    // A product under `1e-308` rounds to a multiple of the least double,
+    // however small it is itself.
+    let least = 4.0 * (work.a.len() + 2) as f64 * f64::from_bits(1);
+    (left, sum_rounding(work.a.len(), size) + least)
 }
 
 /// The rounding of a sum of `d` products, whose terms' sizes sum to `size`:
@@ -1365,6 +1588,95 @@ fn sum_rounding(d: usize, size: f64) -> f64 {
 fn on_sum(work: &QpWork, rhs_eq: f64) -> bool {
     let (left, rounding) = sum_left(work, rhs_eq);
     left.abs() <= rounding
+}
+
+/// The reflection `I - beta u u'` that takes `a / norm` to `+-e_0`.
+fn reflection(a: &[f64], norm: f64) -> (Vec<f64>, f64) {
+    let mut u: Vec<f64> = a.iter().map(|&x| x / norm).collect();
+    let sigma = if u[0] >= 0.0 { 1.0 } else { -1.0 };
+    u[0] += sigma;
+    let v_norm2: f64 = u.iter().map(|x| x * x).sum();
+    (u, 2.0 / v_norm2)
+}
+
+/// Put the free coordinate of the largest `|a_i|` first, for the reflection
+/// to be about, where about the one that is first it would leave some
+/// coordinate a rounding past its tolerance: its own, and what the largest's
+/// lets the multiplier differ by.
+fn reflect_about_the_largest(work: &mut QpWork, norm: f64) {
+    let nf = work.free.len();
+    let steeper = |at: usize, r: usize| {
+        if work.a_f[r].abs() > work.a_f[at].abs() {
+            r
+        } else {
+            at
+        }
+    };
+    let at = (0..nf).fold(0, steeper);
+    if at == 0 {
+        return;
+    }
+    // The reflection takes `beta u_r Σ u_i g_i` from each `g_r`.
+    let (u, beta) = reflection(&work.a_f, norm);
+    let terms = u.iter().zip(&work.g_f).map(|(u, g)| (u * g).abs());
+    let shared = sum_rounding(nf, beta * terms.sum::<f64>());
+    let slack = work.g_abs[work.free[at]] / work.a_f[at].abs();
+    let kept = |r: usize| {
+        let size = work.g_abs[work.free[r]] + work.a_f[r].abs() * slack;
+        u[r].abs() * shared <= GRAD_TOL * size
+    };
+    if (0..nf).all(kept) {
+        return;
+    }
+    work.free.swap(0, at);
+    work.a_f.swap(0, at);
+    work.g_f.swap(0, at);
+    for c in 0..nf {
+        work.h_ff.swap(c, at * nf + c);
+    }
+    for row in work.h_ff.chunks_exact_mut(nf) {
+        row.swap(0, at);
+    }
+}
+
+/// A ray `z` reflected back through `I - beta u u'`, with each entry that is
+/// within the reflection's own rounding read as the 0 it stands for: the
+/// ray's curvature is a sum of its entries' products, and one of rounding
+/// alone has none.
+fn reflected_ray(u: &[f64], beta: f64, z: &[f64]) -> Vec<f64> {
+    let terms = u.iter().zip(z).map(|(u, z)| (u * z).abs());
+    let shared = beta * terms.sum::<f64>();
+    let nf = z.len();
+    let mut p = z.to_vec();
+    apply_householder_vec(u, beta, &mut p);
+    for ((p, z), u) in p.iter_mut().zip(z).zip(u) {
+        if p.abs() <= sum_rounding(nf, z.abs() + u.abs() * shared) {
+            *p = 0.0;
+        }
+    }
+    p
+}
+
+/// The step along the ray `p` to its lowest point, or infinity where it does
+/// not curve: where `p'Hp` is at most `flat` of the terms it is summed from.
+/// A direction the eigenvalues call flat has `p'Hp <= flat |p|^2`, and terms
+/// of at least `|p|^2` where each of its coordinates has a diagonal of 1, so
+/// only one along a coordinate without moments can curve.
+fn lowest_along(work: &QpWork, p: &[f64], flat: f64) -> f64 {
+    let (mut curvature, mut size, mut slope) = (0.0, 0.0, 0.0);
+    for ((pr, gr), row) in p.iter().zip(&work.g_f).zip(work.h_ff.chunks_exact(p.len())) {
+        slope -= pr * gr;
+        for (h, pc) in row.iter().zip(p) {
+            let t = pr * h * pc;
+            curvature += t;
+            size += t.abs();
+        }
+    }
+    if curvature > flat * size && slope > 0.0 {
+        slope / curvature
+    } else {
+        f64::INFINITY
+    }
 }
 
 /// The bound to free so that a vertex off the sum returns to it: the one
@@ -1540,7 +1852,7 @@ fn close_sum(work: &mut QpWork, rhs_eq: f64) {
 }
 
 /// Ratio test along `work.p` on `work.free`. Returns `(alpha, blocker)`;
-/// `alpha` is infinite on a ray that nothing ends.
+/// `alpha` is infinite on a ray that no bound ends.
 fn line_search(
     work: &QpWork,
     direct_target: bool,
@@ -1623,6 +1935,8 @@ struct Ray {
     /// Whether its slope is well past the tolerance that made it a ray, so
     /// that where nothing ends it the problem has no minimum.
     clear: bool,
+    /// The step to its lowest point ([`lowest_along`]).
+    end: f64,
 }
 
 enum SubResult {
@@ -1817,17 +2131,10 @@ fn solve_subproblem_psd(
     // - without equality: `nz = nf`, `H_Z = H_FF`, `g_Z = g_F`, `p_0 = 0`;
     // - with equality: Householder `Q` maps `a_F / ||a_F||` to `+- e_0`,
     //   `Z = Q[:, 1..nf]`, `nz = nf - 1`, `p_0 = (r_eq / ||a_F||^2) a_F`.
-    // The reflection mixes the entries of `g`, and leaves each the rounding of
-    // the largest, `mixed`: a coordinate with no moments and out of the sum
-    // reads that much slope and has none.
-    let mut mixed = 0.0;
     let (nz, p0, hh_v, hh_beta, h_z, g_z) = if has_eq {
         let norm = eq_norm2.sqrt();
-        let mut u: Vec<f64> = work.a_f.iter().map(|&x| x / norm).collect();
-        let sigma = if u[0] >= 0.0 { 1.0 } else { -1.0 };
-        u[0] += sigma;
-        let v_norm2: f64 = u.iter().map(|x| x * x).sum();
-        let beta = 2.0 / v_norm2;
+        reflect_about_the_largest(work, norm);
+        let (u, beta) = reflection(&work.a_f, norm);
 
         // `p_0 = (r_eq / eq_norm2) * a_F`
         let scale0 = r_eq / eq_norm2;
@@ -1841,8 +2148,6 @@ fn solve_subproblem_psd(
             }
             *out_r = s;
         }
-        let entries = g_sh.iter().chain(&work.g_f).map(|g| g.abs());
-        mixed = sum_rounding(nf, entries.fold(0.0f64, f64::max));
         // `Q g_shifted`, then slice `[1..nf]`.
         apply_householder_vec(&u, beta, &mut g_sh);
         let g_z = g_sh[1..].to_vec();
@@ -1936,23 +2241,32 @@ fn solve_subproblem_psd(
             .filter(curved)
             .map(|k| proj[k].abs() * sum_rounding(nz, max_eig / evals[k]));
         let leaked: f64 = leaks.sum();
-        let mut d_null = vec![0.0; nz];
-        let mut null_norm2 = 0.0;
+        let mut down = Vec::new();
         let mut clear = false;
         for j in (0..nz).filter(|j| !curved(j)) {
             let (slope, size) = (proj[j].abs(), size(j));
-            if slight.is_infinite() || slope <= slight * size + mixed + leaked {
+            if slight.is_infinite() || slope <= slight * size + leaked {
                 continue;
             }
-            clear |= slope > STEEP * size + mixed + leaked;
-            let coeff = -proj[j];
-            null_norm2 += coeff * coeff;
-            for r in 0..nz {
-                d_null[r] += coeff * evecs[r * nz + j];
-            }
+            clear |= slope > STEEP * size + leaked;
+            down.push(j);
         }
-        if null_norm2 > 0.0 {
-            (d_null, Some(Ray { clear }))
+        if !down.is_empty() {
+            // The ray's length is free: a slope too slight for its square, or
+            // for the step to a bound, to be a double is read in larger units.
+            let steepest = down.iter().fold(0.0f64, |m, &j| m.max(proj[j].abs()));
+            let mut unit = 1.0;
+            while steepest * unit < LEAST_SLOPE {
+                unit /= LEAST_SLOPE;
+            }
+            let mut d_null = vec![0.0; nz];
+            for j in down {
+                let coeff = -proj[j] * unit;
+                for r in 0..nz {
+                    d_null[r] += coeff * evecs[r * nz + j];
+                }
+            }
+            (d_null, Some((clear, eig_tol)))
         } else {
             // Minimum-norm pseudoinverse step in range of `H_Z`.
             let mut q = vec![0.0; nz];
@@ -1969,9 +2283,13 @@ fn solve_subproblem_psd(
     };
 
     // Map `q` back to `p_F = p_0 + Z q` (or `Z q` for a zero-curvature ray).
+    let mut along = Vec::new();
     let p_f = if has_eq {
         let mut zq = vec![0.0; nf];
         zq[1..].copy_from_slice(&q);
+        if ray.is_some() {
+            along = reflected_ray(&hh_v, hh_beta, &zq);
+        }
         apply_householder_vec(&hh_v, hh_beta, &mut zq);
         if ray.is_some() {
             zq
@@ -1988,6 +2306,11 @@ fn solve_subproblem_psd(
     for (r, &i) in work.free.iter().enumerate() {
         work.p[i] = p_f[r];
     }
+
+    let ray = ray.map(|(clear, flat)| Ray {
+        clear,
+        end: lowest_along(work, if has_eq { &along } else { &p_f }, flat),
+    });
 
     // Equality multiplier `mu = a_F^T (g_F + H_FF p_F) / ||a_F||^2`.
     let mu = if has_eq {
@@ -2158,9 +2481,36 @@ fn jacobi_eigh(a_in: &[f64], n: usize) -> (Vec<f64>, Vec<f64>) {
 }
 
 #[cfg(test)]
+#[path = "qp_mutant_tests.rs"]
+mod mutant_tests;
+#[cfg(test)]
+#[path = "qp_ray_end_tests.rs"]
+mod ray_end_tests;
+#[cfg(test)]
+#[path = "qp_start_choice_tests.rs"]
+mod start_choice_tests;
+#[cfg(test)]
+#[path = "qp_start_tests.rs"]
+mod start_tests;
+#[cfg(test)]
 #[path = "qp_tests.rs"]
 mod tests;
 
 #[cfg(test)]
 #[path = "qp_optimality_tests.rs"]
 mod optimality_tests;
+
+#[cfg(test)]
+#[path = "qp/second_linalg_tests.rs"]
+mod second_linalg_tests;
+// Named to run first of this module's tests: a mutant of the refinement that
+// stops early also loops on an exact sum, and the test that fails it must run
+// before the tests it hangs.
+#[cfg(test)]
+#[path = "qp/second_subproblem_tests.rs"]
+mod bordered_tests;
+#[cfg(test)]
+mod parts_tests;
+
+#[cfg(test)]
+mod solve_tests;

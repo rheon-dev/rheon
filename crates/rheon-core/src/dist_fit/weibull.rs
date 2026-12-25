@@ -42,7 +42,7 @@
 //! accumulate across rows.
 
 use super::fit2::{Family2, Packed2, Theta2};
-use super::lattice::{GL8, mid_pit, positive_lattice_info};
+use super::lattice::{GL8, Shape, mid_pit, positive_lattice_info};
 use super::start::Start;
 use crate::special::{gammainc, ln_gamma};
 
@@ -366,9 +366,21 @@ impl Family2 for WeibullLattice {
             scale_hint,
             self.h,
             cont,
+            &Shape {
+                // `((c − 1)/c)^(1/c)` of the scale.
+                mode: if c > 1.0 {
+                    scale * libm::exp(libm::log1p(-1.0 / c) / c)
+                } else {
+                    0.0
+                },
+                bulk: ln_s,
+                width: 1.0 / c,
+                left: 1.0 / c,
+            },
+            |y| self.eval(y, theta),
             |y| self.eval(y, theta),
             |x| cdf_sf(x - self.floc, ln_s, ln_c),
-            |x| eval_cont(x - self.floc, theta).map(|(_, g, _)| g),
+            |d| eval_cont(d, theta).map(|(lf, g, _)| (lf, g)),
         )
     }
 
@@ -544,5 +556,7 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+mod am_tests;
 #[cfg(test)]
 mod mutant_tests;

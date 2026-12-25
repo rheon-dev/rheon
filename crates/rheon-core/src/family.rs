@@ -1330,4 +1330,92 @@ mod tests {
             );
         }
     }
+
+    /// The score is the slope in `η` of the row's log likelihood,
+    /// `−d(y, μ(η))/2`, and the Fisher weight under the negative binomial's
+    /// log link and every other closed form is the one `working` gives
+    /// where the two agree by definition: a central difference at 1e-6 is
+    /// within 1e-7 of the slope for these smooth functions.
+    #[test]
+    fn the_score_is_the_slope_of_the_deviance() {
+        for f in every() {
+            let y = if f.family == GlmFamily::Binomial {
+                0.3
+            } else {
+                1.7
+            };
+            let eta = if f.family == GlmFamily::Binomial && f.link == GlmLink::Identity {
+                0.45
+            } else if f.link.defined_at_zero() {
+                0.4
+            } else {
+                1.2
+            };
+            let d = |eta: f64| f.unit_deviance(y, f.mean(eta).unwrap().1);
+            let h = 1e-6;
+            let want = -(d(eta + h) - d(eta - h)) / (4.0 * h);
+            let got = f.working(eta, y).unwrap().score;
+            assert!(
+                (got - want).abs() < 1e-7 * (1.0 + want.abs()),
+                "{f:?}: {got} vs {want}"
+            );
+        }
+    }
+
+    /// The negative binomial's log link takes its closed forms,
+    /// `W = μ/(1 + αμ)` with `z = η + (y − μ)/μ`, for the working weight
+    /// and the Fisher weight alike, to the bit.
+    #[test]
+    fn the_negative_binomials_closed_forms_are_taken() {
+        let a = 0.7;
+        let f = fam(GlmFamily::NegativeBinomial, GlmLink::Log, a);
+        for i in 0..40 {
+            let eta = -2.0 + 0.1 * f64::from(i);
+            let mu = eta.exp();
+            let w = mu / (1.0 + a * mu);
+            assert_eq!(
+                f.fisher_weight(eta).unwrap().to_bits(),
+                w.to_bits(),
+                "{eta}"
+            );
+            let wk = f.working(eta, 1.7).unwrap();
+            assert_eq!(wk.w.to_bits(), w.to_bits(), "{eta}");
+            assert_eq!(wk.z.to_bits(), (eta + (1.7 - mu) / mu).to_bits(), "{eta}");
+        }
+    }
+
+    /// The Gamma's deviance takes `ln(y/μ)` where the ratio is a number a
+    /// logarithm reads, to the bit, and `ln y − ln μ` where it underflows.
+    #[test]
+    fn the_gammas_deviance_guards_a_ratio_out_of_range() {
+        let f = fam(GlmFamily::Gamma, GlmLink::Log, 0.0);
+        for i in 1..60 {
+            let (y, mu) = (1.7, 0.05 * f64::from(i));
+            let want = 2.0 * (-(y / mu).ln() + (y - mu) / mu);
+            assert_eq!(f.unit_deviance(y, mu).to_bits(), want.to_bits(), "{mu}");
+        }
+        // `y/μ = 1e-600` is 0: `−ln y + ln μ = 600 ln 10`.
+        let got = f.unit_deviance(1e-300, 1e300);
+        let want = 2.0 * (600.0 * std::f64::consts::LN_10 - 1.0);
+        assert!((got - want).abs() < 1e-12 * want, "{got}");
+    }
+
+    /// Where the Tweedie deviance's two terms in `μ` are each past the
+    /// largest double, it is formed from their factor: `+∞` here.
+    #[test]
+    fn the_tweedie_deviance_past_the_doubles_is_infinite() {
+        let f = fam(GlmFamily::Tweedie, GlmLink::Log, 30.0);
+        let mu = (-30.0_f64).exp();
+        assert_eq!(f.unit_deviance(1.0, mu), f64::INFINITY);
+    }
+
+    #[test]
+    fn the_portable_logarithm_is_the_natural_one() {
+        assert_eq!(<LibmMath as FamilyMath>::ln(2.0), std::f64::consts::LN_2);
+        assert_eq!(<LibmMath as FamilyMath>::ln(1.0), 0.0);
+    }
 }
+
+#[cfg(test)]
+#[path = "family_deviance_tests.rs"]
+mod deviance_tests;

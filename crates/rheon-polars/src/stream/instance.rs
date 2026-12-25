@@ -8,6 +8,46 @@
 
 use super::*;
 
+/// The row a fit started again on, as the diagnostics take it.
+pub(super) struct FirstRow<'a> {
+    pub stamps: (Option<Stamp>, Option<Stamp>),
+    pub w: f64,
+    pub xs: &'a [f64],
+    pub ys: &'a [Option<f64>],
+    pub nc: usize,
+}
+
+/// The diagnostics after a stream's first row alone: no step to age it by,
+/// and no prediction to score.
+#[cold]
+pub(super) fn checks_of_first(
+    spec: &Spec,
+    cfg: &CheckCfg,
+    n_slots: usize,
+    first: FirstRow<'_>,
+) -> Checks {
+    let none = vec![f64::NAN; n_slots];
+    let row = RowView {
+        preds: &none,
+        resid: &none,
+        of_robust: None,
+        inflation: None,
+        gram_h: None,
+        gram_g_inv_x: None,
+        gram_diag: None,
+        w: first.w,
+        age: 0.0,
+        score_d: 0.0,
+        ys: first.ys,
+        xs: first.xs,
+        nc: first.nc,
+    };
+    let mut checks = Checks::new(spec, n_slots);
+    // A cap's warning is the row's own `learn`'s to give.
+    let _ = checks.learn(cfg, 0.0, first.stamps, &row, &[], false);
+    checks
+}
+
 /// How an instance reaches its model: exclusively, to learn, or shared, to
 /// score. [`Stream::predict_chunk`] runs on `&Stream`, so it can only hand
 /// out the latter -- which is what lets a bank be scored from several
@@ -152,6 +192,10 @@ pub(super) struct KeptFresh {
     conformal_multi: Option<Vec<ConformalSlot>>,
     conformal_p: Option<Vec<ConformalPRing>>,
     checks: Option<Checks>,
+    selection: Option<Vec<selection::Score>>,
+    /// Taken, not copied: a fresh stream has no row held, and a `bandit`
+    /// draws past those that are.
+    score_pred: HeldPreds,
     pending_clock: Option<f64>,
 }
 
@@ -164,26 +208,113 @@ pub(super) enum Kept {
 impl Instance<'_> {
     /// Set this instance aside and leave a fresh one in its place, as a
     /// fresh stream's ([`KeptFresh`]).
+    ///
+    /// Every field is named, so that one added to an instance does not
+    /// compile until it is set aside here or listed as no state of its own.
     pub(super) fn swap_fresh(&mut self) -> KeptFresh {
+        let Self {
+            model,
+            resid_var,
+            resid_w,
+            decay_time,
+            restarted,
+            notified,
+            resid_win,
+            drift,
+            resid_q,
+            autocorr,
+            metrics,
+            scores,
+            interval_scores,
+            conformal,
+            conformal_multi,
+            conformal_p,
+            checks,
+            selection,
+            score_pred,
+            pending_clock,
+            // The run's own: its spec, its counts, its buffers. The model a
+            // reset builds reads the flags.
+            steps: _,
+            counter: _,
+            spec: _,
+            decay: _,
+            residuals: _,
+            check_cfg: _,
+            scratch: _,
+            held_rows: _,
+            inherited: _,
+            n_slots: _,
+            n_rows: _,
+            shards: _,
+            refit_over_budget: _,
+            ungated_spread: _,
+            weighted_autocorr: _,
+            ungated_drift: _,
+            bound_warmup: _,
+            selection_decay: _,
+            group_hash: _,
+            // What the rows write.
+            o_pred: _,
+            o_resid: _,
+            o_sigma: _,
+            o_resid_z: _,
+            o_autocorr: _,
+            o_metrics: _,
+            o_scores: _,
+            o_interval_scores: _,
+            o_conformal: _,
+            o_conformal_p: _,
+            o_checks: _,
+            o_health: _,
+            o_health_ks: _,
+            o_resid_q: _,
+            o_drift: _,
+            o_n_eff: _,
+            o_lam: _,
+            o_target_weight: _,
+            o_coef: _,
+            o_settled: _,
+            o_reason: _,
+            o_inflation: _,
+            o_support_coef: _,
+            o_se_coef: _,
+            o_se_hc0: _,
+            o_se_hc2: _,
+            o_se_cluster: _,
+            o_se_hac: _,
+            o_dfbetas: _,
+            o_smoothed: _,
+            o_smoothed_se: _,
+            o_smoothed_for: _,
+            o_smoothed_list: _,
+            o_smoothed_se_list: _,
+            o_smoothed_state_list: _,
+            o_smoothed_for_list: _,
+            o_sel_score: _,
+            o_sel_rows: _,
+        } = self;
         let kept = KeptFresh {
-            model: self.model.get().clone(),
-            resid_var: self.resid_var.clone(),
-            resid_w: self.resid_w.clone(),
-            decay_time: *self.decay_time,
-            restarted: *self.restarted,
-            notified: self.notified.clone(),
-            resid_win: self.resid_win.as_ref().map(|r| r.get().clone()),
-            drift: self.drift.as_deref().cloned(),
-            resid_q: self.resid_q.as_deref().cloned(),
-            autocorr: self.autocorr.as_deref().cloned(),
-            metrics: self.metrics.as_deref().cloned(),
-            scores: self.scores.as_deref().cloned(),
-            interval_scores: self.interval_scores.as_deref().cloned(),
-            conformal: self.conformal.as_deref().cloned(),
-            conformal_multi: self.conformal_multi.as_deref().cloned(),
-            conformal_p: self.conformal_p.as_deref().cloned(),
-            checks: self.checks.as_deref().cloned(),
-            pending_clock: self.pending_clock.as_deref().copied(),
+            model: model.get().clone(),
+            resid_var: resid_var.clone(),
+            resid_w: resid_w.clone(),
+            decay_time: **decay_time,
+            restarted: **restarted,
+            notified: notified.clone(),
+            resid_win: resid_win.as_ref().map(|r| r.get().clone()),
+            drift: drift.as_deref().cloned(),
+            resid_q: resid_q.as_deref().cloned(),
+            autocorr: autocorr.as_deref().cloned(),
+            metrics: metrics.as_deref().cloned(),
+            scores: scores.as_deref().cloned(),
+            interval_scores: interval_scores.as_deref().cloned(),
+            conformal: conformal.as_deref().cloned(),
+            conformal_multi: conformal_multi.as_deref().cloned(),
+            conformal_p: conformal_p.as_deref().cloned(),
+            checks: checks.as_deref().cloned(),
+            selection: selection.as_deref().cloned(),
+            score_pred: std::mem::take(*score_pred),
+            pending_clock: pending_clock.as_deref().copied(),
         };
         self.reset();
         if let Some(c) = self.pending_clock.as_deref_mut() {
@@ -233,6 +364,10 @@ impl Instance<'_> {
         if let (Some(d), Some(k)) = (self.checks.as_deref_mut(), kept.checks) {
             *d = k;
         }
+        if let (Some(d), Some(k)) = (self.selection.as_deref_mut(), kept.selection) {
+            *d = k;
+        }
+        *self.score_pred = kept.score_pred;
         if let (Some(d), Some(k)) = (self.pending_clock.as_deref_mut(), kept.pending_clock) {
             *d = k;
         }
@@ -254,17 +389,15 @@ impl Instance<'_> {
         *self.model.get_mut() =
             build::rebuild_one_for(spec, self.decay, self.group_hash, self.bound_warmup)
                 .expect("spec was already validated");
-        // A rebuilt model's selection score starts over with it.
-        if let Some(scores) = self.selection.as_deref_mut() {
-            scores.fill(selection::Score::default());
-        }
         // The bank reserved no refit buffers for a group it gave them up
         // for, and a rebuilt model must not hold one (docs/PLAN.md task 277).
         if self.refit_over_budget {
             self.model.get_mut().refit_give_up();
         }
-        self.resid_var.iter_mut().for_each(|v| *v = 0.0);
-        self.resid_w.iter_mut().for_each(|v| *v = 0.0);
+        self.reset_beside();
+        if let Some(c) = self.checks.as_deref_mut() {
+            *c = Checks::new(spec, self.n_slots);
+        }
         // A rebuilt model has seen no decay: it settles from here. The
         // clock of the rows held under `embargo` is the held rows' own: a
         // drift reset keeps them, and each teaches the rebuilt model as it
@@ -289,11 +422,35 @@ impl Instance<'_> {
         // a slope break predicted up to 1.1e-2 away from a fresh bank
         // (review round 10, S7-1). The mark is state, so it crosses a chunk
         // boundary and a save with the rebuilt model.
-        *self.decay_time = 0.0;
         *self.restarted = true;
         // The rows the rebuilt model has learned, which bound its rounding
         // from here ([`Notified::learned_since_restart`]).
         self.notified.learned_since_restart = Some(0);
+    }
+
+    /// The model started its own fit again on the row it has just learned
+    /// ([`AnyModel::take_started_again`]): what the instance sums beside it
+    /// restarts as under [`Instance::reset`], and the row, a fresh stream's
+    /// first, moves no clock and had no prediction to score. The diagnostics
+    /// have taken it already ([`checks_of_first`]).
+    #[cold]
+    pub(super) fn started_again(&mut self) {
+        self.reset_beside();
+        *self.restarted = false;
+        self.notified.learned_since_restart = Some(1);
+    }
+
+    /// Every sum that describes the model it stands beside, as a fresh
+    /// instance has it: the selection score, the residuals' spread, the
+    /// settled clock and the residual diagnostics, but for [`Checks`].
+    fn reset_beside(&mut self) {
+        let spec = self.spec;
+        if let Some(scores) = self.selection.as_deref_mut() {
+            scores.fill(selection::Score::default());
+        }
+        self.resid_var.iter_mut().for_each(|v| *v = 0.0);
+        self.resid_w.iter_mut().for_each(|v| *v = 0.0);
+        *self.decay_time = 0.0;
         self.notified.restart_waits();
         if let Some(ring) = self.resid_win.as_mut() {
             *ring.get_mut() = resid_window(spec)
@@ -336,9 +493,6 @@ impl Instance<'_> {
         }
         if let Some(cp) = self.conformal_p.as_deref_mut() {
             cp.iter_mut().for_each(ConformalPRing::reset);
-        }
-        if let Some(c) = self.checks.as_deref_mut() {
-            *c = Checks::new(spec, self.n_slots);
         }
     }
 }

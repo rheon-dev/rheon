@@ -23,8 +23,8 @@
 
 use super::fit2::{Family2, Packed2, Theta2};
 use super::lattice::{
-    HALF_LN_TAU, INV_SQRT_TAU, interval_log_prob, mid_pit, mills_ratio, normal_interval_ll_score,
-    positive_lattice_info,
+    HALF_LN_TAU, INV_SQRT_TAU, Shape, interval_log_prob, mid_pit, mills_ratio,
+    normal_interval_ll_score, positive_lattice_info,
 };
 use super::start::Start;
 use crate::special::{ndtri, norm_cdf};
@@ -162,15 +162,19 @@ impl Family2 for LognormalLattice {
             },
             self.h,
             cont,
+            &Shape {
+                mode: libm::exp(mu - s * s),
+                bulk: mu,
+                width: s,
+                left: s,
+            },
+            |y| self.eval(y, theta),
             |y| self.eval(y, theta),
             |x| cdf_sf(x - self.floc, mu, s),
-            |x| {
-                let d = x - self.floc;
-                if d <= 0.0 || d.is_nan() {
-                    return None;
-                }
+            |d| {
                 let u = (libm::log(d) - mu) / s;
-                Some([u / s, u * u - 1.0])
+                Some((log_density(d, mu, s), [u / s, u * u - 1.0]))
+                    .filter(|(lf, g)| lf.is_finite() && g[1].is_finite())
             },
         )
     }
@@ -220,6 +224,10 @@ impl Family2 for LognormalLattice {
     }
 }
 
+#[cfg(test)]
+mod mutant_ao_lattice_tests;
+#[cfg(test)]
+mod mutant_ao_tests;
 #[cfg(test)]
 mod mutant_tests;
 #[cfg(test)]
