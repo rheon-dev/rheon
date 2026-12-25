@@ -79,7 +79,7 @@ Each snapshot-based model truncates its own statistics under `window_size`, and 
 
 ## Expect a restart after a wild value
 
-**A value some `1e8` times its column's spread restarts the window when it leaves.** While it is inside, the running sums are at its scale, and a `float64` keeps none of the other rows' digits beside it: they cannot be recovered by subtracting it. So on the row after it leaves, the window begins again, for every column of the spec: `weight_sum` counts from 1, and predictions are null until the model's warm-up gates open. A smaller value costs no rows: past about `1e5`, in a window of 200, the sums are rebuilt at the window's own scale as it leaves, the fit is unchanged, and the digits it cost the rows inside are back within one more window. `marginal` does neither, and keeps a wild value's rounding.
+**A value some `1e8` times its column's spread restarts the window when it leaves.** While it is inside, the running sums are at its scale, and a `float64` keeps none of the other rows' digits beside it: they cannot be recovered by subtracting it. So on the row after it leaves, the window begins again, for every column of the spec: `weight_sum` counts from 1, and predictions are null until the model's warm-up gates open. A smaller value costs no rows: past about `1e5`, in a window of 200, the sums are rebuilt at the window's own scale as it leaves, the fit is unchanged, and the digits it cost the rows beside it are back once those rows have left too. `marginal` does neither, and keeps a wild value's rounding.
 
 To keep the window through such a value, give its row a weight of 0 or a null, so the model never learns it. [Data quality](../DATA-QUALITY.md) covers how to find them.
 

@@ -2002,8 +2002,15 @@ functions or window operators, outside the `Moves:` grammar.
     some 1e8 spreads, no digit is left to rebuild from. The window starts over
     from the next row, for every column of the spec, and `weight_sum` counts
     from there. The row the value leaves on is still read before that.
+  - Rows that shared the window with a value were rounded beside it, so the
+    first window after it can still be off, by up to 6e-2 at 1e7 as before, and
+    can start over within that window where a few rows are left without digits.
   - No other stream changes a bit. A state saved by 2.2.0 that holds such a
     value is rebuilt on its next learned row.
+  - A windowed row costs 0.2% to 1.5% more instructions, and a wild value one
+    pass over the snapshots as it leaves: on a stream with one in every window
+    of 200 rows a row costs 3.8 times as much for `ewridge` at 2 features, 1.6
+    for `ew_cov` and 1.3 for `ew_class`.
   - `marginal` does not do this yet, and `spectral`, which sums its blocks
     afresh, never needed it.
 - **A row of weight 0 that begins a session no longer reads a `settled_frac`

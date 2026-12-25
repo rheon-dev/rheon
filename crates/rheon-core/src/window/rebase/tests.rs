@@ -184,9 +184,12 @@ fn a_rebuilt_ring_reads_the_same_windows() {
 /// diagonal; one its run says is held is not.
 #[test]
 fn a_held_feature_loses_nothing() {
-    let (mut full, mut diag) = (EwCov::new(2), EwCovDiag::new(2));
+    let (mut full, mut diag) = (
+        EwCov::new(2),
+        EwCovDiag::with_precision_prior(2, 1.0).unwrap(),
+    );
     let mut s = 3u64;
-    let mut step = |full: &mut EwCov, diag: &mut EwCovDiag, x: [f64; 2]| {
+    let step = |full: &mut EwCov, diag: &mut EwCovDiag, x: [f64; 2]| {
         full.update(&x, 1.0, 1.0);
         diag.update(&x, 1.0, 1.0);
     };
@@ -334,7 +337,10 @@ fn a_guard_holds_for_the_edges_it_was_found_for() {
 #[test]
 fn one_heavy_row_loses_no_spread() {
     let run = |heavy: f64| {
-        let (mut full, mut diag) = (EwCov::new(1), EwCovDiag::new(1));
+        let (mut full, mut diag) = (
+            EwCov::new(1),
+            EwCovDiag::with_precision_prior(1, 1.0).unwrap(),
+        );
         let mut old = None;
         let rows = [
             (1.0, 1.0),
