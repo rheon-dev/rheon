@@ -3,6 +3,9 @@
 
 use super::*;
 
+/// One part of the state, by name, and a change to it alone.
+type Change = (&'static str, fn(&mut Fm));
+
 /// Two models are equal where every part of their state is: a change to any
 /// one of them alone parts them.
 #[test]
@@ -23,7 +26,7 @@ fn models_part_on_any_one_part_of_the_state() {
         );
     }
     assert_eq!(m.clone(), m);
-    let changed: [(&str, fn(&mut Fm)); 9] = [
+    let changed: [Change; 9] = [
         ("cfg", |m| m.cfg.seed += 1),
         ("beta", |m| m.beta[0][1] += 1.0),
         ("latent", |m| m.latent[0][0] += 1.0),
