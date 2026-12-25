@@ -509,7 +509,10 @@ fn a_cusp_at_a_fixed_location_ends_the_ascent() {
     };
     let s = buffered(&[(1.0, 1.0)]);
     let (mut lo, mut hi) = lik.param_box(Some(0.0));
-    assert!(s.ascend(&lik, [0.0; 3], &mut lo, &mut hi, 1.0, 1.0).is_none());
+    assert!(
+        s.ascend(&lik, [0.0; 3], &mut lo, &mut hi, 1.0, 1.0)
+            .is_none()
+    );
     assert!(lik.calls.get() < 100, "{}", lik.calls.get());
 }
 

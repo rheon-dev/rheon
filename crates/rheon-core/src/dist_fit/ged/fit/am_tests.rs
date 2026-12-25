@@ -163,8 +163,12 @@ fn a_lattice_maximum_at_the_uniform_limit_is_no_start() {
     let (n, h) = (400, 0.02);
     let round = move |y: f64| (y / h).round() * h;
     let uniform = |i: usize| round(((i * 7919 % n) as f64 + 0.5) / n as f64 * 2.0 - 1.0);
-    let normal =
-        |i: usize| round(super::super::ppf(((i * 7919 % n) as f64 + 0.5) / n as f64, 2.0));
+    let normal = |i: usize| {
+        round(super::super::ppf(
+            ((i * 7919 % n) as f64 + 0.5) / n as f64,
+            2.0,
+        ))
+    };
     for (rows, starts) in [
         (&uniform as &dyn Fn(usize) -> f64, false),
         (&normal as &dyn Fn(usize) -> f64, true),
@@ -252,7 +256,9 @@ const STARTS: [[f64; 3]; 9] = [
     [0.0, 0.0, NU_MAX],
     [-1.0, 0.5, 0.9],
 ];
-const ROWS: [f64; 11] = [-0.02, 0.3, 0.9, -1.0, 1.01, 1.03, 1.05, 1.4, -2.5, 8.0, 30.0];
+const ROWS: [f64; 11] = [
+    -0.02, 0.3, 0.9, -1.0, 1.01, 1.03, 1.05, 1.4, -2.5, 8.0, 30.0,
+];
 
 /// A row moves the fit to a maximum of its objective over the shape's box, to
 /// the accuracy a far row's Fisher scoring reaches within its iteration bound:
@@ -315,7 +321,12 @@ fn a_row_moves_the_fit_to_its_objectives_maximum() {
 fn a_rows_score_is_the_subgradient_on_its_cusp() {
     let (mut on_cusp, mut smooth) = (0, 0);
     for theta in STARTS {
-        for y in [theta[0] + 1e-9, theta[0] - 3e-7, theta[0] + 0.7, theta[0] - 1.9] {
+        for y in [
+            theta[0] + 1e-9,
+            theta[0] - 3e-7,
+            theta[0] + 0.7,
+            theta[0] - 1.9,
+        ] {
             let (w, lw) = (2.0, 400.0);
             let g = learned(theta, y, w, lw);
             let st = g.fit.as_ref().unwrap();
@@ -432,14 +443,22 @@ fn a_stalled_row_is_on_its_cusp_within_the_smallest_step() {
     for (y, theta, w, lw, on_cusp) in [
         (
             -0.169_216_557_529_163_06,
-            [-0.169_290_843_496_495_92, -0.231_554_107_329_557_06, 0.995_455_768_898_077_9],
+            [
+                -0.169_290_843_496_495_92,
+                -0.231_554_107_329_557_06,
+                0.995_455_768_898_077_9,
+            ],
             6.895_393_279_950_925,
             0.274_649_160_211_859_5,
             true,
         ),
         (
             1.781_555_777_073_413_8,
-            [-0.019_343_427_657_491_974, 0.006_055_936_811_590_667_5, 0.662_718_840_333_785_7],
+            [
+                -0.019_343_427_657_491_974,
+                0.006_055_936_811_590_667_5,
+                0.662_718_840_333_785_7,
+            ],
             4.706_815_402_607_793,
             0.011_641_131_389_335_257,
             false,

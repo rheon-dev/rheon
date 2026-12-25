@@ -617,6 +617,6 @@ pub(super) struct Ascent<const N: usize> {
 }
 
 #[cfg(test)]
-mod tests;
-#[cfg(test)]
 mod am_tests;
+#[cfg(test)]
+mod tests;

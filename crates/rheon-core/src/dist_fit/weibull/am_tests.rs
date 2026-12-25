@@ -71,11 +71,7 @@ fn a_cells_likelihood_and_score_are_its_definition() {
                     down[k] -= step;
                     let d = (cell(a, b, &up) - cell(a, b, &down)) / (2.0 * step);
                     let slack = 2e-5 * d.abs().max(1.0) + 1e-9 * want.abs();
-                    assert!(
-                        (g[k] - d).abs() <= slack,
-                        "{c} {u} {du} {k}: {} {d}",
-                        g[k]
-                    );
+                    assert!((g[k] - d).abs() <= slack, "{c} {u} {du} {k}: {} {d}", g[k]);
                 }
                 checked += 1;
             }
