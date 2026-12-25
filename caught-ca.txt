@@ -1,0 +1,67 @@
+crates/rheon-core/src/isotonic.rs:379:9: replace Ring::sorted -> Vec<(f64, f64, f64)> with vec![]
+crates/rheon-core/src/isotonic.rs:379:9: replace Ring::sorted -> Vec<(f64, f64, f64)> with vec![(0.0, 0.0, 0.0)]
+crates/rheon-core/src/isotonic.rs:379:9: replace Ring::sorted -> Vec<(f64, f64, f64)> with vec![(0.0, 0.0, 1.0)]
+crates/rheon-core/src/isotonic.rs:379:9: replace Ring::sorted -> Vec<(f64, f64, f64)> with vec![(0.0, 0.0, -1.0)]
+crates/rheon-core/src/isotonic.rs:379:9: replace Ring::sorted -> Vec<(f64, f64, f64)> with vec![(0.0, 1.0, 0.0)]
+crates/rheon-core/src/isotonic.rs:379:9: replace Ring::sorted -> Vec<(f64, f64, f64)> with vec![(0.0, 1.0, 1.0)]
+crates/rheon-core/src/isotonic.rs:379:9: replace Ring::sorted -> Vec<(f64, f64, f64)> with vec![(0.0, 1.0, -1.0)]
+crates/rheon-core/src/isotonic.rs:379:9: replace Ring::sorted -> Vec<(f64, f64, f64)> with vec![(0.0, -1.0, 0.0)]
+crates/rheon-core/src/isotonic.rs:379:9: replace Ring::sorted -> Vec<(f64, f64, f64)> with vec![(0.0, -1.0, 1.0)]
+crates/rheon-core/src/isotonic.rs:379:9: replace Ring::sorted -> Vec<(f64, f64, f64)> with vec![(0.0, -1.0, -1.0)]
+crates/rheon-core/src/isotonic.rs:379:9: replace Ring::sorted -> Vec<(f64, f64, f64)> with vec![(1.0, 0.0, 0.0)]
+crates/rheon-core/src/isotonic.rs:379:9: replace Ring::sorted -> Vec<(f64, f64, f64)> with vec![(1.0, 0.0, 1.0)]
+crates/rheon-core/src/isotonic.rs:379:9: replace Ring::sorted -> Vec<(f64, f64, f64)> with vec![(1.0, 0.0, -1.0)]
+crates/rheon-core/src/isotonic.rs:379:9: replace Ring::sorted -> Vec<(f64, f64, f64)> with vec![(1.0, 1.0, 0.0)]
+crates/rheon-core/src/isotonic.rs:379:9: replace Ring::sorted -> Vec<(f64, f64, f64)> with vec![(1.0, 1.0, 1.0)]
+crates/rheon-core/src/isotonic.rs:379:9: replace Ring::sorted -> Vec<(f64, f64, f64)> with vec![(1.0, 1.0, -1.0)]
+crates/rheon-core/src/isotonic.rs:379:9: replace Ring::sorted -> Vec<(f64, f64, f64)> with vec![(1.0, -1.0, 0.0)]
+crates/rheon-core/src/isotonic.rs:379:9: replace Ring::sorted -> Vec<(f64, f64, f64)> with vec![(1.0, -1.0, 1.0)]
+crates/rheon-core/src/isotonic.rs:379:9: replace Ring::sorted -> Vec<(f64, f64, f64)> with vec![(1.0, -1.0, -1.0)]
+crates/rheon-core/src/isotonic.rs:379:9: replace Ring::sorted -> Vec<(f64, f64, f64)> with vec![(-1.0, 0.0, 0.0)]
+crates/rheon-core/src/isotonic.rs:379:9: replace Ring::sorted -> Vec<(f64, f64, f64)> with vec![(-1.0, 0.0, 1.0)]
+crates/rheon-core/src/isotonic.rs:379:9: replace Ring::sorted -> Vec<(f64, f64, f64)> with vec![(-1.0, 0.0, -1.0)]
+crates/rheon-core/src/isotonic.rs:379:9: replace Ring::sorted -> Vec<(f64, f64, f64)> with vec![(-1.0, 1.0, 0.0)]
+crates/rheon-core/src/isotonic.rs:379:9: replace Ring::sorted -> Vec<(f64, f64, f64)> with vec![(-1.0, 1.0, 1.0)]
+crates/rheon-core/src/isotonic.rs:379:9: replace Ring::sorted -> Vec<(f64, f64, f64)> with vec![(-1.0, 1.0, -1.0)]
+crates/rheon-core/src/isotonic.rs:379:9: replace Ring::sorted -> Vec<(f64, f64, f64)> with vec![(-1.0, -1.0, 0.0)]
+crates/rheon-core/src/isotonic.rs:379:9: replace Ring::sorted -> Vec<(f64, f64, f64)> with vec![(-1.0, -1.0, 1.0)]
+crates/rheon-core/src/isotonic.rs:379:9: replace Ring::sorted -> Vec<(f64, f64, f64)> with vec![(-1.0, -1.0, -1.0)]
+crates/rheon-core/src/isotonic.rs:380:26: delete ! in Ring::sorted
+crates/rheon-core/src/isotonic.rs:380:40: replace + with - in Ring::sorted
+crates/rheon-core/src/isotonic.rs:380:40: replace + with * in Ring::sorted
+crates/rheon-core/src/isotonic.rs:380:36: replace * with + in Ring::sorted
+crates/rheon-core/src/isotonic.rs:380:36: replace * with / in Ring::sorted
+crates/rheon-core/src/isotonic.rs:381:47: replace + with - in Ring::sorted
+crates/rheon-core/src/isotonic.rs:381:47: replace + with * in Ring::sorted
+crates/rheon-core/src/isotonic.rs:381:43: replace * with + in Ring::sorted
+crates/rheon-core/src/isotonic.rs:381:43: replace * with / in Ring::sorted
+crates/rheon-core/src/isotonic.rs:533:9: replace Isotonic::at_handed -> Option<Self> with None
+crates/rheon-core/src/isotonic.rs:533:9: replace Isotonic::at_handed -> Option<Self> with Some(Default::default())
+crates/rheon-core/src/isotonic.rs:832:9: replace Isotonic::weights_from_ring with ()
+crates/rheon-core/src/isotonic.rs:840:22: replace != with == in Isotonic::weights_from_ring
+crates/rheon-core/src/isotonic.rs:840:48: replace != with == in Isotonic::weights_from_ring
+crates/rheon-core/src/isotonic.rs:840:61: replace * with + in Isotonic::weights_from_ring
+crates/rheon-core/src/isotonic.rs:848:17: replace && with || in Isotonic::weights_from_ring
+crates/rheon-core/src/isotonic.rs:847:17: replace && with || in Isotonic::weights_from_ring
+crates/rheon-core/src/isotonic.rs:846:17: replace && with || in Isotonic::weights_from_ring
+crates/rheon-core/src/isotonic.rs:845:35: replace == with != in Isotonic::weights_from_ring
+crates/rheon-core/src/isotonic.rs:846:30: replace == with != in Isotonic::weights_from_ring
+crates/rheon-core/src/isotonic.rs:847:30: replace == with != in Isotonic::weights_from_ring
+crates/rheon-core/src/isotonic.rs:851:54: replace && with || in Isotonic::weights_from_ring
+crates/rheon-core/src/isotonic.rs:851:48: replace == with != in Isotonic::weights_from_ring
+crates/rheon-core/src/isotonic.rs:851:63: replace == with != in Isotonic::weights_from_ring
+crates/rheon-core/src/isotonic.rs:862:9: replace Isotonic::has_shape -> bool with true
+crates/rheon-core/src/isotonic.rs:862:9: replace Isotonic::has_shape -> bool with false
+crates/rheon-core/src/isotonic.rs:899:21: replace && with || in Isotonic::has_shape
+crates/rheon-core/src/isotonic.rs:972:9: replace <impl OnlineModel for Isotonic>::step_row_into with ()
+crates/rheon-core/src/isotonic.rs:1049:47: replace && with || in <impl OnlineModel for Isotonic>::step_row_into
+crates/rheon-core/src/isotonic.rs:1049:41: replace == with != in <impl OnlineModel for Isotonic>::step_row_into
+crates/rheon-core/src/isotonic.rs:1049:65: replace == with != in <impl OnlineModel for Isotonic>::step_row_into
+crates/rheon-core/src/isotonic.rs:1049:60: replace + with * in <impl OnlineModel for Isotonic>::step_row_into
+crates/rheon-core/src/isotonic.rs:1049:56: replace * with + in <impl OnlineModel for Isotonic>::step_row_into
+crates/rheon-core/src/isotonic.rs:1051:57: replace - with + in <impl OnlineModel for Isotonic>::step_row_into
+crates/rheon-core/src/isotonic.rs:1051:57: replace - with / in <impl OnlineModel for Isotonic>::step_row_into
+crates/rheon-core/src/isotonic.rs:1190:9: replace <impl OnlineModel for Isotonic>::restore -> Result<Self, StateError> with Ok(Default::default())
+crates/rheon-core/src/isotonic.rs:1195:37: replace < with == in <impl OnlineModel for Isotonic>::restore
+crates/rheon-core/src/isotonic.rs:1195:37: replace < with > in <impl OnlineModel for Isotonic>::restore
+crates/rheon-core/src/isotonic.rs:1195:37: replace < with <= in <impl OnlineModel for Isotonic>::restore
