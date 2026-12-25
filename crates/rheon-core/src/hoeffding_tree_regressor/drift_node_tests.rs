@@ -169,7 +169,6 @@ fn an_alternate_is_grown_where_the_tree_with_it_fits() {
         let top = (top as f64 / share) as u64;
         let (mut yes, mut no) = (false, false);
         for cap in 0..top {
-            // Only the caps about a threshold need the clone.
             let want = fits(&grown, &cfg, cap);
             let mut m = t.clone();
             m.spawn_alt(At::Leaf(1), 1, &cfg, cap);

@@ -400,10 +400,13 @@ fn a_restored_state_is_checked_number_by_number() {
         assert!(f.sound(), "{eta} {lam}");
     }
     type Spoil = fn(&mut SkewTFit);
-    let spoiled: [(&str, Spoil); 11] = [
+    let spoiled: [(&str, Spoil); 12] = [
         ("kappa below", |f| f.kappa = -0.1),
         ("kappa above", |f| f.kappa = 1.1),
         ("eta", |f| f.fit.as_mut().unwrap().theta[2] = -0.1),
+        ("eta above", |f| {
+            f.fit.as_mut().unwrap().theta[2] = ETA_MAX * (1.0 + 1e-12)
+        }),
         ("lam below", |f| f.fit.as_mut().unwrap().theta[3] = -1.0),
         ("lam above", |f| f.fit.as_mut().unwrap().theta[3] = 1.0),
         ("weight below", |f| f.fit.as_mut().unwrap().w_t = -1.0),
@@ -525,5 +528,41 @@ fn a_rounded_row_is_added_to_the_trusted_sums() {
             "c {k}: {} {want}",
             st.c_t[k]
         );
+    }
+}
+
+/// A row and the prior behind it, weighed in any unit, take the same step:
+/// scaled by an even power of two, every product, quotient and root of the
+/// step scales exactly, so the fit is the same to the bit.
+#[test]
+fn a_rows_step_does_not_depend_on_the_weights_unit() {
+    let theta0 = [0.0, 0.0, 0.2, 0.3];
+    let step = |w: f64| {
+        let mut f = at(theta0);
+        f.learn(-4.0, w, 40.0 * w, false);
+        f.fit.unwrap().theta
+    };
+    let one = step(1.0);
+    assert_ne!(one, theta0);
+    for w in [2f64.powi(40), 2f64.powi(-40)] {
+        assert_eq!(step(w).map(f64::to_bits), one.map(f64::to_bits), "w {w:e}");
+    }
+}
+
+/// A rounded row and the prior behind it, weighed in any unit, take the same step:
+/// scaled by an even power of two, every product, quotient and root of the
+/// step scales exactly, so the fit is the same to the bit.
+#[test]
+fn a_rounded_rows_step_does_not_depend_on_the_weights_unit() {
+    let theta0 = [0.0, 0.0, 0.2, 0.3];
+    let step = |w: f64| {
+        let mut f = at(theta0);
+        f.learn_lattice(-4.0, w, 40.0 * w, false, 0.5);
+        f.fit.unwrap().theta
+    };
+    let one = step(1.0);
+    assert_ne!(one, theta0);
+    for w in [2f64.powi(40), 2f64.powi(-40)] {
+        assert_eq!(step(w).map(f64::to_bits), one.map(f64::to_bits), "w {w:e}");
     }
 }

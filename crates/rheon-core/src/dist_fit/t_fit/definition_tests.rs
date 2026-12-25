@@ -501,3 +501,39 @@ fn a_rounded_row_is_added_to_the_trusted_sums() {
         );
     }
 }
+
+/// A row and the prior behind it, weighed in any unit, take the same step:
+/// scaled by an even power of two, every product, quotient and root of the
+/// step scales exactly, so the fit is the same to the bit.
+#[test]
+fn a_rows_step_does_not_depend_on_the_weights_unit() {
+    let theta0 = [0.0, 0.0, 0.2];
+    let step = |w: f64| {
+        let mut f = at(theta0);
+        f.learn(-4.0, w, 40.0 * w, false);
+        f.fit.unwrap().theta
+    };
+    let one = step(1.0);
+    assert_ne!(one, theta0);
+    for w in [2f64.powi(40), 2f64.powi(-40)] {
+        assert_eq!(step(w).map(f64::to_bits), one.map(f64::to_bits), "w {w:e}");
+    }
+}
+
+/// A rounded row and the prior behind it, weighed in any unit, take the same step:
+/// scaled by an even power of two, every product, quotient and root of the
+/// step scales exactly, so the fit is the same to the bit.
+#[test]
+fn a_rounded_rows_step_does_not_depend_on_the_weights_unit() {
+    let theta0 = [0.0, 0.0, 0.2];
+    let step = |w: f64| {
+        let mut f = at(theta0);
+        f.learn_lattice(-4.0, w, 40.0 * w, false, 0.5);
+        f.fit.unwrap().theta
+    };
+    let one = step(1.0);
+    assert_ne!(one, theta0);
+    for w in [2f64.powi(40), 2f64.powi(-40)] {
+        assert_eq!(step(w).map(f64::to_bits), one.map(f64::to_bits), "w {w:e}");
+    }
+}
