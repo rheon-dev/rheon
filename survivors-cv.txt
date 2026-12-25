@@ -29,97 +29,31 @@ crates/rheon-core/src/glm/adaptive.rs:356:32: replace match guard commit with tr
 crates/rheon-core/src/glm/adaptive.rs:489:18: replace match guard w_sum > unit * edf with true in Glm::replay_of
 crates/rheon-core/src/glm/adaptive.rs:489:24: replace > with >= in Glm::replay_of
 crates/rheon-core/src/glm/adaptive.rs:489:31: replace * with / in Glm::replay_of
-crates/rheon-core/src/glm/cadence.rs:141:30: replace * with + in solve_factor
-crates/rheon-core/src/glm/cadence.rs:141:30: replace * with / in solve_factor
-crates/rheon-core/src/glm/cadence.rs:143:18: replace / with % in solve_factor
-crates/rheon-core/src/glm/cadence.rs:143:18: replace / with * in solve_factor
-crates/rheon-core/src/glm/cadence.rs:151:9: replace super::Glm::on_cadence -> bool with true
-crates/rheon-core/src/glm/cadence.rs:151:9: replace super::Glm::on_cadence -> bool with false
-crates/rheon-core/src/glm/cadence.rs:154:13: replace && with || in super::Glm::on_cadence
-crates/rheon-core/src/glm/cadence.rs:153:13: replace && with || in super::Glm::on_cadence
-crates/rheon-core/src/glm/cadence.rs:152:13: replace && with || in super::Glm::on_cadence
-crates/rheon-core/src/glm/cadence.rs:152:16: delete ! in super::Glm::on_cadence
-crates/rheon-core/src/glm/cadence.rs:161:9: replace super::Glm::join -> bool with true
-crates/rheon-core/src/glm/cadence.rs:164:12: delete ! in super::Glm::join
-crates/rheon-core/src/glm/cadence.rs:165:16: delete ! in super::Glm::join
-crates/rheon-core/src/glm/cadence.rs:169:16: delete ! in super::Glm::join
 crates/rheon-core/src/glm/cadence.rs:165:41: replace && with || in super::Glm::join
-crates/rheon-core/src/glm/cadence.rs:165:56: replace == with != in super::Glm::join
-crates/rheon-core/src/glm/cadence.rs:199:48: replace *= with += in super::Glm::cadence_row
-crates/rheon-core/src/glm/cadence.rs:200:20: replace *= with += in super::Glm::cadence_row
-crates/rheon-core/src/glm/cadence.rs:280:42: replace *= with += in super::Glm::cadence_row
-crates/rheon-core/src/glm/cadence.rs:287:52: replace *= with += in super::Glm::cadence_row
-crates/rheon-core/src/glm/cadence.rs:199:48: replace *= with /= in super::Glm::cadence_row
 crates/rheon-core/src/glm/cadence.rs:200:20: replace *= with /= in super::Glm::cadence_row
 crates/rheon-core/src/glm/cadence.rs:280:42: replace *= with /= in super::Glm::cadence_row
 crates/rheon-core/src/glm/cadence.rs:287:52: replace *= with /= in super::Glm::cadence_row
 crates/rheon-core/src/glm/cadence.rs:218:34: replace && with || in super::Glm::cadence_row
-crates/rheon-core/src/glm/cadence.rs:255:13: replace && with || in super::Glm::cadence_row
-crates/rheon-core/src/glm/cadence.rs:253:38: delete ! in super::Glm::cadence_row
-crates/rheon-core/src/glm/cadence.rs:254:43: delete ! in super::Glm::cadence_row
-crates/rheon-core/src/glm/cadence.rs:261:12: delete ! in super::Glm::cadence_row
 crates/rheon-core/src/glm/cadence.rs:210:33: replace += with -= in super::Glm::cadence_row
-crates/rheon-core/src/glm/cadence.rs:258:31: replace += with -= in super::Glm::cadence_row
-crates/rheon-core/src/glm/cadence.rs:270:29: replace += with -= in super::Glm::cadence_row
-crates/rheon-core/src/glm/cadence.rs:284:20: replace += with -= in super::Glm::cadence_row
 crates/rheon-core/src/glm/cadence.rs:210:33: replace += with *= in super::Glm::cadence_row
 crates/rheon-core/src/glm/cadence.rs:258:31: replace += with *= in super::Glm::cadence_row
-crates/rheon-core/src/glm/cadence.rs:270:29: replace += with *= in super::Glm::cadence_row
-crates/rheon-core/src/glm/cadence.rs:284:20: replace += with *= in super::Glm::cadence_row
-crates/rheon-core/src/glm/cadence.rs:226:55: replace * with + in super::Glm::cadence_row
-crates/rheon-core/src/glm/cadence.rs:227:30: replace * with + in super::Glm::cadence_row
 crates/rheon-core/src/glm/cadence.rs:238:41: replace * with + in super::Glm::cadence_row
 crates/rheon-core/src/glm/cadence.rs:238:32: replace * with + in super::Glm::cadence_row
 crates/rheon-core/src/glm/cadence.rs:239:27: replace * with + in super::Glm::cadence_row
-crates/rheon-core/src/glm/cadence.rs:243:26: replace * with + in super::Glm::cadence_row
-crates/rheon-core/src/glm/cadence.rs:260:26: replace * with + in super::Glm::cadence_row
-crates/rheon-core/src/glm/cadence.rs:268:24: replace * with + in super::Glm::cadence_row
-crates/rheon-core/src/glm/cadence.rs:270:35: replace * with + in super::Glm::cadence_row
-crates/rheon-core/src/glm/cadence.rs:284:28: replace * with + in super::Glm::cadence_row
-crates/rheon-core/src/glm/cadence.rs:291:34: replace * with + in super::Glm::cadence_row
-crates/rheon-core/src/glm/cadence.rs:226:55: replace * with / in super::Glm::cadence_row
-crates/rheon-core/src/glm/cadence.rs:227:30: replace * with / in super::Glm::cadence_row
-crates/rheon-core/src/glm/cadence.rs:238:41: replace * with / in super::Glm::cadence_row
 crates/rheon-core/src/glm/cadence.rs:238:32: replace * with / in super::Glm::cadence_row
-crates/rheon-core/src/glm/cadence.rs:239:27: replace * with / in super::Glm::cadence_row
-crates/rheon-core/src/glm/cadence.rs:243:26: replace * with / in super::Glm::cadence_row
-crates/rheon-core/src/glm/cadence.rs:260:26: replace * with / in super::Glm::cadence_row
-crates/rheon-core/src/glm/cadence.rs:268:24: replace * with / in super::Glm::cadence_row
-crates/rheon-core/src/glm/cadence.rs:270:35: replace * with / in super::Glm::cadence_row
-crates/rheon-core/src/glm/cadence.rs:284:28: replace * with / in super::Glm::cadence_row
-crates/rheon-core/src/glm/cadence.rs:291:34: replace * with / in super::Glm::cadence_row
-crates/rheon-core/src/glm/cadence.rs:291:30: replace + with - in super::Glm::cadence_row
-crates/rheon-core/src/glm/cadence.rs:291:30: replace + with * in super::Glm::cadence_row
-crates/rheon-core/src/glm/cadence.rs:228:20: replace / with % in super::Glm::cadence_row
 crates/rheon-core/src/glm/cadence.rs:235:58: replace / with % in super::Glm::cadence_row
 crates/rheon-core/src/glm/cadence.rs:251:41: replace / with % in super::Glm::cadence_row
-crates/rheon-core/src/glm/cadence.rs:228:20: replace / with * in super::Glm::cadence_row
 crates/rheon-core/src/glm/cadence.rs:235:58: replace / with * in super::Glm::cadence_row
 crates/rheon-core/src/glm/cadence.rs:251:41: replace / with * in super::Glm::cadence_row
 crates/rheon-core/src/glm/cadence.rs:250:34: replace > with == in super::Glm::cadence_row
-crates/rheon-core/src/glm/cadence.rs:250:34: replace > with < in super::Glm::cadence_row
 crates/rheon-core/src/glm/cadence.rs:250:34: replace > with >= in super::Glm::cadence_row
-crates/rheon-core/src/glm/cadence.rs:339:37: replace * with + in super::Glm::cadence_solve
-crates/rheon-core/src/glm/cadence.rs:339:33: replace * with + in super::Glm::cadence_solve
-crates/rheon-core/src/glm/cadence.rs:339:33: replace * with / in super::Glm::cadence_solve
-crates/rheon-core/src/glm/cadence.rs:313:39: replace + with - in super::Glm::cadence_solve
-crates/rheon-core/src/glm/cadence.rs:313:39: replace + with * in super::Glm::cadence_solve
-crates/rheon-core/src/glm/cadence.rs:374:16: replace && with || in super::Glm::cadence_solve
 crates/rheon-core/src/glm/cadence.rs:345:36: replace != with == in super::Glm::cadence_solve
-crates/rheon-core/src/glm/cadence.rs:347:36: replace >= with < in super::Glm::cadence_solve
-crates/rheon-core/src/glm/cadence.rs:364:24: replace -= with += in super::Glm::cadence_solve
-crates/rheon-core/src/glm/cadence.rs:364:24: replace -= with /= in super::Glm::cadence_solve
 crates/rheon-core/src/glm/cadence.rs:367:37: replace += with -= in super::Glm::cadence_solve
 crates/rheon-core/src/glm/cadence.rs:379:33: replace += with -= in super::Glm::cadence_solve
-crates/rheon-core/src/glm/cadence.rs:383:16: replace += with -= in super::Glm::cadence_solve
 crates/rheon-core/src/glm/cadence.rs:386:33: replace += with -= in super::Glm::cadence_solve
 crates/rheon-core/src/glm/cadence.rs:367:37: replace += with *= in super::Glm::cadence_solve
 crates/rheon-core/src/glm/cadence.rs:379:33: replace += with *= in super::Glm::cadence_solve
-crates/rheon-core/src/glm/cadence.rs:383:16: replace += with *= in super::Glm::cadence_solve
 crates/rheon-core/src/glm/cadence.rs:386:33: replace += with *= in super::Glm::cadence_solve
-crates/rheon-core/src/glm/cadence.rs:374:12: delete ! in super::Glm::cadence_solve
-crates/rheon-core/src/glm/cadence.rs:378:12: delete ! in super::Glm::cadence_solve
-crates/rheon-core/src/glm/cadence.rs:385:12: delete ! in super::Glm::cadence_solve
 crates/rheon-core/src/glm/cadence.rs:406:9: replace super::Glm::run_cadence with ()
 crates/rheon-core/src/glm/cadence.rs:411:66: replace || with && in super::Glm::run_cadence
 crates/rheon-core/src/glm/cadence.rs:423:36: replace || with && in super::Glm::run_cadence
