@@ -1,13 +1,15 @@
-# Status, 2026-12-25 05:20 UTC (deleted in the next "Done" commit)
+# Status, 2026-12-25 06:12 UTC (deleted in a "Done" commit)
 
-1055 and every point of the review of 1031 to 1038 are committed and pushed,
-up to ef8a9e53a. One closing run covers both (`scripts/quick.sh --extended`'s
-steps, from 04:52, two build jobs): static checks 1005 passed, 1 failed, for
-REVIEW-1031.md, which cites tasks this branch's plan has no line for and goes
-in the "Done" commit; the Rust tests are compiling.
+Nothing has stopped 1055, the review of 1031 to 1038, or 1075: all their code
+is pushed. What is missing is one closing run on the final code, which starts
+now on the commit that writes this; the three "Done" commits follow it and
+delete only these notes. PLAN 1082 is left alone.
 
-1075, begun beside it and not yet compiled: lasso's `step_into` reads each
-target's Kish size, then trims the window and keeps the size it read. By
-reading, `ew_cov`, `ew_class` and `marginal` have the same order, and
-`target_n_eff` is read at the same place; `expectile` writes its own after.
-One test over the four, against exact integer sums, is written.
+Why so late: two earlier runs were lost to memory, beside builds of mine, and
+one was stopped when the review's changes had moved the code under it.
+
+In hand already:
+- on ef8a9e53a (1055 and the review, before 1075), cargo test of rheon-core and
+  rheon-polars, extended tests included: the ten failures known before, holt's
+  nine and sgt's one, and no other; rheon-core's lib tests 5774 passed.
+- on 6acf34a22 (1075), rheon-core's model_contract: 434 passed, 7 ignored.
