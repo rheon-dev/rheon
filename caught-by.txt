@@ -125,3 +125,37 @@ crates/rheon-core/src/kalman/gate.rs:255:9: replace Kalman::covariance_of -> usi
 crates/rheon-core/src/kalman/gate.rs:262:9: replace Kalman::own_mean_weight -> f64 with 0.0
 crates/rheon-core/src/kalman/gate.rs:262:9: replace Kalman::own_mean_weight -> f64 with 1.0
 crates/rheon-core/src/kalman/gate.rs:262:9: replace Kalman::own_mean_weight -> f64 with -1.0
+crates/rheon-core/src/kalman/gate.rs:263:24: replace match guard self.calibrated() && *n > 0.0 with false in Kalman::own_mean_weight
+crates/rheon-core/src/kalman/gate.rs:263:48: replace > with == in Kalman::own_mean_weight
+crates/rheon-core/src/kalman/gate.rs:263:48: replace > with < in Kalman::own_mean_weight
+crates/rheon-core/src/kalman/gate.rs:263:68: replace / with % in Kalman::own_mean_weight
+crates/rheon-core/src/kalman/gate.rs:263:68: replace / with * in Kalman::own_mean_weight
+crates/rheon-core/src/kalman/gate.rs:271:9: replace Kalman::gate_size -> Option<f64> with None
+crates/rheon-core/src/kalman/gate.rs:271:9: replace Kalman::gate_size -> Option<f64> with Some(0.0)
+crates/rheon-core/src/kalman/gate.rs:271:9: replace Kalman::gate_size -> Option<f64> with Some(1.0)
+crates/rheon-core/src/kalman/gate.rs:271:9: replace Kalman::gate_size -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/kalman/gate.rs:278:9: replace Kalman::held_rows -> f64 with 0.0
+crates/rheon-core/src/kalman/gate.rs:278:9: replace Kalman::held_rows -> f64 with 1.0
+crates/rheon-core/src/kalman/gate.rs:278:9: replace Kalman::held_rows -> f64 with -1.0
+crates/rheon-core/src/kalman/gate.rs:290:9: replace Kalman::start_ratio -> Option<f64> with None
+crates/rheon-core/src/kalman/gate.rs:290:9: replace Kalman::start_ratio -> Option<f64> with Some(0.0)
+crates/rheon-core/src/kalman/gate.rs:290:9: replace Kalman::start_ratio -> Option<f64> with Some(1.0)
+crates/rheon-core/src/kalman/gate.rs:290:9: replace Kalman::start_ratio -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/kalman/gate.rs:299:9: replace Kalman::count_start with ()
+crates/rheon-core/src/kalman/gate.rs:311:9: replace Kalman::age_start with ()
+crates/rheon-core/src/kalman/gate.rs:311:16: replace != with == in Kalman::age_start
+crates/rheon-core/src/kalman/gate.rs:323:9: replace Kalman::any_start_on -> bool with true
+crates/rheon-core/src/kalman/gate.rs:323:9: replace Kalman::any_start_on -> bool with false
+crates/rheon-core/src/kalman/gate.rs:330:9: replace Kalman::weigh_start with ()
+crates/rheon-core/src/kalman/gate.rs:331:34: replace += with -= in Kalman::weigh_start
+crates/rheon-core/src/kalman/gate.rs:331:34: replace += with *= in Kalman::weigh_start
+crates/rheon-core/src/kalman/gate.rs:338:9: replace Kalman::open_starts with ()
+crates/rheon-core/src/kalman/gate.rs:339:16: delete ! in Kalman::open_starts
+crates/rheon-core/src/kalman/gate.rs:349:16: delete ! in Kalman::open_starts
+crates/rheon-core/src/kalman/gate.rs:361:9: replace Kalman::gate_count -> f64 with 0.0
+crates/rheon-core/src/kalman/gate.rs:361:9: replace Kalman::gate_count -> f64 with -1.0
+crates/rheon-core/src/kalman/gate.rs:361:9: replace Kalman::gate_count -> f64 with 1.0
+crates/rheon-core/src/kalman/gate.rs:362:12: delete ! in Kalman::gate_count
+crates/rheon-core/src/kalman/gate.rs:362:34: replace || with && in Kalman::gate_count
+crates/rheon-core/src/kalman/gate.rs:362:37: delete ! in Kalman::gate_count
+crates/rheon-core/src/kalman/gate.rs:397:9: replace Kalman::set_gate_bound with ()
