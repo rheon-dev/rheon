@@ -1938,3 +1938,93 @@ crates/rheon-core/src/rcf.rs:800:9: replace RandomCutForest::n_eff -> f64 with -
 crates/rheon-core/src/rcf.rs:804:9: replace RandomCutForest::n_learned -> u64 with 0
 crates/rheon-core/src/rcf.rs:804:9: replace RandomCutForest::n_learned -> u64 with 1
 crates/rheon-core/src/rcf.rs:809:9: replace RandomCutForest::draw_stream -> DrawStream with Default::default()
+crates/rheon-core/src/rcf.rs:813:9: replace RandomCutForest::fill_shingle with ()
+crates/rheon-core/src/rcf.rs:816:24: replace + with - in RandomCutForest::fill_shingle
+crates/rheon-core/src/rcf.rs:816:24: replace + with * in RandomCutForest::fill_shingle
+crates/rheon-core/src/rcf.rs:817:16: replace += with -= in RandomCutForest::fill_shingle
+crates/rheon-core/src/rcf.rs:819:20: replace + with - in RandomCutForest::fill_shingle
+crates/rheon-core/src/rcf.rs:819:20: replace + with * in RandomCutForest::fill_shingle
+crates/rheon-core/src/rcf.rs:823:9: replace RandomCutForest::score_readonly -> f64 with 0.0
+crates/rheon-core/src/rcf.rs:823:9: replace RandomCutForest::score_readonly -> f64 with 1.0
+crates/rheon-core/src/rcf.rs:823:9: replace RandomCutForest::score_readonly -> f64 with -1.0
+crates/rheon-core/src/rcf.rs:823:23: replace < with == in RandomCutForest::score_readonly
+crates/rheon-core/src/rcf.rs:823:23: replace < with > in RandomCutForest::score_readonly
+crates/rheon-core/src/rcf.rs:823:23: replace < with <= in RandomCutForest::score_readonly
+crates/rheon-core/src/rcf.rs:830:85: replace << with >> in RandomCutForest::score_readonly
+crates/rheon-core/src/rcf.rs:831:17: replace += with -= in RandomCutForest::score_readonly
+crates/rheon-core/src/rcf.rs:831:17: replace += with *= in RandomCutForest::score_readonly
+crates/rheon-core/src/rcf.rs:833:13: replace / with % in RandomCutForest::score_readonly
+crates/rheon-core/src/rcf.rs:833:13: replace / with * in RandomCutForest::score_readonly
+crates/rheon-core/src/rcf.rs:837:9: replace RandomCutForest::push_shingle_row with ()
+crates/rheon-core/src/rcf.rs:837:34: replace <= with > in RandomCutForest::push_shingle_row
+crates/rheon-core/src/rcf.rs:840:42: replace - with + in RandomCutForest::push_shingle_row
+crates/rheon-core/src/rcf.rs:840:42: replace - with / in RandomCutForest::push_shingle_row
+crates/rheon-core/src/rcf.rs:841:31: replace == with != in RandomCutForest::push_shingle_row
+crates/rheon-core/src/rcf.rs:876:9: replace <impl OnlineModel for RandomCutForest>::step_row_into with ()
+crates/rheon-core/src/rcf.rs:880:41: replace * with + in <impl OnlineModel for RandomCutForest>::step_row_into
+crates/rheon-core/src/rcf.rs:880:41: replace * with / in <impl OnlineModel for RandomCutForest>::step_row_into
+crates/rheon-core/src/rcf.rs:890:23: replace > with == in <impl OnlineModel for RandomCutForest>::step_row_into
+crates/rheon-core/src/rcf.rs:890:23: replace > with < in <impl OnlineModel for RandomCutForest>::step_row_into
+crates/rheon-core/src/rcf.rs:891:28: replace += with -= in <impl OnlineModel for RandomCutForest>::step_row_into
+crates/rheon-core/src/rcf.rs:897:19: replace <= with > in <impl OnlineModel for RandomCutForest>::step_row_into
+crates/rheon-core/src/rcf.rs:910:36: replace * with + in <impl OnlineModel for RandomCutForest>::step_row_into
+crates/rheon-core/src/rcf.rs:910:36: replace * with / in <impl OnlineModel for RandomCutForest>::step_row_into
+crates/rheon-core/src/rcf.rs:913:30: replace + with - in <impl OnlineModel for RandomCutForest>::step_row_into
+crates/rheon-core/src/rcf.rs:913:30: replace + with * in <impl OnlineModel for RandomCutForest>::step_row_into
+crates/rheon-core/src/rcf.rs:920:85: replace << with >> in <impl OnlineModel for RandomCutForest>::step_row_into
+crates/rheon-core/src/rcf.rs:921:17: replace += with -= in <impl OnlineModel for RandomCutForest>::step_row_into
+crates/rheon-core/src/rcf.rs:921:17: replace += with *= in <impl OnlineModel for RandomCutForest>::step_row_into
+crates/rheon-core/src/rcf.rs:923:35: replace < with == in <impl OnlineModel for RandomCutForest>::step_row_into
+crates/rheon-core/src/rcf.rs:923:35: replace < with > in <impl OnlineModel for RandomCutForest>::step_row_into
+crates/rheon-core/src/rcf.rs:923:35: replace < with <= in <impl OnlineModel for RandomCutForest>::step_row_into
+crates/rheon-core/src/rcf.rs:926:17: replace / with % in <impl OnlineModel for RandomCutForest>::step_row_into
+crates/rheon-core/src/rcf.rs:926:17: replace / with * in <impl OnlineModel for RandomCutForest>::step_row_into
+crates/rheon-core/src/rcf.rs:931:28: replace > with < in <impl OnlineModel for RandomCutForest>::step_row_into
+crates/rheon-core/src/rcf.rs:938:20: replace += with -= in <impl OnlineModel for RandomCutForest>::step_row_into
+crates/rheon-core/src/rcf.rs:938:20: replace += with *= in <impl OnlineModel for RandomCutForest>::step_row_into
+crates/rheon-core/src/rcf.rs:939:24: replace += with -= in <impl OnlineModel for RandomCutForest>::step_row_into
+crates/rheon-core/src/rcf.rs:939:24: replace += with *= in <impl OnlineModel for RandomCutForest>::step_row_into
+crates/rheon-core/src/rcf.rs:944:9: replace <impl OnlineModel for RandomCutForest>::predict -> Step with Default::default()
+crates/rheon-core/src/rcf.rs:957:41: replace * with + in <impl OnlineModel for RandomCutForest>::predict
+crates/rheon-core/src/rcf.rs:971:9: replace <impl OnlineModel for RandomCutForest>::clear_lags with ()
+crates/rheon-core/src/rcf.rs:987:9: replace <impl OnlineModel for RandomCutForest>::state -> State with Default::default()
+crates/rheon-core/src/rcf.rs:991:9: replace <impl OnlineModel for RandomCutForest>::restore -> Result<Self, StateError> with Ok(Default::default())
+crates/rheon-core/src/rcf.rs:1006:12: delete ! in <impl OnlineModel for RandomCutForest>::restore
+crates/rheon-core/src/rcf.rs:1006:45: replace >= with < in <impl OnlineModel for RandomCutForest>::restore
+crates/rheon-core/src/rcf.rs:1012:26: replace != with == in <impl OnlineModel for RandomCutForest>::restore
+crates/rheon-core/src/rcf.rs:1018:25: replace != with == in <impl OnlineModel for RandomCutForest>::restore
+crates/rheon-core/src/rcf.rs:1018:50: replace * with + in <impl OnlineModel for RandomCutForest>::restore
+crates/rheon-core/src/rcf.rs:1018:50: replace * with / in <impl OnlineModel for RandomCutForest>::restore
+crates/rheon-core/src/rcf.rs:1018:45: replace + with - in <impl OnlineModel for RandomCutForest>::restore
+crates/rheon-core/src/rcf.rs:1018:45: replace + with * in <impl OnlineModel for RandomCutForest>::restore
+crates/rheon-core/src/rcf.rs:1024:25: replace > with == in <impl OnlineModel for RandomCutForest>::restore
+crates/rheon-core/src/rcf.rs:1024:25: replace > with < in <impl OnlineModel for RandomCutForest>::restore
+crates/rheon-core/src/rcf.rs:1024:25: replace > with >= in <impl OnlineModel for RandomCutForest>::restore
+crates/rheon-core/src/rcf.rs:1030:28: replace >= with < in <impl OnlineModel for RandomCutForest>::restore
+crates/rheon-core/src/rcf.rs:1047:33: replace || with && in <impl OnlineModel for RandomCutForest>::restore
+crates/rheon-core/src/rcf.rs:1047:19: replace >= with < in <impl OnlineModel for RandomCutForest>::restore
+crates/rheon-core/src/rcf.rs:1054:16: delete ! in <impl OnlineModel for RandomCutForest>::restore
+crates/rheon-core/src/rcf.rs:1064:19: replace >= with < in <impl OnlineModel for RandomCutForest>::restore
+crates/rheon-core/src/rcf.rs:1072:46: replace != with == in <impl OnlineModel for RandomCutForest>::restore
+crates/rheon-core/src/rcf.rs:1072:25: replace + with - in <impl OnlineModel for RandomCutForest>::restore
+crates/rheon-core/src/rcf.rs:1072:25: replace + with * in <impl OnlineModel for RandomCutForest>::restore
+crates/rheon-core/src/rcf.rs:1072:65: replace + with - in <impl OnlineModel for RandomCutForest>::restore
+crates/rheon-core/src/rcf.rs:1072:65: replace + with * in <impl OnlineModel for RandomCutForest>::restore
+crates/rheon-core/src/rcf.rs:817:16: replace += with *= in RandomCutForest::fill_shingle
+crates/rheon-core/src/rcf.rs:861:9: replace <impl OnlineModel for RandomCutForest>::own_reason -> crate::Reason with Default::default()
+crates/rheon-core/src/rcf.rs:881:35: replace != with == in <impl OnlineModel for RandomCutForest>::step_row_into
+crates/rheon-core/src/rcf.rs:890:23: replace > with >= in <impl OnlineModel for RandomCutForest>::step_row_into
+crates/rheon-core/src/rcf.rs:891:28: replace += with *= in <impl OnlineModel for RandomCutForest>::step_row_into
+crates/rheon-core/src/rcf.rs:931:28: replace > with == in <impl OnlineModel for RandomCutForest>::step_row_into
+crates/rheon-core/src/rcf.rs:931:28: replace > with >= in <impl OnlineModel for RandomCutForest>::step_row_into
+crates/rheon-core/src/rcf.rs:957:41: replace * with / in <impl OnlineModel for RandomCutForest>::predict
+crates/rheon-core/src/rcf.rs:975:9: replace <impl OnlineModel for RandomCutForest>::n_features -> usize with 0
+crates/rheon-core/src/rcf.rs:975:9: replace <impl OnlineModel for RandomCutForest>::n_features -> usize with 1
+crates/rheon-core/src/rcf.rs:979:9: replace <impl OnlineModel for RandomCutForest>::n_targets -> usize with 1
+crates/rheon-core/src/rcf.rs:983:9: replace <impl OnlineModel for RandomCutForest>::n_outputs -> usize with 0
+crates/rheon-core/src/rcf.rs:1006:34: replace && with || in <impl OnlineModel for RandomCutForest>::restore
+crates/rheon-core/src/rcf.rs:1037:46: replace || with && in <impl OnlineModel for RandomCutForest>::restore
+crates/rheon-core/src/rcf.rs:1037:26: replace != with == in <impl OnlineModel for RandomCutForest>::restore
+crates/rheon-core/src/rcf.rs:1037:49: delete ! in <impl OnlineModel for RandomCutForest>::restore
+crates/rheon-core/src/rcf.rs:1064:50: replace || with && in <impl OnlineModel for RandomCutForest>::restore
+crates/rheon-core/src/rcf.rs:1064:38: replace || with && in <impl OnlineModel for RandomCutForest>::restore

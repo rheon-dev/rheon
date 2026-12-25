@@ -354,3 +354,128 @@ fn a_cut_at_the_boxs_top_separates() {
         cuts_separate(&f);
     }
 }
+
+/// A shingle of `K` rows is the `K − 1` rows before and the row, oldest
+/// first, as the point inserted holds them.
+#[test]
+fn a_shingled_point_is_the_rows_stacked_oldest_first() {
+    let mut c = cfg();
+    c.shingle_size = 3;
+    let mut f = RandomCutForest::new(c).unwrap();
+    for i in 0..5 {
+        f.step(&[f64::from(i), f64::from(10 + i)], &[], 1.0, 1.0);
+    }
+    let slot = *f.fifo.back().unwrap();
+    assert_eq!(
+        ring_point(&f.ring, slot, 6),
+        [2.0, 12.0, 3.0, 13.0, 4.0, 14.0]
+    );
+}
+
+/// While the shingle fills, a row adds its weight and its features, a row of
+/// weight 0 neither; the model says it waits for rows, then nothing.
+#[test]
+fn a_warming_forest_counts_its_rows_but_not_those_of_weight_zero() {
+    let mut c = cfg();
+    c.shingle_size = 3;
+    let mut f = RandomCutForest::new(c.clone()).unwrap();
+    assert_eq!(f.own_reason(), crate::Reason::WarmRows);
+    f.step(&[1.0, 1.0], &[], 1.0, 2.0);
+    let held = f.clone();
+    f.step(&[9.0, 9.0], &[], 1.0, 0.0);
+    assert_eq!(f, held);
+    f.step(&[2.0, 2.0], &[], 1.0, 0.5);
+    assert_eq!(f.n_eff(), 2.5);
+    assert_eq!(f.own_reason(), crate::Reason::None);
+}
+
+/// A forest holds `tree_size` points and then sheds the oldest for each new.
+#[test]
+fn a_full_forest_holds_tree_size_points() {
+    let mut c = cfg();
+    c.tree_size = 4;
+    let mut f = RandomCutForest::new(c).unwrap();
+    for i in 0..20 {
+        f.step(&[f64::from(i), f64::from(i * i % 7)], &[], 1.0, 1.0);
+        assert_eq!(f.fifo.len(), (i as usize + 1).min(4), "row {i}");
+    }
+    assert_eq!(f.grown_bytes(), Some(f.cfg.state_bytes()));
+}
+
+/// Reading a row of a shingled forest scores what stepping it does.
+#[test]
+fn a_shingled_forest_reads_a_row_as_it_steps_it() {
+    let mut c = cfg();
+    c.shingle_size = 3;
+    let mut f = RandomCutForest::new(c).unwrap();
+    for i in 0..30 {
+        let x = [f64::from(i).sin(), f64::from(i).cos()];
+        let read = f.predict(&x, 1.0);
+        let step = f.step(&x, &[], 1.0, 1.0);
+        assert_eq!(read.pred[0].to_bits(), step.pred[0].to_bits(), "row {i}");
+    }
+}
+
+/// One output, the forest's score, of the features alone.
+#[test]
+fn a_forest_reads_its_features_and_reports_one_score() {
+    let mut c = cfg();
+    c.n_features = 3;
+    let f = RandomCutForest::new(c).unwrap();
+    assert_eq!((f.n_features(), f.n_targets(), f.n_outputs()), (3, 0, 1));
+}
+
+/// A forest read back from its bytes, its scratch buffer with them empty,
+/// goes on to the bit.
+#[test]
+fn a_deserialized_forest_steps_on() {
+    let mut a = RandomCutForest::new(cfg()).unwrap();
+    for i in 0..10 {
+        a.step(&[f64::from(i), 1.0], &[], 1.0, 1.0);
+    }
+    let bytes = rmp_serde::to_vec(&a).unwrap();
+    let mut b: RandomCutForest = rmp_serde::from_slice(&bytes).unwrap();
+    let x = [4.5, 2.0];
+    let (p, q) = (
+        a.step(&x, &[], 1.0, 1.0).pred[0],
+        b.step(&x, &[], 1.0, 1.0).pred[0],
+    );
+    assert_eq!(p.to_bits(), q.to_bits());
+}
+
+/// A saved forest whose weight, shingle or slots are wrong is refused, each
+/// for its own reason.
+#[test]
+fn a_saved_forest_broken_in_one_way_is_refused_for_that_way() {
+    let mut c = cfg();
+    c.shingle_size = 2;
+    let mut good = RandomCutForest::new(c).unwrap();
+    for i in 0..10 {
+        good.step(&[f64::from(i), -f64::from(i)], &[], 1.0, 1.0);
+    }
+    RandomCutForest::restore(&good.state()).unwrap();
+    let refused = |edit: &dyn Fn(&mut RandomCutForest), part: &str| {
+        let mut m = good.clone();
+        edit(&mut m);
+        let got = RandomCutForest::restore(&m.state())
+            .expect_err(part)
+            .to_string();
+        assert!(got.contains(part), "wanted {part:?}, got {got:?}");
+    };
+    for w in [-1.0, f64::INFINITY, f64::NAN] {
+        refused(&|m| m.w_sum = w, "accumulated weight");
+    }
+    refused(
+        &|m| m.shingle[0] = vec![0.0],
+        "shingle buffer has the wrong",
+    );
+    refused(
+        &|m| m.shingle[0] = vec![0.0, f64::NAN],
+        "shingle buffer has the wrong",
+    );
+    let free = good.free_slots[0];
+    let live = good.fifo[0];
+    refused(&|m| m.free_slots[0] = live, "free slot list");
+    refused(&|m| m.free_slots.push(free), "free slot list");
+    refused(&|m| m.free_slots[0] = 999, "free slot list");
+}
