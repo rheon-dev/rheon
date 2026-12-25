@@ -314,3 +314,74 @@ fn a_covariance_sized_again_takes_the_prior_at_the_rows_weight_scale() {
         }
     }
 }
+
+/// Under explicit `q`, the quadratic form the next row's leverage reads is
+/// `z' P z` plus `q_i d z_i²` for each sized slot, `q` over the noise `r` in
+/// units of the noise; a diffuse intercept and an unsized slot add nothing.
+#[test]
+fn the_prior_quadratic_form_adds_the_noise_of_sized_slots_alone() {
+    let (q, d, r) = ([0.3, 0.5, 0.7], 2.0, 4.0);
+    let z = [1.0, 2.0, -3.0];
+    for diag in [
+        [1.0, 2.0, 3.0],
+        [0.0, 2.0, 3.0],
+        [1.0, 2.0, 0.0],
+        [1.0, 0.0, 3.0],
+    ] {
+        let mut m = filter(true, 3, vec![10.0], false);
+        m.cfg.q = Some(q.to_vec());
+        m.cfg.obs_var = None;
+        m.p[0] = diagonal(&diag);
+        let mut want = 0.0;
+        for i in 0..3 {
+            want += diag[i] * z[i] * z[i];
+            if diag[i] != 0.0 {
+                want += q[i] / r * d * z[i] * z[i];
+            }
+        }
+        let mut bufs = KalBufs::default();
+        let got = m.prior_quad(0, &z[1..], d, r, &mut bufs);
+        assert!((got - want).abs() < 1e-12 * want, "{diag:?}: {got} {want}");
+    }
+}
+
+/// Under `coef_half_life` it is `z' P⁻ z` for the `P⁻` the next row's step
+/// ages the covariance to, where the slots are discounted unevenly: with the
+/// intercept coupled to the slopes, by the discount or by reversion too, and
+/// uncoupled, without `standardize`.
+#[test]
+fn the_prior_quadratic_form_is_of_the_covariance_the_step_ages_to() {
+    for (standardize, revert) in [
+        (true, vec![f64::INFINITY]),
+        (true, vec![f64::INFINITY, 50.0, 30.0]),
+        (false, vec![f64::INFINITY]),
+    ] {
+        let half_life = vec![f64::INFINITY, 40.0, f64::INFINITY];
+        let mut m = filter(true, 3, half_life, standardize);
+        m.cfg.revert_half_life = revert.clone();
+        m.cfg.p0 = 1e6;
+        for i in 0..20 {
+            let t = f64::from(i);
+            let x = [3.0 + (0.7 * t).sin(), -2.0 + (1.3 * t).cos()];
+            m.step(&x, &[Some(x[0] - 2.0 * x[1])], 1.0, 1.0);
+        }
+        let (x, d) = ([2.0, -5.0], 7.0);
+        let mut aged = m.clone();
+        aged.age_state::<false>(d);
+        let (mut z, mut live, mut za) = (Vec::new(), Vec::new(), Vec::new());
+        aged.anchored_in(&x, &mut z, &mut live, &mut za);
+        let mut want = 0.0;
+        for i in 0..3 {
+            for j in 0..3 {
+                want += za[i] * aged.p[0][i * 3 + j] * za[j];
+            }
+        }
+        let mut bufs = KalBufs::default();
+        let r = m.readiness_noise(0);
+        let got = m.prior_quad(0, &x, d, r, &mut bufs);
+        assert!(
+            (got - want).abs() < 1e-9 * want,
+            "{standardize} {revert:?}: {got} {want}"
+        );
+    }
+}
