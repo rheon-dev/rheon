@@ -53,9 +53,9 @@ priority = 90
 # was still running after 1,205 s and the wide exact diagonals after 553 s
 # when a shard's baseline of 1,556 s was cut short, and the baselines of the
 # shards beside it took 6,080 to 9,819 s of a 300-minute stop. Each is the
-# extended form of a faster test that stays
-# (`vol02_student_t_untouched_and_heavy_tail_null_fast` and
-# `the_columns_are_no_farther_from_the_exact_diagonal`).
+# extended form of faster tests that stay
+# (`vol02_gaussian_garch_still_starts` with the `vol02_heavy_tail_null_is_fast_on_*`
+# four, and `the_columns_are_no_farther_from_the_exact_diagonal`).
 #
 # Where a test's name is one that this list holds, `tests/test_tiers.py`
 # finds its `fn`: a renamed test that stayed in the list would otherwise be
@@ -167,9 +167,10 @@ fail-fast = { max-fail = 1, terminate = "immediate" }
 # that caught it took a median 0.03 s: `profile.default`
 # above starts the slowest tests first, which is right for a run that goes to
 # its end and wrong for one that stops. So the slow ones start last here: the
-# 66 tests over 20 s (the median of that run's baselines, on GitHub's
-# runners) and before them the 122 of 5 to 20 s. A survivor runs them all
-# either way.
+# 65 tests over 20 s (the median of that run's baselines, on GitHub's
+# runners) and before them the 138 of 5 to 20 s. A survivor runs them all
+# either way. The tests split on 2026-12-25 are placed by their times in a
+# debug build on Linux x86-64.
 #
 # nextest takes a setting from the first override that matches a test, this
 # profile's before `profile.default`'s. Each shard appends two more
@@ -179,20 +180,19 @@ fail-fast = { max-fail = 1, terminate = "immediate" }
 [[profile.mutants.overrides]]
 filter = '''
 binary_id(=rheon-core) & (
-    test(=rcov::vol01_tests::vol01_auto_bandwidth_tracks_bnhls_rule_and_eliminates_noise_bias)
-  | test(=rcov::vol01_tests::rvl01_parzen_pilot_eliminates_heavy_noise_floor_bias)
-  | test(=ewridge::wide_shares_tests::wide_shares_are_within_their_bound_of_the_exact_ones_at_500)
+    test(=ewridge::wide_shares_tests::wide_shares_are_within_their_bound_of_the_exact_ones_at_500)
+  | test(=rcov::vol01_tests::vol01_auto_bandwidth_tracks_bnhls_rule_at_23400_rows_in_noise_1e_3)
+  | test(=rcov::vol01_tests::vol01_auto_bandwidth_tracks_bnhls_rule_at_23400_rows_in_noise_1e_2)
+  | test(=rcov::vol01_tests::rvl01_parzen_pilot_eliminates_heavy_noise_floor_bias_at_3e_2)
+  | test(=rcov::vol01_tests::rvl01_parzen_pilot_eliminates_heavy_noise_floor_bias_at_1e_1)
+  | test(=dist_fit::tests::positive::lattice_resolution_works_on_the_skew_t)
+  | test(=lasso::window_fit_tests::a_windows_fit_at_no_penalty_is_the_one_of_its_rows_alone)
   | test(=glm::gap_tests::every_family_serves_again_after_every_gap)
   | test(=glm::gate_read_tests::the_gate_serves_few_rows_it_should_withhold_and_reads_them_honestly)
   | test(=glm::gate_read_tests::the_bound_holds_its_confidence_at_every_count)
   | test(=glm::gate_read_tests::a_lower_confidence_serves_more_rows_and_reads_lower_at_the_start)
-  | test(=rcov::vol01_tests::vol01_iv_floor_validation_refusals_and_monotonicity)
-  | test(=garch::vol02_tests::vol02_student_t_untouched_and_heavy_tail_null_fast)
   | test(=ewridge::wide_shares_tests::wide_shares_are_within_their_bound_of_the_exact_ones)
-  | test(=bocpd::birth_tests::birth_prior_quiet_restarts_are_not_above_fixed_baseline)
   | test(=glm::drift_tests::the_one_pass_fit_follows_the_decayed_maximum_at_every_memory)
-  | test(=bocpd::birth_tests::birth_prior_dates_every_step_of_12_step_staircase)
-  | test(=dist_fit::tests::positive::lattice_resolution_works_on_heavy_and_skewed_families_including_coarse_t4)
   | test(=expectile::tests::adaptive_refit_doubles_plateaus_caps_and_roundtrips)
   | test(=ewridge::solve_scratch_tests::a_poisoned_scratch_solves_as_a_fresh_one)
   | test(=hmm::tests_stabilized::the_factor_form_holds_the_exact_recursion)
@@ -289,6 +289,23 @@ priority = -100
 filter = '''
 binary_id(=rheon-core) & (
     test(=breaks::tests::from_the_faer_order_the_distance_is_the_difference_forms_within_a_bound)
+  | test(=rcov::vol01_tests::vol01_auto_bandwidth_tracks_bnhls_rule_at_23400_rows_in_little_noise)
+  | test(=rcov::vol01_tests::vol01_auto_bandwidth_tracks_bnhls_rule_at_4680_rows_in_noise_1e_2)
+  | test(=rcov::vol01_tests::vol01_iv_floor_moves_the_bandwidth_and_the_default_escapes_it)
+  | test(=bocpd::birth_tests::birth_prior_quiet_restarts_are_not_above_fixed_baseline_seeds_1_to_4)
+  | test(=bocpd::birth_tests::birth_prior_quiet_restarts_are_not_above_fixed_baseline_seeds_5_to_8)
+  | test(=bocpd::birth_tests::birth_prior_quiet_restarts_are_not_above_fixed_baseline_seeds_9_to_12)
+  | test(=bocpd::birth_tests::birth_prior_quiet_restarts_are_not_above_fixed_baseline_seeds_13_to_16)
+  | test(=bocpd::birth_tests::birth_prior_quiet_restarts_are_not_above_fixed_baseline_seeds_17_to_20)
+  | test(=bocpd::birth_tests::birth_prior_dates_every_step_of_12_step_staircase_gaussian_seed_1)
+  | test(=bocpd::birth_tests::birth_prior_dates_every_step_of_12_step_staircase_gaussian_seed_2)
+  | test(=bocpd::birth_tests::birth_prior_dates_every_step_of_12_step_staircase_gaussian_seed_3)
+  | test(=bocpd::birth_tests::birth_prior_dates_every_step_of_12_step_staircase_gaussian_seed_4)
+  | test(=bocpd::birth_tests::birth_prior_dates_every_step_of_12_step_staircase_gaussian_seed_5)
+  | test(=dist_fit::tests::positive::lattice_resolution_works_on_the_ged)
+  | test(=garch::vol02_tests::vol02_heavy_tail_null_is_fast_on_garch)
+  | test(=garch::vol02_tests::vol02_heavy_tail_null_is_fast_on_gjr)
+  | test(=garch::vol02_tests::vol02_heavy_tail_null_is_fast_on_egarch)
   | test(=stats::band_tests::a_bounded_sketch_moves_by_at_most_its_folded_share_across_a_level_shift)
   | test(=garch::tests::a_saved_state_goes_on_to_the_bit)
   | test(=isotonic::tests::the_repaired_fit_is_the_fit_formed_in_full_after_every_row)

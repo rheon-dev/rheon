@@ -1,6 +1,6 @@
 """``pca`` through the bank: the definitions of CCIPCA and Oja's rule written
-out longhand in numpy (no library computes either), the eigengap gate on
-both sides of its threshold, and what the bank owes every model -- chunk
+out longhand in numpy (no library computes either), the gap test on both
+sides of each of its conditions, and what the bank owes every model -- chunk
 invariance, a save mid-stream, zero weights, the clock in rows and as a
 duration, its refusals and the state's cap. The third-party oracles
 (scikit-learn's ``IncrementalPCA`` and ``PCA``, scipy) are in
@@ -89,6 +89,10 @@ def longhand(x: np.ndarray, w: np.ndarray, lam: float, q: int, method: str, gain
             continue
         old = E.copy()
         floor = (np.finfo(float).eps * k) ** 2 * (d @ d)
+        if a * L.sum() <= ab * floor:
+            # The history is under the row's rounding: start again from it.
+            E[:] = 0.0
+            L[:] = 0.0
         if method == "ccipca":
             u = d.copy()
             for i in range(q):
@@ -157,41 +161,112 @@ def test_the_stochastic_methods_are_their_definitions(method, lam):
     assert worst < 1e-10, worst
 
 
-def test_the_gate_is_the_test_of_equal_eigenvalues():
-    """The two sides of the threshold, read off the bank's own fields: a
-    component is written exactly where ``(n - 1) ln(((l + m)/2)^2 / (l m))``
-    passes 9.21 against both neighbors, with ``l`` and ``m`` the variances
-    the full SVD keeps (every direction: three columns, three components)."""
-    df = stream(400, [25.0, 4.0, 1.0], seed=3)
-    out = run(df, spec(3, n_components=3))
-    n = np.arange(400, dtype=float)
-    # Bessel's factor is shared, so the ratio of written variances is the
-    # ratio of the kept ones.
-    seen_both = 0
-    for t in range(3, 400):
-        v = [out[f"pc{j}_var"][t] for j in range(3)]
-        if None in v:
+def exact_gate(x: np.ndarray):
+    """What each row of ``x`` reads, by numpy: the eigenvalues and vectors of
+    the covariance of the rows before it (``eigh``, largest first), and each
+    vector's fourth moment ``F``, carried through the turn of the vectors as
+    ``sqrt(F_j') = sum_i (e_j' . e_i)^2 sqrt(F_i)`` and then stepped by the
+    row, ``F' = a F + a b (e_j' . d)^4``."""
+    k = x.shape[1]
+    vals, vecs, fourth = np.zeros(k), np.zeros((k, k)), np.zeros(k)
+    for t in range(len(x)):
+        yield t, vals, vecs, fourth
+        if t == 0:
             continue
-        for a, b in [(v[0], v[1]), (v[1], v[2])]:
-            stat = (n[t] - 1) * math.log(((a + b) / 2) ** 2 / (a * b))
-            assert stat > CRITICAL
-        seen_both += 1
-    assert seen_both > 300
-    # And at least one row is withheld at the start, with its reason.
-    assert out["pc0_var"][2] is None
-    assert out["withheld_reason"][2] == "not_separated"
+        lo_hi, columns = np.linalg.eigh(np.cov(x[: t + 1].T, bias=True))
+        new = columns[:, ::-1].T
+        d = x[t] - x[:t].mean(axis=0)
+        root = (new @ vecs.T) ** 2 @ np.sqrt(fourth)
+        b = 1.0 / (t + 1)
+        fourth = (1 - b) * root**2 + (1 - b) * b * (new @ d) ** 4
+        vals, vecs = lo_hi[::-1], new
 
 
-def test_a_tie_is_withheld_and_said():
-    """Two columns of one spread, independent: their components are tied
-    and never told apart; the third, of a larger spread, is written."""
+@pytest.mark.parametrize("law", ["uniform", "normal", "t4"])
+def test_a_direction_is_written_where_the_gap_passes_both_its_tests(law):
+    """The two sides of each condition, on three columns and three components
+    (every direction kept, so the incremental SVD is the covariance's own
+    decomposition): a direction and its score are written exactly where, for
+    each neighbor, ``(n - 1) ln(((l + m)/2)^2 / (l m))`` and the gap's ``n g^2
+    / V``, ``V = F_l + F_m - (2/3) sqrt(F_l F_m) - g^2``, both pass 9.21. The
+    variance and the share are written from ``n > j + 1`` whatever the gap.
+    The ratio alone withholds some rows of light tails, whose gap has a small
+    error, and the gap's error alone some of heavy ones."""
+    rng = np.random.default_rng(3)
+    x = rng.standard_normal((500, 3))
+    if law == "uniform":
+        x = rng.uniform(-math.sqrt(3), math.sqrt(3), (500, 3))
+    elif law == "t4":
+        x /= np.sqrt(rng.chisquare(4, 500) / 4)[:, None]
+    x = x * [1.7, 1.3, 1.0]
+    out = run(pl.DataFrame(x, schema=["x0", "x1", "x2"]), spec(3, n_components=3))
+    written = ratio_alone = error_alone = 0
+    for n, vals, vecs, fourth in exact_gate(x):
+        if n < 5:  # three directions need four rows to have a variance each
+            continue
+        ratio, error = [], []
+        for i in range(2):
+            (la, m), (fl, fm) = vals[i : i + 2], fourth[i : i + 2]
+            g = la - m
+            ratio.append((n - 1) * math.log(((la + m) / 2) ** 2 / (la * m)))
+            error.append(n * g**2 / (fl + fm - 2 / 3 * math.sqrt(fl * fm) - g**2))
+        for j in range(3):
+            assert out[f"pc{j}_var"][n] == pytest.approx(vals[j] * n / (n - 1), rel=1e-9)
+            assert out[f"pc{j}_share"][n] == pytest.approx(vals[j] / vals.sum(), rel=1e-9)
+            pairs = [i for i in (j - 1, j) if 0 <= i < 2]
+            by_ratio = all(ratio[i] > CRITICAL for i in pairs)
+            by_error = all(error[i] > CRITICAL for i in pairs)
+            row = [out[f"pc{j}_loading_x{i}"][n] for i in range(3)] + [out[f"pc{j}_score"][n]]
+            if by_ratio and by_error:
+                assert abs(np.array(row[:3], dtype=float) @ vecs[j]) == pytest.approx(1, abs=1e-9)
+                assert row[3] is not None
+                written += 1
+            else:
+                assert row == [None] * 4, (n, j)
+                ratio_alone += by_error
+                error_alone += by_ratio
+    assert written > 100, written
+    assert ratio_alone > 0 or law != "uniform"
+    assert error_alone > 0 or law != "t4"
+
+
+def test_a_tie_withholds_the_directions_and_not_the_variances():
+    """Two columns of one spread, independent: their directions are tied and
+    are not told apart, where the third's, of a larger spread, is written.
+    All three variances and shares are."""
     df = stream(3000, [9.0, 1.0, 1.0], seed=11)
     out = run(df, spec(3, n_components=3))
     late = out.slice(1000)
-    assert late["pc0_var"].null_count() == 0
-    assert late["pc1_var"].null_count() > 1900
-    assert late["pc2_var"].null_count() > 1900
+    for c in ("loading_x0", "loading_x2", "score"):
+        assert late[f"pc0_{c}"].null_count() == 0
+        assert late[f"pc1_{c}"].null_count() > 1900
+        assert late[f"pc2_{c}"].null_count() > 1900
     assert (late["withheld_reason"] == "not_separated").sum() > 1900
+    for j, want in enumerate([9.0, 1.0, 1.0]):
+        # Six standard errors of a variance on 1,000 normal rows.
+        var = late[f"pc{j}_var"]
+        assert var.null_count() == 0
+        assert (var - want).abs().max() < 6 * want * math.sqrt(2 / 1000), j
+        assert (late[f"pc{j}_share"] - want / 11).abs().max() < 0.05, j
+
+
+@pytest.mark.parametrize("method", ["svd", "ccipca", "oja"])
+@pytest.mark.parametrize("size", [1e2, 1e5, 1e9, 1e15, 1e60])
+def test_one_row_makes_no_direction(size, method):
+    """Isotropic rows and one far row at an angle to every axis: its own
+    direction, which holds nearly all the variance, is written on none of the
+    1,500 rows after it, at any size. Released 2.2.0 wrote it."""
+    rng = np.random.default_rng(907)
+    x = rng.standard_normal((1700, 5))
+    x[200] = size * np.array([0.5, -0.1, 0.7, 0.3, 0.4])
+    far = x[200] / np.linalg.norm(x[200])
+    out = run(
+        pl.DataFrame(x, schema=[f"x{i}" for i in range(5)]),
+        spec(5, n_components=2, method=method, half_life=100.0),
+    ).slice(201)
+    for j in range(2):
+        e = out.select([f"pc{j}_loading_x{i}" for i in range(5)]).drop_nulls().to_numpy()
+        assert (np.abs(e @ far) < 0.9).all(), (j, len(e))
 
 
 # --- what the bank owes every model ------------------------------------------
@@ -353,15 +428,13 @@ def test_pca_reads_rows_past_the_square_of_the_doubles(e: int, method: str):
     variances ``4^e`` times, withheld on the same rows. CCIPCA's update is a
     variance times a unit vector, whose squared norm passes the largest
     double from variances of about ``1e154``, and every component was null
-    (``not_separated``). The gap test's tail factor, the rows' kurtosis,
-    keeps its fourth moments at a power of two, so it reads the same here
-    as on the plain stream: held at the largest double, under variances
-    whose squares passed it, it read 1, normal rows, at these scales."""
+    (``not_separated``). The gap test keeps its fourth moments at a power
+    of two, so it reads the same here as on the plain stream."""
     rng = np.random.default_rng(0)
     x = rng.standard_t(6, size=(200, 3)) * np.array([3.0, 1.0, 0.3])
 
     def run(scale: float) -> pl.DataFrame:
-        spec = rp.spec.pca("p", features=["a", "b", "c"], half_life=10.0, method=method)
+        spec = rp.spec.pca("p", features=["a", "b", "c"], half_life=40.0, method=method)
         df = pl.DataFrame(x * scale, schema=["a", "b", "c"])
         return rp.ModelBank([spec]).fit_predict(df)["p"].struct.unnest()
 

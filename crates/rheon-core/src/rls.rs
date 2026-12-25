@@ -3793,6 +3793,8 @@ mod tests {
             let x0 = (i % 5) as f64 - 2.0;
             decaying.step(&[x0, 0.0], &[Some(1.0 + x0)], 1.0, 1.0);
             i += 1;
+            // An unexcited pivot halves every row: 0 within about 1,100.
+            assert!(i < 10_000, "the unexcited pivot never reached 0");
         }
         assert_eq!(decaying.r[base(k, 2) + 2], 0.0);
         assert!(Rls::restore(&decaying.state()).is_ok());
@@ -3919,3 +3921,7 @@ mod survivor_tests;
 
 #[cfg(test)]
 mod definition_tests;
+
+#[cfg(test)]
+#[path = "rls_prior_size_tests.rs"]
+mod prior_size_tests;

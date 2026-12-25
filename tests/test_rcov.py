@@ -13,14 +13,17 @@ import math
 import re
 import warnings
 
-import numba
 import numpy as np
 import pandas as pd
 import polars as pl
 import pytest
-from hfhd import hf
 
+from numba_version import NUMBA_RUNS, needs_numba
 from rheon import polars as rp
+
+if NUMBA_RUNS:
+    import numba
+    from hfhd import hf
 
 TIER = "mixed"
 
@@ -158,8 +161,10 @@ def bnhls_weights(h_bw):
 KRVM_TOL = 1e-13
 
 
+@needs_numba
 @pytest.mark.extended(reason="a second or more: numba compiles hfhd's kernel sum per kernel")
-@pytest.mark.filterwarnings("ignore::numba.core.errors.NumbaPerformanceWarning")
+# By its text: naming numba's class makes pytest import numba, skipped or not.
+@pytest.mark.filterwarnings("ignore:.*is faster on contiguous arrays")
 @pytest.mark.parametrize("m", [1, 2, 3])
 @pytest.mark.parametrize("h_bw", [3, 8])
 def test_the_jittered_kernel_is_hfhds_krvm_on_the_jittered_prices(m, h_bw):
@@ -313,6 +318,7 @@ def test_the_psd_form_is_a_longer_window_without_the_bias_term():
 HFHD_TOL = 1e-13
 
 
+@needs_numba
 @pytest.mark.parametrize("n", [200, 1000])
 def test_the_default_preaveraged_estimate_is_hfhds_mrc(n):
     """``kind = "preavg"`` at its defaults (``psd = True``, ``theta = 1``) is

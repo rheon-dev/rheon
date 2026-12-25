@@ -74,6 +74,13 @@ fn the_guards_safeguards_reach_the_root_in_their_passes() {
             1.5894477141004647e-11,
             30,
         ),
+        (
+            500.0,
+            -1.2294879671742152,
+            276.9278265504662,
+            0.6270738526200502,
+            18,
+        ),
     ] {
         let (d, passes) = guard_root(eta, wq, p, ln_y);
         let want = bisect(eta, wq, ln_y, p);

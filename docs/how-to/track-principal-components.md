@@ -78,8 +78,8 @@ The true variance share is 10 / 13 (`0.77`): the factor's variance (9) plus one 
 Keeping a full `k × k` covariance matrix in `ew_cov` grows quadratically in memory and cubically per eigendecomposition. `rheon.spec.pca` maintains only the requested subspace, so memory scales linearly with `n_components × k` and refreshes on every row. Choose `pca` when you have hundreds of columns or many groups.
 
 1. **Build `rheon.spec.pca(name, features=[...])` with `n_components`.** Each row emits the same `pc<j>_*` output fields as `ew_cov`, read strictly before learning the row.
-2. **Keep the default `method="svd"`** for exact incremental singular value decomposition. `"ccipca"` and `"oja"` provide lighter stochastic approximations that converge toward the true components (see [`rheon.spec.pca`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.pca) for details). Both `"ccipca"` and the eigengap gate scale internally to remain accurate even at extreme feature magnitudes up to `1e100`.
-3. **Inspect `withheld_reason` when component fields are null.** `"not_separated"` means the stream has not yet statistically separated adjacent eigenvalues—tested using a fourth-moment kurtosis factor (`1 + kappa`)—so the component's direction is not yet identified.
+2. **Keep the default `method="svd"`** for exact incremental singular value decomposition. `"ccipca"` and `"oja"` provide lighter stochastic approximations that converge toward the true components (see [`rheon.spec.pca`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.pca) for details). Both `"ccipca"` and the gap test scale internally to remain accurate even at extreme feature magnitudes up to `1e100`.
+3. **Read `pc<j>_var` and `pc<j>_share` from the first rows, and check `withheld_reason` where the loadings and score are null.** `"not_separated"` means the gap between adjacent eigenvalues is not yet past its sampling error, so the component's direction is not identified. The variances are sound either way. Heavy-tailed columns wait longer, because their gaps have a larger error.
 
 This example embeds two factors across 200 columns and compares `pca` against `ew_cov` on accuracy and state size:
 
@@ -133,7 +133,7 @@ Control component count, refresh scheduling, and incremental PCA algorithms with
 | what you see | what it means | what to do |
 |---|---|---|
 | `pc0_*` fields null on a group's first rows | `ew_cov` is in [warm-up](../GLOSSARY.md#warm-up-and-readiness) until `weight_sum` reaches `min_weight` (number of features plus one by default) | evaluate rows after warm-up |
-| `pca` fields null with `withheld_reason` `"not_separated"` | adjacent eigenvalues are not yet separated past the kurtosis-scaled eigengap threshold (or two factors have tied variance) | feed more rows, or request fewer components (`n_components`) |
+| `pca` loadings and score null with `withheld_reason` `"not_separated"` | the gap between adjacent eigenvalues is not yet past its sampling error, two factors have tied variance, or a row far outside the others is still remembered | feed more rows, lengthen `half_life`, clip far rows, or request fewer components (`n_components`) |
 | `ew_cov` slows down as columns grow | each eigendecomposition takes `O(k³)` time | increase `pca_every` (and `max_rows_between_pcas` if set), or switch to `rheon.spec.pca` |
 | `ValueError` naming `pca_every` or `max_rows_between_pcas` | refresh scheduling was set without enabling `pca` on `ew_cov` | set `pca` to the number of components |
 
@@ -143,7 +143,7 @@ When you want Mahalanobis anomaly distances or pairwise correlations alongside a
 
 Extend this workflow with related guides and references:
 
-- [`pca` in MODELS.md](../models/covariance-and-moments.md#pca--streaming-principal-components) — incremental SVD, CCIPCA, Oja updates, and eigengap gating rules.
+- [`pca` in MODELS.md](../models/covariance-and-moments.md#pca--streaming-principal-components) — incremental SVD, CCIPCA, Oja updates, and when a direction is written.
 - [`ew_cov` in MODELS.md](../models/covariance-and-moments.md#ew_cov--exponentially-weighted-moments) — full-covariance PCA, hard-window support, and shrinkage options.
 - [`pca` in OUTPUTS.md](../OUTPUTS.md#pca) — exact `pc<j>_*` output fields, dtypes, and withholding codes.
 - [Fit on factor residuals](fit-on-factor-residuals.md) — remove shared factor exposure before fitting downstream regressions.

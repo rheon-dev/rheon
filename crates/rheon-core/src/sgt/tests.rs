@@ -32,7 +32,7 @@ fn rows(shift: f64) -> Vec<(f64, f64, f64)> {
 fn of<M: BinStats>(rows: &[(f64, f64, f64)]) -> M {
     let mut s = M::default();
     for &(g, h, w) in rows {
-        s.take(g, h, w);
+        s.take(g, h.into(), w);
     }
     s
 }
@@ -51,6 +51,8 @@ fn close(a: GradHessStats, b: GradHessStats) {
         (a.g_var2, b.g_var2),
         (a.h_var2, b.h_var2),
         (a.gh_cov2, b.gh_cov2),
+        (a.up, b.up),
+        (a.down, b.down),
     ] {
         let tol = 60.0 * f64::EPSILON * y.abs().max(1.0);
         assert!((x - y).abs() <= tol, "{a:?}\n{b:?}");
@@ -63,8 +65,8 @@ fn a_bin_without_hessians_holds_the_moments_of_one_that_has_them() {
     let (l, r) = one_h.split_at(23);
     let small = of::<GradStats>(l).merge(of(r));
     let full = of::<GradHessStats>(l).merge(of(r));
-    close(small.full(0.21), full);
-    close(small.full(0.21), of(&one_h));
+    close(small.full(0.21.into()), full);
+    close(small.full(0.21.into()), of(&one_h));
 }
 
 #[test]
@@ -75,7 +77,7 @@ fn moved_moments_are_those_of_the_moved_rows() {
     let shifted: Vec<_> = rows.iter().map(|r| (r.0 + by.g, 0.2, r.2)).collect();
     let mut s = of::<GradStats>(&rows);
     s.moved(by);
-    close(s.full(0.2), of(&shifted));
+    close(s.full(0.2.into()), of(&shifted));
     // Each its own: by `v h`.
     let stepped: Vec<_> = rows.iter().map(|r| (r.0 + by.v * r.1, r.1, r.2)).collect();
     let mut s = of::<GradHessStats>(&rows);
@@ -135,7 +137,7 @@ fn a_step_keeps_the_bins_unless_its_rows_changed() {
             let p = params(loss, level);
             let mut leaf = SgtLeaf::new(0.0, 0, vec![1.0], true, loss);
             on_bins!(&mut leaf.observers, o => for (i, &g) in a.iter().chain(b).enumerate() {
-                o[0].update((i % 3) as f64, g, 0.25, 1.0, p.max_bins);
+                o[0].update((i % 3) as f64, g, 0.25.into(), 1.0, p.max_bins);
             }, ());
             let was = leaf.held(loss);
             let (before, newest) = (unit(a, 1.0), unit(b, 1.0));

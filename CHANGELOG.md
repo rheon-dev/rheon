@@ -34,6 +34,86 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **`pca` writes a component's variance and share from its first rows, and a
+  direction only where the gap to its neighbors is past its own sampling
+  error** (PLAN 907, MOM-01). On heavy tails 2.2.0 wrote directions that are not there. Its
+  test assumed one kurtosis for all components, read from few rows, and one far
+  row could pass it. With one factor of variance 6 over 49 equal columns,
+  multivariate t(5) rows and a half-life of 250, the second direction, a tie,
+  was written on 32% of rows; it is now written on none (8 seeds of 8,000
+  rows). A row 10,000 times the others had its own direction written in
+  every one of 12 seeds; it is now written in none. `pc<j>_loading_*` and
+  `pc<j>_score` now need two conditions against each neighbor: Anderson's
+  ratio past 9.21, as before but without the kurtosis factor, and the gap's
+  squared `t` statistic past 9.21, its error read from the rows' fourth
+  powers along the two directions. Beside a neighbor of no variance the second
+  condition holds too. Those fourth powers are read on the direction as the
+  row leaves it, and under `svd` they turn with the directions.
+  `pc<j>_var` and `pc<j>_share` no longer wait for the gap, since a tie leaves
+  a variance defined where it leaves a direction undefined: they are written
+  once Kish's size passes `j + 1`.
+
+  Worse than before: real directions wait longer, most on heavy tails and
+  short half-lives. Under a decay more rows do not cure it, since Kish's size
+  stops near `(1 + lam)/(1 - lam)`; a longer half-life does. Two factors over
+  50 columns, one t(4) draw a row (8 seeds of 8,000 rows, shares of rows past
+  500): the second direction is written on 51% of rows at a half-life of 250
+  (from 92%) and on 3% at 60 (from 40%). The rows withheld there are the worse
+  ones: at 250 the written direction is 12 degrees from the truth at the
+  median and 21 at the 99th percentile, the withheld one 19 and 88, and 3% of
+  what 2.2.0 wrote was past 45 degrees (15% at 60). The first direction loses
+  sound rows: at a half-life of 60 it is written on 59% (from 97%), and four
+  in five of the rows withheld are within 20 degrees. Where each column has
+  its own tails it is written on 82% (from 98%), 7 degrees off at the median
+  written or withheld. With one factor of variance 6 over 199 equal columns,
+  t(5) rows and a half-life of 250, the first direction is written on under 1%
+  of rows (from 85%): what 2.2.0 wrote there was 28 degrees off at the median
+  and past 45 on 27% of rows. On normal rows the test is up to twice as strict
+  as Anderson's ratio alone, so no direction is written before a Kish's size
+  of 18.4, a half-life under about 6 rows writes none, and a close pair under
+  a short half-life loses rows: variances 15, 4 and 1.5 over 50 columns at a
+  half-life of 60, the second direction on 80% of rows (from 96%).
+
+  Three cases are not cured. (1) A far row whose own variance falls past a
+  factor's while the two directions turn into each other can have its
+  direction written: a row 100 times the others at row 1,000, factors of
+  variance 8 and 4, in 11 of 12 seeds without decay (850 to 2,350 of the next
+  5,000 rows) and in 7 of 12 at a half-life of 250 (66 to 543). (2) After such
+  a crossing the factor keeps the far row's fourth moment, so a real direction
+  can stay withheld long after the row has gone: without decay, in one seed of
+  8 at t(5), a first direction that ends 7 degrees from the truth is written
+  on none of 7,500 rows. (3) Without decay, under `svd` with fewer components
+  than columns, the last kept direction's variance reads low, so a tie between
+  it and the last component can be written: variances 6, 3, 3 over 47 unit
+  columns, two components, on 9% of normal rows and 29% of t(5) rows (2.2.0:
+  10% and 61%); at a half-life of 250, 0.6% and 1.7%. One far row withholds
+  every direction while its fourth power is remembered, 33 half-lives for a
+  row 10,000 times the others.
+
+  Under `ccipca` and `oja`, a row whose spread leaves the history under its
+  rounding starts the directions again.
+
+  A model saved by an earlier version loads and takes the new rule from its
+  next row. Its mean, directions and variances go on from the sums it holds,
+  so, that restart apart, every number both versions write is the same to the
+  bit. Loadings and scores that the earlier version wrote can become null, and
+  variances and shares that were null are written. A saved fourth moment below
+  its variance squared starts again at one row's. 2.2.0 left such moments on a
+  direction a far row had just made, which would otherwise be written, and on
+  directions in their first rows. Moves: `pca.pc*`, `pca.withheld_reason`.
+
+- **Docs: where `ddsketch`, `pa`, `lasso` and `sgd`'s defaults do not fit.**
+  `ddsketch`'s accuracy is relative to the distance from 0, so it is no longer
+  offered for prices. `pa` needs `average=True` on a noisy target. `lasso`'s
+  example writes its penalties as multiples of the target's standard
+  deviation. `sgd`'s default step keeps the half-life under squared loss only.
+
+- **Docs: where other defaults meet the data's units.** The docstrings of
+  `amrules`, `arf_regressor`, `hat_regressor` and both `amf` forests say that
+  the scale of `weight` reaches their predictions; `micro`, `dcc`, `realized`,
+  `power_variation`, `pca`, `random_cut_forest` and `bandit` say where a level
+  or a column's units matter, and what to do.
+
 - **`multinomial` and `ordinal` judge a row by what its probabilities are
   expected to cost, and take `se_gate`** (PLAN 904). Both withheld every
   prediction while any one class was not placed, though the other classes'
@@ -1038,8 +1118,11 @@ functions or window operators, outside the `Moves:` grammar.
   lower log loss a row where the label noise changed every 400 rows (at
   half-lives of 1,000 and 200 rows), within 0.001 where it changed every
   2,000, and 0.003 higher on a stationary stream at a half-life of 200. The
-  default `min_weight` is the base's, held by the wrapper; its copies hold
-  none. `window_size` on a wrapper is refused (PLAN 824). Each copy is its
+  default `min_weight` is the base's, a count of rows, and the wrapper holds it
+  against Kish's size `(Σw)² / Σw²` of its labelled rows, each target its own;
+  a `min_weight` given is held against their weight. The copies hold none. The
+  squares take 12 bytes a target, and are not kept where the weight is read.
+  `window_size` on a wrapper is refused (PLAN 824). Each copy is its
   kind's own saved form, under schema 76, not yet released. State: 64 bytes,
   the base once, per copy 8 bytes and its detector's 1,040, a classifier's
   lean 16 and calibration 864, the rest of `max_state_bytes` (256 KiB by
@@ -1572,7 +1655,7 @@ functions or window operators, outside the `Moves:` grammar.
   known and not).
 
 - **`sgt_classifier` and `sgt_regressor`, stochastic gradient trees**
-  (PLAN 619, 903; Gouk, Pfahringer and Frank 2019). Each leaf holds a value
+  (PLAN 619, 903, 1076; Gouk, Pfahringer and Frank 2019). Each leaf holds a value
   and the running mean and variance of the loss's gradient and Hessian at it
   (squared error for the regressor, log-loss for the classifier), overall
   and by quantization bin of each feature (Mastelini and de Carvalho's
@@ -1590,6 +1673,25 @@ functions or window operators, outside the `Moves:` grammar.
   prediction sums the step values on the row's path. Two classes take one
   tree of logits, more one a class under a softmax; the regressor grows one
   tree a target. Parameter names are river's.
+
+  A leaf certain of a class leaves it once its rows are of another, at any
+  `lambda_value`, and settles where they are of several. The Hessian
+  `p (1 - p)` is then next to 0 or 0. Where a Newton step could raise the rows'
+  log-loss it is taken by a larger curvature: the rows' mean of that of the
+  least quadratic over the loss, `tanh(m / 2) / (2 m)` at a margin `m`, or of
+  the Hessian itself for a row the step takes away from a margin of 0; and
+  twice that mean with more than two classes, whose trees step together. That
+  is so only at a `lambda_value` under 0.05 for two classes and 0.11 for more.
+  One leaf's step
+  is proved not to raise its rows' loss. For the trees of more than two classes
+  stepping together that is checked by search and not proved. What the rows ask
+  turns on the way of the step, so with more than two classes a bin holds two
+  more numbers, 16 bytes (104 for 88), and a leaf 32 (`187 + 8 k` for
+  `155 + 8 k`); with two the leaf's score tells it. The step's choice costs 4%
+  of a row's instructions with two classes (2,200 to 2,291) and 3 to 12% with
+  three to five (6,053 to 6,754 at three, 9,078 to 9,331 at five, at the
+  default `lambda_value`). In time through the bank on arm64, with four
+  features, that is 2% with two classes, 14% with three and 10% with five.
 
   No output turns on a unit. Rows are counted by Kish's `W^2 / sum(w^2)`,
   so a factor on the weights changes nothing; `gamma` is counted in the
@@ -1630,9 +1732,9 @@ functions or window operators, outside the `Moves:` grammar.
   it. The state is bounded by `max_state_bytes` (default 256 KiB, the
   regressor's split over its targets): `155 + 8 k` bytes a leaf on `k`
   features and `20` a branch, and an active leaf `34 + 56 * max_bins` bytes
-  a feature (`1,826` at the default 32 bins), `34 + 88 * max_bins` under a
-  softmax, whose rows differ in their Hessian; at the cap the leaves of least
-  promise give up their bins and stop splitting, and a bank loaded under a
+  a feature (`1,826` at the default 32 bins). Under a softmax, whose rows differ
+  in their Hessian, it is `187 + 8 k` and `34 + 104 * max_bins` (`3,362`). At the
+  cap the leaves of least promise give up their bins and stop splitting, and a bank loaded under a
   smaller cap sheds bins. Neither decays. A row costs about 215 ns for the
   regressor and 275 ns for the binary classifier on four features through
   the bank (dev build), beside `hoeffding_tree_regressor`'s 207. A tree's
@@ -1944,6 +2046,28 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **`lasso` keeps a target's penalty on its first rows back after an absence
+  longer than `window_size`.** The path point is chosen on the errors inside
+  the window. The first row of the target after such an absence, on which it is
+  not predicted yet and so folds no error, had the choice made again from what
+  rounding left of the errors the window had dropped. The choice now stands
+  until a row is scored. A saved model goes on under this from the row after
+  the load. Moves: `lasso.penalty_selected_*`, and `lasso.pred_*`,
+  `lasso.resid_*`, `lasso.coef` and `lasso.sigma_*` where the choice differs,
+  on a windowed path with a target absent for longer than its window.
+- **A load under too small a `max_held_rows` names that setting.** Under
+  `label_clock`, a bank saved with more rows held for their labels than the
+  `max_held_rows` given at the load was refused with the advice to raise
+  `max_state_bytes`, which does not size those rows, so following it changed
+  nothing. The message now names `max_held_rows` and the count it needs.
+
+- **The nonlinear `kalman` finds a row's mode where its slope squared
+  overflows.** The search read the overflow as an optimum: the index stayed at
+  the prior and its variance collapsed, where the mode was at the clip or
+  inside it. It takes a target near 1e100 at a weight past 1e55, or an
+  observation variance as small. On other rows no output moves. Moves:
+  `kalman.*` (PLAN 1110).
+
 - **A prior, a ridge or a step stated in rows follows the weights down to any
   scale.** The rows' mean weight that sizes it stayed where it was once the
   weights fell under about 1e-16 of it: after a gap that had forgotten rows of
@@ -2029,6 +2153,95 @@ functions or window operators, outside the `Moves:` grammar.
   bank again with `horizon_span=0` where the target does not look ahead. A
   builder of `rheon.polars.spec` no longer refuses the combination;
   `ModelBank` does.
+
+- **`marginal`'s `lags` under a `window_size` are held to `max_state_bytes`
+  with all the bytes they set aside** (PLAN 1062). Under a window the lagged
+  moments are kept about a fixed origin, with sums of their own, which the
+  check before the first row left out: 7.5 MB counted at lags 1, 2 and 4,
+  10,000 features and 10 targets, where 14.9 MB are held. A new bank whose
+  `max_state_bytes` is under the whole is now refused, naming the bytes to ask
+  for, and the notice of a spec that gives no cap, and the refusal of a lag
+  past its ceiling, count them too. Under an `embargo`, the rows held for their
+  labels share what the lags leave of the cap, which is now less by those
+  bytes: at lags 1, 2 and 4, two features and one target, 307 bytes. 2.2.0
+  took such a cap; a bank saved by it, or by a release before it, loads and
+  goes on under the cap as it was counted, holding the rows it held, and says
+  so at each load. Its saved spec keeps the choice as one key more,
+  `window_lags_origin` in `pinned`, about 30 bytes, which a new bank does not
+  write. Without a window nothing changes, and no output moves.
+- **`sarima`'s start waits for a level whatever constant carries it** (PLAN
+  1108). A constant feature's coefficient is held to `max_se` in units of the
+  constant's own size, since it has no spread. The start knew a constant by a
+  spread of exactly 0, but `mean(x**2) - mean(x)**2` rounds above 0 for most
+  constants (6.7e-9 as a deviation, for 0.1 over 100 rows), so the standard
+  error was read in that rounding and never held. On an autoregression of 0.8
+  about a level, `max_se` at 0.1, the start opened at row 2,775 with a feature
+  of 1.0 or 0.25, and at rows 72 and 162 with 0.1 and 0.3, on a level not yet
+  known; it now opens at 2,775 with each. A constant is known by its squares
+  about its mean, at most `2**-53` of its squares. That holds for the step a
+  trend such as `0.1 * t` takes under `d = 1`, too, a constant but for the
+  trend's rounding (row 163 before, 2,776 now, as `t` itself), while the
+  trend's values are under about 1e8 of its steps: past that the rounding is
+  read as a spread, as before (`0.1 * (1e9 + t)` opens at row 109). Two things
+  stay as 2.2.0 has them. A feature that varies a little about a mean, with no
+  constant beside it, is read by its spread and opens on its level early (row
+  72 at one part in 1e7 and at one part in 10). And a constant whose
+  coefficient is near 1e-9 does not start, `not_converged`, as 2.2.0's did
+  not where the constant was a power of two (a constant from `2**28` to
+  `2**31` beside a level of 0.5). 2.2.0 has the
+  fault. A fit already started goes on as it did; a state saved while its start
+  still waits is held to the same rule once loaded. A feature that varies, or
+  is 1, moves no bit. Moves: `sarima.*`.
+- **`realized` flags a jump at a tiny `lm_alpha`, and where the count of
+  returns is just above 1** (PLAN 1041). `lm_jump_<t>` read `1 - lm_alpha`,
+  which is 1 in a double for an `lm_alpha` under 5.6e-17: the threshold was
+  infinite and no return was ever a jump, however far. It now reads
+  `lm_alpha` itself: at 1e-17, after 1,001 returns, the flag parts at 18.49
+  deviations. And the level the return's tail is compared with underflowed to
+  0 where Kish's count of the returns is between 1 and about 1.013 at the
+  default `lm_alpha`, as in a window of two rows of weights 1 and 0.004, or
+  under a half-life of 0.13 rows: a return of 1,000 deviations read `false`.
+  The two tails are compared by their logs there, and the flag parts at 731
+  and 132 deviations, the exact edges to 1e-9 (60-digit arithmetic). 2.2.0 has
+  both. Elsewhere a flag moves only where `|lm|` is within rounding of its
+  edge. Moves: `realized.lm_jump_*`.
+
+- **`quantile` no longer runs away after a lasting shift of a feature that
+  varied before it** (PLAN 1017). After one feature moved by 100 of its
+  deviations for good, at a half-life of 500 rows and the default cadence, 30
+  of 40 streams reached errors past 500, up to 2e14, in 2.2.0 too. None does
+  now, and the largest error in the 3,000 rows after the shift is 1.1 at the
+  median stream and 3.3 at the worst, in units of the target whose noise is
+  0.5. It took three or more rows to a solve, so a stream solved on every row
+  was safe: one under `max_rows_between_solves=1`, and one with no half-life
+  or under `lam` unless `solve_every` is set. A feature with one value until
+  it moves, an indicator that turns on for good, is not cured by this and
+  still throws the fit at every cadence (PLAN 1129).
+  - A row outside the smoothing band steps the fit by its side alone, and the
+    step was held to that row's residual, so that the next solve brings the row
+    at most to its target. But all rows between two solves are scored at one
+    fit, and the solve takes the sum of their steps. After such a shift they
+    are nearly the same row over again, so `m` of them moved the fit `m` times
+    as far as one may, and its error there became `1 - m` times itself: -9 a
+    solve at ten rows, -2 at three.
+  - A step is now held to what the rows since the last solve have left of its
+    row's residual, read at the fit the sums already solve to, and is 0 once
+    that fit is past the row's target. It is read only where the row's own
+    step, repeated over the weight learned since the last solve, would pass
+    the target. `huber` and `expectile` do not have the fault, at shifts of 100
+    and 10,000 deviations and up to 50 rows a solve: each of their rows brings
+    its curvature with its step. `glm` did not show it at shifts up to 100 and
+    was not measured past them.
+  - A stream keeps its bits up to its first row whose step is shortened, and
+    every stream solved on every row keeps them all. On streams with no shift
+    the rule still takes hold where a few rows of high leverage come between
+    two solves: at half-lives of 50 rows to none and several rows a solve (the
+    default under a finite half-life; with none, only where `solve_every` is
+    set), in 19 of 256 streams of normal features at equal weights, 37 of 256
+    at log-normal ones and 190 of 256 of heavy-tailed features. The mean
+    distance from the true quantile is 0.995 to 1.003 times what it was in each
+    of 240 cells of such streams.
+  - A saved state goes on under the new rule. Moves: `quantile.*`.
 
 - **A row of weight 0 that begins a session no longer reads a `settled_frac`
   below 0, and a restarted parent no longer hands its coefficients down early**
@@ -2127,6 +2340,39 @@ functions or window operators, outside the `Moves:` grammar.
   to 1, the link's factor there was 0/0, and `se_gate="log_odds"` withheld every
   row that `"probability"` served. The share above a cut is now summed from the
   classes above it. The model is in no release.
+- **The Tweedie deviance is its value wherever that is a double** (PLAN 1097).
+  At `var_power` 12, a target of 1.4e-31 and a mean of 1 it was infinite for
+  6.29e306, and at a target of 0 infinite where `mu^(1 - p)` is; a target of
+  1e308 over a mean of 1e120 at `var_power` 5 gave 0 for 5e-173, over 1e150 at 4
+  gave -1e-300 for 6.7e-143, and a `var_power` past 1e154 could give 0 where it
+  is infinite. It is now formed by logarithms where a term of the sum is past
+  the largest double or `mu^(1 - p)` is below the smallest normal one, and
+  every other row keeps its bits. Moves: `glm.*` and `kalman.*` under
+  `family="tweedie"`, on such rows.
+- **`glm`'s dispersion reads the Tweedie deviance over the same range** (PLAN
+  1118). Under the log link each row's deviance is formed from the fit's Fisher
+  weight `mu^(2 - p)`, by a sum of its own that failed as the one above did:
+  infinite at `var_power` 12 for a target of 1.4e-31 under a mean of 1, and the
+  row was then left out of the dispersion; a tenth short at `var_power` 1.001
+  for a target of 0.9 under a mean of 5e-324, where the weight is below the
+  smallest normal double. Where the sum is not finite, or the weight or
+  `mu^(1 - p)` is below the smallest normal double, it is now the family's
+  deviance; every other row keeps its bits. Moves: `glm.*` under
+  `family="tweedie"` and `link="log"`, on such rows.
+- **`multinomial`'s step that is undone keeps the prior's pull** (PLAN 1105). A
+  step past the largest double is undone and counted in `solve_failures`, as one
+  whose matrix does not factor is, but only the second kept the decay the
+  prior's gradient had taken since the last step; the next step then added the
+  prior back over too few rows. Reached at weights of 1e50 by a feature that goes
+  from 1e-100 to 1e100. The model is in no release.
+- **`ordinal`'s row that gives no step keeps the prior's pull** (PLAN 1115). The
+  decay the prior's gradient has taken since the last step was set to 0 before
+  the row's matrix was factored, so a row whose matrix has no factor, or whose
+  step is past the largest double, lost it, and the next step added the prior
+  back over too few rows. It is now set to 0 by a step that is taken, as
+  `multinomial`'s is. Of 400 streams of 300 rows of one weight at a half-life of
+  2 rows and the default ridge, 17 have a row with no factor under the cloglog
+  link, none under the logit and the probit. The model is in no release.
 - **`kalman` under the log or logit link no longer stops for good after one far
   target** (PLAN 1028). Past an index of ±30 the mean is flat, and the step
   read it as still rising: each row past it moved nothing and took the
@@ -2443,6 +2689,64 @@ functions or window operators, outside the `Moves:` grammar.
   an earlier release goes on the same way. No other size moves. Under
   `covariance_type="diag"` the model keeps no such scale and still withholds.
   Moves: `ew_class.class` and `ew_class.p_*`, on rows that were withheld.
+
+- **`hmm` counts the transition of a row that a state out of reach fits
+  best.** With a transition of exactly 0 the chain can be unable to enter a
+  state on a row. Where that state's density was over 745 nats above those of
+  the states in reach, theirs came to 0 beside it in the count of transitions.
+  The states, the posterior and `weight_sum` took the row, and the counts did
+  not. The densities are now compared among the states in reach, as the
+  posterior and the smoother compare them. A regression with regimes
+  (`target`) gave up its start's fit on such a row, counted in
+  `solve_failures`, and now fits it. Under 745 nats the counts were
+  right, and move by their last bits at most. A saved state loads as before and
+  counts so from its next row; what it missed is not made good.
+  Moves: `hmm.*`, where a transition is exactly 0.
+
+- **`dist_fit` serves positive data rounded to a step far below its level.**
+  With a `resolution`, the `lognormal`, `gamma` and `weibull` families judge
+  and step a fit by the information a rounded row holds, a sum over the bins.
+  The sum took the first 81 bins above `floc` and scored all the rest as eight
+  wide ones. Where the law lay past them its entries were wrong by factors of
+  10 to 1e6 and more. On 4,000 normal rows of mean 100 and standard deviation 1
+  rounded to 1, `lognormal` and `gamma` served nothing (`not_converged`), and
+  `weibull` stayed at its first fit through a shift of 3 standard deviations.
+  - A law that starts at `floc` and is wider than 81 steps, as waiting times
+    recorded to a hundredth of their mean are, was fitted on the same wrong sum.
+    For an exponential at a step of 0.003 to 0.05 of its scale the information
+    was 31 to 38% too large. Those fits served, and they move now.
+  - The sum now starts at the bin of the law's mode and walks both ways until a
+    bin adds nothing, or 80 on a side. What is left is integrated without
+    rounding. Against every bin summed in 30 to 40 digits, from a level of 1 to
+    10,000 standard deviations and a step of 0.16 to 10, the largest error of
+    an entry is under 2e-5. Where the first 81 bins hold the law, the sum is
+    the former one to the bit, but for the `gamma`'s bins of the next point.
+  - The `gamma` family's score of a bin over four of the law's spreads wide was
+    read at too few nodes, in a row's own step as well as in the sum. It was off
+    by 1e-3 of itself at 5 spreads and by 3% at 6, and had the wrong sign and size
+    from 8. It is right to 1e-6 of a spread now, for a bin of any width
+    that holds any of the law.
+  - On the streams above every family serves from row 58 to 90. After the shift
+    it withholds (`not_converged`) for 1,100 to 1,300 rows at a half-life of
+    200, as at a level of 50 spreads in 2.2.0, and then its quantiles are within
+    0.03 standard deviations of scipy's fit of the same weighted rows.
+  - *Saved states* load as before and go on to the bit where the first 81 bins
+    hold the law and, for `gamma`, no bin that holds any of the law to 1e-15 is over
+    `4 / sqrt(a)` wide in `ln(y - floc)`. That is four spreads at the mean and
+    3.5 for a bin 2.5 spreads under it at a shape of 400. From there up to four
+    spreads a row's score moves by at most 2.5e-6 of a spread within three
+    spreads of the mean and 1.1e-5 at four, and an entry of the information by
+    at most 2e-6 of itself, each to the right value. One that served nothing for this reason serves
+    within the rows a new fit takes, and one held at an old fit moves on. A fit
+    started now can differ from a former one by up to 1e-6 of itself (4.5e-8
+    in a parameter, measured) where the start tried a wide law on its way.
+  - A `gamma` row under a `resolution` costs more where the fit served before:
+    75 to 90 microseconds at a level of 50 spreads on x86-64 and 31 to 35 on
+    arm64, where the information's sum reads the bins under the law at more
+    panels. At a shape near the box's edge of 1e6, where 2.2.0 served nothing,
+    a row costs 316 microseconds and 72, most of it the row's own incomplete
+    gamma. `lognormal` and `weibull` rows cost the same or less.
+  Moves: `dist_fit.*` with a `resolution`, in these three families.
 
 - **A windowed `ewm_moments` under `label_clock` loads every state it
   saves.** A row learned late goes among the window's rows in the order of
@@ -3822,6 +4126,20 @@ functions or window operators, outside the `Moves:` grammar.
   `huber.*`, `quantile.*`, `glm.*`.
 
 ### Performance
+
+- **`pca`'s fourth moments turn with its directions under `svd`** (PLAN 907).
+  A row takes `q**2` more dot products of `k` columns for `q` kept directions,
+  summed in eight lanes. Time a row on arm64, best of three runs of nine, load 8, against
+  the build before: `svd` 0% to 7% slower (8 to 200 columns, 2 and 8
+  components), `ccipca` 10% slower at 8 columns and 2 components and within
+  2%, or up to 6% faster, elsewhere, `oja` 1% to 12% faster. The state is the
+  same size. x86 was not timed.
+
+- **`quantile` checks a row's step against the rows since the last solve**
+  (PLAN 1017), which costs a row 0.2% to 0.5% more instructions at 1 to 50
+  features, and no state. Reading what is left of the residual at every row
+  outside the band cost 0.5% to 1.5%, so it is read where the steps could have
+  passed the row's target.
 
 - **`quantile` pays for the level it serves** (PLAN 889). Every prediction
   reads the level from the residuals of the rows learned: after the first rows

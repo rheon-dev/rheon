@@ -25,7 +25,7 @@ name: CI
 # Windows is two images wherever it runs, Server 2025 and Server 2022 (see
 # the matrix), so a public push is seven legs and the full set is nine. Each
 # leg runs in parts (PARTS, in the test job): a public push is 21 test jobs
-# and the full set 30.
+# and the full set 30, spread over three jobs of this file (ONE BUILD, below).
 #
 # The switch is `github.event.repository.private`, tested with `== false` so a
 # missing field -- an event whose payload has no repository -- falls to the
@@ -154,6 +154,109 @@ jobs:
         env:
           UV_NO_SYNC: "1"
 
+  # ONE BUILD of the extension for each macOS and Windows image, and of the
+  # binaries the tests run, handed to that image's pytest shards as an
+  # artifact. Each shard built its own before: on 2.2.0's release (run
+  # 50089747584) the macOS shards spent 25 to 40 minutes building the
+  # extension and 5 to 24 the binaries, and 9 to 14 running tests, eight
+  # times over on the five macOS runners the plan allows; the Windows shards
+  # 21 to 30 and 3 to 4, twelve times over. Linux still builds in each shard:
+  # its build takes 11 to 15 minutes, and a job to wait for would end the
+  # release no sooner. So its legs also keep the build under each Python.
+  #
+  # One build serves every Python: the extension is `abi3-py312`, one file
+  # for 3.12 and up, as the released wheel of each platform is. It is the
+  # build each shard made: `maturin develop --release` and
+  # `tests/cargo_build.py`, from the same lock, at the floor Python.
+  # `scripts/ci_build.py pack` refuses a file that is not abi3 at the floor,
+  # and writes the commit, the compiler and each file's SHA-256 beside them.
+  # A shard runs `restore`, which fails on a missing artifact, another
+  # commit, another platform or another byte, and then on an `import rheon`
+  # that loads any other file. It has no step that builds, and a missing
+  # test binary fails its test (RHEON_TEST_BINARIES, tests/cargo_build.py).
+  #
+  # Two jobs, not one matrix: `needs` waits for a whole matrix, and the
+  # Windows shards would wait for the macOS build. The conditions are the
+  # test matrix's (COST POLICY). Their shards have none of their own: a job
+  # whose `needs` was skipped is skipped.
+  extension-macos:
+    name: extension (${{ matrix.os }})
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || github.event_name == 'schedule' && github.event.repository.private == false
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ github.event.repository.private && 120 || 240 }}
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        os: [macos-latest]
+    env: &extension-env
+      UV_PYTHON: "3.12"
+    steps: &extension-steps
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: the machine this job ran on
+        uses: ./.github/actions/machine-report
+      - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
+      # Before the cache, as in `test`.
+      - name: exclude the build from Defender (Windows)
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        run: |
+          Add-MpPreference -ExclusionPath "$env:GITHUB_WORKSPACE","$env:USERPROFILE\.cargo","$env:USERPROFILE\.rustup"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          cache-on-failure: true
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
+        with:
+          enable-cache: true
+      - run: uv sync --locked --no-install-project
+      - name: build the extension
+        run: uv run --no-sync maturin develop --release -m crates/rheon-py/Cargo.toml
+      # One at a time, and before any pytest worker holds memory: on Windows
+      # rustc ran out of it building one inside the two-worker run ("memory
+      # allocation of 5308432 bytes failed", CI on ecf36f0a4).
+      - name: build the test binaries
+        run: uv run --no-sync python tests/cargo_build.py --out built/binaries
+      - name: what was built, from which commit
+        run: uv run --no-sync python scripts/ci_build.py pack built
+      # No wheel and no `.tar.gz` in it: the release's upload to PyPI
+      # collects those from its artifacts. Kept two weeks, past the week in
+      # which a release may accept this run (scripts/accepted_run.py).
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: extension-${{ matrix.os }}
+          path: built
+          if-no-files-found: error
+          retention-days: 14
+      # The account alone, which a release reads for the compiler.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: built-by-${{ matrix.os }}
+          path: built/manifest.json
+          if-no-files-found: error
+          retention-days: 14
+
+  extension-windows:
+    name: extension (${{ matrix.os }})
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || github.event_name == 'schedule'
+      || (github.event_name == 'push' || github.event_name == 'pull_request')
+      && github.event.repository.private == false
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ github.event.repository.private && 120 || 240 }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-2022]
+    env: *extension-env
+    steps: *extension-steps
+
   # The first-ever CI run died here with `ld terminated with signal 7 [Bus
   # error]` on ubuntu, on two test binaries linking one second apart. That is
   # resource exhaustion during concurrent linking, not a code fault: this
@@ -189,10 +292,15 @@ jobs:
   # The Rust tests leave rheon-py out (below), so no Python is in their
   # build and they run once per OS, at the floor Python; the Python tests run
   # on every OS and Python the matrix names, as before.
+  #
+  # Three jobs hold the parts, with the same steps (a YAML anchor): `test`
+  # has the Rust tests of every OS and Linux's shards, and waits for
+  # nothing; `test-macos` and `test-windows` have those shards, and wait for
+  # their build (ONE BUILD, above).
   test:
     name: test (${{ matrix.os }}, Python ${{ matrix.python }}, ${{ matrix.part == 'rust' && 'Rust' || format('pytest {0}', matrix.part) }})
     runs-on: ${{ matrix.os }}
-    permissions:
+    permissions: &test-permissions
       contents: read
       # The oracle runs' dataset artifact (.github/actions/last-datasets).
       actions: read
@@ -237,22 +345,26 @@ jobs:
         # version between on Linux. Quoted, since YAML reads 3.10 as 3.1.
         python: ["3.12", "3.14"]
         # PARTS, above: `rust`, then pytest's shards 1 to SHARDS (the job's
-        # env). The exclusions leave each OS its count of shards and the
-        # Rust tests at the floor alone; tests/test_ci_cost_policy.py
-        # expands the matrix and holds every OS and Python to all of its
-        # shards.
-        part: [rust, 1, 2, 3, 4]
+        # env). The exclusions leave the Rust tests at the floor alone, and
+        # Linux its shards alone; tests/test_ci_cost_policy.py expands this
+        # matrix and the two below, and holds every OS and Python to all of
+        # its shards.
+        part: [rust, 1, 2]
         exclude:
           - python: "3.14"
             part: rust
-          - os: ubuntu-latest
-            part: 3
-          - os: ubuntu-latest
-            part: 4
+          - os: macos-latest
+            part: 1
+          - os: macos-latest
+            part: 2
           - os: windows-latest
-            part: 4
+            part: 1
+          - os: windows-latest
+            part: 2
           - os: windows-2022
-            part: 4
+            part: 1
+          - os: windows-2022
+            part: 2
         include:
           - os: ubuntu-latest
             python: "3.13"
@@ -260,7 +372,7 @@ jobs:
           - os: ubuntu-latest
             python: "3.13"
             part: 2
-    env:
+    env: &test-env
       UV_PYTHON: ${{ matrix.python }}
       # pytest's shards on this OS: PARTS, above.
       SHARDS: ${{ startsWith(matrix.os, 'macos') && 4 || startsWith(matrix.os, 'windows') && 3 || 2 }}
@@ -273,7 +385,7 @@ jobs:
         .cache/benchmarks
         .cache/strd
         .cache/rdatasets
-    steps:
+    steps: &test-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # First, so a failure names its machine: a runner label is a pool of
       # CPUs (AVX-512 or not, any L3), and on Windows the math library
@@ -311,6 +423,7 @@ jobs:
           Add-MpPreference -ExclusionPath "$env:GITHUB_WORKSPACE","$env:USERPROFILE\.cargo","$env:USERPROFILE\.rustup"
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        if: matrix.part == 'rust' || runner.os == 'Linux'
         with:
           # A cold Windows job spends ~70 of its ~80 minutes compiling, and by
           # default rust-cache skips its save step when the job fails -- so a
@@ -324,7 +437,7 @@ jobs:
           # save kept its own profile's. On 2026-12-11 (run 48723024042) the
           # shards had saved it, so the Windows Rust part restored 1.4 GB it
           # could not use and compiled every dependency again, 16 of its 89
-          # minutes.
+          # minutes. A shard that builds nothing keeps none.
           key: ${{ matrix.part == 'rust' && 'rust-tests' || 'extension' }}
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
@@ -429,18 +542,33 @@ jobs:
         run: df -h /
 
       - name: build the extension
-        if: matrix.part != 'rust'
+        if: matrix.part != 'rust' && runner.os == 'Linux'
         run: uv run --no-sync maturin develop --release -m crates/rheon-py/Cargo.toml
 
-      # The binaries the tests run (the command line and three examples,
+      # The binaries the tests run (the command line and the examples,
       # tests/cargo_build.py), built here, one at a time, before pytest's
-      # workers hold their memory: on Windows rustc ran out of memory
-      # building one inside the two-worker run ("memory allocation of
-      # 5308432 bytes failed", CI on ecf36f0a4). Each fixture's own build is
-      # then cargo's freshness check.
+      # workers hold their memory. Each fixture's own build is then cargo's
+      # freshness check.
       - name: build the test binaries
-        if: matrix.part != 'rust'
+        if: matrix.part != 'rust' && runner.os == 'Linux'
         run: uv run --no-sync python tests/cargo_build.py
+
+      # Elsewhere both come from this image's `extension` job (ONE BUILD,
+      # above). Neither step may be skipped or continue on an error.
+      - name: the build of this commit
+        if: matrix.part != 'rust' && runner.os != 'Linux'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: extension-${{ matrix.os }}
+          path: ${{ runner.temp }}/built
+      - name: hold it to this commit and install it
+        if: matrix.part != 'rust' && runner.os != 'Linux'
+        run: uv run --no-sync python scripts/ci_build.py restore "${{ runner.temp }}/built"
+      # What the build left behind for the tests that ask cargo about the
+      # lock (`cargo metadata --offline`): the crates' sources.
+      - name: the crates of the lock
+        if: matrix.part != 'rust' && runner.os != 'Linux'
+        run: cargo fetch --locked
 
       # This part's shard of the suite (PARTS, above).
       #
@@ -493,6 +621,9 @@ jobs:
           # means every copy failed: it fails, naming the set
           # (tests/offline_skips.py).
           RHEON_DATASETS_RESTORED: "1"
+          # Where `restore` left the test binaries: set, a test takes its
+          # binary from here or fails, and builds nothing.
+          RHEON_TEST_BINARIES: ${{ runner.os != 'Linux' && format('{0}/built/binaries', runner.temp) || '' }}
           COVERAGE_FILE: ${{ runner.temp }}/coverage/.coverage.${{ matrix.part }}
         run: uv run --no-sync pytest --shard ${{ matrix.part }}/${{ env.SHARDS }} -n ${{ runner.os == 'Windows' && '2' || 'auto' }} --dist worksteal -m "not soak and not oracle_grid and not serial" ${{ runner.os == 'Linux' && matrix.python == '3.12' && '--cov=rheon --cov-report=' || '' }}
       - name: pytest serial
@@ -502,6 +633,7 @@ jobs:
           RHEON_BUDGETS_OUT: ${{ runner.temp }}/budgets
           RHEON_RSS_HELD: ${{ matrix.os != 'windows-2022' }}
           RHEON_DATASETS_RESTORED: "1"
+          RHEON_TEST_BINARIES: ${{ runner.os != 'Linux' && format('{0}/built/binaries', runner.temp) || '' }}
           COVERAGE_FILE: ${{ runner.temp }}/coverage/.coverage.${{ matrix.part }}.serial
         run: uv run --no-sync pytest --shard ${{ matrix.part }}/${{ env.SHARDS }} -m "not soak and not oracle_grid and serial" ${{ runner.os == 'Linux' && matrix.python == '3.12' && '--cov=rheon --cov-report=' || '' }} || [ $? -eq 5 ]
 
@@ -540,6 +672,38 @@ jobs:
         if: runner.os == 'Linux' && matrix.python == '3.12' && matrix.part == 1
         with:
           path: docs/_build/html
+
+  # pytest's shards on macOS and on Windows: `test`'s steps, on the build of
+  # their image's `extension` job.
+  test-macos:
+    name: test (${{ matrix.os }}, Python ${{ matrix.python }}, ${{ format('pytest {0}', matrix.part) }})
+    needs: extension-macos
+    runs-on: ${{ matrix.os }}
+    permissions: *test-permissions
+    timeout-minutes: ${{ github.event.repository.private && 120 || 355 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest]
+        python: ["3.12", "3.14"]
+        part: [1, 2, 3, 4]
+    env: *test-env
+    steps: *test-steps
+
+  test-windows:
+    name: test (${{ matrix.os }}, Python ${{ matrix.python }}, ${{ format('pytest {0}', matrix.part) }})
+    needs: extension-windows
+    runs-on: ${{ matrix.os }}
+    permissions: *test-permissions
+    timeout-minutes: ${{ github.event.repository.private && 120 || 355 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-2022]
+        python: ["3.12", "3.14"]
+        part: [1, 2, 3]
+    env: *test-env
+    steps: *test-steps
 
   # The Python coverage, reported and never gating: Linux at the floor
   # Python runs the suite in shards, each under `--cov`, so the figure is
@@ -590,8 +754,10 @@ jobs:
   # three hours and stop at their first failing step, and this answer is
   # wanted in the build's time. The build is the test job's: the same
   # toolchain, disk and Defender steps, and `maturin develop --release`; the
-  # sync leaves the project out, so the extension is compiled once. The
-  # newest release comes from PyPI into a venv of its own beside this
+  # sync leaves the project out, so the extension is compiled once. On macOS
+  # it is `extension-macos`'s, in `bits-macos` below: a second build held one
+  # of the five macOS runners for 36 minutes. Linux and Windows build here,
+  # so their answer waits for no other job. The newest release comes from PyPI into a venv of its own beside this
   # environment's Polars, and the workload (scripts/release_probe.py, every
   # spec on four streams, with a count of each hard path it reaches) runs
   # under both, about 2 seconds a build on an M-series Mac.
@@ -611,21 +777,17 @@ jobs:
       fail-fast: false
       matrix:
         os: >-
-          ${{ github.event_name == 'workflow_dispatch'
-              && fromJSON('["ubuntu-latest", "macos-latest", "windows-latest"]')
-           || github.event_name == 'schedule' && github.event.repository.private == false
-              && fromJSON('["ubuntu-latest", "macos-latest", "windows-latest"]')
-           || github.event_name == 'schedule'
+          ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
               && fromJSON('["ubuntu-latest", "windows-latest"]')
            || (github.event_name == 'push' || github.event_name == 'pull_request')
               && github.event.repository.private == false
               && fromJSON('["ubuntu-latest", "windows-latest"]')
            || fromJSON('["ubuntu-latest"]') }}
-    env:
+    env: &bits-env
       # The floor, as the lint job names it, and the interpreter the
       # release's venv takes too.
       UV_PYTHON: "3.12"
-    steps:
+    steps: &bits-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: the machine this job ran on
         uses: ./.github/actions/machine-report
@@ -641,6 +803,7 @@ jobs:
         run: |
           Add-MpPreference -ExclusionPath "$env:GITHUB_WORKSPACE","$env:USERPROFILE\.cargo","$env:USERPROFILE\.rustup"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        if: runner.os != 'macOS'
         with:
           cache-on-failure: true
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
@@ -649,11 +812,34 @@ jobs:
           enable-cache: true
       - run: uv sync --locked --no-install-project
       - name: build the extension
+        if: runner.os != 'macOS'
         run: uv run --no-sync maturin develop --release -m crates/rheon-py/Cargo.toml
+      - name: the build of this commit
+        if: runner.os == 'macOS'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: extension-${{ matrix.os }}
+          path: ${{ runner.temp }}/built
+      - name: hold it to this commit and install it
+        if: runner.os == 'macOS'
+        run: uv run --no-sync python scripts/ci_build.py restore "${{ runner.temp }}/built"
       # Gating: no `--report`, no `continue-on-error`. The declared moves,
       # the additions and each path's count go to the job summary.
       - name: every output against the newest release, bit for bit
         run: uv run --no-sync python scripts/compare_release.py
+
+  bits-macos:
+    name: outputs against the newest release, bit for bit (${{ matrix.os }})
+    needs: extension-macos
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        os: [macos-latest]
+    env: *bits-env
+    steps: *bits-steps
 
   # Publishes the reference the test job built to GitHub Pages, on every
   # push to main that passed, at https://rheon-dev.github.io/rheon/.
@@ -661,9 +847,14 @@ jobs:
   # Source: GitHub Actions — no starter workflow); if it is not, the site
   # lookup fails and the job skips the deploy with a notice rather than
   # failing a green run over a setting. The build itself was checked above.
+  # The conditions name the results: the Windows shards are skipped on a push
+  # to a private repository, and a skipped `needs` would skip this job too.
   docs:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: test
+    if: >-
+      !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+      && needs.test.result == 'success'
+      && (needs.test-windows.result == 'success' || needs.extension-windows.result == 'skipped')
+    needs: [test, extension-windows, test-windows]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

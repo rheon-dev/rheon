@@ -402,7 +402,9 @@ def arf_regressor(
     ``min_weight``, and residual diagnostics live in :mod:`rheon.spec`.
     ``half_life``, ``lam``, ``min_settled_frac``, and linear-only switches are
     refused. Zero-weight rows predict without learning, and a null target
-    skips learning for that target's forest alone.
+    skips learning for that target's forest alone. The scale of ``weight`` reaches the
+    predictions: the default perceptron's step grows with a row's raw weight. Divide
+    ``weight`` by a typical value, so that it is about 1.
 
     ``targets``
         One or more numeric target columns, each fitted with its own forest.

@@ -119,7 +119,7 @@ Streaming principal components updated one row at a time in memory linear in fea
 | **Inputs & outputs** | `features` (no `targets`), `n_components` → `pc<j>_var`, `pc<j>_share`, `pc<j>_loading_<f>`, `pc<j>_score`. |
 | **Cost & state** | $O(q^2 k)$ (`"svd"`) or $O(q k)$ (`"ccipca"`, `"oja"`) per row; $O(q k)$ state (linear in columns). |
 | **Decay & window** | `half_life` decays implicit covariance trace and directions; refuses `window_size`. |
-| **Warm-up & gates** | Default `min_weight=0`; withholds individual components as `not_separated` until Anderson's eigenvalue-gap test passes. |
+| **Warm-up & gates** | Default `min_weight=0`; writes each variance and share from its first rows, and withholds a component's loadings and score as `not_separated` until its gaps to its neighbors are past their sampling error. |
 
 Use `pca` to track top directions, explained variances, and per-row projections when `k` is too large to maintain a `k x k` covariance matrix per group. State takes `8 (2 + 3k + qk + 2q)` bytes for `k` features and `q` tracked directions (plus one guard direction when budget allows). For `2,000` columns and `12` components, that is `256,224` bytes versus `16 MB` for `ew_cov`. For a few hundred columns or fewer, [`ew_cov`](#ew_cov--exponentially-weighted-moments)'s `pca` computes exact eigenvectors of the full covariance matrix and supports hard windows.
 
@@ -135,9 +135,32 @@ All three algorithms track weight `W`, squared weight sum `Q`, mean `m`, and cov
 
 #### When a component is written
 
-An eigenvector tied with a neighboring eigenvalue is unidentifiable because any rotation within their subspace fits equally well. Component `j` therefore emits only when it passes Anderson's (1963) likelihood-ratio separation test against both adjacent eigenvalues. At Kish's effective count `n`, `(n - 1) ln(((l + m)/2)^2 / (l m))` must exceed `9.21` (99th percentile of chi-squared with two degrees of freedom) times `1 + κ`. For elliptical distributions with kurtosis `κ` (Muirhead and Waternaux 1980), estimating `κ` from pooled fourth moments `Σ m4 / (3 Σ l²)` (floored at normal) calibrates false separation rates. On tied multivariate `t(5)` streams, the unscaled test falsely opened on `13` to `15%` of `4,000` draws, while the scaled test held near `1%`. No fixed row floor is needed: early rows wait naturally while `n` is small, and genuine ties remain withheld with `withheld_reason = "not_separated"`.
+**A component's variance and share are written from its first rows**, once Kish's effective count `n` exceeds `j + 1`. A tie does not withhold them: the `j`-th largest eigenvalue is a continuous function of the covariance, tie or none. At a tie the two sample values are pushed apart, each by about one standard error.
 
-Unlike `"svd"` and `"ccipca"`, `"oja"` tracks variances along moving vectors with effective rate `c/t` (`c = learning_rate / tr` per unit variance). Directions converge faster than sampling noise shrinks only when `c` times the gap to a neighbor exceeds `1/2`. Below that threshold, convergence lag mimics an eigenvalue gap. Across `20` features with variances `4, 4, 1, ...` at default gain (`4 · 3/26 = 0.46`), tied components leaked on `3` of `8` seeds. `"oja"` therefore additionally requires `learning_rate · gap / tr > 1/2` against each neighbor (otherwise emitting `"not_separated"`). High-dimensional streams with smaller gap-to-trace ratios require a larger `learning_rate`.
+**Its loadings and score wait until the component is told apart from both neighbors.** An eigenvector tied with a neighboring eigenvalue is unidentifiable, because any rotation within their subspace fits equally well. For variances `l >= m` with gap `g = l - m`, two conditions must hold at `9.21`, the 99th percentile of chi-squared with two degrees of freedom:
+
+| condition | what it asks |
+|---|---|
+| `(n - 1) ln(((l + m)/2)^2 / (l m)) > 9.21` | the two eigenvalues differ, by Anderson's (1963) likelihood ratio, which assumes normal rows |
+| `n g^2 / V > 9.21`, with `V = F_l + F_m - (2/3) sqrt(F_l F_m) - g^2` | the gap is past its own sampling error, read from `F_j`, the decayed mean of the rows' fourth powers along component `j` |
+
+Under `"svd"`, `F_j` is carried through each turn of the directions by a rule that is exact for a change of order and approximate for a turn. On normal rows it stays within a few percent of the rows' own fourth powers. On `t(4)` rows it is usually within a factor of 2, and at times off by a factor of 5 or more.
+
+The second condition is what makes the test safe on heavy tails. One row cannot pass it: a row that holds nearly all the variance has `n g^2 / V` near 1 whatever its size. With one factor of variance 6 over 49 equal ones, multivariate `t(5)` rows, and a half-life of 250, the second direction is a tie, and it was written on 0 of 60,000 rows (8 seeds). No fixed row floor is needed: early rows wait naturally while `n` is small, and a tie is withheld with `withheld_reason = "not_separated"` while both of its variances are eigenvalue estimates. Without decay, under `"svd"` with fewer components than columns, the last kept direction's variance is not one (see the third case below).
+
+**Heavy tails cost waiting time.** On that stream the first direction, which is real, is written on 80% of rows and first at row 328 (median). With 200 columns it is written on under 1% of rows. Without decay, more rows open it. Under a decay only a longer half-life does, because `n` stops near `(1 + λ)/(1 - λ)`. The test reads the error of the variances' gap, which is wider than the direction's own error, so on heavy tails it also withholds sound directions. With two factors over 50 columns, `t(4)` rows, and a half-life of 60, the first direction is written on 59% of rows. Four in five of the withheld ones are within 20 degrees of the truth.
+
+**A written direction is told apart, not exact.** With more columns than effective rows it can be far off and still written. One factor of variance 6 over 199 unit columns at a half-life of 60 is written on 94% of normal rows, 29 degrees from the truth.
+
+**A single far row withholds the directions while it is remembered.** Its fourth power takes about twice as many half-lives to fade as its variance: 33 half-lives for a row 10,000 times the others at `half_life=250`. Without decay the directions can stay withheld for good. Clip such rows before they reach the model.
+
+**Three cases are not caught.**
+
+- **A far row whose own variance falls slowly past a component's**, as it does without decay and can at a half-life of 250. The two directions turn into each other over many rows, and the far row's can be written meanwhile. A row 100 times the others at row 1,000, with factors of variance 8 and 4, had its direction written in 11 of 12 seeds without decay, on 850 to 2,350 of the next 5,000 rows. At a half-life of 250 it was written in 7 of 12, on 66 to 543.
+- **The component that took the far row's place** keeps that row's fourth moment after such a crossing, and can stay withheld long after the row has gone. In one of 8 undecayed `t(5)` streams, a first direction that ended 7 degrees from the truth was written on none of 7,500 rows.
+- **A tie with the last kept direction, without decay**, under `"svd"` with fewer components than columns. That direction's variance reads low, so the tie can look like a gap. With variances 6, 3, 3 over 47 unit columns and two components, the tied direction was written on 9% of normal rows and 29% of `t(5)` rows; at a half-life of 250, on 0.6% and 1.7%.
+
+Unlike `"svd"` and `"ccipca"`, `"oja"` tracks variances along moving vectors with effective rate `c/t` (`c = learning_rate / tr` per unit variance). Directions converge faster than sampling noise shrinks only when `c` times the gap to a neighbor exceeds `1/2`. Below that threshold, convergence lag mimics an eigenvalue gap. Across `20` features with variances `4, 4, 1, ...` at default gain (`4 · 3/26 = 0.46`), tied components leaked on `3` of `8` seeds. `"oja"` therefore additionally requires `learning_rate · gap / tr > 1/2` against each neighbor before it writes any of the component's fields, its variance included (otherwise emitting `"not_separated"`). High-dimensional streams with smaller gap-to-trace ratios require a larger `learning_rate`.
 
 #### Checked against
 

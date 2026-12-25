@@ -63,56 +63,104 @@
 //! A direction not yet started takes the deviation's residual against the
 //! started ones, as `ccipca`'s does.
 //!
-//! **Which components are emitted, and when.** Component `j` is emitted
-//! while the data tells it apart from its neighbors: two components whose
-//! eigenvalues are equal are not identified, any rotation of the two being
-//! as good, and two whose sample eigenvalues differ by no more than their
-//! sampling error may be equal. The test is the likelihood ratio for the
-//! equality of two eigenvalues of a normal covariance (Anderson 1963), with
-//! `N` Kish's effective number of rows, `W^2 / sum w^2` under the weights
-//! and the decay:
+//! A row whose deviation is so far out that the history's spread is under
+//! its rounding starts `ccipca`'s and `oja`'s directions again, as the first
+//! rows do: a turned direction would keep part of its old place, and read
+//! the row's variance short by the turn.
+//!
+//! **What is emitted, and when.** The variance along component `j`, and its
+//! share of the trace, once `N`, Kish's effective number of rows `W^2 / sum
+//! w^2` under the weights and the decay, exceeds `j + 1`: `N` rows span at
+//! most `N - 1` dimensions, so before that the variance is 0 by the count of
+//! the rows and no estimate. A tie does not withhold it: the `j`-th largest
+//! eigenvalue is a continuous function of the covariance, tie or none. (At a
+//! tie the two sample values are pushed apart, each by about one standard
+//! error.)
+//!
+//! The direction, and the row's score on it, while the data also tells the
+//! component apart from its neighbors, the one above it and the one below:
+//! two components whose eigenvalues are equal are not identified, any
+//! rotation of the two being as good. For the pair `l >= m` it asks two
+//! things, each at `c = 9.2103`, the 99th percentile of the chi-squared
+//! distribution with 2 degrees of freedom:
 //!
 //! ```text
-//! (N - 1) ln( ((l + m) / 2)^2 / (l m) )  >  (1 + kappa) 9.2103   (chi-squared, 2 df, at 1%)
+//! (N - 1) ln( ((l + m) / 2)^2 / (l m) )  >  c         (the eigenvalues differ)
+//! N g^2  >  c V,   g = l - m                          (the gap is past its own error)
+//! V = F_l + F_m - (2/3) sqrt(F_l F_m) - g^2
 //! ```
 //!
-//! for `j` and the component above it, and for `j` and the one below,
-//! where `1 + kappa` scales the critical value: the statistic is
-//! chi-squared for normal rows and `1 + kappa` times one for an elliptical
-//! law of kurtosis parameter `kappa` (Muirhead and Waternaux 1980), so on
-//! heavy tails the normal test's size grows (measured at a tie, 4,000
-//! draws: multivariate t(8) rows passed 9.21 on 4.6% of draws, t(5) on 13
-//! to 15%). `kappa` is read from the rows themselves, the kept directions'
-//! pooled standardized fourth moment, `1 + kappa = sum m4_j / (3 sum
-//! l_j^2)`, `m4_j` the mean of `(e_j . d)^4` under the recursion the
-//! variance along `e_j` takes; never below the normal's 1, where a lighter
-//! tail would loosen the test on its estimate's small-sample bias alone
-//! (a sample's kurtosis reads low on few rows). With it the size at a tie
-//! was 1.05% at t(5) on 200 rows, 0.78% on 2,000, and 0.90% and 0.97% on
-//! normal rows. A fourth power passes the largest double from a deviation
-//! of about `1e77` along a direction, inside the inputs' range, so the
-//! `m4_j` are kept as the moments of `(e_j . d) 2^-s`, beside the exponent
-//! `s`: 0, the plain arithmetic, while they stay inside the doubles, and
-//! moved by an exact power of two past that and back once they fit again.
-//! The ratio is read with its numerator and denominator taken by one power
-//! of two, so the same rows in any unit read the same `1 + kappa`, to the
-//! bit wherever the plain arithmetic would have stayed inside the doubles.
-//! A
-//! neighbor of no variance (below the trace's rounding) is told apart once
-//! `N` exceeds the rows that could leave it at none, `N > i + 1` for the
-//! neighbor at index `i`, since `N` rows span at most `N - 1` dimensions.
-//! Under a decay `N` stops near `(1 + lam)/(1 - lam)`, so a component whose
-//! neighbor at index `i` has no variance is never written while that is at
-//! most `i + 1`: for `i = 2`, at a half-life of a row or less (2.7 at 0.9
-//! rows). The rows of positive weight would not stop there, but they count
-//! a row decayed to nothing as one that spans the data.
+//! The first is the likelihood ratio for the equality of two eigenvalues of
+//! a normal covariance (Anderson 1963). It assumes normal rows, and heavy
+//! tails or one far row pass it. The second assumes no law: `F_j` is the
+//! mean of `(e_j . d)^4` under the recursion the variance along `e_j` takes,
+//! and `V` estimates the variance of `(e_l . d)^2 - (e_m . d)^2`, whose mean
+//! `g` is: its mean square less `g^2`, the cross moment `E[p_l^2 p_m^2]`
+//! taken as an elliptical law has it, `sqrt(F_l F_m) / 3`. So the second is
+//! `g`'s `t` statistic squared.
+//!
+//! One row cannot pass it. Where a single row of size `s` along its own
+//! direction holds nearly all the variance, `l = s^2/N` and `F_l = s^4/N`,
+//! so `N g^2 / V` is `N / (N - 1)`, about 1 whatever `s` is, against 9.21:
+//! some nine rows have to agree on a direction before it is written.
+//!
+//! A neighbor of no variance (at or below the trace's rounding) has no
+//! ratio. In place of the first condition `N` must exceed the rows that
+//! could leave it at none, `N > i + 1` for the neighbor at index `i`; the
+//! second stays as it is, since a row far enough out leaves every other
+//! direction under the trace's rounding. On normal rows, `F = 3 l^2`, the
+//! second is then `N > 2 c`, 18.4 rows. Under a decay `N` stops near `(1 +
+//! lam)/(1 - lam)`, so at a half-life of about 6 rows or less no direction
+//! is written on normal rows. `V` is not above 0 where `F_l` is near `l^2`
+//! (rows all of one size along `e_l`) with `F_m` far above `m^2`, or where
+//! the fourth powers are under the smallest double (deviations below about
+//! `1e-77`): the first condition then decides alone.
+//!
 //! `j` itself needs a variance above the trace's rounding. One direction
 //! more than `n_components` is kept so the last emitted component has a
 //! neighbor to be told apart from. No count of rows enters: the first rows
-//! are withheld because `N` is small, and a stream whose spectrum has a tie
-//! is withheld at the tie for as long as the test cannot tell it apart.
-//! Under `svd` truncated below the data's rank the kept neighbor's
-//! variance is an underestimate, so the gap reads wider than it is.
+//! are withheld because `N` is small, and under a decay `N` stops growing, so
+//! what it withholds there more rows do not cure. A tie is withheld while
+//! both its variances are eigenvalue estimates. Under `svd` truncated below
+//! the data's rank the last kept direction's is an underestimate without
+//! decay, so a tie with it can read as a gap: variances 6, 3, 3 over 47 unit
+//! columns, two components, wrote the tied direction on 9% of normal rows
+//! and 29% of t(5) rows, and at a half-life of 250 on 0.6% and 1.7%.
+//!
+//! **The fourth moments** are stepped after the directions, `F' = a F + a b
+//! p^4`, so a direction a row has just made holds that row's own fourth
+//! power. `p` is `e_j' . d`, the row on the direction as it now stands, for
+//! `svd` and `ccipca`, and for `oja` the projection its variance took.
+//! `svd` turns its directions among one another and sorts them, so a moment
+//! left at its place would be read along another direction: a far row's own
+//! direction, sinking below the stream's as it is forgotten, would find a
+//! moment that never saw the row. Its moments are carried first,
+//!
+//! ```text
+//! sqrt(F_j) <- sum_i (e_j' . e_i)^2 sqrt(F_i)
+//! ```
+//!
+//! exact for a change of order. For a turn it is the value an elliptical
+//! law's moments take, and it adds the squares of the turn's coefficients
+//! where the rows' own fourth powers add the coefficients: two steps give
+//! `c1² c2² + s1² s2²` where one rotation gives `(c1 c2 - s1 s2)²`. A turn
+//! made over many small steps therefore leaves each slot its moment while
+//! the directions change places: where a far row's own variance falls slowly
+//! past a component's, as it does without decay and can under a long
+//! half-life, the far row's direction can be written meanwhile, and the
+//! component that took its slot holds the far row's moment, and can stay
+//! withheld long after the row has gone. A row 100 times the others at row
+//! 1,000, factors of variance 8 and 4, had its direction written in 11 of 12
+//! seeds without decay, on 850 to 2,350 of the next 5,000 rows, and in 7 of
+//! 12 at a half-life of 250, on 66 to 543.
+//!
+//! A fourth power passes the largest double from a deviation of about `1e77`
+//! along a direction, inside the inputs' range, so the moments are kept as
+//! those of `(e_j . d) 2^-s`, beside the exponent `s`: 0, the plain
+//! arithmetic, while they stay inside the doubles, and moved by an exact
+//! power of two past that and back once they fit again. The test takes
+//! every term by one power of two, so the same rows in any unit read the
+//! same.
 //!
 //! **`oja` is emitted only where its rate finds the direction.** The test
 //! is of two eigenvalue estimates. `svd`'s and `ccipca`'s variances are
@@ -311,6 +359,7 @@ struct Scratch {
     d: Vec<f64>,
     u: Vec<f64>,
     v: Vec<f64>,
+    p: Vec<f64>,
     old: Vec<f64>,
     stack: Vec<f64>,
     norms: Vec<f64>,
@@ -338,8 +387,8 @@ pub struct StreamPca {
     /// The variance along each direction, in the mean form.
     vals: Vec<f64>,
     /// The fourth moment along each direction, `(e_j . d)^4` under the
-    /// recursion its variance takes: the rows' kurtosis the gap test is
-    /// scaled by (the module docs). Kept as the moments of `(e_j . d) 2^-s`,
+    /// recursion its variance takes: what the gap test reads the gap's own
+    /// error from (the module docs). Kept as the moments of `(e_j . d) 2^-s`,
     /// so the fourth moments are `fourth · 16^s`, `s` [`Self::fourth_scale`].
     fourth: Vec<f64>,
     /// The power of two `fourth` is kept at: 0, and not written, while the
@@ -404,67 +453,19 @@ impl StreamPca {
     /// docs' rule), from the state as it stands.
     pub fn separated(&self, j: usize) -> bool {
         let tr = self.trace();
-        let n = self.n_kish();
-        separated(
-            &self.vals,
-            j,
+        let gaps = self.gaps(self.n_kish(), tr);
+        gaps.separated(j) && self.rate_finds(j, tr)
+    }
+
+    /// What the gap test reads, at Kish's `n` and the trace `tr`.
+    fn gaps(&self, n: f64, tr: f64) -> Gaps<'_> {
+        Gaps {
+            vals: &self.vals,
+            fourth: &self.fourth,
+            scale: self.fourth_scale,
             n,
-            tr,
-            self.cfg.n_features,
-            self.kurtosis_scale(),
-        ) && self.rate_finds(j, tr)
-    }
-
-    /// `1 + kappa`, the factor by which the rows' tails stretch the gap
-    /// test's statistic (Muirhead and Waternaux 1980): the kept directions'
-    /// pooled standardized fourth moment, `sum m4_j / (3 sum l_j^2)`, read
-    /// as `1` for normal rows and never below it (the module docs). `1`
-    /// before a direction has a variance.
-    pub fn kurtosis_scale(&self) -> f64 {
-        let (mut m4, mut l2) = (0.0, 0.0);
-        for (l, f) in self.vals.iter().zip(&self.fourth) {
-            if *l > 0.0 {
-                m4 += f;
-                l2 += l * l;
-            }
+            floor: tr * f64::EPSILON * self.cfg.n_features as f64,
         }
-        if self.fourth_scale != 0 || !(l2.is_finite() && m4.is_finite()) {
-            return self.kurtosis_scale_scaled();
-        }
-        let r = m4 / (3.0 * l2);
-        if r > 1.0 { r } else { 1.0 }
-    }
-
-    /// [`Self::kurtosis_scale`] where the fourth moments are kept at a power
-    /// of two, or the variances' squares pass the largest double: the same
-    /// ratio with its numerator and denominator taken by the same power of
-    /// two, `2^-2e` with `2^e` above the largest variance, so it rounds as
-    /// the plain one does wherever that one stays inside the doubles, and is
-    /// the same number for the same rows in any unit. Read as 1 where its
-    /// numerator underflows, and infinite, no gap passing, where it
-    /// overflows: tails past the doubles' reach.
-    #[cold]
-    #[inline(never)]
-    fn kurtosis_scale_scaled(&self) -> f64 {
-        let top = self
-            .vals
-            .iter()
-            .fold(0.0_f64, |m, l| if l.is_finite() { m.max(*l) } else { m });
-        if top <= 0.0 {
-            return 1.0;
-        }
-        let (_, e) = crate::held_median::frexp(top);
-        let (mut m4, mut l2) = (0.0, 0.0);
-        for (l, f) in self.vals.iter().zip(&self.fourth) {
-            if *l > 0.0 {
-                m4 += f;
-                let ls = crate::sqsum::ldexp(*l, -e);
-                l2 += ls * ls;
-            }
-        }
-        let num = crate::sqsum::ldexp(m4, 4 * i64::from(self.fourth_scale) - 2 * e);
-        let r = num / (3.0 * l2);
-        if r > 1.0 { r } else { 1.0 }
     }
 
     /// Whether the method's own rate has found component `j` against its
@@ -490,19 +491,25 @@ impl StreamPca {
         }
         let tr = self.trace();
         let n = self.n_kish();
-        let tails = self.kurtosis_scale();
+        let gaps = self.gaps(n, tr);
         // The unbiased factor under unequal weights, `W^2 / (W^2 - sum w^2)`
         // (scikit-learn's `n - 1` at unit weights).
         let w2 = w * w;
         let unbias = w2 / (w2 - self.q_sum);
         for j in 0..r {
-            if !(separated(&self.vals, j, n, tr, k, tails) && self.rate_finds(j, tr)) {
+            // The rows span at most `N - 1` dimensions, so fewer hold no
+            // `j`-th variance; `oja`'s are eigenvalues only where its rate
+            // finds the direction.
+            if !(n > (j + 1) as f64 && self.rate_finds(j, tr)) {
                 continue;
             }
-            let e = &self.rows[j * k..(j + 1) * k];
             let slot = &mut out[j * (k + 3)..(j + 1) * (k + 3)];
             slot[0] = unbias * self.vals[j];
             slot[1] = self.vals[j] / tr;
+            if !gaps.separated(j) {
+                continue;
+            }
+            let e = &self.rows[j * k..(j + 1) * k];
             slot[2..2 + k].copy_from_slice(e);
             let mut score = 0.0;
             for (i, ei) in e.iter().enumerate() {
@@ -530,19 +537,70 @@ impl StreamPca {
             // Nothing added: a carry of exactly 1 leaves every direction.
             return;
         }
-        // The fourth moment along each direction before the row, under the
-        // recursion its variance takes (`a l + a b p^2`): the plain step
-        // while the scale is 0 and each result stays inside the doubles, and
-        // from the first one that does not, the step at a power of two.
         let k = self.cfg.n_features;
+        self.scratch.p.clear();
+        self.scratch.p.resize(self.vals.len(), 0.0);
+        let mut old = std::mem::take(&mut self.scratch.old);
+        old.clear();
+        old.extend_from_slice(&self.rows);
+        // `ccipca` and `oja` turn a direction by a step, so one held from a
+        // history under the rounding of the row's own spread would keep part
+        // of its place, and read the row's variance short by the turn: they
+        // start from the row, as after a history forgotten whole. `svd`'s
+        // rotation leaves nothing of it.
+        if self.cfg.method != PcaMethod::Svd {
+            let d2 = dot_lanes(&self.scratch.d, &self.scratch.d);
+            if a * self.vals.iter().sum::<f64>() <= started_floor(ab * d2, k) {
+                self.rows.fill(0.0);
+                self.vals.fill(0.0);
+                self.fourth.fill(0.0);
+            }
+        }
+        match self.cfg.method {
+            PcaMethod::Svd => {
+                self.learn_svd(a, ab);
+                self.carry_fourth(&old);
+            }
+            PcaMethod::Ccipca => self.learn_ccipca(a, ab),
+            PcaMethod::Oja => self.learn_oja(a, ab, b, tr_new),
+        }
+        self.learn_fourth(a, ab);
+        sign_for_continuity(&mut self.rows, &old, k);
+        self.scratch.old = old;
+    }
+
+    /// The fourth moments of the directions before the row, `old`, carried
+    /// to those after it, and the row's projection on each. `svd` turns its
+    /// directions among one another and sorts them, so a moment left at its
+    /// place would be read along another direction (the module docs).
+    fn carry_fourth(&mut self, old: &[f64]) {
+        let k = self.cfg.n_features;
+        let sc = &mut self.scratch;
+        sc.v.clear();
+        sc.v.extend(self.fourth.iter().map(|f| f.sqrt()));
+        for (j, e) in self.rows.chunks_exact(k).enumerate() {
+            let mut root = 0.0;
+            for (o, r) in old.chunks_exact(k).zip(&sc.v) {
+                let c = dot_lanes(e, o);
+                root += c * c * r;
+            }
+            self.fourth[j] = root * root;
+            sc.p[j] = dot_lanes(e, &sc.d);
+        }
+    }
+
+    /// The fourth moments' step, `a f + a b p^4`, `p` the row's projection on
+    /// each direction (`scratch.p`): the plain one while the scale is 0 and each
+    /// result stays inside the doubles, and from the first one that does
+    /// not, the step at a power of two.
+    fn learn_fourth(&mut self, a: f64, ab: f64) {
         let mut from = if self.fourth_scale == 0 {
             None
         } else {
             Some(0)
         };
         if from.is_none() {
-            for (j, f) in self.fourth.iter_mut().enumerate() {
-                let p = dot(&self.rows[j * k..(j + 1) * k], &self.scratch.d);
+            for (j, (f, p)) in self.fourth.iter_mut().zip(&self.scratch.p).enumerate() {
                 let p2 = p * p;
                 let next = a * *f + ab * (p2 * p2);
                 if !next.is_finite() {
@@ -555,16 +613,6 @@ impl StreamPca {
         if let Some(from) = from {
             self.learn_fourth_scaled(from, a, ab);
         }
-        let mut old = std::mem::take(&mut self.scratch.old);
-        old.clear();
-        old.extend_from_slice(&self.rows);
-        match self.cfg.method {
-            PcaMethod::Svd => self.learn_svd(a, ab),
-            PcaMethod::Ccipca => self.learn_ccipca(a, ab),
-            PcaMethod::Oja => self.learn_oja(a, ab, b, tr_new),
-        }
-        sign_for_continuity(&mut self.rows, &old, self.cfg.n_features);
-        self.scratch.old = old;
     }
 
     /// The fourth moments' step at a power of two, for the directions from
@@ -577,15 +625,14 @@ impl StreamPca {
     /// stay inside the doubles, and the scale comes back to 0, and the
     /// plain step, once they fit there. A moment far below the largest
     /// (`2^-1000` of it and less) may round to a subnormal or 0, which moves
-    /// the pooled ratio by no more than its rounding.
+    /// the gap's error by no more than its rounding.
     #[cold]
     #[inline(never)]
     fn learn_fourth_scaled(&mut self, from: usize, a: f64, ab: f64) {
-        let k = self.cfg.n_features;
         let held = i64::from(self.fourth_scale);
-        let top_p = (from..self.fourth.len()).fold(0.0_f64, |m, j| {
-            m.max(dot(&self.rows[j * k..(j + 1) * k], &self.scratch.d).abs())
-        });
+        let top_p = self.scratch.p[from..]
+            .iter()
+            .fold(0.0_f64, |m, p| m.max(p.abs()));
         let top_f = self.fourth.iter().fold(0.0_f64, |m, f| m.max(*f));
         let to = [
             crate::shrink::steps_past(top_p, 200, 1),
@@ -601,9 +648,65 @@ impl StreamPca {
         }
         let sd = crate::sqsum::ldexp(1.0, -to);
         for j in from..self.fourth.len() {
-            let p = dot(&self.rows[j * k..(j + 1) * k], &self.scratch.d) * sd;
+            let p = self.scratch.p[j] * sd;
             let p2 = p * p;
             self.fourth[j] = a * self.fourth[j] + ab * (p2 * p2);
+        }
+    }
+
+    /// The fourth moments of a state 2.2.0 or before saved, each one its
+    /// direction cannot have started again.
+    ///
+    /// Those versions stepped a slot's moment along the direction the slot
+    /// held before each row, and left it at its slot when the directions
+    /// changed order. A direction one far row had just made then holds the
+    /// moment of the one it displaced, which never saw the row. The state
+    /// shows it: the moment is below its variance squared, and a mean of
+    /// squares is at least the square of the mean. (Exactly so for the
+    /// variances of `svd` and `oja`, means of `p^2`; `ccipca`'s is an
+    /// estimate of one.) So does a direction in its first rows, for which
+    /// they left out the row that made it.
+    ///
+    /// Such a moment starts at `N l^2`, what one row among `N` of equal weight
+    /// leaves when it holds the whole variance. Against a neighbor of less
+    /// variance `V >= (8/9) N l^2 - g^2` whatever the neighbor's moment, and
+    /// `g <= l`, so the gap's `t` squared is at most `1/(8/9 - 1/N)`, about
+    /// 1.1. It stays there: rows of like weight that add nothing along the
+    /// direction take `l^2` down at least as fast as `F/N`. So the direction
+    /// is withheld until rows give it a moment of its own.
+    fn restart_impossible_moments(&mut self) {
+        let n = self.n_kish().clamp(1.0, f64::MAX);
+        for j in 0..self.vals.len() {
+            let l = self.vals[j];
+            if l <= 0.0 {
+                continue;
+            }
+            // The variance to `[1/2, 1)` and the moment by the same power of
+            // two squared, so every unit reads the same.
+            let e = crate::held_median::frexp(l).1;
+            let held = i64::from(self.fourth_scale);
+            let l = crate::sqsum::ldexp(l, -e);
+            let l2 = l * l;
+            // Below the normal doubles the moment has rounded, to 0 at the
+            // last, and tells nothing.
+            if crate::sqsum::ldexp(l2, 2 * e - 4 * held) < f64::MIN_POSITIVE
+                || crate::sqsum::ldexp(self.fourth[j], 4 * held - 2 * e)
+                    >= l2 * (1.0 - PCA_MOMENT_ROUNDING)
+            {
+                continue;
+            }
+            // Below `2^900` at the scale held, as `learn_fourth_scaled` keeps
+            // them: past it every moment moves down by a power of 16.
+            let one_row = n * l2;
+            let top = crate::held_median::frexp(one_row).1 + 2 * e;
+            let to = held.max(-(900 - top).div_euclid(4));
+            if to != held {
+                for f in &mut self.fourth {
+                    *f = crate::sqsum::ldexp(*f, -4 * (to - held));
+                }
+                self.fourth_scale = to as i32;
+            }
+            self.fourth[j] = crate::sqsum::ldexp(one_row, 2 * e - 4 * to);
         }
     }
 
@@ -712,6 +815,7 @@ impl StreamPca {
                 *ei = vi / m / r;
             }
             self.vals[j] = n;
+            sc.p[j] = dot_lanes(e, &sc.d);
             let p = dot(u, e);
             for (ui, ei) in u.iter_mut().zip(e.iter()) {
                 *ui -= p * ei;
@@ -743,6 +847,7 @@ impl StreamPca {
                 *ei += eta * p * di;
             }
             self.vals[j] = a * self.vals[j] + ab * p * p;
+            sc.p[j] = p;
         }
         // The started directions, orthonormal in order (modified
         // Gram-Schmidt); then at most one direction started from what is
@@ -799,6 +904,7 @@ impl StreamPca {
                     *ei = ui / n;
                 }
                 self.vals[started] = ab * u2;
+                sc.p[started] = n;
             }
         }
     }
@@ -809,33 +915,67 @@ impl StreamPca {
 /// eigenvalues are equal, at the 1% level.
 pub const PCA_GAP_CRITICAL: f64 = 9.210_340_371_976_184;
 
-/// Whether component `j` of the variances `vals` is told apart from its
-/// neighbors at Kish's `n` and the trace `tr` (the module docs' rule).
-fn separated(vals: &[f64], j: usize, n: f64, tr: f64, k: usize, tails: f64) -> bool {
-    let lj = vals[j];
-    // Above the trace's rounding: a direction of no variance, or of
-    // rounding alone, is no direction.
-    let floor = tr * f64::EPSILON * k as f64;
-    if !(n > 1.0 && lj.is_finite() && floor.is_finite() && lj > floor) {
-        return false;
-    }
-    // Two eigenvalues told apart (the module docs): a neighbor of no
-    // variance is told apart once the rows could have given it some, past
-    // the dimensions the rows so far span; two of some variance by the test
-    // of their equality, `(n - 1) ln(((l + m) / 2)^2 / (l m))` past the
-    // critical value. `libm`'s `log`, so the decision is the same on every
-    // platform for the same state.
-    let apart = |l: f64, m: f64, below: usize| {
-        let (hi, lo) = if l >= m { (l, m) } else { (m, l) };
-        if lo <= floor {
-            return n > (below + 1) as f64;
+/// How far below its variance squared rounding may leave a direction's fourth
+/// moment, relatively: a stream's rows with one value of `p^2` make the two
+/// equal, and each is a running mean of its own.
+const PCA_MOMENT_ROUNDING: f64 = 1e-9;
+
+/// What the gap test reads (the module docs' rule): the kept variances,
+/// their fourth moments `fourth · 16^scale`, Kish's `n`, and the variance at
+/// the trace's rounding, at or below which a direction has none.
+struct Gaps<'a> {
+    vals: &'a [f64],
+    fourth: &'a [f64],
+    scale: i32,
+    n: f64,
+    floor: f64,
+}
+
+impl Gaps<'_> {
+    /// Whether component `j` has a variance and is told apart from the ones
+    /// kept above and below it.
+    fn separated(&self, j: usize) -> bool {
+        let lj = self.vals[j];
+        if !(self.n > 1.0 && lj.is_finite() && lj > self.floor) {
+            return false;
         }
-        let am = 0.5 * (hi + lo);
-        (n - 1.0) * libm::log(am / hi * (am / lo)) > tails * PCA_GAP_CRITICAL
-    };
-    let above = j == 0 || apart(vals[j - 1], lj, j - 1);
-    let below = j + 1 >= vals.len() || apart(lj, vals[j + 1], j + 1);
-    above && below
+        (j == 0 || self.apart(j, j - 1)) && (j + 1 >= self.vals.len() || self.apart(j, j + 1))
+    }
+
+    /// Whether component `j`, of some variance, is told apart from its
+    /// neighbor `i`: their variances differ, by the likelihood ratio of two
+    /// equal eigenvalues, or, beside a neighbor of none, once the rows could
+    /// have given it some, past the dimensions the rows so far span; and the
+    /// gap is past its own error, its `t` statistic squared past the same
+    /// critical value. `libm`'s `log`, so the decision is the same on every
+    /// platform for the same state.
+    fn apart(&self, j: usize, i: usize) -> bool {
+        let (hi, lo) = if self.vals[j] >= self.vals[i] {
+            (j, i)
+        } else {
+            (i, j)
+        };
+        let (l, m) = (self.vals[hi], self.vals[lo]);
+        let differ = if m <= self.floor {
+            self.n > (i + 1) as f64
+        } else {
+            let am = 0.5 * (l + m);
+            (self.n - 1.0) * libm::log(am / l * (am / m)) > PCA_GAP_CRITICAL
+        };
+        // Every term taken by one power of two, `2^-e`, the larger variance
+        // to `[1/2, 1)`, so the squares stay inside the doubles and the same
+        // rows in any unit read the same; and by `2^1000` where the variance
+        // is so small that `2^-e` is past them. A moment takes `16^scale
+        // 4^-e` as two factors of its root.
+        let e = crate::held_median::frexp(l).1.max(-1000);
+        let unit = crate::sqsum::ldexp(1.0, -e);
+        let root = crate::sqsum::ldexp(1.0, 2 * i64::from(self.scale) - e);
+        let g = l * unit - m * unit;
+        let f = |i: usize| self.fourth[i] * root * root;
+        let (fl, fm) = (f(hi), f(lo));
+        let v = fl + fm - 2.0 / 3.0 * (fl * fm).sqrt() - g * g;
+        differ && self.n * g * g > PCA_GAP_CRITICAL * v
+    }
 }
 
 /// Whether Oja's rate `c/t`, `c = learning_rate / tr` per unit of variance,
@@ -910,6 +1050,27 @@ fn dot(a: &[f64], b: &[f64]) -> f64 {
         s += x * y;
     }
     s
+}
+
+/// `a . b` in eight interleaved partial sums, folded pairwise: one running
+/// sum is a chain of dependent additions, where eight run at the adder's
+/// throughput. The order is the code's, so every platform sums the same
+/// bits. What the gap test alone reads is formed by it; the directions and
+/// the variances keep [`dot`]'s order.
+#[inline(always)]
+fn dot_lanes(a: &[f64], b: &[f64]) -> f64 {
+    let mut acc = [0.0_f64; 8];
+    let (ac, ar) = a.as_chunks::<8>();
+    let (bc, br) = b.as_chunks::<8>();
+    for (xs, ys) in ac.iter().zip(bc) {
+        for ((s, x), y) in acc.iter_mut().zip(xs).zip(ys) {
+            *s += x * y;
+        }
+    }
+    for ((s, x), y) in acc.iter_mut().zip(ar).zip(br) {
+        *s += x * y;
+    }
+    ((acc[0] + acc[1]) + (acc[2] + acc[3])) + ((acc[4] + acc[5]) + (acc[6] + acc[7]))
 }
 
 /// The `n` rows of `s` (each `k` long) rotated in pairs until every pair is
@@ -1163,6 +1324,9 @@ impl OnlineModel for StreamPca {
                         "its running sums are not numbers a stream writes",
                     ));
                 }
+                if s.schema_version < 76 {
+                    m.restart_impossible_moments();
+                }
                 Ok(m)
             }
             other => Err(StateError::WrongModel {
@@ -1215,7 +1379,13 @@ thread_local! {
 }
 
 #[cfg(test)]
+mod gate_tests;
+#[cfg(test)]
 mod mutant_tests;
+#[cfg(test)]
+mod rescale_tests;
+#[cfg(test)]
+mod restart_tests;
 #[cfg(test)]
 mod tests;
 

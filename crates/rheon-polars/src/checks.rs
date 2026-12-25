@@ -1882,3 +1882,7 @@ mod tests {
         assert_ne!(s[0], s[2]);
     }
 }
+
+#[cfg(test)]
+#[path = "checks_robust_tests.rs"]
+mod robust_tests;

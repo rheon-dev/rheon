@@ -33,7 +33,7 @@ def ddsketch(
     """Relative-accuracy quantiles and expected shortfalls per target from a streaming DDSketch.
 
     Use it for quantiles and tail means of positive-scale quantities (latencies, sizes,
-    prices, or losses) where bounded relative value accuracy matters, or whenever you
+    or losses) where bounded relative value accuracy matters, or whenever you
     need decaying or hard-window sketches. Every level is read before learning the row so
     outputs stay out-of-sample. Use :func:`tdigest` for signed or zero-centered series
     with uniform rank accuracy, or :func:`dist_fit` for parametric tail fits.
@@ -58,6 +58,12 @@ def ddsketch(
         within ``alpha`` of the exact quantile relatively. Default ``tanh(1/128)``
         (about ``0.0078``, 64 buckets per factor of ``e``); halving ``alpha`` doubles
         bucket count.
+        The accuracy is relative to a value's distance from 0. So a level whose spread
+        is a small share of it, such as a price or a yield, reads in steps of about
+        1.57% of the level at the default. For such a series, use :func:`tdigest` under
+        a ``half_life``, or the window operators ``rp.ops.rolling_quantile`` (exact,
+        over a window) or ``rp.ops.ewm_quantile`` (its default ``center="first"``
+        measures from the first value).
     ``window_rows``
         Hard window of the latest this many positive-weight rows (at least 1). Checked
         at spec build time against ``max_state_bytes`` (``window_rows * (8 + 4 * m)``
