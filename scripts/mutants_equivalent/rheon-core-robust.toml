@@ -187,3 +187,11 @@ mutation = "replace && with ||"
 line_has = "if self.refit[j].open() && !refits.contains(&j) {"
 columns = [37]
 why = """`stores` holds targets whose buffer was open on this row. One not in `refits` is still open, so both forms build its store. One in `refits` differs only where its refit left the buffer open: a refit that ran had built the store from the same rows and fit (`level_from` gives the same store twice), and no early try, which returns before it, falls on this row: the crossing count `max(500, 10 k)` is never `max(2k, 16)` doubled, the counts the tries are at."""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust/quantile_centre.rs"
+function = "Centre::update"
+mutation = "replace > with >="
+line_has = "far += if var > 0.0 {"
+columns = [31]
+why = """A variance here is `clamp_rounding`'s, never below 0 or `-0.0`, so the two differ only at `+0.0`: `d * d / 0.0` is infinite, as the other arm is, or NaN where `d * d` underflows to 0, and an infinite and a NaN `far` give the same `phi` (0, or 1 for the first row)."""

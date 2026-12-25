@@ -1,25 +1,3 @@
-crates/rheon-core/src/robust/quantile_centre.rs:58:9: replace Centre::start with ()
-crates/rheon-core/src/robust/quantile_centre.rs:75:9: replace Centre::update -> f64 with 0.0
-crates/rheon-core/src/robust/quantile_centre.rs:75:9: replace Centre::update -> f64 with 1.0
-crates/rheon-core/src/robust/quantile_centre.rs:75:9: replace Centre::update -> f64 with -1.0
-crates/rheon-core/src/robust/quantile_centre.rs:75:16: replace *= with += in Centre::update
-crates/rheon-core/src/robust/quantile_centre.rs:75:16: replace *= with /= in Centre::update
-crates/rheon-core/src/robust/quantile_centre.rs:76:14: replace <= with > in Centre::update
-crates/rheon-core/src/robust/quantile_centre.rs:79:28: replace == with != in Centre::update
-crates/rheon-core/src/robust/quantile_centre.rs:80:23: replace / with % in Centre::update
-crates/rheon-core/src/robust/quantile_centre.rs:80:23: replace / with * in Centre::update
-crates/rheon-core/src/robust/quantile_centre.rs:80:33: replace + with - in Centre::update
-crates/rheon-core/src/robust/quantile_centre.rs:80:33: replace + with * in Centre::update
-crates/rheon-core/src/robust/quantile_centre.rs:81:16: replace += with -= in Centre::update
-crates/rheon-core/src/robust/quantile_centre.rs:81:16: replace += with *= in Centre::update
-crates/rheon-core/src/robust/quantile_centre.rs:84:23: replace - with + in Centre::update
-crates/rheon-core/src/robust/quantile_centre.rs:84:23: replace - with / in Centre::update
-crates/rheon-core/src/robust/quantile_centre.rs:85:18: replace != with == in Centre::update
-crates/rheon-core/src/robust/quantile_centre.rs:87:21: replace += with -= in Centre::update
-crates/rheon-core/src/robust/quantile_centre.rs:87:21: replace += with *= in Centre::update
-crates/rheon-core/src/robust/quantile_centre.rs:87:31: replace > with == in Centre::update
-crates/rheon-core/src/robust/quantile_centre.rs:87:31: replace > with < in Centre::update
-crates/rheon-core/src/robust/quantile_centre.rs:87:31: replace > with >= in Centre::update
 crates/rheon-core/src/robust/quantile_centre.rs:88:27: replace / with % in Centre::update
 crates/rheon-core/src/robust/quantile_centre.rs:88:27: replace / with * in Centre::update
 crates/rheon-core/src/robust/quantile_centre.rs:88:23: replace * with + in Centre::update
