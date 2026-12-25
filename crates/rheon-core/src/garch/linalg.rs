@@ -922,6 +922,7 @@ mod nearest_tests;
 #[cfg(test)]
 #[path = "linalg_lu_tests.rs"]
 mod lu_tests;
+
 #[cfg(test)]
 #[path = "project_tests.rs"]
 mod project_tests;
