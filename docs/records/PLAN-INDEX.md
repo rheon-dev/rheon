@@ -826,6 +826,7 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 994. The list of equivalent mutants is a file a module under `scripts/mutants_equivalent/`: one file would have passed the repository's size cap as the survivors' branches merge.
 - [x] 1000. **`sgt::tests::a_bin_without_hessians_holds_the_moments_of_one_that_has_them` fails on x86-64 Linux**
 - [x] 1003. **`arf` at a budget one byte under two smallest trees refuses its own saved state**
+- [x] 1005. **`dist_fit`'s Student t `cdf` was NaN far out at a tail index near 0** -- 0 or 1 now, past the expansion's seventh power as short of it; not met through `dist_fit`, whose `t` reports no such index (its shape is unidentified there).
 - [x] 1006. **`sup_abs_bm_isf` never returns at a level of 1e-323 or less**
 - [x] 1008. **A late row whose fast weight underflows teaches the slow health memory zeros**
 - [x] 1013. **`hmm`'s restore accepts a state under `smooth_span` without its smoother**
