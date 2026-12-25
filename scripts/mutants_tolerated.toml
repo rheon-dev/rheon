@@ -1777,6 +1777,64 @@ kind = "test-build"
 why = """an aarch64 line, which this x86-64 test build does not compile; there the reference test runs without an intercept, where `k / 0` panics"""
 
 [[tolerated]]
+file = "crates/rheon-core/src/ftrl.rs"
+function = "Ftrl::teach"
+mutation = "replace >= with <"
+line_has = """
+                    apply_owed,
+                    zbuf: &zbuf[off..],
+                    coef: &coef[off..],
+                    n: &mut n_j[off..],
+                    zz: &mut zz_j[off..],
+                    prox: &mut prox_j[off..],
+                };
+                #[cfg(target_arch = "x86_64")]
+                if k - off >= 8
+                    && let Some(simd) = crate::sgd::x86_v3()
+                {
+                    pulp::Simd::vectorize(simd, lanes);
+                    return true;
+                }
+                #[cfg(target_arch = "aarch64")]
+                if k - off >= 8"""
+kind = "test-build"
+why = """an aarch64 line, which this x86-64 test build does not compile; on aarch64 `the_lane_kernels_run_for_wide_rows_alone` catches it"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ftrl.rs"
+function = "Ftrl::teach"
+mutation = "replace >= with <"
+line_has = """
+                    forgets,
+                    zbuf: &zbuf[off..],
+                    coef: &coef[off..],
+                    n: &mut n_j[off..],
+                    zz: &mut zz_j[off..],
+                    prox: &mut prox_j[off..],
+                };
+                #[cfg(target_arch = "x86_64")]
+                if k - off >= 8
+                    && let Some(simd) = crate::sgd::x86_v3()
+                {
+                    pulp::Simd::vectorize(simd, lanes);
+                    return true;
+                }
+                #[cfg(target_arch = "aarch64")]
+                if k - off >= 8"""
+kind = "test-build"
+why = """an aarch64 line, which this x86-64 test build does not compile; on aarch64 `the_lane_kernels_run_for_wide_rows_alone` catches it"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ftrl.rs"
+function = "Ftrl::teach"
+mutation = "replace >= with <"
+line_has = """
+        #[cfg(target_arch = "aarch64")]
+        if k >= 8"""
+kind = "test-build"
+why = """an aarch64 line, which this x86-64 test build does not compile; on aarch64 `the_lane_kernels_run_for_wide_rows_alone` catches it"""
+
+[[tolerated]]
 file = "crates/rheon-core/src/gaps.rs"
 function = "Cross::learn"
 mutation = "replace < with <="
@@ -1793,14 +1851,6 @@ kind = "tie"
 why = """at a share of exactly `ε` the all-row mean is stepped from the row back rather than from the mean forward: the same number in exact arithmetic, the two within about 4·2⁻⁵³ of the row's distance from the mean"""
 
 [[tolerated]]
-file = "crates/rheon-core/src/constraint.rs"
-function = "project_group"
-mutation = "replace > with >="
-line_has = "if softest.is_none_or(|p| r(i) > r(p)) {"
-kind = "tie"
-why = """of equally soft free coordinates the last rather than the first takes what the others leave, the same projection to rounding: 745 of 200,000 random draws of three coordinates differ, by at most 4.0e-15"""
-
-[[tolerated]]
 file = "crates/rheon-core/src/exact.rs"
 function = "Expansion::floor_div"
 mutation = "delete -"
@@ -1815,8 +1865,7 @@ mutation = "replace += with *="
 line_has = "i += 4;"
 kind = "loop"
 why = """the row cursor starts at 0, which a product leaves at 0: the first \
-four rows are summed again and again, each pass writing the entries it wrote \
-before, so nothing but the hang shows it"""
+four rows are summed again and again, so nothing but the hang shows it"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/breaks.rs"
@@ -1825,8 +1874,8 @@ mutation = "replace += with *="
 line_has = "j += 8;"
 kind = "loop"
 why = """the column cursor of the first row block starts at 0, which a \
-product leaves at 0: the first eight columns are summed again and again, each \
-pass writing the entries it wrote before, so nothing but the hang shows it"""
+product leaves at 0: the first eight columns are summed again and again, so \
+nothing but the hang shows it"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/lasso/split.rs"

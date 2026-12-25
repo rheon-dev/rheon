@@ -114,3 +114,25 @@ fn a_coordinate_far_past_the_others_takes_the_rest_of_the_sum() {
     );
     assert_eq!(c, [-0.5 - (-0.01 + 0.4), -0.01, 0.4]);
 }
+
+/// Of equally soft free coordinates the first takes what the others leave.
+/// Far from the box the choice is the whole answer: at `7e16` the step
+/// `ν = 7e16` rounds away the share of each (the exact projection splits the
+/// sum of 1 equally), every coordinate reads 0, and the sum is met from
+/// itself by one of them.
+#[test]
+fn of_equally_soft_coordinates_the_first_takes_the_rest() {
+    for k in [2, 3] {
+        let c = Constraint {
+            lo: vec![0.0; k],
+            hi: vec![f64::INFINITY; k],
+            sum: Some(1.0),
+        };
+        assert_eq!(c.validate(k, "test"), Ok(()));
+        let mut b = vec![7e16; k];
+        c.project_in_units(&mut b, &vec![1.0; k], &mut Scratch::default());
+        let mut want = vec![0.0; k];
+        want[0] = 1.0;
+        assert_eq!(b, want);
+    }
+}

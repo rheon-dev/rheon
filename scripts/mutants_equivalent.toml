@@ -104,14 +104,6 @@ why = """they differ only at `rho == l1`, where the mutant's `(rho - l1) / \
 denom` is +0 divided by a positive denominator: the 0 the original gives"""
 
 [[equivalent]]
-file = "crates/rheon-core/src/lasso.rs"
-function = "soft_over"
-mutation = "replace < with <="
-line_has = "} else if rho < -l1 {"
-why = """they differ only at `rho == -l1`, where the mutant's `(rho + l1) / \
-denom` is +0 divided by a positive denominator: the 0 the original gives"""
-
-[[equivalent]]
 file = "crates/rheon-core/src/gaps.rs"
 function = "Cross::learn"
 mutation = "replace + with -"
@@ -6009,14 +6001,14 @@ file = "crates/rheon-core/src/ftrl.rs"
 function = "Ftrl::coefficients"
 mutation = "replace && with ||"
 line_has = "if self.cfg.fit_intercept && !row.is_empty() {"
-why = """a row has a coefficient or more, and without an intercept `target_scale`'s mean is 0: the mutant adds 0"""
+why = """a row has a coefficient or more, and without an intercept `target_scale`'s mean is 0: the mutant adds 0, which changes no bit but the sign of a zero"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/ftrl.rs"
 function = "Ftrl::coefficient_row_into"
 mutation = "replace && with ||"
 line_has = "if self.cfg.fit_intercept && !dst.is_empty() {"
-why = """a row has a coefficient or more, and without an intercept `target_scale`'s mean is 0: the mutant adds 0"""
+why = """a row has a coefficient or more, and without an intercept `target_scale`'s mean is 0: the mutant adds 0, which changes no bit but the sign of a zero"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/ftrl.rs"
@@ -6031,7 +6023,7 @@ file = "crates/rheon-core/src/ftrl.rs"
 function = "Ftrl::ensure_buffers"
 mutation = "replace && with ||"
 line_has = "if self.scaler.is_some() && self.rawbuf.len() != k {"
-why = """`rawbuf` is scratch, read only beside a scaler and written before it is read: the mutant allocates it where it is not read, or anew where it is"""
+why = """`rawbuf` is scratch, read only beside a scaler and written before it is read: the mutant allocates it where it is not read, or anew where it is, at the cost of an allocation"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/ftrl.rs"
@@ -6045,6 +6037,7 @@ file = "crates/rheon-core/src/ftrl.rs"
 function = "Ftrl::teach"
 mutation = "replace * with +"
 line_has = "(err.abs() * zw_max,"
+columns = [24]
 why = """the first of the pair is only asked whether it is finite, and `|err| <= 1` under logistic loss: the sum is finite exactly where the product is"""
 
 [[equivalent]]
@@ -6057,30 +6050,11 @@ why = """`k` is `off` plus the features, one or more (`check_dims`): both hold""
 [[equivalent]]
 file = "crates/rheon-core/src/ftrl.rs"
 function = "Ftrl::teach"
-mutation = "replace >= with <"
-line_has = "if k - off >= 8"
-why = """only which kernel runs, vectorized or one element at a time: each does every operation in the same order, to the same bits"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/ftrl.rs"
-function = "Ftrl::teach"
 mutation = "replace - with +"
 line_has = "if k - off >= 8"
-why = """only which kernel runs, vectorized or one element at a time: each does every operation in the same order, to the same bits"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/ftrl.rs"
-function = "Ftrl::teach"
-mutation = "replace >= with <"
-line_has = "if k >= 8"
-why = """only which kernel runs, vectorized or one element at a time: each does every operation in the same order, to the same bits"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/ftrl.rs"
-function = "ftrl_max_abs_n"
-mutation = "replace >= with <"
-line_has = "if zbuf.len() >= 8 && zbuf.len() == n.len() {"
-why = """picks the vector maximum or the fold, equal on the finite values both are given"""
+why = """only moves the width the lanes start at, by twice the intercept's \
+column: the lanes and the scalar loop do every operation in the same order, to \
+the same bits"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/ftrl.rs"
@@ -6094,14 +6068,9 @@ file = "crates/rheon-core/src/ftrl.rs"
 function = "<impl OnlineModel for Ftrl>::step_row_into"
 mutation = "replace - with +"
 line_has = "let n_slopes = k - off;"
-why = """only which kernel runs, vectorized or one element at a time: each does every operation in the same order, to the same bits (`n_slopes` picks nothing else)"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/ftrl.rs"
-function = "<impl OnlineModel for Ftrl>::step_row_into"
-mutation = "replace >= with <"
-line_has = "if n_slopes >= 8 {"
-why = """only which kernel runs, vectorized or one element at a time: each does every operation in the same order, to the same bits"""
+why = """only moves the width the lanes start at, by twice the intercept's \
+column: the lanes and the scalar loop do every operation in the same order, to \
+the same bits"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/ftrl.rs"
@@ -6136,6 +6105,7 @@ file = "crates/rheon-core/src/exact.rs"
 function = "round"
 mutation = "replace > with >="
 line_has = "if n > 0 && ((lo < 0.0 && p[n - 1] < 0.0) || (lo > 0.0 && p[n - 1] > 0.0)) {"
+columns = [54, 72]
 why = """the loop above ends with `n > 0` only on a nonzero `lo`, and no part of the list is 0, so neither comparison ever sees a 0"""
 
 [[equivalent]]
@@ -6143,14 +6113,22 @@ file = "crates/rheon-core/src/exact.rs"
 function = "Expansion::canonicalize"
 mutation = "replace + with *"
 line_has = "let mut tops = [0.0f64; MAX_PARTS + 1];"
-why = """the array holds one top a part of the canonical form, at most 39: parts are at least 53 binades apart, 53 only below one that is not a power of two, and the gap after it is then 54 or more, so 40 would span more than the 2097 binades of the doubles"""
+why = """the array holds one top a part of the canonical form, at most 39. A \
+gap of 53 binades between parts is an exact tie, which leaves a power of two whose \
+rest lies inside it, so the gaps after it are 54 or more until one of 55 or more; \
+39 gaps take at least 39*54 - 1 = 2105 > 2097 binades, the doubles' span, so at \
+most 39 parts"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/exact.rs"
 function = "Expansion::canonicalize"
 mutation = "replace + with -"
 line_has = "let mut tops = [0.0f64; MAX_PARTS + 1];"
-why = """the array holds one top a part of the canonical form, at most 39: parts are at least 53 binades apart, 53 only below one that is not a power of two, and the gap after it is then 54 or more, so 40 would span more than the 2097 binades of the doubles"""
+why = """the array holds one top a part of the canonical form, at most 39. A \
+gap of 53 binades between parts is an exact tie, which leaves a power of two whose \
+rest lies inside it, so the gaps after it are 54 or more until one of 55 or more; \
+39 gaps take at least 39*54 - 1 = 2105 > 2097 binades, the doubles' span, so at \
+most 39 parts"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/exact.rs"
@@ -6200,14 +6178,6 @@ function = "threshold"
 mutation = "replace > with >="
 line_has = "let top = if top > f64::MAX { f64::MAX } else { top };"
 why = """at the largest double both arms give the largest double"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/corrchange.rs"
-function = "CorrChange::begin_monitoring"
-mutation = "replace > with >="
-line_has = "scale.push(if sd > 0.0 { sd } else { f64::NAN });"
-columns = [30]
-why = """`scalar_long_run_sd` gives a NaN where its variance is not above 0, so `sd` is never 0"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/hmm.rs"
@@ -6286,16 +6256,6 @@ mutation = "replace < with <="
 line_has = "} else if !POSITIVE && rho < -l1 {"
 why = """the two part only at `rho = -l1`, where the mutant's `(rho + l1) / \
 denom` is `+0.0 / denom`, the `0.0` the original returns"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/lasso.rs"
-function = "<impl OnlineModel for Lasso>::step_row_into"
-mutation = "replace - with +"
-line_has = "let fine = |yj: f64, p: f64| ((yj - p) * (yj - p)).is_finite();"
-why = """either `-`: whether the product is finite is what is read, and it is \
-the same. `yj` is within the input bound of 1e100 (`step` drops one past it), \
-so under `|p| < 1e150` both products are finite, and over it `yj` is below \
-the last bit of `p`, leaving `±p²` either way"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/lasso.rs"
