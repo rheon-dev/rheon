@@ -3906,6 +3906,8 @@ impl Robust {
             if self.cfg.fit_intercept {
                 let packed = cov.comoments().packed();
                 if let Some(start) = contiguous_from {
+                    #[cfg(test)]
+                    costs::count(costs::BLOCKS);
                     let mut at = crate::ewcov::row_at(start + 1);
                     for i2 in 0..kk {
                         let inv_si = inv_s[i2];
@@ -3945,6 +3947,8 @@ impl Robust {
         } else if self.cfg.fit_intercept {
             let packed = cov.comoments().packed();
             if let Some(start) = contiguous_from {
+                #[cfg(test)]
+                costs::count(costs::BLOCKS);
                 let mut at = crate::ewcov::row_at(start + 1);
                 for i2 in 0..kk {
                     let si = s[start + i2];
@@ -4004,6 +4008,8 @@ impl Robust {
 
     /// [`Self::band_scales`] written into `s` and `keep`.
     fn band_scales_into(&self, j: usize, s: &mut Vec<f64>, keep: &mut Vec<usize>) {
+        #[cfg(test)]
+        costs::count(costs::SCALE_READS);
         let k = self.cfg.k_total();
         let cov = &self.cov[j];
         s.clear();
@@ -4043,6 +4049,8 @@ impl Robust {
                         crate::variance_is_usable(var, var + m * m)
                     })
                 {
+                    #[cfg(test)]
+                    costs::count(costs::SCALE_FAST);
                     s.extend_from_slice(over_slice);
                     keep.extend(0..kf);
                     return;
@@ -5620,3 +5628,80 @@ mod equivariance_tests;
 #[cfg(test)]
 #[path = "robust/late_row_tests.rs"]
 mod late_row_tests;
+
+#[cfg(test)]
+#[path = "robust/equality_tests.rs"]
+mod equality_tests;
+
+#[cfg(test)]
+#[path = "robust/cfg_tests.rs"]
+mod cfg_tests;
+
+#[cfg(test)]
+#[path = "robust/system_tests.rs"]
+mod system_tests;
+
+#[cfg(test)]
+#[path = "robust/rho_tests.rs"]
+mod rho_tests;
+
+#[cfg(test)]
+#[path = "robust/bank_reads_tests.rs"]
+mod bank_reads_tests;
+
+#[cfg(test)]
+#[path = "robust/adaptive_tests.rs"]
+mod adaptive_tests;
+
+#[cfg(test)]
+#[path = "robust/half_fit_tests.rs"]
+mod half_fit_tests;
+
+#[cfg(test)]
+#[path = "robust/refit_norm_tests.rs"]
+mod refit_norm_tests;
+
+#[cfg(test)]
+#[path = "robust/row_tests.rs"]
+mod row_tests;
+
+#[cfg(test)]
+#[path = "robust/spread_tests.rs"]
+mod spread_tests;
+
+#[cfg(test)]
+#[path = "robust/move_tests.rs"]
+mod move_tests;
+
+/// What a solve costs, held where an output cannot show it: a path taken
+/// whole gives the same numbers as the one it shortcuts.
+#[cfg(test)]
+mod costs {
+    /// [`super::Robust::band_scales_into`]'s calls.
+    pub(super) const SCALE_READS: usize = 0;
+    /// Those its fast path answered.
+    pub(super) const SCALE_FAST: usize = 1;
+    /// [`super::Robust::band_system_into`]'s systems read as one block of
+    /// columns.
+    pub(super) const BLOCKS: usize = 2;
+
+    thread_local! {
+        static COUNTS: std::cell::Cell<[usize; 3]> = const { std::cell::Cell::new([0; 3]) };
+    }
+
+    pub(super) fn count(what: usize) {
+        COUNTS.with(|c| {
+            let mut n = c.get();
+            n[what] += 1;
+            c.set(n);
+        });
+    }
+
+    pub(super) fn get(what: usize) -> usize {
+        COUNTS.with(std::cell::Cell::get)[what]
+    }
+}
+
+#[cfg(test)]
+#[path = "robust/cost_tests.rs"]
+mod cost_tests;

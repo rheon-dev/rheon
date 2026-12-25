@@ -486,7 +486,7 @@ fn gap_case(data: &[Row], cfg: RobustCfg) {
 /// One feature, one target at a level of 1,000, with +50 on a share
 /// `share` of the rows with `x > 0` (the capture stream of the module docs
 /// of `huber_refit.rs`).
-fn one(n: usize, share: f64, seed: u64) -> Vec<([f64; 1], f64)> {
+pub(super) fn one(n: usize, share: f64, seed: u64) -> Vec<([f64; 1], f64)> {
     let mut s = seed;
     (0..n)
         .map(|_| {
@@ -503,7 +503,7 @@ fn one(n: usize, share: f64, seed: u64) -> Vec<([f64; 1], f64)> {
         .collect()
 }
 
-fn adaptive(loss: RobustLoss) -> Robust {
+pub(super) fn adaptive(loss: RobustLoss) -> Robust {
     let mut cfg = base(1.345, Decay::Lam(1.0), 1000);
     cfg.n_features = 1;
     cfg.n_targets = 1;
@@ -517,7 +517,7 @@ fn adaptive(loss: RobustLoss) -> Robust {
 
 /// The learned rows at which the adaptive refit committed: the buffer
 /// closes there and holds those rows.
-fn commit_row(m: &mut Robust, data: &[([f64; 1], f64)]) -> Option<usize> {
+pub(super) fn commit_row(m: &mut Robust, data: &[([f64; 1], f64)]) -> Option<usize> {
     for (i, (x, y)) in data.iter().enumerate() {
         m.step(x, &[Some(*y)], 1.0, 1.0);
         let st = m.refit_status()[0];
