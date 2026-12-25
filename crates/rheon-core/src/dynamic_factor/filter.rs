@@ -387,3 +387,6 @@ pub fn start_cov(s: &Shape, tr: &[f64]) -> Vec<f64> {
         p
     })
 }
+
+#[cfg(test)]
+mod stationary_tests;
