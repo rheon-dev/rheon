@@ -800,6 +800,11 @@ fn the_gate_opens_at_the_scale_its_cuts_allow() {
                         eval_h[i * p + j] = (dot + ridge) * units[i] * units[j];
                     }
                 }
+                // a targeted fit whose information is large is held by the
+                // long-run level's own error
+                if targeted && trial % 3 == 0 {
+                    eval_h.iter_mut().for_each(|h| *h *= 1e6);
+                }
                 let tail = if trial % 2 == 0 { 6.0 } else { 1.0 };
                 let rows: Vec<[f64; 2]> = (0..50)
                     .map(|i| {
@@ -931,4 +936,15 @@ fn the_gate_is_shut_at_a_bound_that_leaves_a_parameter_unidentified() {
         1,
     );
     assert!(gate.open(1e12));
+}
+
+/// A targeted fit's long-run constant below 0 shuts the gate, though the
+/// recursion's variances stay positive; so does a Kish count that overflows.
+#[test]
+fn the_gate_is_shut_at_a_negative_level_or_an_overflowing_count() {
+    let gate = flat(GarchVol::Garch, &[-1e-3, 0.1, 0.8], 0.01, true, false, 0);
+    assert!(!gate.open(1e12));
+    let mut gate = flat(GarchVol::Garch, &[0.2, 0.1, 0.8], 0.01, true, false, 0);
+    gate.eval_h = vec![1e-300, 0.0, 0.0, 1e-300];
+    assert!(!gate.open(1e308));
 }

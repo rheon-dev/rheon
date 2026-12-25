@@ -6031,3 +6031,24 @@ function = "student_t_expected_info"
 mutation = "replace && with ||"
 line_has = "if !(i_ss > 0.0 && i_nn > 0.0"
 why = "`ν` is in `[2.05, 300]` here, where every one of the conditions holds (swept in a test), so any mix of `&&` and `||` of them is true"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "student_t_expected_info"
+mutation = "replace > with >="
+line_has = "if !(s > 0.0 && s.is_finite() && dl.iter()"
+why = "at `s = 0` the sensitivity `(1 + …)/s` is not finite, which the same condition refuses"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "params_se_identified"
+mutation = "replace > with >="
+line_has = "if !(a > 0.0"
+why = "at `a = 0` the chain still asks `se_a ≤ cut · 0`, which no standard error meets"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "params_se_identified"
+mutation = "replace > with >="
+line_has = "&& mean_rev > 0.0"
+why = "at `1 − a − b = 0` the chain passes on the margin, and `v = ω / 0` is `∞`, refused just below"
