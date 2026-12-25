@@ -5329,3 +5329,11 @@ mutation = "replace + with *"
 line_has = ".filter(|&i| crate::variance_is_usable(var(i), cov.raw(zidx[i + 1], zidx[i + 1]))),"
 why = """both `+` on the line index `cov.raw`, the second moment \
 `variance_is_usable` is passed and does not read; `zidx[i]` is in bounds"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewridge/prior.rs"
+function = "EwRidge::solve_bounded_with_prior"
+mutation = "replace + with *"
+line_has = "if crate::variance_is_usable(v, cov.raw(i + 1, i + 1)) {"
+why = """as in the standardized solve: both `+` index `cov.raw`, which \
+`variance_is_usable` is passed and does not read; `i` is in bounds"""
