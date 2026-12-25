@@ -1,14 +1,3 @@
 crates/rheon-core/src/lasso/face.rs:96:22: replace == with != in definite
-crates/rheon-core/src/lasso/face.rs:104:25: replace + with - in definite
-crates/rheon-core/src/lasso/face.rs:108:14: replace > with == in definite
-crates/rheon-core/src/lasso/face.rs:108:14: replace > with < in definite
-crates/rheon-core/src/lasso/face.rs:108:14: replace > with >= in definite
-crates/rheon-core/src/lasso/face.rs:132:25: replace / with % in due
 crates/rheon-core/src/lasso/face.rs:182:27: replace > with >= in step
-crates/rheon-core/src/lasso/face.rs:186:18: replace > with == in step
-crates/rheon-core/src/lasso/face.rs:186:18: replace > with < in step
-crates/rheon-core/src/lasso/face.rs:186:18: replace > with >= in step
-crates/rheon-core/src/lasso/face.rs:212:13: replace > with >= in along
-crates/rheon-core/src/lasso/face.rs:217:60: replace < with <= in along
 crates/rheon-core/src/lasso/face.rs:217:44: replace * with / in along
-crates/rheon-core/src/lasso/face.rs:235:19: replace || with && in along
