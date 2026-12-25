@@ -574,3 +574,12 @@ crates/rheon-core/src/robust.rs:4670:26: delete ! in <impl OnlineModel for Robus
 crates/rheon-core/src/robust.rs:4675:43: delete ! in <impl OnlineModel for Robust>::step_row_into
 crates/rheon-core/src/robust.rs:4675:51: replace && with || in <impl OnlineModel for Robust>::step_row_into
 crates/rheon-core/src/robust.rs:4696:9: replace <impl OnlineModel for Robust>::predict_with_floor -> Step with Default::default()
+crates/rheon-core/src/robust.rs:3088:31: replace > with == in Robust::solve_target
+crates/rheon-core/src/robust.rs:3088:31: replace > with >= in Robust::solve_target
+crates/rheon-core/src/robust.rs:3370:32: replace - with + in Robust::band_system_into
+crates/rheon-core/src/robust.rs:3510:32: replace > with == in Robust::band_scales_into
+crates/rheon-core/src/robust.rs:3510:32: replace > with < in Robust::band_scales_into
+crates/rheon-core/src/robust.rs:3507:20: delete ! in Robust::band_scales_into
+crates/rheon-core/src/robust.rs:3510:28: delete ! in Robust::band_scales_into
+crates/rheon-core/src/robust.rs:3513:45: replace + with * in Robust::band_scales_into
+crates/rheon-core/src/robust.rs:3513:52: replace + with * in Robust::band_scales_into

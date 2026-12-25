@@ -162,7 +162,7 @@ fn a_prediction_at_another_floor_is_the_twins() {
         m
     };
     let mut m = build(1000.0);
-    let mut twin = build(0.0);
+    let twin = build(0.0);
     OnlineModel::set_min_weight_kish(&mut m, true);
     assert!(m.predict_with(&[0.5], &[None], 1.0).pred[0].is_nan());
     let before = m.clone();
