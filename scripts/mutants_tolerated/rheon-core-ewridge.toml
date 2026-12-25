@@ -57,3 +57,29 @@ kind = "input-bound"
 why = """the count of a standardized bounded solve that stopped at its iteration \
 cap, max(10 d, 200) steps of the active set, which no input here reaches at any \
 size a test builds; the failed solve's count beside it is held by a test"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewridge/prior.rs"
+function = "EwRidge::solve_bounded_with_prior"
+mutation = "replace + with *"
+line_has = """(wj * ridge * rel_i, tau)
+                };
+                let centre = penalty_centre(bp, c0, off..kc, weights);
+                let mut init = start(
+                    prev,
+                    off,
+                    centre,
+                    &parts.a,
+                    |i| pull(weights(i + off)),"""
+kind = "input-bound"
+why = """`off` is 1 here, so coordinate `i`'s shift is read from feature `i - 1` \
+(the first from the intercept, whose ridge weight is 0), which differs from its \
+own only under ridge_relative. The shift picks only the start, and on a \
+definite matrix the solver takes its target from a Cholesky solve of the system \
+whatever the start. The matrix is definite, `tau` being on every diagonal \
+entry, and singular to rounding only where the shifts vanish beside it; with \
+the mutated shortcut true each feature's diagonal is at most about \
+`(1 + ridge / 2c)` of the one before's over `2c`, which keeps them above the \
+rounding with three features or fewer at a relative ridge up to 1. So the two \
+part only on four or more features with relative ridges and raw moments set \
+against each other over many orders, which no test here builds"""
