@@ -512,18 +512,23 @@ fn the_starts_pass_reads_rows_likeliest_where_the_chain_cannot_go() {
     // prior mass the uniform start has.
     let mut c = cfg(k, 0, sc(true, 0, vec![true], false), true);
     c.transition_prior = 0.0;
-    c.transition = Some(vec![0.6, 0.4, 0.0, 0.3, 0.7, 0.0, 0.5, 0.5, 0.0]);
+    // Whose third row leads out of it, or stays: a chain that stays has a
+    // backward pass far larger there than where the chain is.
+    let leads_out = vec![6.0, 4.0, 0.0, 3.0, 7.0, 0.0, 5.0, 5.0, 0.0];
+    let stays = vec![6.0, 4.0, 0.0, 3.0, 7.0, 0.0, 0.0, 0.0, 10.0];
     let var = vec![1.0; k];
     for third in [30.0, 38.0, 39.0, 60.0, 1e3] {
         let coef = vec![0.0, 1.0, third];
-        for ys in [
-            vec![third],
-            vec![0.2, third, 0.5],
-            vec![third, third - 0.4, third],
-            vec![third; 6],
+        for (counts, ys) in [
+            (&leads_out, vec![third]),
+            (&leads_out, vec![0.2, third, 0.5]),
+            (&leads_out, vec![third, third - 0.4, third]),
+            (&leads_out, vec![third; 6]),
+            (&stays, vec![0.2, 0.58 * third, 0.58 * third, 0.58 * third]),
+            (&stays, vec![0.2, third, third, 0.5]),
         ] {
             let mut m = Hmm::new(c.clone()).unwrap();
-            m.a = vec![6.0, 4.0, 0.0, 3.0, 7.0, 0.0, 5.0, 5.0, 0.0];
+            m.a.clone_from(counts);
             let n = ys.len();
             let rows: Vec<Row> = ys
                 .iter()
