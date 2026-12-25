@@ -1104,7 +1104,18 @@ impl SlotMetrics {
             let t = 2.0 * v;
             (w * t * t).is_finite()
         };
-        if !pred.is_finite() || !y.is_finite() || w <= 0.0 || !(held(pred) && held(y)) {
+        // And the mean squared error is a sum over its weight: rows each held
+        // can pass the largest double together, as the predictions of a stale
+        // fit do while the labels wait. The row that would is not scored.
+        let denom = lam * self.joint.n_eff() + w;
+        let e = y - pred;
+        let mse = ((denom - w) * self.mse + w * e * e) / denom;
+        if !pred.is_finite()
+            || !y.is_finite()
+            || w <= 0.0
+            || !(held(pred) && held(y))
+            || !mse.is_finite()
+        {
             // Age the estimates but do not score: a row with no prediction is
             // not evidence of a bad one. The means themselves are unchanged;
             // only the effective counts shrink.
@@ -1118,11 +1129,8 @@ impl SlotMetrics {
         // metric here is averaged identically. After the update above,
         // `n_eff = lam·W_old + w`, so `(n_eff − w)/n_eff` is exactly the weight
         // EwCov gave the history and `w/n_eff` the weight it gave this row.
-        let denom = self.joint.n_eff();
-        if denom > 0.0 {
-            let e = y - pred;
-            self.mse = ((denom - w) * self.mse + w * e * e) / denom;
-        }
+        debug_assert_eq!(denom, self.joint.n_eff());
+        self.mse = mse;
         let scored = match hit {
             HitTest::Threshold => Some(f64::from((pred > 0.5) == (y > 0.5))),
             // A `y` or a `pred` of exactly zero says neither up nor down.
@@ -1174,6 +1182,32 @@ pub enum HitTest {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Predictions near 5e153 against targets near 1: each row's weighted
+    /// squares are doubles, and their sum over seven or more is not. The row
+    /// that would take it there only ages the slot, as one whose own squares
+    /// pass does, so the mean stays the rows' own and the slot one a load
+    /// takes; the rows after them are scored again.
+    #[test]
+    fn a_run_of_errors_whose_squares_sum_past_the_doubles_is_not_scored() {
+        for (lam, w) in [(1.0, 1.0), (0.99, 1.0), (1.0, 0.25)] {
+            let mut m = SlotMetrics::new();
+            let mut scored = 0;
+            for i in 0..40 {
+                let before = m.n_eff();
+                m.update(5e153, 1.0, lam, w, false);
+                assert!(m.has_shape(), "row {i} at {lam}, {w}: {m:?}");
+                scored += usize::from(m.n_eff() == lam * before + w);
+                assert!((m.mse / 2.5e307 - 1.0).abs() < 1e-12, "the rows' own");
+            }
+            assert!((4..40).contains(&scored), "{scored} at {lam}, {w}");
+            for _ in 0..3 {
+                m.update(1.0, 2.0, 0.0, w, false);
+            }
+            assert_eq!(m.mse, 1.0, "rows it can hold");
+            assert_eq!(m.n_eff(), w);
+        }
+    }
 
     /// After a step that forgot the history (`lam = 0`) the autocorrelation's
     /// mean is the row: a mean at `1e18` took a row at 1 to 0 (review
