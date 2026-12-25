@@ -182,7 +182,9 @@ fn weights(m: &Hmm) -> Vec<f64> {
 
 /// A learned row's weight is split between the states by their posteriors,
 /// which sum to 1: the states' weights together go from `W` to `λ W + w`,
-/// whatever the covariance's form and whichever parameters learn.
+/// whatever the covariance's form, whichever parameters learn, and with or
+/// without a conjugate prior on the covariances. `W` itself is a decayed
+/// count of rows of weight 1, so below `1 / (1 − λ) = 10`.
 #[test]
 fn a_rows_weight_is_split_between_the_states() {
     for covariance in [
@@ -190,26 +192,33 @@ fn a_rows_weight_is_split_between_the_states() {
         HmmCovariance::Diagonal,
         HmmCovariance::Spherical,
     ] {
-        for params in ["tmc", "m", "c"] {
+        for (params, conjugate) in [
+            ("tmc", false),
+            ("m", false),
+            ("c", false),
+            ("tmc", true),
+            ("c", true),
+        ] {
             let extras = HmmCfgExtras {
                 params: Some(params.into()),
+                covariance_weight: conjugate.then_some(4.0),
                 ..HmmCfgExtras::default()
             };
+            let case = format!("{covariance:?} {params} conjugate {conjugate}");
             let mut m = Hmm::new(extended(2, covariance, extras)).unwrap();
             let data = rows(2, 31);
             for x in &data[..30] {
                 m.step(x, &[], 1.0, 1.0);
             }
+            assert!(m.seeded, "{case}");
             let before: f64 = weights(&m).iter().sum();
+            assert!(before > 1.0 && before <= 10.0 + 1e-9, "{case}: {before}");
             m.step(&data[30], &[], 1.0, 2.5);
             let after = weights(&m);
-            assert_eq!(after.len(), 2, "{covariance:?} {params}");
+            assert_eq!(after.len(), 2, "{case}");
             let got: f64 = after.iter().sum();
             let want = 0.9 * before + 2.5;
-            assert!(
-                (got - want).abs() < 1e-9 * want,
-                "{covariance:?} {params}: {got} for {want}"
-            );
+            assert!((got - want).abs() < 1e-9 * want, "{case}: {got} for {want}");
         }
     }
 }
