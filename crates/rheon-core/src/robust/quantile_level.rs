@@ -218,6 +218,8 @@ thread_local! {
     static RESCALED: Cell<usize> = const { Cell::new(0) };
     /// The values on this thread whose neighbours were read for their spread.
     static SPREAD_ASKED: Cell<usize> = const { Cell::new(0) };
+    /// The distances [`apart`] has asked the weight within, on this thread.
+    static REACHES_ASKED: Cell<usize> = const { Cell::new(0) };
 }
 
 /// The level of the rows a refit holds, at the coefficients `b` (the module
@@ -431,6 +433,8 @@ fn apart(own: &Side, other: &Side, at_0: f64, i: usize, row: f64) -> Option<f64>
         (a, other.rows.partition_point(|e| e.0 + x < far))
     };
     let reaches = |far: f64| {
+        #[cfg(test)]
+        REACHES_ASKED.with(|n| n.set(n.get() + 1));
         let a = own.rows.partition_point(|e| e.0 - x <= far);
         let b = other.rows.partition_point(|e| e.0 + x <= far);
         within(a, b).0 >= row
@@ -819,6 +823,7 @@ mod tests;
 #[path = "quantile_level_read_tests.rs"]
 mod read_tests;
 
+#[cfg(test)]
 #[path = "quantile_level_store_tests.rs"]
 #[cfg(test)]
 mod store_tests;

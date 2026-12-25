@@ -219,14 +219,3 @@ exact arithmetic the two give one reach. `held` is summed in another order, so \
 at weights that are no whole numbers and a `w` met exactly the reach differs \
 on 13,804 of 200,000 random inputs (on none of 200,000 at whole weights); the \
 reach is read times 3, to bound which rows are sorted"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/robust/quantile_level.rs"
-function = "LevelStore::level"
-mutation = "replace < with <="
-line_has = "if read < 1.0 {"
-kind = "rounding"
-why = """at `read = 1` the mutant adds `0 · (stood − moved)`, a zero, to the \
-store's own level: nothing but the sign of a level of `-0.0`, which a store \
-whose residuals are all exactly 0 reads at a low `τ` (of four such, `-0.0` \
-at 0.1 and `0.0` at 0.9; the mutant's are both `0.0`)"""
