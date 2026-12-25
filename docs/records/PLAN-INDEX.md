@@ -862,6 +862,7 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 998. **A late row grows a window's snapshot and `window_budget` does not count it** -- counted as it comes; `held` stays out of the state
 - [x] 1040. **`ew_class` withholds after 540 half-lives without a label** -- under `diag` it still does (1061)
 - [x] 1019. **`ewridge`'s bounded fit depends on history where features are collinear** -- it starts from the last fit only where that is forgotten; the cost is 1067
+- [x] 1017. **`quantile` runs away after a feature's lasting shift at a finite half-life** -- a step past its row's target, read with the rows since the last solve, is held to what they have left of it; saved states go on under the new rule (the user, 2026-12-25); what is left is 1129, 1130 and 1131
 - [x] 961. **`dynamic_factor`'s start accepts independent series far more often than its test promises** -- each fit now goes on trial over the rows after it, and an e-process at `0.001` against each series' own Student predictive starts the model; the level is exact for normal series that are independent over the rows
 - [x] 1071. **`dynamic_factor`'s `stationary` stops on the largest entry alone** -- the doubling now settles when every variance has, each on its own scale; a third factor beside one of variance 1e20 read 2.998 for 5.263
 - [x] 1073. **`dynamic_factor`'s `step_decay` is off by up to a third where `f * f` underflows** -- Kish's count is formed from `f * (f * sq)`
