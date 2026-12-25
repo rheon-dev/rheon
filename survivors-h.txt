@@ -1,8 +1,2 @@
 crates/rheon-core/src/qp.rs:1113:92: replace * with / in solve_qp  (waits for PLAN 967)
 crates/rheon-core/src/lib.rs:1707:13: replace < with >  (no list entry can name a mutant outside a function; polars-online closes it by hand)
-crates/rheon-core/src/hmm.rs:1994:47: replace * with + in Hmm::update_states
-crates/rheon-core/src/hmm.rs:1994:47: replace * with / in Hmm::update_states
-crates/rheon-core/src/hmm.rs:2005:57: replace * with / in Hmm::update_states
-crates/rheon-core/src/hmm.rs:2016:56: replace * with + in Hmm::update_states
-crates/rheon-core/src/hmm.rs:2019:56: replace * with / in Hmm::update_states
-crates/rheon-core/src/hmm.rs:2022:56: replace * with / in Hmm::update_states

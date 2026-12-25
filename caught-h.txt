@@ -1246,3 +1246,9 @@ crates/rheon-core/src/hmm/factor.rs:629:24: replace *= with /= in EwFactor::lift
 crates/rheon-core/src/hmm/factor.rs:629:57: replace + with - in EwFactor::lift_sigma
 crates/rheon-core/src/hmm/factor.rs:629:61: replace * with / in EwFactor::lift_sigma
 crates/rheon-core/src/hmm/options.rs:452:20: replace > with >= in HmmCfg::validate_extras
+crates/rheon-core/src/hmm.rs:1994:47: replace * with + in Hmm::update_states
+crates/rheon-core/src/hmm.rs:1994:47: replace * with / in Hmm::update_states
+crates/rheon-core/src/hmm.rs:2005:57: replace * with / in Hmm::update_states
+crates/rheon-core/src/hmm.rs:2016:56: replace * with + in Hmm::update_states
+crates/rheon-core/src/hmm.rs:2019:56: replace * with / in Hmm::update_states
+crates/rheon-core/src/hmm.rs:2022:56: replace * with / in Hmm::update_states
