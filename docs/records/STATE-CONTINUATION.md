@@ -4375,21 +4375,22 @@ and the variances, forecasts and standard errors read from it. *What restarts*: 
 it holds.
 There is no bound on the move, because there is none on the old error: on 4,000 random projections it was over 1e-6 of
 a standard error on 471, and up to thousands of standard errors.
-Measured on states that go on (Linux, before the exact solve's last two changes, a walk from the sweeps' point and the
-least objective where rounding refuses every set; not run again since). 4,000 states of ten forms (GARCH, GJR, FIGARCH
-and EGARCH, normal, t and skewed t, up to three inputs, sizes to `1e9`), each saved by 2.2.0's solve at row 260, 400 or
-700 and fed the rest of 1,200 rows under each solve: 144 reach an exact solve, and 8 of them part, all with inputs, by
-at most 6.0e-8 in a coefficient, 2.8e-8 of a variance and 2.8e-7 in the log-likelihood. None parts without reaching
-one. With PLAN 1027's stop, which sends more steps to the exact solve, 223 reach it and 56 part from 2.2.0, by at most
-5.5e-4 in a coefficient and 3.3e-4 of a variance; one FIGARCH state's log-likelihood moves by 150. That is 1027's part
-of it: between the two exact solves under its stop the most is 4.1e-8, 6.8e-8 and 1.5e-7.
+Measured on states that go on, at the final code (macOS arm64, the released 2.2.0 wheel against this build, so with
+PLAN 1027's stop and the start's changes below in it): 10,020 states, each of 3,340 streams saved by 2.2.0 at rows 260,
+400 and 700 and fed the rest of 1,200 rows by both. Ten forms (GARCH normal, t with two inputs and skewed t with three;
+GJR normal and t with one and three inputs; FIGARCH at `truncation=100`; EGARCH with none, one and three inputs), returns
+of sizes `1e-4` to `1e4`, inputs of `1e-9` to `1e9`, `warm_rows=200`. At row 1,200 the coefficients of 368 differ, 326 of
+them in fits that had started. The most is 2.2e-9 of a coefficient, with returns and inputs taken to size 1, and the
+median 2e-14. No variance served moved by more than 3.6e-13 of itself, and none was served on another row. One FIGARCH
+state still waiting gave `not_identified` for `not_converged` on six rows. Which of them reached an exact solve was not
+counted. An earlier form of the solve moved 8 of 4,000 other states (Linux), by up to 6.0e-8 of a coefficient.
 The alternative: keep 2.2.0's solve for old states, behind a mark in the file. They would keep points outside the
 limits, where the variance need not be positive nor the process stationary.
 *The relaxation*: four frozen files, `v72/garch_started`, `v72/garch_skewt`, `v75/garch_started` and
-`v75/garch_skewt`, held to tier (a), saved bytes that load back the same, in place of the current fixture's bytes, which they are but for `theta`
-(`crates/rheon-core/tests/state_fixtures_parts/garch_projection.rs`). Each
-loads, saves bytes that load back the same, and continues to the bit over its own 16 frozen rows; but neither case's
-fit has been accepted by then, so every prediction of those rows is null and `weight_sum` is the one number compared.
+`v75/garch_skewt`, held to tier (a), saved bytes that load back the same, in place of the current fixture's bytes, which
+they are but for `theta` (`crates/rheon-core/tests/state_fixtures_parts/garch_projection.rs`). Each loads, saves bytes
+that load back the same, and continues to the bit over its own 16 frozen rows; but neither case's fit has been accepted
+by then, so every prediction of those rows is null and `weight_sum` is the one number compared.
 The two current fixtures of the same cases, regenerated on macOS arm64 at the final code, differ from the kept ones in
 the schema and in these coefficients of a fit not yet served, and nowhere else.
 `garch_started`, the second series: `theta[1]`, at its limit of 0, `7.668e-19` to `7.812e-19`.

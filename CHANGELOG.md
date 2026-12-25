@@ -2420,9 +2420,12 @@ functions or window operators, outside the `Moves:` grammar.
     at its limit of 0 by 1e-20.
   - A state saved by 2.2.0 or earlier goes on from the fit it holds, to the
     bit until a step is solved for exactly, and from there under the new
-    solve. Of 4,000 saved states 144 reached such a step in up to 940 more
-    rows, and 8 moved, by at most 6.0e-8 in a coefficient. Nothing saved
-    changes, and nothing restarts.
+    solve. Of 10,020 states saved by 2.2.0 and fed up to 940 more rows, the
+    coefficients of 368 moved, by at most 2.2e-9 with returns and inputs taken
+    to size 1, and no variance by more than 3.6e-13 of itself, this version's
+    other changes to `garch` included. An earlier form of the solve moved 8 of
+    4,000 other states, by up to 6.0e-8. Nothing saved changes, and nothing
+    restarts.
 
   Moves: `garch.*` from the first step that is solved for exactly, because
   the old solve could return another point than the nearest.
