@@ -101,4 +101,9 @@ fn the_poisson_identity_root_holds_where_its_terms_overflow() {
     // `r − a` near `3.4·10³⁰⁸` while `2 c y` is finite: the root is near `y`.
     let got = poisson_identity_root(1.0, 1.7e308, 1e-10).unwrap();
     assert!((got.u / 1e-10 - 1.0).abs() < 1e-12, "{got:?}");
+    // `2 c y` finite and `r − a` past the doubles, at `η` of `−1.7·10³⁰⁸`:
+    // the root is `c y / (c − η)`.
+    let got = poisson_identity_root(-1.7e308, 1e200, 1e-10).unwrap();
+    let want = 1e-10 * (1e200 / 1.7e308);
+    assert!((got.u / want - 1.0).abs() < 1e-12, "{got:?}");
 }

@@ -906,3 +906,12 @@ mutation = "replace < with <="
 line_has = "while d < g.len() {"
 why = """`d` runs over the diagonal of a packed triangle, `i (i + 3) / 2`, and \
 steps past its length without landing on it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_root_bracketed"
+mutation = "replace || with &&"
+line_has = "if mid <= lo || mid >= hi {"
+why = """the midpoint lands on an end only where the two are adjacent doubles, \
+whose width is at most `eps max(1, |lo|)`, where the loop's own test has \
+already stopped"""

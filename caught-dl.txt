@@ -127,3 +127,29 @@ crates/rheon-core/src/glm/prox.rs:517:27: replace * with / in poisson_identity_r
 crates/rheon-core/src/glm/prox.rs:518:32: replace && with || in poisson_identity_root
 crates/rheon-core/src/glm/prox.rs:519:21: replace / with % in poisson_identity_root
 crates/rheon-core/src/glm/prox.rs:519:21: replace / with * in poisson_identity_root
+crates/rheon-core/src/glm/prox.rs:212:33: replace * with +
+crates/rheon-core/src/glm/prox.rs:212:33: replace * with /
+crates/rheon-core/src/glm/prox.rs:221:35: replace && with || in prox_root_bracketed
+crates/rheon-core/src/glm/prox.rs:221:24: replace && with || in prox_root_bracketed
+crates/rheon-core/src/glm/prox.rs:221:29: replace > with >= in prox_root_bracketed
+crates/rheon-core/src/glm/prox.rs:228:33: replace > with >= in prox_root_bracketed
+crates/rheon-core/src/glm/prox.rs:229:59: replace + with - in prox_root_bracketed
+crates/rheon-core/src/glm/prox.rs:230:17: replace < with <= in prox_root_bracketed
+crates/rheon-core/src/glm/prox.rs:237:32: replace * with + in prox_root_bracketed
+crates/rheon-core/src/glm/prox.rs:250:16: replace += with *= in prox_root_bracketed
+crates/rheon-core/src/glm/prox.rs:258:18: replace - with + in prox_root_bracketed
+crates/rheon-core/src/glm/prox.rs:258:18: replace - with / in prox_root_bracketed
+crates/rheon-core/src/glm/prox.rs:258:27: replace - with + in prox_root_bracketed
+crates/rheon-core/src/glm/prox.rs:258:27: replace - with / in prox_root_bracketed
+crates/rheon-core/src/glm/prox.rs:258:23: replace - with + in prox_root_bracketed
+crates/rheon-core/src/glm/prox.rs:258:23: replace - with / in prox_root_bracketed
+crates/rheon-core/src/glm/prox.rs:258:31: replace * with + in prox_root_bracketed
+crates/rheon-core/src/glm/prox.rs:258:31: replace * with / in prox_root_bracketed
+crates/rheon-core/src/glm/prox.rs:258:52: replace * with + in prox_root_bracketed
+crates/rheon-core/src/glm/prox.rs:259:31: replace <= with > in prox_root_bracketed
+crates/rheon-core/src/glm/prox.rs:259:18: replace - with + in prox_root_bracketed
+crates/rheon-core/src/glm/prox.rs:259:18: replace - with / in prox_root_bracketed
+crates/rheon-core/src/glm/prox.rs:259:14: replace / with % in prox_root_bracketed
+crates/rheon-core/src/glm/prox.rs:259:14: replace / with * in prox_root_bracketed
+crates/rheon-core/src/glm/prox.rs:511:26: replace * with + in poisson_identity_root
+crates/rheon-core/src/glm/prox.rs:511:26: replace * with / in poisson_identity_root
