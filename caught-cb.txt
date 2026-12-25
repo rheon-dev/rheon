@@ -14,3 +14,24 @@ crates/rheon-core/src/ewm_moments.rs:2138:31: replace != with == in EwmMoments::
 crates/rheon-core/src/ewm_moments.rs:2138:23: replace % with / in EwmMoments::checked
 crates/rheon-core/src/ewm_moments.rs:2138:23: replace % with + in EwmMoments::checked
 crates/rheon-core/src/ewm_moments/layout.rs:578:9: replace Summary::row_at_scale with ()
+crates/rheon-core/src/ewridge.rs:2063:9: replace EwRidge::solve_in with ()
+crates/rheon-core/src/ewridge.rs:3313:9: replace EwRidge::solve_centred -> Option<Solved> with None
+crates/rheon-core/src/ewridge.rs:4622:5: replace fill_nan with ()
+crates/rheon-core/src/ewridge.rs:4628:9: delete match arm [a, b, c, d] in fill_nan
+crates/rheon-core/src/ewridge.rs:4973:9: replace EwRidge::commit_step_priors -> bool with true
+crates/rheon-core/src/ewridge.rs:4973:9: replace EwRidge::commit_step_priors -> bool with false
+crates/rheon-core/src/ewridge.rs:4973:46: replace && with || in EwRidge::commit_step_priors
+crates/rheon-core/src/ewridge.rs:4973:49: delete ! in EwRidge::commit_step_priors
+crates/rheon-core/src/ewridge.rs:4991:13: replace && with || in EwRidge::commit_step_priors
+crates/rheon-core/src/ewridge.rs:4993:21: replace != with == in EwRidge::commit_step_priors
+crates/rheon-core/src/ewridge.rs:5480:9: replace <impl OnlineModel for EwRidge>::step_row_into with ()
+crates/rheon-core/src/ewridge.rs:5688:55: replace && with || in <impl OnlineModel for EwRidge>::step_row_into
+crates/rheon-core/src/ewridge.rs:5724:13: replace || with && in <impl OnlineModel for EwRidge>::step_row_into
+crates/rheon-core/src/ewridge.rs:5723:13: replace || with && in <impl OnlineModel for EwRidge>::step_row_into
+crates/rheon-core/src/ewridge/inflation.rs:50:9: replace EwRidge::inflation_unless_moot -> bool with true
+crates/rheon-core/src/ewridge/inflation.rs:50:9: replace EwRidge::inflation_unless_moot -> bool with false
+crates/rheon-core/src/ewridge/inflation.rs:129:9: replace EwRidge::solved_with_prior -> bool with true
+crates/rheon-core/src/ewridge/inflation.rs:129:9: replace EwRidge::solved_with_prior -> bool with false
+crates/rheon-core/src/ewridge/inflation.rs:141:20: replace >= with < in EwRidge::solved_with_prior
+crates/rheon-core/src/ewridge/inflation.rs:151:9: replace EwRidge::form_of -> crate::InflationForm with Default::default()
+crates/rheon-core/src/ewridge/inflation.rs:162:9: replace EwRidge::read_under_prior -> bool with true

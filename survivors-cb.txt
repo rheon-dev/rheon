@@ -24,31 +24,9 @@ crates/rheon-core/src/ewcov.rs:3798:9: replace EwCovModel::mahal_and_loglik_in -
 crates/rheon-core/src/ewcov.rs:3798:9: replace EwCovModel::mahal_and_loglik_in -> (f64, f64) with (-1.0, 1.0)
 crates/rheon-core/src/ewcov.rs:3798:9: replace EwCovModel::mahal_and_loglik_in -> (f64, f64) with (-1.0, -1.0)
 crates/rheon-core/src/ewcov.rs:4287:9: replace EwCovModel::read_into_diag_shrunk with ()
-crates/rheon-core/src/ewridge.rs:2063:9: replace EwRidge::solve_in with ()
-crates/rheon-core/src/ewridge.rs:3313:9: replace EwRidge::solve_centred -> Option<Solved> with None
-crates/rheon-core/src/ewridge.rs:3313:9: replace EwRidge::solve_centred -> Option<Solved> with Some(Default::default())
-crates/rheon-core/src/ewridge.rs:4622:5: replace fill_nan with ()
-crates/rheon-core/src/ewridge.rs:4628:9: delete match arm [a, b, c, d] in fill_nan
-crates/rheon-core/src/ewridge.rs:4973:9: replace EwRidge::commit_step_priors -> bool with true
-crates/rheon-core/src/ewridge.rs:4973:9: replace EwRidge::commit_step_priors -> bool with false
-crates/rheon-core/src/ewridge.rs:4973:46: replace && with || in EwRidge::commit_step_priors
-crates/rheon-core/src/ewridge.rs:4973:49: delete ! in EwRidge::commit_step_priors
-crates/rheon-core/src/ewridge.rs:4991:13: replace && with || in EwRidge::commit_step_priors
-crates/rheon-core/src/ewridge.rs:4993:21: replace != with == in EwRidge::commit_step_priors
-crates/rheon-core/src/ewridge.rs:5480:9: replace <impl OnlineModel for EwRidge>::step_row_into with ()
-crates/rheon-core/src/ewridge.rs:5688:55: replace && with || in <impl OnlineModel for EwRidge>::step_row_into
-crates/rheon-core/src/ewridge.rs:5724:13: replace || with && in <impl OnlineModel for EwRidge>::step_row_into
-crates/rheon-core/src/ewridge.rs:5723:13: replace || with && in <impl OnlineModel for EwRidge>::step_row_into
 crates/rheon-core/src/hmm.rs:3123:9: replace <impl crate::OnlineModel for Hmm>::restore -> Result<Self, crate::StateError> with Ok(Default::default())
 crates/rheon-core/src/hmm.rs:3175:21: delete match arm (None, None) in <impl crate::OnlineModel for Hmm>::restore
 crates/rheon-core/src/ewcov/lower.rs:298:9: replace LowerTriangle::upper_rows_corr with ()
-crates/rheon-core/src/ewridge/inflation.rs:50:9: replace EwRidge::inflation_unless_moot -> bool with true
-crates/rheon-core/src/ewridge/inflation.rs:50:9: replace EwRidge::inflation_unless_moot -> bool with false
-crates/rheon-core/src/ewridge/inflation.rs:129:9: replace EwRidge::solved_with_prior -> bool with true
-crates/rheon-core/src/ewridge/inflation.rs:129:9: replace EwRidge::solved_with_prior -> bool with false
-crates/rheon-core/src/ewridge/inflation.rs:141:20: replace >= with < in EwRidge::solved_with_prior
-crates/rheon-core/src/ewridge/inflation.rs:151:9: replace EwRidge::form_of -> crate::InflationForm with Default::default()
-crates/rheon-core/src/ewridge/inflation.rs:162:9: replace EwRidge::read_under_prior -> bool with true
 crates/rheon-core/src/ewridge/inflation.rs:162:9: replace EwRidge::read_under_prior -> bool with false
 crates/rheon-core/src/ewridge/inflation.rs:162:27: replace <= with > in EwRidge::read_under_prior
 crates/rheon-core/src/ewridge/inflation.rs:172:9: replace EwRidge::fit_under_prior -> bool with true
