@@ -154,3 +154,22 @@ fn rows_past_a_smaller_room_are_shed() {
     m.step(&[0.1, 0.2], &[Some(0.0)], 1.0, 1.0);
     assert_eq!(held(&m), room as usize);
 }
+
+/// Sums with no factor leave the fit where it was and count one failure each
+/// time.
+#[test]
+fn sums_with_no_factor_count_a_failure_each_time() {
+    let mut m = Tobit::new(cfg(2, Some(0.0), None)).unwrap();
+    for (x, y) in stream(2, 100, 6, Some(0.0), None) {
+        m.step(&x, &[Some(y)], 1.0, 1.0);
+    }
+    assert!(m.started(0));
+    let (psi, failures) = (m.psi[0].clone(), m.solve_failures());
+    m.gram[0].iter_mut().for_each(|v| *v = 0.0);
+    for n in 1..=3 {
+        m.solve(0);
+        assert_eq!(m.solve_failures(), failures + n);
+        assert_eq!(m.psi[0], psi);
+        assert!(!m.work.fac_ok[0]);
+    }
+}

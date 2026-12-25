@@ -530,3 +530,120 @@ crates/rheon-core/src/tobit/refit.rs:413:30: replace + with - in Tobit::install
 crates/rheon-core/src/tobit/refit.rs:424:31: replace + with - in Tobit::install
 crates/rheon-core/src/tobit/refit.rs:413:30: replace + with * in Tobit::install
 crates/rheon-core/src/tobit/refit.rs:424:31: replace + with * in Tobit::install
+crates/rheon-core/src/tobit.rs:332:9: replace TobitCfg::bracket_slot -> Option<usize> with None
+crates/rheon-core/src/tobit.rs:336:29: replace + with - in TobitCfg::bracket_slot
+crates/rheon-core/src/tobit.rs:336:29: replace + with * in TobitCfg::bracket_slot
+crates/rheon-core/src/tobit.rs:336:33: replace * with + in TobitCfg::bracket_slot
+crates/rheon-core/src/tobit.rs:336:33: replace * with / in TobitCfg::bracket_slot
+crates/rheon-core/src/tobit.rs:355:12: delete ! in TobitCfg::target_row
+crates/rheon-core/src/tobit.rs:359:39: replace + with - in TobitCfg::target_row
+crates/rheon-core/src/tobit.rs:359:39: replace + with * in TobitCfg::target_row
+crates/rheon-core/src/tobit.rs:376:9: replace TobitCfg::crossed -> bool with true
+crates/rheon-core/src/tobit.rs:376:9: replace TobitCfg::crossed -> bool with false
+crates/rheon-core/src/tobit.rs:392:9: replace TobitCfg::recorded -> Option<f64> with None
+crates/rheon-core/src/tobit.rs:392:9: replace TobitCfg::recorded -> Option<f64> with Some(0.0)
+crates/rheon-core/src/tobit.rs:392:9: replace TobitCfg::recorded -> Option<f64> with Some(1.0)
+crates/rheon-core/src/tobit.rs:392:9: replace TobitCfg::recorded -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/tobit.rs:400:55: replace + with - in TobitCfg::recorded
+crates/rheon-core/src/tobit.rs:400:55: replace + with * in TobitCfg::recorded
+crates/rheon-core/src/tobit.rs:407:9: replace TobitCfg::n_params -> usize with 0
+crates/rheon-core/src/tobit.rs:407:9: replace TobitCfg::n_params -> usize with 1
+crates/rheon-core/src/tobit.rs:413:9: replace TobitCfg::row_extras -> usize with 0
+crates/rheon-core/src/tobit.rs:413:9: replace TobitCfg::row_extras -> usize with 1
+crates/rheon-core/src/tobit.rs:413:66: replace + with - in TobitCfg::row_extras
+crates/rheon-core/src/tobit.rs:413:34: replace + with - in TobitCfg::row_extras
+crates/rheon-core/src/tobit.rs:413:66: replace + with * in TobitCfg::row_extras
+crates/rheon-core/src/tobit.rs:413:34: replace + with * in TobitCfg::row_extras
+crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), 0.0, None, None)
+crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), 0.0, None, Some(0.0))
+crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), 0.0, None, Some(1.0))
+crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), 0.0, None, Some(-1.0))
+crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), 0.0, Some(0.0), None)
+crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), 0.0, Some(0.0), Some(1.0))
+crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), 0.0, Some(1.0), None)
+crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), 0.0, Some(-1.0), None)
+crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), 0.0, Some(-1.0), Some(0.0))
+crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), 0.0, Some(-1.0), Some(1.0))
+crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), 1.0, None, None)
+crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), 1.0, None, Some(0.0))
+crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), 1.0, None, Some(1.0))
+crates/rheon-core/src/tobit.rs:539:58: replace * with + in TobitCfg::validate
+crates/rheon-core/src/tobit.rs:539:27: replace * with + in TobitCfg::validate
+crates/rheon-core/src/tobit.rs:539:58: replace * with / in TobitCfg::validate
+crates/rheon-core/src/tobit.rs:539:27: replace * with / in TobitCfg::validate
+crates/rheon-core/src/tobit.rs:573:5: replace is_warm -> bool with false
+crates/rheon-core/src/tobit.rs:581:5: replace is_zero_u32 -> bool with false
+crates/rheon-core/src/tobit.rs:585:5: replace is_zero_u64 -> bool with true
+crates/rheon-core/src/tobit.rs:585:5: replace is_zero_u64 -> bool with false
+crates/rheon-core/src/tobit.rs:585:8: replace == with != in is_zero_u64
+crates/rheon-core/src/tobit.rs:589:5: replace is_zero -> bool with true
+crates/rheon-core/src/tobit.rs:589:5: replace is_zero -> bool with false
+crates/rheon-core/src/tobit.rs:589:8: replace == with != in is_zero
+crates/rheon-core/src/tobit.rs:593:5: replace is_one -> bool with true
+crates/rheon-core/src/tobit.rs:593:5: replace is_one -> bool with false
+crates/rheon-core/src/tobit.rs:593:8: replace == with != in is_one
+crates/rheon-core/src/tobit.rs:899:33: replace < with <= in ordered
+crates/rheon-core/src/tobit.rs:945:9: replace Tobit::cfg -> &TobitCfg with Box::leak(Box::new(Default::default()))
+crates/rheon-core/src/tobit.rs:971:55: replace || with && in Tobit::coefficient_row_into
+crates/rheon-core/src/tobit.rs:971:36: replace || with && in Tobit::coefficient_row_into
+crates/rheon-core/src/tobit.rs:986:9: replace Tobit::has_fit -> bool with true
+crates/rheon-core/src/tobit.rs:986:9: replace Tobit::has_fit -> bool with false
+crates/rheon-core/src/tobit.rs:986:33: delete ! in Tobit::has_fit
+crates/rheon-core/src/tobit.rs:991:9: replace Tobit::olsen -> &[Vec<f64>] with Vec::leak(Vec::new())
+crates/rheon-core/src/tobit.rs:991:9: replace Tobit::olsen -> &[Vec<f64>] with Vec::leak(vec![vec![]])
+crates/rheon-core/src/tobit.rs:991:9: replace Tobit::olsen -> &[Vec<f64>] with Vec::leak(vec![vec![0.0]])
+crates/rheon-core/src/tobit.rs:991:9: replace Tobit::olsen -> &[Vec<f64>] with Vec::leak(vec![vec![1.0]])
+crates/rheon-core/src/tobit.rs:991:9: replace Tobit::olsen -> &[Vec<f64>] with Vec::leak(vec![vec![-1.0]])
+crates/rheon-core/src/tobit.rs:995:9: replace Tobit::n_eff -> f64 with 0.0
+crates/rheon-core/src/tobit.rs:995:9: replace Tobit::n_eff -> f64 with 1.0
+crates/rheon-core/src/tobit.rs:995:9: replace Tobit::n_eff -> f64 with -1.0
+crates/rheon-core/src/tobit.rs:999:9: replace Tobit::target_weights -> &[f64] with Vec::leak(Vec::new())
+crates/rheon-core/src/tobit.rs:999:9: replace Tobit::target_weights -> &[f64] with Vec::leak(vec![0.0])
+crates/rheon-core/src/tobit.rs:999:9: replace Tobit::target_weights -> &[f64] with Vec::leak(vec![1.0])
+crates/rheon-core/src/tobit.rs:999:9: replace Tobit::target_weights -> &[f64] with Vec::leak(vec![-1.0])
+crates/rheon-core/src/tobit.rs:1035:9: replace Tobit::refit_reservation -> usize with 0
+crates/rheon-core/src/tobit.rs:1035:9: replace Tobit::refit_reservation -> usize with 1
+crates/rheon-core/src/tobit.rs:1046:9: replace Tobit::take_room_notice -> Option<usize> with None
+crates/rheon-core/src/tobit.rs:1046:9: replace Tobit::take_room_notice -> Option<usize> with Some(0)
+crates/rheon-core/src/tobit.rs:1046:9: replace Tobit::take_room_notice -> Option<usize> with Some(1)
+crates/rheon-core/src/tobit.rs:1051:9: replace Tobit::state_bytes -> u64 with 0
+crates/rheon-core/src/tobit.rs:1051:9: replace Tobit::state_bytes -> u64 with 1
+crates/rheon-core/src/tobit.rs:1051:71: replace * with + in Tobit::state_bytes
+crates/rheon-core/src/tobit.rs:1051:71: replace * with / in Tobit::state_bytes
+crates/rheon-core/src/tobit.rs:1069:16: replace * with + in Tobit::latent
+crates/rheon-core/src/tobit.rs:1069:16: replace * with / in Tobit::latent
+crates/rheon-core/src/tobit.rs:1110:21: replace * with / in Tobit::read_into
+crates/rheon-core/src/tobit.rs:1114:25: replace * with / in Tobit::read_into
+crates/rheon-core/src/tobit.rs:1099:33: replace && with || in Tobit::read_into
+crates/rheon-core/src/tobit.rs:1109:21: replace + with - in Tobit::read_into
+crates/rheon-core/src/tobit.rs:1110:25: replace + with - in Tobit::read_into
+crates/rheon-core/src/tobit.rs:1114:29: replace + with - in Tobit::read_into
+crates/rheon-core/src/tobit.rs:1114:29: replace + with * in Tobit::read_into
+crates/rheon-core/src/tobit.rs:1112:73: replace == with != in Tobit::read_into
+crates/rheon-core/src/tobit.rs:1114:46: replace / with % in Tobit::read_into
+crates/rheon-core/src/tobit.rs:1114:46: replace / with * in Tobit::read_into
+crates/rheon-core/src/tobit.rs:1114:40: replace - with + in Tobit::read_into
+crates/rheon-core/src/tobit.rs:1114:40: replace - with / in Tobit::read_into
+crates/rheon-core/src/tobit.rs:1369:9: replace <impl OnlineModel for Tobit>::grown_bytes -> Option<u64> with None
+crates/rheon-core/src/tobit.rs:1369:9: replace <impl OnlineModel for Tobit>::grown_bytes -> Option<u64> with Some(0)
+crates/rheon-core/src/tobit.rs:1369:9: replace <impl OnlineModel for Tobit>::grown_bytes -> Option<u64> with Some(1)
+crates/rheon-core/src/tobit.rs:1422:9: replace <impl OnlineModel for Tobit>::target_n_eff_into -> bool with true
+crates/rheon-core/src/tobit.rs:1422:9: replace <impl OnlineModel for Tobit>::target_n_eff_into -> bool with false
+crates/rheon-core/src/tobit.rs:1449:9: replace <impl OnlineModel for Tobit>::min_weight_kish -> bool with false
+crates/rheon-core/src/tobit.rs:1557:9: replace <impl OnlineModel for Tobit>::set_state_cap with ()
+crates/rheon-core/src/tobit.rs:1567:9: replace <impl OnlineModel for Tobit>::predict_with_floor -> Step with Default::default()
+crates/rheon-core/src/tobit.rs:1621:9: replace <impl OnlineModel for Tobit>::n_targets -> usize with 0
+crates/rheon-core/src/tobit.rs:1621:9: replace <impl OnlineModel for Tobit>::n_targets -> usize with 1
+crates/rheon-core/src/tobit.rs:1625:9: replace <impl OnlineModel for Tobit>::n_features -> usize with 0
+crates/rheon-core/src/tobit.rs:1625:9: replace <impl OnlineModel for Tobit>::n_features -> usize with 1
+crates/rheon-core/src/tobit/refit.rs:344:45: replace > with == in Tobit::try_fit
+crates/rheon-core/src/tobit/refit.rs:256:32: replace > with < in Tobit::try_fit
+crates/rheon-core/src/tobit/refit.rs:266:43: replace > with < in Tobit::try_fit
+crates/rheon-core/src/tobit/refit.rs:344:45: replace > with >= in Tobit::try_fit
+crates/rheon-core/src/tobit/refit.rs:255:29: replace + with * in Tobit::try_fit
+crates/rheon-core/src/tobit/refit.rs:298:25: delete field learned from struct Start expression in Tobit::try_fit
+crates/rheon-core/src/tobit/refit.rs:301:25: delete field at_room from struct Start expression in Tobit::try_fit
+crates/rheon-core/src/tobit/refit.rs:344:55: delete ! in Tobit::try_fit
+crates/rheon-core/src/tobit/refit.rs:395:9: replace Tobit::reached_room with ()
+crates/rheon-core/src/tobit/refit.rs:396:12: delete ! in Tobit::reached_room
+crates/rheon-core/src/tobit.rs:1253:33: replace += with *= in Tobit::solve
