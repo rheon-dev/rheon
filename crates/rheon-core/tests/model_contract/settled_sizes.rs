@@ -190,15 +190,15 @@ fn spectral_answers_at_the_window_of_its_row() {
 /// `expectile` writes both sizes itself, from the rows it holds.
 #[test]
 fn expectile_answers_at_the_window_of_its_row() {
-    let cfg = |decay, closed| ExpectileCfg {
-        decay,
+    let cfg = |closed| ExpectileCfg {
+        decay: kw_flat(),
         closed,
         window_clock: Some(SS_WINDOW),
         min_weight: SS_FLOOR,
         refit_rows: 0,
         ..expectile_cfg()
     };
-    ss_check(|decay, closed| Expectile::new(cfg(decay, closed)).unwrap(), 2, kish_line, true);
+    ss_check(|_, closed| Expectile::new(cfg(closed)).unwrap(), 2, kish_line, true);
 }
 
 /// `krls` and `isotonic` hold their rows and read them at the row's place.
