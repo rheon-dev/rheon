@@ -1631,20 +1631,28 @@ functions or window operators, outside the `Moves:` grammar.
   10 to 1e6 and more. On 4,000 normal rows of mean 100 and standard deviation 1
   rounded to 1, `lognormal` and `gamma` served nothing (`not_converged`), and
   `weibull` stayed at its first fit through a shift of 3 standard deviations.
+  - A law that starts at `floc` and is wider than 81 steps, as waiting times
+    recorded to a hundredth of their mean are, was fitted on the same wrong sum.
+    For an exponential at a step of 0.003 to 0.05 of its scale the information
+    was 31 to 38% too large. Those fits served, and they move now.
   - The sum now starts at the bin of the law's mode and walks both ways until a
     bin adds nothing, or 80 on a side. What is left is integrated without
-    rounding. Against every bin summed in 40 digits, from a level of 1 to
+    rounding. Against every bin summed in 30 to 40 digits, from a level of 1 to
     10,000 standard deviations and a step of 0.16 to 10, the largest error of
     an entry is under 2e-5. Where the first 81 bins hold the law, the sum is
     the former one to the bit.
-  - A step of about ten standard deviations also gave the `gamma` family a wrong
-    score for the bin that holds the law, from too few nodes. It has more now.
+  - The `gamma` family's score of a bin over four of the law's spreads wide was
+    read at too few nodes, in a row's own step as well as in the sum. It was off
+    by 1e-3 of itself at 5 spreads and by 3% at 6, and had the wrong sign and size
+    from 8. It is right to 1e-6 of a spread at any width now.
   - On the streams above every family serves from row 58 to 90, and follows the
     shift to scipy's fit of the same weighted rows.
-  - *Saved states* load as before. One that served nothing for this reason
-    serves within the rows a new fit takes, and one held at an old fit moves on.
-    A fit started now can differ from a former one by about 1e-8 of itself where
-    the start tried a wide law on its way.
+  - *Saved states* load as before and go on to the bit where the first 81 bins
+    hold the law and, for `gamma`, a step is at most four of its spreads. One
+    that served nothing for this reason serves within the rows a new fit
+    takes, and one held at an old fit moves on. A fit started now can differ
+    from a former one by about 1e-7 of itself where the start tried a wide law
+    on its way.
   Moves: `dist_fit.*` with a `resolution`, in these three families.
 
 - **A windowed `ewm_moments` under `label_clock` loads every state it
