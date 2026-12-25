@@ -2154,6 +2154,57 @@ functions or window operators, outside the `Moves:` grammar.
   builder of `rheon.polars.spec` no longer refuses the combination;
   `ModelBank` does.
 
+- **`marginal`'s `lags` under a `window_size` are held to `max_state_bytes`
+  with all the bytes they set aside** (PLAN 1062). Under a window the lagged
+  moments are kept about a fixed origin, with sums of their own, which the
+  check before the first row left out: 7.5 MB counted at lags 1, 2 and 4,
+  10,000 features and 10 targets, where 14.9 MB are held. A new bank whose
+  `max_state_bytes` is under the whole is now refused, naming the bytes to ask
+  for, and the notice of a spec that gives no cap, and the refusal of a lag
+  past its ceiling, count them too. Under an `embargo`, the rows held for their
+  labels share what the lags leave of the cap, which is now less by those
+  bytes: at lags 1, 2 and 4, two features and one target, 307 bytes. 2.2.0
+  took such a cap; a bank saved by it, or by a release before it, loads and
+  goes on under the cap as it was counted, holding the rows it held, and says
+  so at each load. Its saved spec keeps the choice as one key more,
+  `window_lags_origin` in `pinned`, about 30 bytes, which a new bank does not
+  write. Without a window nothing changes, and no output moves.
+- **`sarima`'s start waits for a level whatever constant carries it** (PLAN
+  1108). A constant feature's coefficient is held to `max_se` in units of the
+  constant's own size, since it has no spread. The start knew a constant by a
+  spread of exactly 0, but `mean(x**2) - mean(x)**2` rounds above 0 for most
+  constants (6.7e-9 as a deviation, for 0.1 over 100 rows), so the standard
+  error was read in that rounding and never held. On an autoregression of 0.8
+  about a level, `max_se` at 0.1, the start opened at row 2,775 with a feature
+  of 1.0 or 0.25, and at rows 72 and 162 with 0.1 and 0.3, on a level not yet
+  known; it now opens at 2,775 with each. A constant is known by its squares
+  about its mean, at most `2**-53` of its squares. That holds for the step a
+  trend such as `0.1 * t` takes under `d = 1`, too, a constant but for the
+  trend's rounding (row 163 before, 2,776 now, as `t` itself), while the
+  trend's values are under about 1e8 of its steps: past that the rounding is
+  read as a spread, as before (`0.1 * (1e9 + t)` opens at row 109). Two things
+  stay as 2.2.0 has them. A feature that varies a little about a mean, with no
+  constant beside it, is read by its spread and opens on its level early (row
+  72 at one part in 1e7 and at one part in 10). And a constant whose
+  coefficient is near 1e-9 does not start, `not_converged`, as 2.2.0's did
+  not where the constant was a power of two (a constant from `2**28` to
+  `2**31` beside a level of 0.5). 2.2.0 has the
+  fault. A fit already started goes on as it did; a state saved while its start
+  still waits is held to the same rule once loaded. A feature that varies, or
+  is 1, moves no bit. Moves: `sarima.*`.
+- **`realized` flags a jump at a tiny `lm_alpha`, and where the count of
+  returns is just above 1** (PLAN 1041). `lm_jump_<t>` read `1 - lm_alpha`,
+  which is 1 in a double for an `lm_alpha` under 5.6e-17: the threshold was
+  infinite and no return was ever a jump, however far. It now reads
+  `lm_alpha` itself: at 1e-17, after 1,001 returns, the flag parts at 18.49
+  deviations. And the level the return's tail is compared with underflowed to
+  0 where Kish's count of the returns is between 1 and about 1.013 at the
+  default `lm_alpha`, as in a window of two rows of weights 1 and 0.004, or
+  under a half-life of 0.13 rows: a return of 1,000 deviations read `false`.
+  The two tails are compared by their logs there, and the flag parts at 731
+  and 132 deviations, the exact edges to 1e-9 (60-digit arithmetic). 2.2.0 has
+  both. Elsewhere a flag moves only where `|lm|` is within rounding of its
+  edge. Moves: `realized.lm_jump_*`.
 - **A row of weight 0 that begins a session no longer reads a `settled_frac`
   below 0, and a restarted parent no longer hands its coefficients down early**
   (PLAN 1033). Both are under `embargo` with `drift_action="reset"`, and 2.2.0
