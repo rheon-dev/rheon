@@ -357,3 +357,75 @@ crates/rheon-core/src/glm.rs:4493:16: delete ! in <impl OnlineModel for Glm>::se
 crates/rheon-core/src/glm.rs:4579:58: replace * with + in <impl OnlineModel for Glm>::error_inflation_into
 crates/rheon-core/src/glm.rs:4580:33: replace * with + in <impl OnlineModel for Glm>::error_inflation_into
 crates/rheon-core/src/glm.rs:4573:34: replace * with / in <impl OnlineModel for Glm>::error_inflation_into
+crates/rheon-core/src/glm.rs:4580:33: replace * with / in <impl OnlineModel for Glm>::error_inflation_into
+crates/rheon-core/src/glm.rs:4582:34: replace + with * in <impl OnlineModel for Glm>::error_inflation_into
+crates/rheon-core/src/glm.rs:4579:80: replace / with % in <impl OnlineModel for Glm>::error_inflation_into
+crates/rheon-core/src/glm.rs:4579:80: replace / with * in <impl OnlineModel for Glm>::error_inflation_into
+crates/rheon-core/src/glm.rs:4819:63: delete ! in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4890:29: delete ! in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4901:24: delete ! in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4915:40: delete ! in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4915:58: delete ! in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4915:73: delete ! in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4933:23: delete ! in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4974:12: delete ! in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4974:34: delete ! in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4991:12: delete ! in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:5001:12: delete ! in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4850:35: replace || with && in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4894:48: replace || with && in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4915:69: replace || with && in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4901:21: replace && with || in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4915:55: replace && with || in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4915:37: replace && with || in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4974:80: replace && with || in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4974:60: replace && with || in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4974:31: replace && with || in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4995:21: replace && with || in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:5012:21: replace && with || in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:5011:27: replace > with == in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:5015:26: replace > with == in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:5021:19: replace > with == in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4994:27: replace > with < in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:5011:27: replace > with < in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:5015:26: replace > with < in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:5021:19: replace > with < in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:5014:29: replace += with -= in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:5016:33: replace += with -= in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:5014:29: replace += with *= in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:5016:33: replace += with *= in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4846:36: replace + with - in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4905:71: replace + with - in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4944:39: replace + with - in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4905:71: replace + with * in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4921:36: replace * with + in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4922:40: replace * with + in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4944:26: replace * with + in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4955:29: replace * with + in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4980:17: replace * with + in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4997:34: replace * with + in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4921:36: replace * with / in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4922:40: replace * with / in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4944:26: replace * with / in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4955:29: replace * with / in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4980:17: replace * with / in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4997:34: replace * with / in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4765:31: replace - with / in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4766:42: replace / with % in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4767:72: replace / with % in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4766:42: replace / with * in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4767:72: replace / with * in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4993:20: replace *= with += in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:5009:25: replace *= with += in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:5010:25: replace *= with += in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4993:20: replace *= with /= in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:5009:25: replace *= with /= in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:5010:25: replace *= with /= in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4843:50: replace >= with < in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4849:68: replace >= with < in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4855:52: replace >= with < in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4858:44: replace >= with < in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4936:42: replace >= with < in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:4853:29: delete match arm (Some(span), Some(now)) in <impl OnlineModel for Glm>::step_row_into
+crates/rheon-core/src/glm.rs:5058:9: replace <impl OnlineModel for Glm>::set_first_period_by_share with ()
+crates/rheon-core/src/glm.rs:5060:34: replace && with || in <impl OnlineModel for Glm>::set_first_period_by_share
