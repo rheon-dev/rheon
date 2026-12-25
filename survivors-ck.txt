@@ -1,6 +1,3 @@
-crates/rheon-polars/src/stream.rs:2511:56: replace && with || in Stream::process_chunk_with_prior
-crates/rheon-polars/src/stream.rs:2574:34: replace && with || in Stream::process_chunk_with_prior
-crates/rheon-polars/src/stream.rs:2574:49: replace > with >= in Stream::process_chunk_with_prior
 crates/rheon-polars/src/stream.rs:3673:61: replace || with && in run_instance
 crates/rheon-polars/src/stream.rs:4144:42: replace && with || in run_instance
 crates/rheon-polars/src/stream.rs:4144:21: replace && with || in run_instance
@@ -15,12 +12,3 @@ crates/rheon-polars/src/stream/any_model.rs:292:59: replace || with && in AnyMod
 crates/rheon-polars/src/stream/any_model.rs:310:9: replace AnyModel::fit_under_prior -> bool with true
 crates/rheon-polars/src/stream/any_model.rs:310:9: replace AnyModel::fit_under_prior -> bool with false
 crates/rheon-polars/src/stream/any_model.rs:473:9: replace AnyModel::hold_row_age with ()
-crates/rheon-polars/src/stream/drain.rs:263:56: replace && with || in Stream::drain_to
-crates/rheon-polars/src/stream/drain.rs:263:23: delete ! in Stream::drain_to
-crates/rheon-polars/src/stream/drain.rs:373:27: replace && with || in Stream::drain_to
-crates/rheon-polars/src/stream/drain.rs:373:42: replace > with == in Stream::drain_to
-crates/rheon-polars/src/stream/drain.rs:373:42: replace > with < in Stream::drain_to
-crates/rheon-polars/src/stream/drain.rs:373:42: replace > with >= in Stream::drain_to
-crates/rheon-polars/src/stream/drain.rs:397:31: replace > with == in Stream::drain_to
-crates/rheon-polars/src/stream/drain.rs:397:31: replace > with < in Stream::drain_to
-crates/rheon-polars/src/stream/drain.rs:397:31: replace > with >= in Stream::drain_to

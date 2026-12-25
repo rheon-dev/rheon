@@ -32,3 +32,15 @@ crates/rheon-polars/src/stream.rs:2574:21: replace || with && in Stream::process
 crates/rheon-polars/src/stream.rs:2574:49: replace > with == in Stream::process_chunk_with_prior
 crates/rheon-polars/src/stream.rs:2574:49: replace > with < in Stream::process_chunk_with_prior
 crates/rheon-polars/src/stream/any_model.rs:807:9: replace AnyModel::set_inflation_limit with ()
+crates/rheon-polars/src/stream.rs:2511:56: replace && with || in Stream::process_chunk_with_prior
+crates/rheon-polars/src/stream.rs:2574:34: replace && with || in Stream::process_chunk_with_prior
+crates/rheon-polars/src/stream.rs:2574:49: replace > with >= in Stream::process_chunk_with_prior
+crates/rheon-polars/src/stream/drain.rs:263:56: replace && with || in Stream::drain_to
+crates/rheon-polars/src/stream/drain.rs:263:23: delete ! in Stream::drain_to
+crates/rheon-polars/src/stream/drain.rs:373:27: replace && with || in Stream::drain_to
+crates/rheon-polars/src/stream/drain.rs:373:42: replace > with == in Stream::drain_to
+crates/rheon-polars/src/stream/drain.rs:373:42: replace > with < in Stream::drain_to
+crates/rheon-polars/src/stream/drain.rs:373:42: replace > with >= in Stream::drain_to
+crates/rheon-polars/src/stream/drain.rs:397:31: replace > with == in Stream::drain_to
+crates/rheon-polars/src/stream/drain.rs:397:31: replace > with < in Stream::drain_to
+crates/rheon-polars/src/stream/drain.rs:397:31: replace > with >= in Stream::drain_to
