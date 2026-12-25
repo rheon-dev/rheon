@@ -140,8 +140,9 @@ impl EnsembleMember for Probe {
         });
     }
     fn member_set_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
-        if cap.is_some_and(|c| c < self.least) {
-            return Err("below the least".to_string());
+        // The refusal carries the refused cap, which is all a test reads.
+        if let Some(c) = cap.filter(|&c| c < self.least) {
+            return Err(c.to_string());
         }
         self.cap = cap;
         Ok(())
