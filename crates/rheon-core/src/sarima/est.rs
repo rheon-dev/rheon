@@ -1051,6 +1051,42 @@ fn is_constant(about: f64, m2: f64) -> bool {
     about <= 0.5 * f64::EPSILON * m2
 }
 
+/// The regressor that carries the level as a constant: of each regressor's
+/// variance and mean square, given in order, the one whose variance is the
+/// smallest share of its mean square, where that share is at most `(kish +
+/// 1) 2^-52`; `None` where no share is. One that is always 0 carries none.
+///
+/// The bound is what rounding leaves of a constant in a run's decayed
+/// moments: each step rounds the mean and the mean square by up to `2^-53`
+/// of them, a step's share of what is held after `V` is `w / V`, and a
+/// constant's sum of the steps' shares is `V / w`, at most `(kish + 1) / 2`
+/// at equal weights: `1.5 (kish + 1) 2^-53` of the mean square between the
+/// two, and the square's own rounding.
+fn level_carrier(parts: impl Iterator<Item = (f64, f64)>, kish: f64) -> Option<usize> {
+    let mut least: Option<(usize, f64)> = None;
+    for (i, (var, sq)) in parts.enumerate() {
+        let share = var / sq;
+        if share <= (kish + 1.0) * f64::EPSILON && least.is_none_or(|(_, s)| share < s) {
+            least = Some((i, share));
+        }
+    }
+    least.map(|(i, _)| i)
+}
+
+/// The size a regressor's coefficient is read at, `i` the regressor, `sd`
+/// its deviation and `rms` its root mean square: what it adds beyond the
+/// constant the model carries. That is its deviation where another regressor
+/// is the `constant`, which carries the level and is held for it; its root
+/// mean square where none is, since the coefficient is then a level's as
+/// much as a slope's, and for the constant itself.
+fn size(i: usize, sd: f64, rms: f64, constant: Option<usize>) -> f64 {
+    if sd > 0.0 && constant.is_some_and(|c| c != i) {
+        sd
+    } else {
+        rms
+    }
+}
+
 fn spreads(shape: &Shape, buf: &Buffer) -> Spreads {
     let k = shape.k;
     let (mut sw, mut m1, mut m2) = (0.0, vec![0.0; k + 1], vec![0.0; k + 1]);
@@ -1280,6 +1316,7 @@ pub(crate) fn fit(shape: &Shape, buf: &Buffer, bound: f64, j: u32) -> Result<Acc
     // on a buffer with one wild value).
     let mut se_ok = sigma2.is_finite() && sigma2 > 0.0;
     let mut near_bound = false;
+    let constant = (0..shape.k).find(|&i| sd_x[i] == 0.0 && !dead[i]);
     for i in 0..n {
         if i < shape.k && dead[i] {
             continue;
@@ -1288,13 +1325,9 @@ pub(crate) fn fit(shape: &Shape, buf: &Buffer, bound: f64, j: u32) -> Result<Acc
         e[i] = 1.0;
         let col = lu_solve(&info, n, &e);
         let var = col.map_or(f64::INFINITY, |c| c[i] / kish);
-        // A regressor's coefficient in units of the innovations: times its
-        // standard deviation, or where it has none (a constant, at `d = D =
-        // 0`) its root mean square, so a constant's coefficient is checked
-        // too.
+        // A regressor's coefficient in units of the innovations ([`size`]).
         let unit = if i < shape.k {
-            let spread = if sd_x[i] > 0.0 { sd_x[i] } else { rms_x[i] };
-            spread / sigma2.sqrt()
+            size(i, sd_x[i], rms_x[i], constant) / sigma2.sqrt()
         } else {
             1.0
         };
@@ -1317,6 +1350,23 @@ pub(crate) fn fit(shape: &Shape, buf: &Buffer, bound: f64, j: u32) -> Result<Acc
             && par[i].abs() + 2.0 * var.sqrt() >= 1.0
         {
             near_bound = true;
+        }
+    }
+    if constant.is_none() && shape.k > 0 {
+        // No constant is held for the level: the one the regressors carry
+        // between them, `m' beta` at their means `m`, is held itself. A set
+        // of indicators that sums to 1 shares it out, each coefficient read
+        // at a part of it.
+        let mut m = vec![0.0; n];
+        for i in 0..shape.k {
+            m[i] = moments[2 * i];
+        }
+        let var = lu_solve(&info, n, &m).map_or(f64::INFINITY, |c| {
+            c.iter().zip(&m).map(|(c, m)| c * m).sum::<f64>() / kish
+        });
+        let se = (var / sigma2).sqrt();
+        if !(se.is_finite() && se <= bound) {
+            se_ok = false;
         }
     }
     if !se_ok {
@@ -1949,20 +1999,38 @@ impl Run {
         let inv =
             |i: usize, j: usize| -> f64 { (0..n).map(|r| zi[r * n + i] * zi[r * n + j]).sum() };
         let mut se_ok = true;
+        let var_of = |i: usize| {
+            let (mean, sq) = (self.xm[2 * i], self.xm[2 * i + 1]);
+            (sq - mean * mean).max(0.0)
+        };
+        let parts = (0..shape.k).map(|i| (var_of(i), self.xm[2 * i + 1]));
+        let constant = level_carrier(parts, kish);
         for i in 0..n {
             let var = sigma2 * inv(i, i) / kish;
             let unit = if i < shape.k {
-                let (mean, sq) = (self.xm[2 * i], self.xm[2 * i + 1]);
+                let sq = self.xm[2 * i + 1];
                 if sq == 0.0 {
                     continue;
                 }
-                let sd = (sq - mean * mean).max(0.0).sqrt();
-                let spread = if sd > 0.0 { sd } else { sq.sqrt() };
-                spread / sigma2.sqrt()
+                size(i, var_of(i).sqrt(), sq.sqrt(), constant) / sigma2.sqrt()
             } else {
                 1.0
             };
             let se = var.sqrt() * unit;
+            if !(se.is_finite() && se <= bound) {
+                se_ok = false;
+            }
+        }
+        if constant.is_none() {
+            // The level the regressors carry between them: `|L^-1 m|^2 / n`.
+            let var = (0..n)
+                .map(|r| {
+                    let v: f64 = (0..shape.k).map(|c| zi[r * n + c] * self.xm[2 * c]).sum();
+                    v * v
+                })
+                .sum::<f64>()
+                / kish;
+            let se = var.sqrt();
             if !(se.is_finite() && se <= bound) {
                 se_ok = false;
             }
@@ -2271,6 +2339,9 @@ impl Est {
 #[cfg(test)]
 #[path = "constant_tests.rs"]
 mod constant_tests;
+#[cfg(test)]
+#[path = "unit_tests.rs"]
+mod unit_tests;
 #[cfg(test)]
 #[path = "est_layout_tests.rs"]
 mod est_layout_tests;
