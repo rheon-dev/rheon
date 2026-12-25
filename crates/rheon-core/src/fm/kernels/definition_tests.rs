@@ -567,12 +567,14 @@ fn a_row_read_about_the_mean_is_the_row_with_itself_in_the_moments() {
                 }
             })
             .collect();
-        let mut row = Row::default();
-        row.d = vec![9.0; p];
-        row.a = vec![9.0; p];
-        row.ac = vec![9.0; p];
-        row.u2 = vec![9.0; p];
-        row.r = vec![9.0; p];
+        let mut row = Row {
+            d: vec![9.0; p],
+            a: vec![9.0; p],
+            ac: vec![9.0; p],
+            u2: vec![9.0; p],
+            r: vec![9.0; p],
+            far: false,
+        };
         let far = dispatch_simd(ReadCentred {
             x: &x,
             center: &center,
