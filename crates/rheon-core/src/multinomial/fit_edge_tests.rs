@@ -372,3 +372,157 @@ fn a_direction_with_no_curvature_is_no_step() {
     assert!(prob.direction(&case.params, &g, &l, &mut s, &mut d));
     assert_eq!(d, vec![0.0; M]);
 }
+
+/// A two-class fit's rows as `(features, offsets, class)`, its weights and the
+/// prior's curvature, with no top-up and no frozen rows.
+struct Two {
+    k: usize,
+    n_off: usize,
+    rows: Vec<f64>,
+    v: Vec<f64>,
+    weight: f64,
+    ridge: Vec<f64>,
+    zero: Vec<f64>,
+    icpt: bool,
+}
+
+impl Two {
+    fn new(icpt: bool, k: usize, rows: &[(&[f64], usize)], v: f64) -> Self {
+        let mut flat = Vec::new();
+        for (x, y) in rows {
+            flat.extend_from_slice(x);
+            flat.push(*y as f64);
+        }
+        Two {
+            k,
+            n_off: 0,
+            rows: flat,
+            v: vec![v; rows.len()],
+            weight: 0.0,
+            ridge: vec![0.0; k],
+            zero: vec![0.0; 2 + k],
+            icpt,
+        }
+    }
+
+    fn problem(&self) -> Problem<'_> {
+        Problem {
+            icpt: self.icpt,
+            k: self.k,
+            nc: 2,
+            n_off: self.n_off,
+            rows: &self.rows,
+            width: self.k + self.n_off + 1,
+            v: &self.v,
+            prior: Prior {
+                weight: self.weight,
+                kappa: &self.zero[..2],
+                age: 0.0,
+                mean: &self.zero[..self.k],
+                off: &self.zero[..self.n_off],
+                ridge: &self.ridge,
+            },
+            s_cut: 0.5,
+            frozen: None,
+        }
+    }
+}
+
+/// One row of each class and an intercept alone: the fit is at `β_1 = β_0`.
+fn balanced(v: f64) -> Two {
+    Two::new(true, 0, &[(&[], 0), (&[], 1)], v)
+}
+
+/// The decrement is read against the whole fit's weight, the prior's pseudo-rows
+/// with the rows': a start `1e-11` from the optimum of a fit nearly all prior is
+/// within its stop, and takes no step.
+#[test]
+fn the_stop_counts_the_priors_weight_with_the_rows() {
+    let mut two = balanced(1e-12);
+    two.weight = 1.0;
+    // The prior's own log density, `Σ κ ln q` at half a row a class.
+    two.zero = vec![0.5, 0.5];
+    let start = [-5e-12, 5e-12];
+    let fitted = two.problem().fit(&start);
+    assert!(fitted.converged);
+    assert_eq!(fitted.passes, 1);
+    assert_eq!(fitted.params, start);
+}
+
+/// From `z = 4` the Newton step of a balanced intercept lands at `−23`, where
+/// the likelihood is lower: it is halved, and the fit reaches the optimum in a
+/// few passes. Rows of weight `1e-12` take the same steps as rows of weight 1,
+/// every stop being a share of the fit's weight.
+#[test]
+fn an_overshooting_step_is_halved_at_any_unit_of_the_weights() {
+    let at_one = balanced(1.0).problem().fit(&[-2.0, 2.0]);
+    let small = balanced(1e-12).problem().fit(&[-2.0, 2.0]);
+    for fitted in [&at_one, &small] {
+        assert!(fitted.converged);
+        assert!(fitted.passes <= 8, "{} passes", fitted.passes);
+        assert!(
+            fitted.params.iter().all(|b| b.abs() < 1e-9),
+            "{:?}",
+            fitted.params
+        );
+    }
+    assert_eq!(small.passes, at_one.passes);
+}
+
+/// Offsets of `1e10` the coefficients must cancel: the nearest doubles to the
+/// optimum leave a decrement above the stop, and the Newton step rounds back
+/// onto them. That is converged, at the first pass.
+#[test]
+fn a_step_too_small_to_move_a_coefficient_is_converged() {
+    const OFF: f64 = 1e10;
+    let mut two = Two::new(true, 0, &[(&[], 1), (&[], 1), (&[], 1), (&[], 0)], 1.0);
+    two.n_off = 2;
+    two.rows = [1.0, 1.0, 1.0, 0.0]
+        .iter()
+        .flat_map(|&y| [0.0, OFF, y])
+        .collect();
+    two.zero = vec![0.0; 2];
+    let half = (3f64.ln() - OFF) / 2.0;
+    let fitted = two.problem().fit(&[-half, half]);
+    assert!(fitted.converged);
+    assert_eq!(fitted.passes, 1);
+    assert_eq!(fitted.params, [-half, half]);
+}
+
+/// A row whose class its offset all but rules out puts `−1e17` into the
+/// objective, where doubles are 16 apart: no trial step raises it. The fit
+/// stops there at once, not converged, its coefficients as they were: a step
+/// that does not raise the objective is not taken.
+#[test]
+fn a_fit_whose_objective_no_step_raises_stops_unconverged() {
+    let mut two = Two::new(true, 0, &[(&[], 0), (&[], 0), (&[], 1)], 1.0);
+    two.n_off = 2;
+    two.rows = vec![0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1e17, 0.0, 1.0];
+    two.zero = vec![0.0; 2];
+    let start = [-0.5, 0.5];
+    let fitted = two.problem().fit(&start);
+    assert!(!fitted.converged);
+    assert_eq!(fitted.passes, 1);
+    assert_eq!(fitted.params, start);
+}
+
+/// A ridge aged to nothing still stands whole in the Newton matrix: far above
+/// the rows' curvature it lets each step gain a thousandth of what is left, so
+/// the fit takes its `FIT_PASSES` and says it has not converged.
+#[test]
+fn a_fit_takes_no_more_than_its_passes() {
+    let rows: &[(&[f64], usize)] = &[
+        (&[1.0], 1),
+        (&[1.0], 1),
+        (&[1.0], 0),
+        (&[-1.0], 0),
+        (&[-1.0], 0),
+        (&[-1.0], 1),
+    ];
+    let mut two = Two::new(true, 1, rows, 1.0);
+    two.ridge = vec![1e4];
+    two.zero = vec![0.0; 2];
+    let fitted = two.problem().fit(&[0.0; 4]);
+    assert!(!fitted.converged);
+    assert_eq!(fitted.passes, FIT_PASSES);
+}
