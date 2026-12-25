@@ -657,3 +657,34 @@ crates/rheon-core/src/garch/linalg.rs:496:48: replace * with + in HalfSpaces::kk
 crates/rheon-core/src/garch/linalg.rs:497:31: replace + with - in HalfSpaces::kkt
 crates/rheon-core/src/garch/linalg.rs:497:27: replace * with + in HalfSpaces::kkt
 crates/rheon-core/src/garch/linalg.rs:497:22: replace + with - in HalfSpaces::kkt
+crates/rheon-core/src/garch/linalg.rs:460:85: replace != with == in HalfSpaces::project_exact
+crates/rheon-core/src/garch/linalg.rs:460:88: delete - in HalfSpaces::project_exact
+crates/rheon-core/src/garch/linalg.rs:478:37: replace + with * in HalfSpaces::project_exact
+crates/rheon-core/src/garch/linalg.rs:496:52: replace + with * in HalfSpaces::kkt
+crates/rheon-core/src/garch/linalg.rs:496:48: replace * with / in HalfSpaces::kkt
+crates/rheon-core/src/garch/linalg.rs:497:31: replace + with * in HalfSpaces::kkt
+crates/rheon-core/src/garch/linalg.rs:497:27: replace * with / in HalfSpaces::kkt
+crates/rheon-core/src/garch/linalg.rs:497:22: replace + with * in HalfSpaces::kkt
+crates/rheon-core/src/garch/linalg.rs:497:53: replace + with - in HalfSpaces::kkt
+crates/rheon-core/src/garch/linalg.rs:497:53: replace + with * in HalfSpaces::kkt
+crates/rheon-core/src/garch/linalg.rs:497:49: replace * with + in HalfSpaces::kkt
+crates/rheon-core/src/garch/linalg.rs:497:49: replace * with / in HalfSpaces::kkt
+crates/rheon-core/src/garch/linalg.rs:502:19: replace + with - in HalfSpaces::kkt
+crates/rheon-core/src/garch/linalg.rs:502:19: replace + with * in HalfSpaces::kkt
+crates/rheon-core/src/garch/linalg.rs:506:40: delete ! in HalfSpaces::kkt
+crates/rheon-core/src/garch/linalg.rs:513:17: replace + with - in HalfSpaces::kkt
+crates/rheon-core/src/garch/linalg.rs:513:17: replace + with * in HalfSpaces::kkt
+crates/rheon-core/src/garch/linalg.rs:511:44: replace * with + in HalfSpaces::kkt
+crates/rheon-core/src/garch/linalg.rs:511:44: replace * with / in HalfSpaces::kkt
+crates/rheon-core/src/garch/linalg.rs:511:55: replace + with - in HalfSpaces::kkt
+crates/rheon-core/src/garch/linalg.rs:511:55: replace + with * in HalfSpaces::kkt
+crates/rheon-core/src/garch/linalg.rs:514:30: replace >= with < in HalfSpaces::kkt
+crates/rheon-core/src/garch/linalg.rs:514:40: replace * with + in HalfSpaces::kkt
+crates/rheon-core/src/garch/linalg.rs:514:40: replace * with / in HalfSpaces::kkt
+crates/rheon-core/src/garch/linalg.rs:514:33: delete - in HalfSpaces::kkt
+crates/rheon-core/src/garch/linalg.rs:517:20: replace || with && in HalfSpaces::kkt
+crates/rheon-core/src/garch/linalg.rs:517:12: delete ! in HalfSpaces::kkt
+crates/rheon-core/src/garch/linalg.rs:517:50: replace < with == in HalfSpaces::kkt
+crates/rheon-core/src/garch/linalg.rs:517:50: replace < with > in HalfSpaces::kkt
+crates/rheon-core/src/garch/linalg.rs:517:59: replace * with + in HalfSpaces::kkt
+crates/rheon-core/src/garch/linalg.rs:517:52: delete - in HalfSpaces::kkt

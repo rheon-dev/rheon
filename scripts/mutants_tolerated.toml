@@ -2239,3 +2239,48 @@ kind = "loop"
 why = """`next` starts at 0, so `next *= 1` never advances it, and the loop \
 `while *next < order.len() && hs[order[*next]] == h` writes the same horizon's \
 slots for ever: the forecasts never return, a timeout at any limit"""
+
+# garch's faces and projections (survivors batch bc, PLAN 546).
+[[tolerated]]
+file = "crates/rheon-core/src/garch/linalg.rs"
+function = "face_basis"
+mutation = "replace > with >="
+line_has = "if n > 1e-6 {"
+kind = "below-error"
+why = """the two part only where a unit vector's part left over has a norm \
+of exactly 1e-6, where the mutant takes it as a direction and the next unit \
+vector is taken otherwise. On a row [0.9999999999995, 1e-6] in two \
+coordinates, which reaches it, the two bases differ in sign and by 1.3e-10 \
+in direction, the rounding of the small part; the quadratic forms restricted \
+to the face do not read the sign"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/linalg.rs"
+function = "HalfSpaces::dykstra"
+mutation = "replace < with <="
+line_has = "(a - b).abs() < 1e-14 * size"
+kind = "below-error"
+why = """the two part only where a sweep moves a coordinate by exactly the \
+stop's tolerance, `1e-14` of its size, and every other by no more: the mutant \
+stops one sweep early, within the tolerance the stop is read at. On one bound \
+`1e-14` from the point, which reaches it, both return the bound to the bit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/linalg.rs"
+function = "HalfSpaces::project_exact"
+mutation = "replace += with *="
+line_has = "s[at] += 1;"
+kind = "loop"
+why = """`s[at] *= 1` never advances the set of rows, so the first set of a \
+size that gives no point is solved for ever: the projection never returns, a \
+timeout at any limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/linalg.rs"
+function = "HalfSpaces::kkt"
+mutation = "replace < with <="
+line_has = "*l < -1e-12 * top"
+kind = "tie"
+why = """the two part only where a multiplier is exactly `-1e-12` of the \
+largest, a computed value landing on the tolerance to the bit, in the first \
+set whose point is inside; no solve in the tests reaches it"""

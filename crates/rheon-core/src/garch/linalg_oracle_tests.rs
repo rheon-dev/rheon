@@ -3,8 +3,8 @@
 //! shares arithmetic with the Cholesky, the LU or the sweeps under test.
 
 use super::linalg::{
-    HalfSpaces, active, backward, chol_solve, chol_solve_in, cholesky, face_basis, forward,
-    lu_solve, pivots_clear, ridged, unpack,
+    HalfSpaces, KKT_SOLVES, active, backward, chol_solve, chol_solve_in, cholesky, face_basis,
+    forward, lu_solve, pivots_clear, ridged, unpack,
 };
 use crate::oracle;
 
@@ -492,4 +492,65 @@ fn a_row_of_zeros_moves_no_projection() {
     assert_eq!(s.project(&[0.0, 0.0]), vec![1.0, 2.0]);
     let eye = identity(2);
     assert_eq!(s.project_metric(&[0.0, 0.0], &eye), Some(vec![1.0, 2.0]));
+}
+
+/// Over an empty set the exact solve tries every set of at most `n`
+/// constraints once, but those holding a pair that bounds one combination
+/// from both sides with a gap or a range between: here, of five rows in three
+/// coordinates, `x0 ≥ 1` with `−x0 ≥ 0`, and `−1 ≤ x1 ≤ 1`, so `1 + 5 +
+/// (10 − 2) + (10 − 6)` of the sets of 0 to 3 rows.
+#[test]
+fn an_exact_projection_solves_each_set_of_rows_once() {
+    let rows: [&[f64]; 5] = [
+        &[1.0, 0.0, 0.0],
+        &[-1.0, 0.0, 0.0],
+        &[0.0, 1.0, 0.0],
+        &[0.0, -1.0, 0.0],
+        &[0.0, 0.0, 1.0],
+    ];
+    let s = set(3, &rows, &[1.0, 0.0, -1.0, -1.0, 0.5]);
+    KKT_SOLVES.set(0);
+    assert_eq!(s.project_exact(&[0.0, 0.0, 0.0], &identity(3)), None);
+    assert_eq!(KKT_SOLVES.get(), 1 + 5 + 8 + 4);
+}
+
+/// The exact solve reads each constraint's slack against the sum of its
+/// terms' sizes: a point `5·10⁻⁸` past a bound of 1,000 is outside it, and
+/// its projection is the bound.
+#[test]
+fn an_exact_projection_reads_a_large_bound_to_its_own_size() {
+    let s = set(1, &[&[-1.0]], &[-1000.0]);
+    let got = s.project_exact(&[1000.0 + 5e-8], &identity(1)).unwrap();
+    assert!((got[0] - 1000.0).abs() < 1e-9, "{got:?}");
+    // and a point 0.01 past `x0 ≥ x1` at a million, where the terms are large
+    let s = set(2, &[&[1.0, -1.0]], &[0.0]);
+    let got = s.project_exact(&[1e6, 1e6 + 0.01], &identity(2)).unwrap();
+    assert!((got[0] - got[1]).abs() < 1e-8, "{got:?}");
+    assert!((got[0] - (1e6 + 0.005)).abs() < 1e-8, "{got:?}");
+}
+
+/// A slack is small only against the sizes of its own terms, at the point and
+/// at the input: from `x0 = −10⁹`, the corner `(0, 0)` keeps its `5·10⁻⁴` of
+/// room under `x0 + x1 ≥ −5·10⁻⁴`; `10⁻¹³` past a bound at 0 is past it,
+/// and its multiplier, `10⁻¹³` too, is not below zero; and a coordinate of
+/// `10⁹` a row does not read makes no room in it.
+#[test]
+fn an_exact_projection_reads_a_slack_against_its_own_terms() {
+    let s = set(2, &[&[1.0, 0.0], &[1.0, 1.0]], &[0.0, -5e-4]);
+    let got = s.project_exact(&[-1e9, 0.0], &identity(2)).unwrap();
+    assert!(got[0].abs() < 1e-6 && got[1].abs() < 1e-6, "{got:?}");
+    let s = set(1, &[&[1.0]], &[0.0]);
+    assert_eq!(s.project_exact(&[-1e-13], &identity(1)), Some(vec![0.0]));
+    let s = set(2, &[&[0.0, 1.0]], &[0.0]);
+    let got = s.project_exact(&[1e9, -1e-5], &identity(2)).unwrap();
+    assert!(got[1].abs() < 1e-12, "{got:?}");
+}
+
+/// A row met twice is met at the solve's own point, whose slack in the other
+/// copy is a rounding below zero (`49 · (1/49) < 1`).
+#[test]
+fn an_exact_projection_takes_a_row_met_twice_to_a_rounding() {
+    let s = set(1, &[&[49.0], &[49.0]], &[1.0, 1.0]);
+    let got = s.project_exact(&[0.0], &identity(1)).unwrap();
+    assert!((got[0] - 1.0 / 49.0).abs() < 1e-15, "{got:?}");
 }

@@ -6239,3 +6239,14 @@ why = """they part at `top == 0`, where the first pivot `a[0] ≤ 0` fails the \
 cut 0 anyway, and at `top == ∞`, where the cut is `floor · ∞ = ∞` for a \
 positive floor and no finite pivot passes it, nor an infinite one, which is \
 not finite; both return false"""
+
+# garch's exact projection (survivors batch bc, PLAN 546).
+[[equivalent]]
+file = "crates/rheon-core/src/garch/linalg.rs"
+function = "HalfSpaces::project_exact"
+mutation = "replace + with *"
+line_has = ".any(|(a, &i)| s[a + 1..].iter().any(|&j| opposed(i, j)));"
+why = """`s[a..]` for `s[a + 1..]` adds only the pair of a row with itself, \
+which is opposed only for a row of zeros with `b ≠ 0`; a set holding such a \
+row has a row of zeros in its KKT matrix, which the solve reads as singular, \
+so it gives no point whether it is skipped or tried"""
