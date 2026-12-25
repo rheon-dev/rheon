@@ -199,3 +199,10 @@ crates/rheon-core/src/robust/quantile_refit.rs:589:33: replace == with != in Rob
 crates/rheon-core/src/robust/quantile_refit.rs:594:12: replace >= with < in Robust::refit_band
 crates/rheon-core/src/robust/quantile_refit.rs:594:25: replace * with + in Robust::refit_band
 crates/rheon-core/src/robust/quantile_refit.rs:594:25: replace * with / in Robust::refit_band
+crates/rheon-core/src/robust.rs:4283:9: replace Robust::quantile_rows_needed -> f64 with 0.0
+crates/rheon-core/src/robust.rs:4283:9: replace Robust::quantile_rows_needed -> f64 with 1.0
+crates/rheon-core/src/robust.rs:4283:9: replace Robust::quantile_rows_needed -> f64 with -1.0
+crates/rheon-core/src/robust.rs:5170:43: delete ! in <impl OnlineModel for Robust>::step_row_into
+crates/rheon-core/src/robust.rs:5176:32: replace && with || in <impl OnlineModel for Robust>::step_row_into
+crates/rheon-core/src/robust.rs:5176:37: replace < with > in <impl OnlineModel for Robust>::step_row_into
+crates/rheon-core/src/robust.rs:5224:40: delete ! in <impl OnlineModel for Robust>::step_row_into

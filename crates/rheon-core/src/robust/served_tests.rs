@@ -172,3 +172,40 @@ fn a_withheld_row_teaches_the_level_as_a_served_one_does() {
         assert!(a.level == b.level, "row {i}");
     }
 }
+
+/// While a level is read from the rows the refit holds, its store takes none;
+/// at the 500th row, the refit's own default, the store holds every row held,
+/// and goes on from there.
+#[test]
+fn a_store_takes_the_rows_held_when_the_level_goes_over_to_it() {
+    let mut c = cfg(100_000);
+    c.n_targets = 1;
+    c.decay = Decay::Halflife(1e12);
+    let mut m = Robust::new(c).unwrap();
+    for (i, (x, y)) in stream(520).into_iter().enumerate() {
+        m.step(&x, &y[..1], 1.0, 1.0);
+        let rows = i + 1;
+        let held = m.level[0].held();
+        let want = if rows < 500 { 0.0 } else { rows as f64 };
+        assert!((held - want).abs() <= 1e-6 * want, "row {rows}: {held}");
+    }
+}
+
+/// The rows by Kish's size from which a quantile fit of `k` coefficients is
+/// served: the larger root of `n² − (2k + 1) n + c (k + 1) = 0`, `c` 1 with
+/// an intercept and 0 through the origin.
+#[test]
+fn the_rows_needed_are_the_root_of_the_leaning_condition() {
+    for k in 1..=40 {
+        for intercept in [true, false] {
+            let (k_, c) = (k as f64, f64::from(u8::from(intercept)));
+            let b = 2.0 * k_ + 1.0;
+            let want = (b + (b * b - 4.0 * c * (k_ + 1.0)).sqrt()) / 2.0;
+            let got = Robust::quantile_rows_needed(k, intercept);
+            assert!(
+                (got - want).abs() <= 1e-9 * want,
+                "{k} {intercept}: {got} against {want}"
+            );
+        }
+    }
+}

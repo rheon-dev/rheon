@@ -171,3 +171,19 @@ mutation = "replace / with *"
 line_has = "let level = self.coef_level(slot / self.cfg.n_sets());"
 columns = [42]
 why = """A quantile fit takes no feature sets (`RobustCfg::validate` refuses them), so `n_sets()` is 1 there and `slot * 1 == slot / 1`. Under Huber's loss no level is kept, so `coef_level` is 0 for every index, in range or not."""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust.rs"
+function = "<impl OnlineModel for Robust>::step_row_into"
+mutation = "replace < with <="
+line_has = "if !reads_rows && j < self.level.len() {"
+columns = [37]
+why = """The two differ only at `j == level.len()`, which with `j` under the targets' count means no level is kept (`huber`, or the RMS scale). `level_learns` writes through `self.level.get_mut(j)` alone, `None` there, and returns at once under Huber, where no `Serving` is made."""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust.rs"
+function = "<impl OnlineModel for Robust>::step_row_into"
+mutation = "replace && with ||"
+line_has = "if self.refit[j].open() && !refits.contains(&j) {"
+columns = [37]
+why = """`stores` holds targets whose buffer was open on this row. One not in `refits` is still open, so both forms build its store. One in `refits` differs only where its refit left the buffer open: a refit that ran had built the store from the same rows and fit (`level_from` gives the same store twice), and no early try, which returns before it, falls on this row: the crossing count `max(500, 10 k)` is never `max(2k, 16)` doubled, the counts the tries are at."""
