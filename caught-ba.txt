@@ -615,3 +615,88 @@ crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1063:12: delete ! in QoObse
 crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1063:37: replace > with == in QoObserver::child_radius_from_slice
 crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1063:37: replace > with < in QoObserver::child_radius_from_slice
 crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1067:27: replace && with || in QoObserver::child_radius_from_slice
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:883:59: replace + with * in QoObserver::promote_exact_to_dyadic
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:981:33: replace * with + in QoObserver::freeze_if_provisional
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:982:40: replace && with || in QoObserver::freeze_if_provisional
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:982:47: replace > with == in QoObserver::freeze_if_provisional
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:982:47: replace > with < in QoObserver::freeze_if_provisional
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:985:59: replace / with % in QoObserver::freeze_if_provisional
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:985:59: replace / with * in QoObserver::freeze_if_provisional
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:999:31: replace && with || in QoObserver::freeze_if_provisional
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:999:57: replace == with != in QoObserver::freeze_if_provisional
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1022:35: replace && with || in QoObserver::freeze_if_provisional
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1030:60: replace >> with << in QoObserver::freeze_if_provisional
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1036:31: replace >>= with <<= in QoObserver::freeze_if_provisional
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1067:53: replace == with != in QoObserver::child_radius_from_slice
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1080:9: replace QoObserver::child_radius -> f64 with 0.0
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1080:9: replace QoObserver::child_radius -> f64 with 1.0
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1080:9: replace QoObserver::child_radius -> f64 with -1.0
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1087:9: replace QoObserver::child_radii_split -> (f64, f64) with (0.0, 0.0)
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1087:9: replace QoObserver::child_radii_split -> (f64, f64) with (0.0, 1.0)
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1087:9: replace QoObserver::child_radii_split -> (f64, f64) with (0.0, -1.0)
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1087:9: replace QoObserver::child_radii_split -> (f64, f64) with (1.0, 0.0)
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1087:9: replace QoObserver::child_radii_split -> (f64, f64) with (1.0, 1.0)
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1087:9: replace QoObserver::child_radii_split -> (f64, f64) with (1.0, -1.0)
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1087:9: replace QoObserver::child_radii_split -> (f64, f64) with (-1.0, 0.0)
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1087:9: replace QoObserver::child_radii_split -> (f64, f64) with (-1.0, 1.0)
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1087:9: replace QoObserver::child_radii_split -> (f64, f64) with (-1.0, -1.0)
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1096:9: replace QoObserver::total_w_w2 -> (f64, f64) with (1.0, 1.0)
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1126:9: replace <impl PartialEq for ObsKishGuard>::eq -> bool with false
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1156:9: replace ObsKishGuard::reset with ()
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1167:9: replace ObsKishGuard::consume_safe -> bool with true
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1167:9: replace ObsKishGuard::consume_safe -> bool with false
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1167:69: replace && with || in ObsKishGuard::consume_safe
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1167:51: replace && with || in ObsKishGuard::consume_safe
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1167:32: replace && with || in ObsKishGuard::consume_safe
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1167:28: replace > with == in ObsKishGuard::consume_safe
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1167:28: replace > with < in ObsKishGuard::consume_safe
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1167:28: replace > with >= in ObsKishGuard::consume_safe
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1167:42: replace == with != in ObsKishGuard::consume_safe
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1167:47: replace * with + in ObsKishGuard::consume_safe
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1167:47: replace * with / in ObsKishGuard::consume_safe
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1167:56: replace >= with < in ObsKishGuard::consume_safe
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1167:74: replace <= with > in ObsKishGuard::consume_safe
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1168:29: replace -= with += in ObsKishGuard::consume_safe
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1199:13: replace || with && in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1198:13: replace || with && in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1197:13: replace || with && in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1196:13: replace || with && in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1193:13: replace || with && in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1191:17: replace && with || in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1190:17: replace && with || in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1193:29: replace && with || in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1193:23: replace > with == in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1193:23: replace > with < in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1193:23: replace > with >= in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1193:62: replace || with && in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1193:39: replace < with == in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1193:39: replace < with > in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1193:39: replace < with <= in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1193:72: replace < with == in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1193:72: replace < with > in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1193:72: replace < with <= in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1194:22: replace > with >= in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1195:23: replace > with == in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1195:23: replace > with < in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1195:23: replace > with >= in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1196:21: replace < with == in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1196:21: replace < with > in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1196:21: replace < with <= in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1197:22: replace < with == in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1197:22: replace < with > in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1197:22: replace < with <= in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1198:22: replace < with == in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1198:22: replace < with > in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1198:22: replace < with <= in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1199:23: replace < with == in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1199:23: replace < with > in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1199:23: replace < with <= in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1203:25: replace - with + in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1203:25: replace - with / in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1204:28: replace - with + in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1204:28: replace - with / in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1210:56: replace - with + in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1210:56: replace - with / in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1210:39: replace * with + in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1210:39: replace * with / in ObsKishGuard::arm
+crates/rheon-core/src/hoeffding_tree_regressor/qo.rs:1210:46: replace - with + in ObsKishGuard::arm
