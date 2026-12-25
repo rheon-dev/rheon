@@ -8,7 +8,6 @@
 //! `1/w` rows and putting the prior's setting back to 1.
 
 use super::*;
-use polars::prelude::*;
 
 const W: f64 = 1e-17;
 

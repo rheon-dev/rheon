@@ -4,7 +4,6 @@
 //! such a spec; [`Bank::built`] takes it, as a load does.
 
 use super::*;
-use polars::prelude::*;
 
 fn spec(flags: &str) -> Spec {
     serde_json::from_str(&format!(

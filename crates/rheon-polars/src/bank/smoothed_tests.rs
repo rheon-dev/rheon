@@ -5,7 +5,6 @@
 //! on which a target learned nothing has none of its values.
 
 use super::*;
-use polars::prelude::*;
 use rheon_core::{ClockValue, Smoothed};
 
 const T: [f64; 6] = [0.0, 1.0, 2.0, 3.0, 5.0, 6.0];
