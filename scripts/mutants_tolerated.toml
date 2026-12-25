@@ -1971,3 +1971,21 @@ why = """the loop runs only where two values' quotients by a radius that is not 
 of two round to one double (`x1 = 1 - 2^-53`, `x2 = 1`, `max_slots = 6`), and there \
 halving, which keeps the rounding, never parts them: it only lowers the radius to \
 the floor. The two part only there"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "QoObserver::update_provisional"
+mutation = "replace == with !="
+line_has = "        if cur_r == 0.0 {"
+kind = "loop"
+why = """a new observer's radius of 0 then takes the grid path, where doubling 0 toward the row's floor never ends; enough tests reach it to hold every test thread"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor/qo.rs"
+function = "QoObserver::child_radius_from_slice"
+mutation = "replace && with ||"
+line_has = "            let half = r * 0.5;\n            if !(half >= r_floor && half < r) {"
+kind = "rounding"
+why = """`||` halves on past the floor where halving cannot part two quotients that \
+round to one double, the only way the walk reaches below `r_floor`: at or above \
+it the ends part before the radius falls under their gap"""

@@ -1032,3 +1032,31 @@ fn a_frozen_grid_keeps_two_buckets() {
     assert!(!wide.freeze_if_provisional(2));
     assert_eq!(wide.adaptive.unwrap().radius, before);
 }
+
+/// A child's radius is halved until it parts the first mean from the last;
+/// one that is 0 or past the doubles gives none.
+#[test]
+fn a_childs_radius_parts_its_ends_or_is_none() {
+    let radius = |a: f64, b: f64, max_slots| {
+        let o = [new_slot(0, a, 0.0, 1.0, 1.0), new_slot(1, b, 0.0, 1.0, 1.0)];
+        QoObserver::child_radius_from_slice(&o, max_slots)
+    };
+    // Scale 50 times 8 / 2 holds both in one bucket: halved once.
+    assert_eq!(radius(0.0, 100.0, 2), 100.0);
+    assert_eq!(radius(0.0, f64::from_bits(4), 32), 0.0, "underflows");
+    let m = f64::MAX;
+    assert_eq!(radius(-m, m, 2), 0.0, "overflows");
+}
+
+/// The freeze stops coarsening a grid where the next doubling would merge
+/// the first and last buckets, wherever their indices lie.
+#[test]
+fn a_grid_away_from_zero_keeps_two_buckets_at_the_freeze() {
+    let xs: Vec<f64> = (0..40).map(|i| 1000.0 + f64::from(i) * 0.5).collect();
+    let mut o = fed_adaptive(&xs, 8);
+    assert!(o.slots.first().unwrap().idx > 1);
+    o.freeze_if_provisional(1);
+    let (first, last) = (o.slots.first().unwrap().idx, o.slots.last().unwrap().idx);
+    assert_eq!(o.slots.len(), 2, "{:?}", slots(&o));
+    assert_eq!(first >> 1, last >> 1);
+}
