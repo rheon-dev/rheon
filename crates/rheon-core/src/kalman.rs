@@ -3232,6 +3232,8 @@ impl Kalman {
         }
         let off = usize::from(self.cfg.fit_intercept);
         let mut seeded = false;
+        #[cfg(test)]
+        SIZING_LOOPS.with(|c| c.set(c.get() + 1));
         for i in 0..k {
             if self.sized::<FACTOR>(pi, i) || !self.current_scale(i).1 {
                 continue;
@@ -3992,6 +3994,8 @@ impl pulp::WithSimd for TakeRowLanes<'_> {
 
     #[inline(always)]
     fn with_simd<S: pulp::Simd>(self, simd: S) -> Self::Output {
+        #[cfg(test)]
+        TAKE_ROW_LANES.with(|c| c.set(c.get() + 1));
         let Self { p, gain, pz } = self;
         let k = gain.len();
         assert!(p.len() >= k * k && pz.len() >= k);
@@ -5520,6 +5524,18 @@ impl Kalman {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The calls of `Kalman::size_slots_as` that go through the slots one by
+    /// one: those its read of the diagonal does not settle.
+    static SIZING_LOOPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// The rows taken out of a covariance in SIMD lanes (`take_the_row`).
+    static TAKE_ROW_LANES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+#[path = "kalman/dd_tests.rs"]
+mod dd_tests;
 #[cfg(test)]
 #[path = "kalman/load_shape_tests.rs"]
 mod load_shape_tests;
