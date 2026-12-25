@@ -1202,3 +1202,55 @@ fn an_infinite_variance_is_a_column_with_none() {
     assert_eq!(got.beta[0], 0.0);
     assert!(close(got.beta[1], 2.0 / 3.0, 1e-12), "{:?}", got.beta);
 }
+
+/// Where the columns with a variance cannot meet the sum, a column with none
+/// stays in the solve and takes what is left, on either scale.
+#[test]
+fn a_column_with_no_spread_meets_the_sum_the_others_cannot() {
+    let con = Constraint {
+        lo: vec![0.0, 0.0],
+        hi: vec![1.0, INF],
+        sum: Some(2.0),
+    };
+    for (std, first) in [(false, 1.0 / 4.25), (true, 0.2)] {
+        let got = ridge(
+            &[4.0, 0.0, 0.0, 0.0],
+            &[1.0, 0.0],
+            0.25,
+            std,
+            None,
+            &con,
+            None,
+        );
+        assert_eq!(got.out.status, QpStatus::Converged, "{std}");
+        // On the sum, beta_1 is flat but for the ridge, which the
+        // unstandardized solve puts on it too.
+        let want = if std {
+            first
+        } else {
+            (1.0 + 2.0 * 0.25) / (4.25 + 0.25)
+        };
+        assert!(close(got.beta[0], want, 1e-10), "{std} {:?}", got.beta);
+        assert!(
+            close(got.beta[0] + got.beta[1], 2.0, 1e-12),
+            "{:?}",
+            got.beta
+        );
+    }
+}
+
+/// A solve that neither converged nor moved has no fit to serve: its start is
+/// never handed back as one.
+#[test]
+fn a_start_the_solve_could_not_leave_is_never_served() {
+    // x0 is held at 1 by the sum; x1, out of it and flat, slopes down to its
+    // lower bound by 1e-10 beside a gradient of 3e6 on x0.
+    let h = [4.0, 0.0, 0.0, 0.0];
+    let eq = Some((&[1.0, 0.0][..], 1.0));
+    let got = solve(&h, &[3e6, -1e-10], &[-1.0; 2], &[2.0; 2], eq, &[1.0, 1.0]);
+    match got.out.status {
+        QpStatus::Failed => assert!(got.x.iter().all(|v| v.is_nan()), "{:?}", got.x),
+        QpStatus::Converged => assert_eq!(got.x, [1.0, -1.0]),
+        QpStatus::MaxIter => panic!("served: {:?}", got.x),
+    }
+}
