@@ -599,6 +599,12 @@ impl AmfRegTree {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The forest means this thread formed ([`AmfRegTarget::forest_mean`]).
+    static FOREST_MEANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct AmfRegTarget {
     labeled_weight: f64,
@@ -656,6 +662,8 @@ impl AmfRegTarget {
     /// The forest's mean over the trees that have learned a row, as
     /// `score_into` forms it before the `min_weight` gate.
     fn forest_mean(&self, cfg: &AmfRegressorCfg, x: &[f64]) -> Option<f64> {
+        #[cfg(test)]
+        FOREST_MEANS.with(|n| n.set(n.get() + 1));
         let mut sum = 0.0;
         let mut ready = 0usize;
         for tree in &self.trees {
@@ -1532,3 +1540,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "regressor_mutant_tests.rs"]
+mod mutant_tests;

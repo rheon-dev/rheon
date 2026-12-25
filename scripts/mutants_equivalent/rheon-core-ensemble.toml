@@ -10,6 +10,86 @@ nothing and only keeps the argument from being reported unused, so a body of \
 
 [[equivalent]]
 file = "crates/rheon-core/src/ensemble.rs"
+function = "EnsembleMember::member_lower"
+mutation = "replace EnsembleMember::member_lower -> Option<String> with None"
+line_has = "let _ = share;"
+why = "the default's body is `None` already: `let _ = share;` does nothing"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ensemble/boosting.rs"
+function = "OnlineBoostingClassifierCfg::adwin"
+mutation = "delete field adwin_delta from struct Self expression"
+line_has = "adwin_delta: Some(0.002),"
+why = "`Default` gives `adwin_delta` the same `Some(0.002)`"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ensemble/boosting.rs"
+function = "OnlineBoostingClassifier<M>::member_vote_weight"
+mutation = "replace > with >="
+line_has = "if !(tot > 0.0 && tot.is_finite()) {"
+why = """they differ only at `tot = 0`, where the error is `0 / 0`, NaN, and \
+the next guard returns the same 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ensemble/boosting.rs"
+function = "OnlineBoostingClassifier<M>::member_vote_weight"
+mutation = "replace > with >="
+line_has = "if self.cfg.n_classes > 2 {"
+why = """they differ only at 2 classes, where the mutant adds `ln 1 = +0.0`, \
+which changes no `w` but `-0.0`, and then both return 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ensemble/boosting.rs"
+function = "OnlineBoostingClassifier<M>::member_vote_weight"
+mutation = "replace > with >="
+line_has = "if w.is_finite() && w > 0.0 { w } else { 0.0 }"
+why = """they differ only at `w = 0`, where the arms give `w` and `0.0`, both \
+`+0.0`: a sum of logarithms that cancels is `+0.0`, never `-0.0`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ensemble/boosting.rs"
+function = "OnlineBoostingClassifier<M>::score_into"
+mutation = "replace > with >="
+line_has = "if mw > 0.0 {"
+why = """they differ only for a member of vote weight 0, whose terms are 0 \
+times finite probabilities and add `+0.0` to each sum; its pair, where not \
+all finite, stops the weighted pools being read at all"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ensemble/boosting.rs"
+function = "OnlineBoostingClassifier<M>::step_into"
+mutation = "replace > with >="
+line_has = "if self.correct_weight[pos] > 0.0 && tot.is_finite() {"
+why = """they differ only where the right weight is 0 after the row's share \
+is added to it, and that share is `lambda w` with `lambda >= 1e-9` and `w` at \
+least the smallest normal double, never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ensemble/boosting.rs"
+function = "OnlineBoostingClassifier<M>::step_into"
+mutation = "replace > with >="
+line_has = "if self.wrong_weight[pos] > 0.0 && tot.is_finite() {"
+why = """they differ only where the wrong weight is 0 after the row's share \
+is added to it, and that share is `lambda w` with `lambda >= 1e-9` and `w` at \
+least the smallest normal double, never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ensemble.rs"
+function = "<impl EnsembleMember for HoeffdingTreeClassifier>::member_n_targets"
+mutation = "replace <impl EnsembleMember for HoeffdingTreeClassifier>::member_n_targets -> usize with 1"
+line_has = """impl EnsembleMember for HoeffdingTreeClassifier {
+    #[inline]
+    fn member_n_features(&self) -> usize {
+        OnlineModel::n_features(self)
+    }
+
+    #[inline]
+    fn member_n_targets(&self) -> usize {
+        OnlineModel::n_targets(self)"""
+why = "the classifier tree's `n_targets` is the constant 1, its class column"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ensemble.rs"
 function = "EnsembleMember::member_hold_row_age"
 mutation = "replace EnsembleMember::member_hold_row_age with ()"
 line_has = "let _ = (age, clock);"

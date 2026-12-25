@@ -105,3 +105,51 @@ function = "Snapshots<S>::cut_copy_into"
 mutation = "replace match guard self.ring.front().is_some() with false"
 line_has = "            Some(0) if self.ring.front().is_some() => {"
 why = "the other arm holds what `hold_only` holds: only allocations differ"
+
+[[equivalent]]
+file = "crates/rheon-core/src/window/flat.rs"
+function = "Ring<S>::pop_back"
+mutation = "replace > with =="
+line_has = "return Some(e);\n        }\n        while self.blocks.back().is_some_and(Vec::is_empty) && self.blocks.len() > 1 {"
+why = """the loop never runs: with a later snapshot held the newest block is \
+not empty. A write ends in the newest block (`put` writes after `room`), a \
+block left empty by a record that overflowed it precedes the block the \
+record moved to, and neither `pop_back` nor `pop_front` leaves an empty block \
+at the end (an `assert!` in its place did not fire in 5,520 of rheon-core's \
+5,522 tests, extended included; the other two, of `garch` and `solve`, were \
+stopped unfinished and build no window)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/window/flat.rs"
+function = "Ring<S>::pop_back"
+mutation = "replace > with <"
+line_has = "return Some(e);\n        }\n        while self.blocks.back().is_some_and(Vec::is_empty) && self.blocks.len() > 1 {"
+why = """the loop never runs: with a later snapshot held the newest block is \
+not empty. A write ends in the newest block (`put` writes after `room`), a \
+block left empty by a record that overflowed it precedes the block the \
+record moved to, and neither `pop_back` nor `pop_front` leaves an empty block \
+at the end (an `assert!` in its place did not fire in 5,520 of rheon-core's \
+5,522 tests, extended included; the other two, of `garch` and `solve`, were \
+stopped unfinished and build no window)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/window/flat.rs"
+function = "Ring<S>::pop_back"
+mutation = "replace > with >="
+line_has = "return Some(e);\n        }\n        while self.blocks.back().is_some_and(Vec::is_empty) && self.blocks.len() > 1 {"
+why = """the loop never runs: with a later snapshot held the newest block is \
+not empty. A write ends in the newest block (`put` writes after `room`), a \
+block left empty by a record that overflowed it precedes the block the \
+record moved to, and neither `pop_back` nor `pop_front` leaves an empty block \
+at the end (an `assert!` in its place did not fire in 5,520 of rheon-core's \
+5,522 tests, extended included; the other two, of `garch` and `solve`, were \
+stopped unfinished and build no window)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/window/flat.rs"
+function = "Ring<S>::pop_back"
+mutation = "replace > with >="
+line_has = "self.shaped = false;\n            }\n            while self.blocks.back().is_some_and(Vec::is_empty) && self.blocks.len() > 1 {"
+why = """they differ only where the one block left is empty, and a later \
+snapshot is held here, so its words are in a block: an empty newest block \
+then has another before it"""

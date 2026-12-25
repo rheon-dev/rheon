@@ -1,0 +1,9 @@
+[[tolerated]]
+file = "crates/rheon-core/src/expectile.rs"
+function = "Fit::refit"
+mutation = "replace *= with +="
+line_has = "h *= 0.5;"
+kind = "loop"
+why = """the line search's step grows in place of halving, so `h > 1e-6` stays \
+true, and a pass whose full step raises the loss tries longer steps for ever \
+(past `2^53`, `h + 0.5` is `h`): the tests that need a cut-back step hang"""

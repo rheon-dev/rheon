@@ -357,3 +357,6 @@ pub(crate) fn validate_amf_common(
         ));
     }
 }
+
+#[cfg(test)]
+mod mutant_tests;
