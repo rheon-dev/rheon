@@ -33,10 +33,8 @@ struct SsForm {
 /// row exactly its length old is inside of; every fourth row of weight 0; and
 /// a decay, with all of these.
 fn ss_forms() -> [SsForm; 4] {
-    let (plain, zeros): (fn(usize) -> u64, fn(usize) -> u64) = (
-        |i| 1 + (i % 3) as u64,
-        |i| if i % 4 == 2 { 0 } else { 1 + (i % 3) as u64 },
-    );
+    let plain: fn(usize) -> u64 = |i| 1 + (i % 3) as u64;
+    let zeros: fn(usize) -> u64 = |i| if i % 4 == 2 { 0 } else { 1 + (i % 3) as u64 };
     let (right, both, flat) = (WindowClosed::Right, WindowClosed::Both, f64::INFINITY);
     [
         SsForm { weight_of: plain, closed: right, half_life: flat },
