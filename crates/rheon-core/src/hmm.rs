@@ -2151,7 +2151,8 @@ impl Hmm {
     /// the states took the row and the counts did not. Every
     /// density is finite, or the row was not read and does not come here, so
     /// the scaling state has a density of 1 and the sum is at least its `p̃`,
-    /// above 0.
+    /// above 0. (The regression's start asks that of the regimes in reach
+    /// alone.)
     fn count_transitions(&mut self, weight: f64, work: &mut RowWork) {
         let k = self.cfg.k;
         let RowWork {

@@ -378,6 +378,7 @@ impl Family2 for WeibullLattice {
                 left: 1.0 / c,
             },
             |y| self.eval(y, theta),
+            |y| self.eval(y, theta),
             |x| cdf_sf(x - self.floc, ln_s, ln_c),
             |d| eval_cont(d, theta).map(|(lf, g, _)| (lf, g)),
         )

@@ -117,3 +117,35 @@ fn a_row_with_no_density_in_reach_teaches_nothing() {
         }
     }
 }
+
+/// The same where the states forget toward a prior, whose step reads the row
+/// after they age: each state's column of the counts is its posterior, and a
+/// column's rows go as `p_k Π_kl`. The state out of reach is ahead of the
+/// others, by under 745 nats and over, and behind them.
+#[test]
+fn the_counts_under_stabilized_forgetting_are_the_posteriors() {
+    for covariance in [Covariance::Full, Covariance::Diagonal] {
+        for (third, x) in [(20.0, 20.0), (60.0, 60.0), (1000.0, 1000.0), (-60.0, 0.4)] {
+            let mut cfg = chain(covariance, [0.0, 1.0, third], [0.5, 0.5, 0.0]);
+            cfg.decay = Decay::Halflife(50.0);
+            let mut m = Hmm::new(cfg).unwrap();
+            assert!(m.stabilized().is_some());
+            let (p, pi) = (m.filtered().to_vec(), m.transition());
+            let out = m.step(&[x], &[], 1.0, 0.7).pred;
+            let at = format!("{covariance:?} third={third} x={x}: {out:?} {:?}", m.a);
+            for to in 0..3 {
+                let reach: f64 = (0..3).map(|k| p[k] * pi[k * 3 + to]).sum();
+                for from in 0..3 {
+                    let share = match reach > 0.0 {
+                        true => p[from] * pi[from * 3 + to] / reach,
+                        false => 0.0,
+                    };
+                    let want = 0.7 * m.filtered()[to] * share;
+                    assert!((m.a[from * 3 + to] - want).abs() < 1e-12, "{at}: {want}");
+                }
+            }
+            assert!((m.a.iter().sum::<f64>() - 0.7).abs() < 1e-12, "{at}");
+            assert_eq!(m.filtered()[2], 0.0, "{at}");
+        }
+    }
+}

@@ -34,8 +34,8 @@ use crate::special::norm_cdf;
 pub(super) const INV_SQRT_TAU: f64 = 0.398_942_280_401_432_7;
 /// `½ ln(2π)`.
 pub(super) const HALF_LN_TAU: f64 = 0.918_938_533_204_672_8;
-/// Below `h / scale < FINE_RATIO`, Sheppard's correction to Fisher information
-/// is under 0.5%, so the continuous expected information is used directly.
+/// Below `h / scale < FINE_RATIO`, Sheppard's correction to an entry of the
+/// Fisher information is at most 0.8% (0.4% for the normal family), so the continuous expected information is used directly.
 pub(super) const FINE_RATIO: f64 = 0.15;
 
 /// Positive nodes and weights of the 8-point Gauss–Legendre rule on `[−1, 1]`.
@@ -497,6 +497,12 @@ pub(super) struct Shape {
 
 /// Bins the sum of [`positive_lattice_info`] takes on each side of the mode's.
 const SIDE_BINS: usize = 80;
+/// Bins from `floc` up that are always summed where the left side reaches
+/// them: `h / x` is not small there, and the first holds an end of the law.
+const LOWEST_BINS: usize = 8;
+/// Panels [`past_edge`] takes at most. It needs under 100 on any law the
+/// families' boxes hold.
+const MAX_PANELS: usize = 4_096;
 /// A bin adds nothing where it is under this share of each diagonal entry.
 /// The two scores of a narrow gamma are correlated to `1/2a` of 1, 5e-7 at the
 /// largest shape, so the determinant keeps the digits past it.
@@ -515,7 +521,8 @@ fn adds_nothing(add: [f64; 2], acc: [f64; 2]) -> bool {
 ///
 /// Where the first 81 bins hold the law but for `1e-7`, they are summed from
 /// `floc` up. A law whose level is far above its spread, or that is far wider
-/// than a bin, is summed from its mode's bin outwards ([`walk_from_mode`]).
+/// than a bin, is summed from its mode's bin outwards ([`walk_from_mode`]) by
+/// `walked_bin`, `eval_bin` or a cheaper form of it.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn positive_lattice_info(
     floc: f64,
@@ -524,6 +531,7 @@ pub(super) fn positive_lattice_info(
     cont_info: [f64; 3],
     shape: &Shape,
     eval_bin: impl Fn(f64) -> Option<(f64, [f64; 2])>,
+    walked_bin: impl Fn(f64) -> Option<(f64, [f64; 2])>,
     cdf_sf: impl Fn(f64) -> (f64, f64),
     cont_score: impl Fn(f64) -> Option<(f64, [f64; 2])>,
 ) -> Option<[f64; 3]> {
@@ -557,7 +565,7 @@ pub(super) fn positive_lattice_info(
         }
         acc
     } else {
-        walk_from_mode(floc, h, shape, eval_bin, cont_score)
+        walk_from_mode(floc, h, shape, walked_bin, cont_score)
     };
     acc.iter().all(|v| v.is_finite()).then_some(acc)
 }
@@ -568,8 +576,9 @@ pub(super) fn positive_lattice_info(
 /// What is left past them is the integral of the continuous score's outer
 /// product ([`past_edge`]). The difference is each bin's covariance of the
 /// score, `P_k Var[s | k]`, of order `(h / x)²/12` of the bin's share at an
-/// offset `x`; a side is left unfinished only where the law reaches 80 bins,
-/// so where `h / x` is under 1/80 or the mass left is a tail 12 spreads out.
+/// offset `x`. On the right a side is left unfinished only where the law
+/// reaches 80 bins past its mode, so where `h / x` is under 1/80. On the left
+/// the [`LOWEST_BINS`] are summed as well, and the integral ends above them.
 fn walk_from_mode(
     floc: f64,
     h: f64,
@@ -600,28 +609,44 @@ fn walk_from_mode(
                 break;
             }
         }
-        if !whole {
-            past_edge((k + 0.5 * dir) * h, dir, shape, &cont_score, &mut acc);
+        if whole {
+            continue;
+        }
+        let edge = (k + 0.5 * dir) * h;
+        if dir > 0.0 {
+            past_edge(edge, f64::INFINITY, shape, &cont_score, &mut acc);
+            continue;
+        }
+        let lowest = k.min(LOWEST_BINS as f64);
+        for low in 0..lowest as usize {
+            take(low as f64, &mut acc);
+        }
+        if k > lowest {
+            past_edge(edge, (lowest - 0.5) * h, shape, &cont_score, &mut acc);
         }
     }
     acc
 }
 
-/// Adds `∫ s sᵀ f` over the law past the offset `edge` on the side `dir`: in
-/// `v = ln(y − floc)`, by 8-point Gauss–Legendre panels one `width` long about
-/// the bulk and longer below it, half the way there and at most `left`, until
-/// a panel adds nothing. On the right that is read past the bulk alone, since
-/// the density rises up to it.
+/// Adds `∫ s sᵀ f` over the law from the offset `edge` to the offset `end`,
+/// below it or above (infinite), both past 0: in `v = ln(y − floc)`, by 8-point
+/// Gauss–Legendre panels one `width` long about the bulk and longer below it,
+/// half the way there and at most `left`, until `end` or a panel that adds
+/// nothing. On the right that is read past the bulk alone, since the density
+/// rises up to it.
 fn past_edge(
     edge: f64,
-    dir: f64,
+    end: f64,
     shape: &Shape,
     cont_score: impl Fn(f64) -> Option<(f64, [f64; 2])>,
     acc: &mut [f64; 3],
 ) {
-    let mut v = libm::log(edge);
-    loop {
+    let (mut v, last) = (libm::log(edge), libm::log(end));
+    let dir = if end > edge { 1.0 } else { -1.0 };
+    for _ in 0..MAX_PANELS {
+        let room = (last - v).abs();
         let panel = (0.5 * (shape.bulk - v)).min(shape.left).max(shape.width);
+        let panel = panel.min(room);
         let (half, before) = (0.5 * panel, *acc);
         let mid = v + dir * half;
         for (node, weight) in GL8 {
@@ -631,14 +656,12 @@ fn past_edge(
                 }
             }
         }
-        let next = v + dir * panel;
         let added = [acc[0] - before[0], acc[2] - before[2]];
         let rises = dir > 0.0 && v < shape.bulk;
-        // A panel too short to move `v`, or a NaN, ends it as well.
-        if (!rises && adds_nothing(added, [acc[0], acc[2]])) || next == v || !next.is_finite() {
+        if panel >= room || (!rises && adds_nothing(added, [acc[0], acc[2]])) {
             return;
         }
-        v = next;
+        v += dir * panel;
     }
 }
 

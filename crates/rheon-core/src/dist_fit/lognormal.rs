@@ -169,6 +169,7 @@ impl Family2 for LognormalLattice {
                 left: s,
             },
             |y| self.eval(y, theta),
+            |y| self.eval(y, theta),
             |x| cdf_sf(x - self.floc, mu, s),
             |d| {
                 let u = (libm::log(d) - mu) / s;
