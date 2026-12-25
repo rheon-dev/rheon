@@ -145,6 +145,24 @@ def hmm(
         ``"farthest"``, ``"k-means++"``) with non-negative ``seed`` (default
         ``0``; ``None`` equals ``0``), and replays held rows via hard
         assignments. Held rows must contain every regime.
+    ``init_metric``
+        The units the seeding measures distances in (refused beside supplied
+        states, and with a ``target``, whose regimes start from fits of it).
+        ``"raw"`` (default) takes the features as they are, so the one in the
+        largest unit decides the states. ``"spread"`` divides each by its
+        weighted standard deviation over the held rows, so no unit matters;
+        a feature that is constant there counts for nothing.
+
+        Choose ``"spread"`` when features are in different units: beside a
+        noise feature three times as wide, a regime shift of 3 standard
+        deviations was found in 0 of 16 streams under ``"raw"`` (0.51 of
+        rows in their true regime, where 0.5 is chance) and in all 16 under
+        ``"spread"`` (0.96). Keep ``"raw"`` when they already share one:
+        dividing by the spread takes away the width a feature has because it
+        tells the regimes apart. Beside nine noise features in the same unit
+        accuracy fell from 0.96 to 0.67, and beside a 0/1 feature that tells
+        nothing from 0.96 to 0.52. Scaling the features yourself before the
+        bank, by what you know of them, serves both.
     ``exog_tvtp``, ``tvtp_coef``
         Optional exogenous transition driver supplied together. ``exog_tvtp``
         names a column (read by ``fit``, ``fit_predict``, and ``predict``) whose

@@ -705,6 +705,53 @@ def test_each_seeding_rule_seeds_the_states_kmeans_seeds():
     assert len(distinct) == 4
 
 
+@pytest.mark.parametrize("unit", [1.0, 3.0, 1e3, 1e-3])
+def test_init_metric_spread_starts_alike_in_any_unit(unit):
+    """Two states apart on ``x0`` alone, with noise in ``x1``. Under
+    ``init_metric="spread"`` the start is scikit-learn's ``KMeans`` on the
+    standardized rows in any unit of the noise, and the filter finds the
+    states. The default is ``"raw"``, its start ``KMeans`` on the rows as they
+    are: a noise in three times ``x0``'s unit or more takes the partition."""
+    from sklearn.cluster import KMeans
+
+    rng = np.random.default_rng(6)
+    truth = (np.arange(6000) // 40) % 2
+    x = np.column_stack([3.0 * truth, np.zeros(6000)]) + rng.standard_normal((6000, 2))
+    x[:, 1] *= unit
+    held, spread = x[:600], x[:600].std(axis=0)
+    df = pl.DataFrame({"x0": x[:, 0], "x1": x[:, 1]})
+
+    def start(by, **kw):
+        bank = rp.ModelBank(
+            [
+                rp.spec.hmm(
+                    "h",
+                    features=["x0", "x1"],
+                    n_components=2,
+                    precision_prior=1e-3,
+                    half_life=float("inf"),
+                    warm_rows=600,
+                    **kw,
+                )
+            ]
+        )
+        bank.fit_predict(df[:600])
+        got = np.array(bank.coef("h")["coef"].to_list()).reshape(2, 2)
+        labels = KMeans(2, n_init=10, tol=0.0, random_state=0).fit_predict(held / by)
+        want = np.array([held[labels == g].mean(axis=0) for g in (0, 1)])
+        off = min(np.abs((got[o] - want) / spread).max() for o in ([0, 1], [1, 0]))
+        assert off <= 1e-12, kw
+        rest = bank.fit_predict(df[600:])
+        right = (rest["h"].struct.field("state").to_numpy() == truth[600:]).mean()
+        return rest, max(right, 1 - right)
+
+    _, right = start(spread, init_metric="spread")
+    assert right > 0.95
+    raw, right = start(np.ones(2), init_metric="raw")
+    assert right > 0.95 if unit <= 1.0 else right < 0.6
+    assert raw.equals(start(np.ones(2))[0])
+
+
 @pytest.mark.parametrize("rule", ["first", "farthest", "k-means++", "lloyd"])
 def test_seed_is_reproducible_none_is_zero_and_moves_only_the_drawn_rules(rule):
     """The same ``seed`` gives the same run, ``None`` is 0, and the default

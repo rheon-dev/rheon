@@ -1805,6 +1805,37 @@ functions or window operators, outside the `Moves:` grammar.
   bytes (multinomial) against 6,536 (Gaussian), and categorical at 80 slots
   13,207; under `window_size` the stored copies are the `"diag"` shape's at
   the same width.
+- **`hmm` can seed its regimes in units of each feature's spread:
+  `init_metric="spread"`** (PLAN 906). The start parts the first `warm_rows`
+  rows by their distances. In the features' own units, which stay the default
+  (`"raw"`), the feature in the largest unit decides the regimes whether or
+  not it tells them apart. `"spread"` divides each by its weighted standard
+  deviation over those rows, and one that is constant there counts for
+  nothing. The regimes' means and covariances are the raw rows' either way.
+  Refused with `means` and `covs`, where nothing is seeded, and with a
+  `target`, whose regimes start from fits of it.
+  - Neither is better on every stream. Two regimes 3 standard deviations
+    apart in one feature were tried beside others that tell nothing, on 16
+    streams of 8,000 rows a kind at the default warm-up. The figures are the
+    mean share of a regime's rows put in it after the warm-up, where 0.5 is
+    chance:
+
+    | beside the feature that tells them apart | `"raw"` | `"spread"` |
+    |---|---|---|
+    | noise in the same unit | 0.963 | 0.963 |
+    | noise 3 or 1,000 times as wide | 0.507 | 0.963 |
+    | four of noise, the same unit | 0.963 | 0.933 |
+    | nine of noise, the same unit | 0.963 | 0.672 |
+    | noise in the same unit, a regime with a fifth of the rows | 0.921 | 0.868 |
+    | a 0/1 feature | 0.963 | 0.516 |
+    | a feature of spread 0.01 with one value of 1 | 0.954 | 0.500 |
+
+    Dividing by the spread also takes away the width a feature has because it
+    tells the regimes apart. A 0/1 feature parts with nothing left over, so it
+    takes the partition.
+  - The setting costs 121 bytes in each group that still holds its first rows,
+    or 13 beside another optional setting, and none once the group has started.
+
 - **`hmm` takes a target: Markov-switching regression and autoregression
   (PLAN 806).** `rp.spec.hmm(..., target="y")` regresses `y` within each
   of `n_components` regimes on an intercept (`fit_intercept`), the

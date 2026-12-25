@@ -92,6 +92,7 @@ class Case(NamedTuple):
 #: margins' start never identifies a fit and it would serve no row.
 CASES: dict[str, Case] = {name: Case(name, {}) for name in MINIMAL} | {
     "dcc": Case("dcc", {"alpha": None, "beta": None, "half_life": math.inf}),
+    "hmm_spread": Case("hmm", {"init_metric": "spread"}),
     "sgd_quantile": Case("sgd", {"loss": "quantile", "quantile": 0.7}),
     "sgd_epsilon_insensitive": Case("sgd", {"loss": "epsilon_insensitive"}),
     "sgd_adagrad": Case("sgd", {"schedule": "adagrad"}),
@@ -508,9 +509,12 @@ UNIT_EXCEPTIONS: dict[tuple[str, str], str] = {
     ("hawkes", "target_level"): "by design: a positive target is an event, so a level makes "
     "every row one",
     ("hmm", "mixed_units"): "the states are seeded by k-means on the raw features, so the "
-    "regimes of the feature in small units are not seen",
+    'regimes of the feature in small units are not seen; `init_metric="spread"` sees them '
+    "(`hmm_spread`), and does worse than the default on features already in one unit",
     ("hmm", "weights_up"): _PSEUDO,
     ("hmm", "weights_down"): _PSEUDO,
+    ("hmm_spread", "weights_up"): _PSEUDO,
+    ("hmm_spread", "weights_down"): _PSEUDO,
     ("hoeffding_tree_regressor", "weights_up"): _PERCEPTRON,
     ("hoeffding_tree_regressor", "weights_down"): _PERCEPTRON,
     ("lasso", "target_up"): _PENALTY,
@@ -565,6 +569,7 @@ ROUNDING: dict[str, tuple[float, str]] = {
     "gmm": (1e-11, _LOG_DENSITY),
     "hat_classifier": (1e-14, _LOG_DENSITY),
     "hmm": (1e-14, _LOG_DENSITY),
+    "hmm_spread": (1e-14, _LOG_DENSITY),
     "hoeffding_tree_classifier": (1e-14, _LOG_DENSITY),
     "multinomial": (1e-14, "the start is the logarithm of each class's weight"),
     "online_bagging_classifier": (1e-14, _LOG_DENSITY),
