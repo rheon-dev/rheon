@@ -133,6 +133,12 @@ fn nb_deviance(alpha: f64, y: f64, mu: f64) -> f64 {
 /// are past 1**: it is near 0 beside its terms where `y` is near `μ`, so it takes
 /// `ln(y/μ)` as `ln(1 + (y−μ)/μ)` within half of `μ`, which loses nothing near
 /// `μ` but loses the digits of `y` far below it, and as `ln(y/μ)` past it.
+///
+/// Left out, as they lose digits at magnitudes no target has: a `y/μ` that is
+/// subnormal, whose `ln` has only the digits the subnormal holds (α 1e25,
+/// y 1e-15, μ 1e307 reads 1.480889e-22 for 1.480865e-22), and an `α y` past the
+/// doubles with `α μ` past them, where `(μ−y)/μ/(α y)` is 0 (α 2.3e26,
+/// y 1.4e298, μ 9e287 reads −2.05e-25 for 1.34e-16).
 #[test]
 fn the_negative_binomial_deviance_holds_near_the_mean_and_far_below_it() {
     // `y` near `μ`: a `μ` of 1e10, where the two logs part by the whole of `d`.
@@ -177,4 +183,77 @@ fn the_negative_binomial_deviance_holds_near_the_mean_and_far_below_it() {
         close(got, want, 1e-12),
         "α {alpha} y {y} μ {mu}: {got:e} against {want:e}"
     );
+}
+
+/// The lesser root of `α η u² − b u + c y = 0`, to the doubles, or `None`
+/// where it has no real root.
+fn lesser_root(alpha: f64, eta: f64, c: f64, b: f64, y: f64) -> Option<f64> {
+    let (a, q) = (big(alpha) * big(eta), big(c) * big(y));
+    if big(b) * big(b) < big(4.0) * &a * &q {
+        return None;
+    }
+    // Positive at 0 and not positive at the vertex `b / (2 α η)`, whose first
+    // crossing is the lesser root.
+    let vertex = (big(b) / (big(2.0) * &a)).to_f64().value();
+    let g = |u: f64| (&a * big(u) - big(b)) * big(u) + &q <= big(0.0);
+    Some(if g(vertex) {
+        crossing(g, f64::from_bits(1), vertex)
+    } else {
+        vertex
+    })
+}
+
+/// **The root far below `η` is the lesser root of `α η u² − (c − η₁) u + c y
+/// = 0`**, and none where `η` or `c − η₁` is not positive, or the quadratic has
+/// no real root; at the one double root it is that root.
+#[test]
+fn the_root_far_below_is_the_lesser_root_of_its_quadratic() {
+    for (alpha, eta, c, b, y) in [
+        (1.0, 1e3, 1e3, 1e3, 1e-300),
+        (1.0, 4.0, 2.0, 2.0, 1e-10),
+        (0.5, 3.0, 7.0, 4.0, 0.25),
+        (2.0, 1.0, 1.0, 3.0, 0.5),
+        (10.0, 5.0, 200.0, 195.0, 1e-200),
+        (1.0, 0.75, 0.3, 1.5, 1.2),
+    ] {
+        let what = format!("α {alpha} η {eta} c {c} b {b} y {y}");
+        let want = lesser_root(alpha, eta, c, b, y).expect("a real root");
+        let got = far_below_root(alpha, eta, c, b, y).unwrap_or_else(|| panic!("{what}"));
+        assert!(
+            close(got, want, 8.0 * f64::EPSILON),
+            "{what}: {got:e} against {want:e}"
+        );
+    }
+    // The double root, `b² = 4 α η c y`: `b / (2 α η)`.
+    assert_eq!(far_below_root(1.0, 1.0, 1.0, 2.0, 1.0), Some(1.0));
+    // No real root.
+    assert!(lesser_root(1.0, 1.0, 1.0, 1.0, 1.0).is_none());
+    assert_eq!(far_below_root(1.0, 1.0, 1.0, 1.0, 1.0), None);
+    // An `η` or `c − η₁` not above 0: no crossing below `η`, at a `y` of 0 too.
+    for (eta, b) in [
+        (0.0, 1.0),
+        (-1.0, 1.0),
+        (1.0, 0.0),
+        (1.0, -1.0),
+        (-1.0, -1.0),
+    ] {
+        for y in [1e-3, 0.0] {
+            let got = far_below_root(1.0, eta, 1.0, b, y);
+            assert_eq!(got, None, "η {eta} b {b} y {y}");
+        }
+    }
+}
+
+/// **`y / s` is lost in the scale where it is under `10^16` of the least normal
+/// double**, 0 included: there `t = u / s` has too few digits for a crossing
+/// beside it.
+#[test]
+fn a_target_is_lost_in_scale_below_its_floor_alone() {
+    let floor = f64::MIN_POSITIVE * 1e16;
+    for yh in [0.0, f64::MIN_POSITIVE, 1e-300, floor.next_down()] {
+        assert!(lost_in_scale(yh), "{yh:e}");
+    }
+    for yh in [floor, floor.next_up(), 1e-200, 1.0, 1e10] {
+        assert!(!lost_in_scale(yh), "{yh:e}");
+    }
 }

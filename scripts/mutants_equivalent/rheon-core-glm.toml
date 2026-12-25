@@ -853,3 +853,35 @@ why = """the second test adds nothing to the first: `under = 8 (1 + 2c) c y`, an
 `4 + c y` and `4 c + y` are finite there too: `c y <= under / 8`; and `4 c + y` could \
 overflow only with `4 c` or `y` past half the largest double, where `4 c` past it makes \
 `under >= 16 c²` infinite, and `y` past it leaves `8 c <= 2`, so `y + 4 c` rounds to `y`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_unit_deviance"
+mutation = "replace > with >="
+line_has = "if y > 0.0 && a * y > 1.0 && a * mu > 1.0 {"
+columns = [18]
+why = """the two part only at `y = 0`, where `a * y` is 0, not past 1, so the second test \
+refuses the row either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "gamma_identity_root"
+mutation = "replace > with >="
+line_has = "} else if r1 > t_lo {"
+why = """at `r1 == t_lo` the extra lower interval is the one point `t_lo = y/s`, taken only \
+where `f(t_lo)` underflows to 0 (`yh²` under the least double, `c` near `2 y s`): it adds \
+the candidate `u = y`, whose `Φ` is near `(y − η)²/2`, far above the upper root's, which \
+[`pick_global_min`] keeps; `eta = 1` to 1024 and `y = 2^-540` to 2^-950 give the same roots \
+and passes either way. Elsewhere `f(t_lo) < 0` and no candidate is added"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "nb_identity_root"
+mutation = "replace > with >="
+line_has = "} else if r1 > t_lo {"
+why = """at `r1 == t_lo` the extra lower interval is the one point `t_lo = y/s`, taken only \
+where `f(t_lo)` underflows to 0 (`α s` past `2^500`, `y/s` small): it adds the candidate \
+`u = y`, whose `Φ` is near `(y − η)²/2`, far above the upper root's, which [`pick_global_min`] \
+keeps (`P < 0` from `y` up to that root, so `Φ` falls all the way there); `α = 2^580` to \
+2^700 with `c` set for `r1 == y` give the same roots and passes either way. Elsewhere \
+`f(t_lo) < 0` and no candidate is added"""

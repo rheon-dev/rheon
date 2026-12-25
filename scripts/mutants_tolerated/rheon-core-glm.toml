@@ -299,3 +299,26 @@ quadratic: over 20000 drawn rows (`c` from 5e-324 to 1e308) the two differ by at
 where the plain form's products are normal doubles, and where `8 (1 + 2c) c y` or `4 c y` is \
 subnormal it is the plain form that loses bits (up to 12% of `u`, at `u` near 2e-162, whose \
 mean `u²` is the least subnormal) and the divided one that holds to 4e-16"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_unit_deviance"
+mutation = "replace > with >="
+line_has = "let a = fam.power;\n            if y > 0.0 && a * y > 1.0 && a * mu > 1.0 {"
+columns = [33, 49]
+kind = "rounding"
+why = """the two part only where `α y` or `α μ` is 1 to the bit, where the two forms of the \
+deviance are one value: at α of 1/8 to 8 and `y/μ` or `μ/y` from 1.1 to 1e6 they differ by at \
+most 7.3e-14 of `d`; with α from 1e-100 to 1e100 and `y` near `μ`, by up to 2.7e-10 of the two \
+terms' size, the mutant's form, which cancels `y ln(y/μ)` exactly, the closer"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_unit_deviance"
+mutation = "replace > with <"
+line_has = "let q = y / mu;\n                    if q > 0.0 && q.is_finite() {"
+columns = [26]
+kind = "rounding"
+why = """`q < 0` never holds, so the mutant takes `ln y − ln μ` everywhere past half of `μ`: \
+over draws of α in 1e±4, `y` and `μ` in 1e-4 to 1e8 and in 1e±300, `d` differs from the \
+original's by at most 1.3e-14 of itself (108 ulps)"""
