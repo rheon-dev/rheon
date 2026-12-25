@@ -2688,3 +2688,11 @@ impl OnlineModel for Ordinal {
 #[cfg(test)]
 #[path = "ordinal/serving_tests.rs"]
 mod serving_tests;
+
+#[cfg(test)]
+#[path = "ordinal/restore_tests.rs"]
+mod restore_tests;
+
+#[cfg(test)]
+#[path = "ordinal/levels_tests.rs"]
+mod levels_tests;
