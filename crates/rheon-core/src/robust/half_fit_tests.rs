@@ -156,7 +156,7 @@ fn a_half_whose_ratio_is_unbounded_gives_no_fit() {
         .map(|i| {
             let x = f64::from(i / 2) * 0.25 - 2.5;
             let side = if i % 2 == 0 { 1.0 } else { -1.0 };
-            (x, 1.0 + 2.0 * x + side)
+            (x, 1.0 + side)
         })
         .collect();
     let m = model(
@@ -215,4 +215,86 @@ fn a_floor_of_zero_or_no_kish_floor_masks_nothing() {
         assert!(!m.mask_kish_withheld(&mut pred));
         assert_eq!(pred, [1.0, 2.0]);
     }
+}
+
+/// The same floor read by a row's prediction: a target short of its rows is
+/// null while the others predict, whichever target it is, and a single target
+/// short of them is null.
+#[test]
+fn a_target_short_of_kishs_floor_predicts_nothing() {
+    let loss = RobustLoss::Huber { delta: 1.345 };
+    let norm = crate::HuberNorm::Huber;
+    for short in [0_usize, 1] {
+        let mut m = model(loss, norm, true, 5.0);
+        for i in 0..12_u32 {
+            let x = [(f64::from(i) * 0.7).sin()];
+            let y: [Option<f64>; 2] =
+                std::array::from_fn(|j| (j != short || i < 3).then_some(x[0] + j as f64));
+            m.step(&x, &y, 1.0, 1.0);
+        }
+        let pred = m.step(&[0.3], &[None, None], 1.0, 1.0).pred;
+        assert!(pred[short].is_nan(), "{short}: {pred:?}");
+        assert!(pred[1 - short].is_finite(), "{short}: {pred:?}");
+    }
+
+    let mut cfg = model(loss, norm, true, 5.0).cfg().clone();
+    cfg.n_targets = 1;
+    let mut m = Robust::new(cfg).unwrap();
+    m.set_min_weight_kish(true);
+    let mut preds = Vec::new();
+    for i in 0..12_u32 {
+        let x = [(f64::from(i) * 0.7).sin()];
+        preds.push(m.step(&x, &[Some(x[0])], 1.0, 1.0).pred[0]);
+    }
+    assert!(preds[..5].iter().all(|p| p.is_nan()), "{preds:?}");
+    assert!(preds[5..].iter().all(|p| p.is_finite()), "{preds:?}");
+}
+
+/// Under feature sets each target has a slot a set, and a short target's
+/// slots are masked, no other's.
+#[test]
+fn a_short_targets_slots_are_masked_under_feature_sets() {
+    let loss = RobustLoss::Huber { delta: 1.345 };
+    let mut cfg = model(loss, crate::HuberNorm::Huber, true, 5.0)
+        .cfg()
+        .clone();
+    cfg.n_features = 2;
+    cfg.feature_sets = vec![("a".into(), vec![0]), ("b".into(), vec![1])];
+    let mut m = Robust::new(cfg).unwrap();
+    m.set_min_weight_kish(true);
+    for i in 0..12_u32 {
+        let t = f64::from(i);
+        let x = [(t * 0.7).sin(), (t * 1.3).cos()];
+        m.step(&x, &[Some(x[0]), (i < 3).then_some(x[1])], 1.0, 1.0);
+    }
+    let mut pred = vec![1.0, 2.0, 3.0, 4.0];
+    assert!(m.mask_kish_withheld(&mut pred));
+    assert_eq!(&pred[..2], &[1.0, 2.0]);
+    assert!(pred[2].is_nan() && pred[3].is_nan(), "{pred:?}");
+}
+
+/// The cut a sandwich reads is the Huber cut in units of the residuals' scale,
+/// and there is none for a quantile.
+#[test]
+fn the_huber_cut_is_delta_scales() {
+    let norm = crate::HuberNorm::Huber;
+    let mut m = model(RobustLoss::Huber { delta: 2.0 }, norm, false, 1.0);
+    assert_eq!(m.huber_cut(0), None);
+    for i in 0..12_u32 {
+        let t = f64::from(i);
+        let x = [(t * 0.7).sin()];
+        let y = x[0] + 0.3 * (t * 2.9).cos();
+        m.step(&x, &[Some(y), Some(y)], 1.0, 1.0);
+    }
+    let s = m.residual_scale(0).expect("a scale");
+    assert!(s > 0.0);
+    assert_eq!(m.huber_cut(0), Some(2.0 * s));
+
+    let mut q = model(RobustLoss::Quantile { tau: 0.5 }, norm, false, 1.0);
+    for i in 0..12_u32 {
+        let x = [(f64::from(i) * 0.7).sin()];
+        q.step(&x, &[Some(x[0] + 0.3), Some(x[0])], 1.0, 1.0);
+    }
+    assert!(q.residual_scale(0).is_some());
+    assert_eq!(q.huber_cut(0), None);
 }
