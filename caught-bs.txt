@@ -367,3 +367,18 @@ crates/rheon-core/src/ewclass.rs:1302:9: replace EwClass::shrunk_class -> bool w
 crates/rheon-core/src/ewclass.rs:1347:9: replace EwClass::shrink_pooled with ()
 crates/rheon-core/src/ewclass.rs:1501:9: replace EwClass::score with ()
 crates/rheon-core/src/ewm_moments.rs:1037:40: replace * with + in Ring::restack
+crates/rheon-core/src/ensemble/bagging.rs:729:9: replace OnlineBaggingClassifier<M>::step_into with ()
+crates/rheon-core/src/ensemble/bagging.rs:1478:9: replace OnlineBaggingRegressor<M>::step_into with ()
+crates/rheon-core/src/ensemble/pool_calibrator.rs:328:9: replace PoolCalibrator::learn with ()
+crates/rheon-core/src/ensemble/pool_calibrator.rs:341:9: replace PoolCalibrator::learn_late with ()
+crates/rheon-core/src/ensemble/pool_calibrator.rs:360:9: replace PoolCalibrator::learn_with with ()
+crates/rheon-core/src/ensemble/pool_calibrator.rs:364:33: replace + with - in PoolCalibrator::learn_with
+crates/rheon-core/src/ensemble/pool_calibrator.rs:364:33: replace + with * in PoolCalibrator::learn_with
+crates/rheon-core/src/ensemble/pool_calibrator.rs:364:46: replace + with - in PoolCalibrator::learn_with
+crates/rheon-core/src/ensemble/pool_calibrator.rs:364:46: replace + with * in PoolCalibrator::learn_with
+crates/rheon-core/src/ensemble/pool_calibrator.rs:364:50: replace * with + in PoolCalibrator::learn_with
+crates/rheon-core/src/ensemble/pool_calibrator.rs:364:50: replace * with / in PoolCalibrator::learn_with
+crates/rheon-core/src/ensemble/pool_calibrator.rs:368:51: replace / with % in PoolCalibrator::learn_with
+crates/rheon-core/src/ensemble/pool_calibrator.rs:368:51: replace / with * in PoolCalibrator::learn_with
+crates/rheon-core/src/ensemble/pool_calibrator.rs:368:46: replace * with + in PoolCalibrator::learn_with
+crates/rheon-core/src/ensemble/pool_calibrator.rs:368:46: replace * with / in PoolCalibrator::learn_with
