@@ -5698,3 +5698,11 @@ columns = [26]
 why = """under `iv_floor`, a feature this lets through is filtered by `h_from_iv`,
 which asks the same of `w` and a positive finite variance: a `v` of 0 stays 0
 under the floor, and one not finite gives no finite variance"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lognormal.rs"
+function = "<impl Family2 for LognormalLattice>::info"
+mutation = "replace || with &&"
+line_has = """if d <= 0.0 || d.is_nan() {"""
+why = """the score is read only at a wide bin's middle, above `floc` by a positive
+amount, so neither test holds"""

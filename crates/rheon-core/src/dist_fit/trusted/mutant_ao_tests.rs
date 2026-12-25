@@ -114,3 +114,14 @@ fn a_gain_of_exactly_the_critical_value_is_converged() {
     }
     assert!(tried > 0);
 }
+
+/// With a coordinate held, too: below half the weight there is no verdict.
+#[test]
+fn under_half_the_weight_a_held_fit_is_not_converged() {
+    let info = [1.0, 0.0, 1.0];
+    let bounds = ([0.0, -10.0], [10.0, 10.0]);
+    let at =
+        |w_t: f64| converged_in::<2, 3>(&[-w_t, 0.0], w_t, &info, 4.0, 1.0, &[0.5, 0.0], &bounds);
+    assert!(at(2.0));
+    assert!(!at(1.9));
+}

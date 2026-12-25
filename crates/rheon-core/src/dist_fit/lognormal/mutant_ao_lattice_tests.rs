@@ -226,3 +226,47 @@ fn a_heavy_tail_past_the_summed_bins_is_summed_in_widening_ones() {
         }
     }
 }
+
+/// At a step other than 1 the start floors each value at a quarter step, and
+/// a row sitting exactly at the mean counts towards the spread like any other.
+#[test]
+fn the_starts_floor_is_the_steps_and_a_row_at_the_mean_is_no_fault() {
+    let (floc, h) = (2.0, 0.5);
+    let m = LognormalLattice { floc, h };
+    let mut start = Start::default();
+    let rows = [(2.0, 1.0), (4.0, 2.0), (6.0, 1.0)];
+    for (y, w) in rows {
+        start.push(y, w, 1000);
+    }
+    // x = 0, 2, 4 at shares ¼, ½, ¼: the mean is 2, where the middle row is.
+    let l = [libm::log(0.25 * h), libm::log(2.0), libm::log(4.0)];
+    let mean = 0.25 * l[0] + 0.5 * l[1] + 0.25 * l[2];
+    let var =
+        0.25 * (l[0] - mean).powi(2) + 0.5 * (l[1] - mean).powi(2) + 0.25 * (l[2] - mean).powi(2);
+    let got = m.initial_guess(&start, 4.0, 1.0, None).expect("a start");
+    assert!((got[0] - mean).abs() <= 1e-12, "{got:?} {mean}");
+    assert!(
+        (got[1] - f64::ln(var.sqrt())).abs() <= 1e-12,
+        "{got:?} {var}"
+    );
+}
+
+/// A law narrow beside the step, far above its floor, has the bins'
+/// information, short of the continuous one.
+#[test]
+fn a_narrow_law_far_above_its_floor_is_binned() {
+    let (h, mu, s) = (1.0, f64::ln(20.0), 0.05);
+    let m = LognormalLattice { floc: 0.0, h };
+    let got = m.info(&[mu, f64::ln(s)]).expect("information");
+    let mut want = 0.0;
+    for k in 0..=60 {
+        let y = f64::from(k) * h;
+        let p = bin((y - 0.5 * h).max(0.0), y + 0.5 * h, mu, s);
+        if p > 1e-14 {
+            let (_, g) = binned(y, 0.0, h, mu, f64::ln(s));
+            want += p * g[0] * g[0];
+        }
+    }
+    assert!(want < 0.95 / (s * s), "{want}");
+    assert!((got[0] - want).abs() <= 5e-4 * want, "{} {want}", got[0]);
+}
