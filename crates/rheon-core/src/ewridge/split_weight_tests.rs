@@ -13,7 +13,7 @@ use crate::Constraint;
 
 const HALF_LIFE: f64 = 20.0;
 const ROWS: usize = 60;
-const RIDGE: f64 = 1e-15;
+const RIDGE: f64 = 1e-16;
 
 /// `[intercept, first slope, second slope]`, the intercept dropped without
 /// one: what `coef_prior` and the dynamic prior pull to.

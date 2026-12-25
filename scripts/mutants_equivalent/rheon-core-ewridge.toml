@@ -450,38 +450,3 @@ mutation = "replace + with *"
 line_has = "if crate::variance_is_usable(v, cov.raw(i + 1, i + 1)) {"
 why = """as in the standardized solve: both `+` index `cov.raw`, which \
 `variance_is_usable` is passed and does not read; `i` is in bounds"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/ewridge/bounded.rs"
-function = "EwRidge::solve_bounded"
-mutation = "replace && with ||"
-line_has = "let asked = prev.is_some() || (ridge > 0.0 && self.cfg.coef_prior.is_some());"
-why = """`asked` is then true also with no earlier fit and only one of a ridge \
-and a coef_prior. `forgets` is read by the start, where the arm that reads it \
-with no earlier fit wants a ridge and a coef_prior, which asked already, and by \
-the count of an undecided solve at ridge 0, where a true `forgets` means every \
-pivot of `H - c diag(H)` is positive, so `H` is definite and \
-`lower_is_definite` is true: same start, same count"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/ewridge/bounded.rs"
-function = "EwRidge::solve_bounded"
-mutation = "replace > with >="
-line_has = "let asked = prev.is_some() || (ridge > 0.0 && self.cfg.coef_prior.is_some());"
-why = """`asked` is then true also with no earlier fit, a coef_prior and ridge \
-0: the start's coef_prior arm still wants ridge above 0, and the count of an \
-undecided solve reads `forgets` true only where `H - c diag(H)` has every pivot \
-positive, so where `lower_is_definite` is true too"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/ewridge/prior.rs"
-function = "EwRidge::solve_bounded_with_prior"
-mutation = "replace + with -"
-line_has = "let pull = |(ridge, prior): (f64, f64)| ridge + prior;"
-why = """the shift feeds only the shortcut of `shifted_forgets_its_start`, \
-true where every shift is above `2 c` of its diagonal entry. `r - t` is at most \
-the real `r + t`, so where the mutated shortcut is true the real one is; where \
-the real one alone is true the elimination after it says true as well, the \
-matrix being the rows' moments, which are semidefinite, plus `diag(r + t)`: \
-its smallest curvature at unit diagonal is at least the least share, above \
-`2 c`. A windowed model takes no shortcut and reads no shift"""
