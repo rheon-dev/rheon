@@ -905,3 +905,11 @@ line_has = "let next = if h > 0.0 {"
 why = """they differ only at `h = 0` exactly, where the mutant takes the pass `d − 0`, \
 which does not move `d`, so it stops at the `next == d` below, as the original stops at \
 its `else`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "<impl OnlineModel for Glm>::step_row_into"
+mutation = "replace match guard emit_se with true"
+line_has = "Some(crate::Extra::Glm { se_eta }) if emit_se => se_eta,"
+why = """the guard only picks the buffer `se_eta` starts from: without `emit_se_eta` it \
+is cleared, not filled and not returned (`emit_se.then_some`), whichever buffer it was"""
