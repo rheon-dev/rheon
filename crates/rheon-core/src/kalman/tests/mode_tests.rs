@@ -1,9 +1,9 @@
 //! The iterated step ends at a minimum of the row's objective whatever its
 //! passes: it is the posterior's mode, or the update is no update.
 
-use super::nonlinear::{BRACKETS, RowPosterior};
 use super::*;
 use crate::family::ETA_CLIP;
+use crate::kalman::nonlinear::{BRACKETS, RowPosterior};
 
 fn step_from(obs: &KalmanObs, eta: f64, v: f64, y: f64, w: f64) -> f64 {
     posterior(obs, eta, v, y, w).0

@@ -1715,8 +1715,7 @@ functions or window operators, outside the `Moves:` grammar.
   done: one far point under an ill-conditioned metric gave `beta = 0.99944` for
   0. The point is now held to the optimality conditions and solved exactly
   where it fails them. No output of 30 `garch`, `gjr` and `egarch` streams
-  moves; a `figarch` whose parameters lie at a bound can move by what the
-  sweeps stopped short, 6e-8 of `omega` on one stream.
+  moves, nor any saved fixture.
 - **`glm`'s exact step reaches its root at the ends of the doubles** (PLAN 973,
   1016). Tweedie's power link at a `var_power` next to 1 or in the hundreds
   could stop on a point that was no root (1.29 for 1.007), run to its cap or
@@ -2766,6 +2765,11 @@ functions or window operators, outside the `Moves:` grammar.
   `huber.*`, `quantile.*`, `glm.*`.
 
 ### Performance
+
+- **`kalman`'s nonlinear filters cost a little less a row** (PLAN 1028, 1030),
+  their steps held to the link's range included: under Callgrind 1.8% to 2.6% at
+  5 features and 0.9% to 1.2% at 20, `ekf` and `ukf`, on Poisson, binomial and
+  Gamma streams.
 
 - **`dynamic_factor`'s regression a series at a time** (PLAN 905) keeps each
   series' own Gram of the factors, and its row allocates nothing. On arm64
