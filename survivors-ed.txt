@@ -1,25 +1,3 @@
-crates/rheon-core/src/dynamic_factor.rs:256:11: replace * with / in DynamicFactorCfg::trial_bytes
-crates/rheon-core/src/dynamic_factor.rs:261:9: replace DynamicFactorCfg::buffer_rows -> usize with 0
-crates/rheon-core/src/dynamic_factor.rs:261:9: replace DynamicFactorCfg::buffer_rows -> usize with 1
-crates/rheon-core/src/dynamic_factor.rs:355:40: replace + with - in DynamicFactorCfg::validate
-crates/rheon-core/src/dynamic_factor.rs:355:40: replace + with * in DynamicFactorCfg::validate
-crates/rheon-core/src/dynamic_factor.rs:355:89: replace * with + in DynamicFactorCfg::validate
-crates/rheon-core/src/dynamic_factor.rs:355:89: replace * with / in DynamicFactorCfg::validate
-crates/rheon-core/src/dynamic_factor.rs:355:63: replace * with + in DynamicFactorCfg::validate
-crates/rheon-core/src/dynamic_factor.rs:355:63: replace * with / in DynamicFactorCfg::validate
-crates/rheon-core/src/dynamic_factor.rs:355:70: replace + with - in DynamicFactorCfg::validate
-crates/rheon-core/src/dynamic_factor.rs:355:70: replace + with * in DynamicFactorCfg::validate
-crates/rheon-core/src/dynamic_factor.rs:544:9: replace DynamicFactor::state_bytes -> u64 with 0
-crates/rheon-core/src/dynamic_factor.rs:544:9: replace DynamicFactor::state_bytes -> u64 with 1
-crates/rheon-core/src/dynamic_factor.rs:547:51: replace + with - in DynamicFactor::state_bytes
-crates/rheon-core/src/dynamic_factor.rs:547:51: replace + with * in DynamicFactor::state_bytes
-crates/rheon-core/src/dynamic_factor.rs:547:73: replace * with + in DynamicFactor::state_bytes
-crates/rheon-core/src/dynamic_factor.rs:547:73: replace * with / in DynamicFactor::state_bytes
-crates/rheon-core/src/dynamic_factor.rs:695:17: replace && with || in DynamicFactor::step_in
-crates/rheon-core/src/dynamic_factor.rs:694:21: replace || with && in DynamicFactor::step_in
-crates/rheon-core/src/dynamic_factor.rs:749:9: replace DynamicFactor::learn with ()
-crates/rheon-core/src/dynamic_factor.rs:757:9: replace DynamicFactor::try_row with ()
-crates/rheon-core/src/dynamic_factor.rs:914:29: replace && with || in <impl OnlineModel for DynamicFactor>::restore
 crates/rheon-core/src/ewclass.rs:865:17: replace + with - in EwClass::next_bytes
 crates/rheon-core/src/ewclass.rs:865:17: replace + with * in EwClass::next_bytes
 crates/rheon-core/src/ewclass.rs:871:13: replace + with - in EwClass::next_bytes
@@ -68,50 +46,8 @@ crates/rheon-core/src/window.rs:1713:24: replace && with || in Snapshots<S>::cou
 crates/rheon-core/src/window.rs:1713:16: replace >= with < in Snapshots<S>::could_outgrow
 crates/rheon-core/src/window.rs:1713:43: replace >= with < in Snapshots<S>::could_outgrow
 crates/rheon-core/src/window.rs:1717:13: delete field held from struct Limit expression in Snapshots<S>::could_outgrow
-crates/rheon-core/src/dynamic_factor/em.rs:297:50: replace / with % in Stats::step_decay
-crates/rheon-core/src/dynamic_factor/em.rs:297:50: replace / with * in Stats::step_decay
 crates/rheon-core/src/dynamic_factor/em.rs:297:37: replace + with - in Stats::step_decay
-crates/rheon-core/src/dynamic_factor/em.rs:297:37: replace + with * in Stats::step_decay
-crates/rheon-core/src/dynamic_factor/em.rs:297:33: replace * with + in Stats::step_decay
-crates/rheon-core/src/dynamic_factor/em.rs:297:33: replace * with / in Stats::step_decay
-crates/rheon-core/src/dynamic_factor/em.rs:297:66: replace + with - in Stats::step_decay
-crates/rheon-core/src/dynamic_factor/em.rs:297:66: replace + with * in Stats::step_decay
 crates/rheon-core/src/dynamic_factor/em.rs:297:55: replace * with + in Stats::step_decay
-crates/rheon-core/src/dynamic_factor/em.rs:297:55: replace * with / in Stats::step_decay
 crates/rheon-core/src/dynamic_factor/em.rs:297:60: replace * with + in Stats::step_decay
-crates/rheon-core/src/dynamic_factor/em.rs:297:60: replace * with / in Stats::step_decay
-crates/rheon-core/src/dynamic_factor/em.rs:297:70: replace * with + in Stats::step_decay
-crates/rheon-core/src/dynamic_factor/em.rs:297:70: replace * with / in Stats::step_decay
-crates/rheon-core/src/dynamic_factor/filter.rs:337:50: replace <= with > in stationary
-crates/rheon-core/src/dynamic_factor/filter.rs:337:45: replace + with - in stationary
-crates/rheon-core/src/dynamic_factor/filter.rs:337:45: replace + with * in stationary
-crates/rheon-core/src/dynamic_factor/filter.rs:337:40: replace * with + in stationary
-crates/rheon-core/src/dynamic_factor/filter.rs:337:40: replace * with / in stationary
-crates/rheon-core/src/dynamic_factor/filter.rs:337:59: replace * with + in stationary
 crates/rheon-core/src/dynamic_factor/filter.rs:337:59: replace * with / in stationary
-crates/rheon-core/src/dynamic_factor/filter.rs:337:70: replace + with - in stationary
-crates/rheon-core/src/dynamic_factor/filter.rs:337:70: replace + with * in stationary
-crates/rheon-core/src/dynamic_factor/filter.rs:337:65: replace * with + in stationary
 crates/rheon-core/src/dynamic_factor/filter.rs:337:65: replace * with / in stationary
-crates/rheon-core/src/dynamic_factor/start.rs:225:9: replace Start::power -> f64 with 0.0
-crates/rheon-core/src/dynamic_factor/start.rs:225:9: replace Start::power -> f64 with 1.0
-crates/rheon-core/src/dynamic_factor/start.rs:225:9: replace Start::power -> f64 with -1.0
-crates/rheon-core/src/dynamic_factor/start.rs:225:11: replace / with % in Start::power
-crates/rheon-core/src/dynamic_factor/start.rs:225:11: replace / with * in Start::power
-crates/rheon-core/src/dynamic_factor/start.rs:225:16: replace * with + in Start::power
-crates/rheon-core/src/dynamic_factor/start.rs:225:16: replace * with / in Start::power
-crates/rheon-core/src/dynamic_factor/start.rs:225:28: replace / with % in Start::power
-crates/rheon-core/src/dynamic_factor/start.rs:225:28: replace / with * in Start::power
-crates/rheon-core/src/dynamic_factor/start.rs:240:20: delete ! in Start::attempt
-crates/rheon-core/src/dynamic_factor/start.rs:302:21: replace + with - in fit
-crates/rheon-core/src/dynamic_factor/start.rs:302:21: replace + with * in fit
-crates/rheon-core/src/dynamic_factor/start.rs:374:5: replace units -> f64 with 0.0
-crates/rheon-core/src/dynamic_factor/start.rs:374:5: replace units -> f64 with 1.0
-crates/rheon-core/src/dynamic_factor/start.rs:374:5: replace units -> f64 with -1.0
-crates/rheon-core/src/dynamic_factor/start.rs:376:44: replace + with - in units
-crates/rheon-core/src/dynamic_factor/start.rs:376:44: replace + with * in units
-crates/rheon-core/src/dynamic_factor/start.rs:378:16: delete ! in units
-crates/rheon-core/src/dynamic_factor/start.rs:379:21: replace += with -= in units
-crates/rheon-core/src/dynamic_factor/start.rs:379:21: replace += with *= in units
-crates/rheon-core/src/dynamic_factor/start.rs:379:27: replace * with + in units
-crates/rheon-core/src/dynamic_factor/start.rs:379:27: replace * with / in units
