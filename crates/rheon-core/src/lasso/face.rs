@@ -263,3 +263,7 @@ fn along(
 #[cfg(test)]
 #[path = "face_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "face_more_tests.rs"]
+mod more_tests;
