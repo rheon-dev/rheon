@@ -155,3 +155,51 @@ fn the_refined_solve_meets_every_equation_to_its_own_rounding() {
     let exact = lu_solve_refined(&[2.0, 0.0, 0.0, 4.0], 2, &[2.0, 4.0]).unwrap();
     assert_eq!(exact, [1.0, 1.0]);
 }
+
+/// The walk gives no answer where another set may pass as well: a set with a
+/// multiplier of 0, or one whose point meets a constraint beside its own.
+#[test]
+fn the_walk_defers_where_a_multiplier_is_zero() {
+    // x1 >= 0, x2 >= 0; the point nearest (-1, 0) is (0, 0), on both, with
+    // the second's multiplier 0.
+    let set = HalfSpaces {
+        a: vec![1.0, 0.0, 0.0, 1.0],
+        b: vec![0.0, 0.0],
+        n: 2,
+    };
+    let unit = [1.0, 0.0, 0.0, 1.0];
+    for start in [vec![0, 1], vec![0]] {
+        assert_eq!(
+            set.walk_from(start.clone(), &[-1.0, 0.0], &unit),
+            None,
+            "{start:?}"
+        );
+    }
+    // Both multipliers above 0, the point is the walk's.
+    assert_eq!(
+        set.walk_from(vec![0, 1], &[-1.0, -1.0], &unit),
+        Some(vec![0.0, 0.0])
+    );
+}
+
+/// The next set holds the constraints a point breaks and those of its own with
+/// a multiplier above 0, so one of multiplier 0 is dropped and costs no solve.
+#[test]
+fn the_walk_drops_a_constraint_of_multiplier_zero() {
+    // x1 >= 0, x2 >= 0 in the metric [[1, -1/2], [-1/2, 1]], from (-1, 0) on
+    // the plane x2 = 0, where its multiplier is 0 and x1 >= 0 is broken. The
+    // point on x1 = 0 alone is (0, 1/2), inside x2 >= 0: two solves.
+    let set = HalfSpaces {
+        a: vec![1.0, 0.0, 0.0, 1.0],
+        b: vec![0.0, 0.0],
+        n: 2,
+    };
+    let metric = [1.0, -0.5, -0.5, 1.0];
+    FACTORED.set(0);
+    let got = set.walk_from(vec![1], &[-1.0, 0.0], &metric).unwrap();
+    assert_eq!(FACTORED.get(), 2);
+    assert!(
+        got[0].abs() < 1e-15 && (got[1] - 0.5).abs() < 1e-15,
+        "{got:?}"
+    );
+}
