@@ -26,7 +26,7 @@ fn ln_basic_is_mpmaths_from_the_subnormals_up() {
         // Just under 1, where a mantissa near 2 would cancel `ln 2`.
         (0.9999990463256836, -9.5367477115389e-07),
         (0.999999, -1.000000500029089e-06),
-        (2.0, 0.6931471805599453),
+        (2.0, std::f64::consts::LN_2),
         (1000.0, 6.907755278982137),
         (1e300, 690.7755278982137),
     ];

@@ -271,8 +271,9 @@ fn an_indefinite_reading_is_clipped_and_says_so() {
     let (ts, mut xs) = stream(2, 300, 11);
     // Returns that bounce back, as a price with noise in it gives.
     for i in (1..300).rev() {
-        for j in 0..2 {
-            xs[i][j] -= 0.7 * xs[i - 1][j];
+        let (before, from) = xs.split_at_mut(i);
+        for (x, l) in from[0].iter_mut().zip(&before[i - 1]) {
+            *x -= 0.7 * l;
         }
     }
     let mut m = model(2, 8.0, RcovSpotKind::Lag1);

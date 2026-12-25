@@ -2,7 +2,7 @@
 //! hazard branches, the warm-up's start under its cap, the bytes and reasons
 //! it reports, and the flags a saved state leaves out when false.
 
-use super::held::EXPS_TAKEN;
+use super::held::{EXPS_TAKEN, LengthSlot};
 use super::tests::{Normals, cfg};
 use super::*;
 use crate::{OnlineModel, Reason};
@@ -223,5 +223,38 @@ fn a_fold_of_negligible_runs_does_not_hold_the_sum_from_before_it() {
     assert_ne!(before.to_bits(), after.to_bits());
     if let Some(z) = m.joint_z.0 {
         assert_eq!(z.to_bits(), after.to_bits());
+    }
+}
+
+/// A table of sixteen empty slots.
+fn sixteen_slots() -> LengthTerms {
+    let empty = LengthSlot {
+        key: LengthTerms::EMPTY,
+        gamma: 0.0,
+        ln_pi: 0.0,
+    };
+    let mut t = LengthTerms::default();
+    t.slots.resize(16, empty);
+    t
+}
+
+/// A key whose slot another holds is looked for in the next one along, and
+/// from the last slot the next is the first.
+#[test]
+fn a_taken_slot_sends_the_probe_to_the_next_one_along() {
+    for want in [3usize, 15] {
+        let mut t = sixteen_slots();
+        // A key whose own slot is `want`: where every slot holds it, it is
+        // found in its own.
+        let bits = (1..10_000u64)
+            .map(|i| (i as f64).to_bits())
+            .find(|&b| {
+                t.slots.iter_mut().for_each(|s| s.key = b);
+                t.find(b) == want
+            })
+            .expect("a key of each slot");
+        let mut t = sixteen_slots();
+        t.slots[want].key = 1.0f64.to_bits() ^ 1;
+        assert_eq!(t.find(bits), (want + 1) % 16, "from slot {want}");
     }
 }
