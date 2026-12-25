@@ -41,28 +41,3 @@ mutation = "replace - with /"
 line_has = "&& self.leaves.len() < (i32::MAX as usize) - 1"
 kind = "test-build"
 why = "as `replace < with <=` on this line: it moves the bound on the leaves by 1"
-
-[[tolerated]]
-file = "crates/rheon-core/src/sgt.rs"
-function = "SgtTree::attempt"
-mutation = "replace < with <="
-line_has = "&& self.branches.len() < (i32::MAX as usize) - 1;"
-kind = "test-build"
-why = """they part only at a tree of 2^31 - 2 branches, whose leaves alone are \
-over 300 GB of state, which no test build can hold"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/sgt.rs"
-function = "SgtTree::attempt"
-mutation = "replace - with +"
-line_has = "&& self.branches.len() < (i32::MAX as usize) - 1;"
-kind = "test-build"
-why = "as `replace < with <=` on this line: it moves the bound on the branches by 2"
-
-[[tolerated]]
-file = "crates/rheon-core/src/sgt.rs"
-function = "SgtTree::attempt"
-mutation = "replace - with /"
-line_has = "&& self.branches.len() < (i32::MAX as usize) - 1;"
-kind = "test-build"
-why = "as `replace < with <=` on this line: it moves the bound on the branches by 1"
