@@ -6454,3 +6454,20 @@ mutation = "replace + with *"
 line_has = ".filter(|(bu, bv)| !((bu + bv).is_finite() && (bu * bv).is_finite()))"
 why = """as for `-`: the product is tested twice, and it overflows wherever the \
 sum does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hawkes.rs"
+function = "Hawkes::node_events_kish"
+mutation = "replace || with &&"
+line_has = "if gamma == 0.0 || self.q2.is_empty() {"
+why = """under `Bound`, the only form that reaches the line, `q2` is kept exactly \
+where `gamma > 0` (`set_inflation_form`, and a loaded state is checked for it), \
+so the two sides are true together"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hawkes.rs"
+function = "Hawkes::kish_of"
+mutation = "replace > with >="
+line_has = "if s > 0.0 && q > 0.0 { s * s / q } else { 0.0 }"
+columns = [14]
+why = """the two part only at `s = 0` with `q > 0`, where `s * s / q` is 0 too"""
