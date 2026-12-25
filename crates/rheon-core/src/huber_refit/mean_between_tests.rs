@@ -74,6 +74,11 @@ fn the_mean_over_a_span_of_weight_is_the_definitions() {
                 for width in [0.0, 1.0, (total / 10.0).floor(), total / 2.0, total] {
                     check(&a, &v, from, (from + width).min(total), &what);
                 }
+                // A span that runs past all the weight holds what is there.
+                if from < total {
+                    check(&a, &v, from, total + 1.0, &what);
+                    check(&a, &v, from, 2.0 * total, &what);
+                }
             }
         }
     }
@@ -116,5 +121,24 @@ fn a_long_column_is_narrowed_by_its_sample() {
         for (from, to) in [(0.0, 1.0), (total - 1.0, total), (0.0, total)] {
             check(&a, &v, from, to, "ends");
         }
+    }
+}
+
+/// A sample that says nothing of the column: the sixteen values it takes are
+/// the largest. What lies below its window then holds the whole weight asked
+/// for, and at exactly that weight the value is the last one below, not the
+/// window's first.
+#[test]
+fn a_sample_that_misleads_is_not_taken_at_its_word() {
+    let n = 160;
+    let a: Vec<f64> = (0..n)
+        .map(|i| if i % 10 == 0 { 500.0 } else { i as f64 })
+        .collect();
+    let v = vec![1.0; n];
+    for at in [143.0, 144.0, 145.0] {
+        check(&a, &v, at, at, "hidden");
+    }
+    for (from, to) in [(100.0, 144.0), (144.0, 160.0), (30.0, 40.0)] {
+        check(&a, &v, from, to, "hidden");
     }
 }
