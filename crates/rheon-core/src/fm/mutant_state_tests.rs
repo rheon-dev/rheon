@@ -87,3 +87,31 @@ fn a_latent_no_pair_reads_is_left_where_a_ridge_is_not() {
     // The settings read back as given.
     assert_eq!(ridged.cfg(), &c(0.5));
 }
+
+/// Field-aware, the block of a field's only feature for its own field is read
+/// by no pair: a ridge on the latents leaves it as no ridge does.
+#[test]
+fn a_fields_only_features_own_block_takes_no_step() {
+    let fitted = |l2_latent: f64| {
+        let mut m = Fm::new(FmCfg {
+            n_features: 3,
+            n_factors: 2,
+            fields: Some(vec![0, 1, 1]),
+            l2_latent,
+            ..FmCfg::default()
+        })
+        .unwrap();
+        for i in 0..60 {
+            let t = f64::from(i);
+            let x = [t.sin(), (0.7 * t).cos(), (1.9 * t).sin()];
+            m.step(&x, &[Some(x[0] * x[1] + x[2])], 1.0, 1.0);
+        }
+        assert!(m.target[0].pair > 0.0, "the pairs' unit is known");
+        m
+    };
+    let (ridged, free) = (fitted(0.5), fitted(0.0));
+    // Feature 0's block for its own field, 0: the first two numbers.
+    assert_eq!(ridged.latent[0][..2], free.latent[0][..2]);
+    // Its block for the other field is read, and the ridge moves it.
+    assert_ne!(ridged.latent[0][2..4], free.latent[0][2..4]);
+}

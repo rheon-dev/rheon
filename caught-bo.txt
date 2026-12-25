@@ -97,3 +97,4 @@ crates/rheon-core/src/fm.rs:625:13: replace && with || in <impl PartialEq for Fm
 crates/rheon-core/src/fm.rs:624:13: replace && with || in <impl PartialEq for Fm>::eq
 crates/rheon-core/src/fm.rs:623:13: replace && with || in <impl PartialEq for Fm>::eq
 crates/rheon-core/src/fm.rs:732:9: replace Fm::cfg -> &FmCfg with Box::leak(Box::new(Default::default()))
+crates/rheon-core/src/fm.rs:703:33: replace > with >= in read_blocks  # caught, proven by hand
