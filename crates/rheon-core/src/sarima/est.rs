@@ -2231,6 +2231,9 @@ impl Est {
         }
     }
 }
+#[cfg(test)]
+#[path = "est_layout_tests.rs"]
+mod est_layout_tests;
 
 #[cfg(test)]
 #[path = "est/dg_tests.rs"]

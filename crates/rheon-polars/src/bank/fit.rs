@@ -1,6 +1,7 @@
 //! Chunked `fit_predict` and `predict` execution for [`Bank`].
 
 use super::*;
+use crate::stream::Prepass;
 
 impl Bank {
     /// Run every spec over one chunk; returns one struct column per spec.
@@ -548,7 +549,7 @@ impl Bank {
         // test drew two groups each stepping back past rows of weight 0).
         // Each check is the row it refuses and its error, the spec's index
         // breaking a tie on one row.
-        type Refused = (usize, usize, PolarsError);
+        use cap_prepass::Refused;
         let check = |(si, _, idx, base, stream): &(
             usize,
             &GroupKey,
@@ -794,13 +795,15 @@ impl Bank {
         // starts a fresh stream within the chunk, as `process` does.
         // Only a spec that keeps a ring has one to replay: for any other the
         // pass was a vector and a session scan a task (task 270, G-1).
+        // Where only the rows can tell whether a snapshot grows past the
+        // budget, the group's copy is run below, with those near a state cap
+        // (`Prepass::Unsure`).
+        let mut unsure = vec![false; work.len()];
+        let mut over = None;
         if self.window_prepass && specs.iter().any(|s| s.model.keeps_window_ring()) {
-            let replay = |(si, key, idx, base, stream): &(
+            let replay = |(wi, (si, key, idx, base, stream)): (
                 usize,
-                &GroupKey,
-                &[usize],
-                usize,
-                &mut Stream,
+                &(usize, &GroupKey, &[usize], usize, &mut Stream),
             )| {
                 let (spec, sc) = (&specs[*si], &cols[*si]);
                 let bounds = segments(
@@ -825,7 +828,7 @@ impl Bank {
                         )
                     };
                     let run = &idx[start..end];
-                    if let Some((bytes, cadence, row)) = s.window_prepass(
+                    match s.window_prepass(
                         spec,
                         &cfgs[*si],
                         &sc.features,
@@ -838,42 +841,47 @@ impl Bank {
                         *base + start,
                         formulas[*si].as_ref().map(|b| b.targets(key)),
                     ) {
-                        return Some((row, *si, over_budget(spec, key, bytes, cadence, Some(row))));
+                        Prepass::Fits => {}
+                        Prepass::Over(bytes, cadence, row) => {
+                            let e = over_budget(spec, key, bytes, cadence, Some(row));
+                            return Some(Err((row, *si, e)));
+                        }
+                        Prepass::Unsure => return Some(Ok(wi)),
                     }
                 }
                 None
             };
-            let keeps = |(si, ..): &(usize, &GroupKey, &[usize], usize, &mut Stream)| {
-                specs[*si].model.keeps_window_ring()
-            };
+            let keeps =
+                |(_, (si, ..)): &(usize, &(usize, &GroupKey, &[usize], usize, &mut Stream))| {
+                    specs[*si].model.keeps_window_ring()
+                };
             // The first row in the input any group's ring would pass its
             // budget at, the spec's index breaking a tie: every chunking
             // names the same row, as the clock's checks above do (review
             // 2026-12-05, IMP-19 (2); PLAN 539).
-            let over = if par() {
+            let found: Vec<Result<usize, Refused>> = if par() {
                 work.par_iter()
-                    .filter(|w| keeps(w))
+                    .enumerate()
+                    .filter(keeps)
                     .filter_map(replay)
-                    .reduce_with(first)
+                    .collect()
             } else {
                 work.iter()
-                    .filter(|w| keeps(w))
+                    .enumerate()
+                    .filter(keeps)
                     .filter_map(replay)
-                    .reduce(first)
+                    .collect()
             };
-            if let Some((_, _, e)) = over {
-                drop(work);
-                for (si, cores) in snapshot {
-                    self.resolvers[si].restore(cores);
+            for f in found {
+                match f {
+                    Ok(wi) => unsure[wi] = true,
+                    Err(e) => {
+                        over = Some(match over {
+                            Some(o) => first(o, e),
+                            None => e,
+                        });
+                    }
                 }
-                forget(&mut self.states, &mut self.resolvers, &fresh);
-                refits_before.restore(
-                    &mut self.refit_reserved,
-                    &mut self.refit_noticed,
-                    &mut self.notices,
-                );
-                self.broken = torn.then(|| e.to_string());
-                return Err(e);
             }
         }
 
@@ -883,6 +891,7 @@ impl Bank {
         let checked = if self.window_prepass {
             cap_prepass::refusal(
                 &work,
+                (&unsure, over),
                 specs,
                 derived,
                 &self.layers,

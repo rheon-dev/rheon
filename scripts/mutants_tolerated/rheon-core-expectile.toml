@@ -7,3 +7,43 @@ kind = "loop"
 why = """the line search's step grows in place of halving, so `h > 1e-6` stays \
 true, and a pass whose full step raises the loss tries longer steps for ever \
 (past `2^53`, `h + 0.5` is `h`): the tests that need a cut-back step hang"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/expectile.rs"
+function = "Expectile::solve"
+mutation = "replace && with ||"
+line_has = "let pen = if ridge > 0.0 && self.s[j] > 0.0 {"
+kind = "input-bound"
+why = """differs only where the side weight `s` has underflowed to 0 and the target's \
+weight has not, at the bottom of the subnormals: a penalty of infinity there leaves \
+the fit before standing, where no penalty solves the moments as they are"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/expectile.rs"
+function = "Expectile::solve"
+mutation = "replace > with >="
+line_has = "let pen = if ridge > 0.0 && self.s[j] > 0.0 {"
+columns = [47]
+kind = "input-bound"
+why = """differs only where the side weight `s` has underflowed to 0 and the target's \
+weight has not, at the bottom of the subnormals: a penalty of infinity there leaves \
+the fit before standing, where no penalty solves the moments as they are"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/expectile.rs"
+function = "Expectile::run_refit"
+mutation = "replace > with >="
+line_has = "if replay > crate::refit_rule::REPLAY_CUT {"
+kind = "tie"
+why = """the two part only where the replay statistic, the square root of a \
+computed quadratic form over a computed scale, is exactly 1/4; the other \
+values it takes at the room are 0 and infinity"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/expectile.rs"
+function = "Expectile::adaptive_check"
+mutation = "replace || with &&"
+line_has = "let replayed = replay <= crate::refit_rule::REPLAY_CUT || plateau;"
+kind = "test-build"
+why = """the line under `cfg(not(test))`: a test build compiles its twin just \
+above, which a test's flag can force, and whose own `||`s the tests catch"""

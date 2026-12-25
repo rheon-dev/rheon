@@ -26,7 +26,8 @@
 //! the first window closes and maps each split linearly onto each feature's
 //! resolved `(lo, hi)` (giving per-feature shift and positive-scale
 //! equivariance), and replays the bounded first-window buffer into `r` before
-//! freeing it.
+//! freeing it. Where the window held more rows than the buffer, the buffered
+//! sample is scaled to the weight learned, which is each tree's root mass.
 //!
 //! The learned box is read from the buffer's weighted 5% and 95% quantiles,
 //! so the first window closes only once its rows identify both: Kish's size
@@ -664,6 +665,11 @@ fn insert_mass(
     }
 }
 
+/// The first window's profile from its buffered rows: their mass as it is
+/// where the buffer holds every row, or scaled to the weight learned `w_sum`
+/// where it is a sample of them. The scaled weights sum to `w_sum` only to
+/// rounding, so there each tree's root, the weight `min_weight` is held to and
+/// `n_eff` reports, is set to it.
 fn replay_warm_buf(
     cfg: &HalfSpaceTreesCfg,
     feature: &[u32],
@@ -675,23 +681,25 @@ fn replay_warm_buf(
 ) {
     let stride = cfg.n_features + 1;
     let n_rows = warm_buf.len() / stride;
-    let scale = if (n_rows as u64) < n_learned {
-        let sample_w: f64 = warm_buf
+    let sample_w: f64 = if (n_rows as u64) < n_learned {
+        warm_buf
             .chunks_exact(stride)
             .map(|row| row[cfg.n_features])
-            .sum();
-        if sample_w > 0.0 && sample_w.is_finite() {
-            w_sum / sample_w
-        } else {
-            1.0
-        }
+            .sum()
     } else {
-        1.0
+        0.0
     };
+    let sampled = sample_w > 0.0 && sample_w.is_finite();
+    let scale = if sampled { w_sum / sample_w } else { 1.0 };
     for row in warm_buf.chunks_exact(stride) {
         let x = &row[..cfg.n_features];
         let w = row[cfg.n_features] * scale;
         insert_mass(cfg, feature, split, r, x, w);
+    }
+    if sampled {
+        for tree in r.chunks_exact_mut(cfg.n_nodes()) {
+            tree[0] = w_sum;
+        }
     }
 }
 
@@ -1626,6 +1634,9 @@ mod clock_tests;
 mod mutant_tests;
 #[cfg(test)]
 mod sweep_p_tests;
+
+#[cfg(test)]
+mod first_window_tests;
 
 #[cfg(test)]
 mod tests {

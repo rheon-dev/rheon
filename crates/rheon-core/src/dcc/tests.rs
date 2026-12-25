@@ -8,7 +8,7 @@ fn lcg(s: &mut u64) -> f64 {
     ((*s >> 11) as f64 + 0.5) / (1u64 << 53) as f64
 }
 
-fn normal(s: &mut u64) -> f64 {
+pub(super) fn normal(s: &mut u64) -> f64 {
     let (u, v) = (lcg(s), lcg(s));
     (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()
 }
@@ -92,7 +92,7 @@ fn garch_returns(z: &[Vec<f64>]) -> Vec<Vec<f64>> {
         .collect()
 }
 
-fn cfg(k: usize, asymmetric: bool, params: Option<Vec<f64>>) -> DccCfg {
+pub(super) fn cfg(k: usize, asymmetric: bool, params: Option<Vec<f64>>) -> DccCfg {
     DccCfg {
         n_targets: k,
         asymmetric,
@@ -107,7 +107,7 @@ fn cfg(k: usize, asymmetric: bool, params: Option<Vec<f64>>) -> DccCfg {
     }
 }
 
-fn ys(z: &[f64]) -> Vec<Option<f64>> {
+pub(super) fn ys(z: &[f64]) -> Vec<Option<f64>> {
     z.iter().map(|v| Some(*v)).collect()
 }
 

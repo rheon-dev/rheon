@@ -350,10 +350,16 @@ fn the_gate_shuts_on_the_first_rows_and_after_a_gap() {
 fn a_solve_with_no_root_keeps_the_fit_and_is_counted() {
     let mut m = Tobit::new(cfg(2, Some(0.0), None)).unwrap();
     let mut s = 7u64;
-    while !m.started(0) {
+    // A start takes a fit within a few dozen rows; the bound makes a start
+    // that never does fail here instead of running for ever.
+    for _ in 0..1000 {
+        if m.started(0) {
+            break;
+        }
         let (x, y) = draw(2, &mut s, 0.0);
         m.step(&x, &[Some(y.max(0.0))], 1.0, 1.0);
     }
+    assert!(m.started(0));
     let (psi, failures) = (m.psi[0].clone(), m.solve_failures());
     m.exact[0] = 0.0;
     m.score[0].iter_mut().for_each(|v| *v = 0.0);

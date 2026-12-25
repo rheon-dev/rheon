@@ -9,6 +9,7 @@ use crate::oracle;
 mod gaps;
 mod level;
 mod streams;
+mod trial;
 
 /// A seeded standard normal stream (Philox words through `ppnd16`).
 struct Draws(u64);
@@ -240,6 +241,23 @@ fn the_start_is_the_stationary_covariance() {
 }
 
 #[test]
+fn each_factors_variance_settles_on_its_own_scale() {
+    // The first factor's variance is 1e20 beside a third one of 1 / (1 -
+    // 0.81), whose last doublings are far under the first one's rounding.
+    let s = Shape::new(5, 3, 1, true);
+    let var = [0.0, 1e10, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.9];
+    let p0 = filter::stationary(&s, &var).expect("a stable VAR");
+    for (i, want) in [1.0 + 1e20, 1.0, 1.0 / 0.19].into_iter().enumerate() {
+        // The factor now, and a row ago.
+        for at in [i, 3 + i] {
+            close(p0[at * s.m + at] / want, 1.0, 1e-14, "a factor's variance");
+        }
+    }
+    // Its covariance with itself a row ago.
+    close(p0[2 * s.m + 5], 0.9 / 0.19, 1e-14, "a lag's covariance");
+}
+
+#[test]
 fn the_collapsed_filter_is_the_textbook_filter() {
     for (n, r, p, icpt, missing) in [
         (6, 2, 2, true, 0.0),
@@ -421,10 +439,17 @@ fn the_start_waits_on_independent_series_and_takes_common_factors() {
     let ys = simulate(&null, &s, 1500, 0.0, 12);
     let mut model = DynamicFactor::new(cfg(n, r, p, true)).unwrap();
     let mut reasons = Vec::new();
+    let (mut tries, mut next) = (0, 0);
     for y in &ys {
         let out = model.step(&[], &as_opt(y), 1.0, 1.0);
         reasons.push(out.withheld);
         assert!(out.pred.iter().all(|v| v.is_nan()));
+        // A try at each doubling of the rows, so 1,500 rows take under a
+        // dozen; a start that tried every row would take hours here.
+        let due = model.start.as_ref().unwrap().next_try;
+        tries += u32::from(due != next);
+        next = due;
+        assert!(tries <= 12);
     }
     assert!(!model.started());
     assert_eq!(reasons[0], Reason::WarmRows);

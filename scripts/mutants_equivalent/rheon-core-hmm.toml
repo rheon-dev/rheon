@@ -266,3 +266,54 @@ mutation = "delete field switching_variance from struct SwitchingCfg expression"
 line_has = "switching_variance: true,"
 why = """the pooled fit has one regime and `p0 = 0`: its variance is the same sum over the \
 same weight, pooled or not, and a coupled system weighs its one regime by 1"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm.rs"
+function = "<impl crate::OnlineModel for Hmm>::restore"
+mutation = "replace match guard m.cfg.smooth_span().is_some() with true"
+line_has = "(None, Some(sm)) if m.cfg.smooth_span().is_some() => {"
+why = """with no `smooth_span` the arm is false whatever the smoother holds: \
+`sm.span()` must equal the configured `None`, and a smoother with no span is \
+valid only with a lag of at least 1 while the arm asks for a lag of 0. So it \
+refuses, as the fall-through arm does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm.rs"
+function = "<impl crate::OnlineModel for Hmm>::restore"
+mutation = "replace < with <="
+line_has = "if s.schema_version < 69 && m.states.iter().all(|c| !c.has_pending()) {"
+why = """the two part only at schema 69, which `check_schema` refuses before \
+this line: no release carried it (`RELEASED_SCHEMA_VERSIONS`)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/factor.rs"
+function = "EwFactor::update"
+mutation = "replace == with !="
+line_has = "} else if a == 1.0 && a * b == 0.0 {"
+columns = [21]
+why = """the branch skips a rotation by a zero vector (`b = 0`, a row of no \
+weight beside a kept history). Running it instead gives each column a cosine of \
+1 and a sine of 0 and leaves `L` as it was (a zero may change its sign), and \
+`σ·a = σ` needs no lift. With `!=` the mutant takes the branch only where \
+`a != 1` and `a·b == 0`, which no weights give, and its other arm is the same \
+rotation"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/factor.rs"
+function = "EwFactor::update"
+mutation = "replace * with +"
+line_has = "} else if a == 1.0 && a * b == 0.0 {"
+why = """`a + b == 0` never holds beside `a == 1`, so a row of no weight runs \
+a rotation by a zero vector instead of being skipped: a cosine of 1 and a sine \
+of 0 in each column leave `L` as it was (a zero may change its sign), and \
+`σ·a = σ` needs no lift"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/factor.rs"
+function = "EwFactor::update"
+mutation = "replace * with /"
+line_has = "} else if a == 1.0 && a * b == 0.0 {"
+why = """beside `a == 1`, `a / b` is 0 for no `b`: at `b = 0` it is infinite, \
+so a row of no weight runs a rotation by a zero vector instead of being \
+skipped, which leaves `L` as it was (a zero may change its sign); at `b > 0` \
+both forms are not 0"""

@@ -120,3 +120,24 @@ mutation = "delete match arm 0"
 line_has = "0 => {}"
 why = """every Gram has a reader (a split moves only some of its targets, and \
 `Acc::has_shape` refuses a Gram nobody reads), so no flag is 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gaps.rs"
+function = "AccSnap::absorb"
+mutation = "replace | with ^"
+line_has = "f if f == PRESENT | ABSENT => {"
+why = """`PRESENT` and `ABSENT` are different single bits, so or and exclusive or are one number"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gaps.rs"
+function = "<impl Clone for Flags>::clone"
+mutation = "replace <impl Clone for Flags>::clone -> Self with Default::default()"
+line_has = "Self(self.0.clone())"
+why = """per-row scratch, cleared and sized (`flags.0.clear(); flags.0.resize(n, 0)`) before every read, so a clone that drops or keeps its contents reads the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gaps.rs"
+function = "<impl Clone for Flags>::clone_from"
+mutation = "replace <impl Clone for Flags>::clone_from with ()"
+line_has = "self.0.clone_from(&source.0);"
+why = """per-row scratch, cleared and sized (`flags.0.clear(); flags.0.resize(n, 0)`) before every read, so a clone that drops or keeps its contents reads the same"""

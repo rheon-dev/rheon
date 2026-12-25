@@ -272,3 +272,149 @@ fn birth_prior_refuses_explicit_mean_prior_and_damaged_prior_mean() {
     bad_nan.runs[0].prior_mean[0] = f64::NAN;
     assert!(Bocpd::restore(&bad_nan.state()).is_err());
 }
+
+/// The newborn run's prior mean after a row is the posterior predictive mean
+/// over the runs that have rows: each run's posterior mean from its own birth
+/// level, weighted by its share of those runs' joint.
+#[test]
+fn a_newborn_run_takes_the_predictive_mean_of_the_runs_with_rows() {
+    let k0 = 0.01;
+    for emission in [
+        BocpdEmission::Diag,
+        BocpdEmission::Gaussian,
+        BocpdEmission::KnownVariance,
+    ] {
+        let mut c = birth_cfg(2, emission);
+        if emission == BocpdEmission::KnownVariance {
+            c.extras = Some(Box::new(BocpdCfgExtras {
+                prior_level: BocpdPriorLevel::Birth,
+                obs_var: Some(vec![1.0, 4.0]),
+                ..Default::default()
+            }));
+        }
+        let mut m = Bocpd::new(c).unwrap();
+        let mut g = Normals::new(17);
+        for row in 0..120 {
+            let level = if row < 60 { 3.0 } else { -40.0 };
+            m.step(
+                &[level + g.normal(), 100.0 - level + 2.0 * g.normal()],
+                &[],
+                1.0,
+                1.0,
+            );
+            if m.runs.len() < 2 || m.warming() {
+                continue;
+            }
+            let tail = &m.logjoint[1..];
+            let top = tail.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+            let total: f64 = tail.iter().map(|l| (l - top).exp()).sum();
+            for f in 0..2 {
+                // `n/(κ₀ + n)` of the way from the run's birth level to its
+                // rows' mean: under a known variance too, where the prior
+                // variance of a regime's mean is `σ²/κ₀`.
+                let want: f64 = tail
+                    .iter()
+                    .zip(&m.runs[1..])
+                    .map(|(l, r)| {
+                        let mean =
+                            r.prior_mean[f] + r.n / (k0 + r.n) * (r.mean[f] - r.prior_mean[f]);
+                        (l - top).exp() / total * mean
+                    })
+                    .sum();
+                let got = m.runs[0].prior_mean[f];
+                assert!(
+                    (got - want).abs() <= 1e-9 * want.abs().max(1.0),
+                    "{emission:?} row {row} feature {f}: {got} vs {want}"
+                );
+            }
+        }
+    }
+}
+
+/// Where pruning leaves no run with rows, as on a row that is nearly surely a
+/// break, the newborn run keeps the predictive mean the row was scored with.
+#[test]
+fn a_run_born_alone_keeps_the_rows_predictive_mean() {
+    for emission in [BocpdEmission::Diag, BocpdEmission::Gaussian] {
+        let c = BocpdCfg {
+            hazard: 100.0,
+            hazard_from_row: true,
+            prune_below: 0.002,
+            ..birth_cfg(1, emission)
+        };
+        let mut m = Bocpd::new(c).unwrap();
+        let mut g = Normals::new(23);
+        let mut alone = 0;
+        for row in 0..60 {
+            // Every tenth row's chance of a break after it is 0.999.
+            let hazard = if row % 10 == 9 { 1.001 } else { 20.0 };
+            let level = if row < 25 { 5.0 } else { 6.0 };
+            let s = m.step(&[level + g.normal()], &[Some(hazard)], 1.0, 1.0);
+            if m.warming() || m.runs.len() > 1 || !s.pred[3].is_finite() {
+                continue;
+            }
+            alone += 1;
+            let got = m.runs[0].prior_mean[0];
+            assert!(
+                (got - s.pred[3]).abs() <= 1e-12 * got.abs().max(1.0),
+                "row {row}: {got} vs {}",
+                s.pred[3]
+            );
+        }
+        assert!(alone >= 4, "{alone}");
+    }
+}
+
+/// The mean is taken about the most probable run's, so a run of negligible
+/// mass far away cannot cost it its digits.
+#[test]
+fn a_far_run_of_no_mass_does_not_cost_the_birth_level_its_digits() {
+    let mut m = Bocpd::new(birth_cfg(1, BocpdEmission::Diag)).unwrap();
+    // A run of so much weight that its posterior mean is its rows' mean.
+    let run = |born: f64, mean: f64| {
+        let mut r = Run::new_for(1, BocpdEmission::Diag, true);
+        (r.len, r.n) = (5.0, 1e12);
+        r.mean[0] = mean;
+        r.prior_mean[0] = born;
+        r
+    };
+    // The far run, first after the empty one, carries `1e-30` of the mass.
+    m.runs = vec![run(0.0, 0.0), run(1e30, 1e30), run(0.0, 0.1)];
+    m.logjoint = vec![0.0, (1e-30f64).ln(), 0.0];
+    m.set_birth_prior();
+    // `0.1 + 1e-30 · (1e30 − 0.1)`.
+    let got = m.runs[0].prior_mean[0];
+    assert!((got - 1.1).abs() < 1e-9, "{got}");
+}
+
+/// Where every run with rows has one posterior mean, that is the newborn
+/// level to its last digits, however long the stream: the shares of a log
+/// joint near `−10⁶` sum to 1 only to about `1e-10`, which is taken of the
+/// runs' spread about the mode's mean, not of the level.
+#[test]
+fn runs_that_agree_give_their_level_on_a_long_stream() {
+    let mut m = Bocpd::new(BocpdCfg {
+        prior_kappa: 1.0,
+        ..birth_cfg(1, BocpdEmission::Diag)
+    })
+    .unwrap();
+    let run = |n: f64, born: f64, mean: f64| {
+        let mut r = Run::new_for(1, BocpdEmission::Diag, true);
+        (r.len, r.n) = (5.0, n);
+        r.mean[0] = mean;
+        r.prior_mean[0] = born;
+        r
+    };
+    // The mode's run is one row of 2e9 born at 0, at `κ₀ = 1` half way: 1e9,
+    // as the others are.
+    m.runs = vec![
+        run(0.0, 0.0, 0.0),
+        run(1.0, 0.0, 2e9),
+        run(3.0, 1e9, 1e9),
+        run(7.0, 1e9, 1e9),
+    ];
+    m.logjoint = vec![0.0, -1e6, -1e6 - 1.1, -1e6 - 2.3];
+    m.set_birth_prior();
+    let got = m.runs[0].prior_mean[0];
+    assert!((got - 1e9).abs() < 1e-6, "{got}");
+}

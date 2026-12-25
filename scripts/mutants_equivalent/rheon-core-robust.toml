@@ -26,15 +26,15 @@ from `Robust::solve_centred` (task 160, TC1b), then from \
 
 [[equivalent]]
 file = "crates/rheon-core/src/robust.rs"
-function = "<impl OnlineModel for Robust>::step_row_into"
+function = "Robust::row_band"
 mutation = "replace > with >="
-line_has = "let aged_rows = if present > 0.0 {"
+line_has = "let band_rows = if present > 0.0 {"
 why = """`present`, the target's rows decayed at their weights, rounds to 0 \
 only through a decay that leaves `rows`, the same rows decayed one each, \
 under one row (each counted row adds at least the least subnormal to the \
 one and 1 to the other; 0.8 at most over 200,000 random decay sequences at \
-subnormal weights), so `row_update` takes its warm-up arm, `rows < \
-WARM_ROWS·k`, before it reads `aged_rows`"""
+subnormal weights), so `warm_done` is false, which needs more than two rows, \
+and the row is a least-squares one before `band_rows` is read"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/robust.rs"
@@ -130,3 +130,28 @@ mutation = "replace < with <="
 line_has = "if n < rows { n } else { rows }"
 columns = [14]
 why = """at `n == rows` both arms are the same double"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust/quantile_refit.rs"
+function = "Robust::refit_quantile"
+mutation = "replace * with +"
+line_has = "let pass_alpha = if (2.0 * h / alpha).is_finite() {"
+why = """the guard falls back to a weight of 1 only where its \
+quotient is not finite, and it is finite on both sides: a majorizer's pass \
+has a row at or past the band, so `h` is at most the largest residual of rows \
+within the input bound (1e100), and `alpha` is at least 1e-6 (`(2 + h) / alpha` and `2h / alpha` \
+both). `2 / h / alpha` overflows for a tiny band, and a test catches that"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust/quantile_refit.rs"
+function = "Robust::refit_quantile"
+mutation = "replace / with %"
+line_has = "let pass_alpha = if (2.0 * h / alpha).is_finite() {"
+why = """as `replace * with +` on this line: `2h % alpha` is finite whenever `2h` is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust/quantile_refit.rs"
+function = "Robust::refit_quantile"
+mutation = "replace / with *"
+line_has = "let pass_alpha = if (2.0 * h / alpha).is_finite() {"
+why = """as `replace * with +` on this line: `2h * alpha`, `alpha <= 1`, is finite whenever `2h` is"""
