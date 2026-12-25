@@ -1592,16 +1592,24 @@ functions or window operators, outside the `Moves:` grammar.
   read it in the spread after. One target `1e6` off sent
   `hoeffding_tree_regressor`'s predictions to `1e9`, and `1e9` off to `1e15`.
   The same step overshot on ordinary rows while a leaf was a few rows old.
-  - The step is cut, on a row where it would carry the prediction past the
-    row's own target, to the one that reaches it. The error a wild target
+  - The step is cut, on a row where it alone would carry the prediction
+    past the row's own target, to the one that would reach it. The row also
+    moves the leaf's means and spreads, so the prediction served next lands
+    near that target, short of it or somewhat past. The error a wild target
     leaves is in proportion to it: under `1e6` for one `1e6` off. The leaf
     still learns such a target; it is not a robust fit.
   - Every other row takes the step it took, to the bit. On clean streams
     (three features, noise 0.5 on a signal of spread 2.3) more than half of
     2,000 leaves never move, and nine in ten are within 0.09 of the
     target's spread at row 30, 0.02 at row 100 and 6e-4 at row 300, and all
-    are within 1e-13 by row 2,000. In the five models the median error over a
+    are within 1e-11 by row 2,000. In the five models the median error over a
     stream's first 300 rows is the old one's or up to 6% less.
+  - Some streams are worse for it, since the old step's overshoot also
+    learned faster. Over a leaf's first 100 rows about 5% of clean streams
+    err by over 10% more and about as many by over 10% less (8 to 12% are
+    worse where weights are unequal). After targets jump by 1,000 standard
+    deviations and stay there, 14% of streams err by over 10% more over rows
+    20 to 100.
   - Nothing saved changes. A state saved by 2.2.0 or earlier loads and goes
     on under the new step from the fit it holds.
 

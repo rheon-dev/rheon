@@ -1,5 +1,6 @@
-//! The perceptron leaf's step never carries its prediction past the row's own
-//! target, however far the row moves the spread the step is read in.
+//! The perceptron leaf's step, of itself, never carries its prediction past
+//! the row's own target, however far the row moves the spread the step is read
+//! in.
 
 use super::*;
 use crate::*;

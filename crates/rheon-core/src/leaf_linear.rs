@@ -37,10 +37,15 @@
 //!      `(sd_y' / sd_y) a (1 + ||z||^2)`. After `n` rows a target `D` away
 //!      gives `sd_y' ~ D / sqrt(n)`, so without the factor the move grows as
 //!      `D^2`; and a leaf of a few rows overshoots on ordinary ones. The
-//!      factor cuts the step to the one that lands on the row's target, and is
-//!      1 on every row that would not pass it. The error a wild target leaves
-//!      is then in proportion to it. It is not made robust: a target that far
-//!      off is still learned.
+//!      factor cuts the step to the one that would land on the row's target,
+//!      and is 1 on every row whose step would not pass it. That is the
+//!      step's own term: the row moves the means and the spreads too, so the
+//!      prediction served next is short of the target or somewhat past it.
+//!      The error a wild target leaves is then in proportion to it. It is not
+//!      made robust: a target that far off is still learned. The overshoot
+//!      also learned faster, by chance, on some streams: of 4,000 clean ones,
+//!      5.3% erred by over 10% more over their first 100 rows without it and
+//!      4.5% by over 10% less.
 //!
 //!      The form not taken converts every step, `alpha = a sd_y / sd_y'`, as
 //!      if the spread had not moved. It is about nine times nearer after a
@@ -550,8 +555,8 @@ impl PerceptronLeaf {
                             0.0
                         };
                         // The step is read in the spread this row leaves: where
-                        // that carries the prediction past the row's own
-                        // target, it is cut to reach it (the module docs).
+                        // that alone carries the prediction past the row's
+                        // own target, it is cut to reach it (the module docs).
                         let reach = self.y_sd_after(y, w) * (alpha * norm2);
                         let alpha = if reach > y_sd {
                             alpha * (y_sd / reach)
