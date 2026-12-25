@@ -1,0 +1,79 @@
+[[tolerated]]
+file = "crates/rheon-core/src/solve.rs"
+function = "cholesky_in_place"
+mutation = "replace / with *"
+line_has = "let bs = (n.next_power_of_two() / 2).min(BLOCK);"
+kind = "rounding"
+why = """the two part only at `65 <= n <= 128`, where the mutant's block is \
+the whole matrix, one sequential faer call, and the original's two \
+blocks are faer's own steps, one piece each. On aarch64 the two are the \
+same bits: the cut factor is faer's sequential one to the bit at every \
+`n` from 65 to 128 (measured 2026-10-09; \
+`the_cut_factor_is_faers_own_to_the_bit` keeps 65 and 100). On x86-64, \
+where a product's pieces need not be the single call's \
+(`crate::pieces`), at most in the last bits: \
+`the_cut_factor_is_faers_own_on_every_architecture` holds the cut \
+within 1e-13 of faer's at 65 and 129"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/solve.rs"
+function = "cholesky_in_place"
+mutation = "replace <= with >"
+line_has = "if n <= RECURSION_THRESHOLD {"
+kind = "loop"
+why = """a matrix of order 64 or less goes to the blocked loop, whose block \
+`n.next_power_of_two() / 2` is 0 at order 1: the loop factorizes an empty \
+block and steps by 0 for ever. Every suite factorizes an order-1 matrix; \
+above order 64 the mutant calls faer's own sequential factorization, the \
+same bits on aarch64"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/solve.rs"
+function = "cholesky_in_place"
+mutation = "replace / with %"
+line_has = "    let bs = (n.next_power_of_two() / 2).min(BLOCK);"
+kind = "loop"
+why = """the block is `next_power_of_two() % 2 = 0` at every order past 64, and the \
+loop steps by 0 for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/solve.rs"
+function = "cholesky_in_place"
+mutation = "replace < with <="
+line_has = "    while j < n {"
+kind = "loop"
+why = """at `j = n` the block is empty, `b = 0`, and the loop steps by 0 for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/solve.rs"
+function = "llt_cols"
+mutation = "replace += with *="
+line_has = "            r += B;"
+kind = "loop"
+why = """`r` starts at 0 and stays there: the first batch of rows is taken for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/solve.rs"
+function = "llt_lanes"
+mutation = "replace -= with /="
+line_has = "                hi -= count;"
+kind = "loop"
+why = """`hi` is divided down to 1 and stays there, `1 / 1`, the loop running for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/solve.rs"
+function = "FactorWork::refactor_with"
+mutation = "replace += with *="
+line_has = "t += 4;"
+kind = "loop"
+why = """`t` stays 0, so the four-columns-a-pass loop runs for ever from column 3 on: the factor \
+never returns, and the test stops at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/solve.rs"
+function = "FactorWork::refactor_with"
+mutation = "replace += with *="
+line_has = "                t += 1;"
+kind = "loop"
+why = """`t` never advances past the column it is at, so the one-column loop runs for ever: the \
+factor never returns, and the test stops at the time limit"""
