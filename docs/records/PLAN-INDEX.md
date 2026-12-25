@@ -832,7 +832,7 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 1006. **`sup_abs_bm_isf` never returns at a level of 1e-323 or less**
 - [x] 1008. **A late row whose fast weight underflows teaches the slow health memory zeros**
 - [x] 1013. **`hmm`'s restore accepts a state under `smooth_span` without its smoother**
-- [x] 1039. **The mean weight that sizes a ridge, a prior or a step could stay at an old scale** -- a step past the half is read as the quotient; a prior that hid its rows in `rls`'s or `krls`'s factor starts the fit again. Three kept states move, which waits on the word of the user (rule 5).
+- [x] 1039. **The mean weight that sizes a ridge, a prior or a step could stay at an old scale** -- a step past the half is read as the quotient; a prior that hid its rows in `rls`'s or `krls`'s factor starts the model again, whole. Three kept states move, which waits on the word of the user (rule 5). The finer test is 1096.
 - [x] 1027. **`garch`'s projection onto its parameters' region can stop at a point that is not the nearest**
 - [x] 1028. **`kalman` under the log or logit link stops for good once its index is past the clip**
 - [x] 1029. **`kalman` under `standardize` starts a late nonlinear target's level at 0**

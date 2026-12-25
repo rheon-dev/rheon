@@ -1038,7 +1038,7 @@ mod runs_forward;
 mod span_smooth;
 use chunk_out::Buffers;
 pub use chunk_out::{ChunkOut, ClockListRow, FlatListBuf, FlatNestedF64Buf, NestedListRow};
-use run_parts::{build_instances, joined, keep_plans, plan_buffer};
+use run_parts::{SmoothedOut, build_instances, joined, keep_plans, plan_buffer, write_smoothed};
 
 mod last_accepted;
 mod last_row;
@@ -3732,6 +3732,7 @@ fn run_instance(
             inst.model.get(),
             AnyModel::EwRidge(m) if m.cfg().window.is_none() && m.cfg().prior_weight.is_none()
         );
+    let starts_again = inst.model.get().may_start_again();
     let inherited = inst.inherited;
     let inherited_ref = inherited.as_ref();
     // A row's stamp is the plan's but for an audit's and a released label
@@ -5321,6 +5322,25 @@ fn run_instance(
                 }
             }
         }
+        // A row that began the fit again is the first of a new stream: the
+        // diagnostics take it as one, here, ahead of the standard errors
+        // read of the new fit below, and what else the row fed beside the
+        // fit it dropped restarts at its end.
+        let began = starts_again && learn && inst.model.get_mut().take_started_again();
+        if began && let Some(c) = inst.checks.as_deref_mut() {
+            *c = instance::checks_of_first(
+                inst.spec,
+                inst.check_cfg,
+                n_slots,
+                instance::FirstRow {
+                    stamps: (plan.stamp, plan.elapsed),
+                    w: w_own,
+                    xs: inst.spec.features_of(xs),
+                    ys: &sc.ys,
+                    nc,
+                },
+            );
+        }
         if emit {
             inst.o_n_eff[ri] = step.n_eff;
             // The weight each target's `min_weight` gate read above, under
@@ -5525,6 +5545,9 @@ fn run_instance(
             Some(Kept::Fresh(kept)) => inst.restore_fresh(*kept),
             None => {}
         }
+        if began {
+            inst.started_again();
+        }
         if reset_on_drift && row_drift {
             inst.scratch.read_copy = None;
             span_smooth::reset_with_close(inst);
@@ -5578,62 +5601,6 @@ fn run_instance(
     }
     line.keep();
     drift_seen
-}
-
-/// An instance's smoother outputs, borrowed apart from its model.
-struct SmoothedOut<'a> {
-    coef: Option<&'a mut Vec<Option<Vec<f64>>>>,
-    se: Option<&'a mut Vec<Option<Vec<f64>>>>,
-    labels: &'a mut [Option<ClockValue>],
-    n_rows: usize,
-}
-
-/// What a fixed-lag smoother emitted on a learned row without delayed
-/// learning, onto output row `at`. Each target's coefficients take their place
-/// in `smoothed_coef`'s list (NaN where the row emitted none of that
-/// target's), the standard errors are the variances' roots, and each target's
-/// `smoothed_for` is the clock label of the row its value describes. Under
-/// delayed learning (`embargo`, `label_clock`, or a formula target),
-/// [`run_parts::write_smoothed_list`] and [`run_parts::write_hmm_smoothed_list`]
-/// collect every emission released on one arriving row into parallel lists.
-fn write_smoothed(
-    model: &AnyModel,
-    buf: &mut rheon_core::Smoothed,
-    out: SmoothedOut<'_>,
-    at: usize,
-) {
-    let n_rows = out.n_rows;
-    if at >= n_rows || !model.smoothed_into(buf) || !buf.emitted.contains(&true) {
-        return;
-    }
-    for (j, label) in buf.label.iter().enumerate() {
-        if buf.emitted[j] {
-            out.labels[j * n_rows + at] = *label;
-        }
-    }
-    let k = buf.coef.len() / buf.emitted.len().max(1);
-    // A line already written by an earlier release on the same row keeps
-    // the targets this step did not emit.
-    let merge = |line: &mut Option<Vec<f64>>, vals: &[f64], root: bool| {
-        let list = line.get_or_insert_with(|| vec![f64::NAN; vals.len()]);
-        for (j, e) in buf.emitted.iter().enumerate() {
-            if *e {
-                for (o, v) in list[j * k..(j + 1) * k].iter_mut().zip(&vals[j * k..]) {
-                    *o = if root && !v.is_nan() {
-                        v.max(0.0).sqrt()
-                    } else {
-                        *v
-                    };
-                }
-            }
-        }
-    };
-    if let Some(o) = out.coef {
-        merge(&mut o[at], &buf.coef, false);
-    }
-    if let Some(o) = out.se {
-        merge(&mut o[at], &buf.var, true);
-    }
 }
 
 #[cfg(test)]

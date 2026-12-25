@@ -1688,11 +1688,19 @@ functions or window operators, outside the `Moves:` grammar.
   mean now follows the rows to their scale, and a saved state whose rows weigh
   under 1e-16 learns again. In `rls`, and in `krls` without decay, such a
   state's rows were added below the last digits of the prior beside them, and
-  taking that prior down to their size left rounding for a fit. Where the rows
-  weigh under 4.4e-16 times their number and no more than the prior, the fit
-  starts again from the prior, `weight_sum` as it was. On other states and
-  streams no output moves. Moves: `pa.*`, `sgd.*`, `ftrl.*`, `rls.*`,
-  `krls.*`, `ewridge.*`, `huber.*`, `quantile.*`.
+  taking that prior down to their size left rounding for a fit. Where one row
+  weighs under 4.4e-16 times the number of rows held, and the rows no more
+  than the prior, the model starts again as a new one from the next row:
+  `weight_sum`, the floors and the noise gate read from it, and every sum the
+  bank keeps beside the fit start again with it. That line is the worst case
+  of the rounding, so it also restarts fits the factor could still read: kept,
+  1,000 rows of weight 1e-14 would typically have put the coefficients 2.2%
+  off, and of 3e-13 0.07% (three coefficients, the median of 12 streams). Each
+  such fit was at least half prior until then. On a live stream the same
+  happens only where a gap of about 50 half-lives or more follows a fit that
+  holds about one row, and the next row weighs under about 4.4e-16 of it. On
+  other states and streams no output moves. Moves: `pa.*`, `sgd.*`, `ftrl.*`,
+  `rls.*`, `krls.*`, `ewridge.*`, `huber.*`, `quantile.*`.
 
 - **`bocpd` scores a row to full precision at a huge
   `degrees_of_freedom_prior`.** A run's Student-t density was taken as the

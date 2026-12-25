@@ -264,6 +264,20 @@ pub(crate) fn resize_due(delta: f64, t: f64, m: f64, sized: f64, rows: f64) -> b
     delta.sqrt() * t * (m - sized).abs() / m > RESIZE_SHARE * rows.sqrt()
 }
 
+/// What came of moving the prior a factor holds to another size
+/// (`rls`'s and an
+/// undecayed `krls`'s).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Resized {
+    /// The factor holds the prior at its new size.
+    Moved,
+    /// The factor is as it was: no number stands for the change.
+    Kept,
+    /// The old prior left the rows no digit to be kept by: the fit is to
+    /// start again. The factor is as it was.
+    StartAgain,
+}
+
 /// How a prior was taken out of a factor by hyperbolic rotations.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum TakenOut {

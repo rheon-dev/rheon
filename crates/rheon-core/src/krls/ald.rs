@@ -40,7 +40,7 @@
 //! moves: over seven kernels and dimensions of 1,500 rows each, the least
 //! `delta` over its bound was `2.9e7`.
 
-use crate::own_size::TakenOut;
+use crate::own_size::{Resized, TakenOut};
 use serde::{Deserialize, Serialize};
 
 use crate::comp;
@@ -309,6 +309,18 @@ pub(super) struct AldState {
     pub ill: bool,
 }
 
+/// What [`AldState::learn`] did with a row.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Learned {
+    Yes,
+    /// Nothing changed: the row's terms overflow, or no atom stands.
+    No,
+    /// The old ridge left the rows held no digit to be kept by
+    /// ([`AldState::resize_ridge`]): the caller starts again from an empty
+    /// dictionary, with this row its first. The state is not to be read.
+    StartAgain,
+}
+
 impl AldState {
     pub fn new(cfg: &KrlsCfg) -> Self {
         let t = cfg.n_targets;
@@ -466,20 +478,20 @@ impl AldState {
         lam: f64,
         w_old_learned: f64,
         sc: &mut AldScratch,
-    ) -> bool {
+    ) -> Learned {
         let k = cfg.n_features;
         let t_cnt = cfg.n_targets;
         let mut m = self.n_atoms(k);
         let knn = kern.eval_self(x);
         if !(knn.is_finite() && knn >= 0.0) {
-            return false;
+            return Learned::No;
         }
         if !sc.z.iter().all(|v| v.is_finite()) {
-            return false;
+            return Learned::No;
         }
         let z_norm2: f64 = sc.z.iter().map(|v| v * v).sum();
         if !z_norm2.is_finite() {
-            return false;
+            return Learned::No;
         }
         let delta = knn - z_norm2;
         let thresh = cfg.ald_threshold_or_default().max(ALD_PIVOT_FLOOR);
@@ -493,14 +505,14 @@ impl AldState {
         // high-degree polynomial kernels).
         let sqrt_delta = if admit { delta.sqrt() } else { 0.0 };
         if admit && !(sqrt_delta > 0.0 && sqrt_delta.is_finite()) {
-            return false;
+            return Learned::No;
         }
 
         // Build `psi` in `sc.v` (length `m_new`).
         let m_new = m + usize::from(admit);
         if m_new == 0 {
             // Cannot learn before any atom exists (e.g. `linear` kernel at x = 0).
-            return false;
+            return Learned::No;
         }
         sc.v.clear();
         sc.v.extend_from_slice(&sc.z);
@@ -512,7 +524,7 @@ impl AldState {
         let w_decayed = lam * w_old_learned;
         let w_new = w_decayed + w;
         if !(w_new > 0.0 && w_new.is_finite()) {
-            return false;
+            return Learned::No;
         }
         let max_psi = sc.v.iter().fold(0.0_f64, |acc, v| acc.max(v.abs()));
         let max_y = y
@@ -520,7 +532,7 @@ impl AldState {
             .filter_map(|o| *o)
             .fold(0.0_f64, |acc, v| acc.max(v.abs()));
         if !(w * max_psi * max_psi).is_finite() || !(w * max_psi * max_y).is_finite() {
-            return false;
+            return Learned::No;
         }
 
         // Commit admission to `D`, `L_D`, `mat`, `rhs`, `psi_bar`.
@@ -668,22 +680,18 @@ impl AldState {
             self.unit = crate::own_size::next(self.unit, w_decayed, w, late);
             if !cfg.decays() && self.unit != self.sized {
                 let rows = w_new / self.unit;
-                if crate::own_size::resize_due(cfg.ridge, 1.0, self.unit, self.sized, rows)
-                    && self.resize_ridge(
-                        cfg,
-                        m,
-                        w_new,
-                        crate::own_size::rows_of(count, w_new, own),
-                        &mut sc.v,
-                        &mut sc.yv,
-                    )
-                {
-                    self.sized = self.unit;
+                if crate::own_size::resize_due(cfg.ridge, 1.0, self.unit, self.sized, rows) {
+                    let rows = crate::own_size::rows_of(count, w_new, own);
+                    match self.resize_ridge(cfg, m, w_new, rows, own, &mut sc.v, &mut sc.yv) {
+                        Resized::Moved => self.sized = self.unit,
+                        Resized::Kept => {}
+                        Resized::StartAgain => return Learned::StartAgain,
+                    }
                 }
             }
         }
         self.solve(cfg, &mut sc.chol, &mut sc.tmp);
-        true
+        Learned::Yes
     }
 
     /// Without decay, the ridge in `L_s` moved from `r sized` to `r unit`:
@@ -691,24 +699,25 @@ impl AldState {
     /// `√|·| e_i` rotated in (Givens) or out (hyperbolic, the mixed form of
     /// `rls`'s downdate), their right-hand sides 0. Where the old ridge hid
     /// the `rows` rows held, of weight `held` together, or a pivot is left
-    /// within its own rounding, the factor becomes the new ridge's alone, as
-    /// `rls`'s does. A factor that is not finite is left as it is, and the
-    /// return is `false`.
+    /// within its own rounding, the fit is to start again, as `rls`'s does,
+    /// from a ridge at `own`, the newest row's weight. A factor that is not
+    /// finite, or a new ridge that would be no number, is left as it is.
     #[allow(clippy::too_many_arguments)]
-    fn resize_ridge(
+    pub(super) fn resize_ridge(
         &mut self,
         cfg: &KrlsCfg,
         m: usize,
         held: f64,
         rows: f64,
+        own: f64,
         v: &mut Vec<f64>,
         yv: &mut Vec<f64>,
-    ) -> bool {
+    ) -> Resized {
         let t_cnt = cfg.n_targets;
         let d = cfg.ridge * (self.unit - self.sized);
         let root = d.abs().sqrt();
         if !(root > 0.0 && root.is_finite()) {
-            return false;
+            return Resized::Kept;
         }
         if d > 0.0 {
             for i in 0..m {
@@ -719,11 +728,17 @@ impl AldState {
                 yv.resize(t_cnt, 0.0);
                 givens_rank1_update(&mut self.mat, m, v, &mut self.rhs, yv, t_cnt);
             }
-            return true;
+            return Resized::Moved;
         }
+        let first = (cfg.ridge * own).sqrt();
+        let again = if first > 0.0 && first.is_finite() {
+            Resized::StartAgain
+        } else {
+            Resized::Kept
+        };
         let pivots = (0..m).map(|i| self.mat[tri_row(i) + i]);
         if crate::own_size::hidden(held, rows, self.sized, cfg.ridge * self.sized, pivots) {
-            return self.ridge_alone(cfg.ridge, m);
+            return again;
         }
         let (mut l, mut u) = (self.mat.clone(), self.rhs.clone());
         for i in 0..m {
@@ -734,29 +749,13 @@ impl AldState {
             yv.resize(t_cnt, 0.0);
             match hyperbolic_rank1_downdate(&mut l, m, v, &mut u, yv, t_cnt, i, rows) {
                 TakenOut::Whole => {}
-                TakenOut::Unresolved => return self.ridge_alone(cfg.ridge, m),
-                TakenOut::Refused => return false,
+                TakenOut::Unresolved => return again,
+                TakenOut::Refused => return Resized::Kept,
             }
         }
         self.mat = l;
         self.rhs = u;
-        true
-    }
-
-    /// The factor of the ridge alone at the mean weight, `L_s = √(r unit) I`,
-    /// with no rows' right-hand sides. `false`, with nothing changed, where
-    /// that root is no number above 0.
-    fn ridge_alone(&mut self, ridge: f64, m: usize) -> bool {
-        let root = (ridge * self.unit).sqrt();
-        if !(root > 0.0 && root.is_finite()) {
-            return false;
-        }
-        self.mat.fill(0.0);
-        for i in 0..m {
-            self.mat[tri_row(i) + i] = root;
-        }
-        self.rhs.fill(0.0);
-        true
+        Resized::Moved
     }
 
     /// Whether a candidate's residual `delta` stands above its own rounding,

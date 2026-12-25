@@ -8,6 +8,46 @@
 
 use super::*;
 
+/// The row a fit started again on, as the diagnostics take it.
+pub(super) struct FirstRow<'a> {
+    pub stamps: (Option<Stamp>, Option<Stamp>),
+    pub w: f64,
+    pub xs: &'a [f64],
+    pub ys: &'a [Option<f64>],
+    pub nc: usize,
+}
+
+/// The diagnostics after a stream's first row alone: no step to age it by,
+/// and no prediction to score.
+#[cold]
+pub(super) fn checks_of_first(
+    spec: &Spec,
+    cfg: &CheckCfg,
+    n_slots: usize,
+    first: FirstRow<'_>,
+) -> Checks {
+    let none = vec![f64::NAN; n_slots];
+    let row = RowView {
+        preds: &none,
+        resid: &none,
+        huber_cut: None,
+        inflation: None,
+        gram_h: None,
+        gram_g_inv_x: None,
+        gram_diag: None,
+        w: first.w,
+        age: 0.0,
+        score_d: 0.0,
+        ys: first.ys,
+        xs: first.xs,
+        nc: first.nc,
+    };
+    let mut checks = Checks::new(spec, n_slots);
+    // A cap's warning is the row's own `learn`'s to give.
+    let _ = checks.learn(cfg, 0.0, first.stamps, &row, &[], false);
+    checks
+}
+
 /// How an instance reaches its model: exclusively, to learn, or shared, to
 /// score. [`Stream::predict_chunk`] runs on `&Stream`, so it can only hand
 /// out the latter -- which is what lets a bank be scored from several
@@ -349,17 +389,15 @@ impl Instance<'_> {
         *self.model.get_mut() =
             build::rebuild_one_for(spec, self.decay, self.group_hash, self.bound_warmup)
                 .expect("spec was already validated");
-        // A rebuilt model's selection score starts over with it.
-        if let Some(scores) = self.selection.as_deref_mut() {
-            scores.fill(selection::Score::default());
-        }
         // The bank reserved no refit buffers for a group it gave them up
         // for, and a rebuilt model must not hold one (docs/PLAN.md task 277).
         if self.refit_over_budget {
             self.model.get_mut().refit_give_up();
         }
-        self.resid_var.iter_mut().for_each(|v| *v = 0.0);
-        self.resid_w.iter_mut().for_each(|v| *v = 0.0);
+        self.reset_beside();
+        if let Some(c) = self.checks.as_deref_mut() {
+            *c = Checks::new(spec, self.n_slots);
+        }
         // A rebuilt model has seen no decay: it settles from here. The
         // clock of the rows held under `embargo` is the held rows' own: a
         // drift reset keeps them, and each teaches the rebuilt model as it
@@ -384,11 +422,35 @@ impl Instance<'_> {
         // a slope break predicted up to 1.1e-2 away from a fresh bank
         // (review round 10, S7-1). The mark is state, so it crosses a chunk
         // boundary and a save with the rebuilt model.
-        *self.decay_time = 0.0;
         *self.restarted = true;
         // The rows the rebuilt model has learned, which bound its rounding
         // from here ([`Notified::learned_since_restart`]).
         self.notified.learned_since_restart = Some(0);
+    }
+
+    /// The model started its own fit again on the row it has just learned
+    /// ([`AnyModel::take_started_again`]): what the instance sums beside it
+    /// restarts as under [`Instance::reset`], and the row, a fresh stream's
+    /// first, moves no clock and had no prediction to score. The diagnostics
+    /// have taken it already ([`checks_of_first`]).
+    #[cold]
+    pub(super) fn started_again(&mut self) {
+        self.reset_beside();
+        *self.restarted = false;
+        self.notified.learned_since_restart = Some(1);
+    }
+
+    /// Every sum that describes the model it stands beside, as a fresh
+    /// instance has it: the selection score, the residuals' spread, the
+    /// settled clock and the residual diagnostics, but for [`Checks`].
+    fn reset_beside(&mut self) {
+        let spec = self.spec;
+        if let Some(scores) = self.selection.as_deref_mut() {
+            scores.fill(selection::Score::default());
+        }
+        self.resid_var.iter_mut().for_each(|v| *v = 0.0);
+        self.resid_w.iter_mut().for_each(|v| *v = 0.0);
+        *self.decay_time = 0.0;
         self.notified.restart_waits();
         if let Some(ring) = self.resid_win.as_mut() {
             *ring.get_mut() = resid_window(spec)
@@ -431,9 +493,6 @@ impl Instance<'_> {
         }
         if let Some(cp) = self.conformal_p.as_deref_mut() {
             cp.iter_mut().for_each(ConformalPRing::reset);
-        }
-        if let Some(c) = self.checks.as_deref_mut() {
-            *c = Checks::new(spec, self.n_slots);
         }
     }
 }
