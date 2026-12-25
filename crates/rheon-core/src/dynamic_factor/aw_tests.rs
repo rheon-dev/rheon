@@ -638,3 +638,44 @@ fn a_pivot_is_the_root_of_what_is_left_and_judged_against_its_diagonal() {
     let a01 = 1e-3 * (1.0 - 5e-10);
     assert!(lin::chol(&[1e-6, a01, a01, 1.0], 2, &mut l));
 }
+
+/// A symmetrized matrix is the mean of it and its transpose: each pair off
+/// the diagonal averaged, the diagonal left, however large.
+#[test]
+fn symmetrize_averages_the_pairs_and_leaves_the_diagonal() {
+    let mut a = [f64::MAX, 2.0, 4.0, f64::MAX];
+    lin::symmetrize(&mut a, 2);
+    assert_eq!(a, [f64::MAX, 3.0, 3.0, f64::MAX]);
+}
+
+/// Where the next row's prediction covariance has no factor (here `P = 0`,
+/// so the lag has no variance), the step back cannot cross: the slot holds
+/// a gain of zero and the filtered mean, and the smoother emits it.
+#[test]
+fn a_step_back_that_cannot_cross_holds_the_filtered_mean() {
+    // Two lags: the state is three long.
+    let s = Shape::new(2, 1, 2, false);
+    let prm = Params {
+        lam: vec![1.0, 0.5],
+        mu: vec![0.0; 2],
+        s2: vec![1.0; 2],
+        tr: vec![0.5, 0.1],
+    };
+    let mut ring = smooth::Ring::new(1);
+    ring.filtered();
+    let (a, p) = ([1.5, -0.5, 0.25], [0.0; 9]);
+    ring.link(
+        &s,
+        &prm,
+        &a,
+        &p,
+        &mut filter::Work::default(),
+        &mut smooth::Back::default(),
+    );
+    assert!(ring.shaped(&s));
+    assert_eq!(ring.slots[0].j, [0.0; 9]);
+    assert_eq!(ring.slots[0].c, a);
+    let mut out = [f64::NAN];
+    let label = ring.back(&s, &[9.0, 9.0, 9.0], &mut out, &mut smooth::Back::default());
+    assert_eq!((label, out), (Some(None), [1.5]));
+}
