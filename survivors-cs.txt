@@ -1,86 +1,20 @@
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1355:33: replace > with == in RegTree::attempt_split
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1356:34: replace > with == in RegTree::attempt_split
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1361:33: replace > with == in RegTree::attempt_split
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1362:33: replace > with == in RegTree::attempt_split
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1355:33: replace > with < in RegTree::attempt_split
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1356:34: replace > with < in RegTree::attempt_split
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1361:33: replace > with < in RegTree::attempt_split
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1362:33: replace > with < in RegTree::attempt_split
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1313:32: replace > with >= in RegTree::attempt_split
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1355:33: replace > with >= in RegTree::attempt_split
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1356:34: replace > with >= in RegTree::attempt_split
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1361:33: replace > with >= in RegTree::attempt_split
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1362:33: replace > with >= in RegTree::attempt_split
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1313:73: replace < with == in RegTree::attempt_split
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1313:54: replace < with <= in RegTree::attempt_split
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1313:73: replace < with <= in RegTree::attempt_split
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1342:38: replace < with <= in RegTree::attempt_split
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1391:12: delete ! in RegTree::attempt_split
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1397:12: delete ! in RegTree::attempt_split
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1355:27: replace |= with &= in RegTree::attempt_split
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1356:27: replace |= with &= in RegTree::attempt_split
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1361:27: replace |= with &= in RegTree::attempt_split
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1362:27: replace |= with &= in RegTree::attempt_split
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1490:53: delete ! in RegTree::has_shape
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1520:12: delete ! in RegTree::has_shape
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1520:47: delete ! in RegTree::has_shape
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1525:16: delete ! in RegTree::has_shape
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1526:20: delete ! in RegTree::has_shape
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1532:20: delete ! in RegTree::has_shape
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1533:20: delete ! in RegTree::has_shape
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1538:16: delete ! in RegTree::has_shape
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1538:51: delete ! in RegTree::has_shape
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1541:16: delete ! in RegTree::has_shape
 crates/rheon-core/src/hoeffding_tree_regressor.rs:1541:29: delete ! in RegTree::has_shape
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1544:36: delete ! in RegTree::has_shape
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1547:16: delete ! in RegTree::has_shape
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1549:24: delete ! in RegTree::has_shape
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1554:39: delete ! in RegTree::has_shape
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1534:31: replace && with || in RegTree::has_shape
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1538:27: replace && with || in RegTree::has_shape
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1541:26: replace && with || in RegTree::has_shape
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1544:33: replace && with || in RegTree::has_shape
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1548:17: replace && with || in RegTree::has_shape
 crates/rheon-core/src/hoeffding_tree_regressor.rs:1549:71: replace && with || in RegTree::has_shape
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1554:17: replace && with || in RegTree::has_shape
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1560:13: replace && with || in RegTree::has_shape
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1419:67: replace >= with < in RegTree::has_shape
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1485:26: replace >= with < in RegTree::has_shape
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1490:45: replace >= with < in RegTree::has_shape
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1504:26: replace >= with < in RegTree::has_shape
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1532:81: replace >= with < in RegTree::has_shape
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1533:87: replace >= with < in RegTree::has_shape
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1549:77: replace >= with < in RegTree::has_shape
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1534:17: replace || with && in RegTree::has_shape
 crates/rheon-core/src/hoeffding_tree_regressor.rs:1533:17: replace || with && in RegTree::has_shape
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1532:17: replace || with && in RegTree::has_shape
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1526:17: replace || with && in RegTree::has_shape
 crates/rheon-core/src/hoeffding_tree_regressor.rs:1538:48: replace || with && in RegTree::has_shape
 crates/rheon-core/src/hoeffding_tree_regressor.rs:1549:21: replace || with && in RegTree::has_shape
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1554:36: replace || with && in RegTree::has_shape
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1548:44: replace != with == in RegTree::has_shape
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1554:31: replace != with == in RegTree::has_shape
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1564:34: replace <= with > in RegTree::has_shape
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1606:9: replace HoeffdingTreeRegressor::step_repeated_into with ()
 crates/rheon-core/src/hoeffding_tree_regressor.rs:1613:9: replace HoeffdingTreeRegressor::cfg -> &HoeffdingTreeRegressorCfg with Box::leak(Box::new(Default::default()))
 crates/rheon-core/src/hoeffding_tree_regressor.rs:1618:9: replace HoeffdingTreeRegressor::n_eff -> f64 with 0.0
 crates/rheon-core/src/hoeffding_tree_regressor.rs:1618:9: replace HoeffdingTreeRegressor::n_eff -> f64 with 1.0
 crates/rheon-core/src/hoeffding_tree_regressor.rs:1618:9: replace HoeffdingTreeRegressor::n_eff -> f64 with -1.0
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1623:9: replace HoeffdingTreeRegressor::target_weight -> f64 with 0.0
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1623:9: replace HoeffdingTreeRegressor::target_weight -> f64 with 1.0
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1623:9: replace HoeffdingTreeRegressor::target_weight -> f64 with -1.0
 crates/rheon-core/src/hoeffding_tree_regressor.rs:1628:9: replace HoeffdingTreeRegressor::n_nodes -> usize with 0
 crates/rheon-core/src/hoeffding_tree_regressor.rs:1628:9: replace HoeffdingTreeRegressor::n_nodes -> usize with 1
 crates/rheon-core/src/hoeffding_tree_regressor.rs:1630:37: replace + with - in HoeffdingTreeRegressor::n_nodes
 crates/rheon-core/src/hoeffding_tree_regressor.rs:1630:37: replace + with * in HoeffdingTreeRegressor::n_nodes
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1636:9: replace HoeffdingTreeRegressor::n_leaves -> usize with 0
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1636:9: replace HoeffdingTreeRegressor::n_leaves -> usize with 1
 crates/rheon-core/src/hoeffding_tree_regressor.rs:1641:9: replace HoeffdingTreeRegressor::n_active_leaves -> usize with 0
 crates/rheon-core/src/hoeffding_tree_regressor.rs:1641:9: replace HoeffdingTreeRegressor::n_active_leaves -> usize with 1
 crates/rheon-core/src/hoeffding_tree_regressor.rs:1646:9: replace HoeffdingTreeRegressor::state_bytes -> u64 with 0
 crates/rheon-core/src/hoeffding_tree_regressor.rs:1646:9: replace HoeffdingTreeRegressor::state_bytes -> u64 with 1
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1651:9: replace HoeffdingTreeRegressor::reserved_bytes -> u64 with 0
-crates/rheon-core/src/hoeffding_tree_regressor.rs:1651:9: replace HoeffdingTreeRegressor::reserved_bytes -> u64 with 1
 crates/rheon-core/src/hoeffding_tree_regressor.rs:1698:9: replace HoeffdingTreeRegressor::is_sound -> bool with true
 crates/rheon-core/src/hoeffding_tree_regressor.rs:1698:9: replace HoeffdingTreeRegressor::is_sound -> bool with false
 crates/rheon-core/src/hoeffding_tree_regressor.rs:1698:37: replace && with || in HoeffdingTreeRegressor::is_sound

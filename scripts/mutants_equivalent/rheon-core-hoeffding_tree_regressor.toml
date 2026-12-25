@@ -479,3 +479,10 @@ function = "RegTree::attempt_split"
 mutation = "replace == with !="
 line_has = "if ob.freeze_if_provisional(cfg.max_slots) && f == 0 {"
 why = """The line only sets the flag that resets `kish_guard`, and no reset made here is ever read. Where the attempt fails, `check_kish_split` arms the guard again, which starts by clearing it; where it splits, the leaf is replaced. Without the pre-prune the guard is never consulted."""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor.rs"
+function = "RegTree::attempt_split"
+mutation = "replace < with <="
+line_has = "&& (next_depth as usize) < max_d"
+why = """The mutant also sizes radii for children born at `max_depth`. `RegLeaf::new` keeps none for a leaf that deep, so they are dropped."""

@@ -175,3 +175,118 @@ fn a_failed_attempt_starts_the_schedule_from_what_the_observers_then_hold() {
     }
     assert!(merged >= 20, "{merged}");
 }
+
+/// One tree of river's frequency weights, stepped over `n` rows of `row` to
+/// its first split attempt, and whether it split.
+fn splits_at_first_attempt(
+    n: u32,
+    tau: f64,
+    delta: f64,
+    row: impl Fn(u32) -> (Vec<f64>, f64),
+) -> bool {
+    let mut c = cfg(row(0).0.len(), f64::from(n));
+    c.merit_preprune = false;
+    c.tau = tau;
+    c.delta = delta;
+    c.max_depth = Some(1);
+    let mut m = HoeffdingTreeRegressor::new(c).unwrap();
+    for i in 0..n {
+        let (x, y) = row(i);
+        m.step(&x, &[Some(y)], 1.0, 1.0);
+    }
+    m.n_leaves(0) == 2
+}
+
+/// Both tests of FIMT-DD are strict: with `eps = 1`, which `delta = e^-200`
+/// gives at 100 rows, a tie between features is not broken at `tau = 1`, and
+/// a runner-up of no merit at all does not pass the ratio's `0 < 1 - eps`.
+#[test]
+fn a_ratio_or_a_tie_break_exactly_at_its_bound_does_not_split() {
+    let delta = libm::exp(-200.0);
+    assert_eq!((libm::log(1.0 / delta) / 200.0).sqrt(), 1.0);
+    let bit = |i: u32| f64::from(i % 2);
+    // The second feature is the first: ratio 1.
+    let twins = |i| (vec![bit(i), bit(i)], bit(i));
+    assert!(!splits_at_first_attempt(100, 1.0, delta, twins));
+    assert!(splits_at_first_attempt(100, 1.5, delta, twins));
+    // The second feature has 2 rows on one side, under `min_child_weight`:
+    // merit 0, ratio 0.
+    let lopsided = |i| (vec![bit(i), f64::from(u8::from(i < 2))], bit(i));
+    assert!(!splits_at_first_attempt(100, 0.0, delta, lopsided));
+    assert!(splits_at_first_attempt(100, 0.0, 1e-7, lopsided));
+}
+
+/// A target that never varies leaves no merit to choose by, whatever the
+/// tie-break.
+#[test]
+fn no_merit_is_no_split() {
+    let flat = |i: u32| (vec![f64::from(i % 2), f64::from(i % 3)], 1.0);
+    assert!(!splits_at_first_attempt(100, 2.0, 1e-7, flat));
+}
+
+/// The pending radii of the two children of a tree's first split.
+fn child_radii(n_features: usize, row: impl Fn(&mut u64) -> (Vec<f64>, f64)) -> [Vec<f64>; 2] {
+    let mut m = HoeffdingTreeRegressor::new(cfg(n_features, 100.0)).unwrap();
+    let mut s = 17u64;
+    for _ in 0..2000 {
+        let (x, y) = row(&mut s);
+        m.step(&x, &[Some(y)], 1.0, 1.0);
+        if m.n_leaves(0) > 1 {
+            break;
+        }
+    }
+    let leaves = &m.trees[0].leaves;
+    assert_eq!(leaves.len(), 2, "split");
+    [
+        leaves[0].pending_radii.clone(),
+        leaves[1].pending_radii.clone(),
+    ]
+}
+
+/// A child is handed a radius for each feature that varied on its side, `0`
+/// for one that did not, and no list at all where none did.
+#[test]
+fn a_child_is_handed_the_radii_of_the_features_that_varied_on_its_side() {
+    let step = |x: f64, s: &mut u64| f64::from(u8::from(x > 0.5)) + 0.01 * lcg(s);
+    // One continuous feature: each side of it varies.
+    for side in child_radii(1, |s| {
+        let x = lcg(s);
+        (vec![x], step(x, s))
+    }) {
+        assert!(side.len() == 1 && side[0] > 0.0, "{side:?}");
+    }
+    // One feature of two values: neither side varies.
+    for side in child_radii(1, |s| {
+        let x = f64::from(u8::from(lcg(s) > 0.5));
+        (vec![x], step(x, s))
+    }) {
+        assert!(side.is_empty(), "{side:?}");
+    }
+    // The split feature varies and the other never does.
+    for side in child_radii(2, |s| {
+        let x = lcg(s);
+        (vec![x, 5.0], step(x, s))
+    }) {
+        assert!(
+            side.len() == 2 && side[0] > 0.0 && side[1] == 0.0,
+            "{side:?}"
+        );
+    }
+    // Neither of two features varies on a side.
+    for side in child_radii(2, |s| {
+        let x = f64::from(u8::from(lcg(s) > 0.5));
+        (vec![x, 5.0], step(x, s))
+    }) {
+        assert!(side.is_empty(), "{side:?}");
+    }
+    // The split feature has two values and the other varies.
+    for side in child_radii(2, |s| {
+        let x = f64::from(u8::from(lcg(s) > 0.5));
+        (vec![x, lcg(s)], step(x, s))
+    }) {
+        assert!(
+            side.len() == 2 && side[0] == 0.0 && side[1] > 0.0,
+            "{side:?}"
+        );
+    }
+}
