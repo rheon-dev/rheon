@@ -304,7 +304,7 @@ fn a_heavy_top_up_keeps_the_steps_digits() {
     assert!((got - want).abs() < 1e-8, "{got} {want}");
 }
 
-/// A root within `1e-12` of 0 is found by the bracket's width, in a few
+/// A root of about `2e-12` is found by the bracket's width, in a few
 /// reads: `ψ'` there is all rounding, so its value alone would not stop the
 /// search.
 #[test]
@@ -350,7 +350,8 @@ fn a_step_without_a_top_up_reads_no_mean_row() {
 }
 
 /// A direction that does not rise (`g'Δ` not a positive number) is taken
-/// whole.
+/// whole, also where the rest of the matrix has curvature along it
+/// (`cost_tests.rs` holds it where there is none).
 #[test]
 fn a_direction_that_does_not_rise_is_taken_whole() {
     for gd in [-1.0, 0.0, f64::INFINITY, f64::NAN] {
@@ -390,4 +391,27 @@ fn the_exact_steps_root_is_found_in_few_reads() {
         mean < 7.0 && most < 15,
         "{mean} reads a root, {most} the most"
     );
+}
+
+/// A secant that underflows onto the bracket's low end is not read: the
+/// bracket is halved instead. Here `ψ'(t) = g'Δ − t h0` has its root at
+/// `1e-330`, under every double, and 40 halvings bring the bracket under
+/// `1e-12`.
+#[test]
+fn a_root_under_every_double_is_halved_down_to_the_brackets_width() {
+    let step = Step {
+        z: [0.0; 3],
+        dz: [0.0; 3],
+        zb: [0.0; 3],
+        dzb: [0.0; 3],
+        kappa: [0.0; 3],
+        y: 0,
+        w: 1.0,
+        gd: 1e-300,
+        h0: 1e30,
+    };
+    EXACT_PASSES_TAKEN.set(0);
+    let got = step.scale();
+    assert_eq!(got, 2f64.powi(-40), "{got:e}");
+    assert_eq!(EXACT_PASSES_TAKEN.get(), 40);
 }

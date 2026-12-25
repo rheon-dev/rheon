@@ -181,7 +181,9 @@ mutation = "replace && with ||"
 line_has = "if !(top > 0.0 && top.is_finite()) {"
 why = """a diagonal with no positive entry, or with an infinite one, is refused by a pivot: \
 the first, at most its diagonal entry, is not above 0, or the infinite entry's is not \
-finite. The early return only leaves `h` as it was, which a refusal does not promise"""
+finite. The early return only leaves `h` as it was, which a refusal does not promise. \
+This holds for `m >= 1`, as every caller has (`C >= 2`, a coefficient a class); \
+at `m = 0` the mutant returns true"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/multinomial/fit.rs"
@@ -189,7 +191,9 @@ function = "factor_in_place"
 mutation = "replace > with >="
 line_has = "if !(top > 0.0 && top.is_finite()) {"
 why = """at `top == 0` no diagonal entry is above 0, so the first pivot refuses; the early \
-return only leaves `h` as it was, which a refusal does not promise"""
+return only leaves `h` as it was, which a refusal does not promise. \
+This holds for `m >= 1`, as every caller has (`C >= 2`, a coefficient a class); \
+at `m = 0` the mutant returns true"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/multinomial/fit.rs"
