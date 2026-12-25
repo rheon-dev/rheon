@@ -94,3 +94,14 @@ why = """whether a span refit's residual scale is above the rounding of its \
 fitted values: they part only at a scale equal to `256 eps` times the fit's \
 largest terms to the bit, which no stream reaches but by rounding; a scale of \
 0 is `None` before this comparison"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/robust.rs"
+function = "Robust::band_system_into"
+mutation = "delete !"
+line_has = "if self.ridge_relative && !self.cfg.standardize {"
+kind = "rounding"
+why = """`ridge_relative` never holds beside `standardize`, so without the `!` \
+the relative system is built by the other branch: each entry `g / (s_i s_j)` \
+for `(g (1/s_i)) (1/s_j)`, at most 3 ulps apart (2,000,000 random `g`, `s_i`, \
+`s_j`, `s` from e^-20 to e^20)"""
