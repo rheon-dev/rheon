@@ -97,3 +97,93 @@ crates/rheon-core/src/glm.rs:1282:17: replace && with || in GlmRefit::fits
 crates/rheon-core/src/glm.rs:1281:17: replace && with || in GlmRefit::fits
 crates/rheon-core/src/glm.rs:1303:13: replace && with || in GlmRefit::fits
 crates/rheon-core/src/glm.rs:1301:13: replace && with || in GlmRefit::fits
+crates/rheon-core/src/glm.rs:1300:13: replace && with || in GlmRefit::fits
+crates/rheon-core/src/glm.rs:1299:13: replace && with || in GlmRefit::fits
+crates/rheon-core/src/glm.rs:1298:13: replace && with || in GlmRefit::fits
+crates/rheon-core/src/glm.rs:1297:13: replace && with || in GlmRefit::fits
+crates/rheon-core/src/glm.rs:1296:13: replace && with || in GlmRefit::fits
+crates/rheon-core/src/glm.rs:1295:13: replace && with || in GlmRefit::fits
+crates/rheon-core/src/glm.rs:1294:13: replace && with || in GlmRefit::fits
+crates/rheon-core/src/glm.rs:1293:13: replace && with || in GlmRefit::fits
+crates/rheon-core/src/glm.rs:1292:13: replace && with || in GlmRefit::fits
+crates/rheon-core/src/glm.rs:1291:13: replace && with || in GlmRefit::fits
+crates/rheon-core/src/glm.rs:1293:27: replace <= with > in GlmRefit::fits
+crates/rheon-core/src/glm.rs:1274:66: replace == with != in GlmRefit::fits
+crates/rheon-core/src/glm.rs:1277:40: replace == with != in GlmRefit::fits
+crates/rheon-core/src/glm.rs:1282:43: replace == with != in GlmRefit::fits
+crates/rheon-core/src/glm.rs:1283:44: replace == with != in GlmRefit::fits
+crates/rheon-core/src/glm.rs:1290:30: replace == with != in GlmRefit::fits
+crates/rheon-core/src/glm.rs:1294:53: replace == with != in GlmRefit::fits
+crates/rheon-core/src/glm.rs:1303:55: replace == with != in GlmRefit::fits
+crates/rheon-core/src/glm.rs:1294:17: delete ! in GlmRefit::fits
+crates/rheon-core/src/glm.rs:1298:17: delete ! in GlmRefit::fits
+crates/rheon-core/src/glm.rs:1298:31: delete ! in GlmRefit::fits
+crates/rheon-core/src/glm.rs:1299:17: delete ! in GlmRefit::fits
+crates/rheon-core/src/glm.rs:1299:31: delete ! in GlmRefit::fits
+crates/rheon-core/src/glm.rs:1300:17: delete ! in GlmRefit::fits
+crates/rheon-core/src/glm.rs:1300:31: delete ! in GlmRefit::fits
+crates/rheon-core/src/glm.rs:1303:17: delete ! in GlmRefit::fits
+crates/rheon-core/src/glm.rs:1282:58: replace / with % in GlmRefit::fits
+crates/rheon-core/src/glm.rs:1282:58: replace / with * in GlmRefit::fits
+crates/rheon-core/src/glm.rs:1282:48: replace * with + in GlmRefit::fits
+crates/rheon-core/src/glm.rs:1282:48: replace * with / in GlmRefit::fits
+crates/rheon-core/src/glm.rs:1282:53: replace + with - in GlmRefit::fits
+crates/rheon-core/src/glm.rs:1282:53: replace + with * in GlmRefit::fits
+crates/rheon-core/src/glm.rs:1667:5: replace quad_packed_pair -> (f64, f64) with (0.0, 0.0)
+crates/rheon-core/src/glm.rs:1667:5: replace quad_packed_pair -> (f64, f64) with (0.0, 1.0)
+crates/rheon-core/src/glm.rs:1667:5: replace quad_packed_pair -> (f64, f64) with (0.0, -1.0)
+crates/rheon-core/src/glm.rs:1667:5: replace quad_packed_pair -> (f64, f64) with (1.0, 0.0)
+crates/rheon-core/src/glm.rs:1667:5: replace quad_packed_pair -> (f64, f64) with (1.0, 1.0)
+crates/rheon-core/src/glm.rs:1667:5: replace quad_packed_pair -> (f64, f64) with (1.0, -1.0)
+crates/rheon-core/src/glm.rs:1667:5: replace quad_packed_pair -> (f64, f64) with (-1.0, 0.0)
+crates/rheon-core/src/glm.rs:1667:5: replace quad_packed_pair -> (f64, f64) with (-1.0, 1.0)
+crates/rheon-core/src/glm.rs:1667:5: replace quad_packed_pair -> (f64, f64) with (-1.0, -1.0)
+crates/rheon-core/src/glm.rs:1670:31: replace / with % in quad_packed_pair
+crates/rheon-core/src/glm.rs:1670:31: replace / with * in quad_packed_pair
+crates/rheon-core/src/glm.rs:1670:21: replace * with + in quad_packed_pair
+crates/rheon-core/src/glm.rs:1675:23: replace * with + in quad_packed_pair
+crates/rheon-core/src/glm.rs:1676:23: replace * with + in quad_packed_pair
+crates/rheon-core/src/glm.rs:1681:18: replace * with + in quad_packed_pair
+crates/rheon-core/src/glm.rs:1681:25: replace * with + in quad_packed_pair
+crates/rheon-core/src/glm.rs:1681:36: replace * with + in quad_packed_pair
+crates/rheon-core/src/glm.rs:1682:18: replace * with + in quad_packed_pair
+crates/rheon-core/src/glm.rs:1682:25: replace * with + in quad_packed_pair
+crates/rheon-core/src/glm.rs:1682:36: replace * with + in quad_packed_pair
+crates/rheon-core/src/glm.rs:1670:21: replace * with / in quad_packed_pair
+crates/rheon-core/src/glm.rs:1675:23: replace * with / in quad_packed_pair
+crates/rheon-core/src/glm.rs:1676:23: replace * with / in quad_packed_pair
+crates/rheon-core/src/glm.rs:1681:18: replace * with / in quad_packed_pair
+crates/rheon-core/src/glm.rs:1681:25: replace * with / in quad_packed_pair
+crates/rheon-core/src/glm.rs:1681:36: replace * with / in quad_packed_pair
+crates/rheon-core/src/glm.rs:1682:18: replace * with / in quad_packed_pair
+crates/rheon-core/src/glm.rs:1682:25: replace * with / in quad_packed_pair
+crates/rheon-core/src/glm.rs:1682:36: replace * with / in quad_packed_pair
+crates/rheon-core/src/glm.rs:1670:26: replace + with - in quad_packed_pair
+crates/rheon-core/src/glm.rs:1671:37: replace + with - in quad_packed_pair
+crates/rheon-core/src/glm.rs:1671:33: replace + with - in quad_packed_pair
+crates/rheon-core/src/glm.rs:1681:30: replace + with - in quad_packed_pair
+crates/rheon-core/src/glm.rs:1682:30: replace + with - in quad_packed_pair
+crates/rheon-core/src/glm.rs:1670:26: replace + with * in quad_packed_pair
+crates/rheon-core/src/glm.rs:1671:37: replace + with * in quad_packed_pair
+crates/rheon-core/src/glm.rs:1671:33: replace + with * in quad_packed_pair
+crates/rheon-core/src/glm.rs:1681:30: replace + with * in quad_packed_pair
+crates/rheon-core/src/glm.rs:1682:30: replace + with * in quad_packed_pair
+crates/rheon-core/src/glm.rs:1675:16: replace += with -= in quad_packed_pair
+crates/rheon-core/src/glm.rs:1676:16: replace += with -= in quad_packed_pair
+crates/rheon-core/src/glm.rs:1681:12: replace += with -= in quad_packed_pair
+crates/rheon-core/src/glm.rs:1682:12: replace += with -= in quad_packed_pair
+crates/rheon-core/src/glm.rs:1675:16: replace += with *= in quad_packed_pair
+crates/rheon-core/src/glm.rs:1676:16: replace += with *= in quad_packed_pair
+crates/rheon-core/src/glm.rs:1681:12: replace += with *= in quad_packed_pair
+crates/rheon-core/src/glm.rs:1682:12: replace += with *= in quad_packed_pair
+crates/rheon-core/src/glm.rs:1689:5: replace quad_packed -> f64 with 0.0
+crates/rheon-core/src/glm.rs:1689:5: replace quad_packed -> f64 with 1.0
+crates/rheon-core/src/glm.rs:1689:5: replace quad_packed -> f64 with -1.0
+crates/rheon-core/src/glm.rs:1701:19: replace += with -= in factor_ridged
+crates/rheon-core/src/glm.rs:1701:19: replace += with *= in factor_ridged
+crates/rheon-core/src/glm.rs:1730:5: replace solve_ridged -> bool with true
+crates/rheon-core/src/glm.rs:1730:5: replace solve_ridged -> bool with false
+crates/rheon-core/src/glm.rs:1730:8: delete ! in solve_ridged
+crates/rheon-core/src/glm.rs:1762:5: replace intercept_hold -> f64 with 0.0
+crates/rheon-core/src/glm.rs:1762:5: replace intercept_hold -> f64 with 1.0
+crates/rheon-core/src/glm.rs:1762:5: replace intercept_hold -> f64 with -1.0
