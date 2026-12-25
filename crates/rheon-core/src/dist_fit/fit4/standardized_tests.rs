@@ -119,11 +119,11 @@ fn a_third_moment_near_the_largest_double_is_not_lost() {
     assert!(close(got4 / want4, 1.0), "R: {got4} != {want4}");
 }
 
-/// The same overflow with the decay at 1, where the two shares are alike,
-/// `a = 5/9` and `b = 4/9`, rather than `b = 1`: the sample's values at
-/// 1e-5 of their size, a saved third moment of 1.7e308, a fourth of 1, and a
-/// row at 1e100. Here `q` is about 1e-209 and `r` about 4.05, so every factor
-/// of the second sums that is not beside `q` shows in the result.
+/// The same overflow at a row so far away that the third moment's share of
+/// the sums is small again, and their other terms show: the sample's values
+/// at 1e-5 of their size, a saved third moment of 1.7e308, a fourth of 1, a
+/// row at 1e100 and no decay, so `a = 5/9`, `b = 4/9`, `q` is about 1e-209
+/// and `r` about 4.05.
 ///
 /// The expected values are the definition of the two moments after the row,
 /// with `m₃ = s₃ c₂^{3/2}`, `m₄ = s₄ c₂²` and `d` the row's distance from
