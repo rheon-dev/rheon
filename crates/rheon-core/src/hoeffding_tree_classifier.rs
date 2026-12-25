@@ -3053,8 +3053,8 @@ mod clip_tests;
 #[path = "hoeffding_tree_classifier/em_tests.rs"]
 mod em_tests;
 
-#[path = "hoeffding_tree_classifier/feature_column_tests.rs"]
 #[cfg(test)]
+#[path = "hoeffding_tree_classifier/feature_column_tests.rs"]
 mod feature_column_tests;
 
 #[cfg(test)]
