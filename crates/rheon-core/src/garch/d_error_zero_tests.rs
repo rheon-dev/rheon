@@ -1,4 +1,4 @@
-//! FIGARCH's standard error of `d` where it would round to 0.
+//! FIGARCH's standard error of `d` at the ends of the doubles.
 
 use super::*;
 
@@ -24,4 +24,26 @@ fn an_error_that_rounds_to_0_is_none() {
         "{}",
         figarch_d_se(&h, 1e20)
     );
+}
+
+/// The directions are taken largest pivot first whatever `ω`'s unit. `β` is
+/// `ω`'s copy but for `2·10⁻¹⁰`, over the floor, and keeps `0.56·10⁻¹⁰`
+/// beside `φ`, under it: `β` is left out, and `d`, which `ω` and `φ` tell
+/// nothing of, keeps an error of 1. At `ω`'s information of `1.1·10¹⁶⁰` its
+/// square leaves the doubles and its scaled entry rounds to over 1, so `ω`
+/// is the first direction taken.
+#[test]
+fn the_order_of_the_directions_does_not_hang_on_omegas_unit() {
+    for w in [1.0, 1.1e160_f64] {
+        let mut h = [0.0; 16];
+        (0..4).for_each(|i| h[i * 5] = 1.0);
+        h[0] = w;
+        let r = (1.0 - 2e-10_f64).sqrt() * w.sqrt();
+        for (i, j, v) in [(0, 3, r), (1, 3, 1.2e-5), (2, 3, 6e-6)] {
+            (h[i * 4 + j], h[j * 4 + i]) = (v, v);
+        }
+        assert_eq!(unit_diagonal(&h, 4, 4).unwrap()[0] > 1.0, w > 1.0);
+        let got = figarch_d_se(&h, 1.0);
+        assert!((got - 1.0).abs() < 1e-9, "{w:e}: {got}");
+    }
 }

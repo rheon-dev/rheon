@@ -229,27 +229,3 @@ line_has = "            let mid = 0.5 * (lo + hi);"
 kind = "loop"
 why = """`mid` is `0.5 · 0 · hi = 0` from the first step, the admitted `from`, so \
 `lo` stays 0 and `hi` 1 for ever"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/garch/fit.rs"
-function = "figarch_likelihood_eval"
-mutation = "replace > with >="
-line_has = "if held && -lam * largest > 1e-10 * theta[0] {"
-kind = "tie"
-why = """they part only where a weight's part of a variance is `1e-10 ω` to the bit, \
-a side the rule leaves open: reading that weight as 0 or as it is moves a row's variance, \
-`ω` at least, by at most 1e-10 of itself"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/garch/fit.rs"
-function = "figarch_d_se"
-mutation = "replace * with /"
-line_has = ".max_by(|a, b| c[a.1 * 5].total_cmp(&c[b.1 * 5]))"
-columns = [30]
-kind = "tie"
-why = """the three unit diagonals are 1 to the bit (`√(d²)` is `d`), so the first pick is `β`, \
-the last, and the only later comparison holds `ω`, whose `a.1 * 5` and `a.1 / 5` are both 0. \
-They part only where a product of two diagonal entries leaves the normal doubles (an entry \
-under `1e-154` or over `1e154`) and `√d √d` rounds a unit diagonal off 1, so that rounding \
-picks the first of two directions; what remains to `d`, `r`, then moves by at most `2 √(p r)`, \
-`p ≤ 1e-10` the pivot left out (2e-5 of it at `r = 1`)"""

@@ -7,7 +7,8 @@ use super::*;
 /// d, β)` with a backcast of 1 and `m` lags, from the definition: `δ₁ = d`,
 /// `δ_j = δ_(j−1) (j−1−d)/j`, `λ₁ = d − β + φ`, `λ_j = β λ_(j−1) + δ_j − φ
 /// δ_(j−1)`, `h_t = ω/(1−β) + Σ λ_j e²_(t−j)`, the lags before the first row
-/// the backcast. `first` is what stands for `λ₁`.
+/// the backcast. `first` is what stands for `λ₁`, which is formed in the
+/// code's order, `d − β + φ`: another order rounds otherwise.
 fn want(theta: [f64; 4], m: usize, far: f64, first: impl Fn(f64) -> f64) -> f64 {
     let [omega, phi, d, beta] = theta;
     let mut lam = vec![0.0; m + 1];
@@ -30,17 +31,24 @@ fn want(theta: [f64; 4], m: usize, far: f64, first: impl Fn(f64) -> f64) -> f64 
     .sum()
 }
 
-/// On the face `β = φ + d` the first weight is `−2.8·10⁻¹⁷`, and its part of
-/// a variance is that times the largest square. Past `10⁻¹⁰ ω` = `10⁻¹¹` it
-/// is read as 0 (returns of 2,000 and of 10⁴, whose squares put it at
-/// `1.1·10⁻¹⁰` and `2.8·10⁻⁹`); under it (a return of 100, `2.8·10⁻¹³`) it
-/// stays.
+/// On the face `β = φ + d` the first weight is `−2⁻⁵⁵`, and its part of a
+/// variance is that times the largest square. Past `10⁻¹⁰ ω` it is read as 0:
+/// at `ω` = 0.1, so at `10⁻¹¹`, returns of 2,000 and of 10⁴ put it at
+/// `1.1·10⁻¹⁰` and `2.8·10⁻⁹`. Under it (a return of 100, `2.8·10⁻¹³`) it
+/// stays, and at exactly it, too: at `ω = 10¹⁰·2⁻³⁷` a return of 512 puts
+/// it at `10⁻¹⁰ ω` to the bit.
 #[test]
 fn a_weight_below_0_counts_by_the_largest_square() {
-    let theta = [0.1, 0.1, 0.2, 0.1 + 0.2];
+    let tie = 1e10 * 2f64.powi(-37);
     let m = 6;
-    assert!(theta[2] - theta[3] + theta[1] < 0.0);
-    for (far, zeroed) in [(100.0, false), (2e3, true), (1e4, true)] {
+    for (omega, far, zeroed) in [
+        (0.1, 100.0, false),
+        (tie, 512.0, false),
+        (0.1, 2e3, true),
+        (0.1, 1e4, true),
+    ] {
+        let theta = [omega, 0.1, 0.2, 0.1 + 0.2];
+        assert!(theta[2] - theta[3] + theta[1] < 0.0);
         let rows = [[far, 1e-20], [30.0, 1.0]];
         let got = figarch_likelihood(&rows, 1.0, m, &theta, false).f;
         let read = |l: f64| if zeroed { l.max(0.0) } else { l };
