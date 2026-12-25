@@ -264,9 +264,10 @@ functions or window operators, outside the `Moves:` grammar.
   against 0.084) and the prediction as far (1.04, 95% interval 0.93 to 1.14).
 
   *Performance*: under *Performance* below. A target holds one more sketch a
-  group, 4.6 to 7.7 KiB up to 20 features: 14,258 bytes against 7,624 at 4
-  features, the median and no half-life. Each feature is about 17 of those
-  bytes, so at 100 features it is 7.8 to 9.3 KiB beside a state of about 106.
+  group: 14,501 bytes a saved state against 2.2.0's 9,745 at 5 features, the
+  median and no half-life, 4.6 to 7.0 KiB more up to 20 features and 6.2 to
+  10.3 KiB more at 100, where the whole is 114. It does not grow with the
+  rows. A target also keeps two numbers for each feature.
   So does each member of an
   `online_bagging_regressor` over `quantile`, which counts it in the least
   `max_state_bytes` it takes.
@@ -2689,9 +2690,9 @@ functions or window operators, outside the `Moves:` grammar.
   shorter than 500 rows pays it on every row; `quantile_refit_rows=0` holds
   none, at the price of weaker first predictions. What it buys is under
   *Changed*: a check loss a third lower on first rows and a fifth lower on
-  settled ones. The bench cases `quantile` and `quantile_refit` go up by 24.1%
+  settled ones. The bench cases `quantile` and `quantile_refit` go up by 23.1%
   and 18.1%, and `quantile_start`, a stream's first 1,000 rows, is new.
-  `huber`, which shares the row step and keeps no level, goes up by 1.8% (100
+  `huber`, which shares the row step and keeps no level, goes up by 0.9% (50
   instructions a row at 20 features); its results do not move.
 
   The refit of the first rows takes more passes on short streams with a
