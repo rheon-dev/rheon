@@ -66,6 +66,66 @@ functions or window operators, outside the `Moves:` grammar.
   the decayed likelihood's maximum, which it is not at a short half-life.
   Neither model is in a release, and a saved state's layout is unchanged.
   Moves: `multinomial.*`, `ordinal.*`.
+
+- **`ew_class` scores a class by what its rows predict, not by a Gaussian at
+  their moments, and gives a class not yet seen its share** (PLAN 908, CLS-02).
+  The Gaussian took a class's running mean and covariance for the truth. While the class has few
+  rows its covariance has next to no spread in some direction, so on the
+  first rows served the class that occurred was often given less than one in a
+  million, and a declared class with no row yet was given exactly 0. Under a
+  short half-life or window a class never has many rows, and it went on so.
+  - Each class is now scored by its posterior predictive density, a
+    multivariate Student t: wide while the class has few rows (Kish's size of
+    them), the Gaussian once it has many, with nothing that switches at a row.
+    The prior behind it is worth `k + 2` rows at the covariance the classes
+    share, taken to the class's own overall size. That size has a prior of its
+    own, 3 rows at the pool's, set on its log: a class 30 times tighter than
+    the pool and one 30 times wider are drawn to it alike.
+  - The class shares count one row more, spread over the classes, so a
+    declared class with no row yet has `1/C` of a row's share.
+  - Measured on streams of three Gaussian classes at a half-life of 20, mean
+    log loss of release 2.2.0 and now. 12 features, `"full"`: 116 and 0.56 on
+    rows 0 to 50, 11.9 and 0.52 on rows 150 to 400; with a window of 40, 110
+    and 0.74 there. `"tied"`: 1.6 and 0.59, then 1.5 and 0.57. `"diag"`: 5.2
+    and 0.42, then 1.9 and 0.75.
+  - Once settled, the log loss was lower than the Gaussians' in all 64 settings
+    of three independent Gaussian classes measured (variances of 0.1, 1 and 10
+    or of 0.5, 1 and 2, even and uneven shares, half-lives of 20 and 100, 1 to 6
+    features, `"full"` and `"diag"`), and nowhere were over 0.07 rows in 100 fewer called
+    rightly. At variances of 0.1, 1 and 10, a half-life of 20 and 6 features,
+    `"full"` went from 91.8% to 95.3%.
+  - Where fewer rows are called rightly than in 2.2.0, each with a lower log
+    loss. `"diag"` on 20 features correlated at 0.3, two classes with one at 3%
+    of the rows, half-life 20: 95.2% to 92.6% (always naming the common class
+    gives 97%). The 200 rows after one value of 1e4 in one of 3 features at a
+    half-life of 100: 55.7% to 53.4% under `"full"` and to 53.0% under
+    `"diag"`, since a wild row widens the matrix the classes share and not its
+    own class's alone. The first 50 rows of classes with variances of 0.1, 1
+    and 10 at 2 features: 73.4% to 71.1%, `"diag"` 75.7% to 72.4%. Three
+    lognormal features at a half-life of 20: 58.8% to 57.7%. `"diag"` on
+    12 features, variances of 0.1, 1 and 10 and the first class at 3%: 97.3% to
+    96.2%.
+  - A row far from every class now goes to the class with the fewest rows, whose
+    density has the heaviest tails. With 3,000 rows of two classes, one at 3%, a
+    row 10 standard deviations out gives the rare class 0.9999 under `"full"`,
+    where the Gaussians gave it next to nothing.
+  - On heavy-tailed or skewed features a class's own size is a noisier estimate
+    than the pool's. At a half-life of 20, settled, 12 lognormal features read
+    1.21 where a prior without it reads 1.18, and 12 features of a t of 3
+    degrees 0.884 against 0.876. `"diag"` still takes the features as
+    independent and stays overconfident where they are not. Where the features
+    say nothing of the class, no form beats the class shares in the first 200
+    rows.
+  - `reg_param` and `var_smoothing` are scikit-learn's estimators and keep its
+    Gaussians, to the bit: a model started with `reg_param=0.0` gives the former
+    numbers, but under `shrinkage`, which does not take it. The
+    discrete likelihoods do not change.
+  - *Saved states* do not change in layout or size. A state saved before loads,
+    and from its first row predicts what a model that ran on this build
+    throughout does. Bagging and boosting over an `ew_class` base move with it.
+  Moves: `ew_class.class`, `ew_class.p_*`, `online_bagging_classifier.*`,
+  `online_boosting_classifier.*`.
+
 - **`ewridge`'s `prior_weight` and `bandit`'s `ridge` count rows of the
   stream's own mean weight, so a factor on every weight moves no fit
   (PLAN 802).** Both are stated in rows, and both were read as a weight:
@@ -1983,6 +2043,18 @@ functions or window operators, outside the `Moves:` grammar.
   so the buffer ended on a check that could not be read. It now goes on, as an
   infinite part already did. No finite fit moves.
 
+- **`ew_class` goes on serving after a long stretch with no label** (PLAN
+  1040). Under the
+  default `min_weight` the model withheld every row from about 537 half-lives
+  after the last label until enough new ones came. The floor is held against
+  Kish's size of the labelled rows, `(Σw)² / Σw²`, which no decay moves, but
+  `Σw²` was read as a plain double, and it is 0 there. It is now read at a scale
+  of its own, as the other models read it, and the size stands still until the
+  weight itself passes the doubles, at some 1,022 half-lives. A state saved by
+  an earlier release goes on the same way. No other size moves. Under
+  `covariance_type="diag"` the model keeps no such scale and still withholds.
+  Moves: `ew_class.class` and `ew_class.p_*`, on rows that were withheld.
+
 - **A windowed `ewm_moments` under `label_clock` loads every state it
   saves.** A row learned late goes among the window's rows in the order of
   their times, and the summaries the window is read through begin again from a
@@ -3223,6 +3295,18 @@ functions or window operators, outside the `Moves:` grammar.
   cloglog. `multinomial`, which read every pair already, costs 0.4% to 4.1%
   more. The classes' levels are read apart only at a row where a class's share
   can cap a pair's weight; read at every row they made it up to 34%.
+
+- **`ew_class`'s predictive densities** (PLAN 908, CLS-02) take a factorization of every class's
+  matrix at every row under `"full"`, where the Gaussians refactored the row's
+  own class alone: the covariance the classes share is part of each, and moves
+  with every row. On x86-64 at 20 features a row went from 3.1 to 6.9 µs at 3
+  classes and from 6.1 to 17.7 µs at 8; `"tied"`, one factorization as before,
+  from 2.94 to 2.97 and from 4.21 to 4.36; `"diag"` from 0.45 to 1.08 and from
+  0.78 to 2.9. At 50 features `"full"` went from 11.5 to 28 µs at 3 classes and
+  from 26 to 91 µs at 10. With 1 row in 20 labelled it went from 7.1 to 28 µs
+  and from 22 to 90 µs, since a row without a label factorized nothing before. The budgeted case, `"full"` at 20 features and 3 classes, went
+  from 37.0 to 98.2 million instructions a block of rows. A group's state does
+  not grow.
 
 - **`fm`'s step in any units** (PLAN 902) reads every feature through its
   running mean and spread and divides each step by its curvature. On arm64

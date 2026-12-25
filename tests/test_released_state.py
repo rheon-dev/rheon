@@ -1450,6 +1450,20 @@ DECLARED.update(
     }
 )
 
+#: Rule 5's hundred-and-ninth exception (PLAN 908, CLS-02): `ew_class` under a
+#: Gaussian likelihood scores each class by what its rows predict, not by a
+#: Gaussian at their moments. A prediction is a function of the saved sums
+#: alone, and those go on. So a file of 2.1.0 or later still goes on as this
+#: build's own to the bit, in every field; and an older file, whose sums part
+#: from this build's own by the entries above, is held in every field but
+#: ``class`` and ``p_*`` to its release's own continuation, as before, and in
+#: those two to this build's own within the spec's bound here, relative to
+#: ``1 + |v|``, measured over every release of them: 4.3e-16 in `ew_class`,
+#: and 0.012 in `ew_class_window`, whose sums were cut from the window at
+#: another row (`CUT_AT_READ`).
+PREDICTIVE: dict[str, float] = {"ew_class": 1e-15, "ew_class_window": 0.013}
+PREDICTIVE_SINCE = "2.0.0"
+
 #: Each build's states, written once a module run: the loading test and the
 #: continuation test read the same files.
 _SAVED: dict[str, tuple[dict, Path]] = {}
@@ -2175,6 +2189,7 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
         "kish": 0,
         "cut_at_read": 0,
         "trend_on_the_clock": 0,
+        "predictive": 0,
         "label_window": 0,
         "identified": 0,
         "pit": 0,
@@ -2353,6 +2368,26 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
                     against="this build's own",
                 )
                 continue
+            if (
+                table == "rows"
+                and name in PREDICTIVE
+                and _version(version) <= _version(PREDICTIVE_SINCE)
+            ):
+                # Under the predictive densities (`PREDICTIVE`).
+                used["predictive"] += 1
+                own = rp.ModelBank(_in_sample(specs))
+                own.fit_predict(probe.stream().head(probe.HALF))
+                ours = _plain(own.fit_predict(second).select(name))
+                mine, want = _plain(mine), _plain(want)
+                served = [f"{name}.class"] + [c for c in want.columns if ".p_" in c]
+                assert len(served) > 2, (name, want.columns)
+                wrong[f"{name}.rows' probabilities"] = _differences(
+                    mine.select(served),
+                    ours.select(served),
+                    against="this build's own",
+                    within=PREDICTIVE[name],
+                ) + _class_from_probabilities(mine.drop_nulls(served), name)
+                mine, want = mine.drop(served), want.drop(served)
             left = np.ones(second.height, dtype=bool)
             if table == "rows" and name in RESETS:
                 after = _after_reset(mine, second, name, RESETS[name])
@@ -2496,6 +2531,10 @@ def test_a_moved_spec_goes_on_as_its_release_did(resumed):
         n for n in names if n in TREND_ON_THE_CLOCK and _version(version) <= _version("2.2.0")
     ]
     assert used["trend_on_the_clock"] == len(trended), used
+    predicted = [
+        n for n in names if n in PREDICTIVE and _version(version) <= _version(PREDICTIVE_SINCE)
+    ]
+    assert used["predictive"] == len(predicted), used
     keyed = [n for n in names if n in LABEL_WINDOW and _version(version) <= _version("2.1.0")]
     assert used["label_window"] == len(keyed), used
     # A 2.1.0 file of an `IDENTIFIED` spec is held to this build's own

@@ -845,3 +845,4 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 1043. **A row of weight 0 that begins a session wipes a grid's selection scores** -- nor were the held rows set aside, which a `bandit` draws past; `swap_fresh` now names every field of an instance, so a new one does not compile until placed
 - [x] 982. **The trees' perceptron leaf overshoots by the square of a wild target**
 - [x] 998. **A late row grows a window's snapshot and `window_budget` does not count it** -- counted as it comes; `held` stays out of the state
+- [x] 1040. **`ew_class` withholds after 540 half-lives without a label** -- under `diag` it still does (1061)

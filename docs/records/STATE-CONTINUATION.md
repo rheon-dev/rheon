@@ -4119,3 +4119,75 @@ and quantiles, and the stream's own last prediction, residual, interval and resi
 `bank_hoeffding_tree`, `bank_hoeffding_tree_leaves`, `bank_online_ensembles` and `bank_pinned` in `rheon-polars`.
 `crates/rheon-core/src/leaf_linear/overshoot_tests.rs` holds the step to its definition and the five models to an
 error in proportion to the target.
+
+A hundred-and-ninth, **granted by the user, 2026-12-25** (PLAN 908, CLS-02, with 1040): an `ew_class` state
+under its Gaussian likelihood, saved before, goes on under the predictive densities: each class is scored by a Student t
+over its own rows and the pooled matrix, in place of the Gaussian at its
+moments, and a class not yet seen has `1/C` of one row's share in place of 0.
+What moves: `class` and every `p_<class>`, on every row after the load.
+What continues: every state's sums, to the bit and to the byte (the layout
+does not change, and learning is not touched), so `coef`, `weight_sum` and the
+withheld rows; every state under `reg_param` or `var_smoothing`, and every
+discrete likelihood's, in every output.
+A bagging or boosting classifier over an `ew_class` base goes on from its
+saved members too, but learns from here by the new predictions: its drift
+detectors, its members' votes and the weight a row is given by a member's error
+all read them, so its sums after the load are not those the old build would
+have reached. No released bank holds such an ensemble.
+The default `min_weight` too: more than some 537 half-lives after the last label, `"full"` and `"tied"` states
+read the labelled rows' size at a scale of their own and go on being served, where 2.2.0 withheld every row
+(PLAN 1040). At every other age that size is the same to the bit.
+What restarts: nothing. A prediction is a function of the saved sums alone, so
+from its first row a loaded state predicts to the bit what a model that ran on
+this build from the stream's start does.
+Measured on 1,232 states written by the 2.2.0 wheel, at eleven rows from 0 to
+399 of 112 specs (3 and 12 features; `"full"`, `"tied"`, `"diag"`; no decay, a
+half-life of 20, that with a window of 40, with `shrinkage="oas"`, with
+`reg_param=0.1`; classes steady, one late, one leaving, spreads of 0.5 to 2):
+none refused, every one saved again to bytes that load and save the same, none
+apart from the model that never stopped, no row null in one build only. The
+first probability after the load moves by a median of 0.05 (`"full"`), 0.03
+(`"tied"`) and 0.02 (`"diag"`) from row 80 on, and by at most 1.00, 0.49 and
+0.77; before row 80 by a median of 0.10, 0.06 and 0.02 and at most 1.00, 0.89
+and 0.32. Under `reg_param` by 0. The new probabilities have the lower log loss
+in every cell of that table.
+Those medians mix the specs. The largest moves are under `"full"` at a
+half-life of 20 with 12 features (rows 1,000 to 3,000 of four streams of three
+classes, variances 0.5, 1 and 2, the features correlated at 0.3): the
+probability moves by a median of 0.32 and the class named changes on 39% of the
+rows; on classes half as far apart by 0.42 and on 46%. That is also where 2.2.0
+was worst: a log loss of 2.89 and 57% right there, 0.77 and 67% now.
+A saved state cannot be moved to `reg_param=0.0` to keep its old numbers: the
+load refuses it, since its specs are not the bank's. Only a model started with
+`reg_param=0.0` gives them.
+The real alternative, scoring a loaded state by its old Gaussians for its life,
+would keep the fault in the models that have run longest, and needs a mark in
+the saved state.
+The relaxation, of kept files under a Gaussian likelihood alone. In `rheon-core`: `ew_class` of schemas 61 to 75,
+`ew_class_diag` of 64 to 75, `ew_class_full_oas` and `ew_class_tied_lw` of 72 and 75, and `ew_class_full_oas_diag`,
+`ew_class_tied_lw_diag`, `ew_class_window_flat` and `ew_class_window_flat_diag` of 75. Each loads and saves the current
+fixture's bytes, as before, which is every sum to the bit; goes on as the current fixture does, every output to the bit;
+keeps the frozen continuation's `weight_sum` to the bit and its nulls; and its probabilities part from the frozen ones
+by at most the case's largest move, rounded up:
+
+| case | largest move of a probability |
+|---|---|
+| `ew_class` | 0.66 |
+| `ew_class_diag` | 0.73 |
+| `ew_class_full_oas` | 0.38 |
+| `ew_class_full_oas_diag` | 0.34 |
+| `ew_class_tied_lw` | 0.25 |
+| `ew_class_tied_lw_diag` | 0.43 |
+| `ew_class_window_flat` | 0.44 |
+| `ew_class_window_flat_diag` | 0.16 |
+
+`ew_class_window` and `ew_class_fixed_window` are under the fifty-seventh already, and `ew_class_priors_reg` and
+`ew_class_var_smoothing` go on to the bit. No kept file of `rheon-polars` moves. The current set is regenerated for
+the ten Gaussian cases, whose saved states keep every byte, and for `online_bagging_leveraging_me` and, in
+`rheon-polars`, `bank_online_ensembles`, whose members learn from the predictions.
+The rule is `state_fixtures_parts/ew_class_predictive.rs`; `tests/test_released_state.py` holds a file of 2.1.0
+or 2.2.0 to this build's own continuation to the bit in every field, and an older one to its release's own in every
+field but `class` and `p_*`, with those two held to this build's own: within `1e-15` for `ew_class`, and within 0.013 for
+`ew_class_window`, whose older sums were cut from the window at another row (the fifty-seventh).
+`crates/rheon-core/src/ewclass/predictive_tests.rs`, `crates/rheon-core/tests/ewclass_first_rows.rs` and
+`ewclass_long_gap.rs`, and `tests/test_ew_class_predictive.py` hold the new definition.
