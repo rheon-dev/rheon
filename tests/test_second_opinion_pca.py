@@ -14,6 +14,9 @@
   the incremental SVD is that covariance's eigendecomposition.
 - **``scipy.linalg.eigh``** of ``np.cov(x, aweights=u, bias=True)``, a
   second path to the same covariance.
+- **``ew_cov(pca=)``**, whose components are held to scipy's ``eigh`` by its
+  own tests: the variances and shares of tied components, whose directions
+  no library agrees on.
 - **``scipy.stats.chi2``**: the gate's critical value.
 - **Convergence of CCIPCA and Oja's rule** to ``PCA``'s subspace by
   ``scipy.linalg.subspace_angles``: statistical, on separated spectra, the
@@ -59,14 +62,13 @@ def frame(x: np.ndarray, w: np.ndarray | None = None) -> pl.DataFrame:
 
 
 def emitted(out: pl.DataFrame, t: int, r: int, k: int):
-    """Row ``t``'s components: ``(loadings r x k, variances, shares)``, or
-    ``None`` where any is withheld."""
+    """Row ``t``'s components: ``(loadings r x k, variances, shares)``, the
+    loadings ``None`` where any is withheld."""
     load = np.array([[out[f"pc{j}_loading_x{i}"][t] for i in range(k)] for j in range(r)])
-    var = np.array([out[f"pc{j}_var"][t] for j in range(r)])
-    share = np.array([out[f"pc{j}_share"][t] for j in range(r)])
-    if any(v is None for v in load.ravel()) or any(v is None for v in var):
-        return None
-    return load.astype(float), var.astype(float), share.astype(float)
+    var = np.array([out[f"pc{j}_var"][t] for j in range(r)], dtype=float)
+    share = np.array([out[f"pc{j}_share"][t] for j in range(r)], dtype=float)
+    held = any(v is None for v in load.ravel())
+    return None if held else load.astype(float), var, share
 
 
 def angle(a: np.ndarray, b: np.ndarray) -> float:
@@ -98,14 +100,16 @@ def test_the_svd_is_incremental_pca_row_by_row(k, r, seed):
     compared = 0
     for t in range(q, 1200):
         got = emitted(out, t, r, k)
-        if got is not None and t % 5 == 0:
+        # The variances from the first row they are written, r + 1 rows in.
+        if t > r and t % 5 == 0:
             load, var, share = got
-            worst_angle = max(worst_angle, angle(load, ipca.components_[:r]))
+            if load is not None:
+                worst_angle = max(worst_angle, angle(load, ipca.components_[:r]))
+                compared += 1
             ev = ipca.explained_variance_[:r]
             worst_var = max(worst_var, float(np.max(np.abs(var - ev) / ev)))
             ratio = ipca.explained_variance_ratio_[:r]
             worst_var = max(worst_var, float(np.max(np.abs(share - ratio) / ratio)))
-            compared += 1
         ipca.partial_fit(x[t : t + 1])
     assert compared > 150
     assert worst_angle < TOL_ANGLE, worst_angle
@@ -148,16 +152,16 @@ def test_the_full_svd_is_pca_of_the_weighted_rows(lam, seed):
         bessel = n_kish / (n_kish - 1)
         for j in range(k):
             var = out[f"pc{j}_var"][t]
-            if var is None:
+            share = out[f"pc{j}_share"][t]
+            assert abs(share - pca.explained_variance_ratio_[j]) < TOL_VAR, (t, j)
+            assert abs(var - bessel * vals[j]) / vals[j] < TOL_VAR, (t, j)
+            if out[f"pc{j}_score"][t] is None:
                 continue
             load = np.array([out[f"pc{j}_loading_x{i}"][t] for i in range(k)])
             got = float(
                 scipy.linalg.subspace_angles(load[:, None], pca.components_[j][:, None]).max()
             )
             assert got < TOL_ANGLE, (t, j, got)
-            share = out[f"pc{j}_share"][t]
-            assert abs(share - pca.explained_variance_ratio_[j]) < TOL_VAR, (t, j)
-            assert abs(var - bessel * vals[j]) / vals[j] < TOL_VAR, (t, j)
             checked += 1
     assert checked >= 40, checked
 
@@ -166,14 +170,32 @@ def test_the_gates_critical_value_is_chi_squared_at_one_percent():
     assert abs(scipy.stats.chi2.ppf(0.99, 2) - 9.210340371976184) < 1e-12
 
 
+@pytest.mark.parametrize("lam", [1.0, 0.98])
+def test_tied_variances_are_the_exact_decompositions(lam):
+    """Four columns, the first three of one spread: each variance and share is
+    ``ew_cov``'s exact one on every row that writes it, the tied ones too,
+    whose directions stay withheld on most rows."""
+    x = stream(1500, [4.0, 4.0, 4.0, 1.0], seed=907)
+    cols = [f"x{i}" for i in range(4)]
+    pc = rp.spec.pca("pc", features=cols, n_components=4, lam=lam)
+    cov = rp.spec.ew_cov("cov", features=cols, stats=[], pca=4, lam=lam)
+    out = rp.ModelBank([pc, cov]).fit_predict(frame(x))
+    a, b = out["pc"].struct.unnest().slice(10), out["cov"].struct.unnest().slice(10)
+    for j in range(4):
+        var, want = a[f"pc{j}_var"].to_numpy(), b[f"pc{j}_var"].to_numpy()
+        assert np.abs(var / want - 1).max() < TOL_VAR, j
+        assert (a[f"pc{j}_share"] - b[f"pc{j}_share"]).abs().max() < TOL_VAR, j
+    assert a["pc1_score"].null_count() > 0.9 * len(a)
+
+
 def test_the_gate_holds_its_size_on_heavy_tailed_rows():
     """Anderson's statistic is ``1 + kappa`` times a chi-squared on an
     elliptical law (Muirhead and Waternaux, 1980). Two tied columns drawn
     from scipy's multivariate t at 5 degrees of freedom (``kappa = 2``), 600
-    streams of 300 rows: the unscaled statistic on each stream's batch
+    streams of 300 rows: the statistic alone on each stream's batch
     eigenvalues passes 9.21 on far more than 1% (about 13% measured), and
-    the gate, which scales by the rows' own kurtosis, writes the tied
-    component on the last row of about 1%."""
+    the gate, which also asks the gap to pass its own error, writes the tied
+    direction on the last row of at most about 1%."""
     streams, n = 600, 300
     rng = np.random.default_rng(584)
     x = scipy.stats.multivariate_t(loc=[0.0, 0.0], shape=np.eye(2), df=5).rvs(
@@ -189,7 +211,8 @@ def test_the_gate_holds_its_size_on_heavy_tailed_rows():
     s = rp.spec.pca("p", features=["x0", "x1"], n_components=1, group="g", half_life=INF)
     out = rp.ModelBank([s]).fit_predict(df).unnest("p")
     last = out.with_columns(g=df["g"]).group_by("g", maintain_order=True).last()
-    written = last["pc0_var"].is_not_null().sum()
+    written = last["pc0_score"].is_not_null().sum()
+    assert last["pc0_var"].null_count() == 0
     assert unscaled / streams > 0.08, unscaled
     assert written / streams < 0.025, written
 
@@ -226,9 +249,9 @@ def _loadings(method: str, half_life: float, seed: int) -> tuple[np.ndarray, np.
         half_life=half_life,
     )
     out = rp.ModelBank([s]).fit_predict(frame(x)).unnest("p")
-    got = emitted(out, 19_999, 2, k)
-    assert got is not None, (method, seed)
-    return x, got[0]
+    load = emitted(out, 19_999, 2, k)[0]
+    assert load is not None, (method, seed)
+    return x, load
 
 
 ledger.guard(

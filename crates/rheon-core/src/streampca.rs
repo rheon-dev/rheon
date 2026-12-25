@@ -863,7 +863,7 @@ impl Gaps<'_> {
     /// kept above and below it.
     fn separated(&self, j: usize) -> bool {
         let lj = self.vals[j];
-        if !(self.n > 1.0 && lj.is_finite() && self.floor.is_finite() && lj > self.floor) {
+        if !(self.n > 1.0 && lj.is_finite() && lj > self.floor) {
             return false;
         }
         (j == 0 || self.apart(j, j - 1)) && (j + 1 >= self.vals.len() || self.apart(j, j + 1))

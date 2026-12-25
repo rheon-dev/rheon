@@ -420,3 +420,29 @@ fn the_gate_holds_its_size_at_a_tie_of_every_direction() {
         assert!(mean.iter().all(|w| *w < 0.015), "{df:?}: {mean:?}");
     }
 }
+
+/// The trace's rounding, at or below which a direction has no variance, is
+/// `k` roundings of it; and what a component alone (no neighbor) needs: two
+/// rows' worth of weight, and a variance past that and inside the doubles.
+#[test]
+fn a_component_alone_needs_a_variance_past_the_traces_rounding() {
+    let m = model(4, 1, PcaMethod::Svd, Decay::Lam(1.0));
+    assert_eq!(m.gaps(10.0, 0.5).floor, 2.0 * f64::EPSILON);
+    let alone = |l: f64, n: f64, floor: f64| {
+        Gaps {
+            vals: &[l],
+            fourth: &[1.0],
+            scale: 0,
+            n,
+            floor,
+        }
+        .separated(0)
+    };
+    assert!(alone(1.0, 1.5, 0.5));
+    assert!(!alone(1.0, 1.0, 0.5));
+    assert!(!alone(0.5, 1.5, 0.5));
+    assert!(alone(0.5_f64.next_up(), 1.5, 0.5));
+    assert!(!alone(f64::INFINITY, 1.5, 0.5));
+    assert!(!alone(1.0, 1.5, f64::INFINITY));
+    assert!(!alone(1.0, 1.5, f64::NAN));
+}
