@@ -29,14 +29,6 @@ why = """no weight is below 0, so a `ksum` of 0 is every weight 0, and then \
 
 [[equivalent]]
 file = "crates/rheon-core/src/dynamic_factor/start.rs"
-function = "fit"
-mutation = "replace > with >="
-line_has = "if stat > 0.0 && crate::special::chi2_sf(stat, df) <= level {"
-why = """at a statistic of 0 the upper tail is 1, above every level (at most \
-0.0005), so the fit is held either way"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/dynamic_factor/start.rs"
 function = "pca_start"
 mutation = "replace > with >="
 line_has = "if wsum > 0.0 && lin::chol(&sxx, rp, &mut lx) {"
