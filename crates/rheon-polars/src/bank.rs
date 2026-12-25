@@ -4250,3 +4250,21 @@ mod broken_tests;
 
 #[cfg(test)]
 mod bt_tests;
+
+#[cfg(test)]
+mod withheld_tests;
+
+#[cfg(test)]
+mod restart_tests;
+
+#[cfg(test)]
+mod new_bank_refusals_tests;
+
+#[cfg(test)]
+mod smoothed_tests;
+
+#[cfg(test)]
+mod cap_asked_tests;
+
+#[cfg(test)]
+mod new_bank_settings_tests;

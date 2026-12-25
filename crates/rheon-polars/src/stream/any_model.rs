@@ -854,7 +854,11 @@ impl AnyModel {
         match self {
             AnyModel::Rls(m) => m.take_started_again(),
             AnyModel::Krls(m) => m.take_started_again(),
-            _ => false,
+            _ => {
+                #[cfg(test)]
+                ASKED_IN_VAIN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                false
+            }
         }
     }
 
@@ -1537,3 +1541,10 @@ mod counted_tests {
 
 #[cfg(test)]
 mod wrapper_tests;
+
+/// For the tests: the calls of [`AnyModel::take_started_again`] on a kind
+/// that never starts again. A row asks only a kind that may
+/// ([`AnyModel::may_start_again`]), so this stays 0.
+#[cfg(test)]
+pub(super) static ASKED_IN_VAIN: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
