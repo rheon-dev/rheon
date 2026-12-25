@@ -1,0 +1,9 @@
+crates/rheon-core/src/kalman.rs:2803:35: replace > with == in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2803:35: replace > with < in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2803:53: replace <= with > in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2803:82: replace || with && in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2811:54: replace || with && in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2858:71: replace / with % in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2858:71: replace / with * in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2858:78: replace * with + in Kalman::discount_factors_with_f
+crates/rheon-core/src/kalman.rs:2858:78: replace * with / in Kalman::discount_factors_with_f
