@@ -23,3 +23,5 @@ It is caught by a test of that value once the fault is fixed.
 - `quick.sh --extended`: stops at its static checks on one failure,
   `lasso.rs` at 260,809 bytes (cap 260,000), the size it has in the batch's
   brief commit. The Rust and Python tests it plans are being run by hand.
+- At 12:21 UTC: 4,546 `rheon-core` tests (extended included) had passed with
+  no failure, and the rest were running.
