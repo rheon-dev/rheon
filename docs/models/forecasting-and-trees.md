@@ -1039,7 +1039,7 @@ Online bagging (Oza and Russell, 2001) of a base regression model: `n_models` co
 | **The base** | A model table: `ewridge`, `rls`, `lasso` (one penalty), `ftrl`, `sgd`, `glm` (no `offset` or `exposure`), `pa`, `huber`, `quantile`, `expectile`, `isotonic`, `krls`, `amrules`, `hoeffding_tree_regressor`, `hat_regressor` or `sgt_regressor`. A base that draws random numbers of its own (`hat_regressor`'s `bootstrap_sampling`) draws from a separate stream in each copy, and a replacement takes a stream no copy has used; its `seed` is the wrapper's unless its table sets one. |
 | **Cost & state** | A row reads and steps each copy `k` times for its draw `k` and steps a detector a copy. The wrapper holds `64` bytes, the base once, per copy `8` bytes and its detector's `1,040`, and a weight a target; the rest of `max_state_bytes` (default 256 KiB) is split equally among the copies. |
 | **Decay & window** | The spec's `half_life` or `lam` is the base's, and the wrapper's own sums take the same factor; `weight_sum` is the base's own to the bit, whatever the copies draw. Refuses `window_size`. |
-| **Warm-up & gates** | Default `min_weight` is the base's, held by the wrapper on each target's own weight; the copies hold none. |
+| **Warm-up & gates** | Default `min_weight` is the base's, a count of rows: the wrapper holds it against Kish's $(\sum w)^2/\sum w^2$ of each target's own rows, and one you give against their weight. The copies hold none. |
 
 Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.online_bagging_regressor), and output fields in [OUTPUTS.md](../OUTPUTS.md#online_bagging_regressor). Its parameter names are river's `ensemble.BaggingRegressor`'s.
 
