@@ -303,6 +303,14 @@ fn left_bin_series(a: f64, z: f64) -> Option<(f64, f64)> {
 /// Panels [`gamma_positive_bin_gl`] takes over one bin.
 const MAX_PANELS: f64 = 16.0;
 
+#[cfg(test)]
+thread_local! {
+    /// The range and the panel count of this thread's last
+    /// [`gamma_positive_bin_gl`].
+    static PANELS_LAID: std::cell::Cell<(f64, f64, usize)> =
+        const { std::cell::Cell::new((0.0, 0.0, 0)) };
+}
+
 /// The part of `[ua, ub]` outside which the density of `u = ln z`, `exp(a u −
 /// e^u)`, is under `e^−40` of its largest within.
 ///
@@ -353,6 +361,8 @@ fn gamma_positive_bin_gl(a: f64, za: f64, zb: f64) -> Option<(f64, f64, f64)> {
     };
     let width = ub - ua;
     let panels = wanted(ua, ub).clamp(1.0, MAX_PANELS) as usize;
+    #[cfg(test)]
+    PANELS_LAID.with(|laid| laid.set((ua, ub, panels)));
     let step = width / panels as f64;
     let lg = ln_gamma(a);
     let psi = digamma(a);
@@ -570,6 +580,8 @@ impl Family2 for GammaLattice {
 
 #[cfg(test)]
 mod mutant_tests;
+#[cfg(test)]
+mod panel_tests;
 
 #[cfg(test)]
 mod tests {
