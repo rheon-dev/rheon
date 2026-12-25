@@ -296,3 +296,134 @@ fn an_unscented_step_past_the_clip_gives_way_to_the_iterated_one() {
     let (ukf, ekf) = both(1.0, 0.0);
     assert!(ukf > 27.0 && ukf < 29.0 && ekf < 5.0, "{ukf} {ekf}");
 }
+
+/// Rows whose Newton steps close on the mode quadratically end there without
+/// a bracket, each found by a search over random rows: a step at the index's
+/// rounding ends the search, and backtracking stops at that rounding too.
+#[test]
+fn a_row_whose_steps_converge_is_not_bracketed() {
+    let of = |obs: KalmanObs, eta: f64, v: f64, y: f64, w: f64, phi: f64| Case {
+        obs,
+        eta,
+        v,
+        y,
+        w,
+        phi,
+    };
+    let gaussian = obs(KalmanFamily::Gaussian, KalmanLink::Log, None);
+    for case in [
+        of(
+            gaussian.clone(),
+            -16.617_590_856_912_68,
+            0.014_830_329_057_217_36,
+            101_284_690_284.207_93,
+            0.668_462_387_590_390_3,
+            0.053_067_431_339_686_61,
+        ),
+        of(
+            gaussian.clone(),
+            10.324_531_297_164_22,
+            870.738_771_613_927_6,
+            3_035_759_686_674.311_5,
+            18.536_956_836_039_238,
+            0.031_675_504_639_890_44,
+        ),
+        of(
+            obs(KalmanFamily::Gamma, KalmanLink::Inverse, None),
+            0.292_051_287_828_250_96,
+            6.610_408_007_743_194,
+            847_333_533_973.544_4,
+            1.400_458_065_156_498_8,
+            0.019_303_940_527_394_075,
+        ),
+        of(
+            obs(KalmanFamily::Tweedie, KalmanLink::Log, Some(1.5)),
+            -16.069_642_698_286_422,
+            750.619_559_346_806_5,
+            43_418_824.228_939_064,
+            0.050_095_605_430_298_666,
+            0.062_033_387_395_189_175,
+        ),
+        of(
+            obs(KalmanFamily::Tweedie, KalmanLink::Power, Some(1.5)),
+            0.211_371_005_220_654_22,
+            0.103_537_410_411_426_06,
+            238_042_907_843.224_5,
+            33.722_556_754_623_56,
+            0.028_443_218_217_767_04,
+        ),
+    ] {
+        let (e, _, n) = mode_and_brackets(case.clone());
+        assert_eq!(n, 0, "eta {} -> {e}", case.eta);
+    }
+}
+
+/// `e` is the first minimum downhill of the prior: the slope keeps its sign
+/// from the prior to it, and changes there.
+fn assert_first_minimum(case: &Case, e: f64) {
+    let start = case.slope(case.eta).signum();
+    let h = 1e-6 * (1.0 + e.abs());
+    for i in 0..2000 {
+        let t = case.eta + (e + h * start - case.eta) * f64::from(i) / 2000.0;
+        assert_eq!(
+            case.slope(t).signum(),
+            start,
+            "{}: {t} before {e}",
+            case.eta
+        );
+    }
+    assert!(case.slope(e + h * start).signum() == start, "{e}");
+    assert!(case.slope(e - h * start).signum() == -start, "{e}");
+}
+
+/// Where an objective has two minima, the search ends at the one first
+/// downhill of the prior, however far the other lies and however much lower.
+#[test]
+fn a_row_with_two_minima_ends_at_the_one_first_downhill() {
+    let gaussian = obs(KalmanFamily::Gaussian, KalmanLink::Log, None);
+    let of = |obs: KalmanObs, eta: f64, v: f64, y: f64, w: f64, phi: f64| Case {
+        obs,
+        eta,
+        v,
+        y,
+        w,
+        phi,
+    };
+    for case in [
+        of(
+            gaussian.clone(),
+            2.101_048_788_762_005_5e-5,
+            7.610_872_210_716_831e-17,
+            9_778_267_307_469.727,
+            25.137_081_192_246_296,
+            0.052_163_610_132_466_92,
+        ),
+        of(
+            obs(KalmanFamily::Tweedie, KalmanLink::Log, Some(2.5)),
+            1.226_552_643_630_874_7,
+            0.096_606_522_696_110_54,
+            2.564_457_398_140_61e-12,
+            11.827_051_332_445_256,
+            0.935_316_717_040_510_8,
+        ),
+    ] {
+        let (e, _, _) = mode_and_brackets(case.clone());
+        assert_first_minimum(&case, e);
+    }
+    // Minima 0.43 and 6.79 above the prior, the bracket alone.
+    let case = of(
+        gaussian,
+        -2.029_040_105_827_729_4,
+        0.017_805_782_615_706_71,
+        119.632_612_645_206_5,
+        1.0,
+        1.0,
+    );
+    let c = case.clone();
+    let (delta, _, _) = within_the_time(move || {
+        let mu = c.obs.mean_libm(c.eta).expect("a mean").1;
+        c.row().bracketed(0.0, mu).expect("a bracket")
+    });
+    assert!(delta < 1.0, "{delta}");
+    assert_first_minimum(&case, case.eta + delta);
+}
