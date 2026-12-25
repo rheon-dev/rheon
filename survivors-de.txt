@@ -1,7 +1,5 @@
 crates/rheon-core/src/rls.rs:735:22: replace > with >= in downdate
 crates/rheon-core/src/rls.rs:735:58: replace > with >= in downdate
-crates/rheon-core/src/rls.rs:959:9: replace Rls::set_prior_unit with ()
-crates/rheon-core/src/rls.rs:959:30: replace != with == in Rls::set_prior_unit
 crates/rheon-core/src/rls.rs:1044:37: replace || with && in Rls::learn_unit
 crates/rheon-core/src/rls.rs:1044:30: replace != with == in Rls::learn_unit
 crates/rheon-core/src/rls.rs:1044:46: replace != with == in Rls::learn_unit
