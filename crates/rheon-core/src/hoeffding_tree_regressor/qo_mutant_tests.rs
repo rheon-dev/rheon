@@ -493,7 +493,10 @@ fn freezing_sets_the_radius_from_the_scale_and_keeps_levels_apart() {
     assert!(o.freeze_if_provisional(8));
     let a = o.adaptive.unwrap();
     assert!(!a.provisional);
-    assert!(a.radius <= 1.0 && pow2_floor(a.radius) <= a.radius);
+    assert_eq!(
+        a.radius, 1.0,
+        "the scale, about 1.37, capped at the gap of 1"
+    );
     assert_eq!(o.slots.len(), 4);
     assert!(!o.freeze_if_provisional(8), "already frozen");
     let mut fixed = fed_fixed(&[0.0, 1.0], 1.0, 8);
@@ -506,15 +509,14 @@ fn freezing_sets_the_radius_from_the_scale_and_keeps_levels_apart() {
 fn freezing_a_grid_coarsens_it_toward_the_scale() {
     let xs: Vec<f64> = (0..40).map(|i| f64::from(i) * 0.5).collect();
     let mut o = fed_adaptive(&xs, 8);
-    let before = o.adaptive.unwrap().radius;
-    assert!(o.is_provisional() && before > 0.0);
-    let scale = slots_x_scale(&o.slots).unwrap();
-    let want = pow2_nearest(scale).max(before);
-    let changed = o.freeze_if_provisional(8);
-    assert_eq!(o.adaptive.unwrap().radius, want);
-    assert_eq!(changed, want > before);
+    // Five buckets of 8 rows at radius 4, their means 1.75 and every 4 on:
+    // the quantile half range is about 6.83, and 8 / 8 times it is nearest 8.
+    assert!(o.is_provisional());
+    assert_eq!(o.adaptive.unwrap().radius, 4.0);
+    assert!(o.freeze_if_provisional(8));
+    assert_eq!(o.adaptive.unwrap().radius, 8.0);
     assert!(!o.is_provisional());
-    assert!(o.slots.len() >= 2);
+    assert_eq!(o.slots.iter().map(|s| s.idx).collect::<Vec<_>>(), [0, 1, 2]);
 }
 
 /// A child takes `8 / max_slots` times the parent buckets' scale, halved
@@ -522,15 +524,16 @@ fn freezing_a_grid_coarsens_it_toward_the_scale() {
 #[test]
 fn a_child_takes_its_radius_from_its_side_of_the_parent() {
     let o = fed_fixed(&[0.0, 1.0, 2.0, 3.0, 10.0, 11.0, 12.0, 13.0], 1.0, 16);
-    let c = DEFAULT_RADIUS_SPAN_SD / 16.0;
-    let want = |s: &[QoSlot]| c * slots_x_scale(s).unwrap();
-    assert_eq!(o.child_radius(16), want(&o.slots));
+    // With `q = Phi(-1)`, the half ranges are `7 - 8 q` for the eight and
+    // `2 - 4 q` for either four; times 8 / 16.
+    let q = 0.158_655_253_931_457_07;
+    let close = |got: f64, want: f64| assert!((got - want).abs() < 1e-12, "{got} {want}");
+    close(o.child_radius(16), 3.5 - 4.0 * q);
     let (l, r) = o.child_radii_split(4, 16);
-    assert_eq!(l, want(&o.slots[..4]));
-    assert_eq!(r, want(&o.slots[4..]));
+    close(l, 1.0 - 2.0 * q);
+    close(r, 1.0 - 2.0 * q);
     assert_eq!(o.child_radii_split(1, 16).0, 0.0);
-    // Two tight clusters far apart: the scale alone would bucket them
-    // together only if it were not halved until the ends part.
+    // Two clusters far apart: the child's radius parts them.
     let tight = fed_fixed(&[0.0, 100.0], 1.0, 4);
     let got = QoObserver::child_radius_from_slice(&tight.slots, 4);
     assert!(
@@ -1101,4 +1104,55 @@ fn a_threshold_between_huge_means_does_not_overflow() {
     let o = fed_fixed(&[0.5 * m, m], 1e300, 8);
     let got = o.best_split(0.0, false).unwrap();
     assert_eq!(got.threshold, 0.75 * m);
+}
+
+/// A feature just below 0 whose quotient underflows buckets at 0, not -1
+/// (`slot_index`), so a promotion starts and ends where the smallest gap puts
+/// it: at radius 4, with indices 0, 1 and 2.
+#[test]
+fn a_promotion_beside_a_value_just_below_zero_starts_at_the_gap() {
+    let o = fed_adaptive(&[-f64::from_bits(1), 2.0, 4.0, 6.0, 8.0], 4);
+    assert_eq!(o.adaptive.unwrap().radius, 4.0);
+    assert_eq!(o.slots.iter().map(|s| s.idx).collect::<Vec<_>>(), [0, 1, 2]);
+    assert_eq!(
+        o.slots.iter().map(|s| s.y_var.n).collect::<Vec<_>>(),
+        [2.0, 2.0, 1.0]
+    );
+}
+
+/// Two values one ulp apart whose quotients by a radius that is not a power
+/// of two round together: the walk that would part them halves seven times,
+/// to the floor, at the freeze and for a child alike.
+#[test]
+fn the_walk_that_cannot_part_two_values_halves_to_the_floor() {
+    let x1 = 1.0 - two(-53);
+    let want = (8.0 / 6.0) * two(-61);
+    let mut o = fed_adaptive(&[x1, 1.0], 6);
+    assert_eq!(QoObserver::child_radius_from_slice(&o.slots, 6), want);
+    assert!(o.freeze_if_provisional(6));
+    assert_eq!(o.adaptive.unwrap().radius, want);
+}
+
+/// A scale so small that `8 / max_slots` times it rounds to 0 sizes no grid:
+/// the freeze leaves the grid as it is.
+#[test]
+fn a_scale_too_small_to_size_a_grid_leaves_it() {
+    let u = f64::from_bits(1);
+    let mut o = QoObserver {
+        slots: vec![
+            new_slot(-1, -u, 0.0, 1.0, 1.0),
+            new_slot(0, u, 0.0, 1.0, 1.0),
+        ],
+        adaptive: Some(QoAdaptive {
+            radius: 1.0,
+            provisional: true,
+        }),
+    };
+    assert_eq!(slots_x_scale(&o.slots), Some(u));
+    assert!(!o.freeze_if_provisional(32));
+    assert_eq!(
+        o.adaptive.map(|a| (a.radius, a.provisional)),
+        Some((1.0, false))
+    );
+    assert_eq!(o.slots.len(), 2);
 }

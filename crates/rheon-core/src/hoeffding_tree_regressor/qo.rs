@@ -412,8 +412,12 @@ pub(crate) fn weighted_quantile_scale<T>(
     let weight_scale = if total_w > 0.0 && total_w.is_finite() {
         1.0
     } else {
+        // Extreme weight magnitude overflowed the sum; rescale by `1 / max_w`,
+        // leaving every weighted quantile mathematically identical.
         #[cfg(test)]
-        switches::RESCALES.with(|c| c.set(c.get() + 1)); // Sum overflowed: rescale by 1 / max_w.
+        {
+            switches::RESCALES.with(|c| c.set(c.get() + 1));
+        }
         let max_w = slots
             .iter()
             .map(&w_of)
@@ -548,7 +552,11 @@ pub(crate) struct QoObserver {
 fn slot_index_large(q: f64) -> i64 {
     let q = q.floor();
     #[cfg(test)]
-    switches::SLOW_INDEX.with(|c| c.set(c.get() + 1)); // `i64::MAX as f64` rounds up to 2^63.
+    {
+        switches::SLOW_INDEX.with(|c| c.set(c.get() + 1));
+    }
+    // `i64::MAX as f64` rounds up to 2^63; guard with `<` against it so
+    // `q as i64` is exact across the full `i64` range.
     const MAX_F: f64 = 9_223_372_036_854_775_808.0; // 2^63
     const MIN_F: f64 = -9_223_372_036_854_775_808.0; // -2^63
     if !q.is_finite() {
@@ -748,7 +756,9 @@ impl QoObserver {
             }
         }
         #[cfg(test)]
-        switches::SEARCHES.with(|c| c.set(c.get() + 1));
+        {
+            switches::SEARCHES.with(|c| c.set(c.get() + 1));
+        }
         self.update_w2_search(idx, x, y, w, w2_row, max_slots);
     }
 
