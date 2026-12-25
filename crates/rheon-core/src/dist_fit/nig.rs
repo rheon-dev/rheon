@@ -783,6 +783,8 @@ impl<const MEAN: bool> Family4 for NigFamily<MEAN> {
 }
 
 #[cfg(test)]
+mod definition_tests;
+#[cfg(test)]
 mod mutant_tests;
 #[cfg(test)]
 mod tests;

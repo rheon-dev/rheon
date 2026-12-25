@@ -2698,3 +2698,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod shape_tests;

@@ -449,6 +449,7 @@ fn nig_true() -> Theta {
 
 #[test]
 fn a_grid_sample_of_a_nig_is_recovered_and_identified() {
+    crate::dist_fit::tests::assert_nig_quadrature();
     let truth = nig_true();
     let rows = grid_sample(4_000, |p| nig::ppf(p, &truth));
     let (g, _, statuses) = fit_rows::<Nig>(&rows, None);
@@ -468,6 +469,7 @@ fn a_grid_sample_of_a_nig_is_recovered_and_identified() {
 
 #[test]
 fn the_nig_trusted_score_tracks_the_exact_gradient_without_decay() {
+    crate::dist_fit::tests::assert_nig_quadrature();
     let truth = nig_true();
     let rows = grid_sample(3_000, |p| nig::ppf(p, &truth));
     let (g, _, _) = fit_rows::<Nig>(&rows, None);
@@ -493,6 +495,7 @@ fn the_nig_trusted_score_tracks_the_exact_gradient_without_decay() {
 
 #[test]
 fn a_zero_weight_row_leaves_a_nig_fit_as_it_was() {
+    crate::dist_fit::tests::assert_nig_quadrature();
     let rows = grid_sample(1_000, |p| nig::ppf(p, &nig_true()));
     let (mut g, _, _) = fit_rows::<Nig>(&rows, None);
     let before = g.clone();
