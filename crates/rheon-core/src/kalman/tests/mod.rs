@@ -2753,6 +2753,11 @@ mod review;
 mod smooth;
 // Task 497's EKF and UKF nonlinear observation filters.
 mod nonlinear;
+// The index held to the link's clip, a late target's level, and the
+// iterated step's mode.
+mod clip_tests;
+mod late_level_tests;
+mod mode_tests;
 // Task 519's coef_prior, emit_loglik and emit_mahal.
 mod extras;
 // Review 584's M1-2 and M1-4: the noise estimate is the model's noise, and
@@ -2774,6 +2779,7 @@ mod merwe_guards;
 
 mod discount;
 mod gate;
+mod gate_survivor_tests;
 mod gram_leverage;
 mod internals;
 // PLAN 795: a slot a re-map cannot carry is re-opened, never pinned.

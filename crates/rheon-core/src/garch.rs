@@ -1438,6 +1438,8 @@ mod dist_oracle_tests;
 #[cfg(test)]
 mod horizons_def_tests;
 #[cfg(test)]
+mod linalg_oracle_tests;
+#[cfg(test)]
 mod mutant_tests;
 #[cfg(test)]
 mod review_584_tests;

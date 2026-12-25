@@ -1566,3 +1566,7 @@ mod prior_tests {
         assert!(held.view.is_none());
     }
 }
+
+#[cfg(test)]
+#[path = "label_delay_held_tests.rs"]
+mod held_tests;

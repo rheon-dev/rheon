@@ -313,3 +313,6 @@ wired_wrapper!(
     n_targets = |_| 1,
     n_outputs = |m| 1 + m.0.n_classes()
 );
+
+#[cfg(test)]
+mod mutant_q_tests;

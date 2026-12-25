@@ -50,8 +50,11 @@
 //! t = x + η (x³+x)/4 + η² (5x⁵+16x³+3x)/96 + η³ (3x⁷+19x⁵+17x³−15x)/384
 //! ```
 //!
-//! whose error is of order `η⁴`, below `10⁻¹⁷` there; the CDF inverts that
-//! expansion by Newton steps on `x`.
+//! whose error is `η⁴` times a polynomial of degree 9 in `x`: below the
+//! rounding in the middle, and growing in the tail. At `η = 10⁻⁵` the CDF,
+//! which inverts the expansion by Newton steps on `x`, is off by `9·10⁻¹⁴` of
+//! its value at `t = −10` and by `4·10⁻⁸` of it at `t = −37`, where it is
+//! about `10⁻²⁹⁸`.
 //!
 //! **Expected shortfall** (lower tail, `ν > 1`): `E[Z | Z ≤ t_α] =
 //! −(ν + t_α²)/(ν − 1) f(t_α)/α = −(1 + η t_α²)/(1 − η) f(t_α)/α`.
@@ -319,7 +322,13 @@ pub(crate) fn cdf(z: f64, eta: f64) -> f64 {
             let d2 = ((25.0 * x2 + 48.0) * x2 + 3.0) / 96.0;
             let d3 = (((21.0 * x2 + 95.0) * x2 + 51.0) * x2 - 15.0) / 384.0;
             let d = 1.0 + eta * (d1 + eta * (d2 + eta * d3));
-            x -= (expand(x, eta) - z) / d;
+            let step = (expand(x, eta) - z) / d;
+            if !step.is_finite() {
+                // `x⁷` is past the doubles, and `x` far past where the
+                // normal's own function is 0 or 1.
+                break;
+            }
+            x -= step;
         }
         return norm_cdf(x);
     }
@@ -410,6 +419,8 @@ pub(crate) fn lower_es(alpha: f64, eta: f64) -> f64 {
     -(1.0 + eta * t * t) / (1.0 - eta) * ratio
 }
 
+#[cfg(test)]
+mod mutant_ao_tests;
 #[cfg(test)]
 mod mutant_tests;
 #[cfg(test)]

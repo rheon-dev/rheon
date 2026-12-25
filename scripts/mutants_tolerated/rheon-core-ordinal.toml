@@ -1,0 +1,312 @@
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "density_deriv_diff"
+mutation = "replace < with <="
+line_has = "if d < 0.1 {"
+kind = "rounding"
+why = """at a gap of exactly 0.1 the quadrature of `f''` is taken for the difference of \
+the ends' `f'`: the two differ by under 1e-13 of the difference, under all three links"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "density_deriv_diff"
+mutation = "replace < with <="
+line_has = "OrdinalLink::Probit => d * mid.abs().max(1.0) < 1.0,"
+kind = "rounding"
+why = """at `d·max(|mid|, 1) == 1` exactly the quadrature is taken for the difference \
+of the ends' `f'`: at d = 1/16, mid = ±16 the two differ by 1e-13 of the difference"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "density_deriv_diff"
+mutation = "replace * with /"
+line_has = "OrdinalLink::Probit => d * mid.abs().max(1.0) < 1.0,"
+kind = "below-error"
+why = """the quadrature is then taken for every gap under 0.1, where past \
+`d·|mid| == 1` the difference of the ends' `f'` was: `f` varies by at most `e^1.9` \
+over such a gap before it underflows (|mid| <= 38), which 8 points integrate to the \
+rounding, so the two forms agree to about 1e-13"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "density_deriv_diff"
+mutation = "replace < with <="
+line_has = "OrdinalLink::Cloglog => mid < 7.0 && mid.exp() * (0.5 * d) < 1.0,"
+columns = [72]
+kind = "rounding"
+why = """at `e^mid d/2 == 1` to the bit the quadrature is taken for the difference of the ends' `f'` \
+(thresholds 3.1672712686750337 and 3.248168731324966 meet it): 2.216112607754348e-8 against \
+2.2161126077543606e-8, 6e-15 of the value apart"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "b_minus_a"
+mutation = "replace < with <="
+line_has = """            let mid = 0.5 * (u_a + u_b);
+            if d * mid.abs().max(1.0) < 1.0 {"""
+kind = "rounding"
+why = """at `d·max(|mid|, 1) == 1` exactly the quadrature is taken for `b − a`: the two differ by 2e-14 of the value at mid 16, 5e-13 at 64, 8e-11 at 1,024, 2e-7 at 65,536 and 9e-5 at 2^20, where the `b − a` side is the one that is off (the quadrature is right to 4e-16)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "b_minus_a"
+mutation = "replace < with <="
+line_has = "if d < 0.1 && mid < 700.0 {"
+columns = [18]
+kind = "rounding"
+why = """at a gap of exactly 0.1 the quadrature is taken for `b − a`: the two differ by under 1e-13 of `A + B` (2.6e-12 of the difference itself at mid 0.0022, where it nears 0)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "b_minus_a"
+mutation = "replace < with <="
+line_has = "if em * h < 1.0 {"
+kind = "rounding"
+why = """at `e^mid d/2 == 1` to the bit the quadrature is taken for `b − a`: 6e-16 of the value apart at thresholds 3.1672712686750337 and 3.248168731324966, and up to 2.4e-4 at mid 28, d 1.09e-12"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "b_minus_a"
+mutation = "replace <= with >"
+line_has = "let num = if dp <= 0.0 {"
+kind = "rounding"
+why = """the two forms, `e^lo (e^dp − 1)` and `−e^hi (e^−dp − 1)`, are one number, \
+`hi = lo + dp`, and `|dp|` is under 3 here: they differ under 1e-13 of the value \
+(`a_narrow_class_about_the_mode_keeps_the_digits_of_its_score` holds either)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "inv_mills_neg"
+mutation = "replace > with =="
+line_has = "if z > 1e8 {"
+kind = "rounding"
+why = """past `z = 1e8` the continued fraction gives the early return's `(z, 1/z, 1)` to \
+1 ulp (200,000 `z` up to 1e308); they part only at `z = ∞`, which no class with a \
+probability reaches"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "inv_mills_neg"
+mutation = "replace > with >="
+line_has = "if z > 1e8 {"
+kind = "rounding"
+why = "at `z == 1e8` the continued fraction and the early return agree to 1 ulp"
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "probit_observed_mid"
+mutation = "replace < with <="
+line_has = """    }
+    if d * mid.abs().max(1.0) < 1.0 {"""
+kind = "rounding"
+why = """at `d·max(|mid|, 1) == 1` exactly the quadrature is taken for the closed forms: \
+the two differ by under 8e-13 of each curvature (measured at mids from −40 to 25)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "probit_observed_mid"
+mutation = "replace < with <="
+line_has = """    }
+    if u_b < -8.0 {"""
+kind = "rounding"
+why = """at `u_b == −8` exactly the lower tail's form is taken for the direct one: they \
+differ by under 4e-13 of each curvature (widths 0.13 to 10)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "probit_observed_mid"
+mutation = "replace > with >="
+line_has = """    }
+    if u_a > 8.0 {"""
+kind = "rounding"
+why = """at `u_a == 8` exactly the upper tail's form is taken for the direct one: they \
+differ by under 4e-13 of each curvature (widths 0.13 to 10)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "observed"
+mutation = "replace < with <="
+line_has = "let delta = if u_b - u_a < 1.0 {"
+kind = "rounding"
+why = "at `u_b − u_a == 1` exactly both forms of `e^{u_b} − e^{u_a}` hold every digit but the last"
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "observed"
+mutation = "replace || with &&"
+line_has = "if !delta.is_finite() || delta >= 40.0 {"
+kind = "rounding"
+why = """a finite `delta >= 40` then takes `(a·(1 − delta·q), b·(delta·(1 + q) − 1), a·b)` \
+with `q = 1/expm1(delta) < 5e-18`: within 2 ulps of `(a, b·(delta − 1), a·b)`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "observed"
+mutation = "replace < with <="
+line_has = "let beta = if u_b < -8.0 {"
+kind = "rounding"
+why = """at `u_b == −8` exactly the continued fraction is taken for `b·(b + u_b)`: the two \
+differ by under 1e-13 of the curvature"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "observed"
+mutation = "replace > with >="
+line_has = "let alpha = if u_a > 8.0 {"
+kind = "rounding"
+why = """at `u_a == 8` exactly the continued fraction is taken for `a·(a − u_a)`: the two \
+differ by under 1e-13 of the curvature"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "observed"
+mutation = "delete -"
+line_has = "inv_mills_neg(-u_a).2"
+kind = "rounding"
+why = """`(b0, cf)` is odd in `z` to the bit, so the product `b0·cf` is the same for `u_a` \
+as for `−u_a` up to 1e8; past it the loop at `−z` gives the early return's 1 to 1 ulp"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "Ordinal::step_fit"
+mutation = "replace < with <="
+line_has = "if w.d[j] < 0.0 && floor.is_finite() && w.cand[j].exp() < floor {"
+columns = [77]
+kind = "tie"
+why = """at `e^cand == floor` to the bit, `max(cand, ln floor)` is `cand` or its \
+neighbour: the two part by one ulp of a gap's logarithm"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "<impl OnlineModel for Ordinal>::step_row_into"
+mutation = "replace && with ||"
+line_has = "&& held + weight != weight"
+kind = "below-error"
+why = """the two part only on a row whose weight passes the weight held over the machine epsilon, \
+where the original takes `unit_old` for `sp`. There `held/w` is under half an eps, and the \
+cut variances `Q_pre - BPB` the multiplier scales are smaller than the rounding of the `1 - \
+wS` they come from: noise under either. At the default ridge the shift is below the \
+gradient's rounding (rows of 1e17, 1e20 and 1e40: the same bits). At ridge 4e-11, under \
+decay, a row of 1e17 with next to no curvature reads cut variances of 8e-13 where the \
+history's are 0.06, and the parameters part by up to 3e-6 of their size"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "<impl OnlineModel for Ordinal>::step_row_into"
+mutation = "replace && with ||"
+line_has = "&& self.w_d2 > 0.0"
+kind = "below-error"
+why = """the two part only on a row whose weight passes the weight held over the machine epsilon, \
+where the original takes `unit_old` for `sp`. There `held/w` is under half an eps, and the \
+cut variances `Q_pre - BPB` the multiplier scales are smaller than the rounding of the `1 - \
+wS` they come from: noise under either. At the default ridge the shift is below the \
+gradient's rounding (rows of 1e17, 1e20 and 1e40: the same bits). At ridge 4e-11, under \
+decay, a row of 1e17 with next to no curvature reads cut variances of 8e-13 where the \
+history's are 0.06, and the parameters part by up to 3e-6 of their size"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "<impl OnlineModel for Ordinal>::step_row_into"
+mutation = "replace && with ||"
+line_has = "&& self.class_w2 > 0.0"
+kind = "below-error"
+why = """the two part only on a row whose weight passes the weight held over the machine epsilon, \
+where the original takes `unit_old` for `sp`. There `held/w` is under half an eps, and the \
+cut variances `Q_pre - BPB` the multiplier scales are smaller than the rounding of the `1 - \
+wS` they come from: noise under either. At the default ridge the shift is below the \
+gradient's rounding (rows of 1e17, 1e20 and 1e40: the same bits). At ridge 4e-11, under \
+decay, a row of 1e17 with next to no curvature reads cut variances of 8e-13 where the \
+history's are 0.06, and the parameters part by up to 3e-6 of their size"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "apply_second_order"
+mutation = "replace > with >="
+line_has = "if dv_at_g.abs() > cap {"
+kind = "tie"
+why = """the two part only where a gap's change of variance is its cap to the bit, \
+two computed values; in the 497 times the arm was taken over the module's tests, \
+900 random states among them, none was at the cap"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/link.rs"
+function = "OrdinalLink::density_deriv"
+mutation = "replace && with ||"
+line_has = "if !(u.is_finite() && ld.is_finite() && ld > -745.0) {"
+columns = [46]
+kind = "below-error"
+why = """the two part only where `ld` is at or under -745, where `exp(ld)` is 0 or the \
+smallest subnormal: the mutant returns under 1e-320 where the guard returns 0"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/link.rs"
+function = "OrdinalLink::density_deriv"
+mutation = "replace > with >="
+line_has = "if !(u.is_finite() && ld.is_finite() && ld > -745.0) {"
+kind = "below-error"
+why = """the two part only at `ld == -745`, where `exp(ld)` is the smallest subnormal \
+and the mutant returns under 1e-320 where the guard returns 0"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/link.rs"
+function = "OrdinalLink::density_second_deriv"
+mutation = "replace > with >="
+line_has = "if !(ld.is_finite() && ld > -745.0) {"
+kind = "below-error"
+why = """the two part only at `ld == -745`, where `exp(ld)` is the smallest subnormal \
+and the mutant returns under 1e-317 where the guard returns 0"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "Problem<'_>::near_step_holds"
+mutation = "replace > with >="
+line_has = "dec + self.slope_at(params, cand, d, theta, cats, g, vel) > 0.0"
+kind = "tie"
+why = """a step whose two slopes sum to exactly 0 is taken instead of halved: one halving \
+of a step at a decrement under 1e-10 of the weight, under 1e-5 of a standard error"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "exact_scale"
+mutation = "replace && with ||"
+line_has = "while !f_hi.is_finite() && hi - lo > 1e-12 {"
+kind = "loop"
+why = """where the right end still reads no slope at a width of 1e-12 the bisection never \
+ends: the run times out"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "exact_scale"
+mutation = "replace || with &&"
+line_has = "if hi - lo <= 1e-12 || !f_hi.is_finite() {"
+kind = "below-error"
+why = """the passes go on inside a bracket already 1e-12 wide: over 21,000 seeded steps \
+4,697 end elsewhere, by at most 9.8e-13 of a scale in (0, 1]"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "exact_scale"
+mutation = "replace && with ||"
+line_has = "let t = if t > lo && t < hi { t } else { 0.5 * (lo + hi) };"
+kind = "rounding"
+why = """the interpolated `t` leaves the open bracket only by rounding onto an end: it is \
+then read there instead of at the middle, inside the same bracket; no step of 21,000 \
+seeded ones differs"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "exact_scale"
+mutation = "replace > with >="
+line_has = "let t = if t > lo && t < hi { t } else { 0.5 * (lo + hi) };"
+kind = "rounding"
+why = """a `t` rounded onto the lower end is read there instead of at the middle, inside \
+the same bracket; no step of 21,000 seeded ones differs"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "exact_scale"
+mutation = "replace < with <="
+line_has = "let t = if t > lo && t < hi { t } else { 0.5 * (lo + hi) };"
+kind = "rounding"
+why = """a `t` rounded onto the upper end is read there instead of at the middle, inside \
+the same bracket; no step of 21,000 seeded ones differs"""

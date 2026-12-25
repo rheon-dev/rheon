@@ -290,3 +290,7 @@ mod tests {
         assert_eq!(d.n(), 100.0);
     }
 }
+
+#[cfg(test)]
+#[path = "ddm_mutant_tests.rs"]
+mod mutant_tests;

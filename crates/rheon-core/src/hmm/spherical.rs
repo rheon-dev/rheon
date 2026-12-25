@@ -240,3 +240,7 @@ impl EwCovSpherical {
         self.w_sum *= lam;
     }
 }
+
+#[cfg(test)]
+#[path = "spherical/ae_tests.rs"]
+mod ae_tests;

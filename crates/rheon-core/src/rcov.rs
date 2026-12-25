@@ -1928,6 +1928,8 @@ impl crate::OnlineModel for Rcov {
 }
 
 #[cfg(test)]
+mod mutant_ao_tests;
+#[cfg(test)]
 mod mutant_tests;
 
 #[cfg(test)]

@@ -765,6 +765,7 @@ mod tests {
             0.0,
         ) {
             rows += 1;
+            assert!(rows < 100, "the switch never came");
         }
         let n = w.count();
         assert!((22.0..23.0).contains(&n), "{n}");
@@ -860,3 +861,9 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod mutant_tests;
+
+#[cfg(test)]
+mod late_tests;

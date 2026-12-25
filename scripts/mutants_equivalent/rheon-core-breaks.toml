@@ -189,7 +189,10 @@ file = "crates/rheon-core/src/breaks/read.rs"
 function = "chi2_isf_newton"
 mutation = "replace && with ||"
 line_has = "if !(x > 0.0 && x.is_finite()) {"
-why = "`x` is finite and above 0, or NaN, for which both forms refuse"
+why = """`x` is `clamp(w / 2, 2 w)` and never leaves `(0, ∞)` for a `w > 0`: at the largest `w` \
+that arrives (1.7e308 at `ν = 0.01` has a normal tail) `w ((a − 1) − w / 2)` \
+overflows to `−∞` and the clamp gives `w / 2`, and at the least, `x ≥ w > 0`. A NaN \
+is refused by both forms"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/breaks/read.rs"

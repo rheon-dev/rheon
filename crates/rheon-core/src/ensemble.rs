@@ -84,6 +84,8 @@ mod base;
 pub mod boosting;
 mod krls_member;
 mod pool_calibrator;
+#[cfg(test)]
+pub(crate) mod probe;
 mod refit_member;
 mod wired;
 
@@ -1429,5 +1431,12 @@ mod n_models_tests {
 }
 
 #[cfg(test)]
+#[path = "ensemble/mutant_q_tests.rs"]
+pub(crate) mod mutant_q_tests;
+
+#[cfg(test)]
 #[path = "ensemble/mutant_tests.rs"]
 mod mutant_tests;
+
+#[cfg(test)]
+mod late_tests;

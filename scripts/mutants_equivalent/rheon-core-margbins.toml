@@ -65,3 +65,13 @@ line_has = "if a.is_finite() && w > 0.0 && w.is_finite() {"
 why = """both callers, `MarginalBins::update_row` and `judge_row`, take a row \
 only once `row_weight` has found its weight finite and above 0, so `w = 0` \
 never reaches this line"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/margbins.rs"
+function = "MarginalBins::merge_parts"
+mutation = "replace || with &&"
+line_has = "if self.scales.is_some() || !self.om.is_empty() {"
+why = """the two operands are equal on every histogram the code can hold: the \
+constructor and `has_shape`, which a restored state must pass, give `om` one slot a \
+cell (at least one) exactly where `scales` is present, and `from_merged` makes both \
+absent, so `||` and `&&` agree"""

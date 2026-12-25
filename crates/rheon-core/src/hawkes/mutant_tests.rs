@@ -389,3 +389,29 @@ fn a_quiet_stretch_inside_the_newer_block_keeps_the_later_gaps() {
         }
     }
 }
+
+/// A clock window says how far back it reads: its span, a row exactly that
+/// old inside where both ends are closed, and no gap empties it. Without a
+/// window there is nothing to say.
+#[test]
+fn a_clock_window_tells_how_far_back_it_reads() {
+    let of = |window_clock: Option<f64>, closed: WindowClosed| {
+        let m = Hawkes::new(HawkesCfg {
+            window_clock,
+            closed,
+            ..cfg(1, &[1.0])
+        })
+        .unwrap();
+        crate::OnlineModel::state_clock_span(&m)
+    };
+    for (closed, inclusive) in [(WindowClosed::Right, false), (WindowClosed::Both, true)] {
+        let want = crate::ClockSpanBound {
+            span: 7.5,
+            span_ns: None,
+            inclusive,
+            clears_on_gap: false,
+        };
+        assert_eq!(of(Some(7.5), closed), Some(want));
+    }
+    assert_eq!(of(None, WindowClosed::Right), None);
+}

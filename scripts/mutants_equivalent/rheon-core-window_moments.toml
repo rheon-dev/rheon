@@ -17,3 +17,10 @@ why = """a chunk's suffix sums hold exactly blocks `s.low..end`, one summary \
 each (`extend_suffix` adds one a step down, and this trim keeps that \
 length), so at `s.low == low` the truncation is to the length the sums \
 have and `s.low` is set to itself"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/window_moments.rs"
+function = "pair_corr"
+mutation = "replace > with >="
+line_has = "if p.is_normal() && p > 0.0 {"
+why = """they differ only at `p == 0`, and a normal `p` is never 0"""
