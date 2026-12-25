@@ -1194,3 +1194,44 @@ line_has = """_ => hi[k].is_finite() && lo[k] < hi[k],"""
 columns = [41]
 why = """where `lo == hi`, held at `hi` is the step held at `lo`, tried first and kept
 on a tie"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "positive_lattice_info"
+mutation = "replace < with <="
+line_has = "if seen_mode && p < 1e-8 && cdf_sf(y + 0.5 * h).1 < 1e-7 {"
+columns = [35]
+why = """`p` is `libm::exp(ll)`, which steps over `1e-8`: no `ll` within \
+2,000 doubles of `ln 1e-8` gives it, so `p <= 1e-8` is `p < 1e-8`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "walk_from_mode"
+mutation = "replace * with /"
+line_has = "let edge = (k + 0.5 * dir) * h;"
+columns = [29]
+why = """the first `*`: `dir` is -1 or 1, so `0.5 / dir` is `0.5 * dir`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "walk_from_mode"
+mutation = "replace > with >="
+line_has = "if dir > 0.0 {"
+why = """`dir` is -1 or 1, never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "past_edge"
+mutation = "replace > with >="
+line_has = "let dir = if end > edge { 1.0 } else { -1.0 };"
+why = """the two differ at `end == edge` alone, where the first panel is 0 \
+long: its points are the edge's whatever `dir`, each weighed 0, and the call \
+returns"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "past_edge"
+mutation = "replace > with >="
+line_has = "let rises = dir > 0.0 && v < shape.bulk;"
+columns = [25]
+why = """`dir` is -1 or 1, never 0"""

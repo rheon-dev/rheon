@@ -751,6 +751,8 @@ impl Family2 for NormalLattice {
 }
 
 #[cfg(test)]
+mod ew_tests;
+#[cfg(test)]
 mod mutant_ao_tests;
 #[cfg(test)]
 mod mutant_tests;
