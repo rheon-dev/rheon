@@ -354,28 +354,34 @@ fn a_prior_past_the_clip_is_searched_by_the_bracket_too() {
     };
     let (mut rows, mut kept) = (0, 0);
     let n = brackets(|| {
-        for _ in 0..20_000 {
-            let obs = tweedie(2.5, KalmanLink::Log, (4.0 * u() - 2.0).exp());
-            let eta = ETA_CLIP + (6.0 * u() - 5.0).exp();
+        for i in 0..40_000 {
+            let phi = (4.0 * u() - 2.0).exp();
+            let obs = if i % 2 == 0 {
+                tweedie(2.5, KalmanLink::Log, phi)
+            } else {
+                KalmanObs {
+                    link: KalmanLink::Log,
+                    dispersion: phi,
+                    filter: KalmanFilter::Ekf,
+                    ..KalmanObs::default()
+                }
+            };
+            let side = if u() < 0.5 { -1.0 } else { 1.0 };
+            let eta = side * (ETA_CLIP + (6.0 * u() - 5.0).exp());
             let (v, w) = ((8.0 * u() - 3.0).exp(), (6.0 * u() - 1.0).exp());
             let y = (14.0 * u() - 8.0).exp();
+            let at = format!("{:?} eta {eta} v {v} y {y} w {w} phi {phi}", obs.family);
             let (e, p) = posterior(&obs, eta, v, y, w);
             rows += 1;
             if (e - eta).abs() < 1e-9 {
                 kept += 1;
-                assert_eq!(p, v, "eta {eta} v {v} y {y} w {w}");
+                assert_eq!(p, v, "{at}");
                 continue;
             }
-            assert!(
-                e <= ETA_CLIP + 1e-12 && p < v,
-                "eta {eta} v {v} y {y} w {w}: {e}"
-            );
+            assert!(e.abs() < ETA_CLIP && p < v, "{at}: {e}");
             let g = |e: f64| slope(&obs, eta, v, y, w, e);
             let h = 1e-6 * (1.0 + e.abs());
-            assert!(
-                g(e - h) < 0.0 && g(e + h) > 0.0,
-                "eta {eta} v {v} y {y} w {w}: {e}"
-            );
+            assert!(g(e - h) < 0.0 && g(e + h) > 0.0, "{at}: {e}");
         }
     });
     println!("PAST {n} bracketed, {kept} kept of {rows}");

@@ -77,16 +77,14 @@ fn a_tweedie_deviance_far_above_the_mean_is_never_0() {
     for p in [1.2, 1.4] {
         assert_eq!(both(p, 1e300, 1e-300), [f64::INFINITY; 2], "{p}");
     }
-    for (p, y, mu, want) in [
-        (1.0 + 1e-12, 1e300, 1e-10, 1.425_602_757_181_005e303),
-        (1.0 + 1e-9, 1e290, 1e-30, 1.471_654_019_731_828_4e293),
-        (1.02, 1e300, 1e-300, 9.999_999_999_989_91e307),
+    // The middle one is the plain sum's, which has its digits to cancel.
+    for (p, y, mu, want, tol) in [
+        (1.0 + 1e-12, 1e300, 1e-10, 1.425_602_757_181_005e303, 1e-11),
+        (1.0 + 1e-9, 1e290, 1e-30, 1.471_654_019_731_828_4e293, 1e-9),
+        (1.02, 1e300, 1e-300, 9.999_999_999_989_91e307, 1e-11),
     ] {
         for got in both(p, y, mu) {
-            assert!(
-                (got / want - 1.0).abs() < 1e-11,
-                "{p} {y:e} {mu:e}: {got:e}"
-            );
+            assert!((got / want - 1.0).abs() < tol, "{p} {y:e} {mu:e}: {got:e}");
         }
     }
 }
