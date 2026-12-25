@@ -3907,6 +3907,13 @@ impl pulp::WithSimd for MapOff1Lanes<'_> {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The rows whose gain `step_as` gave the vector kernel on this thread:
+    /// its bits are the scalar loops', so only a count tells which ran.
+    static TILED_GAINS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// SIMD `gain[i] = pz[i] / s_inn` and optional `beta[i] += gain[i] * err`:
 /// strictly unfused IEEE-754 `div_f64s`/`mul_f64s`/`add_f64s`, bit-identical
 /// to the scalar loops.
@@ -5367,6 +5374,10 @@ impl Kalman {
                     err = 0.0;
                 }
                 if k >= 8 {
+                    #[cfg(test)]
+                    {
+                        TILED_GAINS.with(|n| n.set(n.get() + 1));
+                    }
                     crate::shrink::dispatch_simd(GainAndBetaLanes {
                         pz: &self.pz,
                         gain: &mut self.gain,

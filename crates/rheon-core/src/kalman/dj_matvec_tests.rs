@@ -2,7 +2,8 @@
 //! every size: its tiles of four registers, the registers left over and the
 //! entries past the last whole register (mutation testing of the SIMD tail).
 
-use super::{TILED_PRODUCTS, matvec_sym};
+use super::{Kalman, KalmanCfg, TILED_GAINS, TILED_PRODUCTS, matvec_sym};
+use crate::{Decay, OnlineModel};
 
 fn lcg(s: &mut u64) -> f64 {
     *s = s
@@ -55,5 +56,45 @@ fn the_tiled_kernel_runs_from_size_eight() {
         let ran = TILED_PRODUCTS.with(std::cell::Cell::get) - before;
         assert_eq!(ran, usize::from(k >= 8), "size {k}");
         assert_eq!(out, vec![k as f64; k], "size {k}");
+    }
+}
+
+/// A row's gain and coefficients take the vector kernel from 8 coefficients
+/// up, and the scalar loops below.
+#[test]
+fn the_gain_takes_the_vector_kernel_from_eight_coefficients() {
+    for features in [2, 6, 7, 9] {
+        let mut m = Kalman::new(KalmanCfg {
+            n_features: features,
+            n_targets: 1,
+            fit_intercept: true,
+            decay: Decay::Halflife(100.0),
+            half_life: vec![100.0],
+            q: None,
+            obs_var: None,
+            p0: 1.0,
+            share_p: false,
+            min_weight: 0.0,
+            revert_half_life: vec![f64::INFINITY],
+            standardize: true,
+            min_weight_holds_learning: false,
+            noise_units: true,
+            horizons: vec![],
+            obs: Default::default(),
+            coef_prior: None,
+            emit_loglik: false,
+            emit_mahal: false,
+            calibrated_noise: false,
+        })
+        .unwrap();
+        let before = TILED_GAINS.with(std::cell::Cell::get);
+        let mut s = 7;
+        for i in 0..12 {
+            let x: Vec<f64> = (0..features).map(|_| lcg(&mut s)).collect();
+            m.step(&x, &[Some(x[0] + 0.1 * lcg(&mut s))], f64::from(i > 0), 1.0);
+        }
+        let ran = TILED_GAINS.with(std::cell::Cell::get) - before;
+        let want = if features + 1 >= 8 { 12 } else { 0 };
+        assert_eq!(ran, want, "{features} features");
     }
 }

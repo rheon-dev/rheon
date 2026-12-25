@@ -960,3 +960,15 @@ line_has = "let mut v: f64 = if aged && reverts {"
 why = """where the mutant alone takes this arm (one of the two false), `phi` \
 is 1 on every slot and nothing is coupled (as at `let coupled` above), so \
 `transit` leaves the copy of `b` as it is and the sum is the other arm's"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::step_as"
+mutation = "replace * with /"
+line_has = "first_noise(e * e * self.first_noise_weight(weight))"
+columns = [47]
+why = """the weight is 1 unless `calibrated_noise` acts, and then `e e w` and \
+`e e / w` differ only with no `obs_var`, which this arm needs, so only in \
+units of the noise: there the row's noise is stored and never read (the \
+gain takes 1 for it, the innovation's variance divides by 1, and no prior \
+is sized from it)"""
