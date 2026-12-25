@@ -1584,7 +1584,7 @@ functions or window operators, outside the `Moves:` grammar.
   known and not).
 
 - **`sgt_classifier` and `sgt_regressor`, stochastic gradient trees**
-  (PLAN 619, 903; Gouk, Pfahringer and Frank 2019). Each leaf holds a value
+  (PLAN 619, 903, 1076; Gouk, Pfahringer and Frank 2019). Each leaf holds a value
   and the running mean and variance of the loss's gradient and Hessian at it
   (squared error for the regressor, log-loss for the classifier), overall
   and by quantization bin of each feature (Mastelini and de Carvalho's
@@ -1602,6 +1602,25 @@ functions or window operators, outside the `Moves:` grammar.
   prediction sums the step values on the row's path. Two classes take one
   tree of logits, more one a class under a softmax; the regressor grows one
   tree a target. Parameter names are river's.
+
+  A leaf certain of a class leaves it once its rows are of another, at any
+  `lambda_value`, and settles where they are of several. The Hessian
+  `p (1 - p)` is then next to 0 or 0. Where a Newton step could raise the rows'
+  log-loss it is taken by a larger curvature: the rows' mean of that of the
+  least quadratic over the loss, `tanh(m / 2) / (2 m)` at a margin `m`, or of
+  the Hessian itself for a row the step takes away from a margin of 0; and
+  twice that mean with more than two classes, whose trees step together. That
+  is so only at a `lambda_value` under 0.05 for two classes and 0.11 for more.
+  One leaf's step
+  is proved not to raise its rows' loss. For the trees of more than two classes
+  stepping together that is checked by search and not proved. What the rows ask
+  turns on the way of the step, so with more than two classes a bin holds two
+  more numbers, 16 bytes (104 for 88), and a leaf 32 (`187 + 8 k` for
+  `155 + 8 k`); with two the leaf's score tells it. The step's choice costs 4%
+  of a row's instructions with two classes (2,200 to 2,291) and 3 to 12% with
+  three to five (6,053 to 6,754 at three, 9,078 to 9,331 at five, at the
+  default `lambda_value`). In time through the bank on arm64, with four
+  features, that is 2% with two classes, 14% with three and 10% with five.
 
   No output turns on a unit. Rows are counted by Kish's `W^2 / sum(w^2)`,
   so a factor on the weights changes nothing; `gamma` is counted in the
@@ -1642,9 +1661,9 @@ functions or window operators, outside the `Moves:` grammar.
   it. The state is bounded by `max_state_bytes` (default 256 KiB, the
   regressor's split over its targets): `155 + 8 k` bytes a leaf on `k`
   features and `20` a branch, and an active leaf `34 + 56 * max_bins` bytes
-  a feature (`1,826` at the default 32 bins), `34 + 88 * max_bins` under a
-  softmax, whose rows differ in their Hessian; at the cap the leaves of least
-  promise give up their bins and stop splitting, and a bank loaded under a
+  a feature (`1,826` at the default 32 bins). Under a softmax, whose rows differ
+  in their Hessian, it is `187 + 8 k` and `34 + 104 * max_bins` (`3,362`). At the
+  cap the leaves of least promise give up their bins and stop splitting, and a bank loaded under a
   smaller cap sheds bins. Neither decays. A row costs about 215 ns for the
   regressor and 275 ns for the binary classifier on four features through
   the bank (dev build), beside `hoeffding_tree_regressor`'s 207. A tree's
@@ -2483,6 +2502,64 @@ functions or window operators, outside the `Moves:` grammar.
   an earlier release goes on the same way. No other size moves. Under
   `covariance_type="diag"` the model keeps no such scale and still withholds.
   Moves: `ew_class.class` and `ew_class.p_*`, on rows that were withheld.
+
+- **`hmm` counts the transition of a row that a state out of reach fits
+  best.** With a transition of exactly 0 the chain can be unable to enter a
+  state on a row. Where that state's density was over 745 nats above those of
+  the states in reach, theirs came to 0 beside it in the count of transitions.
+  The states, the posterior and `weight_sum` took the row, and the counts did
+  not. The densities are now compared among the states in reach, as the
+  posterior and the smoother compare them. A regression with regimes
+  (`target`) gave up its start's fit on such a row, counted in
+  `solve_failures`, and now fits it. Under 745 nats the counts were
+  right, and move by their last bits at most. A saved state loads as before and
+  counts so from its next row; what it missed is not made good.
+  Moves: `hmm.*`, where a transition is exactly 0.
+
+- **`dist_fit` serves positive data rounded to a step far below its level.**
+  With a `resolution`, the `lognormal`, `gamma` and `weibull` families judge
+  and step a fit by the information a rounded row holds, a sum over the bins.
+  The sum took the first 81 bins above `floc` and scored all the rest as eight
+  wide ones. Where the law lay past them its entries were wrong by factors of
+  10 to 1e6 and more. On 4,000 normal rows of mean 100 and standard deviation 1
+  rounded to 1, `lognormal` and `gamma` served nothing (`not_converged`), and
+  `weibull` stayed at its first fit through a shift of 3 standard deviations.
+  - A law that starts at `floc` and is wider than 81 steps, as waiting times
+    recorded to a hundredth of their mean are, was fitted on the same wrong sum.
+    For an exponential at a step of 0.003 to 0.05 of its scale the information
+    was 31 to 38% too large. Those fits served, and they move now.
+  - The sum now starts at the bin of the law's mode and walks both ways until a
+    bin adds nothing, or 80 on a side. What is left is integrated without
+    rounding. Against every bin summed in 30 to 40 digits, from a level of 1 to
+    10,000 standard deviations and a step of 0.16 to 10, the largest error of
+    an entry is under 2e-5. Where the first 81 bins hold the law, the sum is
+    the former one to the bit, but for the `gamma`'s bins of the next point.
+  - The `gamma` family's score of a bin over four of the law's spreads wide was
+    read at too few nodes, in a row's own step as well as in the sum. It was off
+    by 1e-3 of itself at 5 spreads and by 3% at 6, and had the wrong sign and size
+    from 8. It is right to 1e-6 of a spread now, for a bin of any width
+    that holds any of the law.
+  - On the streams above every family serves from row 58 to 90. After the shift
+    it withholds (`not_converged`) for 1,100 to 1,300 rows at a half-life of
+    200, as at a level of 50 spreads in 2.2.0, and then its quantiles are within
+    0.03 standard deviations of scipy's fit of the same weighted rows.
+  - *Saved states* load as before and go on to the bit where the first 81 bins
+    hold the law and, for `gamma`, no bin that holds any of the law to 1e-15 is over
+    `4 / sqrt(a)` wide in `ln(y - floc)`. That is four spreads at the mean and
+    3.5 for a bin 2.5 spreads under it at a shape of 400. From there up to four
+    spreads a row's score moves by at most 2.5e-6 of a spread within three
+    spreads of the mean and 1.1e-5 at four, and an entry of the information by
+    at most 2e-6 of itself, each to the right value. One that served nothing for this reason serves
+    within the rows a new fit takes, and one held at an old fit moves on. A fit
+    started now can differ from a former one by up to 1e-6 of itself (4.5e-8
+    in a parameter, measured) where the start tried a wide law on its way.
+  - A `gamma` row under a `resolution` costs more where the fit served before:
+    75 to 90 microseconds at a level of 50 spreads on x86-64 and 31 to 35 on
+    arm64, where the information's sum reads the bins under the law at more
+    panels. At a shape near the box's edge of 1e6, where 2.2.0 served nothing,
+    a row costs 316 microseconds and 72, most of it the row's own incomplete
+    gamma. `lognormal` and `weibull` rows cost the same or less.
+  Moves: `dist_fit.*` with a `resolution`, in these three families.
 
 - **A windowed `ewm_moments` under `label_clock` loads every state it
   saves.** A row learned late goes among the window's rows in the order of
