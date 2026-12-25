@@ -6,3 +6,13 @@ crates/rheon-polars/src/stream/window_prepass.rs:62:21: replace && with || in St
 crates/rheon-polars/src/stream/window_prepass.rs:62:24: delete ! in Stream::window_prepass
 crates/rheon-polars/src/stream/window_prepass.rs:65:12: delete ! in Stream::window_prepass
 crates/rheon-polars/src/stream/window_prepass.rs:65:77: replace == with != in Stream::window_prepass
+crates/rheon-polars/src/stream/window_prepass.rs:141:59: replace && with || in Stream::window_prepass
+crates/rheon-polars/src/stream/window_prepass.rs:141:43: replace && with || in Stream::window_prepass
+crates/rheon-polars/src/stream/window_prepass.rs:141:28: replace && with || in Stream::window_prepass
+crates/rheon-polars/src/stream/window_prepass.rs:141:31: delete ! in Stream::window_prepass
+crates/rheon-polars/src/stream/window_prepass.rs:141:53: replace > with == in Stream::window_prepass
+crates/rheon-polars/src/stream/window_prepass.rs:141:53: replace > with < in Stream::window_prepass
+crates/rheon-polars/src/stream/window_prepass.rs:141:62: delete ! in Stream::window_prepass
+crates/rheon-polars/src/stream/window_prepass.rs:149:45: replace || with && in Stream::window_prepass
+crates/rheon-polars/src/stream/window_prepass.rs:149:16: delete ! in Stream::window_prepass
+crates/rheon-polars/src/stream/window_prepass.rs:149:30: replace && with || in Stream::window_prepass

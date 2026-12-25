@@ -1,0 +1,148 @@
+//! What the diagnostics read of a robust fit, and whose value each slot takes.
+
+use polars::prelude::*;
+use rheon_core::OnlineModel;
+
+use super::*;
+use crate::{AnyModel, Bank};
+
+fn spec(model: &str, targets: &str, extra: &str) -> Spec {
+    let mut s: Spec = serde_json::from_str(&format!(
+        r#"{{"name": "m", "model": {model}, "targets": [{targets}], "features": ["x"],
+            "half_life": 20.0{extra}}}"#
+    ))
+    .unwrap();
+    s.check().unwrap();
+    s
+}
+
+/// A model of `spec` that has learned 200 rows of `y = 2x + noise`.
+fn learned(spec: &Spec) -> AnyModel {
+    let mut m = crate::stream::build_models(spec).unwrap().remove(0).1;
+    for i in 0..200 {
+        let x = [((i * 37) % 11) as f64 / 11.0 - 0.5];
+        let e = ((i * 29) % 13) as f64 / 13.0 - 0.5;
+        let y = [Some(2.0 * x[0] + e)];
+        let d = if i == 0 { 0.0 } else { 1.0 };
+        match &mut m {
+            AnyModel::Robust(r) => {
+                r.step(&x, &y, d, 1.0);
+            }
+            AnyModel::EwRidge(r) => {
+                r.step(&x, &y, d, 1.0);
+            }
+            _ => panic!("a robust or a ridge fit"),
+        }
+    }
+    m
+}
+
+/// A `huber` fit's cut is read where its robust errors are asked for, a
+/// `quantile` fit's band smoothing where its break tests are; a fit of
+/// another kind, or one that asks for neither, gives nothing.
+#[test]
+fn a_robust_fit_is_read_only_where_a_diagnostic_needs_it() {
+    let read = |model: &str, extra: &str| {
+        let sp = spec(model, r#""y""#, extra);
+        let m = learned(&sp);
+        let mut out = vec![-1.0];
+        let got = read_robust(&sp, &m, &mut out);
+        (got, out, m)
+    };
+    let huber = r#"{"type": "huber"}"#;
+    let quantile = r#"{"type": "quantile", "quantile": 0.8}"#;
+    let (got, out, m) = read(huber, r#", "emit_robust_se": true"#);
+    let AnyModel::Robust(r) = &m else { panic!() };
+    assert!(got);
+    assert_eq!(out, [r.huber_cut(0).unwrap()]);
+    let (got, out, m) = read(quantile, r#", "emit_breaks": true"#);
+    let AnyModel::Robust(r) = &m else { panic!() };
+    assert!(got);
+    assert_eq!(out, [r.band_smoothing(0)]);
+    for (model, extra) in [
+        (huber, ""),
+        (huber, r#", "emit_breaks": true"#),
+        (quantile, ""),
+        (quantile, r#", "emit_robust_se": true"#),
+    ] {
+        assert!(!read(model, extra).0, "{model} {extra}");
+    }
+    let (got, ..) = read(
+        r#"{"type": "ewridge"}"#,
+        r#", "emit_robust_se": true, "emit_breaks": true"#,
+    );
+    assert!(!got);
+}
+
+fn frame(n: usize) -> DataFrame {
+    let x: Vec<f64> = (0..n).map(|i| ((i * 37) % 101) as f64 / 101.0 - 0.5).collect();
+    let noise = |i: usize, k: usize| ((i * k) % 97) as f64 / 97.0 - 0.5;
+    let y0: Vec<f64> = (0..n).map(|i| 2.0 * x[i] + noise(i, 53)).collect();
+    // Seldom present, and heavy-tailed: its band is wider for its rows.
+    let y1: Vec<Option<f64>> = (0..n)
+        .map(|i| (i % 4 == 0).then(|| x[i] + noise(i, 31).powi(3) * 40.0))
+        .collect();
+    df!("x" => x, "y0" => y0, "y1" => y1).unwrap()
+}
+
+/// The `field` column of `spec`'s output over `df`.
+fn run(spec: Spec, df: &DataFrame, field: &str) -> Vec<Option<f64>> {
+    let out = Bank::new(vec![spec]).unwrap().fit_predict(df).unwrap();
+    let out = DataFrame::new(df.height(), out)
+        .unwrap()
+        .unnest(["m"], None)
+        .unwrap();
+    out.column(field)
+        .unwrap_or_else(|_| panic!("{field}: {:?}", out.get_column_names()))
+        .f64()
+        .unwrap()
+        .iter()
+        .collect()
+}
+
+/// Each target's CUSUM of a `quantile` fit is read with that target's own
+/// band smoothing: what it reads beside another target is what it reads
+/// alone.
+#[test]
+fn each_quantile_target_reads_its_own_smoothing() {
+    let df = frame(600);
+    let model = r#"{"type": "quantile", "quantile": 0.8}"#;
+    let breaks = r#", "emit_breaks": true"#;
+    for (targets, t) in [(r#""y0", "y1""#, "y0"), (r#""y0", "y1""#, "y1")] {
+        let both = run(spec(model, targets, breaks), &df, &format!("cusum_{t}"));
+        let alone = run(
+            spec(model, &format!("\"{t}\""), breaks),
+            &df,
+            &format!("cusum_{t}"),
+        );
+        assert!(
+            alone.iter().flatten().count() > 100,
+            "{t}: {} {:?}",
+            alone.iter().flatten().count(),
+            &alone[590..]
+        );
+        for (row, (a, b)) in both.iter().zip(&alone).enumerate() {
+            match (a, b) {
+                (Some(a), Some(b)) => assert!((a - b).abs() < 1e-9, "{t} row {row}: {a} {b}"),
+                _ => assert_eq!(a, b, "{t} row {row}"),
+            }
+        }
+    }
+}
+
+/// A `huber` fit's cut is no band smoothing: its CUSUM reads the same with
+/// the robust errors beside it as without them.
+#[test]
+fn a_huber_cut_does_not_enter_the_cusum_null() {
+    let df = frame(600);
+    let model = r#"{"type": "huber"}"#;
+    let with = r#", "emit_breaks": true, "emit_robust_se": true"#;
+    let plain = run(spec(model, r#""y0""#, r#", "emit_breaks": true"#), &df, "cusum_y0");
+    let both = run(spec(model, r#""y0""#, with), &df, "cusum_y0");
+    assert!(
+        plain.iter().flatten().count() > 100,
+        "{:?}",
+        &plain[590..]
+    );
+    assert_eq!(plain, both);
+}

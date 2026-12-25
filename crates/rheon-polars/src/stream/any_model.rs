@@ -1517,3 +1517,7 @@ mod counted_tests {
 
 #[cfg(test)]
 mod wrapper_tests;
+
+#[cfg(test)]
+#[path = "any_model_row_tests.rs"]
+mod row_tests;

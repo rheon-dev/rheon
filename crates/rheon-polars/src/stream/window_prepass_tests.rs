@@ -423,3 +423,23 @@ fn a_ring_reset_by_its_sessions_is_judged_from_each_start() {
     };
     every_budget(&sp, &df, 60);
 }
+
+/// A released row enters an `embargo` ring at the time of the row that
+/// releases it, and a `label_clock` ring at its own: with a window shorter
+/// than a few delays, the two hold different numbers of snapshots.
+#[test]
+fn a_short_window_behind_a_delay_is_judged_at_the_rings_stamps() {
+    let df = frame(60, 1000, 0);
+    for delay in [r#", "embargo": 4.0"#, r#", "label_clock": "t_known""#] {
+        let sp = |b: f64| {
+            spec(
+                &format!(
+                    r#"{{"type": "ewridge", "window_size": 9.0, "snapshot_every": 1,
+                        "window_budget": {{"refuse": {b}}}}}"#
+                ),
+                &format!(r#", "targets": ["y0"]{delay}"#),
+            )
+        };
+        every_budget(&sp, &df, 60);
+    }
+}
