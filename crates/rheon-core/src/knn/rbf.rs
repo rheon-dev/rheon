@@ -411,3 +411,7 @@ pub(crate) fn solve(a: &mut [f64], b: &mut [f64], n: usize) -> bool {
     }
     b.iter().all(|v| v.is_finite())
 }
+
+#[cfg(test)]
+#[path = "rbf_mutant_tests.rs"]
+mod mutant_tests;

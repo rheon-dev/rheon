@@ -3,10 +3,10 @@
 //! a step; the spec's checks on both sides of each threshold; and the
 //! reading of a state's `horizon`.
 
-use super::filter::Filter;
+use super::filter::{Filter, figarch_weights};
 use super::horizons::{
-    HORIZON_WORK, HORIZON_WORK_CEILING, LIBM_CALL_COST, MAX_HORIZONS, check, forecasts, step_cost,
-    work,
+    HORIZON_WORK, HORIZON_WORK_CEILING, LIBM_CALL_COST, MAX_HORIZONS, check, egarch_mgf, forecasts,
+    step_cost, work,
 };
 use super::{GarchCfg, GarchDist, GarchVol};
 
@@ -236,5 +236,70 @@ fn a_states_one_horizon_reads_as_a_list_of_it() {
     for list in [vec![], vec![0], vec![1], vec![5, 2]] {
         let bytes = rmp_serde::to_vec_named(&Many { h: list.clone() }).unwrap();
         assert_eq!(read(bytes), list);
+    }
+}
+
+/// The sum to a horizon is compensated, in each form's pass: over 200,000
+/// rows it is the exact sum of the variances (`oracle::sum`) to two
+/// roundings, where a plain running sum of the same numbers is more than 100
+/// of them off. Each term is its recursion's, to the bit at the last row.
+#[test]
+fn a_long_sum_is_the_variances_exact_sum_to_a_rounding() {
+    let n = 200_000;
+    for s in [0.3, 25.0] {
+        let garch = {
+            let (omega, alpha, beta) = (0.01, 0.0993, 0.9);
+            let mut f = vec![s];
+            for i in 1..n {
+                f.push(omega + (alpha + beta) * f[i - 1]);
+            }
+            let theta = vec![omega, alpha, beta];
+            (GarchVol::Garch, theta, f, Filter::empty())
+        };
+        let egarch = {
+            let theta = vec![-0.02, 0.2, -0.1, 0.97];
+            let (mut ln_s, mut prod, mut c) = (super::math::ln(s), 1.0, 1.0);
+            let mut f = vec![s];
+            for _ in 1..n {
+                prod *= egarch_mgf(theta[1], theta[2], c);
+                c *= theta[3];
+                ln_s = theta[0] + theta[3] * ln_s;
+                f.push(super::math::exp(ln_s) * prod);
+            }
+            (GarchVol::Egarch, theta, f, Filter::empty())
+        };
+        let figarch = {
+            let theta = vec![0.01, 0.2, 0.45, 0.3];
+            let mut lam = Vec::new();
+            figarch_weights(&theta, 5, false, |_, l, _, _, _| lam.push(l.max(0.0)));
+            let mut filter = Filter::new(GarchVol::Figarch, 4, 5, 1.0);
+            filter.ring = vec![0.3, 2.5, 0.7, 1.9, 4.2];
+            let mut f = vec![s];
+            for i in 1..n {
+                let mut v = theta[0] / (1.0 - theta[3]);
+                for j in 1..=5 {
+                    let x = if j <= i { f[i - j] } else { filter.back(j - i) };
+                    v += lam[j - 1] * x;
+                }
+                f.push(v);
+            }
+            (GarchVol::Figarch, theta, f, filter)
+        };
+        for (vol, theta, f, filter) in [garch, egarch, figarch] {
+            let out = run(&cfg(vol, vec![n]), &theta, &[], &filter, s);
+            let at = format!("{vol:?} {s}");
+            assert_eq!(out[0].0.to_bits(), f[n - 1].to_bits(), "{at}");
+            let want = crate::oracle::sum(f.iter().copied());
+            let naive: f64 = f.iter().sum();
+            assert!(
+                (naive - want).abs() > 100.0 * f64::EPSILON * want,
+                "{at}: {naive} {want}"
+            );
+            let sum = out[0].1;
+            assert!(
+                (sum - want).abs() <= 2.0 * f64::EPSILON * want,
+                "{at}: {sum} against {want}"
+            );
+        }
     }
 }

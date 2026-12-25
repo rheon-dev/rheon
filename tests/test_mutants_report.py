@@ -1,5 +1,5 @@
 """`scripts/mutants_report.py`, `scripts/mutants_equivalent/` and
-`scripts/mutants_tolerated.toml`: the report the mutation-testing jobs print,
+`scripts/mutants_tolerated/`: the report the mutation-testing jobs print,
 and the mutants it does not count (task 158). And
 `scripts/mutants_shards.py`, which sizes the changed lines' pass (task 219)."""
 
@@ -56,10 +56,11 @@ def test_every_equivalent_still_finds_its_line():
                 assert line[column - 1 :].startswith(operator), (e["line_has"], column)
 
 
-def test_every_equivalent_is_in_its_modules_file():
+@pytest.mark.parametrize("which", ["EQUIVALENTS", "TOLERATED"])
+def test_every_entry_is_in_its_modules_file(which):
     """A file is named by its entries' crate and first path under ``src/``,
     so an entry is found, and added, in one place."""
-    files = sorted(report_mod.EQUIVALENTS.glob("*.toml"))
+    files = sorted(getattr(report_mod, which).glob("*.toml"))
     assert files
     for f in files:
         for name in re.findall(r'^file = "([^"]+)"', f.read_text(encoding="utf-8"), re.M):
@@ -67,7 +68,7 @@ def test_every_equivalent_is_in_its_modules_file():
             assert f.stem == f"{crate}-{module}", (f.name, name)
 
 
-#: The reasons `scripts/mutants_tolerated.toml`'s header gives for keeping a
+#: The reasons the comment on `mutants_report.TOLERATED` gives for keeping a
 #: survivor; an entry names one of them.
 KINDS = {"rounding", "below-error", "tie", "test-build", "input-bound", "slow", "loop"}
 
@@ -77,8 +78,8 @@ def test_every_tolerated_entry_still_finds_its_line_and_column():
     mutation replaces, so a column cannot drift off the operator it names."""
     entries = report_mod.load_tolerated()
     assert entries, "the list is empty"
-    header = report_mod.TOLERATED.read_text(encoding="utf-8").split("[[tolerated]]")[0]
-    assert all(f"#   {k} " in header for k in KINDS), "the header names each kind"
+    script = (REPO / "scripts/mutants_report.py").read_text(encoding="utf-8")
+    assert all(f"#:   {k} " in script for k in KINDS), "the comment on TOLERATED names each kind"
     for e in entries:
         assert {"file", "function", "mutation", "line_has", "kind", "why"} <= set(e), e
         assert set(e) <= {"file", "function", "mutation", "line_has", "kind", "why", "columns"}, e

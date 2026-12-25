@@ -1,0 +1,13 @@
+[[tolerated]]
+file = "crates/rheon-core/src/ewm_moments/layout.rs"
+function = "Summary::merge"
+mutation = "replace > with >="
+line_has = "if a > 0.0 {"
+kind = "rounding"
+why = """they part only at `a == 0`, an earlier side underflowed out of the \
+merge's share, where the mutant adds `-(0 · d) = -0` to the later side's mean. \
+`comp::add` re-splits the pair as it does, so where the later side's low part \
+is over half a step of its high part the high part moves one ulp (from rows 0.6 \
+and 3.3 at equal weight, `1.9499999999999997 + 2.2e-16` becomes `1.95 + 0`): \
+the same `m + lo` to rounding, one ulp in `m`, which the raw moments read; and \
+a mean of -0 takes a +0 sign"""

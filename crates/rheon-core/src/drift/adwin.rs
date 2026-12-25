@@ -571,3 +571,7 @@ mod tests;
 fn saturated(v: f64) -> f64 {
     v.min(f64::MAX)
 }
+
+#[cfg(test)]
+#[path = "adwin_mutant_tests.rs"]
+mod mutant_tests;

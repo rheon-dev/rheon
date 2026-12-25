@@ -275,9 +275,9 @@ impl Grid {
         let (mut v, mut i_sum, mut j_sum) = (0.0f64, 0.0f64, 0.0f64);
         for _ in 0..FAR_PANELS {
             #[cfg(test)]
-            FAR_PANELS_TAKEN.with(|c| {
-                c.set(c.get() + 1);
-            });
+            {
+                FAR_PANELS_TAKEN.with(|c| c.set(c.get() + 1));
+            }
             let width = (2.0 * (v + dist)).min(20.0);
             let mid = v + 0.5 * width;
             let (mut pi, mut pj) = (0.0, 0.0);
@@ -782,6 +782,8 @@ impl<const MEAN: bool> Family4 for NigFamily<MEAN> {
     }
 }
 
+#[cfg(test)]
+mod definition_tests;
 #[cfg(test)]
 mod mutant_tests;
 #[cfg(test)]

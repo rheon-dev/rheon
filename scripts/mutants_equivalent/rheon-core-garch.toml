@@ -179,3 +179,331 @@ line_has = "if news > top {"
 why = """the arms agree at `news == top`: the first scales `α` and `γ` by `top / \
 news`, exactly 1, and sets `β` to 0, the second sets `β` to `top − news`, which \
 is +0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/dist.rs"
+function = "ln_1p_sq"
+mutation = "replace + with -"
+line_has = "math::ln_1p(n2 * r * r)"
+columns = [48]
+why = """`ln_1p(n2 r²)` is at most 2e-306 here, below half a unit of the last \
+place of `2 ln|m| − ln n2`, which is at least 700, so adding or taking it away \
+gives the same double"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/dist.rs"
+function = "ln_1p_sq"
+mutation = "replace * with +"
+line_has = "math::ln_1p(n2 * r * r)"
+columns = [69]
+why = """the mutated `n2·r + r` is at most 4e-152, so `ln_1p` of it, like \
+`ln_1p(n2 r²)`, is below half a unit of the last place of a sum of at least 700"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/dist.rs"
+function = "scores"
+mutation = "replace * with +"
+line_has = "let r = 1.0 / z;\n            let d = n2 * r * r + 1.0;"
+columns = [28]
+why = """`n2·r + r` is at most 4e-152 in size, so `1 +` it is exactly 1, as \
+`1 + n2 r²` is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/dist.rs"
+function = "scores"
+mutation = "replace / with *"
+line_has = "let w = (nu + 1.0) / d - 1.0;"
+why = """`d = 1 + n2 r²` is exactly 1.0 here, and `x / 1.0` and `x * 1.0` are \
+the same double"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/dist.rs"
+function = "scores"
+mutation = "replace * with /"
+line_has = "(nu + 1.0) / (2.0 * n2 * d);"
+columns = [78]
+why = """`d = 1 + n2 r²` is exactly 1.0 here, so `2 n2 · d` and `2 n2 / d` are \
+the same double"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/dist.rs"
+function = "scores"
+mutation = "replace * with +"
+line_has = "let r = 1.0 / m;\n        let d = n2 * r * r + 1.0;"
+columns = [24]
+why = """`n2·r + r` is at most 4e-152 in size, so `1 +` it is exactly 1, as \
+`1 + n2 r²` is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/dist.rs"
+function = "scores"
+mutation = "replace / with *"
+line_has = "let w = (nu + 1.0) * (b * z / q) * r / d - 1.0;"
+columns = [46]
+why = """`d = 1 + n2 r²` is exactly 1.0 here, and `x / 1.0` and `x * 1.0` are \
+the same double"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/dist.rs"
+function = "scores"
+mutation = "replace * with /"
+line_has = "- (nu + 1.0) * (2.0 * m_nu * n2 * r - 1.0) / (2.0 * n2 * d);"
+columns = [68]
+why = """`d = 1 + n2 r²` is exactly 1.0 here, so `2 n2 · d` and `2 n2 / d` are \
+the same double"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/dist.rs"
+function = "scores"
+mutation = "replace / with *"
+line_has = "let s_lam = b_lam / b - (nu + 1.0) * m_lam * r / d;"
+columns = [56]
+why = """`d = 1 + n2 r²` is exactly 1.0 here, and `x / 1.0` and `x * 1.0` are \
+the same double"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/linalg.rs"
+function = "pivots_clear"
+mutation = "replace > with >="
+line_has = "if !(top > 0.0 && top.is_finite()) {"
+why = """`top` is a fold by `max` from 0, so the two part only at `top == 0`, \
+where no diagonal entry is above 0: the first pivot is then `a[0] ≤ 0`, not \
+above the cut `floor · 0 = 0`, and both return false"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/linalg.rs"
+function = "pivots_clear"
+mutation = "replace && with ||"
+line_has = "if !(top > 0.0 && top.is_finite()) {"
+why = """they part at `top == 0`, where the first pivot `a[0] ≤ 0` fails the \
+cut 0 anyway, and at `top == ∞`, where the cut is `floor · ∞ = ∞` for a \
+positive floor and no finite pivot passes it, nor an infinite one, which is \
+not finite; both return false"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/linalg.rs"
+function = "HalfSpaces::project_exact"
+mutation = "replace + with *"
+line_has = ".any(|(a, &i)| s[a + 1..].iter().any(|&j| opposed(i, j)));"
+why = """`s[a..]` for `s[a + 1..]` adds only the pair of a row with itself, \
+which is opposed only for a row of zeros with `b ≠ 0`; a set holding such a \
+row has a row of zeros in its KKT matrix, which the solve reads as singular, \
+so it gives no point whether it is skipped or tried"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "qml_kurtosis_scale"
+mutation = "replace > with >="
+line_has = "if !(w_sum > 0.0"
+why = "a sum of 0 gives a mean square of 0, `∞` or NaN, which the check below refuses all the same"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "qml_kurtosis_scale"
+mutation = "replace && with ||"
+line_has = "if !(w_sum > 0.0"
+why = "the sums are of weights and squares, never below 0, so a sum that is not a positive number gives a mean square of 0, `∞` or NaN, which the check below refuses all the same"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "kent_satterthwaite_scale"
+mutation = "replace > with >="
+line_has = "if !(scale > 0.0 && scale.is_finite())"
+why = "a scale that is not a positive number makes the first coordinate's `h · scale` one too, which the check below refuses all the same"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "kent_satterthwaite_scale"
+mutation = "replace > with >="
+line_has = "if !(d > 0.0 && d.is_finite())"
+why = "a `d` of 0, below 0 or `∞` gives an `h_c` entry that is not finite, which the check below refuses all the same"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "kent_satterthwaite_scale"
+mutation = "replace && with ||"
+line_has = "if !(scale > 0.0 && scale.is_finite())"
+why = "a scale that is not a positive number makes the first coordinate's `h · scale` one too, which the check below refuses all the same"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "kent_satterthwaite_scale"
+mutation = "replace && with ||"
+line_has = "if !(d > 0.0 && d.is_finite())"
+why = "a `d` of 0, below 0 or `∞` gives an `h_c` entry that is not finite, which the check below refuses all the same"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "kent_satterthwaite_scale"
+mutation = "replace > with >="
+line_has = "if tr1 > 0.0 &&"
+why = "`J` is a sum of outer products, so in exact arithmetic `M` has no eigenvalue below 0 and a trace of 0 is `M = 0`, whose `0 / 0` the `max` takes to 1, the other branch's value"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "kent_satterthwaite_scale"
+mutation = "replace && with ||"
+line_has = "if !(hv.is_finite() && jv.is_finite())"
+why = "an `h` entry that is not finite fails the factor, and a `j` entry that is not reaches every sum of the sandwich, so both give 1 all the same"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "likelihood_eval"
+mutation = "replace + with *"
+line_has = "let mut row = [0.0; MAX_K + 2];"
+why = "the array only grows, and it is read by index up to `k + m - 1`"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "likelihood_eval"
+mutation = "replace && with ||"
+line_has = "let c = if m == 0 && grad {"
+why = "where `grad` is off or the innovations are not normal the sums are never added to, and `qml_kurtosis_scale` of sums of 0 is 1"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "figarch_likelihood_eval"
+mutation = "replace > with >="
+line_has = "if !(h > 0.0 && h.is_finite()) {"
+why = "they part only at `h = 0`, which makes the likelihood not finite, and the check at the end refuses it the same way"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "figarch_likelihood_eval"
+mutation = "replace && with ||"
+line_has = "if !(h > 0.0 && h.is_finite()) {"
+why = "an `h` of `∞` or NaN makes the likelihood not finite, and one below 0 makes its logarithm NaN, which the check at the end refuses the same way"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "fisher_lin_se"
+mutation = "replace > with >="
+line_has = "if !(scale > 0.0 && scale.is_finite()) || c.len() != p {"
+why = "at a scale of 0, `scale · H` is 0, which no Cholesky factors, so the answer is `∞` all the same"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "fisher_lin_se"
+mutation = "replace && with ||"
+line_has = "if !(scale > 0.0 && scale.is_finite()) || c.len() != p {"
+why = "a scale below 0 or `∞` leaves `scale · H` not positive definite or not finite, which the Cholesky refuses, so the answer is `∞` all the same"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "student_t_expected_info"
+mutation = "replace > with >="
+line_has = "if !(i_ss > 0.0 && i_nn > 0.0"
+why = "`ν` is in `[2.05, 300]` here, where the block is finite and `i_ss` and `i_nn` above 0 (swept in a test), so neither form returns"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "student_t_expected_info"
+mutation = "replace && with ||"
+line_has = "if !(i_ss > 0.0 && i_nn > 0.0"
+why = "`ν` is in `[2.05, 300]` here, where every one of the conditions holds (swept in a test), so any mix of `&&` and `||` of them is true"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "params_se_identified"
+mutation = "replace > with >="
+line_has = "if !(a > 0.0"
+why = "at `a = 0` the chain still asks `se_a ≤ cut · 0`, which no standard error meets"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "params_se_identified"
+mutation = "replace > with >="
+line_has = "&& mean_rev > 0.0"
+why = "at `1 − a − b = 0` the chain passes on the margin, and `v = ω / 0` is `∞`, refused just below"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "params_se_identified"
+mutation = "replace > with >="
+line_has = "if !(v > 0.0 && v.is_finite()) {"
+why = "`v = 0` is `ω = 0`, whose `1/v = ∞` leaves the rows' sum not finite, refused just below"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "params_se_identified"
+mutation = "replace > with >="
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = "past the check of `v`, `ω > 0` and every variance is at least `ω`, so none is 0"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "params_se_identified"
+mutation = "replace && with ||"
+line_has = "if !(s > 0.0 && s.is_finite()) {"
+why = "a variance that is `∞` or NaN leaves the rows' sum not finite, which is refused after the loop"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "params_se_identified"
+mutation = "replace || with &&"
+line_has = "if !fb.is_finite() || fb <= 0.0"
+columns = [32, 45]
+why = "`θ` is a fitted point, finite, and the feedback check above passed, so `fb` is finite and above 0; an `se_fb` of `∞` exceeds the cut all the same"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "params_se_identified"
+mutation = "replace > with >="
+line_has = "if !(n_kish > 0.0 && n_kish.is_finite() && u2_sum.is_finite()) {"
+why = "a Kish scale of 0 leaves every standard error `∞`, refused before this line"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "params_se_identified"
+mutation = "replace > with >="
+line_has = "GarchVol::Gjr => theta[1] + 0.5 * theta[2] > 0.0,"
+why = "a GJR feedback of 0 passes here and is refused by the `fb <= 0` of the block that follows"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "params_se_identified"
+mutation = "replace * with +"
+line_has = "GarchVol::Gjr => theta[1] + 0.5 * theta[2] > 0.0,"
+why = "within the set `α + γ ≥ 0`, so `α + 0.5 + γ` is above 0 wherever `α + γ/2` is, and the block that follows refuses a feedback of 0 or less exactly"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "collinear"
+mutation = "replace > with >="
+line_has = "if !d.iter().all(|v| *v > 0.0 && v.is_finite()) {"
+why = "a diagonal of 0 makes its own entry `0/0` in the scaled matrix, which no pivot passes, so the answer is true all the same"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "collinear"
+mutation = "replace && with ||"
+line_has = "if !d.iter().all(|v| *v > 0.0 && v.is_finite()) {"
+why = "a diagonal below 0 or `∞` makes its own entry −1 or NaN in the scaled matrix, which no pivot passes, so the answer is true all the same"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "constant_variance"
+mutation = "replace * with +"
+line_has = "let sound = fit.decrement * scale <= SOUND_DECREMENT"
+why = "in exact arithmetic the decrement inside the set is never more than the fit's own, so the second term is true wherever the first is, and `d + s ≤ c` puts both below `c < 1`, where `d · s ≤ c` too"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "fit"
+mutation = "replace > with >="
+line_has = "&& om > 0.0"
+why = "the set holds `ω` at its floor, `10⁻⁶` of the rows' mean square, or above, so `ω = 0` only where every row is 0, and there no start is fitted"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "fit"
+mutation = "replace && with ||"
+line_has = "let qml_scale = if dist == GarchDist::Normal && info.f.is_finite() {"
+why = "a t's factor is 1 whatever this reads, and a normal's likelihood that is not finite gives a factor of 1 too"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/fit.rs"
+function = "fit"
+mutation = "replace && with ||"
+line_has = "let lr_scale = if dist == GarchDist::Normal && info.f.is_finite() {"
+why = "a t keeps no score outer product, so its scale is 1, and a normal's information that is not finite gives 1 too"
