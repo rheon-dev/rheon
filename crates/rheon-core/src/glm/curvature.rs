@@ -158,3 +158,7 @@ pub(super) fn curvature_power(fam: &Family) -> Option<f64> {
     let e = 2.0 - variance_power(fam);
     (power_log_link(fam) && e != 0.0 && e.is_finite()).then_some(e)
 }
+
+#[cfg(test)]
+#[path = "curvature_scale_tests.rs"]
+mod scale_tests;
