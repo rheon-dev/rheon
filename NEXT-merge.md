@@ -1,3 +1,5 @@
+Status, 13:32 UTC: every correction is pushed; the full Rust run (c66ea2f9b) had 12988 pass and 3 fail, two mended since and `garch_figarch` left; the static checks pass (1008). The holt test is compiling with 320, then state_fixtures and clippy, then "Done: merge".
+
 # Finish the merge of your fixes with the release branch
 
 Your 1031 to 1038, 1055 and 1075 are accepted. This branch is now the release branch
