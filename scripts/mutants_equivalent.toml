@@ -6396,3 +6396,10 @@ function = "FeatureWarmup::halve_blocks"
 mutation = "replace * with +"
 line_has = "if i != 2 * i {"
 why = """the test then also passes at `i = 0`, where it swaps the first block with itself"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/marglag.rs"
+function = "LagMoments::matches"
+mutation = "replace match guard o.matching() with true"
+line_has = "Some(o) if o.matching() => !self.matching() || self.matched.len() == o.matched.len(),"
+why = """where the lags keep no matched sides their length is 0, so the first arm asks that the snapshot keep none either, which is what the other arm asks"""
