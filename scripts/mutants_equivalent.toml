@@ -5285,3 +5285,22 @@ function = "Likelihood::limit_edges"
 mutation = "replace Likelihood::limit_edges -> Vec<(usize, bool, bool)> with vec![]"
 line_has = "Vec::new()"
 why = "`vec![]` is `Vec::new()`"
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/start.rs"
+function = "Start::fit"
+mutation = "replace < with <="
+line_has = "&& lo[k] < hi[k]"
+why = """the mutant sends a pinned coordinate held fixed (`lo = hi`, the \
+location under `floc`) to the edge's profile, which is held at the same value \
+and so falls by nothing: no start, as the path the guard leaves it on gives by \
+a unit error of 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/start.rs"
+function = "Start::fit"
+mutation = "replace > with >="
+line_has = "if !(unit.is_finite() && unit > 0.0) {"
+columns = [47]
+why = """at `unit = 0` the reach is 0, the profile is the maximum itself and its \
+ratio 0, short of `χ²₁`: no start either way"""

@@ -215,13 +215,14 @@ fn spread(n: usize) -> Start {
 /// A maximum held on a pinned coordinate's bound starts where the profile
 /// falls by the likelihood-ratio test's `χ²₁` within `min(1.96/4,
 /// √(0.2 · unit))` of the bound: at `unit = 0.05` that reach is 0.1, where
-/// `c n = 10` falls by 2, short of 3.84.
+/// `c n = 10` falls by 2, short of 3.84, and at `unit = 10` it is 0.49, where
+/// `c n = 3` falls by 2.9.
 #[test]
 fn an_edge_maximum_starts_only_where_the_profile_falls_within_its_reach() {
     let n = 40;
-    for (unit, starts) in [(0.05, false), (10.0, true)] {
+    for (unit, cn, starts) in [(0.05, 10.0, false), (10.0, 10.0, true), (10.0, 3.0, false)] {
         let lik = Edge {
-            c: 10.0 / n as f64,
+            c: cn / n as f64,
             unit,
             dir: [0.0, 0.0, 1.0],
         };
@@ -244,8 +245,8 @@ fn an_edge_coordinate_without_information_is_no_start() {
     assert!(spread(n).fit(&lik, None).is_none());
     let lik = Edge {
         c: 10.0 / n as f64,
-        unit: 1e308,
-        dir: [0.0, 0.0, 10.0],
+        unit: 1.0,
+        dir: [0.0, 0.0, 1e200],
     };
     assert!(spread(n).fit(&lik, None).is_none(), "unit = ∞");
 }
@@ -271,12 +272,14 @@ fn an_empty_or_overflowing_buffer_waits_for_nothing() {
         dir: [0.0, 0.0, 1.0],
     };
     for rows in [vec![], vec![(1.0, 1e308), (2.0, 1e308)]] {
+        // A warm candidate, which a try would drop.
         let mut s = Start {
             rows: rows.iter().map(|&(y, w)| [y, w]).collect(),
+            cand: vec![0.0, 0.0, 0.5],
             ..Start::default()
         };
         assert!(s.fit(&lik, None).is_none());
-        assert_eq!((s.wait, s.cand.len()), (0, 0), "{rows:?}");
+        assert_eq!((s.wait, s.cand.len()), (0, 3), "{rows:?}");
     }
 }
 
@@ -441,4 +444,62 @@ fn an_ascent_without_a_rise_is_no_maximum() {
         });
         assert!(!found, "{g:?}");
     }
+}
+
+/// A cold start backing off skips the buffer altogether: its rows stay where
+/// they lie, a wrapped ring unwrapped by no try.
+#[test]
+fn a_cold_start_backing_off_leaves_the_buffer_alone() {
+    let mut s = Start::default();
+    let mut i = 0;
+    while s.rows.as_slices().1.is_empty() {
+        s.push(f64::from(i), 1.0, 4);
+        i += 1;
+        assert!(i < 100, "the ring never wrapped");
+    }
+    s.wait = 3;
+    let lik = Edge {
+        c: 0.0,
+        unit: 1.0,
+        dir: [0.0, 0.0, 1.0],
+    };
+    assert!(s.fit(&lik, None).is_none());
+    assert!(!s.rows.as_slices().1.is_empty());
+}
+
+/// A cusp found on a coordinate already held, a fixed location, ends the
+/// ascent at once, not after the iteration bound.
+#[test]
+fn a_cusp_at_a_fixed_location_ends_the_ascent() {
+    struct Cusp {
+        calls: std::cell::Cell<usize>,
+    }
+    impl Likelihood<3, 6> for Cusp {
+        fn ll_score(&self, _y: f64, _theta: &[f64; 3]) -> Option<(f64, [f64; 3])> {
+            self.calls.set(self.calls.get() + 1);
+            Some((0.0, [0.0, 0.0, 1.0]))
+        }
+        fn info(&self, _theta: &[f64; 3]) -> Option<[f64; 6]> {
+            Some([1.0, 0.0, 0.0, 1.0, 0.0, 1.0])
+        }
+        fn shape_box(&self) -> ([f64; 3], [f64; 3]) {
+            ([0.0, 0.0, -1.0], [0.0, 0.0, 1.0])
+        }
+        fn guess(&self, _loc: f64, _sd: f64) -> Option<[f64; 3]> {
+            None
+        }
+        fn pinned(&self, _theta: &[f64; 3]) -> Vec<[f64; 3]> {
+            Vec::new()
+        }
+        fn cusp(&self, _y: f64, _theta: &[f64; 3], _step_loc: f64) -> bool {
+            true
+        }
+    }
+    let lik = Cusp {
+        calls: std::cell::Cell::new(0),
+    };
+    let s = buffered(&[(1.0, 1.0)]);
+    let (mut lo, mut hi) = lik.param_box(Some(0.0));
+    assert!(s.ascend(&lik, [0.0; 3], &mut lo, &mut hi, 1.0, 1.0).is_none());
+    assert!(lik.calls.get() < 100, "{}", lik.calls.get());
 }
