@@ -466,6 +466,7 @@ fn the_guard_arms_only_on_sums_it_can_read() {
     };
     assert!(arms(2.0, 2.0), "nothing since the attempt");
     assert!(arms(3.0, 3.0), "a unit row since");
+    assert!(arms(2.0, 2.0 + 1e-12), "no weight since: a count of 0 is right");
     assert!(!arms(2.004, 2.0), "its squares lost");
     assert!(!arms(2.004, 2.0 + 1e-12), "its squares in the rounding");
     assert!(arms(2.004, 2.0 + 1e-4), "both read");
