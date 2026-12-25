@@ -2120,30 +2120,7 @@ impl Hmm {
             return;
         }
         if eff.t {
-            let k = self.cfg.k;
-            let RowWork {
-                pi,
-                logf,
-                exps: scaled,
-                joint,
-                ..
-            } = &mut *work;
-            let top = logf.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-            scaled.clear();
-            scaled.extend(logf.iter().map(|v| (v - top).exp()));
-            joint.clear();
-            joint.resize(k * k, 0.0);
-            let mut z = 0.0;
-            for kk in 0..k {
-                for l in 0..k {
-                    let v = self.p[kk] * pi[kk * k + l] * scaled[l];
-                    joint[kk * k + l] = v;
-                    z += v;
-                }
-            }
-            for (a, j) in self.a.iter_mut().zip(joint.iter()) {
-                *a += if z > 0.0 { weight * j / z } else { 0.0 };
-            }
+            self.count_transitions(weight, work);
         }
         if conjugate {
             for (g, &p) in self.data_w_mut().iter_mut().zip(&work.post) {
@@ -2162,6 +2139,48 @@ impl Hmm {
         // The posterior is the next row's `p`, and the `p` it replaces the
         // next row's buffer.
         std::mem::swap(&mut self.p, &mut work.post);
+    }
+
+    /// The row's transitions into the counts: `w ξ(k, l)`, `ξ ∝ pₖ Πₖₗ f_l`
+    /// from the read's `Π`, `p̃` and densities in `work`.
+    ///
+    /// The densities are scaled about the largest among the states the chain
+    /// can reach on this row, each at most 1, as the smoother takes them
+    /// ([`Self::read_into`]). A state it cannot reach has no part in `ξ`, and
+    /// a scale it set left every other 0 once it was over 745 nats likelier:
+    /// the states took the row and the counts did not. Every
+    /// density is finite, or the row was not read and does not come here, so
+    /// the scaling state has a density of 1 and the sum is at least its `p̃`,
+    /// above 0.
+    fn count_transitions(&mut self, weight: f64, work: &mut RowWork) {
+        let k = self.cfg.k;
+        let RowWork {
+            pi,
+            pred,
+            logf,
+            exps: scaled,
+            joint,
+            ..
+        } = work;
+        let top = (logf.iter().zip(pred.iter()))
+            .filter(|(_, p)| **p > 0.0)
+            .map(|(v, _)| *v)
+            .fold(f64::NEG_INFINITY, f64::max);
+        scaled.clear();
+        scaled.extend(logf.iter().map(|v| (v - top).min(0.0).exp()));
+        joint.clear();
+        joint.resize(k * k, 0.0);
+        let mut z = 0.0;
+        for kk in 0..k {
+            for l in 0..k {
+                let v = self.p[kk] * pi[kk * k + l] * scaled[l];
+                joint[kk * k + l] = v;
+                z += v;
+            }
+        }
+        for (a, j) in self.a.iter_mut().zip(joint.iter()) {
+            *a += weight * j / z;
+        }
     }
 
     /// [`Self::step_in`] under stabilized forgetting, the states seeded and
@@ -2214,30 +2233,7 @@ impl Hmm {
             return;
         }
         if eff.t {
-            let k = self.cfg.k;
-            let RowWork {
-                pi,
-                logf,
-                exps: scaled,
-                joint,
-                ..
-            } = &mut *work;
-            let top = logf.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-            scaled.clear();
-            scaled.extend(logf.iter().map(|v| (v - top).exp()));
-            joint.clear();
-            joint.resize(k * k, 0.0);
-            let mut z = 0.0;
-            for kk in 0..k {
-                for l in 0..k {
-                    let v = self.p[kk] * pi[kk * k + l] * scaled[l];
-                    joint[kk * k + l] = v;
-                    z += v;
-                }
-            }
-            for (a, j) in self.a.iter_mut().zip(joint.iter()) {
-                *a += if z > 0.0 { weight * j / z } else { 0.0 };
-            }
+            self.count_transitions(weight, work);
         }
         self.learn_stabilized(x, weight, d_clock, work);
         let emitted_ok = self.smoothed_read(&out.pred);
@@ -3327,6 +3323,8 @@ mod review_tests;
 
 #[cfg(test)]
 mod tests_584;
+#[cfg(test)]
+mod tests_reach;
 
 #[cfg(test)]
 mod tests {
@@ -5122,10 +5120,10 @@ mod tests {
 
     /// A row whose most likely state the chain gives no way to reach (no
     /// prior mass, and counts that never left the first state) has a
-    /// filtered joint of zero everywhere: it teaches the counts nothing,
-    /// rather than `0/0`, and the chain goes on.
+    /// filtered joint in the first state alone: it teaches the counts its own
+    /// transition there, as it teaches the state, and the chain goes on.
     #[test]
-    fn a_row_the_chain_cannot_reach_teaches_the_counts_nothing() {
+    fn a_row_an_unreachable_state_fits_best_counts_where_the_chain_is() {
         let mut m = Hmm::new(given(HmmCfg {
             transition_prior: 0.0,
             ..cfg(2, 2)
@@ -5141,9 +5139,10 @@ mod tests {
         let x = [80.0, 80.0];
         let logf = m.log_densities(&x).unwrap();
         assert!((logf[0] - logf[1]).exp() == 0.0, "{logf:?}");
-        let a = m.a.clone();
+        let mut a = m.a.clone();
         let out = m.step(&x, &[], 1.0, 1.0);
         assert_eq!(&out.pred[2..4], &[1.0, 0.0], "p̃");
+        a[0] += 1.0;
         assert_eq!(m.a, a);
         assert!(m.transition().iter().all(|v| v.is_finite()));
         let next = m.step(&[-3.0, -3.0], &[], 1.0, 1.0);

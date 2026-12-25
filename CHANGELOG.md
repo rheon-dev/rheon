@@ -1604,6 +1604,17 @@ functions or window operators, outside the `Moves:` grammar.
   `covariance_type="diag"` the model keeps no such scale and still withholds.
   Moves: `ew_class.class` and `ew_class.p_*`, on rows that were withheld.
 
+- **`hmm` counts the transition of a row that a state out of reach fits
+  best.** With a transition of exactly 0 the chain can be unable to enter a
+  state on a row. Where that state's density was over 745 nats above those of
+  the states in reach, theirs came to 0 beside it in the count of transitions.
+  The states, the posterior and `weight_sum` took the row, and the counts did
+  not. The densities are now compared among the states in reach, as the
+  posterior and the smoother compare them. Under 745 nats the counts were
+  right, and move by their last bits at most. A saved state loads as before and
+  counts so from its next row; what it missed is not made good.
+  Moves: `hmm.*`, where a transition is exactly 0.
+
 - **A windowed `ewm_moments` under `label_clock` loads every state it
   saves.** A row learned late goes among the window's rows in the order of
   their times, and the summaries the window is read through begin again from a
