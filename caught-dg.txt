@@ -83,3 +83,21 @@ crates/rheon-core/src/sarima/est.rs:2212:53: replace - with / in Est::buffer
 crates/rheon-core/src/sarima/est.rs:2213:71: replace * with + in Est::buffer
 crates/rheon-core/src/sarima/est.rs:2213:64: replace - with + in Est::buffer
 crates/rheon-core/src/sarima/est.rs:2213:64: replace - with / in Est::buffer
+crates/rheon-core/src/sarima/est.rs:2214:12: delete ! in Est::buffer
+crates/rheon-core/src/sarima/est.rs:2214:27: replace && with || in Est::buffer
+crates/rheon-core/src/sarima/est.rs:2228:38: replace * with + in Est::buffer
+crates/rheon-core/src/sarima/est.rs:2228:38: replace * with / in Est::buffer
+crates/rheon-core/src/sarima/est.rs:1259:37: replace > with == in fit
+crates/rheon-core/src/sarima/est.rs:1259:37: replace > with < in fit
+crates/rheon-core/src/sarima/est.rs:1299:18: replace > with >= in fit
+crates/rheon-core/src/sarima/est.rs:1304:35: replace > with >= in fit
+crates/rheon-core/src/sarima/est.rs:1894:61: replace && with || in Run::gate
+crates/rheon-core/src/sarima/est.rs:1894:45: replace && with || in Run::gate
+crates/rheon-core/src/sarima/est.rs:1894:25: replace && with || in Run::gate
+crates/rheon-core/src/sarima/est.rs:1894:19: replace > with >= in Run::gate
+crates/rheon-core/src/sarima/est.rs:1894:55: replace > with >= in Run::gate
+crates/rheon-core/src/sarima/est.rs:1944:88: replace / with * in Run::gate
+crates/rheon-core/src/sarima/est.rs:2142:64: replace > with >= in Est::scale_down
+crates/rheon-core/src/sarima/est.rs:2193:43: replace * with / in Est::buffer
+crates/rheon-core/src/sarima/est.rs:1204:26: replace && with || in fit
+crates/rheon-core/src/sarima/est.rs:1204:34: replace > with >= in fit
