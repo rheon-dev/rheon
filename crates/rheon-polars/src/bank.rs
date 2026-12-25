@@ -1424,21 +1424,13 @@ pub(crate) mod brackets;
 mod drain;
 mod drop_before;
 mod inline;
-#[cfg(test)]
-mod new_bank_refusals_tests;
 mod ready;
 #[cfg(test)]
 mod refit_reserved_tests;
 pub(crate) mod refusals;
-#[cfg(test)]
-mod restart_tests;
-#[cfg(test)]
-mod smoothed_tests;
 pub(crate) mod total;
 #[cfg(test)]
 mod unjudged_tests;
-#[cfg(test)]
-mod withheld_tests;
 pub(crate) use closed_rows::instance_decay;
 pub use closed_rows::{ClosedRow, Gram, vech};
 use closed_rows::{
@@ -4258,3 +4250,15 @@ mod broken_tests;
 
 #[cfg(test)]
 mod bt_tests;
+
+#[cfg(test)]
+mod withheld_tests;
+
+#[cfg(test)]
+mod restart_tests;
+
+#[cfg(test)]
+mod new_bank_refusals_tests;
+
+#[cfg(test)]
+mod smoothed_tests;
