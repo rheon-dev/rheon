@@ -124,7 +124,7 @@ fn the_variance_shares_add_to_the_gaussian_variance() {
         (HERMITE_PERSIST + HERMITE_WHITE - want).abs() < 1e-4,
         "{want}"
     );
-    assert!(HERMITE_WHITE > 0.0 && HERMITE_PERSIST > 0.0);
+    const { assert!(HERMITE_WHITE > 0.0 && HERMITE_PERSIST > 0.0) };
 }
 
 /// The quantile of centroids in order: linear between the points at each
@@ -553,7 +553,7 @@ fn blocks_of_a_kish_size_under_4_are_not_tested() {
 /// least value, as a constant one does.
 #[test]
 fn a_feature_whose_range_is_past_a_double_passes_through() {
-    let x = |i: usize| if i % 2 == 0 { -1e308 } else { 1e308 };
+    let x = |i: usize| if i.is_multiple_of(2) { -1e308 } else { 1e308 };
     let f = warmed(16, 1, x, |_| 1.0)
         .try_freeze(1e9)
         .expect("x1 freezes");
@@ -566,7 +566,7 @@ fn a_feature_whose_range_is_past_a_double_passes_through() {
 /// no scale: the feature passes through and the others still freeze.
 #[test]
 fn quartiles_too_close_to_invert_give_a_feature_no_scale() {
-    let x = |i: usize| if i % 2 == 0 { 0.0 } else { 1e-310 };
+    let x = |i: usize| if i.is_multiple_of(2) { 0.0 } else { 1e-310 };
     let f = warmed(16, 1, x, |_| 1.0)
         .try_freeze(1e9)
         .expect("x1 freezes");
@@ -578,7 +578,7 @@ fn quartiles_too_close_to_invert_give_a_feature_no_scale() {
 /// distance over that of a standard Gaussian.
 #[test]
 fn quartiles_nearly_a_double_apart_are_a_scale() {
-    let x = |i: usize| if i % 2 == 0 { -7e307 } else { 7e307 };
+    let x = |i: usize| if i.is_multiple_of(2) { -7e307 } else { 7e307 };
     let f = warmed(16, 1, x, |_| 1.0).try_freeze(1e9).expect("freezes");
     let want = C_IQR / 1.4e308;
     assert!((f.inv_sd[0] / want - 1.0).abs() < 1e-12, "{}", f.inv_sd[0]);
@@ -803,7 +803,8 @@ fn a_warm_up_is_refused_where_one_field_could_not_have_been_written() {
     let good = warmed(5, 1, |i| i as f64, |_| 1.0);
     assert!(good.has_shape(2));
     assert!(!good.has_shape(3));
-    let breaks: [(&str, fn(&mut ScaleWarmup)); 9] = [
+    type Spoil = fn(&mut ScaleWarmup);
+    let breaks: [(&str, Spoil); 9] = [
         ("w_sum", |w| w.w_sum = f64::INFINITY),
         ("w_sum", |w| w.w_sum = -1.0),
         ("q_sum", |w| w.q_sum = f64::INFINITY),

@@ -94,12 +94,15 @@ fn near(got: f64, want: f64, what: &str) {
     );
 }
 
+/// A row's features, its targets, and the mix each target learns it with.
+type Learned = (Vec<f64>, Vec<Option<f64>>, [(f64, f64); T]);
+
 /// Row `i` of a stream in which each target is absent at times, and the
 /// mixes its targets learn it with.
-fn row(g: &mut SplitMix64, i: usize) -> (Vec<f64>, Vec<Option<f64>>, [(f64, f64); T]) {
+fn row(g: &mut SplitMix64, i: usize) -> Learned {
     let x = (0..P).map(|_| 3.0 + g.uniform()).collect();
     let y = vec![
-        (i % 5 != 0).then(|| -2.0 + g.uniform()),
+        (!i.is_multiple_of(5)).then(|| -2.0 + g.uniform()),
         (i % 3 != 1).then(|| 7.0 + g.uniform()),
     ];
     let mix = [0, 1].map(|_| (0.7 + 0.3 * g.uniform(), 0.1 + 0.4 * g.uniform()));

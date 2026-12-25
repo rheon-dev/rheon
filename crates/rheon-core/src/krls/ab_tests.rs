@@ -1536,7 +1536,8 @@ fn a_window_is_refused_where_one_number_could_not_have_been_written() {
     let c = rows_window(4);
     let good = solved_window(&c);
     assert!(good.has_shape(&c));
-    let breaks: [(&str, fn(&mut WindowState)); 9] = [
+    type Spoil = fn(&mut WindowState);
+    let breaks: [(&str, Spoil); 9] = [
         ("a feature", |w| w.x[0] = f64::INFINITY),
         ("a target", |w| w.y[0] = f64::NAN),
         ("a weight of 0", |w| w.w[0] = 0.0),
