@@ -155,12 +155,3 @@ function = "Robust::refit_quantile"
 mutation = "replace / with *"
 line_has = "let pass_alpha = if (2.0 * h / alpha).is_finite() {"
 why = """as `replace * with +` on this line: `2h * alpha`, `alpha <= 1`, is finite whenever `2h` is"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/robust/older_squares.rs"
-function = "step"
-mutation = "replace || with &&"
-line_has = "if mid <= lo || mid >= hi {"
-why = """once `mid` rounds to an end the search cannot move, so the break only saves passes: \
-at `mid == hi` the test fails as it did when `hi` was set, and at `mid == lo` it either \
-keeps `lo` or sets `hi = lo`, where the mutant breaks too. Both return the same `lo`"""

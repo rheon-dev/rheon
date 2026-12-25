@@ -74,6 +74,12 @@ pub(super) fn sum_of_squares(held: &Held) -> f64 {
         .min(w * w)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The passes this thread's searches for the step took.
+    static PASSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The decay from one row to the next, `lam` where a count of rows no less
 /// than `taken` adds up to `rows` at it, and the nearest that has one.
 fn step(rows: f64, lam: f64, taken: u64) -> f64 {
@@ -96,6 +102,8 @@ fn step(rows: f64, lam: f64, taken: u64) -> f64 {
         if mid <= lo || mid >= hi {
             break;
         }
+        #[cfg(test)]
+        PASSES.with(|c| c.set(c.get() + 1));
         if adds_up_to(mid) <= rows {
             lo = mid;
         } else {

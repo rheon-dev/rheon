@@ -21,7 +21,8 @@ fn even(n: i32, lam: f64, per_unit: f64) -> (Held, f64) {
 /// read right. A clock of 60 units a row makes one unit no row's step; where
 /// the Gram has taken all `n` rows (and holds only part of their weight, as a
 /// band does), the counts give the step of the rows: the one at which `n` of
-/// them add up to `Σ λᵃ`.
+/// them add up to `Σ λᵃ`. The search for it ends where the bracket's ends are
+/// neighbouring doubles, under 110 passes, and does not run on to its cap.
 #[test]
 fn a_gram_that_took_every_row_gives_the_step_of_a_clock_of_other_units() {
     for n in [2, 5, 40, 500] {
@@ -29,10 +30,16 @@ fn a_gram_that_took_every_row_gives_the_step_of_a_clock_of_other_units() {
             let lam = 0.5_f64.powf(1.0 / rows_in_half_life);
             let (held, want) = even(n, lam, 0.5_f64.powf(1.0 / (60.0 * rows_in_half_life)));
             let gram = (0.5 * held.weight, 0.25 * want, n as u64);
+            PASSES.set(0);
             let got = sum_of_squares(&Held { gram, ..held });
             assert!(
                 (got / want - 1.0).abs() < 1e-9,
                 "n {n} half-life {rows_in_half_life}: {got} {want}"
+            );
+            let passes = PASSES.get();
+            assert!(
+                (1..110).contains(&passes),
+                "n {n} half-life {rows_in_half_life}: {passes} passes"
             );
         }
     }
