@@ -1,0 +1,17 @@
+crates/rheon-polars/src/bank.rs:2436:17: delete field held from struct total::Total expression in Bank::built
+crates/rheon-polars/src/refresh.rs:1159:13: delete field w from struct Points expression in RefreshTime::feed_limited
+crates/rheon-polars/src/refresh.rs:1371:13: delete field w from struct Points expression in RefreshTime::scan
+crates/rheon-polars/src/bank/assembly.rs:301:17: delete field k from struct Self expression in FlatLoc::of
+crates/rheon-polars/src/spec/pinned.rs:1641:17: delete field cap from struct DriftOptions expression in Spec::d_drift_options
+crates/rheon-polars/src/spec/pinned.rs:1648:17: delete field autocorr_adjust from struct DriftOptions expression in Spec::d_drift_options
+crates/rheon-polars/src/spec/pinned.rs:1653:17: delete field scan_every_rows from struct DriftOptions expression in Spec::d_drift_options
+crates/rheon-polars/src/spec/pinned.rs:1654:17: delete field max_buckets from struct DriftOptions expression in Spec::d_drift_options
+crates/rheon-polars/src/spec/pinned.rs:1655:17: delete field min_window_length from struct DriftOptions expression in Spec::d_drift_options
+crates/rheon-polars/src/spec/pinned.rs:1656:17: delete field grace_period from struct DriftOptions expression in Spec::d_drift_options
+crates/rheon-polars/src/spec/pinned.rs:1657:17: delete field max_width from struct DriftOptions expression in Spec::d_drift_options
+crates/rheon-polars/src/spec/pinned.rs:1658:17: delete field range from struct DriftOptions expression in Spec::d_drift_options
+crates/rheon-polars/src/spec/pinned.rs:1659:17: delete field restart from struct DriftOptions expression in Spec::d_drift_options
+crates/rheon-polars/src/spec/pinned.rs:1664:21: delete field alpha from struct DriftOptions expression in Spec::d_drift_options
+crates/rheon-polars/src/spec/pinned.rs:1665:21: delete field window_rows from struct DriftOptions expression in Spec::d_drift_options
+crates/rheon-polars/src/spec/pinned.rs:1666:21: delete field stat_size from struct DriftOptions expression in Spec::d_drift_options
+crates/rheon-polars/src/spec/pinned.rs:1667:21: delete field seed from struct DriftOptions expression in Spec::d_drift_options
