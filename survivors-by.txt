@@ -1,43 +1,4 @@
-crates/rheon-core/src/kalman/gate.rs:138:9: replace Held::age with ()
-crates/rheon-core/src/kalman/gate.rs:138:16: replace *= with += in Held::age
-crates/rheon-core/src/kalman/gate.rs:138:16: replace *= with /= in Held::age
-crates/rheon-core/src/kalman/gate.rs:143:9: replace Held::take with ()
-crates/rheon-core/src/kalman/gate.rs:143:16: replace += with -= in Held::take
-crates/rheon-core/src/kalman/gate.rs:143:16: replace += with *= in Held::take
-crates/rheon-core/src/kalman/gate.rs:148:9: replace Held::rows -> f64 with 0.0
-crates/rheon-core/src/kalman/gate.rs:148:9: replace Held::rows -> f64 with 1.0
-crates/rheon-core/src/kalman/gate.rs:148:9: replace Held::rows -> f64 with -1.0
-crates/rheon-core/src/kalman/gate.rs:152:9: replace Held::fits -> bool with true
-crates/rheon-core/src/kalman/gate.rs:152:9: replace Held::fits -> bool with false
-crates/rheon-core/src/kalman/gate.rs:153:13: replace && with || in Held::fits
-crates/rheon-core/src/kalman/gate.rs:152:55: replace && with || in Held::fits
-crates/rheon-core/src/kalman/gate.rs:152:61: replace >= with < in Held::fits
-crates/rheon-core/src/kalman/gate.rs:189:9: replace Gate::is_on -> bool with true
-crates/rheon-core/src/kalman/gate.rs:189:9: replace Gate::is_on -> bool with false
-crates/rheon-core/src/kalman/gate.rs:189:9: delete ! in Gate::is_on
-crates/rheon-core/src/kalman/gate.rs:193:9: replace Gate::set_on with ()
-crates/rheon-core/src/kalman/gate.rs:193:15: replace != with == in Gate::set_on
-crates/rheon-core/src/kalman/gate.rs:204:9: replace Gate::fits -> bool with true
-crates/rheon-core/src/kalman/gate.rs:204:9: replace Gate::fits -> bool with false
-crates/rheon-core/src/kalman/gate.rs:213:13: replace && with || in Gate::fits
-crates/rheon-core/src/kalman/gate.rs:212:13: replace && with || in Gate::fits
-crates/rheon-core/src/kalman/gate.rs:211:13: replace && with || in Gate::fits
-crates/rheon-core/src/kalman/gate.rs:210:13: replace && with || in Gate::fits
-crates/rheon-core/src/kalman/gate.rs:210:34: replace == with != in Gate::fits
-crates/rheon-core/src/kalman/gate.rs:211:57: replace && with || in Gate::fits
-crates/rheon-core/src/kalman/gate.rs:211:63: replace >= with < in Gate::fits
-crates/rheon-core/src/kalman/gate.rs:212:32: replace == with != in Gate::fits
-crates/rheon-core/src/kalman/gate.rs:217:70: replace && with || in Gate::fits
-crates/rheon-core/src/kalman/gate.rs:217:43: replace == with != in Gate::fits
-crates/rheon-core/src/kalman/gate.rs:223:9: replace Gate::restart with ()
-crates/rheon-core/src/kalman/gate.rs:233:9: replace Gate::open with ()
-crates/rheon-core/src/kalman/gate.rs:244:9: replace Kalman::bound_gate_into -> bool with true
-crates/rheon-core/src/kalman/gate.rs:244:9: replace Kalman::bound_gate_into -> bool with false
 crates/rheon-core/src/kalman/gate.rs:255:9: replace Kalman::covariance_of -> usize with 0
-crates/rheon-core/src/kalman/gate.rs:255:9: replace Kalman::covariance_of -> usize with 1
-crates/rheon-core/src/kalman/gate.rs:262:9: replace Kalman::own_mean_weight -> f64 with 0.0
-crates/rheon-core/src/kalman/gate.rs:262:9: replace Kalman::own_mean_weight -> f64 with 1.0
-crates/rheon-core/src/kalman/gate.rs:262:9: replace Kalman::own_mean_weight -> f64 with -1.0
 crates/rheon-core/src/kalman/gate.rs:263:24: replace match guard self.calibrated() && *n > 0.0 with true in Kalman::own_mean_weight
 crates/rheon-core/src/kalman/gate.rs:263:24: replace match guard self.calibrated() && *n > 0.0 with false in Kalman::own_mean_weight
 crates/rheon-core/src/kalman/gate.rs:263:42: replace && with || in Kalman::own_mean_weight
