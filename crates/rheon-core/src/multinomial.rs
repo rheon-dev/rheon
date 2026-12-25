@@ -1926,3 +1926,6 @@ impl OnlineModel for Multinomial {
 
 #[cfg(test)]
 mod accessor_tests;
+
+#[cfg(test)]
+mod restore_tests;
