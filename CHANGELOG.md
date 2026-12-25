@@ -1692,7 +1692,9 @@ functions or window operators, outside the `Moves:` grammar.
   every mean the link gives (over 1.07e13) no longer starts the level, which
   waits for the next. Worse than before: a stream of nothing but such targets
   is withheld where it was served 1.07e13. A model saved after its index had
-  run away does not come back and has to be started again. On ordinary streams
+  run away does not come back: nearly every prediction is 1.07e13 or 9.4e-14,
+  and it has to be fitted again. Without process noise (`q` of 0) one gross
+  count still weighs as its size. On ordinary streams
   nothing moves but for a binomial stream's first rows, where a wide prior
   passes ±30. Moves: `kalman.*` under `filter="ekf"` and `"ukf"`.
 - **`kalman` under `standardize` starts a target first seen late from its first
@@ -1702,7 +1704,8 @@ functions or window operators, outside the `Moves:` grammar.
   1.7 on row 320 and 14 on row 400. It is 59 on both now, as without
   `standardize`. Moves: `kalman.*` under `filter="ekf"` and `"ukf"`,
   `standardize=True`, two targets or more.
-- **`kalman`'s iterated step always ends at the row's mode** (PLAN 1030). Its
+- **`kalman`'s iterated step always ends at a minimum of the row's objective,
+  the one downhill of the prior** (PLAN 1030). Its
   steps could reach their cap short of it, or stop where the objective had too
   few digits to show the next decrease: 7 of 1.1 million random rows, none now.
   Three of 64 ordinary streams had such a row and move by up to 1.2e-8 of the
@@ -1711,8 +1714,9 @@ functions or window operators, outside the `Moves:` grammar.
   (PLAN 1027). Its sweeps could rest for a pass short of it, and were taken as
   done: one far point under an ill-conditioned metric gave `beta = 0.99944` for
   0. The point is now held to the optimality conditions and solved exactly
-  where it fails them. No projection of 48 test streams met it, and no output
-  of 36 streams moves.
+  where it fails them. No output of 30 `garch`, `gjr` and `egarch` streams
+  moves; a `figarch` whose parameters lie at a bound can move by what the
+  sweeps stopped short, 6e-8 of `omega` on one stream.
 - **`glm`'s exact step reaches its root at the ends of the doubles** (PLAN 973,
   1016). Tweedie's power link at a `var_power` next to 1 or in the hundreds
   could stop on a point that was no root (1.29 for 1.007), run to its cap or
