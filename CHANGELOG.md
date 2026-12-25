@@ -198,7 +198,10 @@ functions or window operators, outside the `Moves:` grammar.
     of these cells the slopes are thrown too, and the fit is 5 to 20 noise
     deviations off without its level.
   - Noise that comes in runs is to the bet a level that keeps moving, and the
-    level follows it. FAIRAR
+    level follows it. Where each noise value keeps 0.8 of the last, a
+    prediction is 2 to 6 times as far from the long-run quantile as 2.2.0's
+    and has a check loss 0.3% to 1.5% lower, since the next row's own quantile
+    moves too; where it keeps 0.5, 0.9 to 1.8 times and within 0.1%.
   - The level carries the rounding of the data further than a fit does: where a
     residual is close to the fit it moves by some tens of times what the fit
     does. On a target near 1e9, whose doubles are 1.2e-7 apart, a prediction
@@ -281,14 +284,14 @@ functions or window operators, outside the `Moves:` grammar.
   5 to row 3,000 the check loss of the next 100 rows is 0.45 to 0.88 of
   2.2.0's own continuation (geometric means by save row, the Cauchy streams
   apart). Against a run that never stopped it is within 4% at equal weights,
-  10% at log-normal ones and 32% where one row in a hundred is a thousand
-  times as heavy, and with `quantile_refit_rows=0` within 13%, 35% and 44%.
+  11% at log-normal ones and 32% where one row in a hundred is a thousand
+  times as heavy, and with `quantile_refit_rows=0` within 13%, 36% and 45%.
   The worst stream is 5.7 times 2.2.0's over 100 rows (at 0.99 under
   log-normal weights, saved at row 500) and 10 times the run that never
-  stopped (at 0.99 with heavy rows); on Cauchy noise, over the 1,000 rows, 11
-  and 15 times. 92 states, 85 of them on Cauchy noise, are on some row more
+  stopped (at 0.99 with heavy rows); on Cauchy noise, over the 1,000 rows, 8
+  and 12 times. 71 states, 66 of them on Cauchy noise, are on some row more
   than 20 noise deviations off and three times as far as either other run;
-  2.2.0's own continuation is so in 669. 329 states, all of them under uneven
+  2.2.0's own continuation is so in 682. 329 states, all of them under uneven
   weights, turn null for some rows where neither 2.2.0 nor a run that never
   stopped does. One saved by 1.0.0 to 1.3.0 keeps its old scale and never
   takes the level. A group first met after a load starts as a new stream

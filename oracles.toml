@@ -1827,6 +1827,7 @@ dataset = ""
 [group."oracles.quantile_eps"]
 tests = [
     "tests/test_oracles.py::TestRobustOracles::test_quantile_eps_over_fifty_seeds[0.1]",
+    "tests/test_oracles.py::TestRobustOracles::test_quantile_eps_over_fifty_seeds[0.3]",
     "tests/test_oracles.py::TestRobustOracles::test_quantile_eps_over_fifty_seeds[0.5]",
 ]
 oracles = {}
@@ -9952,6 +9953,18 @@ n = 50
 ideal = 0.0
 n = 50
 
+[case."oracles.quantile_eps.eps_0_3_n_20000_from_the_smoothed_fit"]
+ideal = 0.0
+n = 50
+
+[case."oracles.quantile_eps.eps_0_3_n_5000_from_the_smoothed_fit"]
+ideal = 0.0
+n = 50
+
+[case."oracles.quantile_eps.eps_0_3_n_80000_from_the_smoothed_fit"]
+ideal = 0.0
+n = 50
+
 # --- raises
 
 [[raised]]
@@ -15093,39 +15106,39 @@ key = "convergence.quantile.break_level_at_6.worst"
 from = 0.0195905
 to = 0.0307168
 date = 2026-12-24
-reason = "PLAN 889: the target changed: the level is read from the rows since the jump and not from every row, so the intercept is no longer the one of `QuantReg` on all rows, the oracle here; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.03805 to 0.03895, 1.024 times (95% interval 0.954 to 1.104), the intercept's 1.008 times (measured on darwin-arm64)"
-changelog = "it is no longer that of `statsmodels.QuantReg` on all rows"
+reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.03805 to 0.03892, 1.023 times (95% interval 0.954 to 1.102) (measured on darwin-arm64)"
+changelog = "the wider band takes the fit further from `statsmodels.QuantReg` on the same rows"
 
 [[raised]]
 key = "convergence.quantile.break_level_at_6.p95"
 from = 0.0183089
 to = 0.0261479
 date = 2026-12-24
-reason = "PLAN 889: the target changed: the level is read from the rows since the jump and not from every row, so the intercept is no longer the one of `QuantReg` on all rows, the oracle here; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.03805 to 0.03895, 1.024 times (95% interval 0.954 to 1.104), the intercept's 1.008 times (measured on darwin-arm64)"
-changelog = "it is no longer that of `statsmodels.QuantReg` on all rows"
+reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.03805 to 0.03892, 1.023 times (95% interval 0.954 to 1.102) (measured on darwin-arm64)"
+changelog = "the wider band takes the fit further from `statsmodels.QuantReg` on the same rows"
 
 [[raised]]
 key = "convergence.quantile.break_regime_at_8.worst"
 from = 0.0226983
 to = 0.027529
 date = 2026-12-24
-reason = "PLAN 889: the target changed: the level is read from the rows since the jump and not from every row, so the intercept is no longer the one of `QuantReg` on all rows, the oracle here; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.03745 to 0.03784, 1.010 times (95% interval 0.952 to 1.070), the intercept's 0.990 times (measured on darwin-arm64)"
-changelog = "it is no longer that of `statsmodels.QuantReg` on all rows"
+reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.03745 to 0.03782, 1.010 times (95% interval 0.951 to 1.069) (measured on darwin-arm64)"
+changelog = "the wider band takes the fit further from `statsmodels.QuantReg` on the same rows"
 
 [[raised]]
 key = "convergence.quantile.break_regime_at_8.p95"
 from = 0.0220224
 to = 0.0261156
 date = 2026-12-24
-reason = "PLAN 889: the target changed: the level is read from the rows since the jump and not from every row, so the intercept is no longer the one of `QuantReg` on all rows, the oracle here; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.03745 to 0.03784, 1.010 times (95% interval 0.952 to 1.070), the intercept's 0.990 times (measured on darwin-arm64)"
-changelog = "it is no longer that of `statsmodels.QuantReg` on all rows"
+reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.03745 to 0.03782, 1.010 times (95% interval 0.951 to 1.069) (measured on darwin-arm64)"
+changelog = "the wider band takes the fit further from `statsmodels.QuantReg` on the same rows"
 
 [[raised]]
 key = "convergence.quantile.break_slope_at_6.worst"
 from = 0.0225968
 to = 0.0275819
 date = 2026-12-24
-reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.0404 to 0.04022, 0.996 times (95% interval 0.953 to 1.040) (measured on darwin-arm64)"
+reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.0404 to 0.0402, 0.995 times (95% interval 0.952 to 1.040) (measured on darwin-arm64)"
 changelog = "the wider band takes the fit further from `statsmodels.QuantReg` on the same rows"
 
 [[raised]]
@@ -15133,7 +15146,7 @@ key = "convergence.quantile.break_slope_at_6.p95"
 from = 0.0193142
 to = 0.0219703
 date = 2026-12-24
-reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.0404 to 0.04022, 0.996 times (95% interval 0.953 to 1.040) (measured on darwin-arm64)"
+reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.0404 to 0.0402, 0.995 times (95% interval 0.952 to 1.040) (measured on darwin-arm64)"
 changelog = "the wider band takes the fit further from `statsmodels.QuantReg` on the same rows"
 
 [[raised]]
@@ -15141,7 +15154,7 @@ key = "convergence.quantile.break_variance_at_12.worst"
 from = 0.0618823
 to = 0.0841957
 date = 2026-12-24
-reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.1655 to 0.1626, 0.983 times (95% interval 0.945 to 1.024) (measured on darwin-arm64)"
+reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.1655 to 0.1625, 0.982 times (95% interval 0.944 to 1.022) (measured on darwin-arm64)"
 changelog = "the wider band takes the fit further from `statsmodels.QuantReg` on the same rows"
 
 [[raised]]
@@ -15149,7 +15162,7 @@ key = "convergence.quantile.break_variance_at_12.p95"
 from = 0.0513251
 to = 0.0677437
 date = 2026-12-24
-reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.1655 to 0.1626, 0.983 times (95% interval 0.945 to 1.024) (measured on darwin-arm64)"
+reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.1655 to 0.1625, 0.982 times (95% interval 0.944 to 1.022) (measured on darwin-arm64)"
 changelog = "the wider band takes the fit further from `statsmodels.QuantReg` on the same rows"
 
 [[raised]]
@@ -15157,7 +15170,7 @@ key = "convergence.quantile.breakdown_0_05_5000_slope_gap.worst"
 from = 0.00190419
 to = 0.00316855
 date = 2026-12-24
-reason = "PLAN 889: a loss, small: the wider band holds more of the contaminated rows, so the slopes are further from the exact fit of the same contaminated rows; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.03843 to 0.03908, 1.017 times (95% interval 1.008 to 1.026), the slopes 1.020 times (measured on darwin-arm64)"
+reason = "PLAN 889: a loss, small: the wider band holds more of the contaminated rows, so the slopes are further from the exact fit of the same contaminated rows; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.03843 to 0.03907, 1.017 times (95% interval 1.008 to 1.026), the slopes 1.020 times, and the build before this change is as far with its band held at this one's width (measured on darwin-arm64)"
 changelog = "the wider band holds more of the contaminated rows"
 
 [[raised]]
@@ -15165,7 +15178,7 @@ key = "convergence.quantile.breakdown_0_05_5000_slope_gap.p95"
 from = 0.00175822
 to = 0.00282082
 date = 2026-12-24
-reason = "PLAN 889: a loss, small: the wider band holds more of the contaminated rows, so the slopes are further from the exact fit of the same contaminated rows; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.03843 to 0.03908, 1.017 times (95% interval 1.008 to 1.026), the slopes 1.020 times (measured on darwin-arm64)"
+reason = "PLAN 889: a loss, small: the wider band holds more of the contaminated rows, so the slopes are further from the exact fit of the same contaminated rows; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.03843 to 0.03907, 1.017 times (95% interval 1.008 to 1.026), the slopes 1.020 times, and the build before this change is as far with its band held at this one's width (measured on darwin-arm64)"
 changelog = "the wider band holds more of the contaminated rows"
 
 [[raised]]
@@ -15173,7 +15186,7 @@ key = "convergence.quantile.breakdown_0_05_inf_slope_gap.worst"
 from = 0.00242269
 to = 0.00360337
 date = 2026-12-24
-reason = "PLAN 889: a loss, small: the wider band holds more of the contaminated rows, so the slopes are further from the exact fit of the same contaminated rows; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.03834 to 0.03886, 1.014 times (95% interval 1.005 to 1.023), the slopes 1.032 times (measured on darwin-arm64)"
+reason = "PLAN 889: a loss, small: the wider band holds more of the contaminated rows, so the slopes are further from the exact fit of the same contaminated rows; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.03834 to 0.03886, 1.014 times (95% interval 1.006 to 1.023), the slopes 1.032 times, and the build before this change is as far with its band held at this one's width (measured on darwin-arm64)"
 changelog = "the wider band holds more of the contaminated rows"
 
 [[raised]]
@@ -15181,7 +15194,7 @@ key = "convergence.quantile.breakdown_0_05_inf_slope_gap.p95"
 from = 0.00169127
 to = 0.00285505
 date = 2026-12-24
-reason = "PLAN 889: a loss, small: the wider band holds more of the contaminated rows, so the slopes are further from the exact fit of the same contaminated rows; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.03834 to 0.03886, 1.014 times (95% interval 1.005 to 1.023), the slopes 1.032 times (measured on darwin-arm64)"
+reason = "PLAN 889: a loss, small: the wider band holds more of the contaminated rows, so the slopes are further from the exact fit of the same contaminated rows; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.03834 to 0.03886, 1.014 times (95% interval 1.006 to 1.023), the slopes 1.032 times, and the build before this change is as far with its band held at this one's width (measured on darwin-arm64)"
 changelog = "the wider band holds more of the contaminated rows"
 
 [[raised]]
@@ -15189,7 +15202,7 @@ key = "convergence.quantile.breakdown_0_15_5000_slope_gap.worst"
 from = 0.00209666
 to = 0.00422079
 date = 2026-12-24
-reason = "PLAN 889: a loss, small: the wider band holds more of the contaminated rows, so the slopes are further from the exact fit of the same contaminated rows; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.1631 to 0.1643, 1.007 times (95% interval 1.004 to 1.010), the slopes 1.013 times (measured on darwin-arm64)"
+reason = "PLAN 889: a loss, small: the wider band holds more of the contaminated rows, so the slopes are further from the exact fit of the same contaminated rows; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.1631 to 0.1643, 1.007 times (95% interval 1.004 to 1.011), the slopes 1.013 times, and the build before this change is as far with its band held at this one's width (measured on darwin-arm64)"
 changelog = "the wider band holds more of the contaminated rows"
 
 [[raised]]
@@ -15197,7 +15210,7 @@ key = "convergence.quantile.breakdown_0_15_5000_slope_gap.p95"
 from = 0.00197758
 to = 0.00357564
 date = 2026-12-24
-reason = "PLAN 889: a loss, small: the wider band holds more of the contaminated rows, so the slopes are further from the exact fit of the same contaminated rows; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.1631 to 0.1643, 1.007 times (95% interval 1.004 to 1.010), the slopes 1.013 times (measured on darwin-arm64)"
+reason = "PLAN 889: a loss, small: the wider band holds more of the contaminated rows, so the slopes are further from the exact fit of the same contaminated rows; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.1631 to 0.1643, 1.007 times (95% interval 1.004 to 1.011), the slopes 1.013 times, and the build before this change is as far with its band held at this one's width (measured on darwin-arm64)"
 changelog = "the wider band holds more of the contaminated rows"
 
 [[raised]]
@@ -15205,7 +15218,7 @@ key = "convergence.quantile.breakdown_0_15_inf_slope_gap.worst"
 from = 0.002732
 to = 0.00557001
 date = 2026-12-24
-reason = "PLAN 889: a loss, small: the wider band holds more of the contaminated rows, so the slopes are further from the exact fit of the same contaminated rows; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.1625 to 0.1643, 1.011 times (95% interval 1.008 to 1.014), the slopes 1.018 times (measured on darwin-arm64)"
+reason = "PLAN 889: a loss, small: the wider band holds more of the contaminated rows, so the slopes are further from the exact fit of the same contaminated rows; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.1625 to 0.1643, 1.011 times (95% interval 1.008 to 1.014), the slopes 1.018 times, and the build before this change is as far with its band held at this one's width (measured on darwin-arm64)"
 changelog = "the wider band holds more of the contaminated rows"
 
 [[raised]]
@@ -15213,7 +15226,7 @@ key = "convergence.quantile.breakdown_0_15_inf_slope_gap.p95"
 from = 0.0023592
 to = 0.00459517
 date = 2026-12-24
-reason = "PLAN 889: a loss, small: the wider band holds more of the contaminated rows, so the slopes are further from the exact fit of the same contaminated rows; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.1625 to 0.1643, 1.011 times (95% interval 1.008 to 1.014), the slopes 1.018 times (measured on darwin-arm64)"
+reason = "PLAN 889: a loss, small: the wider band holds more of the contaminated rows, so the slopes are further from the exact fit of the same contaminated rows; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.1625 to 0.1643, 1.011 times (95% interval 1.008 to 1.014), the slopes 1.018 times, and the build before this change is as far with its band held at this one's width (measured on darwin-arm64)"
 changelog = "the wider band holds more of the contaminated rows"
 
 [[raised]]
@@ -15221,7 +15234,7 @@ key = "convergence.quantile.breakdown_0_1_5000_slope_gap.worst"
 from = 0.0019127
 to = 0.00363302
 date = 2026-12-24
-reason = "PLAN 889: a loss, small: the wider band holds more of the contaminated rows, so the slopes are further from the exact fit of the same contaminated rows; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.08871 to 0.0893, 1.007 times (95% interval 1.002 to 1.012), the slopes 1.015 times (measured on darwin-arm64)"
+reason = "PLAN 889: a loss, small: the wider band holds more of the contaminated rows, so the slopes are further from the exact fit of the same contaminated rows; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.08871 to 0.0893, 1.007 times (95% interval 1.002 to 1.012), the slopes 1.015 times, and the build before this change is as far with its band held at this one's width (measured on darwin-arm64)"
 changelog = "the wider band holds more of the contaminated rows"
 
 [[raised]]
@@ -15229,7 +15242,7 @@ key = "convergence.quantile.breakdown_0_1_5000_slope_gap.p95"
 from = 0.00164981
 to = 0.00274942
 date = 2026-12-24
-reason = "PLAN 889: a loss, small: the wider band holds more of the contaminated rows, so the slopes are further from the exact fit of the same contaminated rows; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.08871 to 0.0893, 1.007 times (95% interval 1.002 to 1.012), the slopes 1.015 times (measured on darwin-arm64)"
+reason = "PLAN 889: a loss, small: the wider band holds more of the contaminated rows, so the slopes are further from the exact fit of the same contaminated rows; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.08871 to 0.0893, 1.007 times (95% interval 1.002 to 1.012), the slopes 1.015 times, and the build before this change is as far with its band held at this one's width (measured on darwin-arm64)"
 changelog = "the wider band holds more of the contaminated rows"
 
 [[raised]]
@@ -15237,7 +15250,7 @@ key = "convergence.quantile.breakdown_0_1_inf_slope_gap.worst"
 from = 0.00193965
 to = 0.00418245
 date = 2026-12-24
-reason = "PLAN 889: a loss, small: the wider band holds more of the contaminated rows, so the slopes are further from the exact fit of the same contaminated rows; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.08859 to 0.08973, 1.013 times (95% interval 1.008 to 1.018), the slopes 1.021 times (measured on darwin-arm64)"
+reason = "PLAN 889: a loss, small: the wider band holds more of the contaminated rows, so the slopes are further from the exact fit of the same contaminated rows; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.08859 to 0.08973, 1.013 times (95% interval 1.008 to 1.018), the slopes 1.021 times, and the build before this change is as far with its band held at this one's width (measured on darwin-arm64)"
 changelog = "the wider band holds more of the contaminated rows"
 
 [[raised]]
@@ -15245,7 +15258,7 @@ key = "convergence.quantile.breakdown_0_1_inf_slope_gap.p95"
 from = 0.00166701
 to = 0.00372822
 date = 2026-12-24
-reason = "PLAN 889: a loss, small: the wider band holds more of the contaminated rows, so the slopes are further from the exact fit of the same contaminated rows; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.08859 to 0.08973, 1.013 times (95% interval 1.008 to 1.018), the slopes 1.021 times (measured on darwin-arm64)"
+reason = "PLAN 889: a loss, small: the wider band holds more of the contaminated rows, so the slopes are further from the exact fit of the same contaminated rows; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.08859 to 0.08973, 1.013 times (95% interval 1.008 to 1.018), the slopes 1.021 times, and the build before this change is as far with its band held at this one's width (measured on darwin-arm64)"
 changelog = "the wider band holds more of the contaminated rows"
 
 [[raised]]
@@ -15253,7 +15266,7 @@ key = "convergence.quantile.breakdown_0_2_5000_slope_gap.worst"
 from = 0.00342222
 to = 0.0076351
 date = 2026-12-24
-reason = "PLAN 889: a loss, small: the wider band holds more of the contaminated rows, so the slopes are further from the exact fit of the same contaminated rows; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.2857 to 0.2882, 1.009 times (95% interval 1.006 to 1.012), the slopes 1.013 times (measured on darwin-arm64)"
+reason = "PLAN 889: a loss, small: the wider band holds more of the contaminated rows, so the slopes are further from the exact fit of the same contaminated rows; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.2857 to 0.2882, 1.009 times (95% interval 1.006 to 1.012), the slopes 1.013 times, and the build before this change is as far with its band held at this one's width (measured on darwin-arm64)"
 changelog = "the wider band holds more of the contaminated rows"
 
 [[raised]]
@@ -15261,7 +15274,7 @@ key = "convergence.quantile.breakdown_0_2_5000_slope_gap.p95"
 from = 0.00287421
 to = 0.00559601
 date = 2026-12-24
-reason = "PLAN 889: a loss, small: the wider band holds more of the contaminated rows, so the slopes are further from the exact fit of the same contaminated rows; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.2857 to 0.2882, 1.009 times (95% interval 1.006 to 1.012), the slopes 1.013 times (measured on darwin-arm64)"
+reason = "PLAN 889: a loss, small: the wider band holds more of the contaminated rows, so the slopes are further from the exact fit of the same contaminated rows; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.2857 to 0.2882, 1.009 times (95% interval 1.006 to 1.012), the slopes 1.013 times, and the build before this change is as far with its band held at this one's width (measured on darwin-arm64)"
 changelog = "the wider band holds more of the contaminated rows"
 
 [[raised]]
@@ -15269,7 +15282,7 @@ key = "convergence.quantile.breakdown_0_2_inf_slope_gap.worst"
 from = 0.00292745
 to = 0.00683465
 date = 2026-12-24
-reason = "PLAN 889: a loss, small: the wider band holds more of the contaminated rows, so the slopes are further from the exact fit of the same contaminated rows; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.2849 to 0.2897, 1.017 times (95% interval 1.014 to 1.020), the slopes 1.018 times (measured on darwin-arm64)"
+reason = "PLAN 889: a loss, small: the wider band holds more of the contaminated rows, so the slopes are further from the exact fit of the same contaminated rows; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.2849 to 0.2897, 1.017 times (95% interval 1.014 to 1.020), the slopes 1.018 times, and the build before this change is as far with its band held at this one's width (measured on darwin-arm64)"
 changelog = "the wider band holds more of the contaminated rows"
 
 [[raised]]
@@ -15277,7 +15290,7 @@ key = "convergence.quantile.breakdown_0_2_inf_slope_gap.p95"
 from = 0.0022864
 to = 0.00646126
 date = 2026-12-24
-reason = "PLAN 889: a loss, small: the wider band holds more of the contaminated rows, so the slopes are further from the exact fit of the same contaminated rows; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.2849 to 0.2897, 1.017 times (95% interval 1.014 to 1.020), the slopes 1.018 times (measured on darwin-arm64)"
+reason = "PLAN 889: a loss, small: the wider band holds more of the contaminated rows, so the slopes are further from the exact fit of the same contaminated rows; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.2849 to 0.2897, 1.017 times (95% interval 1.014 to 1.020), the slopes 1.018 times, and the build before this change is as far with its band held at this one's width (measured on darwin-arm64)"
 changelog = "the wider band holds more of the contaminated rows"
 
 [[raised]]
@@ -15285,7 +15298,7 @@ key = "convergence.quantile.cauchy_500_at_8000.worst"
 from = 0.00769755
 to = 0.0120145
 date = 2026-12-24
-reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.02191 to 0.02186, 0.998 times (95% interval 0.962 to 1.033) (measured on darwin-arm64)"
+reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.02191 to 0.02185, 0.997 times (95% interval 0.962 to 1.032) (measured on darwin-arm64)"
 changelog = "the wider band takes the fit further from `statsmodels.QuantReg` on the same rows"
 
 [[raised]]
@@ -15293,7 +15306,7 @@ key = "convergence.quantile.cauchy_500_at_8000.p95"
 from = 0.00658401
 to = 0.0104488
 date = 2026-12-24
-reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.02191 to 0.02186, 0.998 times (95% interval 0.962 to 1.033) (measured on darwin-arm64)"
+reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.02191 to 0.02185, 0.997 times (95% interval 0.962 to 1.032) (measured on darwin-arm64)"
 changelog = "the wider band takes the fit further from `statsmodels.QuantReg` on the same rows"
 
 [[raised]]
@@ -15301,7 +15314,7 @@ key = "convergence.quantile.cauchy_inf_at_8000.worst"
 from = 0.00370414
 to = 0.00570175
 date = 2026-12-24
-reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.01009 to 0.01043, 1.034 times (95% interval 0.989 to 1.083) (measured on darwin-arm64)"
+reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.01009 to 0.01043, 1.034 times (95% interval 0.988 to 1.083) (measured on darwin-arm64)"
 changelog = "the wider band takes the fit further from `statsmodels.QuantReg` on the same rows"
 
 [[raised]]
@@ -15309,7 +15322,7 @@ key = "convergence.quantile.cauchy_inf_at_8000.p95"
 from = 0.00312426
 to = 0.0048323
 date = 2026-12-24
-reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.01009 to 0.01043, 1.034 times (95% interval 0.989 to 1.083) (measured on darwin-arm64)"
+reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.01009 to 0.01043, 1.034 times (95% interval 0.988 to 1.083) (measured on darwin-arm64)"
 changelog = "the wider band takes the fit further from `statsmodels.QuantReg` on the same rows"
 
 [[raised]]
@@ -15317,7 +15330,7 @@ key = "convergence.quantile.consistency_at_2000.worst"
 from = 0.010339
 to = 0.0153618
 date = 2026-12-24
-reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.01968 to 0.02015, 1.024 times (95% interval 0.998 to 1.052) (measured on darwin-arm64)"
+reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.01968 to 0.02015, 1.024 times (95% interval 0.997 to 1.052) (measured on darwin-arm64)"
 changelog = "the wider band takes the fit further from `statsmodels.QuantReg` on the same rows"
 
 [[raised]]
@@ -15325,7 +15338,7 @@ key = "convergence.quantile.consistency_at_2000.p95"
 from = 0.00758819
 to = 0.00852834
 date = 2026-12-24
-reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.01968 to 0.02015, 1.024 times (95% interval 0.998 to 1.052) (measured on darwin-arm64)"
+reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.01968 to 0.02015, 1.024 times (95% interval 0.997 to 1.052) (measured on darwin-arm64)"
 changelog = "the wider band takes the fit further from `statsmodels.QuantReg` on the same rows"
 
 [[raised]]
@@ -15333,7 +15346,7 @@ key = "convergence.quantile.consistency_at_32000.worst"
 from = 0.00131315
 to = 0.00178989
 date = 2026-12-24
-reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.005148 to 0.005187, 1.007 times (95% interval 0.988 to 1.029) (measured on darwin-arm64)"
+reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.005148 to 0.005187, 1.008 times (95% interval 0.988 to 1.029) (measured on darwin-arm64)"
 changelog = "the wider band takes the fit further from `statsmodels.QuantReg` on the same rows"
 
 [[raised]]
@@ -15341,7 +15354,7 @@ key = "convergence.quantile.consistency_at_32000.p95"
 from = 0.0011194
 to = 0.00160414
 date = 2026-12-24
-reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.005148 to 0.005187, 1.007 times (95% interval 0.988 to 1.029) (measured on darwin-arm64)"
+reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.005148 to 0.005187, 1.008 times (95% interval 0.988 to 1.029) (measured on darwin-arm64)"
 changelog = "the wider band takes the fit further from `statsmodels.QuantReg` on the same rows"
 
 [[raised]]
@@ -15349,23 +15362,23 @@ key = "convergence.quantile.consistency_at_500.worst"
 from = 0.0224135
 to = 0.0314124
 date = 2026-12-24
-reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.04356 to 0.04499, 1.033 times (95% interval 1.011 to 1.057) (measured on darwin-arm64)"
-changelog = "the wider band takes the fit further from `statsmodels.QuantReg` on the same rows"
+reason = "PLAN 889: a loss, small: the level puts the intercept at the rows' own quantile, as `QuantReg` does, where the smoothed fit's was a little nearer the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.04356 to 0.04499, 1.033 times (95% interval 1.011 to 1.057), 0.995 times `QuantReg`'s own (0.952 to 1.038) (measured on darwin-arm64)"
+changelog = "at 500 rows that is 1.03 times as far"
 
 [[raised]]
 key = "convergence.quantile.consistency_at_500.p95"
 from = 0.0167603
 to = 0.0240859
 date = 2026-12-24
-reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.04356 to 0.04499, 1.033 times (95% interval 1.011 to 1.057) (measured on darwin-arm64)"
-changelog = "the wider band takes the fit further from `statsmodels.QuantReg` on the same rows"
+reason = "PLAN 889: a loss, small: the level puts the intercept at the rows' own quantile, as `QuantReg` does, where the smoothed fit's was a little nearer the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.04356 to 0.04499, 1.033 times (95% interval 1.011 to 1.057), 0.995 times `QuantReg`'s own (0.952 to 1.038) (measured on darwin-arm64)"
+changelog = "at 500 rows that is 1.03 times as far"
 
 [[raised]]
 key = "convergence.quantile.consistency_at_8000.worst"
 from = 0.00390196
 to = 0.00734195
 date = 2026-12-24
-reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.009927 to 0.00989, 0.996 times (95% interval 0.961 to 1.031) (measured on darwin-arm64)"
+reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.009927 to 0.009889, 0.996 times (95% interval 0.961 to 1.031) (measured on darwin-arm64)"
 changelog = "the wider band takes the fit further from `statsmodels.QuantReg` on the same rows"
 
 [[raised]]
@@ -15373,7 +15386,7 @@ key = "convergence.quantile.consistency_at_8000.p95"
 from = 0.00326415
 to = 0.00456691
 date = 2026-12-24
-reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.009927 to 0.00989, 0.996 times (95% interval 0.961 to 1.031) (measured on darwin-arm64)"
+reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.009927 to 0.009889, 0.996 times (95% interval 0.961 to 1.031) (measured on darwin-arm64)"
 changelog = "the wider band takes the fit further from `statsmodels.QuantReg` on the same rows"
 
 [[raised]]
@@ -15381,7 +15394,7 @@ key = "convergence.quantile.large_level_at_8000.worst"
 from = 0.00288837
 to = 0.0056005
 date = 2026-12-24
-reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.009923 to 0.01004, 1.011 times (95% interval 0.980 to 1.045) (measured on darwin-arm64)"
+reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.009923 to 0.01004, 1.012 times (95% interval 0.980 to 1.045) (measured on darwin-arm64)"
 changelog = "the wider band takes the fit further from `statsmodels.QuantReg` on the same rows"
 
 [[raised]]
@@ -15389,7 +15402,7 @@ key = "convergence.quantile.large_level_at_8000.p95"
 from = 0.00284958
 to = 0.00433337
 date = 2026-12-24
-reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.009923 to 0.01004, 1.011 times (95% interval 0.980 to 1.045) (measured on darwin-arm64)"
+reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.009923 to 0.01004, 1.012 times (95% interval 0.980 to 1.045) (measured on darwin-arm64)"
 changelog = "the wider band takes the fit further from `statsmodels.QuantReg` on the same rows"
 
 [[raised]]
@@ -15397,7 +15410,7 @@ key = "convergence.quantile.level_zero_at_8000.worst"
 from = 0.00288837
 to = 0.00560048
 date = 2026-12-24
-reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.009923 to 0.01004, 1.011 times (95% interval 0.980 to 1.045) (measured on darwin-arm64)"
+reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.009923 to 0.01004, 1.012 times (95% interval 0.980 to 1.045) (measured on darwin-arm64)"
 changelog = "the wider band takes the fit further from `statsmodels.QuantReg` on the same rows"
 
 [[raised]]
@@ -15405,7 +15418,7 @@ key = "convergence.quantile.level_zero_at_8000.p95"
 from = 0.00284958
 to = 0.00433337
 date = 2026-12-24
-reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.009923 to 0.01004, 1.011 times (95% interval 0.980 to 1.045) (measured on darwin-arm64)"
+reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.009923 to 0.01004, 1.012 times (95% interval 0.980 to 1.045) (measured on darwin-arm64)"
 changelog = "the wider band takes the fit further from `statsmodels.QuantReg` on the same rows"
 
 [[raised]]
@@ -15413,7 +15426,7 @@ key = "convergence.quantile.outliers_500_at_8000.worst"
 from = 0.00768029
 to = 0.0119847
 date = 2026-12-24
-reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.0219 to 0.02177, 0.994 times (95% interval 0.960 to 1.027) (measured on darwin-arm64)"
+reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.0219 to 0.02184, 0.997 times (95% interval 0.963 to 1.030) (measured on darwin-arm64)"
 changelog = "the wider band takes the fit further from `statsmodels.QuantReg` on the same rows"
 
 [[raised]]
@@ -15421,7 +15434,7 @@ key = "convergence.quantile.outliers_500_at_8000.p95"
 from = 0.00657414
 to = 0.010725
 date = 2026-12-24
-reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.0219 to 0.02177, 0.994 times (95% interval 0.960 to 1.027) (measured on darwin-arm64)"
+reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.0219 to 0.02184, 0.997 times (95% interval 0.963 to 1.030) (measured on darwin-arm64)"
 changelog = "the wider band takes the fit further from `statsmodels.QuantReg` on the same rows"
 
 [[raised]]
@@ -15429,23 +15442,23 @@ key = "convergence.quantile.outliers_inf_at_8000.worst"
 from = 0.00667341
 to = 0.013859
 date = 2026-12-24
-reason = "PLAN 889: the target changed: the level is read from the rows since the jump and not from every row, so the intercept is no longer the one of `QuantReg` on all rows, the oracle here; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.01124 to 0.01091, 0.970 times (95% interval 0.904 to 1.035), the intercept's 0.915 times (measured on darwin-arm64)"
-changelog = "it is no longer that of `statsmodels.QuantReg` on all rows"
+reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.01124 to 0.01103, 0.981 times (95% interval 0.937 to 1.027) (measured on darwin-arm64)"
+changelog = "the wider band takes the fit further from `statsmodels.QuantReg` on the same rows"
 
 [[raised]]
 key = "convergence.quantile.outliers_inf_at_8000.p95"
 from = 0.00570312
 to = 0.0103551
 date = 2026-12-24
-reason = "PLAN 889: the target changed: the level is read from the rows since the jump and not from every row, so the intercept is no longer the one of `QuantReg` on all rows, the oracle here; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.01124 to 0.01091, 0.970 times (95% interval 0.904 to 1.035), the intercept's 0.915 times (measured on darwin-arm64)"
-changelog = "it is no longer that of `statsmodels.QuantReg` on all rows"
+reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.01124 to 0.01103, 0.981 times (95% interval 0.937 to 1.027) (measured on darwin-arm64)"
+changelog = "the wider band takes the fit further from `statsmodels.QuantReg` on the same rows"
 
 [[raised]]
 key = "convergence.quantile.shift_500_at_8000.worst"
 from = 0.0077985
 to = 0.0122754
 date = 2026-12-24
-reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.02184 to 0.02177, 0.997 times (95% interval 0.963 to 1.030) (measured on darwin-arm64)"
+reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.02184 to 0.02176, 0.997 times (95% interval 0.963 to 1.029) (measured on darwin-arm64)"
 changelog = "the wider band takes the fit further from `statsmodels.QuantReg` on the same rows"
 
 [[raised]]
@@ -15453,7 +15466,7 @@ key = "convergence.quantile.shift_500_at_8000.p95"
 from = 0.0067489
 to = 0.0107458
 date = 2026-12-24
-reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.02184 to 0.02177, 0.997 times (95% interval 0.963 to 1.030) (measured on darwin-arm64)"
+reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.02184 to 0.02176, 0.997 times (95% interval 0.963 to 1.029) (measured on darwin-arm64)"
 changelog = "the wider band takes the fit further from `statsmodels.QuantReg` on the same rows"
 
 [[raised]]
@@ -15461,7 +15474,7 @@ key = "convergence.quantile.shift_inf_at_8000.worst"
 from = 0.0438857
 to = 0.0563965
 date = 2026-12-24
-reason = "PLAN 889: the target changed: the level is read from the rows since the jump and not from every row, so the intercept is no longer the one of `QuantReg` on all rows, the oracle here; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.03585 to 0.0236, 0.658 times (95% interval 0.568 to 0.748), the intercept's 0.235 times (measured on darwin-arm64)"
+reason = "PLAN 889: the target changed: the level is read from the rows since the jump and not from every row, so the intercept is no longer the one of `QuantReg` on all rows, the oracle here; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.03585 to 0.02362, 0.659 times (95% interval 0.568 to 0.749), the intercept's 0.237 times (measured on darwin-arm64)"
 changelog = "it is no longer that of `statsmodels.QuantReg` on all rows"
 
 [[raised]]
@@ -15469,7 +15482,7 @@ key = "convergence.quantile.shift_inf_at_8000.p95"
 from = 0.0334206
 to = 0.0419738
 date = 2026-12-24
-reason = "PLAN 889: the target changed: the level is read from the rows since the jump and not from every row, so the intercept is no longer the one of `QuantReg` on all rows, the oracle here; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.03585 to 0.0236, 0.658 times (95% interval 0.568 to 0.748), the intercept's 0.235 times (measured on darwin-arm64)"
+reason = "PLAN 889: the target changed: the level is read from the rows since the jump and not from every row, so the intercept is no longer the one of `QuantReg` on all rows, the oracle here; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.03585 to 0.02362, 0.659 times (95% interval 0.568 to 0.749), the intercept's 0.237 times (measured on darwin-arm64)"
 changelog = "it is no longer that of `statsmodels.QuantReg` on all rows"
 
 [[raised]]
@@ -15477,7 +15490,7 @@ key = "convergence.quantile.start_200_at_3200.worst"
 from = 0.0214257
 to = 0.0363838
 date = 2026-12-24
-reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.04429 to 0.04373, 0.988 times (95% interval 0.953 to 1.023) (measured on darwin-arm64)"
+reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.04429 to 0.0437, 0.987 times (95% interval 0.953 to 1.022) (measured on darwin-arm64)"
 changelog = "the wider band takes the fit further from `statsmodels.QuantReg` on the same rows"
 
 [[raised]]
@@ -15485,7 +15498,7 @@ key = "convergence.quantile.start_200_at_3200.p95"
 from = 0.0166708
 to = 0.0206091
 date = 2026-12-24
-reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.04429 to 0.04373, 0.988 times (95% interval 0.953 to 1.023) (measured on darwin-arm64)"
+reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.04429 to 0.0437, 0.987 times (95% interval 0.953 to 1.022) (measured on darwin-arm64)"
 changelog = "the wider band takes the fit further from `statsmodels.QuantReg` on the same rows"
 
 [[raised]]
@@ -15493,7 +15506,7 @@ key = "convergence.quantile.start_inf_truth_at_8000.worst"
 from = 0.207304
 to = 0.246999
 date = 2026-12-24
-reason = "PLAN 889: a loss in the slopes and a gain in the intercept: the intercept is 0.186 times and the slopes 1.452 times as far from the new regime's; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.1196 to 0.124, 1.036 times (95% interval 0.933 to 1.144) (measured on darwin-arm64)"
+reason = "PLAN 889: a loss in the slopes and a gain in the intercept: the intercept is 0.190 times and the slopes 1.452 times as far from the new regime's; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.1196 to 0.124, 1.037 times (95% interval 0.934 to 1.144) (measured on darwin-arm64)"
 changelog = "the slopes 8,000 rows after a change of regime are 1.45 times as far from the new ones"
 
 [[raised]]
@@ -15501,7 +15514,7 @@ key = "convergence.quantile.start_inf_truth_at_8000.p95"
 from = 0.153522
 to = 0.230215
 date = 2026-12-24
-reason = "PLAN 889: a loss in the slopes and a gain in the intercept: the intercept is 0.186 times and the slopes 1.452 times as far from the new regime's; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.1196 to 0.124, 1.036 times (95% interval 0.933 to 1.144) (measured on darwin-arm64)"
+reason = "PLAN 889: a loss in the slopes and a gain in the intercept: the intercept is 0.190 times and the slopes 1.452 times as far from the new regime's; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.1196 to 0.124, 1.037 times (95% interval 0.934 to 1.144) (measured on darwin-arm64)"
 changelog = "the slopes 8,000 rows after a change of regime are 1.45 times as far from the new ones"
 
 [[raised]]
@@ -15509,7 +15522,7 @@ key = "convergence.quantile.t2_500_at_8000.worst"
 from = 0.00780077
 to = 0.0121564
 date = 2026-12-24
-reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.02185 to 0.02179, 0.997 times (95% interval 0.963 to 1.030) (measured on darwin-arm64)"
+reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.02185 to 0.0218, 0.998 times (95% interval 0.963 to 1.031) (measured on darwin-arm64)"
 changelog = "the wider band takes the fit further from `statsmodels.QuantReg` on the same rows"
 
 [[raised]]
@@ -15517,7 +15530,7 @@ key = "convergence.quantile.t2_500_at_8000.p95"
 from = 0.00695097
 to = 0.0106672
 date = 2026-12-24
-reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.02185 to 0.02179, 0.997 times (95% interval 0.963 to 1.030) (measured on darwin-arm64)"
+reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.02185 to 0.0218, 0.998 times (95% interval 0.963 to 1.031) (measured on darwin-arm64)"
 changelog = "the wider band takes the fit further from `statsmodels.QuantReg` on the same rows"
 
 [[raised]]
@@ -15557,7 +15570,7 @@ key = "convergence.quantile.wild_inf_at_8000.worst"
 from = 0.00330135
 to = 0.00560395
 date = 2026-12-24
-reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.00986 to 0.009963, 1.011 times (95% interval 0.975 to 1.047) (measured on darwin-arm64)"
+reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.00986 to 0.009881, 1.002 times (95% interval 0.968 to 1.037) (measured on darwin-arm64)"
 changelog = "the wider band takes the fit further from `statsmodels.QuantReg` on the same rows"
 
 [[raised]]
@@ -15565,7 +15578,7 @@ key = "convergence.quantile.wild_inf_at_8000.p95"
 from = 0.00289528
 to = 0.00436755
 date = 2026-12-24
-reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.00986 to 0.009963, 1.011 times (95% interval 0.975 to 1.047) (measured on darwin-arm64)"
+reason = "PLAN 889: the band is wider, from ((k + ln n)/n)^0.4 scales to (3k/(q^2 phi(q) n))^(1/3), so the smoothed fit is further from the unsmoothed `QuantReg` on the same rows and as far from the truth; by simulation, 50 seeds, a prediction's distance to the truth goes from 0.00986 to 0.009881, 1.002 times (95% interval 0.968 to 1.037) (measured on darwin-arm64)"
 changelog = "the wider band takes the fit further from `statsmodels.QuantReg` on the same rows"
 
 [[raised]]
