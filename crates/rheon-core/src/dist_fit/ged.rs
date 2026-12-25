@@ -149,3 +149,6 @@ pub(super) mod fit;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod sweep_a_tests;

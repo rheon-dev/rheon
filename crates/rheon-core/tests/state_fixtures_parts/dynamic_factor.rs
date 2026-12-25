@@ -1,8 +1,9 @@
 //! The forms of the dynamic factor model's layout (PLAN 811), each frozen
 //! non-empty by some fixture: the start buffering, withheld before its fit,
-//! short of convergence and on a bound, and gone; the smoother's ring absent, part-filled and full; the
-//! statistics written for an estimate and empty for given parameters; the
-//! intercepts written and empty. Kept apart from `state_fixtures.rs` to
+//! short of convergence, on a bound and with a series fitted exactly, and gone; the smoother's ring absent, part-filled and full; the
+//! statistics written, every sum of them, for an estimate and empty for
+//! given parameters; the intercepts and the means they are read from
+//! written and zero. Kept apart from `state_fixtures.rs` to
 //! hold that file under the repository's source-size cap.
 
 use super::*;
@@ -37,6 +38,7 @@ fn the_dynamic_factor_forms_are_written() {
         "dynamic_factor_decayed",
         "dynamic_factor_not_converged",
         "dynamic_factor_boundary",
+        "dynamic_factor_fitted_exactly",
     ];
     let mut helds = Vec::new();
     for name in names {
@@ -61,6 +63,38 @@ fn the_dynamic_factor_forms_are_written() {
             held(stats.expect("statistics")) > 0,
             started && !given,
             "{name}: the EM statistics, kept once a start is accepted"
+        );
+        // Each of the statistics' sums: a series' means are about zero
+        // without an intercept.
+        for (field, about) in [
+            ("aa", true),
+            ("vi", true),
+            ("ybar", false),
+            ("fbar", false),
+            ("cyf", true),
+            ("myy", true),
+            ("gff", true),
+            ("rss", true),
+            ("lev", true),
+            ("sqi", true),
+        ] {
+            let on = started && !given && (about || name == "dynamic_factor");
+            let got = at(stats.unwrap(), &[field]).unwrap_or_else(|| panic!("{name}: no {field}"));
+            assert_eq!(held(got) > 0, on, "{name}: the statistics' {field}");
+        }
+        // The rows' squared weights, and the decay a row of weight 0 leaves
+        // for the next learned one.
+        let number = |v: Option<&rmpv::Value>| v.and_then(rmpv::Value::as_f64).expect("a number");
+        assert_eq!(
+            number(at(stats.unwrap(), &["sq"])) > 0.0,
+            started && !given,
+            "{name}: the squared weights"
+        );
+        let pending = number(model(&v, "pending"));
+        assert_eq!(
+            pending < 1.0,
+            name == "dynamic_factor_decayed",
+            "{name}: the decay not yet taken, {pending}"
         );
         // The intercepts are a fitted start's, and zero without one.
         assert_eq!(
@@ -90,6 +124,12 @@ fn the_dynamic_factor_forms_are_written() {
     helds.dedup();
     assert_eq!(
         helds,
-        ["buffering", "not_converged", "not_identified", "on_bound"]
+        [
+            "buffering",
+            "fitted_exactly",
+            "not_converged",
+            "not_identified",
+            "on_bound"
+        ]
     );
 }

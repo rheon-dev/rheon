@@ -874,3 +874,29 @@ fn lomb_scargle_withholds_a_constant_that_is_not_dyadic() {
         }
     }
 }
+
+/// The Nyquist frequency is `1 / (2 spacing)`, and a frequency past it is
+/// refused: at a spacing of 4 clock units, 0.125 cycles a unit.
+#[test]
+fn the_nyquist_frequency_is_half_the_sampling_rate() {
+    let at = |f: f64| SpectralCfg {
+        spacing: 4.0,
+        ..cfg(vec![f], Decay::Halflife(f64::INFINITY))
+    };
+    assert_eq!(at(0.1).nyquist(), 0.125);
+    assert!(at(0.125).validate().is_ok());
+    assert!(at(0.15).validate().is_err());
+}
+
+/// The state's bytes under the DFT: `8 (4F + 3)` a target, 8 more a target
+/// without a window (its clock owed), and 8 shared.
+#[test]
+fn the_dft_state_is_eight_bytes_a_number() {
+    let at = |window: Option<f64>| SpectralCfg {
+        n_targets: 2,
+        window,
+        ..cfg(vec![0.1, 0.2, 0.3], Decay::Halflife(f64::INFINITY))
+    };
+    assert_eq!(Spectral::state_bytes(&at(Some(5.0))), 2 * 8 * 15 + 8);
+    assert_eq!(Spectral::state_bytes(&at(None)), 2 * 8 * 16 + 8);
+}

@@ -151,7 +151,13 @@ def test_a_state_saved_between_solves_serves_the_same_rows(form, cut, prior):
     out = pl.concat([head, again.fit_predict(df[cut:])])
     for name in ("slack", "held"):
         a = field(whole, name, "pred_y")
-        assert np.isfinite(a[cut:]).all()
+        # Null, by name, only just after the parent's own gate has shut: the
+        # group's fit then has no prior and is judged as the spec alone.
+        for i in cut + np.flatnonzero(~np.isfinite(a[cut:])):
+            assert reasons(whole, name)[i] == "above_max_error_inflation", i
+            assert prior == "prior_from" and form == "window", i
+            assert np.isnan(field(whole, "parent", "pred_y")[i - 2 : i + 1]).any(), i
+        assert np.isfinite(a[cut:]).sum() > 100
         np.testing.assert_array_equal(a, field(out, name, "pred_y"))
 
 

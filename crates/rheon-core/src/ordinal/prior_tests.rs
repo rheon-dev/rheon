@@ -252,11 +252,11 @@ fn going_quiet_is_continuous() {
     }
 }
 
-/// Test 8. At the defaults no served row carries a top-up: the gate's class
-/// rule wants about 0.75 of a row in every class, and a top-up exists only
-/// under `R/C`.
+/// Test 8. At the defaults no coefficient is reported beside a top-up: their
+/// class rule wants about 0.75 of a row in every class, and a top-up exists
+/// only under `R/C`.
 #[test]
-fn a_served_row_has_no_top_up() {
+fn reported_coefficients_have_no_top_up() {
     let mut cases = Vec::new();
     for h in [20.0, 100.0] {
         cases.push((h, design(61, 4_000, OrdinalLink::Logit, &BETA, &CUTS)));
@@ -279,16 +279,15 @@ fn a_served_row_has_no_top_up() {
     }
     for (n, (h, data)) in cases.into_iter().enumerate() {
         let mut m = model(3, 4, OrdinalLink::Logit, Decay::Halflife(h));
-        let mut served = 0;
+        let mut reported = 0;
         for (x, y) in &data {
-            let k0 = top_up_now(&m);
-            let s = m.step(x, &[Some(*y as f64)], 1.0, 1.0);
-            if !s.pred[1].is_nan() {
-                served += 1;
-                assert_eq!(k0, 0.0, "case {n}");
+            if m.reports() {
+                reported += 1;
+                assert_eq!(top_up_now(&m), 0.0, "case {n}");
             }
+            m.step(x, &[Some(*y as f64)], 1.0, 1.0);
         }
-        assert!(n % 3 == 1 || served > 500, "case {n}: {served}");
+        assert!(n % 3 == 1 || reported > 500, "case {n}: {reported}");
     }
 }
 
@@ -310,7 +309,9 @@ fn without_decay_the_prior_is_the_ridge() {
 /// new stream starts: the whole prior back in the top-up, the ridge's age
 /// 1, the start armed, and the row's prediction still the held fit's. A
 /// strong cloglog carried across such a gap ran its slopes away (one seed
-/// in six past 20 half-lives, to 1e14), and under the design's prior too.
+/// in six past 20 half-lives, to 1e14), and under the design's prior too: it
+/// holds that the slopes stay bounded, and that 200 rows on the rows served by
+/// their own expected loss are most of the stream at a bounded log loss.
 #[test]
 fn a_gap_past_the_line_starts_again() {
     let data = design(81, 3_000, OrdinalLink::Logit, &BETA, &CUTS);
@@ -452,7 +453,9 @@ fn a_light_history_is_not_forgotten() {
 
 /// A start pending at the gap, its first try run and its fit served, reads
 /// the line too: it starts again rather than step the installed fit from
-/// a history of nothing (`glm`'s pending refit served `5·10¹²` so).
+/// a history of nothing (`glm`'s pending refit served `5·10¹²` so). Holds that
+/// more than half the rows after it are served by their own expected loss,
+/// at a bounded log loss.
 #[test]
 fn a_pending_start_reads_the_line() {
     for (link, beta) in [(OrdinalLink::Logit, BETA), (OrdinalLink::Cloglog, DOUBLED)] {

@@ -253,6 +253,9 @@ pub fn clock_rows(mass: f64, spacing: f64, rows: f64) -> Option<(f64, f64)> {
 }
 
 #[cfg(test)]
+mod mutant_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -366,3 +369,6 @@ mod tests {
         assert!(!positive_definite(&[f64::NAN], 1, &mut w));
     }
 }
+
+#[cfg(test)]
+mod behaviour_tests;

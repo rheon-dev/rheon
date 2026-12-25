@@ -1,0 +1,105 @@
+[[equivalent]]
+file = "crates/rheon-core/src/ddsketch.rs"
+function = "split"
+mutation = "replace < with <="
+line_has = "let (x, shift) = if x < f64::MIN_POSITIVE {"
+why = """at `x == MIN_POSITIVE` the mutant scales a normal by 2^54 and takes 54 \
+off its exponent: the same mantissa and exponent to the bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ddsketch.rs"
+function = "split"
+mutation = "replace | with ^"
+line_has = "let m = f64::from_bits((bits & 0x000f_ffff_ffff_ffff) | 0x3ff0_0000_0000_0000);"
+why = """the masked mantissa bits and the exponent bits of 1.0 share none, so \
+`|` and `^` give the same bits"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ddsketch.rs"
+function = "exp2"
+mutation = "replace > with >="
+line_has = "_ if n > 1023 => sum * pow(1023) * pow((n - 1023).min(1023)),"
+why = """`n == 1023` is taken by the first arm, so the guard sees no `n` where the \
+two differ"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ddsketch.rs"
+function = "exp2"
+mutation = "replace * with +"
+line_has = "_ if n > 1023 => sum * pow(1023) * pow((n - 1023).min(1023)),"
+columns = [30]
+why = """the arm runs for `n >= 1024`, where `pow(1023) * pow(..)` alone is \
+`2^1024` or more, infinite, and so is `sum` added to it, as the original's \
+product is (`sum >= 1`)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ddsketch.rs"
+function = "exp2"
+mutation = "replace - with +"
+line_has = "_ if n > 1023 => sum * pow(1023) * pow((n - 1023).min(1023)),"
+why = """for `n >= 1024` the second factor's exponent is at least 1 either way \
+(`(n + 1023).min(1023)` is 1023), so `sum * 2^1023` times it is infinite in \
+both (`sum >= 1`)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ddsketch.rs"
+function = "exp2"
+mutation = "replace - with /"
+line_has = "_ if n > 1023 => sum * pow(1023) * pow((n - 1023).min(1023)),"
+why = """for `n` in 1024..=2100 the second factor's exponent is `n / 1023`, 1 or \
+2, at least 1 either way, so the product is infinite as the original's is \
+(`sum >= 1`)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ddsketch.rs"
+function = "Slot::code"
+mutation = "replace | with ^"
+line_has = "Slot::Neg(k) => (k << 2) | 1,"
+why = """`k << 2` has its two low bits clear, so or-ing and xor-ing 1 into it \
+give the same word"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ddsketch.rs"
+function = "DdSketch::collapse_outside_band"
+mutation = "replace > with >="
+line_has = "if !(total > 0.0 && total.is_finite()) {"
+why = """the two differ at a total of 0 alone, where every weight is 0 (none is \
+below it): let through, each cumulative share is `0 * inf`, a NaN, which fails \
+every band test, so no pair is chosen and `collapse_once` runs as the guard \
+runs it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ddsketch.rs"
+function = "DdSketch::collapse_outside_band"
+mutation = "replace > with >="
+line_has = "if p_lo_outer > 0.0 && p_lo_outer < 1.0 && b < p_lo_outer * BOUND_GUARD {"
+why = """the two differ at `p_lo_outer == 0` alone, where the last test asks for \
+`b < 0` and `b` is clamped to `[0, 1]`, so the arm returns nothing either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ddsketch.rs"
+function = "DdSketch::collapse_outside_band"
+mutation = "replace > with >="
+line_has = "if p_hi_outer > 0.0 && hi_room > 0.0 && (1.0 - a) < hi_room * BOUND_GUARD {"
+columns = [44]
+why = """the two differ at `hi_room == 0` alone, where the last test asks for \
+`1 - a < 0` and `a` is clamped to `[0, 1]`, so the arm returns nothing either \
+way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ddsketch.rs"
+function = "DdSketch::collapse_outside_band"
+mutation = "replace > with >="
+line_has = "if p_lo_inner > 0.0 && p_hi_inner < 1.0 && a > p_lo_inner && b < p_hi_inner {"
+columns = [58]
+why = """the two differ at `a == p_lo_inner` alone, where `kl_bernoulli(a, a)` is \
+`a ln 1 + (1 - a) ln 1 = 0` exactly, so `d` is 0 and `d > 0` returns nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ddsketch.rs"
+function = "DdSketch::collapse_outside_band"
+mutation = "replace < with <="
+line_has = "if p_lo_inner > 0.0 && p_hi_inner < 1.0 && a > p_lo_inner && b < p_hi_inner {"
+columns = [76]
+why = """as `a > p_lo_inner`'s: the two differ at `b == p_hi_inner` alone, where \
+`kl_bernoulli(b, b)` is 0 exactly, so `d` is 0 and `d > 0` returns nothing"""

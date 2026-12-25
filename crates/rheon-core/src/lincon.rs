@@ -1175,4 +1175,9 @@ mod tests {
 }
 
 #[cfg(test)]
+mod mutant_tests;
+#[cfg(test)]
 mod orthonormalize_tests;
+
+#[cfg(test)]
+mod z2_tests;

@@ -1,0 +1,30 @@
+[[equivalent]]
+file = "crates/rheon-core/src/sarima.rs"
+function = "Sarima::factor"
+mutation = "replace && with ||"
+line_has = "if self.cfg.decay.decays() && d_clock > 0.0 {"
+why = """a clock step is finite and at least 0: without a decay the factor of \
+any step is 1, and under one the factor of a step of 0 is 1"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sarima.rs"
+function = "Sarima::factor"
+mutation = "replace > with >="
+line_has = "if self.cfg.decay.decays() && d_clock > 0.0 {"
+why = """the factor of a step of 0 is 1, the other arm's value"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sarima.rs"
+function = "Sarima::est_slot"
+mutation = "replace match guard decays with true"
+line_has = "Some(run) if decays => run.gate(&shape, bound, &mut self.est_work),"
+why = """a run holds `v2` only under a decay (`Run::of`), and the gate \
+answers `None` without it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sarima.rs"
+function = "Sarima::est_slot"
+mutation = "replace > with >="
+line_has = "&& weight > 0.0"
+why = """the one weight `>=` adds is 0, at which `restarts` reads `v < 0`, \
+false for a sum of weights"""

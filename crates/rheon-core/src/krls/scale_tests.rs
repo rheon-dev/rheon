@@ -334,6 +334,12 @@ fn persistent_ar1_waits_and_freezes_near_stationary_scale() {
             x1 = phi * x1 + innov * normal(&mut seed);
             let y = x0.sin() + 0.5 * x1 * x1 + 0.1 * normal(&mut seed);
             m.step(&[x0, x1], &[Some(y)], 1.0, 1.0);
+            // A warm-up holds at most 16 blocks, so it reloads at any row.
+            // One that never merged them would be refused here, long before
+            // the run below, which would take hours of it.
+            if i == 40 {
+                Krls::restore(&m.state()).expect("a warm-up state reloads");
+            }
             if freeze_row.is_none() && m.scale_frozen() {
                 freeze_row = Some(i);
                 break;
