@@ -118,7 +118,11 @@ fn every_projection_is_the_nearest_point() {
             }
         }
     }
-    println!("OFF {} of {n}", off.len());
+    println!(
+        "OFF {} of {n}, solved again {:?}",
+        off.len(),
+        PROJECTED.with(std::cell::Cell::get)
+    );
     assert!(n > 10_000, "{n}");
     assert!(off.is_empty(), "{} of {n}: {}", off.len(), off[0]);
 }
