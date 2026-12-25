@@ -5950,3 +5950,17 @@ mutation = "replace && with ||"
 line_has = "if post_var > 0.0 && post_var.is_finite() {"
 columns = [31]
 why = """a `post_var` of 0 or below gives a value that is not finite and not written; it is never +inf, `dj` being finite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/humanfloat.rs"
+function = "vec_opt_vec_vec_f64_or_tag::deserialize::<impl serde::de::DeserializeSeed<'de> for One>::deserialize::<impl serde::de::Visitor<'de> for Opt>::visit_none"
+mutation = "replace vec_opt_vec_vec_f64_or_tag::deserialize::<impl serde::de::DeserializeSeed<'de> for One>::deserialize::<impl serde::de::Visitor<'de> for Opt>::visit_none -> Result<Self::Value, E> with Ok(Default::default())"
+line_has = "Ok(None)"
+why = "`Option::default()` is `None`, which is what the visitor returns"
+
+[[equivalent]]
+file = "crates/rheon-core/src/humanfloat.rs"
+function = "vec_opt_vec_vec_f64_or_tag::deserialize::<impl serde::de::DeserializeSeed<'de> for One>::deserialize::<impl serde::de::Visitor<'de> for Opt>::visit_unit"
+mutation = "replace vec_opt_vec_vec_f64_or_tag::deserialize::<impl serde::de::DeserializeSeed<'de> for One>::deserialize::<impl serde::de::Visitor<'de> for Opt>::visit_unit -> Result<Self::Value, E> with Ok(Default::default())"
+line_has = "Ok(None)"
+why = "`Option::default()` is `None`, which is what the visitor returns"
