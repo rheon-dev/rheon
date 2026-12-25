@@ -27,7 +27,7 @@ fn a_model_without_an_intercept_floors_at_a_row_more_than_its_features() {
         r#""type": "ew_cov""#,
         r#""type": "kmeans", "n_clusters": 2"#,
         r#""type": "micro", "eps": 0.3"#,
-        r#""type": "ew_class", "label": "y", "classes": ["a", "b"], "precision_prior": 1.0"#,
+        r#""type": "ew_class", "classes": ["a", "b"], "precision_prior": 1.0"#,
         r#""type": "holt""#,
     ] {
         for extra in ["", r#", "fit_intercept": false"#] {
