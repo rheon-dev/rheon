@@ -69,3 +69,23 @@ crates/rheon-core/src/gramfit/shard_merge/whole.rs:108:9: replace Whole::leading
 crates/rheon-core/src/gramfit/shard_merge/whole.rs:108:9: replace Whole::leading -> (f64, i32) with (0.0, 1)
 crates/rheon-core/src/gramfit/shard_merge/whole.rs:108:9: replace Whole::leading -> (f64, i32) with (0.0, -1)
 crates/rheon-core/src/gramfit/shard_merge/whole.rs:112:52: replace + with * in Whole::leading
+crates/rheon-core/src/gramfit/shard_merge/open.rs:110:62: delete - in residual
+crates/rheon-core/src/gramfit/shard_merge/open.rs:142:35: replace || with && in div_rn
+crates/rheon-core/src/gramfit/shard_merge/open.rs:131:35: replace || with && in div_rn
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:108:9: replace Whole::leading -> (f64, i32) with (1.0, 0)
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:108:9: replace Whole::leading -> (f64, i32) with (1.0, 1)
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:108:9: replace Whole::leading -> (f64, i32) with (1.0, -1)
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:108:9: replace Whole::leading -> (f64, i32) with (-1.0, 0)
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:108:9: replace Whole::leading -> (f64, i32) with (-1.0, 1)
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:108:9: replace Whole::leading -> (f64, i32) with (-1.0, -1)
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:112:34: replace * with + in Whole::leading
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:112:34: replace * with / in Whole::leading
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:118:9: replace Whole::near_quotient -> f64 with 0.0
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:118:9: replace Whole::near_quotient -> f64 with 1.0
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:118:9: replace Whole::near_quotient -> f64 with -1.0
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:119:24: replace / with % in Whole::near_quotient
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:119:24: replace / with * in Whole::near_quotient
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:119:32: replace * with + in Whole::near_quotient
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:119:37: replace - with + in Whole::near_quotient
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:119:37: replace - with / in Whole::near_quotient
+crates/rheon-core/src/gramfit/shard_merge/whole.rs:119:32: replace * with / in Whole::near_quotient
