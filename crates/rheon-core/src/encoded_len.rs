@@ -295,6 +295,10 @@ impl ser::SerializeStructVariant for &mut Count {
 }
 
 #[cfg(test)]
+#[path = "encoded_len_newtype_tests.rs"]
+mod newtype_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

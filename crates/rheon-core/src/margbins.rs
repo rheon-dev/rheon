@@ -4196,3 +4196,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod merge_refit_tests;

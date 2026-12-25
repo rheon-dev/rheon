@@ -1846,6 +1846,9 @@ fn sum_slice(xs: &[f64]) -> f64 {
 }
 
 #[cfg(test)]
+mod split_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::model::INPUT_BOUND;
@@ -2203,3 +2206,6 @@ mod tests {
         assert!(alt_splits > 0, "no alternate split while it lived");
     }
 }
+
+#[cfg(test)]
+mod mutant_tests;

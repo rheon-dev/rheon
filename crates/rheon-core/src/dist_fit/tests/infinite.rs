@@ -172,6 +172,7 @@ fn the_geds_log_score_far_out_is_infinite_and_nearer_it_is_not() {
 /// is named, where `z²` itself is past the float range.
 #[test]
 fn the_heavy_tailed_log_scores_far_out_are_numbers() {
+    super::assert_nig_quadrature();
     let n = 4_000;
     let tiny = 1e-60;
     let mut t = one(DistFamily::StudentT, vec![0.05], vec![0.05]);

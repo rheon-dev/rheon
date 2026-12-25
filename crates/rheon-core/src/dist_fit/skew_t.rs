@@ -376,4 +376,8 @@ pub(crate) struct Derivs {
 }
 
 #[cfg(test)]
+mod mutant_ao_tests;
+#[cfg(test)]
+mod mutant_tests;
+#[cfg(test)]
 mod tests;

@@ -319,7 +319,13 @@ pub(crate) fn cdf(z: f64, eta: f64) -> f64 {
             let d2 = ((25.0 * x2 + 48.0) * x2 + 3.0) / 96.0;
             let d3 = (((21.0 * x2 + 95.0) * x2 + 51.0) * x2 - 15.0) / 384.0;
             let d = 1.0 + eta * (d1 + eta * (d2 + eta * d3));
-            x -= (expand(x, eta) - z) / d;
+            let step = (expand(x, eta) - z) / d;
+            if !step.is_finite() {
+                // `x⁷` is past the doubles, and `x` far past where the
+                // normal's own function is 0 or 1.
+                break;
+            }
+            x -= step;
         }
         return norm_cdf(x);
     }
@@ -410,5 +416,9 @@ pub(crate) fn lower_es(alpha: f64, eta: f64) -> f64 {
     -(1.0 + eta * t * t) / (1.0 - eta) * ratio
 }
 
+#[cfg(test)]
+mod mutant_ao_tests;
+#[cfg(test)]
+mod mutant_tests;
 #[cfg(test)]
 mod tests;

@@ -78,6 +78,7 @@ import polars as pl
 import pytest
 from polars.testing import assert_frame_equal
 
+from data import one_factor
 from kinds import CLASSIFIERS
 from rheon import polars as rp
 from test_model_registry import MINIMAL
@@ -176,6 +177,8 @@ def frame(kind: str) -> pl.DataFrame:
         df = df.with_columns(y=pl.when(pl.col("y") > 1).then(pl.lit("a")).otherwise(pl.lit("b")))
     if kind == "bandit":
         df = df.with_columns(arm=pl.when(pl.col("y") > 1).then(pl.lit("a")).otherwise(pl.lit("b")))
+    if kind == "dynamic_factor":
+        df = one_factor(df)
     return df
 
 

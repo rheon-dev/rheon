@@ -608,7 +608,7 @@ impl Ftrl {
             0.0
         } else {
             // Never zero here: `|zz| > l1 >= 0`, or `zz` is NaN, so `< 0` and
-            // `<= 0` agree (scripts/mutants_equivalent.toml).
+            // `<= 0` agree (scripts/mutants_equivalent/).
             let sgn = if zz < 0.0 { -1.0 } else { 1.0 };
             let rate = (pen.beta + n.sqrt()) / self.cfg.alpha + l2;
             // No evidence and no prior -- `beta = l2 = 0` and a gradient
@@ -1485,8 +1485,8 @@ impl OnlineModel for Ftrl {
         self.kish.counts_into(&self.w_target, out)
     }
 
-    fn hold_row_age(&mut self, age: f64) {
-        self.row_age.hold(age);
+    fn hold_row_age(&mut self, age: f64, clock: f64) {
+        self.row_age.hold(age, clock);
     }
 
     fn step_row_into(
@@ -1538,7 +1538,7 @@ impl OnlineModel for Ftrl {
                     &mut self.zbuf[off..k],
                 )
             {
-                self.warmup.count_row(factor, weight);
+                self.warmup.count_row(factor, weight, late);
                 learned_scaler = true;
             } else {
                 crate::sgd::standardize_z_into(
@@ -1702,7 +1702,7 @@ impl OnlineModel for Ftrl {
         }
         if !learned_scaler && let (Some(sc), Some((_, floor))) = (&mut self.scaler, read) {
             self.warmup
-                .learn_row(sc, &self.rawbuf, off, lam, weight, floor);
+                .learn_row(sc, &self.rawbuf, off, lam, (weight, late), floor);
         }
         self.w_sum = lam * self.w_sum + weight;
         out.n_eff = n_eff;
@@ -3110,6 +3110,14 @@ mod tests {
 #[cfg(test)]
 #[path = "ftrl/standardize_tests.rs"]
 mod standardize_tests;
+
+#[cfg(test)]
+#[path = "ftrl/survivor_tests.rs"]
+mod survivor_tests;
+
+#[cfg(test)]
+#[path = "ftrl/late_row_tests.rs"]
+mod late_row_tests;
 
 #[cfg(test)]
 #[path = "ftrl/edge_tests.rs"]

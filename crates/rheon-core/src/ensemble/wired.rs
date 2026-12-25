@@ -138,6 +138,10 @@ macro_rules! wired_wrapper {
                 out.withhold_nan(reason);
             }
 
+            fn hold_row_age(&mut self, age: f64, clock: f64) {
+                self.0.hold_row_age(age, clock);
+            }
+
             fn step_row_into(
                 &mut self,
                 x: &[f64],
@@ -147,6 +151,7 @@ macro_rules! wired_wrapper {
                 out: &mut Step,
             ) {
                 if let Some(refused) = crate::model::refused_step(self, x, y, d_clock, weight) {
+                    self.0.drop_row_age();
                     *out = refused;
                     return;
                 }
@@ -308,3 +313,6 @@ wired_wrapper!(
     n_targets = |_| 1,
     n_outputs = |m| 1 + m.0.n_classes()
 );
+
+#[cfg(test)]
+mod mutant_q_tests;

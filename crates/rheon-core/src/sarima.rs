@@ -1549,6 +1549,10 @@ impl OnlineModel for Sarima {
                     }
                 }
                 let cap = m.cfg.buffer_slots();
+                // A buffer is brought to its cap as a slot enters it. A break
+                // enters before its row's slot, so on a row that buffers none
+                // (a regressor missing) the buffer ends one past the cap.
+                let room = |e: &est::Est| cap.saturating_add(usize::from(e.buf.ends_in_break()));
                 // Each target's forward scale: at least the `1/2` a scaling
                 // leaves and below the ceiling under a decay, and 1 where its
                 // buffer holds no entry; 1 without a decay.
@@ -1577,7 +1581,7 @@ impl OnlineModel for Sarima {
                     }
                 };
                 if !(m.pos.is_finite() && m.pos.abs() <= 0.5)
-                    || m.est.iter().any(|e| e.buf.len() > cap)
+                    || m.est.iter().any(|e| e.buf.len() > room(e))
                     || !m.est.iter().all(forward_ok)
                     || !m.est.iter().all(|e| run_ok(e, &mut a, &mut b))
                 {
@@ -1611,6 +1615,8 @@ impl OnlineModel for Sarima {
     }
 }
 
+#[cfg(test)]
+mod ax_tests;
 #[cfg(test)]
 mod decay_tests;
 #[cfg(test)]

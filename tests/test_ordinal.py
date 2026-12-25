@@ -53,7 +53,10 @@ def test_the_fields():
     # The start waits for its rows to determine the fit, then never again.
     assert withheld.height > 0 and started.height > 0
     assert set(withheld["withheld_reason"].to_list()) == {"not_identified"}
-    assert out["p_low"].is_null().arg_min() == withheld.height
+    # Withheld until the first batch fit, then on each row the gate reads
+    # unsure: on these rows, after the first rows, almost none.
+    first = out["p_low"].is_null().arg_min()
+    assert first > 0 and out["p_low"][first:].is_null().sum() < 0.01 * (out.height - first)
     # The tail predicts better than the classes' shares alone.
     tail = started.tail(1_000)
     lp = np.log(
@@ -135,6 +138,7 @@ def test_coef_names_the_thresholds():
         ({"ridge": 0.0}, "ridge"),
         ({"max_se": 0.0}, "max_se"),
         ({"max_se": -1.0}, "max_se"),
+        ({"se_gate": "odds"}, 'se_gate must be "log_odds" or "probability"'),
         ({"max_state_bytes": 64}, "max_state_bytes"),
     ],
 )
@@ -145,13 +149,11 @@ def test_refusals(kw, words):
 
 
 def test_max_se_cuts_what_is_served():
-    """``max_se`` is the largest standard error at which a row is served,
-    of each cut value at the row and of each class's share and threshold's
-    level: at 1 (the default, unwritten) the same as left out, at ``inf``
-    every row from the start's first batch fit, a tighter one a subset of a
-    looser one's rows, and one tighter than the rows' decayed counts reach
-    withholds every row. At a half-life of 60 rows the counts place each
-    level to between 0.15 and 0.2."""
+    """A row is served where its expected excess log loss is at most
+    ``max_se**2 / 8``: at 1 (the default, unwritten) the same as left out, at
+    ``inf`` every row from the start's first batch fit, a tighter one a
+    subset of a looser one's rows, and one tighter than any row of a
+    half-life of 60 rows reaches withholds every row."""
     df = _rows(n=1_500)
 
     def served(**kw) -> np.ndarray:

@@ -1365,6 +1365,7 @@ macro_rules! case {
 }
 
 mod glm_forms;
+mod holt_by_rows;
 use glm_forms::glm_cfg;
 
 /// Every case, in file order.
@@ -3429,6 +3430,9 @@ pub fn all() -> Vec<Case> {
             Targets::Positive(2),
             14
         ),
+        holt_by_rows::warm(),
+        holt_by_rows::known(),
+        holt_by_rows::heuristic(),
         // Saved with its warm-up buffer still filling: 10 rows wanted, 6
         // held.
         case!(

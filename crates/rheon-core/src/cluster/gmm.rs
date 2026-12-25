@@ -1963,6 +1963,22 @@ impl OnlineModel for Gmm {
 }
 
 #[cfg(test)]
+#[path = "gmm/mutant_tests.rs"]
+mod mutant_tests;
+
+#[cfg(test)]
+#[path = "gmm/read_tests.rs"]
+mod read_tests;
+
+#[cfg(test)]
+#[path = "gmm/fit_tests.rs"]
+mod fit_tests;
+
+#[cfg(test)]
+#[path = "gmm/shape_tests.rs"]
+mod shape_tests;
+
+#[cfg(test)]
 #[path = "gmm_tests.rs"]
 mod tests;
 

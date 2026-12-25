@@ -798,6 +798,10 @@ fn normal_pdf<M: FamilyMath>(z: f64) -> f64 {
 }
 
 #[cfg(test)]
+#[path = "family_link_tests.rs"]
+mod link_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

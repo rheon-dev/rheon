@@ -325,6 +325,71 @@ def _past(
     return out
 
 
+def _late_past(
+    df: pl.DataFrame, cfg: dict[str, Any], half_life: float | None
+) -> list[list[tuple[float, float, float]]]:
+    """The rows each row is predicted from, with their weights, where a
+    target is known at its ``label``: learned just before the first row of
+    weight above 0 at or after it, in the window by the row's own clock, and
+    decayed by its age on it."""
+    t, k = df["t"].to_list(), df["label"].to_list()
+    x, y, w = df["x"].to_list(), df["y"].to_list(), df["w"].to_list()
+    span, both = cfg.get("window_size", math.inf), cfg.get("closed") == "both"
+    held: list[int] = []
+    learned: list[int] = []
+    out = []
+    for i in range(df.height):
+        if w[i] > 0:
+            learned += [r for r in held if k[r] <= t[i]]
+            held = [r for r in held if k[r] > t[i]]
+        rows = [r for r in learned if (t[i] - t[r] <= span if both else t[i] - t[r] < span)]
+        decay = [0.0 if half_life is None else (t[i] - t[r]) / half_life for r in rows]
+        out.append([(x[r], y[r], w[r] * 0.5**d) for r, d in zip(rows, decay, strict=True)])
+        if w[i] > 0 and y[i] is not None:
+            held.append(i)
+    return out
+
+
+def _late_frame(n: int, seed: int) -> pl.DataFrame:
+    """Targets known late, out of order, on features and targets that repeat:
+    many a late row is learned behind a younger one equal to it in both. The
+    clock is in quarters, so a row's age can be the window's size to the bit.
+    Weights vary and some are 0, and some targets are null."""
+    rng = np.random.default_rng([909, seed])
+    t = np.cumsum(rng.integers(0, 9, n)) / 4
+    late = rng.integers(1, 30, n) / 4 * (rng.random(n) < 0.6)
+    x = rng.integers(0, 4, n).astype(float)
+    y = np.round(0.6 * x + rng.normal(size=n))
+    w = rng.choice([0.0, 0.5, 1.0, 2.0, 3.5], n, p=[0.1, 0.2, 0.3, 0.2, 0.2])
+    df = pl.DataFrame({"t": t, "x": x, "y": y, "w": w, "label": t + late})
+    return df.with_columns(y=pl.when(pl.Series(rng.random(n) < 0.1)).then(None).otherwise("y"))
+
+
+LATE: dict[str, tuple[dict[str, Any], float | None]] = {
+    "window": ({"window_size": 6.0, "out_of_bounds": "clip"}, None),
+    "window_decayed": ({"window_size": 6.0, "out_of_bounds": "clip"}, 4.0),
+    "window_both": ({"window_size": 6.0, "closed": "both", "out_of_bounds": "clip"}, 4.0),
+    "window_decreasing": ({"window_size": 6.0, "increasing": False}, 5.0),
+    "no_window": ({"out_of_bounds": "clip"}, 4.0),
+}
+
+
+def _late_spec(form: str, **more: Any) -> dict[str, Any]:
+    cfg, half_life = LATE[form]
+    more |= cfg if half_life is None else {**cfg, "half_life": half_life}
+    return rp.spec.isotonic(
+        "i",
+        targets=["y"],
+        features=["x"],
+        weight="w",
+        clock="t",
+        label_clock="label",
+        gap_cap=100.0,
+        min_weight=0.0,
+        **more,
+    )
+
+
 FORMS: dict[str, dict[str, Any]] = {
     "plain": {},
     "decreasing_clip": {"increasing": False, "out_of_bounds": "clip"},
@@ -454,6 +519,33 @@ class TestAgainstScikitLearn:
             else:
                 assert p is not None and abs(p - sk) <= 1e-14, (i, p, sk)
 
+    @pytest.mark.parametrize("form", list(LATE))
+    def test_late_targets_are_scikit_learn_on_the_rows_known(self, form: str) -> None:
+        """Each row is scikit-learn's fit on the rows whose target is known by
+        it, though they are learned out of the clock's order."""
+        cfg, half_life = LATE[form]
+        behind = 0
+        for seed in range(3):
+            df = _late_frame(300, seed)
+            out = _out(_late_spec(form), df)
+            t, k, x, y, w = (df[c].to_list() for c in ("t", "label", "x", "y", "w"))
+            past = _late_past(df, cfg, half_life)
+            for i, p in enumerate(out["pred_y"].to_list()):
+                sk = _sklearn(past[i], cfg, x[i])
+                if math.isnan(sk):
+                    assert p is None, (seed, i, p)
+                else:
+                    assert p is not None and abs(p - sk) <= 1e-14, (seed, i, p, sk)
+            # Late rows learned behind a younger one that differs from them in
+            # its weight alone: the window has to tell the two apart.
+            behind += sum(
+                t[r] < t[q] and k[q] < k[r] < t[r] + 6.0
+                for r in range(df.height)
+                for q in range(r + 1, min(r + 40, df.height))
+                if (x[r], y[r]) == (x[q], y[q]) and 0.0 < w[r] != w[q] > 0.0
+            )
+        assert behind > 20, behind
+
     def test_two_targets_are_fitted_each_on_its_own_rows(self) -> None:
         df = _frame(300, 5).with_columns(
             z=pl.when(pl.int_range(pl.len()) % 3 == 0).then(None).otherwise(-pl.col("y"))
@@ -510,6 +602,27 @@ class TestTheKind:
         bank = rp.ModelBank([s])
         many = pl.concat([bank.fit_predict(df.slice(i, 7)) for i in range(0, 1_200, 7)])
         assert one.equals(many, null_equal=True)
+
+    @pytest.mark.parametrize("form", ["window_decayed", "window_both"])
+    def test_late_targets_in_many_chunks_and_across_loads(self, form: str) -> None:
+        """With the diagnostics that score a prediction, of a row whose label
+        comes too late for the window too."""
+        df = _late_frame(200, 9)
+        s = _late_spec(form, emit_metrics=True, emit_zscore=True, conformal=0.9)
+        too_late = (df["label"] - df["t"] > 6.0) & (df["w"] > 0) & df["y"].is_not_null()
+        assert too_late.sum() > 5
+        one = rp.ModelBank([s]).fit_predict(df)
+        many, loaded = rp.ModelBank([s]), rp.ModelBank([s])
+        chunks, rows = [], []
+        for i in range(0, df.height, 7):
+            chunks.append(many.fit_predict(df[i : i + 7]))
+        for i in range(df.height):
+            rows.append(loaded.fit_predict(df[i : i + 1]))
+            state = loaded.save_bytes()
+            loaded = rp.ModelBank.load(state, specs=[s])
+            assert loaded.save_bytes() == state, i
+        assert one.equals(pl.concat(chunks), null_equal=True)
+        assert one.equals(pl.concat(rows), null_equal=True)
 
     @pytest.mark.parametrize("form", ["plain", "rows", "clock"])
     def test_a_save_goes_on_to_the_bit(self, form: str) -> None:

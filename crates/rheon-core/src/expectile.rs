@@ -277,6 +277,8 @@ mod slide_tests;
 #[cfg(test)]
 mod stream_tests;
 #[cfg(test)]
+mod survivor_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_584;

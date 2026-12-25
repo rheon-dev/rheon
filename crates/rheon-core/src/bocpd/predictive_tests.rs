@@ -340,6 +340,37 @@ fn a_vanishing_prior_precision_leaves_a_new_run_no_predictive() {
     }
 }
 
+/// The full covariance's `(κₙ + 1)/(κₙ dof)` where `κₙ dof` leaves the
+/// normal range and the two ratios are taken in turn: a `dof` near the top
+/// overflows the product at an ordinary `κₙ`, and at a subnormal `κ₀` the
+/// product is an ordinary number that the ratios would lose. With `Ψ₀ = pI`
+/// the matrix read is `p (κₙ + 1)/(κₙ dof) I` (values from mpmath at these
+/// doubles). The density's value is not read: its gamma terms lose their
+/// digits at a `dof` this large.
+#[test]
+fn the_full_scale_is_taken_as_one_quotient_where_it_can_be_and_in_ratios_where_not() {
+    let mut work = RunWork::default();
+    for (kappa, nu, rows, p, want) in [
+        (1.0, 4e305, 1e4, 4e305, 1.000_099_990_001),
+        (1e-320, 1e13, 0.0, 1e-307, 1.000_011_132_941_358),
+    ] {
+        let m = Bocpd::new(BocpdCfg {
+            emission: BocpdEmission::Gaussian,
+            prior_kappa: kappa,
+            prior_nu: Some(nu),
+            ..cfg(2)
+        })
+        .unwrap();
+        let run = run_of(2, true, rows, 0.0, 0.0);
+        let psi0 = [p, 0.0, 0.0, p];
+        let what = format!("kappa {kappa:e} nu {nu:e}");
+        let read = m.log_predictive(&run, &[0.0; 2], &[0.0; 2], &psi0, None, &mut work);
+        assert!(read.is_some(), "{what}");
+        near(work.sigma[0], want, 1e-14, &what);
+        near(work.sigma[3], want, 1e-14, &what);
+    }
+}
+
 /// Where `κₙ dof` overflows because the degrees of freedom are huge, the
 /// scale is still `(κₙ+1)/κₙ/dof`: two prior precisions move the predictive
 /// at `x = μ₀` by `−½ ln` of the ratio of their `1 + 1/κ₀`. The difference of
