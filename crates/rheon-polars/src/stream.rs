@@ -5494,6 +5494,9 @@ fn write_smoothed(
 mod clock_check_tests;
 
 #[cfg(test)]
+mod quantile_wait_tests;
+
+#[cfg(test)]
 mod projected_figure_tests;
 
 #[cfg(test)]

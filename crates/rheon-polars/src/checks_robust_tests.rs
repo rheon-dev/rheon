@@ -146,3 +146,44 @@ fn a_huber_cut_does_not_enter_the_cusum_null() {
     );
     assert_eq!(plain, both);
 }
+
+/// A `huber` fit's robust errors read each row's residual clipped at the
+/// cut, and no bread from a row past it, so one wild row moves them little;
+/// read raw, it would be the whole sum.
+#[test]
+fn one_wild_row_barely_moves_a_huber_fits_robust_errors() {
+    let n = 400;
+    let x: Vec<f64> = (0..n).map(|i| ((i * 37) % 101) as f64 / 101.0 - 0.5).collect();
+    let y: Vec<f64> = (0..n)
+        .map(|i| {
+            let wild = if i == 300 { 1e6 } else { 0.0 };
+            2.0 * x[i] + ((i * 53) % 97) as f64 / 97.0 - 0.5 + wild
+        })
+        .collect();
+    let df = df!("x" => x, "y0" => y).unwrap();
+    let sp = spec(
+        r#"{"type": "huber"}"#,
+        r#""y0""#,
+        r#", "emit_robust_se": true, "coef_every": 1"#,
+    );
+    let out = Bank::new(vec![sp]).unwrap().fit_predict(&df).unwrap();
+    let out = DataFrame::new(n, out)
+        .unwrap()
+        .unnest(["m"], None)
+        .unwrap();
+    let name = "se_coef_hc0";
+    let se = out
+        .column(name)
+        .unwrap_or_else(|_| panic!("{name}: {:?}", out.get_column_names()))
+        .list()
+        .unwrap();
+    let largest = |row: usize| {
+        let s = se.get_as_series(row).expect("an error for the row");
+        s.f64().unwrap().iter().flatten().fold(0.0, f64::max)
+    };
+    let before = largest(299);
+    assert!(before > 0.0, "{before}");
+    for row in [301, 320, n - 1] {
+        assert!(largest(row) < 1.5 * before, "{row}: {} {before}", largest(row));
+    }
+}

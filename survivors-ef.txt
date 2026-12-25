@@ -99,26 +99,3 @@ crates/rheon-polars/src/stream/unmet_floor.rs:464:41: replace * with / in uniden
 crates/rheon-polars/src/stream/unmet_floor.rs:479:22: replace + with - in unidentified_notice
 crates/rheon-polars/src/stream/unmet_floor.rs:479:22: replace + with * in unidentified_notice
 crates/rheon-polars/src/stream/unmet_floor.rs:480:18: replace == with != in unidentified_notice
-crates/rheon-polars/src/stream/window_prepass.rs:191:17: replace || with && in Stream::growth
-crates/rheon-polars/src/stream/window_prepass.rs:191:32: replace + with - in Stream::growth
-crates/rheon-polars/src/stream/window_prepass.rs:191:32: replace + with * in Stream::growth
-crates/rheon-polars/src/stream/window_prepass.rs:198:17: replace || with && in Stream::growth
-crates/rheon-polars/src/stream/window_prepass.rs:197:17: replace || with && in Stream::growth
-crates/rheon-polars/src/stream/window_prepass.rs:197:56: replace + with - in Stream::growth
-crates/rheon-polars/src/stream/window_prepass.rs:197:56: replace + with * in Stream::growth
-crates/rheon-polars/src/stream/window_prepass.rs:197:88: replace != with == in Stream::growth
-crates/rheon-polars/src/stream/window_prepass.rs:198:44: replace != with == in Stream::growth
-crates/rheon-polars/src/stream/window_prepass.rs:205:9: replace Stream::could_refuse_window -> bool with true
-crates/rheon-polars/src/stream/window_prepass.rs:205:9: replace Stream::could_refuse_window -> bool with false
-crates/rheon-polars/src/stream/window_prepass.rs:205:25: replace + with - in Stream::could_refuse_window
-crates/rheon-polars/src/stream/window_prepass.rs:205:25: replace + with * in Stream::could_refuse_window
-crates/rheon-polars/src/stream/window_prepass.rs:211:13: replace || with && in Stream::could_refuse_window
-crates/rheon-polars/src/stream/window_prepass.rs:220:9: replace Stream::keeps_window_ring -> bool with true
-crates/rheon-polars/src/stream/window_prepass.rs:220:9: replace Stream::keeps_window_ring -> bool with false
-crates/rheon-polars/src/stream/window_prepass.rs:221:13: replace || with && in Stream::keeps_window_ring
-crates/rheon-polars/src/stream/window_prepass.rs:227:9: replace Stream::rings_could_refuse -> bool with true
-crates/rheon-polars/src/stream/window_prepass.rs:227:9: replace Stream::rings_could_refuse -> bool with false
-crates/rheon-polars/src/stream/window_prepass.rs:229:13: replace || with && in Stream::rings_could_refuse
-crates/rheon-polars/src/stream/window_prepass.rs:241:9: replace Stream::window_shadows -> Vec<(WindowShadow, bool)> with vec![]
-crates/rheon-polars/src/stream/window_prepass.rs:241:9: replace Stream::window_shadows -> Vec<(WindowShadow, bool)> with vec![(Default::default(), true)]
-crates/rheon-polars/src/stream/window_prepass.rs:241:9: replace Stream::window_shadows -> Vec<(WindowShadow, bool)> with vec![(Default::default(), false)]
