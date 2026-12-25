@@ -888,3 +888,33 @@ mutation = "replace > with >="
 line_has = "if w > 0.0 && lam * w + weight != weight {"
 why = """at `w = 0` the second clause is `weight != weight`, false, so the \
 branch is not taken either way; a target's weight is never negative"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "Glm::tracks_tweedie_zeros"
+mutation = "replace < with <="
+line_has = "&& self.cfg.var_power < 2.0"
+why = """the two part only at a power of exactly 2, which `Family::check` \
+refuses, as a model is built and as a state is restored"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "Glm::dispersion_read"
+mutation = "replace > with >="
+line_has = "if !(s_rows > 0.0 && s_pos > 0.0) {"
+columns = [25, 40]
+why = """`s_pos` counts a part of the rows `s_rows` counts, aged alike, so it is \
+never above it (rounding is monotone). At `s_rows = s_pos = 0` the other \
+clause still refuses; at `s_pos = 0` with rows, `q = 0` gives `ratio = 0/0`, \
+a NaN count, an infinite factor and so the same `+∞`. A count of positives \
+above the rows' is only a hand-made state's, within restore's `1e-12`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "Glm::dispersion_read"
+mutation = "replace && with ||"
+line_has = "if !(s_rows > 0.0 && s_pos > 0.0) {"
+why = """the two part only with rows and no positive row, or the reverse. With \
+rows and no positive row, `q = 0` gives `ratio = 0/0`, a NaN count, an \
+infinite factor and so the same `+∞`; positives without rows are not a \
+state the model makes, `s_pos` counting a part of the rows `s_rows` counts"""
