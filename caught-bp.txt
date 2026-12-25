@@ -95,3 +95,4 @@ crates/rheon-core/src/holt/ets.rs:553:9: replace Holt::fixed_shape_ok -> bool wi
 crates/rheon-core/src/holt/ets.rs:591:13: replace && with || in Holt::fixed_shape_ok
 crates/rheon-core/src/holt/ets.rs:590:13: replace && with || in Holt::fixed_shape_ok
 crates/rheon-core/src/holt/ets.rs:590:34: replace == with != in Holt::fixed_shape_ok
+crates/rheon-core/src/holt/ets.rs:594:56: replace && with || in Holt::fixed_shape_ok

@@ -132,7 +132,6 @@ crates/rheon-core/src/holt.rs:1163:48: replace < with == in <impl OnlineModel fo
 crates/rheon-core/src/holt.rs:1163:48: replace < with > in <impl OnlineModel for Holt>::restore
 crates/rheon-core/src/holt.rs:1163:48: replace < with <= in <impl OnlineModel for Holt>::restore
 crates/rheon-core/src/holt.rs:1164:20: delete ! in <impl OnlineModel for Holt>::restore
-crates/rheon-core/src/holt/ets.rs:594:56: replace && with || in Holt::fixed_shape_ok
 crates/rheon-core/src/holt/ets.rs:594:43: replace || with && in Holt::fixed_shape_ok
 crates/rheon-core/src/holt/ets.rs:594:49: replace > with == in Holt::fixed_shape_ok
 crates/rheon-core/src/holt/ets.rs:594:49: replace > with < in Holt::fixed_shape_ok
