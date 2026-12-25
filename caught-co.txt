@@ -620,3 +620,43 @@ crates/rheon-core/src/ordinal.rs:2406:17: replace > with < in levels_placed
 crates/rheon-core/src/ordinal.rs:2406:29: replace > with == in levels_placed
 crates/rheon-core/src/ordinal.rs:2406:29: replace > with < in levels_placed
 crates/rheon-core/src/ordinal.rs:2409:45: replace <= with > in levels_placed
+crates/rheon-core/src/ordinal.rs:2409:26: replace + with * in levels_placed
+crates/rheon-core/src/ordinal.rs:2409:13: replace / with % in levels_placed
+crates/rheon-core/src/ordinal.rs:2409:13: replace / with * in levels_placed
+crates/rheon-core/src/ordinal.rs:2409:32: replace / with % in levels_placed
+crates/rheon-core/src/ordinal.rs:2409:32: replace / with * in levels_placed
+crates/rheon-core/src/ordinal.rs:2424:12: replace += with -= in leverage
+crates/rheon-core/src/ordinal.rs:2424:12: replace += with *= in leverage
+crates/rheon-core/src/ordinal.rs:2425:12: replace += with -= in leverage
+crates/rheon-core/src/ordinal.rs:2425:12: replace += with *= in leverage
+crates/rheon-core/src/ordinal.rs:2425:17: replace * with + in leverage
+crates/rheon-core/src/ordinal.rs:2425:17: replace * with / in leverage
+crates/rheon-core/src/ordinal.rs:2426:14: replace <= with > in leverage
+crates/rheon-core/src/ordinal.rs:2436:19: replace += with -= in leverage
+crates/rheon-core/src/ordinal.rs:2436:19: replace += with *= in leverage
+crates/rheon-core/src/ordinal.rs:2436:32: replace * with + in leverage
+crates/rheon-core/src/ordinal.rs:2436:32: replace * with / in leverage
+crates/rheon-core/src/ordinal.rs:2436:53: replace * with + in leverage
+crates/rheon-core/src/ordinal.rs:2436:53: replace * with / in leverage
+crates/rheon-core/src/ordinal.rs:2439:20: replace * with + in leverage
+crates/rheon-core/src/ordinal.rs:2439:20: replace * with / in leverage
+crates/rheon-core/src/ordinal.rs:2441:13: replace += with -= in leverage
+crates/rheon-core/src/ordinal.rs:2442:20: replace * with + in leverage
+crates/rheon-core/src/ordinal.rs:2441:13: replace += with *= in leverage
+crates/rheon-core/src/ordinal.rs:2443:16: replace += with -= in leverage
+crates/rheon-core/src/ordinal.rs:2442:20: replace * with / in leverage
+crates/rheon-core/src/ordinal.rs:2443:16: replace += with *= in leverage
+crates/rheon-core/src/ordinal.rs:2446:9: replace > with == in leverage
+crates/rheon-core/src/ordinal.rs:2446:9: replace > with < in leverage
+crates/rheon-core/src/ordinal.rs:2450:25: replace / with % in leverage
+crates/rheon-core/src/ordinal.rs:2450:25: replace / with * in leverage
+crates/rheon-core/src/ordinal.rs:2450:20: replace * with / in leverage
+crates/rheon-core/src/ordinal.rs:2450:20: replace * with + in leverage
+crates/rheon-core/src/ordinal.rs:2504:21: delete ! in <impl OnlineModel for Ordinal>::step_row_into
+crates/rheon-core/src/ordinal.rs:2466:9: replace <impl OnlineModel for Ordinal>::target_n_eff_into -> bool with false
+crates/rheon-core/src/ordinal.rs:2466:9: replace <impl OnlineModel for Ordinal>::target_n_eff_into -> bool with true
+crates/rheon-core/src/ordinal.rs:2472:9: replace <impl OnlineModel for Ordinal>::min_weight_kish -> bool with false
+crates/rheon-core/src/ordinal.rs:2472:9: replace <impl OnlineModel for Ordinal>::min_weight_kish -> bool with true
+crates/rheon-core/src/ordinal.rs:2476:9: replace <impl OnlineModel for Ordinal>::set_min_weight_kish with ()
+crates/rheon-core/src/ordinal.rs:2480:9: replace <impl OnlineModel for Ordinal>::target_kish_into -> bool with true
+crates/rheon-core/src/ordinal.rs:2480:9: replace <impl OnlineModel for Ordinal>::target_kish_into -> bool with false

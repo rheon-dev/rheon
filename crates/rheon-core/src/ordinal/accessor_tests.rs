@@ -213,3 +213,24 @@ fn a_new_fit_has_no_weight_curvature_or_row() {
     m.start.learned = 1;
     assert!(!m.fresh());
 }
+
+/// The one target's weight is the labeled weight; under a floor read by
+/// Kish's size it reports that size, and otherwise none.
+#[test]
+fn the_targets_weight_and_kish_size_are_reported() {
+    let mut m = model();
+    m.w_label = 4.0;
+    let mut out = vec![9.0, 9.0];
+    assert!(m.target_n_eff_into(&mut out));
+    assert_eq!(out, [4.0]);
+    assert!(!m.min_weight_kish());
+    let mut kish = Vec::new();
+    assert!(!m.target_kish_into(&mut kish));
+    m.set_min_weight_kish(true);
+    assert!(m.min_weight_kish());
+    assert!(m.target_kish_into(&mut kish));
+    // Taken up with 4 rows' weight already learned: read as 4 rows.
+    assert_eq!(kish, [4.0]);
+    m.set_min_weight_kish(false);
+    assert!(!m.min_weight_kish());
+}

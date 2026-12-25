@@ -620,3 +620,19 @@ columns = [22, 43]
 why = """the guard only saves the work: with no weight every class's count is 0 or NaN, with an infinite one \
 `(all - w scale).max(0)` is 0 (inf - inf is NaN), and a `w2` of 0, below 0 or NaN gives \
 no count above a half, so the class check returns `false` in each case"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "leverage"
+mutation = "replace && with ||"
+line_has = "(s1 > 0.0 && s1.is_finite() && h_max.is_finite()).then_some(refit_rule::Leverage {"
+columns = [15, 33]
+why = """`h_max` is finite always (each `h` is capped at 1 by `min`), and an `s1` that is 0 or not finite \
+gives a Kish size of NaN, which `Leverage::settled` reads as unsettled, as its one caller reads `None`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "leverage"
+mutation = "replace > with >="
+line_has = "(s1 > 0.0 && s1.is_finite() && h_max.is_finite()).then_some(refit_rule::Leverage {"
+why = "at `s1 == 0` the Kish size is 0/0, which `Leverage::settled` reads as unsettled, as its one caller reads `None`"
