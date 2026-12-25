@@ -41,3 +41,19 @@ mutation = "replace - with /"
 line_has = "&& self.leaves.len() < (i32::MAX as usize) - 1"
 kind = "test-build"
 why = "as `replace < with <=` on this line: it moves the bound on the leaves by 1"
+
+[[tolerated]]
+file = "crates/rheon-core/src/sgt.rs"
+function = "GradHessStats::loss_change"
+mutation = "replace > with >="
+line_has = "self.curvature(v > 0.0, lambda_value),"
+kind = "rounding"
+why = """they part only at `v = 0`, where the term in `v` is 0 whatever its curvature: what moves is the form the term in `u` is summed in, `u * u * h` against `h * u * u`, at most 3.9e-16 of the term (the largest of 5,000,000 draws)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/sgt.rs"
+function = "GradHessStats::loss_change"
+mutation = "replace > with >="
+line_has = "self.curvature(u > 0.0, lambda_value),"
+kind = "rounding"
+why = """as on the line above, at `u = 0`: the term in `u` is 0 whatever its curvature, and the term in `v` is summed in the other form, at most 3.9e-16 of it apart"""

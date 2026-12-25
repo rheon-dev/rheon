@@ -44,7 +44,7 @@ fn a_tree_cell_grows_the_one_dimension_it_names() {
             "sgt_regressor.targets",
             (4, 7, 0, no_leaf, roots, 2_000, 200),
         ),
-        ("sgt_classifier.history", (4, 1, 3, 20.0, 40_960, 7, 2_000)),
+        ("sgt_classifier.history", (4, 1, 3, 20.0, 49_152, 7, 2_000)),
         ("sgt_regressor.history", (4, 1, 0, 20.0, 32_768, 7, 2_000)),
     ] {
         assert_eq!(at(id, 7), want, "{id}");

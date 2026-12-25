@@ -187,6 +187,18 @@ macro_rules! wired_wrapper {
                 self.0.target_n_eff_into(out)
             }
 
+            fn min_weight_kish(&self) -> bool {
+                self.0.min_weight_kish()
+            }
+
+            fn set_min_weight_kish(&mut self, on: bool) {
+                self.0.set_min_weight_kish(on);
+            }
+
+            fn target_kish_into(&self, out: &mut Vec<f64>) -> bool {
+                self.0.target_kish_into(out)
+            }
+
             /// The run's cap: the members give up what they can to fit
             /// under a smaller one. A cap the structure cannot fit under is
             /// set as it stands, and [`Self::held_state`] then has the load

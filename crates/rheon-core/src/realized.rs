@@ -129,8 +129,10 @@
 //! level, `2 P(t_ν > c |L_i|) < p_n`: from the first rows, where the paper's
 //! normal threshold flagged a jump-free stream of 400 returns one time in
 //! four or five, its size is the test's, and as `m` grows it is the
-//! paper's test. `lm` itself is unchanged, so `c · lm` reads as a z-score
-//! only once many products stand behind it. The flag is `NaN` where `L_i`
+//! paper's test. Where the level is below the doubles' range (an `n` just
+//! above 1, a small `α`) the two are compared by their logs. `lm` itself is
+//! unchanged, so `c · lm` reads as a z-score only once many products stand
+//! behind it. The flag is `NaN` where `L_i`
 //! is, where `n ≤ 1`, where `C_n` has no value (`ln ln n`), and where no
 //! product stands behind `σ_i`.
 //!
@@ -646,7 +648,7 @@ impl Realized {
                 y.get(j).copied().flatten(),
                 self.cfg.min_weight,
                 self.target_weight(s),
-                1.0 - self.cfg.lm_alpha,
+                self.cfg.lm_alpha,
                 scale_bv,
                 pred,
             );
@@ -971,6 +973,8 @@ thread_local! {
     static WEIGHT_REBUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+#[cfg(test)]
+mod jump_tail_tests;
 #[cfg(test)]
 mod paper;
 #[cfg(test)]

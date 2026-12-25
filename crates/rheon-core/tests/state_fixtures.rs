@@ -374,8 +374,8 @@ use rheon_core::{
 ///
 /// Also 72 kept since 73 (PLAN 646, review 2026-12-05 THY-14; PLAN 680):
 /// Ledoit and Wolf's fourth moments (`ew_cov`, `ew_class`; power `s`) and
-/// `pca`'s along its directions (the kurtosis its gap test is scaled by;
-/// power `fourth_scale`) are kept at a power of two of their own, written
+/// `pca`'s along its directions (the error of its gap test; power
+/// `fourth_scale`) are kept at a power of two of their own, written
 /// only when it is not 0. A 72 state has none and loads at 0, its sums
 /// exactly; every kept case's sums are inside the doubles, so each converts
 /// to the current bytes exactly and continues to the bit. The forms with a
@@ -383,9 +383,10 @@ use rheon_core::{
 /// ([`ledoit_wolfs_fourth_moments_keep_their_power`]) and `pca_far`
 /// ([`pcas_fourth_moments_keep_their_power`]). 2.1.0's own files of both
 /// hold sums already past the doubles' range (`ew_cov_lw_far`'s fourth
-/// moment is infinite), so they continue to their frozen continuations to
-/// the bit but do not convert to the current bytes: kept under the 83rd
-/// exception ([`far_sums`]).
+/// moment is infinite), so they do not convert to the current bytes: kept
+/// under the 83rd exception ([`far_sums`]), `ew_cov_lw_far` to its frozen
+/// continuation to the bit, and `pca_far` with every other kept `pca` as
+/// [`pca_gap`] says.
 ///
 /// Also 72 kept since 73 (PLAN 678; rule 5's fiftieth exception, the
 /// user's, 2026-12-06): `expectile` under a ridge reads each slope's penalty
@@ -1703,6 +1704,10 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
                 refit_decay::check(&case, &mut m, f, current, same_writer, &what);
                 continue;
             }
+            if pca_gap::kept(schema, f.name) {
+                pca_gap::check(&case, &mut m, f, current, schema, same_writer, &what);
+                continue;
+            }
             if far_sums::kept(schema, f.name) {
                 far_sums::check(&case, &mut m, f, current, same_writer, &what);
                 continue;
@@ -2753,6 +2758,8 @@ mod naive_bayes;
 mod ordinal;
 #[path = "state_fixtures_parts/own_size_788.rs"]
 mod own_size_788;
+#[path = "state_fixtures_parts/pca_gap.rs"]
+mod pca_gap;
 #[path = "state_fixtures_parts/per_node.rs"]
 mod per_node;
 #[path = "state_fixtures_parts/prior_units_802.rs"]
