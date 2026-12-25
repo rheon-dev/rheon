@@ -74,20 +74,6 @@ runs"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/special/beta.rs"
-function = "ln_front"
-mutation = "replace > with >="
-line_has = "let lx = if x > 0.5 {"
-why = "`log1p(-0.5)` and `log(0.5)` of `libm` agree to the bit; other inputs take the same arm"
-
-[[equivalent]]
-file = "crates/rheon-core/src/special/beta.rs"
-function = "ln_front"
-mutation = "replace > with >="
-line_has = "let ly = if y > 0.5 {"
-why = "`log1p(-0.5)` and `log(0.5)` of `libm` agree to the bit; other inputs take the same arm"
-
-[[equivalent]]
-file = "crates/rheon-core/src/special/beta.rs"
 function = "beta_cf"
 mutation = "replace < with <="
 line_has = "if d.abs() < TINY {"
@@ -113,13 +99,6 @@ function = "gamma_pq"
 mutation = "replace < with =="
 line_has = "if c.abs() < TINY {"
 why = "in this arm `x >= a + 1`, so by induction every `c_i >= i + 2`: the floor never applies"
-
-[[equivalent]]
-file = "crates/rheon-core/src/special/gamma.rs"
-function = "gamma_inv"
-mutation = "replace > with >="
-line_has = "let mut x = if a > 1.0 && pu < 1e-3 {"
-why = "at `a = 1` both Newton starts reach the same double (a million tails checked)"
 
 [[equivalent]]
 file = "crates/rheon-core/src/special.rs"

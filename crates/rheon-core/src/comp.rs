@@ -356,4 +356,13 @@ mod tests {
             );
         }
     }
+
+    /// The edge is of the larger of the two magnitudes, whichever side it
+    /// is on.
+    #[test]
+    fn the_edge_is_of_the_larger_magnitude() {
+        for (x, m) in [(3.0, 1.0), (1.0, 3.0), (-3.0, 1.0), (1.0, -3.0)] {
+            assert_eq!(threshold(x, m), 3.0 * RESOLUTION, "{x} {m}");
+        }
+    }
 }

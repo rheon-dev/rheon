@@ -78,3 +78,7 @@ fn non_decreasing<T: PartialOrd + Copy>(from: T, run: &[T]) -> bool {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[path = "runs_forward/cd_tests.rs"]
+mod cd_tests;

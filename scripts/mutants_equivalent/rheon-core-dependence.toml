@@ -1,12 +1,5 @@
 [[equivalent]]
 file = "crates/rheon-core/src/dependence.rs"
-function = "DependenceCfg::fixed_bytes"
-mutation = "replace match guard self.has_mi() with true"
-line_has = "            Some(w) if self.has_mi() => {"
-why = "`validate` refuses an empty list of measures before counting bytes"
-
-[[equivalent]]
-file = "crates/rheon-core/src/dependence.rs"
 function = "Dependence::live_weights"
 mutation = "replace != with =="
 line_has = """
