@@ -99,7 +99,7 @@ fn damped_done(
 #[test]
 fn the_bands_premise_holds() {
     let (before, after) = fits(LEVEL, IN_BAND);
-    assert!(REFIT_TOL * 4.0 < IN_BAND);
+    const { assert!(REFIT_TOL * 4.0 < IN_BAND) };
     assert!(IN_BAND < band());
     assert_eq!(after[0] - before[0], IN_BAND);
 }

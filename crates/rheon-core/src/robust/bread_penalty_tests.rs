@@ -45,7 +45,7 @@ fn row(i: u32) -> ([f64; 3], f64, f64) {
         7.0 * (t * 0.31).sin(),
     ];
     let y = 1.0 + x[0] - 2.0 * x[1] + 0.25 * x[2] + (t * 2.3).sin();
-    (x, y, if i % 2 == 0 { 2.0 } else { 5.0 })
+    (x, y, if i.is_multiple_of(2) { 2.0 } else { 5.0 })
 }
 
 const N: u32 = 25;
@@ -71,7 +71,7 @@ fn aged(i: u32) -> f64 {
 /// `crate::oracle`.
 #[test]
 fn a_sum_scale_penalty_is_the_aged_ridge_times_the_mean_weight() {
-    let mut m = fitted_model(cfg(true, false, vec![("a".into(), vec![1, 2])]));
+    let m = fitted_model(cfg(true, false, vec![("a".into(), vec![1, 2])]));
     let mut pen = Vec::new();
     assert!(m.bread_penalty_into(0, 123.0, &mut pen));
     let decayed_rows: f64 = (0..N).map(|i| LAM.powi((N - 1 - i) as i32)).sum();
