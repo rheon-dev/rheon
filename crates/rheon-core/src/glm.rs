@@ -1883,8 +1883,9 @@ fn upper_bound_factor(nu: f64, z: f64) -> f64 {
 /// The unit deviance `d(y, μ)` of a family under the log link with its
 /// Fisher weight `w = W(η)` in hand: the Gamma's `2(−ln(y/μ) + (y − μ)/μ)`
 /// ([`Family::unit_deviance`]); the Tweedie's from `μ^(2−p) = w` and
-/// `μ^(1−p) = w/μ`, so only `y^(2−p)` is a power. Any other family's
-/// through [`Family::unit_deviance`].
+/// `μ^(1−p) = w/μ`, so only `y^(2−p)` is a power. Where that sum leaves the
+/// doubles, or a power of `μ` the normal ones, it is
+/// [`Family::unit_deviance`]'s, as any other family's is.
 fn log_link_unit_deviance(fam: &crate::Family, y: f64, mu: f64, w: f64) -> f64 {
     match (fam.family, fam.link) {
         (GlmFamily::Tweedie, GlmLink::Log) => {
@@ -1894,7 +1895,13 @@ fn log_link_unit_deviance(fam: &crate::Family, y: f64, mu: f64, w: f64) -> f64 {
             } else {
                 0.0
             };
-            2.0 * (a - y * (w / mu) / (1.0 - p) + w / (2.0 - p))
+            let mu_q = w / mu;
+            let d = 2.0 * (a - y * mu_q / (1.0 - p) + w / (2.0 - p));
+            // A power below the normal doubles has lost its digits.
+            if d.is_finite() && mu_q.min(w) >= f64::MIN_POSITIVE {
+                return d;
+            }
+            fam.unit_deviance(y, mu)
         }
         _ => fam.unit_deviance(y, mu),
     }

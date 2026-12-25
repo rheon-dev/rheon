@@ -1729,6 +1729,13 @@ functions or window operators, outside the `Moves:` grammar.
   the largest double or `mu^(1 - p)` is below the smallest normal one, and
   every other row keeps its bits. Moves: `glm.*` and `kalman.*` under
   `family="tweedie"`, on such rows.
+- **`glm`'s dispersion reads the Tweedie deviance over the same range** (PLAN
+  1118). Under the log link each row's deviance is formed from the row's weight,
+  by a sum of its own that failed as the one above did: infinite at `var_power`
+  12 for a target of 1.4e-31 under a mean of 1, and the row was then left out of
+  the dispersion. Where its terms leave the doubles it is now the family's
+  deviance; every other row keeps its bits. Moves: `glm.*` under
+  `family="tweedie"` and `link="log"`, on such rows.
 - **`multinomial`'s step that is undone keeps the prior's pull** (PLAN 1105). A
   step past the largest double is undone and counted in `solve_failures`, as one
   whose matrix does not factor is, but only the second kept the decay the
@@ -1740,7 +1747,9 @@ functions or window operators, outside the `Moves:` grammar.
   the row's matrix was factored, so a row whose matrix has no factor, or whose
   step is past the largest double, lost it, and the next step added the prior
   back over too few rows. It is now set to 0 by a step that is taken, as
-  `multinomial`'s is. The model is in no release.
+  `multinomial`'s is. Of 400 streams of 300 rows of one weight at a half-life of
+  2 rows and the default ridge, 17 have a row with no factor under the cloglog
+  link, none under the logit and the probit. The model is in no release.
 - **`kalman` under the log or logit link no longer stops for good after one far
   target** (PLAN 1028). Past an index of ±30 the mean is flat, and the step
   read it as still rising: each row past it moved nothing and took the
