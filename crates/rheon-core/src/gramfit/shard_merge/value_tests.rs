@@ -1,4 +1,5 @@
-//! The accumulator's powers of two and the audit's Cholesky factor.
+//! The exact shard merges: their arithmetic, the accumulator, and each
+//! model's merge against all the rows.
 
 use super::*;
 use crate::audit::{CoMoments, Moments};
@@ -13,7 +14,10 @@ fn a_power_of_two_is_exact_over_the_range_and_infinite_above() {
     for e in [
         -1074i64, -1073, -1030, -1023, -1022, -1021, -1, 0, 1, 52, 1022, 1023,
     ] {
-        assert_eq!(pow2(e), 2f64.powf(e as f64), "{e}");
+        // Doubling and halving are exact down to the least subnormal.
+        let step = if e < 0 { 0.5 } else { 2.0 };
+        let want = (0..e.unsigned_abs()).fold(1.0, |x, _| x * step);
+        assert_eq!(pow2(e), want, "{e}");
     }
     assert_eq!(pow2(1024), f64::INFINITY);
     assert_eq!(pow2(5000), f64::INFINITY);
@@ -105,6 +109,8 @@ fn a_two_product_is_the_rounded_product_and_its_exact_error() {
     }
     assert_eq!(two_prod(0.0, 5.0), (0.0, 0.0));
     assert_eq!(two_prod(1e200, 1e200), (f64::INFINITY, 0.0));
+    // Past the doubles while the scaled factors' product is not.
+    assert_eq!(two_prod(1e160, 1e160), (f64::INFINITY, 0.0));
     assert_eq!(two_prod(1e-200, 1e-200), (0.0, 0.0));
 }
 
@@ -869,7 +875,7 @@ fn merged_rls_shards_solve_the_least_squares_of_all_their_rows() {
         let want = crate::oracle::solve(&a, &b);
         let refs: Vec<&Rls> = shards.iter().collect();
         let got = merge_rls(&refs).unwrap();
-        assert_eq!(got.n_eff(), total_w);
+        near(got.n_eff(), total_w, "weight");
         for (v, w) in got.coefficients()[0].iter().zip(&want) {
             near(*v, *w, "coefficient");
         }

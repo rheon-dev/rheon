@@ -468,3 +468,15 @@ fn the_priors_scale_is_the_first_weight_over_the_merged_weight() {
     assert_eq!(open(Some(2.0)).precision_scale(0.0), 1.0);
     assert_eq!(open(None).precision_scale(2.0), 1.0);
 }
+
+/// Where `q * den` is subnormal, the next double down has the same rounded
+/// product and so a remainder of 0 too: the exact quotient is kept.
+#[test]
+fn an_exact_quotient_with_a_subnormal_product_is_kept() {
+    // 2^-1064 over 2^-332 is 2^-732.
+    let (num, den) = (f64::from_bits(1 << 10), f64::from_bits((1023 - 332) << 52));
+    assert_eq!(
+        div_rn(&expansion(&[num]), &[den], den),
+        f64::from_bits((1023 - 732) << 52)
+    );
+}

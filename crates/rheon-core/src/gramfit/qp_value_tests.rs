@@ -68,3 +68,31 @@ fn an_unconstrained_solve_is_the_ridge_on_the_gram() {
         }
     }
 }
+
+/// A solve of one column with an intercept, one feature or two, is the ridge
+/// slope on the centred co-moment and the intercept that carries the means.
+#[test]
+fn a_solve_of_one_slot_with_an_intercept_is_its_ridge_by_hand() {
+    let free = Constraint {
+        lo: vec![f64::NEG_INFINITY],
+        hi: vec![f64::INFINITY],
+        sum: None,
+    };
+    for features in [1, 2] {
+        let g = gram_of(&rows(5, 40, features, 2.0));
+        let arrays = g.arrays();
+        let k = g.k;
+        for slot in 1..k {
+            let got = qp_solve(&arrays, 0, &[slot], Some(0), &[0.3], false, &free);
+            let slope = g.cross_centred[slot] / (g.comoments[slot * k + slot] + 0.3);
+            let icept = g.cross_moments[0] - g.means_by_target[slot] * slope;
+            for (at, want) in [(slot, slope), (0, icept)] {
+                assert!(
+                    (got.coefs[at] - want).abs() <= 1e-10 * (1.0 + want.abs()),
+                    "{features} {slot}: {} {want}",
+                    got.coefs[at]
+                );
+            }
+        }
+    }
+}

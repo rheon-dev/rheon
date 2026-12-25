@@ -72,7 +72,8 @@ fn a_remedys_bound_is_rounded_up_to_three_figures() {
     assert_eq!(up_to_three(1.5e-10), "1.50e-10");
     assert_eq!(up_to_three(0.000_012_301), "1.24e-5");
     assert_eq!(up_to_three(7.0), "7.00e0");
-    // The figure never falls short of the value it stands for.
+    // The figure falls short of the value by no more than its rounding
+    // guard, 1e-11 of it, and passes it by under 1%.
     for x in [1.0 / 3.0, 4.7619e-7, 9.999_999e-9] {
         let got: f64 = up_to_three(x).parse().unwrap();
         assert!(got >= x * (1.0 - 1e-11) && got <= x * 1.01, "{x}: {got}");
@@ -877,7 +878,7 @@ fn the_scaled_fallback_keeps_a_column_whose_centred_mean_is_zero() {
 #[test]
 fn the_scaled_fallback_has_no_value_for_a_constant_or_non_finite_column() {
     let rows = history(12, 2, 3);
-    for bad in [vec![5.0; 13], vec![0.0; 13]] {
+    for bad in [vec![5.0; 13], vec![0.0; 13], vec![f64::INFINITY; 13]] {
         let all: Vec<Vec<f64>> = rows.iter().zip(&bad).map(|(r, &a)| vec![a, r[1]]).collect();
         let row = vec![bad[12], 1.0];
         assert!(CorrChange::mon_xi2_scaled(&all, &row, 0, 1).is_nan());

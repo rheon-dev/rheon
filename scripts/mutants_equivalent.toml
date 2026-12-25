@@ -6017,15 +6017,6 @@ weight is subnormal (`w²` is 0 at the scale 1), so the mutant's `(w/s)²/0` is 
 [[equivalent]]
 file = "crates/rheon-core/src/gramfit/shard_merge.rs"
 function = "two_prod"
-mutation = "replace || with &&"
-line_has = "if !p.is_finite() || p == 0.0 {"
-why = """let through, an infinite or NaN `p` splits to a NaN error that the last \
-line turns into `(p, 0)`, and a `p` of 0 (an underflow takes every partial \
-product to 0) gives an error of 0, of either sign, which no caller tells from 0"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/gramfit/shard_merge.rs"
-function = "two_prod"
 mutation = "replace > with >="
 line_has = "let (sa, sb, unscale) = if a.abs() > THRESH || b.abs() > THRESH {"
 why = """at exactly 1e150 both paths are exact: scaling by `2^-53` and back is \
@@ -6139,7 +6130,7 @@ file = "crates/rheon-core/src/gramfit/qp.rs"
 function = "qp_solve"
 mutation = "replace * with +"
 line_has = "design.a[p * n + p] + g.means[col] * g.means[col]"
-columns = [41, 65]
+columns = [65]
 why = """as above: only `raw_diag`'s values change"""
 
 [[equivalent]]
@@ -6383,14 +6374,6 @@ function = "sign"
 mutation = "replace > with >="
 line_has = "Some(&x) if x > 0.0 => 1,"
 why = """an `Expansion` holds no zero part, so its top part is never 0"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/gramfit/shard_merge/open.rs"
-function = "div_rn"
-mutation = "delete match arm 0"
-line_has = "0 => return q0,"
-why = """with `r0 = 0` the last arm walks down once, finds `num - a·den` positive \
-and returns `b = q0` since its remainder is 0: the same answer"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/gramfit/shard_merge.rs"

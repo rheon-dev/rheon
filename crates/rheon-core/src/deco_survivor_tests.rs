@@ -263,10 +263,18 @@ fn a_pair_learns_nothing_from_a_row_without_an_estimate_or_its_sums() {
     let before = (m.rho_w[pair], m.rho[pair]);
     m.step(&[mean[0], mean[1], 0.3, 0.1], &[], 1.0, 1.0);
     assert_eq!((m.rho_w[pair], m.rho[pair]), before);
-    // A first block past the doubles.
+    // A first block whose standardised squares pass the doubles, from values
+    // a row may hold: a standardiser 1e-60 wide and a value of 1e100.
+    let mut m = spread(1e-60);
+    m.ratio.w2_share = 0.01;
+    m.step(&[0.5e-60, 0.4e-60, -0.3, -0.7], &[], 1.0, 1.0);
+    assert!(m.rho_w[pair] > 0.0);
     let before = (m.rho_w[pair], m.rho[pair]);
-    m.step(&[1e200, -1e200, 0.3, 0.1], &[], 1.0, 1.0);
+    m.step(&[1e100, -0.5e100, 0.3, 0.1], &[], 1.0, 1.0);
     assert_eq!((m.rho_w[pair], m.rho[pair]), before);
+    // The model was learning: an ordinary row adds its weight.
+    m.step(&[0.3e-60, -0.2e-60, 0.5, 0.2], &[], 1.0, 1.0);
+    assert!(m.rho_w[pair] > before.0);
 }
 
 /// The weighted mean of a level's numbers, row by row.
