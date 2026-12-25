@@ -64,20 +64,15 @@ impl Rows {
         }
     }
 
-    /// Feature `i`'s mean over the rows up to `end`, the first value taken
-    /// out so that a constant column has no rounding in it.
-    fn mean_to(&self, i: usize, end: usize) -> f64 {
+    /// Feature `i`'s mean, the first value taken out so that a constant
+    /// column has no rounding in it.
+    fn mean(&self, i: usize) -> f64 {
         if !self.centred {
             return 0.0;
         }
         let first = self.rows[0].x[i];
-        let rows = &self.rows[..end];
-        let all: f64 = rows.iter().map(|r| r.w).sum();
-        first + rows.iter().map(|r| r.w * (r.x[i] - first)).sum::<f64>() / all
-    }
-
-    fn mean(&self, i: usize) -> f64 {
-        self.mean_to(i, self.rows.len())
+        let sum: f64 = self.rows.iter().map(|r| r.w * (r.x[i] - first)).sum();
+        first + sum / self.total()
     }
 
     fn var(&self, i: usize) -> f64 {
@@ -89,15 +84,18 @@ impl Rows {
             / self.total()
     }
 
-    /// Each row's distance from the mean with it in, averaged by weight.
+    /// Each row's distance from the mean with it in (the mean of the rows up
+    /// to it), averaged by weight.
     fn mad(&self, i: usize) -> f64 {
-        let all: f64 = self
-            .rows
-            .iter()
-            .enumerate()
-            .map(|(j, r)| r.w * (r.x[i] - self.mean_to(i, j + 1)).abs())
-            .sum();
-        all / self.total()
+        let first = self.rows[0].x[i];
+        let (mut all, mut sum, mut out) = (0.0, 0.0, 0.0);
+        for r in &self.rows {
+            all += r.w;
+            sum += r.w * (r.x[i] - first);
+            let m = if self.centred { first + sum / all } else { 0.0 };
+            out += r.w * (r.x[i] - m).abs();
+        }
+        out / all
     }
 
     /// Learn `x`, and what the coordinates then do: each centre's move where
@@ -207,13 +205,18 @@ impl Rows {
 /// Features of every kind the rules tell apart: at 0, at a level far from 0,
 /// a rare column of two values, one constant until row 200, one whose spread
 /// falls a hundredfold at row 250, and one below the least variance.
-fn feature_row(s: &mut u64, t: usize) -> Vec<f64> {
+///
+/// The constant is 3 with an intercept and 0 without: without one, a constant
+/// 3 has a mean square of 9 on every row, and whether that "has fallen" since
+/// the scale was known would be decided by the last bit of two sums.
+fn feature_row(s: &mut u64, t: usize, centred: bool) -> Vec<f64> {
     let spread = if t < 250 { 10.0 } else { 0.01 };
+    let level = if centred { 3.0 } else { 0.0 };
     vec![
         lcg(s),
         1e6 + lcg(s),
-        if lcg(s) > 0.9 { 1.0 } else { 0.0 },
-        if t < 200 { 3.0 } else { 3.0 + lcg(s) },
+        if lcg(s) > 0.6 { 1.0 } else { 0.0 },
+        level + if t < 200 { 0.0 } else { lcg(s) },
         spread * lcg(s),
         1e-101 * lcg(s),
     ]
@@ -234,7 +237,7 @@ fn the_scale_is_the_weighted_moments_of_the_rows() {
             let (mut row, mut moves) = (Row::default(), Moves::default());
             let (mut gains, mut losses, mut shifts) = (0, 0, 0);
             for t in 0..420 {
-                let x = feature_row(&mut s, t);
+                let x = feature_row(&mut s, t, centred);
                 let w = [1.0, 0.25, 4.0, 1.0, 1.0][t % 5];
                 let lam = if t % 57 == 56 {
                     1e-3
@@ -320,7 +323,7 @@ fn the_scale_is_the_weighted_moments_of_the_rows() {
                 for (&(i, by), &(j, want)) in moves.rescaled.iter().zip(&rescaled) {
                     assert_eq!(i, j, "{what}");
                     close(by / want, 1.0, 1e-8, &what);
-                    if want > 1.0 {
+                    if rows.known[j] > 0.0 {
                         gains += 1;
                     } else {
                         losses += 1;
