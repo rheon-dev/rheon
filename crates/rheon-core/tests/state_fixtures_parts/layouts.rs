@@ -2545,11 +2545,22 @@ fn a_bet_in_progress_and_the_rows_never_read_are_frozen() {
     if regenerating() {
         return;
     }
-    let of = |name: &str| -> Vec<[f64; 4]> {
+    let of = |name: &str| -> Vec<[f64; 6]> {
         let f = frozen::ALL.iter().find(|f| f.name == name).expect(name);
         let v = rmpv::decode::read_value(&mut f.bytes().as_slice()).unwrap();
         let level = at(&v, &["model", "Robust", "level"]).unwrap();
         let read = |t: &rmpv::Value, path: &[&str]| at(t, path).unwrap().as_f64().unwrap();
+        let held = |t: &rmpv::Value| {
+            let of = |v: &rmpv::Value| {
+                v.as_array()
+                    .unwrap()
+                    .iter()
+                    .filter_map(|b| b.as_f64())
+                    .sum::<f64>()
+            };
+            let sides = ["neg", "pos"].map(|s| of(at(t, &["sketch", s, "buckets"]).unwrap()));
+            (sides[0] + sides[1] + read(t, &["sketch", "zero"])) * read(t, &["sketch", "scale"])
+        };
         (level.as_array().unwrap().iter())
             .map(|t| {
                 [
@@ -2557,12 +2568,17 @@ fn a_bet_in_progress_and_the_rows_never_read_are_frozen() {
                     read(t, &["bet", "held"]),
                     read(t, &["unread"]),
                     read(t, &["stood"]).abs(),
+                    read(t, &["top"]),
+                    // Of the weight learned, what no row was taken at.
+                    read(t, &["centre", "w"]) - held(t),
                 ]
             })
             .collect()
     };
     let (raw, older) = (of("quantile_raw"), of("quantile_older"));
-    let bet = |t: &[f64; 4]| t[0] > 1.0 && t[1] > 0.0;
+    let bet = |t: &[f64; 6]| t[0] > 1.0 && t[1] > 0.0;
     assert!(raw.iter().any(|t| bet(t) && t[2] == 0.0), "{raw:?}");
     assert!(older.iter().any(|t| t[2] > 0.0 && t[3] > 0.0), "{older:?}");
+    // The heaviest weight a row was taken at, and a row not taken whole.
+    assert!(raw.iter().any(|t| t[4] > 0.0 && t[5] > 1e-9), "{raw:?}");
 }

@@ -521,10 +521,18 @@ def quantile(
         pred   = z' * beta + Q_tau - omega
 
     with ``Q_tau`` of the values kept and ``x_mean`` the features' decayed
-    means, one row's pull on them at most one standard error, so a residual is
-    read against the fit that stands and not the one it was scored by. There is
-    no level while ``omega`` is itself within ``c`` of the ``tau``-quantile.
-    The fit learns from ``z' * beta``, without the level.
+    means, so a residual is read against the fit that stands and not the one it
+    was scored by. There is no level while ``omega`` is itself within ``c`` of
+    the ``tau``-quantile. The fit learns from ``z' * beta``, without the level.
+
+    A row far out in the features misses its prediction by the slopes' error,
+    which says nothing of the level. ``Q_tau`` and ``x_mean`` take a row of
+    weight ``w`` at the weight ``v``, whole up to a leverage of 1:
+
+    .. code-block:: text
+
+        v  = w * min(1, 1 / (s * d2)),   s = w / (weight learned, with w)
+        d2 = sum_i (x_i - x_mean_i)^2 / Var(x_i)
 
     The values kept are let go once the targets fall on either side of the
     prediction in other shares than ``tau`` allows:
@@ -532,8 +540,7 @@ def quantile(
     .. code-block:: text
 
         W     <- max(1, W * (1 + u * (f - 1)))
-        u      = min(1, w / mean weight) * min(1, k / d2)
-        d2     = sum_i (x_i - x_mean_i)^2 / Var(x_i),   k features
+        u      = v / (the heaviest v kept, this one with them)
         f      = p_hat / p0 under the prediction,
                  (1 - p_hat) / (1 - p0) over it
         p0     = (tau * m + 1/2) / (m + 1),   m rows kept
@@ -541,9 +548,9 @@ def quantile(
                        since W was last 1
 
     with ``p_hat`` the share under the prediction since then and ``n`` the
-    rows of the fit. While the level is right that happens at most once in
-    ``20 * n`` rows, though ``W`` is read at every one. A row far out in the
-    features stakes less: what it misses by is the slopes' error.
+    rows of the fit. While the level is right, and a row's side does not depend
+    on the rows before it, that happens at most once in ``20 * n`` rows, though
+    ``W`` is read at every one.
 
     .. rubric:: Examples
 

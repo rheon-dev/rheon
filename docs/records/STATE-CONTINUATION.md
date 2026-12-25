@@ -3802,9 +3802,14 @@ bet won against that level lets those rows go, and the store with them where
 the store is the greater share. (A store built from the sizes, with guessed
 signs, was tried first: 32 states outside the Cauchy streams then ran more than
 20 noise deviations off, most of them saved at rows 5 and 20.) The features'
-means and variances, which a fit's move is measured at, are the scale's where it
-kept them and the Gram's otherwise, one row's pull on them bounded from the load
-on. `Σv²` starts too, which Kish's size is read from and 2.2.0 did
+means and variances, which the slopes are read at, are the scale's where it
+kept them and the Gram's otherwise. The rows read from the load on are taken by
+those means, the store and the bet at one weight, their own cut to the inverse
+of their leverage where that is past 1; the bet starts even, and the heaviest
+weight it stakes against (`top`) is that of the first row after the load. A
+target's count of rows (`nobs`, `wsq`) goes on as saved: late rows it counted
+whole decay out as counted, and one that comes after the load counts by its age.
+`Σv²` starts too, which Kish's size is read from and 2.2.0 did
 not keep; it replaces the ninety-third's seed, `wsq`, whose rows decay once a
 step where these decay twice, and which read a settled stream at half its size.
 It is the rows' own, exactly, where the refit's held rows or the Gram hold every

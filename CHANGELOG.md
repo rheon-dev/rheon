@@ -163,21 +163,21 @@ functions or window operators, outside the `Moves:` grammar.
     features.
   - The sketch lets go of its rows once the targets show that the level read
     from them is wrong. A bet against the share of targets that should fall
-    under the prediction is kept at every row; it gains nothing in expectation
-    while the level is right and the chance of falling under the prediction does
-    not depend on how far out a row is, so there it is wrong at most once in
-    20 times the rows the fit holds, however often it is read. Once it is won, the rows held are
-    aged to weigh together what the rows since it began do, so a level let go
-    by mistake is not left to the next row alone. A row far out in the features
-    stakes less, by `k` over its squared distance from their mean in their own
-    deviations, since what it misses by is the slopes' error. Over 100 streams of 5,000 rows a
+    under the prediction is kept at every row, each staking in proportion to
+    the weight the level takes it at. So it gains nothing in expectation while
+    the level is right, whatever the features or the weights say of the side a
+    target falls on, and for rows whose sides do not depend on the rows before
+    them it is wrong at most once in 20 times the rows the fit holds, however
+    often it is read. Once it is won, the rows held are aged to weigh together
+    what the rows since it began do, so a level let go by mistake is not left
+    to the next row alone. Over 100 streams of 5,000 rows a
     cell, of normal, exponential and Student-t(4) noise at 0.5, 0.9 and 0.99,
-    with a half-life of 500 rows and none, 0 to 3% of the streams ever held
-    less than nine tenths of their rows' weight, and at the end 98.8% to 100%
+    with a half-life of 500 rows and none, 0 to 5% of the streams ever held
+    less than nine tenths of their rows' weight, and at the end 99.1% to 100%
     of it was held on average (0 to 1% and 99.8% to 100% on Student-t(2)).
-    A drop of 20 noise deviations is made good to within one about 40 rows on
+    A drop of 20 noise deviations is made good to within one 30 to 40 rows on
     at the median (160 in 2.2.0 at a half-life of 100 rows, 3,900 with none)
-    and 360 to 520 at `quantile=0.9` (300 at a half-life of 100, not within
+    and 350 to 440 at `quantile=0.9` (300 at a half-life of 100, not within
     8,000 with none), where the bet, which reads only the side a target falls
     on, sees a drop late.
   - So with no half-life the slopes weigh every row alike, and the level is
@@ -185,16 +185,20 @@ functions or window operators, outside the `Moves:` grammar.
     regime the intercept is 0.038 from the new one at worst over 50 seeds,
     where 2.2.0's was 0.64, and it is no longer that of
     `statsmodels.QuantReg` on all rows.
-  - One wild value in a feature does not carry the level off: the features'
-    mean its moves are read at takes at most one standard error from a row, at
-    the variance the feature has had in the fit's rows.That
-    holds for a run of them with no half-life: after 20 or 30 rows 30 to a
-    million deviations out, whose targets do not follow, predictions are 0.95
-    to 1.01 times as far off as 2.2.0's. Under a half-life of 100 or 500 rows
-    each row of the run moves that mean by its one error, and predictions are
-    1.1 to 4.4 times as far off over the next 20 rows and 0.6 to 5.3 times
-    from the 100th on, 26 times in one of 16 cells (30 rows at a million, 0.9
-    and a half-life of 100).
+  - A wild value in a feature does not carry the level off. A row whose
+    leverage in the fit's rows is past 1 misses its prediction mostly by the
+    slopes' error, so the features' mean, the rows kept and the bet all take
+    it at the inverse of its leverage. After a run of 20 or 30 rows 30 to a
+    million deviations out, whose targets do not follow, predictions are 1.00
+    times as far from the true quantile as 2.2.0's with no half-life (the
+    median of 24 cells, the worst 1.25), 1.18 times at a half-life of 500 rows
+    (four cells over twice, the worst 10.4) and 1.01 at 100 (three over twice,
+    the worst 3.98). After one whose targets do follow, 1.01, 1.02 and 1.06
+    times (the worst of 27 cells each 1.34, 2.05 and 4.97). In the worst
+    of these cells the slopes are thrown too, and the fit is 5 to 20 noise
+    deviations off without its level.
+  - Noise that comes in runs is to the bet a level that keeps moving, and the
+    level follows it. FAIRAR
   - The level carries the rounding of the data further than a fit does: where a
     residual is close to the fit it moves by some tens of times what the fit
     does. On a target near 1e9, whose doubles are 1.2e-7 apart, a prediction
@@ -221,9 +225,9 @@ functions or window operators, outside the `Moves:` grammar.
   Measured against 2.2.0 on streams of normal, Student-t(4), skewed and
   heteroscedastic noise (2 to 20 features, levels 0.02 to 0.99, half-lives
   from 8 rows to none), as the geometric mean of the check loss over 2.2.0's:
-  0.67 on first rows (168 cells), 0.79 on settled ones (118), 0.78 with uneven
+  0.67 on first rows (168 cells), 0.80 on settled ones (118), 0.78 with uneven
   weights and gaps (15), 0.89 after a change of level, slope or spread or
-  under a drift (432), and 0.36 after a large jump of the level under a memory
+  under a drift (432), and 0.35 after a large jump of the level under a memory
   of 1,000 rows or none (48, the worst 1.00). The mean distance of the share of
   targets under the prediction from `τ` goes from 0.165 to 0.019 on first rows
   and from 0.074 to 0.004 on settled ones. Settled coverage at `quantile=0.9`
@@ -237,8 +241,13 @@ functions or window operators, outside the `Moves:` grammar.
 
   On a stream whose law does not change, the wider band takes the fit further
   from `statsmodels.QuantReg` on the same rows, by 1.1 to 1.9 times what it
-  was, and leaves it as far from the truth: 0.99 to 1.03 times as far, over 50
-  seeds a case.
+  was, and leaves it as far from the truth: 0.98 to 1.03 times as far from
+  2,000 rows on, over 50 seeds a case, each 95% interval holding 1. A small
+  loss: at 500 rows that is 1.03 times as far (1.01 to 1.06), since the level
+  puts the intercept at the rows' own quantile, as `QuantReg` does, where the
+  smoothed fit's alone was a little nearer the truth. On contaminated or
+  settled rows a bet won by chance leaves the level to the rows since it
+  began, until more come: one stream in 50 at 20% contamination.
 
   Against the build before this change, by simulation with known truth, what
   is lost: at 5% to 20% of the rows contaminated one-sidedly the error of a
@@ -294,11 +303,11 @@ functions or window operators, outside the `Moves:` grammar.
   the share of the rows' weight in the band `r` becomes `r + (1 - r) min(1, p /
   (12 τ(1 - τ)))`. On three sets of 300 clean streams at a half-life of 200
   rows and a `breaks_half_life` of 800 its spread goes from 1.18-1.22 to
-  1.06-1.07 at `quantile=0.5`, from 1.28 to 1.08-1.12 at 0.9, and at
+  1.06-1.08 at `quantile=0.5`, from 1.28 to 1.08-1.12 at 0.9, and at
   `quantile_eps` of 1 and 3 from 1.36 and 1.47 to 1.06-1.08. In a tail it has a
   mean at such a memory, since the share of targets under the prediction is
-  itself a little short: -0.19 to -0.28 at 0.9, where 7% to 9% of rows pass
-  1.96, and -0.65 to -0.71 at 0.98, with 15% to 16%. A saved state goes on
+  itself a little short: -0.19 to -0.29 at 0.9, where 7% to 9% of rows pass
+  1.96, and -0.65 to -0.70 at 0.98, with 15% to 16%. A saved state goes on
   under the new share, its sums as they were. Moves: `quantile.cusum_*`.
 
 - **`quantile` uses centered MAD residual scale, vanishing *conquer*
@@ -2656,22 +2665,22 @@ functions or window operators, outside the `Moves:` grammar.
 
   | rows | features, `quantile`, `half_life` | 2.2.0 | before | now |
   |---|---|---|---|---|
-  | settled | 20, 0.5, 1,000 | 14,693 | 15,864 | 18,552 |
-  | settled, `quantile_refit_rows=2500` | 20, 0.5, 1,000 | 15,011 | 16,278 | 18,614 |
-  | settled | 4, 0.9, 1,000 | 5,757 | 6,278 | 7,900 |
-  | settled | 1, 0.5, 1,000 | 5,012 | 5,777 | 7,128 |
-  | settled | 10, 0.99, none | 18,357 | 19,148 | 22,824 |
-  | least squares for good | 10, 0.9, 10 | 17,536 | 23,240 | 29,847 |
-  | least squares for good | 4, 0.99, 6 | 10,019 | 18,476 | 28,986 |
-  | a group's first 480 | 10, 0.9, 100 | 16,430 | 18,699 | 58,763 |
-  | a group's first 480 | 10, 0.99, 10 | 18,408 | 21,115 | 110,553 |
-  | a group's first 480 | 4, 0.5, 1,000 | 8,989 | 10,694 | 38,520 |
-  | a group's first 480 | 4, 0.99, 5 | 11,113 | 13,056 | 96,340 |
+  | settled | 20, 0.5, 1,000 | 14,228 | 15,328 | 17,629 |
+  | settled, `quantile_refit_rows=2500` | 20, 0.5, 1,000 | 14,419 | 15,172 | 18,006 |
+  | settled | 4, 0.9, 1,000 | 5,396 | 6,205 | 7,552 |
+  | settled | 1, 0.5, 1,000 | 4,592 | 5,310 | 6,834 |
+  | settled | 10, 0.99, none | 17,976 | 18,730 | 20,565 |
+  | least squares for good | 10, 0.9, 10 | 16,962 | 23,496 | 27,523 |
+  | least squares for good | 4, 0.99, 6 | 9,593 | 18,923 | 27,978 |
+  | a group's first 480 | 10, 0.9, 100 | 16,470 | 17,968 | 58,931 |
+  | a group's first 480 | 10, 0.99, 10 | 18,699 | 21,160 | 109,812 |
+  | a group's first 480 | 4, 0.5, 1,000 | 8,624 | 10,916 | 38,657 |
+  | a group's first 480 | 4, 0.99, 5 | 11,054 | 12,752 | 95,643 |
 
-  So a settled row costs 14% to 26% more than before and 24% to 42% more than
-  in 2.2.0, a row at a half-life too short for a band 28% to 57% more than
-  before, and a row while its group's first 500 are held 3.1 to 7.4 times as
-  much. That last cost grows with the rows held: at 20 features and
+  So a settled row costs 10% to 29% more than before and 14% to 49% more than
+  in 2.2.0, a row at a half-life too short for a band 17% to 48% more than
+  before, and a row while its group's first 500 are held 3.6 to 8.7 times what
+  it did in 2.2.0. That last cost grows with the rows held: at 20 features and
   0.9, about 5 µs a row near row 50 and 10 µs near row 490, where it was 2.4
   and 3, and the refit's own row 1.1 ms where it was 0.7. A bank of many groups
   shorter than 500 rows pays it on every row; `quantile_refit_rows=0` holds

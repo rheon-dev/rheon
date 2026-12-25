@@ -1188,7 +1188,9 @@ fn a_run_within_the_fits_reach_is_taken_whole() {
 /// Rows at 1e6 are past it, and next to nothing of each is taken, until one of
 /// them falls in the fit's band: its variance then has the feature's new
 /// spread, and the rest of the run are rows like the others. The run wins no
-/// bet, and the rows after it are served within one deviation of the noise.
+/// bet, and the rows after it are served within one deviation of the noise, and
+/// at the median with no half-life within a quarter of what 2.2.0 did on the
+/// same rows.
 #[test]
 fn a_run_past_the_fits_reach_is_not_in_the_level() {
     for (tau, half_life, m) in [
@@ -1209,6 +1211,10 @@ fn a_run_past_the_fits_reach_is_not_in_the_level() {
             assert!(run.taken[past..].iter().all(|t| *t == 1.0), "{what}");
             assert!(run.won.iter().all(|at| *at >= m), "{what}");
             assert!(run.off < 1.0, "{what}");
+            if tau == 0.5 && half_life == f64::INFINITY {
+                let then = if seed == 1 { 0.5611 } else { 0.8172 };
+                assert!(run.off < 1.25 * then, "{what}");
+            }
         }
     }
 }
