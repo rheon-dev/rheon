@@ -1,0 +1,90 @@
+[[equivalent]]
+file = "crates/rheon-core/src/conformal.rs"
+function = "count_row"
+mutation = "replace > with >="
+line_has = "if held > 0 || *held_mean != 0.0 {"
+why = """the guard skips the division only where `held = 0` and `n̄ = 0`, and \
+there the update is `0 + (0 − 0)/w_rows = 0` (`w_rows ≥ 1` just above), \
+the value kept: a skip of work, as its comment says. `n̄` is never `−0`: \
+it starts at `+0`, `+0 − +0` and a sum of two zeros of which one is \
+`+0` are `+0`, and a state file omits a zero `n̄`, which loads as `+0` \
+(task 358)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/conformal.rs"
+function = "count_late_row"
+mutation = "replace > with >="
+line_has = "if held > 0 || *held_mean != 0.0 {"
+why = """`count_row`'s guard on a row learned late, equivalent for the same \
+reason: with `held = 0` and `n̄ = 0` the update is \
+`0 + age·(0 − 0)/w_rows = 0`, `w_rows` above 0 by the return just \
+above (task 885)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/conformal.rs"
+function = "Conformal::score_and_step"
+mutation = "replace > with >="
+line_has = "if self.held_mean > 0.0 {"
+why = """at `n̄ = 0` the mutant divides `η` by `1 + rate·g·0/c = 1` exactly, \
+since `rate` is finite (`Conformal::new` refuses any other) and \
+`g = 2φ(·) < 0.8`, so `rate·g·0` is a zero; `η/1 = η` (task 358)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/conformal.rs"
+function = "Conformal::update_against_hit_as"
+mutation = "replace > with >="
+line_has = "if self.held_mean > 0.0 {"
+why = """`score_and_step`'s guard on the step against a caller's hit, equivalent \
+for the same reason: at `n̄ = 0` the mutant divides `η` by \
+`1 + rate·g·0/c = 1` exactly"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/conformal.rs"
+function = "<impl Clone for HeldRow>::clone"
+mutation = "replace <impl Clone for HeldRow>::clone -> Self with Default::default()"
+line_has = "Self::default()"
+why = """the body is `Self::default()`, and `Default::default()` in a function \
+returning `Self` is the same call"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/conformal.rs"
+function = "ln_basic"
+mutation = "replace < with <="
+line_has = "let (x, k0) = if x < f64::MIN_POSITIVE {"
+why = """as `special::normal::ln_basic`'s: the two part only at `x = 2^-1022`, \
+which the mutant scales by `2^54` exactly and reads with `k0 = −54`, the \
+`k` and `f = 1` the original reads from `x` itself"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/conformal.rs"
+function = "ln_basic"
+mutation = "replace | with ^"
+line_has = "let mut f = f64::from_bits((bits & ((1u64 << 52) - 1)) | (1023u64 << 52));"
+why = """the left operand is the mantissa alone, bits 0..52, and the right the \
+exponent field alone: no bit is in both, where `|` and `^` agree"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/conformal.rs"
+function = "norm_ppf"
+mutation = "replace > with >="
+line_has = "if !(p > 0.0 && p < 1.0) {"
+why = """as `special::normal::norm_ppf`'s: the guard is redundant, every `p` it \
+refuses giving NaN through the formula too -- `ln` of zero or less is `−∞` \
+or NaN, and the tail at `∞` is `−∞/∞` -- so `p = ±0` let through returns \
+the NaN it returned"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/conformal.rs"
+function = "norm_ppf"
+mutation = "replace && with ||"
+line_has = "if !(p > 0.0 && p < 1.0) {"
+why = """as the `>` mutant: every `p` outside `(0, 1)` gives NaN through the \
+formula as it does through the guard"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/conformal.rs"
+function = "norm_ppf"
+mutation = "replace < with <="
+line_has = "if !(p > 0.0 && p < 1.0) {"
+why = """at `p = 1` the upper tail reads `ln(1 − p) = −∞` and returns \
+`−(−∞/∞)`, NaN, as the guard does"""

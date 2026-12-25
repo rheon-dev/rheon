@@ -173,7 +173,7 @@ fn each_rows_step_is_the_shifted_score_along_the_solve() {
             if i >= 20 {
                 let mut e = m.clone();
                 e.ensure_work();
-                e.learn_scales(0, x, lam, w, None);
+                e.learn_scales(0, x, lam, w, e.short_history(0, lam, w), None);
                 let pen = e.work.pen.clone();
                 let g: Vec<f64> = m.gram[0].iter().map(|v| v * lam).collect();
                 let r = e.ridge_row(0);
@@ -383,6 +383,7 @@ fn the_term_off_is_the_fisher_step_to_the_bit() {
         m.work.no_cut_gate = true;
         m.work.frozen_curvature = true;
         m.work.full_rescale = true;
+        m.work.no_floor = true;
         for (i, (x, y)) in stream(family, 400, 5).iter().enumerate() {
             let w = (i % 5) as f64 * 0.5;
             let p = m.step(x, &[Some(*y)], 1.0, w).pred[0];

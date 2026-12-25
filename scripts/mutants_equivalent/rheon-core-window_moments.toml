@@ -1,0 +1,19 @@
+[[equivalent]]
+file = "crates/rheon-core/src/window_moments.rs"
+function = "<impl PartialEq for WindowSums>::eq"
+mutation = "replace <impl PartialEq for WindowSums>::eq -> bool with false"
+line_has = "fn eq(&self, _: &Self) -> bool {\n        true"
+why = """`CorrChange` alone holds a `WindowSums`, only under `kind = \
+"window"`, and its derived `PartialEq` compares `seq_crit` first, which \
+is NaN under every kind but `sequential`: the comparison is false before \
+it reaches the sums, so this `eq` is never called"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/window_moments.rs"
+function = "WindowSums::ready"
+mutation = "replace < with <="
+line_has = "if s.low < low {"
+why = """a chunk's suffix sums hold exactly blocks `s.low..end`, one summary \
+each (`extend_suffix` adds one a step down, and this trim keeps that \
+length), so at `s.low == low` the truncation is to the length the sums \
+have and `s.low` is set to itself"""

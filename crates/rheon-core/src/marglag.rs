@@ -2040,3 +2040,82 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod shape_tests {
+    use super::*;
+
+    /// Two origins are equal where their values, which are set, their sides
+    /// and whether they are whole agree, each on its own; the buffer of zeros
+    /// is no part of it.
+    #[test]
+    fn an_origin_is_told_apart_by_each_of_its_values() {
+        let base = LagOrigin::new(2, 1, 2, 2);
+        let mut same = base.clone();
+        same.zeros.push(1.0);
+        assert!(base == same);
+        let changes: [fn(&mut LagOrigin); 8] = [
+            |o| o.x[0] = 1.0,
+            |o| o.y[0] = 1.0,
+            |o| o.x_set[0] = !o.x_set[0],
+            |o| o.y_set[0] = !o.y_set[0],
+            |o| o.bx[0][0] = 1.0,
+            |o| o.by[0][0] = 1.0,
+            |o| o.matched.push(1.0),
+            |o| o.whole = !o.whole,
+        ];
+        for (i, change) in changes.into_iter().enumerate() {
+            let mut other = base.clone();
+            change(&mut other);
+            assert!(base != other, "change {i}");
+        }
+    }
+
+    /// A restored origin short of a value, of a value's mark, of a target or
+    /// of a target's mark is of the wrong shape, each on its own.
+    #[test]
+    fn an_origin_short_of_any_of_its_values_is_refused() {
+        let lags = vec![1, 2];
+        let good = || MarginalLags::with_origin(2, 1, lags.clone(), None, false, true).unwrap();
+        assert!(good().has_shape(2, 1, &lags, None));
+        let changes: [fn(&mut LagOrigin); 4] = [
+            |o| {
+                o.x.pop();
+            },
+            |o| {
+                o.x_set.pop();
+            },
+            |o| {
+                o.y.pop();
+            },
+            |o| {
+                o.y_set.pop();
+            },
+        ];
+        for (i, change) in changes.into_iter().enumerate() {
+            let mut m = good();
+            change(m.origin.as_mut().expect("about an origin"));
+            assert!(!m.has_shape(2, 1, &lags, None), "change {i}");
+        }
+    }
+
+    /// The lagged sides are read by lag, target and feature, and a ring cut
+    /// to its newest rows keeps that many.
+    #[test]
+    fn the_sides_are_read_by_target_and_feature_and_the_ring_keeps_its_newest() {
+        let mut m = MarginalLags::with_origin(2, 2, vec![1, 3], None, false, true).unwrap();
+        let o = m.origin.as_mut().expect("about an origin");
+        for (i, v) in o.bx[1].iter_mut().enumerate() {
+            *v = i as f64;
+        }
+        assert_eq!(m.moments().bx(1, 1, 1), 3.0);
+        for i in 0..3 {
+            m.push(&[f64::from(i), 0.0], &[Some(1.0), None]);
+        }
+        m.keep_last(3);
+        assert_eq!(m.ring_x.len(), 3);
+        m.keep_last(1);
+        assert_eq!((m.ring_x.len(), m.ring_y.len()), (1, 1));
+        assert_eq!(m.ring_x[0][0], 2.0);
+    }
+}

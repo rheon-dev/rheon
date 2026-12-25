@@ -368,11 +368,8 @@ fn first_refusal(
         let spec = &specs[si];
         let sc = &cols[si];
         let gh = crate::stream::draw_group_hash(spec, key);
-        let returns_grouped =
-            super::refit_release::returns_reservations(spec, &cfgs[si]) && spec.group.is_some();
         let mut copy = Stream::restore_owned_for(spec, gh, stream.save()).map_err(|_| ())?;
         copy.counter_run = crate::stream::CounterRun::Copy;
-        copy.set_refit_returned(returns_grouped);
         // A session close splits the rows as the run splits them: the
         // span before each boundary, then a fresh stream's rows.
         let bounds = super::starts(
@@ -408,7 +405,6 @@ fn first_refusal(
                 next_bound += 1;
                 copy = Stream::new_for(spec, gh).map_err(|_| ())?;
                 copy.counter_run = crate::stream::CounterRun::Copy;
-                copy.set_refit_returned(returns_grouped);
             }
             let end = bounds.get(next_bound).copied().unwrap_or(idx.len());
             let len = if off >= by_row {

@@ -142,3 +142,23 @@ mod tests {
         assert_eq!(a.finish(), b.finish());
     }
 }
+
+#[cfg(test)]
+mod word_tests {
+    use super::*;
+
+    /// Each integer a key writes is mixed in as its word: a `u32` and a
+    /// `usize` as the `u64` of the same value.
+    #[test]
+    fn every_integer_width_is_mixed_in() {
+        let of = |f: &dyn Fn(&mut FixedHasher)| {
+            let mut h = FixedHasher::default();
+            f(&mut h);
+            h.finish()
+        };
+        let word = of(&|h| h.write_u64(7));
+        assert_ne!(word, of(&|_| {}));
+        assert_eq!(of(&|h| h.write_u32(7)), word);
+        assert_eq!(of(&|h| h.write_usize(7)), word);
+    }
+}
