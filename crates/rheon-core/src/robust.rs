@@ -5079,3 +5079,7 @@ mod half_fit_tests;
 #[cfg(test)]
 #[path = "robust/refit_norm_tests.rs"]
 mod refit_norm_tests;
+
+#[cfg(test)]
+#[path = "robust/row_tests.rs"]
+mod row_tests;
