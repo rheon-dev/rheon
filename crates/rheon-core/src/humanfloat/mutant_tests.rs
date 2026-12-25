@@ -201,3 +201,27 @@ fn a_single_value_is_tagged_only_where_it_has_no_literal() {
         r#"{"v":null}"#
     );
 }
+
+/// The optional nested list names what it expected, at the list and at each
+/// of its elements.
+#[test]
+fn the_optional_nested_list_names_what_it_expected() {
+    use serde::de::IntoDeserializer;
+    let mut d = serde_json::Deserializer::from_str("5");
+    let e = vec_opt_vec_vec_f64_or_tag::deserialize(&mut d)
+        .expect_err("refused")
+        .to_string();
+    assert!(
+        e.contains("expected a sequence of nulls or sequences of sequences of numbers or tags"),
+        "{e}"
+    );
+    let seq: serde::de::value::SeqDeserializer<_, serde::de::value::Error> =
+        serde::de::value::SeqDeserializer::new(vec![true].into_iter());
+    let e = vec_opt_vec_vec_f64_or_tag::deserialize(seq)
+        .expect_err("refused")
+        .to_string();
+    assert!(
+        e.contains("expected null or a sequence of sequences of numbers or tags"),
+        "{e}"
+    );
+}

@@ -3,102 +3,27 @@ crates/rheon-core/src/humanfloat.rs:34:5: replace cautious -> usize with 1
 crates/rheon-core/src/humanfloat.rs:35:24: replace / with % in cautious
 crates/rheon-core/src/humanfloat.rs:35:24: replace / with * in cautious
 crates/rheon-core/src/humanfloat.rs:35:17: replace << with >> in cautious
-crates/rheon-core/src/humanfloat.rs:46:5: replace tag -> std::borrow::Cow<'static, str> with Cow::Borrowed("")
-crates/rheon-core/src/humanfloat.rs:46:5: replace tag -> std::borrow::Cow<'static, str> with Cow::Owned("".to_owned())
-crates/rheon-core/src/humanfloat.rs:46:5: replace tag -> std::borrow::Cow<'static, str> with Cow::Borrowed("xyzzy")
-crates/rheon-core/src/humanfloat.rs:46:5: replace tag -> std::borrow::Cow<'static, str> with Cow::Owned("xyzzy".to_owned())
-crates/rheon-core/src/humanfloat.rs:64:5: replace untagged -> Option<f64> with None
-crates/rheon-core/src/humanfloat.rs:64:5: replace untagged -> Option<f64> with Some(0.0)
-crates/rheon-core/src/humanfloat.rs:64:5: replace untagged -> Option<f64> with Some(1.0)
-crates/rheon-core/src/humanfloat.rs:64:5: replace untagged -> Option<f64> with Some(-1.0)
-crates/rheon-core/src/humanfloat.rs:65:9: delete match arm "inf" in untagged
-crates/rheon-core/src/humanfloat.rs:66:9: delete match arm "-inf" in untagged
-crates/rheon-core/src/humanfloat.rs:67:9: delete match arm "nan" in untagged
 crates/rheon-core/src/humanfloat.rs:68:9: delete match arm "-nan" in untagged
 crates/rheon-core/src/humanfloat.rs:70:67: replace == with != in untagged
-crates/rheon-core/src/humanfloat.rs:78:5: replace untag -> Result<f64, E> with Ok(0.0)
-crates/rheon-core/src/humanfloat.rs:78:5: replace untag -> Result<f64, E> with Ok(1.0)
-crates/rheon-core/src/humanfloat.rs:78:5: replace untag -> Result<f64, E> with Ok(-1.0)
-crates/rheon-core/src/humanfloat.rs:159:17: replace vec_f64_or_tag::deserialize::<impl serde::de::Visitor<'de> for Seq>::visit_seq -> Result<Vec<f64>, A::Error> with Ok(vec![])
-crates/rheon-core/src/humanfloat.rs:159:17: replace vec_f64_or_tag::deserialize::<impl serde::de::Visitor<'de> for Seq>::visit_seq -> Result<Vec<f64>, A::Error> with Ok(vec![0.0])
-crates/rheon-core/src/humanfloat.rs:159:17: replace vec_f64_or_tag::deserialize::<impl serde::de::Visitor<'de> for Seq>::visit_seq -> Result<Vec<f64>, A::Error> with Ok(vec![1.0])
-crates/rheon-core/src/humanfloat.rs:159:17: replace vec_f64_or_tag::deserialize::<impl serde::de::Visitor<'de> for Seq>::visit_seq -> Result<Vec<f64>, A::Error> with Ok(vec![-1.0])
-crates/rheon-core/src/humanfloat.rs:212:17: replace vec_vec_f64_or_tag::deserialize::<impl serde::de::Visitor<'de> for Seq>::visit_seq -> Result<Vec<Vec<f64>>, A::Error> with Ok(vec![])
-crates/rheon-core/src/humanfloat.rs:212:17: replace vec_vec_f64_or_tag::deserialize::<impl serde::de::Visitor<'de> for Seq>::visit_seq -> Result<Vec<Vec<f64>>, A::Error> with Ok(vec![vec![]])
-crates/rheon-core/src/humanfloat.rs:212:17: replace vec_vec_f64_or_tag::deserialize::<impl serde::de::Visitor<'de> for Seq>::visit_seq -> Result<Vec<Vec<f64>>, A::Error> with Ok(vec![vec![0.0]])
-crates/rheon-core/src/humanfloat.rs:212:17: replace vec_vec_f64_or_tag::deserialize::<impl serde::de::Visitor<'de> for Seq>::visit_seq -> Result<Vec<Vec<f64>>, A::Error> with Ok(vec![vec![1.0]])
-crates/rheon-core/src/humanfloat.rs:212:17: replace vec_vec_f64_or_tag::deserialize::<impl serde::de::Visitor<'de> for Seq>::visit_seq -> Result<Vec<Vec<f64>>, A::Error> with Ok(vec![vec![-1.0]])
 crates/rheon-core/src/humanfloat.rs:265:17: replace vec_vec_vec_f64_or_tag::deserialize::<impl serde::de::Visitor<'de> for Seq>::visit_seq -> Result<Vec<Vec<Vec<f64>>>, A::Error> with Ok(vec![])
 crates/rheon-core/src/humanfloat.rs:265:17: replace vec_vec_vec_f64_or_tag::deserialize::<impl serde::de::Visitor<'de> for Seq>::visit_seq -> Result<Vec<Vec<Vec<f64>>>, A::Error> with Ok(vec![vec![]])
 crates/rheon-core/src/humanfloat.rs:265:17: replace vec_vec_vec_f64_or_tag::deserialize::<impl serde::de::Visitor<'de> for Seq>::visit_seq -> Result<Vec<Vec<Vec<f64>>>, A::Error> with Ok(vec![vec![vec![]]])
 crates/rheon-core/src/humanfloat.rs:265:17: replace vec_vec_vec_f64_or_tag::deserialize::<impl serde::de::Visitor<'de> for Seq>::visit_seq -> Result<Vec<Vec<Vec<f64>>>, A::Error> with Ok(vec![vec![vec![0.0]]])
 crates/rheon-core/src/humanfloat.rs:265:17: replace vec_vec_vec_f64_or_tag::deserialize::<impl serde::de::Visitor<'de> for Seq>::visit_seq -> Result<Vec<Vec<Vec<f64>>>, A::Error> with Ok(vec![vec![vec![1.0]]])
 crates/rheon-core/src/humanfloat.rs:265:17: replace vec_vec_vec_f64_or_tag::deserialize::<impl serde::de::Visitor<'de> for Seq>::visit_seq -> Result<Vec<Vec<Vec<f64>>>, A::Error> with Ok(vec![vec![vec![-1.0]]])
-crates/rheon-core/src/humanfloat.rs:321:17: replace vec_opt_vec_f64_or_tag::deserialize::<impl serde::de::Visitor<'de> for Seq>::visit_seq -> Result<Vec<Option<Vec<f64>>>, A::Error> with Ok(vec![])
-crates/rheon-core/src/humanfloat.rs:321:17: replace vec_opt_vec_f64_or_tag::deserialize::<impl serde::de::Visitor<'de> for Seq>::visit_seq -> Result<Vec<Option<Vec<f64>>>, A::Error> with Ok(vec![None])
-crates/rheon-core/src/humanfloat.rs:321:17: replace vec_opt_vec_f64_or_tag::deserialize::<impl serde::de::Visitor<'de> for Seq>::visit_seq -> Result<Vec<Option<Vec<f64>>>, A::Error> with Ok(vec![Some(vec![])])
-crates/rheon-core/src/humanfloat.rs:321:17: replace vec_opt_vec_f64_or_tag::deserialize::<impl serde::de::Visitor<'de> for Seq>::visit_seq -> Result<Vec<Option<Vec<f64>>>, A::Error> with Ok(vec![Some(vec![0.0])])
-crates/rheon-core/src/humanfloat.rs:321:17: replace vec_opt_vec_f64_or_tag::deserialize::<impl serde::de::Visitor<'de> for Seq>::visit_seq -> Result<Vec<Option<Vec<f64>>>, A::Error> with Ok(vec![Some(vec![1.0])])
-crates/rheon-core/src/humanfloat.rs:321:17: replace vec_opt_vec_f64_or_tag::deserialize::<impl serde::de::Visitor<'de> for Seq>::visit_seq -> Result<Vec<Option<Vec<f64>>>, A::Error> with Ok(vec![Some(vec![-1.0])])
-crates/rheon-core/src/humanfloat.rs:369:13: replace vec_opt_vec_vec_f64_or_tag::<impl Serialize for Inner<'_>>::serialize -> Result<S::Ok, S::Error> with Ok(Default::default())
-crates/rheon-core/src/humanfloat.rs:377:9: replace vec_opt_vec_vec_f64_or_tag::serialize -> Result<S::Ok, S::Error> with Ok(Default::default())
-crates/rheon-core/src/humanfloat.rs:377:12: delete ! in vec_opt_vec_vec_f64_or_tag::serialize
-crates/rheon-core/src/humanfloat.rs:389:9: replace vec_opt_vec_vec_f64_or_tag::deserialize -> Result<Vec<Row>, D::Error> with Ok(vec![])
-crates/rheon-core/src/humanfloat.rs:389:9: replace vec_opt_vec_vec_f64_or_tag::deserialize -> Result<Vec<Row>, D::Error> with Ok(vec![Default::default()])
 crates/rheon-core/src/humanfloat.rs:393:17: replace vec_opt_vec_vec_f64_or_tag::deserialize::<impl serde::de::Visitor<'de> for Seq>::expecting -> std::fmt::Result with Ok(Default::default())
-crates/rheon-core/src/humanfloat.rs:399:17: replace vec_opt_vec_vec_f64_or_tag::deserialize::<impl serde::de::Visitor<'de> for Seq>::visit_seq -> Result<Vec<Row>, A::Error> with Ok(vec![])
-crates/rheon-core/src/humanfloat.rs:399:17: replace vec_opt_vec_vec_f64_or_tag::deserialize::<impl serde::de::Visitor<'de> for Seq>::visit_seq -> Result<Vec<Row>, A::Error> with Ok(vec![Default::default()])
-crates/rheon-core/src/humanfloat.rs:413:17: replace vec_opt_vec_vec_f64_or_tag::deserialize::<impl serde::de::DeserializeSeed<'de> for One>::deserialize -> Result<Option<Vec<Vec<f64>>>, D::Error> with Ok(None)
-crates/rheon-core/src/humanfloat.rs:413:17: replace vec_opt_vec_vec_f64_or_tag::deserialize::<impl serde::de::DeserializeSeed<'de> for One>::deserialize -> Result<Option<Vec<Vec<f64>>>, D::Error> with Ok(Some(vec![]))
-crates/rheon-core/src/humanfloat.rs:413:17: replace vec_opt_vec_vec_f64_or_tag::deserialize::<impl serde::de::DeserializeSeed<'de> for One>::deserialize -> Result<Option<Vec<Vec<f64>>>, D::Error> with Ok(Some(vec![vec![]]))
-crates/rheon-core/src/humanfloat.rs:413:17: replace vec_opt_vec_vec_f64_or_tag::deserialize::<impl serde::de::DeserializeSeed<'de> for One>::deserialize -> Result<Option<Vec<Vec<f64>>>, D::Error> with Ok(Some(vec![vec![0.0]]))
-crates/rheon-core/src/humanfloat.rs:413:17: replace vec_opt_vec_vec_f64_or_tag::deserialize::<impl serde::de::DeserializeSeed<'de> for One>::deserialize -> Result<Option<Vec<Vec<f64>>>, D::Error> with Ok(Some(vec![vec![1.0]]))
-crates/rheon-core/src/humanfloat.rs:413:17: replace vec_opt_vec_vec_f64_or_tag::deserialize::<impl serde::de::DeserializeSeed<'de> for One>::deserialize -> Result<Option<Vec<Vec<f64>>>, D::Error> with Ok(Some(vec![vec![-1.0]]))
 crates/rheon-core/src/humanfloat.rs:417:25: replace vec_opt_vec_vec_f64_or_tag::deserialize::<impl serde::de::DeserializeSeed<'de> for One>::deserialize::<impl serde::de::Visitor<'de> for Opt>::expecting -> std::fmt::Result with Ok(Default::default())
 crates/rheon-core/src/humanfloat.rs:420:25: replace vec_opt_vec_vec_f64_or_tag::deserialize::<impl serde::de::DeserializeSeed<'de> for One>::deserialize::<impl serde::de::Visitor<'de> for Opt>::visit_none -> Result<Self::Value, E> with Ok(Default::default())
 crates/rheon-core/src/humanfloat.rs:423:25: replace vec_opt_vec_vec_f64_or_tag::deserialize::<impl serde::de::DeserializeSeed<'de> for One>::deserialize::<impl serde::de::Visitor<'de> for Opt>::visit_unit -> Result<Self::Value, E> with Ok(Default::default())
-crates/rheon-core/src/humanfloat.rs:429:25: replace vec_opt_vec_vec_f64_or_tag::deserialize::<impl serde::de::DeserializeSeed<'de> for One>::deserialize::<impl serde::de::Visitor<'de> for Opt>::visit_some -> Result<Self::Value, D2::Error> with Ok(Default::default())
 crates/rheon-core/src/humanfloat.rs:486:24: replace match guard s.is_human_readable() && !x.is_finite() with true in opt_f64_or_tag::serialize
 crates/rheon-core/src/humanfloat.rs:486:24: replace match guard s.is_human_readable() && !x.is_finite() with false in opt_f64_or_tag::serialize
 crates/rheon-core/src/humanfloat.rs:486:46: replace && with || in opt_f64_or_tag::serialize
 crates/rheon-core/src/humanfloat.rs:486:49: delete ! in opt_f64_or_tag::serialize
-crates/rheon-core/src/humanfloat.rs:519:9: replace <impl Serialize for F64>::serialize -> Result<S::Ok, S::Error> with Ok(Default::default())
-crates/rheon-core/src/humanfloat.rs:529:9: replace <impl Serialize for OptF64>::serialize -> Result<S::Ok, S::Error> with Ok(Default::default())
 crates/rheon-core/src/inflation.rs:47:9: replace InflationForm::is_bound -> bool with true
 crates/rheon-core/src/inflation.rs:47:9: replace InflationForm::is_bound -> bool with false
 crates/rheon-core/src/inflation.rs:47:14: replace == with != in InflationForm::is_bound
-crates/rheon-core/src/inflation.rs:55:9: replace InflationForm::ratio -> Option<f64> with None
-crates/rheon-core/src/inflation.rs:55:9: replace InflationForm::ratio -> Option<f64> with Some(0.0)
-crates/rheon-core/src/inflation.rs:55:9: replace InflationForm::ratio -> Option<f64> with Some(1.0)
-crates/rheon-core/src/inflation.rs:55:9: replace InflationForm::ratio -> Option<f64> with Some(-1.0)
-crates/rheon-core/src/inflation.rs:55:12: delete ! in InflationForm::ratio
-crates/rheon-core/src/inflation.rs:55:22: replace && with || in InflationForm::ratio
-crates/rheon-core/src/inflation.rs:55:16: replace > with == in InflationForm::ratio
-crates/rheon-core/src/inflation.rs:55:16: replace > with < in InflationForm::ratio
-crates/rheon-core/src/inflation.rs:55:16: replace > with >= in InflationForm::ratio
-crates/rheon-core/src/inflation.rs:59:36: replace + with - in InflationForm::ratio
-crates/rheon-core/src/inflation.rs:59:36: replace + with * in InflationForm::ratio
-crates/rheon-core/src/inflation.rs:59:42: replace / with % in InflationForm::ratio
-crates/rheon-core/src/inflation.rs:59:42: replace / with * in InflationForm::ratio
 crates/rheon-core/src/inflation.rs:68:5: replace is_in_sample -> bool with true
 crates/rheon-core/src/inflation.rs:68:11: replace == with != in is_in_sample
-crates/rheon-core/src/inflation.rs:75:5: replace bound_ratio -> f64 with 0.0
-crates/rheon-core/src/inflation.rs:75:5: replace bound_ratio -> f64 with 1.0
-crates/rheon-core/src/inflation.rs:75:5: replace bound_ratio -> f64 with -1.0
-crates/rheon-core/src/inflation.rs:75:19: replace - with + in bound_ratio
-crates/rheon-core/src/inflation.rs:75:19: replace - with / in bound_ratio
-crates/rheon-core/src/inflation.rs:75:15: replace - with + in bound_ratio
-crates/rheon-core/src/inflation.rs:75:15: replace - with / in bound_ratio
-crates/rheon-core/src/inflation.rs:79:10: replace > with == in bound_ratio
-crates/rheon-core/src/inflation.rs:79:10: replace > with < in bound_ratio
 crates/rheon-core/src/inflation.rs:79:10: replace > with >= in bound_ratio
-crates/rheon-core/src/inflation.rs:79:22: replace * with + in bound_ratio
-crates/rheon-core/src/inflation.rs:79:22: replace * with / in bound_ratio
 crates/rheon-core/src/inflation.rs:79:15: replace + with - in bound_ratio
 crates/rheon-core/src/inflation.rs:79:15: replace + with * in bound_ratio
-crates/rheon-core/src/inflation.rs:80:14: replace + with - in bound_ratio
-crates/rheon-core/src/inflation.rs:80:14: replace + with * in bound_ratio
-crates/rheon-core/src/inflation.rs:80:18: replace / with % in bound_ratio
-crates/rheon-core/src/inflation.rs:80:18: replace / with * in bound_ratio
-crates/rheon-core/src/inflation.rs:91:44: replace * with +
-crates/rheon-core/src/inflation.rs:91:44: replace * with /
