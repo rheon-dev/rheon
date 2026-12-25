@@ -17,6 +17,10 @@
 //! log-likelihood is `−(R/2)·S/σ²`, so the posterior weight is
 //! `exp(−(R/2)(S/S_best − 1))`. A selection never takes a slot that does not
 //! predict on the row.
+//!
+//! A row learned late, behind newer ones, is aged by the score's own `λ` too,
+//! not by its model's: at an age `a` its weight is `λ^a w` and it is `λ^a` of
+//! a row in `R`, so the score is the one its rows give in their own places.
 
 use rheon_core::Decay;
 use serde::{Deserialize, Serialize};
@@ -38,8 +42,22 @@ pub(super) fn fresh(spec: &Spec, slots: &[usize]) -> Vec<Vec<Score>> {
 
 /// Fold a row's residuals into `scores`, aged by `decay` over `d_clock`:
 /// a slot with a residual and a weight above 0 takes it, every other ages.
-pub(super) fn fold(scores: &mut [Score], decay: Decay, d_clock: f64, r: &[f64], w: f64) {
+/// `w` is the row's own weight, and `age` how far a row learned late sits
+/// behind the newest one learned, 0 for a row in its place.
+pub(super) fn fold(
+    scores: &mut [Score],
+    decay: Decay,
+    d_clock: f64,
+    r: &[f64],
+    (w, age): (f64, f64),
+) {
     let lam = decay.factor(d_clock);
+    let (w, row) = if age > 0.0 {
+        let f = decay.factor(age);
+        (w * f, f)
+    } else {
+        (w, 1.0)
+    };
     for (slot, s) in scores.iter_mut().enumerate() {
         let rv = r.get(slot).copied().unwrap_or(f64::NAN);
         let aged = lam * s.1;
@@ -47,7 +65,7 @@ pub(super) fn fold(scores: &mut [Score], decay: Decay, d_clock: f64, r: &[f64], 
             let w_new = aged + w;
             let next = (aged * s.0 + w * rv * rv) / w_new;
             if next.is_finite() {
-                *s = Score(next, w_new, lam * s.2 + 1.0);
+                *s = Score(next, w_new, lam * s.2 + row);
                 continue;
             }
         }

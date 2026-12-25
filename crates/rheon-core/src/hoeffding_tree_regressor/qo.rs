@@ -1416,3 +1416,37 @@ impl QoObserver {
         true
     }
 }
+
+#[cfg(test)]
+mod guard_tests {
+    use super::*;
+
+    /// The rows the guard lets past without a scan, armed at these sums.
+    fn let_past(w: f64, w2: f64, w_at: f64, w2_at: f64, n_slots: usize) -> u32 {
+        let mut g = ObsKishGuard::default();
+        g.arm(w, w2, w_at, w2_at, 200.0, n_slots);
+        let mut n = 0;
+        while g.consume_safe(1.0, 1.0) {
+            n += 1;
+        }
+        n
+    }
+
+    /// From ten rows' sums at a grace period of 200, the guard lets 189 rows
+    /// past, up to its limit of slots, and none past it.
+    #[test]
+    fn the_guard_counts_the_rows_left_below_the_grace_period() {
+        assert_eq!(let_past(10.0, 10.0, 0.0, 0.0, 3), 189);
+        assert_eq!(let_past(10.0, 10.0, 0.0, 0.0, 65_536), 189);
+        assert_eq!(let_past(10.0, 10.0, 0.0, 0.0, 65_537), 0);
+    }
+
+    /// A sum that is not finite, or past the range the bound on rounding
+    /// holds over, leaves the guard unarmed, each on its own.
+    #[test]
+    fn a_sum_out_of_range_leaves_the_guard_unarmed() {
+        assert_eq!(let_past(10.0, 10.0, f64::NAN, 0.0, 3), 0);
+        assert_eq!(let_past(2e140, 4e279, 0.0, 0.0, 3), 0);
+        assert_eq!(let_past(1e140, 2e280, 0.0, 0.0, 3), 0);
+    }
+}

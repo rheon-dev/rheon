@@ -275,7 +275,7 @@ fn a_late_row_keeps_the_prior_its_size() {
                 m.stamp_next(Stamp::from(at));
                 if at < newest {
                     let age = c.decay.factor(newest - at);
-                    m.hold_row_age(age);
+                    m.hold_row_age(age, newest - at);
                     m.step(&data[r].0, &[Some(data[r].1[0])], 0.0, w * age);
                 } else {
                     let d = if newest.is_finite() { at - newest } else { 0.0 };

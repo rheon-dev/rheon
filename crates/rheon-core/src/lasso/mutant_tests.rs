@@ -156,8 +156,9 @@ fn a_late_target_is_solved_when_its_own_weight_reaches_its_own_floor() {
 }
 
 /// The warm-up is judged by the features the descent works on: eight that
-/// never vary beside two nearly collinear ones do not excuse a descent that
-/// ran out of sweeps on rows enough for two.
+/// never vary beside two that all but repeat each other do not excuse a
+/// descent that ran out of sweeps on rows enough for two. The two are close
+/// enough (`1 - r` about 1e-10) that no exact step is taken.
 #[test]
 fn a_feature_that_never_varies_is_not_counted_in_the_warm_up() {
     let mut c = cfg(10, 1, vec![1e-9]);
@@ -167,12 +168,12 @@ fn a_feature_that_never_varies_is_not_counted_in_the_warm_up() {
     let mut s = 11;
     for t in 0..20 {
         let a = lcg(&mut s);
-        let b = a + 1e-3 * lcg(&mut s);
+        let b = a + 1e-5 * lcg(&mut s);
         let mut x = vec![3.0; 10];
         x[0] = a;
         x[1] = b;
         let d = if t == 0 { 0.0 } else { 1.0 };
-        m.step(&x, &[Some(1000.0 * (b - a))], d, 1.0);
+        m.step(&x, &[Some(1e5 * (b - a))], d, 1.0);
     }
     assert!(m.solve_failures > 0, "the descent met its sweeps' cap");
 }

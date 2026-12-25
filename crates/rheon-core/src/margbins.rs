@@ -2193,6 +2193,10 @@ pub fn edges_from(rule: BinRule, n_bins: usize, values: &mut Vec<(f64, f64)>) ->
 }
 
 #[cfg(test)]
+#[path = "margbins/mutant_tests.rs"]
+mod mutant_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::oracle::CanonBits;

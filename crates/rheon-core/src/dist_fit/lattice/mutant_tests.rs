@@ -3,7 +3,7 @@
 //! information is summed on.
 
 use super::*;
-use std::cell::RefCell;
+use std::sync::Mutex;
 
 /// Past `10⁸` Mills' ratio is `1/z − 1/z³`, and `1/z³` is below the rounding
 /// of `1/z`.
@@ -68,7 +68,7 @@ fn walk(
     answers: &dyn Fn(f64) -> Option<(f64, f64)>,
     tail: f64,
 ) -> (Option<[f64; 1]>, Vec<f64>) {
-    let read = RefCell::new(Vec::new());
+    let read = Mutex::new(Vec::new());
     let info = phase_avg_info::<1, 1>(
         center,
         1.0,
@@ -76,12 +76,12 @@ fn walk(
         [7.0],
         |y| answers(y).map(|(ll, g)| (ll, [g])),
         |x| {
-            read.try_borrow_mut().expect("one reader").push(x);
+            read.lock().unwrap().push(x);
             (tail, tail)
         },
         |_| Some([1.0]),
     );
-    (info, read.into_inner())
+    (info, read.into_inner().unwrap())
 }
 
 /// A walk that finds no bin past its first one on a side completes the tail

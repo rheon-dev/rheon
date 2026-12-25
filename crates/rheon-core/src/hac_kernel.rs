@@ -369,3 +369,6 @@ mod tests {
         assert!(!positive_definite(&[f64::NAN], 1, &mut w));
     }
 }
+
+#[cfg(test)]
+mod behaviour_tests;

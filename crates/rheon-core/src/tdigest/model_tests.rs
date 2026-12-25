@@ -519,3 +519,27 @@ fn grown_bytes_is_the_most_the_settings_allow() {
     assert_eq!(m.grown_bytes(), Some(c.max_bytes()));
     assert!(c.max_bytes() > 1);
 }
+
+/// The compression a refusal names takes the level, and one less does not:
+/// at a level exactly where a compression begins to resolve it, and a hair
+/// nearer the edge, on either side of the middle.
+#[test]
+fn a_refused_level_names_the_smallest_compression_that_takes_it() {
+    let at = |compression: f64, p: f64| {
+        let mut c = cfg(1, &[p]);
+        c.compression = compression;
+        TDigestModel::new(c).map(|_| ())
+    };
+    for whole in 11..200 {
+        let edge = TDigest::resolved_from(f64::from(whole));
+        for (side, need) in [(edge, whole), (edge * (1.0 - 1e-9), whole + 1)] {
+            let e = at(10.0, side).unwrap_err().to_string();
+            assert!(
+                e.contains(&format!("compression to at least {need},")),
+                "{whole}: {e}"
+            );
+            assert!(at(f64::from(need), side).is_ok());
+            assert!(at(f64::from(need - 1), side).is_err());
+        }
+    }
+}

@@ -1222,3 +1222,42 @@ fn a_refused_step_moves_neither_the_level_nor_the_gains() {
     assert_eq!(m.level[0], level, "the refused row moved the level");
     assert_eq!(m.gain[0], gain, "the refused row entered the gains");
 }
+
+/// A row learned late, behind newer ones, enters the level of a state saved
+/// before the cap at the weight it is handed, as the build that wrote the
+/// state took it, in the sums and in the step; the rules since take its own.
+#[test]
+fn a_late_row_enters_the_level_at_the_weight_it_is_handed() {
+    let c = SgdCfg {
+        decay: Decay::Halflife(1.0),
+        standardize: false,
+        ..cfg(SgdLoss::Squared, LearningRate::Constant, 0.01)
+    };
+    // A row of weight 1 at a target of 1, then one of weight 2 at a target
+    // of 3, two half-lives late, on features that are all 0: the intercept
+    // is the level's running mean.
+    for (mut m, used) in [
+        (gated(c.clone()).unwrap(), 0.5),
+        (Sgd::new(c).unwrap(), 2.0),
+    ] {
+        let what = if m.legacy {
+            "saved before the cap"
+        } else {
+            "since"
+        };
+        m.step(&[0.0; 3], &[Some(1.0)], 1.0, 1.0);
+        m.hold_row_age(0.25, 2.0);
+        m.step(&[0.0; 3], &[Some(3.0)], 0.0, 0.5);
+        assert_eq!(
+            (m.level[0].w, m.level[0].w2),
+            (1.0 + used, 1.0 + used * used),
+            "{what}"
+        );
+        let mean = (1.0 + used * 3.0) / (1.0 + used);
+        assert!(
+            (m.beta[0][0] - mean).abs() < 1e-14,
+            "{what}: {} against {mean}",
+            m.beta[0][0]
+        );
+    }
+}
