@@ -1,0 +1,551 @@
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCov::flush"
+mutation = "replace > with >="
+line_has = "if ui > 0.0 {"
+why = """both lines (the block mean and the residue): a held row of weight 0 then \
+adds `0 · (x − s)` or `0 · (x − m_B)`, a zero, since inputs within \
+`INPUT_BOUND` keep the difference finite, and a zero added to a sum that \
+starts at +0 leaves it as it was"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "Pca::of"
+mutation = "replace < with <="
+line_has = "if d < 0.0 {"
+why = """the arm's guard `d != 0.0` excludes the one value where `<` and `<=` \
+differ (a NaN `d` fails both alike)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "Pca::of"
+mutation = "replace < with <="
+line_has = "if v[lead] < 0.0 { -1.0 } else { 1.0 }"
+why = """`v` is a unit eigenvector, so its largest-magnitude entry is never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCovModel::read_into"
+mutation = "replace > with >="
+line_has = "if self.cfg.pca > 0 {"
+why = """with `pca = 0` there are no components: `refresh_pca` runs only when \
+`pca > 0` and `restore` refuses a component the cfg does not ask for, so the \
+arm writes `0 · (k + 3)` NaNs or the components of an empty set"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCovModel::read_into"
+mutation = "replace > with >="
+line_has = "head[1] = if p.trace > 0.0 {"
+why = """a co-moment matrix with trace 0 has no variance, which leaves it all \
+zeros (each co-moment's product underflows with the two squares, and the \
+window zeroes an unresolved row); faer's eigenvalues of the zero matrix are \
+0, and `0/0` is the NaN the other branch gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "<impl crate::OnlineModel for EwCovModel>::step_row_into"
+mutation = "replace && with ||"
+line_has = "if score.is_finite() && weight > 0.0 {"
+why = """`EwQuantile::add` sees nothing that is not a finite value at a positive, \
+finite weight, so the calls the mutant adds are the no-op skipping them is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "<impl crate::OnlineModel for EwCovModel>::step_row_into"
+mutation = "replace > with >="
+line_has = "if score.is_finite() && weight > 0.0 {"
+why = """as above: `EwQuantile::add` ignores a weight of 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "<impl CoStep for EachRow>::rank_one"
+mutation = "replace > with <"
+line_has = "let workers = if threads.0 > 1 && k * k >= par::PAR_MIN_ENTRIES {"
+why = """the guard only picks between `par::rows` and the loop below it, \
+which run the same expression on each entry in the same order: which \
+branch runs decides whether rows leave the calling thread, never a bit \
+(`an_accumulator_has_the_same_bits_at_every_thread_count`, \
+`gram_threads_moves_no_bit`); `threads < 1` never holds, as \
+`set_threads` takes 0 as 1, so the mutant always takes the loop"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "<impl CoStep for EachRow>::rank_one"
+mutation = "replace > with >="
+line_has = "let workers = if threads.0 > 1 && k * k >= par::PAR_MIN_ENTRIES {"
+why = """as `replace > with <` here: at one thread `par::rows` makes one band \
+and runs it in order on the calling thread, the loop's arithmetic"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "<impl CoStep for EachRow>::rank_one"
+mutation = "replace && with ||"
+line_has = "let workers = if threads.0 > 1 && k * k >= par::PAR_MIN_ENTRIES {"
+why = """as `replace > with <` here: either branch, the same bits; at one \
+thread `par::rows` runs its one band in order"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "<impl CoStep for EachRow>::rank_one"
+mutation = "replace * with +"
+line_has = "let workers = if threads.0 > 1 && k * k >= par::PAR_MIN_ENTRIES {"
+why = """as `replace > with <` here: the size only moves the floor at which \
+rows leave the calling thread, and either branch gives the same bits"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "<impl CoStep for EachRow>::rank_one"
+mutation = "replace * with /"
+line_has = "let workers = if threads.0 > 1 && k * k >= par::PAR_MIN_ENTRIES {"
+why = """as `replace * with +` here (`k / k` is 1, below the floor, so the \
+loop always runs: the same bits)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "<impl CoStep for EachRow>::rank_one"
+mutation = "replace >= with <"
+line_has = "let workers = if threads.0 > 1 && k * k >= par::PAR_MIN_ENTRIES {"
+why = """as `replace > with <` here: the mutant sends the narrow matrices to \
+`par::rows` and the wide ones to the loop, slower each way and the same \
+bits"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "<impl CoStep for EachRow>::rank_one"
+mutation = "replace > with =="
+line_has = "let workers = if threads.0 > 1 && k * k >= par::PAR_MIN_ENTRIES {"
+why = """as `replace > with <` here: at one thread the mutant asks \
+`threads.workers()`, which is 1 there, and above one it takes 1 itself, so \
+the loop always runs: the same bits (task 307)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "<impl CoStep for EachRow>::rank_one"
+mutation = "replace > with <"
+line_has = "if workers > 1 {"
+why = """`workers` is at least 1 (`Threads::workers` takes `max(1)`), so the \
+mutant always takes `rank_one_rows`, whose lower entries are `par::rows`' \
+expression in the same order: the same bits, on one thread \
+(`an_accumulator_has_the_same_bits_at_every_thread_count`; task 307)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov/held.rs"
+function = "HeldSteps::take_tiles"
+mutation = "replace - with +"
+line_has = "match self.k - pb * 4 {"
+why = """the arm only picks `R`, the rows a tile of the block takes, and the \
+mutant's `k + 4·pb` is never below the block's rows: a tile of more rows \
+takes the padding rows below `k` too, which hold zeros (`d` and \
+`(a·b)·d` padded with zeros, the padded copy opened at zero), stay zero \
+(`a·0 + 0·d`), and are never copied back (`merge_into` copies rows below \
+`k`); every entry below `k` takes the same expression in the same order, \
+so the same bits, a little slower"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov/held.rs"
+function = "HeldSteps::take_tiles"
+mutation = "replace * with +"
+line_has = "match self.k - pb * 4 {"
+why = """as `replace - with +` here: `k − pb + 4` is never below the block's \
+rows `k − 4·pb` (and never wraps, `pb < k`), so a tile takes padding rows \
+at most, which stay zero and are not copied back"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov/held.rs"
+function = "HeldSteps::take_tiles"
+mutation = "replace * with /"
+line_has = "match self.k - pb * 4 {"
+why = """as `replace - with +` here: `k − pb/4` is never below `k − 4·pb`; it \
+is 1 to 3 only where `k` is (`pb = 0`), so a tile takes padding rows at \
+most"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov/held.rs"
+function = "HeldSteps::take_tiles"
+mutation = "delete match arm 1"
+line_has = "1 => self.row_block::<1>(pb),"
+why = """the last block's one row is taken in a tile of four, its other three \
+the padding rows, which hold zeros, stay zero and are not copied back \
+(`replace - with +` here): the same bits"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov/held.rs"
+function = "HeldSteps::take_tiles"
+mutation = "delete match arm 2"
+line_has = "2 => self.row_block::<2>(pb),"
+why = """as `delete match arm 1` here: two rows in a tile of four, the other \
+two padding"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov/held.rs"
+function = "HeldSteps::take_tiles"
+mutation = "delete match arm 3"
+line_has = "3 => self.row_block::<3>(pb),"
+why = """as `delete match arm 1` here: three rows in a tile of four, the other \
+padding"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov/held.rs"
+function = "HeldSteps::row_block"
+mutation = "replace < with >"
+line_has = "if qb < pb {"
+why = """`qb ≤ pb` in the loop, so the mutant never takes the 4 × 8 tile and \
+walks the block in 4 × 4 tiles, one column block at a time: each entry \
+takes the same expression down the held rows in the same order, so the \
+same bits, where the wide tile only keeps more sums in registers"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov/held.rs"
+function = "<impl pulp::WithSimd for HeldLanes<'_>>::with_simd"
+mutation = "replace < with >"
+line_has = "let wide = qb < pb;"
+why = """as `HeldSteps::row_block`'s: never wide, so every tile is one vector \
+of four columns a row, and each entry takes the same expression in the \
+same order"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov/held.rs"
+function = "<impl pulp::WithSimd for HeldLanes<'_>>::with_simd"
+mutation = "replace - with +"
+line_has = "match (k - pb * 4, wide) {"
+why = """as `HeldSteps::take_tiles`'s: the rows a tile takes are never fewer \
+than the block's, and the padding rows it takes besides stay zero and \
+are not copied back"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov/held.rs"
+function = "<impl pulp::WithSimd for HeldLanes<'_>>::with_simd"
+mutation = "replace * with +"
+line_has = "match (k - pb * 4, wide) {"
+why = """as `HeldSteps::take_tiles`'s `replace * with +`: `k − pb + 4` is \
+never below the block's rows"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov/held.rs"
+function = "<impl pulp::WithSimd for HeldLanes<'_>>::with_simd"
+mutation = "replace * with /"
+line_has = "match (k - pb * 4, wide) {"
+why = """as `HeldSteps::take_tiles`'s `replace * with /`: `k − pb/4` is never \
+below the block's rows"""
+
+# Task 312 (docs/PLAN.md): the survivors of 5f890340's changed lines that
+# no input reaches: a merge bound's forgetting of held steps, the step that
+# only says whether the residue's term is formed, and the solve's guard on
+# a variance its kept columns already passed.
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov/held.rs"
+function = "HeldSteps::is_open"
+mutation = "replace HeldSteps::is_open -> bool with false"
+line_has = "self.open"
+why = """`merge_held` forgets the merges' bound where the hold writes steps \
+into `C`, and an open hold's accumulator never has one to forget: steps are \
+held only by `update_held` on an accumulator that does not block (a \
+blocking one merges the hold first and updates at once), the bound is made \
+only by a block's merge, and every way into or out of blocking \
+(`set_block_rows`) forgets it, as a new or loaded accumulator starts \
+without it. So from the first step held to the merge -- which comes before \
+the accumulator merges a block of its own, the hold's contract (the robust \
+refit, its one owner, merges each Gram's hold before the next) -- the bound \
+is not known, and forgetting it again moves nothing (`merge_rounding` is \
+`None` throughout, and the next merge rebuilds it from the matrix)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov/merge_bound.rs"
+function = "MergeBound::merged"
+mutation = "replace * with +"
+line_has = "let tau_n = 2.0 * spread;"
+why = """`τ_n` is read only by `r`, and `r` only for whether it is finite: the \
+residue's term is formed from `lead` and `spread`. `spread ≥ 1` where it is \
+finite, so `(2 + spread)²/(2 spread)²` lies in `(1/4, 9/4]` and the two \
+`r` differ in finiteness only where the true `r = 7 ω τ_n²/ε` is under \
+`2¹⁰²⁶`; the term formed there is `η² r` to within its roundings (`τ`'s on \
+the subnormals' grid at most double it), under `2⁻¹¹²⁰`, and rounds to +0, \
+the term left out. Where `spread` is infinite both `r` are; checked over \
+300,000 random merges across the overflow (task 312), none moved `e'`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "rank_one_rows"
+mutation = "delete match arm 3"
+line_has = "3 => rank_one_fixed::<3>(c, d, a, b),"
+why = """the fixed-side loop takes, for each entry of the lower triangle, \
+`c_ij = a·c_ij + (a·b·d_i)·d_j` with `a·b·d_i` formed once a row, in the \
+same order over the same packed rows as `rank_one_lower_rows`, which the \
+deleted arm falls to; no operation is fused or reordered, so every entry \
+is the same bits, and only the loop's speed differs (task 378)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "rank_one_rows"
+mutation = "delete match arm 4"
+line_has = "4 => rank_one_fixed::<4>(c, d, a, b),"
+why = """as `delete match arm 3` here, at the side 4 (task 378)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "rank_one_rows"
+mutation = "delete match arm 5"
+line_has = "5 => rank_one_fixed::<5>(c, d, a, b),"
+why = """as `delete match arm 3` here, at the side 5 (task 378)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "rank_one_rows"
+mutation = "delete match arm 6"
+line_has = "6 => rank_one_fixed::<6>(c, d, a, b),"
+why = """as `delete match arm 3` here, at the side 6 (task 378)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "rank_one_rows"
+mutation = "delete match arm 7"
+line_has = "7 => rank_one_fixed::<7>(c, d, a, b),"
+why = """as `delete match arm 3` here, at the side 7 (task 378)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "rank_one_rows"
+mutation = "delete match arm 8"
+line_has = "8 => rank_one_fixed::<8>(c, d, a, b),"
+why = """as `delete match arm 3` here, at the side 8 (task 378)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "rank_one_rows"
+mutation = "delete match arm 9"
+line_has = "9 => rank_one_fixed::<9>(c, d, a, b),"
+why = """as `delete match arm 3` here, at the side 9 (task 378)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "rank_one_rows"
+mutation = "delete match arm 10"
+line_has = "10 => rank_one_fixed::<10>(c, d, a, b),"
+why = """as `delete match arm 3` here, at the side 10 (task 378)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "rank_one_rows"
+mutation = "delete match arm 11"
+line_has = "11 => rank_one_fixed::<11>(c, d, a, b),"
+why = """as `delete match arm 3` here, at the side 11 (task 378)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "rank_one_rows"
+mutation = "delete match arm 12"
+line_has = "12 => rank_one_fixed::<12>(c, d, a, b),"
+why = """as `delete match arm 3` here, at the side 12 (task 378)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov/par.rs"
+function = "merge_lower_cut"
+mutation = "replace < with <="
+line_has = "if buf.len() < len {"
+why = """the mutant also resizes a buffer already `len` long, to `len`: \
+`Vec::resize` to the length it has changes nothing, and every entry a \
+piece reads is laid in before it is read, so the buffer and the merge are \
+the same to the bit (task 384)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "window_precision_scale"
+mutation = "replace > with >="
+line_has = "&& w_window > 0.0"
+why = """at `w_window = ±0` the mutant computes `f / ±0`, an infinity (`f > 0` \
+is tested next), which is not finite, so it keeps `s` as the guard does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "<impl pulp::WithSimd for RankOneLowerLanes<'_>>::with_simd"
+mutation = "replace > with >="
+line_has = "if n > 0 {"
+why = """at `n == 0` the lane chunks are empty, so every loop under the guard \
+runs no time"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "CoStep::settle"
+mutation = "replace CoStep::settle -> bool with true"
+line_has = """fn settle(&mut self, _c: &mut [f64], _k: usize) -> bool {
+        false"""
+why = """only `EachRow` takes the default, and only in `rank_one_resolved` on \
+an accumulator with no block rows, where the answer only forgets a merge \
+bound that is absent and not read (`set_block_rows` forgets it when blocking \
+stops, and `merge_rounding` returns `None` without blocking)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "<impl Clone for Scratch>::clone"
+mutation = "replace <impl Clone for Scratch>::clone -> Self with Default::default()"
+line_has = "Self(self.0.clone())"
+why = """`Scratch` is a working buffer, ignored by `PartialEq` and by the state \
+file, that every reader sizes and overwrites before it reads: a clone with an \
+empty buffer reads the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "<impl Clone for Scratch>::clone_from"
+mutation = "replace <impl Clone for Scratch>::clone_from with ()"
+line_has = "self.0.clone_from(&source.0);"
+why = """as above: the destination keeps its own buffer, which its reader \
+sizes and overwrites before it reads"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCov::mixing"
+mutation = "replace * with +"
+line_has = """pub(crate) fn mixing(&self, lam: f64, w: f64) -> Option<(f64, f64)> {
+        if w == 0.0 && lam * self.w_sum == 0.0 {"""
+why = """at `w = 0` and `lam·W = 0` the step's new weight is 0 and \
+`step_factors` returns `None` too, so the guard only returns early and \
+changing which rows reach it changes no answer"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCov::flush_riding"
+mutation = "replace || with &&"
+line_has = "if ui <= 0.0 || ui.is_nan() {"
+why = """a held row's weight is a product of weights and decays, finite and \
+not negative, so `ui` is never NaN and the guard only decides which loop a \
+row of weight 0 takes; both leave the sums unchanged, its terms being \
+products with 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCov::update_by"
+mutation = "replace > with >="
+line_has = "if b > 0.0 && a < crate::comp::FORGOTTEN {"
+why = """`b` is 0 only for a row of weight 0, or one so light beside the \
+history that `w / W'` underflows, and either leaves `a = 1`, never below \
+`FORGOTTEN`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCov::rank_one_resolved"
+mutation = "replace + with -"
+line_has = "packed[row_at(i) + i] = a * old[i] + a * b * r * r;"
+columns = [52]
+why = """the line runs only where `r != d` to the bit, which `resolved` \
+gives only as `r = 0`, so the term added is `+0` and taking it away is the \
+same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCov::rank_one_resolved"
+mutation = "replace * with +"
+line_has = "packed[row_at(i) + i] = a * old[i] + a * b * r * r;"
+columns = [64]
+why = """as above, `r = 0` on the line: `a·b·r + r` is 0, as `a·b·r·r` is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCov::set_window_prior"
+mutation = "replace > with >="
+line_has = "if sum > 0.0 && v.is_finite() && v > 0.0 {"
+columns = [16]
+why = """at `sum = 0` the share `v` is 0 or NaN, which the last test refuses"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCov::shrunk_into"
+mutation = "replace || with &&"
+line_has = "let held = self.has_pending() || !self.pending.x.is_empty() || !self.pending.w.is_empty();"
+why = """a block's values, weights and decays are pushed and cleared \
+together, so the three tests agree on every accumulator a stream makes"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCovModel::read_tail_into"
+mutation = "replace > with >="
+line_has = "if self.cfg.pca > 0 {"
+why = """with `pca = 0` the slots are none and there are no components to \
+write into them"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCovModel::read_into"
+mutation = "replace > with >="
+line_has = "if self.mahal_q.is_some() || self.cfg.pca > 0 {"
+why = """with `pca = 0` and no quantiles the tail read takes no slot and writes \
+nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCovModel::read_with_precision_into"
+mutation = "replace > with >="
+line_has = "if self.mahal_q.is_some() || self.cfg.pca > 0 {"
+why = """as in `read_into`: with `pca = 0` and no quantiles the tail read \
+writes nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "<impl crate::OnlineModel for EwCovModel>::step_row_into"
+mutation = "replace > with >="
+line_has = """self.cov.forget_runs();
+        }
+        if weight > 0.0"""
+why = """a row of weight 0 leaves `rows_learned` as it was, so \
+`FirstRows::learned` finds no record waiting for it: the last learned row, \
+of weight above 0, already filled the record it was the first after"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCov::flush_riding"
+mutation = "replace > with >="
+line_has = "if ui > 0.0 {"
+why = """both lines (the block's mean and a resolved feature's scatter): a held \
+row of weight 0 then adds `0·(x − s)` or `0·e²`, a zero, since inputs within \
+`INPUT_BOUND` keep both finite, and a zero added to a sum that starts at +0 \
+leaves it as it was"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCov::flush_riding"
+mutation = "replace -= with +="
+line_has = """for (xi, &mb) in row.iter_mut().zip(&m_b) {
+                        *xi -= mb;"""
+why = """the row of weight 0: whatever it is centred to, it is then scaled by \
+`√0`, and a rider weighs it by its `u = 0`, so it adds a signed zero to sums \
+that keep their value"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "StatsMask::needs_precision"
+mutation = "replace | with ^"
+line_has = "(self.0 & (STATS_INIT | STATS_PARTIAL | STATS_LOGLIK)) != STATS_INIT"
+why = """the three flags are distinct bits, where `^` of them is `|`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov/diag.rs"
+function = "EwCovDiag::set_window_prior"
+mutation = "replace > with >="
+line_has = "if sum > 0.0 && v.is_finite() && v > 0.0 {"
+columns = [16]
+why = """at `sum = 0` the share `v` is 0 or NaN, which the last test refuses"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCovModel::prepare_precision_and_loglik"
+mutation = "replace & with |"
+line_has = "(self.stats_mask.0 & STATS_LOGLIK) != 0,"
+why = """the line runs for a made mask alone, and only where the read needs a \
+precision: with the partial correlations asked the flag is not read, and \
+without them it is the log density that asked, so it is already true"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCovModel::prepare_precision_and_loglik"
+mutation = "replace & with ^"
+line_has = "(self.stats_mask.0 & STATS_LOGLIK) != 0,"
+why = """as above; `mask ^ LOGLIK` is 0 only for a mask without the made bit, \
+which this line does not run for"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewcov.rs"
+function = "EwCovModel::window_kish"
+mutation = "replace > with >="
+line_has = "if w > 0.0 && keeps {"
+why = """a sum that keeps a digit is above 0 (`window_q`), so at `w = 0` the \
+branch gives `w·(w/q) = 0`, which the branches below give too"""

@@ -712,6 +712,7 @@ pub(super) fn collect_live_parent_prior(
     let width = m * k_total;
     let mut pre = vec![f64::NAN; n * width];
     let min_settled = parent_spec.min_settled_frac_or_default();
+    let max_infl = parent_spec.max_error_inflation_or_default();
     let mut tn = Vec::new();
     let mut coef_buf = vec![f64::NAN; width];
     for (key, rows) in parent_groups.iter() {
@@ -735,6 +736,7 @@ pub(super) fn collect_live_parent_prior(
                             stream.min_weight_floors(),
                             min_settled,
                             settled,
+                            max_infl,
                             up,
                             &mut tn,
                             &mut coef_buf,
@@ -749,6 +751,7 @@ pub(super) fn collect_live_parent_prior(
                         stream.min_weight_floors(),
                         min_settled,
                         settled,
+                        max_infl,
                         None,
                         &mut tn,
                         &mut coef_buf,

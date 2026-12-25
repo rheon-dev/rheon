@@ -42,6 +42,7 @@ import polars as pl
 import pytest
 
 import child
+from data import one_factor
 from polars_version import needs_polars
 from rheon import polars as rp
 
@@ -918,6 +919,10 @@ def measure_fields() -> dict[str, float]:
         for name, builder, kw, reads in WORKLOAD:
             built[name] = getattr(rp.spec, builder)(name, **kw)
             df = returns if name in GARCH_TARGETS else frame
+            if name == "dynamic_factor":
+                # The workload's targets are lines of its features, which one
+                # factor cannot start on.
+                df = one_factor(df, ("y", "z", "x1", "x2"))
             result = rp.ModelBank([built[r] for r in reads] + [built[name]]).fit_predict(df)
             col = result[name]
             # A budget is the size of what the model emits, so a stream the

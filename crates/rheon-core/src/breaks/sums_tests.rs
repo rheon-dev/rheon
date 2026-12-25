@@ -202,6 +202,7 @@ fn the_sandwiches_keep_each_fits_weights_at_an_older_rows_discount() {
     }
     for i in 0..d {
         for j in 0..d {
+            #[allow(clippy::type_complexity)]
             let sum = |pick: fn(&(Vec<f64>, f64, f64, f64)) -> f64| -> f64 {
                 rows.iter().map(|r| pick(r) * r.0[i] * r.0[j]).sum()
             };

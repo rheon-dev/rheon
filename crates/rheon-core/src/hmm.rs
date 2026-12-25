@@ -3171,7 +3171,8 @@ impl crate::OnlineModel for Hmm {
                     (None, Some(sm)) if m.cfg.smooth_span().is_some() => {
                         sm.span() == m.cfg.smooth_span() && sm.is_valid(k, 0, m.cfg.tvtp.is_some())
                     }
-                    (None, None) => true,
+                    // Under a span, a state holds its smoother.
+                    (None, None) => m.cfg.smooth_span().is_none(),
                     _ => false,
                 };
                 let data_w_ok = if conjugate {
@@ -3306,6 +3307,8 @@ impl crate::OnlineModel for Hmm {
 }
 
 #[cfg(test)]
+mod definition_tests;
+#[cfg(test)]
 #[path = "hmm/mutant_tests.rs"]
 mod mutant_tests;
 #[cfg(test)]
@@ -3316,6 +3319,8 @@ mod tests_factor;
 #[cfg(test)]
 mod tests_stabilized;
 
+#[cfg(test)]
+mod tests_restore_span;
 #[cfg(test)]
 mod tests_shape;
 
@@ -5524,3 +5529,19 @@ mod tests {
         );
     }
 }
+#[cfg(test)]
+mod ae_cfg_tests;
+#[cfg(test)]
+mod ae_conjugate_tests;
+#[cfg(test)]
+mod ae_counts_tests;
+#[cfg(test)]
+mod ae_factor_tests;
+#[cfg(test)]
+mod ae_model_tests;
+#[cfg(test)]
+mod ae_restore_tests;
+#[cfg(test)]
+mod ae_serde_tests;
+#[cfg(test)]
+mod ae_update_tests;

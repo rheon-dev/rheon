@@ -229,6 +229,8 @@ impl KendallCounters {
                 self.update_t1_slice(xs_a, ys_a, x, y0, sign);
                 self.update_t1_slice(xs_b, ys_b, x, y0, sign);
             } else {
+                #[cfg(test)]
+                SPLIT_ROWS.with(|c| c.set(c.get() + ring.len));
                 for r in 0..ring.len {
                     let ry = ring.ys[r];
                     if !ry.is_finite() {
@@ -607,4 +609,12 @@ impl PartialEq for HeldFloats {
     fn eq(&self, other: &Self) -> bool {
         self.0.same_bits(&other.0)
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The rows one target's counters took one at a time, their ring's two
+    /// slices not breaking at a row: the contiguous path's numbers, only
+    /// slower, so a test reads which ran here.
+    pub(crate) static SPLIT_ROWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }

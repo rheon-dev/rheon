@@ -169,6 +169,96 @@ def test_the_one_pass_fit_lands_on_statsmodels_fit(case, half_life):
     assert gap <= 0.25, (gap, got, f.params)
 
 
+@pytest.mark.parametrize("level", [-1.3, 0.0, 1.3])
+@pytest.mark.parametrize("link", ["logit", "probit", "cloglog"])
+def test_the_gates_standard_error_is_each_links_own(link, level):
+    """`se_eta` of a default spec against statsmodels' ``sqrt(x' V x)``, ``V``
+    the inverse expected information of the refit through the rows before.
+
+    The gate also holds the intercept's information to what the counts of the
+    two outcomes can carry, ``e1 e0 / (e1 + e0)``, which is the logit's own
+    information and no other link's. Read under the probit and the
+    complementary log-log it made the standard error here 1.2 to 1.9 times
+    too large, and withheld rows for it.
+    """
+    n = 1500
+    rng = np.random.default_rng([915, round(10 * level) + 20])
+    X = np.column_stack([np.ones(n), rng.standard_normal((n, 2))])
+    smlink = {"logit": L.Logit(), "probit": L.Probit(), "cloglog": L.CLogLog()}[link]
+    y = (rng.uniform(size=n) < smlink.inverse(X @ np.array([level, 0.3, -0.2]))).astype(float)
+    spec = rp.spec.glm(
+        "m",
+        targets=["y"],
+        features=["x1", "x2"],
+        family="binomial",
+        link=link,
+        half_life=np.inf,
+        emit_se_eta=True,
+    )
+    df = pl.DataFrame({"x1": X[:, 1], "x2": X[:, 2], "y": y})
+    got = rp.ModelBank([spec]).fit_predict(df).unnest("m")["se_eta_y"].to_numpy()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for at in (300, 700, 1499):
+            v = sm.GLM(y[:at], X[:at], sm.families.Binomial(smlink)).fit().cov_params()
+            want = np.sqrt(X[at] @ v @ X[at])
+            assert got[at] == pytest.approx(want, rel=0.1), (link, level, at)
+
+
+@pytest.mark.parametrize("n_features", [3, 8])
+@pytest.mark.parametrize(
+    ("weighted", "offset", "solve_every"),
+    [(False, False, None), (True, False, None), (False, True, None), (True, True, 10.0)],
+)
+def test_a_far_target_does_not_throw_the_negative_binomial(
+    n_features: int, weighted: bool, offset: bool, solve_every: float | None
+) -> None:
+    """One target 300 times its mean, 100 rows from the end at a half-life of
+    100: the one-pass fit ends within 5 of the standard errors of
+    statsmodels' decayed fit of the same rows, on each of 4 seeds, and within
+    0.3 with no such target (measured: at most 4.1 and 0.25). Under
+    log-normal weights, an offset and a solve every 10 rows too. An upward
+    row takes the exact step of its own deviance; at the Fisher step, which
+    grows with the target, the 32 fits ended up to 51 off, 19 in the mean."""
+    n, hl = 2000, 100.0
+    names = [f"x{i}" for i in range(n_features)]
+    for seed in range(4):
+        rng = np.random.default_rng([916, n_features, seed])
+        X = rng.standard_normal((n, n_features))
+        beta = np.where(np.arange(n_features) % 2 == 0, 0.7, -0.7) / np.sqrt(n_features)
+        o = rng.uniform(-1.0, 1.0, n) if offset else np.zeros(n)
+        mu = np.exp(1.0 + X @ beta + o)
+        y0 = rng.poisson(rng.gamma(1.0 / ALPHA, mu * ALPHA)).astype(float)
+        w = np.exp(0.7 * rng.standard_normal(n)) if weighted else np.ones(n)
+        for far in (False, True):
+            y = y0.copy()
+            if far:
+                y[n - 100] = np.ceil(300.0 * mu[n - 100])
+            spec = rp.spec.glm(
+                "m",
+                targets=["y"],
+                features=names,
+                family="negative_binomial",
+                alpha=ALPHA,
+                half_life=hl,
+                weight="w" if weighted else None,
+                offset="o" if offset else None,
+                solve_every=solve_every,
+            )
+            bank = rp.ModelBank([spec])
+            cols = {name: X[:, i] for i, name in enumerate(names)}
+            bank.fit(pl.DataFrame({**cols, "y": y, "w": w, "o": o}))
+            f = sm.GLM(
+                y,
+                sm.add_constant(X),
+                family=sm.families.NegativeBinomial(alpha=ALPHA),
+                freq_weights=w * 0.5 ** ((n - 1 - np.arange(n)) / hl),
+                offset=o,
+            ).fit()
+            gap = float(np.max(np.abs(bank.coef()["coef"].to_numpy() - f.params) / f.bse))
+            assert gap <= (5.0 if far else 0.3), (seed, far, gap)
+
+
 def test_the_inverse_gaussian_is_the_tweedie_at_power_3():
     """The same model to the bit: `V(mu) = mu^3` and the same deviance."""
     X, y = stream("inverse_gaussian", 800)

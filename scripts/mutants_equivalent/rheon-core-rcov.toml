@@ -1,0 +1,130 @@
+[[equivalent]]
+file = "crates/rheon-core/src/rcov.rs"
+function = "phi2"
+mutation = "replace + with *"
+line_has = "(j + 1..k).map(|i| g(i) * g(i - j)).sum()"
+why = """the range starts at `i = j`, adding the term `g(j/k)·g(0)`, and `g(0) = min(0, 1) = 0`, so every sum is the same number; the one trace is the sign of a zero (at `j = k − 1` the original's empty sum is Rust's −0.0, the mutant's single zero term +0.0), which `==` cannot see and `phi_12` and `phi_22` multiply away"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/rcov.rs"
+function = "StridedRv::push"
+mutation = "replace += with -="
+line_has = "self.partial[o * k + i] += xi;"
+why = """the partial sum reaches the accumulators only as `v·v` and `v·v·v·v`; the mutant builds `−Σx` exactly (negation is exact and round-to-nearest symmetric), whose even powers are the same doubles"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/rcov.rs"
+function = "StridedRv::mean"
+mutation = "replace * with /"
+line_has = "*v += from[o * k + i] * scale;"
+why = """the `* scale` one: `mean`'s only caller, `mean_rv`, passes `scale = 1.0`, and `x / 1.0` is `x * 1.0` for every double (the index's `o * k` mutant on the same line is caught)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/rcov.rs"
+function = "Rcov::push"
+mutation = "replace += with -="
+line_has = "*o += w * v;"
+why = """this builds the pre-averaged return `Ȳ`, which enters the state only through the outer product `ȲȲ'`; the mutant builds `−Ȳ` exactly, whose outer product is the same doubles"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/rcov.rs"
+function = "Rcov::bandwidth"
+mutation = "replace > with >="
+line_has = "if iv > 0.0 && iv.is_finite() && w.is_finite() && w >= 0.0 {"
+why = """`iv` is a pilot or sparse integrated variance, so `>=` adds only `iv = 0`, where `w / iv` is ±inf or NaN; that feature's `h` is then not finite, and the `h.is_finite()` guard drops it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/rcov.rs"
+function = "Rcov::bandwidth"
+mutation = "replace && with ||"
+line_has = "if iv > 0.0 && iv.is_finite() && w.is_finite() && w >= 0.0 {"
+why = """either `&&` turned `||` lets through only a feature with `iv = 0`, `iv` non-finite, or `w` non-finite (`w` is a mean of squares, never negative); each makes `w / iv` ±inf or NaN, so `h.is_finite()` drops it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/rcov.rs"
+function = "RcovCfg::validate"
+mutation = "replace > with >="
+line_has = "if ring > 0 && most >= 1.0 && some_max {"
+why = """`ring` is a count, so `ring >= 0` always holds, and `ring > 0` never \
+decides: over the limit, `(ring + 1)·8k² > 2²⁸` (both sides exact scalings \
+of the same double `k·k`), so `most = ⌊2²⁸/8k²⌋ − 1 ≤ ring − 1`, and \
+`most ≥ 1` already needs `ring ≥ 2` (task 358)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/rcov.rs"
+function = "RcovCfg::validate"
+mutation = "replace > with >="
+line_has = "} else if ring > 0 && most >= 1.0 && some_bandwidth {"
+why = """as the first branch's: `most ≥ 1` over the limit already needs \
+`ring ≥ 2`, so `ring > 0` never decides (task 358)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/rcov.rs"
+function = "RcovCfg::validate"
+mutation = "replace > with >="
+line_has = "} else if ring > 0 && most >= 1.0 {"
+why = """as the first branch's: `most ≥ 1` over the limit already needs \
+`ring ≥ 2`, so `ring > 0` never decides (task 358)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/rcov.rs"
+function = "RcovCfg::validate_within"
+mutation = "replace > with >="
+line_has = "if ring > 0 && most >= 1.0 && some_max {"
+why = """`most >= 1` means the budget holds two covariances or more, so a ring over \
+the budget has `ring >= 2`: wherever the other tests hold, `ring > 0` does, and \
+at a ring of 0 `most` is -1"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/rcov.rs"
+function = "RcovCfg::validate_within"
+mutation = "replace > with >="
+line_has = "} else if ring > 0 && most >= 1.0 && some_bandwidth {"
+why = """`most >= 1` means the budget holds two covariances or more, so a ring over \
+the budget has `ring >= 2`: wherever the other tests hold, `ring > 0` does, and \
+at a ring of 0 `most` is -1"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/rcov.rs"
+function = "RcovCfg::validate_within"
+mutation = "replace > with >="
+line_has = "} else if ring > 0 && most >= 1.0 {"
+why = """`most >= 1` means the budget holds two covariances or more, so a ring over \
+the budget has `ring >= 2`: wherever the other tests hold, `ring > 0` does, and \
+at a ring of 0 `most` is -1"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/rcov.rs"
+function = "<impl Clone for SpareRow>::clone"
+mutation = "replace <impl Clone for SpareRow>::clone -> Self with Default::default()"
+line_has = """
+fn clone(&self) -> Self {
+        Self::default()"""
+why = """the body is `Self::default()` already"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/rcov.rs"
+function = "SpareRow::keep"
+mutation = "replace > with >="
+line_has = "if row.capacity() > self.0.capacity() {"
+why = """at equal capacities it keeps the newer buffer for the older, of the same \
+size: `take_copy` clears a spare before it writes it, so which of the two is \
+kept is read by nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/rcov/spot.rs"
+function = "<impl Clone for Work>::clone"
+mutation = "replace <impl Clone for Work>::clone -> Self with Default::default()"
+line_has = "Self::default()"
+why = "`Self` is `Work`, so `Default::default()` is `Self::default()`"
+
+[[equivalent]]
+file = "crates/rheon-core/src/rcov/spot.rs"
+function = "clip"
+mutation = "replace * with /"
+line_has = "full[i * k + j] = a[at];"
+why = """`i / k` is 0 for `i < k`, so the line writes row 0's entries from `j` \
+on: the upper triangle, and the diagonal's first entry with its own value. \
+The next line writes the whole lower triangle and the diagonal, and \
+`clip_psd`'s eigensolver reads only those; its unclipped copy is not \
+taken back"""

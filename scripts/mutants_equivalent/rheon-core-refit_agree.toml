@@ -1,0 +1,74 @@
+[[equivalent]]
+file = "crates/rheon-core/src/refit_agree.rs"
+function = "centre"
+mutation = "replace > with >="
+line_has = "for (i, &w) in v.iter().enumerate().filter(|(_, w)| **w > 0.0) {"
+why = """a row of weight 0 adds `0 * x` to each sum, and a buffered row's \
+features are finite: a row with a feature that is not is never learned"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/refit_agree.rs"
+function = "covariance"
+mutation = "replace > with >="
+line_has = """) -> Option<Vec<f64>> {
+    if !(scale > 0.0 && scale.is_finite()) {"""
+why = """the guard is repeated after the rows are read, on `scale * κ` with \
+`κ >= 0` or NaN: a `scale` that is not a finite number above 0 gives a product \
+that is not, and the function returns None there"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/refit_agree.rs"
+function = "covariance"
+mutation = "replace && with ||"
+line_has = """) -> Option<Vec<f64>> {
+    if !(scale > 0.0 && scale.is_finite()) {"""
+why = """as above: the second guard refuses what this one lets through"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/refit_agree.rs"
+function = "relative_ridge"
+mutation = "replace > with >="
+line_has = "if intercept && total > 0.0 {"
+why = """the two part only at a total weight of 0, where the mean becomes 0/0: \
+no row has a weight above 0 then, so no spread is added, and each slope's \
+spread is `0 / 0`, which takes the ridge of 1e-6 either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/refit_agree.rs"
+function = "relative_ridge"
+mutation = "replace > with >="
+line_has = "for (i, &w) in v.iter().enumerate().filter(|(_, w)| **w > 0.0) {"
+why = """both of the function's passes: a row of weight 0 adds `0 * x` to the \
+mean and `0 * d²` to the spread, its features finite (a buffered row's are)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/refit_agree.rs"
+function = "huber_half"
+mutation = "replace > with >="
+line_has = "(rho > 0.0 && rho.is_finite()).then_some(HalfFit { b, s, rho })"
+why = """`rho` is 0 only where `(v ψ) ψ` underflows; then `covariance` has a \
+scale of 0 and returns `None`, so the halves do not agree, as they do not for \
+`None` here"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/refit_agree.rs"
+function = "quantile_half"
+mutation = "replace > with >="
+line_has = ".filter(|&i| v[i] > 0.0)"
+why = """a row of weight 0 adds `0 * ρ(r)` to the loss, and its residual is \
+finite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/refit_agree.rs"
+function = "quantile_half"
+mutation = "replace < with <="
+line_has = "} else if r < 0.0 {"
+why = """reached only with `|r| >= h`, `h` above 0, so `r` is not 0 (and at \
+`r == 0` both arms give a zero)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/refit_agree.rs"
+function = "quantile_half"
+mutation = "replace < with <="
+line_has = "} else if r[i] < 0.0 {"
+why = """reached only with `|r_i| >= h`, `h` above 0, so `r_i` is not 0"""

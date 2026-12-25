@@ -1,0 +1,9 @@
+[[tolerated]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Held::join"
+mutation = "replace < with <="
+line_has = "&& s < half"
+columns = [18]
+kind = "tie"
+why = """a row exactly half a season after the bucket's last: its bucket and \
+the next hold it alike in exact arithmetic"""

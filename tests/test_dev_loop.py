@@ -587,7 +587,7 @@ def test_quick_maps_a_spec_builders_module_to_its_kinds_tests():
 
 def test_quick_runs_the_mutants_report_for_a_file_its_ledger_names():
     """An equivalent mutant's entry finds its line by the code on it, so a
-    change to a file `scripts/mutants_equivalent.toml` names can lapse an
+    change to a file `scripts/mutants_equivalent/` names can lapse an
     entry: `tests/test_mutants_report.py` checks every entry still finds
     its line."""
     quick = _load("quick")

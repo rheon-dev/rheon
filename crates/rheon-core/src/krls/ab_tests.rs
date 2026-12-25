@@ -1313,7 +1313,9 @@ fn a_row_is_read_against_every_atom_as_against_each() {
             k.inv_sd = scaled.then_some(&s[..]);
             k.center = centred.then_some(&c[..]);
             let want: Vec<u64> = atoms
-                .chunks_exact(3)
+                .as_chunks::<3>()
+                .0
+                .iter()
                 .map(|a| k.eval(a, &x).to_bits())
                 .collect();
             let bits = |v: &[f64]| v.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
@@ -1536,8 +1538,8 @@ fn a_window_is_refused_where_one_number_could_not_have_been_written() {
     let c = rows_window(4);
     let good = solved_window(&c);
     assert!(good.has_shape(&c));
-    type Spoil = fn(&mut WindowState);
-    let breaks: [(&str, Spoil); 9] = [
+    type Break = (&'static str, fn(&mut WindowState));
+    let breaks: [Break; 9] = [
         ("a feature", |w| w.x[0] = f64::INFINITY),
         ("a target", |w| w.y[0] = f64::NAN),
         ("a weight of 0", |w| w.w[0] = 0.0),

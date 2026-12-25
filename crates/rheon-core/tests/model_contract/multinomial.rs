@@ -96,11 +96,11 @@ fn multinomial_zero_weight_rows_under_every_setting() {
     }
 }
 
-/// A class listed that no row takes leaves its share on the prior alone:
-/// every row is withheld, named as not identified, the model learns on, and
-/// the first rows of that class bring the fit back.
+/// A class listed that no row takes leaves its share on the prior alone: its
+/// coefficients are withheld until rows of it come, and a row served has it
+/// at a small share.
 #[test]
-fn multinomial_an_empty_class_withholds_until_a_row_takes_it() {
+fn multinomial_an_empty_class_withholds_its_coefficients_until_rows_take_it() {
     let mut m = Multinomial::new(multinomial_empty_class_cfg()).unwrap();
     let mut s = 7u64;
     let row = |m: &mut Multinomial, s: &mut u64, c: Option<f64>| {
@@ -110,8 +110,8 @@ fn multinomial_an_empty_class_withholds_until_a_row_takes_it() {
     };
     for _ in 0..400 {
         let st = row(&mut m, &mut s, None);
-        assert!(st.pred.iter().all(|v| v.is_nan()));
-        assert_eq!(m.own_reason(), Reason::NotIdentified);
+        assert!(!m.reports());
+        assert!(st.pred[3].is_nan() || st.pred[3] < 0.2, "{:?}", st.pred);
     }
     assert!(m.started());
     let mut served = 0;

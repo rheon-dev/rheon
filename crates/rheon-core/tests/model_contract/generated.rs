@@ -1378,7 +1378,7 @@ mod generated {
             contract(|| Ordinal::new(cfg.clone()).unwrap(), &rows, split)?;
         }
 
-        /// `fm`, plain, or field-aware under AdaGrad.
+        /// `fm`, plain, or field-aware at a constant rate.
         #[test]
         fn fm(rows in stream(2, false), split in 0usize..60, ffm in proptest::bool::ANY) {
             let cfg = if ffm { fm_ffm_cfg() } else { fm_cfg() };

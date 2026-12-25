@@ -803,8 +803,8 @@ fn a_warm_up_is_refused_where_one_field_could_not_have_been_written() {
     let good = warmed(5, 1, |i| i as f64, |_| 1.0);
     assert!(good.has_shape(2));
     assert!(!good.has_shape(3));
-    type Spoil = fn(&mut ScaleWarmup);
-    let breaks: [(&str, Spoil); 9] = [
+    type Break = (&'static str, fn(&mut ScaleWarmup));
+    let breaks: [Break; 9] = [
         ("w_sum", |w| w.w_sum = f64::INFINITY),
         ("w_sum", |w| w.w_sum = -1.0),
         ("q_sum", |w| w.q_sum = f64::INFINITY),

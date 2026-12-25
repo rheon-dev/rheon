@@ -4,11 +4,14 @@ bank.
 The arithmetic is held in the core (``crates/rheon-core/tests/sgt_oracle.rs``
 and the modules' own tests: the gradient and Hessian statistics and their
 merge against two-pass sample moments, the loss change and its F-test
-against the paper's equations longhand, the softmax trees of three
-classes). Here:
+against the definitions longhand, the softmax trees of three classes;
+``sgt_units.rs``: the units of the weights, and both sides of each
+threshold). Here:
 
 - two classes take one tree of logits, more take one a class under a
   softmax, and the probabilities sum to 1;
+- a factor on the weights changes no output, alone, under bagging and under
+  boosting;
 - the stream contracts: chunk invariance, null labels, zero-weight rows
   (hard rule 9), save and resume to the bit;
 - refusals;
@@ -27,6 +30,7 @@ import polars as pl
 import pytest
 from river.tree import SGTClassifier
 from river.tree.splitter import DynamicQuantizer
+from scipy import stats
 
 import ledger
 from rheon import polars as rp
@@ -86,6 +90,76 @@ def test_two_classes_take_one_tree_and_three_a_softmax():
     p3 = sum(got.struct.field(f"p_{c}") for c in "abc")
     np.testing.assert_allclose(p3.drop_nulls().to_numpy(), 1.0, atol=1e-12)  # type: ignore[union-attr]
     assert _accuracy(got, three) > 0.9
+
+
+@pytest.mark.parametrize("wrapper", [None, "bagging", "boosting"])
+def test_a_factor_on_the_weights_changes_nothing(wrapper: str | None):
+    df = _rule(7, n=1_500)
+
+    def probs(df: pl.DataFrame) -> np.ndarray:
+        if wrapper is None:
+            spec = _clf(weight="w")
+        else:
+            build = getattr(rp.spec, f"online_{wrapper}_classifier")
+            spec = build(
+                "m",
+                features=FEATURES,
+                label="lab",
+                classes=["no", "yes"],
+                weight="w",
+                base={"type": "sgt_classifier", "delta": 0.01, "grace_period": 50.0},
+                n_models=3,
+                seed=5,
+            )
+        return rp.ModelBank([spec]).fit_predict(df)["m"].struct.field("p_yes").to_numpy()
+
+    one = probs(df)
+    assert np.nanstd(one) > 0.1  # it learned: the probabilities differ by row
+    for c in (1e-6, 1e-3, 0.3, 7.0, 1e3, 1e6):
+        got = probs(df.with_columns(pl.col("w") * c))
+        np.testing.assert_allclose(got, one, rtol=0.0, atol=1e-12)
+
+
+@pytest.mark.parametrize("side", [1.0 - 1e-6, 1.0 + 1e-6])
+@pytest.mark.parametrize(("few", "many"), [(1, 7), (8, 3)])
+def test_a_leaf_splits_where_both_of_scipys_t_tests_pass(few: int, many: int, side: float):
+    # A side of 20 rows, `few` of them 1, and one of 100, `many` in 20. At a
+    # logit f, p its rate, a row has g = p - label and h = p (1 - p). The
+    # leaf's own step is u, a side's v, and the slope of a row's loss from the
+    # one to the other d = (v - u)(g + u h). One test is scipy's that d averages
+    # 0; the other scipy's of two samples of one variance, on the sides' g,
+    # the harder where the fewer rows are nearly all of one class. A level a
+    # millionth above the larger p splits the leaf, a millionth below leaves it.
+    x = np.repeat([0.0, 1.0], [20, 100])
+    label = np.append(np.arange(20) < few, np.arange(100) % 20 < many).astype(int)
+    f, lam = np.log(label.mean() / (1.0 - label.mean())) + 0.1, 0.25
+    p = 1.0 / (1.0 + np.exp(-f))
+    g, h = p - label, p * (1.0 - p)
+    u = -g.mean() / (h + lam)
+    step = {v: -g[x == v].mean() / (h + lam) for v in (0.0, 1.0)}
+    d = (np.where(x == 1.0, step[1.0], step[0.0]) - u) * (g + u * h)
+    rows = stats.ttest_1samp(d, 0.0).pvalue
+    one_law = stats.ttest_ind(g[x == 0.0], g[x == 1.0]).pvalue
+    assert (one_law > 1.5 * rows) if few < many else (rows > 1.5 * one_law)
+    # The leaf's own test fails at either level, so what is left stays at f.
+    level = max(rows, one_law)
+    assert d.mean() < 0.0 and stats.ttest_1samp(g, 0.0).pvalue > 1.1 * level
+    names = np.where(np.append(label, 0) == 1, "yes", "no")
+    df = pl.DataFrame({"x0": np.append(x, 1.0), "lab": names})
+    spec = rp.spec.sgt_classifier(
+        "m",
+        features=["x0"],
+        label="lab",
+        classes=["no", "yes"],
+        delta=level * side,
+        grace_period=120.0,
+        init_pred=f,
+        lambda_value=lam,
+        gamma=0.0,
+    )
+    got = rp.ModelBank([spec]).fit_predict(df)["m"].struct.field("p_yes")[120]
+    logit = f + (step[1.0] if side > 1.0 else 0.0)
+    assert got == pytest.approx(1.0 / (1.0 + np.exp(-logit)), rel=1e-12)
 
 
 def test_chunks_nulls_and_zero_weights_change_nothing():

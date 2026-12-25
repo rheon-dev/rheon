@@ -616,6 +616,9 @@ impl Including<'_> {
 pub(crate) const SMALL_SHARE: f64 = 1.0 / 1024.0;
 
 #[cfg(test)]
+mod step_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::EwCov;

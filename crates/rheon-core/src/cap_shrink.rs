@@ -48,3 +48,7 @@ mod tests {
         assert_eq!(least_cap(500, |_| false), 500);
     }
 }
+
+#[cfg(test)]
+#[path = "cap_shrink_tests.rs"]
+mod refusal_tests;
