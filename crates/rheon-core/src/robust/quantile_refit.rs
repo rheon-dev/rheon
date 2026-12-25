@@ -143,6 +143,10 @@ pub(super) struct PassTrace {
     pub(super) done: bool,
     /// The damped step: none if not taken, else whether it was halved.
     pub(super) damped: Option<bool>,
+    /// Whether the halved steps had stalled at this one.
+    pub(super) stalled: bool,
+    /// Whether no step along the damped direction lowered `F`.
+    pub(super) rejected: bool,
 }
 
 #[cfg(test)]
@@ -473,6 +477,8 @@ impl Robust {
                                 last_damped = None;
                                 false
                             };
+                            #[cfg(test)]
+                            trace(|t| t.stalled = damped_done);
                             spare = b;
                             beta = Some(c);
                             if accel_maj {
@@ -488,7 +494,7 @@ impl Robust {
                         }
                         None => {
                             #[cfg(test)]
-                            trace(|t| t.damped = Some(true));
+                            trace(|t| (t.damped, t.rejected) = (Some(true), true));
                             beta = Some(b);
                             if !force_cap() {
                                 break;

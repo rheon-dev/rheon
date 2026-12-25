@@ -205,3 +205,22 @@ crates/rheon-core/src/robust/quantile_refit.rs:361:42: replace match guard accel
 crates/rheon-core/src/robust/quantile_refit.rs:398:24: replace match guard !done && (accel_maj || matches!(pass, Pass::Newton(_))) with true in Robust::refit_quantile
 crates/rheon-core/src/robust/quantile_refit.rs:398:24: replace match guard !done && (accel_maj || matches!(pass, Pass::Newton(_))) with false in Robust::refit_quantile
 crates/rheon-core/src/robust/quantile_refit.rs:750:19: replace < with <= in blended_row
+crates/rheon-core/src/robust/quantile_refit.rs:283:89: replace * with + in Robust::refit_quantile
+crates/rheon-core/src/robust/quantile_refit.rs:289:43: replace * with + in Robust::refit_quantile
+crates/rheon-core/src/robust/quantile_refit.rs:289:79: replace * with + in Robust::refit_quantile
+crates/rheon-core/src/robust/quantile_refit.rs:412:44: replace * with + in Robust::refit_quantile
+crates/rheon-core/src/robust/quantile_refit.rs:282:51: replace * with / in Robust::refit_quantile
+crates/rheon-core/src/robust/quantile_refit.rs:283:89: replace * with / in Robust::refit_quantile
+crates/rheon-core/src/robust/quantile_refit.rs:289:79: replace * with / in Robust::refit_quantile
+crates/rheon-core/src/robust/quantile_refit.rs:412:44: replace * with / in Robust::refit_quantile
+crates/rheon-core/src/robust/quantile_refit.rs:288:48: replace - with + in Robust::refit_quantile
+crates/rheon-core/src/robust/quantile_refit.rs:288:48: replace - with / in Robust::refit_quantile
+crates/rheon-core/src/robust/quantile_refit.rs:352:63: replace && with || in Robust::refit_quantile
+crates/rheon-core/src/robust/quantile_refit.rs:283:66: replace > with == in Robust::refit_quantile
+crates/rheon-core/src/robust/quantile_refit.rs:283:66: replace > with < in Robust::refit_quantile
+crates/rheon-core/src/robust/quantile_refit.rs:289:71: replace >= with < in Robust::refit_quantile
+crates/rheon-core/src/robust/quantile_refit.rs:291:50: replace != with == in Robust::refit_quantile
+crates/rheon-core/src/robust/quantile_refit.rs:294:43: replace != with == in Robust::refit_quantile
+crates/rheon-core/src/robust/quantile_refit.rs:417:47: delete ! in Robust::refit_quantile
+crates/rheon-core/src/robust/quantile_refit.rs:423:32: delete ! in Robust::refit_quantile
+crates/rheon-core/src/robust/quantile_refit.rs:361:42: replace match guard accel_maj with true in Robust::refit_quantile
