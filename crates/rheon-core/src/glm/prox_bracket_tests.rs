@@ -59,3 +59,46 @@ fn a_step_at_the_roots_rounding_is_a_few_ulps() {
     let ulps = ROOT_ROUNDING / f64::EPSILON;
     assert!((4.0..=1024.0).contains(&ulps), "{ulps}");
 }
+
+/// The bisection stops an ulp of `ln u` out, hundreds of ulps of `u` where
+/// `ln u` is in the hundreds; a Newton step then lands on the root. At
+/// `m = 1` the root is the quadratic's, here near `10¹⁵⁰`, where its terms
+/// are all of one size.
+#[test]
+fn the_bracketed_root_is_polished_to_its_last_bits() {
+    let golden = 0.5 * (1.0 + 5.0_f64.sqrt());
+    for (a, c, want) in [
+        (0.0, 1e300, 1e150),
+        (1e150, 1e300, golden * 1e150),
+        (-1e150, 1e300, (golden - 1.0) * 1e150),
+        (0.0, 1e-300, 1e-150),
+    ] {
+        let got = prox_root_bracketed(a, c, 1.0).unwrap();
+        assert!(
+            (got.u / want - 1.0).abs() <= 4.0 * f64::EPSILON,
+            "a {a:e} c {c:e}: {:e} for {want:e}",
+            got.u
+        );
+    }
+}
+
+/// The passes a bisection reports are its halvings: some fifty over a bracket
+/// as wide as `a` of 10 leaves.
+#[test]
+fn the_bracket_reports_its_halvings() {
+    let got = prox_root_bracketed(10.0, 1.0, 1.0).unwrap();
+    assert!((40..=64).contains(&got.passes), "{got:?}");
+}
+
+/// Where `c y` or `r − a` is past the doubles the Poisson identity root is
+/// read another way: both roots are ordinary numbers.
+#[test]
+fn the_poisson_identity_root_holds_where_its_terms_overflow() {
+    let golden = 0.5 * (1.0 + 5.0_f64.sqrt());
+    // `c y = 10⁴²⁰`: `u² − (η − c) u − c y` with `η − c` near `√(c y)`.
+    let got = poisson_identity_root(1e210, 1e120, 1e300).unwrap();
+    assert!((got.u / (golden * 1e210) - 1.0).abs() < 1e-12, "{got:?}");
+    // `r − a` near `3.4·10³⁰⁸` while `2 c y` is finite: the root is near `y`.
+    let got = poisson_identity_root(1.0, 1.7e308, 1e-10).unwrap();
+    assert!((got.u / 1e-10 - 1.0).abs() < 1e-12, "{got:?}");
+}
