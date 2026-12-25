@@ -783,6 +783,9 @@ mod tests {
                 aged.push((vec![0.0, 1e77], 1.0, 1.0));
                 aged.push((vec![1e39, 1e39], 1.0, 1.0));
                 aged.push((vec![1e14, 1e14], 1.0, 1e100));
+                // The feature's `w x²` alone is past: its `w x⁴` and `w e⁴`
+                // are held.
+                aged.push((vec![1e-5, 0.0], 1e-5, 1e170));
                 kept.push((vec![1e38, 1e38], 1.0, 1.0));
                 kept.push((vec![1e13, 1e13], 1.0, 1e100));
             } else {
@@ -793,9 +796,6 @@ mod tests {
                 kept.push((vec![1e38, -1e38], 1.0, 1.0));
                 kept.push((vec![1e13, 0.0], 1.0, 1e100));
             }
-            // The feature's `w x²` alone is past: its `w x⁴` and `w e⁴`
-            // are held.
-            aged.push((vec![1e-5, 0.0], 1e-5, 1e170));
             for (x, e, w) in aged {
                 let mut got = t.clone();
                 got.update(&x, e, 0.5, w);
