@@ -1697,14 +1697,14 @@ functions or window operators, outside the `Moves:` grammar.
 - **`bocpd` scores a row to full precision at a huge
   `degrees_of_freedom_prior`.** A run's Student-t density was taken as the
   difference of two log gammas of its degrees of freedom `nu` (the prior's
-  plus the run's weight), and as `ln(1 + q / nu)`: noise of 1e-7 nats a row at
-  `nu` of 1e8, 8e-5 at 1e10 and 8e-3 at 1e12, a wrong `loglik` from 1e14, and
+  plus the run's weight), and as `ln(1 + q / nu)`: up to 5e-7 nats a row off
+  at `nu` of 1e8, 8e-5 at 1e10 and 8e-3 at 1e12, a wrong `loglik` from 1e14, and
   from about 1e16 a break that is never seen. From `nu` of 67,108,864 (2^26)
   both are now taken in a form that cancels nothing, within 1e-10 of scipy's
   Student t at every `nu` from 1e8 to 1e100. Below it no output moves. A
   saved state past it goes on from the fit as saved, each row's `loglik`
-  within 4e-7 of what 2.2.0 gave up to 2e8, and beyond by 2.2.0's own error
-  above. Moves: `bocpd.*`.
+  within 4e-7 a feature of what 2.2.0 gave up to 1e8, within 7e-7 a feature
+  from there to 2e8, and beyond by 2.2.0's own error above. Moves: `bocpd.*`.
 
 - **A saved bank with a setting a later version refuses loads.** A load
   checks a bank's specs as a new bank does, so a check added since a release
