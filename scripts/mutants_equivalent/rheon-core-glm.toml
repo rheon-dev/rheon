@@ -871,3 +871,20 @@ line_has = "let a = if y > 0.0 {"
 why = """`y = 0` reaches the line only where the family takes it, a Tweedie power \
 under 2 (the call is on a row whose target passed `Family::takes`), and there \
 `0^(2−p)` is 0 and `a` is 0 either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "solve_held"
+mutation = "replace > with >="
+line_has = "if held > 0.0 && pen.first() == Some(&0.0) {"
+why = """`held = 0` then writes `pen[0] = 0`, what it holds already, and solves \
+the same system again, which fails as it did, so the answer is `None` and \
+`pen` is as it came, both ways; `held` is never negative"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "Glm::decay_share"
+mutation = "replace > with >="
+line_has = "if w > 0.0 && lam * w + weight != weight {"
+why = """at `w = 0` the second clause is `weight != weight`, false, so the \
+branch is not taken either way; a target's weight is never negative"""

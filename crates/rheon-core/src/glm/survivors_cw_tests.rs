@@ -526,3 +526,157 @@ fn a_buffer_of_no_weight_penalizes_each_slope_by_the_ridge() {
         [0.0, 2.5, 2.5]
     );
 }
+
+/// A feature constant over a buffer's rows has no spread, whatever the
+/// rounding of its weighted mean leaves (`4.9e-32` at 1.3 under weights
+/// 0.1, 0.2, 0.3): its slope takes `R` itself, and one that varies `R` times
+/// its spread about the weighted mean.
+#[test]
+fn a_constant_features_slope_takes_the_ridge_whatever_its_means_rounding() {
+    let cfg = GlmCfg {
+        standardize: Some(true),
+        ridge: 2.5,
+        ..cfg_of(GlmFamily::Poisson, 2, 6)
+    };
+    let weights = [0.1_f64, 0.2, 0.3];
+    let xs = [-1.0_f64, 0.5, 2.0];
+    let rows: Vec<f64> = (0..3).flat_map(|i| [1.3, xs[i], 1.0, weights[i]]).collect();
+    let pen = buffer_penalties_at(&cfg, &rows, 2, 1.0);
+    let sv: f64 = weights.iter().sum();
+    let mean: f64 = (0..3).map(|i| weights[i] * xs[i]).sum::<f64>() / sv;
+    let spread: f64 = (0..3)
+        .map(|i| weights[i] * (xs[i] - mean).powi(2))
+        .sum::<f64>()
+        / sv;
+    assert_eq!(pen[..2], [0.0, 2.5]);
+    assert!((pen[2] - 2.5 * spread).abs() <= 1e-14 * 2.5 * spread);
+}
+
+/// Where the factor fails with the intercept penalized (the failure is not
+/// the intercept's), there is no solve, and the penalty is left as it came.
+#[test]
+fn a_solve_that_fails_elsewhere_leaves_a_penalized_intercept_as_it_came() {
+    // The second coordinate has no information and no penalty.
+    let a = [4.0, 0.0, 0.0];
+    let mut pen = [1.0, 0.0];
+    let (mut l, mut x) = (Vec::new(), Vec::new());
+    let got = solve_held(&a, &mut pen, 3.0, &[1.0, 1.0], 2, &mut l, &mut x);
+    assert_eq!(got, None);
+    assert_eq!(pen, [1.0, 0.0]);
+}
+
+/// A refit at its room slides under every link defined at 0 (log, logit,
+/// probit, complementary log-log), and commits under the inverse and power
+/// links, whose frozen rows' quadratic stands for nothing away from their
+/// fit.
+#[test]
+fn a_refit_slides_under_a_link_defined_at_zero_alone() {
+    for (family, link, slides) in [
+        (GlmFamily::Poisson, GlmLink::Log, true),
+        (GlmFamily::Binomial, GlmLink::Logit, true),
+        (GlmFamily::Binomial, GlmLink::Probit, true),
+        (GlmFamily::Binomial, GlmLink::CLogLog, true),
+        (GlmFamily::Gamma, GlmLink::Inverse, false),
+        (GlmFamily::Tweedie, GlmLink::Power, false),
+    ] {
+        let mut c = cfg_of(family, 1, 6);
+        c.link = link;
+        let m = Glm::new(c).unwrap();
+        assert_eq!(m.refit_slides(), slides, "{family:?} {link:?}");
+    }
+}
+
+/// A target's coefficient row is written only where there is such a target
+/// and the destination has its length, and nothing is written otherwise.
+#[test]
+fn a_coefficient_row_is_written_only_into_a_slot_of_its_length() {
+    let mut m = Glm::new(GlmCfg {
+        n_targets: 2,
+        ..cfg_of(GlmFamily::Poisson, 2, 0)
+    })
+    .unwrap();
+    m.beta = vec![vec![1.0, 2.0, 3.0], vec![4.0, 5.0, 6.0]];
+    let mut dst = [0.0; 3];
+    assert!(m.coefficient_row_into(1, &mut dst));
+    assert_eq!(dst, [4.0, 5.0, 6.0]);
+    for j in [2, 7] {
+        let mut dst = [9.0; 3];
+        assert!(!m.coefficient_row_into(j, &mut dst));
+        assert_eq!(dst, [9.0; 3]);
+    }
+    for len in [2, 4] {
+        let mut dst = vec![9.0; len];
+        assert!(!m.coefficient_row_into(0, &mut dst));
+        assert_eq!(dst, vec![9.0; len]);
+    }
+}
+
+/// The bytes the refit buffers can hold: rows of `n_features + 2` numbers of
+/// 8 bytes, `refit_rows` of them a target under a count, the room's under
+/// the adaptive refit, `max_state_bytes` under a span, and none with no
+/// refit.
+#[test]
+fn the_refit_reservation_is_the_buffers_of_every_target() {
+    let of = |c: GlmCfg| Glm::new(c).unwrap().refit_reservation();
+    let base = GlmCfg {
+        n_targets: 2,
+        ..cfg_of(GlmFamily::Poisson, 3, 0)
+    };
+    assert_eq!(of(base.clone()), 0);
+    let count = GlmCfg {
+        refit_rows: 7,
+        ..base.clone()
+    };
+    assert_eq!(of(count), 2 * 7 * 5 * 8);
+    let span = GlmCfg {
+        refit_clock: Some(10.0),
+        max_state_bytes: Some(4000),
+        ..base.clone()
+    };
+    assert_eq!(of(span), 4000);
+    // Room for 4000 / (8 · 2 · 5) = 50 rows a target.
+    let adaptive = GlmCfg {
+        adaptive_refit: true,
+        max_state_bytes: Some(4000),
+        ..base
+    };
+    assert_eq!(adaptive.adaptive_cap_rows(), 50);
+    assert_eq!(of(adaptive), 4000);
+}
+
+/// The share of `(G + P)⁻¹` that is the fit's variance under decay, at a row
+/// of weight `w` under a decay factor `λ`: `λ d/w_target`, and 1 where no
+/// row has carried the target or where the history is lost against the row's
+/// weight (`λ w_target + w = w`), read as the history the decay has
+/// forgotten.
+#[test]
+fn the_decay_share_is_one_where_the_history_is_lost_against_the_row() {
+    let share = |w_target: f64, d: f64, lam: f64, weight: f64| {
+        let mut m = Glm::new(cfg_of(GlmFamily::Poisson, 1, 0)).unwrap();
+        m.w_target[0] = w_target;
+        m.w_target_d2[0] = d;
+        m.decay_share(0, lam, weight)
+    };
+    assert_eq!(share(4.0, 2.0, 0.5, 1.0), 0.25);
+    assert_eq!(share(4.0, 2.0, 1.0, 1.0), 0.5);
+    assert_eq!(share(0.0, 0.0, 0.5, 1.0), 1.0);
+    // A history too small to move the row's weight.
+    assert_eq!(share(1e-20, 0.25e-20, 0.5, 1.0), 1.0);
+    // Against a weight of 0 nothing is lost.
+    assert_eq!(share(1e-20, 0.25e-20, 0.5, 0.0), 0.125);
+}
+
+/// Under the inverse and power links a fit gives a mean only where its
+/// predictor, the offset in it, is above 0.
+#[test]
+fn a_fit_gives_a_mean_where_its_predictor_and_offset_are_above_zero() {
+    let mut c = cfg_of(GlmFamily::Gamma, 1, 6);
+    c.link = GlmLink::Inverse;
+    let mut m = Glm::new(c).unwrap();
+    m.beta = vec![vec![1.0, 2.0]];
+    assert!(m.beta_has_mean(0, &[0.5], 0.0), "eta = 2");
+    assert!(m.beta_has_mean(0, &[0.5], -1.5), "eta = 0.5");
+    assert!(!m.beta_has_mean(0, &[0.5], -2.0), "eta = 0");
+    assert!(!m.beta_has_mean(0, &[0.5], -3.0), "eta = -1");
+    assert!(!m.beta_has_mean(0, &[-1.0], 0.0), "eta = -1");
+}

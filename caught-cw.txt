@@ -283,3 +283,97 @@ crates/rheon-core/src/glm.rs:1769:59: replace / with *
 crates/rheon-core/src/glm.rs:1888:9: delete match arm (GlmFamily::Tweedie, GlmLink::Log) in log_link_unit_deviance
 crates/rheon-core/src/glm.rs:1996:11: replace > with >= in at_clip
 crates/rheon-core/src/glm.rs:2065:17: replace && with || in buffer_penalties_at
+crates/rheon-core/src/glm.rs:950:15: replace -= with += in inverse_diagonal
+crates/rheon-core/src/glm.rs:2065:11: replace > with >= in buffer_penalties_at
+crates/rheon-core/src/glm.rs:2073:24: replace += with -= in buffer_penalties_at
+crates/rheon-core/src/glm.rs:2081:20: replace += with -= in buffer_penalties_at
+crates/rheon-core/src/glm.rs:2073:24: replace += with *= in buffer_penalties_at
+crates/rheon-core/src/glm.rs:2081:20: replace += with *= in buffer_penalties_at
+crates/rheon-core/src/glm.rs:2080:27: replace - with + in buffer_penalties_at
+crates/rheon-core/src/glm.rs:2080:27: replace - with / in buffer_penalties_at
+crates/rheon-core/src/glm.rs:2122:5: replace solve_held -> Option<bool> with None
+crates/rheon-core/src/glm.rs:2122:5: replace solve_held -> Option<bool> with Some(true)
+crates/rheon-core/src/glm.rs:2122:5: replace solve_held -> Option<bool> with Some(false)
+crates/rheon-core/src/glm.rs:2125:13: replace > with == in solve_held
+crates/rheon-core/src/glm.rs:2125:13: replace > with < in solve_held
+crates/rheon-core/src/glm.rs:2125:34: replace == with != in solve_held
+crates/rheon-core/src/glm.rs:2141:5: replace waits_for_level -> bool with true
+crates/rheon-core/src/glm.rs:2141:5: replace waits_for_level -> bool with false
+crates/rheon-core/src/glm.rs:2143:9: replace && with || in waits_for_level
+crates/rheon-core/src/glm.rs:2142:9: replace && with || in waits_for_level
+crates/rheon-core/src/glm.rs:2143:31: replace && with || in waits_for_level
+crates/rheon-core/src/glm.rs:2143:12: delete ! in waits_for_level
+crates/rheon-core/src/glm.rs:2143:34: delete ! in waits_for_level
+crates/rheon-core/src/glm.rs:2230:9: replace Glm::take_room_notice -> Option<usize> with None
+crates/rheon-core/src/glm.rs:2230:9: replace Glm::take_room_notice -> Option<usize> with Some(0)
+crates/rheon-core/src/glm.rs:2230:9: replace Glm::take_room_notice -> Option<usize> with Some(1)
+crates/rheon-core/src/glm.rs:2273:9: replace Glm::guarded_rows -> u64 with 0
+crates/rheon-core/src/glm.rs:2273:9: replace Glm::guarded_rows -> u64 with 1
+crates/rheon-core/src/glm.rs:2300:63: replace * with + in Glm::refit_reservation
+crates/rheon-core/src/glm.rs:2300:32: replace * with + in Glm::refit_reservation
+crates/rheon-core/src/glm.rs:2300:28: replace * with + in Glm::refit_reservation
+crates/rheon-core/src/glm.rs:2300:63: replace * with / in Glm::refit_reservation
+crates/rheon-core/src/glm.rs:2300:32: replace * with / in Glm::refit_reservation
+crates/rheon-core/src/glm.rs:2300:28: replace * with / in Glm::refit_reservation
+crates/rheon-core/src/glm.rs:2358:9: replace Glm::waits -> bool with true
+crates/rheon-core/src/glm.rs:2358:9: replace Glm::waits -> bool with false
+crates/rheon-core/src/glm.rs:2364:9: replace Glm::clear_level with ()
+crates/rheon-core/src/glm.rs:2376:9: replace Glm::is_cut -> bool with true
+crates/rheon-core/src/glm.rs:2376:9: replace Glm::is_cut -> bool with false
+crates/rheon-core/src/glm.rs:2380:51: replace && with || in Glm::is_cut
+crates/rheon-core/src/glm.rs:2380:43: delete ! in Glm::is_cut
+crates/rheon-core/src/glm.rs:2386:9: replace Glm::is_fallback -> bool with true
+crates/rheon-core/src/glm.rs:2386:9: replace Glm::is_fallback -> bool with false
+crates/rheon-core/src/glm.rs:2386:51: replace && with || in Glm::is_fallback
+crates/rheon-core/src/glm.rs:2386:43: delete ! in Glm::is_fallback
+crates/rheon-core/src/glm.rs:2392:9: replace Glm::fallback_withheld -> bool with true
+crates/rheon-core/src/glm.rs:2392:9: replace Glm::fallback_withheld -> bool with false
+crates/rheon-core/src/glm.rs:2392:60: replace && with || in Glm::fallback_withheld
+crates/rheon-core/src/glm.rs:2392:29: replace && with || in Glm::fallback_withheld
+crates/rheon-core/src/glm.rs:2399:9: replace Glm::level_waits -> bool with true
+crates/rheon-core/src/glm.rs:2399:9: replace Glm::level_waits -> bool with false
+crates/rheon-core/src/glm.rs:2399:9: delete ! in Glm::level_waits
+crates/rheon-core/src/glm.rs:2409:13: delete match arm (GlmFamily::Poisson, GlmLink::Log) in Glm::second_order
+crates/rheon-core/src/glm.rs:2410:13: delete match arm (GlmFamily::Binomial, GlmLink::Logit) in Glm::second_order
+crates/rheon-core/src/glm.rs:2410:72: replace * with + in Glm::second_order
+crates/rheon-core/src/glm.rs:2419:51: replace * with + in Glm::second_order
+crates/rheon-core/src/glm.rs:2410:72: replace * with / in Glm::second_order
+crates/rheon-core/src/glm.rs:2419:51: replace * with / in Glm::second_order
+crates/rheon-core/src/glm.rs:2410:66: replace - with + in Glm::second_order
+crates/rheon-core/src/glm.rs:2410:66: replace - with / in Glm::second_order
+crates/rheon-core/src/glm.rs:2433:9: replace Glm::decay_share -> f64 with 0.0
+crates/rheon-core/src/glm.rs:2433:9: replace Glm::decay_share -> f64 with 1.0
+crates/rheon-core/src/glm.rs:2433:9: replace Glm::decay_share -> f64 with -1.0
+crates/rheon-core/src/glm.rs:2434:14: replace > with == in Glm::decay_share
+crates/rheon-core/src/glm.rs:2434:14: replace > with < in Glm::decay_share
+crates/rheon-core/src/glm.rs:2434:40: replace != with == in Glm::decay_share
+crates/rheon-core/src/glm.rs:2434:31: replace + with * in Glm::decay_share
+crates/rheon-core/src/glm.rs:2435:17: replace * with + in Glm::decay_share
+crates/rheon-core/src/glm.rs:2435:17: replace * with / in Glm::decay_share
+crates/rheon-core/src/glm.rs:2435:39: replace / with % in Glm::decay_share
+crates/rheon-core/src/glm.rs:2435:39: replace / with * in Glm::decay_share
+crates/rheon-core/src/glm.rs:2447:9: replace Glm::unread_row -> Step with Default::default()
+crates/rheon-core/src/glm.rs:2455:9: replace Glm::unread_prediction -> Step with Default::default()
+crates/rheon-core/src/glm.rs:2470:9: replace Glm::mean_of -> f64 with 0.0
+crates/rheon-core/src/glm.rs:2470:9: replace Glm::mean_of -> f64 with 1.0
+crates/rheon-core/src/glm.rs:2470:9: replace Glm::mean_of -> f64 with -1.0
+crates/rheon-core/src/glm.rs:2473:69: replace + with - in Glm::mean_of
+crates/rheon-core/src/glm.rs:2480:9: replace Glm::beta_has_mean -> bool with false
+crates/rheon-core/src/glm.rs:2480:69: replace + with * in Glm::beta_has_mean
+crates/rheon-core/src/glm.rs:2522:24: replace * with / in Glm::ridge_now
+crates/rheon-core/src/glm.rs:2091:71: replace == with != in buffer_penalties_at
+crates/rheon-core/src/glm.rs:2125:19: replace && with || in solve_held
+crates/rheon-core/src/glm.rs:2238:9: replace Glm::refit_slides -> bool with true
+crates/rheon-core/src/glm.rs:2238:9: replace Glm::refit_slides -> bool with false
+crates/rheon-core/src/glm.rs:2250:9: replace Glm::coefficient_row_into -> bool with true
+crates/rheon-core/src/glm.rs:2250:9: replace Glm::coefficient_row_into -> bool with false
+crates/rheon-core/src/glm.rs:2251:24: replace match guard b.len() == dst.len() with true in Glm::coefficient_row_into
+crates/rheon-core/src/glm.rs:2251:24: replace match guard b.len() == dst.len() with false in Glm::coefficient_row_into
+crates/rheon-core/src/glm.rs:2251:32: replace == with != in Glm::coefficient_row_into
+crates/rheon-core/src/glm.rs:2298:39: replace * with + in Glm::refit_reservation
+crates/rheon-core/src/glm.rs:2434:20: replace && with || in Glm::decay_share
+crates/rheon-core/src/glm.rs:2434:31: replace + with - in Glm::decay_share
+crates/rheon-core/src/glm.rs:2434:27: replace * with + in Glm::decay_share
+crates/rheon-core/src/glm.rs:2434:27: replace * with / in Glm::decay_share
+crates/rheon-core/src/glm.rs:2480:9: replace Glm::beta_has_mean -> bool with true
+crates/rheon-core/src/glm.rs:2480:69: replace + with - in Glm::beta_has_mean
