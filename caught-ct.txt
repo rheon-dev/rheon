@@ -78,3 +78,8 @@ crates/rheon-core/src/holt.rs:805:32: replace > with < in <impl OnlineModel for 
 crates/rheon-core/src/holt.rs:805:32: replace > with >= in <impl OnlineModel for Holt>::target_kish_into
 crates/rheon-core/src/holt.rs:813:9: replace <impl OnlineModel for Holt>::own_reason -> crate::Reason with Default::default()
 crates/rheon-core/src/holt.rs:813:35: replace && with || in <impl OnlineModel for Holt>::own_reason
+crates/rheon-core/src/holt.rs:968:37: replace * with + in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/holt.rs:968:31: replace * with + in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/holt.rs:968:37: replace * with / in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/holt.rs:968:31: replace * with / in <impl OnlineModel for Holt>::step_row_into
+crates/rheon-core/src/holt.rs:968:48: replace * with / in <impl OnlineModel for Holt>::step_row_into
