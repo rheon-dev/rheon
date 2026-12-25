@@ -22,71 +22,10 @@ crates/rheon-core/src/class_risk.rs:143:15: replace == with != in ClassSeGate::i
 crates/rheon-core/src/class_risk.rs:217:38: replace > with >= in ClassRisk::add
 crates/rheon-core/src/ensemble.rs:275:9: replace EnsembleMember::member_hold_row_age with ()
 crates/rheon-core/src/ensemble.rs:406:9: replace <impl EnsembleMember for OnlineModelMember<M>>::member_hold_row_age with ()
-crates/rheon-core/src/ewcov.rs:210:5: replace rank_one_lower_rows with ()
-crates/rheon-core/src/ewcov.rs:278:9: replace <impl CoStep for EachRow>::rank_one with ()
-crates/rheon-core/src/ewcov.rs:825:9: replace EwCov::precision_with_log_det -> Option<(Vec<f64>, f64)> with None
-crates/rheon-core/src/ewcov.rs:825:9: replace EwCov::precision_with_log_det -> Option<(Vec<f64>, f64)> with Some((vec![], 0.0))
-crates/rheon-core/src/ewcov.rs:825:9: replace EwCov::precision_with_log_det -> Option<(Vec<f64>, f64)> with Some((vec![], 1.0))
-crates/rheon-core/src/ewcov.rs:825:9: replace EwCov::precision_with_log_det -> Option<(Vec<f64>, f64)> with Some((vec![], -1.0))
-crates/rheon-core/src/ewcov.rs:825:9: replace EwCov::precision_with_log_det -> Option<(Vec<f64>, f64)> with Some((vec![0.0], 0.0))
-crates/rheon-core/src/ewcov.rs:825:9: replace EwCov::precision_with_log_det -> Option<(Vec<f64>, f64)> with Some((vec![0.0], 1.0))
-crates/rheon-core/src/ewcov.rs:825:9: replace EwCov::precision_with_log_det -> Option<(Vec<f64>, f64)> with Some((vec![0.0], -1.0))
-crates/rheon-core/src/ewcov.rs:825:9: replace EwCov::precision_with_log_det -> Option<(Vec<f64>, f64)> with Some((vec![1.0], 0.0))
-crates/rheon-core/src/ewcov.rs:825:9: replace EwCov::precision_with_log_det -> Option<(Vec<f64>, f64)> with Some((vec![1.0], 1.0))
-crates/rheon-core/src/ewcov.rs:825:9: replace EwCov::precision_with_log_det -> Option<(Vec<f64>, f64)> with Some((vec![1.0], -1.0))
-crates/rheon-core/src/ewcov.rs:825:9: replace EwCov::precision_with_log_det -> Option<(Vec<f64>, f64)> with Some((vec![-1.0], 0.0))
-crates/rheon-core/src/ewcov.rs:825:9: replace EwCov::precision_with_log_det -> Option<(Vec<f64>, f64)> with Some((vec![-1.0], 1.0))
-crates/rheon-core/src/ewcov.rs:825:9: replace EwCov::precision_with_log_det -> Option<(Vec<f64>, f64)> with Some((vec![-1.0], -1.0))
-crates/rheon-core/src/ewcov.rs:1816:9: replace EwCov::rank_one_resolved with ()
-crates/rheon-core/src/ewcov.rs:3798:9: replace EwCovModel::mahal_and_loglik_in -> (f64, f64) with (0.0, 0.0)
-crates/rheon-core/src/ewcov.rs:3798:9: replace EwCovModel::mahal_and_loglik_in -> (f64, f64) with (0.0, 1.0)
-crates/rheon-core/src/ewcov.rs:3798:9: replace EwCovModel::mahal_and_loglik_in -> (f64, f64) with (0.0, -1.0)
-crates/rheon-core/src/ewcov.rs:3798:9: replace EwCovModel::mahal_and_loglik_in -> (f64, f64) with (1.0, 0.0)
-crates/rheon-core/src/ewcov.rs:3798:9: replace EwCovModel::mahal_and_loglik_in -> (f64, f64) with (1.0, 1.0)
-crates/rheon-core/src/ewcov.rs:3798:9: replace EwCovModel::mahal_and_loglik_in -> (f64, f64) with (1.0, -1.0)
-crates/rheon-core/src/ewcov.rs:3798:9: replace EwCovModel::mahal_and_loglik_in -> (f64, f64) with (-1.0, 0.0)
-crates/rheon-core/src/ewcov.rs:3798:9: replace EwCovModel::mahal_and_loglik_in -> (f64, f64) with (-1.0, 1.0)
-crates/rheon-core/src/ewcov.rs:3798:9: replace EwCovModel::mahal_and_loglik_in -> (f64, f64) with (-1.0, -1.0)
-crates/rheon-core/src/ewcov.rs:4287:9: replace EwCovModel::read_into_diag_shrunk with ()
-crates/rheon-core/src/ewm_moments.rs:1037:9: replace Ring::restack with ()
-crates/rheon-core/src/ewm_moments.rs:1037:40: replace * with / in Ring::restack
-crates/rheon-core/src/ewm_moments.rs:1037:32: replace / with % in Ring::restack
-crates/rheon-core/src/ewm_moments.rs:1037:32: replace / with * in Ring::restack
-crates/rheon-core/src/ewm_moments.rs:1539:9: replace EwmMoments::push_ring with ()
-crates/rheon-core/src/ewm_moments.rs:1606:9: replace EwmMoments::learn_row with ()
-crates/rheon-core/src/ewm_moments.rs:2127:9: replace EwmMoments::checked -> Result<Self, crate::StateError> with Ok(Default::default())
-crates/rheon-core/src/ewm_moments.rs:2138:13: replace && with || in EwmMoments::checked
-crates/rheon-core/src/ewm_moments.rs:2137:13: replace && with || in EwmMoments::checked
-crates/rheon-core/src/ewm_moments.rs:2137:23: replace <= with > in EwmMoments::checked
-crates/rheon-core/src/ewm_moments.rs:2138:31: replace != with == in EwmMoments::checked
-crates/rheon-core/src/ewm_moments.rs:2138:23: replace % with / in EwmMoments::checked
-crates/rheon-core/src/ewm_moments.rs:2138:23: replace % with + in EwmMoments::checked
-crates/rheon-core/src/ewridge.rs:2063:9: replace EwRidge::solve_in with ()
-crates/rheon-core/src/ewridge.rs:3311:9: replace EwRidge::solve_centred -> Option<Solved> with None
-crates/rheon-core/src/ewridge.rs:3311:9: replace EwRidge::solve_centred -> Option<Solved> with Some(Default::default())
-crates/rheon-core/src/ewridge.rs:4620:5: replace fill_nan with ()
-crates/rheon-core/src/ewridge.rs:4626:9: delete match arm [a, b, c, d] in fill_nan
-crates/rheon-core/src/ewridge.rs:4971:9: replace EwRidge::commit_step_priors -> bool with true
-crates/rheon-core/src/ewridge.rs:4971:9: replace EwRidge::commit_step_priors -> bool with false
-crates/rheon-core/src/ewridge.rs:4971:46: replace && with || in EwRidge::commit_step_priors
-crates/rheon-core/src/ewridge.rs:4971:49: delete ! in EwRidge::commit_step_priors
-crates/rheon-core/src/ewridge.rs:4989:13: replace && with || in EwRidge::commit_step_priors
-crates/rheon-core/src/ewridge.rs:4991:21: replace != with == in EwRidge::commit_step_priors
-crates/rheon-core/src/ewridge.rs:5478:9: replace <impl OnlineModel for EwRidge>::step_row_into with ()
-crates/rheon-core/src/ewridge.rs:5686:55: replace && with || in <impl OnlineModel for EwRidge>::step_row_into
-crates/rheon-core/src/ewridge.rs:5722:13: replace || with && in <impl OnlineModel for EwRidge>::step_row_into
-crates/rheon-core/src/ewridge.rs:5721:13: replace || with && in <impl OnlineModel for EwRidge>::step_row_into
-crates/rheon-core/src/ftrl.rs:588:9: replace Ftrl::weight_of -> f64 with 0.0
-crates/rheon-core/src/ftrl.rs:588:9: replace Ftrl::weight_of -> f64 with 1.0
-crates/rheon-core/src/ftrl.rs:588:9: replace Ftrl::weight_of -> f64 with -1.0
-crates/rheon-core/src/ftrl.rs:1453:9: replace <impl OnlineModel for Ftrl>::hold_row_age with ()
-crates/rheon-core/src/ftrl.rs:1466:9: replace <impl OnlineModel for Ftrl>::step_row_into with ()
 crates/rheon-core/src/gw_metrics.rs:306:25: replace > with >= in GwState::try_new_unchecked
 crates/rheon-core/src/gw_metrics.rs:386:31: replace < with <= in GwState::step_with
 crates/rheon-core/src/gw_metrics.rs:449:62: replace + with - in GwState::centre
 crates/rheon-core/src/gw_metrics.rs:449:58: replace * with / in GwState::centre
-crates/rheon-core/src/hmm.rs:3123:9: replace <impl crate::OnlineModel for Hmm>::restore -> Result<Self, crate::StateError> with Ok(Default::default())
-crates/rheon-core/src/hmm.rs:3175:21: delete match arm (None, None) in <impl crate::OnlineModel for Hmm>::restore
 crates/rheon-core/src/arf/classifier.rs:1413:9: replace ArfClfMember::caps_beside -> (u64, u64) with (0, 0)
 crates/rheon-core/src/arf/classifier.rs:1413:9: replace ArfClfMember::caps_beside -> (u64, u64) with (0, 1)
 crates/rheon-core/src/arf/classifier.rs:1413:9: replace ArfClfMember::caps_beside -> (u64, u64) with (1, 0)
@@ -177,34 +116,3 @@ crates/rheon-core/src/ensemble/pool_calibrator.rs:368:51: replace / with % in Po
 crates/rheon-core/src/ensemble/pool_calibrator.rs:368:51: replace / with * in PoolCalibrator::learn_with
 crates/rheon-core/src/ensemble/pool_calibrator.rs:368:46: replace * with + in PoolCalibrator::learn_with
 crates/rheon-core/src/ensemble/pool_calibrator.rs:368:46: replace * with / in PoolCalibrator::learn_with
-crates/rheon-core/src/ewcov/lower.rs:298:9: replace LowerTriangle::upper_rows_corr with ()
-crates/rheon-core/src/ewm_moments/layout.rs:506:9: replace Summary::unscaled -> Self with Default::default()
-crates/rheon-core/src/ewm_moments/layout.rs:578:9: replace Summary::row_at_scale with ()
-crates/rheon-core/src/ewridge/inflation.rs:50:9: replace EwRidge::inflation_unless_moot -> bool with true
-crates/rheon-core/src/ewridge/inflation.rs:50:9: replace EwRidge::inflation_unless_moot -> bool with false
-crates/rheon-core/src/ewridge/inflation.rs:129:9: replace EwRidge::solved_with_prior -> bool with true
-crates/rheon-core/src/ewridge/inflation.rs:129:9: replace EwRidge::solved_with_prior -> bool with false
-crates/rheon-core/src/ewridge/inflation.rs:141:20: replace >= with < in EwRidge::solved_with_prior
-crates/rheon-core/src/ewridge/inflation.rs:151:9: replace EwRidge::form_of -> crate::InflationForm with Default::default()
-crates/rheon-core/src/ewridge/inflation.rs:162:9: replace EwRidge::read_under_prior -> bool with true
-crates/rheon-core/src/ewridge/inflation.rs:162:9: replace EwRidge::read_under_prior -> bool with false
-crates/rheon-core/src/ewridge/inflation.rs:162:27: replace <= with > in EwRidge::read_under_prior
-crates/rheon-core/src/ewridge/inflation.rs:172:9: replace EwRidge::fit_under_prior -> bool with true
-crates/rheon-core/src/ewridge/inflation.rs:172:9: replace EwRidge::fit_under_prior -> bool with false
-crates/rheon-core/src/ewridge/inflation.rs:174:13: replace && with || in EwRidge::fit_under_prior
-crates/rheon-core/src/ewridge/inflation.rs:174:41: replace / with % in EwRidge::fit_under_prior
-crates/rheon-core/src/ewridge/inflation.rs:174:41: replace / with * in EwRidge::fit_under_prior
-crates/rheon-core/src/ewridge/settle.rs:822:9: replace same_copy_tests::refusal -> Option<String> with None
-crates/rheon-core/src/ewridge/settle.rs:822:9: replace same_copy_tests::refusal -> Option<String> with Some(String::new())
-crates/rheon-core/src/ewridge/settle.rs:822:9: replace same_copy_tests::refusal -> Option<String> with Some("xyzzy".into())
-crates/rheon-core/src/ewridge/warmup.rs:189:9: replace EwRidge::sig2_deflators -> Sig2Deflators with Default::default()
-crates/rheon-core/src/ewridge/warmup.rs:189:12: delete ! in EwRidge::sig2_deflators
-crates/rheon-core/src/ewridge/warmup.rs:245:9: replace EwRidge::eps_of -> f64 with 0.0
-crates/rheon-core/src/ewridge/warmup.rs:245:9: replace EwRidge::eps_of -> f64 with 1.0
-crates/rheon-core/src/ewridge/warmup.rs:245:9: replace EwRidge::eps_of -> f64 with -1.0
-crates/rheon-core/src/ewridge/warmup.rs:287:9: replace EwRidge::spread_eps_into -> bool with true
-crates/rheon-core/src/ewridge/warmup.rs:287:9: replace EwRidge::spread_eps_into -> bool with false
-crates/rheon-core/src/ewridge/warmup.rs:287:12: delete ! in EwRidge::spread_eps_into
-crates/rheon-core/src/gramfit/shard_merge.rs:1486:5: replace merge_rls -> Result<Rls, String> with Ok(Default::default())
-crates/rheon-core/src/hmm/switching.rs:1110:9: replace Hmm::sw_restored -> Result<Self, crate::StateError> with Ok(Default::default())
-crates/rheon-core/src/hmm/switching.rs:1121:13: delete match arm (None, None) in Hmm::sw_restored
