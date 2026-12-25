@@ -1,3 +1,0 @@
-crates/rheon-polars/src/windows.rs:4187:29: delete field w from struct Acc expression in close
-crates/rheon-polars/src/windows/acc.rs:126:26: delete field n from struct Acc expression in Acc::plus_point
-crates/rheon-polars/src/windows/read.rs:54:17: delete field w from struct Acc expression in fill_forward
