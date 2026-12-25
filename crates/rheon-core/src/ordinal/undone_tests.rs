@@ -134,7 +134,11 @@ fn rnd(s: &mut u64) -> f64 {
 
 #[test]
 fn scratch_scan() {
-    for link in [OrdinalLink::Logit, OrdinalLink::Probit, OrdinalLink::Cloglog] {
+    for link in [
+        OrdinalLink::Logit,
+        OrdinalLink::Probit,
+        OrdinalLink::Cloglog,
+    ] {
         for hl in [2.0, 20.0] {
             for ridge in [1.0, 1e-3, 1e-14] {
                 for ws in [1.0, 1e-50] {
@@ -155,14 +159,28 @@ fn scratch_scan() {
                             for i in 0..300 {
                                 let x = 2.0 * rnd(&mut s) - 1.0;
                                 let z = x + rnd(&mut s) - 0.5;
-                                let c = if z > 0.4 { 2.0 } else if z < -0.4 { 0.0 } else { 1.0 };
+                                let c = if z > 0.4 {
+                                    2.0
+                                } else if z < -0.4 {
+                                    0.0
+                                } else {
+                                    1.0
+                                };
                                 let w = if i == 200 { ws * heavy } else { ws };
                                 let (f, ins) = (m.solve_failures, m.start.installed);
                                 m.step(&[x], &[Some(c)], 1.0, w);
-                                if ins && m.start.installed && m.solve_failures > f && !m.work.read_ok {
+                                if ins
+                                    && m.start.installed
+                                    && m.solve_failures > f
+                                    && !m.work.read_ok
+                                {
                                     n += 1;
                                     first.get_or_insert((seed, i, m.start.done));
-                                } else if n > 0 && m.start.installed && m.work.read_ok && m.solve_failures == f {
+                                } else if n > 0
+                                    && m.start.installed
+                                    && m.work.read_ok
+                                    && m.solve_failures == f
+                                {
                                     back += 1;
                                     break;
                                 }
@@ -172,7 +190,9 @@ fn scratch_scan() {
                             rows += n;
                         }
                         if hit > 0 {
-                            println!("SCAN {link:?} hl {hl} ridge {ridge:e} w {ws:e} heavy {heavy:e}: {hit} of 400 ({done} started), {rows} rows, {back} taken after, first {first:?}");
+                            println!(
+                                "SCAN {link:?} hl {hl} ridge {ridge:e} w {ws:e} heavy {heavy:e}: {hit} of 400 ({done} started), {rows} rows, {back} taken after, first {first:?}"
+                            );
                         }
                     }
                 }
