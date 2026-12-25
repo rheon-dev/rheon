@@ -556,3 +556,21 @@ crates/rheon-core/src/robust.rs:4982:34: replace == with != in <impl OnlineModel
 crates/rheon-core/src/robust.rs:4982:67: replace <= with > in <impl OnlineModel for Robust>::restore
 crates/rheon-core/src/robust.rs:4984:20: delete ! in <impl OnlineModel for Robust>::restore
 crates/rheon-core/src/robust.rs:4711:9: replace <impl OnlineModel for Robust>::state -> State with Default::default()
+crates/rheon-core/src/robust.rs:3640:9: replace Robust::flush_spread_scale with ()
+crates/rheon-core/src/robust.rs:3683:24: replace > with < in Robust::refresh_spread_scale
+crates/rheon-core/src/robust.rs:3683:24: replace > with == in Robust::refresh_spread_scale
+crates/rheon-core/src/robust.rs:3870:32: replace * with + in Robust::band_step
+crates/rheon-core/src/robust.rs:3870:68: replace + with * in Robust::band_step
+crates/rheon-core/src/robust.rs:3876:32: replace * with + in Robust::band_step
+crates/rheon-core/src/robust.rs:3876:48: replace / with * in Robust::band_step
+crates/rheon-core/src/robust.rs:3906:70: replace / with % in Robust::move_band_system
+crates/rheon-core/src/robust.rs:3906:70: replace / with * in Robust::move_band_system
+crates/rheon-core/src/robust.rs:3942:26: replace && with || in Robust::sum_unit
+crates/rheon-core/src/robust.rs:3942:31: replace > with >= in Robust::sum_unit
+crates/rheon-core/src/robust.rs:4160:9: replace <impl OnlineModel for Robust>::min_weight_kish -> bool with true
+crates/rheon-core/src/robust.rs:4160:9: replace <impl OnlineModel for Robust>::min_weight_kish -> bool with false
+crates/rheon-core/src/robust.rs:4164:9: replace <impl OnlineModel for Robust>::set_min_weight_kish with ()
+crates/rheon-core/src/robust.rs:4670:26: delete ! in <impl OnlineModel for Robust>::step_row_into
+crates/rheon-core/src/robust.rs:4675:43: delete ! in <impl OnlineModel for Robust>::step_row_into
+crates/rheon-core/src/robust.rs:4675:51: replace && with || in <impl OnlineModel for Robust>::step_row_into
+crates/rheon-core/src/robust.rs:4696:9: replace <impl OnlineModel for Robust>::predict_with_floor -> Step with Default::default()
