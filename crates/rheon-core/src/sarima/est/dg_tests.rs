@@ -577,9 +577,10 @@ fn scaling_down_keeps_every_positive_weight_positive() {
     est.buf.push(1.0, 3.0, None, 0);
     est.buf.push_unseen(0);
     est.buf.push_break(0);
+    est.buf.push(f64::NAN, 0.0, None, 0);
     (est.sw, est.sw2) = (3.0, 9.0);
     est.scale_down(3);
-    assert_eq!(est.buf.weight, [0.375, -1.0, f64::NEG_INFINITY]);
+    assert_eq!(est.buf.weight, [0.375, -1.0, f64::NEG_INFINITY, 0.0]);
     assert_eq!((est.sw, est.sw2), (0.375, 0.140_625));
     let mut est = Est::new();
     est.buf.push(1.0, 1.0, None, 0);
@@ -633,7 +634,7 @@ fn a_buffer_at_its_cap_drops_its_oldest_entry() {
     let shape = shape(0, 0, 0, 0, 0);
     let at = gate(f64::INFINITY, 2, false);
     let mut est = Est::new();
-    for weight in [1.0, 2.0, 3.0] {
+    for weight in [4.0, 2.0, 3.0] {
         est.buffer(&shape, Some(0.0), weight, None, &at);
     }
     assert_eq!(est.buf.weight, [2.0, 3.0]);
@@ -767,6 +768,37 @@ fn the_running_gate_refuses_a_variance_of_0() {
     run.sigma2 = 0.0;
     assert_eq!(
         run.gate(&shape, 1e9, &mut work),
+        Some(SarimaWait::NotIdentified)
+    );
+}
+
+/// Kish's count of 0 or past a double determines nothing, even where no
+/// coefficient is read at all: a regressor that is always 0 is skipped, so
+/// the count alone holds the gate.
+#[test]
+fn the_running_gate_refuses_a_count_of_rows_that_is_none() {
+    let dead = shape(1, 0, 0, 0, 0);
+    let mut run = regression_run(true);
+    run.x = vec![0.0];
+    run.rm = vec![1.0];
+    run.xm = vec![0.0, 0.0];
+    run.rings = Rings::new(&dead);
+    let mut work = Work::default();
+    assert_eq!(run.gate(&dead, 1e9, &mut work), None);
+    run.v2 = Some(0.0);
+    assert_eq!(
+        run.gate(&dead, 1e9, &mut work),
+        Some(SarimaWait::NotIdentified)
+    );
+    let ar = shape(0, 1, 0, 0, 0);
+    let mut run = regression_run(true);
+    run.x = vec![0.3];
+    run.rm = vec![1.0];
+    run.xm = Vec::new();
+    run.rings = Rings::new(&ar);
+    (run.v, run.v2) = (1e200, Some(1e-200));
+    assert_eq!(
+        run.gate(&ar, 1e9, &mut work),
         Some(SarimaWait::NotIdentified)
     );
 }
