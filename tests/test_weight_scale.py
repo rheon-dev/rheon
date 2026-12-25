@@ -92,6 +92,13 @@ REACH_EXCEPTIONS = {
     "kalman_shared": "an explicit q is absolute and is not scaled",
 }
 
+#: The specs that move with no ``min_weight`` given, beside the two lists above.
+DEFAULT_FLOOR_EXCEPTIONS = {
+    # A fault, not a choice: its base alone, `ew_class`, reads Kish's size.
+    "online_bagging_classifier": "the ensemble compares the default floor, a count of rows, "
+    "with the raw sum of its weights: it serves early at heavy weights, never at light ones",
+}
+
 SCALE = 100.0
 
 
@@ -173,10 +180,13 @@ def test_only_the_documented_exceptions_move_with_the_weights_scale():
 def test_the_default_floor_reads_no_scale():
     """The default ``min_weight`` is a count of rows, compared with Kish's
     size, which a common factor leaves alone: with none given, the same specs
-    move and no other."""
+    move and no other but ``DEFAULT_FLOOR_EXCEPTIONS``."""
     a, b = _fit(1.0, floor=False), _fit(SCALE, floor=False)
-    reach = {name for name, *_ in probe.REACH + probe.SINCE_2_0}
+    known = {builder for name, builder, *_ in probe.WORKLOAD if name in EXCEPTIONS}
+    listed = EXCEPTIONS.keys() | REACH_EXCEPTIONS.keys() | DEFAULT_FLOOR_EXCEPTIONS.keys()
     moved = {
-        name: f for name, *_ in probe.WORKLOAD if name not in reach and (f := _moved(a, b, name))
+        name: f
+        for name, builder, *_ in probe.WORKLOAD
+        if (name in listed or builder not in known) and (f := _moved(a, b, name))
     }
-    assert set(moved) == set(EXCEPTIONS), {k: v[:4] for k, v in moved.items()}
+    assert set(moved) == listed, {k: v[:4] for k, v in moved.items()}
