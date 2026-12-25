@@ -214,3 +214,34 @@ fn a_read_without_weights_is_withheld_by_the_gate() {
         m.w_d2 = 0.0;
     }));
 }
+
+/// A row exactly `1e300` of the rescaled product's new rows is kept: only one
+/// past it is forgotten.
+#[test]
+fn a_row_at_the_rescaled_products_end_is_kept() {
+    let now = 2f64.powi(-1000);
+    let old = 1e300 * now;
+    let mut m = buffered(&[old, old * 0.5], now);
+    m.renormalize();
+    assert_eq!(m.start.rows.len(), 8);
+    assert_eq!(m.start.rows[3], 1e300);
+}
+
+/// The plateau reads the decay since the last try, `decay / decay_tried`,
+/// and since the row midway to the next, `decay / decay_mid`.
+#[test]
+fn the_plateau_reads_the_decay_since_the_last_try_and_its_midway() {
+    let at = |tried: f64, mid: f64| {
+        let mut m = model(OrdinalCfg::default());
+        m.start.decay = 0.04;
+        m.start.decay_tried = tried;
+        m.start.decay_mid = mid;
+        m.plateaued()
+    };
+    // 0.04 of a row midway kept 0.4: past `0.04^0.65 = 0.12`.
+    assert!(at(1.0, 0.1));
+    // Only 0.4 kept since the last try: not a plateau.
+    assert!(!at(0.1, 0.1));
+    // The midway row kept no more than the try: not one either.
+    assert!(!at(1.0, 1.0));
+}
