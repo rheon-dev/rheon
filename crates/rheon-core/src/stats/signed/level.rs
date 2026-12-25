@@ -36,7 +36,9 @@ thread_local! {
     /// The buckets and points offered to the windows of reads on this thread
     /// ([`Window::take`]).
     static TAKEN: Cell<usize> = const { Cell::new(0) };
+}
 
+#[cfg(test)]
 pub(crate) mod switches {
     thread_local! {
         /// The buckets summed to place a point ([`super::Side32::place`]).
