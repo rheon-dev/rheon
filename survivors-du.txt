@@ -1,13 +1,5 @@
 crates/rheon-core/src/robust/quantile_level.rs:192:33: replace - with + in HeldResiduals::update
 crates/rheon-core/src/robust/quantile_level.rs:192:33: replace - with / in HeldResiduals::update
-crates/rheon-core/src/robust/quantile_level.rs:198:9: replace HeldResiduals::of -> Option<&[f64]> with None
-crates/rheon-core/src/robust/quantile_level.rs:198:9: replace HeldResiduals::of -> Option<&[f64]> with Some(Vec::leak(Vec::new()))
-crates/rheon-core/src/robust/quantile_level.rs:198:9: replace HeldResiduals::of -> Option<&[f64]> with Some(Vec::leak(vec![0.0]))
-crates/rheon-core/src/robust/quantile_level.rs:198:9: replace HeldResiduals::of -> Option<&[f64]> with Some(Vec::leak(vec![1.0]))
-crates/rheon-core/src/robust/quantile_level.rs:198:9: replace HeldResiduals::of -> Option<&[f64]> with Some(Vec::leak(vec![-1.0]))
-crates/rheon-core/src/robust/quantile_level.rs:198:37: replace && with || in HeldResiduals::of
-crates/rheon-core/src/robust/quantile_level.rs:198:23: replace == with != in HeldResiduals::of
-crates/rheon-core/src/robust/quantile_level.rs:198:47: replace == with != in HeldResiduals::of
 crates/rheon-core/src/robust/quantile_level.rs:224:5: replace held_level -> f64 with 0.0
 crates/rheon-core/src/robust/quantile_level.rs:224:5: replace held_level -> f64 with 1.0
 crates/rheon-core/src/robust/quantile_level.rs:224:5: replace held_level -> f64 with -1.0
@@ -16,9 +8,6 @@ crates/rheon-core/src/robust/quantile_level.rs:237:5: replace held_level_in -> f
 crates/rheon-core/src/robust/quantile_level.rs:237:5: replace held_level_in -> f64 with -1.0
 crates/rheon-core/src/robust/quantile_level.rs:245:12: replace -= with += in held_level_in
 crates/rheon-core/src/robust/quantile_level.rs:245:12: replace -= with /= in held_level_in
-crates/rheon-core/src/robust/quantile_level.rs:247:14: replace > with == in held_level_in
-crates/rheon-core/src/robust/quantile_level.rs:247:14: replace > with < in held_level_in
-crates/rheon-core/src/robust/quantile_level.rs:247:14: replace > with >= in held_level_in
 crates/rheon-core/src/robust/quantile_level.rs:247:25: replace * with + in held_level_in
 crates/rheon-core/src/robust/quantile_level.rs:247:25: replace * with / in held_level_in
 crates/rheon-core/src/robust/quantile_level.rs:249:44: replace - with + in held_level_in
