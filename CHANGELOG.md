@@ -1610,7 +1610,9 @@ functions or window operators, outside the `Moves:` grammar.
   the states in reach, theirs came to 0 beside it in the count of transitions.
   The states, the posterior and `weight_sum` took the row, and the counts did
   not. The densities are now compared among the states in reach, as the
-  posterior and the smoother compare them. Under 745 nats the counts were
+  posterior and the smoother compare them. A regression with regimes
+  (`target`) gave up its start's fit on such a row, counted in
+  `solve_failures`, and now fits it. Under 745 nats the counts were
   right, and move by their last bits at most. A saved state loads as before and
   counts so from its next row; what it missed is not made good.
   Moves: `hmm.*`, where a transition is exactly 0.

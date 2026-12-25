@@ -85,25 +85,29 @@ fn the_counts_take_the_rows_transitions_among_the_states_in_reach() {
 }
 
 /// A row so far from every state in reach that none gives it a density is not
-/// read, whether the state out of reach gives it one (`third` at 1e154,
-/// in a model that learns its counts alone) or not: it teaches the counts and
+/// read, whether the state out of reach gives it one (`third` at the row, with
+/// a variance of 1 where theirs are 1e-150) or not: it teaches the counts and
 /// the chain nothing, and the next row is read as ever.
 #[test]
 fn a_row_with_no_density_in_reach_teaches_nothing() {
     for covariance in COVARIANCES {
-        for (third, params) in [(1e154, "t"), (5.0, "t"), (5.0, "tmc")] {
+        for (third, var, params) in [(1e100, 1.0, "t"), (5.0, 1e-150, "t"), (5.0, 1e-150, "tmc")] {
             let mut cfg = chain(covariance, [0.0, 1.0, third], [0.5, 0.5, 0.0]);
+            cfg.precision_prior = 1e-150;
+            cfg.covs = Some(vec![1e-150, 1e-150, var]);
+            if covariance == Covariance::Shared {
+                cfg.covs = Some(vec![1e-150; 3]);
+            }
             cfg.extras = Some(Box::new(HmmCfgExtras {
                 params: Some(params.to_string()),
                 ..Default::default()
             }));
             let mut m = Hmm::new(cfg).unwrap();
-            m.step(&[0.2], &[], 1.0, 1.0);
-            let (a, p, n) = (m.a.clone(), m.filtered().to_vec(), m.n_eff());
-            let out = m.step(&[1.4e154], &[], 1.0, 1.0).pred;
+            let (a, p) = (m.a.clone(), m.filtered().to_vec());
+            let out = m.step(&[1e100], &[], 1.0, 1.0).pred;
             let at = format!("{covariance:?} third={third:e} {params}: {out:?}");
             assert!(out.iter().all(|v| v.is_nan()), "{at}");
-            assert_eq!((&m.a, m.filtered(), m.n_eff()), (&a, &p[..], n), "{at}");
+            assert_eq!((&m.a, m.filtered(), m.n_eff()), (&a, &p[..], 0.0), "{at}");
             assert_eq!(m.solve_failures, 1, "{at}");
             let next = m.step(&[0.8], &[], 1.0, 1.0).pred;
             assert!(next.iter().all(|v| v.is_finite()), "{at} {next:?}");
