@@ -1,0 +1,34 @@
+[[equivalent]]
+file = "crates/rheon-polars/src/windows/acc.rs"
+function = "Acc::plus_point"
+mutation = "delete field n from struct Acc expression"
+line_has = "if self.n == 0.0 {\n            return Acc { n, ..o };"
+why = """`n` here is `self.n + o.n` with `self.n == 0`, which is `o.n`, the field `..o` supplies"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/windows/cross.rs"
+function = "Cross::row"
+mutation = "replace > with >="
+line_has = "if usable_weight(w) && w > 0.0 { w } else { 0.0 },"
+why = """at `w == 0` the arm's value is `w`, 0.0, and the other arm's is 0.0"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/windows.rs"
+function = "Windows::push"
+mutation = "replace || with &&"
+line_has = "|| r.1.session_changed\n"
+why = """the stream's clock reports a session change only where the group's own clock does (an ungrouped stream feeds both the one session, and a grouped one feeds the stream's clock none), and a reset only with a step back, which cannot meet a span past the doubles (a step that long is refused as a step back first): the term `r.1.reset && r.1.session_changed` is never the only true one, and `r.3.session_changed` carries every case"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/windows.rs"
+function = "Windows::push"
+mutation = "replace || with &&"
+line_has = "|| r.1.capped\n"
+why = """the stream's clock is capped only where the group's own is (the group's last row is no later than the stream's, so its gap is no shorter), so `r.3.capped` is true wherever `r.1.capped` is, and the term `r.1.session_changed && r.1.capped` is never the only true one"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/windows.rs"
+function = "Windows::push"
+mutation = "replace || with &&"
+line_has = "|| r.3.reset\n"
+why = """the term `r.1.capped && r.3.reset` loses only a reset of the group's own clock, which needs a step back that no span past the doubles meets (refused as a step back first); and a capped row is carried by `r.3.capped`"""

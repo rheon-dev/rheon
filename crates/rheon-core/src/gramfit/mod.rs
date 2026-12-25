@@ -25,6 +25,8 @@ mod lars_tie_tests;
 mod merge;
 #[cfg(test)]
 mod merge_tests;
+#[cfg(test)]
+mod mutant_tests;
 mod qp;
 mod ridge;
 pub mod shard_merge;

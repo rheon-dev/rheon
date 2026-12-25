@@ -686,19 +686,30 @@ impl StreamPca {
             // largest double from variances of about `1e154` (deviations of
             // `1e77`), and is 0 below about `1e-162`: there, and only there,
             // the norm is taken at `v`'s largest entry, `m √(Σ (v_i / m)²)`.
+            // Below the normal doubles `|v|²`, and `|v|` after it, keep only
+            // some of their digits, and `v` over `|v|` was no unit row: there
+            // `v` is divided by `m` first.
             let n2 = dot(v, v);
-            let n = if n2 > 0.0 && n2.is_finite() {
+            let m = if n2 < f64::MIN_POSITIVE {
+                v.iter().fold(0.0_f64, |m, x| m.max(x.abs()))
+            } else {
+                1.0
+            };
+            let r = if m > 0.0 && n2 < f64::MIN_POSITIVE {
+                v.iter().map(|x| (x / m) * (x / m)).sum::<f64>().sqrt()
+            } else if n2.is_finite() {
                 n2.sqrt()
             } else {
                 scaled_norm(v)
             };
+            let n = m * r;
             if !(n > 0.0 && n.is_finite()) {
                 e.fill(0.0);
                 self.vals[j] = 0.0;
                 continue;
             }
             for (ei, vi) in e.iter_mut().zip(v.iter()) {
-                *ei = vi / n;
+                *ei = vi / m / r;
             }
             self.vals[j] = n;
             let p = dot(u, e);
@@ -1104,7 +1115,7 @@ impl OnlineModel for StreamPca {
         crate::check_schema(&s)?;
         match s.model {
             ModelState::StreamPca(m) => {
-                let m = *m;
+                let mut m = *m;
                 crate::model::check_cfg("pca", m.cfg.validate())?;
                 let (k, q) = (m.cfg.n_features, m.cfg.kept());
                 if m.moments.k() != k
@@ -1118,6 +1129,17 @@ impl OnlineModel for StreamPca {
                         "pca",
                         "its running sums have the wrong shape",
                     ));
+                }
+                // At a variance whose square is below the normal doubles,
+                // 2.2.0 and earlier left a direction off a unit row: made one
+                // here, and left alone where it is one.
+                if s.schema_version < 76 {
+                    for (e, l) in m.rows.chunks_exact_mut(k).zip(&m.vals) {
+                        let n = scaled_norm(e);
+                        if *l < f64::MIN_POSITIVE.sqrt() && n > 0.0 && (n * n - 1.0).abs() >= 1e-9 {
+                            e.iter_mut().for_each(|v| *v /= n);
+                        }
+                    }
                 }
                 // Sums a stream writes (review 584 M19-9): a NaN or negative
                 // `q_sum` read Kish's count as 0 or NaN and withheld every

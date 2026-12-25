@@ -283,7 +283,7 @@ fn a_small_singular_value_survives_the_rotation() {
     let h = 1e-9;
     let mut s = vec![1.0, 0.0, 0.0, 1.0, h, 0.0];
     orthogonalize_rows(&mut s, 2, 3);
-    let n2: Vec<f64> = s.chunks_exact(3).map(|r| dot(r, r)).collect();
+    let n2: Vec<f64> = s.as_chunks::<3>().0.iter().map(|r| dot(r, r)).collect();
     let small = n2[0].min(n2[1]);
     let want = h * h / 2.0;
     assert!((small - want).abs() <= 1e-6 * want, "{n2:?}");

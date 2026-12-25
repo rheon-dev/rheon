@@ -708,3 +708,7 @@ impl HeldMedian {
 #[cfg(test)]
 #[path = "held_median_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "held_median_walk_tests.rs"]
+mod walk_tests;

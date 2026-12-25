@@ -623,13 +623,13 @@ plain    classed right after the turn: 0.402
 
 *API:* [`rheon.spec.sgt_classifier`](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.sgt_classifier) — *Rust:* [`sgt/classifier.rs`](../../crates/rheon-core/src/sgt/classifier.rs) — *Outputs:* [fields](../OUTPUTS.md#sgt_classifier)
 
-A stochastic gradient tree (Gouk, Pfahringer and Frank, 2019) of logits: one tree for two classes, under a sigmoid, and one a class for more, under a softmax. Each leaf keeps the mean and variance of the log-loss's gradient and Hessian at its logit, overall and by quantization bin of each feature. It takes a Newton step, of the leaf as it stands or of the two sides of a cut, only when an F-test at level `delta` finds the step lowers the loss.
+A stochastic gradient tree (Gouk, Pfahringer and Frank, 2019) of logits: one tree for two classes, under a sigmoid, and one a class for more, under a softmax. Each leaf keeps the mean and variance of the log-loss's gradient and Hessian at its logit, overall and by quantization bin of each feature. It moves its logit by a Newton step, or splits at the best cut, only when an F-test at level `delta` finds that the step lowers the loss, or that the split lowers it further.
 
 | property | specification |
 |---|---|
 | **Use when** | Class boundaries are nonlinear and you want the log-loss itself, not a proxy such as information gain, to decide each split; use [`hoeffding_tree_classifier`](#hoeffding_tree_classifier--incremental-classification-tree) for a tree of class counts, [`amf_classifier`](#amf_classifier--aggregated-mondrian-forest-classification) for calibrated probabilities from a forest. |
 | **Inputs & outputs** | `features`, `label`, `classes` → `class`, `p_<label>` (no `coef`). |
-| **Cost & state** | A row walks one path a tree and updates its leaf's statistics and one bin a feature. Each leaf holds `67` bytes and each branch `20`; an active leaf adds `34 + 64 * max_bins` bytes a feature (`2,082` at the default 32 bins), the trees together within `max_state_bytes` (default 256 KiB). |
+| **Cost & state** | A row walks one path a tree and updates its leaf's statistics and one bin a feature. Each leaf holds `155 + 8 k` bytes on $k$ features and each branch `20`; an active leaf adds `34 + 56 * max_bins` bytes a feature (`1,826` at the default 32 bins) for two classes, `34 + 88 * max_bins` (`2,850`) for more, the trees together within `max_state_bytes` (default 256 KiB). |
 | **Decay & window** | Refuses `half_life`, `lam`, and `window_size`: the trees accumulate their gradients over every row alike. |
 | **Warm-up & gates** | Default `min_weight=0`; the first labeled row gives the first probabilities. |
 
@@ -641,11 +641,12 @@ With $p$ the pre-row probabilities, the tree of class $j$ takes, at the leaf $L$
 
 ```math
 v = -\frac{\bar g}{\bar h + \lambda}, \qquad
-\Delta L = v\,\bar g + \tfrac{1}{2} v^2 \bar h, \qquad
-F = \frac{W\,\Delta L^2}{\mathop{\mathrm{Var}}\nolimits(\Delta L)}
+\Delta L = \sum_j \frac{W_j}{W} \left[ (v_j - v_0)\,\bar g_j + \tfrac{1}{2} (v_j^2 - v_0^2)\,\bar h_j \right]
 ```
 
-taking the candidate of least $\Delta L$ when $\Delta L < 0$ and $P(F_{1, W-1} > F) <$ `delta`, a cut paying $2\gamma / W$. A row's logit is the sum of the step values on its path from `init_pred`.
+with $v_0$ the step of the leaf as it stands and $v_j$ those of a cut's two sides. The cut of least $\Delta L$ splits the leaf when $\Delta L + 2\gamma / n < 0$, $n = W^2 / \sum w^2$ being Kish's count of its rows, and both F-tests of its slope pass at `delta` over the cuts scored. Otherwise the leaf moves by $v_0$ when that step's test passes on the rows since its last step. The slope of a cut is $d = (v_j - v_0)(g + v_0 h)$, tested as on that page.
+
+The bins outlast a step of the leaf. Of two classes the rows of a leaf share one $p$, so each gradient moves by the change of $p$, exactly. Under a softmax each moves by $v_0 h$, its change to first order in the leaf's own logit; what the other classes' trees move is not followed. Every count of rows is Kish's, so multiplying the weights by a constant changes no output. A row's logit is the sum of the step values on its path from `init_pred`.
 
 #### Example
 
@@ -680,7 +681,7 @@ for name in ("sgt", "plain"):
 ```
 
 ```text
-sgt   tail accuracy 0.886, log-loss 0.311
+sgt   tail accuracy 0.897, log-loss 0.304
 plain tail accuracy 0.815, log-loss 0.448
 ```
 
@@ -688,7 +689,11 @@ plain tail accuracy 0.815, log-loss 0.448
 
 **At the cap.** The leaves of least promise give up their bins and stop splitting, and go on moving their values. Loading a saved tree under a smaller `max_state_bytes` sheds bins to fit; trees whose structure alone is larger are refused.
 
-**Against river.** river 0.26.1's `SGTClassifier` passes its sigmoid's output through the sigmoid again before it takes the gradient, so it is a second opinion only: on 6 seeds of a two-level rule with 5% of labels flipped, tail accuracy `0.91` against its `0.73`.
+**What `delta` asks.** It is the level of one test, and a leaf tests every `grace_period`. A split needs about 40 rows on its smaller side at the defaults, however clean the cut.
+
+**Against the paper.** Gouk et al. test a split against leaving the leaf as it is, and test the change of loss, not its slope. The notes of [`sgt_regressor`](forecasting-and-trees.md#sgt_regressor--stochastic-gradient-tree-regression) say what each costs.
+
+**Against river.** river 0.26.1's `SGTClassifier` passes its sigmoid's output through the sigmoid again before it takes the gradient, so it is a second opinion only: on 6 seeds of a two-level rule with 5% of labels flipped, tail accuracy `0.92` against its `0.73`.
 
 ### `arf_classifier` — adaptive random forest classification
 
@@ -797,7 +802,7 @@ Multinomial (softmax) logistic regression: each class's log-odds linear in the f
 | **Inputs & outputs** | `features`, `label`, `classes` → `class`, `p_<label>`, and `coef` named `<class>.intercept` and `<class>.<feature>`, centered over the classes as scikit-learn's `LogisticRegression` reports them. |
 | **Cost & state** | With $\tilde k$ coefficients a class and $f = (C - 1)\tilde k$: $8(f(f + 1)/2 + 2C\tilde k + 2k + C)$ bytes ($C$ more with offsets), the dense factor the gate reads and its solves beside it ($8(f^2 + f) + 24(C - 1)f$, plus Cholesky scratch above $f = 80$), and $f^3/6$ multiply-adds a row, the information's Cholesky factor. On 20 features: 2.9 KB at two classes, 8.6 KB at three, 147 KB at ten, each beside its factor. Until the start ends, its buffer of $k + 3$ numbers a row ($k + C + 3$ with offsets), up to `max_state_bytes` (256 KiB a group by default), which bounds the information too. |
 | **Decay & window** | `half_life` weighs each row by $w \lambda^{\text{age}}$; `window_size` is refused. |
-| **Warm-up & gates** | Default `min_weight=0`; every prediction withholds `not_identified` until the start's first batch fit, then on each row where the learned rows do not place every class's share, or a class contrast at the row, to `max_se` (default 1, `glm`'s gate). |
+| **Warm-up & gates** | Default `min_weight=0`. `class` and every `p_<class>` are withheld together, as `not_identified`, until the start's first batch fit, then on each row whose probabilities' expected excess log loss is above `max_se`$^2/8$ nats (`max_se` default 1; `se_gate` picks what is held to it). `coef` waits until the rows place every class's share, so a row can carry probabilities and no `coef`, or the reverse. |
 
 Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.multinomial), and output fields in [OUTPUTS.md](../OUTPUTS.md#multinomial). It takes `label` instead of `targets`, and `offset`, one column a class, as a known part of each class's score.
 
@@ -814,15 +819,62 @@ where $p_-$ and $g_-$ are those classes' probabilities and score $w(1[c = y] - p
 
 #### Notes
 
-**The prior.** `ridge` is $R$, in rows of the weights' own size $m$. Each class is topped up to $R/C$ rows of its own at the features' mean, $\kappa_c = \max(Rm/C - m_c, 0)$ with $m_c$ the class's decayed weight. A class the rows hold gets none, and one no row has taken holds its share at what the top-up gives it rather than at zero. A ridge of $R m s_i$ on each class's slope $i$, $s_i$ the feature's spread, holds the slopes; it ages with the rows once the start has ended. Under a half-life both parts fade where the classes are present, and the fit is the decayed likelihood's own maximum. A prior that did not fade stayed $R$ rows beside the $h/\ln 2$ a half-life $h$ holds: at half-lives of 100 and 300 rows it held the fit 0.5 and 0.3 of a standard error from that maximum.
+**The prior.** `ridge` is $R$, in rows of the weights' own size $m$. Each class is topped up to $R/C$ rows of its own at the features' mean, $\kappa_c = \max(Rm/C - m_c, 0)$ with $m_c$ the class's decayed weight. A class the rows hold gets none, and one no row has taken holds its share at what the top-up gives it rather than at zero. A ridge of $R m s_i$ on each class's slope $i$, $s_i$ the feature's spread, holds the slopes; it ages with the rows once the start has ended. Under a half-life both parts fade where the classes are present. A prior that did not fade stayed $R$ rows beside the $h/\ln 2$ a half-life $h$ holds: at half-lives of 100 and 300 rows it held the fit 0.5 and 0.3 of a standard error from the decayed likelihood's maximum.
+
+**One pass, not the maximum.** The fit follows the decayed likelihood's maximum and is not at it under a short half-life. At 4 even classes and 10 features its excess log loss was 0.065 nats against a batch fit's 0.063 at a half-life of 100 rows, 0.30 against 0.24 at 20 and 0.72 against 0.41 at 5, and 0.0034 for both without one. Where the features nearly separate the classes (slopes five times as large, a half-life of 20) the one-pass fit was the better of the two, 0.14 against 0.29.
 
 **The full information.** The recursion keeps the whole $(C - 1)\tilde k$-square information rather than a cheaper bound. A step whose gain is not the inverse information stays a fixed share of a standard error from the batch fit of the same rows however many rows come. Böhning's bound $\tfrac12(I - \mathbf{1}\mathbf{1}^\top/C)$, one Gram for every class, ended 8 to 65 standard errors from statsmodels' `MNLogit`. Each class's diagonal block alone held a mean gap of 0.12 to 0.18 of a standard error from 5,000 to 40,000 rows, where the full information's fell to 0.05.
 
 **The start.** The first rows are kept and fitted to convergence, then tried again at each doubling (from twice the free parameters $f$) and at the room `max_state_bytes` leaves. A try hands its fit to the recursion where the data determine it. Every row's leverage is small, and the prior holds little of any coefficient. Every class's share is known to a quarter on the log-odds scale. The recursion since the last try ran within a quarter of a standard error of the batch fit. Under a half-life the start also ends once the rows of its last try have faded to 7.5% of their weight. At the room with the replay not passed it keeps the room and freezes its oldest rows into a quadratic centered at a Firth bias-reduced batch fit (`refit_status`'s `at_room`). Each slide frees a full quarter of the usable post-freeze room so wide fits slide cleanly. None of this decides what is served; the gate does.
 
-**Serving.** A row is served where the learned rows place every class's share to `max_se` on the log-odds scale and every contrast $z_a - z_b$ at the row has a standard error at most `max_se`, read from $(G + P)^{-1}$ as `glm` reads its index's. A class listed that no row takes withholds every row until one does.
+**Serving.** From the start's first batch fit a row's probabilities and its class are served where the log loss they are expected to add over the true ones' is at most `max_se`$^2/8$ nats. Two classes at even odds lose that much when their log-odds have a standard error of `max_se`. Each contrast $z_a - z_b$ has at the row a variance $s_{ab}^2$, read from $(G + P)^{-1}$ as `glm` reads its index's. Take $\pi_c$ as the class's share of the learned weight, each class held to the prior's $Rm/C$ at least. With $m = p_a + p_b$, $d = |z_a - z_b|$ and $t = \max(d - s_{ab}, 0)$ for each pair of classes:
 
-A half-life of $h$ rows holds about $1.44h$ rows' weight, and with few of them a coefficient the contrasts are placed only near the mean row. At 3 classes and 3 features (8 coefficients) the gate serves about 1% of rows at a half-life of 5 rows, 19% at 10, 57% at 20, 94% at 50 and 99% at 100. The rows withheld first are those far from the mean row, where the fit is often confident: the gate reads log-odds, and their error is large even where the probabilities are pinned near 0 or 1. Against the true model the rows withheld at half-lives of 10 and 20 were still the worse predicted (excess log loss 0.126 and 0.078, against 0.070 and 0.052 on the rows served). A larger `max_se` serves more of them.
+```math
+r = \frac{m^2 e^{-t}}{(1 + e^{-t})^2}, \qquad c = \max\bigl(p_a p_b,\ \min(\pi_a, \pi_b)\, m\bigr)
+```
+
+```math
+E_{\text{row}} = \tfrac12 \sum_{a<b} \bigl(\min(r, c)\, v_{ab} + r\,(s_{ab}^2 - v_{ab})\bigr), \qquad
+E_{\text{share}} = \tfrac12 \sum_{a<b} \pi_a \pi_b\, s_{ab}^2
+```
+
+If the fitted probabilities were right, the weight of a pair would be $p_a p_b$. A thin fit's are overconfident exactly where its error is largest, so $r$ reads the weight one standard error nearer to even odds. A class known from its count to be rare would then read as a likely one. A count places a class's level, so $c$ holds the weight of $v_{ab}$, the part of $s_{ab}^2$ the intercepts have were the slopes known, to the class's share. It says nothing of the slopes, along which a rare class can be the likely one, so their part keeps $r$. `se_gate="log_odds"` (the default) holds both sums to the limit, and `"probability"` holds $E_{\text{row}}$ alone. The default therefore withholds a row the features place sharply while its log-odds are unsure. `"probability"` serves it, and serves many such rows wrongly for about one half-life after a signal dies. At a half-life of 20 rows, with steep slopes that dropped to 0, it so served 25% of the next 20 rows at 2.7 nats (2 classes, 2 features) and 28% at 3.6 (10 features). A row that departs from a feature that has not moved over the learned rows is withheld.
+
+The limit is one tolerance in nats whatever the number of classes, and the loss adds over them, so with more classes each must be surer: at 8 even classes a squared standard error of at most $4/7$ for each contrast. A larger `max_se` serves more. The gate reads sampling error, not a change of regime. A listed class that no row has taken is served at the share the prior gives it, and its first rows are then badly predicted.
+
+`coef` has a stricter test. A coefficient is a log-odds, and a class the rows do not place has none, so it is null until the learned rows place every class's share to `max_se`. The rule is $1/(n - \tfrac12) + 1/(N - n - \tfrac12) \le$ `max_se`$^2$, with $n$ the rows in the class and $N$ all of them, in Kish's count of their decayed weights. It reads no feature, so a row can carry probabilities and no `coef`, and a row far from the learned ones `coef` and no probabilities.
+
+A half-life of $h$ rows holds about $1.44h$ rows' weight, so a short one serves few rows. Share served and the excess log loss of those rows, at 3 even classes and 3 features (20 streams of 5,000 rows, scored against the probabilities they were drawn from, from row 1,000 on):
+
+| half-life | `"log_odds"` | `"probability"` | withheld by `"log_odds"` |
+|---|---|---|---|
+| 5 | 1.2% at 0.123 | 1.7% at 0.172 | 0.223 |
+| 10 | 22% at 0.072 | 27% at 0.084 | 0.143 |
+| 20 | 62% at 0.052 | 75% at 0.056 | 0.094 |
+| 50 | 97% at 0.027 | 99.6% at 0.028 | 0.046 |
+| 100 | 99.9% at 0.014 | 100% at 0.014 | 0.017 |
+
+**A rare class costs served rows under a short half-life.** The slopes' part of its uncertainty is not weighed at its share, and few rows place those slopes. Share of a stream's rows served and their excess log loss, at 4 classes (25 streams of 1,600 rows, from row 400 on). The last column is what weighing all of the uncertainty at the share would serve:
+
+| the rare class | features | half-life | `max_se=1` | `max_se=1.5` | `max_se=2` | all at the share |
+|---|---|---|---|---|---|---|
+| 1% of the rows | 2 | 20 | 67% at 0.041 | 91% at 0.051 | 98% at 0.055 | 83% |
+| 1% of the rows | 2 | 100 | 98% at 0.012 | 99.7% at 0.012 | 100% at 0.012 | 99.8% |
+| 1% of the rows | 10 | 100 | 49% at 0.033 | 82% at 0.038 | 95% at 0.041 | 95% |
+| 1% of the rows | 10 | none | 91% at 0.015 | 98% at 0.016 | 99.5% at 0.017 | 99% |
+| 0.1% of the rows | 2 | 20 | 66% at 0.043 | 90% at 0.052 | 98% at 0.057 | 84% |
+| 0.1% of the rows | 2 | 100 | 98% at 0.011 | 99.8% at 0.011 | 100% at 0.011 | 100% |
+| 0.1% of the rows | 10 | 100 | 32% at 0.026 | 70% at 0.033 | 90% at 0.038 | 99% |
+| stopped coming | 2 | 20 | 64% at 0.044 | 90% at 0.053 | 98% at 0.057 | 82% |
+
+A larger `max_se` is the way to have these rows. `se_gate="probability"` is not: it lifts the other limit, and in these streams it serves the same share to a tenth of a percent. What the withheld rows guard against is rare in a stream and dear. At 2 classes and 2 features, one class 1% of the rows with a slope of 1.5, and a half-life of 100 rows, take the row where that class's true probability is 0.60. Weighed all at the share, 19% of its rows were served at 1.5 nats. The gate serves 1.0%.
+
+**Where the reading is low.** The expected loss is read from the fit, so it can be under the true one, and then a row past the limit is served.
+
+- A fit that has not yet seen a rare class's slope admits too little error along it. In the same stream, at the row where the class's true probability is 0.25, 30% of rows are served at 0.20 nats, against the limit's 0.125. On 10 features it is 19% at 0.27. Where the true probability is 0.41 it is 4.5% at 0.65 nats, and 2.4% at 0.78.
+- Far out along a direction the rows barely place, the log-odds and their error grow together, and the expected loss reads near 0 while a wrong sign costs more the further out. Only `"probability"` serves such rows between common classes. At 2 even classes with slopes $(1, -0.8)$ and a half-life of 20 rows, take the rows 6, 10, 20 and 40 standard deviations out across the slope, where the truth is even odds. It serves 1.0%, 1.8%, 5.1% and 10.5% of them, at 1.9, 3.3, 6.2 and 11.4 nats. The default serves none.
+
+The last column is what the withheld rows would have cost.
 
 **A history of less than one row.** Where the learned rows, aged by a gap of the clock or a stretch of null labels, weigh less than one row of their own and less than the row about to be learned, the fit starts again as a new stream does. That row's prediction is the held fit's. A fit saturated against its next row would otherwise take steps of the inverse of an information that has decayed away.
 
@@ -838,7 +890,7 @@ Cumulative-link regression of ordered classes: one set of slopes moves a row alo
 | **Inputs & outputs** | `features`, `label`, `classes` (lowest first), optional `offset` → `class`, `p_<class>`, and `coef`: the slopes, then the thresholds named `<lower>/<upper>`. |
 | **Cost & state** | A Fisher step and the Cholesky factor of its $m = k + C - 1$ coordinates a row, $O(m^3)$; a packed Gram of $8 m (m + 1) / 2$ bytes and the classes' decayed weights. Until its start has run it holds its first rows, $8 (k + 3)$ bytes each (one more number under `offset`), within `max_state_bytes`; a start that fills that room keeps it, with $8 m (m + 3) / 2$ bytes of sums for the rows it frees. |
 | **Decay & window** | `half_life` decays the rows' information, their weight in the fit's moments and, once the start has ended, the prior's ridge; each class's pseudo-rows follow its decayed weight. No `window_size`. |
-| **Warm-up & gates** | Default `min_weight=0`. Every field but `weight_sum` is withheld as `not_identified` until the start's first batch fit; from then a row is served where `glm`'s gate passes: the learned rows, decayed, place every class's share and every threshold's level to `max_se` (default 1), and every cut value at the row has a standard error at most `max_se`. |
+| **Warm-up & gates** | Default `min_weight=0`. `class` and every `p_<class>` are withheld together, as `not_identified`, until the start's first batch fit, then on each row whose probabilities' expected excess log loss is above `max_se`$^2/8$ nats (`max_se` default 1; `se_gate` picks what is held to it). `coef` waits until the rows place every class's share and every threshold's level, so a row can carry probabilities and no `coef`, or the reverse. |
 
 Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-dev.github.io/rheon/spec.html#rheon.spec.ordinal), and output fields in [OUTPUTS.md](../OUTPUTS.md#ordinal). It takes `label` instead of `targets`. Its model is statsmodels' `OrderedModel`'s, and so are the order and the names of its coefficients; its `link` is the latent distribution statsmodels calls `distr`.
 
@@ -858,7 +910,7 @@ G \leftarrow \lambda G + w\, I_r(\phi), \qquad \phi \leftarrow \phi + t\,(G + P)
 
 where $`b_\gamma = \sum_c \Delta p_c\, s_{\gamma, c}(\phi)`$ with $`\Delta p_c = \tfrac12\bigl(f'(u_c) v_c - f'(u_{c-1}) v_{c-1}\bigr)`$ removes the second-order attenuation from scoring each row at an uncertain fit. Each pre-row cut variance $`v_j`$ of $`u_j = \theta_j - \eta`$ is recovered in the gap-cut basis and clamped by a shared scale so narrow threshold gaps keep their digits. The step is solved in linear gap coordinates $\gamma = (\theta_1, \theta_2 - \theta_1, \dots, \theta_{C-1} - \theta_{C-2}, \beta)$. A gap between thresholds that it opens moves by the step itself, and one that it closes shrinks by $e^{\Delta / \text{gap}}$, so the thresholds stay ordered and a short half-life, whose steps are large, does not compound a gap's growth. The scale $t \in (0, 1]$ maximizes what the step can evaluate exactly along it, the row's own log-likelihood and the prior, beside the past rows' quadratic. It is 1 wherever the whole step does not overshoot. Under the probit and the complementary log-log a row's score grows without bound as its class lies further in a tail, and a class going quiet brings its pseudo-rows back. Read exactly, neither one far row nor the pseudo-rows can throw the fit. Nor does a step close a gap: the scale stops short of the point where the thresholds would cross, so a gap shrinks by at most a factor $e$ a row. Without that rule a rare class (1% of the rows under the complementary log-log at a half-life of 50 rows) lost its gap in one step, and no later step was finite.
 
-**The prior** keeps the fit finite where a class is empty or the classes separate, and fades from a fit whose rows place it. It has two parts, each in rows of the weights' own size. Each class $c$ is topped up to `ridge`$/C$ rows at the features' mean: it gets $\kappa_c = \max(R m / C - m_c, 0)$ pseudo-rows, $m_c$ its decayed weight, $m$ the weights' own size. A class no row has taken gets $R/C$ of a row, and its share is theirs rather than a threshold at infinity; a class holding $R/C$ of a row of its own gets none. This is the additive smoothing of class counts in the form $\max(\text{count}, \text{floor})$. A ridge of `ridge` rows holds each slope in units of its feature's spread. It is whole through the start, as its batch fits hold it, and from the start's end ages with the rows, as a row learned then does. Without a half-life it fades beside the rows' weight. Under one, a fixed prior never becomes small, since the rows' weight is bounded at $1/(1 - \lambda)$. Either part alone, undecayed, held the fit 0.25 to 3.1 standard errors off the decayed likelihood's maximum at half-lives of 20 to 300 rows, most under the complementary log-log. With both fading, the fit's objective is the decayed likelihood's own, and the one-pass slopes come to 0.98 of its maximum at a half-life of 100 rows and 0.99 at 300.
+**The prior** keeps the fit finite where a class is empty or the classes separate, and fades from a fit whose rows place it. It has two parts, each in rows of the weights' own size. Each class $c$ is topped up to `ridge`$/C$ rows at the features' mean: it gets $\kappa_c = \max(R m / C - m_c, 0)$ pseudo-rows, $m_c$ its decayed weight, $m$ the weights' own size. A class no row has taken gets $R/C$ of a row, and its share is theirs rather than a threshold at infinity; a class holding $R/C$ of a row of its own gets none. This is the additive smoothing of class counts in the form $\max(\text{count}, \text{floor})$. A ridge of `ridge` rows holds each slope in units of its feature's spread. It is whole through the start, as its batch fits hold it, and from the start's end ages with the rows, as a row learned then does. Without a half-life it fades beside the rows' weight. Under one, a fixed prior never becomes small, since the rows' weight is bounded at $1/(1 - \lambda)$. Either part alone, undecayed, held the fit 0.25 to 3.1 standard errors off the decayed likelihood's maximum at half-lives of 20 to 300 rows, most under the complementary log-log. With both fading, the fit's objective is the decayed likelihood's own, and the one-pass slopes come to 0.98 of its maximum at a half-life of 100 rows and 0.99 at 300. At shorter ones the one pass is further from it: at 4 classes and 10 features its excess log loss was 0.31 nats against a batch fit's 0.23 at a half-life of 5 rows, and 0.091 against 0.098 at 20.
 
 The solve keeps the prior whole in its matrix, as `glm`'s does: $P = \sum_c \kappa_c O_c + (R m - \sum_c \kappa_c) I_0(\bar x) + \text{diag}(R m s_i)$. Here $O_c = -\nabla^2 \ln p_c(\bar x)$ is a pseudo-row's own curvature, $I_0(\bar x)$ is the expected information at uniform $1/C$ class shares ($`\theta_j = F^{-1}((j+1)/C)`$) so the damping does not vanish when the fit is extreme at $\bar x$, and the ridge stays whole. What fades is the gradient, which decides where the fit goes; the matrix decides how far one row moves it and what serving reads. Read by its expected information, a pseudo-row of an empty middle class carries almost none of its own curvature, and without decay that class's gap closed to decades under the objective's own optimum; by $O_c$ it stays within a decade.
 
@@ -866,9 +918,35 @@ The solve keeps the prior whole in its matrix, as `glm`'s does: $P = \sum_c \kap
 
 **The slide.** A start that fills `max_state_bytes` before its replay passes keeps the room. Its oldest rows are frozen as the quadratic their log-likelihood has at the batch fit of their time, $\tfrac12 (\phi - \phi_b)^\top G_f (\phi - \phi_b)$ with its score at $\phi_b$, decayed as the rows would be, and freed. Each later try fits the rows held beside those sums, until its replay passes or the plateau ends it. It says so once in a notice, counted in `ModelBank.summary()`'s `refit_at_room`. On a stream where the one-pass fit never comes within that quarter of a standard error, and with no half-life, the room is held for the stream's life, within both caps.
 
-**Serving** is `glm`'s gate, read at each row from the start's first batch fit on. The learned rows must place every class's share and every threshold's level to `max_se`. Take $m$ as the rows in a class, or at or below a threshold, and $M$ as all of them, in Kish's count of their decayed weights. The rule is then $1/(m - \tfrac12) + 1/(M - m - \tfrac12) \le$ `max_se`$^2$, the variance of the log-odds of a binomial share, by which `glm`'s binomial reads its level. And every cut value $\theta_j - \eta$ at the row must have a standard error at most `max_se`, read from $(G + P)^{-1}$ as `glm` reads its index's, $x'\beta + o$. On three features and four classes, rows are served from 16 to about 100 rows in, and 99% of them after; on 30 features, from 100 to 140 rows in, and 98% after. One of 60 features under a half-life of 20 rows, whose rows hold about 29 rows of weight, is never served.
+**Serving.** From the start's first batch fit a row's probabilities and its class are served where the log loss they are expected to add over the true ones' is at most `max_se`$^2/8$ nats. Two classes at even odds lose that much when their log-odds have a standard error of `max_se`. The cut values $\theta_j - \eta$ have at the row a covariance $V$, read from $(G + P)^{-1}$ as `glm` reads its index's variance. Each pair of classes' log-odds then has the variance $s_{ab}^2 = (g_a - g_b)^\top V (g_a - g_b)$, with $g_c$ the gradient of $\ln p_c$ over the cut values. $\tilde s_{ab}^2$ is the same under the logit. Under the other links the factor $f / (F(1 - F))$ in $g_c$ grows without bound in a tail, so $\tilde s_{ab}^2$ reads it at the stream's cumulative shares and not at the row. Take $\pi_c$ as the class's share of the learned weight, each class held to the prior's $Rm/C$ at least. With $m = p_a + p_b$, $d = |\ln p_a - \ln p_b|$ and $t = \max(d - s_{ab}, 0)$ for each pair of classes:
 
-**A history of less than one row.** Where the learned rows, decayed by a clock gap or a stretch of null labels, weigh less than one row of their own and less than the row about to be learned, the fit starts again as a new stream does, its start armed. That row's prediction is the held fit's, made before its class was known. A fit of less than one row is a fit of nothing: carried across a gap of 20 half-lives, a strong complementary log-log fit ran its slopes to $10^{14}$ on one stream in six. The second condition keeps a history of many light rows, whose weights are far under one, from reading as none. A fit that gives a listed class no probability at the features' mean in floating point starts again too: no row can move it. Under the complementary log-log an upper class's $\ln p$ is $-e^u$, which is not finite past $u = 709$, and a few rows of weight can throw the fit there at half-lives of 3 to 5 rows. A class listed that no row takes, wherever it lies, withholds every row, as `glm`'s binomial with no event does: its share would be the prior's alone. Where the start ends with such a class, a warning names it and the remedy, to drop it from `classes`.
+```math
+r = \frac{m^2 e^{-t}}{(1 + e^{-t})^2}, \qquad c = \max\bigl(p_a p_b,\ \min(\pi_a, \pi_b)\, m\bigr)
+```
+
+```math
+E_{\text{row}} = \tfrac12 \sum_{a<b} \bigl(\min(r, c)\, v_{ab} + r\,(s_{ab}^2 - v_{ab})\bigr), \qquad
+E_{\text{share}} = \tfrac12 \sum_{a<b} \pi_a \pi_b\, \tilde s_{ab}^2
+```
+
+If the fitted probabilities were right, the weight of a pair would be $p_a p_b$. A thin fit's are overconfident exactly where its error is largest, so $r$ reads the weight one standard error nearer to even odds. A class known from its count to be rare would then read as a likely one. A count places a class's level, so $c$ holds the weight of $v_{ab}$, the part of $s_{ab}^2$ the thresholds have were the slopes known, to the class's share. It says nothing of the slopes, along which a rare class can be the likely one, so their part keeps $r$. `se_gate="log_odds"` (the default) holds both sums to the limit, and `"probability"` holds $E_{\text{row}}$ alone. The default therefore withholds a row the features place sharply while its log-odds are unsure. `"probability"` serves it, and serves many such rows wrongly for about one half-life after a signal dies. At 4 classes, 2 features and a half-life of 20 rows, with steep slopes that dropped to 0, it so served 31% of the next 20 rows at 2.2 nats. A row that departs from a feature that has not moved over the learned rows is withheld.
+
+`"log_odds"` holds the error on the link's own scale. Under the probit and the complementary log-log a class deep in a tail therefore has log-odds less sure than the gate reads. Under the latter, where a cut value is known to 0.03, a class at a probability of $10^{-16}$ is known to a factor of 3.
+
+The limit is one tolerance in nats whatever the number of classes, and the loss adds over them, so with more classes each must be surer: at 8 even classes a squared standard error of at most $4/7$ for each contrast. A larger `max_se` serves more. The gate reads sampling error, not a change of regime. A listed class that no row has taken is served at the share the prior gives it, and its first rows are then badly predicted.
+
+The expected loss is read from the fit, so it can be under the true one, and then a row past the limit is served. There are two such places:
+
+- At two classes a rare class alone places the slope, and a fit that has not yet seen it admits too little error. With one class 1% of the rows, a slope of 1.5 on one of 2 features and a half-life of 100 rows, take the row where that class's true probability is 0.18. There 48% of rows are served at 0.27 nats, against the limit's 0.125, and 44% at 0.31 on 10 features. Where it is 0.50, 1.2% are, at 2.2 nats. With more classes the common ones place the slope: at 4, the top one 0.5% of the rows, the same rows are served within the limit at that half-life.
+- Far out along a direction the rows barely place, the log-odds and their error grow together, and the expected loss reads near 0 while a wrong sign costs more the further out. Only `"probability"` serves such rows between common classes. At 3 classes, slopes $(1, -0.8)$ and a half-life of 20 rows, 10 and 40 standard deviations out across the slope, it serves 0.5% and 7.1% of them, at 4.1 and 14.0 nats. The default serves none.
+
+A larger `max_se` serves more of the rows a short half-life withholds; [`multinomial`'s entry](#multinomial--softmax-logistic-regression) has a table of them.
+
+`coef` has a stricter test. A coefficient is a log-odds, and a class the rows do not place has none, so it is null until the learned rows place every class's share and every threshold's level to `max_se`. The rule is $1/(n - \tfrac12) + 1/(N - n - \tfrac12) \le$ `max_se`$^2$, with $n$ the rows in the class, or at or below the threshold, and $N$ all of them, in Kish's count of their decayed weights. It reads no feature, so a row can carry probabilities and no `coef`, and a row far from the learned ones `coef` and no probabilities.
+
+On three features and four even classes with no half-life, rows are served from 17 to 27 rows in, and every row after the first 200. On 30 features they are served from 110 to 160 rows in, 99% of them after 200 and all after 500. A fit of 60 features under a half-life of 20 rows, whose rows hold about 29 rows of weight, is never served.
+
+**A history of less than one row.** Where the learned rows, decayed by a clock gap or a stretch of null labels, weigh less than one row of their own and less than the row about to be learned, the fit starts again as a new stream does, its start armed. That row's prediction is the held fit's, made before its class was known. A fit of less than one row is a fit of nothing: carried across a gap of 20 half-lives, a strong complementary log-log fit ran its slopes to $10^{14}$ on one stream in six. The second condition keeps a history of many light rows, whose weights are far under one, from reading as none. A fit that gives a listed class no probability at the features' mean in floating point starts again too: no row can move it. Under the complementary log-log an upper class's $\ln p$ is $-e^u$, which is not finite past $u = 709$, and a few rows of weight can throw the fit there at half-lives of 3 to 5 rows. Where the start ends with a listed class that no row has taken, a warning names it and the remedy, to drop it from `classes`.
 
 #### Notes
 

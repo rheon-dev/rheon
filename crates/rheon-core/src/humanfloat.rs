@@ -531,6 +531,9 @@ impl Serialize for OptF64 {
 }
 
 #[cfg(test)]
+mod mutant_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use serde::Deserialize;

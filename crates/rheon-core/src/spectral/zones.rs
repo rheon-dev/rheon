@@ -247,3 +247,6 @@ impl Spectral {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

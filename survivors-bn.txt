@@ -1,0 +1,783 @@
+crates/rheon-core/src/sgt.rs:170:32: replace - with +
+crates/rheon-core/src/sgt.rs:170:32: replace - with /
+crates/rheon-core/src/sgt.rs:189:5: replace sgt_obs_reserve -> u64 with 0
+crates/rheon-core/src/sgt.rs:189:5: replace sgt_obs_reserve -> u64 with 1
+crates/rheon-core/src/sgt.rs:190:9: replace + with - in sgt_obs_reserve
+crates/rheon-core/src/sgt.rs:190:9: replace + with * in sgt_obs_reserve
+crates/rheon-core/src/sgt.rs:228:5: replace toward -> f64 with 0.0
+crates/rheon-core/src/sgt.rs:228:5: replace toward -> f64 with 1.0
+crates/rheon-core/src/sgt.rs:228:5: replace toward -> f64 with -1.0
+crates/rheon-core/src/sgt.rs:228:15: replace + with - in toward
+crates/rheon-core/src/sgt.rs:228:15: replace + with * in toward
+crates/rheon-core/src/sgt.rs:228:19: replace * with + in toward
+crates/rheon-core/src/sgt.rs:228:19: replace * with / in toward
+crates/rheon-core/src/sgt.rs:228:24: replace - with + in toward
+crates/rheon-core/src/sgt.rs:228:24: replace - with / in toward
+crates/rheon-core/src/sgt.rs:233:23: replace + with - in toward
+crates/rheon-core/src/sgt.rs:233:23: replace + with * in toward
+crates/rheon-core/src/sgt.rs:233:11: replace * with + in toward
+crates/rheon-core/src/sgt.rs:233:11: replace * with / in toward
+crates/rheon-core/src/sgt.rs:233:18: replace - with + in toward
+crates/rheon-core/src/sgt.rs:233:18: replace - with / in toward
+crates/rheon-core/src/sgt.rs:233:27: replace * with + in toward
+crates/rheon-core/src/sgt.rs:233:27: replace * with / in toward
+crates/rheon-core/src/sgt.rs:242:9: replace GradHessStats::update with ()
+crates/rheon-core/src/sgt.rs:249:9: replace GradHessStats::take -> f64 with 0.0
+crates/rheon-core/src/sgt.rs:249:9: replace GradHessStats::take -> f64 with 1.0
+crates/rheon-core/src/sgt.rs:249:9: replace GradHessStats::take -> f64 with -1.0
+crates/rheon-core/src/sgt.rs:249:20: replace * with + in GradHessStats::take
+crates/rheon-core/src/sgt.rs:249:20: replace * with / in GradHessStats::take
+crates/rheon-core/src/sgt.rs:250:31: replace + with - in GradHessStats::take
+crates/rheon-core/src/sgt.rs:250:31: replace + with * in GradHessStats::take
+crates/rheon-core/src/sgt.rs:250:44: replace + with - in GradHessStats::take
+crates/rheon-core/src/sgt.rs:250:44: replace + with * in GradHessStats::take
+crates/rheon-core/src/sgt.rs:251:12: delete ! in GradHessStats::take
+crates/rheon-core/src/sgt.rs:251:67: replace && with || in GradHessStats::take
+crates/rheon-core/src/sgt.rs:251:49: replace && with || in GradHessStats::take
+crates/rheon-core/src/sgt.rs:251:22: replace && with || in GradHessStats::take
+crates/rheon-core/src/sgt.rs:251:16: replace > with == in GradHessStats::take
+crates/rheon-core/src/sgt.rs:251:16: replace > with < in GradHessStats::take
+crates/rheon-core/src/sgt.rs:251:16: replace > with >= in GradHessStats::take
+crates/rheon-core/src/sgt.rs:251:28: replace >= with < in GradHessStats::take
+crates/rheon-core/src/sgt.rs:251:73: replace + with - in GradHessStats::take
+crates/rheon-core/src/sgt.rs:251:73: replace + with * in GradHessStats::take
+crates/rheon-core/src/sgt.rs:254:19: replace / with % in GradHessStats::take
+crates/rheon-core/src/sgt.rs:254:19: replace / with * in GradHessStats::take
+crates/rheon-core/src/sgt.rs:257:43: replace / with % in GradHessStats::take
+crates/rheon-core/src/sgt.rs:257:43: replace / with * in GradHessStats::take
+crates/rheon-core/src/sgt.rs:267:9: replace GradHessStats::join with ()
+crates/rheon-core/src/sgt.rs:267:27: replace - with + in GradHessStats::join
+crates/rheon-core/src/sgt.rs:267:27: replace - with / in GradHessStats::join
+crates/rheon-core/src/sgt.rs:267:45: replace - with + in GradHessStats::join
+crates/rheon-core/src/sgt.rs:267:45: replace - with / in GradHessStats::join
+crates/rheon-core/src/sgt.rs:268:24: replace - with + in GradHessStats::join
+crates/rheon-core/src/sgt.rs:268:24: replace - with / in GradHessStats::join
+crates/rheon-core/src/sgt.rs:271:59: replace + with - in GradHessStats::join
+crates/rheon-core/src/sgt.rs:271:59: replace + with * in GradHessStats::join
+crates/rheon-core/src/sgt.rs:271:29: replace * with + in GradHessStats::join
+crates/rheon-core/src/sgt.rs:271:29: replace * with / in GradHessStats::join
+crates/rheon-core/src/sgt.rs:271:44: replace + with - in GradHessStats::join
+crates/rheon-core/src/sgt.rs:271:44: replace + with * in GradHessStats::join
+crates/rheon-core/src/sgt.rs:271:53: replace * with + in GradHessStats::join
+crates/rheon-core/src/sgt.rs:271:53: replace * with / in GradHessStats::join
+crates/rheon-core/src/sgt.rs:271:48: replace * with + in GradHessStats::join
+crates/rheon-core/src/sgt.rs:271:48: replace * with / in GradHessStats::join
+crates/rheon-core/src/sgt.rs:271:63: replace * with + in GradHessStats::join
+crates/rheon-core/src/sgt.rs:271:63: replace * with / in GradHessStats::join
+crates/rheon-core/src/sgt.rs:272:59: replace + with - in GradHessStats::join
+crates/rheon-core/src/sgt.rs:272:59: replace + with * in GradHessStats::join
+crates/rheon-core/src/sgt.rs:272:29: replace * with + in GradHessStats::join
+crates/rheon-core/src/sgt.rs:272:29: replace * with / in GradHessStats::join
+crates/rheon-core/src/sgt.rs:272:44: replace + with - in GradHessStats::join
+crates/rheon-core/src/sgt.rs:272:44: replace + with * in GradHessStats::join
+crates/rheon-core/src/sgt.rs:272:53: replace * with + in GradHessStats::join
+crates/rheon-core/src/sgt.rs:272:53: replace * with / in GradHessStats::join
+crates/rheon-core/src/sgt.rs:272:48: replace * with + in GradHessStats::join
+crates/rheon-core/src/sgt.rs:272:48: replace * with / in GradHessStats::join
+crates/rheon-core/src/sgt.rs:272:63: replace * with + in GradHessStats::join
+crates/rheon-core/src/sgt.rs:272:63: replace * with / in GradHessStats::join
+crates/rheon-core/src/sgt.rs:273:53: replace + with - in GradHessStats::join
+crates/rheon-core/src/sgt.rs:273:53: replace + with * in GradHessStats::join
+crates/rheon-core/src/sgt.rs:273:22: replace * with + in GradHessStats::join
+crates/rheon-core/src/sgt.rs:273:22: replace * with / in GradHessStats::join
+crates/rheon-core/src/sgt.rs:273:38: replace + with - in GradHessStats::join
+crates/rheon-core/src/sgt.rs:273:38: replace + with * in GradHessStats::join
+crates/rheon-core/src/sgt.rs:273:47: replace * with + in GradHessStats::join
+crates/rheon-core/src/sgt.rs:273:47: replace * with / in GradHessStats::join
+crates/rheon-core/src/sgt.rs:273:42: replace * with + in GradHessStats::join
+crates/rheon-core/src/sgt.rs:273:42: replace * with / in GradHessStats::join
+crates/rheon-core/src/sgt.rs:273:57: replace * with + in GradHessStats::join
+crates/rheon-core/src/sgt.rs:273:57: replace * with / in GradHessStats::join
+crates/rheon-core/src/sgt.rs:283:9: replace GradHessStats::merge -> Self with Default::default()
+crates/rheon-core/src/sgt.rs:289:31: replace + with - in GradHessStats::merge
+crates/rheon-core/src/sgt.rs:289:31: replace + with * in GradHessStats::merge
+crates/rheon-core/src/sgt.rs:289:46: replace + with - in GradHessStats::merge
+crates/rheon-core/src/sgt.rs:289:46: replace + with * in GradHessStats::merge
+crates/rheon-core/src/sgt.rs:290:12: delete ! in GradHessStats::merge
+crates/rheon-core/src/sgt.rs:290:28: replace && with || in GradHessStats::merge
+crates/rheon-core/src/sgt.rs:294:21: replace / with % in GradHessStats::merge
+crates/rheon-core/src/sgt.rs:294:21: replace / with * in GradHessStats::merge
+crates/rheon-core/src/sgt.rs:303:18: replace / with % in GradHessStats::merge
+crates/rheon-core/src/sgt.rs:303:18: replace / with * in GradHessStats::merge
+crates/rheon-core/src/sgt.rs:321:9: replace GradHessStats::kish_n -> f64 with 0.0
+crates/rheon-core/src/sgt.rs:321:9: replace GradHessStats::kish_n -> f64 with 1.0
+crates/rheon-core/src/sgt.rs:321:9: replace GradHessStats::kish_n -> f64 with -1.0
+crates/rheon-core/src/sgt.rs:329:9: replace GradHessStats::g_var -> f64 with 0.0
+crates/rheon-core/src/sgt.rs:329:9: replace GradHessStats::g_var -> f64 with 1.0
+crates/rheon-core/src/sgt.rs:329:9: replace GradHessStats::g_var -> f64 with -1.0
+crates/rheon-core/src/sgt.rs:330:14: replace > with == in GradHessStats::g_var
+crates/rheon-core/src/sgt.rs:330:14: replace > with < in GradHessStats::g_var
+crates/rheon-core/src/sgt.rs:330:14: replace > with >= in GradHessStats::g_var
+crates/rheon-core/src/sgt.rs:331:34: replace - with + in GradHessStats::g_var
+crates/rheon-core/src/sgt.rs:331:34: replace - with / in GradHessStats::g_var
+crates/rheon-core/src/sgt.rs:332:36: replace / with % in GradHessStats::g_var
+crates/rheon-core/src/sgt.rs:332:36: replace / with * in GradHessStats::g_var
+crates/rheon-core/src/sgt.rs:332:27: replace + with - in GradHessStats::g_var
+crates/rheon-core/src/sgt.rs:332:27: replace + with * in GradHessStats::g_var
+crates/rheon-core/src/sgt.rs:332:31: replace * with + in GradHessStats::g_var
+crates/rheon-core/src/sgt.rs:332:31: replace * with / in GradHessStats::g_var
+crates/rheon-core/src/sgt.rs:332:43: replace - with + in GradHessStats::g_var
+crates/rheon-core/src/sgt.rs:332:43: replace - with / in GradHessStats::g_var
+crates/rheon-core/src/sgt.rs:332:49: replace / with % in GradHessStats::g_var
+crates/rheon-core/src/sgt.rs:332:49: replace / with * in GradHessStats::g_var
+crates/rheon-core/src/sgt.rs:341:9: replace GradHessStats::read_in -> Self with Default::default()
+crates/rheon-core/src/sgt.rs:342:13: delete field g_mean from struct Self expression in GradHessStats::read_in
+crates/rheon-core/src/sgt.rs:343:13: delete field g_mean2 from struct Self expression in GradHessStats::read_in
+crates/rheon-core/src/sgt.rs:344:13: delete field g_var2 from struct Self expression in GradHessStats::read_in
+crates/rheon-core/src/sgt.rs:345:13: delete field gh_cov2 from struct Self expression in GradHessStats::read_in
+crates/rheon-core/src/sgt.rs:342:43: replace * with + in GradHessStats::read_in
+crates/rheon-core/src/sgt.rs:342:43: replace * with / in GradHessStats::read_in
+crates/rheon-core/src/sgt.rs:342:34: replace - with + in GradHessStats::read_in
+crates/rheon-core/src/sgt.rs:342:34: replace - with / in GradHessStats::read_in
+crates/rheon-core/src/sgt.rs:343:45: replace * with + in GradHessStats::read_in
+crates/rheon-core/src/sgt.rs:343:45: replace * with / in GradHessStats::read_in
+crates/rheon-core/src/sgt.rs:343:36: replace - with + in GradHessStats::read_in
+crates/rheon-core/src/sgt.rs:343:36: replace - with / in GradHessStats::read_in
+crates/rheon-core/src/sgt.rs:344:40: replace * with + in GradHessStats::read_in
+crates/rheon-core/src/sgt.rs:344:40: replace * with / in GradHessStats::read_in
+crates/rheon-core/src/sgt.rs:344:33: replace * with + in GradHessStats::read_in
+crates/rheon-core/src/sgt.rs:344:33: replace * with / in GradHessStats::read_in
+crates/rheon-core/src/sgt.rs:345:35: replace * with + in GradHessStats::read_in
+crates/rheon-core/src/sgt.rs:345:35: replace * with / in GradHessStats::read_in
+crates/rheon-core/src/sgt.rs:358:9: replace GradHessStats::differs -> bool with true
+crates/rheon-core/src/sgt.rs:358:9: replace GradHessStats::differs -> bool with false
+crates/rheon-core/src/sgt.rs:359:12: delete ! in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:359:23: replace && with || in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:359:17: replace > with == in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:359:17: replace > with < in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:359:17: replace > with >= in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:359:29: replace > with == in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:359:29: replace > with < in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:359:29: replace > with >= in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:362:38: replace / with % in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:362:38: replace / with * in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:362:54: replace / with % in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:362:54: replace / with * in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:363:22: replace + with - in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:363:22: replace + with * in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:364:42: replace / with % in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:364:42: replace / with * in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:364:30: replace - with + in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:364:30: replace - with / in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:366:28: replace / with % in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:366:28: replace / with * in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:366:34: replace + with - in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:366:34: replace + with * in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:366:44: replace / with % in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:366:44: replace / with * in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:366:50: replace + with - in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:366:50: replace + with * in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:367:22: replace / with % in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:367:22: replace / with * in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:367:46: replace + with - in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:367:46: replace + with * in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:367:33: replace / with % in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:367:33: replace / with * in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:367:28: replace * with + in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:367:28: replace * with / in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:367:39: replace - with + in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:367:39: replace - with / in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:367:56: replace / with % in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:367:56: replace / with * in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:367:51: replace * with + in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:367:51: replace * with / in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:367:62: replace - with + in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:367:62: replace - with / in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:368:24: replace || with && in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:368:30: replace <= with > in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:369:32: replace != with == in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:371:33: replace >= with < in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:371:19: replace * with + in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:371:19: replace * with / in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:375:42: replace / with % in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:375:42: replace / with * in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:375:30: replace - with + in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:375:30: replace - with / in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:375:49: replace * with + in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:375:49: replace * with / in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:375:61: replace + with - in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:375:61: replace + with * in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:375:56: replace / with % in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:375:56: replace / with * in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:375:67: replace / with % in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:375:67: replace / with * in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:376:35: replace < with == in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:376:35: replace < with > in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:376:35: replace < with <= in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:376:16: replace * with + in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:376:16: replace * with / in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:376:28: replace - with + in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:376:28: replace - with / in GradHessStats::differs
+crates/rheon-core/src/sgt.rs:383:9: replace GradHessStats::scatter_at -> f64 with 0.0
+crates/rheon-core/src/sgt.rs:383:9: replace GradHessStats::scatter_at -> f64 with 1.0
+crates/rheon-core/src/sgt.rs:383:9: replace GradHessStats::scatter_at -> f64 with -1.0
+crates/rheon-core/src/sgt.rs:383:31: replace + with - in GradHessStats::scatter_at
+crates/rheon-core/src/sgt.rs:383:31: replace + with * in GradHessStats::scatter_at
+crates/rheon-core/src/sgt.rs:383:35: replace * with + in GradHessStats::scatter_at
+crates/rheon-core/src/sgt.rs:383:35: replace * with / in GradHessStats::scatter_at
+crates/rheon-core/src/sgt.rs:383:57: replace + with - in GradHessStats::scatter_at
+crates/rheon-core/src/sgt.rs:383:57: replace + with * in GradHessStats::scatter_at
+crates/rheon-core/src/sgt.rs:383:42: replace * with + in GradHessStats::scatter_at
+crates/rheon-core/src/sgt.rs:383:42: replace * with / in GradHessStats::scatter_at
+crates/rheon-core/src/sgt.rs:383:61: replace * with + in GradHessStats::scatter_at
+crates/rheon-core/src/sgt.rs:383:61: replace * with / in GradHessStats::scatter_at
+crates/rheon-core/src/sgt.rs:384:46: replace + with - in GradHessStats::scatter_at
+crates/rheon-core/src/sgt.rs:384:46: replace + with * in GradHessStats::scatter_at
+crates/rheon-core/src/sgt.rs:384:31: replace - with + in GradHessStats::scatter_at
+crates/rheon-core/src/sgt.rs:384:31: replace - with / in GradHessStats::scatter_at
+crates/rheon-core/src/sgt.rs:384:50: replace * with + in GradHessStats::scatter_at
+crates/rheon-core/src/sgt.rs:384:50: replace * with / in GradHessStats::scatter_at
+crates/rheon-core/src/sgt.rs:384:66: replace - with + in GradHessStats::scatter_at
+crates/rheon-core/src/sgt.rs:384:66: replace - with / in GradHessStats::scatter_at
+crates/rheon-core/src/sgt.rs:385:22: replace + with - in GradHessStats::scatter_at
+crates/rheon-core/src/sgt.rs:385:22: replace + with * in GradHessStats::scatter_at
+crates/rheon-core/src/sgt.rs:385:26: replace * with + in GradHessStats::scatter_at
+crates/rheon-core/src/sgt.rs:385:26: replace * with / in GradHessStats::scatter_at
+crates/rheon-core/src/sgt.rs:393:9: replace GradHessStats::one_law_var -> (f64, f64) with (0.0, 0.0)
+crates/rheon-core/src/sgt.rs:393:9: replace GradHessStats::one_law_var -> (f64, f64) with (0.0, 1.0)
+crates/rheon-core/src/sgt.rs:393:9: replace GradHessStats::one_law_var -> (f64, f64) with (0.0, -1.0)
+crates/rheon-core/src/sgt.rs:393:9: replace GradHessStats::one_law_var -> (f64, f64) with (1.0, 0.0)
+crates/rheon-core/src/sgt.rs:393:9: replace GradHessStats::one_law_var -> (f64, f64) with (1.0, 1.0)
+crates/rheon-core/src/sgt.rs:393:9: replace GradHessStats::one_law_var -> (f64, f64) with (1.0, -1.0)
+crates/rheon-core/src/sgt.rs:393:9: replace GradHessStats::one_law_var -> (f64, f64) with (-1.0, 0.0)
+crates/rheon-core/src/sgt.rs:393:9: replace GradHessStats::one_law_var -> (f64, f64) with (-1.0, 1.0)
+crates/rheon-core/src/sgt.rs:393:9: replace GradHessStats::one_law_var -> (f64, f64) with (-1.0, -1.0)
+crates/rheon-core/src/sgt.rs:394:46: replace > with == in GradHessStats::one_law_var
+crates/rheon-core/src/sgt.rs:394:46: replace > with < in GradHessStats::one_law_var
+crates/rheon-core/src/sgt.rs:394:46: replace > with >= in GradHessStats::one_law_var
+crates/rheon-core/src/sgt.rs:395:15: replace += with -= in GradHessStats::one_law_var
+crates/rheon-core/src/sgt.rs:395:15: replace += with *= in GradHessStats::one_law_var
+crates/rheon-core/src/sgt.rs:396:16: replace += with -= in GradHessStats::one_law_var
+crates/rheon-core/src/sgt.rs:396:16: replace += with *= in GradHessStats::one_law_var
+crates/rheon-core/src/sgt.rs:397:15: replace += with -= in GradHessStats::one_law_var
+crates/rheon-core/src/sgt.rs:397:15: replace += with *= in GradHessStats::one_law_var
+crates/rheon-core/src/sgt.rs:398:17: replace += with -= in GradHessStats::one_law_var
+crates/rheon-core/src/sgt.rs:398:17: replace += with *= in GradHessStats::one_law_var
+crates/rheon-core/src/sgt.rs:398:44: replace * with + in GradHessStats::one_law_var
+crates/rheon-core/src/sgt.rs:398:44: replace * with / in GradHessStats::one_law_var
+crates/rheon-core/src/sgt.rs:398:37: replace - with + in GradHessStats::one_law_var
+crates/rheon-core/src/sgt.rs:398:37: replace - with / in GradHessStats::one_law_var
+crates/rheon-core/src/sgt.rs:398:52: replace / with % in GradHessStats::one_law_var
+crates/rheon-core/src/sgt.rs:398:52: replace / with * in GradHessStats::one_law_var
+crates/rheon-core/src/sgt.rs:401:24: replace > with == in GradHessStats::one_law_var
+crates/rheon-core/src/sgt.rs:401:24: replace > with < in GradHessStats::one_law_var
+crates/rheon-core/src/sgt.rs:401:24: replace > with >= in GradHessStats::one_law_var
+crates/rheon-core/src/sgt.rs:402:17: replace / with % in GradHessStats::one_law_var
+crates/rheon-core/src/sgt.rs:402:17: replace / with * in GradHessStats::one_law_var
+crates/rheon-core/src/sgt.rs:402:24: replace - with + in GradHessStats::one_law_var
+crates/rheon-core/src/sgt.rs:402:24: replace - with / in GradHessStats::one_law_var
+crates/rheon-core/src/sgt.rs:402:28: replace / with % in GradHessStats::one_law_var
+crates/rheon-core/src/sgt.rs:402:28: replace / with * in GradHessStats::one_law_var
+crates/rheon-core/src/sgt.rs:415:9: replace GradHessStats::one_law_f -> (f64, f64) with (0.0, 0.0)
+crates/rheon-core/src/sgt.rs:415:9: replace GradHessStats::one_law_f -> (f64, f64) with (0.0, 1.0)
+crates/rheon-core/src/sgt.rs:415:9: replace GradHessStats::one_law_f -> (f64, f64) with (0.0, -1.0)
+crates/rheon-core/src/sgt.rs:415:9: replace GradHessStats::one_law_f -> (f64, f64) with (1.0, 0.0)
+crates/rheon-core/src/sgt.rs:415:9: replace GradHessStats::one_law_f -> (f64, f64) with (1.0, 1.0)
+crates/rheon-core/src/sgt.rs:415:9: replace GradHessStats::one_law_f -> (f64, f64) with (1.0, -1.0)
+crates/rheon-core/src/sgt.rs:415:9: replace GradHessStats::one_law_f -> (f64, f64) with (-1.0, 0.0)
+crates/rheon-core/src/sgt.rs:415:9: replace GradHessStats::one_law_f -> (f64, f64) with (-1.0, 1.0)
+crates/rheon-core/src/sgt.rs:415:9: replace GradHessStats::one_law_f -> (f64, f64) with (-1.0, -1.0)
+crates/rheon-core/src/sgt.rs:419:43: replace * with + in GradHessStats::one_law_f
+crates/rheon-core/src/sgt.rs:419:43: replace * with / in GradHessStats::one_law_f
+crates/rheon-core/src/sgt.rs:419:30: replace - with + in GradHessStats::one_law_f
+crates/rheon-core/src/sgt.rs:419:30: replace - with / in GradHessStats::one_law_f
+crates/rheon-core/src/sgt.rs:419:51: replace / with % in GradHessStats::one_law_f
+crates/rheon-core/src/sgt.rs:419:51: replace / with * in GradHessStats::one_law_f
+crates/rheon-core/src/sgt.rs:421:22: replace / with % in GradHessStats::one_law_f
+crates/rheon-core/src/sgt.rs:421:22: replace / with * in GradHessStats::one_law_f
+crates/rheon-core/src/sgt.rs:421:29: replace * with + in GradHessStats::one_law_f
+crates/rheon-core/src/sgt.rs:421:29: replace * with / in GradHessStats::one_law_f
+crates/rheon-core/src/sgt.rs:421:35: replace / with % in GradHessStats::one_law_f
+crates/rheon-core/src/sgt.rs:421:35: replace / with * in GradHessStats::one_law_f
+crates/rheon-core/src/sgt.rs:422:12: replace - with + in GradHessStats::one_law_f
+crates/rheon-core/src/sgt.rs:422:12: replace - with / in GradHessStats::one_law_f
+crates/rheon-core/src/sgt.rs:422:21: replace * with + in GradHessStats::one_law_f
+crates/rheon-core/src/sgt.rs:422:21: replace * with / in GradHessStats::one_law_f
+crates/rheon-core/src/sgt.rs:429:9: replace GradHessStats::loss_change -> f64 with 0.0
+crates/rheon-core/src/sgt.rs:429:9: replace GradHessStats::loss_change -> f64 with 1.0
+crates/rheon-core/src/sgt.rs:429:9: replace GradHessStats::loss_change -> f64 with -1.0
+crates/rheon-core/src/sgt.rs:429:19: replace - with + in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:429:19: replace - with / in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:430:25: replace + with - in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:430:25: replace + with * in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:430:11: replace * with + in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:430:11: replace * with / in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:430:45: replace * with + in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:430:45: replace * with / in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:430:35: replace * with + in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:430:35: replace * with / in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:430:31: replace * with + in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:430:31: replace * with / in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:430:40: replace + with - in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:430:40: replace + with * in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:437:9: replace GradHessStats::slope -> f64 with 0.0
+crates/rheon-core/src/sgt.rs:437:9: replace GradHessStats::slope -> f64 with 1.0
+crates/rheon-core/src/sgt.rs:437:9: replace GradHessStats::slope -> f64 with -1.0
+crates/rheon-core/src/sgt.rs:437:17: replace * with + in GradHessStats::slope
+crates/rheon-core/src/sgt.rs:437:17: replace * with / in GradHessStats::slope
+crates/rheon-core/src/sgt.rs:437:12: replace - with + in GradHessStats::slope
+crates/rheon-core/src/sgt.rs:437:12: replace - with / in GradHessStats::slope
+crates/rheon-core/src/sgt.rs:437:32: replace + with - in GradHessStats::slope
+crates/rheon-core/src/sgt.rs:437:32: replace + with * in GradHessStats::slope
+crates/rheon-core/src/sgt.rs:437:36: replace * with + in GradHessStats::slope
+crates/rheon-core/src/sgt.rs:437:36: replace * with / in GradHessStats::slope
+crates/rheon-core/src/sgt.rs:443:9: replace GradHessStats::slope_scatter -> f64 with 0.0
+crates/rheon-core/src/sgt.rs:443:9: replace GradHessStats::slope_scatter -> f64 with 1.0
+crates/rheon-core/src/sgt.rs:443:9: replace GradHessStats::slope_scatter -> f64 with -1.0
+crates/rheon-core/src/sgt.rs:443:19: replace - with + in GradHessStats::slope_scatter
+crates/rheon-core/src/sgt.rs:443:19: replace - with / in GradHessStats::slope_scatter
+crates/rheon-core/src/sgt.rs:444:31: replace + with - in GradHessStats::slope_scatter
+crates/rheon-core/src/sgt.rs:444:31: replace + with * in GradHessStats::slope_scatter
+crates/rheon-core/src/sgt.rs:444:35: replace * with + in GradHessStats::slope_scatter
+crates/rheon-core/src/sgt.rs:444:35: replace * with / in GradHessStats::slope_scatter
+crates/rheon-core/src/sgt.rs:444:57: replace + with - in GradHessStats::slope_scatter
+crates/rheon-core/src/sgt.rs:444:57: replace + with * in GradHessStats::slope_scatter
+crates/rheon-core/src/sgt.rs:444:42: replace * with + in GradHessStats::slope_scatter
+crates/rheon-core/src/sgt.rs:444:42: replace * with / in GradHessStats::slope_scatter
+crates/rheon-core/src/sgt.rs:444:61: replace * with + in GradHessStats::slope_scatter
+crates/rheon-core/src/sgt.rs:444:61: replace * with / in GradHessStats::slope_scatter
+crates/rheon-core/src/sgt.rs:445:55: replace - with + in GradHessStats::slope_scatter
+crates/rheon-core/src/sgt.rs:445:55: replace - with / in GradHessStats::slope_scatter
+crates/rheon-core/src/sgt.rs:445:19: replace * with + in GradHessStats::slope_scatter
+crates/rheon-core/src/sgt.rs:445:19: replace * with / in GradHessStats::slope_scatter
+crates/rheon-core/src/sgt.rs:445:35: replace + with - in GradHessStats::slope_scatter
+crates/rheon-core/src/sgt.rs:445:35: replace + with * in GradHessStats::slope_scatter
+crates/rheon-core/src/sgt.rs:445:39: replace * with + in GradHessStats::slope_scatter
+crates/rheon-core/src/sgt.rs:445:39: replace * with / in GradHessStats::slope_scatter
+crates/rheon-core/src/sgt.rs:446:30: replace + with - in GradHessStats::slope_scatter
+crates/rheon-core/src/sgt.rs:446:30: replace + with * in GradHessStats::slope_scatter
+crates/rheon-core/src/sgt.rs:446:15: replace * with + in GradHessStats::slope_scatter
+crates/rheon-core/src/sgt.rs:446:15: replace * with / in GradHessStats::slope_scatter
+crates/rheon-core/src/sgt.rs:446:11: replace * with + in GradHessStats::slope_scatter
+crates/rheon-core/src/sgt.rs:446:11: replace * with / in GradHessStats::slope_scatter
+crates/rheon-core/src/sgt.rs:446:34: replace * with + in GradHessStats::slope_scatter
+crates/rheon-core/src/sgt.rs:446:34: replace * with / in GradHessStats::slope_scatter
+crates/rheon-core/src/sgt.rs:455:9: replace GradHessStats::slope_f -> Option<(f64, f64)> with None
+crates/rheon-core/src/sgt.rs:455:9: replace GradHessStats::slope_f -> Option<(f64, f64)> with Some((0.0, 0.0))
+crates/rheon-core/src/sgt.rs:455:9: replace GradHessStats::slope_f -> Option<(f64, f64)> with Some((0.0, 1.0))
+crates/rheon-core/src/sgt.rs:455:9: replace GradHessStats::slope_f -> Option<(f64, f64)> with Some((0.0, -1.0))
+crates/rheon-core/src/sgt.rs:455:9: replace GradHessStats::slope_f -> Option<(f64, f64)> with Some((1.0, 0.0))
+crates/rheon-core/src/sgt.rs:455:9: replace GradHessStats::slope_f -> Option<(f64, f64)> with Some((1.0, 1.0))
+crates/rheon-core/src/sgt.rs:455:9: replace GradHessStats::slope_f -> Option<(f64, f64)> with Some((1.0, -1.0))
+crates/rheon-core/src/sgt.rs:455:9: replace GradHessStats::slope_f -> Option<(f64, f64)> with Some((-1.0, 0.0))
+crates/rheon-core/src/sgt.rs:455:9: replace GradHessStats::slope_f -> Option<(f64, f64)> with Some((-1.0, 1.0))
+crates/rheon-core/src/sgt.rs:455:9: replace GradHessStats::slope_f -> Option<(f64, f64)> with Some((-1.0, -1.0))
+crates/rheon-core/src/sgt.rs:456:59: replace > with == in GradHessStats::slope_f
+crates/rheon-core/src/sgt.rs:456:59: replace > with < in GradHessStats::slope_f
+crates/rheon-core/src/sgt.rs:456:59: replace > with >= in GradHessStats::slope_f
+crates/rheon-core/src/sgt.rs:457:15: replace += with -= in GradHessStats::slope_f
+crates/rheon-core/src/sgt.rs:457:15: replace += with *= in GradHessStats::slope_f
+crates/rheon-core/src/sgt.rs:458:16: replace += with -= in GradHessStats::slope_f
+crates/rheon-core/src/sgt.rs:458:16: replace += with *= in GradHessStats::slope_f
+crates/rheon-core/src/sgt.rs:459:18: replace += with -= in GradHessStats::slope_f
+crates/rheon-core/src/sgt.rs:459:18: replace += with *= in GradHessStats::slope_f
+crates/rheon-core/src/sgt.rs:459:48: replace * with + in GradHessStats::slope_f
+crates/rheon-core/src/sgt.rs:459:48: replace * with / in GradHessStats::slope_f
+crates/rheon-core/src/sgt.rs:459:40: replace - with + in GradHessStats::slope_f
+crates/rheon-core/src/sgt.rs:459:40: replace - with / in GradHessStats::slope_f
+crates/rheon-core/src/sgt.rs:459:58: replace / with % in GradHessStats::slope_f
+crates/rheon-core/src/sgt.rs:459:58: replace / with * in GradHessStats::slope_f
+crates/rheon-core/src/sgt.rs:463:12: delete ! in GradHessStats::slope_f
+crates/rheon-core/src/sgt.rs:463:22: replace && with || in GradHessStats::slope_f
+crates/rheon-core/src/sgt.rs:463:16: replace > with == in GradHessStats::slope_f
+crates/rheon-core/src/sgt.rs:463:16: replace > with < in GradHessStats::slope_f
+crates/rheon-core/src/sgt.rs:463:16: replace > with >= in GradHessStats::slope_f
+crates/rheon-core/src/sgt.rs:469:59: replace > with == in GradHessStats::slope_f
+crates/rheon-core/src/sgt.rs:469:59: replace > with < in GradHessStats::slope_f
+crates/rheon-core/src/sgt.rs:469:59: replace > with >= in GradHessStats::slope_f
+crates/rheon-core/src/sgt.rs:470:17: replace += with -= in GradHessStats::slope_f
+crates/rheon-core/src/sgt.rs:470:17: replace += with *= in GradHessStats::slope_f
+crates/rheon-core/src/sgt.rs:470:52: replace * with + in GradHessStats::slope_f
+crates/rheon-core/src/sgt.rs:470:52: replace * with / in GradHessStats::slope_f
+crates/rheon-core/src/sgt.rs:470:63: replace / with % in GradHessStats::slope_f
+crates/rheon-core/src/sgt.rs:470:63: replace / with * in GradHessStats::slope_f
+crates/rheon-core/src/sgt.rs:472:23: replace / with % in GradHessStats::slope_f
+crates/rheon-core/src/sgt.rs:472:23: replace / with * in GradHessStats::slope_f
+crates/rheon-core/src/sgt.rs:472:28: replace * with + in GradHessStats::slope_f
+crates/rheon-core/src/sgt.rs:472:28: replace * with / in GradHessStats::slope_f
+crates/rheon-core/src/sgt.rs:472:35: replace - with + in GradHessStats::slope_f
+crates/rheon-core/src/sgt.rs:472:35: replace - with / in GradHessStats::slope_f
+crates/rheon-core/src/sgt.rs:472:41: replace / with % in GradHessStats::slope_f
+crates/rheon-core/src/sgt.rs:472:41: replace / with * in GradHessStats::slope_f
+crates/rheon-core/src/sgt.rs:476:24: replace > with == in GradHessStats::slope_f
+crates/rheon-core/src/sgt.rs:476:24: replace > with < in GradHessStats::slope_f
+crates/rheon-core/src/sgt.rs:476:24: replace > with >= in GradHessStats::slope_f
+crates/rheon-core/src/sgt.rs:478:26: replace / with % in GradHessStats::slope_f
+crates/rheon-core/src/sgt.rs:478:26: replace / with * in GradHessStats::slope_f
+crates/rheon-core/src/sgt.rs:479:15: replace * with + in GradHessStats::slope_f
+crates/rheon-core/src/sgt.rs:479:15: replace * with / in GradHessStats::slope_f
+crates/rheon-core/src/sgt.rs:488:9: replace GradHessStats::is_valid -> bool with true
+crates/rheon-core/src/sgt.rs:488:9: replace GradHessStats::is_valid -> bool with false
+crates/rheon-core/src/sgt.rs:500:13: replace && with || in GradHessStats::is_valid
+crates/rheon-core/src/sgt.rs:491:13: replace && with || in GradHessStats::is_valid
+crates/rheon-core/src/sgt.rs:490:36: replace && with || in GradHessStats::is_valid
+crates/rheon-core/src/sgt.rs:490:42: replace >= with < in GradHessStats::is_valid
+crates/rheon-core/src/sgt.rs:500:31: replace == with != in GradHessStats::is_valid
+crates/rheon-core/src/sgt.rs:500:24: replace > with == in GradHessStats::is_valid
+crates/rheon-core/src/sgt.rs:500:24: replace > with < in GradHessStats::is_valid
+crates/rheon-core/src/sgt.rs:500:24: replace > with >= in GradHessStats::is_valid
+crates/rheon-core/src/sgt.rs:500:43: replace > with == in GradHessStats::is_valid
+crates/rheon-core/src/sgt.rs:500:43: replace > with < in GradHessStats::is_valid
+crates/rheon-core/src/sgt.rs:500:43: replace > with >= in GradHessStats::is_valid
+crates/rheon-core/src/sgt.rs:535:9: replace <impl BinStats for GradHessStats>::take -> f64 with 0.0
+crates/rheon-core/src/sgt.rs:535:9: replace <impl BinStats for GradHessStats>::take -> f64 with 1.0
+crates/rheon-core/src/sgt.rs:535:9: replace <impl BinStats for GradHessStats>::take -> f64 with -1.0
+crates/rheon-core/src/sgt.rs:539:9: replace <impl BinStats for GradHessStats>::merge -> Self with Default::default()
+crates/rheon-core/src/sgt.rs:546:9: replace <impl BinStats for GradHessStats>::moved with ()
+crates/rheon-core/src/sgt.rs:547:21: replace += with -= in <impl BinStats for GradHessStats>::moved
+crates/rheon-core/src/sgt.rs:547:21: replace += with *= in <impl BinStats for GradHessStats>::moved
+crates/rheon-core/src/sgt.rs:547:26: replace * with + in <impl BinStats for GradHessStats>::moved
+crates/rheon-core/src/sgt.rs:547:26: replace * with / in <impl BinStats for GradHessStats>::moved
+crates/rheon-core/src/sgt.rs:548:22: replace += with -= in <impl BinStats for GradHessStats>::moved
+crates/rheon-core/src/sgt.rs:548:22: replace += with *= in <impl BinStats for GradHessStats>::moved
+crates/rheon-core/src/sgt.rs:548:27: replace * with + in <impl BinStats for GradHessStats>::moved
+crates/rheon-core/src/sgt.rs:548:27: replace * with / in <impl BinStats for GradHessStats>::moved
+crates/rheon-core/src/sgt.rs:549:36: replace + with - in <impl BinStats for GradHessStats>::moved
+crates/rheon-core/src/sgt.rs:549:36: replace + with * in <impl BinStats for GradHessStats>::moved
+crates/rheon-core/src/sgt.rs:549:40: replace * with + in <impl BinStats for GradHessStats>::moved
+crates/rheon-core/src/sgt.rs:549:40: replace * with / in <impl BinStats for GradHessStats>::moved
+crates/rheon-core/src/sgt.rs:549:62: replace + with - in <impl BinStats for GradHessStats>::moved
+crates/rheon-core/src/sgt.rs:549:62: replace + with * in <impl BinStats for GradHessStats>::moved
+crates/rheon-core/src/sgt.rs:549:47: replace * with + in <impl BinStats for GradHessStats>::moved
+crates/rheon-core/src/sgt.rs:549:47: replace * with / in <impl BinStats for GradHessStats>::moved
+crates/rheon-core/src/sgt.rs:549:66: replace * with + in <impl BinStats for GradHessStats>::moved
+crates/rheon-core/src/sgt.rs:549:66: replace * with / in <impl BinStats for GradHessStats>::moved
+crates/rheon-core/src/sgt.rs:550:22: replace += with -= in <impl BinStats for GradHessStats>::moved
+crates/rheon-core/src/sgt.rs:550:22: replace += with *= in <impl BinStats for GradHessStats>::moved
+crates/rheon-core/src/sgt.rs:550:27: replace * with + in <impl BinStats for GradHessStats>::moved
+crates/rheon-core/src/sgt.rs:550:27: replace * with / in <impl BinStats for GradHessStats>::moved
+crates/rheon-core/src/sgt.rs:554:9: replace <impl BinStats for GradHessStats>::full -> GradHessStats with Default::default()
+crates/rheon-core/src/sgt.rs:558:9: replace <impl BinStats for GradHessStats>::weight -> f64 with 0.0
+crates/rheon-core/src/sgt.rs:558:9: replace <impl BinStats for GradHessStats>::weight -> f64 with 1.0
+crates/rheon-core/src/sgt.rs:558:9: replace <impl BinStats for GradHessStats>::weight -> f64 with -1.0
+crates/rheon-core/src/sgt.rs:561:9: replace <impl BinStats for GradHessStats>::is_valid -> bool with true
+crates/rheon-core/src/sgt.rs:561:9: replace <impl BinStats for GradHessStats>::is_valid -> bool with false
+crates/rheon-core/src/sgt.rs:579:9: replace GradStats::join with ()
+crates/rheon-core/src/sgt.rs:579:19: replace - with + in GradStats::join
+crates/rheon-core/src/sgt.rs:579:19: replace - with / in GradStats::join
+crates/rheon-core/src/sgt.rs:581:62: replace + with - in GradStats::join
+crates/rheon-core/src/sgt.rs:581:62: replace + with * in GradStats::join
+crates/rheon-core/src/sgt.rs:581:34: replace * with + in GradStats::join
+crates/rheon-core/src/sgt.rs:581:34: replace * with / in GradStats::join
+crates/rheon-core/src/sgt.rs:581:29: replace - with + in GradStats::join
+crates/rheon-core/src/sgt.rs:581:29: replace - with / in GradStats::join
+crates/rheon-core/src/sgt.rs:581:49: replace + with - in GradStats::join
+crates/rheon-core/src/sgt.rs:581:49: replace + with * in GradStats::join
+crates/rheon-core/src/sgt.rs:581:57: replace * with + in GradStats::join
+crates/rheon-core/src/sgt.rs:581:57: replace * with / in GradStats::join
+crates/rheon-core/src/sgt.rs:581:53: replace * with + in GradStats::join
+crates/rheon-core/src/sgt.rs:581:53: replace * with / in GradStats::join
+crates/rheon-core/src/sgt.rs:581:66: replace * with + in GradStats::join
+crates/rheon-core/src/sgt.rs:581:66: replace * with / in GradStats::join
+crates/rheon-core/src/sgt.rs:589:9: replace <impl BinStats for GradStats>::take -> f64 with 0.0
+crates/rheon-core/src/sgt.rs:589:9: replace <impl BinStats for GradStats>::take -> f64 with 1.0
+crates/rheon-core/src/sgt.rs:589:9: replace <impl BinStats for GradStats>::take -> f64 with -1.0
+crates/rheon-core/src/sgt.rs:589:20: replace * with + in <impl BinStats for GradStats>::take
+crates/rheon-core/src/sgt.rs:589:20: replace * with / in <impl BinStats for GradStats>::take
+crates/rheon-core/src/sgt.rs:590:31: replace + with - in <impl BinStats for GradStats>::take
+crates/rheon-core/src/sgt.rs:590:31: replace + with * in <impl BinStats for GradStats>::take
+crates/rheon-core/src/sgt.rs:590:44: replace + with - in <impl BinStats for GradStats>::take
+crates/rheon-core/src/sgt.rs:590:44: replace + with * in <impl BinStats for GradStats>::take
+crates/rheon-core/src/sgt.rs:591:12: delete ! in <impl BinStats for GradStats>::take
+crates/rheon-core/src/sgt.rs:591:67: replace && with || in <impl BinStats for GradStats>::take
+crates/rheon-core/src/sgt.rs:591:49: replace && with || in <impl BinStats for GradStats>::take
+crates/rheon-core/src/sgt.rs:591:22: replace && with || in <impl BinStats for GradStats>::take
+crates/rheon-core/src/sgt.rs:591:16: replace > with == in <impl BinStats for GradStats>::take
+crates/rheon-core/src/sgt.rs:591:16: replace > with < in <impl BinStats for GradStats>::take
+crates/rheon-core/src/sgt.rs:591:16: replace > with >= in <impl BinStats for GradStats>::take
+crates/rheon-core/src/sgt.rs:591:28: replace >= with < in <impl BinStats for GradStats>::take
+crates/rheon-core/src/sgt.rs:594:19: replace / with % in <impl BinStats for GradStats>::take
+crates/rheon-core/src/sgt.rs:594:19: replace / with * in <impl BinStats for GradStats>::take
+crates/rheon-core/src/sgt.rs:596:30: replace / with % in <impl BinStats for GradStats>::take
+crates/rheon-core/src/sgt.rs:596:30: replace / with * in <impl BinStats for GradStats>::take
+crates/rheon-core/src/sgt.rs:603:9: replace <impl BinStats for GradStats>::merge -> Self with Default::default()
+crates/rheon-core/src/sgt.rs:603:16: replace <= with > in <impl BinStats for GradStats>::merge
+crates/rheon-core/src/sgt.rs:606:19: replace <= with > in <impl BinStats for GradStats>::merge
+crates/rheon-core/src/sgt.rs:609:31: replace + with - in <impl BinStats for GradStats>::merge
+crates/rheon-core/src/sgt.rs:609:31: replace + with * in <impl BinStats for GradStats>::merge
+crates/rheon-core/src/sgt.rs:609:46: replace + with - in <impl BinStats for GradStats>::merge
+crates/rheon-core/src/sgt.rs:609:46: replace + with * in <impl BinStats for GradStats>::merge
+crates/rheon-core/src/sgt.rs:610:12: delete ! in <impl BinStats for GradStats>::merge
+crates/rheon-core/src/sgt.rs:610:28: replace && with || in <impl BinStats for GradStats>::merge
+crates/rheon-core/src/sgt.rs:614:54: replace / with % in <impl BinStats for GradStats>::merge
+crates/rheon-core/src/sgt.rs:614:54: replace / with * in <impl BinStats for GradStats>::merge
+crates/rheon-core/src/sgt.rs:615:42: replace / with % in <impl BinStats for GradStats>::merge
+crates/rheon-core/src/sgt.rs:615:42: replace / with * in <impl BinStats for GradStats>::merge
+crates/rheon-core/src/sgt.rs:623:9: replace <impl BinStats for GradStats>::moved with ()
+crates/rheon-core/src/sgt.rs:623:21: replace += with -= in <impl BinStats for GradStats>::moved
+crates/rheon-core/src/sgt.rs:623:21: replace += with *= in <impl BinStats for GradStats>::moved
+crates/rheon-core/src/sgt.rs:624:22: replace += with -= in <impl BinStats for GradStats>::moved
+crates/rheon-core/src/sgt.rs:624:22: replace += with *= in <impl BinStats for GradStats>::moved
+crates/rheon-core/src/sgt.rs:628:9: replace <impl BinStats for GradStats>::full -> GradHessStats with Default::default()
+crates/rheon-core/src/sgt.rs:642:9: replace <impl BinStats for GradStats>::weight -> f64 with 0.0
+crates/rheon-core/src/sgt.rs:642:9: replace <impl BinStats for GradStats>::weight -> f64 with 1.0
+crates/rheon-core/src/sgt.rs:642:9: replace <impl BinStats for GradStats>::weight -> f64 with -1.0
+crates/rheon-core/src/sgt.rs:645:9: replace <impl BinStats for GradStats>::is_valid -> bool with true
+crates/rheon-core/src/sgt.rs:645:9: replace <impl BinStats for GradStats>::is_valid -> bool with false
+crates/rheon-core/src/sgt.rs:660:9: replace SgtQoSlot<M>::update with ()
+crates/rheon-core/src/sgt.rs:666:9: replace SgtQoSlot<M>::merge -> Self with Default::default()
+crates/rheon-core/src/sgt.rs:705:5: replace sgt_slots_x_scale -> Option<f64> with None
+crates/rheon-core/src/sgt.rs:705:5: replace sgt_slots_x_scale -> Option<f64> with Some(0.0)
+crates/rheon-core/src/sgt.rs:705:5: replace sgt_slots_x_scale -> Option<f64> with Some(1.0)
+crates/rheon-core/src/sgt.rs:705:5: replace sgt_slots_x_scale -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/sgt.rs:710:5: replace sgt_new_slot -> SgtQoSlot<M> with SgtQoSlot::new()
+crates/rheon-core/src/sgt.rs:710:5: replace sgt_new_slot -> SgtQoSlot<M> with SgtQoSlot::from_iter([Default::default()])
+crates/rheon-core/src/sgt.rs:710:5: replace sgt_new_slot -> SgtQoSlot<M> with SgtQoSlot::new(Default::default())
+crates/rheon-core/src/sgt.rs:710:5: replace sgt_new_slot -> SgtQoSlot<M> with SgtQoSlot::from(Default::default())
+crates/rheon-core/src/sgt.rs:1037:9: replace SgtQoObserver<M>::child_radius_fixed -> f64 with 0.0
+crates/rheon-core/src/sgt.rs:1037:9: replace SgtQoObserver<M>::child_radius_fixed -> f64 with 1.0
+crates/rheon-core/src/sgt.rs:1037:9: replace SgtQoObserver<M>::child_radius_fixed -> f64 with -1.0
+crates/rheon-core/src/sgt.rs:1037:21: replace > with == in SgtQoObserver<M>::child_radius_fixed
+crates/rheon-core/src/sgt.rs:1037:21: replace > with < in SgtQoObserver<M>::child_radius_fixed
+crates/rheon-core/src/sgt.rs:1037:21: replace > with >= in SgtQoObserver<M>::child_radius_fixed
+crates/rheon-core/src/sgt.rs:1039:18: replace > with == in SgtQoObserver<M>::child_radius_fixed
+crates/rheon-core/src/sgt.rs:1039:18: replace > with < in SgtQoObserver<M>::child_radius_fixed
+crates/rheon-core/src/sgt.rs:1039:18: replace > with >= in SgtQoObserver<M>::child_radius_fixed
+crates/rheon-core/src/sgt.rs:1060:9: replace SgtQoObserver<M>::best_split -> (Option<SgtSplitCandidate>, usize) with (None, 0)
+crates/rheon-core/src/sgt.rs:1060:9: replace SgtQoObserver<M>::best_split -> (Option<SgtSplitCandidate>, usize) with (None, 1)
+crates/rheon-core/src/sgt.rs:1060:9: replace SgtQoObserver<M>::best_split -> (Option<SgtSplitCandidate>, usize) with (Some(Default::default()), 0)
+crates/rheon-core/src/sgt.rs:1060:9: replace SgtQoObserver<M>::best_split -> (Option<SgtSplitCandidate>, usize) with (Some(Default::default()), 1)
+crates/rheon-core/src/sgt.rs:1061:14: replace < with == in SgtQoObserver<M>::best_split
+crates/rheon-core/src/sgt.rs:1061:14: replace < with > in SgtQoObserver<M>::best_split
+crates/rheon-core/src/sgt.rs:1061:14: replace < with <= in SgtQoObserver<M>::best_split
+crates/rheon-core/src/sgt.rs:1097:36: replace / with % in SgtQoObserver<M>::best_split
+crates/rheon-core/src/sgt.rs:1097:36: replace / with * in SgtQoObserver<M>::best_split
+crates/rheon-core/src/sgt.rs:1097:46: replace + with - in SgtQoObserver<M>::best_split
+crates/rheon-core/src/sgt.rs:1097:46: replace + with * in SgtQoObserver<M>::best_split
+crates/rheon-core/src/sgt.rs:1099:21: replace + with - in SgtQoObserver<M>::best_split
+crates/rheon-core/src/sgt.rs:1099:21: replace + with * in SgtQoObserver<M>::best_split
+crates/rheon-core/src/sgt.rs:1098:41: replace * with + in SgtQoObserver<M>::best_split
+crates/rheon-core/src/sgt.rs:1098:41: replace * with / in SgtQoObserver<M>::best_split
+crates/rheon-core/src/sgt.rs:1099:37: replace * with + in SgtQoObserver<M>::best_split
+crates/rheon-core/src/sgt.rs:1099:37: replace * with / in SgtQoObserver<M>::best_split
+crates/rheon-core/src/sgt.rs:1099:28: replace - with + in SgtQoObserver<M>::best_split
+crates/rheon-core/src/sgt.rs:1099:28: replace - with / in SgtQoObserver<M>::best_split
+crates/rheon-core/src/sgt.rs:1100:24: replace += with -= in SgtQoObserver<M>::best_split
+crates/rheon-core/src/sgt.rs:1100:24: replace += with *= in SgtQoObserver<M>::best_split
+crates/rheon-core/src/sgt.rs:1102:21: replace && with || in SgtQoObserver<M>::best_split
+crates/rheon-core/src/sgt.rs:1102:72: replace < with == in SgtQoObserver<M>::best_split
+crates/rheon-core/src/sgt.rs:1102:72: replace < with > in SgtQoObserver<M>::best_split
+crates/rheon-core/src/sgt.rs:1102:72: replace < with <= in SgtQoObserver<M>::best_split
+crates/rheon-core/src/sgt.rs:1102:56: replace * with + in SgtQoObserver<M>::best_split
+crates/rheon-core/src/sgt.rs:1102:56: replace * with / in SgtQoObserver<M>::best_split
+crates/rheon-core/src/sgt.rs:1122:9: replace SgtQoObserver<M>::total -> GradHessStats with Default::default()
+crates/rheon-core/src/sgt.rs:1130:9: replace SgtQoObserver<M>::bytes -> u64 with 0
+crates/rheon-core/src/sgt.rs:1130:9: replace SgtQoObserver<M>::bytes -> u64 with 1
+crates/rheon-core/src/sgt.rs:1131:35: replace + with - in SgtQoObserver<M>::bytes
+crates/rheon-core/src/sgt.rs:1131:35: replace + with * in SgtQoObserver<M>::bytes
+crates/rheon-core/src/sgt.rs:1136:9: replace SgtQoObserver<M>::is_valid_mode -> bool with true
+crates/rheon-core/src/sgt.rs:1136:9: replace SgtQoObserver<M>::is_valid_mode -> bool with false
+crates/rheon-core/src/sgt.rs:1158:16: delete ! in SgtQoObserver<M>::is_valid_mode
+crates/rheon-core/src/sgt.rs:1158:58: replace && with || in SgtQoObserver<M>::is_valid_mode
+crates/rheon-core/src/sgt.rs:1158:39: replace && with || in SgtQoObserver<M>::is_valid_mode
+crates/rheon-core/src/sgt.rs:1158:75: replace > with == in SgtQoObserver<M>::is_valid_mode
+crates/rheon-core/src/sgt.rs:1158:75: replace > with < in SgtQoObserver<M>::is_valid_mode
+crates/rheon-core/src/sgt.rs:1158:75: replace > with >= in SgtQoObserver<M>::is_valid_mode
+crates/rheon-core/src/sgt.rs:1208:9: replace SgtLoss::hessians -> bool with true
+crates/rheon-core/src/sgt.rs:1208:9: replace SgtLoss::hessians -> bool with false
+crates/rheon-core/src/sgt.rs:1208:14: replace == with != in SgtLoss::hessians
+crates/rheon-core/src/sgt.rs:1214:9: replace SgtLoss::leaf_hessian -> f64 with 0.0
+crates/rheon-core/src/sgt.rs:1214:9: replace SgtLoss::leaf_hessian -> f64 with 1.0
+crates/rheon-core/src/sgt.rs:1214:9: replace SgtLoss::leaf_hessian -> f64 with -1.0
+crates/rheon-core/src/sgt.rs:1218:19: replace * with + in SgtLoss::leaf_hessian
+crates/rheon-core/src/sgt.rs:1218:19: replace * with / in SgtLoss::leaf_hessian
+crates/rheon-core/src/sgt.rs:1218:26: replace - with + in SgtLoss::leaf_hessian
+crates/rheon-core/src/sgt.rs:1218:26: replace - with / in SgtLoss::leaf_hessian
+crates/rheon-core/src/sgt.rs:1326:9: replace SgtLeaf::own -> GradHessStats with Default::default()
+crates/rheon-core/src/sgt.rs:1332:9: replace SgtLeaf::held -> GradHessStats with Default::default()
+crates/rheon-core/src/sgt.rs:1334:29: replace > with == in SgtLeaf::held
+crates/rheon-core/src/sgt.rs:1334:29: replace > with < in SgtLeaf::held
+crates/rheon-core/src/sgt.rs:1334:29: replace > with >= in SgtLeaf::held
+crates/rheon-core/src/sgt.rs:1339:9: replace SgtLeaf::restart with ()
+crates/rheon-core/src/sgt.rs:1339:12: delete ! in SgtLeaf::restart
+crates/rheon-core/src/sgt.rs:1360:9: replace SgtLeaf::step_to with ()
+crates/rheon-core/src/sgt.rs:1364:23: replace - with + in SgtLeaf::step_to
+crates/rheon-core/src/sgt.rs:1364:23: replace - with / in SgtLeaf::step_to
+crates/rheon-core/src/sgt.rs:1366:54: replace - with + in SgtLeaf::step_to
+crates/rheon-core/src/sgt.rs:1366:54: replace - with / in SgtLeaf::step_to
+crates/rheon-core/src/sgt.rs:1367:63: replace - with + in SgtLeaf::step_to
+crates/rheon-core/src/sgt.rs:1367:63: replace - with / in SgtLeaf::step_to
+crates/rheon-core/src/sgt.rs:1382:9: replace SgtLeaf::deactivate with ()
+crates/rheon-core/src/sgt.rs:1390:9: replace SgtLeaf::promise -> f64 with 0.0
+crates/rheon-core/src/sgt.rs:1390:9: replace SgtLeaf::promise -> f64 with 1.0
+crates/rheon-core/src/sgt.rs:1390:9: replace SgtLeaf::promise -> f64 with -1.0
+crates/rheon-core/src/sgt.rs:1391:16: replace * with + in SgtLeaf::promise
+crates/rheon-core/src/sgt.rs:1391:16: replace * with / in SgtLeaf::promise
+crates/rheon-core/src/sgt.rs:1395:9: replace SgtLeaf::obs_bytes -> u64 with 0
+crates/rheon-core/src/sgt.rs:1395:9: replace SgtLeaf::obs_bytes -> u64 with 1
+crates/rheon-core/src/sgt.rs:1481:9: replace SgtTree::follows_mean -> bool with true
+crates/rheon-core/src/sgt.rs:1481:9: replace SgtTree::follows_mean -> bool with false
+crates/rheon-core/src/sgt.rs:1481:31: replace && with || in SgtTree::follows_mean
+crates/rheon-core/src/sgt.rs:1487:9: replace SgtTree::predict_raw -> f64 with 0.0
+crates/rheon-core/src/sgt.rs:1487:9: replace SgtTree::predict_raw -> f64 with 1.0
+crates/rheon-core/src/sgt.rs:1487:9: replace SgtTree::predict_raw -> f64 with -1.0
+crates/rheon-core/src/sgt.rs:1492:29: replace + with - in SgtTree::predict_raw
+crates/rheon-core/src/sgt.rs:1492:29: replace + with * in SgtTree::predict_raw
+crates/rheon-core/src/sgt.rs:1493:26: replace > with == in SgtTree::predict_raw
+crates/rheon-core/src/sgt.rs:1493:26: replace > with < in SgtTree::predict_raw
+crates/rheon-core/src/sgt.rs:1493:26: replace > with >= in SgtTree::predict_raw
+crates/rheon-core/src/sgt.rs:1494:60: replace / with % in SgtTree::predict_raw
+crates/rheon-core/src/sgt.rs:1494:60: replace / with * in SgtTree::predict_raw
+crates/rheon-core/src/sgt.rs:1498:29: replace - with + in SgtTree::predict_raw
+crates/rheon-core/src/sgt.rs:1498:29: replace - with / in SgtTree::predict_raw
+crates/rheon-core/src/sgt.rs:1507:9: replace SgtTree::update_squared with ()
+crates/rheon-core/src/sgt.rs:1508:33: replace && with || in SgtTree::update_squared
+crates/rheon-core/src/sgt.rs:1508:86: replace == with != in SgtTree::update_squared
+crates/rheon-core/src/sgt.rs:1508:60: replace + with - in SgtTree::update_squared
+crates/rheon-core/src/sgt.rs:1508:60: replace + with * in SgtTree::update_squared
+crates/rheon-core/src/sgt.rs:1512:44: replace - with + in SgtTree::update_squared
+crates/rheon-core/src/sgt.rs:1512:44: replace - with / in SgtTree::update_squared
+crates/rheon-core/src/sgt.rs:1528:9: replace SgtTree::update_with_grad_hess with ()
+crates/rheon-core/src/sgt.rs:1547:9: replace SgtTree::learn_at with ()
+crates/rheon-core/src/sgt.rs:1552:32: replace >= with < in SgtTree::learn_at
+crates/rheon-core/src/sgt.rs:1552:50: replace * with + in SgtTree::learn_at
+crates/rheon-core/src/sgt.rs:1552:50: replace * with / in SgtTree::learn_at
+crates/rheon-core/src/sgt.rs:1562:9: replace SgtTree::attempt with ()
+crates/rheon-core/src/sgt.rs:1568:19: replace <= with > in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1572:55: replace + with - in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1572:55: replace + with * in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1576:25: replace > with == in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1576:25: replace > with < in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1576:25: replace > with >= in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1576:54: replace * with + in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1576:54: replace * with / in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1576:39: replace * with + in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1576:39: replace * with / in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1581:33: replace match guard varies with true in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1581:33: replace match guard varies with false in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1584:46: replace - with + in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1584:46: replace - with / in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1588:23: replace / with % in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1588:23: replace / with * in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1590:12: delete ! in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1590:33: replace && with || in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1610:67: replace + with - in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1610:67: replace + with * in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1610:92: replace + with - in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1610:92: replace + with * in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1617:13: replace && with || in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1616:13: replace && with || in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1615:13: replace && with || in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1614:13: replace && with || in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1613:13: replace && with || in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1614:38: replace < with == in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1614:38: replace < with > in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1614:38: replace < with <= in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1615:28: replace <= with > in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1616:34: replace < with == in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1616:34: replace < with > in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1616:34: replace < with <= in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1616:56: replace - with + in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1616:56: replace - with / in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1617:36: replace < with == in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1617:36: replace < with > in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1617:36: replace < with <= in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1617:58: replace - with + in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1617:58: replace - with / in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1640:88: replace < with == in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1640:88: replace < with > in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1640:88: replace < with <= in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1640:71: replace * with + in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1640:71: replace * with / in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1643:49: replace && with || in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1643:43: replace < with == in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1643:43: replace < with > in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1643:43: replace < with <= in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1643:64: replace - with + in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1643:64: replace - with / in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1649:34: replace / with % in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1649:34: replace / with * in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1649:24: replace * with + in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1649:24: replace * with / in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1653:17: replace && with || in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1652:34: replace < with == in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1652:34: replace < with > in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1652:34: replace < with <= in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1652:27: replace + with - in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1652:27: replace + with * in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1663:25: replace && with || in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1663:16: delete ! in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1665:42: replace + with - in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1665:42: replace + with * in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1665:46: replace * with + in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1665:46: replace * with / in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1668:37: replace += with -= in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1668:37: replace += with *= in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1696:37: replace - with + in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1696:37: replace - with / in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1707:37: replace - with + in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1707:37: replace - with / in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1715:33: replace + with - in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1715:33: replace + with * in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1715:47: replace * with + in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1715:47: replace * with / in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1719:33: replace + with - in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1719:33: replace + with * in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1719:48: replace * with + in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1719:48: replace * with / in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1751:23: replace += with -= in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1751:23: replace += with *= in SgtTree::attempt
+crates/rheon-core/src/sgt.rs:1757:9: replace SgtTree::enforce_cap with ()
+crates/rheon-core/src/sgt.rs:1801:9: replace SgtTree::reserved_bytes -> u64 with 0
+crates/rheon-core/src/sgt.rs:1801:9: replace SgtTree::reserved_bytes -> u64 with 1
+crates/rheon-core/src/sgt.rs:1808:9: replace SgtTree::has_shape -> bool with true
+crates/rheon-core/src/sgt.rs:1808:9: replace SgtTree::has_shape -> bool with false
+crates/rheon-core/src/sgt.rs:1847:21: replace || with && in SgtTree::has_shape
+crates/rheon-core/src/sgt.rs:1846:21: replace || with && in SgtTree::has_shape
+crates/rheon-core/src/sgt.rs:1846:24: delete ! in SgtTree::has_shape
+crates/rheon-core/src/sgt.rs:1847:24: delete ! in SgtTree::has_shape
+crates/rheon-core/src/sgt.rs:1858:45: delete ! in SgtTree::has_shape
+crates/rheon-core/src/sgt.rs:1863:29: replace && with || in SgtTree::has_shape
+crates/rheon-core/src/sgt.rs:1862:29: replace && with || in SgtTree::has_shape
+crates/rheon-core/src/sgt.rs:1861:25: delete ! in SgtTree::has_shape
+crates/rheon-core/src/sgt.rs:1862:40: replace == with != in SgtTree::has_shape
+crates/rheon-core/src/sgt.rs:1868:29: replace && with || in SgtTree::has_shape
+crates/rheon-core/src/sgt.rs:1867:29: replace && with || in SgtTree::has_shape
+crates/rheon-core/src/sgt.rs:1867:40: replace == with != in SgtTree::has_shape
+crates/rheon-core/src/sgt.rs:1871:20: delete ! in SgtTree::has_shape
+crates/rheon-core/src/sgt.rs:1901:5: replace validate_sgt_common with ()
+crates/rheon-core/src/sgt.rs:1920:9: replace && with || in validate_sgt_common
+crates/rheon-core/src/sgt.rs:1920:12: delete ! in validate_sgt_common
+crates/rheon-core/src/sgt/classifier.rs:110:9: replace SgtClassifierCfg::min_state_bytes -> u64 with 0
+crates/rheon-core/src/sgt/classifier.rs:110:9: replace SgtClassifierCfg::min_state_bytes -> u64 with 1
+crates/rheon-core/src/sgt/classifier.rs:111:76: replace > with == in SgtClassifierCfg::min_state_bytes
+crates/rheon-core/src/sgt/classifier.rs:111:76: replace > with < in SgtClassifierCfg::min_state_bytes
+crates/rheon-core/src/sgt/classifier.rs:111:76: replace > with >= in SgtClassifierCfg::min_state_bytes
+crates/rheon-core/src/sgt/classifier.rs:123:9: replace SgtClassifierCfg::tree_params -> SgtTreeParams with Default::default()
+crates/rheon-core/src/sgt/classifier.rs:128:37: replace == with != in SgtClassifierCfg::tree_params
+crates/rheon-core/src/sgt/classifier.rs:143:9: replace SgtClassifierCfg::validate -> Result<(), String> with Ok(())
+crates/rheon-core/src/sgt/classifier.rs:304:9: replace SgtClassifier::reserved_bytes -> u64 with 0
+crates/rheon-core/src/sgt/classifier.rs:304:9: replace SgtClassifier::reserved_bytes -> u64 with 1
+crates/rheon-core/src/sgt/classifier.rs:343:9: replace SgtClassifier::apply_state_cap -> Result<(), String> with Ok(())
+crates/rheon-core/src/sgt/classifier.rs:399:9: replace SgtClassifier::compute_probs with ()
+crates/rheon-core/src/sgt/classifier.rs:400:31: replace == with != in SgtClassifier::compute_probs
+crates/rheon-core/src/sgt/columns.rs:30:9: replace GhCols::push with ()
+crates/rheon-core/src/sgt/columns.rs:42:9: replace GhCols::len -> Result<usize, String> with Ok(0)
+crates/rheon-core/src/sgt/columns.rs:42:9: replace GhCols::len -> Result<usize, String> with Ok(1)
+crates/rheon-core/src/sgt/columns.rs:55:33: replace && with || in GhCols::len
+crates/rheon-core/src/sgt/columns.rs:65:9: replace GhCols::get -> GradHessStats with Default::default()
+crates/rheon-core/src/sgt/columns.rs:79:9: replace GhCols::push_grad with ()
+crates/rheon-core/src/sgt/columns.rs:87:9: replace GhCols::get_grad -> GradStats with Default::default()
+crates/rheon-core/src/sgt/columns.rs:131:9: replace SgtTreeCols::push_observers with ()
+crates/rheon-core/src/sgt/columns.rs:154:9: replace SgtTreeCols::observers_at -> Result<Vec<SgtQoObserver<M>>, String> with Ok(vec![])
+crates/rheon-core/src/sgt/columns.rs:154:9: replace SgtTreeCols::observers_at -> Result<Vec<SgtQoObserver<M>>, String> with Ok(vec![SgtQoObserver::new()])
+crates/rheon-core/src/sgt/columns.rs:154:9: replace SgtTreeCols::observers_at -> Result<Vec<SgtQoObserver<M>>, String> with Ok(vec![SgtQoObserver::from_iter([Default::default()])])
+crates/rheon-core/src/sgt/columns.rs:154:9: replace SgtTreeCols::observers_at -> Result<Vec<SgtQoObserver<M>>, String> with Ok(vec![SgtQoObserver::new(Default::default())])
+crates/rheon-core/src/sgt/columns.rs:154:9: replace SgtTreeCols::observers_at -> Result<Vec<SgtQoObserver<M>>, String> with Ok(vec![SgtQoObserver::from(Default::default())])
+crates/rheon-core/src/sgt/columns.rs:182:9: replace <impl From<&SgtTree> for SgtTreeCols>::from -> Self with Default::default()
+crates/rheon-core/src/sgt/columns.rs:235:9: replace <impl TryFrom<SgtTreeCols> for SgtTree>::try_from -> Result<Self, String> with Ok(Default::default())
+crates/rheon-core/src/sgt/columns.rs:288:12: delete ! in <impl TryFrom<SgtTreeCols> for SgtTree>::try_from
+crates/rheon-core/src/sgt/columns.rs:304:46: replace && with || in <impl TryFrom<SgtTreeCols> for SgtTree>::try_from
+crates/rheon-core/src/sgt/columns.rs:304:49: delete ! in <impl TryFrom<SgtTreeCols> for SgtTree>::try_from
+crates/rheon-core/src/sgt/regressor.rs:115:9: replace SgtRegressorCfg::min_state_bytes -> u64 with 0
+crates/rheon-core/src/sgt/regressor.rs:115:9: replace SgtRegressorCfg::min_state_bytes -> u64 with 1
+crates/rheon-core/src/sgt/regressor.rs:128:9: replace SgtRegressorCfg::tree_params -> SgtTreeParams with Default::default()
+crates/rheon-core/src/sgt/regressor.rs:273:9: replace SgtRegressor::reserved_bytes -> u64 with 0
+crates/rheon-core/src/sgt/regressor.rs:273:9: replace SgtRegressor::reserved_bytes -> u64 with 1
+crates/rheon-core/src/sgt/regressor.rs:312:9: replace SgtRegressor::apply_state_cap -> Result<(), String> with Ok(())
+crates/rheon-core/src/sgt/regressor.rs:356:9: replace SgtRegressor::score_into with ()
+crates/rheon-core/src/sgt/regressor.rs:367:38: replace <= with > in SgtRegressor::score_into
+crates/rheon-core/src/sgt/regressor.rs:401:9: replace SgtRegressor::predict_into with ()
+crates/rheon-core/src/sgt/regressor.rs:419:9: replace SgtRegressor::learn_into with ()
+crates/rheon-core/src/sgt/regressor.rs:445:35: replace += with -= in SgtRegressor::learn_into
+crates/rheon-core/src/sgt/regressor.rs:445:35: replace += with *= in SgtRegressor::learn_into

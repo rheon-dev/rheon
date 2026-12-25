@@ -81,6 +81,39 @@ fn a_feature_that_never_varies_is_left_out() {
     }
 }
 
+/// A feature so small that its squares are 0 has no scale, though its
+/// products with the target are not 0: it is held at 0, and the others are
+/// those of the fit with a feature of zeros in its place, converged to the
+/// tolerance.
+#[test]
+fn a_feature_whose_squares_underflow_leaves_the_others_converged() {
+    for intercept in [true, false] {
+        let mut c = cfg(3, 1, vec![0.01]);
+        c.fit_intercept = intercept;
+        // One solve long after the first: nothing but its own sweeps
+        // converges it.
+        c.solve_every = 1e12;
+        c.max_rows_between_solves = 40;
+        let (mut with, mut zeros) = (Lasso::new(c.clone()).unwrap(), Lasso::new(c).unwrap());
+        let mut s = 5;
+        for t in 0..60 {
+            let a = lcg(&mut s);
+            let b = 0.8 * a + 0.3 * lcg(&mut s);
+            let tiny = 1e-170 * lcg(&mut s);
+            let y = 2.0 * a + b + 0.3 + 0.1 * lcg(&mut s);
+            let d = if t == 0 { 0.0 } else { 1.0 };
+            with.step(&[a, b, tiny], &[Some(y)], d, 1.0);
+            zeros.step(&[a, b, 0.0], &[Some(y)], d, 1.0);
+        }
+        let got = &with.coefficients().unwrap()[0][0];
+        let want = &zeros.coefficients().unwrap()[0][0];
+        assert_eq!(*got.last().unwrap(), 0.0, "{intercept}: {got:?}");
+        for (g, w) in got.iter().zip(want) {
+            assert!((g - w).abs() < 1e-10, "{intercept}: {got:?} {want:?}");
+        }
+    }
+}
+
 /// A target no row has carried has no fit, however many solves have run.
 #[test]
 fn a_target_never_seen_has_no_fit_after_later_solves() {
@@ -123,8 +156,9 @@ fn a_late_target_is_solved_when_its_own_weight_reaches_its_own_floor() {
 }
 
 /// The warm-up is judged by the features the descent works on: eight that
-/// never vary beside two nearly collinear ones do not excuse a descent that
-/// ran out of sweeps on rows enough for two.
+/// never vary beside two that all but repeat each other do not excuse a
+/// descent that ran out of sweeps on rows enough for two. The two are close
+/// enough (`1 - r` about 1e-10) that no exact step is taken.
 #[test]
 fn a_feature_that_never_varies_is_not_counted_in_the_warm_up() {
     let mut c = cfg(10, 1, vec![1e-9]);
@@ -134,12 +168,12 @@ fn a_feature_that_never_varies_is_not_counted_in_the_warm_up() {
     let mut s = 11;
     for t in 0..20 {
         let a = lcg(&mut s);
-        let b = a + 1e-3 * lcg(&mut s);
+        let b = a + 1e-5 * lcg(&mut s);
         let mut x = vec![3.0; 10];
         x[0] = a;
         x[1] = b;
         let d = if t == 0 { 0.0 } else { 1.0 };
-        m.step(&x, &[Some(1000.0 * (b - a))], d, 1.0);
+        m.step(&x, &[Some(1e5 * (b - a))], d, 1.0);
     }
     assert!(m.solve_failures > 0, "the descent met its sweeps' cap");
 }

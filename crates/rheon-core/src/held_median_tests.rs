@@ -747,3 +747,49 @@ fn a_centred_mad_on_the_margin_is_the_definitions() {
         assert!(fallbacks() > before, "{rows:?}: read from the tree");
     }
 }
+
+/// After a rescale every node's sum is of the rescaled weights: rows held deep
+/// in the tree weigh nothing beside one taught 600 halvings later, which is
+/// the median, and the next one above it makes the lower of the two.
+#[test]
+fn a_rescale_keeps_every_sum_of_the_weights_it_scaled() {
+    let mut h = HeldMedian::new(1);
+    let mut s = 3u64;
+    for _ in 0..200 {
+        h.insert(0, 1.0 + lcg(&mut s), 1.0);
+    }
+    h.begin_run();
+    h.run(0.5, 600);
+    h.insert(0, 0.5, 1.0);
+    assert_eq!(h.median(0), Some(0.5));
+    assert_eq!(h.median(0), definition(&h, 0));
+    h.insert(0, 9.0, 1.0);
+    assert_eq!(h.median(0), Some(0.5));
+    assert_eq!(h.median(0), definition(&h, 0));
+}
+
+/// A run of `count` decays from where it began is the decays taken one at a
+/// time: lengthened row by row, it leaves what it leaves taken whole, a run
+/// of none the decay where it began, and a run of a decay of 0 no weight.
+#[test]
+fn a_run_is_its_decays_from_where_it_began() {
+    let held = |act: &dyn Fn(&mut HeldMedian)| {
+        let mut h = HeldMedian::new(1);
+        h.insert(0, 1.0, 1.0);
+        h.insert(0, 2.0, 1.0);
+        h.decay(0.5);
+        h.begin_run();
+        act(&mut h);
+        h.insert(0, 3.0, 1.0);
+        (h.weights(0), h.median(0))
+    };
+    let one_at_a_time = held(&|h| (0..3).for_each(|_| h.decay(0.5)));
+    assert_eq!(held(&|h| h.run(0.5, 3)), one_at_a_time);
+    assert_eq!(
+        held(&|h| (1..=3).for_each(|n| h.run(0.5, n))),
+        one_at_a_time
+    );
+    let none = held(&|_| {});
+    assert_eq!(held(&|h| h.run(0.5, 0)), none);
+    assert_eq!(held(&|h| h.run(0.0, 2)).1, Some(3.0));
+}

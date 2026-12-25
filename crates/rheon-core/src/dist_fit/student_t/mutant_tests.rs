@@ -14,8 +14,8 @@ const NEAR_NORMAL: f64 = 9.9e-6;
 #[test]
 fn the_near_normal_distribution_function_is_students() {
     for (z, want, rel) in [
-        (-8.0, 6.286_296_768_828_304_6e-16, 1e-12),
-        (-2.5, 0.006_210_451_653_382_588_8, 1e-13),
+        (-8.0, 6.286_296_768_828_305e-16, 1e-12),
+        (-2.5, 0.006_210_451_653_382_589, 1e-13),
         (3.0, 0.998_649_772_882_287_2, 1e-14),
     ] {
         let got = cdf(z, NEAR_NORMAL);
@@ -36,8 +36,8 @@ fn the_near_normal_distribution_function_is_students() {
 #[test]
 fn the_near_normal_quantile_is_students() {
     for (p, want) in [
-        (1e-15, -7.942_604_681_607_791_969),
-        (1e-30, -11.467_783_047_371_514_474),
+        (1e-15, -7.942_604_681_607_792),
+        (1e-30, -11.467_783_047_371_514),
     ] {
         let got = ppf(p, NEAR_NORMAL);
         assert!((got - want).abs() < 5e-14, "{p:e}: {got} {want}");
@@ -78,7 +78,7 @@ fn the_shortfall_of_a_vanishing_level_is_just_below_its_quantile() {
         );
         let es = lower_es(alpha, eta);
         assert!(es < t, "{eta}: {es} {t}");
-        assert!(es > 1.1 * t, "{eta}: {es} {t}");
+        assert!(es > 1.002 * t, "{eta}: {es} {t}");
     }
 }
 
@@ -87,7 +87,7 @@ fn the_shortfall_of_a_vanishing_level_is_just_below_its_quantile() {
 #[test]
 fn the_log_density_far_out_is_never_positive() {
     let v = log_density(1e200, 0.0);
-    assert!(!(v > 0.0), "{v}");
+    assert!(v.is_nan() || v <= 0.0, "{v}");
 }
 
 /// The t is symmetric: half its mass is below 0, exactly, on every route to
@@ -125,7 +125,7 @@ fn the_series_coefficients_are_their_derivation() {
         (854_513.0, 138.0),
     ];
     let c = |k: usize| -> f64 {
-        if k % 2 == 0 {
+        if k.is_multiple_of(2) {
             return 0.0;
         }
         let n = k + 1;
@@ -142,5 +142,17 @@ fn the_series_coefficients_are_their_derivation() {
         let r = 2.0 * (-1.0_f64).powi(m as i32) - (-3.0_f64).powi(m as i32);
         let iee = -((m * (m + 1)) as f64) * c(m) - 0.5 * r;
         assert!(near(IEE_SERIES[k], iee), "I {k}: {} {iee}", IEE_SERIES[k]);
+    }
+}
+
+/// Far out under the switch, where the tail's mass is under the smallest
+/// double, the distribution function is exactly 0 below and 1 above.
+#[test]
+fn the_near_normal_distribution_function_far_out_is_0_and_1() {
+    for eta in [1e-9, 1e-6, 9e-6] {
+        for z in [1e4, 77_800.540_234_334_84, 285_640.970_318_824_34, 1e6, 1e7] {
+            assert_eq!(cdf(z, eta), 1.0, "{eta} {z}");
+            assert_eq!(cdf(-z, eta), 0.0, "{eta} {z}");
+        }
     }
 }

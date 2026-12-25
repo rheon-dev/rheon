@@ -416,3 +416,33 @@ mod tests {
         assert_eq!(fed(2f64.powi(-300)).kurtosis(), None);
     }
 }
+
+#[cfg(test)]
+mod shape_tests {
+    use super::*;
+
+    /// A restored accumulator holds finite sums and no weight or second
+    /// central sum below 0, each on its own.
+    #[test]
+    fn a_restored_accumulator_is_refused_by_any_impossible_sum() {
+        let good = Tails {
+            w: 1.0,
+            w2: 1.0,
+            mean: -1.0,
+            m: [1.0, -1.0, 1.0],
+        };
+        assert!(good.has_shape());
+        let broken: [fn(&mut Tails); 5] = [
+            |t| t.w = -1.0,
+            |t| t.w2 = -1.0,
+            |t| t.m[0] = -1.0,
+            |t| t.mean = f64::NAN,
+            |t| t.m[2] = f64::INFINITY,
+        ];
+        for (i, change) in broken.into_iter().enumerate() {
+            let mut t = good.clone();
+            change(&mut t);
+            assert!(!t.has_shape(), "change {i}");
+        }
+    }
+}
