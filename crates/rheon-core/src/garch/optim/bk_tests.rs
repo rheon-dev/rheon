@@ -279,3 +279,31 @@ fn a_fit_from_a_face_reaches_the_faces_optimum() {
         );
     }
 }
+
+/// Armijo's rule asks a rise of `10⁻⁴` of the step's slope, so ten times the
+/// slope asks ten times the rise. From 0 with slope 10 the full step, to 1,
+/// rose by `5·10⁻⁴`, short of the `10⁻³` asked, and the half step is taken.
+#[test]
+fn the_rise_armijo_asks_grows_with_the_slope() {
+    // (x, f, g, h): every probe of the curvature is elsewhere, so `h` is read
+    let at = [
+        (0.0, 0.0, 10.0, 10.0),
+        (1.0, 5e-4, 0.0, 10.0),
+        (0.5, 2.5, 0.0, 10.0),
+    ];
+    let obj = |x: &[f64], _grad: bool| {
+        let (f, g, h) = at
+            .iter()
+            .find(|p| (p.0 - x[0]).abs() < 1e-8)
+            .map_or((f64::NAN, 0.0, 0.0), |p| (p.1, p.2, p.3));
+        Eval {
+            f,
+            g: vec![g],
+            h: vec![h],
+        }
+    };
+    let free = |x: &[f64]| x.to_vec();
+    let fit = maximize(&obj, &free, &[vec![0.0]], &[1.0], None).unwrap();
+    assert!((fit.theta[0] - 0.5).abs() < 1e-8, "{:?}", fit.theta);
+    assert_eq!(fit.f, 2.5);
+}
