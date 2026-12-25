@@ -123,13 +123,15 @@ fn a_read_key_names_the_window_read() {
     let same = m.next_stamp(0.0).unwrap();
     let five = m.next_stamp(5.0).unwrap();
     let eight = m.next_stamp(8.0).unwrap();
-    assert!(m.read_key_at(same).is_some(), "a solve is due");
+    let unmoved = m.read_key_at(same).expect("a solve is due");
+    assert!(m.read_key_holds(same, &unmoved));
     let key = m.read_key_at(five).expect("moved");
     assert!(m.read_key_holds(five, &key));
     assert!(!m.read_key_holds(eight, &key), "three rows fewer");
     m.settle_at(same);
     assert!(m.read_key_at(same).is_none(), "solved, and not moved");
     assert!(!m.read_key_holds(same, &key));
+    assert!(!m.read_key_holds(same, &unmoved), "nothing to copy for");
     assert!(m.read_copy_at(same).is_none());
     let again = m.read_key_at(five).expect("moved");
     assert!(m.read_key_holds(five, &again));

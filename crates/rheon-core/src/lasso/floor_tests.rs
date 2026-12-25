@@ -82,8 +82,9 @@ fn a_pairwise_window_that_drops_rows_counts_its_failures() {
 
 /// Three targets under a window of 10 rows and one solve, at the first row
 /// the floor is reached: target 0 present on every row, target 1 on rows 0
-/// to 14 only, target 2 on one row in three. The last row's predictions.
-fn last_predictions(min_weight: f64, floor_reads_kish: bool) -> Vec<f64> {
+/// to 14 only, target 2 on one row in three. The last row's predictions, and
+/// those of a read without a step after it.
+fn last_predictions(min_weight: f64, floor_reads_kish: bool) -> [Vec<f64>; 2] {
     let mut c = cfg(2, 3);
     c.target_gaps = TargetGaps::OwnRows;
     c.min_weight = min_weight;
@@ -107,7 +108,7 @@ fn last_predictions(min_weight: f64, floor_reads_kish: bool) -> Vec<f64> {
             assert!(m.beta.is_some(), "a solve has run");
         }
     }
-    last
+    [last, m.predict(&[0.5, -0.5], 0.0).pred]
 }
 
 /// Under the default floor, a count of rows compared with each target's
@@ -115,23 +116,24 @@ fn last_predictions(min_weight: f64, floor_reads_kish: bool) -> Vec<f64> {
 /// target 2, about 3 rows of the 10 the window holds under a floor of 8.
 #[test]
 fn a_row_serves_the_targets_whose_kish_size_meets_the_floor() {
-    let last = last_predictions(8.0, true);
-    assert!(last[..3].iter().all(|p| p.is_finite()), "{last:?}");
-    assert!(
-        last[3..].iter().all(|p| p.is_nan()),
-        "targets short of the floor: {last:?}"
-    );
+    for last in last_predictions(8.0, true) {
+        assert!(last[..3].iter().all(|p| p.is_finite()), "{last:?}");
+        assert!(
+            last[3..].iter().all(|p| p.is_nan()),
+            "targets short of the floor: {last:?}"
+        );
+    }
 }
 
-/// A target with no row left in the window is not served, though its last
-/// solve's coefficients are still held and the floor, here a weight of 0,
-/// is met.
+/// A target with no row left in the window is not served, though the model
+/// has solved it before and the floor, here a weight of 0, is met.
 #[test]
 fn a_target_with_no_row_in_the_window_is_not_served() {
-    let last = last_predictions(0.0, false);
-    assert!(last[..3].iter().all(|p| p.is_finite()), "{last:?}");
-    assert!(last[3..6].iter().all(|p| p.is_nan()), "{last:?}");
-    assert!(last[6..].iter().all(|p| p.is_finite()), "{last:?}");
+    for last in last_predictions(0.0, false) {
+        assert!(last[..3].iter().all(|p| p.is_finite()), "{last:?}");
+        assert!(last[3..6].iter().all(|p| p.is_nan()), "{last:?}");
+        assert!(last[6..].iter().all(|p| p.is_finite()), "{last:?}");
+    }
 }
 
 /// The default floor is a count of rows the bank sets on: the model then
@@ -167,5 +169,48 @@ fn each_targets_kish_size_is_handed_out_while_the_floor_reads_it() {
     for j in 0..2 {
         let want = sum[j] * sum[j] / sq[j];
         assert!((out[j] - want).abs() < 1e-9 * want, "{out:?}: {want}");
+    }
+}
+
+/// Each target short of the default floor is withheld alone, whichever its
+/// place: here the first, one row in three of a window of 10 under a floor
+/// of 8, beside one on every row.
+#[test]
+fn a_short_first_target_is_withheld_alone() {
+    let mut c = cfg(2, 2);
+    c.target_gaps = TargetGaps::OwnRows;
+    c.min_weight = 8.0;
+    c.window = Some(10.0);
+    let mut m = Lasso::new(c).unwrap();
+    m.set_min_weight_kish(true);
+    let mut s = 5u64;
+    let mut last = Vec::new();
+    for i in 0..40 {
+        let x = [lcg(&mut s), lcg(&mut s)];
+        let y = [(i % 3 == 0).then(|| x[0]), Some(x[1])];
+        last = m.step(&x, &y, if i == 0 { 0.0 } else { 1.0 }, 1.0).pred;
+    }
+    assert!(last[..3].iter().all(|p| p.is_nan()), "{last:?}");
+    assert!(last[3..].iter().all(|p| p.is_finite()), "{last:?}");
+}
+
+/// Where every target is short of the default floor, the row serves none:
+/// each row is predicted only once 8 rows are behind it.
+#[test]
+fn a_row_with_every_target_short_of_the_floor_is_withheld() {
+    let mut c = cfg(2, 1);
+    c.min_weight = 8.0;
+    let mut m = Lasso::new(c).unwrap();
+    m.set_min_weight_kish(true);
+    let mut s = 5u64;
+    for i in 0..12 {
+        let x = [lcg(&mut s), lcg(&mut s)];
+        let pred = m.step(&x, &[Some(x[0])], 1.0, 1.0).pred;
+        assert_eq!(
+            pred.iter().all(|p| p.is_finite()),
+            i >= 8,
+            "row {i}: {pred:?}"
+        );
+        assert_eq!(pred.iter().all(|p| p.is_nan()), i < 8, "row {i}: {pred:?}");
     }
 }
