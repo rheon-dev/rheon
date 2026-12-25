@@ -135,6 +135,7 @@ impl Lasso {
             first_period_by_share: self.first_period_by_share,
             win: Some(Windowed { clock, snaps }),
             fit_age: self.fit_age,
+            row_age: Default::default(),
             zbuf: self.zbuf.clone(),
             view: crate::window::Kept::default(),
             sweep: crate::window::Kept::default(),

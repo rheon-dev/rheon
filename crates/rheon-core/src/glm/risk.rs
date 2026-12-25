@@ -35,12 +35,12 @@
 //! **Which rows enter.** The rows that teach the target (weight above 0, the
 //! target present and in the family's support), each at the weight it is
 //! learned at, and only where the fit before it gave a reading: not while the
-//! level waits, on a step cut short, on a start fallen back, on the row a
-//! target starts again at, nor off a feature of no spread. Whether the row
-//! was served, and the `min_weight` floor, do not enter. `eta` and `s` are
-//! read before the row's target, as its prediction is; a row learned after it
-//! was predicted is read at the fit that learns it. Every other row ages
-//! the sums or leaves them, as it does the target's weight.
+//! level waits, on a step cut short, on a start fallen back, nor off a feature
+//! of no spread. Whether the row was served, and the `min_weight` floor, do
+//! not enter. `eta` and `s` are read before the row's target, as its
+//! prediction is; a row learned after it was predicted is read at the fit that
+//! learns it. Every other row ages the sums or leaves them, as it does the
+//! target's weight.
 //!
 //! **The integral** has no closed form. With `A` the softplus and `H` the
 //! Bernoulli entropy, `KL = A(eta) − eta F(z) − H(z)`, and `F = Φ(z/c) + D`

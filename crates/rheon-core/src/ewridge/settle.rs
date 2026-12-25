@@ -81,6 +81,13 @@ pub(super) fn fill_prior_solved_w(
     }
 }
 
+// The read copies made into an earlier copy's buffers, for the tests: a copy
+// made afresh reads the same, so only a count tells them apart.
+#[cfg(test)]
+thread_local! {
+    static REUSED_COPIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl EwRidge {
     /// Whether this model has a non-decaying `prior_weight` beside a finite
     /// decay, so `W` decays to the read's clock while `tau` does not.
@@ -469,6 +476,10 @@ impl EwRidge {
             let read_lam = self.read_lam_at(now);
             let (mut copy, reused) = match old {
                 Some(mut old) if old.win.is_some() => {
+                    #[cfg(test)]
+                    {
+                        REUSED_COPIES.with(|n| n.set(n.get() + 1));
+                    }
                     self.copy_fields_into(&mut old, Some(now));
                     (old, true)
                 }
@@ -498,6 +509,10 @@ impl EwRidge {
         let read_lam = self.read_lam_at(now);
         let (mut copy, reused) = match old {
             Some(mut old) if old.win.is_none() => {
+                #[cfg(test)]
+                {
+                    REUSED_COPIES.with(|n| n.set(n.get() + 1));
+                }
                 self.copy_fields_into(&mut old, None);
                 (old, true)
             }
@@ -812,3 +827,73 @@ fn same_copy(reused: &EwRidge, fresh: &EwRidge) {
         );
     }
 }
+
+#[cfg(all(test, debug_assertions))]
+mod same_copy_tests {
+    use super::*;
+    use crate::OnlineModel;
+
+    fn refusal(a: &EwRidge, b: &EwRidge) -> Option<String> {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| same_copy(a, b)))
+            .err()
+            .map(|e| {
+                e.downcast_ref::<String>().cloned().unwrap_or_else(|| {
+                    (*e.downcast_ref::<&str>().expect("a panic message")).to_string()
+                })
+            })
+    }
+
+    /// The check of a reused read copy passes a copy that is the fresh one,
+    /// and refuses one whose state differs, or a field its state does not
+    /// hold, naming the first byte that differs.
+    #[test]
+    fn a_reused_copy_that_differs_is_refused() {
+        let mut m = EwRidge::new(EwRidgeCfg {
+            n_features: 1,
+            n_targets: 1,
+            fit_intercept: true,
+            decay: Decay::Halflife(10.0),
+            ridge: vec![0.1],
+            feature_sets: vec![],
+            standardize: false,
+            ridge_scale: false,
+            coef_prior: None,
+            session_shrink: None,
+            long_half_life: None,
+            min_weight: 0.0,
+            solve_every: 0.0,
+            max_rows_between_solves: 1,
+            solve_share: None,
+            gram_block_rows: 0,
+            target_gaps: TargetGaps::OwnRows,
+            window: None,
+            window_every: None,
+            max_rows_between_snapshots: None,
+            constraints: None,
+            evidence: None,
+            constraint: None,
+            prior_weight: None,
+            prior_include_intercept: true,
+        })
+        .unwrap();
+        m.step(&[1.0], &[Some(2.0)], 1.0, 1.0);
+        assert_eq!(refusal(&m, &m.clone()), None);
+
+        let mut later = m.clone();
+        later.step(&[2.0], &[Some(1.0)], 1.0, 1.0);
+        assert!(refusal(&m, &later).is_some());
+
+        let mut flagged = m.clone();
+        flagged.all_fit = !flagged.all_fit;
+        let (a, b) = (format!("{m:?}"), format!("{flagged:?}"));
+        let at = (0..a.len().min(b.len()))
+            .find(|&i| a.as_bytes()[i] != b.as_bytes()[i])
+            .expect("the flag shows");
+        assert!(at > 0);
+        let said = refusal(&m, &flagged).expect("refused");
+        assert!(said.contains(&format!("differ at byte {at}:")), "{said}");
+    }
+}
+
+#[cfg(test)]
+mod mutant_tests;

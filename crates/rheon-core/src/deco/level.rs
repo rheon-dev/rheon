@@ -166,6 +166,8 @@ fn share(kappa: f64, n: f64, cache: &mut Cache) -> (f64, f64) {
 
 /// `g_n(ρ) = E[u]` and its derivative in `ρ`.
 pub(super) fn mean_u(rho: f64, n: f64, cache: &mut Cache) -> (f64, f64) {
+    #[cfg(test)]
+    costs::evaluation();
     let kappa = (1.0 + (n - 1.0) * rho) / (1.0 - rho);
     let (s, ds) = share(kappa.max(0.0), n, cache);
     let dkappa = n / ((1.0 - rho) * (1.0 - rho));
@@ -232,6 +234,23 @@ pub(super) fn level_of(u_bar: f64, n: f64, warm: f64, cache: &mut Cache) -> f64 
         rho = next;
     }
     rho
+}
+
+/// The evaluations of `g_n` a test's thread has made: the solver's cost.
+#[cfg(test)]
+pub(super) mod costs {
+    use std::cell::Cell;
+
+    thread_local!(static EVALUATIONS: Cell<usize> = const { Cell::new(0) });
+
+    pub(super) fn evaluation() {
+        EVALUATIONS.with(|c| c.set(c.get() + 1));
+    }
+
+    /// The evaluations since the last take.
+    pub(crate) fn take() -> usize {
+        EVALUATIONS.with(|c| c.replace(0))
+    }
 }
 
 #[cfg(test)]
@@ -350,3 +369,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "level_survivor_tests.rs"]
+mod survivor_tests;

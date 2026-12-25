@@ -664,3 +664,108 @@ fn factor_and_breaks_are_weight_scale_equivariant_across_extreme_scales() {
         }
     }
 }
+
+/// The reference weight is the power of two that leaves `w / 2^k` in
+/// `[1, 2)`, for a normal `w` and a subnormal one.
+#[test]
+fn the_reference_weight_is_the_power_of_two_below_a_weight() {
+    let tiny = f64::from_bits(1);
+    for w in [
+        1.0,
+        1.5,
+        3.75,
+        1e-80,
+        1e70,
+        f64::MAX,
+        f64::MIN_POSITIVE,
+        tiny,
+        3.0 * tiny,
+        1e-310,
+        4e-320,
+    ] {
+        let r = factor::pow2_ref(w);
+        let bits = r.to_bits();
+        let power = (bits & ((1 << 52) - 1) == 0) || bits.count_ones() == 1;
+        assert!(r > 0.0 && power, "{w:e}: {r:e} is no power of two");
+        let ratio = w / r;
+        assert!(
+            (1.0..2.0).contains(&ratio),
+            "{w:e}: {w:e} / {r:e} = {ratio}"
+        );
+    }
+}
+
+/// The sums of one channel, as [`factor::read`] takes them: `group` is the
+/// group's `[n, q, d, y, s1, s2, s3, s4, n1, d3, y00, y01, y02, y12]` and
+/// `channel` `[G, B, H, X, Z, U, H0, X0]`.
+fn sums(group: [f64; 14], channel: [f64; 8]) -> (Vec<f64>, Vec<f64>) {
+    let mut fw = vec![0.0; factor::GROUP_SUMS];
+    let mut fs = vec![0.0; 3 * factor::CHANNEL_SUMS];
+    fw.copy_from_slice(&group);
+    fs[..factor::CHANNEL_SUMS].copy_from_slice(&channel);
+    (fw, fs)
+}
+
+/// Where every weight is equal, `(f, ν) = (1 + 2 Be / Ge) / φ` and `φ N² /
+/// (2 Q)`: nothing is read where `f` is not a positive finite number, where
+/// the centred lag 0 is at or under `RESIDUAL` of `G` (terms in the fit's
+/// span), or where `ν` is not above 0.
+#[test]
+fn a_factor_with_nothing_to_be_read_from_is_none() {
+    let lay = factor::layout(false);
+    let equal = |n: f64, q: f64, d: f64| {
+        [
+            n, q, d, 0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+        ]
+    };
+    // β = Z / S2 = 0 here, so Ge = G and Be = B.
+    let plain = |g: f64, b: f64| [g, b, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+    let read = |group, channel| {
+        let (fw, fs) = sums(group, channel);
+        factor::read(&lay, &fw, &fs, CH_T)
+    };
+    let centred = |group, channel| {
+        let (fw, fs) = sums(group, channel);
+        factor::centred(&lay, &fw, &fs, CH_T)
+    };
+    assert_eq!(
+        read(equal(1.0, 1.0, 0.0), plain(2.0, 0.5)),
+        Some((1.5, 0.5))
+    );
+    // 1 + 2 Be / Ge = 0 has no factor to divide by, and neither has ∞.
+    assert_eq!(read(equal(1.0, 1.0, 0.0), plain(2.0, -1.0)), None);
+    assert_eq!(read(equal(1.0, 1.0, 0.0), plain(1e-300, 1e300)), None);
+    // No centred lag 0 at all, and one under the cut's share of a large G.
+    assert_eq!(centred(equal(1.0, 1.0, 0.0), plain(0.0, 0.0)), None);
+    let h = 1e10 - 0.25;
+    let near = [1e10, 0.0, h, 0.0, 1.0, 0.0, 0.0, 0.0];
+    assert_eq!(centred(equal(1.0, 1.0, 1e10), near), None);
+    // Q infinite leaves ν = 0, which is not above 0.
+    assert_eq!(
+        centred(equal(1.0, f64::INFINITY, 0.0), plain(2.0, 0.5)),
+        None
+    );
+}
+
+/// Weights "equal to within [`factor::COLLINEAR`]" take the projection on ω
+/// alone, `Δ` exactly at the cut included: here `S1 S3 − S2² = 10⁻¹⁰ S1 S3`
+/// to the bit.
+#[test]
+fn a_spread_of_weights_exactly_at_the_cut_reads_the_projection() {
+    let (s1, s2, s3) = (1.000000082740371, 1.0000000413201846, 1.0);
+    assert_eq!(s1 * s3 - s2 * s2, factor::COLLINEAR * (s1 * s3));
+    let lay = factor::layout(false);
+    let group = [
+        4.0, 2.0, 1.0, 0.25, s1, s2, s3, 1.0, 0.5, 0.1, 0.2, 0.3, 0.1, 0.1,
+    ];
+    let channel = [3.0, 0.5, 0.4, 0.2, 0.7, 0.9, 0.3, 0.1];
+    let (fw, fs) = sums(group, channel);
+    let (ratio, phi, _) = factor::centred(&lay, &fw, &fs, CH_T).unwrap();
+    let [g, b, h, x, z, ..] = channel;
+    let [n, _, d, y, ..] = group;
+    let beta = z / s2;
+    let ge = g - 2.0 * beta * h + beta * beta * d;
+    let be = b - beta * x + beta * beta * y;
+    assert_eq!(phi.to_bits(), (1.0 - 2.0 * y / (s2 * n - d)).to_bits());
+    assert_eq!(ratio.to_bits(), (1.0 + 2.0 * be / ge).to_bits());
+}

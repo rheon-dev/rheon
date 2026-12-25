@@ -1893,7 +1893,8 @@ def holt_ref(
 
         pred = l + b * s
         g_t  = w / (lam_l * W + w)                 W' = lam_l * W + w
-        h_t  = w / (lam_b * V + w) * g / s         V' = lam_b * V + w   (s > 0)
+        h_t  = g * (c / s) / (lam_b * V + c)       V' = lam_b * V + c
+        c    = min(s, sqrt(3) / ln(2) * trend_half_life)
         g_f  = w * (1 / S0 + a**2 / Q)             h_f = w * a / Q
         l'   = pred + max(g_f, g_t) * e            b' = b + max(h_f, h_t) * e
 
@@ -1904,7 +1905,8 @@ def holt_ref(
     observations' weight, their weighted mean age on the clock and the
     spread of their ages about it (task 278, D-H); with ``Q = 0`` the line
     fit's gains are ``w / S0`` and 0. An infinite half-life gives no textbook
-    gain, and ``h_t`` is 0 at ``s = 0``. The first observation sets the
+    gain, and ``h_t`` is 0 while the trend has gathered no clock (``V = 0``
+    at ``s = 0``). The first observation sets the
     level. A null target or a zero weight leaves ``l``, ``b``, ``W`` and
     ``V`` where they were and carries its clock to the next observation.
     ``pred`` is emitted from the second observation's row on, once the
@@ -1960,11 +1962,10 @@ def holt_ref(
                 g = max(g_f, g_t)
                 W[j] = ll * W[j] + w[i]
                 h = h_f
-                if s > 0.0:
-                    lb = lam(s, th)
-                    h_t = 0.0 if np.isinf(th) else w[i] / (lb * V[j] + w[i]) * g / s
-                    h = max(h_f, h_t)
-                    V[j] = lb * V[j] + w[i]
+                c = min(s, 3**0.5 / np.log(2) * th)
+                V[j] = lam(s, th) * V[j] + c
+                if V[j] > 0.0 and not np.isinf(th):
+                    h = max(h_f, g * (c / s if s > 0.0 else 1.0) / V[j])
                 level[j] = p + g * e
                 trend[j] += h * e
             seen[j] += 1
