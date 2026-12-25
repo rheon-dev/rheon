@@ -1740,7 +1740,7 @@ functions or window operators, outside the `Moves:` grammar.
   and a parameter held at its bound of 0 is exactly 0. On 400 streams of 12 to
   80 rows the fit stopped short on 68, by up to 2.6 in the likelihood-ratio
   statistic. No start was wrong: such a fit was withheld, so a start could
-  only come late.
+  only come late. Moves: `dcc.corr_*`, `dcc.loglik`, `dcc.coef`.
 
 - **A label that comes past the window no longer stops the bank, nor makes its
   answer depend on the chunks.** Under `label_clock` and `window_size`, a row
@@ -1771,12 +1771,16 @@ functions or window operators, outside the `Moves:` grammar.
   value an outlier. And a nonzero value clipped to exactly 0 no longer counts
   as a zero, which hid the feature's first true zero. A saved state loads as
   before; a value past the span that it has already learned stays in it.
+  Moves: `hoeffding_tree_classifier.class`, `hoeffding_tree_classifier.p_*`,
+  `online_*_classifier.class`, `online_*_classifier.p_*`, the last two with
+  that tree as `base`.
 
 - **`hoeffding_tree_classifier`: values near 1e-162 are clipped at the same
   edge whichever path the row takes** (PLAN 1036). There a feature's pooled
   sum of squares is a subnormal number of few bits, and the per-row short cut
   could keep a value that the span itself cuts. The short cut is no longer
-  taken there.
+  taken there. Moves: `hoeffding_tree_classifier.class`,
+  `hoeffding_tree_classifier.p_*`, for such values alone.
 
 - **`hoeffding_tree_regressor`, `hat_regressor` and `arf_regressor` try a
   split on the row it is due, where the squared weights since the last attempt
@@ -1784,7 +1788,10 @@ functions or window operators, outside the `Moves:` grammar.
   rows of weight 1 add to the sum of weights and not to the sum of squares.
   The per-row short cut then read that nothing had come since the attempt, and
   the next one could come a row late, or on time where the model had been
-  saved and loaded just before.
+  saved and loaded just before. Moves: `hoeffding_tree_regressor.pred_*`,
+  `hoeffding_tree_regressor.resid_*`, `hat_regressor.pred_*`,
+  `hat_regressor.resid_*`, `arf_regressor.pred_*`, `arf_regressor.resid_*`,
+  `online_bagging_regressor.pred_*`, `online_bagging_regressor.resid_*`.
 
 - **`half_space_trees` scores its second window where `window_rows` equals
   `min_weight`** (PLAN 1038). Where the first window held more rows than the
@@ -1793,7 +1800,8 @@ functions or window operators, outside the `Moves:` grammar.
   10,000 rows it came to 9999.999999998701, under a `min_weight` of 10,000,
   and the whole second window was withheld. The profile's weight, which
   `weight_sum` reports too, is now exactly the weight learned. Scores there
-  move in their last digits.
+  move in their last digits. Moves: `half_space_trees.score`,
+  `half_space_trees.weight_sum`.
 
 - **`tobit` reads a row far from its fit to full precision** (PLAN 884). A
   censored row enters the fit by its log-likelihood's curvature, which tends
