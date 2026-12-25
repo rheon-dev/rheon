@@ -209,17 +209,6 @@ for `d` of +inf or NaN"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/cluster/gmm.rs"
-function = "kmeanspp"
-mutation = "replace > with >="
-line_has = "if !(p.iter().sum::<f64>() > 0.0) {"
-why = """with a sum of 0 every row of weight stands on a centre, so whatever row the \
-mutant draws as the next centre takes no row of weight (a row goes to a new \
-centre only where strictly closer), the M-step finds a component of no mass \
-and the start is `None` either way. The extra draw moves only the later \
-starts of the same call, and every one of them ends the same way"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/cluster/gmm.rs"
 function = "buffer_floor_and_sd"
 mutation = "replace > with >="
 line_has = "if !(w_sum > 0.0 && w_sum.is_finite()) || n == 0 {"

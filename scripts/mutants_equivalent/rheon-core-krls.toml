@@ -58,3 +58,11 @@ function = "AldState::learn"
 mutation = "replace > with >="
 line_has = "&& knn > 0.0"
 why = """`knn == 0` makes `delta = 0 - z_norm2 <= 0`, and the next condition `delta > thresh * knn` is `delta > 0`, false: the row is not admitted whichever side takes `knn == 0`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls.rs"
+function = "Krls::read_current_into"
+mutation = "replace > with >="
+line_has = "if m > 0 && a.unsolved && a.ill {"
+why = """`unsolved` is never state: only a solve sets it, and a solve with no atom \
+returns with it false. Atoms are never dropped, so no read has `m == 0` with it"""

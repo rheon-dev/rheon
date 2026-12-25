@@ -14,7 +14,7 @@ const NEAR_NORMAL: f64 = 9.9e-6;
 #[test]
 fn the_near_normal_distribution_function_is_students() {
     for (z, want, rel) in [
-        (-8.0, 6.286_296_768_828_304e-16, 1e-12),
+        (-8.0, 6.286_296_768_828_305e-16, 1e-12),
         (-2.5, 0.006_210_451_653_382_589, 1e-13),
         (3.0, 0.998_649_772_882_287_2, 1e-14),
     ] {
@@ -142,5 +142,17 @@ fn the_series_coefficients_are_their_derivation() {
         let r = 2.0 * (-1.0_f64).powi(m as i32) - (-3.0_f64).powi(m as i32);
         let iee = -((m * (m + 1)) as f64) * c(m) - 0.5 * r;
         assert!(near(IEE_SERIES[k], iee), "I {k}: {} {iee}", IEE_SERIES[k]);
+    }
+}
+
+/// Far out under the switch, where the tail's mass is under the smallest
+/// double, the distribution function is exactly 0 below and 1 above.
+#[test]
+fn the_near_normal_distribution_function_far_out_is_0_and_1() {
+    for eta in [1e-9, 1e-6, 9e-6] {
+        for z in [1e4, 77_800.540_234_334_84, 285_640.970_318_824_34, 1e6, 1e7] {
+            assert_eq!(cdf(z, eta), 1.0, "{eta} {z}");
+            assert_eq!(cdf(-z, eta), 0.0, "{eta} {z}");
+        }
     }
 }

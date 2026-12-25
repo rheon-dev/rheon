@@ -20,3 +20,11 @@ why = """the two differ only at `q = 1`, where `M̂` is the one entry 1 and its 
 factor needs no jitter and carries every digit (`‖M̂⁻¹‖₁ = 1`, far under the \
 limit), so the check the mutant adds passes; a `q` of 0 is refused by both \
 callers before the call"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lincon.rs"
+function = "solve_upper_packed"
+mutation = "replace + with *"
+line_has = "for (j, &xj) in x.iter().enumerate().skip(i + 1) {"
+why = """from `i` it also takes off `r_ii · x_i`, and both callers hand in `x` \
+zeroed for this solve, so `x_i` is still +0: nothing is taken off"""

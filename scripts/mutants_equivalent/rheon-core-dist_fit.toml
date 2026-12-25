@@ -733,7 +733,7 @@ file = "crates/rheon-core/src/dist_fit/fit2.rs"
 function = "Fit2::learn"
 mutation = "replace < with <="
 line_has = "lo[k] < hi[k]"
-why = """the two part only where `lo == hi`, a fixed location of the normal's lattice, where `step_in_box` holds the coordinate on its first solve's direction and solves the rest again: the same step"""
+why = """the two part only where `lo == hi`, a fixed location of the normal's lattice. With `cur` there too, any gradient that is a number is `<= 0` or `>= 0`, so the second half of the condition already holds the coordinate. Only a damaged state whose location is not the fixed one would part them (`theta_in_bounds` does not read the fixed location)"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/dist_fit/weibull.rs"

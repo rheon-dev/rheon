@@ -65,3 +65,48 @@ mutation = "replace > with >="
 line_has = "} else if ring > 0 && most >= 1.0 {"
 why = """as the first branch's: `most ≥ 1` over the limit already needs \
 `ring ≥ 2`, so `ring > 0` never decides (task 358)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/rcov.rs"
+function = "RcovCfg::validate_within"
+mutation = "replace > with >="
+line_has = "if ring > 0 && most >= 1.0 && some_max {"
+why = """`most >= 1` means the budget holds two covariances or more, so a ring over \
+the budget has `ring >= 2`: wherever the other tests hold, `ring > 0` does, and \
+at a ring of 0 `most` is -1"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/rcov.rs"
+function = "RcovCfg::validate_within"
+mutation = "replace > with >="
+line_has = "} else if ring > 0 && most >= 1.0 && some_bandwidth {"
+why = """`most >= 1` means the budget holds two covariances or more, so a ring over \
+the budget has `ring >= 2`: wherever the other tests hold, `ring > 0` does, and \
+at a ring of 0 `most` is -1"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/rcov.rs"
+function = "RcovCfg::validate_within"
+mutation = "replace > with >="
+line_has = "} else if ring > 0 && most >= 1.0 {"
+why = """`most >= 1` means the budget holds two covariances or more, so a ring over \
+the budget has `ring >= 2`: wherever the other tests hold, `ring > 0` does, and \
+at a ring of 0 `most` is -1"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/rcov.rs"
+function = "<impl Clone for SpareRow>::clone"
+mutation = "replace <impl Clone for SpareRow>::clone -> Self with Default::default()"
+line_has = """
+fn clone(&self) -> Self {
+        Self::default()"""
+why = """the body is `Self::default()` already"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/rcov.rs"
+function = "SpareRow::keep"
+mutation = "replace > with >="
+line_has = "if row.capacity() > self.0.capacity() {"
+why = """at equal capacities it keeps the newer buffer for the older, of the same \
+size: `take_copy` clears a spare before it writes it, so which of the two is \
+kept is read by nothing"""

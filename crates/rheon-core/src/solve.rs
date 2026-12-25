@@ -1062,6 +1062,8 @@ fn lanes_pass<S: pulp::Simd>(
     count: usize,
     tail: bool,
 ) {
+    #[cfg(test)]
+    VECTORS.with(|t| t.set(t.get() + count + usize::from(tail)));
     macro_rules! by_count {
         ($($n:literal)*) => {
             match (count, tail) {
@@ -1147,6 +1149,7 @@ const NEON_LANES_FROM: usize = 16;
 thread_local! {
     static LANES_TAKEN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static SHORT_COLUMNS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static VECTORS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// [`llt_cols`] with the fusing faer's instruction set has on this CPU, in a

@@ -318,23 +318,6 @@ every diagonal but `-0.0`, a zero pivot the factorization refuses either way"""
 [[equivalent]]
 file = "crates/rheon-core/src/solve.rs"
 function = "llt_lanes"
-mutation = "replace % with /"
-line_has = "let tail = len % lanes != 0;"
-why = """a pass with the moved-up vector where the count divides computes the last \
-full vector's rows twice, in the same pass and from the same values, so to the \
-same bits: `len / lanes != 0` here is always true and changes no number"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/solve.rs"
-function = "llt_lanes"
-mutation = "replace % with +"
-line_has = "let tail = len % lanes != 0;"
-why = """as `len / lanes` there: the moved-up vector computed where the count \
-divides writes the last full vector's rows again with the same bits"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/solve.rs"
-function = "llt_lanes"
 mutation = "replace - with /"
 line_has = "let last = full.min(if tail { group - 1 } else { group });"
 why = """it only lets the last pass hold `group` full vectors beside the moved-up \

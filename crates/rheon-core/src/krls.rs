@@ -1482,6 +1482,10 @@ impl OnlineModel for Krls {
 }
 
 #[cfg(test)]
+#[path = "krls/mutant_tests.rs"]
+mod mutant_tests;
+
+#[cfg(test)]
 #[path = "krls/tests.rs"]
 mod tests;
 

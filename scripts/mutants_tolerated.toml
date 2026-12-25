@@ -1777,6 +1777,7 @@ function = "HurdlePool::of"
 mutation = "replace * with /"
 columns = [26]
 line_has = """    ) -> Self {
+        switches::pool();
         let col = &obs[f * nc..(f + 1) * nc];"""
 kind = "rounding"
 why = """the window starting at `f / nc` still takes one observer of each \
@@ -2040,8 +2041,8 @@ file = "crates/rheon-core/src/dist_fit/student_t.rs"
 function = "cdf"
 mutation = "replace > with >="
 line_has = "let tail = if u > 1.0 {"
-kind = "tie"
-why = """the two part only at `u == 1` exactly, where the two incomplete betas give the same mass to 4.4 parts in 10^16 (measured)"""
+kind = "rounding"
+why = """the two part only at `u == 1`, a plain input (`eta = 0.25`, `z = 2`): the two incomplete betas give the same mass there to 4.4 parts in 10^16 at `1/eta` from 1 to 1000 (measured)"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/dist_fit/student_t.rs"
@@ -2051,8 +2052,8 @@ line_has = """
         return norm_cdf(z);
     }
     if eta < ETA_EXPAND {"""
-kind = "tie"
-why = """the two part only at `eta == 1e-5` exactly; the expansion and the incomplete beta differ by at most 5 parts in 10^8 there, at `z = -38`, which is the expansion's own error (measured)"""
+kind = "below-error"
+why = """the two part only at `eta == 1e-5`, a plain input, by the forms' own errors: at -38 the expansion gives 5.07772846e-314 where the true `cdf` is 5.07772873e-314, and at -5, where the expansion is right to 1e-16, the incomplete beta is off by 1 part in 10^13 (mpmath)"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/dist_fit/student_t.rs"
@@ -2061,8 +2062,8 @@ mutation = "replace < with <="
 line_has = """
 pub(crate) fn log_norm(eta: f64) -> f64 {
     if eta < ETA_SERIES {"""
-kind = "tie"
-why = """the two part only at `eta == 1/32` exactly, where the series and the closed form differ by 4 parts in 10^16 (measured)"""
+kind = "rounding"
+why = """the two part only at `eta == 1/32`, a plain input: the series gives -0.9267497631246404 where the closed form gives -0.9267497631246401 (measured)"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/dist_fit/student_t.rs"
@@ -2071,8 +2072,8 @@ mutation = "replace < with <="
 line_has = """
 pub(crate) fn score_const_deriv(eta: f64) -> f64 {
     if eta < ETA_SERIES {"""
-kind = "tie"
-why = """the two part only at `eta == 1/32` exactly, where the series and the closed form differ by 2.3 parts in 10^9, the closed form's own cancellation (measured)"""
+kind = "below-error"
+why = """the two part only at `eta == 1/32`, a plain input: 0.007782170631347962 by the series against 0.0077821706490794895 by the closed form, 2.3 parts in 10^9, the closed form's own cancellation (measured)"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/dist_fit/student_t.rs"
@@ -2149,45 +2150,9 @@ why = """the line is Newton's derivative, which sets how fast the four steps clo
 [[tolerated]]
 file = "crates/rheon-core/src/dist_fit/student_t.rs"
 function = "cdf"
-mutation = "replace / with %"
-line_has = "let d3 = (((21.0 * x2 + 95.0) * x2 + 51.0) * x2 - 15.0) / 384.0;"
-columns = [69]
-kind = "below-error"
-why = """the line is Newton's derivative, which sets how fast the four steps close on the root of `expand(x) = z`, not where it is: over `z` from -38 to 38 and `eta` up to 1e-5 the distribution function moves by at most 2 parts in 10^13, under the expansion's own error (measured)"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/dist_fit/student_t.rs"
-function = "cdf"
 mutation = "replace - with +"
 line_has = "let d3 = (((21.0 * x2 + 95.0) * x2 + 51.0) * x2 - 15.0) / 384.0;"
 columns = [61]
-kind = "below-error"
-why = """the line is Newton's derivative, which sets how fast the four steps close on the root of `expand(x) = z`, not where it is: over `z` from -38 to 38 and `eta` up to 1e-5 the distribution function moves by at most 2 parts in 10^13, under the expansion's own error (measured)"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/dist_fit/student_t.rs"
-function = "cdf"
-mutation = "replace - with /"
-line_has = "let d3 = (((21.0 * x2 + 95.0) * x2 + 51.0) * x2 - 15.0) / 384.0;"
-columns = [61]
-kind = "below-error"
-why = """the line is Newton's derivative, which sets how fast the four steps close on the root of `expand(x) = z`, not where it is: over `z` from -38 to 38 and `eta` up to 1e-5 the distribution function moves by at most 2 parts in 10^13, under the expansion's own error (measured)"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/dist_fit/student_t.rs"
-function = "cdf"
-mutation = "replace * with +"
-line_has = "let d3 = (((21.0 * x2 + 95.0) * x2 + 51.0) * x2 - 15.0) / 384.0;"
-columns = [56, 43, 30]
-kind = "below-error"
-why = """the line is Newton's derivative, which sets how fast the four steps close on the root of `expand(x) = z`, not where it is: over `z` from -38 to 38 and `eta` up to 1e-5 the distribution function moves by at most 2 parts in 10^13, under the expansion's own error (measured)"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/dist_fit/student_t.rs"
-function = "cdf"
-mutation = "replace * with /"
-line_has = "let d3 = (((21.0 * x2 + 95.0) * x2 + 51.0) * x2 - 15.0) / 384.0;"
-columns = [56]
 kind = "below-error"
 why = """the line is Newton's derivative, which sets how fast the four steps close on the root of `expand(x) = z`, not where it is: over `z` from -38 to 38 and `eta` up to 1e-5 the distribution function moves by at most 2 parts in 10^13, under the expansion's own error (measured)"""
 
@@ -2206,24 +2171,6 @@ function = "cdf"
 mutation = "replace + with *"
 line_has = "let d3 = (((21.0 * x2 + 95.0) * x2 + 51.0) * x2 - 15.0) / 384.0;"
 columns = [48, 35]
-kind = "below-error"
-why = """the line is Newton's derivative, which sets how fast the four steps close on the root of `expand(x) = z`, not where it is: over `z` from -38 to 38 and `eta` up to 1e-5 the distribution function moves by at most 2 parts in 10^13, under the expansion's own error (measured)"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/dist_fit/student_t.rs"
-function = "cdf"
-mutation = "replace + with -"
-line_has = "let d = 1.0 + eta * (d1 + eta * (d2 + eta * d3));"
-columns = [49]
-kind = "below-error"
-why = """the line is Newton's derivative, which sets how fast the four steps close on the root of `expand(x) = z`, not where it is: over `z` from -38 to 38 and `eta` up to 1e-5 the distribution function moves by at most 2 parts in 10^13, under the expansion's own error (measured)"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/dist_fit/student_t.rs"
-function = "cdf"
-mutation = "replace * with /"
-line_has = "let d = 1.0 + eta * (d1 + eta * (d2 + eta * d3));"
-columns = [55]
 kind = "below-error"
 why = """the line is Newton's derivative, which sets how fast the four steps close on the root of `expand(x) = z`, not where it is: over `z` from -38 to 38 and `eta` up to 1e-5 the distribution function moves by at most 2 parts in 10^13, under the expansion's own error (measured)"""
 
@@ -2358,14 +2305,6 @@ line_has = "if term <= 1e-16 * sum {"
 columns = [30]
 kind = "rounding"
 why = """the series stops only later, on terms under `10^-16/sum` of a falling series: each is below half a unit in the last place of the sum, and 194,135 shortfalls are bit-identical (measured)"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/dist_fit/skew_t.rs"
-function = "Shape::piece"
-mutation = "replace < with <="
-line_has = "let sg = if x < 0.0 { -1.0 } else { 1.0 };"
-kind = "tie"
-why = """the two differ at `x = 0` alone, the kink, where the density and the scores are continuous and only the observed information jumps: which side the point belongs to is a convention"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/solve.rs"
@@ -4101,3 +4040,106 @@ line_has = "if self.cum == f64::NEG_INFINITY {"
 kind = "loop"
 why = """the excess is set back to 0 on every row, so no drift is ever detected \
 and a test that feeds rows until one is does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/rcov.rs"
+function = "<impl crate::OnlineModel for Rcov>::restore"
+mutation = "replace > with <"
+line_has = "while m.tail.len() > m.cfg.jitter {"
+kind = "loop"
+why = """the mutant pops the front of a tail shorter than `jitter` until it is that \
+long, which popping an empty tail never makes it: the restore does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/stats.rs"
+function = "EwQuantile::next"
+mutation = "replace EwQuantile::next -> Option<Option<i32>> with Some(None)"
+line_has = "let end = self.lo + self.buckets.len() as i32;"
+kind = "loop"
+why = """`next` of the zero bucket is the zero bucket again, so a walk up from it \
+adds its weight and steps for ever. The walk is endless only while the zero \
+bucket holds no weight; with weight there it ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/stats.rs"
+function = "EwQuantile::prev"
+mutation = "replace EwQuantile::prev -> Option<Option<i32>> with Some(None)"
+line_has = """
+fn prev(&self, at: Option<i32>) -> Option<Option<i32>> {
+        match at {"""
+kind = "loop"
+why = """`prev` of the zero bucket is the zero bucket again, so a walk that reaches \
+it with the weight below still at the target takes the step for ever. With \
+weight in the zero bucket the walk ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/stats.rs"
+function = "EwQuantile::settle"
+mutation = "replace + with *"
+line_has = "if self.below[l] + self.weight(at) < target {"
+kind = "loop"
+why = """the walk up stops on a product that the walk down does not use, and the \
+pointer goes up and down between two buckets for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/stats.rs"
+function = "EwQuantile::settle"
+mutation = "replace < with <="
+line_has = "if self.below[l] + self.weight(at) < target {"
+kind = "loop"
+why = """where the weight below a bucket and its own add to the target, the walk \
+goes up and then down again for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/window_moments.rs"
+function = "WindowSums::ready"
+mutation = "replace += with *="
+line_has = "i += 1;"
+kind = "loop"
+why = """`i` stays 0 while a suffix is kept, so the walk over the suffixes never \
+ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/window_moments.rs"
+function = "WindowSums::advance_prefix"
+mutation = "replace += with *="
+line_has = "p.upto += 1;"
+kind = "loop"
+why = """`upto` never moves, so the prefix is merged up to `j1` for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
+function = "class_means_f_stat"
+mutation = "replace || with &&"
+line_has = "if m < 2 || !n_eff.is_finite() || !grand_mean.is_finite() {"
+columns = [36]
+kind = "input-bound"
+why = """the mean of finite means is finite, and where the sum of the sizes is infinite the sum of the degrees of freedom, each a size less 1, is too and the next test refuses; a Kish size is at most the class's row count, so the two could part only past any reachable state"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
+function = "PooledClipPlan::clip"
+mutation = "replace < with <="
+line_has = """
+                let s = o0.s + o1.s + d1 * d1 * nr1;
+                let mean = o0.mean + d1 * r1;
+                let dx = x - mean;
+                let bound = scale_safe * s;
+                if dx * dx < bound && bound.is_finite() && mean.abs() < 1e300 {"""
+columns = [28]
+kind = "below-error"
+why = """at `dx² == bound` exactly, the two part only where the pooled squares are subnormal, and `s` then holds few bits: with `s = 1e-322` over two classes of ten unit weights and a span of 4, `x = 9.1647e-162` is kept by one and clamped to `8.891e-162` by the other, 3%, under the error of `s` itself (about 5%)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
+function = "PooledClipPlan::clip"
+mutation = "replace < with <="
+line_has = """
+                let s = s1 + o2.s + d2 * d2 * nr2;
+                let mean = m1 + d2 * r2;
+                let dx = x - mean;
+                let bound = scale_safe * s;
+                if dx * dx < bound && bound.is_finite() && mean.abs() < 1e300 {"""
+columns = [28]
+kind = "below-error"
+why = """at `dx² == bound` exactly, the two part only where the pooled squares are subnormal, and `s` then holds few bits: with `s = 1e-322` over two classes of ten unit weights and a span of 4, `x = 9.1647e-162` is kept by one and clamped to `8.891e-162` by the other, 3%, under the error of `s` itself (about 5%)"""
