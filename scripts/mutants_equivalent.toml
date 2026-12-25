@@ -5211,15 +5211,6 @@ why = """at `ax = 0` the mutant takes `cwa = c (ln 0 − ln λ) = −∞` and `u
 file = "crates/rheon-core/src/dist_fit/weibull.rs"
 function = "eval_interval"
 mutation = "replace && with ||"
-line_has = "if ua.is_finite() && ub.is_finite() && (ax <= 0.0 || du > 1e-6 * ub.max(1.0)) {"
-columns = [41]
-why = """past `u_b`'s overflow the closed form's `du · e^{−du}` is `∞ · 0`, a NaN \
-score, and it falls through to the quadrature as the guard would have"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/dist_fit/weibull.rs"
-function = "eval_interval"
-mutation = "replace && with ||"
 line_has = "if !(d > 0.0 && d.is_finite()) {"
 why = """`d = −expm1(−du)` is finite wherever it is positive or 0 here, and at \
 `d = 0` the mutant's `ln 0` and score are not finite, so it falls through to \
@@ -5311,4 +5302,4 @@ function = "Start::ascend"
 mutation = "replace < with <="
 line_has = "lo[k] < hi[k]"
 why = """a fixed coordinate (`lo = hi = θ`) is excluded by the bound terms \
-anyway, its finite score being at most or at least 0; only the flag is moved"""
+anyway, its finite score being at most or at least 0"""

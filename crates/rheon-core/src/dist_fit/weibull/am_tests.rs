@@ -91,13 +91,10 @@ fn a_cell_past_the_far_edges_products_is_its_closed_form() {
 }
 
 /// Where the near edge's `u ln u` overflows, the closed form's score is not
-/// used: what comes back is finite, or nothing.
+/// used, and the quadrature has no mass to give: no cell.
 #[test]
-fn a_cell_far_past_the_near_edges_products_has_no_infinite_score() {
-    let got = eval_interval(1e306, 1e308, &[0.0, 0.0]);
-    if let Some((ll, g)) = got {
-        assert!(ll.is_finite() && g.iter().all(|v| v.is_finite()), "{got:?}");
-    }
+fn a_cell_far_past_the_near_edges_products_is_refused() {
+    assert_eq!(eval_interval(1e306, 1e308, &[0.0, 0.0]), None);
 }
 
 /// The observed information is the negated second derivative of the log

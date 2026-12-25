@@ -555,8 +555,8 @@ fn an_extreme_row_moves_the_fit() {
 }
 
 /// From a bound of the shape a row that pulls inward moves it in: a row
-/// inside the box from `ν = 200` brings it down, one at the location from
-/// `ν = ½` raises it; continuous and on a lattice.
+/// inside the box from `ν = 200` brings it down, one about three scales out
+/// (`y = 2.96`) from `ν = 0.55` raises it; continuous and on a lattice.
 #[test]
 fn a_row_moves_the_shape_off_a_bound() {
     let h = 0.02;

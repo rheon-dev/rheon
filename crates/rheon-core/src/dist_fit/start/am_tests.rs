@@ -387,7 +387,7 @@ fn an_edges_ratio_is_per_kish_row() {
 /// A fixed location is no free coordinate of the start's maximum: with the
 /// location fixed at the sample's mean, where its score is exactly 0, two
 /// coordinates are free, and the start comes at 34 rows as their precision
-/// asks, not at the three coordinates' 39.
+/// asks, not at the three coordinates' 40.
 #[test]
 fn a_fixed_location_is_not_counted_free() {
     let n = 34;
@@ -522,11 +522,11 @@ fn a_cusp_at_a_fixed_location_ends_the_ascent() {
 #[test]
 fn a_bound_coordinate_its_score_pushes_out_is_held() {
     struct Coupled {
-        trials: std::cell::RefCell<Vec<[f64; 3]>>,
+        trials: std::sync::Mutex<Vec<[f64; 3]>>,
     }
     impl Likelihood<3, 6> for Coupled {
         fn ll_score(&self, _y: f64, theta: &[f64; 3]) -> Option<(f64, [f64; 3])> {
-            self.trials.borrow_mut().push(*theta);
+            self.trials.lock().unwrap().push(*theta);
             let g = [0.0, 5.0, 0.1];
             Some((g[1] * theta[1] + g[2] * theta[2], g))
         }
@@ -544,12 +544,12 @@ fn a_bound_coordinate_its_score_pushes_out_is_held() {
         }
     }
     let lik = Coupled {
-        trials: std::cell::RefCell::new(Vec::new()),
+        trials: std::sync::Mutex::new(Vec::new()),
     };
     let s = buffered(&[(1.0, 1.0)]);
     let (mut lo, mut hi) = lik.param_box(Some(0.0));
     let _ = s.ascend(&lik, [0.0, 0.0, 1.0], &mut lo, &mut hi, 1.0, 1.0);
-    let trials = lik.trials.borrow();
+    let trials = lik.trials.lock().unwrap();
     assert_eq!(trials[0], [0.0, 0.0, 1.0]);
     // The step over the free coordinates alone: `ln s` by `g / I`.
     assert_eq!(trials[1], [0.0, 5.0, 1.0]);

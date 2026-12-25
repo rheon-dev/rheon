@@ -1710,7 +1710,8 @@ kind = "below-error"
 why = """moves the closed form's threshold only where `u_b > 1`, on narrow cells \
 where both forms are limited by the edges' own rounding: over 48,000 cells the \
 log likelihood moves by at most 1.6e-6 relative and the score by 2e-7, where the \
-original's error against an exact form reaches 1.5e-6"""
+original's error against an exact form reaches 1.5e-6; on cells down to an ulp \
+wide, 4.8e-6, where the crate's own error is as large"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/dist_fit/start.rs"
