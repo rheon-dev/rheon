@@ -4175,3 +4175,6 @@ mod kept_buffers_tests;
 
 #[cfg(test)]
 mod broken_tests;
+
+#[cfg(test)]
+mod bt_tests;
