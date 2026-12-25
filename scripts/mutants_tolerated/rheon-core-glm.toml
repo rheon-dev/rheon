@@ -294,3 +294,57 @@ line_has = "d += i + 1;"
 kind = "loop"
 why = """the index stays 0 on the diagonal, so the walk never ends and the run \
 times out at 120 s, where the tests take 6 s"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_root"
+mutation = "replace * with +"
+line_has = "&& (next - u).abs() <= ROOT_ROUNDING * (1.0 + 1.0 / m) * u;"
+columns = [58, 76]
+kind = "input-bound"
+why = "a looser stop takes a gross step only at m past 1e17: over 400,000 rows of c, eta and y to e^50 and m to 4.5e15 (the largest a power gives) no row differs; at m near 1e18 the mean moves by orders of magnitude"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_root"
+mutation = "replace + with *"
+line_has = "&& (next - u).abs() <= ROOT_ROUNDING * (1.0 + 1.0 / m) * u;"
+columns = [65]
+kind = "rounding"
+why = "the stop asks 64/m ulps: stalled steps are at most 9.3/m, gross ones at least 1e15, so no row of 400,000 differs"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_root"
+mutation = "replace / with %"
+line_has = "&& (next - u).abs() <= ROOT_ROUNDING * (1.0 + 1.0 / m) * u;"
+columns = [71]
+kind = "below-error"
+why = "the stop differs at m under 0.01: a stalled step goes to the bisection, whose root is within 1.2e-13 of it in ln u, over 400,000 rows"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_root"
+mutation = "replace / with *"
+line_has = "&& (next - u).abs() <= ROOT_ROUNDING * (1.0 + 1.0 / m) * u;"
+columns = [71]
+kind = "below-error"
+why = "the stop differs at m under 0.01: a stalled step goes to the bisection, whose root is within 1.2e-13 of it in ln u, over 400,000 rows"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_root"
+mutation = "replace * with +"
+line_has = "at_root = slope.is_finite() && (next - mu).abs() <= ROOT_ROUNDING * (1.0 + m) * mu;"
+columns = [79, 91]
+kind = "rounding"
+why = "every stalled step of the mean form is at most 6 (1 + m) ulps, under both stops, and none is gross: no row of 400,000 differs"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_root"
+mutation = "replace + with *"
+line_has = "at_root = slope.is_finite() && (next - mu).abs() <= ROOT_ROUNDING * (1.0 + m) * mu;"
+columns = [86]
+kind = "rounding"
+why = "every stalled step of the mean form is at most 6 (1 + m) ulps, under 64 m for m of 1 or more: no row of 400,000 differs"
