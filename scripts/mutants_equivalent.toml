@@ -5433,3 +5433,19 @@ mutation = "replace + with *"
 line_has = "for i in j + 1..q {"
 why = """the loop then starts at `i = j` and writes the factor's diagonal entry \
 over, which nothing reads"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sandwich.rs"
+function = "Sandwich::wald"
+mutation = "replace * with +"
+line_has = "mu.reserve(p * q);"
+why = """a capacity asked for before the pushes: the vector grows to the same \
+contents whatever is asked"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sandwich.rs"
+function = "Sandwich::wald"
+mutation = "replace * with /"
+line_has = "mu.reserve(p * q);"
+why = """a capacity asked for before the pushes: the vector grows to the same \
+contents whatever is asked"""

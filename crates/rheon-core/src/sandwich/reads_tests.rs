@@ -485,15 +485,17 @@ fn every_read_is_its_definition_over_orders_windows_covers_and_densities() {
             Lags::Rows(HacKernel::Truncated),
             Lags::Rows(HacKernel::Trapezoid),
         ] {
-            let c = Cfg {
-                k,
-                intercept,
-                lags,
-                cover: true,
-                quantile: false,
-                alternate: false,
-            };
-            check(c, 77 + k as u64, &mut seen);
+            for quantile in [false, true] {
+                let c = Cfg {
+                    k,
+                    intercept,
+                    lags,
+                    cover: true,
+                    quantile,
+                    alternate: false,
+                };
+                check(c, 77 + k as u64, &mut seen);
+            }
         }
     }
     // The meats of one row solved together against one factor, up to an
