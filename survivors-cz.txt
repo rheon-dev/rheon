@@ -1,10 +1,5 @@
 crates/rheon-core/src/sarima/est.rs:315:29: replace match guard len > 0 with true in Shape::params_into
-crates/rheon-core/src/sarima/est.rs:315:29: replace match guard len > 0 with false in Shape::params_into
-crates/rheon-core/src/sarima/est.rs:315:33: replace > with == in Shape::params_into
-crates/rheon-core/src/sarima/est.rs:315:33: replace > with < in Shape::params_into
 crates/rheon-core/src/sarima/est.rs:315:33: replace > with >= in Shape::params_into
-crates/rheon-core/src/sarima/est.rs:320:42: replace * with / in Shape::params_into
-crates/rheon-core/src/sarima/est.rs:320:37: replace + with * in Shape::params_into
 crates/rheon-core/src/sarima/est.rs:343:25: replace + with * in Shape::factors
 crates/rheon-core/src/sarima/est.rs:343:21: replace + with * in Shape::factors
 crates/rheon-core/src/sarima/est.rs:344:29: replace + with - in Shape::factors
@@ -37,20 +32,13 @@ crates/rheon-core/src/sarima/est.rs:392:63: replace + with - in Shape::pairs
 crates/rheon-core/src/sarima/est.rs:392:63: replace + with * in Shape::pairs
 crates/rheon-core/src/sarima/est.rs:427:37: replace + with - in Shape::ma_outside
 crates/rheon-core/src/sarima/est.rs:427:28: replace + with * in Shape::ma_outside
-crates/rheon-core/src/sarima/est.rs:466:34: replace + with * in Polys::set
-crates/rheon-core/src/sarima/est.rs:554:27: replace + with - in Rings::len
 crates/rheon-core/src/sarima/est.rs:558:9: replace Rings::shaped -> bool with true
 crates/rheon-core/src/sarima/est.rs:564:13: replace && with || in Rings::shaped
 crates/rheon-core/src/sarima/est.rs:563:13: replace && with || in Rings::shaped
 crates/rheon-core/src/sarima/est.rs:562:13: replace && with || in Rings::shaped
-crates/rheon-core/src/sarima/est.rs:569:9: replace Rings::z_hat -> f64 with 1.0
-crates/rheon-core/src/sarima/est.rs:569:9: replace Rings::z_hat -> f64 with -1.0
-crates/rheon-core/src/sarima/est.rs:577:21: replace += with -= in Rings::z_hat
 crates/rheon-core/src/sarima/est.rs:587:21: replace match guard pol.beta.is_empty() with false in Rings::exog
 crates/rheon-core/src/sarima/est.rs:614:59: replace * with / in Rings::psi
 crates/rheon-core/src/sarima/est.rs:615:59: replace * with / in Rings::psi
-crates/rheon-core/src/sarima/est.rs:651:59: replace - with + in Rings::pass
-crates/rheon-core/src/sarima/est.rs:658:30: replace + with - in Rings::pass
 crates/rheon-core/src/sarima/est.rs:721:19: replace < with == in Buffer::walk
 crates/rheon-core/src/sarima/est.rs:723:46: replace == with != in Buffer::walk
 crates/rheon-core/src/sarima/est.rs:744:28: replace && with || in Buffer::slot
