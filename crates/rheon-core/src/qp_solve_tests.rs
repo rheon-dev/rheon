@@ -319,6 +319,100 @@ fn a_start_within_the_sums_rounding_of_a_bound_is_put_on_it() {
     assert_eq!(got.x, [1000.0, 0.0]);
 }
 
+/// The rounding of a start on a sum is that of its terms `a_i y_i`, a
+/// coordinate out of the sum has none, and a bound's own is 4 ulps of it.
+#[test]
+fn a_starts_rounding_is_its_own() {
+    let h = [1.0, 0.0, 0.0, 1.0];
+    let (lo, hi) = ([0.0; 2], [INF; 2]);
+    // x0 + x1 = 1000 with answer (1000, 0): 3e-12 is within the rounding of
+    // terms of 1000, and x1 starts on its bound.
+    let eq = Some((&[1.0, 1.0][..], 1000.0));
+    let got = solve(
+        &h,
+        &[2000.0, -2000.0],
+        &lo,
+        &hi,
+        eq,
+        &[1000.0 - 3e-12, 3e-12],
+    );
+    assert_eq!((got.out.iters, got.x[1]), (1, 0.0));
+    // x0 + x1 = 1e-8 with answer (5e-9, 5e-9): 1e-18 is far past the
+    // rounding of terms of 1e-8, and x1 starts free.
+    let eq = Some((&[1.0, 1.0][..], 1e-8));
+    let got = solve(&h, &[1.0, 1.0], &lo, &hi, eq, &[1e-8 - 1e-18, 1e-18]);
+    assert_eq!(got.out.status, QpStatus::Converged);
+    assert_eq!(got.out.iters, 1, "{:?}", got.x);
+    // A coordinate out of the sum is near no bound but by its own rounding.
+    let h = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+    let eq = Some((&[1.0, 1.0, 0.0][..], 1.0));
+    let (c, lo, hi) = ([0.0, 0.0, 0.5], [0.0; 3], [1.0; 3]);
+    let got = solve(&h, &c, &lo, &hi, eq, &[0.5, 0.5, 0.25]);
+    assert_eq!(got.out.iters, 1, "{:?}", got.x);
+    assert_eq!(got.x[2], 0.5);
+}
+
+/// Within 4 ulps of the bound's own size, on either bound and at sizes away
+/// from 1.
+#[test]
+fn a_bounds_rounding_is_relative_to_it() {
+    let run = |c: f64, lo: f64, hi: f64, x0: f64| {
+        let got = solve(&[1.0], &[c], &[lo], &[hi], None, &[x0]);
+        assert_eq!(got.out.status, QpStatus::Converged, "{c} {lo} {hi} {x0}");
+        (got.out.iters, got.x[0])
+    };
+    // On the bound of 4: 8 eps is 2 ulps of it.
+    assert_eq!(run(0.0, 4.0, 8.0, 4.0 + 8.0 * EPS), (1, 4.0));
+    assert_eq!(run(12.0, -8.0, 4.0, 4.0 - 8.0 * EPS), (1, 4.0));
+    // An answer inside is left free from anywhere inside.
+    assert_eq!(run(6.0, 4.0, 8.0, 4.5), (1, 6.0));
+    assert_eq!(run(6.0, 4.0, 8.0, 7.5), (1, 6.0));
+    assert_eq!(run(-6.0, -8.0, -4.0, -7.5), (1, -6.0));
+    assert_eq!(run(-6.0, -8.0, -4.0, -4.5), (1, -6.0));
+    // Past 4 ulps of a small bound is not on it.
+    assert_eq!(run(1.0, 0.25, 2.0, 0.25 + 4.0 * EPS), (1, 1.0));
+    assert_eq!(run(0.1, -2.0, 0.25, 0.25 - 4.0 * EPS), (1, 0.1));
+}
+
+/// A slope the Hessian does not curve, past the tolerance and with no end,
+/// is not converged: `MaxIter` holding the point, with and without the sum.
+#[test]
+fn a_slight_slope_with_no_end_is_served_as_not_converged() {
+    // H = [[1,1],[1,1]] does not curve (1,-1); c = (1, 1 + 2e-10) slopes
+    // along it by 1e-10 of its terms, between the two thresholds.
+    let c = [1.0, 1.0 + 2e-10];
+    let got = solve(
+        &[1.0, 1.0, 1.0, 1.0],
+        &c,
+        &[-INF; 2],
+        &[INF; 2],
+        None,
+        &[0.0; 2],
+    );
+    assert_eq!(got.out.status, QpStatus::MaxIter, "{:?}", got.x);
+    assert!((got.x[0] + got.x[1] - 1.0).abs() < 1e-9, "{:?}", got.x);
+    let h = [1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+    let c = [1.0, 1.0 + 2e-10, 0.2];
+    let eq = Some((&[1.0, 1.0, 1.0][..], 1.5));
+    let got = solve(&h, &c, &[-INF; 3], &[INF; 3], eq, &[0.5; 3]);
+    assert_eq!(got.out.status, QpStatus::MaxIter, "{:?}", got.x);
+    assert!(
+        (got.x.iter().sum::<f64>() - 1.5).abs() < 1e-9,
+        "{:?}",
+        got.x
+    );
+}
+
+/// A sum the box cannot reach is served nothing, however far the steps go.
+#[test]
+fn a_point_off_the_sum_is_not_served() {
+    let h = [1.0, 0.0, 0.0, 1.0];
+    let eq = Some((&[1.0, 1.0][..], 1.0));
+    let got = solve(&h, &[1.0, 1.0], &[0.0; 2], &[0.2; 2], eq, &[0.0; 2]);
+    assert_eq!(got.out.status, QpStatus::Failed);
+    assert!(got.x.iter().all(|v| v.is_nan()));
+}
+
 /// The working set starts `Fixed` where the box is a point.
 #[test]
 fn a_box_that_is_a_point_is_fixed() {

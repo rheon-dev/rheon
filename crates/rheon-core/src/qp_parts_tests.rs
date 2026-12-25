@@ -919,6 +919,10 @@ fn the_ratio_test_stops_at_the_first_bound() {
     // Under Bland, a strictly nearer bound still wins over a smaller index.
     let w = step_work(&[0.0, 0.0], &[1.0, 1.0], &[-1.0; 2], &[0.5, 0.25]);
     assert_eq!(line_search(&w, false, false, true), (0.25, up(1)));
+    let mut w = step_work(&[0.0, 0.0], &[1.0, 1.0], &[-1.0; 2], &[0.5, 0.25]);
+    w.free = vec![1, 0];
+    assert_eq!(line_search(&w, false, false, false), (0.25, up(1)));
+    assert_eq!(line_search(&w, false, false, true), (0.25, up(1)));
     // A later, farther bound never displaces a nearer one.
     let w = step_work(&[0.0, 0.0], &[1.0, 1.0], &[-1.0; 2], &[0.25, 0.5]);
     assert_eq!(line_search(&w, false, false, true), (0.25, up(0)));
