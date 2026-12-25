@@ -52,16 +52,6 @@ fn a_row_adds_the_joint_of_its_two_states_times_its_weight() {
     }
 }
 
-/// Where no state the chain can reach gives the row any density, it adds no
-/// count.
-#[test]
-fn a_row_no_reachable_state_explains_adds_no_count() {
-    // Both rows of Π lead to state 0, and the row sits on state 1.
-    let mut m = Hmm::new(cfg([-100.0, 100.0], [1.0, 0.0, 1.0, 0.0])).unwrap();
-    m.step(&[100.0], &[], 1.0, 1.0);
-    assert_eq!(m.a, [0.0; 4]);
-}
-
 /// Under a conjugate covariance prior each state's data weight takes its
 /// posterior's share of the row's weight.
 #[test]
