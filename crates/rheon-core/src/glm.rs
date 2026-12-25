@@ -5309,5 +5309,8 @@ impl OnlineModel for Glm {
     }
 }
 #[cfg(test)]
+#[path = "glm/latched_state_tests.rs"]
+mod latched_state_tests;
+#[cfg(test)]
 #[path = "glm/row_guard_tests.rs"]
 mod row_guard_tests;
