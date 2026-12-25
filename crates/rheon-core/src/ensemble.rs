@@ -1431,3 +1431,6 @@ mod n_models_tests {
 #[cfg(test)]
 #[path = "ensemble/mutant_tests.rs"]
 mod mutant_tests;
+
+#[cfg(test)]
+mod late_tests;

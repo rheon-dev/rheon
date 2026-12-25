@@ -7,3 +7,37 @@ line_has = """fn member_lower(&self, share: u64) -> Option<String> {
 why = """the default's own body is `let _ = share; None`: `let _ =` binds \
 nothing and only keeps the argument from being reported unused, so a body of \
 `None` returns the same value for every `share` and does the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ensemble.rs"
+function = "EnsembleMember::member_hold_row_age"
+mutation = "replace EnsembleMember::member_hold_row_age with ()"
+line_has = "let _ = (age, clock);"
+why = """the body does nothing with either value, as `()` does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ensemble/bagging.rs"
+function = "OnlineBaggingClassifier<M>::drop_row_age"
+mutation = "replace OnlineBaggingClassifier<M>::drop_row_age with ()"
+line_has = "self.row_age.take();"
+why = """its one caller, the wired `step_row_into`, drops the age after \
+`refused_step` has stepped the refused row at weight 0 through `step_into`, \
+which takes the age before anything else: there is none left to drop"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ensemble/bagging.rs"
+function = "OnlineBaggingRegressor<M>::drop_row_age"
+mutation = "replace OnlineBaggingRegressor<M>::drop_row_age with ()"
+line_has = "self.row_age.take();"
+why = """its one caller, the wired `step_row_into`, drops the age after \
+`refused_step` has stepped the refused row at weight 0 through `step_into`, \
+which takes the age before anything else: there is none left to drop"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ensemble/boosting.rs"
+function = "OnlineBoostingClassifier<M>::drop_row_age"
+mutation = "replace OnlineBoostingClassifier<M>::drop_row_age with ()"
+line_has = "self.row_age.take();"
+why = """its one caller, the wired `step_row_into`, drops the age after \
+`refused_step` has stepped the refused row at weight 0 through `step_into`, \
+which takes the age before anything else: there is none left to drop"""
