@@ -358,7 +358,7 @@ fn a_floor_is_read_against_the_weight_as_the_clock_has_aged_it() {
     // Half-life 200: a step of 100 keeps `2^-1/2` of the weight.
     let (fresh, aged) = (m.w, m.n_eff());
     assert!(
-        (aged / fresh - 0.5f64.sqrt()).abs() < 0.01,
+        (aged / fresh - 0.5f64.sqrt()).abs() < 1e-12,
         "{aged} {fresh}"
     );
     let y = opt(&ys[1]);
