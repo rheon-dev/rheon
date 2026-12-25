@@ -97,7 +97,7 @@ fn grad_hess_stats_and_chan_merge_match_exact_sample_moments() {
                 .map(|&(g, h, w)| w * ((v * g + 0.5 * v * v * h) - (u * g + 0.5 * u * u * h)))
                 .sum::<f64>()
                 / w;
-            assert!((st.loss_change(*v, u) - want).abs() < 1e-13);
+            assert!((st.loss_change(*v, u, 0.1) - want).abs() < 1e-13);
         }
         // d = (v - u)(g + u h) on every row.
         let d: Vec<Vec<(f64, f64)>> = sides

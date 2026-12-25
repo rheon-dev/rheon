@@ -378,14 +378,6 @@ midpoint: `solve_shape(0.047775648351038806)` is 10.629534073677256, the mutant'
 2.4e-16 of the shape"""
 
 [[tolerated]]
-file = "crates/rheon-core/src/dist_fit/gamma.rs"
-function = "<impl Family2 for GammaLattice>::eval"
-mutation = "replace + with *"
-line_has = "let zm = zb.min(a + 1.0);"
-kind = "below-error"
-why = """the split between the series and the quadrature moves from a + 1 to a. Over 400 bins with a in [0.02, 1e3] and zb past a + 1, g_lna agrees to 2e-15 for a <= 1, 1.2e-12 for a <= 10 and 7e-9 for a <= 30; past that the two part by up to 8.8e-3 where the quadrature itself is off by as much or more (0.22 at a = 763, zb = 5211, where the true g_lna is 0), and each is the closer in some (57 and 79 of the 136 that differ by more than 1e-12)"""
-
-[[tolerated]]
 file = "crates/rheon-core/src/dist_fit/fit2.rs"
 function = "chol2_solve"
 mutation = "replace >= with <"
@@ -1326,138 +1318,81 @@ file = "crates/rheon-core/src/dist_fit/lattice.rs"
 function = "positive_lattice_info"
 mutation = "replace < with =="
 line_has = """if p < prev_p && prev_p > 1e-4 {"""
-columns = [18]
+columns = [22]
 kind = "below-error"
-why = """the walk stops a few bins sooner or later, the rest summed in the wider bins
-either way: at most 3.8e-4 of the diagonal apart over lognormal laws (mu = -3,
-s = 1, h = 10), where the sum itself is 3.8e-4 from a walk over every bin, and
-2.6e-6 over exponential and Lomax laws"""
+why = """the walk may only stop where under 1e-7 of the law is left past the
+bin, whatever this line says, and the sum leaves that much out by its definition
+(6e-5 of an entry at most, `the_information_is_the_sum_over_every_bin`): it stops a
+few bins sooner or later, or goes on to the 80th"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/dist_fit/lattice.rs"
 function = "positive_lattice_info"
 mutation = "replace < with >"
 line_has = """if p < prev_p && prev_p > 1e-4 {"""
-columns = [18]
+columns = [22]
 kind = "below-error"
-why = """the walk stops a few bins sooner or later, the rest summed in the wider bins
-either way: at most 3.8e-4 of the diagonal apart over lognormal laws (mu = -3,
-s = 1, h = 10), where the sum itself is 3.8e-4 from a walk over every bin, and
-2.6e-6 over exponential and Lomax laws"""
+why = """the walk may only stop where under 1e-7 of the law is left past the
+bin, whatever this line says, and the sum leaves that much out by its definition
+(6e-5 of an entry at most, `the_information_is_the_sum_over_every_bin`): it stops a
+few bins sooner or later, or goes on to the 80th"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/dist_fit/lattice.rs"
 function = "positive_lattice_info"
 mutation = "replace < with <="
 line_has = """if p < prev_p && prev_p > 1e-4 {"""
-columns = [18]
+columns = [22]
 kind = "below-error"
-why = """the walk stops a few bins sooner or later, the rest summed in the wider bins
-either way: at most 3.8e-4 of the diagonal apart over lognormal laws (mu = -3,
-s = 1, h = 10), where the sum itself is 3.8e-4 from a walk over every bin, and
-2.6e-6 over exponential and Lomax laws"""
+why = """the walk may only stop where under 1e-7 of the law is left past the
+bin, whatever this line says, and the sum leaves that much out by its definition
+(6e-5 of an entry at most, `the_information_is_the_sum_over_every_bin`): it stops a
+few bins sooner or later, or goes on to the 80th"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/dist_fit/lattice.rs"
 function = "positive_lattice_info"
 mutation = "replace && with ||"
 line_has = """if p < prev_p && prev_p > 1e-4 {"""
-columns = [27]
+columns = [31]
 kind = "below-error"
-why = """the walk stops a few bins sooner or later, the rest summed in the wider bins
-either way: at most 3.8e-4 of the diagonal apart over lognormal laws (mu = -3,
-s = 1, h = 10), where the sum itself is 3.8e-4 from a walk over every bin, and
-2.6e-6 over exponential and Lomax laws"""
+why = """the walk may only stop where under 1e-7 of the law is left past the
+bin, whatever this line says, and the sum leaves that much out by its definition
+(6e-5 of an entry at most, `the_information_is_the_sum_over_every_bin`): it stops a
+few bins sooner or later, or goes on to the 80th"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/dist_fit/lattice.rs"
 function = "positive_lattice_info"
 mutation = "replace > with =="
 line_has = """if p < prev_p && prev_p > 1e-4 {"""
-columns = [37]
+columns = [41]
 kind = "below-error"
-why = """the walk stops a few bins sooner or later, the rest summed in the wider bins
-either way: at most 3.8e-4 of the diagonal apart over lognormal laws (mu = -3,
-s = 1, h = 10), where the sum itself is 3.8e-4 from a walk over every bin, and
-2.6e-6 over exponential and Lomax laws"""
+why = """the walk may only stop where under 1e-7 of the law is left past the
+bin, whatever this line says, and the sum leaves that much out by its definition
+(6e-5 of an entry at most, `the_information_is_the_sum_over_every_bin`): it stops a
+few bins sooner or later, or goes on to the 80th"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/dist_fit/lattice.rs"
 function = "positive_lattice_info"
 mutation = "replace > with <"
 line_has = """if p < prev_p && prev_p > 1e-4 {"""
-columns = [37]
+columns = [41]
 kind = "below-error"
-why = """the walk stops a few bins sooner or later, the rest summed in the wider bins
-either way: at most 3.8e-4 of the diagonal apart over lognormal laws (mu = -3,
-s = 1, h = 10), where the sum itself is 3.8e-4 from a walk over every bin, and
-2.6e-6 over exponential and Lomax laws"""
+why = """the walk may only stop where under 1e-7 of the law is left past the
+bin, whatever this line says, and the sum leaves that much out by its definition
+(6e-5 of an entry at most, `the_information_is_the_sum_over_every_bin`): it stops a
+few bins sooner or later, or goes on to the 80th"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/dist_fit/lattice.rs"
 function = "positive_lattice_info"
 mutation = "replace > with >="
 line_has = """if p < prev_p && prev_p > 1e-4 {"""
-columns = [37]
+columns = [41]
 kind = "tie"
 why = """a bin of mass exactly 1e-4"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/dist_fit/lattice.rs"
-function = "positive_lattice_info"
-mutation = "replace < with =="
-line_has = """if seen_mode && p < 1e-8 {"""
-kind = "below-error"
-why = """the walk stops a few bins sooner or later, the rest summed in the wider bins
-either way: at most 3.8e-4 of the diagonal apart over lognormal laws (mu = -3,
-s = 1, h = 10), where the sum itself is 3.8e-4 from a walk over every bin, and
-2.6e-6 over exponential and Lomax laws"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/dist_fit/lattice.rs"
-function = "positive_lattice_info"
-mutation = "replace < with <="
-line_has = """if seen_mode && p < 1e-8 {"""
-kind = "tie"
-why = """a bin of mass exactly 1e-8"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/dist_fit/lattice.rs"
-function = "positive_lattice_info"
-mutation = "replace < with =="
-line_has = """if s < 1e-7 {"""
-kind = "below-error"
-why = """the walk stops a few bins sooner or later, the rest summed in the wider bins
-either way: at most 3.8e-4 of the diagonal apart over lognormal laws (mu = -3,
-s = 1, h = 10), where the sum itself is 3.8e-4 from a walk over every bin, and
-2.6e-6 over exponential and Lomax laws"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/dist_fit/lattice.rs"
-function = "positive_lattice_info"
-mutation = "replace < with >"
-line_has = """if s < 1e-7 {"""
-kind = "below-error"
-why = """the walk stops a few bins sooner or later, the rest summed in the wider bins
-either way: at most 3.8e-4 of the diagonal apart over lognormal laws (mu = -3,
-s = 1, h = 10), where the sum itself is 3.8e-4 from a walk over every bin, and
-2.6e-6 over exponential and Lomax laws"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/dist_fit/lattice.rs"
-function = "positive_lattice_info"
-mutation = "replace < with <="
-line_has = """if s < 1e-7 {"""
-kind = "tie"
-why = """a tail mass of exactly 1e-7"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/dist_fit/lattice.rs"
-function = "positive_lattice_info"
-mutation = "replace > with >="
-line_has = """if rem > 1e-7 {"""
-kind = "tie"
-why = """a tail mass of exactly 1e-7"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/dist_fit.rs"
@@ -1467,15 +1402,6 @@ line_has = """let mu = hi + lo;"""
 kind = "rounding"
 why = """`hi` is the rounded sum of the mean's two parts, so `hi ± lo` is `hi` but
 at a tie or a power of two: at most 1 ulp of `μ`"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/dist_fit/lattice.rs"
-function = "positive_lattice_info"
-mutation = "replace > with >="
-line_has = """            let pm = interval_prob(fa, sa, fb, sb);
-            if pm > 1e-12 {"""
-kind = "tie"
-why = """a wide bin of mass exactly 1e-12"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/dist_fit/lattice.rs"
