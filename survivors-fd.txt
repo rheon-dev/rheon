@@ -1,4 +1,0 @@
-crates/rheon-core/src/dynamic_factor.rs:603:13: delete field n_eff from struct Step expression in DynamicFactor::read_at
-crates/rheon-core/src/ordinal.rs:2652:13: delete field pred from struct Step expression in <impl OnlineModel for Ordinal>::predict
-crates/rheon-core/src/ordinal.rs:2653:13: delete field n_eff from struct Step expression in <impl OnlineModel for Ordinal>::predict
-crates/rheon-core/src/multinomial/start.rs:311:13: delete field weight from struct Prior expression in Multinomial::firth_freeze
