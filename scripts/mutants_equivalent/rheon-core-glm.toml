@@ -841,3 +841,24 @@ function = "ig_identity_root"
 mutation = "replace < with <="
 line_has = "if lo2 < t_hi && f(lo2) <= 0.0 && f(t_hi) >= 0.0 {"
 why = """`r2 < 0.75 eh`, so `lo2 < t_hi` always"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "negative_binomial_root"
+mutation = "replace > with >="
+line_has = "if r > 0.0 {"
+why = """at `r = 0` the mutant takes `hi = d`; then `ln_s` is 0, the pass moves by 0 and the loop breaks at the same `d`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "negative_binomial_root"
+mutation = "replace < with <="
+line_has = "} else if r < 0.0 {"
+why = """at `r = 0` the mutant takes `lo = d`; then `ln_s` is 0, the pass moves by 0 and the loop breaks at the same `d`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "negative_binomial_root"
+mutation = "replace > with >="
+line_has = "if r > 0.0 && !inside(next) {"
+why = """`r = 0` has broken out above, and a `NaN` fails both"""
