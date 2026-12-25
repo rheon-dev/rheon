@@ -51,3 +51,29 @@ fn the_residuals_kept_are_read_once_a_row_while_the_fit_stands() {
 fn no_distance_and_no_error_keep_nothing() {
     assert_eq!(kept(0.0, 5e-324, 0.25), 0.0);
 }
+
+/// Rows `(x, y, w)` as a buffer holds them, oldest first, no decay.
+fn weighted(rows: &[(f64, f64, f64)]) -> Vec<f64> {
+    rows.iter()
+        .flat_map(|&(x, y, w)| [x, y, w, 1.0, 1.0])
+        .collect()
+}
+
+/// A row of no more than `2⁻⁴⁰` of the heaviest row's weight is left out of
+/// the read: its residual, finite or not, is not looked at. Above that it is.
+#[test]
+fn a_row_at_the_forgotten_share_is_not_read() {
+    let recent = [(0.0, 2.0, 1.0), (1.0, 1.0, 1.0), (2.0, 3.0, 1.0), (3.0, 2.5, 1.0)];
+    let read = |old: Option<f64>| {
+        let mut rows: Vec<_> = old.map(|w| (0.0, f64::INFINITY, w)).into_iter().collect();
+        rows.extend(recent);
+        let buf = weighted(&rows);
+        held_level(&Rows::new(&buf, &[], 1), &[0.0, 0.0], None, true, 0.5)
+    };
+    let alone = read(None);
+    assert!(alone > 0.5, "{alone}");
+    assert_eq!(read(Some(0.5f64.powi(40))), alone);
+    assert_eq!(read(Some(0.5f64.powi(41))), alone);
+    // Above the share the row is read, and no fit off the doubles has a level.
+    assert_eq!(read(Some(0.5f64.powi(39))), 0.0);
+}
