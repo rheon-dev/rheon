@@ -3833,7 +3833,9 @@ fn cap05_corrchange_row_window_accepts_raised_cap() {
             "features": ["x0", "x1"]}"#,
     )
     .unwrap();
-    let err = over_default.check().unwrap_err();
+    // A saved bank's spec passes; a new bank is refused.
+    over_default.check().unwrap();
+    let err = Bank::new(vec![over_default]).map(|_| ()).unwrap_err();
     assert!(err.contains("max_state_bytes"), "{err}");
 
     // Raising max_state_bytes past 64 MiB succeeds at spec validation.
@@ -3845,12 +3847,12 @@ fn cap05_corrchange_row_window_accepts_raised_cap() {
     raised.check().unwrap();
 
     // A cap below 64 MiB beside window_rows stays refused.
-    let mut too_low: Spec = serde_json::from_str(
+    let too_low: Spec = serde_json::from_str(
         r#"{"name": "cc", "model": {"type": "corrchange", "window_rows": 50},
             "features": ["x0", "x1"], "max_state_bytes": 10000}"#,
     )
     .unwrap();
-    let err = too_low.check().unwrap_err();
+    let err = Bank::new(vec![too_low]).map(|_| ()).unwrap_err();
     assert!(err.contains("window_rows"), "{err}");
 }
 

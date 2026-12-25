@@ -1,0 +1,226 @@
+crates/rheon-core/src/ensemble/krls_member.rs:27:5: replace full_bytes -> u64 with 0
+crates/rheon-core/src/ensemble/krls_member.rs:27:5: replace full_bytes -> u64 with 1
+crates/rheon-core/src/ensemble/krls_member.rs:38:5: replace atoms_up_to -> Option<usize> with None
+crates/rheon-core/src/ensemble/krls_member.rs:38:5: replace atoms_up_to -> Option<usize> with Some(0)
+crates/rheon-core/src/ensemble/krls_member.rs:38:5: replace atoms_up_to -> Option<usize> with Some(1)
+crates/rheon-core/src/ensemble/krls_member.rs:44:25: replace <= with > in atoms_up_to
+crates/rheon-core/src/ensemble/krls_member.rs:48:16: replace - with + in atoms_up_to
+crates/rheon-core/src/ensemble/krls_member.rs:48:16: replace - with / in atoms_up_to
+crates/rheon-core/src/ensemble/krls_member.rs:48:22: replace > with < in atoms_up_to
+crates/rheon-core/src/ensemble/krls_member.rs:48:22: replace > with == in atoms_up_to
+crates/rheon-core/src/ensemble/krls_member.rs:48:22: replace > with >= in atoms_up_to
+crates/rheon-core/src/ensemble/krls_member.rs:49:23: replace + with * in atoms_up_to
+crates/rheon-core/src/ensemble/krls_member.rs:49:23: replace + with - in atoms_up_to
+crates/rheon-core/src/ensemble/krls_member.rs:49:31: replace - with + in atoms_up_to
+crates/rheon-core/src/ensemble/krls_member.rs:49:31: replace - with / in atoms_up_to
+crates/rheon-core/src/ensemble/krls_member.rs:49:38: replace / with % in atoms_up_to
+crates/rheon-core/src/ensemble/krls_member.rs:49:38: replace / with * in atoms_up_to
+crates/rheon-core/src/ensemble/krls_member.rs:56:10: replace > with < in atoms_up_to
+crates/rheon-core/src/ensemble/krls_member.rs:56:10: replace > with == in atoms_up_to
+crates/rheon-core/src/ensemble/krls_member.rs:56:10: replace > with >= in atoms_up_to
+crates/rheon-core/src/ensemble/krls_member.rs:63:5: replace atoms_in -> Option<usize> with None
+crates/rheon-core/src/ensemble/krls_member.rs:63:5: replace atoms_in -> Option<usize> with Some(0)
+crates/rheon-core/src/ensemble/krls_member.rs:63:5: replace atoms_in -> Option<usize> with Some(1)
+crates/rheon-core/src/ensemble/krls_member.rs:65:6: delete ! in atoms_in
+crates/rheon-core/src/ensemble/krls_member.rs:72:5: replace lower_atoms -> Option<String> with None
+crates/rheon-core/src/ensemble/krls_member.rs:72:5: replace lower_atoms -> Option<String> with Some("xyzzy".into())
+crates/rheon-core/src/ensemble/krls_member.rs:72:5: replace lower_atoms -> Option<String> with Some(String::new())
+crates/rheon-core/src/ensemble/krls_member.rs:78:9: delete field scale_precision from struct KrlsCfg expression in lower_atoms
+crates/rheon-core/src/ensemble/krls_member.rs:82:18: replace < with <= in lower_atoms
+crates/rheon-core/src/ensemble/krls_member.rs:82:18: replace < with == in lower_atoms
+crates/rheon-core/src/ensemble/krls_member.rs:82:18: replace < with > in lower_atoms
+crates/rheon-core/src/ensemble/refit_member.rs:133:5: replace sums_bytes -> u64 with 0
+crates/rheon-core/src/ensemble/refit_member.rs:133:5: replace sums_bytes -> u64 with 1
+crates/rheon-core/src/ensemble/refit_member.rs:142:5: replace refit_bytes -> u64 with 0
+crates/rheon-core/src/ensemble/refit_member.rs:142:5: replace refit_bytes -> u64 with 1
+crates/rheon-core/src/ensemble/refit_member.rs:143:13: replace == with != in refit_bytes
+crates/rheon-core/src/ensemble/refit_member.rs:143:18: replace && with || in refit_bytes
+crates/rheon-core/src/ensemble/refit_member.rs:143:37: replace == with != in refit_bytes
+crates/rheon-core/src/ensemble/refit_member.rs:156:5: replace refit_room -> u64 with 0
+crates/rheon-core/src/ensemble/refit_member.rs:156:5: replace refit_room -> u64 with 1
+crates/rheon-core/src/ensemble/refit_member.rs:159:76: replace / with % in refit_room
+crates/rheon-core/src/ensemble/refit_member.rs:159:76: replace / with * in refit_room
+crates/rheon-core/src/ensemble/refit_member.rs:159:80: replace * with + in refit_room
+crates/rheon-core/src/ensemble/refit_member.rs:159:80: replace * with / in refit_room
+crates/rheon-core/src/ensemble/refit_member.rs:42:36: replace * with +
+crates/rheon-core/src/ensemble/refit_member.rs:42:36: replace * with /
+crates/rheon-core/src/ensemble/refit_member.rs:55:9: replace RefitBase::beside_room -> u64 with 1
+crates/rheon-core/src/ensemble/refit_member.rs:59:9: replace RefitBase::after_bytes -> u64 with 1
+crates/rheon-core/src/ensemble/refit_member.rs:66:15: replace || with && in may_grow
+crates/rheon-core/src/ensemble/refit_member.rs:66:34: replace == with != in may_grow
+crates/rheon-core/src/ensemble/refit_member.rs:66:39: replace && with || in may_grow
+crates/rheon-core/src/ensemble/refit_member.rs:66:58: replace > with < in may_grow
+crates/rheon-core/src/ensemble/refit_member.rs:66:58: replace > with == in may_grow
+crates/rheon-core/src/ensemble/refit_member.rs:66:58: replace > with >= in may_grow
+crates/rheon-core/src/ensemble/refit_member.rs:66:5: replace may_grow -> bool with false
+crates/rheon-core/src/ensemble/refit_member.rs:66:5: replace may_grow -> bool with true
+crates/rheon-core/src/ensemble/refit_member.rs:72:23: replace * with + in mad_bytes
+crates/rheon-core/src/ensemble/refit_member.rs:72:23: replace * with / in mad_bytes
+crates/rheon-core/src/ensemble/refit_member.rs:72:28: replace * with + in mad_bytes
+crates/rheon-core/src/ensemble/refit_member.rs:72:28: replace * with / in mad_bytes
+crates/rheon-core/src/ensemble/refit_member.rs:72:5: replace mad_bytes -> u64 with 0
+crates/rheon-core/src/ensemble/refit_member.rs:72:5: replace mad_bytes -> u64 with 1
+crates/rheon-core/src/ensemble/refit_member.rs:72:65: replace + with * in mad_bytes
+crates/rheon-core/src/ensemble/refit_member.rs:72:65: replace + with - in mad_bytes
+crates/rheon-core/src/ensemble/refit_member.rs:77:5: replace sketch_bytes -> u64 with 0
+crates/rheon-core/src/ensemble/refit_member.rs:77:5: replace sketch_bytes -> u64 with 1
+crates/rheon-core/src/glm/cfg.rs:121:5: replace default_glm_max_se -> f64 with -1.0
+crates/rheon-core/src/glm/cfg.rs:121:5: replace default_glm_max_se -> f64 with 0.0
+crates/rheon-core/src/glm/cfg.rs:121:5: replace default_glm_max_se -> f64 with 1.0
+crates/rheon-core/src/glm/cfg.rs:125:17: replace == with != in is_default_glm_max_se
+crates/rheon-core/src/glm/cfg.rs:125:5: replace is_default_glm_max_se -> bool with false
+crates/rheon-core/src/glm/cfg.rs:125:5: replace is_default_glm_max_se -> bool with true
+crates/rheon-core/src/glm/cfg.rs:132:5: replace default_glm_dispersion_confidence -> f64 with -1.0
+crates/rheon-core/src/glm/cfg.rs:132:5: replace default_glm_dispersion_confidence -> f64 with 0.0
+crates/rheon-core/src/glm/cfg.rs:132:5: replace default_glm_dispersion_confidence -> f64 with 1.0
+crates/rheon-core/src/glm/cfg.rs:136:17: replace == with != in is_default_glm_dispersion_confidence
+crates/rheon-core/src/glm/cfg.rs:136:5: replace is_default_glm_dispersion_confidence -> bool with false
+crates/rheon-core/src/glm/cfg.rs:136:5: replace is_default_glm_dispersion_confidence -> bool with true
+crates/rheon-core/src/glm/cfg.rs:143:44: replace > with < in GlmCfg::scheduled
+crates/rheon-core/src/glm/cfg.rs:143:44: replace > with == in GlmCfg::scheduled
+crates/rheon-core/src/glm/cfg.rs:143:44: replace > with >= in GlmCfg::scheduled
+crates/rheon-core/src/glm/cfg.rs:143:9: replace GlmCfg::scheduled -> bool with false
+crates/rheon-core/src/glm/cfg.rs:143:9: replace GlmCfg::scheduled -> bool with true
+crates/rheon-core/src/glm/cfg.rs:150:26: replace == with != in GlmCfg::keeps_means
+crates/rheon-core/src/glm/cfg.rs:150:40: replace && with || in GlmCfg::keeps_means
+crates/rheon-core/src/glm/cfg.rs:150:9: replace GlmCfg::keeps_means -> bool with false
+crates/rheon-core/src/glm/cfg.rs:150:9: replace GlmCfg::keeps_means -> bool with true
+crates/rheon-core/src/glm/cfg.rs:160:36: replace && with || in GlmCfg::penalty_free_of_level
+crates/rheon-core/src/glm/cfg.rs:160:9: replace GlmCfg::penalty_free_of_level -> bool with false
+crates/rheon-core/src/glm/cfg.rs:160:9: replace GlmCfg::penalty_free_of_level -> bool with true
+crates/rheon-core/src/glm/cfg.rs:166:28: replace && with || in GlmCfg::uses_gate
+crates/rheon-core/src/glm/cfg.rs:166:9: replace GlmCfg::uses_gate -> bool with false
+crates/rheon-core/src/glm/cfg.rs:166:9: replace GlmCfg::uses_gate -> bool with true
+crates/rheon-core/src/glm/cfg.rs:177:9: replace GlmCfg::counts_events -> bool with false
+crates/rheon-core/src/glm/cfg.rs:177:9: replace GlmCfg::counts_events -> bool with true
+crates/rheon-core/src/glm/cfg.rs:178:13: replace && with || in GlmCfg::counts_events
+crates/rheon-core/src/glm/cfg.rs:188:22: replace == with != in GlmCfg::keeps_risk
+crates/rheon-core/src/glm/cfg.rs:188:48: replace && with || in GlmCfg::keeps_risk
+crates/rheon-core/src/glm/cfg.rs:188:9: replace GlmCfg::keeps_risk -> bool with false
+crates/rheon-core/src/glm/cfg.rs:188:9: replace GlmCfg::keeps_risk -> bool with true
+crates/rheon-core/src/glm/cfg.rs:192:25: replace + with * in GlmCfg::k_total
+crates/rheon-core/src/glm/cfg.rs:192:25: replace + with - in GlmCfg::k_total
+crates/rheon-core/src/glm/cfg.rs:192:9: replace GlmCfg::k_total -> usize with 0
+crates/rheon-core/src/glm/cfg.rs:192:9: replace GlmCfg::k_total -> usize with 1
+crates/rheon-core/src/glm/cfg.rs:199:21: replace || with && in GlmCfg::has_offset
+crates/rheon-core/src/glm/cfg.rs:199:9: replace GlmCfg::has_offset -> bool with false
+crates/rheon-core/src/glm/cfg.rs:199:9: replace GlmCfg::has_offset -> bool with true
+crates/rheon-core/src/glm/cfg.rs:206:34: replace + with * in GlmCfg::row_extras
+crates/rheon-core/src/glm/cfg.rs:206:34: replace + with - in GlmCfg::row_extras
+crates/rheon-core/src/glm/cfg.rs:206:9: replace GlmCfg::row_extras -> usize with 0
+crates/rheon-core/src/glm/cfg.rs:206:9: replace GlmCfg::row_extras -> usize with 1
+crates/rheon-core/src/glm/cfg.rs:215:25: replace + with * in GlmCfg::buffer_width
+crates/rheon-core/src/glm/cfg.rs:215:25: replace + with - in GlmCfg::buffer_width
+crates/rheon-core/src/glm/cfg.rs:215:29: replace + with * in GlmCfg::buffer_width
+crates/rheon-core/src/glm/cfg.rs:215:29: replace + with - in GlmCfg::buffer_width
+crates/rheon-core/src/glm/cfg.rs:215:9: replace GlmCfg::buffer_width -> usize with 0
+crates/rheon-core/src/glm/cfg.rs:215:9: replace GlmCfg::buffer_width -> usize with 1
+crates/rheon-core/src/glm/cfg.rs:224:9: replace GlmCfg::offset_of -> f64 with -1.0
+crates/rheon-core/src/glm/cfg.rs:224:9: replace GlmCfg::offset_of -> f64 with 0.0
+crates/rheon-core/src/glm/cfg.rs:224:9: replace GlmCfg::offset_of -> f64 with 1.0
+crates/rheon-core/src/glm/cfg.rs:227:15: replace += with *= in GlmCfg::offset_of
+crates/rheon-core/src/glm/cfg.rs:227:15: replace += with -= in GlmCfg::offset_of
+crates/rheon-core/src/glm/cfg.rs:231:15: replace += with *= in GlmCfg::offset_of
+crates/rheon-core/src/glm/cfg.rs:231:15: replace += with -= in GlmCfg::offset_of
+crates/rheon-core/src/glm/cfg.rs:240:9: replace GlmCfg::split_row -> (&'a[f64], f64) with (Vec::leak(Vec::new()), -1.0)
+crates/rheon-core/src/glm/cfg.rs:240:9: replace GlmCfg::split_row -> (&'a[f64], f64) with (Vec::leak(Vec::new()), 0.0)
+crates/rheon-core/src/glm/cfg.rs:240:9: replace GlmCfg::split_row -> (&'a[f64], f64) with (Vec::leak(Vec::new()), 1.0)
+crates/rheon-core/src/glm/cfg.rs:240:9: replace GlmCfg::split_row -> (&'a[f64], f64) with (Vec::leak(vec![-1.0]), -1.0)
+crates/rheon-core/src/glm/cfg.rs:240:9: replace GlmCfg::split_row -> (&'a[f64], f64) with (Vec::leak(vec![-1.0]), 0.0)
+crates/rheon-core/src/glm/cfg.rs:240:9: replace GlmCfg::split_row -> (&'a[f64], f64) with (Vec::leak(vec![-1.0]), 1.0)
+crates/rheon-core/src/glm/cfg.rs:240:9: replace GlmCfg::split_row -> (&'a[f64], f64) with (Vec::leak(vec![0.0]), -1.0)
+crates/rheon-core/src/glm/cfg.rs:240:9: replace GlmCfg::split_row -> (&'a[f64], f64) with (Vec::leak(vec![0.0]), 0.0)
+crates/rheon-core/src/glm/cfg.rs:240:9: replace GlmCfg::split_row -> (&'a[f64], f64) with (Vec::leak(vec![0.0]), 1.0)
+crates/rheon-core/src/glm/cfg.rs:240:9: replace GlmCfg::split_row -> (&'a[f64], f64) with (Vec::leak(vec![1.0]), -1.0)
+crates/rheon-core/src/glm/cfg.rs:240:9: replace GlmCfg::split_row -> (&'a[f64], f64) with (Vec::leak(vec![1.0]), 0.0)
+crates/rheon-core/src/glm/cfg.rs:240:9: replace GlmCfg::split_row -> (&'a[f64], f64) with (Vec::leak(vec![1.0]), 1.0)
+crates/rheon-core/src/glm/cfg.rs:252:9: replace GlmCfg::eta_buffered -> f64 with -1.0
+crates/rheon-core/src/glm/cfg.rs:252:9: replace GlmCfg::eta_buffered -> f64 with 0.0
+crates/rheon-core/src/glm/cfg.rs:252:9: replace GlmCfg::eta_buffered -> f64 with 1.0
+crates/rheon-core/src/glm/cfg.rs:255:17: replace + with * in GlmCfg::eta_buffered
+crates/rheon-core/src/glm/cfg.rs:255:17: replace + with - in GlmCfg::eta_buffered
+crates/rheon-core/src/glm/cfg.rs:255:42: replace + with * in GlmCfg::eta_buffered
+crates/rheon-core/src/glm/cfg.rs:255:42: replace + with - in GlmCfg::eta_buffered
+crates/rheon-core/src/glm/cfg.rs:263:25: replace > with < in GlmCfg::refits
+crates/rheon-core/src/glm/cfg.rs:263:25: replace > with == in GlmCfg::refits
+crates/rheon-core/src/glm/cfg.rs:263:25: replace > with >= in GlmCfg::refits
+crates/rheon-core/src/glm/cfg.rs:263:29: replace || with && in GlmCfg::refits
+crates/rheon-core/src/glm/cfg.rs:263:59: replace || with && in GlmCfg::refits
+crates/rheon-core/src/glm/cfg.rs:263:9: replace GlmCfg::refits -> bool with false
+crates/rheon-core/src/glm/cfg.rs:263:9: replace GlmCfg::refits -> bool with true
+crates/rheon-core/src/glm/cfg.rs:268:9: replace GlmCfg::adaptive_cap_rows -> u32 with 0
+crates/rheon-core/src/glm/cfg.rs:268:9: replace GlmCfg::adaptive_cap_rows -> u32 with 1
+crates/rheon-core/src/glm/cfg.rs:269:29: replace + with * in GlmCfg::adaptive_cap_rows
+crates/rheon-core/src/glm/cfg.rs:269:29: replace + with - in GlmCfg::adaptive_cap_rows
+crates/rheon-core/src/glm/cfg.rs:278:9: replace GlmCfg::cap -> u64 with 0
+crates/rheon-core/src/glm/cfg.rs:278:9: replace GlmCfg::cap -> u64 with 1
+crates/rheon-core/src/glm/cfg.rs:284:9: replace GlmCfg::refit_bytes -> usize with 0
+crates/rheon-core/src/glm/cfg.rs:284:9: replace GlmCfg::refit_bytes -> usize with 1
+crates/rheon-core/src/glm/cfg.rs:293:9: replace GlmCfg::check_refit_cap -> Result<(), String> with Ok(())
+crates/rheon-core/src/glm/cfg.rs:294:31: replace <= with > in GlmCfg::check_refit_cap
+crates/rheon-core/src/glm/cfg.rs:297:24: replace / with % in GlmCfg::check_refit_cap
+crates/rheon-core/src/glm/cfg.rs:297:24: replace / with * in GlmCfg::check_refit_cap
+crates/rheon-core/src/glm/cfg.rs:297:29: replace * with + in GlmCfg::check_refit_cap
+crates/rheon-core/src/glm/cfg.rs:297:29: replace * with / in GlmCfg::check_refit_cap
+crates/rheon-core/src/glm/cfg.rs:297:53: replace * with + in GlmCfg::check_refit_cap
+crates/rheon-core/src/glm/cfg.rs:297:53: replace * with / in GlmCfg::check_refit_cap
+crates/rheon-core/src/glm/cfg.rs:312:9: replace GlmCfg::family -> Family with Default::default()
+crates/rheon-core/src/glm/cfg.rs:320:9: replace GlmCfg::validate -> Result<(), String> with Ok(())
+crates/rheon-core/src/glm/cfg.rs:329:12: delete ! in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:329:25: replace > with < in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:329:25: replace > with == in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:329:25: replace > with >= in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:329:31: replace && with || in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:338:12: delete ! in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:338:16: replace > with < in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:338:16: replace > with == in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:338:16: replace > with >= in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:338:22: replace && with || in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:338:27: replace < with <= in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:338:27: replace < with == in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:338:27: replace < with > in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:345:33: replace || with && in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:345:48: replace <= with > in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:353:29: replace && with || in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:353:32: delete ! in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:360:25: replace == with != in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:361:41: replace != with == in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:370:23: delete ! in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:378:35: replace || with && in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:378:52: replace <= with > in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:391:16: delete ! in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:391:32: replace && with || in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:391:37: replace > with < in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:391:37: replace > with == in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:391:37: replace > with >= in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:398:32: replace > with < in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:398:32: replace > with == in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:398:32: replace > with >= in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:407:32: replace > with < in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:407:32: replace > with == in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:407:32: replace > with >= in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:407:36: replace || with && in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:415:31: replace > with < in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:415:31: replace > with == in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:415:31: replace > with >= in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:415:35: replace && with || in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:415:47: replace < with <= in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:415:47: replace < with == in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:415:47: replace < with > in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:424:12: delete ! in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:424:41: replace && with || in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:424:45: delete ! in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:424:60: replace || with && in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:424:63: delete ! in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:425:41: replace == with != in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:425:64: replace && with || in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:425:77: replace == with != in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:450:41: replace == with != in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:456:29: replace && with || in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:456:32: delete ! in GlmCfg::validate
+crates/rheon-core/src/glm/cfg.rs:9:19: replace > with < in default_glm_max_step
+crates/rheon-core/src/glm/cfg.rs:9:19: replace > with == in default_glm_max_step
+crates/rheon-core/src/glm/cfg.rs:9:19: replace > with >= in default_glm_max_step
+crates/rheon-core/src/glm/cfg.rs:9:5: replace default_glm_max_step -> f64 with -1.0
+crates/rheon-core/src/glm/cfg.rs:9:5: replace default_glm_max_step -> f64 with 0.0
+crates/rheon-core/src/glm/cfg.rs:9:5: replace default_glm_max_step -> f64 with 1.0

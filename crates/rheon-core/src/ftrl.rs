@@ -1817,8 +1817,11 @@ impl OnlineModel for Ftrl {
                 // and zeroed its coordinate for good (review 2026-11-23,
                 // STATE-3).
                 let non_negative = |v: f64| v.is_finite() && v >= 0.0;
+                // The proximal weight is a sum of steps over `alpha`, which
+                // is infinite under an `alpha` near 0: its coordinate is
+                // then held at 0. A NaN is neither.
                 if !m.n.iter().flatten().all(|&v| non_negative(v))
-                    || !m.prox.iter().flatten().all(|&v| non_negative(v))
+                    || !m.prox.iter().flatten().all(|&v| v >= 0.0)
                     || !non_negative(m.w_sum)
                     || !m.w_target.iter().all(|&v| non_negative(v))
                 {
@@ -1899,6 +1902,28 @@ mod tests {
         }
     }
 
+    /// An `alpha` near 0 made the proximal weight infinite in the releases
+    /// to 2.2.0, and the state they saved was refused as damaged: it loads
+    /// and goes on, each row whose step is infinite unlearned.
+    #[test]
+    fn an_infinite_proximal_weight_restores() {
+        use crate::OnlineModel;
+        let mut m = Ftrl::new(FtrlCfg {
+            alpha: 1e-320,
+            ..cfg(2, 1)
+        })
+        .unwrap();
+        m.step(&[1.0, -1.0], &[Some(1.0)], 1.0, 1.0);
+        m.prox[0].fill(f64::INFINITY);
+        let mut back = Ftrl::restore(&m.state()).unwrap();
+        for y in [0.0, 1.0] {
+            let want = m.step(&[0.5, 2.0], &[Some(y)], 1.0, 1.0);
+            let got = back.step(&[0.5, 2.0], &[Some(y)], 1.0, 1.0);
+            assert_eq!(format!("{got:?}"), format!("{want:?}"));
+        }
+        assert_eq!(format!("{:?}", back.state()), format!("{:?}", m.state()));
+    }
+
     /// Review 2026-11-23, STATE-3: a squared gradients' sum below 0 loaded,
     /// and `sqrt` read it as NaN; so did a weight below 0.
     #[test]
@@ -1907,9 +1932,11 @@ mod tests {
         let mut m = Ftrl::new(cfg(2, 1)).unwrap();
         m.step(&[1.0, -1.0], &[Some(1.0)], 1.0, 1.0);
         assert!(Ftrl::restore(&m.state()).is_ok());
-        let edits: [fn(&mut Ftrl); 4] = [
+        let edits: [fn(&mut Ftrl); 6] = [
             |f| f.n[0][1] = -4.0,
+            |f| f.n[0][1] = f64::INFINITY,
             |f| f.prox[0][1] = -1.0,
+            |f| f.prox[0][1] = f64::NAN,
             |f| f.w_sum = -1.0,
             |f| f.w_target[0] = f64::NAN,
         ];

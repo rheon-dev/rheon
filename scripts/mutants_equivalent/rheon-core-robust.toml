@@ -155,3 +155,95 @@ function = "Robust::refit_quantile"
 mutation = "replace / with *"
 line_has = "let pass_alpha = if (2.0 * h / alpha).is_finite() {"
 why = """as `replace * with +` on this line: `2h * alpha`, `alpha <= 1`, is finite whenever `2h` is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust.rs"
+function = "Robust::adapt_refit"
+mutation = "replace || with &&"
+line_has = "if self.cfg.refit_clock.is_some() || self.cfg.refit_rows == 0 {"
+why = """`&&` returns early only for a refit over a span, which a count of \
+rows cannot sit beside (`validate`). What it then lets through is a model \
+with neither, whose refit buffers are empty (`new` makes none and `restore` \
+refuses any), so the loop runs over nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust.rs"
+function = "Robust::band_system_into"
+mutation = "replace && with ||"
+line_has = "if self.ridge_relative && !self.cfg.standardize {"
+why = """`ridge_relative` never holds beside `standardize` (`validate_ridge_relative`), \
+so `||` adds only the case of neither, where every scale is exactly 1.0 \
+(`band_scales_into`): the relative branch's `(g * 1) * 1` and `raw * 1 * 1` \
+are the other branch's `g / (1 * 1)` to the bit, and `inv_s` is read nowhere \
+else"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust.rs"
+function = "Robust::band_scales_into"
+mutation = "replace + with *"
+line_has = "let m = cov.mean(i + 1);"
+why = """`m` is read only in `var + m * m`, the second argument of `variance_is_usable`, which ignores it; `i * 1` stays in range"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust.rs"
+function = "Robust::band_scales_into"
+mutation = "replace + with -"
+line_has = "crate::variance_is_usable(var, var + m * m)"
+why = """`variance_is_usable` ignores its second argument, the whole of `var + m * m`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust.rs"
+function = "Robust::band_scales_into"
+mutation = "replace + with *"
+line_has = "crate::variance_is_usable(var, var + m * m)"
+why = """as `replace + with -` on this line: the second argument is ignored"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust.rs"
+function = "Robust::band_scales_into"
+mutation = "replace * with +"
+line_has = "crate::variance_is_usable(var, var + m * m)"
+why = """as `replace + with -` on this line: the second argument is ignored"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust.rs"
+function = "Robust::band_scales_into"
+mutation = "replace * with /"
+line_has = "crate::variance_is_usable(var, var + m * m)"
+why = """as `replace + with -` on this line: the second argument is ignored; a division gives a float, not a panic"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust.rs"
+function = "Robust::band_scales_into"
+mutation = "replace > with >="
+line_has = "if usable && scale > 0.0 {"
+why = """`usable` holds `raw > 0` and finite, and then `scale` is the spread's scale, kept above 0 by `over`, or `sqrt(raw) > 0`: never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust.rs"
+function = "Robust::band_misses_active_feature"
+mutation = "replace + with *"
+line_has = "&& !crate::variance_is_usable(cov.cov(i + 1, i + 1), cov.raw(i + 1, i + 1))"
+columns = [84, 91]
+why = """as `band_scales_into`'s: both are inside `raw`'s indices, and `raw` is `variance_is_usable`'s ignored second argument"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust.rs"
+function = "Robust::spread_scale_of_diag"
+mutation = "replace > with >="
+line_has = "if raw > 0.0 { raw.sqrt() } else { 0.0 }"
+why = """at `raw = 0` both arms are 0.0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust.rs"
+function = "Robust::mark_spread_scale_dirty"
+mutation = "replace < with <="
+line_has = "if self.spread_scale_dirty.len() < self.spread.len() {"
+why = """at equal lengths the resize it adds changes nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust.rs"
+function = "Robust::refresh_spread_scale"
+mutation = "replace > with >="
+line_has = "if raw > 0.0 { raw.sqrt() } else { 0.0 }"
+why = """at `raw = 0` both arms are 0.0"""

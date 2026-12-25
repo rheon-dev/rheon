@@ -12,8 +12,11 @@ fn spec(model: &str, rest: &str) -> Spec {
     .unwrap_or_else(|e| panic!("{model} {rest}: {e}"))
 }
 
+/// What a new bank checks: the spec, and then the window.
 fn check(model: &str, rest: &str) -> Result<(), String> {
-    spec(model, rest).validate()
+    let s = spec(model, rest);
+    s.validate().expect("a load takes it");
+    s.check_window_outlasts_embargo()
 }
 
 const CLOCKED: &str = r#", "clock": "t", "gap_cap": 100, "half_life": "inf""#;
