@@ -22,8 +22,6 @@ crates/rheon-core/src/dist_fit/student_t.rs:322:45: replace / with * in cdf
 crates/rheon-core/src/dist_fit/student_t.rs:323:16: delete ! in cdf
 crates/rheon-core/src/dist_fit/student_t.rs:328:15: replace -= with += in cdf
 crates/rheon-core/src/dist_fit/student_t.rs:328:15: replace -= with /= in cdf
-crates/rheon-core/src/ewridge.rs:2065:51: replace + with * in EwRidge::solve_in
-crates/rheon-core/src/ewridge.rs:2065:51: replace + with - in EwRidge::solve_in
 crates/rheon-core/src/ewridge/relative.rs:158:9: replace EwRidge::fill_relative_centred_full with ()
 crates/rheon-core/src/ewridge/relative.rs:163:56: replace + with * in EwRidge::fill_relative_centred_full
 crates/rheon-core/src/ewridge/relative.rs:163:56: replace + with - in EwRidge::fill_relative_centred_full
@@ -33,7 +31,6 @@ crates/rheon-core/src/ewridge/settle.rs:481:62: replace + with * in EwRidge::cut
 crates/rheon-core/src/ewridge/settle.rs:481:62: replace + with - in EwRidge::cut_copy_reusing
 crates/rheon-core/src/ewridge/settle.rs:514:58: replace + with * in EwRidge::cut_copy_reusing
 crates/rheon-core/src/ewridge/settle.rs:514:58: replace + with - in EwRidge::cut_copy_reusing
-crates/rheon-core/src/sgd.rs:2881:5: replace standardize_row with ()
 crates/rheon-core/src/sgd.rs:2960:5: replace standardize_z_into with ()
 crates/rheon-core/src/sgd.rs:3021:5: replace standardize_z_learning -> Option<f64> with None
 crates/rheon-core/src/sgd.rs:3021:5: replace standardize_z_learning -> Option<f64> with Some(-1.0)
