@@ -2228,3 +2228,14 @@ why = """it changes the rounding allowance of the projection's radius, a few \
 units of `eps·scale`: over 100,000 solves none takes more evaluations than \
 its bound, about 10,000 (column 44) take a different count, fewer in all, and \
 the roots, 37,000 to 38,000 of them other doubles, lie within the tolerance"""
+
+# garch's forecasts (survivors batch bc, PLAN 546).
+[[tolerated]]
+file = "crates/rheon-core/src/garch/horizons.rs"
+function = "forecasts"
+mutation = "replace += with *="
+line_has = "*next += 1;"
+kind = "loop"
+why = """`next` starts at 0, so `next *= 1` never advances it, and the loop \
+`while *next < order.len() && hs[order[*next]] == h` writes the same horizon's \
+slots for ever: the forecasts never return, a timeout at any limit"""
