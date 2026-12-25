@@ -1387,3 +1387,21 @@ kind = "below-error"
 why = """`sq * 1` leaves `sigma2`'s 9 bytes out of each target's bound, which holds all the same: \
 the bound stands over the written bytes by 71 to 140 a target (measured on three specs, named and \
 compact msgpack), so only a cap set within those 9 bytes a target of the bound tells the two apart"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/solve.rs"
+function = "FactorWork::refactor_with"
+mutation = "replace += with *="
+line_has = "t += 4;"
+kind = "loop"
+why = """`t` stays 0, so the four-columns-a-pass loop runs for ever from column 3 on: the factor \
+never returns, and the test stops at the time limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/solve.rs"
+function = "FactorWork::refactor_with"
+mutation = "replace += with *="
+line_has = "                t += 1;"
+kind = "loop"
+why = """`t` never advances past the column it is at, so the one-column loop runs for ever: the \
+factor never returns, and the test stops at the time limit"""

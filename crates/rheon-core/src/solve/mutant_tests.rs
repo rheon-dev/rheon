@@ -484,3 +484,53 @@ fn the_equilibrated_inverse_norm_is_the_oracles() {
         );
     }
 }
+
+/// Where the trace is past the largest double, the mean of the diagonal is
+/// summed by parts, from the diagonal alone.
+#[test]
+fn a_jitter_past_the_largest_trace_is_of_the_diagonals_mean() {
+    let d = 1022.0f64.exp2();
+    // Two equal columns, so a jitter is needed, and two of their own.
+    let mut a = vec![0.0; 16];
+    for (i, j) in [(0, 0), (0, 1), (1, 0), (1, 1), (2, 2), (3, 3)] {
+        a[i * 4 + j] = d;
+    }
+    let f = SpdFactor::of(&a, 4).unwrap();
+    assert_eq!(f.attempts(), 1);
+    close(f.jitter() / d / 1e-12, 1.0, "jitter over 1e-12 of the mean");
+}
+
+/// A saved factor whose jitter no factorization could have left is refused:
+/// one without an attempt, one of infinity, and an attempt without one.
+#[test]
+fn a_damaged_jitter_is_refused() {
+    #[derive(serde::Serialize)]
+    struct Saved {
+        order: usize,
+        lower: Vec<f64>,
+        attempts: u32,
+        jitter: f64,
+        moves: u32,
+    }
+    let load = |attempts, jitter| {
+        let saved = Saved {
+            order: 1,
+            lower: vec![1.0],
+            attempts,
+            jitter,
+            moves: 0,
+        };
+        rmp_serde::from_slice::<SpdFactor>(&rmp_serde::to_vec_named(&saved).unwrap())
+    };
+    assert_eq!(load(0, 0.0).unwrap().order(), 1);
+    assert_eq!(load(1, 1e-12).unwrap().attempts(), 1);
+    for (attempts, jitter) in [
+        (0, 1.0),
+        (1, 0.0),
+        (1, -1.0),
+        (1, f64::INFINITY),
+        (1, f64::NAN),
+    ] {
+        assert!(load(attempts, jitter).is_err(), "{attempts} {jitter}");
+    }
+}

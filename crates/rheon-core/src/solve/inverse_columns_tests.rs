@@ -391,4 +391,9 @@ fn a_sum_of_squares_keeps_what_each_addition_rounds_away() {
     v[..8].fill(0.0);
     v[0] = 1.0;
     check(&v);
+    // What a lane still owes is taken off at the join: here the sum, halfway
+    // between two doubles, rounds to the even one, 1.
+    let mut v = vec![0.0; 24];
+    (v[0], v[8], v[16]) = (1.0, tiny, tiny);
+    assert_eq!(sum_squares(&v), 1.0);
 }
