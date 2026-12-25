@@ -68,7 +68,11 @@
 //! light to move the sum would stay a centroid: under a decay, the rows more
 //! than some 53 half-lives old, wherever they lie above the newer ones. So
 //! the last of the `delta + 1` places takes all that is left, a share of the
-//! weight at the rounding of 1.
+//! weight at the rounding of 1. A read's merge of the buffered rows into a
+//! copy is held to the bound as the digest's own is. Nothing moves by a bit
+//! until a merge would pass the bound, in either place; from there the
+//! quantiles and tail means move in their last digits, by at most `4e-14` of
+//! their size over 39 such streams.
 //!
 //! **Rows.** A row of positive weight `w` is a centroid of weight `w`; a row
 //! of weight 0 (or one that is not a positive number) is not seen and counts

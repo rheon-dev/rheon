@@ -1743,19 +1743,22 @@ functions or window operators, outside the `Moves:` grammar.
   at weights of like size, is not moved by a bit. Moves: `krls.*`.
 
 - **A decayed `tdigest` no longer grows, or refuses its own saved state, on a
-  falling column** (PLAN 1068; in 2.2.0). The digest holds at most
-  `compression + 1` centroids, 101 at the default. Rounding in the sum of the
-  weights could stop it from merging, and each row too light to move that sum
-  was then kept apart. Under a decay those are the rows more than some 53
-  half-lives old, and on a falling column they lie above the new ones, where
-  the merge ends. At a half-life of 8 rows, a column falling by 0.01 of its
-  standard deviation a row was refused at its own load by row 800, and held
-  2,892 centroids by row 16,000. The last centroid now takes all that is left,
-  a share of the weight at the rounding of 1. A state 2.2.0 saved and refused
+  falling column** (PLAN 1068; in 2.2.0). The digest holds at most `compression
+  + 1` centroids, 101 at the default. Rounding in the sum of the weights could
+  stop it from merging, and each row too light to move that sum was then kept
+  apart. Under a decay those are the rows more than some 53 half-lives old, and
+  on a falling column they lie above the new ones, where the merge ends. At a
+  half-life of 8 rows, a column falling by 0.01 of its standard deviation a row
+  was refused at its own load by row 800, and held up to 2,933 centroids within
+  16,000 rows (20 streams). The last centroid now takes all that is left, a
+  share of the weight at the rounding of 1. A state 2.2.0 saved and refused
   loads, is cut to that, and goes on. The ranking scores of `class_metrics` are
   read from the same digest and take the same bound; there only rows of weights
-  some `1e16` apart reach it. A stream whose digest stayed within its bound is
-  not moved by a bit. Moves: `tdigest.*`.
+  some `1e16` apart reach it. A stream is not moved by a bit until a merge
+  would pass the bound, at a full buffer or inside a read, which merges the
+  buffered rows into a copy. From there its quantiles and tail means move in
+  their last digits: by at most `4e-14` of their size over 39 such streams, and
+  a test holds `1e-12` against 2.2.0's own output. Moves: `tdigest.*`.
 
 - **`krls`'s notes say how the error of a feature's scale is judged** (PLAN
   1049; in 2.2.0). With `gamma` left out, a scale is frozen once its standard
