@@ -2067,7 +2067,7 @@ impl Sgd {
         // `gbuf`; `None` where the gradient is not usable.
         let mut delta = |i: usize, g: f64| -> Option<f64> {
             match lr_row {
-                Some(lr) => g.is_finite().then(|| -(lr * g)),
+                Some(lr) => g.is_finite().then_some(-(lr * g)),
                 None => {
                     // The sum with the square in it, not the square alone:
                     // a sum past the largest double is kept for good

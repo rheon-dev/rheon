@@ -2203,7 +2203,7 @@ mod tests {
             } else {
                 0.5 + 0.25 * (i % 4) as f64
             };
-            let y = [Some(i as f64), (i % 4 != 3 && i < 9).then(|| -(i as f64))];
+            let y = [Some(i as f64), (i % 4 != 3 && i < 9).then_some(-(i as f64))];
             m.step(&[], &y, d, w);
             for t in 0..2 {
                 if y[t].is_some() && w > 0.0 {

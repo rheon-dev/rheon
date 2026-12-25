@@ -91,8 +91,8 @@ fn a_well_conditioned_solve_starts_from_the_earlier_fit() {
     }
 }
 
-/// With no earlier fit a well conditioned solve starts from zero, though the
-/// penalty's centre be the solution itself, and a fit of zeros is a start
+/// With no earlier fit a well conditioned solve starts from zero, even where
+/// the penalty's centre is the solution itself, and a fit of zeros is a start
 /// like any other.
 #[test]
 fn a_well_conditioned_solve_with_no_earlier_fit_starts_from_zero() {
@@ -109,8 +109,8 @@ fn a_well_conditioned_solve_with_no_earlier_fit_starts_from_zero() {
 }
 
 /// A ridge too small to see beside the rows is still a ridge: equal columns
-/// with one are counted no oftener on the sum scale than on the mean, where
-/// a solve is counted once for what the solver says of it, and with no ridge
+/// with one are counted as often on the sum scale as on the mean, where a
+/// solve is counted once for what the solver says of it, and with no ridge
 /// once more as the rows do not decide it.
 #[test]
 fn equal_columns_under_the_smallest_ridge_count_as_on_the_mean_scale() {
@@ -126,6 +126,7 @@ fn equal_columns_under_the_smallest_ridge_count_as_on_the_mean_scale() {
             m.solve_failures
         };
         let tiny = failures(true, 1e-30);
+        assert_eq!(tiny, 39, "{intercept}: one a solve");
         assert_eq!(tiny, failures(false, 1e-30), "{intercept}");
         assert!(failures(true, 0.0) >= tiny + 39, "{intercept}");
     }

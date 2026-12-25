@@ -43,6 +43,9 @@ pub(crate) mod switches {
     thread_local! {
         /// The buckets summed to place a point ([`super::Side32::place`]).
         pub static SUMMED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+        /// The buckets asked what share of them is under a point
+        /// ([`super::Side32::part`]).
+        pub static SHARED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     }
 }
 
@@ -244,6 +247,10 @@ impl Side32 {
 
     /// What of the bucket at `i` is under the magnitude `far` in it, a share.
     fn part(&self, i: usize, far: f64) -> f64 {
+        #[cfg(test)]
+        {
+            switches::SHARED.with(|c| c.set(c.get() + 1));
+        }
         let (lo, hi) = self.edges(i);
         part_under(lo, hi, far)
     }

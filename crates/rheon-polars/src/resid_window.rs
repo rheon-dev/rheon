@@ -536,3 +536,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "resid_window_tests.rs"]
+mod ring_tests;

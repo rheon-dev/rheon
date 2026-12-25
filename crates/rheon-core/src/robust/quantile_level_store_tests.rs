@@ -377,3 +377,39 @@ fn a_store_that_lacks_no_row_has_all_of_them() {
     s.add(1.0, 2.0);
     assert_eq!(s.read(), 1.0);
 }
+
+/// A value whose only neighbour weighs less than its own rounding is whole on
+/// its side: the neighbour is 0.625 off, so it reaches half of that, and 0 is
+/// 1.875 off.
+#[test]
+fn a_neighbour_lost_to_rounding_moves_nothing_across_0() {
+    let v = [1.0, 0.5 * f64::EPSILON];
+    assert_eq!(either_side_of_0(&[1.875, 2.5], &v, 1.0, 1.0), (0.0, 1.0));
+    assert_eq!(either_side_of_0(&[-1.875, -2.5], &v, 1.0, 1.0), (1.0, 0.0));
+}
+
+/// A store that lacks no row does not look at where the fit of the rows it
+/// lacked stood, however far off that is.
+#[test]
+fn a_store_that_lacks_no_row_reads_only_its_own() {
+    let mut s = LevelStore::new(0);
+    (s.stood, s.moved) = (f64::MAX, -f64::MAX);
+    assert!(s.has_shape(0));
+    assert_eq!(s.level(0.5), 0.0);
+}
+
+/// A value no farther off than 0 is cannot be the first to bring a row's
+/// weight, which 0's distance has not: its distance is not asked about.
+#[test]
+fn a_neighbour_nearer_than_0_is_not_asked_about() {
+    let mut own = Side {
+        rows: vec![(1.0, 1.0), (1.25, 1.0), (1.5, 1.0), (1.75, 1.0)],
+        ..Side::default()
+    };
+    own.sum();
+    let mut other = Side::default();
+    other.sum();
+    let before = REACHES_ASKED.with(Cell::get);
+    assert_eq!(apart(&own, &other, 0.0, 0, 10.0), Some(0.5));
+    assert_eq!(REACHES_ASKED.with(Cell::get) - before, 1);
+}

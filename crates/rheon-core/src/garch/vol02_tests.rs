@@ -359,10 +359,9 @@ fn vol02_kurtosis_scale_and_se_gate_unit_contract() {
 }
 
 /// Exact bit-identity of `dist = "t"` and `"skewt"` fits and streams against
-/// pre-VOL-02 `ad6adbeb5` fingerprints, plus Gaussian GARCH power and fast
-/// heavy-tail null checks across all Gaussian QML forms.
+/// pre-VOL-02 `ad6adbeb5` fingerprints.
 #[test]
-fn vol02_student_t_untouched_and_heavy_tail_null_fast() {
+fn vol02_student_t_fits_and_streams_are_untouched() {
     struct NonNormalFingerprint {
         label: &'static str,
         vol: GarchVol,
@@ -460,31 +459,50 @@ fn vol02_student_t_untouched_and_heavy_tail_null_fast() {
             want_last_f
         );
     }
+}
 
-    // Fast heavy-tail null check across all non-FIGARCH Gaussian QML forms:
-    // on 40 i.i.d. t(3) series (n = 1,024, warm_rows = 512), pre-VOL-02 had
-    // 14%–43% false starts (6–17/40); after VOL-02 every form has <= 1/40.
-    for (label, vol, targeted) in [
-        ("garch", GarchVol::Garch, false),
-        ("gjr", GarchVol::Gjr, false),
-        ("egarch", GarchVol::Egarch, false),
-        ("targeted", GarchVol::Garch, true),
-    ] {
-        let c = base_cfg(vol, GarchDist::Normal, Some(512), targeted);
-        let mut started = 0usize;
-        for seed in 0..40 {
-            let ys = iid_series(1024, Some(3), 70_000 + seed as u64);
-            if started_within(&c, &ys).is_some() {
-                started += 1;
-            }
+/// Fast heavy-tail null check of one Gaussian QML form: on 40 i.i.d. t(3)
+/// series (n = 1,024, warm_rows = 512), pre-VOL-02 had 14%–43% false starts
+/// (6–17/40); after VOL-02 every form has <= 1/40.
+fn fast_heavy_tail_null(label: &str, vol: GarchVol, targeted: bool) {
+    let c = base_cfg(vol, GarchDist::Normal, Some(512), targeted);
+    let mut started = 0usize;
+    for seed in 0..40 {
+        let ys = iid_series(1024, Some(3), 70_000 + seed as u64);
+        if started_within(&c, &ys).is_some() {
+            started += 1;
         }
-        assert!(
-            started <= 1,
-            "VOL-02 fast null {label} t(3) warm=512: {started}/40 started"
-        );
     }
+    assert!(
+        started <= 1,
+        "VOL-02 fast null {label} t(3) warm=512: {started}/40 started"
+    );
+}
 
-    // Fast Gaussian GARCH power check (20 series at default / 512 / 1024).
+#[test]
+fn vol02_heavy_tail_null_is_fast_on_garch() {
+    fast_heavy_tail_null("garch", GarchVol::Garch, false);
+}
+
+#[test]
+fn vol02_heavy_tail_null_is_fast_on_gjr() {
+    fast_heavy_tail_null("gjr", GarchVol::Gjr, false);
+}
+
+#[test]
+fn vol02_heavy_tail_null_is_fast_on_egarch() {
+    fast_heavy_tail_null("egarch", GarchVol::Egarch, false);
+}
+
+#[test]
+fn vol02_heavy_tail_null_is_fast_on_targeted_garch() {
+    fast_heavy_tail_null("targeted", GarchVol::Garch, true);
+}
+
+/// Gaussian GARCH power (20 series at default / 512 / 1024): what the
+/// heavy-tail correction keeps.
+#[test]
+fn vol02_gaussian_garch_still_starts() {
     for warm in [None, Some(512), Some(1024)] {
         let c = base_cfg(GarchVol::Garch, GarchDist::Normal, warm, false);
         let started = (0..20)

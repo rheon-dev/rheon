@@ -420,3 +420,13 @@ why = """`m0` is `all - w * scale`, a subtraction, so it can round to exactly a 
 while the other class's own count is a few ulps above one. At `max_se = inf`, weights \
 [0.26397750696879857, 1306.967505080043] with `w2` 690.1594156087951 are not placed, \
 and are under the mutant"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal/pairs.rs"
+function = "link_factor"
+mutation = "replace < with <="
+line_has = "OrdinalLink::Cloglog => -(if f < s { (-f).ln_1p() } else { s.ln() }) / f,"
+kind = "tie"
+why = """the two part only where `F == S`: with `F + S = 1` that is 1/2, where `ln1p(-F)` and \
+`ln S` are the same bits; with both sums off 1/2 by the same rounding they are 4 ulps of \
+the log apart a step"""

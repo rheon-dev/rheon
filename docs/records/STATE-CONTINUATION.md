@@ -4239,6 +4239,62 @@ The relaxation: none. No kept or current fixture moves.
 `crates/rheon-core/tests/bounded_start.rs` holds the model to a fresh solve of moments summed from the rows.
 `crates/rheon-core/src/qp_start_tests.rs` holds the condition on both sides of its turn, in any units of the features.
 
+A hundred-and-eleventh, **granted by the user, 2026-12-25** (PLAN 1057):
+`dist_fit`'s `lognormal`, `gamma` and `weibull` under a `resolution`. The
+information of a rounded row is a sum over the bins. It was right only where the
+first 81 bins above `floc` hold the law but for 1e-7. Elsewhere it is now summed
+from the law's mode outwards. The `gamma` also reads a bin over
+four of its spreads wide at more nodes, in a row's own score too.
+
+What continues: every saved state loads and saves the same bytes, and goes on
+to the bit where the first 81 bins hold the law and, for the `gamma`, no bin that
+holds any of the law to 1e-15 is over `4/√a` wide in `ln(y − floc)`: four spreads at the mean,
+and 3.5 for a bin 2.5 spreads under it at a shape of 400. From there up to four
+spreads, where the bin was read by one 8-point panel and now is by two, a row's
+score moves by at most 2.5e-6 of a spread within three spreads of the mean and
+1.1e-5 at four, and an entry of the information by at most 2e-6 of itself, each
+to the right value (the two rules side by side over shapes of 9 to 1e6;
+`a_gamma_bin_up_to_four_spreads_moves_to_its_right_score`,
+`crates/rheon-core/src/dist_fit/lattice/tests.rs`).
+What moves, each to the right value:
+- A law far above `floc` for its spread. 2.2.0 served nothing there, or held a
+  `weibull` at its first fit.
+- A law that starts at `floc` and is wider than 81 steps, as waiting times
+  recorded to a hundredth of their mean are. 2.2.0 ran on information that
+  was off: for an exponential at a step of 0.003 to 0.05 of its scale, 31 to
+  38% too much for the scale. The fits served, and their steps and
+  their test of convergence read it.
+- A `gamma` whose step is over four of its spreads. 2.2.0's score of the bin
+  that holds the law was off by 1e-3 of itself at 5 spreads and 3% at 6, and
+  had the wrong sign and size from 8.
+What restarts: nothing.
+Measured on 27 states of 2.2.0, three families at levels of 50 and 100, saved
+at rows 40, 1,000 and 2,300 of 4,000: all loaded, and all ended within 3e-3 of
+the never-stopped model's parameters. The longest wait to the first served row
+was 2,990 rows, a `weibull` that 2.2.0 had held at a wrong fit, saved at row 40.
+
+The relaxation: the fixture `dist_fit_gamma_resolution` is not what this build
+writes to the bit. `the_committed_fixtures_are_what_this_build_writes` trains the
+model anew for 300 rows. The start's search ends where the likelihood stops
+rising at the rounding, and its path now passes right information. The state
+written is held within `10⁻⁶` of the fixture's, each double relative to its
+frozen twin, and its layout to the letter (`RESOLUTION_START`,
+`RESOLUTION_STATE` and `the_resolution_start_holds_its_bound`,
+`crates/rheon-core/tests/state_fixtures_parts/per_node.rs` and
+`state_fixtures.rs`), as the forty-eighth's are; a regeneration leaves the file
+while it holds. The bound, measured on Linux x86-64 on 2026-12-25 and rounded
+up: 12 of the state's 46 doubles differ, all one target's, a sum of slopes that
+nearly cancels by 5.5e-7 of itself, the parameters by 4.5e-8 and 6.5e-9, the
+information by 1.0e-8. On macOS arm64, where the file was written, the largest
+is the same 5.5e-7 of the same sum (read at the merge, 2e009bb46). The next 16 rows of the state trained anew differ by at most
+1.2e-8.
+The file itself loads, goes on to the bit and saves its own bytes again, and
+2.2.0's file of the case (`v75/`) converts to its bytes, so it stays as
+committed: renewed, that conversion would fail instead. No layout changed and
+there is no schema bump. Every other fixture of `dist_fit` stays to the bit.
+The alternative, the former sum for saved states, would keep them from serving,
+and needs a mark in the saved state.
+
 A hundred-and-twelfth, **granted by the user, 2026-12-25** (PLAN 889): a
 `quantile` state saved before schema 76 goes on under the served level, a
 change of definition (tier (c)). *Which states*: every `quantile` target under

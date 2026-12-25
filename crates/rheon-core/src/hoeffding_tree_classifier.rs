@@ -3054,6 +3054,10 @@ mod clip_tests;
 mod em_tests;
 
 #[cfg(test)]
+#[path = "hoeffding_tree_classifier/feature_column_tests.rs"]
+mod feature_column_tests;
+
+#[cfg(test)]
 #[path = "hoeffding_tree_classifier/kish_leftovers_tests.rs"]
 mod kish_leftovers_tests;
 

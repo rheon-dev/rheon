@@ -126,7 +126,10 @@ section it belongs to, in the same session.
   release"): each one caught by a test, or on a list with a reason a second reader has checked, in
   code no run had tested before as well.
 - **Releases**: no rehearsals, and no `.github/workflows` change between a dispatch and
-  its tag. Before a dispatch, cancel every run still in flight that the release
+  its tag. After the push, dispatch `ci.yml` and `suites.yml` on `main` and wait for both: the
+  release accepts a full run that passed on its own sha instead of running them again
+  (PLAN 1119; its `accepted` job's summary says which). Before the release's own dispatch,
+  cancel every run still in flight that the release
   repeats (CI, Oracles, Mutants, Budgets, Benchmark; CodeQL stays), from every push and
   manual dispatch, not only the last push's: on 2026-12-15 a manual CI run and an older
   push's Mutants held the runners and the release sat queued for an hour. Every case slower than the last release gets a named cause before it ships,

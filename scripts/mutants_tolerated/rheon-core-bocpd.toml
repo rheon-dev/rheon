@@ -45,3 +45,14 @@ line_has = "if !(c.is_finite() && c < 1e150) {"
 kind = "tie"
 why = """the two differ at a term of exactly `1e150`, where one sums in logs and the \
 other in plain doubles, to the same hazard but for rounding"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/bocpd/big_nu.rs"
+function = "ln_sum_prod_1p"
+mutation = "replace < with <="
+line_has = "total += if s < 1e280 {"
+kind = "tie"
+why = """the two part only where a block's `s` is exactly `1e280`, the guard's own \
+threshold, and there the one log of the product and the logs one at a time are the \
+same sum to rounding, 2 ulps apart at most over 389,000 blocks made to meet it; a \
+block of one value gives the same bits either way"""

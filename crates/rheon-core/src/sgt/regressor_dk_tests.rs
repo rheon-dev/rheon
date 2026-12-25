@@ -247,7 +247,8 @@ fn the_tree_counts_add_over_the_targets() {
 #[test]
 fn the_state_bytes_are_the_header_and_the_trees() {
     for m in [SgtRegressor::new(cfg(3)).unwrap(), trained()] {
-        let trees: u64 = m.targets.iter().map(|t| t.tree.state_bytes(2)).sum();
+        let p = m.cfg().tree_params();
+        let trees: u64 = m.targets.iter().map(|t| t.tree.state_bytes(p)).sum();
         assert_eq!(m.state_bytes(), 48 + 8 * m.cfg().n_targets as u64 + trees);
     }
 }

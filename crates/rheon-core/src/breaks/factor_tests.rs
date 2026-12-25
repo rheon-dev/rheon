@@ -177,7 +177,7 @@ fn run(lags: usize, bandwidth: Option<f64>, indicator: bool, seed: u64) -> usize
             t += gap;
             b.hand_clock(gap, Some(crate::Stamp::from(t)));
         }
-        let c = (indicator && i != 3).then(|| if v < 0.4 { 0.8 } else { -1.2 });
+        let c = (indicator && i != 3).then_some(if v < 0.4 { 0.8 } else { -1.2 });
         let z = b.studentized(v);
         b.update_studentized(v, z, lam, (w, w), c);
         for r in &mut rows {
@@ -572,7 +572,7 @@ fn factor_and_breaks_are_weight_scale_equivariant_across_extreme_scales() {
                 t += gap;
                 b.hand_clock(gap, Some(crate::Stamp::from(t)));
             }
-            let c = indicator.then(|| if v < 0.3 { 0.9 } else { -1.1 });
+            let c = indicator.then_some(if v < 0.3 { 0.9 } else { -1.1 });
             b.update(v, lam, w, c);
             twin.update(&[x0, x1], y, lam, w);
             let fr = b.long_run_residuals();

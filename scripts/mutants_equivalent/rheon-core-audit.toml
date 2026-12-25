@@ -210,3 +210,12 @@ function = "Audit::merge_with"
 mutation = "replace > with >="
 line_has = "if d.steps > 0 {"
 why = "differs only at `d.steps = 0`, where `d.max_step` is 0: the maximum or copy is the same"
+
+[[equivalent]]
+file = "crates/rheon-core/src/audit.rs"
+function = "Audit::merge_with"
+mutation = "replace > with >="
+line_has = "c.max_step = if c.steps > 0 {"
+why = """with no step of its own the audit's `max_step` is 0 (`new` makes it so, \
+and `record_base_row` takes a step only at `d_clock >= 0`), so the mutant's \
+`max(0, d.max_step)` is `d.max_step`, `d`'s steps being `>= 0`"""

@@ -1119,9 +1119,9 @@ impl Lasso {
     /// empty window -- no scored row of this target inside it -- is `None`,
     /// and the choice stands: the whole-history errors it used to fall back
     /// on are the rows the window has dropped (review 2026-09-25).
-    /// `this_row` says whether the row the step is on, whose error the
-    /// selection has folded in and the accumulators have yet to learn, is
-    /// one of the target's rows of positive weight.
+    /// `this_row` says whether the selection has folded in an error of the
+    /// target on the row the step is on, which the accumulators have yet to
+    /// learn.
     ///
     /// The live errors are lent, not copied: the choice reads them once for
     /// an argmin, and a copy was an allocation per target per row (task
@@ -2151,7 +2151,7 @@ impl OnlineModel for Lasso {
             // choice left standing from the last scored row read errors the
             // window had since dropped (PLAN task 95). Without a window only
             // the common age moved, and the choice is the one it was.
-            if let Some(err) = self.window_sel_err(j, y[j].is_some() && weight > 0.0) {
+            if let Some(err) = self.window_sel_err(j, scored.is_some()) {
                 let out = |li: usize| scored.is_some_and(|yj| !fine(yj, row[li]));
                 let mut best: Option<usize> = None;
                 for li in (0..np).filter(|&li| !out(li)) {
@@ -2476,6 +2476,9 @@ mod read_tests;
 mod state_tests;
 
 #[cfg(test)]
+mod window_fit_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -2704,7 +2707,7 @@ mod tests {
         }
     }
 
-    fn lcg(state: &mut u64) -> f64 {
+    pub(super) fn lcg(state: &mut u64) -> f64 {
         *state = state
             .wrapping_mul(6364136223846793005)
             .wrapping_add(1442695040888963407);
@@ -3026,7 +3029,7 @@ mod tests {
         assert_eq!(light.sel_w[0], 0.0, "21 rows of Kish's size 1 scored");
     }
 
-    fn cfg(k: usize, m: usize, path: Vec<f64>) -> LassoCfg {
+    pub(super) fn cfg(k: usize, m: usize, path: Vec<f64>) -> LassoCfg {
         LassoCfg {
             min_weight_holds_learning: false,
             n_features: k,
@@ -3996,11 +3999,13 @@ mod tests {
     /// row of weight without the target, and no test told). The second
     /// target is scored on sixty rows at a weight of `1e-150`, then absent
     /// for 1,400: its selection weight sticks a few subnormal steps above 0,
-    /// and the window holds none of its rows. A row with the target at
-    /// weight 0, and one without it at weight 1, fold no error of it, so the
-    /// choice stands, 0.0 (the lighter penalty, which the errors favour).
-    /// Told of either row, the window read its errors from the stuck
-    /// weights, `[0, 0]`, a tie, and chose the first penalty, 0.05.
+    /// and the window holds none of its rows. The last of the sixty is the
+    /// fit's own prediction at penalty 0.05, so it alone favours 0.05 where
+    /// the sixty together favour 0. Three rows that fold no error of it must
+    /// leave the choice at 0.05: one with the target at weight 0, one
+    /// without it at weight 1, and one with it at weight 1 on which it is
+    /// not predicted yet, its first row back. Told of any of them, the
+    /// window read the dropped rows' errors and chose 0.
     #[test]
     fn a_row_that_folds_no_error_leaves_an_empty_selection_window_empty() {
         let mut c = cfg(2, 2, vec![0.05, 0.0]);
@@ -4016,7 +4021,10 @@ mod tests {
             (x, y0, y1)
         };
         for i in 0..60 {
-            let (x, y0, y1) = row(&mut s);
+            let (x, y0, mut y1) = row(&mut s);
+            if i == 59 {
+                y1 = m.predict_with(&x, None, false).pred[2];
+            }
             m.step(
                 &x,
                 &[Some(y0), Some(y1)],
@@ -4028,7 +4036,8 @@ mod tests {
             let (x, y0, _) = row(&mut s);
             m.step(&x, &[Some(y0), None], 1.0, 1.0);
         }
-        assert_eq!(m.lam_selected()[1], 0.0, "the fixture: the choice before");
+        assert_eq!(m.lam_selected()[1], 0.05, "the fixture: the choice before");
+        assert!(m.sel_err[1][1] < m.sel_err[1][0], "the fixture: the errors");
         assert!(
             m.sel_w[1] > 0.0 && m.sel_w[1] < 1e-320,
             "the fixture: {:e}",
@@ -4036,14 +4045,17 @@ mod tests {
         );
         let (x, y0, y1) = row(&mut s);
         m.step(&x, &[Some(y0), Some(y1)], 1.0, 0.0);
-        assert_eq!(m.lam_selected()[1], 0.0, "the target at weight 0");
+        assert_eq!(m.lam_selected()[1], 0.05, "the target at weight 0");
         let (x, y0, _) = row(&mut s);
         m.step(&x, &[Some(y0), None], 1.0, 1.0);
         assert_eq!(
             m.lam_selected()[1],
-            0.0,
+            0.05,
             "a row of weight without the target"
         );
+        let (x, y0, y1) = row(&mut s);
+        m.step(&x, &[Some(y0), Some(y1)], 1.0, 1.0);
+        assert_eq!(m.lam_selected()[1], 0.05, "the target's first row back");
     }
 
     /// A window with no scored row of a target keeps the lambda that target
@@ -4704,68 +4716,6 @@ mod tests {
             }
         }
         assert!(fitted > 0);
-    }
-
-    /// A fit is of the rows in the window and of nothing before them: a
-    /// long run's is the one of a model fed those rows alone, at the default
-    /// `max_iter`, over a path and at one penalty. A window of `w` serves a
-    /// fit of `w - 1` rows: of fewer than the 20 features, of as many, one
-    /// more and well past them.
-    /// Where the rows are too few most descents end short of `tol`, and one
-    /// that started from its own last solution ended somewhere that solution
-    /// chose: 0.1 to 13 noise standard deviations away on 50 features.
-    #[test]
-    fn a_windows_fit_is_the_one_of_its_rows_alone() {
-        let k = 20;
-        let mut short = 0;
-        for window in [12.0, 20.0, 21.0, 22.0, 30.0, 60.0] {
-            for path in [
-                vec![0.3, 0.1, 1e-2, 1e-4, 0.0],
-                vec![1e-2],
-                vec![1e-4],
-                vec![0.0],
-            ] {
-                let mut c = cfg(k, 1, path.clone());
-                c.window = Some(window);
-                c.min_weight = 0.0;
-                c.max_iter = 100;
-                c.tol = 1e-10;
-                let mut s = 11u64;
-                let rows: Vec<(Vec<f64>, f64)> = (0..160)
-                    .map(|_| {
-                        let f = lcg(&mut s);
-                        let x: Vec<f64> = (0..k).map(|_| 0.8 * f + 0.6 * lcg(&mut s)).collect();
-                        let y = x
-                            .iter()
-                            .enumerate()
-                            .map(|(j, v)| (1.0 - j as f64 / 9.5) * v);
-                        (x.clone(), y.sum::<f64>() + 0.5 * lcg(&mut s))
-                    })
-                    .collect();
-                let mut long = Lasso::new(c.clone()).unwrap();
-                for (i, (x, y)) in rows.iter().enumerate() {
-                    if i >= 130 {
-                        let mut fresh = Lasso::new(c.clone()).unwrap();
-                        for (q, (x, y)) in rows[i - window as usize..i].iter().enumerate() {
-                            fresh.step(x, &[Some(*y)], if q == 0 { 0.0 } else { 1.0 }, 1.0);
-                        }
-                        let (a, b) = (long.coefficients().unwrap(), fresh.coefficients().unwrap());
-                        for (lam, (a, b)) in path.iter().zip(a[0].iter().zip(&b[0])) {
-                            let gap = a[0] - b[0]
-                                + (0..k).map(|j| x[j] * (a[j + 1] - b[j + 1])).sum::<f64>();
-                            assert!(
-                                gap.abs() < 1e-6,
-                                "window {window}, {path:?} at {lam}, row {i}: {gap:e}"
-                            );
-                        }
-                    }
-                    long.step(x, &[Some(*y)], if i == 0 { 0.0 } else { 1.0 }, 1.0);
-                }
-                assert!(window < 22.0 || long.solve_failures == 0, "window {window}");
-                short += long.solve_failures;
-            }
-        }
-        assert!(short > 1000, "{short} descents ended short of `tol`");
     }
 
     /// A long-short target on features that share a factor -- slopes from

@@ -917,7 +917,7 @@ const CUT_AT_READ: &[&str] = &[
     "vector_ar_window",
 ];
 
-use per_node::{PER_NODE_INFORMATION, per_node_differs};
+use per_node::{PER_NODE_INFORMATION, PER_NODE_STATE, RESOLUTION_START, bound_differs, bound_of};
 
 /// The other windowed cases with a precision prior whose kept states
 /// (schemas 61 to 71) hold no record of a window's first learned rows
@@ -1182,8 +1182,8 @@ fn still_holds(case: &Case) -> bool {
     let Some(f) = frozen::ALL.iter().find(|f| f.name == case.name) else {
         return false;
     };
-    if PER_NODE_INFORMATION.contains(&f.name) {
-        return per_node_differs(case, f).is_none();
+    if let Some(bound) = bound_of(f.name) {
+        return bound_differs(case, f, bound).is_none();
     }
     let (m, _) = saved(case);
     if named(&m.state()) != f.bytes() {
@@ -4170,8 +4170,8 @@ fn the_committed_fixtures_are_what_this_build_writes() {
             .unwrap_or_else(|| {
                 panic!("{file}: no committed fixture; regenerate with `{REGENERATE}`")
             });
-        let why = if PER_NODE_INFORMATION.contains(&f.name) {
-            per_node_differs(case, f)
+        let why = if let Some(bound) = bound_of(f.name) {
+            bound_differs(case, f, bound)
         } else if f.writer == writer() {
             let committed = std::fs::read_to_string(dir().join(&file))
                 .unwrap_or_else(|e| panic!("{file}: {e}"));
@@ -5536,12 +5536,29 @@ fn the_per_node_information_states_hold_their_bound() {
     for name in PER_NODE_INFORMATION {
         let f = frozen::ALL.iter().find(|f| f.name == *name).unwrap();
         let case = case_of(f);
-        assert_eq!(per_node_differs(&case, f), None, "{name}");
+        assert_eq!(bound_differs(&case, f, PER_NODE_STATE), None, "{name}");
         if *name == "dist_fit_nig_heavy" {
             let (m, _) = saved(&case);
             assert!(named(&m.state()) != f.bytes(), "{name}: written to the bit");
         }
     }
+}
+
+/// Rule 5's hundred-and-eleventh exception ([`RESOLUTION_START`]): the written
+/// state is the frozen file's within its bound and not to the bit, and the
+/// next bound of ten under it would not hold.
+#[test]
+fn the_resolution_start_holds_its_bound() {
+    if regenerating() {
+        return;
+    }
+    let f = frozen::ALL.iter().find(|f| f.name == RESOLUTION_START);
+    let f = f.unwrap();
+    let case = case_of(f);
+    let bound = bound_of(RESOLUTION_START).unwrap();
+    assert_eq!(bound_differs(&case, f, bound), None);
+    assert!(bound_differs(&case, f, 0.1 * bound).is_some());
+    assert_eq!(bound_of("dist_fit_resolution"), None);
 }
 
 /// The solve cadence's forms on `expectile`, and its raw-unit ridge's

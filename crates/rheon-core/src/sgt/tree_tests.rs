@@ -409,7 +409,7 @@ fn a_logistic_leaf_steps_by_its_hessians() {
         .map(|i| (-0.5 + 0.1 * f64::from(i).sin(), 0.25))
         .collect();
     for &(g, h) in &rows {
-        t.update_with_grad_hess(&[1.0], g, h, 1.0, p, u64::MAX);
+        t.update_with_grad_hess(&[1.0], g, h.into(), 1.0, p, u64::MAX);
     }
     let g = rows.iter().map(|r| r.0).sum::<f64>() / 30.0;
     near(t.predict_raw(&[1.0], p), -g / (0.25 + 0.3));
@@ -491,7 +491,7 @@ fn a_split_needs_depth_and_room() {
         p.max_depth = depth;
         assert_eq!(grow(&rows, p).n_splits, splits, "{depth}");
     }
-    let need = sgt_tree_struct_bytes(1, 2, 1);
+    let need = sgt_tree_struct_bytes(1, 2, 1, false);
     for (budget, splits) in [(need, 1), (need - 1, 0)] {
         let mut t = SgtTree::new(p);
         for (x, y, w) in &rows {
@@ -539,7 +539,7 @@ fn the_cap_drops_the_leaves_of_least_promise() {
     let promises: Vec<f64> = t.leaves.iter().map(|l| l.promise(p.loss)).collect();
     assert!(promises[1] > promises[0], "{promises:?}");
     let reserve = sgt_obs_reserve(1, p.max_bins, false);
-    let structure = sgt_tree_struct_bytes(1, 2, 1);
+    let structure = sgt_tree_struct_bytes(1, 2, 1, false);
     t.enforce_cap(p, structure + reserve);
     let active: Vec<bool> = t.leaves.iter().map(|l| l.active).collect();
     assert_eq!(active, [false, true]);
@@ -582,7 +582,10 @@ fn a_leaf_counts_its_observers_and_is_promised_by_its_scatter() {
     let t = grow(&rows, p);
     let leaf = &t.leaves[0];
     assert_eq!(leaf.obs_bytes(), 34 * 2 + 56 * (3 + 1));
-    assert_eq!(t.state_bytes(2), sgt_tree_struct_bytes(2, 1, 0) + 68 + 224);
+    assert_eq!(
+        t.state_bytes(p),
+        sgt_tree_struct_bytes(2, 1, 0, false) + 68 + 224
+    );
     let held = leaf.held(p.loss);
     near(leaf.promise(p.loss), held.n * held.g_var2);
     assert!(leaf.promise(p.loss) > 0.0);
@@ -654,7 +657,7 @@ fn a_restart_sizes_the_bins_from_those_held() {
     p.radius = None;
     t.leaves[0].observers = Bins::new(&[0.25], p.loss);
     t.leaves[0].radii = vec![0.25];
-    on_bins!(&mut t.leaves[0].observers, o => o[0].update(2.0, 1.0, 1.0, 1.0, 8), ());
+    on_bins!(&mut t.leaves[0].observers, o => o[0].update(2.0, 1.0, 1.0.into(), 1.0, 8), ());
     t.leaves[0].restart(p);
     assert_eq!(t.leaves[0].radii[0], 0.25);
 }
@@ -758,17 +761,19 @@ fn the_reserve_is_every_bin_full() {
         );
         assert_eq!(
             sgt_obs_reserve(features, bins, true),
-            f * (34 + b * (16 + 72))
+            f * (34 + b * (16 + 88))
         );
     }
-    assert_eq!(
-        sgt_tree_struct_bytes(3, 4, 3),
-        32 + 20 * 3 + (155 + 8 * 3) * 4
-    );
+    for (hessians, leaf) in [(false, 155), (true, 187)] {
+        assert_eq!(
+            sgt_tree_struct_bytes(3, 4, 3, hessians),
+            32 + 20 * 3 + (leaf + 8 * 3) * 4
+        );
+    }
     let mut p = params(1);
     let t = grow(&two_levels(40, 1.0, false), p);
     p.max_bins = 4;
-    let want = sgt_tree_struct_bytes(1, 2, 1) + 2 * sgt_obs_reserve(1, 4, false);
+    let want = sgt_tree_struct_bytes(1, 2, 1, false) + 2 * sgt_obs_reserve(1, 4, false);
     assert_eq!(t.reserved_bytes(p), want);
 }
 

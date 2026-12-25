@@ -58,7 +58,7 @@ fn a_bucket_that_touches_the_window_is_not_asked_for_its_ends() {
 }
 
 /// The mean over the window of the distances spread along each bucket, the
-/// nearer end at the rank the walk meets first.
+/// nearer end at the higher rank whichever way the walk goes.
 #[test]
 fn a_window_takes_the_part_of_each_bucket_it_covers() {
     // Down from 10, a bucket of weight 5 at distances 1 to 6: ranks 10 to 5,
@@ -198,4 +198,19 @@ fn room_is_made_for_half_as_many_buckets_again() {
     let mut q = held(300);
     q.add(edge(300), 1.0);
     assert_eq!((q.pos.buckets.len(), q.pos.buckets.capacity()), (301, 385));
+}
+
+/// Of the buckets walked only the point's own is shared by it; the others are
+/// whole, and their edges are not read. The median, at 1 + 6/32, is 3.5
+/// buckets from either point, five buckets walked.
+#[test]
+fn only_the_points_own_bucket_is_shared() {
+    let mut q = LevelSketch::new(1.0, 1.0);
+    q.pos = twelve();
+    for (at, want) in [(2.5, 3.5 / 32.0), (9.5, -3.5 / 32.0)] {
+        let before = switches::SHARED.with(std::cell::Cell::get);
+        let off = q.off(1.0 + at / 32.0, 0.5, 1.0 / 12.0, |_| 1.0);
+        assert!((off - want).abs() < 1e-12, "{at}: {off}");
+        assert_eq!(switches::SHARED.with(std::cell::Cell::get) - before, 1);
+    }
 }

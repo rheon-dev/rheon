@@ -30,7 +30,7 @@
 
 use super::fit2::{Family2, Packed2, Theta2};
 use super::lattice::{
-    GL8, HALF_LN_TAU, interval_log_prob, interval_prob, mid_pit, positive_lattice_info,
+    GL8, HALF_LN_TAU, Shape, interval_log_prob, interval_prob, mid_pit, positive_lattice_info,
     prob_well_conditioned,
 };
 use super::start::Start;
@@ -300,6 +300,36 @@ fn left_bin_series(a: f64, z: f64) -> Option<(f64, f64)> {
     (ln_p.is_finite() && d_a.is_finite()).then_some((ln_p, d_a))
 }
 
+/// Panels [`gamma_positive_bin_gl`] takes over one bin.
+const MAX_PANELS: f64 = 16.0;
+
+/// The part of `[ua, ub]` outside which the density of `u = ln z`, `exp(a u −
+/// e^u)`, is under `e^−40` of its largest within.
+///
+/// That is at `t`, the point of the bin nearest the mode `ln a`. With `A =
+/// e^t` the log density falls from it over a distance `d` by
+/// ```text
+/// left:   (a − A) d + A (e^−d − 1 + d)     a − A ≥ 0 where t > ua
+/// right:  (A − a) d + A (e^d − 1 − d)      A − a ≥ 0 where t < ub
+/// ```
+/// and each term alone gives a `d` that reaches 40: `e^d − 1 − d ≥ d²/2`, and
+/// `e^−d − 1 + d` is at least `d²/3` up to `d = 1` and `d − 1` past it. About
+/// the mode of a narrow law that is 20 spreads in all, 5 panels.
+fn bulk_within(a: f64, ua: f64, ub: f64) -> (f64, f64) {
+    const NATS: f64 = 40.0;
+    let t = libm::log(a).clamp(ua, ub);
+    let at = libm::exp(t);
+    // 40 over a slope of 0 is infinite, and the other term's distance stands.
+    let left = if at >= 3.0 * NATS {
+        libm::sqrt(3.0 * NATS / at)
+    } else {
+        1.0 + NATS / at
+    };
+    let left = left.min(NATS / (a - at).max(0.0));
+    let right = libm::sqrt(2.0 * NATS / at).min(NATS / (at - a).max(0.0));
+    ((t - left).max(ua), (t + right).min(ub))
+}
+
 /// Smooth log-space Gauss–Legendre integral over `u = ln z ∈ [ln za, ln zb]`
 /// (`za > 0`) for the standardized Gamma density `f_0(z) dz = exp(a u − e^u) / Γ(a) du`:
 /// removes any `z^{a−1}` singularity for `a < 1`.
@@ -310,8 +340,19 @@ fn gamma_positive_bin_gl(a: f64, za: f64, zb: f64) -> Option<(f64, f64, f64)> {
     if !(ub > ua && ua.is_finite() && ub.is_finite()) {
         return None;
     }
+    // A panel spans at most 1/2, and 4 of the law's spreads `1/√a` in `u`: one
+    // over a step of ten spreads read a narrow law at two or three nodes.
+    let wanted =
+        |ua: f64, ub: f64| libm::ceil(((ub - ua) / 0.5).max((ub - ua) * libm::sqrt(a) / 4.0));
+    // Where 16 of them do not span the bin, they are laid over the part of it
+    // that holds the law.
+    let (ua, ub) = if wanted(ua, ub) > MAX_PANELS {
+        bulk_within(a, ua, ub)
+    } else {
+        (ua, ub)
+    };
     let width = ub - ua;
-    let panels = (libm::ceil(width / 0.5) as usize).clamp(1, 16);
+    let panels = wanted(ua, ub).clamp(1.0, MAX_PANELS) as usize;
     let step = width / panels as f64;
     let lg = ln_gamma(a);
     let psi = digamma(a);
@@ -382,15 +423,13 @@ impl GammaLattice {
         // In `(ln scale, ln a)`: `I = [[a, a], [a, a^2 * trigamma(a)]]`.
         [a, a, a * a * trigamma(a)]
     }
-}
 
-impl Family2 for GammaLattice {
-    fn param_box(&self, _floc: Option<f64>) -> (Theta2, Theta2) {
-        let (lo_a, hi_a) = Self::ln_a_bounds();
-        ([f64::NEG_INFINITY, lo_a], [f64::INFINITY, hi_a])
-    }
-
-    fn eval(&self, y: f64, theta: &Theta2) -> Option<(f64, Theta2)> {
+    /// The bin of `y`: its log probability and score. `exact` takes the
+    /// probability of a bin above the first from the incomplete gamma at its
+    /// edges, a row's likelihood; without it, from the quadrature the score is
+    /// read from, within 1e-8 of itself, which is all a bin of the information
+    /// needs and spares thousands of series terms at a large shape.
+    fn bin(&self, y: f64, theta: &Theta2, exact: bool) -> Option<(f64, Theta2)> {
         let [ln_s, ln_a] = *theta;
         let scale = libm::exp(ln_s);
         let a = libm::exp(ln_a);
@@ -433,6 +472,9 @@ impl Family2 for GammaLattice {
                 .then_some((ll, [g_lns, g_lna]));
         }
         let (ln_p_gl, g_lns, g_lna) = gamma_positive_bin_gl(a, za, zb)?;
+        if !exact {
+            return Some((ln_p_gl, [g_lns, g_lna]));
+        }
         let (fa, sa) = gamma_pq(a, za);
         let (fb, sb) = gamma_pq(a, zb);
         let p = interval_prob(fa, sa, fb, sb);
@@ -442,6 +484,17 @@ impl Family2 for GammaLattice {
             ln_p_gl
         };
         (ll.is_finite() && g_lns.is_finite() && g_lna.is_finite()).then_some((ll, [g_lns, g_lna]))
+    }
+}
+
+impl Family2 for GammaLattice {
+    fn param_box(&self, _floc: Option<f64>) -> (Theta2, Theta2) {
+        let (lo_a, hi_a) = Self::ln_a_bounds();
+        ([f64::NEG_INFINITY, lo_a], [f64::INFINITY, hi_a])
+    }
+
+    fn eval(&self, y: f64, theta: &Theta2) -> Option<(f64, Theta2)> {
+        self.bin(y, theta, true)
     }
 
     fn info(&self, theta: &Theta2) -> Option<Packed2> {
@@ -460,15 +513,20 @@ impl Family2 for GammaLattice {
             scale_hint,
             self.h,
             cont,
+            &Shape {
+                mode: scale * (a - 1.0).max(0.0),
+                bulk: ln_s + libm::log(a.max(1.0)),
+                width: (1.0 / libm::sqrt(a)).min(1.0),
+                left: (1.0 / a).max((1.0 / libm::sqrt(a)).min(1.0)),
+            },
             |y| self.eval(y, theta),
+            |y| self.bin(y, theta, false),
             |x| cdf_sf(x - self.floc, scale, a),
-            |x| {
-                let d = x - self.floc;
-                if d <= 0.0 || d.is_nan() {
-                    return None;
-                }
+            |d| {
                 let z = d / scale;
-                Some([z - a, a * (libm::log(z) - digamma(a))])
+                let g = [z - a, a * (libm::log(z) - digamma(a))];
+                Some((log_density(d, scale, a), g))
+                    .filter(|(lf, g)| lf.is_finite() && g.iter().all(|v| v.is_finite()))
             },
         )
     }

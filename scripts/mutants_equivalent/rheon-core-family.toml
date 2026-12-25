@@ -103,3 +103,23 @@ mutation = "replace > with >="
 line_has = "GlmFamily::Tweedie if self.power > 2.0 => {"
 why = """the two part only at a power of exactly 2, which `Family::check` refuses \
 on every path a family is built or restored by"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/family.rs"
+function = "tweedie_deviance_by_logs"
+mutation = "replace < with <="
+line_has = "} else if l < 0.0 {"
+why = """the arm is read only where `B` is not finite, and `l = 0` (of either \
+sign) means `y = μ`, where `e^l − 1` and `e^(r l) − 1` are `±0` and `B` is \
+`±0`: `Family::check` refuses a `var_power` of 2 (`r = 0`) and one that is \
+not finite, so `r` is finite and not 0. No input reaches this comparison \
+with `l = 0`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/family.rs"
+function = "tweedie_deviance_by_logs"
+mutation = "replace < with <="
+line_has = "if r < 0.0 {"
+why = """`r = 2 − p` is 0 only at `var_power = 2`, which `Family::check` \
+refuses, so the two comparisons give the same answer at every `r` the \
+function takes"""

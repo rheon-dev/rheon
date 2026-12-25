@@ -1173,3 +1173,6 @@ mod tests;
 #[cfg(test)]
 #[path = "scale_ab_tests.rs"]
 mod ab_tests;
+#[cfg(test)]
+#[path = "damaged_sketch_tests.rs"]
+mod damaged_sketch_tests;

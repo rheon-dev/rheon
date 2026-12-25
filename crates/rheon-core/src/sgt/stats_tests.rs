@@ -40,6 +40,9 @@ fn defined(rows: &[Row]) -> GradHessStats {
         g_var2: mean2(&|r| (r.0 - g_mean2).powi(2)),
         h_var2: mean2(&|r| (r.1 - h_mean2).powi(2)),
         gh_cov2: mean2(&|r| (r.0 - g_mean2) * (r.1 - h_mean2)),
+        // Rows whose own Hessian serves a step either way.
+        up: mean(&|r| r.1),
+        down: mean(&|r| r.1),
     }
 }
 
@@ -54,14 +57,15 @@ fn fed(rows: &[Row]) -> GradHessStats {
 fn fed_grad(rows: &[Row]) -> GradStats {
     let mut s = GradStats::default();
     for &(g, h, w) in rows {
-        s.take(g, h, w);
+        s.take(g, h.into(), w);
     }
     s
 }
 
-fn fields(s: &GradHessStats) -> [f64; 9] {
+fn fields(s: &GradHessStats) -> [f64; 11] {
     [
-        s.n, s.w2, s.g_mean, s.h_mean, s.g_mean2, s.h_mean2, s.g_var2, s.h_var2, s.gh_cov2,
+        s.n, s.w2, s.g_mean, s.h_mean, s.g_mean2, s.h_mean2, s.g_var2, s.h_var2, s.gh_cov2, s.up,
+        s.down,
     ]
 }
 
@@ -94,7 +98,7 @@ fn the_moments_are_those_of_the_rows() {
         // A leaf whose rows have one Hessian holds the gradient's part.
         let mut one = r.clone();
         one.iter_mut().for_each(|x| x.1 = 0.21);
-        close(fed_grad(&one).full(0.21), defined(&one));
+        close(fed_grad(&one).full(0.21.into()), defined(&one));
     }
 }
 
@@ -103,34 +107,37 @@ fn a_row_adds_its_share_of_the_weight_or_nothing() {
     let r = rows(5, 0.2, 1.0);
     let (mut s, mut g) = (fed(&r), fed_grad(&r));
     let (w, gw) = (s.n, g.n);
-    assert_eq!(s.take(1.0, 1.0, 2.0), 2.0 / (w + 2.0));
-    assert_eq!(BinStats::take(&mut g, 1.0, 1.0, 2.0), 2.0 / (gw + 2.0));
+    assert_eq!(s.take(1.0, 1.0.into(), 2.0), 2.0 / (w + 2.0));
+    assert_eq!(
+        BinStats::take(&mut g, 1.0, 1.0.into(), 2.0),
+        2.0 / (gw + 2.0)
+    );
     // A row refused changes nothing. The least weight whose square is a normal
     // double is 2^-511.
     let least = 2f64.powi(-511);
     assert_eq!(least * least, f64::MIN_POSITIVE);
     for bad in [0.0, -1.0, least / 2.0, 1e200, f64::NAN, f64::INFINITY] {
         let (before, gbefore) = (s, g);
-        assert_eq!(s.take(1.0, 1.0, bad), 0.0, "{bad}");
-        assert_eq!(BinStats::take(&mut g, 1.0, 1.0, bad), 0.0, "{bad}");
+        assert_eq!(s.take(1.0, 1.0.into(), bad), 0.0, "{bad}");
+        assert_eq!(BinStats::take(&mut g, 1.0, 1.0.into(), bad), 0.0, "{bad}");
         assert_eq!(s, before, "{bad}");
         assert_eq!(g, gbefore, "{bad}");
     }
     for (a, b) in [(f64::INFINITY, 0.0), (0.0, f64::NAN), (1e308, 1e308)] {
         let before = s;
-        assert_eq!(s.take(a, b, 1.0), 0.0);
+        assert_eq!(s.take(a, b.into(), 1.0), 0.0);
         assert_eq!(s, before);
     }
     // A gradient and Hessian whose product, not whose sum, leaves the range.
     let mut t = GradHessStats::default();
-    assert_eq!(t.take(1e200, 1e200, 1.0), 1.0);
+    assert_eq!(t.take(1e200, 1e200.into(), 1.0), 1.0);
     // The bin of one Hessian never reads a row's own.
-    assert_eq!(BinStats::take(&mut g, f64::NAN, 1.0, 1.0), 0.0);
-    assert!(BinStats::take(&mut g, 1.0, f64::NAN, 1.0) > 0.0);
+    assert_eq!(BinStats::take(&mut g, f64::NAN, 1.0.into(), 1.0), 0.0);
+    assert!(BinStats::take(&mut g, 1.0, f64::NAN.into(), 1.0) > 0.0);
     let mut s = GradHessStats::default();
-    assert_eq!(s.take(1.0, 1.0, least), 1.0);
+    assert_eq!(s.take(1.0, 1.0.into(), least), 1.0);
     let mut g = GradStats::default();
-    assert_eq!(BinStats::take(&mut g, 1.0, 1.0, least), 1.0);
+    assert_eq!(BinStats::take(&mut g, 1.0, 1.0.into(), least), 1.0);
 }
 
 #[test]
@@ -164,7 +171,7 @@ fn a_merge_is_the_moments_of_both_sets_of_rows() {
         one.iter_mut().for_each(|x| x.1 = 0.21);
         let (a, b) = one.split_at(cut);
         close(
-            BinStats::merge(fed_grad(a), fed_grad(b)).full(0.21),
+            BinStats::merge(fed_grad(a), fed_grad(b)).full(0.21.into()),
             defined(&one),
         );
     }
@@ -235,7 +242,7 @@ fn the_gradient_variance_is_about_the_weighted_mean() {
         let mut one = r.clone();
         one.iter_mut().for_each(|x| x.1 = 0.2);
         near(
-            fed_grad(&one).full(0.2).g_var(),
+            fed_grad(&one).full(0.2.into()).g_var(),
             about / d.w2 / (1.0 - 1.0 / n),
         );
     }
@@ -262,7 +269,7 @@ fn a_loss_change_and_its_slope_are_the_means_of_the_rows() {
     for (v, u) in [(0.7, 0.0), (-1.2, 0.3), (0.25, -0.8)] {
         let mean = |f: &dyn Fn(&Row) -> f64| r.iter().map(|x| x.2 * f(x)).sum::<f64>() / n;
         near(
-            s.loss_change(v, u),
+            s.loss_change(v, u, 0.0),
             mean(&|x| (v - u) * x.0 + (v * v - u * u) * x.1 / 2.0),
         );
         near(s.slope(v, u), mean(&|x| (v - u) * (x.0 + u * x.1)));
@@ -380,6 +387,8 @@ fn a_summary_is_sound_only_with_finite_means_and_matching_weights() {
             g_var2: f[6],
             h_var2: f[7],
             gh_cov2: f[8],
+            up: f[9],
+            down: f[10],
         }
     };
     // The weights and the variances are no less than 0.
@@ -388,7 +397,7 @@ fn a_summary_is_sound_only_with_finite_means_and_matching_weights() {
             assert!(!set(i, v).is_valid(), "{i} {v}");
         }
     }
-    for i in [2, 3, 4, 5, 8] {
+    for i in [2, 3, 4, 5, 8, 9, 10] {
         for v in [f64::INFINITY, f64::NAN] {
             assert!(!set(i, v).is_valid(), "{i} {v}");
         }
@@ -415,7 +424,7 @@ fn a_bin_of_gradients_gives_back_its_weight_and_hessians() {
     let n: f64 = r.iter().map(|x| x.2).sum();
     near(g.weight(), n);
     near(BinStats::weight(&fed(&r)), n);
-    let full = g.full(0.3);
+    let full = g.full(0.3.into());
     assert_eq!((full.h_mean, full.h_mean2), (0.3, 0.3));
     assert_eq!((full.h_var2, full.gh_cov2), (0.0, 0.0));
     assert!(BinStats::is_valid(&fed(&r)));
