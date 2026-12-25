@@ -1,2 +1,0 @@
-crates/rheon-core/src/sgt.rs:251:16: replace > with >= in GradHessStats::take
-crates/rheon-core/src/sgt.rs:591:16: replace > with >= in <impl BinStats for GradStats>::take
