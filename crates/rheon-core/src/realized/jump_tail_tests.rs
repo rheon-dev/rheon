@@ -57,11 +57,11 @@ fn parts_at(m: &Realized, edge: f64, what: &str) {
 #[test]
 fn a_small_significance_has_the_edge_it_names() {
     for (alpha, edge) in [
-        (1e-2, 5.731_380_341_229_591_3),
-        (1e-16, 17.557_426_779_649_286),
+        (1e-2, 5.731_380_341_229_591),
+        (1e-16, 17.557_426_779_649_287),
         (1e-17, 18.485_239_308_264_216),
-        (1e-300, 472_711_402_128.780_87),
-        (5e-324, 19_081_771_217_773.378),
+        (1e-300, 472_711_402_128.780_9),
+        (5e-324, 19_081_771_217_773.38),
     ] {
         let m = learned(cfg(alpha), 1_001, |_| 1.0);
         parts_at(&m, edge, &format!("the edge at alpha {alpha:e}"));
@@ -79,7 +79,7 @@ fn a_count_just_above_one_has_an_edge() {
     c.lm_window_rows = Some(1_002);
     let m = learned(c, 1_200, |_| 1.0);
     assert_eq!(flag(&m, 1_000.0), 1.0);
-    parts_at(&m, 131.751_583_196_326_45, "the edge at n 1.0097");
+    parts_at(&m, 131.751_583_196_326_44, "the edge at n 1.0097");
 }
 
 /// The same in a window of two rows, one of weight 0.004, whose count is

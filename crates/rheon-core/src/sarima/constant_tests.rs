@@ -70,11 +70,11 @@ fn a_start_waits_for_the_level_whatever_constant_carries_it() {
 #[test]
 fn a_start_opens_once_the_rows_place_the_level() {
     let ys = level_series(4_000);
-    let one = started(&ys, 1.0).ok().expect("4,000 rows place the level");
+    let one = started(&ys, 1.0).expect("4,000 rows place the level");
     // The level's standard error in innovations, `1 / ((1 - phi) sqrt(n))`.
     assert!(1.0 / ((1.0 - one.par[1]) * 4_000f64.sqrt()) < MAX_SE);
     for c in [0.25, 0.1, 0.3, -0.7, 1234.56] {
-        let a = started(&ys, c).ok().expect("as at 1");
+        let a = started(&ys, c).expect("as at 1");
         let level = a.par[0] * c;
         assert!((level - one.par[0]).abs() < 1e-6, "{c}: {level}");
         assert!((a.par[1] - one.par[1]).abs() < 1e-6, "{c}");

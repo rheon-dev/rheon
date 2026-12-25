@@ -511,7 +511,7 @@ const AUDIT: &[Entry] = &[
     Entry {
         path: "rheon-core/src/realized/series.rs",
         case: Case::DiscreteOutcome,
-        fns: &["cbrt", "erfc", "log"],
+        fns: &["cbrt", "erfc", "log", "log1p"],
         note: "lm_jump erfc (Case 4) + discrete jump flag (Case 1); per-row cbrt queued for macOS fixture refresh",
     },
     Entry {
