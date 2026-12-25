@@ -846,3 +846,4 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 982. **The trees' perceptron leaf overshoots by the square of a wild target**
 - [x] 998. **A late row grows a window's snapshot and `window_budget` does not count it** -- counted as it comes; `held` stays out of the state
 - [x] 1040. **`ew_class` withholds after 540 half-lives without a label** -- under `diag` it still does (1061)
+- [x] 1019. **`ewridge`'s bounded fit depends on history where features are collinear** -- it starts from the last fit only where that is forgotten; the cost is 1067
