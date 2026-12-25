@@ -1012,3 +1012,44 @@ crates/rheon-core/src/tagged.rs:428:9: replace <impl de::EnumAccess<'de> for Acc
 crates/rheon-core/src/tagged.rs:440:9: replace <impl de::VariantAccess<'de> for Access<A>>::newtype_variant_seed -> Result<T::Value, A::Error> with Ok(Default::default())
 crates/rheon-core/src/tagged.rs:443:9: replace <impl de::VariantAccess<'de> for Access<A>>::tuple_variant -> Result<V::Value, A::Error> with Ok(Default::default())
 crates/rheon-core/src/tagged.rs:450:9: replace <impl de::VariantAccess<'de> for Access<A>>::struct_variant -> Result<V::Value, A::Error> with Ok(Default::default())
+crates/rheon-core/src/tails.rs:72:43: replace *= with += in Tails::age
+crates/rheon-core/src/tails.rs:79:9: replace Tails::update with ()
+crates/rheon-core/src/tails.rs:96:26: replace * with + in Tails::update
+crates/rheon-core/src/tails.rs:96:21: replace * with + in Tails::update
+crates/rheon-core/src/tails.rs:96:48: replace + with - in Tails::update
+crates/rheon-core/src/tails.rs:101:12: delete ! in Tails::update
+crates/rheon-core/src/tails.rs:107:22: replace * with / in Tails::update
+crates/rheon-core/src/tails.rs:112:9: replace Tails::moments -> Option<(f64, f64, f64)> with Some((-1.0, 0.0, -1.0))
+crates/rheon-core/src/tails.rs:112:9: replace Tails::moments -> Option<(f64, f64, f64)> with Some((-1.0, -1.0, 0.0))
+crates/rheon-core/src/tails.rs:112:9: replace Tails::moments -> Option<(f64, f64, f64)> with Some((-1.0, -1.0, -1.0))
+crates/rheon-core/src/tails.rs:135:9: replace Tails::skew -> Option<f64> with None
+crates/rheon-core/src/tails.rs:135:9: replace Tails::skew -> Option<f64> with Some(0.0)
+crates/rheon-core/src/tails.rs:135:9: replace Tails::skew -> Option<f64> with Some(1.0)
+crates/rheon-core/src/tails.rs:135:9: replace Tails::skew -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/tails.rs:136:22: replace * with + in Tails::skew
+crates/rheon-core/src/tails.rs:136:22: replace * with / in Tails::skew
+crates/rheon-core/src/tails.rs:137:36: replace / with % in Tails::skew
+crates/rheon-core/src/tails.rs:137:36: replace / with * in Tails::skew
+crates/rheon-core/src/tails.rs:144:9: replace Tails::kurtosis -> Option<f64> with None
+crates/rheon-core/src/tails.rs:144:9: replace Tails::kurtosis -> Option<f64> with Some(0.0)
+crates/rheon-core/src/tails.rs:144:9: replace Tails::kurtosis -> Option<f64> with Some(1.0)
+crates/rheon-core/src/tails.rs:144:9: replace Tails::kurtosis -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/tails.rs:145:22: replace * with + in Tails::kurtosis
+crates/rheon-core/src/tails.rs:145:22: replace * with / in Tails::kurtosis
+crates/rheon-core/src/tails.rs:146:62: replace - with + in Tails::kurtosis
+crates/rheon-core/src/tails.rs:146:62: replace - with / in Tails::kurtosis
+crates/rheon-core/src/tails.rs:146:56: replace / with % in Tails::kurtosis
+crates/rheon-core/src/tails.rs:146:56: replace / with * in Tails::kurtosis
+crates/rheon-core/src/tails.rs:155:12: delete ! in Tails::jarque_bera
+crates/rheon-core/src/tails.rs:159:26: replace * with + in Tails::jarque_bera
+crates/rheon-core/src/tails.rs:159:26: replace * with / in Tails::jarque_bera
+crates/rheon-core/src/tails.rs:159:20: replace / with % in Tails::jarque_bera
+crates/rheon-core/src/tails.rs:159:20: replace / with * in Tails::jarque_bera
+crates/rheon-core/src/tails.rs:159:35: replace + with - in Tails::jarque_bera
+crates/rheon-core/src/tails.rs:159:35: replace + with * in Tails::jarque_bera
+crates/rheon-core/src/tails.rs:159:31: replace * with + in Tails::jarque_bera
+crates/rheon-core/src/tails.rs:159:31: replace * with / in Tails::jarque_bera
+crates/rheon-core/src/tails.rs:159:43: replace / with % in Tails::jarque_bera
+crates/rheon-core/src/tails.rs:159:43: replace / with * in Tails::jarque_bera
+crates/rheon-core/src/tails.rs:159:39: replace * with + in Tails::jarque_bera
+crates/rheon-core/src/tails.rs:159:39: replace * with / in Tails::jarque_bera

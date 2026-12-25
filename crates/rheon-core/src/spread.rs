@@ -231,4 +231,33 @@ mod tests {
             }
         }
     }
+
+    /// A restored spread is one one-slot accumulator a target; a model that
+    /// draws no band holds none.
+    #[test]
+    fn a_spread_holds_one_slot_a_target() {
+        let two = TargetSpread::new(2);
+        assert!(!two.is_empty());
+        assert!(two.has_shape(2));
+        for n in [0, 1, 3] {
+            assert!(!two.has_shape(n), "{n}");
+        }
+        assert!(!TargetSpread(vec![EwDiag::new(1), EwDiag::new(2)]).has_shape(2));
+        let none = TargetSpread::none();
+        assert!(none.is_empty() && none.has_shape(0) && !none.has_shape(1));
+    }
+
+    /// Each target's variance and band are its own: `eps` of its standard
+    /// deviation.
+    #[test]
+    fn each_target_reads_its_own_spread() {
+        let mut sp = TargetSpread::new(2);
+        for y in [1.0, 5.0] {
+            sp.update(0, Some(y), 1.0, 1.0);
+            sp.update(1, Some(10.0 * y), 1.0, 1.0);
+        }
+        assert_eq!((sp.var(0), sp.var(1)), (4.0, 400.0));
+        assert_eq!(sp.vars(), vec![4.0, 400.0]);
+        assert_eq!((sp.band(0, 0.5), sp.band(1, 0.5)), (1.0, 10.0));
+    }
 }
