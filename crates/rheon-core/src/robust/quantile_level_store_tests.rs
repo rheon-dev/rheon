@@ -296,3 +296,39 @@ fn a_store_counts_the_bytes_it_holds() {
         assert_eq!(s.held_bytes(), want);
     }
 }
+
+/// A row of no weight is no row of the store's, the first one too, and no row
+/// of the bet's: nothing is let go on it, however small the fit's size has
+/// become.
+#[test]
+fn a_row_of_no_weight_learns_nothing() {
+    let mut empty = LevelStore::new(0);
+    empty.add(3.0, 0.0);
+    assert_eq!(empty, LevelStore::new(0));
+
+    let mut s = LevelStore::new(0);
+    (0..100).for_each(|i| s.add(f64::from(i) - 50.0, 1.0));
+    (0..6).for_each(|_| s.score((1.0, 1.0), 0.0, 0.5, 1e6));
+    assert!(s.bet.wealth > 2.0, "{}", s.bet.wealth);
+    let before = s.clone();
+    s.score((1.0, 0.0), 0.0, 0.5, 1e-3);
+    assert_eq!(s, before);
+}
+
+/// The rows are let go past `n/α` and not at it. Rows all over a median of a
+/// hundred leave the bet at `C(2k, k)/2ᵏ` after `k`, 4.375 after the fourth,
+/// which is `n/α` exactly at `n = 4.375 α`.
+#[test]
+fn the_rows_are_let_go_past_the_bound_and_not_at_it() {
+    let n = 4.375 * FALSE_ALARM;
+    let mut s = LevelStore::new(0);
+    (0..100).for_each(|i| s.add(f64::from(i) - 50.0, 1.0));
+    for k in 1..=4 {
+        s.score((1.0, 1.0), 0.0, 0.5, if k < 4 { 1e6 } else { n });
+    }
+    assert_eq!((s.bet.wealth, s.bet.rows), (4.375, 4.0));
+    assert!((s.held() - 100.0).abs() < 1e-9);
+    s.score((1.0, 1.0), 0.0, 0.5, n);
+    assert_eq!(s.bet, Bet::NEW);
+    assert!((s.held() - 5.0).abs() < 1e-9, "{}", s.held());
+}

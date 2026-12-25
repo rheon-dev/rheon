@@ -86,3 +86,94 @@ crates/rheon-core/src/robust/quantile_level.rs:626:13: delete field sketch from 
 crates/rheon-core/src/robust/quantile_level.rs:627:13: delete field per_row from struct Self expression in LevelStore::of
 crates/rheon-core/src/robust/quantile_level.rs:628:13: delete field top from struct Self expression in LevelStore::of
 crates/rheon-core/src/robust/quantile_level.rs:461:13: replace && with || in radius
+crates/rheon-core/src/robust/quantile_level.rs:554:24: replace < with > in Bet::row
+crates/rheon-core/src/robust/quantile_level.rs:554:24: replace < with <= in Bet::row
+crates/rheon-core/src/robust/quantile_level.rs:582:9: replace LevelStore::lacks with ()
+crates/rheon-core/src/robust/quantile_level.rs:587:9: replace LevelStore::centre -> &Centre with Box::leak(Box::new(Default::default()))
+crates/rheon-core/src/robust/quantile_level.rs:591:9: replace LevelStore::centre_mut -> &mut Centre with Box::leak(Box::new(Default::default()))
+crates/rheon-core/src/robust/quantile_level.rs:608:9: replace LevelStore::of -> Self with Default::default()
+crates/rheon-core/src/robust/quantile_level.rs:615:38: replace *= with += in LevelStore::of
+crates/rheon-core/src/robust/quantile_level.rs:615:38: replace *= with /= in LevelStore::of
+crates/rheon-core/src/robust/quantile_level.rs:616:12: delete ! in LevelStore::of
+crates/rheon-core/src/robust/quantile_level.rs:616:22: replace && with || in LevelStore::of
+crates/rheon-core/src/robust/quantile_level.rs:616:16: replace > with == in LevelStore::of
+crates/rheon-core/src/robust/quantile_level.rs:616:16: replace > with < in LevelStore::of
+crates/rheon-core/src/robust/quantile_level.rs:616:16: replace > with >= in LevelStore::of
+crates/rheon-core/src/robust/quantile_level.rs:627:26: replace / with % in LevelStore::of
+crates/rheon-core/src/robust/quantile_level.rs:627:26: replace / with * in LevelStore::of
+crates/rheon-core/src/robust/quantile_level.rs:635:9: replace LevelStore::age with ()
+crates/rheon-core/src/robust/quantile_level.rs:636:21: replace *= with += in LevelStore::age
+crates/rheon-core/src/robust/quantile_level.rs:636:21: replace *= with /= in LevelStore::age
+crates/rheon-core/src/robust/quantile_level.rs:637:23: replace *= with += in LevelStore::age
+crates/rheon-core/src/robust/quantile_level.rs:637:23: replace *= with /= in LevelStore::age
+crates/rheon-core/src/robust/quantile_level.rs:638:18: replace *= with += in LevelStore::age
+crates/rheon-core/src/robust/quantile_level.rs:638:18: replace *= with /= in LevelStore::age
+crates/rheon-core/src/robust/quantile_level.rs:645:9: replace LevelStore::add with ()
+crates/rheon-core/src/robust/quantile_level.rs:645:19: replace + with - in LevelStore::add
+crates/rheon-core/src/robust/quantile_level.rs:645:19: replace + with * in LevelStore::add
+crates/rheon-core/src/robust/quantile_level.rs:646:12: delete ! in LevelStore::add
+crates/rheon-core/src/robust/quantile_level.rs:646:39: replace && with || in LevelStore::add
+crates/rheon-core/src/robust/quantile_level.rs:646:28: replace && with || in LevelStore::add
+crates/rheon-core/src/robust/quantile_level.rs:646:33: replace > with == in LevelStore::add
+crates/rheon-core/src/robust/quantile_level.rs:646:33: replace > with < in LevelStore::add
+crates/rheon-core/src/robust/quantile_level.rs:649:23: replace / with % in LevelStore::add
+crates/rheon-core/src/robust/quantile_level.rs:649:23: replace / with * in LevelStore::add
+crates/rheon-core/src/robust/quantile_level.rs:649:47: replace + with - in LevelStore::add
+crates/rheon-core/src/robust/quantile_level.rs:649:47: replace + with * in LevelStore::add
+crates/rheon-core/src/robust/quantile_level.rs:650:23: replace - with + in LevelStore::add
+crates/rheon-core/src/robust/quantile_level.rs:650:23: replace - with / in LevelStore::add
+crates/rheon-core/src/robust/quantile_level.rs:651:49: replace + with - in LevelStore::add
+crates/rheon-core/src/robust/quantile_level.rs:651:49: replace + with * in LevelStore::add
+crates/rheon-core/src/robust/quantile_level.rs:651:34: replace * with + in LevelStore::add
+crates/rheon-core/src/robust/quantile_level.rs:651:34: replace * with / in LevelStore::add
+crates/rheon-core/src/robust/quantile_level.rs:651:28: replace * with + in LevelStore::add
+crates/rheon-core/src/robust/quantile_level.rs:651:28: replace * with / in LevelStore::add
+crates/rheon-core/src/robust/quantile_level.rs:651:57: replace * with + in LevelStore::add
+crates/rheon-core/src/robust/quantile_level.rs:651:57: replace * with / in LevelStore::add
+crates/rheon-core/src/robust/quantile_level.rs:662:9: replace LevelStore::score with ()
+crates/rheon-core/src/robust/quantile_level.rs:663:12: delete ! in LevelStore::score
+crates/rheon-core/src/robust/quantile_level.rs:663:56: replace && with || in LevelStore::score
+crates/rheon-core/src/robust/quantile_level.rs:663:39: replace && with || in LevelStore::score
+crates/rheon-core/src/robust/quantile_level.rs:663:28: replace && with || in LevelStore::score
+crates/rheon-core/src/robust/quantile_level.rs:663:33: replace > with == in LevelStore::score
+crates/rheon-core/src/robust/quantile_level.rs:663:33: replace > with < in LevelStore::score
+crates/rheon-core/src/robust/quantile_level.rs:663:64: replace > with == in LevelStore::score
+crates/rheon-core/src/robust/quantile_level.rs:663:64: replace > with < in LevelStore::score
+crates/rheon-core/src/robust/quantile_level.rs:663:64: replace > with >= in LevelStore::score
+crates/rheon-core/src/robust/quantile_level.rs:666:21: replace / with % in LevelStore::score
+crates/rheon-core/src/robust/quantile_level.rs:666:21: replace / with * in LevelStore::score
+crates/rheon-core/src/robust/quantile_level.rs:668:25: replace * with + in LevelStore::score
+crates/rheon-core/src/robust/quantile_level.rs:668:25: replace * with / in LevelStore::score
+crates/rheon-core/src/robust/quantile_level.rs:668:36: replace - with + in LevelStore::score
+crates/rheon-core/src/robust/quantile_level.rs:668:36: replace - with / in LevelStore::score
+crates/rheon-core/src/robust/quantile_level.rs:669:31: replace / with % in LevelStore::score
+crates/rheon-core/src/robust/quantile_level.rs:669:31: replace / with * in LevelStore::score
+crates/rheon-core/src/robust/quantile_level.rs:669:24: replace + with - in LevelStore::score
+crates/rheon-core/src/robust/quantile_level.rs:669:24: replace + with * in LevelStore::score
+crates/rheon-core/src/robust/quantile_level.rs:669:36: replace + with - in LevelStore::score
+crates/rheon-core/src/robust/quantile_level.rs:669:36: replace + with * in LevelStore::score
+crates/rheon-core/src/robust/quantile_level.rs:670:24: replace + with - in LevelStore::score
+crates/rheon-core/src/robust/quantile_level.rs:670:24: replace + with * in LevelStore::score
+crates/rheon-core/src/robust/quantile_level.rs:671:45: replace * with + in LevelStore::score
+crates/rheon-core/src/robust/quantile_level.rs:671:45: replace * with / in LevelStore::score
+crates/rheon-core/src/robust/quantile_level.rs:671:70: replace + with - in LevelStore::score
+crates/rheon-core/src/robust/quantile_level.rs:671:70: replace + with * in LevelStore::score
+crates/rheon-core/src/robust/quantile_level.rs:672:31: replace <= with > in LevelStore::score
+crates/rheon-core/src/robust/quantile_level.rs:677:23: replace += with -= in LevelStore::score
+crates/rheon-core/src/robust/quantile_level.rs:677:23: replace += with *= in LevelStore::score
+crates/rheon-core/src/robust/quantile_level.rs:678:30: replace / with % in LevelStore::score
+crates/rheon-core/src/robust/quantile_level.rs:678:30: replace / with * in LevelStore::score
+crates/rheon-core/src/robust/quantile_level.rs:679:42: replace > with == in LevelStore::score
+crates/rheon-core/src/robust/quantile_level.rs:679:42: replace > with < in LevelStore::score
+crates/rheon-core/src/robust/quantile_level.rs:679:28: replace * with + in LevelStore::score
+crates/rheon-core/src/robust/quantile_level.rs:679:28: replace * with / in LevelStore::score
+crates/rheon-core/src/robust/quantile_level.rs:681:36: replace && with || in LevelStore::score
+crates/rheon-core/src/robust/quantile_level.rs:681:21: replace >= with < in LevelStore::score
+crates/rheon-core/src/robust/quantile_level.rs:681:53: replace < with == in LevelStore::score
+crates/rheon-core/src/robust/quantile_level.rs:681:53: replace < with > in LevelStore::score
+crates/rheon-core/src/robust/quantile_level.rs:682:41: replace / with % in LevelStore::score
+crates/rheon-core/src/robust/quantile_level.rs:682:41: replace / with * in LevelStore::score
+crates/rheon-core/src/robust/quantile_level.rs:684:26: replace *= with += in LevelStore::score
+crates/rheon-core/src/robust/quantile_level.rs:684:26: replace *= with /= in LevelStore::score
+crates/rheon-core/src/robust/quantile_level.rs:695:9: replace LevelStore::follow with ()
+crates/rheon-core/src/robust/quantile_level.rs:695:29: replace + with - in LevelStore::follow
