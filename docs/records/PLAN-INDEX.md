@@ -875,3 +875,4 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 1045. **`solve_qp` answers `Failed` on a feasible, bounded problem of very uneven scale** -- each slope is read beside its own terms; of its three problems two converge and the third is unbounded to its rounding; no model reaches such a scale
 - [x] 1070. **`solve_qp` takes no ray for a slope under 1.5e-162** -- a ray is measured in units where its square is a double; what is left is 1101
 - [x] 1074. **`solve_qp` answers `Failed` where 5e-324 is left of the sum** -- the allowance has a floor of a few least doubles
+- [x] 1116. **Say in each docstring where a default meets the data's units** -- each of those kinds says where a weight's scale, a level or a column's units reach its output and what to do; `hmm`'s sentence is with its own builder
