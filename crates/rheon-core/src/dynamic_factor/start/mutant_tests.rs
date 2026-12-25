@@ -965,3 +965,49 @@ fn the_span_is_of_the_standardized_rows() {
     let (means, sds) = ([3e-200, 5e-200], [1e-200, 2e-200]);
     assert!(spans(&s, &flat(&rows), &[1.0; 3], &means, &sds));
 }
+
+/// The subspace iteration starts from a basis on every series: series that
+/// load nothing, the first two here and exactly uncorrelated with the rest,
+/// carry no loading, whereas a basis on them alone would stay on them.
+#[test]
+fn series_apart_from_the_factors_carry_no_loading() {
+    // Columns of the 8 x 8 Hadamard matrix: mean 0, orthogonal to each other.
+    let h = |c: usize, t: usize| {
+        if (c & t).count_ones() % 2 == 0 {
+            1.0
+        } else {
+            -1.0
+        }
+    };
+    // An odd and an even number of series.
+    for (r, extra) in [(1usize, true), (1, false), (2, false)] {
+        let n = 2 + 2 * r + usize::from(extra);
+        let s = Shape::new(n, r, 1, true);
+        let rows: Vec<(f64, f64, bool, Vec<f64>)> = (0..8)
+            .map(|t| {
+                let mut y = vec![h(1, t), h(2, t)];
+                for f in 0..r {
+                    let shared = h(3 + f, t);
+                    y.push(shared + 0.25 * h(5, t) * f64::from(u8::from(f == 0)));
+                    y.push(shared + 0.25 * h(6 + f, t));
+                }
+                if extra {
+                    y.push(h(3, t) + 0.25 * h(7, t));
+                }
+                (1.0, 1.0, true, y)
+            })
+            .collect();
+        let omega = omega_of(&rows);
+        let data = flat(&rows);
+        let (means, sds) = moments(&s, &data, &omega).unwrap();
+        let got = pca_start(&s, &data, &omega, &means, &sds).unwrap();
+        for i in 0..n {
+            let size: f64 = (0..r).map(|j| got.lam[i * r + j].powi(2)).sum();
+            if i < 2 {
+                assert!(size < 1e-12, "n {n}, r {r}, series {i}: {size}");
+            } else {
+                assert!(size > 0.5, "n {n}, r {r}, series {i}: {size}");
+            }
+        }
+    }
+}
