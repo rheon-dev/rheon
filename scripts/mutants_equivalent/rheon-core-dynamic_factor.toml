@@ -7,3 +7,14 @@ why = """with `&&` the early return is never taken (a start is `None` at given \
 parameters), and `Stats::step_decay` returns `lam` unchanged in both cases \
 it skipped: while the start buffers the statistics are empty (`sq = 0`), and \
 at given parameters no decay is allowed, so `lam == 1`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dynamic_factor/filter.rs"
+function = "stationary"
+mutation = "replace || with &&"
+line_has = "if !scale.is_finite() || !step.is_finite() || scale > 1e150 {"
+columns = [31]
+why = """the folds ignore NaN, so `scale` is finite or `inf`, and `inf` is past \
+`1e150`: the two differ only where `step` alone is infinite, and then `x` \
+takes an infinity, the next doubling reads `scale = inf` (or the loop ends \
+unsettled), and the answer is `None` either way"""

@@ -4262,3 +4262,14 @@ why = """the two part only where `r = total * u` equals a partial sum of the \
 spans, in one draw of about 2^53, or in half the draws where the spans are \
 subnormal: with two of 5e-324 the first is then drawn 0.25 of the time or 0.75, \
 where its share is 0.5, so neither is the better"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dynamic_factor/filter.rs"
+function = "stationary"
+mutation = "replace * with /"
+line_has = "if step <= 1e-17 * scale {"
+kind = "below-error"
+why = """the mutant stops later: it adds what the original leaves out, a tail \
+of doubling steps each at most `1e-17` of the largest entry, under half an \
+ulp of it, and both settle within the 64 doublings for every stable VAR a \
+double can write"""

@@ -588,3 +588,38 @@ fn a_power_past_1e150_is_not_stable() {
     assert!(is_stable(2, 1, &[0.0, 0.5, 0.0, 0.0]));
     assert!(!is_stable(2, 1, &[0.0, 2e150, 0.0, 0.0]));
 }
+
+fn stationary(r: usize, tr: &[f64]) -> Option<Vec<f64>> {
+    filter::stationary(&Shape::new(r + 1, r, 1, true), tr)
+}
+
+/// A unit root is not stable: its powers stay at norm 1.
+#[test]
+fn a_unit_root_is_not_stable() {
+    assert!(!is_stable(1, 1, &[1.0]));
+    assert!(!is_stable(1, 1, &[-1.0]));
+}
+
+/// The cutoffs are past `10^150`, not at it: a nilpotent `A` whose squared
+/// norm is `10^300` to the bit is followed to its vanishing square, and one
+/// whose stationary covariance holds `10^150` to the bit has one.
+#[test]
+fn the_cutoffs_are_past_1e150_and_not_at_it() {
+    let (a, b) = (1e150, 1.2194330274671777e142);
+    assert_eq!(a * a + b * b, 1e300);
+    let tr = [0.0, a, b, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+    assert!(is_stable(3, 1, &tr));
+    let (c, d) = (1e75, 1.3479973333575245e67);
+    assert_eq!(1.0 + (c * c + d * d), 1e150);
+    let tr = [0.0, c, d, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+    let p = stationary(3, &tr).expect("at the cutoff");
+    assert_eq!(p[0], 1e150 + 1.0);
+}
+
+/// A stationary covariance past `10^150` is refused, as a VAR that is not
+/// stationary is.
+#[test]
+fn a_stationary_covariance_past_1e150_is_refused() {
+    assert!(stationary(2, &[0.0, 1e80, 0.0, 0.0]).is_none());
+    assert!(stationary(2, &[0.0, 1e70, 0.0, 0.0]).is_some());
+}
