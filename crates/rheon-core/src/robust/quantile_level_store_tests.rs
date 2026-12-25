@@ -332,3 +332,48 @@ fn the_rows_are_let_go_past_the_bound_and_not_at_it() {
     assert_eq!(s.bet, Bet::NEW);
     assert!((s.held() - 5.0).abs() < 1e-9, "{}", s.held());
 }
+
+/// The window at a high `τ` is as narrow as `1 − τ`: of two rows, three
+/// quarters of the weight under the fit leave it 0.15 short of the 0.9 rank,
+/// past the 0.1 the window reaches, though within half a row. The level is the
+/// other row, and the mirrored rows' at 0.1 its negation.
+#[test]
+fn the_window_at_a_tail_is_no_wider_than_the_tail() {
+    for side in [1.0, -1.0] {
+        let mut s = LevelStore::new(0);
+        s.add(-side, 3.0);
+        s.add(2.0 * side, 1.0);
+        let got = s.level(if side > 0.0 { 0.9 } else { 0.1 });
+        assert!((got - 2.0 * side).abs() < 0.05, "{side}: {got}");
+    }
+}
+
+/// There is no level where the fit's rank is in the window, its edge
+/// included: one row alone is every rank of the median's window on either side
+/// of the fit, and at 0.9 the window's edge where it is under the fit. Over
+/// it, the fit is outside and the level is the row.
+#[test]
+fn a_rank_at_the_windows_edge_has_no_level() {
+    let one = |r: f64, tau: f64| {
+        let mut s = LevelStore::new(0);
+        s.add(r, 1.0);
+        s.level(tau)
+    };
+    assert_eq!((one(3.0, 0.5), one(-3.0, 0.5)), (0.0, 0.0));
+    assert_eq!((one(-3.0, 0.9), one(3.0, 0.1)), (0.0, 0.0));
+    let (high, low) = (one(3.0, 0.9), one(-3.0, 0.1));
+    assert!(
+        (high - 3.0).abs() < 0.07 && (low + 3.0).abs() < 0.07,
+        "{high} {low}"
+    );
+}
+
+/// A store that lacks none of its fit's rows has all of them, one of no row
+/// too.
+#[test]
+fn a_store_that_lacks_no_row_has_all_of_them() {
+    let mut s = LevelStore::new(0);
+    assert_eq!(s.read(), 1.0);
+    s.add(1.0, 2.0);
+    assert_eq!(s.read(), 1.0);
+}
