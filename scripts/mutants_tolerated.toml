@@ -2052,3 +2052,25 @@ kind = "loop"
 why = """at `a < 0` every Bessel value is NaN, so a quantile's solve runs its 200 steps \
 and each step its 1,000 panels; a test drawing thousands of quantiles runs past \
 the limit (over 100 s, where it takes under one)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "Grid::w"
+mutation = "replace * with /"
+line_has = "self.a / std::f64::consts::PI * k1 * libm::exp(-2.0 * self.zeta * sh * sh)"
+columns = [73, 78]
+kind = "loop"
+why = """the mass is wrong away from `τ₀`: more than a dozen `nig` tests fail, but \
+three of the family's recovery tests run their quantile solves to the caps and \
+do not finish, so the run reads as a timeout (over 60 s, where the tests take 4 s)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "Grid::w"
+mutation = "replace * with +"
+line_has = "self.a / std::f64::consts::PI * k1 * libm::exp(-2.0 * self.zeta * sh * sh)"
+columns = [61]
+kind = "loop"
+why = """the mass is wrong away from `τ₀`: more than a dozen `nig` tests fail, but \
+one of the family's recovery tests run their quantile solves to the caps and \
+do not finish, so the run reads as a timeout (over 60 s, where the tests take 4 s)"""
