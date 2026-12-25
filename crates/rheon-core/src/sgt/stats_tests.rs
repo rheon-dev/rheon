@@ -530,3 +530,13 @@ fn a_count_that_rounds_to_one_row_has_no_f() {
     let sides = [(heavy, 1.0), (light, -1.0)];
     assert_eq!(GradHessStats::slope_f(&sides, 0.0), None);
 }
+
+/// F is infinite where the slope does not vary, a slope of 0 included.
+#[test]
+fn a_change_of_nothing_that_never_varies_has_an_infinite_f() {
+    let two = fed(&[(1.0, 1.0, 1.0), (3.0, 1.0, 1.0)]);
+    assert_eq!(
+        GradHessStats::slope_f(&[(two, 0.5)], 0.5),
+        Some((0.0, f64::INFINITY))
+    );
+}
