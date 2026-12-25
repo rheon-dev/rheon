@@ -193,21 +193,6 @@ why = """as the line above it, on the other side of 0"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/robust/quantile_level.rs"
-function = "apart"
-mutation = "replace > with >="
-line_has = "(seen > 0.0).then(|| sum / seen)"
-kind = "rounding"
-why = """`seen`, the weight at other values, is 0 with `sum` above 0 only where \
-every other value is farther out on the same side and their weight, all of it, \
-rounds away beside the first's (under 1.1e-16 of it): the original then gives \
-no `g` and the value stays whole on its side, the mutant `g = ∞` and half of \
-it on each. So for ten rows at a residual of 0.1 beside one of weight 1e-30 at \
-1e20, 0 and 10 of the weight under and over 0 against 5 and 5; with that \
-row's weight 1e-3 both give 5 and 5.001. The original's choice there is the \
-rounding's, not the definition's ('or of all there is')"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/robust/quantile_level.rs"
 function = "radius"
 mutation = "replace - with +"
 line_has = "if held - v < w {"
@@ -219,14 +204,3 @@ exact arithmetic the two give one reach. `held` is summed in another order, so \
 at weights that are no whole numbers and a `w` met exactly the reach differs \
 on 13,804 of 200,000 random inputs (on none of 200,000 at whole weights); the \
 reach is read times 3, to bound which rows are sorted"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/robust/quantile_level.rs"
-function = "LevelStore::level"
-mutation = "replace < with <="
-line_has = "if read < 1.0 {"
-kind = "rounding"
-why = """at `read = 1` the mutant adds `0 · (stood − moved)`, a zero, to the \
-store's own level: nothing but the sign of a level of `-0.0`, which a store \
-whose residuals are all exactly 0 reads at a low `τ` (of four such, `-0.0` \
-at 0.1 and `0.0` at 0.9; the mutant's are both `0.0`)"""
