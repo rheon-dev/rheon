@@ -1437,8 +1437,7 @@ impl Lasso {
                             }
                         }
                     }
-                    // A penalty with no l1 part has none where every slope
-                    // vanishes.
+                    // With no l1 part, none where every slope vanishes.
                     if li == 0 && !own && self.cfg.l1_ratio > 0.0 {
                         let mut way = std::mem::take(&mut support.walk);
                         let vanishes = d[jj].iter().fold(0.0f64, |m, &v| {
