@@ -1460,7 +1460,7 @@ impl Lasso {
                         for &l1 in way.iter().rev() {
                             let l2 = l2_of(l1 / self.cfg.l1_ratio);
                             #[cfg(test)]
-                            WALKED.with_borrow_mut(|walked| {
+                            crate::scratch::with_borrow_mut(&WALKED, |walked| {
                                 if let Some(walked) = walked {
                                     walked.push((l1, l2));
                                 }
@@ -1642,7 +1642,7 @@ fn descend(
                 systems = (2 * systems).min(k as u32);
             }
             #[cfg(test)]
-            FACE_STEPS.with_borrow_mut(|steps| {
+            crate::scratch::with_borrow_mut(&FACE_STEPS, |steps| {
                 if let Some(steps) = steps {
                     steps.push((sweep, systems));
                 }
