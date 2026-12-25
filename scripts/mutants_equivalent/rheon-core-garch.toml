@@ -137,3 +137,45 @@ function = "Series::localized"
 mutation = "replace > with >="
 line_has = "if !(fb > 0.0"
 why = "at `fb = 0` the chain still asks `se(cf) ≤ 0.43 · 0`, which no standard error meets"
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/series.rs"
+function = "Series::start"
+mutation = "replace > with >="
+line_has = "if self.buffer.len() > most {"
+why = """at `len == most` the mutant drains no row (`gone` 0): the sum of no weights \
+leaves `w_sum` at the double it was (`forward` is 1 or at least 1/2, never 0) and \
+`dropped` grows by 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/series.rs"
+function = "Series::learn_as"
+mutation = "replace + with *"
+line_has = "let mut h = [0.0; (MAX_K + 2) * (MAX_K + 3) / 2];"
+why = """either `+` made `*` only lengthens the scratch triangle (180 and 252 against \
+105), and only its first `self.h.len()` entries are read or written"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/series.rs"
+function = "Series::learn_as"
+mutation = "replace / with *"
+line_has = "let mut h = [0.0; (MAX_K + 2) * (MAX_K + 3) / 2];"
+why = """`/ 2` made `* 2` only lengthens the scratch triangle (420 against 105), and \
+only its first `self.h.len()` entries are read or written"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/series.rs"
+function = "Series::learn_as"
+mutation = "replace + with *"
+line_has = "let mut sc = [0.0; MAX_K + 2];"
+why = """`MAX_K * 2` is 24 scratch scores against 14, and only the first `n_free` \
+entries, at most 14, are read or written"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/series.rs"
+function = "exact"
+mutation = "replace > with >="
+line_has = "if news > top {"
+why = """the arms agree at `news == top`: the first scales `α` and `γ` by `top / \
+news`, exactly 1, and sets `β` to 0, the second sets `β` to `top − news`, which \
+is +0"""

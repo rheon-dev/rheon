@@ -137,6 +137,7 @@ fn a_snapshot_takes_a_late_rows_residual_at_its_weight() {
 /// `y - pred`; a held row, a row of weight 0, a target absent or with no
 /// prediction adds none. The snapshots the late row is older than take it.
 #[test]
+#[allow(clippy::needless_range_loop)]
 fn a_late_row_adds_each_targets_residual_to_the_snapshots_past_it() {
     let mut c = cfg(2, 2);
     c.decay = Decay::Halflife(f64::INFINITY);

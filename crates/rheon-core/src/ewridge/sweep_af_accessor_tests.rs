@@ -52,6 +52,7 @@ fn the_residual_moments_are_the_weighted_mean_of_squared_errors() {
 /// present on, at their decayed weights, and `None` for a target with no
 /// row. The wrappers' trait read is the same list.
 #[test]
+#[allow(clippy::needless_range_loop)]
 fn a_targets_kish_size_is_over_its_own_rows() {
     let mut data = rows(60, 2, 3, 3);
     for r in &mut data {
