@@ -53,9 +53,9 @@ priority = 90
 # was still running after 1,205 s and the wide exact diagonals after 553 s
 # when a shard's baseline of 1,556 s was cut short, and the baselines of the
 # shards beside it took 6,080 to 9,819 s of a 300-minute stop. Each is the
-# extended form of a faster test that stays
-# (`vol02_student_t_untouched_and_heavy_tail_null_fast` and
-# `the_columns_are_no_farther_from_the_exact_diagonal`).
+# extended form of faster tests that stay
+# (`vol02_gaussian_garch_still_starts` with the `vol02_heavy_tail_null_is_fast_on_*`
+# four, and `the_columns_are_no_farther_from_the_exact_diagonal`).
 #
 # Where a test's name is one that this list holds, `tests/test_tiers.py`
 # finds its `fn`: a renamed test that stayed in the list would otherwise be
