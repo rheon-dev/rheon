@@ -5689,3 +5689,66 @@ function = "Hmm::update_states"
 mutation = "replace += with *="
 line_has = "self.solve_failures += 1;"
 why = """never reached: a factor's update fails only on a step past every number, and the row it follows was read, so it has a finite density under each state (values past 1e100 are missing)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm.rs"
+function = "Hmm::seed_stabilized_with"
+mutation = "replace > with >="
+line_has = "if w > 0.0 {"
+why = """a state of no weight adds 0 times a finite variance to the pooled sum and 0 to its weight"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm.rs"
+function = "Hmm::seed_stabilized_with"
+mutation = "replace match guard c.n_eff() == 0.0 with false"
+line_has = "(Some(c), _) if c.n_eff() == 0.0 => 0.0,"
+why = """a state of no weight adds 0 times a finite variance to the pooled sum and 0 to its weight"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm.rs"
+function = "Hmm::seed_stabilized_with"
+mutation = "replace match guard self.factor_states[s].n_eff() == 0.0 with false"
+line_has = "(None, Some(_)) if self.factor_states[s].n_eff() == 0.0 => 0.0,"
+why = """a state of no weight adds 0 times a finite variance to the pooled sum and 0 to its weight"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm.rs"
+function = "Hmm::seed_stabilized_with"
+mutation = "replace match guard self.diag_states[s].n_eff() == 0.0 with false"
+line_has = "(None, None) if self.diag_states[s].n_eff() == 0.0 => 0.0,"
+why = """a state of no weight adds 0 times a finite variance to the pooled sum and 0 to its weight"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm.rs"
+function = "Hmm::learn_stabilized"
+mutation = "replace > with >="
+line_has = ".map(|&v| if held && v > cap { cap } else { v })"
+why = """at `v == cap` both arms give `cap`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/factor.rs"
+function = "EwFactor::update"
+mutation = "replace > with >="
+line_has = "// `comp::FORGOTTEN` (review 2026-11-23, REG-7).\n        if b > 0.0 && a < crate::comp::FORGOTTEN {"
+why = """`b = w / w_new` is 0, with `w > 0` here, only by underflow, and then `a = w_old / w_new` is 1, which is not below `FORGOTTEN`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/factor.rs"
+function = "EwFactor::update_stabilized"
+mutation = "replace > with >="
+line_has = ");\n        if b > 0.0 && a < crate::comp::FORGOTTEN {"
+why = """`b = w / w_new` is 0, with `w > 0` here, only by underflow, and then `a = w_old / w_new` is 1, which is not below `FORGOTTEN`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/options.rs"
+function = "HmmCfg::validate_extras"
+mutation = "replace * with +"
+line_has = "} else if cp.len() >= d * d {"
+why = """`cp` holds 1, `d * d` or `k * d * d` values here: from 3 features `d + d` and `d / d` are below `d * d`, and a lone value let through makes `len / (d * d)`, 0 blocks, or for `d = 1` a block that is its own non-negative value"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/options.rs"
+function = "HmmCfg::validate_extras"
+mutation = "replace * with /"
+line_has = "} else if cp.len() >= d * d {"
+why = """`cp` holds 1, `d * d` or `k * d * d` values here: from 3 features `d + d` and `d / d` are below `d * d`, and a lone value let through makes `len / (d * d)`, 0 blocks, or for `d = 1` a block that is its own non-negative value"""

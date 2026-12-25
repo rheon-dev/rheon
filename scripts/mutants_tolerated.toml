@@ -1577,3 +1577,32 @@ line_has = "while t * step.abs() > f64::EPSILON * (1.0 + (eta + delta).abs()) {"
 columns = [34]
 kind = "rounding"
 why = """they part at a trial exactly at the threshold, which moves the index by its last bit or not at all"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hmm/factor.rs"
+function = "EwFactor::update"
+mutation = "replace < with <="
+line_has = "// `comp::FORGOTTEN` (review 2026-11-23, REG-7).\n        if b > 0.0 && a < crate::comp::FORGOTTEN {"
+kind = "rounding"
+why = """the two part only at a history share of exactly 2^-52, where the step \
+from the row and the step from the mean part by at most 2 roundings, \
+2^-52 of the larger of |x| and |x - m| (400,000 random inputs)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hmm/factor.rs"
+function = "EwFactor::update_stabilized"
+mutation = "replace < with <="
+line_has = ");\n        if b > 0.0 && a < crate::comp::FORGOTTEN {"
+kind = "rounding"
+why = """the two part only at a history share of exactly 2^-52, where the step \
+from the row and the step from the mean part by at most 2 roundings, \
+2^-52 of the larger of |x| and |x - m| (400,000 random inputs)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hmm/factor.rs"
+function = "EwFactor::lift_sigma"
+mutation = "replace << with >>"
+line_has = "self.sigma *= f64::from_bits(u64::from(1023 + 2 * e) << 52);"
+kind = "loop"
+why = """the factor `4^e` reads as 0, so `sigma` is 0 from the first pass and \
+never reaches the floor the loop waits for"""
