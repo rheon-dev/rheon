@@ -385,3 +385,112 @@ fn the_prior_quadratic_form_is_of_the_covariance_the_step_ages_to() {
         );
     }
 }
+
+/// `n` values of both signs, none zero, a different run of them per `seed`.
+fn values(n: usize, seed: f64) -> Vec<f64> {
+    (0..n)
+        .map(|i| (1.7 * i as f64 + seed).sin() * 3.0 + 0.01)
+        .collect()
+}
+
+/// The lane kernel of the standardization map is `a = sqrt(var) / s_a` and
+/// `c = ((m - hi) + (m_lo - lo)) / s_a`, at every length, the lanes' rest too.
+#[test]
+fn the_standardization_maps_lanes_are_their_definition_at_every_length() {
+    for n in 1..=19 {
+        let var: Vec<f64> = values(n, 0.1).iter().map(|v| v * v).collect();
+        let (m, m_lo) = (values(n, 0.2), values(n, 0.3));
+        let (hi, lo) = (values(n, 0.4), values(n, 0.5));
+        let sa: Vec<f64> = values(n, 0.6).iter().map(|v| v.abs() + 0.5).collect();
+        let (mut a, mut c) = (vec![0.0; n], vec![0.0; n]);
+        map_off1_simd(&var, &m, &m_lo, &hi, &lo, &sa, &mut a, &mut c);
+        for j in 0..n {
+            assert_eq!(a[j], var[j].sqrt() / sa[j], "n {n}, a[{j}]");
+            let want = ((m[j] - hi[j]) + (m_lo[j] - lo[j])) / sa[j];
+            assert_eq!(c[j], want, "n {n}, c[{j}]");
+        }
+    }
+}
+
+/// The gain's lanes: `gain = P z / S`, and `b += gain * error` where the
+/// coefficients take the row.
+#[test]
+fn the_gains_lanes_are_their_definition_at_every_length() {
+    let (s_inn, err) = (3.0, -0.7);
+    for k in 1..=19 {
+        let pz = values(k, 0.2);
+        for learns in [false, true] {
+            let mut gain = vec![0.0; k];
+            let mut beta = values(k, 0.9);
+            crate::shrink::dispatch_simd(GainAndBetaLanes {
+                pz: &pz,
+                gain: &mut gain,
+                beta: learns.then_some(beta.as_mut_slice()),
+                s_inn,
+                err,
+            });
+            let before = values(k, 0.9);
+            for i in 0..k {
+                let g = pz[i] / s_inn;
+                assert_eq!(gain[i], g, "k {k}, gain[{i}]");
+                let want = if learns {
+                    before[i] + g * err
+                } else {
+                    before[i]
+                };
+                assert_eq!(beta[i], want, "k {k}, beta[{i}]");
+            }
+        }
+    }
+}
+
+/// A row is taken out of `P` as `P_ij -= gain_j (P z)_i` below the diagonal
+/// and `gain_i (P z)_j` from it on, in lanes from eight slots.
+#[test]
+fn a_row_is_taken_from_the_covariance_alike_in_lanes_and_without() {
+    for k in 1..=19 {
+        let (gain, pz) = (values(k, 0.2), values(k, 0.7));
+        let mut p = values(k * k, 0.4);
+        let mut want = p.clone();
+        for i in 0..k {
+            for j in 0..k {
+                want[i * k + j] -= if j < i {
+                    gain[j] * pz[i]
+                } else {
+                    gain[i] * pz[j]
+                };
+            }
+        }
+        let before = TAKE_ROW_LANES.with(std::cell::Cell::get);
+        take_the_row(&mut p, &gain, &pz);
+        let lanes = TAKE_ROW_LANES.with(std::cell::Cell::get) - before;
+        assert_eq!(p, want, "k {k}");
+        assert_eq!(lanes, usize::from(k >= 8), "k {k}");
+    }
+}
+
+/// The symmetric matrix-vector product is each row's sum from the left, at
+/// every length: whole tiles of lanes, lanes left over and entries left over.
+#[test]
+fn the_symmetric_product_is_each_rows_sum_from_the_left() {
+    for k in 1..=40 {
+        let z = values(k, 0.3);
+        let raw = values(k * k, 0.8);
+        let mut p = vec![0.0; k * k];
+        for i in 0..k {
+            for j in 0..k {
+                p[i * k + j] = raw[i.max(j) * k + i.min(j)];
+            }
+        }
+        let mut out = vec![0.0; k];
+        matvec_sym(&p, &z, &mut out);
+        for j in 0..k {
+            let want = (0..k).fold(0.0, |s, i| s + p[i * k + j] * z[i]);
+            if k >= 8 {
+                assert_eq!(out[j], want, "k {k}, out[{j}]");
+            } else {
+                assert!((out[j] - want).abs() < 1e-12, "k {k}, out[{j}]");
+            }
+        }
+    }
+}

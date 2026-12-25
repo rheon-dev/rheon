@@ -3976,6 +3976,8 @@ impl pulp::WithSimd for TakeRowLanes<'_> {
 
     #[inline(always)]
     fn with_simd<S: pulp::Simd>(self, simd: S) -> Self::Output {
+        #[cfg(test)]
+        TAKE_ROW_LANES.with(|c| c.set(c.get() + 1));
         let Self { p, gain, pz } = self;
         let k = gain.len();
         assert!(p.len() >= k * k && pz.len() >= k);
@@ -5509,6 +5511,8 @@ thread_local! {
     /// The calls of `Kalman::size_slots_as` that go through the slots one by
     /// one: those its read of the diagonal does not settle.
     static SIZING_LOOPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// The rows taken out of a covariance in SIMD lanes (`take_the_row`).
+    static TAKE_ROW_LANES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]

@@ -289,3 +289,11 @@ line_has = "while t * step.abs() > f64::EPSILON * (1.0 + (eta + delta).abs()) {"
 columns = [34]
 kind = "rounding"
 why = """they part at a trial exactly at the threshold, which moves the index by its last bit or not at all"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "<impl pulp::WithSimd for MatvecSymLanes<'_>>::with_simd"
+mutation = "replace += with *="
+line_has = "v_idx += 4;"
+kind = "loop"
+why = "the tile index stays 0, so a covariance of four lanes' tiles or more is summed for ever"

@@ -83,3 +83,20 @@ crates/rheon-core/src/kalman.rs:3502:20: replace * with / in Kalman::prior_quad
 crates/rheon-core/src/kalman.rs:3502:51: replace < with == in Kalman::prior_quad
 crates/rheon-core/src/kalman.rs:3502:51: replace < with > in Kalman::prior_quad
 crates/rheon-core/src/kalman.rs:3502:51: replace < with <= in Kalman::prior_quad
+crates/rheon-core/src/kalman.rs:3905:58: replace / with % in <impl pulp::WithSimd for MapOff1Lanes<'_>>::with_simd
+crates/rheon-core/src/kalman.rs:3905:58: replace / with * in <impl pulp::WithSimd for MapOff1Lanes<'_>>::with_simd
+crates/rheon-core/src/kalman.rs:3905:38: replace + with - in <impl pulp::WithSimd for MapOff1Lanes<'_>>::with_simd
+crates/rheon-core/src/kalman.rs:3905:38: replace + with * in <impl pulp::WithSimd for MapOff1Lanes<'_>>::with_simd
+crates/rheon-core/src/kalman.rs:3905:48: replace - with + in <impl pulp::WithSimd for MapOff1Lanes<'_>>::with_simd
+crates/rheon-core/src/kalman.rs:3960:32: replace / with % in <impl pulp::WithSimd for GainAndBetaLanes<'_>>::with_simd
+crates/rheon-core/src/kalman.rs:3960:32: replace / with * in <impl pulp::WithSimd for GainAndBetaLanes<'_>>::with_simd
+crates/rheon-core/src/kalman.rs:3988:19: replace > with >= in <impl pulp::WithSimd for TakeRowLanes<'_>>::with_simd
+crates/rheon-core/src/kalman.rs:4008:19: replace > with >= in <impl pulp::WithSimd for TakeRowLanes<'_>>::with_simd
+crates/rheon-core/src/kalman.rs:4033:10: replace >= with < in take_the_row
+crates/rheon-core/src/kalman.rs:4089:19: replace += with *= in <impl pulp::WithSimd for MatvecSymLanes<'_>>::with_simd
+crates/rheon-core/src/kalman.rs:4094:18: replace > with >= in <impl pulp::WithSimd for MatvecSymLanes<'_>>::with_simd
+crates/rheon-core/src/kalman.rs:4094:28: replace > with == in <impl pulp::WithSimd for MatvecSymLanes<'_>>::with_simd
+crates/rheon-core/src/kalman.rs:4094:28: replace > with < in <impl pulp::WithSimd for MatvecSymLanes<'_>>::with_simd
+crates/rheon-core/src/kalman.rs:4094:28: replace > with >= in <impl pulp::WithSimd for MatvecSymLanes<'_>>::with_simd
+crates/rheon-core/src/kalman.rs:4101:26: replace > with >= in <impl pulp::WithSimd for MatvecSymLanes<'_>>::with_simd
+crates/rheon-core/src/kalman.rs:4108:71: replace + with - in <impl pulp::WithSimd for MatvecSymLanes<'_>>::with_simd

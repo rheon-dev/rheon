@@ -970,3 +970,29 @@ why = """`b` is 0 where this is read (`replace < with <=` here), and \
 `0 < 0.5 / p0`, above 0 at every finite `p0 > 0`, differs from \
 `0 < 0.5 * p0` only at `p0 = 2^-1074`, where the two paths make the same \
 plan"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "<impl pulp::WithSimd for TakeRowLanes<'_>>::with_simd"
+mutation = "replace > with >="
+line_has = "if nb > 0 {"
+why = """at `nb = 0` the block runs over empty chunks and no last lane: it \
+writes nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "<impl pulp::WithSimd for TakeRowLanes<'_>>::with_simd"
+mutation = "replace > with >="
+line_has = "if nf > 0 {"
+why = """at `nf = 0` the block runs over empty chunks and no last lane: it \
+writes nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "<impl pulp::WithSimd for MatvecSymLanes<'_>>::with_simd"
+mutation = "replace > with >="
+line_has = "if rem_v > 0 || nt > 0 {"
+why = """both `>` on the line: with either test always true, a product with \
+no lane and no entry left over makes one more pass over the rows, in which \
+every write is guarded by `rem_v > 0` or `> 1` or `> 2` or is over `0..nt`, \
+so nothing reaches `out`"""
