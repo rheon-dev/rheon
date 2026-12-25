@@ -143,7 +143,7 @@ fn a_target_is_read_from_its_min_weight_on() {
     for (min_weight, ready) in [(300.0, true), (300.5, false)] {
         let c = HoeffdingTreeRegressorCfg {
             min_weight,
-            leaf_interval: vec![0.5, 0.9],
+            leaf_interval: vec![0.5, 0.8, 0.9],
             leaf_quantiles: Some(Default::default()),
             ..cfg()
         };
@@ -155,21 +155,27 @@ fn a_target_is_read_from_its_min_weight_on() {
         let Some(Extra::LeafInterval { values }) = read.extra else {
             panic!("intervals: {:?}", read.extra);
         };
-        assert_eq!(values.len(), 8);
-        assert!(values[..4].iter().all(|v| v.is_finite()), "{values:?}");
-        assert_eq!(values[4..].iter().all(|v| v.is_finite()), ready);
-        assert_eq!(values[4..].iter().all(|v| v.is_nan()), !ready);
+        // Two targets, three coverages, two bounds each.
+        assert_eq!(values.len(), 12);
+        assert!(values[..6].iter().all(|v| v.is_finite()), "{values:?}");
+        assert_eq!(values[6..].iter().all(|v| v.is_finite()), ready);
+        assert_eq!(values[6..].iter().all(|v| v.is_nan()), !ready);
         assert_eq!(m.predict_scales(&x)[1].is_finite(), ready);
         let (pred, lo, hi) = m.predict_interval(&x, 0.9)[1];
         assert_eq!(pred.is_finite(), ready);
         assert_eq!(lo < hi, ready);
-        // Without intervals, the other read.
+        // Without intervals: the other read, and the step that learns as
+        // it walks.
         let c = HoeffdingTreeRegressorCfg {
             min_weight,
             ..cfg()
         };
-        let plain = grown(c, 600, 1.0).predict(&x, 1.0);
-        assert_eq!(plain.pred[1].is_finite(), ready, "{min_weight}");
+        let mut plain = grown(c, 600, 1.0);
+        let read = plain.predict(&x, 1.0);
+        assert_eq!(read.pred[1].is_finite(), ready, "{min_weight}");
+        let step = plain.step(&x, &[Some(1.0), Some(1.0)], 1.0, 1.0);
+        assert!(step.pred[0].is_finite());
+        assert_eq!(step.pred[1].is_finite(), ready, "{min_weight}");
     }
 }
 
@@ -406,5 +412,22 @@ fn a_schema_72_schedule_moves_onto_the_observers_rows() {
             (leaf.last_split_attempt, leaf.last_split_attempt_w2),
             (moved, moved)
         );
+    }
+}
+
+/// Both ways through a step cut at the same weight: the smallest one a row
+/// learns with teaches the tree with intervals as without.
+#[test]
+fn the_smallest_learning_weight_is_learned_with_intervals_as_without() {
+    for levels in [vec![], vec![0.9]] {
+        let c = HoeffdingTreeRegressorCfg {
+            leaf_interval: levels.clone(),
+            leaf_quantiles: (!levels.is_empty()).then(Default::default),
+            ..cfg()
+        };
+        let mut m = HoeffdingTreeRegressor::new(c).unwrap();
+        m.step(&[0.1, 0.2], &[Some(1.0), Some(2.0)], 1.0, f64::MIN_POSITIVE);
+        assert_eq!(m.n_eff(), f64::MIN_POSITIVE, "{levels:?}");
+        assert_eq!(m.trees[0].leaves[0].stats.n, f64::MIN_POSITIVE);
     }
 }

@@ -486,3 +486,24 @@ function = "RegTree::attempt_split"
 mutation = "replace < with <="
 line_has = "&& (next_depth as usize) < max_d"
 why = """The mutant also sizes radii for children born at `max_depth`. `RegLeaf::new` keeps none for a leaf that deep, so they are dropped."""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor.rs"
+function = "<impl OnlineModel for HoeffdingTreeRegressor>::step_row_into"
+mutation = "replace > with >="
+line_has = "tree.target_weight >= self.cfg.min_weight && tree.target_weight > 0.0;"
+why = """A tree whose target weight is 0 has learned no row, so its one leaf holds none, and `predict_leaf` returns NaN for such a leaf: the value the line's false branch pushes."""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor.rs"
+function = "<impl OnlineModel for HoeffdingTreeRegressor>::restore"
+mutation = "replace < with <="
+line_has = "if s.schema_version < 74 {"
+why = """The two differ at schema 74 alone, which no release carried and `SCHEMA_VERSION` has passed: `check_schema` refuses it before this line."""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_regressor.rs"
+function = "<impl OnlineModel for HoeffdingTreeRegressor>::restore"
+mutation = "replace * with /"
+line_has = "(w_at * (w2_obs / w_obs)).clamp(0.0, w2_obs)"
+why = """Every schema that reaches here (before 73, the only loadable ones below 74) had `seed_w2` set each slot's `w2` to its weight just above, and `total_w_w2` adds both over the same slots in the same order, so `w2_obs / w_obs` is exactly 1."""
