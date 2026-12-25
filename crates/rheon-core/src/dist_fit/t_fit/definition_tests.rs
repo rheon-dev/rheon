@@ -10,6 +10,7 @@ fn packed(m: &Mat) -> [f64; 6] {
 /// The score is the log density's derivative and the observed information
 /// the score's, negated: by central differences.
 #[test]
+#[allow(clippy::needless_range_loop)]
 fn a_rows_score_and_observed_information_are_the_log_densitys_derivatives() {
     let theta = [0.3, -0.2, 0.15];
     let h = 1e-5;
@@ -38,6 +39,7 @@ fn a_rows_score_and_observed_information_are_the_log_densitys_derivatives() {
 /// The expected information is the mean of the score's outer product over
 /// the density, by a midpoint sum.
 #[test]
+#[allow(clippy::needless_range_loop)]
 fn the_expected_information_is_the_scores_mean_outer_product() {
     let theta = [0.3, -0.2, 0.15];
     let mut sum = [[0.0; 3]; 3];
@@ -194,7 +196,7 @@ fn the_lattice_information_is_the_mean_over_two_grid_phases() {
         for k in -400..=400 {
             let y = th[0] + (f64::from(k) + phase) * h;
             let p = 0.5 * bin_log(y, &th, h).exp();
-            if !(p > 1e-13) {
+            if p.is_nan() || p <= 1e-13 {
                 continue;
             }
             let g = bin_score(y, &th, h);
@@ -438,7 +440,7 @@ fn the_lattice_informations_tails_are_completed() {
             for k in -20_000..=20_000 {
                 let y = th[0] + (f64::from(k) + phase) * h;
                 let p = 0.5 * bin_log(y, &th, h).exp();
-                if !(p > 1e-17) {
+                if p.is_nan() || p <= 1e-17 {
                     continue;
                 }
                 let g = bin_score(y, &th, h);

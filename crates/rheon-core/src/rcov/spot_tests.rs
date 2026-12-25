@@ -266,6 +266,7 @@ fn equal_stamps_add_their_products_and_no_clock() {
 /// matrix with the negative one dropped, and the flag says so on those rows
 /// alone. The sums under it are not clipped.
 #[test]
+#[allow(clippy::needless_range_loop)]
 fn an_indefinite_reading_is_clipped_and_says_so() {
     let (ts, mut xs) = stream(2, 300, 11);
     // Returns that bounce back, as a price with noise in it gives.

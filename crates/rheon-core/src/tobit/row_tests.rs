@@ -283,6 +283,7 @@ const EMPTY: Sums = Sums {
 /// as they were, and counted a solve failure. Each row is within the input
 /// bound of 1e100; each sum is one a saved state may hold.
 #[test]
+#[allow(clippy::type_complexity)]
 fn a_row_that_would_pass_the_largest_double_is_left_out() {
     let full = Sums {
         gram: f64::MAX,

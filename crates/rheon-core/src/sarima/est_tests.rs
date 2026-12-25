@@ -2350,6 +2350,7 @@ fn diag(d: &[f64]) -> Vec<f64> {
 /// pulled-back curvature with a negative diagonal. A diagonal of 0, and an
 /// untransformed factor outside the circle, are kept.
 #[test]
+#[allow(clippy::type_complexity)]
 fn a_saved_run_is_pulled_back_or_refused() {
     let shape = Shape {
         k: 2,

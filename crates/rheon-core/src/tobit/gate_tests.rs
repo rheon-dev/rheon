@@ -91,6 +91,7 @@ fn two_r_by_definition(s_c: f64, s_d: f64, a_p: f64, lo: Option<f64>, hi: Option
 /// 0, or on one side of it), and on none: a region 6 to 8 spreads out in
 /// either tail keeps its digits, which `1 − P(below) − P(above)` would not.
 #[test]
+#[allow(clippy::type_complexity)]
 fn a_point_of_the_gates_divergence_is_the_censored_normals() {
     // (δ, ε, lo, hi, a_p)
     let cases: [(f64, f64, Option<f64>, Option<f64>, f64); 13] = [
@@ -421,6 +422,7 @@ fn a_spread_past_the_exponentials_range_reads_infinite() {
 /// integral then keeps its accuracy, a few parts in 10⁶, where without a split
 /// there it is wrong by parts in 10³.
 #[test]
+#[allow(clippy::type_complexity)]
 fn the_panels_are_split_where_a_limit_is_crossed() {
     let cases: [(f64, f64, f64, Option<f64>, Option<f64>); 4] = [
         (0.5, 40.0, 20.0, Some(10.0), None),
