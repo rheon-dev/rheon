@@ -9,10 +9,3 @@ crates/rheon-core/src/tagged.rs:417:9: replace <impl de::MapAccess<'de> for Acce
 crates/rheon-core/src/tagged.rs:417:9: replace <impl de::MapAccess<'de> for Access<A>>::size_hint -> Option<usize> with Some(0)
 crates/rheon-core/src/tagged.rs:417:9: replace <impl de::MapAccess<'de> for Access<A>>::size_hint -> Option<usize> with Some(1)
 crates/rheon-core/src/tagged.rs:437:9: replace <impl de::VariantAccess<'de> for Access<A>>::unit_variant -> Result<(), A::Error> with Ok(())
-crates/rheon-core/src/runs.rs:81:9: replace Runs::fits -> bool with true
-crates/rheon-core/src/runs.rs:81:9: replace Runs::fits -> bool with false
-crates/rheon-core/src/runs.rs:81:18: replace || with && in Runs::fits
-crates/rheon-core/src/runs.rs:81:55: replace && with || in Runs::fits
-crates/rheon-core/src/runs.rs:81:35: replace == with != in Runs::fits
-crates/rheon-core/src/runs.rs:81:77: replace || with && in Runs::fits
-crates/rheon-core/src/runs.rs:81:93: replace == with != in Runs::fits
