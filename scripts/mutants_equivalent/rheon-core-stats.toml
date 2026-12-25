@@ -122,11 +122,3 @@ line_has = "if !pred.is_finite()\n            || !y.is_finite()"
 columns = [13]
 why = """a `pred` or `y` that is not finite fails `held` too, `w (2v)²` being \
 infinite or no number at any weight above 0, so the row is left out either way"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/stats.rs"
-function = "SlotMetrics::update_with"
-mutation = "replace || with &&"
-line_has = "|| !y.is_finite()"
-why = """a prediction or target that is not finite fails `held` two lines below, whose \
-square times any weight is not finite, so the row is aged and not scored either way"""
