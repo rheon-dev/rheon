@@ -121,6 +121,9 @@ fn a_row_adds_its_share_of_the_weight_or_nothing() {
         assert_eq!(s.take(a, b, 1.0), 0.0);
         assert_eq!(s, before);
     }
+    // A gradient and Hessian whose product, not whose sum, leaves the range.
+    let mut t = GradHessStats::default();
+    assert_eq!(t.take(1e200, 1e200, 1.0), 1.0);
     // The bin of one Hessian never reads a row's own.
     assert_eq!(BinStats::take(&mut g, f64::NAN, 1.0, 1.0), 0.0);
     assert!(BinStats::take(&mut g, 1.0, f64::NAN, 1.0) > 0.0);
