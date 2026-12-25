@@ -1,0 +1,8 @@
+[[equivalent]]
+file = "crates/rheon-core/src/fm.rs"
+function = "Fm::shift"
+mutation = "replace > with >="
+line_has = "        if pair > 0.0 {"
+why = """before the pairs' unit is known the latents are the draws over the \
+features' scales, so the slopes the kernel would add are finite, and times a \
+unit of 0 they are 0, as the slopes left unfilled are"""

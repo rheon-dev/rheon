@@ -1,8 +1,3 @@
-crates/rheon-core/src/fm.rs:934:17: replace > with >= in Fm::shift
-crates/rheon-core/src/fm.rs:950:20: replace &= with |= in Fm::shift
-crates/rheon-core/src/fm.rs:952:19: replace && with || in Fm::shift
-crates/rheon-core/src/fm.rs:974:27: replace > with >= in Fm::gains
-crates/rheon-core/src/fm.rs:985:13: delete match arm LearningRate::InvScaling{power:1.0} in Fm::gains
 crates/rheon-core/src/fm.rs:986:68: replace / with % in Fm::gains
 crates/rheon-core/src/fm.rs:986:68: replace / with * in Fm::gains
 crates/rheon-core/src/fm.rs:989:28: replace / with % in Fm::gains

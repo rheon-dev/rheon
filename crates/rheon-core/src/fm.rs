@@ -982,7 +982,7 @@ impl Fm {
         );
         let lr = self.cfg.learning_rate;
         let rate = match self.cfg.schedule {
-            LearningRate::InvScaling { power: 1.0 } => lr / (1.0 + held / unit),
+            LearningRate::InvScaling { power: 1.0 } => by_one(lr / (1.0 + held / unit)),
             LearningRate::InvScaling { power } => lr / (1.0 + held / unit).powf(power),
             _ => lr,
         };
@@ -1412,3 +1412,25 @@ impl OnlineModel for Fm {
 #[cfg(test)]
 #[path = "fm/mutant_state_tests.rs"]
 mod mutant_state_tests;
+
+/// The rate of `inv_scaling` at power 1, counted under test: `powf(1.0)`
+/// gives the same bits, so only the count tells which arm ran
+/// (`fm/mutant_shift_tests.rs`).
+#[inline(always)]
+fn by_one(rate: f64) -> f64 {
+    #[cfg(test)]
+    {
+        BY_ONE.with(|c| c.set(c.get() + 1));
+    }
+    rate
+}
+
+// How many times this thread has taken the rate at power 1 without `powf`.
+#[cfg(test)]
+thread_local! {
+    static BY_ONE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+#[path = "fm/mutant_shift_tests.rs"]
+mod mutant_shift_tests;

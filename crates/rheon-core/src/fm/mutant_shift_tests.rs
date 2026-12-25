@@ -1,0 +1,101 @@
+//! A move of the centres and a target's gains (mutation testing of
+//! `Fm::shift` and `Fm::gains`).
+
+use super::*;
+
+/// A two-feature model of one factor, its latents and pairs' unit as given.
+fn pairs(v: f64, pair: f64) -> Fm {
+    let mut m = Fm::new(FmCfg {
+        n_features: 2,
+        n_factors: 1,
+        ..FmCfg::default()
+    })
+    .unwrap();
+    m.latent[0] = vec![v, v];
+    m.target[0].pair = pair;
+    m
+}
+
+fn moved(m: &Fm, shift: [f64; 2], beta: [f64; 3]) -> [f64; 3] {
+    let mut out = beta;
+    m.shift(0, &shift, &[], &mut Vec::new(), &mut Vec::new(), &mut out);
+    out
+}
+
+/// A move of the centres leaves the weights where the moved level would not
+/// be a double, and where a moved weight would not.
+#[test]
+fn a_move_that_would_leave_the_doubles_leaves_the_weights() {
+    // An ordinary move, for scale: each weight gains the other's pair times
+    // its move, and the level `κ (w + U/2)`.
+    let m = pairs(2.0, 1.0);
+    assert_eq!(moved(&m, [0.5, 0.25], [1.0, 3.0, 5.0]), [4.25, 4.0, 7.0]);
+    // The level overflows while each weight stays finite.
+    let m = pairs(0.0, 0.0);
+    let beta = [0.0, 1e300, 1e300];
+    assert_eq!(moved(&m, [1e10, 1e10], beta), beta);
+    // A weight overflows while the level, at half the slopes' move, stays
+    // finite: `v² · 0.5 = 1e308` added to a weight of 1e308.
+    let m = pairs(2e154, 1.0);
+    let beta = [0.0, 1e308, 1e308];
+    assert_eq!(moved(&m, [0.25, 0.25], beta), beta);
+}
+
+/// `inv_scaling` at its power of 1 takes the rate without `powf`; at another
+/// power it takes `powf`.
+#[test]
+fn the_rate_at_power_one_is_taken_without_powf() {
+    for (power, taken) in [(1.0, 1), (0.5, 0)] {
+        let mut m = Fm::new(FmCfg {
+            n_features: 2,
+            n_factors: 2,
+            schedule: LearningRate::InvScaling { power },
+            ..FmCfg::default()
+        })
+        .unwrap();
+        let before = BY_ONE.with(std::cell::Cell::get);
+        m.step(&[0.5, -0.5], &[Some(1.0)], 1.0, 1.0);
+        assert_eq!(
+            BY_ONE.with(std::cell::Cell::get) - before,
+            taken,
+            "power {power}"
+        );
+    }
+}
+
+/// After a gap that forgets every row, a heavy row is one row's weight: the
+/// target's bound holds it at the variance it would double, not at the
+/// weight the rows before it had.
+#[test]
+fn after_a_gap_that_forgets_the_bound_reads_the_rows_own_weight() {
+    let mut m = Fm::new(FmCfg {
+        n_features: 2,
+        n_factors: 2,
+        decay: Decay::Halflife(10.0),
+        ..FmCfg::default()
+    })
+    .unwrap();
+    for i in 0..300 {
+        let t = f64::from(i);
+        let y = if i % 2 == 0 { 1.0 } else { -1.0 };
+        m.step(&[t.sin(), t.cos()], &[Some(y)], 1.0, 1.0);
+    }
+    let t = m.target[0].clone();
+    assert!(t.known());
+    let (before, sd) = (m.w_target[0], t.var.sqrt());
+    // The gap's factor is 0; the row weighs 100, and is 2 spreads out.
+    let y = t.mean + 2.0 * sd;
+    m.step(&[0.5, -0.5], &[Some(y)], 1e6, 100.0);
+    // The history keeps one row's weight: what the rows had, under 100.
+    let held = before.min(100.0);
+    let new = 100.0 / (held + 100.0);
+    // `ν d² > s²` with `ν = new`: read at `m + s/√ν`, the mean moving by
+    // `ν` of that.
+    assert!(new * 4.0 > 1.0, "past the bound");
+    let want = t.mean + new.sqrt() * sd;
+    assert!(
+        (m.target[0].mean - want).abs() < 1e-12,
+        "{} against {want}",
+        m.target[0].mean
+    );
+}
