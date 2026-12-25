@@ -237,13 +237,15 @@ fn arma(phi: f64, theta: f64, s: usize, n: usize, seed: u64, weight: f64) -> Buf
 /// l_reduced) kish / W` reaches χ²₂'s point at `0.001 / (j (j + 1))`, which
 /// rises with `j`; so the start passes at the last try whose point it
 /// reaches and not at the next.
-fn pair_at_its_cut(full: Shape, reduced: Shape, buf: &Buffer, n: usize) {
+fn pair_at_its_cut(full: Shape, buf: &Buffer, n: usize) {
     let Ok(a) = fit(&full, buf, 1e9, 1) else {
         panic!("the pair is not kept at the first try");
     };
     let loglik = -0.5 * a.v * a.sigma2.ln();
-    let beta = ols(&reduced, buf, &[]);
-    let without = best_loglik(&reduced, buf, &vec![1.0; reduced.n()], &beta, &[]).unwrap();
+    // Removing the pair leaves white noise: nothing to fit.
+    let squares: f64 = buf.w.iter().zip(&buf.weight).map(|(y, w)| w * y * y).sum();
+    let total: f64 = buf.weight.iter().sum();
+    let without = -0.5 * total * (squares / total).ln();
     let kish = n as f64;
     let lr = 2.0 * (loglik - without) * kish / a.v;
     let cut = |j: u32| -2.0 * (0.001 / (f64::from(j) * f64::from(j + 1))).ln();
@@ -263,9 +265,9 @@ fn the_pair_test_keeps_a_pair_where_the_rows_support_it() {
     // An ARMA(1, 1) near cancellation, at weights of 2 to hold the
     // statistic's scale to Kish's count.
     let buf = arma(0.55, -0.15, 1, 160, 5, 2.0);
-    pair_at_its_cut(shape(0, 1, 1, 0, 0), shape(0, 0, 0, 0, 0), &buf, 160);
+    pair_at_its_cut(shape(0, 1, 1, 0, 0), &buf, 160);
     let buf = arma(0.55, -0.15, 4, 160, 8, 2.0);
-    pair_at_its_cut(shape(0, 0, 0, 1, 1), shape(0, 0, 0, 0, 0), &buf, 160);
+    pair_at_its_cut(shape(0, 0, 0, 1, 1), &buf, 160);
     // White noise supports no pair: removing both leaves it as it is.
     for (seed, s, full) in [(3, 1, shape(0, 1, 1, 0, 0)), (4, 4, shape(0, 0, 0, 1, 1))] {
         let buf = arma(0.0, 0.0, s, 120, seed, 1.0);
@@ -647,41 +649,30 @@ fn a_buffer_at_its_cap_drops_its_oldest_entry() {
 #[test]
 fn a_failed_start_is_tried_again_on_its_schedule() {
     let shape = shape(0, 1, 0, 0, 0);
-    for (cap, decays, weights) in [
-        (1000, false, [1.0; 40]),
-        (10, false, [1.0; 40]),
-        (1000, true, [1.0; 40]),
-    ] {
+    // Counting rows from 1, at a floor of 2. Unit weights: Kish's count is
+    // the rows held, so tries at 3, 5 (4.5), 8 (7.5), 12, 18 and 27. Under
+    // a cap of 10 the count stops there, and after 8 a try comes each time
+    // 5 rows have turned over. Weights of 1.25 to the row under a decay:
+    // the count settles at 9, so after 3, 5 and 9 a try comes once the rows
+    // since are half those held.
+    let cases: [(usize, bool, f64, &[usize]); 3] = [
+        (1000, false, 1.0, &[3, 5, 8, 12, 18, 27]),
+        (10, false, 1.0, &[3, 5, 8, 13, 18, 23, 28, 33, 38]),
+        (1000, true, 1.25, &[3, 5, 9, 18, 36]),
+    ];
+    for (cap, decays, growth, rows) in cases {
         let mut est = Est::new();
         let at = gate(2.0, cap, decays);
-        let (mut since, mut next, mut tries) = (0u64, 0.0_f64, 0u32);
-        let mut held: Vec<f64> = Vec::new();
-        for (i, &weight) in weights.iter().enumerate() {
-            // A decayed buffer's weights settle: hold Kish's count down.
-            let weight = if decays {
-                weight * 1.25_f64.powi(i as i32)
-            } else {
-                weight
-            };
-            est.buffer(&shape, Some(0.0), weight, None, &at);
-            held.push(weight);
-            if held.len() > cap {
-                held.remove(0);
+        let mut tried = Vec::new();
+        for row in 1..=40 {
+            let before = est.tries;
+            est.buffer(&shape, Some(0.0), f64::powi(growth, row as i32), None, &at);
+            if est.tries != before {
+                assert_eq!((est.tries, est.since), (before + 1, 0));
+                tried.push(row);
             }
-            since += 1;
-            let sw: f64 = held.iter().sum();
-            let kish = sw * sw / held.iter().map(|w| w * w).sum::<f64>();
-            let turned = (held.len() >= cap && since as f64 >= 0.5 * cap as f64)
-                || (decays && since as f64 >= 0.5 * held.len() as f64);
-            if kish > 2.0 && (kish >= next || turned) {
-                since = 0;
-                next = 1.5 * kish;
-                tries += 1;
-            }
-            assert_eq!(est.tries, tries, "cap {cap}, decays {decays}, row {i}");
-            assert_eq!(est.since, since, "cap {cap}, decays {decays}, row {i}");
         }
-        assert!(tries > 3, "{tries}");
+        assert_eq!(tried, rows, "cap {cap}, decays {decays}");
     }
 }
 
@@ -729,7 +720,14 @@ fn the_start_does_not_depend_on_the_units_of_its_series() {
     };
     let (beta, phi, sigma2) = at(1.0, 1.0);
     let big = 2.0f64.powi(100);
-    for (cx, cy) in [(big, 1.0), (1.0 / big, 1.0), (1.0, big), (1.0, 1.0 / big)] {
+    let volume = 2.0f64.powi(30);
+    for (cx, cy) in [
+        (big, 1.0),
+        (1.0 / big, 1.0),
+        (1.0, big),
+        (1.0, 1.0 / big),
+        (volume, 1.0),
+    ] {
         let (b, p, s) = at(cx, cy);
         near(b, beta, 1e-6, "beta");
         near(p, phi, 1e-6, "phi");
@@ -815,7 +813,113 @@ fn a_constant_target_beside_varying_regressors_converges() {
             let x = [normal(&mut s), normal(&mut s)];
             buf.push(3.0, 1.0, Some(&x), 2);
         }
+        let a = fit(&shape, &buf, 1e9, 1).unwrap_or_else(|why| panic!("seed {seed}: {why:?}"));
+        // The level is carried by the autoregression, at 1.
+        assert!((a.par[2] - 1.0).abs() < 1e-3, "seed {seed}: {}", a.par[2]);
+    }
+}
+
+/// The start's verdict and estimates of `y` on regressors `x`, the
+/// regressors multiplied by `scale`: each coefficient read back in units of
+/// 1.
+fn fit_at_scale(
+    shape: &Shape,
+    x: &[Vec<f64>],
+    y: &[f64],
+    scale: f64,
+) -> Result<Vec<f64>, SarimaWait> {
+    let mut buf = Buffer::default();
+    for (row, &v) in x.iter().zip(y) {
+        let row: Vec<f64> = row.iter().map(|r| r * scale).collect();
+        buf.push(v, 1.0, Some(&row), shape.k);
+    }
+    fit(shape, &buf, MAX_SE, 1).map(|a| {
+        let mut out: Vec<f64> = a.par;
+        for beta in &mut out[..shape.k] {
+            *beta *= scale;
+        }
+        out.push(a.sigma2);
+        out
+    })
+}
+
+/// A volume or a notional, 2^30 times a regressor of spread 1, starts as
+/// that regressor does: the same verdict and the same fit.
+fn a_start_does_not_depend_on_a_volume_scale(shape: Shape, n: usize, seeds: u64) {
+    for seed in 1..=seeds {
+        let mut s = seed;
+        let (mut x, mut y) = (Vec::new(), Vec::new());
+        let mut last = normal(&mut s);
+        for _ in 0..n {
+            let row: Vec<f64> = (0..shape.k).map(|_| 3.0 + normal(&mut s)).collect();
+            let e = normal(&mut s);
+            y.push(0.8 * row.iter().sum::<f64>() + e + 0.9 * last);
+            x.push(row);
+            last = e;
+        }
+        let one = fit_at_scale(&shape, &x, &y, 1.0);
+        let volume = fit_at_scale(&shape, &x, &y, 2.0f64.powi(30));
+        match (&one, &volume) {
+            (Ok(a), Ok(b)) => {
+                for (got, want) in b.iter().zip(a) {
+                    near(*got, *want, 1e-6, "estimate");
+                }
+            }
+            _ => assert_eq!(volume, one, "seed {seed}"),
+        }
+    }
+}
+
+#[test]
+fn a_moving_average_start_on_a_volume_does_not_depend_on_its_scale() {
+    a_start_does_not_depend_on_a_volume_scale(shape(1, 0, 1, 0, 0), 200, 12);
+}
+
+#[test]
+fn a_seasonal_start_on_two_volumes_does_not_depend_on_their_scale() {
+    a_start_does_not_depend_on_a_volume_scale(shape(2, 0, 1, 0, 1), 60, 40);
+}
+
+/// A dummy that is 1 on half the rows against a target that is too: both of
+/// one spread, and the start converges.
+#[test]
+fn a_dummy_and_a_target_of_the_same_spread_converge() {
+    let shape = shape(1, 0, 1, 0, 0);
+    for seed in 1..=10 {
+        let mut s = seed;
+        let mut halves = || {
+            let mut v: Vec<f64> = (0..100).map(|i| f64::from(u8::from(i < 50))).collect();
+            for i in (1..v.len()).rev() {
+                let j = (lcg(&mut s) * (i + 1) as f64) as usize;
+                v.swap(i, j);
+            }
+            v
+        };
+        let (x, y) = (halves(), halves());
+        let mut buf = Buffer::default();
+        for (&x, &y) in x.iter().zip(&y) {
+            buf.push(y, 1.0, Some(&[x]), 1);
+        }
         let got = fit(&shape, &buf, 1e9, 1).map(|_| ());
-        assert_eq!(got, Ok(()), "seed {seed}");
+        assert_ne!(got, Err(SarimaWait::NotConverged), "seed {seed}");
+    }
+}
+
+/// A moving average about a level read through a constant regressor of 1
+/// converges: the regressor has no spread to take a unit from.
+#[test]
+fn a_moving_average_about_a_constant_regressor_converges() {
+    let shape = shape(1, 0, 1, 0, 0);
+    for seed in 1..=170 {
+        let mut s = seed;
+        let mut buf = Buffer::default();
+        let mut last = normal(&mut s);
+        for _ in 0..60 {
+            let e = normal(&mut s);
+            buf.push(0.8 + e + 0.9 * last, 1.0, Some(&[1.0]), 1);
+            last = e;
+        }
+        let got = fit(&shape, &buf, 0.5, 1).map(|_| ());
+        assert_ne!(got, Err(SarimaWait::NotConverged), "seed {seed}");
     }
 }

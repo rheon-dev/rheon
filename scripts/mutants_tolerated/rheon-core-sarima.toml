@@ -32,49 +32,6 @@ grow at most as 2^order: one of them is not finite only at an order past \
 [[tolerated]]
 file = "crates/rheon-core/src/sarima/est.rs"
 function = "fit"
-mutation = "replace > with =="
-line_has = "if sd_x[m] > 0.0 && sd_w > 0.0 {"
-columns = [20, 34]
-kind = "below-error"
-why = """the optimizer's unit of a regressor's coefficient, its finite-difference step and convergence scale, is then 1: over 360 fits with regressors scaled from 2^-100 to 2^100, constant or 0, every verdict was the same and no estimate moved by more than 8e-13 of itself"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/sarima/est.rs"
-function = "fit"
-mutation = "replace > with <"
-line_has = "if sd_x[m] > 0.0 && sd_w > 0.0 {"
-columns = [20, 34]
-kind = "below-error"
-why = """as above, the unit is 1: every verdict the same, no estimate moved by more than 8e-13 of itself"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/sarima/est.rs"
-function = "fit"
-mutation = "replace > with >="
-line_has = "if sd_x[m] > 0.0 && sd_w > 0.0 {"
-columns = [20]
-kind = "below-error"
-why = """differs only for a regressor that never varies, whose unit is then infinite: the finite-difference Hessian is not finite and the Gauss-Newton one is taken instead; no verdict differed and no estimate moved by more than 8e-15 of itself over 80 fits with a constant or 0 regressor"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/sarima/est.rs"
-function = "fit"
-mutation = "replace / with %"
-line_has = "units[m] = sd_w / sd_x[m];"
-kind = "below-error"
-why = """another unit for the regressor's coefficient: every verdict the same, and no estimate moved by more than 8e-13 of itself over 360 fits"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/sarima/est.rs"
-function = "fit"
-mutation = "replace / with *"
-line_has = "units[m] = sd_w / sd_x[m];"
-kind = "below-error"
-why = """another unit for the regressor's coefficient: every verdict the same, and no estimate moved by more than 8e-13 of itself over 360 fits"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/sarima/est.rs"
-function = "fit"
 mutation = "replace < with <="
 line_has = "if lr.is_nan() || lr < pair_lr_cut(j) {"
 kind = "tie"
