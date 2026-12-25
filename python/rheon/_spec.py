@@ -785,6 +785,16 @@ _RENAMED_IN = {
     "corrchange": {"span_rows": "window_rows", "reset_on_flag": "change_action"},
 }
 
+#: A builder's keywords that were dropped, and what does their work now
+#: (docs/PLAN.md task 902).
+_DROPPED_IN = {
+    "fm": {
+        "clip_gradient": "each row's step is already held to the row's own error",
+        "init_std": "init_scale took its place, the pairs' share of the score at the start in "
+        "the target's standard deviations",
+    },
+}
+
 #: The keywords of the functions that run a stream that task 196 renamed
 #: (docs/PLAN.md §18, N2): ``chunk_size`` is Polars' name on the call it
 #: feeds, ``collect_batches(chunk_size=)``. :func:`_renamed_keywords`
@@ -857,6 +867,9 @@ def _keyword_problem(
                     f"Use {new}."
                 )
             )
+            return
+        if (why := _DROPPED_IN.get(builder, {}).get(key)) is not None:
+            problems.append(TypeError(f"{who}: {builder}() takes no {key}: {why}. Remove {key}."))
             return
         problems.append(
             TypeError(
@@ -1953,7 +1966,12 @@ def ewridge(
         Name of a parent spec in the same :class:`~rheon.polars.ModelBank`
         whose causal coefficients act as a row-varying prior mean, paired with
         ``prior_weight``. The parent runs first in topological order so
-        predictions on row ``t`` never see row ``t``'s target. Parent and
+        predictions on row ``t`` never see row ``t``'s target. The parent
+        gives a target's coefficients only where it would itself predict from
+        them: past its own ``min_weight`` and ``min_settled_frac``, and with
+        its noise gate (its own ``max_error_inflation``) open. Until then,
+        and whenever that gate shuts again, the child has no prior and is
+        its plain fit, withheld where the same spec alone is. Parent and
         child must share identical ``targets``, ``features``, and
         ``fit_intercept``; the parent must have a single decay and ridge slot
         and an embargo / label clock at least as strict as the child's (and
@@ -1967,7 +1985,7 @@ def ewridge(
         ``τ m D_prior (β - β_parent)`` on the sum scale (in standardized units
         when ``standardize = True``), so a factor on every weight moves no
         fit. Sets default ``min_weight = 0`` so
-        targets can serve the parent's coefficients from row 0 (falling back
+        targets can serve a ready parent's coefficients from row 0 (falling back
         to the row-per-unknown floor whenever the parent provides no prior).
         Under finite decay, data weight ages to the predicted row's clock
         while ``prior_weight`` stays constant, triggering an extra solve if
@@ -2340,13 +2358,28 @@ def rls(
     :mod:`rheon.spec`. Here ``min_weight`` counts decayed weight on rows where
     every target is present (rows with any null target are predicted for all
     targets and learned for none because the factor ``R`` is shared), while
-    ``weight_sum`` counts all rows. The noise gate is on by default: a row is
-    served once Kish's size of the learned rows exceeds ``2 k_total + 1``
-    (``max_error_inflation = sqrt(2)`` on the bound), and no ``min_weight``
-    floor is set beside it. On unit weights the first three rows served read
-    a squared error of 0.6 to 0.75 of the noise, where a floor of ``k_total``
-    rows served 1.3 to 2.5; after a gap long enough for ``delta``'s prior to
-    have faded, the gate withholds the rows that would read 1.6 to 6.5.
+    ``weight_sum`` counts all rows. The noise gate is on by default, as a
+    start gate: rows are served from the first where
+
+    .. code-block:: text
+
+        sqrt(1 + e / (N - e - 1)) < max_error_inflation     default sqrt(2): N > 2 e + 1
+        N = sum of min(1, w / w̄) over the rows learned since the fit started
+
+    and the gate stays open until a reset starts the fit again. ``N`` is not
+    aged, so a short ``half_life`` waits no longer than a long one; ``w̄`` is
+    the decayed mean weight, so ``N`` is the count of rows at equal weights.
+    It is at most the sum of ``min(w, w̄)`` over the mean weight now, so rows
+    far lighter than those after them stop counting. Where Kish's size of the
+    rows the fit holds is larger, as at weights that rise row by row, the
+    gate reads that. Weights growing for good by more than about ``1 / e`` a
+    row, less under a decay, never open it.
+    ``e``, at most ``k_total``, leaves out what ``delta``'s prior still
+    decides. On unit weights the first three rows served read a squared error
+    of 0.6 to 0.75 of the noise, where a floor of ``k_total`` rows alone
+    served 1.3 to 2.5. That floor is the default ``min_weight``. After a long
+    gap it alone withholds rows, until what the gap left of the fit and the
+    rows since reach it (*Long gaps*, below).
 
     ``delta``
         Initial prior precision ``A_0 = delta * I`` (equivalent to
@@ -2404,15 +2437,27 @@ def rls(
 
     .. rubric:: Update equation
 
-    Let ``w`` be the row weight, ``λ = 0.5 ** (Δclock / half_life)`` (or
-    ``lam ** Δclock``) the decay across the capped clock step ``Δclock``, ``z``
-    the feature vector with leading ``1`` under ``fit_intercept``, and
-    ``beta0_j`` target ``j``'s ``coef_prior`` (``0`` if unset):
+    Let ``w`` be the row weight, ``λ`` the decay across the capped clock step
+    ``Δclock``, ``z`` the feature vector with leading ``1`` under
+    ``fit_intercept``, and ``beta0_j`` target ``j``'s ``coef_prior`` (``0`` if
+    unset):
 
     .. code-block:: text
 
         A <- λ * A + w * z z'          b_j <- λ * b_j + w * y_j * z        beta_j = A^-1 b_j
         A_0 = delta * I                b_0j = delta * beta0_j
+
+        λ = 0.5 ** (Δclock / half_life)      (or lam ** Δclock)
+          = L / n                            where that takes n through L
+
+        n = the learned rows' decayed weight over their decayed mean weight
+        L = min(f / 4, (n_kish - 1) / 2)     f = k_total less the constraints
+
+    ``n`` is the count of rows the fit still holds and ``n_kish`` Kish's size
+    of them. ``A``, ``b_j`` and the prior in them decay by the one ``λ``.
+    ``weight_sum`` decays by the first line's, to no less than the fit's own
+    weight. On an even clock at equal weights, only a step longer than those
+    before it reaches the second line (*Long gaps*, below).
 
     Rheon maintains the upper-triangular Cholesky factor ``R`` of ``A = R'R``
     and transformed right-hand side ``u_j = R^-T b_j``, folding each row in
@@ -2464,6 +2509,29 @@ def rls(
     symmetric positive definite and loses half as many digits on collinear
     designs as forming ``X'X``. Its coefficients agree with :func:`ewridge`
     under ``ridge_scale = "sum"`` solved every row to better than ``1e-9``.
+
+    **Long gaps.** Decay scales ``A`` and ``b_j`` alike, so a gap leaves the
+    coefficients as they were and takes their precision. Decayed in full over
+    many half-lives, nothing would be left of ``A``, and the next rows would
+    be fitted exactly: with ``m`` rows since the gap the squared error would
+    be about ``f / (m - f - 1)`` times the noise. So a step stops at a quarter
+    row a free coefficient. At that weight the most the new rows can add to
+    the error is one row's noise, as long as they have the weights and the
+    feature covariance of the rows before the gap. Ten features 20 half-lives
+    after their last row then read about the noise or less on every row after
+    the gap, where the full decay reads hundreds of times it on the worst.
+    With the features ten times larger after the gap, the worst row reads 20
+    times the noise (209 at the full decay). Where the coefficients changed
+    over the gap, the old rows are a fifth of the fit after ``f`` new ones,
+    and fade from there at the half-life. A lower ``gap_cap`` keeps more of
+    the fit, and ``session_gap="reset"`` none of it.
+
+    On an even clock at equal weights ``(n_kish - 1) / 2`` is what one more
+    step leaves, so ``L`` is never reached there and any ``half_life`` is
+    kept. On uneven steps or weights a memory near a quarter row a
+    coefficient is lengthened: with ten features and exponential steps, 59%
+    of the steps stop at ``L`` at a half-life of one mean step, 8% at three
+    and none at 20.
 
     **Covariance wind-up.** Because ``delta * I`` decays alongside the sums,
     holding a non-zero feature constant for many half-lives (roughly 40–60

@@ -1,0 +1,38 @@
+[[equivalent]]
+file = "crates/rheon-core/src/pa.rs"
+function = "<impl OnlineModel for Pa>::step_row_into"
+mutation = "replace * with /"
+line_has = "let step = tau * err.signum();"
+why = """`err.signum()` is ±1 here (an `err` of 0 has no loss, `eps >= 0` being validated, and NaN cannot reach the line, `y` and `p` being finite), and dividing by ±1 is multiplying by it, exactly"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/pa.rs"
+function = "<impl OnlineModel for Pa>::step_row_into"
+mutation = "replace match guard held with true"
+line_has = "Some(sc) if held => standardize_row("
+why = """before the switch the mutant forms `z` with `standardize_row` \
+where the original takes `standardized`, and the first writes the \
+second's `z` to the bit (the two compute it in the same expressions, \
+the doc of `standardize_row` says so, and \
+`the_rows_up_to_the_switch_are_the_old_builds_to_the_bit` holds those \
+rows to the build before task 206); the mean and scale it writes beside \
+`z` are read only by a fit held in the caller's units, after the switch"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/pa.rs"
+function = "<impl OnlineModel for Pa>::step_row_into"
+mutation = "replace * with /"
+line_has = """for (b, z) in b0.iter_mut().zip(head) {
+                *b += step * z;"""
+why = """`head` is the intercept's slot, always `1.0`: `INTERCEPT` without a \
+scaler, else `zbuf[0]`, which the step sets to `1.0` before it reads the \
+row. `step / 1.0` is `step * 1.0`, both `step` to the bit. The slopes' \
+twin on the next loop is caught"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/pa.rs"
+function = "<impl OnlineModel for Pa>::step_row_into"
+mutation = "replace > with >="
+line_has = "let unit = if weight > 0.0 && y[j].is_some_and(f64::is_finite) {"
+why = """at a weight of 0, `own_size::learn` leaves the size as it was, and \
+`unit` is read only past the `weight <= 0.0` test below, which skips the row"""

@@ -1622,9 +1622,10 @@ impl OnlineModel for HalfSpaceTrees {
 
 #[cfg(test)]
 mod clock_tests;
-
 #[cfg(test)]
 mod mutant_tests;
+#[cfg(test)]
+mod sweep_p_tests;
 
 #[cfg(test)]
 mod tests {

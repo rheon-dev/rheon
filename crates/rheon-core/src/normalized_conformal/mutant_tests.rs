@@ -153,11 +153,11 @@ fn what_is_not_a_score_or_a_weight_changes_nothing() {
 }
 
 /// An entry whose decayed weight falls under the least normal number is
-/// dropped.
+/// dropped, though the weight, `1·10⁻³¹⁰`, is above 0.
 #[test]
 fn a_weight_decayed_to_nothing_drops_its_entry() {
     let mut c = ring(&[(1.0, 1e-300)]);
-    c.push_decayed(2.0, 1.0, 1e-30);
+    c.push_decayed(2.0, 1.0, 1e-10);
     let held: Vec<f64> = c.entries().iter().map(|e| e.score).collect();
     assert_eq!(held, [2.0]);
 }

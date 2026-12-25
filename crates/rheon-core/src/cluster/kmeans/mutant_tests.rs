@@ -246,6 +246,7 @@ fn a_state_with_one_part_of_the_wrong_shape_is_refused() {
     given.learn = false;
     let given = KMeans::new(given).unwrap();
 
+    #[allow(clippy::type_complexity)]
     let breaks: [(&KMeans, fn(&mut KMeans)); 8] = [
         (&seeded, |m| m.rows.push(0)),
         (&seeded, |m| m.far_rows.push(0)),

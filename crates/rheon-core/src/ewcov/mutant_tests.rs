@@ -100,7 +100,12 @@ fn a_targets_kish_size_is_read_from_its_weight() {
 /// `2^19` entries or more, and with more than one thread to give.
 #[test]
 fn a_rank_one_step_is_split_for_a_large_matrix_alone() {
-    for (k, threads, large) in [(8, 4, false), (725, 1, false), (725, 4, true)] {
+    for (k, threads, large) in [
+        (8, 4, false),
+        (724, 4, false),
+        (725, 1, false),
+        (725, 4, true),
+    ] {
         let mut c = EwCov::new(k);
         c.set_threads(threads);
         let x: Vec<f64> = (0..k).map(|i| i as f64).collect();
@@ -719,8 +724,8 @@ fn a_snapshots_squares_decay_by_the_square() {
     }
     for lam in [1.0, 0.5] {
         let snap = t.decayed(lam);
-        for j in 0..2 {
-            assert_eq!(snap.q[j], lam * lam * t.q_value(j), "{lam}");
+        for (j, q) in snap.q.iter().enumerate() {
+            assert_eq!(*q, lam * lam * t.q_value(j), "{lam}");
         }
         assert_eq!(snap.keeps_lo(), lam == 1.0);
         assert_eq!(t.lo_bytes(lam), if lam == 1.0 { 16 } else { 0 });

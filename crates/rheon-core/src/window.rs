@@ -2655,6 +2655,10 @@ pub fn truncated_scalar(
 }
 
 #[cfg(test)]
+#[path = "window/mutant_tests.rs"]
+mod mutant_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::Decay;

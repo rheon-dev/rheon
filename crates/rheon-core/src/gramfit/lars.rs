@@ -695,3 +695,7 @@ impl Factor {
         y
     }
 }
+
+#[cfg(test)]
+#[path = "lars_mutant_tests.rs"]
+mod mutant_tests;

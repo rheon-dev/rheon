@@ -1709,3 +1709,7 @@ mod fit_mutant_tests {
         assert!(fisher_lin_se(&[1.0], 1, 1.0, &[0.0]).is_infinite());
     }
 }
+
+#[cfg(test)]
+#[path = "fit_tests_o.rs"]
+mod tests_o;

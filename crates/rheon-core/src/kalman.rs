@@ -1243,10 +1243,10 @@ pub struct Kalman {
     /// Kish's size `W² / Σw²` ([`OnlineModel::min_weight_kish`]), and empty,
     /// and not written, while the floor reads the weight (schema 75).
     kish: crate::sqsum::Squares,
-    /// The noise gate's sums under the bound (`kalman/gate.rs`): empty, and
-    /// not written, under the per-row form a state saved before schema 76
+    /// The noise gate under the bound (`kalman/gate.rs`): empty, and not
+    /// written, under the per-row form a state saved before schema 76
     /// reads.
-    gate: gate::GateSums,
+    gate: gate::Gate,
 }
 
 /// The layout `Kalman` loads, checked on the way in: every vector at the
@@ -1300,10 +1300,10 @@ struct KalmanV4 {
     /// weight, and in a state of schema 74 or earlier.
     #[serde(default)]
     kish: crate::sqsum::Squares,
-    /// The gate's sums ([`Kalman::gate`]); absent under the per-row form,
-    /// and in a state of schema 75 or earlier.
+    /// The noise gate ([`Kalman::gate`]); absent under the per-row form, and
+    /// in a state of schema 75 or earlier.
     #[serde(default)]
-    gate: gate::GateSums,
+    gate: gate::Gate,
 }
 
 /// How [`Kalman`] is written: its fields in [`KalmanV4`]'s order (without the
@@ -1424,7 +1424,7 @@ impl TryFrom<KalmanV4> for Kalman {
             || v.wsig.len() != m
             || v.wj.len() != m
             || !v.kish.fits(m + 1)
-            || !v.gate.fits(n_p)
+            || !v.gate.fits(m, n_p)
             || v.wn.len() != if keeps_ws { m } else { 0 }
             || (!v.observed_at_instant.is_empty()
                 && v.observed_at_instant.len() != if keeps_ws { n_p } else { 0 })
@@ -3055,13 +3055,18 @@ impl Kalman {
                 for (i, sb) in sized_before.iter_mut().enumerate() {
                     *sb = self.sized::<FACTOR>(pi, i);
                 }
-                let before = self.gate_trace::<FACTOR>(pi);
+                let before = self
+                    .any_start_on(pi)
+                    .then(|| forms::trace_of::<FACTOR>(&self.p[pi], k));
                 if reverts {
                     forms::transit_cov::<FACTOR>(&mut self.p[pi], &self.phi, g_opt, &mut self.vbuf);
                 }
                 let sigma2 = self.readiness_noise(pi);
                 self.add_process_noise::<FACTOR>(pi, sigma2, d_clock, open, &sized_before);
-                self.age_gate::<FACTOR>(pi, before);
+                if let Some(b) = before {
+                    let rho = gate::retention(b, forms::trace_of::<FACTOR>(&self.p[pi], k));
+                    self.age_start(pi, rho);
+                }
             }
             self.sized_buf = sized_before;
         } else {
@@ -3076,8 +3081,7 @@ impl Kalman {
                     continue;
                 }
                 let before = self
-                    .gate
-                    .is_on()
+                    .any_start_on(pi)
                     .then(|| forms::trace_of::<FACTOR>(p_pi, k));
                 let noise = self.readiness_noise(pi);
                 let cap = self.prior_cap(pi, noise);
@@ -3101,7 +3105,7 @@ impl Kalman {
                 }
                 if let Some(b) = before {
                     let rho = gate::retention(b, forms::trace_of::<FACTOR>(p_pi, k));
-                    self.gate.age(pi, rho);
+                    self.age_start(pi, rho);
                 }
             }
             self.p = p_all;
@@ -3295,9 +3299,8 @@ impl Kalman {
             s.cut(Some(pi));
         }
         // The fit's information goes with its `P` (`kalman/gate.rs`).
-        if self.gate.is_on() {
-            self.gate.restart(pi);
-        }
+        let targets = self.targets_of(pi);
+        self.gate.restart(pi, targets);
         self.p[pi].fill(0.0);
         // At the stream's weight scale under `calibrated_noise`.
         let w = self.scale_of(pi);
@@ -4291,10 +4294,10 @@ impl OnlineModel for Kalman {
         true
     }
 
-    /// Under the bound, the gate's own statistic, `sqrt(1 + e / (n_kish -
-    /// e - 1))` at Kish's size of the rows the filter learned at its own
-    /// memory and `e` the coefficients those rows have determined, the
-    /// prior's share taken off (`kalman/gate.rs`). Under the per-row form,
+    /// While a target's start gate is closed, its own statistic, `sqrt(1 +
+    /// e / (N - e - 1))` at the rows learned since the start and `e` the
+    /// coefficients those rows have determined, the prior's share taken off
+    /// (`kalman/gate.rs`). Once it has opened, and under the per-row form,
     /// without a row: the per-row statistic's mean field over the design at
     /// the posterior, `sqrt(1 + Σ_i P_ii E[z_i²] / R)` in the current
     /// coordinates (the module doc).
@@ -4302,15 +4305,16 @@ impl OnlineModel for Kalman {
         if !self.cfg.obs.is_gaussian_identity() {
             return false;
         }
-        if self.gate_bound_into(out, f64::NEG_INFINITY) {
-            return true;
-        }
         let m = self.cfg.n_targets;
         out.clear();
         out.resize(m, f64::INFINITY);
         let ez2 = self.design_second_moments();
         for (j, o) in out.iter_mut().enumerate() {
             let pi = if self.cfg.share_p { 0 } else { j };
+            if let Some(start) = self.start_ratio(j) {
+                *o = start;
+                continue;
+            }
             let r = self.readiness_noise(j);
             if self.is_unsized(pi) || r.is_nan() {
                 continue;
@@ -4322,28 +4326,32 @@ impl OnlineModel for Kalman {
         true
     }
 
-    /// Under the bound, the stream's statistic ([`Self::error_inflation_into`]),
-    /// `O(1)` a target where the count's ratio is below `limit` and `O(k)`
-    /// where it is not. Under the per-row form, a state's saved before
-    /// schema 76, the row's own `sqrt(1 + z' P⁻ z / R)`: exact, `O(k²)`.
+    /// Under the bound, the start gate's: a closed one's ratio, `O(k)`, and 1
+    /// once it has opened ([`Kalman::bound_gate_into`]). Under the per-row
+    /// form, a state's saved before schema 76, the row's own `sqrt(1 + z' P⁻
+    /// z / R)`: exact, `O(k²)`.
     fn error_inflation_gate_into(
         &self,
         x: &[f64],
         d_clock: f64,
         out: &mut Vec<f64>,
-        limit: f64,
+        _limit: f64,
     ) -> bool {
-        if self.cfg.obs.is_gaussian_identity() && self.gate_bound_into(out, limit) {
+        if self.cfg.obs.is_gaussian_identity() && self.bound_gate_into(out) {
             return true;
         }
         self.row_error_inflation_at(x, d_clock, None, out)
     }
 
     /// [`crate::InflationForm::Bound`] has the gate read the bound on the
-    /// filter's own Kish size (`kalman/gate.rs`); any other form, the row's
+    /// rows since the start (`kalman/gate.rs`); any other form, the row's
     /// own variance. A spec sets it as it builds the model.
     fn set_inflation_form(&mut self, form: crate::InflationForm) {
         self.set_gate_bound(form.is_bound());
+    }
+
+    fn set_inflation_limit(&mut self, limit: f64) {
+        self.gate.start.set_limit(limit);
     }
 
     fn row_error_inflation_into(&self, x: &[f64], d_clock: f64, out: &mut Vec<f64>) -> bool {
@@ -5321,6 +5329,7 @@ impl Kalman {
             let r_inn = if units { 1.0 } else { sigma2 };
             let s_inn = zpz + r_inn / weight;
             let mut err = yj - self.zb[j];
+            let mut took = false;
             // A standardized regressor can be ~1e200 when a feature at the
             // input bound follows a run at a tiny scale, and then `z P z` or
             // `z . beta` overflows. The row is skipped rather than let an
@@ -5370,10 +5379,9 @@ impl Kalman {
                     shared_r = r_inn / weight;
                 } else {
                     self.take::<FACTOR>(pi, open, s_inn, r_inn / weight);
-                    if self.gate.is_on() {
-                        self.gate.take(pi, weight);
-                    }
+                    self.weigh_start(pi, weight);
                 }
+                took = true;
             }
             // EW residual variance from the out-of-sample prediction. Its
             // weight ages on every row, this one included, and the row adds
@@ -5429,14 +5437,15 @@ impl Kalman {
                 // a readout of a row of no given weight reads.
                 *n = lam * *n + 1.0;
             }
+            if took {
+                self.count_start(j, weight);
+            }
         }
         // Every target that updated read the same `P z` and the same noise,
         // so the same gain: `P` takes the row once.
         if shared_update {
             self.take::<FACTOR>(0, open_shared, shared_s, shared_r);
-            if self.gate.is_on() {
-                self.gate.take(0, weight);
-            }
+            self.weigh_start(0, weight);
         }
         if self.smoother.is_some() {
             self.smooth_observe(y, weight, ready);
@@ -5478,6 +5487,10 @@ impl Kalman {
             if self.lost_definiteness::<FACTOR>(pi) {
                 self.size_again(pi);
             }
+        }
+        // The start gate, judged on the row's own state (`kalman/gate.rs`).
+        if weight > 0.0 && self.gate.start.any_closed() {
+            self.open_starts();
         }
 
         pred.extend_from_slice(&ahead);

@@ -5089,6 +5089,9 @@ mod emit_tests;
 mod shrink_tests;
 
 #[cfg(test)]
+mod survivor_tests;
+
+#[cfg(test)]
 mod mutant_tests;
 
 #[cfg(test)]

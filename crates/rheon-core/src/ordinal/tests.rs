@@ -537,8 +537,7 @@ fn the_stream_finds_the_batch_fit_and_the_truth() {
     }
 }
 
-/// Before a try installs a fit whose rows identify the levels every
-/// prediction is withheld as not identified; after, a row the gate withholds
+/// Before a try installs a fit every prediction is withheld as not identified; after, a row the gate withholds
 /// says so, and a row served has probabilities that sum to 1 and its class
 /// the most probable one.
 #[test]
@@ -554,7 +553,7 @@ fn predictions_wait_for_the_start() {
     let mut m = Ordinal::new(cfg(2, 3, OrdinalLink::Logit)).unwrap();
     let mut seen = false;
     for (x, y) in &data {
-        let before = m.reports();
+        let before = m.start.installed;
         assert_eq!(m.own_reason() == Reason::NotIdentified, !before);
         let s = m.step(x, &[Some(*y as f64)], 1.0, 1.0);
         let p = m.predict(x, 0.0);
@@ -749,9 +748,9 @@ fn a_half_life_follows_a_change() {
 }
 
 /// A feature that separates the classes, and a class no row takes, leave
-/// a finite fit: the prior holds both. A first or last class no row takes
-/// leaves its threshold on the prior alone, and every prediction is
-/// withheld.
+/// a finite fit: the prior holds both. A class no row takes leaves its
+/// threshold on the prior alone, so no coefficient is reported, and a row
+/// served has it at a small share.
 #[test]
 fn separation_and_an_empty_class_stay_finite() {
     let mut s = 21u64;
@@ -769,9 +768,9 @@ fn separation_and_an_empty_class_stay_finite() {
     let out = run(&mut m, &data);
     assert!(m.params().iter().all(|p| p.is_finite()));
     assert!(m.thresholds().windows(2).all(|t| t[0] < t[1]));
-    assert!(out.iter().all(|s| s.pred.iter().all(|p| p.is_nan())));
-    let read = m.predict(&[0.0, 0.0], 0.0);
-    assert!(read.pred.iter().all(|p| p.is_nan()));
+    assert!(!m.reports());
+    let small = |p: f64| p.is_nan() || (0.0..0.2).contains(&p);
+    assert!(out.iter().all(|s| small(s.pred[2]) && small(s.pred[4])));
 }
 
 /// The start's buffer never passes the room the cap gives it; a start the
@@ -987,8 +986,11 @@ fn the_gates_factor_is_the_states() {
                 continue;
             }
             let mut fresh = Work::default();
-            assert!(m.gate_passes(x, &mut fresh) == m.gate_passes(x, &mut m.work.clone()));
             let bits = |v: &[f64]| v.iter().map(|a| a.to_bits()).collect::<Vec<_>>();
+            let (mut anew, mut held) = (Vec::new(), Vec::new());
+            let served = m.read(x, 0.0, &mut anew, &mut fresh);
+            assert_eq!(served, m.read(x, 0.0, &mut held, &mut m.work.clone()));
+            assert_eq!(bits(&anew), bits(&held));
             assert_eq!(bits(&fresh.read_l), bits(&m.work.read_l), "{link:?}");
             checked += 1;
         }

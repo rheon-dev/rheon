@@ -509,6 +509,19 @@ fn ewridge_keeps_its_solves_working_space() {
     }
 }
 
+/// `dynamic_factor` past its start, with the smoother's ring full: the
+/// filter's, the M-step's and the smoother's working space is the thread's,
+/// and a slot leaving the ring gives the entering one its room (PLAN 905).
+#[test]
+fn dynamic_factor_allocates_nothing_a_row() {
+    let mut run = rheon_bench::model_setup("dynamic_factor");
+    // One block first: it sizes the thread's working space and the `Step`.
+    std::hint::black_box(rheon_bench::rheon_budget_model_rows(&mut run));
+    let start = calls();
+    std::hint::black_box(rheon_bench::rheon_budget_model_rows(&mut run));
+    assert_eq!(calls() - start, 0, "allocations in a block of rows");
+}
+
 /// `ewridge`'s solves allocate nothing in any of the systems they pose
 /// (task 415): the plain and the standardized centred system, the raw ones
 /// through the origin and on the sum scale, a grid of ridges over feature

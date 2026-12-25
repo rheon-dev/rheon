@@ -1,0 +1,63 @@
+[[equivalent]]
+file = "crates/rheon-core/src/ar.rs"
+function = "<impl Clone for Work>::clone"
+mutation = "replace <impl Clone for Work>::clone -> Self with Default::default()"
+line_has = "Self::default()"
+why = """the body is `Self::default()`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ar.rs"
+function = "Ar::select_order"
+mutation = "replace > with >="
+line_has = "if !(w > 0.0 && kish > 0.0) {"
+columns = [16]
+why = """at `w = 0` Kish's size is 0 or absent, and the second test or the `?` above returns `None` all the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ar.rs"
+function = "Ar::select_order"
+mutation = "replace > with >="
+line_has = "let value = if rss > 0.0 {"
+why = """at `rss = 0` the logarithm is minus infinity, the value the other arm writes"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ar.rs"
+function = "Ar::inflation"
+mutation = "replace match guard n > 0.0 && !self.chosen[j].is_empty() with true"
+line_has = "(Some(q), Some(n)) if n > 0.0 && !self.chosen[j].is_empty() => {"
+why = """`orders[j]` is `Some` only where `recheck` left `chosen[j]` filled, at a weight above 0, so both sides of the guard hold"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ar.rs"
+function = "Ar::inflation"
+mutation = "replace && with ||"
+line_has = "(Some(q), Some(n)) if n > 0.0 && !self.chosen[j].is_empty() => {"
+why = """`orders[j]` is `Some` only where `recheck` left `chosen[j]` filled, at a weight above 0, so both sides of the guard hold"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ar.rs"
+function = "Ar::inflation"
+mutation = "replace > with >="
+line_has = "(Some(q), Some(n)) if n > 0.0 && !self.chosen[j].is_empty() => {"
+why = """`orders[j]` is `Some` only where `recheck` left `chosen[j]` filled, at a weight above 0, so both sides of the guard hold"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ar.rs"
+function = "<impl OnlineModel for Ar>::coef_variance"
+mutation = "replace match guard !self.chosen[j].is_empty() with true"
+line_has = "(true, Some(q), Some(n)) if !self.chosen[j].is_empty() => {"
+why = """`orders[j]` is `Some` only where `recheck` left `chosen[j]` filled"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ar.rs"
+function = "<impl OnlineModel for Ar>::spread_inflation_into"
+mutation = "replace match guard !self.chosen[j].is_empty() with true"
+line_has = "(Some(q), Some(n)) if !self.chosen[j].is_empty() => {"
+why = """`orders[j]` is `Some` only where `recheck` left `chosen[j]` filled"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ar.rs"
+function = "<impl OnlineModel for Ar>::read_key_holds"
+mutation = "replace match guard f.read_differs_at(stamp) with true"
+line_has = "Some(f) if f.read_differs_at(stamp) => f.read_key_holds(stamp, key),"
+why = """every fit takes every row, so where any fit's read differs, the first fit's does"""

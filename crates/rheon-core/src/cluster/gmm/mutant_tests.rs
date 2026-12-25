@@ -110,8 +110,10 @@ fn a_fit_takes_as_many_rows_as_components() {
     assert!(kmeanspp(&cfg, &[3.0, 3.0, 3.0], &[1.0; 3], 2, &mut rng, None).is_none());
 }
 
-/// The pooled covariance with a component of no weight and no row taken: it
-/// keeps its numbers.
+/// The pooled covariance passes over a component of no weight and no row:
+/// with 4 held at weight 3 and a row at weight 1, a deviation of 1 from the
+/// other component's mean, it is `3/4 · 4 + 3/16 · 1`; a row no component
+/// takes leaves it there.
 #[test]
 fn a_component_holding_nothing_leaves_the_pooled_covariance() {
     let comps = [held(0.0, 0.0), held(2.0, 3.0)];
@@ -120,9 +122,9 @@ fn a_component_holding_nothing_leaves_the_pooled_covariance() {
     pool(&mut c, &mut d, &comps, &[1.0], 1.0, |j| {
         if j == 0 { 0.0 } else { 1.0 }
     });
-    assert!(c[0].is_finite(), "{}", c[0]);
+    assert_eq!(c, [3.1875]);
     pool(&mut c, &mut d, &comps, &[1.0], 1.0, |_| 0.0);
-    assert!(c[0].is_finite(), "{}", c[0]);
+    assert_eq!(c, [3.1875]);
 }
 
 /// A tied state of schema 72, its components holding nothing: the pooled
@@ -204,6 +206,32 @@ fn tried(cfg: GmmCfg, xs: &[f64]) -> (Gmm, Fit, Fit, Vec<f64>) {
     (g, fit, fewer, floor)
 }
 
+/// The mean log-density of the rows of `xs` under a diagonal mixture, each
+/// variance raised by the floor: `ln Σ_j π_j Π_i N(x_i; μ_ji, c_ji + f_i)`.
+fn mixture_loglik(fit: &Fit, floor: &[f64], xs: &[f64]) -> f64 {
+    let k = floor.len();
+    let total: f64 = xs
+        .chunks(k)
+        .map(|x| {
+            fit.weights
+                .iter()
+                .enumerate()
+                .map(|(j, &pi)| {
+                    pi * (0..k)
+                        .map(|i| {
+                            let v = fit.covs[j * k + i] + floor[i];
+                            let d = x[i] - fit.means[j * k + i];
+                            (-0.5 * d * d / v).exp() / (std::f64::consts::TAU * v).sqrt()
+                        })
+                        .product::<f64>()
+                })
+                .sum::<f64>()
+                .ln()
+        })
+        .sum();
+    total / (xs.len() / k) as f64
+}
+
 /// The start weighs `K` against `K − 1` by the BIC, `−2 n ℓ + p ln n` with
 /// `n` Kish's size and `p = (K − 1) + K k + p_cov(K)`, and waits where the
 /// gain is under `delta_bic`.
@@ -215,10 +243,10 @@ fn the_start_weighs_the_two_fits_by_the_bic() {
     base.delta_bic = 0.0;
     let (_, fit, fewer, floor) = tried(base.clone(), &xs);
     let n = 200.0f64;
-    let ws = vec![1.0; 200];
+    // A diagonal covariance has `c k` parameters.
     let bic = |f: &Fit, c: usize| {
-        let p = (c - 1) + c * k + base.covariance.params(k, c);
-        -2.0 * n * mean_loglik(&base, &floor, f, &xs, &ws) + p as f64 * n.ln()
+        let p = (c - 1) + c * k + c * k;
+        -2.0 * n * mixture_loglik(f, &floor, &xs) + p as f64 * n.ln()
     };
     let gain = bic(&fewer, kk - 1) - bic(&fit, kk);
     for (delta_bic, want) in [
@@ -242,8 +270,7 @@ fn the_start_waits_while_the_fit_still_moves() {
     let xs = blobs(n, k, kk, 8.0, 9);
     let cfg = GmmCfg::new(k, kk, GmmCovariance::Diag);
     let (g, fit, fewer, floor) = tried(cfg.clone(), &xs);
-    let ws = vec![1.0; n];
-    let top = mean_loglik(&cfg, &floor, &fit, &xs, &ws);
+    let top = mixture_loglik(&fit, &floor, &xs);
     let bound = 3.0 * cfg.params() as f64 / n as f64;
     // The last try's fit, its means moved by `shift`: the new fit gains
     // `top − ℓ(moved)` on rows none of which it saw.
@@ -252,7 +279,7 @@ fn the_start_waits_while_the_fit_still_moves() {
         f.means.iter_mut().for_each(|m| *m += shift);
         f
     };
-    let gain = |shift: f64| top - mean_loglik(&cfg, &floor, &moved(shift), &xs, &ws);
+    let gain = |shift: f64| top - mixture_loglik(&moved(shift), &floor, &xs);
     let shift_for = |want: f64| {
         let (mut lo, mut hi) = (0.0, 4.0);
         for _ in 0..60 {

@@ -990,3 +990,57 @@ fn the_callers_gate_holds_the_rows_observation() {
 
 // PLAN 538: the smoother on the clock, `smooth_span`.
 mod span;
+
+/// A smoother without the variances saves a state that loads at every row
+/// across a break: a slot the chain is cut at holds the covariance's
+/// triangle, which its pending pair keeps for the gain's check. The slot is
+/// taken with it or without, and at no other length, and a slot with a gain
+/// at none (2.2.0 and earlier refused the states they saved here).
+#[test]
+fn a_cut_chain_without_variances_loads_at_every_row() {
+    let cfg = KalmanCfg {
+        standardize: true,
+        ..base(2, 1)
+    };
+    let mut rows = stream(60, 2, 1, 4968, false);
+    rows[30].w = 1.0;
+    rows[30].y = vec![Some(0.5)];
+    rows[30].x[0] = 1e7;
+    let mut m = Kalman::new(cfg).unwrap().with_smoother(5, false).unwrap();
+    let k = 3;
+    let kk = |v: &serde_json::Value, at: usize| -> usize {
+        v["smoother"]["rings"][0]["slots"][at]["kk"]
+            .as_array()
+            .map_or(0, Vec::len)
+    };
+    let (mut cut, mut whole) = (0, 0);
+    for row in &rows {
+        m.step(&row.x, &row.y, row.d, row.w);
+        let v = serde_json::to_value(&m).unwrap();
+        let again: Kalman = serde_json::from_value(v.clone()).expect("a saved state loads");
+        assert_eq!(serde_json::to_value(&again).unwrap(), v);
+        let slots = v["smoother"]["rings"][0]["slots"].as_array().unwrap();
+        for (at, slot) in slots.iter().enumerate() {
+            let broken = slot["g"].as_array().unwrap().is_empty();
+            let with = |n: usize| {
+                let mut e = v.clone();
+                e["smoother"]["rings"][0]["slots"][at]["kk"] = vec![1.0; n].into();
+                serde_json::from_value::<Kalman>(e).is_ok()
+            };
+            assert!(with(0));
+            assert!(!with(tri_of(k) - 1) && !with(tri_of(k) + 1));
+            assert_eq!(with(tri_of(k)), broken);
+            if broken && kk(&v, at) > 0 {
+                cut += 1;
+            } else {
+                assert_eq!(kk(&v, at), 0);
+                whole += 1;
+            }
+        }
+    }
+    assert!(cut > 0 && whole > 0, "{cut} {whole}");
+}
+
+fn tri_of(k: usize) -> usize {
+    k * (k + 1) / 2
+}

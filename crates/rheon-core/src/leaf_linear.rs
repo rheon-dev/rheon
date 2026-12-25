@@ -1892,6 +1892,70 @@ mod tests {
         let s = noisy.residual_scale_or_zero().expect("2 rows -> Some");
         assert!((s - 2.0_f64.sqrt()).abs() < 1e-12, "got {s}");
     }
+
+    /// A leaf quantile setting out of range is refused under the owner's
+    /// name.
+    #[test]
+    fn a_leaf_quantile_setting_out_of_range_is_refused() {
+        let bad = LeafQuantileCfg {
+            relative_accuracy: 1.0,
+            ..Default::default()
+        };
+        let err = bad.validate("owner").unwrap_err();
+        assert!(err.contains("owner: relative_accuracy"), "{err}");
+        assert!(LeafQuantileCfg::default().validate("owner").is_ok());
+    }
+
+    /// A residual variance whose Kish denominator is at the rounding of the
+    /// weight's size is withheld.
+    #[test]
+    fn a_denominator_at_the_rounding_is_withheld() {
+        let cfg = LeafLinearCfg {
+            kind: LeafLinearKind::Ridge,
+            ..Default::default()
+        };
+        let mut leaf = LeafLinear::new(1, &cfg);
+        leaf.resid_stats = TargetVar {
+            n: 1.0,
+            mean: 0.0,
+            s: 1.0,
+        };
+        leaf.resid_w2 = 1.0 - 8.0 * f64::EPSILON;
+        assert_eq!(leaf.residual_scale_or_zero(), None);
+        leaf.resid_w2 = 1.0 - 16.0 * f64::EPSILON;
+        assert!(leaf.residual_scale_or_zero().is_some());
+    }
+
+    /// A restored leaf with a negative faded error, or residuals with no
+    /// squared weight behind them, is not sound.
+    #[test]
+    fn a_damaged_leaf_is_not_sound() {
+        let cfg = LeafLinearCfg {
+            kind: LeafLinearKind::Ridge,
+            ..Default::default()
+        };
+        let mut leaf = LeafLinear::new(1, &cfg);
+        for i in 0..4 {
+            let x = [f64::from(i)];
+            leaf.update(
+                &x,
+                2.0 * x[0],
+                1.0,
+                0.0,
+                i > 0,
+                RegLeafPrediction::Model,
+                &cfg,
+            );
+        }
+        assert!(leaf.sound(1, &cfg));
+        assert!(leaf.resid_stats.n > 0.0);
+        let mut negative = leaf.clone();
+        negative.fmse_mean = -1.0;
+        assert!(!negative.sound(1, &cfg));
+        let mut unweighted = leaf.clone();
+        unweighted.resid_w2 = 0.0;
+        assert!(!unweighted.sound(1, &cfg));
+    }
 }
 
 #[cfg(test)]

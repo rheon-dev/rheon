@@ -820,3 +820,6 @@ mod tests {
         assert!(p_small > p_mid && p_mid > p_big && p_big >= 0.0);
     }
 }
+
+#[cfg(test)]
+mod mutant_tests;

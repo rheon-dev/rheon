@@ -50,6 +50,7 @@ use crate::lasso::Lasso;
 use crate::margbins::MarginalBins;
 use crate::marginal::Marginal;
 use crate::rls::Rls;
+use crate::start_gate::StartGate;
 
 /// Standard dense lower-triangular Cholesky factorization `A = L L^T` in place
 /// (row-major `k x k`). Returns `false` if any pivot is non-positive or non-finite.
@@ -1618,6 +1619,8 @@ pub fn merge_rls(shards: &[&Rls]) -> Result<Rls, String> {
         any_seen,
     );
     out.set_prior_unit(pooled);
+    // Opened at the merged sums' size too, which `out` holds by now.
+    out.set_start(StartGate::merged(shards.iter().map(|s| s.start()), pooled));
     Ok(out)
 }
 
