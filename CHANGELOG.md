@@ -1546,6 +1546,9 @@ functions or window operators, outside the `Moves:` grammar.
   given are not touched.
   - A bank saved by 2.2.0 or earlier seeds as it did, also a group first met
     after the load. The rule is held in the saved spec, as `hmm_seed_metric`.
+    The load says so, and that no setting has that name: a new bank takes the
+    new rule. The notes of four other such pins told the reader to give a
+    setting that does not exist, and now say the same.
   - A partition depends on the features' directions still: a regime that shows
     only in a combination of features is not made easier to find.
 
