@@ -1,0 +1,72 @@
+[[equivalent]]
+file = "crates/rheon-core/src/streampca.rs"
+function = "StreamPca::kurtosis_scale"
+mutation = "replace && with ||"
+line_has = "if self.fourth_scale != 0 || !(l2.is_finite() && m4.is_finite()) {"
+columns = [55]
+why = """the pooled ratio is under 1 whenever `l2` is infinite (`m4` is finite \
+and under `3 l2`) and infinite whenever `m4` is, in the plain and the \
+scaled arm alike, so reading the scaled one for `l2` or for `m4` alone \
+gives the same 1 or ∞"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/streampca.rs"
+function = "StreamPca::kurtosis_scale_scaled"
+mutation = "replace > with >="
+line_has = "let r = num / (3.0 * l2);\n        if r > 1.0 { r } else { 1.0 }"
+columns = [14]
+why = """at `r == 1` both arms are 1"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/streampca.rs"
+function = "StreamPca::kurtosis_scale"
+mutation = "replace > with >="
+line_has = "if r > 1.0 { r } else { 1.0 }"
+why = """the two part only at `r == 1.0`, where both arms give 1.0 to the bit: `r` \
+is the positive 1.0 the other arm writes; a NaN `r` fails both tests and gives 1.0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/streampca.rs"
+function = "StreamPca::learn_oja"
+mutation = "replace > with >="
+line_has = "if !(eta.is_finite() && tr_new > 0.0) {"
+why = """`eta` is `learning_rate * b / tr_new`, with a learning rate above 0, `b` \
+above 0 (the caller takes no step unless `a b > 0`) and `tr_new` a sum of \
+variances, never below 0: at `tr_new == 0` `eta` is infinite, so `eta.is_finite()` \
+has already sent the row to the aging arm"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/streampca.rs"
+function = "sign_for_continuity"
+mutation = "replace < with <="
+line_has = "along < 0.0"
+why = """this arm runs only where `along != 0.0` (the `if` above it), so `<= 0.0` \
+and `< 0.0` agree on every value of `along`, NaN included (both false)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/streampca.rs"
+function = "StreamPca::learn_oja"
+mutation = "replace + with *"
+line_has = "&& self.rows[started * k..(started + 1) * k]"
+why = """the mutant's slice `started * k..(started * 1) * k` is empty, so `all` is \
+true; the original's is true too, always: the loop above sets `started = j + 1` \
+for every direction it keeps and zeroes every other, so the row at `started` \
+(read only while `started < q`) is zeros"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/streampca.rs"
+function = "orthogonalize_rows_with_norms"
+mutation = "replace > with >="
+line_has = "let t = if zeta.abs() > 1e150 {"
+why = """the two part only at `|zeta| == 1e150`, where both arms are the same to \
+the bit: `zeta * zeta` is `1e300`, so `1.0 + zeta * zeta == zeta * zeta` and its \
+`sqrt` is `|zeta|` exactly (binary64), so the second arm is \
+`sgn / (2 |zeta|)`, the correctly rounded `1 / (2 zeta)` that `0.5 / zeta` is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/streampca.rs"
+function = "<impl OnlineModel for StreamPca>::restore_owned"
+mutation = "replace < with <="
+line_has = "(n2 - 1.0).abs() < 1e-9"
+why = """`n2 - 1.0` for `n2` near 1 is a multiple of `2^-53`, and the double `1e-9` \
+is not one (`1e-9 * 2^53` is not an integer), so the two never meet"""

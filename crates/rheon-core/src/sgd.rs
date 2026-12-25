@@ -228,7 +228,8 @@
 //! target's level, which moved every slope by about `lr · L` and was
 //! learned at the clip's pace (2.49 off least squares at a level of 1e3
 //! after 8,000 rows; 9.8e5 off a level of 1e6). Now, with `W = Σw` the
-//! target's learned weight, undecayed, the row's in it, and `a = w / W`,
+//! target's learned weight, undecayed, the row's in it (its own, however
+//! late it is learned), and `a = w / W`,
 //! the intercept takes the running mean's step in place of its gradient's,
 //! in whichever coordinates it is held (its `z̃` is 1 in each): `−a · d`
 //! under the squared and Huber losses, the residual (clipped at the cut),
@@ -715,7 +716,7 @@ const REST_WEIGHT: f64 = 108.0;
 /// takes to be calm again.
 const WAKE_SPREADS: f64 = 8.0;
 
-/// Per target, the weight of the rows its level has been learned from,
+/// Per target, the rows' own weights its level has been learned from,
 /// undecayed, `Σw` and `Σw²` ([`SgdCfg::target_spread`]; the module docs):
 /// the running mean's gain `w / Σw`, and Kish's count of the rows,
 /// `(Σw)² / Σw²`, which the mean's precision is read from
@@ -2901,7 +2902,7 @@ pub(crate) fn standardize_row(
     {
         let (a, b) = inc.weights();
         pulp::Simd::vectorize(
-            simd,
+            taken(simd),
             StandardizeLanes {
                 off,
                 a,
@@ -2924,7 +2925,7 @@ pub(crate) fn standardize_row(
     {
         let (a, b) = inc.weights();
         pulp::Simd::vectorize(
-            simd,
+            taken(simd),
             StandardizeLanes {
                 off,
                 a,
@@ -2976,12 +2977,12 @@ pub(crate) fn standardize_z_into(
         };
         #[cfg(target_arch = "x86_64")]
         if let Some(simd) = x86_v3() {
-            pulp::Simd::vectorize(simd, lanes);
+            pulp::Simd::vectorize(taken(simd), lanes);
             return;
         }
         #[cfg(target_arch = "aarch64")]
         if let Some(simd) = crate::shrink::aarch64_neon() {
-            pulp::Simd::vectorize(simd, lanes);
+            pulp::Simd::vectorize(taken(simd), lanes);
             return;
         }
     }
@@ -3046,7 +3047,7 @@ pub(crate) fn standardize_z_learning(
     if n >= LANES_FROM
         && let Some(simd) = x86_v3()
     {
-        pulp::Simd::vectorize(simd, lanes);
+        pulp::Simd::vectorize(taken(simd), lanes);
         sc.set_n_eff(w_new);
         return Some(factor);
     }
@@ -3054,7 +3055,7 @@ pub(crate) fn standardize_z_learning(
     if n >= LANES_FROM
         && let Some(simd) = crate::shrink::aarch64_neon()
     {
-        pulp::Simd::vectorize(simd, lanes);
+        pulp::Simd::vectorize(taken(simd), lanes);
         sc.set_n_eff(w_new);
         return Some(factor);
     }
@@ -3119,7 +3120,7 @@ pub(crate) fn standardize_row_learning(
     if n >= LANES_FROM
         && let Some(simd) = x86_v3()
     {
-        pulp::Simd::vectorize(simd, lanes);
+        pulp::Simd::vectorize(taken(simd), lanes);
         sc.set_n_eff(w_new);
         return Some(factor);
     }
@@ -3127,7 +3128,7 @@ pub(crate) fn standardize_row_learning(
     if n >= LANES_FROM
         && let Some(simd) = crate::shrink::aarch64_neon()
     {
-        pulp::Simd::vectorize(simd, lanes);
+        pulp::Simd::vectorize(taken(simd), lanes);
         sc.set_n_eff(w_new);
         return Some(factor);
     }
@@ -3310,6 +3311,13 @@ pub(crate) fn x86_v3() -> Option<pulp::x86::V3> {
     *V3.get_or_init(pulp::x86::V3::try_new)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The rows this thread standardized across lanes ([`StandardizeLanes`]):
+    /// the loop gives the same bits, so only the count shows which ran.
+    static ROWS_IN_LANES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// [`standardize_row`] across vector lanes: [`crate::ewdiag::Including::moments_of`]
 /// and the scale's choice, operation for operation, a lane a feature.
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
@@ -3344,6 +3352,8 @@ impl pulp::WithSimd for StandardizeLanes<'_> {
             mean,
             scale,
         } = self;
+        #[cfg(test)]
+        ROWS_IN_LANES.with(|c| c.set(c.get() + 1));
         let ab = a * b;
         let (xv, xt) = S::as_simd_f64s(x);
         let (hv, ht) = S::as_simd_f64s(hi);
@@ -4225,8 +4235,8 @@ impl OnlineModel for Sgd {
         self.kish.counts_into(&self.w_target, out)
     }
 
-    fn hold_row_age(&mut self, age: f64) {
-        self.row_age.hold(age);
+    fn hold_row_age(&mut self, age: f64, clock: f64) {
+        self.row_age.hold(age, clock);
     }
 
     /// The step, into the caller's buffer (task 270, M-4). One copy of the
@@ -4557,7 +4567,14 @@ impl OnlineModel for Sgd {
             {
                 let first = lv.w == 0.0;
                 let mut lv = lv;
-                lv.learn(weight);
+                // The mean is undecayed, so a row learned late counts in it,
+                // and takes its step, at its own weight.
+                let own = if self.legacy {
+                    weight
+                } else {
+                    crate::own_size::own(weight, late)
+                };
+                lv.learn(own);
                 let identity = matches!(self.cfg.loss, SgdLoss::Squared | SgdLoss::Huber { .. });
                 // The larger of the two gains on the intercept, the running
                 // mean's `w / W` and the rate's `lr · w`: the mean's while
@@ -4566,13 +4583,13 @@ impl OnlineModel for Sgd {
                 // them compares `w / W` with `lr` and keeps the mean's step
                 // over 22 rows of Kish's count ([`Sgd::legacy`]).
                 let warm = if self.legacy {
-                    lv.count() <= 22.0 || (identity && lr_row.is_some_and(|lr| weight / lv.w > lr))
+                    lv.count() <= 22.0 || (identity && lr_row.is_some_and(|lr| own / lv.w > lr))
                 } else {
                     level_unsettled(lv.count())
                         || (identity && lr_row.is_some_and(|lr| lr * (lv.w / unit_w) < 1.0))
                 };
                 if first || warm {
-                    let gain = weight / lv.w;
+                    let gain = own / lv.w;
                     let step = if identity { -gain * d } else { gain * (yj - p) };
                     if first {
                         let b0 = self.beta[j][0] + step;
@@ -4774,12 +4791,13 @@ impl OnlineModel for Sgd {
         // (`Warmup::learn_row`): `true` on the row that switches the fit.
         let switches = match (&mut self.scaler, learned) {
             (Some(_), Some(factor)) => {
-                self.warmup.count_row(factor, weight);
+                self.warmup.count_row(factor, weight, late);
                 false
             }
-            (Some(sc), None) => self
-                .warmup
-                .learn_row(sc, &self.rawbuf, off, lam, weight, floor),
+            (Some(sc), None) => {
+                self.warmup
+                    .learn_row(sc, &self.rawbuf, off, lam, (weight, late), floor)
+            }
             (None, _) => false,
         };
         if self.cfg.constraint.is_some() && !held {
@@ -4924,6 +4942,58 @@ mod weight_unit_tests;
 mod mutant_tests;
 
 #[cfg(test)]
+#[path = "sgd/mutant_serde_tests.rs"]
+mod mutant_serde_tests;
+
+#[cfg(test)]
+#[path = "sgd/mutant_ridge_tests.rs"]
+mod mutant_ridge_tests;
+
+#[cfg(test)]
+#[path = "sgd/mutant_state_tests.rs"]
+mod mutant_state_tests;
+
+#[cfg(test)]
+#[path = "sgd/mutant_refit_tests.rs"]
+mod mutant_refit_tests;
+
+#[cfg(test)]
+#[path = "sgd/mutant_step_tests.rs"]
+mod mutant_step_tests;
+
+#[cfg(test)]
+#[path = "sgd/mutant_curvature_tests.rs"]
+mod mutant_curvature_tests;
+
+#[cfg(test)]
+#[path = "sgd/mutant_check_tests.rs"]
+mod mutant_check_tests;
+
+#[cfg(test)]
+#[path = "sgd/mutant_lanes_tests.rs"]
+mod mutant_lanes_tests;
+
+#[cfg(test)]
+#[path = "sgd/mutant_variant_tests.rs"]
+mod mutant_variant_tests;
+
+#[cfg(test)]
+#[path = "sgd/mutant_accessor_tests.rs"]
+mod mutant_accessor_tests;
+
+#[cfg(test)]
+#[path = "sgd/mutant_row_tests.rs"]
+mod mutant_row_tests;
+
+#[cfg(test)]
+#[path = "sgd/mutant_extras_tests.rs"]
+mod mutant_extras_tests;
+
+#[cfg(test)]
+#[path = "sgd/mutant_variant_step_tests.rs"]
+mod mutant_variant_step_tests;
+
+#[cfg(test)]
 #[path = "sgd/one_step_tests.rs"]
 mod one_step_tests;
 
@@ -4938,3 +5008,21 @@ mod variant_mapped_tests;
 #[cfg(test)]
 #[path = "sgd/legacy_gate_tests.rs"]
 mod legacy_gate_tests;
+
+/// The vector unit a standardization is about to run in, counted under test:
+/// the lanes and the loop give the same bits, so only the count tells which
+/// ran (`sgd/mutant_lanes_tests.rs`).
+#[inline(always)]
+fn taken<S>(simd: S) -> S {
+    #[cfg(test)]
+    {
+        LANES_TAKEN.with(|t| t.set(t.get() + 1));
+    }
+    simd
+}
+
+// How many times this thread has run a standardization in lanes.
+#[cfg(test)]
+thread_local! {
+    static LANES_TAKEN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}

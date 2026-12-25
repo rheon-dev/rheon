@@ -1471,6 +1471,52 @@ mod tests {
         assert!(runs > 50, "the bytes changed within a shape {runs} times");
     }
 
+    /// A target's moments written as a snapshot holds them read back as they
+    /// were decayed, fresh, over other moments and refilled: at decay 1 with
+    /// the low parts of their sums of squares, under one below 1 without.
+    #[test]
+    fn target_moments_pack_and_read_back() {
+        use crate::ewcov::TargetMoments;
+        let filled = |w: f64| {
+            let mut t = TargetMoments::new(2);
+            t.keep_square_lo();
+            for (i, y) in [1.0, 2.5, -4.0].into_iter().enumerate() {
+                for j in 0..2 {
+                    t.learn(j, y + j as f64, 0.5, 0.5, 1.0, w * (1.0 + i as f64 / 7.0));
+                }
+            }
+            t
+        };
+        for (t, lam) in [1e-200, 3.0]
+            .into_iter()
+            .flat_map(|w| [(filled(w), 1.0), (filled(w), 0.5)])
+        {
+            let want = t.decayed(lam);
+            let mut p = Packer::default();
+            t.write_decayed(lam, &mut p);
+            fn from<'a>(p: &'a Packer) -> Unpacker<'a> {
+                Unpacker {
+                    words: &p.words,
+                    dims: &p.dims,
+                }
+            }
+            assert_eq!(TargetMoments::unpack(&mut from(&p)), want, "{lam}");
+            let mut over = filled(3.0);
+            over.unpack_into(&mut from(&p));
+            assert_eq!(over, want, "{lam}");
+            let mut shaped = want.clone();
+            shaped.learn(0, 99.0, 0.5, 0.5, 1.0, 1.0);
+            assert_ne!(shaped, want, "{lam}");
+            shaped.refill(&mut from(&p));
+            assert_eq!(shaped, want, "{lam}");
+            let mut q = Packer::default();
+            want.pack(&mut q);
+            assert_eq!(q.words, p.words, "{lam}");
+
+            assert_eq!(q.dims, p.dims, "{lam}");
+        }
+    }
+
     /// A snapshot decoded into the boundary's place, over a snapshot of
     /// another shape, reads what one decoded fresh reads, to the bit, its
     /// lower triangle among it.
@@ -1838,5 +1884,109 @@ mod tests {
         assert_eq!(format!("{ring:?}"), format!("{want:?}"));
         let err = serde_json::from_str::<Ring<Snap>>("3").unwrap_err();
         assert!(err.to_string().contains("a sequence of snapshots"), "{err}");
+    }
+
+    /// A snapshot written straight from the accumulator is the one written
+    /// from the struct made of it, to the bit and dimension for dimension,
+    /// decayed and not, with the low part and without.
+    #[test]
+    fn a_view_of_an_accumulator_is_written_as_its_snapshot_is() {
+        use crate::window::{Moments, MomentsOf};
+        let mut cov = crate::EwCov::new(2);
+        for i in 0..5 {
+            let v = f64::from(i);
+            cov.update(&[v, v * v], 1.0, 0.5 + v);
+        }
+        let mut kept = cov.clone();
+        kept.keep_square_lo();
+        kept.update(&[1.0, 2.0], 1.0, 1e-3);
+        for cov in [cov, kept] {
+            for lam in [1.0, 0.5] {
+                let (mut a, mut b) = (Packer::default(), Packer::default());
+                MomentsOf { cov: &cov, lam }.write(&mut a);
+                Moments::of(&cov, lam).pack(&mut b);
+                let case = format!("lam {lam}, low part {}", cov.q_lo().is_some());
+                assert_eq!(bits(&a.words), bits(&b.words), "{case}");
+                assert_eq!(a.dims, b.dims, "{case}");
+            }
+        }
+    }
+
+    /// The diagonal view counts the bytes of the snapshot it would form --
+    /// three words, its two vectors, and the low part where kept -- and is
+    /// written as that snapshot is.
+    #[test]
+    fn a_diagonal_view_is_counted_and_written_as_its_snapshot() {
+        use crate::window::{DiagMoments, DiagMomentsOf};
+        let mut plain = crate::EwCovDiag::with_precision_prior(2, 0.5).unwrap();
+        for i in 0..5 {
+            let v = f64::from(i);
+            plain.update(&[v, v * v], 1.0, 0.5 + v);
+        }
+        let mut kept = plain.clone();
+        kept.keep_square_lo();
+        kept.update(&[1.0, 2.0], 1.0, 1e-3);
+        for cov in [plain, kept] {
+            for lam in [1.0, 0.5] {
+                let view = DiagMomentsOf { cov: &cov, lam };
+                let low = lam == 1.0 && cov.q_lo().is_some();
+                let case = format!("lam {lam}, low part {}", cov.q_lo().is_some());
+                let snap = DiagMoments::of(&cov, lam);
+                // w, rows and q; two means and two second moments.
+                let bytes = 8 * (3 + 2 + 2 + usize::from(low));
+                assert_eq!(snap.footprint(), bytes, "{case}");
+                assert_eq!(view.bytes(), bytes, "{case}");
+                let (mut a, mut b) = (Packer::default(), Packer::default());
+                view.write(&mut a);
+                snap.pack(&mut b);
+                assert_eq!(bits(&a.words), bits(&b.words), "{case}");
+                assert_eq!(a.dims, b.dims, "{case}");
+            }
+        }
+    }
+
+    /// Popped from the newest back across several blocks, the ring keeps its
+    /// layout and reads each remaining snapshot, by its place too; at its
+    /// boundary it keeps one block, empty, and takes what is pushed next.
+    #[test]
+    fn a_ring_popped_from_the_back_over_its_blocks_keeps_its_layout() {
+        let mut s = 367u64;
+        let mut ring: Ring<Snap> = Ring::new();
+        let mut want: VecDeque<Entry<Snap>> = VecDeque::new();
+        for step in 0..30 {
+            let e = fixed(&mut s, 40, step);
+            ring.push_back(e.clone());
+            want.push_back(e);
+        }
+        assert!(ring.blocks.len() > 2, "{:?}", capacities(&ring));
+        while !want.is_empty() {
+            let at = format!("at {} snapshots", want.len());
+            for i in 0..=want.len() {
+                assert_eq!(
+                    ring.nth_entry(i).as_ref().map(entry_bits),
+                    want.get(i).map(entry_bits),
+                    "{at}: snapshot {i}"
+                );
+            }
+            if want.len() == 1 {
+                assert_eq!(ring.blocks.len(), 1, "one block kept");
+            }
+            let popped = ring.pop_back();
+            assert_eq!(
+                popped.as_ref().map(entry_bits),
+                want.pop_back().as_ref().map(entry_bits),
+                "{at}"
+            );
+            assert_layout(&ring, &at);
+            assert_same(&ring, &want, &at);
+        }
+        assert!(ring.pop_back().is_none());
+        for step in 0..30 {
+            let e = fixed(&mut s, 40, step);
+            ring.push_back(e.clone());
+            want.push_back(e);
+            assert_layout(&ring, "pushed again");
+        }
+        assert_same(&ring, &want, "pushed again");
     }
 }

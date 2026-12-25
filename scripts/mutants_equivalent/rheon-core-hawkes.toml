@@ -1,0 +1,112 @@
+[[equivalent]]
+file = "crates/rheon-core/src/hawkes.rs"
+function = "rate"
+mutation = "replace match guard h.is_infinite() with false"
+line_has = "Decay::Halflife(h) if h.is_infinite() => 0.0,"
+why = """`ln 2 / ∞` is `+0.0`, the arm's own value, to the bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hawkes.rs"
+function = "HawkesCfg::validate"
+mutation = "replace > with >="
+line_has = "let near = |s: f64| gamma > 0.0 && (s - gamma).abs() <= RATE_MARGIN * s;"
+columns = [39]
+why = """the two part only at `γ = 0`, where `|s − 0| ≤ 0.001 s` is false for every \
+`s` above 0, and `s` (a kernel's decay, or the sum of two) is above 0 where \
+this runs (`bad` is empty)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hawkes.rs"
+function = "Hawkes::learn_marks"
+mutation = "replace > with >="
+line_has = "if m > 0.0 {"
+columns = [18]
+why = """at a mark of 0 every sum the arm reaches takes `+ 0·x` (`x` a finite sum: \
+a mark past 1e300 has already overflowed `m β` into `R`), and the `b` and \
+`Q` entries and `R` stay as they were to the bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hawkes.rs"
+function = "Hawkes::learn_marks"
+mutation = "replace > with >="
+line_has = "if ml > 0.0 {"
+columns = [27]
+why = """at a mark of 0 the arm adds `m · 0 = 0` to a `Q` entry, which stays as it \
+was to the bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hawkes.rs"
+function = "Hawkes::drop_oldest"
+mutation = "replace > with >="
+line_has = "let ml = w.marks[l];\n                if ml > 0.0 {"
+columns = [23]
+why = """at a mark of 0 the arm subtracts `m · 0 = 0` from a `Q` entry, which stays \
+as it was to the bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hawkes.rs"
+function = "Hawkes::window_learn"
+mutation = "replace > with >="
+line_has = "let m = w.marks[at + i];\n                if m > 0.0 {"
+columns = [22]
+why = """at a mark of 0 the arm adds `0 · e = 0` (`e = e^(−β·since)`, finite) to \
+`B`, which stays as it was to the bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hawkes.rs"
+function = "Hawkes::read_ahead"
+mutation = "replace > with >="
+line_has = "if let Some(span) = self.cfg.window_clock.filter(|&span| g0 > span) {"
+columns = [69]
+why = """at `g0 = span` the arm sets `g0 = span`, the value it had"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hawkes.rs"
+function = "Hawkes::advance"
+mutation = "replace > with >="
+line_has = "if dropped || self.g0 > span {"
+columns = [35]
+why = """at `g0 = span` the arm sets `g0 = span`, the value it had"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hawkes.rs"
+function = "Hawkes::form_old_block"
+mutation = "replace > with >="
+line_has = "if r > 1 {"
+columns = [18]
+why = """at `r = 1` the arm multiplies `R` by `e^(−β·gap)`, and `R` is the 0 \
+that `fill(0.0)` left before the loop, so `0 · e = 0` (`e` between 0 and 1: \
+`gap` is the clock between two rows, not below 0)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hawkes.rs"
+function = "HawkesCfg::validate"
+mutation = "replace + with -"
+line_has = ".filter(|(bu, bv)| !((bu + bv).is_finite() && (bu * bv).is_finite()))"
+why = """the decays are positive and finite here, so a sum past the doubles has \
+both above about 1e292 and their product is past them too"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hawkes.rs"
+function = "HawkesCfg::validate"
+mutation = "replace + with *"
+line_has = ".filter(|(bu, bv)| !((bu + bv).is_finite() && (bu * bv).is_finite()))"
+why = """as for `-`: the product is tested twice, and it overflows wherever the \
+sum does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hawkes.rs"
+function = "Hawkes::node_events_kish"
+mutation = "replace || with &&"
+line_has = "if gamma == 0.0 || self.q2.is_empty() {"
+why = """under `Bound`, the only form that reaches the line, `q2` is kept exactly \
+where `gamma > 0` (`set_inflation_form`, and a loaded state is checked for it), \
+so the two sides are true together"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hawkes.rs"
+function = "Hawkes::kish_of"
+mutation = "replace > with >="
+line_has = "if s > 0.0 && q > 0.0 { s * s / q } else { 0.0 }"
+columns = [14]
+why = """the two part only at `s = 0` with `q > 0`, where `s * s / q` is 0 too"""

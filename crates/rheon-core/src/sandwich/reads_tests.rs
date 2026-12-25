@@ -430,15 +430,15 @@ fn check_se(s: &Sandwich, idx: &[usize], got: &[f64], v: &[f64], what: &str) {
     let off = usize::from(s.intercept);
     let p = idx.len() + off;
     assert_eq!(got.len(), s.k + off, "{what}");
-    for (i, &g) in got.iter().enumerate() {
+    for (i, &se) in got.iter().enumerate() {
         let a = if i < off {
             Some(0)
         } else {
             idx.iter().position(|&f| f == i - off).map(|a| a + off)
         };
         match a {
-            None => assert!(g.is_nan(), "{what} at {i}: {g}"),
-            Some(a) => near(g, v[a * p + a].max(0.0).sqrt(), 0.0, &|| {
+            None => assert!(se.is_nan(), "{what} at {i}: {se}"),
+            Some(a) => near(se, v[a * p + a].max(0.0).sqrt(), 0.0, &|| {
                 format!("{what} at {i}")
             }),
         }

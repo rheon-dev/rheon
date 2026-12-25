@@ -1,0 +1,46 @@
+[[tolerated]]
+file = "crates/rheon-core/src/window.rs"
+function = "Product::since"
+mutation = "replace > with >="
+line_has = "        while k > 0 && f > 0.0 {"
+kind = "loop"
+why = """at `f = 0` the loop goes on multiplying 0 by 2^-512 once per scaling: the \
+result is 0 either way, and a product some 2^62 scalings on hangs the test"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/window/flat.rs"
+function = "Ring<S>::pop_front"
+mutation = "replace Ring<S>::pop_front -> Option<usize> with None"
+line_has = "        let front = self.front.as_mut()?;"
+kind = "loop"
+why = """nothing is popped, so the trim and budget loops that pop until the ring \
+fits never end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/window/flat.rs"
+function = "Ring<S>::pop_front"
+mutation = "replace Ring<S>::pop_front -> Option<usize> with Some(0)"
+line_has = "        let front = self.front.as_mut()?;"
+kind = "loop"
+why = """nothing is popped, so the trim and emptying loops that pop while the ring \
+answers never end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/window/flat.rs"
+function = "Ring<S>::pop_front"
+mutation = "replace Ring<S>::pop_front -> Option<usize> with Some(1)"
+line_has = "        let front = self.front.as_mut()?;"
+kind = "loop"
+why = """nothing is popped, so the trim and emptying loops that pop while the ring \
+answers never end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/window/flat.rs"
+function = "Ring<S>::keep_alternate"
+mutation = "replace Ring<S>::keep_alternate with ()"
+line_has = """
+    pub(super) fn keep_alternate(&mut self) {
+        let n = self.len();"""
+kind = "loop"
+why = """the ring is never thinned, so the budget loop that thins while over the \
+budget never ends"""

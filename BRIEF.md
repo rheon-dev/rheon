@@ -1,11 +1,11 @@
-# Brief: find and settle surviving mutants, batch BK
+# Brief: find and settle surviving mutants, batch CL
 
-This file is the session's instructions, and `survivors-bk.txt` its input, with `strip_tests.py` as a tool. Delete all three, and `caught-bk.txt`,
+This file is the session's instructions, and `survivors-cl.txt` its input, with `strip_tests.py` as a tool. Delete all three, and `caught-cl.txt`,
 in the branch's last commit; they are not for merging.
 
 `cargo mutants` changes one operator at a time and runs the tests; a change that no test notices is a
 survivor. Each needs a test that fails when the change is made, or a proof that no input can tell the two
-apart. All must be settled before release 2.3.0. `survivors-bk.txt` lists 128 mutants that NO run has
+apart. All must be settled before release 2.3.0. `survivors-cl.txt` lists 843 mutants that NO run has
 tested yet, so most of them will be caught by the tests in place: this session finds the survivors itself, by the steps
 below, then settles them. Measure the first run and choose the size of the next from it, at about 15 minutes a run. A coordinator reviews this branch, merges it, and
 alone runs the full gate and pushes `main`. The earlier batches of this branch are received; keep their tests as they are. Twenty-five other sessions have other files.
@@ -19,11 +19,11 @@ and mutation traps; commits `97206bfc5` and `35fe48c66` for the pattern.
 
 ## The files, in this order
 
-By top module: `garch` 128;
-all under `crates/rheon-core/src/`. Take a module at a time, in the list's order. Line numbers are those of `main` at 0ab74ae5b. Other sessions may have settled known survivors in
+`robust.rs` 605, `robust/quantile_refit.rs` 148, `robust/norms.rs` 76, `robust/bread_penalty.rs` 14;
+all under `crates/rheon-core/src/`. Take a module at a time, in the list's order. Line numbers are those of this branch, which now stands on the merged branch at 2e43b7e3f: fetch and reset to it before you start. Other sessions may have settled known survivors in
 these modules: none is in this list. Put your tests in files of your own.
-A sweep on GitHub works towards these files from the other end of the alphabet. If it reaches one of yours, the coordinator
-pushes its results here as `swept-caught.txt` and `swept-missed.txt`: fetch before each run and leave those out of it.
+No run has tested any of these. Some lie in functions where other sessions settled neighbouring mutants, so read the module's test files first. Your last batch is merged here before its second reading: its review may follow in `TESTS-REVIEW.md`, to be done when it comes. New test files end in
+`_tests.rs`.
 
 ## Which still survive
 
@@ -44,11 +44,14 @@ pushes its results here as `swept-caught.txt` and `swept-missed.txt`: fetch befo
    **A run is worth something only if its tests ran.** Two filters after `--`, or a misspelt one, make cargo test refuse or run
    nothing, and every mutant then reads as caught or as missed. Run the same command without a mutant first and see the number
    of tests; afterwards no log of a caught mutant may lack a failing test (`grep -L 'test result: FAILED' .../log/*`).
-4. Move the caught ones to `caught-bk.txt` at the root, keep those still missed in `survivors-bk.txt`, and push, so that a
+4. Move the caught ones to `caught-cl.txt` at the root, keep those still missed in `survivors-cl.txt`, and push, so that a
    restart repeats nothing.
 5. A mutant missed by the module's own tests may be caught by another. Before writing a test, make the
    mutation by hand and run `cargo test -p rheon-core --lib`; several mutants can share one such run only
    if made one at a time. A test in the module's own file is still worth having, since CI runs those first.
+
+Look at the list before you run it: many mutants of one function that replace its whole return value fall to one test that states the
+value. Write that test first, prove it on a sample, and say how the rest follow.
 
 ## Settling them
 
@@ -56,8 +59,8 @@ pushes its results here as `swept-caught.txt` and `swept-missed.txt`: fetch befo
    `crate::oracle`, never a copy of the code. Test both sides of every threshold. One test for mutants of one cause.
 2. Prove it: make the mutation by hand, see the test fail, restore the source, see it pass. Never commit a mutated source.
 3. If no input can tell the two apart, after you have tried to find one, add an entry with the reason to
-   `scripts/mutants_equivalent.toml`, in its neighbours' form. A tie, a difference by rounding or below the computation's own
-   error, or a loop made endless goes to `scripts/mutants_tolerated.toml` with its measured size. Correct the counts in
+   `scripts/mutants_equivalent/<crate>-<module>.toml` (one file a module on the merged branch; `rheon-core-dynamic_factor.toml` here), in its neighbours' form. A tie, a difference by rounding or below the computation's own
+   error, or a loop made endless goes to the file of the same name in `scripts/mutants_tolerated/` with its measured size. Correct the counts in
    `docs/TESTING.md` and run `tests/test_mutants_report.py`. A broken fast path with an exact fallback is not
    equivalent: hold it with a `cfg(test)` counter, as `crates/rheon-core/src/glm/cost_tests.rs` does.
 4. Commit and push after each group of mutants and at least every 30 minutes, whichever is sooner. The message lists the

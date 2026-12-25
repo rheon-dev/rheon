@@ -91,7 +91,7 @@ fn a_late_rows_age_dies_with_a_refused_row() {
     for m in [&mut held, &mut plain] {
         m.step(&[0.5, -0.5], &[Some(1.0)], 1.0, 3.0);
     }
-    held.hold_row_age(0.5);
+    held.hold_row_age(0.5, 1.0);
     for m in [&mut held, &mut plain] {
         m.step(&[f64::NAN, 0.0], &[Some(1.0)], 1.0, 3.0);
         m.step(&[1.0, 0.25], &[Some(2.0)], 1.0, 7.0);
@@ -115,7 +115,7 @@ fn an_age_outside_zero_to_one_is_a_row_in_its_place() {
             );
             for (i, w) in [3.0, 5.0, 0.25].into_iter().enumerate() {
                 let x = [i as f64, 1.0 - 0.5 * i as f64];
-                held.hold_row_age(bad);
+                held.hold_row_age(bad, 1.0);
                 held.step(&x, &[Some(1.0 + i as f64)], 1.0, w);
                 plain.step(&x, &[Some(1.0 + i as f64)], 1.0, w);
                 assert_eq!(
@@ -363,7 +363,7 @@ fn a_very_late_row_in_a_window_keeps_the_prior_its_size() {
         m.stamp_next(Stamp::from(at));
         if at < newest {
             let age = c.decay.factor(newest - at);
-            m.hold_row_age(age);
+            m.hold_row_age(age, newest - at);
             m.step(&x, &y, 0.0, w * age);
         } else {
             let d = if newest.is_finite() { at - newest } else { 0.0 };
@@ -592,7 +592,7 @@ fn a_late_rows_residual_joins_a_windows_variance_at_its_weight() {
         m.stamp_next(Stamp::from(at));
         let step = if at < newest {
             let age = 0.5f64.powf((newest - at) / half_life);
-            m.hold_row_age(age);
+            m.hold_row_age(age, newest - at);
             m.step(&x, &[Some(y)], 0.0, w * age)
         } else {
             let d = if newest.is_finite() { at - newest } else { 0.0 };

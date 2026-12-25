@@ -35,6 +35,7 @@ import polars as pl
 import pytest
 
 from counted import counted, counts
+from data import one_factor
 from rheon import polars as rp
 from test_model_registry import MINIMAL
 
@@ -89,6 +90,8 @@ def frame(
         }
     )
     i = pl.int_range(pl.len())
+    # `dynamic_factor`'s series, three on one factor.
+    df = one_factor(df.with_columns(s0=0.0, s1=0.0, s2=0.0), ("s0", "s1", "s2"))
     if skipped:
         df = df.with_columns(x1=pl.when(i % 11 == 5).then(None).otherwise(pl.col("x1")))
     return df.with_columns(
@@ -185,7 +188,7 @@ def kind(name: str, h: float | str, **common) -> dict:
         # No half-life: the recursion is per observation.
         "garch": dict(targets=["y"], warm_rows=50),
         "dcc": dict(targets=["y", "x1"], margin_warm_rows=50, warm_rows=50),
-        "dynamic_factor": dict(targets=["y", "x1", "x2"], factors=1),
+        "dynamic_factor": dict(targets=["s0", "s1", "s2"], factors=1),
     }[name]
     # No half-life: `garch` and `sarima` take one, but a half-life short
     # enough for this frame never identifies their starts.

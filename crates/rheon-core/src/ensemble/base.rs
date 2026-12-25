@@ -352,6 +352,11 @@ impl EnsembleMember for EnsembleBase {
     }
 
     #[inline]
+    fn member_hold_row_age(&mut self, age: f64, clock: f64) {
+        each_base!(self, m => EnsembleMember::member_hold_row_age(&mut **m, age, clock));
+    }
+
+    #[inline]
     fn member_set_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
         each_base!(self, m => EnsembleMember::member_set_state_cap(&mut **m, cap))
     }
@@ -421,5 +426,7 @@ impl EnsembleMember for EnsembleBase {
     }
 }
 
+#[cfg(test)]
+mod base_q_tests;
 #[cfg(test)]
 mod survivor_tests;

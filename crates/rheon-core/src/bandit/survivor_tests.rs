@@ -70,7 +70,7 @@ fn a_late_first_row_is_the_prompt_row_aged() {
     for (own, halvings) in [(3.0, 1), (8.0, 2), (1.0, 1)] {
         let age = 0.5f64.powi(halvings);
         let mut late = Bandit::new(late_cfg()).unwrap();
-        late.hold_row_age(age);
+        late.hold_row_age(age, f64::from(halvings));
         late.step(&[0.5, -1.0], &[Some(2.0), Some(0.0)], 0.0, own * age);
         let mut prompt = Bandit::new(late_cfg()).unwrap();
         prompt.step(&[0.5, -1.0], &[Some(2.0), Some(0.0)], 0.0, own);
@@ -114,7 +114,7 @@ fn an_age_outside_zero_to_one_is_a_row_in_its_place() {
         for (i, w) in [3.0, 5.0, 0.25].into_iter().enumerate() {
             let x = [i as f64, 1.0 - i as f64];
             let y = [Some(1.0 + i as f64), Some((i % 2) as f64)];
-            held.hold_row_age(bad);
+            held.hold_row_age(bad, 1.0);
             held.step(&x, &y, 1.0, w);
             plain.step(&x, &y, 1.0, w);
             assert_eq!(bytes(&held), bytes(&plain), "age {bad}, row {i}");

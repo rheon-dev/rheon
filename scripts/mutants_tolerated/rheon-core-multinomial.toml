@@ -1,0 +1,107 @@
+[[tolerated]]
+file = "crates/rheon-core/src/multinomial.rs"
+function = "<impl OnlineModel for Multinomial>::step_row_into"
+mutation = "replace && with ||"
+line_has = "&& held + weight != weight"
+kind = "below-error"
+why = """the mutant gives a row beside which the history is lost (`held + weight == weight`) the decay share in place of `unit_old` (and reads it without the two guards on sums that are above 0 wherever the history is). Such a row also takes over the standardization, so its leverage times its weight is past `2^53` and the second-order term the share scales is skipped or is rounding: of 624 such rows 622 read the same bits, and the other two moved the coefficients by 2.4e-12 and 1e-14 relative, where one ulp on the row's own weight moves the first by 2.4e-12"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/multinomial/start.rs"
+function = "Multinomial::firth_freeze"
+mutation = "replace < with <="
+line_has = "while c0 < q {"
+kind = "loop"
+why = """at `c0 == q` the strip is `min(strip, 0) = 0` columns wide, so `c0` moves by 0 and the solve of \
+an empty strip repeats for ever; reached on every Firth information pass that reaches a row"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/multinomial/start.rs"
+function = "Multinomial::firth_freeze"
+mutation = "replace += with *="
+line_has = "c0 += width;"
+kind = "loop"
+why = """`c0` starts at 0 and stays there, `0 * width`, so the solve of the first strip repeats for ever; \
+reached on every Firth information pass that reaches a row"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/multinomial.rs"
+function = "apply_second_order"
+mutation = "replace < with <="
+line_has = "    let strip = fit::tri_strip(f, q);\n    let mut c0 = 0;\n    while c0 < q {"
+kind = "loop"
+why = """at `c0 == q` the strip is `min(strip, 0) = 0` columns wide, so `c0` moves by 0 and the solve of \
+an empty strip repeats for ever; reached on every second-order step"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/multinomial.rs"
+function = "apply_second_order"
+mutation = "replace < with <="
+line_has = "    w.gb.copy_from(&w.rhs);\n    let mut c0 = 0;\n    while c0 < q {"
+kind = "loop"
+why = """at `c0 == q` the strip is `min(strip, 0) = 0` columns wide, so `c0` moves by 0 and the solve of \
+an empty strip repeats for ever; reached on every second-order step"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/multinomial.rs"
+function = "apply_second_order"
+mutation = "replace += with *="
+line_has = "            w.rhs.as_mut().subcols_mut(c0, width),\n            faer::Par::Seq,\n        );\n        c0 += width;"
+kind = "loop"
+why = """`c0` starts at 0 and stays there, `0 * width`, so the solve of the first strip repeats for ever; \
+reached on every second-order step"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/multinomial.rs"
+function = "apply_second_order"
+mutation = "replace += with *="
+line_has = "            w.gb.as_mut().subcols_mut(c0, width),\n            faer::Par::Seq,\n        );\n        c0 += width;"
+kind = "loop"
+why = """`c0` starts at 0 and stays there, `0 * width`, so the solve of the first strip repeats for ever; \
+reached on every second-order step"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/multinomial/fit.rs"
+function = "tri_strip"
+mutation = "replace tri_strip -> usize with 0"
+line_has = "let half = f.div_ceil(2);"
+kind = "loop"
+why = """a strip of 0 columns moves no `c0`, so every strip loop of the sequential solves repeats for ever. \
+`a_solves_strip_is_the_widest_inside_the_small_product` would fail it, but in a run ordered as CI orders \
+one, four tests that hang start before it and fill the four threads"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/multinomial/gate.rs"
+function = "Multinomial::gate_passes"
+mutation = "replace < with <="
+line_has = "        let mut c0 = 0;\n        while c0 < ncols {"
+kind = "loop"
+why = """at `c0 == ncols` the strip is `min(strip, 0) = 0` columns wide, so `c0` moves by 0 and the solve of \
+an empty strip repeats for ever; reached on every row the standard-error gate reads"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/multinomial/gate.rs"
+function = "Multinomial::gate_passes"
+mutation = "replace < with <="
+line_has = "            let mut c0 = 0;\n            while c0 < ncols {"
+kind = "loop"
+why = """at `c0 == ncols` the strip is `min(strip, 0) = 0` columns wide, so `c0` moves by 0 and the solve of \
+an empty strip repeats for ever; reached on every row the standard-error gate reads"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/multinomial/gate.rs"
+function = "Multinomial::gate_passes"
+mutation = "replace += with *="
+line_has = "            );\n            c0 += width;"
+kind = "loop"
+why = """`c0` starts at 0 and stays there, `0 * width`, so the solve of the first strip repeats for ever; \
+reached on every row the standard-error gate reads"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/multinomial/gate.rs"
+function = "Multinomial::gate_passes"
+mutation = "replace += with *="
+line_has = "                );\n                c0 += width;"
+kind = "loop"
+why = """`c0` starts at 0 and stays there, `0 * width`, so the solve of the first strip repeats for ever; \
+reached on every row the standard-error gate reads"""

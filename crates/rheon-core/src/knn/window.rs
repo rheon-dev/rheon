@@ -719,3 +719,7 @@ impl KnnWindow {
         self.ring.y.iter().copied()
     }
 }
+
+#[cfg(test)]
+#[path = "window_mutant_tests.rs"]
+mod mutant_tests;

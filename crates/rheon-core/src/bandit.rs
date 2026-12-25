@@ -136,6 +136,12 @@ pub const BANDIT_MAX_STATE_BYTES: u64 = crate::clock_span::DEFAULT_STATE_BYTES;
 /// when `alpha_auto` is active (`t_{nu}(1 - (1 - confidence) / (2 * n_arms))`).
 pub const DEFAULT_BANDIT_CONFIDENCE: f64 = 0.95;
 
+#[cfg(test)]
+thread_local! {
+    /// The arm factors a scale-free score read afresh.
+    static FACTOR_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn is_false(v: &bool) -> bool {
     !*v
 }
@@ -1292,6 +1298,8 @@ impl Bandit {
             if ak > 0 {
                 let g = eq.per_row(g);
                 if f.at.to_bits() != g.to_bits() || f.ak != ak {
+                    #[cfg(test)]
+                    FACTOR_READS.with(|n| n.set(n.get() + 1));
                     f.read_equi(
                         k,
                         ak,
@@ -1591,7 +1599,7 @@ impl OnlineModel for Bandit {
         self.predict_ahead(x, d_clock, 0)
     }
 
-    fn hold_row_age(&mut self, age: f64) {
+    fn hold_row_age(&mut self, age: f64, _clock: f64) {
         self.work.row_age = (age > 0.0 && age < 1.0).then_some(age);
     }
 
@@ -1712,5 +1720,12 @@ mod tests;
 mod equi_tests;
 
 #[cfg(test)]
+#[path = "bandit/choice_tests.rs"]
+mod choice_tests;
+#[cfg(test)]
 #[path = "bandit/survivor_tests.rs"]
 mod survivor_tests;
+
+#[cfg(test)]
+#[path = "bandit/wide_query_tests.rs"]
+mod wide_query_tests;

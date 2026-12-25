@@ -172,6 +172,8 @@ pub fn ndtri_ln(lp: f64) -> f64 {
     }
     let mut z = (-2.0 * lp).sqrt();
     for _ in 0..50 {
+        #[cfg(test)]
+        super::gamma::costs::step();
         let r = 1.0 / (z * z);
         let s = 1.0 + r * (-1.0 + r * (3.0 + r * (-15.0 + r * (105.0 - 945.0 * r))));
         // d/dz of the bracket's log: its series in r = 1/z², times −2/z³.

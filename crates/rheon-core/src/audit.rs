@@ -2822,5 +2822,8 @@ mod audit_sweep_tests;
 #[path = "audit/hll_tests.rs"]
 mod hll_tests;
 #[cfg(test)]
+#[path = "audit/mutant_tests.rs"]
+mod mutant_tests;
+#[cfg(test)]
 #[path = "audit/tests.rs"]
 mod tests;

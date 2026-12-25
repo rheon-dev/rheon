@@ -42,7 +42,7 @@ const SPECS: &[(&str, &str, &str)] = &[
     (
         "dynamic_factor",
         r#"{"type": "dynamic_factor", "factors": 1, "factor_order": 2, "smooth_lag": 3}"#,
-        r#""targets": ["y", "x0", "x1"], "features": [], "half_life": 200.0"#,
+        r#""targets": ["f0", "f1", "f2"], "features": [], "half_life": 200.0"#,
     ),
     (
         "spectral",
@@ -384,10 +384,10 @@ const SPECS: &[(&str, &str, &str)] = &[
         r#"{"type": "sgd", "loss": "logistic", "learning_rate": 0.01, "schedule": "constant", "standardize": false}"#,
         r#""targets": ["yb"], "features": ["x0"], "half_life": 50.0"#,
     ),
-    // `fm`'s Philox latents, its AdaGrad sums and the field-aware layout.
+    // `fm`'s Philox latents, its features' moments and the field-aware layout.
     (
         "fm",
-        r#"{"type": "fm", "n_factors": 3, "learning_rate": 0.02, "seed": 7}"#,
+        r#"{"type": "fm", "n_factors": 3, "seed": 7}"#,
         r#""targets": ["y", "yb"], "features": ["x0", "x1"], "half_life": 50.0"#,
     ),
     // `tobit`'s start, its fit and its information.
@@ -397,8 +397,8 @@ const SPECS: &[(&str, &str, &str)] = &[
         r#""targets": ["y"], "features": ["x0", "x1"], "half_life": 50.0"#,
     ),
     (
-        "fm_ffm_adagrad",
-        r#"{"type": "fm", "n_factors": 3, "schedule": "adagrad", "fields": ["a", "b"], "loss": "logistic"}"#,
+        "fm_ffm",
+        r#"{"type": "fm", "n_factors": 3, "fields": ["a", "b"], "loss": "logistic"}"#,
         r#""targets": ["yb"], "features": ["x0", "x1"], "half_life": 50.0"#,
     ),
     (
@@ -537,10 +537,30 @@ fn frame() -> DataFrame {
     let ts = Series::new("ts".into(), ts)
         .cast(&DataType::Datetime(TimeUnit::Nanoseconds, None))
         .unwrap();
+    let [f0, f1, f2] = one_factor(N);
     df!("t" => t, "ts" => ts, "g" => g, "x0" => x0, "x1" => x1, "y" => y, "yb" => yb,
         "lab" => lab, "w" => w, "mid" => mid, "ti" => ti, "tu" => tu, "s" => s, "xi" => xi,
-        "yg" => gjr_returns(N))
+        "yg" => gjr_returns(N), "f0" => f0, "f1" => f1, "f2" => f2)
     .unwrap()
+}
+
+/// `n` rows of three series on one factor, an autoregression at 0.6, from a
+/// generator of their own (the other columns keep their draws), with nulls.
+/// `y` is a line of `x0` and `x1`, which are independent: one factor fits it
+/// exactly, its variance keeps no degrees of freedom, and `dynamic_factor`'s
+/// start waits on every row, so its state would hold no fit.
+fn one_factor(n: usize) -> [Vec<Option<f64>>; 3] {
+    let mut r = lcg(905);
+    let mut f = 0.0;
+    let mut out: [Vec<Option<f64>>; 3] = Default::default();
+    for i in 0..n {
+        f = 0.6 * f + r();
+        for (j, (col, loading)) in out.iter_mut().zip([1.0, -0.8, 1.2]).enumerate() {
+            let v = loading * f + 0.6 * r();
+            col.push(((i + 5 * j) % 19 != 7).then_some(v));
+        }
+    }
+    out
 }
 
 /// `n` returns of a GJR-GARCH(1,1) with Student-t(8) innovations scaled to
@@ -630,7 +650,7 @@ fn the_streams_are_the_same_bits_on_every_os() {
     };
     assert_eq!(
         format!("{:016x}", fnv(&numbers(frame()))),
-        "697ac516cf7f077a",
+        "469f73b32c9959ad",
         "the bank's stream"
     );
     assert_eq!(
@@ -984,6 +1004,24 @@ fn garch_carries_a_started_fit_across_the_save() {
         variances(got.columns()).iter().all(started),
         "garch predicts every row after the save"
     );
+}
+
+/// The hand-off's `dynamic_factor` has started before the save, so the state
+/// the other OS loads holds its statistics, its filter and its smoother.
+#[test]
+fn dynamic_factor_has_started_at_the_save() {
+    let at = SPECS
+        .iter()
+        .position(|(n, _, _)| *n == "dynamic_factor")
+        .unwrap();
+    let mut bank = Bank::new(vec![specs().swap_remove(at)]).unwrap();
+    let out = bank.fit_predict(&frame().slice(0, SPLIT)).unwrap();
+    let out = out[0].as_materialized_series().struct_().unwrap().clone();
+    for field in ["pred_f0", "factor0", "smoothed_factor0"] {
+        let col = out.field_by_name(field).unwrap();
+        let last = col.f64().unwrap().get(SPLIT - 1);
+        assert!(last.is_some_and(f64::is_finite), "{field}: {last:?}");
+    }
 }
 
 /// Writes the file CI hands to the other OS. Run with

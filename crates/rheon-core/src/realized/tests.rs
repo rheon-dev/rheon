@@ -958,3 +958,26 @@ fn a_session_edge_drops_the_returns_before_it_and_keeps_the_sums() {
     let sigma = (r[100].abs() * r[101].abs()).sqrt();
     assert!((third.pred[5] - r[102] / sigma).abs() <= 1e-12 * (r[102] / sigma).abs());
 }
+
+/// A configuration that names no `lm_alpha` tests at 0.01.
+#[test]
+fn a_configuration_without_lm_alpha_reads_the_default() {
+    let mut v = serde_json::to_value(cfg(1, 10.0)).unwrap();
+    assert!(v.as_object_mut().unwrap().remove("lm_alpha").is_some());
+    let read: RealizedCfg = serde_json::from_value(v).unwrap();
+    assert_eq!(read.lm_alpha, 0.01);
+}
+
+/// Where the state passes the cap before its window holds a row, the
+/// refusal asks for fewer targets or a larger cap: no window length would
+/// fit.
+#[test]
+fn a_cap_no_window_fits_under_names_no_window_length() {
+    let mut c = cfg(3, 10.0);
+    c.window_rows = Some(5);
+    c.decay = Decay::Halflife(f64::INFINITY);
+    c.max_state_bytes = Some(1);
+    let err = c.validate().unwrap_err();
+    assert!(err.contains("Give fewer targets a spec"), "{err}");
+    assert!(!err.contains("largest window_rows"), "{err}");
+}

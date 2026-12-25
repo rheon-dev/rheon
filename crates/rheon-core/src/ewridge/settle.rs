@@ -81,6 +81,13 @@ pub(super) fn fill_prior_solved_w(
     }
 }
 
+// The read copies made into an earlier copy's buffers, for the tests: a copy
+// made afresh reads the same, so only a count tells them apart.
+#[cfg(test)]
+thread_local! {
+    static REUSED_COPIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl EwRidge {
     /// Whether this model has a non-decaying `prior_weight` beside a finite
     /// decay, so `W` decays to the read's clock while `tau` does not.
@@ -469,6 +476,10 @@ impl EwRidge {
             let read_lam = self.read_lam_at(now);
             let (mut copy, reused) = match old {
                 Some(mut old) if old.win.is_some() => {
+                    #[cfg(test)]
+                    {
+                        REUSED_COPIES.with(|n| n.set(n.get() + 1));
+                    }
                     self.copy_fields_into(&mut old, Some(now));
                     (old, true)
                 }
@@ -498,6 +509,10 @@ impl EwRidge {
         let read_lam = self.read_lam_at(now);
         let (mut copy, reused) = match old {
             Some(mut old) if old.win.is_none() => {
+                #[cfg(test)]
+                {
+                    REUSED_COPIES.with(|n| n.set(n.get() + 1));
+                }
                 self.copy_fields_into(&mut old, None);
                 (old, true)
             }
@@ -879,3 +894,6 @@ mod same_copy_tests {
         assert!(said.contains(&format!("differ at byte {at}:")), "{said}");
     }
 }
+
+#[cfg(test)]
+mod mutant_tests;
