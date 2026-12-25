@@ -96,3 +96,60 @@ crates/rheon-core/src/scores.rs:143:19: replace > with == in SlotScores::log_los
 crates/rheon-core/src/scores.rs:143:19: replace > with < in SlotScores::log_loss
 crates/rheon-core/src/scores.rs:143:19: replace > with >= in SlotScores::log_loss
 crates/rheon-core/src/scores.rs:149:9: replace SlotScores::matches_shape -> bool with false
+crates/rheon-core/src/scores.rs:150:23: replace >= with < in SlotScores::matches_shape
+crates/rheon-core/src/scores.rs:151:35: replace == with != in SlotScores::matches_shape
+crates/rheon-core/src/scores.rs:152:59: replace >= with < in SlotScores::matches_shape
+crates/rheon-core/src/scores.rs:153:40: replace == with != in SlotScores::matches_shape
+crates/rheon-core/src/scores.rs:154:64: replace >= with < in SlotScores::matches_shape
+crates/rheon-core/src/scores.rs:155:36: replace == with != in SlotScores::matches_shape
+crates/rheon-core/src/scores.rs:156:35: replace == with != in SlotScores::matches_shape
+crates/rheon-core/src/scores.rs:157:64: replace >= with < in SlotScores::matches_shape
+crates/rheon-core/src/scores.rs:166:9: replace SlotScores::update with ()
+crates/rheon-core/src/scores.rs:166:12: delete ! in SlotScores::update
+crates/rheon-core/src/scores.rs:166:16: replace > with == in SlotScores::update
+crates/rheon-core/src/scores.rs:166:16: replace > with < in SlotScores::update
+crates/rheon-core/src/scores.rs:169:12: delete ! in SlotScores::update
+crates/rheon-core/src/scores.rs:169:33: delete ! in SlotScores::update
+crates/rheon-core/src/scores.rs:174:41: replace - with + in SlotScores::update
+crates/rheon-core/src/scores.rs:174:41: replace - with / in SlotScores::update
+crates/rheon-core/src/scores.rs:175:34: delete ! in SlotScores::update
+crates/rheon-core/src/scores.rs:176:20: replace *= with += in SlotScores::update
+crates/rheon-core/src/scores.rs:176:20: replace *= with /= in SlotScores::update
+crates/rheon-core/src/scores.rs:180:33: delete ! in SlotScores::update
+crates/rheon-core/src/scores.rs:184:44: replace && with || in SlotScores::update
+crates/rheon-core/src/scores.rs:184:47: delete ! in SlotScores::update
+crates/rheon-core/src/scores.rs:184:51: replace - with / in SlotScores::update
+crates/rheon-core/src/scores.rs:188:25: replace * with + in SlotScores::update
+crates/rheon-core/src/scores.rs:188:25: replace * with / in SlotScores::update
+crates/rheon-core/src/scores.rs:189:27: replace + with - in SlotScores::update
+crates/rheon-core/src/scores.rs:189:27: replace + with * in SlotScores::update
+crates/rheon-core/src/scores.rs:190:12: delete ! in SlotScores::update
+crates/rheon-core/src/scores.rs:190:20: replace > with == in SlotScores::update
+crates/rheon-core/src/scores.rs:190:20: replace > with < in SlotScores::update
+crates/rheon-core/src/scores.rs:263:9: replace SlotIntervalScores::width -> Option<f64> with None
+crates/rheon-core/src/scores.rs:263:9: replace SlotIntervalScores::width -> Option<f64> with Some(0.0)
+crates/rheon-core/src/scores.rs:263:9: replace SlotIntervalScores::width -> Option<f64> with Some(1.0)
+crates/rheon-core/src/scores.rs:263:9: replace SlotIntervalScores::width -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/scores.rs:264:12: replace > with == in SlotIntervalScores::width
+crates/rheon-core/src/scores.rs:264:12: replace > with < in SlotIntervalScores::width
+crates/rheon-core/src/scores.rs:269:9: replace SlotIntervalScores::winkler -> Option<f64> with None
+crates/rheon-core/src/scores.rs:269:9: replace SlotIntervalScores::winkler -> Option<f64> with Some(0.0)
+crates/rheon-core/src/scores.rs:269:9: replace SlotIntervalScores::winkler -> Option<f64> with Some(1.0)
+crates/rheon-core/src/scores.rs:269:9: replace SlotIntervalScores::winkler -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/scores.rs:270:12: replace > with == in SlotIntervalScores::winkler
+crates/rheon-core/src/scores.rs:270:12: replace > with < in SlotIntervalScores::winkler
+crates/rheon-core/src/scores.rs:292:9: replace SlotIntervalScores::update_level with ()
+crates/rheon-core/src/scores.rs:292:12: delete ! in SlotIntervalScores::update_level
+crates/rheon-core/src/scores.rs:292:16: replace > with == in SlotIntervalScores::update_level
+crates/rheon-core/src/scores.rs:292:16: replace > with < in SlotIntervalScores::update_level
+crates/rheon-core/src/scores.rs:295:12: delete ! in SlotIntervalScores::update_level
+crates/rheon-core/src/scores.rs:300:12: delete ! in SlotIntervalScores::update_level
+crates/rheon-core/src/scores.rs:300:58: replace && with || in SlotIntervalScores::update_level
+crates/rheon-core/src/scores.rs:300:61: delete ! in SlotIntervalScores::update_level
+crates/rheon-core/src/scores.rs:304:25: replace * with + in SlotIntervalScores::update_level
+crates/rheon-core/src/scores.rs:304:25: replace * with / in SlotIntervalScores::update_level
+crates/rheon-core/src/scores.rs:305:27: replace + with - in SlotIntervalScores::update_level
+crates/rheon-core/src/scores.rs:305:27: replace + with * in SlotIntervalScores::update_level
+crates/rheon-core/src/scores.rs:306:12: delete ! in SlotIntervalScores::update_level
+crates/rheon-core/src/scores.rs:306:20: replace > with == in SlotIntervalScores::update_level
+crates/rheon-core/src/scores.rs:306:20: replace > with < in SlotIntervalScores::update_level

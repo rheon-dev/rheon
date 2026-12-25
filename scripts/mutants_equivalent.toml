@@ -6002,3 +6002,13 @@ line_has = "if news > top {"
 why = """the arms agree at `news == top`: the first scales `α` and `γ` by `top / \
 news`, exactly 1, and sets `β` to 0, the second sets `β` to `top − news`, which \
 is +0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/since.rs"
+function = "back_by"
+mutation = "replace + with *"
+line_has = ".unwrap_or(Stamp::Raw(whole as f64 + frac - d, 0.0)),"
+why = """reached only where `int_back_by` has no answer, which is where `d` is \
+infinite or NaN; `whole as f64 + frac` and `whole as f64 * frac` are then both \
+finite (a stamp's fraction is within one unit), and a finite number less `d` \
+is `−d` (or NaN) whatever the number"""
