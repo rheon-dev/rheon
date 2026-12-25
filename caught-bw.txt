@@ -1,0 +1,85 @@
+crates/rheon-core/src/fm/scaler.rs:11:24: replace / with %
+crates/rheon-core/src/fm/scaler.rs:11:44: replace * with +
+crates/rheon-core/src/fm/scaler.rs:11:44: replace * with /
+crates/rheon-core/src/fm/scaler.rs:11:24: replace / with *
+crates/rheon-core/src/fm/scaler.rs:15:25: replace / with %
+crates/rheon-core/src/fm/scaler.rs:15:25: replace / with *
+crates/rheon-core/src/fm/scaler.rs:105:9: replace Row::resize with ()
+crates/rheon-core/src/fm/scaler.rs:136:9: replace Scaler::centred -> bool with true
+crates/rheon-core/src/fm/scaler.rs:136:9: replace Scaler::centred -> bool with false
+crates/rheon-core/src/fm/scaler.rs:136:9: delete ! in Scaler::centred
+crates/rheon-core/src/fm/scaler.rs:140:9: replace Scaler::is_known -> bool with true
+crates/rheon-core/src/fm/scaler.rs:140:9: replace Scaler::is_known -> bool with false
+crates/rheon-core/src/fm/scaler.rs:140:23: replace > with == in Scaler::is_known
+crates/rheon-core/src/fm/scaler.rs:140:23: replace > with < in Scaler::is_known
+crates/rheon-core/src/fm/scaler.rs:140:23: replace > with >= in Scaler::is_known
+crates/rheon-core/src/fm/scaler.rs:145:9: replace Scaler::sd -> f64 with 0.0
+crates/rheon-core/src/fm/scaler.rs:145:9: replace Scaler::sd -> f64 with 1.0
+crates/rheon-core/src/fm/scaler.rs:145:9: replace Scaler::sd -> f64 with -1.0
+crates/rheon-core/src/fm/scaler.rs:150:9: replace Scaler::one -> f64 with 0.0
+crates/rheon-core/src/fm/scaler.rs:150:9: replace Scaler::one -> f64 with 1.0
+crates/rheon-core/src/fm/scaler.rs:150:9: replace Scaler::one -> f64 with -1.0
+crates/rheon-core/src/fm/scaler.rs:150:22: replace > with == in Scaler::one
+crates/rheon-core/src/fm/scaler.rs:150:22: replace > with < in Scaler::one
+crates/rheon-core/src/fm/scaler.rs:151:25: replace / with % in Scaler::one
+crates/rheon-core/src/fm/scaler.rs:151:25: replace / with * in Scaler::one
+crates/rheon-core/src/fm/scaler.rs:161:9: replace Scaler::held -> f64 with 0.0
+crates/rheon-core/src/fm/scaler.rs:161:9: replace Scaler::held -> f64 with 1.0
+crates/rheon-core/src/fm/scaler.rs:161:9: replace Scaler::held -> f64 with -1.0
+crates/rheon-core/src/fm/scaler.rs:161:14: replace * with + in Scaler::held
+crates/rheon-core/src/fm/scaler.rs:161:14: replace * with / in Scaler::held
+crates/rheon-core/src/fm/scaler.rs:166:9: replace Scaler::read with ()
+crates/rheon-core/src/fm/scaler.rs:168:32: replace / with % in Scaler::read
+crates/rheon-core/src/fm/scaler.rs:168:32: replace / with * in Scaler::read
+crates/rheon-core/src/fm/scaler.rs:168:40: replace + with - in Scaler::read
+crates/rheon-core/src/fm/scaler.rs:168:40: replace + with * in Scaler::read
+crates/rheon-core/src/fm/scaler.rs:168:52: replace / with % in Scaler::read
+crates/rheon-core/src/fm/scaler.rs:168:52: replace / with * in Scaler::read
+crates/rheon-core/src/fm/scaler.rs:168:60: replace + with - in Scaler::read
+crates/rheon-core/src/fm/scaler.rs:168:60: replace + with * in Scaler::read
+crates/rheon-core/src/fm/scaler.rs:169:33: replace == with != in Scaler::read
+crates/rheon-core/src/fm/scaler.rs:190:22: replace > with == in Scaler::read
+crates/rheon-core/src/fm/scaler.rs:190:22: replace > with < in Scaler::read
+crates/rheon-core/src/fm/scaler.rs:190:22: replace > with >= in Scaler::read
+crates/rheon-core/src/fm/scaler.rs:195:26: replace > with == in Scaler::read
+crates/rheon-core/src/fm/scaler.rs:195:26: replace > with < in Scaler::read
+crates/rheon-core/src/fm/scaler.rs:195:26: replace > with >= in Scaler::read
+crates/rheon-core/src/fm/scaler.rs:195:44: replace / with % in Scaler::read
+crates/rheon-core/src/fm/scaler.rs:195:44: replace / with * in Scaler::read
+crates/rheon-core/src/fm/scaler.rs:206:9: replace Scaler::runs -> bool with true
+crates/rheon-core/src/fm/scaler.rs:206:9: replace Scaler::runs -> bool with false
+crates/rheon-core/src/fm/scaler.rs:206:9: delete ! in Scaler::runs
+crates/rheon-core/src/fm/scaler.rs:221:9: replace Scaler::bound -> bool with true
+crates/rheon-core/src/fm/scaler.rs:221:9: replace Scaler::bound -> bool with false
+crates/rheon-core/src/fm/scaler.rs:224:33: replace / with % in Scaler::bound
+crates/rheon-core/src/fm/scaler.rs:224:44: replace + with - in Scaler::bound
+crates/rheon-core/src/fm/scaler.rs:224:33: replace / with * in Scaler::bound
+crates/rheon-core/src/fm/scaler.rs:224:44: replace + with * in Scaler::bound
+crates/rheon-core/src/fm/scaler.rs:224:59: replace / with % in Scaler::bound
+crates/rheon-core/src/fm/scaler.rs:224:59: replace / with * in Scaler::bound
+crates/rheon-core/src/fm/scaler.rs:224:70: replace + with - in Scaler::bound
+crates/rheon-core/src/fm/scaler.rs:224:70: replace + with * in Scaler::bound
+crates/rheon-core/src/fm/scaler.rs:225:40: replace / with % in Scaler::bound
+crates/rheon-core/src/fm/scaler.rs:225:40: replace / with * in Scaler::bound
+crates/rheon-core/src/fm/scaler.rs:225:29: replace * with + in Scaler::bound
+crates/rheon-core/src/fm/scaler.rs:225:29: replace * with / in Scaler::bound
+crates/rheon-core/src/fm/scaler.rs:227:46: replace >= with < in Scaler::bound
+crates/rheon-core/src/fm/scaler.rs:227:32: replace * with + in Scaler::bound
+crates/rheon-core/src/fm/scaler.rs:227:32: replace * with / in Scaler::bound
+crates/rheon-core/src/fm/scaler.rs:235:45: replace * with + in Scaler::bound
+crates/rheon-core/src/fm/scaler.rs:235:45: replace * with / in Scaler::bound
+crates/rheon-core/src/fm/scaler.rs:235:40: replace * with + in Scaler::bound
+crates/rheon-core/src/fm/scaler.rs:235:40: replace * with / in Scaler::bound
+crates/rheon-core/src/fm/scaler.rs:235:54: replace * with + in Scaler::bound
+crates/rheon-core/src/fm/scaler.rs:235:54: replace * with / in Scaler::bound
+crates/rheon-core/src/fm/scaler.rs:236:34: replace || with && in Scaler::bound
+crates/rheon-core/src/fm/scaler.rs:236:16: delete ! in Scaler::bound
+crates/rheon-core/src/fm/scaler.rs:236:44: replace <= with > in Scaler::bound
+crates/rheon-core/src/fm/scaler.rs:239:20: replace > with == in Scaler::bound
+crates/rheon-core/src/fm/scaler.rs:239:20: replace > with < in Scaler::bound
+crates/rheon-core/src/fm/scaler.rs:239:20: replace > with >= in Scaler::bound
+crates/rheon-core/src/fm/scaler.rs:240:27: replace > with == in Scaler::bound
+crates/rheon-core/src/fm/scaler.rs:240:27: replace > with < in Scaler::bound
+crates/rheon-core/src/fm/scaler.rs:241:39: replace * with + in Scaler::bound
+crates/rheon-core/src/fm/scaler.rs:241:39: replace * with / in Scaler::bound
+crates/rheon-core/src/fm/scaler.rs:245:40: replace * with + in Scaler::bound

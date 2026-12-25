@@ -1,0 +1,455 @@
+//! [`super::Scaler`] against the weighted moments of the rows themselves:
+//! every row is kept with its own weight, decayed as the history is, and the
+//! mean, spread, count of rows and scale switches are taken from that list.
+
+use super::*;
+use crate::fm::tests::{close, lcg};
+
+/// One learned row, as its weight stands now.
+struct Kept {
+    x: Vec<f64>,
+    w: f64,
+    /// What it counts for in the rows: 1, or its age where it came late.
+    count: f64,
+    /// Its weight in units of one row's, when it came in.
+    omega: f64,
+}
+
+struct Rows {
+    centred: bool,
+    rows: Vec<Kept>,
+    /// The centre and the variance at which each scale was last known.
+    center: Vec<f64>,
+    known: Vec<f64>,
+}
+
+impl Rows {
+    fn new(p: usize, centred: bool) -> Self {
+        Self {
+            centred,
+            rows: Vec::new(),
+            center: vec![0.0; p],
+            known: vec![0.0; p],
+        }
+    }
+
+    fn total(&self) -> f64 {
+        self.rows.iter().map(|r| r.w).sum()
+    }
+
+    fn count(&self) -> f64 {
+        self.rows.iter().map(|r| r.count).sum()
+    }
+
+    fn kish(&self) -> f64 {
+        let sum: f64 = self.rows.iter().map(|r| r.omega).sum();
+        sum * sum / self.rows.iter().map(|r| r.omega * r.omega).sum::<f64>()
+    }
+
+    /// The history's weight into the next row, and one row's weight.
+    fn held(&self, lam: f64) -> (f64, f64) {
+        let (w, n) = (self.total(), self.count());
+        let one = if n > 0.0 { w / n } else { 1.0 };
+        ((lam * w).max(one.min(w)), one)
+    }
+
+    fn age(&mut self, lam: f64) {
+        let (held, _) = self.held(lam);
+        let w = self.total();
+        let keep = if w > 0.0 { held / w } else { 0.0 };
+        for r in &mut self.rows {
+            r.w *= keep;
+            r.count *= keep;
+            r.omega *= keep;
+        }
+    }
+
+    /// Feature `i`'s mean over the rows up to `end`, the first value taken
+    /// out so that a constant column has no rounding in it.
+    fn mean_to(&self, i: usize, end: usize) -> f64 {
+        if !self.centred {
+            return 0.0;
+        }
+        let first = self.rows[0].x[i];
+        let rows = &self.rows[..end];
+        let all: f64 = rows.iter().map(|r| r.w).sum();
+        first + rows.iter().map(|r| r.w * (r.x[i] - first)).sum::<f64>() / all
+    }
+
+    fn mean(&self, i: usize) -> f64 {
+        self.mean_to(i, self.rows.len())
+    }
+
+    fn var(&self, i: usize) -> f64 {
+        let m = self.mean(i);
+        self.rows
+            .iter()
+            .map(|r| r.w * (r.x[i] - m).powi(2))
+            .sum::<f64>()
+            / self.total()
+    }
+
+    /// Each row's distance from the mean with it in, averaged by weight.
+    fn mad(&self, i: usize) -> f64 {
+        let all: f64 = self
+            .rows
+            .iter()
+            .enumerate()
+            .map(|(j, r)| r.w * (r.x[i] - self.mean_to(i, j + 1)).abs())
+            .sum();
+        all / self.total()
+    }
+
+    /// Learn `x`, and what the coordinates then do: each centre's move where
+    /// the scale was known, and each scale's factor where it switched.
+    fn learn(
+        &mut self,
+        x: &[f64],
+        lam: f64,
+        w: f64,
+        late: Option<f64>,
+    ) -> (Vec<f64>, Vec<(usize, f64)>) {
+        if self.rows.is_empty() && self.centred {
+            self.center = x.to_vec();
+        }
+        self.age(lam);
+        self.rows.push(Kept {
+            x: x.to_vec(),
+            w,
+            count: late.unwrap_or(1.0),
+            omega: 0.0,
+        });
+        let one = self.total() / self.count();
+        self.rows.last_mut().unwrap().omega = w / one;
+        let kish = self.kish();
+        let (mut shift, mut rescaled) = (vec![0.0; x.len()], Vec::new());
+        for i in 0..x.len() {
+            let (var, mad) = (self.var(i), self.mad(i));
+            let bears = kish * mad * mad;
+            // Known: rows · mad² / var at least 1/0.3², and lost under a
+            // quarter of it with the spread fallen.
+            let knows = bears >= var / 0.09 && var >= 1e-200;
+            let lost = bears < var / 0.36 && var < self.known[i] || var < 1e-200;
+            let was = self.known[i] > 0.0;
+            let off = self.centred && (self.mean(i) - self.center[i]).powi(2) > 0.01 * var;
+            let mut to_mean = off;
+            if was && lost {
+                self.known[i] = 0.0;
+                rescaled.push((i, if var > 0.0 { var.sqrt() } else { 1.0 }));
+                to_mean = true;
+            } else if was && knows {
+                self.known[i] = var;
+            } else if !was && knows {
+                self.known[i] = var;
+                rescaled.push((i, 1.0 / var.sqrt()));
+                to_mean = true;
+            }
+            if to_mean && self.centred {
+                let mean = self.mean(i);
+                if was {
+                    shift[i] = mean - self.center[i];
+                }
+                self.center[i] = mean;
+            }
+        }
+        (shift, rescaled)
+    }
+
+    /// What a row is read as, by the rows so far and itself at one row's
+    /// weight: `(d, a, ac, u2, r, far)`.
+    #[allow(clippy::type_complexity)]
+    fn read(&self, x: &[f64], lam: f64) -> ([Vec<f64>; 5], bool) {
+        let p = x.len();
+        let mut out: [Vec<f64>; 5] = std::array::from_fn(|_| vec![0.0; p]);
+        let (held, one) = self.held(lam);
+        let total = self.total();
+        let mut far = false;
+        for i in 0..p {
+            let (mean, var_h) = match (self.rows.is_empty(), self.centred) {
+                (true, true) => (x[i], 0.0),
+                (true, false) => (0.0, 0.0),
+                _ => (self.mean(i), self.var(i)),
+            };
+            let d = x[i] - mean;
+            let new = one / (held + one);
+            far |= new * d * d > var_h;
+            // The history's weights scaled to `held`, and the row at `one`.
+            let after = if self.centred {
+                mean + one * (x[i] - mean) / (held + one)
+            } else {
+                0.0
+            };
+            let mut sq = one * (x[i] - after).powi(2);
+            if total > 0.0 {
+                sq += self
+                    .rows
+                    .iter()
+                    .map(|r| r.w * held / total * (r.x[i] - after).powi(2))
+                    .sum::<f64>();
+            }
+            let var = sq / (held + one);
+            let ac = x[i] - after;
+            let (a, ac, u2, r) = if self.known[i] > 0.0 {
+                let c = if self.centred { self.center[i] } else { 0.0 };
+                (x[i] - c, ac, var, if var > 0.0 { ac / var } else { 0.0 })
+            } else {
+                let z = if var > 0.0 { ac / var.sqrt() } else { 0.0 };
+                (z, z, 1.0, z)
+            };
+            for (v, got) in out.iter_mut().zip([d, a, ac, u2, r]) {
+                v[i] = got;
+            }
+        }
+        (out, far)
+    }
+}
+
+/// Features of every kind the rules tell apart: at 0, at a level far from 0,
+/// a rare column of two values, one constant until row 200, one whose spread
+/// falls a hundredfold at row 250, and one below the least variance.
+fn feature_row(s: &mut u64, t: usize) -> Vec<f64> {
+    let spread = if t < 250 { 10.0 } else { 0.01 };
+    vec![
+        lcg(s),
+        1e6 + lcg(s),
+        if lcg(s) > 0.9 { 1.0 } else { 0.0 },
+        if t < 200 { 3.0 } else { 3.0 + lcg(s) },
+        spread * lcg(s),
+        1e-101 * lcg(s),
+    ]
+}
+
+/// Every row's reading, moments, scale switches and centre moves, against
+/// the rows kept in full: weights of 0.25 to 4, gaps that leave under one
+/// row's weight, rows of weight 0 and rows learned late, with and without an
+/// intercept.
+#[test]
+fn the_scale_is_the_weighted_moments_of_the_rows() {
+    for centred in [true, false] {
+        for seed in 1..4u64 {
+            let p = 6;
+            let mut s = seed;
+            let mut scaler = Scaler::new(p, centred);
+            let mut rows = Rows::new(p, centred);
+            let (mut row, mut moves) = (Row::default(), Moves::default());
+            let (mut gains, mut losses, mut shifts) = (0, 0, 0);
+            for t in 0..420 {
+                let x = feature_row(&mut s, t);
+                let w = [1.0, 0.25, 4.0, 1.0, 1.0][t % 5];
+                let lam = if t % 57 == 56 {
+                    1e-3
+                } else {
+                    0.5f64.powf(1.0 / 30.0)
+                };
+                let late = (t % 23 == 7).then_some(0.7);
+                let what = format!("centred {centred}, seed {seed}, row {t}");
+                if t % 13 == 12 {
+                    scaler.age(lam);
+                    rows.age(lam);
+                    continue;
+                }
+                scaler.read(&x, lam, &mut row);
+                let (want, far) = rows.read(&x, lam);
+                let got = [&row.d, &row.a, &row.ac, &row.u2, &row.r];
+                for (k, (g, w)) in got.iter().zip(&want).enumerate() {
+                    for i in 0..p {
+                        // Rounding of the value's own size: a level of 1e6,
+                        // or a feature of 1e-101.
+                        let slack = [1e-12, 1e-8, 1e-12, 1e-12, 1e-12, 1e-112][i];
+                        assert!(
+                            (g[i] - w[i]).abs() <= slack + 1e-9 * w[i].abs(),
+                            "{what}: part {k}, feature {i}: {} vs {}",
+                            g[i],
+                            w[i]
+                        );
+                    }
+                }
+                assert_eq!(row.far, far, "{what}: far");
+                scaler.learn(&x, &row, lam, w, late, None, &mut moves);
+                let (shift, rescaled) = rows.learn(&x, lam, w, late);
+                close(scaler.weight, rows.total(), 1e-12, &what);
+                close(scaler.rows, rows.count(), 1e-12, &what);
+                let kish = scaler.sum * scaler.sum / scaler.sum_sq;
+                close(kish, rows.kish(), 1e-11, &what);
+                for i in 0..p {
+                    let (var, mad) = (rows.var(i), rows.mad(i));
+                    let tol = if i == 1 { 1e-8 } else { 1e-9 };
+                    assert!(
+                        (scaler.var[i] - var).abs() <= tol * var,
+                        "{what}: var {i}: {} vs {var}",
+                        scaler.var[i]
+                    );
+                    assert!(
+                        (scaler.mad[i] - mad).abs() <= tol * mad,
+                        "{what}: mad {i}: {} vs {mad}",
+                        scaler.mad[i]
+                    );
+                    assert_eq!(scaler.is_known(i), rows.known[i] > 0.0, "{what}: known {i}");
+                    assert!((scaler.known[i] - rows.known[i]).abs() <= tol * rows.known[i]);
+                    assert_eq!(scaler.sd(i), scaler.var[i].sqrt());
+                    if centred {
+                        let mean = scaler.center[i] + scaler.offset[i];
+                        let slack = tol * var.sqrt() + 1e-15 * rows.mean(i).abs() + 1e-115;
+                        assert!(
+                            (mean - rows.mean(i)).abs() <= slack,
+                            "{what}: mean {i}: {mean} vs {}",
+                            rows.mean(i)
+                        );
+                        assert!(
+                            (scaler.center[i] - rows.center[i]).abs() <= slack,
+                            "{what}: centre {i}: {} vs {}",
+                            scaler.center[i],
+                            rows.center[i]
+                        );
+                    }
+                }
+                let moved = shift.iter().any(|&v| v != 0.0);
+                assert_eq!(moves.shifted, moved, "{what}: shifted");
+                if moved {
+                    shifts += 1;
+                    for i in 0..p {
+                        close(moves.shift[i], shift[i], 1e-7, &what);
+                    }
+                }
+                assert_eq!(
+                    moves.rescaled.len(),
+                    rescaled.len(),
+                    "{what}: {:?}",
+                    moves.rescaled
+                );
+                for (&(i, by), &(j, want)) in moves.rescaled.iter().zip(&rescaled) {
+                    assert_eq!(i, j, "{what}");
+                    close(by / want, 1.0, 1e-8, &what);
+                    if want > 1.0 {
+                        gains += 1;
+                    } else {
+                        losses += 1;
+                    }
+                }
+                assert!(scaler.fits(p, centred) && scaler.is_valid(), "{what}");
+                assert!(!scaler.runs(), "{what}");
+            }
+            // Each rule has been met, or the comparison proves less.
+            assert!(
+                gains > 0 && losses > 0,
+                "{centred} {seed}: {gains} {losses}"
+            );
+            assert_eq!(shifts > 0, centred, "{centred} {seed}: {shifts}");
+        }
+    }
+}
+
+/// A first row without an intercept is one value over its own spread, and
+/// past any bound on a spread of 0; with one it is no distance from its own
+/// mean.
+#[test]
+fn a_first_row_is_read_against_nothing_but_itself() {
+    let mut row = Row::default();
+    Scaler::new(3, false).read(&[2.0, -5.0, 0.0], 0.9, &mut row);
+    assert_eq!(row.a, [1.0, -1.0, 0.0]);
+    assert_eq!(row.u2, [1.0; 3]);
+    assert!(row.far);
+    Scaler::new(3, true).read(&[2.0, -5.0, 0.0], 0.9, &mut row);
+    assert_eq!(row.a, [0.0; 3]);
+    assert_eq!(row.d, [0.0; 3]);
+    assert!(!row.far);
+}
+
+/// A scaler of `p` features has one of each moment a feature, and one of
+/// each centre with an intercept alone; [`Scaler::fits`] holds every one of
+/// those lengths and the run's.
+#[test]
+fn a_scaler_fits_its_own_shape_and_no_other() {
+    for centred in [true, false] {
+        let fresh = Scaler::new(3, centred);
+        assert!(fresh.fits(3, centred) && !fresh.fits(2, centred) && !fresh.fits(4, centred));
+        assert_eq!(fresh.centred(), centred);
+        assert!(!fresh.fits(3, !centred), "{centred}");
+        let c = if centred { 3 } else { 0 };
+        assert_eq!(
+            [&fresh.center, &fresh.offset].map(Vec::len),
+            [c, c],
+            "{centred}"
+        );
+        type Of = fn(&mut Scaler) -> &mut Vec<f64>;
+        let lists: [(&str, Of); 5] = [
+            ("var", |s| &mut s.var),
+            ("mad", |s| &mut s.mad),
+            ("known", |s| &mut s.known),
+            ("center", |s| &mut s.center),
+            ("offset", |s| &mut s.offset),
+        ];
+        for (name, list) in lists {
+            let mut s = fresh.clone();
+            list(&mut s).push(0.0);
+            assert!(!s.fits(3, centred), "{centred}: {name} too long");
+        }
+        let mut s = fresh.clone();
+        s.run = vec![0.0; 3];
+        assert!(s.fits(3, centred) && s.runs(), "{centred}: a run");
+        s.run = vec![0.0; 2];
+        assert!(!s.fits(3, centred), "{centred}: a short run");
+        assert!(!fresh.runs());
+    }
+}
+
+/// [`Scaler::is_valid`] refuses a value no stream writes, one field at a
+/// time: centres and offsets must be finite, the rest finite and at least 0,
+/// and a weight goes with a count of rows.
+#[test]
+fn a_scaler_no_stream_writes_is_refused() {
+    let learned = || {
+        let mut s = Scaler::new(2, true);
+        let (mut row, mut moves) = (Row::default(), Moves::default());
+        for x in [[1.0, 2.0], [3.0, -1.0], [0.5, 4.0]] {
+            s.read(&x, 0.9, &mut row);
+            s.learn(&x, &row, 0.9, 1.0, None, None, &mut moves);
+        }
+        s.run = vec![1.0, 0.0];
+        s
+    };
+    assert!(Scaler::new(2, true).is_valid(), "a fresh one");
+    assert!(learned().is_valid());
+    type Set = fn(&mut Scaler, f64);
+    let finite: [(&str, Set); 2] = [
+        ("center", |s, v| s.center[1] = v),
+        ("offset", |s, v| s.offset[1] = v),
+    ];
+    for (name, set) in finite {
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let mut s = learned();
+            set(&mut s, bad);
+            assert!(!s.is_valid(), "{name} = {bad}");
+        }
+        let mut s = learned();
+        set(&mut s, -7.0);
+        assert!(s.is_valid(), "{name} below 0 is a place");
+    }
+    let at_least_0: [(&str, Set); 8] = [
+        ("var", |s, v| s.var[1] = v),
+        ("mad", |s, v| s.mad[1] = v),
+        ("known", |s, v| s.known[1] = v),
+        ("run", |s, v| s.run[1] = v),
+        ("weight", |s, v| s.weight = v),
+        ("rows", |s, v| s.rows = v),
+        ("sum", |s, v| s.sum = v),
+        ("sum_sq", |s, v| s.sum_sq = v),
+    ];
+    for (name, set) in at_least_0 {
+        for bad in [f64::NAN, f64::INFINITY, -1.0] {
+            let mut s = learned();
+            set(&mut s, bad);
+            assert!(!s.is_valid(), "{name} = {bad}");
+        }
+    }
+    for (weight, rows, ok) in [
+        (0.0, 0.0, true),
+        (2.0, 1.0, true),
+        (0.0, 1.0, false),
+        (1.0, 0.0, false),
+    ] {
+        let mut s = learned();
+        (s.weight, s.rows) = (weight, rows);
+        assert_eq!(s.is_valid(), ok, "weight {weight}, rows {rows}");
+    }
+}
