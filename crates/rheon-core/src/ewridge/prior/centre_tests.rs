@@ -11,11 +11,7 @@ fn the_penalties_centre_is_the_weighted_mean_of_their_targets() {
     let weights = |i: usize| [(9.0, 9.0), (3.0, 1.0), (0.5, 1.5), (0.0, 0.0)][i];
     assert_eq!(
         penalty_centre(&bp, Some(&c0), 1..4, weights),
-        [
-            (3.0 * 4.0 - 2.0) / 4.0,
-            (0.5 * -1.0 + 1.5 * 5.0) / 2.0,
-            0.0,
-        ]
+        [(3.0 * 4.0 - 2.0) / 4.0, (0.5 * -1.0 + 1.5 * 5.0) / 2.0, 0.0,]
     );
     // No target of the ridge's: its pull is to 0.
     assert_eq!(penalty_centre(&bp, None, 1..2, weights), [-2.0 / 4.0]);
