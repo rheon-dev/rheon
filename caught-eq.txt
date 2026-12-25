@@ -64,3 +64,22 @@ crates/rheon-core/src/own_size.rs:342:5: replace rows_of -> f64 with -1.0
 crates/rheon-core/src/own_size.rs:342:14: replace >= with < in rows_of
 crates/rheon-core/src/own_size.rs:342:43: replace / with % in rows_of
 crates/rheon-core/src/own_size.rs:342:43: replace / with * in rows_of
+crates/rheon-core/src/garch/fit.rs:113:5: replace figarch_held -> bool with true
+crates/rheon-core/src/garch/fit.rs:113:5: replace figarch_held -> bool with false
+crates/rheon-core/src/garch/fit.rs:114:16: delete - in figarch_held
+crates/rheon-core/src/garch/fit.rs:114:40: replace - with + in figarch_held
+crates/rheon-core/src/garch/fit.rs:114:40: replace - with / in figarch_held
+crates/rheon-core/src/garch/fit.rs:114:36: replace + with - in figarch_held
+crates/rheon-core/src/garch/fit.rs:114:36: replace + with * in figarch_held
+crates/rheon-core/src/garch/fit.rs:114:30: replace * with + in figarch_held
+crates/rheon-core/src/garch/fit.rs:114:30: replace * with / in figarch_held
+crates/rheon-core/src/garch/fit.rs:114:62: replace - with + in figarch_held
+crates/rheon-core/src/garch/fit.rs:114:62: replace - with / in figarch_held
+crates/rheon-core/src/garch/fit.rs:114:56: replace - with + in figarch_held
+crates/rheon-core/src/garch/fit.rs:114:56: replace - with / in figarch_held
+crates/rheon-core/src/garch/fit.rs:115:9: replace <= with > in figarch_held
+crates/rheon-core/src/garch/fit.rs:533:58: replace * with / in figarch_likelihood_eval
+crates/rheon-core/src/garch/fit.rs:536:27: replace && with || in figarch_likelihood_eval
+crates/rheon-core/src/garch/fit.rs:536:45: replace > with == in figarch_likelihood_eval
+crates/rheon-core/src/garch/fit.rs:536:45: replace > with < in figarch_likelihood_eval
+crates/rheon-core/src/garch/fit.rs:536:35: replace * with / in figarch_likelihood_eval
