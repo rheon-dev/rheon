@@ -718,14 +718,6 @@ fn solve_columns<'a, const N: usize, const B: usize>(
     rest
 }
 
-/// Folds the working row (`zbuf`, `ybuf`) into `R` and `u` by the `k`
-/// rotations, taking up the decay (`root = sqrt(lam)`) as each row of
-/// `R` and entry of `u` is read: the same products in the same order as a
-/// pass over `R` and `u` before the rotations. The next rotation's
-/// working entry is the one the rotation just made, kept in a register
-/// instead of being read back from `zbuf`, which is the chain's
-/// critical path.
-#[inline(never)]
 /// The working row `z` (zero before `from`) and its targets `y` taken out
 /// of the packed factor `r` and the rotated right-hand sides `u` by
 /// hyperbolic rotations, `RᵀR − z zᵀ` and `Rᵀu_j − z y_j`, in the mixed form
@@ -775,6 +767,14 @@ fn downdate(
     TakenOut::Whole
 }
 
+/// Folds the working row (`zbuf`, `ybuf`) into `R` and `u` by the `k`
+/// rotations, taking up the decay (`root = sqrt(lam)`) as each row of
+/// `R` and entry of `u` is read: the same products in the same order as a
+/// pass over `R` and `u` before the rotations. The next rotation's
+/// working entry is the one the rotation just made, kept in a register
+/// instead of being read back from `zbuf`, which is the chain's
+/// critical path.
+#[inline(never)]
 fn fold<const DECAY: bool>(
     r: &mut [f64],
     zbuf: &mut [f64],

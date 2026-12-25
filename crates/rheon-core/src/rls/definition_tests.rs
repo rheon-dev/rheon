@@ -125,7 +125,8 @@ fn a_merged_mean_weight_is_both_the_mean_and_the_size() {
 fn a_downdate_to_a_zero_pivot_is_refused() {
     let (mut r, mut z) = (vec![2.0], vec![2.0]);
     let (mut u, mut y) = (vec![vec![1.0]], vec![0.5]);
-    assert!(!downdate(&mut r, &mut z, &mut u, &mut y, 0));
+    let out = downdate(&mut r, &mut z, &mut u, &mut y, 0, 1.0);
+    assert_eq!(out, crate::own_size::TakenOut::Unresolved);
     assert_eq!((r, u), (vec![2.0], vec![vec![1.0]]));
 }
 
