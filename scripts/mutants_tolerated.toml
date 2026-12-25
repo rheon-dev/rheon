@@ -1583,7 +1583,10 @@ function = "page_hinkley_wald_exponent"
 mutation = "replace * with +"
 line_has = "lo = 0.5 * hi;"
 kind = "below-error"
-why = """starts the bracket at 1.5 instead of 0.5: the same root to 1.1e-15 at `delta >= 0.1` and to 1.6e-9 at `delta = 1e-4`; below that the root is the search's own rounding noise (`f` is below its own rounding there)"""
+why = """starts the bracket at 1.5 instead of 0.5: the same root to 2.5e-15 at \
+`delta >= 0.1` and to 3.7e-9 at `delta >= 1e-4` (40,000 random settings); below \
+that the root is the search's own rounding noise (`f` is below its own rounding \
+there), and one may find no root where the other returns noise"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/drift/calibrate.rs"
@@ -1591,7 +1594,11 @@ function = "page_hinkley_wald_exponent"
 mutation = "replace || with &&"
 line_has = "if steps > 100 || lo < 1e-12 {"
 kind = "below-error"
-why = """lets the halving go on past `lo < 1e-12`: it differs only for a root below `1e-12`, where `f` is below its own rounding and either answer is noise"""
+why = """lets the halving go on past `lo < 1e-12`, which is reached only where `f` \
+near 0 is its own rounding: there the original finds no root and the mutant \
+returns a noise one (cap 6.599929446601552e-2, `delta` 1.3194823444223222e-11: \
+`None` against 4.9e-16, the exact root being 3.6e-7). Neither is an answer; the \
+entry goes when the search is made exact at a small `delta`"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/drift/calibrate.rs"
@@ -1599,7 +1606,11 @@ function = "page_hinkley_wald_exponent"
 mutation = "replace < with =="
 line_has = "if steps > 100 || lo < 1e-12 {"
 kind = "below-error"
-why = """lets the halving go on past `lo < 1e-12`: it differs only for a root below `1e-12`, where `f` is below its own rounding and either answer is noise"""
+why = """lets the halving go on past `lo < 1e-12`, which is reached only where `f` \
+near 0 is its own rounding: there the original finds no root and the mutant \
+returns a noise one (cap 6.599929446601552e-2, `delta` 1.3194823444223222e-11: \
+`None` against 4.9e-16, the exact root being 3.6e-7). Neither is an answer; the \
+entry goes when the search is made exact at a small `delta`"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/drift/calibrate.rs"
@@ -1751,8 +1762,13 @@ file = "crates/rheon-core/src/knn/rbf.rs"
 function = "solve"
 mutation = "replace > with >="
 line_has = "if v > best {"
-kind = "tie"
-why = "the two part only where two rows' entries in the pivot column are of equal magnitude, where either pivots the same system, to the rounding"
+kind = "rounding"
+why = """equal pivots are ordinary (the column of ones, neighbors on a grid), and \
+either order solves the same system, each to its rounding. Of 6,000 systems of \
+4 to 7 neighbors on a 5 x 5 grid, degree 1, 854 differ, by at most 7.1e-14. \
+With two neighbors 0.001 apart, by at most 7.3e-7 where the values are 0 to 8 \
+(linear, grid spaced 1e5) and 1.3e-7 of the estimate (thin plate, spaced 1e3), \
+as far as that system's conditioning carries the last bit. No null differed"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/drift/calibrate.rs"

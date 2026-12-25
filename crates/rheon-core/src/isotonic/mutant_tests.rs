@@ -455,11 +455,22 @@ fn a_decayed_state_keeps_the_fit_of_its_decayed_rows() {
         );
         rows.push((x, y));
     }
-    // A point last seen over 60 rows ago weighs less than 2^-60 of the rest.
     assert!(m.held(0) <= 5);
+    // The fit is that of each x's mean at its decayed weight.
+    let (mut means, mut weights) = ([0.0; 5], [0.0; 5]);
+    for (j, &(x, y)) in rows.iter().enumerate() {
+        let w = 0.5f64.powi((rows.len() - j - 1) as i32);
+        means[x as usize] += w * y;
+        weights[x as usize] += w;
+    }
+    for (mean, w) in means.iter_mut().zip(weights) {
+        *mean /= w;
+    }
     let (fx, fy) = m.fit(0);
     assert_eq!(fx, vec![0.0, 1.0, 2.0, 3.0, 4.0]);
-    assert!(fy.windows(2).all(|w| w[0] <= w[1]));
+    for (i, (got, want)) in fy.iter().zip(min_max(&means, &weights)).enumerate() {
+        assert!((got - want).abs() < 1e-12, "x {i}: {got} {want}");
+    }
 }
 
 /// A clock window refuses a row whose entries, not only its ring row, would

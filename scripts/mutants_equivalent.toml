@@ -6025,7 +6025,7 @@ file = "crates/rheon-core/src/drift/calibrate.rs"
 function = "cusum_threshold"
 mutation = "replace || with &&"
 line_has = "|| delta < 0.0"
-why = """a rate or `delta` the clause would refuse, let through, ends at `None` anyway: a negative or NaN `ln` or `sqrt` gives a NaN threshold, and `-0.0` or `0` an infinite one"""
+why = """a `delta` the clause would refuse, let through, ends at `None` anyway: a negative one makes `rhs` NaN, the bisection falls to its lower end and `h` is below 0, and a NaN or infinite one gives a NaN `h`"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/drift/calibrate.rs"
