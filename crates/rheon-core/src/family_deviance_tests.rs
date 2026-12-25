@@ -124,6 +124,9 @@ const ROWS: &[(f64, f64, f64, f64)] = &[
     (1.999, 1.7e+308, 1.4e-31, f64::INFINITY),
     (1.999, 1e+300, 1e-200, f64::INFINITY),
     (1.999, 1.7e+308, 1e-300, f64::INFINITY),
+    // within 10⁻⁸ of the mean, at p close to 1
+    (1.0016559188810457, 1.19685027647932e307, 1.196850281633456e307, 6.8829651917832595e289),
+    (1.0014219320423596, 1.5076687542498623e306, 1.507668759684341e306, 7.188612628574411e288),
 ];
 
 /// Where the plain sum overflows, the deviance is still its definition: 0 at

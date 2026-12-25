@@ -103,3 +103,81 @@ mutation = "replace > with >="
 line_has = "GlmFamily::Tweedie if self.power > 2.0 => {"
 why = """the two part only at a power of exactly 2, which `Family::check` refuses \
 on every path a family is built or restored by"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/family.rs"
+function = "Family::unit_deviance_with"
+mutation = "replace * with +"
+line_has = "let at_once = 2.0 * (a + M::powf(mu, 1.0 - p) * (mu / (2.0 - p) - y / (1.0 - p)));"
+why = """`at_once` is read only where the plain sum is NaN. There, at `y > 0`, a power \
+of `μ` or the first term is infinite, so `at_once` is not finite whatever this \
+operator, and the log form below runs as the crate's; at `y = 0` (`1 < p < 2`) \
+it is `+∞` either way. Only at `y = +∞`, which no caller passes, can one differ"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/family.rs"
+function = "Family::unit_deviance_with"
+mutation = "replace * with /"
+line_has = "let at_once = 2.0 * (a + M::powf(mu, 1.0 - p) * (mu / (2.0 - p) - y / (1.0 - p)));"
+columns = [63]
+why = """`at_once` is read only where the plain sum is NaN. There, at `y > 0`, a power \
+of `μ` or the first term is infinite, so `at_once` is not finite whatever this \
+operator, and the log form below runs as the crate's; at `y = 0` (`1 < p < 2`) \
+it is `+∞` either way. Only at `y = +∞`, which no caller passes, can one differ"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/family.rs"
+function = "Family::unit_deviance_with"
+mutation = "replace / with %"
+line_has = "let at_once = 2.0 * (a + M::powf(mu, 1.0 - p) * (mu / (2.0 - p) - y / (1.0 - p)));"
+columns = [69]
+why = """`at_once` is read only where the plain sum is NaN. There, at `y > 0`, a power \
+of `μ` or the first term is infinite, so `at_once` is not finite whatever this \
+operator, and the log form below runs as the crate's; at `y = 0` (`1 < p < 2`) \
+it is `+∞` either way. Only at `y = +∞`, which no caller passes, can one differ"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/family.rs"
+function = "Family::unit_deviance_with"
+mutation = "replace - with /"
+line_has = "let at_once = 2.0 * (a + M::powf(mu, 1.0 - p) * (mu / (2.0 - p) - y / (1.0 - p)));"
+columns = [76]
+why = """`at_once` is read only where the plain sum is NaN. There, at `y > 0`, a power \
+of `μ` or the first term is infinite, so `at_once` is not finite whatever this \
+operator, and the log form below runs as the crate's; at `y = 0` (`1 < p < 2`) \
+it is `+∞` either way. Only at `y = +∞`, which no caller passes, can one differ"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/family.rs"
+function = "Family::unit_deviance_with"
+mutation = "replace / with *"
+line_has = "let at_once = 2.0 * (a + M::powf(mu, 1.0 - p) * (mu / (2.0 - p) - y / (1.0 - p)));"
+columns = [85]
+why = """`at_once` is read only where the plain sum is NaN. There, at `y > 0`, a power \
+of `μ` or the first term is infinite, so `at_once` is not finite whatever this \
+operator, and the log form below runs as the crate's; at `y = 0` (`1 < p < 2`) \
+it is `+∞` either way. Only at `y = +∞`, which no caller passes, can one differ"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/family.rs"
+function = "Family::unit_deviance_with"
+mutation = "replace > with >="
+line_has = "} else if q > 0.0 && q.is_finite() {"
+why = """at `q = 0` (`y/μ` underflows) `l` is `−∞` in place of about `−745`. The log \
+form is reached there only where a power passes the doubles: not at `p < 2`, \
+and at `p > 2` only where `(p − 2)·745` passes `ln f64::MAX`, where both give `+∞`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/family.rs"
+function = "Family::unit_deviance_with"
+mutation = "replace > with >="
+line_has = "let ln_bend = if !bend.is_finite() && l > 0.0 && r > 0.0 {"
+why = """at `l = 0`, `bend` is 0, which is finite, so the arm is not taken either way; \
+`r = 2 − p` is 0 only at `p = 2`, which `Family::check` refuses"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/family.rs"
+function = "Family::unit_deviance_with"
+mutation = "replace > with >="
+line_has = "} else if bend > 0.0 {"
+why = """at `bend = 0` the arm gives `ln 0 = −∞`, and `exp(−∞)` is the other arm's 0"""

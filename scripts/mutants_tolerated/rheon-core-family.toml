@@ -1,0 +1,18 @@
+# Survivors of rheon-core/src/family.rs's mutation sweep that a test could tell
+# apart only by a difference no caller can act on. Each says how far the two part.
+
+[[tolerated]]
+file = "crates/rheon-core/src/family.rs"
+function = "Family::unit_deviance_with"
+mutation = "replace > with =="
+line_has = "} else if q > 0.0 && q.is_finite() {"
+kind = "rounding"
+why = "`ln y − ln μ` for `ln(y/μ)` where `|y/μ − 1| > 0.5`: at most 1.1e-12 relative over 74,744 rows in the log form, measured against the crate's own form"
+
+[[tolerated]]
+file = "crates/rheon-core/src/family.rs"
+function = "Family::unit_deviance_with"
+mutation = "replace > with <"
+line_has = "} else if q > 0.0 && q.is_finite() {"
+kind = "rounding"
+why = "`ln y − ln μ` for `ln(y/μ)` where `|y/μ − 1| > 0.5`: at most 1.1e-12 relative over 74,744 rows in the log form, measured against the crate's own form"
