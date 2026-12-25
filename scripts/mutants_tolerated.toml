@@ -2074,3 +2074,31 @@ kind = "loop"
 why = """the mass is wrong away from `τ₀`: more than a dozen `nig` tests fail, but \
 one of the family's recovery tests run their quantile solves to the caps and \
 do not finish, so the run reads as a timeout (over 60 s, where the tests take 4 s)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "Grid::node"
+mutation = "replace / with *"
+line_has = "let w = self.a / std::f64::consts::PI * k1e"
+kind = "rounding"
+why = """the constant `a / π` scales the mass and every score's product alike, \
+and the information is their ratio: `a π` moves it by at most 2.1e-15 of its \
+largest entry (9 ulp) over 400 shapes across the fit's box"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "Grid::integral"
+mutation = "replace - with +"
+line_has = "let width = (hi - lo) / n;"
+kind = "loop"
+why = """the panels' width is wrong, so every tail is, and the quantile solves run \
+to their caps: the run does not finish in 60 s, where the tests take 4 s"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "Grid::integral"
+mutation = "replace - with /"
+line_has = "let width = (hi - lo) / n;"
+kind = "loop"
+why = """the panels' width is wrong, so every tail is, and the quantile solves run \
+to their caps: the run does not finish in 60 s, where the tests take 4 s"""
