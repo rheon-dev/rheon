@@ -72,8 +72,10 @@
 //! share of the trace, once `N`, Kish's effective number of rows `W^2 / sum
 //! w^2` under the weights and the decay, exceeds `j + 1`: `N` rows span at
 //! most `N - 1` dimensions, so before that the variance is 0 by the count of
-//! the rows and no estimate. A tie does not withhold it: two equal
-//! eigenvalues are each as well estimated as one alone.
+//! the rows and no estimate. A tie does not withhold it: the `j`-th largest
+//! eigenvalue is a continuous function of the covariance, tie or none. (At a
+//! tie the two sample values are pushed apart, each by about one standard
+//! error.)
 //!
 //! The direction, and the row's score on it, while the data also tells the
 //! component apart from its neighbors, the one above it and the one below:
@@ -117,10 +119,13 @@
 //! `j` itself needs a variance above the trace's rounding. One direction
 //! more than `n_components` is kept so the last emitted component has a
 //! neighbor to be told apart from. No count of rows enters: the first rows
-//! are withheld because `N` is small, and a tie for as long as the test
-//! cannot tell it apart. Under `svd` truncated below the data's rank the
-//! kept neighbor's variance is an underestimate, so the gap reads wider than
-//! it is.
+//! are withheld because `N` is small, and under a decay `N` stops growing, so
+//! what it withholds there more rows do not cure. A tie is withheld while
+//! both its variances are eigenvalue estimates. Under `svd` truncated below
+//! the data's rank the last kept direction's is an underestimate without
+//! decay, so a tie with it can read as a gap: variances 6, 3, 3 over 47 unit
+//! columns, two components, wrote the tied direction on 9% of normal rows
+//! and 29% of t(5) rows, and at a half-life of 250 on 0.6% and 1.7%.
 //!
 //! **The fourth moments** are stepped after the directions, `F' = a F + a b
 //! p^4`, so a direction a row has just made holds that row's own fourth
@@ -135,15 +140,19 @@
 //! sqrt(F_j) <- sum_i (e_j' . e_i)^2 sqrt(F_i)
 //! ```
 //!
-//! exact for a change of order, and for a turn exact where the law is
-//! elliptical (there `sqrt(F)` is a multiple of the variance, which adds in
-//! the same way). A turn spread over many rows loses the cross moments the
-//! `q` numbers cannot hold: where a far row's own variance falls slowly past
-//! a component's, as it does without decay, the two directions turn into
-//! each other over many rows, and the far row's can be written meanwhile. A
-//! row 100 times the others at row 1,000 of an undecayed stream, factors of
-//! variance 8 and 4, had its direction written in 11 of 12 seeds, for about
-//! 1,500 of the next 5,000 rows.
+//! exact for a change of order. For a turn it is the value an elliptical
+//! law's moments take, and it adds the squares of the turn's coefficients
+//! where the rows' own fourth powers add the coefficients: two steps give
+//! `c1² c2² + s1² s2²` where one rotation gives `(c1 c2 - s1 s2)²`. A turn
+//! made over many small steps therefore leaves each slot its moment while
+//! the directions change places: where a far row's own variance falls slowly
+//! past a component's, as it does without decay and can under a long
+//! half-life, the far row's direction can be written meanwhile, and the
+//! component that took its slot holds the far row's moment, and can stay
+//! withheld long after the row has gone. A row 100 times the others at row
+//! 1,000, factors of variance 8 and 4, had its direction written in 11 of 12
+//! seeds without decay, on 850 to 2,350 of the next 5,000 rows, and in 7 of
+//! 12 at a half-life of 250, on 66 to 543.
 //!
 //! A fourth power passes the largest double from a deviation of about `1e77`
 //! along a direction, inside the inputs' range, so the moments are kept as

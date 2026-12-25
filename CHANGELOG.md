@@ -50,23 +50,54 @@ functions or window operators, outside the `Moves:` grammar.
   condition holds too. Those fourth powers are read on the direction as the
   row leaves it, and under `svd` they turn with the directions.
   `pc<j>_var` and `pc<j>_share` no longer wait for the gap, since a tie leaves
-  them as well estimated as any variance: they are written once Kish's size
-  passes `j + 1`.
+  a variance defined where it leaves a direction undefined: they are written
+  once Kish's size passes `j + 1`.
 
-  Worse than before: real directions wait longer on heavy tails. On that
-  stream the first one is written on 80% of rows (from 99.8%) and first at
-  row 328 (from 79); at 200 columns, on under 1% (from 85%). On normal rows
-  at most 2 points in 100 are lost past row 500, on a close pair, but no direction is written before a
-  Kish's size of 18.4, so a half-life under about 6 rows writes none. One far row
-  withholds every direction for twice as many half-lives as its variance
-  lasts, 33 for a row 10,000 times the others. One case is not cured: without
-  decay, a far row whose own variance falls slowly past a factor's can still
-  have its direction written meanwhile.
+  Worse than before: real directions wait longer, most on heavy tails and
+  short half-lives. Under a decay more rows do not cure it, since Kish's size
+  stops near `(1 + lam)/(1 - lam)`; a longer half-life does. Two factors over
+  50 columns, one t(4) draw a row (8 seeds of 8,000 rows, shares of rows past
+  500): the second direction is written on 51% of rows at a half-life of 250
+  (from 92%) and on 3% at 60 (from 40%). The rows withheld there are the worse
+  ones: at 250 the written direction is 12 degrees from the truth at the
+  median and 21 at the 99th percentile, the withheld one 19 and 88, and 3% of
+  what 2.2.0 wrote was past 45 degrees (15% at 60). The first direction loses
+  sound rows: at a half-life of 60 it is written on 59% (from 97%), and four
+  in five of the rows withheld are within 20 degrees. Where each column has
+  its own tails it is written on 82% (from 98%), 7 degrees off at the median
+  written or withheld. With one factor of variance 6 over 199 equal columns,
+  t(5) rows and a half-life of 250, the first direction is written on under 1%
+  of rows (from 85%): what 2.2.0 wrote there was 28 degrees off at the median
+  and past 45 on 27% of rows. On normal rows the test is up to twice as strict
+  as Anderson's ratio alone, so no direction is written before a Kish's size
+  of 18.4, a half-life under about 6 rows writes none, and a close pair under
+  a short half-life loses rows: variances 15, 4 and 1.5 over 50 columns at a
+  half-life of 60, the second direction on 80% of rows (from 96%).
+
+  Three cases are not cured. (1) A far row whose own variance falls past a
+  factor's while the two directions turn into each other can have its
+  direction written: a row 100 times the others at row 1,000, factors of
+  variance 8 and 4, in 11 of 12 seeds without decay (850 to 2,350 of the next
+  5,000 rows) and in 7 of 12 at a half-life of 250 (66 to 543). (2) After such
+  a crossing the factor keeps the far row's fourth moment, so a real direction
+  can stay withheld long after the row has gone: without decay, in one seed of
+  8 at t(5), a first direction that ends 7 degrees from the truth is written
+  on none of 7,500 rows. (3) Without decay, under `svd` with fewer components
+  than columns, the last kept direction's variance reads low, so a tie between
+  it and the last component can be written: variances 6, 3, 3 over 47 unit
+  columns, two components, on 9% of normal rows and 29% of t(5) rows (2.2.0:
+  10% and 61%); at a half-life of 250, 0.6% and 1.7%. One far row withholds
+  every direction while its fourth power is remembered, 33 half-lives for a
+  row 10,000 times the others.
 
   Under `ccipca` and `oja`, a row whose spread leaves the history under its
   rounding starts the directions again. A state saved by an earlier version
-  loads and goes on from the sums it holds: its directions and variances are the same to the
-  bit, and which fields are null follows the new rule from the next row. Moves: `pca.pc*`,
+  loads and goes on from the sums it holds: its directions and variances are
+  the same to the bit, and which fields are null follows the new rule from the
+  next row. A saved fourth moment below its variance squared starts again at
+  one row's; 2.2.0 left such moments on a direction a far row had just made,
+  which would otherwise be written, and on directions in their first rows.
+  Moves: `pca.pc*`,
   `pca.withheld_reason`.
 
 - **Docs: where `ddsketch`, `pa`, `lasso` and `sgd`'s defaults do not fit.**

@@ -194,7 +194,8 @@ def pca(
         V = F_l + F_m - (2/3) * sqrt(F_l * F_m) - g**2
 
     ``n = W**2 / Q`` is Kish's effective count, and ``F_j`` is the decayed mean of the
-    rows' fourth powers along component ``j``. The second condition divides the gap by its
+    rows' fourth powers along component ``j`` (under ``"svd"`` carried through each turn
+    of the directions, approximately). The second condition divides the gap by its
     own sampling error, read from the rows, so it holds on heavy tails, where the first
     alone passes too often. One row cannot pass it: a row that holds nearly all the
     variance has ``n * g**2 / V`` near 1 at any size. On tied multivariate ``t(5)`` rows
@@ -207,14 +208,20 @@ def pca(
     variances 100, 1, and 0.5 (no decay), the leading direction is first written on row 16
     to 42 over eight seeds. On 5,000 isotropic rows, none is.
 
-    **Heavy tails and far rows.** Heavier tails make a direction's own error larger, so it
-    waits for more rows. The variances and shares do not wait. A row far outside the
+    **Heavy tails and far rows.** Heavier tails make the gap's own error larger, so a
+    direction waits for more rows or, under a decay, for a longer half-life: ``n`` stops
+    growing there. The variances and shares do not wait. A row far outside the
     others withholds every direction until decay has forgotten its fourth power, which
     takes about twice as many half-lives as its variance: 33 for a row 10,000 times the
-    others at ``half_life=250``. Without decay it can withhold them for good. One case is
-    not caught. When the far row's own variance falls slowly past a component's, as it
-    does without decay, the two directions turn into each other over many rows, and the
-    far row's can be written meanwhile. Clip such rows before they reach the model.
+    others at ``half_life=250``. Without decay it can withhold them for good. Clip such
+    rows before they reach the model.
+
+    **What the test does not catch.** When a far row's own variance falls slowly past a
+    component's, as it does without decay and can under a long half-life, the two
+    directions turn into each other over many rows. The far row's can be written
+    meanwhile, and the component can stay withheld long after the row has gone. Without
+    decay, under ``"svd"`` with fewer components than columns, the last kept direction's
+    variance reads low, so a tie between it and the last component can be written.
 
     **Order and sign.** ``"svd"`` orders components by descending variance; ``"ccipca"``
     and ``"oja"`` keep deflation order, which matches descending variance after

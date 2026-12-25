@@ -54,7 +54,7 @@ start (`v_i(i) = u_i(i)`), put in the mean form's units.
 
 The user's rule of 2026-11-22: no fixed row count against early data. A
 component's variance and share are written once Kish's `N` passes `j + 1`:
-a tie leaves both well estimated. Its loadings and score are written while,
+an eigenvalue is a continuous function of the covariance at a tie too. Its loadings and score are written while,
 against both neighbors, two statistics pass 9.2103 (chi-squared, 2 df, at
 1%): Anderson's (1963) likelihood ratio of two equal eigenvalues, `(N - 1)
 ln(((l + m)/2)^2 / (l m))`, and the gap's squared `t`, `N g^2 / V`, `V = F_l
@@ -66,7 +66,12 @@ of 250. The second reads near 1 on a single row that holds the variance, at
 any size. `F` is stepped after the directions, and under `svd` turned with
 them (`sqrt(F_j') = sum_i (e_j' . e_i)^2 sqrt(F_i)`): left at its slot, a far
 row's direction outlived its own moment and was written on 300 to 740 rows.
-A turn spread over many rows still loses it (PLAN 1111). A neighbor of no
+A turn spread over many rows still loses it: the rule adds the squares of the
+turn's coefficients, so after a slow crossing the directions have changed
+places and the moments have not (PLAN 1111). A state of 2.2.0 or before holds
+moments stepped along the slot's old direction; one below its variance
+squared, which no direction can have, starts again on load at `N l^2`, where
+the gap's squared `t` is at most `1/(8/9 - 1/N)`. A neighbor of no
 variance is told apart by the second statistic, once `N` exceeds the rows
 that could leave it at none. The extra kept direction gives the last
 emitted component its neighbor. `min_weight` defaults to 0. The rows a

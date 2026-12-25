@@ -1,6 +1,6 @@
-//! `pca`'s test of a gap (PLAN 907): a change of definition, held under the
-//! exception to rule 5 that `docs/records/STATE-CONTINUATION.md` gives it. A
-//! part of `state_fixtures.rs`, kept apart to hold that file under the
+//! `pca`'s test of a gap (PLAN 907): a change of definition, and the check of
+//! rule 5 relaxed for it by an exception that is the user's to grant. A part
+//! of `state_fixtures.rs`, kept apart to hold that file under the
 //! repository's size cap.
 //!
 //! 2.2.0 withheld a component's four fields until one test told its variance
