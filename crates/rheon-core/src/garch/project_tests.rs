@@ -76,10 +76,12 @@ fn the_sweeps_end_is_judged_on_each_constraints_own_size() {
     for (i, (set, x, again)) in cases.iter().enumerate() {
         let (y, got) = projected(set, x);
         assert_eq!(got, *again, "case {i}: {y:?}");
+        // held to the size of `x`, since a point of `10⁻⁷` within `10⁻⁶` of
+        // the answer could be `x` itself
+        let size = x.iter().fold(0.0f64, |t, v| t.max(v.abs()));
         for (p, want) in y.iter().zip(nearest(set, x)) {
-            let size = want.abs().max(1.0);
             assert!(
-                (p - want).abs() < 1e-6 * size,
+                (p - want).abs() < 1e-5 * size,
                 "case {i}: {y:?}, {:?}",
                 nearest(set, x)
             );

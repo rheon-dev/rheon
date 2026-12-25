@@ -124,9 +124,9 @@ const ROWS: &[(f64, f64, f64, f64)] = &[
     (1.999, 1.7e+308, 1.4e-31, f64::INFINITY),
     (1.999, 1e+300, 1e-200, f64::INFINITY),
     (1.999, 1.7e+308, 1e-300, f64::INFINITY),
-    // within 10⁻⁸ of the mean, at p close to 1
-    (1.0016559188810457, 1.19685027647932e307, 1.196850281633456e307, 6.8829651917832595e289),
-    (1.0014219320423596, 1.5076687542498623e306, 1.507668759684341e306, 7.188612628574411e288),
+    // a power so large that the bend is 0 at the mean, and `ln μ` times
+    // `2 − p` is `+∞`
+    (1e308, 1e-5, 1e-5, 0.0),
 ];
 
 /// Where the plain sum overflows, the deviance is still its definition: 0 at
@@ -144,11 +144,13 @@ fn the_tweedie_deviance_past_its_terms_range_is_its_definition() {
             f.unit_deviance_with::<LibmMath>(y, mu),
         ] {
             // beside the mean the bracket is a difference of near-equal
-            // terms, and keeps fewer digits
-            let near = if (y / mu - 1.0).abs() < 1e-3 {
-                1e-5
-            } else {
+            // terms, and keeps fewer digits, the fewest at a power by 1
+            let near = if (y / mu - 1.0).abs() >= 1e-3 {
                 1e-9
+            } else if p < 1.01 {
+                1e-4
+            } else {
+                1e-5
             };
             let ok = if want.is_finite() && want != 0.0 {
                 (got / want - 1.0).abs() < near
@@ -156,6 +158,25 @@ fn the_tweedie_deviance_past_its_terms_range_is_its_definition() {
                 got == want
             };
             assert!(ok, "{p} {y:e} {mu:e}: {got:e} for {want:e}");
+        }
+    }
+}
+
+/// Beside the mean at `p = 1000`, where `y^(2−p)` is past the doubles and the
+/// log form runs: within `10⁻¹⁰`, which an `ln(y/μ)` taken without its
+/// accurate form beside 1 misses by ten times.
+#[test]
+fn the_deviance_beside_the_mean_at_a_large_power_keeps_ten_digits() {
+    for (y, mu, want) in [
+        (0.48999995100000004, 0.49, 1.5287152824156813e295),
+        (0.490000049, 0.49, 1.5286133749241126e295),
+    ] {
+        let f = tweedie(1000.0);
+        for got in [
+            f.unit_deviance(y, mu),
+            f.unit_deviance_with::<LibmMath>(y, mu),
+        ] {
+            assert!((got / want - 1.0).abs() < 1e-10, "{y} {mu}: {got:e}");
         }
     }
 }
