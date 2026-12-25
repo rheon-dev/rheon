@@ -65,33 +65,9 @@ crates/rheon-core/src/arf/regressor.rs:1320:9: replace ArfRegMember::split_caps 
 crates/rheon-core/src/arf/regressor.rs:1351:9: replace ArfRegMember::try_spawn_background with ()
 crates/rheon-core/src/bocpd/held.rs:17:5: replace prune_keeps -> bool with true
 crates/rheon-core/src/bocpd/held.rs:17:5: replace prune_keeps -> bool with false
-crates/rheon-core/src/breaks/read.rs:122:5: replace t_upper -> f64 with 0.0
-crates/rheon-core/src/breaks/read.rs:122:5: replace t_upper -> f64 with 1.0
-crates/rheon-core/src/breaks/read.rs:122:5: replace t_upper -> f64 with -1.0
-crates/rheon-core/src/breaks/read.rs:347:5: replace chi2_isf_newton -> Option<f64> with None
-crates/rheon-core/src/breaks/read.rs:347:5: replace chi2_isf_newton -> Option<f64> with Some(0.0)
-crates/rheon-core/src/breaks/read.rs:347:5: replace chi2_isf_newton -> Option<f64> with Some(1.0)
-crates/rheon-core/src/breaks/read.rs:347:5: replace chi2_isf_newton -> Option<f64> with Some(-1.0)
-crates/rheon-core/src/breaks/read.rs:397:5: replace wald_on_chi2 -> Option<f64> with None
-crates/rheon-core/src/breaks/read.rs:397:5: replace wald_on_chi2 -> Option<f64> with Some(0.0)
-crates/rheon-core/src/breaks/read.rs:397:5: replace wald_on_chi2 -> Option<f64> with Some(1.0)
-crates/rheon-core/src/breaks/read.rs:397:5: replace wald_on_chi2 -> Option<f64> with Some(-1.0)
 crates/rheon-core/src/cluster/kmeans.rs:1957:9: replace <impl OnlineModel for KMeans>::hold_row_age with ()
-crates/rheon-core/src/cluster/kmeans.rs:1972:9: replace <impl OnlineModel for KMeans>::step_row_into with ()
-crates/rheon-core/src/cluster/micro.rs:769:9: replace Micro::link_by_matrix with ()
-crates/rheon-core/src/cluster/summary.rs:493:9: replace FeatureMoments::absorb with ()
-crates/rheon-core/src/cluster/summary.rs:501:9: replace FeatureMoments::absorb_late with ()
 crates/rheon-core/src/cluster/summary.rs:528:31: replace * with + in FeatureMoments::absorb_late
 crates/rheon-core/src/cluster/summary.rs:528:31: replace * with / in FeatureMoments::absorb_late
-crates/rheon-core/src/cluster/summary.rs:552:9: replace FeatureMoments::step_long with ()
-crates/rheon-core/src/cluster/summary.rs:555:30: replace + with - in FeatureMoments::step_long
-crates/rheon-core/src/cluster/summary.rs:555:30: replace + with * in FeatureMoments::step_long
-crates/rheon-core/src/cluster/summary.rs:555:26: replace * with + in FeatureMoments::step_long
-crates/rheon-core/src/cluster/summary.rs:555:26: replace * with / in FeatureMoments::step_long
-crates/rheon-core/src/cluster/summary.rs:556:32: replace + with - in FeatureMoments::step_long
-crates/rheon-core/src/cluster/summary.rs:556:32: replace + with * in FeatureMoments::step_long
-crates/rheon-core/src/cluster/summary.rs:556:28: replace * with + in FeatureMoments::step_long
-crates/rheon-core/src/cluster/summary.rs:556:28: replace * with / in FeatureMoments::step_long
 crates/rheon-core/src/ensemble/bagging.rs:839:9: replace OnlineBaggingClassifier<M>::hold_row_age with ()
 crates/rheon-core/src/ensemble/bagging.rs:845:9: replace OnlineBaggingClassifier<M>::drop_row_age with ()
 crates/rheon-core/src/ensemble/bagging.rs:1592:9: replace OnlineBaggingRegressor<M>::hold_row_age with ()
