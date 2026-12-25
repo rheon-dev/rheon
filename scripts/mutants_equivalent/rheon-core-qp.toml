@@ -248,3 +248,27 @@ mutation = "replace > with >="
 line_has = "if !(aw > 0.0 && aw.is_finite()) {"
 why = """the two part only at `aw == 0`, where `mu = (..) / aw` on the next \
 lines is infinite or NaN and returns `Failed` there instead"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_ridge_qp_of"
+mutation = "replace && with ||"
+line_has = "let asked = warm_start.is_some() || (ridge > 0.0 && coef_prior.is_some());"
+columns = [54]
+why = """`asked` only decides whether `forgets` is computed or left false. The \
+mutant asks in two more cases, a ridge with no prior and a prior with no ridge, \
+both with no earlier fit. `forgets` is read by the start's two arms, the first \
+of which needs an earlier fit and the second a ridge and a prior together, and \
+by `work.singular`, which needs no ridge and no definite matrix: `forgets` true \
+implies definite, so it is the same either way. The answer cached in the Gram is \
+a function of the matrix and the shift alone"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_ridge_qp_of"
+mutation = "replace > with >="
+line_has = "let asked = warm_start.is_some() || (ridge > 0.0 && coef_prior.is_some());"
+why = """the mutant also asks at a ridge of 0 with a prior and no earlier fit. \
+There the second start arm needs `ridge > 0.0`, so the start is zero either way, \
+and `work.singular` is true only where the matrix is not definite, which \
+`forgets` true rules out"""

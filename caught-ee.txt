@@ -81,3 +81,25 @@ crates/rheon-core/src/qp.rs:823:20: replace > with < in forgets_its_start
 crates/rheon-core/src/qp.rs:823:20: replace > with >= in forgets_its_start
 crates/rheon-core/src/qp.rs:827:27: replace + with - in forgets_its_start
 crates/rheon-core/src/qp.rs:827:27: replace + with * in forgets_its_start
+crates/rheon-core/src/qp.rs:538:65: replace + with - in Gram::forgets_its_start
+crates/rheon-core/src/qp.rs:623:48: replace > with == in solve_ridge_qp_of
+crates/rheon-core/src/qp.rs:623:48: replace > with < in solve_ridge_qp_of
+crates/rheon-core/src/qp.rs:627:23: replace * with + in solve_ridge_qp_of
+crates/rheon-core/src/qp.rs:627:23: replace * with / in solve_ridge_qp_of
+crates/rheon-core/src/qp.rs:627:37: replace + with - in solve_ridge_qp_of
+crates/rheon-core/src/qp.rs:627:33: replace * with / in solve_ridge_qp_of
+crates/rheon-core/src/qp.rs:638:26: replace match guard !forgets && ridge > 0.0 with true in solve_ridge_qp_of
+crates/rheon-core/src/qp.rs:638:26: replace match guard !forgets && ridge > 0.0 with false in solve_ridge_qp_of
+crates/rheon-core/src/qp.rs:638:35: replace && with || in solve_ridge_qp_of
+crates/rheon-core/src/qp.rs:638:26: delete ! in solve_ridge_qp_of
+crates/rheon-core/src/qp.rs:638:44: replace > with == in solve_ridge_qp_of
+crates/rheon-core/src/qp.rs:638:44: replace > with < in solve_ridge_qp_of
+crates/rheon-core/src/qp.rs:638:44: replace > with >= in solve_ridge_qp_of
+crates/rheon-core/src/qp.rs:827:23: replace + with - in forgets_its_start
+crates/rheon-core/src/qp.rs:827:23: replace + with * in forgets_its_start
+crates/rheon-core/src/qp.rs:828:28: replace / with % in forgets_its_start
+crates/rheon-core/src/qp.rs:828:28: replace / with * in forgets_its_start
+crates/rheon-core/src/qp.rs:830:20: replace -= with += in forgets_its_start
+crates/rheon-core/src/qp.rs:830:20: replace -= with /= in forgets_its_start
+crates/rheon-core/src/qp.rs:830:25: replace * with + in forgets_its_start
+crates/rheon-core/src/qp.rs:830:25: replace * with / in forgets_its_start
