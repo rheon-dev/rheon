@@ -1387,3 +1387,102 @@ fn a_row_dropped_from_the_middle_takes_its_own_targets() {
         assert!((g - e).abs() < 1e-12, "{got:?}");
     }
 }
+
+/// The factor's trailing diagonal after the first of two rows leaves, where
+/// it held `diag` and the departing column held `below`.
+fn taken_back(diag: f64, below: f64) -> f64 {
+    let mut w = super::window::WindowState::new(1);
+    w.x.extend([0.0, 1.0]);
+    w.y.extend([0.0, 1.0]);
+    w.w.extend([1.0, 1.0]);
+    w.l_w = vec![1.0, below, diag];
+    w.drop_at(0, 1, 1, &mut Vec::new());
+    assert_eq!(w.l_w.len(), 1);
+    w.l_w[0]
+}
+
+/// The diagonal takes the departed column back as `sqrt(d^2 + v^2)`, also
+/// where the squares underflow or overflow. A result past a double leaves
+/// the diagonal as it was.
+#[test]
+fn a_diagonal_takes_back_the_departed_column_at_any_magnitude() {
+    assert_eq!(taken_back(3.0, 4.0), 5.0);
+    assert_eq!(taken_back(3.0, 0.0), 3.0);
+    for unit in [1e-200, 1e200] {
+        let got = taken_back(3.0 * unit, 4.0 * unit);
+        assert!((got / (5.0 * unit) - 1.0).abs() < 1e-14, "{unit}: {got}");
+    }
+    assert_eq!(taken_back(1.5e308, 1.5e308), 1.5e308);
+}
+
+/// A row whose pivot is 0, its ridge and its own kernel value both under the
+/// least double, is not learned.
+#[test]
+fn a_row_with_a_pivot_of_0_is_not_learned() {
+    use super::window::{WinScratch, WindowState};
+    let c = KrlsCfg {
+        n_features: 1,
+        n_targets: 1,
+        kernel: KernelKind::Linear,
+        ridge: 1e-300,
+        ..rows_window(4)
+    };
+    let mut w = WindowState::new(1);
+    let mut sc = WinScratch::default();
+    let y = [Some(1.0)];
+    // The first row sizes the ridge at its weight; a row of 1e100 times that
+    // weight holds 1e-400 of it, which is 0.
+    assert!(w.push_row(&c, c.kernel_eval(), &[1.0], &y, 1.0, None, &mut sc));
+    assert!(!w.push_row(&c, c.kernel_eval(), &[0.0], &y, 1e100, None, &mut sc));
+    assert_eq!(w.len(), 1);
+}
+
+/// The ridge is sized again only where the mean weight has moved far enough
+/// from the one it holds.
+#[test]
+fn a_mean_weight_that_barely_moves_keeps_the_ridge_as_sized() {
+    use super::window::{WinScratch, WindowState};
+    let c = rows_window(4);
+    let mut w = WindowState::new(3);
+    let mut sc = WinScratch::default();
+    let y = [Some(1.0); 3];
+    for (i, weight) in [1.0, 1.000_001].into_iter().enumerate() {
+        assert!(w.push_row(&c, c.kernel_eval(), &row(i), &y, weight, None, &mut sc));
+        w.solve(&c, c.kernel_eval(), &mut sc);
+    }
+    assert_eq!(w.sized, 1.0);
+    assert!(w.push_row(&c, c.kernel_eval(), &row(2), &y, 2.0, None, &mut sc));
+    w.solve(&c, c.kernel_eval(), &mut sc);
+    assert_eq!(w.sized, (1.0 + 1.000_001 + 2.0) / 3.0);
+}
+
+/// An intercept whose normalizer overflows stays 0, and leaves the dual
+/// coefficients as they were solved.
+#[test]
+fn an_intercept_past_a_double_is_left_at_0() {
+    use super::window::{WinScratch, WindowState};
+    let c = KrlsCfg {
+        n_features: 1,
+        n_targets: 1,
+        kernel: KernelKind::Linear,
+        ridge: 1e-320,
+        ..rows_window(4)
+    };
+    let mut w = WindowState::new(1);
+    let mut sc = WinScratch::default();
+    assert!(w.push_row(
+        &c,
+        c.kernel_eval(),
+        &[0.0],
+        &[Some(0.0)],
+        1e20,
+        None,
+        &mut sc
+    ));
+    w.solve(&c, c.kernel_eval(), &mut sc);
+    assert!(!w.past);
+    assert_eq!(
+        (w.intercept.clone(), w.alpha.clone()),
+        (vec![0.0], vec![0.0])
+    );
+}

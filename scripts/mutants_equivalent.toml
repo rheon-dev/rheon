@@ -6346,3 +6346,46 @@ function = "WindowState::drop_at"
 mutation = "replace - with +"
 line_has = "drop_v.reserve(nm - at);"
 why = """only the capacity reserved moves"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/window.rs"
+function = "WindowState::drop_at"
+mutation = "replace > with >="
+line_has = "if !(rho > 0.0 && rho.is_finite()) {"
+why = """the departed entry is not 0, so the diagonal it is added to is never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/window.rs"
+function = "WindowState::factor_row"
+mutation = "replace && with ||"
+line_has = "if !(knn.is_finite() && reg.is_finite()) {"
+why = """with either one infinite or no number the Schur complement is not finite either, and is refused below"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/window.rs"
+function = "WindowState::resize_ridge"
+mutation = "replace && with ||"
+line_has = "if !(m.is_finite() && m > 0.0)"
+why = """every weight in the window is positive and at most 1e100, so their mean is positive and finite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/window.rs"
+function = "WindowState::resize_ridge"
+mutation = "replace > with >="
+line_has = "if !(m.is_finite() && m > 0.0)"
+why = """every weight in the window is positive and at most 1e100, so their mean is positive and finite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/window.rs"
+function = "WindowState::resize_ridge"
+mutation = "replace || with &&"
+line_has = "|| m == self.sized"
+columns = [13]
+why = """a mean equal to the one held is never due a re-sizing, so the last test returns on it too"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/window.rs"
+function = "WindowState::solve"
+mutation = "replace > with >="
+line_has = "if denom > 0.0 && denom.is_finite() {"
+why = """the normalizer is a squared norm over a system whose entries are doubles, so it is not 0"""
