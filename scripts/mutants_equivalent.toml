@@ -5918,3 +5918,35 @@ function = "Influence::dfbetas_into"
 mutation = "replace || with &&"
 line_has = "|| self.q <= 0.0"
 why = """either alone still returns false: at `q = 0` the spread `s_ext` is 0 and at `w = 0` it is infinite, which the next guard refuses"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/influence.rs"
+function = "Influence::dfbetas_into"
+mutation = "replace > with >="
+line_has = "if !(s_ext > 0.0 && s_ext.is_finite()) {"
+columns = [20]
+why = """at `s_ext = 0` every value is ±inf or NaN, which is not written, so it returns false all the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/influence.rs"
+function = "Influence::dfbetas_into"
+mutation = "replace && with ||"
+line_has = "if !(uj.is_finite() && dj.is_finite()) {"
+columns = [33]
+why = """a non-finite `uj` or `dj` makes `post_var` NaN or infinite, which the guard below skips"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/influence.rs"
+function = "Influence::dfbetas_into"
+mutation = "replace > with >="
+line_has = "if post_var > 0.0 && post_var.is_finite() {"
+columns = [25]
+why = """at `post_var = 0` the value is ±inf or NaN, which is not written"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/influence.rs"
+function = "Influence::dfbetas_into"
+mutation = "replace && with ||"
+line_has = "if post_var > 0.0 && post_var.is_finite() {"
+columns = [31]
+why = """a `post_var` of 0 or below gives a value that is not finite and not written; it is never +inf, `dj` being finite"""

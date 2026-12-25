@@ -55,3 +55,15 @@ fn dfbetas_refuses_vectors_of_another_length() {
         assert!(out.iter().all(|v| v.is_nan()));
     }
 }
+
+/// DFBETAS writes nothing where the spread's mean square is past the floats.
+#[test]
+fn dfbetas_refuses_a_spread_past_the_floats() {
+    let i = Influence {
+        w: 1e-300,
+        q: 1e300,
+    };
+    let mut out = [0.0; 2];
+    assert!(!i.dfbetas_into(1.0, 0.5, 1.0, &[0.1, 0.2], &[1.0, 1.0], &mut out));
+    assert!(out.iter().all(|v| v.is_nan()));
+}
