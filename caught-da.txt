@@ -61,3 +61,21 @@ crates/rheon-core/src/multinomial/fit.rs:547:33: replace += with *= in Prior<'_>
 crates/rheon-core/src/multinomial/fit.rs:551:41: replace += with *= in Prior<'_>::info_into
 crates/rheon-core/src/multinomial/fit.rs:759:5: replace fisher_hv with ()
 crates/rheon-core/src/multinomial/fit.rs:765:19: replace * with + in fisher_hv
+crates/rheon-core/src/multinomial/fit.rs:765:19: replace * with / in fisher_hv
+crates/rheon-core/src/multinomial/fit.rs:765:34: replace - with + in fisher_hv
+crates/rheon-core/src/multinomial/fit.rs:766:14: replace != with == in fisher_hv
+crates/rheon-core/src/multinomial/fit.rs:768:20: replace += with *= in fisher_hv
+crates/rheon-core/src/multinomial/fit.rs:818:20: replace > with == in exact_scale
+crates/rheon-core/src/multinomial/fit.rs:818:20: replace > with < in exact_scale
+crates/rheon-core/src/multinomial/fit.rs:825:28: replace > with == in exact_scale
+crates/rheon-core/src/multinomial/fit.rs:825:28: replace > with < in exact_scale
+crates/rheon-core/src/multinomial/fit.rs:827:59: replace + with - in exact_scale
+crates/rheon-core/src/multinomial/fit.rs:827:59: replace + with * in exact_scale
+crates/rheon-core/src/multinomial/fit.rs:827:63: replace * with + in exact_scale
+crates/rheon-core/src/multinomial/fit.rs:829:16: replace - with + in exact_scale
+crates/rheon-core/src/multinomial/fit.rs:829:16: replace - with / in exact_scale
+crates/rheon-core/src/multinomial/fit.rs:829:24: replace * with + in exact_scale
+crates/rheon-core/src/multinomial/fit.rs:829:24: replace * with / in exact_scale
+crates/rheon-core/src/multinomial/fit.rs:829:61: replace * with + in exact_scale
+crates/rheon-core/src/multinomial/fit.rs:833:13: replace + with - in exact_scale
+crates/rheon-core/src/multinomial/fit.rs:836:37: replace - with + in exact_scale
