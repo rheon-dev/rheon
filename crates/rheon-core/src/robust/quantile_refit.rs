@@ -824,3 +824,7 @@ fn majorizer_row_scaled(
 #[cfg(test)]
 #[path = "quantile_refit_unit_tests.rs"]
 mod unit_tests;
+
+#[cfg(test)]
+#[path = "quantile_refit_stop_tests.rs"]
+mod stop_tests;
