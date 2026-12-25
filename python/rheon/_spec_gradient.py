@@ -145,7 +145,7 @@ def sgd(
         When both ``schedule`` and ``learning_rate`` are omitted, defaults to
         ``"inv_scaling"`` (with ``learning_rate = 1.0``, ``power = 1.0``)
         under a finite ``half_life`` (or ``lam < 1``) so steady-state gain
-        matches ``1 - lam``, and ``"constant"`` (``learning_rate = 0.01``)
+        matches ``1 - lam`` under ``loss="squared"``, and ``"constant"`` (``learning_rate = 0.01``)
         without decay. Supplying ``learning_rate`` alone keeps
         ``schedule = "constant"``.
     ``power``
@@ -384,7 +384,11 @@ def sgd(
     ``learning_rate = 1.0`` and ``power = 1.0`` gives a row of weight ``w`` the
     gain ``(w / u) / (1 + lam * weight_sum / u) = w / (u + lam * weight_sum)``,
     the running mean's ``1 / t`` at weights all equal, whatever their size,
-    and ``1 - lam`` in steady state on uncorrelated standardized features. On
+    and ``1 - lam`` in steady state on uncorrelated standardized features under
+    ``loss="squared"``. The step is not divided by the loss's curvature
+    (``p * (1 - p)`` under ``"logistic"``, the rate under ``"poisson"``), so under
+    those two losses the fit's memory is not the half-life. Use :func:`glm`
+    (``family="binomial"`` or ``"poisson"``) for them under a half-life. On
     strongly correlated features with a long half-life, weak directions still
     converge slowly (roughly ``1 / ((1 - lam) * eigenvalue)`` rows); use
     :func:`ewridge` when fast convergence along correlated directions matters.
@@ -847,6 +851,8 @@ def pa(
     a lighter row scales the step by ``w / u`` and a heavier one is capped at
     a whole step so it cannot overshoot the margin constraint
     (``weight_sum``, the scaler, and ``sigma`` use the weight itself).
+    ``half_life`` does not fade the coefficients: it ages ``weight_sum``, the
+    feature scaler, ``sigma`` and the ``average``.
 
     ``mode``
         Passive-aggressive variant: ``"pa"`` (unbounded), ``"pa1"`` (default,
@@ -858,7 +864,8 @@ def pa(
         (equivalent to ``"pa"``). Default ``1.0``. Under ``"pa1"``, ``c`` caps
         ``tau`` in target units over squared feature length (target units alone
         under ``standardize = True``); under ``"pa2"``, ``1 / (2c)`` damps the
-        denominator independently of target scale. Refused beside
+        denominator independently of target scale. So under ``"pa1"`` rescale
+        ``c`` with the target. Refused beside
         ``mode = "pa"``.
     ``eps``
         Half-width of the dead-zone margin in units of ``sigma``, the target's
@@ -879,7 +886,10 @@ def pa(
         raw feature units so later moment drift does not perturb predictions.
     ``average``
         Serve a decay-weighted Polyak-Ruppert running average of the iterates
-        instead of the latest iterate. Default ``False``.
+        instead of the latest iterate. Default ``False``. Set it on a noisy
+        target: the latest iterate steps toward each row outside the margin,
+        noise included. The average smooths those steps, and follows a change
+        more slowly.
 
     .. rubric:: Output
 

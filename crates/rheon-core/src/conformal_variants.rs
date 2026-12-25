@@ -294,7 +294,8 @@ impl SignedConformal {
         let unset_or_finite = |v: f64| v.is_nan() || v.is_finite();
         let held = |v: f64| v.is_finite() && v >= 0.0;
         self.alpha > 0.0
-            && self.alpha < 1.0
+            // 1 is `1 − c` of a coverage under the rounding of 1.
+            && self.alpha <= 1.0
             && self.rate.is_finite()
             && self.rate > 0.0
             && unset_or_finite(self.m_lo)

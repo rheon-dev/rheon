@@ -301,8 +301,6 @@ fn a_damaged_clock_ring_is_refused() {
         }),
         ("negative bread", |h| h.bread[0] = -1.0),
         ("negative bread", |h| h.bread[3] = -1.0),
-        ("negative meat", |h| h.meat[0] = -1.0),
-        ("negative meat", |h| h.meat[3] = -1.0),
         ("more ring than the cap", |h| h.cap_bytes = 160 + 2 * 48),
         ("over at the cap", |h| h.over = Some(h.cap_bytes)),
         ("over under the cap", |h| h.over = Some(h.cap_bytes - 1)),

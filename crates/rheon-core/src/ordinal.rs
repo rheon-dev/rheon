@@ -333,10 +333,12 @@
 //! shares do not, and read at the row they shut the soundest rows, where the
 //! lowest class is all but certain, and kept the worst. So `s̃²` reads each
 //! `h_j` at the stream's cumulative share `P_j = π_0 + … + π_j`, `k_j =
-//! f(F⁻¹(P_j))/(P_j(1 − P_j))`: [`ClassSeGate::LogOdds`] holds the error on
-//! the link's scale. A class deep in a tail then has log-odds less sure than
-//! the gate reads, by `h/k`: under the cloglog, at a cut value's standard
-//! error of 0.03, a class at `10⁻¹⁶` is known to a factor of 3.
+//! f(F⁻¹(P_j))/(P_j(1 − P_j))`, `1 − P_j` summed from the classes above, so
+//! that a class no row has taken leaves it above 0:
+//! [`ClassSeGate::LogOdds`] holds the error on the link's scale. A class deep
+//! in a tail then has log-odds less sure than the gate reads, by `h/k`:
+//! under the cloglog, at a cut value's standard error of 0.03, a class at
+//! `10⁻¹⁶` is known to a factor of 3.
 //!
 //! Holding each cut value and each class's share to `max_se` instead
 //! withheld every row while one class was rare or had stopped coming, though
@@ -481,6 +483,8 @@ use crate::model::{ModelState, OnlineModel, Reason, State, StateError, Step, che
 use crate::refit_rule;
 use crate::{ClassSeGate, Decay, RefitStatus};
 
+#[cfg(test)]
+mod end_share_tests;
 mod fit;
 #[cfg(test)]
 mod gate_tests;
@@ -2688,3 +2692,35 @@ impl OnlineModel for Ordinal {
 #[cfg(test)]
 #[path = "ordinal/serving_tests.rs"]
 mod serving_tests;
+
+#[cfg(test)]
+#[path = "ordinal/restore_tests.rs"]
+mod restore_tests;
+
+#[cfg(test)]
+#[path = "ordinal/levels_tests.rs"]
+mod levels_tests;
+
+#[cfg(test)]
+#[path = "ordinal/equality_tests.rs"]
+mod equality_tests;
+
+#[cfg(test)]
+#[path = "ordinal/config_tests.rs"]
+mod config_tests;
+
+#[cfg(test)]
+#[path = "ordinal/accessor_tests.rs"]
+mod accessor_tests;
+
+#[cfg(test)]
+#[path = "ordinal/moment_tests.rs"]
+mod moment_tests;
+
+#[cfg(test)]
+#[path = "ordinal/start_tests.rs"]
+mod start_tests;
+
+#[cfg(test)]
+#[path = "ordinal/step_tests.rs"]
+mod step_tests;

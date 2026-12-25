@@ -129,24 +129,6 @@ never 0"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/audit.rs"
-function = "Audit::merge"
-mutation = "replace > with >="
-line_has = "if d.steps > 0 {"
-why = """an audit with no step has `max_step` 0, as `new` made it, and every \
-`max_step` is `>= 0` (a step is taken only at `d_clock >= 0`), so the \
-mutant's `max(c.max_step, 0)`, or 0 into an audit with no step either, \
-changes nothing (a state this code writes)"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/audit.rs"
-function = "Audit::merge"
-mutation = "replace > with >="
-line_has = "c.max_step = if c.steps > 0 {"
-why = """with no step of its own the audit's `max_step` is 0, so the \
-mutant's `max(0, d.max_step)` is `d.max_step`, `d`'s steps being `>= 0`"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/audit.rs"
 function = "<impl OnlineModel for Audit>::step_row_into"
 mutation = "replace > with >="
 line_has = "if weight.abs() <= INPUT_BOUND && weight > 0.0 {"

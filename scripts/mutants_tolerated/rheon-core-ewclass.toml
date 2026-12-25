@@ -17,3 +17,130 @@ line_has = "ell[c] = log_prior(c) - 0.5 * log_det - 0.5 * q[j];"
 columns = [57]
 kind = "rounding"
 why = "a shift common to every class, as `replace - with +` on this line"
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewclass/predictive.rs"
+function = "centre_scale"
+mutation = "replace < with <="
+line_has = "if level < -37.0 {"
+kind = "rounding"
+why = """the two part only at a `level` of exactly -37, where the solve gives `τ` within some 1e-13 of its limit (52 ulps at n to 10, 472 at n = 1856), the rounding of the scatter's log, and the mutant the limit; the solve is itself up to 343 ulps from the root there"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewclass/predictive.rs"
+function = "centre_scale"
+mutation = "replace / with %"
+line_has = "let left = step * step / (2.0 * (v + 1.0));"
+columns = [32]
+kind = "rounding"
+why = """the stop only moves by a last Newton step: over 200,000 draws `τ` differed by at most 17 ulps, where the original is itself up to 18 ulps from an 80-digit root"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewclass/predictive.rs"
+function = "centre_scale"
+mutation = "replace / with *"
+line_has = "let left = step * step / (2.0 * (v + 1.0));"
+columns = [32]
+kind = "rounding"
+why = """the stop only moves by a last Newton step: over 200,000 draws `τ` differed by at most 17 ulps, where the original is itself up to 18 ulps from an 80-digit root"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewclass/predictive.rs"
+function = "centre_scale"
+mutation = "replace * with +"
+line_has = "let left = step * step / (2.0 * (v + 1.0));"
+columns = [39]
+kind = "rounding"
+why = """the stop only moves by a last Newton step: over 200,000 draws `τ` differed by at most 17 ulps, where the original is itself up to 18 ulps from an 80-digit root"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewclass/predictive.rs"
+function = "centre_scale"
+mutation = "replace * with /"
+line_has = "let left = step * step / (2.0 * (v + 1.0));"
+columns = [39]
+kind = "rounding"
+why = """the stop only moves by a last Newton step: over 200,000 draws `τ` differed by at most 17 ulps, where the original is itself up to 18 ulps from an 80-digit root; this form by at most 3"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewclass/predictive.rs"
+function = "centre_scale"
+mutation = "replace + with *"
+line_has = "let left = step * step / (2.0 * (v + 1.0));"
+columns = [44]
+kind = "rounding"
+why = """the stop only moves by a last Newton step: over 200,000 draws `τ` differed by at most 17 ulps, where the original is itself up to 18 ulps from an 80-digit root"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewclass/predictive.rs"
+function = "centre_scale"
+mutation = "replace * with +"
+line_has = "let left = step * step / (2.0 * (v + 1.0));"
+columns = [25]
+kind = "loop"
+why = """`left` is no longer the square of the step, so the loop ends only where `v` stops rising, and a step too small to move `v` repeats for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewclass/predictive.rs"
+function = "centre_scale"
+mutation = "replace * with /"
+line_has = "let left = step * step / (2.0 * (v + 1.0));"
+columns = [25]
+kind = "loop"
+why = """`left` is 1 over `2 (v + 1)`, never under the floor, and a step too small to move `v` repeats for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewclass/predictive.rs"
+function = "centre_scale"
+mutation = "replace < with =="
+line_has = "if left < 0.5 * f64::EPSILON {"
+kind = "loop"
+why = """the stop on `left` never fires, and a step too small to move `v` repeats for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewclass/predictive.rs"
+function = "centre_scale"
+mutation = "replace < with <="
+line_has = "if left < 0.5 * f64::EPSILON {"
+kind = "tie"
+why = """the two part only at `left` of exactly half an epsilon: none in 200,000 draws"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewclass/predictive.rs"
+function = "t_constant"
+mutation = "replace > with >="
+line_has = "if product > 1e200 {"
+kind = "tie"
+why = """the two part only at a product of exactly 1e200: none in 100,000 draws"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewclass/predictive.rs"
+function = "half_step"
+mutation = "replace < with <="
+line_has = "while at < 16.0 {"
+kind = "below-error"
+why = """one more step where `at` is exactly 16: the ratio's path and the series differ by up to 3.3e-16 over whole `z` from 1 to 16: the series' first term left out, 2.2e-16 at 16, and the rounding of the logarithm"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewclass/predictive.rs"
+function = "half_step"
+mutation = "replace += with -="
+line_has = "at += 1.0;"
+kind = "loop"
+why = """`at` falls away from 16 for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewclass/predictive.rs"
+function = "half_step"
+mutation = "replace += with *="
+line_has = "at += 1.0;"
+kind = "loop"
+why = """`at * 1.0` leaves `at` under 16 for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ewclass/predictive.rs"
+function = "EwClass::sizes"
+mutation = "replace match guard n.is_finite() with true"
+line_has = "Some(n) if n.is_finite() => n.max(1.0),"
+kind = "input-bound"
+why = """Kish's count is infinite only where `W²` passes the doubles, a weight sum past `1.3e154`: at weights of at most `1e100`, past any stream"""

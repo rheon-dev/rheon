@@ -118,30 +118,37 @@ fn a_start_with_an_input_ends_on_the_same_row_in_every_unit() {
 
 /// On the face `β = φ + d` the first weight is `−2.8e-17` by rounding. A
 /// return of 1e10 among returns of 1 then took the next variance to about
-/// −2,775 and the point was refused, though the filter reads that weight as 0.
+/// −2,775 and the point was refused, and one of 1e8 took a quarter off it,
+/// though the filter reads that weight as 0. Under a part in 10¹⁰ of the
+/// variance the weight is left as it is.
 #[test]
 fn the_figarch_start_reads_a_weight_rounded_below_0_as_the_filter_does() {
     let m = 50;
-    let mut rows: Vec<[f64; 2]> = (0..120)
-        .map(|i| [f64::from(i % 5) * 0.5 - 1.0, 1.0])
-        .collect();
-    rows[60] = [1e10, 1e-20];
     let on_face = [0.1, 0.1, 0.2, 0.1 + 0.2];
     assert!(on_face[2] - on_face[3] + on_face[1] < 0.0);
     let inside = [0.1, 0.1, 0.2, 0.25];
-    for theta in [on_face, inside] {
-        let got = figarch_likelihood(&rows, 1.0, m, &theta, false).f;
-        let with_slopes = figarch_likelihood(&rows, 1.0, m, &theta, true).f;
-        let mut f = Filter::new(GarchVol::Figarch, 4, m, 1.0);
-        let mut want = 0.0;
-        for [e, w] in &rows {
-            let h = f.variance(GarchVol::Figarch, &theta, &[], 4, 1.0);
-            assert!(h > 0.0);
-            want -= 0.5 * w * ((std::f64::consts::TAU * h).ln() + e * e / h);
-            f.push(GarchVol::Figarch, *e, h, &[0.0; 4]);
-        }
-        for f in [got, with_slopes] {
-            assert!((f / want - 1.0).abs() < 1e-12, "{theta:?}: {f} for {want}");
+    for far in [1.0, 1e2, 1e3, 1e4, 1e6, 1e8, 1e10, 1e15] {
+        let mut rows: Vec<[f64; 2]> = (0..120)
+            .map(|i| [f64::from(i % 5) * 0.5 - 1.0, 1.0])
+            .collect();
+        rows[60] = [far, 1e-20];
+        for theta in [on_face, inside] {
+            let got = figarch_likelihood(&rows, 1.0, m, &theta, false).f;
+            let with_slopes = figarch_likelihood(&rows, 1.0, m, &theta, true).f;
+            let mut f = Filter::new(GarchVol::Figarch, 4, m, 1.0);
+            let mut want = 0.0;
+            for [e, w] in &rows {
+                let h = f.variance(GarchVol::Figarch, &theta, &[], 4, 1.0);
+                assert!(h > 0.0);
+                want -= 0.5 * w * ((std::f64::consts::TAU * h).ln() + e * e / h);
+                f.push(GarchVol::Figarch, *e, h, &[0.0; 4]);
+            }
+            for f in [got, with_slopes] {
+                assert!(
+                    (f / want - 1.0).abs() < 1e-10,
+                    "{far:e} {theta:?}: {f} for {want}"
+                );
+            }
         }
     }
 }

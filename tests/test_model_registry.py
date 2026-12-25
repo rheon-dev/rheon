@@ -330,7 +330,7 @@ _GROWTH: list[dict[str, object]] = [
 def fullest(name: str) -> dict:
     """Kind ``name`` at its fullest: two targets where it takes any, two
     features, a half-life grid where it decays, and every switch of
-    ``_GROWTH`` its builder takes. A switch is offered only where the
+    ``_GROWTH`` a new bank of it takes. A switch is offered only where the
     builder has the keyword, and one the kind refuses (a ``ValueError``
     naming it, or a ``TypeError`` for a value of another type, as
     ``huber``'s scalar ``ridge``) is left out."""
@@ -347,7 +347,7 @@ def fullest(name: str) -> dict:
             continue
         try:
             spec = builder("m", **{**kw, **more})
-            rp.spec.output_fields(spec)
+            rp.ModelBank([spec], threads=1)
         except (TypeError, ValueError):
             continue
         kw = {**kw, **more}
@@ -574,7 +574,7 @@ def test_each_kind_takes_the_per_model_readings_its_predicates_say():
         builder = getattr(rp.spec, name)
         for switch, value in switches.items():
             try:
-                builder("m", **kw, **{switch: value})
+                rp.ModelBank([builder("m", **kw, **{switch: value})], threads=1)
             except ValueError:
                 took = False
             else:

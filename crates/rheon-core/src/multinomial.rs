@@ -410,6 +410,8 @@ mod review_tests;
 mod start;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod undone_tests;
 
 use fit::{Prior, Scratch, at, augment, packed};
 
@@ -1298,7 +1300,6 @@ impl Multinomial {
             self.solve_failures += 1;
             return;
         }
-        self.pull = 0.0;
         w.read_ok = true;
         #[cfg(test)]
         let skip_so = w.hook.first_order;
@@ -1357,9 +1358,11 @@ impl Multinomial {
             *b = v;
         }
         if ok {
+            self.pull = 0.0;
             fit::center(&mut self.params, kt, nc);
         } else {
-            // Not finite: the step is undone.
+            // Not finite: the step is undone, and the prior's pull kept, as
+            // where the factor fails.
             self.params.clone_from(&self.step_at);
             self.solve_failures += 1;
         }
@@ -1923,3 +1926,12 @@ impl OnlineModel for Multinomial {
         1 + self.cfg.n_classes
     }
 }
+
+#[cfg(test)]
+mod accessor_tests;
+
+#[cfg(test)]
+mod restore_tests;
+
+#[cfg(test)]
+mod settings_tests;

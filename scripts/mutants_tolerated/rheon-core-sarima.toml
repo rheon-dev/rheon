@@ -28,3 +28,35 @@ kind = "input-bound"
 why = """`x` is finite here, so every partial is in [-1, 1] and `par` and `jac` \
 grow at most as 2^order: one of them is not finite only at an order past \
 1,000"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/sarima/est.rs"
+function = "fit"
+mutation = "replace < with <="
+line_has = "if lr.is_nan() || lr < pair_lr_cut(j) {"
+kind = "tie"
+why = """differs only where the likelihood ratio equals the try's cut to the bit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/sarima/est.rs"
+function = "Est::scale_down"
+mutation = "replace > with >="
+line_has = "while left > 0 {"
+kind = "loop"
+why = """at `left = 0` the step is 0 and takes nothing from it: the loop never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/sarima/est.rs"
+function = "Est::scale_down"
+mutation = "replace -= with /="
+line_has = "left -= step;"
+kind = "loop"
+why = """`left / step` is 1 while `left <= 500`, and 1 / 1 is 1: the loop never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/sarima/est.rs"
+function = "Est::buffer"
+mutation = "replace > with <"
+line_has = "while self.buf.len() > cap {"
+kind = "loop"
+why = """pops until the buffer is empty and then pops nothing for ever, its length still under the cap"""

@@ -653,3 +653,6 @@ fn leverage(prob: &Problem<'_>, params: &[f64], l: &[f64]) -> Option<refit_rule:
         n_kish: s1 * s1 / s2,
     })
 }
+
+#[cfg(test)]
+mod survivor_di_tests;

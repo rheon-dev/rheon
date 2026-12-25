@@ -86,6 +86,112 @@ within a relative 0.66 of it. At it the band would freeze one pass later, at \
 a width under `1e-10` of the first pass's scale"""
 
 [[tolerated]]
+file = "crates/rheon-core/src/robust.rs"
+function = "Robust::refit_target"
+mutation = "replace > with >="
+line_has = "s_try.is_some_and(|s| s > REFIT_ROUNDING * fitted_terms(&rows, &b, intercept));"
+kind = "tie"
+why = """whether a span refit's residual scale is above the rounding of its \
+fitted values: they part only at a scale equal to `256 eps` times the fit's \
+largest terms to the bit, which no stream reaches but by rounding; a scale of \
+0 is `None` before this comparison"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/robust.rs"
+function = "Robust::band_system_into"
+mutation = "delete !"
+line_has = "if self.ridge_relative && !self.cfg.standardize {"
+kind = "rounding"
+why = """`ridge_relative` never holds beside `standardize`, so without the `!` \
+the relative system is built by the other branch: each entry `g / (s_i s_j)` \
+for `(g (1/s_i)) (1/s_j)`: six roundings of `2^-53` between the two forms, and \
+at most 3 ulps apart over 2,000,000 random `g`, `s_i`, `s_j` (`s` from e^-20 \
+to e^20)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/robust/quantile_band.rs"
+function = "centre"
+mutation = "replace * with /"
+line_has = "if moved <= 1e-9 * w {"
+kind = "below-error"
+why = """the Newton solve stops after a step of `1e-9 / w` in place of `1e-9 w`; at the table's \
+widths the two centres differ by at most 3.3e-13 (levels from 1e-15 to 0.5), and each is \
+within 2.3e-13 of a bisected one"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/robust/quantile_band.rs"
+function = "QuantileBand::build"
+mutation = "replace > with >="
+line_has = "> MOST_SHIFT * sd * held"
+kind = "tie"
+why = """the two part where a shift equals the bound to the bit at a width the bisection tries, \
+which moves `widest` by the bisection's last step; at width 0, where both are 0, `past` is \
+never asked"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/robust/quantile_band.rs"
+function = "QuantileBand::width"
+mutation = "replace < with <="
+line_has = "Some(if n < self.free {"
+kind = "below-error"
+why = """the two part at `n == free` to the bit, where the floor's width and the rest are one by \
+definition: the table's reading of the floor exceeds the rest there by at most 1.4e-10 of \
+the width (levels 0.001 to 0.99, 1 to 51 coefficients), its interpolation's error"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/robust/quantile_level.rs"
+function = "held_level_in"
+mutation = "replace < with <="
+line_has = "if squares < 1e-200 {"
+kind = "tie"
+why = """at a sum of squares of exactly `1e-200` the weights are taken in units \
+of the heaviest or as they are; the two reads differ by rounding, at most \
+1e-11 of the level over 13728 random reads"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/robust/quantile_level.rs"
+function = "either_side_of_0"
+mutation = "replace > with =="
+line_has = "if one > most {"
+kind = "loop"
+why = """where one value holds exactly the heaviest weight, `one == most` sets \
+`most` to what it was and reads again, for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/robust/quantile_level.rs"
+function = "either_side_of_0"
+mutation = "replace > with >="
+line_has = "if one > most {"
+kind = "loop"
+why = "as `replace > with ==` on this line"
+
+[[tolerated]]
+file = "crates/rheon-core/src/robust/quantile_level.rs"
+function = "spread"
+mutation = "replace += with *="
+line_has = "at[s] += 1;"
+kind = "loop"
+why = """`at[s]`, starting at 0, never moves, so the value nearest 0 is taken for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/robust/quantile_level.rs"
+function = "apart"
+mutation = "replace < with <="
+line_has = "let a = own.rows.partition_point(|e| e.0 - x < far);"
+kind = "rounding"
+why = """a value at exactly `far` adds its weight and `far` times it, or `far` \
+times a weight that much larger: the same number but for rounding, at most \
+2.6e-14 of `g` over 1014962 random reads"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/robust/quantile_level.rs"
+function = "apart"
+mutation = "replace < with <="
+line_has = "(a, other.rows.partition_point(|e| e.0 + x < far))"
+kind = "rounding"
+why = """as the line above it, on the other side of 0"""
+
+[[tolerated]]
 file = "crates/rheon-core/src/robust/quantile_level.rs"
 function = "apart"
 mutation = "replace > with >="
