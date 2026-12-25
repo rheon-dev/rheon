@@ -563,3 +563,23 @@ line_has = "let edge = if dof > k {"
 why = """at `dof == k > 0` the edge is `(1 − sqrt(1))² = 0`, the other arm's value. At \
 `dof == k == 0` it would be NaN, but it is asked only of a `lasso` descent that ran \
 out of sweeps, and one over no column never does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge/whole.rs"
+function = "Whole::of_f64"
+mutation = "replace < with <="
+line_has = "Self::signed(x < 0.0, size)"
+why = """the two differ only where `x` is `0.0` or `-0.0`, whose significand \
+and exponent are 0: every digit of `size` is 0, `signed` pops them all, and \
+there is nothing to negate, so both give the empty number"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/gramfit/shard_merge/whole.rs"
+function = "Whole::leading"
+mutation = "replace + with -"
+line_has = ".fold(0.0, |m, &d| m * 4_294_967_296.0 + d as f64);"
+why = """from `m = 0`, `m·2^32 − d` digit by digit is the negation of the \
+original's fold to the bit (rounding to nearest is symmetric, and the \
+first digit folded is the top one, not 0), so `leading` returns `(−top, e)`; \
+its only caller, `near_quotient`, takes `a / b` of two of them, where the \
+signs cancel, and an empty number folds to 0 either way"""
