@@ -98,12 +98,14 @@ fn wr_models(run: &mut dyn FnMut(&str, &dyn Fn(&[KishRow]) -> Vec<(f64, Vec<f64>
     run("vector_ar", &|r| wr_run(vector_ar(), r), 2, false);
 }
 
-/// Two windows after a wild value every model reads what it reads on the
-/// stream without one, whatever its size. The sums kept its rounding for
+/// Three windows after a wild value every model reads what it reads on the
+/// stream without one, whatever its size: one to leave, one for the rows
+/// rounded beside it, within which a window may yet start over, and one to
+/// fill it. The sums kept its rounding for
 /// good: at 1e8 beside a spread of 1 every later row was null or some 20
 /// spreads off, and at 1e7 some hundredths of a spread.
 #[test]
-fn a_wild_value_is_forgotten_two_windows_on() {
+fn a_wild_value_is_forgotten_three_windows_on() {
     wr_models(&mut |name, run, targets, label| {
         let clean = run(&wr_stream(targets, label, WrAt::Nowhere, 0.0));
         for at in [WrAt::Feature, WrAt::Target] {
@@ -113,7 +115,7 @@ fn a_wild_value_is_forgotten_two_windows_on() {
             for size in [1e5, 1e6, 1e7, 1e8, -1e9, 1e12, 1e30] {
                 let wild = run(&wr_stream(targets, label, at, size));
                 // The last lag of the wild row is three rows on.
-                for i in WR_WILD + 4 + 2 * WR_WINDOW as usize..WR_ROWS {
+                for i in WR_WILD + 4 + 3 * WR_WINDOW as usize..WR_ROWS {
                     let what = format!("{name}, {at:?} {size:e}, row {i}");
                     assert_eq!(wild[i].0, clean[i].0, "{what}");
                     for (got, want) in wild[i].1.iter().zip(&clean[i].1) {

@@ -23,7 +23,8 @@
 //! - at `L ≤ n·ε·B` what is left may be rounding alone. No subtraction brings
 //!   it back, so the window **starts over** from the next row
 //!   ([`Snapshots::start_over`]), and the weight it reports is that of the
-//!   rows it is read from.
+//!   rows it is read from. Where one row holds all of the window's weight
+//!   there was no spread to lose, and the sums are rebased.
 //!
 //! The marks read what the last value to leave took, not one before it: of two
 //! in a window, 1e9 and then 1e5, the first is followed by a rebuild that keeps
@@ -238,7 +239,7 @@ pub(crate) fn moments_loss(cov: &EwCov, old: &Moments, f: f64) -> Loss {
         return Loss::None;
     };
     let rows = rows_since(cov.rows_learned(), old.rows);
-    worst(
+    let l = worst(
         cov.k(),
         rows,
         old.rows,
@@ -247,7 +248,9 @@ pub(crate) fn moments_loss(cov: &EwCov, old: &Moments, f: f64) -> Loss {
             let d = old.m[i] - cov.means()[i];
             variance(shares, c[at(i)], old.c.packed()[at(i)], d)
         },
-    )
+    );
+    let q = (cov.q_sum(), cov.q_lo(), old.q, old.ql);
+    unless_one_row(l, cov.n_eff() - f * old.w, q, f, rows)
 }
 
 /// [`moments_loss`] of a diagonal accumulator.
@@ -256,7 +259,7 @@ pub(crate) fn diag_loss(cov: &EwCovDiag, old: &DiagMoments, f: f64) -> Loss {
         return Loss::None;
     };
     let rows = rows_since(cov.rows_learned(), old.rows);
-    worst(
+    let l = worst(
         cov.k(),
         rows,
         old.rows,
@@ -265,7 +268,35 @@ pub(crate) fn diag_loss(cov: &EwCovDiag, old: &DiagMoments, f: f64) -> Loss {
             let d = old.m[i] - cov.means()[i];
             variance(shares, cov.comoments()[i], old.v[i], d)
         },
-    )
+    );
+    let q = (cov.q_sum(), cov.q_lo(), old.q, old.ql);
+    unless_one_row(l, cov.n_eff() - f * old.w, q, f, rows)
+}
+
+/// `l`, but [`Loss::Half`] for [`Loss::All`] where one row holds the window's
+/// weight to its rounding, as one of weight 1e100 beside rows of 1 does: the
+/// spread is then 0 to rounding whatever the values are, and none of it is
+/// lost. So where Kish's size of the window, its weight `w` squared over the
+/// sum `Q − f² Q_u` of squares, is 1; `(Q, its low part, Q_u, its low part)`
+/// as [`crate::sqsum::window_q`] reads them.
+#[inline]
+pub(crate) fn unless_one_row(
+    l: Loss,
+    w: f64,
+    (q, lo, q_old, lo_old): (Option<f64>, Option<f64>, Option<f64>, Option<f64>),
+    f: f64,
+    rows: u64,
+) -> Loss {
+    let (Loss::All, Some(q), Some(q_old)) = (l, q, q_old) else {
+        return l;
+    };
+    let (left, keeps) = crate::sqsum::window_q(q, lo, q_old, lo_old, f, Some(rows));
+    let round = rows.max(64) as f64 * f64::EPSILON;
+    if keeps && w * w <= left * (1.0 + round) {
+        Loss::Half
+    } else {
+        l
+    }
 }
 
 /// Whether every feature of `cov` keeps every edge up to the snapshot `mid`

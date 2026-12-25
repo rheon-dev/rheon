@@ -4,7 +4,8 @@
 
 use super::*;
 use crate::window::rebase::{
-    Loss, loss, moments_loss, moments_stay, shares, target_stays, variance, weight_left,
+    Loss, loss, moments_loss, moments_stay, shares, target_stays, unless_one_row, variance,
+    weight_left,
 };
 
 impl Acc {
@@ -17,7 +18,7 @@ impl Acc {
     /// cross-moments part them: they are linear in the target and keep digits
     /// where its square has none, and a target that does not move has none
     /// (Cauchy-Schwarz). So a target's loss is `All` only where a
-    /// cross-moment stands above its own rounding, at most `n·ε·√(B_x·B_y)`,
+    /// cross-moment stands above its own rounding ([`Self::moves_with_a_slot`]),
     /// and otherwise `Half`, by which its sums are rebased and go on from no
     /// spread, which is right for one that does not move.
     pub(crate) fn loss(&self, old: &AccSnap, f: f64) -> Loss {
@@ -43,7 +44,10 @@ impl Acc {
             let (c, c_old, d) = self.tm.against(told, j);
             let (before, left) = variance((ratio, g), c, c_old, d);
             let rows = self.window_rows_of(old, j);
-            let l = loss(before, left, rows);
+            let (q, lo) = (Some(self.tm.q_value(j)), self.tm.q_lo_value(j));
+            let q = (q, lo, Some(told.q_value(j)), told.q_lo_value(j));
+            let w = self.wj[j] - f * old.wj[j];
+            let l = unless_one_row(loss(before, left, rows), w, q, f, rows);
             worst = worst.max(match l {
                 Loss::All if !self.moves_with_a_slot(old, j, (ratio, g), before, rows) => {
                     Loss::Half
@@ -74,7 +78,9 @@ impl Acc {
     }
 
     /// Whether some cross-moment of target `j` inside the window stands above
-    /// the rounding of its subtraction ([`Self::loss`]).
+    /// its rounding ([`Self::loss`]): `n ε` of `√(B_x·B_y)`, what the `n` rows
+    /// left in it, of the terms subtracted, and of the means at their level,
+    /// `ratio·g·|d_z|·|ȳ|` and its like, as [`crate::truncated`]'s bound.
     fn moves_with_a_slot(
         &self,
         old: &AccSnap,
@@ -89,8 +95,12 @@ impl Acc {
         gram.vars().enumerate().any(|(i, v)| {
             let dz = then.mj[j][i] - now.mj[j][i];
             let left = g * now.c[j][i] - ratio * then.c[j][i] - ratio * g * dz * dy;
-            let floor = rows.max(64) as f64 * f64::EPSILON * (g * v).sqrt() * before.sqrt();
-            left.abs() > floor
+            let terms = g * now.c[j][i].abs() + ratio * then.c[j][i].abs();
+            let my = now.my[j].abs() + then.my[j].abs();
+            let mz = now.mj[j][i].abs() + then.mj[j][i].abs();
+            let level = ratio * g * (dz.abs() * my + dy.abs() * mz);
+            let whole = (g * v).sqrt() * before.sqrt() + terms + level;
+            left.abs() > rows.max(64) as f64 * f64::EPSILON * whole
         })
     }
 

@@ -328,3 +328,46 @@ fn a_guard_holds_for_the_edges_it_was_found_for() {
     ring.guard_by(clock, flat, |_, _| true);
     assert!(!ring.is_guarded(), "a ring of one is tested on every row");
 }
+
+/// A window whose weight one row holds has no spread to lose: it is rebuilt,
+/// not begun again.
+#[test]
+fn one_heavy_row_loses_no_spread() {
+    let run = |heavy: f64| {
+        let (mut full, mut diag) = (EwCov::new(1), EwCovDiag::new(1));
+        let mut old = None;
+        let rows = [
+            (1.0, 1.0),
+            (7.0, heavy),
+            (2.0, 1.0),
+            (3.0, heavy),
+            (4.0, 1.0),
+        ];
+        for (i, (x, w)) in rows.into_iter().enumerate() {
+            if i == 2 {
+                old = Some((Moments::of(&full, 1.0), DiagMoments::of(&diag, 1.0)));
+            }
+            full.update(&[x], 1.0, w);
+            diag.update(&[x], 1.0, w);
+        }
+        let old = old.unwrap();
+        let l = moments_loss(&full, &old.0, 1.0);
+        assert_eq!(diag_loss(&diag, &old.1, 1.0), l);
+        l
+    };
+    assert_eq!(run(1.0), Loss::None);
+    assert_eq!(run(1e12), Loss::Half);
+    assert_eq!(run(1e100), Loss::Half);
+    let q = |a: f64, b: f64| (Some(a), None, Some(b), None);
+    let of = |w: f64, left: f64| unless_one_row(Loss::All, w, q(left + 1.0, 1.0), 1.0, 3);
+    assert_eq!(of(2.0, 4.0), Loss::Half);
+    assert_eq!(of(2.0, 3.9), Loss::All);
+    assert_eq!(
+        unless_one_row(Loss::All, 2.0, (None, None, None, None), 1.0, 3),
+        Loss::All
+    );
+    assert_eq!(
+        unless_one_row(Loss::None, 2.0, q(5.0, 1.0), 1.0, 3),
+        Loss::None
+    );
+}
