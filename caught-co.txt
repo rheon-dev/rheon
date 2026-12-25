@@ -473,3 +473,29 @@ crates/rheon-core/src/ordinal.rs:2058:13: replace || with && in Ordinal::check_r
 crates/rheon-core/src/ordinal.rs:2057:13: replace || with && in Ordinal::check_restored
 crates/rheon-core/src/ordinal.rs:1975:35: replace / with * in Ordinal::plateaued
 crates/rheon-core/src/ordinal.rs:1996:33: replace > with >= in Ordinal::renormalize
+crates/rheon-core/src/ordinal.rs:2056:13: replace || with && in Ordinal::check_restored
+crates/rheon-core/src/ordinal.rs:2055:13: replace || with && in Ordinal::check_restored
+crates/rheon-core/src/ordinal.rs:2054:13: replace || with && in Ordinal::check_restored
+crates/rheon-core/src/ordinal.rs:2053:13: replace || with && in Ordinal::check_restored
+crates/rheon-core/src/ordinal.rs:2052:13: replace || with && in Ordinal::check_restored
+crates/rheon-core/src/ordinal.rs:2067:42: replace || with && in Ordinal::check_restored
+crates/rheon-core/src/ordinal.rs:2020:47: replace / with * in Ordinal::check_restored
+crates/rheon-core/src/ordinal.rs:2020:37: replace * with / in Ordinal::check_restored
+crates/rheon-core/src/ordinal.rs:2020:37: replace * with + in Ordinal::check_restored
+crates/rheon-core/src/ordinal.rs:2020:42: replace + with - in Ordinal::check_restored
+crates/rheon-core/src/ordinal.rs:2020:42: replace + with * in Ordinal::check_restored
+crates/rheon-core/src/ordinal.rs:2021:37: replace + with - in Ordinal::check_restored
+crates/rheon-core/src/ordinal.rs:2021:37: replace + with * in Ordinal::check_restored
+crates/rheon-core/src/ordinal.rs:2023:16: delete ! in Ordinal::check_restored
+crates/rheon-core/src/ordinal.rs:2024:16: delete ! in Ordinal::check_restored
+crates/rheon-core/src/ordinal.rs:2025:16: delete ! in Ordinal::check_restored
+crates/rheon-core/src/ordinal.rs:2026:27: delete ! in Ordinal::check_restored
+crates/rheon-core/src/ordinal.rs:2026:24: replace && with || in Ordinal::check_restored
+crates/rheon-core/src/ordinal.rs:2026:47: replace && with || in Ordinal::check_restored
+crates/rheon-core/src/ordinal.rs:2026:59: replace == with != in Ordinal::check_restored
+crates/rheon-core/src/ordinal.rs:2027:64: replace > with < in Ordinal::check_restored
+crates/rheon-core/src/ordinal.rs:2027:64: replace > with == in Ordinal::check_restored
+crates/rheon-core/src/ordinal.rs:2027:64: replace > with >= in Ordinal::check_restored
+crates/rheon-core/src/ordinal.rs:2027:34: replace + with - in Ordinal::check_restored
+crates/rheon-core/src/ordinal.rs:2027:34: replace + with * in Ordinal::check_restored
+crates/rheon-core/src/ordinal.rs:2027:29: replace / with % in Ordinal::check_restored
