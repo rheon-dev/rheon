@@ -432,11 +432,9 @@ fn a_priors_data_weight_gains_each_states_posterior() {
     let mut want = [0.0, 0.0];
     for (x, weight) in [(1.0, 2.0), (3.0, 0.5), (2.2, 1.0)] {
         m.step(&[x], &[], 1.0, weight);
-        for s in 0..2 {
-            want[s] += weight * m.filtered()[s];
-        }
-        for s in 0..2 {
-            assert!((m.data_w()[s] - want[s]).abs() < 1e-12, "{x} state {s}");
+        for (s, (want, p)) in want.iter_mut().zip(m.filtered()).enumerate() {
+            *want += weight * p;
+            assert!((m.data_w()[s] - *want).abs() < 1e-12, "{x} state {s}");
         }
     }
     assert!(want[0] > 0.5 && want[1] > 0.5, "both states took a share");

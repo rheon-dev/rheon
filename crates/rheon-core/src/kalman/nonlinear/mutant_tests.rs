@@ -915,15 +915,15 @@ fn a_nonlinear_rows_step_is_its_definition() {
             if i < 8 {
                 continue;
             }
-            for j in 0..2 {
+            for (j, &yj) in y.iter().enumerate() {
                 let mut p = before.p[j].clone();
-                for c in 0..3 {
-                    p[c * 3 + c] += Q[c] * d;
+                for (c, q) in Q.iter().enumerate() {
+                    p[c * 3 + c] += q * d;
                 }
                 let row = Row {
                     o: o.clone(),
                     x: [1.0, x[0], x[1]],
-                    y: y[j],
+                    y: yj,
                     w,
                     phi,
                     beta: before.beta[j].clone(),
@@ -949,16 +949,11 @@ fn a_nonlinear_rows_step_is_its_definition() {
                     }
                 };
                 close(step.pred[j], pred, 1e-9, &format!("{what}: pred {j}"));
-                for c in 0..3 {
-                    close(
-                        m.beta[j][c],
-                        beta[c],
-                        1e-7,
-                        &format!("{what}: beta {j} {c}"),
-                    );
+                for (c, want) in beta.iter().enumerate() {
+                    close(m.beta[j][c], *want, 1e-7, &format!("{what}: beta {j} {c}"));
                 }
-                for c in 0..9 {
-                    close(m.p[j][c], p[c], 1e-7, &format!("{what}: p {j} {c}"));
+                for (c, want) in p.iter().enumerate() {
+                    close(m.p[j][c], *want, 1e-7, &format!("{what}: p {j} {c}"));
                 }
             }
             // The variance of a prediction at this state, at weight 1.
@@ -1295,8 +1290,8 @@ fn a_level_takes_the_variance_of_the_reading_that_starts_it() {
         close(m.beta[0][0], level + eta0 - 0.2, 1e-14, "level");
         let s = zpz + r;
         let want = [s, -pz[1], -pz[2], -pz[1], 0.6, 0.2, -pz[2], 0.2, 0.9];
-        for i in 0..9 {
-            close(m.p[0][i], want[i], 1e-14, &format!("{o:?} entry {i}"));
+        for (i, want) in want.iter().enumerate() {
+            close(m.p[0][i], *want, 1e-14, &format!("{o:?} entry {i}"));
         }
         // No noise and no slope: no variance to start from. An infinite
         // noise, or an index past every number: no start either.
@@ -1379,20 +1374,18 @@ fn the_iterated_step_reaches_the_posterior_mode() {
                             .zip(&row.beta)
                             .map(|(a, b)| (a - b).abs())
                             .fold(1e-9, f64::max);
-                        for i in 0..3 {
+                        for (i, want) in beta.iter().enumerate() {
+                            let got = m.beta[0][i];
                             assert!(
-                                (m.beta[0][i] - beta[i]).abs() <= 1e-6 * size,
-                                "{what}: beta {i} {} {}",
-                                m.beta[0][i],
-                                beta[i]
+                                (got - want).abs() <= 1e-6 * size,
+                                "{what}: beta {i} {got} {want}"
                             );
                         }
-                        for i in 0..9 {
+                        for (i, want) in p.iter().enumerate() {
+                            let got = m.p[0][i];
                             assert!(
-                                (m.p[0][i] - p[i]).abs() <= 1e-6 * scale,
-                                "{what}: p {i} {} {}",
-                                m.p[0][i],
-                                p[i]
+                                (got - want).abs() <= 1e-6 * scale,
+                                "{what}: p {i} {got} {want}"
                             );
                         }
                         reached += 1;
