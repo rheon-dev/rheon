@@ -13,10 +13,13 @@
 //! can give the current bytes. Each state loads as it was, and goes on as
 //! 2.1.0 did: `ew_cov`'s first learned row finds `f` not finite and restarts
 //! the fourth moments at a power `s > 0` (its intensity reads 0, 2.1.0's own
-//! reading, until the far row decays out of `C`); `pca`'s plain step runs,
-//! 2.1.0's arithmetic, from the clamped moments.
+//! reading, until the far row decays out of `C`). `pca`'s clamped moments are
+//! below their variances squared, so they start again on load, and which
+//! fields are null follows another rule since PLAN 907: [`pca_gap`] holds
+//! `pca_far`'s load and continuation, and asks [`pca_far`] here for its
+//! guard and its converted fields.
 //!
-//! What is held: the state re-saves bytes that load back the same (tier
+//! What is held for `ew_cov_lw_far`: the state re-saves bytes that load back the same (tier
 //! (a)) and is not the current fixture's; its continuation is the frozen one
 //! to the bit (tier (b), unrelaxed). The converted state is the current
 //! fixture's but for the fields that read the overflowed sums: `ew_cov`'s
@@ -34,14 +37,12 @@
 use super::*;
 use crate::cases::Run;
 
-const CASES: &[&str] = &["ew_cov_lw_far", "pca_far"];
-
 /// How far `pca`'s compared rows and values may part from the current
 /// fixture's: 681's Jacobi rows moved them by 1 ulp at most here.
 const ULPS: u64 = 4;
 
 pub(super) fn kept(schema: u32, name: &str) -> bool {
-    schema == 72 && CASES.contains(&name)
+    schema == 72 && name == "ew_cov_lw_far"
 }
 
 /// The distance in units in the last place between two finite doubles.
@@ -63,7 +64,7 @@ fn encode(v: &rmpv::Value) -> Vec<u8> {
     out
 }
 
-fn floats(v: &rmpv::Value, path: &[&str], what: &str) -> Vec<f64> {
+pub(super) fn floats(v: &rmpv::Value, path: &[&str], what: &str) -> Vec<f64> {
     at(v, path)
         .and_then(rmpv::Value::as_array)
         .unwrap_or_else(|| panic!("{what}: no {path:?}"))
@@ -98,30 +99,17 @@ pub(super) fn check(
     );
     assert!(saved != current.bytes(), "{what}: now converts exactly");
     let (ours, theirs) = (decode(&saved), decode(&current.bytes()));
-    if f.name == "ew_cov_lw_far" {
-        // The reason for the exemption: 2.1.0's fourth moment overflowed.
+    // The reason for the exemption: 2.1.0's fourth moment overflowed.
+    assert!(
+        !fourth(&kept).0.is_finite(),
+        "{what}: a finite kept fourth moment"
+    );
+    if same_writer {
+        let keys = ["fourth", "eig", "loadings"];
         assert!(
-            !fourth(&kept).0.is_finite(),
-            "{what}: a finite kept fourth moment"
+            encode(&kept_as_stored(&ours, &theirs, &keys)) == encode(&theirs),
+            "{what}: converted, but for {keys:?}"
         );
-        if same_writer {
-            let keys = ["fourth", "eig", "loadings"];
-            assert!(
-                encode(&kept_as_stored(&ours, &theirs, &keys)) == encode(&theirs),
-                "{what}: converted, but for {keys:?}"
-            );
-        }
-    } else {
-        let model = ["model", "StreamPca"];
-        assert!(
-            floats(&kept, &["model", "StreamPca", "fourth"], what)
-                .iter()
-                .all(|&x| x == f64::MAX),
-            "{what}: a kept fourth moment not at the largest double"
-        );
-        if same_writer {
-            pca_converted(&ours, &theirs, &model, what);
-        }
     }
     let tol = if f.writer == writer() { 0.0 } else { TOL };
     for (i, (row, frozen)) in f.rows().iter().zip(f.outs()).enumerate() {
@@ -133,13 +121,33 @@ pub(super) fn check(
             tol,
         );
     }
-    if f.name == "ew_cov_lw_far" {
-        // The restart ran: the fourth moments are finite at a power above 0.
-        let (f4, s) = fourth(&decode(&named(&m.state())));
-        assert!(
-            f4.is_finite() && s.is_some_and(|s| s > 0),
-            "{what}: after the continuation f = {f4:e}, s = {s:?}"
-        );
+    // The restart ran: the fourth moments are finite at a power above 0.
+    let (f4, s) = fourth(&decode(&named(&m.state())));
+    assert!(
+        f4.is_finite() && s.is_some_and(|s| s > 0),
+        "{what}: after the continuation f = {f4:e}, s = {s:?}"
+    );
+}
+
+/// 2.1.0's `pca_far`, for [`pca_gap`]: every kept moment is at the largest
+/// double, and the state converted is the current fixture's by
+/// [`pca_converted`].
+pub(super) fn pca_far(
+    kept: &rmpv::Value,
+    ours: &rmpv::Value,
+    theirs: &rmpv::Value,
+    same_writer: bool,
+    what: &str,
+) {
+    let model = ["model", "StreamPca"];
+    assert!(
+        floats(kept, &["model", "StreamPca", "fourth"], what)
+            .iter()
+            .all(|&x| x == f64::MAX),
+        "{what}: a kept fourth moment not at the largest double"
+    );
+    if same_writer {
+        pca_converted(ours, theirs, &model, what);
     }
 }
 

@@ -2215,6 +2215,8 @@ pub(crate) fn validate_sgt_common(
 }
 
 #[cfg(test)]
+mod cap_depth_tests;
+#[cfg(test)]
 mod certain_tests;
 #[cfg(test)]
 mod tests;

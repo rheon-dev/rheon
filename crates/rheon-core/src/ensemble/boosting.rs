@@ -237,6 +237,12 @@ pub struct OnlineBoostingClassifier<M> {
     detectors: Vec<Adwin>,
     w_sum: f64,
     labeled_weight: f64,
+    /// `Σw²` of the labelled rows, aged as the weight, by the square of the
+    /// decay: kept while the default `min_weight` floor reads Kish's size
+    /// ([`OnlineModel::min_weight_kish`](crate::OnlineModel::min_weight_kish)),
+    /// and empty, and not written, while it reads the weight.
+    #[serde(default, skip_serializing_if = "crate::sqsum::squares_off")]
+    kish: crate::sqsum::Squares,
     draw_row: u64,
     n_drifts: u64,
     /// The lean between the members' pooled class shares and pooled naive
@@ -309,6 +315,7 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
             detectors,
             w_sum: 0.0,
             labeled_weight: 0.0,
+            kish: Default::default(),
             draw_row: 0,
             n_drifts: 0,
             pool_lean: PoolLean::default(),
@@ -413,6 +420,27 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
         out.clear();
         out.push(self.labeled_weight);
         true
+    }
+
+    /// Whether the `min_weight` floor reads Kish's size of the labelled rows
+    /// ([`OnlineModel::min_weight_kish`](crate::OnlineModel::min_weight_kish)).
+    #[inline]
+    pub(crate) fn min_weight_kish(&self) -> bool {
+        self.kish.is_on()
+    }
+
+    /// Have the floor read Kish's size, or the weight. Taken up with weight
+    /// already learned and no squares kept for it (a state saved while the
+    /// floor read the weight), the floor goes on from that weight read as a
+    /// count of rows ([`crate::sqsum::Squares::as_counts`]), as every other
+    /// model's does.
+    pub(crate) fn set_min_weight_kish(&mut self, on: bool) {
+        self.kish.set_on(on, &[self.labeled_weight]);
+    }
+
+    /// Kish's size of the labelled rows, where the floor reads it.
+    pub(crate) fn target_kish_into(&self, out: &mut Vec<f64>) -> bool {
+        self.kish.counts_into(&[self.labeled_weight], out)
     }
 
     /// Total concept-drift member replacements performed so far.
@@ -578,7 +606,8 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
             && self.w_sum.is_finite()
             && self.w_sum >= 0.0
             && self.labeled_weight.is_finite()
-            && self.labeled_weight >= 0.0)
+            && self.labeled_weight >= 0.0
+            && self.kish.fits(1))
         {
             return false;
         }
@@ -765,7 +794,7 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
         }
         let calibrated = finish_pool(
             self.cfg.calibration.then_some(&self.pool_calibrator),
-            self.labeled_weight < self.cfg.min_weight,
+            !self.kish.meets(0, self.labeled_weight, self.cfg.min_weight),
             out,
             tempered,
         );
@@ -859,6 +888,9 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
         // its fit is.
         let f = self.cfg.decay.factor(d_clock);
         self.labeled_weight *= f;
+        if self.kish.is_on() {
+            self.kish.decay(0, f);
+        }
         self.pool_lean.age(f);
         self.pool_calibrator.age(f);
         if f != 1.0 {
@@ -884,6 +916,9 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
             return;
         };
         self.labeled_weight += weight;
+        if self.kish.is_on() {
+            self.kish.add_to(0, 1.0, weight);
+        }
         // The pool's lean learns the row at its own weight, from the pools
         // read before any member learns it.
         if pooled.pairs {

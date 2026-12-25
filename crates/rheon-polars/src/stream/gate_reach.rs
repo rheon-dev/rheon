@@ -516,3 +516,7 @@ mod cd_tests;
 #[cfg(test)]
 #[path = "gate_reach_quantile_tests.rs"]
 mod quantile_tests;
+
+#[cfg(test)]
+#[path = "gate_reach_window_tests.rs"]
+mod window_tests;

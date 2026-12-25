@@ -1,12 +1,10 @@
 //! Every kind [`State::lift_cap`] names raises its own cap and never lowers it.
 
-use crate::isotonic::IsotonicCfg;
-use crate::spectral::SpectralCfg;
-use crate::tdigest_model::TDigestModelCfg;
 use crate::{
     DEFAULT_STATE_BYTES, Decay, Expectile, ExpectileCfg, Hawkes, HawkesCfg, Hmm, HmmCfg,
-    HmmCovariance, Isotonic, IsotonicOutOfBounds, ModelState, SeedRule, Spectral, SpectralMethod,
-    SpectralScaling, State, TDigestModel, WindowClosed,
+    HmmCovariance, Isotonic, IsotonicCfg, IsotonicOutOfBounds, ModelState, SeedRule, Spectral,
+    SpectralCfg, SpectralMethod, SpectralScaling, State, TDigestModel, TDigestModelCfg,
+    WindowClosed,
 };
 
 const FOREVER: Decay = Decay::Halflife(f64::INFINITY);

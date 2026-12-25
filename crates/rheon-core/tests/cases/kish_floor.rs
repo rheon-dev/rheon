@@ -13,8 +13,8 @@ fn kish_on<M: OnlineModel>(mut m: M) -> M {
 
 /// Each model that keeps `Σw²` for the floor (`kish`), on the cases'
 /// uneven weights and decay: one sum a target (`pa`, `ftrl`, `sgd`, `glm`,
-/// `expectile`), one a target and one for the shared weight (`kalman`),
-/// one for the shared weight (`kmeans`, `micro`).
+/// `expectile`, the online wrappers), one a target and one for the shared
+/// weight (`kalman`), one for the shared weight (`kmeans`, `micro`).
 pub(super) fn cases() -> Vec<Case> {
     vec![
         case!(
@@ -119,6 +119,70 @@ pub(super) fn cases() -> Vec<Case> {
             ),
             K,
             Targets::None,
+            40
+        ),
+        case!(
+            "online_bagging_kish",
+            "OnlineBaggingClassifier",
+            BaggingClassifierModel,
+            kish_on(
+                BaggingClassifierModel::over(
+                    OnlineBaggingClassifierCfg {
+                        decay: decay(),
+                        ..ensemble::bag_cfg(3)
+                    },
+                    ensemble::tree_base(3)
+                )
+                .unwrap()
+            ),
+            K,
+            Targets::Class(3),
+            40
+        ),
+        case!(
+            "online_bagging_regressor_kish",
+            "OnlineBaggingRegressor",
+            BaggingRegressorModel,
+            kish_on(
+                BaggingRegressorModel::over(
+                    OnlineBaggingRegressorCfg {
+                        n_targets: 2,
+                        n_models: 3,
+                        seed: 5,
+                        min_weight: 2.0,
+                        decay: decay(),
+                        ..Default::default()
+                    },
+                    EnsembleBase::Pa(Box::new(
+                        Pa::new(PaCfg {
+                            min_weight: 0.0,
+                            ..pa_cfg()
+                        })
+                        .unwrap()
+                    )),
+                )
+                .unwrap()
+            ),
+            K,
+            Targets::Linear(2),
+            40
+        ),
+        case!(
+            "online_boosting_kish",
+            "OnlineBoostingClassifier",
+            BoostingClassifierModel,
+            kish_on(
+                BoostingClassifierModel::over(
+                    OnlineBoostingClassifierCfg {
+                        decay: decay(),
+                        ..ensemble::boost_cfg(3)
+                    },
+                    ensemble::tree_base(3)
+                )
+                .unwrap()
+            ),
+            K,
+            Targets::Class(3),
             40
         ),
     ]

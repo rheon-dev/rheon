@@ -106,3 +106,10 @@ why = """the two differ only at `w == 0`, where `kish` is a division by \
 not a number, and `unidentified` says nothing unless `kish < need`. A row of \
 weight 0 does not come here at all (`waited` is NaN for it); a late label's \
 row does, where its weight times its age's decay underflows"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/stream/gate_reach.rs"
+function = "Shut<'_>::half_life_needed"
+mutation = "replace > with >="
+line_has = "(lo > 0.0).then_some(std::f64::consts::LN_2 / lo)"
+why = """they part only at `lo = 0`, where the mutant says an infinite half-life and `decay_above` refuses it as not finite, as it does none; the window holds more rows than the need, so that is reached only at a decay factor of 0, where the bisection's upper end is infinite"""

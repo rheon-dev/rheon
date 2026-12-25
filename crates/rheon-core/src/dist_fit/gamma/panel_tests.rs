@@ -121,7 +121,7 @@ fn a_bins_panels_are_the_fewest_that_hold_each_to_half_and_four_spreads() {
 
 /// A row's bin takes its probability from the incomplete gamma at its edges,
 /// not from the quadrature: an exponential's bin is `e^-za - e^-zb`, at a
-/// place where 8 panels in `u` miss `ln P` by 0.008.
+/// place where the quadrature's one panel of 8 points misses `ln P` by 0.008.
 #[test]
 fn a_rows_bin_takes_its_probability_from_the_incomplete_gamma() {
     let (za, zb) = (100.0, 150.0);
