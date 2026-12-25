@@ -1526,3 +1526,46 @@ line_has = '''
                     if v > val {'''
 kind = "below-error"
 why = """a step that leaves the objective where it is is then taken too. The first step by which the two part is at most 7.8e-8 standard errors, under the step's own stopping tolerance, over 68 streams of 1500 rows (Johnson's SU and the NIG, continuous and at a `resolution` of 0.25, weights 1e-3 to 1e12). Later rows drift apart on fewer streams than one ulp on every input value moves the original itself: 6 of 68 pass 1e-3 standard errors, against 11"""
+
+# `garch::guard::cut`'s two bisections (PLAN 578, batch BK).
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/guard.rs"
+function = "cut"
+mutation = "replace - with +"
+line_has = "        while hi - lo > 1e-12 {"
+kind = "loop"
+why = """the bisection between an admitted point and a refused one stops when \
+its bracket is 1e-12 wide; `hi + lo` stays near twice the cut once `lo` \
+leaves 0, so it loops for ever (a cut under 5e-13, where `lo` never moves, \
+comes out as the original's)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/guard.rs"
+function = "cut"
+mutation = "replace - with /"
+line_has = "        while hi - lo > 1e-12 {"
+kind = "loop"
+why = """`hi / lo` is at least 1 once `lo` leaves 0, above 1e-12 for ever (with \
+`lo` held at 0, a `from` exactly on the edge, it ends at `from` as the \
+original does)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/guard.rs"
+function = "cut"
+mutation = "replace * with /"
+line_has = "            let mid = 0.5 * (lo + hi);"
+kind = "loop"
+why = """`0.5 / (lo + hi)` never closes the bracket: against a cut under 0.5 it \
+alternates 0.5 and 1 with `lo` at 0, and against one above it settles at \
+(√3 − 1)/2 with `hi` at 1, on every step whose admitted part is one \
+interval from `from`"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/guard.rs"
+function = "cut"
+mutation = "replace + with *"
+line_has = "            let mid = 0.5 * (lo + hi);"
+kind = "loop"
+why = """`mid` is `0.5 · 0 · hi = 0` from the first step, the admitted `from`, so \
+`lo` stays 0 and `hi` 1 for ever"""

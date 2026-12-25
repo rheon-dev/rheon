@@ -5458,3 +5458,13 @@ line_has = "sub[b * q + a] = val;"
 why = """`b < q`, so the index is `a`, in row 0 above the diagonal; the \
 factorization reads the diagonal and below alone, and `sub[b * q + a]` is \
 above it too"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/guard.rs"
+function = "mean_log_mu"
+mutation = "replace > with >="
+line_has = "if c > 0.0 {"
+why = """a bin of count 0 adds `0 · ln |μ|` to the sum and 0 to the weight: \
+`ln |μ|` is finite for every finite θ (the floor keeps it from −∞, and the \
+box keeps θ finite), and the sum starts at +0.0, so the sum and the weight \
+are the same bits. Counts are sums of weights, never negative"""
