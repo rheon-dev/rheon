@@ -1150,13 +1150,7 @@ impl RidgeMoments {
     /// This snapshot with the ring's edge `edge` subtracted, `f` the decay
     /// from its row to this one's ([`crate::window::rebase`]); the rows' mean
     /// weights too where they are `counted`, the fit's prior read by them.
-    fn less(
-        &mut self,
-        edge: &Self,
-        f: f64,
-        counted: bool,
-        work: &mut crate::window::TruncWork,
-    ) {
+    fn less(&mut self, edge: &Self, f: f64, counted: bool, work: &mut crate::window::TruncWork) {
         if counted && !self.own_size.is_empty() {
             let m: Vec<f64> = (0..self.own_size.len())
                 .map(|j| {
@@ -1171,14 +1165,9 @@ impl RidgeMoments {
         }
         self.acc.less(&edge.acc, f, work);
         for j in 0..self.wsig.len() {
-            let left = crate::truncated_scalar(
-                self.wsig[j],
-                self.sig2[j],
-                edge.wsig[j],
-                edge.sig2[j],
-                f,
-            )
-            .filter(|_| self.acc.weight_of(j) > 0.0);
+            let left =
+                crate::truncated_scalar(self.wsig[j], self.sig2[j], edge.wsig[j], edge.sig2[j], f)
+                    .filter(|_| self.acc.weight_of(j) > 0.0);
             let (w, s2) = left.unwrap_or((0.0, 0.0));
             (self.wsig[j], self.sig2[j]) = (w, s2.max(0.0));
         }

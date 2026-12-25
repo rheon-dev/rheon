@@ -2562,7 +2562,13 @@ impl TargetMoments {
 
     /// The moments with no row in them.
     pub(crate) fn start_over(&mut self) {
-        for v in [&mut self.mean, &mut self.var, &mut self.mean_lo, &mut self.q, &mut self.q_lo] {
+        for v in [
+            &mut self.mean,
+            &mut self.var,
+            &mut self.mean_lo,
+            &mut self.q,
+            &mut self.q_lo,
+        ] {
             v.fill(0.0);
         }
         self.q_scale.clear();

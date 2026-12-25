@@ -39,9 +39,16 @@ fn wr_stream(targets: usize, label: bool, at: WrAt, size: f64) -> Vec<KishRow> {
         .collect()
 }
 
+/// Each row's weight and predictions.
+type WrRead = Vec<(f64, Vec<f64>)>;
+
+/// What [`wr_models`] hands each model to: its name, a run of it over a
+/// stream, its targets, and whether its target is a label.
+type WrEach<'a> = dyn FnMut(&str, &dyn Fn(&[KishRow]) -> WrRead, usize, bool) + 'a;
+
 /// Each row's weight and predictions as the step reports them, a read
 /// without the step being the same to the bit on every row.
-fn wr_run<M: OnlineModel>(mut m: M, rows: &[KishRow]) -> Vec<(f64, Vec<f64>)> {
+fn wr_run<M: OnlineModel>(mut m: M, rows: &[KishRow]) -> WrRead {
     let bits = |v: &[f64]| v.iter().map(|p| p.to_bits()).collect::<Vec<_>>();
     let mut step = Step::default();
     rows.iter()
@@ -57,7 +64,7 @@ fn wr_run<M: OnlineModel>(mut m: M, rows: &[KishRow]) -> Vec<(f64, Vec<f64>)> {
 
 /// The seven models that subtract a snapshot of their sums, but `marginal`,
 /// each under a window without decay.
-fn wr_models(run: &mut dyn FnMut(&str, &dyn Fn(&[KishRow]) -> Vec<(f64, Vec<f64>)>, usize, bool)) {
+fn wr_models(run: &mut WrEach<'_>) {
     let window = Some(WR_WINDOW);
     let decay = kw_flat;
     let min_weight = 10.0;

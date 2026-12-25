@@ -249,7 +249,7 @@ fn a_guarded_ring_loses_nothing_at_any_edge() {
             2 => e * 10f64.powi((i / 50 % 9) as i32 - 4),
             3 => 100.0 * i as f64 + e,
             4 if i / 60 % 2 == 1 => 0.25,
-            5 if i % 7 == 0 => e * 10f64.powf(12.0 * lcg(s)),
+            5 if i.is_multiple_of(7) => e * 10f64.powf(12.0 * lcg(s)),
             _ => e,
         }
     };

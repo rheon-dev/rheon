@@ -1446,7 +1446,7 @@ impl Node {
                             );
                         }
                         "center" if quantile => {
-                            op.quantile_center = center_of(&name, v)?;
+                            op.quantile_center = center_of(name, v)?;
                         }
                         "quantile" if exact_q => {
                             op.quantile =

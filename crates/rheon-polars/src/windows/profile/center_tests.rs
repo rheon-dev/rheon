@@ -39,8 +39,8 @@ fn row(i: usize) -> (f64, f64, f64) {
     let shape = 0.2 * (t / PERIOD * std::f64::consts::TAU).sin();
     let noise = 0.05 * ((i as f64 * 12.9898).sin() * 43758.5453).fract();
     match i {
-        _ if i % 13 == 0 => (t, 1e6, 0.0),
-        _ if i % 11 == 0 => (t, f64::NAN, 1.0),
+        _ if i.is_multiple_of(13) => (t, 1e6, 0.0),
+        _ if i.is_multiple_of(11) => (t, f64::NAN, 1.0),
         _ => (t, shape + noise, [1.0, 2.0, 0.5][i % 3]),
     }
 }

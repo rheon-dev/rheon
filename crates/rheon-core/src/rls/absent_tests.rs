@@ -151,7 +151,8 @@ fn no_unit_moves_a_prediction() {
 #[test]
 fn a_direction_with_no_information_keeps_no_pivot() {
     // The feature that is a sum has the first two before it.
-    let shapes: [(&str, fn(&[f64]) -> Vec<f64>); 4] = [
+    type Shape = fn(&[f64]) -> Vec<f64>;
+    let shapes: [(&str, Shape); 4] = [
         ("constant", |x| vec![x[0], x[1], 1000.3]),
         ("zero", |x| vec![x[0], x[1], 0.0]),
         ("copy", |x| vec![x[0] + 7.7, x[1], 1.7 * (x[0] + 7.7)]),
