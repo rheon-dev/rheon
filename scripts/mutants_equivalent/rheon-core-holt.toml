@@ -113,3 +113,11 @@ mutation = "replace < with <="
 line_has = """let held = if held < 0.0 {"""
 columns = [36]
 why = """a trend weight is never 0: restore refuses it and no step writes it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Holt::covered_by_weights"
+mutation = "delete -"
+line_has = """let filled = |t: f64, h: f64| -(-(t / h) * std::f64::consts::LN_2).exp_m1() * h;"""
+columns = [39]
+why = """`filled` is read only in a ratio of two of its values, where its sign cancels"""

@@ -1,5 +1,3 @@
-crates/rheon-core/src/holt/ets.rs:699:39: delete - in Holt::covered_by_weights
-crates/rheon-core/src/holt/ets.rs:1322:68: replace > with >= in Holt::weigh_start
 crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (1.0, 1.0, vec![0.0], 1.0)
 crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (1.0, 1.0, vec![0.0], -1.0)
 crates/rheon-core/src/holt/ets.rs:1376:5: replace heuristic -> (f64, f64, Vec<f64>, f64) with (1.0, 1.0, vec![1.0], 0.0)

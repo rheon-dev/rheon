@@ -110,3 +110,15 @@ fn a_young_starts_slope_is_read_only_where_marked() {
     assert!(young(1.0, 2.0, f64::NAN, 8.0).1[1].is_nan());
     assert_eq!(young(1.0, 2.0, -1.0, f64::INFINITY).1[1], -1.0);
 }
+
+/// A level no row taught stays unset when the fitted start is weighed.
+#[test]
+fn a_level_no_row_taught_stays_unset_when_the_start_is_weighed() {
+    let mut m = holt(10.0, 8.0);
+    (m.w_level[0], m.w_trend[0], m.gain_w[0]) = (0.0, 0.0, [f64::NAN, f64::NAN]);
+    m.weigh_start(0, 10.0, &[]);
+    assert!(m.gain_w[0][0].is_nan() && m.w_trend[0] == 0.0);
+    (m.w_level[0], m.gain_w[0]) = (3.0, [f64::NAN, 50.0]);
+    m.weigh_start(0, 10.0, &[]);
+    assert_eq!((m.gain_w[0], m.w_trend[0]), ([3.0, 10.0], 1.0));
+}
