@@ -475,6 +475,27 @@ impl EwCovDiag {
         self.runs.forget();
     }
 
+    /// [`EwCov::stand_on`].
+    pub(crate) fn stand_on(&mut self, view: &EwCovDiag) {
+        self.m.copy_from_slice(&view.m);
+        self.m_lo.fill(0.0);
+        self.v.copy_from_slice(&view.v);
+        self.w_sum = view.w_sum;
+        self.q_sum = view.q_sum;
+        self.q_lo = self.q_lo.map(|_| 0.0);
+        self.precision_scale = view.precision_scale;
+    }
+
+    /// [`EwCov::start_over`].
+    pub(crate) fn start_over(&mut self) {
+        self.m.fill(0.0);
+        self.m_lo.fill(0.0);
+        self.v.fill(0.0);
+        self.w_sum = 0.0;
+        self.q_sum = self.q_sum.map(|_| 0.0);
+        self.q_lo = self.q_lo.map(|_| 0.0);
+    }
+
     /// The precision prior of a window's view, once `w_sum` is the window's,
     /// read as `sum` in sum form, the weight of the window's first learned
     /// row decayed to now ([`crate::window::FirstRows`]): its share is

@@ -1,0 +1,234 @@
+use super::super::{truncated, truncated_diag};
+use super::*;
+use crate::{Cadence, Decay, WindowBudget};
+
+/// Both marks, from both sides.
+#[test]
+fn a_loss_is_told_at_its_two_marks() {
+    let up = |v: f64| f64::from_bits(v.to_bits() + 1);
+    let half = 2f64.powi(26);
+    assert_eq!(loss(half, 1.0, 100), Loss::None);
+    assert_eq!(loss(up(half), 1.0, 100), Loss::Half);
+    // Under 64 rows the subtraction's own rounding counts for 64.
+    for (rows, n) in [(0, 64.0), (64, 64.0), (65, 65.0), (1000, 1000.0)] {
+        let floor = n * f64::EPSILON * 8.0;
+        assert_eq!(loss(8.0, floor, rows), Loss::All, "{rows}");
+        assert_eq!(loss(8.0, up(floor), rows), Loss::Half, "{rows}");
+    }
+    assert_eq!(loss(1.0, 0.0, 10), Loss::All);
+    assert_eq!(loss(0.0, 0.0, 10), Loss::None);
+    for not in [f64::NAN, f64::INFINITY] {
+        assert_eq!(loss(not, 1.0, 10), Loss::None);
+    }
+    assert_eq!(loss(1.0, f64::NAN, 10), Loss::None);
+    assert!(Loss::None < Loss::Half && Loss::Half < Loss::All);
+}
+
+#[test]
+fn a_weight_left_is_none_at_a_rounding_of_the_whole() {
+    assert_eq!(weight_left(3.0, 1.0), 2.0);
+    assert_eq!(weight_left(1e12, 1e12 - 1.0), 0.0);
+    assert_eq!(weight_left(1e12, 1e12 - 1.5), 1.5);
+    assert_eq!(weight_left(f64::INFINITY, 1.0), 0.0);
+    assert_eq!(shares(4.0, 3.0), Some((3.0, 4.0)));
+    assert_eq!(shares(4.0, 4.0), None);
+}
+
+fn lcg(s: &mut u64) -> f64 {
+    *s = s
+        .wrapping_mul(6364136223846793005)
+        .wrapping_add(1442695040888963407);
+    (*s >> 11) as f64 / (1u64 << 53) as f64 * 2.0 - 1.0
+}
+
+type Row = ([f64; 3], f64);
+
+/// Rows at a level, their third feature held at one value from row 30 on.
+fn rows(n: usize) -> Vec<Row> {
+    let mut s = 7u64;
+    (0..n)
+        .map(|i| {
+            let x = [lcg(&mut s), 100.0 + lcg(&mut s), lcg(&mut s)];
+            let x = if i < 30 { x } else { [x[0], x[1], 0.7] };
+            (x, 1.5 + lcg(&mut s))
+        })
+        .collect()
+}
+
+/// The rows' weight, means, co-moments and squared weights, each row decayed
+/// by `lam` a row to the last, by the definition.
+fn direct(rows: &[Row], lam: f64) -> (f64, Vec<f64>, Vec<f64>, f64) {
+    let w: Vec<f64> = (0..rows.len())
+        .map(|i| rows[i].1 * lam.powi((rows.len() - 1 - i) as i32))
+        .collect();
+    let sum: f64 = w.iter().sum();
+    let mean = |f: &dyn Fn(&[f64; 3]) -> f64| {
+        rows.iter().zip(&w).map(|(r, w)| w * f(&r.0)).sum::<f64>() / sum
+    };
+    let m: Vec<f64> = (0..3).map(|i| mean(&|x| x[i])).collect();
+    let c = (0..3)
+        .flat_map(|i| (0..=i).map(move |j| (i, j)))
+        .map(|(i, j)| mean(&|x| (x[i] - m[i]) * (x[j] - m[j])))
+        .collect();
+    (sum, m, c, w.iter().map(|w| w * w).sum())
+}
+
+fn near(got: &[f64], want: &[f64], what: &str) {
+    assert_eq!(got.len(), want.len());
+    for (g, w) in got.iter().zip(want) {
+        assert!((g - w).abs() < 1e-11 * w.abs().max(1.0), "{what}: {g} {w}");
+    }
+}
+
+/// A snapshot less an earlier one holds the rows between them, as their
+/// definition has them, in full and on the diagonal; and nothing where no
+/// row lies between.
+#[test]
+fn a_snapshot_less_an_earlier_one_is_of_the_rows_between() {
+    let all = rows(60);
+    let mut work = TruncWork::default();
+    for lam in [1.0, 0.97] {
+        let mut cov = EwCov::new(3);
+        cov.keep_square_lo();
+        let mut taken = Vec::new();
+        for (x, w) in &all {
+            taken.push(Moments::of(&cov, 1.0));
+            cov.update(x, lam, *w);
+        }
+        for (then, now) in [(0, 20), (12, 13), (12, 59), (31, 50)] {
+            let f = lam.powi((now - then) as i32);
+            let want = direct(&all[then..now], lam);
+            let mut got = taken[now].clone();
+            got.less(&taken[then], f, &mut work);
+            let what = format!("{then}..{now} at {lam}");
+            near(&[got.w, got.q.unwrap()], &[want.0, want.3], &what);
+            near(&got.m, &want.1, &what);
+            near(got.c.packed(), &want.2, &what);
+            assert_eq!((got.rows, got.ql), (Some(now as u64), Some(0.0)));
+
+            let mut diag = DiagMoments::of_full(&taken[now]);
+            diag.less(&DiagMoments::of_full(&taken[then]), f, &mut work);
+            assert_eq!((diag.w, diag.q, diag.rows), (got.w, got.q, got.rows));
+            assert_eq!((&diag.m, diag.ql), (&got.m, got.ql));
+            for (i, v) in diag.v.iter().enumerate() {
+                assert_eq!(*v, got.c.get(3, i, i), "{what}");
+            }
+        }
+        let mut itself = taken[40].clone();
+        itself.less(&taken[40], 1.0, &mut work);
+        assert_eq!((itself.w, itself.q), (0.0, Some(0.0)));
+        assert!(itself.m.iter().chain(itself.c.packed()).all(|v| *v == 0.0));
+        assert_eq!(itself.rows, Some(40));
+        let mut diag = DiagMoments::of_full(&taken[40]);
+        diag.less(&DiagMoments::of_full(&taken[40]), 1.0, &mut work);
+        assert_eq!((diag.w, diag.q), (0.0, Some(0.0)));
+        assert!(diag.m.iter().chain(&diag.v).all(|v| *v == 0.0));
+    }
+}
+
+/// A rebuilt accumulator and ring read, at the edge they stand at to the bit
+/// and at every later one to rounding, what they read before; the ring
+/// counts its bytes as it did, and the next rows go on alike.
+#[test]
+fn a_rebuilt_ring_reads_the_same_windows() {
+    let all = rows(90);
+    for h in [f64::INFINITY, 15.0] {
+        let decay = Decay::Halflife(h);
+        let lam = decay.factor(1.0);
+        let mut cov = EwCov::new(3);
+        let mut ring =
+            Snapshots::<Moments>::with_cadence(25.0, Cadence::of(None, Some(1))).unwrap();
+        ring.set_budget(Some(WindowBudget::Refuse(1.0)));
+        let mut clock = 0.0;
+        for (x, w) in &all[..60] {
+            ring.learn_decayed(&mut clock, 1.0, &[lam], || Moments::of(&cov, lam));
+            cov.update(x, lam, *w);
+        }
+        let (mut cov2, mut ring2, mut clock2) = (cov.clone(), ring.clone(), clock);
+        let view = |cov: &EwCov, ring: &Snapshots<Moments>, clock| {
+            let (f, old) = ring.cut(clock, decay, 0).unwrap();
+            truncated(cov, old, f).unwrap()
+        };
+        let before = view(&cov, &ring, clock);
+        cov2.stand_on(&before);
+        let mut work = TruncWork::default();
+        ring2.rebase(&[decay], |edge, s, f| s.less(edge, f[0], &mut work));
+        assert_eq!((ring.len(), ring.bytes()), (ring2.len(), ring2.bytes()));
+        assert_eq!(ring.limit.held, ring2.limit.held);
+        assert_eq!(ring2.boundary().unwrap().1.w, 0.0);
+        let after = view(&cov2, &ring2, clock2);
+        assert_eq!(after.means(), before.means());
+        assert_eq!(after.comoments().packed(), before.comoments().packed());
+        assert_eq!(after.n_eff(), before.n_eff());
+        assert_eq!(after.n_kish(), before.n_kish());
+        for (x, w) in &all[60..] {
+            ring.learn_decayed(&mut clock, 1.0, &[lam], || Moments::of(&cov, lam));
+            cov.update(x, lam, *w);
+            ring2.learn_decayed(&mut clock2, 1.0, &[lam], || Moments::of(&cov2, lam));
+            cov2.update(x, lam, *w);
+            let (a, b) = (view(&cov, &ring, clock), view(&cov2, &ring2, clock2));
+            near(b.means(), a.means(), "means");
+            near(b.comoments().packed(), a.comoments().packed(), "co-moments");
+            near(
+                &[b.n_eff(), b.n_kish().unwrap()],
+                &[a.n_eff(), a.n_kish().unwrap()],
+                "weights",
+            );
+            // The third feature is held from row 30, which its run still says.
+            assert_eq!(b.var(2), 0.0);
+        }
+    }
+}
+
+/// A feature whose spread the edge would take is told, live and on the
+/// diagonal; one its run says is held is not.
+#[test]
+fn a_held_feature_loses_nothing() {
+    let (mut full, mut diag) = (EwCov::new(2), EwCovDiag::new(2));
+    let mut s = 3u64;
+    let mut step = |full: &mut EwCov, diag: &mut EwCovDiag, x: [f64; 2]| {
+        full.update(&x, 1.0, 1.0);
+        diag.update(&x, 1.0, 1.0);
+    };
+    for _ in 0..20 {
+        step(&mut full, &mut diag, [lcg(&mut s), 1e9 * lcg(&mut s)]);
+    }
+    let old = (Moments::of(&full, 1.0), DiagMoments::of(&diag, 1.0));
+    let both = |full: &EwCov, diag: &EwCovDiag| {
+        let l = moments_loss(full, &old.0, 1.0);
+        assert_eq!(diag_loss(diag, &old.1, 1.0), l);
+        l
+    };
+    assert_eq!(both(&full, &diag), Loss::None, "no row since");
+    for _ in 0..10 {
+        step(&mut full, &mut diag, [lcg(&mut s), 5.0]);
+    }
+    assert_eq!(both(&full, &diag), Loss::None);
+    step(&mut full, &mut diag, [lcg(&mut s), 5.5]);
+    assert_eq!(both(&full, &diag), Loss::All);
+    step(&mut full, &mut diag, [lcg(&mut s), 1e5]);
+    assert_eq!(both(&full, &diag), Loss::Half);
+    step(&mut full, &mut diag, [lcg(&mut s), 1e9]);
+    assert_eq!(both(&full, &diag), Loss::None);
+    let view = truncated(&full, &old.0, 1.0).unwrap();
+    assert_eq!(
+        truncated_diag(&diag, &old.1, 1.0).unwrap().var(1),
+        view.var(1)
+    );
+}
+
+/// A window that starts over holds the next row alone, whatever its cadence.
+#[test]
+fn a_window_starts_over_from_the_next_row() {
+    let mut ring = Snapshots::<super::super::Bytes>::new(100.0, 7).unwrap();
+    let mut clock = 0.0;
+    for i in 0..20 {
+        ring.learn(&mut clock, 1.0, || super::super::Bytes(i));
+    }
+    ring.start_over(clock, super::super::Bytes(99));
+    assert!(ring.is_emptied());
+    assert_eq!(ring.iter().map(|b| b.0).collect::<Vec<_>>(), [99]);
+    ring.learn(&mut clock, 1.0, || super::super::Bytes(50));
+    assert!(!ring.is_emptied());
+    assert_eq!(ring.iter().map(|b| b.0).collect::<Vec<_>>(), [50]);
+}

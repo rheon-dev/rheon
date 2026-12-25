@@ -2409,6 +2409,8 @@ pub(crate) fn gram_parts(
         .collect()
 }
 
+mod rebase;
+
 #[cfg(test)]
 mod fold_tests;
 

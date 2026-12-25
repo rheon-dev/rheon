@@ -195,12 +195,14 @@ fn a_dead_feature_before_the_others_is_left_out() {
     assert_eq!(m.beta[0][1], 0.0);
 }
 
-/// A feature that moved and then holds a value keeps its slope: both of its
-/// sums decay alike, and no rounding is added to them. It is learned afresh
-/// once it moves again.
+/// A feature that moved and then holds a value has the fit's slope, which
+/// the rows since still move through the other coefficients for some
+/// half-lives, and then keeps it: both of its sums decay alike, and no
+/// rounding is added to them. It is learned afresh once it moves again.
 #[test]
 fn a_feature_that_goes_quiet_keeps_its_slope() {
     let (mut m, mut s) = (model(2, 20.0), 9u64);
+    let mut all: Vec<Row> = Vec::new();
     let mut held = f64::NAN;
     for i in 0..5000 {
         let (a, b) = (normal(&mut s), normal(&mut s));
@@ -209,12 +211,17 @@ fn a_feature_that_goes_quiet_keeps_its_slope() {
         let slope = if i < 4000 { 0.5 } else { -2.0 };
         let y = a + slope * x + 0.17 * normal(&mut s);
         m.step(&[a, x], &[Some(y)], 1.0, 1.0);
-        if i == 300 {
+        all.push((vec![a, x], y, 1.0, 1.0));
+        if (300..400).contains(&i) {
+            let (a, b) = equations(&all, 20.0, &[0, 1]);
+            close(&m.beta[0], &oracle::solve(&a, &b), 1e-7, "while it settles");
+        }
+        if i == 1300 {
             held = m.beta[0][2];
             assert!((held - 0.5).abs() < 0.2, "{held}");
         }
-        if quiet {
-            assert!((m.beta[0][2] - held).abs() < 1e-3, "row {i}: {:?}", m.beta);
+        if quiet && i > 1300 {
+            assert!((m.beta[0][2] - held).abs() < 1e-9, "row {i}: {:?}", m.beta);
         }
     }
     assert!((m.beta[0][2] + 2.0).abs() < 0.2, "{:?}", m.beta);
@@ -348,7 +355,7 @@ fn the_leverage_leaves_out_what_no_row_excites() {
     let (a, _) = equations(&all, 300.0, &[0, 2]);
     let inv = oracle::inverse(&a);
     let z = [1.0, 0.3, 0.87, -1.2];
-    let want = oracle::quad_form(&inv, &[1.0, 0.3, -1.2]);
+    let want = oracle::quad_form(&a, &[1.0, 0.3, -1.2]);
     let got = m.leverage(&z);
     assert!((got - want).abs() < 1e-9 * want, "{got} {want}");
     let (mut v, mut u) = (Vec::new(), Vec::new());

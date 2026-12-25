@@ -2026,6 +2026,14 @@ impl OnlineModel for Lasso {
         self.predict_with_into(x, weights.as_ref(), holds, out);
         // Each target by its Kish size before the row (review 2.2 A, B1).
         let withheld = self.floor_withholds(out.n_eff, &mut out.target_kish);
+        // Where the window starts over, the row's predictions were read from
+        // sums with no digits left: they are not scored.
+        let restarts = weight > 0.0 && self.mend_window();
+        let (weights, w_sel) = if restarts {
+            (self.window_weights(), 0.0)
+        } else {
+            (weights, w_sel)
+        };
         // The predictions the selection scores: the ones the row was served,
         // where the caller held it for its label and hands them
         // ([`OnlineModel::score_served_next`]; Fable 2026-12-10, Q2), else

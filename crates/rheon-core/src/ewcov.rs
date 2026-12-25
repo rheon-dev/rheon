@@ -1878,6 +1878,33 @@ impl EwCov {
         self.runs.forget();
     }
 
+    /// The sums made those of `view`, a window's view of them: the weights,
+    /// the moments and the prior's scale. What says which rows they are of
+    /// stands, the runs and the count of rows, which `view` has in common.
+    pub(crate) fn stand_on(&mut self, view: &EwCov) {
+        self.m.copy_from_slice(&view.m);
+        self.m_lo.fill(0.0);
+        self.c.copy_from_packed(view.c.packed());
+        self.merged.forget();
+        self.w_sum = view.w_sum;
+        self.q_sum = crate::sqsum::KishSum::of(view.q_sum());
+        self.q_lo = self.q_lo.map(|_| 0.0);
+        self.precision_scale = view.precision_scale;
+    }
+
+    /// The sums with nothing in them, the runs and the count of rows left as
+    /// they stand: the next learned row starts the moments as a first row
+    /// does.
+    pub(crate) fn start_over(&mut self) {
+        self.m.fill(0.0);
+        self.m_lo.fill(0.0);
+        self.c.packed_mut().fill(0.0);
+        self.merged.forget();
+        self.w_sum = 0.0;
+        self.q_sum = crate::sqsum::KishSum::of(self.q_sum().map(|_| 0.0));
+        self.q_lo = self.q_lo.map(|_| 0.0);
+    }
+
     /// [`Self::set_moments`] with the co-moments given as their lower
     /// triangle, packed ([`LowerTriangle::packed`]).
     pub(crate) fn set_moments_packed(
@@ -2512,6 +2539,34 @@ impl TargetMoments {
         }
         out.q_scale.clear();
         out.q_lo.clear();
+    }
+
+    /// The moments made those of `view`, a window's: a target with no row
+    /// inside it holds nothing, where `view` says NaN.
+    pub(crate) fn stand_on(&mut self, view: &Self) {
+        let or_none = |v: &f64| if v.is_nan() { 0.0 } else { *v };
+        self.mean = view.mean.iter().map(or_none).collect();
+        self.var = view.var.iter().map(or_none).collect();
+        self.mean_lo.clone_from(&view.mean_lo);
+        self.q.clone_from(&view.q);
+        self.q_scale.clear();
+        self.q_lo.fill(0.0);
+    }
+
+    /// The moments with no row in them.
+    pub(crate) fn start_over(&mut self) {
+        for v in [&mut self.mean, &mut self.var, &mut self.mean_lo, &mut self.q, &mut self.q_lo] {
+            v.fill(0.0);
+        }
+        self.q_scale.clear();
+    }
+
+    /// Target `t`'s variance and mean less the edge's, for the test of what
+    /// a subtraction leaves ([`crate::window::rebase`]): its variance now, the
+    /// edge's, and the edge's mean less this one, both as pairs.
+    pub(crate) fn against(&self, old: &Self, t: usize) -> (f64, f64, f64) {
+        let d = (old.mean[t] - self.mean[t]) + (old.mean_lo[t] - self.mean_lo[t]);
+        (self.var[t], old.var[t], d)
     }
 
     /// [`Self::truncated`] into `out`, written over in place.
@@ -4844,6 +4899,9 @@ impl crate::OnlineModel for EwCovModel {
         // state saved before them is loaded.
         if self.win.is_some() && !self.cfg.decay.decays() {
             self.cov.keep_square_lo();
+        }
+        if weight > 0.0 {
+            self.mend_window();
         }
         let late = self.win.as_ref().is_some_and(|w| w.snaps.next_is_late());
         if let Some(win) = self.win.as_mut().filter(|_| late) {

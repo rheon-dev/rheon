@@ -60,6 +60,74 @@ impl EwClass {
         moved
     }
 
+    /// The classes' sums rebuilt at the window's scale where what has left
+    /// it would cost the rest its digits, the classes together, whose ring is
+    /// one ([`crate::window::rebase`]).
+    pub(super) fn mend_window(&mut self) {
+        use crate::window::rebase::{Loss, diag_loss, moments_loss};
+        let Some(win) = self.win.as_ref() else {
+            return;
+        };
+        let Some((f, old)) = win.snaps.cut(win.clock, self.cfg.decay, 0) else {
+            return;
+        };
+        if old.n_eff == 0.0
+            || old.classes.len() != self.classes.len()
+            || old.diag_classes.len() != self.diag_classes.len()
+        {
+            return;
+        }
+        let full = self.classes.iter().zip(&old.classes);
+        let diag = self.diag_classes.iter().zip(&old.diag_classes);
+        let worst = full
+            .map(|(c, then)| moments_loss(c, then, f))
+            .chain(diag.map(|(c, then)| diag_loss(c, then, f)))
+            .max()
+            .unwrap_or(Loss::None);
+        match worst {
+            Loss::None => return,
+            Loss::Half => {
+                let Some(view) = self.view() else { return };
+                self.n_eff = self.n_eff();
+                for (c, v) in self.classes.iter_mut().zip(&view.classes) {
+                    c.stand_on(v);
+                }
+                for (c, v) in self.diag_classes.iter_mut().zip(&view.diag) {
+                    c.stand_on(v);
+                }
+                let mut work = crate::window::TruncWork::default();
+                if let Some(win) = self.win.as_mut() {
+                    win.snaps.rebase(&[self.cfg.decay], |edge, snap, f| {
+                        snap.n_eff =
+                            crate::window::rebase::weight_left(snap.n_eff, f[0] * edge.n_eff);
+                        for (m, then) in snap.classes.iter_mut().zip(&edge.classes) {
+                            m.less(then, f[0], &mut work);
+                        }
+                        for (m, then) in snap.diag_classes.iter_mut().zip(&edge.diag_classes) {
+                            m.less(then, f[0], &mut work);
+                        }
+                    });
+                }
+            }
+            Loss::All => {
+                self.n_eff = 0.0;
+                self.classes.iter_mut().for_each(EwCov::start_over);
+                self.diag_classes.iter_mut().for_each(EwCovDiag::start_over);
+                let none = ClassMoments::of(0.0, &self.classes, &self.diag_classes, 1.0);
+                let full = self.classes.iter().map(EwCov::rows_learned);
+                let diag = self.diag_classes.iter().map(EwCovDiag::rows_learned);
+                if let Some(win) = self.win.as_mut() {
+                    win.snaps.start_over(win.clock, none);
+                    for (first, rows) in win.firsts.iter_mut().flatten().zip(full.chain(diag)) {
+                        first.snapshot(rows);
+                        first.trim(rows);
+                    }
+                }
+            }
+        }
+        self.factors.invalidate_all();
+    }
+
     /// [`Self::settle_at`] the stamp the next step takes; whether the window
     /// moved.
     pub(super) fn settle_for_step(&mut self, d_clock: f64) -> bool {

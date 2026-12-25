@@ -1146,6 +1146,45 @@ impl RidgeMoments {
     }
 }
 
+impl RidgeMoments {
+    /// This snapshot with the ring's edge `edge` subtracted, `f` the decay
+    /// from its row to this one's ([`crate::window::rebase`]); the rows' mean
+    /// weights too where they are `counted`, the fit's prior read by them.
+    fn less(
+        &mut self,
+        edge: &Self,
+        f: f64,
+        counted: bool,
+        work: &mut crate::window::TruncWork,
+    ) {
+        if counted && !self.own_size.is_empty() {
+            let m: Vec<f64> = (0..self.own_size.len())
+                .map(|j| {
+                    let then = crate::own_size::of(&edge.own_size, j);
+                    crate::own_size::left(
+                        (self.own_size[j], self.acc.weight_of(j)),
+                        (then, f * edge.acc.weight_of(j)),
+                    )
+                })
+                .collect();
+            self.own_size = m;
+        }
+        self.acc.less(&edge.acc, f, work);
+        for j in 0..self.wsig.len() {
+            let left = crate::truncated_scalar(
+                self.wsig[j],
+                self.sig2[j],
+                edge.wsig[j],
+                edge.sig2[j],
+                f,
+            )
+            .filter(|_| self.acc.weight_of(j) > 0.0);
+            let (w, s2) = left.unwrap_or((0.0, 0.0));
+            (self.wsig[j], self.sig2[j]) = (w, s2.max(0.0));
+        }
+    }
+}
+
 crate::pack_fields!(RidgeMoments {
     acc,
     wsig,
@@ -5591,6 +5630,9 @@ impl OnlineModel for EwRidge {
         // state saved before them is loaded.
         if self.win.is_some() && !self.cfg.decay.decays() {
             self.acc.keep_square_lo();
+        }
+        if weight > 0.0 {
+            self.mend_window();
         }
         let late = self.win.as_ref().is_some_and(|w| w.snaps.next_is_late());
         if let Some(win) = self.win.as_mut().filter(|_| !late) {

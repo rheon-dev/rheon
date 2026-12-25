@@ -2192,11 +2192,26 @@ fn truncated_parts(
     f: f64,
     work: &mut TruncWork,
 ) -> Option<(f64, Option<f64>)> {
-    let k = cov.k();
-    let w_now = cov.n_eff();
+    let now = rebase::Sums::of(cov);
+    subtract(now, old, f, |i, row| cov.held_from(i, row), work)
+}
+
+/// [`truncated_parts`] of any sums, a snapshot's as well as the live ones:
+/// `held` gives the value a feature has held on every row since a learned
+/// row, where the caller keeps the runs that know.
+#[inline]
+fn subtract(
+    now: rebase::Sums<'_>,
+    old: &Moments,
+    f: f64,
+    held: impl Fn(usize, u64) -> Option<f64>,
+    work: &mut TruncWork,
+) -> Option<(f64, Option<f64>)> {
+    let k = now.m.len();
+    let w_now = now.w;
     let w_old = f * old.w;
     let w = w_now - w_old;
-    if w <= EMPTY_FRACTION * w_now || !w.is_finite() || !old.holds_rows(cov) {
+    if w <= EMPTY_FRACTION * w_now || !w.is_finite() || !now.holds_rows_past(old.rows) {
         return None;
     }
     // `ratio = W_u / W_R` and `g = W / W_R`, so `C_R = g·C - ratio·C_u -
@@ -2210,16 +2225,16 @@ fn truncated_parts(
     } = work;
     let d = sized(d, k);
     for (i, di) in d.iter_mut().enumerate() {
-        *di = old.m[i] - cov.mean(i);
+        *di = old.m[i] - now.m[i];
     }
     let mean = sized(mean, k);
     for (i, mi) in mean.iter_mut().enumerate() {
-        *mi = cov.mean(i) - ratio * d[i];
+        *mi = now.m[i] - ratio * d[i];
     }
     // The lower triangles alone: both matrices keep no other
     // ([`crate::LowerTriangle`]), and `set_moments` reads no other. Every
     // entry of `cen` is written below.
-    let (c_now, c_old) = (cov.comoments().packed(), old.c.packed());
+    let (c_now, c_old) = (now.c, old.c.packed());
     let cen = sized(cen, c_now.len());
     let unresolved = sized(unresolved, k);
     for i in 0..k {
@@ -2245,7 +2260,7 @@ fn truncated_parts(
         // hold that term to, the mutants of 2026-09-27 showed). Its
         // rounding through `d`, the means' at the level, does (task 217).
         let terms = g * c_now[ii] + ratio * c_old[ii];
-        let level = ratio * g * d[i].abs() * (cov.mean(i).abs() + old.m[i].abs());
+        let level = ratio * g * d[i].abs() * (now.m[i].abs() + old.m[i].abs());
         unresolved[i] = cen[ii] <= rounding_floor(terms + level);
     }
     for i in (0..k).filter(|&i| unresolved[i]) {
@@ -2261,7 +2276,7 @@ fn truncated_parts(
     // 1e-12 under a long window and a long half-life: review 2026-09-25.)
     if let Some(rows) = old.rows {
         for (i, m) in mean.iter_mut().enumerate() {
-            if let Some(value) = cov.held_from(i, rows + 1) {
+            if let Some(value) = held(i, rows + 1) {
                 *m = value;
                 no_spread(cen, k, i);
             }
@@ -2275,19 +2290,7 @@ fn truncated_parts(
     // view carries the sum whose Kish size is the window's count of rows,
     // which the weight's subtraction keeps its digits for, and 0 (no size)
     // in a snapshot with no count (`crate::sqsum::window_sum`; PLAN 778).
-    let q = match (cov.q_sum(), old.q) {
-        (Some(q_now), Some(q_then)) => {
-            let rows = old.rows.map(|r| cov.rows_learned().saturating_sub(r));
-            Some(crate::sqsum::window_sum(
-                w,
-                crate::sqsum::window_q(q_now, cov.q_lo(), q_then, old.ql, f, rows),
-                cov.rows_learned(),
-                old.rows,
-            ))
-        }
-        _ => None,
-    };
-    Some((w, q))
+    Some((w, now.window_q(old.rows, (old.q, old.ql), f, w)))
 }
 
 #[cfg(test)]
@@ -2641,31 +2644,44 @@ fn truncated_diag_parts(
     f: f64,
     work: &mut TruncWork,
 ) -> Option<(f64, Option<f64>)> {
-    let k = cov.k();
-    let w_now = cov.n_eff();
+    let now = rebase::Sums::of_diag(cov);
+    subtract_diag(now, old, f, |i, row| cov.held_from(i, row), work)
+}
+
+/// [`subtract`] of the diagonal alone.
+#[inline]
+fn subtract_diag(
+    now: rebase::Sums<'_>,
+    old: &DiagMoments,
+    f: f64,
+    held: impl Fn(usize, u64) -> Option<f64>,
+    work: &mut TruncWork,
+) -> Option<(f64, Option<f64>)> {
+    let k = now.m.len();
+    let w_now = now.w;
     let w_old = f * old.w;
     let w = w_now - w_old;
-    if w <= EMPTY_FRACTION * w_now || !w.is_finite() || !old.holds_rows(cov) {
+    if w <= EMPTY_FRACTION * w_now || !w.is_finite() || !now.holds_rows_past(old.rows) {
         return None;
     }
     let (ratio, g) = (w_old / w, w_now / w);
     let TruncWork { d, mean, cen, .. } = work;
     let d = sized(d, k);
     for (i, di) in d.iter_mut().enumerate() {
-        *di = old.m[i] - cov.mean(i);
+        *di = old.m[i] - now.m[i];
     }
     let mean = sized(mean, k);
     for (i, mi) in mean.iter_mut().enumerate() {
-        *mi = cov.mean(i) - ratio * d[i];
+        *mi = now.m[i] - ratio * d[i];
     }
-    let (c_now, c_old) = (cov.comoments(), &old.v);
+    let (c_now, c_old) = (now.c, &old.v);
     // Every entry is written below.
     let cen = sized(cen, k);
     for i in 0..k {
         let c = g * c_now[i] - ratio * c_old[i] - ratio * g * d[i] * d[i];
         let c = crate::solve::clamp_rounding(c);
         let terms = g * c_now[i] + ratio * c_old[i];
-        let level = ratio * g * d[i].abs() * (cov.mean(i).abs() + old.m[i].abs());
+        let level = ratio * g * d[i].abs() * (now.m[i].abs() + old.m[i].abs());
         cen[i] = if c <= rounding_floor(terms + level) {
             0.0
         } else {
@@ -2674,26 +2690,14 @@ fn truncated_diag_parts(
     }
     if let Some(rows) = old.rows {
         for i in 0..k {
-            if let Some(value) = cov.held_from(i, rows + 1) {
+            if let Some(value) = held(i, rows + 1) {
                 mean[i] = value;
                 cen[i] = 0.0;
             }
         }
     }
     // As [`truncated_parts`]' Kish sum.
-    let q = match (cov.q_sum(), old.q) {
-        (Some(q_now), Some(q_then)) => {
-            let rows = old.rows.map(|r| cov.rows_learned().saturating_sub(r));
-            Some(crate::sqsum::window_sum(
-                w,
-                crate::sqsum::window_q(q_now, cov.q_lo(), q_then, old.ql, f, rows),
-                cov.rows_learned(),
-                old.rows,
-            ))
-        }
-        _ => None,
-    };
-    Some((w, q))
+    Some((w, now.window_q(old.rows, (old.q, old.ql), f, w)))
 }
 
 /// The rounding a window's subtraction leaves in a variance formed from
@@ -2749,6 +2753,8 @@ pub fn truncated_scalar(
     }
     Some((w, mean + (f * w_old / w) * (mean - mean_old)))
 }
+
+pub(crate) mod rebase;
 
 #[cfg(test)]
 mod late_growth_tests;
