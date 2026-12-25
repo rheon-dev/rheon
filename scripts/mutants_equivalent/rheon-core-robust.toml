@@ -183,3 +183,10 @@ function = "either_side_of_0"
 mutation = "replace > with >="
 line_has = "} else if v > 0.0 {"
 why = """a value of weight 0 adds nothing to a sum, a largest weight or a distance; and every weight read from the rows held is above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust/quantile_level.rs"
+function = "Side::sum"
+mutation = "replace + with *"
+line_has = "self.before.reserve(self.rows.len() + 1);"
+why = """a capacity asked ahead: the list grows as it needs"""

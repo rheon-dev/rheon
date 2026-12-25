@@ -111,3 +111,11 @@ mutation = "replace > with >="
 line_has = "if one > most {"
 kind = "loop"
 why = "as `replace > with ==` on this line"
+
+[[tolerated]]
+file = "crates/rheon-core/src/robust/quantile_level.rs"
+function = "spread"
+mutation = "replace += with *="
+line_has = "at[s] += 1;"
+kind = "loop"
+why = """`at[s]`, starting at 0, never moves, so the value nearest 0 is taken for ever"""
