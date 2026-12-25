@@ -91,14 +91,16 @@ functions or window operators, outside the `Moves:` grammar.
   row 10,000 times the others.
 
   Under `ccipca` and `oja`, a row whose spread leaves the history under its
-  rounding starts the directions again. A state saved by an earlier version
-  loads and goes on from the sums it holds: its directions and variances are
-  the same to the bit, and which fields are null follows the new rule from the
-  next row. A saved fourth moment below its variance squared starts again at
-  one row's; 2.2.0 left such moments on a direction a far row had just made,
-  which would otherwise be written, and on directions in their first rows.
-  Moves: `pca.pc*`,
-  `pca.withheld_reason`.
+  rounding starts the directions again.
+
+  A model saved by an earlier version loads and takes the new rule from its
+  next row. Its mean, directions and variances go on from the sums it holds,
+  so, that restart apart, every number both versions write is the same to the
+  bit. Loadings and scores that the earlier version wrote can become null, and
+  variances and shares that were null are written. A saved fourth moment below
+  its variance squared starts again at one row's. 2.2.0 left such moments on a
+  direction a far row had just made, which would otherwise be written, and on
+  directions in their first rows. Moves: `pca.pc*`, `pca.withheld_reason`.
 
 - **Docs: where `ddsketch`, `pa`, `lasso` and `sgd`'s defaults do not fit.**
   `ddsketch`'s accuracy is relative to the distance from 0, so it is no longer

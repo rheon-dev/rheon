@@ -1,7 +1,6 @@
-//! `pca`'s test of a gap (PLAN 907): a change of definition, and the check of
-//! rule 5 relaxed for it by an exception that is the user's to grant. A part
-//! of `state_fixtures.rs`, kept apart to hold that file under the
-//! repository's size cap.
+//! `pca`'s test of a gap (PLAN 907; rule 5's hundred-and-fifteenth exception,
+//! the user's, 2026-12-25): a part of `state_fixtures.rs`, kept apart to hold
+//! that file under the repository's size cap.
 //!
 //! 2.2.0 withheld a component's four fields until one test told its variance
 //! from its neighbors'. Its variance and share are now written from the

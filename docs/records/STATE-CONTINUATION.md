@@ -4540,3 +4540,92 @@ columns. On 1,063 tries of a start over 200 simulated FIGARCH streams at `trunca
 `warm_rows` given, 2.2.0's reading started 13 and left 11 waiting, one of them otherwise on Linux than on macOS, and all
 24 start now; at the default `truncation` of 1,000 none of the 24 ends at `phi = beta` and all start by either reading.
 `crates/rheon-core/src/garch/start_units_tests.rs` and `start_d_tests.rs` hold them.
+
+A hundred-and-fifteenth, **granted by the user, 2026-12-25** (PLAN 907, `pca`'s test of a gap; tier (c), a change of
+definition). The user's choice among the alternatives below: a saved model takes the new rule once loaded.
+
+2.2.0 withheld all four fields of a component until Anderson's ratio, its limit scaled by the
+rows' kurtosis, told its variance from both neighbours'. The variance and the share are now
+written once Kish's size passes `j + 1`, and the loadings and the score also need the gap to
+be past its own error, read from the fourth moments. The moments are stepped after the
+directions, and under `svd` carried with them as they turn. No field is added and no schema
+moves. `fourth` keeps its name and changes its meaning in one respect. 2.2.0's was the decayed
+mean of the rows' fourth powers along whatever direction each slot held before each row, left
+at its slot when the directions changed order. It is now read as the moment along the direction
+the slot holds. The two agree while a slot's direction is steady, and differ after a far row
+takes a slot and in a direction's first rows.
+
+*Which states*: every `pca` saved by 2.1.0 or 2.2.0, under any method.
+
+*What continues*: the load, and the model's state saved again, to the byte but for the moments
+that start again (a 2.2.0 file is schema 75 and re-saves as 76, as before this change); the
+mean, the trace, Kish's size, the directions and the variances, and so every number both builds
+write, to the bit. One case apart: under `ccipca` and `oja`, a row whose spread is over
+`(k eps)^-2` of the whole history's (a deviation some 1e15 times the others) starts the
+directions again.
+
+*What moves*: which fields are null, and `withheld_reason` with them. Variances and shares
+appear where 2.2.0 wrote null; loadings and scores go null where the gap is not past its
+error, and may appear where the kurtosis factor alone withheld them. `fourth` takes its next
+rows under the new step.
+
+*What restarts*: a fourth moment below its variance squared. A mean of squares is at least the
+square of the mean, so no direction's moment can be there (exactly so under `svd` and `oja`,
+whose variances are such means; `ccipca`'s is an estimate of one). It starts at `N l^2`, what
+one row among `N` of equal weight leaves when it holds the whole variance. The gap's squared `t`
+is then at most `1/(8/9 - 1/N)`, about 1.1 against 9.21, and the direction is withheld until
+rows give it a moment of its own. Where `N l^2` leaves the doubles, `fourth_scale` moves up and
+every moment with it, by a power of 16. Two kinds of state hold such moments:
+
+- One saved after a far row. On 108 files saved by the released wheel 20 rows after a row of
+  100, 1e4 or 1e80 times the others, or none (three methods, three half-lives, three seeds):
+  26 of the 27 `svd` files with a far row and 18 of the 18 `ccipca` files with one of 1e4 or
+  more; no `oja` file, and none of the 27 without a far row. The far row's direction is then
+  written after the load in 1 of the 54 `svd` and `ccipca` files with a far row (42 of 54
+  without the restart; 0 where this build ran from the first row). In that one (`svd`, 100
+  times, no decay; 533 of 2,000 rows; 2.2.0 writes it too) the stale moment is above its
+  variance squared, nothing in the file tells it from a sound one, and it goes on as saved.
+- One saved in its first rows, since 2.2.0 left out of a direction's moment the row that made
+  it: a quarter to two thirds of directions at rows 4 to 30, and past row 60 up to 4% under
+  `svd` and none under the others. Saved at row 5, 15 or 30, a loaded state writes its loadings
+  on at most 1.0 point in 100 fewer of the 2,000 rows after than one this build ran from the
+  first row (12 seeds, 20 columns, normal and t(5) rows, half-lives of 60, 250 and none).
+
+Every other moment goes on from its saved value.
+
+*The measured bound*: 0 on every number both builds write. 72 states saved by the released
+2.2.0 wheel at row 500 (three methods, half-lives of 60, 250 and none, 8 seeds; 20 columns,
+factors of variance 8 and 4, multivariate t(5) rows) and fed 1,000 more rows by both: all
+4,002,911 numbers both write are the same to the bit; 39,828 are written by this build alone
+and 407,295 by 2.2.0 alone. On the 108 files above, all 5,099,963. On the ten kept files, 16
+rows each (`v72` and `v75` alike; macOS arm64):
+
+| case | variances and shares, null to a value | value to null | loadings and scores, value to null | null to a value |
+|---|---|---|---|---|
+| `pca` | 34 of 64 | 0 | 8 of 60 (component 0, rows 9 and 10) | 0 |
+| `pca_early` | 62 of 64 | 0 | 4 (component 0, row 15) | 0 |
+| `pca_ccipca` | 32 of 64 | 0 | 12 of 64 (component 0, rows 4, 7 and 8) | 0 |
+| `pca_far` | 32 of 64 | 0 | all 64 | 0 |
+| `pca_oja` | 4 of 32 | 0 | 0 of 56 | 0 |
+
+In the saved bytes the kept files, loaded and saved again, are the current fixtures' of the
+same cases but for `fourth`. One moment starts again in each `pca_early` and one in
+`v72/pca_far`, whose `fourth_scale` rises with it. `v72/pca_far` also differs elsewhere, as it
+did before this change, and stays under the 83rd exception's rule for that.
+
+*The alternatives*: let every saved moment go on as it is: a loaded file then writes the far
+row's direction for as long as the row is remembered, for good without decay, in 8 of 9
+`ccipca` files (1e4 times) where 2.2.0 itself wrote it in 2. Or start every moment of an old
+file again: that cures the last file too, and withholds every direction of every old state until
+the moments rebuild, without decay for at least the 2,000 rows measured. Or keep 2.2.0's test for
+old states, behind a mark in the file: it keeps the fault, a direction that is not there written
+on a third of rows on heavy tails.
+
+*The relaxation*: in `every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`, the ten files `v72`
+and `v75` of `pca`, `pca_early`, `pca_ccipca`, `pca_far` and `pca_oja` are held by
+`crates/rheon-core/tests/state_fixtures_parts/pca_gap.rs` to: tier (a); each fourth moment as saved, or `N l^2` where
+it was below its variance squared; the current fixture's bytes but for `fourth` and `fourth_scale` (`v72/pca_far` by
+the 83rd exception's rule); every number of the 16 rows that both write, to the bit; a component's loadings and score
+written or null together; and no variance or share gone null. The 83rd exception's module, `far_sums.rs`, keeps
+`ew_cov_lw_far` as it was and hands `v72/pca_far`'s continuation to this one.
+`crates/rheon-core/src/streampca/restart_tests.rs` holds the restart on each side of its condition.
