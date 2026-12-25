@@ -99,8 +99,11 @@ fn ln_front(a: f64, b: f64, x: f64, y: f64) -> f64 {
     a * lx + b * ly - ln_beta(a, b)
 }
 
-/// `xᵃ yᵇ / B(a, b)`. Where the product is a normal number, as the
-/// product: each power within an ulp or two (`(1 − x)ᵇ` as
+/// `xᵃ yᵇ / B(a, b)`. Where the product is a normal number, and so is that
+/// of the two powers (each at most 1, so neither power is then subnormal: at
+/// shapes of some hundreds `1/B` is `1e250` and brings back a product that
+/// has lost its digits), as the product: each power within an ulp or two
+/// (`(1 − x)ᵇ` as
 /// `exp(b ln(1 − x))` below `x = ½`, where `1 − x` is not exact). The log
 /// form's sum carries an absolute rounding of `a |ln x| · ε`, which `exp`
 /// turns into a relative error of that many ulps.
@@ -111,8 +114,9 @@ fn front(a: f64, b: f64, x: f64, y: f64, inv_b: f64) -> f64 {
     } else {
         exp(b * libm::log1p(-x))
     };
-    let v = px * py * inv_b;
-    if px.is_normal() && py.is_normal() && v.is_normal() {
+    let powers = px * py;
+    let v = powers * inv_b;
+    if powers.is_normal() && v.is_normal() {
         #[cfg(test)]
         super::gamma::costs::product();
         return v;
@@ -129,8 +133,9 @@ fn front_exact_y(a: f64, b: f64, x: f64, y: f64, inv_b: f64) -> f64 {
     }
     let px = exp(a * libm::log1p(-y));
     let py = libm::pow(y, b);
-    let v = px * py * inv_b;
-    if px.is_normal() && py.is_normal() && v.is_normal() {
+    let powers = px * py;
+    let v = powers * inv_b;
+    if powers.is_normal() && v.is_normal() {
         return v;
     }
     exp(ln_front(a, b, x, y))

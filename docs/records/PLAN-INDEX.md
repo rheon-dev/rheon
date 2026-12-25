@@ -817,6 +817,7 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 916. **An upward row of `glm`'s negative binomial takes the exact step of its own deviance**
 - [x] 917. **Uneven weights serve fewer `glm` rows than 2.2.0, because the gate reads Kish's size: stated, and its coverage tested**
 - [x] 920. **`glm` members of a bag under late labels at short half-lives** -- settled by 915 with 890, nothing built. Binomial excess log loss at a half-life of 5, labels `exp(15)` late, 24 streams, on the rows every build serves: a bag of 20 has 0.0823 before 890, 0.1142 after it and 0.0757 with both (5 members 0.0975, 0.1290, 0.0881; a boost of 10 0.1236, 0.2085, 0.0981), and no member starts over. A bootstrap count read as a frequency in the mean row size, tried as a ridge of 0.63, raises the bag of 20's loss to 0.0819, and with labels in order from 0.0651 to 0.0722
+- [x] 955. **`dist_fit`'s `skewt` gave a NaN `pit` at 9e45 degrees of freedom** -- the t's expansion, whose seventh power passes the doubles from 9.3e43 scales out (1005's cure); beside it the incomplete beta lost its digits where `x^a (1-x)^b` is subnormal, cured; its enormous shapes are 1120
 - [x] 968. **A saved `ewm_moments` state that a load refused** -- a late row under a window; 2.2.0's states load and continue to the bit.
 - [x] 967. **The bounded solver says `Converged` only where it has** -- each condition is read against the rounding of the terms its own number is summed from, on the point returned; saved 2.2.0 fits continue within 1e-10 (rule 5, tier (b)).
 - [x] 975. **One wild value against every model** -- one value 1e3 to 1e9 spreads off in a target, a feature or a series, every kind, 6 seeds: the faults are 980 to 988, and the rest recover as their decayed sums say.
@@ -828,7 +829,7 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 999. **`hmm` accepted an indefinite `covariance_prior` with a zero diagonal** -- in 2.2.0 too; a new bank refuses it, and a saved state still loads, with a notice.
 - [x] 1000. **`sgt::tests::a_bin_without_hessians_holds_the_moments_of_one_that_has_them` fails on x86-64 Linux**
 - [x] 1003. **`arf` at a budget one byte under two smallest trees refuses its own saved state**
-- [x] 1005. **`dist_fit`'s Student t `cdf` was NaN far out at a tail index near 0** -- 0 or 1 now, past the expansion's seventh power as short of it; not met through `dist_fit`, whose `t` reports no such index (its shape is unidentified there).
+- [x] 1005. **`dist_fit`'s Student t `cdf` was NaN far out at a tail index near 0** -- 0 or 1 now, past the expansion's seventh power as short of it; not met through `dist_fit`'s `t`, which reports no such index (its shape is unidentified there); `skewt` reaches it (955).
 - [x] 1010. **`bocpd`'s Student-t predictive lost its digits at a huge degree of freedom** -- from `nu` of 2^26 the gamma terms are Stirling's grouped and the kernel `ln_1p`; below it nothing moves (tier (b), the bound in the CHANGELOG).
 - [x] 1060. **Banks 2.1.0 saved were refused at load** -- a check added since runs where a bank is new; a load passes with a notice, and the tests no clocked horizon carries are withheld (the sixty-fifth, amended).
 - [x] 1006. **`sup_abs_bm_isf` never returns at a level of 1e-323 or less**
@@ -889,6 +890,6 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 1062. **`marginal_lag_bytes` leaves out the origin's sums a windowed `marginal` keeps** -- `marginal_origin_bytes` counts them; a new bank holds them to `max_state_bytes`, and a bank of schema 75 or earlier goes on under the old count, pinned `window_lags_origin`, and says so at each load; what is left is 1135
 - [x] 1108. **`sarima`'s start may open on a constant regressor** -- a constant is known by its squares about its mean, at most `2^-53` of its squares; what is left is 1133 and 1134
 - [x] 1057. **`dist_fit` never serves positive data rounded to a step far below its level** -- the information is summed from the mode's bin both ways and integrated past it, and a wide `gamma` bin takes more nodes; the hundred-and-eleventh exception; what is left is 1124
-- [x] 1059. **`hmm`'s transition counts lose a row it read** -- the densities are scaled about the largest among the states in reach, in the regression's start too
+- [x] 1059. **`hmm`'s transition counts lose a row it read** -- the densities are scaled about the largest among the states in reach; the regression's start goes back over its rows by the chain's own chances and reads no density there
 - [x] 1076. **`sgt_classifier` at `lambda_value` 0 never leaves a class it is certain of** -- a step the mean Hessian would take too far goes by the least curvature that bounds the loss; what is left is 1122 and 1123
 - [x] 1126. **`lasso` chose a returning target's penalty on errors its window had dropped** -- the window's errors are read for a row that folded one, not for any row of the target

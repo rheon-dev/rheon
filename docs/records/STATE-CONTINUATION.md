@@ -4741,3 +4741,34 @@ shift, 0.15 over rows 50 to 100, level by 200 to 400; 60 streams, half-life
 500).
 `crates/rheon-core/src/robust/summed_steps_tests.rs` holds the reading to its
 definition.
+
+**`hmm`'s transition counts** (PLAN 1059; the user, 2026-12-25; no number, since no
+frozen file's check is relaxed; tier (c)). A learned row adds its weight to the
+counts, split as the filtered joint of consecutive states. The joint was formed
+about the largest density of all the states. Where the chain cannot enter that
+state on the row (its predicted chance is 0 in doubles: a `transition` with
+zeros, or `transition_prior=0`) and the row is likelier there by about 708 nats,
+the densities of the states in reach fall out of the doubles beside it: the
+joint loses digits from about 708 nats and is 0 from about 745, each less the
+logarithm of a small weight or a small chance in reach. The counts then did not
+take the row, while the states, the filter and `weight_sum` did. The densities
+are now scaled about the largest among the states in reach.
+Which states: those of `hmm` saved by any release from 1.0.0 to 2.2.0 whose
+chain has a state it cannot enter.
+What continues, to the bit and to the byte: every state's load and save, and
+every row whose best-fitting state is in reach (each of 89,405 such rows of
+random chains of 2 to 4 states, by a port of both forms).
+What moves, from the first such row after the load: a row that a state out of
+reach fits best. Under 708 nats by its last bits (8e-16 of the row); past it by
+what the row teaches, to the right value (2.2e-17 of the row against the
+definition in mpmath, where 2.2.0 is off by 4e-11 at 722 nats and 0.59 at 744,
+and drops the row from 745). With the counts move `predicted_*`, the filter and
+what is read from them.
+What restarts: nothing. Rows lost before the save stay lost.
+Measured on 2.2.0's own file (`crates/rheon-polars/src/bank/hmm_counts_tests.rs`):
+states at 0, 1 and 1000, transitions 0.5, 0.5, 0 from each, rows 0, 0.4, 1000
+saved, then 1000 and 0.7. `predicted_state1`: 2.2.0 gives 0.5, 0.4878, 0.4845,
+0.4852, 0.4852; this build 0.5, 0.4878, 0.4845, 0.5424, 0.6308, the first three
+to the bit.
+The alternative: the old counts for old states, behind a mark in the file; they
+would go on losing the rows.
