@@ -1,8 +1,0 @@
-crates/rheon-core/src/holt/ets.rs:362:82: replace < with <= in HoltCfg::validate_forms
-crates/rheon-core/src/holt/ets.rs:831:48: replace || with && in Holt::phase
-crates/rheon-core/src/holt/ets.rs:840:54: replace < with <= in Holt::phase
-crates/rheon-core/src/holt/ets.rs:921:24: replace > with >= in Holt::fixed_predict
-crates/rheon-core/src/holt/ets.rs:957:24: replace > with >= in Holt::fixed_step
-crates/rheon-core/src/holt/ets.rs:1193:25: replace / with * in Holt::holds_enough
-crates/rheon-core/src/holt/ets.rs:1193:36: replace - with + in Holt::holds_enough
-crates/rheon-core/src/holt/ets.rs:1193:36: replace - with / in Holt::holds_enough
