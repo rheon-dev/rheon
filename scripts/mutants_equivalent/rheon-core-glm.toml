@@ -927,3 +927,35 @@ mutation = "replace < with <="
 line_has = "while d < g.len() {"
 why = """`d` runs over the diagonal of a packed triangle, `i (i + 3) / 2`, and \
 steps past its length without landing on it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/adaptive.rs"
+function = "Glm::adaptive_check"
+mutation = "replace > with >="
+line_has = "if h > h_max {"
+why = """a leverage equal to the largest writes the same number over it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/adaptive.rs"
+function = "Glm::adaptive_check"
+mutation = "replace > with >="
+line_has = "_ if w_sum > unit * edf => pearson / (w_sum - unit * edf),"
+columns = [24]
+why = """at `w_sum = u edf` the other arm gives `pearson / 0`, infinite or not a number, \
+and `precise` and the replay refuse both as they refuse an infinite dispersion"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/adaptive.rs"
+function = "Glm::replay_of"
+mutation = "replace match guard w_sum > unit * edf with true"
+line_has = "_ if w_sum > unit * edf => pearson / (w_sum - unit * edf),"
+why = """`φ` is read by the replay alone, which is infinite for a `φ` that is not above 0 \
+and finite, as this arm's is wherever the weight is not above `u edf`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm/adaptive.rs"
+function = "Glm::replay_of"
+mutation = "replace > with >="
+line_has = "_ if w_sum > unit * edf => pearson / (w_sum - unit * edf),"
+why = """at `w_sum = u edf` the other arm gives `pearson / 0`, which the replay refuses \
+as it refuses an infinite dispersion"""
