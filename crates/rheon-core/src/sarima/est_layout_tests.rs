@@ -579,6 +579,9 @@ fn a_buffer_without_spread_or_weight_has_no_likelihood() {
     }
 }
 
+/// An observed slot: its weight, value and regressors.
+type Row = (f64, f64, Vec<f64>);
+
 /// The spreads are those of the observed slots with every regressor known:
 /// each regressor's standard deviation, root mean square and whether it is 0
 /// throughout, the values' standard deviation, and each regressor's mean and
@@ -592,7 +595,7 @@ fn the_spreads_are_of_the_observed_slots() {
             *x = 0.0;
         }
     }
-    let rows: Vec<(f64, f64, Vec<f64>)> = walked(&buf, 2)
+    let rows: Vec<Row> = walked(&buf, 2)
         .into_iter()
         .filter_map(|s| match s {
             Some((Some(w), wt, Some(x))) => Some((wt, w, x)),
@@ -600,10 +603,8 @@ fn the_spreads_are_of_the_observed_slots() {
         })
         .collect();
     let sw: f64 = rows.iter().map(|r| r.0).sum();
-    let mean = |f: &dyn Fn(&(f64, f64, Vec<f64>)) -> f64| {
-        rows.iter().map(|r| r.0 * f(r)).sum::<f64>() / sw
-    };
-    let sd = |f: &dyn Fn(&(f64, f64, Vec<f64>)) -> f64| {
+    let mean = |f: &dyn Fn(&Row) -> f64| rows.iter().map(|r| r.0 * f(r)).sum::<f64>() / sw;
+    let sd = |f: &dyn Fn(&Row) -> f64| {
         let m = mean(f);
         mean(&|r| (f(r) - m) * (f(r) - m)).sqrt()
     };
