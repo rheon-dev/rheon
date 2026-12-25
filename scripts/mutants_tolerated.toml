@@ -4143,3 +4143,122 @@ line_has = """
 columns = [28]
 kind = "below-error"
 why = """at `dx² == bound` exactly, the two part only where the pooled squares are subnormal, and `s` then holds few bits: with `s = 1e-322` over two classes of ten unit weights and a span of 4, `x = 9.1647e-162` is kept by one and clamped to `8.891e-162` by the other, 3%, under the error of `s` itself (about 5%)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/power_variation.rs"
+function = "PowerVariation::drop_oldest"
+mutation = "replace PowerVariation::drop_oldest with ()"
+line_has = "let Some(w) = self.window.as_mut() else {"
+kind = "loop"
+why = """every caller drops the oldest row until the window fits its span \
+or count (`trim`, `while window_len() > cap`): with nothing dropped, the \
+condition never changes and the loop runs for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/power_variation.rs"
+function = "<impl OnlineModel for PowerVariation>::step_row_into"
+mutation = "replace > with <"
+line_has = "while self.window_len() > cap {"
+kind = "loop"
+why = """with `len < cap` the loop drops rows while the window holds fewer \
+than it may, down to none, and `drop_oldest` on an empty window changes \
+nothing: it runs for ever from the first row of any window of 2 rows or \
+more (a window of 1 row only grows, which \
+`a_window_of_rows_is_the_definition_on_its_returns` fails at `W = 1`)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/power_variation/series.rs"
+function = "Series::learn"
+mutation = "replace > with <"
+line_has = "while ring.len() > plan.keep[slot] {"
+kind = "loop"
+why = """with `len < keep` the loop pops while the ring holds fewer returns \
+than it keeps, down to none, and `pop_front` on an empty ring changes \
+nothing: it runs for ever from the first row of any scale whose lags keep 2 \
+returns or more (a ring that keeps 1 only grows, which \
+`n_is_the_count_and_the_state_is_the_bytes_it_says` fails)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/power_variation/series.rs"
+function = "Series::learn"
+mutation = "replace > with <"
+line_has = "while self.raw.len() > plan.raw {"
+kind = "loop"
+why = """with `len < plan.raw` the loop pops while fewer raw returns are \
+kept than should be, down to none, and `pop_front` on an empty buffer \
+changes nothing: it runs for ever from the first row where 2 or more are \
+kept (a buffer of 1 only grows, which \
+`n_is_the_count_and_the_state_is_the_bytes_it_says` fails)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/realized.rs"
+function = "Realized::drop_oldest"
+mutation = "replace Realized::drop_oldest with ()"
+line_has = "let Some(w) = self.window.as_mut() else {"
+kind = "loop"
+why = """every caller drops the oldest row until the window fits its span \
+or count (`trim`, `while window_len() > cap`): with nothing dropped, the \
+condition never changes and the loop runs for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/realized.rs"
+function = "<impl OnlineModel for Realized>::step_row_into"
+mutation = "replace > with <"
+line_has = "while self.window_len() > cap {"
+kind = "loop"
+why = """with `len < cap` the loop drops rows while the window holds fewer \
+than it may, down to none, and `drop_oldest` on an empty window changes \
+nothing: it runs for ever from the first row of any window of 2 rows or \
+more (a window of 1 row only grows, which the window tests fail at \
+`W = 1`)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/realized/series.rs"
+function = "lm_jump"
+mutation = "replace < with <="
+line_has = "if tail < level { 1.0 } else { 0.0 }"
+kind = "tie"
+why = """the two part where the Student's t tail equals the normal level \
+to the bit, or where both underflow to 0, and there neither is right by design: \
+PLAN 1041 compares the logs of the two tails and settles this one"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/lincon.rs"
+function = "row_rank_unit"
+mutation = "replace > with >="
+line_has = "if n > best_norm {"
+kind = "tie"
+why = """the two part only where two rows' residual norms are equal to the \
+bit, and then only in which of the two is taken as pivot first, which moves \
+the later residuals by rounding, not the rank counted"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/lincon.rs"
+function = "orthonormalize_whitened"
+mutation = "replace > with >="
+line_has = """
+    let mut l_m = vec![0.0; q * q];
+    for j in 0..q {
+        let mut s = m_hat[j * q + j];
+        for t in 0..j {
+            let ljt = l_m[j * q + t];
+            s -= ljt * ljt;
+        }
+        // Unit-diagonal correlation matrix: a pivot `s = L_jj²` below `1e-12`
+        // implies condition > 1e12 (near-singular `R H⁻¹ Rᵀ`).
+        if !(s > 1e-12 && s.is_finite()) {"""
+kind = "tie"
+why = """the two part only where a computed pivot equals the double `1e-12` \
+to the bit (never a first or second pivot, `1 - l²` being a multiple of \
+`2^-53`), a tie of a continuous statistic no input can be built to meet"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/rcf.rs"
+function = "draw_cut"
+mutation = "replace < with <="
+line_has = "if chosen.is_none() && r < acc {"
+kind = "tie"
+why = """the two part only where `r = total * u` equals a partial sum of the \
+spans, in one draw of about 2^53, or in half the draws where the spans are \
+subnormal: with two of 5e-324 the first is then drawn 0.25 of the time or 0.75, \
+where its share is 0.5, so neither is the better"""
