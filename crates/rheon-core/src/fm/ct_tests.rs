@@ -4,6 +4,9 @@
 use super::tests::{cfg, planted};
 use super::*;
 
+/// A part's name, and a change to that part alone.
+type Edit<T> = (&'static str, fn(&mut T));
+
 fn fitted() -> Fm {
     let mut m = Fm::new(FmCfg {
         n_targets: 2,
@@ -27,7 +30,7 @@ fn states_that_differ_in_one_part_are_not_equal() {
     let mut held = m.clone();
     held.row_age.hold(3.0, 1.0);
     assert_eq!(m, held);
-    let edits: [(&str, fn(&mut Fm)); 9] = [
+    let edits: [Edit<Fm>; 9] = [
         ("cfg", |m| m.cfg.min_weight = 1.0),
         ("beta", |m| m.beta[0][0] += 1.0),
         ("latent", |m| m.latent[1][0] += 1.0),
@@ -54,7 +57,7 @@ fn states_that_differ_in_one_part_are_not_equal() {
 /// size is reported for a model that has no shape.
 #[test]
 fn a_setting_of_0_is_refused_without_a_size_of_the_state() {
-    let edits: [(&str, fn(&mut FmCfg)); 3] = [
+    let edits: [Edit<FmCfg>; 3] = [
         ("target", |c| c.n_targets = 0),
         ("feature", |c| c.n_features = 0),
         ("n_factors", |c| c.n_factors = 0),
@@ -94,9 +97,14 @@ fn the_logistic_link_is_the_logistic_function_without_overflow() {
     }
     assert_eq!(sigmoid(800.0), 1.0);
     assert_eq!(sigmoid(-800.0), 0.0);
-    // e^-740 is a subnormal, and its own link there.
+    // e^-740 is a subnormal, and its own link there, to within one step of
+    // the subnormals: a platform's `exp` may round its last bit either way.
     let tiny = sigmoid(-740.0);
-    assert!(tiny > 0.0 && tiny == (-740.0f64).exp(), "{tiny:e}");
+    let want = (-740.0f64).exp();
+    assert!(
+        tiny > 0.0 && (tiny - want).abs() <= f64::from_bits(1),
+        "{tiny:e}"
+    );
 }
 
 /// `n_eff` is the decayed weight of every row, `Σ wᵢ·0.5^(age/h)`, and

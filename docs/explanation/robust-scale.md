@@ -3,7 +3,7 @@
 
 When fitting `huber`, `quantile`, or `sgd(loss="huber")`, protecting coefficients from outliers requires more than a bounded loss function. This guide explains how rheon estimates residual scale robustly in one pass, why it refits each target's opening rows, and the responsiveness trade-off a robust scale makes during a level shift.
 
-**A robust streaming model needs two parts: a capped-influence loss and an outlier-proof scale for its cutoff.** Under ordinary least squares, one row off by 50 pulls on the slope as hard as 100 rows off by 0.5 and dominates squared loss by a factor of 10,000. Huber loss caps each row's pull beyond a threshold of `huber_delta` residual scales. That threshold filters outliers only if the outliers themselves cannot inflate the scale. Both `huber` and `sgd(loss="huber")` therefore default to a robust scale, and `quantile` always sizes its smoothing band with it. That scale is the MAD (median absolute deviation): the exponentially weighted median of absolute [residuals](../GLOSSARY.md#fitting-a-model) divided by $\Phi^{-1}(3/4) \approx 0.6745$, matching the standard deviation under normal errors.
+**A robust streaming model needs two parts: a capped-influence loss and an outlier-proof scale for its cutoff.** Under ordinary least squares, one row off by 50 pulls on the slope as hard as 100 rows off by 0.5 and dominates squared loss by a factor of 10,000. Huber loss caps each row's pull beyond a threshold of `huber_delta` residual scales. That threshold filters outliers only if the outliers themselves cannot inflate the scale. Both `huber` and `sgd(loss="huber")` therefore default to a robust scale, and `quantile` always sizes its smoothing band with it. That scale is the MAD (median absolute deviation): the exponentially weighted median of absolute [residuals](../GLOSSARY.md#fitting-a-model) divided by $\Phi^{-1}(3/4) \approx 0.6745$, matching the standard deviation under normal errors. `quantile`'s residuals are centered near its level rather than at 0, so it reads their absolute deviations from their own median, from a sketch that keeps their signs.
 
 **In a single pass, that scale must also recover from noisy early rows.** Once a target learns its opening rows, rheon performs a one-time batch [refit](../GLOSSARY.md#fitting-a-model) to convergence and rebuilds the scale from the converged residuals.
 
@@ -151,12 +151,14 @@ Apart from the 200-row refit at 20% contamination, slopes sitting past 0.05 refl
 
 | contamination in first 500 rows | `quantile_refit_rows=0` | 500 (default) |
 |---|---|---|
-| clean | 0.0057 | 0.0052 |
-| 20% wild (+50 where $x_0 > 0$) | 0.038 | 0.0085 |
-| first three rows off by `1e4` | 0.22 | 0.0053 |
-| t(2) noise | 0.0078 | 0.0058 |
-| Cauchy noise | 0.0175 | 0.0058 |
-| level shift of 20 | 0.093 | 0.061 |
+| clean | 0.0055 | 0.0056 |
+| 20% wild (+50 where $x_0 > 0$) | 0.019 | 0.0071 |
+| first three rows off by `1e4` | 0.095 | 0.0056 |
+| t(2) noise | 0.0059 | 0.0053 |
+| Cauchy noise | 0.024 | 0.0051 |
+| level shift of 20 | 0.037 | 0.056 |
+
+A standard error of a coefficient is 0.0056 here, and the median stream of the clean rows is 0.0018 off.
 
 When *all* 500 opening rows share a level shift of 20, they look internally consistent rather than outlying. The refit therefore keeps them until later rows outweigh them, making an early level shift the worst case in that table. Likewise, loading a saved state onto a stream at a new level does not re-run the refit, so old rows fade only as new data accumulates.
 

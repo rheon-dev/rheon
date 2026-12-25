@@ -293,7 +293,7 @@ Supervised classifier built on per-class exponentially weighted moments: Gaussia
 |---|---|
 | **Use when** | You classify rows from a known `label` column with QDA (`"full"`), LDA (`"tied"`), or Gaussian naive Bayes (`"diag"`); use [`hoeffding_tree_classifier`](#hoeffding_tree_classifier--incremental-classification-tree) for piecewise boundaries or [`hmm`](regimes.md#hmm--which-regime-are-we-in) for unlabeled regimes. |
 | **Inputs & outputs** | `features`, `label`, `classes` → `class`, `p_<label>`, `coef`. |
-| **Cost & state** | $O(p^3)$ Cholesky on learned class (`"full"`) or $O(C p)$ (`"diag"`); $O(C p^2)$ or $O(C p)$ per-class moments. |
+| **Cost & state** | $O(C p^3)$ Cholesky, one a class a row (`"full"`), $O(p^3)$ (`"tied"`) or $O(C p)$ (`"diag"`); $O(C p^2)$ or $O(C p)$ per-class moments. |
 | **Decay & window** | `half_life` decays per-class moments and class shares; supports snapshot-based `window_size`. |
 | **Warm-up & gates** | Default `min_weight` equals `p + 1`; fading `precision_prior` enables prediction once a class is seen. |
 
@@ -303,20 +303,29 @@ Keyword arguments, defaults, and refusals live in its [docstring](https://rheon-
 
 #### The update
 
-Each class `c` maintains an [`ew_cov`](covariance-and-moments.md#ew_cov--exponentially-weighted-moments) state (`n_c`, mean `μ_c`, and population centered covariance `C_c` without a `ddof` correction, matching `ew_cov(bias=True)`). With class share `π_c` and fading ridge `ω_c = precision_prior · s_c`, each row is classified by Gaussian Bayes rule before updating its true class:
+Each class `c` maintains an [`ew_cov`](covariance-and-moments.md#ew_cov--exponentially-weighted-moments) state (`n_c`, mean `μ_c`, and population centered covariance `C_c` without a `ddof` correction, matching `ew_cov(bias=True)`). With class share `π_c` and fading ridge `ω_c = precision_prior · s_c`, each row is classified by Bayes rule before updating its true class, each class scored by the density its rows predict for the next one:
 
 ```math
 \begin{aligned}
-\pi_c &= \frac{n_c}{\sum n}, \qquad \omega_c = \text{precision\_prior} \cdot s_c \\
-M_c &= C_c + \omega_c I \;(\texttt{"full"}), \qquad M = \sum \pi_c M_c \;(\texttt{"tied"}), \qquad \mathop{\mathrm{diag}}\nolimits(C_c) + \omega_c I \;(\texttt{"diag"}) \\
-\ell_c &= \ln \pi_c - \tfrac{1}{2}\ln\det M_c - \tfrac{1}{2}(x - \mu_c)^\top M_c^{-1}(x - \mu_c) \\
-p_c &= \frac{\exp(\ell_c - \max \ell)}{\sum \exp(\ell - \max \ell)}, \qquad \text{class} = \arg\max_c \ell_c \\
+\pi_c &= \frac{n_c}{\sum n}, \qquad \omega_c = \text{precision\_prior} \cdot s_c, \qquad M_c = C_c + \omega_c I, \qquad M = \sum \pi_c M_c \\
+\kappa_c &= \frac{n_c^2}{\sum_{i \in c} w_i^2}, \qquad N = \frac{(\sum n)^2}{\sum_i w_i^2}, \qquad P = \frac{N M + (p + 2) \mathop{\mathrm{diag}}\nolimits(M)}{N + p + 2} \\
+\tau_c &= e^{u} \;\text{at}\; \kappa_c t_c e^{-u} - (\kappa_c - 1) - 3u = 0, \qquad t_c = \mathop{\mathrm{mean}}\nolimits_i \frac{C_{c,ii}}{\sum \pi_{c'} C_{c',ii}} \\
+\nu_c &= \kappa_c + 2, \quad S_c = \frac{\kappa_c M_c + (p + 2) \tau_c P}{\nu_c}\left(1 + \tfrac{1}{\kappa_c}\right) \;(\texttt{"full"}) \\
+\nu &= N + 3 - \sum \pi_c \tfrac{N}{\kappa_c}, \quad S_c = \frac{(N + p + 2) P}{\nu}\left(1 + \tfrac{1}{\kappa_c}\right) \;(\texttt{"tied"}) \\
+q_c &= \frac{N \pi_c + 1/C}{N + 1}, \qquad \ell_c = \ln q_c + \ln t_{\nu_c}(x;\, \mu_c, S_c) \\
+p_c &= q_c \;\text{for a class not yet seen, the rest divided by}\; \exp(\ell_c), \qquad \text{class} = \arg\max_c p_c \\
 n_c &\leftarrow \lambda n_c + w \cdot \mathbf{1}[y = c], \qquad \mu_c, C_c \leftarrow \text{weighted Welford on the row's own class} \\
 s_c &\leftarrow s_c \frac{\lambda n_c}{\lambda n_c + w} \quad \text{(on the row's own class, and } 1 \text{ on its first row)}
 \end{aligned}
 ```
 
-**Priors and regularization.** Pass `priors` (a list aligned with `classes` or a dict keyed by class name) to override empirical class shares `π_c`. For persistent regularization, pass `reg_param` in `[0, 1]` for `(1 - reg_param) · C_c + reg_param · I`. Under `covariance_type="diag"`, pass `var_smoothing` to add `var_smoothing · max_i total_var_i` via the law of total variance. Setting either regularizer defaults `precision_prior` to `0.0`.
+`"diag"` is `"full"` at one feature, a feature at a time.
+
+**The first rows.** A Gaussian at the running moments takes them for the truth: while a class has few rows its covariance has next to no spread in some direction, and the class that occurs can be given less than one in a million. `t_ν` is the class's posterior predictive density, a multivariate Student t: the Gaussian averaged over the means and covariances the class's rows leave open (Murphy, 2007, *Conjugate Bayesian analysis of the Gaussian distribution*). It is wide while the rows are few and the Gaussian once they are many, and nothing switches at a row. The prior behind it is worth `p + 2` rows, the fewest at which it alone predicts a finite variance. It stands at the covariance the classes share (`P`), taken to the class's own size (`τ_c`), so that a class much tighter than the others is not swamped by them. The size has 3 rows of prior at the pool's, on its log, so a tight class and a wide one are drawn to the pool alike. It is a noisier estimate than the pool's on heavy-tailed or skewed features: at a half-life of 20 and 12 lognormal features the log loss from row 200 on is 1.21 with it and 1.18 without. A declared class not yet seen has `1/C` of one row's share, whatever the features. `"diag"` still takes the features as independent, so it stays overconfident where they are correlated.
+
+**A far row.** The class with the fewest rows has the density with the heaviest tails, so a row far from every class goes to it. With 3,000 rows of two classes, one at 3% of them, a row 10 standard deviations out gives the rare class 0.9999 under `"full"`. A wild value that is learned widens the matrix the classes share, and so every class's, until it decays. Over the 200 rows after one of 1e4, at 3 features and a half-life of 100, 53% are called rightly where the plug-in Gaussians call 56%, at half their log loss. `"tied"` moves by less than half a point. Winsorize features that can do this first.
+
+**Priors and regularization.** Pass `priors` (a list aligned with `classes` or a dict keyed by class name) to override empirical class shares `π_c`. For persistent regularization, pass `reg_param` in `[0, 1]` for `(1 - reg_param) · C_c + reg_param · I`. Under `covariance_type="diag"`, pass `var_smoothing` to add `var_smoothing · max_i total_var_i` via the law of total variance. Setting either regularizer defaults `precision_prior` to `0.0`. It also scores each class by scikit-learn's Gaussian at the running moments, `ln π_c − ½ ln det M_c − ½ (x − μ_c)ᵀ M_c⁻¹ (x − μ_c)`. That score is overconfident on a class's first rows, and a class not yet seen has `0`.
 
 **Discrete naive Bayes (`likelihood`).** Gaussian naive Bayes is `covariance_type="diag"`, the default `likelihood="gaussian"`. For features that are counts, indicators or categories, `likelihood` selects scikit-learn's other four naive Bayes estimators. Each class keeps decayed weighted counts, `N_c = λ n_c` and `S_cj = λ n_c μ_cj`, held in mean form like a `"diag"` class's means. So the fit at a row is exact. It is the estimator of the same name fitted on every learned row before it, each weighted by its weight times `0.5 ** (age / half_life)`. `alpha` (the count each slot starts with, default `1`), `binarize` and `norm` are scikit-learn's. With `π_c` the class share (or `priors`) and `p` features:
 

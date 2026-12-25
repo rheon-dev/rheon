@@ -133,8 +133,8 @@ fn the_refit_fires_on_its_count_and_moves_its_own_target_alone() {
 }
 
 /// The refit's fit is the minimum of the smoothed check loss over its rows
-/// at the band its own residuals draw (the module docs of
-/// `quantile_refit`): one Newton step of that loss from the fit, solved by
+/// at the band its own residuals draw and the level run over it (the module
+/// docs of `quantile_refit`): one Newton step of that loss from the fit, solved by
 /// `crate::oracle`'s LU on the raw system written from the definition,
 /// returns the fit, at two levels, with and without decay, at no ridge and
 /// at a ridge of 1e-3. The band's scale is drawn here by hand -- the
@@ -186,7 +186,11 @@ fn the_refit_is_the_smoothed_check_losss_stationary_point() {
             let med = quantile_of(&r, &v, 0.5);
             let dev: Vec<f64> = r.iter().map(|&ri| (ri - med).abs()).collect();
             let s = quantile_of(&dev, &v, 0.5) / Q3;
-            let width = 0.2f64.max(((3.0 + n_kish.max(1.0).ln()) / n_kish).powf(0.4).min(1.0));
+            // The band's width and the level the equation is run at over it,
+            // which `quantile_band`'s tests hold to scipy's.
+            let Drawn { width, tau } = QuantileBand::of(tau, 3, true, 0.2)
+                .drawn_at(n_kish)
+                .unwrap();
             let h = s * width;
             let (mut a, mut b) = (vec![0.0; 9], vec![0.0; 3]);
             let mut band_weight = 0.0;
@@ -379,37 +383,87 @@ fn a_count_inside_the_warm_up_is_refused() {
     assert!(Robust::new(origin).is_err());
 }
 
+/// The passes a refit without decay takes on `n` rows of `slow_refit_stream`'s
+/// `trial`, each moved by `level`; it neither fails nor runs to its cap. A
+/// trial shorter than `n` goes on into the trials 4,000 further each.
+fn hard_refit_passes(tau: f64, trial: u64, n: Option<usize>, level: f64) -> u32 {
+    let mut rows = crate::huber_refit::slow_refit_stream(trial);
+    if let Some(n) = n {
+        let mut next = trial;
+        while rows.len() < n {
+            next += 4_000;
+            rows.extend(crate::huber_refit::slow_refit_stream(next));
+        }
+        rows.truncate(n);
+    }
+    let mut c = base(tau, Decay::Lam(1.0), rows.len() as u32);
+    c.n_features = 1;
+    let mut m = Robust::new(c).unwrap();
+    for (x, y) in &rows {
+        m.step(&[*x], &[Some(*y + level)], 1.0, 1.0);
+    }
+    let st = m.refit_status()[0];
+    assert!(
+        st.done && !st.failed && !st.ran_to_cap(),
+        "{tau}: trial {trial} at {level}: {st:?}"
+    );
+    assert_eq!(m.solve_failures, 0, "{tau}: trial {trial} at {level}");
+    st.passes
+}
+
 /// Over 3,000 short streams with a level added to up to 45% of the rows on
 /// one side (`slow_refit_stream`, which takes `huber`'s IRLS up to 428
-/// passes), no refit runs to its cap: the most passes taken were 19. Nor
-/// on the first 1,000 of them moved to a level of `1e6`, where a step's
-/// rounding can stay above the stop pass after pass and the refit ends on
-/// a step that no longer lowers its loss (task 278's follow-ups): 15 at
-/// most, where without that end 368 of the 1,000 ran to the cap.
+/// passes), no refit runs to its cap. Nor on the first 1,000 of them moved
+/// to a level of `1e6`, where a step's rounding can stay above the stop pass
+/// after pass and the refit ends on a step that no longer lowers its loss
+/// (task 278's follow-ups); without that end 368 of the 1,000 ran to the cap.
+///
+/// The mean of the passes taken is 8.1, 99% of the streams take 20 or fewer
+/// and 99.9% 54 or fewer, and the most is 78. Under the narrower band before
+/// PLAN 889 the mean was 7.6 and the most 35. A pass fits at a width and the
+/// next draws the width from that fit's residuals; a wider band ties the two
+/// closer, so on a short stream with a shifted level a pass closes about 27%
+/// of the gap left (6 of the 4,000 take over 40 passes, on 54 to 136 rows). It
+/// closes steadily, to the same stop, and so loses no accuracy. The cap,
+/// [`crate::huber_refit::REFIT_PASSES`], is 200: the most is held under half of
+/// it, and the mean and the 99th percentile hold what a slowing would move.
 #[test]
 #[ignore = "extended: a statistical test, 4,000 simulated hard streams"]
 fn the_refit_converges_on_hard_short_streams() {
-    let mut most = 0;
     let streams = (0..3000)
         .map(|t| (t, 0.0))
         .chain((0..1000).map(|t| (t, 1e6)));
-    for (trial, level) in streams {
-        let rows = crate::huber_refit::slow_refit_stream(trial);
-        let mut c = base(0.5, Decay::Lam(1.0), rows.len() as u32);
-        c.n_features = 1;
-        let mut m = Robust::new(c).unwrap();
-        for (x, y) in &rows {
-            m.step(&[*x], &[Some(*y + level)], 1.0, 1.0);
-        }
-        let st = m.refit_status()[0];
-        assert!(
-            st.done && !st.failed && !st.ran_to_cap(),
-            "trial {trial} at {level}: {st:?}"
-        );
-        assert_eq!(m.solve_failures, 0, "trial {trial} at {level}");
-        most = most.max(st.passes);
+    let mut passes: Vec<u32> = streams
+        .map(|(trial, level)| hard_refit_passes(0.5, trial, None, level))
+        .collect();
+    let mean = f64::from(passes.iter().sum::<u32>()) / passes.len() as f64;
+    passes.sort_unstable();
+    let at = |q: f64| passes[(q * passes.len() as f64) as usize];
+    println!(
+        "mean {mean}, 99% {}, 99.9% {}, most {}",
+        at(0.99),
+        at(0.999),
+        passes[3_999]
+    );
+    assert!(mean <= 9.0, "{mean}");
+    assert!(at(0.99) <= 25, "{}", at(0.99));
+    assert!(passes[3_999] <= 90, "{}", passes[3_999]);
+}
+
+/// The same rows at a count and at levels the streams above do not reach,
+/// 400 streams each: the most passes are 48 at the median over 100 rows, 27
+/// at 0.9 over 2,000 and 68 at 0.99 over 500. The band before PLAN 889 took
+/// 103, all 200 and 102.
+#[test]
+#[ignore = "extended: a statistical test, 1,200 simulated hard streams"]
+fn the_refit_converges_on_hard_streams_at_the_tails() {
+    for (tau, n, bound) in [(0.5, 100, 55), (0.9, 2_000, 32), (0.99, 500, 78)] {
+        let most = (0..400)
+            .map(|trial| hard_refit_passes(tau, trial, Some(n), 0.0))
+            .max()
+            .unwrap();
+        assert!(most <= bound, "{tau} over {n}: {most}");
     }
-    assert!(most <= 40, "{most}");
 }
 
 /// The refit's stop reads no level (task 278's follow-ups): the same rows
@@ -546,25 +600,23 @@ fn a_far_level_anchors_the_scale_within_a_residuals_rounding() {
     assert!(over.is_empty(), "{over:#?}");
 }
 
-/// The warm-up's bound is three rows a coefficient, counted one each and
-/// decayed: at a count of nine rows without decay -- exactly the bound, two
-/// features and an intercept -- the refit runs; at twenty rows decayed by
-/// 0.88 a row, `(1 − 0.88²⁰)/0.12 = 7.69` of them, under the bound but past
-/// three rows plus a coefficient each, it leaves the buffer as the stream
-/// built it (task 281, mutants).
+/// The refit runs where the stream draws a band ([`QuantileBand`]), and short
+/// of it leaves the buffer as the stream built it, least-squares rows. At
+/// three coefficients that is from 53.8 rows at the 0.99 level: a refit after
+/// 54 rows runs, after 53 not. At the median it is from 6.37 by Kish's size,
+/// which over twenty rows decayed by 0.75 a row is `1.75/0.25 = 7`, and by
+/// 0.7 a row `1.7/0.3 = 5.7`.
 #[test]
-fn the_warm_ups_bound_is_three_rows_a_coefficient() {
-    let at = |decay: Decay, rows: u32| {
-        let mut m = Robust::new(base(0.5, decay, rows)).unwrap();
+fn the_refit_runs_where_the_stream_draws_a_band() {
+    let at = |tau: f64, lam: f64, rows: u32| {
+        let mut m = Robust::new(base(tau, Decay::Lam(lam), rows)).unwrap();
         run(&mut m, &stream(rows as usize + 5, 12, 0, 1, false));
-        m.refit_status()[0]
+        let st = m.refit_status()[0];
+        assert!(st.done && !st.failed, "{tau} {lam} {rows}: {st:?}");
+        st.passes > 0
     };
-    let nine = at(Decay::Lam(1.0), 9);
-    assert!(nine.done && nine.passes > 0, "{nine:?}");
-    // Under `lam = 0.78`, true Kish effective sample size tops out at
-    // `(1 + 0.78) / (1 - 0.78) = 8.09 < 9`, below `3k`.
-    let decayed = at(Decay::Lam(0.78), 20);
-    assert!(decayed.done && decayed.passes == 0, "{decayed:?}");
+    assert!(at(0.99, 1.0, 54) && !at(0.99, 1.0, 53));
+    assert!(at(0.5, 0.75, 20) && !at(0.5, 0.7, 20));
 }
 
 /// The band's rows are counted one each, not by weight: a stream at weight
@@ -592,44 +644,43 @@ fn the_bands_rows_are_counted_one_each() {
 }
 
 /// A band holding exactly a row a coefficient has the curvature for a
-/// Newton step, and takes it: from a fit of 0 on nine rows whose residuals'
-/// sizes are 0.1, 0.2, 0.3, 0.96, 1, 1.1, 1.2, 1.3 and 1.4, the band is
-/// `0.6444 · 1/Φ⁻¹(3/4) = 0.9554` wide and holds three rows (task 281,
-/// mutants).
+/// Newton step, and takes it; one holding a row fewer takes the majorizer's:
+/// from a fit of 0 on 400 rows, a few of residuals within 0.3 and the rest
+/// between 0.96 and 1.4 on either side, whose band is `0.42` of a scale of
+/// `1.2/Φ⁻¹(3/4)` wide, 0.76 (task 281, mutants).
 #[test]
 fn a_band_of_a_row_a_coefficient_takes_the_newton_step() {
-    let r = [0.1, -0.2, 0.3, -0.96, 1.0, -1.1, 1.2, -1.3, 1.4];
-    let x = [
-        [0.5, -0.1],
-        [-0.4, 0.7],
-        [0.2, 0.3],
-        [0.9, -0.8],
-        [-0.6, -0.5],
-        [0.1, 0.9],
-        [-0.9, 0.2],
-        [0.7, 0.6],
-        [-0.2, -0.9],
-    ];
-    let mut c = base(0.5, Decay::Lam(1.0), 9);
-    c.solve_every = f64::INFINITY;
-    let mut m = Robust::new(c).unwrap();
-    for i in 0..8 {
-        m.step(&x[i], &[Some(r[i])], 1.0, 1.0);
-    }
-    if let Some(b) = m.beta.as_mut() {
-        b[0].fill(0.0);
-    }
-    reset_kinds();
-    m.step(&x[8], &[Some(r[8])], 1.0, 1.0);
-    let st = m.refit_status()[0];
-    assert!(st.done && st.passes > 0, "{st:?}");
-    assert_eq!(kinds()[2], 0, "{:?}", kinds());
-    assert!(kinds()[1] > 0, "{:?}", kinds());
+    let first_pass = |inside: usize| {
+        let n = 400;
+        let mut c = base(0.5, Decay::Lam(1.0), n as u32);
+        c.solve_every = f64::INFINITY;
+        let mut m = Robust::new(c).unwrap();
+        let mut s = 3u64;
+        for i in 0..n {
+            let x = [lcg(&mut s), lcg(&mut s)];
+            let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+            let size = if i < inside {
+                0.1 * (i + 1) as f64
+            } else {
+                1.18 + 0.22 * lcg(&mut s)
+            };
+            if i == n - 1 {
+                m.beta.as_mut().expect("solved")[0].fill(0.0);
+                reset_kinds();
+                super::quantile_refit::FIRST_KIND.with(|k| k.set(None));
+            }
+            m.step(&x, &[Some(side * size)], 1.0, 1.0);
+        }
+        assert!(m.refit_status()[0].done);
+        super::quantile_refit::FIRST_KIND.with(std::cell::Cell::get)
+    };
+    assert_eq!(first_pass(3), Some(1), "Newton's");
+    assert_eq!(first_pass(2), Some(2), "the majorizer's");
 }
 
 /// A fit no row of which lies inside its band -- targets of +1 and −1 in
 /// pairs of rows with the same features, so the smoothed loss is flat
-/// wherever every fitted value is within `1 − h` of 0, and the band, `0.37`
+/// wherever every fitted value is within `1 − h` of 0, and the band, `0.63`
 /// wide here, holds no row there -- is rebuilt as the majorizer's rows,
 /// as a pass with such a band is: the target keeps its rows' weight and
 /// predicts the next row, as the stream without the refit does. Rebuilt as
@@ -637,7 +688,7 @@ fn a_band_of_a_row_a_coefficient_takes_the_newton_step() {
 /// the next row no prediction (task 281).
 #[test]
 fn a_band_with_no_row_keeps_the_targets_weight() {
-    let n = 100;
+    let n = 400;
     let data: Vec<Row> = (0..n)
         .map(|i| {
             let k = i / 2;
@@ -657,16 +708,18 @@ fn a_band_with_no_row_keeps_the_targets_weight() {
     // The premise: the converged fit's band holds no row.
     let b = on.coefficients().unwrap()[0].clone();
     let fitted = |x: &[f64; 2]| b[0] + b[1] * x[0] + b[2] * x[1];
-    // The band at it: the refit's width, `max(quantile_eps, (k/n)^(2/5))`,
-    // times the MAD of its residuals, every row at weight 1.
+    // The band at it: the refit's width times the MAD of its residuals, every
+    // row at weight 1.
     let absr: Vec<f64> = data
         .iter()
         .map(|(x, y, _)| (y[0].unwrap() - fitted(x)).abs())
         .collect();
-    let width = 0.2f64.max((3.0 / f64::from(n)).powf(0.4));
+    let width = QuantileBand::of(0.5, 3, true, 0.2)
+        .width(f64::from(n))
+        .unwrap();
     let h = width * crate::huber_refit::weighted_median(&absr, &vec![1.0; absr.len()])
         / crate::robust::NORMAL_Q3;
-    assert!(h > 0.3 && h < 0.45, "{h}");
+    assert!(h > 0.6 && h < 0.7, "{h}");
     assert!(absr.iter().all(|r| *r > h), "{h} {absr:?}");
     assert!(
         on.wj[0] > 0.0 && off.wj[0] > 0.0,
@@ -884,45 +937,46 @@ fn zero_inflated_and_binary_targets_converge_without_cap_or_ols_reset() {
 
     // 2. Binary target at p = 7, tau = 0.99: true 0.99-quantile is near 1.0
     // (check loss ~0.005); an OLS fallback on zero MAD leaves check loss > 0.5.
-    let n_bin = 100usize;
-    let p_bin = 7usize;
-    let mut sb = 91u64;
-    let mut bx = Vec::with_capacity(n_bin);
-    let mut by = Vec::with_capacity(n_bin);
-    for _ in 0..n_bin {
-        let row: Vec<f64> = (0..p_bin).map(|_| lcg(&mut sb)).collect();
-        let prob = 1.0 / (1.0 + (-0.8 * row[0] + 0.5 * row[1]).exp());
-        let u = 0.5 * (lcg(&mut sb) + 1.0);
-        by.push(if u < prob { 1.0 } else { 0.0 });
-        bx.push(row);
+    // 100 rows are too few to draw a band at eight coefficients there, and the
+    // refit leaves the least-squares rows it finds; 200 are enough. Both are
+    // served at the level.
+    for n_bin in [100usize, 200] {
+        let p_bin = 7usize;
+        let mut sb = 91u64;
+        let mut bx = Vec::with_capacity(n_bin);
+        let mut by = Vec::with_capacity(n_bin);
+        for _ in 0..n_bin {
+            let row: Vec<f64> = (0..p_bin).map(|_| lcg(&mut sb)).collect();
+            let prob = 1.0 / (1.0 + (-0.8 * row[0] + 0.5 * row[1]).exp());
+            let u = 0.5 * (lcg(&mut sb) + 1.0);
+            by.push(if u < prob { 1.0 } else { 0.0 });
+            bx.push(row);
+        }
+        let mut c = base(0.99, Decay::Lam(1.0), n_bin as u32);
+        c.n_features = p_bin;
+        let mut m = Robust::new(c).unwrap();
+        for i in 0..n_bin {
+            m.step(&bx[i], &[Some(by[i])], 1.0, 1.0);
+        }
+        let st = m.refit_status()[0];
+        assert!(
+            st.done && !st.failed && !st.ran_to_cap(),
+            "binary tau=0.99 over {n_bin}: {st:?}"
+        );
+        assert_eq!(st.passes > 0, n_bin == 200, "{n_bin}: {st:?}");
+        assert_eq!(m.solve_failures, 0, "binary tau=0.99 over {n_bin}");
+        let mut b = vec![0.0; p_bin + 1];
+        assert!(m.served_row_into(0, &mut b));
+        let loss: f64 = (0..n_bin)
+            .map(|i| {
+                let slopes = bx[i].iter().zip(&b[1..]);
+                let r = by[i] - b[0] - slopes.map(|(xi, bi)| xi * bi).sum::<f64>();
+                if r >= 0.0 { 0.99 * r } else { -0.01 * r }
+            })
+            .sum::<f64>()
+            / n_bin as f64;
+        assert!(loss < 0.03, "binary tau=0.99 over {n_bin}: loss {loss}");
     }
-    let mut c = base(0.99, Decay::Lam(1.0), n_bin as u32);
-    c.n_features = p_bin;
-    let mut m = Robust::new(c).unwrap();
-    for i in 0..n_bin {
-        m.step(&bx[i], &[Some(by[i])], 1.0, 1.0);
-    }
-    let st = m.refit_status()[0];
-    assert!(
-        st.done && !st.failed && !st.ran_to_cap(),
-        "binary tau=0.99: {st:?}"
-    );
-    assert_eq!(m.solve_failures, 0, "binary tau=0.99");
-    let b = &m.coefficients().unwrap()[0];
-    let loss: f64 = (0..n_bin)
-        .map(|i| {
-            let pred = b[0]
-                + bx[i]
-                    .iter()
-                    .zip(&b[1..])
-                    .map(|(xi, bi)| xi * bi)
-                    .sum::<f64>();
-            let r = by[i] - pred;
-            if r >= 0.0 { 0.99 * r } else { -0.01 * r }
-        })
-        .sum::<f64>()
-        / n_bin as f64;
-    assert!(loss < 0.03, "binary tau=0.99 check loss too high: {loss}");
 }
 
 /// Tail quantiles under a short half-life have fewer than `k` effective rows
@@ -1131,7 +1185,9 @@ fn quantile_bandwidth_uses_kish_size_under_unequal_weights() {
         "kish={kish} nobs={}",
         m.nobs[0]
     );
-    let w_kish = crate::robust::quantile_width(crate::QUANTILE_EPS_FLOOR, 3, kish);
-    let w_nobs = crate::robust::quantile_width(crate::QUANTILE_EPS_FLOOR, 3, m.nobs[0]);
-    assert!(w_kish > 3.0 * w_nobs, "w_kish={w_kish} w_nobs={w_nobs}");
+    let band = QuantileBand::of(0.9, 3, true, crate::QUANTILE_EPS_FLOOR);
+    let w_nobs = band.drawn_at(m.nobs[0]).unwrap();
+    let drawn = m.row_band(0, 1.0).expect("past the edge of 8.7 rows");
+    assert_eq!(Some(drawn), band.drawn_at(kish));
+    assert!(drawn.width > 3.0 * w_nobs.width, "{drawn:?} {w_nobs:?}");
 }

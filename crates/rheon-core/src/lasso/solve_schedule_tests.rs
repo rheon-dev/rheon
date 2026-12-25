@@ -2,7 +2,7 @@
 //! show: how many systems each exact step may solve, and the penalties a
 //! window's first one is walked to through.
 
-use super::record_tests::{FACE_STEPS, WALKED};
+use super::switches::{FACE_STEPS, WALKED};
 use super::*;
 
 fn lcg(state: &mut u64) -> f64 {

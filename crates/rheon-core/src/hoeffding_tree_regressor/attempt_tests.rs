@@ -44,8 +44,8 @@ fn a_tie_between_features_is_split_at_hoeffdings_bound() {
 }
 
 /// The two sides must differ over every cut scored: with ten distinct values
-/// there are nine, and the best cut's `p`, Student's pooled two-sample test
-/// computed here from the rows, is held to `delta / 9`.
+/// there are nine, and the best cut's `p`, Student's pooled two-sample test,
+/// is held to `delta / 9`.
 #[test]
 fn the_level_is_shared_among_the_cuts_scored() {
     let rows: Vec<(f64, f64)> = {
@@ -58,27 +58,11 @@ fn the_level_is_shared_among_the_cuts_scored() {
             })
             .collect()
     };
-    // At unit weights the cut of the greatest variance reduction is the cut
-    // of the greatest `t^2`.
-    let t2 = (1..10)
-        .map(|cut| {
-            let side = |low: bool| {
-                let ys: Vec<f64> = rows
-                    .iter()
-                    .filter(|(x, _)| (*x < f64::from(cut)) == low)
-                    .map(|r| r.1)
-                    .collect();
-                let n = ys.len() as f64;
-                let mean = ys.iter().sum::<f64>() / n;
-                let ss = ys.iter().map(|y| (y - mean) * (y - mean)).sum::<f64>();
-                (n, mean, ss)
-            };
-            let ((nl, ml, sl), (nr, mr, sr)) = (side(true), side(false));
-            nl * nr / (nl + nr) * (ml - mr) * (ml - mr) / ((sl + sr) / (nl + nr - 2.0))
-        })
-        .fold(0.0f64, f64::max);
-    let p = 2.0 * crate::special::student_t_sf(libm::sqrt(t2), 198.0);
-    assert!(p > 0.0 && 20.0 * p < 1.0, "{p}");
+    // The cut of the greatest variance reduction is, at unit weights, the cut
+    // of the greatest `t^2`, here the one at `x < 5` (`t^2 = 57.77`, 198
+    // degrees of freedom). Its two-sided `p` from these rows by scipy 1.18.1,
+    // `scipy.stats.ttest_ind(y[x < 5], y[x >= 5], equal_var=True)`.
+    let p = 1.151_354_056_246_243_6e-12;
     for (times, split) in [(3.0, false), (20.0, true)] {
         let mut c = cfg(1, 200.0);
         c.delta = times * p;
@@ -147,7 +131,7 @@ fn a_schedule_ahead_of_the_observers_starts_over() {
 /// schedule then starts from the weight they hold after it, to the bit.
 #[test]
 fn a_failed_attempt_starts_the_schedule_from_what_the_observers_then_hold() {
-    let mut merged = 0;
+    let mut failed = 0;
     for seed in 0..20u64 {
         let mut c = cfg(1, 100.0);
         c.max_slots = 4;
@@ -168,12 +152,12 @@ fn a_failed_attempt_starts_the_schedule_from_what_the_observers_then_hold() {
                     obs[0].total_w_w2(),
                     "seed {seed}"
                 );
-                merged += 1;
+                failed += 1;
             }
         }
         assert_eq!(m.n_leaves(0), 1, "seed {seed}");
     }
-    assert!(merged >= 20, "{merged}");
+    assert!(failed >= 20, "{failed}");
 }
 
 /// One tree of river's frequency weights, stepped over `n` rows of `row` to

@@ -14,18 +14,19 @@ fn lcg(state: &mut u64) -> f64 {
     ((*state >> 11) as f64 / (1u64 << 53) as f64) * 2.0 - 1.0
 }
 
-/// A standard normal draw, by Box and Muller.
+/// A standard normal draw, by Box and Muller, on `libm`'s functions: the seeds
+/// below were found by a search, and a platform's last bit would move them.
 fn normal(s: &mut u64) -> f64 {
     let u = (0.5 * (lcg(s) + 1.0)).max(1e-300);
     let v = 0.5 * (lcg(s) + 1.0);
-    (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()
+    (-2.0 * libm::log(u)).sqrt() * libm::cos(std::f64::consts::TAU * v)
 }
 
 /// A Laplace draw: half the log of the ratio of two uniforms.
 fn laplace(s: &mut u64) -> f64 {
     let u = 0.5 * (lcg(s) + 1.0);
     let v = 0.5 * (lcg(s) + 1.0);
-    0.5 * (u.max(1e-300).ln() - v.max(1e-300).ln())
+    0.5 * (libm::log(u.max(1e-300)) - libm::log(v.max(1e-300)))
 }
 
 fn base(tau: f64, n_features: usize, rows: u32) -> RobustCfg {
@@ -127,7 +128,7 @@ fn freeze_streams() -> Vec<(String, (RobustCfg, Data))> {
     // In the last three the band's half-width reverses from its first change,
     // a decrease, on.
     for seed in [
-        12, 21, 39, 62, 74, 76, 269, 2835, 4155, 5286, 36596, 5690, 6389, 7246,
+        0, 8, 28, 48, 58, 60, 269, 2835, 8792, 13309, 36596, 105, 449, 2349,
     ] {
         all.push((format!("drawn {seed}"), drawn(seed)));
     }
@@ -224,7 +225,7 @@ fn the_band_freezes_at_the_first_pass_a_rule_says() {
 fn a_pass_is_blended_from_the_sixteenth_sparse_pass_in_a_row() {
     let mut short_run = false;
     let mut blended = false;
-    for seed in [12, 20, 39, 269] {
+    for seed in [45, 109, 269, 6752, 12175] {
         let (t, _) = traced(drawn(seed));
         let mut run = 0;
         for (i, p) in t.iter().enumerate() {
@@ -248,7 +249,7 @@ fn a_pass_is_blended_from_the_sixteenth_sparse_pass_in_a_row() {
 #[test]
 fn the_blends_weight_follows_its_damped_steps() {
     let (mut halved, mut full) = (0, 0);
-    for (seed, scale) in [(12, 1.0), (20, 1.0), (20, (2.0f64).powi(-1018))] {
+    for (seed, scale) in [(6752, 1.0), (12175, 1.0), (6752, (2.0f64).powi(-1018))] {
         let (c, mut rows) = drawn(seed);
         rows.iter_mut().for_each(|r| r.1 *= scale);
         let k = c.k_total() as f64;
@@ -279,21 +280,19 @@ fn the_blends_weight_follows_its_damped_steps() {
 fn a_stalled_or_rejected_step_ends_the_refit() {
     let mut stalled = 0;
     let mut rejected = 0;
+    let moved = |seed, level: f64| {
+        let (c, mut rows) = drawn(seed);
+        rows.iter_mut().for_each(|r| r.1 += level);
+        (c, rows)
+    };
     let streams = [
-        ("82 at 1e9", hard(82, 1e9, 0.5)),
-        ("247 at 1e9", hard(247, 1e9, 0.9)),
-        ("369 at 1e12", hard(369, 1e12, 0.5)),
-        ("42 at 1e6", hard(42, 1e6, 0.5)),
-        ("drawn 134 at 1e6", {
-            let (c, mut rows) = drawn(134);
-            rows.iter_mut().for_each(|r| r.1 += 1e6);
-            (c, rows)
-        }),
-        ("drawn 282 at 1e6", {
-            let (c, mut rows) = drawn(282);
-            rows.iter_mut().for_each(|r| r.1 += 1e6);
-            (c, rows)
-        }),
+        ("268 at 1e9", hard(268, 1e9, 0.5)),
+        ("5 at 1e9", hard(5, 1e9, 0.5)),
+        ("15 at 1e12", hard(15, 1e12, 0.9)),
+        ("drawn 269 at 1e6", moved(269, 1e6)),
+        ("drawn 3716 at 1e6", moved(3716, 1e6)),
+        ("drawn 7 at 1e6", moved(7, 1e6)),
+        ("drawn 151 at 1e9", moved(151, 1e9)),
     ];
     for (name, data) in streams {
         let (t, m) = traced(data);
@@ -311,13 +310,18 @@ fn a_stalled_or_rejected_step_ends_the_refit() {
 
 /// A converged band holding exactly one row a coefficient is rebuilt as the
 /// stream takes each row, not as the majorizer's: the target's weight is
-/// those rows' alone, each `w / 2·width` (the unit-score rebuild).
+/// those rows' alone, each `w / 2·width` (the unit-score rebuild). The band is
+/// drawn to hold more, by normal errors, and holds so few on streams whose
+/// errors are not. Its width is written out as defined where it needs no
+/// more to hold them: `(3k / (z² φ(z) n))^(1/3)`, at most 1, `z² φ(z)` read at
+/// `√2` for a level this near the median.
 #[test]
 fn a_converged_band_of_exactly_a_row_a_coefficient_is_rebuilt_as_the_stream() {
-    for seed in [59, 83, 139] {
+    for seed in [1192, 2812, 4305, 34272] {
         let (c, rows) = drawn(seed);
-        let (k, n, eps) = (c.k_total(), rows.len(), c.quantile_eps);
+        let (k, n) = (c.k_total(), rows.len());
         let (t, m) = traced((c, rows.clone()));
+        assert!(t.len() < REFIT_PASSES, "seed {seed}: not converged");
         let h = t.last().unwrap().h.unwrap();
         let fit = m.coefficients().unwrap()[0].clone();
         let inside = rows
@@ -325,7 +329,8 @@ fn a_converged_band_of_exactly_a_row_a_coefficient_is_rebuilt_as_the_stream() {
             .filter(|(x, y)| (y - crate::huber_refit::fitted(&fit, x, true)).abs() < h)
             .count();
         assert_eq!(inside, k, "seed {seed}: the premise");
-        let width = crate::robust::quantile_width(eps, k, n as f64);
+        let flattest = 2.0 * (-1.0f64).exp() / std::f64::consts::TAU.sqrt();
+        let width = (3.0 * k as f64 / (flattest * n as f64)).cbrt().min(1.0);
         let want = k as f64 / (2.0 * width);
         assert!(
             (m.wj[0] - want).abs() <= 1e-9 * want,
