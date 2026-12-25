@@ -580,7 +580,7 @@ fn a_level_is_served_by_the_rows_its_store_has() {
     }
     // Rows all over it: let go within 40, as `rows_all_on_one_side` counts.
     let due = (0..40).find(|_| {
-        s.score((9.0, 50.0), 1.0, 0.0, 0.5, 100.0);
+        s.score((9.0, 50.0), 0.0, 0.5, 100.0);
         s.unread == 0.0
     });
     assert!(due.is_some_and(|k| k > 5), "{due:?}");
@@ -641,7 +641,7 @@ fn rows_all_on_one_side_let_the_rows_before_go() {
         for k in 1..=17 {
             let i = f64::from(k);
             want *= (2.0 * i - 1.0) / i;
-            s.score((side, 1.0), 1.0, 0.0, 0.5, 500.0);
+            s.score((side, 1.0), 0.0, 0.5, 500.0);
             if k < 17 {
                 assert!((s.bet.wealth / want - 1.0).abs() < 1e-9, "{k}: {want}");
                 assert_eq!((s.bet.rows, s.bet.held), (i, i));
@@ -670,7 +670,7 @@ fn a_bet_won_keeps_the_rows_it_was_won_with() {
         let mut won = 0_i32;
         for i in 1..=200 {
             let (level, r) = (whole(&s, tau), q + side);
-            s.score((r - level, 1.0), 1.0, level, tau, 3_000.0);
+            s.score((r - level, 1.0), level, tau, 3_000.0);
             let last = won > 0 || s.bet == Bet::NEW;
             s.add(r, 1.0);
             if last {
@@ -701,7 +701,7 @@ fn a_bet_won_against_rows_not_held_keeps_the_store() {
         s.lacks(unread);
         for _ in 0..17 {
             assert_eq!(s.unread, unread);
-            s.score((1.0, 1.0), 1.0, 0.0, 0.5, 500.0);
+            s.score((1.0, 1.0), 0.0, 0.5, 500.0);
         }
         assert_eq!((s.unread, s.bet), (0.0, Bet::NEW));
         let (held, want) = (s.sketch.weight(), if kept { 500.0 } else { 17.0 });
@@ -715,14 +715,14 @@ fn a_bet_won_against_rows_not_held_keeps_the_store() {
 fn a_bet_won_never_takes_its_own_rows() {
     for (w, want) in [(40.0, 500.0), (500.0 / 17.0 * 0.99, 495.0)] {
         let mut s = five_hundred(0);
-        (0..17).for_each(|_| s.score((1.0, w), 1.0, 0.0, 0.5, 500.0));
+        (0..17).for_each(|_| s.score((1.0, w), 0.0, 0.5, 500.0));
         assert_eq!(s.bet, Bet::NEW);
         assert!((s.held() - want).abs() < 1e-6, "{w}: {}", s.held());
     }
     let mut s = five_hundred(0);
     for i in 1..=16 {
         s.age(0.5);
-        s.score((1.0, 1.0), 1.0, 0.0, 0.5, 500.0);
+        s.score((1.0, 1.0), 0.0, 0.5, 500.0);
         let want = 2.0 - 0.5_f64.powi(i - 1);
         assert!((s.bet.held - want).abs() < 1e-12, "{i}: {}", s.bet.held);
     }
@@ -746,7 +746,7 @@ fn rows_at_the_prediction_are_on_neither_side() {
             1.0
         };
         s.age(0.998);
-        s.score((r, 1.0), 1.0, 0.0, 0.5, 500.0);
+        s.score((r, 1.0), 0.0, 0.5, 500.0);
         s.add(r, 1.0);
         assert!(s.sketch.weight() > 490.0, "row {i}");
     }
@@ -761,11 +761,11 @@ fn rows_at_the_prediction_are_on_neither_side() {
         (1.001 * over, 0.0),
     ] {
         let mut s = five_hundred(0);
-        s.score((r, 1.0), 1.0, 2.0, 0.5, 500.0);
+        s.score((r, 1.0), 2.0, 0.5, 500.0);
         // The same where the fit has moved there.
         let mut moved = five_hundred(0);
         moved.follow(2.0, Some(9.0));
-        moved.score((r, 1.0), 1.0, 0.0, 0.5, 500.0);
+        moved.score((r, 1.0), 0.0, 0.5, 500.0);
         // A row under starts the bet over where it loses it nothing.
         for s in [s, moved] {
             assert!((s.bet.under - under).abs() < 1e-12, "{r}: {:?}", s.bet);
@@ -774,37 +774,110 @@ fn rows_at_the_prediction_are_on_neither_side() {
     }
 }
 
-/// A row's stake is its share of a typical row's weight, 1 at most, times what
-/// it may stake of it; one of no weight, of no number, or met by an empty store
-/// is no part of the bet. One that may stake nothing moves no wealth, and is of
-/// the bet's rows by its whole weight.
+/// A row's stake is its share of the heaviest weight held, its own counted; one
+/// of no weight, of no number, or met by an empty store is no part of the bet.
 #[test]
-fn the_stake_is_the_rows_weight() {
-    for far in [1.0, 0.25, 0.0] {
-        let mut s = five_hundred(0);
-        (0..3).for_each(|_| s.score((1.0, 0.5), 1.0, 0.0, 0.5, 500.0));
-        let before = s.bet;
-        s.score((1.0, 0.5), far, 0.0, 0.5, 500.0);
-        assert!((s.bet.rows - before.rows - 0.5 * far).abs() < 1e-12);
-        assert_eq!(s.bet.wealth > before.wealth, far > 0.0, "{far}");
-        assert_eq!(s.bet.held, 2.0);
-    }
-    let of = |w: f64| {
-        let mut s = five_hundred(0);
-        s.score((1.0, w), 1.0, 0.0, 0.5, 500.0);
+fn the_stake_is_the_weight_taken() {
+    let of = |s: &LevelStore, w: f64| {
+        let mut s = s.clone();
+        s.score((1.0, w), 0.0, 0.5, 500.0);
+        assert_eq!(s.bet.held, w);
         s.bet.rows
     };
-    assert!((of(0.25) - 0.25).abs() < 1e-12);
-    assert_eq!(of(40.0), 1.0);
-    assert_eq!(of(0.0), 0.0);
     let mut s = five_hundred(0);
-    s.score((f64::NAN, 1.0), 1.0, 0.0, 0.5, 500.0);
-    s.score((f64::INFINITY, 1.0), 1.0, 0.0, 0.5, 500.0);
-    s.score((1.0, f64::INFINITY), 1.0, 0.0, 0.5, 500.0);
-    assert_eq!(s, five_hundred(0));
+    assert_eq!(s.top, 1.0);
+    for (w, stake) in [(0.25, 0.25), (1.0, 1.0), (1.0 + 1e-9, 1.0), (40.0, 1.0)] {
+        assert_eq!(of(&s, w), stake, "{w}");
+    }
+    // Scored, a row is not held yet; held, it is what the next are measured
+    // by, and ages with the rows.
+    s.score((1.0, 40.0), 0.0, 0.5, 500.0);
+    assert_eq!(s.top, 1.0);
+    s.add(0.0, 40.0);
+    s.add(0.0, 2.0);
+    assert_eq!(s.top, 40.0);
+    s.bet = Bet::NEW;
+    assert_eq!(of(&s, 1.0), 0.025);
+    s.age(0.5);
+    assert_eq!((s.top, of(&s, 1.0), of(&s, 20.0)), (20.0, 0.05, 1.0));
+    // Of rows alike under a decay each is the heaviest.
+    let mut s = LevelStore::new(0);
+    for _ in 0..50 {
+        s.age(0.9);
+        s.add(0.0, 1.0);
+        assert_eq!(s.top, 1.0);
+    }
+    let whole = five_hundred(0);
+    let mut s = whole.clone();
+    s.score((1.0, 0.0), 0.0, 0.5, 500.0);
+    s.score((f64::NAN, 1.0), 0.0, 0.5, 500.0);
+    s.score((f64::INFINITY, 1.0), 0.0, 0.5, 500.0);
+    s.score((1.0, f64::INFINITY), 0.0, 0.5, 500.0);
+    s.add(1.0, 0.0);
+    s.add(f64::NAN, 9.0);
+    s.add(1.0, f64::INFINITY);
+    assert_eq!(s, whole);
     let mut none = LevelStore::new(0);
-    none.score((1.0, 1.0), 1.0, 0.0, 0.5, 500.0);
+    none.score((1.0, 1.0), 0.0, 0.5, 500.0);
     assert_eq!(none, LevelStore::new(0));
+}
+
+/// The heaviest weight held goes with the rows a won bet ages, and stays where
+/// it ages none; a store of a refit's rows has theirs.
+#[test]
+fn the_heaviest_weight_is_the_rows_held() {
+    let mut s = five_hundred(0);
+    for k in 1..=17 {
+        assert_eq!(s.top, 1.0, "{k}");
+        s.score((1.0, 1.0), 0.0, 0.5, 500.0);
+    }
+    assert_eq!(s.top, 17.0 / 500.0);
+    let mut s = five_hundred(0);
+    s.lacks(501.0);
+    (0..17).for_each(|_| s.score((1.0, 1.0), 0.0, 0.5, 500.0));
+    assert_eq!((s.bet, s.top), (Bet::NEW, 1.0));
+    let mut data = rows(&[(0.0, 1.0), (1.0, 2.0), (2.0, 4.0), (3.0, 3.0)]);
+    data[5 + 2] = 3.0;
+    let r = Rows::new(&data, &[], 1);
+    let of = LevelStore::of(&r, &[0.0, 0.0], true);
+    let most = r.decayed_weights().into_iter().fold(0.0, f64::max);
+    assert_eq!((of.top, most), (3.0, 3.0));
+}
+
+/// The bet is fair whatever tells a row's side, where what it stakes is in
+/// proportion to the weight the store takes it at. Of the rows 30% are of a
+/// kind whose residuals are N(1.5, 2) and are taken at 0.2, the others' are
+/// N(0, 1): of 40 streams of 20,000 rows at most 5 let any go (at one in 20, 6
+/// or more has a chance of 1.4%). At unequal pairs the same rows go 10 and 56
+/// times a stream at the median and 0.9, taken whole and staked at 0.2, and 4
+/// and 9 times the other way round.
+#[test]
+#[ignore = "extended: a statistical test, 80 simulated streams of 20,000 rows"]
+fn the_bet_is_fair_whatever_tells_a_rows_side() {
+    for tau in [0.5, 0.9] {
+        let mut went = 0;
+        for seed in 1..=40 {
+            let (mut s, mut u) = (LevelStore::new(0), 1_000 + seed);
+            let (mut level, mut held, mut gone) = (0.0, 0.0, false);
+            for i in 0..20_000 {
+                let far = lcg(&mut u) < 0.3;
+                let z = normal(&mut u);
+                let (r, v) = if far { (1.5 + 2.0 * z, 0.2) } else { (z, 1.0) };
+                if i >= 500 {
+                    if i % 25 == 0 {
+                        level = whole(&s, tau);
+                    }
+                    let n = 1.0 / s.per_row;
+                    s.score((r - level, v), level, tau, n);
+                    gone |= s.held() < 0.99 * held;
+                }
+                s.add(r, v);
+                held = s.held();
+            }
+            went += i32::from(gone);
+        }
+        assert!(went <= 5, "{tau}: {went}");
+    }
 }
 
 /// The chance a row is under a level read of `m` rows is `(τm + ½)/(m + 1)`,
@@ -825,7 +898,7 @@ fn a_level_of_few_rows_is_under_by_its_own_chance() {
                 let mut s = LevelStore::new(0);
                 e.iter().for_each(|r| s.add(r.0, 1.0));
                 // A tie leaves `u p₀` behind it.
-                s.score((0.0, 1.0), 1.0, 0.0, tau, f64::INFINITY);
+                s.score((0.0, 1.0), 0.0, tau, f64::INFINITY);
                 began = s.bet.under;
             }
         }
@@ -854,5 +927,15 @@ fn a_damaged_bet_is_no_store() {
         let mut bad = good.clone();
         damage(&mut bad.bet);
         assert!(!bad.has_shape(1), "{i}");
+    }
+    for (top, shape) in [
+        (0.0, true),
+        (-1e-9, false),
+        (f64::NAN, false),
+        (f64::INFINITY, false),
+    ] {
+        let mut s = good.clone();
+        s.top = top;
+        assert_eq!(s.has_shape(1), shape, "{top}");
     }
 }

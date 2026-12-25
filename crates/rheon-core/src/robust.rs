@@ -326,7 +326,7 @@ pub(crate) fn quantile_width(eps: f64, k: usize, n: f64) -> f64 {
 /// `lam`, in the features' moments the fit keeps for its scales and in those its
 /// level is read at. The Gram's, `gram` before the row with its first `off`
 /// places the intercept's, are neither: it holds a Newton fit's band alone.
-/// What comes back is what the row may stake against the level.
+/// What comes back is the share of the row's weight its level takes it at.
 #[inline]
 fn features_learn(
     spread: &mut [crate::EwDiag],
@@ -2352,14 +2352,15 @@ impl Robust {
     }
 
     /// Target `j`'s store told of a row of weight `w` that it was off by
-    /// `resid` on, `served` as it says and `far` what it may stake. Out of
-    /// line, as [`level_features`] is.
+    /// `resid` on, `served` as it says and `taken` the share of its weight it is
+    /// taken at; one taken at none is no part of the level. Out of line, as
+    /// [`level_features`] is.
     #[inline(never)]
     fn level_learns(
         &mut self,
         j: usize,
         (resid, w): (f64, f64),
-        far: f64,
+        taken: f64,
         served: Option<&Serving>,
     ) {
         // Not a row that no fit stood to score: `Withheld`.
@@ -2370,8 +2371,11 @@ impl Robust {
         };
         let n = self.counts(j, 1.0).1;
         if let (Some(q), RobustLoss::Quantile { tau }) = (self.level.get_mut(j), self.cfg.loss) {
-            q.score((resid - level, w), far, level, tau, n);
-            q.add(resid, w);
+            let v = w * taken;
+            if v > 0.0 {
+                q.score((resid - level, v), level, tau, n);
+                q.add(resid, v);
+            }
         }
     }
 
@@ -5011,8 +5015,8 @@ impl OnlineModel for Robust {
             } else {
                 f64::NAN
             };
-            // What the row may stake against the level it was served.
-            let far;
+            // The share of the row's weight its level takes it at.
+            let taken;
             match self.row_update(yj, pj, scale, weight, band) {
                 // NaN is `inf / inf` from an overflowed residual against an
                 // overflowed scale; such a row cannot be learned from either.
@@ -5024,7 +5028,7 @@ impl OnlineModel for Robust {
                     self.flush_spread_scale_target(j);
                     let row = (x, lam_t, spread_w);
                     let gram = (&self.cov[j], usize::from(self.cfg.fit_intercept));
-                    far = features_learn(&mut self.spread, &mut self.level, j, row, gram);
+                    taken = features_learn(&mut self.spread, &mut self.level, j, row, gram);
                     self.cov[j].decay(lam_t);
                     self.wj[j] = aged;
                     if let Some(wb) = self.wband.get_mut(j) {
@@ -5050,7 +5054,7 @@ impl OnlineModel for Robust {
                     // at the row's weight, decayed as `wobs` is (REG-18).
                     let row = (x, lam_t, spread_w);
                     let gram = (&self.cov[j], usize::from(self.cfg.fit_intercept));
-                    far = features_learn(&mut self.spread, &mut self.level, j, row, gram);
+                    taken = features_learn(&mut self.spread, &mut self.level, j, row, gram);
                     // The same `a`/`b` as `EwCov::update` forms from the same
                     // weights, and the deviations from the means *before* the
                     // row, as it takes them -- so the cross-moment is read
@@ -5098,7 +5102,7 @@ impl OnlineModel for Robust {
                     self.flush_spread_scale_target(j);
                     let row = (x, lam_t, spread_w);
                     let gram = (&self.cov[j], usize::from(self.cfg.fit_intercept));
-                    far = features_learn(&mut self.spread, &mut self.level, j, row, gram);
+                    taken = features_learn(&mut self.spread, &mut self.level, j, row, gram);
                     // Outside the band a row is one term of the score and none
                     // of the Hessian: no weight in the Gram, and `s * psi(r) * z`
                     // into the cross-moment, which is a mean over `wj` -- so a
@@ -5171,7 +5175,7 @@ impl OnlineModel for Robust {
                 let resid = yj - pj;
                 if !reads_rows && j < self.level.len() {
                     let served = own_servings.as_ref().unwrap_or(&servings.0).get(j);
-                    self.level_learns(j, (resid, weight), far, served);
+                    self.level_learns(j, (resid, weight), taken, served);
                 }
                 let ws_new = self.wsig[j] + weight;
                 let s2 = (self.wsig[j] * self.sig2[j] + weight * resid * resid) / ws_new;

@@ -81,7 +81,7 @@ struct Oracle {
     cfg: RobustCfg,
     j: usize,
     rows: Vec<Kept>,
-    /// The features' mean, a row's pull on it bounded.
+    /// The features' mean over the rows at the weights they are taken at.
     centre: Vec<f64>,
     /// What the fit has moved by there since the first row.
     moved: f64,
@@ -93,6 +93,8 @@ struct Kept {
     y: f64,
     /// Weight, decayed to now.
     w: f64,
+    /// The part of it the level takes the row at.
+    taken: f64,
     /// The out-of-sample residual plus `moved` at the row, NaN for a row
     /// predicted by no fit.
     v: f64,
@@ -248,7 +250,7 @@ impl Oracle {
         };
         let v: Vec<(f64, f64)> = (self.rows.iter())
             .filter(|r| r.v.is_finite())
-            .map(|r| (r.v, r.w))
+            .map(|r| (r.v, r.taken))
             .collect();
         let (mut store, mut mad) = (0.0, 0.0);
         if !v.is_empty() {
@@ -288,27 +290,38 @@ impl Oracle {
         let lam = 0.5f64.powf(row.d / h);
         for r in &mut self.rows {
             r.w *= lam;
+            r.taken *= lam;
         }
         let (Some(y), true) = (row.y[self.j], row.w > 0.0) else {
             return;
         };
         let before = (!self.rows.is_empty()).then(|| self.beta());
         let z = self.z(&row.x);
-        // The centre, the row's deviation from it at most what moves it by a
-        // standard error of the rows before.
+        // The row whole up to a leverage of 1, and past that at its inverse.
+        let mut phi = 1.0;
         if self.rows.is_empty() {
             self.centre = z.clone();
         } else {
             let share = row.w / (row.w + self.rows.iter().map(|r| r.w).sum::<f64>());
-            for (p, z) in z.iter().enumerate() {
-                let most = (self.across(|r| r.z[p]).1 / share).sqrt();
-                self.centre[p] += share * (z - self.centre[p]).clamp(-most, most);
+            let off: Vec<f64> = z.iter().zip(&self.centre).map(|(z, c)| z - c).collect();
+            let far = |p: usize| match self.across(|r| r.z[p]).1 {
+                _ if off[p] == 0.0 => 0.0,
+                0.0 => f64::INFINITY,
+                var => off[p] * off[p] / var,
+            };
+            let leverage = share * (0..z.len()).map(far).sum::<f64>();
+            if leverage > 1.0 {
+                phi = 1.0 / leverage;
+            }
+            for (c, off) in self.centre.iter_mut().zip(&off) {
+                *c += share * phi * off;
             }
         }
         self.rows.push(Kept {
             z,
             y,
             w: row.w,
+            taken: phi * row.w,
             v: y - fit + self.moved,
         });
         let Some(b) = before else { return };
@@ -319,7 +332,7 @@ impl Oracle {
     /// The weight its store holds.
     fn stored(&self) -> f64 {
         let scored = self.rows.iter().filter(|r| r.v.is_finite());
-        scored.map(|r| r.w).sum()
+        scored.map(|r| r.taken).sum()
     }
 }
 
@@ -1089,78 +1102,232 @@ fn a_wild_feature_moves_no_level() {
 /// The coefficients of the streams below, whose intercept is 1.
 const BETA: [f64; 3] = [1.0, -0.5, 0.25];
 
+/// The share of its weight a row at `x` is taken at, by its definition, after
+/// `lam` has aged the rows before it: the inverse of its leverage past 1.
+fn taken_at(m: &Robust, x: &[f64], lam: f64) -> f64 {
+    let centre = m.level[0].centre();
+    let of = |(i, x): (usize, &f64)| (x - centre.mean(i)).powi(2) / m.cov[0].var(i + 1);
+    let far: f64 = x.iter().enumerate().map(of).sum();
+    (1.0 / (far / (lam * m.wobs[0] + 1.0))).min(1.0)
+}
+
 /// What a run of `m` wild rows does, the first feature at `size` in them and
-/// the target as if it were not, after 2,500 rows and before 10 more: how far
-/// the 10 are served from the true quantile on average, how far the fit
-/// without its level is, and what the wild rows may stake together, in rows.
-/// The store has every row at its decayed weight throughout.
-fn after_a_run(tau: f64, half_life: f64, size: f64, m: usize, seed: u64) -> (f64, f64, f64) {
+/// the target as if it were not, after 2,500 rows and before `after` more: how
+/// far those are served from the true quantile on average. At every row of the
+/// run and after it the store holds what it did, aged, and the row at the
+/// weight it is taken at; or, where the bet is won, the bet's rows alone. What
+/// also comes back are the shares the run's rows are taken at, and the rows the
+/// bet was won at, from the run's first.
+struct AfterRun {
+    off: f64,
+    taken: Vec<f64>,
+    won: Vec<usize>,
+}
+
+fn after_a_run(
+    tau: f64,
+    half_life: f64,
+    size: f64,
+    (m, after): (usize, usize),
+    seed: u64,
+) -> AfterRun {
     let z = [0.0, 1.281_551_565_544_600_4][usize::from(tau > 0.5)];
     let mut fit = Robust::new(of_level(tau, half_life)).unwrap();
     let lam = 0.5_f64.powf(1.0 / half_life);
-    let (mut served, mut raw, mut stake) = (0.0, 0.0, 0.0);
-    for (i, (x, y)) in falls(2_510 + m, usize::MAX, seed, BETA).iter().enumerate() {
+    let mut to = AfterRun {
+        off: 0.0,
+        taken: Vec::new(),
+        won: Vec::new(),
+    };
+    let rows = falls(2_500 + m + after, usize::MAX, seed, BETA);
+    for (i, (x, y)) in rows.iter().enumerate() {
         let truth = 1.0 + dot(&BETA, x) + z;
         let wild = (2_500..2_500 + m).contains(&i);
         let at = [if wild { size } else { x[0] }, x[1], x[2]];
-        let (held, level) = (fit.level[0].held(), fit.level(0));
-        if wild {
-            let mut centre = fit.level[0].centre().clone();
-            let now = centre.update(&at, lam, 1.0, |i| fit.cov[0].var(i + 1));
-            stake += now;
-        }
+        let phi = if i >= 2_500 {
+            taken_at(&fit, &at, lam)
+        } else {
+            1.0
+        };
+        let (held, bet) = (fit.level[0].held(), fit.level[0].bet_held());
         let p = fit.step(&at, &[Some(*y)], 1.0, 1.0).pred[0];
         if i >= 2_500 {
-            let want = lam * held + 1.0;
-            let now = fit.level[0].held();
-            assert!((now / want - 1.0).abs() < 1e-9, "row {i}: {now} {want}");
+            let (now, all) = (fit.level[0].held(), lam * held + phi);
+            if (now / all - 1.0).abs() > 1e-9 {
+                // The bet's rows, this one with them, and then the row.
+                let own = lam * bet + 2.0 * phi;
+                assert!((now / own - 1.0).abs() < 1e-9, "row {i}: {now} {own}");
+                to.won.push(i - 2_500);
+            }
         }
-        if i >= 2_500 + m {
-            served += (p - truth).abs() / 10.0;
-            raw += (p - level - truth).abs() / 10.0;
-        }
-    }
-    (served, raw, stake)
-}
-
-/// A run of rows far out in one feature lets no row go, and the rows after it
-/// are served where they were: at 30 deviations within one of the noise's
-/// where nothing is forgotten, and 1.6 at a half-life of 500 rows. Read of the
-/// rows since a bet that the wild ones had won, they were 18 off.
-#[test]
-fn a_run_of_wild_rows_lets_no_row_go() {
-    for (tau, half_life, most) in [
-        (0.5, f64::INFINITY, 1.0),
-        (0.9, f64::INFINITY, 1.0),
-        (0.5, 500.0, 1.6),
-    ] {
-        for seed in [1, 2] {
-            let (served, raw, stake) = after_a_run(tau, half_life, 30.0, 30, seed);
-            let what = format!("{tau} {half_life} {seed}: {served} {raw} {stake}");
-            assert!(served < most, "{what}");
-            // Where the fit takes them for its own, as a short memory lets it,
-            // they are in its variance and stake more.
-            assert!(half_life < f64::INFINITY || stake < 0.2, "{what}");
+        if wild {
+            to.taken.push(phi);
+        } else if i >= 2_500 {
+            to.off += (p - truth).abs() / after as f64;
         }
     }
+    to
 }
 
-/// Nor do rows at 1,000 or 1e6 deviations, which move the slopes by all they
-/// have: the prediction after them is no further off than three times the
-/// fit's without its level, where a store the slopes' steps had emptied was
-/// 1e5 times it.
+/// Rows at 30 deviations, of 2,500 of a fit that forgets nothing, are within
+/// its reach: each is a third of a row's leverage and taken whole. A run of
+/// them is to the bet what any other rows are, and one that lies to one side
+/// may win it; the rows after it are served within one deviation of the noise.
 #[test]
-fn a_run_at_a_million_empties_no_store() {
-    for (tau, half_life, size, m) in [
-        (0.5, 500.0, 1e6, 20),
-        (0.9, 100.0, 1e3, 30),
-        (0.5, 100.0, 1e6, 30),
+fn a_run_within_the_fits_reach_is_taken_whole() {
+    for tau in [0.5, 0.9] {
+        for seed in [1, 2] {
+            let run = after_a_run(tau, f64::INFINITY, 30.0, (30, 10), seed);
+            let what = format!("{tau} {seed}: {} {:?} {:?}", run.off, run.taken, run.won);
+            assert!(run.taken.iter().all(|t| *t == 1.0), "{what}");
+            assert!(run.off < 1.0, "{what}");
+        }
+    }
+}
+
+/// Rows at 1e6 are past it, and next to nothing of each is taken, until one of
+/// them falls in the fit's band: its variance then has the feature's new
+/// spread, and the rest of the run are rows like the others. The run wins no
+/// bet, and the rows after it are served within one deviation of the noise.
+#[test]
+fn a_run_past_the_fits_reach_is_not_in_the_level() {
+    for (tau, half_life, m) in [
+        (0.5, f64::INFINITY, 20),
+        (0.9, f64::INFINITY, 20),
+        (0.5, 500.0, 20),
+        (0.9, 100.0, 30),
+        (0.5, 100.0, 30),
     ] {
         for seed in [1, 2] {
-            let (served, raw, _) = after_a_run(tau, half_life, size, m, seed);
-            let what = format!("{tau} {half_life} {size} {seed}: {served} {raw}");
-            assert!(served < 3.0 * raw, "{what}");
+            let run = after_a_run(tau, half_life, 1e6, (m, 20), seed);
+            let what = format!(
+                "{tau} {half_life} {seed}: {} {:?} {:?}",
+                run.off, run.taken, run.won
+            );
+            let past = run.taken.iter().take_while(|t| **t < 1e-8).count();
+            assert!(past >= 2, "{what}");
+            assert!(run.taken[past..].iter().all(|t| *t == 1.0), "{what}");
+            assert!(run.won.iter().all(|at| *at >= m), "{what}");
+            assert!(run.off < 1.0, "{what}");
         }
+    }
+}
+
+/// A feature that stood at 0 for 3,000 rows and is at 1e6 in the next 20, the
+/// target with it: the fit knows nothing of the place, and the level's rows, its
+/// bet and the heaviest weight are to the bit what they were, aged.
+#[test]
+fn a_place_never_seen_is_not_in_the_level() {
+    for (half_life, tau) in [(f64::INFINITY, 0.5), (500.0, 0.9)] {
+        let mut fit = Robust::new(of_level(tau, half_life)).unwrap();
+        let lam = Decay::Halflife(half_life).factor(1.0);
+        let b = [1.0, 0.0, 0.25];
+        for (i, (x, y)) in falls(3_020, usize::MAX, 6, b).iter().enumerate() {
+            let run = i >= 3_000;
+            let at = [x[0], if run { 1e6 } else { 0.0 }, x[2]];
+            let mut want = fit.level[0].clone();
+            fit.step(&at, &[Some(y + 0.5 * at[1])], 1.0, 1.0);
+            if run {
+                want.age(lam);
+                let now = &fit.level[0];
+                assert_eq!(
+                    now.but_where_it_is_read(),
+                    want.but_where_it_is_read(),
+                    "{i}"
+                );
+                assert_eq!(now.centre().mean(1), 0.0, "{i}");
+                assert!((now.held() / want.held() - 1.0).abs() < 1e-12, "{i}");
+            }
+        }
+        assert!(fit.level[0].held() > 500.0);
+    }
+}
+
+/// The least share of the weight its fit has learned that the store holds, from
+/// the row 1,000 on, over `rows` of `(x, y, w)`.
+fn least_held(c: RobustCfg, rows: impl Iterator<Item = ([f64; 3], f64, f64)>) -> f64 {
+    let mut fit = Robust::new(c).unwrap();
+    let mut least = 1.0_f64;
+    for (i, (x, y, w)) in rows.enumerate() {
+        fit.step(&x, &[Some(y)], 1.0, w);
+        if i >= 1_000 {
+            least = least.min(fit.level[0].held() / fit.wobs[0]);
+        }
+    }
+    least
+}
+
+/// A level that is right on average is kept where the features tell a row's
+/// side, as a fit too stiff to have the slopes, and one without the square a
+/// feature enters by, are off by a constant in none of them: of 10 streams of
+/// 20,000 rows at least 9 hold nine tenths of the weight throughout. Rows far
+/// out that staked less than the store took them at let it go in 10 and in 9.
+#[test]
+#[ignore = "extended: a statistical test, 20 streams of 20,000 rows"]
+fn a_level_is_kept_where_the_features_tell_the_side() {
+    for (name, tau) in [("stiff", 0.9), ("square", 0.5)] {
+        let kept = (1..=10).filter(|seed| {
+            let mut c = of_level(tau, f64::INFINITY);
+            let square = if name == "stiff" {
+                c.ridge = 1e9;
+                0.0
+            } else {
+                0.5
+            };
+            let rows = falls(20_000, usize::MAX, *seed, [1.0, 2.0, -1.0]);
+            let rows = rows.into_iter();
+            least_held(c, rows.map(|(x, y)| (x, y + square * x[0] * x[0], 1.0))) >= 0.9
+        });
+        let kept = kept.count();
+        assert!(kept >= 9, "{name}: {kept}");
+    }
+}
+
+/// And where the rows' own weights tell it: 30% of the rows weigh 3 and miss
+/// by N(1.5, 2), the others by N(0, 1). With the stake's share of a row held at
+/// that of a typical one 9 of the 10 fell under nine tenths.
+#[test]
+#[ignore = "extended: a statistical test, 10 streams of 20,000 rows"]
+fn a_level_is_kept_where_the_weights_tell_the_side() {
+    let kept = (1..=10).filter(|seed| {
+        let rows = falls(20_000, usize::MAX, *seed, [1.0, 2.0, -1.0]);
+        let coins = falls(20_000, usize::MAX, seed + 500, [0.0; 3]);
+        let rows = rows.into_iter().zip(coins).map(|((x, y), (coin, _))| {
+            let fit = 1.0 + dot(&[1.0, 2.0, -1.0], &x);
+            // A normal is under this in three of ten.
+            if coin[0] < -0.524_400_512_708_041 {
+                (x, fit + 1.5 + 2.0 * (y - fit), 3.0)
+            } else {
+                (x, y, 1.0)
+            }
+        });
+        least_held(of_level(0.5, f64::INFINITY), rows) >= 0.9
+    });
+    let kept = kept.count();
+    assert!(kept >= 9, "{kept}");
+}
+
+/// A row learned late is its age of a row in the count the warm-up reads, and
+/// its own weight squared at its age in their squares: after ten rows of weight
+/// 1 one more of an age of a quarter makes 10.25 rows, as it does in its place.
+#[test]
+fn a_late_row_counts_by_its_age() {
+    let mut late = Robust::new(cfg(2.5, 0)).unwrap();
+    let mut placed = late.clone();
+    let row = |i: usize| ([(i as f64).sin(), (i as f64).cos()], [Some(i as f64 % 3.0)]);
+    let (x, y) = row(99);
+    placed.step(&x, &y, 0.0, 1.0);
+    for i in 0..10 {
+        let (x, y) = row(i);
+        placed.step(&x, &y, if i == 0 { 5.0 } else { 0.0 }, 1.0);
+        late.step(&x, &y, 0.0, 1.0);
+    }
+    late.hold_row_age(0.25, 5.0);
+    late.step(&x, &y, 0.0, 0.25);
+    for m in [&late, &placed] {
+        assert_eq!((m.wobs[0], m.nobs[0], m.wsq[0]), (10.25, 10.25, 10.25));
+        assert_eq!(m.target_kish_obs(0), 10.25);
+        assert_eq!(m.vsq[0], 10.0625);
     }
 }
 

@@ -76,8 +76,15 @@
 //! So [`LevelStore`] holds `v`, in a sketch, and a move of the fit moves the
 //! point it is read at and no row. Without `ω` a fit that jumps is served its
 //! own move twice, once in the coefficients and once in the residuals it left
-//! behind, until they are forgotten. `x̄` is the features' decayed mean, one
-//! row's pull on it bounded ([`super::quantile_centre`]).
+//! behind, until they are forgotten. `x̄` is the features' decayed mean over the
+//! rows as the store takes them.
+//!
+//! **How much of a row is taken.** A row far out misses its prediction by the
+//! slopes' error there, which says nothing of the level. It is taken at the
+//! weight `v = w φ`, `φ = min(1, 1/(s·d²))` of its own weight `w`, where `s·d²`
+//! is its leverage ([`super::quantile_centre`]): whole within the fit's reach,
+//! and past it at the weight at which the slopes' error is as large as the
+//! noise. The centre, the store and the bet below take it at that one weight.
 //!
 //! **Where the level is wrong the rows are let go.** `ω` puts a residual right
 //! for what the fit moved by, and not for why it did: the rows of a level the
@@ -90,31 +97,40 @@
 //!
 //! ```text
 //! f = p̂/p₀ under it,  (1 − p̂)/(1 − p₀) over it,  the smaller of the two at it
-//! W ← W (1 + u (f − 1)),   u = min(1, w m/Σv) min(1, k/d²)
+//! W ← W (1 + u (f − 1)),   u = v/max(top, v)
 //! ```
 //!
-//! which gains nothing in expectation while the level is right, at any `u`
-//! the weights give. It starts over at `W = 1` wherever `W` is less, so a
-//! change is met without the stake lost before it. Then `W` is at most the sum
-//! of the bets begun at every row so far, which after `t` rows is `t` in
-//! expectation, so the chance that it has passed `n/α` by then is at most
-//! `α t/n` (Ville's inequality; Shiryaev and Roberts's sum): read at every
-//! row, it is wrong at most `α` = 0.05 times in as many rows as the fit holds.
+//! with `top` the heaviest weight a row the store holds was taken at.
+//!
+//! The stake is in proportion to that weight because nothing else is fair. The
+//! level is the quantile of the rows at the weights the store takes them at, so
+//! with `π(x)` the chance that a row at `x` is under it, what the level solves
+//! is `E[v (π − p₀)] = 0`. A row moves the bet by
+//!
+//! ```text
+//! E[u (f − 1)] = (p̂ − p₀)(1/p₀ + 1/(1 − p₀)) E[u (π − p₀)]
+//! ```
+//!
+//! in expectation, which is 0 whatever `p̂` is and wherever the fit misses in
+//! the features only where `u` is `v` times a constant. A store that took a row
+//! whole and staked a part of it, or the other way round, let go of rows over
+//! and over whose level was right, wherever the rows staked less lay to one
+//! side.
+//!
+//! The bet starts over at `W = 1` wherever `W` is less, so a change is met
+//! without the stake lost before it. Then `W` is at most the sum of the bets
+//! begun at every row so far, which after `t` rows is `t` in expectation, so
+//! the chance that it has passed `n/α` by then is at most `α t/n` (Ville's
+//! inequality; Shiryaev and Roberts's sum): read at every row, it is wrong at
+//! most `α` = 0.05 times in as many rows as the fit holds, for rows whose
+//! sides do not depend on the rows before them. Noise that comes
+//! in runs is to the bet a level that keeps moving, and the level follows it.
 //! Past `n/α` all the rows held are aged until they weigh together what the
 //! rows scored since the bet began do. Those rows are the evidence that the
 //! level was wrong, and that is how much of it there is: a store emptied
 //! instead served the next row's residual as the level after a false alarm.
 //! Where the level did jump, the rows since it are the greater share within as
 //! many again.
-//!
-//! `d² = Σᵢ (xᵢ − x̄ᵢ)²/gᵢ` is how far out the row is in the `k` features, `gᵢ`
-//! their variance in the rows the coefficients are read from: infinite where a
-//! feature that has not varied is off its value. What a row far out misses its
-//! prediction by is the slopes' error times that distance, which says nothing
-//! of the level, and its variance grows as `d²`. The mean of `d²` over rows
-//! that are alike is `k`, so an ordinary row stakes whole, and one further out
-//! by the inverse of that variance: a run of wild rows stakes next to nothing
-//! until the fit has them in its own variance, and so has answered them.
 //!
 //! A row at the prediction counts against the bet either way: a target with a
 //! share of its rows at one value has its quantile there, and any share of
@@ -497,6 +513,8 @@ pub(super) struct LevelStore {
     unread: f64,
     /// `ω₀ − origin`: where the fit of those rows was on the sketch.
     stood: f64,
+    /// The heaviest weight a row held was taken at, aged as the rows are.
+    top: f64,
 }
 
 /// What the bet against the level served has come to (the module docs).
@@ -508,7 +526,7 @@ struct Bet {
     under: f64,
     /// `c`, all of them.
     rows: f64,
-    /// Their decayed weight, each counted whole whatever it staked.
+    /// Their decayed weight, each at the weight it was taken at.
     held: f64,
 }
 
@@ -554,6 +572,7 @@ impl LevelStore {
             bet: Bet::NEW,
             unread: 0.0,
             stood: 0.0,
+            top: 0.0,
         }
     }
 
@@ -606,6 +625,7 @@ impl LevelStore {
         Self {
             sketch,
             per_row: 1.0 / m,
+            top: v.iter().copied().fold(0.0, f64::max),
             ..Self::new(0)
         }
     }
@@ -615,10 +635,11 @@ impl LevelStore {
         self.sketch.age(lam);
         self.unread *= lam;
         self.bet.held *= lam;
+        self.top *= lam;
     }
 
-    /// A row's residual `r` against the fit it was predicted with, at its
-    /// weight `w`, the rows before it aged.
+    /// A row's residual `r` against the fit it was predicted with, at the
+    /// weight `w` it is taken at ([`Centre::update`]), the rows before it aged.
     #[inline]
     pub(super) fn add(&mut self, r: f64, w: f64) {
         let v = r + self.moved;
@@ -629,15 +650,15 @@ impl LevelStore {
         let old = 1.0 - share;
         self.per_row = old * old * self.per_row + share * share;
         self.sketch.add(v, w);
+        self.top = self.top.max(w);
     }
 
-    /// A row of weight `w` was `r` over the prediction served at the level
-    /// `level`, of a fit that has learned `n` rows by Kish's size, and may
-    /// stake `far` of its weight ([`Centre::update`]): the bet against that
-    /// level goes on, and past its bound the rows before it weigh together
-    /// what its own do (the module docs). The rows before this one aged, and
-    /// called before [`Self::add`].
-    pub(super) fn score(&mut self, (r, w): (f64, f64), far: f64, level: f64, tau: f64, n: f64) {
+    /// A row taken at the weight `w` was `r` over the prediction served at the
+    /// level `level`, of a fit that has learned `n` rows by Kish's size: the
+    /// bet against that level goes on, and past its bound the rows before it
+    /// weigh together what its own do (the module docs). The rows before this
+    /// one aged, and called before [`Self::add`].
+    pub(super) fn score(&mut self, (r, w): (f64, f64), level: f64, tau: f64, n: f64) {
         let held = self.sketch.weight();
         if !(r.is_finite() && w > 0.0 && w.is_finite() && held > 0.0) {
             return;
@@ -654,11 +675,13 @@ impl LevelStore {
             r.total_cmp(&0.0)
         };
         self.bet.held += w;
-        self.bet.row(side, (w * m / held).min(1.0) * far, p0);
+        self.bet.row(side, w / self.top.max(w), p0);
         if self.bet.wealth * FALSE_ALARM > n {
             // The level refuted is the rows' whose share of it is the greater.
             if held >= self.unread && self.bet.held < held {
-                self.sketch.age((self.bet.held / held).max(FORGOTTEN));
+                let to = (self.bet.held / held).max(FORGOTTEN);
+                self.sketch.age(to);
+                self.top *= to;
             }
             self.unread = 0.0;
             self.bet = Bet::NEW;
@@ -712,6 +735,33 @@ impl LevelStore {
         self.sketch.weight()
     }
 
+    #[cfg(test)]
+    pub(super) fn bet_held(&self) -> f64 {
+        self.bet.held
+    }
+
+    /// The bits of all that a row moves but its sketch, which a move of the fit
+    /// may shift, and the centre.
+    #[cfg(test)]
+    pub(super) fn but_where_it_is_read(&self) -> [u64; 7] {
+        let Bet {
+            wealth,
+            under,
+            rows,
+            held,
+        } = self.bet;
+        [
+            self.per_row,
+            self.top,
+            self.unread,
+            wealth,
+            under,
+            rows,
+            held,
+        ]
+        .map(f64::to_bits)
+    }
+
     /// Whether a restored store is one this build writes, of a fit of `k`
     /// features.
     pub(super) fn has_shape(&self, k: usize) -> bool {
@@ -721,6 +771,8 @@ impl LevelStore {
             && self.unread >= 0.0
             && self.unread.is_finite()
             && self.stood.is_finite()
+            && self.top >= 0.0
+            && self.top.is_finite()
             && self.per_row > 0.0
             && self.per_row <= 1.0 + 1e-9
             && self.bet.wealth >= 1.0
