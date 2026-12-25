@@ -4489,3 +4489,13 @@ mutation = "replace < with >"
 line_has = "if at < self.stamp.len() {"
 kind = "loop"
 why = """an expired row is then never removed, so the loop over the stamps finds it again for ever: every test that drops a row hangs"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/sgd.rs"
+function = "Sgd::legacy_gain"
+mutation = "replace > with >="
+line_has = "let along = if c > 0.0 {"
+kind = "input-bound"
+why = """at a curvature of 0 the product `weight · 0 · (1 + |z|²)` is 0, as the \
+other branch gives, unless `|z|²` overflows, which needs a standardized value \
+past 1e154; only a state saved before the step's cap keeps this gate"""
