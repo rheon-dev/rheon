@@ -802,3 +802,20 @@ fn the_running_gate_refuses_a_count_of_rows_that_is_none() {
         Some(SarimaWait::NotIdentified)
     );
 }
+
+/// A target that never changes has no spread to take a regressor's unit
+/// from, and its start still converges.
+#[test]
+fn a_constant_target_beside_varying_regressors_converges() {
+    let shape = shape(2, 1, 0, 0, 0);
+    for seed in [3, 4] {
+        let mut s = seed;
+        let mut buf = Buffer::default();
+        for _ in 0..100 {
+            let x = [normal(&mut s), normal(&mut s)];
+            buf.push(3.0, 1.0, Some(&x), 2);
+        }
+        let got = fit(&shape, &buf, 1e9, 1).map(|_| ());
+        assert_eq!(got, Ok(()), "seed {seed}");
+    }
+}
