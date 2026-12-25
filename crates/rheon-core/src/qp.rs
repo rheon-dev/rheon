@@ -102,6 +102,29 @@
 //! computed eigenvector is off by `ε λ_max / λ_k` toward each other one, and
 //! carries that much of the slope along it; and the reflection that takes
 //! the sum out leaves each entry of `g` the rounding of the largest.
+//!
+//! ## Where a solve starts
+//!
+//! The answer is to be a function of the problem, and the start is no part
+//! of it. The gradient is held to `4e-11` of the terms it is summed from, so
+//! along a direction of curvature `λ`, in the working units, the answer is
+//! known to about `4e-11 / λ` of the terms' size, and what is not known the
+//! start may decide. Where the smallest curvature `λ_min` is at
+//! `sqrt(4e-11) = 6.3e-6` the answer holds half the digits the gradient does
+//! there, and fewer below. An earlier fit is the start only above that. Under
+//! it, a fit kept the split between two equal columns that some earlier rows
+//! had given it.
+//!
+//! `λ_min` is the smallest eigenvalue of the Hessian scaled to a unit
+//! diagonal, so the condition is that `H - 6.3e-6 diag(H)` is positive
+//! definite, which the pivots of its elimination decide
+//! ([`forgets_its_start`]). The free coordinates' own system has a smallest
+//! curvature at least the whole's, with a sum or without, so the condition
+//! holds for whatever bounds the answer is on.
+//!
+//! Elsewhere the start is the centre of the penalty: the point the ridge and
+//! the priors pull to, or zero with neither. Along a direction the rows say
+//! nothing of, that is where the minimum is.
 
 use crate::constraint::{Constraint, Scratch as ProjScratch};
 
@@ -113,6 +136,11 @@ const GRAD_TOL: f64 = 4e-11;
 /// whose descent nothing ends is unbounded. Between this and [`GRAD_TOL`] it
 /// may be the rounding of the moments, and is no evidence.
 const STEEP: f64 = 100.0 * GRAD_TOL;
+
+/// The least curvature, in the working units, at which a solve may start from
+/// an earlier fit: `sqrt(GRAD_TOL)` (the module docs, "Where a solve
+/// starts").
+const START_CURVATURE: f64 = 6.324_555_320_336_759e-6;
 
 /// The rounding of a bound taken through a scale and back, relative to it.
 const BOUND_ROUNDING: f64 = 4.0 * f64::EPSILON;
@@ -458,6 +486,103 @@ pub fn solve_ridge_qp(
     work: &mut QpWork,
     out: &mut [f64],
 ) -> QpOutcome {
+    solve_ridge_qp_of(
+        &mut Gram::default(),
+        a_mat,
+        rhs,
+        k,
+        ridge,
+        standardize,
+        raw_diag,
+        coef_prior,
+        constraint,
+        warm_start,
+        work,
+        out,
+    )
+}
+
+/// What is known of a matrix that several solves share, the targets' of one
+/// Gram at one ridge.
+#[derive(Debug, Default)]
+pub(crate) struct Gram {
+    /// Whether it is a sum of outer products, as the moments of rows are and
+    /// a window's, one such sum less another, may not be.
+    pub(crate) of_rows: bool,
+    /// Whether its solves may start from an earlier fit, once one has asked.
+    forgets: Option<bool>,
+}
+
+impl Gram {
+    pub(crate) fn new(of_rows: bool) -> Self {
+        Self {
+            of_rows,
+            forgets: None,
+        }
+    }
+
+    /// [`forgets_its_start`], asked once. A sum of outer products with
+    /// `shift(i)` added to its diagonal has a smallest curvature of at least
+    /// the least share of a diagonal entry that is its shift, which settles
+    /// most fits with a ridge or a prior: twice the bound, so that the
+    /// rounding of the moments does not decide it.
+    pub(crate) fn forgets_its_start(
+        &mut self,
+        a: &[f64],
+        k: usize,
+        work: &mut QpWork,
+        shift: impl Fn(usize) -> f64,
+    ) -> bool {
+        let of_rows = self.of_rows;
+        *self.forgets.get_or_insert_with(|| {
+            let shares = (0..k).map(|i| (shift(i), a[i * k + i] + shift(i)));
+            of_rows && shifts_forget(shares) || forgets_its_start(a, k, work, &shift)
+        })
+    }
+
+    /// [`Self::forgets_its_start`] of a matrix whose diagonal has the shifts
+    /// in it.
+    pub(crate) fn shifted_forgets_its_start(
+        &mut self,
+        a: &[f64],
+        k: usize,
+        work: &mut QpWork,
+        shift: impl Fn(usize) -> f64,
+    ) -> bool {
+        let of_rows = self.of_rows;
+        *self.forgets.get_or_insert_with(|| {
+            let shares = (0..k).map(|i| (shift(i), a[i * k + i]));
+            of_rows && shifts_forget(shares) || forgets_its_start(a, k, work, |_| 0.0)
+        })
+    }
+}
+
+/// Whether every one of `shifts` is above `2 START_CURVATURE` of the
+/// diagonal entry `whole` it is part of ([`Gram::forgets_its_start`]). No
+/// shift says nothing, whatever the entry: a sum of squares is never below 0,
+/// and one read from a state file may be.
+fn shifts_forget(shifts: impl IntoIterator<Item = (f64, f64)>) -> bool {
+    shifts
+        .into_iter()
+        .all(|(shift, whole)| shift > 0.0 && shift > 2.0 * START_CURVATURE * whole)
+}
+
+/// [`solve_ridge_qp`] with what is known of its matrix.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn solve_ridge_qp_of(
+    gram: &mut Gram,
+    a_mat: &[f64],
+    rhs: &[f64],
+    k: usize,
+    ridge: f64,
+    standardize: bool,
+    raw_diag: Option<&[f64]>,
+    coef_prior: Option<&[f64]>,
+    constraint: &Constraint,
+    warm_start: Option<&[f64]>,
+    work: &mut QpWork,
+    out: &mut [f64],
+) -> QpOutcome {
     debug_assert_eq!(a_mat.len(), k * k);
     debug_assert_eq!(rhs.len(), k);
     debug_assert_eq!(out.len(), k);
@@ -491,13 +616,26 @@ pub fn solve_ridge_qp(
     // 3,000 singular problems; review 584, M10-6). There the start is the
     // projection of zero, as a cold solve's is, so `rheon.gram.solve` and
     // the model agree on every Gram.
-    let singular = ridge == 0.0 && !lower_is_definite(a_mat, k);
-    work.singular = singular;
+    // A nearly singular one keeps as much of its start, within the
+    // tolerance (the module docs, "Where a solve starts").
+    // Asked only where the answer chooses anything: a solve from nothing with
+    // no prior starts from zero either way.
+    let asked = warm_start.is_some() || (ridge > 0.0 && coef_prior.is_some());
+    let forgets = asked
+        && gram.forgets_its_start(a_mat, k, work, |i| {
+            if standardize {
+                ridge * a_mat[i * k + i]
+            } else {
+                ridge
+            }
+        });
+    work.singular = ridge == 0.0 && !forgets && !lower_is_definite(a_mat, k);
     work.init.clear();
-    match warm_start {
-        Some(w) if !singular && w.len() == k && w.iter().all(|v| v.is_finite()) => {
+    match (warm_start, coef_prior) {
+        (Some(w), _) if forgets && w.len() == k && w.iter().all(|v| v.is_finite()) => {
             work.init.extend_from_slice(w);
         }
+        (_, Some(c0)) if !forgets && ridge > 0.0 => work.init.extend_from_slice(c0),
         _ => work.init.resize(k, 0.0),
     }
     constraint.project(&mut work.init, None, &mut work.proj);
@@ -655,11 +793,52 @@ pub fn solve_ridge_qp(
     outcome
 }
 
+/// Whether a solve of the `k × k` Hessian `H` whose lower triangle is in
+/// `a`, with `shift(i)` added to its diagonal, may start from an earlier
+/// fit: its smallest curvature, each coordinate scaled to a diagonal of 1,
+/// is above [`START_CURVATURE`] (the module docs, "Where a solve starts").
+/// Scaling by a positive diagonal keeps a matrix definite or not, so that is
+/// whether `H - START_CURVATURE diag(H)` is, by the pivots of its
+/// elimination, which needs neither the scales nor a root. It is worked in
+/// `work.l_ff`, which the solve writes over.
+pub(crate) fn forgets_its_start(
+    a: &[f64],
+    k: usize,
+    work: &mut QpWork,
+    shift: impl Fn(usize) -> f64,
+) -> bool {
+    let u = &mut work.l_ff;
+    u.clear();
+    u.resize(k * k, 0.0);
+    for i in 0..k {
+        for j in 0..i {
+            u[j * k + i] = a[i * k + j];
+        }
+        u[i * k + i] = (a[i * k + i] + shift(i)) * (1.0 - START_CURVATURE);
+    }
+    for p in 0..k {
+        let (done, rest) = u.split_at_mut((p + 1) * k);
+        let row = &done[p * k..];
+        let pivot = row[p];
+        if !(pivot > 0.0 && pivot.is_finite()) {
+            return false;
+        }
+        for (i, below) in rest.chunks_exact_mut(k).enumerate() {
+            let i = p + 1 + i;
+            let f = row[i] / pivot;
+            for (b, r) in below[i..].iter_mut().zip(&row[i..]) {
+                *b -= f * r;
+            }
+        }
+    }
+    true
+}
+
 /// Whether the symmetric `k × k` matrix whose lower triangle is in `a`
 /// (row-major) is positive definite: a Cholesky factor with every pivot a
 /// finite number above the rounding of its own diagonal, `64 ε a_ii` (a
 /// duplicated column's pivot is that rounding, of either sign).
-fn lower_is_definite(a: &[f64], k: usize) -> bool {
+pub(crate) fn lower_is_definite(a: &[f64], k: usize) -> bool {
     let mut l = vec![0.0; k * k];
     for i in 0..k {
         for j in 0..=i {
@@ -2172,6 +2351,9 @@ fn jacobi_eigh(a_in: &[f64], n: usize) -> (Vec<f64>, Vec<f64>) {
 #[path = "qp_mutant_tests.rs"]
 mod mutant_tests;
 #[cfg(test)]
+#[path = "qp_start_tests.rs"]
+mod start_tests;
+#[cfg(test)]
 #[path = "qp_tests.rs"]
 mod tests;
 
@@ -2180,11 +2362,16 @@ mod tests;
 mod optimality_tests;
 
 #[cfg(test)]
-#[path = "qp_second_linalg_tests.rs"]
+#[path = "qp/second_linalg_tests.rs"]
 mod second_linalg_tests;
 // Named to run first of this module's tests: a mutant of the refinement that
 // stops early also loops on an exact sum, and the test that fails it must run
 // before the tests it hangs.
 #[cfg(test)]
-#[path = "qp_second_subproblem_tests.rs"]
+#[path = "qp/second_subproblem_tests.rs"]
 mod bordered_tests;
+#[cfg(test)]
+mod parts_tests;
+
+#[cfg(test)]
+mod solve_tests;

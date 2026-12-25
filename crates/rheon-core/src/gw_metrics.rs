@@ -1061,3 +1061,6 @@ mod tests {
 
 #[cfg(test)]
 mod behaviour_tests;
+
+#[cfg(test)]
+mod edge_tests;
