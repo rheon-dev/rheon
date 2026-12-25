@@ -6389,3 +6389,32 @@ function = "WindowState::solve"
 mutation = "replace > with >="
 line_has = "if denom > 0.0 && denom.is_finite() {"
 why = """the normalizer is a squared norm over a system whose entries are doubles, so it is not 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "collect_blocks"
+mutation = "replace < with <="
+line_has = "if blk.lo < lo {"
+why = """the two differ only where the bounds are equal, and storing an equal bound changes at most the sign of a zero"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "collect_blocks"
+mutation = "replace > with >="
+line_has = "if blk.hi > hi {"
+why = """the two differ only where the bounds are equal, and storing an equal bound changes at most the sign of a zero"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "collect_blocks"
+mutation = "replace > with >="
+line_has = "if buf.is_empty() || !(w_sum > 0.0 && w_sum.is_finite()) || !lo.is_finite() || !hi.is_finite() {"
+columns = [34]
+why = """the weight of blocks that hold a centroid is above 0, and with none the buffer is empty, which is tested first"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "FeatureWarmup::halve_blocks"
+mutation = "replace * with +"
+line_has = "if i != 2 * i {"
+why = """the test then also passes at `i = 0`, where it swaps the first block with itself"""
