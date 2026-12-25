@@ -101,7 +101,18 @@
 //! Two roundings are taken off the slope first, for they are not its own: a
 //! computed eigenvector is off by `ε λ_max / λ_k` toward each other one, and
 //! carries that much of the slope along it; and the reflection that takes
-//! the sum out leaves each entry of `g` the rounding of the largest.
+//! the sum out takes from each entry of `g` its share of the others, and
+//! leaves it the rounding of that share, which is none for a coordinate out
+//! of the sum. The share is the coordinate's own `a_i` of the multiplier's
+//! only where the reflection is about the largest `|a_i|`. About a small one
+//! it is a difference of far larger numbers, so where its rounding passes a
+//! coordinate's tolerance the largest is taken.
+//!
+//! A flat direction may still curve: a coordinate with no moments of its own,
+//! tied by a sum to one that has them at `1e8` times its coefficient, curves
+//! by `1e-16`, which is every digit of a single term and not the rounding of
+//! larger ones. The descent then ends at its lowest point, or at a bound
+//! before it.
 //!
 //! ## Where a solve starts
 //!
@@ -141,6 +152,10 @@ const STEEP: f64 = 100.0 * GRAD_TOL;
 /// an earlier fit: `sqrt(GRAD_TOL)` (the module docs, "Where a solve
 /// starts").
 const START_CURVATURE: f64 = 6.324_555_320_336_759e-6;
+
+/// The least slope a ray is measured in, `2^-500`: its square is still a
+/// double, with room for the terms it is multiplied by.
+const LEAST_SLOPE: f64 = 3.054_936_363_499_605e-151;
 
 /// The rounding of a bound taken through a scale and back, relative to it.
 const BOUND_ROUNDING: f64 = 4.0 * f64::EPSILON;
@@ -1256,7 +1271,7 @@ pub fn solve_qp(
             }
             let (mut alpha, mut blocker) = (0.0, None);
             if !at_minimum {
-                (alpha, blocker) = line_search(work, direct_target, ray.is_some(), bland);
+                (alpha, blocker) = line_search(work, direct_target, ray.map(|r| r.end), bland);
                 let slight_ray = ray.is_some_and(|r| !r.clear);
                 if slight_ray && !(alpha > 0.0 && alpha.is_finite()) {
                     // Nothing ends this descent, or a bound does before it
@@ -1530,7 +1545,10 @@ fn sum_left(work: &QpWork, rhs_eq: f64) -> (f64, f64) {
         left -= t;
         size += t.abs();
     }
-    (left, sum_rounding(work.a.len(), size))
+    // A product under `1e-308` rounds to a multiple of the least double,
+    // however small it is itself.
+    let least = 4.0 * (work.a.len() + 2) as f64 * f64::from_bits(1);
+    (left, sum_rounding(work.a.len(), size) + least)
 }
 
 /// The rounding of a sum of `d` products, whose terms' sizes sum to `size`:
@@ -1542,6 +1560,86 @@ fn sum_rounding(d: usize, size: f64) -> f64 {
 fn on_sum(work: &QpWork, rhs_eq: f64) -> bool {
     let (left, rounding) = sum_left(work, rhs_eq);
     left.abs() <= rounding
+}
+
+/// What the reflection `I - beta u u'` rounds each entry of the gradient to,
+/// `before` the point is moved onto the sum and `after`: an entry is the
+/// difference of its own and its share of all of them, `beta u_r Σ u_i g_i`.
+fn reflected_rounding(u: &[f64], beta: f64, before: &[f64], after: &[f64]) -> Vec<f64> {
+    let terms = u.iter().zip(after).map(|(u, g)| (u * g).abs());
+    let shared = beta * terms.sum::<f64>();
+    let own = before.iter().zip(after).map(|(b, a)| b.abs().max(a.abs()));
+    let size = u.iter().zip(own).map(|(u, own)| own + u.abs() * shared);
+    size.map(|size| sum_rounding(u.len(), size)).collect()
+}
+
+/// The reflection `I - beta u u'` that takes `a / norm` to `+-e_0`.
+fn reflection(a: &[f64], norm: f64) -> (Vec<f64>, f64) {
+    let mut u: Vec<f64> = a.iter().map(|&x| x / norm).collect();
+    let sigma = if u[0] >= 0.0 { 1.0 } else { -1.0 };
+    u[0] += sigma;
+    let v_norm2: f64 = u.iter().map(|x| x * x).sum();
+    (u, 2.0 / v_norm2)
+}
+
+/// Put the free coordinate of the largest `|a_i|` first, for the reflection
+/// to be about, where about the one that is first it would leave some
+/// coordinate a rounding past its tolerance: its own, and what the largest's
+/// lets the multiplier differ by.
+fn reflect_about_the_largest(work: &mut QpWork, norm: f64) {
+    let nf = work.free.len();
+    let steeper = |at: usize, r: usize| {
+        if work.a_f[r].abs() > work.a_f[at].abs() {
+            r
+        } else {
+            at
+        }
+    };
+    let at = (0..nf).fold(0, steeper);
+    if at == 0 {
+        return;
+    }
+    let (u, beta) = reflection(&work.a_f, norm);
+    let rounding = reflected_rounding(&u, beta, &work.g_f, &work.g_f);
+    let slack = work.g_abs[work.free[at]] / work.a_f[at].abs();
+    let kept = |r: usize| {
+        let size = work.g_abs[work.free[r]] + work.a_f[r].abs() * slack;
+        rounding[r] <= GRAD_TOL * size
+    };
+    if (0..nf).all(kept) {
+        return;
+    }
+    work.free.swap(0, at);
+    work.a_f.swap(0, at);
+    work.g_f.swap(0, at);
+    for c in 0..nf {
+        work.h_ff.swap(c, at * nf + c);
+    }
+    for row in work.h_ff.chunks_exact_mut(nf) {
+        row.swap(0, at);
+    }
+}
+
+/// The step along the ray `p` to its lowest point, or infinity where it does
+/// not curve: where `p'Hp` is at most `flat` of the terms it is summed from.
+/// A direction the eigenvalues call flat has `p'Hp <= flat |p|^2`, and terms
+/// of at least `|p|^2` where each of its coordinates has a diagonal of 1, so
+/// only one along a coordinate without moments can curve.
+fn lowest_along(work: &QpWork, p: &[f64], flat: f64) -> f64 {
+    let (mut curvature, mut size, mut slope) = (0.0, 0.0, 0.0);
+    for ((pr, gr), row) in p.iter().zip(&work.g_f).zip(work.h_ff.chunks_exact(p.len())) {
+        slope -= pr * gr;
+        for (h, pc) in row.iter().zip(p) {
+            let t = pr * h * pc;
+            curvature += t;
+            size += t.abs();
+        }
+    }
+    if curvature > flat * size && slope > 0.0 {
+        slope / curvature
+    } else {
+        f64::INFINITY
+    }
 }
 
 /// The bound to free so that a vertex off the sum returns to it: the one
@@ -1716,12 +1814,13 @@ fn close_sum(work: &mut QpWork, rhs_eq: f64) {
     work.y[i] = (work.y[i] + left / work.a[i]).clamp(work.lo[i], work.hi[i]);
 }
 
-/// Ratio test along `work.p` on `work.free`. Returns `(alpha, blocker)`;
-/// `alpha` is infinite on a ray that nothing ends.
+/// Ratio test along `work.p` on `work.free`, a whole step or, on a ray, as far
+/// as its lowest point, `ray_end`. Returns `(alpha, blocker)`; `alpha` is
+/// infinite on a ray that nothing ends.
 fn line_search(
     work: &QpWork,
     direct_target: bool,
-    is_ray: bool,
+    ray_end: Option<f64>,
     bland: bool,
 ) -> (f64, Option<(usize, BoundState)>) {
     // A singular block's step is rotated out of its eigenvectors, so each of
@@ -1733,7 +1832,7 @@ fn line_search(
         let p_max = work.free.iter().map(|&i| work.p[i].abs());
         1e-14 * p_max.fold(0.0f64, f64::max)
     };
-    let mut best_alpha = if is_ray { f64::INFINITY } else { 1.0 };
+    let mut best_alpha = ray_end.unwrap_or(1.0);
     let mut blocker: Option<(usize, BoundState)> = None;
     for &i in &work.free {
         let pi = work.p[i];
@@ -1800,6 +1899,8 @@ struct Ray {
     /// Whether its slope is well past the tolerance that made it a ray, so
     /// that where nothing ends it the problem has no minimum.
     clear: bool,
+    /// The step to its lowest point ([`lowest_along`]).
+    end: f64,
 }
 
 enum SubResult {
@@ -1994,17 +2095,13 @@ fn solve_subproblem_psd(
     // - without equality: `nz = nf`, `H_Z = H_FF`, `g_Z = g_F`, `p_0 = 0`;
     // - with equality: Householder `Q` maps `a_F / ||a_F||` to `+- e_0`,
     //   `Z = Q[:, 1..nf]`, `nz = nf - 1`, `p_0 = (r_eq / ||a_F||^2) a_F`.
-    // The reflection mixes the entries of `g`, and leaves each the rounding of
-    // the largest, `mixed`: a coordinate with no moments and out of the sum
-    // reads that much slope and has none.
-    let mut mixed = 0.0;
+    // The reflection mixes the entries of `g`, and leaves each the rounding
+    // `mixed` ([`reflected_rounding`]): nothing on a coordinate out of the sum.
+    let mut mixed = Vec::new();
     let (nz, p0, hh_v, hh_beta, h_z, g_z) = if has_eq {
         let norm = eq_norm2.sqrt();
-        let mut u: Vec<f64> = work.a_f.iter().map(|&x| x / norm).collect();
-        let sigma = if u[0] >= 0.0 { 1.0 } else { -1.0 };
-        u[0] += sigma;
-        let v_norm2: f64 = u.iter().map(|x| x * x).sum();
-        let beta = 2.0 / v_norm2;
+        reflect_about_the_largest(work, norm);
+        let (u, beta) = reflection(&work.a_f, norm);
 
         // `p_0 = (r_eq / eq_norm2) * a_F`
         let scale0 = r_eq / eq_norm2;
@@ -2018,8 +2115,7 @@ fn solve_subproblem_psd(
             }
             *out_r = s;
         }
-        let entries = g_sh.iter().chain(&work.g_f).map(|g| g.abs());
-        mixed = sum_rounding(nf, entries.fold(0.0f64, f64::max));
+        mixed = reflected_rounding(&u, beta, &work.g_f, &g_sh);
         // `Q g_shifted`, then slice `[1..nf]`.
         apply_householder_vec(&u, beta, &mut g_sh);
         let g_z = g_sh[1..].to_vec();
@@ -2113,23 +2209,34 @@ fn solve_subproblem_psd(
             .filter(curved)
             .map(|k| proj[k].abs() * sum_rounding(nz, max_eig / evals[k]));
         let leaked: f64 = leaks.sum();
-        let mut d_null = vec![0.0; nz];
-        let mut null_norm2 = 0.0;
+        let mut down = Vec::new();
         let mut clear = false;
         for j in (0..nz).filter(|j| !curved(j)) {
             let (slope, size) = (proj[j].abs(), size(j));
+            let entries = mixed.iter().skip(1).enumerate();
+            let mixed: f64 = entries.map(|(r, m)| evecs[r * nz + j].abs() * m).sum();
             if slight.is_infinite() || slope <= slight * size + mixed + leaked {
                 continue;
             }
             clear |= slope > STEEP * size + mixed + leaked;
-            let coeff = -proj[j];
-            null_norm2 += coeff * coeff;
-            for r in 0..nz {
-                d_null[r] += coeff * evecs[r * nz + j];
-            }
+            down.push(j);
         }
-        if null_norm2 > 0.0 {
-            (d_null, Some(Ray { clear }))
+        if !down.is_empty() {
+            // The ray's length is free: a slope too slight for its square, or
+            // for the step to a bound, to be a double is read in larger units.
+            let steepest = down.iter().fold(0.0f64, |m, &j| m.max(proj[j].abs()));
+            let mut unit = 1.0;
+            while steepest * unit < LEAST_SLOPE {
+                unit /= LEAST_SLOPE;
+            }
+            let mut d_null = vec![0.0; nz];
+            for j in down {
+                let coeff = -proj[j] * unit;
+                for r in 0..nz {
+                    d_null[r] += coeff * evecs[r * nz + j];
+                }
+            }
+            (d_null, Some((clear, eig_tol)))
         } else {
             // Minimum-norm pseudoinverse step in range of `H_Z`.
             let mut q = vec![0.0; nz];
@@ -2165,6 +2272,11 @@ fn solve_subproblem_psd(
     for (r, &i) in work.free.iter().enumerate() {
         work.p[i] = p_f[r];
     }
+
+    let ray = ray.map(|(clear, flat)| Ray {
+        clear,
+        end: lowest_along(work, &p_f, flat),
+    });
 
     // Equality multiplier `mu = a_F^T (g_F + H_FF p_F) / ||a_F||^2`.
     let mu = if has_eq {

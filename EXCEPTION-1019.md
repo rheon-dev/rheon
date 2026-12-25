@@ -12,7 +12,7 @@ field is added and no schema moves.
 What may move, from the first solve after the load: `coef`, `pred_*` and what is read from the residuals, where
 features are collinear or nearly so. The start changes for two features correlated above about 0.99999 (or, under `ridge_scale="sum"` or
 without an intercept, for features whose means are some hundreds of times their spreads); the answer changes only much
-nearer to collinear, in the review's 5,220 pairs of solves at a smallest eigenvalue under about `1e-11`. And under
+nearer to collinear, in the review's 5,280 pairs of solves at a smallest eigenvalue under about `1e-11`. And under
 `ridge_scale="sum"` with a ridge of 0 the count `solve_failures`, which now counts each solve of a singular
 system, as `"mean"` does.
 What continues: every other bounded fit, to the bit, and every fit without bounds or a fixed sum. One start above
