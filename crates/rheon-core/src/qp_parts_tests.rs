@@ -1232,3 +1232,23 @@ fn a_component_at_the_steps_noise_blocks_nothing() {
         (0.5, Some((1, BoundState::Upper)))
     );
 }
+
+/// Of bounds reached at the same step the first scanned blocks, and only
+/// under Bland's rule does a lower index take its place; a later, farther
+/// bound is no tie however short the steps.
+#[test]
+fn a_tie_in_the_ratio_test_keeps_the_first_bound() {
+    // Both already on their bounds: each blocks at 0.
+    let w = step_work(&[0.0, 0.0], &[1.0, 1.0], &[-1.0; 2], &[0.0, 0.0]);
+    assert_eq!(
+        line_search(&w, false, false, false),
+        (0.0, Some((0, BoundState::Upper)))
+    );
+    // Scanned 1 then 0: steps of 1e-8 and 2e-8 are not a tie.
+    let mut w = step_work(&[0.0, 0.0], &[1.0, 1.0], &[-1.0; 2], &[2e-8, 1e-8]);
+    w.free = vec![1, 0];
+    assert_eq!(
+        line_search(&w, false, false, true),
+        (1e-8, Some((1, BoundState::Upper)))
+    );
+}

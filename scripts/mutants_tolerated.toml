@@ -3176,3 +3176,24 @@ kind = "loop"
 why = """the direct solve's refinement of the sum ends where what is left is \
 within this rounding or did not halve; with the rounding negative and \
 nothing left, each pass adds 0 and halves 0, for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_subproblem"
+mutation = "replace && with ||"
+line_has = "if !(aw > 0.0 && aw.is_finite()) {"
+kind = "input-bound"
+why = """the two part only where `aw = a' H^-1 a` overflows, which needs an \\
+unscaled Hessian near 4e-309, past what moments of features within the input \\
+bound give. `mu` is then 0 or NaN; on the three cases built at that size both \\
+answered `Failed` after the same 5 iterations"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_subproblem"
+mutation = "replace += with -="
+line_has = "eq_size += t.abs();"
+kind = "loop"
+why = """with held coordinates in the sum the size of its terms can turn \\
+negative, and so its rounding: where nothing is left of the sum, each pass of \\
+the refinement then adds 0 and halves 0, for ever"""

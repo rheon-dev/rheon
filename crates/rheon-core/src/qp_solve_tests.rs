@@ -1585,3 +1585,35 @@ fn a_small_coordinate_of_the_answer_is_kept() {
     assert_eq!(got.out.status, QpStatus::Converged);
     assert_eq!(got.x, x0);
 }
+
+/// A coefficient whose square underflows leaves the free set with no sum to
+/// solve for: it is solved without one, not refused.
+#[test]
+fn a_sum_weight_too_small_to_square_is_solved_without_it() {
+    let h = [1.0, 0.0, 0.0, 1.0];
+    let eq = Some((&[1.0, 1e-170][..], 1.0));
+    let got = solve(&h, &[0.0, 0.5], &[1.0, -INF], &[1.0, INF], eq, &[1.0, 0.0]);
+    assert_eq!(got.out.status, QpStatus::Converged, "{:?}", got.x);
+    assert_eq!(got.x, [1.0, 0.5]);
+}
+
+/// The rounding of the sum in a direct solve is that of its terms, the held
+/// ones among them.
+#[test]
+fn a_sum_met_mostly_by_held_coordinates_is_solved() {
+    // x0 is held at 0.3 and counts 3e8 of the sum, so the sum is met to
+    // about 1e-7, which is 1e-4 of x1.
+    #[rustfmt::skip]
+    let h = [
+        3_959_980_241_627.591_3, -3.472_966_542_556_455_8,
+        -3.472_966_542_556_455_8, 3.045_847_673_411_407_6e-12,
+    ];
+    let c = [7_879.088_206_144_697, 13_964.321_110_010_012];
+    let a = [1e9, 0.001];
+    let rhs = 300_000_000.000_3;
+    let (lo, hi) = ([0.3, 0.0], [0.3, 1.0]);
+    let got = solve(&h, &c, &lo, &hi, Some((&a, rhs)), &[0.3, 0.3]);
+    assert_eq!(got.out.status, QpStatus::Converged, "{:?}", got.x);
+    assert_eq!(got.x[0], 0.3);
+    assert!((got.x[1] - 0.3).abs() < 1e-3, "{:?}", got.x);
+}

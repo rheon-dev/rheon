@@ -203,3 +203,20 @@ line_has = "if r > 0.0 {"
 why = """at `r == 0` the mutant takes `max(worst, 0 / (GRAD_TOL g_abs))`, which \\
 is `worst`: 0 does not raise it, and where `g_abs` is 0 too the quotient is \\
 NaN, which `f64::max` passes over"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/qp.rs"
+function = "line_search"
+mutation = "replace < with <="
+line_has = "|| ((a - best_alpha).abs() <= 1e-15 * best_alpha && bland && i < prev)"
+columns = [84]
+why = """`prev` is a coordinate already scanned and `work.free` lists each \\
+once, so `i == prev` never holds"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_subproblem"
+mutation = "replace > with >="
+line_has = "if !(aw > 0.0 && aw.is_finite()) {"
+why = """the two part only at `aw == 0`, where `mu = (..) / aw` on the next \\
+lines is infinite or NaN and returns `Failed` there instead"""
