@@ -1,0 +1,76 @@
+crates/rheon-core/src/sgt.rs:205:5: replace sgt_tree_struct_bytes -> u64 with 0
+crates/rheon-core/src/sgt.rs:205:5: replace sgt_tree_struct_bytes -> u64 with 1
+crates/rheon-core/src/sgt.rs:205:38: replace + with - in sgt_tree_struct_bytes
+crates/rheon-core/src/sgt.rs:205:38: replace + with * in sgt_tree_struct_bytes
+crates/rheon-core/src/sgt.rs:306:9: replace <impl From<f64> for RowHessian>::from -> Self with Default::default()  # unviable
+crates/rheon-core/src/sgt.rs:320:9: replace RowHessian::of_class -> Self with Default::default()  # unviable
+crates/rheon-core/src/sgt.rs:320:19: replace * with + in RowHessian::of_class
+crates/rheon-core/src/sgt.rs:320:19: replace * with / in RowHessian::of_class
+crates/rheon-core/src/sgt.rs:320:26: replace - with + in RowHessian::of_class
+crates/rheon-core/src/sgt.rs:320:26: replace - with / in RowHessian::of_class
+crates/rheon-core/src/sgt.rs:321:25: replace >= with < in RowHessian::of_class
+crates/rheon-core/src/sgt.rs:324:33: replace > with == in RowHessian::of_class
+crates/rheon-core/src/sgt.rs:324:33: replace > with < in RowHessian::of_class
+crates/rheon-core/src/sgt.rs:331:9: replace RowHessian::of_two_classes -> Self with Default::default()  # unviable
+crates/rheon-core/src/sgt.rs:332:19: replace * with + in RowHessian::of_two_classes
+crates/rheon-core/src/sgt.rs:332:19: replace * with / in RowHessian::of_two_classes
+crates/rheon-core/src/sgt.rs:332:26: replace - with + in RowHessian::of_two_classes
+crates/rheon-core/src/sgt.rs:332:26: replace - with / in RowHessian::of_two_classes
+crates/rheon-core/src/sgt.rs:333:25: replace >= with < in RowHessian::of_two_classes
+crates/rheon-core/src/sgt.rs:336:41: replace > with == in RowHessian::of_two_classes
+crates/rheon-core/src/sgt.rs:336:41: replace > with < in RowHessian::of_two_classes
+crates/rheon-core/src/sgt.rs:339:21: replace * with + in RowHessian::of_two_classes
+crates/rheon-core/src/sgt.rs:339:21: replace * with / in RowHessian::of_two_classes
+crates/rheon-core/src/sgt.rs:340:23: replace * with + in RowHessian::of_two_classes
+crates/rheon-core/src/sgt.rs:340:23: replace * with / in RowHessian::of_two_classes
+crates/rheon-core/src/sgt.rs:346:9: replace RowHessian::by_direction -> Self with Default::default()  # unviable
+crates/rheon-core/src/sgt.rs:354:5: replace bound_from_margin -> f64 with 0.0
+crates/rheon-core/src/sgt.rs:354:5: replace bound_from_margin -> f64 with 1.0
+crates/rheon-core/src/sgt.rs:354:5: replace bound_from_margin -> f64 with -1.0
+crates/rheon-core/src/sgt.rs:355:10: replace < with == in bound_from_margin
+crates/rheon-core/src/sgt.rs:355:10: replace < with > in bound_from_margin
+crates/rheon-core/src/sgt.rs:359:29: replace / with % in bound_from_margin
+crates/rheon-core/src/sgt.rs:359:29: replace / with * in bound_from_margin
+crates/rheon-core/src/sgt.rs:359:24: replace * with + in bound_from_margin
+crates/rheon-core/src/sgt.rs:359:24: replace * with / in bound_from_margin
+crates/rheon-core/src/sgt.rs:359:36: replace * with + in bound_from_margin
+crates/rheon-core/src/sgt.rs:359:36: replace * with / in bound_from_margin
+crates/rheon-core/src/sgt.rs:380:9: replace GradHessStats::update with ()
+crates/rheon-core/src/sgt.rs:387:9: replace GradHessStats::take -> f64 with 0.0
+crates/rheon-core/src/sgt.rs:387:9: replace GradHessStats::take -> f64 with 1.0
+crates/rheon-core/src/sgt.rs:387:9: replace GradHessStats::take -> f64 with -1.0
+crates/rheon-core/src/sgt.rs:460:9: replace GradHessStats::curvature -> f64 with 0.0
+crates/rheon-core/src/sgt.rs:460:9: replace GradHessStats::curvature -> f64 with 1.0
+crates/rheon-core/src/sgt.rs:460:9: replace GradHessStats::curvature -> f64 with -1.0
+crates/rheon-core/src/sgt.rs:461:39: replace >= with < in GradHessStats::curvature
+crates/rheon-core/src/sgt.rs:461:24: replace + with - in GradHessStats::curvature
+crates/rheon-core/src/sgt.rs:461:24: replace + with * in GradHessStats::curvature
+crates/rheon-core/src/sgt.rs:464:17: replace * with + in GradHessStats::curvature
+crates/rheon-core/src/sgt.rs:464:17: replace * with / in GradHessStats::curvature
+crates/rheon-core/src/sgt.rs:473:9: replace GradHessStats::delta_pred -> f64 with 0.0
+crates/rheon-core/src/sgt.rs:473:9: replace GradHessStats::delta_pred -> f64 with 1.0
+crates/rheon-core/src/sgt.rs:473:9: replace GradHessStats::delta_pred -> f64 with -1.0
+crates/rheon-core/src/sgt.rs:473:44: replace < with == in GradHessStats::delta_pred
+crates/rheon-core/src/sgt.rs:473:44: replace < with > in GradHessStats::delta_pred
+crates/rheon-core/src/sgt.rs:474:47: replace + with - in GradHessStats::delta_pred
+crates/rheon-core/src/sgt.rs:474:47: replace + with * in GradHessStats::delta_pred
+crates/rheon-core/src/sgt.rs:474:32: replace + with - in GradHessStats::delta_pred
+crates/rheon-core/src/sgt.rs:474:32: replace + with * in GradHessStats::delta_pred
+crates/rheon-core/src/sgt.rs:594:30: replace > with == in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:594:30: replace > with < in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:595:30: replace > with == in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:595:30: replace > with < in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:597:15: replace == with != in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:598:29: replace + with - in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:598:29: replace + with * in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:598:15: replace * with + in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:598:15: replace * with / in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:598:49: replace * with + in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:598:49: replace * with / in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:598:39: replace * with + in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:598:39: replace * with / in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:598:35: replace * with + in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:598:35: replace * with / in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:598:44: replace + with - in GradHessStats::loss_change
+crates/rheon-core/src/sgt.rs:1483:33: delete field up from struct GradHessStats expression in SgtTreeParams::asked
+crates/rheon-core/src/sgt.rs:1483:37: delete field down from struct GradHessStats expression in SgtTreeParams::asked
