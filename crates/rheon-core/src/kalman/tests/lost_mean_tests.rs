@@ -84,3 +84,39 @@ fn no_row_counts_nothing_and_no_calibration_reads_a_mean_of_one() {
     assert_eq!(filter(true).gate_size(0), Some(0.0));
     assert_eq!(filter(false).own_mean_weight(0), 1.0);
 }
+
+/// 40 rows of a millionth of the weight of the two after them count as those
+/// two at the mean now, so the gate is shut; a gap that loses the mean leaves
+/// 42 rows as they were counted, which would open it. No row has come, so it
+/// stays shut, by its ratio and in the state, until rows of the new weight
+/// open it.
+#[test]
+fn a_gap_opens_no_gate_the_mean_held_shut() {
+    for unit in UNITS.iter().filter(|u| **u > 1e-90) {
+        let mut m = learned(42, *unit, |i| if i < 40 { 1e-6 } else { 1.0 });
+        m.set_inflation_limit(std::f64::consts::SQRT_2);
+        let ratio = |m: &Kalman| {
+            let mut out = Vec::new();
+            assert!(m.bound_gate_into(&mut out));
+            out[0]
+        };
+        assert!(m.gate_size(0).is_some_and(|n| n < 4.0), "{unit:e}");
+        assert!(ratio(&m) >= std::f64::consts::SQRT_2);
+        for gap in [10.0, 1e9, 1.0] {
+            m.step(&[0.3, 0.1, -0.2], &[None], gap, *unit);
+            assert!(m.gate.start.is_closed(0), "{unit:e} gap {gap}");
+            assert!(
+                ratio(&m) >= std::f64::consts::SQRT_2,
+                "{unit:e} gap {gap}: {}",
+                ratio(&m)
+            );
+        }
+        let mut s = 3u64;
+        for _ in 0..12 {
+            let x: Vec<f64> = (0..3).map(|_| normal(&mut s)).collect();
+            m.step(&x, &[Some(x[0] - x[1] + normal(&mut s))], 1.0, *unit);
+        }
+        assert!(!m.gate.start.is_closed(0), "{unit:e}");
+        assert_eq!(ratio(&m), 1.0);
+    }
+}

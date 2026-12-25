@@ -2,8 +2,9 @@
 
 **The change.** Two readings of the batch fit that a start is judged by. (1064) The check that the rows tell each input
 from `omega` scales the information to a unit diagonal without a product of two diagonal entries that can leave the
-doubles. (1065) A FIGARCH lag weight that rounding leaves below 0 is read as 0, as the filter reads it, where the largest
-square of the start's rows makes it more than a part in 10^10 of `omega`.
+doubles. (1065) A FIGARCH lag weight that rounding leaves below 0 is read as 0, as the filter reads it, at a point inside
+the parameters' region (outside it, where the optimizer's curvature is probed, a weight is truly below 0 and is left as
+2.2.0 left it), and where the largest square of the start's rows makes it more than a part in 10^10 of `omega`.
 
 **Which saved models.** `garch` saved while it still waits for its start, with inputs (1064) or under `vol="figarch"`
 (1065). A model that has started reads neither. The layout is unchanged and no state is refused.

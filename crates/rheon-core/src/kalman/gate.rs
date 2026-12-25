@@ -299,10 +299,20 @@ impl Kalman {
     /// `sqrt(1 + e / (n - e - 1))` of target `j` at the size of its own rows
     /// while its gate is closed (the module doc), `None` once it is open or
     /// where there is none. `O(k)`.
+    ///
+    /// With the mean weight lost ([`Self::own_mean_weight`]) the size is the
+    /// rows as they were counted, which can pass what the mean allowed: light
+    /// rows ahead of heavy ones count whole and are worth nothing beside
+    /// them. Only a gap with no row loses the mean, and no row is no reason
+    /// to open, so the ratio is then no less than the limit it was shut at.
     pub(super) fn start_ratio(&self, j: usize) -> Option<f64> {
         let n = self.gate_size(j)?;
-        let e = self.gate_count(self.covariance_of(j));
-        Some(crate::bound_ratio(e, n))
+        let ratio = crate::bound_ratio(self.gate_count(self.covariance_of(j)), n);
+        Some(if self.own_mean_weight(j).is_nan() {
+            ratio.max(self.gate.start.limit())
+        } else {
+            ratio
+        })
     }
 
     /// Count a row of `weight` target `j` learned, its own weight already
@@ -355,7 +365,8 @@ impl Kalman {
             let e = self.gate_count(pi);
             for j in self.targets_of(pi) {
                 let (mean, held) = (self.own_mean_weight(j), self.held_rows(j));
-                if self.gate.start.opens(j, e, mean, held) {
+                // Not by a gap that lost the mean ([`Self::start_ratio`]).
+                if !mean.is_nan() && self.gate.start.opens(j, e, mean, held) {
                     self.gate.open(j);
                 }
             }

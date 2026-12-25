@@ -160,7 +160,48 @@ fn a_pivot_is_left_out_at_the_floor_and_kept_over_it() {
     }
 }
 
-fn start(rows: &[[f64; 2]]) -> StartFit {
+/// `t` at which `1 − r² − t²`, taken in that order, is the floor to the bit,
+/// and one just over it.
+fn at_the_floor(r: f64) -> [f64; 2] {
+    let left = 1.0 - r * r;
+    let t = (left - PIVOT_FLOOR).sqrt();
+    assert_eq!((left - t * t).to_bits(), PIVOT_FLOOR.to_bits());
+    let over = 0.5 * t;
+    assert!(left - over * over > PIVOT_FLOOR);
+    [t, over]
+}
+
+/// A pivot of exactly the floor is not over it, for a direction of the other
+/// three and for `d` itself.
+#[test]
+fn a_pivot_of_exactly_the_floor_is_left_out() {
+    let mut r = (1.0 - PIVOT_FLOOR).sqrt();
+    while 1.0 - r * r <= PIVOT_FLOOR {
+        r = r.next_down();
+    }
+    let unit = |pairs: &[(usize, usize, f64)]| {
+        let mut h = [0.0; 16];
+        (0..4).for_each(|i| h[i * 5] = 1.0);
+        for &(i, j, v) in pairs {
+            (h[i * 4 + j], h[j * 4 + i]) = (v, v);
+        }
+        h
+    };
+    let [at, over] = at_the_floor(r);
+    // `φ` keeps the floor beside `β` and `ω`, and holds 1e-6 of `d`: taken
+    // in, it would leave `d` 0.99 of its information.
+    for (t, own) in [(at, 1.0), (over, 0.99)] {
+        let got = figarch_d_se(&unit(&[(1, 3, r), (0, 1, t), (1, 2, 1e-6)]), 1.0);
+        assert!((got * got * own - 1.0).abs() < 1e-5, "{t:e}: {got}");
+    }
+    // `d` keeps the floor beside `β`, of which `φ` is the copy, and `ω`.
+    for (t, some) in [(at, false), (over, true)] {
+        let h = unit(&[(1, 3, 1.0), (1, 2, r), (2, 3, r), (0, 2, t)]);
+        assert_eq!(figarch_d_se(&h, 1.0).is_finite(), some, "{t:e}");
+    }
+}
+
+fn start(rows: &[[f64; 2]], truncation: usize) -> StartFit {
     let v = mean_square(rows);
     let bc = backcast(rows);
     fit(
@@ -168,7 +209,7 @@ fn start(rows: &[[f64; 2]]) -> StartFit {
         GarchDist::Normal,
         false,
         false,
-        100,
+        truncation,
         rows,
         &[],
         bc,
@@ -181,22 +222,23 @@ fn start(rows: &[[f64; 2]]) -> StartFit {
 /// falls by 1e-5 half way: the fit goes to `φ = β = 0`, and each such start
 /// is read alike.
 #[test]
-#[ignore = "extended: 168 FIGARCH fits of 500 to 2,000 rows"]
+#[ignore = "extended: 192 FIGARCH fits of 500 to 2,000 rows, 24 of them at 1,000 lags"]
 fn starts_at_phi_equal_to_beta_are_read_alike() {
-    for (name, theta, n, fall) in [
-        ("ordinary", [0.1, 0.2, 0.45, 0.4], 2_000, 1.0),
-        ("ordinary", [0.1, 0.2, 0.45, 0.4], 500, 1.0),
-        ("pure", [0.1, 0.0, 0.45, 0.0], 2_000, 1.0),
-        ("pure", [0.1, 0.0, 0.45, 0.0], 500, 1.0),
-        ("equal", [0.1, 0.2, 0.45, 0.2], 2_000, 1.0),
-        ("no effect", [1.0, 0.0, 0.0, 0.0], 1_000, 1.0),
-        ("falling", [0.1, 0.2, 0.45, 0.4], 2_000, 1e-5),
+    for (name, theta, n, fall, lags) in [
+        ("ordinary", [0.1, 0.2, 0.45, 0.4], 2_000, 1.0, 100),
+        ("ordinary", [0.1, 0.2, 0.45, 0.4], 500, 1.0, 100),
+        ("pure", [0.1, 0.0, 0.45, 0.0], 2_000, 1.0, 100),
+        ("pure", [0.1, 0.0, 0.45, 0.0], 500, 1.0, 100),
+        ("equal", [0.1, 0.2, 0.45, 0.2], 2_000, 1.0, 100),
+        ("no effect", [1.0, 0.0, 0.0, 0.0], 1_000, 1.0, 100),
+        ("falling", [0.1, 0.2, 0.45, 0.4], 2_000, 1e-5, 100),
+        ("falling", [0.1, 0.2, 0.45, 0.4], 2_000, 1e-5, 1_000),
     ] {
         let (mut meets, mut served, mut lost) = (0, 0, 0);
         for seed in 0..24 {
             let mut rows = series(theta, n, 1 + seed);
             rows[n / 2..].iter_mut().for_each(|r| r[0] *= fall);
-            let got = start(&rows);
+            let got = start(&rows, lags);
             let se = got.d_se.unwrap();
             let same = (got.theta[1] - got.theta[3]).abs() < 1e-6;
             meets += usize::from(same);
@@ -204,8 +246,8 @@ fn starts_at_phi_equal_to_beta_are_read_alike() {
             lost += usize::from(same && !se.is_finite());
         }
         println!(
-            "STARTS {name} {n}: {meets} at phi = beta, {served} pass, {lost} without an error, of 24"
+            "STARTS {name} {n} rows {lags} lags: {meets} at phi = beta, {served} pass, {lost} without an error, of 24"
         );
-        assert_eq!(lost, 0, "{name} {n}");
+        assert_eq!(lost, 0, "{name} {n} {lags}");
     }
 }
