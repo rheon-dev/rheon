@@ -452,3 +452,68 @@ fn a_start_with_a_level_below_zero_holds_on() {
     }
     assert!(m.starting(), "{:?}", m.level());
 }
+
+/// A heuristic start whose trend alone overflows is not taken: the slope a
+/// value is finite, and past the doubles a clock unit where the season's
+/// step is tiny.
+#[test]
+fn a_start_whose_trend_alone_overflows_holds_on() {
+    let c = HoltCfg {
+        period: 1e-300,
+        ..heuristic_of(HoltSeason::Add, 2)
+    };
+    let mut m = Holt::new(c).unwrap();
+    let rows = m.cfg.start_rows();
+    let step = m.cfg.first_step();
+    let y: Vec<f64> = (0..rows).map(|i| 1e98 * i as f64).collect();
+    let phase: Vec<u32> = (0..rows).map(|i| (i % 2) as u32).collect();
+    let at: Vec<f64> = (1..=rows).map(|i| i as f64 * step).collect();
+    let (level, trend, season, _) = heuristic(&y, &phase, &at, HoltSeason::Add, 2, step);
+    assert!(level.is_finite() && !trend.is_finite(), "{level} {trend}");
+    assert!(season.iter().all(|v| v.is_finite()), "{season:?}");
+    for v in &y {
+        m.step(&[], &[Some(*v)], step, 1.0);
+    }
+    assert!(m.starting(), "{:?} {:?}", m.level(), m.trend());
+}
+
+/// The heuristic start of an even season on curved values is its
+/// definition: the centred moving average `(½y₋₂ + y₋₁ + y₀ + y₁ + ½y₂)/4`,
+/// each phase's mean departure from it less the mean of those, and the line
+/// through the first ten averages, read one step before the first.
+#[test]
+fn an_even_seasons_start_reads_the_centred_average() {
+    let n = 20;
+    let y: Vec<f64> = (0..n)
+        .map(|i| 100.0 + 0.3 * (i * i) as f64 + [5.0, -2.0, 1.0, -4.0][i % 4])
+        .collect();
+    let phase: Vec<u32> = (0..n).map(|i| (i % 4) as u32).collect();
+    let at: Vec<f64> = (1..=n).map(|i| i as f64).collect();
+    let average = |i: usize| (0.5 * y[i - 2] + y[i - 1] + y[i] + y[i + 1] + 0.5 * y[i + 2]) / 4.0;
+    let mut season = [0.0; 4];
+    let mut count = [0.0; 4];
+    for i in 2..n - 2 {
+        season[i % 4] += y[i] - average(i);
+        count[i % 4] += 1.0;
+    }
+    let mut season: Vec<f64> = (0..4).map(|p| season[p] / count[p]).collect();
+    let mean = season.iter().sum::<f64>() / 4.0;
+    season.iter_mut().for_each(|v| *v -= mean);
+    // The line through (x, average) for x = 1..10.
+    let ten: Vec<f64> = (2..12).map(average).collect();
+    let ybar = ten.iter().sum::<f64>() / 10.0;
+    let slope = ten
+        .iter()
+        .enumerate()
+        .map(|(i, v)| (i as f64 - 4.5) * v)
+        .sum::<f64>()
+        / 82.5;
+    let level = ybar - slope * 5.5;
+    let got = heuristic(&y, &phase, &at, HoltSeason::Add, 4, 1.0);
+    let near = |a: f64, b: f64| (a - b).abs() <= 1e-10 * (1.0 + b.abs());
+    assert!(near(got.0, level), "level {} {level}", got.0);
+    assert!(near(got.1, slope), "slope {} {slope}", got.1);
+    for (g, w) in got.2.iter().zip(&season) {
+        assert!(near(*g, *w), "season {:?} {season:?}", got.2);
+    }
+}

@@ -121,3 +121,69 @@ mutation = "delete -"
 line_has = """let filled = |t: f64, h: f64| -(-(t / h) * std::f64::consts::LN_2).exp_m1() * h;"""
 columns = [39]
 why = """`filled` is read only in a ratio of two of its values, where its sign cancels"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "HoltCfg::validate_forms"
+mutation = "replace < with <="
+line_has = """if !self.seasonal_half_life.is_infinite() || self.seasonal_half_life < 0.0 {"""
+columns = [82]
+why = """`<` and `<=` differ only at 0, which is finite, so the first test already
+refuses it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Holt::phase"
+mutation = "replace || with &&"
+line_has = """if self.cfg.season == HoltSeason::None || m == 0 {"""
+columns = [48]
+why = """a config with a season of no values, or values without a season, is refused,
+so both tests hold together"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Holt::fixed_predict"
+mutation = "replace > with >="
+line_has = """if per > 0 {"""
+columns = [24]
+why = """at `per == 0` there are no horizons: the slice is empty and `forecasts_into`
+loops over none"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Holt::fixed_step"
+mutation = "replace > with >="
+line_has = """if per > 0 {"""
+columns = [24]
+why = """at `per == 0` there are no horizons: the slice is empty and `forecasts_into`
+loops over none"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Holt::holds_enough"
+mutation = "replace / with *"
+line_has = """let v = (1..=(n / 5).min(m - 1))"""
+columns = [25]
+why = """`find` keeps only a `v` whose `start_rows_of(v)` is at most `n`, which is at
+least `5v`, and `n` is short of `start_rows_of(m)` here, so a looser bound
+finds the same `v`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Holt::holds_enough"
+mutation = "replace - with +"
+line_has = """let v = (1..=(n / 5).min(m - 1))"""
+columns = [36]
+why = """`find` keeps only a `v` whose `start_rows_of(v)` is at most `n`, which is at
+least `5v`, and `n` is short of `start_rows_of(m)` here, so a looser bound
+finds the same `v`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Holt::holds_enough"
+mutation = "replace - with /"
+line_has = """let v = (1..=(n / 5).min(m - 1))"""
+columns = [36]
+why = """`find` keeps only a `v` whose `start_rows_of(v)` is at most `n`, which is at
+least `5v`, and `n` is short of `start_rows_of(m)` here, so a looser bound
+finds the same `v`"""
