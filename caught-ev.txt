@@ -137,3 +137,4 @@ crates/rheon-core/src/gw_metrics.rs:483:68: replace < with <= in GwState::wald
 crates/rheon-core/src/gw_metrics.rs:483:68: replace < with == in GwState::wald
 crates/rheon-core/src/held_median.rs:312:27: replace || with && in Tree::quantile
 crates/rheon-core/src/hoeffding_tree_classifier/split.rs:88:28: replace > with >= in mean_sd_of
+crates/rheon-core/src/qp.rs:912:25: replace > with >= in solve_with_fixed_columns
