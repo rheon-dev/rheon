@@ -206,8 +206,11 @@ functions or window operators, outside the `Moves:` grammar.
     residual is close to the fit it moves by some tens of times what the fit
     does. On a target near 1e9, whose doubles are 1.2e-7 apart, a prediction
     may be off by 2e-5 where 2.2.0's was by 2e-6, under a thousandth of its
-    standard error at noise of size 1; subtract such a level first if that
-    matters.
+    standard error at noise of size 1. In 10 of 400 streams there a residual
+    kept sat within that rounding of a bucket's edge, was counted in the next
+    bucket, and moved predictions for some tens of rows by more, at worst by
+    1.6e-3, 0.025 of a standard error (2.2.0: one stream, 1.3e-4). Subtract
+    such a level first if that matters.
   - The prediction is null, with `withheld_reason` `not_identified`, until
     Kish's size reaches about two rows a coefficient. The first rows of every
     stream wait a few rows longer than they did; under a half-life below about
