@@ -17,67 +17,12 @@ crates/rheon-core/src/dist_fit/nig.rs:102:5: replace shape -> (f64, f64, f64, f6
 crates/rheon-core/src/dist_fit/nig.rs:102:5: replace shape -> (f64, f64, f64, f64) with (-1.0, 1.0, 1.0, 0.0)
 crates/rheon-core/src/dist_fit/nig.rs:102:5: replace shape -> (f64, f64, f64, f64) with (-1.0, 1.0, 1.0, 1.0)
 crates/rheon-core/src/dist_fit/nig.rs:102:5: replace shape -> (f64, f64, f64, f64) with (-1.0, 1.0, 1.0, -1.0)
-crates/rheon-core/src/dist_fit/nig.rs:102:5: replace shape -> (f64, f64, f64, f64) with (-1.0, 1.0, -1.0, 0.0)
-crates/rheon-core/src/dist_fit/nig.rs:102:5: replace shape -> (f64, f64, f64, f64) with (-1.0, 1.0, -1.0, 1.0)
-crates/rheon-core/src/dist_fit/nig.rs:102:5: replace shape -> (f64, f64, f64, f64) with (-1.0, 1.0, -1.0, -1.0)
 crates/rheon-core/src/dist_fit/nig.rs:102:5: replace shape -> (f64, f64, f64, f64) with (-1.0, -1.0, 0.0, 0.0)
 crates/rheon-core/src/dist_fit/nig.rs:102:5: replace shape -> (f64, f64, f64, f64) with (-1.0, -1.0, 0.0, 1.0)
 crates/rheon-core/src/dist_fit/nig.rs:102:5: replace shape -> (f64, f64, f64, f64) with (-1.0, -1.0, 0.0, -1.0)
 crates/rheon-core/src/dist_fit/nig.rs:102:5: replace shape -> (f64, f64, f64, f64) with (-1.0, -1.0, 1.0, 0.0)
 crates/rheon-core/src/dist_fit/nig.rs:102:5: replace shape -> (f64, f64, f64, f64) with (-1.0, -1.0, 1.0, 1.0)
 crates/rheon-core/src/dist_fit/nig.rs:102:5: replace shape -> (f64, f64, f64, f64) with (-1.0, -1.0, 1.0, -1.0)
-crates/rheon-core/src/dist_fit/nig.rs:102:5: replace shape -> (f64, f64, f64, f64) with (-1.0, -1.0, -1.0, 0.0)
-crates/rheon-core/src/dist_fit/nig.rs:102:5: replace shape -> (f64, f64, f64, f64) with (-1.0, -1.0, -1.0, 1.0)
-crates/rheon-core/src/dist_fit/nig.rs:102:5: replace shape -> (f64, f64, f64, f64) with (-1.0, -1.0, -1.0, -1.0)
-crates/rheon-core/src/dist_fit/nig.rs:105:32: replace / with % in shape
-crates/rheon-core/src/dist_fit/nig.rs:105:32: replace / with * in shape
-crates/rheon-core/src/dist_fit/nig.rs:111:5: replace standard -> (f64, f64, f64) with (0.0, 0.0, 0.0)
-crates/rheon-core/src/dist_fit/nig.rs:111:5: replace standard -> (f64, f64, f64) with (0.0, 0.0, 1.0)
-crates/rheon-core/src/dist_fit/nig.rs:111:5: replace standard -> (f64, f64, f64) with (0.0, 0.0, -1.0)
-crates/rheon-core/src/dist_fit/nig.rs:111:5: replace standard -> (f64, f64, f64) with (0.0, 1.0, 0.0)
-crates/rheon-core/src/dist_fit/nig.rs:111:5: replace standard -> (f64, f64, f64) with (0.0, 1.0, 1.0)
-crates/rheon-core/src/dist_fit/nig.rs:111:5: replace standard -> (f64, f64, f64) with (0.0, 1.0, -1.0)
-crates/rheon-core/src/dist_fit/nig.rs:111:5: replace standard -> (f64, f64, f64) with (0.0, -1.0, 0.0)
-crates/rheon-core/src/dist_fit/nig.rs:111:5: replace standard -> (f64, f64, f64) with (0.0, -1.0, 1.0)
-crates/rheon-core/src/dist_fit/nig.rs:111:5: replace standard -> (f64, f64, f64) with (0.0, -1.0, -1.0)
-crates/rheon-core/src/dist_fit/nig.rs:111:5: replace standard -> (f64, f64, f64) with (1.0, 0.0, 0.0)
-crates/rheon-core/src/dist_fit/nig.rs:111:5: replace standard -> (f64, f64, f64) with (1.0, 0.0, 1.0)
-crates/rheon-core/src/dist_fit/nig.rs:111:5: replace standard -> (f64, f64, f64) with (1.0, 0.0, -1.0)
-crates/rheon-core/src/dist_fit/nig.rs:111:5: replace standard -> (f64, f64, f64) with (1.0, 1.0, 0.0)
-crates/rheon-core/src/dist_fit/nig.rs:111:5: replace standard -> (f64, f64, f64) with (1.0, 1.0, 1.0)
-crates/rheon-core/src/dist_fit/nig.rs:111:5: replace standard -> (f64, f64, f64) with (1.0, 1.0, -1.0)
-crates/rheon-core/src/dist_fit/nig.rs:111:5: replace standard -> (f64, f64, f64) with (1.0, -1.0, 0.0)
-crates/rheon-core/src/dist_fit/nig.rs:111:5: replace standard -> (f64, f64, f64) with (1.0, -1.0, 1.0)
-crates/rheon-core/src/dist_fit/nig.rs:111:5: replace standard -> (f64, f64, f64) with (1.0, -1.0, -1.0)
-crates/rheon-core/src/dist_fit/nig.rs:111:5: replace standard -> (f64, f64, f64) with (-1.0, 0.0, 0.0)
-crates/rheon-core/src/dist_fit/nig.rs:111:5: replace standard -> (f64, f64, f64) with (-1.0, 0.0, 1.0)
-crates/rheon-core/src/dist_fit/nig.rs:111:5: replace standard -> (f64, f64, f64) with (-1.0, 0.0, -1.0)
-crates/rheon-core/src/dist_fit/nig.rs:111:5: replace standard -> (f64, f64, f64) with (-1.0, 1.0, 0.0)
-crates/rheon-core/src/dist_fit/nig.rs:111:5: replace standard -> (f64, f64, f64) with (-1.0, 1.0, 1.0)
-crates/rheon-core/src/dist_fit/nig.rs:111:5: replace standard -> (f64, f64, f64) with (-1.0, 1.0, -1.0)
-crates/rheon-core/src/dist_fit/nig.rs:111:5: replace standard -> (f64, f64, f64) with (-1.0, -1.0, 0.0)
-crates/rheon-core/src/dist_fit/nig.rs:111:5: replace standard -> (f64, f64, f64) with (-1.0, -1.0, 1.0)
-crates/rheon-core/src/dist_fit/nig.rs:111:5: replace standard -> (f64, f64, f64) with (-1.0, -1.0, -1.0)
-crates/rheon-core/src/dist_fit/nig.rs:112:15: replace * with + in standard
-crates/rheon-core/src/dist_fit/nig.rs:112:15: replace * with / in standard
-crates/rheon-core/src/dist_fit/nig.rs:114:24: replace - with + in standard
-crates/rheon-core/src/dist_fit/nig.rs:114:24: replace - with / in standard
-crates/rheon-core/src/dist_fit/nig.rs:114:18: replace / with % in standard
-crates/rheon-core/src/dist_fit/nig.rs:114:18: replace / with * in standard
-crates/rheon-core/src/dist_fit/nig.rs:114:13: delete - in standard
-crates/rheon-core/src/dist_fit/nig.rs:114:30: replace / with % in standard
-crates/rheon-core/src/dist_fit/nig.rs:114:30: replace / with * in standard
-crates/rheon-core/src/dist_fit/nig.rs:115:20: replace * with + in standard
-crates/rheon-core/src/dist_fit/nig.rs:115:20: replace * with / in standard
-crates/rheon-core/src/dist_fit/nig.rs:115:38: replace - with + in standard
-crates/rheon-core/src/dist_fit/nig.rs:115:38: replace - with / in standard
-crates/rheon-core/src/dist_fit/nig.rs:117:67: replace - with + in standard
-crates/rheon-core/src/dist_fit/nig.rs:117:67: replace - with / in standard
-crates/rheon-core/src/dist_fit/nig.rs:117:52: replace - with + in standard
-crates/rheon-core/src/dist_fit/nig.rs:117:52: replace - with / in standard
-crates/rheon-core/src/dist_fit/nig.rs:117:35: replace + with - in standard
-crates/rheon-core/src/dist_fit/nig.rs:117:35: replace + with * in standard
-crates/rheon-core/src/dist_fit/nig.rs:117:27: replace - with + in standard
 crates/rheon-core/src/dist_fit/nig.rs:117:27: replace - with / in standard
 crates/rheon-core/src/dist_fit/nig.rs:117:85: replace * with + in standard
 crates/rheon-core/src/dist_fit/nig.rs:117:85: replace * with / in standard

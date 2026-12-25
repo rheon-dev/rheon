@@ -1819,3 +1819,236 @@ line_has = "if self.cum == f64::NEG_INFINITY {"
 kind = "loop"
 why = """the excess is set back to 0 on every row, so no drift is ever detected \
 and a test that feeds rows until one is does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (0.0, 0.0, 0.0, 0.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (0.0, 0.0, 0.0, -1.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (0.0, 0.0, 0.0, 1.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (0.0, 1.0, 0.0, 0.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (1.0, 0.0, 0.0, 0.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (1.0, 0.0, 0.0, 1.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (1.0, 1.0, 0.0, 0.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (1.0, 1.0, 0.0, 1.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (1.0, 1.0, 0.0, -1.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (1.0, -1.0, 0.0, -1.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (-1.0, 0.0, 0.0, 1.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (-1.0, 0.0, 1.0, 1.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `a < 0` every Bessel value is NaN, so a quantile's solve runs its 200 steps \
+and each step its 1,000 panels; a test drawing thousands of quantiles runs past \
+the limit (over 100 s, where it takes under one)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (-1.0, 0.0, 1.0, -1.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `a < 0` every Bessel value is NaN, so a quantile's solve runs its 200 steps \
+and each step its 1,000 panels; a test drawing thousands of quantiles runs past \
+the limit (over 100 s, where it takes under one)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (-1.0, 1.0, 0.0, 0.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (-1.0, 1.0, 0.0, 1.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (-1.0, 1.0, 0.0, -1.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (-1.0, 1.0, 1.0, 0.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `a < 0` every Bessel value is NaN, so a quantile's solve runs its 200 steps \
+and each step its 1,000 panels; a test drawing thousands of quantiles runs past \
+the limit (over 100 s, where it takes under one)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (-1.0, 1.0, 1.0, 1.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `a < 0` every Bessel value is NaN, so a quantile's solve runs its 200 steps \
+and each step its 1,000 panels; a test drawing thousands of quantiles runs past \
+the limit (over 100 s, where it takes under one)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (-1.0, 1.0, 1.0, -1.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `a < 0` every Bessel value is NaN, so a quantile's solve runs its 200 steps \
+and each step its 1,000 panels; a test drawing thousands of quantiles runs past \
+the limit (over 100 s, where it takes under one)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (-1.0, -1.0, 0.0, 0.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (-1.0, -1.0, 0.0, 1.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (-1.0, -1.0, 0.0, -1.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `ζ = 0` the quadrature's half-width, `acosh(1 + 50 / ζ)`, is infinite and \
+its panel count the largest integer, so the first integral does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (-1.0, -1.0, 1.0, 0.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `a < 0` every Bessel value is NaN, so a quantile's solve runs its 200 steps \
+and each step its 1,000 panels; a test drawing thousands of quantiles runs past \
+the limit (over 100 s, where it takes under one)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (-1.0, -1.0, 1.0, 1.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `a < 0` every Bessel value is NaN, so a quantile's solve runs its 200 steps \
+and each step its 1,000 panels; a test drawing thousands of quantiles runs past \
+the limit (over 100 s, where it takes under one)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/nig.rs"
+function = "shape"
+mutation = "replace shape -> (f64, f64, f64, f64) with (-1.0, -1.0, 1.0, -1.0)"
+line_has = "let b = theta[2];"
+kind = "loop"
+why = """at `a < 0` every Bessel value is NaN, so a quantile's solve runs its 200 steps \
+and each step its 1,000 panels; a test drawing thousands of quantiles runs past \
+the limit (over 100 s, where it takes under one)"""
