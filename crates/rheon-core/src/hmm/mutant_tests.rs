@@ -212,7 +212,7 @@ fn the_warm_up_rows_are_held_to_the_cap_exactly() {
 /// `min_weight` withholds it, on a row of weight 0 or any other.
 #[test]
 fn no_row_is_reported_smoothed_while_the_read_is_withheld() {
-    for min_weight in [1e9, 0.0] {
+    for (min_weight, learn) in [(1e9, false), (0.0, false), (1e9, true), (0.0, true)] {
         let mut c = extras(
             given(1, 2, HmmCovariance::Diagonal),
             HmmCfgExtras {
@@ -221,7 +221,7 @@ fn no_row_is_reported_smoothed_while_the_read_is_withheld() {
             },
         );
         c.min_weight = min_weight;
-        c.learn = false;
+        c.learn = learn;
         let mut m = Hmm::new(c).unwrap();
         let mut out = Smoothed::default();
         for i in 0..8 {
@@ -850,4 +850,190 @@ fn an_older_state_takes_the_pooled_target_only_under_full_covariances() {
             "{covariance:?}"
         );
     }
+}
+
+/// A smoother on the clock closes a row once the span less the label's delay
+/// has passed it, and closes rows by the temporal span it was handed.
+#[test]
+fn a_span_closes_a_row_by_its_length_less_the_delay() {
+    use crate::{OnlineModel, Stamp};
+    let spanned = || {
+        let c = extras(
+            given(1, 2, HmmCovariance::Diagonal),
+            HmmCfgExtras {
+                smooth_span: Some(3.0),
+                ..Default::default()
+            },
+        );
+        Hmm::new(c).unwrap()
+    };
+    let closed = |m: &mut Hmm| {
+        let mut rows = Vec::new();
+        m.take_span_smoothed(&mut rows);
+        rows.len()
+    };
+    let mut m = spanned();
+    m.stamp_next(Stamp::from(0.0));
+    m.step(&row(0, 1, 2), &[], 0.0, 1.0);
+    m.smooth_close(Stamp::from(1.9), 1.0);
+    assert_eq!(closed(&mut m), 0);
+    m.smooth_close(Stamp::from(2.0), 1.0);
+    assert_eq!(closed(&mut m), 1);
+    for (ns, want) in [(Some(500_000_000), 1), (None, 0)] {
+        let mut m = spanned();
+        m.span_set_ns(ns);
+        m.stamp_next(Stamp::Ns(0));
+        m.step(&row(0, 1, 2), &[], 0.0, 1.0);
+        m.stamp_next(Stamp::Ns(600_000_000));
+        m.step(&row(1, 1, 2), &[], 0.6, 1.0);
+        assert_eq!(closed(&mut m), want, "{ns:?}");
+    }
+}
+
+/// What a warm-up and a smoother on the clock report of the state they hold:
+/// why nothing is read yet, what the next row adds, the span their rows are
+/// kept over, and whether the warning was given.
+#[test]
+fn a_models_own_reports_follow_its_warm_up_and_span() {
+    use crate::{OnlineModel, Reason};
+    for warm_clock in [None, Some(100.0)] {
+        for spanned in [false, true] {
+            let mut c = cfg(2, 2, HmmCovariance::Diagonal);
+            c.warm_clock = warm_clock;
+            if spanned {
+                c = extras(
+                    c,
+                    HmmCfgExtras {
+                        smooth_span: Some(3.0),
+                        ..Default::default()
+                    },
+                );
+            }
+            let what = format!("{warm_clock:?} {spanned}");
+            let mut m = Hmm::new(c).unwrap();
+            let span = |m: &Hmm| m.state_clock_span().map(|b| b.span);
+            let kept = spanned.then_some(3.0);
+            assert_eq!(m.own_reason(), Reason::WarmRows, "{what}");
+            // A warm-up over the clock holds rows until the span is out.
+            assert_eq!(span(&m), kept.filter(|_| warm_clock.is_none()), "{what}");
+            let warm = |m: &Hmm| match warm_clock {
+                Some(_) => m.warm_bytes(m.buffer.len()),
+                None => 0,
+            };
+            for i in 0..3 {
+                m.step(&row(i, 2, 2), &[], 1.0, 1.0);
+            }
+            if warm_clock.is_some() {
+                // Two features and their rows' bytes.
+                let per = 24 + 8 * 3;
+                assert_eq!(warm(&m), 3 * per, "{what}");
+                let ring = if spanned {
+                    m.state_row_bytes().unwrap().max(per)
+                } else {
+                    per
+                };
+                assert_eq!(m.state_row_bytes(), Some(ring), "{what}");
+                assert!(!m.seeded(), "{what}");
+            }
+            for i in 3..120 {
+                m.step(&row(i, 2, 2), &[], 1.0, 1.0);
+            }
+            assert!(m.seeded(), "{what}");
+            assert_eq!(m.own_reason(), Reason::None, "{what}");
+            assert_eq!(span(&m), kept, "{what}");
+            assert!(!m.state_warned(), "{what}");
+            m.mark_state_warned();
+            assert!(m.state_warned(), "{what}");
+        }
+    }
+}
+
+/// A warm-up over a span of the clock adds a row's bytes with each row.
+#[test]
+fn a_warm_up_over_the_clock_adds_one_rows_bytes() {
+    use crate::OnlineModel;
+    let mut c = cfg(2, 2, HmmCovariance::Diagonal);
+    c.warm_clock = Some(100.0);
+    let mut m = Hmm::new(c).unwrap();
+    for i in 0..3 {
+        assert_eq!(m.state_row_bytes(), Some(48), "row {i}");
+        m.step(&row(i, 2, 2), &[], 1.0, 1.0);
+        assert_eq!(m.held_state().map(|h| h.0), Some(48 * (i as u64 + 1)));
+    }
+}
+
+/// A saved state holds its states in the one form its settings take: one in
+/// any other is refused, as is a count of prior data weights that is not one
+/// finite weight a state.
+#[test]
+fn a_saved_state_of_two_forms_is_refused() {
+    let run = |c: HmmCfg| {
+        let d = c.n_features;
+        let mut m = Hmm::new(c).unwrap();
+        for i in 0..40 {
+            m.step(&row(i, d, 2), &[], 1.0, 1.0);
+        }
+        m
+    };
+    let loads = |m: &Hmm| Hmm::restore(&m.state()).is_ok();
+    let full = run(cfg(2, 2, HmmCovariance::Full));
+    let diag = run(cfg(2, 2, HmmCovariance::Diagonal));
+    let spherical = run(cfg(2, 2, HmmCovariance::Spherical));
+    let factored = run(cfg(13, 2, HmmCovariance::Full));
+    assert!(factored.factored());
+    for (name, base) in [
+        ("full", &full),
+        ("diag", &diag),
+        ("spherical", &spherical),
+        ("factored", &factored),
+    ] {
+        assert!(loads(base), "{name}");
+        let d = base.cfg.n_features;
+        let wide = crate::EwCov::with_precision_prior(d, 1.0).unwrap();
+        if name != "full" {
+            let mut m = base.clone();
+            m.states.push(wide.clone());
+            assert!(!loads(&m), "{name}: states");
+        }
+        if name != "diag" {
+            let mut m = base.clone();
+            m.diag_states.push(super::EwCovDiag::of(&wide));
+            assert!(!loads(&m), "{name}: diagonal states");
+        }
+        if name != "factored" {
+            let mut m = base.clone();
+            m.factor_states.push(factored.factor_states[0].clone());
+            assert!(!loads(&m), "{name}: factors");
+        }
+        if name != "spherical" {
+            let mut m = base.clone();
+            m.extras
+                .get_or_insert_default()
+                .spherical_states
+                .push(spherical.spherical_states()[0].clone());
+            assert!(!loads(&m), "{name}: spherical states");
+        }
+    }
+    let conjugate = run(extras(
+        cfg(2, 2, HmmCovariance::Full),
+        HmmCfgExtras {
+            covariance_prior: Some(vec![1.0]),
+            covariance_weight: Some(2.0),
+            ..Default::default()
+        },
+    ));
+    assert!(loads(&conjugate));
+    for bad in [vec![1.0], vec![1.0, 1.0, 1.0], vec![-1.0, 1.0]] {
+        let mut m = conjugate.clone();
+        m.extras.as_mut().unwrap().data_w = bad.clone();
+        assert!(!loads(&m), "{bad:?}");
+    }
+    let lagged = run(extras(
+        cfg(2, 2, HmmCovariance::Full),
+        HmmCfgExtras {
+            smooth_lag: Some(2),
+            ..Default::default()
+        },
+    ));
+    assert!(loads(&lagged));
 }
