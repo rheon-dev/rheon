@@ -292,3 +292,14 @@ line_has = "while self.start[j].held(d.width()) > room && !self.start[j].done {"
 kind = "loop"
 why = """with `<` the loop runs while the buffer holds less than its room, and \
 shedding only takes rows, so it sheds nothing from an empty buffer for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/tobit/refit.rs"
+function = "Tobit::try_fit"
+mutation = "replace + with -"
+line_has = "let scale = (held_w + s.frozen_w).max(unit);"
+kind = "below-error"
+why = """only a sliding buffer's frozen weight is above 0, and taking it off \
+tightens the Newton stop (`DECREMENT * scale`, and the step's rounding slack): \
+over six sliding streams one commit took one more pass and its `psi` moved by \
+1.3e-8 relative, within the stop's own error"""
