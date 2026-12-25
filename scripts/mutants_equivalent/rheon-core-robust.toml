@@ -287,3 +287,31 @@ mutation = "replace > with >="
 line_has = "far += if var > 0.0 {"
 columns = [31]
 why = """A variance here is `clamp_rounding`'s, never below 0 or `-0.0`, so the two differ only at `+0.0`: `d * d / 0.0` is infinite, as the other arm is, or NaN where `d * d` underflows to 0, and an infinite and a NaN `far` give the same `phi` (0, or 1 for the first row)."""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust/quantile_band.rs"
+function = "bisect"
+mutation = "replace || with &&"
+line_has = "if mid <= lo || mid >= hi"
+why = """the loop's early exit: without it `mid` equals `lo` or `hi` once they are adjacent, and \
+`f` there sets that same bound again. Both callers give an `f` false at `lo = 0` (a shift of \
+0 past a bound of 0; a width of 0 at least `quantile_eps`, above 0) and `hi` moves only \
+where `f` holds, so the answer is the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust/quantile_band.rs"
+function = "QuantileBand::build"
+mutation = "replace > with >="
+line_has = "let upper = tau > 0.5;"
+why = """the two part at `tau = 0.5`, where `1 - tau` is `tau`, `z` is 0 and every level is \
+0.5, so `1 - l` is `l` to the bit; `upper` is read by `level` alone"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust/quantile_band.rs"
+function = "QuantileBand::need_width"
+mutation = "replace < with <="
+line_has = "partition_point(|s| s[0] < q)"
+why = """the two part where `q` is a node's share, `share` rising strictly with the node (checked \
+at levels from 1e-300 to 0.5): one reads the cubic left of the node at its end and the \
+other the cubic right of it at its start, each the node's width to the bit; at the first \
+node both give 0, and at the last both give `WIDEST`"""
