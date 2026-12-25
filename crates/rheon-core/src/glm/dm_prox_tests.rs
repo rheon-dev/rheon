@@ -1,7 +1,7 @@
-//! The rescaled and edge branches of `prox.rs`'s closed-form and bracketed
-//! solvers, against their definitions: the roots by bisection on the doubles
-//! with the sign of each equation read in 320-bit floats, which shares no
-//! arithmetic with the solvers.
+//! The rescaled and edge branches of `prox.rs`'s solvers and of its deviance,
+//! against their definitions in high-precision floats, which share no arithmetic
+//! with the code: the roots by bisection on the doubles with the sign of each
+//! equation read in 320 bits, the deviance in 2,000.
 
 use super::*;
 use dashu_float::FBig;
