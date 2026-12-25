@@ -211,6 +211,13 @@ thread_local! {
     static READ: Cell<Option<Box<HeldRead>>> = const { Cell::new(None) };
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The reads on this thread whose weights were taken in units of the
+    /// heaviest.
+    static RESCALED: Cell<usize> = const { Cell::new(0) };
+}
+
 /// The level of the rows a refit holds, at the coefficients `b` (the module
 /// docs), `known` their residuals where they are kept: 0 where they are no
 /// fit.
@@ -256,6 +263,8 @@ fn held_level_in(
     });
     if squares < 1e-200 {
         // Weights whose squares leave the doubles' range, in units of one.
+        #[cfg(test)]
+        RESCALED.with(|n| n.set(n.get() + 1));
         v.iter_mut().for_each(|v| *v /= heaviest);
         (total, squares) = v.iter().fold((0.0, 0.0), |s, v| (s.0 + v, s.1 + v * v));
         heaviest = 1.0;

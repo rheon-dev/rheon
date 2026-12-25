@@ -63,7 +63,12 @@ fn weighted(rows: &[(f64, f64, f64)]) -> Vec<f64> {
 /// the read: its residual, finite or not, is not looked at. Above that it is.
 #[test]
 fn a_row_at_the_forgotten_share_is_not_read() {
-    let recent = [(0.0, 2.0, 1.0), (1.0, 1.0, 1.0), (2.0, 3.0, 1.0), (3.0, 2.5, 1.0)];
+    let recent = [
+        (0.0, 2.0, 1.0),
+        (1.0, 1.0, 1.0),
+        (2.0, 3.0, 1.0),
+        (3.0, 2.5, 1.0),
+    ];
     let read = |old: Option<f64>| {
         let mut rows: Vec<_> = old.map(|w| (0.0, f64::INFINITY, w)).into_iter().collect();
         rows.extend(recent);
@@ -76,4 +81,57 @@ fn a_row_at_the_forgotten_share_is_not_read() {
     assert_eq!(read(Some(0.5f64.powi(41))), alone);
     // Above the share the row is read, and no fit off the doubles has a level.
     assert_eq!(read(Some(0.5f64.powi(39))), 0.0);
+}
+
+/// The held level of six rows of targets `ys` about a fit of 0, at weights
+/// `unit` times `[1, 2, 1, 4, 1, 1]`, and whether the weights were taken in
+/// other units.
+fn read_in(ys: [f64; 6], unit: f64) -> (f64, usize) {
+    let rows: Vec<_> = ys
+        .iter()
+        .zip([1.0, 2.0, 1.0, 4.0, 1.0, 1.0])
+        .enumerate()
+        .map(|(i, (&y, w))| (i as f64, y, unit * w))
+        .collect();
+    let buf = weighted(&rows);
+    let before = RESCALED.with(Cell::get);
+    let level = held_level(&Rows::new(&buf, &[], 1), &[0.0, 0.0], None, true, 0.5);
+    (level, RESCALED.with(Cell::get) - before)
+}
+
+/// The level does not depend on the weights' unit, down to weights whose
+/// squares are 0 in the doubles; only where the sum of squares is near that
+/// are the weights taken in units of the heaviest. With every row above the
+/// fit, and with two near it, whose spread is by their weight.
+#[test]
+fn the_held_level_is_the_same_in_any_unit_of_weight() {
+    for ys in [
+        [2.0, 1.0, 3.0, 2.5, 1.5, 4.0],
+        [2.0, 1.0, 0.01, 2.5, -0.02, 4.0],
+    ] {
+        let (level, rescaled) = read_in(ys, 1.0);
+        assert!(level > 0.1, "{level}");
+        assert_eq!(rescaled, 0);
+        // A sum of squares of 2.4e-197 is taken as it is.
+        assert_eq!(read_in(ys, 1e-99).1, 0);
+        for unit in [1e-101, 1e-170, 1e-300] {
+            let (got, rescaled) = read_in(ys, unit);
+            assert_eq!(rescaled, 1, "{unit}");
+            assert!((got - level).abs() < 1e-12 * level, "{unit}: {got} {level}");
+        }
+    }
+}
+
+/// A residual that is no number, among numbers, leaves no level.
+#[test]
+fn a_residual_off_the_doubles_leaves_no_level() {
+    for bad in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+        for at in [0, 3] {
+            let mut rows: Vec<_> = (0..4).map(|i| (f64::from(i), 2.0, 1.0)).collect();
+            rows[at].1 = bad;
+            let buf = weighted(&rows);
+            let got = held_level(&Rows::new(&buf, &[], 1), &[0.0, 0.0], None, true, 0.5);
+            assert_eq!(got, 0.0, "{bad} {at}");
+        }
+    }
 }
