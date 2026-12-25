@@ -66,3 +66,24 @@ crates/rheon-core/src/ensemble/boosting.rs:443:9: replace OnlineBoostingClassifi
 crates/rheon-core/src/ensemble/boosting.rs:443:9: replace OnlineBoostingClassifier<M>::target_kish_into -> bool with false
 crates/rheon-core/src/ordinal.rs:1479:19: replace || with && in Ordinal::step_fit
 crates/rheon-core/src/ordinal.rs:1479:22: delete ! in Ordinal::step_fit
+crates/rheon-polars/src/spec/count_caps.rs:230:30: replace == with != in Spec::count_cap_notices
+crates/rheon-polars/src/spec/count_caps.rs:256:9: replace Spec::window_origin_bytes -> u64 with 0
+crates/rheon-polars/src/spec/count_caps.rs:256:9: replace Spec::window_origin_bytes -> u64 with 1
+crates/rheon-polars/src/spec/count_caps.rs:273:9: replace Spec::window_origin_counted -> u64 with 0
+crates/rheon-polars/src/spec/count_caps.rs:273:9: replace Spec::window_origin_counted -> u64 with 1
+crates/rheon-polars/src/spec/count_caps.rs:284:9: replace Spec::window_origin_notice -> Option<String> with None
+crates/rheon-polars/src/spec/count_caps.rs:284:9: replace Spec::window_origin_notice -> Option<String> with Some(String::new())
+crates/rheon-polars/src/spec/count_caps.rs:284:9: replace Spec::window_origin_notice -> Option<String> with Some("xyzzy".into())
+crates/rheon-polars/src/spec/count_caps.rs:285:44: replace || with && in Spec::window_origin_notice
+crates/rheon-polars/src/spec/count_caps.rs:285:12: delete ! in Spec::window_origin_notice
+crates/rheon-polars/src/spec/count_caps.rs:303:9: replace Spec::window_origin_past_cap -> Option<String> with None
+crates/rheon-polars/src/spec/count_caps.rs:303:9: replace Spec::window_origin_past_cap -> Option<String> with Some(String::new())
+crates/rheon-polars/src/spec/count_caps.rs:303:9: replace Spec::window_origin_past_cap -> Option<String> with Some("xyzzy".into())
+crates/rheon-polars/src/spec/count_caps.rs:305:46: replace - with + in Spec::window_origin_past_cap
+crates/rheon-polars/src/spec/count_caps.rs:305:46: replace - with / in Spec::window_origin_past_cap
+crates/rheon-polars/src/spec/count_caps.rs:307:30: replace == with != in Spec::window_origin_past_cap
+crates/rheon-polars/src/spec/count_caps.rs:315:24: replace || with && in Spec::window_origin_past_cap
+crates/rheon-polars/src/spec/count_caps.rs:315:19: replace == with != in Spec::window_origin_past_cap
+crates/rheon-polars/src/spec/count_caps.rs:315:33: replace <= with > in Spec::window_origin_past_cap
+crates/rheon-polars/src/spec/count_caps.rs:318:32: replace > with == in Spec::window_origin_past_cap
+crates/rheon-polars/src/spec/count_caps.rs:318:32: replace > with < in Spec::window_origin_past_cap
