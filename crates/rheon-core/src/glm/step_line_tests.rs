@@ -300,3 +300,22 @@ fn a_deletions_move_is_the_relative_move_of_the_mean() {
         assert!((moved - want).abs() < 1e-15 * want, "{family:?}: {moved}");
     }
 }
+
+/// What a bank reads of a fit: a level still waiting is its own reason, the
+/// Kish floor is off until set on, and from then each target reads the Kish
+/// size of its rows, `(Σw)² / Σw²`, three for three rows of weight 2.
+#[test]
+fn a_fit_reports_its_wait_and_its_kish_size() {
+    let mut m = Glm::new(cfg_of(GlmFamily::Poisson, 1, 0)).unwrap();
+    assert_eq!(m.own_reason(), crate::Reason::NotIdentified);
+    let mut kish = vec![f64::NAN];
+    assert!(!m.min_weight_kish());
+    assert!(!m.target_kish_into(&mut kish));
+    m.set_min_weight_kish(true);
+    assert!(m.min_weight_kish());
+    for y in [1.0, 2.0, 3.0] {
+        m.step(&[0.5], &[Some(y)], 1.0, 2.0);
+    }
+    assert!(m.target_kish_into(&mut kish));
+    assert_eq!(kish, [3.0]);
+}
