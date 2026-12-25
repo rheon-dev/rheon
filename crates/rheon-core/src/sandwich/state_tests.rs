@@ -381,7 +381,7 @@ fn a_scale_that_is_not_a_positive_number_gives_no_bandwidth() {
         }
         q
     };
-    let sign = |i: usize| if i % 2 == 0 { 1.0 } else { -1.0 };
+    let sign = |i: usize| if i.is_multiple_of(2) { 1.0 } else { -1.0 };
     let spread = fed(&|i| f64::from((i % 7) as u32), &|i| sign(i) * 0.5);
     assert!(spread.bandwidth().is_some_and(|h| h > 0.0 && h.is_finite()));
     assert!(spread.kde_w > 0.0);
@@ -400,7 +400,7 @@ fn a_scale_that_is_not_a_positive_number_gives_no_bandwidth() {
 #[test]
 fn a_kernel_term_past_f64_is_left_out() {
     let mut q = QuantileDensity::new(0.5);
-    let sign = |i: usize| if i % 2 == 0 { 1.0 } else { -1.0 };
+    let sign = |i: usize| if i.is_multiple_of(2) { 1.0 } else { -1.0 };
     for i in 0..200 {
         q.fold(sign(i) * 1e-300, f64::from((i % 7) as u32), 1.0, 1.0);
     }

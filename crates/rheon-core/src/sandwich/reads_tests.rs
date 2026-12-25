@@ -47,15 +47,12 @@ fn built(c: Cfg, seed: u64) -> Sandwich {
     let types = [RobustSeType::Hc0, RobustSeType::Hc2, RobustSeType::Cluster];
     let mut s = Sandwich::with_types(c.k, c.intercept, rows, &types);
     let d = c.k + usize::from(c.intercept);
-    match c.lags {
-        Lags::Clock(ring, _) => {
-            s = s.with_clock(if ring {
-                ClockLags::Ring(ClockKernel::new(4.0, None, d, true, u64::MAX))
-            } else {
-                ClockLags::Buckets(crate::ClockBuckets::new(4.0, None, d, 16))
-            });
-        }
-        _ => {}
+    if let Lags::Clock(ring, _) = c.lags {
+        s = s.with_clock(if ring {
+            ClockLags::Ring(ClockKernel::new(4.0, None, d, true, u64::MAX))
+        } else {
+            ClockLags::Buckets(crate::ClockBuckets::new(4.0, None, d, 16))
+        });
     }
     if let Lags::Rows(kernel) | Lags::Clock(_, kernel) = c.lags {
         s = s.with_kernel(LagKernel { kernel, horizon: H });
@@ -433,15 +430,15 @@ fn check_se(s: &Sandwich, idx: &[usize], got: &[f64], v: &[f64], what: &str) {
     let off = usize::from(s.intercept);
     let p = idx.len() + off;
     assert_eq!(got.len(), s.k + off, "{what}");
-    for i in 0..s.k + off {
+    for (i, &g) in got.iter().enumerate() {
         let a = if i < off {
             Some(0)
         } else {
             idx.iter().position(|&f| f == i - off).map(|a| a + off)
         };
         match a {
-            None => assert!(got[i].is_nan(), "{what} at {i}: {}", got[i]),
-            Some(a) => near(got[i], v[a * p + a].max(0.0).sqrt(), 0.0, &|| {
+            None => assert!(g.is_nan(), "{what} at {i}: {g}"),
+            Some(a) => near(g, v[a * p + a].max(0.0).sqrt(), 0.0, &|| {
                 format!("{what} at {i}")
             }),
         }

@@ -385,21 +385,22 @@ fn a_quantile_fits_density_is_its_definition() {
                         Some(0.0)
                     }
                 };
-                if tau - hn > 0.0 && tau + hn < 1.0 {
-                    if let (Some(q3), Some(q1)) = (q(0.75), q(0.25)) {
-                        let scale = (ss / w1).sqrt().min((q3 - q1) / 1.34);
-                        let h = scale * (ndtri(tau + hn) - ndtri(tau - hn));
-                        if h > 0.0 {
-                            let u: f64 = e / h;
-                            let k = if u.abs() <= 1.0 {
-                                0.75 * (1.0 - u) * (1.0 + u)
-                            } else {
-                                0.0
-                            };
-                            kde += w * k / h;
-                            kde_w += w;
-                            terms += 1;
-                        }
+                if tau - hn > 0.0
+                    && tau + hn < 1.0
+                    && let (Some(q3), Some(q1)) = (q(0.75), q(0.25))
+                {
+                    let scale = (ss / w1).sqrt().min((q3 - q1) / 1.34);
+                    let h = scale * (ndtri(tau + hn) - ndtri(tau - hn));
+                    if h > 0.0 {
+                        let u: f64 = e / h;
+                        let k = if u.abs() <= 1.0 {
+                            0.75 * (1.0 - u) * (1.0 + u)
+                        } else {
+                            0.0
+                        };
+                        kde += w * k / h;
+                        kde_w += w;
+                        terms += 1;
                     }
                 }
             }
