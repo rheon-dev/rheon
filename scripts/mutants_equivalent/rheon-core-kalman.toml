@@ -958,3 +958,11 @@ function = "Kalman::discount_factors_with_f"
 mutation = "replace > with >="
 line_has = "if p0 > 0.0 && p0 <= fast_thresh {"
 why = """`!open` with an intercept means `p0 != 0`, so `p0 > 0` and `p0 >= 0` pick the same values"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::weight_scale"
+mutation = "replace > with >="
+line_has = "(n > 0.0 && v > 0.0 && v.is_finite()).then_some(v)"
+columns = [12]
+why = """at `n = 0` the quotient `v = w / n` is infinite or NaN, which `v.is_finite()` or `v > 0.0` refuses"""
