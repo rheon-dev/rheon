@@ -19,9 +19,16 @@ What continues, to the bit and to the byte: every state's load and save, and eve
 whatever state is likeliest.
 What moves, from the first such row after the load: the transition counts, and so `predicted_*`, the filter and what
 is read from them. What restarts: nothing; rows lost before the save stay lost.
-Seen on the 2.2.0 wheel: three states at 0, 1 and 1000, unit variances, no way into the third, no decay, rows 0, 0.4,
-1000, 1000, 0.7. The rows at 1000 are the second state's. 2.2.0 predicts MOVEOLD for the third to fifth rows, and the
-new build MOVENEW.
+Seen on the 2.2.0 wheel beside this build: three states at 0, 1 and 1000 with unit variances, transitions 0.5, 0.5 and 0
+from each, no decay, the counts alone learning (`params="t"`), and rows 0, 0.4, 1000, 1000, 0.7. The rows at 1000 are the
+second state's. The chance of that state before each row, `predicted_state1`:
+
+| row | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|
+| 2.2.0 | 0.5 | 0.4878 | 0.4845 | 0.4852 | 0.4852 |
+| this build | 0.5 | 0.4878 | 0.4845 | 0.5424 | 0.6308 |
+
+The first three are the same to the bit.
 There is no bound on the move: it is what the rows teach.
 The start of a Markov-switching `hmm` (`target`) had the same fault: it gave its fit up at such a row, and counted a
 solve failure. A state saved while it waits to start can so start from another fit; one that has started does not
