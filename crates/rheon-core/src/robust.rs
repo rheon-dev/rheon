@@ -5626,3 +5626,6 @@ mod level_row_tests;
 #[cfg(test)]
 #[path = "robust/row_band_tests.rs"]
 mod row_band_tests;
+#[cfg(test)]
+#[path = "robust/served_tests.rs"]
+mod served_tests;
