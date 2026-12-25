@@ -611,8 +611,8 @@ impl LevelSketch {
 }
 
 #[cfg(test)]
-mod tests;
+mod cost_tests;
 #[cfg(test)]
 mod store_tests;
 #[cfg(test)]
-mod cost_tests;
+mod tests;
