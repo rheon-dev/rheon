@@ -155,3 +155,10 @@ function = "Robust::refit_quantile"
 mutation = "replace / with *"
 line_has = "let pass_alpha = if (2.0 * h / alpha).is_finite() {"
 why = """as `replace * with +` on this line: `2h * alpha`, `alpha <= 1`, is finite whenever `2h` is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust/quantile_level.rs"
+function = "held_level_in"
+mutation = "replace > with >="
+line_has = "let q = if d > 0.0 {"
+why = """at `d == 0` the share `kept` gives is 0 and the function has returned"""

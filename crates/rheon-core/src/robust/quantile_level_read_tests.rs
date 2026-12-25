@@ -135,3 +135,16 @@ fn a_residual_off_the_doubles_leaves_no_level() {
         }
     }
 }
+
+/// How far a value is spread is read from its neighbours, however far past the
+/// values near 0 they lie. Here a row's weight is `0.4`, and from the value at
+/// 5 it is made up of the one at 19 (`0.2`, 14 off) and half of the one at -10
+/// (15 off).
+#[test]
+fn a_neighbour_far_past_the_values_near_0_still_counts() {
+    let (under, over) = either_side_of_0(&[5.0, -10.0, 19.0], &[0.4, 0.4, 0.2], 0.4, 0.4);
+    let g = (0.2 * 14.0 + 0.2 * 15.0) / 0.4;
+    let want = 0.4 + 0.4 * (0.5 - 5.0 / g);
+    assert!((under - want).abs() < 1e-12, "{under} {want}");
+    assert!((under + over - 1.0).abs() < 1e-12);
+}
