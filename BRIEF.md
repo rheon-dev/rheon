@@ -56,3 +56,4 @@ Left: the lasso cut's mutants (140 of 223 run: 54 caught by the window tests, 86
 every lasso test), then the module tests, cargo fmt --check, clippy and "Done: EG".
 - 15:48 UTC: the lasso window tests alone catch 60 of 223; 9 misses are listed, and the other 154 are running against
   every other lasso test (6 done, all caught).
+- 16:16 UTC: second pass 64 of 154 run: 63 caught, 0 missed, 1 timed out.
