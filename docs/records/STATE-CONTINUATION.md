@@ -3845,26 +3845,26 @@ continuation and against a run of this build that never stopped:
 
 | weights | over 2.2.0's | over a run that never stopped, refit on / off | worst stream over 2.2.0's |
 |---|---|---|---|
-| equal | 0.59 to 0.88 | at most 1.04 / 1.13 | 2.04 (0.99, half-life 5, saved at 1,500) |
-| log-normal | 0.45 to 0.84 | at most 1.10 / 1.35 | 5.73 (0.99, heteroscedastic noise, half-life 1,000, saved at 500) |
-| 1% heavy rows | 0.50 to 0.84 | at most 1.32 / 1.44 | 3.41 (0.99, normal noise, half-life 1,000, saved at 3,000) |
+| equal | 0.59 to 0.88 | at most 1.04 / 1.13 | 2.02 (0.99, half-life 5, saved at 1,500) |
+| log-normal | 0.45 to 0.84 | at most 1.11 / 1.36 | 5.74 (0.99, heteroscedastic noise, half-life 1,000, saved at 500) |
+| 1% heavy rows | 0.50 to 0.84 | at most 1.32 / 1.45 | 3.41 (0.99, normal noise, half-life 1,000, saved at 3,000) |
 
-0.65% of the streams are past 1.5 times 2.2.0's. The worst from there on is 3.6
+0.59% of the streams are past 1.5 times 2.2.0's. The worst from there on is 3.6
 times over the next 200 rows (heavy rows, normal noise, 0.99, half-life 1,000,
-saved at row 1,500) and 2.6 over the 700 after (heavy rows, heteroscedastic
+saved at row 1,500) and 2.8 over the 700 after (heavy rows, heteroscedastic
 noise, 0.99, no half-life, saved at 501). Over a run that never stopped the
-worst is 3.6 times at equal weights, 8.2 at log-normal ones and 10.0 with heavy
+worst is 3.7 times at equal weights, 8.2 at log-normal ones and 10.4 with heavy
 rows, all at 0.99 over the first 100 rows. On the Cauchy streams the geometric
 mean over the 1,000 rows is 0.85 of 2.2.0's and 1.01 of a run that never
-stopped's, and the worst 11 times and 15 times (0.9, heavy rows, half-life
-1,000, saved at 500). 92 states are, on some row, more than 20 noise deviations
-off and more than three times as far as either other run: 85 on Cauchy streams,
-up to 2,300 deviations off where 2.2.0's continuation is 45 and the run that
-never stopped 467; 7 not, up to 40, under heavy rows or log-normal weights,
-where one wild row is among the few the level is read from. 2.2.0's own
-continuation is that far off, beyond both others, in 669 states, 146 of them not
-Cauchy. The mean distance of the share of targets under the prediction from `τ`
-in the first 100 rows is 0.051, against 2.2.0's 0.137 and 0.033 of a run that
+stopped's, and the worst 8 times (0.02, heavy rows, no half-life, saved at 501) and
+12 times (0.99, heavy rows, no half-life, saved at 1,500). 71 states are, on
+some row, more than 20 noise deviations off and more than three times as far as
+either other run: 66 on Cauchy streams, up to 1,787 deviations off where 2.2.0's
+continuation is 20 and the run that never stopped 127; 5 not, up to 40, under
+heavy rows, where one wild row is among the few the level is read from. 2.2.0's
+own continuation is that far off, beyond both others, in 682 states, 151 of them
+not Cauchy. The mean distance of the share of targets under the prediction from `τ`
+in the first 100 rows is 0.052, against 2.2.0's 0.137 and 0.033 of a run that
 never stopped. 329 states turn null on a row where neither 2.2.0 nor the run
 that never stopped does: none at equal weights, 202 under log-normal ones (a
 median of 1 row, at most 18) and 127 with heavy rows (a median of 20, at most
@@ -3874,12 +3874,13 @@ ninety-third exception are held to the moves below in place of its own
 (`quantile_conquer.rs` in `crates/rheon-core/tests/state_fixtures_parts/` and
 `crates/rheon-polars/tests/state_fixtures_extra/`). The core
 files' predictions move by, at most, of `1 + |frozen|` (macOS arm64; the
-ninety-third's bound in brackets): `v64..v67/quantile_mad` `8.06e-3`
+ninety-third's bound in brackets): `v64..v67/quantile_mad` `8.11e-3`
 (`4.4e-3`), `v64..v67/quantile_refit` `3.80e-2` (`7.8e-3`),
-`v64..v67/quantile_refit_done` `1.80e-2` (`1.65e-2`), `v72/quantile_mad`
+`v64..v67/quantile_refit_done` `1.72e-2` (`1.65e-2`), `v72/quantile_mad`
 `5.29e-2` (`3.60e-2`), `v72/quantile_refit` `1.98e-2` (`7.8e-3`),
 `v72/quantile_refit_span` `1.93e-2` (`1.70e-2`), `v75/quantile_refit` `1.81e-2`
-(`1.23e-2`), `v75/quantile_refit_done` `1.03e-2` (`6.0e-3`); the others stay
+(`1.23e-2`), `v75/quantile_refit_done` `8.5e-3` (`6.0e-3`),
+`v75/quantile_refit_span` `2.14e-2` (`1.68e-2`); the others stay
 within the ninety-third's, `quantile` and `quantile_uneven` (the RMS) moving as
 it says and `v75/quantile_uneven` not at all. Of the banks', `bank_breaks_factor`
 moves most (`v75`): predictions `5.04e-2`, residuals
