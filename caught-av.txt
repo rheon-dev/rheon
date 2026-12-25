@@ -92,3 +92,9 @@ crates/rheon-core/src/dynamic_factor/em.rs:314:22: replace * with + in Stats::ad
 crates/rheon-core/src/dynamic_factor/em.rs:314:22: replace * with / in Stats::add
 crates/rheon-core/src/dynamic_factor/em.rs:316:28: replace += with -= in Stats::add
 crates/rheon-core/src/dynamic_factor/em.rs:316:28: replace += with *= in Stats::add
+crates/rheon-core/src/dynamic_factor/em.rs:296:37: replace + with - in Stats::step_decay
+crates/rheon-core/src/dynamic_factor/em.rs:296:33: replace * with / in Stats::step_decay
+crates/rheon-core/src/dynamic_factor/em.rs:296:64: replace + with - in Stats::step_decay
+crates/rheon-core/src/dynamic_factor/em.rs:296:59: replace * with + in Stats::step_decay
+crates/rheon-core/src/dynamic_factor/em.rs:296:55: replace * with + in Stats::step_decay
+crates/rheon-core/src/dynamic_factor/em.rs:296:55: replace * with / in Stats::step_decay

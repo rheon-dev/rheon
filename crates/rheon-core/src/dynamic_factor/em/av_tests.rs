@@ -287,6 +287,19 @@ fn a_long_step_stops_at_kishs_count() {
         assert_eq!(x.step_decay((got + 1.0) / 2.0, w, floor), (got + 1.0) / 2.0);
         assert_eq!(x.step_decay(1.0, w, floor), 1.0, "no decay");
     }
+    // Steps between the floor's decay and 1 whose count is below the floor:
+    // the count at the decay taken is the floor. A small weight held (0.5
+    // of rows summed to 0.03 in squares), and a step just under the root.
+    for (v, sq, w, floor, lam) in [(0.5, 0.03, 0.5, 1.5, 0.1), (100.0, 100.0, 1.0, 70.0, 0.115)] {
+        assert!(count(v, sq, w, lam) < floor, "the step is under the floor");
+        let got = stats(v, sq).step_decay(lam, w, floor);
+        assert!(got > lam);
+        let n = count(v, sq, w, got);
+        assert!(
+            (n - floor).abs() <= 1e-9 * floor,
+            "{v} {sq} {w} {floor}: {n}"
+        );
+    }
     // No rows held, or a sum of squares that is nothing: the step as it is.
     assert_eq!(stats(0.0, 0.0).step_decay(0.25, 1.0, 4.0), 0.25);
     assert_eq!(stats(5.0, 0.0).step_decay(0.25, 1.0, 4.0), 0.25);
