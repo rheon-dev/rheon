@@ -400,3 +400,74 @@ fn obs_kish_guard_matches_exact_scan_on_every_row_and_weight_regime() {
     let w_small = vec![1.0; 40];
     run_pair(0.5, &w_small, None);
 }
+
+/// Rows whose squared weights are lost in the sum of squares' rounding, but
+/// not their weights in the sum of weights, leave the count since the last
+/// attempt unread (`W - W_at > 0`, `W2 - W2_at = 0`). The guard stands down
+/// there, so the attempt comes on the row a scan makes it on, and a save and
+/// load before that row changes nothing. Armed on a count of 0, it skipped
+/// that row and tried one row later.
+#[test]
+fn a_split_is_tried_on_time_where_the_squared_weights_are_lost_in_rounding() {
+    // The rows since the attempt at W = 2 weigh 4e-3, their squares 4e-11 in
+    // steps of 1e-16, each under half an ulp of 2; then 6e-3 takes their Kish
+    // count, (1e-2)^2 / 3.6e-5 = 2.8, past the grace period of 2.
+    let mut weights = vec![1.0, 1.0];
+    weights.extend(std::iter::repeat_n(1e-8, 400_000));
+    weights.extend([6e-3, 1e-8]);
+    let due = weights.len() - 2;
+    for radius in [None, Some(0.5)] {
+        let cfg = HoeffdingTreeRegressorCfg {
+            n_features: 1,
+            grace_period: 2.0,
+            min_child_weight: 1.0,
+            leaf_prediction: crate::RegLeafPrediction::Mean,
+            radius,
+            ..Default::default()
+        };
+        let mut fast = HoeffdingTreeRegressor::new(cfg.clone()).unwrap();
+        let mut exact = HoeffdingTreeRegressor::new(cfg).unwrap();
+        for (i, &w) in weights.iter().enumerate() {
+            if i == due {
+                let loaded = HoeffdingTreeRegressor::restore(&fast.state()).unwrap();
+                let at = |mut m: HoeffdingTreeRegressor| {
+                    m.step(&[0.0], &[Some(1.0)], 1.0, w);
+                    m.trees[0].leaves[0].last_split_attempt
+                };
+                assert_eq!(at(loaded), at(fast.clone()), "{radius:?}: loaded before it");
+                assert!((fast.trees[0].leaves[0].last_split_attempt - 2.0).abs() < 1e-12);
+            }
+            exact.trees[0].leaves[0].kish_guard.reset();
+            for m in [&mut fast, &mut exact] {
+                m.step(&[0.0], &[Some(1.0)], 1.0, w);
+            }
+            if i >= due {
+                let at = |m: &HoeffdingTreeRegressor| m.trees[0].leaves[0].last_split_attempt;
+                assert!(
+                    (at(&fast) - 2.01).abs() < 1e-9,
+                    "{radius:?}: tried on row {i}"
+                );
+                assert_eq!(at(&fast), at(&exact), "{radius:?}, row {i}");
+            }
+        }
+        assert_eq!(fast.state().model, exact.state().model);
+    }
+}
+
+/// When the guard arms: where nothing has come since the attempt, and where
+/// what has can be told from rounding in both sums; not where either sum's
+/// part since the attempt is lost, or within the rounding of being so.
+#[test]
+fn the_guard_arms_only_on_sums_it_can_read() {
+    let arms = |w: f64, w2: f64| {
+        let mut g = ObsKishGuard::default();
+        g.arm(w, w2, 2.0, 2.0, 200.0, 1);
+        g.consume_safe(1.0, 1.0)
+    };
+    assert!(arms(2.0, 2.0), "nothing since the attempt");
+    assert!(arms(3.0, 3.0), "a unit row since");
+    assert!(!arms(2.004, 2.0), "its squares lost");
+    assert!(!arms(2.004, 2.0 + 1e-12), "its squares in the rounding");
+    assert!(arms(2.004, 2.0 + 1e-4), "both read");
+    assert!(!arms(2.0 + 1e-9, 2.0 + 1e-4), "its weight in the rounding");
+}

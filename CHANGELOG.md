@@ -1778,6 +1778,14 @@ functions or window operators, outside the `Moves:` grammar.
   could keep a value that the span itself cuts. The short cut is no longer
   taken there.
 
+- **`hoeffding_tree_regressor`, `hat_regressor` and `arf_regressor` try a
+  split on the row it is due, where the squared weights since the last attempt
+  are lost in rounding** (PLAN 1032). Many rows of a weight near 1e-8 beside
+  rows of weight 1 add to the sum of weights and not to the sum of squares.
+  The per-row short cut then read that nothing had come since the attempt, and
+  the next one could come a row late, or on time where the model had been
+  saved and loaded just before.
+
 - **`tobit` reads a row far from its fit to full precision** (PLAN 884). A
   censored row enters the fit by its log-likelihood's curvature, which tends
   to 1 as the row goes further past its limit. It was formed as `(1 − zR)/R²`
