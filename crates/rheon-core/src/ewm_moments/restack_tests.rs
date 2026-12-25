@@ -37,13 +37,16 @@ fn model() -> EwmMoments {
 fn a_saved_front_off_a_boundary_is_moved_back_to_the_last_one() {
     let mut m = model();
     let first = m.ring.as_ref().unwrap().first;
-    assert!(first % BLOCK != 0 && first >= BLOCK * BLOCK, "{first}");
+    assert!(
+        !first.is_multiple_of(BLOCK) && first >= BLOCK * BLOCK,
+        "{first}"
+    );
     let mut old = m.clone();
     old.ring.as_mut().unwrap().flip = first;
     let mut back = old.checked().expect("a state of 2.2.0");
     let flip = back.ring.as_ref().unwrap().flip;
     assert!(
-        flip % BLOCK == 0 && flip <= first && first - flip < BLOCK,
+        flip.is_multiple_of(BLOCK) && flip <= first && first - flip < BLOCK,
         "{flip} for an oldest row of {first}"
     );
     for i in 0..3 * ROWS as u32 {

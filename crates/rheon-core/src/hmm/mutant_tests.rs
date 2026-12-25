@@ -352,3 +352,23 @@ fn a_cap_of_no_bytes_is_refused_once() {
     assert!(e.contains("max_state_bytes must be above 0"), "{e}");
     assert!(!e.contains("smooth_lag = "), "{e}");
 }
+
+/// PLAN 1044: with no features and no target the refusal is the missing
+/// feature's, and the check ends there: a `covariance_prior`'s size is not
+/// read, which divides by the number of features. With one it is read.
+#[test]
+fn a_covariance_prior_with_no_features_is_refused_for_the_features() {
+    let with = |d: usize, prior: Vec<f64>| {
+        let mut c = conjugate(d, Decay::Halflife(20.0));
+        c.extras.as_deref_mut().unwrap().covariance_prior = Some(prior);
+        c.validate()
+    };
+    for prior in [vec![1.0], vec![]] {
+        let why = with(0, prior).unwrap_err();
+        assert!(why.contains("needs at least one feature"), "{why}");
+        assert!(!why.contains("covariance_prior"), "{why}");
+    }
+    with(1, vec![1.0]).unwrap();
+    let why = with(1, vec![]).unwrap_err();
+    assert!(why.contains("covariance_prior must hold 1"), "{why}");
+}

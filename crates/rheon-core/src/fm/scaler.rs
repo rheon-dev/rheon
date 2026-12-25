@@ -441,3 +441,6 @@ pub(super) fn off_centre(offset: f64, var: f64) -> bool {
 pub(super) fn resolved(d: f64, x: f64, c: f64) -> f64 {
     comp::resolved(d, x, c)
 }
+
+#[cfg(test)]
+mod mutant_tests;

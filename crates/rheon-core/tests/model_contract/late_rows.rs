@@ -373,6 +373,37 @@ fn a_late_row_counts_as_one_row_in_glm() {
     }
 }
 
+/// `quantile`'s warm-up and its default floor read Kish's size of the rows,
+/// `(Σ λ^a w)² / Σ λ^a w²`, and their count `Σ λ^a`: a late row takes its
+/// decay once in each, whatever its weight.
+#[test]
+fn a_late_row_counts_as_one_row_in_quantile() {
+    let sums = &[("wobs", 1, 1), ("nobs", 1, 0), ("wsq", 1, 2), ("vsq", 2, 2)];
+    let build = || {
+        let loss = ROBUST_LOSSES[1];
+        Robust::new(RobustCfg { min_weight: 0.0, ..robust_cfg(loss) }).unwrap()
+    };
+    let case = LateCase {
+        what: "quantile",
+        target: &plain,
+        mean: None,
+        sums,
+        whole: false,
+        tol: 1e-6,
+    };
+    holds_late(&case, &build);
+    for weight in [&(|_| 1.0) as &dyn Fn(usize) -> f64, &scale_weight] {
+        let rows = late_rows(weight);
+        let (m, _) = learn_late(&build, &plain, &rows);
+        for j in 0..2 {
+            let w = decayed(&rows, j, false, 1, 1);
+            let want = w * w / decayed(&rows, j, false, 1, 2);
+            let got = m.target_kish_obs(j);
+            assert!((got / want - 1.0).abs() < 1e-12, "[{j}] {got} against {want}");
+        }
+    }
+}
+
 /// `huber`'s sum-scale ridge reads its rows' mean weight as `wobs / nobs`: a
 /// late row is `age` in the count.
 #[test]

@@ -16,7 +16,10 @@ filed as PLAN 1051, whose fix changes this line and settles it"""
 file = "crates/rheon-core/src/ewridge/prior.rs"
 function = "EwRidge::solve_bounded_with_prior"
 mutation = "replace += with -="
-line_has = """let mut init = init_slopes(prev, Some(bp), off, kf);
+line_has = """|i| pull(weights(i + off)),
+                    &mut gram,
+                    qp,
+                );
                 con.project(&mut init, None, &mut proj_scratch);
                 for (v, &di) in init.iter_mut().zip(&d) {
                     *v *= di;
@@ -36,7 +39,10 @@ size a test builds; the failed solve's count beside it is held by a test"""
 file = "crates/rheon-core/src/ewridge/prior.rs"
 function = "EwRidge::solve_bounded_with_prior"
 mutation = "replace += with *="
-line_has = """let mut init = init_slopes(prev, Some(bp), off, kf);
+line_has = """|i| pull(weights(i + off)),
+                    &mut gram,
+                    qp,
+                );
                 con.project(&mut init, None, &mut proj_scratch);
                 for (v, &di) in init.iter_mut().zip(&d) {
                     *v *= di;

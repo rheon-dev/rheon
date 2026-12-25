@@ -91,3 +91,29 @@ fn a_row_of_no_weight_leaves_the_calibration_as_it_was() {
     held.learn(&s, 2, 0, 1.0);
     assert_eq!(held, before);
 }
+
+/// Without the share returned to the prior the posterior is Bayes': the prior
+/// times each row's likelihood under each map, `(1 − g_i) s_j[y] + g_i / K`,
+/// normalized, for rows of the typical weight.
+#[test]
+fn without_the_share_the_posterior_is_bayes_rule() {
+    let (mut cal, mut s) = (PoolCalibrator::default(), Vec::new());
+    let mut want = *cal.posterior();
+    for (p, y) in [([0.2, 0.8], 0), ([0.7, 0.3], 0), ([0.1, 0.9], 1)] {
+        assert!(PoolCalibrator::tempered_into(&p, &mut s));
+        cal.learn_without_share(&s, 2, y, 1.0);
+        for (j, row) in want.iter_mut().enumerate() {
+            for (v, g) in row.iter_mut().zip(CALIBRATION_CEILINGS) {
+                *v *= (1.0 - g) * s[2 * j + y] + g / 2.0;
+            }
+        }
+        let total: f64 = want.iter().flatten().sum();
+        want.iter_mut().flatten().for_each(|v| *v /= total);
+    }
+    for (got, want) in cal.posterior().iter().flatten().zip(want.iter().flatten()) {
+        assert!(
+            (got - want).abs() <= 1e-12 * want.max(1e-12),
+            "{got} {want}"
+        );
+    }
+}

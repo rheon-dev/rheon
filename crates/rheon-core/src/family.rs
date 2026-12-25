@@ -747,11 +747,43 @@ impl Family {
                 };
                 let d = 2.0
                     * (a - y * M::powf(mu, 1.0 - p) / (1.0 - p) + M::powf(mu, 2.0 - p) / (2.0 - p));
-                if d.is_nan() {
-                    2.0 * (a + M::powf(mu, 1.0 - p) * (mu / (2.0 - p) - y / (1.0 - p)))
-                } else {
-                    d
+                if d.is_finite() {
+                    return d;
                 }
+                let at_once = 2.0 * (a + M::powf(mu, 1.0 - p) * (mu / (2.0 - p) - y / (1.0 - p)));
+                let d = if d.is_nan() { at_once } else { d };
+                if d.is_finite() || !(y > 0.0 && mu > 0.0 && y.is_finite() && mu.is_finite()) {
+                    return d;
+                }
+                // A power of `y` or of `μ` is past the largest double, two of
+                // them perhaps with opposite signs. With `l = ln(y/μ)` the deviance is `2 μ^(2 − p)
+                // [(e^((2 − p) l) − 1) − (2 − p) (e^l − 1)] / ((1 − p) (2 −
+                // p))`, whose bracket is 0 at the mean and above it beside.
+                let q = y / mu;
+                let l = if (q - 1.0).abs() <= 0.5 {
+                    M::ln_1p((y - mu) / mu)
+                } else if q > 0.0 && q.is_finite() {
+                    M::ln(q)
+                } else {
+                    M::ln(y) - M::ln(mu)
+                };
+                let r = 2.0 - p;
+                let bend = (M::exp_m1(r * l) - r * M::exp_m1(l)) / ((1.0 - p) * r);
+                let ln_bend = if !bend.is_finite() && l > 0.0 && r > 0.0 {
+                    // `e^l` is past the largest double, and `e^(r l)` can be
+                    // too: `bend` over `e^l`, where the rest is a difference
+                    // of numbers near 1.
+                    let q = p - 1.0;
+                    l + M::ln(-M::exp_m1(-q * l) - q) - M::ln(q * r)
+                } else if bend > 0.0 {
+                    M::ln(bend)
+                } else {
+                    // The mean itself, to the doubles.
+                    return 0.0;
+                };
+                // `2 μ^r bend` in the logarithm: `bend` can bring the product
+                // back inside the doubles.
+                M::exp(std::f64::consts::LN_2 + r * M::ln(mu) + ln_bend)
             }
         }
     }
@@ -800,6 +832,10 @@ fn normal_pdf<M: FamilyMath>(z: f64) -> f64 {
 #[cfg(test)]
 #[path = "family_link_tests.rs"]
 mod link_tests;
+
+#[cfg(test)]
+#[path = "family_ends_tests.rs"]
+mod ends_tests;
 
 #[cfg(test)]
 mod tests {
