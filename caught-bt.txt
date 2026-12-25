@@ -1,0 +1,100 @@
+crates/rheon-core/src/dist_fit/fit4.rs:298:5: replace standardized_after -> (f64, f64) with (0.0, 0.0)
+crates/rheon-core/src/dist_fit/fit4.rs:298:5: replace standardized_after -> (f64, f64) with (0.0, 1.0)
+crates/rheon-core/src/dist_fit/fit4.rs:298:5: replace standardized_after -> (f64, f64) with (0.0, -1.0)
+crates/rheon-core/src/dist_fit/fit4.rs:298:5: replace standardized_after -> (f64, f64) with (1.0, 0.0)
+crates/rheon-core/src/dist_fit/fit4.rs:298:5: replace standardized_after -> (f64, f64) with (1.0, 1.0)
+crates/rheon-core/src/dist_fit/fit4.rs:298:5: replace standardized_after -> (f64, f64) with (1.0, -1.0)
+crates/rheon-core/src/dist_fit/fit4.rs:298:5: replace standardized_after -> (f64, f64) with (-1.0, 0.0)
+crates/rheon-core/src/dist_fit/fit4.rs:298:5: replace standardized_after -> (f64, f64) with (-1.0, 1.0)
+crates/rheon-core/src/dist_fit/fit4.rs:298:5: replace standardized_after -> (f64, f64) with (-1.0, -1.0)
+crates/rheon-core/src/dist_fit/fit4.rs:315:48: replace + with - in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:48: replace + with * in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:28: replace - with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:28: replace - with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:22: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:22: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:17: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:17: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:44: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:44: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:39: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:39: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:34: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:34: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:62: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:62: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:58: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:58: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:53: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:53: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:71: replace - with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:71: replace - with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:67: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:67: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:75: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:315:75: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:316:24: replace && with || in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:322:23: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:322:23: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:325:9: replace + with - in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:325:9: replace + with * in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:324:9: replace + with - in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:324:9: replace + with * in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:323:27: replace - with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:323:27: replace - with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:323:23: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:323:23: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:323:18: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:323:18: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:323:54: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:323:54: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:323:42: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:323:42: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:323:37: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:323:37: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:323:33: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:323:33: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:323:48: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:323:48: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:324:28: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:324:28: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:324:24: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:324:24: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:324:20: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:324:15: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:324:15: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:325:18: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:325:18: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:325:14: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:325:14: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:325:35: replace + with - in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:325:35: replace + with * in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:325:43: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:325:39: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:48: replace + with - in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:48: replace + with * in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:28: replace - with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:28: replace - with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:23: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:23: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:18: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:18: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:44: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:44: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:39: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:39: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:34: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:34: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:62: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:58: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:58: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:53: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:53: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:71: replace - with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:71: replace - with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:67: replace * with / in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:326:75: replace * with + in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:327:24: replace && with || in standardized_after
+crates/rheon-core/src/dist_fit/fit4.rs:889:9: replace Fit4::begin_overflowed_again with ()
+crates/rheon-core/src/dist_fit/fit4.rs:889:12: delete ! in Fit4::begin_overflowed_again
+crates/rheon-core/src/dist_fit/fit4.rs:889:34: replace && with || in Fit4::begin_overflowed_again

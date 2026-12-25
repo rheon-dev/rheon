@@ -785,3 +785,57 @@ function = "Shape::lower_es"
 mutation = "delete -"
 line_has = "self.a + hi * hi * self.g_partial(-x / hi)"
 why = """`g_partial(m)` reads `m` through `tau * tau` and `log_density(tau)`, both even: the same bits"""
+
+# The second form of `standardized_after` (`a q` taken first) is reached only
+# once the first is not finite. For the moments of any sample (s3^2 <= s4, both
+# doubles) that takes q^{3/2} past the largest double, or a result no double
+# holds, where both forms give (0, 0). `q <= 1/a` puts `a = lam W/(lam W + w)`
+# below 2^-682 in the first case, so `b` is 1.0 exactly and `a`, `a^2` and
+# `a^3` are below half an ulp of 1: `a^3 + b^3 == 1` and `a^2 - b^2 == -1`.
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/fit4.rs"
+function = "standardized_after"
+mutation = "replace * with /"
+line_has = "let s4n = s4 * aq * q - 4.0 * b * aq * (s3 * rq) * sr\n        + 6.0 * ab * b * r * q"
+columns = [20]
+why = """the second form of the fourth moment, reached only with `b` 1.0 exactly\
+ (see above): `ab / b == ab * b`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/fit4.rs"
+function = "standardized_after"
+mutation = "replace * with +"
+line_has = "(s3 * rq) * sr\n        + 6.0 * ab * b * r * q\n        + ab * r * r * (a * a * a + b * b * b);"
+columns = [22, 27, 31]
+why = """the second form of the fourth moment (see above): at column 22 the sum\
+ is exactly 1.0 and `ab r^2`, about `1/a` >= 2^682, takes `+ 1` to itself; at\
+ 27 and 31 `a + a` and `a a + a` stay below half an ulp of `b^3 = 1`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/fit4.rs"
+function = "standardized_after"
+mutation = "replace * with /"
+line_has = "(s3 * rq) * sr\n        + 6.0 * ab * b * r * q\n        + ab * r * r * (a * a * a + b * b * b);"
+columns = [22, 27, 31, 39, 43]
+why = """the second form of the fourth moment (see above): at column 22 the sum\
+ is exactly 1.0, so `/` it is `*` it; at 27 and 31 `a/a a` and `a a/a` are `a`,\
+ below half an ulp of `b^3 = 1`; at 39 and 43 `b` is 1.0, so `b/b` and `b/b b`\
+ are too"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/fit4.rs"
+function = "standardized_after"
+mutation = "replace * with /"
+line_has = "let s3n = s3 * aq * rq - 3.0 * ab * sr * q + ab * sr * r * (a * a - b * b);"
+columns = [62, 75]
+why = """the second form of the third moment (see above): `a^2 - b^2` is -1.0\
+ exactly, so `/` it is `*` it, and `b/b` is `b b`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/fit4.rs"
+function = "standardized_after"
+mutation = "replace * with +"
+line_has = "let s3n = s3 * aq * rq - 3.0 * ab * sr * q + ab * sr * r * (a * a - b * b);"
+columns = [67]
+why = """the second form of the third moment (see above): `a + a - 1` is -1.0\
+ exactly, as `a a - 1` is"""
