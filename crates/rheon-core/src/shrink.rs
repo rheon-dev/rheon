@@ -734,7 +734,9 @@ impl pulp::WithSimd for CorrFrobFourthLanes<'_> {
                 let vivci = simd.splat_f64s(ivci);
                 if S::F64_LANES == 4 {
                     #[cfg(test)]
-                    lane_row(0);
+                    {
+                        lane_row(0);
+                    }
                     for idx in 0..n {
                         let r = simd.mul_f64s(simd.mul_f64s(cv[idx], visdi), sv[idx]);
                         let r2 = simd.mul_f64s(r, r);
@@ -748,7 +750,9 @@ impl pulp::WithSimd for CorrFrobFourthLanes<'_> {
                     }
                 } else if S::F64_LANES == 2 {
                     #[cfg(test)]
-                    lane_row(1);
+                    {
+                        lane_row(1);
+                    }
                     for idx in 0..n {
                         let r = simd.mul_f64s(simd.mul_f64s(cv[idx], visdi), sv[idx]);
                         let r2 = simd.mul_f64s(r, r);
@@ -762,7 +766,9 @@ impl pulp::WithSimd for CorrFrobFourthLanes<'_> {
                     }
                 } else {
                     #[cfg(test)]
-                    lane_row(2);
+                    {
+                        lane_row(2);
+                    }
                     for (((&cij, &mij), &isdj), &ivcj) in crow.iter().zip(mrow).zip(srow).zip(vrow)
                     {
                         let r = (cij * isdi) * isdj;
@@ -839,7 +845,9 @@ pub(crate) fn corr_frob2_and_fourth_in(
         if all_normal_pos {
             if k >= 8 {
                 #[cfg(test)]
-                pass_taken(1);
+                {
+                    pass_taken(1);
+                }
                 let (off_r2, off_f) = dispatch_simd(CorrFrobFourthFastLanes {
                     c,
                     m,
@@ -853,7 +861,9 @@ pub(crate) fn corr_frob2_and_fourth_in(
             }
             // Small `k` (2..=7): inline scalar avoids SIMD dispatch overhead.
             #[cfg(test)]
-            pass_taken(0);
+            {
+                pass_taken(0);
+            }
             if let Some(sd) = sd_out.as_deref_mut() {
                 for i in 0..k {
                     let s = diag_v[i].sqrt();
@@ -892,7 +902,9 @@ pub(crate) fn corr_frob2_and_fourth_in(
         }
     }
     #[cfg(test)]
-    pass_taken(2);
+    {
+        pass_taken(2);
+    }
     let mut q = 0usize;
     let scaled = !scales.is_empty();
     let mut all_fast = true;
@@ -1369,7 +1381,9 @@ impl DiagFourth {
         }
         if k >= 6 {
             #[cfg(test)]
-            diag_pass(1);
+            {
+                diag_pass(1);
+            }
             dispatch_simd(DiagFourthLanes {
                 m: &mut self.m,
                 t_lo: &mut self.t_lo,
@@ -1388,7 +1402,9 @@ impl DiagFourth {
         }
         // Small `k` (1..=5): inline scalar triangle avoids SIMD dispatch overhead.
         #[cfg(test)]
-        diag_pass(0);
+        {
+            diag_pass(0);
+        }
         let mut at = 0usize;
         let mut up = 0usize;
         for i in 0..k {

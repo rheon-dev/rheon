@@ -2061,7 +2061,9 @@ impl EwRidge {
         read_lam: f64,
     ) {
         #[cfg(test)]
-        unread::SOLVED.with(|c| c.set(c.get() + 1));
+        {
+            unread::SOLVED.with(|c| c.set(c.get() + 1));
+        }
         // A held Gram block goes in before the matrix is read. Solves are
         // scheduled by the clock and the row count, never by a chunk end, so
         // the block boundary this moves is the same whichever way the stream

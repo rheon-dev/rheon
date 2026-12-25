@@ -477,7 +477,9 @@ impl EwRidge {
             let (mut copy, reused) = match old {
                 Some(mut old) if old.win.is_some() => {
                     #[cfg(test)]
-                    REUSED_COPIES.with(|n| n.set(n.get() + 1));
+                    {
+                        REUSED_COPIES.with(|n| n.set(n.get() + 1));
+                    }
                     self.copy_fields_into(&mut old, Some(now));
                     (old, true)
                 }
@@ -508,7 +510,9 @@ impl EwRidge {
         let (mut copy, reused) = match old {
             Some(mut old) if old.win.is_none() => {
                 #[cfg(test)]
-                REUSED_COPIES.with(|n| n.set(n.get() + 1));
+                {
+                    REUSED_COPIES.with(|n| n.set(n.get() + 1));
+                }
                 self.copy_fields_into(&mut old, None);
                 (old, true)
             }

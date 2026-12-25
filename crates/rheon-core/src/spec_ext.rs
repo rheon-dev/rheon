@@ -724,8 +724,8 @@ mod tests {
         for _ in 0..6 {
             a.update(lcg(&mut st), 1.0, 1.0);
         }
-        // (e, w): `w e⁴` is 1e154 or more, its square past 1.8e308, from
-        // the first of each pair's second; `w e⁴ = 1e152` is inside.
+        // (e, w): not finite, of no weight or less, or with `w e⁴` of 1e154
+        // or more, whose square is past 1.8e308.
         let aged = [
             (f64::NAN, 1.0),
             (f64::INFINITY, 1.0),
@@ -776,9 +776,9 @@ mod tests {
             let mut kept: Vec<(Vec<f64>, f64, f64)> =
                 vec![(ok.to_vec(), 1e38, 1.0), (ok.to_vec(), 1e13, 1e100)];
             if interaction {
-                // A feature past `held` (x⁴ w² overflows) with its own
-                // square's row fine; a product past it with both features
-                // inside: x = (1e39, 1e39), x0 x1 = 1e78, held(1e78) not.
+                // `[1e77, 0]`: the feature is held and `x0² = 1e154`, its
+                // square's term, is not. `[1e39, 1e39]`: the features are
+                // held, their squares and product, 1e78, are not.
                 aged.push((vec![1e77, 0.0], 1.0, 1.0));
                 aged.push((vec![0.0, 1e77], 1.0, 1.0));
                 aged.push((vec![1e39, 1e39], 1.0, 1.0));
@@ -793,6 +793,9 @@ mod tests {
                 kept.push((vec![1e38, -1e38], 1.0, 1.0));
                 kept.push((vec![1e13, 0.0], 1.0, 1e100));
             }
+            // The feature's `w x²` alone is past: its `w x⁴` and `w e⁴`
+            // are held.
+            aged.push((vec![1e-5, 0.0], 1e-5, 1e170));
             for (x, e, w) in aged {
                 let mut got = t.clone();
                 got.update(&x, e, 0.5, w);

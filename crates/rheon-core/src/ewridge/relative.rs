@@ -159,7 +159,9 @@ impl EwRidge {
         #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
         if kf >= 8 {
             #[cfg(test)]
-            LANE_ASSEMBLIES.with(|n| n.set(n.get() + 1));
+            {
+                LANE_ASSEMBLIES.with(|n| n.set(n.get() + 1));
+            }
             let lanes = FillRelativeFullLanes {
                 packed,
                 inv_s: &inv_s[..kf],

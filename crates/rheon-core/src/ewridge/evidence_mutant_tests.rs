@@ -484,3 +484,36 @@ fn one_row_with_no_feature_left_is_not_solved() {
             .is_none_or(|b| b[0].iter().all(|b| b.is_nan()))
     );
 }
+
+/// A posterior precision `α e + λ` of 0 can come of underflow alone: a
+/// feature of spread 1e-82 beside a target of spread 1e81, unstandardized.
+/// The fit is still taken, and the data's share of the slope reads 0.
+#[test]
+fn a_precision_that_underflows_to_zero_still_solves() {
+    let rows: Vec<Row> = (0..100)
+        .map(|i| {
+            let s = if (i / 2) % 2 == 0 { 1.0 } else { -1.0 };
+            let t = if i % 2 == 0 { 1.0 } else { -1.0 };
+            let y = 1e81 * (0.3 * s + 0.91f64.sqrt() * t);
+            (vec![1e-82 * s], vec![Some(y)], 1.0)
+        })
+        .collect();
+    let ev = EvidenceCfg::ml2();
+    let m = run(cfg(1, 1, true, false, ev), &rows);
+    let got = evidence::solve_evidence_combo(
+        &m.acc.grams.grams[0],
+        &m.acc.cross,
+        Some(&m.acc.tm),
+        &m.acc.wj,
+        &[0],
+        &[0, 1],
+        true,
+        false,
+        false,
+        ev,
+        2,
+    );
+    let fit = got[0].as_ref().expect("a fit");
+    assert_eq!(fit.support[1], 0.0, "{:?}", fit.support);
+    assert!(fit.beta[1].is_finite(), "{:?}", fit.beta);
+}

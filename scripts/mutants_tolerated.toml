@@ -1743,27 +1743,12 @@ mutation = "replace || with &&"
 line_has = """    let ratio = lambda / alpha;
     if !ratio.is_finite() || ratio < 0.0 {"""
 kind = "input-bound"
-why = """the two part only where `λ/α` is +inf here though it was finite at the \
-top of the last pass, so it overflows on the very step that converged or ran \
-last: `α = (n − c − γ)/SSE` needs a residual sum near the largest double, \
-where targets within the input bound hold it under `n · 1e200`. No input found \
-in 4 million random draws of yᵀy, n, e and the hyperpriors up to 1e308. The \
-`==` and `<=` mutants beside it part at `λ = 0`, which a test holds"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/ewridge/prior.rs"
-function = "EwRidge::solve_bounded_with_prior"
-mutation = "replace *= with /="
-line_has = """let mut init = init_slopes(prev, Some(bp), off, kf);
-                con.project(&mut init, None, &mut proj_scratch);
-                for (v, &di) in init.iter_mut().zip(&d) {
-                    *v *= di;"""
-kind = "tie"
-why = """it moves only where the active-set solve of a strictly convex program \
-starts: the minimum is unique and the returned point is solved from the final \
-working set, so a start can matter only through a tie between working sets at a \
-degenerate minimum, by rounding. Measured: 1056 bounded fits (every mode of \
-`prior_mutant_tests`, four sums, three boxes) equal to the bit, failures too"""
+why = """the two part where `λ/α` overflows to +inf here though it was finite at \
+the top of the last pass: this line then returns no fit, and the mutant a fit of \
+slope 0. One feature, n = 100, x and y of standard deviation 1e60 and 1e90, \
+correlation 0.0747604 (`λ = 3.2e128`, `α = 9.9e-181`). No test holds either \
+answer: having none where the same rows in small units have one is the fault \
+filed as PLAN 1051, whose fix changes this line and settles it"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/ewridge/prior.rs"

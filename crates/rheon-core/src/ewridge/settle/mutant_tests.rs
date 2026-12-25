@@ -58,7 +58,7 @@ fn model(c: EwRidgeCfg) -> EwRidge {
 #[test]
 fn a_read_decays_the_weight_from_the_newest_row() {
     let m = model(cfg());
-    let lam = |d: f64| 0.5f64.powf(d / HALF_LIFE);
+    let lam = |d: f64| (-(d / HALF_LIFE)).exp2();
     assert_eq!(m.read_lam_step(3.0), lam(3.0));
     for d in [0.0, -3.0, f64::INFINITY, f64::NAN] {
         assert_eq!(m.read_lam_step(d), 1.0, "d {d}");
@@ -118,7 +118,7 @@ fn the_share_threshold_follows_the_schedule() {
     c.solve_share = None;
     let m = model(c);
     assert!(!m.in_first_period());
-    let want = 1.0 - 0.5f64.powf(5.0 / HALF_LIFE);
+    let want = 1.0 - (-(5.0 / HALF_LIFE)).exp2();
     assert_eq!(m.prior_share_threshold(), want);
     let mut first = model({
         let mut c = cfg();
@@ -127,7 +127,7 @@ fn the_share_threshold_follows_the_schedule() {
         c
     });
     first.first_period_by_share = true;
-    let wide = 1.0 - 0.5f64.powf(40.0 / HALF_LIFE);
+    let wide = 1.0 - (-(40.0 / HALF_LIFE)).exp2();
     assert!(wide > crate::DEFAULT_SOLVE_SHARE);
     assert_eq!(first.prior_share_threshold(), crate::DEFAULT_SOLVE_SHARE);
     let mut c = cfg();

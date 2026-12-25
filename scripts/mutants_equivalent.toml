@@ -5209,9 +5209,9 @@ file = "crates/rheon-core/src/refit_agree.rs"
 function = "huber_half"
 mutation = "replace > with >="
 line_has = "(rho > 0.0 && rho.is_finite()).then_some(HalfFit { b, s, rho })"
-why = """`rho` is never 0 here: a scale exists only where some residual is not \
-0, and with a cut above 0 that residual's `ψ` is not 0, so `rho` is above 0 or \
-infinite"""
+why = """`rho` is 0 only where `(v ψ) ψ` underflows; then `covariance` has a \
+scale of 0 and returns `None`, so the halves do not agree, as they do not for \
+`None` here"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/refit_agree.rs"
@@ -5251,22 +5251,6 @@ function = "solve_evidence_combo"
 mutation = "replace + with -"
 line_has = "(alp_num / (f64::EPSILON * (1.0 + yy))).min(1e30)"
 why = """as above: `yy` is 0 here, and `1 + 0` is `1 - 0`"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/ewridge/evidence.rs"
-function = "solve_evidence_combo"
-mutation = "replace > with >="
-line_has = "inv_d[m] = if den > 0.0 { 1.0 / den } else { 0.0 };"
-why = """`den = α n e + λ` is 0 only with `λ = 0`, which the fixed point reaches \
-only with `γ = 0` (every eigenvalue 0) and a coefficient that is not: a \
-feature with no spread has no cross-moment either, so no rows give that"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/ewridge/evidence.rs"
-function = "solve_evidence_combo"
-mutation = "replace > with >="
-line_has = "shrink_d[m] = if den > 0.0 {"
-why = """as for `inv_d`: `den` is above 0 whenever this line runs"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/ewridge/relative.rs"

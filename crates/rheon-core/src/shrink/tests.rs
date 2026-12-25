@@ -1095,10 +1095,10 @@ fn the_step_cache_holds_the_last_four_finite_steps() {
         cache.get_or(d, |d| {
             calls.set(calls.get() + 1);
             // Distinct bits in every byte, so a mix of two slots shows.
-            (d * 0.7).exp2() + d / 3.0
+            d * 0.7 + d / 3.0
         })
     };
-    let f = |d: f64| (d * 0.7).exp2() + d / 3.0;
+    let f = |d: f64| d * 0.7 + d / 3.0;
     for d in [1.0, 2.0, 3.0, 4.0] {
         assert_eq!(get(d), f(d));
     }
@@ -1121,7 +1121,9 @@ fn the_step_cache_holds_the_last_four_finite_steps() {
     assert_eq!(calls.get(), 6);
     // Not finite: read, never held, and nothing is thrown out for it.
     for d in [f64::INFINITY, f64::INFINITY, f64::NAN, f64::NAN] {
-        assert_eq!(get(d).to_bits(), f(d).to_bits());
+        let (got, want) = (get(d), f(d));
+        assert_eq!(got.is_nan(), want.is_nan(), "{d}");
+        assert!(got.is_nan() || got == want, "{d}: {got} {want}");
     }
     assert_eq!(calls.get(), 10);
     for d in [3.0, 4.0, 5.0, 1.0] {
@@ -1493,7 +1495,7 @@ fn the_diag_update_reuses_its_scratch_and_takes_the_path_for_its_width() {
 fn a_row_too_light_to_move_a_off_one_is_learned() {
     let mut df = DiagFourth::new(1);
     df.learn(&[0.0], &[1.0], 1.0, 1e-20, &mut Vec::new());
-    assert!(df.m[0] > 0.0, "{}", df.m[0]);
+    assert!((df.m[0] - 1e-20).abs() <= 1e-32, "{}", df.m[0]);
 }
 
 /// The exponent a feature is kept at after a row: the least that holds `|d|`
@@ -1518,8 +1520,15 @@ fn the_diag_exponent_is_the_least_that_holds_the_row_and_the_moments() {
     assert_eq!(after(two(127), 1.0, 0.0, 0.0, 0), 0);
     assert_eq!(after(two(128), 1.0, 0.0, 0.0, 0), 1);
     assert_eq!(after(two(200), 1.0, 0.0, 0.0, 0), 73);
-    // `c`: 2^256 holds, 2^400 needs 73 doublings of 4.
+    // `c`: 2^255 holds, 2^256 is past it by `frexp`'s bit, 2^400 needs 73
+    // doublings of 4.
     assert_eq!(after(1.0, two(255), 0.0, 0.0, 0), 0);
+    assert_eq!(after(1.0, two(256), 0.0, 0.0, 0), 1);
+    // `m` and `t` the same way at 2^700 and 2^525.
+    assert_eq!(after(1.0, 1.0, two(699), 0.0, 0), 0);
+    assert_eq!(after(1.0, 1.0, two(700), 0.0, 0), 1);
+    assert_eq!(after(1.0, 1.0, 0.0, two(524), 0), 0);
+    assert_eq!(after(1.0, 1.0, 0.0, two(525), 0), 1);
     assert_eq!(after(1.0, two(400), 0.0, 0.0, 0), 73);
     // `m` and `t`, at the held exponent: 2^800 needs 26 more, 2^600 too.
     assert_eq!(after(1.0, 1.0, two(800), 0.0, 5), 31);

@@ -480,10 +480,14 @@ pub(crate) fn quantile_half(
         }
         let s = crate::huber_refit::scale_of_quantile(kind, &r, vs)?;
         #[cfg(test)]
-        BAND_PASSES.with(|x| x.set((x.get().0, pass)));
+        {
+            BAND_PASSES.with(|x| x.set((x.get().0, pass)));
+        }
         if pass < REFIT_PASSES / 2 || h == 0.0 {
             #[cfg(test)]
-            BAND_PASSES.with(|x| x.set((pass, pass)));
+            {
+                BAND_PASSES.with(|x| x.set((pass, pass)));
+            }
             h = s * widen;
         }
         let band = (0..n).filter(|&i| v[i] > 0.0 && r[i].abs() < h).count();

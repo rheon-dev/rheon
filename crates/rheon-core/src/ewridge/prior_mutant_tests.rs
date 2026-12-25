@@ -986,3 +986,46 @@ fn a_prior_past_the_bounded_solves_range_is_a_failed_solve() {
         );
     }
 }
+
+/// Two features that are one and the same, under bounds, and a prior too
+/// light to lift the system off singular: the rows give the slopes' sum,
+/// 0.5, and the prior's slopes (3, 0) their difference, 3, whether the
+/// intercept is fitted or the fit goes through the origin.
+#[test]
+fn a_singular_bounded_solve_keeps_the_priors_difference() {
+    for intercept in [true, false] {
+        let mode = Mode {
+            intercept,
+            standardize: true,
+            ..Mode::base()
+        };
+        let mut c = mode.cfg();
+        c.n_features = 2;
+        c.n_targets = 1;
+        c.ridge = vec![0.0];
+        c.prior_weight = Some(1e-14);
+        c.constraint = Some(crate::Constraint {
+            lo: vec![-10.0; 2],
+            hi: vec![10.0; 2],
+            sum: None,
+        });
+        // The first solve alone, on the tenth row.
+        c.min_weight = 10.0;
+        c.max_rows_between_solves = u32::MAX;
+        c.solve_every = f64::INFINITY;
+        c.solve_share = Some(1e300);
+        let off = usize::from(intercept);
+        let mut prior = vec![0.0; off];
+        prior.extend([3.0, 0.0]);
+        let mut m = EwRidge::new(c).unwrap();
+        m.set_dynamic_prior(Some(vec![prior])).unwrap();
+        for i in 0..10 {
+            let x = if i % 2 == 0 { 2.0 } else { -2.0 };
+            m.step(&[x, x], &[Some(0.5 * x)], 1.0, 1.0);
+        }
+        let beta = &m.coefficients().unwrap()[0];
+        let (b0, b1) = (beta[off], beta[off + 1]);
+        assert!((b0 + b1 - 0.5).abs() < 1e-9, "{intercept} {beta:?}");
+        assert!((b0 - b1 - 3.0).abs() < 1e-9, "{intercept} {beta:?}");
+    }
+}
