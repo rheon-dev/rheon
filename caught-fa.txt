@@ -195,3 +195,4 @@ crates/rheon-core/src/streampca.rs:1073:76: replace + with * in dot_lanes
 crates/rheon-core/src/streampca.rs:1327:37: replace < with == in <impl OnlineModel for StreamPca>::restore_owned
 crates/rheon-core/src/streampca.rs:1327:37: replace < with > in <impl OnlineModel for StreamPca>::restore_owned
 crates/rheon-core/src/streampca.rs:1327:37: replace < with <= in <impl OnlineModel for StreamPca>::restore_owned
+crates/rheon-core/src/streampca.rs:705:59: replace - with + in StreamPca::restart_impossible_moments
