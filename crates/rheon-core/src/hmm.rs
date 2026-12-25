@@ -1896,9 +1896,6 @@ impl Hmm {
         // started holds no setting of it, so its state is the size it was.
         if let Some(e) = self.cfg.extras.as_deref_mut() {
             e.seed_spread = false;
-            if e.is_empty() {
-                self.cfg.extras = None;
-            }
         }
         if self.stabilized.is_some() {
             self.seed_stabilized();
