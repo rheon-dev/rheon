@@ -4636,3 +4636,6 @@ mod predictive;
 mod predictive_tests;
 
 mod settle;
+
+#[cfg(test)]
+mod kish_tests;

@@ -33,12 +33,6 @@ crates/rheon-core/src/ewclass.rs:1110:60: replace - with + in EwClass::whole_kis
 crates/rheon-core/src/ewclass.rs:1112:14: replace < with == in EwClass::whole_kish
 crates/rheon-core/src/ewclass.rs:1112:14: replace < with <= in EwClass::whole_kish
 crates/rheon-core/src/ewclass.rs:1115:40: delete - in EwClass::whole_kish
-crates/rheon-core/src/ewclass.rs:1116:11: replace * with / in EwClass::whole_kish
-crates/rheon-core/src/ewclass.rs:1116:16: replace / with % in EwClass::whole_kish
-crates/rheon-core/src/ewclass.rs:1116:16: replace / with * in EwClass::whole_kish
-crates/rheon-core/src/ewclass.rs:1615:26: replace match guard self.is_predictive() with true in EwClass::score
-crates/rheon-core/src/ewclass.rs:1615:26: replace match guard self.is_predictive() with false in EwClass::score
-crates/rheon-core/src/ewclass.rs:1617:20: delete ! in EwClass::score
 crates/rheon-core/src/gaps.rs:934:9: replace Acc::snapshot_bytes -> usize with 0
 crates/rheon-core/src/gaps.rs:934:9: replace Acc::snapshot_bytes -> usize with 1
 crates/rheon-core/src/gaps.rs:942:26: replace && with || in Acc::snapshot_bytes
@@ -57,21 +51,8 @@ crates/rheon-core/src/gaps.rs:946:35: replace * with + in Acc::snapshot_bytes
 crates/rheon-core/src/gaps.rs:946:35: replace * with / in Acc::snapshot_bytes
 crates/rheon-core/src/gaps.rs:946:57: replace * with + in Acc::snapshot_bytes
 crates/rheon-core/src/gaps.rs:946:57: replace * with / in Acc::snapshot_bytes
-crates/rheon-core/src/window.rs:360:9: replace WindowShadow::unsettled -> Self with Default::default()
-crates/rheon-core/src/window.rs:367:9: replace WindowShadow::read with ()
-crates/rheon-core/src/window.rs:398:9: replace WindowShadow::grown -> Self with Default::default()
 crates/rheon-core/src/window.rs:422:9: replace WindowShadow::counted -> usize with 0
 crates/rheon-core/src/window.rs:422:9: replace WindowShadow::counted -> usize with 1
-crates/rheon-core/src/window.rs:440:9: replace WindowShadow::could_refuse -> bool with true
-crates/rheon-core/src/window.rs:440:9: replace WindowShadow::could_refuse -> bool with false
-crates/rheon-core/src/window.rs:990:21: replace || with && in Limit::could_refuse
-crates/rheon-core/src/window.rs:990:75: replace > with == in Limit::could_refuse
-crates/rheon-core/src/window.rs:990:75: replace > with < in Limit::could_refuse
-crates/rheon-core/src/window.rs:990:75: replace > with >= in Limit::could_refuse
-crates/rheon-core/src/window.rs:990:35: replace + with - in Limit::could_refuse
-crates/rheon-core/src/window.rs:990:35: replace + with * in Limit::could_refuse
-crates/rheon-core/src/window.rs:1641:36: replace && with || in Snapshots<S>::absorb_late
-crates/rheon-core/src/window.rs:1641:31: replace == with != in Snapshots<S>::absorb_late
 crates/rheon-core/src/window.rs:1641:39: delete ! in Snapshots<S>::absorb_late
 crates/rheon-core/src/window.rs:1655:53: replace + with - in Snapshots<S>::absorb_late
 crates/rheon-core/src/window.rs:1655:53: replace + with * in Snapshots<S>::absorb_late
@@ -137,43 +118,6 @@ crates/rheon-core/src/dynamic_factor/start.rs:379:21: replace += with -= in unit
 crates/rheon-core/src/dynamic_factor/start.rs:379:21: replace += with *= in units
 crates/rheon-core/src/dynamic_factor/start.rs:379:27: replace * with + in units
 crates/rheon-core/src/dynamic_factor/start.rs:379:27: replace * with / in units
-crates/rheon-core/src/dynamic_factor/trial.rs:163:30: replace / with % in Trial::shown
-crates/rheon-core/src/dynamic_factor/trial.rs:163:30: replace / with * in Trial::shown
-crates/rheon-core/src/dynamic_factor/trial.rs:170:9: replace Trial::ln_null -> f64 with 0.0
-crates/rheon-core/src/dynamic_factor/trial.rs:170:9: replace Trial::ln_null -> f64 with 1.0
-crates/rheon-core/src/dynamic_factor/trial.rs:170:9: replace Trial::ln_null -> f64 with -1.0
-crates/rheon-core/src/dynamic_factor/trial.rs:173:28: replace || with && in Trial::ln_null
-crates/rheon-core/src/dynamic_factor/trial.rs:173:31: delete ! in Trial::ln_null
-crates/rheon-core/src/dynamic_factor/trial.rs:176:19: replace += with -= in Trial::ln_null
-crates/rheon-core/src/dynamic_factor/trial.rs:176:19: replace += with *= in Trial::ln_null
-crates/rheon-core/src/dynamic_factor/trial.rs:176:36: replace - with + in Trial::ln_null
-crates/rheon-core/src/dynamic_factor/trial.rs:176:36: replace - with / in Trial::ln_null
-crates/rheon-core/src/dynamic_factor/trial.rs:178:30: replace / with % in Trial::ln_null
-crates/rheon-core/src/dynamic_factor/trial.rs:178:30: replace / with * in Trial::ln_null
-crates/rheon-core/src/dynamic_factor/trial.rs:178:26: replace * with + in Trial::ln_null
-crates/rheon-core/src/dynamic_factor/trial.rs:178:26: replace * with / in Trial::ln_null
-crates/rheon-core/src/dynamic_factor/trial.rs:179:19: replace += with -= in Trial::ln_null
-crates/rheon-core/src/dynamic_factor/trial.rs:179:19: replace += with *= in Trial::ln_null
-crates/rheon-core/src/dynamic_factor/trial.rs:179:36: replace - with + in Trial::ln_null
-crates/rheon-core/src/dynamic_factor/trial.rs:179:36: replace - with / in Trial::ln_null
-crates/rheon-core/src/dynamic_factor/trial.rs:179:75: replace / with % in Trial::ln_null
-crates/rheon-core/src/dynamic_factor/trial.rs:179:75: replace / with * in Trial::ln_null
-crates/rheon-core/src/dynamic_factor/trial.rs:179:62: replace * with + in Trial::ln_null
-crates/rheon-core/src/dynamic_factor/trial.rs:179:62: replace * with / in Trial::ln_null
-crates/rheon-core/src/dynamic_factor/trial.rs:189:9: replace Trial::score with ()
-crates/rheon-core/src/dynamic_factor/trial.rs:189:37: replace * with + in Trial::score
-crates/rheon-core/src/dynamic_factor/trial.rs:189:37: replace * with / in Trial::score
-crates/rheon-core/src/dynamic_factor/trial.rs:189:45: replace - with + in Trial::score
-crates/rheon-core/src/dynamic_factor/trial.rs:189:45: replace - with / in Trial::score
-crates/rheon-core/src/dynamic_factor/trial.rs:191:40: replace * with + in Trial::score
-crates/rheon-core/src/dynamic_factor/trial.rs:191:40: replace * with / in Trial::score
-crates/rheon-core/src/dynamic_factor/trial.rs:196:9: replace Trial::learn with ()
-crates/rheon-core/src/dynamic_factor/trial.rs:200:50: replace - with + in Trial::learn
-crates/rheon-core/src/dynamic_factor/trial.rs:200:50: replace - with / in Trial::learn
-crates/rheon-core/src/dynamic_factor/trial.rs:201:36: replace + with - in Trial::learn
-crates/rheon-core/src/dynamic_factor/trial.rs:201:36: replace + with * in Trial::learn
-crates/rheon-core/src/dynamic_factor/trial.rs:203:30: replace += with -= in Trial::learn
-crates/rheon-core/src/dynamic_factor/trial.rs:203:30: replace += with *= in Trial::learn
 crates/rheon-core/src/dynamic_factor/trial.rs:203:35: replace / with % in Trial::learn
 crates/rheon-core/src/dynamic_factor/trial.rs:203:35: replace / with * in Trial::learn
 crates/rheon-core/src/dynamic_factor/trial.rs:204:28: replace += with -= in Trial::learn
