@@ -1543,18 +1543,28 @@ functions or window operators, outside the `Moves:` grammar.
   were taken together, a point outside them. Against 700-bit arithmetic on
   5,596 random points over the four processes, with inputs up to `1e10`, 640
   were wrong, and now none is.
+  - Where the nearest point is on a limit that does not push it, rounding
+    could leave the exact solve without an answer. It then takes the nearest
+    of the points it found inside the limits.
+  - It is also much cheaper. With eight inputs whose effect is 0 a solve took
+    about 4 ms and takes about 7 µs, and one of GJR's 10 µs and now 3 µs.
   - Few fits reach it. Over 1,600 streams of 800 rows, at the limits and off
     them, with inputs up to `1e9` and without, no fit without an input moved
     by a bit; with inputs 15 had some output move, the final coefficients by
-    at most 2.3e-7 of themselves and the likelihood not at all. A fit without
-    an input can move too, where its data are far from a GARCH process: on
-    two streams of 300 rows of a linear signal, a skewed-`t` fit's constant
-    moved by 4.7e-8 of itself, and a coefficient at its limit of 0 by 1e-20.
+    at most 2.3e-7 of themselves and the likelihood not at all. That is what
+    these streams showed and no bound: where the old point was far off, the
+    fit moves as far. A fit without an input can move too, where its data are
+    far from a GARCH process: on two streams of 300 rows of a linear signal,
+    a skewed-`t` fit's constant moved by 4.7e-8 of itself, and a coefficient
+    at its limit of 0 by 1e-20.
   - A state saved by 2.2.0 or earlier goes on from the fit it holds, to the
-    bit until such a step. Nothing saved changes.
+    bit until a step is solved for exactly, and from there under the new
+    solve. Of 4,000 saved states 144 reached such a step in up to 940 more
+    rows, and 8 moved, by at most 6.0e-8 in a coefficient. Nothing saved
+    changes, and nothing restarts.
 
-  Moves: `garch.*` where a step is solved for exactly, by at most 2.3e-7 of a
-  coefficient on the streams tried.
+  Moves: `garch.*` from the first step that is solved for exactly, because
+  the old solve could return another point than the nearest.
 
 - **`rheon.gram.solve` reaches the optimum of bounded problems of very uneven
   scale.** Under `coef_min`, `coef_max` or `coef_sum`, on a Gram matrix of
