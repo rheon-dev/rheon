@@ -186,10 +186,9 @@ def sgt_classifier(
         g = p_j - [c = j]       h = p_j (1 - p_j)
         m = logit_j - ln(sum of the other classes' exp(logit))
         c = tanh(m / 2) / (2 m)
-        two classes:   h = c    where h + lambda_value < c / 2
-        more classes:  q = the mean of (h where v takes m away from 0, else c)
-                       mean_h = 2 q - mean_h in v where mean_h + lambda_value < q,
-                       and in dL
+        q = the rows' mean of (h where v takes m away from 0, else c),
+            half of that for two classes
+        h_bar = 2 q for a step v where h_bar + lambda_value < q, and in dL
         L.stats  <- W, sum(w^2), the weighted means of g and h, and their
                     variances and covariance under the weights w^2
         L.bins_f <- the same, by quantization bin of x_f, for each feature f

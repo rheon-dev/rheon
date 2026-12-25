@@ -21,7 +21,7 @@ use crate::model::{
 };
 use crate::sgt::{
     DEFAULT_MAX_DEPTH, RowHessian, SgtLoss, SgtTree, SgtTreeParams, sgt_obs_reserve,
-    sgt_tree_struct_bytes, step_hessian, validate_sgt_common,
+    sgt_tree_struct_bytes, validate_sgt_common,
 };
 
 /// Packed model-level header bytes (`w_sum`, `labeled_weight`, settings).
@@ -530,7 +530,7 @@ impl SgtClassifier {
         if self.cfg.n_classes == 2 {
             let p1 = probs[1];
             let g = p1 - (c as f64);
-            let h = step_hessian(p1 * (1.0 - p1), || logits[0], lambda);
+            let h = p1 * (1.0 - p1);
             self.trees[0].update_with_grad_hess(x, g, h.into(), weight, p, budget);
         } else {
             for (ci, tree) in self.trees.iter_mut().enumerate() {

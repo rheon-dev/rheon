@@ -64,8 +64,8 @@ fn a_bin_without_hessians_holds_the_moments_of_one_that_has_them() {
     let (l, r) = one_h.split_at(23);
     let small = of::<GradStats>(l).merge(of(r));
     let full = of::<GradHessStats>(l).merge(of(r));
-    close(small.full(0.21), full, 1e-14);
-    close(small.full(0.21), of(&one_h), 1e-14);
+    close(small.full(0.21.into()), full, 1e-14);
+    close(small.full(0.21.into()), of(&one_h), 1e-14);
 }
 
 #[test]
@@ -76,7 +76,7 @@ fn moved_moments_are_those_of_the_moved_rows() {
     let shifted: Vec<_> = rows.iter().map(|r| (r.0 + by.g, 0.2, r.2)).collect();
     let mut s = of::<GradStats>(&rows);
     s.moved(by);
-    close(s.full(0.2), of(&shifted), 1e-14);
+    close(s.full(0.2.into()), of(&shifted), 1e-14);
     // Each its own: by `v h`.
     let stepped: Vec<_> = rows.iter().map(|r| (r.0 + by.v * r.1, r.1, r.2)).collect();
     let mut s = of::<GradHessStats>(&rows);
