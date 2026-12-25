@@ -3307,6 +3307,8 @@ impl crate::OnlineModel for Hmm {
 }
 
 #[cfg(test)]
+mod definition_tests;
+#[cfg(test)]
 #[path = "hmm/mutant_tests.rs"]
 mod mutant_tests;
 #[cfg(test)]
