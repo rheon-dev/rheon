@@ -25,14 +25,3 @@ crates/rheon-core/src/ewridge/readiness.rs:426:39: replace * with / in Pending::
 crates/rheon-core/src/ewridge/readiness.rs:429:37: replace + with * in Pending::shares
 crates/rheon-core/src/ewridge/readiness.rs:429:37: replace + with - in Pending::shares
 crates/rheon-core/src/ewridge/readiness.rs:429:45: replace - with + in Pending::shares
-crates/rheon-core/src/family.rs:592:27: replace * with + in Family::fisher_weight_with
-crates/rheon-core/src/family.rs:592:27: replace * with / in Family::fisher_weight_with
-crates/rheon-core/src/family.rs:592:47: replace * with + in Family::fisher_weight_with
-crates/rheon-core/src/family.rs:592:47: replace * with / in Family::fisher_weight_with
-crates/rheon-core/src/family.rs:594:67: replace == with != in Family::fisher_weight_with
-crates/rheon-core/src/family.rs:594:81: replace / with % in Family::fisher_weight_with
-crates/rheon-core/src/family.rs:594:81: replace / with * in Family::fisher_weight_with
-crates/rheon-core/src/family.rs:594:87: replace * with + in Family::fisher_weight_with
-crates/rheon-core/src/family.rs:594:87: replace * with / in Family::fisher_weight_with
-crates/rheon-core/src/family.rs:594:92: replace * with + in Family::fisher_weight_with
-crates/rheon-core/src/family.rs:594:92: replace * with / in Family::fisher_weight_with

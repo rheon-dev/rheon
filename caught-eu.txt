@@ -5,3 +5,14 @@ crates/rheon-core/src/ensemble.rs:1254:5: replace reserved_by -> u64 with 1
 crates/rheon-core/src/ensemble.rs:1291:5: replace members_of -> Vec<M> with vec![]
 crates/rheon-core/src/ensemble.rs:1292:54: replace + with - in members_of
 crates/rheon-core/src/ensemble.rs:1291:5: replace members_of -> Vec<M> with vec![Default::default()]  (unviable: M is not Default)
+crates/rheon-core/src/family.rs:592:27: replace * with + in Family::fisher_weight_with
+crates/rheon-core/src/family.rs:592:47: replace * with + in Family::fisher_weight_with
+crates/rheon-core/src/family.rs:592:47: replace * with / in Family::fisher_weight_with
+crates/rheon-core/src/family.rs:594:67: replace == with != in Family::fisher_weight_with
+crates/rheon-core/src/family.rs:592:27: replace * with / in Family::fisher_weight_with
+crates/rheon-core/src/family.rs:594:81: replace / with % in Family::fisher_weight_with
+crates/rheon-core/src/family.rs:594:81: replace / with * in Family::fisher_weight_with
+crates/rheon-core/src/family.rs:594:92: replace * with + in Family::fisher_weight_with
+crates/rheon-core/src/family.rs:594:92: replace * with / in Family::fisher_weight_with
+crates/rheon-core/src/family.rs:594:87: replace * with + in Family::fisher_weight_with
+crates/rheon-core/src/family.rs:594:87: replace * with / in Family::fisher_weight_with
