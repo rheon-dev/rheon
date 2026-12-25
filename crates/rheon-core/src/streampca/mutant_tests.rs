@@ -122,6 +122,7 @@ fn oja_with(k: usize, rows: &[f64], vals: &[f64], d: &[f64]) -> StreamPca {
     m.rows = rows.to_vec();
     m.vals = vals.to_vec();
     m.scratch.d = d.to_vec();
+    m.scratch.p = vec![0.0; vals.len()];
     m
 }
 
@@ -239,11 +240,22 @@ fn one_effective_row_tells_no_component_apart() {
 /// some: for the neighbour at index `i`, once `N > i + 1`.
 #[test]
 fn a_neighbour_above_with_no_variance_is_told_apart_by_its_index() {
+    let apart = |vals: &[f64], j: usize, n: f64| {
+        let fourth: Vec<f64> = vals.iter().map(|l| l * l).collect();
+        Gaps {
+            vals,
+            fourth: &fourth,
+            scale: 0,
+            n,
+            floor: 1e-14,
+        }
+        .separated(j)
+    };
     // Index 0 above component 1: `N > 1`.
-    assert!(separated(&[0.0, 4.0], 1, 1.5, 4.0, 2, 1.0));
+    assert!(apart(&[0.0, 4.0], 1, 1.5));
     // Index 1 above component 2: `N > 2`.
-    assert!(!separated(&[4.0, 0.0, 2.0], 2, 2.0, 6.0, 3, 1.0));
-    assert!(separated(&[4.0, 0.0, 2.0], 2, 2.5, 6.0, 3, 1.0));
+    assert!(!apart(&[4.0, 0.0, 2.0], 2, 2.0));
+    assert!(apart(&[4.0, 0.0, 2.0], 2, 2.5));
 }
 
 /// A direction seen for the first time makes its largest entry positive, the

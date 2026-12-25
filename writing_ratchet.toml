@@ -955,9 +955,6 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 
 [messages."crates/rheon-polars/src/stream/drain.rs"]
 
-[messages."crates/rheon-polars/src/stream/state_cap.rs"]
-"where" = 1
-
 [messages."crates/rheon-polars/src/totals.rs"]
 
 [messages."crates/rheon-polars/src/windows/check.rs"]
@@ -1396,8 +1393,6 @@ reason = "_RELATIVE_REMOVED, the module's constant shared with po.target, ends i
 [vocabulary."crates/rheon-polars/src/stream/build.rs#messages"]
 
 [vocabulary."crates/rheon-polars/src/stream/drain.rs#messages"]
-
-[vocabulary."crates/rheon-polars/src/stream/state_cap.rs#messages"]
 
 [vocabulary."crates/rheon-polars/src/totals.rs#messages"]
 
