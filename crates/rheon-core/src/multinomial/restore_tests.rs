@@ -114,7 +114,7 @@ fn a_state_of_the_wrong_shape_is_refused() {
 fn a_value_no_stream_writes_is_refused() {
     let m = fed(3);
     assert!(taken(&m));
-    let damages: [Damage; 28] = [
+    let damages: [Damage; 29] = [
         |m| m.params[0] = f64::INFINITY,
         |m| m.info[0] = f64::NAN,
         |m| m.step_at = vec![f64::NAN; 9],
@@ -141,6 +141,7 @@ fn a_value_no_stream_writes_is_refused() {
             m.start.frozen_score = vec![0.0; 6];
         },
         |m| m.start.rows[0] = f64::NAN,
+        |m| m.start.rows[1] = f64::INFINITY,
         |m| m.start.rows[2] = -1.0,
         |m| m.start.rows[2] = 0.5,
         |m| m.start.rows[2] = 3.0,
