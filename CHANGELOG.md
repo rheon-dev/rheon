@@ -2010,7 +2010,37 @@ functions or window operators, outside the `Moves:` grammar.
   0 as 0, as its filter does** (PLAN 1065). At `phi + d = beta` the first weight
   is 0, and computed can be `-2.8e-17`; after a return 1e10 times the others the
   start's variance came out negative and the point was refused, though the filter
-  takes it. A start whose weights are all above 0 does not move.
+  takes it. A weight is read as 0 only at a point inside the parameters' region,
+  where it can be below 0 by rounding alone, and only where that moves a variance
+  by more than a part in 1e10; no saved fixture moves.
+- **Rounding no longer decides whether a `garch(vol="figarch")` start is served
+  where `phi` and `beta` are equal** (PLAN 1077). There the two cancel, and the
+  rows cannot tell `omega`, `phi` and `beta` apart along one direction, in which
+  `d` has no part. The error of `d` the start waits on was read from the whole
+  information, singular but for its rounding: 0.061 to 0.071 or infinite by the
+  sign of the last digit. It is now read with that direction left out. This
+  reaches a start with `warm_rows` or `warm_span` given: the default start also
+  needs the errors of `phi` and `beta` to be at most 0.152, so there it still
+  waits. Of 24 streams of 2,000 rows whose level falls to 1e-5 half way, at
+  `truncation=100` and with `warm_rows` given, 13 started and 11 waited; all
+  start now. At the default `truncation` of 1,000
+  none of the 24 ends there, and all started before and do now. No start of 200
+  simulated streams of one level, at `truncation=100`, moves:
+  the information was never singular on those with long memory, and those of
+  constant variance still wait. Moves: `garch.*` under `vol="figarch"` with
+  `warm_rows` or `warm_span`, from the row such a stream starts on.
+- **`kalman`'s closed start gate reads one size whatever the weights' unit after a
+  long gap** (PLAN 1079). Rows with no target for some 1,000 half-lives take a
+  target's decayed weight and its count of rows to 0, and the mean weight was
+  then read as 1: 100 rows of weight 0.5 counted 50, and of weight 1e-3 counted
+  14. They count 100, as before the gap. A gate that was shut stays shut through
+  such a gap, until rows come. The gate is in no release.
+- **`ordinal`'s gate at the classes' shares holds under the probit and cloglog
+  links where a class has all but no share** (PLAN 1080). Beside a top class no
+  row had taken, at a ridge of 1e-14, the share of the classes below it rounds
+  to 1, the link's factor there was 0/0, and `se_gate="log_odds"` withheld every
+  row that `"probability"` served. The share above a cut is now summed from the
+  classes above it. The model is in no release.
 - **`kalman` under the log or logit link no longer stops for good after one far
   target** (PLAN 1028). Past an index of ±30 the mean is flat, and the step
   read it as still rising: each row past it moved nothing and took the

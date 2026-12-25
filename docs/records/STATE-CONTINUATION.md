@@ -4397,3 +4397,29 @@ the schema and in these coefficients of a fit not yet served, and nowhere else.
 0.50278197474 to 0.50278195127 (4.7e-8), `theta[4]` by 1.3e-11 of itself; the second series: `theta[0]` to `theta[3]`
 by 1.5e-13, 2.4e-12, 1.4e-12 and 3.4e-14 of themselves.
 `crates/rheon-core/src/garch/exact_tests.rs` holds the solve to its definition.
+
+Without a number, **granted by the user, 2026-12-25** (PLAN 1064, 1065 and 1077, what a start of `garch` is judged by;
+tier (b)): no layout changes, no state is refused, no kept or current fixture moves and no check is relaxed. *Which
+states*: a `garch` saved while it still waits for its start. One that has started reads none of this.
+1064, with inputs: the check that the rows tell each input from `omega` scales the information to a unit diagonal
+without a product of two diagonal entries that can leave the doubles. Where that product is an ordinary number the pivots
+are the same to the bit. A model at returns times 1e50 or 1e-39, or times 1e18 at weights of 1e-100, waited for good; it
+starts on the same row in every unit now.
+1065, under `vol="figarch"`: a lag weight that rounding leaves below 0 is read as 0, as the filter reads it, at a point
+inside the parameters' region and where the largest square of the start's rows makes it more than a part in 1e10 of
+`omega`. Elsewhere it is read as 2.2.0 read it. A point on the face `beta = phi + d` was refused after a return 1e10
+times the others at a weight of 1e-20, and misread after one of 1e8.
+1077, under `vol="figarch"` with `warm_rows` or `warm_span` given: where the fit ends at `phi = beta` the rows cannot
+tell `omega`, `phi` and `beta` apart along one direction, in which `d` has no part, and the error of `d` that the start
+waits on is read with that direction left out. 2.2.0 inverted the whole information, singular but for its rounding, and
+got the same error or an infinite one by the sign of the last pivot. `omega`'s own error need not be finite where it sits
+on its floor, which is not tested. So a loaded model may start on a row where 2.2.0 would have kept waiting, and never
+the other way. The default start also needs the errors of `phi` and `beta` to be at most 0.152, which are still read from
+the whole information, so there it waits as it did.
+Measured: 70 `garch` streams of 2,500 rows against the 2.2.0 wheel (the four processes, with an input and without on the
+three that take one, the default start and `warm_rows=400`, five seeds each) give the same output to the bit in all 350
+columns. On 1,063 tries of a start over 200 simulated FIGARCH streams at `truncation=100` the old and the new reading of
+`d`'s error gave one decision. On 24 streams of 2,000 rows whose level falls to 1e-5 half way, at `truncation=100` and
+`warm_rows` given, 2.2.0's reading started 13 and left 11 waiting, one of them otherwise on Linux than on macOS, and all
+24 start now; at the default `truncation` of 1,000 none of the 24 ends at `phi = beta` and all start by either reading.
+`crates/rheon-core/src/garch/start_units_tests.rs` and `start_d_tests.rs` hold them.

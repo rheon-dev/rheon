@@ -841,6 +841,9 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 1024. **`glm`'s Tweedie deviance is not a number where its first term passes the largest double**
 - [x] 1064. **`garch`'s `collinear` forms a product that leaves the doubles where its entries do not, so a start with inputs turns on the units of the returns and the weights**
 - [x] 1065. **FIGARCH's start refuses a point whose lag weight rounds below 0, which its filter reads as 0**
+- [x] 1077. **Rounding decides whether `garch`'s FIGARCH start is served where `phi` and `beta` are equal** -- `d`'s error is read with the direction the rows cannot tell left out; singular on none of 823 tries of streams with long memory, on 58 of 240 at constant variance (`d` near 0, `phi = beta` from 0 to 0.5), no decision of which moves
+- [x] 1079. **`kalman`'s closed gate reads a size in the weights' unit once a gap has decayed a target's rows to 0** -- the mean weight is not a number there, and the size stands on the rows as they were counted
+- [x] 1080. **`ordinal`'s gate under probit and cloglog withholds every row where a cumulative share rounds to 1** -- the share above a cut is summed from the classes above; `multinomial`'s gate has no such form (the logit's factor is 1)
 - [x] 909 (STA-02). **Saved states a load refuses: `kalman`'s smoother, `isotonic`'s window, `sarima`'s buffer, `pca`'s directions, `dist_fit`'s moments, `glm`'s block, the metrics' mean square** -- each fixed, 2.2.0's files included; `ewm_moments` is 968, `corrchange` 977 and a window's budget 998
 - [x] 1033. **A row held under an `embargo` can be scored over a step below 0** -- it was a row of weight 0 that begins a session, not a held row
 - [x] 1043. **A row of weight 0 that begins a session wipes a grid's selection scores** -- nor were the held rows set aside, which a `bandit` draws past; `swap_fresh` now names every field of an instance, so a new one does not compile until placed

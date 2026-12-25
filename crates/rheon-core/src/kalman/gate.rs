@@ -255,12 +255,25 @@ impl Kalman {
         if self.cfg.share_p { 0 } else { j }
     }
 
-    /// Target `j`'s own decayed mean weight a row; 1 before it has a row,
-    /// and where the noise is not calibrated, whose rows are not counted.
+    /// Target `j`'s own decayed mean weight a row, `wj / wr`; 1 where the
+    /// noise is not calibrated, whose rows are not counted. The mean is a
+    /// ratio, which a gap with no row leaves where it was however far it
+    /// takes the two sums; once either has left the normal doubles its
+    /// digits are gone and so is the ratio, and it is not a number, as it is
+    /// before the first row. The size then stands on the rows as they were
+    /// counted, each at its share of the mean at its own row
+    /// ([`StartGate::counted`]), which has no unit. Any number put in the
+    /// mean's place would be a weight, and the size would turn on theirs.
     #[inline]
     pub(super) fn own_mean_weight(&self, j: usize) -> f64 {
         match self.wr.get(j) {
-            Some(n) if self.calibrated() && *n > 0.0 => self.wj[j] / n,
+            Some(n) if self.calibrated() => {
+                if self.wj[j].is_normal() && n.is_normal() {
+                    self.wj[j] / n
+                } else {
+                    f64::NAN
+                }
+            }
             _ => 1.0,
         }
     }
@@ -286,10 +299,20 @@ impl Kalman {
     /// `sqrt(1 + e / (n - e - 1))` of target `j` at the size of its own rows
     /// while its gate is closed (the module doc), `None` once it is open or
     /// where there is none. `O(k)`.
+    ///
+    /// With the mean weight lost ([`Self::own_mean_weight`]) the size is the
+    /// rows as they were counted, which can pass what the mean allowed: light
+    /// rows ahead of heavy ones count whole and are worth nothing beside
+    /// them. Only a gap with no row loses the mean, and no row is no reason
+    /// to open, so the ratio is then no less than the limit it was shut at.
     pub(super) fn start_ratio(&self, j: usize) -> Option<f64> {
         let n = self.gate_size(j)?;
-        let e = self.gate_count(self.covariance_of(j));
-        Some(crate::bound_ratio(e, n))
+        let ratio = crate::bound_ratio(self.gate_count(self.covariance_of(j)), n);
+        Some(if self.own_mean_weight(j).is_nan() {
+            ratio.max(self.gate.start.limit())
+        } else {
+            ratio
+        })
     }
 
     /// Count a row of `weight` target `j` learned, its own weight already
@@ -342,7 +365,8 @@ impl Kalman {
             let e = self.gate_count(pi);
             for j in self.targets_of(pi) {
                 let (mean, held) = (self.own_mean_weight(j), self.held_rows(j));
-                if self.gate.start.opens(j, e, mean, held) {
+                // Not by a gap that lost the mean ([`Self::start_ratio`]).
+                if !mean.is_nan() && self.gate.start.opens(j, e, mean, held) {
                     self.gate.open(j);
                 }
             }
