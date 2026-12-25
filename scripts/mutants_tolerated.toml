@@ -4617,8 +4617,8 @@ function = "Holt::covered_by_weights"
 mutation = "replace > with >="
 line_has = """if hl < hb { at > ratio } else { at < ratio }"""
 columns = [29]
-kind = "rounding"
-why = """parts only where a bisection midpoint reads exactly the ratio: both converge to it, within 2^-60 of the clock covered"""
+kind = "below-error"
+why = """parts only where a midpoint reads exactly the ratio, which it does over the stretch where the ratio is flat to rounding: past some 53 of the longer half-life, where the share read from it is the same to 1e-16, and where the two half-lives agree to some 13 digits, where the weights do not tell the age and either end is as good"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/holt/ets.rs"
@@ -4626,8 +4626,8 @@ function = "Holt::covered_by_weights"
 mutation = "replace < with <="
 line_has = """} else { at < ratio }"""
 columns = [49]
-kind = "rounding"
-why = """as `>` with `>=` on this line, for a level half-life above the trend's"""
+kind = "below-error"
+why = """as `>` with `>=` on this line, for a level half-life above the trend's: see that entry for where a midpoint reads exactly the ratio"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/holt/ets.rs"
@@ -4635,8 +4635,8 @@ function = "Holt::learn"
 mutation = "replace < with <="
 line_has = """let units = if s * r < f64::MIN_POSITIVE {"""
 columns = [38]
-kind = "rounding"
-why = """parts only at `s * r` of exactly the least normal double, where both forms are the limit: at most 4.4e-16 apart over 200,000 damping half-lives"""
+kind = "below-error"
+why = """at most 4.4e-16 apart at a damping half-life of 1 clock unit or more; under that the code's own quotient of subnormals loses digits, 6e-8 at 0.033 and all of them under some 0.016, at a step of 1e-308 units, and the limit the mutant takes is the better"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/holt/ets.rs"

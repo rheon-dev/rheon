@@ -200,7 +200,12 @@ fn a_damped_trend_moves_at_a_step_below_the_doubles() {
     for i in 0..10 {
         m.step(&[], &[Some(f64::from(i))], 1.0, 1.0);
     }
+    // A step of 1e-200 is as good as none too, and takes the ordinary branch.
+    let mut ordinary = m.clone();
+    ordinary.step(&[], &[Some(100.0)], 1e-200, 1.0);
     let before = m.trend[0];
     m.step(&[], &[Some(100.0)], 1e-310, 1.0);
     assert!(m.trend[0] > before + 0.1, "{} {before}", m.trend[0]);
+    let ratio = m.trend[0] / ordinary.trend[0];
+    assert!((ratio - 1.0).abs() < 1e-12, "{ratio}");
 }
