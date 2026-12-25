@@ -1,11 +1,11 @@
-# Brief: find and settle surviving mutants, batch CG
+# Brief: find and settle surviving mutants, batch CP
 
-This file is the session's instructions, and `survivors-cg.txt` its input, with `strip_tests.py` as a tool. Delete all three, and `caught-cg.txt`,
+This file is the session's instructions, and `survivors-cp.txt` its input, with `strip_tests.py` as a tool. Delete all three, and `caught-cp.txt`,
 in the branch's last commit; they are not for merging.
 
 `cargo mutants` changes one operator at a time and runs the tests; a change that no test notices is a
 survivor. Each needs a test that fails when the change is made, or a proof that no input can tell the two
-apart. All must be settled before release 2.3.0. `survivors-cg.txt` lists 94 mutants that NO run has
+apart. All must be settled before release 2.3.0. `survivors-cp.txt` lists 368 mutants that NO run has
 tested yet, so most of them will be caught by the tests in place: this session finds the survivors itself, by the steps
 below, then settles them. Measure the first run and choose the size of the next from it, at about 15 minutes a run. A coordinator reviews this branch, merges it, and
 alone runs the full gate and pushes `main`. The earlier batches of this branch are received; keep their tests as they are. Twenty-five other sessions have other files.
@@ -19,10 +19,10 @@ and mutation traps; commits `97206bfc5` and `35fe48c66` for the pattern.
 
 ## The files, in this order
 
-`multinomial.rs` and `multinomial/gate.rs`;
-all under `crates/rheon-core/src/`. Take a module at a time, in the list's order. Line numbers are those of this branch, which now stands on the merged branch at 4ea1f2049: fetch and reset to it before you start. Other sessions may have settled known survivors in
+`ordinal/fit.rs` 255, `ordinal/link.rs` 113;
+all under `crates/rheon-core/src/`. Take a module at a time, in the list's order. Line numbers are those of this branch, which now stands on the merged branch at b0bdac533: fetch and reset to it before you start. Other sessions may have settled known survivors in
 these modules: none is in this list. Put your tests in files of your own.
-They come from the list of Rheon 13, who keeps `ordinal`. The slow gate tests take most of a run: mark those of 0.6 s and more `#[ignore]` in the copy, then check what is missed against the full set. New test files end in
+No run has tested any of these. Some lie in functions where other sessions settled neighbouring mutants, so read the module's test files first. Your last batch is merged here before its second reading: its review may follow in `TESTS-REVIEW.md`, to be done when it comes. Rheon 13 has `ordinal.rs`. New test files end in
 `_tests.rs`.
 
 ## Which still survive
@@ -44,7 +44,7 @@ They come from the list of Rheon 13, who keeps `ordinal`. The slow gate tests ta
    **A run is worth something only if its tests ran.** Two filters after `--`, or a misspelt one, make cargo test refuse or run
    nothing, and every mutant then reads as caught or as missed. Run the same command without a mutant first and see the number
    of tests; afterwards no log of a caught mutant may lack a failing test (`grep -L 'test result: FAILED' .../log/*`).
-4. Move the caught ones to `caught-cg.txt` at the root, keep those still missed in `survivors-cg.txt`, and push, so that a
+4. Move the caught ones to `caught-cp.txt` at the root, keep those still missed in `survivors-cp.txt`, and push, so that a
    restart repeats nothing.
 5. A mutant missed by the module's own tests may be caught by another. Before writing a test, make the
    mutation by hand and run `cargo test -p rheon-core --lib`; several mutants can share one such run only
