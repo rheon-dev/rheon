@@ -225,6 +225,18 @@ fn the_working_system_is_the_equilibrated_one() {
     assert_eq!(got.out.status, QpStatus::Converged);
 }
 
+/// A positive diagonal is 1 in the working system, not the quotient that
+/// rounds beside it, and nothing above the diagonal is read for it.
+#[test]
+fn a_positive_diagonal_is_scaled_to_exactly_one() {
+    let e = 2f64.sqrt();
+    assert_ne!(2.0 / (e * e), 1.0);
+    let h = lower_only(&[2.0, 0.0, 0.5, 2.0], 2);
+    let got = solve(&h, &[1.0, 1.0], &[-INF; 2], &[INF; 2], None, &[0.0; 2]);
+    assert_eq!(got.out.status, QpStatus::Converged);
+    assert_eq!([got.work.h[0], got.work.h[3]], [1.0, 1.0]);
+}
+
 /// Where a scaled bound, linear term, start or sum entry would overflow, the
 /// system is solved in the caller's units; an absent bound never does.
 #[test]
@@ -1153,6 +1165,28 @@ fn the_reduced_sum_is_reachable_to_the_constraints_slack() {
         let got = run(0.0, 1.0, sum);
         assert_ne!(got.beta[1], 0.5, "{sum}: {:?}", got.beta);
     }
+    // The slack grows with the sum: 1e-12 of it.
+    let got = run(0.0, 1000.0, 1000.5 + 5e-10);
+    assert_eq!(got.beta[1], 0.5, "{:?}", got.beta);
+}
+
+/// With no column moving, a sum that differs from what they hold by exactly
+/// the slack is met.
+#[test]
+fn a_sum_exactly_the_slack_away_is_met() {
+    let mut sum = 0.0;
+    for _ in 0..8 {
+        sum = 1e-12 * (1.0 + sum);
+    }
+    assert_eq!(sum, 1e-12 * (1.0 + sum));
+    let con = Constraint {
+        lo: vec![-1.0],
+        hi: vec![1.0],
+        sum: Some(sum),
+    };
+    let got = ridge(&[0.0], &[0.0], 0.0, false, None, &con, None);
+    assert_eq!(got.out.status, QpStatus::Converged);
+    assert_eq!((got.out.iters, got.beta[0]), (0, 0.0));
 }
 
 /// A warm start reaches the columns that move, and one of another length does

@@ -76,3 +76,26 @@ mutation = "replace > with >="
 line_has = "&& work.a_s.iter().all(|v| v.is_finite() && *v > 0.0);"
 why = """`v = 1 / di` of a finite `di > 0`, a square root of a finite double, \\
 lies between about 7e-155 and 5e161 and is never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_qp"
+mutation = "replace > with >="
+line_has = "if diag > 0.0 {"
+why = """the two part only at a zero diagonal, whose root, 0 or -0, the \\
+`s > 0.0` below leaves out: the scale stays 1"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_qp"
+mutation = "replace && with ||"
+line_has = "if s.is_finite() && s > 0.0 {"
+why = """`s` is the square root of a diagonal that is finite (checked above) \\
+and positive, so it is finite and positive: both hold"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_qp"
+mutation = "replace > with >="
+line_has = "if s.is_finite() && s > 0.0 {"
+why = "`s` is the square root of a positive double and is never 0"
