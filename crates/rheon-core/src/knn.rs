@@ -318,3 +318,7 @@ mod tests;
 #[cfg(test)]
 #[path = "knn/oracle_tests.rs"]
 mod oracle_tests;
+
+#[cfg(test)]
+#[path = "knn/mutant_tests.rs"]
+mod mutant_tests;

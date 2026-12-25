@@ -1,0 +1,9 @@
+[[tolerated]]
+file = "crates/rheon-core/src/amrules.rs"
+function = "AmRule::find_expansion_literal"
+mutation = "replace + with *"
+line_has = "let tot = left.n + right.n;"
+kind = "rounding"
+why = """`tot` divides both sides of `vr0 <= vr1` alike, so the branch taken \
+differs only where the two weighted variances are within a rounding of each \
+other (or both underflow, with weights and spreads past 1e200 apart)"""

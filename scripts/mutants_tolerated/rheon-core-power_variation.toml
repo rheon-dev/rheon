@@ -1,0 +1,45 @@
+[[tolerated]]
+file = "crates/rheon-core/src/power_variation.rs"
+function = "PowerVariation::drop_oldest"
+mutation = "replace PowerVariation::drop_oldest with ()"
+line_has = "let Some(w) = self.window.as_mut() else {"
+kind = "loop"
+why = """every caller drops the oldest row until the window fits its span \
+or count (`trim`, `while window_len() > cap`): with nothing dropped, the \
+condition never changes and the loop runs for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/power_variation.rs"
+function = "<impl OnlineModel for PowerVariation>::step_row_into"
+mutation = "replace > with <"
+line_has = "while self.window_len() > cap {"
+kind = "loop"
+why = """with `len < cap` the loop drops rows while the window holds fewer \
+than it may, down to none, and `drop_oldest` on an empty window changes \
+nothing: it runs for ever from the first row of any window of 2 rows or \
+more (a window of 1 row only grows, which \
+`a_window_of_rows_is_the_definition_on_its_returns` fails at `W = 1`)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/power_variation/series.rs"
+function = "Series::learn"
+mutation = "replace > with <"
+line_has = "while ring.len() > plan.keep[slot] {"
+kind = "loop"
+why = """with `len < keep` the loop pops while the ring holds fewer returns \
+than it keeps, down to none, and `pop_front` on an empty ring changes \
+nothing: it runs for ever from the first row of any scale whose lags keep 2 \
+returns or more (a ring that keeps 1 only grows, which \
+`n_is_the_count_and_the_state_is_the_bytes_it_says` fails)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/power_variation/series.rs"
+function = "Series::learn"
+mutation = "replace > with <"
+line_has = "while self.raw.len() > plan.raw {"
+kind = "loop"
+why = """with `len < plan.raw` the loop pops while fewer raw returns are \
+kept than should be, down to none, and `pop_front` on an empty buffer \
+changes nothing: it runs for ever from the first row where 2 or more are \
+kept (a buffer of 1 only grows, which \
+`n_is_the_count_and_the_state_is_the_bytes_it_says` fails)"""

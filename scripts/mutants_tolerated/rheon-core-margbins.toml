@@ -1,0 +1,19 @@
+[[tolerated]]
+file = "crates/rheon-core/src/margbins.rs"
+function = "MarginalBins::refit"
+mutation = "replace > with >="
+line_has = "&& v[i] > 0.0"
+kind = "tie"
+why = """the mutant lets a held row whose decayed weight `v_i` is 0 into the \
+rebuilt scale's sketch, at its raw weight, before the rows that count. \
+`v_i` is 0 only where the decay since the row is below `2^-1074` of its \
+weight. With a decay of 0 the sketch ages by 0 at that step, which empties \
+it to its fresh state, anchor kept. Otherwise the row's weight, against \
+the newest row's, falls below `PRUNE` within a few steps, and rescaling \
+drops it at either end of the sketch. While its weight still held the \
+median it could pull the band toward itself and clamp the rows just after \
+it, but those rows weigh within a few steps' decay of `2^-1074` against \
+the newest too. What stays inside the sketch shifts a pointer only where \
+the cumulative weight meets half the total exactly. \
+`a_row_decayed_to_nothing_takes_no_part_in_the_refit` holds the location \
+and cut to the bit under a `1e12` first row, and passes on the mutant"""

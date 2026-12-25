@@ -474,3 +474,6 @@ impl Kalman {
             .map(|_| self.span_obs_bytes().saturating_mul(self.p.len() as u64))
     }
 }
+
+#[cfg(test)]
+mod mutant_tests;

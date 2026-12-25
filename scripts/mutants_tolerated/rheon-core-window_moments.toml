@@ -1,0 +1,16 @@
+[[tolerated]]
+file = "crates/rheon-core/src/window_moments.rs"
+function = "WindowSums::ready"
+mutation = "replace += with *="
+line_has = "i += 1;"
+kind = "loop"
+why = """`i` stays 0 while a suffix is kept, so the walk over the suffixes never \
+ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/window_moments.rs"
+function = "WindowSums::advance_prefix"
+mutation = "replace += with *="
+line_has = "p.upto += 1;"
+kind = "loop"
+why = """`upto` never moves, so the prefix is merged up to `j1` for ever"""

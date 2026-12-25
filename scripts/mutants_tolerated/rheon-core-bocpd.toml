@@ -1,0 +1,11 @@
+[[tolerated]]
+file = "crates/rheon-core/src/bocpd/ln_prod.rs"
+function = "every_partial_normal"
+mutation = "replace *= with /="
+line_has = "q *= x;"
+columns = [11]
+kind = "rounding"
+why = """the partial-product test with a quotient for a product: where the two \
+disagree the block's log is `ln Π` or `Σ ln`, which differ by at most \
+1.7e-13 (the largest of 600,000 random blocks searched); the tests \
+hold the product form on one block and the sum on another to the bit"""

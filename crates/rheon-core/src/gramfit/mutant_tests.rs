@@ -57,6 +57,8 @@ fn the_warm_up_is_the_bound_on_the_best_rate() {
     // 10 rows' worth less the intercept are 9 degrees of freedom for 9
     // features.
     assert!(warming_up(Some(10.0), 9, true, 0.0, (1000, 1e-6)));
+    // No degree of freedom and no feature: the edge is 0, not 0/0.
+    assert!(warming_up(Some(1.0), 0, true, 0.0, (10, 1e-6)));
     // Below the degrees of freedom the best rate is `l2 / (1 + l2)`, 0.5.
     let tol = (-15.0f64).exp();
     assert!(warming_up(Some(2.0), 5, false, 1.0, (10, tol)));

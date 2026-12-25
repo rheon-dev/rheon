@@ -341,3 +341,33 @@ def test_under_an_embargo_a_reset_is_a_fresh_bank_from_the_next_row(name, df):
             [run(bank, df.slice(a, b - a)) for a, b in zip(edges[:-1], edges[1:], strict=True)]
         )
         assert_frame_equal(many, one, check_exact=True)
+
+
+@pytest.mark.parametrize("name", KINDS)
+def test_a_weight_zero_row_that_begins_a_session_reads_a_fresh_bank(name, df):
+    """Under ``session_gap="reset"`` a row of weight 0 in a new session is
+    scored by a fresh model and leaves the stream as it was, held rows and
+    all. The first held row's own step was taken out of a held clock that
+    model does not have, so ``settled_frac`` read below 0 there, -0.0045 at
+    a step of 1.3 and a half-life of 200. No detection is needed, only
+    ``drift_action="reset"``. In one chunk, and saved and loaded after
+    every row."""
+    n, at = 40, 30
+    rows = df.head(n).with_columns(
+        s=pl.when(pl.int_range(n) == at).then(1).otherwise(0),
+        w=pl.when(pl.int_range(n) == at).then(0.0).otherwise(1.0),
+    )
+    s = spec(name)
+    s = {**s, "embargo": EMBARGO, "session": "s", "session_gap": "reset", "weight": "w"}
+    one = run(rp.ModelBank([s], threads=1), rows)
+    settled = [c for c in one.columns if c.startswith("settled_frac")]
+    assert settled and all(one[c][at] == 0.0 for c in settled), one[at].select(settled)
+    fresh = run(rp.ModelBank([s], threads=1), rows[at : at + 1])
+    assert_frame_equal(one[at : at + 1], fresh, check_exact=True)
+    without = run(rp.ModelBank([s], threads=1), rows.filter(pl.col("w") > 0))
+    assert_frame_equal(pl.concat([one[:at], one[at + 1 :]]), without, check_exact=True)
+    bank, parts = rp.ModelBank([s], threads=1), []
+    for i in range(n):
+        parts.append(run(bank, rows[i : i + 1]))
+        bank = rp.ModelBank.load(bank.save_bytes(), specs=[s], threads=1)
+    assert_frame_equal(pl.concat(parts), one, check_exact=True)

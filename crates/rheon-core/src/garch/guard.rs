@@ -193,3 +193,6 @@ mod tests {
         assert!(admits(&got, &tail), "{got:?}");
     }
 }
+
+#[cfg(test)]
+mod bk_tests;

@@ -1496,6 +1496,9 @@ impl OnlineModel for Krls {
 }
 
 #[cfg(test)]
+#[path = "krls/late_row_tests.rs"]
+mod late_row_tests;
+#[cfg(test)]
 #[path = "krls/mutant_tests.rs"]
 mod mutant_tests;
 

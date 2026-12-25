@@ -1463,7 +1463,7 @@ mod guard_tests {
 
 #[cfg(test)]
 #[path = "qo_mutant_tests.rs"]
-mod mutant_tests;
+mod counted_tests;
 
 /// Counts the arms that give the same answers as the fast ones beside them,
 /// so that a test can tell they were not taken: the rescaling of
@@ -1479,3 +1479,6 @@ pub(crate) mod switches {
         pub static SLOW_INDEX: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
     }
 }
+
+#[cfg(test)]
+mod mutant_tests;

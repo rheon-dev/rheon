@@ -3,28 +3,21 @@ file = "crates/rheon-core/src/arf/classifier.rs"
 function = "ArfClassifier::learn_into"
 mutation = "replace * with +"
 line_has = "let raw_w = (k_draw as f64) * weight;"
-why = """`raw_w` is read only by the guard under it, which never fires: `weight` is \
-at least `MIN_POSITIVE` here and at most 1e100, a usable one no smaller than \
-1e-100, and `k_draw` is at least 1, so the sum or quotient is finite and \
-above 0 as the product is"""
+why = "`raw_w` only feeds a guard that never fires: a usable weight times `k_draw >= 1` is finite and above 0 by either operator"
 
 [[equivalent]]
 file = "crates/rheon-core/src/arf/classifier.rs"
 function = "ArfClassifier::learn_into"
 mutation = "replace * with /"
 line_has = "let raw_w = (k_draw as f64) * weight;"
-why = """`raw_w` is read only by the guard under it, which never fires: `weight` is \
-at least `MIN_POSITIVE` here and at most 1e100, a usable one no smaller than \
-1e-100, and `k_draw` is at least 1, so the sum or quotient is finite and \
-above 0 as the product is"""
+why = "`raw_w` only feeds a guard that never fires: a usable weight times `k_draw >= 1` is finite and above 0 by either operator"
 
 [[equivalent]]
 file = "crates/rheon-core/src/arf/classifier.rs"
 function = "ArfClassifier::learn_into"
 mutation = "replace && with ||"
 line_has = "if !(raw_w.is_finite() && raw_w > 0.0) {"
-why = """the guard never fires: `k_draw >= 1` times a positive usable `weight` is \
-finite and above 0, so both of its sides are true"""
+why = "`k_draw >= 1` times a usable weight above 0 is finite and above 0"
 
 [[equivalent]]
 file = "crates/rheon-core/src/arf/classifier.rs"
@@ -38,28 +31,21 @@ file = "crates/rheon-core/src/arf/regressor.rs"
 function = "ArfRegressor::learn_into"
 mutation = "replace * with +"
 line_has = "let raw_w = (k_draw as f64) * weight;"
-why = """`raw_w` is read only by the guard under it, which never fires: `weight` is \
-at least `MIN_POSITIVE` here and at most 1e100, a usable one no smaller than \
-1e-100, and `k_draw` is at least 1, so the sum or quotient is finite and \
-above 0 as the product is"""
+why = "`raw_w` only feeds a guard that never fires: a usable weight times `k_draw >= 1` is finite and above 0 by either operator"
 
 [[equivalent]]
 file = "crates/rheon-core/src/arf/regressor.rs"
 function = "ArfRegressor::learn_into"
 mutation = "replace * with /"
 line_has = "let raw_w = (k_draw as f64) * weight;"
-why = """`raw_w` is read only by the guard under it, which never fires: `weight` is \
-at least `MIN_POSITIVE` here and at most 1e100, a usable one no smaller than \
-1e-100, and `k_draw` is at least 1, so the sum or quotient is finite and \
-above 0 as the product is"""
+why = "`raw_w` only feeds a guard that never fires: a usable weight times `k_draw >= 1` is finite and above 0 by either operator"
 
 [[equivalent]]
 file = "crates/rheon-core/src/arf/regressor.rs"
 function = "ArfRegressor::learn_into"
 mutation = "replace && with ||"
 line_has = "if !(raw_w.is_finite() && raw_w > 0.0) {"
-why = """the guard never fires: `k_draw >= 1` times a positive usable `weight` is \
-finite and above 0, so both of its sides are true"""
+why = "`k_draw >= 1` times a usable weight above 0 is finite and above 0"
 
 [[equivalent]]
 file = "crates/rheon-core/src/arf/regressor.rs"
@@ -73,8 +59,7 @@ file = "crates/rheon-core/src/arf/classifier.rs"
 function = "ArfClfLeaf::obs_w_w2"
 mutation = "replace match guard obs.len() >= nc && self.w2.len() == nc with true"
 line_has = "Some(obs) if obs.len() >= nc && self.w2.len() == nc => {"
-why = """a leaf with observers holds one per sub-feature and class and `nc` squared \
-weights (`has_shape` refuses a loaded one that does not)"""
+why = "observers come one a sub-feature and class (`has_shape`)"
 
 [[equivalent]]
 file = "crates/rheon-core/src/arf/classifier.rs"

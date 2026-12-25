@@ -1,0 +1,54 @@
+[[tolerated]]
+file = "crates/rheon-core/src/lincon.rs"
+function = "orthonormalize_whitened_into"
+mutation = "replace > with >="
+line_has = """l_m.clear();
+    l_m.resize(q * q, 0.0);
+    for j in 0..q {
+        let mut s = m_hat[j * q + j];
+        for t in 0..j {
+            let ljt = l_m[j * q + t];
+            s -= ljt * ljt;
+        }
+        // Unit-diagonal correlation matrix: a pivot `s = L_jj²` below `1e-12`
+        // implies condition > 1e12 (near-singular `R H⁻¹ Rᵀ`).
+        if !(s > 1e-12 && s.is_finite()) {"""
+kind = "tie"
+why = """the two part only where a computed pivot is the double `1e-12` \
+exactly, and the pivot of the second column is `1 − fl(d²)` for the dot \
+`d` of two unit columns, a multiple of `2⁻⁵³` that `1e-12` is not (`1e-12 · \
+2⁵³` is 9007.2): no pair of columns reaches it, and for a later column it \
+is the difference of computed numbers of the input's making, an exact \
+equality of two continuous quantities. A pivot that close to the floor has a \
+condition number of 4e12, which the neighbouring pivots on either side \
+(the tests' 9e-14 and 3e-5 columns) refuse and accept alike in both"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/lincon.rs"
+function = "row_rank_unit"
+mutation = "replace > with >="
+line_has = "if n > best_norm {"
+kind = "tie"
+why = """the two part only where two rows' residual norms are equal to the \
+bit, and then only in which of the two is taken as pivot first, which moves \
+the later residuals by rounding, not the rank counted"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/lincon.rs"
+function = "orthonormalize_whitened"
+mutation = "replace > with >="
+line_has = """
+    let mut l_m = vec![0.0; q * q];
+    for j in 0..q {
+        let mut s = m_hat[j * q + j];
+        for t in 0..j {
+            let ljt = l_m[j * q + t];
+            s -= ljt * ljt;
+        }
+        // Unit-diagonal correlation matrix: a pivot `s = L_jj²` below `1e-12`
+        // implies condition > 1e12 (near-singular `R H⁻¹ Rᵀ`).
+        if !(s > 1e-12 && s.is_finite()) {"""
+kind = "tie"
+why = """the two part only where a computed pivot equals the double `1e-12` \
+to the bit (never a first or second pivot, `1 - l²` being a multiple of \
+`2^-53`), a tie of a continuous statistic no input can be built to meet"""
