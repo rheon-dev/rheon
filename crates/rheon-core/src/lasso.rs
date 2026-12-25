@@ -1974,10 +1974,10 @@ impl OnlineModel for Lasso {
             }
             _ => weight,
         };
-        // The window cut at this row's stamp, and a due solve run, before
-        // the row is read (PLAN 688), unless the caller holds it.
-        if !std::mem::take(&mut self.settle_held.0) {
-            self.settle_for_step(d_clock);
+        // Unless the caller holds it, the window is cut at this row
+        // (PLAN 688), and `step_into`'s sizes are read again.
+        if !std::mem::take(&mut self.settle_held.0) && self.settle_for_step(d_clock) {
+            self.targets_kish(&mut out.target_kish);
         }
         let m = self.cfg.n_targets;
         let np = self.cfg.n_lambdas();
@@ -5906,3 +5906,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "lasso/bytes_tests.rs"]
+mod bytes_tests;

@@ -68,13 +68,17 @@ def dcc(
     documented in :mod:`rheon.spec`. Either ``half_life`` or ``lam`` is required
     (``half_life="inf"`` disables decay); decay acts on the clock for the correlation
     targets ``Q_bar`` and ``N_bar``, weight ``W``, and step gain, while the correlation
-    recursion steps once per learned row. Row ``weight`` scales evidence; weight-0 rows
-    and rows with any null target emit pre-row fields without learning. This model's own
-    parameters:
+    recursion steps once per learned row. Row ``weight`` scales evidence; weight-0 rows and
+    rows with any null target emit pre-row fields without learning. Keep ``weight`` of the
+    order of 1: the startup search stops on a gain measured against ``1 + |log
+    likelihood|``, so very light rows can stop it a step early and move the correlations
+    slightly. This model's own parameters:
 
     ``targets``
         At least two return series (or pre-standardized residuals under
-        ``margins="none"``). Required.
+        ``margins="none"``). Required. Both stages read returns about zero, so a
+        constant level counts as a move on every row: subtract each series' mean first,
+        taken from past rows.
     ``asymmetric``
         Enable asymmetric DCC (ADCC) with a third parameter ``gamma`` responding to
         joint negative shocks. Default ``False``.

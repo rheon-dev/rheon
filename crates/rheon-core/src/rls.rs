@@ -259,6 +259,7 @@ use crate::lincon::{
     ConstraintProj, LinearConstraints, ProjScratch, solve_upper_t_packed, system_constraint_matrix,
 };
 use crate::model::{ModelState, OnlineModel, State, StateError, Step, check_schema};
+use crate::own_size::{Resized, TakenOut};
 use crate::solve::dot_aug;
 use crate::start_gate::StartGate;
 
@@ -402,6 +403,11 @@ pub struct Rls {
     /// ([`OnlineModel::hold_row_age`]).
     #[serde(skip)]
     row_age: crate::own_size::RowAge,
+    /// The last row learned started the fit again ([`Rls::start_again`]),
+    /// until the caller has read it ([`Rls::take_started_again`]). Not part
+    /// of the state: a caller reads it on the row's own step.
+    #[serde(skip)]
+    started_again: bool,
 }
 
 /// `rls`'s prior in rows of the stream's own size: the rows' decayed mean
@@ -712,22 +718,22 @@ fn solve_columns<'a, const N: usize, const B: usize>(
     rest
 }
 
-/// Folds the working row (`zbuf`, `ybuf`) into `R` and `u` by the `k`
-/// rotations, taking up the decay (`root = sqrt(lam)`) as each row of
-/// `R` and entry of `u` is read: the same products in the same order as a
-/// pass over `R` and `u` before the rotations. The next rotation's
-/// working entry is the one the rotation just made, kept in a register
-/// instead of being read back from `zbuf`, which is the chain's
-/// critical path.
-#[inline(never)]
 /// The working row `z` (zero before `from`) and its targets `y` taken out
 /// of the packed factor `r` and the rotated right-hand sides `u` by
 /// hyperbolic rotations, `RᵀR − z zᵀ` and `Rᵀu_j − z y_j`, in the mixed form
 /// (Golub & Van Loan, 6.5.4): row `i`'s pivot `ρ = √(r_ii² − z_i²)`, `c =
 /// ρ / r_ii`, `s = z_i / r_ii`, each later entry `r' = (r − s z) / c`, `z' =
-/// c z − s r'`. `false`, with `r` and `u` part-way, where a pivot is not
-/// positive: the caller keeps its own copy.
-fn downdate(r: &mut [f64], z: &mut [f64], u: &mut [Vec<f64>], y: &mut [f64], from: usize) -> bool {
+/// c z − s r'`. Where a pivot is left within the rounding of the `rows`
+/// rows the factor holds ([`crate::own_size::unresolved`]), or is no number
+/// above 0, `r` and `u` are part-way: the caller keeps its own copy.
+fn downdate(
+    r: &mut [f64],
+    z: &mut [f64],
+    u: &mut [Vec<f64>],
+    y: &mut [f64],
+    from: usize,
+    rows: f64,
+) -> TakenOut {
     let k = z.len();
     for i in from..k {
         let zi = z[i];
@@ -737,8 +743,11 @@ fn downdate(r: &mut [f64], z: &mut [f64], u: &mut [Vec<f64>], y: &mut [f64], fro
         }
         let rii = r[at + i];
         let squares = (rii - zi) * (rii + zi);
-        if !(squares > 0.0 && squares.is_finite() && rii > 0.0) {
-            return false;
+        if !(squares.is_finite() && rii > 0.0) {
+            return TakenOut::Refused;
+        }
+        if crate::own_size::unresolved(squares, rii * rii, rows) {
+            return TakenOut::Unresolved;
         }
         let rho = squares.sqrt();
         let (c, s) = (rho / rii, zi / rii);
@@ -755,9 +764,17 @@ fn downdate(r: &mut [f64], z: &mut [f64], u: &mut [Vec<f64>], y: &mut [f64], fro
             *yj = c * *yj - s * ui;
         }
     }
-    true
+    TakenOut::Whole
 }
 
+/// Folds the working row (`zbuf`, `ybuf`) into `R` and `u` by the `k`
+/// rotations, taking up the decay (`root = sqrt(lam)`) as each row of
+/// `R` and entry of `u` is read: the same products in the same order as a
+/// pass over `R` and `u` before the rotations. The next rotation's
+/// working entry is the one the rotation just made, kept in a register
+/// instead of being read back from `zbuf`, which is the chain's
+/// critical path.
+#[inline(never)]
 fn fold<const DECAY: bool>(
     r: &mut [f64],
     zbuf: &mut [f64],
@@ -909,6 +926,7 @@ impl Rls {
             prior_unit: None,
             start: StartGate::default(),
             row_age: Default::default(),
+            started_again: false,
             cfg,
         })
     }
@@ -1027,26 +1045,63 @@ impl Rls {
     /// m` where the one the factor holds, `δ T sized`, is off it by more
     /// than [`crate::own_size::RESIZE_SHARE`] of the noise in the sums (the module doc, *The
     /// prior's unit*). Called after the row's rotations, before the solve.
-    /// `late` is the decay a row learned late has already taken.
-    fn learn_unit(&mut self, held: f64, weight: f64, late: Option<f64>) {
+    /// `late` is the decay a row learned late has already taken. `false`,
+    /// with nothing changed, where the fit is to start again
+    /// ([`Resized::StartAgain`]).
+    fn learn_unit(&mut self, held: f64, weight: f64, late: Option<f64>) -> bool {
         let (m0, sized) = self.prior_unit();
-        if crate::own_size::own(weight, late) == m0 && m0 == sized {
+        let own = crate::own_size::own(weight, late);
+        if own == m0 && m0 == sized {
             // The stream's mean weight again, the prior sized at it: every
             // row of weights 0 and 1.
-            return;
+            return true;
         }
         let m = crate::own_size::next(m0, held, weight, late);
         let mut sized = sized;
         if let Some(t) = self.faded {
             let delta = self.cfg.delta;
             let rows = self.w_target.first().copied().unwrap_or(0.0) / m;
-            if crate::own_size::resize_due(delta, t, m, sized, rows)
-                && self.resize(delta * t * (m - sized))
-            {
-                sized = m;
+            if crate::own_size::resize_due(delta, t, m, sized, rows) {
+                match self.resize(t, m, sized, own) {
+                    Resized::Moved => sized = m,
+                    Resized::Kept => {}
+                    Resized::StartAgain => return false,
+                }
             }
         }
         self.prior_unit = (m != 1.0 || sized != 1.0).then_some(PriorUnit { mean: m, sized });
+        true
+    }
+
+    /// The model as [`Rls::new`] makes it, its settings kept: the prior at a
+    /// weight of 1, no row in any sum, the start gate closed. A state saved
+    /// while the prior was sized at a weight of 1 can hold rows under that
+    /// prior's last digits, which no factor gives back ([`Rls::resize`]);
+    /// its sums go with them, since the weight a row reports, and every
+    /// floor and gate, are of the rows the fit is read from.
+    fn start_again(&mut self) {
+        self.prior_alone(1.0, 1.0);
+        for (j, beta) in self.beta.iter_mut().enumerate() {
+            match &self.cfg.coef_prior {
+                Some(c) => beta.copy_from_slice(&c[j]),
+                None => beta.fill(0.0),
+            }
+        }
+        self.w_sum = 0.0;
+        self.w_target.fill(0.0);
+        (self.s2, self.s2_scale) = (0.0, 0);
+        self.faded = Some(1.0);
+        self.prior_unit = None;
+        self.start.restart(0);
+        self.seen = false;
+        self.started_again = true;
+    }
+
+    /// Whether the fit started again on a row learned since this was last
+    /// read: that row is then the first of a new model. What a caller sums
+    /// beside the model over the rows before it describes a fit that is gone.
+    pub fn take_started_again(&mut self) -> bool {
+        std::mem::take(&mut self.started_again)
     }
 
     /// Before the first row the fit learns, the factor is the prior alone:
@@ -1061,10 +1116,19 @@ impl Rls {
         let Some(t) = faded.filter(|_| m != sized) else {
             return;
         };
+        if self.prior_alone(t, m) {
+            self.prior_unit = (m != 1.0).then_some(PriorUnit { mean: m, sized: m });
+        }
+    }
+
+    /// The factor of the prior alone at `t` of its strength and a mean
+    /// weight of `m`: `R = √(δ t m) I`, `u_j = √(δ t m) coef_prior_j`.
+    /// `false`, with nothing changed, where that root is no number above 0.
+    fn prior_alone(&mut self, t: f64, m: f64) -> bool {
         let k = self.cfg.k_total();
         let root = (self.cfg.delta * t * m).sqrt();
         if !(root > 0.0 && root.is_finite()) {
-            return;
+            return false;
         }
         self.r.fill(0.0);
         for i in 0..k {
@@ -1076,20 +1140,27 @@ impl Rls {
             }
         }
         self.proj.state = ProjState::Stale;
-        self.prior_unit = (m != 1.0).then_some(PriorUnit { mean: m, sized: m });
+        true
     }
 
-    /// `δ_r I` added to `A` and `δ_r coef_prior_j` to each `b_j` (`δ_r`
-    /// below 0 taken out): `k` rows `√|δ_r| e_i` with right-hand sides
+    /// The prior in the factor moved from `δ t sized` to `δ t m`: `δ_r I`
+    /// added to `A` and `δ_r coef_prior_j` to each `b_j`, `δ_r = δ t (m −
+    /// sized)` (below 0 taken out): `k` rows `√|δ_r| e_i` with right-hand sides
     /// `√|δ_r| coef_prior_ji`, rotated in by Givens rotations, or out by
     /// hyperbolic ones. A downdate is posed on the prior left in `A`, which
-    /// is above `|δ_r|`; one the rounding leaves without a positive pivot
-    /// changes nothing and returns `false`.
-    fn resize(&mut self, delta_r: f64) -> bool {
+    /// is above `|δ_r|`. Where the old prior hid the rows held
+    /// ([`crate::own_size::hidden`]), or a pivot is left within its own
+    /// rounding ([`crate::own_size::unresolved`]), the fit is to start
+    /// again: a state saved while the prior was sized at a weight of 1,
+    /// whose rows weigh under `1e-13` or so. `own` is the newest row's
+    /// weight, which a new model's prior is sized at. A factor that is not
+    /// finite, or a new prior that would be no number, is left as it is.
+    fn resize(&mut self, t: f64, m: f64, sized: f64, own: f64) -> Resized {
         let k = self.cfg.k_total();
+        let delta_r = self.cfg.delta * t * (m - sized);
         let root = delta_r.abs().sqrt();
         if !(root > 0.0 && root.is_finite()) {
-            return false;
+            return Resized::Kept;
         }
         let n = self.cfg.n_targets;
         self.ensure_buffers();
@@ -1102,7 +1173,20 @@ impl Rls {
                 }
                 self.fold_row::<false>(1.0);
             }
-            return true;
+            return Resized::Moved;
+        }
+        let first = (self.cfg.delta * own).sqrt();
+        let again = if first > 0.0 && first.is_finite() {
+            Resized::StartAgain
+        } else {
+            Resized::Kept
+        };
+        let held = self.w_target.first().copied().unwrap_or(0.0);
+        let rows = crate::own_size::rows_of(self.held_rows(), held, own);
+        let prior = self.cfg.delta * t * sized;
+        let pivots = (0..k).map(|i| self.r[base(k, i) + i]);
+        if crate::own_size::hidden(held, rows, sized, prior, pivots) {
+            return again;
         }
         let (mut r, mut u) = (self.r.clone(), self.u.clone());
         for i in 0..k {
@@ -1111,14 +1195,78 @@ impl Rls {
             for j in 0..n {
                 self.ybuf[j] = self.cfg.coef_prior.as_ref().map_or(0.0, |c| root * c[j][i]);
             }
-            if !downdate(&mut r, &mut self.zbuf, &mut u, &mut self.ybuf, i) {
-                return false;
+            match downdate(&mut r, &mut self.zbuf, &mut u, &mut self.ybuf, i, rows) {
+                TakenOut::Whole => {}
+                TakenOut::Unresolved => return again,
+                TakenOut::Refused => return Resized::Kept,
             }
         }
         self.proj.state = ProjState::Stale;
         self.r = r;
         self.u = u;
+        Resized::Moved
+    }
+
+    /// Learn a row every target of which is present: folded into the factor
+    /// at its weight, `lam` its decay, the prior sized to the mean with it.
+    /// `held` is the weight the fit held before it, aged, and `faded` the
+    /// prior's share then. `false` where the fit is to start again with this
+    /// row its first ([`Rls::learn_unit`]).
+    #[allow(clippy::too_many_arguments)]
+    fn learn_row(
+        &mut self,
+        x: &[f64],
+        y: &[Option<f64>],
+        lam: f64,
+        held: f64,
+        faded: Option<f64>,
+        weight: f64,
+        late: Option<f64>,
+    ) -> bool {
+        if !self.seen {
+            self.size_first(faded, held, weight, late);
+        }
+        // The working row is sqrt(w) [z, y]; each rotation zeroes one of
+        // its entries against the matching row of R and moves what was
+        // there down into the rest of the working row.
+        let sw = weight.sqrt();
+        let off = usize::from(self.cfg.fit_intercept);
+        if self.cfg.fit_intercept {
+            self.zbuf[0] = sw;
+        }
+        for (z, v) in self.zbuf[off..].iter_mut().zip(x) {
+            *z = v * sw;
+        }
+        for (yb, yj) in self.ybuf.iter_mut().zip(y) {
+            *yb = sw * yj.unwrap();
+        }
+        if lam != 1.0 {
+            self.fold_row::<true>(lam.sqrt());
+        } else {
+            self.fold_row::<false>(1.0);
+        }
+        if !self.learn_unit(held, weight, late) {
+            return false;
+        }
+        if self.start.any_closed() {
+            let own = crate::own_size::own(weight, late);
+            self.start.count(0, own, self.prior_unit().0);
+            self.open_start();
+        }
+        self.solve();
+        self.seen = true;
         true
+    }
+
+    /// Start the model again with this row its first, of no step from any
+    /// row before it.
+    #[cold]
+    fn learn_as_first(&mut self, x: &[f64], y: &[Option<f64>], weight: f64, late: Option<f64>) {
+        self.start_again();
+        self.w_sum = weight;
+        self.w_target.fill(weight);
+        crate::sqsum::add(&mut self.s2, &mut self.s2_scale, 1.0, weight);
+        self.learn_row(x, y, 1.0, 0.0, Some(1.0), weight, late);
     }
 
     pub fn coefficients(&self) -> &[Vec<f64>] {
@@ -1687,13 +1835,6 @@ impl OnlineModel for Rls {
         let plain = self.cfg.decay.factor(d_clock);
         let lam = self.step_decay(plain);
 
-        if self.cfg.fit_intercept {
-            self.zbuf[0] = 1.0;
-            self.zbuf[1..].copy_from_slice(x);
-        } else {
-            self.zbuf.copy_from_slice(x);
-        }
-
         // ---- predict (state before the update) ----
         self.predict_into(x, out);
 
@@ -1729,32 +1870,9 @@ impl OnlineModel for Rls {
 
         // ---- update (only when every target is present) ----
         if learns {
-            if !self.seen {
-                self.size_first(faded_before, held, weight, late);
+            if !self.learn_row(x, y, lam, held, faded_before, weight, late) {
+                self.learn_as_first(x, y, weight, late);
             }
-            // The working row is sqrt(w) [z, y]; each rotation zeroes one of
-            // its entries against the matching row of R and moves what was
-            // there down into the rest of the working row.
-            let sw = weight.sqrt();
-            for z in self.zbuf.iter_mut() {
-                *z *= sw;
-            }
-            for (yb, yj) in self.ybuf.iter_mut().zip(y) {
-                *yb = sw * yj.unwrap();
-            }
-            if decays {
-                self.fold_row::<true>(root);
-            } else {
-                self.fold_row::<false>(root);
-            }
-            self.learn_unit(held, weight, late);
-            if self.start.any_closed() {
-                let own = crate::own_size::own(weight, late);
-                self.start.count(0, own, self.prior_unit().0);
-                self.open_start();
-            }
-            self.solve();
-            self.seen = true;
         } else if decays {
             self.proj.state = ProjState::Stale;
             for v in &mut self.r {
@@ -1897,6 +2015,10 @@ impl OnlineModel for Rls {
         self.cfg.n_features
     }
 }
+
+#[cfg(test)]
+#[path = "rls_resize_tests.rs"]
+mod resize_tests;
 
 #[cfg(test)]
 mod tests {
@@ -3794,3 +3916,6 @@ mod leverage_tests;
 mod merge_info_tests;
 #[cfg(test)]
 mod survivor_tests;
+
+#[cfg(test)]
+mod definition_tests;

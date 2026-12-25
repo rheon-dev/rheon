@@ -13,19 +13,19 @@ impl Marginal {
     /// Bring the window to a read at `now`. Where nothing is left inside
     /// it, the snapshot that empties it copies the pairs as they stand, so
     /// rows held for a sharded flush are learned first.
-    pub(super) fn settle_at(&mut self, now: crate::Stamp) {
+    pub(super) fn settle_at(&mut self, now: crate::Stamp) -> bool {
         let Some(win) = self.win.as_mut() else {
-            return;
+            return false;
         };
         if !win.snaps.moves_at(now) {
-            return;
+            return false;
         }
         win.snaps.trim(now);
         if win.snaps.moves_at(now) && self.defer.n > 0 {
             self.flush(&Shards::inline());
         }
         let Some(win) = self.win.as_mut() else {
-            return;
+            return false;
         };
         win.snaps.settle(now, win.clock, || MarginalOf {
             w_sum: self.w_sum,
@@ -37,12 +37,14 @@ impl Marginal {
             qt_lo: &self.qt_lo,
             lam: 1.0,
         });
+        true
     }
 
-    pub(super) fn settle_for_step(&mut self, d_clock: f64) {
-        if let Some(now) = self.next_stamp(d_clock) {
-            self.settle_at(now);
-        }
+    /// [`Self::settle_at`] the stamp the next step takes; whether the window
+    /// moved.
+    pub(super) fn settle_for_step(&mut self, d_clock: f64) -> bool {
+        self.next_stamp(d_clock)
+            .is_some_and(|now| self.settle_at(now))
     }
 
     /// The copy a read at `now` reads, where it differs from the model: its

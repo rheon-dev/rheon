@@ -130,7 +130,7 @@ fn regression(coefs: bool) -> HmmCfg {
 
 fn capped(mut c: HmmCfg, cap: u64) -> Result<(), String> {
     c.extras.as_mut().unwrap().max_state_bytes = Some(cap);
-    c.validate()
+    c.validate().and_then(|()| c.refuse_warm_rows())
 }
 
 /// A regression is held to the cap at the bytes of what it learns: its

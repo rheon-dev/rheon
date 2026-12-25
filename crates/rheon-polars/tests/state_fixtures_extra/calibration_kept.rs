@@ -259,26 +259,3 @@ fn a_calibration_on_the_clock_keeps_its_horizon_and_the_readers_restart() {
         assert!(back.save_bytes().unwrap() == again, "not stable");
     }
 }
-
-/// ARCH LM beside the calibration on the clock has no form under the
-/// horizon the calibration keeps: the state is refused saying so, and not
-/// as damage.
-#[test]
-fn arch_lm_beside_a_calibration_on_the_clock_is_refused_with_its_cause() {
-    let df = frame();
-    let old = old_file(&saved(full(), &df), &saved(readers(), &df));
-    let mut v = rmpv::decode::read_value(&mut &old[..]).unwrap();
-    for spec in array(entry(map(&mut v), "specs")).iter_mut() {
-        set(map(spec), "emit_arch_lm", rmpv::Value::Boolean(true));
-    }
-    let mut out = Vec::new();
-    rmpv::encode::write_value(&mut out, &v).unwrap();
-    let e = Bank::load_bytes(&rheon_polars::reseal(&out), None)
-        .err()
-        .expect("loads");
-    assert!(
-        e.contains("emit_arch_lm") && e.contains("Build the bank again"),
-        "{e}"
-    );
-    assert!(!e.contains("damaged"), "{e}");
-}

@@ -469,7 +469,7 @@ def test_a_zero_weight_row_is_not_a_row_of_the_span():
 )
 def test_a_bad_spec_is_refused_by_name(kw, message):
     with pytest.raises(ValueError, match=message):
-        spec(**kw)
+        rp.ModelBank([spec(**kw)])
 
 
 @pytest.mark.parametrize(
@@ -525,10 +525,10 @@ def test_the_monitoring_period_holds_a_row_the_detector_reads():
     accepted, as two is under ``scalar``, whose mean is read from its second
     row."""
     with pytest.raises(ValueError, match="monitor_rows of at least 4, but it is 3"):
-        spec(kind="sequential", window_rows=50, monitor_rows=3)
+        rp.ModelBank([spec(kind="sequential", window_rows=50, monitor_rows=3)])
     spec(kind="sequential", window_rows=50, monitor_rows=4)
     with pytest.raises(ValueError, match="monitor_rows of at least 2, but it is 1"):
-        spec(kind="sequential", window_rows=50, monitor_rows=1, scalar=True)
+        rp.ModelBank([spec(kind="sequential", window_rows=50, monitor_rows=1, scalar=True)])
     spec(kind="sequential", window_rows=50, monitor_rows=2, scalar=True)
 
 
@@ -918,7 +918,7 @@ def test_a_block_of_a_whole_window_makes_the_quantile_the_observed_statistic():
 )
 def test_the_permutation_knobs_bounds_are_refused_by_name(kw, message):
     with pytest.raises(ValueError, match=message):
-        spec(kind="window", window_rows=30, **kw)
+        rp.ModelBank([spec(kind="window", window_rows=30, **kw)])
 
 
 def test_the_permutation_knobs_bounds_are_accepted():
@@ -1310,7 +1310,7 @@ def test_the_smallest_window_rows_report_where_they_close(kw, live):
 )
 def test_one_below_the_smallest_window_rows_is_refused(kw, message):
     with pytest.raises(ValueError, match=message):
-        spec(**kw)
+        rp.ModelBank([spec(**kw)])
 
 
 # --- task 553: the oracles of the new statistics ------------------------------
