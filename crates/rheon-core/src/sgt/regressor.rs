@@ -742,3 +742,9 @@ mod tests {
         assert!(m.sound());
     }
 }
+
+#[cfg(test)]
+#[path = "regressor_dk_tests.rs"]
+mod dk_tests;
+#[cfg(test)]
+mod wrapper_tests;

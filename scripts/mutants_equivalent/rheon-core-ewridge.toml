@@ -356,30 +356,6 @@ line_has = "if w_j > 0.0 {"
 why = """a target of weight 0 has NaN predictions, which `pred[slot].is_finite()` leaves out, and a weight is never below 0"""
 
 [[equivalent]]
-file = "crates/rheon-core/src/ewridge/prior.rs"
-function = "init_slopes"
-mutation = "replace + with *"
-line_has = "if let Some(p) = prev\n        && p.len() >= off + kf"
-columns = [27]
-why = """`p` is a slot's coefficients, `off + kf` long, and `off` is 0 or 1: the length is at least `off * kf` exactly where it is at least `off + kf`"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/ewridge/prior.rs"
-function = "init_slopes"
-mutation = "replace + with *"
-line_has = "if let Some(p) = bp\n        && p.len() >= off + kf"
-columns = [27]
-why = """`p` is a target's prior, `off + kf` long, and `off` is 0 or 1: the length is at least `off * kf` exactly where it is at least `off + kf`"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/ewridge/prior.rs"
-function = "init_slopes"
-mutation = "replace + with *"
-line_has = "if let Some(p) = bp\n        && p.len() >= off + kf\n        && p[off..off + kf].iter().all(|v| v.is_finite())"
-columns = [23]
-why = """the prior handed here is one `valid_prior_of` passed, every entry finite, so the finiteness check holds over any part of it"""
-
-[[equivalent]]
 file = "crates/rheon-core/src/ewridge/evidence.rs"
 function = "mackay_fixed_point"
 mutation = "replace || with &&"

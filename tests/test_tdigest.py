@@ -325,6 +325,22 @@ class TestStreaming:
             rest = df.slice(cut)
             assert a.fit_predict(rest).equals(b.fit_predict(rest), null_equal=True), cut
 
+    def test_a_decayed_digest_on_a_falling_level_loads_what_it_saves(self) -> None:
+        """At a half-life of 8 rows the rows of no weight left lie above the
+        new ones on a falling level, where rounding stopped the merge: the
+        bank refused the state it had saved, by row 800. Every save loads and
+        goes on to the bit."""
+        rng = np.random.default_rng(1)
+        df = pl.DataFrame({"y": -0.01 * np.arange(4_000) + rng.standard_normal(4_000)})
+        s = tdigest_spec("d", targets=["y"], quantiles=[0.25, 0.5, 0.75], half_life=8.0)
+        whole = rp.ModelBank([s]).fit_predict(df)
+        bank = rp.ModelBank([s])
+        for at in range(0, 3_600, 400):
+            bank.fit_predict(df.slice(at, 400))
+            again = rp.ModelBank.load_bytes(bank.save_bytes(), specs=[s])
+            rest = again.fit_predict(df.slice(at + 400))
+            assert rest.equals(whole.slice(at + 400), null_equal=True), at
+
     @pytest.mark.parametrize("decay", [{}, {"half_life": 200.0}, {"lam": 0.995}])
     def test_a_zero_weight_row_counts_in_no_clock(self, decay: dict) -> None:
         """The stream with rows of weight 0 gives every other row the

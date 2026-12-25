@@ -1259,3 +1259,6 @@ impl Problem<'_> {
 
 #[cfg(test)]
 mod arithmetic_tests;
+#[cfg(test)]
+#[path = "fit_edge_tests.rs"]
+mod edge_tests;

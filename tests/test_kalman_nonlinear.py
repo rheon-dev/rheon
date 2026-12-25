@@ -199,7 +199,8 @@ def iterated_update(
     (2 v) + w d(y, mu) / (2 phi)`` (statsmodels' unit deviance ``d``), until
     the index stops moving: the mode of the row's posterior along ``P⁻ z``,
     which the path to it does not move. Its first pass is the extended
-    step."""
+    step. Under the log and logit links the index is held to ``|eta| <=
+    ETA_CLIP``, past which the mean is flat and a row teaches nothing."""
     x_prior, P_prior = ekf.x.copy(), ekf.P.copy()
     eta_prior = float(z @ x_prior)
     v = float(z @ P_prior @ z)
@@ -254,7 +255,27 @@ def iterated_update(
         return d / v - w * (y - mu_d) * m_d / (r_scale * v_d)
 
     d0 = float(z @ (x_lin - x_prior))
-    if score(d0) != 0.0:
+    if link in ("log", "logit") and max(abs(eta_prior), abs(eta_prior + d0)) > ETA_CLIP:
+        # The mean is flat past the clip, so ``f`` is its prior's term there
+        # and its least is inside the clip, at the bound, or at a prior past
+        # it. ``f`` is convex between the bounds (both links are canonical
+        # here), so the sign of its slope at each bound says which.
+        assert family in ("binomial", "poisson")
+        lo, hi = -ETA_CLIP - eta_prior, ETA_CLIP - eta_prior
+        if score(lo) >= 0.0:
+            d0, flat = lo, True
+        elif score(hi) <= 0.0:
+            d0, flat = hi, True
+        else:
+            d0, flat = brentq(score, lo, hi, xtol=1e-300, rtol=4.0 * np.finfo(float).eps), False
+        if not lo <= 0.0 <= hi and f_at(d0) >= f_at(0.0):
+            d0, flat = 0.0, True
+        if flat:
+            # The row says only that its index is there or further: no
+            # curvature, so the covariance is the prior's.
+            ekf.x, ekf.P = x_prior + (d0 / v) * pz, P_prior.copy()
+            return
+    elif score(d0) != 0.0:
         h = 1e-9 * (1.0 + abs(d0))
         while not (inside(eta_prior + d0 - h) and inside(eta_prior + d0 + h)):
             h *= 0.5
@@ -528,7 +549,7 @@ def run_filterpy_ukf(
     Ps = np.empty((n, k, k))
     Fs = np.empty((n, k, k))
     Qs = np.empty((n, k, k))
-    fallbacks = {"mean": 0, "indefinite": 0}
+    fallbacks = {"mean": 0, "indefinite": 0, "clip": 0}
 
     for i in range(n):
         d = 0.0 if i == 0 else float(t[i] - t[i - 1])
@@ -607,7 +628,12 @@ def run_filterpy_ukf(
                 2.0 * r_scale
             )
 
-        if definite and f_at(delta) <= f_at(0.0):
+        # Past the clip of the log and logit links the mean is flat and the
+        # row places no index: an unscented step from there, or to there, is
+        # the iterated one's to take.
+        clipped = link in ("log", "logit") and max(abs(eta0), abs(eta0 + delta)) > ETA_CLIP
+        fallbacks["clip"] += clipped
+        if definite and not clipped and f_at(delta) <= f_at(0.0):
             b = ukf.x.copy()
             P = 0.5 * (ukf.P + ukf.P.T)
         else:
@@ -843,11 +869,18 @@ def test_ukf_merwe_off_its_ordinary_weights_matches_filterpy_with_its_fallbacks(
         beta=2.0,
         kappa=kappa,
     )
-    # The cases reach the rows they are for.
+    # The cases reach the rows they are for, a step past the link's clip
+    # among them on the binomial's.
     assert want["fallbacks"][reach] > 0, want["fallbacks"]
+    assert (want["fallbacks"]["clip"] > 0) == (family == "binomial"), want["fallbacks"]
     for g in (got["coef"], got["se_coef"]):
         assert np.all(np.isfinite(g))
-    assert max_rel(got["coef"], want["coef"]) < 1e-8
+    # A binomial row of weight 1e4 leaves its objective, a sum of about 1e4
+    # terms' rounding, too few digits to show the last decrease: rheon stops
+    # 3e-7 of the row's posterior standard deviation from the mode (8e-8 of
+    # index, against mpmath's root), where brentq reads the slope itself.
+    heavy_binomial = family == "binomial" and heavy == 1e4
+    assert max_rel(got["coef"], want["coef"]) < (1e-7 if heavy_binomial else 1e-8)
     assert max_rel(got["se_coef"], want["se_coef"]) < 1e-7
     assert max_rel(got["pred"][1:], want["pred"][1:]) < 1e-7
     # Every posterior is a covariance.

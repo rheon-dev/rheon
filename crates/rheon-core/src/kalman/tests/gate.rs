@@ -170,7 +170,7 @@ fn a_covariance_sized_again_starts_its_gate_again() {
 /// feature, the intercept with the information `t0` rows of unit weight
 /// gave it, independent of them -- carried to raw coordinates, plus every
 /// row from `t0` on, `[1, x]` raw. Returns `A`, row-major.
-fn raw_posterior_information(
+pub(super) fn raw_posterior_information(
     rows: &[(Vec<f64>, f64)],
     t0: usize,
     p0: f64,

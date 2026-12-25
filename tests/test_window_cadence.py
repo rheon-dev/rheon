@@ -35,10 +35,10 @@ from typing import Any
 import numpy as np
 import polars as pl
 import pytest
-from scipy.stats import multivariate_normal
 from sklearn.linear_model import Ridge
 
 from counted import counted, counts
+from ew_class_reference import posteriors
 from reference_paths import WindowRing, window_starts
 from rheon import polars as rp
 
@@ -607,8 +607,8 @@ class TestEveryWindowedModelsRing:
     )
     def test_ew_class_is_the_scipy_posterior_from_the_rings_front_on(self, every, cap):
         """At ``half_life = inf`` and a tiny precision prior the posterior is
-        the two weighted Gaussians of the rows the ring keeps, each class's
-        prior its share of their weight."""
+        that of the two classes' predictive densities over the rows the ring
+        keeps, scipy's multivariate t (`ew_class_reference.posteriors`)."""
         steps = coarse_steps()
         df = label(frame(steps))
         prior = 1e-12
@@ -625,18 +625,19 @@ class TestEveryWindowedModelsRing:
 
         def posterior(t: int, b: int) -> float | None:
             rows, wr, lr = x[b:t], w[b:t], lab[b:t]
-            logp = []
-            for c in ("a", "b"):
-                wc = wr[lr == c]
-                if (wc > 0).sum() < 5:
-                    return None
-                mean = np.average(rows[lr == c], axis=0, weights=wc)
-                cov = np.cov(rows[lr == c].T, aweights=wc, ddof=0) + prior * np.eye(2)
-                logp.append(
-                    np.log(wc.sum() / wr.sum()) + multivariate_normal(mean, cov).logpdf(x[t])
-                )
-            p = np.exp(np.array(logp) - max(logp))
-            return float(p[0] / p.sum())
+            own = [lr == c for c in ("a", "b")]
+            if any((wr[c] > 0).sum() < 5 for c in own):
+                return None
+            p = posteriors(
+                x[t],
+                [wr[c].sum() for c in own],
+                [(wr[c] ** 2).sum() for c in own],
+                [np.average(rows[c], axis=0, weights=wr[c]) for c in own],
+                [np.cov(rows[c].T, aweights=wr[c], ddof=0) for c in own],
+                [prior, prior],
+                "full",
+            )
+            return float(p[0])
 
         checked, apart = 0, 0.0
         for t in range(2, len(steps), 2):

@@ -107,6 +107,32 @@ why = """`c0` starts at 0 and stays there, `0 * width`, so the solve of the firs
 reached on every row the standard-error gate reads"""
 
 [[tolerated]]
+file = "crates/rheon-core/src/multinomial.rs"
+function = "levels_placed"
+mutation = "replace > with >="
+line_has = "m1 > 0.5 && m0 > 0.5"
+columns = [24]
+kind = "rounding"
+why = """in exact arithmetic a class's `N − n` is the other classes' `n`, so `N − n = ½` means \
+another class holds at most ½, which fails `n > ½` either way. The two part only where \
+rounding makes `N − n` read ½ while another class holds more, the error being a rounding of `N`, not \
+of ½, and only where `need = max_se²` is infinite (`max_se = inf`, or one whose square \
+overflows, as 1e200): class weights 2 and the double after 0.5 with `w2 = 2.5` read unplaced, \
+and the mutant placed, as exact arithmetic reads it; so do weights `2^51` and 0.7 with \
+`w2 = 2^51`, the other class holding 0.7 rows"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/multinomial/start.rs"
+function = "Multinomial::try_start"
+mutation = "replace > with >="
+line_has = ".filter(|p| sliding || prob.objective(p, &mut s) > prob.objective(&cold, &mut s));"
+kind = "tie"
+why = """the two part only where the recursion's fit and the cold start read the same objective \
+to the bit; at the same parameters both take the same start. The objective is flat at its maximum, so \
+two starts that differ there by about 1e-9 can tie to the bit; both starts converge to the \
+same fit, the objective being concave, to within the fit's stop rule"""
+
+[[tolerated]]
 file = "crates/rheon-core/src/multinomial/fit.rs"
 function = "exact_scale"
 mutation = "replace < with <="

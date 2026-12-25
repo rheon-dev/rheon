@@ -231,6 +231,21 @@ fn a_step_stops_where_the_rows_held_would_count_fewer_than_the_floor() {
 }
 
 #[test]
+fn a_step_stops_at_the_floor_where_its_square_underflows() {
+    // Four rows of 1e100 with one of 1e-70 after them count 3 where it is
+    // 2 + √6 of one of them, the root of (4 + x)² = 3 (4 + x²): a step near
+    // 1e-171, whose square is 0.
+    let st = holding(&[1e100; 4], 1.0);
+    let f = st.step_decay(0.0, 1e-70, 3.0);
+    close(f * 1e170, 1.0 / (2.0 + 6f64.sqrt()), 1e-12, "the root");
+    for under in [1.875e-171, f * (1.0 - 1e-9)] {
+        assert_eq!(st.step_decay(under, 1e-70, 3.0).to_bits(), f.to_bits());
+    }
+    let over = f * (1.0 + 1e-9);
+    assert_eq!(st.step_decay(over, 1e-70, 3.0).to_bits(), over.to_bits());
+}
+
+#[test]
 fn a_memory_shorter_than_the_floor_keeps_itself_and_no_more() {
     // A decay of 0.3 a row settles at (1 + λ) / (1 − λ) = 1.857 rows.
     let weights = vec![1.0; 80];
