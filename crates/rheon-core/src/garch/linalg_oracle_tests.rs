@@ -293,16 +293,48 @@ fn a_face_basis_is_orthonormal_in_units_and_lies_on_the_active_face() {
 }
 
 /// Two rows a rounding apart are one: the second is dropped, as a row the
-/// first reproduces; rows apart by more than that are two.
+/// first reproduces; rows apart by more than that are two. The size is read
+/// in the units, so a row's share of it is what counts, and a row of zeros
+/// binds no direction.
 #[test]
 fn a_face_drops_a_row_the_others_reproduce_and_keeps_one_apart() {
-    for (eps, free) in [(1e-12, 1), (1e-6, 0)] {
+    for (eps, units, free) in [
+        (1e-12, 1.0, 1),
+        (1e-6, 1.0, 0),
+        (1e-12, 1e6, 1),
+        (1e-6, 1e6, 0),
+    ] {
         let s = set(2, &[&[1.0, 0.0], &[1.0, eps]], &[0.0, 0.0]);
-        assert_eq!(
-            face_basis(&s, &[0.0, 0.0], &[1.0, 1.0]).len(),
-            free,
-            "{eps}"
-        );
+        let z = face_basis(&s, &[0.0, 0.0], &[units, units]);
+        assert_eq!(z.len(), free, "{eps} {units}");
+    }
+    let s = set(2, &[&[0.0, 0.0], &[1.0, 0.0]], &[0.0, 0.0]);
+    assert_eq!(
+        face_basis(&s, &[0.0, 0.3], &[1.0, 1.0]),
+        vec![vec![0.0, 1.0]]
+    );
+}
+
+/// In six coordinates with two bounds at their faces, four directions are
+/// free: every unit vector the faces leave.
+#[test]
+fn a_face_of_two_bounds_in_six_coordinates_leaves_four_directions() {
+    let rows: Vec<Vec<f64>> = (0..6)
+        .map(|i| (0..6).map(|j| f64::from(u8::from(i == j))).collect())
+        .collect();
+    let s = HalfSpaces {
+        a: rows.concat(),
+        b: vec![0.0; 6],
+        n: 6,
+    };
+    let units = [1.0; 6];
+    for active_rows in [2, 3] {
+        let x: Vec<f64> = (0..6)
+            .map(|i| if i < active_rows { 0.0 } else { 0.5 })
+            .collect();
+        let z = face_basis(&s, &x, &units);
+        let want: Vec<Vec<f64>> = rows[active_rows..].to_vec();
+        assert_eq!(z, want, "{active_rows}");
     }
 }
 
@@ -446,4 +478,18 @@ fn an_exact_projection_passes_over_the_pair_that_cannot_both_be_active() {
     let point = set(2, &[&[1.0, 0.0], &[-1.0, 0.0]], &[2.0, -2.0]);
     let got = point.project_exact(&[0.0, 0.5], &eye).unwrap();
     all_near(&got, &[2.0, 0.5], 1e-12, "a point");
+}
+
+/// A row of zeros with `b = 0` holds everywhere and binds no point: the
+/// projection is the one without it.
+#[test]
+fn a_row_of_zeros_moves_no_projection() {
+    let s = set(
+        2,
+        &[&[0.0, 0.0], &[1.0, 0.0], &[0.0, 1.0]],
+        &[0.0, 1.0, 2.0],
+    );
+    assert_eq!(s.project(&[0.0, 0.0]), vec![1.0, 2.0]);
+    let eye = identity(2);
+    assert_eq!(s.project_metric(&[0.0, 0.0], &eye), Some(vec![1.0, 2.0]));
 }
