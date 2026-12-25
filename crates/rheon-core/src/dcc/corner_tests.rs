@@ -275,11 +275,13 @@ fn b_is_uninformed_exactly_where_the_feedback_is_zero() {
     assert_eq!(h, [1.0, 0.0, 0.0, 1.0], "nothing known at all");
 }
 
-/// A model saved after its start goes on within 1e-15 of a correlation of
-/// what releases up to 2.2.0 served. They left a coordinate the projection
-/// holds at 0 a residue, which each row's parameters carry into `Q`: the same
-/// saved state is run on under both forms, on given parameters the targets
-/// leave outside the set and on estimated ones that meet its bounds.
+/// A model saved after its start goes on within 1e-13 of a correlation of what
+/// releases up to 2.2.0 served, and within 1e-11 of the log-likelihood's size
+/// (measured: 7e-15 and 4e-12, the second where `Q` is all but singular). They
+/// left a coordinate the projection holds at 0 a residue, which each row's
+/// parameters carry into `Q`: the same saved state is run on under both forms,
+/// on given parameters the targets leave outside the set and on estimated ones
+/// that meet its bounds.
 #[test]
 fn a_saved_started_state_goes_on_within_a_rounding_of_the_older_projection() {
     let (mut worst, mut moved) = ([0.0_f64; 2], 0);
@@ -326,6 +328,5 @@ fn a_saved_started_state_goes_on_within_a_rounding_of_the_older_projection() {
     }
     let residue = region::switches::KEPT.with(std::cell::Cell::get);
     assert!(residue > 0.0 && moved > 0, "no state reached it");
-    println!("{worst:?} over {moved} values, residues to {residue:e}");
     assert!(worst[0] <= 1e-13 && worst[1] <= 1e-11, "{worst:?}");
 }
