@@ -1923,3 +1923,6 @@ pub(crate) fn exact_scale(
 
 /// The most passes [`exact_scale`]'s root takes.
 const EXACT_PASSES: u32 = 100;
+
+#[cfg(test)]
+mod scoring_tests;

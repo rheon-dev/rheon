@@ -1,0 +1,230 @@
+crates/rheon-core/src/ordinal/fit.rs:23:5: replace at -> usize with 0
+crates/rheon-core/src/ordinal/fit.rs:23:5: replace at -> usize with 1
+crates/rheon-core/src/ordinal/fit.rs:23:21: replace + with - in at
+crates/rheon-core/src/ordinal/fit.rs:23:12: replace + with - in at
+crates/rheon-core/src/ordinal/fit.rs:23:21: replace + with * in at
+crates/rheon-core/src/ordinal/fit.rs:23:12: replace + with * in at
+crates/rheon-core/src/ordinal/fit.rs:23:17: replace / with % in at
+crates/rheon-core/src/ordinal/fit.rs:23:17: replace / with * in at
+crates/rheon-core/src/ordinal/fit.rs:23:7: replace * with + in at
+crates/rheon-core/src/ordinal/fit.rs:23:7: replace * with / in at
+crates/rheon-core/src/ordinal/fit.rs:29:5: replace thresholds_into with ()
+crates/rheon-core/src/ordinal/fit.rs:32:18: replace == with != in thresholds_into
+crates/rheon-core/src/ordinal/fit.rs:32:39: replace + with - in thresholds_into
+crates/rheon-core/src/ordinal/fit.rs:32:39: replace + with * in thresholds_into
+crates/rheon-core/src/ordinal/fit.rs:58:9: replace Cats::eval with ()
+crates/rheon-core/src/ordinal/fit.rs:59:20: replace + with - in Cats::eval
+crates/rheon-core/src/ordinal/fit.rs:82:33: replace + with - in Cats::eval
+crates/rheon-core/src/ordinal/fit.rs:85:33: replace + with - in Cats::eval
+crates/rheon-core/src/ordinal/fit.rs:59:20: replace + with * in Cats::eval
+crates/rheon-core/src/ordinal/fit.rs:82:33: replace + with * in Cats::eval
+crates/rheon-core/src/ordinal/fit.rs:85:33: replace + with * in Cats::eval
+crates/rheon-core/src/ordinal/fit.rs:64:44: replace - with + in Cats::eval
+crates/rheon-core/src/ordinal/fit.rs:77:27: replace - with + in Cats::eval
+crates/rheon-core/src/ordinal/fit.rs:79:35: replace - with + in Cats::eval
+crates/rheon-core/src/ordinal/fit.rs:80:30: replace - with + in Cats::eval
+crates/rheon-core/src/ordinal/fit.rs:82:50: replace - with + in Cats::eval
+crates/rheon-core/src/ordinal/fit.rs:83:37: replace - with + in Cats::eval
+crates/rheon-core/src/ordinal/fit.rs:85:50: replace - with + in Cats::eval
+crates/rheon-core/src/ordinal/fit.rs:88:46: replace - with + in Cats::eval
+crates/rheon-core/src/ordinal/fit.rs:88:26: replace - with + in Cats::eval
+crates/rheon-core/src/ordinal/fit.rs:95:37: replace - with + in Cats::eval
+crates/rheon-core/src/ordinal/fit.rs:95:32: replace - with + in Cats::eval
+crates/rheon-core/src/ordinal/fit.rs:97:62: replace - with + in Cats::eval
+crates/rheon-core/src/ordinal/fit.rs:64:44: replace - with / in Cats::eval
+crates/rheon-core/src/ordinal/fit.rs:77:27: replace - with / in Cats::eval
+crates/rheon-core/src/ordinal/fit.rs:79:35: replace - with / in Cats::eval
+crates/rheon-core/src/ordinal/fit.rs:80:30: replace - with / in Cats::eval
+crates/rheon-core/src/ordinal/fit.rs:82:50: replace - with / in Cats::eval
+crates/rheon-core/src/ordinal/fit.rs:83:37: replace - with / in Cats::eval
+crates/rheon-core/src/ordinal/fit.rs:85:50: replace - with / in Cats::eval
+crates/rheon-core/src/ordinal/fit.rs:88:46: replace - with / in Cats::eval
+crates/rheon-core/src/ordinal/fit.rs:88:26: replace - with / in Cats::eval
+crates/rheon-core/src/ordinal/fit.rs:95:37: replace - with / in Cats::eval
+crates/rheon-core/src/ordinal/fit.rs:95:32: replace - with / in Cats::eval
+crates/rheon-core/src/ordinal/fit.rs:97:62: replace - with / in Cats::eval
+crates/rheon-core/src/ordinal/fit.rs:74:27: replace == with != in Cats::eval
+crates/rheon-core/src/ordinal/fit.rs:76:25: replace == with != in Cats::eval
+crates/rheon-core/src/ordinal/fit.rs:92:30: replace == with != in Cats::eval
+crates/rheon-core/src/ordinal/fit.rs:97:30: replace == with != in Cats::eval
+crates/rheon-core/src/ordinal/fit.rs:80:36: replace >= with < in Cats::eval
+crates/rheon-core/src/ordinal/fit.rs:82:36: delete - in Cats::eval
+crates/rheon-core/src/ordinal/fit.rs:85:36: delete - in Cats::eval
+crates/rheon-core/src/ordinal/fit.rs:83:43: replace <= with > in Cats::eval
+crates/rheon-core/src/ordinal/fit.rs:115:9: replace Cats::scored -> bool with true
+crates/rheon-core/src/ordinal/fit.rs:115:9: replace Cats::scored -> bool with false
+crates/rheon-core/src/ordinal/fit.rs:115:59: replace && with || in Cats::scored
+crates/rheon-core/src/ordinal/fit.rs:115:34: replace && with || in Cats::scored
+crates/rheon-core/src/ordinal/fit.rs:490:17: replace * with + in full_score_gap
+crates/rheon-core/src/ordinal/fit.rs:490:17: replace * with / in full_score_gap
+crates/rheon-core/src/ordinal/fit.rs:513:9: replace Prior<'_>::eta -> f64 with 0.0
+crates/rheon-core/src/ordinal/fit.rs:513:9: replace Prior<'_>::eta -> f64 with 1.0
+crates/rheon-core/src/ordinal/fit.rs:513:9: replace Prior<'_>::eta -> f64 with -1.0
+crates/rheon-core/src/ordinal/fit.rs:516:46: replace + with - in Prior<'_>::eta
+crates/rheon-core/src/ordinal/fit.rs:516:46: replace + with * in Prior<'_>::eta
+crates/rheon-core/src/ordinal/fit.rs:516:50: replace * with + in Prior<'_>::eta
+crates/rheon-core/src/ordinal/fit.rs:516:50: replace * with / in Prior<'_>::eta
+crates/rheon-core/src/ordinal/fit.rs:521:9: replace Prior<'_>::top_up -> f64 with 0.0
+crates/rheon-core/src/ordinal/fit.rs:521:9: replace Prior<'_>::top_up -> f64 with 1.0
+crates/rheon-core/src/ordinal/fit.rs:521:9: replace Prior<'_>::top_up -> f64 with -1.0
+crates/rheon-core/src/ordinal/fit.rs:553:9: replace Prior<'_>::log -> f64 with 0.0
+crates/rheon-core/src/ordinal/fit.rs:553:9: replace Prior<'_>::log -> f64 with 1.0
+crates/rheon-core/src/ordinal/fit.rs:553:9: replace Prior<'_>::log -> f64 with -1.0
+crates/rheon-core/src/ordinal/fit.rs:554:26: replace > with == in Prior<'_>::log
+crates/rheon-core/src/ordinal/fit.rs:557:22: replace > with == in Prior<'_>::log
+crates/rheon-core/src/ordinal/fit.rs:554:26: replace > with < in Prior<'_>::log
+crates/rheon-core/src/ordinal/fit.rs:557:22: replace > with < in Prior<'_>::log
+crates/rheon-core/src/ordinal/fit.rs:554:26: replace > with >= in Prior<'_>::log
+crates/rheon-core/src/ordinal/fit.rs:557:22: replace > with >= in Prior<'_>::log
+crates/rheon-core/src/ordinal/fit.rs:558:23: replace += with -= in Prior<'_>::log
+crates/rheon-core/src/ordinal/fit.rs:564:15: replace += with -= in Prior<'_>::log
+crates/rheon-core/src/ordinal/fit.rs:558:23: replace += with *= in Prior<'_>::log
+crates/rheon-core/src/ordinal/fit.rs:564:15: replace += with *= in Prior<'_>::log
+crates/rheon-core/src/ordinal/fit.rs:558:28: replace * with + in Prior<'_>::log
+crates/rheon-core/src/ordinal/fit.rs:564:24: replace * with + in Prior<'_>::log
+crates/rheon-core/src/ordinal/fit.rs:564:20: replace * with + in Prior<'_>::log
+crates/rheon-core/src/ordinal/fit.rs:566:28: replace * with + in Prior<'_>::log
+crates/rheon-core/src/ordinal/fit.rs:566:17: replace * with + in Prior<'_>::log
+crates/rheon-core/src/ordinal/fit.rs:558:28: replace * with / in Prior<'_>::log
+crates/rheon-core/src/ordinal/fit.rs:564:24: replace * with / in Prior<'_>::log
+crates/rheon-core/src/ordinal/fit.rs:564:20: replace * with / in Prior<'_>::log
+crates/rheon-core/src/ordinal/fit.rs:566:28: replace * with / in Prior<'_>::log
+crates/rheon-core/src/ordinal/fit.rs:566:17: replace * with / in Prior<'_>::log
+crates/rheon-core/src/ordinal/fit.rs:566:11: replace - with + in Prior<'_>::log
+crates/rheon-core/src/ordinal/fit.rs:566:11: replace - with / in Prior<'_>::log
+crates/rheon-core/src/ordinal/fit.rs:580:18: replace == with != in Prior<'_>::grad_into
+crates/rheon-core/src/ordinal/fit.rs:600:32: replace * with + in Prior<'_>::grad_into
+crates/rheon-core/src/ordinal/fit.rs:600:32: replace * with / in Prior<'_>::grad_into
+crates/rheon-core/src/ordinal/fit.rs:600:28: replace - with + in Prior<'_>::grad_into
+crates/rheon-core/src/ordinal/fit.rs:600:28: replace - with / in Prior<'_>::grad_into
+crates/rheon-core/src/ordinal/fit.rs:629:33: replace += with -= in Prior<'_>::info_into
+crates/rheon-core/src/ordinal/fit.rs:629:33: replace += with *= in Prior<'_>::info_into
+crates/rheon-core/src/ordinal/fit.rs:629:20: replace + with - in Prior<'_>::info_into
+crates/rheon-core/src/ordinal/fit.rs:629:27: replace + with - in Prior<'_>::info_into
+crates/rheon-core/src/ordinal/fit.rs:629:20: replace + with * in Prior<'_>::info_into
+crates/rheon-core/src/ordinal/fit.rs:629:27: replace + with * in Prior<'_>::info_into
+crates/rheon-core/src/ordinal/fit.rs:652:33: replace += with -= in Prior<'_>::objective_info_into
+crates/rheon-core/src/ordinal/fit.rs:652:33: replace += with *= in Prior<'_>::objective_info_into
+crates/rheon-core/src/ordinal/fit.rs:652:20: replace + with - in Prior<'_>::objective_info_into
+crates/rheon-core/src/ordinal/fit.rs:652:27: replace + with - in Prior<'_>::objective_info_into
+crates/rheon-core/src/ordinal/fit.rs:652:20: replace + with * in Prior<'_>::objective_info_into
+crates/rheon-core/src/ordinal/fit.rs:652:27: replace + with * in Prior<'_>::objective_info_into
+crates/rheon-core/src/ordinal/fit.rs:652:45: replace * with + in Prior<'_>::objective_info_into
+crates/rheon-core/src/ordinal/fit.rs:652:45: replace * with / in Prior<'_>::objective_info_into
+crates/rheon-core/src/ordinal/fit.rs:1132:12: replace += with -= in apply_step
+crates/rheon-core/src/ordinal/fit.rs:1132:12: replace += with *= in apply_step
+crates/rheon-core/src/ordinal/fit.rs:1128:27: replace / with % in apply_step
+crates/rheon-core/src/ordinal/fit.rs:1128:27: replace / with * in apply_step
+crates/rheon-core/src/ordinal/fit.rs:1129:28: replace >= with < in apply_step
+crates/rheon-core/src/ordinal/fit.rs:1141:5: replace factor -> bool with true
+crates/rheon-core/src/ordinal/fit.rs:1141:5: replace factor -> bool with false
+crates/rheon-core/src/ordinal/fit.rs:1176:5: replace solve with ()
+crates/rheon-core/src/ordinal/fit.rs:1327:5: replace sym_row -> f64 with 0.0
+crates/rheon-core/src/ordinal/fit.rs:1327:5: replace sym_row -> f64 with 1.0
+crates/rheon-core/src/ordinal/fit.rs:1327:5: replace sym_row -> f64 with -1.0
+crates/rheon-core/src/ordinal/fit.rs:1329:68: replace * with + in sym_row
+crates/rheon-core/src/ordinal/fit.rs:1329:68: replace * with / in sym_row
+crates/rheon-core/src/ordinal/fit.rs:1329:31: replace <= with > in sym_row
+crates/rheon-core/src/ordinal/fit.rs:1335:5: replace quad -> f64 with 0.0
+crates/rheon-core/src/ordinal/fit.rs:1335:5: replace quad -> f64 with 1.0
+crates/rheon-core/src/ordinal/fit.rs:1335:5: replace quad -> f64 with -1.0
+crates/rheon-core/src/ordinal/fit.rs:1339:17: replace += with -= in quad
+crates/rheon-core/src/ordinal/fit.rs:1341:11: replace += with -= in quad
+crates/rheon-core/src/ordinal/fit.rs:1339:17: replace += with *= in quad
+crates/rheon-core/src/ordinal/fit.rs:1341:11: replace += with *= in quad
+crates/rheon-core/src/ordinal/fit.rs:1339:32: replace * with + in quad
+crates/rheon-core/src/ordinal/fit.rs:1341:19: replace * with + in quad
+crates/rheon-core/src/ordinal/fit.rs:1341:34: replace * with + in quad
+crates/rheon-core/src/ordinal/fit.rs:1341:47: replace * with + in quad
+crates/rheon-core/src/ordinal/fit.rs:1339:32: replace * with / in quad
+crates/rheon-core/src/ordinal/fit.rs:1341:19: replace * with / in quad
+crates/rheon-core/src/ordinal/fit.rs:1341:34: replace * with / in quad
+crates/rheon-core/src/ordinal/fit.rs:1341:47: replace * with / in quad
+crates/rheon-core/src/ordinal/fit.rs:1341:41: replace + with - in quad
+crates/rheon-core/src/ordinal/fit.rs:1341:41: replace + with * in quad
+crates/rheon-core/src/ordinal/fit.rs:1378:9: replace Problem<'_>::m -> usize with 0
+crates/rheon-core/src/ordinal/fit.rs:1378:9: replace Problem<'_>::m -> usize with 1
+crates/rheon-core/src/ordinal/fit.rs:1378:16: replace + with - in Problem<'_>::m
+crates/rheon-core/src/ordinal/fit.rs:1378:16: replace + with * in Problem<'_>::m
+crates/rheon-core/src/ordinal/fit.rs:1384:9: replace Problem<'_>::row -> (&[f64], f64, usize) with (Vec::leak(Vec::new()), 0.0, 0)
+crates/rheon-core/src/ordinal/fit.rs:1384:9: replace Problem<'_>::row -> (&[f64], f64, usize) with (Vec::leak(Vec::new()), 0.0, 1)
+crates/rheon-core/src/ordinal/fit.rs:1384:9: replace Problem<'_>::row -> (&[f64], f64, usize) with (Vec::leak(Vec::new()), 1.0, 0)
+crates/rheon-core/src/ordinal/fit.rs:1384:9: replace Problem<'_>::row -> (&[f64], f64, usize) with (Vec::leak(Vec::new()), 1.0, 1)
+crates/rheon-core/src/ordinal/fit.rs:1384:9: replace Problem<'_>::row -> (&[f64], f64, usize) with (Vec::leak(Vec::new()), -1.0, 0)
+crates/rheon-core/src/ordinal/fit.rs:1384:9: replace Problem<'_>::row -> (&[f64], f64, usize) with (Vec::leak(Vec::new()), -1.0, 1)
+crates/rheon-core/src/ordinal/fit.rs:1384:9: replace Problem<'_>::row -> (&[f64], f64, usize) with (Vec::leak(vec![0.0]), 0.0, 0)
+crates/rheon-core/src/ordinal/fit.rs:1384:9: replace Problem<'_>::row -> (&[f64], f64, usize) with (Vec::leak(vec![0.0]), 0.0, 1)
+crates/rheon-core/src/ordinal/fit.rs:1384:9: replace Problem<'_>::row -> (&[f64], f64, usize) with (Vec::leak(vec![0.0]), 1.0, 0)
+crates/rheon-core/src/ordinal/fit.rs:1384:9: replace Problem<'_>::row -> (&[f64], f64, usize) with (Vec::leak(vec![0.0]), 1.0, 1)
+crates/rheon-core/src/ordinal/fit.rs:1384:9: replace Problem<'_>::row -> (&[f64], f64, usize) with (Vec::leak(vec![0.0]), -1.0, 0)
+crates/rheon-core/src/ordinal/fit.rs:1384:9: replace Problem<'_>::row -> (&[f64], f64, usize) with (Vec::leak(vec![0.0]), -1.0, 1)
+crates/rheon-core/src/ordinal/fit.rs:1384:9: replace Problem<'_>::row -> (&[f64], f64, usize) with (Vec::leak(vec![1.0]), 0.0, 0)
+crates/rheon-core/src/ordinal/fit.rs:1384:9: replace Problem<'_>::row -> (&[f64], f64, usize) with (Vec::leak(vec![1.0]), 0.0, 1)
+crates/rheon-core/src/ordinal/fit.rs:1384:9: replace Problem<'_>::row -> (&[f64], f64, usize) with (Vec::leak(vec![1.0]), 1.0, 0)
+crates/rheon-core/src/ordinal/fit.rs:1384:9: replace Problem<'_>::row -> (&[f64], f64, usize) with (Vec::leak(vec![1.0]), 1.0, 1)
+crates/rheon-core/src/ordinal/fit.rs:1384:9: replace Problem<'_>::row -> (&[f64], f64, usize) with (Vec::leak(vec![1.0]), -1.0, 0)
+crates/rheon-core/src/ordinal/fit.rs:1384:9: replace Problem<'_>::row -> (&[f64], f64, usize) with (Vec::leak(vec![1.0]), -1.0, 1)
+crates/rheon-core/src/ordinal/fit.rs:1384:9: replace Problem<'_>::row -> (&[f64], f64, usize) with (Vec::leak(vec![-1.0]), 0.0, 0)
+crates/rheon-core/src/ordinal/fit.rs:1384:9: replace Problem<'_>::row -> (&[f64], f64, usize) with (Vec::leak(vec![-1.0]), 0.0, 1)
+crates/rheon-core/src/ordinal/fit.rs:1384:9: replace Problem<'_>::row -> (&[f64], f64, usize) with (Vec::leak(vec![-1.0]), 1.0, 0)
+crates/rheon-core/src/ordinal/fit.rs:1384:9: replace Problem<'_>::row -> (&[f64], f64, usize) with (Vec::leak(vec![-1.0]), 1.0, 1)
+crates/rheon-core/src/ordinal/fit.rs:1384:9: replace Problem<'_>::row -> (&[f64], f64, usize) with (Vec::leak(vec![-1.0]), -1.0, 0)
+crates/rheon-core/src/ordinal/fit.rs:1384:9: replace Problem<'_>::row -> (&[f64], f64, usize) with (Vec::leak(vec![-1.0]), -1.0, 1)
+crates/rheon-core/src/ordinal/fit.rs:1384:30: replace * with + in Problem<'_>::row
+crates/rheon-core/src/ordinal/fit.rs:1384:52: replace * with + in Problem<'_>::row
+crates/rheon-core/src/ordinal/fit.rs:1388:64: replace * with + in Problem<'_>::row
+crates/rheon-core/src/ordinal/fit.rs:1384:30: replace * with / in Problem<'_>::row
+crates/rheon-core/src/ordinal/fit.rs:1384:52: replace * with / in Problem<'_>::row
+crates/rheon-core/src/ordinal/fit.rs:1388:64: replace * with / in Problem<'_>::row
+crates/rheon-core/src/ordinal/fit.rs:1384:47: replace + with - in Problem<'_>::row
+crates/rheon-core/src/ordinal/fit.rs:1387:26: replace + with - in Problem<'_>::row
+crates/rheon-core/src/ordinal/fit.rs:1388:60: replace + with - in Problem<'_>::row
+crates/rheon-core/src/ordinal/fit.rs:1384:47: replace + with * in Problem<'_>::row
+crates/rheon-core/src/ordinal/fit.rs:1387:26: replace + with * in Problem<'_>::row
+crates/rheon-core/src/ordinal/fit.rs:1388:60: replace + with * in Problem<'_>::row
+crates/rheon-core/src/ordinal/fit.rs:1393:9: replace Problem<'_>::n -> usize with 0
+crates/rheon-core/src/ordinal/fit.rs:1393:9: replace Problem<'_>::n -> usize with 1
+crates/rheon-core/src/ordinal/fit.rs:1407:26: replace == with != in Problem<'_>::objective
+crates/rheon-core/src/ordinal/fit.rs:1412:16: delete ! in Problem<'_>::objective
+crates/rheon-core/src/ordinal/fit.rs:1415:28: replace * with + in Problem<'_>::objective
+crates/rheon-core/src/ordinal/fit.rs:1415:28: replace * with / in Problem<'_>::objective
+crates/rheon-core/src/ordinal/fit.rs:1421:11: replace + with - in Problem<'_>::objective
+crates/rheon-core/src/ordinal/fit.rs:1421:11: replace + with * in Problem<'_>::objective
+crates/rheon-core/src/ordinal/fit.rs:1477:18: replace == with != in Problem<'_>::gradient
+crates/rheon-core/src/ordinal/fit.rs:1482:16: delete ! in Problem<'_>::gradient
+crates/rheon-core/src/ordinal/fit.rs:1503:24: replace += with -= in Problem<'_>::gradient
+crates/rheon-core/src/ordinal/fit.rs:1503:24: replace += with *= in Problem<'_>::gradient
+crates/rheon-core/src/ordinal/fit.rs:1562:9: replace Problem<'_>::near_step_holds -> bool with true
+crates/rheon-core/src/ordinal/fit.rs:1609:48: replace + with * in Problem<'_>::fit
+crates/rheon-core/src/ordinal/fit.rs:1623:22: replace < with == in Problem<'_>::fit
+crates/rheon-core/src/ordinal/fit.rs:1623:22: replace < with > in Problem<'_>::fit
+crates/rheon-core/src/ordinal/fit.rs:1652:60: replace * with + in Problem<'_>::fit
+crates/rheon-core/src/ordinal/fit.rs:1656:38: replace * with + in Problem<'_>::fit
+crates/rheon-core/src/ordinal/fit.rs:1656:38: replace * with / in Problem<'_>::fit
+crates/rheon-core/src/ordinal/fit.rs:1656:20: replace <= with > in Problem<'_>::fit
+crates/rheon-core/src/ordinal/fit.rs:1672:28: replace <= with > in Problem<'_>::fit
+crates/rheon-core/src/ordinal/fit.rs:1695:19: replace *= with += in Problem<'_>::fit
+crates/rheon-core/src/ordinal/fit.rs:1695:19: replace *= with /= in Problem<'_>::fit
+crates/rheon-core/src/ordinal/fit.rs:1701:21: replace == with != in Problem<'_>::fit
+crates/rheon-core/src/ordinal/fit.rs:1764:18: replace <= with > in Prior<'_>::top_up_slope
+crates/rheon-core/src/ordinal/fit.rs:1767:16: delete ! in Prior<'_>::top_up_slope
+crates/rheon-core/src/ordinal/fit.rs:1812:8: delete ! in exact_scale
+crates/rheon-core/src/ordinal/fit.rs:1840:8: delete ! in exact_scale
+crates/rheon-core/src/ordinal/fit.rs:1865:12: delete ! in exact_scale
+crates/rheon-core/src/ordinal/fit.rs:1883:11: delete ! in exact_scale
+crates/rheon-core/src/ordinal/fit.rs:1896:32: delete ! in exact_scale
+crates/rheon-core/src/ordinal/fit.rs:1830:34: replace > with == in exact_scale
+crates/rheon-core/src/ordinal/fit.rs:1883:40: replace > with == in exact_scale
+crates/rheon-core/src/ordinal/fit.rs:1905:14: replace > with == in exact_scale
+crates/rheon-core/src/ordinal/fit.rs:1830:34: replace > with < in exact_scale
+crates/rheon-core/src/ordinal/fit.rs:1883:40: replace > with < in exact_scale
+crates/rheon-core/src/ordinal/fit.rs:1905:14: replace > with < in exact_scale
+crates/rheon-core/src/ordinal/fit.rs:1860:39: replace >= with < in exact_scale
+crates/rheon-core/src/ordinal/fit.rs:1876:11: replace >= with < in exact_scale
+crates/rheon-core/src/ordinal/fit.rs:1886:14: replace >= with < in exact_scale
+crates/rheon-core/src/ordinal/fit.rs:1896:20: replace <= with > in exact_scale
+crates/rheon-core/src/ordinal/fit.rs:1902:20: replace <= with > in exact_scale
+crates/rheon-core/src/ordinal/fit.rs:1899:41: replace / with * in exact_scale
+crates/rheon-core/src/ordinal/fit.rs:1908:21: replace == with != in exact_scale
+crates/rheon-core/src/ordinal/fit.rs:1909:22: replace *= with += in exact_scale
+crates/rheon-core/src/ordinal/fit.rs:1909:22: replace *= with /= in exact_scale
