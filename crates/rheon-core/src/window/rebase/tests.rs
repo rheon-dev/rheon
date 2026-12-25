@@ -377,3 +377,30 @@ fn one_heavy_row_loses_no_spread() {
         Loss::None
     );
 }
+
+/// Light rows after heavy ones are no loss, whatever the ratio of the
+/// weights; the same values on rows of one weight, one of them wild, are.
+#[test]
+fn a_weight_is_not_a_wild_value() {
+    assert_eq!(heavier(10.0, 5, 50), 1.0);
+    assert_eq!(heavier(1e6, 5, 50), 1e5);
+    assert_eq!(heavier(1.0, 5, 50), 1.0);
+    let run = |light: f64, wild: f64| {
+        let (mut cov, mut s) = (EwCov::new(1), 5u64);
+        let mut old = None;
+        for i in 0..212 {
+            if i == 200 {
+                old = Some(Moments::of(&cov, 1.0));
+            }
+            let x = lcg(&mut s) * if i == 100 { wild } else { 1.0 };
+            cov.update(&[x], 1.0, if i < 200 { 1.0 } else { light });
+        }
+        moments_loss(&cov, &old.unwrap(), 1.0)
+    };
+    for light in [1e-3, 1e-7, 1e-9] {
+        assert_eq!(run(light, 1.0), Loss::None, "{light}");
+    }
+    assert_eq!(run(1.0, 1e6), Loss::Half);
+    assert_eq!(run(1.0, 1e9), Loss::All);
+    assert_eq!(run(1e-3, 1e9), Loss::All);
+}

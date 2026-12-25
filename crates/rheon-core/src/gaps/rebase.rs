@@ -4,8 +4,8 @@
 
 use super::*;
 use crate::window::rebase::{
-    Loss, loss, moments_loss, moments_stay, shares, target_stays, unless_one_row, variance,
-    weight_left,
+    Loss, heavier, loss, moments_loss, moments_stay, shares, target_stays, unless_one_row,
+    variance, weight_left,
 };
 
 impl Acc {
@@ -47,7 +47,8 @@ impl Acc {
             let (q, lo) = (Some(self.tm.q_value(j)), self.tm.q_lo_value(j));
             let q = (q, lo, Some(told.q_value(j)), told.q_lo_value(j));
             let w = self.wj[j] - f * old.wj[j];
-            let l = unless_one_row(loss(before, left, rows), w, q, f, rows);
+            let u = heavier(g, rows, self.cross.nj[j]);
+            let l = unless_one_row(loss(before / u, left, rows), w, q, f, rows);
             worst = worst.max(match l {
                 Loss::All if !self.moves_with_a_slot(old, j, (ratio, g), before, rows) => {
                     Loss::Half

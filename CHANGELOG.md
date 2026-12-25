@@ -2003,7 +2003,7 @@ functions or window operators, outside the `Moves:` grammar.
     from the next row, for every column of the spec, and `weight_sum` counts
     from there. The row the value leaves on is still read before that.
   - Rows that shared the window with a value were rounded beside it, so the
-    first window after it can still be off, by up to 6e-2 at 1e7 as before, and
+    first window after it can still be off, by up to 7e-3 at 1e7, and
     can start over within that window where a few rows are left without digits.
   - No other stream changes a bit. A state saved by 2.2.0 that holds such a
     value is rebuilt on its next learned row.

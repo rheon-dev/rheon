@@ -31,6 +31,9 @@
 //! what the second is rounded at, and the second leaves rows whose digits the
 //! first had taken. The window reads those until they leave too, and no longer.
 //!
+//! `B` is read at equal weights ([`heavier`]): a weight far from the others is
+//! not a wild value, and light rows after heavy ones are read as before.
+//!
 //! On rows of one scale `B/L` is about the rows learned over the rows inside,
 //! so no ordinary stream meets either before some 67 million windows' worth.
 //!
@@ -110,6 +113,18 @@ fn stays((ratio, g): (f64, f64), c: f64, c_old: f64, d: f64) -> bool {
     let (before, left) = variance((ratio, g), c, c_old, d);
     let apart = ratio * d;
     before + 2.0 * g * apart * apart <= q * left && 2.0 * g <= q
+}
+
+/// How much heavier the rows so far are than the window's, on average, and at
+/// least 1: `(W/n)/(W_R/n_R)`, `g = W/W_R`, over the `rows` of the window and
+/// `all` learned. A variance before the subtraction is read over this, at
+/// equal weights: rows of 1e-6 after rows of 1 leave a variance 1e6 times
+/// smaller than their values do, and are no reason to rebuild, which would
+/// cost their Kish size the count it is read by where its digits are gone
+/// ([`crate::sqsum::window_sum`]).
+#[inline]
+pub(crate) fn heavier(g: f64, rows: u64, all: u64) -> f64 {
+    (g * rows as f64 / all.max(1) as f64).max(1.0)
 }
 
 /// The [`Loss`] of a sum of squares `before` the subtraction and `left` after
@@ -239,6 +254,7 @@ pub(crate) fn moments_loss(cov: &EwCov, old: &Moments, f: f64) -> Loss {
         return Loss::None;
     };
     let rows = rows_since(cov.rows_learned(), old.rows);
+    let u = heavier(shares.1, rows, cov.rows_learned());
     let l = worst(
         cov.k(),
         rows,
@@ -246,7 +262,8 @@ pub(crate) fn moments_loss(cov: &EwCov, old: &Moments, f: f64) -> Loss {
         |i, r| cov.held_from(i, r),
         |i| {
             let d = old.m[i] - cov.means()[i];
-            variance(shares, c[at(i)], old.c.packed()[at(i)], d)
+            let (before, left) = variance(shares, c[at(i)], old.c.packed()[at(i)], d);
+            (before / u, left)
         },
     );
     let q = (cov.q_sum(), cov.q_lo(), old.q, old.ql);
@@ -259,6 +276,7 @@ pub(crate) fn diag_loss(cov: &EwCovDiag, old: &DiagMoments, f: f64) -> Loss {
         return Loss::None;
     };
     let rows = rows_since(cov.rows_learned(), old.rows);
+    let u = heavier(shares.1, rows, cov.rows_learned());
     let l = worst(
         cov.k(),
         rows,
@@ -266,7 +284,8 @@ pub(crate) fn diag_loss(cov: &EwCovDiag, old: &DiagMoments, f: f64) -> Loss {
         |i, r| cov.held_from(i, r),
         |i| {
             let d = old.m[i] - cov.means()[i];
-            variance(shares, cov.comoments()[i], old.v[i], d)
+            let (before, left) = variance(shares, cov.comoments()[i], old.v[i], d);
+            (before / u, left)
         },
     );
     let q = (cov.q_sum(), cov.q_lo(), old.q, old.ql);
