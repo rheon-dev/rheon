@@ -4285,8 +4285,8 @@ frozen twin, and its layout to the letter (`RESOLUTION_START`,
 while it holds. The bound, measured on Linux x86-64 on 2026-12-25 and rounded
 up: 12 of the state's 46 doubles differ, all one target's, a sum of slopes that
 nearly cancels by 5.5e-7 of itself, the parameters by 4.5e-8 and 6.5e-9, the
-information by 1.0e-8. The file was written on macOS arm64, where the figure is
-still to be read. The next 16 rows of the state trained anew differ by at most
+information by 1.0e-8. On macOS arm64, where the file was written, the largest
+is the same 5.5e-7 of the same sum (read at the merge, 2e009bb46). The next 16 rows of the state trained anew differ by at most
 1.2e-8.
 The file itself loads, goes on to the bit and saves its own bytes again, and
 2.2.0's file of the case (`v75/`) converts to its bytes, so it stays as

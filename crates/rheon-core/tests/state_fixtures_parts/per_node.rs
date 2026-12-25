@@ -38,8 +38,8 @@ pub(super) const RESOLUTION_START: &str = "dist_fit_gamma_resolution";
 /// [`RESOLUTION_START`]'s bound on the written state, relative to each frozen
 /// double: 12 of 46 differ, by at most 5.5e-7, a sum of slopes that nearly
 /// cancels; the parameters by 4.5e-8 and 6.5e-9, the information by 1.0e-8
-/// (Linux x86-64, 2026-12-25), rounded up. The file was written on macOS arm64,
-/// where the figure is still to be read.
+/// (Linux x86-64, 2026-12-25), rounded up. On macOS arm64, where the file was
+/// written, the largest is the same.
 pub(super) const RESOLUTION_STATE: f64 = 1e-6;
 
 /// The bound a case's written state is held to beside its frozen file, `None`

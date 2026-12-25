@@ -879,3 +879,6 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 1097. **The Tweedie deviance is infinite where it is a double** -- formed by logarithms where a term of the plain sum is not finite or `mu^(1-p)` is below the normal doubles, and its last term alone at `y = 0`; `glm`'s own copy is 1118
 - [x] 1105. **`multinomial`'s step that is undone may leave the prior's pull at 0** -- the pull is set to 0 only by a step that is taken; `ordinal`'s same fault is 1115
 - [x] 1116. **Say in each docstring where a default meets the data's units** -- each of those kinds says where a weight's scale, a level or a column's units reach its output and what to do; `hmm`'s sentence is with its own builder
+- [x] 1057. **`dist_fit` never serves positive data rounded to a step far below its level** -- the information is summed from the mode's bin both ways and integrated past it, and a wide `gamma` bin takes more nodes; the hundred-and-eleventh exception; what is left is 1124
+- [x] 1059. **`hmm`'s transition counts lose a row it read** -- the densities are scaled about the largest among the states in reach, in the regression's start too
+- [x] 1076. **`sgt_classifier` at `lambda_value` 0 never leaves a class it is certain of** -- a step the mean Hessian would take too far goes by the least curvature that bounds the loss; what is left is 1122 and 1123
