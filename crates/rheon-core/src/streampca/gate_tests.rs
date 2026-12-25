@@ -446,3 +446,32 @@ fn a_component_alone_needs_a_variance_past_the_traces_rounding() {
     assert!(!alone(1.0, 1.5, f64::INFINITY));
     assert!(!alone(1.0, 1.5, f64::NAN));
 }
+
+/// `dot_lanes` is the plain sum, over whole lanes and past them, each slot
+/// a power of two of its own so none can stand in for another.
+#[test]
+fn dot_lanes_is_the_plain_sum_in_every_lane() {
+    for k in [1usize, 7, 8, 9, 19] {
+        let a: Vec<f64> = (0..k).map(|i| 2f64.powi(i as i32)).collect();
+        let b: Vec<f64> = (0..k).map(|i| 2f64.powi(i as i32 + 1)).collect();
+        let want: f64 = (0..k).map(|i| 2f64.powi(2 * i as i32 + 1)).sum();
+        assert_eq!(dot_lanes(&a, &b), want, "{k}");
+    }
+}
+
+/// Variances under the least normal double, whose fourth moments are 0: the
+/// gap's error reads as none, and Anderson's ratio decides, on both sides.
+#[test]
+fn variances_below_the_normal_doubles_are_told_apart_by_their_ratio() {
+    let (l, m) = (2f64.powi(-1050), 2f64.powi(-1052));
+    for (n, want) in [(21.0, false), (22.0, true)] {
+        let gaps = Gaps {
+            vals: &[l, m],
+            fourth: &[0.0, 0.0],
+            scale: 0,
+            n,
+            floor: 0.0,
+        };
+        assert_eq!(gaps.separated(0), want, "{n}");
+    }
+}

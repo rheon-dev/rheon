@@ -138,9 +138,12 @@
 //! exact for a change of order, and for a turn exact where the law is
 //! elliptical (there `sqrt(F)` is a multiple of the variance, which adds in
 //! the same way). A turn spread over many rows loses the cross moments the
-//! `q` numbers cannot hold: a far row some tens of times the others, without
-//! decay or under a long one, can still have its direction written for a
-//! while as it crosses a stream's own.
+//! `q` numbers cannot hold: where a far row's own variance falls slowly past
+//! a component's, as it does without decay, the two directions turn into
+//! each other over many rows, and the far row's can be written meanwhile. A
+//! row 100 times the others at row 1,000 of an undecayed stream, factors of
+//! variance 8 and 4, had its direction written in 11 of 12 seeds, for about
+//! 1,500 of the next 5,000 rows.
 //!
 //! A fourth power passes the largest double from a deviation of about `1e77`
 //! along a direction, inside the inputs' range, so the moments are kept as
@@ -537,7 +540,7 @@ impl StreamPca {
         // start from the row, as after a history forgotten whole. `svd`'s
         // rotation leaves nothing of it.
         if self.cfg.method != PcaMethod::Svd {
-            let d2 = dot(&self.scratch.d, &self.scratch.d);
+            let d2 = dot_lanes(&self.scratch.d, &self.scratch.d);
             if a * self.vals.iter().sum::<f64>() <= started_floor(ab * d2, k) {
                 self.rows.fill(0.0);
                 self.vals.fill(0.0);
@@ -569,11 +572,11 @@ impl StreamPca {
         for (j, e) in self.rows.chunks_exact(k).enumerate() {
             let mut root = 0.0;
             for (o, r) in old.chunks_exact(k).zip(&sc.v) {
-                let c = dot(e, o);
+                let c = dot_lanes(e, o);
                 root += c * c * r;
             }
             self.fourth[j] = root * root;
-            sc.p[j] = dot(e, &sc.d);
+            sc.p[j] = dot_lanes(e, &sc.d);
         }
     }
 
@@ -747,7 +750,7 @@ impl StreamPca {
                 *ei = vi / m / r;
             }
             self.vals[j] = n;
-            sc.p[j] = dot(&sc.d, e);
+            sc.p[j] = dot_lanes(e, &sc.d);
             let p = dot(u, e);
             for (ui, ei) in u.iter_mut().zip(e.iter()) {
                 *ui -= p * ei;
@@ -889,12 +892,16 @@ impl Gaps<'_> {
             let am = 0.5 * (l + m);
             (self.n - 1.0) * libm::log(am / l * (am / m)) > PCA_GAP_CRITICAL
         };
-        // Every term taken by one power of two, the larger variance to
-        // `[1/2, 1)`, so the squares stay inside the doubles and the same
-        // rows in any unit read the same.
+        // Every term taken by one power of two, `2^-e`, the larger variance
+        // to `[1/2, 1)`, so the squares stay inside the doubles and the same
+        // rows in any unit read the same; and by `2^1000` where the variance
+        // is so small that `2^-e` is past them. A moment takes `16^scale`
+        // between its two factors of `2^-e`, so it stays inside them too.
         let (_, e) = crate::held_median::frexp(l);
-        let g = crate::sqsum::ldexp(l, -e) - crate::sqsum::ldexp(m, -e);
-        let f = |i: usize| crate::sqsum::ldexp(self.fourth[i], 4 * i64::from(self.scale) - 2 * e);
+        let unit = crate::sqsum::ldexp(1.0, -e.max(-1000));
+        let held = crate::sqsum::ldexp(1.0, 4 * i64::from(self.scale));
+        let g = l * unit - m * unit;
+        let f = |i: usize| self.fourth[i] * unit * held * unit;
         let (fl, fm) = (f(hi), f(lo));
         let v = fl + fm - 2.0 / 3.0 * (fl * fm).sqrt() - g * g;
         differ && self.n * g * g > PCA_GAP_CRITICAL * v
@@ -973,6 +980,27 @@ fn dot(a: &[f64], b: &[f64]) -> f64 {
         s += x * y;
     }
     s
+}
+
+/// `a . b` in eight interleaved partial sums, folded pairwise: one running
+/// sum is a chain of dependent additions, where eight run at the adder's
+/// throughput. The order is the code's, so every platform sums the same
+/// bits. What the gap test alone reads is formed by it; the directions and
+/// the variances keep [`dot`]'s order.
+#[inline(always)]
+fn dot_lanes(a: &[f64], b: &[f64]) -> f64 {
+    let mut acc = [0.0_f64; 8];
+    let (ac, ar) = a.as_chunks::<8>();
+    let (bc, br) = b.as_chunks::<8>();
+    for (xs, ys) in ac.iter().zip(bc) {
+        for ((s, x), y) in acc.iter_mut().zip(xs).zip(ys) {
+            *s += x * y;
+        }
+    }
+    for ((s, x), y) in acc.iter_mut().zip(ar).zip(br) {
+        *s += x * y;
+    }
+    ((acc[0] + acc[1]) + (acc[2] + acc[3])) + ((acc[4] + acc[5]) + (acc[6] + acc[7]))
 }
 
 /// The `n` rows of `s` (each `k` long) rotated in pairs until every pair is

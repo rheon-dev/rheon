@@ -35,7 +35,7 @@ def pca(
     ``min_weight``, and ``group``) are documented in :mod:`rheon.spec`. This model takes
     no ``targets``, ignores ``fit_intercept``, and refuses residual diagnostics and
     coefficient switches (``coef_every``, ``max_rows_between_coefs``). ``min_weight``
-    defaults to 0 because each component uses an eigenvalue separation gate (see Notes).
+    defaults to 0 because each direction waits for a gap test of its own (see Notes).
     This model's own parameters:
 
     ``features``
@@ -69,23 +69,24 @@ def pca(
     ``pc<j>_var``
         Explained variance along component ``j``, scaled by Bessel's correction
         ``n / (n - 1)`` using Kish's effective count ``n`` (matching scikit-learn's
-        ``explained_variance_`` at unit weights).
+        ``explained_variance_`` at unit weights). Written once ``n > j + 1``, the
+        effective rows that a ``j``-th variance above 0 takes.
     ``pc<j>_share``
-        Component ``j``'s share of total column variance.
+        Component ``j``'s share of total column variance, written with ``pc<j>_var``.
     ``pc<j>_loading_<feature>``
-        Unit loading of component ``j`` on each feature.
+        Unit loading of component ``j`` on each feature, written while the component is
+        told apart from its neighbors (see Notes).
     ``pc<j>_score``
-        Row projection ``e_j . (x - m)`` computed from the pre-row mean and loading.
+        Row projection ``e_j . (x - m)`` computed from the pre-row mean and loading,
+        written with the loadings.
     ``weight_sum``
         Decayed accumulated weight before the current row and before its own decay.
     ``settled_frac``
         Progress toward steady state under decay before the row, or null without decay.
     ``withheld_reason``
-        Why any component is null on the row: ``"not_separated"`` when an eigenvalue is
-        not statistically separated from a neighbor, ``"below_min_weight"`` under
-        ``min_weight``, or null when all components are ready.
-
-    All four fields for a withheld component are null together.
+        Why any field is null on the row: ``"not_separated"`` when a component is not
+        told apart from a neighbor, ``"below_min_weight"`` under ``min_weight``, or null
+        when every field is written.
 
     .. rubric:: Raises
 
@@ -178,20 +179,40 @@ def pca(
 
     .. rubric:: Notes
 
-    **Eigenvalue separation gate.** Two components with equal eigenvalues are identified
-    only up to rotation. Component ``j`` is emitted only when Anderson's (1963)
-    likelihood-ratio test separates its eigenvalue ``l`` from each neighbor ``m`` at the
-    1% level: ``(n - 1) * ln(((l + m) / 2)**2 / (l * m)) > 9.21 * (1 + kappa)``, where
-    ``n = W**2 / Q`` is Kish's effective count and ``1 + kappa = max(1, sum(m4) /
-    (3 * sum(l**2)))`` is Muirhead and Waternaux's (1980) elliptical kurtosis correction.
-    On tied multivariate ``t(5)`` draws (4,000 trials), this scaling lowers false
-    separations from 13–15% to about 1%. A zero-variance neighbor is separated once ``n``
-    exceeds the minimum count that could leave it zero. Very short half-lives cap ``n``
-    near ``(1 + λ) / (1 - λ)`` (2.7 at half-life 0.9 rows), which can keep lower
-    components withheld. Under ``"oja"``, each component also requires
-    ``learning_rate * gap / tr > 1/2`` against both neighbors so convergence lag is not
-    mistaken for separation. On three columns with variances 100, 1, and 0.5 (no decay),
-    the leading component first emits on row 5; on 5,000 isotropic rows, none emits.
+    **When a direction is written.** Two components with equal eigenvalues are
+    identified only up to rotation, so component ``j``'s loadings and score are written
+    only while it is told apart from the component above it and the one below. For
+    variances ``l >= m`` two conditions must hold, both at the 99th percentile of the
+    chi-squared distribution with two degrees of freedom:
+
+    .. code-block:: text
+
+        (n - 1) * ln(((l + m) / 2)**2 / (l * m)) > 9.21       (Anderson 1963)
+        n * g**2 / V > 9.21,   g = l - m,
+        V = F_l + F_m - (2/3) * sqrt(F_l * F_m) - g**2
+
+    ``n = W**2 / Q`` is Kish's effective count, and ``F_j`` is the decayed mean of the
+    rows' fourth powers along component ``j``. The second condition divides the gap by its
+    own sampling error, read from the rows, so it holds on heavy tails, where the first
+    alone passes too often. One row cannot pass it: a row that holds nearly all the
+    variance has ``n * g**2 / V`` near 1 at any size. On tied multivariate ``t(5)`` rows
+    (4,000 trials of 200 rows) a direction was written on 0.2% of trials, and on 0.65% for
+    normal rows. A component beside one of no variance needs the second condition, which
+    normal rows meet at ``n = 18.4``. ``n`` stops near ``(1 + λ) / (1 - λ)``, so a
+    half-life under about 6 rows writes no direction there. Under ``"oja"``, every
+    field of a component also requires ``learning_rate * gap / tr > 1/2`` against both
+    neighbors, so convergence lag is not mistaken for separation. On three columns with
+    variances 100, 1, and 0.5 (no decay), the leading direction is first written on row 16
+    to 42 over eight seeds. On 5,000 isotropic rows, none is.
+
+    **Heavy tails and far rows.** Heavier tails make a direction's own error larger, so it
+    waits for more rows. The variances and shares do not wait. A row far outside the
+    others withholds every direction until decay has forgotten its fourth power, which
+    takes about twice as many half-lives as its variance: 33 for a row 10,000 times the
+    others at ``half_life=250``. Without decay it can withhold them for good. One case is
+    not caught. When the far row's own variance falls slowly past a component's, as it
+    does without decay, the two directions turn into each other over many rows, and the
+    far row's can be written meanwhile. Clip such rows before they reach the model.
 
     **Order and sign.** ``"svd"`` orders components by descending variance; ``"ccipca"``
     and ``"oja"`` keep deflation order, which matches descending variance after

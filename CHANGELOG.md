@@ -34,6 +34,41 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **`pca` writes a component's variance and share from its first rows, and a
+  direction only where the gap to its neighbors is past its own sampling
+  error** (PLAN 907, MOM-01). On heavy tails 2.2.0 wrote directions that are not there. Its
+  test assumed one kurtosis for all components, read from few rows, and one far
+  row could pass it. With one factor of variance 6 over 49 equal columns,
+  multivariate t(5) rows and a half-life of 250, the second direction, a tie,
+  was written on 32% of rows; it is now written on none (8 seeds of 8,000
+  rows). A row 10,000 times the others had its own direction written in
+  every one of 12 seeds; it is now written in none. `pc<j>_loading_*` and
+  `pc<j>_score` now need two conditions against each neighbor: Anderson's
+  ratio past 9.21, as before but without the kurtosis factor, and the gap's
+  squared `t` statistic past 9.21, its error read from the rows' fourth
+  powers along the two directions. Beside a neighbor of no variance the second
+  condition holds too. Those fourth powers are read on the direction as the
+  row leaves it, and under `svd` they turn with the directions.
+  `pc<j>_var` and `pc<j>_share` no longer wait for the gap, since a tie leaves
+  them as well estimated as any variance: they are written once Kish's size
+  passes `j + 1`.
+
+  Worse than before: real directions wait longer on heavy tails. On that
+  stream the first one is written on 80% of rows (from 99.8%) and first at
+  row 328 (from 79); at 200 columns, on under 1% (from 85%). On normal rows
+  at most 2 points in 100 are lost past row 500, on a close pair, but no direction is written before a
+  Kish's size of 18.4, so a half-life under about 6 rows writes none. One far row
+  withholds every direction for twice as many half-lives as its variance
+  lasts, 33 for a row 10,000 times the others. One case is not cured: without
+  decay, a far row whose own variance falls slowly past a factor's can still
+  have its direction written meanwhile.
+
+  Under `ccipca` and `oja`, a row whose spread leaves the history under its
+  rounding starts the directions again. A state saved by an earlier version
+  loads and goes on from the sums it holds: its directions and variances are the same to the
+  bit, and which fields are null follows the new rule from the next row. Moves: `pca.pc*`,
+  `pca.withheld_reason`.
+
 - **`multinomial` and `ordinal` judge a row by what its probabilities are
   expected to cost, and take `se_gate`** (PLAN 904). Both withheld every
   prediction while any one class was not placed, though the other classes'
@@ -3822,6 +3857,14 @@ functions or window operators, outside the `Moves:` grammar.
   `huber.*`, `quantile.*`, `glm.*`.
 
 ### Performance
+
+- **`pca`'s fourth moments turn with its directions under `svd`** (PLAN 907).
+  A row takes `q**2` more dot products of `k` columns for `q` kept directions,
+  summed in eight lanes. Time a row on arm64, best of three runs of nine, load 8, against
+  the build before: `svd` 0% to 7% slower (8 to 200 columns, 2 and 8
+  components), `ccipca` 10% slower at 8 columns and 2 components and within
+  2%, or up to 6% faster, elsewhere, `oja` 1% to 12% faster. The state is the
+  same size. x86 was not timed.
 
 - **`quantile` pays for the level it serves** (PLAN 889). Every prediction
   reads the level from the residuals of the rows learned: after the first rows
