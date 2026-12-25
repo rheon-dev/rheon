@@ -233,3 +233,18 @@ fn a_state_loads_with_its_counts_at_their_rounding() {
         assert_eq!(Glm::restore(&m.state()).is_ok(), loads, "{positive}");
     }
 }
+
+/// A saved state may hold any decay in `(0, 1]`. Where a new row's weight over
+/// it would pass `1e300`, the stored weights take the decay, which starts again
+/// at 1, and the rows' values are left as they are. `Decay::Lam(1.0)` ages
+/// nothing first.
+#[test]
+fn a_loaded_buffers_tiny_decay_is_taken_by_its_weights() {
+    let mut m = Glm::new(cfg_of(GlmFamily::Poisson, 1, 100)).unwrap();
+    m.step(&[0.25], &[Some(3.0)], 1.0, 1.0);
+    m.refit[0].decay = 1e-301;
+    let mut m = Glm::restore(&m.state()).unwrap();
+    m.step(&[0.5], &[Some(1.0)], 1.0, 2.0);
+    assert_eq!(m.refit[0].decay, 1.0);
+    assert_eq!(m.refit[0].rows, [0.25, 3.0, 1e-301, 0.5, 1.0, 2.0]);
+}

@@ -913,21 +913,3 @@ mutation = "replace match guard emit_se with true"
 line_has = "Some(crate::Extra::Glm { se_eta }) if emit_se => se_eta,"
 why = """the guard only picks the buffer `se_eta` starts from: without `emit_se_eta` it \
 is cleared, not filled and not returned (`emit_se.then_some`), whichever buffer it was"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/glm.rs"
-function = "<impl OnlineModel for Glm>::step_row_into"
-mutation = "replace + with -"
-line_has = "let sw = r.scaled_weight(weight, width, nf + 1);"
-why = """the weight column is read only where `weight / decay` passes `1e300`, which no \
-row reaches: `age_weights`, run first, keeps the buffer's `decay` at least `1e-150`, and \
-a model is handed no weight above the input bound of `1e100`"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/glm.rs"
-function = "<impl OnlineModel for Glm>::step_row_into"
-mutation = "replace + with *"
-line_has = "let sw = r.scaled_weight(weight, width, nf + 1);"
-why = """the weight column is read only where `weight / decay` passes `1e300`, which no \
-row reaches: `age_weights`, run first, keeps the buffer's `decay` at least `1e-150`, and \
-a model is handed no weight above the input bound of `1e100`"""

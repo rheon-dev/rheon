@@ -9,26 +9,13 @@ use crate::encoded_len::encoded_len_bound;
 /// its own scale: that count less what is held now. After the switch, none.
 #[test]
 fn a_warm_up_still_to_write_is_counted_up_to_its_full_form() {
-    for n in [1usize, 3] {
-        let full = Warmup {
-            w2_scale: 1,
-            rows: 1.0,
-            terms: vec![
-                Terms {
-                    s2_scale: 1,
-                    ..Terms::default()
-                };
-                n + 1
-            ],
-            ..Warmup::default()
-        };
+    // Numbers count 9 bytes, a `bool` 1, a header 5. Still to come: the
+    // scale and the rows (9 each), the list's header (5), and `n + 1` terms of
+    // a header and three numbers (32 each).
+    for (n, bytes) in [(1usize, 87), (3, 151)] {
         let mut w = Warmup::default();
         let fresh = w.unwritten_bytes(n);
-        assert_eq!(
-            fresh,
-            encoded_len_bound(&full) - encoded_len_bound(&w),
-            "{n}"
-        );
+        assert_eq!(fresh, bytes, "{n}");
         // A row writes them: what is still to write falls by what it wrote.
         let mut sc = EwDiag::new(n + 1);
         let before = encoded_len_bound(&w);
