@@ -4269,21 +4269,12 @@ fn run_instance(
                 // Too old for the window when its label came (PLAN 670):
                 // the fit never takes it. The prediction it was served is
                 // put in place below, for the diagnostics. Its gate reads
-                // the state's Kish sizes, as a step would report them.
-                // The buffer is the last step's, or a chunk's or another
-                // group's before this one: written anew, its length too,
-                // which the record of what the row was served must match.
-                let model = inst.model.get();
+                // the state's Kish sizes, as a step would report them. As
+                // wide as a step's: a run's first row finds no step here.
                 step.pred.clear();
-                step.pred.resize(inst.n_slots, f64::NAN);
-                step.withheld = rheon_core::Reason::None;
-                step.extra = None;
-                step.n_eff = model.n_eff();
-                step.target_n_eff.clear();
-                model.target_n_eff_into(&mut step.target_n_eff);
-                step.target_kish.clear();
+                step.pred.resize(inst.model.get().n_outputs(), f64::NAN);
                 if kish_min_weight {
-                    model.target_kish_into(&mut step.target_kish);
+                    inst.model.get().target_kish_into(&mut step.target_kish);
                 }
             } else {
                 // A held row released for its label: a model that scores its

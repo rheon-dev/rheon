@@ -1744,17 +1744,6 @@ functions or window operators, outside the `Moves:` grammar.
   start may start on an earlier try; one saved after it continues within 1e-15
   of a correlation. Moves: `dcc.corr_*`, `dcc.loglik`, `dcc.coef`.
 
-- **A label that comes past the window no longer stops the bank, nor makes its
-  answer depend on the chunks.** Under `label_clock` and `window_size`, a row
-  as old as the window when its label comes is not learned, and the prediction
-  it was served is still scored. That prediction was read back into a buffer
-  left by the row before. Where such a row was the first a call released the
-  buffer was empty: with `emit_metrics` the call failed with "index out of
-  bounds", and without it the row's residual was lost to `sigma`, `zscore` and
-  the saved state. Every such row is now scored, wherever the chunks fall.
-  Moves: `*.sigma_*` and `*.zscore_*`, in their last digits, and the scores of
-  such rows, where a call begins with one.
-
 - **A `leaf_interval` coverage very near 1 is checked at once.** With
   `leaf_interval_kind="conformal"` the shortest window that identifies the
   coverage was found by stepping a row at a time over the rounding: about
