@@ -952,3 +952,16 @@ fn check_level(n: usize, r: usize, p: usize, seed: u64, noise: f64, start: usize
         "j {j_ok} + 1, p {pvalue:e}"
     );
 }
+
+/// The rows are standardized before their Gram: series of any scale span, one
+/// of values about 1e-200 as one of values about 1.
+#[test]
+fn the_span_is_of_the_standardized_rows() {
+    let s = Shape::new(2, 1, 1, true);
+    let rows: Vec<(f64, f64, bool, Vec<f64>)> = [[3.0, 5.0], [4.0, 5.0], [3.0, 7.0]]
+        .iter()
+        .map(|y: &[f64; 2]| (1.0, 1.0, false, vec![y[0] * 1e-200, y[1] * 1e-200]))
+        .collect();
+    let (means, sds) = ([3e-200, 5e-200], [1e-200, 2e-200]);
+    assert!(spans(&s, &flat(&rows), &[1.0; 3], &means, &sds));
+}
