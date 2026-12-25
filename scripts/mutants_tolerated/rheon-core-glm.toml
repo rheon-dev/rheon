@@ -388,3 +388,29 @@ line_has = "d += i + 1;"
 kind = "loop"
 why = """the index stays 0 on the diagonal, so the walk never ends and the run \
 times out at 120 s, where the tests take 6 s"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/adaptive.rs"
+function = "Glm::adaptive_check"
+mutation = "replace > with >="
+line_has = "if d_i > d_max {"
+kind = "tie"
+why = """differs only where two rows' Cook's distances are equal to the bit, the earlier \
+taken in one and the later in the other"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/adaptive.rs"
+function = "Glm::adaptive_check"
+mutation = "replace > with >="
+line_has = "let owned = moved > ADAPTIVE_H_CUT.sqrt();"
+kind = "tie"
+why = """differs only where the move is exactly 1/4"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/cadence.rs"
+function = "super::Glm::cadence_row"
+mutation = "replace > with >="
+line_has = "let capped = moved.abs() > cap;"
+kind = "tie"
+why = """differs only where the step is exactly the cap: the scale is 1 either way, and \
+the guard's bound of it parts only there"""
