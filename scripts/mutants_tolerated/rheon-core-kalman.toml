@@ -260,7 +260,15 @@ why = """a lower threshold adds trials at the index's rounding: over 100,000 Poi
 file = "crates/rheon-core/src/kalman/nonlinear.rs"
 function = "Kalman::iterated_step"
 mutation = "replace *= with +="
-line_has = "t *= 0.5;"
+line_has = "t *= 0.5;\n                        continue;"
+kind = "loop"
+why = "the backtracking step grows instead of halving, so a trial past the clip, once held there, is followed by a longer one for ever"
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace *= with +="
+line_has = "t *= 0.5;\n            }"
 kind = "loop"
 why = "the backtracking step grows instead of halving, so a trial that is refused is followed by a longer one for ever"
 
@@ -268,7 +276,15 @@ why = "the backtracking step grows instead of halving, so a trial that is refuse
 file = "crates/rheon-core/src/kalman/nonlinear.rs"
 function = "Kalman::iterated_step"
 mutation = "replace *= with /="
-line_has = "t *= 0.5;"
+line_has = "t *= 0.5;\n                        continue;"
+kind = "loop"
+why = "the backtracking step grows instead of halving, so a trial past the clip, once held there, is followed by a longer one for ever"
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "Kalman::iterated_step"
+mutation = "replace *= with /="
+line_has = "t *= 0.5;\n            }"
 kind = "loop"
 why = "the backtracking step grows instead of halving, so a trial that is refused is followed by a longer one for ever"
 

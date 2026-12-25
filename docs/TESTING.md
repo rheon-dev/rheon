@@ -1878,7 +1878,7 @@ hung or slowed tenfold, so the pytest-only rationale does not apply.
 
 **A survivor a test could tell apart only by a difference no caller can act
 on is tolerated, and listed apart** (2026-10-05).
-`scripts/mutants_tolerated/`, a file a module, names 853, in 817 entries, each
+`scripts/mutants_tolerated/`, a file a module, names 855, in 819 entries, each
 with its kind and the measured size of the difference, or the loop it makes endless. The report shows them by kind and
 fails on none of them, in either job. The kinds:
 
