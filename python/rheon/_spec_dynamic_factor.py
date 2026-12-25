@@ -101,10 +101,10 @@ def dynamic_factor(
         Shared readiness fields (:mod:`rheon.spec`). ``withheld_reason`` reads
         ``below_warm_rows`` while the start buffers, ``not_identified`` while
         its rows are too few to span the series or its fit's predictions
-        have not yet beaten each series' own mean and variance, ``series_fitted_exactly`` while the
-        factors fit one series exactly (its variance left four residual
-        degrees of freedom or fewer; Notes, "A total beside its parts"),
-        ``not_converged`` when its EM runs out of
+        have not yet beaten each series' own mean and variance,
+        ``series_fitted_exactly`` while the factors fit one series exactly
+        (its variance left four residual degrees of freedom or fewer; Notes,
+        "A total beside its parts"), ``not_converged`` when its EM runs out of
         iterations, or ``on_bound`` when its fit's VAR is not stable.
     ``coef``
         Post-row parameters per series: ``intercept`` (with
@@ -224,11 +224,12 @@ def dynamic_factor(
     log-likelihood moving by under ``1e-6`` of itself, within 500 iterations,
     statsmodels' ``DynamicFactorMQ.fit`` rule), and then goes on trial: the
     model starts once its predictions of the rows after it have beaten each
-    series' own mean and variance. The first try comes once Kish's count of the buffered rows passes
-    the parameters of one series' equation or of the VAR's; each later one
-    once the rows seen have doubled. A try whose buffer does not span the series
-    (its standardized rows' Gram not positive definite) is not fitted, since
-    EM there drives a series' variance to its floor; a fit whose VAR is not
+    series' own mean and variance. The first try comes once Kish's count of
+    the buffered rows passes the parameters of one series' equation or of the
+    VAR's; each later one once the rows seen have doubled. A try whose buffer
+    does not span the series (its standardized rows' Gram not positive
+    definite) is not fitted, since EM there drives a series' variance to its
+    floor; a fit whose VAR is not
     stable is not accepted, nor is one that leaves some series' variance four
     residual degrees of freedom or fewer: the filter weighs a series by ``1 /
     σ²_i``, whose own variance is finite only past four, and in practice a
@@ -319,8 +320,7 @@ def dynamic_factor(
     m²)``, the weights ``8 (n + 2)``, the statistics ``8 ((m + 1)² + n (2 r +
     6 + r (r + 1) / 2) + 1)``, a smoother ``8 L (m + m² + 3)``, and until the
     start is accepted its test ``8 (3 n + 1)`` and the buffer, ``8 (n + 3)`` a
-    row. At ``n = 100``, ``r =
-    3``, ``p = 2``: about 20 KB.
+    row. At ``n = 100``, ``r = 3``, ``p = 2``: about 20 KB.
     """
     model: dict[str, Any] = {"type": "dynamic_factor", "factors": factors}
     # Each absent when not given, as the Rust spec leaves it out, so a bank
