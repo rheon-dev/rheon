@@ -88,3 +88,6 @@ crates/rheon-core/src/multinomial/gate.rs:255:33: replace * with + in Multinomia
 crates/rheon-core/src/multinomial/gate.rs:255:33: replace * with / in Multinomial::level_variance
 crates/rheon-core/src/multinomial/gate.rs:255:26: replace - with + in Multinomial::level_variance
 crates/rheon-core/src/multinomial/gate.rs:255:26: replace - with / in Multinomial::level_variance
+crates/rheon-core/src/multinomial.rs:1144:34: replace || with && in Multinomial::read_with_factor
+crates/rheon-core/src/multinomial/gate.rs:135:62: replace / with * in Multinomial::gate_passes
+crates/rheon-core/src/multinomial/gate.rs:135:62: replace / with % in Multinomial::gate_passes
