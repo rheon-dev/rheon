@@ -100,6 +100,11 @@ jobs:
           p.write_text(s)
           PY
 
+      # Read from PyPI, before uv resolves: what the leg's name promises,
+      # which the two checks below hold the installed version to.
+      - name: the version this leg is for
+        id: want
+        run: python3 scripts/leg_version.py want polars-next >> "$GITHUB_OUTPUT"
       # Only polars moves; the rest of the lock stays as CI tests it, so the
       # one variable in this run is the Polars release.
       #
@@ -109,10 +114,11 @@ jobs:
       # would have gone on testing 1.44.x until 2.0 went final, which is the
       # opposite of "a 2.0 is tested the week it appears"
       # (docs/records/RELEASE-HISTORY.md, "Polars 2.0.0rc1, measured").
+      # `--no-sync` on every `uv run` after it: suites.yml says why.
       - run: uv sync --prerelease=allow --upgrade-package polars
       - name: versions in play
         run: |
-          uv run python -c "import polars; print('py-polars', polars.__version__)"
+          uv run --no-sync python scripts/leg_version.py check polars-next "${{ steps.want.outputs.version }}"
           cargo tree -p polars --depth 0 || true
 
       # rheon-py is left out, as in ci.yml's test job, which says why. The
@@ -120,8 +126,8 @@ jobs:
       # `--include-ignored` here, and pytest's `-m` below leaves `extended`
       # in (docs/TESTING.md, "Two tiers"). `--profile test-opt`, as ci.yml's
       # test job builds the Rust tests.
-      - run: uv run cargo test --profile test-opt --workspace --exclude rheon-py -- --include-ignored
-      - run: uv run maturin develop --release -m crates/rheon-py/Cargo.toml
+      - run: uv run --no-sync cargo test --profile test-opt --workspace --exclude rheon-py -- --include-ignored
+      - run: uv run --no-sync maturin develop --release -m crates/rheon-py/Cargo.toml
       # `-m` replaces the `-m 'not soak and not oracle_grid'` in pyproject's
       # addopts rather than adding to it, so all go here: the oracle grids
       # run in oracles.yml, against the pinned versions. `pins` marks the seven tests that can
@@ -137,6 +143,9 @@ jobs:
         run: uv run --no-sync python tests/cargo_build.py
       - run: uv run --no-sync pytest -q -n auto --dist worksteal -m "not soak and not pins and not oracle_grid and not serial"
       - run: uv run --no-sync pytest -q -m "not soak and not pins and not oracle_grid and serial"
+      # Again, after the last test: the version that was tested.
+      - name: it was the version this leg is for
+        run: uv run --no-sync python scripts/leg_version.py check polars-next "${{ steps.want.outputs.version }}"
 
   next-numpy:
     name: test against NumPy's next release candidate
@@ -158,14 +167,29 @@ jobs:
         timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
       - name: free disk and use a leaner linker
         uses: ./.github/actions/linux-build-prep
+      # Read from PyPI, before uv resolves: what the leg's name promises,
+      # which the two checks below hold the installed version to.
+      - name: the version this leg is for
+        id: want
+        run: python3 scripts/leg_version.py want numpy-next >> "$GITHUB_OUTPUT"
+      # The test libraries cap NumPy too: numba 0.68.1 takes numpy<2.6, so uv
+      # resolved this leg to 2.5.5 while 2.6.0rc1 was out. The override lifts
+      # the caps, and the tests that need numba skip past its own
+      # (tests/numba_version.py).
+      - name: lift the test libraries' caps on NumPy
+        run: python3 scripts/leg_version.py uncap numpy
+      # `--no-sync` on every `uv run` after it: suites.yml says why.
       - run: uv sync --prerelease=allow --upgrade-package numpy
       - name: versions in play
-        run: uv run python -c "import numpy, polars; print('numpy', numpy.__version__, '| py-polars', polars.__version__)"
-      - run: uv run maturin develop --release -m crates/rheon-py/Cargo.toml
+        run: uv run --no-sync python scripts/leg_version.py check numpy-next "${{ steps.want.outputs.version }}"
+      - run: uv run --no-sync maturin develop --release -m crates/rheon-py/Cargo.toml
       - name: build the test binaries
         run: uv run --no-sync python tests/cargo_build.py
       - run: uv run --no-sync pytest -q -n auto --dist worksteal -m "not soak and not pins and not oracle_grid and not serial"
       - run: uv run --no-sync pytest -q -m "not soak and not pins and not oracle_grid and serial"
+      # Again, after the last test: the version that was tested.
+      - name: it was the version this leg is for
+        run: uv run --no-sync python scripts/leg_version.py check numpy-next "${{ steps.want.outputs.version }}"
 
   floor-polars:
     name: test against the floor of the Polars range
@@ -189,13 +213,15 @@ jobs:
       - name: the floor, from pyproject.toml
         id: floor
         run: python3 scripts/polars_floor.py >> "$GITHUB_OUTPUT"
+      # `--no-sync` on every `uv run` after it: suites.yml says why.
       - run: uv sync --upgrade-package "polars==${{ steps.floor.outputs.version }}" --upgrade-package "polars-runtime-32==${{ steps.floor.outputs.version }}"
       - name: versions in play
-        env:
-          FLOOR: ${{ steps.floor.outputs.version }}
-        run: uv run python -c "import os, polars; print('py-polars', polars.__version__); assert polars.__version__ == os.environ['FLOOR']"
-      - run: uv run maturin develop --release -m crates/rheon-py/Cargo.toml
+        run: uv run --no-sync python scripts/leg_version.py check polars-floor "${{ steps.floor.outputs.version }}"
+      - run: uv run --no-sync maturin develop --release -m crates/rheon-py/Cargo.toml
       - name: build the test binaries
         run: uv run --no-sync python tests/cargo_build.py
       - run: uv run --no-sync pytest -q -n auto --dist worksteal -m "not soak and not pins and not oracle_grid and not serial"
       - run: uv run --no-sync pytest -q -m "not soak and not pins and not oracle_grid and serial"
+      # Again, after the last test: the version that was tested.
+      - name: it was the version this leg is for
+        run: uv run --no-sync python scripts/leg_version.py check polars-floor "${{ steps.floor.outputs.version }}"

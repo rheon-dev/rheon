@@ -254,13 +254,62 @@ def test_numpy_is_tested_at_its_newest_and_its_next_release_candidate():
     assert len(advisory) == 1 and advisory[0]["prerelease"] == "--prerelease=allow"
     assert job["continue-on-error"] == "${{ !matrix.blocking }}"
     runs = [str(s.get("run", "")) for s in job["steps"]]
-    assert "uv sync ${{ matrix.prerelease }} --upgrade-package numpy" in runs
+    sync = "uv sync --no-install-project ${{ matrix.prerelease }} --upgrade-package numpy"
+    assert sync in runs
     assert not any("--upgrade-package polars" in r for r in runs)
     assert any("pytest" in r for r in runs)
     canary = _load("polars-canary.yml")["jobs"]["next-numpy"]
     canary_runs = [str(s.get("run", "")) for s in canary["steps"]]
     assert "uv sync --prerelease=allow --upgrade-package numpy" in canary_runs
     assert any("pytest" in r for r in canary_runs)
+
+
+#: The jobs that run the suite on another Polars or NumPy.
+MOVED = [("suites.yml", job) for job in ("next-polars", "floor-polars", "next-numpy")] + [
+    ("polars-canary.yml", job) for job in ("latest-polars", "floor-polars", "next-numpy")
+]
+
+
+@pytest.mark.parametrize(("where", "job"), MOVED)
+def test_a_leg_tests_the_version_it_is_for(where, job):
+    """A plain ``uv run`` locks and syncs before its command, without the
+    flags of the ``uv sync`` before it, so ``--prerelease=allow`` was undone
+    before the first test, and the leg passed on the newest stable. Every
+    ``uv run`` here has ``--no-sync``, and the leg compares the installed
+    version with the one PyPI, or ``pyproject.toml``, says it is for: before
+    the build, and again after the last test, where nothing may pass over it."""
+    spec = _load(where)["jobs"][job]
+    steps = spec["steps"]
+    runs = [str(s.get("run", "")) for s in steps]
+    lines = [line.strip() for r in runs for line in r.splitlines()]
+    uses = [line for line in lines if re.search(r"\buv run\b", line)]
+    assert len(uses) >= 4
+    assert [u for u in uses if not u.startswith("uv run --no-sync ")] == []
+
+    leg = {
+        ("suites.yml", "next-polars"): '"${{ matrix.id }}"',
+        ("suites.yml", "next-numpy"): '"${{ matrix.id }}"',
+        ("polars-canary.yml", "latest-polars"): "polars-next",
+        ("polars-canary.yml", "next-numpy"): "numpy-next",
+    }.get((where, job), "polars-floor")
+    source = "floor" if job == "floor-polars" else "want"
+    (sync,) = [i for i, r in enumerate(runs) if r.startswith("uv sync ")]
+    if source == "want":
+        (want,) = [i for i, s in enumerate(steps) if s.get("id") == "want"]
+        assert runs[want] == f'python3 scripts/leg_version.py want {leg} >> "$GITHUB_OUTPUT"'
+        assert want < sync
+    if job == "next-numpy":
+        assert runs.index("python3 scripts/leg_version.py uncap numpy") < sync
+    check = (
+        f"uv run --no-sync python scripts/leg_version.py check {leg}"
+        f' "${{{{ steps.{source}.outputs.version }}}}"'
+    )
+    at = [i for i, r in enumerate(runs) if check in r.splitlines()]
+    tests = [i for i, r in enumerate(runs) if "pytest" in r]
+    builds = [i for i, r in enumerate(runs) if "maturin develop" in r]
+    assert len(at) == 2 and sync < at[0] < min(builds) and at[1] == max(tests) + 1
+    for i in at:
+        assert not {"if", "continue-on-error"} & set(steps[i]), steps[i]
 
 
 def _polars_floor() -> str:
@@ -307,8 +356,9 @@ def test_the_suite_runs_on_the_declared_polars_floor_before_a_release():
         ]
         runs = [str(s.get("run", "")) for s in steps]
         version = "${{ steps.floor.outputs.version }}"
+        only = "--no-install-project " if where == "suites.yml" else ""
         sync = (
-            f'uv sync --upgrade-package "polars=={version}"'
+            f'uv sync {only}--upgrade-package "polars=={version}"'
             f' --upgrade-package "polars-runtime-32=={version}"'
         )
         assert sync in runs, (where, runs)
@@ -317,7 +367,7 @@ def test_the_suite_runs_on_the_declared_polars_floor_before_a_release():
         # one a core and then the `serial` tests alone, as ci.yml does.
         marks = "not soak and not pins and not oracle_grid"
         if where == "suites.yml":
-            assert f'uv run pytest -q -m "{marks}"' in runs, where
+            assert f'uv run --no-sync pytest -q -m "{marks}"' in runs, where
         else:
             pytest_ = "uv run --no-sync pytest -q"
             assert f'{pytest_} -n auto --dist worksteal -m "{marks} and not serial"' in runs, where

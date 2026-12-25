@@ -112,6 +112,11 @@ jobs:
           p.write_text(s)
           PY
 
+      # Read from PyPI, before uv resolves: what the leg's name promises,
+      # which the two checks below hold the installed version to.
+      - name: the version this leg is for
+        id: want
+        run: python3 scripts/leg_version.py want "${{ matrix.id }}" >> "$GITHUB_OUTPUT"
       # `--prerelease=allow` is what makes a 2.0rc visible. The blocking leg
       # passes no flag, and must not pass `--prerelease=disallow`: that mode
       # applies to every package, and the docs group's `furo` needs
@@ -119,17 +124,25 @@ jobs:
       # tag's first run). uv's default already declines a prerelease wherever
       # a stable version satisfies the range -- polars resolves to the newest
       # stable under the ceiling -- which is what an ordinary install gets.
-      - run: uv sync ${{ matrix.prerelease }} --upgrade-package polars
+      # Every `uv run` after the sync has `--no-sync`. Without it uv locks and
+      # syncs again before the command, and without the sync's own flags: a
+      # prerelease `--prerelease=allow` had installed went back to the
+      # newest release. `--no-install-project`: `maturin develop` below
+      # builds the extension, and the sync built it a first time.
+      - run: uv sync --no-install-project ${{ matrix.prerelease }} --upgrade-package polars
       - name: versions in play
-        run: uv run python -c "import polars; print('py-polars', polars.__version__)"
+        run: uv run --no-sync python scripts/leg_version.py check "${{ matrix.id }}" "${{ steps.want.outputs.version }}"
 
-      - run: uv run maturin develop --release -m crates/rheon-py/Cargo.toml
+      - run: uv run --no-sync maturin develop --release -m crates/rheon-py/Cargo.toml
       # `pins` marks the tests that can only pass on the pinned polars; see
       # the marker's description in pyproject.toml.
-      - run: uv run pytest -q -m "not soak and not pins and not oracle_grid"
+      - run: uv run --no-sync pytest -q -m "not soak and not pins and not oracle_grid"
+      # Again, after the last test: the version that was tested.
+      - name: it was the version this leg is for
+        run: uv run --no-sync python scripts/leg_version.py check "${{ matrix.id }}" "${{ steps.want.outputs.version }}"
       # Which lock file the suite passed on, and the compiler: what a release
       # holds this run to before it takes it (scripts/accepted_run.py). Last,
-      # after the `uv run`s above have settled the lock file.
+      # from the lock file the sync wrote and nothing after it touched.
       - name: what this leg tested
         run: python3 scripts/accepted_run.py record "${{ matrix.id }}" --out leg.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -168,18 +181,19 @@ jobs:
         run: python3 scripts/polars_floor.py >> "$GITHUB_OUTPUT"
       # Only polars and its runtime package move; the rest of the lock stays
       # as CI tests it, so a red leg means the floor broke this library.
-      - run: uv sync --upgrade-package "polars==${{ steps.floor.outputs.version }}" --upgrade-package "polars-runtime-32==${{ steps.floor.outputs.version }}"
+      - run: uv sync --no-install-project --upgrade-package "polars==${{ steps.floor.outputs.version }}" --upgrade-package "polars-runtime-32==${{ steps.floor.outputs.version }}"
       # Refused unless it is the floor: a leg that resolved anything else
       # would pass without having tested the promise.
       - name: versions in play
-        env:
-          FLOOR: ${{ steps.floor.outputs.version }}
-        run: uv run python -c "import os, polars; print('py-polars', polars.__version__); assert polars.__version__ == os.environ['FLOOR']"
-      - run: uv run maturin develop --release -m crates/rheon-py/Cargo.toml
-      - run: uv run pytest -q -m "not soak and not pins and not oracle_grid"
+        run: uv run --no-sync python scripts/leg_version.py check polars-floor "${{ steps.floor.outputs.version }}"
+      - run: uv run --no-sync maturin develop --release -m crates/rheon-py/Cargo.toml
+      - run: uv run --no-sync pytest -q -m "not soak and not pins and not oracle_grid"
+      # Again, after the last test: the version that was tested.
+      - name: it was the version this leg is for
+        run: uv run --no-sync python scripts/leg_version.py check polars-floor "${{ steps.floor.outputs.version }}"
       # Which lock file the suite passed on, and the compiler: what a release
       # holds this run to before it takes it (scripts/accepted_run.py). Last,
-      # after the `uv run`s above have settled the lock file.
+      # from the lock file the sync wrote and nothing after it touched.
       - name: what this leg tested
         run: python3 scripts/accepted_run.py record polars-floor --out leg.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -230,14 +244,28 @@ jobs:
         timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
       - name: free disk and use a leaner linker
         uses: ./.github/actions/linux-build-prep
-      - run: uv sync ${{ matrix.prerelease }} --upgrade-package numpy
+      # Read from PyPI, before uv resolves: what the leg's name promises,
+      # which the two checks below hold the installed version to.
+      - name: the version this leg is for
+        id: want
+        run: python3 scripts/leg_version.py want "${{ matrix.id }}" >> "$GITHUB_OUTPUT"
+      # The test libraries cap NumPy too: numba 0.68.1 takes numpy<2.6, so uv
+      # resolved this leg to 2.5.5 while 2.6.0rc1 was out. The override lifts
+      # the caps, and the tests that need numba skip past its own
+      # (tests/numba_version.py).
+      - name: lift the test libraries' caps on NumPy
+        run: python3 scripts/leg_version.py uncap numpy
+      - run: uv sync --no-install-project ${{ matrix.prerelease }} --upgrade-package numpy
       - name: versions in play
-        run: uv run python -c "import numpy, polars; print('numpy', numpy.__version__, '| py-polars', polars.__version__)"
-      - run: uv run maturin develop --release -m crates/rheon-py/Cargo.toml
-      - run: uv run pytest -q -m "not soak and not pins and not oracle_grid"
+        run: uv run --no-sync python scripts/leg_version.py check "${{ matrix.id }}" "${{ steps.want.outputs.version }}"
+      - run: uv run --no-sync maturin develop --release -m crates/rheon-py/Cargo.toml
+      - run: uv run --no-sync pytest -q -m "not soak and not pins and not oracle_grid"
+      # Again, after the last test: the version that was tested.
+      - name: it was the version this leg is for
+        run: uv run --no-sync python scripts/leg_version.py check "${{ matrix.id }}" "${{ steps.want.outputs.version }}"
       # Which lock file the suite passed on, and the compiler: what a release
       # holds this run to before it takes it (scripts/accepted_run.py). Last,
-      # after the `uv run`s above have settled the lock file.
+      # from the lock file the sync wrote and nothing after it touched.
       - name: what this leg tested
         run: python3 scripts/accepted_run.py record "${{ matrix.id }}" --out leg.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -377,9 +377,10 @@ def _uv(cwd: Path, *args: str) -> None:
 
 
 def resolve(leg: str, root: Path = REPO, uv: Callable[..., None] = _uv) -> str:
-    """The lock file a leg would test now. As the leg does: its `uv sync`
-    resolves with its flags, and the `uv run` after it resolves again
-    without them (a no-op but where the flags allowed prereleases)."""
+    """The lock file a leg would test now. As the leg does: its edit of
+    pyproject.toml, then one resolution with its `uv sync`'s flags. No
+    `uv run` after that sync resolves again (each has `--no-sync`)."""
+    import leg_version
     import polars_floor
 
     _, unpin, flags = LEGS[leg]
@@ -388,11 +389,14 @@ def resolve(leg: str, root: Path = REPO, uv: Callable[..., None] = _uv) -> str:
         there = Path(tmp)
         for name in ("pyproject.toml", "uv.lock"):
             shutil.copy2(root / name, there / name)
+        project = there / "pyproject.toml"
+        text = project.read_text(encoding="utf-8")
         if unpin:
-            project = there / "pyproject.toml"
-            project.write_text(unpinned(project.read_text(encoding="utf-8")), encoding="utf-8")
+            text = unpinned(text)
+        if leg.startswith("numpy-"):
+            text = leg_version.uncapped(text)
+        project.write_text(text, encoding="utf-8")
         uv(there, "lock", *(f.format(floor=floor) for f in flags))
-        uv(there, "lock")
         return lock_sha(there)
 
 

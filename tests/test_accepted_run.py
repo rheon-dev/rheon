@@ -578,7 +578,7 @@ def _leg_steps():
     workflow = workflow_model.load(REPO / SUITES.path)
     for job in workflow_model.jobs(workflow, "workflow_dispatch"):
         own = {f"matrix.{k}": v for k, v in job.matrix.items()}
-        own["steps.floor.outputs.version"] = "1.2.3"
+        own["steps.floor.outputs.version"] = own["steps.want.outputs.version"] = "1.2.3"
         steps = [
             workflow_model.render(str(s["run"]), own)
             for s in workflow["jobs"][job.key]["steps"]
@@ -589,14 +589,18 @@ def _leg_steps():
 
 def test_each_leg_is_resolved_again_as_it_was_resolved():
     """The lookup resolves with the flags the leg's `uv sync` has, after the
-    unpin the leg makes, and the leg records its lock after its last `uv run`."""
+    unpin or the uncapping the leg makes, and the leg records its lock last."""
     legs = {}
     for job, steps in _leg_steps():
         (record,) = [s for s in steps if "accepted_run.py record" in s]
         leg = record.split("record ")[1].split()[0].strip('"')
-        assert record == steps[-1] and "pytest" in steps[-2], leg
+        assert record == steps[-1] and "pytest" in steps[-3], leg
         (sync,) = [s for s in steps if s.startswith("uv sync")]
-        flags = tuple(w.strip('"') for w in sync.split()[2:])
+        # `--no-install-project` chooses what is installed, not what is locked.
+        assert sync.split()[2] == "--no-install-project", leg
+        flags = tuple(w.strip('"') for w in sync.split()[3:])
+        uncaps = any("leg_version.py uncap numpy" in s for s in steps)
+        assert uncaps == leg.startswith("numpy-"), leg
         unpins = any("the polars dependency line moved" in s for s in steps)
         legs[leg] = (job.name, unpins, flags)
     want = {
@@ -648,9 +652,24 @@ def test_a_resolution_is_of_a_copy_and_reads_the_lock_it_ends_with(tmp_path, mon
     assert calls == [
         ("lock", "--upgrade-package", f"polars=={version}",
          "--upgrade-package", f"polars-runtime-32=={version}"),
-        ("lock",),
     ]  # fmt: skip
     assert ar.lock_sha(tmp_path) == before
+
+
+@pytest.mark.pins
+@pytest.mark.parametrize("leg", sorted(ar.LEGS))
+def test_a_leg_is_resolved_from_the_project_file_the_leg_leaves(leg, monkeypatch):
+    """The next-major leg drops the Polars range and the NumPy legs lift the
+    caps on NumPy; the other legs edit nothing."""
+    monkeypatch.syspath_prepend(str(REPO / "scripts"))
+    text = (REPO / "pyproject.toml").read_text(encoding="utf-8")
+    seen = []
+    ar.resolve(
+        leg, REPO, lambda there, *_: seen.append((there / "pyproject.toml").read_text("utf-8"))
+    )
+    lifted = text.replace("[tool.uv]\n", '[tool.uv]\noverride-dependencies = ["numpy"]\n')
+    want = {"polars-next": ar.unpinned(text), "numpy-newest": lifted, "numpy-next": lifted}
+    assert seen == [want.get(leg, text)]
 
 
 def test_a_leg_records_what_it_tested(tmp_path, monkeypatch):

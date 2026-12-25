@@ -1105,6 +1105,16 @@ pass on another Polars.
 **On the floor of the Polars range, a test that needs a newer Polars
 skips,** naming the version it needs and why (`tests/polars_version.py`).
 
+**On a NumPy newer than numba allows, the tests that need numba skip**
+(`tests/numba_version.py`). numba 0.68.1 declares `numpy<2.6` and refuses to
+import past it. The legs on the newest NumPy and on its next release
+candidate lift that cap to install the NumPy they are for. Every other job
+runs on a NumPy numba allows, and skips none of these tests.
+
+**Each of these legs checks the version it runs on** against PyPI's index,
+or against the floor `pyproject.toml` declares, before its build and again
+after its last test (`scripts/leg_version.py`).
+
 **Tests generate or download their own data (hard rule 1),** as [Downloaded
 data in CI](#downloaded-data-in-ci) describes.
 
