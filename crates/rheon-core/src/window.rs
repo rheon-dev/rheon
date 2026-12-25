@@ -971,6 +971,13 @@ where
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The late rows of this thread whose snapshots were copied first, to be
+    /// put back if the row is refused.
+    pub(crate) static KEPT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 #[derive(Debug, Clone, Default)]
 struct Limit {
     budget: Option<WindowBudget>,
@@ -1653,6 +1660,10 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
         // refusing budget: it at most doubles a snapshot, each Gram split in
         // two at the most.
         let kept = refuses(self.limit.held + before + own_bytes).then(|| tail.clone());
+        #[cfg(test)]
+        if kept.is_some() {
+            KEPT.set(KEPT.get() + 1);
+        }
         let mut fs = vec![1.0; lams.len()];
         for e in &mut tail {
             for (i, f) in fs.iter_mut().enumerate() {

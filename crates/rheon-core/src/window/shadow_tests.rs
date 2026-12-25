@@ -110,7 +110,7 @@ fn a_ring_outgrows_by_its_snapshots_at_their_largest() {
 #[test]
 fn a_late_row_that_doubles_the_snapshots_after_it_is_refused_whole() {
     const F: usize = std::mem::size_of::<f64>();
-    for (budget, taken) in [(15, false), (16, true)] {
+    for (budget, taken, copied) in [(15, false, 1), (16, true, 0), (1000, true, 0)] {
         let mut r = Snapshots::<Vec<f64>>::new(100.0, 1).unwrap();
         let mut clock = 0.0;
         for i in 0..5 {
@@ -122,7 +122,10 @@ fn a_late_row_that_doubles_the_snapshots_after_it_is_refused_whole() {
         let before: Vec<Vec<f64>> = r.iter().collect();
         r.stamp_next(Stamp::from(5.0));
         assert!(r.next_is_late());
+        KEPT.set(0);
         assert_eq!(r.absorb_late(&[], |s, _| s.extend_from_within(..)), taken);
+        // Copied only where the row could pass the budget.
+        assert_eq!(KEPT.get(), copied, "{budget}");
         assert_eq!(r.over_budget().is_none(), taken, "{budget}");
         assert_eq!(r.iter().collect::<Vec<_>>() == before, !taken, "{budget}");
         assert_eq!(r.limit.held, if taken { 16 * F } else { 10 * F });
