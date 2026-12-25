@@ -292,106 +292,16 @@ crates/rheon-core/src/solve.rs:1672:8: delete ! in solve_definite_in
 crates/rheon-core/src/special.rs:384:9: replace CmEbConst::bound -> f64 with 0.0
 crates/rheon-core/src/special.rs:384:9: replace CmEbConst::bound -> f64 with 1.0
 crates/rheon-core/src/special.rs:384:9: replace CmEbConst::bound -> f64 with -1.0
-crates/rheon-core/src/stats.rs:1069:9: replace SlotMetrics::mend_mse with ()
-crates/rheon-core/src/stats.rs:1070:33: replace || with && in SlotMetrics::mend_mse
-crates/rheon-core/src/stats.rs:1070:36: delete ! in SlotMetrics::mend_mse
-crates/rheon-core/src/stats.rs:1073:27: replace - with + in SlotMetrics::mend_mse
-crates/rheon-core/src/stats.rs:1073:27: replace - with / in SlotMetrics::mend_mse
-crates/rheon-core/src/stats.rs:1074:59: replace + with - in SlotMetrics::mend_mse
-crates/rheon-core/src/stats.rs:1074:59: replace + with * in SlotMetrics::mend_mse
-crates/rheon-core/src/stats.rs:1074:39: replace - with + in SlotMetrics::mend_mse
-crates/rheon-core/src/stats.rs:1074:39: replace - with / in SlotMetrics::mend_mse
-crates/rheon-core/src/stats.rs:1074:28: replace + with - in SlotMetrics::mend_mse
-crates/rheon-core/src/stats.rs:1074:28: replace + with * in SlotMetrics::mend_mse
-crates/rheon-core/src/stats.rs:1074:45: replace * with + in SlotMetrics::mend_mse
-crates/rheon-core/src/stats.rs:1074:45: replace * with / in SlotMetrics::mend_mse
-crates/rheon-core/src/stats.rs:1074:63: replace * with + in SlotMetrics::mend_mse
-crates/rheon-core/src/stats.rs:1074:63: replace * with / in SlotMetrics::mend_mse
-crates/rheon-core/src/stats.rs:1128:9: replace SlotMetrics::update_with with ()
-crates/rheon-core/src/stats.rs:1137:46: replace + with - in SlotMetrics::update_with
-crates/rheon-core/src/stats.rs:1137:46: replace + with * in SlotMetrics::update_with
-crates/rheon-core/src/stats.rs:1137:25: replace * with + in SlotMetrics::update_with
-crates/rheon-core/src/stats.rs:1137:25: replace * with / in SlotMetrics::update_with
-crates/rheon-core/src/stats.rs:1138:19: replace - with + in SlotMetrics::update_with
-crates/rheon-core/src/stats.rs:1138:19: replace - with / in SlotMetrics::update_with
-crates/rheon-core/src/stats.rs:1139:60: replace / with % in SlotMetrics::update_with
-crates/rheon-core/src/stats.rs:1139:60: replace / with * in SlotMetrics::update_with
-crates/rheon-core/src/stats.rs:1139:47: replace + with - in SlotMetrics::update_with
-crates/rheon-core/src/stats.rs:1139:47: replace + with * in SlotMetrics::update_with
-crates/rheon-core/src/stats.rs:1139:36: replace * with + in SlotMetrics::update_with
-crates/rheon-core/src/stats.rs:1139:36: replace * with / in SlotMetrics::update_with
-crates/rheon-core/src/stats.rs:1139:31: replace - with + in SlotMetrics::update_with
-crates/rheon-core/src/stats.rs:1139:31: replace - with / in SlotMetrics::update_with
-crates/rheon-core/src/stats.rs:1139:55: replace * with + in SlotMetrics::update_with
-crates/rheon-core/src/stats.rs:1139:55: replace * with / in SlotMetrics::update_with
-crates/rheon-core/src/stats.rs:1139:51: replace * with + in SlotMetrics::update_with
-crates/rheon-core/src/stats.rs:1139:51: replace * with / in SlotMetrics::update_with
-crates/rheon-core/src/stats.rs:1140:12: delete ! in SlotMetrics::update_with
-crates/rheon-core/src/stats.rs:1143:50: replace + with - in SlotMetrics::update_with
-crates/rheon-core/src/stats.rs:1143:50: replace + with * in SlotMetrics::update_with
-crates/rheon-core/src/stats.rs:1143:39: replace * with + in SlotMetrics::update_with
-crates/rheon-core/src/stats.rs:1143:39: replace * with / in SlotMetrics::update_with
-crates/rheon-core/src/stats.rs:1143:31: replace / with % in SlotMetrics::update_with
-crates/rheon-core/src/stats.rs:1143:31: replace / with * in SlotMetrics::update_with
-crates/rheon-core/src/stats.rs:1143:26: replace - with + in SlotMetrics::update_with
-crates/rheon-core/src/stats.rs:1143:26: replace - with / in SlotMetrics::update_with
-crates/rheon-core/src/stats.rs:1143:66: replace * with + in SlotMetrics::update_with
-crates/rheon-core/src/stats.rs:1143:66: replace * with / in SlotMetrics::update_with
-crates/rheon-core/src/stats.rs:1143:62: replace * with + in SlotMetrics::update_with
-crates/rheon-core/src/stats.rs:1143:62: replace * with / in SlotMetrics::update_with
-crates/rheon-core/src/stats.rs:1143:54: replace / with % in SlotMetrics::update_with
-crates/rheon-core/src/stats.rs:1143:54: replace / with * in SlotMetrics::update_with
-crates/rheon-core/src/stats.rs:1149:13: replace || with && in SlotMetrics::update_with
-crates/rheon-core/src/stats.rs:1148:13: replace || with && in SlotMetrics::update_with
-crates/rheon-core/src/stats.rs:1147:13: replace || with && in SlotMetrics::update_with
 crates/rheon-core/src/stats.rs:1146:13: replace || with && in SlotMetrics::update_with
-crates/rheon-core/src/stats.rs:1145:12: delete ! in SlotMetrics::update_with
-crates/rheon-core/src/stats.rs:1146:16: delete ! in SlotMetrics::update_with
-crates/rheon-core/src/stats.rs:1147:18: replace <= with > in SlotMetrics::update_with
-crates/rheon-core/src/stats.rs:1148:16: delete ! in SlotMetrics::update_with
-crates/rheon-core/src/stats.rs:1148:29: replace && with || in SlotMetrics::update_with
-crates/rheon-core/src/stats.rs:1149:16: delete ! in SlotMetrics::update_with
-crates/rheon-core/src/streampca.rs:656:9: replace StreamPca::learn_ccipca with ()
-crates/rheon-core/src/streampca.rs:693:27: replace < with == in StreamPca::learn_ccipca
-crates/rheon-core/src/streampca.rs:693:27: replace < with > in StreamPca::learn_ccipca
 crates/rheon-core/src/streampca.rs:693:27: replace < with <= in StreamPca::learn_ccipca
-crates/rheon-core/src/streampca.rs:698:32: replace && with || in StreamPca::learn_ccipca
-crates/rheon-core/src/streampca.rs:698:26: replace > with == in StreamPca::learn_ccipca
-crates/rheon-core/src/streampca.rs:698:26: replace > with < in StreamPca::learn_ccipca
 crates/rheon-core/src/streampca.rs:698:26: replace > with >= in StreamPca::learn_ccipca
-crates/rheon-core/src/streampca.rs:698:38: replace < with == in StreamPca::learn_ccipca
-crates/rheon-core/src/streampca.rs:698:38: replace < with > in StreamPca::learn_ccipca
 crates/rheon-core/src/streampca.rs:698:38: replace < with <= in StreamPca::learn_ccipca
-crates/rheon-core/src/streampca.rs:699:42: replace * with + in StreamPca::learn_ccipca
-crates/rheon-core/src/streampca.rs:699:42: replace * with / in StreamPca::learn_ccipca
-crates/rheon-core/src/streampca.rs:699:37: replace / with % in StreamPca::learn_ccipca
-crates/rheon-core/src/streampca.rs:699:37: replace / with * in StreamPca::learn_ccipca
-crates/rheon-core/src/streampca.rs:699:47: replace / with % in StreamPca::learn_ccipca
-crates/rheon-core/src/streampca.rs:699:47: replace / with * in StreamPca::learn_ccipca
-crates/rheon-core/src/streampca.rs:705:23: replace * with + in StreamPca::learn_ccipca
-crates/rheon-core/src/streampca.rs:705:23: replace * with / in StreamPca::learn_ccipca
-crates/rheon-core/src/streampca.rs:712:30: replace / with % in StreamPca::learn_ccipca
-crates/rheon-core/src/streampca.rs:712:30: replace / with * in StreamPca::learn_ccipca
-crates/rheon-core/src/streampca.rs:712:26: replace / with % in StreamPca::learn_ccipca
 crates/rheon-core/src/streampca.rs:712:26: replace / with * in StreamPca::learn_ccipca
-crates/rheon-core/src/streampca.rs:1115:9: replace <impl OnlineModel for StreamPca>::restore_owned -> Result<Self, StateError> with Ok(Default::default())
-crates/rheon-core/src/streampca.rs:1136:37: replace < with == in <impl OnlineModel for StreamPca>::restore_owned
-crates/rheon-core/src/streampca.rs:1136:37: replace < with > in <impl OnlineModel for StreamPca>::restore_owned
-crates/rheon-core/src/streampca.rs:1136:37: replace < with <= in <impl OnlineModel for StreamPca>::restore_owned
-crates/rheon-core/src/streampca.rs:1139:69: replace && with || in <impl OnlineModel for StreamPca>::restore_owned
-crates/rheon-core/src/streampca.rs:1139:58: replace && with || in <impl OnlineModel for StreamPca>::restore_owned
-crates/rheon-core/src/streampca.rs:1139:31: replace < with == in <impl OnlineModel for StreamPca>::restore_owned
-crates/rheon-core/src/streampca.rs:1139:31: replace < with > in <impl OnlineModel for StreamPca>::restore_owned
 crates/rheon-core/src/streampca.rs:1139:31: replace < with <= in <impl OnlineModel for StreamPca>::restore_owned
-crates/rheon-core/src/streampca.rs:1139:63: replace > with == in <impl OnlineModel for StreamPca>::restore_owned
-crates/rheon-core/src/streampca.rs:1139:63: replace > with < in <impl OnlineModel for StreamPca>::restore_owned
 crates/rheon-core/src/streampca.rs:1139:63: replace > with >= in <impl OnlineModel for StreamPca>::restore_owned
-crates/rheon-core/src/streampca.rs:1139:92: replace >= with < in <impl OnlineModel for StreamPca>::restore_owned
 crates/rheon-core/src/streampca.rs:1139:79: replace - with + in <impl OnlineModel for StreamPca>::restore_owned
 crates/rheon-core/src/streampca.rs:1139:79: replace - with / in <impl OnlineModel for StreamPca>::restore_owned
 crates/rheon-core/src/streampca.rs:1139:75: replace * with + in <impl OnlineModel for StreamPca>::restore_owned
-crates/rheon-core/src/streampca.rs:1139:75: replace * with / in <impl OnlineModel for StreamPca>::restore_owned
-crates/rheon-core/src/streampca.rs:1140:58: replace /= with %= in <impl OnlineModel for StreamPca>::restore_owned
 crates/rheon-core/src/streampca.rs:1140:58: replace /= with *= in <impl OnlineModel for StreamPca>::restore_owned
 crates/rheon-core/src/tdigest_model.rs:176:9: replace TDigestModelCfg::validate -> Result<(), String> with Ok(())
 crates/rheon-core/src/tdigest_model.rs:213:34: replace - with + in TDigestModelCfg::validate
