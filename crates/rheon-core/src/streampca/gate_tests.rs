@@ -463,7 +463,8 @@ fn dot_lanes_is_the_plain_sum_in_every_lane() {
 /// gap's error reads as none, and Anderson's ratio decides, on both sides.
 #[test]
 fn variances_below_the_normal_doubles_are_told_apart_by_their_ratio() {
-    let (l, m) = (2f64.powi(-1050), 2f64.powi(-1052));
+    let ld = crate::sqsum::ldexp;
+    let (l, m) = (ld(1.0, -1050), ld(1.0, -1052));
     for (n, want) in [(21.0, false), (22.0, true)] {
         let gaps = Gaps {
             vals: &[l, m],

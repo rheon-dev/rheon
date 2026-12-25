@@ -895,13 +895,13 @@ impl Gaps<'_> {
         // Every term taken by one power of two, `2^-e`, the larger variance
         // to `[1/2, 1)`, so the squares stay inside the doubles and the same
         // rows in any unit read the same; and by `2^1000` where the variance
-        // is so small that `2^-e` is past them. A moment takes `16^scale`
-        // between its two factors of `2^-e`, so it stays inside them too.
-        let (_, e) = crate::held_median::frexp(l);
-        let unit = crate::sqsum::ldexp(1.0, -e.max(-1000));
-        let held = crate::sqsum::ldexp(1.0, 4 * i64::from(self.scale));
+        // is so small that `2^-e` is past them. A moment takes `16^scale
+        // 4^-e` as two factors of its root.
+        let e = crate::held_median::frexp(l).1.max(-1000);
+        let unit = crate::sqsum::ldexp(1.0, -e);
+        let root = crate::sqsum::ldexp(1.0, 2 * i64::from(self.scale) - e);
         let g = l * unit - m * unit;
-        let f = |i: usize| self.fourth[i] * unit * held * unit;
+        let f = |i: usize| self.fourth[i] * root * root;
         let (fl, fm) = (f(hi), f(lo));
         let v = fl + fm - 2.0 / 3.0 * (fl * fm).sqrt() - g * g;
         differ && self.n * g * g > PCA_GAP_CRITICAL * v
