@@ -1134,3 +1134,21 @@ why = """the weight is 1 unless `calibrated_noise` acts, and then `e e w` and \
 units of the noise: there the row's noise is stored and never read (the \
 gain takes 1 for it, the innovation's variance divides by 1, and no prior \
 is sized from it)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "RowPosterior<'_>::bracketed"
+mutation = "replace * with /"
+line_has = """if g * down >= 0.0 {"""
+columns = [18]
+why = """`down` is 1 or -1 (the sign of the slope) or NaN, so `g / down` is `g * down`
+to the bit, or NaN as it is"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman/nonlinear.rs"
+function = "RowPosterior<'_>::bracketed"
+mutation = "replace * with /"
+line_has = """if slope(mid)?.1 * down < 0.0 {"""
+columns = [30]
+why = """`down` is 1 or -1 (the sign of the slope) or NaN, so dividing by it is
+multiplying by it, to the bit"""
