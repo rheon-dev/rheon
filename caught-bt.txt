@@ -98,3 +98,38 @@ crates/rheon-core/src/dist_fit/fit4.rs:327:24: replace && with || in standardize
 crates/rheon-core/src/dist_fit/fit4.rs:889:9: replace Fit4::begin_overflowed_again with ()
 crates/rheon-core/src/dist_fit/fit4.rs:889:12: delete ! in Fit4::begin_overflowed_again
 crates/rheon-core/src/dist_fit/fit4.rs:889:34: replace && with || in Fit4::begin_overflowed_again
+crates/rheon-core/src/dist_fit.rs:1836:37: replace < with == in <impl OnlineModel for DistFit>::restore
+crates/rheon-core/src/dist_fit.rs:1836:37: replace < with > in <impl OnlineModel for DistFit>::restore
+crates/rheon-core/src/dist_fit.rs:1836:37: replace < with <= in <impl OnlineModel for DistFit>::restore
+crates/rheon-core/src/dist_fit/gamma.rs:105:5: replace solve_shape -> Option<f64> with None
+crates/rheon-core/src/dist_fit/gamma.rs:105:5: replace solve_shape -> Option<f64> with Some(0.0)
+crates/rheon-core/src/dist_fit/gamma.rs:105:5: replace solve_shape -> Option<f64> with Some(1.0)
+crates/rheon-core/src/dist_fit/gamma.rs:105:5: replace solve_shape -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with None
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((0.0, 0.0, 0.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((0.0, 0.0, 1.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((0.0, 0.0, -1.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((0.0, 1.0, 0.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((0.0, 1.0, 1.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((0.0, 1.0, -1.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((0.0, -1.0, 0.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((0.0, -1.0, 1.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((0.0, -1.0, -1.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((1.0, 0.0, 0.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((1.0, 0.0, 1.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((1.0, 0.0, -1.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((1.0, 1.0, 0.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((1.0, 1.0, 1.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((1.0, 1.0, -1.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((1.0, -1.0, 0.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((1.0, -1.0, 1.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((1.0, -1.0, -1.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((-1.0, 0.0, 0.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((-1.0, 0.0, 1.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((-1.0, 0.0, -1.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((-1.0, 1.0, 0.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((-1.0, 1.0, 1.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((-1.0, 1.0, -1.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((-1.0, -1.0, 0.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((-1.0, -1.0, 1.0))
+crates/rheon-core/src/dist_fit/nig.rs:263:9: replace Grid::far -> Option<(f64, f64, f64)> with Some((-1.0, -1.0, -1.0))
