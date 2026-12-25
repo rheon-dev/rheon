@@ -1816,3 +1816,11 @@ mod start_d_tests;
 #[cfg(test)]
 #[path = "start_probe_tests.rs"]
 mod start_probe_tests;
+
+#[cfg(test)]
+#[path = "held_weight_tests.rs"]
+mod held_weight_tests;
+
+#[cfg(test)]
+#[path = "d_error_zero_tests.rs"]
+mod d_error_zero_tests;

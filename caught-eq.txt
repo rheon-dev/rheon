@@ -129,3 +129,6 @@ crates/rheon-core/src/garch/fit.rs:920:32: replace > with < in figarch_d_se
 crates/rheon-core/src/garch/fit.rs:1278:5: replace collinear -> bool with true
 crates/rheon-core/src/garch/fit.rs:1278:5: replace collinear -> bool with false
 crates/rheon-core/src/garch/fit.rs:1278:43: delete ! in collinear
+crates/rheon-core/src/garch/fit.rs:533:58: replace * with + in figarch_likelihood_eval
+crates/rheon-core/src/garch/fit.rs:536:53: replace * with / in figarch_likelihood_eval
+crates/rheon-core/src/garch/fit.rs:920:32: replace > with >= in figarch_d_se
