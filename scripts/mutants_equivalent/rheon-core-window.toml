@@ -100,13 +100,6 @@ the general path taken where the fast one was; only the decoding's speed \
 differs, and the flag is never wrongly true (task 378)"""
 
 [[equivalent]]
-file = "crates/rheon-core/src/window.rs"
-function = "Snapshots<S>::cut_copy_into"
-mutation = "replace match guard self.ring.front().is_some() with false"
-line_has = "            Some(0) if self.ring.front().is_some() => {"
-why = "the other arm holds what `hold_only` holds: only allocations differ"
-
-[[equivalent]]
 file = "crates/rheon-core/src/window/flat.rs"
 function = "Ring<S>::pop_back"
 mutation = "replace > with =="

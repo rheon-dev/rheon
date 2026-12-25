@@ -327,3 +327,6 @@ impl TryFrom<SgtTreeCols> for SgtTree {
         })
     }
 }
+
+#[cfg(test)]
+mod columns_tests;
