@@ -28,8 +28,11 @@
 //! breaks' long-run factor and clock ring, Breusch and Pagan's and RESET's
 //! sandwiches and Ljung and Box's lag sums, and the robust sandwich's lags
 //! on the clock; every other sum goes on. ARCH LM, White and Spiegelhalter
-//! have no form under a horizon, so such a state with one of them is
-//! refused, naming the cause and the way out.
+//! have no form under a horizon and would reject an exact fit in the one
+//! they were saved in, so such a state's drop their sums and their fields
+//! are null from the load on ([`Spec::independence_withheld`]). A new bank
+//! refuses the combination (`new_bank`), whose message says it of a loaded
+//! state too, with the way out.
 
 use rheon_core::SCHEMA_VERSION;
 
@@ -116,43 +119,19 @@ fn kept_for_calibration(
 /// Which of the file's specs, saved without the horizon on the clock, keep
 /// it for their calibration: each group's moved readers are given their
 /// forms on the clock, empty ([`crate::checks::Checks::adopt_clock_forms`]).
-/// A spec of them with ARCH LM, White or Spiegelhalter, which no horizon
-/// carries, is refused, naming why and what to do.
+/// ARCH LM's, White's and Spiegelhalter's sums, which no horizon carries,
+/// are dropped there.
 pub(super) fn restarted(
     specs: &[Spec],
     states: &[Vec<(crate::GroupKey, StreamState)>],
     schema: u32,
-) -> Result<Vec<bool>, String> {
+) -> Vec<bool> {
     specs
         .iter()
         .enumerate()
         .map(|(si, spec)| {
             let groups = states.get(si).map(Vec::as_slice);
-            if !(kept_for_calibration(spec, groups, schema) && saved_without(schema)) {
-                return Ok(false);
-            }
-            let refused: Vec<&str> = [
-                (spec.emit_arch_lm, "emit_arch_lm"),
-                (spec.emit_white, "emit_white"),
-                (spec.emit_spiegelhalter, "emit_spiegelhalter"),
-            ]
-            .into_iter()
-            .filter_map(|(on, name)| on.then_some(name))
-            .collect();
-            if refused.is_empty() {
-                return Ok(true);
-            }
-            Err(format!(
-                "state file: spec {:?}: it cannot go on, because its emit_calibration reads \
-                 the embargo as the target's horizon on the clock, as every diagnostic now \
-                 does, and under that horizon {} would reject an exact fit (a look-ahead \
-                 target's residuals share the shocks of the rows inside it). Build the bank \
-                 again without {}, or with horizon_span=0 if the target does not look ahead, \
-                 and fit it on its input.",
-                spec.name,
-                refused.join(" and "),
-                refused.join(" and "),
-            ))
+            kept_for_calibration(spec, groups, schema) && saved_without(schema)
         })
         .collect()
 }
@@ -170,13 +149,36 @@ pub(super) fn restart_notice(spec: &Spec) -> String {
     .into_iter()
     .filter_map(|(on, what)| on.then_some(what))
     .collect();
+    let withheld: Vec<&str> = [
+        (spec.emit_arch_lm, "arch_lm"),
+        (spec.emit_white, "white"),
+        (spec.emit_spiegelhalter, "spiegelhalter"),
+    ]
+    .into_iter()
+    .filter_map(|(on, what)| on.then_some(what))
+    .collect();
+    let mut moved = Vec::new();
+    if !readers.is_empty() {
+        moved.push(format!(
+            "these start from the load, empty, on the clock: {}",
+            readers.join(", ")
+        ));
+    }
+    if !withheld.is_empty() {
+        moved.push(format!(
+            "every {} value is null from the load on, since a look-ahead target's residuals \
+             share the shocks of the rows inside the horizon and the test would reject an \
+             exact fit",
+            withheld.join(" and ")
+        ));
+    }
     format!(
         "spec {:?}: the state was saved when a clock with an embargo gave the diagnostics no \
          horizon, but its calibration read the embargo as the target's horizon, so it goes on \
-         under that horizon, as this version reads it for every diagnostic: {} start from the \
-         load, empty, on the clock, and every other sum goes on as saved.",
+         under that horizon, as this version reads it for every diagnostic: {}, and every other \
+         sum goes on as saved.",
         spec.name,
-        readers.join(", ")
+        moved.join("; ")
     )
 }
 
@@ -338,16 +340,16 @@ mod tests {
     }
 
     #[test]
-    fn a_calibration_on_the_clock_keeps_the_horizon_and_arch_lm_is_refused() {
+    fn a_calibration_on_the_clock_keeps_the_horizon() {
         let base = r#", "emit_calibration": true, "emit_breaks": true, "emit_robust_se": true"#;
         let s = [spec(base)];
         // With no group to tell, 2.1.0's schema read the clock; one before
         // did not, and is pinned.
-        assert_eq!(restarted(&s, &[], BEFORE_CLOCK_HORIZON), Ok(vec![true]));
+        assert_eq!(restarted(&s, &[], BEFORE_CLOCK_HORIZON), vec![true]);
         assert_eq!(pin(&mut s.clone(), &[], BEFORE_CLOCK_HORIZON), [false]);
-        assert_eq!(restarted(&s, &[], 67), Ok(vec![false]));
+        assert_eq!(restarted(&s, &[], 67), vec![false]);
         assert_eq!(pin(&mut s.clone(), &[], 67), [true]);
-        assert_eq!(restarted(&s, &[], SCHEMA_VERSION), Ok(vec![false]));
+        assert_eq!(restarted(&s, &[], SCHEMA_VERSION), vec![false]);
         // The calibration alone moved nothing.
         assert_eq!(
             restarted(
@@ -355,13 +357,30 @@ mod tests {
                 &[],
                 BEFORE_CLOCK_HORIZON
             ),
-            Ok(vec![false])
+            vec![false]
         );
         let arch = [spec(&format!(r#"{base}, "emit_arch_lm": true"#))];
-        let e = restarted(&arch, &[], BEFORE_CLOCK_HORIZON).unwrap_err();
-        assert!(restarted(&arch, &[], 67) == Ok(vec![false]));
-        assert!(e.contains("emit_arch_lm") && !e.contains("damaged"), "{e}");
-        assert!(restart_notice(&s[0]).contains("the breaks' long-run factor, se_coef_hac's lags"));
+        assert_eq!(restarted(&arch, &[], BEFORE_CLOCK_HORIZON), vec![true]);
+        assert_eq!(restarted(&arch, &[], 67), vec![false]);
+        let restart = "these start from the load, empty, on the clock: the breaks' long-run \
+                       factor, se_coef_hac's lags";
+        let said = restart_notice(&s[0]);
+        assert!(said.contains(&format!("diagnostic: {restart}, and every")));
+        assert!(!said.contains("null"), "{said}");
+        let said = restart_notice(&arch[0]);
+        assert!(said.contains(&format!(
+            "diagnostic: {restart}; every arch_lm value is null"
+        )));
+        // The tests alone, with no reader that restarts.
+        let alone = spec(r#", "emit_calibration": true, "emit_arch_lm": true, "emit_white": true"#);
+        assert_eq!(
+            restarted(std::slice::from_ref(&alone), &[], BEFORE_CLOCK_HORIZON),
+            vec![true]
+        );
+        let said = restart_notice(&alone);
+        assert!(
+            said.contains("diagnostic: every arch_lm and white value is null from the load on")
+        );
     }
 
     /// The readers' forms on the clock a set takes at the load are exactly

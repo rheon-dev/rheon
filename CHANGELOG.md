@@ -1748,6 +1748,18 @@ functions or window operators, outside the `Moves:` grammar.
   one with a conformal coverage under 1e-16; and one whose `drift_delta` or
   whose `alpha` of `ftrl` took a sum past the largest double.
 
+- **A 2.1.0 bank with `emit_calibration` and a clocked `embargo` beside
+  `emit_arch_lm`, `emit_white` or `emit_spiegelhalter` loads.** Its
+  calibration read the `embargo` as the span a look-ahead target's residuals
+  overlap over, and the three tests did not. 2.2.0 reads that span in every
+  diagnostic, and refused such a bank, since the three have no form under it:
+  they would reject an exact fit. The load now keeps the calibration as saved
+  and withholds the three: `arch_lm_*`, `white_*` and `spiegelhalter_*` are
+  null from the load on, and a notice says why. For their values, build the
+  bank again with `horizon_span=0` where the target does not look ahead. A
+  builder of `rheon.polars.spec` no longer refuses the combination;
+  `ModelBank` does.
+
 - **A row of weight 0 that begins a session no longer reads a `settled_frac`
   below 0, and a restarted parent no longer hands its coefficients down early**
   (PLAN 1033). Both are under `embargo` with `drift_action="reset"`, and 2.2.0

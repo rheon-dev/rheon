@@ -1836,11 +1836,22 @@ its clock accumulator (`Checks::holds_calibration_clock`; with no group, a
 schema of 72 or 73) and whose readers hold no form on the clock. A file of
 a release before 2.1.0 (schema 67 and older) read no horizon in the
 calibration either, holds no clock accumulator, and is pinned like the
-rest, under no exception. One that also has `emit_arch_lm`, `emit_white`
-or `emit_spiegelhalter`, which no horizon carries, is refused with the
-cause and the remedy (build again without them, or with
-`horizon_span=0`), not as damage. No kept fixture reaches it: no `v72/` or
-`v73/` set has this combination. What restarts, at the load, empty, on the
+rest, under no exception. Amended 2026-12-25 (PLAN 1060): one that also has
+`emit_arch_lm`, `emit_white` or `emit_spiegelhalter`, which no horizon
+carries, was refused until then with the cause and the remedy, against tier
+(a), which has no exception. It now loads like the rest, with any of the
+three alone too: the horizon its calibration reads is kept, the readers
+above restart, and the three tests are withheld, their sums dropped at the
+load and `arch_lm_*`, `white_*` and `spiegelhalter_*` null on every row
+after it. They do not run on as saved, since under that horizon they reject
+an exact fit; Ljung and Box's lags are withheld there for the same reason. A
+notice gives the cause and the way out (build again without them, or with
+`horizon_span=0` where the target does not look ahead), the re-save keeps
+the settings and loads back the same, and a new bank refuses them.
+`v72/bank_independence_withheld.rs`, written by 2.1.0's released wheel, holds
+it: every other field but the breaks' to the bit of 2.1.0's own
+continuation (macOS arm64). No kept fixture has the restarted readers
+beside no such test. What restarts, at the load, empty, on the
 clock, in each group: the breaks' long-run factor and clock ring
 (`Breaks::adopt_clock`, then `restart_factor`), so `cusum_*`,
 `cusum_sq_*` and `break_wald_*`; Breusch and Pagan's and RESET's
@@ -1875,7 +1886,7 @@ they read again (`break_wald` a number after the load).
 `crates/rheon-polars/tests/state_fixtures_extra/calibration_kept.rs`
 holds a schema-73 file of this shape built from this build's own (the
 calibration and every field but the restarted readers' to the bit, the
-re-save stable, the ARCH LM refusal), and `tests/test_released_state.py`
+re-save stable), and `tests/test_released_state.py`
 (`CALIBRATION_KEPT`, `RESTARTED_READERS`, `_restarts`, `_pinned`) every
 release's file: 2.1.0's restarts, 1.0.0 to 2.0.0's are pinned.
 

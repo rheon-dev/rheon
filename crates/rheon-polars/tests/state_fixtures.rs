@@ -2397,6 +2397,11 @@ fn kinds() -> Vec<Kind> {
             run: bounded_prior::run,
         },
         Kind {
+            name: independence_withheld::NAME,
+            first: independence_withheld::first,
+            run: independence_withheld::run,
+        },
+        Kind {
             name: "bank_held_prior",
             first: held_prior::first,
             run: held_prior::run,
@@ -3420,19 +3425,22 @@ const KEPT_COUNTS: &[(u32, usize)] = &[
     (63, 8),
     (64, 11),
     (67, 18),
-    (72, 76),
+    (72, 77),
     (75, 92),
 ];
 
-/// The one place a set lacks a case of the set before it: the window
+/// The places a set lacks a case of the set before it. The first: the window
 /// runs' fixtures were not copied into `v64/` when it was kept, so
 /// `v63/`'s three are not in `v64/`; `v67/` has them again. Found by review
 /// S4's check; a state of schema 64 cannot be written now, so the gap is
-/// named rather than filled.
+/// named rather than filled. The second: 2.2.0 refused
+/// `bank_independence_withheld`'s specs and 2.1.0's file of them alike, so no
+/// state of schema 75 has the case.
 const KNOWN_GAPS: &[(&str, &str)] = &[
     ("v63", "with_windows"),
     ("v63", "with_windows_int"),
     ("v63", "with_windows_quantile"),
+    ("v72", independence_withheld::NAME),
 ];
 
 /// The names one set holds that the next does not, each set given as a
@@ -3580,6 +3588,11 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
             }
             if bounded_prior::kept(schema, f.name) {
                 bounded_prior::held(f, &what);
+                continue;
+            }
+            if independence_withheld::kept(schema, f.name) {
+                // Rule 5's sixty-fifth exception, as amended.
+                independence_withheld::held(f, &what);
                 continue;
             }
             if held_prior::given_none(schema, f.name) {
@@ -4457,6 +4470,8 @@ mod held_prior;
 mod holt_by_clock;
 #[path = "state_fixtures_extra/hst_reference_weight.rs"]
 mod hst_reference_weight;
+#[path = "state_fixtures_extra/independence_withheld.rs"]
+mod independence_withheld;
 #[path = "state_fixtures_extra/kept_as_stored.rs"]
 mod kept_as_stored;
 #[path = "state_fixtures_extra/kish_floor.rs"]

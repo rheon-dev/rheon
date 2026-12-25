@@ -155,6 +155,10 @@ pub struct CheckCfg {
     /// The coefficients per slot, as `coef` lays them out: the features and
     /// the spec's intercept.
     width: usize,
+    /// Whether `spiegelhalter`, `arch_lm` and `white` are in the checks
+    /// buffer with no accumulator behind them, null on every row
+    /// ([`Spec::independence_withheld`]).
+    withheld: [bool; 3],
     /// Whether `cooks_distance_<slot>` is in the checks buffer (since
     /// `influence_w` is shared with `emit_dfbetas`).
     emit_cooks_distance: bool,
@@ -222,6 +226,8 @@ impl CheckCfg {
             combo_features,
             intercept: spec.fit_intercept || spec.k() == 0,
             width: spec.k() + usize::from(spec.fit_intercept),
+            withheld: [spec.emit_spiegelhalter, spec.emit_arch_lm, spec.emit_white]
+                .map(|on| on && spec.independence_withheld()),
             emit_cooks_distance: spec.emit_cooks_distance,
             plain_bread: !matches!(spec.model, ModelKind::Huber { .. }),
             n_constraints: match &spec.model {
@@ -426,6 +432,7 @@ impl Checks {
     pub fn new(spec: &Spec, n_slots: usize) -> Self {
         let on = |flag: bool, n: usize| if flag { n } else { 0 };
         let quantile = spec.quantile_level();
+        let independent = !spec.independence_withheld();
         // The window a declared horizon's readers take beside Bartlett's.
         let window = spec.hac_window();
         let cal_proto = match spec.calibration_clock_bandwidth() {
@@ -536,13 +543,16 @@ impl Checks {
                 .then(|| FeatureHealth::new(spec.k())),
             arch_lm: vec![
                 ArchLm::new(spec.arch_lm_lags_or_default());
-                on(spec.emit_arch_lm, n_slots)
+                on(spec.emit_arch_lm && independent, n_slots)
             ],
             white: vec![
                 WhiteTest::new(spec.k(), spec.white_interaction_terms_or_default());
-                on(spec.emit_white, n_slots)
+                on(spec.emit_white && independent, n_slots)
             ],
-            spiegelhalter: vec![Spiegelhalter::new(); on(spec.emit_spiegelhalter, n_slots)],
+            spiegelhalter: vec![
+                Spiegelhalter::new();
+                on(spec.emit_spiegelhalter && independent, n_slots)
+            ],
             influence_w: vec![
                 Influence::new();
                 on(spec.emit_cooks_distance || spec.emit_dfbetas, n_slots)
@@ -697,7 +707,9 @@ impl Checks {
     /// forms on the clock, empty ([`Breaks::adopt_clock`],
     /// [`Specification::adopt_clock`], [`Sandwich::adopt_clock`]), where the
     /// set was saved before the horizon was read and its calibration keeps
-    /// the clock it read then. Every other accumulator and sum goes on.
+    /// the clock it read then. The three tests the horizon withholds
+    /// ([`Spec::independence_withheld`]) drop their sums. Every other
+    /// accumulator and sum goes on.
     pub fn adopt_clock_forms(&mut self, spec: &Spec) {
         let n = self
             .breaks
@@ -713,6 +725,11 @@ impl Checks {
         }
         for (s, f) in self.sandwich.iter_mut().zip(&fresh.sandwich) {
             s.adopt_clock(f);
+        }
+        if spec.independence_withheld() {
+            self.arch_lm = Vec::new();
+            self.white = Vec::new();
+            self.spiegelhalter = Vec::new();
         }
     }
 
@@ -930,6 +947,7 @@ impl Checks {
             out[(v * n_slots + slot) * n_rows + ri] = x.unwrap_or(f64::NAN);
         };
         let mut v = 0;
+        let [no_spiegelhalter, no_arch_lm, no_white] = cfg.withheld;
         if !self.calibration.is_empty() {
             for (slot, c) in self.calibration.iter().enumerate() {
                 put(v, slot, c.slope());
@@ -949,6 +967,9 @@ impl Checks {
             for (slot, s) in self.spiegelhalter.iter().enumerate() {
                 put(v, slot, s.z());
             }
+            v += 1;
+        } else if no_spiegelhalter {
+            (0..n_slots).for_each(|slot| put(v, slot, None));
             v += 1;
         }
         if !self.breaks.is_empty() {
@@ -1005,6 +1026,9 @@ impl Checks {
                 put(v, slot, a.lm());
             }
             v += 1;
+        } else if no_arch_lm {
+            (0..n_slots).for_each(|slot| put(v, slot, None));
+            v += 1;
         }
         if !self.white.is_empty() {
             let nc = cfg.combo_features.len().max(1);
@@ -1012,6 +1036,9 @@ impl Checks {
                 let idx = cfg.combo_features.get(slot % nc);
                 put(v, slot, idx.and_then(|idx| wt.lm(idx)));
             }
+            v += 1;
+        } else if no_white {
+            (0..n_slots).for_each(|slot| put(v, slot, None));
             v += 1;
         }
         if !self.tails.is_empty() {

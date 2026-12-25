@@ -89,6 +89,7 @@ fn unusable_settings(spec: &Spec) -> Option<String> {
     let mut no = rheon_core::Refusals::new();
     no.take(spec.check_window_outlasts_embargo());
     spec.check_constant_variance(&mut no);
+    spec.check_independence_on_clock(&mut no);
     no.take(unusable_by_its_model(spec));
     crate::spec::render_refusal(&spec.name, spec.model.kind_name(), &no).err()
 }
