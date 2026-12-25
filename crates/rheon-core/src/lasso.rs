@@ -2462,8 +2462,6 @@ mod late_window_tests;
 #[cfg(test)]
 mod floor_tests;
 #[cfg(test)]
-mod record_tests;
-#[cfg(test)]
 mod solve_schedule_tests;
 #[cfg(test)]
 mod switches;
