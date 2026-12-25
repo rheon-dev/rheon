@@ -1,91 +1,31 @@
-crates/rheon-core/src/robust/bread_penalty.rs:41:39: replace * with + in Robust::bread_penalty
-crates/rheon-core/src/robust/bread_penalty.rs:41:39: replace * with / in Robust::bread_penalty
-crates/rheon-core/src/robust/bread_penalty.rs:63:34: replace * with / in Robust::bread_penalty
-crates/rheon-core/src/robust/bread_penalty.rs:42:20: replace == with != in Robust::bread_penalty
-crates/rheon-core/src/robust/bread_penalty.rs:46:23: replace + with - in Robust::bread_penalty
-crates/rheon-core/src/robust/bread_penalty.rs:46:23: replace + with * in Robust::bread_penalty
-crates/rheon-core/src/robust/norms.rs:69:9: replace HuberNorm::default_delta -> f64 with 1.0
-crates/rheon-core/src/robust/norms.rs:95:47: delete ! in HuberNorm::weight
-crates/rheon-core/src/robust/norms.rs:93:32: replace match guard delta.is_infinite() with true in HuberNorm::weight
-crates/rheon-core/src/robust/norms.rs:93:32: replace match guard delta.is_infinite() with false in HuberNorm::weight
-crates/rheon-core/src/robust/norms.rs:94:78: replace match guard u.is_infinite() with true in HuberNorm::weight
-crates/rheon-core/src/robust/norms.rs:94:78: replace match guard u.is_infinite() with false in HuberNorm::weight
-crates/rheon-core/src/robust/norms.rs:95:44: replace && with || in HuberNorm::weight
-crates/rheon-core/src/robust/norms.rs:110:27: replace / with % in HuberNorm::weight
-crates/rheon-core/src/robust/norms.rs:133:34: replace / with % in HuberNorm::weight
-crates/rheon-core/src/robust/norms.rs:110:27: replace / with * in HuberNorm::weight
-crates/rheon-core/src/robust/norms.rs:133:34: replace / with * in HuberNorm::weight
-crates/rheon-core/src/robust/norms.rs:117:22: replace < with <= in HuberNorm::weight
-crates/rheon-core/src/robust/norms.rs:149:29: replace < with <= in HuberNorm::weight
-crates/rheon-core/src/robust/norms.rs:143:29: replace * with + in HuberNorm::weight
-crates/rheon-core/src/robust/norms.rs:175:9: replace HuberNorm::fill_weights with ()
-crates/rheon-core/src/robust/norms.rs:175:49: replace && with || in HuberNorm::fill_weights
-crates/rheon-core/src/robust/norms.rs:175:43: replace > with == in HuberNorm::fill_weights
-crates/rheon-core/src/robust/norms.rs:175:43: replace > with < in HuberNorm::fill_weights
-crates/rheon-core/src/robust/norms.rs:175:43: replace > with >= in HuberNorm::fill_weights
-crates/rheon-core/src/robust/norms.rs:184:32: replace / with % in HuberNorm::fill_weights
-crates/rheon-core/src/robust/norms.rs:184:32: replace / with * in HuberNorm::fill_weights
-crates/rheon-core/src/robust/quantile_refit.rs:398:44: replace || with && in Robust::refit_quantile
 crates/rheon-core/src/robust/quantile_refit.rs:501:34: replace || with && in Robust::refit_quantile
-crates/rheon-core/src/robust/quantile_refit.rs:473:71: replace < with == in Robust::refit_quantile
-crates/rheon-core/src/robust/quantile_refit.rs:474:27: replace < with == in Robust::refit_quantile
-crates/rheon-core/src/robust/quantile_refit.rs:473:71: replace < with > in Robust::refit_quantile
-crates/rheon-core/src/robust/quantile_refit.rs:474:27: replace < with > in Robust::refit_quantile
 crates/rheon-core/src/robust/quantile_refit.rs:473:71: replace < with <= in Robust::refit_quantile
 crates/rheon-core/src/robust/quantile_refit.rs:474:27: replace < with <= in Robust::refit_quantile
-crates/rheon-core/src/robust/quantile_refit.rs:282:51: replace * with + in Robust::refit_quantile
 crates/rheon-core/src/robust/quantile_refit.rs:283:89: replace * with + in Robust::refit_quantile
 crates/rheon-core/src/robust/quantile_refit.rs:289:43: replace * with + in Robust::refit_quantile
 crates/rheon-core/src/robust/quantile_refit.rs:289:79: replace * with + in Robust::refit_quantile
 crates/rheon-core/src/robust/quantile_refit.rs:362:50: replace * with + in Robust::refit_quantile
 crates/rheon-core/src/robust/quantile_refit.rs:412:44: replace * with + in Robust::refit_quantile
-crates/rheon-core/src/robust/quantile_refit.rs:414:44: replace * with + in Robust::refit_quantile
-crates/rheon-core/src/robust/quantile_refit.rs:468:32: replace * with + in Robust::refit_quantile
 crates/rheon-core/src/robust/quantile_refit.rs:282:51: replace * with / in Robust::refit_quantile
 crates/rheon-core/src/robust/quantile_refit.rs:283:89: replace * with / in Robust::refit_quantile
 crates/rheon-core/src/robust/quantile_refit.rs:289:43: replace * with / in Robust::refit_quantile
 crates/rheon-core/src/robust/quantile_refit.rs:289:79: replace * with / in Robust::refit_quantile
 crates/rheon-core/src/robust/quantile_refit.rs:362:50: replace * with / in Robust::refit_quantile
 crates/rheon-core/src/robust/quantile_refit.rs:412:44: replace * with / in Robust::refit_quantile
-crates/rheon-core/src/robust/quantile_refit.rs:414:44: replace * with / in Robust::refit_quantile
-crates/rheon-core/src/robust/quantile_refit.rs:468:32: replace * with / in Robust::refit_quantile
 crates/rheon-core/src/robust/quantile_refit.rs:362:54: replace / with % in Robust::refit_quantile
 crates/rheon-core/src/robust/quantile_refit.rs:362:54: replace / with * in Robust::refit_quantile
 crates/rheon-core/src/robust/quantile_refit.rs:452:33: replace += with -= in Robust::refit_quantile
-crates/rheon-core/src/robust/quantile_refit.rs:460:33: replace += with -= in Robust::refit_quantile
 crates/rheon-core/src/robust/quantile_refit.rs:452:33: replace += with *= in Robust::refit_quantile
-crates/rheon-core/src/robust/quantile_refit.rs:460:33: replace += with *= in Robust::refit_quantile
-crates/rheon-core/src/robust/quantile_refit.rs:251:41: replace - with + in Robust::refit_quantile
 crates/rheon-core/src/robust/quantile_refit.rs:288:48: replace - with + in Robust::refit_quantile
-crates/rheon-core/src/robust/quantile_refit.rs:463:29: replace - with + in Robust::refit_quantile
-crates/rheon-core/src/robust/quantile_refit.rs:251:41: replace - with / in Robust::refit_quantile
 crates/rheon-core/src/robust/quantile_refit.rs:288:48: replace - with / in Robust::refit_quantile
-crates/rheon-core/src/robust/quantile_refit.rs:463:29: replace - with / in Robust::refit_quantile
-crates/rheon-core/src/robust/quantile_refit.rs:289:59: replace && with || in Robust::refit_quantile
 crates/rheon-core/src/robust/quantile_refit.rs:352:63: replace && with || in Robust::refit_quantile
-crates/rheon-core/src/robust/quantile_refit.rs:398:30: replace && with || in Robust::refit_quantile
-crates/rheon-core/src/robust/quantile_refit.rs:417:44: replace && with || in Robust::refit_quantile
-crates/rheon-core/src/robust/quantile_refit.rs:435:29: replace && with || in Robust::refit_quantile
-crates/rheon-core/src/robust/quantile_refit.rs:459:23: replace && with || in Robust::refit_quantile
-crates/rheon-core/src/robust/quantile_refit.rs:501:19: replace && with || in Robust::refit_quantile
-crates/rheon-core/src/robust/quantile_refit.rs:282:38: replace <= with > in Robust::refit_quantile
 crates/rheon-core/src/robust/quantile_refit.rs:283:66: replace > with == in Robust::refit_quantile
 crates/rheon-core/src/robust/quantile_refit.rs:283:66: replace > with < in Robust::refit_quantile
 crates/rheon-core/src/robust/quantile_refit.rs:283:66: replace > with >= in Robust::refit_quantile
 crates/rheon-core/src/robust/quantile_refit.rs:289:71: replace >= with < in Robust::refit_quantile
-crates/rheon-core/src/robust/quantile_refit.rs:300:47: replace >= with < in Robust::refit_quantile
-crates/rheon-core/src/robust/quantile_refit.rs:301:49: replace >= with < in Robust::refit_quantile
-crates/rheon-core/src/robust/quantile_refit.rs:352:74: replace >= with < in Robust::refit_quantile
 crates/rheon-core/src/robust/quantile_refit.rs:291:50: replace != with == in Robust::refit_quantile
 crates/rheon-core/src/robust/quantile_refit.rs:294:43: replace != with == in Robust::refit_quantile
-crates/rheon-core/src/robust/quantile_refit.rs:398:24: delete ! in Robust::refit_quantile
 crates/rheon-core/src/robust/quantile_refit.rs:417:47: delete ! in Robust::refit_quantile
 crates/rheon-core/src/robust/quantile_refit.rs:423:32: delete ! in Robust::refit_quantile
-crates/rheon-core/src/robust/quantile_refit.rs:435:32: delete ! in Robust::refit_quantile
-crates/rheon-core/src/robust/quantile_refit.rs:459:26: delete ! in Robust::refit_quantile
 crates/rheon-core/src/robust/quantile_refit.rs:501:37: delete ! in Robust::refit_quantile
 crates/rheon-core/src/robust/quantile_refit.rs:361:42: replace match guard accel_maj with true in Robust::refit_quantile
-crates/rheon-core/src/robust/quantile_refit.rs:361:42: replace match guard accel_maj with false in Robust::refit_quantile
-crates/rheon-core/src/robust/quantile_refit.rs:398:24: replace match guard !done && (accel_maj || matches!(pass, Pass::Newton(_))) with true in Robust::refit_quantile
-crates/rheon-core/src/robust/quantile_refit.rs:398:24: replace match guard !done && (accel_maj || matches!(pass, Pass::Newton(_))) with false in Robust::refit_quantile
-crates/rheon-core/src/robust/quantile_refit.rs:750:19: replace < with <= in blended_row

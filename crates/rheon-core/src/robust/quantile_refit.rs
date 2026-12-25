@@ -121,6 +121,49 @@ thread_local! {
     pub(super) static FORCE_CAP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
+/// One pass of a refit as the tests read it ([`TRACE`]).
+#[cfg(test)]
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct PassTrace {
+    /// The residual scale the pass drew its band from: none once frozen.
+    pub(super) s: Option<f64>,
+    /// The band's half-width.
+    pub(super) h: Option<f64>,
+    /// Whether the band is frozen once the pass has chosen it.
+    pub(super) frozen: bool,
+    /// The pass's kind ([`PASS_KINDS`]).
+    pub(super) kind: usize,
+    /// Whether the pass is a majorizer's accelerated by the blend, and
+    /// whether it built the blended rows.
+    pub(super) accel: bool,
+    pub(super) blended: bool,
+    /// The outside rows' weight factor in a blended pass.
+    pub(super) alpha: f64,
+    /// Whether the pass's move was within the stop.
+    pub(super) done: bool,
+    /// The damped step: none if not taken, else whether it was halved.
+    pub(super) damped: Option<bool>,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The passes of the refits on this thread, in order, while on.
+    pub(super) static TRACE: std::cell::RefCell<Option<Vec<PassTrace>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Edit the current pass's trace; nothing outside tests.
+#[cfg(test)]
+fn trace(f: impl FnOnce(&mut PassTrace)) {
+    TRACE.with(|t| {
+        if let Some(t) = t.borrow_mut().as_mut()
+            && let Some(last) = t.last_mut()
+        {
+            f(last);
+        }
+    });
+}
+
 /// Count a pass of kind `i` ([`PASS_KINDS`]); nothing outside tests.
 #[inline]
 fn count_pass(_i: usize) {
@@ -243,6 +286,12 @@ impl Robust {
         let mut maj_run = 0u32;
         for pass_idx in 0..REFIT_PASSES {
             passes += 1;
+            #[cfg(test)]
+            TRACE.with(|t| {
+                if let Some(t) = t.borrow_mut().as_mut() {
+                    t.push(PassTrace::default());
+                }
+            });
             let mut scale = None;
             let pass = match &beta {
                 None => Pass::LeastSquares,
@@ -275,6 +324,8 @@ impl Robust {
                                 None
                             }
                         });
+                        #[cfg(test)]
+                        trace(|t| t.s = s_opt);
                         match s_opt {
                             Some(s) => {
                                 let h = s * width;
@@ -351,6 +402,17 @@ impl Robust {
             }
             let accel_maj = matches!(pass, Pass::Majorize(_)) && maj_run >= MAJORIZE_ACCEL_RUN;
             count_pass(kind);
+            #[cfg(test)]
+            trace(|t| {
+                t.h = match pass {
+                    Pass::LeastSquares => None,
+                    Pass::Newton(h) | Pass::Majorize(h) => Some(h),
+                };
+                t.frozen = h_frozen.is_some();
+                t.kind = kind;
+                t.accel = accel_maj;
+                t.alpha = alpha;
+            });
             if !replayed {
                 match pass {
                     Pass::LeastSquares => self.replay_rows(j, &rows, &mut z, |i| RowUpdate::Fit {
@@ -364,6 +426,8 @@ impl Robust {
                         } else {
                             1.0
                         };
+                        #[cfg(test)]
+                        trace(|t| (t.blended, t.alpha) = (true, pass_alpha));
                         self.replay_rows(j, &rows, &mut z, |i| {
                             blended_row(&rows, &r, i, h, tau, pass_alpha)
                         });
@@ -393,12 +457,16 @@ impl Robust {
             self.scratch = sc;
             solved = true;
             let done = self.refit_done(&rows, beta.as_deref(), &next, scale, kind, &mut last);
+            #[cfg(test)]
+            trace(|t| t.done = done);
             match (pass, beta.take()) {
                 (Pass::Newton(h), Some(b)) | (Pass::Majorize(h), Some(b))
                     if !done && (accel_maj || matches!(pass, Pass::Newton(_))) =>
                 {
                     match self.damped_step(j, &rows, &v, &r, &b, next, h, tau) {
                         Some((c, halved)) => {
+                            #[cfg(test)]
+                            trace(|t| t.damped = Some(halved));
                             let damped_done = if halved {
                                 self.damped_done(&rows, &b, &c, scale, kind, &mut last_damped)
                             } else {
@@ -419,6 +487,8 @@ impl Robust {
                             }
                         }
                         None => {
+                            #[cfg(test)]
+                            trace(|t| t.damped = Some(true));
                             beta = Some(b);
                             if !force_cap() {
                                 break;
