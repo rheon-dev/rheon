@@ -1510,8 +1510,14 @@ pub fn merge_rls(shards: &[&Rls]) -> Result<Rls, String> {
     }
 
     // Factor `A = L L^T` so `R = L^T` is upper triangular (`R^T R = A`).
+    // Without a prior a direction no shard's rows excited has a pivot of 0.
     let mut l_mat = a_full.clone();
-    if !cholesky_lower_in_place(&mut l_mat, k) {
+    let factored = if delta == 0.0 {
+        crate::rls::absent::cholesky_lower_semidefinite(&mut l_mat, k)
+    } else {
+        cholesky_lower_in_place(&mut l_mat, k)
+    };
+    if !factored {
         return Err(
             "rls: merged information matrix is not positive definite after Cholesky \
              factorization. Raise delta or check for corrupted shard states."
