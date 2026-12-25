@@ -1362,8 +1362,6 @@ impl Multinomial {
             fit::center(&mut self.params, kt, nc);
         } else {
             // Not finite: the step is undone.
-            #[cfg(test)]
-            undone_tests::UNDONE.fetch_add(1, std::sync::atomic::Ordering::Relaxed); // SCRATCH
             self.params.clone_from(&self.step_at);
             self.solve_failures += 1;
         }
