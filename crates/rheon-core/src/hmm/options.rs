@@ -172,6 +172,12 @@ pub struct HmmCfgExtras {
     /// set, so a state without it keeps its bytes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub switching: Option<Box<super::switching::SwitchingCfg>>,
+    /// Whether the warm-up rows are parted into states in units of each
+    /// feature's spread over them ([`super::spread_metric`]). `false`, the
+    /// default, is in the features' own units. Written only while it is set
+    /// and the rows are held: the start drops it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub seed_spread: bool,
 }
 
 impl HmmCfgExtras {
@@ -184,6 +190,7 @@ impl HmmCfgExtras {
             && self.covariance_weight.is_none()
             && self.smooth_span.is_none()
             && self.switching.is_none()
+            && !self.seed_spread
     }
 }
 
@@ -232,6 +239,11 @@ impl HmmCfg {
         } else {
             HmmParams::NONE
         }
+    }
+
+    /// Whether the start reads each feature in units of its spread.
+    pub fn seed_spread(&self) -> bool {
+        self.extras.as_deref().is_some_and(|e| e.seed_spread)
     }
 
     /// The regression's settings, where the model has a target.

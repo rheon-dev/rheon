@@ -563,6 +563,7 @@ _SKIPPED_WHEN_ABSENT: dict[str, frozenset[str]] = {
             "means_weight",
             "covariance_prior",
             "covariance_weight",
+            "init_metric",
             "order",
             "switching_trend",
             "switching_exog",

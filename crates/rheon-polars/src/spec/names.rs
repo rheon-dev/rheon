@@ -6,6 +6,10 @@
 /// spelling of k-means++ (task 244), where `seed_rule` said `"kmeanspp"`.
 pub const INIT_WORDS: [&str; 4] = ["first", "farthest", "k-means++", "lloyd"];
 
+/// The words `hmm`'s `init_metric` takes: the features as they are, or each
+/// in units of its spread over the rows that seed the states.
+pub const INIT_METRIC_WORDS: [&str; 2] = ["raw", "spread"];
+
 /// The one refusal of a word outside the words a parameter takes (task 244,
 /// P-4), in the shape every message takes (WRITING §11): `<param> must be
 /// "a", "b" or "c", but it is "x". Use one of those words.`, after the

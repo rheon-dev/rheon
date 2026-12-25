@@ -2230,6 +2230,11 @@ fn kinds() -> Vec<Kind> {
             run: hmm_bocpd_ext_run,
         },
         Kind {
+            name: "bank_hmm_spread",
+            first: hmm_spread_first,
+            run: hmm_spread_run,
+        },
+        Kind {
             name: "bank_dynamic_factor",
             first: dynamic_factor::first,
             run: dynamic_factor::run,
@@ -2805,6 +2810,91 @@ fn hmm_bocpd_ext_first() -> (Vec<u8>, DataFrame) {
 
 fn hmm_bocpd_ext_run(bytes: &[u8], input: &DataFrame) -> Ran {
     bank_run_of(&hmm_bocpd_ext_specs(), bytes, input)
+}
+
+/// The spec of `bank_hmm_spread` (PLAN 906): an `hmm` that seeds itself with
+/// `init_metric="spread"`, in units of each feature's spread. Grouped, on
+/// blocks of 25 rows with a warm-up of 10: at the save three groups have
+/// started, the fourth holds its first rows and starts in the continuation,
+/// and the fifth is first met after the load. The test of its forms holds
+/// that the raw metric goes on otherwise from the same rows, so the file
+/// does freeze the metric.
+fn hmm_spread_specs() -> Vec<Spec> {
+    [
+        r#"{"name": "hmm_spread", "model": {"type": "hmm", "n_components": 2, "precision_prior": 0.01, "warm_rows": 10, "init_metric": "spread"}, "features": ["x0", "mid"], "group": "g", "half_life": 20.0, "weight": "w"}"#,
+    ]
+    .iter()
+    .map(|text| serde_json::from_str(text).unwrap_or_else(|e| panic!("{text}: {e}")))
+    .collect()
+}
+
+fn hmm_spread_first() -> (Vec<u8>, DataFrame) {
+    let df = frame();
+    let mut bank = Bank::new(hmm_spread_specs()).unwrap();
+    bank.fit_predict(&df.slice(0, SPLIT)).unwrap();
+    (
+        bank.save_bytes().unwrap(),
+        df.slice(SPLIT as i64, N - SPLIT),
+    )
+}
+
+fn hmm_spread_run(bytes: &[u8], input: &DataFrame) -> Ran {
+    bank_run_of(&hmm_spread_specs(), bytes, input)
+}
+
+/// Hard rule 5: `bank_hmm_spread` freezes the metric's forms, each
+/// non-empty: the spec's word, the setting in the configuration of the one
+/// group that still holds its first rows, so the continuation makes its
+/// start from the file, and no setting in the groups that have started. And
+/// the start it makes is not the raw metric's.
+#[test]
+fn the_hmm_spread_fixture_freezes_its_forms() {
+    if regenerating() {
+        return;
+    }
+    let f = frozen::ALL
+        .iter()
+        .find(|f| f.name == "bank_hmm_spread")
+        .expect("missing fixture bank_hmm_spread");
+    let v = rmpv::decode::read_value(&mut unhex(f.state).as_slice()).unwrap();
+    let mut all = Vec::new();
+    leaves(&v, "", &mut all);
+    let count =
+        |pred: &dyn Fn(&str, &rmpv::Value) -> bool| all.iter().filter(|(p, v)| pred(p, v)).count();
+    let word = count(&|p, v| p.ends_with(".init_metric") && v.as_str() == Some("spread"));
+    assert_eq!(word, 1, "the spec's word");
+    let models = count(&|p, _| p.ends_with(".Hmm.seeded"));
+    let started = count(&|p, v| p.ends_with(".Hmm.seeded") && v.as_bool() == Some(true));
+    assert_eq!((models, started), (4, 3), "the groups, and those started");
+    let set = count(&|p, v| p.ends_with(".cfg.extras.seed_spread") && v.as_bool() == Some(true));
+    assert_eq!(
+        set, 1,
+        "the setting, in the group that holds its first rows"
+    );
+    let held = count(&|p, v| p.contains(".Hmm.buffer.") && v.as_f64().is_some());
+    assert!(held > 0, "no group holds its first rows");
+    // The same rows under the raw metric go on otherwise: it decides the
+    // start of the group that held its rows, and of the one met after.
+    let raw: Vec<Spec> = hmm_spread_specs()
+        .into_iter()
+        .map(|s| {
+            let mut v = serde_json::to_value(&s).unwrap();
+            v["model"]["init_metric"] = "raw".into();
+            serde_json::from_value(v).unwrap()
+        })
+        .collect();
+    let df = frame();
+    let mut bank = Bank::new(raw).unwrap();
+    bank.fit_predict(&df.slice(0, SPLIT)).unwrap();
+    let cols = bank
+        .fit_predict(&df.slice(SPLIT as i64, N - SPLIT))
+        .unwrap();
+    let other = DataFrame::new(N - SPLIT, cols).unwrap();
+    let (_, frames) = hmm_spread_run(&unhex(f.state), &from_ipc(f.input)).unwrap();
+    assert!(
+        !frames[0].1.equals_missing(&other),
+        "the two metrics start alike"
+    );
 }
 
 /// The spec of `bank_smoothed`: `kalman`'s fixed-lag smoother with its

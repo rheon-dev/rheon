@@ -723,6 +723,7 @@ fn hmm_round_trips_with_every_optional_part_by_name() {
                         covariance_weight: cw,
                         smooth_span: None,
                         switching: None,
+                        seed_spread: false,
                     };
                     let extras = (!ex.is_empty()).then(|| Box::new(ex));
                     let mut m = Hmm::new(base_given(cov, extras)).unwrap();
@@ -776,6 +777,7 @@ fn hmm_round_trips_with_every_optional_part_by_name() {
             covariance_weight: None,
             smooth_span: None,
             switching: None,
+            seed_spread: true,
         })),
     })
     .unwrap();

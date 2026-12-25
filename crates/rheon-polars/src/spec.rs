@@ -1588,6 +1588,11 @@ pub enum ModelKind {
         /// Conjugate covariance prior weight.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         covariance_weight: Option<f64>,
+        /// The metric the seeding parts its rows in: `"raw"` (default), the
+        /// features as they are, or `"spread"`, each in units of its weighted
+        /// spread over those rows.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        init_metric: Option<String>,
         /// A column regressed within each regime: the model is then a
         /// Markov-switching regression (PLAN 806), `targets` is `[target]`
         /// (and `exog_tvtp` after it), and the regressors are the intercept
