@@ -66,6 +66,66 @@ functions or window operators, outside the `Moves:` grammar.
   the decayed likelihood's maximum, which it is not at a short half-life.
   Neither model is in a release, and a saved state's layout is unchanged.
   Moves: `multinomial.*`, `ordinal.*`.
+
+- **`ew_class` scores a class by what its rows predict, not by a Gaussian at
+  their moments, and gives a class not yet seen its share** (PLAN 908, CLS-02).
+  The Gaussian took a class's running mean and covariance for the truth. While the class has few
+  rows its covariance has next to no spread in some direction, so on the
+  first rows served the class that occurred was often given less than one in a
+  million, and a declared class with no row yet was given exactly 0. Under a
+  short half-life or window a class never has many rows, and it went on so.
+  - Each class is now scored by its posterior predictive density, a
+    multivariate Student t: wide while the class has few rows (Kish's size of
+    them), the Gaussian once it has many, with nothing that switches at a row.
+    The prior behind it is worth `k + 2` rows at the covariance the classes
+    share, taken to the class's own overall size. That size has a prior of its
+    own, 3 rows at the pool's, set on its log: a class 30 times tighter than
+    the pool and one 30 times wider are drawn to it alike.
+  - The class shares count one row more, spread over the classes, so a
+    declared class with no row yet has `1/C` of a row's share.
+  - Measured on streams of three Gaussian classes at a half-life of 20, mean
+    log loss of release 2.2.0 and now. 12 features, `"full"`: 116 and 0.56 on
+    rows 0 to 50, 11.9 and 0.52 on rows 150 to 400; with a window of 40, 110
+    and 0.74 there. `"tied"`: 1.6 and 0.59, then 1.5 and 0.57. `"diag"`: 5.2
+    and 0.42, then 1.9 and 0.75.
+  - Once settled, the log loss was lower than the Gaussians' in all 64 settings
+    of three independent Gaussian classes measured (variances of 0.1, 1 and 10
+    or of 0.5, 1 and 2, even and uneven shares, half-lives of 20 and 100, 1 to 6
+    features, `"full"` and `"diag"`), and nowhere were over 0.07 rows in 100 fewer called
+    rightly. At variances of 0.1, 1 and 10, a half-life of 20 and 6 features,
+    `"full"` went from 91.8% to 95.3%.
+  - Where fewer rows are called rightly than in 2.2.0, each with a lower log
+    loss. `"diag"` on 20 features correlated at 0.3, two classes with one at 3%
+    of the rows, half-life 20: 95.2% to 92.6% (always naming the common class
+    gives 97%). The 200 rows after one value of 1e4 in one of 3 features at a
+    half-life of 100: 55.7% to 53.4% under `"full"` and to 53.0% under
+    `"diag"`, since a wild row widens the matrix the classes share and not its
+    own class's alone. The first 50 rows of classes with variances of 0.1, 1
+    and 10 at 2 features: 73.4% to 71.1%, `"diag"` 75.7% to 72.4%. Three
+    lognormal features at a half-life of 20: 58.8% to 57.7%. `"diag"` on
+    12 features, variances of 0.1, 1 and 10 and the first class at 3%: 97.3% to
+    96.2%.
+  - A row far from every class now goes to the class with the fewest rows, whose
+    density has the heaviest tails. With 3,000 rows of two classes, one at 3%, a
+    row 10 standard deviations out gives the rare class 0.9999 under `"full"`,
+    where the Gaussians gave it next to nothing.
+  - On heavy-tailed or skewed features a class's own size is a noisier estimate
+    than the pool's. At a half-life of 20, settled, 12 lognormal features read
+    1.21 where a prior without it reads 1.18, and 12 features of a t of 3
+    degrees 0.884 against 0.876. `"diag"` still takes the features as
+    independent and stays overconfident where they are not. Where the features
+    say nothing of the class, no form beats the class shares in the first 200
+    rows.
+  - `reg_param` and `var_smoothing` are scikit-learn's estimators and keep its
+    Gaussians, to the bit: a model started with `reg_param=0.0` gives the former
+    numbers, but under `shrinkage`, which does not take it. The
+    discrete likelihoods do not change.
+  - *Saved states* do not change in layout or size. A state saved before loads,
+    and from its first row predicts what a model that ran on this build
+    throughout does. Bagging and boosting over an `ew_class` base move with it.
+  Moves: `ew_class.class`, `ew_class.p_*`, `online_bagging_classifier.*`,
+  `online_boosting_classifier.*`.
+
 - **`ewridge`'s `prior_weight` and `bandit`'s `ridge` count rows of the
   stream's own mean weight, so a factor on every weight moves no fit
   (PLAN 802).** Both are stated in rows, and both were read as a weight:
@@ -2052,6 +2112,18 @@ functions or window operators, outside the `Moves:` grammar.
   so the buffer ended on a check that could not be read. It now goes on, as an
   infinite part already did. No finite fit moves.
 
+- **`ew_class` goes on serving after a long stretch with no label** (PLAN
+  1040). Under the
+  default `min_weight` the model withheld every row from about 537 half-lives
+  after the last label until enough new ones came. The floor is held against
+  Kish's size of the labelled rows, `(Σw)² / Σw²`, which no decay moves, but
+  `Σw²` was read as a plain double, and it is 0 there. It is now read at a scale
+  of its own, as the other models read it, and the size stands still until the
+  weight itself passes the doubles, at some 1,022 half-lives. A state saved by
+  an earlier release goes on the same way. No other size moves. Under
+  `covariance_type="diag"` the model keeps no such scale and still withholds.
+  Moves: `ew_class.class` and `ew_class.p_*`, on rows that were withheld.
+
 - **A windowed `ewm_moments` under `label_clock` loads every state it
   saves.** A row learned late goes among the window's rows in the order of
   their times, and the summaries the window is read through begin again from a
@@ -2088,6 +2160,97 @@ functions or window operators, outside the `Moves:` grammar.
   `emit_autocorr` or `emit_calibration`, and moves `conformal_p` and the
   fields of `emit_breaks` and `emit_tails`. Every chunking now gives the outputs and the saved
   state of the undivided stream, whose outputs do not move.
+
+- **A bounded or fixed-sum fit no longer depends on the fit before it where
+  features are collinear** (PLAN 1019). `ewridge` under `coef_min`, `coef_max` or
+  `coef_sum` started each solve from its last fit. Between two equal columns,
+  or nearly equal ones, the rows do not say how to split a slope, and the
+  solver kept the split it was started with. With `y = 2a` for 200 rows and
+  `0.1a` for 200 more, two equal features and `coef_max=[0.1, 10]`,
+  `ridge_scale="sum"` read `(0.1, 0.002)`, left over from the first 200
+  rows; `rheon.gram.solve` of the same moments reads `(0.051, 0.051)`, and
+  now so does the model.
+  - The last fit is the start only where the features' smallest curvature,
+    each scaled to 1, is above `6.3e-6`: about where two features'
+    correlation is below 0.99999. There the solver's tolerance leaves the
+    start no part of the answer: 4,464 pairs of solves of centred features,
+    with that curvature down to `1e-13`, ended at the same bits. Elsewhere
+    the solve starts where the ridge and the priors pull to, or from zero.
+  - The rule is one for every path: both `ridge_scale`s, with `prior_from`
+    or a `coef_prior`, standardized or not. With `ridge_scale="sum"` and a
+    ridge of 0, a solve of exactly collinear features now counts in
+    `solve_failures()`, as it did under `"mean"`.
+  - A fit of features that are not so close keeps its bits: 28,800 solves of
+    3 to 50 features correlated up to 0.75 gave the same ones.
+  - A state saved by 2.2.0 or earlier loads. It serves its saved
+    coefficients until its next solve; that solve reads the saved moments,
+    and where features are collinear it starts by this rule, so the split
+    between them moves there. Every other bounded fit goes on from the same
+    start as before. Nothing restarts and nothing saved changes.
+
+  What moves is the split between nearly collinear features, as any are over
+  fewer rows than there are features, by up to all of it; their predictions
+  move only where the features part. Moves: `ewridge.*` under `coef_min`, `coef_max` or `coef_sum`.
+
+- **`window_budget` counts what a row adds to the snapshots already held**
+  (PLAN 998). Under `label_clock` a row whose label comes late joins the snapshots after
+  it. Where one of its targets is null and another is not, a snapshot whose
+  targets shared a Gram takes a second, and the budget went on counting the
+  old size, though a load counts the ring afresh. So under `{"refuse": ...}`
+  a bank could save a state that it then refused to load, and under
+  `{"thin": ...}` a loaded bank thinned at once and its predictions parted
+  from those of the bank that saved it.
+  - The growth is counted on the row that brings it. Every state a bank saves
+    under its budget loads under it, and goes on to the bit.
+  - A chunk is refused before any of it is learned, on the row whose growth
+    would pass the budget, and names the same row however the rows are cut
+    into chunks. Such growth used to be found, if at all, with part of the
+    chunk learned, and the bank then refused every later call. So was a first
+    chunk without decay (`half_life=inf`) within a few bytes of the budget.
+  - Under `embargo` or `label_clock`, a chunk that fits is no longer refused:
+    the check beforehand left out that scoring a waiting row already drops
+    the snapshots that have left the window. A refusal on a row released from
+    its wait names the row that released it, where it named none that exists.
+  - A thinning budget is reached some rows sooner than before where late rows
+    grow the snapshots, so the fit from there on is read from other
+    snapshots. Nothing else moves, and no saved byte.
+
+  What moves is the fit past a thinning, now some rows sooner. Moves:
+  `ewridge.*`, `lasso.*` under a `window_budget` that thins, with
+  `label_clock` and targets null on different rows.
+
+- **A wild target no longer throws a tree's linear leaf by its square**
+  (PLAN 982). The
+  perceptron leaf (`leaf_model="perceptron"` with `leaf_standardize`, the
+  default) took each row's step in the target's spread before the row and
+  read it in the spread after. One target `1e6` off sent
+  `hoeffding_tree_regressor`'s predictions to `1e9`, and `1e9` off to `1e15`.
+  The same step overshot on ordinary rows while a leaf was a few rows old.
+  - The step is cut, on a row where it alone would carry the prediction
+    past the row's own target, to the one that would reach it. The row also
+    moves the leaf's means and spreads, so the prediction served next lands
+    near that target, short of it or somewhat past. The error a wild target
+    leaves is in proportion to it: under `1e6` for one `1e6` off. The leaf
+    still learns such a target; it is not a robust fit.
+  - Every other row takes the step it took, to the bit. On clean streams
+    (three features, noise 0.5 on a signal of spread 2.3) more than half of
+    2,000 leaves never move, and nine in ten are within 0.09 of the
+    target's spread at row 30, 0.02 at row 100 and 6e-4 at row 300, and all
+    are within 1e-11 by row 2,000. In the five models the median error over a
+    stream's first 300 rows is the old one's or up to 6% less.
+  - Some streams are worse for it, since the old step's overshoot also
+    learned faster. Over a leaf's first 100 rows about 5% of clean streams
+    err by over 10% more and about as many by over 10% less (8 to 12% are
+    worse where weights are unequal). After targets jump by 1,000 standard
+    deviations and stay there, 14% of streams err by over 10% more over rows
+    20 to 100.
+  - Nothing saved changes. A state saved by 2.2.0 or earlier loads and goes
+    on under the new step from the fit it holds.
+
+  Predictions move from the first row a leaf overshot on, by the overshoot,
+  and with them what is read from their errors. Moves:
+  `hoeffding_tree_regressor.*`, `hat_regressor.*`, `amrules.*`,
+  `arf_regressor.*`, `online_bagging_regressor.*`.
 
 - **A bounded or fixed-sum fit is called solved only where it is** (PLAN 967):
   `ewridge` under `coef_min`, `coef_max` or `coef_sum`, and
@@ -3210,6 +3373,38 @@ functions or window operators, outside the `Moves:` grammar.
   from 648 to 984 at 8 series and 1 factor. No release carried the earlier
   form.
 
+- **Deciding where a bounded solve starts** (PLAN 1019) is one elimination of the
+  features' matrix, done once for all the targets of a Gram, and left out
+  where the ridge or the prior is above `1.3e-5` of every feature's variance
+  and the fit has no `window_size`. Beside the solver without it, a
+  warm-started solve takes, at 3, 8, 20 and 50 features, with coefficients on
+  bounds or with none:
+  - 5% less to 4% more with such a ridge, and 19% less to 4% more with a ridge
+    of 0, which already needed a test of its own;
+  - with a smaller ridge, 12 to 29% more for one target at 3 to 20 features
+    and 23 to 123% more at 50 (at most 25 µs), the most where most
+    coefficients are on bounds and the solve itself is short; 4 to 15% more
+    for each of four targets.
+
+  A fit whose features are too nearly collinear is solved from the ridge's
+  own point each time, not from its last fit: up to twice as long at 3
+  features and 25 times at 50. Fits without bounds or a fixed sum pay nothing
+  (native x86-64 release timings of the solve alone, on a shared machine).
+  On arm64 (Apple silicon), timed as a whole row, learned and solved: 4% less
+  to 1% more with a ridge above the bound; 4 to 24% less with a ridge of 0,
+  and 12 to 54% less for four targets; with a smaller ridge, 1% less to 26%
+  more at 3 to 20 features and 21 to 43% more at 50; under a window, 1 to 18%
+  and 14 to 36% more; and with two features correlated at 0.99999999, up to
+  1.3 times at 3 and 20 times at 50.
+
+- **Counting a window's growth** (PLAN 998) costs nothing on rows learned in order, 1.0
+  to 1.2% on a stream half of whose labels come late, and 0.4 to 0.6% on rows
+  fed one to a chunk (Linux x86-64 Callgrind instructions of
+  `ModelBank.fit_predict`: `ewridge` and `lasso`, 5 features, 2 targets, a
+  window of 200 rows, 1,000 rows). A group near a refusing budget whose rows
+  could still split a snapshot is run on a copy first, as one near
+  `max_state_bytes` is.
+
 - **The bounded solver's check of its own answer** costs a warm-started
   solve 8 to 20% at 3 and 8 features on x86-64 (70 to 170 ns), 23 to 32% on
   arm64 (45 to 75 ns), and up to 5% at 20 and 50; a cold one is 4 to 10% slower at 3 features and 5 to 15% faster from
@@ -3224,6 +3419,18 @@ functions or window operators, outside the `Moves:` grammar.
   cloglog. `multinomial`, which read every pair already, costs 0.4% to 4.1%
   more. The classes' levels are read apart only at a row where a class's share
   can cap a pair's weight; read at every row they made it up to 34%.
+
+- **`ew_class`'s predictive densities** (PLAN 908, CLS-02) take a factorization of every class's
+  matrix at every row under `"full"`, where the Gaussians refactored the row's
+  own class alone: the covariance the classes share is part of each, and moves
+  with every row. On x86-64 at 20 features a row went from 3.1 to 6.9 µs at 3
+  classes and from 6.1 to 17.7 µs at 8; `"tied"`, one factorization as before,
+  from 2.94 to 2.97 and from 4.21 to 4.36; `"diag"` from 0.45 to 1.08 and from
+  0.78 to 2.9. At 50 features `"full"` went from 11.5 to 28 µs at 3 classes and
+  from 26 to 91 µs at 10. With 1 row in 20 labelled it went from 7.1 to 28 µs
+  and from 22 to 90 µs, since a row without a label factorized nothing before. The budgeted case, `"full"` at 20 features and 3 classes, went
+  from 37.0 to 98.2 million instructions a block of rows. A group's state does
+  not grow.
 
 - **`fm`'s step in any units** (PLAN 902) reads every feature through its
   running mean and spread and divides each step by its curvature. On arm64

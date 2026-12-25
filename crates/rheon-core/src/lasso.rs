@@ -89,6 +89,7 @@ use crate::{Decay, EwCov, GramPart, TargetGaps, TargetMoments};
 
 // The sweep with no dependent chain, from `split::SPLIT_MIN_K` features
 // (task 479).
+mod bytes;
 mod face;
 mod kish;
 mod settle;
@@ -713,16 +714,6 @@ impl Lasso {
             win.snaps.absorb_late(&lams, |snap, f| {
                 snap.absorb(z, y, &late_err, weight / f[0], w_sel / f[1], gaps);
             });
-        }
-    }
-
-    /// The snapshot the window's ring would take of the model as it
-    /// stands, undecayed: what its shadow sizes the next snapshot by.
-    fn next_snapshot(&self) -> LassoMoments {
-        LassoMoments {
-            acc: self.acc.snapshot(1.0),
-            sel_w: self.sel_w.clone(),
-            sel_err: self.sel_err.clone(),
         }
     }
 
@@ -1876,9 +1867,11 @@ impl OnlineModel for Lasso {
     /// (docs/PLAN.md task 115 (d)).
     fn window_shadow(&self) -> Option<crate::WindowShadow> {
         let win = self.win.as_ref()?;
-        Some(crate::WindowShadow::new(win.clock, &win.snaps, || {
-            self.next_snapshot()
-        }))
+        Some(crate::WindowShadow::new(
+            win.clock,
+            &win.snaps,
+            self.next_bytes(),
+        ))
     }
 
     fn window_bytes(&self) -> u64 {
@@ -1888,7 +1881,11 @@ impl OnlineModel for Lasso {
     fn window_could_refuse(&self, rows: usize) -> bool {
         self.win
             .as_ref()
-            .is_some_and(|win| win.snaps.could_refuse(rows, || self.next_snapshot()))
+            .is_some_and(|win| win.snaps.could_refuse(rows, self.next_bytes()))
+    }
+
+    fn window_could_outgrow(&self, rows: usize, growth: crate::WindowGrowth) -> Option<usize> {
+        self.could_outgrow(rows, growth)
     }
     /// `sqrt(1 + df / n_kish)` per (target, path point), as it stands
     /// before the row: `df` the coefficients the last solve left active

@@ -1076,6 +1076,7 @@ mod unmet;
 mod unmet_floor;
 use unmet::{Unmet, half_life_need, solve_floor};
 mod weightless;
+mod window_prepass;
 use instance::{Kept, ModelRef, SpreadRef};
 use notified::span_name;
 pub use notified::{Notice, Notified};
@@ -1089,6 +1090,7 @@ use unmet_floor::{
     Projection, inflation_notice, unmet_floor_notice, unsolved_notice, unstable_rate_notice,
 };
 use weightless::Weightless;
+pub use window_prepass::Prepass;
 
 impl Stream {
     pub fn new(spec: &Spec) -> Result<Self, String> {
@@ -1213,7 +1215,7 @@ impl Stream {
             // one (`ModelKind::keeps_window_ring`).
             debug_assert_eq!(
                 spec.model.keeps_window_ring(),
-                !stream.window_shadows().is_empty(),
+                stream.keeps_window_ring(),
                 "spec {:?}",
                 spec.name
             );
@@ -2107,161 +2109,6 @@ impl Stream {
             plans,
             elapsed,
         })
-    }
-
-    /// The first overrun a chunk's rows would give a window's ring past a
-    /// refusing budget -- the bytes and the cadence, as the ring would report
-    /// them -- found by replaying the chunk's schedule on shadows of every
-    /// ring ([`rheon_core::WindowShadow`]) before any model is touched
-    /// (docs/PLAN.md task 115 (d)). The bank refuses such a chunk whole; the
-    /// ring used to find the overrun with the chunk half learned, and the
-    /// bank then refused every call after it. `None` when no ring would
-    /// cross. `None` as well where the replay cannot see: under
-    /// `drift_action = "reset"`, whose resets depend on the residuals, and
-    /// for a snapshot that grows within the chunk. There the ring's own
-    /// refusal still stops the run.
-    #[allow(clippy::too_many_arguments)]
-    pub fn window_prepass(
-        &self,
-        spec: &Spec,
-        cfg: &rheon_core::ClockCfg,
-        features: &FeatureCols,
-        targets: &[Vec<f64>],
-        clock: Option<&ClockCol>,
-        label: Option<&LabelTimes>,
-        session: Option<&[u64]>,
-        weight: Option<&[f64]>,
-        rows: &[usize],
-        base: usize,
-        formulas: Option<FormulaTargets<'_>>,
-    ) -> Option<(usize, rheon_core::Cadence, usize)> {
-        // A learned row adds at most one snapshot to a ring, and the rows a
-        // `embargo` holds are learned in this chunk at the most. A shadow
-        // copies its ring, so it is formed only where one could refuse.
-        let most = rows.len() + self.persisted.pending.len();
-        if !self.rings_could_refuse(most) {
-            return None;
-        }
-        let mut live = self.window_shadows();
-        if !self.persisted.drift.is_empty() && spec.drift_action.as_deref() == Some("reset") {
-            return None;
-        }
-        // The rows at once, only for a replay that may refuse: the replay is
-        // one pass over them.
-        let features = &features.rows(base, rows.len());
-        let Scheduled {
-            mut plans, elapsed, ..
-        } = self
-            .schedule(
-                spec,
-                cfg,
-                features,
-                clock,
-                session,
-                weight,
-                rows,
-                base,
-                None,
-                self.keeps_elapsed(formulas.is_some()),
-                &mut self.persisted.restart_fold.clone(),
-                Vec::new(),
-            )
-            .ok()?;
-        let mut pending = self.persisted.pending.clone();
-        let mut held_break = self.persisted.held_break;
-        let mut learned = self.persisted.label_learned.clone();
-        let (mut missing, mut dropped, mut outside) = (0, 0, 0);
-        let mut newest = self.persisted.label_newest;
-        let mut places = Vec::new();
-        let mut labels = LabelRun::of(
-            spec,
-            cfg,
-            self.shared.exact_caps,
-            label,
-            (&mut learned, &mut newest),
-            &mut missing,
-            (&mut dropped, &mut outside),
-            &mut places,
-        );
-        Self::apply_label_delay(
-            self.shared.embargo,
-            &mut pending,
-            &mut held_break,
-            &mut plans,
-            &elapsed,
-            features,
-            targets,
-            formulas,
-            None,
-            labels.as_mut(),
-            // The copy's held rows are read for their clock alone.
-            None,
-            &mut None,
-        );
-        // A reset rebuilds each instance's model and its residual ring, as
-        // `Instance::reset` does, so their shadows start empty.
-        let mut fresh: Option<Vec<WindowShadow>> = None;
-        for plan in &plans {
-            if plan.reset {
-                live = fresh
-                    .get_or_insert_with(|| {
-                        Stream::new_shared(spec, self.group_hash, &self.shared)
-                            .map(|s| s.window_shadows())
-                            .unwrap_or_default()
-                    })
-                    .clone();
-            }
-            // The rows `run_instance` steps the models on, with the delta and
-            // the stamp it steps them with.
-            if !(plan.accept && plan.learn) {
-                continue;
-            }
-            for shadow in &mut live {
-                shadow.learn(plan.d_clock, plan.stamp);
-                if let Some((bytes, cadence)) = shadow.over_budget() {
-                    // The row that took it past: the input row, counted
-                    // from 0 in the chunk, its rows a held row's release.
-                    return Some((bytes, cadence, rows.get(plan.ri).copied().unwrap_or(plan.i)));
-                }
-            }
-        }
-        None
-    }
-
-    /// A shadow of every window ring: each model's, then each instance's
-    /// residual ring.
-    /// Whether a ring of this stream could refuse a chunk of `rows` rows
-    /// past its budget: what the window pre-pass replays for.
-    pub(crate) fn could_refuse_window(&self, rows: usize) -> bool {
-        self.rings_could_refuse(rows + self.persisted.pending.len())
-    }
-
-    /// [`WindowShadow::could_refuse`] of any of [`Self::window_shadows`],
-    /// read from the rings without copying them.
-    fn rings_could_refuse(&self, most: usize) -> bool {
-        let n_slots = self.n_slots();
-        self.models.iter().any(|(_, m)| m.window_could_refuse(most))
-            || self
-                .persisted
-                .resid_win
-                .iter()
-                .flatten()
-                .any(|r| r.could_refuse(n_slots, most))
-    }
-
-    fn window_shadows(&self) -> Vec<WindowShadow> {
-        let n_slots = self.n_slots();
-        self.models
-            .iter()
-            .filter_map(|(_, m)| m.window_shadow())
-            .chain(
-                self.persisted
-                    .resid_win
-                    .iter()
-                    .flatten()
-                    .map(|r| r.shadow(n_slots)),
-            )
-            .collect()
     }
 
     /// Process this stream's rows of one chunk, writing into flat per-slot

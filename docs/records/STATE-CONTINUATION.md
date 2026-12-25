@@ -4078,3 +4078,149 @@ is 1.01 and 1.04 times 2.2.0's. Where the trend drifted on through the gap the e
 0.9 times 2.2.0's after 300 half-lives, 1.4 after 1,000, 2.4 after 3,000 and 4.1 after 10,000 (192 series a line;
 PLAN 1042); where the series stood still it is 1.00. The 50 forecasts
 after a gap of 30 to 1,000 half-lives have about half 2.2.0's error or less.
+
+A hundred-and-eighth, **granted by the user, 2026-12-25** (PLAN 982, a tree's perceptron leaf and the step a wild target throws): with
+`leaf_model="perceptron"` and `leaf_standardize`, both defaults, a row whose step alone would carry the leaf's
+prediction past the row's own target takes the step that would reach it:
+`alpha = a min(1, s / (s' a (1 + |z|^2)))`, where it was `a`. `s` and `s'` are the target's spread in the leaf before
+and after the row, and `a` the implicit step. The old step was taken in units of `s` and read in units of `s'`, so a
+target `D` off moved the prediction by about `D^2`. A change of definition (tier (c)); no field is added and no
+schema moves.
+Which released states: those of 2.2.0 with a `hoeffding_tree_regressor` that serves linear leaves. `hat_regressor`,
+`amrules`, `arf_regressor` and the online wrappers are in no released bank, and 2.1.0 has no linear leaf.
+What moves, from the first row after the load on which a leaf's step is cut: the leaf's `bias` and `weights`, the
+predictions served from it, and what is read from its errors: the choice between the leaf's mean and its model, the
+leaf's residual spread and intervals, the drift tests on those residuals and so which subtree is replaced, and every
+residual diagnostic of the spec.
+What continues, to the bit and to the byte: a leaf until such a row; its means and spreads, which do not read the
+step; unstandardized and ridge leaves; `leaf_prediction="mean"`. What restarts: nothing. A state goes on from the fit
+it holds, one that a wild target has already thrown included: that fit comes back at the rate it did before.
+The alternative: keep the old step for old states, behind a mark in the file. They would then go on as 2.2.0 does on
+every row, and keep the fault: one target far off would still throw such a leaf by its square.
+Measured on states that go on. 2,000 leaves each saved at row 5, 10, 30, 100, 300 and 1,000 of a clean stream (three
+standard normal features, noise 0.5 on a signal of spread 2.3) under the old step, then fed 2,000 more rows under
+each step: 12 of those saved at row 5 differ, by at most 0.78 of the target's spread, and none of the rest differs in
+a bit. The nearest target that would have parted them on the next row, in the leaf's own spreads: for the first
+hundredth of the states and for the median, 24 and 84 at row 30, 90 and 274 at row 300, 156 and 494 at row 1,000. The
+review found the same on 8,000 leaf and 1,600 tree states of its own. The 2.2.0 wheel's file of the release probe
+goes on under this build as under that wheel, to the bit (`tests/test_released_state.py`).
+What a user may see worse: over a leaf's first 100 rows, 5.3% of 4,000 clean streams err by over 10% more than under
+the old step and 4.5% by over 10% less (74% are equal); the review found 3 to 9%, 8 to 12% under unequal weights, and
+14% of streams of the default tree worse over rows 20 to 100 after targets jump by 1,000 standard deviations and stay.
+The relaxation: one kept file, `v75/bank_hoeffding_tree_leaves` (a 2.2.0 bank whose tree names its linear leaves).
+It loads and continues to the bit against its own frozen frames, but it keeps the fit its leaves were saved with,
+and the current fixture of the same case is written under the new step, so what it saves is no longer that
+fixture's bytes. It is held to tier (a), saved bytes that load back the same, and to the current fixture to the bit in
+every field but those read from the standardized leaves' fit: their `bias` and `weights`, their errors' mean, spread
+and quantiles, and the stream's own last prediction, residual, interval and residual variance
+(`state_fixtures_extra/leaf_step.rs`). The other kept files with a tree (`bank_hoeffding_tree` of 72 and 75,
+`bank_pinned` of 75) are under the ninetieth already and need nothing more. Eight current fixtures are regenerated:
+`amrules`, `arf_regressor`, `online_bagging_amrules` and `online_bagging_regressor_hat_draws` in `rheon-core`, and
+`bank_hoeffding_tree`, `bank_hoeffding_tree_leaves`, `bank_online_ensembles` and `bank_pinned` in `rheon-polars`.
+`crates/rheon-core/src/leaf_linear/overshoot_tests.rs` holds the step to its definition and the five models to an
+error in proportion to the target.
+
+A hundred-and-ninth, **granted by the user, 2026-12-25** (PLAN 908, CLS-02, with 1040): an `ew_class` state
+under its Gaussian likelihood, saved before, goes on under the predictive densities: each class is scored by a Student t
+over its own rows and the pooled matrix, in place of the Gaussian at its
+moments, and a class not yet seen has `1/C` of one row's share in place of 0.
+What moves: `class` and every `p_<class>`, on every row after the load.
+What continues: every state's sums, to the bit and to the byte (the layout
+does not change, and learning is not touched), so `coef`, `weight_sum` and the
+withheld rows; every state under `reg_param` or `var_smoothing`, and every
+discrete likelihood's, in every output.
+A bagging or boosting classifier over an `ew_class` base goes on from its
+saved members too, but learns from here by the new predictions: its drift
+detectors, its members' votes and the weight a row is given by a member's error
+all read them, so its sums after the load are not those the old build would
+have reached. No released bank holds such an ensemble.
+The default `min_weight` too: more than some 537 half-lives after the last label, `"full"` and `"tied"` states
+read the labelled rows' size at a scale of their own and go on being served, where 2.2.0 withheld every row
+(PLAN 1040). At every other age that size is the same to the bit.
+What restarts: nothing. A prediction is a function of the saved sums alone, so
+from its first row a loaded state predicts to the bit what a model that ran on
+this build from the stream's start does.
+Measured on 1,232 states written by the 2.2.0 wheel, at eleven rows from 0 to
+399 of 112 specs (3 and 12 features; `"full"`, `"tied"`, `"diag"`; no decay, a
+half-life of 20, that with a window of 40, with `shrinkage="oas"`, with
+`reg_param=0.1`; classes steady, one late, one leaving, spreads of 0.5 to 2):
+none refused, every one saved again to bytes that load and save the same, none
+apart from the model that never stopped, no row null in one build only. The
+first probability after the load moves by a median of 0.05 (`"full"`), 0.03
+(`"tied"`) and 0.02 (`"diag"`) from row 80 on, and by at most 1.00, 0.49 and
+0.77; before row 80 by a median of 0.10, 0.06 and 0.02 and at most 1.00, 0.89
+and 0.32. Under `reg_param` by 0. The new probabilities have the lower log loss
+in every cell of that table.
+Those medians mix the specs. The largest moves are under `"full"` at a
+half-life of 20 with 12 features (rows 1,000 to 3,000 of four streams of three
+classes, variances 0.5, 1 and 2, the features correlated at 0.3): the
+probability moves by a median of 0.32 and the class named changes on 39% of the
+rows; on classes half as far apart by 0.42 and on 46%. That is also where 2.2.0
+was worst: a log loss of 2.89 and 57% right there, 0.77 and 67% now.
+A saved state cannot be moved to `reg_param=0.0` to keep its old numbers: the
+load refuses it, since its specs are not the bank's. Only a model started with
+`reg_param=0.0` gives them.
+The real alternative, scoring a loaded state by its old Gaussians for its life,
+would keep the fault in the models that have run longest, and needs a mark in
+the saved state.
+The relaxation, of kept files under a Gaussian likelihood alone. In `rheon-core`: `ew_class` of schemas 61 to 75,
+`ew_class_diag` of 64 to 75, `ew_class_full_oas` and `ew_class_tied_lw` of 72 and 75, and `ew_class_full_oas_diag`,
+`ew_class_tied_lw_diag`, `ew_class_window_flat` and `ew_class_window_flat_diag` of 75. Each loads and saves the current
+fixture's bytes, as before, which is every sum to the bit; goes on as the current fixture does, every output to the bit;
+keeps the frozen continuation's `weight_sum` to the bit and its nulls; and its probabilities part from the frozen ones
+by at most the case's largest move, rounded up:
+
+| case | largest move of a probability |
+|---|---|
+| `ew_class` | 0.66 |
+| `ew_class_diag` | 0.73 |
+| `ew_class_full_oas` | 0.38 |
+| `ew_class_full_oas_diag` | 0.34 |
+| `ew_class_tied_lw` | 0.25 |
+| `ew_class_tied_lw_diag` | 0.43 |
+| `ew_class_window_flat` | 0.44 |
+| `ew_class_window_flat_diag` | 0.16 |
+
+`ew_class_window` and `ew_class_fixed_window` are under the fifty-seventh already, and `ew_class_priors_reg` and
+`ew_class_var_smoothing` go on to the bit. No kept file of `rheon-polars` moves. The current set is regenerated for
+the ten Gaussian cases, whose saved states keep every byte, and for `online_bagging_leveraging_me` and, in
+`rheon-polars`, `bank_online_ensembles`, whose members learn from the predictions.
+The rule is `state_fixtures_parts/ew_class_predictive.rs`; `tests/test_released_state.py` holds a file of 2.1.0
+or 2.2.0 to this build's own continuation to the bit in every field, and an older one to its release's own in every
+field but `class` and `p_*`, with those two held to this build's own: within `1e-15` for `ew_class`, and within 0.013 for
+`ew_class_window`, whose older sums were cut from the window at another row (the fifty-seventh).
+`crates/rheon-core/src/ewclass/predictive_tests.rs`, `crates/rheon-core/tests/ewclass_first_rows.rs` and
+`ewclass_long_gap.rs`, and `tests/test_ew_class_predictive.py` hold the new definition.
+
+A hundred-and-tenth, **granted by the user, 2026-12-25** (PLAN 1019, where a bounded solve starts): `ewridge` under `coef_min`, `coef_max` or
+`coef_sum` starts a solve from its last fit only where the Hessian, each coordinate scaled to a diagonal of 1, has
+its smallest eigenvalue above `sqrt(4e-11) = 6.3e-6`, the square root of the solver's tolerance on its gradient.
+Elsewhere it starts from the point the ridge and the priors pull to, or from zero. A singular system under
+`ridge_scale="mean"` with a ridge of 0 already started from zero; `ridge_scale="sum"`, a prior, and a system that is
+nearly singular did not, and kept a part of the last fit that the rows do not decide. A change of definition
+(tier (c)): wherever the solve converges, the fit is now a function of the moments alone. A solve that fails still
+serves the fit before it, and one stopped at its cap returns where it got to; both are counted, and neither is new. No
+field is added and no schema moves.
+What may move, from the first solve after the load: `coef`, `pred_*` and what is read from the residuals, where
+features are collinear or nearly so. The start changes for two features correlated above about 0.99999 (or, under `ridge_scale="sum"` or
+without an intercept, for features whose means are some hundreds of times their spreads); the answer changes only much
+nearer to collinear, in the review's 5,280 pairs of solves at a smallest eigenvalue under about `1e-11`. Features are
+collinear too while the rows are fewer than they are: of 86,400 solves at the merge, of 3 to 50 features over
+their first 200 rows, 1,353 moved, every one at a smallest eigenvalue under `1e-15`. And under
+`ridge_scale="sum"` with a ridge of 0 the count `solve_failures`, which now counts each solve of a singular
+system, as `"mean"` does.
+What continues: every other bounded fit, to the bit, and every fit without bounds or a fixed sum. One start above
+the threshold did change, a target's first solve under `prior_from` with a ridge above 0: it began at the prior and
+begins at the weighted mean of the ridge's point and the prior; its bits are expected to hold, since the answer is a
+direct solve on the final working set, and no fixture moves. What restarts:
+nothing. The saved coefficients are served until the next solve, which reads the saved moments. There is an
+alternative, to keep the old start for old states, but it would need a mark in the file, and the old answer is one
+that a second solve of the same moments does not give.
+Measured: two equal features, `y = 2a` for 200 rows and then `0.1a` for 200, a half-life of 20, slopes at most
+`[0.1, 10]`, `ridge_scale="sum"`: `(0.1, 0.0019)` before, `(0.0510, 0.0510)` now, as `gram.solve` reads. The
+predictions of both are the same wherever the two features are equal. Of 28,800 solves of 3, 8, 20 and 50 features
+correlated 0 to 0.75, warm-started along decayed streams, none differs in a bit from the solver before.
+The relaxation: none. No kept or current fixture moves.
+`crates/rheon-core/src/ewridge/bounded_start_tests.rs` solves one state from fits it never had, on every path;
+`crates/rheon-core/tests/bounded_start.rs` holds the model to a fresh solve of moments summed from the rows.
+`crates/rheon-core/src/qp_start_tests.rs` holds the condition on both sides of its turn, in any units of the features.

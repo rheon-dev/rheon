@@ -302,7 +302,7 @@ budget = 3814873
 
 [instructions.ew_class]
 what = "ew_class, 20 features, 3 classes, full covariance, precision prior 1: AnyModel::step_into, into one kept Step"
-budget = 36955252
+budget = 98187489
 
 [instructions.ew_class_bernoulli]
 what = "ew_class, 20 features, 3 classes, Bernoulli naive Bayes at binarize 0.5: AnyModel::step_into, into one kept Step"
@@ -5479,3 +5479,11 @@ to = 12000000
 date = 2026-12-23
 reason = "PLAN 902: `fm` standardizes its features and divides each step by its curvature, where the budgeted form ran away on features ten times the unit and learned nothing at a hundredth. No release carried that form. The number is an estimate, the old budget times the arm64 ratio of retired instructions a row (9,243 against 6,819), until CI's first Linux x86-64 Callgrind count of it"
 changelog = "`fm`'s step in any units"
+
+[[raised]]
+key = "instructions.ew_class"
+from = 36955252
+to = 98187489
+date = 2026-12-24
+reason = "PLAN 908: each class is scored by its posterior predictive density, whose matrix holds the pooled one, so `full` factorizes every class's matrix at every row where it refactored the row's own class alone (97,314,489), and the size a class's prior is taken to is read under a prior on its log, one scalar root a class a row (the rest). The first buys the first rows of every class: the class that occurred was given under one in a million on a tenth to a quarter of them. The second lets a class much tighter than the others be found so: at a half-life of 20 and variances of 0.1, 1 and 10, 1.0 rows in 100 more are called rightly at 2 features and 1.9 more at 6 than under the closed form it replaces, which fell behind release 2.2.0 at 2. Counted with Callgrind on Linux x86-64 in a cloud container, where ew_class_bernoulli, which did not change, reads 7,836,496 against its 7,843,646"
+changelog = "`ew_class`'s predictive densities"

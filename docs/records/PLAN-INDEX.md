@@ -848,3 +848,7 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 1044. **`hmm` accepts a `covariance_prior` that is not positive semidefinite, and panics on one with no features**: the second is refused, as with features; the first is 999's, done on its own branch
 - [x] 1050. **`OpenEwCov::moments` overflows on legal shards, and `div_rn` can walk millions of doubles**: numerators and denominators are whole numbers of any size (`shard_merge/whole.rs`), and the first guess is within four doubles; the Rust `shard_merge` alone reaches it, no Python call
 - [x] 1068. **A `tdigest` with a short half-life saves a state it refuses**: the last of a digest's `compression + 1` places takes the rest, `class_metrics`' two digests with it, and a state 2.2.0 saved past the bound is cut to it as it loads
+- [x] 982. **The trees' perceptron leaf overshoots by the square of a wild target**
+- [x] 998. **A late row grows a window's snapshot and `window_budget` does not count it** -- counted as it comes; `held` stays out of the state
+- [x] 1040. **`ew_class` withholds after 540 half-lives without a label** -- under `diag` it still does (1061)
+- [x] 1019. **`ewridge`'s bounded fit depends on history where features are collinear** -- it starts from the last fit only where that is forgotten; the cost is 1067

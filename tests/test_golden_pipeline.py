@@ -1348,6 +1348,14 @@ def switched_signature() -> dict[str, float | str | None]:
 #: of ``1 + |v|`` at most: a solve now ends with a step to the minimum over
 #: its nonzero slopes. They are the values a ``tol`` of 1e-15 and a million
 #: sweeps give; the old ones stood up to 1.9e-11 off those.
+#: Two exceptions of rule 5 (2026-12-25, PLAN 908) moved 18. The 107th: the six
+#: of ``holt``'s ``pred`` and ``resid``, its trend counted by the clock its
+#: slopes were measured over (0.12 of ``1 + |v|`` at most).
+#: The 109th: the six of ``ew_class``'s ``p_*``, and the six of
+#: ``online_bagging_classifier``, whose members are ``ew_class``, each class
+#: scored by what its rows predict (4.9e-2 and 8.2e-2). No class named
+#: changes. ``tests/test_ew_class_predictive.py`` holds ``ew_class`` to
+#: the definition in ``tests/ew_class_reference.py``.
 GOLDEN: dict[str, float | str | None] = {
     "ridge.pred_y0__r0.000001@25": -4.684371132566456,
     "ridge.pred_y0__r0.000001@60": -0.25563207972202284,
@@ -1655,12 +1663,12 @@ GOLDEN: dict[str, float | str | None] = {
     "ftrl.withheld_reason@25": None,
     "ftrl.withheld_reason@60": None,
     "ftrl.withheld_reason@119": None,
-    "holt.pred_y0@25": -0.6509754398513058,
-    "holt.pred_y0@60": 0.8460006837790627,
-    "holt.pred_y0@119": -0.9097093205227093,
-    "holt.resid_y0@25": -4.200630384383411,
-    "holt.resid_y0@60": -1.3180418125961406,
-    "holt.resid_y0@119": 0.8590105495644804,
+    "holt.pred_y0@25": -0.45181811228840374,
+    "holt.pred_y0@60": 0.7964413592101774,
+    "holt.pred_y0@119": -1.111317391850126,
+    "holt.resid_y0@25": -4.3997877119463125,
+    "holt.resid_y0@60": -1.2684824880272554,
+    "holt.resid_y0@119": 1.0606186208918973,
     "holt.weight_sum@25": 8.573837237596514,
     "holt.weight_sum@60": 13.244185655943454,
     "holt.weight_sum@119": 15.09397614533663,
@@ -1835,12 +1843,12 @@ GOLDEN: dict[str, float | str | None] = {
     "ew_class.class@25": "hi",
     "ew_class.class@60": "lo",
     "ew_class.class@119": "lo",
-    "ew_class.p_lo@25": 0.001769258464791603,
-    "ew_class.p_lo@60": 0.9998050842334101,
-    "ew_class.p_lo@119": 0.9706581254697835,
-    "ew_class.p_hi@25": 0.9982307415352083,
-    "ew_class.p_hi@60": 0.00019491576659006523,
-    "ew_class.p_hi@119": 0.0293418745302166,
+    "ew_class.p_lo@25": 0.05116712448993492,
+    "ew_class.p_lo@60": 0.9874403203628012,
+    "ew_class.p_lo@119": 0.9259068499620362,
+    "ew_class.p_hi@25": 0.9488328755100651,
+    "ew_class.p_hi@60": 0.012559679637198793,
+    "ew_class.p_hi@119": 0.0740931500379638,
     "ew_class.weight_sum@25": 7.999488060097996,
     "ew_class.weight_sum@60": 12.473100285951407,
     "ew_class.weight_sum@119": 15.110060335371337,
@@ -2015,12 +2023,12 @@ GOLDEN: dict[str, float | str | None] = {
     "arf_classifier.withheld_reason@25": None,
     "arf_classifier.withheld_reason@60": None,
     "arf_classifier.withheld_reason@119": None,
-    "arf_regressor.pred_y0@25": -1.3847303563034155,
+    "arf_regressor.pred_y0@25": -4.043657399459935,
     "arf_regressor.pred_y0@60": -0.3819331468550666,
-    "arf_regressor.pred_y0@119": -0.6017047787917662,
-    "arf_regressor.resid_y0@25": -3.4668754679313007,
+    "arf_regressor.pred_y0@119": -0.25743931145790255,
+    "arf_regressor.resid_y0@25": -0.8079484247747812,
     "arf_regressor.resid_y0@60": -0.09010798196201136,
-    "arf_regressor.resid_y0@119": 0.5510060078335374,
+    "arf_regressor.resid_y0@119": 0.20674054049967372,
     "arf_regressor.weight_sum@25": 11.0,
     "arf_regressor.weight_sum@60": 28.5,
     "arf_regressor.weight_sum@119": 57.0,
@@ -2033,12 +2041,12 @@ GOLDEN: dict[str, float | str | None] = {
     "online_bagging_classifier.class@25": "hi",
     "online_bagging_classifier.class@60": "lo",
     "online_bagging_classifier.class@119": "lo",
-    "online_bagging_classifier.p_lo@25": 0.20827965571215812,
-    "online_bagging_classifier.p_lo@60": 0.9518130797746194,
-    "online_bagging_classifier.p_lo@119": 0.9459043706792983,
-    "online_bagging_classifier.p_hi@25": 0.7917203442878422,
-    "online_bagging_classifier.p_hi@60": 0.04818692022538087,
-    "online_bagging_classifier.p_hi@119": 0.054095629320701485,
+    "online_bagging_classifier.p_lo@25": 0.10973080353605574,
+    "online_bagging_classifier.p_lo@60": 0.9515481926495517,
+    "online_bagging_classifier.p_lo@119": 0.9511156351319688,
+    "online_bagging_classifier.p_hi@25": 0.8902691964639442,
+    "online_bagging_classifier.p_hi@60": 0.048451807350448385,
+    "online_bagging_classifier.p_hi@119": 0.0488843648680317,
     "online_bagging_classifier.weight_sum@25": 8.953083478778202,
     "online_bagging_classifier.weight_sum@60": 16.326803180639075,
     "online_bagging_classifier.weight_sum@119": 22.11607130171625,
