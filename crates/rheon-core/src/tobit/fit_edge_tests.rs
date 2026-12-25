@@ -344,3 +344,24 @@ fn the_likelihood_never_falls_from_one_pass_of_a_batch_fit_to_the_next() {
         }
     }
 }
+
+/// Leverages are read only where the rows' weights sum to a number above 0;
+/// where their squares are lost under it, they count no rows.
+#[test]
+fn leverages_need_weights_that_sum_to_a_number_above_zero() {
+    let d = Design {
+        nf: 0,
+        icpt: true,
+        two: false,
+    };
+    // The information of one exact row at `ψ = (0, 1)`, packed lower.
+    let (psi, info) = ([0.0, 1.0], [1.0, 0.0, 1.0]);
+    let mut wk = Work::default();
+    for w in [0.0, f64::MAX] {
+        let rows = [0.5, EXACT, w, -0.5, EXACT, w];
+        let got = leverage(&d, &rows, 1.0, &psi, &info, &mut wk);
+        assert!(got.is_none(), "{w:e}: {got:?}");
+    }
+    let got = leverage(&d, &[0.5, EXACT, 1e-200], 1.0, &psi, &info, &mut wk).unwrap();
+    assert_eq!(got.n_kish, 0.0);
+}
