@@ -2231,8 +2231,9 @@ functions or window operators, outside the `Moves:` grammar.
   is exactly 0. On 400 streams of 12 to 80 rows the fit stopped short on 68, by
   up to 2.6 in the likelihood-ratio statistic. No start was wrong: such a fit
   was withheld, so a start could only come late. A model saved before its
-  start may start on an earlier try; one saved after it continues within 1e-15
-  of a correlation. Moves: `dcc.corr_*`, `dcc.loglik`, `dcc.coef`.
+  start may start on an earlier try; one saved after it continues within 1e-13
+  of a correlation and, relative to its size, 1e-11 of the log-likelihood.
+  Moves: `dcc.corr_*`, `dcc.loglik`, `dcc.coef`.
 
 - **A `leaf_interval` coverage very near 1 is checked at once.** With
   `leaf_interval_kind="conformal"` the shortest window that identifies the
