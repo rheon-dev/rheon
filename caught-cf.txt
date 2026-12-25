@@ -43,3 +43,10 @@ crates/rheon-polars/src/bank/new_bank.rs:89:5: replace indefinite_covariance_pri
 crates/rheon-polars/src/bank/new_bank.rs:89:8: delete ! in indefinite_covariance_prior
 crates/rheon-polars/src/stream/label_delay.rs:770:9: replace Stream::apply_label_delay -> Vec<PendingRow> with vec![Default::default()]
 crates/rheon-polars/src/stream/label_delay.rs:770:9: replace Stream::apply_label_delay -> Vec<PendingRow> with vec![]
+crates/rheon-core/src/dist_fit/student_t.rs:321:37: replace + with - in cdf
+crates/rheon-core/src/sgd.rs:5019:44: replace + with * in taken
+crates/rheon-core/src/sgd.rs:5019:44: replace + with - in taken
+crates/rheon-core/src/tobit.rs:1183:9: replace Tobit::recurse with ()
+crates/rheon-core/src/tobit/refit.rs:121:9: replace Tobit::recompute_exact_weights with ()
+crates/rheon-core/src/window.rs:2216:5: replace stamp_slot -> usize with 0
+crates/rheon-core/src/window.rs:2216:5: replace stamp_slot -> usize with 1
