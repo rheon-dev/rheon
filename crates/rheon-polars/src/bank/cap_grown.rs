@@ -116,6 +116,8 @@ pub(super) fn raised(
 /// Whether `spec` passes its checks, and its models' cap holds `need`: the
 /// refusal where not, empty where the cap alone is short.
 fn holds(spec: &Spec, need: Need) -> Result<(), String> {
+    #[cfg(test)]
+    TRIED.set(TRIED.get() + 1);
     let mut spec = spec.clone();
     spec.check()?;
     if !need.met(&spec) {
@@ -165,6 +167,8 @@ fn least_cap(spec: &Spec, was: u64, need: Need) -> Option<u64> {
 thread_local! {
     /// The times this thread asked which caps to raise.
     pub(super) static ASKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// The caps this thread tried a spec under.
+    pub(super) static TRIED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]
