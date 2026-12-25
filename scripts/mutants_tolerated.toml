@@ -2434,3 +2434,151 @@ line_has = """            let pm = interval_prob(fa, sa, fb, sb);
             if pm > 1e-12 {"""
 kind = "tie"
 why = """a wide bin of mass exactly 1e-12"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "<impl Family2 for NormalLattice>::info"
+mutation = "delete -"
+line_has = """(norm_cdf(z), norm_cdf(-z))"""
+kind = "input-bound"
+why = """from the law's own centre, at a step of 0.15 `s` or more, the walk ends
+with under 1e-7 of the mass left and no wide bin is read, until `loc` passes
+about 1e16 steps, where its rounding swamps the step and the information is
+wrong as it stands (`[4, 0, 9]` at 1e16, `[0, 0, 1]` at 1e17, for `[0.92, 0,
+1.71]`)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "<impl Family2 for NormalLattice>::info"
+mutation = "replace - with +"
+line_has = """Some([z / s, z * z - 1.0])"""
+kind = "input-bound"
+why = """from the law's own centre, at a step of 0.15 `s` or more, the walk ends
+with under 1e-7 of the mass left and no wide bin is read, until `loc` passes
+about 1e16 steps, where its rounding swamps the step and the information is
+wrong as it stands (`[4, 0, 9]` at 1e16, `[0, 0, 1]` at 1e17, for `[0.92, 0,
+1.71]`)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "<impl Family2 for NormalLattice>::info"
+mutation = "replace - with /"
+line_has = """Some([z / s, z * z - 1.0])"""
+kind = "input-bound"
+why = """from the law's own centre, at a step of 0.15 `s` or more, the walk ends
+with under 1e-7 of the mass left and no wide bin is read, until `loc` passes
+about 1e16 steps, where its rounding swamps the step and the information is
+wrong as it stands (`[4, 0, 9]` at 1e16, `[0, 0, 1]` at 1e17, for `[0.92, 0,
+1.71]`)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "<impl Family2 for NormalLattice>::info"
+mutation = "replace / with %"
+line_has = """Some([z / s, z * z - 1.0])"""
+kind = "input-bound"
+why = """from the law's own centre, at a step of 0.15 `s` or more, the walk ends
+with under 1e-7 of the mass left and no wide bin is read, until `loc` passes
+about 1e16 steps, where its rounding swamps the step and the information is
+wrong as it stands (`[4, 0, 9]` at 1e16, `[0, 0, 1]` at 1e17, for `[0.92, 0,
+1.71]`)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "<impl Family2 for NormalLattice>::info"
+mutation = "replace / with *"
+line_has = """Some([z / s, z * z - 1.0])"""
+kind = "input-bound"
+why = """from the law's own centre, at a step of 0.15 `s` or more, the walk ends
+with under 1e-7 of the mass left and no wide bin is read, until `loc` passes
+about 1e16 steps, where its rounding swamps the step and the information is
+wrong as it stands (`[4, 0, 9]` at 1e16, `[0, 0, 1]` at 1e17, for `[0.92, 0,
+1.71]`)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "<impl Family2 for NormalLattice>::info"
+mutation = "replace * with +"
+line_has = """Some([z / s, z * z - 1.0])"""
+kind = "input-bound"
+why = """from the law's own centre, at a step of 0.15 `s` or more, the walk ends
+with under 1e-7 of the mass left and no wide bin is read, until `loc` passes
+about 1e16 steps, where its rounding swamps the step and the information is
+wrong as it stands (`[4, 0, 9]` at 1e16, `[0, 0, 1]` at 1e17, for `[0.92, 0,
+1.71]`)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "<impl Family2 for NormalLattice>::info"
+mutation = "replace * with /"
+line_has = """Some([z / s, z * z - 1.0])"""
+kind = "input-bound"
+why = """from the law's own centre, at a step of 0.15 `s` or more, the walk ends
+with under 1e-7 of the mass left and no wide bin is read, until `loc` passes
+about 1e16 steps, where its rounding swamps the step and the information is
+wrong as it stands (`[4, 0, 9]` at 1e16, `[0, 0, 1]` at 1e17, for `[0.92, 0,
+1.71]`)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "<impl Family2 for NormalLattice>::info"
+mutation = "replace - with +"
+line_has = """(norm_cdf(z), norm_cdf(-z))
+            },
+            |x| {
+                let z = (x - loc) / s;"""
+columns = [28]
+kind = "input-bound"
+why = """from the law's own centre, at a step of 0.15 `s` or more, the walk ends
+with under 1e-7 of the mass left and no wide bin is read, until `loc` passes
+about 1e16 steps, where its rounding swamps the step and the information is
+wrong as it stands (`[4, 0, 9]` at 1e16, `[0, 0, 1]` at 1e17, for `[0.92, 0,
+1.71]`)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "<impl Family2 for NormalLattice>::info"
+mutation = "replace - with /"
+line_has = """(norm_cdf(z), norm_cdf(-z))
+            },
+            |x| {
+                let z = (x - loc) / s;"""
+columns = [28]
+kind = "input-bound"
+why = """from the law's own centre, at a step of 0.15 `s` or more, the walk ends
+with under 1e-7 of the mass left and no wide bin is read, until `loc` passes
+about 1e16 steps, where its rounding swamps the step and the information is
+wrong as it stands (`[4, 0, 9]` at 1e16, `[0, 0, 1]` at 1e17, for `[0.92, 0,
+1.71]`)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "<impl Family2 for NormalLattice>::info"
+mutation = "replace / with %"
+line_has = """(norm_cdf(z), norm_cdf(-z))
+            },
+            |x| {
+                let z = (x - loc) / s;"""
+columns = [35]
+kind = "input-bound"
+why = """from the law's own centre, at a step of 0.15 `s` or more, the walk ends
+with under 1e-7 of the mass left and no wide bin is read, until `loc` passes
+about 1e16 steps, where its rounding swamps the step and the information is
+wrong as it stands (`[4, 0, 9]` at 1e16, `[0, 0, 1]` at 1e17, for `[0.92, 0,
+1.71]`)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/lattice.rs"
+function = "<impl Family2 for NormalLattice>::info"
+mutation = "replace / with *"
+line_has = """(norm_cdf(z), norm_cdf(-z))
+            },
+            |x| {
+                let z = (x - loc) / s;"""
+columns = [35]
+kind = "input-bound"
+why = """from the law's own centre, at a step of 0.15 `s` or more, the walk ends
+with under 1e-7 of the mass left and no wide bin is read, until `loc` passes
+about 1e16 steps, where its rounding swamps the step and the information is
+wrong as it stands (`[4, 0, 9]` at 1e16, `[0, 0, 1]` at 1e17, for `[0.92, 0,
+1.71]`)"""
