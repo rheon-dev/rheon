@@ -1,4 +1,3 @@
-crates/rheon-core/src/kalman/gate.rs:255:9: replace Kalman::covariance_of -> usize with 0
 crates/rheon-core/src/kalman/gate.rs:263:24: replace match guard self.calibrated() && *n > 0.0 with true in Kalman::own_mean_weight
 crates/rheon-core/src/kalman/gate.rs:263:24: replace match guard self.calibrated() && *n > 0.0 with false in Kalman::own_mean_weight
 crates/rheon-core/src/kalman/gate.rs:263:42: replace && with || in Kalman::own_mean_weight
