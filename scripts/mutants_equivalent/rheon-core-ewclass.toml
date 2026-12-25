@@ -181,3 +181,11 @@ line_has = "let v = (cov.var(i) + add) + jitter;"
 columns = [49]
 why = """the first `+`: this branch is entered only where `add` is 0 (some \
 `var(i) + add` is not above 0, and both terms are at least 0)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ewclass/predictive.rs"
+function = "share_unseen"
+mutation = "replace > with >="
+line_has = "l if l > t || l.is_nan() => l,"
+why = """the two differ only where `l` equals `t`, and then either writes the same \
+number: equal log scores are one value, and -0 and 0 give the same exponentials"""
