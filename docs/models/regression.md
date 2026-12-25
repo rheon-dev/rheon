@@ -668,7 +668,7 @@ with `Q` of the values kept. `α` is left out because these are errors on rows t
 **A row past the fit's reach counts for less in the level.** A row far out in the features misses its prediction by the slopes' error there, which says nothing of the level. With `s` the row's share of the weight learned and `Var(x_i)` the feature's variance in the rows the coefficients are read from, `x̄` and the residuals kept take a row of weight `w` at the weight `v`:
 
 ```math
-d^2 = \sum_i \frac{(x_i - \bar x_i)^2}{\operatorname{Var}(x_i)}, \qquad v = w \min\!\left(1,\; \frac{1}{s\, d^2}\right)
+d^2 = \sum_i \frac{(x_i - \bar x_i)^2}{\mathop{\mathrm{Var}}\nolimits(x_i)}, \qquad v = w \min\!\left(1,\; \frac{1}{s\, d^2}\right)
 ```
 
 `s·d²` is the row's leverage, the variance of the fit's own error there over the noise's. Up to 1 the residual is mostly noise, and the row counts whole: after 2,500 rows with no half-life, that is out to 50 deviations in one feature. Past it the residual is mostly the slopes' error, and the row counts at the weight where the two are equal. So one value at a million deviations moves nothing the level is read from, and neither does a run of them, until the fit has a row of the run in its band and with it the feature's new spread. A feature that has been constant so far has no variance: a row off the constant is not counted at all until the fit has one.
