@@ -66,3 +66,5 @@ every lasso test), then the module tests, cargo fmt --check, clippy and "Done: E
   - OLD-MISSED lasso.rs:2154:80: replace > with >= in <impl OnlineModel for Lasso>::step_row_into 144s
   - OLD-MISSED lasso.rs:2249:26: delete ! in <impl OnlineModel for Lasso>::step_row_into 144s
   - OLD-MISSED lasso.rs:2254:43: delete ! in <impl OnlineModel for Lasso>::step_row_into 158s
+- 17:40 UTC: the old window test misses all 8 left, so the cut lost nothing. fmt passes; clippy passes with
+  manual_option_zip (bandit.rs) allowed. The changed modules' tests are building, then "Done: EG".
