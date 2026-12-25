@@ -512,8 +512,9 @@ fn figarch_likelihood_eval(
     }
     // weights, and the tail sums past each lag the buffer reaches
     let mut wts = vec![[0.0; 4]; m + 2];
+    // A weight rounding leaves a hair below 0 is 0, as the filter reads it.
     figarch_weights(theta, m, grad, |j, lam, lp, ld, lb| {
-        wts[j] = [lam, lp, ld, lb];
+        wts[j] = [lam.max(0.0), lp, ld, lb];
     });
     let mut tail = vec![[0.0; 4]; m + 2];
     for j in (1..=m).rev() {
@@ -1179,7 +1180,15 @@ pub(super) fn collinear(h: &[f64], p: usize, k: usize) -> bool {
     let mut c = vec![0.0; k * k];
     for i in 0..k {
         for j in 0..k {
-            c[i * k + j] = h[i * p + j] / (d[i] * d[j]).sqrt();
+            // The product of two entries can leave the doubles where neither
+            // does: `ω`'s goes as the weight over the variance squared.
+            let dd = d[i] * d[j];
+            let unit = if dd.is_normal() {
+                dd.sqrt()
+            } else {
+                d[i].sqrt() * d[j].sqrt()
+            };
+            c[i * k + j] = h[i * p + j] / unit;
         }
     }
     !pivots_clear(&c, k, PIVOT_FLOOR)
@@ -1713,3 +1722,7 @@ mod fit_mutant_tests {
 #[cfg(test)]
 #[path = "fit_tests_o.rs"]
 mod tests_o;
+
+#[cfg(test)]
+#[path = "start_units_tests.rs"]
+mod start_units_tests;

@@ -2484,7 +2484,18 @@ mod mutant_tests;
 mod late_window_tests;
 
 #[cfg(test)]
+mod floor_tests;
+#[cfg(test)]
 mod solve_schedule_tests;
+
+#[cfg(test)]
+mod late_tests;
+
+#[cfg(test)]
+mod read_tests;
+
+#[cfg(test)]
+mod state_tests;
 
 #[cfg(test)]
 mod tests {

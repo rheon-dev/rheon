@@ -38,3 +38,17 @@ line_has = "&& self.branches.len() < (i32::MAX as usize) - 1;"
 why = """the line above has asked for fewer than 2^31 - 2 leaves, and a tree \
 holds one leaf more than it has branches, so the original and the mutant are \
 both true wherever this line is read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgt.rs"
+function = "GradHessStats::take"
+mutation = "replace > with >="
+line_has = "if !(w > 0.0 && sq >= f64::MIN_POSITIVE && w2.is_finite() && (g + h).is_finite()) {"
+why = """at `w = 0` or `-0` the square is 0, below the least normal double, and the row is refused by the next test all the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgt.rs"
+function = "<impl BinStats for GradStats>::take"
+mutation = "replace > with >="
+line_has = "if !(w > 0.0 && sq >= f64::MIN_POSITIVE && w2.is_finite() && g.is_finite()) {"
+why = """at `w = 0` or `-0` the square is 0, below the least normal double, and the row is refused by the next test all the same"""

@@ -794,4 +794,12 @@ mod tests {
             "{err_oom}"
         );
     }
+
+    /// The bytes a shape may hold: at least the doubles it keeps, and the
+    /// largest number where the count is past it.
+    #[test]
+    fn state_bytes_covers_the_sums_and_saturates() {
+        assert!(EwLagCov::state_bytes(8, &[1, 3]) >= 8 * 8 * 8 * 2);
+        assert_eq!(EwLagCov::state_bytes(usize::MAX / 2, &[1]), u64::MAX);
+    }
 }
