@@ -5,32 +5,23 @@ use super::*;
 use crate::oracle;
 
 /// The componentwise backward error `max_i |b - A x|_i / (|A| |x| + |b|)_i`,
-/// 0 where an equation is met exactly.
+/// each equation's terms summed exactly; 0 where one is met.
 fn backward_error(a: &[f64], b: &[f64], x: &[f64]) -> f64 {
     let n = b.len();
     (0..n)
         .map(|i| {
-            let row = &a[i * n..(i + 1) * n];
-            let (mut r, mut size) = (b[i], b[i].abs());
-            for (a, x) in row.iter().zip(x) {
-                r -= a * x;
-                size += (a * x).abs();
-            }
-            if r == 0.0 { 0.0 } else { r.abs() / size }
+            let t: Vec<f64> = (0..n).map(|j| a[i * n + j] * x[j]).collect();
+            let size = b[i].abs() + t.iter().map(|t| t.abs()).sum::<f64>();
+            let r = (b[i] - oracle::sum(t)).abs();
+            if r == 0.0 { 0.0 } else { r / size }
         })
         .fold(0.0, f64::max)
 }
 
-/// A random square system of order `n`, its rows scaled by powers of ten
-/// spread over `spread` decades.
-fn system(g: &mut crate::SplitMix64, n: usize, spread: f64) -> (Vec<f64>, Vec<f64>) {
-    let mut a = Vec::with_capacity(n * n);
-    let mut b = Vec::with_capacity(n);
-    for _ in 0..n {
-        let s = 10f64.powf(spread * (g.uniform() - 0.5));
-        a.extend((0..n).map(|_| s * (2.0 * g.uniform() - 1.0)));
-        b.push(s * (2.0 * g.uniform() - 1.0));
-    }
+/// A random square system of order `n`.
+fn system(g: &mut crate::SplitMix64, n: usize) -> (Vec<f64>, Vec<f64>) {
+    let a = (0..n * n).map(|_| 2.0 * g.uniform() - 1.0).collect();
+    let b = (0..n).map(|_| 2.0 * g.uniform() - 1.0).collect();
     (a, b)
 }
 
@@ -40,18 +31,21 @@ fn the_elimination_is_the_oracles_solve() {
     let mut g = crate::SplitMix64::new(71);
     for n in 1..=6 {
         for case in 0..40 {
-            let (mut a, b) = system(&mut g, n, 0.0);
-            if case % 3 == 0 {
+            let (mut a, b) = system(&mut g, n);
+            // A 1 x 1 system of a zero entry has no solution.
+            if case % 3 == 0 && n > 1 {
                 a[0] = 0.0;
             }
-            if n == 1 && a[0] == 0.0 {
-                continue;
-            }
             let want = oracle::solve(&a, &b);
-            let size = want.iter().fold(1.0, |m: f64, v| m.max(v.abs()));
+            // The oracle's own error, from its residual, a few times over for
+            // the elimination's, which runs the same algorithm.
+            let err = oracle::solve_error(&a, &b, &want);
             let got = lu_solve(&a, n, &b).unwrap();
-            for (g, w) in got.iter().zip(&want) {
-                assert!((g - w).abs() <= 1e-9 * size, "{n} {case}: {g} {w}");
+            for ((g, w), e) in got.iter().zip(&want).zip(&err) {
+                assert!(
+                    (g - w).abs() <= 8.0 * e + 16.0 * oracle::U * w.abs(),
+                    "{n} {case}: {g} {w} {e:e}"
+                );
             }
         }
     }
@@ -79,6 +73,18 @@ fn a_system_with_no_solution_in_the_doubles_is_refused() {
         assert_eq!(lu_solve(&a, 2, &b), None, "{a:?}");
         assert_eq!(lu_solve_refined(&a, 2, &b), None, "{a:?}");
     }
+}
+
+/// A step that exactly halves the worst residual is taken: here the first
+/// equation is missed whole, then by half of its terms, then met.
+#[test]
+fn a_step_that_exactly_halves_the_residual_is_taken() {
+    let (a, b) = ([1.0, 0.0, 3.0, 7.0], [1.0, 2f64.powi(106)]);
+    let alone = lu_solve(&a, 2, &b).unwrap();
+    assert_eq!(backward_error(&a, &b, &alone), 1.0);
+    let x = lu_solve_refined(&a, 2, &b).unwrap();
+    assert_eq!(x[0], 1.0);
+    assert_eq!(backward_error(&a, &b, &x), 0.0);
 }
 
 /// Systems whose elimination leaves one equation far from its own terms,
