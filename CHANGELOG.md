@@ -1546,11 +1546,15 @@ functions or window operators, outside the `Moves:` grammar.
   - Few fits reach it. Over 1,600 streams of 800 rows, at the limits and off
     them, with inputs up to `1e9` and without, no fit without an input moved
     by a bit; with inputs 15 had some output move, the final coefficients by
-    at most 2.3e-7 of themselves and the likelihood not at all.
+    at most 2.3e-7 of themselves and the likelihood not at all. A fit without
+    an input can move too, where its data are far from a GARCH process: on
+    two streams of 300 rows of a linear signal, a skewed-`t` fit's constant
+    moved by 4.7e-8 of itself, and a coefficient at its limit of 0 by 1e-20.
   - A state saved by 2.2.0 or earlier goes on from the fit it holds, to the
     bit until such a step. Nothing saved changes.
 
-  Moves: `garch.*` with exogenous inputs, by rounding on the streams tried.
+  Moves: `garch.*` where a step is solved for exactly, by at most 2.3e-7 of a
+  coefficient on the streams tried.
 
 - **A bounded or fixed-sum fit no longer depends on the fit before it where
   features are collinear.** `ewridge` under `coef_min`, `coef_max` or
