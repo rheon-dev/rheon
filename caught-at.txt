@@ -449,3 +449,100 @@ crates/rheon-core/src/qp.rs:1032:30: replace == with != in solve_qp
 crates/rheon-core/src/qp.rs:1060:51: replace || with && in solve_qp
 crates/rheon-core/src/qp.rs:1072:51: delete ! in solve_qp
 crates/rheon-core/src/qp.rs:1084:42: replace > with < in solve_qp
+crates/rheon-core/src/qp.rs:1119:32: replace += with *= in solve_qp
+crates/rheon-core/src/qp.rs:1125:40: delete ! in solve_qp
+crates/rheon-core/src/qp.rs:1125:47: replace && with || in solve_qp
+crates/rheon-core/src/qp.rs:1135:58: replace || with && in solve_qp
+crates/rheon-core/src/qp.rs:1135:20: delete ! in solve_qp
+crates/rheon-core/src/qp.rs:1135:61: delete ! in solve_qp
+crates/rheon-core/src/qp.rs:1138:57: replace && with || in solve_qp
+crates/rheon-core/src/qp.rs:1138:53: replace < with == in solve_qp
+crates/rheon-core/src/qp.rs:1138:53: replace < with <= in solve_qp
+crates/rheon-core/src/qp.rs:1142:31: replace == with != in solve_qp
+crates/rheon-core/src/qp.rs:1147:43: replace && with || in solve_qp
+crates/rheon-core/src/qp.rs:1147:31: replace == with != in solve_qp
+crates/rheon-core/src/qp.rs:1170:12: delete ! in solve_qp
+crates/rheon-core/src/qp.rs:1173:19: replace && with || in solve_qp
+crates/rheon-core/src/qp.rs:1179:21: replace > with == in solve_qp
+crates/rheon-core/src/qp.rs:1179:21: replace > with < in solve_qp
+crates/rheon-core/src/qp.rs:1181:69: replace && with || in solve_qp
+crates/rheon-core/src/qp.rs:1181:49: replace != with == in solve_qp
+crates/rheon-core/src/qp.rs:1181:72: delete ! in solve_qp
+crates/rheon-core/src/qp.rs:1188:20: replace == with != in solve_qp
+crates/rheon-core/src/qp.rs:1189:24: replace || with && in solve_qp
+crates/rheon-core/src/qp.rs:1221:24: replace && with || in solve_qp
+crates/rheon-core/src/qp.rs:1221:36: replace || with && in solve_qp
+crates/rheon-core/src/qp.rs:1221:28: delete ! in solve_qp
+crates/rheon-core/src/qp.rs:1230:27: replace / with % in solve_qp
+crates/rheon-core/src/qp.rs:1230:27: replace / with * in solve_qp
+crates/rheon-core/src/qp.rs:1231:12: delete ! in solve_qp
+crates/rheon-core/src/qp.rs:1256:5: replace reachable_sum -> f64 with 0.0
+crates/rheon-core/src/qp.rs:1256:5: replace reachable_sum -> f64 with 1.0
+crates/rheon-core/src/qp.rs:1256:5: replace reachable_sum -> f64 with -1.0
+crates/rheon-core/src/qp.rs:1258:14: replace > with == in reachable_sum
+crates/rheon-core/src/qp.rs:1258:14: replace > with < in reachable_sum
+crates/rheon-core/src/qp.rs:1258:14: replace > with >= in reachable_sum
+crates/rheon-core/src/qp.rs:1259:17: replace += with -= in reachable_sum
+crates/rheon-core/src/qp.rs:1259:17: replace += with *= in reachable_sum
+crates/rheon-core/src/qp.rs:1259:22: replace * with + in reachable_sum
+crates/rheon-core/src/qp.rs:1259:22: replace * with / in reachable_sum
+crates/rheon-core/src/qp.rs:1260:18: replace += with -= in reachable_sum
+crates/rheon-core/src/qp.rs:1260:18: replace += with *= in reachable_sum
+crates/rheon-core/src/qp.rs:1260:23: replace * with + in reachable_sum
+crates/rheon-core/src/qp.rs:1260:23: replace * with / in reachable_sum
+crates/rheon-core/src/qp.rs:1261:21: replace < with == in reachable_sum
+crates/rheon-core/src/qp.rs:1261:21: replace < with > in reachable_sum
+crates/rheon-core/src/qp.rs:1261:21: replace < with <= in reachable_sum
+crates/rheon-core/src/qp.rs:1262:17: replace += with -= in reachable_sum
+crates/rheon-core/src/qp.rs:1262:17: replace += with *= in reachable_sum
+crates/rheon-core/src/qp.rs:1262:22: replace * with + in reachable_sum
+crates/rheon-core/src/qp.rs:1262:22: replace * with / in reachable_sum
+crates/rheon-core/src/qp.rs:1263:18: replace += with -= in reachable_sum
+crates/rheon-core/src/qp.rs:1263:18: replace += with *= in reachable_sum
+crates/rheon-core/src/qp.rs:1263:23: replace * with + in reachable_sum
+crates/rheon-core/src/qp.rs:1263:23: replace * with / in reachable_sum
+crates/rheon-core/src/qp.rs:1266:22: replace / with % in reachable_sum
+crates/rheon-core/src/qp.rs:1266:22: replace / with * in reachable_sum
+crates/rheon-core/src/qp.rs:1267:25: replace < with == in reachable_sum
+crates/rheon-core/src/qp.rs:1267:25: replace < with > in reachable_sum
+crates/rheon-core/src/qp.rs:1269:22: replace > with == in reachable_sum
+crates/rheon-core/src/qp.rs:1269:22: replace > with < in reachable_sum
+crates/rheon-core/src/qp.rs:1274:23: replace * with + in reachable_sum
+crates/rheon-core/src/qp.rs:1274:23: replace * with / in reachable_sum
+crates/rheon-core/src/qp.rs:1274:30: replace + with - in reachable_sum
+crates/rheon-core/src/qp.rs:1274:30: replace + with * in reachable_sum
+crates/rheon-core/src/qp.rs:1275:36: replace <= with > in reachable_sum
+crates/rheon-core/src/qp.rs:1275:29: replace * with + in reachable_sum
+crates/rheon-core/src/qp.rs:1275:13: replace - with + in reachable_sum
+crates/rheon-core/src/qp.rs:1275:13: replace - with / in reachable_sum
+crates/rheon-core/src/qp.rs:1285:5: replace recompute_grad with ()
+crates/rheon-core/src/qp.rs:1286:23: delete - in recompute_grad
+crates/rheon-core/src/qp.rs:1288:29: replace * with + in recompute_grad
+crates/rheon-core/src/qp.rs:1288:29: replace * with / in recompute_grad
+crates/rheon-core/src/qp.rs:1288:42: replace * with + in recompute_grad
+crates/rheon-core/src/qp.rs:1288:42: replace * with / in recompute_grad
+crates/rheon-core/src/qp.rs:1288:37: replace + with - in recompute_grad
+crates/rheon-core/src/qp.rs:1288:37: replace + with * in recompute_grad
+crates/rheon-core/src/qp.rs:1290:25: replace * with + in recompute_grad
+crates/rheon-core/src/qp.rs:1290:25: replace * with / in recompute_grad
+crates/rheon-core/src/qp.rs:1291:17: replace += with -= in recompute_grad
+crates/rheon-core/src/qp.rs:1291:17: replace += with *= in recompute_grad
+crates/rheon-core/src/qp.rs:1292:17: replace += with -= in recompute_grad
+crates/rheon-core/src/qp.rs:1292:17: replace += with *= in recompute_grad
+crates/rheon-core/src/qp.rs:1308:5: replace settle -> bool with true
+crates/rheon-core/src/qp.rs:1308:5: replace settle -> bool with false
+crates/rheon-core/src/qp.rs:1309:59: replace && with || in settle
+crates/rheon-core/src/qp.rs:1244:5: replace failed -> QpOutcome with Default::default()  [unviable]
+crates/rheon-core/src/qp.rs:1138:53: replace < with > in solve_qp
+crates/rheon-core/src/qp.rs:1138:65: replace <= with > in solve_qp
+crates/rheon-core/src/qp.rs:1138:72: replace * with + in solve_qp
+crates/rheon-core/src/qp.rs:1138:72: replace * with / in solve_qp
+crates/rheon-core/src/qp.rs:1147:46: delete ! in solve_qp
+crates/rheon-core/src/qp.rs:1148:39: replace * with + in solve_qp
+crates/rheon-core/src/qp.rs:1148:39: replace * with / in solve_qp
+crates/rheon-core/src/qp.rs:1164:19: delete ! in solve_qp
+crates/rheon-core/src/qp.rs:1179:21: replace > with >= in solve_qp
+crates/rheon-core/src/qp.rs:1216:8: delete ! in solve_qp
+crates/rheon-core/src/qp.rs:1274:51: replace * with + in reachable_sum
+crates/rheon-core/src/qp.rs:1274:51: replace * with / in reachable_sum
+crates/rheon-core/src/qp.rs:1275:29: replace * with / in reachable_sum

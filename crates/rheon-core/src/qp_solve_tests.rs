@@ -1384,3 +1384,181 @@ fn a_slight_slope_that_a_bound_ends_is_followed() {
     assert!(close(got.x[0], 1.0, 1e-12), "{:?}", got.x);
     assert!(close(got.x[1], -0.7, 1e-12), "{:?}", got.x);
 }
+
+/// A singular block's step is refined while each pass halves what is left of
+/// the gradient, then asked again at the raised and lowered slope thresholds.
+#[test]
+fn a_nearly_singular_block_is_refined_to_its_optimum() {
+    // Condition near 1e12, with the sum: one pass is not enough.
+    let h = [
+        245_506_831_427.079_62,
+        295_204.570_582_358_9,
+        295_204.570_582_358_9,
+        0.354_962_581_821_702_9,
+    ];
+    let c = [32_507_433.102_081_27, -75_520_317.145_688_8];
+    let eq = Some((&[0.001, 0.7][..], 0.000_3));
+    let (lo, hi) = ([-1.0, 0.0], [1.0, 1.0]);
+    let got = solve(&h, &c, &lo, &hi, eq, &[0.3, 0.0]);
+    assert_eq!(got.out.status, QpStatus::Converged, "{:?}", got.x);
+    holds_to_the_optimum(&h, &c, &lo, &hi, eq, &got.x, "refined");
+    // A flat direction and a slight slope of 2e8 on another coordinate: the
+    // threshold is lowered to find the direction, and 9/10 of the way there.
+    #[rustfmt::skip]
+    let h = [
+        4.0, 4.0, -2.0, -2.0, //
+        4.0, 4.0, -2.0, -2.0, //
+        -2.0, -2.0, 1.0, 1.0, //
+        -2.0, -2.0, 1.0, 1.0,
+    ];
+    let c = [1e-10, 0.0, 1e-10, 2e8];
+    let (lo, hi) = ([-INF, 0.0, 0.0, 0.0], [INF, 1.0, 1.0, 1.0]);
+    let got = solve(&h, &c, &lo, &hi, None, &[-1.0, 0.0, 0.0, 0.0]);
+    assert_eq!(got.out.status, QpStatus::Converged, "{:?}", got.x);
+    holds_to_the_optimum(&h, &c, &lo, &hi, None, &got.x, "lowered");
+    // A pass that shrinks what is left by less than half is the last.
+    let h = [8.0 + 1e-9, 0.0, 4.0, 0.0, 1e-9, 0.0, 4.0, 0.0, 2.0 + 1e-9];
+    let eq = Some((&[1.0, -1.0, 1.0][..], -1.0));
+    let (lo, hi) = ([-INF; 3], [INF, INF, 0.0]);
+    ends_in(7, &h, &[1.0, 1.0, 1e-10], &lo, &hi, eq, &[-1.0; 3]);
+}
+
+/// Where every coordinate of the sum is held and their multipliers agree,
+/// only the bound that asks to leave is released.
+#[test]
+fn equal_multiplier_bounds_release_nothing_of_the_sum() {
+    #[rustfmt::skip]
+    let h = [
+        6.0, 3.0, 4.0, //
+        3.0, 9.0, -2.0, //
+        4.0, -2.0, 5.0,
+    ];
+    let c = [0.0, 0.0, 9.999_99e-5];
+    let eq = Some((&[-1.0, 1.0, 0.0][..], 0.0));
+    let (lo, hi) = ([0.0; 3], [2.0, 1.0, 2.0]);
+    ends_in(2, &h, &c, &lo, &hi, eq, &[0.0; 3]);
+}
+
+/// The answer is judged on the gradient at the point it ends on, not the one
+/// the last blocked step left behind.
+#[test]
+fn a_solve_cut_off_is_judged_where_it_stopped() {
+    #[rustfmt::skip]
+    let h = [
+        4.0, 2.0, -2.0, -4.0, -4.0, 0.0, 0.0, //
+        2.0, 1.0, -1.0, -2.0, -2.0, 0.0, 0.0, //
+        -2.0, -1.0, 1.0, 2.0, 2.0, 0.0, 0.0, //
+        -4.0, -2.0, 2.0, 4.0, 4.0, 0.0, 0.0, //
+        -4.0, -2.0, 2.0, 4.0, 4.0, 0.0, 0.0, //
+        0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, //
+        0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+    ];
+    let c = [1e-4, 0.0, -1e-4, -1e-4, 0.0, 1e-10, 2.000_001e-4];
+    let lo = [0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+    let hi = [0.0, 0.0, INF, INF, 0.0, INF, 2.0];
+    let eq = Some((&[1.0, 1e5, 1.0, 0.0, 3.0, 0.001, -1.0][..], -2.0));
+    let x0 = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0];
+    let got = solve(&h, &c, &lo, &hi, eq, &x0);
+    match got.out.status {
+        QpStatus::Converged => {
+            holds_to_the_optimum(&h, &c, &lo, &hi, eq, &got.x, "cut off");
+        }
+        QpStatus::MaxIter => assert_eq!(got.out.iters, 200),
+        QpStatus::Failed => panic!("{:?}", got.x),
+    }
+}
+
+/// A sum the box cannot reach is refused however large or small its
+/// coefficients, and one out of reach by rounding is met at the box's end.
+#[test]
+fn a_sum_out_of_reach_is_refused_at_any_size_of_its_coefficients() {
+    let refused = |a: f64, rhs: f64, hi: f64, x0: f64| {
+        let got = solve(&[1.0], &[0.0], &[0.0], &[hi], Some((&[a], rhs)), &[x0]);
+        assert_eq!(got.out.status, QpStatus::Failed, "{a} {rhs}: {:?}", got.x);
+    };
+    // x >= 0 cannot sum to -0.5.
+    refused(1e12, -0.5, INF, 0.0);
+    // x <= 1 cannot sum to 1.1e-6.
+    refused(1e-6, 1.1e-6, 1.0, 1.0);
+}
+
+/// `Converged` promises the sum, on a badly scaled problem as on any.
+#[test]
+fn a_converged_answer_is_on_its_sum() {
+    let h = [
+        232_755_437_828.027_74,
+        -33_872.932_740_045_62,
+        -0.057_583_985_658_077_54,
+        807_627_496_330.516_1,
+        -949_893_813_838.707_8,
+        121_942_557_864.164_22,
+        -952_313.309_034_425_3,
+        -33_872.932_740_045_62,
+        0.004_929_532_832_191_67,
+        8.380_205_813_025_837e-9,
+        -117_534.147_075_127_08,
+        138_238.184_966_132_1,
+        -17_746.318_192_290_01,
+        0.138_590_294_454_074_36,
+        -0.057_583_985_658_077_54,
+        8.380_205_813_025_837e-9,
+        1.014_246_349_882_143_9e-12,
+        -0.199_808_050_027_716_04,
+        0.235_004_914_442_424_58,
+        -0.030_168_740_926_893_017,
+        2.356_035_005_719_264e-7,
+        807_627_496_330.516_1,
+        -117_534.147_075_127_08,
+        -0.199_808_050_027_716_04,
+        2_802_349_878_119.816,
+        -3_295_993_295_835.349_6,
+        423_122_929_470.457_5,
+        -3_304_388.592_055_001_3,
+        -949_893_813_838.707_8,
+        138_238.184_966_132_1,
+        0.235_004_914_442_424_58,
+        -3_295_993_295_835.349_6,
+        3_876_593_672_693.104_5,
+        -497_657_465_878.075_56,
+        3_886_467.828_762_114,
+        121_942_557_864.164_22,
+        -17_746.318_192_290_01,
+        -0.030_168_740_926_893_017,
+        423_122_929_470.457_5,
+        -497_657_465_878.075_56,
+        63_886_745_492.244_03,
+        -498_925.060_034_667_67,
+        -952_313.309_034_425_3,
+        0.138_590_294_454_074_36,
+        2.356_035_005_719_264e-7,
+        -3_304_388.592_055_001_3,
+        3_886_467.828_762_114,
+        -498_925.060_034_667_67,
+        3.896_367_135_509_833_3,
+    ];
+    let c = [
+        849_355_797_819.623_3,
+        -1_819_623_389_494.549,
+        -195_242_814_667.988_1,
+        -749_256_689_791.873,
+        -967_294_350_842.418_2,
+        1_165_510_406_342.913_8,
+        -17_839_444_995.044_598,
+    ];
+    let lo = [0.0, -INF, -1.0, -INF, 0.0, 0.0, 0.0];
+    let hi = [INF, 2.0, 0.0, 0.0, 2.0, 1.0, 2.0];
+    let a = [0.7, 1e-9, 1_000_000_000.0, 0.7, 0.001, 3.0, 0.0];
+    let rhs = 3.209_999_999_3;
+    let x0 = [0.3, -0.7, 0.0, 0.0, 0.0, 1.0, 0.0];
+    let got = solve(&h, &c, &lo, &hi, Some((&a, rhs)), &x0);
+    if got.out.status == QpStatus::Converged {
+        let terms = a.iter().zip(&got.x).map(|(a, x)| a * x);
+        let size = rhs.abs() + terms.clone().map(f64::abs).sum::<f64>();
+        let left = rhs - terms.sum::<f64>();
+        assert!(
+            left.abs() <= 1e-9 * size,
+            "{left:e} of {size:e}: {:?}",
+            got.x
+        );
+    }
+}

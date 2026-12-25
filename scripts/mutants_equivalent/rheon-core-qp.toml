@@ -110,3 +110,30 @@ function of `y` alone, and every read of the gradient comes after a \\
 computation at the same `y` (this one, the singular subproblem's own, or the \\
 one after a step), so the extra one writes what a read would not see or \\
 already holds"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_qp"
+mutation = "replace || with &&"
+line_has = "met = !has_eq || on_sum(work, rhs_eq);"
+why = """without a sum `on_sum` is of an empty row and holds, so both are true. \\
+With one, the mutant's false is made good by `settle`, which asks \\
+`met || meets`: at this line `is_optimal` has just held at the rounding, so \\
+it holds at the looser `GRAD_TOL`, and `meets` is `on_sum` alone, the value \\
+the original set"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/qp.rs"
+function = "reachable_sum"
+mutation = "replace < with <="
+line_has = "let end = if scaled < low {"
+why = """the two part only at `scaled == low`, where the mutant returns the end, \\
+equal to `scaled` and within any slack of it, and the original `scaled`: the \\
+same number (a zero's sign aside, which the sum does not read)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/qp.rs"
+function = "reachable_sum"
+mutation = "replace > with >="
+line_has = "} else if scaled > high {"
+why = "as for `low` above: at `scaled == high` both return the same number"
