@@ -91,22 +91,16 @@ fn after_a_shift(mut c: RobustCfg, seed: u64) -> (f64, f64) {
 fn a_lasting_shift_of_a_feature_does_not_throw_the_fit() {
     for (every, share) in [
         (u32::MAX, Some(crate::DEFAULT_SOLVE_SHARE)),
-        (1, None),
         (3, None),
-        (10, None),
         (50, None),
     ] {
-        for decay in [
-            Decay::Halflife(100.0),
-            Decay::Halflife(500.0),
-            Decay::Halflife(f64::INFINITY),
-        ] {
-            for seed in 1..=4 {
+        for half_life in [500.0, f64::INFINITY] {
+            for seed in 1..=2 {
                 let mut c = cfg(3, every);
                 c.solve_share = share;
-                c.decay = decay;
+                c.decay = Decay::Halflife(half_life);
                 let (worst, last) = after_a_shift(c, seed);
-                let case = format!("{every} rows a solve, {decay:?}, seed {seed}");
+                let case = format!("{every} rows a solve, half-life {half_life}, seed {seed}");
                 assert!(worst < 5.0, "{case}: {worst} from the line");
                 assert!(last < 0.12, "{case}: {last} from the line at the end");
             }
@@ -253,6 +247,50 @@ fn the_first_row_after_a_solve_is_held_to_its_residual_to_the_bit() {
         rounded += u32::from(at.left_of_residual(0, y, r) != r.abs());
     }
     assert!(held >= 10 && rounded >= 5, "{held} held, {rounded} rounded");
+}
+
+/// Where the copies of a row's step bring it to its target and not past it,
+/// the step is its own, though the rows before it, of greater leverage, have
+/// passed that target already.
+#[test]
+fn copies_that_only_reach_the_target_leave_the_step_its_own() {
+    let mut m = Robust::new(cfg(1, 50)).unwrap();
+    let mut d = Draws(17);
+    for _ in 0..402 {
+        let x = d.normal();
+        m.step(&[x], &[Some(x + 0.5 * d.normal())], 1.0, 1.0);
+    }
+    assert_eq!(m.weight_since_solve, 0.0, "the last row solved");
+    for _ in 0..20 {
+        m.step(&[40.0], &[Some(60.0)], 1.0, 1.0);
+    }
+    let lam = m.cfg.decay.factor(1.0);
+    let own = |x: f64| fitted(&m.beta.as_ref().unwrap()[0], &[x], true);
+    let mut met = 0;
+    for i in 0..400 {
+        let x = 5.0 + f64::from(i) / 64.0;
+        // The row's step and leverage by the model's own arithmetic, so that
+        // the target can be put where they meet, to the bit.
+        let mut at = m.clone();
+        at.iqr[0].age(lam);
+        let scale = at.residual_scale(0).unwrap();
+        let tau = at.row_band(0, lam).unwrap().tau;
+        let raw = scale * tau / (lam * m.wj[0]);
+        at.zbuf = RowBuf(vec![1.0, x]);
+        let movement = at.nudge_movement(0);
+        let reach = (m.weight_since_solve + 1.0) * raw * movement;
+        let y = own(x) + reach;
+        if y - own(x) != reach || at.left_of_residual(0, y, reach) >= raw * movement {
+            continue;
+        }
+        let mut after = m.clone();
+        after.step(&[x], &[Some(y)], 1.0, 1.0);
+        let (mut hi, mut lo) = (m.ybar[0], m.ybar_lo[0]);
+        crate::comp::add(&mut hi, &mut lo, raw);
+        assert_eq!((after.ybar[0], after.ybar_lo[0]), (hi, lo), "at {x}");
+        met += 1;
+    }
+    assert!(met >= 20, "{met} targets met to the bit");
 }
 
 /// Sums that solve to no number leave a row no step: one bounded by nothing

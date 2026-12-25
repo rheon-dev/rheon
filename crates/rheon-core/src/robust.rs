@@ -4415,8 +4415,13 @@ impl Robust {
                 .sum();
             y - fit
         };
+        let toward = if resid.is_sign_negative() {
+            -left
+        } else {
+            left
+        };
         // One that is not a number is a fit that cannot be read: no step.
-        (left * resid.signum()).max(0.0).min(resid.abs())
+        toward.max(0.0).min(resid.abs())
     }
 
     /// The step a row inside the band makes to target `j`'s kept band
