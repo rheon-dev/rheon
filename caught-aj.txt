@@ -1384,3 +1384,4 @@ crates/rheon-core/src/garch/fit.rs:1540:34: replace / with % in fit
 crates/rheon-core/src/garch/fit.rs:1543:20: replace /= with %= in fit
 crates/rheon-core/src/garch/fit.rs:1672:47: replace + with - in with_inputs
 crates/rheon-core/src/garch/fit.rs:1672:43: replace * with + in with_inputs
+
