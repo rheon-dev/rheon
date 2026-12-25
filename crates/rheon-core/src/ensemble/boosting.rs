@@ -429,14 +429,13 @@ impl<M: EnsembleMember> OnlineBoostingClassifier<M> {
         self.kish.is_on()
     }
 
-    /// Have the floor read Kish's size, or the weight. A model that has
-    /// learned under a floor that read the weight goes on reading it: the
-    /// squares of the rows it holds were not kept, and by any stand-in for
-    /// them rows it serves would come to be withheld.
+    /// Have the floor read Kish's size, or the weight. Taken up with weight
+    /// already learned and no squares kept for it (a state saved while the
+    /// floor read the weight), the floor goes on from that weight read as a
+    /// count of rows ([`crate::sqsum::Squares::as_counts`]), as every other
+    /// model's does.
     pub(crate) fn set_min_weight_kish(&mut self, on: bool) {
-        if !on || self.kish.is_on() || self.w_sum <= 0.0 {
-            self.kish.set_on(on, &[self.labeled_weight]);
-        }
+        self.kish.set_on(on, &[self.labeled_weight]);
     }
 
     /// Kish's size of the labelled rows, where the floor reads it.

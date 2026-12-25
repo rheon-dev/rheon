@@ -4258,6 +4258,9 @@ mod withheld_tests;
 mod restart_tests;
 
 #[cfg(test)]
+mod kish_taken_up_tests;
+
+#[cfg(test)]
 mod new_bank_refusals_tests;
 
 #[cfg(test)]

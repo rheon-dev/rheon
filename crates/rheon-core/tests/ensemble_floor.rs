@@ -232,35 +232,46 @@ fn again<M: OnlineModel>(m: &M) -> M {
 }
 
 /// A state saved while the floor read the weight holds no squares. Loaded
-/// where the floor is the default, it goes on by the weight, to the bit, and
-/// is saved to the bytes it had; one that has learned nothing takes the
-/// count up, and one that holds the squares keeps them.
+/// where the floor is the default, it takes the count up from the weight it
+/// holds, read as a count of rows, and the rows after it count by their
+/// squares; one that holds the squares keeps them, and a floor given drops
+/// them.
 #[test]
-fn a_state_saved_under_the_weight_goes_on_under_it() {
-    // By weight it is served at once; by any count of rows it would not be.
-    let rows = [equal(100.0, 2), equal(1.0, 30)].concat();
-    let mut old = regressor(1, NONE);
-    served(&mut old, &rows[..2]);
-    let saved = bytes(&old);
-    let mut loaded = again(&old);
-    loaded.set_min_weight_kish(true);
-    assert!(!loaded.min_weight_kish());
-    assert_eq!(bytes(&loaded), saved);
-    let went_on = served(&mut old, &rows[2..]);
-    assert!(went_on.0.iter().all(|r| r[0]));
-    assert_eq!(served(&mut loaded, &rows[2..]), went_on);
+fn a_state_saved_under_the_weight_takes_the_count_up_from_it() {
+    fn check<M: OnlineModel>(build: impl Fn() -> M) {
+        let rows = [equal(100.0, 2), equal(1.0, 30)].concat();
+        let mut old = build();
+        served(&mut old, &rows[..2]);
+        let mut loaded = again(&old);
+        assert!(!loaded.min_weight_kish());
+        loaded.set_min_weight_kish(true);
+        assert!(loaded.min_weight_kish());
+        // The weight held is 200, so the count is 200; each row of 1 after
+        // it adds 1 to the weight and 1 to the squares.
+        let mut size = Vec::new();
+        assert!(loaded.target_kish_into(&mut size));
+        assert_eq!(size, [200.0]);
+        let went_on = served(&mut loaded, &rows[2..]);
+        assert!(went_on.0.iter().all(|r| r[0]));
+        assert!(loaded.target_kish_into(&mut size));
+        assert_eq!(size, [230.0]);
 
-    let mut fresh = again(&regressor(1, NONE));
-    fresh.set_min_weight_kish(true);
-    assert!(fresh.min_weight_kish());
-    served(&mut fresh, &rows[..2]);
-    let mut loaded = again(&fresh);
-    loaded.set_min_weight_kish(true);
-    assert!(loaded.min_weight_kish());
-    let went_on = served(&mut fresh, &rows[2..]);
-    assert!(went_on.0.iter().any(|r| !r[0]));
-    assert_eq!(served(&mut loaded, &rows[2..]), went_on);
-    // A floor given after all drops them.
-    loaded.set_min_weight_kish(false);
-    assert!(!loaded.min_weight_kish());
+        let mut fresh = again(&build());
+        fresh.set_min_weight_kish(true);
+        assert!(fresh.min_weight_kish());
+        served(&mut fresh, &rows[..2]);
+        let mut loaded = again(&fresh);
+        loaded.set_min_weight_kish(true);
+        assert!(loaded.min_weight_kish());
+        // Two rows of 100 are two rows: 30 of 1 after them reach 2.6.
+        let went_on = served(&mut fresh, &rows[2..]);
+        assert!(went_on.0.iter().all(|r| !r[0]));
+        assert_eq!(served(&mut loaded, &rows[2..]), went_on);
+        // A floor given after all drops them.
+        loaded.set_min_weight_kish(false);
+        assert!(!loaded.min_weight_kish());
+    }
+    check(bag);
+    check(boost);
+    check(|| regressor(1, NONE));
 }

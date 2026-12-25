@@ -2193,10 +2193,13 @@ functions or window operators, outside the `Moves:` grammar.
   every other row keeps its bits. Moves: `glm.*` and `kalman.*` under
   `family="tweedie"`, on such rows.
 - **`glm`'s dispersion reads the Tweedie deviance over the same range** (PLAN
-  1118). Under the log link each row's deviance is formed from the row's weight,
-  by a sum of its own that failed as the one above did: infinite at `var_power`
-  12 for a target of 1.4e-31 under a mean of 1, and the row was then left out of
-  the dispersion. Where its terms leave the doubles it is now the family's
+  1118). Under the log link each row's deviance is formed from the fit's Fisher
+  weight `mu^(2 - p)`, by a sum of its own that failed as the one above did:
+  infinite at `var_power` 12 for a target of 1.4e-31 under a mean of 1, and the
+  row was then left out of the dispersion; a tenth short at `var_power` 1.001
+  for a target of 0.9 under a mean of 5e-324, where the weight is below the
+  smallest normal double. Where the sum is not finite, or the weight or
+  `mu^(1 - p)` is below the smallest normal double, it is now the family's
   deviance; every other row keeps its bits. Moves: `glm.*` under
   `family="tweedie"` and `link="log"`, on such rows.
 - **`multinomial`'s step that is undone keeps the prior's pull** (PLAN 1105). A
