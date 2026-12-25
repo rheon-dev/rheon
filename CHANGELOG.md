@@ -1680,6 +1680,19 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **`garch`'s start with inputs no longer turns on the units of the returns or
+  the weights** (PLAN 1064). The check that the rows tell each input from
+  `omega` multiplied two entries of the information, a product that leaves the
+  doubles where the entries do not: the start was withheld for good, as inputs
+  not told apart, at returns times 1e50 or 1e-39 and unit weights, or times 1e18
+  at weights of 1e-100. It now ends on the same row at returns times 1e-39 to
+  1e50 and weights of 1e-100 to 1e100. Where the product is an ordinary number
+  nothing moves, to the bit.
+- **`garch(vol="figarch")`'s start reads a lag weight that rounding leaves below
+  0 as 0, as its filter does** (PLAN 1065). At `phi + d = beta` the first weight
+  is 0, and computed can be `-2.8e-17`; after a return 1e10 times the others the
+  start's variance came out negative and the point was refused, though the filter
+  takes it. A start whose weights are all above 0 does not move.
 - **`kalman` under the log or logit link no longer stops for good after one far
   target** (PLAN 1028). Past an index of ±30 the mean is flat, and the step
   read it as still rising: each row past it moved nothing and took the
