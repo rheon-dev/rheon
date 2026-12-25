@@ -2606,8 +2606,8 @@ pub(crate) fn clamp_rounding(v: f64) -> f64 {
 
 /// The working space of [`SpdFactor::quad_form`]: one column, faer's own
 /// matrix as `quad_forms` makes it, made on first use, kept between calls
-/// and made again when the factor's order differs. It holds nothing a
-/// caller reads between calls.
+/// and made again when the factor's order differs. What it holds between
+/// calls is the last form's solution ([`Self::solution`]).
 #[derive(Clone, Debug, Default)]
 pub(crate) struct QuadWork(Option<Mat<f64>>);
 
@@ -2623,6 +2623,12 @@ impl QuadWork {
                 }
             }
         }
+    }
+
+    /// `A⁻¹ d` of the last [`SpdFactor::quad_form`], as its solve left it;
+    /// empty before the first call.
+    pub(crate) fn solution(&self) -> &[f64] {
+        self.0.as_ref().map_or(&[], |x| x.col_as_slice(0))
     }
 
     /// The order of the kept column, `None` before the first call.
@@ -2888,6 +2894,8 @@ mod kept_factor_tests;
 mod mutant_tests;
 #[cfg(test)]
 mod pool_tests;
+#[cfg(test)]
+mod quad_work_tests;
 #[cfg(test)]
 mod small_tests;
 

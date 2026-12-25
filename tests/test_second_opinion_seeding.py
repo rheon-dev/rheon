@@ -61,7 +61,13 @@ def blobs(seed: int, n: int = 200, k: int = 4, d: int = 2) -> tuple[np.ndarray, 
 
 
 def states_after(
-    x: np.ndarray, w: np.ndarray, k: int, init: str, seed: int = 0, rows: int | None = None
+    x: np.ndarray,
+    w: np.ndarray,
+    k: int,
+    init: str,
+    seed: int = 0,
+    rows: int | None = None,
+    metric: str = "raw",
 ) -> tuple[np.ndarray, np.ndarray, bool]:
     """The states' means and weights after ``rows`` rows (all by default),
     with ``warm_rows`` the whole stream, and whether they are seeded."""
@@ -76,6 +82,7 @@ def states_after(
         half_life=float("inf"),
         warm_rows=n,
         init=init,
+        init_metric=metric,
         seed=seed,
         weight="w",
     )
@@ -119,6 +126,20 @@ def farthest(x: np.ndarray, k: int) -> np.ndarray:
     return np.array(out)
 
 
+def units(x: np.ndarray, w: np.ndarray, metric: str) -> np.ndarray:
+    """What a row is divided by where its distances are taken: nothing under
+    ``init_metric="raw"``, each column's weighted standard deviation over the
+    rows under ``"spread"``."""
+    if metric == "raw":
+        return np.ones(x.shape[1])
+    return np.sqrt(np.average((x - np.average(x, axis=0, weights=w)) ** 2, axis=0, weights=w))
+
+
+#: The rows' units under each metric: where a feature is read in units of its
+#: spread, one 250 times as large leaves the definitions where they were.
+METRICS = [("raw", np.ones(2)), ("spread", np.array([1.0, 250.0]))]
+
+
 def rel(a: np.ndarray, b: np.ndarray) -> float:
     return float((np.abs(a - b) / (1.0 + np.abs(b))).max())
 
@@ -131,30 +152,40 @@ ledger.guard(
 
 
 @pytest.mark.parametrize("seed", [0, 1, 2])
+@pytest.mark.parametrize(("metric", "unit"), METRICS)
 @pytest.mark.parametrize(("init", "rule"), [("first", first), ("farthest", farthest)])
-def test_the_deterministic_rules_are_their_definitions(init, rule, seed):
+def test_the_deterministic_rules_are_their_definitions(init, rule, metric, unit, seed):
     """``"first"`` and ``"farthest"``, read through the buffer, are their
-    definitions' seeds read through it; nothing is seeded a row before
-    ``warm_rows``."""
+    definitions' seeds read through it, on the rows as they are and, under
+    ``init_metric="spread"``, on the standardized rows; nothing is seeded a
+    row before ``warm_rows``."""
     x, w = blobs(seed)
+    x = x * unit
     k = 4
-    *_, early = states_after(x, w, k, init, rows=len(x) - 1)
-    means, weights, seeded = states_after(x, w, k, init)
-    want_means, want_weights = through(x, w, rule(x, k))
+    *_, early = states_after(x, w, k, init, rows=len(x) - 1, metric=metric)
+    means, weights, seeded = states_after(x, w, k, init, metric=metric)
+    s = units(x, w, metric)
+    want_means, want_weights = through(x / s, w, rule(x / s, k))
+    means = means / s
     assert not early and seeded
     assert rel(means, want_means) <= TOL
     assert rel(weights, want_weights) <= TOL
 
 
 @pytest.mark.parametrize("seed", [0, 1, 2, 3, 4])
-def test_the_default_rule_is_scikit_learns_kmeans(seed):
+@pytest.mark.parametrize(("metric", "unit"), METRICS)
+def test_the_default_rule_is_scikit_learns_kmeans(metric, unit, seed):
     """``"lloyd"``, the default: the states after the warm-up are
     scikit-learn's ``KMeans(n_init=10)`` centres on the same weighted rows,
-    up to the order of the states (both reach the same optimum on these
+    standardized under ``init_metric="spread"``, up to the order of the
+    states (both reach the same optimum on these
     separated blobs: the inertia printed is the same to rounding)."""
     x, w = blobs(seed)
+    x = x * unit
     k = 4
-    means, _, _ = states_after(x, w, k, "lloyd")
+    means, _, _ = states_after(x, w, k, "lloyd", metric=metric)
+    s = units(x, w, metric)
+    x, means = x / s, means / s
     fit = KMeans(k, n_init=10, init="k-means++", algorithm="lloyd", tol=0.0, random_state=seed)
     centres = fit.fit(x, sample_weight=w).cluster_centers_
     order = [int(np.argmin(((centres - m) ** 2).sum(axis=1))) for m in means]

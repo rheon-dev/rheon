@@ -798,3 +798,6 @@ mod tests {
         assert!(out.is_empty());
     }
 }
+
+#[cfg(test)]
+mod quoted_words_tests;

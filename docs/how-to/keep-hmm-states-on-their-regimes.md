@@ -168,6 +168,7 @@ Control state persistence, retrospective smoothing, outlier anchoring, and seedi
 | `smooth_lag` | `None` | Fixed-lag smoother lookback in learned rows, writing `smoothed_state<j>` and `smoothed_for` without altering online filtering. |
 | `params` / `means_weight` | `"tmc"` / `1.0` | Subset of `"tmc"` (`t` transitions, `m` means, `c` covariances) that learns, plus pseudo-row anchor weight on given `means`. |
 | `warm_rows` | `max(1_000, n_components)` | Learned rows buffered to seed states before filtering begins when `means` and `covs` are omitted. |
+| `init_metric` | `"raw"` | Units the seeding measures distances in: the features' own, or under `"spread"` each one's spread, for features in different units. |
 
 ## Check that it worked
 

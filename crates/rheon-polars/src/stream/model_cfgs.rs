@@ -1418,6 +1418,7 @@ pub fn hmm_cfg(spec: &Spec) -> Result<HmmCfg, String> {
         means_weight,
         covariance_prior,
         covariance_weight,
+        init_metric,
         target,
         order,
         switching_trend,
@@ -1485,6 +1486,7 @@ pub fn hmm_cfg(spec: &Spec) -> Result<HmmCfg, String> {
         ("warm_rows", warm_rows.is_some()),
         ("warm_span", warm_span.is_some()),
         ("init", init.is_some()),
+        ("init_metric", init_metric.is_some()),
         ("seed", seed.is_some()),
     ] {
         if given && means.is_some() && covs.is_some() {
@@ -1511,6 +1513,13 @@ pub fn hmm_cfg(spec: &Spec) -> Result<HmmCfg, String> {
                      regimes of a regression instead. Leave {param} out, or leave the target out."
                 ));
             }
+        }
+        if init_metric.is_some() {
+            no.refuse(
+                "hmm: init_metric does not apply with a target: the regimes of a regression \
+                 start from fits of the target, not from distances between rows of features. \
+                 Leave init_metric out, or leave the target out.",
+            );
         }
         if (warm_rows.is_some() || warm_span.is_some()) && coefs.is_some() {
             no.refuse(
@@ -1572,6 +1581,17 @@ pub fn hmm_cfg(spec: &Spec) -> Result<HmmCfg, String> {
             })
         });
     let seed_rule = crate::stream::init_rule(init.as_deref());
+    let seed_spread = match init_metric.as_deref() {
+        None | Some("raw") => false,
+        Some("spread") => true,
+        Some(other) => {
+            no.refuse(format!(
+                "hmm: {}",
+                crate::words_refusal("init_metric", &crate::spec::INIT_METRIC_WORDS, other)
+            ));
+            false
+        }
+    };
     no.take(covariance.as_ref().map(|_| ()).map_err(Clone::clone));
     no.take(seed_rule.as_ref().map(|_| ()).map_err(Clone::clone));
     no.finish()?;
@@ -1587,6 +1607,7 @@ pub fn hmm_cfg(spec: &Spec) -> Result<HmmCfg, String> {
         covariance_prior: covariance_prior.as_ref().map(FloatOrList::to_vec),
         covariance_weight: *covariance_weight,
         switching,
+        seed_spread,
     };
     let extras = (!extras.is_empty()).then(|| Box::new(extras));
     let learn_flag = match (*learn, params.as_deref()) {

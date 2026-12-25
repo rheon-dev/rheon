@@ -529,3 +529,120 @@ fn a_covariance_prior_beside_a_target_is_refused_once() {
         }
     }
 }
+
+/// The start's pass over rows whose likeliest regime the chain cannot reach,
+/// or can only with a mass far below the others': the expected statistics
+/// and transitions are those of every path of the chain, each path's
+/// likelihood a logarithm, and so is the evidence. A row's densities read
+/// about the largest of them left 0 for a regime 745 nats below, whose mass
+/// is a double all the same.
+#[test]
+fn the_starts_pass_reads_rows_likeliest_where_the_chain_cannot_go() {
+    // No way into the third regime, whose prior mass the uniform start has.
+    // Its row leads out of it, or stays: a chain that stays is far likelier
+    // there from its end back than where the chain is.
+    let leads_out = vec![6.0, 4.0, 0.0, 3.0, 7.0, 0.0, 5.0, 5.0, 0.0];
+    let stays = vec![6.0, 4.0, 0.0, 3.0, 7.0, 0.0, 0.0, 0.0, 10.0];
+    // The counts, the regimes' means and the rows.
+    let mut cases = Vec::new();
+    for third in [26.0, 30.0, 38.0, 39.0, 60.0, 1e3] {
+        for (counts, ys) in [
+            (&leads_out, vec![third]),
+            (&leads_out, vec![0.2, third, 0.5]),
+            (&leads_out, vec![third, third - 0.4, third]),
+            (&leads_out, vec![third; 6]),
+            (&stays, vec![0.2, 0.58 * third, 0.58 * third, 0.58 * third]),
+            (&stays, vec![0.2, third, third, 0.5]),
+        ] {
+            cases.push((counts.clone(), vec![0.0, 1.0, third], ys));
+        }
+    }
+    // Two regimes that take turns, always and all but always: the regime the
+    // third row is likeliest in is reached, by a mass that is all but none.
+    let two = vec![0.0, 40.0];
+    let turns = vec![0.0, 10.0, 10.0, 0.0];
+    cases.push((turns, two.clone(), vec![25.73, 39.95, 29.5, 14.0]));
+    let nearly = vec![1e-108, 1.0, 1.0, 1e-250];
+    cases.push((nearly, two.clone(), vec![32.9, 40.9, 35.6]));
+    let nearly = vec![1e-159, 1.0, 1.0, 1e-250];
+    cases.push((nearly, two, vec![34.9, 38.7, 29.2, 33.8, 30.3]));
+    for (counts, coef, ys) in cases {
+        let k = coef.len();
+        // An intercept alone, unit variances.
+        let mut c = cfg(k, 0, sc(true, 0, vec![true], false), true);
+        c.transition_prior = 0.0;
+        let var = vec![1.0; k];
+        let mut m = Hmm::new(c).unwrap();
+        m.a.clone_from(&counts);
+        let n = ys.len();
+        let rows: Vec<Row> = ys
+            .iter()
+            .enumerate()
+            .map(|(t, y)| (vec![1.0], *y, 1.0 + 0.5 * t as f64))
+            .collect();
+        let pi = m.transition();
+        let dl = SwitchingCfg::stat_len(1);
+        // Every path `s(0) .. s(n)` in base `k`, `s(0)` the start.
+        let path = |code: usize, t: usize| code / k.pow(t as u32) % k;
+        let logs: Vec<f64> = (0..k.pow(n as u32 + 1))
+            .map(|code| {
+                let start = -(k as f64).ln();
+                (0..n).fold(start, |sum, t| {
+                    let l = path(code, t + 1);
+                    // About the first regime's density, at mean 0.
+                    let density = coef[l] * (ys[t] - 0.5 * coef[l]);
+                    sum + pi[path(code, t) * k + l].ln() + density
+                })
+            })
+            .collect();
+        let top = logs.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+        let total: f64 = logs.iter().map(|v| (v - top).exp()).sum();
+        let (mut want_s, mut want_t) = (vec![0.0; k * dl], vec![0.0; k * k]);
+        for (code, v) in logs.iter().enumerate() {
+            let share = (v - top).exp() / total;
+            for (t, (z, y, w)) in rows.iter().enumerate() {
+                let l = path(code, t + 1);
+                add_stat(&mut want_s[l * dl..(l + 1) * dl], z, *y, w * share);
+                want_t[path(code, t) * k + l] += w * share;
+            }
+        }
+        let what = format!("{counts:?} {coef:?} {ys:?}");
+        let (mut stats, mut trans) = (vec![0.0; k * dl], vec![0.0; k * k]);
+        let ll = m
+            .sw_forward_backward(&held(&rows), &coef, &var, 0.0, &mut stats, &mut trans)
+            .unwrap_or_else(|| panic!("{what}: no evidence"));
+        let first = |y: &f64| -0.5 * ((2.0 * std::f64::consts::PI).ln() + y * y);
+        let want = top + total.ln() + ys.iter().map(first).sum::<f64>();
+        assert!(
+            (ll - want).abs() <= 1e-12 * want.abs(),
+            "{what}: {ll} {want}"
+        );
+        // `rel`'s maximum passes over a NaN.
+        assert!(
+            stats.iter().chain(&trans).all(|v| v.is_finite()),
+            "{what}: {stats:?} {trans:?}"
+        );
+        assert!(rel(&stats, &want_s) < 1e-11, "{what}: {stats:?} {want_s:?}");
+        assert!(rel(&trans, &want_t) < 1e-11, "{what}: {trans:?} {want_t:?}");
+    }
+}
+
+/// The pass gives up where a row has no density, or one that is no number,
+/// and at no row that has one.
+#[test]
+fn the_starts_pass_gives_up_only_where_a_row_has_no_density() {
+    let m = Hmm::new(cfg(2, 0, sc(true, 0, vec![true], false), true)).unwrap();
+    let dl = SwitchingCfg::stat_len(1);
+    let pass = |ys: &[f64], coef: [f64; 2]| {
+        let rows: Vec<Row> = ys.iter().map(|&y| (vec![1.0], y, 1.0)).collect();
+        let (mut stats, mut trans) = (vec![0.0; 2 * dl], vec![0.0; 4]);
+        m.sw_forward_backward(&held(&rows), &coef, &[1.0; 2], 0.0, &mut stats, &mut trans)
+    };
+    assert!(pass(&[0.5, 1e150], [0.0, 1.0]).is_some_and(f64::is_finite));
+    let far = pass(&[0.5, 1e200], [0.0, 1.0]);
+    assert_eq!(far, None, "its square is no double");
+    // At the last row, and at one with a row after it.
+    for ys in [&[0.5][..], &[0.5, 0.5]] {
+        assert_eq!(pass(ys, [0.0, f64::NAN]), None, "{ys:?}");
+    }
+}

@@ -1,0 +1,10 @@
+[[tolerated]]
+file = "crates/rheon-cli/src/main.rs"
+function = "bound_allocator"
+mutation = "replace bound_allocator with ()"
+line_has = "unsafe { mi_option_set_default(MI_OPTION_PURGE_DELAY, 0) };"
+kind = "test-build"
+why = """the body is compiled on Windows alone, so a mutation run on Linux \
+builds the empty function beside it. On Windows \
+`the_purge_delay_index_is_the_purge_delay` reads the delay back as 0 after \
+calling it"""

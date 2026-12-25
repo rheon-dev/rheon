@@ -1876,6 +1876,37 @@ functions or window operators, outside the `Moves:` grammar.
   bytes (multinomial) against 6,536 (Gaussian), and categorical at 80 slots
   13,207; under `window_size` the stored copies are the `"diag"` shape's at
   the same width.
+- **`hmm` can seed its regimes in units of each feature's spread:
+  `init_metric="spread"`** (PLAN 906). The start parts the first `warm_rows`
+  rows by their distances. In the features' own units, which stay the default
+  (`"raw"`), the feature in the largest unit decides the regimes whether or
+  not it tells them apart. `"spread"` divides each by its weighted standard
+  deviation over those rows, and one that is constant there counts for
+  nothing. The regimes' means and covariances are the raw rows' either way.
+  Refused with `means` and `covs`, where nothing is seeded, and with a
+  `target`, whose regimes start from fits of it.
+  - Neither is better on every stream. Two regimes 3 standard deviations
+    apart in one feature were tried beside others that tell nothing, on 16
+    streams of 8,000 rows a kind at the default warm-up. The figures are the
+    mean share of a regime's rows put in it after the warm-up, where 0.5 is
+    chance:
+
+    | beside the feature that tells them apart | `"raw"` | `"spread"` |
+    |---|---|---|
+    | noise in the same unit | 0.963 | 0.963 |
+    | noise 3 or 1,000 times as wide | 0.507 | 0.963 |
+    | four of noise, the same unit | 0.963 | 0.933 |
+    | nine of noise, the same unit | 0.963 | 0.672 |
+    | noise in the same unit, a regime with a fifth of the rows | 0.921 | 0.868 |
+    | a 0/1 feature | 0.963 | 0.516 |
+    | a feature of spread 0.01 with one value of 1 | 0.954 | 0.500 |
+
+    Dividing by the spread also takes away the width a feature has because it
+    tells the regimes apart. A 0/1 feature parts with nothing left over, so it
+    takes the partition.
+  - The setting costs 121 bytes in each group that still holds its first rows,
+    or 13 beside another optional setting, and none once the group has started.
+
 - **`hmm` takes a target: Markov-switching regression and autoregression
   (PLAN 806).** `rp.spec.hmm(..., target="y")` regresses `y` within each
   of `n_components` regimes on an intercept (`fit_intercept`), the
@@ -1888,7 +1919,9 @@ functions or window operators, outside the `Moves:` grammar.
   statistics, kept as their expectation given the regime now, then a ridge
   (`precision_prior`) and a prior variance worth `prior_rows` rows
   (default 1) in the M-step. Without `coefs` and `variances` it fits its
-  first `warm_rows` learned rows by batch EM to convergence first; with
+  first `warm_rows` learned rows by batch EM to convergence first, each row
+  weighed over the paths of the chain, also where its likeliest regime is
+  one the chain can hardly be in; with
   them and `learn=False` it filters at them. A new field `pred_<t>`, the
   regime means weighted by `predicted_state<j>`, is read before the row;
   `coef` holds each regime's coefficients, then its variance. Against
@@ -2205,6 +2238,44 @@ functions or window operators, outside the `Moves:` grammar.
   and 132 deviations, the exact edges to 1e-9 (60-digit arithmetic). 2.2.0 has
   both. Elsewhere a flag moves only where `|lm|` is within rounding of its
   edge. Moves: `realized.lm_jump_*`.
+
+- **`quantile` no longer runs away after a lasting shift of a feature that
+  varied before it** (PLAN 1017). After one feature moved by 100 of its
+  deviations for good, at a half-life of 500 rows and the default cadence, 30
+  of 40 streams reached errors past 500, up to 2e14, in 2.2.0 too. None does
+  now, and the largest error in the 3,000 rows after the shift is 1.1 at the
+  median stream and 3.3 at the worst, in units of the target whose noise is
+  0.5. It took three or more rows to a solve, so a stream solved on every row
+  was safe: one under `max_rows_between_solves=1`, and one with no half-life
+  or under `lam` unless `solve_every` is set. A feature with one value until
+  it moves, an indicator that turns on for good, is not cured by this and
+  still throws the fit at every cadence (PLAN 1129).
+  - A row outside the smoothing band steps the fit by its side alone, and the
+    step was held to that row's residual, so that the next solve brings the row
+    at most to its target. But all rows between two solves are scored at one
+    fit, and the solve takes the sum of their steps. After such a shift they
+    are nearly the same row over again, so `m` of them moved the fit `m` times
+    as far as one may, and its error there became `1 - m` times itself: -9 a
+    solve at ten rows, -2 at three.
+  - A step is now held to what the rows since the last solve have left of its
+    row's residual, read at the fit the sums already solve to, and is 0 once
+    that fit is past the row's target. It is read only where the row's own
+    step, repeated over the weight learned since the last solve, would pass
+    the target. `huber` and `expectile` do not have the fault, at shifts of 100
+    and 10,000 deviations and up to 50 rows a solve: each of their rows brings
+    its curvature with its step. `glm` did not show it at shifts up to 100 and
+    was not measured past them.
+  - A stream keeps its bits up to its first row whose step is shortened, and
+    every stream solved on every row keeps them all. On streams with no shift
+    the rule still takes hold where a few rows of high leverage come between
+    two solves: at half-lives of 50 rows to none and several rows a solve (the
+    default under a finite half-life; with none, only where `solve_every` is
+    set), in 19 of 256 streams of normal features at equal weights, 37 of 256
+    at log-normal ones and 190 of 256 of heavy-tailed features. The mean
+    distance from the true quantile is 0.995 to 1.003 times what it was in each
+    of 240 cells of such streams.
+  - A saved state goes on under the new rule. Moves: `quantile.*`.
+
 - **A row of weight 0 that begins a session no longer reads a `settled_frac`
   below 0, and a restarted parent no longer hands its coefficients down early**
   (PLAN 1033). Both are under `embargo` with `drift_action="reset"`, and 2.2.0
@@ -2653,17 +2724,55 @@ functions or window operators, outside the `Moves:` grammar.
   Moves: `ew_class.class` and `ew_class.p_*`, on rows that were withheld.
 
 - **`hmm` counts the transition of a row that a state out of reach fits
-  best.** With a transition of exactly 0 the chain can be unable to enter a
-  state on a row. Where that state's density was over 745 nats above those of
-  the states in reach, theirs came to 0 beside it in the count of transitions.
-  The states, the posterior and `weight_sum` took the row, and the counts did
-  not. The densities are now compared among the states in reach, as the
-  posterior and the smoother compare them. A regression with regimes
-  (`target`) gave up its start's fit on such a row, counted in
-  `solve_failures`, and now fits it. Under 745 nats the counts were
-  right, and move by their last bits at most. A saved state loads as before and
-  counts so from its next row; what it missed is not made good.
-  Moves: `hmm.*`, where a transition is exactly 0.
+  best.** With a transition of exactly 0, or one so
+  small that the chance of the state comes to 0 in doubles, the chain cannot
+  enter a state on a row. Where that state's density was about 745 nats above
+  those of the states in reach, theirs came to 0 beside it in the count of
+  transitions; from about 708 nats they lost digits. Both figures are for a
+  row of weight 1 whose states in reach have chances near 1, and a small
+  weight or chance lowers them by its logarithm. The states, the posterior and
+  `weight_sum` took the row, and the counts did not. The densities are now
+  compared among the states in reach, as the posterior and the smoother
+  compare them. Every release from 1.0.0 has the fault: with states at 0, 1
+  and 1000 and no way into the third, rows at 1000 taught the second state's
+  transitions nothing. Short of those depths the counts were right, and move
+  by their last bits at most, on rows a state out of reach fits best. Every
+  other row keeps its bits.
+  - A model saved by any earlier release loads and continues from all it
+    holds: its counts, states and filter. It counts such rows from its load
+    on, so its transition chances then differ from what that release would
+    have given. Nothing restarts, and rows missed before the save stay missed.
+
+  Moves: `hmm.*`, where a transition is exactly 0 or next to it.
+
+- **`dist_fit`'s `pit` is 0 or 1 at a value enormously far out, not null.** For
+  `family="skewt"` at more than 100,000 degrees of freedom the distribution
+  function is read from a series whose `x⁷` passes the largest double from
+  about `1e44` scales out, and `pit` alone was null, the row's
+  `withheld_reason` reading `"infinite"`. The tail there is below the least double, as
+  it is from 40 scales on. In 2.2.0 as well.
+  Without `resolution` the fit does not read the distribution function and
+  does not change.
+
+- **The incomplete beta function keeps its digits where `x^a (1 − x)^b` is
+  under the least normal double.** `I_x(a, b)` is that product over `B(a, b)`
+  times a continued fraction. With both shapes large the product can be
+  subnormal while `1/B(a, b)`, up to `1e308`, brings the value back; the
+  digits the product had lost were not noticed. At `a = 1500`, `b = 140`,
+  `x = 0.6762171705881522` it gave `3.19e-118` for `2.37e-118`. On a grid of
+  5,924 points at shapes from 140 to 2,000 the worst error was 0.35 of the
+  value and is now `1.0e-12`, against the function's series in mpmath at 50
+  and 100 digits. The grid takes the mean, up to 60 standard deviations either
+  side, and both sides of the underflow.
+  - A value can move only where it is under about `2.2e-308 / (a B(a, b))`:
+    `1e-225` with both shapes at 140, `3e-9` at 500; those over `1e-9` moved
+    in their last digits. The F test's p-values read it. Student's t, whose
+    second shape is a half, moves only under `1e-305`.
+  - Still wrong at enormous shapes, as in 2.2.0. The continued fraction stops
+    at its cap of terms and does not say so, and a side of it is chosen by an
+    `x` that has rounded to 1. `student_t_sf(20, df)` is 0.5 at `df = 1e20`,
+    where the tail is `2.8e-89`. `betainc(a, a, 0.5)` is 0.5045 at `a = 1e14`,
+    and is off by about `3e-16` of itself times the shape below that.
 
 - **`dist_fit` serves positive data rounded to a step far below its level.**
   With a `resolution`, the `lognormal`, `gamma` and `weibull` families judge
@@ -4096,6 +4205,12 @@ functions or window operators, outside the `Moves:` grammar.
   components), `ccipca` 10% slower at 8 columns and 2 components and within
   2%, or up to 6% faster, elsewhere, `oja` 1% to 12% faster. The state is the
   same size. x86 was not timed.
+
+- **`quantile` checks a row's step against the rows since the last solve**
+  (PLAN 1017), which costs a row 0.2% to 0.5% more instructions at 1 to 50
+  features, and no state. Reading what is left of the residual at every row
+  outside the band cost 0.5% to 1.5%, so it is read where the steps could have
+  passed the row's target.
 
 - **`quantile` pays for the level it serves** (PLAN 889). Every prediction
   reads the level from the residuals of the rows learned: after the first rows

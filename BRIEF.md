@@ -1,11 +1,11 @@
-# Brief: find and settle surviving mutants, batch FB
+# Brief: find and settle surviving mutants, batch FI
 
-This file is the session's instructions, and `survivors-fb.txt` its input, with `strip_tests.py` as a tool. Delete all three, and `caught-fb.txt`,
+This file is the session's instructions, and `survivors-fi.txt` its input, with `strip_tests.py` as a tool. Delete all three, and `caught-fi.txt`,
 in the branch's last commit; they are not for merging.
 
 `cargo mutants` changes one operator at a time and runs the tests; a change that no test notices is a
 survivor. Each needs a test that fails when the change is made, or a proof that no input can tell the two
-apart. All must be settled before release 2.3.0. `survivors-fb.txt` lists 117 mutants that NO run has
+apart. All must be settled before release 2.3.0. `survivors-fi.txt` lists 97 mutants that NO run has
 tested yet, so most of them will be caught by the tests in place: this session finds the survivors itself, by the steps
 below, then settles them. Measure the first run and choose the size of the next from it, at about 15 minutes a run. A coordinator reviews this branch, merges it, and
 alone runs the full gate and pushes `main`. The earlier batches of this branch are received; keep their tests as they are. Twenty-five other sessions have other files.
@@ -19,10 +19,10 @@ and mutation traps; commits `97206bfc5` and `35fe48c66` for the pattern.
 
 ## The files, in this order
 
-`crates/rheon-core/src/`: `glm.rs` 20, `realized/series.rs` 18, `ensemble/bagging.rs` 17, `ensemble/boosting.rs` 9, `marglag.rs` 2, `ordinal.rs` 2; then `crates/rheon-polars/src/spec/`: `count_caps.rs` 22, `pinned.rs` 16, `diagnostics.rs` 8, `models.rs` 3;
-all under `crates/rheon-core/src/`. Take a module at a time, in the list's order. Line numbers are those of this branch, which now stands on the merged branch at 2729c17f1: fetch and reset to it before you start. Other sessions may have settled known survivors in
+`crates/rheon-core/src/hmm.rs` 61, `hmm/options.rs` 32, `hmm/factor.rs` 3 and `crates/rheon-polars/src/stream/model_cfgs.rs` 1;
+all under `crates/rheon-core/src/`. Take a module at a time, in the list's order. Line numbers are those of this branch, which now stands on the merged branch at 3e3c692ca: fetch and reset to it before you start. Other sessions may have settled known survivors in
 these modules: none is in this list. Put your tests in files of your own.
-No gap is known here. The code is new (PLAN 1041, 1062, 1114, 1115, 1118) and came with tests of its own: run those first. For the rheon-polars files read `rheon-polars` for `rheon-core` in the commands below, and run a mutant against `crates/rheon-polars/tests/` too (leave out `--cargo-arg=--lib`) before you call it a survivor. A mutant whose text is already in `scripts/mutants_equivalent/` or `scripts/mutants_tolerated/` needs only a check that the reason still holds. `scratch.rs` has a test that refuses `.borrow_mut()` in any source file, tests included: use a `Cell`. Rust is 1.101.0 now. New test files end in
+The new lines are the count of transitions among the states in reach (PLAN 1059, held by `hmm/tests_counts.rs` and `tests_reach.rs`) and the start in units of spread (`init_metric`, PLAN 906, held by `hmm/tests_seed.rs`). New test files end in
 `_tests.rs`.
 
 ## Which still survive
@@ -39,12 +39,12 @@ No gap is known here. The code is new (PLAN 1041, 1062, 1114, 1115, 1118) and ca
      --profile mutants --baseline skip --timeout 120 -j 2 --cargo-arg=--lib --output /tmp/out-NAME -- NAME::
    ```
 
-   Two jobs, no more: four run out of memory, and a build killed for memory reads as "unviable". cargo-mutants may add
-   a few "delete field" mutants nobody asked for; pass over them.
+   Two jobs, no more: four run out of memory, and a build killed for memory reads as "unviable". A "delete field" mutant counts like any other: settle every one
+   you see, on your list or not.
    **A run is worth something only if its tests ran.** Two filters after `--`, or a misspelt one, make cargo test refuse or run
    nothing, and every mutant then reads as caught or as missed. Run the same command without a mutant first and see the number
    of tests; afterwards no log of a caught mutant may lack a failing test (`grep -L 'test result: FAILED' .../log/*`).
-4. Move the caught ones to `caught-fb.txt` at the root, keep those still missed in `survivors-fb.txt`, and push, so that a
+4. Move the caught ones to `caught-fi.txt` at the root, keep those still missed in `survivors-fi.txt`, and push, so that a
    restart repeats nothing.
 5. A mutant missed by the module's own tests may be caught by another. Before writing a test, make the
    mutation by hand and run `cargo test -p rheon-core --lib`; several mutants can share one such run only

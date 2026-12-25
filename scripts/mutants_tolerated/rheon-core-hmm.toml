@@ -80,23 +80,3 @@ kind = "rounding"
 why = """the start is uniform either way, and its size cancels in the first row's ratios: \
 the statistics differ only in their rounding, 1.2e-16 of the largest at three \
 regimes, and not at all at two"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/hmm/switching.rs"
-function = "Hmm::sw_forward_backward"
-mutation = "replace > with >="
-line_has = "if xs > 0.0 {"
-kind = "tie"
-why = """differs only where `xs` is exactly 0, by underflow, which needs a transition \
-of 0 or near 1e-300: only `tvtp` gives one, where `trans` is not read and the row's \
-statistics are NaN in both forms"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/hmm/switching.rs"
-function = "Hmm::sw_forward_backward"
-mutation = "replace > with >="
-line_has = "if ns > 0.0 {"
-kind = "tie"
-why = """differs only where `ns` is exactly 0, by underflow, which needs a transition \
-of 0 or near 1e-300: only `tvtp` gives one, where `trans` is not read and the row's \
-statistics are NaN in both forms"""

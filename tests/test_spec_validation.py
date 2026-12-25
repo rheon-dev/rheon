@@ -576,6 +576,17 @@ IGNORED = [
     ),
     (
         rp.spec.hmm,
+        dict(**_HMM, **_GIVEN, init_metric="spread"),
+        'spec "m": init_metric does not apply when means and covs are given',
+    ),
+    (
+        rp.spec.hmm,
+        dict(**_HMM, target="s2", init_metric="raw"),
+        'spec "m": init_metric does not apply with a target: the regimes of a regression start '
+        "from fits of the target, not from distances between rows of features.",
+    ),
+    (
+        rp.spec.hmm,
         dict(**_HMM, **_GIVEN, seed=3),
         'spec "m": seed does not apply when means and covs are given',
     ),

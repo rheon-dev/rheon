@@ -3068,6 +3068,7 @@ CASES: list[Case] = [
             "transition_prior": 0.5,
             "warm_rows": 40,
             "init": "first",
+            "init_metric": "spread",
             "seed": 3,
             "prior_rows": 1.5,
         },

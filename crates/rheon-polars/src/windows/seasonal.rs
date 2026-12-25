@@ -271,3 +271,7 @@ pub(super) fn query_zero_weight(
 #[cfg(test)]
 #[path = "seasonal_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "seasonal_fit_tests.rs"]
+mod fit_tests;

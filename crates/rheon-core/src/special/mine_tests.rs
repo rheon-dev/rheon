@@ -490,3 +490,44 @@ fn ln_gammainc_stops_at_its_cap() {
     // Where the series converges within the cap, as it was.
     assert!(super::ln_gammainc(1e6, 1e6 - 3e3).is_finite());
 }
+
+/// `(a, b, x, I_x(a, b), 1 − I_x(a, b))` where `xᵃ (1 − x)ᵇ` is below the
+/// least normal double and `1/B(a, b)` brings the density back into the
+/// doubles, but for the last two, where it is a normal double. By mpmath's
+/// `₂F₁` at 60 digits, the same to 40 of them at 120.
+const MPMATH_BETAINC: [(f64, f64, f64, f64, f64); 10] = [
+    (500.0, 500.0, 0.35, 1.380_699_440_957_540_2e-22, 1.0),
+    (374.0, 512.0, 0.695, 1.0, 1.876_142_464_691_002e-63),
+    (740.0, 362.0, 0.528, 2.024_056_542_900_136_5e-22, 1.0),
+    (202.0, 1337.0, 0.333, 1.0, 2.889_487_188_781_458e-74),
+    (400.0, 400.0, 0.168, 2.105_799_413_833_484_3e-103, 1.0),
+    (400.0, 400.0, 0.832, 1.0, 2.105_799_413_833_595_5e-103),
+    (1500.0, 1500.0, 0.4, 9.219_927_870_319_257e-29, 1.0),
+    (512.0, 374.0, 0.305, 1.876_142_464_690_883e-63, 1.0),
+    (300.0, 300.0, 0.3, 7.756_589_277_996_82e-25, 1.0),
+    (200.0, 5.0, 0.1, 4.606_735_190_500_051e-193, 1.0),
+];
+
+/// Shapes of some hundreds, far in either tail: the first four lost their
+/// digits, up to a fifth of the value, with both powers normal doubles and
+/// their product not.
+#[test]
+fn the_incomplete_beta_keeps_its_digits_where_its_powers_underflow() {
+    let near = |got: f64, want: f64| (got - want).abs() <= 2e-12 * want;
+    for (a, b, x, lower, upper) in MPMATH_BETAINC {
+        let what = format!("{a} {b} {x}");
+        let (i, c) = (betainc(a, b, x), beta_inc_c(a, b, x));
+        assert!(near(i, lower) && near(c, upper), "{what}: {i:e} {c:e}");
+        assert_eq!(BetaPair::new(a, b).pair(x), (i, c), "{what}");
+        let y = 1.0 - x;
+        let xy = super::beta::beta_inc_xy(a, b, x, y);
+        assert!(near(xy, lower), "{what}: {xy:e}");
+        // `y` is `1 − x` to the bit from one half up; under it the rounding
+        // of the difference is read `b` times over.
+        let yx = super::beta::beta_inc_xy(b, a, y, x);
+        assert!(
+            (yx - upper).abs() <= 1e-12 * upper * a.max(b),
+            "{what}: {yx:e}"
+        );
+    }
+}
