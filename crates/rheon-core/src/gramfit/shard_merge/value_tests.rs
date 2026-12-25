@@ -1108,10 +1108,10 @@ fn merged_audit_moments_are_those_of_all_the_values() {
             let (da, db) = (big(v.0) - mean_a.clone(), big(v.1) - mean_b.clone());
             let mut t = big(1.0);
             for _ in 0..pa {
-                t = t * da.clone();
+                t *= da.clone();
             }
             for _ in 0..pb {
-                t = t * db.clone();
+                t *= db.clone();
             }
             s + t
         })
@@ -1120,7 +1120,7 @@ fn merged_audit_moments_are_those_of_all_the_values() {
     let over = |v: Big, scale: f64, p: u32| {
         let mut d = big(1.0);
         for _ in 0..p {
-            d = d * big(scale);
+            d *= big(scale);
         }
         (v / d).to_f64().value()
     };

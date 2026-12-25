@@ -124,8 +124,8 @@ fn a_state_saved_without_gaps_is_moved_to_them() {
         let want = window(&TIMES, old, 12.0, 1, &[&[0.0][..]; 6]);
         // As saved before: the newer rows' times since `t_m`, no `last`.
         let mut was = want.clone();
-        for r in old..TIMES.len() {
-            was.time[r] = TIMES[r] - 4.0;
+        for (r, &t) in TIMES.iter().enumerate().skip(old) {
+            was.time[r] = t - 4.0;
         }
         was.last = f64::NAN;
         was.rebase();
