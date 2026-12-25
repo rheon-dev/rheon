@@ -114,3 +114,14 @@ mutation = "replace > with >="
 line_has = "let a = d - s;\n            if !(d > 0.0 && a > Self::DEFINITE * d) {"
 columns = [20]
 why = "as on the centred form's line: at `d = 0` the second clause refuses the pivot"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ar.rs"
+function = "<impl OnlineModel for Ar>::window_could_outgrow"
+mutation = "replace <impl OnlineModel for Ar>::window_could_outgrow -> Option<usize> with None"
+line_has = """fn window_could_outgrow(&self, rows: usize, growth: crate::WindowGrowth) -> Option<usize> {
+        self.fits"""
+why = """each fit is a one-target `EwRidge` with no `ridge_scale` and no \
+`prior_weight`, so it has one Gram that no row parts and keeps no own size: \
+every snapshot in its ring is one size, and `could_outgrow` answers `None` \
+for every fit, rows and growth"""
