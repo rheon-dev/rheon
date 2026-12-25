@@ -168,3 +168,19 @@ fn a_cadence_state_of_the_wrong_shape_or_numbers_is_unsound() {
         assert!(!s.sound(2, k), "case {i}");
     }
 }
+
+/// Each target is judged on its own means and spreads.
+#[test]
+fn each_target_is_judged_on_its_own_moments() {
+    let mut m = poisson(GlmLink::Log, true, 3);
+    // Targets 0 and 2 stand past the clip at their own means with no spread
+    // of their own, so hold none of their rows inside it; target 1's mean is
+    // within it, however its spread or the others' means lie.
+    m.beta = vec![vec![25.0, 10.0, 1.0]; 3];
+    m.x_mean = vec![1.0, 0.0, -1.0, 0.0, 2.0, 0.0];
+    m.x_square = vec![0.0, 0.0, 100.0, 0.0, 0.0, 0.0];
+    m.w_target = vec![100.0; 3];
+    for (j, want) in [(0, true), (1, false), (2, true)] {
+        assert_eq!(m.past_the_clip(j), want, "target {j}");
+    }
+}
