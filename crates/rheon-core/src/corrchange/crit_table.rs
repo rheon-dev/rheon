@@ -93,3 +93,7 @@ pub(super) fn monitor_crit(t: usize, gamma: usize, alpha: f64) -> f64 {
     let (yl, yh) = (read(lo), read(hi));
     yl + (yh - yl) * (x - xl) / (xh - xl)
 }
+
+#[cfg(test)]
+#[path = "crit_table_tests.rs"]
+mod tests;

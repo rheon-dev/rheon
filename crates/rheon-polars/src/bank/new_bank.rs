@@ -19,6 +19,7 @@ pub(super) fn refusals(specs: &[Spec], derived: &[SpecDerived]) -> Vec<String> {
     let mut out = Vec::new();
     for (si, spec) in specs.iter().enumerate() {
         out.extend(negative_ukf_beta(spec));
+        out.extend(indefinite_covariance_prior(spec));
         if let (Some((a, b)), Some(cmp)) = (derived[si].compare, spec.model.compares()) {
             out.extend(side_with_a_formula_target(spec, "a", cmp.a, &specs[a]));
             out.extend(side_with_a_formula_target(spec, "b", cmp.b, &specs[b]));
@@ -79,6 +80,19 @@ fn negative_ukf_beta(spec: &Spec) -> Option<String> {
             spec.name
         )
     })
+}
+
+/// An `hmm` spec whose `covariance_prior` has a covariance where a variance
+/// is 0 ([`rheon_core::HmmCfg::refuse_indefinite_prior`]): 2.2.0 took it,
+/// and `loglik` was null on every row but the first.
+fn indefinite_covariance_prior(spec: &Spec) -> Option<String> {
+    if !matches!(spec.model, crate::spec::ModelKind::Hmm { .. }) {
+        return None;
+    }
+    let cfg = crate::stream::hmm_cfg(spec).ok()?;
+    let mut no = rheon_core::Refusals::new();
+    no.take(cfg.refuse_indefinite_prior());
+    crate::spec::render_refusal(&spec.name, spec.model.kind_name(), &no).err()
 }
 
 /// A setting as a message shows it: none, or a name or a word in quotes.

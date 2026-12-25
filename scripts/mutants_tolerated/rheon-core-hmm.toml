@@ -1,0 +1,102 @@
+[[tolerated]]
+file = "crates/rheon-core/src/hmm/factor.rs"
+function = "EwFactor::update"
+mutation = "replace < with <="
+line_has = "// `comp::FORGOTTEN` (review 2026-11-23, REG-7).\n        if b > 0.0 && a < crate::comp::FORGOTTEN {"
+kind = "rounding"
+why = """the two part only at a history share of exactly 2^-52, where the step \
+from the row and the step from the mean part by at most 2 roundings, \
+2^-52 of the larger of |x| and |x - m| (400,000 random inputs)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hmm/factor.rs"
+function = "EwFactor::update_stabilized"
+mutation = "replace < with <="
+line_has = ");\n        if b > 0.0 && a < crate::comp::FORGOTTEN {"
+kind = "rounding"
+why = """the two part only at a history share of exactly 2^-52, where the step \
+from the row and the step from the mean part by at most 2 roundings, \
+2^-52 of the larger of |x| and |x - m| (400,000 random inputs)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hmm/factor.rs"
+function = "EwFactor::lift_sigma"
+mutation = "replace << with >>"
+line_has = "self.sigma *= f64::from_bits(u64::from(1023 + 2 * e) << 52);"
+kind = "loop"
+why = """the factor `4^e` reads as 0, so `sigma` is 0 from the first pass and \
+never reaches the floor the loop waits for"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hmm/switching.rs"
+function = "Hmm::sw_seed"
+mutation = "delete field switching from struct SwitchingCfg expression"
+line_has = "switching: vec![true; m],"
+kind = "below-error"
+why = """the pooled fit has one regime, so a term that is shared is the same unknown in \
+another order: the coefficients move by at most 4.8e-14 of their size over 2,000 \
+well-conditioned problems of three terms; where two regressors are collinear to the \
+ridge's rounding, the order decides which digits are lost, or whether the system \
+factors, in either form alike"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hmm/switching.rs"
+function = "Hmm::sw_seed"
+mutation = "replace * with /"
+line_has = "let tol = 1e3 * f64::EPSILON * (1.0 + ll.abs());"
+columns = [42]
+kind = "below-error"
+why = """the tighter stop runs up to 66 more iterations of the seeding's EM where it is \
+slow: the coefficients and variances are within 2.3e-9 of their size over 14 streams \
+of 72 to 288 rows (a port of the recursion), and the stop leaves its own error of \
+that order"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hmm/switching.rs"
+function = "Hmm::sw_seed"
+mutation = "replace + with *"
+line_has = "let tol = 1e3 * f64::EPSILON * (1.0 + ll.abs());"
+kind = "below-error"
+why = """the 1 is a part of 1/|ll| of the stop, so the two stops are all but equal wherever \
+the likelihood is large: none of 14 streams of 72 to 288 rows (a port of the \
+recursion) stops elsewhere, and the seeding test's shapes stay within 7.5e-14"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hmm/switching.rs"
+function = "Hmm::sw_replay"
+mutation = "replace / with %"
+line_has = "self.p.iter_mut().for_each(|v| *v = 1.0 / k as f64);"
+kind = "rounding"
+why = """the start is uniform either way, and its size cancels in the first row's ratios: \
+the statistics differ only in their rounding, 1.2e-16 of the largest at three \
+regimes, and not at all at two"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hmm/switching.rs"
+function = "Hmm::sw_replay"
+mutation = "replace / with *"
+line_has = "self.p.iter_mut().for_each(|v| *v = 1.0 / k as f64);"
+kind = "rounding"
+why = """the start is uniform either way, and its size cancels in the first row's ratios: \
+the statistics differ only in their rounding, 1.2e-16 of the largest at three \
+regimes, and not at all at two"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hmm/switching.rs"
+function = "Hmm::sw_forward_backward"
+mutation = "replace > with >="
+line_has = "if xs > 0.0 {"
+kind = "tie"
+why = """differs only where `xs` is exactly 0, by underflow, which needs a transition \
+of 0 or near 1e-300: only `tvtp` gives one, where `trans` is not read and the row's \
+statistics are NaN in both forms"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hmm/switching.rs"
+function = "Hmm::sw_forward_backward"
+mutation = "replace > with >="
+line_has = "if ns > 0.0 {"
+kind = "tie"
+why = """differs only where `ns` is exactly 0, by underflow, which needs a transition \
+of 0 or near 1e-300: only `tvtp` gives one, where `trans` is not read and the row's \
+statistics are NaN in both forms"""

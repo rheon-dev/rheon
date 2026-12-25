@@ -46,3 +46,17 @@ line_has = """
 fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
                 Ok(None)"""
 why = """`Self::Value` is an `Option`, whose default is the `None` written"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/humanfloat.rs"
+function = "vec_opt_vec_vec_f64_or_tag::deserialize::<impl serde::de::DeserializeSeed<'de> for One>::deserialize::<impl serde::de::Visitor<'de> for Opt>::visit_none"
+mutation = "replace vec_opt_vec_vec_f64_or_tag::deserialize::<impl serde::de::DeserializeSeed<'de> for One>::deserialize::<impl serde::de::Visitor<'de> for Opt>::visit_none -> Result<Self::Value, E> with Ok(Default::default())"
+line_has = "Ok(None)"
+why = "`Option::default()` is `None`, which is what the visitor returns"
+
+[[equivalent]]
+file = "crates/rheon-core/src/humanfloat.rs"
+function = "vec_opt_vec_vec_f64_or_tag::deserialize::<impl serde::de::DeserializeSeed<'de> for One>::deserialize::<impl serde::de::Visitor<'de> for Opt>::visit_unit"
+mutation = "replace vec_opt_vec_vec_f64_or_tag::deserialize::<impl serde::de::DeserializeSeed<'de> for One>::deserialize::<impl serde::de::Visitor<'de> for Opt>::visit_unit -> Result<Self::Value, E> with Ok(Default::default())"
+line_has = "Ok(None)"
+why = "`Option::default()` is `None`, which is what the visitor returns"

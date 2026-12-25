@@ -2186,3 +2186,7 @@ mod adaptive_radius_tests;
 #[cfg(test)]
 #[path = "hoeffding_tree_regressor/drift_tests.rs"]
 mod drift_tests;
+
+#[cfg(test)]
+#[path = "hoeffding_tree_regressor/cap_rule_tests.rs"]
+mod cap_rule_tests;

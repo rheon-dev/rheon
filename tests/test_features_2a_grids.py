@@ -355,10 +355,14 @@ def test_forecast_comparison_and_special_fifty_seeds():
         y = d[1:]
         H = np.column_stack([np.ones(len(y)), d[:-1]])
         Z = H * y[:, None]
-        S = S_hac_simple(Z, nlags=3, weights_func=weights_bartlett)
+        S = S_hac_simple(Z - Z.mean(axis=0), nlags=3, weights_func=weights_bartlett)
         zs = Z.sum(axis=0)
         want_gw = float(zs @ np.linalg.solve(S, zs))
-        want_gwp = float(sp_stats.chi2.sf(want_gw, df=2))
+        # Sun's (2014) scaled F for the fixed-b limit at two instruments.
+        ratio = 4 / len(y)
+        a = ratio * 5 / 3
+        kappa = (np.exp(a) + 1 + a) / 2
+        want_gwp = float(sp_stats.f.sf(want_gw / (2 * kappa), 2, np.ceil(1.5 / ratio) - 1))
         gw_err.append(
             max(
                 abs(gw["gw"][0] - want_gw) / max(1.0, abs(want_gw)),

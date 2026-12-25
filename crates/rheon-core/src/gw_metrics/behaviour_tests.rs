@@ -3,8 +3,9 @@
 
 use super::*;
 
-/// The state is `(lags + 1) q² + q lags + q + ring + 3` words of 8 bytes, the
-/// ring `instrument_lags + horizon − 1` differentials, none without
+/// The state is `(lags + 1) q² + q lags + q + ring + 3` words of 8 bytes, and
+/// `q` more where `lags > 0`, for the first scores summed by their weights. The
+/// ring is `instrument_lags + horizon − 1` differentials, none without
 /// instrument lags; the default cap is 256 KiB.
 #[test]
 fn the_state_bytes_are_the_words_the_state_holds() {
@@ -16,7 +17,8 @@ fn the_state_bytes_are_the_words_the_state_holds() {
         (7, 10, 4, 2),
     ] {
         let ring = if il > 0 { il + horizon - 1 } else { 0 };
-        let words = (lags + 1) * q * q + q * lags + q + ring + 3;
+        let heads = if lags > 0 { q } else { 0 };
+        let words = (lags + 1) * q * q + q * lags + q + heads + ring + 3;
         assert_eq!(
             gw_checked_state_bytes(q, lags, il, horizon),
             Some(8 * words as u64),

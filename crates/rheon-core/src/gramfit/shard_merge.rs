@@ -3042,3 +3042,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "shard_merge/value_tests.rs"]
+mod value_tests;

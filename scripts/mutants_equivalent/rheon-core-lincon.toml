@@ -28,3 +28,46 @@ mutation = "replace + with *"
 line_has = "for (j, &xj) in x.iter().enumerate().skip(i + 1) {"
 why = """from `i` it also takes off `r_ii · x_i`, and both callers hand in `x` \
 zeroed for this solve, so `x_i` is still +0: nothing is taken off"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lincon.rs"
+function = "LinearConstraints::validate"
+mutation = "replace > with >="
+line_has = "let mut shape_ok = q > 0 && q <= n_features && self.rhs.len() == q;"
+why = """they part at `q = 0` alone, already refused, where the checks let \
+through look at rows there are none of: the same refusals"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lincon.rs"
+function = "LinearConstraints::validate"
+mutation = "replace > with >="
+line_has = "if unit_rows.len() == q && q > 1 {"
+why = """they part at `q = 1` alone, where one row of unit norm has rank 1 \
+(1 is far above the tolerance), so nothing is refused either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lincon.rs"
+function = "orthonormalize_whitened"
+mutation = "replace > with >="
+line_has = "if !(norm > 0.0 && norm.is_finite()) {"
+why = """they part at a zero column alone, whose unit column is then `0 · inf`, \
+NaN: every pivot after it is NaN and refused, and a lone column's `W` is \
+not finite and refused, so `None` either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lincon.rs"
+function = "orthonormalize_whitened"
+mutation = "replace * with /"
+line_has = "m_hat[b * q + a] = dot;"
+why = """the upper triangle of `M̂`, which nothing reads: the factorization \
+takes the lower triangle (`rung_entry`) and `carries_no_digit` the diagonal; \
+`b / q + a = a` writes there too"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lincon.rs"
+function = "orthonormalize_whitened"
+mutation = "replace > with >="
+line_has = "if q > 1 {"
+columns = [10]
+why = """they part at `q = 1` alone, where `M̂` is `[1]`: it factorizes with \
+no jitter and keeps every digit, so the check passes either way"""

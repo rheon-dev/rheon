@@ -2202,6 +2202,12 @@ fn truncated_parts(
     Some((w, q))
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How often [`stamp_slot`] searched, rather than answer "the back".
+    static SLOT_SEARCHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Where a row stamped `key` goes among a window's rows kept oldest first
 /// by `stamps`: after every row not younger than it. The back, but for a
 /// row learned after rows younger than it (PLAN 670), which the window
@@ -2209,6 +2215,8 @@ fn truncated_parts(
 pub(crate) fn stamp_slot(stamps: &std::collections::VecDeque<Stamp>, key: Stamp) -> usize {
     match stamps.back() {
         Some(&last) if key.cmp_span(last, 0.0) == Ordering::Less => {
+            #[cfg(test)]
+            SLOT_SEARCHES.with(|c| c.set(c.get() + 1));
             stamps.partition_point(|&s| s.cmp_span(key, 0.0) != Ordering::Greater)
         }
         _ => stamps.len(),
@@ -5113,6 +5121,536 @@ mod tests {
                 }
             }
             assert!(seen.0 > 1500 && seen.1 > 20, "{seen:?}");
+        }
+    }
+
+    /// A read's key carries the decay factor it was taken at, and says
+    /// whether it found the ring emptied.
+    #[test]
+    fn a_cut_key_carries_its_factor_and_whether_it_is_empty() {
+        let key = CutKey::UNMOVED.with_lam(0.5);
+        assert!(key.same_lam(0.5));
+        assert!(!key.same_lam(0.25));
+        assert!(!key.is_empty());
+        assert!(!CutKey::UNMOVED.is_empty());
+        assert!(CutKey::EMPTIED.is_empty());
+    }
+
+    /// The edge set after building is the edge the ring reads by.
+    #[test]
+    fn a_rings_edge_is_set_after_building() {
+        let mut r: Snapshots<usize> = Snapshots::new(5.0, 1).unwrap();
+        for closed in [WindowClosed::Both, WindowClosed::Right] {
+            r.set_closed(closed);
+            assert_eq!(r.edge(), closed);
+        }
+    }
+
+    /// A ring is written as the fields it holds, in the positional form as
+    /// in the named one: with and without a read having emptied it, and with
+    /// and without a newest learned stamp apart from the newest snapshot's,
+    /// each reads back as it was and is written again byte for byte.
+    #[test]
+    fn a_ring_is_written_with_the_fields_it_holds() {
+        let mut r: Snapshots<usize> = Snapshots::new(6.0, 1).unwrap();
+        r.offer(0.0, || 1);
+        for emptied in [false, true] {
+            for learned in [None, Some(Stamp::from(3.0))] {
+                r.emptied = emptied;
+                r.newest_learned = learned;
+                let case = format!("emptied {emptied}, learned {learned:?}");
+                for named in [false, true] {
+                    let write = |r: &Snapshots<usize>| {
+                        if named {
+                            rmp_serde::to_vec_named(r).unwrap()
+                        } else {
+                            rmp_serde::to_vec(r).unwrap()
+                        }
+                    };
+                    let bytes = write(&r);
+                    let back: Snapshots<usize> =
+                        rmp_serde::from_slice(&bytes).unwrap_or_else(|e| panic!("{case}: {e}"));
+                    assert_eq!(
+                        (back.emptied, back.newest_learned),
+                        (emptied, learned),
+                        "{case}"
+                    );
+                    assert_eq!(write(&back), bytes, "{case}");
+                }
+            }
+        }
+    }
+
+    /// A row is reported as taken for a snapshot exactly on the rows the
+    /// ring keeps one for: every third row here, and none once a refusing
+    /// budget stops the ring, on a row that was due.
+    #[test]
+    fn a_ring_says_whether_the_last_row_took_a_snapshot() {
+        let mut r: Snapshots<usize> = Snapshots::new(1e9, 3).unwrap();
+        r.set_budget(Some(WindowBudget::Refuse(TEN)));
+        let mut clock = 0.0;
+        let mut taken = Vec::new();
+        for i in 0..40 {
+            let before = r.len();
+            r.learn(&mut clock, 1.0, || i);
+            assert_eq!(r.took_last(), r.len() > before, "row {i}");
+            taken.push(r.took_last());
+        }
+        assert_eq!(taken[..7], [true, false, false, true, false, false, true]);
+        // Ten snapshots of eight bytes fit; the eleventh, on row 30, does
+        // not.
+        assert!(r.over_budget().is_some());
+        assert_eq!(taken.iter().filter(|t| **t).count(), 10);
+    }
+
+    /// The running product is none before the first learned row, and the
+    /// product of its factors after.
+    #[test]
+    fn a_ring_has_no_running_product_before_its_first_row() {
+        let mut r: Snapshots<usize> = Snapshots::new(5.0, 1).unwrap();
+        assert_eq!(r.product(0), None);
+        let mut clock = 0.0;
+        r.learn_decayed(&mut clock, 1.0, &[0.5], || 0);
+        assert!(r.product(0).is_some());
+        assert_eq!(r.product(1), None, "one decay, one product");
+    }
+
+    /// A copy of the ring at a read's time holds the oldest snapshot still
+    /// inside the window, the boundary itself where it is inside and an
+    /// empty one where none is, whether made new or written over an earlier
+    /// copy.
+    #[test]
+    fn a_copy_cuts_at_the_oldest_snapshot_inside_the_window() {
+        let mut ring: Snapshots<usize> = Snapshots::new(10.0, 1).unwrap();
+        let mut old: Snapshots<usize> = Snapshots::new(10.0, 1).unwrap();
+        old.offer(100.0, || 7);
+        let empty: Snapshots<usize> = Snapshots::new(10.0, 1).unwrap();
+        for i in 0..5 {
+            ring.offer(f64::from(i), || 10 + i as usize);
+        }
+        // At 12.5 the snapshots at 0, 1 and 2 are a window old.
+        for (source, now, want) in [
+            (&ring, 1.0, 10),
+            (&ring, 12.5, 13),
+            (&ring, 50.0, 99),
+            (&empty, 50.0, 99),
+        ] {
+            let case = format!("now {now}, {} held", source.len());
+            let at = Stamp::from(now);
+            let copy = source.cut_copy_at(at, now, || 99);
+            assert_eq!(copy.iter().collect::<Vec<_>>(), [want], "{case}");
+            let mut into = old.clone();
+            source.cut_copy_into(at, now, || 99, &mut into);
+            assert_eq!(into, copy, "{case}: written over an earlier copy");
+        }
+    }
+
+    /// Whether a learned row would take a snapshot is what learning it does:
+    /// on a spacing of 5 clock units, the row 5 past the newest snapshot
+    /// does and the row 4 past it does not.
+    #[test]
+    fn a_ring_says_whether_the_next_row_would_take_a_snapshot() {
+        let cadence = Cadence {
+            spacing: 5.0,
+            rows: usize::MAX,
+        };
+        let mut r: Snapshots<usize> = Snapshots::with_cadence(100.0, cadence).unwrap();
+        let mut clock = 0.0;
+        r.learn(&mut clock, 1.0, || 0);
+        for d in [1.0, 4.0, 5.0, 6.0] {
+            let would = r.takes_next(clock, d);
+            assert_eq!(would, d >= 5.0, "{d}");
+            let (mut ring, mut at) = (r.clone(), clock);
+            let before = ring.len();
+            ring.learn(&mut at, d, || 1);
+            assert_eq!(would, ring.len() > before, "{d}");
+        }
+    }
+
+    /// The newest learned row's stamp is kept as the newest of the rows
+    /// learned, also when a row learned after a read emptied the window is
+    /// older than it: a row between the two is then late.
+    #[test]
+    fn a_ring_keeps_the_newest_learned_stamp_through_an_older_row() {
+        let cadence = Cadence {
+            spacing: f64::INFINITY,
+            rows: usize::MAX,
+        };
+        let mut r: Snapshots<usize> = Snapshots::with_cadence(10.0, cadence).unwrap();
+        let mut clock = 0.0;
+        for i in 0..4 {
+            r.stamp_next(Stamp::from(f64::from(i)));
+            r.learn(&mut clock, 1.0, || 0);
+        }
+        assert!(r.settle(Stamp::from(100.0), clock, || 1));
+        assert!(r.is_emptied());
+        r.stamp_next(Stamp::from(2.5));
+        assert!(!r.next_is_late(), "an emptied ring takes the row");
+        r.learn(&mut clock, 1.0, || 2);
+        r.stamp_next(Stamp::from(2.7));
+        assert!(r.next_is_late(), "older than the row at 3");
+    }
+
+    /// A late row older than every snapshot gets one of its own before
+    /// them; one stamped as a snapshot is gets none, since that snapshot
+    /// already holds the rows older than it.
+    #[test]
+    fn a_late_row_before_or_on_a_snapshot_is_placed_once() {
+        let ring = || {
+            let mut r: Snapshots<usize> = Snapshots::new(100.0, 1).unwrap();
+            let mut clock = 0.0;
+            for i in 5..9 {
+                r.stamp_next(Stamp::from(f64::from(i)));
+                r.learn(&mut clock, 1.0, || i as usize);
+            }
+            r
+        };
+        let mut r = ring();
+        r.stamp_next(Stamp::from(3.0));
+        assert!(r.next_is_late());
+        assert!(r.absorb_late(&[], |n, _| *n += 100));
+        assert_eq!(r.iter().collect::<Vec<_>>(), [5, 105, 106, 107, 108]);
+        let mut r = ring();
+        r.stamp_next(Stamp::from(6.0));
+        assert!(r.next_is_late());
+        assert!(!r.absorb_late(&[], |n, _| *n += 100));
+        assert_eq!(r.iter().collect::<Vec<_>>(), [5, 6, 107, 108]);
+    }
+
+    /// A snapshot of an accumulator that keeps its sum's low part, taken
+    /// undecayed and decayed by half, after a few rows.
+    fn snapshot_cov() -> EwCov {
+        let mut cov = EwCov::new(2);
+        cov.keep_square_lo();
+        for i in 0..5 {
+            let v = f64::from(i);
+            cov.update(&[v, v * v], 1.0, 0.5 + v);
+        }
+        cov
+    }
+
+    /// The low part of the sum of squared weights is exact only at the live
+    /// sum's scale: a snapshot taken as the sums stand keeps it, a decayed
+    /// one none.
+    #[test]
+    fn a_snapshot_keeps_the_sums_low_part_only_undecayed() {
+        let cov = snapshot_cov();
+        assert!(cov.q_lo().is_some());
+        assert_eq!(Moments::of(&cov, 1.0).ql, cov.q_lo());
+        assert_eq!(Moments::of(&cov, 0.5).ql, None);
+    }
+
+    /// A late row of no weight (0, negative, not a number) or of another
+    /// shape leaves a snapshot as it was.
+    #[test]
+    fn a_snapshot_takes_no_row_of_no_weight_or_another_shape() {
+        let cov = snapshot_cov();
+        let before = Moments::of(&cov, 1.0);
+        for (x, w) in [
+            (&[1.0, 2.0][..], 0.0),
+            (&[1.0, 2.0], -1.0),
+            (&[1.0, 2.0], f64::NAN),
+            (&[1.0], 1.0),
+            (&[1.0, 2.0, 3.0], 1.0),
+        ] {
+            let mut after = before.clone();
+            after.absorb(x, w);
+            assert_eq!(after, before, "{x:?} at {w}");
+        }
+        let mut after = before.clone();
+        after.absorb(&[1.0, 2.0], 1.0);
+        assert_ne!(after, before);
+    }
+
+    /// A restored snapshot is read only whole: `k` means, `k²` co-moments, a
+    /// weight that is a finite number of at least 0, and a low part that is
+    /// none or finite; a low part is read only beside a live sum that keeps
+    /// one.
+    #[test]
+    fn a_snapshot_is_read_only_whole() {
+        let good = Moments::of(&snapshot_cov(), 1.0);
+        assert!(good.has_shape(2));
+        assert!(!good.has_shape(3));
+        let with = |edit: &dyn Fn(&mut Moments)| {
+            let mut m = good.clone();
+            edit(&mut m);
+            m
+        };
+        assert!(with(&|m| m.w = 0.0).has_shape(2));
+        assert!(with(&|m| m.ql = None).has_shape(2));
+        for (what, bad) in [
+            ("means", with(&|m| m.m.push(0.0))),
+            (
+                "co-moments",
+                with(&|m| m.c = crate::LowerTriangle::default()),
+            ),
+            ("an infinite weight", with(&|m| m.w = f64::INFINITY)),
+            ("a negative weight", with(&|m| m.w = -1.0)),
+            ("a low part", with(&|m| m.ql = Some(f64::NAN))),
+        ] {
+            assert!(!bad.has_shape(2), "{what}");
+        }
+        let kept = |ql| with(&move |m| m.ql = ql);
+        assert!(kept(None).low_part_follows(None));
+        assert!(kept(None).low_part_follows(Some(1.0)));
+        assert!(kept(Some(1.0)).low_part_follows(Some(1.0)));
+        assert!(!kept(Some(1.0)).low_part_follows(None));
+    }
+
+    /// The bytes a ring counts for a snapshot it has not formed yet are the
+    /// ones the formed snapshot holds, with and without the low part.
+    #[test]
+    fn a_view_of_an_accumulator_counts_the_bytes_of_its_snapshot() {
+        let mut plain = snapshot_cov();
+        plain.drop_square_lo();
+        assert_eq!((lo_bytes(true), lo_bytes(false)), (8, 0));
+        for cov in [snapshot_cov(), plain] {
+            for lam in [1.0, 0.5] {
+                let view = MomentsOf { cov: &cov, lam };
+                let case = format!("lam {lam}, low part {}", cov.q_lo().is_some());
+                assert_eq!(view.bytes(), view.into_snapshot().footprint(), "{case}");
+            }
+        }
+    }
+
+    /// A stamp goes after every row not younger than it: the back, found
+    /// without a search, for a row no older than the newest.
+    #[test]
+    fn a_late_stamp_is_placed_after_every_row_not_younger() {
+        let at = |t: f64| Stamp::Raw(t, 0.0);
+        let held: std::collections::VecDeque<Stamp> =
+            [1.0, 3.0, 3.0, 5.0].map(at).into_iter().collect();
+        SLOT_SEARCHES.with(|c| c.set(0));
+        for (key, slot) in [(6.0, 4), (5.0, 4)] {
+            assert_eq!(stamp_slot(&held, at(key)), slot, "{key}");
+        }
+        assert_eq!(stamp_slot(&std::collections::VecDeque::new(), at(2.0)), 0);
+        assert_eq!(SLOT_SEARCHES.with(std::cell::Cell::get), 0, "no search");
+        for (key, slot) in [(4.0, 3), (3.0, 3), (2.0, 1), (1.0, 1), (0.0, 0)] {
+            assert_eq!(stamp_slot(&held, at(key)), slot, "{key}");
+        }
+        assert_eq!(SLOT_SEARCHES.with(std::cell::Cell::get), 5, "searches");
+    }
+
+    /// A run goes in whole, in order, at the place given: between two rows,
+    /// at the front, or at the back.
+    #[test]
+    fn a_run_is_inserted_in_order_at_its_place() {
+        for (at, want) in [
+            (0, [8, 9, 1, 2, 5]),
+            (1, [1, 8, 9, 2, 5]),
+            (2, [1, 2, 8, 9, 5]),
+            (3, [1, 2, 5, 8, 9]),
+        ] {
+            let mut held = std::collections::VecDeque::from([1, 2, 5]);
+            insert_run(&mut held, at, [8, 9]);
+            assert_eq!(held, want, "at {at}");
+        }
+    }
+
+    /// The product of the decay factors `lams`, in turn.
+    fn product(lams: &[f64]) -> Product {
+        let mut p = Product::ONE;
+        for &lam in lams {
+            p.take(lam);
+        }
+        p
+    }
+
+    /// One record per count a snapshot was taken at; it takes the weight of
+    /// the next learned row alone, and reads it decayed from that row on.
+    #[test]
+    fn a_first_row_is_the_first_learned_after_its_snapshot() {
+        let now = product(&[0.5, 0.25]);
+        let at = product(&[0.5]);
+        let mut firsts = FirstRows::default();
+        firsts.snapshot(3);
+        firsts.snapshot(3);
+        assert_eq!(firsts.len(), 1);
+        assert_eq!(firsts.prior(3, now), None, "not yet learned");
+        firsts.learned(3, 7.0, at);
+        firsts.learned(5, 7.0, at);
+        assert_eq!(firsts.prior(3, now), None, "not the next row");
+        firsts.learned(4, 2.0, at);
+        firsts.learned(4, 7.0, Product::ONE);
+        assert_eq!(firsts.prior(3, now), Some(0.5), "2 decayed by 0.25");
+        assert_eq!(firsts.prior(3, at), Some(2.0));
+        assert_eq!(firsts.prior(4, now), None, "no record");
+        firsts.snapshot(5);
+        assert_eq!(firsts.len(), 2);
+        assert_eq!(firsts.footprint(), 2 * std::mem::size_of::<FirstRow>());
+        firsts.trim(3);
+        assert_eq!(firsts.len(), 2, "the boundary's own is kept");
+        firsts.trim(5);
+        assert_eq!(firsts.len(), 1);
+        assert_eq!(firsts.prior(3, now), None);
+    }
+
+    /// A late row moves up the count of every snapshot taken after its place,
+    /// so each record still names its snapshot; where the ring gave it a
+    /// snapshot of its own, that one's first row is the late row.
+    #[test]
+    fn a_late_row_moves_the_later_counts_up_and_keeps_its_own() {
+        let taken = |counts: &[u64]| {
+            let mut firsts = FirstRows::default();
+            for &n in counts {
+                firsts.snapshot(n);
+                firsts.learned(n + 1, n as f64 + 1.0, Product::ONE);
+            }
+            firsts
+        };
+        let held = |firsts: &FirstRows| -> Vec<(u64, f64)> {
+            firsts.0.iter().map(|e| (e.rows, e.w)).collect()
+        };
+        let own = Some((9.0, Product::ONE));
+        let start = taken(&[0, 2, 5]);
+        assert_eq!(held(&start), [(0, 1.0), (2, 3.0), (5, 6.0)]);
+        for (from, own, want) in [
+            (None, own, vec![(0, 1.0), (2, 3.0), (5, 6.0)]),
+            (Some(2), None, vec![(0, 1.0), (3, 3.0), (6, 6.0)]),
+            (Some(2), own, vec![(0, 1.0), (2, 9.0), (3, 3.0), (6, 6.0)]),
+            (Some(4), own, vec![(0, 1.0), (2, 3.0), (4, 9.0), (6, 6.0)]),
+            (Some(7), own, vec![(0, 1.0), (2, 3.0), (5, 6.0), (7, 9.0)]),
+            (Some(0), own, vec![(0, 9.0), (1, 1.0), (3, 3.0), (6, 6.0)]),
+        ] {
+            let mut firsts = start.clone();
+            firsts.absorb_late(from, own);
+            assert_eq!(held(&firsts), want, "from {from:?}, own {own:?}");
+        }
+    }
+
+    /// The moments of rows `(x, w)` by their definition: the weight, the
+    /// weighted means, the centred second moment of each slot and the sum of
+    /// squared weights.
+    fn of_rows(rows: &[([f64; 2], f64)]) -> (f64, [f64; 2], [f64; 2], f64) {
+        let w: f64 = rows.iter().map(|r| r.1).sum();
+        let m = [0, 1].map(|i| rows.iter().map(|r| r.1 * r.0[i]).sum::<f64>() / w);
+        let v = [0, 1].map(|i| {
+            rows.iter()
+                .map(|r| r.1 * (r.0[i] - m[i]).powi(2))
+                .sum::<f64>()
+                / w
+        });
+        (w, m, v, rows.iter().map(|r| r.1 * r.1).sum())
+    }
+
+    /// A diagonal snapshot is its accumulator's moments, decayed by the
+    /// row's factor, and a late row taken into it gives the moments of all
+    /// the rows with that one in.
+    #[test]
+    fn a_diagonal_snapshot_takes_a_late_row_as_its_definition_does() {
+        let rows = [([1.0, -2.0], 1.0), ([4.0, 0.5], 3.0), ([-1.0, 7.0], 2.0)];
+        let mut cov = EwCovDiag::with_precision_prior(2, 0.5).unwrap();
+        cov.keep_square_lo();
+        for (x, w) in rows {
+            cov.update(&x, 1.0, w);
+        }
+        let halved = DiagMoments::of(&cov, 0.5);
+        assert_eq!((halved.w, halved.q, halved.ql), (3.0, Some(3.5), None));
+        let snap = DiagMoments::of(&cov, 1.0);
+        assert_eq!(snap.ql, cov.q_lo());
+        assert!(snap.ql.is_some());
+
+        for (x, w) in [
+            (&[2.0, 2.0][..], 0.0),
+            (&[2.0, 2.0], -1.0),
+            (&[2.0, 2.0], f64::NAN),
+            (&[2.0], 1.0),
+            (&[2.0, 2.0, 2.0], 1.0),
+        ] {
+            let mut after = snap.clone();
+            after.absorb(x, w);
+            assert_eq!(after, snap, "{x:?} at {w}");
+        }
+
+        let late = ([2.5, -3.0], 1.5);
+        let mut after = snap.clone();
+        after.absorb(&late.0, late.1);
+        let (w, m, v, q) = of_rows(&[rows[0], rows[1], rows[2], late]);
+        let close = |a: f64, b: f64| assert!((a - b).abs() <= 1e-12 * b.abs(), "{a} {b}");
+        close(after.w, w);
+        close(after.q.unwrap() + after.ql.unwrap(), q);
+        for i in 0..2 {
+            close(after.m[i], m[i]);
+            close(after.v[i], v[i]);
+        }
+        assert_eq!(after.rows, Some(4));
+    }
+
+    /// A diagonal accumulator that keeps its sum's low part, after a few rows.
+    fn snapshot_diag() -> EwCovDiag {
+        let mut cov = EwCovDiag::with_precision_prior(2, 0.5).unwrap();
+        cov.keep_square_lo();
+        for i in 0..5 {
+            let v = f64::from(i);
+            cov.update(&[v, v * v], 1.0, 0.5 + v);
+        }
+        cov
+    }
+
+    /// [`a_snapshot_is_read_only_whole`], for the diagonal snapshot: `k`
+    /// means and `k` second moments.
+    #[test]
+    fn a_diagonal_snapshot_is_read_only_whole() {
+        let good = DiagMoments::of(&snapshot_diag(), 1.0);
+        assert!(good.has_shape(2));
+        assert!(!good.has_shape(3));
+        let with = |edit: &dyn Fn(&mut DiagMoments)| {
+            let mut m = good.clone();
+            edit(&mut m);
+            m
+        };
+        assert!(with(&|m| m.w = 0.0).has_shape(2));
+        assert!(with(&|m| m.ql = None).has_shape(2));
+        for (what, bad) in [
+            ("means", with(&|m| m.m.push(0.0))),
+            ("second moments", with(&|m| m.v.push(0.0))),
+            ("an infinite weight", with(&|m| m.w = f64::INFINITY)),
+            ("a negative weight", with(&|m| m.w = -1.0)),
+            ("a low part", with(&|m| m.ql = Some(f64::NAN))),
+        ] {
+            assert!(!bad.has_shape(2), "{what}");
+        }
+        let kept = |ql| with(&move |m| m.ql = ql);
+        assert!(kept(None).low_part_follows(None));
+        assert!(kept(None).low_part_follows(Some(1.0)));
+        assert!(kept(Some(1.0)).low_part_follows(Some(1.0)));
+        assert!(!kept(Some(1.0)).low_part_follows(None));
+    }
+
+    /// What a window keeps of a sum beside a Gram: the mean of the rows after
+    /// its snapshot, from the running mean and the snapshot's, the snapshot's
+    /// weight decayed by `f`; nothing once no weight is left.
+    #[test]
+    fn a_truncated_mean_is_the_mean_of_the_rows_left() {
+        let mean = |rows: &[(f64, f64)]| {
+            let w: f64 = rows.iter().map(|r| r.1).sum();
+            (w, rows.iter().map(|r| r.0 * r.1).sum::<f64>() / w)
+        };
+        let rows = [(3.0, 2.0), (-1.0, 4.0), (10.0, 1.0), (6.0, 3.0)];
+        let f = 0.5;
+        let (w_old, m_old) = mean(&rows[..2]);
+        let now = [(3.0, 2.0 * f), (-1.0, 4.0 * f), (10.0, 1.0), (6.0, 3.0)];
+        let (w_now, m_now) = mean(&now);
+        let (w, m) = mean(&rows[2..]);
+        let close = |a: f64, b: f64| assert!((a - b).abs() <= 1e-12 * b.abs(), "{a} {b}");
+
+        let (got_w, got) = truncated_scalar(w_now, m_now, w_old, m_old, f).unwrap();
+        close(got_w, w);
+        close(got, m);
+        let (got_w, got) =
+            truncated_mean(w_now, &[m_now, -m_now], w_old, &[m_old, -m_old], f).unwrap();
+        close(got_w, w);
+        close(got[0], m);
+        close(got[1], -m);
+
+        for (now, then) in [(w_old * f, w_old), (f64::INFINITY, w_old)] {
+            assert_eq!(truncated_scalar(now, m_now, then, m_old, f), None, "{now}");
+            assert_eq!(
+                truncated_mean(now, &[m_now], then, &[m_old], f),
+                None,
+                "{now}"
+            );
         }
     }
 }

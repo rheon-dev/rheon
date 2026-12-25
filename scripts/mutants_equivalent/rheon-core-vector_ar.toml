@@ -1,0 +1,90 @@
+[[equivalent]]
+file = "crates/rheon-core/src/vector_ar.rs"
+function = "<impl Clone for Work>::clone"
+mutation = "replace <impl Clone for Work>::clone -> Self with Default::default()"
+line_has = "Self::default()"
+why = "`Self::default()` and `Default::default()` in a function returning `Self` are the same call"
+
+[[equivalent]]
+file = "crates/rheon-core/src/vector_ar.rs"
+function = "VectorAr::inflation"
+mutation = "replace match guard n > 0.0 with true"
+line_has = "(Some(_), Some(q), Some(n)) if n > 0.0 => {"
+why = """`last.n_kish` is set only by `refresh` from a read it made, which takes a \
+count only where it is positive, so the guard is always true where it runs"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/vector_ar.rs"
+function = "VectorAr::inflation"
+mutation = "replace > with >="
+line_has = "(Some(_), Some(q), Some(n)) if n > 0.0 => {"
+why = "as the guard replaced with `true` on this line: `n` is positive wherever it is held"
+
+[[equivalent]]
+file = "crates/rheon-core/src/vector_ar.rs"
+function = "VectorAr::refresh"
+mutation = "replace > with >="
+line_has = "Some(n) if w > 0.0 && n > 0.0 => {"
+columns = [30]
+why = """`w >= 0` differs only at `w == 0`, where the Kish count `w² / q` is 0 \
+and `n > 0` refuses the read all the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/vector_ar/fit.rs"
+function = "Moments::read"
+mutation = "replace * with /"
+line_has = "self.s[j * d + i] = v;"
+why = """`j <= i < d`, so `j / d` is 0 and the mutant writes row 0 of the upper \
+triangle: `S`'s upper triangle is never read (the factor reads `j <= i` alone), \
+and the one lower entry it can reach, `[0][0]`, takes its own value"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/vector_ar/fit.rs"
+function = "Moments::read"
+mutation = "replace * with /"
+line_has = "self.syy[j * k + i] = v;"
+why = """as `self.s` above with `k` for `d`: `syy`'s upper triangle is \
+overwritten from the lower by `Factor::sse`, the one reader of `syy`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/vector_ar/fit.rs"
+function = "Factor::of"
+mutation = "replace > with >="
+line_has = "if !(a0 > 0.0 && a > DEFINITE * a0) {"
+columns = [29]
+why = """`a0 >= 0` differs only at `a0 == 0`, where `a = a0 - s` is `-s <= 0` \
+and `a > DEFINITE * a0` refuses the pivot all the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/vector_ar/fit.rs"
+function = "criterion"
+mutation = "replace > with >="
+line_has = "if !(n > 0.0 && n.is_finite()) {"
+why = """at `n == 0` the next guard returns `None` all the same: `df = 0 - params` \
+is under `k >= 1`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/vector_ar/fit.rs"
+function = "criterion"
+mutation = "replace || with &&"
+line_has = "if df.is_nan() || df <= 0.0 {"
+why = """FPE's `df = n - m` is `df_resid` again, and the guard above has already \
+returned for a `df` that is NaN or under `k >= 1`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/vector_ar/fit.rs"
+function = "wald_on"
+mutation = "replace * with /"
+line_has = "s.g[b * nr + a] = v;"
+why = """`b <= a < nr`, so `b / nr` is 0 and the mutant writes row 0 of `G`'s upper \
+triangle: the factor and both solves read the lower triangle alone, and the \
+factor zeroes the upper"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/vector_ar/reads.rs"
+function = "fit_now"
+mutation = "replace > with >="
+line_has = "Some(n) if w > 0.0 && n > 0.0 => mom.read("
+columns = [26]
+why = """`w >= 0` differs only at `w == 0`, where the Kish count `w² / q` is 0 \
+and `n > 0` refuses the read all the same"""
