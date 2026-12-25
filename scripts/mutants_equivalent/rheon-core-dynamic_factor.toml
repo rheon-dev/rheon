@@ -18,3 +18,12 @@ why = """the folds ignore NaN, so `scale` is finite or `inf`, and `inf` is past 
 `1e150`: the two differ only where `step` alone is infinite, and then `x` \
 takes an infinity, the next doubling reads `scale = inf` (or the loop ends \
 unsettled), and the answer is `None` either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dynamic_factor/em.rs"
+function = "rotate_packed"
+mutation = "replace + with *"
+line_has = "for k in i + 1..r {"
+why = """the mutant's `i * 1..r` starts the loop at `k = i`, which writes only \
+`g[tri(i) + i]`, the diagonal overwritten with `diag` just after the loop and \
+read by no later step of it: the same triangle"""
