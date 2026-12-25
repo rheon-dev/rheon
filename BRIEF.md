@@ -54,3 +54,5 @@ ones with `scripts/mutants_equivalent/` and `scripts/mutants_tolerated/`: none m
 All ten tests are changed and pushed. rcov: 133 mutants of the bandwidth path, 125 caught, 8 listed, none new.
 Left: the lasso cut's mutants (140 of 223 run: 54 caught by the window tests, 86 for a second pass against
 every lasso test), then the module tests, cargo fmt --check, clippy and "Done: EG".
+- 15:48 UTC: the lasso window tests alone catch 60 of 223; 9 misses are listed, and the other 154 are running against
+  every other lasso test (6 done, all caught).
