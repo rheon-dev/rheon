@@ -3908,7 +3908,7 @@ def test_every_kind_and_key_is_covered():
             if k == "lam":
                 kw.pop("half_life", None)
             try:
-                getattr(rp.spec, kind)("m", **kw)
+                rp.ModelBank([getattr(rp.spec, kind)("m", **kw)], threads=1)
             except (ValueError, TypeError):
                 continue
             missing.append(f"{kind}: takes `{k}`, which no case uses")

@@ -74,8 +74,9 @@ impl Spec {
     /// holds no learned row on any prediction: the equal case too, since a
     /// window that holds only rows exactly its own length old is empty on
     /// any clock whose steps do not land on it. Refused for every windowed
-    /// kind, the running sums and the kinds that keep their rows alike.
-    pub(super) fn check_window_outlasts_embargo(&self) -> Result<(), String> {
+    /// kind, the running sums and the kinds that keep their rows alike, but
+    /// only where a bank is new: 2.1.0 took one, and a state it saved loads.
+    pub(crate) fn check_window_outlasts_embargo(&self) -> Result<(), String> {
         let Some(embargo) = self.embargo.as_ref() else {
             return Ok(());
         };

@@ -1249,16 +1249,18 @@ impl Stream {
         group_hash: u64,
         saved: StreamState,
     ) -> Result<Self, String> {
-        Self::restore_owned_shared(spec, group_hash, saved, &StreamShared::of(spec)?)
+        Self::restore_owned_shared(spec, group_hash, saved, &StreamShared::of(spec)?, &mut None)
     }
 
     /// [`Self::restore_owned_for`] on the part every group of `spec`
-    /// shares ([`Self::new_shared`]).
+    /// shares ([`Self::new_shared`]). A state refused for its bytes alone
+    /// leaves in `need` the `max_state_bytes` that takes it.
     pub fn restore_owned_shared(
         spec: &Spec,
         group_hash: u64,
         saved: StreamState,
         shared: &Arc<StreamShared>,
+        need: &mut Option<u64>,
     ) -> Result<Self, String> {
         let mut stream = Stream::new_shared(spec, group_hash, shared)?;
         if stream.models.len() != saved.models.len() {
@@ -1371,7 +1373,7 @@ impl Stream {
             }
         }
         // And so is the cap on the state the data sizes (review 584, P5-1).
-        hold_models_to_cap(spec, &mut stream.models)?;
+        hold_models_to_cap(spec, &mut stream.models).map_err(|e| e.told(need))?;
         shared.share_model_cfgs(&mut stream.models);
         let fresh = &stream.persisted;
         let mut p = saved.persisted;
@@ -1555,7 +1557,8 @@ impl Stream {
             &fresh.conformal_p,
             |s, l| s.matches_shape(l),
         )?;
-        hold_rings_to_cap(spec, &mut p.conformal_p, &fresh.conformal_p)?;
+        hold_rings_to_cap(spec, &mut p.conformal_p, &fresh.conformal_p)
+            .map_err(|e| e.told(need))?;
         // Task 221's accumulators, by the same rule: absent, or kept for
         // another set of switches, they start over; this spec's count but
         // another shape is damage.
@@ -1576,7 +1579,7 @@ impl Stream {
                     .into(),
             );
         }
-        hold_checks_to_cap(spec, &mut p.checks)?;
+        hold_checks_to_cap(spec, &mut p.checks).map_err(|e| e.told(need))?;
         // A file written by a spec with a `embargo` carries the rows it
         // had not learned from yet; one written without a delay has none, and
         // one restored under a spec that has since gained or lost a delay
@@ -1700,8 +1703,8 @@ impl Stream {
         // other part of the state is (`hold_models_to_cap`): a state past
         // them is refused here in the cap's own words, where it loaded and
         // then refused every chunk (review 2026-12-05, IMP-04).
-        state_cap::hold_held_rows_to_cap(spec, &stream)?;
-        stream.hold_counter_to_cap(spec)?;
+        state_cap::hold_held_rows_to_cap(spec, &stream).map_err(|e| e.told(need))?;
+        stream.hold_counter_to_cap(spec).map_err(|e| e.told(need))?;
         Ok(stream)
     }
 

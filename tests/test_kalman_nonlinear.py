@@ -1404,7 +1404,7 @@ def test_binomial_kalman_uses_threshold_hit_rate():
 )
 def test_nonlinear_kalman_spec_refusals(kw, match):
     with pytest.raises(ValueError, match=match):
-        rp.spec.kalman("m", targets=["y"], features=["x0"], half_life=50.0, **kw)
+        rp.ModelBank([rp.spec.kalman("m", targets=["y"], features=["x0"], half_life=50.0, **kw)])
 
 
 # --- 9. 50-seed oracle_grid + ledger.guard ----------------------------------

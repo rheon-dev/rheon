@@ -426,7 +426,7 @@ impl PartialEq for Scratch {
 /// equations).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Isotonic {
-    cfg: IsotonicCfg,
+    pub(crate) cfg: IsotonicCfg,
     targets: Vec<Target>,
     /// Every learned row's weight (the window's under a window): `n_eff`.
     w_sum: f64,

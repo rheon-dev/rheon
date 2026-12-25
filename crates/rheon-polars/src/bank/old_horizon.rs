@@ -59,7 +59,9 @@ fn horizon_from_embargo(spec: &Spec) -> bool {
 fn moved_readers(spec: &Spec) -> Vec<&'static str> {
     [
         (spec.breaks_clock().is_some(), "emit_breaks"),
-        (spec.specification_clock().is_some(), "emit_specification"),
+        // Ljung and Box's lags are withheld under any horizon on the clock,
+        // one whose bandwidth is past the largest double too.
+        (spec.ljung_box_withheld(), "emit_specification"),
         (spec.robust_se_bandwidth().is_some(), "emit_robust_se"),
         (spec.emit_arch_lm, "emit_arch_lm"),
         (spec.emit_white, "emit_white"),
@@ -88,12 +90,13 @@ fn calibration_on_clock(groups: Option<&[(crate::GroupKey, StreamState)]>, schem
 }
 
 /// Whether a spec can carry the pin: its horizon defaults to the embargo,
-/// a reader it moved is on, and the calibration does not read the clock,
-/// or was saved before it did.
+/// a reader it moved is on, the calibration one of them where it was saved
+/// before it read the clock, and no calibration was saved reading it.
 fn pinnable(spec: &Spec, groups: Option<&[(crate::GroupKey, StreamState)]>, schema: u32) -> bool {
+    let calibration = spec.uses_calibration_clock_hac();
     horizon_from_embargo(spec)
-        && !moved_readers(spec).is_empty()
-        && !(spec.uses_calibration_clock_hac() && calibration_on_clock(groups, schema))
+        && (calibration || !moved_readers(spec).is_empty())
+        && !(calibration && calibration_on_clock(groups, schema))
 }
 
 /// Whether a spec keeps its horizon on the clock for its calibration: its
@@ -232,7 +235,10 @@ pub(super) fn align(given: &[Spec], file: &[Spec]) -> (Vec<Spec>, Vec<bool>) {
             let saved = file.get(si).and_then(|f| f.horizon_span.as_ref());
             // A calibration on the clock pinned with its file (one saved
             // before it read the clock) is given it as the rest are.
-            if is_zero(saved) && horizon_from_embargo(g) && !moved_readers(g).is_empty() {
+            if is_zero(saved)
+                && horizon_from_embargo(g)
+                && (g.uses_calibration_clock_hac() || !moved_readers(g).is_empty())
+            {
                 let mut g = g.clone();
                 g.horizon_span = saved.cloned();
                 (g, true)
@@ -247,13 +253,17 @@ pub(super) fn align(given: &[Spec], file: &[Spec]) -> (Vec<Spec>, Vec<bool>) {
 pub(super) fn notice(spec: &Spec) -> String {
     let mut unpinned = spec.clone();
     unpinned.horizon_span = None;
+    let mut readers = moved_readers(&unpinned);
+    if unpinned.uses_calibration_clock_hac() {
+        readers.insert(0, "emit_calibration");
+    }
     format!(
         "spec {:?}: the state goes on with horizon_span=0, no horizon on the clock, as it was \
          saved: a state saved before {} read embargo as the target's horizon on the clock holds \
          none. To read the horizon, give horizon_span (or leave it out, for embargo's) in a new \
          bank and fit it on the input.",
         spec.name,
-        moved_readers(&unpinned).join(", ")
+        readers.join(", ")
     )
 }
 
@@ -278,8 +288,6 @@ mod tests {
             (r#", "emit_white": true"#, true),
             // Lags of rows: no form on the clock to move.
             (r#", "emit_robust_se": true, "robust_se_lags": 2"#, false),
-            // The calibration read the embargo before as since.
-            (r#", "emit_calibration": true"#, false),
             ("", false),
             (r#", "emit_breaks": true, "horizon_rows": 2"#, false),
             (r#", "emit_breaks": true, "horizon_span": 2.0"#, false),
@@ -291,6 +299,41 @@ mod tests {
             }
             let mut s = [spec(extra)];
             assert_eq!(pin(&mut s, &[], SCHEMA_VERSION), [false], "{extra}");
+        }
+    }
+
+    /// The calibration alone is a moved reader until 2.1.0 (schema 72), the
+    /// first release whose calibration read the embargo on the clock: a
+    /// state 2.0.0 (67) saved with it and no other reader holds its lags in
+    /// rows, and was refused as damaged.
+    #[test]
+    fn a_calibration_alone_is_pinned_before_it_read_the_clock() {
+        let alone = [spec(r#", "emit_calibration": true"#)];
+        for (schema, want) in [(61, true), (67, true), (BEFORE_CLOCK_HORIZON, false)] {
+            let mut s = alone.clone();
+            assert_eq!(pin(&mut s, &[], schema), [want], "{schema}");
+            assert_eq!(is_zero(s[0].horizon_span.as_ref()), want, "{schema}");
+        }
+        let mut file = alone.clone();
+        pin(&mut file, &[], 67);
+        let (given, held) = align(&alone, &file);
+        assert_eq!((given.as_slice(), held), (file.as_slice(), vec![true]));
+        assert!(notice(&file[0]).contains("before emit_calibration read embargo"));
+        // The caller's own spec stays as it is where the file has no pin.
+        assert_eq!(align(&alone, &alone).1, [false]);
+    }
+
+    /// An embargo whose double is past the largest double has no bandwidth,
+    /// and withholds Ljung and Box's lags all the same.
+    #[test]
+    fn an_embargo_with_no_finite_bandwidth_pins_the_specification_tests() {
+        for embargo in ["8e307", "9.5e307"] {
+            let text = format!(
+                r#"{{"name": "s", "model": {{"type": "ewridge"}}, "targets": ["y"], "features": ["x0"], "clock": "t", "half_life": 6.0, "gap_cap": 50.0, "embargo": {embargo}, "emit_specification": true}}"#
+            );
+            let mut s: [Spec; 1] = [serde_json::from_str(&text).unwrap()];
+            assert_eq!(s[0].specification_clock().is_some(), embargo == "8e307");
+            assert_eq!(pin(&mut s, &[], 72), [true], "{embargo}");
         }
     }
 

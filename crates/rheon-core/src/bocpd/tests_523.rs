@@ -503,7 +503,7 @@ fn a_known_variance_prior_does_not_rest_on_the_first_rows() {
 /// each edge (overflow and underflow, from each source of `τ²`), and a state
 /// saved with it still loads and steps as before.
 #[test]
-fn an_obs_var_whose_product_with_the_prior_is_not_normal_is_refused_at_the_build() {
+fn an_obs_var_whose_product_with_the_prior_is_not_normal_is_refused_for_a_new_bank() {
     let kv = |obs: f64, scale: Option<f64>| BocpdCfg {
         emission: BocpdEmission::KnownVariance,
         prior_mean: Some(vec![0.0]),
@@ -521,7 +521,9 @@ fn an_obs_var_whose_product_with_the_prior_is_not_normal_is_refused_at_the_build
         (1e200, Some(1e-100)),
         (1e-200, Some(1e100)),
     ] {
-        assert!(Bocpd::new(kv(obs, scale)).is_ok(), "{obs:e} {scale:?}");
+        let c = kv(obs, scale);
+        assert!(c.refuse_unusable().is_ok(), "{obs:e} {scale:?}");
+        assert!(Bocpd::new(c).is_ok(), "{obs:e} {scale:?}");
     }
     for (obs, scale, word) in [
         (1e155, None, "mean_precision_prior"),
@@ -530,8 +532,8 @@ fn an_obs_var_whose_product_with_the_prior_is_not_normal_is_refused_at_the_build
         (1e-200, Some(1e-200), "covariance_prior"),
     ] {
         let c = kv(obs, scale);
-        assert!(c.validate().is_ok());
-        let err = Bocpd::new(c).unwrap_err();
+        assert!(Bocpd::new(c.clone()).is_ok(), "a load builds it");
+        let err = c.refuse_unusable().unwrap_err();
         assert!(
             err.contains("obs_var") && err.contains(word) && err.contains("not a normal double"),
             "{err}"

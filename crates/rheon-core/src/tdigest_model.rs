@@ -245,7 +245,7 @@ impl TDigestModelCfg {
 /// equations).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TDigestModel {
-    cfg: TDigestModelCfg,
+    pub(crate) cfg: TDigestModelCfg,
     digests: Vec<TDigest>,
     /// Every learned row's weight: the shared `n_eff`.
     w_sum: f64,

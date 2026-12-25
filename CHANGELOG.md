@@ -1680,6 +1680,40 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **A saved bank with a setting a later version refuses loads.** A load
+  checks a bank's specs as a new bank does, so a check added since a release
+  refused the states that release had saved. These are now checked where a
+  bank is new, and a load goes on and says so in a notice: a quantile or
+  shortfall level of `dist_fit` too near 0 for a normal quantile, and an
+  `obs_var` of `bocpd` whose product with the prior variance is not a normal
+  double (both saved by 2.1.0); a `window_size` no longer than the `embargo`
+  (2.0.0 and 2.1.0); `emit_specification` or `emit_tails` on a logistic or a
+  Poisson fit, a `corrchange` with a row window past 64 MiB, too few
+  permutation draws or too short a monitored span, `warm_rows` of `hmm` past
+  256 MiB, and an `iv_stride` of `rcov` no longer than its `noise_stride`
+  (2.0.0). A bank with a window no longer than its embargo loads and
+  re-saves, and withholds every prediction: a window now holds a row by its
+  own time, so by the time such a row is learned it has left the window.
+  A builder of `rheon.polars.spec` no longer refuses these settings;
+  `ModelBank` does.
+
+- **A saved bank at its `max_state_bytes` loads where a later version counts
+  more bytes for it.** From 2.1.0, `expectile`, `hawkes`, `isotonic`,
+  `spectral`, `tdigest`, the Hoeffding trees and the robust standard errors
+  count more. A bank saved within a few bytes of its cap, or at the default
+  cap with as many targets as it took, was refused; so were rows a group held
+  up to what its cap left them, and every Hoeffding tree 2.0.0 or 2.1.0 had
+  grown to its cap, which was called damaged. The load now raises the cap
+  until it holds the settings and the saved state, keeps the state whole, and
+  gives both numbers in a notice. A cap given at the load in place
+  of the saved one is held to as before.
+
+- **Four kinds of saved state a load called damaged load**: 2.0.0's with
+  `emit_calibration`, a `clock` and an `embargo`, and no other diagnostic that
+  reads the embargo; one with `emit_specification` and an embargo above 9e307;
+  one with a conformal coverage under 1e-16; and one whose `drift_delta` or
+  whose `alpha` of `ftrl` took a sum past the largest double.
+
 - **`hmm` refuses a `covariance_prior` with a covariance where a variance is
   0**, such as `[0, 1, 1, 0]`. No positive semidefinite matrix has one, and the
   check let it through: with that prior, `loglik` was null on every row but the

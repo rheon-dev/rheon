@@ -528,41 +528,6 @@ impl HmmCfg {
                         self.warm_rows
                     ));
                 }
-                // The buffer holds `warm_rows` rows before the seeding, and
-                // the seeding copies it once more: held to `kmeans`' budget,
-                // in its words, where it grew until memory ran out (review
-                // 584, M2-5). A warm-up over a span is held as rows come.
-                // The budget is the default's bound: a written
-                // max_state_bytes past it is the budget (PLAN 700).
-                // A target's held row is its regressors, the target and the
-                // exogenous value.
-                let width = self
-                    .switching()
-                    .map_or(d, |c| c.n_regressors(d) + usize::from(self.tvtp.is_some()));
-                let mib = crate::KMeans::warm_mib(self.warm_rows, width);
-                let limit = crate::budget::mib_within(
-                    crate::KMeans::WARM_BUDGET_MIB,
-                    self.max_state_bytes(),
-                );
-                let lift = crate::budget::lift(self.max_state_bytes());
-                if self.warm_clock.is_none() && mib > limit {
-                    let most = (limit / crate::KMeans::warm_mib(1, width)).floor();
-                    let (rows, over) = (self.warm_rows, crate::budget::mib_over(mib, limit));
-                    no.refuse(if most >= k as f64 {
-                        format!(
-                            "hmm: the first {rows} rows, which seed the states, would take {over} \
-                             MiB at {d} features, over the {limit} MiB limit. Set warm_rows to \
-                             {most} or below, and at least n_components, or use fewer \
-                             features{lift}."
-                        )
-                    } else {
-                        format!(
-                            "hmm: the first {rows} rows, which seed the states, would take {over} \
-                             MiB at {d} features, over the {limit} MiB limit. Use fewer features, \
-                             or lower n_components and warm_rows to {most} or below{lift}."
-                        )
-                    });
-                }
             }
             (m, _) => no.refuse(format!(
                 "hmm: means and covs must be given together, but only {} is. Give both, or \
@@ -736,7 +701,7 @@ impl Factors {
 /// A Gaussian hidden Markov model; see the module docs.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Hmm {
-    pub(super) cfg: HmmCfg,
+    pub(crate) cfg: HmmCfg,
     /// One accumulator per state under `full` and `tied`; empty under
     /// `diag`, whose states are [`Self::diag_states`], and under `spherical`.
     pub(super) states: Vec<EwCov>,

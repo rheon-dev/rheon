@@ -155,6 +155,7 @@ mod normalized_conformal;
 #[cfg(test)]
 mod oracle;
 mod ordinal;
+mod outgrown;
 mod pa;
 pub mod philox;
 mod pieces;
