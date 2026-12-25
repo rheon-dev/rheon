@@ -1,73 +1,15 @@
-crates/rheon-core/src/solve.rs:293:21: replace > with == in jitter_base
-crates/rheon-core/src/solve.rs:293:21: replace > with < in jitter_base
-crates/rheon-core/src/solve.rs:293:21: replace > with >= in jitter_base
-crates/rheon-core/src/solve.rs:294:32: replace / with % in jitter_base
-crates/rheon-core/src/solve.rs:294:32: replace / with * in jitter_base
-crates/rheon-core/src/solve.rs:307:5: replace diagonal_jitter -> Option<f64> with None
-crates/rheon-core/src/solve.rs:307:5: replace diagonal_jitter -> Option<f64> with Some(0.0)
-crates/rheon-core/src/solve.rs:307:5: replace diagonal_jitter -> Option<f64> with Some(1.0)
-crates/rheon-core/src/solve.rs:307:5: replace diagonal_jitter -> Option<f64> with Some(-1.0)
-crates/rheon-core/src/solve.rs:312:47: replace > with == in diagonal_jitter
-crates/rheon-core/src/solve.rs:312:47: replace > with < in diagonal_jitter
-crates/rheon-core/src/solve.rs:312:47: replace > with >= in diagonal_jitter
-crates/rheon-core/src/solve.rs:312:43: replace + with - in diagonal_jitter
-crates/rheon-core/src/solve.rs:312:43: replace + with * in diagonal_jitter
-crates/rheon-core/src/solve.rs:319:5: replace jitter_of -> f64 with 0.0
-crates/rheon-core/src/solve.rs:319:5: replace jitter_of -> f64 with 1.0
-crates/rheon-core/src/solve.rs:319:5: replace jitter_of -> f64 with -1.0
-crates/rheon-core/src/solve.rs:319:12: replace == with != in jitter_of
-crates/rheon-core/src/solve.rs:319:39: replace * with + in jitter_of
-crates/rheon-core/src/solve.rs:319:39: replace * with / in jitter_of
 crates/rheon-core/src/solve.rs:340:50: replace + with - in rungs
 crates/rheon-core/src/solve.rs:340:50: replace + with * in rungs
 crates/rheon-core/src/solve.rs:340:46: replace * with + in rungs
 crates/rheon-core/src/solve.rs:340:46: replace * with / in rungs
-crates/rheon-core/src/solve.rs:353:22: replace + with - in rung_entry
-crates/rheon-core/src/solve.rs:495:9: replace FactorWork::factor_shrunk_plus -> Option<SpdFactor> with None
 crates/rheon-core/src/solve.rs:495:9: replace FactorWork::factor_shrunk_plus -> Option<SpdFactor> with Some(Default::default())
 crates/rheon-core/src/solve.rs:580:19: replace += with *= in FactorWork::refactor_with
 crates/rheon-core/src/solve.rs:588:19: replace += with *= in FactorWork::refactor_with
-crates/rheon-core/src/solve.rs:721:51: delete - in cholesky_in_place
 crates/rheon-core/src/solve.rs:1433:9: replace <impl Clone for EigenvaluesWork>::clone -> Self with Default::default()
-crates/rheon-core/src/solve.rs:1446:9: replace EigenvaluesWork::extremes -> Option<(f64, f64)> with None
-crates/rheon-core/src/solve.rs:1446:9: replace EigenvaluesWork::extremes -> Option<(f64, f64)> with Some((0.0, 0.0))
-crates/rheon-core/src/solve.rs:1446:9: replace EigenvaluesWork::extremes -> Option<(f64, f64)> with Some((0.0, 1.0))
-crates/rheon-core/src/solve.rs:1446:9: replace EigenvaluesWork::extremes -> Option<(f64, f64)> with Some((0.0, -1.0))
-crates/rheon-core/src/solve.rs:1446:9: replace EigenvaluesWork::extremes -> Option<(f64, f64)> with Some((1.0, 0.0))
-crates/rheon-core/src/solve.rs:1446:9: replace EigenvaluesWork::extremes -> Option<(f64, f64)> with Some((1.0, 1.0))
-crates/rheon-core/src/solve.rs:1446:9: replace EigenvaluesWork::extremes -> Option<(f64, f64)> with Some((1.0, -1.0))
-crates/rheon-core/src/solve.rs:1446:9: replace EigenvaluesWork::extremes -> Option<(f64, f64)> with Some((-1.0, 0.0))
-crates/rheon-core/src/solve.rs:1446:9: replace EigenvaluesWork::extremes -> Option<(f64, f64)> with Some((-1.0, 1.0))
-crates/rheon-core/src/solve.rs:1446:9: replace EigenvaluesWork::extremes -> Option<(f64, f64)> with Some((-1.0, -1.0))
-crates/rheon-core/src/solve.rs:1447:14: replace == with != in EigenvaluesWork::extremes
-crates/rheon-core/src/solve.rs:1450:27: replace != with == in EigenvaluesWork::extremes
 crates/rheon-core/src/solve.rs:1493:51: replace + with - in solve_spd
 crates/rheon-core/src/solve.rs:1493:51: replace + with * in solve_spd
 crates/rheon-core/src/solve.rs:1493:47: replace * with + in solve_spd
 crates/rheon-core/src/solve.rs:1493:47: replace * with / in solve_spd
-crates/rheon-core/src/solve.rs:1513:5: replace solve_spd_with_log_det -> Option<(Vec<f64>, f64)> with None
-crates/rheon-core/src/solve.rs:1513:5: replace solve_spd_with_log_det -> Option<(Vec<f64>, f64)> with Some((vec![], 0.0))
-crates/rheon-core/src/solve.rs:1513:5: replace solve_spd_with_log_det -> Option<(Vec<f64>, f64)> with Some((vec![], 1.0))
-crates/rheon-core/src/solve.rs:1513:5: replace solve_spd_with_log_det -> Option<(Vec<f64>, f64)> with Some((vec![], -1.0))
-crates/rheon-core/src/solve.rs:1513:5: replace solve_spd_with_log_det -> Option<(Vec<f64>, f64)> with Some((vec![0.0], 0.0))
-crates/rheon-core/src/solve.rs:1513:5: replace solve_spd_with_log_det -> Option<(Vec<f64>, f64)> with Some((vec![0.0], 1.0))
-crates/rheon-core/src/solve.rs:1513:5: replace solve_spd_with_log_det -> Option<(Vec<f64>, f64)> with Some((vec![0.0], -1.0))
-crates/rheon-core/src/solve.rs:1513:5: replace solve_spd_with_log_det -> Option<(Vec<f64>, f64)> with Some((vec![1.0], 0.0))
-crates/rheon-core/src/solve.rs:1513:5: replace solve_spd_with_log_det -> Option<(Vec<f64>, f64)> with Some((vec![1.0], 1.0))
-crates/rheon-core/src/solve.rs:1513:5: replace solve_spd_with_log_det -> Option<(Vec<f64>, f64)> with Some((vec![1.0], -1.0))
-crates/rheon-core/src/solve.rs:1513:5: replace solve_spd_with_log_det -> Option<(Vec<f64>, f64)> with Some((vec![-1.0], 0.0))
-crates/rheon-core/src/solve.rs:1513:5: replace solve_spd_with_log_det -> Option<(Vec<f64>, f64)> with Some((vec![-1.0], 1.0))
-crates/rheon-core/src/solve.rs:1513:5: replace solve_spd_with_log_det -> Option<(Vec<f64>, f64)> with Some((vec![-1.0], -1.0))
-crates/rheon-core/src/solve.rs:1515:23: replace * with + in solve_spd_with_log_det
-crates/rheon-core/src/solve.rs:1515:23: replace * with / in solve_spd_with_log_det
-crates/rheon-core/src/solve.rs:1516:51: replace + with - in solve_spd_with_log_det
-crates/rheon-core/src/solve.rs:1516:51: replace + with * in solve_spd_with_log_det
-crates/rheon-core/src/solve.rs:1516:47: replace * with + in solve_spd_with_log_det
-crates/rheon-core/src/solve.rs:1516:47: replace * with / in solve_spd_with_log_det
-crates/rheon-core/src/solve.rs:1521:23: replace + with - in solve_spd_with_log_det
-crates/rheon-core/src/solve.rs:1521:23: replace + with * in solve_spd_with_log_det
-crates/rheon-core/src/solve.rs:1521:19: replace * with + in solve_spd_with_log_det
-crates/rheon-core/src/solve.rs:1521:19: replace * with / in solve_spd_with_log_det
 crates/rheon-core/src/solve.rs:1590:21: replace && with || in solve_kept
 crates/rheon-core/src/solve.rs:1590:10: replace < with == in solve_kept
 crates/rheon-core/src/solve.rs:1590:10: replace < with > in solve_kept
@@ -77,83 +19,14 @@ crates/rheon-core/src/solve.rs:1590:14: replace * with / in solve_kept
 crates/rheon-core/src/solve.rs:1590:34: replace > with == in solve_kept
 crates/rheon-core/src/solve.rs:1590:34: replace > with < in solve_kept
 crates/rheon-core/src/solve.rs:1590:34: replace > with >= in solve_kept
-crates/rheon-core/src/solve.rs:1638:24: replace * with + in solve_definite_in
-crates/rheon-core/src/solve.rs:1790:9: replace SpdFactor::of -> Option<Self> with None
 crates/rheon-core/src/solve.rs:1790:9: replace SpdFactor::of -> Option<Self> with Some(Default::default())
-crates/rheon-core/src/solve.rs:1869:9: replace SpdFactor::moves -> u32 with 0
-crates/rheon-core/src/solve.rs:1877:9: replace SpdFactor::can_move -> bool with true
-crates/rheon-core/src/solve.rs:1877:9: replace SpdFactor::can_move -> bool with false
-crates/rheon-core/src/solve.rs:1877:42: replace < with == in SpdFactor::can_move
-crates/rheon-core/src/solve.rs:1877:42: replace < with > in SpdFactor::can_move
-crates/rheon-core/src/solve.rs:1877:42: replace < with <= in SpdFactor::can_move
 crates/rheon-core/src/solve.rs:1911:13: replace || with && in SpdFactor::updated
-crates/rheon-core/src/solve.rs:1910:13: replace || with && in SpdFactor::updated
-crates/rheon-core/src/solve.rs:1909:12: delete ! in SpdFactor::updated
-crates/rheon-core/src/solve.rs:1909:41: replace && with || in SpdFactor::updated
-crates/rheon-core/src/solve.rs:1909:35: replace > with == in SpdFactor::updated
-crates/rheon-core/src/solve.rs:1909:35: replace > with < in SpdFactor::updated
 crates/rheon-core/src/solve.rs:1909:35: replace > with >= in SpdFactor::updated
-crates/rheon-core/src/solve.rs:1910:24: replace != with == in SpdFactor::updated
-crates/rheon-core/src/solve.rs:1911:16: delete ! in SpdFactor::updated
-crates/rheon-core/src/solve.rs:1918:32: replace * with + in SpdFactor::updated
-crates/rheon-core/src/solve.rs:1918:32: replace * with / in SpdFactor::updated
-crates/rheon-core/src/solve.rs:1924:40: replace / with % in SpdFactor::updated
-crates/rheon-core/src/solve.rs:1924:40: replace / with * in SpdFactor::updated
-crates/rheon-core/src/solve.rs:1925:25: replace * with + in SpdFactor::updated
-crates/rheon-core/src/solve.rs:1925:36: replace + with * in SpdFactor::updated
 crates/rheon-core/src/solve.rs:1925:31: replace * with / in SpdFactor::updated
-crates/rheon-core/src/solve.rs:1925:41: replace * with + in SpdFactor::updated
-crates/rheon-core/src/solve.rs:1926:33: replace / with % in SpdFactor::updated
-crates/rheon-core/src/solve.rs:1926:33: replace / with * in SpdFactor::updated
-crates/rheon-core/src/solve.rs:1926:40: replace / with * in SpdFactor::updated
-crates/rheon-core/src/solve.rs:1928:62: replace + with - in SpdFactor::updated
-crates/rheon-core/src/solve.rs:1929:30: replace * with + in SpdFactor::updated
-crates/rheon-core/src/solve.rs:1929:30: replace * with / in SpdFactor::updated
-crates/rheon-core/src/solve.rs:1930:27: replace * with + in SpdFactor::updated
-crates/rheon-core/src/solve.rs:1930:37: replace * with / in SpdFactor::updated
-crates/rheon-core/src/solve.rs:1931:33: replace - with + in SpdFactor::updated
-crates/rheon-core/src/solve.rs:1931:27: replace * with / in SpdFactor::updated
-crates/rheon-core/src/solve.rs:1931:39: replace * with / in SpdFactor::updated
 crates/rheon-core/src/solve.rs:2136:9: replace SpdFactor::congruent -> Option<Self> with Some(Default::default())
-crates/rheon-core/src/solve.rs:2137:45: replace || with && in SpdFactor::congruent
-crates/rheon-core/src/solve.rs:2137:29: replace || with && in SpdFactor::congruent
-crates/rheon-core/src/solve.rs:2137:40: replace != with == in SpdFactor::congruent
-crates/rheon-core/src/solve.rs:2137:69: replace > with < in SpdFactor::congruent
-crates/rheon-core/src/solve.rs:2156:20: replace += with -= in SpdFactor::moved
-crates/rheon-core/src/solve.rs:2169:24: replace > with == in SpdFactor::is_a_factor
-crates/rheon-core/src/solve.rs:2169:24: replace > with < in SpdFactor::is_a_factor
 crates/rheon-core/src/solve.rs:2169:24: replace > with >= in SpdFactor::is_a_factor
-crates/rheon-core/src/solve.rs:2176:9: replace SpdFactor::order -> usize with 0
-crates/rheon-core/src/solve.rs:2234:9: replace SpdFactor::solve_lower_cols -> Vec<f64> with vec![]
-crates/rheon-core/src/solve.rs:2234:9: replace SpdFactor::solve_lower_cols -> Vec<f64> with vec![0.0]
-crates/rheon-core/src/solve.rs:2234:9: replace SpdFactor::solve_lower_cols -> Vec<f64> with vec![1.0]
-crates/rheon-core/src/solve.rs:2234:9: replace SpdFactor::solve_lower_cols -> Vec<f64> with vec![-1.0]
-crates/rheon-core/src/solve.rs:2235:55: replace + with - in SpdFactor::solve_lower_cols
-crates/rheon-core/src/solve.rs:2235:55: replace + with * in SpdFactor::solve_lower_cols
-crates/rheon-core/src/solve.rs:2235:51: replace * with + in SpdFactor::solve_lower_cols
-crates/rheon-core/src/solve.rs:2235:51: replace * with / in SpdFactor::solve_lower_cols
-crates/rheon-core/src/solve.rs:2244:27: replace + with - in SpdFactor::solve_lower_cols
-crates/rheon-core/src/solve.rs:2244:27: replace + with * in SpdFactor::solve_lower_cols
-crates/rheon-core/src/solve.rs:2244:23: replace * with + in SpdFactor::solve_lower_cols
-crates/rheon-core/src/solve.rs:2244:23: replace * with / in SpdFactor::solve_lower_cols
-crates/rheon-core/src/solve.rs:2253:9: replace SpdFactor::solve_upper_transpose_cols -> Vec<f64> with vec![]
-crates/rheon-core/src/solve.rs:2253:9: replace SpdFactor::solve_upper_transpose_cols -> Vec<f64> with vec![0.0]
-crates/rheon-core/src/solve.rs:2253:9: replace SpdFactor::solve_upper_transpose_cols -> Vec<f64> with vec![1.0]
-crates/rheon-core/src/solve.rs:2253:9: replace SpdFactor::solve_upper_transpose_cols -> Vec<f64> with vec![-1.0]
-crates/rheon-core/src/solve.rs:2254:55: replace + with - in SpdFactor::solve_upper_transpose_cols
-crates/rheon-core/src/solve.rs:2254:55: replace + with * in SpdFactor::solve_upper_transpose_cols
-crates/rheon-core/src/solve.rs:2254:51: replace * with + in SpdFactor::solve_upper_transpose_cols
-crates/rheon-core/src/solve.rs:2254:51: replace * with / in SpdFactor::solve_upper_transpose_cols
-crates/rheon-core/src/solve.rs:2263:27: replace + with - in SpdFactor::solve_upper_transpose_cols
-crates/rheon-core/src/solve.rs:2263:27: replace + with * in SpdFactor::solve_upper_transpose_cols
-crates/rheon-core/src/solve.rs:2263:23: replace * with + in SpdFactor::solve_upper_transpose_cols
-crates/rheon-core/src/solve.rs:2263:23: replace * with / in SpdFactor::solve_upper_transpose_cols
-crates/rheon-core/src/solve.rs:2292:9: replace SpdFactor::solve_one -> &'w[f64] with Vec::leak(vec![-1.0])
 crates/rheon-core/src/solve.rs:2407:17: replace += with *= in SpdFactor::quad_form
 crates/rheon-core/src/solve.rs:2407:23: replace * with / in SpdFactor::quad_form
-crates/rheon-core/src/solve.rs:2418:9: replace SpdFactor::forward_norm2 -> f64 with 0.0
-crates/rheon-core/src/solve.rs:2418:9: replace SpdFactor::forward_norm2 -> f64 with 1.0
-crates/rheon-core/src/solve.rs:2418:9: replace SpdFactor::forward_norm2 -> f64 with -1.0
 crates/rheon-core/src/solve.rs:2425:30: replace / with % in SpdFactor::forward_norm2
 crates/rheon-core/src/solve.rs:2425:30: replace / with * in SpdFactor::forward_norm2
 crates/rheon-core/src/solve.rs:2426:17: replace += with -= in SpdFactor::forward_norm2
