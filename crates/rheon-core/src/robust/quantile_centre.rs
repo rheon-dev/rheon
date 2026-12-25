@@ -265,6 +265,8 @@ mod tests {
         heavy.w = 1e300;
         assert_eq!(heavy.update(&[0.0, 2.0], 1.0, 1e-100, |_| 0.0), 0.0);
         assert_eq!(heavy.update(&[0.0, 2.0], 1.0, 1e-100, |_| 1.0), 1.0);
+        // A feature that is no number is no place: no share, no mean moved.
+        assert_eq!(of([1.0, f64::NAN], [2.0, 2.0]), (0.0, 0.0, 1.0));
     }
 
     /// Twenty wild rows in a run, the fit's variance as it was before them:

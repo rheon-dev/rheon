@@ -3880,7 +3880,13 @@ ninety-third's bound in brackets): `v64..v67/quantile_mad` `8.11e-3`
 `5.29e-2` (`3.60e-2`), `v72/quantile_refit` `1.98e-2` (`7.8e-3`),
 `v72/quantile_refit_span` `1.93e-2` (`1.70e-2`), `v75/quantile_refit` `1.81e-2`
 (`1.23e-2`), `v75/quantile_refit_done` `8.5e-3` (`6.0e-3`),
-`v75/quantile_refit_span` `2.14e-2` (`1.68e-2`); the others stay
+`v75/quantile_refit_span` `2.14e-2` (`1.68e-2`: a row whose level is one step
+of its read away, not a fault. Row 8 after the load has a leverage of 1.07 and
+is taken at 0.936 of its weight. At row 14 the store holds 11.6 rows of weight
+and 0.7181 of them are under the fit, where row 8 whole would make it 0.7193.
+The level is 0 while that share is within half a row of `tau`, an edge at
+0.7183, so row 14 is served a level of 0.0093 and would have had none; a row
+later the two are 1.7e-4 apart); the others stay
 within the ninety-third's, `quantile` and `quantile_uneven` (the RMS) moving as
 it says and `v75/quantile_uneven` not at all. Of the banks', `bank_breaks_factor`
 moves most (`v75`): predictions `5.04e-2`, residuals
