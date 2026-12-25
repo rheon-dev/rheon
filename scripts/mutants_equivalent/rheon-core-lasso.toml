@@ -110,3 +110,27 @@ columns = [28]
 why = """from `i` rather than past it, one more partial sum is taken off: `acc[i]`, \
 whose coordinate this sweep has already read and set, and which the next \
 sweep fills afresh"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lasso/face.rs"
+function = "definite"
+mutation = "replace == with !="
+line_has = "if i % 2 == 0 { size } else { -size }"
+why = """the direction tried is negated whole, so the solution is too, and only \
+the two's squared lengths are read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lasso/face.rs"
+function = "step"
+mutation = "replace > with >="
+line_has = "let short = n > 0"
+why = """with no coefficient other than 0 the system is empty and `along` finds \
+no crossing, so the step stops either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/lasso/face.rs"
+function = "along"
+mutation = "replace * with /"
+line_has = ".filter(|&(_, (&i, &z))| z * b[i].signum() < 0.0)"
+why = """`b[i]` is not 0 at `i` in the support, so its signum is 1 or -1, and a \
+product and a quotient by it are the same"""
