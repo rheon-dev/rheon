@@ -68,7 +68,8 @@ fn a_tweedie_deviance_that_is_a_double_is_that_double() {
     let mut off = Vec::new();
     for &(p, y, mu, want) in TRUE {
         for got in both(p, y, mu) {
-            if !((got / want - 1.0).abs() < 1e-12) {
+            let part = (got / want - 1.0).abs();
+            if part.is_nan() || part >= 1e-12 {
                 off.push(format!("{p} {y:e} {mu:e}: {got:e} for {want:e}"));
             }
         }
