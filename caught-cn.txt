@@ -442,3 +442,30 @@ crates/rheon-core/src/tobit.rs:1348:21: replace && with || in Tobit::check_resto
 crates/rheon-core/src/tobit.rs:1347:21: replace && with || in Tobit::check_restored
 crates/rheon-core/src/tobit.rs:1346:21: replace && with || in Tobit::check_restored
 crates/rheon-core/src/tobit.rs:1345:21: replace && with || in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1289:37: replace == with != in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1290:32: replace == with != in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1291:33: replace == with != in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1292:33: replace == with != in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1293:33: replace == with != in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1294:36: replace == with != in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1295:35: replace == with != in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1296:36: replace == with != in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1297:30: replace == with != in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1298:33: replace == with != in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1303:80: replace == with != in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1304:33: replace == with != in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1304:50: replace == with != in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1304:71: replace == with != in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1307:38: replace == with != in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1309:35: replace == with != in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1311:52: replace == with != in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1312:53: replace == with != in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1304:21: replace || with && in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1308:33: replace || with && in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1310:25: replace || with && in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1327:25: replace || with && in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1307:30: replace % with / in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1307:30: replace % with + in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1308:25: delete ! in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1314:12: delete ! in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1320:58: replace >= with < in Tobit::check_restored

@@ -82,10 +82,17 @@ fn a_row_reports_each_targets_mean_chance_spread_and_residual() {
 /// not ordered is withheld by name.
 #[test]
 fn a_row_with_no_mean_is_not_read() {
-    let m = two_targets(400);
-    let got = m.predict_with(&[f64::MAX, f64::MAX, 0.0], &[], 1.0);
-    assert!(got.pred.iter().all(|p| p.is_nan()), "{:?}", got.pred);
-    assert!(values(&got).iter().all(|v| v.is_nan()));
+    // A slope so large that `x̃'β` overflows on a row the model takes.
+    let mut m = two_targets(400);
+    m.psi[0] = vec![0.0, 1e250, 0.0, 1.0];
+    let got = m.predict_with(&[1e90, 0.0, 0.0], &[], 1.0);
+    assert!(
+        got.pred[0].is_nan() && got.pred[1].is_finite(),
+        "{:?}",
+        got.pred
+    );
+    let extra = values(&got);
+    assert!([0, 2, 4, 6].iter().all(|&i| extra[i].is_nan()), "{extra:?}");
     assert_eq!(got.withheld, Reason::None);
 
     let c = TobitCfg {
