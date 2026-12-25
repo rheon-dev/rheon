@@ -1037,3 +1037,68 @@ fn a_saved_state_of_two_forms_is_refused() {
     ));
     assert!(loads(&lagged));
 }
+
+/// A spherical accumulator takes a finite ridge above 0, and a finite weight
+/// and variance of 0 or more.
+#[test]
+fn a_spherical_accumulators_numbers_are_checked_on_both_sides() {
+    use super::EwCovSpherical;
+    assert!(EwCovSpherical::with_precision_prior(3, 1e-300).is_ok());
+    for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        assert!(
+            EwCovSpherical::with_precision_prior(3, bad).is_err(),
+            "{bad}"
+        );
+    }
+    let of = |w: f64, var: f64| EwCovSpherical::from_moments(3, w, &[1.0, 2.0, 3.0], var, 1.0);
+    let held = of(0.0, 0.0).unwrap();
+    assert_eq!((held.k(), held.n_eff(), held.var()), (3, 0.0, 0.0));
+    assert_eq!(of(2.0, 0.5).unwrap().means(), [1.0, 2.0, 3.0]);
+    for bad in [-1.0, f64::NAN, f64::INFINITY] {
+        assert!(of(bad, 0.5).is_err(), "weight {bad}");
+        assert!(of(2.0, bad).is_err(), "variance {bad}");
+    }
+}
+
+/// Each matrix of `covariance_prior` is symmetric to 1e-12 of its entries'
+/// size and positive semidefinite, and the number of values says how many
+/// there are.
+#[test]
+fn each_matrix_of_covariance_prior_is_checked() {
+    let check = |covariance, values: Vec<f64>| {
+        extras(
+            cfg(3, 2, covariance),
+            HmmCfgExtras {
+                covariance_prior: Some(values),
+                ..Default::default()
+            },
+        )
+        .validate()
+    };
+    let diag = |a: f64, b: f64, c: f64| vec![a, 0.0, 0.0, 0.0, b, 0.0, 0.0, 0.0, c];
+    let good = diag(1.0, 2.0, 3.0);
+    // Indefinite, its first row 0 and the other diagonal entries not.
+    let indefinite = vec![0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 1.0];
+    let other = vec![1.0, 2.0, 0.0, 2.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+    for covariance in [HmmCovariance::Full, HmmCovariance::Shared] {
+        check(covariance, good.clone()).unwrap();
+        check(covariance, vec![0.0; 9]).unwrap();
+        for bad in [&indefinite, &other] {
+            let e = check(covariance, bad.clone()).unwrap_err();
+            assert!(e.contains("positive semidefinite"), "{covariance:?}: {e}");
+        }
+        // Asymmetric by less than the tolerance, which is relative above 1
+        // and absolute below it.
+        let mut close = good.clone();
+        close[1] = 1e-13;
+        check(covariance, close).unwrap();
+        let mut apart = good.clone();
+        apart[1] = 1e-11;
+        let e = check(covariance, apart).unwrap_err();
+        assert!(e.contains("symmetric"), "{covariance:?}: {e}");
+    }
+    // One matrix a state.
+    check(HmmCovariance::Full, [good.clone(), good.clone()].concat()).unwrap();
+    let e = check(HmmCovariance::Full, [good.clone(), other.clone()].concat()).unwrap_err();
+    assert!(e.contains("state 1"), "{e}");
+}
