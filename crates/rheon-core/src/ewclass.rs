@@ -611,7 +611,8 @@ struct ScoreWork {
     dev: Vec<f64>,
     cu: Vec<f64>,
     /// A discrete likelihood's row as its classes learn it, and the
-    /// complement's class sums ([`naive_bayes`]).
+    /// complement's class sums ([`naive_bayes`]); under the predictive
+    /// densities, the classes' sizes.
     nb_x: Vec<f64>,
     nb_sums: Vec<f64>,
 }
@@ -1612,7 +1613,7 @@ impl EwClass {
             // A discrete likelihood's counts, decayed to the row.
             (Some(nb), _) => nb.scores(x, lam, diag, weights, log_prior, nb_sums, ell),
             (None, _) if self.is_predictive() => {
-                let work = (shared.get(), delta, shrunk, quad);
+                let work = (shared.get(), nb_sums, delta, shrunk, quad);
                 if !self.predictive_scores(x, (classes, diag), weights, total, work, ell) {
                     *solve_failed = true;
                     return nan(out);

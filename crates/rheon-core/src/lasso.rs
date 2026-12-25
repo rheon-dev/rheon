@@ -89,6 +89,7 @@ use crate::{Decay, EwCov, GramPart, TargetGaps, TargetMoments};
 
 // The sweep with no dependent chain, from `split::SPLIT_MIN_K` features
 // (task 479).
+mod bytes;
 mod face;
 mod kish;
 mod settle;
@@ -726,19 +727,6 @@ impl Lasso {
                 snap.absorb(z, y, &late_err, weight / f[0], w_sel / f[1], gaps);
             });
         }
-    }
-
-    /// The bytes of the snapshot the window's ring would take of the model
-    /// as it stands, undecayed, with the low parts a window without decay
-    /// keeps from its first row: what its shadow sizes the next one by.
-    fn next_bytes(&self) -> usize {
-        let acc = self.acc.snapshot_bytes(false, !self.cfg.decay.decays());
-        acc + crate::window::floats(&self.sel_w)
-            + self
-                .sel_err
-                .iter()
-                .map(|e| crate::window::floats(e))
-                .sum::<usize>()
     }
 
     pub fn new(cfg: LassoCfg) -> Result<Self, String> {
@@ -1452,8 +1440,7 @@ impl Lasso {
                             }
                         }
                     }
-                    // A penalty with no l1 part has none where every slope
-                    // vanishes.
+                    // With no l1 part, none where every slope vanishes.
                     if li == 0 && !own && self.cfg.l1_ratio > 0.0 {
                         let mut way = std::mem::take(&mut support.walk);
                         let vanishes = d[jj].iter().fold(0.0f64, |m, &v| {
@@ -1917,17 +1904,8 @@ impl OnlineModel for Lasso {
             .is_some_and(|win| win.snaps.could_refuse(rows, self.next_bytes()))
     }
 
-    /// A Gram a target where a row can part them.
     fn window_could_outgrow(&self, rows: usize, growth: crate::WindowGrowth) -> Option<usize> {
-        let win = self.win.as_ref()?;
-        if !growth.parts || self.cfg.target_gaps == crate::gaps::TargetGaps::Pairwise {
-            return None;
-        }
-        let lows = !self.cfg.decay.decays();
-        let now = self.acc.snapshot_bytes(false, lows);
-        let most = self.acc.snapshot_bytes(true, lows);
-        let next = self.next_bytes();
-        win.snaps.could_outgrow(rows, next, next - now + most)
+        self.could_outgrow(rows, growth)
     }
     /// `sqrt(1 + df / n_kish)` per (target, path point), as it stands
     /// before the row: `df` the coefficients the last solve left active

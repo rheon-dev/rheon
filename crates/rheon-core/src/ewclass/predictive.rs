@@ -152,14 +152,6 @@ fn t_log_density(q: f64, log_det: f64, s: f64, nu: f64, k: usize, constant: f64)
     constant - 0.5 * (log_det + k * s.ln()) - 0.5 * (nu + k) * (q / (s * nu)).ln_1p()
 }
 
-/// Each class's rows as Kish counts them, and all of them together: sizes,
-/// not weights, so a factor on every weight moves none.
-struct Sizes {
-    /// The labelled rows' size `(Σ W_c)² / Σ Q_c`.
-    all: f64,
-    of: Vec<f64>,
-}
-
 impl EwClass {
     /// Whether a row is scored by the predictive densities: always, but
     /// under a discrete likelihood, and under `reg_param` or `var_smoothing`,
@@ -170,18 +162,24 @@ impl EwClass {
         })
     }
 
-    /// The sizes of the classes a row is scored on. A class whose moments
+    /// Each class's rows as Kish counts them, into `of`, and all of them
+    /// together, the labelled rows' size `(Σ W_c)² / Σ Q_c`: sizes, not
+    /// weights, so a factor on every weight moves none. A class whose moments
     /// keep no sum of squares counts its weight as rows, one at the least.
-    fn sizes(classes: &[EwCov], diag: &[EwCovDiag], weights: &[f64], total: f64) -> Sizes {
+    fn sizes(
+        (classes, diag): (&[EwCov], &[EwCovDiag]),
+        weights: &[f64],
+        total: f64,
+        of: &mut Vec<f64>,
+    ) -> f64 {
         // One row's size rounds to either side of 1.
         let size = |w: f64, kish: Option<f64>| match kish {
             _ if w <= 0.0 => 0.0,
             Some(n) if n.is_finite() => n.max(1.0),
             _ => w.max(1.0),
         };
-        let mut of: Vec<f64> = (classes.iter())
-            .map(|c| size(c.n_eff(), c.n_kish()))
-            .collect();
+        of.clear();
+        of.extend((classes.iter()).map(|c| size(c.n_eff(), c.n_kish())));
         of.extend(diag.iter().map(|c| {
             let w = c.n_eff();
             // A sum of squares below the doubles counts as one row.
@@ -189,14 +187,11 @@ impl EwClass {
             size(w, c.q_sum().map(kish))
         }));
         // `1/N = Σ π_c² / n_c`: the squares over the squared total.
-        let inverse: f64 = (weights.iter().zip(&of))
+        let inverse: f64 = (weights.iter().zip(of.iter()))
             .filter(|(w, _)| **w > 0.0)
             .map(|(w, n)| (w / total) * (w / total) / n)
             .sum();
-        Sizes {
-            all: 1.0 / inverse,
-            of,
-        }
+        1.0 / inverse
     }
 
     /// Each class's log score of `x` into `ell`: its log share and its log
@@ -211,8 +206,9 @@ impl EwClass {
         (classes, diag): (&[EwCov], &[EwCovDiag]),
         weights: &[f64],
         total: f64,
-        (shared, delta, shrunk, quad): (
+        (shared, sizes, delta, shrunk, quad): (
             &mut SharedWork,
+            &mut Vec<f64>,
             &mut Vec<f64>,
             &mut Vec<f64>,
             &mut QuadWork,
@@ -220,8 +216,7 @@ impl EwClass {
         ell: &mut [f64],
     ) -> bool {
         let k = self.cfg.n_features;
-        let sizes = Self::sizes(classes, diag, weights, total);
-        let n_all = sizes.all;
+        let n_all = Self::sizes((classes, diag), weights, total, sizes);
         let priors = self.opts.as_ref().and_then(|o| o.priors.as_deref());
         // One row's weight is spread over the classes before any comes.
         let each = 1.0 / weights.len() as f64;
@@ -274,7 +269,7 @@ impl EwClass {
                 count += 1.0;
             }
             match count > 0.0 {
-                true => centre_scale(sizes.of[c], sum / count),
+                true => centre_scale(sizes[c], sum / count),
                 false => 1.0,
             }
         };
@@ -292,7 +287,7 @@ impl EwClass {
                 }
             }
             for &c in seen.iter() {
-                let (n, r) = (sizes.of[c], ridge(c));
+                let (n, r) = (sizes[c], ridge(c));
                 let (h, nu) = (PRIOR_NU * centre(c), dof(n, 1.0));
                 let (own, prior) = (n / (n + h), h / (n + h));
                 let var = |i: usize| own * (diag[c].var(i) + r) + prior * pooled[i];
@@ -342,14 +337,14 @@ impl EwClass {
             };
             // The means estimated, in rows of all the classes'.
             let means = (seen.iter())
-                .map(|&c| weights[c] / total * (n_all / sizes.of[c]))
+                .map(|&c| weights[c] / total * (n_all / sizes[c]))
                 .sum();
             let nu = dof(n_all, means);
             let (constant, log_det) = (t_constant(nu, k), f.log_det());
             // Every class's form from one solve.
             f.quad_forms_into(delta, k, nc, quad, m);
             for &c in seen.iter() {
-                let s = (n_all + h) / nu * widened(sizes.of[c]);
+                let s = (n_all + h) / nu * widened(sizes[c]);
                 ell[c] += t_log_density(m[c], log_det, s, nu, k, constant);
             }
             factor.give(f);
@@ -359,7 +354,7 @@ impl EwClass {
         for &c in seen.iter() {
             // The class's rows and the prior's, `(n_c M_c + h τ_c P)` over
             // `n_c + h τ_c`.
-            let n = sizes.of[c];
+            let n = sizes[c];
             let (h, nu) = (h * centre(c), dof(n, 1.0));
             let (own, prior) = (n / (n + h), h / (n + h));
             m.clear();
