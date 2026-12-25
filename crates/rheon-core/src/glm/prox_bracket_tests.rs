@@ -107,3 +107,12 @@ fn the_poisson_identity_root_holds_where_its_terms_overflow() {
     let want = 1e-10 * (1e200 / 1.7e308);
     assert!((got.u / want - 1.0).abs() < 1e-12, "{got:?}");
 }
+
+/// Where `a` and `c` are both near `10¹⁷` and cancel about a root at 1, the
+/// bounds are `ln u` of 0 to within their own rounding, and the bracket keeps
+/// room about them: the row has its root.
+#[test]
+fn a_root_at_one_between_large_terms_is_bracketed() {
+    let got = prox_root_bracketed(-1e17, 1e17, 1.0).expect("the root at 1");
+    assert!((got.u - 1.0).abs() < 1e-12, "{got:?}");
+}
