@@ -220,7 +220,16 @@ fn spread(n: usize) -> Start {
 #[test]
 fn an_edge_maximum_starts_only_where_the_profile_falls_within_its_reach() {
     let n = 40;
-    for (unit, cn, starts) in [(0.05, 10.0, false), (10.0, 10.0, true), (10.0, 3.0, false)] {
+    for (unit, cn, starts) in [
+        (0.05, 10.0, false),
+        (10.0, 10.0, true),
+        (10.0, 3.0, false),
+        // A fall of 1.88 is short of 3.84 / 2, and past 3.84 - 2.
+        (10.0, 3.837, false),
+        // The same on the lower bound.
+        (10.0, -10.0, true),
+        (10.0, -3.0, false),
+    ] {
         let lik = Edge {
             c: cn / n as f64,
             unit,
@@ -502,4 +511,43 @@ fn a_cusp_at_a_fixed_location_ends_the_ascent() {
     let (mut lo, mut hi) = lik.param_box(Some(0.0));
     assert!(s.ascend(&lik, [0.0; 3], &mut lo, &mut hi, 1.0, 1.0).is_none());
     assert!(lik.calls.get() < 100, "{}", lik.calls.get());
+}
+
+/// A coordinate on a bound its score pushes out of is held out of the step,
+/// though the joint Newton step over it would carry it back inside: with `h`
+/// at its upper bound and coupled to `ln s`, the first trial point keeps it.
+#[test]
+fn a_bound_coordinate_its_score_pushes_out_is_held() {
+    struct Coupled {
+        trials: std::cell::RefCell<Vec<[f64; 3]>>,
+    }
+    impl Likelihood<3, 6> for Coupled {
+        fn ll_score(&self, _y: f64, theta: &[f64; 3]) -> Option<(f64, [f64; 3])> {
+            self.trials.borrow_mut().push(*theta);
+            let g = [0.0, 5.0, 0.1];
+            Some((g[1] * theta[1] + g[2] * theta[2], g))
+        }
+        fn info(&self, _theta: &[f64; 3]) -> Option<[f64; 6]> {
+            Some([1.0, 0.0, 0.0, 1.0, 0.9, 1.0])
+        }
+        fn shape_box(&self) -> ([f64; 3], [f64; 3]) {
+            ([0.0, 0.0, 0.0], [0.0, 0.0, 1.0])
+        }
+        fn guess(&self, _loc: f64, _sd: f64) -> Option<[f64; 3]> {
+            None
+        }
+        fn pinned(&self, _theta: &[f64; 3]) -> Vec<[f64; 3]> {
+            Vec::new()
+        }
+    }
+    let lik = Coupled {
+        trials: std::cell::RefCell::new(Vec::new()),
+    };
+    let s = buffered(&[(1.0, 1.0)]);
+    let (mut lo, mut hi) = lik.param_box(Some(0.0));
+    let _ = s.ascend(&lik, [0.0, 0.0, 1.0], &mut lo, &mut hi, 1.0, 1.0);
+    let trials = lik.trials.borrow();
+    assert_eq!(trials[0], [0.0, 0.0, 1.0]);
+    // The step over the free coordinates alone: `ln s` by `g / I`.
+    assert_eq!(trials[1], [0.0, 5.0, 1.0]);
 }

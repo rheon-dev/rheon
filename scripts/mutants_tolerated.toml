@@ -1711,3 +1711,21 @@ why = """moves the closed form's threshold only where `u_b > 1`, on narrow cells
 where both forms are limited by the edges' own rounding: over 48,000 cells the \
 log likelihood moves by at most 1.6e-6 relative and the score by 2e-7, where the \
 original's error against an exact form reaches 1.5e-6"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/start.rs"
+function = "Start::ascend"
+mutation = "replace *= with +="
+line_has = "t *= 0.5;"
+kind = "loop"
+why = """the step halving never falls to `MIN_STEP`, so an ascent that finds no \
+rise runs for ever; `an_ascent_without_a_rise_is_no_maximum` fails on it where \
+it runs before the tests it hangs fill the threads"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/dist_fit/start.rs"
+function = "Start::ascend"
+mutation = "replace *= with /="
+line_has = "t *= 0.5;"
+kind = "loop"
+why = "as `replace *= with +=` on this line: the step doubles and never ends"

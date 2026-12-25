@@ -5304,3 +5304,11 @@ line_has = "if !(unit.is_finite() && unit > 0.0) {"
 columns = [47]
 why = """at `unit = 0` the reach is 0, the profile is the maximum itself and its \
 ratio 0, short of `χ²₁`: no start either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/start.rs"
+function = "Start::ascend"
+mutation = "replace < with <="
+line_has = "lo[k] < hi[k]"
+why = """a fixed coordinate (`lo = hi = θ`) is excluded by the bound terms \
+anyway, its finite score being at most or at least 0; only the flag is moved"""
