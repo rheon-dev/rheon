@@ -19,3 +19,21 @@ crates/rheon-core/src/own_size.rs:131:9: replace RowAge::take -> Option<f64> wit
 crates/rheon-core/src/own_size.rs:132:14: replace < with == in RowAge::take
 crates/rheon-core/src/own_size.rs:132:14: replace < with > in RowAge::take
 crates/rheon-core/src/own_size.rs:132:14: replace < with <= in RowAge::take
+crates/rheon-core/src/warmup.rs:404:9: replace Warmup::learn_row -> bool with true
+crates/rheon-core/src/warmup.rs:404:9: replace Warmup::learn_row -> bool with false
+crates/rheon-core/src/warmup.rs:415:16: replace += with -= in Warmup::learn_row
+crates/rheon-core/src/warmup.rs:415:16: replace += with *= in Warmup::learn_row
+crates/rheon-core/src/warmup.rs:440:9: replace Warmup::count_row with ()
+crates/rheon-core/src/warmup.rs:450:9: replace Warmup::count_rows with ()
+crates/rheon-core/src/warmup.rs:451:40: replace + with - in Warmup::count_rows
+crates/rheon-core/src/warmup.rs:451:40: replace + with * in Warmup::count_rows
+crates/rheon-core/src/warmup.rs:451:28: replace * with + in Warmup::count_rows
+crates/rheon-core/src/warmup.rs:451:28: replace * with / in Warmup::count_rows
+crates/rheon-core/src/warmup.rs:451:52: replace > with == in Warmup::count_rows
+crates/rheon-core/src/warmup.rs:451:52: replace > with < in Warmup::count_rows
+crates/rheon-core/src/warmup.rs:451:52: replace > with >= in Warmup::count_rows
+crates/rheon-core/src/warmup.rs:458:9: replace Warmup::aged_by -> Option<f64> with None
+crates/rheon-core/src/warmup.rs:458:9: replace Warmup::aged_by -> Option<f64> with Some(0.0)
+crates/rheon-core/src/warmup.rs:458:9: replace Warmup::aged_by -> Option<f64> with Some(1.0)
+crates/rheon-core/src/warmup.rs:458:9: replace Warmup::aged_by -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/warmup.rs:458:25: delete ! in Warmup::aged_by
