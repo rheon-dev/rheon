@@ -217,7 +217,8 @@ fn a_row_whose_objective_runs_out_of_digits_ends_at_the_mode() {
         assert!((delta / want - 1.0).abs() < 1e-12, "{delta} for {want}");
     });
     assert_eq!(n, 1);
-    assert_eq!(brackets(|| drop(step_from(&obs, 1.0, 0.1, 4.0, 1.0))), 0);
+    let n = brackets(|| assert!(step_from(&obs, 1.0, 0.1, 4.0, 1.0) > 1.0));
+    assert_eq!(n, 0);
 }
 
 fn row(obs: &KalmanObs, eta: f64, v: f64, y: f64, weight: f64) -> RowPosterior<'_> {
