@@ -1011,3 +1011,21 @@ fn series_apart_from_the_factors_carry_no_loading() {
         }
     }
 }
+
+/// The subspace iteration stops once a round moves the subspace no more: with
+/// factors that stand out it takes a few dozen rounds, far short of its cap.
+#[test]
+fn the_subspace_iteration_stops_once_it_has_converged() {
+    let rounds = || SUBSPACE_ROUNDS.with(std::cell::Cell::get);
+    for r in [1usize, 2] {
+        let s = Shape::new(6, r, 1, true);
+        let rows = panel(6, 80, 19, 0.3);
+        let omega = omega_of(&rows);
+        let data = flat(&rows);
+        let (means, sds) = moments(&s, &data, &omega).unwrap();
+        let before = rounds();
+        pca_start(&s, &data, &omega, &means, &sds).unwrap();
+        let taken = rounds() - before;
+        assert!((2..200).contains(&taken), "r {r}: {taken} rounds");
+    }
+}
