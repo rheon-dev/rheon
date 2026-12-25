@@ -1,7 +1,6 @@
 crates/rheon-core/src/holt/ets.rs:155:22: replace || with && in mean_gain
 crates/rheon-core/src/holt/ets.rs:155:37: replace || with && in mean_gain
 crates/rheon-core/src/holt/ets.rs:259:24: replace > with >= in HoltCfg::span
-crates/rheon-core/src/holt/ets.rs:318:55: replace || with && in HoltCfg::validate_forms
 crates/rheon-core/src/holt/ets.rs:339:37: replace && with || in HoltCfg::validate_forms
 crates/rheon-core/src/holt/ets.rs:347:47: replace || with && in HoltCfg::validate_forms
 crates/rheon-core/src/holt/ets.rs:356:41: replace || with && in HoltCfg::validate_forms
@@ -72,11 +71,7 @@ crates/rheon-core/src/holt/ets.rs:958:38: replace * with + in Holt::fixed_step
 crates/rheon-core/src/holt/ets.rs:958:38: replace * with / in Holt::fixed_step
 crates/rheon-core/src/holt/ets.rs:959:68: replace + with * in Holt::fixed_step
 crates/rheon-core/src/holt/ets.rs:959:68: replace + with - in Holt::fixed_step
-crates/rheon-core/src/holt/ets.rs:985:33: replace * with + in Holt::fixed_step
-crates/rheon-core/src/holt/ets.rs:985:33: replace * with / in Holt::fixed_step
 crates/rheon-core/src/holt/ets.rs:985:70: replace + with * in Holt::fixed_step
-crates/rheon-core/src/holt/ets.rs:1013:39: replace + with * in Holt::learn
-crates/rheon-core/src/holt/ets.rs:1013:39: replace + with - in Holt::learn
 crates/rheon-core/src/holt/ets.rs:1048:24: replace > with >= in Holt::learn
 crates/rheon-core/src/holt/ets.rs:1048:40: replace > with >= in Holt::learn
 crates/rheon-core/src/holt/ets.rs:1193:25: replace / with * in Holt::holds_enough

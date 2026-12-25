@@ -1,0 +1,5 @@
+crates/rheon-core/src/holt/ets.rs:318:55: replace || with && in HoltCfg::validate_forms
+crates/rheon-core/src/holt/ets.rs:985:33: replace * with + in Holt::fixed_step
+crates/rheon-core/src/holt/ets.rs:985:33: replace * with / in Holt::fixed_step
+crates/rheon-core/src/holt/ets.rs:1013:39: replace + with - in Holt::learn
+crates/rheon-core/src/holt/ets.rs:1013:39: replace + with * in Holt::learn
