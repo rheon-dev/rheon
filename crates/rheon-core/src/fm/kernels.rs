@@ -553,3 +553,6 @@ impl pulp::WithSimd for Slopes<'_> {
         }
     }
 }
+
+#[cfg(test)]
+mod definition_tests;
