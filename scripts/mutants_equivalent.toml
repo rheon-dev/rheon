@@ -5993,3 +5993,12 @@ mutation = "replace + with *"
 line_has = "let mut sc = [0.0; MAX_K + 2];"
 why = """`MAX_K * 2` is 24 scratch scores against 14, and only the first `n_free` \
 entries, at most 14, are read or written"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/garch/series.rs"
+function = "exact"
+mutation = "replace > with >="
+line_has = "if news > top {"
+why = """the arms agree at `news == top`: the first scales `α` and `γ` by `top / \
+news`, exactly 1, and sets `β` to 0, the second sets `β` to `top − news`, which \
+is +0"""
