@@ -15,6 +15,8 @@ use super::{MAX_BAND_OCTAVES, PRUNE, RENORM};
 #[cfg(test)]
 mod cost_tests;
 mod level;
+#[cfg(test)]
+mod line_tests;
 pub(crate) use level::LevelSketch;
 
 #[cfg(test)]

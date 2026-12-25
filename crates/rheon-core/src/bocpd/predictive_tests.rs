@@ -345,8 +345,8 @@ fn a_vanishing_prior_precision_leaves_a_new_run_no_predictive() {
 /// overflows the product at an ordinary `κₙ`, and at a subnormal `κ₀` the
 /// product is an ordinary number that the ratios would lose. With `Ψ₀ = pI`
 /// the matrix read is `p (κₙ + 1)/(κₙ dof) I` (values from mpmath at these
-/// doubles). The density's value is not read: its gamma terms lose their
-/// digits at a `dof` this large.
+/// doubles), and the density at its mode is the normal's, `−ln 2π − ½ ln|Σ|`,
+/// at a `dof` this large.
 #[test]
 fn the_full_scale_is_taken_as_one_quotient_where_it_can_be_and_in_ratios_where_not() {
     let mut work = RunWork::default();
@@ -365,7 +365,8 @@ fn the_full_scale_is_taken_as_one_quotient_where_it_can_be_and_in_ratios_where_n
         let psi0 = [p, 0.0, 0.0, p];
         let what = format!("kappa {kappa:e} nu {nu:e}");
         let read = m.log_predictive(&run, &[0.0; 2], &[0.0; 2], &psi0, None, &mut work);
-        assert!(read.is_some(), "{what}");
+        let normal = -std::f64::consts::TAU.ln() - f64::ln(want);
+        near(read.unwrap().0, normal, 1e-12, &what);
         near(work.sigma[0], want, 1e-14, &what);
         near(work.sigma[3], want, 1e-14, &what);
     }

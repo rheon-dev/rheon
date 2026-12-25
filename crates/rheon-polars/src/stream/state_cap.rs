@@ -498,18 +498,39 @@ impl Stream {
     }
 }
 
+/// A restored state refused for its bytes: the refusal, and the group's
+/// `max_state_bytes` that takes it, where one does.
+pub(super) struct PastCap {
+    why: String,
+    need: Option<u64>,
+}
+
+impl PastCap {
+    pub(super) fn new(why: String, need: u64) -> Self {
+        let need = Some(need);
+        Self { why, need }
+    }
+
+    /// The refusal, its cap told in `need`.
+    pub(super) fn told(self, need: &mut Option<u64>) -> String {
+        *need = self.need;
+        self.why
+    }
+}
+
 /// A restored state already past the caller's cap: refused at the load in
 /// the cap's own words, never as damage (review 584, P5-1). The load
 /// prefixes the spec and the group.
-fn at_load(spec: &Spec, held: u64, cap: u64, owner: StateCapOwner) -> String {
-    crate::bank::refusals::over_state_cap_message(
+fn at_load(spec: &Spec, held: u64, cap: u64, owner: StateCapOwner) -> PastCap {
+    let why = crate::bank::refusals::over_state_cap_message(
         spec,
         "",
         held,
         cap,
         owner,
         crate::bank::refusals::CapFound::AtLoad,
-    )
+    );
+    PastCap::new(why, spec.total_cap_for_part(held))
 }
 
 /// A restored stream's models at the caller's cap: a cap is a setting of
@@ -521,7 +542,7 @@ fn at_load(spec: &Spec, held: u64, cap: u64, owner: StateCapOwner) -> String {
 pub(super) fn hold_models_to_cap(
     spec: &Spec,
     models: &mut [(String, AnyModel)],
-) -> Result<(), String> {
+) -> Result<(), PastCap> {
     let model_cap = spec.model_run_cap();
     let span_ns = spec.smooth_span_ns();
     for (_, m) in models.iter_mut() {
@@ -539,14 +560,15 @@ pub(super) fn hold_models_to_cap(
 /// are settings of the run, so a state saved under larger ones loads under
 /// them and goes on, and one already past them is refused at the load in
 /// their own words (review 2026-12-05, IMP-04).
-pub(super) fn hold_held_rows_to_cap(spec: &Spec, stream: &Stream) -> Result<(), String> {
+pub(super) fn hold_held_rows_to_cap(spec: &Spec, stream: &Stream) -> Result<(), PastCap> {
     if let Some((held, max)) = stream.held_rows_past_bound(spec) {
         return Err(format!(
             "it holds {held} rows whose targets are not yet known in the state file, above \
              max_held_rows = {max}. Load it with max_held_rows of at least {held}, and a \
              max_state_bytes that holds them: both are settings of the run, not of the fit, so \
              the state goes on under them."
-        ));
+        ))
+        .map_err(|why| PastCap { why, need: None });
     }
     if let Some((held, cap)) = stream.held_rows_over(spec) {
         return Err(at_load(spec, held, cap, StateCapOwner::HeldRows));
@@ -560,7 +582,7 @@ pub(super) fn hold_rings_to_cap(
     spec: &Spec,
     rings: &mut [Vec<ConformalPRing>],
     fresh: &[Vec<ConformalPRing>],
-) -> Result<(), String> {
+) -> Result<(), PastCap> {
     let n_rings = fresh.iter().map(Vec::len).sum::<usize>().max(1) as u64;
     for (ring, fresh) in rings.iter_mut().flatten().zip(fresh.iter().flatten()) {
         ring.set_cap(fresh.cap_bytes());
@@ -580,7 +602,7 @@ pub(super) fn hold_rings_to_cap(
 
 /// A restored stream's calibration clock rings, each at the caller's share
 /// of the cap, as [`hold_models_to_cap`].
-pub(super) fn hold_checks_to_cap(spec: &Spec, checks: &mut [Checks]) -> Result<(), String> {
+pub(super) fn hold_checks_to_cap(spec: &Spec, checks: &mut [Checks]) -> Result<(), PastCap> {
     let per_slot = spec.calibration_clock_per_slot_cap();
     let slots = checks
         .iter()

@@ -409,6 +409,14 @@ impl Spec {
                 }
             }
         }
+    }
+
+    /// Residual checks whose null is a constant variance or a normal shape,
+    /// on a fit whose residuals' variance follows its mean. Refused only
+    /// where a bank is new: 2.0.0 took `emit_specification` and `emit_tails`
+    /// on a logistic or a Poisson fit, and a state it saved loads.
+    pub(crate) fn check_constant_variance(&self, no: &mut rheon_core::Refusals) {
+        let name = &self.name;
         if let Some(label) = self.variance_follows_mean() {
             let mean_label = "its";
             for (on, key, what) in [
