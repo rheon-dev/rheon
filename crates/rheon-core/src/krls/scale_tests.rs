@@ -811,3 +811,32 @@ fn a_saved_state_past_the_bounds_is_cut_as_it_loads() {
         assert!(through_bytes(&damaged).is_err(), "{at}");
     }
 }
+
+/// `scale_precision` is the standard error the frozen `ln s` is to have, and
+/// on independent rows it has it, by the larger of the jackknife's variance
+/// and the lag-1 formula's. Their mean weighted by degrees of freedom, a
+/// shrinkage, does not reach it: it froze at an error of 0.28 where 0.25 was
+/// asked, on the blocks that happen to agree.
+///
+/// The rows are Student's t at 3 degrees of freedom, whose interquartile
+/// range over the normal's is `0.764892 / 0.674490`.
+#[test]
+fn a_frozen_scale_has_the_precision_asked() {
+    let truth = (0.764_892_3_f64 / 0.674_489_75).ln();
+    let mut seed = 2024u64;
+    let (mut sum, n) = (0.0, 2000);
+    for _ in 0..n {
+        let mut scale = ScaleState::new(1);
+        loop {
+            let z = normal(&mut seed);
+            let chi: f64 = (0..3).map(|_| normal(&mut seed).powi(2)).sum();
+            if scale.observe_and_maybe_freeze(&[z / (chi / 3.0).sqrt()], 1.0, 0.25) {
+                break;
+            }
+        }
+        let e = -scale.inv_sd().unwrap()[0].ln() - truth;
+        sum += e * e;
+    }
+    let rmse = (sum / f64::from(n)).sqrt();
+    assert!(rmse < 0.25, "{rmse}");
+}

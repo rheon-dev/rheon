@@ -26,7 +26,8 @@
 //!   (`C_IQR = 2 * Phi^{-1}(0.75) = 1.3489795003921634`), giving a 25%
 //!   breakdown point so isolated gross outliers neither inflate the scale nor
 //!   stall warm-up.
-//! - Effective-sample-size error `RMSE(ln s_j)` combines:
+//! - Effective-sample-size error `RMSE(ln s_j)`, the root of a variance, the
+//!   larger of 1 and 2's, plus a squared bias, the larger of 2 and 3's:
 //!   1. Weighted delete-one-block jackknife variance of `ln s_j` over the `B`
 //!      contiguous dyadic blocks (`B in 8..=16`).
 //!   2. Von Neumann robust lag-1 autocorrelation `r1 = clamp(1 - 0.5 * (s(dx) / s(x))^2, 0, 0.9999)`
@@ -770,10 +771,9 @@ impl ScaleWarmup {
                 let v_ar1 = (HERMITE_PERSIST * lrv_var + HERMITE_WHITE) / n_kish;
                 let bias_ar1 = 0.5 * lrv_mean / n_kish;
 
-                // Regularize small-B jackknife variance toward the AR(1) prior
-                // (4 prior df) so lucky small-B dips do not trigger early.
-                let v_shrunk = ((b_kish - 1.0) * v_jack + 4.0 * v_ar1) / (b_kish - 1.0 + 4.0);
-                let v_reg = v_jack.max(v_ar1).max(v_shrunk);
+                // The larger of the two, so that few blocks which happen to
+                // agree do not freeze the scale early.
+                let v_reg = v_jack.max(v_ar1);
 
                 // 3. Multi-scale horizon growth across 4 balanced contiguous
                 //    quarters covering all `b_count` blocks.

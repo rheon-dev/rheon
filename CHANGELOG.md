@@ -1742,6 +1742,15 @@ functions or window operators, outside the `Moves:` grammar.
   and goes on. A stream whose sketches stayed within their bounds, as they do
   at weights of like size, is not moved by a bit. Moves: `krls.*`.
 
+- **`krls`'s notes say how the error of a feature's scale is judged** (PLAN
+  1049; in 2.2.0). With `gamma` left out, a scale is frozen once its standard
+  error is within `scale_precision`. The variance in that error is the larger
+  of two estimates, one from blocks of rows and one from the correlation of
+  neighbouring rows. The source also named a weighted mean of the two, which
+  can never be the larger and so did nothing. It is gone, and no output moves.
+  The larger one is the right one: on independent rows it freezes at an error
+  of 0.20 to 0.22 where 0.25 is asked, and the mean at 0.26 to 0.29.
+
 - **`lasso` reaches its optimum on correlated features, at every penalty**
   (PLAN 908, SLV-02). Coordinate descent closes on the optimum by a factor a
   sweep that the features' correlation sets. Where 50 features share a factor
