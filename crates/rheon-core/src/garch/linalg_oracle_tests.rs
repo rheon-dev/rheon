@@ -342,7 +342,7 @@ fn a_face_of_two_bounds_in_six_coordinates_leaves_four_directions() {
 /// `Σ |a_j x_j| + |b|`.
 #[test]
 fn a_set_holds_a_point_to_its_tolerance_of_each_constraints_size() {
-    // x0 - 2 x1 >= 3: size |x0| + 2 |x1| + 3 = 3 + 4 + 3 at (7, 2)
+    // x0 - 2 x1 >= 3: size |x0| + 2 |x1| + 3 = 7 + 4 + 3 at (7, 2)
     let s = set(2, &[&[1.0, -2.0]], &[3.0]);
     assert!(s.holds(&[7.0, 2.0], 0.0));
     assert!(!s.holds(&[7.0 - 1.4e-6, 2.0], 1e-7));
