@@ -15,3 +15,15 @@ crates/rheon-polars/src/spec/pinned.rs:1664:21: delete field alpha from struct D
 crates/rheon-polars/src/spec/pinned.rs:1665:21: delete field window_rows from struct DriftOptions expression in Spec::d_drift_options
 crates/rheon-polars/src/spec/pinned.rs:1666:21: delete field stat_size from struct DriftOptions expression in Spec::d_drift_options
 crates/rheon-polars/src/spec/pinned.rs:1667:21: delete field seed from struct DriftOptions expression in Spec::d_drift_options
+crates/rheon-polars/src/bank.rs:4085:17: delete field instance from struct ClosedRow expression in Bank::load_bytes_under
+crates/rheon-polars/src/gramfit.rs:528:25: delete field cross_centred from struct GramArrays expression in JobContext<'_, '_>::subset
+crates/rheon-polars/src/bank/fields.rs:519:17: delete field target from struct Slot expression in coef_fields
+crates/rheon-polars/src/spec/pinned.rs:1668:21: delete field restart from struct DriftOptions expression in Spec::d_drift_options
+crates/rheon-polars/src/spec/pinned.rs:1691:17: delete field warm_start from struct DriftOptions expression in Spec::d_drift_options
+crates/rheon-polars/src/spec/pinned.rs:1692:17: delete field drift_sigmas from struct DriftOptions expression in Spec::d_drift_options
+crates/rheon-polars/src/spec/pinned.rs:1696:17: delete field warm_start from struct DriftOptions expression in Spec::d_drift_options
+crates/rheon-polars/src/spec/pinned.rs:1697:17: delete field beta from struct DriftOptions expression in Spec::d_drift_options
+crates/rheon-polars/src/stream/label_delay.rs:997:17: delete field learn from struct RowPlan expression in Stream::apply_label_delay
+crates/rheon-polars/src/stream/label_delay.rs:998:17: delete field buffered from struct RowPlan expression in Stream::apply_label_delay
+crates/rheon-polars/src/stream/label_delay.rs:1352:13: delete field learn from struct RowPlan expression in Stream::hold_row
+crates/rheon-polars/src/stream/label_delay.rs:1353:13: delete field buffered from struct RowPlan expression in Stream::hold_row

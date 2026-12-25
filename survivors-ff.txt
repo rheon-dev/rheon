@@ -1,10 +1,8 @@
 crates/rheon-polars/src/bank.rs:2437:17: delete field held_said from struct total::Total expression in Bank::built
-crates/rheon-polars/src/bank.rs:4085:17: delete field instance from struct ClosedRow expression in Bank::load_bytes_under
 crates/rheon-polars/src/formula.rs:2432:9: delete field stl from struct OpNode expression in stl_of
 crates/rheon-polars/src/formula.rs:2433:9: delete field carry from struct OpNode expression in stl_of
 crates/rheon-polars/src/formula.rs:2434:9: delete field max_age from struct OpNode expression in stl_of
 crates/rheon-polars/src/gramfit.rs:527:25: delete field cross_moments from struct GramArrays expression in JobContext<'_, '_>::subset
-crates/rheon-polars/src/gramfit.rs:528:25: delete field cross_centred from struct GramArrays expression in JobContext<'_, '_>::subset
 crates/rheon-polars/src/gramfit.rs:572:29: delete field coef from struct RidgeFit expression in JobContext<'_, '_>::group
 crates/rheon-polars/src/gramfit.rs:573:29: delete field se from struct RidgeFit expression in JobContext<'_, '_>::group
 crates/rheon-polars/src/gramfit.rs:574:29: delete field t from struct RidgeFit expression in JobContext<'_, '_>::group
@@ -16,26 +14,16 @@ crates/rheon-polars/src/bank/fields.rs:501:17: delete field target from struct S
 crates/rheon-polars/src/bank/fields.rs:502:17: delete field class from struct Slot expression in coef_fields
 crates/rheon-polars/src/bank/fields.rs:510:17: delete field target from struct Slot expression in coef_fields
 crates/rheon-polars/src/bank/fields.rs:511:17: delete field arm from struct Slot expression in coef_fields
-crates/rheon-polars/src/bank/fields.rs:519:17: delete field target from struct Slot expression in coef_fields
 crates/rheon-polars/src/bank/assembly.rs:313:17: delete field all from struct Self expression in FlatLoc::of
 crates/rheon-polars/src/bank/assembly.rs:322:17: delete field all from struct Self expression in FlatLoc::of
 crates/rheon-polars/src/spec/pinned.rs:1652:17: delete field delta from struct DriftOptions expression in Spec::d_drift_options
-crates/rheon-polars/src/spec/pinned.rs:1668:21: delete field restart from struct DriftOptions expression in Spec::d_drift_options
 crates/rheon-polars/src/spec/pinned.rs:1681:25: delete field alpha from struct DriftOptions expression in Spec::d_drift_options
 crates/rheon-polars/src/spec/pinned.rs:1682:25: delete field window_rows from struct DriftOptions expression in Spec::d_drift_options
 crates/rheon-polars/src/spec/pinned.rs:1683:25: delete field stat_size from struct DriftOptions expression in Spec::d_drift_options
 crates/rheon-polars/src/spec/pinned.rs:1684:25: delete field seed from struct DriftOptions expression in Spec::d_drift_options
 crates/rheon-polars/src/spec/pinned.rs:1685:25: delete field restart from struct DriftOptions expression in Spec::d_drift_options
-crates/rheon-polars/src/spec/pinned.rs:1691:17: delete field warm_start from struct DriftOptions expression in Spec::d_drift_options
-crates/rheon-polars/src/spec/pinned.rs:1692:17: delete field drift_sigmas from struct DriftOptions expression in Spec::d_drift_options
-crates/rheon-polars/src/spec/pinned.rs:1696:17: delete field warm_start from struct DriftOptions expression in Spec::d_drift_options
-crates/rheon-polars/src/spec/pinned.rs:1697:17: delete field beta from struct DriftOptions expression in Spec::d_drift_options
 crates/rheon-polars/src/stream/label_delay.rs:844:17: delete field session_changed from struct RowPlan expression in Stream::apply_label_delay
 crates/rheon-polars/src/stream/label_delay.rs:845:17: delete field blend from struct RowPlan expression in Stream::apply_label_delay
 crates/rheon-polars/src/stream/label_delay.rs:846:17: delete field capped from struct RowPlan expression in Stream::apply_label_delay
-crates/rheon-polars/src/stream/label_delay.rs:997:17: delete field learn from struct RowPlan expression in Stream::apply_label_delay
-crates/rheon-polars/src/stream/label_delay.rs:998:17: delete field buffered from struct RowPlan expression in Stream::apply_label_delay
 crates/rheon-polars/src/stream/label_delay.rs:1128:17: delete field learn from struct RowPlan expression in Stream::hold_for_label
 crates/rheon-polars/src/stream/label_delay.rs:1129:17: delete field parks from struct RowPlan expression in Stream::hold_for_label
-crates/rheon-polars/src/stream/label_delay.rs:1352:13: delete field learn from struct RowPlan expression in Stream::hold_row
-crates/rheon-polars/src/stream/label_delay.rs:1353:13: delete field buffered from struct RowPlan expression in Stream::hold_row

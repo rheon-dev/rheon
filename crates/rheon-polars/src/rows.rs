@@ -1248,3 +1248,7 @@ mod tests {
         assert!(FeatureCol::parts(&[]).values(None).is_empty());
     }
 }
+
+#[cfg(test)]
+#[path = "rows_pooled_tests.rs"]
+mod pooled_tests;
