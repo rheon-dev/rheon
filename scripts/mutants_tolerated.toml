@@ -1844,3 +1844,13 @@ kind = "loop"
 why = """the column cursor of the first row block starts at 0, which a \
 product leaves at 0: the first eight columns are summed again and again, each \
 pass writing the entries it wrote before, so nothing but the hang shows it"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/lasso/split.rs"
+function = "cd_sweep_split"
+mutation = "replace + with *"
+line_has = "let j1 = (j0 + 4).min(k);"
+kind = "loop"
+why = """the block cursor starts at 0, which a product leaves at 0: an empty \
+block, after which the cursor is where it was, so the sweep never ends and \
+nothing but the hang shows it"""

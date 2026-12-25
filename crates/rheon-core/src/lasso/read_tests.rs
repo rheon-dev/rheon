@@ -124,6 +124,7 @@ fn a_read_key_names_the_window_read() {
     let five = m.next_stamp(5.0).unwrap();
     let eight = m.next_stamp(8.0).unwrap();
     let unmoved = m.read_key_at(same).expect("a solve is due");
+    assert!(m.read_copy_at(same).is_some(), "the copy solves it");
     assert!(m.read_key_holds(same, &unmoved));
     let key = m.read_key_at(five).expect("moved");
     assert!(m.read_key_holds(five, &key));
@@ -132,6 +133,8 @@ fn a_read_key_names_the_window_read() {
     assert!(m.read_key_at(same).is_none(), "solved, and not moved");
     assert!(!m.read_key_holds(same, &key));
     assert!(!m.read_key_holds(same, &unmoved), "nothing to copy for");
+    assert!(m.solved_copy().is_none(), "nothing is due");
+    assert!(m.read_copy_at(five).is_some(), "the window has moved");
     assert!(m.read_copy_at(same).is_none());
     let again = m.read_key_at(five).expect("moved");
     assert!(m.read_key_holds(five, &again));
@@ -176,4 +179,47 @@ fn a_prediction_past_the_doubles_is_left_out_of_its_own_targets_errors() {
     assert_eq!(m.sel_err[1][1], before[1][1]);
     assert!(m.sel_err[1][0] != before[1][0] && m.sel_err[1][0].is_finite());
     assert!(m.sel_err[0][1] != before[0][1] && m.sel_err[0][1].is_finite());
+}
+
+/// A model read at a stamp is solved there: not again while its window holds
+/// the same rows, and again once a row has left.
+#[test]
+fn a_read_solves_again_only_where_the_window_has_moved() {
+    let mut m = run(Some(WINDOW));
+    let same = m.next_stamp(0.0).unwrap();
+    m.settle_at(same);
+    assert_fit_of_rows_from(&m, 20);
+    let attempts = m.solve_attempts;
+    m.settle_at(same);
+    assert_eq!(m.solve_attempts, attempts);
+    let five = m.next_stamp(5.0).unwrap();
+    m.settle_at(five);
+    assert!(m.solve_attempts > attempts);
+    assert_fit_of_rows_from(&m, 25);
+}
+
+/// Where the window moves under a read, the penalty is chosen again on the
+/// errors inside it, and two penalties of the same error keep the first of
+/// the path.
+#[test]
+fn a_tie_after_the_window_moves_keeps_the_first_of_the_path() {
+    let mut c = model(Some(WINDOW)).cfg;
+    // Both penalties hold every slope at 0, so their errors are the same.
+    c.lasso_path = vec![1e9, 1e8];
+    let mut m = Lasso::new(c).unwrap();
+    for i in 0..30 {
+        let (x, y) = row(i);
+        m.step(&x, &[Some(y)], if i == 0 { 0.0 } else { 1.0 }, 1.0);
+    }
+    let five = m.next_stamp(5.0).unwrap();
+    m.settle_at(five);
+    assert_eq!(m.sel_idx, vec![0]);
+}
+
+/// A model and its copy compare equal: what a step is handed between rows
+/// is not state.
+#[test]
+fn a_model_equals_its_clone() {
+    let m = run(Some(WINDOW));
+    assert!(m == m.clone());
 }
