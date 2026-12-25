@@ -1552,3 +1552,74 @@ kind = "input-bound"
 why = """differs only for weights below the documented floor of 1e-100, whose squares \
 underflow to 0: `s2` is then 0 under a positive `s1`, and `s1 / 0` passes any count. \
 At or above the floor `s2` is 0 only with no value at all, where both give no size"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hmm/switching.rs"
+function = "Hmm::sw_seed"
+mutation = "delete field switching from struct SwitchingCfg expression"
+line_has = "switching: vec![true; m],"
+kind = "rounding"
+why = """the pooled fit has one regime, so a term that is shared is the same unknown in \
+another order: the coefficients move by at most 4.8e-14 of their size over 2,000 \
+problems of three terms"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hmm/switching.rs"
+function = "Hmm::sw_seed"
+mutation = "replace * with /"
+line_has = "let tol = 1e3 * f64::EPSILON * (1.0 + ll.abs());"
+columns = [42]
+kind = "below-error"
+why = """the stop of the seeding's EM moves within the likelihood's rounding: the seeded \
+coefficients and variances are within 7.5e-14 of their size of the same recursion's, \
+against its own stopping tolerance"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hmm/switching.rs"
+function = "Hmm::sw_seed"
+mutation = "replace + with *"
+line_has = "let tol = 1e3 * f64::EPSILON * (1.0 + ll.abs());"
+kind = "below-error"
+why = """the stop of the seeding's EM moves within the likelihood's rounding: the seeded \
+coefficients and variances are within 7.5e-14 of their size of the same recursion's, \
+against its own stopping tolerance"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hmm/switching.rs"
+function = "Hmm::sw_replay"
+mutation = "replace / with %"
+line_has = "self.p.iter_mut().for_each(|v| *v = 1.0 / k as f64);"
+kind = "rounding"
+why = """the start is uniform either way, and its size cancels in the first row's ratios: \
+the statistics differ only in their rounding, 1.2e-16 of the largest at three \
+regimes, and not at all at two"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hmm/switching.rs"
+function = "Hmm::sw_replay"
+mutation = "replace / with *"
+line_has = "self.p.iter_mut().for_each(|v| *v = 1.0 / k as f64);"
+kind = "rounding"
+why = """the start is uniform either way, and its size cancels in the first row's ratios: \
+the statistics differ only in their rounding, 1.2e-16 of the largest at three \
+regimes, and not at all at two"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hmm/switching.rs"
+function = "Hmm::sw_forward_backward"
+mutation = "replace > with >="
+line_has = "if xs > 0.0 {"
+kind = "tie"
+why = """differs only where `xs` is exactly 0, which needs every product of chain, \
+density and backward chance in the row to underflow although the forward pass found \
+the row's density positive"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/hmm/switching.rs"
+function = "Hmm::sw_forward_backward"
+mutation = "replace > with >="
+line_has = "if ns > 0.0 {"
+kind = "tie"
+why = """differs only where `ns` is exactly 0, which needs every product of chain, \
+density and backward chance in the row to underflow although the forward pass found \
+the row's density positive"""
