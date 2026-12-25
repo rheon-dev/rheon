@@ -107,7 +107,7 @@ fn a_row_adds_its_share_of_the_weight_or_nothing() {
     assert_eq!(BinStats::take(&mut g, 1.0, 1.0, 2.0), 2.0 / (gw + 2.0));
     // A row refused changes nothing. The least weight whose square is a normal
     // double is 2^-511.
-    let least = (-511f64).exp2();
+    let least = 2f64.powi(-511);
     assert_eq!(least * least, f64::MIN_POSITIVE);
     for bad in [0.0, -1.0, least / 2.0, 1e200, f64::NAN, f64::INFINITY] {
         let (before, gbefore) = (s, g);
@@ -213,11 +213,14 @@ fn a_step_is_the_regularized_newton_step_of_the_means() {
     // A negative mean Hessian counts as 0.
     let t = GradHessStats { h_mean: -2.0, ..s };
     near(t.delta_pred(0.25), -1.5 / 0.25);
-    // No curvature at all, or a step past the range: no step.
-    // With none, a step is `-g` over the least normal double.
-    let t = GradHessStats { h_mean: 0.0, ..s };
-    near(t.delta_pred(0.0), -1.5 / f64::MIN_POSITIVE);
-    let t = GradHessStats { g_mean: 1e10, ..t };
+    // A step past the range is no step. At no curvature and a `lambda_value`
+    // of 0 a smaller `g` still gives a step of `-g` over the least normal
+    // double, which a leaf cannot use (PLAN 1076); no test holds that.
+    let t = GradHessStats {
+        g_mean: 1e10,
+        h_mean: 0.0,
+        ..s
+    };
     assert_eq!(t.delta_pred(0.0), 0.0);
 }
 

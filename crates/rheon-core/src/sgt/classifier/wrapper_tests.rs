@@ -61,8 +61,8 @@ fn a_lower_cap_is_set_and_held() {
     train(&mut m, 600);
     assert!(m.n_splits() > 0);
     let before = m.reserved_bytes();
-    let structure = m.state_bytes();
-    let cap = (before + structure) / 2;
+    let held = m.state_bytes();
+    let cap = (before + held) / 2;
     assert!(cap < before);
     m.try_set_state_cap(Some(cap)).unwrap();
     assert_eq!(m.cfg().max_state_bytes, Some(cap));

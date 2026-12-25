@@ -57,6 +57,9 @@ fn kish(rows: &[&Row]) -> f64 {
 struct Split {
     loss: f64,
     p: f64,
+    /// The p value of the rows' own scatter, and that of the sides as one law.
+    p_own: f64,
+    p_one: f64,
     n: f64,
     left: f64,
     right: f64,
@@ -123,6 +126,8 @@ fn split_of(rows: &[Row], p: SgtTreeParams, at: f64) -> Split {
     Split {
         loss,
         p: p_own.max(p_one),
+        p_own,
+        p_one,
         n,
         left: parent + vl * sd,
         right: parent + vr * sd,
@@ -218,6 +223,44 @@ fn a_split_passes_both_tests_at_delta_over_the_cuts() {
     }
 }
 
+/// Where the fewer rows are the noisier, the test on each row's own scatter is
+/// the one that binds: pooled with the many, their noise looks small.
+#[test]
+fn a_split_waits_for_the_test_on_its_own_scatter() {
+    let mut rows: Vec<Row> = (0..48)
+        .map(|i| {
+            let t = 1.3 * f64::from(i);
+            if i % 6 == 0 {
+                (vec![0.5], 1.6 + 2.0 * t.sin(), 1.0)
+            } else {
+                (vec![1.5], 0.1 * t.sin(), 1.0)
+            }
+        })
+        .collect();
+    let mut p = params(1);
+    p.grace_period = 48.0;
+    let want = split_of(&rows, p, 1.0);
+    assert!(
+        want.p_own > 1e3 * want.p_one,
+        "{} {}",
+        want.p_own,
+        want.p_one
+    );
+    // A second feature that says nothing about the target: two cuts.
+    for (i, r) in rows.iter_mut().enumerate() {
+        r.0.push(if i % 4 < 2 { 0.5 } else { 1.5 });
+    }
+    p.n_features = 2;
+    for (factor, splits) in [(1.0 + 1e-6, 1), (1.0 - 1e-6, 0)] {
+        p.delta = 2.0 * want.p_own * factor;
+        let t = grow(&rows, p);
+        assert_eq!(t.n_splits, splits, "{}", p.delta);
+        if splits == 1 {
+            assert_eq!(t.branches[0].feature, 0);
+        }
+    }
+}
+
 /// Of two features that cut the rows alike, the first is taken.
 #[test]
 fn a_split_of_two_features_that_tie_takes_the_first() {
@@ -244,8 +287,8 @@ fn a_split_of_two_features_that_tie_takes_the_first() {
     assert_eq!((t.n_splits, t.branches[0].feature), (1, 0));
 }
 
-/// The split of `n` rows of one leaf of the parent's two sides: a child of
-/// the first split splits again under its own feature, and links follow.
+/// Each child of a first split splits again, and the parent's links move from
+/// its leaves to their branches.
 #[test]
 fn a_childs_split_hangs_from_its_parent() {
     // Four levels of one feature: split at 2, then each half again.
@@ -304,7 +347,7 @@ fn a_leaf_that_cannot_split_steps_to_its_shrunk_mean() {
     );
 }
 
-/// A step is tested at `delta`, on one cut's worth of one degree of freedom.
+/// A step is one test at `delta`, on 1 and `n - 1` degrees of freedom.
 #[test]
 fn a_step_passes_the_test_at_delta() {
     let rows: Vec<Row> = (0..40)
@@ -652,11 +695,19 @@ fn an_adaptive_tree_freezes_and_splits_its_exact_values() {
         t.branches[0].threshold,
         width * ((3.0 / width).floor() + 1.0),
     );
-    for (leaf, side) in t.leaves.iter().zip([0.0_f64, 4.0]) {
-        // `c = std_prop` spreads of the four values on its side, and of all
-        // five of the other feature.
-        assert!(leaf.radii[0] > 0.0 && leaf.radii[1] > 0.0, "{side}");
-        assert!(leaf.radii[0] <= 1.0);
+    // The parent's width is under the values' gap of 1, so its bins are one a
+    // value: four of ten rows each side. Their quantiles at Phi(-1) and
+    // Phi(1) of the 40 rows lie between the ranks of the first two and of the
+    // last two, and the child's width is `c = std_prop` of half the gap.
+    assert!(width < 1.0);
+    let (lo, hi) = (
+        (40.0 * phi - 5.0) / 10.0,
+        2.0 + (40.0 * (1.0 - phi) - 25.0) / 10.0,
+    );
+    let child = 0.25 * (hi - lo) / 2.0;
+    for leaf in &t.leaves {
+        near(leaf.radii[0], child);
+        assert!(leaf.radii[1] > 0.0);
     }
 }
 

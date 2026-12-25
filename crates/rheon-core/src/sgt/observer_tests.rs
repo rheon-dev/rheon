@@ -199,7 +199,14 @@ fn the_exact_values_move_onto_a_grid_of_powers_of_two() {
         for pair in xs.windows(2) {
             gaps = gaps.min(pair[1] - pair[0]);
         }
-        let mut want = gaps.log2().floor().exp2();
+        // The largest power of two no wider than the least gap, 1.5 or more.
+        let mut want = 1.0;
+        while want * 2.0 <= gaps {
+            want *= 2.0;
+        }
+        while want > gaps {
+            want /= 2.0;
+        }
         while distinct_bins(&xs, want) > max_bins {
             want *= 2.0;
         }
@@ -258,15 +265,15 @@ fn the_widest_grid_joins_the_nearest_bins() {
     let got: Vec<_> = o.slots.iter().map(|s| (s.idx, s.gh.n)).collect();
     assert_eq!(got, [(-2, 2.0), (0, 3.0)]);
     assert_eq!(o.radius, top);
-    // Two of equal distance: the first pair joins.
+    // Indices -1, 0 and 1, two pairs of equal distance: the first joins.
     let rows = [
-        row(-1.7e308, 1.0, 1.0),
-        row(-1.0, 2.0, 1.0),
-        row(1.7e308, 3.0, 2.0),
+        row(-1.0, 1.0, 1.0),
+        row(0.0, 2.0, 1.0),
+        row(1.7e308, 3.0, 1.0),
     ];
     let o = observed(0.0, &rows, 2);
     let got: Vec<_> = o.slots.iter().map(|s| (s.idx, s.gh.n)).collect();
-    assert_eq!(got, [(-2, 2.0), (1, 2.0)]);
+    assert_eq!(got, [(-1, 2.0), (1, 1.0)]);
 }
 
 /// `(q84 - q16) / 2` of two values of equal weight is half their gap; the width
@@ -340,7 +347,8 @@ fn a_dyadic_grid_widens_to_c_spreads_at_freezing() {
         let mut o = grid.clone();
         o.freeze_if_provisional(8, c);
         assert!(!o.provisional);
-        let want = (c * spread).log2().round().exp2().max(grid.radius);
+        let nearest = (c * spread).log2().round() as i32;
+        let want = 2f64.powi(nearest).max(grid.radius);
         let xs: Vec<f64> = rows.iter().map(|r| r.0).collect();
         let mut r = grid.radius;
         while r < want && distinct_bins(&[xs[0], xs[8]], r * 2.0) > 1 {
