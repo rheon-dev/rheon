@@ -907,3 +907,140 @@ fn a_gated_models_factor_caches_are_reserved_at_the_factors_size() {
         }
     }
 }
+
+/// The reading of a Poisson's or binomial's row with `s² = 3`, under `ρ =
+/// d/w` of `rho`, from `e` weighted events in `w` of weight, the intercept's
+/// information `g00`, at `x = 0` and the fit's `η = 0`.
+fn counted_reading(family: GlmFamily, e: f64, w: f64, rho: f64, g00: f64) -> f64 {
+    let mut m = gated(family, 1.5);
+    m.obs_events = vec![e];
+    m.w_target[0] = w;
+    m.w_target_d2[0] = rho * w;
+    m.gram[0][0] = g00;
+    m.reading_with(0, &[0.0], 0.0, 3.0, None)
+}
+
+/// A Poisson's plug-in information `G₀₀` is held to what its events count:
+/// `e − ρ/2`, the information on a log rate from `e` events (`ψ′(e) ≈ 1/(e
+/// − ½)`), and a reading past that is scaled by `G₀₀` over it; with no
+/// information left in the events the row is not identified.
+#[test]
+fn a_poissons_information_is_held_to_its_events() {
+    let of = |e, g00| counted_reading(GlmFamily::Poisson, e, 100.0, 0.5, g00);
+    close(of(3.25, 12.0), 3.0 * 12.0 / 3.0);
+    // At the events' information, and under it, the reading is the fit's.
+    assert_eq!(of(3.25, 3.0), 3.0);
+    assert_eq!(of(3.25, 2.0), 3.0);
+    assert_eq!(of(0.25, 2.0), f64::INFINITY);
+    assert_eq!(of(0.1, 2.0), f64::INFINITY);
+}
+
+/// A binomial's is held to the information on a log-odds from `e1` events in
+/// `w` of weight: `1 / (1/(e1 − ρ/2) + 1/(e0 − ρ/2))`, `e0 = w − e1`, and
+/// none where either count is at or under `ρ/2`.
+#[test]
+fn a_binomials_information_is_held_to_both_of_its_counts() {
+    let of = |e, w, rho, g00| counted_reading(GlmFamily::Binomial, e, w, rho, g00);
+    let info = 1.0 / (1.0 / (4.0 - 0.25) + 1.0 / (6.0 - 0.25));
+    close(of(4.0, 10.0, 0.5, 10.0), 3.0 * 10.0 / info);
+    assert_eq!(of(4.0, 10.0, 0.5, 2.0), 3.0);
+    for (e, w) in [(0.25, 10.0), (9.75, 10.0), (0.0, 10.0), (10.0, 10.0)] {
+        assert_eq!(of(e, w, 0.5, 2.0), f64::INFINITY, "{e} of {w}");
+    }
+    // One count under ρ/2 and the other just over it: the harmonic form of
+    // the two differences is positive there, and is no information.
+    assert_eq!(of(0.3, 0.9, 1.0, 2.0), f64::INFINITY);
+    assert_eq!(of(0.6, 0.9, 1.0, 2.0), f64::INFINITY);
+}
+
+/// A row the fit gives no mean (past the log link's clip) reads the fit's
+/// `s²`, whatever the counts or the dispersion, and a row off a feature's one
+/// value is not identified.
+#[test]
+fn a_reading_without_a_mean_is_the_fits_own_and_off_a_flat_feature_none() {
+    let mut m = gated(GlmFamily::Poisson, 1.5);
+    m.obs_events = vec![0.1];
+    m.w_target[0] = 10.0;
+    m.w_target_d2[0] = 10.0;
+    m.gram[0][0] = 5.0;
+    m.beta = vec![vec![40.0, 0.0]];
+    assert_eq!(m.reading_with(0, &[0.0], 0.0, 3.0, None), 3.0);
+    let dr = Some((2.5, 2.5));
+    assert_eq!(m.reading_with(0, &[0.0], 0.0, 3.0, dr), 3.0);
+    // With the offset back inside the clip the dispersion scales it.
+    close(m.reading_with(0, &[0.0], -39.0, 3.0, dr), 7.5);
+    assert_eq!(m.reading_with(0, &[1.0], -39.0, 3.0, dr), f64::INFINITY);
+}
+
+/// The gate's limit is `max_se` squared, and a fit gives a prediction at a
+/// row where its predictor, the offset in it, is inside the log link's clip.
+#[test]
+fn the_gates_limit_is_max_se_squared_and_a_mean_reads_the_offset() {
+    for (max_se, cut) in [(1.0, 1.0), (2.0, 4.0), (0.5, 0.25)] {
+        let mut m = gated(GlmFamily::Poisson, 1.5);
+        m.cfg.max_se = max_se;
+        assert_eq!(m.gate_cut(), cut);
+    }
+    let mut m = gated(GlmFamily::Poisson, 1.5);
+    m.beta = vec![vec![20.0, 0.0]];
+    assert!(m.has_mean(0, &[0.0], 0.0));
+    assert!(m.has_mean(0, &[0.0], 9.0));
+    assert!(!m.has_mean(0, &[0.0], 10.0));
+    assert!(!m.has_mean(0, &[0.0], -50.0));
+}
+
+/// While a refit waits, a target whose last step was cut, or which still
+/// runs on the bounded start, has no identified prediction, each by itself:
+/// the step's cut with no gate on, the start's under the standard error's.
+#[test]
+fn a_cut_step_or_a_bounded_start_alone_withholds_a_pending_refits_row() {
+    let ungated = Glm::new(cfg_of(GlmFamily::Poisson, 1, 6))
+        .unwrap()
+        .unlevelled();
+    assert!(ungated.identified_at_ref(0, &[0.0], 0.0));
+    let mut cut = ungated.clone();
+    cut.refit[0].cut_step = true;
+    assert!(!cut.identified_at_ref(0, &[0.0], 0.0));
+    assert!(!cut.identified_at_mut(0, &[0.0], 0.0, None).0);
+
+    let c = GlmCfg {
+        standardize: Some(true),
+        ..cfg_of(GlmFamily::Poisson, 1, 6)
+    };
+    let mut start = Glm::new(c).unwrap().unlevelled();
+    start.w_target[0] = 5.0;
+    start.w_target_d2[0] = 5.0;
+    start.gram[0] = vec![5.0, 0.0, 5.0];
+    start.obs_events = vec![10.0];
+    start.ensure_work();
+    start.work.x = vec![1.0, 0.0];
+    assert!(start.identified_at_ref(0, &[0.0], 0.0));
+    start.refit[0].fallback = true;
+    assert!(!start.identified_at_ref(0, &[0.0], 0.0));
+    assert!(!start.identified_at_mut(0, &[0.0], 0.0, None).0);
+}
+
+/// `se_eta` is the root of the gate's reading beside a prediction that is
+/// served, and nothing beside one that is not.
+#[test]
+fn se_eta_is_read_only_beside_a_prediction_that_is_served() {
+    let c = GlmCfg {
+        standardize: Some(true),
+        emit_se_eta: true,
+        ..cfg_of(GlmFamily::Poisson, 1, 0)
+    };
+    let mut m = Glm::new(c).unwrap().unlevelled();
+    m.w_target[0] = 5.0;
+    m.w_target_d2[0] = 5.0;
+    m.gram[0] = vec![5.0, 0.0, 5.0];
+    m.obs_events = vec![10.0];
+    let reading = m.reading_at_ref(0, &[0.0], 0.0).expect("the gate reads");
+    assert!(reading > 0.0 && reading.is_finite());
+    let read = |pred: f64| match m.se_eta_ref(&[0.0], 0.0, &[pred]) {
+        Some(crate::Extra::Glm { se_eta }) => se_eta[0],
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(read(1.0), reading.sqrt());
+    assert!(read(f64::NAN).is_nan());
+    assert!(read(f64::INFINITY).is_nan());
+}

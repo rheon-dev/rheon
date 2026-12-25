@@ -476,3 +476,69 @@ crates/rheon-core/src/glm.rs:2820:59: replace - with + in Glm::dispersion_read
 crates/rheon-core/src/glm.rs:2825:54: replace - with + in Glm::dispersion_read
 crates/rheon-core/src/glm.rs:2820:59: replace - with / in Glm::dispersion_read
 crates/rheon-core/src/glm.rs:2825:54: replace - with / in Glm::dispersion_read
+crates/rheon-core/src/glm.rs:2894:52: replace * with / in Glm::reading_with
+crates/rheon-core/src/glm.rs:2898:37: replace * with / in Glm::reading_with
+crates/rheon-core/src/glm.rs:2898:55: replace * with / in Glm::reading_with
+crates/rheon-core/src/glm.rs:2899:52: replace * with / in Glm::reading_with
+crates/rheon-core/src/glm.rs:2899:77: replace * with / in Glm::reading_with
+crates/rheon-core/src/glm.rs:2911:31: replace * with / in Glm::reading_with
+crates/rheon-core/src/glm.rs:2925:13: replace * with / in Glm::reading_with
+crates/rheon-core/src/glm.rs:2894:21: delete match arm GlmFamily::Poisson in Glm::reading_with
+crates/rheon-core/src/glm.rs:2894:46: replace - with + in Glm::reading_with
+crates/rheon-core/src/glm.rs:2894:46: replace - with / in Glm::reading_with
+crates/rheon-core/src/glm.rs:2897:52: replace - with / in Glm::reading_with
+crates/rheon-core/src/glm.rs:2899:46: replace - with / in Glm::reading_with
+crates/rheon-core/src/glm.rs:2899:71: replace - with / in Glm::reading_with
+crates/rheon-core/src/glm.rs:2898:31: replace > with == in Glm::reading_with
+crates/rheon-core/src/glm.rs:2898:49: replace > with == in Glm::reading_with
+crates/rheon-core/src/glm.rs:2910:24: replace > with == in Glm::reading_with
+crates/rheon-core/src/glm.rs:2898:31: replace > with < in Glm::reading_with
+crates/rheon-core/src/glm.rs:2898:49: replace > with < in Glm::reading_with
+crates/rheon-core/src/glm.rs:2910:24: replace > with < in Glm::reading_with
+crates/rheon-core/src/glm.rs:2899:33: replace / with % in Glm::reading_with
+crates/rheon-core/src/glm.rs:2899:40: replace / with % in Glm::reading_with
+crates/rheon-core/src/glm.rs:2899:65: replace / with % in Glm::reading_with
+crates/rheon-core/src/glm.rs:2911:38: replace / with % in Glm::reading_with
+crates/rheon-core/src/glm.rs:2899:33: replace / with * in Glm::reading_with
+crates/rheon-core/src/glm.rs:2899:40: replace / with * in Glm::reading_with
+crates/rheon-core/src/glm.rs:2899:65: replace / with * in Glm::reading_with
+crates/rheon-core/src/glm.rs:2911:38: replace / with * in Glm::reading_with
+crates/rheon-core/src/glm.rs:2899:59: replace + with - in Glm::reading_with
+crates/rheon-core/src/glm.rs:2899:59: replace + with * in Glm::reading_with
+crates/rheon-core/src/glm.rs:2906:47: replace != with == in Glm::reading_with
+crates/rheon-core/src/glm.rs:2932:9: replace Glm::gate_cut -> f64 with 0.0
+crates/rheon-core/src/glm.rs:2932:9: replace Glm::gate_cut -> f64 with 1.0
+crates/rheon-core/src/glm.rs:2932:9: replace Glm::gate_cut -> f64 with -1.0
+crates/rheon-core/src/glm.rs:2932:25: replace * with + in Glm::gate_cut
+crates/rheon-core/src/glm.rs:2932:25: replace * with / in Glm::gate_cut
+crates/rheon-core/src/glm.rs:2937:9: replace Glm::has_mean -> bool with true
+crates/rheon-core/src/glm.rs:2937:69: replace + with * in Glm::has_mean
+crates/rheon-core/src/glm.rs:2957:12: delete ! in Glm::identified_at_mut
+crates/rheon-core/src/glm.rs:2960:29: replace <= with > in Glm::identified_at_mut
+crates/rheon-core/src/glm.rs:2978:58: replace && with || in Glm::identified_at_ref
+crates/rheon-core/src/glm.rs:2981:12: delete ! in Glm::identified_at_ref
+crates/rheon-core/src/glm.rs:2984:29: replace <= with > in Glm::identified_at_ref
+crates/rheon-core/src/glm.rs:2996:9: replace Glm::reading_at_ref -> Option<f64> with Some(0.0)
+crates/rheon-core/src/glm.rs:2996:9: replace Glm::reading_at_ref -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/glm.rs:3000:13: replace || with && in Glm::reading_at_ref
+crates/rheon-core/src/glm.rs:2999:13: replace || with && in Glm::reading_at_ref
+crates/rheon-core/src/glm.rs:2998:13: replace || with && in Glm::reading_at_ref
+crates/rheon-core/src/glm.rs:2997:13: replace || with && in Glm::reading_at_ref
+crates/rheon-core/src/glm.rs:2996:12: delete ! in Glm::reading_at_ref
+crates/rheon-core/src/glm.rs:3000:33: replace <= with > in Glm::reading_at_ref
+crates/rheon-core/src/glm.rs:3017:9: replace Glm::se_eta_ref -> Option<crate::Extra> with None
+crates/rheon-core/src/glm.rs:3017:9: replace Glm::se_eta_ref -> Option<crate::Extra> with Some(Default::default())
+crates/rheon-core/src/glm.rs:3022:32: replace match guard p.is_finite() with false in Glm::se_eta_ref
+crates/rheon-core/src/glm.rs:3049:22: replace += with -= in Glm::age_dispersion
+crates/rheon-core/src/glm.rs:3049:22: replace += with *= in Glm::age_dispersion
+crates/rheon-core/src/glm.rs:3071:12: delete ! in Glm::seed_dispersion
+crates/rheon-core/src/glm.rs:3074:24: replace - with + in Glm::seed_dispersion
+crates/rheon-core/src/glm.rs:3077:38: replace * with + in Glm::seed_dispersion
+crates/rheon-core/src/glm.rs:2898:43: replace && with || in Glm::reading_with
+crates/rheon-core/src/glm.rs:2895:21: delete match arm GlmFamily::Binomial in Glm::reading_with
+crates/rheon-core/src/glm.rs:2897:52: replace - with + in Glm::reading_with
+crates/rheon-core/src/glm.rs:2899:46: replace - with + in Glm::reading_with
+crates/rheon-core/src/glm.rs:2899:71: replace - with + in Glm::reading_with
+crates/rheon-core/src/glm.rs:2937:69: replace + with - in Glm::has_mean
+crates/rheon-core/src/glm.rs:2978:28: replace || with && in Glm::identified_at_ref
+crates/rheon-core/src/glm.rs:3022:32: replace match guard p.is_finite() with true in Glm::se_eta_ref

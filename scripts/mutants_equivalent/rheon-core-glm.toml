@@ -918,3 +918,20 @@ why = """the two part only with rows and no positive row, or the reverse. With \
 rows and no positive row, `q = 0` gives `ratio = 0/0`, a NaN count, an \
 infinite factor and so the same `+∞`; positives without rows are not a \
 state the model makes, `s_pos` counting a part of the rows `s_rows` counts"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "Glm::reading_with"
+mutation = "replace > with >="
+line_has = "if e1 > 0.5 * rho && e0 > 0.5 * rho {"
+why = """at `e = ρ/2`, for either count, its difference from `ρ/2` is `+0.0`, \
+so the harmonic form is `1/(∞ + 1/x) = 0`, the other branch's 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "Glm::reading_with"
+mutation = "replace > with >="
+line_has = "if g00 > info_cap {"
+why = """at `g00 = info_cap`, which is above 0 and finite here, the quotient \
+`g00 / info_cap` is exactly 1 and `s² · 1` is `s²`, the other branch's \
+answer"""
