@@ -114,4 +114,6 @@ line_has = "let t = if t > lo && t < hi { t } else { 0.5 * (lo + hi) };"
 kind = "below-error"
 why = """the two part only where the secant's `t` rounds onto `hi`, as where `ψ'(1)` is \
 negative and tiny beside `g'Δ` and `t` rounds to 1: the mutant returns 1 where the code \
-halves and stops short of it. Both ends are inside the stop `|ψ'| <= 1e-14 g'Δ`"""
+halves and stops short of it. Over 200,000 one-row steps built to reach it, 494 differ, \
+`t` by at most 1.1e-8, and both ends hold `|ψ'| <= 1.1e-16 g'Δ`, inside the stop at \
+`1e-14 g'Δ`"""
