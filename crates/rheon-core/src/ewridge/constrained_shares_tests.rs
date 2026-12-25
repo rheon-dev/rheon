@@ -218,8 +218,8 @@ fn edf_charges_an_intercept_the_penalty_it_takes_and_the_slopes_theirs() {
         close(beta[i], *want, "premise: the fit is of this system");
     }
     let share = shares(&a, &g, &c_full);
-    for i in 1..n {
-        close(m.ready.support_at(0)[i], share[i], "share");
+    for (i, want) in share.iter().enumerate().skip(1) {
+        close(m.ready.support_at(0)[i], *want, "share");
     }
     close(m.ready.edf_at(0), share.iter().sum::<f64>(), "edf");
 }
