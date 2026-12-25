@@ -177,3 +177,16 @@ crates/rheon-core/src/ordinal.rs:1066:9: replace Ordinal::buffer_bytes -> u64 wi
 crates/rheon-core/src/ordinal.rs:1066:9: replace Ordinal::buffer_bytes -> u64 with 1
 crates/rheon-core/src/ordinal.rs:1067:11: replace * with + in Ordinal::buffer_bytes
 crates/rheon-core/src/ordinal.rs:1067:49: replace + with - in Ordinal::buffer_bytes
+crates/rheon-core/src/ordinal.rs:1109:22: replace * with / in Ordinal::kappa_into
+crates/rheon-core/src/ordinal.rs:1111:50: replace - with / in Ordinal::kappa_into
+crates/rheon-core/src/ordinal.rs:1067:49: replace + with * in Ordinal::buffer_bytes
+crates/rheon-core/src/ordinal.rs:1067:27: replace + with - in Ordinal::buffer_bytes
+crates/rheon-core/src/ordinal.rs:1067:27: replace + with * in Ordinal::buffer_bytes
+crates/rheon-core/src/ordinal.rs:1072:9: replace Ordinal::frozen_room -> u32 with 0
+crates/rheon-core/src/ordinal.rs:1072:9: replace Ordinal::frozen_room -> u32 with 1
+crates/rheon-core/src/ordinal.rs:1073:64: replace / with % in Ordinal::frozen_room
+crates/rheon-core/src/ordinal.rs:1073:64: replace / with * in Ordinal::frozen_room
+crates/rheon-core/src/ordinal.rs:1073:54: replace * with + in Ordinal::frozen_room
+crates/rheon-core/src/ordinal.rs:1073:54: replace * with / in Ordinal::frozen_room
+crates/rheon-core/src/ordinal.rs:1073:59: replace + with - in Ordinal::frozen_room
+crates/rheon-core/src/ordinal.rs:1073:59: replace + with * in Ordinal::frozen_room

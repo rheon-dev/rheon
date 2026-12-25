@@ -1,15 +1,4 @@
 crates/rheon-core/src/ordinal.rs:557:5: replace default_ordinal_max_se -> f64 with 1.0
-crates/rheon-core/src/ordinal.rs:1067:27: replace + with - in Ordinal::buffer_bytes
-crates/rheon-core/src/ordinal.rs:1067:49: replace + with * in Ordinal::buffer_bytes
-crates/rheon-core/src/ordinal.rs:1067:27: replace + with * in Ordinal::buffer_bytes
-crates/rheon-core/src/ordinal.rs:1072:9: replace Ordinal::frozen_room -> u32 with 0
-crates/rheon-core/src/ordinal.rs:1072:9: replace Ordinal::frozen_room -> u32 with 1
-crates/rheon-core/src/ordinal.rs:1073:64: replace / with % in Ordinal::frozen_room
-crates/rheon-core/src/ordinal.rs:1073:64: replace / with * in Ordinal::frozen_room
-crates/rheon-core/src/ordinal.rs:1073:54: replace * with + in Ordinal::frozen_room
-crates/rheon-core/src/ordinal.rs:1073:54: replace * with / in Ordinal::frozen_room
-crates/rheon-core/src/ordinal.rs:1073:59: replace + with - in Ordinal::frozen_room
-crates/rheon-core/src/ordinal.rs:1073:59: replace + with * in Ordinal::frozen_room
 crates/rheon-core/src/ordinal.rs:1092:38: replace * with + in Ordinal::ridge_into
 crates/rheon-core/src/ordinal.rs:1092:48: replace * with + in Ordinal::ridge_into
 crates/rheon-core/src/ordinal.rs:1092:38: replace * with / in Ordinal::ridge_into
@@ -21,9 +10,7 @@ crates/rheon-core/src/ordinal.rs:1095:29: replace > with == in Ordinal::ridge_in
 crates/rheon-core/src/ordinal.rs:1095:29: replace > with < in Ordinal::ridge_into
 crates/rheon-core/src/ordinal.rs:1093:26: replace > with >= in Ordinal::ridge_into
 crates/rheon-core/src/ordinal.rs:1095:29: replace > with >= in Ordinal::ridge_into
-crates/rheon-core/src/ordinal.rs:1109:22: replace * with / in Ordinal::kappa_into
 crates/rheon-core/src/ordinal.rs:1111:50: replace - with + in Ordinal::kappa_into
-crates/rheon-core/src/ordinal.rs:1111:50: replace - with / in Ordinal::kappa_into
 crates/rheon-core/src/ordinal.rs:1130:36: replace + with - in Ordinal::read
 crates/rheon-core/src/ordinal.rs:1137:20: replace + with - in Ordinal::read
 crates/rheon-core/src/ordinal.rs:1130:36: replace + with * in Ordinal::read
