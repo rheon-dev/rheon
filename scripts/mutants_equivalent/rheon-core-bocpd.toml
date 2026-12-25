@@ -99,8 +99,7 @@ file = "crates/rheon-core/src/bocpd.rs"
 function = "BocpdCfg::psi0_into"
 mutation = "replace match guard v.len() == 1 with true"
 line_has = "            Some(v) if v.len() == 1 => {"
-why = """the guard is asked only of a length that is neither `d·d` nor `d`, and \
-`validate`, which a new model and a load both run, refuses every such length but 1"""
+why = "`validate` refuses every length that reaches it but 1"
 
 [[equivalent]]
 file = "crates/rheon-core/src/bocpd.rs"
@@ -161,8 +160,7 @@ file = "crates/rheon-core/src/bocpd.rs"
 function = "Bocpd::read_into"
 mutation = "replace > with >="
 line_has = "            if p > 0.0 {"
-why = """the two differ at `p = 0`, where `p.ln()` is `−∞` and the run's log \
-predictive is a number or `−∞`, so the sum is `−∞` either way"""
+why = "at `p = 0`, `ln p` is -inf and the sum is -inf either way"
 
 [[equivalent]]
 file = "crates/rheon-core/src/bocpd.rs"
@@ -177,8 +175,7 @@ file = "crates/rheon-core/src/bocpd.rs"
 function = "Bocpd::learn"
 mutation = "replace > with >="
 line_has = "        if self.runs.len() > self.max_runs() {"
-why = """the two differ where the runs number exactly the most the cap holds, and \
-`cap_runs` returns at once there (its own cut is that number or 2, the larger)"""
+why = "differs only at exactly the cap, where `cap_runs` returns at once"
 
 [[equivalent]]
 file = "crates/rheon-core/src/bocpd/held.rs"
@@ -193,8 +190,7 @@ file = "crates/rheon-core/src/bocpd/held.rs"
 function = "prune_keeps"
 mutation = "replace < with <="
 line_has = "    if (gap < lo) | (gap > hi) {"
-why = """they differ at `gap == lo` alone, `ln(prune_below) − 0.001`, where the \
-exponential is below `prune_below` and `gap > hi` is false: both answer no"""
+why = "differs at `gap == lo` alone, where both answer no"
 
 [[equivalent]]
 file = "crates/rheon-core/src/bocpd/held.rs"

@@ -1,0 +1,169 @@
+[[tolerated]]
+file = "crates/rheon-core/src/krls/digits.rs"
+function = "carries_no_digit"
+mutation = "replace < with <="
+line_has = "if bound < limit {"
+kind = "tie"
+why = """the two part only where the comparison bound equals the limit exactly, in which case the long way goes on to Hager's estimate, a lower bound on the same `||H^-1||_1` that the bound is an upper bound of, so it is below the limit whenever the bound is not above it: the answer is the same unless the estimate also equals the limit to the bit, an exact equality of two continuous statistics no matrix can be built to reach"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/krls/digits.rs"
+function = "carries_no_digit"
+mutation = "replace < with =="
+line_has = "if bound < limit {"
+kind = "below-error"
+why = """the mutant sends every bound under the limit to Hager's estimate, a lower bound on the same norm that the bound is an upper bound of (a few roundings apart), which decides `false` too wherever the norm is under the limit by more than its own rounding, `m u` relative; it differs only for a norm within that of the limit, below the computation's own error"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/krls.rs"
+function = "KrlsCfg::largest_fitting"
+mutation = "replace *= with /="
+line_has = "hi *= 2;"
+columns = [16]
+kind = "loop"
+why = """`hi` falls to 0, whose bytes are within any cap that reaches the loop, and stays there: the doubling never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/krls.rs"
+function = "KrlsCfg::largest_fitting"
+mutation = "replace < with <="
+line_has = "while lo + 1 < hi {"
+columns = [22]
+kind = "loop"
+why = """at `hi == lo + 1` the midpoint is `lo`, which fits, so `lo` is set to itself for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/krls.rs"
+function = "KrlsCfg::largest_fitting"
+mutation = "replace + with -"
+line_has = "while lo + 1 < hi {"
+columns = [18]
+kind = "loop"
+why = """`lo - 1 < hi` holds at `hi == lo + 1`, where the midpoint is `lo`: nothing changes again"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/krls.rs"
+function = "KrlsCfg::largest_fitting"
+mutation = "replace + with *"
+line_has = "while lo + 1 < hi {"
+columns = [18]
+kind = "loop"
+why = """`lo * 1 < hi` holds at `hi == lo + 1`, where the midpoint is `lo`: nothing changes again"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/krls.rs"
+function = "KrlsCfg::largest_fitting"
+mutation = "replace / with %"
+line_has = "let mid = lo + (hi - lo) / 2;"
+columns = [38]
+kind = "loop"
+why = """where `hi - lo` is even the midpoint is `lo`, which fits, so the search stops moving"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/krls.rs"
+function = "KrlsCfg::largest_fitting"
+mutation = "replace - with +"
+line_has = "let mid = lo + (hi - lo) / 2;"
+columns = [32]
+kind = "loop"
+why = """`lo + (hi + lo) / 2` is past `hi`, which the next step sets to it: the bracket never closes"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/krls.rs"
+function = "KrlsCfg::largest_fitting"
+mutation = "replace - with /"
+line_has = "let mid = lo + (hi - lo) / 2;"
+columns = [32]
+kind = "loop"
+why = """where `hi / lo` is 1 the midpoint is `lo`, which fits, so the search stops moving"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/krls/ald.rs"
+function = "AldState::solve"
+mutation = "replace + with -"
+line_has = "dot += (hi + lo) * ti;"
+columns = [32]
+kind = "rounding"
+why = """the compensation `lo` is under half an ulp of `hi`: over 2,000 decayed and 2,000 undecayed rows of 3 targets, 4 of the 12,000 predictions moved, by at most 1.5e-16 of themselves"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/krls/ald.rs"
+function = "AldState::solve"
+mutation = "replace + with -"
+line_has = "self.intercept[t] = (self.y_bar[t] + self.y_bar_lo[t]) - dot;"
+columns = [52]
+kind = "rounding"
+why = """as above, on the targets' mean: 11 of the 12,000 predictions moved, by at most 2.2e-16 of themselves"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/krls/kernel.rs"
+function = "pow_u32"
+mutation = "replace > with >="
+line_has = "while exp > 0 {"
+columns = [15]
+kind = "loop"
+why = """`exp >= 0` holds for every `u32`, and `exp >> 1` stays at 0: the loop never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "MiniDigest::push"
+mutation = "replace < with <="
+line_has = "if x < self.lo {"
+kind = "tie"
+why = """the two part only where `x` equals the bound, where the mutant stores a value equal to it: only the sign of a zero bound can differ, and no quantile reads the sign"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "MiniDigest::push"
+mutation = "replace > with >="
+line_has = "if x > self.hi {"
+kind = "tie"
+why = """the two part only where `x` equals the bound, where the mutant stores a value equal to it: only the sign of a zero bound can differ, and no quantile reads the sign"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "MiniDigest::pairwise_diff_iqr"
+mutation = "replace / with %"
+line_has = "let pi = wi / w_sum;"
+kind = "below-error"
+why = """`wi % w_sum` is `wi`, a share scaled by `w_sum` in every pair alike, which the quantiles divide out: over 2,000 random sketches of 2 to 21 centroids, their weights within a factor of 9 of each other, the IQR moved by at most 2.6e-14 of itself, far below the sketch's own error"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/krls/scale.rs"
+function = "MiniDigest::pairwise_diff_iqr"
+mutation = "replace / with %"
+line_has = "let pw = pi * (wj / w_sum);"
+kind = "below-error"
+why = """as above, on the other centroid's share: at most 2.6e-14 over the same sketches"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/krls/window.rs"
+function = "WindowState::len"
+mutation = "replace WindowState::len -> usize with 0"
+line_has = "        self.w.len()"
+kind = "loop"
+why = """an expired row is then never removed, so the loop over the stamps finds it again for ever: every test that drops a row hangs"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/krls/window.rs"
+function = "WindowState::drop_expired"
+mutation = "replace += with *="
+line_has = "i += 1;"
+kind = "loop"
+why = """the index stays at 0 past a row that is kept, so the loop reads that row for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/krls/window.rs"
+function = "WindowState::drop_at"
+mutation = "replace < with =="
+line_has = "if at < self.stamp.len() {"
+kind = "loop"
+why = """an expired row is then never removed, so the loop over the stamps finds it again for ever: every test that drops a row hangs"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/krls/window.rs"
+function = "WindowState::drop_at"
+mutation = "replace < with >"
+line_has = "if at < self.stamp.len() {"
+kind = "loop"
+why = """an expired row is then never removed, so the loop over the stamps finds it again for ever: every test that drops a row hangs"""

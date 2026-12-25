@@ -1,0 +1,31 @@
+[[tolerated]]
+file = "crates/rheon-core/src/realized.rs"
+function = "Realized::drop_oldest"
+mutation = "replace Realized::drop_oldest with ()"
+line_has = "let Some(w) = self.window.as_mut() else {"
+kind = "loop"
+why = """every caller drops the oldest row until the window fits its span \
+or count (`trim`, `while window_len() > cap`): with nothing dropped, the \
+condition never changes and the loop runs for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/realized.rs"
+function = "<impl OnlineModel for Realized>::step_row_into"
+mutation = "replace > with <"
+line_has = "while self.window_len() > cap {"
+kind = "loop"
+why = """with `len < cap` the loop drops rows while the window holds fewer \
+than it may, down to none, and `drop_oldest` on an empty window changes \
+nothing: it runs for ever from the first row of any window of 2 rows or \
+more (a window of 1 row only grows, which the window tests fail at \
+`W = 1`)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/realized/series.rs"
+function = "lm_jump"
+mutation = "replace < with <="
+line_has = "if tail < level { 1.0 } else { 0.0 }"
+kind = "tie"
+why = """the two part where the Student's t tail equals the normal level \
+to the bit, or where both underflow to 0, and there neither is right by design: \
+PLAN 1041 compares the logs of the two tails and settles this one"""

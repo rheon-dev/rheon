@@ -522,3 +522,6 @@ pub(super) fn projected_gain(theta: &[f64], g: &[f64], h: &[f64], c: &[f64]) -> 
         .sum();
     (lin - 0.5 * quad).abs()
 }
+
+#[cfg(test)]
+mod mutant_tests;

@@ -1680,6 +1680,60 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **A row of weight 0 that begins a session no longer reads a `settled_frac`
+  below 0, and a restarted parent no longer hands its coefficients down early**
+  (PLAN 1033). Both are under `embargo` with `drift_action="reset"`, and 2.2.0
+  has both. After a detection, a bank leaves the step from the row that fired
+  out of the held rows' clock, since the rebuilt model never saw that row.
+  - Under `session_gap="reset"`, a row of weight 0 in a new session is scored
+    by a fresh model, which has no rows held. The first held row's own step
+    was taken out all the same, so the row was scored over a step below 0,
+    detection or not. Its `settled_frac` was `1 - 2**(step / half_life)`, as
+    -0.32 at a step of 2 and a half-life of 5, and is now 0, a fresh bank's.
+    Its other fields and every other row were right.
+  - A `prior_from` parent with `min_settled_frac` did not leave that step out
+    where it hands its coefficients to a child, on a row it skips and after
+    each row. Between a detection and the first row learned after it, it
+    counted itself settled one step early: a fraction of 0.24 for 0.19 at
+    steps of 2 and a half-life of 20. It could then pass its own parent's
+    coefficients on too soon. This takes three levels and a parent with
+    `min_weight=0`. The parent's own rows were right.
+
+  A saved state's counts were right, so a state 2.2.0 saved goes on as it is;
+  a child's coefficients solved too early from such a prior stand until its
+  next solve, and its residual diagnostics keep the errors of the rows they
+  predicted. `crates/rheon-polars/tests/held_step_recount.rs` recounts the
+  clock from the raw rows across sessions, detections, skipped rows, rows of
+  weight 0 and capped gaps. Moves: `*.settled_frac*`, and under `prior_from`
+  `ewridge.*`.
+
+- **A row of weight 0 that begins a session no longer wipes a grid's selection
+  scores** (PLAN 1043). Under `session_gap="reset"` or `group_close="session"`
+  such a row is scored by a fresh instance, and the stream's own is put back
+  after it. The scores `emit_selected` and `emit_averaged` rank a grid's slots
+  on were not put back. Where the next weighted row was still in the old
+  session, it had no selection or average, and the rows after it had ones
+  ranked only on the rows since. In a grid of half-lives 10 and 80 with such
+  rows scattered through it, the average moved on 232 of the 387 weighted
+  rows. The slots' own predictions were right. 2.2.0 has the fault.
+  - The rows a bank holds unlearned under an `embargo` were not set aside
+    either. An `epsilon_greedy` `bandit` draws past them, so on such a row its
+    `arm` and `p_arm` could differ from what `predict` and a fresh bank give.
+    The row teaches nothing, so no other row moved.
+
+  A state 2.2.0 saved after such a row holds the wiped scores. It loads and
+  goes on from them, ranking on the rows learned since, as it would have in
+  2.2.0; what the wipe lost cannot be recovered, and matters less with each
+  `selection_half_life`. Nothing else in a saved state was touched. Moves:
+  `*.selected_*`, `*.pred_*__selected`, `*.pred_*__averaged`, `bandit.arm`,
+  `bandit.p_arm`.
+
+- **`hmm` refuses a `covariance_prior` with a covariance where a variance is
+  0**, such as `[0, 1, 1, 0]`. No positive semidefinite matrix has one, and the
+  check let it through: with that prior, `loglik` was null on every row but the
+  first. The message names the entry. A state saved with such a prior still
+  loads and goes on as it did, and a notice says so.
+
 - **`tdigest`'s refusal of a level too near 0 or 1 names the smallest
   compression that takes it.** Where a whole number just resolves the level, the
   message could ask for one more.
@@ -1728,6 +1782,137 @@ functions or window operators, outside the `Moves:` grammar.
   the late labels to scikit-learn's fit of the rows known. Only `isotonic`'s
   cure moves numbers on ordinary values, so the others' fields are not
   listed. Moves: `isotonic.pred_*`, `isotonic.resid_*`.
+
+- **`lasso` reaches its optimum on correlated features, at every penalty**
+  (PLAN 908, SLV-02). Coordinate descent closes on the optimum by a factor a
+  sweep that the features' correlation sets. Where 50 features share a factor
+  at a correlation of 0.7, 100 sweeps are about one e-fold. Each penalty but
+  the first started every solve from its neighbour's fit rather than its own
+  last one, so it stopped at the same distance from its optimum however long
+  the stream ran, and was counted a solve failure each time.
+  - Where the features' correlation matrix tells every feature apart (its
+    least eigenvalue above about `1.5e-8`, half the digits), the optimum is
+    one point. Each penalty then starts from its own last solution, and
+    where sweeping on would cost more, the solve steps straight to the
+    minimum over its nonzero slopes, their signs held, or, where one would
+    change sign, to the least point of the objective on the line there. The
+    sweeps go on from there and decide convergence by the rule they had
+    (`tol`).
+  - Where it does not (fewer rows than features, a repeated feature), each
+    penalty is swept from its neighbour's fit, as before. The path's first
+    penalty started from its own last solution, which under a `window_size`
+    held rows the window had dropped: with 50 features and `window_size=30`,
+    a lone penalty of 0.01 predicted up to 3.2 noise standard deviations from
+    the same model fed the window's rows alone. Under a window it is now
+    reached from the penalty at which every slope is 0, through penalties
+    each 3 times the next, and the two agree within 1e-6 at every
+    penalty of a lasso.
+
+  Against scikit-learn's fit of the same rows (slopes a ramp from -1 to 1,
+  penalties 0.3 to 0.01, no decay, 3 streams each), the farthest slope, in
+  its standard errors, before and after, and the most solves counted as
+  failures on a stream of 4,000 rows (6,000 at 50 features):
+
+  | features | correlation | before | after | failures before | after |
+  |---|---|---|---|---|---|
+  | 20 | 0 | 4e-10 | 6e-10 | 0 | 0 |
+  | 20 | 0.5 | 1.6e-3 | 1e-12 | 11,862 | 0 |
+  | 20 | 0.9 | 3.1 | 2e-12 | 11,641 | 0 |
+  | 50 | 0 | 8e-10 | 1e-9 | 0 | 0 |
+  | 50 | 0.7 | 7.3 | 3e-12 | 17,662 | 0 |
+  | 50 | 0.9 | 11 | 6e-12 | 15,181 | 0 |
+
+  At 50 features that was up to 0.27 of the noise variance in excess squared
+  error. On features that are not correlated a slope moves within `tol`.
+  `rheon.gram.lasso_path` is not changed.
+
+  What it does not cure, and what it costs in accuracy:
+  - One near-duplicate pair (`1e-5` apart) turns the exact step off for the
+    whole solve, so a correlated block beside it can stop short, as it did.
+  - A fixed small penalty can score worse than before, since the early stop
+    shrank the slopes more than the penalty does: 5% to 8% more squared error
+    at 0.03 on drifting streams, and 23% at `1e-4` at `window_size=60` on 50
+    features (6 streams, correlation 0.7). The best penalty of the path was
+    within 0.5% on the drifting streams and 6% worse in that window.
+  - **Check a model with a penalty near 0 under a window that holds about as
+    many rows as it has parameters.** Over rows one clock unit apart
+    `window_size=52` serves a fit of 51 rows, and 50 features and an intercept
+    are 51 parameters: least squares passes through every row, with none to
+    spare. A 2.2.0 model saved there at a penalty of 0 and gone on with had a
+    squared error of 12 to 17 (6 streams of 750 rows, noise variance 1); this
+    build's is 5,000 to 56,000, and the median squared error goes from 6 to
+    52. The mean over the first 3 streams goes from 11.9 to 15,509 where 0
+    ends a path, and at `1e-4` from 9.7 to 70. That is no fault of the
+    descent: least squares of the same 51 rows averages 50,355, and the
+    sweeps used to stop short of it. One row to spare (`window_size=53`)
+    gives 342 where it was 11.5, `window_size=55` 27 where it was 10, and 60
+    8.0 where it was 7.7, each the rows' own least squares. The same holds for
+    a saved model: its next solve goes there. Give a larger penalty (4.6 at
+    0.1, as before), a longer window, or a path with a large penalty in it and
+    serve the selected one, which improves there, from 4.78 to 4.47.
+  - Where the matrix does not tell every feature apart, 100 sweeps a penalty
+    still stop short of the optimum: 0.6 of a noise standard deviation at a
+    lone 0.01 on 50 features at `window_size=50`, and 0.65 at 30. A path of
+    0.3, 0.1, 0.03 and 0.01 ends as far off, as it did.
+  - The rise as a window fills up to the parameter count is the optimum's own
+    too: at a lone `1e-4` on 50 features the fit of 30,000 sweeps has a
+    squared error of 22 at `window_size=49`, 31 at 50, 46 at 51, 73 at 52 and
+    21 at 55 (3 streams), each fit holding one row fewer than that. The
+    default 100 sweeps are at that optimum from `window_size=52` up, within
+    0.2 noise standard deviations at 52 itself, and stop short of it below, at
+    11, so what is served goes from 11 to 73 between 51 and 52. At 0.01 it
+    goes from 4.3 to 4.2.
+  - An elastic net (`l1_ratio=0.5`, 50 features, 4 streams) agrees with the
+    same model fed the window's rows alone within `4e-9` at penalties down to
+    `1e-4` and `1e-4` at `1e-6`. At `1e-7` and under the two can still differ,
+    by up to 0.6 noise standard deviations, in a window near the feature
+    count.
+
+  *Saved states* (rule 5's hundred-and-sixth exception) load unchanged, and
+  their next solve starts from the coefficients saved. The cost is under
+  *Performance*.
+  Moves: `lasso.pred_*`, `lasso.resid_*`, `lasso.coef`, `lasso.sigma_*`,
+  `lasso.penalty_selected_*`, `lasso.withheld_reason`.
+
+- **`rp.eval.giacomini_white` can reject at a horizon on a short sample**
+  (PLAN 908, INF-01). Its long-run variance was summed from products about
+  zero, so it held `(lags + 1)` times the square of the mean it was to
+  judge, and `gw` stopped near `n / (lags + 1)` however far apart the two
+  specs were. At the default `lags = 2 * horizon`, 250 rows at `horizon=20`
+  gave at most 5.6, below the 5% value of 5.99. At `lags > 0` the variance
+  is now taken about the mean. Read against `χ²(q)` that form would reject a
+  true null too often, so `p_value` is read against the law it has at a
+  fixed `(lags + 1) / n` (Sun's 2014 scaled `F`), after `gw` is multiplied
+  by the share of an overlapping target's variance that the lag weights keep.
+  Two forecasters with independent `h`-row overlapping errors, the second's
+  variance `1 + gap` times the first's, share of streams rejected at 5%
+  (2,000 at a gap of 0, 500 above), before and after:
+
+  | rows | horizon | gap 0 | gap 1 | gap 5 | gap 50 |
+  |---|---|---|---|---|---|
+  | 100 | 5 | 0.006, 0.025 | 0.06, 0.18 | 0.46, 0.81 | 0.76, 0.96 |
+  | 250 | 12 | 0.009, 0.028 | 0.08, 0.19 | 0.63, 0.85 | 0.88, 0.97 |
+  | 250 | 20 | 0, 0.025 | 0, 0.08 | 0, 0.45 | 0, 0.70 |
+  | 500 | 20 | 0.018, 0.034 | 0.18, 0.28 | 0.88, 0.93 | 0.98, 0.99 |
+  | 1000 | 20 | 0.029, 0.024 | 0.62, 0.59 | 1, 1 | 1, 1 |
+
+  Where the loss differential itself overlaps as widely as `h` rows allow, a
+  true null at the default lags is rejected on 6% to 11% of streams; it was
+  0% to 9%. More instruments make it more conservative: under squared losses
+  (250 rows at `horizon=12`, 500 at `horizon=20`) a true null at 5% is
+  rejected on 1.1% to 1.5% of streams at `instrument_lags=2` and 0.5% to
+  0.7% at 3, where the constant alone gives 3.8% to 3.9% and
+  `diebold_mariano` 5.5% to 6.1%. The correction for overlap is this
+  library's own and is in no paper. Two specs whose loss differential never
+  varies now give a null at every `lags`: 0/0 is no evidence, and at `lags=0`
+  it gave `gw = 300` over 300 rows, a p-value of 3e-67. The test is the
+  variance about the mean being 0 to rounding (the pivot rule `lags > 0`
+  uses). Otherwise `lags=0`, the default at `horizon=1`, does not move, to
+  the bit, and neither does `gw_<target>` under `half_life`, which keeps the
+  products about zero and their ceiling. The state a group and target takes
+  grows by `8 q` bytes where `lags > 0`. Helpers move:
+  `rp.eval.giacomini_white` (`gw`, `p_value`) without `half_life`, at
+  `lags > 0` and where the differential never varies.
 
 - **An adaptive refit whose one-pass fit is no longer a number does not pass
   its check.** With no `refit_rows` given, the buffer ends once a one-pass fit of
@@ -1833,6 +2018,145 @@ functions or window operators, outside the `Moves:` grammar.
   the bytes for it, the state passed its cap by one, and its load refused it.
   The two trees' shares are now one rule. Neither model is in a release. Moves:
   `arf_classifier.*`, `arf_regressor.*`.
+
+- **`holt`'s trend no longer runs away on a clock of uneven steps, nor on
+  rows of uneven weight, and rows that share a stamp count toward it.** Each
+  learned row reads a slope, the level's move over the clock step it took,
+  and the trend is the mean of those slopes. Each counted its row's weight
+  whatever its step, so a row a ten-thousandth of a step after the last,
+  whose slope is noise over a tiny number, weighed as much as one measured
+  over a whole step. At the defaults, on Poisson arrivals with noise of 1,
+  the forecast missed by 3 to 540 and on bursty arrivals by numbers past
+  1e300, against about 1.1 on a clock of even steps, with nothing withheld.
+  A slope now counts by its step, up to a cap given below, and not by its
+  row's weight, `V' = lam_b * V + s` and
+  `b' = (lam_b * V * b + (l' - l)) / V'`: the trend is the
+  level's total move over the total clock it took, and a row's weight counts
+  in how far it moves the level. That is the slope's share of a row in the
+  exact filter of a wandering level and a drifting slope. A row at the last
+  row's clock adds its move and no clock, where it left the trend as it was;
+  while every row so far shares one clock there is no slope, as before. The
+  known and heuristic starts, damped and seasonal ones included, form their
+  slopes the same way.
+  Against the exact filter, given the true variances of the model the
+  half-lives describe, the forecast's error at one weight is within 1% on
+  even, uniform, lognormal, Poisson and bursty steps and on five rows a
+  stamp, and 1 to 9% above it where the rows a stamp vary or long gaps
+  part them. At lognormal weights of log standard deviation 1 and 2 it is
+  1.00 and 1.20 times the exact filter's on even steps, where it was 1.22
+  and 17, and 1.03 and 1.31 on Poisson arrivals, where it ran away.
+  A slope counts at most `sqrt(3) / log(2)`, about 2.5, trend half-lives of
+  clock. That is the longest stretch over which a mean slope tells more of
+  the slope now, for the drift any two half-lives describe. Over the 50
+  forecasts after a gap of 30 to 1,000 trend half-lives the error is about
+  half the old one or less, and over forecasts 201 to 600 it is within 5% of
+  it up to 100 half-lives. Where the trend itself drifted through the gap, the
+  gap's mean slope is a worse guide the longer the gap, and it is held for a
+  few half-lives: from forecast 51 to 600 the error is 0.9 times the old one
+  after 300 half-lives, 1.4 after 1,000, 2.4 after 3,000 and 4.1 after 10,000.
+  On even steps at one weight the default start keeps every bit where the
+  step is one unit and the weight 1, rows without a clock included, and
+  moves by rounding elsewhere. Even steps at uneven weights move by what the
+  old form was off by, and so do uneven steps.
+  A state saved by an earlier release loads and serves the same next
+  forecast. Its trend's weight was counted without the steps, so at the
+  first row it learns it is put on the clock, from the clock the fit has
+  seen and that row's step: exactly, on even steps. A slope that short steps
+  had already thrown when it was saved is forgotten at the trend's
+  half-life. A state whose trend weight is not a number is refused. Moves:
+  `holt.pred_*`, `holt.resid_*`, `holt.coef`, `holt.forecast_*`.
+
+- **`holt`'s known and heuristic starts read neither the clock's unit nor the
+  weights' into their level.** A known start is the state of a fit that has
+  run for a long time on rows like the ones to come, so the evidence behind
+  its level is the rows' own rate and weight over a steady-state span. It
+  was begun at one row of weight 1 a first step, which is one clock unit:
+  hourly rows on a clock in seconds began with 3,600 times their evidence,
+  and rows of weight 1,000 with a thousandth of it, each forgotten only at
+  the half-life. The level's weight is now `A / u`, `A` the decayed weight
+  of the rows learned since the start and `u = 1 - 0.5 ** (T / half_life)`
+  the share of the steady-state span they have filled, `T` the clock since
+  the start stood. The trend's clock, begun as if every step were the first
+  one, begins at the span it stands for.
+  On series the half-lives describe (half-life of 20 rows, a known start,
+  the level's error over rows 12 to 300) hourly rows on a clock in seconds
+  go from 0.330 to 0.176, sixty rows a clock unit from 0.498 to 0.192, every
+  weight 1,000 from 0.335 to 0.175 and 0.001 from 0.322 to 0.175. Rows of
+  weight 1 at the start's own step keep every bit and forecast at 0.175.
+  Every weight times a constant changes no forecast. The largest move of
+  one forecast in those runs, on even steps, was 4.1 noise standard
+  deviations. A heuristic start is weighed otherwise, two entries on.
+  The cost: the first rows set the unit of weight, so a first row 100 times
+  lighter or heavier than the rest takes the next ten rows' error to 1.7
+  times, and while the start is remembered rows at one stamp are taken in
+  the order they come.
+  A state saved by an earlier release loads and serves the same next
+  forecast. It goes on from the weight it was saved with, read as `A / u`,
+  and a known start's weight above what its rows can hold is cut to that at
+  the load. Its trend's clock is the clock its rows covered, from that target's
+  first value, over the share of the slope that is theirs, at most a steady-state one, so a slope a few rows
+  old is not held as a long history's. Where the old start had been given up,
+  at sixty rows a clock unit or weights of 1,000, a state saved after 15 rows
+  or more then forecasts within 1% of the old release going on. Saved after
+  one row of weight 30 it has up to 1.3 times that error over forecasts 11 to
+  50. Moves: `holt.pred_*`, `holt.resid_*`, `holt.coef`, `holt.forecast_*`.
+
+- **A seasonal value of `holt` begins at the rows' own rate, not at one row
+  of weight 1 a visit.** The same fault as the level's, in the season's
+  weights: rows of weight 0.001 held the starting pattern almost still, and
+  rows of weight 1,000 gave it up. At a phase's first learned row its weight
+  is now the weight one bucket carries at the rate the level has seen, over
+  the seasons a steady-state value remembers, and a weighted mean goes on
+  from it. One row of weight 1 a bucket keeps every bit; every weight times a
+  constant changes no forecast; several rows a bucket each count from the
+  first season.
+  Under a known start (six phases, half-lives of 2 seasons for the level and
+  3 for the season; the error of the forecast's signal over seasons 1 to 3,
+  then 4 to 10) every weight 1,000 goes from 1.40 and 0.71 to 0.38 and 0.44,
+  0.001 from 0.36 and 0.71 to 0.38 and 0.44, and twelve rows a bucket from
+  0.26 and 0.26 to 0.23 and 0.25; a multiplicative and a damped form read
+  the same. The largest move of one forecast was 4.5 noise standard
+  deviations.
+  Every phase is taken to get the same share of the rows. A state saved by an
+  earlier release loads and serves the same next forecast. Its learned
+  phases keep their weights, but under a known start whose rows weigh less
+  than one of weight 1 a bucket, where they are cut to what a phase now
+  begins at. Moves: `holt.pred_*`, `holt.resid_*`, `holt.coef`.
+
+- **`holt`'s heuristic start is weighed as the rows it was read from, so its
+  forecasts after the first are no longer statsmodels'.** 2.2.0 promised that
+  `start="heuristic"` matches `ExponentialSmoothing` on rows of weight 1 a
+  step apart, at every row. It held because the start, a line through ten
+  values, was given the weight of a long history, as statsmodels gives it. A
+  wrong slope was then kept for as long as a good one. The fitted states and
+  the first forecast served are still statsmodels'. From there the level
+  weighs what the held rows do, the slope at most the clock its line was
+  fitted over, and a seasonal value at most what its phase's held rows do. The
+  gains begin larger and settle to the same ones over a few half-lives. For
+  statsmodels' whole recursion, pass its initial states to `start="known"`.
+  Without a season (half-life of 20 rows, the level's error over rows 12 to
+  300) one row of weight 1 a clock unit goes from 1.66 to 0.51, hourly rows on
+  a clock in seconds from 11.9 to 0.43, sixty rows a clock unit from 0.62 to
+  0.41, every weight 1,000 from 0.53 to 0.51 and 0.001 from 10.8 to 0.51. With
+  one (the six phases above; seasons 2 to 4 after the start, then 5 to 9) one
+  row of weight 1 a bucket goes from 0.91 and 0.70 to 0.71 and 0.47, and every
+  weight 0.001 from 3.7 and 5.5 to the same. The largest move of one forecast
+  was 36 noise standard deviations, at weight 0.001.
+  It gets worse where the old weights were too light by their fault, which
+  suits a start read from few rows. With a season the first one served has
+  1.35 times the error at twelve rows of weight 1 a bucket and 1.17 at three,
+  and 1.25 at lognormal weights. From the fourth on it is within 2% or better.
+  Without a trend, every weight 1,000 has 1.4 times the error over the first
+  ten forecasts. Half-lives short beside the rows held cost up to 3% over the
+  first two seasons. A wild value just after the start moves the next forecast
+  3.4 times as far, 118 for a value 1,000 off where it was 34, and seven times
+  as far 140 rows on, 5.0 where it was 0.7.
+  A state saved by an earlier release loads and serves the same next
+  forecast. The time since its start is read from its level's weight. While
+  the start is remembered, the level is read at its rows' own weight and the
+  slope over the clock since its first row, and light rows' seasonal weights are
+  cut as a known start's are. An older state is a long history and is read as
+  one. Moves: `holt.pred_*`, `holt.resid_*`, `holt.coef`.
 
 - **`tobit` reads a row far from its fit to full precision** (PLAN 884). A
   censored row enters the fit by its log-likelihood's curvature, which tends
@@ -2715,6 +3039,27 @@ functions or window operators, outside the `Moves:` grammar.
   `huber.*`, `quantile.*`, `glm.*`.
 
 ### Performance
+
+- **`lasso`'s exact steps** (PLAN 908, SLV-02) replace the sweeps they save,
+  and each solve factorizes the correlation matrix once to know whether they
+  may be taken. On arm64, one target, half-life 1,000, penalties 0.1, 0.01
+  and 0 at the default cadence (instructions retired by the whole loop,
+  drawing the rows included): 20 features take 0.96 times as many at no
+  correlation and 0.25 at a correlation of 0.9 (20,000 rows); 50 features
+  0.84 and 0.25 (10,000 rows); 4 features 1.03 and 0.60. While the rows are
+  fewer than the features no step is tried: 1.06 times over the first 200
+  rows at 200 features, 1.18 over the first 500 at 500. Over ten rows a
+  feature that leaves 0.99 at 200 features and 1.31 at 500, uncorrelated, and
+  0.72 at 200 correlated 0.9. At 500 the factorization is half of a solve.
+  An elastic net (`l1_ratio=0.5`) over 300 features and 1,500 rows, 8
+  penalties and 6 targets, takes 7.9 s of CPU where it took 4.9, and with one
+  feature repeated 7.9 where it took 8.0, with no descent out of sweeps where
+  3,059 were. The penalties a windowed fit's first one is reached through are paid
+  for only where the matrix does not tell every feature apart, and only by a
+  small first penalty, since each is a descent. Over 50 features at
+  `window_size` 30 and 50 a lone penalty of 0.3 takes 1.2 to 1.3 times as long, 0.1
+  takes 1.8 to 2.0, 0.01 3.4 to 3.8, `1e-4` 6.4 to 7.8 and 0 16 to 20. A path
+  of 0.3, 0.1, 0.03 and 0.01 takes 1.0 times as long there. No state grows.
 
 - **`dynamic_factor`'s regression a series at a time** (PLAN 905) keeps each
   series' own Gram of the factors, and its row allocates nothing. On arm64

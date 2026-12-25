@@ -489,6 +489,8 @@ mod pairs;
 
 pub(crate) use fit::probit_observed_mid;
 #[cfg(test)]
+mod mutant_tests;
+#[cfg(test)]
 mod prior_tests;
 #[cfg(test)]
 mod probe_tests;
