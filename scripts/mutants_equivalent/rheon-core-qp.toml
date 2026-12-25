@@ -198,3 +198,47 @@ mutation = "replace > with >="
 line_has = "if !(aw > 0.0 && aw.is_finite()) {"
 why = """the two part only at `aw == 0`, where `mu = (..) / aw` on the next \
 lines is infinite or NaN and returns `Failed` there instead"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_ridge_qp_of"
+mutation = "replace * with /"
+line_has = "work.mat[j * k + i] = v;"
+why = """the write is the upper triangle's (`j < k`, so `j / k` is 0 and it lands in row 0 above the diagonal, or on it with the same value), and `solve_qp` reads the lower triangle of its matrix only"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_ridge_qp_of"
+mutation = "replace > with >="
+line_has = "None => var > 0.0 && var.is_finite(),"
+columns = [25]
+why = """the two part only at a zero variance, and a zero's scale is its own square root, 0, which is what an unusable column is given"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_ridge_qp_of"
+mutation = "replace && with ||"
+line_has = "&& work.hi_s.iter().all(|v| !v.is_nan())"
+why = """`solve_qp` refuses a NaN bound and a start that is not finite before it does anything, with the same `Failed`, 0 iterations and NaN output, and the sum row `1 / di` is finite and positive for every finite positive `di`, so the guard only returns early what the solver would return"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_ridge_qp_of"
+mutation = "replace && with ||"
+line_has = "&& work.init.iter().all(|v| v.is_finite())"
+why = """as on the line above: `solve_qp` refuses what the guard would, alike"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_ridge_qp_of"
+mutation = "replace && with ||"
+line_has = "&& work.a_s.iter().all(|v| v.is_finite() && *v > 0.0);"
+columns = [9, 50]
+why = """as on the lines above; and `v.is_finite() || *v > 0.0` holds, as `&&` does, for `1 / di` of a finite positive `di`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/qp.rs"
+function = "solve_ridge_qp_of"
+mutation = "replace > with >="
+line_has = "&& work.a_s.iter().all(|v| v.is_finite() && *v > 0.0);"
+why = """`v = 1 / di` of a finite `di > 0`, the square root of a finite variance, lies between about 7e-155 and 5e161 and is never 0"""

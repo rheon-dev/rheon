@@ -1056,3 +1056,12 @@ line_has = """if slope(mid)?.1 * down < 0.0 {"""
 columns = [30]
 why = """`down` is 1 or -1 (the sign of the slope) or NaN, so dividing by it is
 multiplying by it, to the bit"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "<impl OnlineModel for Kalman>::predict"
+mutation = "replace || with &&"
+line_has = """
+                                        }
+                                        if !self.cfg.standardize || i < off {"""
+why = """the covariance form's process noise: the mutant sends an unstandardized slot or the intercept down the coupled path, where `a = 1` and `c = 0` make the added variance `qd` over 1 and every coupling term -0, which leaves what it is added to bit for bit"""

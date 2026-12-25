@@ -29,3 +29,12 @@ why = """`need` is set only where a restored part is past what this spec's \
 the part's bytes times its shares and the settings' bytes, or the counter's \
 settings, allotments and bytes. So it is above `state_cap()`. Rows held past \
 `max_held_rows`, a part no cap enlarges, set none"""
+
+[[equivalent]]
+file = "crates/rheon-polars/src/bank.rs"
+function = "Bank::load_bytes_under"
+mutation = "replace < with <="
+line_has = "if found < crate::checks::COVER_FROM_SCHEMA {"
+why = """a file saved at schema `COVER_FROM_SCHEMA` itself has its coverage sums \
+(that is what the schema is, and every sandwich a spec builds keeps them), and \
+`seed_cover` leaves a sandwich that has them as it is (`get_or_insert_with`)"""
