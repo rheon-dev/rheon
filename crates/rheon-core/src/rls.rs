@@ -3794,3 +3794,6 @@ mod leverage_tests;
 mod merge_info_tests;
 #[cfg(test)]
 mod survivor_tests;
+
+#[cfg(test)]
+mod definition_tests;
