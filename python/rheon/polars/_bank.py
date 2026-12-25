@@ -3912,7 +3912,7 @@ class ModelBank:
            * - ``glm``, ``fit_intercept=False`` (``standardize=True`` or ``None``)
              - 8
              - none
-           * - ``rls``
+           * - ``rls`` with ``delta`` above 0
              - ``0.9 * sqrt(W / delta_left)``
              - 30
            * - ``expectile``, ``fit_intercept=False`` (default ``standardize=True``)

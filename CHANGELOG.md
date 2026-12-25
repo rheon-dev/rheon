@@ -34,6 +34,36 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Changed
 
+- **`rls` fits with no prior unless one is given** (PLAN 906, SLV-01). The
+  default `delta` was 1: one row in which every feature is 1 and the target 0,
+  which is a statement about the units. With features in ten-thousandths the
+  slopes stayed at 0 for a whole undecayed stream, and with a target at a level
+  of 100 the prediction was `100 / (n + 1)` low, both served. On three features
+  over rows 20 to 100 the error was 23 and 51 standard deviations of the noise.
+  It is now 0.29 on both, as on the same stream in its own units, where it was
+  0.69. The default is plain decayed least squares, the same fit in any units;
+  `delta=1.0` gives the old one, to the bit, and `coef_prior` without a `delta`
+  still counts for one row.
+  - A feature the rows say nothing of, one that never moved or repeats others,
+    has a coefficient of 0 and a null `se_coef`. What such a feature leaves in
+    a row is rounding, and is set to 0 where its square is under the last place
+    of what the row adds to the feature's sum of squares. Rotated in, it built
+    a pivot of up to 1,925 units in the last place at a half-life of 1,000
+    rows. A feature whose spread is under 1.5e-8 of its level so reads as
+    constant.
+  - A feature that goes quiet keeps its slope, where under a prior it wanders
+    past 1e13 after some 50 half-lives.
+  - The noise gate credits no prior, so it withholds 10 rows at three features
+    where it withheld 9.
+  - With a feature that repeats another, `emit_robust_se`'s errors are null,
+    where the prior had held them finite.
+  - `check()` holds `rls` to no level or scale of its features unless a prior
+    is given.
+
+  A bank saved by 2.2.0 or earlier keeps its prior of one row, for the groups
+  it holds and those it meets later (`rls_delta` in its pinned defaults). Moves:
+  `rls.*`, and `online_bagging_regressor.*` with that base.
+
 - **`multinomial` and `ordinal` judge a row by what its probabilities are
   expected to cost, and take `se_gate`** (PLAN 904). Both withheld every
   prediction while any one class was not placed, though the other classes'
@@ -3633,6 +3663,15 @@ functions or window operators, outside the `Moves:` grammar.
   `huber.*`, `quantile.*`, `glm.*`.
 
 ### Performance
+
+- **`rls` with a prior: 4 to 5% fewer instructions a row** (PLAN 906). Whether
+  a rotation's sum of squares is a normal number is now one comparison of its
+  bits, with the same answer. Counted by Callgrind on the step alone, x86-64:
+  1,262 for 1,315 at 2 features, 1,991 for 2,098 at 5 and 7,658 for 8,035 at
+  20. The new default, with no prior, compares each rotated entry with its
+  column's rounding: 1,371, 2,159 and 8,107, which is 4.3%, 2.9% and 0.9% over
+  what the old default cost. A feature that never moves is tested exactly on
+  every row: 1,597, 2,434 and 8,611.
 
 - **`quantile` pays for the level it serves** (PLAN 889). Every prediction
   reads the level from the residuals of the rows learned: after the first rows

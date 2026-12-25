@@ -281,7 +281,7 @@ A censored regression meets the same trap from the other side. `tobit` reads a t
 <a id="low_support"></a>
 <a id="solve_failures"></a>
 
-**A constant feature is collinear with the intercept, and a frozen feed creates the same degeneracy over a stalled stretch.** A column equal to `c` on every row is `c` times the intercept column, so the data cannot separate its slope from the intercept. Models with a persistent ridge (`ewridge`) pin that slope through regularization and continue predicting reliably, whereas models whose prior decays away (`rls`) lose identifiability and wind up. A forward-filled feed that stalls reproduces this problem over time.
+**A constant feature is collinear with the intercept, and a frozen feed creates the same degeneracy over a stalled stretch.** A column equal to `c` on every row is `c` times the intercept column, so the data cannot separate its slope from the intercept. Models with a persistent ridge (`ewridge`) pin that slope through regularization and continue predicting reliably, and `rls` at its default holds the slope where it is, at 0 for a feature that never moved. `rls` with a prior (`delta` above 0), which decays away, loses identifiability and winds up. A forward-filled feed that stalls reproduces this problem over time.
 
 | code | severity | fires when |
 |---|---|---|
@@ -306,7 +306,7 @@ Empirical calibration across ten seeds confirmed the following detection rates:
 
 A 25-row stall stayed below threshold. Clean continuous columns stayed at or below `0.6` (even when rounded to two decimals), and all six coarse-grid columns from [How the checks work](#how-the-checks-work) remained silent.
 
-See [A frozen feature winds up `rls`](explanation/how-data-quality-checks-work.md#a-frozen-feature-winds-up-rls) for why decaying priors cause `rls` slopes to explode during a freeze.
+See [A frozen feature winds up `rls`](explanation/how-data-quality-checks-work.md#a-frozen-feature-winds-up-rls) for why a decaying prior causes `rls` slopes to explode during a freeze.
 
 This recipe freezes `x1` from row 300 to row 3,300 (150 half-lives at `half_life=20`) while forward-filling its last observed value and recording observation timestamps in `x1_seen`:
 
@@ -357,7 +357,7 @@ def run(query, model):
 common = dict(
     targets=["y"], features=["x0", "x1"], clock="t", gap_cap=5.0, half_life=20.0, coef_every=1
 )
-rls = rp.spec.rls("rls", **common)
+rls = rp.spec.rls("rls", delta=1.0, **common)
 bank, slope, rmse = run(lf, rls)
 shown = bank.check().select("severity", "code", "spec", "column", pl.col("value").round_sig_figs(3))
 for row in shown.iter_rows():
@@ -383,9 +383,9 @@ rls, stale rows null: largest |slope| while held 0.481, rms error after 0.234
 ewridge, left alone:  largest |slope| while held 0.481, rms error after 0.247
 ```
 
-The audit catches `x1` repeating on 86% of rows (`7.79` standard errors above its smallest-step baseline). Because most entries share one value, `x1`'s robust spread is zero and its robust z is undefined (`None`), so `heavy_tails` triggers on excess kurtosis (`16.4`) instead. On the raw feed, `rls`'s slope on `x1` (true value `0.5`) drifts past `1e13` during the freeze, exploding post-recovery RMSE into the trillions. Nulling stale rows lets `rls` skip the outage cleanly. `gap_cap` caps the single recovery step at 5 rows of decay, keeping the slope at `0.481` and post-recovery RMSE at `0.234` (near the `0.2` noise floor). Even on the raw frozen feed, `ewridge` stays stable (`0.481` slope, `0.247` RMSE) because it centers every feature and keeps a persistent ridge. It issues a `ReadinessWarning` on stderr when regularization dominates `x1`'s coefficient, matching `low_support`.
+The audit catches `x1` repeating on 86% of rows (`7.79` standard errors above its smallest-step baseline). Because most entries share one value, `x1`'s robust spread is zero and its robust z is undefined (`None`), so `heavy_tails` triggers on excess kurtosis (`16.4`) instead. On the raw feed, the slope of `rls` with a prior of `delta=1` on `x1` (true value `0.5`) drifts past `1e13` during the freeze, exploding post-recovery RMSE into the trillions. Nulling stale rows lets `rls` skip the outage cleanly. `gap_cap` caps the single recovery step at 5 rows of decay, keeping the slope at `0.481` and post-recovery RMSE at `0.234` (near the `0.2` noise floor). Even on the raw frozen feed, `ewridge` stays stable (`0.481` slope, `0.247` RMSE) because it centers every feature and keeps a persistent ridge. It issues a `ReadinessWarning` on stderr when regularization dominates `x1`'s coefficient, matching `low_support`.
 
-**What to do.** Null out stale observations before the bank by comparing each value's observation timestamp against the row clock. Even better, join feeds on observation timestamps so outages leave nulls instead of forward-filled copies. Drop permanently constant features, and prefer `ewridge` over `rls` on streams where features can go quiet.
+**What to do.** Null out stale observations before the bank by comparing each value's observation timestamp against the row clock. Even better, join feeds on observation timestamps so outages leave nulls instead of forward-filled copies. Drop permanently constant features. On streams where features can go quiet, leave `rls` at its default `delta`, which keeps the slope while the feature is held, or use `ewridge`.
 
 ## A level far above its spread, and scales apart
 
@@ -393,7 +393,7 @@ The audit catches `x1` repeating on 86% of rows (`7.79` standard errors above it
 <a id="scales_apart"></a>
 <a id="ridge_shrinks"></a>
 
-**Models that do not center features lose accuracy when a feature's mean dwarfs its spread, and unstandardized ridge penalties over-shrink tiny-unit features.** A price near 5,000 moving by ~1 per row has a level 5,000 times its spread; a fractional return with standard deviation 0.001 has variance `1e-6`. One model never centers features internally (`rls`). `glm` keeps an uncentered Gram matrix even under its default `standardize=True`, which centers only its slope penalty. `kalman`, `sgd`, `pa`, and `ftrl` skip centering when `standardize=False` or `fit_intercept=False`, and `expectile` skips centering when `fit_intercept=False`. Once a feature's offset or scale ratio exceeds a model's tolerance, accuracy degrades sharply.
+**Models that do not center features lose accuracy when a feature's mean dwarfs its spread, and unstandardized ridge penalties over-shrink tiny-unit features.** A price near 5,000 moving by ~1 per row has a level 5,000 times its spread; a fractional return with standard deviation 0.001 has variance `1e-6`. One model never centers features internally (`rls`). At its default, with no prior, that costs it only digits: its fit is the same in any units. `glm` keeps an uncentered Gram matrix even under its default `standardize=True`, which centers only its slope penalty. `kalman`, `sgd`, `pa`, and `ftrl` skip centering when `standardize=False` or `fit_intercept=False`, and `expectile` skips centering when `fit_intercept=False`. Once a feature's offset or scale ratio exceeds a model's tolerance, accuracy degrades sharply.
 
 | code | severity | fires when |
 |---|---|---|
@@ -402,7 +402,7 @@ The audit catches `x1` repeating on 86% of rows (`7.79` standard errors above it
 | `scales_apart` | warning | the ratio of the widest to narrowest feature spread exceeds the threshold for a model whose fit is not scale-free (see per-model limits) |
 | `ridge_shrinks` | warning | on `ewridge`, `huber`, `quantile`, or `expectile` with an explicit unstandardized `ridge` (without `standardize=True`, on the default mean scale), the smallest ridge penalty is at least 25% of a feature's variance, shrinking that coefficient by a fifth or more; `ewridge`, `huber`, and `quantile` scale an unset ridge by each feature's variance, `expectile` defaults to `standardize=True`, and `glm` is excluded because its ridge sits on the sum scale |
 
-Each per-model limit is the highest ratio at which out-of-sample R² (or expectile skill) dropped by no more than `0.05` across half-lives of 20, 200, and infinite. Because `rls`'s prior decays alongside its sums, its level threshold scales dynamically as `0.9·sqrt(W/delta_left)`, where `W` is the fit's accumulated weight and `delta_left` is the remaining undecayed prior. To prevent false alarms on small groups, `level_over_spread` and `scales_apart` fire only when the observed ratio lies at least 5 standard errors beyond chance variation for that group size. For `ridge_shrinks`, a ridge equal to one quarter of feature variance cost `0.02` to `0.03` in R², while a ridge equal to the full variance cost `0.14`:
+Each per-model limit is the highest ratio at which out-of-sample R² (or expectile skill) dropped by no more than `0.05` across half-lives of 20, 200, and infinite. A prior given to `rls` decays alongside its sums, so its level threshold scales dynamically as `0.9·sqrt(W/delta_left)`, where `W` is the fit's accumulated weight and `delta_left` is the remaining undecayed prior. Without one, the default, `rls` has neither limit. To prevent false alarms on small groups, `level_over_spread` and `scales_apart` fire only when the observed ratio lies at least 5 standard errors beyond chance variation for that group size. For `ridge_shrinks`, a ridge equal to one quarter of feature variance cost `0.02` to `0.03` in R², while a ridge equal to the full variance cost `0.14`:
 
 | model | level limit | spread-ratio limit |
 |---|---|---|
@@ -418,7 +418,7 @@ Each per-model limit is the highest ratio at which out-of-sample R² (or expecti
 | `glm`, `standardize=False` | `1e6` | 15 |
 | `glm`, `standardize=None` | 10 | — |
 | `glm`, `fit_intercept=False` (`standardize=True` or `None`) | 8 | — |
-| `rls` | `0.9·sqrt(W/delta_left)` | 30 |
+| `rls`, `delta` above 0 | `0.9·sqrt(W/delta_left)` | 30 |
 | `expectile`, `fit_intercept=False` (default `standardize=True`) | 250 | `1e6` |
 | `expectile`, `fit_intercept=False` (`standardize=False` or `ridge=0`) | `1e6` | `1e6` |
 
@@ -426,7 +426,7 @@ Models that center features internally (`ewridge`, `lasso`, `huber`, `quantile`,
 
 See [A level far above its spread](explanation/how-data-quality-checks-work.md#a-level-far-above-its-spread) for why large offsets erode precision, distort `rls`'s prior, and stall step-size optimizers.
 
-For `rls`, the check evaluates `r = (L/s)·sqrt(delta_left/W)` at the end of the pass. Here `delta_left` equals `delta·(1 − settled_frac)` (or full `delta` without decay), and `W` is the accumulated weight (`settled_frac` times `weight_sum_settled`, or `weight_sum` without decay). Scaling weights by 100× shifted the damage threshold 10× higher, confirming that `r` depends on total weight `W` rather than Kish size. Tested across half-lives of 200, 2,000, and infinite over 2,000 and 20,000 rows, R² loss over the final tenth of the stream followed one curve in `r`. It remained at or below `0.05` up to `r = 0.9`:
+For `rls` with a prior, the check evaluates `r = (L/s)·sqrt(delta_left/W)` at the end of the pass. Here `delta_left` equals `delta·(1 − settled_frac)` (or full `delta` without decay), and `W` is the accumulated weight (`settled_frac` times `weight_sum_settled`, or `weight_sum` without decay). Scaling weights by 100× shifted the damage threshold 10× higher, confirming that `r` depends on total weight `W` rather than Kish size. Tested across half-lives of 200, 2,000, and infinite over 2,000 and 20,000 rows, R² loss over the final tenth of the stream followed one curve in `r`. It remained at or below `0.05` up to `r = 0.9`:
 
 | `r` | R² lost over final tenth |
 |---|---|
@@ -435,7 +435,7 @@ For `rls`, the check evaluates `r = (L/s)·sqrt(delta_left/W)` at the end of the
 | 1.8 to 2.2 | 0.10 to 0.11 |
 | past 5 | all of the feature's share |
 
-This recipe compares `rls` (no decay), `sgd(standardize=False)`, and `ewridge(ridge=1e-6)` (explicit absolute ridge) on a price near 5,000 paired with a fractional return:
+This recipe compares `rls` with a prior (`delta=1`, no decay), `sgd(standardize=False)`, and `ewridge(ridge=1e-6)` (explicit absolute ridge) on a price near 5,000 paired with a fractional return:
 
 ```python
 import numpy as np
@@ -454,7 +454,9 @@ lf = pl.scan_parquet("level.parquet")
 
 # Define three specs to compare on raw vs. rescaled features.
 specs = [
-    rp.spec.rls("rls", targets=["y"], features=["price", "ret"], half_life=float("inf")),
+    rp.spec.rls(
+        "rls", targets=["y"], features=["price", "ret"], half_life=float("inf"), delta=1.0
+    ),
     rp.spec.sgd(
         "sgd", targets=["y"], features=["price", "ret"], half_life=500.0, standardize=False
     ),
@@ -505,7 +507,7 @@ ewridge  R² 0.578
 
 `check()` flags both uncentered models for the `4,960` level-to-spread ratio on `price` and the `1,020×` scale gap between `price` and `ret` (`5,000` and `1,000` in the generator). Because `ewridge` centers internally, it reports only `ridge_shrinks` — its explicit absolute `1e-6` ridge matches the return's variance (leaving `ridge` unset scales the penalty by each feature's variance and keeps R² at `0.578` with no warning).
 
-On raw inputs, `rls` achieves R² `0.005` and `sgd` drops to `−0.12`. Although per-step rate capping prevents `sgd` from diverging (uncapped R² was `−2e9`), every gradient step gets consumed by the 5,000 offset instead of learning slopes. For `rls`, its prior (`delta = 1`) pins both slopes near zero: `price`'s variation is swamped by its offset from the intercept, and `ret`'s total information `n·s²` is only `0.02` against `delta = 1`. A direct NumPy ridge solve with the exact same prior produces the identical `0.00487`, confirming that the prior — rather than floating-point error — caused the collapse. Fixing only `price` yields R² `0.435` and fixing only `ret` yields `0.149`, so both fixes are needed. Meanwhile `ewridge` drops from the `0.576` ceiling to `0.541` because its unstandardized ridge shrinks half of `ret`'s slope. After subtracting the initial price and scaling returns into thousandths, `check()` returns zero findings and all three models reach R² `0.57` to `0.58`.
+On raw inputs, `rls` achieves R² `0.005` and `sgd` drops to `−0.12`. Although per-step rate capping prevents `sgd` from diverging (uncapped R² was `−2e9`), every gradient step gets consumed by the 5,000 offset instead of learning slopes. For `rls`, its prior (`delta = 1`) pins both slopes near zero: `price`'s variation is swamped by its offset from the intercept, and `ret`'s total information `n·s²` is only `0.02` against `delta = 1`. A direct NumPy ridge solve with the exact same prior produces the identical `0.00487`, confirming that the prior — rather than floating-point error — caused the collapse. Fixing only `price` yields R² `0.435` and fixing only `ret` yields `0.149`, so both fixes are needed. Meanwhile `ewridge` drops from the `0.576` ceiling to `0.541` because its unstandardized ridge shrinks half of `ret`'s slope. After subtracting the initial price and scaling returns into thousandths, `check()` returns zero findings and all three models reach R² `0.57` to `0.58`. Leaving `delta` out does the same for `rls` with no change to the inputs.
 
 **What to do.** Subtract a reference level before the bank (such as `pl.col("price") - pl.col("price").first()` or a fixed benchmark), or take first differences with `diff()` when changes are what matter ([Random walks](#random-walks)). Rescale features to comparable spreads manually or with streaming standardization ([Scale a feature by its spread](how-to/scale-a-feature-by-its-spread.md)), or enable `standardize=True` (already the default on `kalman`, `sgd`, `pa`, `ftrl`, `glm`, and `expectile`, and optional on `ewridge`, `huber`, and `quantile`).
 
