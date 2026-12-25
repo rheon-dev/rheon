@@ -63,3 +63,11 @@ crates/rheon-polars/src/stream.rs:3844:71: replace + with * in run_instance
 crates/rheon-polars/src/stream.rs:3844:71: replace + with - in run_instance
 crates/rheon-polars/src/stream.rs:3933:36: replace match guard plan.zero == Weightless::Fresh with false in run_instance
 crates/rheon-polars/src/stream.rs:3933:36: replace match guard plan.zero == Weightless::Fresh with true in run_instance
+crates/rheon-polars/src/stream.rs:3933:46: replace == with != in run_instance
+crates/rheon-polars/src/stream.rs:5546:64: replace - with + in run_instance
+crates/rheon-polars/src/stream.rs:5546:64: replace - with / in run_instance
+crates/rheon-polars/src/stream/label_delay.rs:925:71: replace - with + in Stream::apply_label_delay
+crates/rheon-polars/src/stream/label_delay.rs:925:71: replace - with / in Stream::apply_label_delay
+crates/rheon-polars/src/stream/label_delay.rs:1012:5: replace held_since_restart -> f64 with -1.0
+crates/rheon-polars/src/stream/label_delay.rs:1012:5: replace held_since_restart -> f64 with 0.0
+crates/rheon-polars/src/stream/label_delay.rs:1012:5: replace held_since_restart -> f64 with 1.0

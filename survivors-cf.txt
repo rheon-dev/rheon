@@ -1,15 +1,7 @@
-crates/rheon-polars/src/stream.rs:3933:46: replace == with != in run_instance
-crates/rheon-polars/src/stream.rs:5546:64: replace - with + in run_instance
-crates/rheon-polars/src/stream.rs:5546:64: replace - with / in run_instance
 crates/rheon-polars/src/stream/instance.rs:175:9: replace Instance<'_>::swap_fresh -> KeptFresh with Default::default()
 crates/rheon-polars/src/stream/instance.rs:288:9: replace Instance<'_>::restore_fresh with ()
-crates/rheon-polars/src/stream/label_delay.rs:925:71: replace - with + in Stream::apply_label_delay
-crates/rheon-polars/src/stream/label_delay.rs:925:71: replace - with / in Stream::apply_label_delay
 crates/rheon-polars/src/stream/label_delay.rs:1012:32: replace - with + in held_since_restart
 crates/rheon-polars/src/stream/label_delay.rs:1012:32: replace - with / in held_since_restart
-crates/rheon-polars/src/stream/label_delay.rs:1012:5: replace held_since_restart -> f64 with -1.0
-crates/rheon-polars/src/stream/label_delay.rs:1012:5: replace held_since_restart -> f64 with 0.0
-crates/rheon-polars/src/stream/label_delay.rs:1012:5: replace held_since_restart -> f64 with 1.0
 crates/rheon-polars/src/stream/label_delay.rs:1025:5: replace held_as_read -> f64 with -1.0
 crates/rheon-polars/src/stream/label_delay.rs:1025:5: replace held_as_read -> f64 with 0.0
 crates/rheon-polars/src/stream/label_delay.rs:1025:5: replace held_as_read -> f64 with 1.0
