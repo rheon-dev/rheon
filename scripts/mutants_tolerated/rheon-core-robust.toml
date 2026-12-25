@@ -119,3 +119,21 @@ mutation = "replace += with *="
 line_has = "at[s] += 1;"
 kind = "loop"
 why = """`at[s]`, starting at 0, never moves, so the value nearest 0 is taken for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/robust/quantile_level.rs"
+function = "apart"
+mutation = "replace < with <="
+line_has = "let a = own.rows.partition_point(|e| e.0 - x < far);"
+kind = "rounding"
+why = """a value at exactly `far` adds its weight and `far` times it, or `far` \
+times a weight that much larger: the same number but for rounding, at most \
+2.6e-14 of `g` over 1014962 random reads"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/robust/quantile_level.rs"
+function = "apart"
+mutation = "replace < with <="
+line_has = "(a, other.rows.partition_point(|e| e.0 + x < far))"
+kind = "rounding"
+why = """as the line above it, on the other side of 0"""
