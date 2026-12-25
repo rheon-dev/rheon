@@ -575,3 +575,7 @@ pub(super) fn unstable_rate_notice(spec: &Spec, target: &str) -> String {
         spec.k()
     )
 }
+
+#[cfg(test)]
+#[path = "unmet_floor_tests.rs"]
+mod tests;

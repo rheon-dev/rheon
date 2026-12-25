@@ -31,6 +31,24 @@ thread_local! {
     static SPARE: Cell<Option<Box<[Vec<f64>; 2]>>> = const { Cell::new(None) };
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The buckets and points offered to the windows of reads on this thread
+    /// ([`Window::take`]).
+    static TAKEN: Cell<usize> = const { Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) mod switches {
+    thread_local! {
+        /// The buckets summed to place a point ([`super::Side32::place`]).
+        pub static SUMMED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+        /// The buckets asked what share of them is under a point
+        /// ([`super::Side32::part`]).
+        pub static SHARED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+}
+
 /// `Σ w`, four lanes at a time.
 fn sum(w: &[f64]) -> f64 {
     let (four, rest) = w.as_chunks::<4>();
@@ -82,6 +100,8 @@ impl<const BACK: bool> Window<BACK> {
     /// the window is behind.
     #[inline]
     fn take(&mut self, w: f64, ends: impl FnOnce() -> (f64, f64)) -> bool {
+        #[cfg(test)]
+        TAKEN.with(|c| c.set(c.get() + 1));
         if w > 0.0 {
             // The weight from the end to the bucket's nearer edge and to its
             // farther one.
@@ -209,8 +229,16 @@ impl Side32 {
             return Some((n, self.total));
         }
         let before = if 2 * i <= n {
+            #[cfg(test)]
+            {
+                switches::SUMMED.with(|c| c.set(c.get() + i));
+            }
             sum(&self.buckets[..i])
         } else {
+            #[cfg(test)]
+            {
+                switches::SUMMED.with(|c| c.set(c.get() + (n - i)));
+            }
             self.total - sum(&self.buckets[i..])
         };
         let (lo, hi) = self.edges(i);
@@ -219,6 +247,10 @@ impl Side32 {
 
     /// What of the bucket at `i` is under the magnitude `far` in it, a share.
     fn part(&self, i: usize, far: f64) -> f64 {
+        #[cfg(test)]
+        {
+            switches::SHARED.with(|c| c.set(c.get() + 1));
+        }
         let (lo, hi) = self.edges(i);
         part_under(lo, hi, far)
     }
@@ -602,4 +634,10 @@ impl LevelSketch {
 }
 
 #[cfg(test)]
+mod cost_tests;
+#[cfg(test)]
+mod store_tests;
+#[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod walk_tests;

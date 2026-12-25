@@ -1494,7 +1494,7 @@ impl OnlineModel for Bandit {
                 .copied()
                 .flatten()
                 .filter(|&v| crate::usable(v))
-                .and_then(|r| self.arm_index(y).map(|a| (r, a)))
+                .zip(self.arm_index(y))
         } else {
             None
         };

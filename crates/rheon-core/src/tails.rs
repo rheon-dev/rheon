@@ -134,7 +134,7 @@ impl Tails {
     pub fn skew(&self) -> Option<f64> {
         let (m2, m3, _) = self.moments()?;
         let den = m2 * m2.sqrt();
-        den.is_normal().then(|| m3 / den)
+        den.is_normal().then_some(m3 / den)
     }
 
     /// The excess kurtosis, `m_4 / m_2² − 3`. `None` where `m_2²` or `m_4`
@@ -143,7 +143,7 @@ impl Tails {
     pub fn kurtosis(&self) -> Option<f64> {
         let (m2, _, m4) = self.moments()?;
         let den = m2 * m2;
-        (den.is_normal() && m4.is_normal()).then(|| m4 / den - 3.0)
+        (den.is_normal() && m4.is_normal()).then_some(m4 / den - 3.0)
     }
 
     /// Jarque and Bera's statistic at Kish's size: `None` before a spread,

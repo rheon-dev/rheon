@@ -1,14 +1,5 @@
 [[equivalent]]
 file = "crates/rheon-core/src/class_metrics.rs"
-function = "ReliabilityBins::mce"
-mutation = "replace > with >="
-line_has = """        for b in &self.bins {
-            if b.weight_sum > 0.0 {
-                let gap"""
-why = """an empty bin's gap is `0/0 - 0/0`, a NaN, which `f64::max` passes over"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/class_metrics.rs"
 function = "ClassMetrics::roc_auc"
 mutation = "replace || with &&"
 line_has = """

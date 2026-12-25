@@ -120,6 +120,6 @@ these five steps are done for it.
 
 ## Check the result
 
-The move is done when the release that ships it passes its `next-polars`
-and `floor-polars` legs, and the canary's next weekly run and its next
+The move is done when the release that ships it passes the `next-polars`
+and `floor-polars` legs of `suites.yml`, and the canary's next weekly run and its next
 floor run are green.

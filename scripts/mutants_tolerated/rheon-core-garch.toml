@@ -229,3 +229,53 @@ line_has = "            let mid = 0.5 * (lo + hi);"
 kind = "loop"
 why = """`mid` is `0.5 · 0 · hi = 0` from the first step, the admitted `from`, so \
 `lo` stays 0 and `hi` 1 for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/linalg.rs"
+function = "lu_solve_refined"
+mutation = "replace += with *="
+line_has = "size += (a * x).abs();"
+kind = "loop"
+why = """an equation with a zero among its terms has a size of 0, so where it is not met to the bit `worst` is infinite; `nw > 0.5 * worst` is then false at every step, and the refinement repeats for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/linalg.rs"
+function = "lu_solve_refined"
+mutation = "replace > with >="
+line_has = "while worst > 0.0 {"
+kind = "loop"
+why = """at an exact solution `worst` is 0: the correction is 0, `nw > 0` is false, and the loop repeats for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/linalg.rs"
+function = "lu_solve_refined"
+mutation = "replace > with =="
+line_has = "if nw > 0.5 * worst {"
+kind = "loop"
+why = """the break is only where `nw` is exactly half of `worst`, so a residual that stops improving above 0 repeats for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/linalg.rs"
+function = "lu_solve_refined"
+mutation = "replace * with +"
+line_has = "if nw > 0.5 * worst {"
+columns = [21]
+kind = "loop"
+why = """the break needs `nw > 0.5 + worst`, past any residual a refinement leaves, so it repeats for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/linalg.rs"
+function = "lu_solve_refined"
+mutation = "replace * with /"
+line_has = "if nw > 0.5 * worst {"
+columns = [21]
+kind = "loop"
+why = """the break needs `nw > 0.5 / worst`, past any residual once `worst` is small, so it repeats for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/linalg.rs"
+function = "HalfSpaces::project_exact"
+mutation = "replace < with <="
+line_has = "if least.as_ref().is_none_or(|(least, _)| f < *least) {"
+kind = "rounding"
+why = """the two part only where two sets' points have the same objective to the bit, as at a corner several sets often do: each is the minimizer to the rounding of its solve, and over random corner cases (the functions ported to doubles) the two points differ by at most 3.3e-17 of the start's size"""

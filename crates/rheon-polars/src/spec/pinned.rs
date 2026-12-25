@@ -505,10 +505,17 @@ pub struct Pinned {
     /// ([`pin_released`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub leaf_prediction: Option<String>,
+    /// `"uncounted"` where `max_state_bytes` leaves out the origin a
+    /// windowed `marginal` with `lags` keeps ([`Spec::window_origin_bytes`]),
+    /// as 2.2.0 and the releases before it did: the group's other parts then
+    /// share what they did. A new bank counts it and writes no key; a state
+    /// of 75 or earlier is given this one at its load ([`pin_released`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_lags_origin: Option<String>,
 }
 
 /// Every key of [`Pinned`], as it is written.
-pub const PINNED_KEYS: [&str; 38] = [
+pub const PINNED_KEYS: [&str; 39] = [
     "min_settled_frac",
     "max_error_inflation",
     "drift_kind",
@@ -547,6 +554,7 @@ pub const PINNED_KEYS: [&str; 38] = [
     "iv_floor",
     "refit_rule",
     "leaf_prediction",
+    "window_lags_origin",
 ];
 
 /// Every key but the two a spec can give in part (`drift_options` and
@@ -671,6 +679,7 @@ macro_rules! plain_keys {
             put_leaf_prediction,
             d_leaf_prediction
         );
+        $m!(window_lags_origin, ex_none, put_none, d_window_lags_origin);
     };
 }
 
@@ -885,6 +894,12 @@ pub(crate) fn pin_released(specs: &mut [Spec], schema: u32) {
                 s.pin_leaf_prediction(Era::Released);
             }
         }
+        // Nor counted the origin a windowed `marginal`'s lags keep.
+        if schema < WINDOW_LAGS_ORIGIN_PINNED_FROM_SCHEMA {
+            for s in specs.iter_mut() {
+                s.pin_window_lags_origin();
+            }
+        }
         return;
     }
     for s in specs {
@@ -935,6 +950,13 @@ pub(crate) const LEAF_PREDICTION_PINNED_FROM_SCHEMA: u32 = 76;
 
 const _: () = assert!(rheon_core::SCHEMA_VERSION >= LEAF_PREDICTION_PINNED_FROM_SCHEMA);
 
+/// The schema from which a windowed `marginal`'s cap counts the origin its
+/// lags keep: a state of 75 (2.2.0) or earlier goes on without it (PLAN
+/// 1062).
+pub(crate) const WINDOW_LAGS_ORIGIN_PINNED_FROM_SCHEMA: u32 = 76;
+
+const _: () = assert!(rheon_core::SCHEMA_VERSION >= WINDOW_LAGS_ORIGIN_PINNED_FROM_SCHEMA);
+
 const _: () = assert!(rheon_core::SCHEMA_VERSION >= PINNED_FROM_SCHEMA);
 
 impl Spec {
@@ -980,6 +1002,19 @@ impl Spec {
         {
             self.pinned.get_or_insert_default().leaf_prediction = Some(v);
         }
+    }
+
+    /// Pin `window_lags_origin` on a windowed `marginal` with `lags`.
+    fn pin_window_lags_origin(&mut self) {
+        if let Some(v) = self.d_window_lags_origin(Era::Released) {
+            self.pinned.get_or_insert_default().window_lags_origin = Some(v);
+        }
+    }
+
+    /// Whether the group's cap leaves out the origin's bytes, as it did where
+    /// the state was saved.
+    pub(crate) fn window_origin_uncounted(&self) -> bool {
+        self.pins().is_some_and(|p| p.window_lags_origin.is_some())
     }
 
     /// Whether the spec's default refit of the first rows is the fixed
@@ -1964,6 +1999,11 @@ impl Spec {
         })
     }
 
+    fn d_window_lags_origin(&self, era: Era) -> Option<String> {
+        let counted = era == Era::Current || self.state_cap_given().is_none();
+        (!counted && self.window_origin_bytes() > 0).then(|| "uncounted".into())
+    }
+
     fn d_mean_precision_prior(&self, era: Era) -> Option<Num> {
         matches!(self.model, ModelKind::Bocpd { .. }).then(|| {
             Num(match era {
@@ -2328,7 +2368,7 @@ mod tests {
     use super::*;
 
     /// Specs that between them reach every key.
-    const SPECS: [&str; 19] = [
+    const SPECS: [&str; 20] = [
         r#"{"name": "a", "model": {"type": "ewridge"}, "targets": ["y"], "features": ["x0", "x1"], "half_life": 40.0, "emit_drift": true, "emit_autocorr": true, "conformal": 0.9, "emit_conformal_p": true, "emit_specification": true, "emit_arch_lm": true, "emit_white": true, "emit_calibration": true, "emit_breaks": true, "horizon_rows": 3, "emit_robust_se": true}"#,
         r#"{"name": "b", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0"], "clock": "t", "gap_cap": 5.0, "half_life": 40.0, "emit_drift": true, "drift_threshold": 9.0, "drift_kind": "cusum", "emit_conformal_p": true}"#,
         r#"{"name": "c", "model": {"type": "rls"}, "targets": ["y"], "features": ["x0"], "emit_drift": true, "drift_kind": "adwin", "drift_options": {"delta": 0.01}}"#,
@@ -2348,6 +2388,7 @@ mod tests {
         r#"{"name": "q", "model": {"type": "hoeffding_tree_regressor"}, "targets": ["y"], "features": ["x0", "x1"]}"#,
         r#"{"name": "r", "model": {"type": "rcov", "block_rows": 40}, "features": ["x0", "x1"], "group": "g", "group_close": "monotone"}"#,
         r#"{"name": "s", "model": {"type": "huber"}, "targets": ["y"], "features": ["x0"], "half_life": 40.0}"#,
+        r#"{"name": "t", "model": {"type": "marginal", "lags": [1], "window_size": 50.0, "window_lags": true}, "targets": ["y"], "features": ["x0"], "clock": "t", "gap_cap": 5.0, "half_life": "inf", "max_state_bytes": 4096}"#,
     ];
 
     /// The values a state saved before schema 74 is given at its load are
@@ -2424,7 +2465,8 @@ mod tests {
     /// - `refit_rule`: `huber` and `sgd(loss="huber")` refit their first rows adaptively, not at a fixed count (PLAN 751).
     /// - `max_error_inflation`: `rls` and linear-Gaussian `kalman` from `inf` to `√2`, on the bound (PLAN 763).
     /// - `leaf_prediction`: `hoeffding_tree_regressor` from `"mean"` to `"adaptive"` (the user, 2026-12-19).
-    const MOVED: [&str; 27] = [
+    /// - `window_lags_origin`: `marginal`'s cap counts the origin of its windowed lags, and a new spec holds no key (PLAN 1062).
+    const MOVED: [&str; 28] = [
         "alpha",
         "average_eta",
         "bandit_scale",
@@ -2452,6 +2494,7 @@ mod tests {
         "shrinkage_target",
         "split_test",
         "standardize",
+        "window_lags_origin",
     ];
 
     const RELEASED: &str = r#"
@@ -2474,6 +2517,7 @@ p: {"max_error_inflation":"inf","measures":["mi"],"min_settled_frac":0.0}
 q: {"leaf_prediction":"mean","max_error_inflation":"inf","min_settled_frac":0.0,"radius":0.25}
 r: {"iv_floor":1.0,"max_error_inflation":"inf","min_settled_frac":0.0}
 s: {"max_error_inflation":"inf","min_settled_frac":0.0,"refit_rule":"fixed","ridge":1e-6}
+t: {"max_error_inflation":"inf","min_settled_frac":0.0,"window_lags_origin":"uncounted"}
 "#;
 
     /// A state of schema 74 (a build before 2.2.0) holds every pin but `refit_rule`, and is
@@ -2503,6 +2547,31 @@ s: {"max_error_inflation":"inf","min_settled_frac":0.0,"refit_rule":"fixed","rid
         .unwrap();
         given.pin(Era::Released);
         assert!(given.pins().is_none_or(|p| p.refit_rule.is_none()));
+    }
+
+    /// A state of 75, 2.2.0's, goes on without the origin counted; one of 76
+    /// is as it was written; and a `marginal` with no window, no lags or no
+    /// cap takes no pin.
+    #[test]
+    fn a_schema_75_window_goes_on_with_its_origin_uncounted() {
+        let new: Spec = serde_json::from_str(SPECS[19]).unwrap();
+        let loaded = |s: &Spec, schema: u32| {
+            let mut specs = [s.clone()];
+            pin_released(&mut specs, schema);
+            specs[0].window_origin_uncounted()
+        };
+        for schema in [72, 74, 75] {
+            assert!(loaded(&new, schema), "{schema}");
+        }
+        assert!(!loaded(&new, 76));
+        let plain = SPECS[19].replace(r#", "window_size": 50.0, "window_lags": true"#, "");
+        assert!(!loaded(&serde_json::from_str(&plain).unwrap(), 75));
+        let none = SPECS[19]
+            .replace(r#""lags": [1], "#, "")
+            .replace(r#", "window_lags": true"#, "");
+        assert!(!loaded(&serde_json::from_str(&none).unwrap(), 75));
+        let free = SPECS[19].replace(r#", "max_state_bytes": 4096"#, "");
+        assert!(!loaded(&serde_json::from_str(&free).unwrap(), 75));
     }
 
     #[test]
@@ -2546,6 +2615,7 @@ s: {"max_error_inflation":"inf","min_settled_frac":0.0,"refit_rule":"fixed","rid
             iv_floor: Some(IvFloorPin::Pilot),
             refit_rule: Some(String::new()),
             leaf_prediction: Some(String::new()),
+            window_lags_origin: Some(String::new()),
         };
         let v = serde_json::to_value(&all).unwrap();
         let keys: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();

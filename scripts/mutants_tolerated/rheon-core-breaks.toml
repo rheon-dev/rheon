@@ -83,15 +83,6 @@ why = """parts only at `y == 685`, where the error-function form and the log for
 [[tolerated]]
 file = "crates/rheon-core/src/breaks/pit.rs"
 function = "chi2_ratio_as_normal"
-mutation = "replace < with <="
-line_has = "return if s < 0.0 {\n                    ndtri(half - r)"
-kind = "rounding"
-why = """parts only at `s == 0`, where `-ndtri(half + r)` and `ndtri(half - r)` are one\
- number formed about 1/2 two ways: at most 1.4e-16 apart in `z`"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/breaks/pit.rs"
-function = "chi2_ratio_as_normal"
 mutation = "replace || with &&"
 line_has = "if y >= 1e12 || !w.is_finite() {"
 kind = "below-error"

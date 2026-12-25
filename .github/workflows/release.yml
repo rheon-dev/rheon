@@ -5,6 +5,8 @@ name: Release
 # tag could not be moved). Dispatched on `main` with `publish` off it is the
 # rehearsal: CI on all three OSes, every wheel and the CLI, the state
 # hand-off and the suite on the newest Polars, and nothing tagged or uploaded.
+# CI and the suites on other versions may have passed already on the same
+# commit, and are then taken from that run (`accepted`, below).
 # With `publish` on, the same run then waits for approval, uploads to PyPI,
 # and only then creates the tag `v<version>` on the sha it tested and the
 # GitHub release. So a tag always names what was published, and a version
@@ -79,6 +81,42 @@ jobs:
           uv run --no-project --python 3.12 python scripts/release_version.py
           ${{ inputs.publish && '--publish' || '' }} >> "$GITHUB_OUTPUT"
 
+  # Whether a run of ci.yml, and one of suites.yml, already passed on this
+  # very commit and may stand for the two calls below. The conditions, and
+  # each one's reason, are scripts/accepted_run.py's: the same full sha on
+  # `main` of this repository, a dispatched or weekly run (a push's CI has no
+  # macOS legs), every job the call would run there and successful, begun
+  # after the newest release and within a week, with today's compiler and
+  # today's newest Polars and NumPy. The job summary names the run accepted,
+  # or says why none was. Whatever goes wrong here, no run is accepted and
+  # this release runs the tests itself.
+  #
+  # `actions: read` is the lookup's: runs, their jobs and artifacts.
+  accepted:
+    name: a run that passed on this commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      ci_run: ${{ steps.lookup.outputs.ci_run }}
+      suites_run: ${{ steps.lookup.outputs.suites_run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Today's stable, which the accepted run must have compiled with.
+      - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
+      - id: lookup
+        name: a full CI run and a suites run on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          uv run --no-project --python 3.12 python scripts/accepted_run.py lookup
+          --sha "$GITHUB_SHA" --repo "$GITHUB_REPOSITORY"
+
   # CI itself, on all three OSes (a dispatch takes its macOS and Windows
   # legs): the unit and integration tests and pytest, which none of the jobs
   # below run. The 0.11.0 tag failed there. `docs` in ci.yml asks for
@@ -88,8 +126,14 @@ jobs:
   # inert (tests/test_release_workflow.py holds both to that). `actions:
   # read` is the test job's: it reads the dataset artifact of an oracle run
   # when its cache misses (.github/actions/last-datasets).
+  #
+  # Skipped only where `accepted` passed and names the run in its place; a
+  # lookup that failed or never ran leaves this to run. `ready` checks the
+  # same again before the upload.
   ci:
     name: CI
+    needs: accepted
+    if: ${{ !cancelled() && (needs.accepted.result != 'success' || needs.accepted.outputs.ci_run == '') }}
     uses: ./.github/workflows/ci.yml
     permissions:
       contents: read
@@ -97,6 +141,21 @@ jobs:
       pages: write
       id-token: write
 
+  # The suite on the newest in-range Polars, the next major, the range's
+  # floor, the newest NumPy and its release candidate (suites.yml), under the
+  # same condition as `ci`.
+  suites:
+    name: suites
+    needs: accepted
+    if: ${{ !cancelled() && (needs.accepted.result != 'success' || needs.accepted.outputs.suites_run == '') }}
+    uses: ./.github/workflows/suites.yml
+    permissions:
+      contents: read
+
+  # Never taken from another run, and neither are the oracles below: both are
+  # told the version about to be published, and the API does not show what
+  # input a run had.
+  #
   # The instruction-count budgets, with the sign-off: a case that moved
   # past `drift_signoff` since the last release, either way, fails without
   # a `[[signoff]]` for this version in budgets.toml (budgets.yml).
@@ -199,7 +258,9 @@ jobs:
           uv pip install --python smoke "$sdist[polars]"
           uv run --no-project --python smoke python scripts/wheel_smoke.py --version "$VERSION"
 
-  # Wheels + the CLI binary (docs/PLAN.md §10).
+  # The wheels (docs/PLAN.md §10). The command-line binaries are `cli`'s,
+  # below: built after the wheel in this job, the Apple-silicon one ended the
+  # longest job of 2.2.0's release 67 minutes later than its wheel.
   #
   # The matrix is about what a user gets from `pip install`. A platform missing
   # here falls back to the sdist, which means the user needs a Rust toolchain --
@@ -214,9 +275,9 @@ jobs:
     name: build (${{ matrix.target }}, ${{ matrix.variant }})
     needs: version
     runs-on: ${{ matrix.os }}
-    # Cold, the slowest runner (Intel macOS) needs ~40 min for the wheel and
-    # ~30 for the CLI; Windows ~35 and ~25. 90 was cut by the first rehearsal;
-    # 120 by 2.1.0 (run 47128644124: the Intel macOS wheel alone took 1h43m).
+    # Cold, the slowest runner (Intel macOS) needed 60 to 78 minutes for the
+    # wheel in 2.2.0's release and 1h43m in 2.1.0's (run 47128644124), which
+    # the old 120 cut short with the CLI behind it.
     timeout-minutes: ${{ github.event.repository.private && 120 || 240 }}
     permissions:
       contents: read
@@ -229,8 +290,7 @@ jobs:
         # every x86-64 CPU. The ARM targets build alike under both names
         # (RUSTFLAGS is empty for them), as Polars' own
         # `polars-runtime-compat` ships ARM wheels too, so that either
-        # package installs wherever the other does. Only `default` builds
-        # the command-line binary.
+        # package installs wherever the other does.
         target:
           - aarch64-apple-darwin
           - x86_64-apple-darwin
@@ -247,26 +307,18 @@ jobs:
           # `smoke-arm64`, since this one cannot run it.
           - target: aarch64-apple-darwin
             os: macos-15-intel
-            bin: rheon
-            cli: true
             cross: true
           # Intel: `macos-13` was retired from the hosted pool; `macos-15-intel`
           # is the label GitHub lists for x64 macOS now (actions/runner-images).
           - target: x86_64-apple-darwin
             os: macos-15-intel
-            bin: rheon
-            cli: true
             x86: true
           - target: x86_64-pc-windows-msvc
             os: windows-latest
-            bin: rheon.exe
-            cli: true
             x86: true
           - target: x86_64-unknown-linux-gnu
             os: ubuntu-latest
             manylinux: auto
-            bin: rheon
-            cli: true
             x86: true
           # Built natively on GitHub's arm64 runner, as polars builds its own.
           # Cross-compiling from x64 uses `manylinux2014-cross:aarch64`, whose
@@ -278,12 +330,9 @@ jobs:
           - target: aarch64-unknown-linux-gnu
             os: ubuntu-24.04-arm
             manylinux: auto
-            bin: rheon
-            cli: true
           - target: x86_64-unknown-linux-musl
             os: ubuntu-latest
             manylinux: musllinux_1_2
-            bin: rheon
             x86: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -304,10 +353,9 @@ jobs:
           # each keeps a cache of its own instead of replacing the other's.
           key: ${{ matrix.variant }}
 
-      # No `uv sync` here: it builds the extension into a venv nobody uses --
-      # maturin-action brings its own Python, and the CLI has no pyo3 in its
-      # tree (`cargo tree -p rheon-cli` finds none). That was 26 minutes of
-      # the Intel macOS job in the first rehearsal.
+      # No `uv sync` here: it builds the extension into a venv nobody uses,
+      # and maturin-action brings its own Python. That was 26 minutes of the
+      # Intel macOS job in the first rehearsal.
 
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
@@ -376,95 +424,16 @@ jobs:
           args: --release --locked --out dist -m crates/rheon-py/Cargo.toml
           sccache: "false"
 
-      # Only on targets the runner builds natively. The musl wheel is
-      # cross-compiled and ships without a prebuilt CLI; `cargo build
-      # --release -p rheon-cli` from a checkout covers it, and the wheel is
-      # the artifact that matters for `pip install`.
-      #
-      # On Linux the CLI is built in the manylinux2014 image the wheel comes
-      # from (docs/PLAN.md task 115 (i)). Built on the runner, it took the
-      # runner's glibc: 0.11.1's binaries needed 2.39, so they did not start
-      # on Ubuntu 22.04, Debian 12 or RHEL 9, and the floor would have risen
-      # with `ubuntu-latest`. In the image it is 2.17, the wheels' own
-      # `manylinux_2_17`. A `docker run` step, not a job `container:`: the
-      # image's glibc is too old for the actions' own JavaScript. Rust is
-      # installed inside it as maturin-action installs it there. The image
-      # is `manylinux2014_<arch>` for the runner's own architecture, so the
-      # arm64 build stays native (see the matrix note). As root, into the
-      # bind-mounted workspace; the ownership step below takes it back.
-      #
-      # The binary's allocator is jemalloc, which fixes its page size when it
-      # is built: built on this 4 KiB-page runner, it refuses to start under
-      # an arm64 kernel with 64 KiB pages (some RHEL and Oracle Linux
-      # images), so the arm64 build takes 64 KiB, which runs under 4 KiB and
-      # 16 KiB pages too, as polars' own arm64 builds do. x86-64 kernels use
-      # 4 KiB pages alone.
-      - name: build the CLI (Linux, in the manylinux2014 image)
-        if: matrix.cli && matrix.variant == 'default' && runner.os == 'Linux'
-        run: |
-          lg_page=()
-          if [ "$(uname -m)" = aarch64 ]; then lg_page=(-e JEMALLOC_SYS_WITH_LG_PAGE=16); fi
-          docker run --rm -v "$PWD":/io -w /io \
-            -e CARGO_TARGET_DIR=/io/target-cli "${lg_page[@]}" \
-            "quay.io/pypa/manylinux2014_$(uname -m)" bash -euxc '
-              curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs \
-                | sh -s -- -y --profile minimal --default-toolchain stable
-              . "$HOME/.cargo/env"
-              cargo build --release --locked -p rheon-cli
-            '
-
       # maturin-action's container runs as root with the workspace
-      # bind-mounted, and so does the CLI's build above, so `target/` and
-      # `target-cli/` come back root-owned: rust-cache's post step could not
-      # tar the tree, and every Linux job ran cold (the fourth rehearsal).
-      # Passwordless sudo is a given on the hosted Ubuntu images.
+      # bind-mounted, so `target/` comes back root-owned: rust-cache's post
+      # step could not tar the tree, and every Linux job ran cold (the fourth
+      # rehearsal). Passwordless sudo is a given on the hosted Ubuntu images.
       - name: take back ownership of the build tree
         if: runner.os == 'Linux'
         run: |
-          for d in target target-cli; do
-            if [ -d "$d" ]; then sudo chown -R "$(id -u):$(id -g)" "$d"; fi
-          done
+          if [ -d target ]; then sudo chown -R "$(id -u):$(id -g)" target; fi
 
-      # The binary's floor, read from its version requirements, refused above
-      # the wheels' 2.17: a weak symbol under a requirement that is not weak
-      # still stops the loader, which is how 0.11.1's `pidfd_*` set 2.39.
-      # Before any upload: the publish job needs this one.
-      - name: the Linux CLI needs glibc 2.17 at most
-        if: matrix.cli && matrix.variant == 'default' && runner.os == 'Linux'
-        run: python3 scripts/glibc_floor.py target-cli/release/${{ matrix.bin }} --max 2.17
-
-      # macOS and Windows build the CLI on the runner, which is what their
-      # binaries are for.
-      #
-      # maturin-action exports `RUSTC_WRAPPER=sccache` into the job, but for a
-      # container build it installs sccache inside the container, not on the
-      # runner, so a host `cargo build` after it cannot execute the wrapper
-      # (the first rehearsal failed exactly there). An empty wrapper is treated
-      # as none — measured on cargo 1.98, the stable this workflow installs.
-      #
-      # On macOS the compiles are recorded as the wheel's are, and the
-      # cross-compiled Apple-silicon binary is built `--target`, with the
-      # page size jemalloc cannot detect when it does not run its own
-      # configure tests on the machine it will run on: 16 KiB, Apple
-      # silicon's, which also runs under a 4 KiB kernel's.
-      - name: build the CLI
-        if: matrix.cli && matrix.variant == 'default' && runner.os != 'Linux'
-        shell: bash
-        env:
-          RUSTC_WRAPPER: ${{ runner.os == 'macOS' && format('{0}/scripts/rustc_peak.sh', github.workspace) || '' }}
-          RUSTC_PEAK_LOG: ${{ github.workspace }}/rustc-peaks.log
-          CROSS_TARGET: ${{ matrix.cross && matrix.target || '' }}
-        run: |
-          # As the wheel's build (above): three jobs keep the peak down.
-          if [ "$RUNNER_OS" = macOS ]; then export CARGO_BUILD_JOBS=3; fi
-          target=()
-          if [ -n "$CROSS_TARGET" ]; then
-            export JEMALLOC_SYS_WITH_LG_PAGE=14
-            target=(--target "$CROSS_TARGET")
-          fi
-          cargo build --release --locked "${target[@]}" -p rheon-cli
-
-      # Every rustc of the two builds above, by its peak resident memory, in
+      # Every rustc of the build above, by its peak resident memory, in
       # the log and the job summary; the job fails if one came within 2 GiB
       # of the runner's memory (`sysctl hw.memsize`), where a build starts
       # to swap or is killed. With every crate at one codegen unit the
@@ -477,12 +446,6 @@ jobs:
         with:
           name: wheel-${{ matrix.target }}-${{ matrix.variant }}
           path: dist/*.whl
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: matrix.cli && matrix.variant == 'default'
-        with:
-          name: cli-${{ matrix.target }}
-          path: ${{ runner.os == 'Linux' && 'target-cli' || 'target' }}/${{ matrix.cross && format('{0}/', matrix.target) || '' }}release/${{ matrix.bin }}
 
       # The wheel this job built, installed into a fresh environment with its
       # dependencies from PyPI, as `pip install` gives them to a user, and
@@ -546,6 +509,144 @@ jobs:
             /bare/bin/pip install --no-cache-dir dist/*.whl
             /bare/bin/python scripts/wheel_smoke.py --bare --version "$VERSION"
           '
+
+  # The command-line binary of each target the runners build natively, and
+  # Apple silicon's: beside the wheels rather than after each, on the runners
+  # and with the commands `build` had for them. The musl target ships without
+  # one; `cargo build --release -p rheon-cli` from a checkout covers it, and
+  # the wheel is the artifact that matters for `pip install`. No Python: the
+  # CLI has no pyo3 in its tree (`cargo tree -p rheon-cli` finds none).
+  cli:
+    name: command line (${{ matrix.target }})
+    needs: version
+    runs-on: ${{ matrix.os }}
+    # 29 minutes on Windows and 45 to 67 on Intel macOS in 2.2.0's release,
+    # with some of its crates compiled by the wheel's build before it.
+    timeout-minutes: ${{ github.event.repository.private && 120 || 240 }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Cross-compiled on the Intel runner for its memory, as the wheel is.
+          - target: aarch64-apple-darwin
+            os: macos-15-intel
+            bin: rheon
+            cross: true
+          - target: x86_64-apple-darwin
+            os: macos-15-intel
+            bin: rheon
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            bin: rheon.exe
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-latest
+            bin: rheon
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-24.04-arm
+            bin: rheon
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # First, so a failure names its machine (ci.yml's test job says why).
+      - name: the machine this job ran on
+        uses: ./.github/actions/machine-report
+      # On Linux both are the container's own business (below).
+      - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
+        if: runner.os != 'Linux'
+        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
+        with:
+          # The standard library of the cross target (empty for a native one).
+          targets: ${{ matrix.cross && matrix.target || '' }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        if: runner.os != 'Linux'
+        with:
+          cache-on-failure: true
+          # Two targets share the Intel runner, each with a cache of its own.
+          key: ${{ matrix.target }}
+
+      # On Linux the CLI is built in the manylinux2014 image the wheel comes
+      # from (docs/PLAN.md task 115 (i)). Built on the runner, it took the
+      # runner's glibc: 0.11.1's binaries needed 2.39, so they did not start
+      # on Ubuntu 22.04, Debian 12 or RHEL 9, and the floor would have risen
+      # with `ubuntu-latest`. In the image it is 2.17, the wheels' own
+      # `manylinux_2_17`. A `docker run` step, not a job `container:`: the
+      # image's glibc is too old for the actions' own JavaScript. Rust is
+      # installed inside it as maturin-action installs it there. The image
+      # is `manylinux2014_<arch>` for the runner's own architecture, so the
+      # arm64 build stays native (`build`'s matrix says why). As root, into the
+      # bind-mounted workspace; the ownership step below takes it back.
+      #
+      # The binary's allocator is jemalloc, which fixes its page size when it
+      # is built: built on this 4 KiB-page runner, it refuses to start under
+      # an arm64 kernel with 64 KiB pages (some RHEL and Oracle Linux
+      # images), so the arm64 build takes 64 KiB, which runs under 4 KiB and
+      # 16 KiB pages too, as polars' own arm64 builds do. x86-64 kernels use
+      # 4 KiB pages alone.
+      - name: build the CLI (Linux, in the manylinux2014 image)
+        if: runner.os == 'Linux'
+        run: |
+          lg_page=()
+          if [ "$(uname -m)" = aarch64 ]; then lg_page=(-e JEMALLOC_SYS_WITH_LG_PAGE=16); fi
+          docker run --rm -v "$PWD":/io -w /io \
+            -e CARGO_TARGET_DIR=/io/target-cli "${lg_page[@]}" \
+            "quay.io/pypa/manylinux2014_$(uname -m)" bash -euxc '
+              curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs \
+                | sh -s -- -y --profile minimal --default-toolchain stable
+              . "$HOME/.cargo/env"
+              cargo build --release --locked -p rheon-cli
+            '
+
+      # The container builds as root, so `target-cli/` comes back root-owned.
+      # Passwordless sudo is a given on the hosted Ubuntu images.
+      - name: take back ownership of the build tree
+        if: runner.os == 'Linux'
+        run: sudo chown -R "$(id -u):$(id -g)" target-cli
+
+      # The binary's floor, read from its version requirements, refused above
+      # the wheels' 2.17: a weak symbol under a requirement that is not weak
+      # still stops the loader, which is how 0.11.1's `pidfd_*` set 2.39.
+      # Before any upload: the publish job waits for this one.
+      - name: the Linux CLI needs glibc 2.17 at most
+        if: runner.os == 'Linux'
+        run: python3 scripts/glibc_floor.py target-cli/release/${{ matrix.bin }} --max 2.17
+
+      # macOS and Windows build the CLI on the runner, which is what their
+      # binaries are for.
+      #
+      # On macOS the compiles are recorded as the wheel's are, and the
+      # cross-compiled Apple-silicon binary is built `--target`, with the
+      # page size jemalloc cannot detect when it does not run its own
+      # configure tests on the machine it will run on: 16 KiB, Apple
+      # silicon's, which also runs under a 4 KiB kernel's.
+      - name: build the CLI
+        if: runner.os != 'Linux'
+        shell: bash
+        env:
+          RUSTC_WRAPPER: ${{ runner.os == 'macOS' && format('{0}/scripts/rustc_peak.sh', github.workspace) || '' }}
+          RUSTC_PEAK_LOG: ${{ github.workspace }}/rustc-peaks.log
+          CROSS_TARGET: ${{ matrix.cross && matrix.target || '' }}
+        run: |
+          # As the wheel's build (`build`): three jobs keep the peak down.
+          if [ "$RUNNER_OS" = macOS ]; then export CARGO_BUILD_JOBS=3; fi
+          target=()
+          if [ -n "$CROSS_TARGET" ]; then
+            export JEMALLOC_SYS_WITH_LG_PAGE=14
+            target=(--target "$CROSS_TARGET")
+          fi
+          cargo build --release --locked "${target[@]}" -p rheon-cli
+
+      # As in `build`: each rustc's peak, refused within 2 GiB of the
+      # runner's memory.
+      - name: each rustc's peak memory against the runner's
+        if: always() && runner.os == 'macOS'
+        run: python3 scripts/rustc_peak_report.py rustc-peaks.log --margin-gb 2
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cli-${{ matrix.target }}
+          path: ${{ runner.os == 'Linux' && 'target-cli' || 'target' }}/${{ matrix.cross && format('{0}/', matrix.target) || '' }}release/${{ matrix.bin }}
+          if-no-files-found: error
 
   # The Apple-silicon wheels, which `build` cross-compiles on an Intel runner
   # that cannot run them: installed into a fresh environment on an arm64
@@ -652,209 +753,49 @@ jobs:
           RHEON_FOREIGN_STATE: ${{ github.workspace }}/handoff.state
         run: cargo test --locked -p rheon-polars --test state_portability -- --include-ignored
 
-  next-polars:
-    name: the suite on ${{ matrix.leg }} polars
-    runs-on: ubuntu-latest
-    timeout-minutes: ${{ github.event.repository.private && 60 || 240 }}
-    permissions:
-      contents: read
-    # The floor Python, so the interpreter is not a second thing that moves:
-    # unpinned, `uv sync` takes whatever the runner image carries, as the
-    # canary did until it pinned the same (review 2026-10-06, CI19).
-    env:
-      UV_PYTHON: "3.12"
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # Blocking. The top of the range the wheel actually declares --
-          # newest stable, `<3` still honoured.
-          - leg: the newest in-range
-            unpin: false
-            prerelease: ""
-            blocking: true
-          # Advisory. Everything above the ceiling: the next major, and its
-          # release candidates and betas.
-          - leg: the next major
-            unpin: true
-            prerelease: --prerelease=allow
-            blocking: false
-    # A red advisory leg must not withhold a wheel, and `needs` counts a
-    # `continue-on-error` leg as passing, so this is the whole mechanism.
-    continue-on-error: ${{ !matrix.blocking }}
-    # The wheel declares a *range* of py-polars and is built against one of
-    # them, so the release that ships is only known to work on the pinned
-    # version until `polars-canary.yml` runs on the following Monday. That is
-    # up to six days of a published wheel nobody has run on the newest
-    # Polars. This job closes the window by running the same check at the one
-    # moment it matters -- the release.
-    #
-    # Two legs, because "newest" means two different things and only one of
-    # them is a promise we made:
-    #
-    # - *The newest in-range* blocks the publish (`release` needs this job).
-    #   `<3` admits every 1.x and 2.x, so a resolver can hand a user a Polars newer
-    #   than the one this wheel was built against, the day after it ships.
-    #   That is inside what we declared, so it has to be green before the
-    #   wheel goes out -- red means cap the range or fix the code (README,
-    #   *Versioning and the Polars pin*), decided before publishing.
-    # - *The next major* is advisory. It unpins entirely and allows
-    #   prereleases, so it is the early warning the canary gives weekly,
-    #   taken again at the release. A 3.0 beta that breaks us is worth knowing
-    #   about and is not a reason to withhold a patch release for a range
-    #   that ends below 3.
-    #
-    # The split also keeps the blocking leg honest across a major bump: an
-    # unpinned blocking job would resolve to 3.0 the day it ships and block
-    # every release on a major nobody had adopted yet.
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
-        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
-
-      # Same treatment as ci.yml's test job and the canary's: linking this
-      # workspace's polars-laden test binaries exhausts the runner without it.
-      - name: free disk and use a leaner linker
-        uses: ./.github/actions/linux-build-prep
-
-      # Advisory leg only: the same unpin the canary does, dropping the range
-      # rather than widening it so a new major is tested the week it appears
-      # rather than silently excluded by the `<3` in pyproject.toml. The
-      # blocking leg skips this on purpose -- it tests the range as declared.
-      - name: unpin py-polars
-        if: matrix.unpin
-        shell: bash
-        run: |
-          python3 - <<'PY'
-          import re, pathlib
-          p = pathlib.Path("pyproject.toml")
-          s, n = re.subn(r'"polars[<>=~!][^"]*"', '"polars"', p.read_text(), count=1)
-          assert n == 1, "the polars dependency line moved; fix this unpin"
-          p.write_text(s)
-          PY
-
-      # `--prerelease=allow` is what makes a 2.0rc visible. The blocking leg
-      # passes no flag, and must not pass `--prerelease=disallow`: that mode
-      # applies to every package, and the docs group's `furo` needs
-      # `sphinx-basic-ng>=1.0.0b2`, so the whole resolution fails (the 0.5.0
-      # tag's first run). uv's default already declines a prerelease wherever
-      # a stable version satisfies the range -- polars resolves to the newest
-      # stable under the ceiling -- which is what an ordinary install gets.
-      - run: uv sync ${{ matrix.prerelease }} --upgrade-package polars
-      - name: versions in play
-        run: uv run python -c "import polars; print('py-polars', polars.__version__)"
-
-      - run: uv run maturin develop --release -m crates/rheon-py/Cargo.toml
-      # `pins` marks the tests that can only pass on the pinned polars; see
-      # the marker's description in pyproject.toml.
-      - run: uv run pytest -q -m "not soak and not pins and not oracle_grid"
-
-  # The floor of the declared range, `polars>=1.37.0`: the suite on exactly
-  # that py-polars and its runtime package. The legs above move polars up,
-  # and nothing ran the floor: its last whole run, on 2026-09-27, came before
-  # the window operators (review 2026-10-06, AP7 and CI2). Blocking, since
-  # the floor is as much a promise as the ceiling. The version is read from
-  # pyproject.toml, so raising the floor moves this leg with it. A test that
-  # needs a newer polars skips here by version, naming the version and why
-  # (tests/polars_version.py). The canary runs the same leg monthly.
-  floor-polars:
-    name: the suite on the floor of the polars range
-    runs-on: ubuntu-latest
-    timeout-minutes: ${{ github.event.repository.private && 60 || 240 }}
-    permissions:
-      contents: read
-    env:
-      UV_PYTHON: "3.12"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
-        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
-      - name: free disk and use a leaner linker
-        uses: ./.github/actions/linux-build-prep
-      - name: the floor, from pyproject.toml
-        id: floor
-        run: python3 scripts/polars_floor.py >> "$GITHUB_OUTPUT"
-      # Only polars and its runtime package move; the rest of the lock stays
-      # as CI tests it, so a red leg means the floor broke this library.
-      - run: uv sync --upgrade-package "polars==${{ steps.floor.outputs.version }}" --upgrade-package "polars-runtime-32==${{ steps.floor.outputs.version }}"
-      # Refused unless it is the floor: a leg that resolved anything else
-      # would pass without having tested the promise.
-      - name: versions in play
-        env:
-          FLOOR: ${{ steps.floor.outputs.version }}
-        run: uv run python -c "import os, polars; print('py-polars', polars.__version__); assert polars.__version__ == os.environ['FLOOR']"
-      - run: uv run maturin develop --release -m crates/rheon-py/Cargo.toml
-      - run: uv run pytest -q -m "not soak and not pins and not oracle_grid"
-
-  next-numpy:
-    name: the suite on ${{ matrix.leg }}
-    runs-on: ubuntu-latest
-    timeout-minutes: ${{ github.event.repository.private && 60 || 240 }}
-    permissions:
-      contents: read
-    env:
-      UV_PYTHON: "3.12"
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # Blocking. The optional extra declares `numpy>=1.26` with no
-          # ceiling, so the newest stable NumPy is inside the promise.
-          - leg: the newest NumPy
-            prerelease: ""
-            blocking: true
-          # Advisory. NumPy's next release candidate while one is out;
-          # otherwise this resolves to the newest stable again.
-          - leg: NumPy's next release candidate
-            prerelease: --prerelease=allow
-            blocking: false
-    continue-on-error: ${{ !matrix.blocking }}
-    # NumPy is this package's one optional dependency (`rheon[numpy]`,
-    # which `po.sim`, `po.corr`, `po.gram` and `ModelBank.gram` import).
-    # Every other job runs on the locked NumPy, so, as with Polars
-    # above, a release could otherwise ship untested on the NumPy a user's
-    # resolver picks the day after (the user, 2026-09-30: "we should test on
-    # the next release candidate of that too as we do with polars"). Only
-    # NumPy moves: `--upgrade-package numpy` keeps every other package at
-    # its locked version, so a red leg means NumPy broke this library.
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable
-        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        timeout-minutes: 10  # a hung download fails in minutes, not at the job limit
-      - name: free disk and use a leaner linker
-        uses: ./.github/actions/linux-build-prep
-      - run: uv sync ${{ matrix.prerelease }} --upgrade-package numpy
-      - name: versions in play
-        run: uv run python -c "import numpy, polars; print('numpy', numpy.__version__, '| py-polars', polars.__version__)"
-      - run: uv run maturin develop --release -m crates/rheon-py/Cargo.toml
-      - run: uv run pytest -q -m "not soak and not pins and not oracle_grid"
-
   # The run's own measurements, merged into the asset the next release's
   # drift is read from (scripts/budgets.py, "the baseline"): the
   # instruction counts the `budgets` call made and each OS's floor-Python
-  # memory, which `ci` wrote. The release job attaches it to the GitHub
+  # memory, which `ci` wrote, in this run or in the accepted one, on the same
+  # commit. The release job attaches it to the GitHub
   # release, so no commit after the release records its numbers. Merged
   # here, before the upload, so a missing or disagreeing measurement stops
   # the release while it can still be dispatched again.
   baseline:
     name: the budgets baseline
-    needs: [version, ci, budgets]
+    needs: [version, accepted, ci, budgets]
+    # Named in full: under an accepted run `ci` is skipped, and a skipped
+    # `needs` would skip this job.
+    if: >-
+      ${{ !cancelled() && needs.version.result == 'success' && needs.budgets.result == 'success'
+      && (needs.ci.result == 'success'
+      || needs.ci.result == 'skipped' && needs.accepted.result == 'success' && needs.accepted.outputs.ci_run != '') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
+      # The accepted run's artifacts.
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: budgets-*
+          name: budgets-instructions-${{ github.sha }}
+          path: artifacts/budgets-instructions-${{ github.sha }}
+      - name: the memory of this run's CI
+        if: needs.ci.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: budgets-memory-*
           path: artifacts
+      - name: the memory of the accepted run's CI
+        if: needs.ci.result == 'skipped'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: budgets-memory-*
+          path: artifacts
+          run-id: ${{ needs.accepted.outputs.ci_run }}
+          github-token: ${{ github.token }}
       # Each OS's resident memory is written at its floor Python alone, and
       # every leg's bytes per row are the same, so the floor legs carry all
       # of it; `baseline` refuses a key two of them disagree on.
@@ -899,6 +840,42 @@ jobs:
           path: sizes.md
           if-no-files-found: error
 
+  # Every job before the upload, in one answer. It runs whatever became of
+  # them and fails unless each succeeded; `ci` and `suites` alone may be
+  # skipped, each only where `accepted` succeeded and names the run in its
+  # place (scripts/accepted_run.py, `ready`). `publish` cannot leave this to
+  # GitHub's own rule: a job skips when any job before it was skipped, so an
+  # accepted run would block the upload, and an `if` that lets a skipped job
+  # by has to say which, and why.
+  ready:
+    name: every job before the upload passed
+    needs:
+      - version
+      - accepted
+      - ci
+      - suites
+      - budgets
+      - oracles
+      - baseline
+      - sdist
+      - build
+      - cli
+      - smoke-arm64
+      - wheel-size
+      - write-state
+      - read-state
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: each of them succeeded, or was accepted
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: python3 scripts/accepted_run.py ready
+
   # THE HUMAN GATE IS HERE. Since 2026-09-06 the `pypi` environment has the
   # owner as a required reviewer (self-review allowed -- with one reviewer,
   # preventing it would deadlock every release), so this job parks on "Review
@@ -921,21 +898,12 @@ jobs:
   # Prerequisites).
   publish:
     name: publish to PyPI
-    needs:
-      - version
-      - ci
-      - budgets
-      - oracles
-      - baseline
-      - sdist
-      - build
-      - smoke-arm64
-      - wheel-size
-      - read-state
-      - next-polars
-      - floor-polars
-      - next-numpy
-    if: inputs.publish
+    # `ready` stands for every job above. The conditions here and below name
+    # each result: with `ci` skipped, GitHub's own rule would skip them all.
+    needs: [version, ready]
+    if: >-
+      ${{ !cancelled() && inputs.publish
+      && needs.version.result == 'success' && needs.ready.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: pypi
@@ -985,7 +953,7 @@ jobs:
   tag:
     name: tag the release
     needs: [version, publish]
-    if: inputs.publish
+    if: ${{ !cancelled() && inputs.publish && needs.publish.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -1044,7 +1012,7 @@ jobs:
   release:
     name: publish the release
     needs: [version, tag]
-    if: inputs.publish
+    if: ${{ !cancelled() && inputs.publish && needs.tag.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -1112,7 +1080,7 @@ jobs:
   verify:
     name: verify from PyPI (${{ matrix.distribution }}, ${{ matrix.os }})
     needs: [version, publish]
-    if: inputs.publish
+    if: ${{ !cancelled() && inputs.publish && needs.publish.result == 'success' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     permissions:

@@ -184,8 +184,7 @@ fn a_coarse_lattice_has_the_information_of_its_bins() {
             ],
             5e-6,
         ),
-        // Near `floc` and with a long tail past the 40th bin, taken as six
-        // wider bins.
+        // Near `floc`, where the density has no bound.
         (
             0.5,
             1.0,
@@ -195,7 +194,7 @@ fn a_coarse_lattice_has_the_information_of_its_bins() {
                 0.495_942_630_932_034_06,
                 0.978_609_834_497_919_3,
             ],
-            5e-2,
+            5e-6,
         ),
     ] {
         let got = family(0.0, h).info(&theta(scale, a)).expect("info");
@@ -258,14 +257,11 @@ fn data_with_no_spread_above_floc_gives_no_guess() {
     }
 }
 
-/// At `a = 0.5` and `h = 0.01` the 40 bins past `floc` end at 0.4, and two
-/// thirds of the information is in the tail past them, which is taken as six
-/// geometrically wider bins with the score at their middle. That is a coarse
-/// rule: it is held here to 35% of the sum over every bin (scipy's `gammainc`,
-/// 6,010 of them: `[0.499992, 0.499855, 1.152155]`), where without the tail the
-/// first entry is 0.10.
+/// At `a = 0.5` and `h = 0.01` the 80 bins past `floc` end at 0.8, and four
+/// fifths of the first entry are in the tail past them, which is integrated.
+/// The sum over every bin is scipy's, 6,010 of them by its `gammainc`.
 #[test]
-fn the_tail_past_the_fortieth_bin_is_counted() {
+fn the_tail_past_the_eightieth_bin_is_counted() {
     let got = family(0.0, 0.01).info(&theta(1.0, 0.5)).expect("info");
     assert_info(
         got,
@@ -274,7 +270,7 @@ fn the_tail_past_the_fortieth_bin_is_counted() {
             0.499_854_972_804_94,
             1.152_155_307_138_81,
         ],
-        0.35,
+        5e-6,
         "a = 0.5, h = 0.01",
     );
 }

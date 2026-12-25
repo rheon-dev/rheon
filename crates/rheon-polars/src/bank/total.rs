@@ -199,6 +199,8 @@ pub(super) fn fresh_group_bytes(spec: &Spec) -> u64 {
         .filter(|&&(what, _)| what != "max_held_rows")
         .map(|&(_, b)| b)
         .fold(fresh, u64::saturating_add)
+        // The fresh state holds a windowed `marginal`'s origin already.
+        .saturating_sub(spec.window_origin_counted())
 }
 
 /// Validate `max_total_bytes` before constructing or loading a bank.

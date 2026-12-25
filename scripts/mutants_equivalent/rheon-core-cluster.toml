@@ -55,16 +55,6 @@ and `n < ξ·w̄` is false for both: no outlier summary is pruned, as under \
 `None`"""
 
 [[equivalent]]
-file = "crates/rheon-core/src/cluster/micro.rs"
-function = "Micro::link_potential"
-mutation = "replace + with *"
-line_has = "for b in (a + 1)..m {"
-why = """`a * 1` starts either loop at `b = a`: the distances' loop then writes \
-`dist2(c, c)` to the diagonal, which nothing reads (the nearest-neighbour \
-fold skips `b == a`, and the linkage loop never reaches it), and the \
-linkage loop unions a summary with itself, which moves no root"""
-
-[[equivalent]]
 file = "crates/rheon-core/src/cluster/kmeans.rs"
 function = "KMeans::learn_row"
 mutation = "replace > with >="

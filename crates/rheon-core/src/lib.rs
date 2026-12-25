@@ -430,8 +430,8 @@ pub use marginal::{
     FeatureMomentLayout, Marginal, MarginalCfg, MarginalShard, Pair as MarginalPair, SerialRule,
     ShardRunner, Shards, run_in_order,
 };
-pub use marglag::marginal_lag_bytes;
 pub(crate) use marglag::{LagMoments, MarginalLags, PairMix, TargetLag};
+pub use marglag::{marginal_lag_bytes, marginal_origin_bytes};
 pub use model::{
     CoefVariance, DAMAGED, Extra, INPUT_BOUND, ModelState, OnlineModel, Reason, State, StateError,
     Step, WEIGHT_FLOOR, WindowGrowth, all_usable, check_schema, usable, usable_clock,
@@ -1520,7 +1520,12 @@ pub use window::{
 ///   `SgtRegressor` and `AmRules`, each its kind's own saved form under its
 ///   kind's own tag, so no other state moved. The forms with them are
 ///   `online_bagging_lasso` to `online_bagging_amrules` and
-///   `online_boosting_sgt`.
+///   `online_boosting_sgt`. And within 76 (PLAN 1076): `sgt_classifier`
+///   under a softmax keeps what its rows ask of a step up and of a step down
+///   (`up`, `down`) in each leaf's sums and in each bin, written only where
+///   they are not the mean Hessian to the bit; a state without them loads
+///   with both equal to it. The form with them is frozen in
+///   `sgt_classifier_softmax`.
 pub const SCHEMA_VERSION: u32 = 76;
 
 /// The default solve cadence of `ewridge`, `lasso`, `huber` and `quantile`

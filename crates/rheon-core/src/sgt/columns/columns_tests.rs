@@ -28,13 +28,20 @@ fn trees(loss: SgtLoss) -> Vec<SgtTree> {
     for i in 0..40 {
         let x = [0.5 + f64::from(i % 2), 0.5 + f64::from(i % 3)];
         let g = if i % 2 == 0 { 1.0 } else { -1.0 } + 0.1 * f64::from(i).sin();
-        split.update_with_grad_hess(&x, g, 0.5 + 0.01 * f64::from(i % 5), 1.0, p, u64::MAX);
+        split.update_with_grad_hess(
+            &x,
+            g,
+            (0.5 + 0.01 * f64::from(i % 5)).into(),
+            1.0,
+            p,
+            u64::MAX,
+        );
     }
     assert_eq!(split.n_splits(), 1);
     let mut grown = SgtTree::new(p);
     for i in 0..10 {
         let x = [f64::from(i % 4), f64::from(i % 3)];
-        grown.update_with_grad_hess(&x, f64::from(i), 0.5, 1.0, p, u64::MAX);
+        grown.update_with_grad_hess(&x, f64::from(i), 0.5.into(), 1.0, p, u64::MAX);
     }
     vec![split, grown, SgtTree::new(p)]
 }

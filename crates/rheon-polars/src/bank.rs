@@ -3967,6 +3967,8 @@ impl Bank {
             .map(|why| format!("{why} A state saved with it still loads; a new bank refuses it."))
             .collect();
         bank.notices.extend(spared);
+        bank.notices
+            .extend(bank.specs.iter().filter_map(Spec::window_origin_notice));
         // A stream saved after a call that learned and then failed keeps the
         // notices that call raised (`Notified::pending`), in any group of any
         // spec: the first call that completes takes every stream's, as the
@@ -4243,6 +4245,9 @@ mod prior_tests;
 mod new_bank_tests;
 
 #[cfg(test)]
+mod window_lags_cap_tests;
+
+#[cfg(test)]
 mod kept_buffers_tests;
 
 #[cfg(test)]
@@ -4250,3 +4255,21 @@ mod broken_tests;
 
 #[cfg(test)]
 mod bt_tests;
+
+#[cfg(test)]
+mod withheld_tests;
+
+#[cfg(test)]
+mod restart_tests;
+
+#[cfg(test)]
+mod kish_taken_up_tests;
+
+#[cfg(test)]
+mod new_bank_refusals_tests;
+
+#[cfg(test)]
+mod smoothed_tests;
+
+#[cfg(test)]
+mod cap_asked_tests;
