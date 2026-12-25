@@ -1489,9 +1489,10 @@ impl RowPosterior<'_> {
             };
             let decrement = grad * grad / fisher;
             let step = -grad / fisher;
-            if !(decrement.is_finite() && step.is_finite())
-                || step.abs() <= f64::EPSILON * (1.0 + (eta + delta).abs())
-            {
+            // The step alone: the slope's square may pass the doubles where
+            // the step is one, and then no decrease is enough and the mode is
+            // bracketed below.
+            if !step.is_finite() || step.abs() <= f64::EPSILON * (1.0 + (eta + delta).abs()) {
                 settled = true;
                 break;
             }

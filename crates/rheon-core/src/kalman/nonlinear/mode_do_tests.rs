@@ -429,3 +429,18 @@ fn a_mode_on_the_clip_by_a_little_slope_is_flat() {
         assert!(flat, "{}", case.eta);
     }
 }
+
+/// A slope whose square is past the doubles is still a slope: the row's mode
+/// is found, on the clip or inside it, as just below the overflow.
+#[test]
+fn a_slope_whose_square_overflows_still_finds_the_mode() {
+    for w in [1e53, 1e55] {
+        let (e, flat, _) = mode_and_brackets(Case::new(poisson(), 0.0, 1.0, 1e100, w, 1.0));
+        assert!((e - ETA_CLIP).abs() < 1e-12 && flat, "{w}: {e} {flat}");
+    }
+    // The prior weighs nothing beside the row: the mode is ln y.
+    for phi in [1e-57, 1e-60] {
+        let (e, flat, _) = mode_and_brackets(Case::new(poisson(), 0.0, 1.0, 1e6, 1e90, phi));
+        assert!((e - 1e6f64.ln()).abs() < 1e-9 && !flat, "{phi}: {e} {flat}");
+    }
+}

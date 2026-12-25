@@ -875,3 +875,4 @@ record. Open tasks are in [`PLAN.md`](PLAN.md).
 - [x] 1045. **`solve_qp` answers `Failed` on a feasible, bounded problem of very uneven scale** -- each slope is read beside its own terms; of its three problems two converge and the third is unbounded to its rounding; no model reaches such a scale
 - [x] 1070. **`solve_qp` takes no ray for a slope under 1.5e-162** -- a ray is measured in units where its square is a double; what is left is 1101
 - [x] 1074. **`solve_qp` answers `Failed` where 5e-324 is left of the sum** -- the allowance has a floor of a few least doubles
+- [x] 1110. **The nonlinear `kalman`'s mode search takes an overflow for an optimum** -- only a step that is not finite ends the search; an infinite decrement leaves the row to the bracket

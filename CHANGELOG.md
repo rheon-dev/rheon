@@ -1950,6 +1950,13 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **The nonlinear `kalman` finds a row's mode where its slope squared
+  overflows.** The search read the overflow as an optimum: the index stayed at
+  the prior and its variance collapsed, where the mode was at the clip or
+  inside it. It takes a target near 1e100 at a weight past 1e55, or an
+  observation variance as small. On other rows no output moves. Moves:
+  `kalman.*` (PLAN 1110).
+
 - **A prior, a ridge or a step stated in rows follows the weights down to any
   scale.** The rows' mean weight that sizes it stayed where it was once the
   weights fell under about 1e-16 of it: after a gap that had forgotten rows of

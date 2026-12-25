@@ -123,5 +123,8 @@ line_has = """fn window_could_outgrow(&self, rows: usize, growth: crate::WindowG
         self.fits"""
 why = """each fit is a one-target `EwRidge` with no `ridge_scale` and no \
 `prior_weight`, so it has one Gram that no row parts and keeps no own size: \
-every snapshot in its ring is one size, and `could_outgrow` answers `None` \
-for every fit, rows and growth"""
+no snapshot in its ring grows, and `could_outgrow` answers `None`. Only in a \
+state saved before 2.2.0, windowed with no decay, whose snapshots lack the \
+Kish sum's low part, does it answer `Some`; they do not grow either, so the \
+pre-pass counts them too large and leaves the refusal to the ring, which \
+refuses the same rows"""
