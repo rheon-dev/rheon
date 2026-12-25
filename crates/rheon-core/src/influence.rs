@@ -181,6 +181,11 @@ impl Influence {
 }
 
 #[cfg(test)]
+mod guard_tests;
+#[cfg(test)]
+mod mutant_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

@@ -771,4 +771,10 @@ impl TFit {
 }
 
 #[cfg(test)]
+mod mutant_tests;
+#[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[path = "t_fit/definition_tests.rs"]
+mod definition_tests;

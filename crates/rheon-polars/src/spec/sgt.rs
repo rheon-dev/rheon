@@ -17,7 +17,7 @@ pub struct SgtClassifierSpec {
     /// Significance level of the split and update test in `(0, 1)` (default `1e-7`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delta: Option<f64>,
-    /// Weight a leaf takes between split attempts (default `200`).
+    /// Rows a leaf takes between split attempts, by Kish's count (default `200`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grace_period: Option<f64>,
     /// The root leaf's starting raw score (default `0`).
@@ -29,7 +29,8 @@ pub struct SgtClassifierSpec {
     /// The Newton step's L2 penalty (default `0.1`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lambda_value: Option<f64>,
-    /// The split penalty (default `1`).
+    /// The split penalty, per effective row of the leaf and, for the
+    /// regressor, in its gradient variance (default `1`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gamma: Option<f64>,
     /// The root's quantization bin width (`None` or `"auto"`: each
@@ -59,10 +60,11 @@ pub struct SgtRegressorSpec {
     /// Significance level of the split and update test in `(0, 1)` (default `1e-7`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delta: Option<f64>,
-    /// Weight a leaf takes between split attempts (default `200`).
+    /// Rows a leaf takes between split attempts, by Kish's count (default `200`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grace_period: Option<f64>,
-    /// The root leaf's starting prediction (default `0`).
+    /// The root leaf's starting prediction (`None`: its rows' weighted mean
+    /// until it splits).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub init_pred: Option<f64>,
     /// Optional maximum tree depth (`>= 1`).
@@ -71,7 +73,8 @@ pub struct SgtRegressorSpec {
     /// The Newton step's L2 penalty (default `0.1`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lambda_value: Option<f64>,
-    /// The split penalty (default `1`).
+    /// The split penalty, per effective row of the leaf and, for the
+    /// regressor, in its gradient variance (default `1`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gamma: Option<f64>,
     /// The root's quantization bin width (`None` or `"auto"`: each
@@ -139,7 +142,7 @@ pub fn sgt_regressor_cfg(spec: &Spec) -> Result<SgtRegressorCfg, String> {
         n_targets: spec.m(),
         delta: t.delta.unwrap_or(d.delta),
         grace_period: t.grace_period.unwrap_or(d.grace_period),
-        init_pred: t.init_pred.unwrap_or(d.init_pred),
+        init_pred: t.init_pred,
         max_depth: t.max_depth,
         lambda_value: t.lambda_value.unwrap_or(d.lambda_value),
         gamma: t.gamma.unwrap_or(d.gamma),

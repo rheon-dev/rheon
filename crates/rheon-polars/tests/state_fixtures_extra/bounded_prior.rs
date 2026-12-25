@@ -9,7 +9,8 @@
 //! written by its harness at the tag. Neither release kept a readiness for
 //! such a fit, and each served one under `prior_from` whatever its error
 //! inflation; one under a `coef_prior` column they withheld. The files are
-//! held to rule 5's ninety-eighth exception ([`held`]).
+//! held to rule 5's ninety-eighth exception ([`held`]), and 2.2.0's to its
+//! hundred-and-fourth in two cells ([`no_prior_from_a_shut_parent`]).
 
 use super::*;
 use rheon_polars::rheon_core::ClockValue;
@@ -99,6 +100,33 @@ pub(crate) fn run(bytes: &[u8], input: &DataFrame) -> Ran {
 
 pub(crate) fn kept(schema: u32, name: &str) -> bool {
     matches!(schema, 72 | 75) && name == "bank_bounded_prior"
+}
+
+/// Rule 5's hundred-and-fourth exception (PLAN 888), a cell a group: `rare`'s
+/// row at clock 26 in 2.2.0's file. Its read runs the slot's next solve while
+/// the parent's own gate is shut, so with no prior and no fit, and the row is
+/// withheld by name where 2.2.0 served it.
+fn no_prior_from_a_shut_parent(schema: u32, child: &str, clock: usize) -> bool {
+    (schema, child, clock) == (75, "rare", 26)
+}
+
+/// The relaxation is one child's one clock of one file.
+#[test]
+fn a_shut_parent_moves_one_row_a_group_of_one_kept_file() {
+    let mut moved = Vec::new();
+    for (schema, set) in previous_sets() {
+        for f in set.iter().filter(|f| kept(schema, f.name)) {
+            for child in FROM_PARENT.into_iter().chain(["parent", "column"]) {
+                // The file's rows and the same number after them.
+                for clock in FIRST / G..3 * TICKS {
+                    if no_prior_from_a_shut_parent(schema, child, clock) {
+                        moved.push((schema, f.name, child, clock));
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(moved, [(75, "bank_bounded_prior", "rare", 26)]);
 }
 
 fn get<'a>(v: &'a rmpv::Value, key: &str) -> Option<&'a rmpv::Value> {
@@ -313,7 +341,9 @@ pub(crate) fn held(f: &Fixture, what: &str) {
         free = twin.save_bytes().unwrap();
 
         for (c, name) in children.iter().enumerate() {
-            let what = format!("{what}: {name} at clock {}", FIRST / G + tick);
+            let clock = FIRST / G + tick;
+            let taken = no_prior_from_a_shut_parent(f.schema, name, clock);
+            let what = format!("{what}: {name} at clock {clock}");
             let rows_got = served(&got, name);
             let own = served(&unbounded, name);
             let weight = floor(&got, name);
@@ -327,7 +357,18 @@ pub(crate) fn held(f: &Fixture, what: &str) {
                     opened += usize::from(own[g]);
                     own[g]
                 };
-                assert_eq!(rows_got[g], want, "{what}, group {g}");
+                if taken {
+                    assert!(want, "{what}, group {g}: withheld without the exception");
+                    assert!(!served(&got, "parent")[g], "{what}, group {g}: parent");
+                    let reason = field(&got, name, "withheld_reason");
+                    let reason = reason.cast(&DataType::String).unwrap();
+                    assert_eq!(
+                        reason.str().unwrap().get(g),
+                        Some("above_max_error_inflation"),
+                        "{what}, group {g}"
+                    );
+                }
+                assert_eq!(rows_got[g], want && !taken, "{what}, group {g}");
                 // 2.1.0's in-sample ratio reads the row's own features, which
                 // `groups(at)` has none of: a group it alone would withhold
                 // is ready there, with bounds or without.
@@ -552,4 +593,37 @@ fn an_old_state_of_several_slots_is_served_slot_by_slot() {
             .flatten()
             .any(|u| *u)
     );
+}
+
+/// A 2.2.0 slot with nothing for the gate to read is served until its next
+/// solve. Where that solve is the row's own read, and finds the parent shut
+/// and fewer rows than coefficients, it leaves no fit: the row is null, and
+/// the gate names it, as it does the same row of a state this build saved.
+#[test]
+fn a_row_whose_read_solves_with_no_prior_and_no_fit_is_withheld_by_name() {
+    let sets = crate::previous_sets();
+    let set = sets.iter().find(|(schema, _)| *schema == 75).unwrap().1;
+    let f = set.iter().find(|f| f.name == "bank_bounded_prior").unwrap();
+    let input = from_ipc(f.input);
+    let mut bank = Bank::load_bytes(&unhex(f.state), Some(&specs())).unwrap();
+    let mut named = 0;
+    for tick in 0..input.height() / G {
+        let rows = input.slice((tick * G) as i64, G);
+        let read = DataFrame::new(G, bank.predict(&rows).unwrap()).unwrap();
+        let got = DataFrame::new(G, bank.fit_predict(&rows).unwrap()).unwrap();
+        for name in FROM_PARENT {
+            for df in [&read, &got] {
+                let reason = field(df, name, "withheld_reason");
+                let reason = reason.cast(&DataType::String).unwrap();
+                for (g, served) in served(df, name).into_iter().enumerate() {
+                    let said = reason.str().unwrap().get(g);
+                    let want = (!served).then_some("above_max_error_inflation");
+                    assert_eq!(said, want, "{name} at {tick}, group {g}");
+                    // The solve of the rare schedule falls on the third row.
+                    named += usize::from(name == "rare" && tick == 2 && !served);
+                }
+            }
+        }
+    }
+    assert_eq!(named, 2 * G);
 }

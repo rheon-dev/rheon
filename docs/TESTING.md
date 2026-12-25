@@ -106,6 +106,7 @@ must have:
 | 6c. Runner ≡ bank, every source and format | `crates/rheon-polars/tests/runner.rs`; `run_online` in `tests/conftest.py`; `tests/test_bank_ergonomics.py` |
 | 7. Cross-platform state | the macOS→Windows/Linux artifact hand-off in `release.yml`, run at every release since 0.1.0 and at no push: a bank of every kind, with a `Datetime` clock, a window, an embargo, a closed group and a formula target beside them, and a `refresh_time` and a `with_windows` state, each loaded, continued and re-saved to its own bytes (`crates/rheon-polars/tests/state_portability.rs`). At every push `ci.yml` saves and loads states on Linux and Windows (and on macOS in its weekly run), each reading its own |
 | 7a. Frozen states | one state of every `ModelState` variant mid-stream, with what it keeps (a window, lags, bins, a warm-up buffer, far rows, the clusterers' held start), and a bank file, a `with_windows` state and a `refresh_time` state, embedded as bytes with the rows that follow and what they reported; each loads, goes on to the bit on the platform that wrote it (to the golden tolerance elsewhere, libm's last bit) and saves its bytes again (`crates/rheon-core/tests/state_fixtures.rs`, `crates/rheon-polars/tests/state_fixtures.rs`). `SCHEMA_VERSION` and every schema a release carried from the minimum on (`RELEASED_SCHEMA_VERSIONS`) must have its set, so a layout change cannot land without one. A layout change from schema `N` copies the current set to `v<N>/` only if a release shipped `N`; otherwise it regenerates the current set alone, and a state of `N`, which only development builds wrote, is refused by its number (the user, 2026-12-18). The window run's own state version follows the same rule: a state of a version no release wrote (`RELEASED_WINDOWS_VERSIONS` in `windows_frame.rs`) is refused by its number; `PRINT_STATE_FIXTURES=1` regenerates them |
+| 7b. Every saved state loads | `tests/test_state_loads_at_every_row.py`: each kind on random streams (nulls, weights of 0, late labels, groups that come and go, values at the input bound) under random settings, saved after every row, loaded, saved again to the same bytes and stepped beside the bank never saved |
 | 8. Benchmark | `scripts/benchmark.py`, numbers in README; `benchmark.yml` reports them on every push to `main` that can move them, never gating |
 
 **6. Arrow ≡ Polars output: retired, and replaced.** The class compared a
@@ -155,6 +156,7 @@ in `tests/test_second_opinion.py`, Vowpal Wabbit among them.
 | `ewridge` | every solve against scikit-learn's `Ridge` (`TestEwRidgeIsSklearnsRidge`, 20 cases), and in Rust against its closed form solved by `faer` (`every_solve_is_its_closed_form_across_targets_and_ridges`) | 1e-8, relative; 1e-9 |
 | `ewridge`'s grids, windows, sessions and `session_shrink`, schedule, no intercept | `reference_paths.ewridge_paths_ref` (`tests/test_oracles_ewridge_paths.py`), recomputing every statistic from the raw rows at each solve, as `lasso_paths_ref` does | pred 1.1e-14 |
 | `rls` | `rls ≡ ewridge(ridge_scale="sum", solve_every=1)` | <1e-9 at weights all equal; 1e-3 at uneven weights, the prior's lazy re-size |
+| `rls` across long gaps, null targets among them | statsmodels' `WLS` on the rows at the weights the rule for a long step gives them, every prediction (`tests/test_second_opinion_long_gap.py`), and in Rust `faer`'s LU (`rls/floor_tests.rs`) | 1e-7 |
 | `rls` with several targets, `coef_prior`, no intercept; `kalman` with several targets and nulls | `rls_paths_ref`; `kalman_ref` (`tests/test_oracles_rls_kalman_paths.py`) | pred 5.8e-15; 6.1e-15 |
 | Kalman | `kalman_ref`, across every configuration | ~1e-15 |
 | `kalman` | filterpy's `KalmanFilter`, across a zero-weight row (`TestKalmanZeroWeightRow`) and with a mean-reverting transition (`TestAMeanRevertingKalmanIsFilterpy`) | 1e-9 |
@@ -177,7 +179,7 @@ in `tests/test_second_opinion.py`, Vowpal Wabbit among them.
 | `pa` | river's `PARegressor`, without an intercept, at unit weight and at `eps = 0`, river's tube being in the target's units and ours in the target's own EW std (`TestPassiveAggressiveIsRivers`) | 1e-12 |
 | `sgd` | scikit-learn's `SGDRegressor`, one per group (`tests/test_sgd.py`) | R² within 0.03 |
 | `sgd`'s `l2` and `clip_gradient` | `sgd_ref` with the ridge on the slopes and the per-coordinate clip, on a case where the clip binds on more than 1,000 coordinates under every schedule (`test_the_clip_and_the_ridge_bind`) | 1e-12, relative |
-| `holt` | statsmodels' `Holt` once the weight saturates, and its state-space `ExponentialSmoothing` across a missing observation (`TestHoltAcrossAMissingObservation`); without decay, statsmodels' `WLS` on `(1, t)` before every row (`TestHoltWithoutDecayIsTheWeightedLineFit`); without a trend, statsmodels' `DescrStatsW` and pandas' `ewm(times=)` (`TestALevelOnlyHoltIsAnEwMean`) | 1e-12 and 1e-9; 1e-12; 1e-12 and 1e-8 |
+| `holt` | statsmodels' `Holt` once the weight saturates, and its state-space `ExponentialSmoothing` across a missing observation (`TestHoltAcrossAMissingObservation`); without decay, statsmodels' `WLS` on `(1, t)` before every row (`TestHoltWithoutDecayIsTheWeightedLineFit`); without a trend, statsmodels' `DescrStatsW` and pandas' `ewm(times=)` (`TestALevelOnlyHoltIsAnEwMean`); on uneven steps, the error against statsmodels' `KalmanFilter` given the true variances (`tests/test_holt_uneven_clock.py`) | 1e-12 and 1e-9; 1e-12; 1e-12 and 1e-8; within 5% of its error |
 | the plain `sigma` and `zscore` | the weighted EW root mean square of the residuals before the row (`tests/test_oracles_sigma.py`) | 8.1e-16 |
 | `EwCov` | `river.stats.Mean` / `Var` / `Cov` / `PearsonCorr` | 1e-9 |
 | `ew_cov`'s `mean`, `var`, `cov` and `corr` | pandas' `ewm` on a row-count clock, at offsets up to 1e8 (`TestTheEwMomentsArePandas`) | 1e-12 |
@@ -408,6 +410,7 @@ holds:
 | what is resumed | the claim | held by |
 |---|---|---|
 | a bank of any kind | saved mid-stream and loaded, it goes on exactly as the one that was not | `tests/test_every_kind.py`; `model_contract.rs`'s generated streams, at any row; a `quantile` fit holding a moved band factor, at 101 save points (`robust.rs`) and at every row from 990 to 1010 through the bank (`test_robust.py::TestTheBandFactorIsState`) |
+| a bank under any named choice | each value a builder's own signature names, alone and two together at its other defaults: saved, loaded and continued to the bit | `tests/test_every_choice.py`; a choice that needs a setting beside it is given one in `BESIDE`, and fails until it is |
 | a bank on input that overlaps its state | `ModelBank.skip_learned` drops a row a spec has before its group's last clock and keeps one that a spec has after it, so the rerun learns each row once | `tests/test_skip_learned.py` |
 | a formula target with a window open | a state saved mid-window resumes as one run | `a_state_saved_mid_window_resumes_as_one_run`, in `formula_targets.rs` and in `test_formula_targets.py` |
 | a window run, saved at a row | a save and load at row 1, 2, 17, 33 or 59 is one run | `test_a_save_and_load_at_every_row_is_one_run` |
@@ -823,7 +826,7 @@ prints. Five more no rule finds are named in `ALSO_CROSS_CUTTING` in
 `scripts/quick.py`. They add 54 seconds to a run, and 169 under `--extended` (51 files,
 four workers, measured at a load of 11 to 16). A
 `python/rheon/_spec_<kind>.py` also runs that kind's tests, and a file
-`scripts/mutants_equivalent.toml` names runs `test_mutants_report.py`,
+`scripts/mutants_equivalent/` names runs `test_mutants_report.py`,
 which checks that each entry still finds its line.
 
 **Inside a task, the extension is built with the `dev-wheel` profile,
@@ -1086,7 +1089,7 @@ on its own schedule:
 | each commit while a task is in progress, working alone, and once on each wave of two or more merged branches | `./scripts/gate.sh` | `cargo fmt`, `clippy -D warnings`, `uv lock --check`, `ruff`, `mypy`, the Rust tests' essentials (under cargo-nextest where it is installed) with the extension's build beside them, `pytest`'s essentials in parallel, and Sphinx with `-W` |
 | before every push, always | `./scripts/gate.sh --extended` | the same checks with every test but the soak tests and the oracle grids |
 | every push to `main` and pull request | `ci.yml` | the suite on Linux at Python 3.12, 3.13 and 3.14, on two Windows builds, Server 2025 and Server 2022, at 3.12 and 3.14, and in the weekly run and on dispatch on macOS at 3.12 and 3.14, each leg in parts: the Rust tests once per OS, at 3.12, and pytest in shards dealt round-robin over the tests (`--shard`), four on macOS, three on Windows and two on Linux, so no job nears its time limit on a slow runner, each shard's tests in processes under pytest-xdist (two on Windows, one a core elsewhere) and then its `serial` tests alone, as the local gate runs them; each job first prints the machine it ran on ([The machines and the CPU paths](#the-machines-and-the-cpu-paths)); on Linux, the format, lint, type and documentation checks (`cargo fmt`, `clippy`, `ruff`, `mypy` and Sphinx); the release comparison's outputs against the newest release's, bit for bit, as a report; the Python coverage of the 3.12 Linux shards, combined, as a report |
-| every push to `main` and pull request | `mutants.yml` | mutation testing of the lines the change touched in `rheon-core` and `rheon-polars/src/span.rs`, against the mutants selection, in a shard for every thirty mutants, with one report. On `main` a pass takes at most 1,440 mutants, whole files, and starts another while files are left ([Mutation runs test a selection](#mutation-runs-test-a-selection)). The report fails on a mutant no test catches, unless `scripts/mutants_equivalent.toml` lists it |
+| every push to `main` and pull request | `mutants.yml` | mutation testing of the lines the change touched in `rheon-core` and `rheon-polars/src/span.rs`, against the mutants selection, in a shard for every thirty mutants, with one report. On `main` a pass takes at most 1,440 mutants, whole files, and starts another while files are left ([Mutation runs test a selection](#mutation-runs-test-a-selection)). The report fails on a mutant no test catches, unless `scripts/mutants_equivalent/` lists it |
 | every push to `main`, weekly, and by hand | `oracles.yml` | the oracle grids (`-m oracle_grid`): the convergence, learning-rate, truth-recovery and long-run grids against third-party batch fits and downloaded datasets, in twelve shards dealt round-robin over the tests (`--shard`), on Linux; no local run takes them ([Two tiers](#two-tiers)). A last job holds every case each shard recorded to the oracle ledger; the weekly run downloads the datasets afresh ([The oracle ledger](#the-oracle-ledger)) |
 | every push to `main` and pull request, and by hand | `budgets.yml` | the instruction counts under Callgrind, against `budgets.toml` ([Budgets that only tighten](#budgets-that-only-tighten)) |
 | every push to `main` but a docs-only one | `benchmark.yml` | throughput, into the job summary and an artifact, never gating |
@@ -1858,7 +1861,7 @@ integration tests through `run_config`. `rheon-core/src/robust.rs` is at 98%.
 2026-09-24.** `mutants.yml` runs `cargo mutants` over the changed lines of
 `rheon-core` and `rheon-polars/src/span.rs`, on every push to `main` and
 every pull request. It fails on a survivor that
-`scripts/mutants_equivalent.toml` does not list. That file holds 546
+`scripts/mutants_equivalent/` does not list. Those files hold 2026
 entries (2026-12-24), each an equivalent mutant -- a few
 name two that share a line -- with the reason no input can tell it from
 the original. The pass over all of `rheon-core`, 11,138 mutants on
@@ -1875,7 +1878,7 @@ hung or slowed tenfold, so the pytest-only rationale does not apply.
 
 **A survivor a test could tell apart only by a difference no caller can act
 on is tolerated, and listed apart** (2026-10-05).
-`scripts/mutants_tolerated.toml` names 135, in 130 entries, each with its kind
+`scripts/mutants_tolerated.toml` names 671, in 637 entries, each with its kind
 and the measured size of the difference, or the loop it makes endless. The report shows them by kind and
 fails on none of them, in either job. The kinds:
 
@@ -1916,7 +1919,7 @@ tolerated mutants by kind rather than hiding them.
 **Equivalent mutants are left alone deliberately: no test can kill them.**
 Flipping `Ftrl::weight_of`'s `zz < 0.0` sign test to `<=` matters only at
 `zz == 0`. Because the preceding `|zz| <= l1` guard has already returned
-there, `scripts/mutants_equivalent.toml` records it as equivalent.
+there, `scripts/mutants_equivalent/` records it as equivalent.
 `SlotMetrics::update_with`'s `denom > 0` against `>=` is another: a predicted
 row's `w > 0` keeps `denom` positive.
 

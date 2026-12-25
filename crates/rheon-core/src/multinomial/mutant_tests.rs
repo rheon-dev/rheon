@@ -528,7 +528,7 @@ fn the_slides_expansion_centre_is_the_fit_where_nothing_weighs_it() {
 
 /// A model of `nc` classes and `k` features over `rows` rows of weight 2,
 /// halved every `half_life` of them.
-fn gated(k: usize, nc: usize, half_life: f64, rows: usize, weight: f64) -> Multinomial {
+pub(super) fn gated(k: usize, nc: usize, half_life: f64, rows: usize, weight: f64) -> Multinomial {
     let mut m = Multinomial::new(MultinomialCfg {
         n_features: k,
         n_classes: nc,
@@ -558,101 +558,16 @@ fn gated(k: usize, nc: usize, half_life: f64, rows: usize, weight: f64) -> Multi
     m
 }
 
-fn feature(i: usize, j: usize) -> f64 {
+pub(super) fn feature(i: usize, j: usize) -> f64 {
     (((3 * i * i + (2 * j + 1) * i + 5 * j) % 13) as f64) / 4.0 - 1.5
 }
 
-/// The largest standard error over the class contrasts at `x`, and its pair:
-///
-/// ```text
-/// s_ab^2 = u (r v' b + (1 - r) b' P b),   b = H^-1 v,   v = (e_a - e_b) (x) (1, x),   H = G + P
-/// P = R m M(q) (x) xbar xbar' + (I - 11'/C) (x) diag(0, R m s),   M(q) = diag(q) - q q'
-/// r = d / W,   u = (sum of squared weights) / d
-/// ```
-///
-/// `q` the probabilities of the mean row at the fit the last step read,
-/// `G` the learned information, all over the classes after the first.
-fn widest_contrast(m: &Multinomial, x: &[f64]) -> (f64, (usize, usize)) {
-    let (nc, kt, f) = (m.cfg.n_classes, m.cfg.kt(), m.cfg.n_frame());
-    let row = |x: &[f64]| -> Vec<f64> { std::iter::once(1.0).chain(x.iter().copied()).collect() };
-    let xbar = row(&m.mean[..m.cfg.n_features]);
-    let eta: Vec<f64> = (0..nc)
-        .map(|c| (0..kt).map(|j| m.step_at[c * kt + j] * xbar[j]).sum())
-        .collect();
-    let z: f64 = eta.iter().map(|e| e.exp()).sum();
-    let q: Vec<f64> = eta.iter().map(|e| e.exp() / z).collect();
-    let weight = m.cfg.ridge * m.unit();
-    let delta = |a: usize, b: usize| f64::from(u8::from(a == b));
-    let mut p = vec![0.0; f * f];
-    for a in 1..nc {
-        for b in 1..nc {
-            let (ra, rb) = ((a - 1) * kt, (b - 1) * kt);
-            for i in 0..kt {
-                for j in 0..kt {
-                    p[(ra + i) * f + rb + j] =
-                        weight * q[a] * (delta(a, b) - q[b]) * xbar[i] * xbar[j];
-                }
-            }
-            for i in 1..kt {
-                p[(ra + i) * f + rb + i] +=
-                    (delta(a, b) - 1.0 / nc as f64) * weight * m.spread[i - 1];
-            }
-        }
-    }
-    let mut h = p.clone();
-    for i in 0..f {
-        for j in 0..f {
-            h[i * f + j] += m.info[fit::at(i.max(j), i.min(j))];
-        }
-    }
-    let total: f64 = m.class_w.iter().sum();
-    let (rho, u) = ((m.w_d2 / total).min(1.0), m.class_w2 / m.w_d2);
-    let xt = row(x);
-    let mut widest = (0.0, (0, 0));
-    for b in 1..nc {
-        for a in 0..b {
-            let v: Vec<f64> = (1..nc)
-                .flat_map(|c| xt.iter().map(move |xi| (delta(c, a) - delta(c, b)) * xi))
-                .collect();
-            let sol = oracle::solve(&h, &v);
-            let along: f64 = v.iter().zip(&sol).map(|(v, s)| v * s).sum();
-            let sandwich: f64 = (0..f)
-                .map(|i| sol[i] * (0..f).map(|j| p[i * f + j] * sol[j]).sum::<f64>())
-                .sum();
-            let s = (u * (rho * along + (1.0 - rho) * sandwich)).sqrt();
-            if s > widest.0 {
-                widest = (s, (a, b));
-            }
-        }
-    }
-    widest
-}
-
-/// The gate serves a row whose widest class contrast has a standard error
-/// of at most `max_se`, and no other: at four classes, under a half-life,
-/// whichever pair of classes is widest, and at 24 features, whose solves
-/// take the class columns two at a time.
-#[test]
-fn the_gate_cuts_at_the_widest_class_contrasts_standard_error() {
-    for (k, rows, points) in [(2usize, 300usize, 60usize), (24, 500, 6)] {
-        let mut m = gated(k, 4, 80.0, rows, 2.0);
-        assert!(m.w_d2 < m.class_w.iter().sum::<f64>(), "a sandwich term");
-        let mut pairs = std::collections::BTreeSet::new();
-        for i in 0..points {
-            let x: Vec<f64> = (0..k).map(|j| 1.5 * feature(rows + i, j)).collect();
-            let (s, pair) = widest_contrast(&m, &x);
-            pairs.insert(pair);
-            let mut w = Work::default();
-            m.cfg.max_se = s * (1.0 + 1e-8);
-            assert!(m.gate_passes(&x, &mut w), "k {k}, row {i}: under {s}");
-            m.cfg.max_se = s * (1.0 - 1e-8);
-            assert!(!m.gate_passes(&x, &mut w), "k {k}, row {i}: over {s}");
-        }
-        if k == 2 {
-            assert!(pairs.iter().any(|p| p.0 == 0), "{pairs:?}");
-            assert!(pairs.iter().filter(|p| p.0 > 0).count() > 1, "{pairs:?}");
-        }
-    }
+/// The gate's verdict at `x`, with its scores and probabilities put where
+/// [`Multinomial::read_with_factor`] puts them.
+fn gate(m: &Multinomial, x: &[f64], w: &mut Work) -> bool {
+    augment(m.cfg.fit_intercept, x, &mut w.xt);
+    fit::softmax(&m.params, m.cfg.kt(), &w.xt, &[], &mut w.z, &mut w.p);
+    m.gate_passes(x, None, w)
 }
 
 /// The gate's three solves stay where they were put from one row to the
@@ -663,17 +578,17 @@ fn the_gate_keeps_its_matrices_and_skips_the_sandwich_without_decay() {
     let mut m = gated(2, 3, 80.0, 100, 1.0);
     m.cfg.max_se = 100.0;
     let mut w = Work::default();
-    assert!(m.gate_passes(&[0.2, -0.4], &mut w));
+    assert!(gate(&m, &[0.2, -0.4], &mut w));
     let held = [&w.rhs, &w.gb, &w.gpb].map(|a| a.as_ref().as_ptr());
     for i in 0..5 {
-        assert!(m.gate_passes(&[0.1 * f64::from(i), 0.3], &mut w));
+        assert!(gate(&m, &[0.1 * f64::from(i), 0.3], &mut w));
         let now = [&w.rhs, &w.gb, &w.gpb].map(|a| a.as_ref().as_ptr());
         assert_eq!(now, held, "row {i}");
     }
     let mut m = gated(2, 3, f64::INFINITY, 100, 1.0);
     m.cfg.max_se = 100.0;
     let mut w = Work::default();
-    assert!(m.gate_passes(&[0.2, -0.4], &mut w));
+    assert!(gate(&m, &[0.2, -0.4], &mut w));
     assert_eq!((w.gb.nrows(), w.gpb.nrows()), (0, 0));
 }
 
@@ -693,7 +608,7 @@ fn factor_bytes_counts_the_buffers_a_fit_keeps() {
         let mut m = gated(k, 4, 80.0, 500, 2.0);
         let mut w = std::mem::take(&mut m.work);
         m.cfg.max_se = 100.0;
-        assert!(m.gate_passes(&vec![0.1; k], &mut w));
+        assert!(gate(&m, &vec![0.1; k], &mut w));
         let f = m.cfg.n_frame();
         let so = &w.so;
         let numbers = w.ld.nrows() * w.ld.ncols()
@@ -956,7 +871,7 @@ fn a_late_rows_weight_is_aged_in_the_squared_decay_sum() {
         m.step(&[x], &[Some(y)], 1.0, 1.0);
     }
     let before = m.w_d2;
-    m.hold_row_age(0.25);
+    m.hold_row_age(0.25, 0.0);
     m.step(&[0.4], &[Some(1.0)], 1.0, 1.0);
     assert_eq!(m.w_d2, before + 0.25);
     m.step(&[-0.4], &[Some(0.0)], 1.0, 1.0);

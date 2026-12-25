@@ -107,18 +107,18 @@ impl FeatureHealth {
         } else {
             (0.0, 0.0)
         };
-        // A row that teaches is read as it is; one that does not is read as
-        // zeros, so `0 · NaN` never meets a feature that is not finite.
-        let x: &[f64] = if w > 0.0 {
-            x
-        } else {
-            let zeros = &mut self.zeros.0;
-            zeros.clear();
+        // Each memory reads the row as it is where it has a weight there, and
+        // as zeros where it has none, so `0 · NaN` never meets a feature that
+        // is not finite: a row late enough weighs 0 in the fast memory alone.
+        let zeros = &mut self.zeros.0;
+        zeros.clear();
+        if !(w > 0.0 && w_slow > 0.0) {
             zeros.resize(x.len(), 0.0);
-            zeros
-        };
+        }
+        let slow_x: &[f64] = if w_slow > 0.0 { x } else { zeros };
+        let x: &[f64] = if w > 0.0 { x } else { zeros };
         self.fast.update(x, lam, w);
-        self.slow.update(x, slow, w_slow);
+        self.slow.update(slow_x, slow, w_slow);
     }
 
     /// Feature `i`'s `(spread_ratio, mean_shift)`: `None` while the slow
@@ -134,6 +134,8 @@ impl FeatureHealth {
     }
 }
 
+#[cfg(test)]
+mod late_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -322,5 +324,29 @@ mod tests {
             ..FeatureHealth::new(2)
         };
         assert!(!slow_only.has_shape(2));
+    }
+}
+
+#[cfg(test)]
+mod aged_tests {
+    use super::*;
+
+    /// A row with a feature that is not finite teaches nothing, and leaves
+    /// every feature's reading a number.
+    #[test]
+    fn a_row_with_a_missing_feature_leaves_the_readings_finite() {
+        let mut h = FeatureHealth::new(2);
+        for i in 0..40 {
+            let v = f64::from(i % 7);
+            h.update(&[v, -v], 0.9, 1.0);
+        }
+        h.update(&[f64::NAN, 1.0], 0.9, 1.0);
+        for i in 0..2 {
+            let (ratio, shift) = h.read(i).expect("a reading");
+            assert!(
+                ratio.is_finite() && shift.is_finite(),
+                "{i}: {ratio} {shift}"
+            );
+        }
     }
 }

@@ -1,0 +1,8 @@
+[[equivalent]]
+file = "crates/rheon-core/src/warmup.rs"
+function = "Warmup::take_terms"
+mutation = "replace > with >="
+line_has = "let a = if carried > 0.0 {"
+why = """`carried >= 0` differs only at `carried == 0`: with a weight above 0, \
+`0 / weight` is the 0 the other branch gives; with weight 0, `a` is not read, \
+the term being 0"""

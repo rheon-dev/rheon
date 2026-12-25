@@ -291,7 +291,9 @@ fn lm_statistic(m: &EwDiag, s3: f64, s4: f64, kappa: f64, fixed_loc: bool) -> f6
 /// The standardized third and fourth moments `(S, R)` after the row `x` of
 /// weight `w > 0` and a decay of `lam`, read against the shared accumulator
 /// `m` *before* it takes the row (the module docs' update). Both are 0 while
-/// the variance is 0, which leaves no trace once it is not (`q = 0`).
+/// the variance is 0, which leaves no trace once it is not (`q = 0`), and
+/// where a double cannot hold them: a spread left by rows whose share is
+/// near the least doubles.
 fn standardized_after(s3: f64, s4: f64, m: &EwDiag, x: f64, lam: f64, w: f64) -> (f64, f64) {
     let lw = lam * m.n_eff();
     let total = lw + w;
@@ -311,7 +313,22 @@ fn standardized_after(s3: f64, s4: f64, m: &EwDiag, x: f64, lam: f64, w: f64) ->
         + 6.0 * ab * b * r * q
         + ab * r * r * (a * a * a + b * b * b);
     let s3n = a * s3 * q32 - 3.0 * ab * sr * q + ab * sr * r * (a * a - b * b);
-    (s3n, s4n)
+    if s3n.is_finite() && s4n.is_finite() {
+        return (s3n, s4n);
+    }
+    // `q` is at most `1/a`, so `q^1.5` passes the largest double after a
+    // decay of about `2^-683`, where the moments themselves need not: the
+    // same sums with `a q`, at most 1, taken first.
+    let (aq, rq) = (a * q, libm::sqrt(q));
+    let s4n = s4 * aq * q - 4.0 * b * aq * (s3 * rq) * sr
+        + 6.0 * ab * b * r * q
+        + ab * r * r * (a * a * a + b * b * b);
+    let s3n = s3 * aq * rq - 3.0 * ab * sr * q + ab * sr * r * (a * a - b * b);
+    if s3n.is_finite() && s4n.is_finite() {
+        (s3n, s4n)
+    } else {
+        (0.0, 0.0)
+    }
 }
 
 /// A four-parameter family's likelihood as its start fits it (`start`).
@@ -518,6 +535,11 @@ impl Fit4 {
             fit: None,
             start: Start::default(),
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn set_standardized(&mut self, s3: f64, s4: f64) {
+        (self.s3, self.s4) = (s3, s4);
     }
 
     pub(super) fn started(&self) -> bool {
@@ -860,6 +882,15 @@ impl Fit4 {
         }
     }
 
+    /// The standardized moments of a restored file, begun again where they
+    /// are not finite: 2.2.0 and earlier left them so for good after a gap
+    /// of hundreds of half-lives, and refused the state they saved.
+    pub(super) fn begin_overflowed_again(&mut self) {
+        if !(self.s3.is_finite() && self.s4.is_finite()) {
+            (self.s3, self.s4) = (0.0, 0.0);
+        }
+    }
+
     /// Whether the state's numbers are of a shape and kind a fit can hold:
     /// a restored file's check.
     pub(super) fn sound<F: Family4>(&self) -> bool {
@@ -883,5 +914,10 @@ impl Fit4 {
     }
 }
 
+#[cfg(test)]
+mod sweep_b_fit4_tests;
+
+#[cfg(test)]
+mod mutant_tests;
 #[cfg(test)]
 mod tests;

@@ -1003,6 +1003,8 @@ fn llt_lanes<S: pulp::Simd>(
         let cj = &mut right.col_mut(0).as_slice_mut()[j..];
         let len = cj.len();
         if len < lanes {
+            #[cfg(test)]
+            SHORT_COLUMNS.with(|t| t.set(t.get() + 1));
             for (i, v) in cj.iter_mut().enumerate() {
                 let mut acc = *v;
                 for c in 0..j {
@@ -1060,6 +1062,8 @@ fn lanes_pass<S: pulp::Simd>(
     count: usize,
     tail: bool,
 ) {
+    #[cfg(test)]
+    VECTORS.with(|t| t.set(t.get() + count + usize::from(tail)));
     macro_rules! by_count {
         ($($n:literal)*) => {
             match (count, tail) {
@@ -1139,10 +1143,13 @@ fn lanes_block<S: pulp::Simd, const N: usize, const TAIL: bool>(
 #[cfg(target_arch = "aarch64")]
 const NEON_LANES_FROM: usize = 16;
 
-// How many times this thread has taken `llt_lanes`.
+// How many times this thread has taken `llt_lanes`, and how many columns it
+// took a row at a time.
 #[cfg(test)]
 thread_local! {
     static LANES_TAKEN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static SHORT_COLUMNS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static VECTORS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// [`llt_cols`] with the fusing faer's instruction set has on this CPU, in a
@@ -1280,6 +1287,14 @@ fn cholesky_seq(
         .map(|_| ())
 }
 
+// How many times this thread has solved right-hand sides in one band: the
+// bands give the same bits, so the count is what tells the sides of the
+// switch apart.
+#[cfg(test)]
+thread_local! {
+    static NARROW_TAKEN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// `X ← A⁻¹ X` from the lower factor `L` of `A`: the two triangular solves
 /// `faer`'s `Llt::solve_in_place` makes, sequential, on bands of the
 /// right-hand sides fixed by their count ([`col_parts`]), the bands on the
@@ -1290,6 +1305,8 @@ fn cholesky_seq(
 fn solve_in_place(l: &Mat<f64>, rhs: MatMut<'_, f64>) {
     let l = l.as_ref();
     if rhs.ncols() < 2 * TILE {
+        #[cfg(test)]
+        NARROW_TAKEN.with(|t| t.set(t.get() + 1));
         return solve_band(l, rhs);
     }
     spread(col_parts(rhs, TILE), crate::pieces::degree(), |band| {
@@ -1608,6 +1625,28 @@ pub(crate) fn solve_kept(b: &[f64], k: usize, m: usize, work: &mut SolveWork, ou
     }
 }
 
+/// The first rung of [`factorize_kept`]'s ladder alone, `A` with no jitter:
+/// whether it factorizes. A caller that refuses a jittered system knows its
+/// answer here, and a singular one is not factorized a second time.
+fn factorize_as_given(a: &[f64], k: usize, work: &mut SolveWork) -> bool {
+    let l = &mut work.l;
+    if l.nrows() == k && l.ncols() == k {
+        for j in 0..k {
+            for (i, v) in l.col_as_slice_mut(j).iter_mut().enumerate() {
+                *v = rung_entry(a, k, 0.0, i, j);
+            }
+        }
+    } else {
+        *l = Mat::from_fn(k, k, move |i, j| rung_entry(a, k, 0.0, i, j));
+    }
+    let threads = crate::pieces::degree();
+    let fits = cholesky_in_place(l.as_mut(), threads, (LEAF, TILE), Some(&mut work.chol)).is_ok();
+    if fits {
+        clear_upper(l);
+    }
+    fits
+}
+
 /// [`solve_spd_in`] for a caller that reads a system exactly or not at
 /// all: `false`, and `out` untouched, where `A` needs a jitter to factorize
 /// or where a pivot of the factor of `A` scaled to a unit diagonal, `L_ii² /
@@ -1630,7 +1669,7 @@ pub(crate) fn solve_definite_in(
     } else {
         kept_work(solves, k, m)
     };
-    if factorize_kept(a, k, work) != Some(0) {
+    if !factorize_as_given(a, k, work) {
         return false;
     }
     let definite = (0..k).all(|i| {
@@ -2831,6 +2870,8 @@ pub(crate) mod condition_switches {
     pub(crate) use super::condition::{SHORTCUT_OFF, SHORTCUTS, ridge_holds};
 }
 
+#[cfg(test)]
+mod ax_tests;
 #[cfg(test)]
 mod mutant_tests;
 #[cfg(test)]
