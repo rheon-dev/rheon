@@ -1387,3 +1387,7 @@ mod tests {
         assert_eq!(<LibmMath as FamilyMath>::ln(1.0), 0.0);
     }
 }
+
+#[cfg(test)]
+#[path = "family_deviance_tests.rs"]
+mod deviance_tests;
