@@ -1512,3 +1512,12 @@ impl Kalman {
         }
     }
 }
+
+#[cfg(test)]
+mod mutant_tests;
+
+#[cfg(test)]
+mod eigen_tests;
+
+#[cfg(test)]
+mod legacy_tests;

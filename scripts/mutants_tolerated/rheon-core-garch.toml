@@ -1,0 +1,152 @@
+[[tolerated]]
+file = "crates/rheon-core/src/garch/dist.rs"
+function = "log_density"
+mutation = "replace > with >="
+line_has = """
+fn log_density(z: f64, nu: f64, lam: f64) -> f64 {
+    let (a, b, c) = consts(nu, lam);
+    let sg = if z > -a / b { 1.0 } else { -1.0 };"""
+kind = "tie"
+why = "they part only at `z = -a/b`, where `b z + a` is 0 to rounding and either side of the skew reads it: measured at that `z` over `ν` 2.5 to 30 and `λ` -0.7 to 0.9, at most 7e-15 relative"
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/dist.rs"
+function = "scores"
+mutation = "replace > with >="
+line_has = """
+        return (w, s_nu, 0.0);
+    }
+    let (a, b, c) = consts(nu, lam);
+    let sg = if z > -a / b { 1.0 } else { -1.0 };"""
+kind = "tie"
+why = "they part only at `z = -a/b`, where `b z + a` is 0 to rounding and either side of the skew reads it: measured at that `z` over `ν` 2.5 to 30 and `λ` -0.7 to 0.9, at most 7e-15 relative"
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/guard.rs"
+function = "cut"
+mutation = "replace * with +"
+line_has = "while hi - lo > 1e-12 {\n            let mid = 0.5 * (lo + hi);"
+kind = "loop"
+why = """the midpoint is above 1, outside the interval, and the interval never narrows to the stop"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/guard.rs"
+function = "cut"
+mutation = "replace - with +"
+line_has = "(0.0, 1.0);\n    while hi - lo > 1e-12 {"
+kind = "loop"
+why = """`hi + lo` stays above `1e-12` once `lo` has moved, so the bisection never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/guard.rs"
+function = "cut"
+mutation = "replace - with /"
+line_has = "(0.0, 1.0);\n    while hi - lo > 1e-12 {"
+kind = "loop"
+why = """`hi / lo` is at least 1, so the bisection never ends"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/guard.rs"
+function = "cut"
+mutation = "replace * with +"
+line_has = "while hi - lo > 1e-12 {\n        let mid = 0.5 * (lo + hi);"
+kind = "loop"
+why = """the midpoint is above 1, outside the interval, and the interval never narrows to the stop"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/guard.rs"
+function = "cut"
+mutation = "replace * with /"
+line_has = "while hi - lo > 1e-12 {\n        let mid = 0.5 * (lo + hi);"
+kind = "loop"
+why = """the midpoint `0.5 / (lo + hi)` is not inside the interval, which never narrows to the stop"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/guard.rs"
+function = "cut"
+mutation = "replace + with *"
+line_has = "while hi - lo > 1e-12 {\n        let mid = 0.5 * (lo + hi);"
+kind = "loop"
+why = """the midpoint `0.5 lo hi` is 0 while `lo` is 0, and the interval never narrows to the stop"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/filter.rs"
+function = "Filter::predict"
+mutation = "replace < with <="
+line_has = "if s < lo {"
+kind = "tie"
+why = "they part only where the variance is the floor `m / 10⁶` exactly, the kink of the bounded value: the variance is the same and the derivative there is either side's"
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/filter.rs"
+function = "Filter::predict"
+mutation = "replace > with >="
+line_has = "if s > hi {"
+kind = "tie"
+why = "they part only where the variance is the bound `hi` exactly, where `hi (1 + ln s − ln hi)` and its slope `hi / s` are `s` and 1 to an ulp: 1.8e-15 relative at `hi = 10⁶`"
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/filter.rs"
+function = "Filter::predict"
+mutation = "replace < with <="
+line_has = "if excess < LN_S_MAX {"
+kind = "tie"
+why = "they part only where the excess is `LN_S_MAX = 700` exactly, the cap's own kink: the variance is the same and the derivative there is the slope's or 0, either side's"
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/horizons.rs"
+function = "forecasts"
+mutation = "replace += with *="
+line_has = "*next += 1;"
+kind = "loop"
+why = """`next` starts at 0, so `next *= 1` never advances it, and the loop \
+`while *next < order.len() && hs[order[*next]] == h` writes the same horizon's \
+slots for ever: the forecasts never return, a timeout at any limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/linalg.rs"
+function = "face_basis"
+mutation = "replace > with >="
+line_has = "if n > 1e-6 {"
+kind = "below-error"
+why = """the two part only where a unit vector's part left over has a norm \
+of exactly 1e-6, where the mutant takes it as a direction and the next unit \
+vector is taken otherwise. On a row [0.9999999999995, 1e-6] in two \
+coordinates, which reaches it, the two bases differ in sign and by 1.3e-10 \
+in direction, the rounding of the small part; the quadratic forms restricted \
+to the face do not read the sign"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/linalg.rs"
+function = "HalfSpaces::dykstra"
+mutation = "replace < with <="
+line_has = "(a - b).abs() < 1e-14 * size"
+kind = "below-error"
+why = """the two part only where a sweep moves a coordinate by exactly the \
+stop's tolerance, `1e-14` of its size, and every other by no more: the mutant \
+stops one sweep early, within the tolerance the stop is read at. On one bound \
+`1e-14` from the point, which reaches it, both return the bound to the bit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/linalg.rs"
+function = "HalfSpaces::project_exact"
+mutation = "replace += with *="
+line_has = "s[at] += 1;"
+kind = "loop"
+why = """`s[at] *= 1` never advances the set of rows, so the first set of a \
+size that gives no point is solved for ever: the projection never returns, a \
+timeout at any limit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/garch/linalg.rs"
+function = "HalfSpaces::kkt"
+mutation = "replace < with <="
+line_has = "*l < -1e-12 * top"
+kind = "tie"
+why = """the two part where a multiplier is `-1e-12` of the largest to the \
+bit, which an input reaches: over `x0 >= 0, x1 >= -1e-3, -x1 >= 4e-4` with \
+the identity metric from `(-1e9, 0)` the code returns `(0, -1e-3)` and the \
+mutant `(0, -4e-4)`, which is the minimizer. The mutant's answer is the right \
+one: reading each multiplier against the largest is a known fault of the \
+solve, filed, whose cure rewrites this line and takes this entry with it. No \
+test pins the code's answer"""

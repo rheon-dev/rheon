@@ -129,6 +129,7 @@ fn bare(c: GlmCfg) -> Glm {
     m.work.unguarded = true;
     m.work.first_order = true;
     m.work.no_share_solve = true;
+    m.work.no_floor = true;
     // The longhand keeps each row's curvature where it put it.
     m.work.frozen_curvature = true;
     m
@@ -367,4 +368,31 @@ fn the_blocks_information_share_brings_a_solve() {
         }
     }
     assert!(solves >= 5, "{solves} solves");
+}
+
+/// The block's share of the information only brings a solve due, so one past
+/// the largest double is due and no more: it is held at the largest, and a
+/// state saved with it infinite loads. One below 0, or not a number,
+/// is damage.
+#[test]
+fn an_information_share_past_the_doubles_is_held_and_loads() {
+    let mut m = Glm::new(cadence(Some(1e9), 0.99, Some(true))).unwrap();
+    m.work.no_share_solve = true;
+    for (x, y) in &stream_of(GlmFamily::Poisson, 3, 120, 42) {
+        m.step(x, &[Some(*y)], 1.0, 1.0);
+    }
+    let share = |m: &mut Glm, v: f64| {
+        m.schedule.as_mut().unwrap().held[0].as_mut().unwrap().info = v;
+    };
+    for v in [f64::INFINITY, f64::MAX, 0.0] {
+        share(&mut m, v);
+        assert_eq!(Glm::restore(&m.state()).unwrap(), m, "{v}");
+        m.step(&[0.1, 0.2], &[Some(1.0)], 0.0, 1.0);
+        let held = m.schedule.as_ref().unwrap().held[0].as_ref().unwrap().info;
+        assert!(held.is_finite() && held > 0.0, "{v}: {held}");
+    }
+    for v in [f64::NAN, -1.0] {
+        share(&mut m, v);
+        assert!(Glm::restore(&m.state()).is_err(), "{v}");
+    }
 }

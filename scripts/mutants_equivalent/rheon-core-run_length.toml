@@ -1,0 +1,7 @@
+[[equivalent]]
+file = "crates/rheon-core/src/run_length.rs"
+function = "RunLength::step"
+mutation = "replace > with >="
+line_has = "if self.n > 0 && self.last.same(x, self.tol) {"
+why = """they differ only at `n == 0`, where the run's arm makes `n` 0 + 1, \
+the 1 the other arm sets"""

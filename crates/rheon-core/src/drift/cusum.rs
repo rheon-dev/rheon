@@ -500,3 +500,7 @@ mod tests {
         assert!(!bad.sound());
     }
 }
+
+#[cfg(test)]
+#[path = "cusum_mutant_tests.rs"]
+mod mutant_tests;

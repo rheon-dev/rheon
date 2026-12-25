@@ -1,7 +1,8 @@
 """Second opinions on ``dynamic_factor``: at given parameters its predictions
 and filtered factors are statsmodels' ``DynamicFactor(...).filter(params)``
 and its smoothed factors ``.smooth(params)``; estimated, its predictions
-match ``DynamicFactorMQ.fit()``'s in mean squared error. The Rust side is
+match ``DynamicFactorMQ.fit()``'s in mean squared error, a persistent factor's
+included. The Rust side is
 ``crates/rheon-core/src/dynamic_factor/tests.rs``.
 """
 
@@ -9,10 +10,11 @@ from __future__ import annotations
 
 import numpy as np
 import polars as pl
+import pytest
 
 from rheon import polars as rp
 
-TIER = "essential"
+TIER = "mixed"
 
 
 def _factor_panel(n: int, r: int, rows: int, seed: int) -> tuple[np.ndarray, np.ndarray]:
@@ -86,3 +88,39 @@ def test_dynamic_factor_estimated_predicts_as_statsmodels_dfmq_fit():
     mse = lambda p: float(np.mean((ys[2000:] - p[2000:]) ** 2))  # noqa: E731
     assert mse(pred) < 1.015 * mse(fitted), (mse(pred), mse(fitted))
     assert mse(pred) < 1.015 * mse(truth.forecasts.T), (mse(pred), mse(truth.forecasts.T))
+
+
+@pytest.mark.extended(reason="statsmodels' EM on 3,000 rows, eight fits")
+@pytest.mark.parametrize("mean", [0.0, 5.0])
+@pytest.mark.parametrize("phi", [0.98, 0.99])
+def test_dynamic_factor_follows_a_persistent_factor_as_dfmq_does(phi, mean):
+    """A factor of VAR coefficient ``phi`` near 1, on eight series of mean
+    ``mean``: over the second half of 6,000 rows the one-step squared error
+    is at most 1.005 times that of ``DynamicFactorMQ`` fitted by EM to the
+    first half and filtered on over the second."""
+    from statsmodels.tsa.statespace.dynamic_factor_mq import DynamicFactorMQ
+
+    rows, half = 6000, 3000
+    for seed in (1, 2):
+        rng = np.random.default_rng([905, seed])
+        lam = rng.uniform(0.5, 1.5, 8)
+        f, eps = np.empty(rows), rng.standard_normal(rows)
+        f[0] = eps[0] / np.sqrt(1.0 - phi**2)
+        for t in range(1, rows):
+            f[t] = phi * f[t - 1] + eps[t]
+        ys = mean + np.outer(f, lam) + rng.standard_normal((rows, 8))
+        cols = [f"y{i}" for i in range(8)]
+        spec = rp.spec.dynamic_factor("d", targets=cols, factors=1)
+        out = (
+            rp.ModelBank([spec], threads=1)
+            .fit_predict(pl.DataFrame(dict(zip(cols, ys.T, strict=True))))
+            .unnest("d")
+        )
+        pred = out.select(f"pred_{c}" for c in cols).to_numpy()
+        first = DynamicFactorMQ(ys[:half], factors=1, factor_orders=1, idiosyncratic_ar1=False)
+        on = first.fit(disp=False, maxiter=500).append(ys[half:])
+        theirs = np.asarray(on.get_prediction().predicted_mean)
+        ours = np.mean((ys[half:] - pred[half:]) ** 2)
+        best = np.mean((ys[half:] - theirs[half:]) ** 2)
+        print(f"phi {phi}, mean {mean}, seed {seed}: {ours / best:.5f}")
+        assert ours <= 1.005 * best, (seed, ours / best)

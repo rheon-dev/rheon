@@ -7,7 +7,7 @@ name: Mutants
 #
 # Two passes, each in shards with one job that reports them all. `changed`
 # runs on every push and pull request, over the lines the change touched, and
-# its report fails on a survivor that scripts/mutants_equivalent.toml does not
+# its report fails on a survivor that scripts/mutants_equivalent/ does not
 # name: new code should come with a test that would notice it breaking. A
 # first job, `changed-list`, lists its mutants and sizes it. `weekly` (its
 # jobs keep the name) runs all of rheon-core, monthly and by hand, and its

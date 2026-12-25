@@ -1060,6 +1060,18 @@ impl ConformalPRing {
 }
 
 #[cfg(test)]
+#[path = "conformal_variants_coverage_tests.rs"]
+mod coverage_tests;
+
+#[cfg(test)]
+#[path = "conformal_variants_recursion_tests.rs"]
+mod recursion_tests;
+
+#[cfg(test)]
+#[path = "conformal_variants_ring_tests.rs"]
+mod ring_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

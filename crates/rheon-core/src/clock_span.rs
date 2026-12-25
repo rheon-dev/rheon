@@ -491,4 +491,13 @@ mod tests {
         assert_eq!(p.peek(1.0), Stamp::from(1.0));
         assert_eq!(p.step(1.0), Stamp::from(1.0));
     }
+
+    /// Under a `max_total_bytes` of `inf` a group's cap has no bound, and a
+    /// finite total is the bound.
+    #[test]
+    fn an_infinite_total_bounds_no_group_cap() {
+        assert_eq!(group_cap_bound(Some(f64::INFINITY)), None);
+        assert_eq!(group_cap_bound(Some(f64::NAN)), None);
+        assert_eq!(group_cap_bound(Some(1024.0)), Some(1024));
+    }
 }

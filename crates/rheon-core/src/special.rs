@@ -400,6 +400,8 @@ impl CmEbConst {
         let mut lo = 0.0;
         let mut hi = upper;
         for _ in 0..200 {
+            #[cfg(test)]
+            gamma::costs::step();
             let mid = 0.5 * (lo + hi);
             if self.log_supermg(mid, v) > log_threshold {
                 hi = mid;
@@ -696,3 +698,18 @@ mod tests {
 
 #[cfg(test)]
 mod gamma_edge_tests;
+
+#[cfg(test)]
+mod inverse_tests;
+
+#[cfg(test)]
+mod value_tests;
+
+#[cfg(test)]
+mod cm_eb_tests;
+
+#[cfg(test)]
+mod sf_value_tests;
+
+#[cfg(test)]
+mod normal_value_tests;

@@ -509,3 +509,22 @@ fn span_close_all_drains_all_open_observations_and_carries_across_reset() {
     fresh.take_span_smoothed(&mut carried);
     assert_eq!(carried.len(), expected);
 }
+
+/// Values closed and not yet taken are the first rows of the tail, and a new
+/// filter has nothing to warn of.
+#[test]
+fn a_tail_reads_the_values_closed_and_not_yet_taken() {
+    let rows = unit_rows(30, 2, 1, 5, false);
+    let labels = ids(30);
+    let taken = run_span(span_model(base(2, 1), 3.0, false), &rows, &labels);
+    assert!(!taken.closed.is_empty());
+    let mut untaken = span_model(base(2, 1), 3.0, false);
+    assert!(!crate::OnlineModel::state_warned(&untaken));
+    for (r, row) in rows.iter().enumerate() {
+        untaken.label_next(ClockValue::F64(labels[r]));
+        untaken.step(&row.x, &row.y, row.d, row.w);
+    }
+    let mut want: Vec<SmoothedRow> = taken.closed.iter().flat_map(|(_, v)| v.clone()).collect();
+    want.extend(taken.model.smoothed_tail().unwrap());
+    assert_eq!(untaken.smoothed_tail().unwrap(), want);
+}

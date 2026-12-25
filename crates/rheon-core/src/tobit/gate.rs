@@ -520,3 +520,7 @@ pub(super) fn gate_combined(
         (1.0 + bound.max(row)).sqrt()
     })
 }
+
+#[cfg(test)]
+#[path = "gate_tests.rs"]
+mod gate_tests;

@@ -8,7 +8,7 @@
 //! form they read (`error_inflation_form = "in_sample"` or `"per_row"`, and
 //! before 74 2.1.0's `inf` with it), so its existing groups and any group
 //! met after the load go on as they did, to the bit. The current fixture of
-//! the same case was built with the gate on the bound at `√2` and no floor,
+//! the same case was built with the start gate on the bound at `√2`,
 //! so the kept state cannot save its bytes: each loads, saves bytes that
 //! load back the same (tier (a)), holds the released form in each such
 //! spec's pins, and continues its frames to the bit, each such spec's

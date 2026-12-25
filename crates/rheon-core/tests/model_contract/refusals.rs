@@ -466,9 +466,9 @@ fn every_model_refuses_at_restore_a_configuration_its_new_refuses() {
         ),
         refused(
             Fm::new(fm_cfg()).unwrap(),
-            "init_std",
+            "init_scale",
             0.0.into(),
-            "init_std must be finite and above 0",
+            "init_scale must be finite and above 0",
         ),
         refused(
             Multinomial::new(multinomial_cfg()).unwrap(),
@@ -1141,8 +1141,8 @@ fn every_model_state_variant_is_probed_here() {
         "a ModelState variant has no contract probe"
     );
     // Each model's probes are in this file, found by its kind: the step
-    // against predict, and the contract probe, which runs `probe_with` and
-    // so rule 8's recursion (review S6: the roll call required only the
+    // against predict, and the contract probe, which runs `probe_with`
+    // or `probe_noisy` and so rule 8's recursion (review S6: the roll call required only the
     // first, so a model added without the second was never held to rule 8).
     let source = contract_source();
     let src = source.as_str();
@@ -1159,8 +1159,8 @@ fn every_model_state_variant_is_probed_here() {
         let body = fn_body(src, &contract)
             .unwrap_or_else(|| panic!("{variant}: add `#[test] {contract}` to this file"));
         assert!(
-            body.contains("probe_with("),
-            "{variant}: `{contract}` must run `probe_with`, which holds rule 8"
+            body.contains("probe_with(") || body.contains("probe_noisy("),
+            "{variant}: `{contract}` must run `probe_with` or `probe_noisy`, which hold rule 8"
         );
     }
 }

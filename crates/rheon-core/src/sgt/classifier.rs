@@ -3,7 +3,8 @@
 //! single logit tree) and multi-class softmax cross-entropy (`n_classes > 2`,
 //! one logit tree per class sharing the byte cap), with bounded dynamic
 //! quantization observers, exact Chan-Pébay gradient/Hessian statistics,
-//! one-sided `F_{1, W - 1}` split tests, and Newton leaf updates.
+//! one-sided `F_{1, n - 1}` tests, and Newton leaf updates. A constant factor
+//! on the weights changes nothing ([`crate::sgt`], "Units").
 //!
 //! **Portability and contracts.** Sigmoid and softmax probabilities call
 //! pure-Rust `libm::exp` because they compute per-row gradients and Hessians
@@ -19,7 +20,7 @@ use crate::model::{
     ModelState, OnlineModel, Reason, State, StateError, Step, all_usable, check_schema, usable,
 };
 use crate::sgt::{
-    DEFAULT_MAX_DEPTH, SgtTree, SgtTreeParams, sgt_obs_reserve, sgt_tree_struct_bytes,
+    DEFAULT_MAX_DEPTH, SgtLoss, SgtTree, SgtTreeParams, sgt_obs_reserve, sgt_tree_struct_bytes,
     validate_sgt_common,
 };
 
@@ -34,11 +35,11 @@ pub struct SgtClassifierCfg {
     /// Number of classes (`>= 2`; binary uses 1 logit tree, multi-class uses `C`
     /// softmax logit trees sharing `max_state_bytes`).
     pub n_classes: usize,
-    /// Significance level of the one-sided `F_{1, W - 1}` split/update test in
-    /// `(0, 1)` (default `1e-7`).
+    /// Significance level of the one-sided `F_{1, n - 1}` test of a leaf's step,
+    /// and of a split over the cuts scored, in `(0, 1)` (default `1e-7`).
     pub delta: f64,
-    /// Learned weight at a leaf between split/update attempts (`> 0`, finite;
-    /// default `200.0`).
+    /// Rows at a leaf between split/update attempts, counted by Kish's
+    /// `n = W^2 / W2` (`> 0`, finite; default `200.0`).
     pub grace_period: f64,
     /// Initial raw logit at the root leaf (finite; default `0.0`).
     pub init_pred: f64,
@@ -47,8 +48,8 @@ pub struct SgtClassifierCfg {
     /// L2 step regularization `lambda_value >= 0` in `-g_bar / (h_bar + lambda_value)`
     /// (default `0.1`).
     pub lambda_value: f64,
-    /// Split penalty `gamma >= 0` (`+ 2 * gamma / W` per binary split; default
-    /// `1.0`).
+    /// Split penalty `gamma >= 0`: a split must lower a row's log-loss by more
+    /// than `2 * gamma / n` (default `1.0`).
     pub gamma: f64,
     /// Initial dynamic quantization radius (`None` = adaptive per-feature
     /// root sizing; `Some(r)` with finite `r > 0` fixes the initial root bin
@@ -106,8 +107,9 @@ impl SgtClassifierCfg {
 
     /// Minimum bytes needed for one active root leaf per logit tree.
     pub fn min_state_bytes(&self) -> u64 {
-        let per_tree = sgt_tree_struct_bytes(self.n_features, 1, 0)
-            .saturating_add(sgt_obs_reserve(self.n_features, self.max_bins));
+        let per_tree = sgt_tree_struct_bytes(self.n_features, 1, 0).saturating_add(
+            sgt_obs_reserve(self.n_features, self.max_bins, self.n_classes > 2),
+        );
         SGT_CLF_HEADER_BYTES.saturating_add(per_tree.saturating_mul(self.n_trees() as u64))
     }
 
@@ -122,7 +124,12 @@ impl SgtClassifierCfg {
             n_features: self.n_features,
             delta: self.delta,
             grace_period: self.grace_period,
-            init_pred: self.init_pred,
+            init_pred: Some(self.init_pred),
+            loss: if self.n_classes == 2 {
+                SgtLoss::Logistic
+            } else {
+                SgtLoss::Softmax
+            },
             max_depth: self.max_depth.unwrap_or(DEFAULT_MAX_DEPTH),
             lambda_value: self.lambda_value,
             gamma: self.gamma,
@@ -152,7 +159,7 @@ impl SgtClassifierCfg {
             self.n_features,
             self.delta,
             self.grace_period,
-            self.init_pred,
+            Some(self.init_pred),
             self.max_depth,
             self.lambda_value,
             self.gamma,
@@ -171,7 +178,7 @@ impl SgtClassifierCfg {
 
 /// Numerically stable logistic sigmoid `1 / (1 + exp(-z))` via pure-Rust `libm`.
 #[inline]
-fn sigmoid(z: f64) -> f64 {
+pub(super) fn sigmoid(z: f64) -> f64 {
     if z >= 0.0 {
         if z > 709.0 {
             1.0
@@ -295,7 +302,7 @@ impl SgtClassifier {
     /// `max_bins` (`<= cfg.cap()`).
     pub fn reserved_bytes(&self) -> u64 {
         let tb = self.trees.iter().fold(0u64, |acc, t| {
-            acc.saturating_add(t.reserved_bytes(self.cfg.n_features, self.cfg.max_bins))
+            acc.saturating_add(t.reserved_bytes(self.cfg.tree_params()))
         });
         SGT_CLF_HEADER_BYTES.saturating_add(tb)
     }
@@ -335,8 +342,9 @@ impl SgtClassifier {
     fn apply_state_cap(&mut self, cap: Option<u64>) -> Result<(), String> {
         self.cfg.max_state_bytes = cap;
         let budget = self.cfg.per_tree_budget();
+        let p = self.cfg.tree_params();
         for tree in &mut self.trees {
-            tree.enforce_cap(self.cfg.n_features, self.cfg.max_bins, budget);
+            tree.enforce_cap(p, budget);
         }
         Ok(())
     }
@@ -388,14 +396,15 @@ impl SgtClassifier {
     }
 
     fn compute_probs(&self, x: &[f64], probs: &mut [f64]) {
+        let p = self.cfg.tree_params();
         if self.cfg.n_classes == 2 {
-            let p1 = sigmoid(self.trees[0].predict_raw(x));
+            let p1 = sigmoid(self.trees[0].predict_raw(x, p));
             probs[0] = 1.0 - p1;
             probs[1] = p1;
         } else {
             let mut logits = vec![0.0; self.cfg.n_classes];
             for (dst, tree) in logits.iter_mut().zip(&self.trees) {
-                *dst = tree.predict_raw(x);
+                *dst = tree.predict_raw(x, p);
             }
             softmax_into(&logits, probs);
         }

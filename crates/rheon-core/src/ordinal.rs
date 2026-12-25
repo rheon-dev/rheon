@@ -75,8 +75,11 @@
 //! to the penalized maximum likelihood fit of rows the model can produce
 //! (a row it gives a probability near 0 is taken once, at the exact step
 //! below, and never scored again, where the batch fit rescores it at every
-//! pass); under a half-life, to the maximum likelihood fit of the rows at
-//! their decayed weights, the prior faded from it (below).
+//! pass); under a half-life it follows the maximum likelihood fit of the rows
+//! at their decayed weights, the prior faded from it (below). It is one
+//! pass, so at a short half-life it is near that maximum and not at it: at 4
+//! classes and 10 features an excess log loss of 0.31 nats against the batch
+//! fit's 0.23 at a half-life of 5 rows, and 0.091 against 0.098 at 20.
 //!
 //! **The exact row step.** A row's score grows without bound as its class
 //! lies further in a tail under the probit and the cloglog -- the probit's
@@ -259,67 +262,115 @@
 //! forgets the oldest rows as a slide frees them, so the buffer never
 //! passes its room.
 //!
-//! **Serving** is split from the commit, and is `glm`'s gate, read at each
-//! row. A row is served where a batch fit has been installed, the learned
-//! rows place every class's share and every threshold's level to `max_se`
-//! (1 by default, `glm`'s), and every cut value at the row is placed to
-//! `max_se`; it is withheld as `not_identified` otherwise, and still
-//! learned. The leverage rules, the prior's share, the replay and the
-//! plateau are rules for the commit, about the one pass and the buffer, and
-//! do not decide what is served: as serving rules they withheld a fit of 6
-//! parameters until 256 to 1,024 rows that `glm` serves from row 8, at a
-//! log loss no better than the one they withheld, and the plateau served
-//! 63 parameters on 29 rows of weight for the stream's life, at three to
-//! ten times the class shares' log loss.
-//!
-//! *The levels*, read each row on the decayed class weights: with `w_c`
-//! the weight of class `c`, `w_j` that of the classes at or below threshold
-//! `j`, `W` all of it and `Σw²` the weights' squares, the effective counts
-//! `m = w W/Σw²` and `M = W²/Σw²` give each binomial, every class's own and
-//! every threshold's cumulative one, `glm`'s binomial level rule
-//!
-//! ```text
-//! 1/(m − ½) + 1/(M − m − ½) ≤ max_se²,       m, M − m > ½
-//! ```
-//!
-//! (the exact, trigamma, variance of the log-odds of the share), which no
-//! single row on one side meets. For the first and last class the two
-//! forms are one; for a middle class neither implies the other. A class
-//! listed that no row takes is not identified wherever it lies, its share
-//! the prior's alone (a gap `a_c` with no row in the class has its maximum
-//! at `−∞`, the log-odds of a binomial with no event), and every
-//! prediction is withheld for as long as none does, as `glm`'s binomial
-//! with no event is; a middle class was served at the prior's share of
-//! `10⁻⁴` when only the cumulative form was read. Where the start commits
-//! with such a class the bank says once which, and that a label that never
-//! takes it should not list it.
+//! **Serving** is split from the commit, and is read at each row. The
+//! probabilities and the class open and shut together: a row is served
+//! where a batch fit has been installed and what its probabilities are
+//! expected to cost is within `max_se² / 8` nats (`max_se` 1 by default,
+//! `glm`'s); it is withheld as `not_identified` otherwise, and still
+//! learned. The coefficients have a stricter test of their own. The
+//! leverage rules, the prior's share, the replay and the plateau are rules
+//! for the commit, about the one pass and the buffer, and do not decide what
+//! is served: as serving rules they withheld a fit of 6 parameters until 256
+//! to 1,024 rows that `glm` serves from row 8, at a log loss no better than
+//! the one they withheld, and the plateau served 63 parameters on 29 rows of
+//! weight for the stream's life, at three to ten times the class shares' log
+//! loss.
 //!
 //! *The cut values.* Each `θ_j − η` at the row has the gradient `a_j =
 //! (1_{0..=j}, 0, −x)` in linear gap coordinates `γ` (matching `(e_j, −x)` in
-//! `(θ, β)`), and its error is read as `glm` reads its linear
-//! predictor's, from the fit's information `H = G + P` at the fit,
+//! `(θ, β)`), and their covariance is read as `glm` reads its linear
+//! predictor's variance, from the fit's information `H = G + P` at the fit,
 //!
 //! ```text
-//! s_j² = u (r q_j + (1 − r) b_j'P b_j),    b_j = H⁻¹a_j,  q_j = a_j'b_j
-//! r = d/W,  u = Σw²/d,                      d = Σ λ^(2 age) w
+//! V_ij = u (r a_i'b_j + (1 − r) b_i'P b_j),    b_j = H⁻¹a_j
+//! r = d/W,  u = Σw²/d,                          d = Σ λ^(2 age) w
 //! ```
 //!
 //! the penalized fit's error averaged over the prior the penalty states:
 //! under decay the scores' covariance is `r G` (`glm`'s `ρ`) and the prior
 //! adds its squared bias whole, at the weights over their own size `u`, so
 //! no factor on every weight moves it (`u = r = 1` without decay at weights
-//! of 1). A
+//! of 1). `H` is read as the last step formed it, `P` at the fit before that
+//! step (as `glm`'s gate reads its last step's factor), so the gate costs
+//! `C` triangular solves a read, under decay `C − 1` more, and no factor of
+//! its own; a read whose state has moved since (a row that aged it without a
+//! step, a state loaded from a file) forms the same matrix from the state,
+//! to the bit. Factored at every read, it doubled a row's cost.
+//!
+//! *Their cost to the row.* The gradient of `ln p_c` over the cut values is
+//! `g_c = B_c e_c − A_c e_{c−1}` (`A_c = f(θ_{c−1} − η)/p_c`, `B_c = f(θ_c −
+//! η)/p_c`, a missing end's 0), so each pair's log-odds has the variance
+//! `s_ab² = (g_a − g_b)'V(g_a − g_b)`. With `π_c = max(w_c, R m/C) / Σ_c
+//! max(w_c, R m/C)` the class's share of the learned weight, the prior's own
+//! row under each, and over the pairs of classes
+//!
+//! ```text
+//! m = p_a + p_b,   ℓ = |ln p_a − ln p_b|,   t = max(ℓ − s_ab, 0)
+//! r = m² e^−t/(1 + e^−t)²,   c = max(p_a p_b, min(π_a, π_b) m)
+//! E_row   = ½ Σ_{a<b} (min(r, c) v_ab + r (s_ab² − v_ab))
+//! E_share = ½ Σ_{a<b} π_a π_b s̃_ab²
+//! ```
+//!
+//! `E_row` is the row's expected excess log loss, each pair weighed one
+//! standard error nearer to even odds, where the fitted probabilities of a
+//! thin fit are overconfident. `v_ab` is the part of `s_ab²` the thresholds
+//! have were the slopes known, `V` read from `H`'s and `P`'s threshold
+//! blocks alone: the classes' counts place that part, so it is weighed at
+//! most at the classes' share, and the shared slope's part never is
+//! (`class_risk.rs`). The thresholds come first in `H`, so its factor and
+//! its solves hold that block's already; it is read where a share can cap a
+//! pair (`p_a + p_b > 4 min(π_a, π_b)`). [`ClassSeGate::Probability`] holds it alone to `max_se²
+//! / 8`, and [`ClassSeGate::LogOdds`], the default, `E_share` too, so a row
+//! the features place sharply is withheld while its log-odds are unsure. A
 //! row that departs from a feature of no spread over the learned rows is
-//! withheld, as `glm`'s is: that slope's ridge `R m s_i` has no scale. `H`
-//! is read as the last step formed it, `P` at the fit before that step (as
-//! `glm`'s gate reads its last step's factor), so the gate costs `C`
-//! triangular solves a read, two more each under decay, and no factor of
-//! its own; a read whose state has moved since (a row that aged it without
-//! a step, a state loaded from a file) forms the same matrix from the
-//! state, to the bit. Factored at every read, it doubled a row's cost. A gap that
-//! forgets the rows withholds until they return; a decay that scales every
-//! weight alike moves neither a count nor an error, so a stationary stream
-//! once served stays served, but for a row far out on its features.
+//! withheld, as `glm`'s is: that slope's ridge `R m s_i` has no scale.
+//!
+//! *The link's scale.* `s̃_ab²` is `s_ab²` under the logit. Through the
+//! cumulative log-odds `A_c = h_{c−1} F_{c−1}S_{c−1}/p_c` and `B_c = h_c
+//! F_cS_c/p_c` with `h = f/(F S)`, where `F S/p` is bounded and `h` carries
+//! the link: 1 under the logit, near `|u|` in the probit's tails and near
+//! `e^u` in the cloglog's upper one. `E_row`'s weights bound `h²`; the
+//! shares do not, and read at the row they shut the soundest rows, where the
+//! lowest class is all but certain, and kept the worst. So `s̃²` reads each
+//! `h_j` at the stream's cumulative share `P_j = π_0 + … + π_j`, `k_j =
+//! f(F⁻¹(P_j))/(P_j(1 − P_j))`: [`ClassSeGate::LogOdds`] holds the error on
+//! the link's scale. A class deep in a tail then has log-odds less sure than
+//! the gate reads, by `h/k`: under the cloglog, at a cut value's standard
+//! error of 0.03, a class at `10⁻¹⁶` is known to a factor of 3.
+//!
+//! Holding each cut value and each class's share to `max_se` instead
+//! withheld every row while one class was rare or had stopped coming, though
+//! the rows' probabilities were sound: at 4 classes, the top one 0.1% of the
+//! rows, and a half-life of 100 rows it served 2.6% of rows, where this
+//! serves all of them at an excess log loss of 0.007. And the loss adds over
+//! the classes where a cut's own error does not, so at 8 classes, 10
+//! features and a half-life of 20 rows it served rows averaging 0.131 nats.
+//!
+//! *What it does not see* is a change of regime: a class's first rows after
+//! the fit has settled without it, or a signal that dies. A class listed
+//! that no row has taken is served at the share the prior gives it. Where
+//! the start commits with such a class the bank says once which, and that a
+//! label that never takes it should not list it.
+//!
+//! *The coefficients* are reported ([`Ordinal::reports`]) where a batch fit
+//! is installed and the learned rows place every class's share and every
+//! threshold's level: with `w_c` the weight of class `c`, `w_j` that of the
+//! classes at or below threshold `j`, `W` all of it and `Σw²` the weights'
+//! squares, the effective counts `m = w W/Σw²` and `M = W²/Σw²` give each
+//! binomial, every class's own and every threshold's cumulative one, `glm`'s
+//! binomial level rule
+//!
+//! ```text
+//! 1/(m − ½) + 1/(M − m − ½) ≤ max_se²,       m, M − m > ½
+//! ```
+//!
+//! (the exact, trigamma, variance of the log-odds of the share), which no
+//! single row on one side meets. For the first and last class the two forms
+//! are one; for a middle class neither implies the other. A class listed
+//! that no row takes is not identified wherever it lies, its share the
+//! prior's alone (a gap `a_c` with no row in the class has its maximum at
+//! `−∞`, the log-odds of a binomial with no event), so its thresholds are
+//! withheld for as long as none does.
 //!
 //! **The batch fit**: Newton's method in linear gap coordinates `γ` on the
 //! penalized log-likelihood `Σ_i v_i ln p_{y_i} + π`, its Hessian the rows'
@@ -425,18 +476,24 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::class_risk::{Class, ClassRisk, Variance, may_cap, shares_into};
 use crate::model::{ModelState, OnlineModel, Reason, State, StateError, Step, check_schema};
 use crate::refit_rule;
-use crate::{Decay, RefitStatus};
+use crate::{ClassSeGate, Decay, RefitStatus};
 
 mod fit;
+#[cfg(test)]
+mod gate_tests;
 mod link;
+mod pairs;
 
 pub(crate) use fit::probit_observed_mid;
 #[cfg(test)]
 mod mutant_tests;
 #[cfg(test)]
 mod prior_tests;
+#[cfg(test)]
+mod probe_tests;
 #[cfg(test)]
 mod recheck_tests;
 #[cfg(test)]
@@ -476,17 +533,21 @@ pub struct OrdinalCfg {
     /// KiB.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_state_bytes: Option<u64>,
-    /// The largest standard error at which a row is served, `glm`'s (the
-    /// module docs, *Serving*): of each cut value at the row, on the latent
-    /// scale, and of each class's share and threshold's level, on the
-    /// log-odds scale; above 0, `inf` no limit;
-    /// [`DEFAULT_ORDINAL_MAX_SE`] by default, absent from the file at it.
+    /// The gate's limit (the module docs, *Serving*): a row is served
+    /// where its expected excess log loss is at most `max_se² / 8`, what
+    /// two classes at even odds have at a log-odds' standard error of
+    /// `max_se`. Above 0, `inf` no limit; [`DEFAULT_ORDINAL_MAX_SE`] by
+    /// default, absent from the file at it.
     #[serde(
         default = "default_ordinal_max_se",
         skip_serializing_if = "is_default_ordinal_max_se",
         with = "crate::humanfloat::f64_or_tag"
     )]
     pub max_se: f64,
+    /// What the gate holds to that limit; absent from the file at its
+    /// default.
+    #[serde(default, skip_serializing_if = "ClassSeGate::is_default")]
+    pub se_gate: ClassSeGate,
 }
 
 /// The default `max_se`: `glm`'s.
@@ -512,6 +573,7 @@ impl Default for OrdinalCfg {
             offset: false,
             max_state_bytes: None,
             max_se: DEFAULT_ORDINAL_MAX_SE,
+            se_gate: ClassSeGate::LogOdds,
         }
     }
 }
@@ -570,9 +632,8 @@ impl OrdinalCfg {
         if self.max_se.is_nan() || self.max_se <= 0.0 {
             return Err(format!(
                 "{KIND}: max_se must be above 0, but it is {}. Set it to the largest standard \
-                 error at which the rows place each cut value at the row, each class's share \
-                 and each threshold's level for a prediction to be served, such as the default \
-                 {DEFAULT_ORDINAL_MAX_SE}, or to inf for no limit.",
+                 error of a log-odds, at even odds between two classes, at which a row is served, \
+                 such as the default {DEFAULT_ORDINAL_MAX_SE}, or to inf for no limit.",
                 self.max_se
             ));
         }
@@ -688,6 +749,9 @@ struct Work {
     ridge_old: Vec<f64>,
     kappa: Vec<f64>,
     kappa_old: Vec<f64>,
+    /// Each class's share of the learned weight, the gate's.
+    shares: Vec<f64>,
+    share_ratios: pairs::ShareRatios,
     exact: (Vec<f64>, Cats, Cats),
     /// Scratch for the second-order bias term (zero saved state, zero allocs
     /// in steady state).
@@ -717,6 +781,11 @@ struct SecondOrderWork {
     q_tmp: Vec<f64>,
     q_pre: Vec<f64>,
     p_quad: Vec<f64>,
+    /// The cut values' covariance at the row, packed: the gate's.
+    v_cov: Vec<f64>,
+    /// The same were the slopes known, and the columns it is formed from.
+    v_lev: Vec<f64>,
+    lev_mat: Vec<f64>,
     v_cut: Vec<f64>,
     dv_cut: Vec<f64>,
     gam: Vec<f64>,
@@ -937,18 +1006,18 @@ impl Ordinal {
         self.start.done
     }
 
-    /// Whether the fit may be served at some row (the module docs,
-    /// *Serving*): a batch fit is installed, and the learned rows place
-    /// every class's share and every threshold's level to `max_se`. A row
-    /// is served where, beside this, every cut value's standard error at it
-    /// is at most `max_se` ([`Ordinal::gate_passes`]).
+    /// Whether the coefficients are reported (the module docs, *Serving*):
+    /// a batch fit is installed, and the learned rows place every class's
+    /// share and every threshold's level to `max_se`. The probabilities
+    /// have a gate of their own, read at each row ([`Ordinal::gate_passes`]).
     pub fn reports(&self) -> bool {
         self.start.installed && levels_placed(&self.class_w, self.class_w2, self.cfg.max_se)
     }
 
     /// `Some(c)`, the first class no learned row has taken, where the start
     /// committed with it so, once: said by the bank as a notice naming the
-    /// remedy. Every row is withheld while no row takes it.
+    /// remedy. Its probability is the prior's, and the coefficients are
+    /// withheld, while no row takes it.
     pub fn take_class_notice(&mut self) -> Option<usize> {
         if !std::mem::take(&mut self.class_notice) {
             return None;
@@ -1049,13 +1118,10 @@ impl Ordinal {
         let nc = self.cfg.n_classes;
         pred.clear();
         pred.resize(1 + nc, f64::NAN);
-        if !self.reports() || !self.kish.meets(0, self.w_label, floor) {
+        if !self.start.installed || !self.kish.meets(0, self.w_label, floor) {
             return true;
         }
         let (xf, o) = split(&self.cfg, x);
-        if !self.gate_passes(xf, w) {
-            return false;
-        }
         let q = self.cfg.n_thresholds();
         fit::thresholds_into(&self.params[..q], &mut w.theta);
         let eta = xf
@@ -1063,6 +1129,9 @@ impl Ordinal {
             .zip(&self.params[q..])
             .fold(o, |s, (a, b)| s + a * b);
         w.cats.eval(self.cfg.link, &w.theta, eta);
+        if !self.gate_passes(xf, w) {
+            return false;
+        }
         let mut best = 0;
         for c in 0..nc {
             pred[1 + c] = w.cats.p[c];
@@ -1074,20 +1143,23 @@ impl Ordinal {
         true
     }
 
-    /// `glm`'s gate at the row (the module docs, *Serving*): every cut
-    /// value `θ_j − x'β`'s standard error at `x`, read from the fit's
+    /// Whether the row's probabilities are served (the module docs,
+    /// *Serving*), read where the row's classes stand in `w.cats`. The cut
+    /// values' `θ_j − η` covariance at `x` is read from the fit's
     /// information `H = G + P` (`P` at [`Ordinal::step_at`], the matrix the
-    /// last step factored) as `glm` reads its index's,
+    /// last step factored) as `glm` reads its index's variance,
     ///
     /// ```text
-    /// s_j² = u (r q_j + (1 − r) b_j'P b_j),   b_j = H⁻¹a_j,  q_j = a_j'b_j,  a_j = (e_j, −x)
+    /// V_ij = u (r a_i'b_j + (1 − r) b_i'P b_j),   b_j = H⁻¹a_j,  a_j = (e_j, −x)
     /// ```
     ///
     /// with `r = d/W` and `u = Σw²/d` (`d` the learned weights with their
-    /// decay squared), is at most `max_se`; and `x` does not depart from a
-    /// feature of no spread over the learned rows, whose slope has no
-    /// scale (its ridge `R m s_i` is 0 in the limit, so such a row reads
-    /// `∞`).
+    /// decay squared); each pair of classes' log-odds has its variance from
+    /// it ([`pairs::log_odds_variance`]), and [`ClassRisk`] holds what they
+    /// cost the row's probabilities to `max_se² / 8`. A row that departs
+    /// from a feature of no spread over the learned rows is withheld: that
+    /// slope has no scale (its ridge `R m s_i` is 0 in the limit, so such a
+    /// row reads `∞`).
     fn gate_passes(&self, xf: &[f64], w: &mut Work) -> bool {
         let cut = self.cfg.max_se;
         if cut == f64::INFINITY {
@@ -1117,13 +1189,13 @@ impl Ordinal {
         let unit = self.unit();
         let link = self.cfg.link;
         Self::ridge_into(&self.cfg, unit, &self.mean, &self.spread, &mut w.ridge);
-        let at = if self.step_at.is_empty() {
+        let read_at = if self.step_at.is_empty() {
             &self.params
         } else {
             &self.step_at
         };
-        fit::thresholds_into(&at[..q], &mut w.theta);
-        let beta = &at[q..];
+        fit::thresholds_into(&read_at[..q], &mut w.theta);
+        let beta = &read_at[q..];
         Self::kappa_into(&self.cfg, unit, &self.class_w, 1.0, &mut w.kappa);
         let prior = Prior {
             kappa: &w.kappa,
@@ -1135,38 +1207,137 @@ impl Ordinal {
         };
         if !w.read_ok {
             w.h.clone_from(&self.gram);
-            prior.info_into(link, &w.theta, beta, &mut w.cats, &mut w.h);
+            prior.info_into(link, &w.theta, beta, &mut w.so.cats, &mut w.h);
             if !fit::factor(&w.h, m, &mut w.read_l) {
                 return false;
             }
             w.read_ok = true;
         }
-        let need = cut * cut;
-        // `L⁻¹(0, −x)`, shared by every threshold's `a_j`.
+        // `U = L⁻¹[a_0 … a_{q−1}]`. In gap coordinates `γ`, `Tᵀ a_j =
+        // (1_{0..=j}, 0, −x)`: the unit columns are solved apart, then
+        // summed onto `L⁻¹(0, −x)`, which every cut shares.
         w.d.clear();
         w.d.resize(q, 0.0);
         w.d.extend(xf.iter().map(|v| -v));
         fit::forward(&w.read_l, &mut w.d);
+        let so = &mut w.so;
+        so.u_mat.clear();
+        so.u_mat.resize(q * m, 0.0);
         for j in 0..q {
-            // In gap coordinates `γ`, `Tᵀ a_j = (1_{0..=j}, 0, −x)`.
-            w.g.clear();
-            w.g.resize(m, 0.0);
-            w.g[..=j].fill(1.0);
-            fit::forward(&w.read_l, &mut w.g);
-            for (a, b) in w.g.iter_mut().zip(&w.d) {
-                *a += b;
+            so.u_mat[j * m + j] = 1.0;
+        }
+        fit::half_solve_cols(
+            &w.read_l,
+            &mut so.u_mat,
+            m,
+            fit::Half::Forward,
+            &mut so.lanes,
+        );
+        for col in so.u_mat.chunks_exact_mut(m) {
+            for (v, sum) in col.iter_mut().zip(&mut w.d) {
+                *sum += *v;
+                *v = *sum;
             }
-            let qj: f64 = w.g.iter().map(|v| v * v).sum();
-            let s2 = if rho >= 1.0 {
-                qj
-            } else {
-                fit::backward(&w.read_l, &mut w.g);
-                let bpb = prior.quad(link, &w.theta, beta, &mut w.cats, &w.g);
-                rho * qj + (1.0 - rho) * bpb
-            };
-            let read = u * s2;
-            if read.is_nan() || read > need {
-                return false;
+        }
+        so.v_cov.clear();
+        so.v_cov.resize(q * (q + 1) / 2, 0.0);
+        for i in 0..q {
+            for j in 0..=i {
+                let (ui, uj) = (&so.u_mat[i * m..(i + 1) * m], &so.u_mat[j * m..(j + 1) * m]);
+                so.v_cov[at(i, j)] = ui.iter().zip(uj).map(|(a, b)| a * b).sum();
+            }
+        }
+        let nc = self.cfg.n_classes;
+        let floor = Self::prior_rows(&self.cfg, unit) / nc as f64;
+        shares_into(&self.class_w, floor, &mut w.shares);
+        // The cuts' covariance were the slopes known, from `H`'s block of the
+        // thresholds alone: they come first, so its factor is `L`'s first
+        // rows and its solves the first numbers of these.
+        // Read where the share can cap a pair.
+        let levels = may_cap(&w.cats.p, &w.shares);
+        if levels {
+            so.lev_mat.clear();
+            so.lev_mat.resize(q * m, 0.0);
+            for (lev, col) in so.lev_mat.chunks_exact_mut(m).zip(so.u_mat.chunks_exact(m)) {
+                lev[..q].copy_from_slice(&col[..q]);
+            }
+            so.v_lev.clear();
+            for i in 0..q {
+                for j in 0..=i {
+                    let (ui, uj) = (&so.lev_mat[i * m..i * m + q], &so.lev_mat[j * m..j * m + q]);
+                    so.v_lev.push(ui.iter().zip(uj).map(|(a, b)| a * b).sum());
+                }
+            }
+            if rho < 1.0 {
+                for lev in so.lev_mat.chunks_exact_mut(m) {
+                    fit::backward(&w.read_l[..q * (q + 1) / 2], &mut lev[..q]);
+                }
+                prior.bilinear(
+                    link,
+                    &w.theta,
+                    beta,
+                    &mut so.cats,
+                    &so.lev_mat,
+                    m,
+                    &mut so.bilin,
+                    &mut so.p_quad,
+                );
+                for (v, bias) in so.v_lev.iter_mut().zip(&so.p_quad) {
+                    *v = rho * *v + (1.0 - rho) * bias;
+                }
+            }
+        }
+        if rho < 1.0 {
+            fit::half_solve_cols(
+                &w.read_l,
+                &mut so.u_mat,
+                m,
+                fit::Half::Backward,
+                &mut so.lanes,
+            );
+            prior.bilinear(
+                link,
+                &w.theta,
+                beta,
+                &mut so.cats,
+                &so.u_mat,
+                m,
+                &mut so.bilin,
+                &mut so.p_quad,
+            );
+            for (v, bias) in so.v_cov.iter_mut().zip(&so.p_quad) {
+                *v = rho * *v + (1.0 - rho) * bias;
+            }
+        }
+        let mut risk = ClassRisk::new(cut, self.cfg.se_gate);
+        let class = |c: usize| Class {
+            p: w.cats.p[c],
+            share: w.shares[c],
+        };
+        // The logit's factor is 1 at every row, so its two variances are one.
+        let by_link = self.cfg.se_gate == ClassSeGate::LogOdds && link != OrdinalLink::Logit;
+        if by_link {
+            w.share_ratios.read(link, &w.cats, &w.shares);
+        }
+        let own = (&w.cats.a[..], &w.cats.b[..]);
+        let at_shares = (&w.share_ratios.lo[..], &w.share_ratios.hi[..]);
+        for b in 1..nc {
+            for a in 0..b {
+                let gap = (w.cats.logp[a] - w.cats.logp[b]).abs();
+                let var = |r, cov| u * pairs::log_odds_variance(&w.cats, r, cov, a, b);
+                let row = var(own, &w.so.v_cov);
+                let share = if by_link {
+                    var(at_shares, &w.so.v_cov)
+                } else {
+                    row
+                };
+                // Two equal weights can round apart where no share caps.
+                let level = || {
+                    if levels { var(own, &w.so.v_lev) } else { 0.0 }
+                };
+                if !risk.add(class(a), class(b), gap, Variance { row, share }, level) {
+                    return false;
+                }
             }
         }
         true
@@ -2205,8 +2376,8 @@ const LEVEL_SE_CUT: f64 = 0.25;
 ///
 /// so a class or a threshold with no row on one side, or a single event,
 /// is never placed: a class listed that no row takes, first, middle or
-/// last, withholds the fit for as long as no row takes it, its share the
-/// prior's alone (`glm`'s binomial with no event is not identified for its
+/// last, withholds the coefficients for as long as no row takes it, its
+/// share the prior's alone (`glm`'s binomial with no event is not identified for its
 /// life).
 fn levels_placed(class_w: &[f64], w2: f64, cut: f64) -> bool {
     let total: f64 = class_w.iter().sum();
@@ -2281,10 +2452,10 @@ fn leverage(prob: &Problem<'_>, params: &[f64], l: &[f64]) -> Option<refit_rule:
 }
 
 impl OnlineModel for Ordinal {
-    /// The start's wait: the rows do not yet determine the fit.
+    /// The start's wait: no batch fit is installed.
     #[inline]
     fn own_reason(&self) -> Reason {
-        if self.reports() {
+        if self.start.installed {
             Reason::None
         } else {
             Reason::NotIdentified
@@ -2309,8 +2480,8 @@ impl OnlineModel for Ordinal {
         self.kish.counts_into(&[self.w_label], out)
     }
 
-    fn hold_row_age(&mut self, age: f64) {
-        self.row_age.hold(age);
+    fn hold_row_age(&mut self, age: f64, clock: f64) {
+        self.row_age.hold(age, clock);
     }
 
     fn step_row_into(
