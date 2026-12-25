@@ -983,7 +983,7 @@ fn the_span_is_of_the_standardized_rows() {
 fn series_apart_from_the_factors_carry_no_loading() {
     // Columns of the 8 x 8 Hadamard matrix: mean 0, orthogonal to each other.
     let h = |c: usize, t: usize| {
-        if (c & t).count_ones() % 2 == 0 {
+        if (c & t).count_ones().is_multiple_of(2) {
             1.0
         } else {
             -1.0
