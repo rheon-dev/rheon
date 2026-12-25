@@ -200,6 +200,7 @@ pub(crate) fn clip_to_nonzero_span(nz: &[NzObs], obs: &[GaussianObs], w2: &[f64]
     {
         return x;
     }
+    super::switches::nz_clamp();
     let (mut classes, mut w2_nz) = (0u32, 0.0);
     for ((z, o), &w2c) in nz.iter().zip(obs).zip(w2) {
         if z.n > 0.0 {

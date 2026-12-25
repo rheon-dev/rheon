@@ -1,54 +1,8 @@
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:81:5: replace pooled_mean_sd -> Option<(f64, f64)> with None
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:81:5: replace pooled_mean_sd -> Option<(f64, f64)> with Some((0.0, 0.0))
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:81:5: replace pooled_mean_sd -> Option<(f64, f64)> with Some((0.0, 1.0))
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:81:5: replace pooled_mean_sd -> Option<(f64, f64)> with Some((0.0, -1.0))
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:81:5: replace pooled_mean_sd -> Option<(f64, f64)> with Some((1.0, 0.0))
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:81:5: replace pooled_mean_sd -> Option<(f64, f64)> with Some((1.0, 1.0))
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:81:5: replace pooled_mean_sd -> Option<(f64, f64)> with Some((1.0, -1.0))
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:81:5: replace pooled_mean_sd -> Option<(f64, f64)> with Some((-1.0, 0.0))
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:81:5: replace pooled_mean_sd -> Option<(f64, f64)> with Some((-1.0, 1.0))
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:81:5: replace pooled_mean_sd -> Option<(f64, f64)> with Some((-1.0, -1.0))
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:153:28: replace * with + in clip_to_pooled_span
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:153:28: replace * with / in clip_to_pooled_span
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:166:5: replace is_exact -> bool with true
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:166:5: replace is_exact -> bool with false
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:166:31: replace * with + in is_exact
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:166:31: replace * with / in is_exact
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:168:43: replace < with == in is_exact
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:168:43: replace < with > in is_exact
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:168:43: replace < with <= in is_exact
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:168:53: replace - with + in is_exact
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:168:53: replace - with / in is_exact
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:174:5: replace clamp_to -> f64 with 0.0
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:174:5: replace clamp_to -> f64 with 1.0
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:174:5: replace clamp_to -> f64 with -1.0
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:174:26: replace - with + in clamp_to
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:174:26: replace - with / in clamp_to
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:174:39: replace + with - in clamp_to
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:174:39: replace + with * in clamp_to
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:192:5: replace clip_to_nonzero_span -> f64 with 0.0
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:192:5: replace clip_to_nonzero_span -> f64 with 1.0
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:192:5: replace clip_to_nonzero_span -> f64 with -1.0
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:197:60: replace * with + in clip_to_nonzero_span
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:197:60: replace * with / in clip_to_nonzero_span
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:197:44: replace * with + in clip_to_nonzero_span
 crates/rheon-core/src/hoeffding_tree_classifier/split.rs:197:44: replace * with / in clip_to_nonzero_span
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:197:29: replace * with + in clip_to_nonzero_span
 crates/rheon-core/src/hoeffding_tree_classifier/split.rs:197:29: replace * with / in clip_to_nonzero_span
 crates/rheon-core/src/hoeffding_tree_classifier/split.rs:197:51: replace - with + in clip_to_nonzero_span
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:197:51: replace - with / in clip_to_nonzero_span
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:198:16: replace - with + in clip_to_nonzero_span
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:198:16: replace - with / in clip_to_nonzero_span
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:199:80: replace && with || in clip_to_nonzero_span
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:199:45: replace && with || in clip_to_nonzero_span
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:199:27: replace && with || in clip_to_nonzero_span
 crates/rheon-core/src/hoeffding_tree_classifier/split.rs:199:20: replace < with == in clip_to_nonzero_span
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:199:20: replace < with > in clip_to_nonzero_span
 crates/rheon-core/src/hoeffding_tree_classifier/split.rs:199:20: replace < with <= in clip_to_nonzero_span
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:199:16: replace * with + in clip_to_nonzero_span
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:199:16: replace * with / in clip_to_nonzero_span
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:199:11: replace * with + in clip_to_nonzero_span
-crates/rheon-core/src/hoeffding_tree_classifier/split.rs:199:11: replace * with / in clip_to_nonzero_span
 crates/rheon-core/src/hoeffding_tree_classifier/split.rs:199:50: replace > with == in clip_to_nonzero_span
 crates/rheon-core/src/hoeffding_tree_classifier/split.rs:199:50: replace > with < in clip_to_nonzero_span
 crates/rheon-core/src/hoeffding_tree_classifier/split.rs:199:50: replace > with >= in clip_to_nonzero_span
