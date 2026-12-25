@@ -378,3 +378,172 @@ fn two_series_are_the_fewest_taken() {
         assert!(e.contains("at least 2 series"), "{n}: {e}");
     }
 }
+
+/// A one-factor model of three series, started on a common factor.
+fn started(cfg: DynamicFactorCfg) -> DynamicFactor {
+    let mut m = DynamicFactor::new(cfg).unwrap();
+    for y in common_factor_rows(400) {
+        m.step(&[], &opt(&y), 1.0, 1.0);
+    }
+    assert!(m.started(), "the start is accepted on a common factor");
+    m
+}
+
+/// The M-step's new origin and scale of the factors are applied to every
+/// block of the filtered state, the lag block with the current one:
+/// `c a' = a − δ` and `c² P' = P` with `c C` and `δ` the M-step's.
+#[test]
+fn the_m_step_moves_the_lag_block_with_the_current_one() {
+    let m = started(cfg(3, 1, 1, true));
+    let s = m.cfg.shape();
+    let mut after = m.clone();
+    // One heavy row added to the sums, so that the M-step moves the factors'
+    // scale: the filter is unmoved until it does.
+    let y = [3.0, -2.0, 1.5];
+    let (a, p, prm) = (after.a.clone(), after.p.clone(), after.prm.clone());
+    after.stats.add(&s, 40.0, &y, &a, &p, &prm);
+    let mut w = em::Work::default();
+    assert!(after.maximize(&s, &mut w, &mut Default::default()));
+    let (c, delta) = (w.rot.c()[0], w.delta[0]);
+    assert!((c - 1.0).abs() > 1e-6, "the scale moved: {c}");
+    for k in 0..2 {
+        let (got, want) = (c * after.a[k], m.a[k] - delta);
+        assert!(
+            (got - want).abs() <= 1e-12 * (1.0 + want.abs()),
+            "block {k}"
+        );
+        for j in 0..2 {
+            let (got, want) = (c * c * after.p[k * 2 + j], m.p[k * 2 + j]);
+            assert!((got - want).abs() <= 1e-12 * want.abs(), "P[{k},{j}]");
+        }
+    }
+}
+
+/// The smoothed factors are withheld while the weight before the row is
+/// under `min_weight`, and from the row where it reaches it they are shown.
+#[test]
+fn smoothed_factors_wait_for_the_floor_too() {
+    let mut m = DynamicFactor::new(DynamicFactorCfg {
+        params: Some(given()),
+        smooth_lag: Some(1),
+        min_weight: 3.0,
+        ..cfg(3, 1, 1, true)
+    })
+    .unwrap();
+    let mut sm = crate::Smoothed::default();
+    for (i, y) in rows(6).iter().enumerate() {
+        let out = m.step(&[], &opt(y), 1.0, 1.0);
+        assert!(m.smoothed_into(&mut sm));
+        // Row 0 has nothing to smooth; rows under the floor show nothing.
+        let shown = i >= 3;
+        assert_eq!(out.pred[4].is_finite(), shown, "row {i}");
+        assert_eq!(sm.emitted, [shown], "row {i}");
+    }
+}
+
+/// The bytes the model is counted at are its state's, and it names what it
+/// reads and reports: the series, no features, a prediction and a factor
+/// each, and with a smoother a smoothed factor more.
+#[test]
+fn the_model_names_its_bytes_and_its_shape() {
+    let m = DynamicFactor::new(cfg(3, 1, 1, true)).unwrap();
+    assert_eq!(m.grown_bytes(), Some(m.state_bytes()));
+    assert_eq!((m.n_targets(), m.n_features(), m.n_outputs()), (3, 0, 4));
+    let s = DynamicFactor::new(DynamicFactorCfg {
+        smooth_lag: Some(2),
+        ..cfg(3, 1, 1, true)
+    })
+    .unwrap();
+    assert_eq!(s.n_outputs(), 5);
+    let mut w = Vec::new();
+    assert!(s.target_n_eff_into(&mut w));
+    assert_eq!(w, [0.0; 3]);
+    let mut m = given_model();
+    m.step(&[], &[Some(1.0), None, Some(2.0)], 1.0, 0.5);
+    assert!(m.target_n_eff_into(&mut w));
+    assert_eq!(w, [0.5, 0.0, 0.5]);
+}
+
+/// A bank's read at a floor of its own is the model's read at that floor,
+/// settled or not.
+#[test]
+fn a_read_at_a_floor_is_the_read_at_min_weight_of_that_floor() {
+    let mut m = given_model();
+    for y in rows(5) {
+        m.step(&[], &opt(&y), 1.0, 1.0);
+    }
+    let y = opt(&rows(1)[0]);
+    let want = m.predict_with(&[], &y, 1.0);
+    for floor in [0.0, 6.0] {
+        let want = if floor > 5.0 {
+            Vec::from([f64::NAN; 4])
+        } else {
+            want.pred.clone()
+        };
+        let a = m.predict_with_floor(&[], &y, 1.0, floor);
+        let b = m.predict_settled_with_floor(&[], &y, 1.0, floor);
+        for (got, what) in [(a, "floor"), (b, "settled")] {
+            assert_eq!(got.n_eff, 5.0, "{what}");
+            let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+            assert_eq!(bits(&got.pred), bits(&want), "{what} at {floor}");
+        }
+    }
+}
+
+/// A saved state restores, and one whose parameters, buffer or smoother are
+/// not of its shape is refused, each alone.
+#[test]
+fn a_saved_state_of_the_wrong_shape_is_refused_each_way_alone() {
+    let refused = |m: &DynamicFactor, edit: &dyn Fn(&mut DynamicFactor), what: &str| {
+        let mut bad = m.clone();
+        edit(&mut bad);
+        let e = DynamicFactor::restore(&bad.state()).expect_err(what);
+        assert!(e.to_string().contains("wrong shape"), "{what}: {e}");
+    };
+    let mut fixed = given_model();
+    for y in rows(5) {
+        fixed.step(&[], &opt(&y), 1.0, 1.0);
+    }
+    DynamicFactor::restore(&fixed.state()).unwrap();
+    refused(&fixed, &|m| _ = m.prm.lam.pop(), "a loading short");
+    refused(&fixed, &|m| _ = m.prm.mu.pop(), "an intercept short");
+    refused(&fixed, &|m| _ = m.prm.s2.pop(), "a variance short");
+    refused(&fixed, &|m| _ = m.prm.tr.pop(), "a transition short");
+    refused(
+        &fixed,
+        &|m| m.start = Some(start::Start::new()),
+        "a start at given parameters",
+    );
+    // Five series buffering, the rows eight numbers each.
+    let mut waiting = DynamicFactor::new(cfg(5, 1, 1, true)).unwrap();
+    for y in rows(6) {
+        let y: Vec<Option<f64>> = [y[0], y[1], y[2], y[0], y[1]].map(Some).to_vec();
+        waiting.step(&[], &y, 1.0, 1.0);
+    }
+    DynamicFactor::restore(&waiting.state()).unwrap();
+    refused(
+        &waiting,
+        &|m| m.start.as_mut().unwrap().rows.extend([0.0; 2]),
+        "a buffer not whole rows",
+    );
+    refused(
+        &waiting,
+        &|m| m.cfg.max_state_bytes = Some(m.cfg.fixed_bytes().unwrap() + 4 * 8 * 8),
+        "a buffer past the cap's rows",
+    );
+    let smoothed = started(DynamicFactorCfg {
+        smooth_lag: Some(2),
+        ..cfg(3, 1, 1, true)
+    });
+    DynamicFactor::restore(&smoothed.state()).unwrap();
+    refused(
+        &smoothed,
+        &|m| m.ring.as_mut().unwrap().lag = 3,
+        "a ring of another lag",
+    );
+    refused(
+        &smoothed,
+        &|m| m.ring.as_mut().unwrap().slots[0].c.push(0.0),
+        "a slot not of the state's size",
+    );
+}
