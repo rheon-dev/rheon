@@ -2,7 +2,6 @@
 //! take a state past its bound, before any of it is learned.
 
 use super::*;
-use polars::prelude::*;
 
 fn spec(text: &str) -> Spec {
     serde_json::from_str(text).unwrap_or_else(|e| panic!("{text}: {e}"))

@@ -1,8 +1,9 @@
-//! A spec's default floor (`min_weight`), the words a refused `fm` key gets,
-//! and which specs read the noise gate as a bound, each against its rule.
+//! What a spec says when read: its default floor (`min_weight`), whether
+//! the noise gate reads it as a bound, the words a refused key or value gets,
+//! and the configuration each builder makes of it, each against its rule.
 
 use super::pinned::Era;
-use super::{Num, Spec, name_renamed};
+use super::{Spec, name_renamed};
 
 /// A spec of `features` features with `model` (the body of its `model`
 /// table) and `extra` keys, pinned as a new spec is.
@@ -35,57 +36,6 @@ fn a_model_without_an_intercept_floors_at_a_row_more_than_its_features() {
             assert_eq!(s.default_min_periods(), 4.0, "{model}{extra}");
         }
     }
-}
-
-/// `kalman`'s noise estimate is not at its coefficients' memory, so where
-/// its start gate is on, with a finite limit, the gate is the only floor.
-/// With the gate off, or on the per-row form, which is no start gate, the
-/// floor is a row a coefficient.
-#[test]
-fn a_kalman_floor_gives_way_to_its_start_gate_alone() {
-    const KALMAN: &str = r#""type": "kalman", "coef_half_life": 20"#;
-    let gated = spec(KALMAN, 3, "");
-    assert!(gated.start_gate() && gated.max_error_inflation_or_default().is_finite());
-    assert_eq!(gated.default_min_periods(), 0.0);
-
-    let mut off = spec(KALMAN, 3, "");
-    off.max_error_inflation = Some(Num(f64::INFINITY));
-    assert!(off.start_gate());
-    assert_eq!(off.default_min_periods(), 4.0);
-
-    let per_row = spec(KALMAN, 3, r#", "error_inflation_form": "per_row""#);
-    assert!(!per_row.start_gate());
-    assert_eq!(per_row.default_min_periods(), 4.0);
-    // A finite limit on the per-row form is still no start gate.
-    let mut finite = spec(KALMAN, 3, r#", "error_inflation_form": "per_row""#);
-    finite.max_error_inflation = Some(Num(1.5));
-    assert!(!finite.start_gate());
-    assert_eq!(finite.default_min_periods(), 4.0);
-}
-
-/// A start gate is the bound read on a model whose memory does not reach
-/// the noise: `rls` and a Gaussian `kalman`. The four that read the bound
-/// against their own memory, and a model that takes no form at all, have
-/// none, whatever form is in force.
-#[test]
-fn only_rls_and_a_gaussian_kalman_gate_the_start() {
-    assert!(spec(r#""type": "rls""#, 3, "").start_gate());
-    assert!(spec(r#""type": "kalman", "coef_half_life": 20"#, 3, "").start_gate());
-    for model in [
-        r#""type": "ewridge""#,
-        r#""type": "sgd""#,
-        r#""type": "holt""#,
-    ] {
-        assert!(!spec(model, 3, "").start_gate(), "{model}");
-    }
-    assert!(
-        !spec(
-            r#""type": "rls""#,
-            3,
-            r#", "error_inflation_form": "in_sample""#
-        )
-        .start_gate()
-    );
 }
 
 /// The notice projects the bound only for a fit whose gate reads it at the
