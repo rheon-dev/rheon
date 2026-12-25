@@ -449,3 +449,30 @@ fn a_moved_spread_is_never_negative() {
     s.moved(ScoreMove { v: 1.0, g: 0.0 });
     assert_eq!(s.g_var2, 0.0);
 }
+
+/// A side of one effective row has no spread of its own to be tested with,
+/// however far its value.
+#[test]
+fn one_effective_row_is_no_change() {
+    let many = fed(&[
+        (0.0, 1.0, 1.0),
+        (0.1, 1.0, 1.0),
+        (-0.1, 1.0, 1.0),
+        (0.05, 1.0, 1.0),
+    ]);
+    let one = fed(&[(100.0, 1.0, 3.0)]);
+    assert!(!one.differs(&many, 0.5));
+    assert!(!many.differs(&one, 0.5));
+    assert!(fed(&[(100.0, 1.0, 1.0), (100.1, 1.0, 1.0)]).differs(&many, 0.5));
+}
+
+/// Two constants differ or do not, whatever their rows' weights: here the two
+/// together are fewer than two effective rows, which pools no variance.
+#[test]
+fn two_constants_are_told_apart_without_a_variance() {
+    let heavy = fed(&[(1.0, 1.0, 10.0), (1.0, 1.0, 1.0)]);
+    let light = |g: f64| fed(&[(g, 1.0, 1e-3), (g, 1.0, 1e-3)]);
+    assert!(heavy.differs(&light(2.0), 0.5));
+    assert!(light(2.0).differs(&heavy, 0.5));
+    assert!(!heavy.differs(&light(1.0), 0.5));
+}
