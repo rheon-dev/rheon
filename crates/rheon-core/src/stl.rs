@@ -651,5 +651,8 @@ impl Mstl {
 }
 
 #[cfg(test)]
+#[path = "stl_mutant_tests.rs"]
+mod mutant_tests;
+#[cfg(test)]
 #[path = "stl_tests.rs"]
 mod tests;

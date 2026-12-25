@@ -372,6 +372,23 @@ struct Ring {
     stamp: VecDeque<Stamp>,
 }
 
+impl Ring {
+    /// Target `j`'s rows, of `m`, as `(x, y, w)`: sorted by `(x, y)` with
+    /// the older first among equals.
+    fn sorted(&self, m: usize, j: usize) -> Vec<(f64, f64, f64)> {
+        let mut rows: Vec<(f64, f64, f64)> = (0..self.x.len())
+            .filter(|&i| !self.y[i * m + j].is_nan())
+            .map(|i| (self.x[i], self.y[i * m + j], self.w[i]))
+            .collect();
+        rows.sort_by(|a, b| {
+            (a.0, a.1)
+                .partial_cmp(&(b.0, b.1))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        rows
+    }
+}
+
 /// Where the clock stands: the one span clock ([`Place`]), whose summed
 /// clock is the decay's, and the decay's origin on it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -518,6 +535,8 @@ impl Isotonic {
             .place
             .handed()
             .filter(|&s| self.oldest_has_left(s))?;
+        #[cfg(test)]
+        TRIMMED_COPIES.with(|c| c.set(c.get() + 1));
         let mut at = self.clone();
         at.trim(s);
         Some(at)
@@ -805,6 +824,39 @@ impl Isotonic {
         out
     }
 
+    /// Each target's weights under a clock window read again from the
+    /// ring, where its rows are the ring's. 2.2.0 and earlier put a late row
+    /// after the younger rows equal to it in `(x, y)`, and so took a younger
+    /// row's weight out when the older left; the ring has each row's own.
+    fn weights_from_ring(&mut self) {
+        let m = self.cfg.n_targets;
+        let Some(r) = self
+            .ring
+            .as_ref()
+            .filter(|_| self.cfg.window_clock.is_some())
+        else {
+            return;
+        };
+        if r.w.len() != r.x.len() || r.y.len() != r.x.len() * m {
+            return;
+        }
+        for (j, t) in self.targets.iter_mut().enumerate().take(m) {
+            let rows = r.sorted(m, j);
+            let same = rows.len() == t.x.len()
+                && t.x.len() == t.v.len()
+                && t.x.len() == t.w.len()
+                && rows
+                    .iter()
+                    .zip(t.x.iter().zip(&t.v))
+                    .all(|(row, (x, v))| row.0 == *x && row.1 == *v);
+            if same {
+                for (i, (x, y, w)) in rows.into_iter().enumerate() {
+                    (t.x[i], t.v[i], t.w[i]) = (x, y, w);
+                }
+            }
+        }
+    }
+
     /// Whether a restored state has the shape [`Self::new`] gives it.
     fn has_shape(&self) -> bool {
         let m = self.cfg.n_targets;
@@ -845,17 +897,8 @@ impl Isotonic {
                     && r.y.iter().all(|v| v.is_nan() || v.is_finite())
                     && (0..m).all(|j| held(j) == self.targets[j].x.len())
                     && (0..m).all(|j| {
-                        // Each target's rows are the ring's, sorted by `(x,
-                        // y)` with the older first among equals.
-                        let mut rows: Vec<(f64, f64, f64)> = (0..n)
-                            .filter(|&i| !r.y[i * m + j].is_nan())
-                            .map(|i| (r.x[i], r.y[i * m + j], r.w[i]))
-                            .collect();
-                        rows.sort_by(|a, b| {
-                            (a.0, a.1)
-                                .partial_cmp(&(b.0, b.1))
-                                .unwrap_or(std::cmp::Ordering::Equal)
-                        });
+                        // Each target's rows are the ring's.
+                        let rows = r.sorted(m, j);
                         let t = &self.targets[j];
                         rows.iter().enumerate().all(|(i, &(x, y, w))| {
                             t.x[i].to_bits() == x.to_bits()
@@ -893,7 +936,8 @@ fn lower_bound(xs: &[f64], ys: &[f64], x: f64, y: f64) -> usize {
 }
 
 /// The first place in rows sorted by `(x, y)` that is above `(x, y)`: a
-/// new row goes after the rows equal to it, so the older stays first.
+/// new row goes after the rows equal to it and older, so the older stays
+/// first.
 fn upper_bound(xs: &[f64], ys: &[f64], x: f64, y: f64) -> usize {
     let (mut lo, mut hi) = (0, xs.len());
     while lo < hi {
@@ -985,11 +1029,26 @@ impl OnlineModel for Isotonic {
         let scale = self.scale_now();
         let kept = weight * scale;
         let f = self.form();
+        // Where the row goes in the ring. In stamp order: a row learned
+        // after younger ones (PLAN 670) goes among them, and leaves the
+        // window by its own time.
+        let at = self.ring.as_ref().map_or(0, |r| {
+            if self.cfg.window_clock.is_some() {
+                crate::window::stamp_slot(&r.stamp, key)
+            } else {
+                r.x.len()
+            }
+        });
         for (j, yj) in y.iter().enumerate().take(m) {
             let Some(yj) = *yj else { continue };
             let t = &mut self.targets[j];
-            let edit = if f.windowed {
-                let i = upper_bound(&t.x, &t.v, x0, yj);
+            let edit = if let Some(r) = &self.ring {
+                // Before the younger rows equal to it: the window takes the
+                // first of the equal ones out as its oldest.
+                let younger = (at..r.x.len())
+                    .filter(|&i| r.x[i] == x0 && r.y[i * m + j] == yj)
+                    .count();
+                let i = upper_bound(&t.x, &t.v, x0, yj) - younger;
                 t.x.insert(i, x0);
                 t.w.insert(i, kept);
                 t.v.insert(i, yj);
@@ -1015,13 +1074,6 @@ impl OnlineModel for Isotonic {
         }
         self.w_sum += weight;
         if let Some(ring) = self.ring.as_mut() {
-            // In stamp order: a row learned after younger ones (PLAN 670)
-            // goes among them, and leaves the window by its own time.
-            let at = if self.cfg.window_clock.is_some() {
-                crate::window::stamp_slot(&ring.stamp, key)
-            } else {
-                ring.x.len()
-            };
             crate::window::insert_run(&mut ring.x, at, [x0]);
             crate::window::insert_run(&mut ring.w, at, [kept]);
             let ys = (0..m).map(|j| y.get(j).copied().flatten().unwrap_or(f64::NAN));
@@ -1140,6 +1192,9 @@ impl OnlineModel for Isotonic {
             ModelState::Isotonic(m) => {
                 let mut m = (**m).clone();
                 crate::model::check_cfg("isotonic", m.cfg.validate())?;
+                if s.schema_version < 76 {
+                    m.weights_from_ring();
+                }
                 if !m.has_shape() {
                     return Err(crate::model::damaged(
                         "isotonic",
@@ -1167,6 +1222,13 @@ impl OnlineModel for Isotonic {
 }
 
 #[cfg(test)]
+thread_local! {
+    /// The trimmed copies of a model this thread made to read its accessors
+    /// ([`Isotonic::at_handed`]): a cost no output shows.
+    static TRIMMED_COPIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
 #[path = "isotonic/tests.rs"]
 mod tests;
 
@@ -1177,3 +1239,7 @@ mod accessor_tests;
 #[cfg(test)]
 #[path = "isotonic/mutant_tests.rs"]
 mod mutant_tests;
+
+#[cfg(test)]
+#[path = "isotonic/ac_tests.rs"]
+mod ac_tests;

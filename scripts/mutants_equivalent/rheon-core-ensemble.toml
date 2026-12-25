@@ -1,0 +1,9 @@
+[[equivalent]]
+file = "crates/rheon-core/src/ensemble.rs"
+function = "EnsembleMember::member_lower"
+mutation = "replace EnsembleMember::member_lower -> Option<String> with None"
+line_has = """fn member_lower(&self, share: u64) -> Option<String> {
+        let _ = share;"""
+why = """the default's own body is `let _ = share; None`: `let _ =` binds \
+nothing and only keeps the argument from being reported unused, so a body of \
+`None` returns the same value for every `share` and does the same"""

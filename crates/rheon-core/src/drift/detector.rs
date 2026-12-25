@@ -111,6 +111,20 @@ impl DriftDetector {
         }
     }
 
+    /// [`Self::update`] for a row learned behind newer ones, `age` the decay
+    /// it has already taken. Page-Hinkley's mean is over the clock, so it
+    /// takes the row at its age; CUSUM sums over the clock, which does not
+    /// move, and reads nothing; the others count rows in the order learned.
+    #[cold]
+    pub fn update_late(&mut self, r: f64, scale: f64, d: f64, lam: f64, age: f64) -> bool {
+        match self {
+            Self::PageHinkley(p) if scale.is_finite() && scale > 0.0 => {
+                p.update_late((r.abs() / scale).min(f64::MAX), d, lam, age)
+            }
+            _ => self.update(r, scale, d, lam),
+        }
+    }
+
     /// A step of the clock with nothing to read: Page-Hinkley's mean and
     /// CUSUM's autocorrelation moments age by `lam`; no other kind keeps a clock.
     pub fn age(&mut self, lam: f64) {
@@ -232,6 +246,39 @@ mod tests {
             DriftDetector::Kswin(Kswin::new(KswinCfg::default())),
             DriftDetector::Cusum(Cusum::new(0.5, 5.0)),
         ]
+    }
+
+    /// Page-Hinkley alone reads a late row's age, and only of a row with a
+    /// scale; every other kind takes the row as the next one learned.
+    #[test]
+    fn only_page_hinkley_reads_a_late_rows_age() {
+        for (kind, mut late) in every_kind().into_iter().enumerate() {
+            for i in 0..50 {
+                late.update(f64::from(i % 7) - 3.0, 1.5, 1.0, 0.9);
+            }
+            let mut whole = late.clone();
+            for r in [2.5, -4.0] {
+                assert_eq!(
+                    late.update_late(r, 1.5, 0.0, 1.0, 0.25),
+                    whole.update(r, 1.5, 0.0, 1.0)
+                );
+            }
+            let DriftDetector::PageHinkley(p) = &late else {
+                assert_eq!(late, whole, "kind {kind}");
+                continue;
+            };
+            let mut want = p.clone();
+            assert_ne!(late, whole);
+            want.update_late(2.0 / 1.5, 0.0, 1.0, 0.25);
+            late.update_late(-2.0, 1.5, 0.0, 1.0, 0.25);
+            assert_eq!(late, DriftDetector::PageHinkley(want.clone()));
+            // No scale, or one of 0: the clock passes alone, here by 1/2.
+            for scale in [0.0, f64::NAN, f64::INFINITY] {
+                want.age(0.5);
+                assert!(!late.update_late(2.0, scale, 0.0, 0.5, 0.25));
+                assert_eq!(late, DriftDetector::PageHinkley(want.clone()));
+            }
+        }
     }
 
     fn lcg(state: &mut u64) -> f64 {

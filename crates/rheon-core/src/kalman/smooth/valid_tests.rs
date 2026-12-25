@@ -43,6 +43,26 @@ fn smoothed() -> Kalman {
     m
 }
 
+/// The same filter with a smoother over a span of the clock.
+fn smoothed_over_a_span() -> Kalman {
+    let cfg = smoothed().cfg().clone();
+    let mut m = Kalman::new(cfg)
+        .unwrap()
+        .with_span_smoother(3.0, true)
+        .unwrap();
+    for t in 0..12 {
+        let x = [(t as f64 * 0.7).sin(), (t as f64 * 1.3).cos()];
+        m.stamp_next(crate::Stamp::from(t as f64));
+        m.step(
+            &x,
+            &[Some(x[0]), Some(x[1])],
+            if t == 0 { 0.0 } else { 1.0 },
+            1.0,
+        );
+    }
+    m
+}
+
 fn valid(s: &Smoother) -> bool {
     s.is_valid(3, 2, 2, true)
 }
@@ -77,4 +97,25 @@ fn every_array_of_a_loaded_smoother_is_checked() {
     assert!(broken(&|s| {
         s.rings.pop();
     }));
+}
+
+/// The span form holds no lag and a span that fits its rings; the lag form
+/// holds a lag.
+#[test]
+fn a_loaded_smoother_is_one_form_or_the_other() {
+    let mut m = smoothed();
+    let lag = m.smoother.take().expect("smoothing");
+    let mut none = (*lag).clone();
+    none.lag = 0;
+    assert!(!valid(&none), "no lag and no span");
+
+    let spanned = smoothed_over_a_span();
+    let s = spanned.smoother.as_deref().expect("smoothing");
+    assert!(valid(s));
+    let mut both = s.clone();
+    both.lag = 3;
+    assert!(!valid(&both), "a lag beside a span");
+    let mut torn = s.clone();
+    torn.span.as_mut().unwrap().stamps.pop();
+    assert!(!valid(&torn), "a span short of a ring's stamps");
 }

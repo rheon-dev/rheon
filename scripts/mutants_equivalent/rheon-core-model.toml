@@ -1,0 +1,24 @@
+[[equivalent]]
+file = "crates/rheon-core/src/model.rs"
+function = "schema_refusal"
+mutation = "replace > with >="
+line_has = "if found > current {"
+why = """`check_schema`, the one place a `SchemaVersion` is made, makes it \
+only for a version outside `MIN_SCHEMA_VERSION..=SCHEMA_VERSION`, with \
+`current = SCHEMA_VERSION`, so `found` is never `current` (task 358)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/model.rs"
+function = "usable_weight"
+mutation = "replace | with ^"
+line_has = "(a <= INPUT_BOUND) & ((a >= WEIGHT_FLOOR) | (a == 0.0))"
+columns = [47]
+why = """the two operands are exclusive (`a >= WEIGHT_FLOOR` and `a == 0.0`, \
+floor above 0), so `|` and `^` agree"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/model.rs"
+function = "OnlineModel::own_reason"
+mutation = "replace OnlineModel::own_reason -> Reason with Default::default()"
+line_has = "fn own_reason(&self) -> Reason {\n        Reason::None"
+why = """`Reason`'s default is `Reason::None`, which the body returns"""

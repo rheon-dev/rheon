@@ -343,3 +343,18 @@ fn a_link_holds_the_means_it_gives() {
         }
     }
 }
+
+/// The sigma-point scale is the unscented filter's under the `merwe` rule
+/// alone: a `κ` below `−k`, which leaves no scale there, is nobody else's
+/// concern.
+#[test]
+fn only_merwes_unscented_filter_needs_its_scale() {
+    let cfg = merwe_cfg(KalmanFamily::Poisson, KalmanLink::Log, 1.0, 2.0, -3.0);
+    assert!(Kalman::new(cfg.clone()).is_err());
+    let mut scalar = cfg.clone();
+    scalar.obs.ukf_rule = UkfRule::ScalarIndex;
+    Kalman::new(scalar).unwrap();
+    let mut extended = cfg.clone();
+    extended.obs.filter = KalmanFilter::Ekf;
+    Kalman::new(extended).unwrap();
+}

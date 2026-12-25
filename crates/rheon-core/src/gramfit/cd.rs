@@ -341,3 +341,7 @@ mod tests {
         assert!(sign(f64::NAN).is_nan());
     }
 }
+
+#[cfg(test)]
+#[path = "cd_value_tests.rs"]
+mod value_tests;

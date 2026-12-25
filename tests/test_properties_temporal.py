@@ -1137,9 +1137,11 @@ class TestNanosecondsAreExact:
     def test_n_eff_is_the_exact_recursion_at_any_age(self, model, case, data):
         """``w <- w * 2**(-min(gap, cap) / h) + 1`` on the exact integer gaps,
         ``weight_sum`` being ``w`` before the row's own update (hard rule 8), in
-        every model and fed in any chunks. Read as a double of seconds, even
-        from the stream's first instant, the gaps would be rounded to the
-        double's resolution at that age: 1.4 us two centuries in."""
+        every model and fed in any chunks. ``rls`` stops a long gap's decay at
+        ``min(3 / 4, (n_kish - 1) / 2)`` rows, for its three coefficients. Read
+        as a double of seconds, even from the stream's first instant, the gaps
+        would be rounded to the double's resolution at that age: 1.4 us two
+        centuries in."""
         dtype, instants, half_life, cap = case
         n = len(instants)
         rng = np.random.default_rng(0)
@@ -1166,11 +1168,15 @@ class TestNanosecondsAreExact:
         edges = _edges(data.draw, n)
         got = pl.concat([bank.fit_predict(df.slice(a, b - a))["m"] for a, b in pairwise(edges)])
         got = got.struct.field("weight_sum").to_numpy()
-        want, w = [], 0.0
+        want, w, squares = [], 0.0, 0.0
         for i in range(n):
             want.append(w)
             gap = instants[i] - instants[i - 1] if i else 0
-            w = w * 2.0 ** (-(gap if cap is None else min(gap, cap)) / half_life) + 1.0
+            lam = 2.0 ** (-(gap if cap is None else min(gap, cap)) / half_life)
+            if model == "rls" and w:
+                line = min(3 / 4, (w * w / squares - 1) / 2)
+                lam = line / w if lam * w < line * (1 - 1e-12) else lam
+            w, squares = w * lam + 1.0, squares * lam * lam + 1.0
         want = np.array(want)
         assert got[0] == 0.0
         # Tolerance (task 252 (b)): libm, the bank's `exp2` against Python's

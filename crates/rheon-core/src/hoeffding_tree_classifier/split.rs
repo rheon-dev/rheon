@@ -160,6 +160,7 @@ pub(crate) fn clip_to_pooled_span(obs: &[GaussianObs], w2_tot: f64, span_sd: f64
 #[cold]
 #[inline(never)]
 fn clip_from_pooled(mean: f64, s: f64, denom: f64, span_sd: f64, x: f64) -> f64 {
+    super::switches::cold_clip();
     let var = s / denom;
     if !(mean.is_finite() && var.is_finite() && var > 0.0) {
         return x;

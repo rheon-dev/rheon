@@ -271,9 +271,10 @@ fn the_cap_counts_the_rows_the_window_keeps_and_no_row_of_weight_zero() {
     assert!(m.over.is_none(), "a row of weight 0 was counted");
 }
 
-/// Counts a permutation was drawn over are kept only beside the value drawn.
+/// Counts a permutation was drawn over are kept only after a draw, whether or
+/// not the draw yielded a value.
 #[test]
-fn counts_without_the_value_drawn_from_them_are_refused() {
+fn counts_without_a_draw_are_refused() {
     let mut z = normals(9);
     let mut m = capped(1000);
     for _ in 0..80 {
@@ -288,7 +289,19 @@ fn counts_without_the_value_drawn_from_them_are_refused() {
         CorrChange::restore(&s).is_ok()
     };
     assert!(restored(|_| {}));
+    assert!(restored(|m| {
+        m.perm_drawn = true;
+        m.perm_crit = None;
+        m.perm_counts = Some([3, 3]);
+    }));
+    let undrawn = |m: &mut CorrChange| {
+        m.perm_drawn = false;
+        m.perm_crit = None;
+        m.perm_counts = None;
+    };
+    assert!(restored(undrawn));
     assert!(!restored(|m| {
+        m.perm_drawn = false;
         m.perm_crit = None;
         m.perm_counts = Some([3, 3]);
     }));

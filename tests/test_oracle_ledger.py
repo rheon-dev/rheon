@@ -249,8 +249,8 @@ LEDGER_EXEMPT: dict[str, str] = {
     "seqtest": "no library computes it; the longhand is the definition",
     "knn_regressor": "scikit-learn's, river's and scipy's agree to rounding: a fixed tight bound",
     "knn_classifier": "scikit-learn's KNeighborsClassifier agrees to rounding",
-    "fm": "river's FMRegressor, FMClassifier and field-aware forms, started from the same "
-    "draws, agree row for row to rounding (1e-13)",
+    "fm": "its equations written longhand in numpy agree row for row to rounding, and river's "
+    "machines score its coefficients alike",
 }
 #: Kinds whose oracle is statistical, so a bound has room, and that have no
 #: 50-seed twin in `test_second_opinion_grids.py` yet (review X5-9). Only
