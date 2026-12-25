@@ -63,3 +63,23 @@ fn a_classes_size_is_kishs_count_and_none_is_none() {
     assert_eq!(of, want);
     assert_eq!(total_diag, total);
 }
+
+/// The constant is one logarithm of a product of `k / 2` factors, taken into
+/// the sum early only where the product would pass `1e200`, and either way the
+/// gammas' difference.
+#[test]
+fn the_constants_logarithms_are_taken_only_past_1e200() {
+    let g = libm::lgamma;
+    for (nu, k, splits) in [(3.0, 10, 0), (7.5, 11, 0), (3.0, 400, 1), (3.5, 401, 1)] {
+        costs::take();
+        let got = t_constant(nu, k);
+        let n = costs::take();
+        assert_eq!(n, splits, "nu {nu} k {k}: {got}");
+        let half = 0.5 * k as f64;
+        let want = g(0.5 * nu + half) - g(0.5 * nu) - half * (0.5 * nu).ln();
+        assert!(
+            (got - want).abs() <= 1e-11 * want.abs().max(1.0),
+            "{nu} {k}: {got} {want}"
+        );
+    }
+}

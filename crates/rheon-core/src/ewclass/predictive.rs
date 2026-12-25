@@ -118,6 +118,8 @@ pub(super) fn t_constant(nu: f64, k: usize) -> f64 {
     for j in 0..k / 2 {
         product *= 1.0 + (2.0 * j as f64 + odd) / nu;
         if product > 1e200 {
+            #[cfg(test)]
+            costs::split();
             sum += product.ln();
             product = 1.0;
         }
@@ -454,6 +456,23 @@ pub(super) fn features_log_density(
     let each = t_constant(nu, 1) - 0.5 * s.ln();
     Some(k as f64 * each - 0.5 * log_det - 0.5 * (nu + 1.0) * tail)
 }
+/// How often [`t_constant`]'s product was taken into the sum early, for the
+/// test that holds its logs to a few.
+#[cfg(test)]
+pub(super) mod costs {
+    use std::cell::Cell;
+
+    thread_local!(static SPLITS: Cell<u32> = const { Cell::new(0) });
+
+    pub(super) fn split() {
+        SPLITS.with(|c| c.set(c.get() + 1));
+    }
+
+    pub(super) fn take() -> u32 {
+        SPLITS.with(|c| c.replace(0))
+    }
+}
+
 #[cfg(test)]
 #[path = "predictive_value_tests.rs"]
 mod predictive_value_tests;
