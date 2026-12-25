@@ -285,3 +285,28 @@ mutation = "replace && with ||"
 line_has = "if disc > 0.0 && qa > 0.0 {"
 kind = "below-error"
 why = "the same root over another bracket: nb identity, eta 3.726930637134948, c 7.853871842727685, y 0.1751552732305781, alpha 1.3756470685309123: 0.9999923089460755 as written, 1.0000087014285273 in the mutant (exact 0.99999344870); 2.0e-5 at most, a triple root's rounding, 1e-15 elsewhere"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm.rs"
+function = "Glm::learn"
+mutation = "replace > with >="
+line_has = "let capped = moved.abs() > cap;"
+kind = "tie"
+why = """differs only at a move of exactly the cap, where the factor `cap / |moved|` is \
+1 either way; `capped` changes a guard's answer only as `min(scale, exact)`, and the \
+proximal root's move does not pass the step's (by convexity, for a variance power up to 2 \
+and the negative binomial; past 2 the guard acts only short of `ln y`), so `exact <= 1` \
+but by its own rounding"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm.rs"
+function = "Glm::prox_learn"
+mutation = "replace && with ||"
+line_has = "if q0 > 0.0 && q1 > 0.0 && q0.is_finite() && q1.is_finite() {"
+columns = [25, 37, 55]
+kind = "rounding"
+why = """at column 25 no case differs (a refused `q0` or `q1` gives a `gamma` the next \
+line refuses); at 37 and 55 it differs only where `q0` and `q1` are both below 0, their ratio then positive; each \
+is a quadratic form of the sum `G` of `c x̃x̃'`, below 0 only by rounding where its \
+exact value is 0, in a direction no row has spread; every other refused case gives a \
+`gamma` the next line refuses. Not met by any stream of the module's tests"""

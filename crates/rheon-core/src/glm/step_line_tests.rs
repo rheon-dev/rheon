@@ -10,10 +10,14 @@ use crate::OnlineModel;
 /// degrees of freedom, `u` a row's weight (1 at unit weights).
 #[test]
 fn the_dispersion_starts_at_the_residual_degrees_of_freedom() {
-    let mut m = Glm::new(cfg_of(GlmFamily::Gamma, 1, 0)).unwrap();
-    m.dispersion = vec![0.0; DISPERSION_SUMS];
-    m.seed_dispersion(0, 3.0, 5.0, 10.0, 2.0, true);
-    assert_eq!(m.dispersion, [3.0, 8.0, 5.0, 8.0]);
+    let cfg = GlmCfg {
+        n_targets: 2,
+        ..cfg_of(GlmFamily::Gamma, 1, 0)
+    };
+    let mut m = Glm::new(cfg).unwrap();
+    m.dispersion = vec![0.0; 2 * DISPERSION_SUMS];
+    m.seed_dispersion(1, 3.0, 5.0, 10.0, 2.0, true);
+    assert_eq!(m.dispersion, [0.0, 0.0, 0.0, 0.0, 3.0, 8.0, 5.0, 8.0]);
 }
 
 /// A row read before the level is known has no reading: the gate reads NaN,
@@ -222,5 +226,77 @@ fn an_intercept_fit_under_a_re_read_is_the_running_mean() {
             sum += y;
             n += 1.0;
         }
+    }
+}
+
+/// A re-read scale that underflows (the identity link's `η` rises from `1e-85`
+/// to `1e25`, the ratio to the power 1.5 being 0 in a double) leaves the past
+/// curvature unread too.
+#[test]
+fn a_scale_that_underflows_leaves_the_past_curvature() {
+    let cfg = GlmCfg {
+        link: GlmLink::Identity,
+        var_power: 3.0,
+        ridge: 1e-300,
+        ..cfg_of(GlmFamily::Tweedie, 1, 20)
+    };
+    let mut m = bare(cfg, &[1.0, 0.0]);
+    m.work.pen = vec![0.0, 1e-300];
+    let (mu, rows) = (1e-85f64, 20.0);
+    let held = rows * mu.powi(-3);
+    m.gram[0] = vec![held, 0.0, 0.0];
+    m.beta[0] = vec![mu, 0.0];
+    assert!(m.prox_learn(0, 1.0, (rows + 1.0) * 1e25, mu, Some(mu), true, 0.0));
+    assert!(m.beta[0][0] > 1e24, "{:?}", m.beta[0]);
+    assert!(
+        (m.gram[0][0] / held - 1.0).abs() < 1e-12,
+        "{}",
+        m.gram[0][0]
+    );
+}
+
+/// A re-solve at a moved penalty that fails is counted and moves nothing: two
+/// features that hold the same numbers make `G` singular.
+#[test]
+fn a_failed_resolve_at_a_moved_penalty_is_counted() {
+    let mut m = bare(cfg_of(GlmFamily::Poisson, 2, 0), &[1.0, 0.0, 0.0]);
+    m.gram[0] = vec![5.0, 0.0, 1.0, 0.0, 1.0, 1.0];
+    m.beta[0] = vec![0.0, 1.0, 1.0];
+    m.work.pen_before = vec![0.0, 1.0, 1.0];
+    assert!(!m.rescale(0));
+    assert_eq!(m.solve_failures, 1);
+    assert_eq!(m.beta[0], [0.0, 1.0, 1.0]);
+}
+
+/// The deletion of one row moves each buffered row's mean by a share of it,
+/// read from the step `x̃'d` of its linear predictor: `step / (η (1 − η))` for
+/// the binomial's identity link (a share of its variance), `2 step / η` under
+/// the square root (`μ = η²`). With the factor the identity, `d` is `pull x̃ᵢ`.
+#[test]
+fn a_deletions_move_is_the_relative_move_of_the_mean() {
+    for (family, link, b, want) in [
+        (
+            GlmFamily::Binomial,
+            GlmLink::Identity,
+            [0.5, 0.25],
+            0.5 / 0.1875,
+        ),
+        (
+            GlmFamily::Poisson,
+            GlmLink::Sqrt,
+            [2.0, 1.0],
+            2.0 * 0.5 / 3.0,
+        ),
+    ] {
+        let cfg = GlmCfg {
+            link,
+            ..cfg_of(family, 1, 20)
+        };
+        // Rows (x, y, w) at x = −1 and x = 1; the second is deleted.
+        let rows = [-1.0, 0.0, 1.0, 1.0, 0.0, 1.0];
+        let mut d = Vec::new();
+        let moved = deletion_move(&cfg, &b, &rows, &[1.0, 0.0, 1.0], &mut d, 1, 0.25);
+        assert_eq!(d, [0.25, 0.25]);
+        assert!((moved - want).abs() < 1e-15 * want, "{family:?}: {moved}");
     }
 }

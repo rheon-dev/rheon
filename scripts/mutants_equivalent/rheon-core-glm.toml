@@ -841,3 +841,32 @@ function = "ig_identity_root"
 mutation = "replace < with <="
 line_has = "if lo2 < t_hi && f(lo2) <= 0.0 && f(t_hi) >= 0.0 {"
 why = """`r2 < 0.75 eh`, so `lo2 < t_hi` always"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "Glm::row_error_inflation_inner"
+mutation = "replace && with ||"
+line_has = "if h.is_finite() && h >= 0.0 {"
+why = """`h = W s²` is a Fisher weight times a variance, never below 0, so only a NaN \
+or an infinite `h` fails the line, and both leave the slot at `+∞`: NaN fails each \
+side of `||` as well, and `√(1 + ∞)` is `∞`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "Glm::prox_learn"
+mutation = "replace > with >="
+line_has = "if q0 > 0.0 && q1 > 0.0 && q0.is_finite() && q1.is_finite() {"
+columns = [19, 31]
+why = """a `q0` or `q1` of 0 makes the ratio `q0 / q1` 0, `+∞` or NaN, so `gamma`, a \
+positive power of it, is too, and the next line refuses it, as the original does here"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "Glm::learn_scales"
+mutation = "replace > with >="
+line_has = "if weight > 0.0 && total > 0.0 && x.iter().all(|v| v.is_finite()) {"
+columns = [19, 34]
+why = """`total` is at least `weight`, so where `weight > 0` it is above 0; at a weight of \
+0 the step has `f = 0 / total = 0`, which leaves every mean square and mean as it was \
+(`d²` is finite under the input bound) and the weight at `λW + 0`, as the other \
+branch does"""
