@@ -1115,3 +1115,103 @@ crates/rheon-core/src/sgd/variants.rs:155:9: replace && with || in invariant_sca
 crates/rheon-core/src/sgd/variants.rs:154:9: replace && with || in invariant_scale
 crates/rheon-core/src/sgd/variants.rs:153:9: replace && with || in invariant_scale
 crates/rheon-core/src/sgd/variants.rs:156:15: replace > with >= in invariant_scale
+crates/rheon-core/src/sgd/variants.rs:174:5: replace tsuruoka_clip -> (f64, f64) with (1.0, 1.0)
+crates/rheon-core/src/sgd/variants.rs:174:5: replace tsuruoka_clip -> (f64, f64) with (1.0, -1.0)
+crates/rheon-core/src/sgd/variants.rs:174:5: replace tsuruoka_clip -> (f64, f64) with (-1.0, 0.0)
+crates/rheon-core/src/sgd/variants.rs:174:5: replace tsuruoka_clip -> (f64, f64) with (-1.0, 1.0)
+crates/rheon-core/src/sgd/variants.rs:174:5: replace tsuruoka_clip -> (f64, f64) with (-1.0, -1.0)
+crates/rheon-core/src/sgd/variants.rs:174:18: replace > with == in tsuruoka_clip
+crates/rheon-core/src/sgd/variants.rs:174:18: replace > with < in tsuruoka_clip
+crates/rheon-core/src/sgd/variants.rs:175:12: replace - with + in tsuruoka_clip
+crates/rheon-core/src/sgd/variants.rs:175:12: replace - with / in tsuruoka_clip
+crates/rheon-core/src/sgd/variants.rs:175:17: replace + with - in tsuruoka_clip
+crates/rheon-core/src/sgd/variants.rs:175:17: replace + with * in tsuruoka_clip
+crates/rheon-core/src/sgd/variants.rs:176:17: replace < with == in tsuruoka_clip
+crates/rheon-core/src/sgd/variants.rs:176:17: replace < with > in tsuruoka_clip
+crates/rheon-core/src/sgd/variants.rs:177:12: replace + with - in tsuruoka_clip
+crates/rheon-core/src/sgd/variants.rs:177:12: replace + with * in tsuruoka_clip
+crates/rheon-core/src/sgd/variants.rs:177:17: replace - with + in tsuruoka_clip
+crates/rheon-core/src/sgd/variants.rs:177:17: replace - with / in tsuruoka_clip
+crates/rheon-core/src/sgd/variants.rs:181:11: replace + with - in tsuruoka_clip
+crates/rheon-core/src/sgd/variants.rs:181:16: replace - with / in tsuruoka_clip
+crates/rheon-core/src/sgd/variants.rs:211:5: replace step_direct_variant -> Option<f64> with None
+crates/rheon-core/src/sgd/variants.rs:211:5: replace step_direct_variant -> Option<f64> with Some(0.0)
+crates/rheon-core/src/sgd/variants.rs:211:5: replace step_direct_variant -> Option<f64> with Some(1.0)
+crates/rheon-core/src/sgd/variants.rs:211:5: replace step_direct_variant -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/sgd/variants.rs:222:26: replace == with != in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:224:34: delete - in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:225:16: delete ! in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:228:21: delete - in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:228:26: replace * with + in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:228:26: replace * with / in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:229:16: delete ! in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:234:42: replace * with + in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:234:29: delete - in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:237:24: delete ! in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:240:21: delete - in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:240:26: replace * with + in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:240:26: replace * with / in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:243:37: replace + with - in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:243:41: replace * with + in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:253:16: delete ! in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:263:26: replace > with == in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:263:26: replace > with < in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:263:26: replace > with >= in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:265:32: replace + with - in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:279:27: replace + with - in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:279:27: replace + with * in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:283:29: replace * with + in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:283:36: replace - with / in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:283:41: replace * with + in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:285:41: delete - in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:287:17: delete - in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:287:26: replace * with + in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:287:26: replace * with / in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:287:22: replace * with + in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:287:22: replace * with / in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:291:31: replace + with - in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:291:31: replace + with * in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:292:16: delete ! in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:297:49: replace * with + in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:297:24: replace * with + in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:297:24: replace * with / in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:297:36: delete - in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:298:16: delete ! in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:301:29: replace * with + in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:301:29: replace * with / in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:174:18: replace > with >= in tsuruoka_clip
+crates/rheon-core/src/sgd/variants.rs:176:17: replace < with <= in tsuruoka_clip
+crates/rheon-core/src/sgd/variants.rs:181:11: replace + with * in tsuruoka_clip
+crates/rheon-core/src/sgd/variants.rs:181:16: replace - with + in tsuruoka_clip
+crates/rheon-core/src/sgd/variants.rs:229:26: replace + with - in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:229:26: replace + with * in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:234:42: replace * with / in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:243:37: replace + with * in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:243:41: replace * with / in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:244:24: delete ! in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:248:41: replace + with - in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:248:41: replace + with * in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:249:28: replace > with == in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:249:28: replace > with < in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:249:28: replace > with >= in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:249:36: delete - in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:249:48: replace * with + in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:249:48: replace * with / in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:249:42: replace / with % in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:249:42: replace / with * in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:253:26: replace + with - in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:253:26: replace + with * in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:265:32: replace + with * in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:265:37: replace * with + in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:265:37: replace * with / in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:266:16: delete ! in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:283:29: replace * with / in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:283:36: replace - with + in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:283:41: replace * with / in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:284:30: replace * with + in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:284:30: replace * with / in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:286:34: replace == with != in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:289:17: delete - in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:289:22: replace * with + in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:297:49: replace * with / in step_direct_variant
+crates/rheon-core/src/sgd/variants.rs:289:22: replace * with / in step_direct_variant

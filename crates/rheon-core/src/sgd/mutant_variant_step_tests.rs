@@ -72,7 +72,7 @@ fn cases() -> Vec<Case> {
             for lr in [Some(0.1), Some(1e300), None] {
                 for l1 in [0.0, 0.2] {
                     for l2 in [0.0, 0.5, 30.0] {
-                        for clip in [f64::INFINITY, 1.0] {
+                        for clip in [f64::INFINITY, 1.0, 0.5] {
                             for eps in [1e-8, 0.0] {
                                 for level in [None, Some(0.7), Some(1.7e308)] {
                                     for d in [0.0, 0.5, -3.0, 1e154, -1e300] {
