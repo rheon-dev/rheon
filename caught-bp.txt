@@ -1,0 +1,97 @@
+crates/rheon-core/src/holt/ets.rs:149:5: replace mean_gain -> (f64, f64) with (0.0, 0.0)
+crates/rheon-core/src/holt/ets.rs:149:5: replace mean_gain -> (f64, f64) with (0.0, 1.0)
+crates/rheon-core/src/holt/ets.rs:149:5: replace mean_gain -> (f64, f64) with (0.0, -1.0)
+crates/rheon-core/src/holt/ets.rs:149:5: replace mean_gain -> (f64, f64) with (1.0, 0.0)
+crates/rheon-core/src/holt/ets.rs:149:5: replace mean_gain -> (f64, f64) with (1.0, 1.0)
+crates/rheon-core/src/holt/ets.rs:149:5: replace mean_gain -> (f64, f64) with (1.0, -1.0)
+crates/rheon-core/src/holt/ets.rs:149:5: replace mean_gain -> (f64, f64) with (-1.0, 0.0)
+crates/rheon-core/src/holt/ets.rs:149:5: replace mean_gain -> (f64, f64) with (-1.0, 1.0)
+crates/rheon-core/src/holt/ets.rs:149:5: replace mean_gain -> (f64, f64) with (-1.0, -1.0)
+crates/rheon-core/src/holt/ets.rs:149:19: replace / with % in mean_gain
+crates/rheon-core/src/holt/ets.rs:149:19: replace / with * in mean_gain
+crates/rheon-core/src/holt/ets.rs:149:26: replace - with + in mean_gain
+crates/rheon-core/src/holt/ets.rs:149:26: replace - with / in mean_gain
+crates/rheon-core/src/holt/ets.rs:150:42: replace * with + in mean_gain
+crates/rheon-core/src/holt/ets.rs:150:42: replace * with / in mean_gain
+crates/rheon-core/src/holt/ets.rs:188:17: replace - with + in level_mean
+crates/rheon-core/src/holt/ets.rs:188:17: replace - with / in level_mean
+crates/rheon-core/src/holt/ets.rs:189:27: replace + with - in level_mean
+crates/rheon-core/src/holt/ets.rs:189:27: replace + with * in level_mean
+crates/rheon-core/src/holt/ets.rs:189:20: replace * with + in level_mean
+crates/rheon-core/src/holt/ets.rs:189:20: replace * with / in level_mean
+crates/rheon-core/src/holt/ets.rs:190:23: replace + with - in level_mean
+crates/rheon-core/src/holt/ets.rs:190:23: replace + with * in level_mean
+crates/rheon-core/src/holt/ets.rs:190:27: replace * with + in level_mean
+crates/rheon-core/src/holt/ets.rs:190:27: replace * with / in level_mean
+crates/rheon-core/src/holt/ets.rs:190:34: replace - with + in level_mean
+crates/rheon-core/src/holt/ets.rs:190:34: replace - with / in level_mean
+crates/rheon-core/src/holt/ets.rs:191:19: replace / with % in level_mean
+crates/rheon-core/src/holt/ets.rs:191:19: replace / with * in level_mean
+crates/rheon-core/src/holt/ets.rs:192:35: replace <= with > in level_mean
+crates/rheon-core/src/holt/ets.rs:194:24: replace && with || in level_mean
+crates/rheon-core/src/holt/ets.rs:194:17: replace == with != in level_mean
+crates/rheon-core/src/holt/ets.rs:194:42: replace || with && in level_mean
+crates/rheon-core/src/holt/ets.rs:194:60: replace == with != in level_mean
+crates/rheon-core/src/holt/ets.rs:197:27: replace / with % in level_mean
+crates/rheon-core/src/holt/ets.rs:197:27: replace / with * in level_mean
+crates/rheon-core/src/holt/ets.rs:198:12: replace / with % in level_mean
+crates/rheon-core/src/holt/ets.rs:198:12: replace / with * in level_mean
+crates/rheon-core/src/holt/ets.rs:220:5: replace slope_gain -> (f64, f64, f64) with (0.0, 0.0, 0.0)
+crates/rheon-core/src/holt/ets.rs:220:5: replace slope_gain -> (f64, f64, f64) with (0.0, 0.0, 1.0)
+crates/rheon-core/src/holt/ets.rs:220:5: replace slope_gain -> (f64, f64, f64) with (0.0, 0.0, -1.0)
+crates/rheon-core/src/holt/ets.rs:220:5: replace slope_gain -> (f64, f64, f64) with (0.0, 1.0, 0.0)
+crates/rheon-core/src/holt/ets.rs:220:5: replace slope_gain -> (f64, f64, f64) with (0.0, 1.0, 1.0)
+crates/rheon-core/src/holt/ets.rs:220:5: replace slope_gain -> (f64, f64, f64) with (0.0, 1.0, -1.0)
+crates/rheon-core/src/holt/ets.rs:220:5: replace slope_gain -> (f64, f64, f64) with (0.0, -1.0, 0.0)
+crates/rheon-core/src/holt/ets.rs:220:5: replace slope_gain -> (f64, f64, f64) with (0.0, -1.0, 1.0)
+crates/rheon-core/src/holt/ets.rs:220:5: replace slope_gain -> (f64, f64, f64) with (0.0, -1.0, -1.0)
+crates/rheon-core/src/holt/ets.rs:220:5: replace slope_gain -> (f64, f64, f64) with (1.0, 0.0, 0.0)
+crates/rheon-core/src/holt/ets.rs:220:5: replace slope_gain -> (f64, f64, f64) with (1.0, 0.0, 1.0)
+crates/rheon-core/src/holt/ets.rs:220:5: replace slope_gain -> (f64, f64, f64) with (1.0, 0.0, -1.0)
+crates/rheon-core/src/holt/ets.rs:220:5: replace slope_gain -> (f64, f64, f64) with (1.0, 1.0, 0.0)
+crates/rheon-core/src/holt/ets.rs:220:5: replace slope_gain -> (f64, f64, f64) with (1.0, 1.0, 1.0)
+crates/rheon-core/src/holt/ets.rs:220:5: replace slope_gain -> (f64, f64, f64) with (1.0, 1.0, -1.0)
+crates/rheon-core/src/holt/ets.rs:220:5: replace slope_gain -> (f64, f64, f64) with (1.0, -1.0, 0.0)
+crates/rheon-core/src/holt/ets.rs:220:5: replace slope_gain -> (f64, f64, f64) with (1.0, -1.0, 1.0)
+crates/rheon-core/src/holt/ets.rs:220:5: replace slope_gain -> (f64, f64, f64) with (1.0, -1.0, -1.0)
+crates/rheon-core/src/holt/ets.rs:220:5: replace slope_gain -> (f64, f64, f64) with (-1.0, 0.0, 0.0)
+crates/rheon-core/src/holt/ets.rs:220:5: replace slope_gain -> (f64, f64, f64) with (-1.0, 0.0, 1.0)
+crates/rheon-core/src/holt/ets.rs:220:5: replace slope_gain -> (f64, f64, f64) with (-1.0, 0.0, -1.0)
+crates/rheon-core/src/holt/ets.rs:220:5: replace slope_gain -> (f64, f64, f64) with (-1.0, 1.0, 0.0)
+crates/rheon-core/src/holt/ets.rs:220:5: replace slope_gain -> (f64, f64, f64) with (-1.0, 1.0, 1.0)
+crates/rheon-core/src/holt/ets.rs:220:5: replace slope_gain -> (f64, f64, f64) with (-1.0, 1.0, -1.0)
+crates/rheon-core/src/holt/ets.rs:220:5: replace slope_gain -> (f64, f64, f64) with (-1.0, -1.0, 0.0)
+crates/rheon-core/src/holt/ets.rs:220:5: replace slope_gain -> (f64, f64, f64) with (-1.0, -1.0, 1.0)
+crates/rheon-core/src/holt/ets.rs:220:5: replace slope_gain -> (f64, f64, f64) with (-1.0, -1.0, -1.0)
+crates/rheon-core/src/holt/ets.rs:220:22: replace && with || in slope_gain
+crates/rheon-core/src/holt/ets.rs:220:29: replace >= with < in slope_gain
+crates/rheon-core/src/holt/ets.rs:223:17: replace / with % in slope_gain
+crates/rheon-core/src/holt/ets.rs:223:17: replace / with * in slope_gain
+crates/rheon-core/src/holt/ets.rs:223:24: replace - with + in slope_gain
+crates/rheon-core/src/holt/ets.rs:223:24: replace - with / in slope_gain
+crates/rheon-core/src/holt/ets.rs:225:23: replace == with != in slope_gain
+crates/rheon-core/src/holt/ets.rs:226:21: replace - with + in slope_gain
+crates/rheon-core/src/holt/ets.rs:226:21: replace - with / in slope_gain
+crates/rheon-core/src/holt/ets.rs:227:22: replace / with % in slope_gain
+crates/rheon-core/src/holt/ets.rs:227:22: replace / with * in slope_gain
+crates/rheon-core/src/holt/ets.rs:229:27: replace + with - in slope_gain
+crates/rheon-core/src/holt/ets.rs:229:27: replace + with * in slope_gain
+crates/rheon-core/src/holt/ets.rs:229:20: replace * with + in slope_gain
+crates/rheon-core/src/holt/ets.rs:229:20: replace * with / in slope_gain
+crates/rheon-core/src/holt/ets.rs:230:8: delete ! in slope_gain
+crates/rheon-core/src/holt/ets.rs:234:21: replace < with == in slope_gain
+crates/rheon-core/src/holt/ets.rs:234:21: replace < with > in slope_gain
+crates/rheon-core/src/holt/ets.rs:234:21: replace < with <= in slope_gain
+crates/rheon-core/src/holt/ets.rs:234:33: replace / with % in slope_gain
+crates/rheon-core/src/holt/ets.rs:234:33: replace / with * in slope_gain
+crates/rheon-core/src/holt/ets.rs:234:29: replace / with % in slope_gain
+crates/rheon-core/src/holt/ets.rs:234:29: replace / with * in slope_gain
+crates/rheon-core/src/holt/ets.rs:234:53: replace / with % in slope_gain
+crates/rheon-core/src/holt/ets.rs:234:53: replace / with * in slope_gain
+crates/rheon-core/src/holt/ets.rs:235:8: replace / with % in slope_gain
+crates/rheon-core/src/holt/ets.rs:235:8: replace / with * in slope_gain
+crates/rheon-core/src/holt/ets.rs:553:9: replace Holt::fixed_shape_ok -> bool with true
+crates/rheon-core/src/holt/ets.rs:553:9: replace Holt::fixed_shape_ok -> bool with false
+crates/rheon-core/src/holt/ets.rs:591:13: replace && with || in Holt::fixed_shape_ok
+crates/rheon-core/src/holt/ets.rs:590:13: replace && with || in Holt::fixed_shape_ok
+crates/rheon-core/src/holt/ets.rs:590:34: replace == with != in Holt::fixed_shape_ok
