@@ -1,8 +1,5 @@
 crates/rheon-core/src/tobit.rs:322:9: replace TobitCfg::design -> Design with Default::default()
 crates/rheon-core/src/tobit.rs:332:9: replace TobitCfg::bracket_slot -> Option<usize> with None
-crates/rheon-core/src/tobit.rs:332:9: replace TobitCfg::bracket_slot -> Option<usize> with Some(0)
-crates/rheon-core/src/tobit.rs:332:9: replace TobitCfg::bracket_slot -> Option<usize> with Some(1)
-crates/rheon-core/src/tobit.rs:332:12: delete ! in TobitCfg::bracket_slot
 crates/rheon-core/src/tobit.rs:336:29: replace + with - in TobitCfg::bracket_slot
 crates/rheon-core/src/tobit.rs:336:29: replace + with * in TobitCfg::bracket_slot
 crates/rheon-core/src/tobit.rs:336:33: replace * with + in TobitCfg::bracket_slot
@@ -31,234 +28,22 @@ crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64,
 crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), 0.0, None, Some(1.0))
 crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), 0.0, None, Some(-1.0))
 crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), 0.0, Some(0.0), None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), 0.0, Some(0.0), Some(0.0))
 crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), 0.0, Some(0.0), Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), 0.0, Some(0.0), Some(-1.0))
 crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), 0.0, Some(1.0), None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), 0.0, Some(1.0), Some(0.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), 0.0, Some(1.0), Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), 0.0, Some(1.0), Some(-1.0))
 crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), 0.0, Some(-1.0), None)
 crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), 0.0, Some(-1.0), Some(0.0))
 crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), 0.0, Some(-1.0), Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), 0.0, Some(-1.0), Some(-1.0))
 crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), 1.0, None, None)
 crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), 1.0, None, Some(0.0))
 crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), 1.0, None, Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), 1.0, None, Some(-1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), 1.0, Some(0.0), None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), 1.0, Some(0.0), Some(0.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), 1.0, Some(0.0), Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), 1.0, Some(0.0), Some(-1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), 1.0, Some(1.0), None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), 1.0, Some(1.0), Some(0.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), 1.0, Some(1.0), Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), 1.0, Some(1.0), Some(-1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), 1.0, Some(-1.0), None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), 1.0, Some(-1.0), Some(0.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), 1.0, Some(-1.0), Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), 1.0, Some(-1.0), Some(-1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), -1.0, None, None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), -1.0, None, Some(0.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), -1.0, None, Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), -1.0, None, Some(-1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), -1.0, Some(0.0), None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), -1.0, Some(0.0), Some(0.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), -1.0, Some(0.0), Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), -1.0, Some(0.0), Some(-1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), -1.0, Some(1.0), None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), -1.0, Some(1.0), Some(0.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), -1.0, Some(1.0), Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), -1.0, Some(1.0), Some(-1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), -1.0, Some(-1.0), None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), -1.0, Some(-1.0), Some(0.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), -1.0, Some(-1.0), Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(Vec::new()), -1.0, Some(-1.0), Some(-1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), 0.0, None, None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), 0.0, None, Some(0.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), 0.0, None, Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), 0.0, None, Some(-1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), 0.0, Some(0.0), None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), 0.0, Some(0.0), Some(0.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), 0.0, Some(0.0), Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), 0.0, Some(0.0), Some(-1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), 0.0, Some(1.0), None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), 0.0, Some(1.0), Some(0.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), 0.0, Some(1.0), Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), 0.0, Some(1.0), Some(-1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), 0.0, Some(-1.0), None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), 0.0, Some(-1.0), Some(0.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), 0.0, Some(-1.0), Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), 0.0, Some(-1.0), Some(-1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), 1.0, None, None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), 1.0, None, Some(0.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), 1.0, None, Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), 1.0, None, Some(-1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), 1.0, Some(0.0), None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), 1.0, Some(0.0), Some(0.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), 1.0, Some(0.0), Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), 1.0, Some(0.0), Some(-1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), 1.0, Some(1.0), None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), 1.0, Some(1.0), Some(0.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), 1.0, Some(1.0), Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), 1.0, Some(1.0), Some(-1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), 1.0, Some(-1.0), None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), 1.0, Some(-1.0), Some(0.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), 1.0, Some(-1.0), Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), 1.0, Some(-1.0), Some(-1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), -1.0, None, None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), -1.0, None, Some(0.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), -1.0, None, Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), -1.0, None, Some(-1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), -1.0, Some(0.0), None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), -1.0, Some(0.0), Some(0.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), -1.0, Some(0.0), Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), -1.0, Some(0.0), Some(-1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), -1.0, Some(1.0), None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), -1.0, Some(1.0), Some(0.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), -1.0, Some(1.0), Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), -1.0, Some(1.0), Some(-1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), -1.0, Some(-1.0), None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), -1.0, Some(-1.0), Some(0.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), -1.0, Some(-1.0), Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![0.0]), -1.0, Some(-1.0), Some(-1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), 0.0, None, None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), 0.0, None, Some(0.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), 0.0, None, Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), 0.0, None, Some(-1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), 0.0, Some(0.0), None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), 0.0, Some(0.0), Some(0.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), 0.0, Some(0.0), Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), 0.0, Some(0.0), Some(-1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), 0.0, Some(1.0), None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), 0.0, Some(1.0), Some(0.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), 0.0, Some(1.0), Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), 0.0, Some(1.0), Some(-1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), 0.0, Some(-1.0), None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), 0.0, Some(-1.0), Some(0.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), 0.0, Some(-1.0), Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), 0.0, Some(-1.0), Some(-1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), 1.0, None, None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), 1.0, None, Some(0.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), 1.0, None, Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), 1.0, None, Some(-1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), 1.0, Some(0.0), None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), 1.0, Some(0.0), Some(0.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), 1.0, Some(0.0), Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), 1.0, Some(0.0), Some(-1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), 1.0, Some(1.0), None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), 1.0, Some(1.0), Some(0.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), 1.0, Some(1.0), Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), 1.0, Some(1.0), Some(-1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), 1.0, Some(-1.0), None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), 1.0, Some(-1.0), Some(0.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), 1.0, Some(-1.0), Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), 1.0, Some(-1.0), Some(-1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), -1.0, None, None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), -1.0, None, Some(0.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), -1.0, None, Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), -1.0, None, Some(-1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), -1.0, Some(0.0), None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), -1.0, Some(0.0), Some(0.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), -1.0, Some(0.0), Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), -1.0, Some(0.0), Some(-1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), -1.0, Some(1.0), None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), -1.0, Some(1.0), Some(0.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), -1.0, Some(1.0), Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), -1.0, Some(1.0), Some(-1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), -1.0, Some(-1.0), None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), -1.0, Some(-1.0), Some(0.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), -1.0, Some(-1.0), Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![1.0]), -1.0, Some(-1.0), Some(-1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), 0.0, None, None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), 0.0, None, Some(0.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), 0.0, None, Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), 0.0, None, Some(-1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), 0.0, Some(0.0), None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), 0.0, Some(0.0), Some(0.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), 0.0, Some(0.0), Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), 0.0, Some(0.0), Some(-1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), 0.0, Some(1.0), None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), 0.0, Some(1.0), Some(0.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), 0.0, Some(1.0), Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), 0.0, Some(1.0), Some(-1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), 0.0, Some(-1.0), None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), 0.0, Some(-1.0), Some(0.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), 0.0, Some(-1.0), Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), 0.0, Some(-1.0), Some(-1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), 1.0, None, None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), 1.0, None, Some(0.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), 1.0, None, Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), 1.0, None, Some(-1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), 1.0, Some(0.0), None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), 1.0, Some(0.0), Some(0.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), 1.0, Some(0.0), Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), 1.0, Some(0.0), Some(-1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), 1.0, Some(1.0), None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), 1.0, Some(1.0), Some(0.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), 1.0, Some(1.0), Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), 1.0, Some(1.0), Some(-1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), 1.0, Some(-1.0), None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), 1.0, Some(-1.0), Some(0.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), 1.0, Some(-1.0), Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), 1.0, Some(-1.0), Some(-1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), -1.0, None, None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), -1.0, None, Some(0.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), -1.0, None, Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), -1.0, None, Some(-1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), -1.0, Some(0.0), None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), -1.0, Some(0.0), Some(0.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), -1.0, Some(0.0), Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), -1.0, Some(0.0), Some(-1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), -1.0, Some(1.0), None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), -1.0, Some(1.0), Some(0.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), -1.0, Some(1.0), Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), -1.0, Some(1.0), Some(-1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), -1.0, Some(-1.0), None)
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), -1.0, Some(-1.0), Some(0.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), -1.0, Some(-1.0), Some(1.0))
-crates/rheon-core/src/tobit.rs:419:9: replace TobitCfg::split -> (&'a[f64], f64, Option<f64>, Option<f64>) with (Vec::leak(vec![-1.0]), -1.0, Some(-1.0), Some(-1.0))
-crates/rheon-core/src/tobit.rs:425:19: replace += with -= in TobitCfg::split
-crates/rheon-core/src/tobit.rs:425:19: replace += with *= in TobitCfg::split
-crates/rheon-core/src/tobit.rs:455:9: replace TobitCfg::cap -> u64 with 0
-crates/rheon-core/src/tobit.rs:455:9: replace TobitCfg::cap -> u64 with 1
-crates/rheon-core/src/tobit.rs:462:9: replace TobitCfg::room_rows -> u32 with 0
-crates/rheon-core/src/tobit.rs:462:9: replace TobitCfg::room_rows -> u32 with 1
-crates/rheon-core/src/tobit.rs:466:56: replace / with % in TobitCfg::room_rows
-crates/rheon-core/src/tobit.rs:466:56: replace / with * in TobitCfg::room_rows
 crates/rheon-core/src/tobit.rs:471:9: replace TobitCfg::first_check -> u32 with 0
-crates/rheon-core/src/tobit.rs:471:9: replace TobitCfg::first_check -> u32 with 1
-crates/rheon-core/src/tobit.rs:475:9: replace TobitCfg::validate -> Result<(), String> with Ok(())
-crates/rheon-core/src/tobit.rs:477:27: replace == with != in TobitCfg::validate
-crates/rheon-core/src/tobit.rs:483:32: replace && with || in TobitCfg::validate
-crates/rheon-core/src/tobit.rs:489:33: replace && with || in TobitCfg::validate
-crates/rheon-core/src/tobit.rs:497:38: replace && with || in TobitCfg::validate
-crates/rheon-core/src/tobit.rs:506:54: replace && with || in TobitCfg::validate
-crates/rheon-core/src/tobit.rs:507:36: replace && with || in TobitCfg::validate
-crates/rheon-core/src/tobit.rs:507:22: replace && with || in TobitCfg::validate
 crates/rheon-core/src/tobit.rs:516:17: replace && with || in TobitCfg::validate
 crates/rheon-core/src/tobit.rs:525:13: replace && with || in TobitCfg::validate
-crates/rheon-core/src/tobit.rs:495:44: replace || with && in TobitCfg::validate
-crates/rheon-core/src/tobit.rs:496:46: replace || with && in TobitCfg::validate
-crates/rheon-core/src/tobit.rs:497:12: delete ! in TobitCfg::validate
-crates/rheon-core/src/tobit.rs:506:28: delete ! in TobitCfg::validate
-crates/rheon-core/src/tobit.rs:507:12: delete ! in TobitCfg::validate
-crates/rheon-core/src/tobit.rs:507:25: delete ! in TobitCfg::validate
-crates/rheon-core/src/tobit.rs:507:39: delete ! in TobitCfg::validate
-crates/rheon-core/src/tobit.rs:516:20: delete ! in TobitCfg::validate
-crates/rheon-core/src/tobit.rs:497:61: replace != with == in TobitCfg::validate
-crates/rheon-core/src/tobit.rs:525:18: replace >= with < in TobitCfg::validate
-crates/rheon-core/src/tobit.rs:538:29: replace < with == in TobitCfg::validate
-crates/rheon-core/src/tobit.rs:538:29: replace < with > in TobitCfg::validate
-crates/rheon-core/src/tobit.rs:538:29: replace < with <= in TobitCfg::validate
 crates/rheon-core/src/tobit.rs:539:58: replace * with + in TobitCfg::validate
 crates/rheon-core/src/tobit.rs:539:27: replace * with + in TobitCfg::validate
 crates/rheon-core/src/tobit.rs:539:58: replace * with / in TobitCfg::validate
 crates/rheon-core/src/tobit.rs:539:27: replace * with / in TobitCfg::validate
-crates/rheon-core/src/tobit.rs:573:5: replace is_warm -> bool with true
 crates/rheon-core/src/tobit.rs:573:5: replace is_warm -> bool with false
-crates/rheon-core/src/tobit.rs:573:8: replace == with != in is_warm
-crates/rheon-core/src/tobit.rs:581:5: replace is_zero_u32 -> bool with true
 crates/rheon-core/src/tobit.rs:581:5: replace is_zero_u32 -> bool with false
 crates/rheon-core/src/tobit.rs:581:8: replace == with != in is_zero_u32
 crates/rheon-core/src/tobit.rs:585:5: replace is_zero_u64 -> bool with true

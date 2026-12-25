@@ -69,3 +69,24 @@ fn a_row_carries_one_value_a_column_setting() {
         }
     }
 }
+
+/// The start's buffer must hold `max(2(k + 2), 16)` rows a target: a cap one
+/// byte short of them is refused, and names the bytes needed.
+#[test]
+fn the_cap_holds_the_rows_the_first_doubling_needs() {
+    for (k, first) in [(2usize, 16u64), (10, 24)] {
+        let at = |cap: u64| TobitCfg {
+            n_targets: 2,
+            max_state_bytes: Some(cap),
+            ..cfg(k, Some(0.0), None)
+        };
+        let fixed = at(1 << 20).fixed_bytes().unwrap();
+        // A row of `k` features, its `t`, censoring and weight, a target.
+        let need = fixed + 8 * (k as u64 + 3) * 2 * first;
+        assert_eq!(u64::from(at(need).room_rows()), first, "k {k}");
+        at(need).validate().unwrap();
+        let e = at(need - 1).validate().unwrap_err();
+        assert!(e.contains(&format!("room for {first} rows")), "{e}");
+        assert!(e.contains(&need.to_string()), "{e}");
+    }
+}
