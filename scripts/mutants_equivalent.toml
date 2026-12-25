@@ -5660,3 +5660,21 @@ line_has = """(norm_cdf(z), norm_cdf(-z))
 columns = [35]
 why = """the wide bins' score is never read: from the law's own centre, at a step of
 0.15 `s` or more, the walk ends with under 1e-7 of the mass left"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/trusted.rs"
+function = "box_step"
+mutation = "replace && with ||"
+line_has = """_ => hi[k].is_finite() && lo[k] < hi[k],"""
+columns = [32]
+why = """a step held at an infinite bound makes the free coordinates' right side
+non-finite, which `solve` refuses, so that pattern gives no step"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/dist_fit/trusted.rs"
+function = "box_step"
+mutation = "replace < with <="
+line_has = """_ => hi[k].is_finite() && lo[k] < hi[k],"""
+columns = [41]
+why = """where `lo == hi`, held at `hi` is the step held at `lo`, tried first and kept
+on a tie"""
