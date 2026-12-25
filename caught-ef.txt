@@ -1,2 +1,8 @@
 crates/rheon-polars/src/stream/window_prepass.rs:51:9: replace Stream::window_prepass -> Prepass with Default::default()
 crates/rheon-polars/src/stream/window_prepass.rs:51:31: replace + with - in Stream::window_prepass
+crates/rheon-polars/src/stream/window_prepass.rs:51:31: replace + with * in Stream::window_prepass
+crates/rheon-polars/src/stream/window_prepass.rs:54:12: delete ! in Stream::window_prepass
+crates/rheon-polars/src/stream/window_prepass.rs:62:21: replace && with || in Stream::window_prepass
+crates/rheon-polars/src/stream/window_prepass.rs:62:24: delete ! in Stream::window_prepass
+crates/rheon-polars/src/stream/window_prepass.rs:65:12: delete ! in Stream::window_prepass
+crates/rheon-polars/src/stream/window_prepass.rs:65:77: replace == with != in Stream::window_prepass

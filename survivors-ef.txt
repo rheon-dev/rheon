@@ -99,14 +99,8 @@ crates/rheon-polars/src/stream/unmet_floor.rs:464:41: replace * with / in uniden
 crates/rheon-polars/src/stream/unmet_floor.rs:479:22: replace + with - in unidentified_notice
 crates/rheon-polars/src/stream/unmet_floor.rs:479:22: replace + with * in unidentified_notice
 crates/rheon-polars/src/stream/unmet_floor.rs:480:18: replace == with != in unidentified_notice
-crates/rheon-polars/src/stream/window_prepass.rs:51:31: replace + with * in Stream::window_prepass
-crates/rheon-polars/src/stream/window_prepass.rs:54:12: delete ! in Stream::window_prepass
-crates/rheon-polars/src/stream/window_prepass.rs:62:21: replace && with || in Stream::window_prepass
 crates/rheon-polars/src/stream/window_prepass.rs:62:12: delete ! in Stream::window_prepass
-crates/rheon-polars/src/stream/window_prepass.rs:62:24: delete ! in Stream::window_prepass
 crates/rheon-polars/src/stream/window_prepass.rs:65:45: replace && with || in Stream::window_prepass
-crates/rheon-polars/src/stream/window_prepass.rs:65:12: delete ! in Stream::window_prepass
-crates/rheon-polars/src/stream/window_prepass.rs:65:77: replace == with != in Stream::window_prepass
 crates/rheon-polars/src/stream/window_prepass.rs:128:53: replace && with || in Stream::window_prepass
 crates/rheon-polars/src/stream/window_prepass.rs:141:59: replace && with || in Stream::window_prepass
 crates/rheon-polars/src/stream/window_prepass.rs:141:43: replace && with || in Stream::window_prepass
