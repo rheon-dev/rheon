@@ -6012,3 +6012,21 @@ why = """reached only where `int_back_by` has no answer, which is where `d` is \
 infinite or NaN; `whole as f64 + frac` and `whole as f64 * frac` are then both \
 finite (a stamp's fraction is within one unit), and a finite number less `d` \
 is `−d` (or NaN) whatever the number"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/scores.rs"
+function = "SlotScores::update"
+mutation = "replace > with >="
+line_has = "if !(w_new > 0.0 && w_new.is_finite()) {"
+why = """the line runs only for a row weight `w > 0`; the old weight is a decay \
+factor in [0, 1] times a weight sum of 0 or more, so `w_new >= w > 0` and it \
+is never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/scores.rs"
+function = "SlotIntervalScores::update_level"
+mutation = "replace > with >="
+line_has = "if !(w_new > 0.0 && w_new.is_finite()) {"
+why = """the line runs only for a row weight `w > 0`; the old weight is a decay \
+factor in [0, 1] times a weight sum of 0 or more, so `w_new >= w > 0` and it \
+is never 0"""
