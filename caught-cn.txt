@@ -305,3 +305,140 @@ crates/rheon-core/src/tobit.rs:865:14: replace == with != in bracket
 crates/rheon-core/src/tobit.rs:869:58: replace <= with > in bracket
 crates/rheon-core/src/tobit.rs:870:59: replace >= with < in bracket
 crates/rheon-core/src/tobit.rs:873:9: delete match arm (_, Some(b), true, false) in bracket
+crates/rheon-core/src/tobit.rs:874:9: delete match arm (Some(a), _, false, true) in bracket
+crates/rheon-core/src/tobit.rs:875:9: delete match arm (Some(a), Some(b), false, false) in bracket
+crates/rheon-core/src/tobit.rs:889:5: replace bracket_point -> Option<f64> with None
+crates/rheon-core/src/tobit.rs:889:5: replace bracket_point -> Option<f64> with Some(0.0)
+crates/rheon-core/src/tobit.rs:889:5: replace bracket_point -> Option<f64> with Some(1.0)
+crates/rheon-core/src/tobit.rs:889:5: replace bracket_point -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/tobit.rs:890:9: delete match arm Bracket::Point(v) in bracket_point
+crates/rheon-core/src/tobit.rs:898:5: replace ordered -> bool with true
+crates/rheon-core/src/tobit.rs:898:5: replace ordered -> bool with false
+crates/rheon-core/src/tobit.rs:899:9: delete match arm (Some(l), Some(u)) in ordered
+crates/rheon-core/src/tobit.rs:899:33: replace < with == in ordered
+crates/rheon-core/src/tobit.rs:899:33: replace < with > in ordered
+crates/rheon-core/src/tobit.rs:935:9: replace Tobit::ensure_work with ()
+crates/rheon-core/src/tobit.rs:937:30: replace * with + in Tobit::ensure_work
+crates/rheon-core/src/tobit.rs:937:30: replace * with / in Tobit::ensure_work
+crates/rheon-core/src/tobit.rs:950:9: replace Tobit::started -> bool with true
+crates/rheon-core/src/tobit.rs:950:9: replace Tobit::started -> bool with false
+crates/rheon-core/src/tobit.rs:950:41: delete ! in Tobit::started
+crates/rheon-core/src/tobit.rs:956:9: replace Tobit::coefficients -> Vec<Vec<f64>> with vec![]
+crates/rheon-core/src/tobit.rs:956:9: replace Tobit::coefficients -> Vec<Vec<f64>> with vec![vec![]]
+crates/rheon-core/src/tobit.rs:956:9: replace Tobit::coefficients -> Vec<Vec<f64>> with vec![vec![0.0]]
+crates/rheon-core/src/tobit.rs:956:9: replace Tobit::coefficients -> Vec<Vec<f64>> with vec![vec![1.0]]
+crates/rheon-core/src/tobit.rs:956:9: replace Tobit::coefficients -> Vec<Vec<f64>> with vec![vec![-1.0]]
+crates/rheon-core/src/tobit.rs:970:9: replace Tobit::coefficient_row_into -> bool with true
+crates/rheon-core/src/tobit.rs:970:9: replace Tobit::coefficient_row_into -> bool with false
+crates/rheon-core/src/tobit.rs:971:14: replace >= with < in Tobit::coefficient_row_into
+crates/rheon-core/src/tobit.rs:971:49: replace != with == in Tobit::coefficient_row_into
+crates/rheon-core/src/tobit.rs:975:25: replace / with % in Tobit::coefficient_row_into
+crates/rheon-core/src/tobit.rs:975:25: replace / with * in Tobit::coefficient_row_into
+crates/rheon-core/src/tobit.rs:975:34: replace - with + in Tobit::coefficient_row_into
+crates/rheon-core/src/tobit.rs:976:52: replace - with + in Tobit::coefficient_row_into
+crates/rheon-core/src/tobit.rs:979:16: replace - with + in Tobit::coefficient_row_into
+crates/rheon-core/src/tobit.rs:975:34: replace - with / in Tobit::coefficient_row_into
+crates/rheon-core/src/tobit.rs:979:16: replace - with / in Tobit::coefficient_row_into
+crates/rheon-core/src/tobit.rs:977:20: replace * with + in Tobit::coefficient_row_into
+crates/rheon-core/src/tobit.rs:977:20: replace * with / in Tobit::coefficient_row_into
+crates/rheon-core/src/tobit.rs:1003:9: replace Tobit::solve_failures -> u64 with 0
+crates/rheon-core/src/tobit.rs:1003:9: replace Tobit::solve_failures -> u64 with 1
+crates/rheon-core/src/tobit.rs:1012:9: replace Tobit::row_kinds -> &[[u64; 5]] with Vec::leak(Vec::new())
+crates/rheon-core/src/tobit.rs:1012:9: replace Tobit::row_kinds -> &[[u64; 5]] with Vec::leak(vec![[0; 5]])
+crates/rheon-core/src/tobit.rs:1012:9: replace Tobit::row_kinds -> &[[u64; 5]] with Vec::leak(vec![[1; 5]])
+crates/rheon-core/src/tobit.rs:1017:9: replace Tobit::refit_status -> Vec<RefitStatus> with vec![]
+crates/rheon-core/src/tobit.rs:1060:9: replace Tobit::unit -> f64 with 0.0
+crates/rheon-core/src/tobit.rs:1060:9: replace Tobit::unit -> f64 with 1.0
+crates/rheon-core/src/tobit.rs:1060:9: replace Tobit::unit -> f64 with -1.0
+crates/rheon-core/src/tobit.rs:1066:9: replace Tobit::latent -> (f64, f64) with (0.0, 0.0)
+crates/rheon-core/src/tobit.rs:1066:9: replace Tobit::latent -> (f64, f64) with (0.0, 1.0)
+crates/rheon-core/src/tobit.rs:1066:9: replace Tobit::latent -> (f64, f64) with (0.0, -1.0)
+crates/rheon-core/src/tobit.rs:1066:9: replace Tobit::latent -> (f64, f64) with (1.0, 0.0)
+crates/rheon-core/src/tobit.rs:1066:9: replace Tobit::latent -> (f64, f64) with (1.0, 1.0)
+crates/rheon-core/src/tobit.rs:1066:9: replace Tobit::latent -> (f64, f64) with (1.0, -1.0)
+crates/rheon-core/src/tobit.rs:1066:9: replace Tobit::latent -> (f64, f64) with (-1.0, 0.0)
+crates/rheon-core/src/tobit.rs:1066:9: replace Tobit::latent -> (f64, f64) with (-1.0, 1.0)
+crates/rheon-core/src/tobit.rs:1066:9: replace Tobit::latent -> (f64, f64) with (-1.0, -1.0)
+crates/rheon-core/src/tobit.rs:1068:25: replace / with % in Tobit::latent
+crates/rheon-core/src/tobit.rs:1068:25: replace / with * in Tobit::latent
+crates/rheon-core/src/tobit.rs:1069:31: replace + with - in Tobit::latent
+crates/rheon-core/src/tobit.rs:1069:31: replace + with * in Tobit::latent
+crates/rheon-core/src/tobit.rs:1087:9: replace Tobit::read_into -> bool with true
+crates/rheon-core/src/tobit.rs:1087:9: replace Tobit::read_into -> bool with false
+crates/rheon-core/src/tobit.rs:1091:24: replace * with + in Tobit::read_into
+crates/rheon-core/src/tobit.rs:1110:21: replace * with + in Tobit::read_into
+crates/rheon-core/src/tobit.rs:1114:25: replace * with + in Tobit::read_into
+crates/rheon-core/src/tobit.rs:1091:24: replace * with / in Tobit::read_into
+crates/rheon-core/src/tobit.rs:1095:33: replace || with && in Tobit::read_into
+crates/rheon-core/src/tobit.rs:1095:16: delete ! in Tobit::read_into
+crates/rheon-core/src/tobit.rs:1095:36: delete ! in Tobit::read_into
+crates/rheon-core/src/tobit.rs:1099:16: delete ! in Tobit::read_into
+crates/rheon-core/src/tobit.rs:1102:16: delete ! in Tobit::read_into
+crates/rheon-core/src/tobit.rs:1109:21: replace + with * in Tobit::read_into
+crates/rheon-core/src/tobit.rs:1110:25: replace + with * in Tobit::read_into
+crates/rheon-core/src/tobit.rs:1127:16: replace *= with += in Tobit::age
+crates/rheon-core/src/tobit.rs:1129:23: replace *= with += in Tobit::age
+crates/rheon-core/src/tobit.rs:1132:25: replace *= with += in Tobit::age
+crates/rheon-core/src/tobit.rs:1133:26: replace *= with += in Tobit::age
+crates/rheon-core/src/tobit.rs:1134:20: replace *= with += in Tobit::age
+crates/rheon-core/src/tobit.rs:1141:16: replace *= with += in Tobit::age
+crates/rheon-core/src/tobit.rs:1143:24: replace *= with += in Tobit::age
+crates/rheon-core/src/tobit.rs:1144:20: replace *= with += in Tobit::age
+crates/rheon-core/src/tobit.rs:1146:20: replace *= with += in Tobit::age
+crates/rheon-core/src/tobit.rs:1148:28: replace *= with += in Tobit::age
+crates/rheon-core/src/tobit.rs:1127:16: replace *= with /= in Tobit::age
+crates/rheon-core/src/tobit.rs:1129:23: replace *= with /= in Tobit::age
+crates/rheon-core/src/tobit.rs:1132:25: replace *= with /= in Tobit::age
+crates/rheon-core/src/tobit.rs:1133:26: replace *= with /= in Tobit::age
+crates/rheon-core/src/tobit.rs:1134:20: replace *= with /= in Tobit::age
+crates/rheon-core/src/tobit.rs:1141:16: replace *= with /= in Tobit::age
+crates/rheon-core/src/tobit.rs:1143:24: replace *= with /= in Tobit::age
+crates/rheon-core/src/tobit.rs:1144:20: replace *= with /= in Tobit::age
+crates/rheon-core/src/tobit.rs:1146:20: replace *= with /= in Tobit::age
+crates/rheon-core/src/tobit.rs:1148:28: replace *= with /= in Tobit::age
+crates/rheon-core/src/tobit.rs:1169:17: replace > with == in Tobit::age
+crates/rheon-core/src/tobit.rs:1169:17: replace > with < in Tobit::age
+crates/rheon-core/src/tobit.rs:1169:17: replace > with >= in Tobit::age
+crates/rheon-core/src/tobit.rs:1248:9: replace Tobit::solve with ()
+crates/rheon-core/src/tobit.rs:1251:12: delete ! in Tobit::solve
+crates/rheon-core/src/tobit.rs:1260:12: delete ! in Tobit::solve
+crates/rheon-core/src/tobit.rs:1253:33: replace += with -= in Tobit::solve
+crates/rheon-core/src/tobit.rs:1268:33: replace += with -= in Tobit::solve
+crates/rheon-core/src/tobit.rs:1268:33: replace += with *= in Tobit::solve
+crates/rheon-core/src/tobit.rs:1288:36: replace / with % in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1288:36: replace / with * in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1288:25: replace * with + in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1288:25: replace * with / in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1288:31: replace + with - in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1327:83: replace + with - in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1288:31: replace + with * in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1327:83: replace + with * in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1292:13: replace && with || in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1291:13: replace && with || in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1290:13: replace && with || in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1303:63: replace && with || in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1303:47: replace && with || in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1303:31: replace && with || in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1304:60: replace && with || in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1304:39: replace && with || in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1309:21: replace && with || in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1308:21: replace && with || in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1309:68: replace && with || in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1309:40: replace && with || in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1312:29: replace && with || in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1311:29: replace && with || in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1320:52: replace && with || in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1328:21: replace && with || in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1326:21: replace && with || in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1327:63: replace && with || in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1327:35: replace && with || in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1354:21: replace && with || in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1353:21: replace && with || in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1352:21: replace && with || in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1351:21: replace && with || in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1350:21: replace && with || in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1349:21: replace && with || in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1348:21: replace && with || in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1347:21: replace && with || in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1346:21: replace && with || in Tobit::check_restored
+crates/rheon-core/src/tobit.rs:1345:21: replace && with || in Tobit::check_restored

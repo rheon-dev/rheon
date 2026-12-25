@@ -266,3 +266,19 @@ function = "leverage"
 mutation = "replace > with >="
 line_has = "if r.alpha > 0.0 {"
 why = """the two part at `alpha = 0`, where the line adds 0 to a leverage at least 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit.rs"
+function = "bracket"
+mutation = "delete match arm (_, _, true, true)"
+line_has = "(_, _, true, true) => Bracket::Null,"
+why = """with both ends open the arms left each want one end closed, so the row \
+falls to `_ => Bracket::Null`, the arm's own answer"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/tobit.rs"
+function = "Tobit::coefficient_row_into"
+mutation = "replace - with /"
+line_has = "for (d, g) in dst.iter_mut().zip(&psi[..np - 1]) {"
+why = """`np / 1` also writes `dst[np - 1]`, which the line after the loop \
+overwrites with `sigma`"""

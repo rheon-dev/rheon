@@ -1646,3 +1646,6 @@ mod restore_tests;
 
 #[cfg(test)]
 mod config_tests;
+
+#[cfg(test)]
+mod accessor_tests;
