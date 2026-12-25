@@ -116,3 +116,55 @@ mutation = "replace > with >="
 columns = [40]
 line_has = "let min_b = if self.n_features > 0 && self.n_targets > 0 && self.max_bins >= 2 {"
 why = """`n_features >= 0` holds for every `usize`, so the mutant also computes `min_state_bytes` for no feature; that arithmetic saturates and cannot panic, and its value is read only in `validate_sgt_common`'s byte check, which asks `n_features > 0` itself"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgt.rs"
+function = "RowHessian::of_class"
+mutation = "replace > with >="
+line_has = "Self::by_direction(h, p > 0.5, bound_from_margin(margin()))"
+why = """they part only at `p = 0.5`, where the margin the classifier hands over is `ln(0.5 / 0.5) = 0`, so the bound is 1/4, the Hessian `h` itself, and the two orders are one"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgt.rs"
+function = "RowHessian::of_two_classes"
+mutation = "replace > with >="
+line_has = "let q = Self::by_direction(h, p > 0.5, bound_from_margin(margin));"
+why = """`p = sigmoid(margin)` is 0.5 to the bit only for a margin under 1e-15, where the bound is 1/4 and so is `h`: the two orders are one"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgt.rs"
+function = "bound_from_margin"
+mutation = "replace < with <="
+line_has = "if m < 1e-8 {"
+why = """they part only at `|m| = 1e-8`, where `libm::tanh(m / 2) / (2 m)` is 0.25 to the bit, the short cut's value"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgt.rs"
+function = "GradHessStats::delta_pred"
+mutation = "replace < with <="
+line_has = "let h = self.curvature(self.g_mean < 0.0, lambda_value);"
+why = """they part only at a mean gradient of 0 or -0, where the step is a zero whose sign the gradient alone sets: the denominator is positive whichever curvature is read"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgt.rs"
+function = "SgtTree::attempt"
+mutation = "replace + with -"
+columns = [35]
+line_has = "                self.leaves.len() + 1,"
+why = """the estimate of the tree's size for the children's `active` falls under the size the tree has, so it can only give a child bins where `enforce_cap`, called at the end of the split with the same budget, finds no room for any reserve and drops them all"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgt.rs"
+function = "SgtTree::attempt"
+mutation = "replace + with *"
+columns = [35]
+line_has = "                self.leaves.len() + 1,"
+why = """as `replace + with -` on this line: it leaves out the new leaf, and where that gives a child bins with no room for them `enforce_cap` drops them all"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgt.rs"
+function = "SgtTree::attempt"
+mutation = "replace + with *"
+columns = [37]
+line_has = "                self.branches.len() + 1,"
+why = """as on the line above, of the new branch"""

@@ -564,3 +564,6 @@ mod tests {
 
 #[cfg(test)]
 mod behaviour_tests;
+
+#[cfg(test)]
+mod factor_prior_tests;

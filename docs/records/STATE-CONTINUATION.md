@@ -4239,6 +4239,62 @@ The relaxation: none. No kept or current fixture moves.
 `crates/rheon-core/tests/bounded_start.rs` holds the model to a fresh solve of moments summed from the rows.
 `crates/rheon-core/src/qp_start_tests.rs` holds the condition on both sides of its turn, in any units of the features.
 
+A hundred-and-eleventh, **granted by the user, 2026-12-25** (PLAN 1057):
+`dist_fit`'s `lognormal`, `gamma` and `weibull` under a `resolution`. The
+information of a rounded row is a sum over the bins. It was right only where the
+first 81 bins above `floc` hold the law but for 1e-7. Elsewhere it is now summed
+from the law's mode outwards. The `gamma` also reads a bin over
+four of its spreads wide at more nodes, in a row's own score too.
+
+What continues: every saved state loads and saves the same bytes, and goes on
+to the bit where the first 81 bins hold the law and, for the `gamma`, no bin that
+holds any of the law to 1e-15 is over `4/√a` wide in `ln(y − floc)`: four spreads at the mean,
+and 3.5 for a bin 2.5 spreads under it at a shape of 400. From there up to four
+spreads, where the bin was read by one 8-point panel and now is by two, a row's
+score moves by at most 2.5e-6 of a spread within three spreads of the mean and
+1.1e-5 at four, and an entry of the information by at most 2e-6 of itself, each
+to the right value (the two rules side by side over shapes of 9 to 1e6;
+`a_gamma_bin_up_to_four_spreads_moves_to_its_right_score`,
+`crates/rheon-core/src/dist_fit/lattice/tests.rs`).
+What moves, each to the right value:
+- A law far above `floc` for its spread. 2.2.0 served nothing there, or held a
+  `weibull` at its first fit.
+- A law that starts at `floc` and is wider than 81 steps, as waiting times
+  recorded to a hundredth of their mean are. 2.2.0 ran on information that
+  was off: for an exponential at a step of 0.003 to 0.05 of its scale, 31 to
+  38% too much for the scale. The fits served, and their steps and
+  their test of convergence read it.
+- A `gamma` whose step is over four of its spreads. 2.2.0's score of the bin
+  that holds the law was off by 1e-3 of itself at 5 spreads and 3% at 6, and
+  had the wrong sign and size from 8.
+What restarts: nothing.
+Measured on 27 states of 2.2.0, three families at levels of 50 and 100, saved
+at rows 40, 1,000 and 2,300 of 4,000: all loaded, and all ended within 3e-3 of
+the never-stopped model's parameters. The longest wait to the first served row
+was 2,990 rows, a `weibull` that 2.2.0 had held at a wrong fit, saved at row 40.
+
+The relaxation: the fixture `dist_fit_gamma_resolution` is not what this build
+writes to the bit. `the_committed_fixtures_are_what_this_build_writes` trains the
+model anew for 300 rows. The start's search ends where the likelihood stops
+rising at the rounding, and its path now passes right information. The state
+written is held within `10⁻⁶` of the fixture's, each double relative to its
+frozen twin, and its layout to the letter (`RESOLUTION_START`,
+`RESOLUTION_STATE` and `the_resolution_start_holds_its_bound`,
+`crates/rheon-core/tests/state_fixtures_parts/per_node.rs` and
+`state_fixtures.rs`), as the forty-eighth's are; a regeneration leaves the file
+while it holds. The bound, measured on Linux x86-64 on 2026-12-25 and rounded
+up: 12 of the state's 46 doubles differ, all one target's, a sum of slopes that
+nearly cancels by 5.5e-7 of itself, the parameters by 4.5e-8 and 6.5e-9, the
+information by 1.0e-8. On macOS arm64, where the file was written, the largest
+is the same 5.5e-7 of the same sum (read at the merge, 2e009bb46). The next 16 rows of the state trained anew differ by at most
+1.2e-8.
+The file itself loads, goes on to the bit and saves its own bytes again, and
+2.2.0's file of the case (`v75/`) converts to its bytes, so it stays as
+committed: renewed, that conversion would fail instead. No layout changed and
+there is no schema bump. Every other fixture of `dist_fit` stays to the bit.
+The alternative, the former sum for saved states, would keep them from serving,
+and needs a mark in the saved state.
+
 A hundred-and-twelfth, **granted by the user, 2026-12-25** (PLAN 889): a
 `quantile` state saved before schema 76 goes on under the served level, a
 change of definition (tier (c)). *Which states*: every `quantile` target under
@@ -4540,3 +4596,148 @@ columns. On 1,063 tries of a start over 200 simulated FIGARCH streams at `trunca
 `warm_rows` given, 2.2.0's reading started 13 and left 11 waiting, one of them otherwise on Linux than on macOS, and all
 24 start now; at the default `truncation` of 1,000 none of the 24 ends at `phi = beta` and all start by either reading.
 `crates/rheon-core/src/garch/start_units_tests.rs` and `start_d_tests.rs` hold them.
+
+A hundred-and-fifteenth, **granted by the user, 2026-12-25** (PLAN 907, `pca`'s test of a gap; tier (c), a change of
+definition). The user's choice among the alternatives below: a saved model takes the new rule once loaded.
+
+2.2.0 withheld all four fields of a component until Anderson's ratio, its limit scaled by the
+rows' kurtosis, told its variance from both neighbours'. The variance and the share are now
+written once Kish's size passes `j + 1`, and the loadings and the score also need the gap to
+be past its own error, read from the fourth moments. The moments are stepped after the
+directions, and under `svd` carried with them as they turn. No field is added and no schema
+moves. `fourth` keeps its name and changes its meaning in one respect. 2.2.0's was the decayed
+mean of the rows' fourth powers along whatever direction each slot held before each row, left
+at its slot when the directions changed order. It is now read as the moment along the direction
+the slot holds. The two agree while a slot's direction is steady, and differ after a far row
+takes a slot and in a direction's first rows.
+
+*Which states*: every `pca` saved by 2.1.0 or 2.2.0, under any method.
+
+*What continues*: the load, and the model's state saved again, to the byte but for the moments
+that start again (a 2.2.0 file is schema 75 and re-saves as 76, as before this change); the
+mean, the trace, Kish's size, the directions and the variances, and so every number both builds
+write, to the bit. One case apart: under `ccipca` and `oja`, a row whose spread is over
+`(k eps)^-2` of the whole history's (a deviation some 1e15 times the others) starts the
+directions again.
+
+*What moves*: which fields are null, and `withheld_reason` with them. Variances and shares
+appear where 2.2.0 wrote null; loadings and scores go null where the gap is not past its
+error, and may appear where the kurtosis factor alone withheld them. `fourth` takes its next
+rows under the new step.
+
+*What restarts*: a fourth moment below its variance squared. A mean of squares is at least the
+square of the mean, so no direction's moment can be there (exactly so under `svd` and `oja`,
+whose variances are such means; `ccipca`'s is an estimate of one). It starts at `N l^2`, what
+one row among `N` of equal weight leaves when it holds the whole variance. The gap's squared `t`
+is then at most `1/(8/9 - 1/N)`, about 1.1 against 9.21, and the direction is withheld until
+rows give it a moment of its own. Where `N l^2` leaves the doubles, `fourth_scale` moves up and
+every moment with it, by a power of 16. Two kinds of state hold such moments:
+
+- One saved after a far row. On 108 files saved by the released wheel 20 rows after a row of
+  100, 1e4 or 1e80 times the others, or none (three methods, three half-lives, three seeds):
+  26 of the 27 `svd` files with a far row and 18 of the 18 `ccipca` files with one of 1e4 or
+  more; no `oja` file, and none of the 27 without a far row. The far row's direction is then
+  written after the load in 1 of the 54 `svd` and `ccipca` files with a far row (42 of 54
+  without the restart; 0 where this build ran from the first row). In that one (`svd`, 100
+  times, no decay; 533 of 2,000 rows; 2.2.0 writes it too) the stale moment is above its
+  variance squared, nothing in the file tells it from a sound one, and it goes on as saved.
+- One saved in its first rows, since 2.2.0 left out of a direction's moment the row that made
+  it: a quarter to two thirds of directions at rows 4 to 30, and past row 60 up to 4% under
+  `svd` and none under the others. Saved at row 5, 15 or 30, a loaded state writes its loadings
+  on at most 1.0 point in 100 fewer of the 2,000 rows after than one this build ran from the
+  first row (12 seeds, 20 columns, normal and t(5) rows, half-lives of 60, 250 and none).
+
+Every other moment goes on from its saved value.
+
+*The measured bound*: 0 on every number both builds write. 72 states saved by the released
+2.2.0 wheel at row 500 (three methods, half-lives of 60, 250 and none, 8 seeds; 20 columns,
+factors of variance 8 and 4, multivariate t(5) rows) and fed 1,000 more rows by both: all
+4,002,911 numbers both write are the same to the bit; 39,828 are written by this build alone
+and 407,295 by 2.2.0 alone. On the 108 files above, all 5,099,963. On the ten kept files, 16
+rows each (`v72` and `v75` alike; macOS arm64):
+
+| case | variances and shares, null to a value | value to null | loadings and scores, value to null | null to a value |
+|---|---|---|---|---|
+| `pca` | 34 of 64 | 0 | 8 of 60 (component 0, rows 9 and 10) | 0 |
+| `pca_early` | 62 of 64 | 0 | 4 (component 0, row 15) | 0 |
+| `pca_ccipca` | 32 of 64 | 0 | 12 of 64 (component 0, rows 4, 7 and 8) | 0 |
+| `pca_far` | 32 of 64 | 0 | all 64 | 0 |
+| `pca_oja` | 4 of 32 | 0 | 0 of 56 | 0 |
+
+In the saved bytes the kept files, loaded and saved again, are the current fixtures' of the
+same cases but for `fourth`. One moment starts again in each `pca_early` and one in
+`v72/pca_far`, whose `fourth_scale` rises with it. `v72/pca_far` also differs elsewhere, as it
+did before this change, and stays under the 83rd exception's rule for that.
+
+*The alternatives*: let every saved moment go on as it is: a loaded file then writes the far
+row's direction for as long as the row is remembered, for good without decay, in 8 of 9
+`ccipca` files (1e4 times) where 2.2.0 itself wrote it in 2. Or start every moment of an old
+file again: that cures the last file too, and withholds every direction of every old state until
+the moments rebuild, without decay for at least the 2,000 rows measured. Or keep 2.2.0's test for
+old states, behind a mark in the file: it keeps the fault, a direction that is not there written
+on a third of rows on heavy tails.
+
+*The relaxation*: in `every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes`, the ten files `v72`
+and `v75` of `pca`, `pca_early`, `pca_ccipca`, `pca_far` and `pca_oja` are held by
+`crates/rheon-core/tests/state_fixtures_parts/pca_gap.rs` to: tier (a); each fourth moment as saved, or `N l^2` where
+it was below its variance squared; the current fixture's bytes but for `fourth` and `fourth_scale` (`v72/pca_far` by
+the 83rd exception's rule); every number of the 16 rows that both write, to the bit; a component's loadings and score
+written or null together; and no variance or share gone null. The 83rd exception's module, `far_sums.rs`, keeps
+`ew_cov_lw_far` as it was and hands `v72/pca_far`'s continuation to this one.
+`crates/rheon-core/src/streampca/restart_tests.rs` holds the restart on each side of its condition.
+
+Without a number, **granted by the user, 2026-12-25** (PLAN 1017, the step of a `quantile` row outside its
+band; tier (c), a change of definition): no layout changes, no field is added,
+no state is refused, no kept or current fixture moves and no check is relaxed.
+*Which states*: a `quantile` state whose spec solves less often than every row:
+a finite `half_life` at the default cadence, or `solve_every` set. A state with
+no half-life or under `lam`, which solves on every row unless `solve_every` is
+set, goes on to the bit, as does one under `max_rows_between_solves=1`.
+*The change*: a row outside the band steps the fit at most to its own target.
+That was read at the fit of the last solve, for each row alone, so `m` rows
+lying the same way out moved the fit `m` times over. It is now read at the fit
+the sums already solve to, where the row's own step, repeated over the weight
+learned since the last solve, would pass its target. From one state the new
+step is never the longer.
+*Tier (a)*: holds. Every field is read under the meaning it had;
+`weight_since_solve`, which the new reading uses, is in every schema from 61.
+*What continues*: everything the state holds. *What restarts*: nothing.
+*What moves*: the steps of rows learned after the load that the new reading
+shortens, so the coefficients from the next solve on, and the predictions,
+residuals, level, scale and diagnostics read from them. Every prediction is
+2.2.0's to the bit until the first solve after such a row.
+*The alternative*: keep the old reading for old files, behind a new mark in
+the state. Such a state still runs away after a feature's lasting shift: on the
+build before the change, 30 of 40 streams at a half-life of 500 after a shift
+of 100 deviations, errors to 2e14 (the 2.2.0 wheel: 6 of 8, to 1.4e13).
+*Measured*: 2,160 states saved by the build before the change (889 in it, so
+not files of the 2.2.0 wheel, which 889 moves first: the hundred-and-twelfth)
+and gone on with for 1,000 rows by both builds. Features normal, correlated,
+heavy-tailed, and normal with one shifted by 100 deviations 100 rows after the
+load; 1, 3 and 10 features; quantiles 0.1, 0.5, 0.9, 0.99; half-lives 50 and
+500 at the default cadence, and none at several rows a solve, which stands for
+a spec with `solve_every` set; saved at rows 200, 500 and 1,500; five streams a
+cell; equal weights. Distance is a prediction's mean distance from the true
+quantile, the noise's deviation 0.5.
+Normal and correlated features: 72 of 1,080 move on some row, 67 of them at a
+half-life of 50 and none without one; distance 0.97 to 1.01 of what it was.
+Heavy-tailed: 217 of 540, 0.98 to 1.04. A shift: 450 of 540, the worst error 19
+where it was 1.5e7. Where the old reading threw the fit, none of 316 ends
+further off. Where it did not, 55 of 134 end further off and 79 nearer, 0.89 of
+the old distance over the 134; three are past 1.3 times, the most 2.70 (0.27
+for 0.10), all saved at row 1,500 at 0.9 or 0.99. Under finite half-lives
+alone, 280 of 360 move; the old reading did not throw 81 of them, and 26 of
+those end further off and 55 nearer, 0.88 of the old distance, the most 1.55
+(0.059 for 0.038).
+A step held to its target carries no level, so after a shift the coefficients
+land among the rows' targets and reach a tail quantile at the memory's pace.
+Over rows 300 to 900 after the shift they are on the median side of their
+quantile in 33 of the 46 states of the 55 that are at a tail, and in 41 of the
+54 at a tail that end nearer: so it is the rule's, and does not say which states
+end further off. The level served on top makes up most of it: what is served is
+on the median side in 19 of the 46 and 22 of the 54. 2.2.0 solved on every row
+does it too (the served 0.99 quantile 0.58 low over the first 20 rows after the
+shift, 0.15 over rows 50 to 100, level by 200 to 400; 60 streams, half-life
+500).
+`crates/rheon-core/src/robust/summed_steps_tests.rs` holds the reading to its
+definition.

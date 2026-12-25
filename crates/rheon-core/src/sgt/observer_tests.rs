@@ -14,7 +14,7 @@ fn row(x: f64, g: f64, w: f64) -> Row {
 
 fn feed<M: BinStats>(o: &mut SgtQoObserver<M>, rows: &[Row], max_bins: usize) {
     for &(x, g, h, w) in rows {
-        o.update(x, g, h, w, max_bins);
+        o.update(x, g, h.into(), w, max_bins);
     }
 }
 
@@ -71,7 +71,7 @@ fn distinct_bins(xs: &[f64], r: f64) -> usize {
 }
 
 fn slot(idx: i64, x: f64, g: f64, w: f64) -> SgtQoSlot<GradHessStats> {
-    sgt_new_slot(idx, x, g, 1.0, w)
+    sgt_new_slot(idx, x, g, 1.0.into(), w)
 }
 
 #[test]
@@ -172,14 +172,14 @@ fn a_new_value_past_the_last_bin_joins_the_nearest() {
     // either end there is one side.
     for (x, joined) in [(1.0, 0), (3.0, 1), (2.0, 0), (-9.0, 0), (20.0, 2), (7.0, 1)] {
         let mut o = observed(1.0, &base, 3);
-        o.update(x, 1.0, 1.0, 1.0, 3);
+        o.update(x, 1.0, 1.0.into(), 1.0, 3);
         let got: Vec<f64> = o.slots.iter().map(|s| s.gh.n).collect();
         let mut want = [1.0; 3];
         want[joined] = 2.0;
         assert_eq!(got, want, "x = {x}");
     }
     let mut o = Obs::new(1.0);
-    o.merge_nearest(0, 3, 3.0, 1.0, 1.0, 1.0);
+    o.merge_nearest(0, 3, 3.0, 1.0, 1.0.into(), 1.0);
     assert!(o.slots.is_empty());
 }
 
@@ -219,7 +219,13 @@ fn the_exact_values_move_onto_a_grid_of_powers_of_two() {
     let mut o = observed(0.0, &rows[..5], max_bins);
     let first = o.radius;
     for n in 6..=rows.len() {
-        o.update(rows[n - 1].0, rows[n - 1].1, 1.0, rows[n - 1].3, max_bins);
+        o.update(
+            rows[n - 1].0,
+            rows[n - 1].1,
+            1.0.into(),
+            rows[n - 1].3,
+            max_bins,
+        );
         check_bins(&o, &rows[..n]);
         assert!(o.slots.len() <= max_bins);
         let xs: Vec<f64> = rows[..n].iter().map(|r| r.0).collect();
@@ -239,7 +245,7 @@ fn a_grid_widens_to_hold_a_far_value() {
     let before = o.radius;
     assert!(before > 0.0 && o.provisional);
     let far = 2f64.powi(70);
-    o.update(far, 1.0, 1.0, 1.0, 3);
+    o.update(far, 1.0, 1.0.into(), 1.0, 3);
     // `2^-61` of the value, rounded up to a power of two.
     assert_eq!(o.radius, 2f64.powi(9));
     assert!(o.slots.iter().all(|s| s.idx == bin_of(s.x_mean, o.radius)));
@@ -261,7 +267,7 @@ fn the_widest_grid_joins_the_nearest_bins() {
     let got: Vec<_> = o.slots.iter().map(|s| (s.idx, s.gh.n)).collect();
     assert_eq!(got, [(-2, 1.0), (0, 3.0)]);
     // A value of index -1 is as near either side and takes the lower.
-    o.update(-1.0, 4.0, 1.0, 1.0, 2);
+    o.update(-1.0, 4.0, 1.0.into(), 1.0, 2);
     let got: Vec<_> = o.slots.iter().map(|s| (s.idx, s.gh.n)).collect();
     assert_eq!(got, [(-2, 2.0), (0, 3.0)]);
     assert_eq!(o.radius, top);
@@ -459,7 +465,7 @@ fn the_best_cut_is_the_least_mean_loss_change_of_its_two_sides() {
         .iter()
         .map(|r| (r.0, (r.1 - read.shift) * read.unit, r.2, r.3))
         .collect();
-    let (best, scored) = o.best_split(1.0, lambda, read, v0);
+    let (best, scored) = o.best_split(1.0.into(), lambda, read, v0);
     let best = best.unwrap();
     assert_eq!(scored, 5);
     let total: f64 = rows.iter().map(|r| r.3).sum();
@@ -484,10 +490,10 @@ fn the_best_cut_is_the_least_mean_loss_change_of_its_two_sides() {
     near(best.left.0.n, l.iter().map(|r| r.3).sum());
     near(best.right.0.n, r.iter().map(|r| r.3).sum());
     near(
-        o.total(1.0).g_mean,
+        o.total(1.0.into()).g_mean,
         rows.iter().map(|r| r.3 * r.1).sum::<f64>() / total,
     );
-    near(o.total(1.0).n, total);
+    near(o.total(1.0.into()).n, total);
 }
 
 #[test]
@@ -499,13 +505,13 @@ fn a_cut_is_the_first_of_those_that_tie() {
         shift: 0.0,
         unit: 1.0,
     };
-    let (best, scored) = o.best_split(1.0, 0.0, read, 0.0);
+    let (best, scored) = o.best_split(1.0.into(), 0.0, read, 0.0);
     let best = best.unwrap();
     assert_eq!((scored, best.split_pos, best.threshold), (2, 1, 1.0));
     near(best.loss_change, -0.25);
     // Fewer than two bins have no cut.
     let o = observed(1.0, &rows[..1], 4);
-    let (none, scored) = o.best_split(1.0, 0.0, read, 0.0);
+    let (none, scored) = o.best_split(1.0.into(), 0.0, read, 0.0);
     assert!(none.is_none() && scored == 0);
 }
 
@@ -515,7 +521,12 @@ fn a_cut_between_bins_the_edge_does_not_part_is_their_midpoint() {
         shift: 0.0,
         unit: 1.0,
     };
-    let cut = |o: &Obs| o.best_split(1.0, 0.0, read, 0.0).0.unwrap().threshold;
+    let cut = |o: &Obs| {
+        o.best_split(1.0.into(), 0.0, read, 0.0)
+            .0
+            .unwrap()
+            .threshold
+    };
     // The upper bin's mean sits on the edge itself.
     let o = observed(1.0, &[row(0.5, -1.0, 1.0), row(1.0, 1.0, 1.0)], 4);
     assert_eq!(cut(&o), 0.75);
@@ -531,7 +542,7 @@ fn a_cut_between_bins_the_edge_does_not_part_is_their_midpoint() {
 #[test]
 fn a_bin_set_is_charged_its_header_and_each_bin() {
     let rows = [row(0.5, 1.0, 1.0), row(1.5, 1.0, 1.0), row(2.5, 1.0, 1.0)];
-    assert_eq!(observed(1.0, &rows, 8).bytes(), 34 + 3 * (16 + 72));
+    assert_eq!(observed(1.0, &rows, 8).bytes(), 34 + 3 * (16 + 88));
     let mut grad = SgtQoObserver::<GradStats>::new(1.0);
     feed(&mut grad, &rows, 8);
     assert_eq!(grad.bytes(), 34 + 3 * (16 + 40));

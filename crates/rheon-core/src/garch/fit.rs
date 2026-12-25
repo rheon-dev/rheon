@@ -1820,3 +1820,11 @@ mod start_probe_tests;
 #[cfg(test)]
 #[path = "unit_diagonal_tests.rs"]
 mod unit_diagonal_tests;
+
+#[cfg(test)]
+#[path = "held_weight_tests.rs"]
+mod held_weight_tests;
+
+#[cfg(test)]
+#[path = "d_error_zero_tests.rs"]
+mod d_error_zero_tests;

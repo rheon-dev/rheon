@@ -12,10 +12,13 @@ import numpy as np
 import pandas as pd
 import polars as pl
 import pytest
-from hfhd import hf
 
+from numba_version import NUMBA_RUNS, needs_numba
 from rheon import polars as rp
 from rheon.polars import stream
+
+if NUMBA_RUNS:
+    from hfhd import hf
 
 TIER = "mixed"
 
@@ -126,6 +129,7 @@ def hfhd_grid(df, names):
     return grid.index.to_numpy(), grid.to_numpy()
 
 
+@needs_numba
 @pytest.mark.parametrize("pairs", [False, True])
 def test_the_grid_is_hfhds_refresh_time(pairs):
     """hfhd's ``refresh_time`` is BNHLS's all-refresh-time grid: a point at

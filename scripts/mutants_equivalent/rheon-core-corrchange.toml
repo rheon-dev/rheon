@@ -577,3 +577,19 @@ function = "CorrChange::mon_xi2_scaled"
 mutation = "replace > with >="
 line_has = "} else if max_b > 0.0 && max_b.is_finite() {"
 why = """as for `max_a`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChangeCfg::refuse_unusable"
+mutation = "replace + with -"
+line_has = "let least = up_to_three(1.0 / (MAX_PERM as f64 + 1.0));"
+why = """`MAX_PERM` is the constant 2^20, and `1/(2^20 + 1)`, `1/2^20` and `1/(2^20 - 1)` all \
+round up to the same three figures, `9.54e-7`, the only thing the line is read for"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/corrchange.rs"
+function = "CorrChangeCfg::refuse_unusable"
+mutation = "replace + with *"
+line_has = "let least = up_to_three(1.0 / (MAX_PERM as f64 + 1.0));"
+why = """`MAX_PERM` is the constant 2^20, and `1/(2^20 + 1)`, `1/2^20` and `1/(2^20 - 1)` all \
+round up to the same three figures, `9.54e-7`, the only thing the line is read for"""

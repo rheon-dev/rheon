@@ -190,3 +190,17 @@ mutation = "replace < with <="
 line_has = "(a, other.rows.partition_point(|e| e.0 + x < far))"
 kind = "rounding"
 why = """as the line above it, on the other side of 0"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/robust/quantile_level.rs"
+function = "radius"
+mutation = "replace - with +"
+line_has = "if held - v < w {"
+kind = "rounding"
+why = """the mutant drops the row at the reach from those kept, where the \
+original keeps it, and the reach stays where that row put it until the rows \
+nearer come to `w` without it, which is where the original moves it too: in \
+exact arithmetic the two give one reach. `held` is summed in another order, so \
+at weights that are no whole numbers and a `w` met exactly the reach differs \
+on 13,804 of 200,000 random inputs (on none of 200,000 at whole weights); the \
+reach is read times 3, to bound which rows are sorted"""

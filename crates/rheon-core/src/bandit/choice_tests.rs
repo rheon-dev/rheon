@@ -221,11 +221,11 @@ fn a_thompson_score_is_the_posterior_draw() {
     let sigma = b.sigma_hat().unwrap();
     let xi = normals(&c, b.n_scored(), 2);
     let p = b.predict(&[0.7], 0.0);
-    for arm in 0..2 {
+    for (arm, xi) in xi.iter().enumerate().take(2) {
         let mine = rows.iter().filter(|r| r.2 == arm);
         let a: f64 = 1.0 + mine.clone().map(|r| (r.0 / scale).powi(2)).sum::<f64>();
         let rhs: f64 = mine.map(|r| r.0 / scale * r.1).sum();
-        let want = u * rhs / a + 1.5 * sigma * (u / a.sqrt()) * xi[arm];
+        let want = u * rhs / a + 1.5 * sigma * (u / a.sqrt()) * xi;
         assert!(close(p.pred[2 + arm], want), "arm {arm}: {p:?} {want}");
     }
 }

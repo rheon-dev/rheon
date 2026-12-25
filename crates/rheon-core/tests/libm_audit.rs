@@ -511,7 +511,7 @@ const AUDIT: &[Entry] = &[
     Entry {
         path: "rheon-core/src/realized/series.rs",
         case: Case::DiscreteOutcome,
-        fns: &["cbrt", "erfc", "log"],
+        fns: &["cbrt", "erfc", "log", "log1p"],
         note: "lm_jump erfc (Case 4) + discrete jump flag (Case 1); per-row cbrt queued for macOS fixture refresh",
     },
     Entry {
@@ -563,10 +563,16 @@ const AUDIT: &[Entry] = &[
         note: "continuous VW invariant step; move to f64::exp_m1 on macOS sgd_variants refresh",
     },
     Entry {
+        path: "rheon-core/src/sgt.rs",
+        case: Case::DiscreteOutcome,
+        fns: &["tanh"],
+        note: "a certain row's Hessian feeds a leaf's steps and discrete F-test splits",
+    },
+    Entry {
         path: "rheon-core/src/sgt/classifier.rs",
         case: Case::DiscreteOutcome,
-        fns: &["exp"],
-        note: "SGT classifier sigmoid/softmax probabilities feed gradients/Hessians into discrete F-test splits",
+        fns: &["exp", "log"],
+        note: "SGT classifier sigmoid/softmax probabilities and margins feed gradients/Hessians into discrete F-test splits",
     },
     Entry {
         path: "rheon-core/src/special.rs",

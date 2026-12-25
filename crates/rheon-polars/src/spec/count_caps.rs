@@ -226,6 +226,12 @@ impl Spec {
         let g = rheon_core::DEFAULT_STATE_BYTES;
         self.count_held_parts()
             .into_iter()
+            .map(|mut p| {
+                if p.setting == "lags" {
+                    p.bytes = p.bytes.saturating_add(self.window_origin_bytes());
+                }
+                p
+            })
             .filter(|p| p.bytes > p.default.max(g))
             .map(|p| {
                 format!(
@@ -237,6 +243,89 @@ impl Spec {
                 )
             })
             .collect()
+    }
+
+    /// The bytes a windowed `marginal`'s `lags` hold in a group beside the
+    /// ones [`Self::count_held_parts`] counts: the origin its lagged moments
+    /// are taken about ([`rheon_core::marginal_origin_bytes`]). 0 for every
+    /// other spec. 2.2.0 left them out of the count: a new bank's other
+    /// parts share what they leave of the cap ([`Self::settings_parts`]),
+    /// and a state 2.2.0 saved goes on sharing what it did
+    /// ([`Self::window_origin_uncounted`]).
+    pub(crate) fn window_origin_bytes(&self) -> u64 {
+        let ModelKind::Marginal {
+            lags: Some(lags),
+            cross_lags,
+            window_size: Some(_),
+            ..
+        } = &self.model
+        else {
+            return 0;
+        };
+        let instances = self.decays().map_or(1, |d| d.len()) as u64;
+        rheon_core::marginal_origin_bytes(self.k(), self.m(), lags, cross_lags.as_deref())
+            .saturating_mul(instances)
+    }
+
+    /// The origin's bytes [`Self::settings_parts`] holds: all of them, or
+    /// none in a bank that goes on as 2.2.0 left it.
+    pub(crate) fn window_origin_counted(&self) -> u64 {
+        if self.window_origin_uncounted() {
+            0
+        } else {
+            self.window_origin_bytes()
+        }
+    }
+
+    /// What a bank that goes on without its origin counted is told at each
+    /// load, where its cap would hold the whole: one it would not is told a
+    /// new bank's refusal ([`Self::window_origin_past_cap`]).
+    pub(crate) fn window_origin_notice(&self) -> Option<String> {
+        let cap = self.state_cap_given()?;
+        if !self.window_origin_uncounted() || self.window_origin_past_cap().is_some() {
+            return None;
+        }
+        Some(format!(
+            "spec {:?}: max_state_bytes of {cap} leaves out {} bytes that lags keep under \
+             window_size, as where this state was saved, so that nothing it holds stops \
+             earlier: a group can hold that much more. A new bank counts them.",
+            self.name,
+            self.window_origin_bytes()
+        ))
+    }
+
+    /// The refusal of a windowed `marginal` whose `lags`, their origin's
+    /// bytes counted, take the parts its settings size past the
+    /// `max_state_bytes` it gives (PLAN 1062). 2.2.0 took such a spec, so a
+    /// new bank refuses it and a state saved with it loads
+    /// (`bank::new_bank`).
+    pub(crate) fn window_origin_past_cap(&self) -> Option<String> {
+        let cap = self.state_cap_given()?;
+        let origin = self.window_origin_bytes();
+        let (mut lags, mut others) = (origin - self.window_origin_counted(), 0_u64);
+        for (what, b) in self.settings_parts() {
+            let to = if what == "lags" {
+                &mut lags
+            } else {
+                &mut others
+            };
+            *to = to.saturating_add(b);
+        }
+        let total = lags.saturating_add(others);
+        if origin == 0 || total <= cap {
+            return None;
+        }
+        let beside = if others > 0 {
+            format!(", beside the {others} bytes its other settings size")
+        } else {
+            String::new()
+        };
+        Some(format!(
+            "spec {:?}: lags under window_size sizes {lags} bytes of each group's state before \
+             its first row{beside}, past max_state_bytes of {cap}. Lower it, or {}.",
+            self.name,
+            rheon_core::cap_words::raise_at_least_clause(total)
+        ))
     }
 
     /// A count-held setting whose bytes pass the `max_state_bytes` the spec

@@ -100,7 +100,20 @@
 //! comparison a leaf whose law has moved weighs its cuts against rows of the old one.
 //!
 //! Where a leaf's rows have one Hessian (squared error, two classes) a bin
-//! holds no moments of it, 56 bytes against softmax's 88.
+//! holds no moments of it, 56 bytes against softmax's 104.
+//!
+//! ## Where a leaf is certain
+//!
+//! The Hessian `p (1 - p)` of a certain class is next to 0, and then 0. Without
+//! a `lambda_value` to hold it, the Newton step of the rows the leaf is wrong on
+//! is past any score the loss has a shape at. The step then goes by the least
+//! curvature that bounds the loss from the rows' margins, which does not raise
+//! it ([`RowHessian`], [`GradHessStats::curvature`]). A step that leads a row
+//! away from a margin of 0 asks no more than its Hessian, so what the rows ask
+//! turns on the way the step goes, which only the whole set of rows tells.
+//! Under softmax a leaf and each bin hold what their rows ask of a step up and
+//! of one down. Of two classes the leaf's score tells both. At a `lambda_value`
+//! of 0.05 or more for two classes, and 0.11 for more, no step needs it.
 //!
 //! **Where this leaves the paper.** Gouk et al. and their code compare a
 //! split's `dL(v_j, 0)` with the leaf's `dL(v0, 0)` and then test the lower of
@@ -126,6 +139,10 @@
 //! target's unit. The regressor's root predicts its rows' weighted mean until
 //! it splits (`init_pred` left out), so a shift of the target moves every
 //! prediction by the shift and no split.
+//!
+//! **Math library.** Calls `libm::tanh` for a certain row's Hessian, since it
+//! accumulates over a leaf's rows and decides discrete outcomes: which cut
+//! splits a leaf, and whether its step's test passes.
 
 use serde::{Deserialize, Serialize};
 
@@ -151,13 +168,16 @@ pub(crate) const SGT_TREE_HEADER_BYTES: u64 = 32;
 /// Packed branch bytes (`feature: u32`, `threshold: f64`, `left: i32`, `right: i32`).
 pub(crate) const SGT_BRANCH_BYTES: u64 = 20;
 /// Packed fixed leaf bytes (`prediction`, two `GradHessStats` of 72 B,
-/// `depth: u16`, `active: bool` -> 155 B).
-pub(crate) const SGT_LEAF_FIXED_BYTES: u64 = 155;
+/// `depth: u16`, `active: bool` -> 155 B) where the leaf's rows have one
+/// Hessian, which is then their `up` and `down` too.
+const SGT_LEAF_FIXED_BYTES: u64 = 155;
+/// What `up` and `down` of its two `GradHessStats` add to a softmax leaf.
+const SGT_LEAF_BOUND_BYTES: u64 = 32;
 /// Packed header bytes per feature dynamic QO observer (`radius: f64` +
 /// `TargetVar` 24 B + `len: u16` -> 34 B).
 pub(crate) const SGT_OBS_HEADER_BYTES: u64 = 34;
 /// Packed bytes per dynamic QO bin beside its moments (`idx: i64`,
-/// `x_mean: f64`): 56 B a bin with [`GradStats`], 88 B with [`GradHessStats`].
+/// `x_mean: f64`): 56 B a bin with [`GradStats`], 104 B with [`GradHessStats`].
 const SGT_SLOT_FIXED_BYTES: u64 = 16;
 /// Default effective depth ceiling when `max_depth` is `None`.
 pub(crate) const DEFAULT_MAX_DEPTH: usize = u16::MAX as usize;
@@ -174,9 +194,16 @@ const CUT_TIE_SLACK: f64 = 1.0 - 1e-9;
 const SPREAD_ULPS: f64 = 32.0;
 
 /// Packed structural bytes of one SGT tree (excluding active feature
-/// observers, including per-leaf `radii` vector of length `k`).
-pub fn sgt_tree_struct_bytes(n_features: usize, n_leaves: usize, n_branches: usize) -> u64 {
-    let leaf_b = SGT_LEAF_FIXED_BYTES.saturating_add(8u64.saturating_mul(n_features as u64));
+/// observers, including per-leaf `radii` vector of length `k`). `hessians` as
+/// in [`sgt_obs_reserve`].
+pub fn sgt_tree_struct_bytes(
+    n_features: usize,
+    n_leaves: usize,
+    n_branches: usize,
+    hessians: bool,
+) -> u64 {
+    let fixed = SGT_LEAF_FIXED_BYTES + if hessians { SGT_LEAF_BOUND_BYTES } else { 0 };
+    let leaf_b = fixed.saturating_add(8u64.saturating_mul(n_features as u64));
     SGT_TREE_HEADER_BYTES
         .saturating_add(SGT_BRANCH_BYTES.saturating_mul(n_branches as u64))
         .saturating_add(leaf_b.saturating_mul(n_leaves as u64))
@@ -220,6 +247,117 @@ pub struct GradHessStats {
     pub h_var2: f64,
     /// Mean cross deviation of the two, under `w^2`.
     pub gh_cov2: f64,
+    /// Weighted mean of what the rows ask of a step up ([`RowHessian`]):
+    /// `h_mean` where a row's own Hessian will do.
+    pub up: f64,
+    /// The same of a step down.
+    pub down: f64,
+}
+
+/// What a row brings to the curvature of a step: its own Hessian
+/// `h = p (1 - p)`, and the least `h + lambda_value` with which no step up,
+/// and none down, can raise its log-loss.
+///
+/// **Why not `h` alone.** `h` is the curvature at the score a step starts
+/// from. A certain leaf's is `e^-|m|`, and 0 once `p` rounds to 1, while the
+/// slope of the rows it is wrong on is 1: the step `1 / h` is past any score
+/// the loss has a shape at, or past the doubles.
+///
+/// **What is known at any score.** The margin `m` is the score less the log
+/// of the other classes' summed exponentials, so that `p = sigmoid(m)`.
+/// Toward 0 the curvature grows, and the log-loss lies under every quadratic
+/// that touches it at `m` with curvature at least
+/// ```text
+/// c(m) = tanh(m / 2) / (2 m)
+/// ```
+/// the least that does so, which touches it again at `-m` (Jaakkola and
+/// Jordan 2000; de Leeuw and Lange 2009). It is 1/4 at 0, never below `h`, and
+/// falls as `1 / 2|m|`, not as `e^-|m|`: no margin loses it to rounding. Away
+/// from 0 the curvature only falls, so `h` itself bounds it.
+///
+/// So with `b` a row's `h` for a step that moves its margin away from 0 and
+/// its `c` for one that moves it toward 0, one tree's step `v` changes the
+/// row's loss by at most `g v + b v^2 / 2`. A step `-g / D` does not raise
+/// that for any `D` from `q = b / 2` up. The bounds add over rows, so the same
+/// holds of a leaf's step by the rows' means ([`GradHessStats::curvature`]),
+/// and of a side's of a cut whose bins hold rows taken at the leaf's present
+/// score: always with two classes; under a softmax a bin that outlasted a step
+/// keeps what its rows asked where they came.
+///
+/// Under a softmax a row's trees step together, and where two share its slope
+/// the margin moves by both steps. The need is then `q = b`, by
+/// ```text
+/// ln sum_k p_k e^(v_k) - sum_k p_k v_k <= sum_k b_k v_k^2
+/// ```
+/// for any steps `v_k` of the classes' trees. That is checked by search and
+/// met to rounding, not proved; what is proved is that one leaf's step alone
+/// does not raise the loss.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct RowHessian {
+    own: f64,
+    up: f64,
+    down: f64,
+}
+
+impl From<f64> for RowHessian {
+    /// A Hessian that serves a step either way.
+    #[inline]
+    fn from(h: f64) -> Self {
+        Self {
+            own: h,
+            up: h,
+            down: h,
+        }
+    }
+}
+
+impl RowHessian {
+    /// Of a class of softmax probability `p`, one tree a class. The most `h`
+    /// lacks of `c` is 0.10643, at a margin of 3.28: from a `lambda_value` of
+    /// 0.11 up no margin is asked for.
+    #[inline]
+    pub(crate) fn of_class(p: f64, margin: impl FnOnce() -> f64, lambda_value: f64) -> Self {
+        let h = p * (1.0 - p);
+        if lambda_value >= 0.11 {
+            return h.into();
+        }
+        Self::by_direction(h, p > 0.5, bound_from_margin(margin()))
+    }
+
+    /// Of a row of two classes at the score `margin`, which one tree moves.
+    /// The most `h` lacks of `c / 2` is 0.04347, at a margin of 4.46.
+    #[inline]
+    fn of_two_classes(margin: f64, lambda_value: f64) -> Self {
+        let p = sigmoid(margin);
+        let h = p * (1.0 - p);
+        if lambda_value >= 0.05 {
+            return h.into();
+        }
+        let q = Self::by_direction(h, p > 0.5, bound_from_margin(margin));
+        Self {
+            own: h,
+            up: 0.5 * q.up,
+            down: 0.5 * q.down,
+        }
+    }
+
+    #[inline]
+    fn by_direction(h: f64, above: bool, c: f64) -> Self {
+        let (up, down) = if above { (h, c) } else { (c, h) };
+        Self { own: h, up, down }
+    }
+}
+
+/// [`RowHessian`]'s `c(m)`.
+#[inline]
+fn bound_from_margin(m: f64) -> f64 {
+    let m = m.abs();
+    if m < 1e-8 {
+        // 0/0 at 0; `1/4 - m^2 / 48` rounds to 1/4 below this.
+        0.25
+    } else {
+        libm::tanh(0.5 * m) / (2.0 * m)
+    }
 }
 
 /// `a` moved the share `r` of the way to `b`; `a` itself where they are equal.
@@ -239,13 +377,14 @@ impl GradHessStats {
     /// whose square is a normal double.
     #[inline]
     pub fn update(&mut self, g: f64, h: f64, w: f64) {
-        self.take(g, h, w);
+        self.take(g, h.into(), w);
     }
 
     /// [`Self::update`], returning the row's share `w / W` of the weight, 0 for
     /// a row refused.
     #[inline]
-    fn take(&mut self, g: f64, h: f64, w: f64) -> f64 {
+    fn take(&mut self, g: f64, row: RowHessian, w: f64) -> f64 {
+        let h = row.own;
         let sq = w * w;
         let (n, w2) = (self.n + w, self.w2 + sq);
         if !(w > 0.0 && sq >= f64::MIN_POSITIVE && w2.is_finite() && (g + h).is_finite()) {
@@ -254,6 +393,8 @@ impl GradHessStats {
         let r = w / n;
         self.g_mean = toward(self.g_mean, g, r);
         self.h_mean = toward(self.h_mean, h, r);
+        self.up = toward(self.up, row.up, r);
+        self.down = toward(self.down, row.down, r);
         self.join(g, h, 0.0, 0.0, 0.0, sq / w2);
         self.n = n;
         self.w2 = w2;
@@ -294,6 +435,8 @@ impl GradHessStats {
         let r = b.n / n;
         m.g_mean = toward(self.g_mean, b.g_mean, r);
         m.h_mean = toward(self.h_mean, b.h_mean, r);
+        m.up = toward(self.up, b.up, r);
+        m.down = toward(self.down, b.down, r);
         m.join(
             b.g_mean2,
             b.h_mean2,
@@ -307,10 +450,28 @@ impl GradHessStats {
         m
     }
 
-    /// Optimal regularized Newton shift `-mean_g / (mean_h + lambda_value)`.
+    /// The curvature a step up or down is taken at: `mean_h` where that and
+    /// `lambda_value` are at least the `q` the rows ask of the direction, and
+    /// else the bound's own `2 q`, whose step is to the bound's lowest point. A
+    /// step at just over `q` would not raise the loss, but it leaves the rows
+    /// as far on the other side: a leaf of two even classes then drifted.
+    #[inline]
+    fn curvature(&self, up: bool, lambda_value: f64) -> f64 {
+        let q = if up { self.up } else { self.down };
+        if self.h_mean + lambda_value >= q {
+            self.h_mean
+        } else {
+            2.0 * q
+        }
+    }
+
+    /// Regularized Newton shift `-mean_g / (h + lambda_value)`, `h` the mean
+    /// Hessian or, where a step by it could raise the rows' log-loss,
+    /// [`Self::curvature`]'s.
     #[inline]
     pub fn delta_pred(&self, lambda_value: f64) -> f64 {
-        let denom = self.h_mean.max(0.0) + lambda_value + f64::MIN_POSITIVE;
+        let h = self.curvature(self.g_mean < 0.0, lambda_value);
+        let denom = h.max(0.0) + lambda_value + f64::MIN_POSITIVE;
         let d = -self.g_mean / denom;
         if d.is_finite() { d } else { 0.0 }
     }
@@ -423,11 +584,21 @@ impl GradHessStats {
     }
 
     /// Mean change of a row's second-order loss from the step `u` to the step
-    /// `v`: `(v - u) mean_g + (v^2 - u^2) mean_h / 2`.
+    /// `v`: `(v - u) mean_g + (h_v v^2 - h_u u^2) / 2`, `h_v` and `h_u` the
+    /// curvatures a step their way is taken at ([`Self::curvature`]): a side of
+    /// a cut may step against its leaf.
     #[inline]
-    pub fn loss_change(&self, v: f64, u: f64) -> f64 {
+    pub fn loss_change(&self, v: f64, u: f64, lambda_value: f64) -> f64 {
         let a = v - u;
-        a * self.g_mean + 0.5 * a * (v + u) * self.h_mean
+        let (hv, hu) = (
+            self.curvature(v > 0.0, lambda_value),
+            self.curvature(u > 0.0, lambda_value),
+        );
+        if hv == hu {
+            a * self.g_mean + 0.5 * a * (v + u) * hv
+        } else {
+            a * self.g_mean + 0.5 * (hv * v * v - hu * u * u)
+        }
     }
 
     /// Weighted mean of `d = (v - u)(g + u h)`, the slope at `u` of a row's
@@ -494,6 +665,8 @@ impl GradHessStats {
                 self.g_mean2,
                 self.h_mean2,
                 self.gh_cov2,
+                self.up,
+                self.down,
             ]
             .iter()
             .all(|v| v.is_finite())
@@ -515,13 +688,13 @@ trait BinStats: Copy + Default {
     /// Packed bytes.
     const BYTES: u64;
     /// Take one row, returning its share of the weight (0 for one refused).
-    fn take(&mut self, g: f64, h: f64, w: f64) -> f64;
+    fn take(&mut self, g: f64, h: RowHessian, w: f64) -> f64;
     /// Combine two disjoint summaries, with no subtraction.
     fn merge(self, b: Self) -> Self;
     /// The moments of the same rows once their score has moved.
     fn moved(&mut self, by: ScoreMove);
-    /// Every moment, `h` the Hessian of a leaf whose rows have one.
-    fn full(self, h: f64) -> GradHessStats;
+    /// Every moment, `h` that of the rows of a leaf whose rows have one.
+    fn full(self, h: RowHessian) -> GradHessStats;
     /// Accumulated weight.
     fn weight(&self) -> f64;
     /// Whether a restored summary is sound.
@@ -529,9 +702,9 @@ trait BinStats: Copy + Default {
 }
 
 impl BinStats for GradHessStats {
-    const BYTES: u64 = 72;
+    const BYTES: u64 = 88;
     #[inline]
-    fn take(&mut self, g: f64, h: f64, w: f64) -> f64 {
+    fn take(&mut self, g: f64, h: RowHessian, w: f64) -> f64 {
         self.take(g, h, w)
     }
     #[inline]
@@ -550,7 +723,7 @@ impl BinStats for GradHessStats {
         self.gh_cov2 += v * self.h_var2;
     }
     #[inline]
-    fn full(self, _h: f64) -> GradHessStats {
+    fn full(self, _h: RowHessian) -> GradHessStats {
         self
     }
     #[inline]
@@ -585,7 +758,7 @@ impl GradStats {
 impl BinStats for GradStats {
     const BYTES: u64 = 40;
     #[inline]
-    fn take(&mut self, g: f64, _h: f64, w: f64) -> f64 {
+    fn take(&mut self, g: f64, _h: RowHessian, w: f64) -> f64 {
         let sq = w * w;
         let (n, w2) = (self.n + w, self.w2 + sq);
         if !(w > 0.0 && sq >= f64::MIN_POSITIVE && w2.is_finite() && g.is_finite()) {
@@ -624,17 +797,19 @@ impl BinStats for GradStats {
         self.g_mean2 += by.g;
     }
     #[inline]
-    fn full(self, h: f64) -> GradHessStats {
+    fn full(self, h: RowHessian) -> GradHessStats {
         GradHessStats {
             n: self.n,
             w2: self.w2,
             g_mean: self.g_mean,
-            h_mean: h,
+            h_mean: h.own,
             g_mean2: self.g_mean2,
-            h_mean2: h,
+            h_mean2: h.own,
             g_var2: self.g_var2,
             h_var2: 0.0,
             gh_cov2: 0.0,
+            up: h.up,
+            down: h.down,
         }
     }
     #[inline]
@@ -642,7 +817,7 @@ impl BinStats for GradStats {
         self.n
     }
     fn is_valid(&self) -> bool {
-        self.full(0.0).is_valid()
+        self.full(0.0.into()).is_valid()
     }
 }
 
@@ -656,7 +831,7 @@ struct SgtQoSlot<M> {
 
 impl<M: BinStats> SgtQoSlot<M> {
     #[inline]
-    fn update(&mut self, x: f64, g: f64, h: f64, w: f64) {
+    fn update(&mut self, x: f64, g: f64, h: RowHessian, w: f64) {
         let r = self.gh.take(g, h, w);
         self.x_mean = toward(self.x_mean, x, r);
     }
@@ -706,7 +881,7 @@ fn sgt_slots_x_scale<M: BinStats>(slots: &[SgtQoSlot<M>]) -> Option<f64> {
 }
 
 #[inline]
-fn sgt_new_slot<M: BinStats>(idx: i64, x: f64, g: f64, h: f64, w: f64) -> SgtQoSlot<M> {
+fn sgt_new_slot<M: BinStats>(idx: i64, x: f64, g: f64, h: RowHessian, w: f64) -> SgtQoSlot<M> {
     let mut gh = M::default();
     gh.take(g, h, w);
     SgtQoSlot { idx, x_mean: x, gh }
@@ -761,7 +936,7 @@ impl<M: BinStats> SgtQoObserver<M> {
     }
 
     #[inline]
-    fn merge_nearest(&mut self, pos: usize, idx: i64, x: f64, g: f64, h: f64, w: f64) {
+    fn merge_nearest(&mut self, pos: usize, idx: i64, x: f64, g: f64, h: RowHessian, w: f64) {
         let target = match (pos.checked_sub(1), (pos < self.slots.len()).then_some(pos)) {
             (Some(lo), Some(hi)) => {
                 let d_lo = self.slots[lo].idx.abs_diff(idx);
@@ -775,7 +950,7 @@ impl<M: BinStats> SgtQoObserver<M> {
         self.slots[target].update(x, g, h, w);
     }
 
-    fn update(&mut self, x: f64, g: f64, h: f64, w: f64, max_bins: usize) {
+    fn update(&mut self, x: f64, g: f64, h: RowHessian, w: f64, max_bins: usize) {
         self.feat_stats.update(x, w);
         if self.provisional {
             self.update_provisional(x, g, h, w, max_bins);
@@ -796,7 +971,7 @@ impl<M: BinStats> SgtQoObserver<M> {
         self.slots.insert(pos, sgt_new_slot(idx, x, g, h, w));
     }
 
-    fn update_provisional(&mut self, x: f64, g: f64, h: f64, w: f64, max_bins: usize) {
+    fn update_provisional(&mut self, x: f64, g: f64, h: RowHessian, w: f64, max_bins: usize) {
         if self.radius == 0.0 {
             let pos = self.slots.partition_point(|s| s.x_mean < x);
             if let Some(slot) = self.slots.get_mut(pos)
@@ -838,7 +1013,7 @@ impl<M: BinStats> SgtQoObserver<M> {
         pos: usize,
         x: f64,
         g: f64,
-        h: f64,
+        h: RowHessian,
         w: f64,
         max_bins: usize,
     ) {
@@ -916,7 +1091,14 @@ impl<M: BinStats> SgtQoObserver<M> {
 
     #[cold]
     #[inline(never)]
-    fn coarsen_dyadic_and_insert(&mut self, x: f64, g: f64, h: f64, w: f64, max_bins: usize) {
+    fn coarsen_dyadic_and_insert(
+        &mut self,
+        x: f64,
+        g: f64,
+        h: RowHessian,
+        w: f64,
+        max_bins: usize,
+    ) {
         loop {
             let next_r = self.radius * 2.0;
             if !next_r.is_finite() {
@@ -1052,7 +1234,7 @@ impl<M: BinStats> SgtQoObserver<M> {
     /// of cuts scored. `h`: [`BinStats::full`]'s.
     fn best_split(
         &self,
-        h: f64,
+        h: RowHessian,
         lambda_value: f64,
         read: LeafRead,
         v0: f64,
@@ -1095,8 +1277,8 @@ impl<M: BinStats> SgtQoObserver<M> {
                 let l_delta = left.delta_pred(lambda_value);
                 let r_delta = right.delta_pred(lambda_value);
                 let share = left.n / (left.n + right.n);
-                let loss_change = share * left.loss_change(l_delta, v0)
-                    + (1.0 - share) * right.loss_change(r_delta, v0);
+                let loss_change = share * left.loss_change(l_delta, v0, lambda_value)
+                    + (1.0 - share) * right.loss_change(r_delta, v0, lambda_value);
                 scored += 1;
                 if loss_change.is_finite()
                     && best.is_none_or(|b| loss_change * CUT_TIE_SLACK < b.loss_change)
@@ -1118,7 +1300,7 @@ impl<M: BinStats> SgtQoObserver<M> {
     }
 
     /// The moments of every row the bins hold.
-    fn total(&self, h: f64) -> GradHessStats {
+    fn total(&self, h: RowHessian) -> GradHessStats {
         self.slots
             .iter()
             .fold(M::default(), |acc, s| acc.merge(s.gh))
@@ -1279,6 +1461,30 @@ impl SgtTreeParams {
             DEFAULT_RADIUS_SPAN_SD / (self.max_bins as f64)
         }
     }
+
+    /// What every row of a leaf of value `f` brings to a step (unused under
+    /// softmax, whose rows each bring their own).
+    #[inline]
+    fn row_hessian(self, f: f64) -> RowHessian {
+        match self.loss {
+            SgtLoss::Logistic => RowHessian::of_two_classes(f, self.lambda_value),
+            SgtLoss::Squared | SgtLoss::Softmax => self.loss.leaf_hessian(f).into(),
+        }
+    }
+
+    /// The moments `s` of rows of a leaf of value `f`, with what they ask of a
+    /// step. Of two classes that is one number a direction for all of them,
+    /// read from `f`, so no leaf or bin holds it.
+    #[inline]
+    fn asked(self, s: GradHessStats, f: f64) -> GradHessStats {
+        match self.loss {
+            SgtLoss::Logistic => {
+                let RowHessian { up, down, .. } = self.row_hessian(f);
+                GradHessStats { up, down, ..s }
+            }
+            SgtLoss::Squared | SgtLoss::Softmax => s,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1329,7 +1535,11 @@ impl SgtLeaf {
     /// The rows a cut is read from: those the bins hold, which outlast a step
     /// of the leaf's own value, or [`Self::own`] where there are no bins.
     fn held(&self, loss: SgtLoss) -> GradHessStats {
-        let h = loss.leaf_hessian(self.prediction);
+        self.held_at(loss.leaf_hessian(self.prediction).into())
+    }
+
+    /// [`Self::held`], the Hessian of rows that have one being `h`.
+    fn held_at(&self, h: RowHessian) -> GradHessStats {
         let bins = on_bins!(&self.observers, o => o.first().map(|o| o.total(h)), None);
         bins.filter(|b| b.n > 0.0).unwrap_or_else(|| self.own())
     }
@@ -1511,7 +1721,7 @@ impl SgtTree {
         }
         let g = self.leaves[li].prediction - y;
         if g.is_finite() {
-            self.learn_at(li, parent, x, g, 1.0, w, p, budget);
+            self.learn_at(li, parent, x, g, 1.0.into(), w, p, budget);
         }
     }
 
@@ -1520,7 +1730,7 @@ impl SgtTree {
         &mut self,
         x: &[f64],
         g: f64,
-        h: f64,
+        h: RowHessian,
         w: f64,
         p: SgtTreeParams,
         budget: u64,
@@ -1539,13 +1749,13 @@ impl SgtTree {
         parent: Option<(usize, bool)>,
         x: &[f64],
         g: f64,
-        h: f64,
+        h: RowHessian,
         w: f64,
         p: SgtTreeParams,
         budget: u64,
     ) {
         let leaf = &mut self.leaves[li];
-        leaf.since.update(g, h, w);
+        leaf.since.take(g, h, w);
         on_bins!(&mut leaf.observers, o => for (obs, &xj) in o.iter_mut().zip(x) {
             obs.update(xj, g, h, w, p.max_bins);
         }, ());
@@ -1562,8 +1772,11 @@ impl SgtTree {
         let leaf = &mut self.leaves[li];
         let (before, newest) = (leaf.stats, std::mem::take(&mut leaf.since));
         leaf.stats = before.merge(newest);
-        let own = leaf.stats;
-        let held = leaf.held(p.loss);
+        let own = p.asked(leaf.stats, leaf.prediction);
+        let held = p.asked(
+            leaf.held_at(p.row_hessian(leaf.prediction)),
+            leaf.prediction,
+        );
         let n_held = held.kish_n();
         if n_held <= 1.0 {
             return;
@@ -1606,8 +1819,12 @@ impl SgtTree {
                 *r = obs.radius;
             }, ());
         }
-        let next_struct =
-            sgt_tree_struct_bytes(p.n_features, self.leaves.len() + 1, self.branches.len() + 1);
+        let next_struct = sgt_tree_struct_bytes(
+            p.n_features,
+            self.leaves.len() + 1,
+            self.branches.len() + 1,
+            p.loss.hessians(),
+        );
         let leaf = &self.leaves[li];
         let can_split = leaf.active
             && varies
@@ -1618,7 +1835,7 @@ impl SgtTree {
         let mut best: Option<(usize, SgtSplitCandidate)> = None;
         let mut cuts = 0usize;
         if can_split {
-            let h = p.loss.leaf_hessian(leaf.prediction);
+            let h = p.row_hessian(leaf.prediction);
             on_bins!(&leaf.observers, o => for (fi, obs) in o.iter().enumerate() {
                 if adaptive && obs.provisional {
                     continue;
@@ -1722,8 +1939,13 @@ impl SgtTree {
 
         let obs_res = sgt_obs_reserve(p.n_features, p.max_bins, p.loss.hessians());
         let child_active = (child_depth as usize) < p.max_depth
-            && sgt_tree_struct_bytes(p.n_features, self.leaves.len() + 1, self.branches.len() + 1)
-                .saturating_add(obs_res)
+            && sgt_tree_struct_bytes(
+                p.n_features,
+                self.leaves.len() + 1,
+                self.branches.len() + 1,
+                p.loss.hessians(),
+            )
+            .saturating_add(obs_res)
                 <= budget;
 
         let right_idx = self.leaves.len();
@@ -1754,7 +1976,12 @@ impl SgtTree {
 
     /// Deactivate the lowest-promise active leaves until `reserved_bytes <= budget`.
     pub fn enforce_cap(&mut self, p: SgtTreeParams, budget: u64) {
-        let sb = sgt_tree_struct_bytes(p.n_features, self.leaves.len(), self.branches.len());
+        let sb = sgt_tree_struct_bytes(
+            p.n_features,
+            self.leaves.len(),
+            self.branches.len(),
+            p.loss.hessians(),
+        );
         let obs_res = sgt_obs_reserve(p.n_features, p.max_bins, p.loss.hessians());
         let max_active = if sb >= budget || obs_res == 0 {
             0usize
@@ -1788,8 +2015,13 @@ impl SgtTree {
         }
     }
 
-    pub fn state_bytes(&self, n_features: usize) -> u64 {
-        let sb = sgt_tree_struct_bytes(n_features, self.leaves.len(), self.branches.len());
+    pub fn state_bytes(&self, p: SgtTreeParams) -> u64 {
+        let sb = sgt_tree_struct_bytes(
+            p.n_features,
+            self.leaves.len(),
+            self.branches.len(),
+            p.loss.hessians(),
+        );
         let ob = self
             .leaves
             .iter()
@@ -1798,7 +2030,12 @@ impl SgtTree {
     }
 
     pub fn reserved_bytes(&self, p: SgtTreeParams) -> u64 {
-        let sb = sgt_tree_struct_bytes(p.n_features, self.leaves.len(), self.branches.len());
+        let sb = sgt_tree_struct_bytes(
+            p.n_features,
+            self.leaves.len(),
+            self.branches.len(),
+            p.loss.hessians(),
+        );
         let obs = sgt_obs_reserve(p.n_features, p.max_bins, p.loss.hessians())
             .saturating_mul(self.active_leaves() as u64);
         sb.saturating_add(obs)
@@ -1977,6 +2214,10 @@ pub(crate) fn validate_sgt_common(
     }
 }
 
+#[cfg(test)]
+mod cap_depth_tests;
+#[cfg(test)]
+mod certain_tests;
 #[cfg(test)]
 mod tests;
 

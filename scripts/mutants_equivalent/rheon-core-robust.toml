@@ -340,3 +340,20 @@ function = "Side::sum"
 mutation = "replace + with *"
 line_has = "self.before.reserve(self.rows.len() + 1);"
 why = """a capacity asked ahead: the list grows as it needs"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust/quantile_level.rs"
+function = "apart"
+mutation = "replace > with >="
+line_has = ".partition_point(|e| !(e.0 - x > x && reaches(e.0 - x)));"
+why = """the two part only at `e.0 - x == x`, where `reaches(e.0 - x)` is \
+`reaches(x)`, which the line above has just found false (else `apart` has \
+returned), so the conjunction is false either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust/quantile_level.rs"
+function = "LevelStore::score"
+mutation = "replace < with <="
+line_has = "if held >= self.unread && self.bet.held < held {"
+why = """at `self.bet.held == held`, `held` above 0, the body ages the sketch \
+by `to = held / held`, exactly 1, and multiplies `top` by it: nothing moves"""

@@ -94,7 +94,7 @@ fn kish(w: &[f64], keep: impl Fn(usize) -> bool) -> Option<f64> {
     let (s, q) = picked
         .iter()
         .fold((0.0, 0.0), |(s, q), &w| (s + w, q + w * w));
-    (q > 0.0).then(|| s * s / q)
+    (q > 0.0).then_some(s * s / q)
 }
 
 fn target_kish(rows: &Rows) -> Vec<Option<f64>> {

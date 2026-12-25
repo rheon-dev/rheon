@@ -164,7 +164,7 @@ Nothing leaves your checkout before step 13.
       `PARAMETER_INTRODUCED` or `INTRODUCED` names a newer version.
 11. **Run the suite on the floor of the Polars range, in a scratch copy of
     the checkout,** since `uv sync --upgrade-package` rewrites `uv.lock`.
-    The copy runs what the release's `floor-polars` job runs:
+    The copy runs what the `floor-polars` job of `suites.yml` runs:
     1. Make the copy with `git worktree add <dir> HEAD`. It holds the last
        commit, without the uncommitted edits of steps 1 to 10.
     2. In a shell in `<dir>`, set `UV_PYTHON=3.12`, the Python the
@@ -180,10 +180,23 @@ Nothing leaves your checkout before step 13.
     7. Remove the copy with `git worktree remove <dir>`.
 12. **Run the full suite,** with `bash scripts/gate.sh --extended`,
     unpiped, until its last line says `gate: PASS` with the extended tier.
-13. **Commit on `main` itself and push,** not on a branch. Wait for CI on
-    the pushed sha to pass.
+13. **Commit on `main` itself and push,** not on a branch, and wait for CI
+    on the pushed sha to pass. Then run the release's longest tests ahead
+    of it, on the same sha:
+    1. Dispatch both, with `gh workflow run ci.yml --ref main` and
+       `gh workflow run suites.yml --ref main`. The first is CI with its
+       macOS jobs, which a push's run leaves out. The second is the suite on
+       the other versions of Polars and NumPy.
+    2. Wait until every job of both is green.
+
+    A release takes the two runs in place of its own when they still hold
+    for it ([A run that already
+    passed](../RELEASE-READINESS.md#a-run-that-already-passed)). Without
+    them it runs the same tests itself, and only takes longer.
 14. **Dispatch the release,** with
-    `gh workflow run release.yml --ref main -f publish=true`. Never push a
+    `gh workflow run release.yml --ref main -f publish=true`. The summary of
+    its job `a run that passed on this commit` names each run it accepted,
+    or says why it accepted none. Never push a
     tag by hand, except as [If a job fails](#if-a-job-fails) says, after
     the upload. Push no change to `.github/workflows` until the tag
     exists: the tag job's token may not create a ref whose workflow files

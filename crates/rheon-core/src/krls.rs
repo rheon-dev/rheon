@@ -1557,3 +1557,7 @@ mod limit_tests;
 #[cfg(test)]
 #[path = "krls/ab_tests.rs"]
 mod ab_tests;
+
+#[cfg(test)]
+#[path = "krls/resize_tests.rs"]
+mod resize_tests;

@@ -164,7 +164,7 @@ fn kept(d: f64, tau: f64, per_row: f64) -> f64 {
 /// `p + 1`.
 fn unshrunk(p: usize, m: f64) -> Option<f64> {
     let p = p as f64;
-    (m > p + 1.0).then(|| 1.0 / (1.0 - p / m))
+    (m > p + 1.0).then_some(1.0 / (1.0 - p / m))
 }
 
 /// The share of the heaviest row's weight up to which a row is left out of a
@@ -218,6 +218,8 @@ thread_local! {
     static RESCALED: Cell<usize> = const { Cell::new(0) };
     /// The values on this thread whose neighbours were read for their spread.
     static SPREAD_ASKED: Cell<usize> = const { Cell::new(0) };
+    /// The distances [`apart`] has asked the weight within, on this thread.
+    static REACHES_ASKED: Cell<usize> = const { Cell::new(0) };
 }
 
 /// The level of the rows a refit holds, at the coefficients `b` (the module
@@ -431,6 +433,8 @@ fn apart(own: &Side, other: &Side, at_0: f64, i: usize, row: f64) -> Option<f64>
         (a, other.rows.partition_point(|e| e.0 + x < far))
     };
     let reaches = |far: f64| {
+        #[cfg(test)]
+        REACHES_ASKED.with(|n| n.set(n.get() + 1));
         let a = own.rows.partition_point(|e| e.0 - x <= far);
         let b = other.rows.partition_point(|e| e.0 + x <= far);
         within(a, b).0 >= row
@@ -453,7 +457,14 @@ fn apart(own: &Side, other: &Side, at_0: f64, i: usize, row: f64) -> Option<f64>
     if far < f64::INFINITY {
         return Some((sum + (row - seen) * far) / row);
     }
-    (seen > 0.0).then(|| sum / seen)
+    (seen > 0.0).then_some(sum / seen)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The rows [`radius`] has kept on this thread: what a test reads to see
+    /// that a row past the reach is passed over, which moves no value.
+    static RADIUS_KEPT: Cell<u64> = const { Cell::new(0) };
 }
 
 /// How far from 0 the nearest `w` of the weight reaches, infinite where there
@@ -468,6 +479,8 @@ fn radius(r: &[f64], v: &[f64], w: f64) -> f64 {
             continue;
         }
         let at = kept.partition_point(|e| e.0 <= size);
+        #[cfg(test)]
+        RADIUS_KEPT.with(|n| n.set(n.get() + 1));
         kept.insert(at, (size, v));
         held += v;
         while let Some(&(size, v)) = kept.last()
@@ -809,3 +822,8 @@ mod tests;
 #[cfg(test)]
 #[path = "quantile_level_read_tests.rs"]
 mod read_tests;
+
+#[cfg(test)]
+#[path = "quantile_level_store_tests.rs"]
+#[cfg(test)]
+mod store_tests;

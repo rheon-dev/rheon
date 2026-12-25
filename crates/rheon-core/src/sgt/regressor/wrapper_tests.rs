@@ -18,7 +18,7 @@ fn cfg(n_targets: usize) -> SgtRegressorCfg {
 /// A header of 48 bytes, 8 a target, and one root a target with its bins full.
 fn least(n_targets: usize) -> u64 {
     let t = n_targets as u64;
-    let per_tree = sgt_tree_struct_bytes(2, 1, 0) + sgt_obs_reserve(2, 32, false);
+    let per_tree = sgt_tree_struct_bytes(2, 1, 0, false) + sgt_obs_reserve(2, 32, false);
     48 + 8 * t + t * per_tree
 }
 

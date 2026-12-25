@@ -453,12 +453,6 @@ _MONDRIAN = (
     "a cut falls on a feature in proportion to its raw range, so the feature in small units is "
     "never cut"
 )
-_RAW_FLOOR = (
-    "a fault (PLAN 1114): the ensemble compares the default `min_weight`, a count of rows, with "
-    "the raw sum of its weights, where its base alone reads Kish's size: at weights near `2^-10` "
-    "not one of 600 rows is served (`below_min_weight`), and near `2^10` three are served before "
-    "the base alone would serve them"
-)
 _COUNT_LOSS = (
     "a node's log-weight sums weight times loss, so heavier rows trust deep nodes sooner, "
     "and a classifier's class counts meet a prior of fixed mass"
@@ -517,14 +511,8 @@ UNIT_EXCEPTIONS: dict[tuple[str, str], str] = {
     ("lasso", "target_down"): _PENALTY,
     ("micro", "features_down"): "until a feature has a variance its distances are divided by 1, "
     "a number in its units: the second row of a stream in small units joins the first's summary",
-    ("online_bagging_classifier_ftrl", "weights_up"): _RAW_FLOOR,
-    ("online_bagging_classifier_ftrl", "weights_down"): _RAW_FLOOR,
     ("online_bagging_regressor", "weights_up"): _PERCEPTRON,
     ("online_bagging_regressor", "weights_down"): _PERCEPTRON,
-    ("online_bagging_regressor_sgd", "weights_up"): _RAW_FLOOR,
-    ("online_bagging_regressor_sgd", "weights_down"): _RAW_FLOOR,
-    ("online_boosting_classifier_ftrl", "weights_up"): _RAW_FLOOR,
-    ("online_boosting_classifier_ftrl", "weights_down"): _RAW_FLOOR,
     ("pa", "target_up"): _PA_CAP,
     ("pa", "target_down"): _PA_CAP,
     ("pa", "target_level"): _PA_CAP + ", so the intercept climbs to a level one capped step a row",

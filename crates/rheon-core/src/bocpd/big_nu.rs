@@ -58,8 +58,20 @@ pub(super) fn ln_sum_prod_1p(t: &[f64]) -> f64 {
         total += if s < 1e280 {
             s.ln_1p()
         } else {
+            #[cfg(test)]
+            BLOCKS_ALONE.with(|c| c.set(c.get() + 1));
             block.iter().map(|t| t.ln_1p()).sum::<f64>()
         };
     }
     total
 }
+
+#[cfg(test)]
+thread_local! {
+    /// The blocks this thread's [`ln_sum_prod_1p`] took one log at a time.
+    static BLOCKS_ALONE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+#[path = "big_nu_alone_tests.rs"]
+mod alone_tests;
