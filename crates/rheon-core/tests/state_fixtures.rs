@@ -374,8 +374,8 @@ use rheon_core::{
 ///
 /// Also 72 kept since 73 (PLAN 646, review 2026-12-05 THY-14; PLAN 680):
 /// Ledoit and Wolf's fourth moments (`ew_cov`, `ew_class`; power `s`) and
-/// `pca`'s along its directions (the kurtosis its gap test is scaled by;
-/// power `fourth_scale`) are kept at a power of two of their own, written
+/// `pca`'s along its directions (the error of its gap test; power
+/// `fourth_scale`) are kept at a power of two of their own, written
 /// only when it is not 0. A 72 state has none and loads at 0, its sums
 /// exactly; every kept case's sums are inside the doubles, so each converts
 /// to the current bytes exactly and continues to the bit. The forms with a
@@ -383,9 +383,10 @@ use rheon_core::{
 /// ([`ledoit_wolfs_fourth_moments_keep_their_power`]) and `pca_far`
 /// ([`pcas_fourth_moments_keep_their_power`]). 2.1.0's own files of both
 /// hold sums already past the doubles' range (`ew_cov_lw_far`'s fourth
-/// moment is infinite), so they continue to their frozen continuations to
-/// the bit but do not convert to the current bytes: kept under the 83rd
-/// exception ([`far_sums`]).
+/// moment is infinite), so they do not convert to the current bytes: kept
+/// under the 83rd exception ([`far_sums`]), `ew_cov_lw_far` to its frozen
+/// continuation to the bit, and `pca_far` with every other kept `pca` as
+/// [`pca_gap`] says.
 ///
 /// Also 72 kept since 73 (PLAN 678; rule 5's fiftieth exception, the
 /// user's, 2026-12-06): `expectile` under a ridge reads each slope's penalty
@@ -917,7 +918,7 @@ const CUT_AT_READ: &[&str] = &[
     "vector_ar_window",
 ];
 
-use per_node::{PER_NODE_INFORMATION, per_node_differs};
+use per_node::{PER_NODE_INFORMATION, PER_NODE_STATE, RESOLUTION_START, bound_differs, bound_of};
 
 /// The other windowed cases with a precision prior whose kept states
 /// (schemas 61 to 71) hold no record of a window's first learned rows
@@ -1182,8 +1183,8 @@ fn still_holds(case: &Case) -> bool {
     let Some(f) = frozen::ALL.iter().find(|f| f.name == case.name) else {
         return false;
     };
-    if PER_NODE_INFORMATION.contains(&f.name) {
-        return per_node_differs(case, f).is_none();
+    if let Some(bound) = bound_of(f.name) {
+        return bound_differs(case, f, bound).is_none();
     }
     let (m, _) = saved(case);
     if named(&m.state()) != f.bytes() {
@@ -1701,6 +1702,10 @@ fn every_previous_fixture_loads_goes_on_and_converts_to_the_current_bytes() {
             }
             if refit_decay::kept(schema, f.name) {
                 refit_decay::check(&case, &mut m, f, current, same_writer, &what);
+                continue;
+            }
+            if pca_gap::kept(schema, f.name) {
+                pca_gap::check(&case, &mut m, f, current, schema, same_writer, &what);
                 continue;
             }
             if far_sums::kept(schema, f.name) {
@@ -2753,6 +2758,8 @@ mod naive_bayes;
 mod ordinal;
 #[path = "state_fixtures_parts/own_size_788.rs"]
 mod own_size_788;
+#[path = "state_fixtures_parts/pca_gap.rs"]
+mod pca_gap;
 #[path = "state_fixtures_parts/per_node.rs"]
 mod per_node;
 #[path = "state_fixtures_parts/prior_units_802.rs"]
@@ -4170,8 +4177,8 @@ fn the_committed_fixtures_are_what_this_build_writes() {
             .unwrap_or_else(|| {
                 panic!("{file}: no committed fixture; regenerate with `{REGENERATE}`")
             });
-        let why = if PER_NODE_INFORMATION.contains(&f.name) {
-            per_node_differs(case, f)
+        let why = if let Some(bound) = bound_of(f.name) {
+            bound_differs(case, f, bound)
         } else if f.writer == writer() {
             let committed = std::fs::read_to_string(dir().join(&file))
                 .unwrap_or_else(|e| panic!("{file}: {e}"));
@@ -5536,12 +5543,29 @@ fn the_per_node_information_states_hold_their_bound() {
     for name in PER_NODE_INFORMATION {
         let f = frozen::ALL.iter().find(|f| f.name == *name).unwrap();
         let case = case_of(f);
-        assert_eq!(per_node_differs(&case, f), None, "{name}");
+        assert_eq!(bound_differs(&case, f, PER_NODE_STATE), None, "{name}");
         if *name == "dist_fit_nig_heavy" {
             let (m, _) = saved(&case);
             assert!(named(&m.state()) != f.bytes(), "{name}: written to the bit");
         }
     }
+}
+
+/// Rule 5's hundred-and-eleventh exception ([`RESOLUTION_START`]): the written
+/// state is the frozen file's within its bound and not to the bit, and the
+/// next bound of ten under it would not hold.
+#[test]
+fn the_resolution_start_holds_its_bound() {
+    if regenerating() {
+        return;
+    }
+    let f = frozen::ALL.iter().find(|f| f.name == RESOLUTION_START);
+    let f = f.unwrap();
+    let case = case_of(f);
+    let bound = bound_of(RESOLUTION_START).unwrap();
+    assert_eq!(bound_differs(&case, f, bound), None);
+    assert!(bound_differs(&case, f, 0.1 * bound).is_some());
+    assert_eq!(bound_of("dist_fit_resolution"), None);
 }
 
 /// The solve cadence's forms on `expectile`, and its raw-unit ridge's

@@ -117,6 +117,14 @@ fn the_line_sum_is_the_bins_sum() {
     }
 }
 
+/// A law of scale 1 whose density falls from `floc`.
+const FALLING: Shape = Shape {
+    mode: 0.0,
+    bulk: 0.0,
+    width: 1.0,
+    left: 1.0,
+};
+
 /// A lattice far finer than the scale carries the continuous information; a
 /// step or a scale that is none has none, nor a continuous one that is no
 /// number.
@@ -127,7 +135,17 @@ fn a_fine_lattice_is_continuous_and_a_bad_one_has_no_information() {
         phase_avg_info::<2, 3>(0.0, s, h, cont, |_| None, |_| (0.5, 0.5), |_| None)
     };
     let pos = |h: f64, s: f64, cont: [f64; 3]| {
-        positive_lattice_info::<2, 3>(0.0, s, h, cont, |_| None, |_| (0.0, 0.0), |_| None)
+        positive_lattice_info(
+            0.0,
+            s,
+            h,
+            cont,
+            &FALLING,
+            |_| None,
+            |_| None,
+            |_| (0.0, 0.0),
+            |_| None,
+        )
     };
     for f in [
         &call as &dyn Fn(f64, f64, [f64; 3]) -> Option<[f64; 3]>,
@@ -187,16 +205,16 @@ fn positive_bin(law: Law2, floc: f64, h: f64, m: f64, y: f64) -> Option<(f64, [f
 
 type Law2 = fn(f64, f64) -> (f64, f64);
 
-/// On a half line, `floc` off 0, the sum is the bins' sum, within the wider
-/// far bins' error on the heavy tail.
+/// On a half line, `floc` off 0, the sum is the bins' sum. The exponentials
+/// end within the first 81 bins; the Lomax laws are integrated past them.
 #[test]
 fn the_half_line_sum_is_the_bins_sum() {
     let cases: [(Law2, f64, f64, f64, i64, f64); 5] = [
         (exponential, 1.5, 1.0, 1.0, 400, 1e-5),
         (exponential, 0.0, 0.5, 2.0, 2000, 1e-5),
         (exponential, 2.0, 3.0, 1.0, 400, 1e-5),
-        (lomax, 0.5, 1.0, 1.0, 300_000, 2e-4),
-        (lomax, 0.0, 0.4, 0.5, 300_000, 2e-4),
+        (lomax, 0.5, 1.0, 1.0, 300_000, 1e-6),
+        (lomax, 0.0, 0.4, 0.5, 300_000, 1e-6),
     ];
     for (i, (law, floc, h, m, reach, tol)) in cases.into_iter().enumerate() {
         let bin = |y: f64| positive_bin(law, floc, h, m, y);
@@ -205,10 +223,14 @@ fn the_half_line_sum_is_the_bins_sum() {
             m,
             h,
             [1.0, 0.0, 1.0],
+            &Shape {
+                bulk: m.ln(),
+                ..FALLING
+            },
+            bin,
             bin,
             |x| law(x - floc, m),
-            |x| {
-                let d = x - floc;
+            |d| {
                 let h = 1e-4 * d;
                 let lp = |m: f64, shift: f64| {
                     let (_, sa) = law(d - h - shift, m);
@@ -216,10 +238,11 @@ fn the_half_line_sum_is_the_bins_sum() {
                     libm::log((sa - sb) / (2.0 * h))
                 };
                 let e = 1e-5_f64;
-                Some([
+                let g = [
                     (lp(m * e.exp(), 0.0) - lp(m * (-e).exp(), 0.0)) / (2.0 * e),
                     (lp(m, e * m) - lp(m, -e * m)) / (2.0 * e),
-                ])
+                ];
+                Some((lp(m, 0.0), g))
             },
         )
         .expect("information");
@@ -230,7 +253,7 @@ fn the_half_line_sum_is_the_bins_sum() {
             }
         }
         let d = apart(got, want);
-        assert!(d <= tol, "case {i}: {got:?} {want:?}");
+        assert!(d <= tol, "case {i}: {d:e} {got:?} {want:?}");
     }
 }
 
@@ -375,43 +398,40 @@ fn the_line_sum_started_off_centre_is_still_the_bins_sum() {
 }
 
 /// Where the tail is too heavy for any bin to end the walk, the information
-/// is the bins' sum to the 80th and then eight bins each three times as far
-/// out, each scored at its geometric middle.
+/// is the sum of the mode's bin and the 80 past it, and the integral of the
+/// score's outer product over the law beyond. The score here is `(d / (1 + d),
+/// 1 / d)`, not the law's own, so that each entry has its own integrand.
 #[test]
-fn a_heavy_half_line_is_summed_past_its_bins_in_widening_ones() {
+fn a_heavy_half_line_is_integrated_past_its_bins() {
+    /// `∫ s sᵀ f` of the Lomax law, `f = 1.2 (1 + d)^-2.2`, from the offset
+    /// `80.5 * 0.16` up, by mpmath's quadrature in 40 digits.
+    #[allow(clippy::excessive_precision)]
+    const PAST: [f64; 3] = [
+        0.039309664736256779015,
+        0.0016730223384367595477,
+        0.000092828672490158714915,
+    ];
     let (floc, h, m) = (5.0, 0.16, 1.0);
     let bin = |y: f64| positive_bin(lomax, floc, h, m, y);
-    let score = |x: f64| {
-        let d = x - floc;
-        Some([d / (m + d), 1.0 / d])
-    };
     let got = positive_lattice_info(
         floc,
         m,
         h,
         [1.0, 0.0, 1.0],
+        &FALLING,
+        |_| unreachable!("the first 81 bins do not hold the law"),
         bin,
         |x| lomax(x - floc, m),
-        score,
+        |d| {
+            let density = 1.2 * (1.0 + d).powf(-2.2);
+            Some((density.ln(), [d / (1.0 + d), 1.0 / d]))
+        },
     )
     .expect("information");
-    let mut want = [0.0; 3];
+    let mut want = PAST;
     for k in 0..=80 {
         let (ll, g) = bin(floc + f64::from(k) * h).expect("a bin");
         outer(&mut want, ll.exp(), g);
-    }
-    let mut near = 80.5 * h;
-    for _ in 0..8 {
-        let far = 3.0 * near;
-        let p = lomax(near, m).1 - lomax(far, m).1;
-        if p > 1e-12 {
-            outer(
-                &mut want,
-                p,
-                score(floc + (near * far).sqrt()).expect("a score"),
-            );
-        }
-        near = far;
     }
     let d = apart(got, want);
     assert!(d <= 1e-9, "{d:e}: {got:?} {want:?}");

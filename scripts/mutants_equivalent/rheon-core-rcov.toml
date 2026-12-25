@@ -42,32 +42,6 @@ why = """either `&&` turned `||` lets through only a feature with `iv = 0`, `iv`
 
 [[equivalent]]
 file = "crates/rheon-core/src/rcov.rs"
-function = "RcovCfg::validate"
-mutation = "replace > with >="
-line_has = "if ring > 0 && most >= 1.0 && some_max {"
-why = """`ring` is a count, so `ring >= 0` always holds, and `ring > 0` never \
-decides: over the limit, `(ring + 1)·8k² > 2²⁸` (both sides exact scalings \
-of the same double `k·k`), so `most = ⌊2²⁸/8k²⌋ − 1 ≤ ring − 1`, and \
-`most ≥ 1` already needs `ring ≥ 2` (task 358)"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/rcov.rs"
-function = "RcovCfg::validate"
-mutation = "replace > with >="
-line_has = "} else if ring > 0 && most >= 1.0 && some_bandwidth {"
-why = """as the first branch's: `most ≥ 1` over the limit already needs \
-`ring ≥ 2`, so `ring > 0` never decides (task 358)"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/rcov.rs"
-function = "RcovCfg::validate"
-mutation = "replace > with >="
-line_has = "} else if ring > 0 && most >= 1.0 {"
-why = """as the first branch's: `most ≥ 1` over the limit already needs \
-`ring ≥ 2`, so `ring > 0` never decides (task 358)"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/rcov.rs"
 function = "RcovCfg::validate_within"
 mutation = "replace > with >="
 line_has = "if ring > 0 && most >= 1.0 && some_max {"

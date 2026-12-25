@@ -89,6 +89,10 @@ fn rows_past_twice_the_prior_in_a_pivot_are_not_hidden() {
             // The prior that stays came down to the rows' size.
             if !again {
                 assert!(m.prior_unit().1 < 1e-16, "{what}");
+                // The rows are exact, so the fit is one over each column.
+                for (c, x) in m.coefficients()[0].iter().zip([a, b]) {
+                    assert!((c * x - 1.0).abs() < 1e-9, "{what}: {c}");
+                }
             }
         }
     }

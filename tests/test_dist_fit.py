@@ -20,7 +20,7 @@ import io
 import numpy as np
 import polars as pl
 import pytest
-from scipy import stats
+from scipy import optimize, stats
 
 from rheon import polars as rp
 
@@ -653,3 +653,59 @@ def test_resolution_validation_spec_roundtrip_and_withheld_categories() -> None:
         b2 = rp.ModelBank.load_bytes(b.save_bytes())
         p2 = b2.fit_predict(frame.slice(173))["m"]
         assert pl.concat([p1, p2]).equals(whole), (fam, res)
+
+
+@pytest.mark.parametrize("family", ["lognormal", "gamma", "weibull"])
+def test_positive_data_rounded_far_below_its_level_is_served_and_followed(family: str) -> None:
+    """Values of mean 100 and standard deviation 1 rounded to 1, up by 3 at
+    row 2,000: 2.2.0 served no row of ``lognormal`` and ``gamma``, and held
+    ``weibull`` at its first fit through the shift. The oracle is scipy's
+    maximum of the rounded rows' decayed likelihood, each row the law's mass
+    over its step. The one-pass fit's quantiles stand within 0.03 of a
+    standard deviation of it, under the level's own standard error (0.04)."""
+    n, half_life, levels = 4000, 200.0, [0.05, 0.5, 0.95]
+    level = 100.0 + 3.0 * (np.arange(n) >= n // 2)
+    y = np.round(level + np.random.default_rng(1057).standard_normal(n))
+    out = _out(
+        _spec(family=family, resolution=1.0, half_life=half_life, quantiles=levels),
+        pl.DataFrame({"y": y}),
+    )
+    served = out["q0.5_y"].is_not_null()
+    assert served[100 : n // 2].all()
+
+    def law(theta):
+        scale, shape = np.exp(theta)
+        if family == "lognormal":
+            return stats.lognorm(1.0 / shape, scale=scale)
+        if family == "gamma":
+            return stats.gamma(shape, scale=scale / shape)
+        return stats.weibull_min(shape, scale=scale)
+
+    for row in (n // 2 - 1, n - 1):
+        assert served[row]
+        w = 0.5 ** ((row - 1 - np.arange(row)) / half_life)
+        at, which = np.unique(y[:row], return_inverse=True)
+        share = np.bincount(which, w) / w.sum()
+
+        def cost(theta, at=at, share=share):
+            f = law(theta)
+            low, high = at - 0.5, at + 0.5
+            upper = f.sf(low) - f.sf(high)
+            mass = np.where(at > f.median(), upper, f.cdf(high) - f.cdf(low))
+            return -np.sum(share * np.log(np.maximum(mass, 1e-300)))
+
+        start = np.log([101.0, 1e4 if family == "gamma" else 100.0])
+        best = optimize.minimize(
+            cost,
+            start,
+            method="Nelder-Mead",
+            options={
+                "xatol": 1e-9,
+                "fatol": 1e-13,
+                "initial_simplex": start + [[0, 0], [0.02, 0], [0, 0.3]],
+            },
+        )
+        assert best.success
+        want = law(best.x).ppf(levels)
+        got = [out[f"q{q}_y"][row] for q in levels]
+        assert np.abs(got - want).max() < 0.03, (row, got, want)

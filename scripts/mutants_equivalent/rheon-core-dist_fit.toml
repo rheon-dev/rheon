@@ -475,13 +475,6 @@ why = """a bin with za >= zb, za = 0, zb = inf or a NaN end that is let through 
 [[equivalent]]
 file = "crates/rheon-core/src/dist_fit/gamma.rs"
 function = "gamma_positive_bin_gl"
-mutation = "replace && with ||"
-line_has = "if !(ub > ua && ua.is_finite() && ub.is_finite()) {"
-why = """a bin with za >= zb, za = 0, zb = inf or a NaN end that is let through sums no weight, or a negative one, and the checks on lmax and sum_w refuse it: None either way"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/dist_fit/gamma.rs"
-function = "gamma_positive_bin_gl"
 mutation = "replace > with >="
 line_has = "if !(sum_w > 0.0 && sum_w.is_finite()) {"
 why = """sum_w = 0 gives ln_p = -inf, which the finiteness check after refuses: None either way"""
@@ -502,66 +495,59 @@ why = """for a in [A_MIN, A_MAX], the only shapes the callers pass, the three ar
 
 [[equivalent]]
 file = "crates/rheon-core/src/dist_fit/gamma.rs"
-function = "<impl Family2 for GammaLattice>::eval"
+function = "GammaLattice::bin"
 mutation = "replace > with >="
 line_has = "if !(scale > 0.0 && scale.is_finite() && a > 0.0 && a.is_finite()) {"
 why = """a scale or shape of 0, inf or NaN that is let through gives an empty or NaN bin in z, which the series and the quadrature refuse: None either way"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/dist_fit/gamma.rs"
-function = "<impl Family2 for GammaLattice>::eval"
+function = "GammaLattice::bin"
 mutation = "replace && with ||"
 line_has = "if !(scale > 0.0 && scale.is_finite() && a > 0.0 && a.is_finite()) {"
 why = """a scale or shape of 0, inf or NaN that is let through gives an empty or NaN bin in z, which the series and the quadrature refuse: None either way"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/dist_fit/gamma.rs"
-function = "<impl Family2 for GammaLattice>::eval"
+function = "GammaLattice::bin"
 mutation = "replace > with >="
 line_has = "if !(bx > ax && bx > 0.0) {"
 why = """ax is max(y - h/2 - floc, 0), so bx > ax gives bx > 0, and bx == ax (a y past the step's last bit, or a bin ending at floc) is a bin of no width that the quadrature and the series refuse: None either way"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/dist_fit/gamma.rs"
-function = "<impl Family2 for GammaLattice>::eval"
+function = "GammaLattice::bin"
 mutation = "replace && with ||"
 line_has = "if !(bx > ax && bx > 0.0) {"
 why = """ax is max(y - h/2 - floc, 0), so bx > ax gives bx > 0, and bx == ax (a y past the step's last bit, or a bin ending at floc) is a bin of no width that the quadrature and the series refuse: None either way"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/dist_fit/gamma.rs"
-function = "<impl Family2 for GammaLattice>::eval"
+function = "GammaLattice::bin"
 mutation = "replace && with ||"
 line_has = "return (ll.is_finite() && g_lns.is_finite() && g_lna.is_finite())"
 why = """ll, g_lns and g_lna are finite together: ll is the log of a probability above 0 (or the series' finite ln p), g_lns is -exp of a finite log, and g_lna a finite mean of finite moments"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/dist_fit/gamma.rs"
-function = "<impl Family2 for GammaLattice>::eval"
+function = "GammaLattice::bin"
 mutation = "replace && with ||"
 line_has = "(ll.is_finite() && g_lns.is_finite() && g_lna.is_finite()).then_some((ll, [g_lns, g_lna]))"
 why = """ll, g_lns and g_lna are finite together: ll is the log of a probability above 0 (or the series' finite ln p), g_lns is -exp of a finite log, and g_lna a finite mean of finite moments"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/dist_fit/gamma.rs"
-function = "<impl Family2 for GammaLattice>::eval"
+function = "GammaLattice::bin"
 mutation = "replace > with >="
 line_has = "if !(fb > 0.0 && fb.is_finite()) {"
 why = """here zb > a + 1, so fb = P(a, zb) is over 1/2: above 0 and finite either way"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/dist_fit/gamma.rs"
-function = "<impl Family2 for GammaLattice>::eval"
+function = "GammaLattice::bin"
 mutation = "replace && with ||"
 line_has = "if !(fb > 0.0 && fb.is_finite()) {"
 why = """here zb > a + 1, so fb = P(a, zb) is over 1/2: above 0 and finite either way"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/dist_fit/gamma.rs"
-function = "<impl Family2 for GammaLattice>::info"
-mutation = "replace || with &&"
-line_has = "if d <= 0.0 || d.is_nan() {"
-why = """d is never NaN here, and a d at or below floc that is scored gives ln of 0 or less, -inf or NaN, which the caller drops as it drops None"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/dist_fit/gamma.rs"
@@ -1208,12 +1194,3 @@ line_has = """_ => hi[k].is_finite() && lo[k] < hi[k],"""
 columns = [41]
 why = """where `lo == hi`, held at `hi` is the step held at `lo`, tried first and kept
 on a tie"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/dist_fit/lognormal.rs"
-function = "<impl Family2 for LognormalLattice>::info"
-mutation = "replace || with &&"
-line_has = """if d <= 0.0 || d.is_nan() {"""
-why = """the score is read only at a wide bin's middle, at or above `floc`; at
-`floc` itself its logarithm is not finite, and the caller leaves such a score
-out"""

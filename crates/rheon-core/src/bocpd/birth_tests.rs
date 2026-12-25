@@ -19,32 +19,64 @@ fn birth_cfg(d: usize, emission: BocpdEmission) -> BocpdCfg {
     }
 }
 
-#[test]
-fn birth_prior_dates_every_step_of_12_step_staircase() {
+fn dates_every_step_of_a_staircase(emission: BocpdEmission, seeds: std::ops::RangeInclusive<u64>) {
     let step_len = 150usize;
     let n_steps = 12usize;
-    for emission in [BocpdEmission::Diag, BocpdEmission::Gaussian] {
-        for seed in 1..=5u64 {
-            let mut rng = Normals::new(200 + seed);
-            let mut m = Bocpd::new(birth_cfg(1, emission)).unwrap();
-            let total = (n_steps + 1) * step_len;
-            let mut modes = Vec::with_capacity(total);
-            for t in 0..total {
-                let level = (t / step_len) as f64 * 5.0;
-                let s = m.step(&[level + rng.normal()], &[], 1.0, 1.0);
-                modes.push(s.pred[1]);
-            }
-            for step in 1..=n_steps {
-                let cut = step * step_len;
-                let probe = cut + 50;
-                let began = probe as f64 - modes[probe];
-                assert!(
-                    (began - cut as f64).abs() <= 5.0,
-                    "{emission:?} seed={seed} step={step}: dated to {began}, expected {cut}"
-                );
-            }
+    for seed in seeds {
+        let mut rng = Normals::new(200 + seed);
+        let mut m = Bocpd::new(birth_cfg(1, emission)).unwrap();
+        let total = (n_steps + 1) * step_len;
+        let mut modes = Vec::with_capacity(total);
+        for t in 0..total {
+            let level = (t / step_len) as f64 * 5.0;
+            let s = m.step(&[level + rng.normal()], &[], 1.0, 1.0);
+            modes.push(s.pred[1]);
+        }
+        for step in 1..=n_steps {
+            let cut = step * step_len;
+            let probe = cut + 50;
+            let began = probe as f64 - modes[probe];
+            assert!(
+                (began - cut as f64).abs() <= 5.0,
+                "{emission:?} seed={seed} step={step}: dated to {began}, expected {cut}"
+            );
         }
     }
+}
+
+#[test]
+fn birth_prior_dates_every_step_of_12_step_staircase_diag_seeds_1_to_2() {
+    dates_every_step_of_a_staircase(BocpdEmission::Diag, 1..=2);
+}
+
+#[test]
+fn birth_prior_dates_every_step_of_12_step_staircase_diag_seeds_3_to_5() {
+    dates_every_step_of_a_staircase(BocpdEmission::Diag, 3..=5);
+}
+
+#[test]
+fn birth_prior_dates_every_step_of_12_step_staircase_gaussian_seed_1() {
+    dates_every_step_of_a_staircase(BocpdEmission::Gaussian, 1..=1);
+}
+
+#[test]
+fn birth_prior_dates_every_step_of_12_step_staircase_gaussian_seed_2() {
+    dates_every_step_of_a_staircase(BocpdEmission::Gaussian, 2..=2);
+}
+
+#[test]
+fn birth_prior_dates_every_step_of_12_step_staircase_gaussian_seed_3() {
+    dates_every_step_of_a_staircase(BocpdEmission::Gaussian, 3..=3);
+}
+
+#[test]
+fn birth_prior_dates_every_step_of_12_step_staircase_gaussian_seed_4() {
+    dates_every_step_of_a_staircase(BocpdEmission::Gaussian, 4..=4);
+}
+
+#[test]
+fn birth_prior_dates_every_step_of_12_step_staircase_gaussian_seed_5() {
+    dates_every_step_of_a_staircase(BocpdEmission::Gaussian, 5..=5);
 }
 
 #[test]
@@ -83,11 +115,10 @@ fn birth_prior_finds_4sd_shift_up_to_1000_sd() {
     }
 }
 
-#[test]
-fn birth_prior_quiet_restarts_are_not_above_fixed_baseline() {
+fn quiet_restarts_are_not_above_the_fixed_baselines(seeds: std::ops::RangeInclusive<u64>) {
     let mut birth_restarts = 0usize;
     let mut fixed_restarts = 0usize;
-    for seed in 1..=20u64 {
+    for seed in seeds {
         let mut rng = Normals::new(500 + seed);
         let xs: Vec<f64> = (0..2_000).map(|_| rng.normal()).collect();
         let mut mb = Bocpd::new(birth_cfg(1, BocpdEmission::Diag)).unwrap();
@@ -119,6 +150,31 @@ fn birth_prior_quiet_restarts_are_not_above_fixed_baseline() {
         birth_restarts <= fixed_restarts,
         "birth quiet restarts ({birth_restarts}) exceeded fixed kappa=1 ({fixed_restarts})"
     );
+}
+
+#[test]
+fn birth_prior_quiet_restarts_are_not_above_fixed_baseline_seeds_1_to_4() {
+    quiet_restarts_are_not_above_the_fixed_baselines(1..=4);
+}
+
+#[test]
+fn birth_prior_quiet_restarts_are_not_above_fixed_baseline_seeds_5_to_8() {
+    quiet_restarts_are_not_above_the_fixed_baselines(5..=8);
+}
+
+#[test]
+fn birth_prior_quiet_restarts_are_not_above_fixed_baseline_seeds_9_to_12() {
+    quiet_restarts_are_not_above_the_fixed_baselines(9..=12);
+}
+
+#[test]
+fn birth_prior_quiet_restarts_are_not_above_fixed_baseline_seeds_13_to_16() {
+    quiet_restarts_are_not_above_the_fixed_baselines(13..=16);
+}
+
+#[test]
+fn birth_prior_quiet_restarts_are_not_above_fixed_baseline_seeds_17_to_20() {
+    quiet_restarts_are_not_above_the_fixed_baselines(17..=20);
 }
 
 #[test]

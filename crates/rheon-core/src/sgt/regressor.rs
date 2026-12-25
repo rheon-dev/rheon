@@ -112,7 +112,7 @@ impl SgtRegressorCfg {
 
     /// Minimum bytes needed for one active root leaf per target.
     pub fn min_state_bytes(&self) -> u64 {
-        let per_tree = sgt_tree_struct_bytes(self.n_features, 1, 0)
+        let per_tree = sgt_tree_struct_bytes(self.n_features, 1, 0, false)
             .saturating_add(sgt_obs_reserve(self.n_features, self.max_bins, false));
         self.fixed_overhead_bytes()
             .saturating_add(per_tree.saturating_mul(self.n_targets as u64))
@@ -262,7 +262,7 @@ impl SgtRegressor {
     /// Current packed state bytes across all target trees and active QO bins.
     pub fn state_bytes(&self) -> u64 {
         let tb = self.targets.iter().fold(0u64, |acc, t| {
-            acc.saturating_add(t.tree.state_bytes(self.cfg.n_features))
+            acc.saturating_add(t.tree.state_bytes(self.cfg.tree_params()))
         });
         self.cfg.fixed_overhead_bytes().saturating_add(tb)
     }

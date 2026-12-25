@@ -77,3 +77,24 @@ function = "stops"
 mutation = "replace * with +"
 line_has = "if moved > floor + REFIT_ROUNDING * bound {"
 why = "this is an early `false` alone: `R + bound` is at least `R · bound` (R < 1), so it returns early only where the full check below, whose terms are at most the bound, returns `false` too"
+
+[[equivalent]]
+file = "crates/rheon-core/src/huber_refit.rs"
+function = "mean_between"
+mutation = "replace > with >="
+line_has = "Some(if seen > 0.0 { sum / seen } else { first })"
+why = """`seen` is above 0 wherever the line is reached with numbers: it is \
+reached only with `lo.upto < to`, so `to − lo.upto > 0`, and either the \
+crossing entry is the first of the rest (nothing below it, and its weight \
+above 0, so its part is above 0) or the entries before it put their weight \
+into `seen`; with a `to` that is not a number `seen` is not one, which `>` \
+and `>=` both refuse"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/huber_refit.rs"
+function = "side_anchors"
+mutation = "replace > with >="
+line_has = "if w > 0.0 {"
+why = """the two differ only at a weight of 0, whose size then enters its \
+half's list with that weight; `weighted_median` passes over every entry \
+whose weight is not above 0, so the median is the same"""

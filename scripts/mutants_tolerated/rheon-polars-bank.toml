@@ -1,0 +1,74 @@
+[[tolerated]]
+file = "crates/rheon-polars/src/bank/cap_grown.rs"
+function = "floor"
+mutation = "replace floor with ()"
+line_has = "if floors.len() <= si {"
+kind = "loop"
+why = """a load refused for its bytes records the cap it needs here and runs \
+again; with nothing recorded it is refused the same way and runs again for \
+ever"""
+
+[[tolerated]]
+file = "crates/rheon-polars/src/bank/cap_grown.rs"
+function = "with_room"
+mutation = "replace with_room -> u64 with 0"
+line_has = "let settings = spec.counter().map_or(0, |c| c.settings);"
+kind = "loop"
+why = """the cap a load asks for is what it runs again under; at 0 no spec is \
+short of it, so the load is refused the same way and runs again for ever"""
+
+[[tolerated]]
+file = "crates/rheon-polars/src/bank/cap_grown.rs"
+function = "with_room"
+mutation = "replace with_room -> u64 with 1"
+line_has = "let settings = spec.counter().map_or(0, |c| c.settings);"
+kind = "loop"
+why = """the cap a load asks for is what it runs again under; at 1 no spec is \
+short of it, so the load is refused the same way and runs again for ever"""
+
+[[tolerated]]
+file = "crates/rheon-polars/src/bank/cap_grown.rs"
+function = "least_cap"
+mutation = "replace > with >="
+line_has = "while high - low > 1 {"
+kind = "loop"
+why = """at `high - low == 1` the middle is `low` again, which is refused, so \
+`low` stays and the halving never ends"""
+
+[[tolerated]]
+file = "crates/rheon-polars/src/bank/cap_grown.rs"
+function = "least_cap"
+mutation = "replace - with +"
+line_has = "while high - low > 1 {"
+kind = "loop"
+why = """`high + low > 1` holds for any two caps, so at `high - low == 1` the \
+middle is `low` again, which is refused, and the halving never ends"""
+
+[[tolerated]]
+file = "crates/rheon-polars/src/bank/cap_grown.rs"
+function = "least_cap"
+mutation = "replace / with %"
+line_has = "let mid = low + (high - low) / 2;"
+kind = "loop"
+why = """the middle is `low` where the gap is even, which is refused, so the \
+halving never ends; where it is odd the middle is `low + 1`, which is the \
+least cap itself or leaves an even gap"""
+
+[[tolerated]]
+file = "crates/rheon-polars/src/bank/cap_grown.rs"
+function = "least_cap"
+mutation = "replace - with +"
+line_has = "let mid = low + (high - low) / 2;"
+kind = "loop"
+why = """the middle is past `high` and takes the settings, so `high` rises to \
+about three times `low` and stays, and the gap never closes"""
+
+[[tolerated]]
+file = "crates/rheon-polars/src/bank/cap_grown.rs"
+function = "least_cap"
+mutation = "replace - with /"
+line_has = "let mid = low + (high - low) / 2;"
+kind = "loop"
+why = """the middle is `low + 1` while `high` is twice `low`, which is the \
+least cap itself or is refused; from then on it is `low`, which is refused, \
+and the halving never ends"""

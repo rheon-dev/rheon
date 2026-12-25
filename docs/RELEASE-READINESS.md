@@ -50,16 +50,17 @@ page, and GitHub emails when one is waiting.
 | job in `release.yml` | what it checks or makes | holds back the upload |
 |---|---|---|
 | `version` | the version's checks, as [Cut a release](contributing/cut-a-release.md) step 10 lists them: on every run, that the version agrees across its places, has its CHANGELOG section and is the example pin's minor; publishing, also that nothing is under `[Unreleased]`, no introduced version is newer, the tag is new and the run is on `main` | yes, and the wheels and the sdist are built only after it |
-| `ci` | the whole of `ci.yml`, called: lint, and the Rust and Python suites on Linux, macOS and Windows | yes |
+| `accepted` | whether a run of `ci.yml`, and one of `suites.yml`, already passed on this commit and may stand for the two jobs below ([A run that already passed](#a-run-that-already-passed)) | no: where it finds none, or fails, the release runs both |
+| `ci` | the whole of `ci.yml`, called: lint, and the Rust and Python suites on Linux, macOS and Windows | yes, by this run or the accepted one |
+| `suites` | the whole of `suites.yml`, called: the Python suite, less its `soak`, `pins` and `oracle_grid` tests, on other versions of Polars and NumPy ([The runs that watch the dependencies](#the-runs-that-watch-the-dependencies)) | yes, by this run or the accepted one; its two advisory legs hold back nothing |
 | `budgets` | the whole of `budgets.yml`, called: every instruction count against its budget, and each case's drift since the last release against the sign-off | yes |
 | `baseline` | the run's instruction counts and each OS's floor-Python memory, merged into `budgets-baseline.json` for the release's assets; refused if a budgeted quantity is missing or two legs disagree ([The budgets baseline](#the-budgets-baseline)) | yes |
 | `sdist` | the source distribution of `rheon`, installed and run, and the same source's distribution under the name `rheon-compat`, built | yes |
-| `build` | the six wheels of each of the two projects, `rheon` and `rheon-compat`, twelve in all, each installed and run; the x86-64 wheels of `rheon` are built for AVX2 and FMA and the rest are not ([Two projects, one source](#two-projects-one-source)); and the command-line binaries on the five targets that build one, all but musl, from the `rheon` legs alone. The Linux binaries are built in the wheels' manylinux2014 image, and refused above glibc 2.17 | yes |
+| `build` | the six wheels of each of the two projects, `rheon` and `rheon-compat`, twelve in all, each installed and run; the x86-64 wheels of `rheon` are built for AVX2 and FMA and the rest are not ([Two projects, one source](#two-projects-one-source)) | yes |
+| `cli` | the command-line binaries of the five targets that build one, all but musl, beside the wheels. The Linux binaries are built in the wheels' manylinux2014 image, and refused above glibc 2.17 | yes |
 | `wheel-size` | every wheel of both projects against the README's install *size* row, and their exact sizes for the release's notes ([The README's size row](#the-readmes-size-row)) | yes |
 | `write-state`, then `read-state` | the cross-OS state hand-off: a state written on macOS is loaded, and its stream continued, on Windows and Linux | yes |
-| `next-polars` | the Python suite, less its `soak`, `pins` and `oracle_grid` tests, in two legs: on the newest Polars the declared range admits, and on the next major | only the first leg (the second is advisory) |
-| `floor-polars` | the same suite on the floor, 1.37.0, of the declared range: exactly the py-polars and runtime package that `pyproject.toml`'s floor names, read by `scripts/polars_floor.py`. A test that needs a newer Polars skips there by version (`tests/polars_version.py`) | yes |
-| `next-numpy` | the same suite in two legs, with only NumPy upgraded: on the newest NumPy, which the optional extra's `numpy>=1.26` admits, and on NumPy's next release candidate | only the first leg (the second is advisory) |
+| `ready` | that every job above succeeded, or, for `ci` and `suites` alone, was skipped for a run that `accepted` names | yes: `publish` waits for it and for `version` |
 | `publish to PyPI` | the upload of `rheon-compat`, then of `rheon` | it is the gate |
 | `tag`, then `release` | the tag `v<version>` on the tested sha, annotated with the CHANGELOG's section, then the GitHub release page with the wheels, the sdist, the command-line binaries and `budgets-baseline.json`, its notes the CHANGELOG's section and the wheels' exact sizes | no: they run after the upload |
 | `verify` | `rheon[polars]==<version>` and `rheon-compat[polars]==<version>` each installed from PyPI on Linux, macOS and Windows, its versions and schema checked and one fit run ([the last step](contributing/cut-a-release.md#steps)) | no: it reports on what was uploaded |
@@ -70,6 +71,32 @@ that assert this repository's own Polars pin, which cannot pass once
 Polars has moved (`pyproject.toml`). `oracle_grid` marks the heavy grids
 checked against third-party oracles, which `oracles.yml` runs on every
 push to `main`.
+
+### A run that already passed
+
+**A release takes a run of `ci.yml`, or of `suites.yml`, that already
+passed on its own commit, in place of running the same tests again.** Those
+two are the longest part of a release and need nothing the release makes,
+so they can run before it is dispatched. The release's `accepted` job looks
+for them through GitHub's API (`scripts/accepted_run.py`), and takes a run
+only when all of these hold:
+
+| condition | why |
+|---|---|
+| the same full commit sha, on `main` of this repository | the same code, workflow files and lock files; never a fork's or a pull request's run |
+| started by a dispatch or the weekly schedule | a push's CI has no macOS jobs |
+| the run is complete and `success`, and so is every job the release would run, each there once | a run can be `success` with a job skipped, or with an advisory one failed |
+| no other dispatched, scheduled or pushed run of that workflow failed on the commit | a test that passes once and fails once needs another run |
+| begun after the newest release, and within a week | the suite compares this build with every release on PyPI, and the runners' images change with time |
+| compiled with the Rust that is stable now | the wheels are built with it |
+| `suites.yml`: resolving each of its legs again gives the same lock file | a Polars or NumPy published since has not been tested |
+| its memory measurements and build records have not expired | the release's `baseline` job reads the measurements |
+
+**Anything missing or in doubt accepts nothing, and the release runs the
+tests itself.** `budgets` and `oracles` always run in the release: it gives
+both the version it is about to publish, which adds the sign-off on what
+moved since the last release, and the API does not show what a run was
+given.
 
 **The `tag` and `release` jobs each try three times, with a growing pause,
 and a retry after an attempt that landed succeeds.** A push or a creation
@@ -111,8 +138,10 @@ grants. The deploy runs on a push alone, so under a release it is skipped
 ## No rehearsal
 
 **A release is not rehearsed, not even after a change to `release.yml`.**
-A push to `main` runs CI on Linux and Windows and the instruction budgets (a release's run adds macOS), and
-a publishing run tests everything again before it asks for approval. It
+A push to `main` runs CI on Linux and Windows and the instruction budgets,
+and a release's run adds macOS. A publishing run tests everything before
+it asks for approval, in its own jobs or in a full run on the same commit
+that it accepts. It
 stops before the upload, and creates no tag, when any blocking job fails.
 A failed release is fixed on `main` and dispatched again, and no version
 is used up.
@@ -124,14 +153,16 @@ fail:**
 |---|---|
 | `version` | the version's checks, as publishing asks them |
 | `sdist` | the source distribution |
-| `build` | every wheel of both projects and the command-line binaries |
+| `build` | every wheel of both projects |
+| `cli` | the command-line binaries |
 | `wheel-size` | the wheels' sizes |
 | `write-state`, `read-state` | the state written on one OS and read on the others |
-| `next-polars`, `floor-polars`, `next-numpy` | the suite on the newest Polars, on the floor of the Polars range and on the newest NumPy |
 | `baseline` | the instruction counts and each OS's memory, merged into one file |
 | `publish to PyPI` | the upload |
 
-The floor of the Polars range can be run locally before the dispatch
+The macOS jobs of `ci.yml` and the whole of `suites.yml` can be dispatched
+before the release, which may then accept their runs. The floor of the
+Polars range can also be run locally before the dispatch
 ([Cut a release](contributing/cut-a-release.md), step 11). Two test files
 cover the post-upload jobs: `tests/test_release_packaging.py` runs the
 `tag` and `release` scripts against a local remote and a stand-in `gh`,
@@ -147,11 +178,11 @@ the release:
 
 | run | when | what it resolves to | a red run |
 |---|---|---|---|
-| `release.yml`'s `next-polars`, the newest in-range leg | every dispatched release | the newest stable inside `<3` | withholds the release until the range is capped or the code fixed |
-| `release.yml`'s `floor-polars` | every dispatched release | exactly the floor `pyproject.toml` declares, 1.37.0, with its runtime package | withholds the release until the code is fixed or the floor moved up |
-| `release.yml`'s `next-polars`, the next-major leg | every dispatched release | unpinned, prereleases allowed | is advisory, and withholds nothing |
-| `release.yml`'s `next-numpy`, the newest NumPy | every dispatched release | the newest NumPy | withholds the release |
-| `release.yml`'s `next-numpy`, NumPy's next release candidate | every dispatched release | its next release candidate | is advisory, and withholds nothing |
+| `suites.yml`'s `next-polars`, the newest in-range leg | every release, or before it on the same commit | the newest stable inside `<3` | withholds the release until the range is capped or the code fixed |
+| `suites.yml`'s `floor-polars` | every release, or before it on the same commit | exactly the floor `pyproject.toml` declares, 1.37.0, with its runtime package | withholds the release until the code is fixed or the floor moved up |
+| `suites.yml`'s `next-polars`, the next-major leg | every release, or before it on the same commit | unpinned, prereleases allowed | is advisory, and withholds nothing |
+| `suites.yml`'s `next-numpy`, the newest NumPy | every release, or before it on the same commit | the newest NumPy | withholds the release |
+| `suites.yml`'s `next-numpy`, NumPy's next release candidate | every release, or before it on the same commit | its next release candidate | is advisory, and withholds nothing |
 | `polars-canary.yml`, the canary | weekly, on Mondays, and on demand | the newest py-polars, prereleases included, with the range dropped, for the Rust tests and the Python suite | is the notification, and withholds nothing |
 | the canary's `next-numpy` | weekly, on Mondays, and on demand | NumPy's next release candidate | is the notification, and withholds nothing |
 | the canary's `floor-polars` | the 1st of each month, and on demand | the floor, 1.37.0, as every release runs it | is the notification, and withholds nothing |

@@ -247,3 +247,113 @@ function = "Robust::refresh_spread_scale"
 mutation = "replace > with >="
 line_has = "if raw > 0.0 { raw.sqrt() } else { 0.0 }"
 why = """at `raw = 0` both arms are 0.0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust.rs"
+function = "Robust::level_learns"
+mutation = "replace > with >="
+line_has = "if v > 0.0 {"
+columns = [18]
+why = """The two differ only at `v = w * taken = 0`, where `LevelStore::score` and `LevelStore::add` each return before they change anything, holding `w > 0.0` themselves."""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust.rs"
+function = "Robust::served_row_into"
+mutation = "replace / with *"
+line_has = "let level = self.coef_level(slot / self.cfg.n_sets());"
+columns = [42]
+why = """A quantile fit takes no feature sets (`RobustCfg::validate` refuses them), so `n_sets()` is 1 there and `slot * 1 == slot / 1`. Under Huber's loss no level is kept, so `coef_level` is 0 for every index, in range or not."""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust.rs"
+function = "<impl OnlineModel for Robust>::step_row_into"
+mutation = "replace < with <="
+line_has = "if !reads_rows && j < self.level.len() {"
+columns = [37]
+why = """The two differ only at `j == level.len()`, which with `j` under the targets' count means no level is kept (`huber`, or the RMS scale). `level_learns` writes through `self.level.get_mut(j)` alone, `None` there, and returns at once under Huber, where no `Serving` is made."""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust.rs"
+function = "<impl OnlineModel for Robust>::step_row_into"
+mutation = "replace && with ||"
+line_has = "if self.refit[j].open() && !refits.contains(&j) {"
+columns = [37]
+why = """`stores` holds targets whose buffer was open on this row. One not in `refits` is still open, so both forms build its store. One in `refits` differs only where its refit left the buffer open: a refit that ran had built the store from the same rows and fit (`level_from` gives the same store twice), and no early try, which returns before it, falls on this row: the crossing count `max(500, 10 k)` is never `max(2k, 16)` doubled, the counts the tries are at."""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust/quantile_centre.rs"
+function = "Centre::update"
+mutation = "replace > with >="
+line_has = "far += if var > 0.0 {"
+columns = [31]
+why = """A variance here is `clamp_rounding`'s, never below 0 or `-0.0`, so the two differ only at `+0.0`: `d * d / 0.0` is infinite, as the other arm is, or NaN where `d * d` underflows to 0, and an infinite and a NaN `far` give the same `phi` (0, or 1 for the first row)."""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust/quantile_band.rs"
+function = "QuantileBand::build"
+mutation = "replace > with >="
+line_has = "let upper = tau > 0.5;"
+why = """the two part at `tau = 0.5`, where `1 - tau` is `tau`, `z` is 0 and every level is \
+0.5, so `1 - l` is `l` to the bit; `upper` is read by `level` alone"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust/quantile_band.rs"
+function = "QuantileBand::need_width"
+mutation = "replace < with <="
+line_has = "partition_point(|s| s[0] < q)"
+why = """the two part where `q` is a node's share, `share` rising strictly with the node (checked \
+at levels from 1e-300 to 0.5): one reads the cubic left of the node at its end and the \
+other the cubic right of it at its start, each the node's width to the bit; at the first \
+node both give 0, and at the last both give `WIDEST`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust/quantile_level.rs"
+function = "held_level_in"
+mutation = "replace > with >="
+line_has = "let q = if d > 0.0 {"
+why = """at `d == 0` the share `kept` gives is 0 and the function has returned"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust/quantile_level.rs"
+function = "either_side_of_0"
+mutation = "replace > with >="
+line_has = "whole[1] += if far && r > 0.0 { v } else { 0.0 };"
+why = """a far row has `|r| > reach`, and `reach` is at least 0, so `r` is not 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust/quantile_level.rs"
+function = "either_side_of_0"
+mutation = "replace > with >="
+line_has = "let side = usize::from(r > 0.0);"
+why = """`side` is read only where `r != 0`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust/quantile_level.rs"
+function = "either_side_of_0"
+mutation = "replace > with >="
+line_has = "} else if v > 0.0 {"
+why = """a value of weight 0 adds nothing to a sum, a largest weight or a distance; and every weight read from the rows held is above 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust/quantile_level.rs"
+function = "Side::sum"
+mutation = "replace + with *"
+line_has = "self.before.reserve(self.rows.len() + 1);"
+why = """a capacity asked ahead: the list grows as it needs"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust/quantile_level.rs"
+function = "apart"
+mutation = "replace > with >="
+line_has = ".partition_point(|e| !(e.0 - x > x && reaches(e.0 - x)));"
+why = """the two part only at `e.0 - x == x`, where `reaches(e.0 - x)` is \
+`reaches(x)`, which the line above has just found false (else `apart` has \
+returned), so the conjunction is false either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust/quantile_level.rs"
+function = "LevelStore::score"
+mutation = "replace < with <="
+line_has = "if held >= self.unread && self.bet.held < held {"
+why = """at `self.bet.held == held`, `held` above 0, the body ages the sketch \
+by `to = held / held`, exactly 1, and multiplies `top` by it: nothing moves"""

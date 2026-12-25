@@ -480,38 +480,6 @@ why = """`t` is then the exact negative of the total: it is read by `t == 0.0` a
 
 [[equivalent]]
 file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
-function = "pooled_mean_sd"
-mutation = "replace > with >="
-line_has = "if !(w > 0.0 && w2_tot > 0.0) {"
-columns = [12]
-why = """at `w = 0` with `w2_tot > 0` the denominator `0 − w2_tot/0` is `−inf`, which the next test refuses as not finite"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
-function = "pooled_mean_sd"
-mutation = "replace > with >="
-line_has = "if !(mean.is_finite() && var.is_finite() && var > 0.0) {"
-columns = [53]
-why = """a variance of 0 has the deviation 0, which the next test (`sd > 0.0`) refuses"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
-function = "pooled_mean_sd"
-mutation = "replace && with ||"
-line_has = "(sd.is_finite() && sd > 0.0).then_some((mean, sd))"
-columns = [21]
-why = """`sd` is the root of a finite variance above 0, so it is finite and above 0: both sides are true"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
-function = "pooled_mean_sd"
-mutation = "replace > with >="
-line_has = "(sd.is_finite() && sd > 0.0).then_some((mean, sd))"
-columns = [27]
-why = """`sd` is the root of a finite variance above 0, so it is above 0"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
 function = "clip_span_sd"
 mutation = "replace && with ||"
 line_has = "(span.is_finite() && span > 0.0).then_some(span)"
@@ -686,3 +654,107 @@ line_has = """
         if !(o.n > 0.0 && w2c > 0.0) {"""
 columns = [18]
 why = """a class without weight and with squares has `n_c = 0`, and adds 0 times a finite difference to `ss_b`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
+function = "clip_to_nonzero_span"
+mutation = "replace < with <="
+line_has = "if dx * dx * w < near && is_exact(near) && s > 8.0 * f64::MIN_POSITIVE * w && mean.abs() < 1e300"
+columns = [20]
+why = """at `dx² w == near` exactly the exact path returns `x` too: the span is at least `4 sqrt(s / w)` and `|dx|` is inside that by a relative 5e-13, the variance a normal number where the rest of the condition holds, and `mean ± half` rounded to a double cannot pass the double `x` that lies inside it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
+function = "clip_to_nonzero_span"
+mutation = "replace > with >="
+line_has = "if dx * dx * w < near && is_exact(near) && s > 8.0 * f64::MIN_POSITIVE * w && mean.abs() < 1e300"
+columns = [50]
+why = """at `s == 8 MIN w` exactly the exact path returns `x` too: the variance is at least `s / w = 8 MIN`, a normal number, and `x` is inside `4 sqrt(s / w)` of the mean, so inside the span"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
+function = "clip_to_nonzero_span"
+mutation = "replace < with <="
+line_has = "if dx * dx * w < near && is_exact(near) && s > 8.0 * f64::MIN_POSITIVE * w && mean.abs() < 1e300"
+columns = [94]
+why = """at `|mean| = 1e300` either `x` is the mean, which the exact clamp returns, or `(x − mean)²` overflows and is not below `near`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
+function = "HoeffdingTreeClassifier::learn_leaf"
+mutation = "replace * with +"
+columns = [41]
+line_has = '''
+                        Self::mix(obs, mixed, nz, nc, j, f);
+                        if xf != 0.0 {
+                            Self::hold_nonzero(
+                                &mut nz[j * nc..(j + 1) * nc],
+                                (&obs[f * nc..(f + 1) * nc], w2),'''
+why = """the slice goes to `clip_to_nonzero_span` on a feature's first mixed \
+row, where `mix` has just started the nonzero statistics at none (the column was \
+all zero, as a nonzero `xf` in this branch says), so no class counts and the value \
+is returned before the observers' values are read; every mutated range is in bounds"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
+function = "HoeffdingTreeClassifier::learn_leaf"
+mutation = "replace * with /"
+columns = [41]
+line_has = '''
+                        Self::mix(obs, mixed, nz, nc, j, f);
+                        if xf != 0.0 {
+                            Self::hold_nonzero(
+                                &mut nz[j * nc..(j + 1) * nc],
+                                (&obs[f * nc..(f + 1) * nc], w2),'''
+why = """the slice goes to `clip_to_nonzero_span` on a feature's first mixed \
+row, where `mix` has just started the nonzero statistics at none (the column was \
+all zero, as a nonzero `xf` in this branch says), so no class counts and the value \
+is returned before the observers' values are read; every mutated range is in bounds"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier.rs"
+function = "HoeffdingTreeClassifier::learn_leaf"
+mutation = "replace + with *"
+columns = [50]
+line_has = '''
+                        Self::mix(obs, mixed, nz, nc, j, f);
+                        if xf != 0.0 {
+                            Self::hold_nonzero(
+                                &mut nz[j * nc..(j + 1) * nc],
+                                (&obs[f * nc..(f + 1) * nc], w2),'''
+why = """the slice goes to `clip_to_nonzero_span` on a feature's first mixed \
+row, where `mix` has just started the nonzero statistics at none (the column was \
+all zero, as a nonzero `xf` in this branch says), so no class counts and the value \
+is returned before the observers' values are read; every mutated range is in bounds"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
+function = "mean_sd_of"
+mutation = "replace > with >="
+line_has = "if !(w > 0.0 && w2_tot > 0.0) {"
+columns = [12]
+why = """at `w = 0` with `w2_tot > 0` the denominator `0 − w2_tot/0` is `−inf`, which the next test refuses as not finite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
+function = "mean_sd_of"
+mutation = "replace > with >="
+line_has = "if !(mean.is_finite() && var.is_finite() && var > 0.0) {"
+columns = [53]
+why = """a variance of 0 has the deviation 0, which the last test (`sd > 0.0`) refuses"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
+function = "mean_sd_of"
+mutation = "replace && with ||"
+line_has = "(sd.is_finite() && sd > 0.0).then_some((mean, sd))"
+columns = [21]
+why = """`sd` is the root of a finite variance above 0, so it is finite and above 0: both sides are true"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
+function = "mean_sd_of"
+mutation = "replace > with >="
+line_has = "(sd.is_finite() && sd > 0.0).then_some((mean, sd))"
+columns = [27]
+why = """`sd` is the root of a finite variance above 0, so it is above 0"""

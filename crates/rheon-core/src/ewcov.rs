@@ -5115,3 +5115,11 @@ mod mutant_tests;
 
 #[cfg(test)]
 mod read_tests;
+
+#[cfg(test)]
+#[path = "ewcov/bytes_tests.rs"]
+mod bytes_tests;
+
+#[cfg(test)]
+#[path = "ewcov/q_parts_tests.rs"]
+mod q_parts_tests;

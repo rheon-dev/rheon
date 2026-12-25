@@ -261,45 +261,207 @@ fn the_stochastic_methods_converge_on_a_separated_spectrum() {
     }
 }
 
-/// The gate on both sides of its threshold: `(N - 1) ln(((l + m)/2)^2 /
+/// Component `j` of `vals` at Kish's `n` and the trace `tr` of `k` columns,
+/// the fourth moment along each direction `tails · l²`: 1 for a projection
+/// of one size on every row, where the likelihood ratio is the one that
+/// decides, and 3 for normal rows.
+fn told_apart(vals: &[f64], tails: f64, j: usize, n: f64, tr: f64, k: usize) -> bool {
+    let fourth: Vec<f64> = vals.iter().map(|l| tails * l * l).collect();
+    Gaps {
+        vals,
+        fourth: &fourth,
+        scale: 0,
+        n,
+        floor: tr * f64::EPSILON * k as f64,
+    }
+    .separated(j)
+}
+
+/// Component 0 of two, of variances `l` and `m` and fourth moments `fl` and
+/// `fm`, at Kish's `n`, the trace their sum.
+fn pair_apart(l: f64, m: f64, fl: f64, fm: f64, n: f64) -> bool {
+    Gaps {
+        vals: &[l, m],
+        fourth: &[fl, fm],
+        scale: 0,
+        n,
+        floor: (l + m) * f64::EPSILON * 2.0,
+    }
+    .separated(0)
+}
+
+/// The likelihood ratio's side of the gate: `(N - 1) ln(((l + m)/2)^2 /
 /// (l m)) > 9.2103`. For `l = 4, m = 1` the log is `ln(25/16)`, so the
 /// threshold falls between `N = 21` (20 ln(25/16) = 8.93) and `N = 22`
-/// (9.37).
+/// (9.37). The projections are of one size on every row, so the gap's `t`
+/// squared (`9 N / 5.33`) is far past the critical value on both sides.
 #[test]
 fn the_eigengap_gate_holds_on_both_sides_of_its_threshold() {
     let tr = 10.0;
     let stat = |n: f64| (n - 1.0) * (25.0f64 / 16.0).ln();
+    let apart =
+        |vals: &[f64], j: usize, n: f64, tr: f64, k: usize| told_apart(vals, 1.0, j, n, tr, k);
     assert!(stat(21.0) < PCA_GAP_CRITICAL && stat(22.0) > PCA_GAP_CRITICAL);
-    assert!(!separated(&[4.0, 1.0], 0, 21.0, tr, 2, 1.0));
-    assert!(!separated(&[4.0, 1.0], 1, 21.0, tr, 2, 1.0));
-    assert!(separated(&[4.0, 1.0], 0, 22.0, tr, 2, 1.0));
-    assert!(separated(&[4.0, 1.0], 1, 22.0, tr, 2, 1.0));
+    assert!(!apart(&[4.0, 1.0], 0, 21.0, tr, 2));
+    assert!(!apart(&[4.0, 1.0], 1, 21.0, tr, 2));
+    assert!(apart(&[4.0, 1.0], 0, 22.0, tr, 2));
+    assert!(apart(&[4.0, 1.0], 1, 22.0, tr, 2));
     // A middle component needs both neighbors: apart from the one above
-    // but not the one below.
-    assert!(!separated(&[16.0, 4.0, 3.5], 1, 22.0, tr, 3, 1.0));
-    assert!(separated(&[16.0, 4.0, 1.0], 1, 22.0, tr, 3, 1.0));
+    // but not the one below, and the other way round.
+    assert!(!apart(&[16.0, 4.0, 3.5], 1, 22.0, tr, 3));
+    assert!(!apart(&[4.5, 4.0, 1.0], 1, 22.0, tr, 3));
+    assert!(apart(&[16.0, 4.0, 1.0], 1, 22.0, tr, 3));
     // The last kept direction has no neighbor below.
-    assert!(separated(&[16.0, 4.0], 1, 22.0, tr, 2, 1.0));
+    assert!(apart(&[16.0, 4.0], 1, 22.0, tr, 2));
+    // The deflation order need not be the variances' order.
+    assert!(apart(&[1.0, 4.0], 0, 22.0, tr, 2));
+    assert!(!apart(&[1.0, 4.0], 0, 21.0, tr, 2));
     // A neighbor of no variance is told apart once the rows could have
     // given it some: at index 1, `N > 2`.
-    assert!(!separated(&[4.0, 0.0], 0, 2.0, tr, 2, 1.0));
-    assert!(separated(&[4.0, 0.0], 0, 2.5, tr, 2, 1.0));
-    assert!(!separated(&[4.0, 2.0, 0.0], 1, 3.0, tr, 3, 1.0));
-    assert!(separated(&[400.0, 2.0, 0.0], 1, 3.5, tr, 3, 1.0));
-    // A variance at the trace's rounding is no direction; one just above
-    // it is, and is a neighbor of some variance.
+    assert!(!apart(&[4.0, 0.0], 0, 2.0, tr, 2));
+    assert!(apart(&[4.0, 0.0], 0, 2.5, tr, 2));
+    assert!(!apart(&[4.0, 2.0, 0.0], 1, 3.0, tr, 3));
+    assert!(apart(&[400.0, 2.0, 0.0], 1, 3.5, tr, 3));
+    // A variance at the trace's rounding is no direction, and none as a
+    // neighbor; one just above it is, and is a neighbor of some variance.
     let floor = tr * f64::EPSILON * 2.0;
-    assert!(!separated(&[4.0, floor], 1, 1e6, tr, 2, 1.0));
-    assert!(separated(&[4.0, floor * 2.0], 1, 1e6, tr, 2, 1.0));
+    assert!(!apart(&[4.0, floor], 1, 1e6, tr, 2));
+    assert!(!apart(&[4.0, floor], 0, 2.0, tr, 2));
+    assert!(apart(&[4.0, floor * 2.0], 0, 2.0, tr, 2));
+    assert!(apart(&[4.0, floor * 2.0], 1, 1e6, tr, 2));
     // No weight read yet, or one row.
-    assert!(!separated(&[4.0, 1.0], 0, 0.0, tr, 2, 1.0));
-    assert!(!separated(&[4.0, 1.0], 0, 1.0, tr, 2, 1.0));
+    assert!(!apart(&[4.0, 1.0], 0, 0.0, tr, 2));
+    assert!(!apart(&[4.0, 1.0], 0, 1.0, tr, 2));
+}
+
+/// The gap's own side of the gate, `N g² > 9.2103 V` with `V = F_l + F_m -
+/// (2/3) √(F_l F_m) - g²`, the likelihood ratio past its critical value
+/// throughout. Normal rows at `l = 4, m = 1`: `V = 48 + 3 - 8 - 9 = 34`, so
+/// the threshold is `N = 34.8`. Tails of `F = 12 l²`: `V = 192 + 12 - 32 - 9
+/// = 163`, `N = 166.8`.
+#[test]
+fn the_gaps_own_error_holds_on_both_sides_of_its_threshold() {
+    assert!(!pair_apart(4.0, 1.0, 48.0, 3.0, 34.0));
+    assert!(pair_apart(4.0, 1.0, 48.0, 3.0, 35.0));
+    assert!(!pair_apart(4.0, 1.0, 192.0, 12.0, 166.0));
+    assert!(pair_apart(4.0, 1.0, 192.0, 12.0, 167.0));
+    // The heavy tail along the smaller variance alone, and with the pair in
+    // the other order: `V = 48 + 48 - 32 - 9 = 55`, `N = 56.3`.
+    assert!(!pair_apart(4.0, 1.0, 48.0, 48.0, 56.0));
+    assert!(pair_apart(4.0, 1.0, 48.0, 48.0, 57.0));
+    assert!(!pair_apart(1.0, 4.0, 48.0, 48.0, 56.0));
+    assert!(pair_apart(1.0, 4.0, 48.0, 48.0, 57.0));
+    // Each neighbor's own moment is the one read: a far row along the third
+    // direction keeps the second from being told apart, not the first.
+    let gaps = |fourth: &[f64; 3], j: usize| {
+        Gaps {
+            vals: &[16.0, 4.0, 1.0],
+            fourth,
+            scale: 0,
+            n: 60.0,
+            floor: 1e-14,
+        }
+        .separated(j)
+    };
+    assert!(gaps(&[768.0, 48.0, 3.0], 0) && gaps(&[768.0, 48.0, 3.0], 1));
+    assert!(gaps(&[768.0, 48.0, 300.0], 0) && !gaps(&[768.0, 48.0, 300.0], 1));
+    assert!(!gaps(&[1e5, 48.0, 3.0], 0) && !gaps(&[1e5, 48.0, 3.0], 1));
+}
+
+/// Tails lighter than the normal's never loosen the gate: at a constant
+/// `|p|` along both directions `V` is `(4/3) l m`, the gap's `t` squared
+/// alone would pass at `N = 6`, and the likelihood ratio withholds up to 21.
+/// It decides alone where `V` is 0 or below: moments that underflowed, or a
+/// constant `|p|` along the larger beside a far smaller variance of a tail
+/// so heavy, `F_m = l² / 9`, that the elliptical cross moment overstates
+/// the pair's own.
+#[test]
+fn the_likelihood_ratio_is_a_floor_under_light_tails() {
+    // `V = 16 + 1 - 8/3 - 9 = 5.33`: `9 N / 5.33 > 9.21` from `N = 5.5`.
+    for (fl, fm) in [(16.0, 1.0), (0.0, 0.0)] {
+        assert!(!pair_apart(4.0, 1.0, fl, fm, 6.0));
+        assert!(!pair_apart(4.0, 1.0, fl, fm, 21.0));
+        assert!(pair_apart(4.0, 1.0, fl, fm, 22.0));
+    }
+    // `V = 16 + 16/9 - 32/9 - 3.9² = -0.99`; the ratio's log is 2.35, so its
+    // threshold is `N = 4.9`.
+    assert!(!pair_apart(4.0, 0.1, 16.0, 16.0 / 9.0, 4.8));
+    assert!(pair_apart(4.0, 0.1, 16.0, 16.0 / 9.0, 5.0));
+}
+
+/// Beside a neighbor of no variance the direction is still held to its own
+/// error, `N l² / (F_l - l²)`: normal rows pass from `N = 18.4`. A row so far
+/// out that every other variance is below the trace's rounding is one row's
+/// direction there as anywhere.
+#[test]
+fn a_direction_beside_no_variance_is_held_to_its_own_error() {
+    assert!(!pair_apart(4.0, 0.0, 48.0, 0.0, 18.0));
+    assert!(pair_apart(4.0, 0.0, 48.0, 0.0, 19.0));
+    // One row in 40: `F = l² / (a b)`.
+    let ab = 39.0 / 1600.0;
+    assert!(!pair_apart(4.0, 0.0, 16.0 / ab, 0.0, 40.0));
+}
+
+/// At each critical value exactly the pair is not told apart: "past it" is
+/// strict in both tests.
+#[test]
+fn a_statistic_at_its_critical_value_is_not_past_it() {
+    // `l = 1/2, m = 1/4`: `g² = 1/16`. With `F_m = 0` and `F_l = 1 + 1/16`,
+    // `V` is 1, so the two sides meet at `N = 16 · 9.21`, all exact.
+    let n = 16.0 * PCA_GAP_CRITICAL;
+    assert!(!pair_apart(0.5, 0.25, 1.0625, 0.0, n));
+    assert!(pair_apart(0.5, 0.25, 1.0625, 0.0, n.next_up()));
+    // The likelihood ratio: a pair and an `N` whose product with the log is
+    // the critical value to the bit.
+    let mut met = 0;
+    for i in 1..200 {
+        let (l, m) = (4.0, 1.0 + f64::from(i) / 128.0);
+        let am = 0.5 * (l + m);
+        let log = libm::log(am / l * (am / m));
+        let n = 1.0 + PCA_GAP_CRITICAL / log;
+        if (n - 1.0) * log == PCA_GAP_CRITICAL {
+            met += 1;
+            assert!(!pair_apart(l, m, l * l, m * m, n), "m = {m}");
+            assert!(pair_apart(l, m, l * l, m * m, n * (1.0 + 1e-12)));
+        }
+    }
+    assert!(met > 10, "{met}");
+}
+
+/// The gate decides the same in any unit: variances at `2^2e` and moments at
+/// `2^4e`, those kept at a power of two where they pass the doubles.
+#[test]
+fn the_gate_decides_the_same_in_any_unit() {
+    let ld = crate::sqsum::ldexp;
+    for e in [-200i64, -60, 0, 60, 200, 300] {
+        for (scale, tails, at) in [(0i64, 3.0, 34.0), (0, 12.0, 166.0), (7, 3.0, 34.0)] {
+            // `16^scale` out of the moments held.
+            let scale = if e == 300 { 300 } else { scale };
+            let fourth = [
+                ld(16.0 * tails, 4 * (e - scale)),
+                ld(tails, 4 * (e - scale)),
+            ];
+            assert!(fourth.iter().all(|f| *f > 0.0 && f.is_finite()));
+            let vals = [ld(4.0, 2 * e), ld(1.0, 2 * e)];
+            for (n, want) in [(at, false), (at + 1.0, true)] {
+                let gaps = Gaps {
+                    vals: &vals,
+                    fourth: &fourth,
+                    scale: scale as i32,
+                    n,
+                    floor: vals[1] * 1e-14,
+                };
+                assert_eq!(gaps.separated(0), want, "2^{e}, scale {scale}, N {n}");
+                assert_eq!(gaps.separated(1), want, "2^{e}, scale {scale}, N {n}");
+            }
+        }
+    }
 }
 
 /// No count of rows gates the first rows: they are withheld because Kish's
 /// `N` is small, and the first component is emitted on the first row whose
 /// state tells it apart. With unit weights and no decay `N` is the row
-/// count, so on a well-separated stream that is a handful of rows, and on
+/// count, so on a well-separated stream that is some twenty rows, and on
 /// an isotropic one (no gap at all) never.
 #[test]
 fn the_first_rows_are_withheld_by_the_gap_not_by_a_count() {
@@ -309,23 +471,26 @@ fn the_first_rows_are_withheld_by_the_gap_not_by_a_count() {
     let mut first = None;
     for i in 0..200 {
         let step = m.step(&stream.row(), &[], 1.0, 1.0);
-        let shown = step.pred[0].is_finite();
+        // The variance and its share need no direction: from two rows on.
+        assert_eq!(step.pred[0].is_finite(), i >= 2, "row {i}");
+        assert_eq!(step.pred[1].is_finite(), i >= 2, "row {i}");
+        let shown = step.pred[2].is_finite();
         assert_eq!(shown, step.pred.iter().all(|v| v.is_finite()), "row {i}");
         if shown && first.is_none() {
             first = Some(i);
         }
     }
     let first = first.expect("a separated first component is emitted");
-    // Measured: the fifth row (index 4), where `N = 4` and the test's
-    // statistic on a ratio near 100 passes its critical value.
-    assert!((2..10).contains(&first), "first emitted on row {first}");
+    // Measured: row 18. A wide gap's `t` squared is about `N / 2` on normal
+    // rows, 9.21 at `N = 18.4`.
+    assert!((12..30).contains(&first), "first emitted on row {first}");
     // An isotropic stream has no gap between its components.
     let mut m = StreamPca::new(cfg(k, 1, PcaMethod::Svd, Decay::Halflife(f64::INFINITY))).unwrap();
     let mut stream = Stream::new(&[1.0, 1.0, 1.0], 4);
     let mut shown = 0;
     for _ in 0..5000 {
         let step = m.step(&stream.row(), &[], 1.0, 1.0);
-        shown += usize::from(step.pred[0].is_finite());
+        shown += usize::from(step.pred[2].is_finite());
     }
     // A sample of an isotropic stream has gaps of its sampling error, which
     // the test at 1% reads as no gap on all but a few rows (measured: none
@@ -623,7 +788,7 @@ fn predict_is_the_step_on_a_separated_stream() {
     for method in [PcaMethod::Svd, PcaMethod::Ccipca, PcaMethod::Oja] {
         // `oja` at a gain its rate finds the second gap with (8 · 3.75 /
         // 29.25 = 1.03; the default's 0.51 sits on the condition's edge)
-        let mut c = cfg(3, 2, method, Decay::Halflife(20.0));
+        let mut c = cfg(3, 2, method, Decay::Halflife(60.0));
         if method == PcaMethod::Oja {
             c.learning_rate = Some(8.0);
         }
@@ -649,10 +814,6 @@ fn predict_is_the_step_on_a_separated_stream() {
             assert_eq!(p.n_eff.to_bits(), step.n_eff.to_bits());
             ready += usize::from(step.pred.iter().all(|v| v.is_finite()));
         }
-        // Measured: 341 for `svd`, 349 for `ccipca`, 205 for `oja`, whose
-        // directions are the noisiest at a half-life of 20 rows (79 at the
-        // default gain, where its rate's condition on the second gap
-        // fails on most rows; 272 before that condition was read).
         let least = if method == PcaMethod::Oja { 180 } else { 300 };
         assert!(ready > least, "{}: {ready} rows ready", method.name());
     }
@@ -676,7 +837,7 @@ fn written_late(
     for i in 0..n {
         let step = m.step(&stream.row(), &[], 1.0, 1.0);
         if i >= n / 2 {
-            shown += usize::from(step.pred[0].is_finite());
+            shown += usize::from(step.pred[2].is_finite());
         }
     }
     shown as f64 / (n - n / 2) as f64
@@ -750,18 +911,18 @@ fn the_rate_condition_holds_on_both_sides_of_one_half() {
 /// near `(1 + lam)/(1 - lam)` (Fable's W13 review, C2): on data of exact
 /// rank 2 the second of two components, whose neighbor has no variance,
 /// needs that count past 3, so at a half-life of 0.9 rows (2.7) it is never
-/// written, and at 3 rows (8.7) it is. The rows of positive weight would
+/// written, and at 20 rows (57.7) it is. The rows of positive weight would
 /// read a row whose weight has decayed to nothing as one that spans the
 /// data (`model_contract`'s zero-weight row past the underflow), so the
 /// limit is the docs', on both sides here.
 #[test]
 fn the_rank_rule_under_a_half_life_of_a_row_is_kishs_count() {
     let k = 3;
-    for (half_life, writes) in [(0.9, false), (3.0, true)] {
+    for (half_life, writes) in [(0.9, false), (20.0, true)] {
         let mut m = StreamPca::new(cfg(k, 2, PcaMethod::Svd, Decay::Halflife(half_life))).unwrap();
         let mut stream = Stream::new(&[100.0, 0.001, 0.0], 21);
         let mut written = 0;
-        for _ in 0..200 {
+        for _ in 0..1_000 {
             m.step(&stream.row(), &[], 1.0, 1.0);
             written += usize::from(m.separated(1));
         }
@@ -776,8 +937,8 @@ fn the_rank_rule_under_a_half_life_of_a_row_is_kishs_count() {
         );
         if writes {
             assert!(
-                written > 150,
-                "{half_life}: written on {written} of 200 rows"
+                written > 750,
+                "{half_life}: written on {written} of 1,000 rows"
             );
         } else {
             assert_eq!(written, 0, "{half_life}");
@@ -822,13 +983,11 @@ fn t_row(k: usize, df: u32, s: &mut u64) -> Vec<f64> {
 /// Anderson's statistic is chi-squared with two degrees of freedom for
 /// normal rows and `1 + kappa` times that for an elliptical law, so at
 /// 9.21 multivariate t(5) rows (kappa = 2) told a tie apart on 13 to 15% of
-/// draws, t(8) on 4.6%. Scaled by the rows' own kurtosis it holds its 1%:
-/// measured over 4,000 draws of two tied columns, t(5) 1.05% at 200 rows
-/// and 0.78% at 2,000, t(8) 1.18% and 0.93%, normal rows 0.90% and 0.97%
-/// (the scale is never below the normal's 1). Both sides here: the model
-/// near 1%, the normal reference far above it on the same draws.
+/// draws, t(8) on 4.6%. Beside the gap's own error, read from the rows, the
+/// model stays at or under its 1%. Both sides here: the model, and the
+/// likelihood ratio alone far above it on the same draws.
 #[test]
-#[ignore = "extended: a statistical test, 1,500 simulated draws and a 200,000-row stream"]
+#[ignore = "extended: a statistical test, 1,500 simulated draws"]
 fn the_gate_holds_its_size_on_heavy_tailed_rows() {
     let (draws, n) = (1500, 300);
     let (mut normal_ref, mut model) = (0, 0);
@@ -839,13 +998,12 @@ fn the_gate_holds_its_size_on_heavy_tailed_rows() {
         for _ in 0..n {
             m.step(&t_row(2, 5, &mut s), &[], 1.0, 1.0);
         }
-        normal_ref += usize::from(separated(&m.vals, 0, m.n_kish(), m.trace(), 2, 1.0));
+        normal_ref += usize::from(told_apart(&m.vals, 1.0, 0, m.n_kish(), m.trace(), 2));
         model += usize::from(m.separated(0));
-        assert!(m.kurtosis_scale() >= 1.0);
     }
     let pct = |c: usize| 100.0 * c as f64 / draws as f64;
     assert!(
-        pct(model) < 2.2,
+        pct(model) < 1.5,
         "the gate wrote a tie on {}% of draws",
         pct(model)
     );
@@ -853,30 +1011,6 @@ fn the_gate_holds_its_size_on_heavy_tailed_rows() {
         pct(normal_ref) > 8.0,
         "the normal reference: {}%",
         pct(normal_ref)
-    );
-    // Normal rows read a scale of about 1, never below it: the gate is the
-    // normal test there.
-    let mut s = 5u64;
-    let mut m = StreamPca::new(cfg(2, 1, PcaMethod::Svd, Decay::Halflife(f64::INFINITY))).unwrap();
-    for _ in 0..4000 {
-        m.step(&[normal(&mut s), normal(&mut s)], &[], 1.0, 1.0);
-    }
-    assert!(
-        (m.kurtosis_scale() - 1.0).abs() < 0.1,
-        "{}",
-        m.kurtosis_scale()
-    );
-    // t(10)'s is `1 + kappa = 1 + 2/(10 - 4) = 4/3` (a t of fewer degrees
-    // of freedom has no eighth moment, and its sample kurtosis converges
-    // too slowly to hold here: t(5)'s 3 read 2.7 on 200,000 rows).
-    let mut m = StreamPca::new(cfg(2, 1, PcaMethod::Svd, Decay::Halflife(f64::INFINITY))).unwrap();
-    for _ in 0..200_000 {
-        m.step(&t_row(2, 10, &mut s), &[], 1.0, 1.0);
-    }
-    assert!(
-        (m.kurtosis_scale() - 4.0 / 3.0).abs() < 0.08,
-        "{}",
-        m.kurtosis_scale()
     );
 }
 
@@ -926,54 +1060,47 @@ fn ccipca_reads_the_same_stream_at_every_scale() {
     }
 }
 
-/// The gap test's tail factor on rows `2^e` times others: the same stream
-/// in other units, so the same kurtosis, to the bit, at every scale. At
-/// `2^120` the fourth powers stay inside the doubles and the scale stays 0;
-/// at `2^260` and `2^328` they pass the largest double and are kept at a
-/// power of two. Before, the fourth moments were held at the largest double
-/// and the variances' squares passed it, so the factor read 1, normal rows,
-/// on t(10) rows whose factor is about 4/3, and the gate stood at the
-/// normal test's size. Every method.
+/// The fourth moments and the gate on rows `2^e` times others: the same
+/// stream in other units, so the same decisions on every row, and moments
+/// `16^e` times to the bit, at every scale. At `2^120` the fourth powers
+/// stay inside the doubles and the scale stays 0; at `2^260` and `2^328`
+/// they pass the largest double and are kept at a power of two. Every
+/// method, on heavy-tailed rows with a gap the gate opens and shuts on.
 #[test]
-fn the_tail_factor_is_the_same_at_every_scale() {
+fn the_fourth_moments_are_the_same_at_every_scale() {
     for method in [PcaMethod::Svd, PcaMethod::Ccipca, PcaMethod::Oja] {
         let mut s = 17u64;
-        let rows: Vec<Vec<f64>> = (0..3_000).map(|_| t_row(3, 10, &mut s)).collect();
+        let rows: Vec<Vec<f64>> = (0..3_000)
+            .map(|_| {
+                let x = t_row(3, 10, &mut s);
+                vec![3.0 * x[0], 2.0 * x[1], x[2]]
+            })
+            .collect();
         let run = |e: i64| {
             let mut m = StreamPca::new(cfg(3, 2, method, Decay::Halflife(400.0))).unwrap();
-            let mut tails = Vec::new();
+            let mut apart = Vec::new();
             for x in &rows {
                 let x: Vec<f64> = x.iter().map(|v| crate::sqsum::ldexp(*v, e)).collect();
                 m.step(&x, &[], 1.0, 1.0);
-                tails.push(m.kurtosis_scale());
+                apart.push([m.separated(0), m.separated(1)]);
             }
-            (tails, m.fourth_scale, m.fourth.clone())
+            (apart, m.fourth_scale, m.fourth.clone())
         };
         let (t0, s0, f0) = run(0);
         assert_eq!(s0, 0);
-        assert!(t0[2_999] > 1.1, "{method:?}: {}", t0[2_999]);
+        for j in 0..2 {
+            let open = t0.iter().filter(|a| a[j]).count();
+            assert!((100..2_950).contains(&open), "{method:?} {j}: {open}");
+        }
         for e in [120, 260, 328] {
             let (t, sc, f) = run(e);
             assert_eq!(sc != 0, e > 200, "{method:?} 2^{e}: scale {sc}");
             // `ccipca`'s own step takes its norm at the vector's largest
             // entry past variances of about `1e154`, within rounding of the
-            // plain one: its directions, and so the factor, agree to
+            // plain one: its directions, and so the moments, agree to
             // rounding there, and to the bit elsewhere.
             let exact = e < 256 || method != PcaMethod::Ccipca;
-            for (i, (a, b)) in t.iter().zip(&t0).enumerate() {
-                if exact {
-                    assert_eq!(
-                        a.to_bits(),
-                        b.to_bits(),
-                        "{method:?} 2^{e}, row {i}: {a} {b}"
-                    );
-                } else {
-                    assert!(
-                        (a - b).abs() <= 1e-12 * b,
-                        "{method:?} 2^{e}, row {i}: {a} {b}"
-                    );
-                }
-            }
+            assert!(t == t0, "{method:?} 2^{e}: a decision moved");
             for (a, b) in f.iter().zip(&f0) {
                 let back = crate::sqsum::ldexp(*a, 4 * (i64::from(sc) - e));
                 if exact {
@@ -993,35 +1120,40 @@ fn the_tail_factor_is_the_same_at_every_scale() {
 /// as given, where its fourth power stays inside the doubles, and `2^170`
 /// times, where it reaches about `1e81` and its fourth power passes the
 /// largest double. The scale moves on that row and comes back to 0 once the
-/// decay has forgotten it; the tail factor and the gate read the same, to
-/// the bit, on every row in both units. Before, the far row's fourth
-/// moment was held at the largest double over a variance whose square
-/// passed it, and the factor read 1 where the plain stream's is above 1.4.
+/// decay has forgotten it; the moments read the same, and the gate decides
+/// the same, on every row in both units.
 #[test]
 fn a_far_row_reads_the_same_in_any_unit_and_the_scale_comes_home() {
     let mut s = 3u64;
     let mut rows: Vec<Vec<f64>> = (0..200)
-        .map(|_| vec![3.0 * normal(&mut s), normal(&mut s)])
+        .map(|_| vec![10.0 * normal(&mut s), normal(&mut s)])
         .collect();
     rows.push(vec![1e30, -1e30]);
-    rows.extend((0..3_000).map(|_| vec![3.0 * normal(&mut s), normal(&mut s)]));
+    rows.extend((0..6_000).map(|_| vec![10.0 * normal(&mut s), normal(&mut s)]));
     let run = |e: i64| {
-        let mut m = StreamPca::new(cfg(2, 1, PcaMethod::Svd, Decay::Halflife(4.0))).unwrap();
+        let mut m = StreamPca::new(cfg(2, 1, PcaMethod::Svd, Decay::Halflife(12.0))).unwrap();
         let mut read = Vec::new();
         for x in &rows {
             let x: Vec<f64> = x.iter().map(|v| crate::sqsum::ldexp(*v, e)).collect();
             m.step(&x, &[], 1.0, 1.0);
-            read.push((m.kurtosis_scale(), m.separated(0), m.fourth_scale));
+            read.push((m.fourth.clone(), m.separated(0), m.fourth_scale));
         }
         read
     };
     let (plain, far) = (run(0), run(170));
     assert!(plain.iter().all(|r| r.2 == 0));
-    assert!(plain[201].0 > 1.4, "{}", plain[201].0);
+    let open = |r: std::ops::Range<usize>| plain[r].iter().filter(|p| p.1).count();
+    assert!(open(100..200) > 50, "{}", open(100..200));
+    assert_eq!(open(200..1_000), 0, "the far row shuts the gate");
+    assert!(open(6_100..6_201) > 50, "and is forgotten");
     assert!(far[200].2 > 0 && far[200..260].iter().all(|r| r.2 > 0));
     assert_eq!(far.last().unwrap().2, 0, "the scale came home");
     for (i, (a, b)) in far.iter().zip(&plain).enumerate() {
-        assert_eq!(a.0.to_bits(), b.0.to_bits(), "row {i}: {} {}", a.0, b.0);
+        for (f, g) in a.0.iter().zip(&b.0) {
+            let back = crate::sqsum::ldexp(*f, 4 * (i64::from(a.2) - 170));
+            // A moment `2^-1000` of the far row's and less may round.
+            assert!((back - g).abs() <= 1e-12 * g, "row {i}: {back:e} {g:e}");
+        }
         assert_eq!(a.1, b.1, "row {i}");
     }
 }
@@ -1067,50 +1199,6 @@ fn the_scaled_norm_holds_where_the_plain_one_does_not() {
     assert!((big / (1e200 * std::f64::consts::SQRT_2) - 1.0).abs() < 1e-15);
     let small = scaled_norm(&[1e-200, -1e-200]);
     assert!((small / (1e-200 * std::f64::consts::SQRT_2) - 1.0).abs() < 1e-15);
-}
-
-/// The kurtosis scale reads only the directions that have a variance, at
-/// the power of two the fourth moments are kept at, and the plain ratio
-/// where they are not: to the bit, even where the plain one is subnormal.
-#[test]
-fn the_kurtosis_scale_is_the_pooled_ratio_of_the_directions_with_a_variance() {
-    let mut m = StreamPca::new(cfg(3, 2, PcaMethod::Svd, Decay::Lam(0.9))).unwrap();
-    m.vals = vec![2.0, 1.0];
-    m.fourth = vec![24.0, 6.0];
-    m.fourth_scale = 0;
-    // `30 / (3 × 5)` = 2.
-    assert_eq!(m.kurtosis_scale(), 2.0);
-    m.fourth = vec![3.0, 6.0];
-    assert_eq!(m.kurtosis_scale(), 1.0, "never below 1");
-    // A direction without a variance is not in the pool, whatever its
-    // fourth moment holds.
-    m.vals = vec![2.0, 0.0];
-    m.fourth = vec![24.0, 100.0];
-    assert_eq!(m.kurtosis_scale(), 24.0 / 12.0);
-    // The same pool at a power of two: `m4 · 16^s` over `3 l²`, `s = 1`,
-    // is 16 times it.
-    m.fourth_scale = 1;
-    assert_eq!(m.kurtosis_scale(), 32.0);
-    m.vals = vec![2.0, 0.0];
-    m.fourth = vec![24.0, 100.0];
-    assert_eq!(m.kurtosis_scale(), 32.0, "the same without the zero's");
-    // Variances whose squares are subnormal: the plain ratio, rounded as it
-    // is there, not the scaled one's.
-    m.fourth_scale = 0;
-    m.vals = vec![1.3e-160, 0.7e-160];
-    m.fourth = vec![3.3 * 1.3e-160 * 1.3e-160, 3.3 * 0.7e-160 * 0.7e-160];
-    let (m4, l2) = (
-        m.fourth[0] + m.fourth[1],
-        1.3e-160f64 * 1.3e-160 + 0.7e-160 * 0.7e-160,
-    );
-    let plain = m4 / (3.0 * l2);
-    assert!(plain > 1.0 && l2 < f64::MIN_POSITIVE, "{plain} {l2}");
-    assert_eq!(m.kurtosis_scale().to_bits(), plain.to_bits());
-    assert_ne!(
-        m.kurtosis_scale_scaled().to_bits(),
-        plain.to_bits(),
-        "the scaled ratio is the other"
-    );
 }
 
 /// A saved state whose fourth moments' power of two is not one a stream
