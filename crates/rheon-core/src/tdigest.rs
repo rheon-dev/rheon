@@ -62,6 +62,13 @@
 //! (between about `delta / 2` and `delta` in practice): 16 bytes each, plus
 //! the buffer's `8 delta` rows at 16 bytes and a fixed header. The bound is
 //! the compression's, never the stream's length ([`TDigest::max_bytes`]).
+//! That holds for the rule in exact arithmetic. In doubles `W + w + w'`,
+//! summed by centroids, can pass `N`, summed row by row, by their rounding.
+//! The share is then above 1, over every limit, and each row after it too
+//! light to move the sum would stay a centroid: under a decay, the rows more
+//! than some 53 half-lives old, wherever they lie above the newer ones. So
+//! the last of the `delta + 1` places takes all that is left, a share of the
+//! weight at the rounding of 1.
 //!
 //! **Rows.** A row of positive weight `w` is a centroid of weight `w`; a row
 //! of weight 0 (or one that is not a positive number) is not seen and counts
@@ -189,6 +196,11 @@ impl TDigest {
 
     pub fn compression(&self) -> f64 {
         self.compression
+    }
+
+    /// The most centroids a merge pass leaves: `delta + 1`.
+    fn most_centroids(&self) -> usize {
+        (self.compression as usize).saturating_add(1)
     }
 
     /// The rows the buffer holds before a merge: `8 delta`.
@@ -373,7 +385,9 @@ impl TDigest {
 
     /// The merge pass over the centroids and `fresh`, already ascending by
     /// value, into `out` (cleared first), `all` being its work space: the
-    /// arithmetic of [`Self::merged`], on vectors the caller keeps.
+    /// arithmetic of [`Self::merged`], on vectors the caller keeps. The last
+    /// of [`Self::most_centroids`] places takes all that is left (the
+    /// module's **Size**).
     fn merge_sorted_into(
         &self,
         fresh: &[(f64, f64)],
@@ -398,10 +412,11 @@ impl TDigest {
             return;
         };
         let total: f64 = all.iter().map(|x| x.1).sum();
+        let most = self.most_centroids();
         let mut before = 0.0;
         let mut q_lim = self.limit(0.0);
         for &(ci, wi) in rest {
-            if (before + w + wi) / total <= q_lim {
+            if (before + w + wi) / total <= q_lim || out.len() + 1 >= most {
                 w += wi;
                 c += (ci - c) * wi / w;
             } else {
@@ -713,13 +728,28 @@ impl TDigest {
     /// and cosine, at most `delta + 1` centroids ascending with positive finite
     /// weights, a buffer short of full, and every value within the extremes.
     pub fn has_shape(&self) -> bool {
+        self.has_shape_within(self.most_centroids())
+    }
+
+    /// Compress a loaded digest of more than [`Self::most_centroids`], which
+    /// releases to 2.2.0 saved where the weights' rounding stopped the merge
+    /// (the module's **Size**). One that is damaged otherwise is left for
+    /// [`Self::has_shape`] to refuse, since a merge could hide its damage.
+    pub(crate) fn cut_loaded(&mut self) {
+        if self.centroids.len() > self.most_centroids() && self.has_shape_within(usize::MAX) {
+            self.centroids = self.merged(&mut []);
+        }
+    }
+
+    /// [`Self::has_shape`], of at most `most` centroids.
+    fn has_shape_within(&self, most: usize) -> bool {
         let Ok(fresh) = Self::new(self.compression) else {
             return false;
         };
         let within = |v: f64| v >= self.lo && v <= self.hi;
         fresh.sin_b.to_bits() == self.sin_b.to_bits()
             && fresh.cos_b.to_bits() == self.cos_b.to_bits()
-            && self.centroids.len() as f64 <= self.compression.floor() + 1.0
+            && self.centroids.len() <= most
             && self.buffer.len() < self.buffer_cap()
             && self.centroids.windows(2).all(|p| p[0].0 <= p[1].0)
             && self
@@ -740,6 +770,8 @@ impl TDigest {
     }
 }
 
+#[cfg(test)]
+pub(crate) mod bound_tests;
 #[cfg(test)]
 mod mutant_tests;
 #[cfg(test)]
