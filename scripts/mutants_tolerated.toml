@@ -1544,23 +1544,6 @@ kind = "input-bound"
 why = """differs only where `top` is infinite, which needs a deviation past the doubles: a value within 1e100 over the root of a variance of at least `MIN_POSITIVE` is at most 1.4e254"""
 
 [[tolerated]]
-file = "crates/rheon-core/src/arf/classifier.rs"
-function = "ArfClfTree::try_split"
-mutation = "replace > with >="
-line_has = "Some(s) if !cfg.merit_preprune || s > 0.0 => (best_m - s) > eps || eps < cfg.tau,"
-columns = [71]
-kind = "tie"
-why = """the two part only where the merits' difference equals the Hoeffding bound to the bit, two continuous statistics"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/arf/classifier.rs"
-function = "ArfClfTree::try_split"
-mutation = "replace > with >="
-line_has = "_ if cfg.merit_preprune => best_m > eps,"
-kind = "tie"
-why = """the two part only where the best merit equals the Hoeffding bound to the bit, two continuous statistics"""
-
-[[tolerated]]
 file = "crates/rheon-core/src/arf/regressor.rs"
 function = "ArfRegTree::check_kish_split"
 mutation = "replace match guard !obs.is_empty() with false"
@@ -1575,15 +1558,6 @@ mutation = "delete !"
 line_has = "Some(obs) if !obs.is_empty() => {"
 kind = "rounding"
 why = """the guard's other arm notes the weights read before the attempt. They differ from those after it only where the attempt froze a provisional grid, which rebuckets the same rows: over 200 trees of 200 weighted rows, `max_slots` 4, the noted weight moved on 16 rows by at most 3e-16 of itself"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/arf/regressor.rs"
-function = "ArfRegTree::try_split"
-mutation = "replace < with <="
-line_has = "*best_m > 0.0 && (second_m / best_m < 1.0 - eps || eps < cfg.tau)"
-columns = [49]
-kind = "tie"
-why = """the two part only where the ratio of the two best merits equals `1 - eps` to the bit, two continuous statistics"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/krls.rs"
@@ -1697,7 +1671,7 @@ function = "MiniDigest::pairwise_diff_iqr"
 mutation = "replace / with %"
 line_has = "let pi = wi / w_sum;"
 kind = "below-error"
-why = """`wi % w_sum` is `wi`, a share scaled by `w_sum` in every pair alike, which the quantiles divide out: over 2,000 random sketches the IQR moved by at most 2.6e-14 of itself, far below the sketch's own error"""
+why = """`wi % w_sum` is `wi`, a share scaled by `w_sum` in every pair alike, which the quantiles divide out: over 2,000 random sketches of 2 to 21 centroids, their weights within a factor of 9 of each other, the IQR moved by at most 2.6e-14 of itself, far below the sketch's own error"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/krls/scale.rs"
@@ -1705,7 +1679,7 @@ function = "MiniDigest::pairwise_diff_iqr"
 mutation = "replace / with %"
 line_has = "let pw = pi * (wj / w_sum);"
 kind = "below-error"
-why = """as above, on the other centroid's share: at most 2.6e-14"""
+why = """as above, on the other centroid's share: at most 2.6e-14 over the same sketches"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/krls/window.rs"

@@ -274,7 +274,9 @@ fn the_pairwise_iqr_weighs_each_pair_by_its_share() {
 #[test]
 fn the_pairwise_iqr_of_coinciding_centroids_is_read_from_the_span() {
     // Half the pairs' weight on the first: the lower quartile is read
-    // between the support's end and it.
+    // between the support's end and it. The difference of two draws of one
+    // value is 0, so this spread is how tied pairs are interpolated, not a
+    // property of the distribution.
     let c = [(5.0, 100.0), (5.0, 1.0)];
     let p = |w: f64| w / 101.0;
     let pairs = [
@@ -615,10 +617,9 @@ fn ln_scale(blocks: &[&MiniDigest]) -> f64 {
 
 /// The root mean square error of one feature's `ln s`, term by term: the
 /// delete-one-block jackknife of blocks of unequal weight, the long-run
-/// variance from the lag-1 correlation the differences show, the two
-/// combined as the largest of them and their mean with 4 degrees of freedom
-/// on the second, and the bias as the larger of the growth of the scale over
-/// its quarters' and half the long-run factor of the mean.
+/// variance from the lag-1 correlation the differences show, the variance
+/// as the larger of the two, and the bias as the larger of the growth of the
+/// scale over its quarters' and half the long-run factor of the mean.
 fn rmse_of(w: &ScaleWarmup) -> f64 {
     let f = &w.features[0];
     let blocks: Vec<&MiniDigest> = f.blocks.iter().collect();
@@ -656,8 +657,7 @@ fn rmse_of(w: &ScaleWarmup) -> f64 {
     let lrv_var = (1.0 + r1 * r1) / (1.0 - r1 * r1);
     let lrv_mean = (1.0 + r1) / (1.0 - r1);
     let v_ar1 = (HERMITE_PERSIST * lrv_var + HERMITE_WHITE) / n_kish;
-    let v_mean = ((b_kish - 1.0) * v_jack + 4.0 * v_ar1) / (b_kish + 3.0);
-    let v = v_jack.max(v_ar1).max(v_mean);
+    let v = v_jack.max(v_ar1);
 
     let mut quarters = 0.0;
     let mut held = 0.0;
@@ -1047,4 +1047,43 @@ fn a_frozen_state_is_refused_where_one_field_could_not_have_been_written() {
         spoil(&mut s);
         assert!(!s.has_shape(2), "{what}");
     }
+}
+
+/// A quarter whose quartiles come out in the wrong order by rounding, `a +
+/// (c - a)` past `c`, has no logarithm, and the scales do not freeze on it:
+/// the next comparison would drop a NaN and read no growth of the scale.
+#[test]
+fn a_quarter_of_a_negative_distance_freezes_nothing() {
+    let (a, c) = (-0.482_680_287_875_016_4, 0.671_411_475_369_592_6);
+    let mut w = ScaleWarmup::new(1);
+    w.block_len = 2;
+    for (x, weight) in [(a, 1.0), (c, 2.0), (c, 2.0), (c, 3.0)] {
+        w.update(&[x], weight);
+    }
+    for x in [
+        -0.9, 0.3, -0.2, 0.8, 0.1, -0.6, 0.5, -0.4, 0.9, -0.1, 0.4, -0.8,
+    ] {
+        w.update(&[x], 2.0);
+    }
+    assert_eq!(w.features[0].blocks.len(), 8);
+    let first: Vec<&MiniDigest> = w.features[0].blocks[..2].iter().collect();
+    let (points, total, lo, hi) = gathered(&first);
+    let quartile = |p| MiniDigest::quantile_of_sorted(&points, total, lo, hi, p);
+    assert!(
+        quartile(0.75) < quartile(0.25),
+        "the rows no longer reach it"
+    );
+    assert!(w.try_freeze(5.0).is_none());
+}
+
+/// Rows too light to move the running total of the weights leave the
+/// pairwise distance's merge past the 17 centroids it has room for, and it
+/// keeps to its room.
+#[test]
+fn the_pairwise_iqr_of_many_weightless_centroids_stays_in_its_room() {
+    let mut sorted = vec![(0.0, 0.1), (1.0, 0.2), (2.0, 0.3)];
+    sorted.extend((3..25).map(|x| (f64::from(x), 1e-20)));
+    let got = MiniDigest::pairwise_diff_iqr(&sorted, 0.3 + 0.2 + 0.1, 0.0, 24.0);
+    let got = got.expect("a distance");
+    assert!(got > 0.0 && got <= 48.0, "{got}");
 }

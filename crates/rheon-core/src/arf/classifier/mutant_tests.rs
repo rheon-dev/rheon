@@ -1447,9 +1447,10 @@ fn a_class_whose_least_value_is_the_threshold_is_shared() {
         .best_candidate_of(&c, &lf, 0, &[2.0, 2.0])
         .expect("a split");
     assert_eq!(best.threshold, 3.0);
-    let obs = lf.obs.as_deref().unwrap()[1];
-    let below = obs.cdf_w2(3.0, 2.0) * 2.0;
-    assert!(below > 0.0 && below < 2.0, "{below}");
+    // Class 1 reads as a Gaussian of mean 4.5 and variance 4.5: twice its
+    // cumulative share at 3, `Phi(-0.707...) = 0.2397500611`.
+    let below = best.left[1];
+    assert!((below - 2.0 * 0.239_750_061_1).abs() < 1e-6, "{below}");
     assert_eq!(best.left, [2.0, below]);
     assert_eq!(best.right, [0.0, 2.0 - below]);
 }
@@ -1516,4 +1517,37 @@ fn a_tree_with_no_capped_leaf_is_not_ranked_again_by_the_schedule() {
     }
     let lf = &tree.leaves[0];
     assert!(lf.active && !lf.capped && lf.obs.is_some());
+}
+
+/// The `delta` near `exp(-32)` whose bound over 16 rows,
+/// `sqrt(ln(1/delta) / 32)`, is 1 to the bit.
+fn delta_of_a_bound_of_1() -> f64 {
+    let near = libm::exp(-32.0).to_bits();
+    (-2000..2000)
+        .map(|k| f64::from_bits(near.wrapping_add_signed(k)))
+        .find(|&d| (libm::log(1.0 / d) / 32.0).sqrt() == 1.0)
+        .expect("a delta whose bound is 1")
+}
+
+/// A merit, or a lead of the best over the runner-up, equal to the bound is
+/// not past it: the leaf does not split, and does at a smaller bound.
+#[test]
+fn a_lead_of_the_bound_itself_does_not_split() {
+    // With the pre-prune the best merit, 1, stands alone against the bound;
+    // without it, its lead of 1 over a runner-up of 0.
+    for (preprune, values) in [(true, &[APART][..]), (false, &[APART, ALIKE][..])] {
+        for (delta, splits) in [(delta_of_a_bound_of_1(), 0), (1.3e-14, 1)] {
+            let c = ArfClassifierCfg {
+                merit_preprune: preprune,
+                delta,
+                tau: 0.0,
+                ..strict(values.len())
+            };
+            assert_eq!(
+                attempt(&c, values).branches.len(),
+                splits,
+                "preprune {preprune}, delta {delta:e}"
+            );
+        }
+    }
 }

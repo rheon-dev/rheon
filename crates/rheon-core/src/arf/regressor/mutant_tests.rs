@@ -1148,3 +1148,59 @@ fn a_tree_with_no_capped_leaf_is_not_ranked_again_by_the_schedule() {
     let lf = &tree.leaves[0];
     assert!(lf.active && !lf.capped && lf.obs.is_some());
 }
+
+/// Without a tie rule, the best merit splits where the runner-up's ratio to
+/// it is under `1 - sqrt(ln(1/delta) / 2n)`: not at it.
+#[test]
+fn a_merit_ratio_of_the_bound_itself_does_not_split() {
+    let c = ArfRegressorCfg {
+        radius: Some(0.5),
+        merit_preprune: false,
+        tau: 0.0,
+        grace_period: 1e12,
+        ..plain()
+    };
+    let (mut seq, stream) = (0, c.draw_stream());
+    let mut tree = ArfRegTree::new(&c, stream, 0, &mut seq);
+    for i in 0..64_u32 {
+        let v = f64::from(i % 8) - 3.5;
+        // The second feature is the first under a cyclic disturbance.
+        let u = v + (f64::from(i * 7 % 5) - 2.0) / 2.0;
+        tree.learn(
+            &[v, u],
+            step(v),
+            1.0,
+            1.0,
+            u64::MAX,
+            &c,
+            stream,
+            0,
+            &mut seq,
+        );
+    }
+    let mut merits: Vec<f64> = tree.leaves[0]
+        .obs
+        .as_deref()
+        .expect("observers")
+        .iter()
+        .map(|o| {
+            o.best_split(c.min_child_weight, false)
+                .expect("a cut")
+                .merit
+        })
+        .collect();
+    merits.sort_by(f64::total_cmp);
+    // Above 1/2, where `1 - bound` steps as finely as the ratio does.
+    let ratio = merits[0] / merits[1];
+    assert!(ratio > 0.5 && ratio < 1.0, "{merits:?}");
+    let bound = |delta: f64| 1.0 - (libm::log(1.0 / delta) / (2.0 * 64.0)).sqrt();
+    let near = libm::exp(-128.0 * (1.0 - ratio) * (1.0 - ratio)).to_bits();
+    let at = (-20_000..20_000)
+        .map(|k| f64::from_bits(near.wrapping_add_signed(k)))
+        .find(|&d| bound(d) == ratio)
+        .expect("a delta whose bound is the ratio");
+    for (delta, splits) in [(at, false), (at * 1.001, true)] {
+        let c = ArfRegressorCfg { delta, ..c.clone() };
+        assert_eq!(split(&c, &tree), splits, "delta {delta:e}, ratio {ratio}");
+    }
+}

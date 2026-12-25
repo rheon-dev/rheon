@@ -1094,7 +1094,10 @@ fn the_ridge_is_resized_where_it_is_due() {
             m.step(&row(i), &[Some(1.0); 3], 1.0, w);
             sum += w;
             let unit = sum / (i + 1) as f64;
-            if unit != sized && crate::own_size::resize_due(0.5, 1.0, unit, sized, sum / unit) {
+            // A ridge of 0.5: sized again where it is off by more than 1e-3
+            // of a standard error over the rows in hand, `sum / unit`.
+            let off = 0.5_f64.sqrt() * (unit - sized).abs() / unit;
+            if off > 1e-3 * (sum / unit).sqrt() {
                 sized = unit;
             }
             let got = m.ridge_unit();
