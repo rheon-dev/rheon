@@ -457,3 +457,28 @@ fn the_bytes_held_are_the_sketch_and_its_buckets() {
     q.pos.buckets = vec![0.0; 5];
     assert_eq!(q.held_bytes(), own + 8 * 8);
 }
+
+/// A move puts the half `by` points to first, then what is at 0, then the
+/// other, so the mirrored values moved the other way are summed in the same
+/// order. Where all three meet in one bucket, weights of 1, `2^-53` and
+/// `2^-53` come to 1 in that order, each small one a tie rounded down, and to
+/// more in the other.
+#[test]
+fn a_move_sums_the_half_it_points_to_first() {
+    let small = f64::EPSILON / 2.0;
+    for sign in [1.0, -1.0] {
+        let mut q = LevelSketch::new(1.0, 1.0);
+        q.add(sign * 1e-3, 1.0);
+        q.add(-sign * 1e-3, small);
+        q.add(0.0, small);
+        // Every value lands in the bucket of 1.01, [1, 1 + 1/32).
+        q.shift(sign * 1.01);
+        let (own, other) = if sign > 0.0 {
+            (&q.pos, &q.neg)
+        } else {
+            (&q.neg, &q.pos)
+        };
+        assert_eq!(own.buckets, vec![1.0], "{sign}");
+        assert!(other.buckets.is_empty() && q.zero == 0.0, "{sign}");
+    }
+}
