@@ -6,3 +6,31 @@ line_has = "let x: &[f64] = if w > 0.0 {"
 why = """at `w = 0` the mutant passes the row as it came where the original \
 passes zeros; `EwDiag::update` takes no step at a weight of 0 (`b = 0`) \
 and reads no value of the row, so both leave the same moments"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/health.rs"
+function = "FeatureHealth::update_aged"
+mutation = "replace > with <"
+line_has = "if !(w > 0.0 && w_slow > 0.0) {"
+columns = [16, 32]
+why = """a weight is never below 0 (`EwDiag::update` refuses one), so the \
+mutant's condition always holds and `zeros` is filled on every row. It is read \
+only where a memory's weight is not above 0, where the original fills it too"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/health.rs"
+function = "FeatureHealth::update_aged"
+mutation = "replace > with >="
+line_has = "let slow_x: &[f64] = if w_slow > 0.0 {"
+why = """at `w_slow = 0` the mutant passes the row as it came where the original \
+passes zeros; `EwDiag::update` takes no step at a weight of 0 (`b = 0`) and \
+reads no value of the row, so both leave the same moments"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/health.rs"
+function = "FeatureHealth::update_aged"
+mutation = "replace > with >="
+line_has = "let x: &[f64] = if w > 0.0 {"
+why = """at `w = 0` the mutant passes the row as it came where the original \
+passes zeros; `EwDiag::update` takes no step at a weight of 0 (`b = 0`) and \
+reads no value of the row, so both leave the same moments"""
