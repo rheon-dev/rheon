@@ -208,3 +208,27 @@ fn a_spans_buffer_reports_its_bytes_and_its_cap() {
     m.mark_state_warned();
     assert!(m.state_warned());
 }
+
+/// A saved state loads where the Tweedie's positive count is at most its row
+/// count, within their sums' rounding (`1e-12` of the rows), and not past it:
+/// the two decayed sums are formed by the same steps, and may differ by it.
+#[test]
+fn a_state_loads_with_its_counts_at_their_rounding() {
+    let cfg = GlmCfg {
+        standardize: Some(true),
+        var_power: 1.5,
+        ..cfg_of(GlmFamily::Tweedie, 1, 0)
+    };
+    let mut m = Glm::new(cfg).unwrap();
+    for i in 0..20 {
+        m.step(&[0.5], &[Some(f64::from(i % 3))], 1.0, 1.0);
+    }
+    for (positive, loads) in [
+        (100.0, true),
+        (100.0 * (1.0 + 5e-13), true),
+        (100.0 * (1.0 + 1e-9), false),
+    ] {
+        m.tweedie_pos = vec![positive, 100.0];
+        assert_eq!(Glm::restore(&m.state()).is_ok(), loads, "{positive}");
+    }
+}
