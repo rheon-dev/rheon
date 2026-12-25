@@ -5657,13 +5657,6 @@ why = """without `standardize` `follow_the_moments` finds no drift and returns, 
 
 [[equivalent]]
 file = "crates/rheon-core/src/hmm.rs"
-function = "HmmCfg::validate"
-mutation = "replace + with *"
-line_has = ".flat_map(|i| ((i + 1)..d).map(move |j| (i, j)))"
-why = """`i * 1` adds the diagonal, whose entry differs from itself by 0, or by NaN, which is above no tolerance"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/hmm.rs"
 function = "Hmm::build"
 mutation = "replace && with ||"
 line_has = "let mut states = if !spherical && !diagonal {"
