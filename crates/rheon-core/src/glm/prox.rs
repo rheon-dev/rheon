@@ -1454,3 +1454,7 @@ mod fn_tests;
 #[cfg(test)]
 #[path = "prox_ends_tests.rs"]
 mod ends_tests;
+
+#[cfg(test)]
+#[path = "dm_prox_tests.rs"]
+mod dm_tests;
