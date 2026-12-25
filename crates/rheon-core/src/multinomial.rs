@@ -1923,3 +1923,6 @@ impl OnlineModel for Multinomial {
         1 + self.cfg.n_classes
     }
 }
+
+#[cfg(test)]
+mod accessor_tests;
