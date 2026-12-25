@@ -1486,3 +1486,67 @@ fn an_intercept_past_a_double_is_left_at_0() {
         (vec![0.0], vec![0.0])
     );
 }
+
+/// A window of three rows of unequal weights, solved.
+fn solved_window(c: &KrlsCfg) -> super::window::WindowState {
+    use super::window::{WinScratch, WindowState};
+    let mut w = WindowState::new(3);
+    let mut sc = WinScratch::default();
+    for (i, weight) in [1.0, 4.0, 2.0].into_iter().enumerate() {
+        let y = [Some(1.0); 3];
+        assert!(w.push_row(c, c.kernel_eval(), &row(i), &y, weight, None, &mut sc));
+    }
+    w.solve(c, c.kernel_eval(), &mut sc);
+    w
+}
+
+/// The exact certificate bound is the least over the rows of `reg / (k(x, x)
+/// + reg)`, at each row's ridge `r sized / w`.
+#[test]
+fn the_certificate_bound_is_read_at_each_rows_own_ridge() {
+    use super::window::{WinScratch, WindowState};
+    let c = KrlsCfg {
+        ridge: 0.5,
+        ..rows_window(4)
+    };
+    let mut w = solved_window(&c);
+    // A state read back keeps no bound, so the next solve forms it again.
+    let bytes = rmp_serde::to_vec_named(&w).unwrap();
+    w = rmp_serde::from_slice::<WindowState>(&bytes).unwrap();
+    w.solve(&c, c.kernel_eval(), &mut WinScratch::default());
+    let want = [1.0, 4.0, 2.0]
+        .iter()
+        .map(|weight| {
+            let reg = 0.5 * w.sized / weight;
+            reg / (1.0 + reg)
+        })
+        .fold(f64::INFINITY, f64::min);
+    assert!(w.sized != 1.0);
+    assert!((w.ratio.0 / want - 1.0).abs() < 1e-15, "{}", w.ratio.0);
+}
+
+/// A window is refused on reload where any one of its numbers could not have
+/// been written.
+#[test]
+fn a_window_is_refused_where_one_number_could_not_have_been_written() {
+    use super::window::WindowState;
+    let c = rows_window(4);
+    let good = solved_window(&c);
+    assert!(good.has_shape(&c));
+    let breaks: [(&str, fn(&mut WindowState)); 9] = [
+        ("a feature", |w| w.x[0] = f64::INFINITY),
+        ("a target", |w| w.y[0] = f64::NAN),
+        ("a weight of 0", |w| w.w[0] = 0.0),
+        ("an infinite weight", |w| w.w[0] = f64::INFINITY),
+        ("the factor", |w| w.l_w[0] = f64::NAN),
+        ("a size of 0", |w| w.sized = 0.0),
+        ("a size below 0", |w| w.sized = -1.0),
+        ("an infinite size", |w| w.sized = f64::INFINITY),
+        ("a size that is no number", |w| w.sized = f64::NAN),
+    ];
+    for (what, spoil) in breaks {
+        let mut w = good.clone();
+        spoil(&mut w);
+        assert!(!w.has_shape(&c), "{what}");
+    }
+}
