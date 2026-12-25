@@ -519,3 +519,335 @@ fn a_shared_covariance_keeps_no_factor_a_state() {
     }
     assert!(m.factors.peek(0).is_none() && m.factors.peek(1).is_none());
 }
+
+/// The words of `covariance_type`, and the older three-way setting, name the
+/// shapes.
+#[test]
+fn each_covariance_word_names_its_shape() {
+    for (word, covariance) in ["full", "tied", "diag", "spherical"].into_iter().zip([
+        HmmCovariance::Full,
+        HmmCovariance::Shared,
+        HmmCovariance::Diagonal,
+        HmmCovariance::Spherical,
+    ]) {
+        assert_eq!(HmmCovariance::parse(word), Ok(covariance));
+    }
+    for (old, covariance) in [
+        (crate::Covariance::Full, HmmCovariance::Full),
+        (crate::Covariance::Shared, HmmCovariance::Shared),
+        (crate::Covariance::Diagonal, HmmCovariance::Diagonal),
+    ] {
+        assert_eq!(HmmCovariance::from(old), covariance);
+    }
+}
+
+/// A `covariance_prior` of one `d` by `d` matrix is every state's.
+#[test]
+fn one_matrix_of_covariance_prior_is_every_states() {
+    let matrix = vec![2.0, 0.5, 0.0, 0.5, 3.0, 0.25, 0.0, 0.25, 4.0];
+    let c = extras(
+        cfg(3, 2, HmmCovariance::Full),
+        HmmCfgExtras {
+            covariance_prior: Some(matrix.clone()),
+            ..Default::default()
+        },
+    );
+    c.validate().unwrap();
+    for s in 0..2 {
+        for i in 0..3 {
+            for j in 0..3 {
+                assert_eq!(c.covariance_prior_matrix(s, i, j), matrix[i * 3 + j]);
+            }
+        }
+    }
+}
+
+/// A tied covariance under a prior is read with fewer states than features.
+#[test]
+fn a_tied_prior_reads_three_features_under_two_states() {
+    let c = extras(
+        given(3, 2, HmmCovariance::Shared),
+        HmmCfgExtras {
+            covariance_prior: Some(vec![1.0]),
+            covariance_weight: Some(5.0),
+            ..Default::default()
+        },
+    );
+    let mut m = Hmm::new(c).unwrap();
+    for i in 0..6 {
+        let s = (i / 2) % 2;
+        let out = m.step(&row(i, 3, 2), &[], 1.0, 1.0);
+        assert!(out.pred.iter().all(|v| v.is_finite()), "row {i}");
+        assert!(m.filtered()[s] > 0.99, "row {i}: {:?}", m.filtered());
+    }
+}
+
+/// A factor's means are the weighted means of its rows, to the digits they
+/// have: where a row outweighs all before it, taken from the row back, and
+/// where the history is heavy, each light row kept.
+#[test]
+fn a_factors_means_are_the_weighted_means_of_its_rows() {
+    use super::EwFactor;
+    use crate::EwCov;
+    use crate::solve::SpdFactor;
+    let start = |mean: f64, weight: f64| {
+        let mut cov = EwCov::with_precision_prior(2, 1.0).unwrap();
+        cov.update(&[mean, mean], 1.0, weight);
+        EwFactor::take_up_stabilized(&cov, SpdFactor::scaled_identity(2, 1.0).unwrap())
+    };
+    let mut v = Vec::new();
+    // Each way of updating: under stabilized forgetting, and under none.
+    for stabilized in [true, false] {
+        let mut learn = |f: &mut EwFactor, x: f64, w: f64| {
+            if stabilized {
+                assert!(f.update_stabilized(&[x, x], w, 2.0, (&[1.0, 1.0], None), &mut v));
+            } else {
+                assert!(f.update(&[x, x], 1.0, w, 1e-3, &mut v));
+            }
+        };
+        let mean = |f: &EwFactor| -f.deviation(0, 0.0);
+
+        let mut f = start(1e10, 1.0);
+        learn(&mut f, 1.0, 1e20);
+        let want = 1.0 + (1e10 - 1.0) / (1.0 + 1e20);
+        assert!(
+            (mean(&f) - want).abs() < 1e-14,
+            "{stabilized}: {:?} against {want:?}",
+            mean(&f)
+        );
+
+        let mut f = start(0.0, 1e20);
+        for _ in 0..100 {
+            learn(&mut f, 1e18, 1.0);
+        }
+        let want = 100.0 * 1e18 / (1e20 + 100.0);
+        assert!(
+            (mean(&f) - want).abs() < 1e-9,
+            "{stabilized}: {} against {want}",
+            mean(&f)
+        );
+    }
+}
+
+/// A stabilized spherical state's density is that of `N(μ, v I)`,
+/// `v = (W s + P₀ ψ g) / (W + P₀)`: its own variance shrunk toward the
+/// prior's.
+#[test]
+fn a_stabilized_spherical_rows_likelihood_is_the_shrunk_variances() {
+    for shaped in [false, true] {
+        let mut c = cfg(3, 2, HmmCovariance::Spherical);
+        if shaped {
+            c = given(3, 2, HmmCovariance::Spherical);
+            c.covs = Some(vec![0.5, 8.0]);
+        }
+        let mut m = Hmm::new(c).unwrap();
+        for i in 0..11 {
+            m.step(&row(i, 3, 2), &[], 1.0, 1.0);
+        }
+        let st = m.stabilized.as_deref().unwrap().clone();
+        let states = m.spherical_states().to_vec();
+        let x = [1.0, 2.5, 0.5];
+        let out = m.step(&x, &[], 1.0, 1.0);
+        let mut total = 0.0;
+        for (s, state) in states.iter().enumerate() {
+            let g = st.shape().map_or(1.0, |sh| sh.diag(s)[0]);
+            assert!(!shaped || g != 1.0, "a shape that moves the variance");
+            let (w, p0) = (state.n_eff(), st.prior_rows);
+            let v = (w * state.var() + p0 * st.psi()[0] * g) / (w + p0);
+            let sq: f64 = x
+                .iter()
+                .zip(state.means())
+                .map(|(a, b)| (a - b).powi(2))
+                .sum();
+            total +=
+                out.pred[2 + s] * (-sq / (2.0 * v)).exp() / (std::f64::consts::TAU * v).powf(1.5);
+        }
+        assert!(
+            (out.pred[5] - total.ln()).abs() < 1e-9,
+            "{shaped}: {} against {}",
+            out.pred[5],
+            total.ln()
+        );
+    }
+}
+
+/// The squares a row gives the tracked scale are its deviations from each
+/// state's mean as it stood, at the state's posterior and over its shape;
+/// a spherical state's are averaged over the features and each held to
+/// `c ψ`, once there is a scale to hold them to.
+#[test]
+fn a_rows_scatter_is_its_deviations_from_the_states_it_found() {
+    let cap_of = super::stabilized::CAP;
+    for (covariance, shaped) in [
+        (HmmCovariance::Spherical, false),
+        (HmmCovariance::Spherical, true),
+        (HmmCovariance::Diagonal, false),
+        (HmmCovariance::Diagonal, true),
+    ] {
+        let spherical = covariance == HmmCovariance::Spherical;
+        let mut c = cfg(3, 2, covariance);
+        if shaped {
+            c = given(3, 2, covariance);
+            c.covs = Some(if spherical {
+                vec![0.5, 8.0]
+            } else {
+                let diag = |a: f64, b: f64, c: f64| vec![a, 0.0, 0.0, 0.0, b, 0.0, 0.0, 0.0, c];
+                [diag(0.5, 1.0, 2.0), diag(4.0, 0.25, 1.0)].concat()
+            });
+        }
+        c.decay = Decay::Halflife(50.0);
+        // A row among the states, one far from both, and a far row after the
+        // scale has aged away: there is none to hold it to then.
+        for (x, aged_away) in [
+            ([0.4, 0.1, 3.0], false),
+            ([60.0, -40.0, 4.0], false),
+            ([60.0, -40.0, 4.0], true),
+        ] {
+            let mut m = Hmm::new(c.clone()).unwrap();
+            for i in 0..11 {
+                m.step(&row(i, 3, 2), &[], 1.0, 1.0);
+            }
+            if aged_away {
+                m.step(&row(11, 3, 2), &[], 1e9, 0.0);
+            }
+            let what = format!("{covariance:?} {shaped} {x:?} {aged_away}");
+            let before = m.clone();
+            m.step(&x, &[], 1.0, 1.0);
+            let st = before.stabilized.as_deref().unwrap();
+            let post = m.filtered();
+            let mut e = [0.0; 3];
+            for s in 0..2 {
+                for i in 0..3 {
+                    let (mean, g) = if spherical {
+                        let g = st.shape().map_or(1.0, |sh| sh.diag(s)[0]);
+                        (before.spherical_states()[s].means()[i], g)
+                    } else {
+                        let g = st.shape().map_or(1.0, |sh| sh.diag(s)[i]);
+                        (before.state_diag(s).unwrap().mean(i), g)
+                    };
+                    e[i] += post[s] * (x[i] - mean).powi(2) / g;
+                }
+            }
+            let got = &m.stabilized.as_deref().unwrap().e;
+            let want = if spherical {
+                let cap = cap_of * st.psi()[0];
+                let held = !aged_away;
+                assert_eq!(st.scale().1 > 0.0, held, "{what}");
+                if x[0] > 50.0 {
+                    assert!(e[0] > cap && e[1] > cap, "{what}: the cap is in play");
+                }
+                let sum: f64 = e.iter().map(|&v| if held { v.min(cap) } else { v }).sum();
+                vec![sum / 3.0]
+            } else {
+                e.to_vec()
+            };
+            assert_eq!(got.len(), want.len(), "{what}");
+            for (got, want) in got.iter().zip(&want) {
+                assert!(
+                    (got - want).abs() <= 1e-9 * want,
+                    "{what}: {got} against {want}"
+                );
+            }
+        }
+    }
+}
+
+/// The tracked scale starts at the states' own, pooled by weight: each
+/// coordinate's variance over its shape, and under the pooled target their
+/// covariances.
+#[test]
+fn the_scale_starts_at_the_states_variances_pooled_by_weight() {
+    for (covariance, shaped) in [
+        (HmmCovariance::Full, false),
+        (HmmCovariance::Diagonal, false),
+        (HmmCovariance::Spherical, false),
+        (HmmCovariance::Spherical, true),
+    ] {
+        let spherical = covariance == HmmCovariance::Spherical;
+        let mut c = cfg(3, 2, covariance);
+        c.warm_rows = 9;
+        if shaped {
+            c = given(3, 2, covariance);
+            c.covs = Some(vec![0.5, 8.0]);
+        }
+        let mut m = Hmm::new(c).unwrap();
+        // Rows whose coordinates move together, two states of unlike size.
+        for i in 0..if shaped { 0 } else { 9 } {
+            let s = usize::from(i >= 6);
+            let t = (i % 5) as f64 - 2.0;
+            let x = [
+                9.0 * s as f64 + t,
+                9.0 * s as f64 + 0.5 * t + 0.1 * (i % 2) as f64,
+                9.0 * s as f64 - t * (1.0 + s as f64),
+            ];
+            m.step(&x, &[], 1.0, 1.0);
+        }
+        assert!(m.seeded(), "{covariance:?}");
+        let st = m.stabilized.as_deref().unwrap();
+        let n = if spherical { 1 } else { 3 };
+        let (mut top, mut cross, mut total) = (vec![0.0; n], [0.0; 3], 0.0);
+        for s in 0..2 {
+            let w = match covariance {
+                HmmCovariance::Full => {
+                    let c = m.state_cov(s).unwrap();
+                    for (i, t) in top.iter_mut().enumerate() {
+                        *t += c.n_eff() * c.var(i);
+                    }
+                    let packed = c.comoments().packed();
+                    // (1,0), (2,0) and (2,1) of the packed lower triangle.
+                    for (o, at) in cross.iter_mut().zip([1, 3, 4]) {
+                        *o += c.n_eff() * packed[at];
+                    }
+                    c.n_eff()
+                }
+                HmmCovariance::Diagonal => {
+                    let c = m.state_diag(s).unwrap();
+                    for (i, t) in top.iter_mut().enumerate() {
+                        *t += c.n_eff() * c.var(i);
+                    }
+                    c.n_eff()
+                }
+                _ => {
+                    let c = m.state_spherical(s).unwrap();
+                    let g = st.shape().map_or(1.0, |sh| sh.diag(s)[0]);
+                    top[0] += c.n_eff() * c.var() / g;
+                    c.n_eff()
+                }
+            };
+            total += w;
+        }
+        let what = format!("{covariance:?} {shaped}");
+        let (scale, weight) = st.scale();
+        assert!((weight - total).abs() < 1e-12, "{what}: {weight} {total}");
+        for (got, sum) in scale.iter().zip(&top) {
+            let want = sum / total;
+            assert!((got - want).abs() <= 1e-9 * want, "{what}: {got} {want}");
+        }
+        if covariance == HmmCovariance::Full {
+            for (got, sum) in st.cross().iter().zip(cross) {
+                let want = sum / total;
+                assert!(want.abs() > 0.1, "{what}: the features move together");
+                assert!((got - want).abs() <= 1e-9, "{what}: {got} {want}");
+            }
+        }
+    }
+}
+
+/// A state saved before stabilized forgetting loads under the pooled target
+/// only where its covariances are full and no shape was given.
+#[test]
+fn an_older_state_takes_the_pooled_target_only_under_full_covariances() {
+    for covariance in [
+        HmmCovariance::Full,
+        HmmCovariance::Diagonal,
+        HmmCovariance::Spherical,
+    ] {
+        let mut m = Hmm::new(cfg(2, 2, covariance)).unwrap();
+        m.stabilize_loaded(2.0);
+        assert_eq!(
+            m.stabilized.as_deref().unwrap().pooled(),
+            covariance == HmmCovariance::Full,
+            "{covariance:?}"
+        );
+    }
+}
