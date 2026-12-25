@@ -12,7 +12,6 @@ crates/rheon-core/src/holt.rs:327:15: replace * with + in gathered_over
 crates/rheon-core/src/holt.rs:327:15: replace * with / in gathered_over
 crates/rheon-core/src/holt.rs:329:21: replace < with == in gathered_over
 crates/rheon-core/src/holt.rs:329:21: replace < with > in gathered_over
-crates/rheon-core/src/holt.rs:329:21: replace < with <= in gathered_over
 crates/rheon-core/src/holt.rs:332:11: replace / with % in gathered_over
 crates/rheon-core/src/holt.rs:332:11: replace / with * in gathered_over
 crates/rheon-core/src/holt.rs:332:13: delete - in gathered_over
@@ -41,7 +40,6 @@ crates/rheon-core/src/holt.rs:351:27: replace / with * in slopes_gathered_over
 crates/rheon-core/src/holt.rs:658:9: replace Holt::mark_slopes_by_rows with ()
 crates/rheon-core/src/holt.rs:660:38: replace > with == in Holt::mark_slopes_by_rows
 crates/rheon-core/src/holt.rs:660:38: replace > with < in Holt::mark_slopes_by_rows
-crates/rheon-core/src/holt.rs:660:38: replace > with >= in Holt::mark_slopes_by_rows
 crates/rheon-core/src/holt.rs:661:39: replace == with != in Holt::mark_slopes_by_rows
 crates/rheon-core/src/holt.rs:664:45: delete - in Holt::mark_slopes_by_rows
 crates/rheon-core/src/holt.rs:670:35: replace > with == in Holt::mark_slopes_by_rows

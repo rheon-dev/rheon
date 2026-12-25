@@ -35,3 +35,17 @@ line_has = "(1..self.y.len()).any(|i| self.phase[i] == self.phase[i - 1] && self
 columns = [90]
 why = """as above: `<=` rebuilds where `<` would not, and `join`'s own `<` \
 keeps the rows apart"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt.rs"
+function = "gathered_over"
+mutation = "replace < with <="
+line_has = "let step = if x < f64::MIN_POSITIVE {"
+why = """at `x = f64::MIN_POSITIVE` both forms give 1: `-expm1(-x)` is `x` there"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt.rs"
+function = "Holt::mark_slopes_by_rows"
+mutation = "replace > with >="
+line_has = "if self.gain_w[j][1] > 0.0 {"
+why = """restore refuses a trend weight of 0 (`fixed_shape_ok`) before this runs, its only caller"""
