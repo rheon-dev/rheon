@@ -109,3 +109,33 @@ fn the_jacobian_is_the_derivative_of_the_map() {
     check::<true>();
     check::<false>();
 }
+
+/// The family's reads in scipy's coordinates: the two tails sum to 1, the
+/// log density is the logarithm of the distribution function's slope, and the
+/// scores are its derivatives in the four parameters.
+#[test]
+fn the_familys_density_scores_and_tails_agree() {
+    let theta = [0.4, -0.3, 0.6, 0.2];
+    let h = 1e-5;
+    for y in [-2.0, -0.1, 0.4, 0.9, 3.0] {
+        let (ll, sc) = NigFree::eval_natural(y, &theta);
+        let (f, s) = NigFree::cdf_sf_natural(y, &theta);
+        assert!(
+            (f + s - 1.0).abs() < 1e-12 && f > 0.0 && s > 0.0,
+            "{y}: {f} {s}"
+        );
+        let slope = (NigFree::cdf_sf_natural(y + h, &theta).0
+            - NigFree::cdf_sf_natural(y - h, &theta).0)
+            / (2.0 * h);
+        assert!((libm::log(slope) - ll).abs() < 1e-6, "{y}: {slope} {ll}");
+        for i in 0..4 {
+            let at = |d: f64| {
+                let mut t = theta;
+                t[i] += d;
+                NigFree::eval_natural(y, &t).0
+            };
+            let want = (at(h) - at(-h)) / (2.0 * h);
+            assert!((sc[i] - want).abs() < 1e-6, "{y} {i}: {} {want}", sc[i]);
+        }
+    }
+}
