@@ -296,9 +296,14 @@ kind = "rounding"
 why = """the two part only where `4 c / y` is past the doubles and `8 (1 + 2c) c y` is not (a \
 target under `c` over 4e307), where the mutant takes the form divided by `1 + 2c`, of the same \
 quadratic: over 20000 drawn rows (`c` from 5e-324 to 1e308) the two differ by at most 3 ulps \
-where the plain form's products are normal doubles, and where `8 (1 + 2c) c y` or `4 c y` is \
-subnormal it is the plain form that loses bits (up to 12% of `u`, at `u` near 2e-162, whose \
-mean `u²` is the least subnormal) and the divided one that holds to 4e-16"""
+where the plain form's products are normal doubles; where `8 (1 + 2c) c y` or `4 c y` is \
+subnormal it is the plain form that loses bits and the divided one that holds to 5e-16: up to \
+43% of `u` where both find a root, and at `u` near 1e-162, whose mean `u²` is at the least \
+subnormal (`c y` a few least doubles), the two can part on whether there is a root at all, the \
+divided one as the exact `u²` rounds: eta 0, c 0.015144036067626406, y 1e-322 has none as \
+written (`u` = 1.5255e-162, whose square is 0) and 1.7044e-162 in the mutant; eta \
+-4.037328178137272e-180, c 0.014552811125572242, y 4.4e-323 has 2.2228e-162 as written and \
+none in the mutant (exact 1.1214e-162, whose square is 0)"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/glm/prox.rs"
@@ -309,8 +314,9 @@ columns = [33, 49]
 kind = "rounding"
 why = """the two part only where `α y` or `α μ` is 1 to the bit, where the two forms of the \
 deviance are one value: at α of 1/8 to 8 and `y/μ` or `μ/y` from 1.1 to 1e6 they differ by at \
-most 7.3e-14 of `d`; with α from 1e-100 to 1e100 and `y` near `μ`, by up to 2.7e-10 of the two \
-terms' size, the mutant's form, which cancels `y ln(y/μ)` exactly, the closer"""
+most 2e-13 of `d` (the original's error, near a ratio of 1.1; α 4, y 0.25, μ 0.27578293770650014 is \
+1.5e-13); with α from 1e-100 to 1e100 and `y` within a tenth of `μ`, by at most 8 ulps of `y`, \
+the mutant's form, which cancels `y ln(y/μ)` exactly, the closer"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/glm/prox.rs"
@@ -321,4 +327,7 @@ columns = [26]
 kind = "rounding"
 why = """`q < 0` never holds, so the mutant takes `ln y − ln μ` everywhere past half of `μ`: \
 over draws of α in 1e±4, `y` and `μ` in 1e-4 to 1e8 and in 1e±300, `d` differs from the \
-original's by at most 1.3e-14 of itself (108 ulps)"""
+original's by at most 1.2e-12 of itself, and by at most 3.9e-14 with `y` and `μ` in 1e-4 to \
+1e8 (α 32.88082694812121, y 1.3609625695472132e277, μ 9.002523572102242e276 is 1.1e-12; α \
+1.7924944207143537e-4, y 35620151.44206944, μ 23471624.324904107 is 3.4e-14): `ln y − ln μ` \
+keeps an ulp of the logs, up to 1.1e-13, where `d` is near `0.19 / α`, just past `y/μ` of 1.5"""

@@ -138,7 +138,8 @@ fn nb_deviance(alpha: f64, y: f64, mu: f64) -> f64 {
 /// subnormal, whose `ln` has only the digits the subnormal holds (α 1e25,
 /// y 1e-15, μ 1e307 reads 1.480889e-22 for 1.480865e-22), and an `α y` past the
 /// doubles with `α μ` past them, where `(μ−y)/μ/(α y)` is 0 (α 2.3e26,
-/// y 1.4e298, μ 9e287 reads −2.05e-25 for 1.34e-16).
+/// y 1.4e298, μ 9e287 reads −2.05e-25 for 1.34e-16). No row here is of either
+/// kind: both are a task of their own, and the code is left as it is.
 #[test]
 fn the_negative_binomial_deviance_holds_near_the_mean_and_far_below_it() {
     // `y` near `μ`: a `μ` of 1e10, where the two logs part by the whole of `d`.
@@ -246,7 +247,8 @@ fn the_root_far_below_is_the_lesser_root_of_its_quadratic() {
 
 /// **`y / s` is lost in the scale where it is under `10^16` of the least normal
 /// double**, 0 included: there `t = u / s` has too few digits for a crossing
-/// beside it.
+/// beside it. The floor here is the code's own expression, so this holds the
+/// constant and the strict `<`, and no behaviour of a root.
 #[test]
 fn a_target_is_lost_in_scale_below_its_floor_alone() {
     let floor = f64::MIN_POSITIVE * 1e16;
