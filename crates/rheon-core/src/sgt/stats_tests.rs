@@ -506,3 +506,27 @@ fn a_p_value_at_the_level_is_no_change() {
     assert!(!a.differs(&b, welch));
     assert!(a.differs(&b, welch.next_up()));
 }
+
+/// A side of no rows is passed over before its step is read: one that is no
+/// number changes nothing.
+#[test]
+fn an_empty_sides_step_is_never_read() {
+    let two = fed(&[(1.0, 1.0, 1.0), (3.0, 1.0, 1.0)]);
+    let want = GradHessStats::slope_f(&[(two, 1.0)], 0.0);
+    assert!(want.is_some());
+    let none = (GradHessStats::default(), f64::INFINITY);
+    assert_eq!(GradHessStats::slope_f(&[none, (two, 1.0)], 0.0), want);
+    assert_eq!(GradHessStats::slope_f(&[(two, 1.0), none], 0.0), want);
+}
+
+/// Weights so uneven that Kish's count rounds to 1 are one effective row, and
+/// no variance is read from them.
+#[test]
+fn a_count_that_rounds_to_one_row_has_no_f() {
+    let heavy = fed(&[(1.0, 1.0, 1.0)]);
+    let light = fed(&[(5.0, 1.0, 1e-20)]);
+    let n = (1.0 + 1e-20_f64) * (1.0 + 1e-20) / (1.0 + 1e-40);
+    assert_eq!(n, 1.0);
+    let sides = [(heavy, 1.0), (light, -1.0)];
+    assert_eq!(GradHessStats::slope_f(&sides, 0.0), None);
+}
