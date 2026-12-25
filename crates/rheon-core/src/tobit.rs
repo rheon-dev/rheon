@@ -1643,3 +1643,6 @@ mod row_tests;
 
 #[cfg(test)]
 mod restore_tests;
+
+#[cfg(test)]
+mod config_tests;
