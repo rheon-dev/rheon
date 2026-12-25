@@ -148,3 +148,17 @@ fn a_neighbour_far_past_the_values_near_0_still_counts() {
     assert!((under - want).abs() < 1e-12, "{under} {want}");
     assert!((under + over - 1.0).abs() < 1e-12);
 }
+
+/// Once a row's weight lies nearer 0 than a value, it is whole on its side and
+/// its neighbours are not read: with rows of one weight and a row's weight of
+/// one of them, only the value nearest 0 is.
+#[test]
+fn only_values_within_a_rows_weight_of_0_read_their_neighbours() {
+    let before = SPREAD_ASKED.with(Cell::get);
+    let r = [-1.0, 3.0, -6.0, 8.0, -10.0, 12.0];
+    let (under, over) = either_side_of_0(&r, &[1.0; 6], 1.0, 1.0);
+    assert_eq!(SPREAD_ASKED.with(Cell::get) - before, 1);
+    // The nearest to -1 is 3, 4 off: a quarter of it is over 0, and with that
+    // the value nearest 0 is a row's weight exactly.
+    assert_eq!((under, over), (2.75, 3.25));
+}

@@ -216,6 +216,8 @@ thread_local! {
     /// The reads on this thread whose weights were taken in units of the
     /// heaviest.
     static RESCALED: Cell<usize> = const { Cell::new(0) };
+    /// The values on this thread whose neighbours were read for their spread.
+    static SPREAD_ASKED: Cell<usize> = const { Cell::new(0) };
 }
 
 /// The level of the rows a refit holds, at the coefficients `b` (the module
@@ -410,6 +412,8 @@ impl Side {
 /// weight at other values, or of all there is, where it reaches 0; `None`
 /// where it does not, and where there is no other.
 fn apart(own: &Side, other: &Side, at_0: f64, i: usize, row: f64) -> Option<f64> {
+    #[cfg(test)]
+    SPREAD_ASKED.with(|n| n.set(n.get() + 1));
     let x = own.rows[i].0;
     let (inner, outer) = (own.before[i], own.before[i + 1]);
     // The weight and its distances summed, over the values before `a` on this

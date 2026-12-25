@@ -103,3 +103,11 @@ line_has = "if one > most {"
 kind = "loop"
 why = """where one value holds exactly the heaviest weight, `one == most` sets \
 `most` to what it was and reads again, for ever"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/robust/quantile_level.rs"
+function = "either_side_of_0"
+mutation = "replace > with >="
+line_has = "if one > most {"
+kind = "loop"
+why = "as `replace > with ==` on this line"
