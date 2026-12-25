@@ -1619,7 +1619,8 @@ functions or window operators, outside the `Moves:` grammar.
   `155 + 8 k`); with two the leaf's score tells it. The step's choice costs 4%
   of a row's instructions with two classes (2,200 to 2,291) and 3 to 12% with
   three to five (6,053 to 6,754 at three, 9,078 to 9,331 at five, at the
-  default `lambda_value`).
+  default `lambda_value`). In time through the bank on arm64, with four
+  features, that is 2% with two classes, 14% with three and 10% with five.
 
   No output turns on a unit. Rows are counted by Kish's `W^2 / sum(w^2)`,
   so a factor on the weights changes nothing; `gamma` is counted in the
@@ -2538,8 +2539,10 @@ functions or window operators, outside the `Moves:` grammar.
     by 1e-3 of itself at 5 spreads and by 3% at 6, and had the wrong sign and size
     from 8. It is right to 1e-6 of a spread now, for a bin of any width
     that holds any of the law.
-  - On the streams above every family serves from row 58 to 90, and follows the
-    shift to scipy's fit of the same weighted rows.
+  - On the streams above every family serves from row 58 to 90. After the shift
+    it withholds (`not_converged`) for 1,100 to 1,300 rows at a half-life of
+    200, as at a level of 50 spreads in 2.2.0, and then its quantiles are within
+    0.03 standard deviations of scipy's fit of the same weighted rows.
   - *Saved states* load as before and go on to the bit where the first 81 bins
     hold the law and, for `gamma`, no bin that holds any of the law to 1e-15 is over
     `4 / sqrt(a)` wide in `ln(y - floc)`. That is four spreads at the mean and
@@ -2551,11 +2554,11 @@ functions or window operators, outside the `Moves:` grammar.
     started now can differ from a former one by up to 1e-6 of itself (4.5e-8
     in a parameter, measured) where the start tried a wide law on its way.
   - A `gamma` row under a `resolution` costs more where the fit served before:
-    75 to 90 microseconds at a level of 50 spreads, where the information's sum
-    reads the bins under the law at more panels. At a shape near the box's edge
-    of 1e6, where 2.2.0 served nothing, a row costs 316 microseconds, most of it
-    the row's own incomplete gamma. `lognormal` and `weibull` rows cost the same
-    or less.
+    75 to 90 microseconds at a level of 50 spreads on x86-64 and 31 to 35 on
+    arm64, where the information's sum reads the bins under the law at more
+    panels. At a shape near the box's edge of 1e6, where 2.2.0 served nothing,
+    a row costs 316 microseconds and 72, most of it the row's own incomplete
+    gamma. `lognormal` and `weibull` rows cost the same or less.
   Moves: `dist_fit.*` with a `resolution`, in these three families.
 
 - **A windowed `ewm_moments` under `label_clock` loads every state it
