@@ -654,3 +654,27 @@ line_has = """
         if !(o.n > 0.0 && w2c > 0.0) {"""
 columns = [18]
 why = """a class without weight and with squares has `n_c = 0`, and adds 0 times a finite difference to `ss_b`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
+function = "clip_to_nonzero_span"
+mutation = "replace < with <="
+line_has = "if dx * dx * w < near && is_exact(near) && s > 8.0 * f64::MIN_POSITIVE * w && mean.abs() < 1e300"
+columns = [20]
+why = """at `dx² w == near` exactly the exact path returns `x` too: the span is at least `4 sqrt(s / w)` and `|dx|` is inside that by a relative 5e-13, the variance a normal number where the rest of the condition holds, and `mean ± half` rounded to a double cannot pass the double `x` that lies inside it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
+function = "clip_to_nonzero_span"
+mutation = "replace > with >="
+line_has = "if dx * dx * w < near && is_exact(near) && s > 8.0 * f64::MIN_POSITIVE * w && mean.abs() < 1e300"
+columns = [50]
+why = """at `s == 8 MIN w` exactly the exact path returns `x` too: the variance is at least `s / w = 8 MIN`, a normal number, and `x` is inside `4 sqrt(s / w)` of the mean, so inside the span"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hoeffding_tree_classifier/split.rs"
+function = "clip_to_nonzero_span"
+mutation = "replace < with <="
+line_has = "if dx * dx * w < near && is_exact(near) && s > 8.0 * f64::MIN_POSITIVE * w && mean.abs() < 1e300"
+columns = [94]
+why = """at `|mean| = 1e300` either `x` is the mean, which the exact clamp returns, or `(x − mean)²` overflows and is not below `near`"""
