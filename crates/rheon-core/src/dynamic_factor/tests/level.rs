@@ -672,15 +672,15 @@ fn a_start_needs_more_than_its_threshold_of_residual_degrees_of_freedom() {
     let s = Shape::new(n, r, p, true);
     let prm = given(n, r, p, true, 101);
     let rows = buffer(&simulate(&prm, &s, 40, 0.0, 102));
-    let acc = start::fit(&s, &rows, 1, start::MIN_RESIDUAL_DOF).expect("an ordinary buffer");
+    let acc = start::fit(&s, &rows, start::MIN_RESIDUAL_DOF).expect("an ordinary buffer");
     // Every row weighs 1, so Kish's count is the rows'.
     let dof = acc.stats.least_dof();
     assert!(dof > 10.0, "{dof}");
     // The same fit at a threshold just under what it has, at it, and over.
-    assert!(start::fit(&s, &rows, 1, dof * (1.0 - 1e-12)).is_ok());
+    assert!(start::fit(&s, &rows, dof * (1.0 - 1e-12)).is_ok());
     for min in [dof, dof * (1.0 + 1e-12)] {
         assert!(matches!(
-            start::fit(&s, &rows, 1, min),
+            start::fit(&s, &rows, min),
             Err(start::Held::FittedExactly)
         ));
     }
@@ -689,8 +689,8 @@ fn a_start_needs_more_than_its_threshold_of_residual_degrees_of_freedom() {
         .chunks(n + start::ROW_HEAD)
         .flat_map(|x| [10.0].into_iter().chain(x[1..].iter().copied()))
         .collect();
-    assert!(start::fit(&s, &heavy, 1, dof * (1.0 - 1e-9)).is_ok());
-    assert!(start::fit(&s, &heavy, 1, dof * (1.0 + 1e-9)).is_err());
+    assert!(start::fit(&s, &heavy, dof * (1.0 - 1e-9)).is_ok());
+    assert!(start::fit(&s, &heavy, dof * (1.0 + 1e-9)).is_err());
 }
 
 #[test]

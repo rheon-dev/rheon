@@ -417,7 +417,7 @@ fn a_row_whose_var_is_not_stable_moves_nothing_past_its_sums() {
 /// A panel whose series 3 is the factor itself to 1e-3 on the start's 16
 /// rows and an ordinary series after, the 16 rows as a start's buffer, and
 /// the start those rows give with no floor on its degrees of freedom.
-fn trapped(phi: f64, seed: u64) -> (Panel, Vec<f64>, start::Accepted) {
+fn trapped(phi: f64, seed: u64) -> (Panel, Vec<f64>, start::Fitted) {
     // The factor: a ninth series that is nothing else.
     let mut wide = panel(9, 1, &[phi], 6000, seed);
     wide.prm.loadings[8] = 1.0;
@@ -440,7 +440,7 @@ fn trapped(phi: f64, seed: u64) -> (Panel, Vec<f64>, start::Accepted) {
         .iter()
         .flat_map(|y| [1.0, 1.0, 0.0].into_iter().chain(y.iter().copied()))
         .collect();
-    let acc = start::fit(&s, &rows, 1, f64::NEG_INFINITY).expect("the trapped start");
+    let acc = start::fit(&s, &rows, f64::NEG_INFINITY).expect("the trapped start");
     (Panel { s, prm, ys }, rows, acc)
 }
 
@@ -495,7 +495,7 @@ fn a_start_that_spends_its_factor_on_one_series_waits() {
         let (panel, rows, acc) = trapped(phi, seed);
         assert!(acc.stats.least_dof() < 1.5, "{}", acc.stats.least_dof());
         assert!(matches!(
-            start::fit(&panel.s, &rows, 1, start::MIN_RESIDUAL_DOF),
+            start::fit(&panel.s, &rows, start::MIN_RESIDUAL_DOF),
             Err(start::Held::FittedExactly)
         ));
         // The model reads the same threshold: it starts at a later try, with
@@ -561,11 +561,11 @@ fn a_model_starts_on_either_side_of_four_degrees_of_freedom_as_the_rule_says() {
             .iter()
             .flat_map(|y| [1.0, 1.0, 0.0].into_iter().chain(y.iter().copied()))
             .collect();
-        let Ok(acc) = start::fit(&panel.s, &rows, 1, f64::NEG_INFINITY) else {
+        let Ok(acc) = start::fit(&panel.s, &rows, f64::NEG_INFINITY) else {
             continue;
         };
         let dof = acc.stats.least_dof();
-        let held = start::fit(&panel.s, &rows, 1, start::MIN_RESIDUAL_DOF).is_err();
+        let held = start::fit(&panel.s, &rows, start::MIN_RESIDUAL_DOF).is_err();
         assert_eq!(held, dof <= 4.0, "seed {seed}: {dof}");
         if held {
             under = under.max(dof);
