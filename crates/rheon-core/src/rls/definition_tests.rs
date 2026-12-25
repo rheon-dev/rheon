@@ -71,8 +71,10 @@ fn close(got: &[f64], want: &[f64], tol: f64, what: &str) {
     }
 }
 
-/// The prior is sized at the mean weight of the rows learned, after every row,
-/// as that mean rises and falls.
+/// The prior is sized at the mean weight of the rows learned as that mean
+/// rises and falls. The rule re-sizes it only where it is off by more than a
+/// share of the noise; on this stream, at `δ = 100`, every row is past that,
+/// the closest by 25 times, so the fit is the definition's after every row.
 #[test]
 fn the_prior_follows_the_rows_mean_weight_up_and_down() {
     let mut m = Rls::new(cfg(DELTA)).unwrap();
@@ -144,7 +146,7 @@ fn the_solves_read_the_factor() {
     let h = m.solve_gram_in(&z, &mut v, &mut u).expect("full rank");
     close(&[h], &[oracle::quad_form(&a, &z)], 1e-12, "h");
     close(&u, &oracle::solve(&a, &z), 1e-12, "u");
-    // The middle and last directions have no pivot.
+    // The last direction has no pivot.
     let mut m = Rls::new(RlsCfg {
         n_features: 1,
         coef_prior: None,
@@ -333,4 +335,27 @@ fn a_step_that_forgets_the_only_row_reads_no_leverage() {
     let (mut h, mut g, mut d) = (Vec::new(), Vec::new(), Vec::new());
     assert!(m.row_gram_leverage_into(&[1.0, 1.0], 1e30, true, &mut h, &mut g, &mut d));
     assert!(h.iter().chain(&g).chain(&d).all(|v| v.is_nan()), "{g:?}");
+}
+
+/// A re-size whose strength is 0 in the doubles is not made, and the prior
+/// keeps the size it had. Two rows learned late, each counting for almost
+/// nothing: the first sizes the prior at its own weight, `1e100`; the second,
+/// one half-life on, takes the mean down to about `1e85`. The re-size is due,
+/// but `δ T`, the smallest double halved, is 0.
+#[test]
+fn a_re_size_of_no_strength_leaves_the_prior_s_size() {
+    let mut c = cfg(f64::from_bits(1));
+    c.coef_prior = None;
+    c.decay = Decay::Halflife(1.0);
+    let mut m = Rls::new(c).unwrap();
+    let late = |m: &mut Rls, own: f64, age: f64, d_clock: f64| {
+        m.hold_row_age(age, 1000.0);
+        m.step(&[0.5, 1.0], &[Some(1.0)], d_clock, own * age);
+    };
+    late(&mut m, 1e100, 1e-310, 0.0);
+    assert_eq!(m.prior_unit().1, 1e100);
+    late(&mut m, 1e85, 1e-295, 1.0);
+    let (mean, sized) = m.prior_unit();
+    assert!((1e84..1e86).contains(&mean), "{mean:e}");
+    assert_eq!(sized, 1e100);
 }

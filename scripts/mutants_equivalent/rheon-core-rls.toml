@@ -54,17 +54,6 @@ not 0, so `rii` is not 0 there and `>= 0` admits what `> 0` does"""
 file = "crates/rheon-core/src/rls.rs"
 function = "Rls::resize"
 mutation = "replace > with >="
-line_has = "if !(root > 0.0 && root.is_finite()) {"
-columns = [19]
-why = """they differ at `delta_r == 0` only, which its one caller cannot pass: \
-`resize_due` holds `sqrt(delta) t |m - sized| / m` above `1e-3 sqrt(rows)`, so \
-`t` and `m - sized` are not 0, and their product with `delta` is far above the \
-smallest double at any weight and `delta` a double holds"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/rls.rs"
-function = "Rls::resize"
-mutation = "replace > with >="
 line_has = "if delta_r > 0.0 {"
 why = """`delta_r == 0` has returned at the test on its root"""
 
@@ -74,4 +63,4 @@ function = "Rls::solve_gram_in"
 mutation = "replace + with *"
 line_has = "for (j, &uj) in u.iter().enumerate().take(k).skip(i + 1) {"
 why = """the one term added, `j == i`, is `r_ii u_i` with `u_i` still the 0 the \
-list was cleared to"""
+list was cleared to and `r_ii` finite, as the factor is"""
