@@ -323,6 +323,15 @@ fn a_row_whose_steps_converge_is_not_bracketed() {
     ] {
         let (e, _, n) = mode_and_brackets(case.clone());
         assert_eq!(n, 0, "eta {} -> {e}", case.eta);
+        // The score [`Case::slope`] writes out is the log link's.
+        if case.obs.link == KalmanLink::Log {
+            let h = 1e-6 * (1.0 + e.abs());
+            assert!(
+                case.slope(e - h) < 0.0 && case.slope(e + h) > 0.0,
+                "eta {}: {e}",
+                case.eta
+            );
+        }
     }
 }
 
@@ -345,7 +354,8 @@ fn assert_first_minimum(case: &Case, e: f64) {
 }
 
 /// Where an objective has two minima, the search ends at the one first
-/// downhill of the prior, however far the other lies and however much lower.
+/// downhill of the prior on these rows, though the other lies far off and
+/// lower.
 #[test]
 fn a_row_with_two_minima_ends_at_the_one_first_downhill() {
     let gaussian = obs(KalmanFamily::Gaussian, KalmanLink::Log, None);
@@ -387,4 +397,35 @@ fn a_row_with_two_minima_ends_at_the_one_first_downhill() {
     });
     assert!(delta < 1.0, "{delta}");
     assert_first_minimum(&case, case.eta + delta);
+}
+
+/// Where the objective still falls at the clip, by however little, the mode
+/// is on it and flat, so the row keeps the variance it has.
+#[test]
+fn a_mode_on_the_clip_by_a_little_slope_is_flat() {
+    let gamma = obs(KalmanFamily::Gamma, KalmanLink::Log, None);
+    let gaussian = obs(KalmanFamily::Gaussian, KalmanLink::Log, None);
+    for case in [
+        Case::new(
+            gamma,
+            8.0,
+            1_685.003_592_547_624,
+            11_976_459_654_182.332,
+            1.0,
+            9.200_868_699_614_76,
+        ),
+        Case::new(
+            gaussian,
+            29.0,
+            211.0,
+            85_495_836_538_594.92,
+            1.0,
+            1.682_776_990_399_864_8e29,
+        ),
+    ] {
+        assert!(case.slope(ETA_CLIP) < 0.0, "{}", case.eta);
+        let (e, flat, _) = mode_and_brackets(case.clone());
+        assert!((e - ETA_CLIP).abs() < 1e-12, "{}: {e}", case.eta);
+        assert!(flat, "{}", case.eta);
+    }
 }

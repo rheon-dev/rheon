@@ -332,17 +332,7 @@ line_has = """if !(lo < eta + cand && eta + cand < hi) {"""
 columns = [25, 52]
 kind = "tie"
 why = """a step ending exactly on a bound of the clip: held there or not, it is the same
-point; no row of 1.2e6 random ones reached it"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/kalman/nonlinear.rs"
-function = "RowPosterior<'_>::mode"
-mutation = "replace - with +"
-line_has = """t_cand = (cand - delta) / step;"""
-columns = [36]
-kind = "below-error"
-why = """the share of the step a held point is read as sets only the decrease asked of
-it: 1 of 1.2e6 random rows parts, its index by 1.1e-10 of 1 + |index|"""
+point, `edge` then set one step later; no row of 1.2e6 random ones reached it"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/kalman/nonlinear.rs"
@@ -351,9 +341,9 @@ mutation = "replace * with /"
 line_has = """let mut width = f64::EPSILON.sqrt() * (1.0 + (eta + delta).abs());"""
 columns = [45]
 kind = "rounding"
-why = """the first width sets only where the bisection starts, which ends on a
-neighbouring double where the slope's last bits disagree: at most 1.1e-11 of
-1 + |index| apart, 57 of 1.2e6 random rows"""
+why = """the first width sets where the bisection starts: at most 1.1e-11 of
+1 + |index| apart over 1.2e6 random rows, 57 of which part. Where the slope touches 0
+within its rounding, another width may end at another point where it does"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/kalman/nonlinear.rs"
@@ -362,8 +352,9 @@ mutation = "replace + with -"
 line_has = """let mut width = f64::EPSILON.sqrt() * (1.0 + (eta + delta).abs());"""
 columns = [59]
 kind = "rounding"
-why = """`|eta - delta|` changes only the first width of a bracket: at most 1.1e-11 of
-1 + |index| apart, 64 of 1.2e6 random rows"""
+why = """`|eta - delta|` changes the first width of a bracket: at most 1.1e-11 of
+1 + |index| apart over 1.2e6 random rows, 64 of which part. Where the slope touches 0
+within its rounding, another width may end at another point where it does"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/kalman/nonlinear.rs"
@@ -372,8 +363,9 @@ mutation = "replace + with *"
 line_has = """let mut width = f64::EPSILON.sqrt() * (1.0 + (eta + delta).abs());"""
 columns = [59]
 kind = "rounding"
-why = """`|eta * delta|` changes only the first width of a bracket: at most 1.1e-11 of
-1 + |index| apart, 52 of 1.2e6 random rows"""
+why = """`|eta * delta|` changes the first width of a bracket: at most 1.1e-11 of
+1 + |index| apart over 1.2e6 random rows, 52 of which part. Where the slope touches 0
+within its rounding, another width may end at another point where it does"""
 
 [[tolerated]]
 file = "crates/rheon-core/src/kalman/nonlinear.rs"
