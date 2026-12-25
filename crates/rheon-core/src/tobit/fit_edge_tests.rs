@@ -130,13 +130,13 @@ fn the_frozen_rows_add_their_quadratic_its_gradient_and_its_information() {
         let barrier = if i == 2 { n / theta } else { 0.0 };
         let want = alone.grad[i] + score[i] - g_psi[i] + barrier;
         assert!((wk.grad[i] - want).abs() <= 1e-13, "grad {i}");
-        for m in 0..=i {
+        for (m, g) in full[i].iter().enumerate().take(i + 1) {
             let barrier = if i == 2 && m == 2 {
                 n / (theta * theta)
             } else {
                 0.0
             };
-            let want = alone.info[at(i, m)] + full[i][m] + barrier;
+            let want = alone.info[at(i, m)] + g + barrier;
             assert!((wk.info[at(i, m)] - want).abs() <= 1e-13, "info {i} {m}");
         }
     }
