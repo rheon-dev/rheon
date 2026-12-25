@@ -1751,6 +1751,11 @@ functions or window operators, outside the `Moves:` grammar.
   The larger one is the right one: on independent rows it freezes at an error
   of 0.20 to 0.22 where 0.25 is asked, and the mean at 0.26 to 0.29.
 
+- **`hmm` refuses a `covariance_prior` beside a `target` when it has no
+  features** (PLAN 1044; a `target` is new since 2.2.0). The refusal was
+  written, but the check of the prior's size went on, divided by the number of
+  features and crashed.
+
 - **`lasso` reaches its optimum on correlated features, at every penalty**
   (PLAN 908, SLV-02). Coordinate descent closes on the optimum by a factor a
   sweep that the features' correlation sets. Where 50 features share a factor
