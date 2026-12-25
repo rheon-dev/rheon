@@ -222,6 +222,10 @@ fn events(out: &DataFrame, event: Event) -> Vec<usize> {
                             .f64()
                             .unwrap()
                             .iter()
+                            // The slopes: `quantile`'s intercept takes in the
+                            // level it is served with while it warms up, which
+                            // moves with each residual and not with a solve.
+                            .skip(1)
                             .map(|v| v.map_or(u64::MAX, f64::to_bits))
                             .collect()
                     })

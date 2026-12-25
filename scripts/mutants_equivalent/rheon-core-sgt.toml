@@ -52,3 +52,67 @@ function = "<impl BinStats for GradStats>::take"
 mutation = "replace > with >="
 line_has = "if !(w > 0.0 && sq >= f64::MIN_POSITIVE && w2.is_finite() && g.is_finite()) {"
 why = """at `w = 0` or `-0` the square is 0, below the least normal double, and the row is refused by the next test all the same"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgt.rs"
+function = "SgtTree::has_shape"
+mutation = "replace || with &&"
+line_has = "if nl == 0 || nl != nb + 1 {"
+why = """the walk below visits one leaf more than it visits branches and none twice, and ends by requiring all `nb` branches and all `nl` leaves visited, which fails for any other count; with no leaf the first leaf link is out of range"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgt/classifier.rs"
+function = "SgtClassifierCfg::validate"
+mutation = "replace > with >="
+line_has = "let min_b = if self.n_features > 0 && self.n_classes >= 2 && self.max_bins >= 2 {"
+why = """the two differ only at no feature, where the check that reads the least state is itself made only above 0 features"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgt/classifier.rs"
+function = "sigmoid"
+mutation = "replace > with =="
+line_has = "if z > 709.0 {"
+why = """above 709 `e^-z` is under 1.2e-308, so `1 / (1 + e^-z)` is 1 to the bit, what the short cut returns"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgt/classifier.rs"
+function = "sigmoid"
+mutation = "replace > with >="
+line_has = "if z > 709.0 {"
+why = """at 709 `e^-z` is 1.2e-308, so `1 / (1 + e^-z)` is 1 to the bit, what the short cut returns"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgt/classifier.rs"
+function = "softmax_into"
+mutation = "replace > with >="
+line_has = "if z > mx {"
+why = """a logit equal to the greatest so far stores the same value"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgt/classifier.rs"
+function = "softmax_into"
+mutation = "replace && with ||"
+line_has = "if sum > 0.0 && sum.is_finite() {"
+why = """the sum is at least the 1 of the greatest logit, or NaN where a logit is no finite number: both sides of the test agree on each"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgt/classifier.rs"
+function = "softmax_into"
+mutation = "replace > with >="
+line_has = "if sum > 0.0 && sum.is_finite() {"
+why = """the sum is at least 1 or NaN, never 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgt/classifier.rs"
+function = "SgtClassifier::parse_label"
+mutation = "replace || with &&"
+line_has = "if !v.is_finite() || v < 0.0 {"
+why = """a label that is negative or not finite fails the next test too: `v as usize` is 0 or the largest, neither equal to it as a double"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/sgt/regressor.rs"
+function = "SgtRegressorCfg::validate"
+mutation = "replace > with >="
+columns = [40]
+line_has = "let min_b = if self.n_features > 0 && self.n_targets > 0 && self.max_bins >= 2 {"
+why = """`n_features >= 0` holds for every `usize`, so the mutant also computes `min_state_bytes` for no feature; that arithmetic saturates and cannot panic, and its value is read only in `validate_sgt_common`'s byte check, which asks `n_features > 0` itself"""

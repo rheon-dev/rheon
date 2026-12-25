@@ -2,8 +2,9 @@
 //! moments (docs/ENHANCEMENTS.md E39; docs/PLAN.md task 27). One
 //! [`EwCov`] accumulator per class holds the EW mean and centered co-moments
 //! of the rows labelled with it, and a row is scored — before it is learned —
-//! by the posterior of every class under a Gaussian with those moments, in
-//! one of three covariance shapes: `full` (quadratic discriminant analysis),
+//! by the posterior of every class under the density its rows predict for the
+//! next one, a multivariate t that is the Gaussian at those moments once they
+//! hold many rows ([`predictive`]), in one of three covariance shapes: `full` (quadratic discriminant analysis),
 //! `shared` (linear discriminant analysis, the classes pooled) or `diagonal`
 //! (Gaussian naive Bayes).
 //!
@@ -11,11 +12,19 @@
 //! class c     μ_c, C_c = EW mean and centered co-moments of the rows labelled c
 //!             n_c = their EW weight,  π_c = n_c / Σ_c' n_c'
 //! ridge       r_c = precision_prior · s_c    (s_c: the class's decaying prior scale)
+//! rows        n̂_c = n_c² / Σ w²,  N the same over every class's rows (Kish)
+//! share       π̃_c = (N π_c + 1/C) / (N + 1)
 //! full        M_c = C_c + r_c I
 //! shared      M   = Σ_c π_c (C_c + r_c I)    (one factorization scores every class)
 //! diagonal    M_c = diag(v_ci + r_c),  v_ci = C_c[i, i]
-//! score       ℓ_c = ln π_c − ½ ln det M_c − ½ (x − μ_c)ᵀ M_c⁻¹ (x − μ_c)    n_c > 0
-//!             ℓ_c = −∞                                                          n_c = 0
+//! prior       h = k + 2,  P = (N M + h diag M) / (N + h)
+//!             τ_c = e^u at  n̂_c t_c e^−u − (n̂_c − 1) − 3u = 0,
+//!             t_c = mean_i v_ci / Σ_c' π_c' v_c'i
+//! density     full      ν = n̂_c + 2,        S_c = (n̂_c M_c + h τ_c P)/ν · (1 + 1/n̂_c)
+//!             shared    ν = N − Σ_c π_c N/n̂_c + 3,  S_c = (N + h) P/ν · (1 + 1/n̂_c)
+//!             diagonal  `full` at k = 1 (h = 3), a feature at a time
+//! score       ℓ_c = ln π̃_c + ln t_ν(x; μ_c, S_c)         n_c > 0
+//!             p_c = π̃_c exactly                          n_c = 0
 //! outputs     p_c = softmax(ℓ)_c,   class = argmax_c p_c    (first maximum wins)
 //! learn       C_y ← update(x, lam, w);  every other class decays by lam
 //!             n_eff ← lam · n_eff + w    on every accepted row, labelled or not
@@ -29,8 +38,12 @@
 //! the clock and the feature history, so `min_weight` means the same number
 //! of rows here as everywhere else. The class weights `n_c` count only the
 //! labelled rows and are what the priors `π_c` are read from; a class no row
-//! has carried yet has posterior exactly zero, and until some row has, every
-//! output is null.
+//! has carried yet has its share alone, a part `1/C` of one row's, and until
+//! some row has, every output is null.
+//!
+//! Under `reg_param` or `var_smoothing`, scikit-learn's estimators, the score
+//! is its plug-in Gaussian, `ℓ_c = ln π_c − ½ ln det M_c − ½ (x − μ_c)ᵀ M_c⁻¹
+//! (x − μ_c)`, and a class not yet seen has posterior zero.
 //!
 //! Under the `diagonal` shape a class keeps its variances alone
 //! ([`EwCovDiag`]), `O(k)` a row and held where a whole matrix is `O(k²)`:
@@ -598,7 +611,8 @@ struct ScoreWork {
     dev: Vec<f64>,
     cu: Vec<f64>,
     /// A discrete likelihood's row as its classes learn it, and the
-    /// complement's class sums ([`naive_bayes`]).
+    /// complement's class sums ([`naive_bayes`]); under the predictive
+    /// densities, the classes' sizes.
     nb_x: Vec<f64>,
     nb_sums: Vec<f64>,
 }
@@ -832,10 +846,29 @@ struct View {
 }
 
 impl EwClass {
-    /// The snapshot the window's ring would take of the model as it
-    /// stands, undecayed: what its shadow sizes the next snapshot by.
-    fn next_snapshot(&self) -> ClassMoments {
-        ClassMoments::of(self.n_eff, &self.classes, &self.diag_classes, 1.0)
+    /// The bytes of the snapshot the window's ring would take of the model
+    /// as it stands, undecayed, with the low parts a window without decay
+    /// keeps from its first row: what its shadow sizes the next one by.
+    fn next_bytes(&self) -> usize {
+        use crate::Offer;
+        let now = ClassesOf {
+            n_eff: self.n_eff,
+            classes: &self.classes,
+            diag: &self.diag_classes,
+            lam: 1.0,
+        }
+        .bytes();
+        let lack = if self.cfg.decay.decays() {
+            0
+        } else {
+            self.classes.iter().filter(|c| c.q_lo().is_none()).count()
+                + self
+                    .diag_classes
+                    .iter()
+                    .filter(|c| c.q_lo().is_none())
+                    .count()
+        };
+        now + lack * std::mem::size_of::<f64>()
     }
 
     pub fn new(cfg: EwClassCfg) -> Result<Self, String> {
@@ -1003,6 +1036,13 @@ impl EwClass {
     /// count. A class with no sum of squares kept reads its weight as a
     /// count of rows.
     fn label_kish(&self) -> f64 {
+        let cut = self
+            .win
+            .as_ref()
+            .and_then(|win| win.snaps.cut(win.clock, self.cfg.decay, 0));
+        let Some((f, old)) = cut.filter(|(_, old)| old.n_eff > 0.0) else {
+            return self.whole_kish();
+        };
         let (mut w, mut q, mut q_scale) = (0.0, 0.0, 0.0);
         let mut add = |wc: f64, qc: Option<f64>| {
             w += wc;
@@ -1016,47 +1056,64 @@ impl EwClass {
         for c in &self.diag_classes {
             add(c.n_eff(), c.q_sum());
         }
-        let cut = self
-            .win
-            .as_ref()
-            .and_then(|win| win.snaps.cut(win.clock, self.cfg.decay, 0));
         let total = w;
-        // The window's count of labelled rows, read only where the squares'
-        // subtraction keeps no digit: `None` with no window, or a snapshot
-        // with no count.
-        let mut rows = None;
+        for m in &old.classes {
+            w -= f * m.w;
+            q -= f * f * m.q.unwrap_or(m.w);
+        }
+        for m in &old.diag_classes {
+            w -= f * m.w;
+            q -= f * f * m.q.unwrap_or(m.w);
+        }
+        if w <= crate::window::EMPTY_FRACTION * total || !w.is_finite() {
+            return 0.0;
+        }
         // Without decay, the window's sum from each class's pairs (PLAN
         // 778): every class's, or none.
-        let mut pair = None;
-        if let Some((f, old)) = cut.filter(|(_, old)| old.n_eff > 0.0) {
-            pair = self.label_pair(old, f);
-            for m in &old.classes {
-                w -= f * m.w;
-                q -= f * f * m.q.unwrap_or(m.w);
-            }
-            for m in &old.diag_classes {
-                w -= f * m.w;
-                q -= f * f * m.q.unwrap_or(m.w);
-            }
-            if w <= crate::window::EMPTY_FRACTION * total || !w.is_finite() {
-                return 0.0;
-            }
-            rows = Some(old);
-        }
-        let keeps = match pair {
+        let keeps = match self.label_pair(old, f) {
             Some((qp, bound)) => {
                 q = qp;
                 crate::sqsum::pair_keeps_digit(qp, bound)
             }
             None => crate::sqsum::window_keeps_digit(q, q_scale),
         };
-        if w > 0.0 && keeps {
+        if keeps {
             w * (w / q)
-        } else if w > 0.0 {
-            rows.and_then(|old| self.window_rows(old)).unwrap_or(0.0)
         } else {
-            0.0
+            // The window's count of labelled rows, read only where the
+            // squares' subtraction keeps no digit.
+            self.window_rows(old).unwrap_or(0.0)
         }
+    }
+
+    /// [`Self::label_kish`] of every row learned, with none out of a window:
+    /// each class's squares in parts ([`EwCov::q_parts`]), taken to the
+    /// largest scale among them, so a decay that takes every square below the
+    /// doubles moves no size. 0 where the weight is past the normal doubles,
+    /// as [`crate::sqsum::count`] has it. [`EwCovDiag`] keeps no scale, so
+    /// under `diagonal` the squares fade to 0 some 537 half-lives after the
+    /// last label, and the size with them.
+    fn whole_kish(&self) -> f64 {
+        let parts = || {
+            let full = (self.classes.iter()).map(|c| (c.n_eff(), c.q_parts()));
+            let diag = (self.diag_classes.iter()).map(|c| (c.n_eff(), c.q_sum().map(|q| (q, 0))));
+            // A class with no sum of squares kept: its weight as rows.
+            full.chain(diag).map(|(w, q)| (w, q.unwrap_or((w, 0))))
+        };
+        let held = parts().filter(|(_, (q, _))| *q > 0.0);
+        let Some(scale) = held.map(|(_, (_, s))| s).max() else {
+            return 0.0;
+        };
+        let (mut w, mut q) = (0.0, 0.0);
+        for (wc, (qc, s)) in parts() {
+            w += wc;
+            q += crate::sqsum::ldexp(qc, 2 * (i64::from(s) - i64::from(scale)));
+        }
+        if w < f64::MIN_POSITIVE {
+            return 0.0;
+        }
+        let w = crate::sqsum::ldexp(w, -i64::from(scale));
+        w * (w / q)
     }
 
     /// The labelled rows' sum of squared weights inside the window from
@@ -1555,6 +1612,13 @@ impl EwClass {
         match (self.naive_bayes(), self.cfg.covariance) {
             // A discrete likelihood's counts, decayed to the row.
             (Some(nb), _) => nb.scores(x, lam, diag, weights, log_prior, nb_sums, ell),
+            (None, _) if self.is_predictive() => {
+                let work = (shared.get(), nb_sums, delta, shrunk, quad);
+                if !self.predictive_scores(x, (classes, diag), weights, total, work, ell) {
+                    *solve_failed = true;
+                    return nan(out);
+                }
+            }
             (None, Covariance::Full) => {
                 delta.clear();
                 delta.resize(k, 0.0);
@@ -1924,9 +1988,11 @@ impl OnlineModel for EwClass {
     /// (docs/PLAN.md task 115 (d)).
     fn window_shadow(&self) -> Option<crate::WindowShadow> {
         let win = self.win.as_ref()?;
-        Some(crate::WindowShadow::new(win.clock, &win.snaps, || {
-            self.next_snapshot()
-        }))
+        Some(crate::WindowShadow::new(
+            win.clock,
+            &win.snaps,
+            self.next_bytes(),
+        ))
     }
 
     fn window_bytes(&self) -> u64 {
@@ -1936,7 +2002,7 @@ impl OnlineModel for EwClass {
     fn window_could_refuse(&self, rows: usize) -> bool {
         self.win
             .as_ref()
-            .is_some_and(|win| win.snaps.could_refuse(rows, || self.next_snapshot()))
+            .is_some_and(|win| win.snaps.could_refuse(rows, self.next_bytes()))
     }
 
     fn step_row_into(
@@ -2672,7 +2738,7 @@ mod tests {
                 window,
                 ..cfg(3, 3, Covariance::Full)
             };
-            let mut kept = EwClass::new(c).unwrap();
+            let mut kept = plug_in(c);
             let mut fresh = kept.clone();
             let mut written_over = 0;
             for (i, r) in stream(500, 3, 3, 17).iter().enumerate() {
@@ -2794,6 +2860,22 @@ mod tests {
                 other => panic!("{i}: {other:?}"),
             }
         }
+    }
+
+    /// The model under scikit-learn's plug-in Gaussians at their
+    /// regularizer's 0, where the class matrices are the ones without it.
+    fn plug_in(cfg: EwClassCfg) -> EwClass {
+        let opts = match cfg.covariance {
+            Covariance::Diagonal => EwClassOpts {
+                var_smoothing: Some(0.0),
+                ..Default::default()
+            },
+            _ => EwClassOpts {
+                reg_param: Some(0.0),
+                ..Default::default()
+            },
+        };
+        EwClass::with_opts(cfg, opts).unwrap()
     }
 
     fn cfg(k: usize, nc: usize, covariance: Covariance) -> EwClassCfg {
@@ -3215,7 +3297,7 @@ mod tests {
         for shape in [Covariance::Full, Covariance::Shared, Covariance::Diagonal] {
             let cfg = cfg(3, 3, shape);
             let rows = stream(400, 3, 3, 7);
-            let mut m = EwClass::new(cfg.clone()).unwrap();
+            let mut m = plug_in(cfg.clone());
             // Each class's moments' rounding along the model's run (task
             // 274), each decayed by the factors the definition's weights
             // are products of: the class's row updates it, any other row
@@ -3298,8 +3380,8 @@ mod tests {
         // Class 1 sees every class-0 row shifted by a constant, one tick
         // later, so the two centered co-moments and prior scales coincide
         // exactly and QDA is LDA.
-        let mut full = EwClass::new(cfg(2, 2, Covariance::Full)).unwrap();
-        let mut shared = EwClass::new(cfg(2, 2, Covariance::Shared)).unwrap();
+        let mut full = plug_in(cfg(2, 2, Covariance::Full));
+        let mut shared = plug_in(cfg(2, 2, Covariance::Shared));
         let mut s = 3u64;
         for i in 0..300 {
             let x = [lcg(&mut s), 0.5 * lcg(&mut s) + 0.3 * lcg(&mut s)];
@@ -3325,9 +3407,9 @@ mod tests {
         // diagonal, so naive Bayes is QDA.
         let mut c = cfg(2, 2, Covariance::Full);
         c.decay = Decay::Halflife(f64::INFINITY);
-        let mut full = EwClass::new(c.clone()).unwrap();
+        let mut full = plug_in(c.clone());
         c.covariance = Covariance::Diagonal;
-        let mut diag = EwClass::new(c).unwrap();
+        let mut diag = plug_in(c);
         let pattern = [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]];
         for (label, shift) in [(0.0, 0.0), (1.0, 2.0)] {
             for (i, p) in pattern.iter().enumerate() {
@@ -3351,7 +3433,7 @@ mod tests {
 
     #[test]
     fn a_class_no_row_has_carried_has_posterior_zero_and_none_is_null() {
-        let mut m = EwClass::new(cfg(2, 3, Covariance::Full)).unwrap();
+        let mut m = plug_in(cfg(2, 3, Covariance::Full));
         // Nothing learned: null.
         let p = m.step(&[0.0, 0.0], &[Some(0.0)], 0.0, 1.0).pred;
         assert!(p.iter().all(|v| v.is_nan()));
@@ -3539,7 +3621,7 @@ mod tests {
                     decay: Decay::Halflife(halflife),
                     ..cfg(k, nc, Covariance::Diagonal)
                 };
-                let mut kept = EwClass::new(c.clone()).unwrap();
+                let mut kept = plug_in(c.clone());
                 let mut twin = kept.clone();
                 let mut s = seed * 1000 + case as u64;
                 let n = 360;
@@ -4009,10 +4091,16 @@ mod tests {
                 EwClass::new(cfg(2, 3, shape)).unwrap(),
             );
             let mut scored = 0;
+            // The least weight a stream hands a model, under the shape that
+            // keeps its sum of squares as one double.
+            let unit = match shape {
+                Covariance::Diagonal => 1e-100,
+                _ => 1e-200,
+            };
             for (i, r) in rows.iter().enumerate() {
                 let y = [r.label.map(|c| c as f64)];
                 let a = one.step(&r.x, &y, r.d, r.w).pred;
-                let b = tiny.step(&r.x, &y, r.d, 1e-200 * r.w).pred;
+                let b = tiny.step(&r.x, &y, r.d, unit * r.w).pred;
                 assert!(close(&a, &b, 1e-9), "{shape:?} row {i}: {a:?} vs {b:?}");
                 scored += usize::from(a[0].is_finite());
             }
@@ -4051,7 +4139,7 @@ mod tests {
         let mut c = cfg(1, 2, Covariance::Shared);
         c.decay = Decay::Halflife(f64::INFINITY);
         c.precision_prior = 1.5;
-        let mut m = EwClass::new(c).unwrap();
+        let mut m = plug_in(c);
         m.step(&[0.0], &[Some(0.0)], 0.0, 1.0);
         m.step(&[1.0], &[Some(0.0)], 1.0, 1.0);
         let cov = m.class_cov(0).unwrap();
@@ -4222,7 +4310,7 @@ mod tests {
     fn a_class_score_that_is_not_a_number_withholds_the_row() {
         let far = [1e160, 0.5e160];
         let learned = |covariance: Covariance| {
-            let mut m = EwClass::new(cfg(2, 2, covariance)).unwrap();
+            let mut m = plug_in(cfg(2, 2, covariance));
             let mut s = 61u64;
             let mut u = || {
                 s = s
@@ -4327,7 +4415,7 @@ mod tests {
     /// taught is stale until it is next scored.
     #[test]
     fn the_full_shape_keeps_the_factor_of_a_class_the_row_did_not_move() {
-        let mut m = EwClass::new(cfg(2, 2, Covariance::Full)).unwrap();
+        let mut m = plug_in(cfg(2, 2, Covariance::Full));
         m.step(&[0.0, 1.0], &[Some(0.0)], 0.0, 1.0);
         m.step(&[1.0, 0.0], &[Some(1.0)], 1.0, 1.0);
         m.step(&[0.5, 0.5], &[Some(1.0)], 1.0, 1.0);
@@ -4543,5 +4631,10 @@ mod naive_bayes;
 pub use naive_bayes::{Likelihood, NaiveBayes};
 #[cfg(test)]
 mod naive_bayes_tests;
+
+mod predictive;
+
+#[cfg(test)]
+mod predictive_tests;
 
 mod settle;

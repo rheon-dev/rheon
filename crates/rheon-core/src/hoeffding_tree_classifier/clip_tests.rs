@@ -382,7 +382,7 @@ fn a_tree_on_the_old_split_rules_takes_nonzero_values_raw() {
         m.step(&[x], &[Some(c as f64)], 1.0, w);
     }
     let clipped = learned(2, &rows);
-    for c in 0..2 {
+    for (c, z) in m.leaves[0].nz.iter().enumerate() {
         let own: Vec<f64> = rows
             .iter()
             .filter(|r| r.1 == c && r.0 != 0.0)
@@ -391,7 +391,6 @@ fn a_tree_on_the_old_split_rules_takes_nonzero_values_raw() {
         let n = own.len() as f64;
         let mean = own.iter().sum::<f64>() / n;
         let ss: f64 = own.iter().map(|x| (x - mean).powi(2)).sum();
-        let z = m.leaves[0].nz[c];
         assert_eq!(z.n, n);
         assert!((z.mean / mean - 1.0).abs() < 1e-12, "{} {mean}", z.mean);
         assert!((z.s / ss - 1.0).abs() < 1e-12, "{} {ss}", z.s);

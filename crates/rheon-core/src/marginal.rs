@@ -1162,22 +1162,27 @@ pub(crate) struct MergeParts<'a> {
 }
 
 impl Marginal {
-    /// The snapshot the window's ring would take of the model as it
-    /// stands, undecayed: what its shadow sizes the next snapshot by.
-    fn next_snapshot(&self) -> MarginalMoments {
-        MarginalMoments {
-            w_sum: self.w_sum,
-            wt: self.wt.clone(),
-            qt: self.qt.clone(),
-            my: self.my.clone(),
-            syy: self.syy.clone(),
-            mx: self.mx.clone(),
-            sxx: self.sxx.clone(),
-            sxy: self.sxy.clone(),
-            rows: Some(self.rows_t.clone()),
-            lag: self.lag.as_ref().map(|l| l.moments()),
-            qt_lo: self.qt_lo.clone(),
-        }
+    /// The bytes of the snapshot the window's ring would take of the model
+    /// as it stands, undecayed, with the low parts a window without decay
+    /// keeps from its first row: what its shadow sizes the next one by.
+    fn next_bytes(&self) -> usize {
+        let floats = crate::window::floats;
+        // One low part a target, as `qt` has one sum.
+        let lows = if self.cfg.decay.decays() {
+            floats(&self.qt_lo)
+        } else {
+            floats(&self.qt)
+        };
+        std::mem::size_of::<f64>()
+            + [
+                &self.wt, &self.qt, &self.my, &self.syy, &self.mx, &self.sxx, &self.sxy,
+            ]
+            .iter()
+            .map(|v| floats(v))
+            .sum::<usize>()
+            + std::mem::size_of_val(self.rows_t.as_slice())
+            + self.lag.as_ref().map_or(0, |l| l.moments_bytes())
+            + lows
     }
 
     pub fn new(cfg: MarginalCfg) -> Result<Self, String> {
@@ -3612,9 +3617,11 @@ impl OnlineModel for Marginal {
     /// (docs/PLAN.md task 115 (d)).
     fn window_shadow(&self) -> Option<crate::WindowShadow> {
         let win = self.win.as_ref()?;
-        Some(crate::WindowShadow::new(win.clock, &win.snaps, || {
-            self.next_snapshot()
-        }))
+        Some(crate::WindowShadow::new(
+            win.clock,
+            &win.snaps,
+            self.next_bytes(),
+        ))
     }
 
     fn window_bytes(&self) -> u64 {
@@ -3624,7 +3631,7 @@ impl OnlineModel for Marginal {
     fn window_could_refuse(&self, rows: usize) -> bool {
         self.win
             .as_ref()
-            .is_some_and(|win| win.snaps.could_refuse(rows, || self.next_snapshot()))
+            .is_some_and(|win| win.snaps.could_refuse(rows, self.next_bytes()))
     }
 
     fn step_row_into(

@@ -99,7 +99,11 @@ fn the_standardized_perceptron_takes_the_proximal_step() {
                 let err = (y - my) / y_sd - z_hat;
                 let norm2 = 1.0 + z.iter().map(|v| v * v).sum::<f64>();
                 let ew = 2.0 * lr * w;
-                let step = ew / (1.0 + ew * norm2) * err;
+                // Cut to the row's own target, read in the spread it leaves.
+                let after = &rows[..=t];
+                let (n, _, sy) = moments(&after.iter().map(|r| (r.1, r.2)).collect::<Vec<_>>());
+                let reach = sd_of(sy, n) / y_sd * (ew / (1.0 + ew * norm2)) * norm2;
+                let step = ew / (1.0 + ew * norm2) / reach.max(1.0) * err;
                 bias += step;
                 for (wj, zj) in weights.iter_mut().zip(z) {
                     *wj = (*wj + step * zj) / (1.0 + 2.0 * lr * l2);
@@ -1293,7 +1297,10 @@ fn a_feature_of_no_spread_takes_no_step_when_it_moves() {
     leaf.update(&[x, 9.0], y, 1.0, &cfg);
     let z = (x - x_mean) / sd_of(x_s, w_sum);
     let err = (y - y_mean) / sd_of(y_s, w_sum) - (bias + w0 * z);
-    let step = 2.0 * 0.5 / (1.0 + 2.0 * 0.5 * (1.0 + z * z)) * err;
+    // The row widens the spread by more than its step leaves of the residual,
+    // so the step is cut to the row's own target.
+    let step = sd_of(y_s, w_sum) / sd_of(leaf.y_s, leaf.w_sum) / (1.0 + z * z) * err;
+    assert!(step.abs() < err.abs() / (2.0 + z * z));
     assert!(close(leaf.bias, bias + step, 1e-12), "{}", leaf.bias);
     assert!(close(leaf.weights[0], w0 + step * z, 1e-12));
     assert_eq!(leaf.weights[1], 0.0);

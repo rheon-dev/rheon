@@ -388,3 +388,188 @@ line_has = "d += i + 1;"
 kind = "loop"
 why = """the index stays 0 on the diagonal, so the walk never ends and the run \
 times out at 120 s, where the tests take 6 s"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/cadence.rs"
+function = "super::Glm::cadence_row"
+mutation = "replace > with >="
+line_has = "let capped = moved.abs() > cap;"
+kind = "tie"
+why = """differs only where the step is exactly the cap: the mutant then takes \
+`min(exact, 1)` where the original takes `exact`; a row's exact step is never longer \
+than its Fisher step, and past a power of 2 it is taken only where it is the shorter, \
+so the two differ by the root's last bits at most"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/adaptive.rs"
+function = "Glm::adaptive_check"
+mutation = "replace > with >="
+line_has = "let n_kish = if w2_sum > 0.0 {"
+kind = "input-bound"
+why = """differs only where every square of a buffered weight underflows to 0 while the \
+square of their sum does not (weights near 1.5e-162: 64 rows give `w_sum^2` 9.2e-321): \
+Kish's count is then 0, and infinite in the mutant, which may commit. A late row's \
+weight decays without a floor, so it takes about 540 half-lives of lateness at weight 1, \
+206 at weight 1e-100, past the documented bound"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_root"
+mutation = "replace * with +"
+line_has = "&& (next - u).abs() <= ROOT_ROUNDING * (1.0 + 1.0 / m) * u;"
+columns = [58, 76]
+kind = "input-bound"
+why = "a looser stop takes a gross step only at m past 1e17: over 400,000 rows of c, eta and y to e^50 and m to 4.5e15 (the largest a power gives) no row differs; at m near 1e18 the mean moves by orders of magnitude"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_root"
+mutation = "replace + with *"
+line_has = "&& (next - u).abs() <= ROOT_ROUNDING * (1.0 + 1.0 / m) * u;"
+columns = [65]
+kind = "rounding"
+why = "the stop asks 64/m ulps: stalled steps are at most 9.3/m, gross ones at least 1e15, so no row of 400,000 differs"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_root"
+mutation = "replace / with %"
+line_has = "&& (next - u).abs() <= ROOT_ROUNDING * (1.0 + 1.0 / m) * u;"
+columns = [71]
+kind = "below-error"
+why = "the stop differs at m under 0.02: a stalled step goes to the bisection, whose root is within 1.2e-13 of it in ln u, over 400,000 rows"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_root"
+mutation = "replace / with *"
+line_has = "&& (next - u).abs() <= ROOT_ROUNDING * (1.0 + 1.0 / m) * u;"
+columns = [71]
+kind = "below-error"
+why = "the stop differs at m under 0.02: a stalled step goes to the bisection, whose root is within 1.2e-13 of it in ln u, over 400,000 rows"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_root"
+mutation = "replace * with +"
+line_has = "at_root = slope.is_finite() && (next - mu).abs() <= ROOT_ROUNDING * (1.0 + m) * mu;"
+columns = [79, 91]
+kind = "below-error"
+why = "a stalled step of the mean form is at most 21 (1 + m) ulps, under both stops, over 616,000 rows with c, eta and y to e^50, and no row differs; to e^200 the steps reach 64 (1 + m) and the two part, by at most 6e-14 in ln u"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_root"
+mutation = "replace + with *"
+line_has = "at_root = slope.is_finite() && (next - mu).abs() <= ROOT_ROUNDING * (1.0 + m) * mu;"
+columns = [86]
+kind = "below-error"
+why = "a stalled step of the mean form is at most 21 (1 + m) ulps, under both stops, over 616,000 rows with c, eta and y to e^50, and no row differs; to e^200 the steps reach 64 (1 + m) and the two part, by at most 6e-14 in ln u"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_root_bracketed"
+mutation = "replace > with >="
+line_has = "while hi - lo > f64::EPSILON * lo.abs().max(1.0) {"
+kind = "rounding"
+why = "one more halving where the width is exactly the stop: over 600,000 rows u differs by at most 3.3e-15 (3e-14 with them to e^200)"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_root_bracketed"
+mutation = "replace * with /"
+line_has = "while hi - lo > f64::EPSILON * lo.abs().max(1.0) {"
+kind = "rounding"
+why = "a tighter stop past ln u of 1, where the doubles leave no room to halve: no row of 600,000 differs"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_root_bracketed"
+mutation = "replace < with <="
+line_has = "if f(mid) < 0.0 {"
+kind = "below-error"
+why = "which end takes a midpoint that reads 0: over 600,000 rows u moves by at most 6e-11, where the root read at 60 digits shows both forms off by 3e-11"
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "poisson_sqrt_root"
+mutation = "replace * with /"
+line_has = "if !(under.is_finite() && (4.0 * c * y).is_finite()) {"
+columns = [44]
+kind = "rounding"
+why = """the two part only where `4 c / y` is past the doubles and `8 (1 + 2c) c y` is not (a \
+target under `c` over 4e307), where the mutant takes the form divided by `1 + 2c`, of the same \
+quadratic: over 20000 drawn rows (`c` from 5e-324 to 1e308) the two differ by at most 3 ulps \
+where the plain form's products are normal doubles; where `8 (1 + 2c) c y` or `4 c y` is \
+subnormal it is the plain form that loses bits and the divided one that holds to 5e-16: up to \
+43% of `u` where both find a root, and at `u` near 1e-162, whose mean `u²` is at the least \
+subnormal (`c y` a few least doubles), the two can part on whether there is a root at all, the \
+divided one as the exact `u²` rounds: eta 0, c 0.015144036067626406, y 1e-322 has none as \
+written (`u` = 1.5255e-162, whose square is 0) and 1.7044e-162 in the mutant; eta \
+-4.037328178137272e-180, c 0.014552811125572242, y 4.4e-323 has 2.2228e-162 as written and \
+none in the mutant (exact 1.1214e-162, whose square is 0)"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_unit_deviance"
+mutation = "replace > with >="
+line_has = "let a = fam.power;\n            if y > 0.0 && a * y > 1.0 && a * mu > 1.0 {"
+columns = [33, 49]
+kind = "rounding"
+why = """the two part only where `α y` or `α μ` is 1 to the bit, where the two forms of the \
+deviance are one value: at α of 1/8 to 8 and `y/μ` or `μ/y` from 1.1 to 1e6 they differ by at \
+most 2e-13 of `d` (the original's error, near a ratio of 1.1; α 4, y 0.25, μ 0.27578293770650014 is \
+1.5e-13); with α from 1e-100 to 1e100 and `y` within a tenth of `μ`, by at most 8 ulps of `y`, \
+the mutant's form, which cancels `y ln(y/μ)` exactly, the closer"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm/prox.rs"
+function = "prox_unit_deviance"
+mutation = "replace > with <"
+line_has = "let q = y / mu;\n                    if q > 0.0 && q.is_finite() {"
+columns = [26]
+kind = "rounding"
+why = """`q < 0` never holds, so the mutant takes `ln y − ln μ` everywhere past half of `μ`: \
+over draws of α in 1e±4, `y` and `μ` in 1e-4 to 1e8 and in 1e±300, `d` differs from the \
+original's by at most 1.2e-12 of itself, and by at most 3.9e-14 with `y` and `μ` in 1e-4 to \
+1e8 (α 32.88082694812121, y 1.3609625695472132e277, μ 9.002523572102242e276 is 1.1e-12; α \
+1.7924944207143537e-4, y 35620151.44206944, μ 23471624.324904107 is 3.4e-14): `ln y − ln μ` \
+keeps an ulp of the logs, up to 1.1e-13, where `d` is near `0.19 / α`, just past `y/μ` of 1.5"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm.rs"
+function = "Glm::learn"
+mutation = "replace > with >="
+line_has = "let capped = moved.abs() > cap;"
+kind = "tie"
+why = """differs only at a move of exactly the cap, where the factor `cap / |moved|` is \
+1 either way; `capped` changes a guard's answer only as `min(scale, exact)`, and the \
+proximal root's move does not pass the step's (by convexity, for a variance power up to 2 \
+and the negative binomial; past 2 the guard acts only short of `ln y`), so `exact <= 1` \
+but by its own rounding"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm.rs"
+function = "Glm::prox_learn"
+mutation = "replace && with ||"
+line_has = "if q0 > 0.0 && q1 > 0.0 && q0.is_finite() && q1.is_finite() {"
+columns = [25, 37, 55]
+kind = "rounding"
+why = """differs only where `q0` or `q1` is below 0 (a 0, an infinity or a NaN gives a \
+`gamma` the next line refuses, as the original does here): where both are, their ratio \
+is positive (columns 37 and 55), and at an even exponent, a Tweedie of `var_power = 4` \
+under the identity link, one below 0 gives a `gamma` above 0 too, `(−3)² = 9` (all three \
+columns). Each is a quadratic form of the sum `G` of `c x̃x̃'`, below 0 only by rounding \
+where its exact value is 0, in a direction no row has spread; the mutant then rescales \
+`G` by that power of the rounded ratio, of any size. Not met: of 202,760 re-reads in \
+`glm`'s tests, one had a form of 0 and none one below 0"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/glm.rs"
+function = "guard_root"
+mutation = "replace < with <="
+line_has = "by_h\n        } else if h < 0.0 {"
+kind = "rounding"
+why = """differs only at `h = 0` exactly, a root already, where the mutant goes on to the \
+pass on `k = ln δ − ln(wq G)`, whose 0 is rounded: it moves the root by that rounding \
+at most, inside the bracket (at most 1.4e-15 relative over 202,990 random inputs)"""

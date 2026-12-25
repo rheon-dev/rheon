@@ -310,3 +310,113 @@ line_has = "let t = if t > lo && t < hi { t } else { 0.5 * (lo + hi) };"
 kind = "rounding"
 why = """a `t` rounded onto the upper end is read there instead of at the middle, inside \
 the same bracket; no step of 21,000 seeded ones differs"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "levels_placed"
+mutation = "replace && with ||"
+line_has = "if !(m1 > 0.5 && m0 > 0.5) {"
+kind = "rounding"
+why = """the class check held every class's count, and so every cumulative one, above a \
+half in exact arithmetic, but `above` is formed by subtraction and `m0` can round to a \
+half or less. At `max_se = inf` that takes a last class a few ulps above a half, at a \
+weight of about 3,000: weights [2719.6523101778926, 384.82869164843555, \
+0.42369360259143457] with `w2` 2631.056512218518 are not placed, and are under the \
+mutant. Under a finite `max_se`, only a class under 2^-53 of the weight parts them"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "levels_placed"
+mutation = "replace > with >="
+line_has = """
+// A threshold with no row on one side: the T1 case above.
+        if !(m1 > 0.5 && m0 > 0.5) {"""
+columns = [29]
+kind = "rounding"
+why = """`m0` is read from `above`, formed by subtraction, so it can round to exactly a \
+half though every class above passed. At `max_se = inf` that takes a last class a few \
+ulps above a half, at a weight of about 3,000: weights [507.05512846962785, \
+2548.848931597846, 0.323892596128211] with `w2` 1979.7792118955101 are not placed, \
+and are under the mutant. Under a finite `max_se`, only a class under 2^-53 of the \
+weight parts them"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "levels_placed"
+mutation = "replace -= with +="
+line_has = "above -= w;"
+kind = "rounding"
+why = """it only makes the threshold check looser, and that check repeats the class \
+check: `f(m) = 1/(m - 1/2) + 1/(M - m - 1/2)` falls towards `M/2`, and each side of a \
+threshold holds a class of a count no larger than its own, whose `f` passed. The two \
+part only where rounding puts a one-class side past the limit by its last bits"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "levels_placed"
+mutation = "replace - with +"
+line_has = """
+            return false;
+        }
+        1.0 / (m1 - 0.5) + 1.0 / (m0 - 0.5) <= need"""
+columns = [19, 38]
+kind = "rounding"
+why = """as `replace -= with +=` above: a looser threshold check, which the class check \
+already holds in exact arithmetic"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "levels_placed"
+mutation = "replace - with /"
+line_has = """
+            return false;
+        }
+        1.0 / (m1 - 0.5) + 1.0 / (m0 - 0.5) <= need"""
+columns = [19, 38]
+kind = "rounding"
+why = """as `replace -= with +=` above: `m / 0.5 = 2m >= m - 1/2`, so a looser \
+threshold check, which the class check already holds in exact arithmetic"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "levels_placed"
+mutation = "replace + with -"
+line_has = """
+            return false;
+        }
+        1.0 / (m1 - 0.5) + 1.0 / (m0 - 0.5) <= need"""
+columns = [26]
+kind = "rounding"
+why = """as `replace -= with +=` above: the difference of the two terms is under their \
+sum, so a looser threshold check, which the class check already holds in exact \
+arithmetic"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "Ordinal::try_start"
+mutation = "replace > with >="
+line_has = "> prob.objective(&cold, &mut theta, &mut cats)"
+kind = "tie"
+why = """the two part only where the recursion's fit and the cold start have the same \
+penalized log-likelihood to the bit on the try's rows"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "Ordinal::settled_rules"
+mutation = "replace > with >="
+line_has = "if col[e].is_nan() || col[e] > refit_rule::H_CUT {"
+kind = "tie"
+why = """the two part only where a coordinate's prior share is exactly `H_CUT` = 0.0625 \
+to the bit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "levels_placed"
+mutation = "replace > with >="
+line_has = "m1 > 0.5 && m0 > 0.5 && 1.0 / (m1 - 0.5) + 1.0 / (m0 - 0.5) <= need"
+columns = [24]
+kind = "rounding"
+why = """`m0` is `all - w * scale`, a subtraction, so it can round to exactly a half \
+while the other class's own count is a few ulps above one. At `max_se = inf`, weights \
+[0.26397750696879857, 1306.967505080043] with `w2` 690.1594156087951 are not placed, \
+and are under the mutant"""
