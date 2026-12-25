@@ -1944,6 +1944,21 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Fixed
 
+- **`sarima`'s start waits for a level whatever constant carries it** (PLAN
+  1108). A constant feature's coefficient is held to `max_se` in units of the
+  constant's own size, since it has no spread. The start knew a constant by a
+  spread of exactly 0, but `mean(x**2) - mean(x)**2` rounds above 0 for most
+  constants (6.7e-9 as a deviation, for 0.1 over 100 rows), so the standard
+  error was read in that rounding and never held. On an autoregression of 0.8
+  about a level, `max_se` at 0.1, the start opened at row 2,775 with a feature
+  of 1.0 or 0.25, and at rows 72 and 162 with 0.1 and 0.3, on a level not yet
+  known; it now opens at 2,775 with each. A constant is known by its squares
+  about its mean, at most `2**-53` of its squares. That holds for the step a
+  trend such as `0.1 * t` takes under `d = 1`, too, a constant but for the
+  trend's rounding (row 163 before, 2,776 now, as `t` itself). 2.2.0 has the
+  fault. A fit already started goes on as it did; a state saved while its start
+  still waits is held to the same rule once loaded. A feature that varies, or
+  is 1, moves no bit. Moves: `sarima.*`.
 - **A row of weight 0 that begins a session no longer reads a `settled_frac`
   below 0, and a restarted parent no longer hands its coefficients down early**
   (PLAN 1033). Both are under `embargo` with `drift_action="reset"`, and 2.2.0
