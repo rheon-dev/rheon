@@ -1,0 +1,52 @@
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "Ordinal::gate_passes"
+mutation = "replace / with *"
+line_has = "so.v_cov.resize(q * (q + 1) / 2, 0.0);"
+why = "the buffer is the longer by zeros nothing reads: its `q (q + 1) / 2` entries are written over, the decay's blend stops at the prior's (that long), and the pairs index within them"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "Ordinal::gate_passes"
+mutation = "replace < with <="
+line_has = """
+}
+            if rho < 1.0 {"""
+why = """at `rho == 1` the levels' blend `rho v + (1 - rho) bias` is `v` where the \
+bias is finite, and the bias `b' P b` is at most `b' H b = v` (`H = G + P`, `G` \
+positive semidefinite), so it is finite wherever `v` is; where `v` is not, the \
+pair is past every finite limit either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "Ordinal::gate_passes"
+mutation = "replace < with <="
+line_has = """
+}
+        if rho < 1.0 {"""
+why = """at `rho == 1` the blend `rho v + (1 - rho) bias` is `v` where the bias is \
+finite, and the bias `b' P b` is at most `b' H b = v` (`H = G + P`, `G` positive \
+semidefinite), so it is finite wherever `v` is; where `v` is not, the pair is past \
+every finite limit either way. The solve it takes first overwrites `u_mat`, \
+which nothing reads after"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/pairs.rs"
+function = "log_odds_variance"
+mutation = "replace - with +"
+line_has = "(a.min(q - 1), hi[a]),"
+why = "`a < b <= q`, so `a <= q - 1` and `a.min(q + 1)` is `a`, as `a.min(q - 1)` is"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/pairs.rs"
+function = "log_odds_variance"
+mutation = "replace - with /"
+line_has = "(a.min(q - 1), hi[a]),"
+why = "`a < b <= q`, so `a <= q - 1` and `a.min(q / 1)` is `a`, as `a.min(q - 1)` is"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/pairs.rs"
+function = "log_odds_variance"
+mutation = "replace < with <="
+line_has = "if s2 < 0.0 { 0.0 } else { s2 }"
+why = "at `s2 == 0` both arms give +0.0: `s2` starts at +0.0 and adds terms, so it is never -0.0"

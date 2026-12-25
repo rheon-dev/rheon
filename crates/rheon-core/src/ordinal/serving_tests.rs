@@ -52,3 +52,31 @@ fn a_read_waits_for_the_start_and_the_floor() {
     let (passed, pred) = served(&m, i as f64 + 0.5);
     assert!(passed && pred.iter().all(|p| p.is_nan()), "{pred:?}");
 }
+
+/// Under the logit the shares' variance is the row's own, so the shares are
+/// not read: at a tiny ridge a class never taken leaves the cumulative share
+/// below it at 1 in the doubles, where the link's factor is 0/0, and the row
+/// is served all the same.
+#[test]
+fn a_share_rounded_to_one_does_not_reach_the_logits_gate() {
+    let mut m = Ordinal::new(OrdinalCfg {
+        ridge: 1e-14,
+        ..OrdinalCfg::default()
+    })
+    .unwrap();
+    for i in 0..400 {
+        let x = [((i * 7) % 11) as f64 / 5.0 - 1.0];
+        let y = f64::from((i % 3 == 0) != (x[0] > 0.0));
+        m.step(&x, &[Some(y)], 1.0, 1.0);
+    }
+    // The third class is never taken.
+    let mut shares = Vec::new();
+    shares_into(
+        &m.class_w,
+        Ordinal::prior_rows(&m.cfg, m.unit()) / 3.0,
+        &mut shares,
+    );
+    assert_eq!(shares[0] + shares[1], 1.0);
+    let (passed, pred) = served(&m, 0.0);
+    assert!(passed && pred.iter().all(|p| !p.is_nan()), "{pred:?}");
+}
