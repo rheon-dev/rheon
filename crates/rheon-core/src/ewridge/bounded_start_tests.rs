@@ -159,3 +159,62 @@ fn a_bounded_fit_forgets_the_fit_before_it() {
     }
     assert!(cases > 3000, "{cases}");
 }
+
+/// Between equal columns the split is the prior's on every path, whether it
+/// comes from `prior_from`, from `coef_prior` or from both, and an earlier
+/// fit moves no bit of it.
+#[test]
+fn the_split_between_equal_columns_is_the_priors() {
+    for (sum, intercept, standardize) in [
+        (false, false, false),
+        (false, false, true),
+        (false, true, false),
+        (false, true, true),
+        (true, false, false),
+        (true, true, false),
+    ] {
+        for (what, ridge, tau, c0) in [
+            ("prior_from", 0.0, Some(1e-9), false),
+            ("coef_prior", 1e-9, None, true),
+            ("both", 1e-9, Some(1e-9), true),
+        ] {
+            let k = 2 + usize::from(intercept);
+            let mut to = vec![0.0; k - 2];
+            to.extend([0.1, 0.3]);
+            let mut m = model((sum, intercept, standardize), ridge, tau, None);
+            if c0 {
+                let mut cfg = (*m.cfg).clone();
+                cfg.coef_prior = Some(vec![to.clone()]);
+                m = EwRidge::new(cfg).unwrap();
+            }
+            let mut r = Draw(0x9E37_79B9_7F4A_7C15);
+            for i in 0..=60 {
+                if tau.is_some() {
+                    m.set_dynamic_prior(Some(vec![to.clone()])).unwrap();
+                }
+                if i == 60 {
+                    break;
+                }
+                let a = r.unit() - 0.5;
+                let y = 0.7 * a + 0.1 * (r.unit() - 0.5);
+                m.step(&[a, a], &[Some(y)], if i == 0 { 0.0 } else { 1.0 }, 1.0);
+            }
+            let from = |start: Option<[f64; 2]>| {
+                let mut m = m.clone();
+                m.beta = start.map(|s| {
+                    let mut b = vec![0.0; k - 2];
+                    b.extend(s);
+                    crate::model::Fit(vec![b])
+                });
+                m.solve();
+                let b = &m.coefficients().unwrap()[0];
+                [b[k - 2], b[k - 1]]
+            };
+            let tag = format!("{what} sum {sum} intercept {intercept} standardize {standardize}");
+            let cold = from(None);
+            assert!((cold[0] - cold[1] + 0.2).abs() < 1e-5, "{tag}: {cold:?}");
+            let warm = from(Some([0.4, -0.1]));
+            assert_eq!(warm.map(f64::to_bits), cold.map(f64::to_bits), "{tag}");
+        }
+    }
+}

@@ -142,3 +142,82 @@ fn the_split_no_row_decides_is_the_priors() {
         assert!((b[0] - b[1]).abs() < tol, "{ridge}: {b:?}");
     }
 }
+
+/// The shares of the diagonal that are its shift settle the condition only
+/// as the elimination does: over sums of outer products of every rank, and
+/// shifts on both sides of the threshold, where they say yes it says yes, and
+/// they say nothing where the matrix is a window's, one sum less another.
+#[test]
+fn the_shifts_never_decide_otherwise_than_the_elimination() {
+    let mut s = 0x9E37_79B9_7F4A_7C15u64;
+    let mut unit = || {
+        s ^= s << 13;
+        s ^= s >> 7;
+        s ^= s << 17;
+        (s >> 11) as f64 / (1u64 << 53) as f64
+    };
+    let (mut settled, mut left, mut short) = (0, 0, 0);
+    let work = &mut QpWork::default();
+    for case in 0..4000 {
+        let k = 1 + case % 6;
+        let rows = 1 + (case / 6) % 8;
+        let units: Vec<f64> = (0..k).map(|_| 10f64.powf(8.0 * unit() - 4.0)).collect();
+        let x: Vec<f64> = (0..rows * k)
+            .map(|i| units[i % k] * (unit() - 0.5))
+            .collect();
+        let mut a = vec![0.0; k * k];
+        for r in x.chunks(k) {
+            for i in 0..k {
+                for j in 0..k {
+                    a[i * k + j] += r[i] * r[j];
+                }
+            }
+        }
+        // Shares of the diagonal from a hundredth of the threshold to a
+        // hundred times it, one a coordinate or one for all.
+        let own = case % 2 == 0;
+        let share = |e: f64| START_CURVATURE * 10f64.powf(4.0 * e - 2.0);
+        let all = share(unit());
+        let shift: Vec<f64> = (0..k)
+            .map(|i| a[i * k + i] * if own { share(unit()) } else { all })
+            .collect();
+        let exact = forgets_its_start(&a, k, work, |i| shift[i]);
+        let least = (0..k)
+            .map(|i| shift[i] / (a[i * k + i] + shift[i]))
+            .fold(f64::INFINITY, f64::min);
+        let by_shift = shifts_forget((0..k).map(|i| (shift[i], a[i * k + i] + shift[i])));
+        assert_eq!(by_shift, least > 2.0 * START_CURVATURE, "{case}");
+        if by_shift {
+            settled += 1;
+            assert!(exact, "case {case}: settled at a share of {least:e}");
+        } else if exact {
+            left += 1;
+        } else {
+            short += 1;
+        }
+        for of_rows in [false, true] {
+            let mut gram = Gram::new(of_rows);
+            assert_eq!(gram.forgets_its_start(&a, k, work, |i| shift[i]), exact);
+            let mut whole = a.clone();
+            for i in 0..k {
+                whole[i * k + i] += shift[i];
+            }
+            let mut gram = Gram::new(of_rows);
+            assert_eq!(
+                gram.shifted_forgets_its_start(&whole, k, work, |i| shift[i]),
+                exact
+            );
+        }
+    }
+    assert!(
+        settled > 500 && left > 500 && short > 500,
+        "{settled} {left} {short}"
+    );
+    // A window's: indefinite, with shifts that would settle it.
+    let a = [1.0, 1.5, 1.5, 1.0];
+    assert!(!Gram::new(false).forgets_its_start(&a, 2, work, |_| 0.1));
+    // Asked once for a matrix, and kept.
+    let mut gram = Gram::new(false);
+    assert!(gram.forgets_its_start(&[1.0], 1, work, |_| 0.0));
+    assert!(gram.forgets_its_start(&[0.0], 1, work, |_| 0.0));
+}

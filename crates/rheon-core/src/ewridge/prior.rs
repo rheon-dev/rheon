@@ -38,7 +38,7 @@
 use crate::constraint::{Constraint, Scratch as ProjScratch};
 use crate::gaps::Cross;
 use crate::lincon::{ConstraintProj, LinearConstraints};
-use crate::qp::{QpStatus, QpWork, forgets_its_start, solve_qp};
+use crate::qp::{Gram, QpStatus, QpWork, solve_qp};
 use crate::solve::{FactorWork, SpdFactor};
 use crate::{EwCov, TargetGaps};
 
@@ -1042,6 +1042,8 @@ impl EwRidge {
 
         let mut proj_scratch = ProjScratch::default();
         let c0 = self.cfg.coef_prior.as_ref().map(|c0| c0[j].as_slice());
+        let mut gram = Gram::new(self.win.is_none());
+        let pull = |(ridge, prior): (f64, f64)| ridge + prior;
 
         if centred {
             let pairwise = self.cfg.target_gaps == TargetGaps::Pairwise;
@@ -1092,11 +1094,20 @@ impl EwRidge {
                     }
                     rhs[i] = v;
                 }
-                let centre = penalty_centre(bp, c0, off..kc, |i| {
+                let weights = |i| {
                     let rel_i = if rel { cov.cov(i, i).max(0.0) } else { 1.0 };
                     (wj * ridge * rel_i, tau)
-                });
-                let mut init = start(prev, off, centre, &parts.a, qp);
+                };
+                let centre = penalty_centre(bp, c0, off..kc, &weights);
+                let mut init = start(
+                    prev,
+                    off,
+                    centre,
+                    &parts.a,
+                    |i| pull(weights(i + off)),
+                    &mut gram,
+                    qp,
+                );
                 con.project(&mut init, None, &mut proj_scratch);
                 let eq_a = vec![1.0; kf];
                 let eq = con.sum.map(|s| (eq_a.as_slice(), s));
@@ -1161,10 +1172,17 @@ impl EwRidge {
                 let hi: Vec<f64> = con.hi.iter().zip(&d).map(|(&h, &di)| h * di).collect();
                 let eq_a: Vec<f64> = d.iter().map(|&di| 1.0 / di).collect();
                 let eq = con.sum.map(|s| (eq_a.as_slice(), s));
-                let centre = penalty_centre(bp, c0, off..kc, |i| {
-                    (if usable[i - off] { wj * ridge } else { 0.0 }, tau)
-                });
-                let mut init = start(prev, off, centre, &parts.a, qp);
+                let weights = |i| (if usable[i - off] { wj * ridge } else { 0.0 }, tau);
+                let centre = penalty_centre(bp, c0, off..kc, &weights);
+                let mut init = start(
+                    prev,
+                    off,
+                    centre,
+                    &parts.a,
+                    |i| pull(weights(i + off)),
+                    &mut gram,
+                    qp,
+                );
                 con.project(&mut init, None, &mut proj_scratch);
                 for (v, &di) in init.iter_mut().zip(&d) {
                     *v *= di;
@@ -1231,11 +1249,20 @@ impl EwRidge {
                     }
                     rhs[i] = v;
                 }
-                let centre = penalty_centre(bp, c0, 0..kf, |i| {
+                let weights = |i| {
                     let rel_i = if rel { cov.raw(i, i).max(0.0) } else { 1.0 };
                     (wj * ridge * rel_i, tau)
-                });
-                let mut init = start(prev, 0, centre, &parts.a, qp);
+                };
+                let centre = penalty_centre(bp, c0, 0..kf, &weights);
+                let mut init = start(
+                    prev,
+                    0,
+                    centre,
+                    &parts.a,
+                    |i| pull(weights(i)),
+                    &mut gram,
+                    qp,
+                );
                 con.project(&mut init, None, &mut proj_scratch);
                 let eq_a = vec![1.0; kf];
                 let eq = con.sum.map(|s| (eq_a.as_slice(), s));
@@ -1278,10 +1305,17 @@ impl EwRidge {
                 let hi: Vec<f64> = con.hi.iter().zip(&d).map(|(&h, &di)| h * di).collect();
                 let eq_a: Vec<f64> = d.iter().map(|&di| 1.0 / di).collect();
                 let eq = con.sum.map(|s| (eq_a.as_slice(), s));
-                let centre = penalty_centre(bp, c0, 0..kf, |i| {
-                    (if usable[i] { wj * ridge } else { 0.0 }, tau)
-                });
-                let mut init = start(prev, 0, centre, &parts.a, qp);
+                let weights = |i| (if usable[i] { wj * ridge } else { 0.0 }, tau);
+                let centre = penalty_centre(bp, c0, 0..kf, &weights);
+                let mut init = start(
+                    prev,
+                    0,
+                    centre,
+                    &parts.a,
+                    |i| pull(weights(i)),
+                    &mut gram,
+                    qp,
+                );
                 con.project(&mut init, None, &mut proj_scratch);
                 for (v, &di) in init.iter_mut().zip(&d) {
                     *v *= di;
@@ -1344,10 +1378,17 @@ impl EwRidge {
             }
             rhs[i] = v;
         }
-        let centre = penalty_centre(bp, c0, 0..kc, |i| {
-            (ps * ridge, if pool_slot(i) { tau } else { 0.0 })
-        });
-        let mut init = start(prev, 0, centre, &parts.a, qp);
+        let weights = |i| (ps * ridge, if pool_slot(i) { tau } else { 0.0 });
+        let centre = penalty_centre(bp, c0, 0..kc, &weights);
+        let mut init = start(
+            prev,
+            0,
+            centre,
+            &parts.a,
+            |i| pull(weights(i)),
+            &mut gram,
+            qp,
+        );
         con.project(&mut init[off..], None, &mut proj_scratch);
         let out = solve_qp(&parts.a, &rhs, kc, &lo, &hi, eq, &init, qp, beta_slot);
         finish_origin_qp(out.status, prev, beta_slot, failures);
@@ -1394,7 +1435,8 @@ fn penalty_centre(
         .collect()
 }
 
-/// Where the solve of the Hessian `a` starts: the fit before it, from its
+/// Where the solve of the Hessian `a`, `shift(i)` of whose diagonal is the
+/// penalties', starts: the fit before it, from its
 /// coefficient `off` on, where the answer forgets it, and `centre` where it
 /// would not, or where there is none ([`crate::qp`], "Where a solve
 /// starts").
@@ -1403,12 +1445,14 @@ fn start(
     off: usize,
     centre: Vec<f64>,
     a: &[f64],
+    shift: impl Fn(usize) -> f64,
+    gram: &mut Gram,
     qp: &mut QpWork,
 ) -> Vec<f64> {
     match prev.and_then(|p| p.get(off..off + centre.len())) {
         Some(p)
             if p.iter().all(|v| v.is_finite())
-                && forgets_its_start(a, centre.len(), qp, |_| 0.0) =>
+                && gram.shifted_forgets_its_start(a, centre.len(), qp, shift) =>
         {
             p.to_vec()
         }

@@ -1,6 +1,6 @@
 Draft, for the owner (rule 5, tier (c); the number is the coordinator's to give):
 
-**To be granted by the user** (PLAN 982, a tree's perceptron leaf and the step a wild target throws): with
+The Nth, **to be granted by the user** (PLAN 982, a tree's perceptron leaf and the step a wild target throws): with
 `leaf_model="perceptron"` and `leaf_standardize`, both defaults, a row whose step alone would carry the leaf's
 prediction past the row's own target takes the step that would reach it:
 `alpha = a min(1, s / (s' a (1 + |z|^2)))`, where it was `a`. `s` and `s'` are the target's spread in the leaf before

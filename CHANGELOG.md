@@ -1545,15 +1545,21 @@ functions or window operators, outside the `Moves:` grammar.
   now so does the model.
   - The last fit is the start only where the features' smallest curvature,
     each scaled to 1, is above `6.3e-6`: about where two features'
-    correlation is below 0.99999. There the start can move the answer by no
-    more than about that much. Elsewhere the solve starts where the ridge
-    and the priors pull to, or from zero.
+    correlation is below 0.99999. There the solver's tolerance leaves the
+    start no part of the answer: 4,464 pairs of solves of centred features,
+    with that curvature down to `1e-13`, ended at the same bits. Elsewhere
+    the solve starts where the ridge and the priors pull to, or from zero.
   - The rule is one for every path: both `ridge_scale`s, with `prior_from`
     or a `coef_prior`, standardized or not. With `ridge_scale="sum"` and a
     ridge of 0, a solve of exactly collinear features now counts in
     `solve_failures()`, as it did under `"mean"`.
   - A fit of features that are not so close keeps its bits: 28,800 solves of
     3 to 50 features correlated up to 0.75 gave the same ones.
+  - A state saved by 2.2.0 or earlier loads. It serves its saved
+    coefficients until its next solve; that solve reads the saved moments,
+    and where features are collinear it starts by this rule, so the split
+    between them moves there. Every other bounded fit goes on from the same
+    start as before. Nothing restarts and nothing saved changes.
 
   What moves is the split between nearly collinear features, by up to all of
   it; their predictions move only where the features part. Moves:
@@ -2455,12 +2461,23 @@ functions or window operators, outside the `Moves:` grammar.
 
 ### Performance
 
-- **Deciding where a bounded solve starts** costs a warm-started solve 8 to
-  32%: 40 to 60 ns at 3 features, 0.2 µs at 8, 1.6 to 2.1 µs at 20 and 10 to
-  20 µs at 50 (native x86-64 timings of the solve alone on a shared machine,
-  a simplex and a box). It is one elimination of the features' matrix beside
-  the one or more the solver factors. Fits without bounds or a fixed sum pay
-  nothing.
+- **Deciding where a bounded solve starts** is one elimination of the
+  features' matrix, done once for all the targets of a Gram, and left out
+  where the ridge or the prior is above `1.3e-5` of every feature's variance
+  and the fit has no `window_size`. Beside the solver without it, a
+  warm-started solve takes, at 3, 8, 20 and 50 features, with coefficients on
+  bounds or with none:
+  - 5% less to 4% more with such a ridge, and 19% less to 4% more with a ridge
+    of 0, which already needed a test of its own;
+  - with a smaller ridge, 12 to 29% more for one target at 3 to 20 features
+    and 23 to 123% more at 50 (at most 25 µs), the most where most
+    coefficients are on bounds and the solve itself is short; 4 to 15% more
+    for each of four targets.
+
+  A fit whose features are too nearly collinear is solved from the ridge's
+  own point each time, not from its last fit: up to twice as long at 3
+  features and 25 times at 50. Fits without bounds or a fixed sum pay nothing
+  (native x86-64 release timings of the solve alone, on a shared machine).
 
 - **Counting a window's growth** costs nothing on rows learned in order, 1.0
   to 1.2% on a stream half of whose labels come late, and 0.4 to 0.6% on rows

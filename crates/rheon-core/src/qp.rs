@@ -102,26 +102,25 @@
 //! computed eigenvector is off by `ε λ_max / λ_k` toward each other one, and
 //! carries that much of the slope along it; and the reflection that takes
 //! the sum out leaves each entry of `g` the rounding of the largest.
-
 //!
 //! ## Where a solve starts
 //!
 //! The answer is to be a function of the problem, and the start is no part
-//! of it. The gradient is held to `τ`, so of two points the solver may
-//! return, started from two fits, the difference along a direction of
-//! curvature `λ` is up to about `2 τ / λ`: a start is forgotten to `4e-11`
-//! of the terms' size where every direction has a curvature near 1, in the
-//! working units, and not at all where one has less than `4e-11`. There a
-//! fit kept the split between two equal columns that some earlier rows had
-//! given it.
+//! of it. The gradient is held to `4e-11` of the terms it is summed from, so
+//! along a direction of curvature `λ`, in the working units, the answer is
+//! known to about `4e-11 / λ` of the terms' size, and what is not known the
+//! start may decide. Where the smallest curvature `λ_min` is at
+//! `sqrt(4e-11) = 6.3e-6` the answer holds half the digits the gradient does
+//! there, and fewer below. An earlier fit is the start only above that. Under
+//! it, a fit kept the split between two equal columns that some earlier rows
+//! had given it.
 //!
-//! An earlier fit is therefore the start only where the smallest curvature
-//! `λ_min` of the scaled Hessian is above `sqrt(4e-11) = 6.3e-6`. That is
-//! where the most a start can leave, `4e-11 / λ_min`, and the curvature
-//! given up are the same number: a smaller bound lets more of the start
-//! through than the bound itself, and a larger one turns away problems whose
-//! answers the start moves by less. The pivots of `H - 6.3e-6 I` decide it
-//! ([`forgets_its_start`]).
+//! `λ_min` is the smallest eigenvalue of the Hessian scaled to a unit
+//! diagonal, so the condition is that `H - 6.3e-6 diag(H)` is positive
+//! definite, which the pivots of its elimination decide
+//! ([`forgets_its_start`]). The free coordinates' own system has a smallest
+//! curvature at least the whole's, with a sum or without, so the condition
+//! holds for whatever bounds the answer is on.
 //!
 //! Elsewhere the start is the centre of the penalty: the point the ridge and
 //! the priors pull to, or zero with neither. Along a direction the rows say
@@ -487,6 +486,101 @@ pub fn solve_ridge_qp(
     work: &mut QpWork,
     out: &mut [f64],
 ) -> QpOutcome {
+    solve_ridge_qp_of(
+        &mut Gram::default(),
+        a_mat,
+        rhs,
+        k,
+        ridge,
+        standardize,
+        raw_diag,
+        coef_prior,
+        constraint,
+        warm_start,
+        work,
+        out,
+    )
+}
+
+/// What is known of a matrix that several solves share, the targets' of one
+/// Gram at one ridge.
+#[derive(Debug, Default)]
+pub(crate) struct Gram {
+    /// Whether it is a sum of outer products, as the moments of rows are and
+    /// a window's, one such sum less another, may not be.
+    pub(crate) of_rows: bool,
+    /// Whether its solves may start from an earlier fit, once one has asked.
+    forgets: Option<bool>,
+}
+
+impl Gram {
+    pub(crate) fn new(of_rows: bool) -> Self {
+        Self {
+            of_rows,
+            forgets: None,
+        }
+    }
+
+    /// [`forgets_its_start`], asked once. A sum of outer products with
+    /// `shift(i)` added to its diagonal has a smallest curvature of at least
+    /// the least share of a diagonal entry that is its shift, which settles
+    /// most fits with a ridge or a prior: twice the bound, so that the
+    /// rounding of the moments does not decide it.
+    pub(crate) fn forgets_its_start(
+        &mut self,
+        a: &[f64],
+        k: usize,
+        work: &mut QpWork,
+        shift: impl Fn(usize) -> f64,
+    ) -> bool {
+        let of_rows = self.of_rows;
+        *self.forgets.get_or_insert_with(|| {
+            let shares = (0..k).map(|i| (shift(i), a[i * k + i] + shift(i)));
+            of_rows && shifts_forget(shares) || forgets_its_start(a, k, work, &shift)
+        })
+    }
+
+    /// [`Self::forgets_its_start`] of a matrix whose diagonal has the shifts
+    /// in it.
+    pub(crate) fn shifted_forgets_its_start(
+        &mut self,
+        a: &[f64],
+        k: usize,
+        work: &mut QpWork,
+        shift: impl Fn(usize) -> f64,
+    ) -> bool {
+        let of_rows = self.of_rows;
+        *self.forgets.get_or_insert_with(|| {
+            let shares = (0..k).map(|i| (shift(i), a[i * k + i]));
+            of_rows && shifts_forget(shares) || forgets_its_start(a, k, work, |_| 0.0)
+        })
+    }
+}
+
+/// Whether every one of `shifts` is above `2 START_CURVATURE` of the
+/// diagonal entry `whole` it is part of ([`Gram::forgets_its_start`]).
+fn shifts_forget(shifts: impl IntoIterator<Item = (f64, f64)>) -> bool {
+    shifts
+        .into_iter()
+        .all(|(shift, whole)| shift > 2.0 * START_CURVATURE * whole)
+}
+
+/// [`solve_ridge_qp`] with what is known of its matrix.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn solve_ridge_qp_of(
+    gram: &mut Gram,
+    a_mat: &[f64],
+    rhs: &[f64],
+    k: usize,
+    ridge: f64,
+    standardize: bool,
+    raw_diag: Option<&[f64]>,
+    coef_prior: Option<&[f64]>,
+    constraint: &Constraint,
+    warm_start: Option<&[f64]>,
+    work: &mut QpWork,
+    out: &mut [f64],
+) -> QpOutcome {
     debug_assert_eq!(a_mat.len(), k * k);
     debug_assert_eq!(rhs.len(), k);
     debug_assert_eq!(out.len(), k);
@@ -524,9 +618,9 @@ pub fn solve_ridge_qp(
     // tolerance (the module docs, "Where a solve starts").
     // Asked only where the answer chooses anything: a solve from nothing with
     // no prior starts from zero either way.
-    let asked = warm_start.is_some() || ridge == 0.0 || coef_prior.is_some();
+    let asked = warm_start.is_some() || (ridge > 0.0 && coef_prior.is_some());
     let forgets = asked
-        && forgets_its_start(a_mat, k, work, |i| {
+        && gram.forgets_its_start(a_mat, k, work, |i| {
             if standardize {
                 ridge * a_mat[i * k + i]
             } else {
