@@ -27,3 +27,8 @@ crates/rheon-polars/src/stream/any_model.rs:1149:9: replace AnyModel::rows_passe
 crates/rheon-polars/src/stream/any_model.rs:1149:9: replace AnyModel::rows_passed_over -> Option<u64> with Some(0)
 crates/rheon-polars/src/stream/any_model.rs:1149:9: replace AnyModel::rows_passed_over -> Option<u64> with Some(1)
 crates/rheon-polars/src/stream/any_model.rs:1150:13: delete match arm AnyModel::Fm(m) in AnyModel::rows_passed_over
+crates/rheon-polars/src/stream.rs:2511:23: delete ! in Stream::process_chunk_with_prior
+crates/rheon-polars/src/stream.rs:2574:21: replace || with && in Stream::process_chunk_with_prior
+crates/rheon-polars/src/stream.rs:2574:49: replace > with == in Stream::process_chunk_with_prior
+crates/rheon-polars/src/stream.rs:2574:49: replace > with < in Stream::process_chunk_with_prior
+crates/rheon-polars/src/stream/any_model.rs:807:9: replace AnyModel::set_inflation_limit with ()
