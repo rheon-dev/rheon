@@ -167,9 +167,12 @@ fn a_dead_fit_gives_a_class_no_probability() {
     .unwrap();
     m.params = vec![0.0, 0.0, 1.0, 0.0];
     assert!(!m.dead());
-    // `η = -800`: `e^(θ + 800)` overflows, and the top class is unscored.
-    m.mean = vec![-800.0, 0.0, 0.0];
+    // `η = -720`: `e^(θ + 720)` overflows, and the top class is unscored.
+    m.mean = vec![-720.0, 0.0, 0.0];
     assert!(m.dead());
+    // At `η = 720` every class still has a probability in the doubles.
+    m.mean = vec![720.0, 0.0, 0.0];
+    assert!(!m.dead());
 }
 
 /// A fit starts again on a row that outweighs what the decay has left of the

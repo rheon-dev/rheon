@@ -591,3 +591,13 @@ line_has = """
 fn default_ordinal_max_se() -> f64 {
     DEFAULT_ORDINAL_MAX_SE"""
 why = "the default is `glm`'s, 1.0: the mutant returns the same number"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "Ordinal::dead"
+mutation = "replace || with &&"
+line_has = "if w.theta.iter().any(|v| !v.is_finite()) || w.theta.windows(2).any(|p| p[0] >= p[1]) {"
+why = """a threshold that is not finite, or not above the one before it, leaves a \
+class with no probability at any finite predictor (`ln p` is -inf or NaN), which \
+the last line reads, and a predictor that is not finite returns `true` on the \
+way there: the early return only saves the work"""
