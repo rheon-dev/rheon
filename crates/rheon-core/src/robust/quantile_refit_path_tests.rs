@@ -124,7 +124,11 @@ fn traced((c, rows): (RobustCfg, Data)) -> (Vec<PassTrace>, Robust) {
 /// (a power of two, so that the scale of the residuals moves with it).
 fn freeze_streams() -> Vec<(String, (RobustCfg, Data))> {
     let mut all = Vec::new();
-    for seed in [12, 21, 39, 62, 74, 76, 269, 2835, 4155, 5286, 36596] {
+    // In the last three the band's half-width reverses from its first change,
+    // a decrease, on.
+    for seed in [
+        12, 21, 39, 62, 74, 76, 269, 2835, 4155, 5286, 36596, 5690, 6389, 7246,
+    ] {
         all.push((format!("drawn {seed}"), drawn(seed)));
     }
     for (tau, zeros) in [(0.25, 16), (0.25, 13), (0.5, 16), (0.5, 13)] {
@@ -238,12 +242,15 @@ fn a_pass_is_blended_from_the_sixteenth_sparse_pass_in_a_row() {
 /// The blended rows' weight on the rows outside the band starts at `k / n`
 /// of the refit's rows and follows each damped step: doubled, to at most 1,
 /// where the step was halved, and quartered, to at least
-/// [`BLEND_ALPHA_MIN`], where the full step stood.
+/// [`BLEND_ALPHA_MIN`], where the full step stood. Targets near the smallest
+/// normal doubles, where the band is tiny, keep the rule: the pass falls back
+/// to a weight of 1 only where `2h / alpha` overflows.
 #[test]
 fn the_blends_weight_follows_its_damped_steps() {
     let (mut halved, mut full) = (0, 0);
-    for seed in [12, 20] {
-        let (c, rows) = drawn(seed);
+    for (seed, scale) in [(12, 1.0), (20, 1.0), (20, (2.0f64).powi(-1018))] {
+        let (c, mut rows) = drawn(seed);
+        rows.iter_mut().for_each(|r| r.1 *= scale);
         let k = c.k_total() as f64;
         let n = rows.len() as f64;
         let (t, _) = traced((c, rows));
@@ -300,6 +307,62 @@ fn a_stalled_or_rejected_step_ends_the_refit() {
         assert_eq!(m.refit_status()[0].passes, t.len() as u32, "{name}");
     }
     assert!(stalled > 0 && rejected > 0, "{stalled} {rejected}");
+}
+
+/// A converged band holding exactly one row a coefficient is rebuilt as the
+/// stream takes each row, not as the majorizer's: the target's weight is
+/// those rows' alone, each `w / 2·width` (the unit-score rebuild).
+#[test]
+fn a_converged_band_of_exactly_a_row_a_coefficient_is_rebuilt_as_the_stream() {
+    for seed in [59, 83, 139] {
+        let (c, rows) = drawn(seed);
+        let (k, n, eps) = (c.k_total(), rows.len(), c.quantile_eps);
+        let (t, m) = traced((c, rows.clone()));
+        let h = t.last().unwrap().h.unwrap();
+        let fit = m.coefficients().unwrap()[0].clone();
+        let inside = rows
+            .iter()
+            .filter(|(x, y)| (y - crate::huber_refit::fitted(&fit, x, true)).abs() < h)
+            .count();
+        assert_eq!(inside, k, "seed {seed}: the premise");
+        let width = crate::robust::quantile_width(eps, k, n as f64);
+        let want = k as f64 / (2.0 * width);
+        assert!(
+            (m.wj[0] - want).abs() <= 1e-9 * want,
+            "seed {seed}: {} against {want}",
+            m.wj[0]
+        );
+    }
+}
+
+/// An adaptive try whose fit its rows do not settle hands them back, the
+/// buffer open for the next try: a tail quantile is not settled by its first
+/// sixteen rows, of which under two lie above it, so the refit commits at a
+/// later doubling, on a try whose passes converged.
+#[test]
+fn an_unsettled_adaptive_try_keeps_its_rows_for_the_next() {
+    for seed in 1..6u64 {
+        let mut s = seed;
+        let mut m = Robust::new(base(0.9, 1, 1000)).unwrap();
+        m.adapt_refit();
+        let mut at = None;
+        for i in 1..=1000usize {
+            let x = lcg(&mut s);
+            let y = 1.0 + 2.0 * x + normal(&mut s);
+            m.step(&[x], &[Some(y)], 1.0, 1.0);
+            let st = m.refit_status()[0];
+            if i == 16 {
+                assert!(!st.done && m.refit[0].held() > 0, "seed {seed}: {st:?}");
+            }
+            if st.done {
+                assert!(!st.ran_to_cap(), "seed {seed}: {st:?}");
+                at = Some(i);
+                break;
+            }
+        }
+        let at = at.unwrap_or_else(|| panic!("seed {seed}: no commit"));
+        assert!(at > 16 && at.is_power_of_two(), "seed {seed}: at {at}");
+    }
 }
 
 /// The band is `|r| < h`, as `ρ_h` reads it: a residual exactly `h` from the
