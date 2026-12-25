@@ -17,7 +17,7 @@ fn started(ridge: f64, weight: f64) -> Multinomial {
     .unwrap();
     for i in 0..200usize {
         let z = ((i * 7919) % 199) as f64 / 99.0 - 1.0;
-        let c = if i % 5 == 0 {
+        let c = if i.is_multiple_of(5) {
             1
         } else if z > 0.0 {
             2

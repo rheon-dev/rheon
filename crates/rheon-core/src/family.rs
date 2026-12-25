@@ -863,7 +863,7 @@ mod ends_tests;
 
 #[cfg(test)]
 #[path = "family_range_tests.rs"]
-mod range_tests;
+pub(crate) mod range_tests;
 
 #[cfg(test)]
 mod tests {

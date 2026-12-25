@@ -1118,8 +1118,11 @@ functions or window operators, outside the `Moves:` grammar.
   lower log loss a row where the label noise changed every 400 rows (at
   half-lives of 1,000 and 200 rows), within 0.001 where it changed every
   2,000, and 0.003 higher on a stationary stream at a half-life of 200. The
-  default `min_weight` is the base's, held by the wrapper; its copies hold
-  none. `window_size` on a wrapper is refused (PLAN 824). Each copy is its
+  default `min_weight` is the base's, a count of rows, and the wrapper holds it
+  against Kish's size `(Σw)² / Σw²` of its labelled rows, each target its own;
+  a `min_weight` given is held against their weight. The copies hold none. The
+  squares take 12 bytes a target, and are not kept where the weight is read.
+  `window_size` on a wrapper is refused (PLAN 824). Each copy is its
   kind's own saved form, under schema 76, not yet released. State: 64 bytes,
   the base once, per copy 8 bytes and its detector's 1,040, a classifier's
   lean 16 and calibration 864, the rest of `max_state_bytes` (256 KiB by
@@ -2257,12 +2260,30 @@ functions or window operators, outside the `Moves:` grammar.
   the largest double or `mu^(1 - p)` is below the smallest normal one, and
   every other row keeps its bits. Moves: `glm.*` and `kalman.*` under
   `family="tweedie"`, on such rows.
+- **`glm`'s dispersion reads the Tweedie deviance over the same range** (PLAN
+  1118). Under the log link each row's deviance is formed from the fit's Fisher
+  weight `mu^(2 - p)`, by a sum of its own that failed as the one above did:
+  infinite at `var_power` 12 for a target of 1.4e-31 under a mean of 1, and the
+  row was then left out of the dispersion; a tenth short at `var_power` 1.001
+  for a target of 0.9 under a mean of 5e-324, where the weight is below the
+  smallest normal double. Where the sum is not finite, or the weight or
+  `mu^(1 - p)` is below the smallest normal double, it is now the family's
+  deviance; every other row keeps its bits. Moves: `glm.*` under
+  `family="tweedie"` and `link="log"`, on such rows.
 - **`multinomial`'s step that is undone keeps the prior's pull** (PLAN 1105). A
   step past the largest double is undone and counted in `solve_failures`, as one
   whose matrix does not factor is, but only the second kept the decay the
   prior's gradient had taken since the last step; the next step then added the
   prior back over too few rows. Reached at weights of 1e50 by a feature that goes
   from 1e-100 to 1e100. The model is in no release.
+- **`ordinal`'s row that gives no step keeps the prior's pull** (PLAN 1115). The
+  decay the prior's gradient has taken since the last step was set to 0 before
+  the row's matrix was factored, so a row whose matrix has no factor, or whose
+  step is past the largest double, lost it, and the next step added the prior
+  back over too few rows. It is now set to 0 by a step that is taken, as
+  `multinomial`'s is. Of 400 streams of 300 rows of one weight at a half-life of
+  2 rows and the default ridge, 17 have a row with no factor under the cloglog
+  link, none under the logit and the probit. The model is in no release.
 - **`kalman` under the log or logit link no longer stops for good after one far
   target** (PLAN 1028). Past an index of ±30 the mean is flat, and the step
   read it as still rising: each row past it moved nothing and took the
