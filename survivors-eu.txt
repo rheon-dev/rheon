@@ -1,2 +1,0 @@
-crates/rheon-core/src/ewridge.rs:5005:9: replace <impl OnlineModel for EwRidge>::unsolved_fit_bytes -> u64 with 0
-crates/rheon-core/src/ewridge.rs:5005:9: replace <impl OnlineModel for EwRidge>::unsolved_fit_bytes -> u64 with 1
