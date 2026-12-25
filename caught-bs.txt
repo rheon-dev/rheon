@@ -444,3 +444,20 @@ crates/rheon-core/src/arf/regressor.rs:1320:9: replace ArfRegMember::split_caps 
 crates/rheon-core/src/arf/regressor.rs:1320:9: replace ArfRegMember::split_caps -> (u64, u64) with (1, 0)
 crates/rheon-core/src/arf/regressor.rs:1320:9: replace ArfRegMember::split_caps -> (u64, u64) with (1, 1)
 crates/rheon-core/src/arf/regressor.rs:1351:9: replace ArfRegMember::try_spawn_background with ()
+crates/rheon-core/src/arf/regressor.rs:1305:56: replace - with + in ArfRegMember::caps_beside
+crates/rheon-core/src/class_risk.rs:143:9: replace ClassSeGate::is_default -> bool with true
+crates/rheon-core/src/class_risk.rs:143:9: replace ClassSeGate::is_default -> bool with false
+crates/rheon-core/src/class_risk.rs:143:15: replace == with != in ClassSeGate::is_default
+crates/rheon-core/src/cluster/kmeans.rs:1957:9: replace <impl OnlineModel for KMeans>::hold_row_age with ()
+crates/rheon-core/src/cluster/summary.rs:528:31: replace * with + in FeatureMoments::absorb_late
+crates/rheon-core/src/cluster/summary.rs:528:31: replace * with / in FeatureMoments::absorb_late
+crates/rheon-core/src/ensemble.rs:406:9: replace <impl EnsembleMember for OnlineModelMember<M>>::member_hold_row_age with ()
+crates/rheon-core/src/ensemble/bagging.rs:839:9: replace OnlineBaggingClassifier<M>::hold_row_age with ()
+crates/rheon-core/src/ensemble/bagging.rs:1592:9: replace OnlineBaggingRegressor<M>::hold_row_age with ()
+crates/rheon-core/src/ensemble/base.rs:356:9: replace <impl EnsembleMember for EnsembleBase>::member_hold_row_age with ()
+crates/rheon-core/src/ensemble/boosting.rs:831:9: replace OnlineBoostingClassifier<M>::step_into with ()
+crates/rheon-core/src/ensemble/boosting.rs:1012:9: replace OnlineBoostingClassifier<M>::hold_row_age with ()
+crates/rheon-core/src/ensemble/pool_calibrator.rs:348:9: replace PoolCalibrator::learn_without_share with ()
+crates/rheon-core/src/gw_metrics.rs:306:25: replace > with >= in GwState::try_new_unchecked
+crates/rheon-core/src/gw_metrics.rs:449:62: replace + with - in GwState::centre
+crates/rheon-core/src/gw_metrics.rs:449:58: replace * with / in GwState::centre
