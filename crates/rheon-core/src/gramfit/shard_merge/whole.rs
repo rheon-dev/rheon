@@ -122,4 +122,4 @@ impl Whole {
 
 #[cfg(test)]
 #[path = "whole_tests.rs"]
-mod tests;
+pub(super) mod tests;

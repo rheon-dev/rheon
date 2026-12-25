@@ -36,7 +36,7 @@ fn big(x: f64) -> FBig {
 }
 
 /// The number, in its own unit.
-fn value(w: &Whole) -> FBig {
+pub(in crate::gramfit::shard_merge) fn value(w: &Whole) -> FBig {
     let base = big(4_294_967_296.0);
     w.0.iter()
         .rev()
