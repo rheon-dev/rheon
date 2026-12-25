@@ -21,3 +21,6 @@ crates/rheon-core/src/isotonic.rs:485:9: replace Isotonic::from_merged -> Result
 crates/rheon-core/src/isotonic.rs:619:9: replace Isotonic::held_cap -> HeldCap<'_> with Default::default()
 crates/rheon-core/src/isotonic.rs:1108:9: replace <impl OnlineModel for Isotonic>::state_clock_span -> Option<crate::ClockSpanBound> with Some(Default::default())
 crates/rheon-core/src/isotonic.rs:1134:9: replace <impl OnlineModel for Isotonic>::state -> State with Default::default()
+crates/rheon-core/src/huber_refit.rs:354:21: replace >= with < in status_ran_to_cap
+crates/rheon-core/src/huber_refit.rs:1230:9: replace Rows<'a>::prefix -> Rows<'a> with Default::default()
+crates/rheon-core/src/huber_refit.rs:1247:9: replace Rows<'a>::range -> Rows<'a> with Default::default()

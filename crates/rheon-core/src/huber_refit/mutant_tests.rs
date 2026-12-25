@@ -239,6 +239,7 @@ fn a_reopened_buffer_tries_again_at_twice_its_rows() {
         for _ in 0..3 {
             learn(&mut b, 100);
         }
+        assert_eq!(b.learned(), 3);
         let t = b.take();
         b.reopen_as(t, &[], 1, cap, false);
         assert_eq!(b.next_try, next, "{cap}");
@@ -445,4 +446,105 @@ fn a_try_reads_each_rows_own_features() {
         16,
         agreeing(3)
     ));
+}
+
+/// A buffer of rows of the given features, unit weights and factors.
+fn plain_rows(x: &[&[f64]]) -> Vec<f64> {
+    let mut buf = Vec::new();
+    for r in x {
+        buf.extend_from_slice(r);
+        buf.extend([0.0, 1.0, 1.0, 1.0]);
+    }
+    buf
+}
+
+/// The stop reads the largest move of a kept row's fitted value against the
+/// floor and the rounding of that value's terms.
+#[test]
+fn the_stop_is_the_largest_move_against_the_floor_and_the_rounding() {
+    let buf = plain_rows(&[&[1.0], &[2.0]]);
+    let rows = Rows::new(&buf, &[], 1);
+    let all = |_| true;
+    // The fitted values move by 0.5 and 1.0.
+    let moves = |floor| stops(&rows, true, &[0.0, 1.0], &[0.0, 1.5], floor, all);
+    assert!(moves(1.0) && !moves(0.999));
+    // Only the rows kept are read.
+    assert!(stops(&rows, true, &[0.0, 1.0], &[0.0, 1.5], 0.6, |i| i == 0));
+
+    // A move within 256 eps of the fitted values' terms is rounding: here
+    // the terms are 4 · 4 = 16.
+    let buf = plain_rows(&[&[4.0]]);
+    let rows = Rows::new(&buf, &[], 1);
+    let within = |moved: f64| stops(&rows, false, &[4.0 - moved / 4.0], &[4.0], 0.0, all);
+    assert!(within(7e-13));
+    assert!(!within(2e-12));
+    // Exactly at the allowance, the terms being 1: within it.
+    let buf = plain_rows(&[&[1.0]]);
+    let rows = Rows::new(&buf, &[], 1);
+    let r = REFIT_ROUNDING;
+    assert!(stops(&rows, false, &[1.0 - r], &[1.0], 0.0, all));
+
+    // The terms are each row's own, not the bound over every row: terms 4,
+    // bound 8.
+    let buf = plain_rows(&[&[4.0, 0.0], &[0.0, 4.0]]);
+    let rows = Rows::new(&buf, &[], 2);
+    let at = |d: f64| stops(&rows, false, &[1.0 - d, 1.0], &[1.0, 1.0], 0.0, all);
+    assert!(at(r / 2.0));
+    assert!(!at(1.5 * r));
+}
+
+/// A pass stops where no fitted value moved past `REFIT_TOL` of the scale.
+#[test]
+fn converged_is_the_stop_at_the_scales_tolerance() {
+    let buf = plain_rows(&[&[1.0]]);
+    let rows = Rows::new(&buf, &[], 1);
+    let after = [0.0, 1.0];
+    let at = |moved: f64, scale| converged(&rows, true, Some(&[0.0, 1.0 - moved]), &after, scale);
+    assert!(at(2e-10, Some(4.0)));
+    assert!(!at(8e-10, Some(4.0)));
+    assert!(!at(2e-10, Some(1.0)));
+    assert!(!at(2e-10, None));
+    assert!(!converged(&rows, true, None, &after, Some(4.0)));
+}
+
+/// The move and the terms a pass makes, read in full.
+#[test]
+fn a_passes_move_and_its_terms() {
+    let buf = plain_rows(&[&[2.0], &[-3.0]]);
+    let rows = Rows::new(&buf, &[], 1);
+    assert_eq!(pass_move(&rows, true, &[1.0, 1.0], &[2.0, 1.5]), (2.0, 6.5));
+    assert_eq!(pass_move(&rows, false, &[1.0], &[-1.5]), (7.5, 4.5));
+    assert_eq!(fitted_terms(&rows, &[-2.0, 1.5], true), 6.5);
+    assert_eq!(fitted_terms(&rows, &[-1.5], false), 4.5);
+}
+
+/// The columns' largest `|x|`; a prefix is the buffer as it stood; a range
+/// is its rows; the columns cut keep each row's tail.
+#[test]
+fn a_views_rows_prefix_and_columns() {
+    let mut b = RefitBuf::new();
+    b.learn_scored(&[-5.0, 1.0], 1.0, 0.0, 2.0, 0.5, 0.5, 10);
+    b.age(0.5, 0.5, 10);
+    b.learn_scored(&[2.0, -7.0], 2.0, 0.0, 3.0, 0.25, 0.25, 10);
+    b.age(0.25, 0.25, 10);
+    b.learn_scored(&[1.0, 3.0], 3.0, 0.0, 5.0, 0.75, 0.75, 10);
+    let rows = Rows::new(&b.rows, &b.ages, 2);
+    assert_eq!(rows.col_max(), [5.0, 7.0]);
+
+    // The third row's ageing does not reach the first two: 2 · 1/4 · 1/2.
+    let two = rows.prefix(2);
+    assert_eq!(two.len(), 2);
+    assert_eq!(two.decayed_weights(), [2.0 * 0.5 * 0.25, 3.0]);
+    assert_eq!(rows.prefix(9).len(), 3);
+
+    let mid = rows.range(1, 2);
+    assert_eq!((mid.len(), mid.x(0), mid.y(0)), (1, &[2.0, -7.0][..], 2.0));
+    assert_eq!(rows.range(2, 9).y(0), 3.0);
+
+    assert_eq!(
+        rows.with_columns(&[1]),
+        [
+            1.0, 1.0, 2.0, 0.5, 0.5, -7.0, 2.0, 3.0, 0.25, 0.25, 3.0, 3.0, 5.0, 0.75, 0.75
+        ]
+    );
 }
