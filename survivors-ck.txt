@@ -3,8 +3,3 @@ crates/rheon-polars/src/stream.rs:4697:71: replace || with && in run_instance
 crates/rheon-polars/src/stream.rs:4697:42: replace || with && in run_instance
 crates/rheon-polars/src/stream.rs:5061:32: replace && with || in run_instance
 crates/rheon-polars/src/stream.rs:5061:26: replace > with >= in run_instance
-crates/rheon-polars/src/stream/any_model.rs:292:13: delete match arm AnyModel::Kalman(m) in AnyModel::handover_inflation_into
-crates/rheon-polars/src/stream/any_model.rs:292:59: replace || with && in AnyModel::handover_inflation_into
-crates/rheon-polars/src/stream/any_model.rs:310:9: replace AnyModel::fit_under_prior -> bool with true
-crates/rheon-polars/src/stream/any_model.rs:310:9: replace AnyModel::fit_under_prior -> bool with false
-crates/rheon-polars/src/stream/any_model.rs:473:9: replace AnyModel::hold_row_age with ()

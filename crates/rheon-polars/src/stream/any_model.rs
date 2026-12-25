@@ -1497,3 +1497,6 @@ mod counted_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod wrapper_tests;
