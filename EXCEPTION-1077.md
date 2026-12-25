@@ -22,4 +22,4 @@ served now.
 
 **What gets worse.** Those 11 kinds of stream start where they waited, on the evidence the 13 did.
 
-**Fixtures.** No `garch` fixture of `rheon-core` moves.
+**Fixtures.** No fixture of `rheon-core` moves (90 of 90 tests pass).

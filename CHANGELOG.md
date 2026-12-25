@@ -1692,7 +1692,8 @@ functions or window operators, outside the `Moves:` grammar.
   0 as 0, as its filter does** (PLAN 1065). At `phi + d = beta` the first weight
   is 0, and computed can be `-2.8e-17`; after a return 1e10 times the others the
   start's variance came out negative and the point was refused, though the filter
-  takes it. A start whose weights are all above 0 does not move.
+  takes it. A weight too small to be a part in 1e10 of a variance is left as it
+  is, so an ordinary start does not move.
 - **Rounding no longer decides whether a `garch(vol="figarch")` start is served
   where `phi` and `beta` are equal** (PLAN 1077). There the two cancel, and the
   rows cannot tell `omega`, `phi` and `beta` apart along one direction, in which
@@ -1704,6 +1705,16 @@ functions or window operators, outside the `Moves:` grammar.
   the information was never singular on those with long memory, and those of
   constant variance still wait. Moves: `garch.*` under `vol="figarch"`, from the
   row such a stream starts on.
+- **`kalman`'s closed start gate reads one size whatever the weights' unit after a
+  long gap** (PLAN 1079). Rows with no target for some 1,000 half-lives take a
+  target's decayed weight and its count of rows to 0, and the mean weight was
+  then read as 1: 100 rows of weight 0.5 counted 50, and of weight 1e-3 counted
+  14. They count 100, as before the gap. The gate is in no release.
+- **`ordinal` under the probit and cloglog links serves its rows beside a class
+  no row has taken, at any ridge** (PLAN 1080). With `se_gate="log_odds"` and a
+  ridge of 1e-14 the classes below such a class took a share that rounds to 1,
+  the link's factor there was 0/0, and every row was withheld. The share above a
+  cut is now summed from the classes above it. The gate is in no release.
 - **`kalman` under the log or logit link no longer stops for good after one far
   target** (PLAN 1028). Past an index of ±30 the mean is flat, and the step
   read it as still rising: each row past it moved nothing and took the

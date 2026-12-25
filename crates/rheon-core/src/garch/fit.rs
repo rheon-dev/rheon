@@ -512,9 +512,19 @@ fn figarch_likelihood_eval(
     }
     // weights, and the tail sums past each lag the buffer reaches
     let mut wts = vec![[0.0; 4]; m + 2];
-    // A weight rounding leaves a hair below 0 is 0, as the filter reads it.
+    // A weight rounding leaves a hair below 0 is 0, as the filter reads it,
+    // where the largest square makes it a part of a variance, which is `ω`
+    // at least. Under `10⁻¹⁰` of that it moves the likelihood by less than
+    // the decrement a fit stops at (`10⁻⁶` nats) over the rows a buffer
+    // holds, and stays as it is: a fit on the face `β = φ + d` keeps its bits.
+    let largest = rows.iter().fold(bc, |v, r| v.max(r[0] * r[0]));
     figarch_weights(theta, m, grad, |j, lam, lp, ld, lb| {
-        wts[j] = [lam.max(0.0), lp, ld, lb];
+        let lam = if -lam * largest > 1e-10 * theta[0] {
+            0.0
+        } else {
+            lam
+        };
+        wts[j] = [lam, lp, ld, lb];
     });
     let mut tail = vec![[0.0; 4]; m + 2];
     for j in (1..=m).rev() {
