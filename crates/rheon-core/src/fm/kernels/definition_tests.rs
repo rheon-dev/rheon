@@ -244,8 +244,8 @@ fn partners_are_the_squared_length_of_what_multiplies_each_block() {
             for h in 0..case.f {
                 let mut c = vec![0.0; case.k];
                 for j in (0..case.p).filter(|&j| j != i && case.of(j) == h) {
-                    for q in 0..case.k {
-                        c[q] += case.block(&v, j, case.of(i))[q] * a[j];
+                    for (q, c) in c.iter_mut().enumerate().take(case.k) {
+                        *c += case.block(&v, j, case.of(i))[q] * a[j];
                     }
                 }
                 let want = if case.read[i * case.f + h] {
@@ -532,13 +532,13 @@ fn the_slopes_are_the_pairs_moved_by_each_centre() {
             );
             assert_eq!(out.len(), case.p, "{at}");
             assert_eq!(s.len(), case.f * case.f * case.k, "{at}");
-            for i in 0..case.p {
+            for (i, &got) in out.iter().enumerate().take(case.p) {
                 let mut want = 0.0;
                 for j in (0..case.p).filter(|&j| j != i) {
                     let (vi, vj) = (case.block(&v, i, case.of(j)), case.block(&v, j, case.of(i)));
                     want += dot(vi, vj) * by(j) * shift[j];
                 }
-                assert_eq!(out[i], by(i) * want, "{at} weight {i}");
+                assert_eq!(got, by(i) * want, "{at} weight {i}");
             }
         }
     }

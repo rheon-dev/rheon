@@ -9,3 +9,39 @@ why = """the partial-product test with a quotient for a product: where the two \
 disagree the block's log is `ln Π` or `Σ ln`, which differ by at most \
 1.7e-13 (the largest of 600,000 random blocks searched); the tests \
 hold the product form on one block and the sum on another to the bit"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/bocpd/held.rs"
+function = "LengthTerms::find"
+mutation = "replace || with &&"
+line_has = "if key == bits || key == Self::EMPTY {"
+kind = "loop"
+why = """no slot is both the key's and empty, so the probe does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/bocpd/held.rs"
+function = "LengthTerms::find"
+mutation = "replace + with *"
+line_has = "at = (at + 1) & mask;"
+kind = "loop"
+why = """`at * 1` is `at`: a slot another key holds is probed again and again, and \
+the probe does not end"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/bocpd/birth.rs"
+function = "Bocpd::set_birth_prior"
+mutation = "replace > with >="
+line_has = "if tail_lj[i] > tail_lj[best_off] {"
+kind = "tie"
+why = """the two differ where two runs have equal mass, where either anchors the mean \
+and the sum over the runs is the same but for rounding: no difference in 28,800 \
+values of two-feature streams with level jumps to 1000"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/bocpd/hazard.rs"
+function = "nb_branches"
+mutation = "replace < with <="
+line_has = "if !(c.is_finite() && c < 1e150) {"
+kind = "tie"
+why = """the two differ at a term of exactly `1e150`, where one sums in logs and the \
+other in plain doubles, to the same hazard but for rounding"""

@@ -1437,8 +1437,7 @@ impl Lasso {
                             }
                         }
                     }
-                    // A penalty with no l1 part has none where every slope
-                    // vanishes.
+                    // With no l1 part, none where every slope vanishes.
                     if li == 0 && !own && self.cfg.l1_ratio > 0.0 {
                         let mut way = std::mem::take(&mut support.walk);
                         let vanishes = d[jj].iter().fold(0.0f64, |m, &v| {
@@ -1447,6 +1446,8 @@ impl Lasso {
                         walk::points(l1, vanishes, limit, &mut way);
                         for &l1 in way.iter().rev() {
                             let l2 = l2_of(l1 / self.cfg.l1_ratio);
+                            #[cfg(test)]
+                            record_tests::walked(l1, l2);
                             descend(
                                 &c,
                                 k,
@@ -1623,6 +1624,8 @@ fn descend(
             if sweep >= max_iter / 4 {
                 systems = (2 * systems).min(k as u32);
             }
+            #[cfg(test)]
+            record_tests::step(sweep, systems);
             face::step(c, k, d, (l1, l2), positive, b, systems);
             since = Some(0);
         }
@@ -2455,6 +2458,25 @@ impl OnlineModel for Lasso {
 
 #[cfg(test)]
 mod mutant_tests;
+
+#[cfg(test)]
+mod late_window_tests;
+
+#[cfg(test)]
+mod floor_tests;
+#[cfg(test)]
+mod record_tests;
+#[cfg(test)]
+mod solve_schedule_tests;
+
+#[cfg(test)]
+mod late_tests;
+
+#[cfg(test)]
+mod read_tests;
+
+#[cfg(test)]
+mod state_tests;
 
 #[cfg(test)]
 mod tests {

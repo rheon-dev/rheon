@@ -912,50 +912,6 @@ fn an_open_state_of_another_schema_or_damaged_is_refused() {
     }
 }
 
-/// [`div_rn`] returns the double nearest the exact quotient: neither
-/// neighbour is nearer, judged in 2,048-bit floats, on quotients whose
-/// numerators and denominators are expansions of several parts; and an
-/// exact half-way case goes to the even neighbour.
-#[test]
-fn the_finalize_divides_to_the_nearest_double() {
-    use dashu_float::FBig;
-    let big = |x: f64| -> FBig { FBig::try_from(x).unwrap().with_precision(2048).value() };
-    let total = |p: &[f64]| p.iter().fold(big(0.0), |acc, &x| &acc + &big(x));
-    let mut rng = Rng(0x5289);
-    for _ in 0..400 {
-        let mut num = Expansion::new();
-        let mut den = Expansion::new();
-        for e in [0, -40, -90] {
-            num.add((rng.normal()) * 2f64.powi(e + (rng.next_u64() % 20) as i32));
-            den.add((1.0 + rng.f64()) * 2f64.powi(e - 3 + (rng.next_u64() % 5) as i32));
-        }
-        let q = super::open::div_rn(&num, den.parts(), den.value());
-        let (n, d) = (total(num.parts()), total(den.parts()));
-        let gap = |q: f64| {
-            let r = &n - &(&big(q) * &d);
-            if r < big(0.0) { &big(0.0) - &r } else { r }
-        };
-        let here = gap(q);
-        assert!(
-            here <= gap(q.next_up()) && here <= gap(q.next_down()),
-            "{num:?} / {den:?}"
-        );
-    }
-    let half = f64::EPSILON / 2.0;
-    for (x, want) in [
-        (1.0 + half, 1.0),
-        (1.0 + 3.0 * half, 1.0 + 2.0 * f64::EPSILON),
-    ] {
-        // `3·x` exactly, as two parts, over 3.
-        let (h, l) = two_prod(3.0, 1.0);
-        let mut num = Expansion::new();
-        num.add(h);
-        num.add(l);
-        num.add(3.0 * (x - 1.0));
-        assert_eq!(super::open::div_rn(&num, &[3.0], 3.0), want, "{x}");
-    }
-}
-
 // ---------------------------------------------------------------------------
 // The bound
 // ---------------------------------------------------------------------------

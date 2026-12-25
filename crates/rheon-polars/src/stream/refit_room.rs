@@ -120,3 +120,7 @@ pub(super) fn ordinal_class_notice(spec: &Spec, class: usize) -> String {
          {label:?} from classes."
     )
 }
+
+#[cfg(test)]
+#[path = "refit_room/cd_tests.rs"]
+mod cd_tests;

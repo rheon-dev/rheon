@@ -529,3 +529,95 @@ function = "<impl OnlineModel for Ordinal>::step_row_into"
 mutation = "replace && with ||"
 line_has = "if sp.is_finite() && sp > 0.0 {"
 why = "`sp` is finite and positive in the doubles, or `unit_old`, which the other arm returns"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "Ordinal::gate_passes"
+mutation = "replace / with *"
+line_has = "so.v_cov.resize(q * (q + 1) / 2, 0.0);"
+why = "the buffer is the longer by zeros nothing reads: its `q (q + 1) / 2` entries are written over, the decay's blend stops at the prior's (that long), and the pairs index within them"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "Ordinal::gate_passes"
+mutation = "replace < with <="
+line_has = """
+}
+            if rho < 1.0 {"""
+why = """at `rho == 1` the levels' blend `rho v + (1 - rho) bias` is `v` where the \
+bias is finite, and the bias `b' P b` is at most `b' H b = v` (`H = G + P`, `G` \
+positive semidefinite), so it is finite wherever `v` is; where `v` is not, the \
+pair is past every finite limit either way"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal.rs"
+function = "Ordinal::gate_passes"
+mutation = "replace < with <="
+line_has = """
+}
+        if rho < 1.0 {"""
+why = """at `rho == 1` the blend `rho v + (1 - rho) bias` is `v` where the bias is \
+finite, and the bias `b' P b` is at most `b' H b = v` (`H = G + P`, `G` positive \
+semidefinite), so it is finite wherever `v` is; where `v` is not, the pair is past \
+every finite limit either way. The solve it takes first overwrites `u_mat`, \
+which nothing reads after"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/pairs.rs"
+function = "log_odds_variance"
+mutation = "replace - with +"
+line_has = "(a.min(q - 1), hi[a]),"
+why = "`a < b <= q`, so `a <= q - 1` and `a.min(q + 1)` is `a`, as `a.min(q - 1)` is"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/pairs.rs"
+function = "log_odds_variance"
+mutation = "replace - with /"
+line_has = "(a.min(q - 1), hi[a]),"
+why = "`a < b <= q`, so `a <= q - 1` and `a.min(q / 1)` is `a`, as `a.min(q - 1)` is"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/pairs.rs"
+function = "log_odds_variance"
+mutation = "replace < with <="
+line_has = "if s2 < 0.0 { 0.0 } else { s2 }"
+why = "at `s2 == 0` both arms give +0.0: `s2` starts at +0.0 and adds terms, so it is never -0.0"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "exact_scale"
+mutation = "replace > with >="
+line_has = ".filter(|&(_, &k)| k > 0.0)"
+why = """a class of no pseudo-row adds `0 × observed_along`, and `observed_along` is finite \
+there: 0 for an unscored class, and finite curvatures times squares of the direction, \
+which overflow only past `|Δ| = 1e154`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "exact_scale"
+mutation = "replace > with >="
+line_has = "while !f_hi.is_finite() && hi - lo > 1e-12 {"
+why = """the bracket starts at (0, 1) and is halved, so its width is a power of 2, which is \
+never 1e-12"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/fit.rs"
+function = "exact_scale"
+mutation = "replace > with >="
+line_has = "if f > 0.0 {"
+why = "`f == 0` has returned above, where `|f| <= 1e-14 gd` with `gd > 0`"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/link.rs"
+function = "softplus"
+mutation = "replace > with >="
+line_has = "if z > 0.0 {"
+why = "at `z = ±0` both arms are `ln_1p(1)` to the bit"
+
+[[equivalent]]
+file = "crates/rheon-core/src/ordinal/link.rs"
+function = "ln_norm_cdf"
+mutation = "replace > with >="
+line_has = "if u > 0.0 {"
+why = """at `u = ±0`, `Φ` is exactly 0.5 and both arms read `−ln 2`: `ln_1p(−0.5)` and \
+`ln(0.5)` are the same double"""

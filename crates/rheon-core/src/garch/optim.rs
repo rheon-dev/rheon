@@ -740,3 +740,6 @@ mod tests {
         assert!((fit.theta[0] - 0.3).abs() < 1e-12 && (fit.theta[1] - 0.5).abs() < 1e-12);
     }
 }
+
+#[cfg(test)]
+mod bk_tests;

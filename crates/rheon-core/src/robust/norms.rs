@@ -238,3 +238,7 @@ mod tests {
         assert!((HuberNorm::Ramsay.weight(2.0, 0.3) - libm::exp(-0.6)).abs() < 1e-15);
     }
 }
+
+#[cfg(test)]
+#[path = "norms_tests.rs"]
+mod value_tests;

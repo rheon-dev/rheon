@@ -742,3 +742,6 @@ mod tests {
         assert!(m.sound());
     }
 }
+
+#[cfg(test)]
+mod wrapper_tests;
