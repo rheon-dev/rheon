@@ -49,3 +49,67 @@ function = "Holt::mark_slopes_by_rows"
 mutation = "replace > with >="
 line_has = "if self.gain_w[j][1] > 0.0 {"
 why = """restore refuses a trend weight of 0 (`fixed_shape_ok`) before this runs, its only caller"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Holt::read_level_weights"
+mutation = "replace > with >="
+line_has = """let share = if share.is_finite() && share > 0.0 {"""
+columns = [55]
+why = """at a share of 0 both give 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Holt::read_level_weights"
+mutation = "replace < with <="
+line_has = """let waits = self.cfg.start == HoltStart::Known && self.gain_w[j][1] < 0.0;"""
+columns = [81]
+why = """restore refuses a trend weight of 0 before this runs"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Holt::read_young_start"
+mutation = "replace < with <="
+line_has = """if self.cfg.trend_half_life.is_finite() && self.gain_w[j][1] < 0.0 {"""
+columns = [70]
+why = """restore refuses a trend weight of 0 before this runs"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Holt::cut_season_weights"
+mutation = "replace > with >="
+line_has = """if *held > steady {"""
+columns = [22]
+why = """`>=` writes the value already held"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Holt::covered_by_weights"
+mutation = "replace < with <="
+line_has = """if hl < hb {"""
+columns = [19]
+why = """`hl != hb` here: the guard above returns otherwise"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Holt::covered_by_weights"
+mutation = "replace > with >="
+line_has = """if !(hl.is_finite() && hb.is_finite() && hl != hb && missed > 1e-9) {"""
+columns = [69]
+why = """`missed` is `1 - x` with `x` near 1 on the 2^-53 grid, or above 0.5: never 1e-9 exactly"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Holt::learn"
+mutation = "replace < with <="
+line_has = """let share = if self.gain_w[j][1] < 0.0 && self.cfg.start == HoltStart::Known {"""
+columns = [42]
+why = """a trend weight is never 0: restore refuses it and no step writes it"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Holt::learn"
+mutation = "replace < with <="
+line_has = """let held = if held < 0.0 {"""
+columns = [36]
+why = """a trend weight is never 0: restore refuses it and no step writes it"""

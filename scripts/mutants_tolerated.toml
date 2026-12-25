@@ -4610,3 +4610,39 @@ mutation = "replace < with <="
 line_has = "let neg = |v: f64| if v < 0.0 { v } else { 0.0 };"
 kind = "rounding"
 why = """only a zero's sign in the state moves: at `b = 0` a negative derivative gives `b dQ = -0.0`, and with `N̄ = 0` the added `±0` then shows"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Holt::covered_by_weights"
+mutation = "replace > with >="
+line_has = """if hl < hb { at > ratio } else { at < ratio }"""
+columns = [29]
+kind = "rounding"
+why = """parts only where a bisection midpoint reads exactly the ratio: both converge to it, within 2^-60 of the clock covered"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Holt::covered_by_weights"
+mutation = "replace < with <="
+line_has = """} else { at < ratio }"""
+columns = [49]
+kind = "rounding"
+why = """as `>` with `>=` on this line, for a level half-life above the trend's"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Holt::learn"
+mutation = "replace < with <="
+line_has = """let units = if s * r < f64::MIN_POSITIVE {"""
+columns = [38]
+kind = "rounding"
+why = """parts only at `s * r` of exactly the least normal double, where both forms are the limit: at most 4.4e-16 apart over 200,000 damping half-lives"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/holt/ets.rs"
+function = "Holt::read_known_slope"
+mutation = "replace > with >="
+line_has = """let from_first = if began > held * 1e-11 {"""
+columns = [35]
+kind = "tie"
+why = """parts only where the two counts' difference is exactly 1e-11 of the count: the mutant then reads a share of 0 in place of what the weights say"""

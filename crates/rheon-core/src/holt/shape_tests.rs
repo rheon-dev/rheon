@@ -181,3 +181,26 @@ fn a_loaded_known_slopes_cover_is_read_from_what_is_left_of_the_start() {
     let want = 1.0 - from_first;
     assert!((m.w_trend[0] - want).abs() < 1e-12, "{}", m.w_trend[0]);
 }
+
+/// A row a step too short for `φ_s` to be a normal double, at a damping
+/// half-life of 1e20, still moves the trend by the move of the level over
+/// the clock already gathered: `units` is its limit there.
+#[test]
+fn a_damped_trend_moves_at_a_step_below_the_doubles() {
+    let mut m = Holt::new(HoltCfg {
+        start: HoltStart::Known,
+        initial_level: vec![0.0],
+        initial_trend: vec![0.0],
+        damping_half_life: 1e20,
+        level_half_life: 10.0,
+        trend_half_life: 8.0,
+        ..Default::default()
+    })
+    .unwrap();
+    for i in 0..10 {
+        m.step(&[], &[Some(f64::from(i))], 1.0, 1.0);
+    }
+    let before = m.trend[0];
+    m.step(&[], &[Some(100.0)], 1e-310, 1.0);
+    assert!(m.trend[0] > before + 0.1, "{} {before}", m.trend[0]);
+}
