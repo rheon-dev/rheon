@@ -258,3 +258,81 @@ fn the_row_watched_is_the_one_of_the_largest_cooks_distance() {
         .fold(0.0, f64::max);
     assert!((moved - want).abs() < 1e-9 * want, "{moved} {want}");
 }
+
+/// Where the weight is not above `u edf`, Pearson's dispersion is unknown and
+/// no row is precise: 100 rows of weight 1/100 weigh 1 for two coefficients.
+#[test]
+fn weights_under_edf_leave_the_dispersion_unknown() {
+    let mut m = raw(GlmFamily::Gamma, 1, GlmLink::Log, 1e-9);
+    let rows: Vec<_> = (0..100)
+        .map(|i| {
+            let x = if i % 2 == 0 { 1.0 } else { -1.0 };
+            (x, if i % 4 < 2 { 0.5 } else { 1.5 }, 0.01)
+        })
+        .collect();
+    held(&mut m, &rows, 0);
+    let (_, _, allowed) = check(&mut m, [0.0, 0.0]);
+    assert!(!allowed);
+}
+
+/// Five rows that no rule lets commit, one of which would move the fit.
+fn few_rows() -> Vec<(f64, f64, f64)> {
+    vec![
+        (-1.0, 1.0, 1.0),
+        (0.0, 2.0, 1.0),
+        (1.0, 0.5, 1.0),
+        (2.0, 1.5, 1.0),
+        (3.0, 1.2, 1.0),
+    ]
+}
+
+/// The row that would move the fit is looked for only where the check's own
+/// rules allow a commit.
+#[test]
+fn a_check_that_may_not_commit_reads_no_deletion_move() {
+    let mut m = raw(GlmFamily::Gamma, 1, GlmLink::Inverse, 1.0);
+    held(&mut m, &few_rows(), 0);
+    let (_, _, allowed) = check(&mut m, [1.0, 0.0]);
+    assert!(!allowed);
+    assert_eq!(m.work.checks.last().unwrap().moved, 0.0);
+}
+
+/// A replay that passes is latched, whether or not the check commits.
+#[test]
+fn a_passed_replay_is_latched_without_a_commit() {
+    let mut m = raw(GlmFamily::Gamma, 1, GlmLink::Inverse, 1.0);
+    held(&mut m, &few_rows(), 2);
+    m.beta[0] = vec![1.0, 0.0];
+    let (committed, replay, allowed) = check(&mut m, [1.0, 0.0]);
+    assert!(!allowed && !committed);
+    assert_eq!(replay, 0.0);
+    assert!(m.refit[0].replayed);
+}
+
+/// While the buffer slides the replay is read at `u φ` too, `φ` from the rows
+/// held's Pearson sum over their weight less `edf`: with no intercept, one
+/// row of weight 1, `x = 1` and `y = 2` at `b = 0`, a ridge of 1 and nothing
+/// frozen, `edf = 1/2`, `φ = 2` and `L² = (1/2)² (1 + 1) / 2`.
+#[test]
+fn a_sliding_buffers_replay_is_read_at_its_dispersion() {
+    let c = GlmCfg {
+        adaptive_refit: true,
+        standardize: Some(false),
+        fit_intercept: false,
+        ridge: 1.0,
+        link: GlmLink::Log,
+        ..cfg_of(GlmFamily::Gamma, 1, 0)
+    };
+    let mut m = Glm::new(c).unwrap();
+    m.work.x = vec![1.0];
+    held(&mut m, &[(1.0, 2.0, 1.0)], 1);
+    let r = &mut m.refit[0];
+    r.frozen = 1;
+    r.frozen_gram = vec![0.0];
+    r.frozen_score = vec![0.0];
+    m.beta[0] = vec![0.5];
+    let cfg = m.cfg_at(m.ridge_row(0));
+    let fit = (vec![0.0], 1, true);
+    let (_, replay) = m.adaptive_check(0, &cfg, Some(&fit), false);
+    assert!((replay - 0.5).abs() < 1e-12, "{replay}");
+}
