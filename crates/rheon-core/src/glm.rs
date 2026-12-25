@@ -1801,7 +1801,7 @@ struct GlmBufs {
 /// intercept with a log or logit link, rows past this ceiling are withheld as
 /// `not_identified` while still being learned.
 #[cfg(test)]
-const LINEAR_PRED_VAR_CUT: f64 = DEFAULT_GLM_MAX_SE * DEFAULT_GLM_MAX_SE;
+const LINEAR_PRED_VAR_CUT: f64 = 1.0;
 
 /// The default of [`GlmCfg::max_se`]: the square root of
 /// [`LINEAR_PRED_VAR_CUT`].

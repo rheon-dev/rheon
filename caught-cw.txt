@@ -187,3 +187,99 @@ crates/rheon-core/src/glm.rs:1730:8: delete ! in solve_ridged
 crates/rheon-core/src/glm.rs:1762:5: replace intercept_hold -> f64 with 0.0
 crates/rheon-core/src/glm.rs:1762:5: replace intercept_hold -> f64 with 1.0
 crates/rheon-core/src/glm.rs:1762:5: replace intercept_hold -> f64 with -1.0
+crates/rheon-core/src/glm.rs:1762:19: replace / with % in intercept_hold
+crates/rheon-core/src/glm.rs:1762:19: replace / with * in intercept_hold
+crates/rheon-core/src/glm.rs:1762:11: replace * with + in intercept_hold
+crates/rheon-core/src/glm.rs:1762:11: replace * with / in intercept_hold
+crates/rheon-core/src/glm.rs:1762:28: replace + with - in intercept_hold
+crates/rheon-core/src/glm.rs:1762:28: replace + with * in intercept_hold
+crates/rheon-core/src/glm.rs:1804:53: replace * with +
+crates/rheon-core/src/glm.rs:1815:9: replace || with && in holds_positive
+crates/rheon-core/src/glm.rs:1814:16: replace != with == in holds_positive
+crates/rheon-core/src/glm.rs:1838:46: replace * with + in dispersion_at
+crates/rheon-core/src/glm.rs:1838:65: replace * with + in dispersion_at
+crates/rheon-core/src/glm.rs:1838:46: replace * with / in dispersion_at
+crates/rheon-core/src/glm.rs:1838:65: replace * with / in dispersion_at
+crates/rheon-core/src/glm.rs:1838:58: replace + with - in dispersion_at
+crates/rheon-core/src/glm.rs:1838:58: replace + with * in dispersion_at
+crates/rheon-core/src/glm.rs:1838:39: replace - with + in dispersion_at
+crates/rheon-core/src/glm.rs:1838:51: replace - with + in dispersion_at
+crates/rheon-core/src/glm.rs:1838:39: replace - with / in dispersion_at
+crates/rheon-core/src/glm.rs:1838:51: replace - with / in dispersion_at
+crates/rheon-core/src/glm.rs:1847:5: replace dispersion_z -> f64 with 0.0
+crates/rheon-core/src/glm.rs:1847:5: replace dispersion_z -> f64 with 1.0
+crates/rheon-core/src/glm.rs:1847:5: replace dispersion_z -> f64 with -1.0
+crates/rheon-core/src/glm.rs:1854:5: replace deviance_at -> f64 with 0.0
+crates/rheon-core/src/glm.rs:1854:5: replace deviance_at -> f64 with 1.0
+crates/rheon-core/src/glm.rs:1854:5: replace deviance_at -> f64 with -1.0
+crates/rheon-core/src/glm.rs:1855:9: delete match arm GlmFamily::Gamma in deviance_at
+crates/rheon-core/src/glm.rs:1855:53: replace / with % in deviance_at
+crates/rheon-core/src/glm.rs:1875:13: replace / with % in upper_bound_factor
+crates/rheon-core/src/glm.rs:1875:13: replace / with * in upper_bound_factor
+crates/rheon-core/src/glm.rs:1875:22: replace * with + in upper_bound_factor
+crates/rheon-core/src/glm.rs:1875:18: replace * with + in upper_bound_factor
+crates/rheon-core/src/glm.rs:1875:22: replace * with / in upper_bound_factor
+crates/rheon-core/src/glm.rs:1875:18: replace * with / in upper_bound_factor
+crates/rheon-core/src/glm.rs:1874:22: replace > with == in upper_bound_factor
+crates/rheon-core/src/glm.rs:1874:11: replace > with < in upper_bound_factor
+crates/rheon-core/src/glm.rs:1874:22: replace > with < in upper_bound_factor
+crates/rheon-core/src/glm.rs:1887:5: replace log_link_unit_deviance -> f64 with 0.0
+crates/rheon-core/src/glm.rs:1887:5: replace log_link_unit_deviance -> f64 with 1.0
+crates/rheon-core/src/glm.rs:1887:5: replace log_link_unit_deviance -> f64 with -1.0
+crates/rheon-core/src/glm.rs:1890:26: replace > with == in log_link_unit_deviance
+crates/rheon-core/src/glm.rs:1890:26: replace > with < in log_link_unit_deviance
+crates/rheon-core/src/glm.rs:1895:53: replace / with % in log_link_unit_deviance
+crates/rheon-core/src/glm.rs:1895:53: replace / with * in log_link_unit_deviance
+crates/rheon-core/src/glm.rs:1895:60: replace - with + in log_link_unit_deviance
+crates/rheon-core/src/glm.rs:1895:60: replace - with / in log_link_unit_deviance
+crates/rheon-core/src/glm.rs:1923:5: replace read_of -> Option<(f64, f64)> with None
+crates/rheon-core/src/glm.rs:1923:5: replace read_of -> Option<(f64, f64)> with Some((0.0, 0.0))
+crates/rheon-core/src/glm.rs:1923:5: replace read_of -> Option<(f64, f64)> with Some((0.0, 1.0))
+crates/rheon-core/src/glm.rs:1923:5: replace read_of -> Option<(f64, f64)> with Some((0.0, -1.0))
+crates/rheon-core/src/glm.rs:1923:5: replace read_of -> Option<(f64, f64)> with Some((1.0, 0.0))
+crates/rheon-core/src/glm.rs:1923:5: replace read_of -> Option<(f64, f64)> with Some((1.0, 1.0))
+crates/rheon-core/src/glm.rs:1923:5: replace read_of -> Option<(f64, f64)> with Some((1.0, -1.0))
+crates/rheon-core/src/glm.rs:1923:5: replace read_of -> Option<(f64, f64)> with Some((-1.0, 0.0))
+crates/rheon-core/src/glm.rs:1923:5: replace read_of -> Option<(f64, f64)> with Some((-1.0, 1.0))
+crates/rheon-core/src/glm.rs:1923:5: replace read_of -> Option<(f64, f64)> with Some((-1.0, -1.0))
+crates/rheon-core/src/glm.rs:1937:27: replace >= with < in read_of
+crates/rheon-core/src/glm.rs:1936:22: replace + with - in read_of
+crates/rheon-core/src/glm.rs:1936:22: replace + with * in read_of
+crates/rheon-core/src/glm.rs:1931:15: replace -= with += in read_of
+crates/rheon-core/src/glm.rs:1981:15: replace -= with += in quad_from_factor
+crates/rheon-core/src/glm.rs:1981:15: replace -= with /= in quad_from_factor
+crates/rheon-core/src/glm.rs:1985:37: replace * with + in quad_from_factor
+crates/rheon-core/src/glm.rs:1985:37: replace * with / in quad_from_factor
+crates/rheon-core/src/glm.rs:1983:18: replace / with % in quad_from_factor
+crates/rheon-core/src/glm.rs:1983:18: replace / with * in quad_from_factor
+crates/rheon-core/src/glm.rs:1996:23: replace < with > in at_clip
+crates/rheon-core/src/glm.rs:1996:23: replace < with <= in at_clip
+crates/rheon-core/src/glm.rs:2011:5: replace predicted_mean -> Option<f64> with None
+crates/rheon-core/src/glm.rs:2011:5: replace predicted_mean -> Option<f64> with Some(0.0)
+crates/rheon-core/src/glm.rs:2011:5: replace predicted_mean -> Option<f64> with Some(1.0)
+crates/rheon-core/src/glm.rs:2011:5: replace predicted_mean -> Option<f64> with Some(-1.0)
+crates/rheon-core/src/glm.rs:2012:9: replace && with || in predicted_mean
+crates/rheon-core/src/glm.rs:2011:17: replace == with != in predicted_mean
+crates/rheon-core/src/glm.rs:2012:60: replace != with == in predicted_mean
+crates/rheon-core/src/glm.rs:2034:5: replace penalty_of -> f64 with 0.0
+crates/rheon-core/src/glm.rs:2034:5: replace penalty_of -> f64 with 1.0
+crates/rheon-core/src/glm.rs:2034:5: replace penalty_of -> f64 with -1.0
+crates/rheon-core/src/glm.rs:2034:26: replace && with || in penalty_of
+crates/rheon-core/src/glm.rs:2034:20: replace > with == in penalty_of
+crates/rheon-core/src/glm.rs:2034:20: replace > with < in penalty_of
+crates/rheon-core/src/glm.rs:2034:20: replace > with >= in penalty_of
+crates/rheon-core/src/glm.rs:2035:15: replace * with + in penalty_of
+crates/rheon-core/src/glm.rs:2035:15: replace * with / in penalty_of
+crates/rheon-core/src/glm.rs:2078:34: replace * with + in buffer_penalties_at
+crates/rheon-core/src/glm.rs:2081:29: replace * with + in buffer_penalties_at
+crates/rheon-core/src/glm.rs:2081:25: replace * with + in buffer_penalties_at
+crates/rheon-core/src/glm.rs:2078:34: replace * with / in buffer_penalties_at
+crates/rheon-core/src/glm.rs:2081:29: replace * with / in buffer_penalties_at
+crates/rheon-core/src/glm.rs:2081:25: replace * with / in buffer_penalties_at
+crates/rheon-core/src/glm.rs:2065:11: replace > with == in buffer_penalties_at
+crates/rheon-core/src/glm.rs:2065:11: replace > with < in buffer_penalties_at
+crates/rheon-core/src/glm.rs:1769:59: replace / with %
+crates/rheon-core/src/glm.rs:1769:59: replace / with *
+crates/rheon-core/src/glm.rs:1888:9: delete match arm (GlmFamily::Tweedie, GlmLink::Log) in log_link_unit_deviance
+crates/rheon-core/src/glm.rs:1996:11: replace > with >= in at_clip
+crates/rheon-core/src/glm.rs:2065:17: replace && with || in buffer_penalties_at

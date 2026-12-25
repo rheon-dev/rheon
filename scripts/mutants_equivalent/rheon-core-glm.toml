@@ -851,3 +851,23 @@ columns = [29]
 why = """`pen[e] >= 0` also lets in an unpenalized coefficient, whose share is \
 `0 · [(G + P)⁻¹]_ee`: 0, which the fold from 0 by `f64::max` passes over, \
 and NaN (`0 · ∞`), which `f64::max` drops"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "upper_bound_factor"
+mutation = "replace > with >="
+line_has = "if nu > 0.0 && b > 0.0 {"
+columns = [11, 22]
+why = """at `nu = 0` or below, `c = 2/(9 nu)` is infinite or negative and `b` is \
+NaN or negative infinity, so the second clause is false either way; and at \
+`b = 0` the quotient `1/b³` is `+∞`, the other branch's answer (`b` is a \
+difference of finite numbers, so its zero is `+0.0`)"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/glm.rs"
+function = "log_link_unit_deviance"
+mutation = "replace > with >="
+line_has = "let a = if y > 0.0 {"
+why = """`y = 0` reaches the line only where the family takes it, a Tweedie power \
+under 2 (the call is on a row whose target passed `Family::takes`), and there \
+`0^(2−p)` is 0 and `a` is 0 either way"""

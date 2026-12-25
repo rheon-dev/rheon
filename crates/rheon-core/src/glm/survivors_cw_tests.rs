@@ -432,3 +432,97 @@ fn the_shares_of_a_dense_information_are_those_of_its_inverse() {
     let got = ridge_share(&g, &l, &pen, 3, &mut v);
     assert!((got - share).abs() < 1e-15, "{got} against {share}");
 }
+
+/// An intercept's information below [`RESCALE_MIN_G00`] (`MIN_POSITIVE /
+/// ε`, about 1e-292), where `G₀₀` and `√G₀₀` have lost precision, is not
+/// read alone: the intercept is held by `R` toward where it stands. At the
+/// floor and above it the unpenalized factor is used.
+#[test]
+fn an_intercepts_information_under_the_normal_floor_is_held() {
+    let floor = f64::MIN_POSITIVE / f64::EPSILON;
+    let mut l = Vec::new();
+    for (g00, held) in [
+        (floor * 0.5, true),
+        (1e-300, true),
+        (floor, false),
+        (1e-280, false),
+        (4.0, false),
+    ] {
+        let mut pen = [0.0, 1.0];
+        let got = factor_held(&[g00, 0.0, 2.0], &mut pen, 3.0, 2, &mut l);
+        assert_eq!(got, Some(held), "G00 = {g00:e}");
+        assert_eq!(pen, [0.0, 1.0], "the penalty is left as it came");
+        let pivot = if held { g00 + 3.0 } else { g00 };
+        assert!((l[0] - pivot.sqrt()).abs() <= 1e-15 * pivot.sqrt());
+    }
+}
+
+/// A linear predictor at or past its link's clip (`±30` under the log and
+/// logit, `±7.35` under the probit, `−30` and `3.4` under the complementary
+/// log-log) is at the clip; a link not defined at 0 has none.
+#[test]
+fn a_predictor_at_or_past_its_links_clip_is_at_the_clip() {
+    let fam = |family, link| Family::new("glm", family, link, 3.0).unwrap();
+    for (f, lo, hi) in [
+        (fam(GlmFamily::Poisson, GlmLink::Log), -30.0, 30.0),
+        (fam(GlmFamily::Binomial, GlmLink::Logit), -30.0, 30.0),
+        (fam(GlmFamily::Binomial, GlmLink::Probit), -7.35, 7.35),
+        (fam(GlmFamily::Binomial, GlmLink::CLogLog), -30.0, 3.4),
+    ] {
+        for eta in [lo, hi, lo - 1.0, hi + 1.0, f64::NAN] {
+            assert!(at_clip(&f, eta), "{:?} at {eta}", f.link);
+        }
+        for eta in [lo + 1e-9, 0.0, hi - 1e-9] {
+            assert!(!at_clip(&f, eta), "{:?} at {eta}", f.link);
+        }
+    }
+    let inverse = fam(GlmFamily::Gamma, GlmLink::Inverse);
+    assert!(!at_clip(&inverse, 1e9) && !at_clip(&inverse, -30.0));
+}
+
+/// Under the log link a Tweedie's unit deviance is formed from the Fisher
+/// weight in hand, `w = μ^(2−p)` and `w/μ = μ^(1−p)`, so that `y^(2−p)` is
+/// the only power it takes: the number is the family's own, and a weight
+/// scaled by 2 scales the two terms it stands for.
+#[test]
+fn a_tweedies_log_link_deviance_reads_the_means_powers_from_the_weight() {
+    for p in [1.5, 3.0] {
+        let fam = Family::new("glm", GlmFamily::Tweedie, GlmLink::Log, p).unwrap();
+        let (y, mu) = (2.5_f64, 1.7_f64);
+        let w = mu.powf(2.0 - p);
+        let d = log_link_unit_deviance(&fam, y, mu, w);
+        let want = fam.unit_deviance(y, mu);
+        assert!((d - want).abs() <= 1e-13 * want, "{d} against {want}");
+        let doubled = log_link_unit_deviance(&fam, y, mu, 2.0 * w);
+        let terms = 2.0 * (-y * (w / mu) / (1.0 - p) + w / (2.0 - p));
+        assert!(
+            ((doubled - d) - terms).abs() <= 1e-13 * terms.abs().max(d),
+            "p = {p}: {doubled} from {d}, the terms {terms}"
+        );
+    }
+}
+
+/// The gate's default limit on the linear predictor's variance is the
+/// default standard error squared.
+#[test]
+fn the_default_variance_limit_is_the_default_standard_error_squared() {
+    assert_eq!(LINEAR_PRED_VAR_CUT, DEFAULT_GLM_MAX_SE.powi(2));
+}
+
+/// A refit buffer with no weight has no scale to measure a feature by: each
+/// slope takes `R` itself, the intercept nothing, whether the buffer is
+/// empty or its rows weigh nothing.
+#[test]
+fn a_buffer_of_no_weight_penalizes_each_slope_by_the_ridge() {
+    let cfg = GlmCfg {
+        standardize: Some(true),
+        ridge: 2.5,
+        ..cfg_of(GlmFamily::Poisson, 2, 6)
+    };
+    assert_eq!(buffer_penalties_at(&cfg, &[], 2, 1.0), [0.0, 2.5, 2.5]);
+    let weightless = [1.0, 2.0, 1.0, 0.0, 3.0, 4.0, 0.0, 0.0];
+    assert_eq!(
+        buffer_penalties_at(&cfg, &weightless, 2, 1.0),
+        [0.0, 2.5, 2.5]
+    );
+}
