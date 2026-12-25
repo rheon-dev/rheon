@@ -20,7 +20,7 @@ use crate::model::{
     ModelState, OnlineModel, Reason, State, StateError, Step, all_usable, check_schema, usable,
 };
 use crate::sgt::{
-    DEFAULT_MAX_DEPTH, RowTrees, SgtLoss, SgtTree, SgtTreeParams, sgt_obs_reserve,
+    DEFAULT_MAX_DEPTH, RowHessian, SgtLoss, SgtTree, SgtTreeParams, sgt_obs_reserve,
     sgt_tree_struct_bytes, step_hessian, validate_sgt_common,
 };
 
@@ -107,9 +107,10 @@ impl SgtClassifierCfg {
 
     /// Minimum bytes needed for one active root leaf per logit tree.
     pub fn min_state_bytes(&self) -> u64 {
-        let per_tree = sgt_tree_struct_bytes(self.n_features, 1, 0).saturating_add(
-            sgt_obs_reserve(self.n_features, self.max_bins, self.n_classes > 2),
-        );
+        let per_tree =
+            sgt_tree_struct_bytes(self.n_features, 1, 0, self.n_classes > 2).saturating_add(
+                sgt_obs_reserve(self.n_features, self.max_bins, self.n_classes > 2),
+            );
         SGT_CLF_HEADER_BYTES.saturating_add(per_tree.saturating_mul(self.n_trees() as u64))
     }
 
@@ -313,7 +314,7 @@ impl SgtClassifier {
     /// Current packed state bytes across all logit trees and active QO bins.
     pub fn state_bytes(&self) -> u64 {
         let tb = self.trees.iter().fold(0u64, |acc, t| {
-            acc.saturating_add(t.state_bytes(self.cfg.n_features))
+            acc.saturating_add(t.state_bytes(self.cfg.tree_params()))
         });
         SGT_CLF_HEADER_BYTES.saturating_add(tb)
     }
@@ -529,14 +530,13 @@ impl SgtClassifier {
         if self.cfg.n_classes == 2 {
             let p1 = probs[1];
             let g = p1 - (c as f64);
-            let h = step_hessian(p1 * (1.0 - p1), || logits[0], lambda, RowTrees::One);
-            self.trees[0].update_with_grad_hess(x, g, h, weight, p, budget);
+            let h = step_hessian(p1 * (1.0 - p1), || logits[0], lambda);
+            self.trees[0].update_with_grad_hess(x, g, h.into(), weight, p, budget);
         } else {
             for (ci, tree) in self.trees.iter_mut().enumerate() {
                 let pc = probs[ci];
                 let g = pc - if ci == c { 1.0 } else { 0.0 };
-                let margin = || margin(&logits, ci, pc);
-                let h = step_hessian(pc * (1.0 - pc), margin, lambda, RowTrees::OneAClass);
+                let h = RowHessian::of_class(pc, || margin(&logits, ci, pc), lambda);
                 tree.update_with_grad_hess(x, g, h, weight, p, budget);
             }
         }

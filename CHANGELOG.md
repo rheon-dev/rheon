@@ -1250,11 +1250,13 @@ functions or window operators, outside the `Moves:` grammar.
 
   A leaf certain of a class leaves it once its rows are of another, at any
   `lambda_value`, and settles where they are of several. The Hessian
-  `p (1 - p)` is then next to 0 or 0. A classifier's row whose Newton step
-  could raise its log-loss brings in its place the curvature of the least
-  quadratic over the loss, `tanh(m / 2) / (2 m)` at a margin `m`, and twice that
-  where a row has a tree a class, since those step together. That is so only at
-  a `lambda_value` under 0.05 for two classes and 0.11 for more.
+  `p (1 - p)` is then next to 0 or 0. Where a Newton step could raise the rows'
+  log-loss it is taken by a larger curvature, that of the least quadratic over
+  the loss, `tanh(m / 2) / (2 m)` at a margin `m`. With two classes a row brings
+  it in place of its Hessian. With more, whose trees step together, a leaf holds
+  what its rows ask of a step up and of one down, since a step that takes a row
+  away from a margin of 0 asks no more than its Hessian. That is so only at a
+  `lambda_value` under 0.05 for two classes and 0.11 for more.
 
   No output turns on a unit. Rows are counted by Kish's `W^2 / sum(w^2)`,
   so a factor on the weights changes nothing; `gamma` is counted in the
@@ -1295,8 +1297,8 @@ functions or window operators, outside the `Moves:` grammar.
   it. The state is bounded by `max_state_bytes` (default 256 KiB, the
   regressor's split over its targets): `155 + 8 k` bytes a leaf on `k`
   features and `20` a branch, and an active leaf `34 + 56 * max_bins` bytes
-  a feature (`1,826` at the default 32 bins), `34 + 88 * max_bins` under a
-  softmax, whose rows differ in their Hessian; at the cap the leaves of least
+  a feature (`1,826` at the default 32 bins). Under a softmax, whose rows differ
+  in their Hessian, it is `187 + 8 k` and `34 + 104 * max_bins`. At the cap the leaves of least
   promise give up their bins and stop splitting, and a bank loaded under a
   smaller cap sheds bins. Neither decays. A row costs about 215 ns for the
   regressor and 275 ns for the binary classifier on four features through

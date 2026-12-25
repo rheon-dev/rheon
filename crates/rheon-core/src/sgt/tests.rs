@@ -32,7 +32,7 @@ fn rows(shift: f64) -> Vec<(f64, f64, f64)> {
 fn of<M: BinStats>(rows: &[(f64, f64, f64)]) -> M {
     let mut s = M::default();
     for &(g, h, w) in rows {
-        s.take(g, h, w);
+        s.take(g, h.into(), w);
     }
     s
 }
@@ -48,6 +48,8 @@ fn close(a: GradHessStats, b: GradHessStats, tol: f64) {
         (a.g_var2, b.g_var2),
         (a.h_var2, b.h_var2),
         (a.gh_cov2, b.gh_cov2),
+        (a.up, b.up),
+        (a.down, b.down),
     ] {
         // Of the larger, and of 1 where both are under it: two orders of a sum
         // of 60 terms part by up to 60 units of its last place.
@@ -134,7 +136,7 @@ fn a_step_keeps_the_bins_unless_its_rows_changed() {
             let p = params(loss, level);
             let mut leaf = SgtLeaf::new(0.0, 0, vec![1.0], true, loss);
             on_bins!(&mut leaf.observers, o => for (i, &g) in a.iter().chain(b).enumerate() {
-                o[0].update((i % 3) as f64, g, 0.25, 1.0, p.max_bins);
+                o[0].update((i % 3) as f64, g, 0.25.into(), 1.0, p.max_bins);
             }, ());
             let was = leaf.held(loss);
             let (before, newest) = (unit(a, 1.0), unit(b, 1.0));
