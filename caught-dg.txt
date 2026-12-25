@@ -1,0 +1,10 @@
+crates/rheon-core/src/sarima/est.rs:1236:20: replace + with - in fit
+crates/rheon-core/src/sarima/est.rs:1236:20: replace + with * in fit
+crates/rheon-core/src/sarima/est.rs:1236:16: replace * with / in fit
+crates/rheon-core/src/sarima/est.rs:1697:9: replace Run::shaped -> bool with true
+crates/rheon-core/src/sarima/est.rs:1698:40: replace * with / in Run::shaped
+crates/rheon-core/src/sarima/est.rs:1702:13: replace && with || in Run::shaped
+crates/rheon-core/src/sarima/est.rs:1701:13: replace && with || in Run::shaped
+crates/rheon-core/src/sarima/est.rs:1700:13: replace && with || in Run::shaped
+crates/rheon-core/src/sarima/est.rs:1782:29: replace += with *= in Run::slot
+crates/rheon-core/src/sarima/est.rs:1782:43: replace - with + in Run::slot
