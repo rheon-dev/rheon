@@ -220,3 +220,49 @@ function = "Stabilized::set_spread_cut"
 mutation = "replace > with >="
 line_has = "Some((lo, hi)) if lo > 0.0 && hi.is_finite() => 2.0 * TAU / (hi / lo).sqrt(),"
 why = """at `lo = +0` the formula gives `2 TAU / inf`, the 0 of the other arm"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/switching.rs"
+function = "<impl Clone for SwWork>::clone"
+mutation = "replace <impl Clone for SwWork>::clone -> Self with Default::default()"
+line_has = "Self::default()"
+why = """`Default::default()` here is `Self::default()`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/switching.rs"
+function = "MStep<'_>::solve"
+mutation = "replace > with >="
+line_has = "let coupled = shared > 0 && self.cfg.switching_variance;"
+why = """`coupled` is read only in the branch where `shared` is not 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/switching.rs"
+function = "Hmm::sw_read_into"
+mutation = "replace > with >="
+line_has = "if pred[l] > 0.0 {"
+why = """at a chance of 0, `ln 0` is -inf, and -inf plus a log density of a finite \
+positive variance, which is never +inf, is the -inf the other arm gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/switching.rs"
+function = "Hmm::sw_replay"
+mutation = "replace > with >="
+line_has = "if pred[l] > 0.0 {"
+why = """at a chance of 0, `ln 0` is -inf, and -inf plus a log density of a finite \
+positive variance, which is never +inf, is the -inf the other arm gives"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/switching.rs"
+function = "Hmm::sw_restored"
+mutation = "replace match guard self.cfg.smooth_span().is_some() with true"
+line_has = "(None, Some(sm)) if self.cfg.smooth_span().is_some() => {"
+why = """with no span set, the arm asks for a smoother with no span whose lag is 0, which \
+`is_valid` refuses, as the arm below does"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/switching.rs"
+function = "Hmm::sw_seed"
+mutation = "delete field switching_variance from struct SwitchingCfg expression"
+line_has = "switching_variance: true,"
+why = """the pooled fit has one regime and `p0 = 0`: its variance is the same sum over the \
+same weight, pooled or not, and a coupled system weighs its one regime by 1"""

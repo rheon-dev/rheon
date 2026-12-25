@@ -231,6 +231,7 @@ fn simpson(f: impl Fn(f64) -> f64, a: f64, b: f64) -> f64 {
 /// outside `dist_fit`'s own lattice module.
 #[test]
 fn a_lattice_value_is_scored_by_the_mass_of_its_interval() {
+    crate::dist_fit::tests::assert_nig_quadrature();
     let h = 0.5;
     let truth = [1.0, libm::log(2.0), 0.5, libm::log(1.5)];
     let nig_truth = [1.0, libm::log(2.0), 0.5, 0.5 * libm::log(1.5 * 1.5 - 0.25)];

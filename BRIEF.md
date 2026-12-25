@@ -1,11 +1,11 @@
-# Brief: find and settle surviving mutants, batch CA
+# Brief: find and settle surviving mutants, batch CM
 
-This file is the session's instructions, and `survivors-ca.txt` its input, with `strip_tests.py` as a tool. Delete all three, and `caught-ca.txt`,
+This file is the session's instructions, and `survivors-cm.txt` its input, with `strip_tests.py` as a tool. Delete all three, and `caught-cm.txt`,
 in the branch's last commit; they are not for merging.
 
 `cargo mutants` changes one operator at a time and runs the tests; a change that no test notices is a
 survivor. Each needs a test that fails when the change is made, or a proof that no input can tell the two
-apart. All must be settled before release 2.3.0. `survivors-ca.txt` lists 299 mutants that NO run has
+apart. All must be settled before release 2.3.0. `survivors-cm.txt` lists 650 mutants that NO run has
 tested yet, so most of them will be caught by the tests in place: this session finds the survivors itself, by the steps
 below, then settles them. Measure the first run and choose the size of the next from it, at about 15 minutes a run. A coordinator reviews this branch, merges it, and
 alone runs the full gate and pushes `main`. The earlier batches of this branch are received; keep their tests as they are. Twenty-five other sessions have other files.
@@ -19,10 +19,10 @@ and mutation traps; commits `97206bfc5` and `35fe48c66` for the pattern.
 
 ## The files, in this order
 
-`isotonic.rs` 71, `lasso.rs` 71, `lasso/face.rs` 139, `lasso/walk.rs` 17 and `lasso/settle.rs` 1: all code new since 2.2.0. For `isotonic`, what a window with late labels holds; for `lasso`, the solve on the face the coefficients stand on, and the walk along correlated features;
-all under `crates/rheon-core/src/`. Take a module at a time, in the list's order. Line numbers are those of this branch, which now stands on the merged branch at 336a325d0: fetch and reset to it before you start. Other sessions may have settled known survivors in
+`tobit/fit.rs` 650;
+all under `crates/rheon-core/src/`. Take a module at a time, in the list's order. Line numbers are those of this branch, which now stands on the merged branch at 5ec7b17be: fetch and reset to it before you start. Other sessions may have settled known survivors in
 these modules: none is in this list. Put your tests in files of your own.
-The `lasso` solve is held to its optimality conditions: at a coefficient above or below 0 the gradient balances the penalty, at one of 0 it is within it, whatever the features share; scikit-learn is not at hand in Rust, so check those conditions, and `crate::oracle` for the linear solve on a face. Try features that are copies, nearly copies and sums of each other. `isotonic` is held to the pool-adjacent-violators fit of the rows the window holds, worked out in the test from the rows. New test files end in
+No run has tested any of these. Some lie in functions where other sessions settled neighbouring mutants, so read the module's test files first. Your last batch is merged here before its second reading: its review may follow in `TESTS-REVIEW.md`, to be done when it comes. Rheon 15 has `tobit.rs` and `tobit/refit.rs`. New test files end in
 `_tests.rs`.
 
 ## Which still survive
@@ -44,7 +44,7 @@ The `lasso` solve is held to its optimality conditions: at a coefficient above o
    **A run is worth something only if its tests ran.** Two filters after `--`, or a misspelt one, make cargo test refuse or run
    nothing, and every mutant then reads as caught or as missed. Run the same command without a mutant first and see the number
    of tests; afterwards no log of a caught mutant may lack a failing test (`grep -L 'test result: FAILED' .../log/*`).
-4. Move the caught ones to `caught-ca.txt` at the root, keep those still missed in `survivors-ca.txt`, and push, so that a
+4. Move the caught ones to `caught-cm.txt` at the root, keep those still missed in `survivors-cm.txt`, and push, so that a
    restart repeats nothing.
 5. A mutant missed by the module's own tests may be caught by another. Before writing a test, make the
    mutation by hand and run `cargo test -p rheon-core --lib`; several mutants can share one such run only
