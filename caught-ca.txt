@@ -65,3 +65,7 @@ crates/rheon-core/src/isotonic.rs:1190:9: replace <impl OnlineModel for Isotonic
 crates/rheon-core/src/isotonic.rs:1195:37: replace < with == in <impl OnlineModel for Isotonic>::restore
 crates/rheon-core/src/isotonic.rs:1195:37: replace < with > in <impl OnlineModel for Isotonic>::restore
 crates/rheon-core/src/isotonic.rs:1195:37: replace < with <= in <impl OnlineModel for Isotonic>::restore
+crates/rheon-core/src/isotonic.rs:840:35: replace || with && in Isotonic::weights_from_ring
+crates/rheon-core/src/isotonic.rs:840:61: replace * with / in Isotonic::weights_from_ring
+crates/rheon-core/src/isotonic.rs:1049:60: replace + with - in <impl OnlineModel for Isotonic>::step_row_into
+crates/rheon-core/src/isotonic.rs:1049:56: replace * with / in <impl OnlineModel for Isotonic>::step_row_into
