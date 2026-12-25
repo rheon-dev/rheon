@@ -58,3 +58,11 @@ every lasso test), then the module tests, cargo fmt --check, clippy and "Done: E
   every other lasso test (6 done, all caught).
 - 16:16 UTC: second pass 64 of 154 run: 63 caught, 0 missed, 1 timed out.
 - 16:44 UTC: second pass 136 of 154 run: 131 caught, 4 missed, 1 timed out.
+- 17:12 UTC: second pass done (146 of 154 caught, 7 missed, 1 timeout); the old window test is being run against
+  those 8. So far:
+  - OLD-MISSED lasso.rs:2154:70: replace && with || in <impl OnlineModel for Lasso>::step_row_into 147s
+  - OLD-MISSED lasso.rs:2154:80: replace > with == in <impl OnlineModel for Lasso>::step_row_into 157s
+  - OLD-MISSED lasso.rs:2154:80: replace > with < in <impl OnlineModel for Lasso>::step_row_into 143s
+  - OLD-MISSED lasso.rs:2154:80: replace > with >= in <impl OnlineModel for Lasso>::step_row_into 144s
+  - OLD-MISSED lasso.rs:2249:26: delete ! in <impl OnlineModel for Lasso>::step_row_into 144s
+  - OLD-MISSED lasso.rs:2254:43: delete ! in <impl OnlineModel for Lasso>::step_row_into 158s
