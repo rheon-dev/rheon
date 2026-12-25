@@ -1,0 +1,40 @@
+# Survivors of rheon-polars/src/bank.rs and bank/'s mutation sweeps that no
+# test can tell apart without hanging: each makes a loop endless, so a run
+# ends at the time limit.
+
+[[tolerated]]
+file = "crates/rheon-polars/src/bank/cap_grown.rs"
+function = "floor"
+mutation = "replace floor with ()"
+line_has = "if floors.len() <= si {"
+kind = "loop"
+why = """a load refused for its bytes records the cap it needs here and runs \
+again; with nothing recorded it is refused the same way and runs again for \
+ever"""
+
+[[tolerated]]
+file = "crates/rheon-polars/src/bank/cap_grown.rs"
+function = "with_room"
+mutation = "replace with_room -> u64 with 0"
+line_has = "let settings = spec.counter().map_or(0, |c| c.settings);"
+kind = "loop"
+why = """the cap a load asks for is what it runs again under; at 0 no spec is \
+short of it, so the load is refused the same way and runs again for ever"""
+
+[[tolerated]]
+file = "crates/rheon-polars/src/bank/cap_grown.rs"
+function = "with_room"
+mutation = "replace with_room -> u64 with 1"
+line_has = "let settings = spec.counter().map_or(0, |c| c.settings);"
+kind = "loop"
+why = """the cap a load asks for is what it runs again under; at 1 no spec is \
+short of it, so the load is refused the same way and runs again for ever"""
+
+[[tolerated]]
+file = "crates/rheon-polars/src/bank/cap_grown.rs"
+function = "least_cap"
+mutation = "replace > with >="
+line_has = "while high - low > 1 {"
+kind = "loop"
+why = """at `high - low == 1` the middle is `low` again, which is refused, so \
+`low` stays and the halving never ends"""
