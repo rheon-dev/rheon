@@ -182,3 +182,7 @@ impl Level {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "level_identified_tests.rs"]
+mod identified_tests;
