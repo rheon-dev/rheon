@@ -94,3 +94,12 @@ kind = "tie"
 why = """at a sum of squares of exactly `1e-200` the weights are taken in units \
 of the heaviest or as they are; the two reads differ by rounding, at most \
 1e-11 of the level over 13728 random reads"""
+
+[[tolerated]]
+file = "crates/rheon-core/src/robust/quantile_level.rs"
+function = "either_side_of_0"
+mutation = "replace > with =="
+line_has = "if one > most {"
+kind = "loop"
+why = """where one value holds exactly the heaviest weight, `one == most` sets \
+`most` to what it was and reads again, for ever"""

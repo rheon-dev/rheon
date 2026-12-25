@@ -162,3 +162,24 @@ function = "held_level_in"
 mutation = "replace > with >="
 line_has = "let q = if d > 0.0 {"
 why = """at `d == 0` the share `kept` gives is 0 and the function has returned"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust/quantile_level.rs"
+function = "either_side_of_0"
+mutation = "replace > with >="
+line_has = "whole[1] += if far && r > 0.0 { v } else { 0.0 };"
+why = """a far row has `|r| > reach`, and `reach` is at least 0, so `r` is not 0"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust/quantile_level.rs"
+function = "either_side_of_0"
+mutation = "replace > with >="
+line_has = "let side = usize::from(r > 0.0);"
+why = """`side` is read only where `r != 0`"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/robust/quantile_level.rs"
+function = "either_side_of_0"
+mutation = "replace > with >="
+line_has = "} else if v > 0.0 {"
+why = """a value of weight 0 adds nothing to a sum, a largest weight or a distance; and every weight read from the rows held is above 0"""
