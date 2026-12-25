@@ -433,7 +433,10 @@ fn a_transition_without_a_definite_matrix_is_refused() {
 
 /// The series' variance as the module's docs define it: the root of its
 /// score where it has degrees of freedom, EM's step where not, at least a
-/// hundred-millionth of its variance, 0 for a series without one.
+/// hundred-millionth of its variance, 0 for a series without one. These are
+/// `Stats::variance`'s and `residual`'s branches written again: the hand
+/// values in `a_residual_is_held_to_the_spread_...` and
+/// `a_variance_is_the_scores_root_or_ems_step_and_floored` are what check them.
 fn variance_of(x: &Stats, i: usize, fit: f64, intercept: bool) -> f64 {
     let dof = x.vi[i] - x.lev[i];
     let total = x.myy[i] / x.vi[i];
@@ -553,7 +556,8 @@ fn a_series_of_factors_without_spread_keeps_its_fit() {
         1e-12,
         "kept",
     );
-    assert!(w.next.lam[1] != c * 3.0, "the other is regressed");
+    // The other is regressed: C / G = 2 / 5, in the rotated factor.
+    close(&[w.next.lam[1]], &[c * 0.4], 1e-12, "regressed");
 }
 
 /// The residual a series' variance reads: `R_i`, held to `M_i` where the
@@ -654,7 +658,15 @@ fn a_committed_step_is_the_sums_in_the_new_coordinates() {
         close(&stats.ybar, &want.ybar, 1e-8, "ybar");
         close(&stats.myy, &want.myy, 1e-8, "M");
         close(&stats.vi, &want.vi, 1e-12, "V");
-        let held: Vec<f64> = (0..s.n).map(|i| before.residual(i, s.intercept)).collect();
+        let held: Vec<f64> = (0..s.n)
+            .map(|i| {
+                if s.intercept && before.sqi[i] > before.lev[i] * before.vi[i] {
+                    before.rss[i]
+                } else {
+                    before.rss[i].min(before.myy[i])
+                }
+            })
+            .collect();
         close(&stats.rss, &held, 1e-12, "R");
         assert_eq!(
             (stats.sq, &stats.sqi, &stats.lev),
@@ -682,6 +694,11 @@ fn a_shift_is_the_sums_of_the_shifted_rows() {
     let want = definition(&s, &moved);
     close(&got.aa, &want.aa, 1e-9, "S");
     close(&got.fbar, &want.fbar, 1e-9, "fbar");
+    close(&got.cyf, &want.cyf, 1e-9, "C");
+    close(&got.gff, &want.gff, 1e-9, "G");
+    close(&got.myy, &want.myy, 1e-9, "M");
+    close(&got.ybar, &want.ybar, 1e-9, "ybar");
+    close(&got.vi, &want.vi, 1e-12, "V_i");
 }
 
 /// A random lower triangle with a positive diagonal.
