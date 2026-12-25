@@ -899,7 +899,7 @@ pub(super) fn fit(
             return Fit::NotConverged;
         };
         #[cfg(test)]
-        LIKELIHOODS.with_borrow_mut(|seen| {
+        crate::scratch::with_borrow_mut(&LIKELIHOODS, |seen| {
             if let Some(seen) = seen {
                 seen.push(f);
             }

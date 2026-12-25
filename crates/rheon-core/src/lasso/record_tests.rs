@@ -14,7 +14,7 @@ thread_local! {
 }
 
 pub(super) fn step(sweep: u32, systems: u32) {
-    FACE_STEPS.with_borrow_mut(|steps| {
+    crate::scratch::with_borrow_mut(&FACE_STEPS, |steps| {
         if let Some(steps) = steps {
             steps.push((sweep, systems));
         }
@@ -22,7 +22,7 @@ pub(super) fn step(sweep: u32, systems: u32) {
 }
 
 pub(super) fn walked(l1: f64, l2: f64) {
-    WALKED.with_borrow_mut(|walked| {
+    crate::scratch::with_borrow_mut(&WALKED, |walked| {
         if let Some(walked) = walked {
             walked.push((l1, l2));
         }
