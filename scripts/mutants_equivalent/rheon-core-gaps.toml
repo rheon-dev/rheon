@@ -9,16 +9,6 @@ an underflow to -0 could reach"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/gaps.rs"
-function = "Grams::update"
-mutation = "delete match arm 0"
-line_has = "0 => {}"
-why = """every Gram has a reader: a split moves only the absent targets to the \
-new Gram and leaves the present ones, and `Acc::has_shape` refuses a \
-restored state with a Gram nobody reads; so no Gram's flags are 0 and the \
-arm is never reached"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/gaps.rs"
 function = "fold_block"
 mutation = "replace > with >="
 line_has = "let gappy = b.u[..off].iter().any(|&u| u > 0.0)"

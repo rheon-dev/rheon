@@ -61,16 +61,6 @@ why = """a sign is 1.0 or -1.0, and `λ / ±1` is `λ · ±1` to the bit \
 [[equivalent]]
 file = "crates/rheon-core/src/gramfit/cd.rs"
 function = "young"
-mutation = "replace match guard `prior_scale < 1.0` with true"
-line_has = "Some(n) if prior_scale < 1.0 =>"
-why = """`prior_scale` is a product of decay factors in (0, 1], so it is never \
-above 1, and at exactly 1 the mutant's limit is `n * 2 / 0`, ±inf (NaN for \
-`n = 0`): `warming_up` reads a non-finite size as not warming, so `young` \
-returns true, as the guard's other arm does"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/gramfit/cd.rs"
-function = "young"
 mutation = "replace < with <="
 line_has = "Some(n) if prior_scale < 1.0 =>"
 why = """at `prior_scale = 1` the mutant's limit is `n * 2 / 0`, ±inf (NaN for \

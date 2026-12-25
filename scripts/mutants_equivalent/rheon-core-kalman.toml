@@ -30,17 +30,6 @@ is not a finite number and sizes nothing -- what `None` does"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/kalman.rs"
-function = "Kalman::pred_var"
-mutation = "replace > with >="
-line_has = "if own > 0.0 && mean > 0.0 {"
-why = """the second operand only (`mean > 0.0`, column 46; `own > 0.0` is \
-caught): `own` is one of the residual variances `mean` averages, so \
-where `own > 0` holds `mean` is a mean of numbers above 0, at least \
-`2^-1074`, and `> 0`, `>= 0` agree; where it fails the line is false \
-either way"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/kalman.rs"
 function = "Kalman::coupling"
 mutation = "replace || with &&"
 line_has = "if !self.cfg.standardize || !self.cfg.fit_intercept || self.cfg.revert_half_life.len() == 1"
@@ -78,18 +67,6 @@ line_has = """if i < off {
                 if !open {
                     p[i * k + i] += qd;"""
 why = "as `replace * with /` here: at `i = 0`, `i * k - i` is 0"
-
-[[equivalent]]
-file = "crates/rheon-core/src/kalman.rs"
-function = "Kalman::covariance_now"
-mutation = "replace || with &&"
-line_has = "if !self.cfg.standardize || i < off {"
-why = """the mutant sends to the arrowhead below the two cases the original \
-adds on the diagonal, and there the arrowhead is the diagonal: without \
-`standardize` and in the intercept's slot `map_into` gives `a = 1` and \
-`c = 0`, so `v = 0`, the corner and the off-diagonal terms add ±0 to \
-entries that hold a number, and the diagonal takes `qd / (1 · 1)`, the \
-same double"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/kalman.rs"
@@ -168,15 +145,6 @@ caught), as in `pred_var`: `own` is one of the residual variances \
 `mean` averages, so where `own > 0` holds `mean` is a mean of numbers \
 above 0, at least `2^-1074`, and `> 0`, `>= 0` agree; where it fails \
 the line is false either way"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/kalman.rs"
-function = "<impl OnlineModel for Kalman>::step_row_into"
-mutation = "replace > with >="
-line_has = "if n > 0.0 {"
-why = """`n` counts the row's squares; at `n = 0` there are none, their sum \
-is 0, and the mutant hands the shared basis `0 / 0`, NaN, which \
-`NoiseBasis::add` keeps out as it keeps out every square not above 0"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/kalman.rs"
@@ -753,45 +721,6 @@ function = "Kalman::iterated_step"
 mutation = "replace && with ||"
 line_has = "if !(v > 0.0 && v.is_finite()) {"
 why = """`v` is clamped to at least 0: at 0 the objective is `0/0` and refused at the start, and at infinity `s = m² v + r` is infinite and refused at the end, nothing moved either way"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/kalman/nonlinear.rs"
-function = "Kalman::iterated_step"
-mutation = "replace / with %"
-line_has = "let f0 = 0.0 / (2.0 * v) + weight * obs.deviance_libm(y, mu0) / (2.0 * phi);"
-columns = [30]
-why = """the term is 0 for any finite `v > 0`, which the line above has checked, whichever way it is made"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/kalman/nonlinear.rs"
-function = "Kalman::iterated_step"
-mutation = "replace * with +"
-line_has = "let f0 = 0.0 / (2.0 * v) + weight * obs.deviance_libm(y, mu0) / (2.0 * phi);"
-columns = [37]
-why = """the term is 0 for any finite `v > 0`, which the line above has checked, whichever way it is made"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/kalman/nonlinear.rs"
-function = "Kalman::iterated_step"
-mutation = "replace * with /"
-line_has = "let f0 = 0.0 / (2.0 * v) + weight * obs.deviance_libm(y, mu0) / (2.0 * phi);"
-columns = [37]
-why = """the term is 0 for any finite `v > 0`, which the line above has checked, whichever way it is made"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/kalman/nonlinear.rs"
-function = "Kalman::iterated_step"
-mutation = "replace || with &&"
-line_has = "|| step.abs() <= f64::EPSILON * (1.0 + (eta + delta).abs())"
-why = """a step that is not a number, or at the rounding, leaves the line search nothing to move by (its loop's own test, or `f` undefined), so the search ends here either way"""
-
-[[equivalent]]
-file = "crates/rheon-core/src/kalman/nonlinear.rs"
-function = "Kalman::iterated_step"
-mutation = "replace * with /"
-line_has = "|| step.abs() <= f64::EPSILON * (1.0 + (eta + delta).abs())"
-columns = [47]
-why = """the threshold is no higher than the line search's own, so a step under the original's ends there with nothing moved"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/kalman/nonlinear.rs"

@@ -1,18 +1,4 @@
 [[equivalent]]
-file = "crates/rheon-polars/src/bank/cap_prepass.rs"
-function = "first_refusal"
-mutation = "replace <= with <"
-line_has = "Some(a) if (a.0, a.1) <= (b.0, b.1) => a,"
-why = """the fold compares the refusals of two different groups, whose rows are two different rows of the chunk, so `(row, spec)` never ties"""
-
-[[equivalent]]
-file = "crates/rheon-polars/src/bank.rs"
-function = "Bank::load_bytes_inner"
-mutation = "replace < with <="
-line_has = "if found < crate::checks::COVER_FROM_SCHEMA {"
-why = """a file saved at schema `COVER_FROM_SCHEMA` itself has its coverage sums (that is what the schema is), and `seed_cover` leaves a sandwich that has them as it is"""
-
-[[equivalent]]
 file = "crates/rheon-polars/src/bank/closed_rows.rs"
 function = "close_rows"
 mutation = "replace match guard !t.is_empty() && per > 0 with true"

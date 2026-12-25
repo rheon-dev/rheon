@@ -9,17 +9,6 @@ why = """the reported multiplier is off by twice what the last corrections added
 [[tolerated]]
 file = "crates/rheon-core/src/qp.rs"
 function = "solve_subproblem"
-mutation = "replace += with -="
-line_has = """
-size += t.abs();
-                }
-                let helped"""
-kind = "loop"
-why = """the sum's rounding is then negative, so only a correction that stops halving ends the refinement: a residual of exactly 0 halves 0 for ever, and the solve loops"""
-
-[[tolerated]]
-file = "crates/rheon-core/src/qp.rs"
-function = "solve_subproblem"
 mutation = "replace * with +"
 line_has = "let helped = left.abs() <= 0.5 * last;"
 kind = "loop"
