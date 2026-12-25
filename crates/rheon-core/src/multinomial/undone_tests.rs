@@ -29,39 +29,32 @@ fn started(ridge: f64, weight: f64) -> Multinomial {
     m
 }
 
+/// At weights of `1e50` a feature that goes from `1e-100` to `1e100` gives a
+/// step past the largest double, whose factor stood. The row leaves the
+/// model as one whose factor fails does. At weights of 1 the same row's step
+/// is taken, and the pull starts again.
 #[test]
 fn an_undone_step_keeps_the_prior_s_pull() {
-    let lam = 0.5f64.powf(0.5);
-    let mut seen = 0;
-    for ridge in [1.0, 1e-3, 1e-10, 1e-20] {
-        for weight in [1.0, 1e50] {
-            for jump in [1e10, 1e50, 1e100] {
-                let mut m = started(ridge, weight);
-                println!("CASE {ridge:e} {weight:e} {jump:e} started {}", m.started());
-                if !m.started() || m.pull != 0.0 {
-                    continue;
-                }
-                let mut failing = m.clone();
-                failing.work.hook.factor_fails = true;
-                let (at, failures) = (m.params.clone(), m.solve_failures);
-                m.step(&[jump], &[Some(2.0)], 1.0, weight);
-                println!(
-                    "  failures {} read_ok {} pull {}",
-                    m.solve_failures - failures,
-                    m.work.read_ok,
-                    m.pull
-                );
-                // The factor stood and the step did not.
-                if m.solve_failures == failures || !m.work.read_ok {
-                    continue;
-                }
-                seen += 1;
-                assert_eq!(m.params, at);
-                assert_eq!(m.pull, 1.0 - lam, "{ridge:e} {weight:e} {jump:e}");
-                failing.step(&[jump], &[Some(2.0)], 1.0, weight);
-                assert!(m == failing, "the two ways a row gives no step agree");
-            }
+    let kept = 1.0 - 0.5f64.powf(0.5);
+    for (weight, undone) in [(1e50, true), (1.0, false)] {
+        let mut m = started(1.0, weight);
+        assert!(m.started() && m.pull == 0.0);
+        let mut failing = m.clone();
+        failing.work.hook.factor_fails = true;
+        let (at, failures) = (m.params.clone(), m.solve_failures);
+        for model in [&mut m, &mut failing] {
+            model.step(&[1e100], &[Some(2.0)], 1.0, weight);
+        }
+        assert!(m.work.read_ok, "the factor stood");
+        assert_eq!(failing.pull, kept);
+        assert_eq!(m.solve_failures - failures, u64::from(undone));
+        if undone {
+            assert_eq!(m.params, at);
+            assert_eq!(m.pull, kept);
+            assert!(m == failing, "the two ways a row gives no step agree");
+        } else {
+            assert_ne!(m.params, at);
+            assert_eq!(m.pull, 0.0);
         }
     }
-    assert!(seen > 0);
 }

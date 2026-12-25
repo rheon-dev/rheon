@@ -124,3 +124,23 @@ fn a_tweedie_deviance_inside_the_doubles_is_the_plain_sum() {
         }
     }
 }
+
+/// The plain sum is left just where `μ^(1−p)` leaves the normal doubles: at
+/// `p = 3` and `μ = 2^511` it is the least of them, `2^−1022`, exactly.
+#[test]
+fn the_plain_sum_is_left_below_the_normal_doubles() {
+    let (p, at) = (3.0, 2f64.powi(511));
+    assert_eq!(at.powf(1.0 - p), f64::MIN_POSITIVE);
+    let by_logs = |y, mu| tweedie_deviance_by_logs::<StdMath>(p, y, mu);
+    let past = at.next_up();
+    let mut told = [0; 2];
+    for y in [1e153, 1e155, 1e160, 1e200, 1e250, 1e300, 1e308] {
+        let got = tweedie(p).unit_deviance(y, at);
+        assert_eq!(got.to_bits(), plain(p, y, at).to_bits(), "{y:e}");
+        told[0] += usize::from(got != by_logs(y, at));
+        let got = tweedie(p).unit_deviance(y, past);
+        assert_eq!(got.to_bits(), by_logs(y, past).to_bits(), "{y:e}");
+        told[1] += usize::from(got != plain(p, y, past));
+    }
+    assert!(told[0] > 0 && told[1] > 0, "{told:?}");
+}
