@@ -4,7 +4,7 @@
 
 use super::super::tests::cfg_of;
 use super::*;
-use crate::{Decay, GlmCfg};
+use crate::GlmCfg;
 
 /// A model of one feature and an intercept, its refit adaptive.
 fn model(family: GlmFamily) -> Glm {
@@ -112,6 +112,149 @@ fn an_uncommitted_check_seeds_the_dispersion_only_after_a_fallback() {
         let (committed, _, _) = check(&mut m, [0.0, 0.0]);
         assert!(!committed);
         assert_eq!(m.beta[0], [0.0, 0.0]);
-        assert_eq!(m.dispersion.iter().any(|v| *v != 0.0), seeded, "{fallback}");
+        // Twenty rows of 1/2 and twenty of 3/2 at a mean of 1, whose unit
+        // deviance is `2 ((y − 1) − ln y)` and squared residual over the
+        // mean squared 1/4; `edf` is the intercept's 1.
+        let deviance = 40.0 * ((-0.5 - 0.5_f64.ln()) + (0.5 - 1.5_f64.ln()));
+        let want = if seeded {
+            [deviance, 39.0, 10.0, 39.0]
+        } else {
+            [0.0; 4]
+        };
+        for (got, want) in m.dispersion.iter().zip(want) {
+            assert!((got - want).abs() < 1e-12 * want.max(1.0), "{got} {want}");
+        }
     }
+}
+
+/// A cheap penalty on the features alone, in raw units.
+fn raw(family: GlmFamily, nf: usize, link: GlmLink, ridge: f64) -> Glm {
+    let c = GlmCfg {
+        adaptive_refit: true,
+        standardize: Some(false),
+        ridge,
+        link,
+        ..cfg_of(family, nf, 0)
+    };
+    let mut m = Glm::new(c).unwrap();
+    m.work.x = vec![1.0; nf + 1];
+    m
+}
+
+/// The replay is read at `u φ`, `φ` Pearson's sum over the weight less
+/// `edf` for a Gamma target: `L² = Δ'(G + P)Δ / (u φ)`, at `u = 1`.
+#[test]
+fn the_replay_is_read_at_pearsons_dispersion() {
+    let rows: Vec<_> = (0..40)
+        .map(|i| {
+            let x = (i % 5) as f64 / 2.0 - 1.0;
+            let y = [0.5, 1.5, 2.5, 0.25][i % 4];
+            (x, y, 1.0 + (i % 2) as f64 / 2.0)
+        })
+        .collect();
+    let ridge = 3.0;
+    let mut m = raw(GlmFamily::Gamma, 1, GlmLink::Log, ridge);
+    held(&mut m, &rows, 20);
+    m.beta[0] = vec![0.3, -0.2];
+    let (_, replay, _) = check(&mut m, [0.0, 0.0]);
+    // At `b = 0` every mean is 1, so each row's Fisher weight is 1.
+    let (mut g, mut w, mut pearson) = ([0.0; 4], 0.0, 0.0);
+    for &(x, y, v) in &rows {
+        for (i, a) in [1.0, x].iter().enumerate() {
+            for (j, b) in [1.0, x].iter().enumerate() {
+                g[i * 2 + j] += v * a * b;
+            }
+        }
+        w += v;
+        pearson += v * (y - 1.0) * (y - 1.0);
+    }
+    let a = [g[0], g[1], g[2], g[3] + ridge];
+    let inv = crate::oracle::solve_columns(&a, &[1.0, 0.0, 0.0, 1.0], 2);
+    // `edf = k − Σ P_e [(G + P)⁻¹]_ee`.
+    let edf = 2.0 - ridge * inv[3];
+    let phi = pearson / (w - edf);
+    let d = [0.3, -0.2];
+    let quad: f64 = (0..2)
+        .map(|i| d[i] * (a[i * 2] * d[0] + a[i * 2 + 1] * d[1]))
+        .sum();
+    let want = (quad / phi).sqrt();
+    assert!((replay - want).abs() < 1e-12 * want, "{replay} {want}");
+}
+
+/// A commit asks Kish's count of the rows to be at least `edf / CUT`, 32 for
+/// two coefficients: 20 rows that determine the level and 20 of weight
+/// `1e-6` that determine the slope are 20 by Kish's count, though every
+/// leverage is under the cut.
+#[test]
+fn a_commit_asks_kishs_count_of_edf_over_the_cut() {
+    let mut m = raw(GlmFamily::Gamma, 1, GlmLink::Inverse, 1e-12);
+    let mut rows = vec![(0.0, 1.0, 1.0); 20];
+    rows.extend((0..20).map(|i| (if i % 2 == 0 { 1.0 } else { -1.0 }, 1.0, 1e-6)));
+    held(&mut m, &rows, 0);
+    let (_, _, allowed) = check(&mut m, [1.0, 0.0]);
+    assert!(!allowed);
+}
+
+/// A check installs its fit without committing only where the rows of low
+/// leverage determine at least half of its `edf`: here they determine the
+/// level alone, 1 of 3.
+#[test]
+fn a_fit_the_bulk_does_not_determine_is_not_installed() {
+    let mut m = raw(GlmFamily::Poisson, 2, GlmLink::Log, 1e-9);
+    let mut rows = vec![0.0; 0];
+    let mut add = |x: [f64; 2]| rows.extend([x[0], x[1], 1.0, 1.0]);
+    for _ in 0..40 {
+        add([0.0, 0.0]);
+    }
+    for x in [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]] {
+        add(x);
+    }
+    let r = &mut m.refit[0];
+    r.rows = rows;
+    r.decay = 1.0;
+    r.learned = 44;
+    r.tried = 0;
+    let cfg = m.cfg_at(m.ridge_row(0));
+    let fit = (vec![0.1, 0.1, 0.1], 1, true);
+    let (committed, _) = m.adaptive_check(0, &cfg, Some(&fit), false);
+    assert!(!committed);
+    assert_eq!(m.beta[0], [0.0; 3]);
+}
+
+/// Under the inverse link the row watched is the one of the largest Cook's
+/// distance, `(v s)² q / (1 − h)²`, and the check reads how far the fit
+/// moves without it: `d = (G + P)⁻¹ x̃ v s / (1 − h)`, the largest move of
+/// `ln μ` over the rows. At `b = (1, 0)` each row's mean is 1, its Fisher
+/// weight 1 and its score `1 − y`.
+#[test]
+fn the_row_watched_is_the_one_of_the_largest_cooks_distance() {
+    let mut rows: Vec<(f64, f64, f64)> =
+        (0..200).map(|i| ((i % 3) as f64 - 1.0, 1.0, 1.0)).collect();
+    // A large residual at the centre, a smaller one far out: the far row's
+    // distance is the larger.
+    rows.push((0.0, 2.0, 1.0));
+    rows.push((2.0, 1.6, 1.0));
+    let ridge = 1.0;
+    let mut m = raw(GlmFamily::Gamma, 1, GlmLink::Inverse, ridge);
+    held(&mut m, &rows, 0);
+    let (_, _, allowed) = check(&mut m, [1.0, 0.0]);
+    assert!(allowed);
+    let moved = m.work.checks.last().unwrap().moved;
+    let mut a = [0.0, 0.0, 0.0, ridge];
+    for &(x, _, v) in &rows {
+        for (i, p) in [1.0, x].iter().enumerate() {
+            for (j, q) in [1.0, x].iter().enumerate() {
+                a[i * 2 + j] += v * p * q;
+            }
+        }
+    }
+    let (x, y, v) = rows[201];
+    let u = crate::oracle::solve(&a, &[1.0, x]);
+    let h = v * (u[0] + x * u[1]);
+    let pull = v * (1.0 - y) / (1.0 - h);
+    let want = rows
+        .iter()
+        .map(|&(z, _, _)| (pull * (u[0] + z * u[1])).abs())
+        .fold(0.0, f64::max);
+    assert!((moved - want).abs() < 1e-9 * want, "{moved} {want}");
 }

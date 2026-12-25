@@ -21,56 +21,26 @@ crates/rheon-core/src/glm/adaptive.rs:327:73: replace * with / in Glm::adaptive_
 crates/rheon-core/src/glm/adaptive.rs:199:26: replace += with -= in Glm::adaptive_check
 crates/rheon-core/src/glm/adaptive.rs:199:26: replace += with *= in Glm::adaptive_check
 crates/rheon-core/src/glm/adaptive.rs:374:29: replace || with && in Glm::adaptive_check
-crates/rheon-core/src/glm/adaptive.rs:384:33: replace || with && in Glm::adaptive_check
 crates/rheon-core/src/glm/adaptive.rs:193:25: replace |= with &= in Glm::adaptive_check
 crates/rheon-core/src/glm/adaptive.rs:303:57: replace - with + in Glm::adaptive_check
-crates/rheon-core/src/glm/adaptive.rs:384:37: delete ! in Glm::adaptive_check
 crates/rheon-core/src/glm/adaptive.rs:398:32: delete ! in Glm::adaptive_check
-crates/rheon-core/src/glm/adaptive.rs:384:78: replace >= with < in Glm::adaptive_check
 crates/rheon-core/src/glm/adaptive.rs:303:18: replace match guard w_sum > unit * edf with true in Glm::adaptive_check
 crates/rheon-core/src/glm/adaptive.rs:356:32: replace match guard commit with true in Glm::adaptive_check
-crates/rheon-core/src/glm/adaptive.rs:439:62: replace || with && in Glm::sliding_check
-crates/rheon-core/src/glm/adaptive.rs:439:29: replace <= with > in Glm::sliding_check
-crates/rheon-core/src/glm/adaptive.rs:488:13: delete match arm GlmFamily::Poisson | GlmFamily::Binomial | GlmFamily::NegativeBinomial in Glm::replay_of
 crates/rheon-core/src/glm/adaptive.rs:489:18: replace match guard w_sum > unit * edf with true in Glm::replay_of
-crates/rheon-core/src/glm/adaptive.rs:489:18: replace match guard w_sum > unit * edf with false in Glm::replay_of
-crates/rheon-core/src/glm/adaptive.rs:489:24: replace > with == in Glm::replay_of
-crates/rheon-core/src/glm/adaptive.rs:489:24: replace > with < in Glm::replay_of
 crates/rheon-core/src/glm/adaptive.rs:489:24: replace > with >= in Glm::replay_of
-crates/rheon-core/src/glm/adaptive.rs:489:31: replace * with + in Glm::replay_of
-crates/rheon-core/src/glm/adaptive.rs:489:64: replace * with + in Glm::replay_of
-crates/rheon-core/src/glm/adaptive.rs:492:81: replace * with + in Glm::replay_of
 crates/rheon-core/src/glm/adaptive.rs:489:31: replace * with / in Glm::replay_of
-crates/rheon-core/src/glm/adaptive.rs:489:64: replace * with / in Glm::replay_of
-crates/rheon-core/src/glm/adaptive.rs:492:81: replace * with / in Glm::replay_of
-crates/rheon-core/src/glm/adaptive.rs:489:48: replace / with % in Glm::replay_of
-crates/rheon-core/src/glm/adaptive.rs:489:48: replace / with * in Glm::replay_of
-crates/rheon-core/src/glm/adaptive.rs:489:57: replace - with + in Glm::replay_of
-crates/rheon-core/src/glm/adaptive.rs:489:57: replace - with / in Glm::replay_of
-crates/rheon-core/src/glm/adaptive.rs:507:45: replace > with == in Glm::held_information
-crates/rheon-core/src/glm/adaptive.rs:507:45: replace > with < in Glm::held_information
-crates/rheon-core/src/glm/adaptive.rs:507:45: replace > with >= in Glm::held_information
-crates/rheon-core/src/glm/adaptive.rs:527:26: replace * with + in Glm::held_information
-crates/rheon-core/src/glm/adaptive.rs:529:31: replace * with + in Glm::held_information
-crates/rheon-core/src/glm/adaptive.rs:531:23: replace * with + in Glm::held_information
-crates/rheon-core/src/glm/adaptive.rs:534:45: replace * with + in Glm::held_information
 crates/rheon-core/src/glm/adaptive.rs:534:38: replace * with + in Glm::held_information
 crates/rheon-core/src/glm/adaptive.rs:527:26: replace * with / in Glm::held_information
 crates/rheon-core/src/glm/adaptive.rs:529:31: replace * with / in Glm::held_information
 crates/rheon-core/src/glm/adaptive.rs:531:23: replace * with / in Glm::held_information
 crates/rheon-core/src/glm/adaptive.rs:534:45: replace * with / in Glm::held_information
 crates/rheon-core/src/glm/adaptive.rs:534:38: replace * with / in Glm::held_information
-crates/rheon-core/src/glm/adaptive.rs:517:19: replace += with -= in Glm::held_information
 crates/rheon-core/src/glm/adaptive.rs:527:21: replace += with -= in Glm::held_information
 crates/rheon-core/src/glm/adaptive.rs:529:26: replace += with -= in Glm::held_information
 crates/rheon-core/src/glm/adaptive.rs:534:33: replace += with -= in Glm::held_information
-crates/rheon-core/src/glm/adaptive.rs:517:19: replace += with *= in Glm::held_information
 crates/rheon-core/src/glm/adaptive.rs:527:21: replace += with *= in Glm::held_information
 crates/rheon-core/src/glm/adaptive.rs:529:26: replace += with *= in Glm::held_information
 crates/rheon-core/src/glm/adaptive.rs:534:33: replace += with *= in Glm::held_information
-crates/rheon-core/src/glm/adaptive.rs:523:23: replace != with == in Glm::held_information
-crates/rheon-core/src/glm/adaptive.rs:526:29: replace - with + in Glm::held_information
-crates/rheon-core/src/glm/adaptive.rs:526:29: replace - with / in Glm::held_information
 crates/rheon-core/src/glm/adaptive.rs:527:34: replace / with % in Glm::held_information
 crates/rheon-core/src/glm/adaptive.rs:527:34: replace / with * in Glm::held_information
 crates/rheon-core/src/glm/adaptive.rs:544:9: replace Glm::reached_room with ()
