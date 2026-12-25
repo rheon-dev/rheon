@@ -1,7 +1,0 @@
-crates/rheon-core/src/robust/quantile_refit.rs:473:71: replace < with <= in Robust::refit_quantile
-crates/rheon-core/src/robust/quantile_refit.rs:362:50: replace * with + in Robust::refit_quantile
-crates/rheon-core/src/robust/quantile_refit.rs:362:54: replace / with % in Robust::refit_quantile
-crates/rheon-core/src/robust/quantile_refit.rs:362:54: replace / with * in Robust::refit_quantile
-crates/rheon-core/src/robust/quantile_refit.rs:452:33: replace += with -= in Robust::refit_quantile
-crates/rheon-core/src/robust/quantile_refit.rs:452:33: replace += with *= in Robust::refit_quantile
-crates/rheon-core/src/robust/quantile_refit.rs:283:66: replace > with >= in Robust::refit_quantile
