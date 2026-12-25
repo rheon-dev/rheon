@@ -452,3 +452,60 @@ fn the_default_floor_reads_kish_size_quantile() {
     kish_floor_holds(build, 2, kish_line, None);
 }
 
+/// An online wrapper's classification base, whose own floor is off.
+fn kish_tree() -> EnsembleBase {
+    let cfg = HoeffdingTreeClassifierCfg {
+        n_features: K,
+        n_classes: 2,
+        ..Default::default()
+    };
+    EnsembleBase::HoeffdingTreeClassifier(Box::new(HoeffdingTreeClassifier::new(cfg).unwrap()))
+}
+
+#[test]
+fn the_default_floor_reads_kish_size_online_bagging_classifier() {
+    let build = |decay| {
+        let cfg = OnlineBaggingClassifierCfg {
+            n_classes: 2,
+            min_weight: 3.0,
+            decay,
+            ..Default::default()
+        };
+        BaggingClassifierModel::over(cfg, kish_tree()).unwrap()
+    };
+    kish_floor_holds(build, 1, kish_label, Some(KishRows::PerTarget));
+}
+
+#[test]
+fn the_default_floor_reads_kish_size_online_boosting_classifier() {
+    let build = |decay| {
+        let cfg = OnlineBoostingClassifierCfg {
+            n_classes: 2,
+            min_weight: 3.0,
+            decay,
+            ..Default::default()
+        };
+        BoostingClassifierModel::over(cfg, kish_tree()).unwrap()
+    };
+    kish_floor_holds(build, 1, kish_label, Some(KishRows::PerTarget));
+}
+
+#[test]
+fn the_default_floor_reads_kish_size_online_bagging_regressor() {
+    let build = |decay| {
+        let base = PaCfg {
+            decay,
+            min_weight: 0.0,
+            ..pa_cfg()
+        };
+        let cfg = OnlineBaggingRegressorCfg {
+            n_targets: 2,
+            min_weight: 3.0,
+            decay,
+            ..Default::default()
+        };
+        BaggingRegressorModel::over(cfg, EnsembleBase::Pa(Box::new(Pa::new(base).unwrap())))
+            .unwrap()
+    };
+    kish_floor_holds(build, 2, kish_line, Some(KishRows::PerTarget));
+}
