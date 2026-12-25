@@ -18,6 +18,11 @@ a session of its own, so each builds what its tests run: the command line
   tests/cargo_build.py``, ci.yml's "build the test binaries"), and each
   fixture's build is then cargo's freshness check alone. Every build here
   takes the same lock, so no two run at once whatever cargo's own locks do.
+- On CI's macOS and Windows one job builds them for every shard (``--out``
+  copies them to a folder, ci.yml's ``extension-macos`` and
+  ``extension-windows``), and the shards run with ``RHEON_TEST_BINARIES``
+  naming where they were put: a test then takes its binary from there, and
+  one that is missing fails the test. Nothing is built in its place.
 
 Windows has no ``flock``; there a byte of the file is locked, polling, since
 ``msvcrt.locking`` gives up after ten seconds and a cold build takes minutes.
@@ -25,8 +30,10 @@ Windows has no ``flock``; there a byte of the file is locked, polling, since
 
 from __future__ import annotations
 
+import argparse
 import contextlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -53,6 +60,10 @@ BINARIES = (
     ("rheon-polars", "invert_rows", True),
     ("rheon-bank", "rheon_bank_driver", True),
 )
+
+
+#: Set, a test takes its binary from this folder and builds nothing.
+PREBUILT = "RHEON_TEST_BINARIES"
 
 
 @contextlib.contextmanager
@@ -96,6 +107,33 @@ def _build(package: str, name: str, *, example: bool) -> subprocess.CompletedPro
     )
 
 
+def _executable(stdout: str, name: str, *, example: bool) -> Path:
+    """The one executable ``name`` in a build's messages: the path is cargo's
+    own rather than guessed, so ``CARGO_TARGET_DIR`` and the ``.exe`` suffix
+    are cargo's problem."""
+    kind = "example" if example else "bin"
+    exes = [
+        msg["executable"]
+        for line in stdout.splitlines()
+        if line.startswith("{")
+        and (msg := json.loads(line)).get("reason") == "compiler-artifact"
+        and msg.get("executable")
+        and kind in msg["target"]["kind"]
+        and msg["target"]["name"] == name
+    ]
+    assert len(exes) == 1, f"expected one {kind} artifact, got {exes}:\n{stdout}"
+    return Path(exes[0])
+
+
+def prebuilt(folder: str, name: str) -> Path:
+    """The binary ``name`` another job built, or a failed test."""
+    suffix = ".exe" if sys.platform == "win32" else ""
+    exe = Path(folder) / f"{name}{suffix}"
+    if not exe.is_file():
+        pytest.fail(f"{PREBUILT}={folder} holds no {exe.name}, and nothing is built in its place")
+    return exe
+
+
 def built_executable(
     tmp_path_factory: pytest.TempPathFactory,
     package: str,
@@ -104,11 +142,8 @@ def built_executable(
     example: bool,
 ) -> Path:
     """Build ``package``'s binary or example ``name`` under the lock and
-    return this process's own copy of it.
-
-    The path comes from cargo's own artifact message rather than being
-    guessed, so ``CARGO_TARGET_DIR`` and the ``.exe`` suffix are cargo's
-    problem."""
+    return this process's own copy of it, or a copy of the one another job
+    built, under ``RHEON_TEST_BINARIES``."""
     import without_extension
 
     if without_extension.active():
@@ -116,37 +151,40 @@ def built_executable(
             f"the static checks build nothing ({package} {name}): a test that runs a "
             "binary belongs out of tests/static_checks.py"
         )
+    if folder := os.environ.get(PREBUILT):
+        exe = prebuilt(folder, name)
+        own = tmp_path_factory.mktemp(name) / exe.name
+        shutil.copy2(exe, own)
+        return own
     with build_lock():
         try:
             res = _build(package, name, example=example)
         except FileNotFoundError:
             pytest.fail("cargo is not on PATH; `source scripts/env.sh` first")
         assert res.returncode == 0, res.stderr
-        kind = "example" if example else "bin"
-        exes = [
-            msg["executable"]
-            for line in res.stdout.splitlines()
-            if line.startswith("{")
-            and (msg := json.loads(line)).get("reason") == "compiler-artifact"
-            and msg.get("executable")
-            and kind in msg["target"]["kind"]
-            and msg["target"]["name"] == name
-        ]
-        assert len(exes) == 1, f"expected one {kind} artifact, got {exes}:\n{res.stdout}"
-        own = tmp_path_factory.mktemp(name) / Path(exes[0]).name
-        shutil.copy2(exes[0], own)
+        exe = _executable(res.stdout, name, example=example)
+        own = tmp_path_factory.mktemp(name) / exe.name
+        shutil.copy2(exe, own)
     return own
 
 
-def main() -> int:
-    """Build every binary of ``BINARIES``, one at a time: CI's step before
-    the parallel run."""
+def main(argv: list[str] | None = None) -> int:
+    """Build every binary of ``BINARIES``, one at a time, and with ``--out``
+    copy each to that folder: CI's step before the parallel run."""
+    ap = argparse.ArgumentParser(description="Build every binary the tests run.")
+    ap.add_argument("--out", type=Path, help="a folder to copy each one to")
+    out: Path | None = ap.parse_args(argv).out
+    if out is not None:
+        out.mkdir(parents=True, exist_ok=True)
     for package, name, example in BINARIES:
         with build_lock():
             res = _build(package, name, example=example)
-        if res.returncode != 0:
-            print(res.stderr, file=sys.stderr)
-            return res.returncode
+            if res.returncode != 0:
+                print(res.stderr, file=sys.stderr)
+                return res.returncode
+            if out is not None:
+                exe = _executable(res.stdout, name, example=example)
+                shutil.copy2(exe, out / exe.name)
         print(f"built {package} {'example ' if example else ''}{name}")
     return 0
 

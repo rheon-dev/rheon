@@ -25,9 +25,12 @@ import pandas as pd
 import polars as pl
 import pytest
 from arch.covariance import kernel as arch_kernel
-from hfhd import hf
 
+from numba_version import NUMBA_RUNS, needs_numba
 from rheon import polars as rp
+
+if NUMBA_RUNS:
+    from hfhd import hf
 
 TIER = "essential"
 
@@ -88,6 +91,7 @@ def _prices(r: np.ndarray) -> pd.Series:
     return pd.Series(y, index=stamps)
 
 
+@needs_numba
 @pytest.mark.parametrize("h", [3, 10, 40])
 def test_the_flat_top_parzen_term_is_hfhds_realized_kernel(h):
     """``hfhd.krvm`` with its Parzen kernel is the flat-top realized kernel
@@ -108,6 +112,7 @@ def test_the_flat_top_parzen_term_is_hfhds_realized_kernel(h):
     assert _rel(got, want, scale) <= 4 * EPS, (got, want)
 
 
+@needs_numba
 @pytest.mark.parametrize(("j", "k"), [(1, 10), (2, 25), (5, 40)])
 def test_two_scale_realized_variance_composed_in_polars_is_hfhds(j, k):
     """Zhang, Mykland and Aït-Sahalia's two-scale estimator, ``[Y,Y]^(K) -
