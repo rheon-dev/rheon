@@ -87,3 +87,27 @@ crates/rheon-core/src/family.rs:846:35: replace + with * in tweedie_deviance_by_
 crates/rheon-core/src/family.rs:846:35: replace + with - in tweedie_deviance_by_logs
 crates/rheon-core/src/family.rs:846:45: replace - with + in tweedie_deviance_by_logs
 crates/rheon-core/src/family.rs:846:45: replace - with / in tweedie_deviance_by_logs
+crates/rheon-core/src/kalman/nonlinear.rs:1445:51: replace * with + in RowPosterior<'_>::mode
+crates/rheon-core/src/kalman/nonlinear.rs:1445:51: replace * with / in RowPosterior<'_>::mode
+crates/rheon-core/src/kalman/nonlinear.rs:1445:79: replace / with % in RowPosterior<'_>::mode
+crates/rheon-core/src/kalman/nonlinear.rs:1445:86: replace * with + in RowPosterior<'_>::mode
+crates/rheon-core/src/kalman/nonlinear.rs:1445:86: replace * with / in RowPosterior<'_>::mode
+crates/rheon-core/src/kalman/nonlinear.rs:1467:34: replace * with / in RowPosterior<'_>::mode
+crates/rheon-core/src/kalman/nonlinear.rs:1467:49: replace * with / in RowPosterior<'_>::mode
+crates/rheon-core/src/kalman/nonlinear.rs:1495:16: delete ! in RowPosterior<'_>::mode
+crates/rheon-core/src/kalman/nonlinear.rs:1495:34: replace || with && in RowPosterior<'_>::mode
+crates/rheon-core/src/kalman/nonlinear.rs:1495:48: replace <= with > in RowPosterior<'_>::mode
+crates/rheon-core/src/kalman/nonlinear.rs:1495:64: replace * with + in RowPosterior<'_>::mode
+crates/rheon-core/src/kalman/nonlinear.rs:1495:64: replace * with / in RowPosterior<'_>::mode
+crates/rheon-core/src/kalman/nonlinear.rs:1495:71: replace + with * in RowPosterior<'_>::mode
+crates/rheon-core/src/kalman/nonlinear.rs:1495:71: replace + with - in RowPosterior<'_>::mode
+crates/rheon-core/src/kalman/nonlinear.rs:1495:78: replace + with * in RowPosterior<'_>::mode
+crates/rheon-core/src/kalman/nonlinear.rs:1495:78: replace + with - in RowPosterior<'_>::mode
+crates/rheon-core/src/kalman/nonlinear.rs:1512:21: replace * with + in RowPosterior<'_>::mode
+crates/rheon-core/src/kalman/nonlinear.rs:1512:21: replace * with / in RowPosterior<'_>::mode
+crates/rheon-core/src/kalman/nonlinear.rs:1512:49: replace * with + in RowPosterior<'_>::mode
+crates/rheon-core/src/kalman/nonlinear.rs:1512:49: replace * with / in RowPosterior<'_>::mode
+crates/rheon-core/src/kalman/nonlinear.rs:1512:56: replace + with * in RowPosterior<'_>::mode
+crates/rheon-core/src/kalman/nonlinear.rs:1512:56: replace + with - in RowPosterior<'_>::mode
+crates/rheon-core/src/kalman/nonlinear.rs:1512:63: replace + with * in RowPosterior<'_>::mode
+crates/rheon-core/src/kalman/nonlinear.rs:1512:63: replace + with - in RowPosterior<'_>::mode
