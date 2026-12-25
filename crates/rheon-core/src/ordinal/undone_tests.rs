@@ -61,12 +61,6 @@ fn an_undone_step_keeps_the_prior_s_pull() {
             let (at, failures) = (m.params.clone(), m.solve_failures);
             let (never, stood) = both(&mut m, 1e100, 2.0, weight);
             let what = format!("{link:?} {weight:e}");
-            println!(
-                "CASE {what} stood {stood} failures {} pull {} never {}",
-                m.solve_failures - failures,
-                m.pull,
-                never.pull
-            );
             assert!(stood, "{what}: the factor stood");
             assert_eq!(m.solve_failures - failures, u64::from(undone), "{what}");
             assert_eq!(never.pull, kept, "{what}");
@@ -82,49 +76,6 @@ fn an_undone_step_keeps_the_prior_s_pull() {
     }
 }
 
-/// After one row of `1e24` times the others' weight the matrix of a later
-/// row has no factor. Each such row in turn adds its decay to the pull, and
-/// the first step taken after them starts it again.
-#[test]
-fn a_failed_factor_keeps_the_prior_s_pull() {
-    let lam = 0.5f64.powf(1.0 / HALF_LIFE);
-    let mut m = started(OrdinalLink::Cloglog, 1.0, 1.0);
-    m.step(&[-0.85], &[Some(0.0)], 1.0, 1e24);
-    let (mut pull, mut failed, mut taken_after) = (m.pull, 0, 0);
-    println!(
-        "heavy failures {} pull {pull} installed {}",
-        m.solve_failures, m.start.installed
-    );
-    for i in 200..500 {
-        let (x, c) = row(i, 1.0);
-        let (at, failures) = (m.params.clone(), m.solve_failures);
-        let (never, stood) = both(&mut m, x, c, 1.0);
-        assert!(m.start.installed, "row {i}: no restart");
-        println!(
-            "ROW {i} stood {stood} failures {} pull {}",
-            m.solve_failures - failures,
-            m.pull
-        );
-        pull = lam * pull + (1.0 - lam);
-        if stood {
-            assert_eq!(m.solve_failures, failures, "row {i}");
-            assert_eq!(m.pull, 0.0, "row {i}");
-            taken_after += usize::from(failed > 0);
-            pull = 0.0;
-        } else {
-            assert_eq!(m.solve_failures, failures + 1, "row {i}");
-            assert_eq!(m.params, at, "row {i}");
-            assert_eq!(m.pull, pull, "row {i}");
-            assert!(m == never, "row {i}: a step never tried");
-            failed += 1;
-        }
-        if taken_after > 0 {
-            break;
-        }
-    }
-    assert!(failed > 1 && taken_after > 0, "{failed} {taken_after}");
-}
-
 fn rnd(s: &mut u64) -> f64 {
     *s ^= *s << 13;
     *s ^= *s >> 7;
@@ -132,71 +83,63 @@ fn rnd(s: &mut u64) -> f64 {
     (*s >> 11) as f64 / (1u64 << 53) as f64
 }
 
+/// At a ridge of `1e-14`, after one row of `1e16` times the others' weight,
+/// the matrix of the rows after it has no factor. Each such row in turn adds
+/// its decay to the pull, and the first step taken after them starts it
+/// again.
 #[test]
-fn scratch_scan() {
+fn a_failed_factor_keeps_the_prior_s_pull() {
+    let lam = 0.5f64.powf(1.0 / HALF_LIFE);
     for link in [
         OrdinalLink::Logit,
         OrdinalLink::Probit,
         OrdinalLink::Cloglog,
     ] {
-        for hl in [2.0, 20.0] {
-            for ridge in [1.0, 1e-3, 1e-14] {
-                for ws in [1.0, 1e-50] {
-                    for heavy in [1.0, 1e12, 1e16, 1e24, 1e40, 1e100] {
-                        let (mut hit, mut rows, mut back, mut done, mut first) = (0, 0, 0, 0, None);
-                        for seed in 1..=400u64 {
-                            let mut s = seed.wrapping_mul(0x9E3779B97F4A7C15);
-                            let mut m = Ordinal::new(OrdinalCfg {
-                                n_features: 1,
-                                n_classes: 3,
-                                link,
-                                ridge,
-                                decay: Decay::Halflife(hl),
-                                ..OrdinalCfg::default()
-                            })
-                            .unwrap();
-                            let mut n = 0;
-                            for i in 0..300 {
-                                let x = 2.0 * rnd(&mut s) - 1.0;
-                                let z = x + rnd(&mut s) - 0.5;
-                                let c = if z > 0.4 {
-                                    2.0
-                                } else if z < -0.4 {
-                                    0.0
-                                } else {
-                                    1.0
-                                };
-                                let w = if i == 200 { ws * heavy } else { ws };
-                                let (f, ins) = (m.solve_failures, m.start.installed);
-                                m.step(&[x], &[Some(c)], 1.0, w);
-                                if ins
-                                    && m.start.installed
-                                    && m.solve_failures > f
-                                    && !m.work.read_ok
-                                {
-                                    n += 1;
-                                    first.get_or_insert((seed, i, m.start.done));
-                                } else if n > 0
-                                    && m.start.installed
-                                    && m.work.read_ok
-                                    && m.solve_failures == f
-                                {
-                                    back += 1;
-                                    break;
-                                }
-                            }
-                            done += usize::from(m.start.done);
-                            hit += usize::from(n > 0);
-                            rows += n;
-                        }
-                        if hit > 0 {
-                            println!(
-                                "SCAN {link:?} hl {hl} ridge {ridge:e} w {ws:e} heavy {heavy:e}: {hit} of 400 ({done} started), {rows} rows, {back} taken after, first {first:?}"
-                            );
-                        }
-                    }
-                }
+        let mut m = Ordinal::new(OrdinalCfg {
+            n_features: 1,
+            n_classes: 3,
+            link,
+            ridge: 1e-14,
+            decay: Decay::Halflife(HALF_LIFE),
+            ..OrdinalCfg::default()
+        })
+        .unwrap();
+        let mut s = 0x9E37_79B9_7F4A_7C15u64;
+        let (mut pull, mut failed, mut taken_after) = (0.0, 0, false);
+        for i in 0..400 {
+            let x = 2.0 * rnd(&mut s) - 1.0;
+            let z = x + rnd(&mut s) - 0.5;
+            let c = 1.0 + f64::from(z > 0.4) - f64::from(z < -0.4);
+            let what = format!("{link:?} row {i}");
+            if i < 200 {
+                m.step(&[x], &[Some(c)], 1.0, 1.0);
+                continue;
+            }
+            if i == 200 {
+                assert!(m.start.done && m.pull == 0.0, "{what}");
+            }
+            let weight = if i == 200 { 1e16 } else { 1.0 };
+            let (at, failures) = (m.params.clone(), m.solve_failures);
+            let (never, stood) = both(&mut m, x, c, weight);
+            assert!(m.start.done, "{what}: it did not start again");
+            pull = lam * pull + (1.0 - lam);
+            assert_eq!(never.pull, pull, "{what}");
+            if stood {
+                assert_eq!(m.solve_failures, failures, "{what}");
+                assert_eq!(m.pull, 0.0, "{what}");
+                pull = 0.0;
+                taken_after = failed > 1;
+            } else {
+                assert_eq!(m.solve_failures, failures + 1, "{what}");
+                assert_eq!(m.params, at, "{what}");
+                assert_eq!(m.pull, pull, "{what}");
+                assert!(m == never, "{what}: a step never tried");
+                failed += 1;
+            }
+            if taken_after {
+                break;
             }
         }
+        assert!(taken_after, "{link:?}: {failed} rows failed");
     }
 }

@@ -28,7 +28,7 @@ fn plain(p: f64, y: f64, mu: f64) -> f64 {
 
 /// `(p, y, μ, d)`, each with a term of the plain sum outside the doubles.
 #[rustfmt::skip]
-const TRUE: &[(f64, f64, f64, f64)] = &[
+pub(crate) const TRUE: &[(f64, f64, f64, f64)] = &[
     (1.0000000000000002, 1e+300, 1e-300, 2.761102111592855e+303),
     (1.99, 1e-310, 5e-324, 23908261136.95026),
     (1.99, 2.2250738585072014e-308, 5e-324, 5319764685828.818),

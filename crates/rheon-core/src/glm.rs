@@ -849,6 +849,8 @@ mod level;
 #[cfg(test)]
 mod level_tests;
 #[cfg(test)]
+mod log_deviance_tests;
+#[cfg(test)]
 mod mutant_tests;
 #[cfg(test)]
 mod negative_binomial_tests;
