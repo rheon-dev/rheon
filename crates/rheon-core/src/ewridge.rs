@@ -6115,5 +6115,13 @@ mod sweep_af_floor_tests;
 mod iteration_limit_tests;
 
 #[cfg(test)]
+mod bounded_asked_tests;
+#[cfg(test)]
+mod ill_start_tests;
+#[cfg(test)]
+mod split_weight_tests;
+#[cfg(test)]
 #[path = "ewridge/step_prior_tests.rs"]
 mod step_prior_tests;
+#[cfg(test)]
+mod window_bytes_tests;
