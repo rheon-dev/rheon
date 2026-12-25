@@ -1,0 +1,82 @@
+crates/rheon-core/src/glm.rs:3077:59: replace * with + in Glm::seed_dispersion
+crates/rheon-core/src/glm.rs:3077:38: replace * with / in Glm::seed_dispersion
+crates/rheon-core/src/glm.rs:3083:13: replace && with || in Glm::seed_dispersion
+crates/rheon-core/src/glm.rs:3082:13: replace && with || in Glm::seed_dispersion
+crates/rheon-core/src/glm.rs:3081:13: replace && with || in Glm::seed_dispersion
+crates/rheon-core/src/glm.rs:3080:13: replace && with || in Glm::seed_dispersion
+crates/rheon-core/src/glm.rs:3079:13: replace && with || in Glm::seed_dispersion
+crates/rheon-core/src/glm.rs:3078:13: replace && with || in Glm::seed_dispersion
+crates/rheon-core/src/glm.rs:3077:64: replace + with - in Glm::seed_dispersion
+crates/rheon-core/src/glm.rs:3077:64: replace + with * in Glm::seed_dispersion
+crates/rheon-core/src/glm.rs:3079:25: replace >= with < in Glm::seed_dispersion
+crates/rheon-core/src/glm.rs:3081:24: replace >= with < in Glm::seed_dispersion
+crates/rheon-core/src/glm.rs:3119:48: replace || with && in Glm::row_error_inflation_inner
+crates/rheon-core/src/glm.rs:3135:40: replace || with && in Glm::row_error_inflation_inner
+crates/rheon-core/src/glm.rs:3099:20: replace != with == in Glm::row_error_inflation_inner
+crates/rheon-core/src/glm.rs:3142:34: replace + with - in Glm::row_error_inflation_inner
+crates/rheon-core/src/glm.rs:3123:77: replace + with * in Glm::row_error_inflation_inner
+crates/rheon-core/src/glm.rs:3142:34: replace + with * in Glm::row_error_inflation_inner
+crates/rheon-core/src/glm.rs:3135:30: delete ! in Glm::row_error_inflation_inner
+crates/rheon-core/src/glm.rs:3136:20: delete ! in Glm::row_error_inflation_inner
+crates/rheon-core/src/glm.rs:3119:29: replace && with || in Glm::row_error_inflation_inner
+crates/rheon-core/src/glm.rs:3318:38: delete ! in Glm::learn
+crates/rheon-core/src/glm.rs:3319:43: delete ! in Glm::learn
+crates/rheon-core/src/glm.rs:3279:41: replace * with + in Glm::learn
+crates/rheon-core/src/glm.rs:3279:32: replace * with + in Glm::learn
+crates/rheon-core/src/glm.rs:3280:35: replace * with + in Glm::learn
+crates/rheon-core/src/glm.rs:3287:25: replace * with + in Glm::learn
+crates/rheon-core/src/glm.rs:3325:27: replace * with + in Glm::learn
+crates/rheon-core/src/glm.rs:3327:25: replace * with + in Glm::learn
+crates/rheon-core/src/glm.rs:3279:41: replace * with / in Glm::learn
+crates/rheon-core/src/glm.rs:3279:32: replace * with / in Glm::learn
+crates/rheon-core/src/glm.rs:3280:35: replace * with / in Glm::learn
+crates/rheon-core/src/glm.rs:3287:25: replace * with / in Glm::learn
+crates/rheon-core/src/glm.rs:3325:27: replace * with / in Glm::learn
+crates/rheon-core/src/glm.rs:3327:25: replace * with / in Glm::learn
+crates/rheon-core/src/glm.rs:3327:16: replace += with -= in Glm::learn
+crates/rheon-core/src/glm.rs:3327:16: replace += with *= in Glm::learn
+crates/rheon-core/src/glm.rs:3235:47: replace *= with += in Glm::learn
+crates/rheon-core/src/glm.rs:3262:47: replace *= with += in Glm::learn
+crates/rheon-core/src/glm.rs:3235:47: replace *= with /= in Glm::learn
+crates/rheon-core/src/glm.rs:3262:47: replace *= with /= in Glm::learn
+crates/rheon-core/src/glm.rs:3307:34: replace > with == in Glm::learn
+crates/rheon-core/src/glm.rs:3309:45: replace > with == in Glm::learn
+crates/rheon-core/src/glm.rs:3307:34: replace > with < in Glm::learn
+crates/rheon-core/src/glm.rs:3309:45: replace > with < in Glm::learn
+crates/rheon-core/src/glm.rs:3379:13: delete match arm GlmFamily::Tweedie in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3429:17: replace - with + in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3471:49: replace - with + in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3520:24: replace - with + in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3429:17: replace - with / in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3471:49: replace - with / in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3520:24: replace - with / in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3552:44: replace && with || in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3552:25: replace && with || in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3503:40: replace * with + in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3503:35: replace * with + in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3515:20: replace * with + in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3527:74: replace * with + in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3560:40: replace * with + in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3578:25: replace * with + in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3579:25: replace * with + in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3583:33: replace * with + in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3583:51: replace * with + in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3503:40: replace * with / in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3503:35: replace * with / in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3515:20: replace * with / in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3527:74: replace * with / in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3560:40: replace * with / in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3578:25: replace * with / in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3579:25: replace * with / in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3583:33: replace * with / in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3583:51: replace * with / in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3528:12: delete ! in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3543:28: delete ! in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3543:53: delete ! in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3586:12: delete ! in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3420:29: replace += with -= in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3487:29: replace += with -= in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3420:29: replace += with *= in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3487:29: replace += with *= in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3521:27: replace / with % in Glm::prox_learn
+crates/rheon-core/src/glm.rs:3555:32: replace / with % in Glm::prox_learn
