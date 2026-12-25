@@ -5752,3 +5752,52 @@ function = "HmmCfg::validate_extras"
 mutation = "replace * with /"
 line_has = "} else if cp.len() >= d * d {"
 why = """`cp` holds 1, `d * d` or `k * d * d` values here: from 3 features `d + d` and `d / d` are below `d * d`, and a lone value let through makes `len / (d * d)`, 0 blocks, or for `d = 1` a block that is its own non-negative value"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/options.rs"
+function = "check_psd_prior"
+mutation = "replace + with *"
+line_has = ".flat_map(|i| ((i + 1)..d).map(move |j| (i, j)))"
+why = """`i * 1` adds the diagonal, whose entry differs from itself by 0, which is above no tolerance"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/smooth.rs"
+function = "HmmSmoother::close_first"
+mutation = "replace > with >="
+line_has = "if !(ok && sum > 0.0 && sum.is_finite()) {"
+why = """a sum of 0 divides 0 by 0, the NaN the refusal writes"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/smooth.rs"
+function = "HmmSmoother::close_first"
+mutation = "replace > with >="
+line_has = "if count > 1 {"
+why = """reversing one row changes nothing"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/smooth.rs"
+function = "HmmSmoother::read"
+mutation = "replace && with ||"
+line_has = "sum += v;\n        }\n        if !(sum > 0.0 && sum.is_finite()) {"
+why = """it lets a sum of 0 through, which makes every value NaN as the refusal does, and both callers take the values alone"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/smooth.rs"
+function = "HmmSmoother::backward_step"
+mutation = "replace && with ||"
+line_has = "sum += acc;\n        }\n        if !(sum > 0.0 && sum.is_finite()) {"
+why = """it lets a sum of 0 through, whose values are NaN and leave every later sum of the pass NaN, which the pass's end refuses; a sum of at most k terms of at most 1 is never infinite"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/smooth.rs"
+function = "HmmSmoother::read"
+mutation = "replace > with >="
+line_has = "sum += v;\n        }\n        if !(sum > 0.0 && sum.is_finite()) {"
+why = """it lets a sum of 0 through, which makes every value NaN as the refusal does, and both callers take the values alone"""
+
+[[equivalent]]
+file = "crates/rheon-core/src/hmm/smooth.rs"
+function = "HmmSmoother::backward_step"
+mutation = "replace > with >="
+line_has = "sum += acc;\n        }\n        if !(sum > 0.0 && sum.is_finite()) {"
+why = """it lets a sum of 0 through, whose values are NaN and leave every later sum of the pass NaN, which the pass's end refuses; a sum of at most k terms of at most 1 is never infinite"""
