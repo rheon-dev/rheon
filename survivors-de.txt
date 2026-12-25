@@ -1,41 +1,9 @@
-crates/rheon-core/src/rls.rs:735:22: replace > with >= in downdate
 crates/rheon-core/src/rls.rs:735:58: replace > with >= in downdate
 crates/rheon-core/src/rls.rs:1044:37: replace || with && in Rls::learn_unit
 crates/rheon-core/src/rls.rs:1044:30: replace != with == in Rls::learn_unit
 crates/rheon-core/src/rls.rs:1044:46: replace != with == in Rls::learn_unit
-crates/rheon-core/src/rls.rs:1061:25: replace && with || in Rls::size_first
 crates/rheon-core/src/rls.rs:1086:25: replace && with || in Rls::resize
 crates/rheon-core/src/rls.rs:1086:19: replace > with >= in Rls::resize
 crates/rheon-core/src/rls.rs:1091:20: replace > with >= in Rls::resize
-crates/rheon-core/src/rls.rs:1305:18: replace > with >= in Rls::solve_gram_in
-crates/rheon-core/src/rls.rs:1307:27: replace != with == in Rls::solve_gram_in
 crates/rheon-core/src/rls.rs:1320:65: replace + with * in Rls::solve_gram_in
-crates/rheon-core/src/rls.rs:1324:18: replace > with >= in Rls::solve_gram_in
-crates/rheon-core/src/rls.rs:1326:27: replace != with == in Rls::solve_gram_in
-crates/rheon-core/src/rls.rs:1425:9: replace <impl OnlineModel for Rls>::min_weight_kish -> bool with true
-crates/rheon-core/src/rls.rs:1425:9: replace <impl OnlineModel for Rls>::min_weight_kish -> bool with false
-crates/rheon-core/src/rls.rs:1431:9: replace <impl OnlineModel for Rls>::set_min_weight_kish with ()
-crates/rheon-core/src/rls.rs:1435:9: replace <impl OnlineModel for Rls>::target_kish_into -> bool with true
-crates/rheon-core/src/rls.rs:1435:9: replace <impl OnlineModel for Rls>::target_kish_into -> bool with false
-crates/rheon-core/src/rls.rs:1545:43: replace && with || in <impl OnlineModel for Rls>::row_gram_leverage_into
-crates/rheon-core/src/rls.rs:1545:24: replace && with || in <impl OnlineModel for Rls>::row_gram_leverage_into
 crates/rheon-core/src/rls.rs:1545:18: replace > with >= in <impl OnlineModel for Rls>::row_gram_leverage_into
-crates/rheon-core/src/rls.rs:1545:49: replace > with >= in <impl OnlineModel for Rls>::row_gram_leverage_into
-crates/rheon-core/src/rls.rs:1628:9: replace <impl OnlineModel for Rls>::bread_penalty_into -> bool with true
-crates/rheon-core/src/rls.rs:1628:9: replace <impl OnlineModel for Rls>::bread_penalty_into -> bool with false
-crates/rheon-core/src/rls.rs:1628:50: replace < with == in <impl OnlineModel for Rls>::bread_penalty_into
-crates/rheon-core/src/rls.rs:1628:50: replace < with > in <impl OnlineModel for Rls>::bread_penalty_into
-crates/rheon-core/src/rls.rs:1628:50: replace < with <= in <impl OnlineModel for Rls>::bread_penalty_into
-crates/rheon-core/src/rls.rs:1632:59: replace * with + in <impl OnlineModel for Rls>::bread_penalty_into
-crates/rheon-core/src/rls.rs:1632:59: replace * with / in <impl OnlineModel for Rls>::bread_penalty_into
-crates/rheon-core/src/rls.rs:1632:55: replace * with + in <impl OnlineModel for Rls>::bread_penalty_into
-crates/rheon-core/src/rls.rs:1632:55: replace * with / in <impl OnlineModel for Rls>::bread_penalty_into
-crates/rheon-core/src/rls.rs:1643:28: replace * with + in <impl OnlineModel for Rls>::coef_variance
-crates/rheon-core/src/rls.rs:1643:28: replace * with / in <impl OnlineModel for Rls>::coef_variance
-crates/rheon-core/src/rls.rs:1855:59: replace || with && in <impl OnlineModel for Rls>::restore
-crates/rheon-core/src/rls.rs:1870:75: replace && with || in <impl OnlineModel for Rls>::restore
-crates/rheon-core/src/rls.rs:1870:55: replace && with || in <impl OnlineModel for Rls>::restore
-crates/rheon-core/src/rls.rs:1870:39: replace && with || in <impl OnlineModel for Rls>::restore
-crates/rheon-core/src/rls.rs:1870:49: replace > with < in <impl OnlineModel for Rls>::restore
-crates/rheon-core/src/rls.rs:1870:49: replace > with >= in <impl OnlineModel for Rls>::restore
-crates/rheon-core/src/rls.rs:1870:86: replace > with >= in <impl OnlineModel for Rls>::restore

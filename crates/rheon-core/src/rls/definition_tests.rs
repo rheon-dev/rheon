@@ -99,6 +99,8 @@ fn a_prior_past_the_doubles_is_not_re_sized() {
         let mut m = Rls::new(cfg(1e300)).unwrap();
         m.step(&[0.5, 1.0], &[Some(1.0)], 1.0, first);
         m.step(&[1.0, -0.5], &[Some(2.0)], 1.0, 1e50);
+        // The prior is still the size it was.
+        assert_eq!(m.prior_unit().1, 1.0, "{first:e}");
         close(&m.coefficients()[0], &PRIOR, 1e-6, "the prior's fit");
         assert!(Rls::restore(&m.state()).is_ok(), "{first:e}");
     }
@@ -302,4 +304,33 @@ fn a_constrained_state_restores() {
     assert!(Rls::restore(&m.state()).is_ok());
     m.beta[0][1] = f64::NAN;
     assert!(Rls::restore(&m.state()).is_err());
+}
+
+/// The mean weight and the size the prior is held at are kept apart: a prior
+/// too light to be worth re-sizing keeps its size as the mean moves, or comes
+/// back to 1; both at 1 is kept as nothing.
+#[test]
+fn a_mean_and_a_size_of_one_alone_is_kept() {
+    let after = |delta: f64, weights: &[f64]| {
+        let mut m = Rls::new(cfg(delta)).unwrap();
+        for &w in weights {
+            m.step(&[0.5, 1.0], &[Some(1.0)], 1.0, w);
+        }
+        m.prior_unit.map(|p| (p.mean, p.sized))
+    };
+    assert_eq!(after(1e-12, &[1.0, 3.0]), Some((2.0, 1.0)));
+    assert_eq!(after(1e-12, &[0.5, 1.5]), Some((1.0, 0.5)));
+    assert_eq!(after(DELTA, &[0.5, 1.5]), None);
+}
+
+/// A step that leaves nothing of one row's weight has no leverage to read.
+#[test]
+fn a_step_that_forgets_the_only_row_reads_no_leverage() {
+    let mut c = cfg(DELTA);
+    c.decay = Decay::Halflife(1.0);
+    let mut m = Rls::new(c).unwrap();
+    m.step(&[0.5, 1.0], &[Some(1.0)], 1.0, 1.0);
+    let (mut h, mut g, mut d) = (Vec::new(), Vec::new(), Vec::new());
+    assert!(m.row_gram_leverage_into(&[1.0, 1.0], 1e30, true, &mut h, &mut g, &mut d));
+    assert!(h.iter().chain(&g).chain(&d).all(|v| v.is_nan()), "{g:?}");
 }
