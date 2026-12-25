@@ -1099,19 +1099,35 @@ fn a_figarch_starts_statistic_and_gate_are_their_definitions() {
         (0.5, 0.1, 0.4, 0.3, 1000, 1),
         (0.5, 0.1, 0.4, 0.3, 6000, 2),
     ];
-    let (mut opened, mut shut) = (0, 0);
+    let mut samples = Vec::new();
     for (om, phi, d, beta, n, seed) in cases {
         for unit in [1.0, 1e3, 1e-3] {
             let rows: Vec<[f64; 2]> = sim_figarch(n, seed, om, phi, d, beta)
                 .iter()
                 .map(|r| [r[0] * unit, r[1]])
                 .collect();
+            samples.push((format!("{om} {d} {n} {seed} {unit}"), rows));
+        }
+    }
+    // turning calm, where the constant sits on or near its floor
+    for (calm, split, n) in [(1e-2, 1000, 1200), (1e-2, 2000, 2200), (1e-5, 2000, 3000)] {
+        let rows: Vec<[f64; 2]> = sim_figarch(3000, 4, 0.1, 0.2, 0.45, 0.4)
+            .iter()
+            .take(n)
+            .enumerate()
+            .map(|(t, r)| [r[0] * if t < split { 1.0 } else { calm }, 1.0])
+            .collect();
+        samples.push((format!("{calm} {split} {n}"), rows));
+    }
+    let (mut opened, mut shut) = (0, 0);
+    for (sample, rows) in samples {
+        {
             let v = mean_square(&rows);
             let floor = OMEGA_FLOOR_FRAC * v;
             let scale = kish_scale(&rows);
             let f0 = constant_variance(GarchDist::Normal, &rows, v, v, floor, scale);
             for adaptive in [false, true] {
-                let what = format!("{om} {d} {n} {seed} {unit} {adaptive}");
+                let what = format!("{sample} {adaptive}");
                 let got = fit(
                     GarchVol::Figarch,
                     GarchDist::Normal,
@@ -1292,4 +1308,70 @@ fn the_null_fit_is_sound_only_at_its_optimum() {
         let null = constant_variance(GarchDist::T, &weighted, v, 1e-100, 0.0, scale);
         assert!(null.f.is_finite() && !null.sound, "{weight}: {}", null.f);
     }
+}
+
+/// A FIGARCH constant on its floor is read without its error, however wide:
+/// on a sample that turns calm, the fit's constant sits on the floor.
+#[test]
+fn a_figarch_constant_on_its_floor_is_read_without_its_error() {
+    let rows: Vec<[f64; 2]> = sim_figarch(2000, 4, 0.1, 0.2, 0.45, 0.4)
+        .iter()
+        .enumerate()
+        .map(|(t, r)| [r[0] * if t < 1000 { 1.0 } else { 1e-5 }, 1.0])
+        .collect();
+    let v = mean_square(&rows);
+    let floor = OMEGA_FLOOR_FRAC * v;
+    let got = fit(
+        GarchVol::Figarch,
+        GarchDist::Normal,
+        false,
+        false,
+        30,
+        &rows,
+        &[],
+        v,
+        v,
+    )
+    .expect("a fit");
+    let w = got.theta[0];
+    assert!((w - floor).abs() <= 1e-12 * floor, "{w} {floor}");
+    let (info, qml, _) = figarch_likelihood_eval(&rows, v, 30, &got.theta, true, kish_scale(&rows));
+    let se_om = fisher_se(&info.h, 4, kish_scale(&rows) / qml, 0);
+    assert!(se_om > 1e3 * w, "{se_om} {w}");
+    assert!(got.se_ok);
+}
+
+/// An EGARCH without inputs reports no collinearity, though its information
+/// is singular: at returns of one size, `α`'s sensitivity moves with `ω`'s.
+#[test]
+fn a_start_without_inputs_is_never_collinear() {
+    let rows: Vec<[f64; 2]> = (0..300)
+        .map(|i| [if (i * 7) % 3 == 0 { 1.0 } else { -1.0 }, 1.0])
+        .collect();
+    let got = fit(
+        GarchVol::Egarch,
+        GarchDist::Normal,
+        false,
+        false,
+        0,
+        &rows,
+        &[],
+        1.0,
+        1.0,
+    )
+    .expect("a fit");
+    let (info, _, _) = likelihood_eval(
+        GarchVol::Egarch,
+        GarchDist::Normal,
+        4,
+        0,
+        &rows,
+        &[],
+        1.0,
+        &got.theta,
+        true,
+        1.0,
+    );
+    assert!(collinear(&info.h, 4, 4), "the information is singular");
+    assert!(!got.collinear);
 }
