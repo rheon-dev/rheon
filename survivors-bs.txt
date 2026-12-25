@@ -26,45 +26,7 @@ crates/rheon-core/src/gw_metrics.rs:306:25: replace > with >= in GwState::try_ne
 crates/rheon-core/src/gw_metrics.rs:386:31: replace < with <= in GwState::step_with
 crates/rheon-core/src/gw_metrics.rs:449:62: replace + with - in GwState::centre
 crates/rheon-core/src/gw_metrics.rs:449:58: replace * with / in GwState::centre
-crates/rheon-core/src/arf/classifier.rs:1413:9: replace ArfClfMember::caps_beside -> (u64, u64) with (0, 0)
-crates/rheon-core/src/arf/classifier.rs:1413:9: replace ArfClfMember::caps_beside -> (u64, u64) with (0, 1)
-crates/rheon-core/src/arf/classifier.rs:1413:9: replace ArfClfMember::caps_beside -> (u64, u64) with (1, 0)
-crates/rheon-core/src/arf/classifier.rs:1413:9: replace ArfClfMember::caps_beside -> (u64, u64) with (1, 1)
-crates/rheon-core/src/arf/classifier.rs:1415:34: replace / with % in ArfClfMember::caps_beside
-crates/rheon-core/src/arf/classifier.rs:1415:34: replace / with * in ArfClfMember::caps_beside
-crates/rheon-core/src/arf/classifier.rs:1416:63: replace && with || in ArfClfMember::caps_beside
-crates/rheon-core/src/arf/classifier.rs:1416:39: replace <= with > in ArfClfMember::caps_beside
-crates/rheon-core/src/arf/classifier.rs:1416:56: replace - with + in ArfClfMember::caps_beside
-crates/rheon-core/src/arf/classifier.rs:1416:56: replace - with / in ArfClfMember::caps_beside
-crates/rheon-core/src/arf/classifier.rs:1416:71: replace >= with < in ArfClfMember::caps_beside
-crates/rheon-core/src/arf/classifier.rs:1424:24: replace - with + in ArfClfMember::caps_beside
-crates/rheon-core/src/arf/classifier.rs:1424:24: replace - with / in ArfClfMember::caps_beside
-crates/rheon-core/src/arf/classifier.rs:1431:9: replace ArfClfMember::split_caps -> (u64, u64) with (0, 0)
-crates/rheon-core/src/arf/classifier.rs:1431:9: replace ArfClfMember::split_caps -> (u64, u64) with (0, 1)
-crates/rheon-core/src/arf/classifier.rs:1431:9: replace ArfClfMember::split_caps -> (u64, u64) with (1, 0)
-crates/rheon-core/src/arf/classifier.rs:1431:9: replace ArfClfMember::split_caps -> (u64, u64) with (1, 1)
-crates/rheon-core/src/arf/classifier.rs:1462:9: replace ArfClfMember::try_spawn_background with ()
-crates/rheon-core/src/arf/regressor.rs:804:9: replace ArfRegTree::check_kish_split with ()
-crates/rheon-core/src/arf/regressor.rs:1302:9: replace ArfRegMember::caps_beside -> (u64, u64) with (0, 0)
-crates/rheon-core/src/arf/regressor.rs:1302:9: replace ArfRegMember::caps_beside -> (u64, u64) with (0, 1)
-crates/rheon-core/src/arf/regressor.rs:1302:9: replace ArfRegMember::caps_beside -> (u64, u64) with (1, 0)
-crates/rheon-core/src/arf/regressor.rs:1302:9: replace ArfRegMember::caps_beside -> (u64, u64) with (1, 1)
-crates/rheon-core/src/arf/regressor.rs:1304:34: replace / with % in ArfRegMember::caps_beside
-crates/rheon-core/src/arf/regressor.rs:1304:34: replace / with * in ArfRegMember::caps_beside
-crates/rheon-core/src/arf/regressor.rs:1305:63: replace && with || in ArfRegMember::caps_beside
-crates/rheon-core/src/arf/regressor.rs:1305:39: replace <= with > in ArfRegMember::caps_beside
 crates/rheon-core/src/arf/regressor.rs:1305:56: replace - with + in ArfRegMember::caps_beside
-crates/rheon-core/src/arf/regressor.rs:1305:56: replace - with / in ArfRegMember::caps_beside
-crates/rheon-core/src/arf/regressor.rs:1305:71: replace >= with < in ArfRegMember::caps_beside
-crates/rheon-core/src/arf/regressor.rs:1313:24: replace - with + in ArfRegMember::caps_beside
-crates/rheon-core/src/arf/regressor.rs:1313:24: replace - with / in ArfRegMember::caps_beside
-crates/rheon-core/src/arf/regressor.rs:1320:9: replace ArfRegMember::split_caps -> (u64, u64) with (0, 0)
-crates/rheon-core/src/arf/regressor.rs:1320:9: replace ArfRegMember::split_caps -> (u64, u64) with (0, 1)
-crates/rheon-core/src/arf/regressor.rs:1320:9: replace ArfRegMember::split_caps -> (u64, u64) with (1, 0)
-crates/rheon-core/src/arf/regressor.rs:1320:9: replace ArfRegMember::split_caps -> (u64, u64) with (1, 1)
-crates/rheon-core/src/arf/regressor.rs:1351:9: replace ArfRegMember::try_spawn_background with ()
-crates/rheon-core/src/bocpd/held.rs:17:5: replace prune_keeps -> bool with true
-crates/rheon-core/src/bocpd/held.rs:17:5: replace prune_keeps -> bool with false
 crates/rheon-core/src/cluster/kmeans.rs:1957:9: replace <impl OnlineModel for KMeans>::hold_row_age with ()
 crates/rheon-core/src/cluster/summary.rs:528:31: replace * with + in FeatureMoments::absorb_late
 crates/rheon-core/src/cluster/summary.rs:528:31: replace * with / in FeatureMoments::absorb_late
