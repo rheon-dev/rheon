@@ -266,28 +266,32 @@ fn the_walk_ends_at_the_first_bin_that_adds_nothing() {
         width: 0.5,
         left: 1.0,
     };
-    // Scores of 1000, so a term is a million times its probability.
+    // Scores of 1000, so a term is a million times its probability; one
+    // entry's at a time, so that its own terms alone decide.
     let bin = |k: f64| (-(k - mode).abs()).exp();
-    let asked = RefCell::new(Vec::new());
-    walk_from_mode(
-        floc,
-        h,
-        &shape,
-        |y| {
-            let k = (y - floc) / h;
-            asked.borrow_mut().push(k);
-            Some((bin(k).ln(), [1000.0, 1000.0]))
-        },
-        |_| None,
-    );
-    // The lower side goes first: its sums are `1e6 sum_{j < n} e^{-j}`, some
-    // `1e6 / (1 - 1/e)`, so a bin adds nothing from `j = 28`. The upper side
-    // is held against both, `1e6 (e + 1)/(e - 1)`: from `j = 27`.
-    let asked = asked.into_inner();
-    let (low, high) = asked
-        .iter()
-        .fold((mode, mode), |(l, h), &k| (l.min(k), h.max(k)));
-    assert_eq!((low, high), (mode - 28.0, mode + 27.0));
+    for score in [[1000.0, 1000.0], [1000.0, 0.0], [0.0, 1000.0]] {
+        let asked = RefCell::new(Vec::new());
+        walk_from_mode(
+            floc,
+            h,
+            &shape,
+            |y| {
+                let k = (y - floc) / h;
+                asked.borrow_mut().push(k);
+                Some((bin(k).ln(), score))
+            },
+            |_| None,
+        );
+        // The lower side goes first: its sums are `1e6 sum_{j < n} e^{-j}`,
+        // some `1e6 / (1 - 1/e)`, so a bin adds nothing from `j = 28`. The
+        // upper side is held against both, `1e6 (e + 1)/(e - 1)`: from
+        // `j = 27`.
+        let asked = asked.into_inner();
+        let (low, high) = asked
+            .iter()
+            .fold((mode, mode), |(l, h), &k| (l.min(k), h.max(k)));
+        assert_eq!((low, high), (mode - 28.0, mode + 27.0), "{score:?}");
+    }
 }
 
 /// A law that runs on past 80 bins each way is its mode's bin and 80 on each
@@ -421,10 +425,11 @@ fn the_edge_of_the_81st_bin_decides_between_the_sum_and_the_walk() {
 /// under `1e-7` of the law past the bin's edge, and not before all three hold.
 #[test]
 fn the_sum_from_floc_ends_past_the_mode_in_a_small_bin_with_little_beyond() {
-    let (floc, h) = (3.0, 1.0);
+    let (floc, h) = (3.0, 0.8);
     // The bins: `peak` at bin 2, then `after` from bin 3 on.
     let taken = |peak: f64, after: f64, beyond: f64| {
         let asked = Cell::new(0);
+        let (last, calls) = (Cell::new(0.0), Cell::new(0));
         positive_lattice_info(
             floc,
             1.0,
@@ -438,8 +443,9 @@ fn the_sum_from_floc_ends_past_the_mode_in_a_small_bin_with_little_beyond() {
             },
             |y| {
                 asked.set(asked.get() + 1);
+                last.set(y);
                 let small = libm::log(after);
-                let k = (y - floc).round();
+                let k = ((y - floc) / h).round();
                 let ll = if k < 2.0 {
                     libm::log(peak / 2.0)
                 } else if k == 2.0 {
@@ -451,8 +457,13 @@ fn the_sum_from_floc_ends_past_the_mode_in_a_small_bin_with_little_beyond() {
             },
             |_| None,
             |x| {
-                // Little past the far edge; `beyond` past any other.
-                let s = if x > floc + 80.0 { 0.0 } else { beyond };
+                // The far edge first, past which there is little; then the
+                // edge of the bin in hand, past which there is `beyond`.
+                calls.set(calls.get() + 1);
+                if calls.get() > 1 {
+                    assert!((x - (last.get() + 0.5 * h)).abs() < 1e-9, "{x}");
+                }
+                let s = if calls.get() == 1 { 0.0 } else { beyond };
                 (1.0 - s, s)
             },
             |_| None,
