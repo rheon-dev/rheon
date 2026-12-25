@@ -56,6 +56,10 @@
 //! row's leverage off the Gram's diagonal; the full leverage `u' A^-1 u`
 //! is review 2026-10-05's (TC1b).
 //!
+//! `r` is what the rows since the last solve have left of the residual, not
+//! the whole of it: they were scored at the same fit, and the solve takes
+//! the sum of their steps ([`Robust::left_of_residual`]; task 1017).
+//!
 //! **Which rows are Newton's.** A Newton step needs a Hessian, and only the
 //! band's rows have one. A row is a least-squares row until the fit's
 //! predictions are known to within the noise -- the estimation variance of a
@@ -4373,6 +4377,48 @@ impl Robust {
         if intercept { 1.0 + q } else { q }
     }
 
+    /// What the rows since the last solve have left of `resid`, a nudged
+    /// row's residual at the fit it was scored with, for its own step.
+    ///
+    /// Those rows were all scored at that one fit, and each step was held to
+    /// its own row's residual there. After a lasting shift of a feature they
+    /// are the same row over again, every step the whole of the same
+    /// residual, and the solve takes their sum: `m` rows bring the fit's
+    /// error `e` to `(1 - m) e`, which grows without end from three rows a
+    /// solve up. So the step is held to the residual at the fit the sums, as
+    /// they stand, solve to,
+    ///
+    /// ```text
+    /// y - (y_mean + u' A^-1 c)    (y - u' A^-1 (c + m y_mean) through the origin)
+    /// ```
+    ///
+    /// `c` the scaled cross-moment, and to nothing where that fit is past the
+    /// target already. Each nudge is then at most the projection, in `A`'s
+    /// norm, of the fit as it stands onto the fits that meet the row's
+    /// target, and no run of projections takes a fit further from one that
+    /// meets them all, however many rows a solve takes together.
+    ///
+    /// `A^-1 u` is what [`Self::nudge_movement`] has just solved for.
+    fn left_of_residual(&self, j: usize, y: f64, resid: f64) -> f64 {
+        let Some(sys) = self.systems.0[j].as_ref() else {
+            return resid.abs();
+        };
+        let (cov, cross) = (&self.cov[j], &self.cross[j]);
+        let ybar = self.ybar[j];
+        let solved = sys.keep.iter().zip(self.nudge.work.solution());
+        let left = if self.cfg.fit_intercept {
+            let slopes: f64 = solved.map(|(&i, &v)| v * (cross[i + 1] / sys.s[i])).sum();
+            crate::comp::dev(y, ybar, self.ybar_lo[j]) - slopes
+        } else {
+            let fit: f64 = solved
+                .map(|(&i, &v)| v * ((cross[i] + cov.mean(i) * ybar) / sys.s[i]))
+                .sum();
+            y - fit
+        };
+        // One that is not a number is a fit that cannot be read: no step.
+        (left * resid.signum()).max(0.0).min(resid.abs())
+    }
+
     /// The step a row inside the band makes to target `j`'s kept band
     /// system, read before the Gram moves: `v` with `A' = a·A + v vᵀ` before
     /// any rescaling, or `None` where no move is exact or wanted (task 170).
@@ -5146,9 +5192,24 @@ impl OnlineModel for Robust {
                         // diagonal reading, which correlated features take
                         // far below the solve's (review 2026-10-05, TC1b).
                         let movement = self.nudge_movement(j);
-                        let cov = &self.cov[j];
-                        let most = (yj - pj).abs() / movement;
                         let raw = nudge / aged;
+                        let resid = yj - pj;
+                        // The rows since the last solve on this row's side of
+                        // the fit each asked for this row's step, weight for
+                        // weight. Where so many copies of it would pass the
+                        // row's target, what they have moved is read off the
+                        // sums (`Self::left_of_residual`): bounded one by
+                        // one, they passed it together, and the fit grew
+                        // from solve to solve after a feature's lasting
+                        // shift (task 1017).
+                        let copies = self.weight_since_solve / weight;
+                        let left = if copies > 1.0 && copies * raw.abs() * movement > resid.abs() {
+                            self.left_of_residual(j, yj, resid)
+                        } else {
+                            resid.abs()
+                        };
+                        let most = left / movement;
+                        let cov = &self.cov[j];
                         let step = if raw.abs() > most {
                             most.copysign(raw)
                         } else {
@@ -5620,3 +5681,6 @@ mod equivariance_tests;
 #[cfg(test)]
 #[path = "robust/late_row_tests.rs"]
 mod late_row_tests;
+#[cfg(test)]
+#[path = "robust/summed_steps_tests.rs"]
+mod summed_steps_tests;
