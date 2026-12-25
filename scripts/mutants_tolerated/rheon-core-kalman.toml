@@ -321,3 +321,13 @@ mutation = "replace += with *="
 line_has = "v_idx += 4;"
 kind = "loop"
 why = "the tile index stays 0, so a covariance of four vectors or more is summed for ever"
+
+[[tolerated]]
+file = "crates/rheon-core/src/kalman.rs"
+function = "Kalman::step_as"
+mutation = "replace && with ||"
+line_has = "if self.cfg.coef_prior.is_some() && self.cfg.standardize {"
+kind = "rounding"
+why = """where the mutant alone enters, one of the two is false and \
+`prior_offset` returns `+0.0`, so the only number that can move is a `-0.0` \
+prediction, which reads as `+0.0`: the sign of a zero and no other bit"""
