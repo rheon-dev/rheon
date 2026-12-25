@@ -318,6 +318,10 @@ impl SlotIntervalScores {
 }
 
 #[cfg(test)]
+#[path = "scores_bj_tests.rs"]
+mod bj_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
