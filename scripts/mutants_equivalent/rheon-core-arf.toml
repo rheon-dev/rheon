@@ -3,14 +3,9 @@ file = "crates/rheon-core/src/arf/classifier.rs"
 function = "ArfClassifier::learn_into"
 mutation = "replace * with +"
 line_has = "let raw_w = (k_draw as f64) * weight;"
-why = "`raw_w` only feeds a guard that never fires: a usable weight times `k_draw >= 1` is finite and above 0 by either operator"
-
-[[equivalent]]
-file = "crates/rheon-core/src/arf/classifier.rs"
-function = "ArfClassifier::learn_into"
-mutation = "replace * with /"
-line_has = "let raw_w = (k_draw as f64) * weight;"
-why = "`raw_w` only feeds a guard that never fires: a usable weight times `k_draw >= 1` is finite and above 0 by either operator"
+why = """`raw_w` is read only by the guard under it, which never fires: `weight` is \
+above 0 and at most 1e100 here, and `k_draw` is at least 1, so the sum is finite \
+and above 0 as the product is"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/arf/classifier.rs"
@@ -31,14 +26,9 @@ file = "crates/rheon-core/src/arf/regressor.rs"
 function = "ArfRegressor::learn_into"
 mutation = "replace * with +"
 line_has = "let raw_w = (k_draw as f64) * weight;"
-why = "`raw_w` only feeds a guard that never fires: a usable weight times `k_draw >= 1` is finite and above 0 by either operator"
-
-[[equivalent]]
-file = "crates/rheon-core/src/arf/regressor.rs"
-function = "ArfRegressor::learn_into"
-mutation = "replace * with /"
-line_has = "let raw_w = (k_draw as f64) * weight;"
-why = "`raw_w` only feeds a guard that never fires: a usable weight times `k_draw >= 1` is finite and above 0 by either operator"
+why = """`raw_w` is read only by the guard under it, which never fires: `weight` is \
+above 0 and at most 1e100 here, and `k_draw` is at least 1, so the sum is finite \
+and above 0 as the product is"""
 
 [[equivalent]]
 file = "crates/rheon-core/src/arf/regressor.rs"

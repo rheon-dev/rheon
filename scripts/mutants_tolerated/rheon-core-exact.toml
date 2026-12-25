@@ -1,0 +1,7 @@
+[[tolerated]]
+file = "crates/rheon-core/src/exact.rs"
+function = "Expansion::floor_div"
+mutation = "delete -"
+line_has = "self.add(-theta);"
+kind = "loop"
+why = """where the estimate is one too low the step adds `θ` rather than taking it away, so the remainder stays at or above `θ` for ever"""
