@@ -36,19 +36,3 @@ crates/rheon-core/src/dist_fit/nig.rs:244:19: replace += with -= in Grid::integr
 crates/rheon-core/src/dist_fit/nig.rs:244:19: replace += with *= in Grid::integral
 crates/rheon-core/src/dist_fit/nig.rs:244:34: replace * with + in Grid::integral
 crates/rheon-core/src/dist_fit/nig.rs:244:26: replace * with + in Grid::integral
-crates/rheon-core/src/dist_fit/nig.rs:334:30: replace - with + in cdf_sf
-crates/rheon-core/src/dist_fit/nig.rs:334:30: replace - with / in cdf_sf
-crates/rheon-core/src/dist_fit/nig.rs:725:9: replace <impl Family4 for NigFamily<MEAN>>::eval_natural -> (f64, [f64; 4]) with (0.0, [0.0; 4])
-crates/rheon-core/src/dist_fit/nig.rs:725:9: replace <impl Family4 for NigFamily<MEAN>>::eval_natural -> (f64, [f64; 4]) with (1.0, [0.0; 4])
-crates/rheon-core/src/dist_fit/nig.rs:725:9: replace <impl Family4 for NigFamily<MEAN>>::eval_natural -> (f64, [f64; 4]) with (-1.0, [0.0; 4])
-crates/rheon-core/src/dist_fit/nig.rs:729:9: replace <impl Family4 for NigFamily<MEAN>>::cdf_sf_natural -> (f64, f64) with (0.0, 0.0)
-crates/rheon-core/src/dist_fit/nig.rs:729:9: replace <impl Family4 for NigFamily<MEAN>>::cdf_sf_natural -> (f64, f64) with (0.0, 1.0)
-crates/rheon-core/src/dist_fit/nig.rs:729:9: replace <impl Family4 for NigFamily<MEAN>>::cdf_sf_natural -> (f64, f64) with (0.0, -1.0)
-crates/rheon-core/src/dist_fit/nig.rs:729:9: replace <impl Family4 for NigFamily<MEAN>>::cdf_sf_natural -> (f64, f64) with (1.0, 0.0)
-crates/rheon-core/src/dist_fit/nig.rs:729:9: replace <impl Family4 for NigFamily<MEAN>>::cdf_sf_natural -> (f64, f64) with (1.0, 1.0)
-crates/rheon-core/src/dist_fit/nig.rs:729:9: replace <impl Family4 for NigFamily<MEAN>>::cdf_sf_natural -> (f64, f64) with (1.0, -1.0)
-crates/rheon-core/src/dist_fit/nig.rs:729:9: replace <impl Family4 for NigFamily<MEAN>>::cdf_sf_natural -> (f64, f64) with (-1.0, 0.0)
-crates/rheon-core/src/dist_fit/nig.rs:729:9: replace <impl Family4 for NigFamily<MEAN>>::cdf_sf_natural -> (f64, f64) with (-1.0, 1.0)
-crates/rheon-core/src/dist_fit/nig.rs:729:9: replace <impl Family4 for NigFamily<MEAN>>::cdf_sf_natural -> (f64, f64) with (-1.0, -1.0)
-crates/rheon-core/src/dist_fit/nig.rs:733:9: replace <impl Family4 for NigFamily<MEAN>>::jacobian_at -> [[f64; 4]; 4] with [[0.0; 4]; 4]
-crates/rheon-core/src/dist_fit/nig.rs:746:25: replace && with || in <impl Family4 for NigFamily<MEAN>>::eval
