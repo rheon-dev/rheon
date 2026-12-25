@@ -64,8 +64,8 @@ impl EwClass {
     /// it would cost the rest its digits, the classes together, whose ring is
     /// one ([`crate::window::rebase`]).
     pub(super) fn mend_window(&mut self) {
-        use crate::window::rebase::{Loss, diag_loss, moments_loss};
-        let Some(win) = self.win.as_ref() else {
+        use crate::window::rebase::{Loss, diag_loss, diag_stays, moments_loss, moments_stay};
+        let Some(win) = self.win.as_mut().filter(|w| !w.snaps.is_guarded()) else {
             return;
         };
         let Some((f, old)) = win.snaps.cut(win.clock, self.cfg.decay, 0) else {
@@ -85,7 +85,16 @@ impl EwClass {
             .max()
             .unwrap_or(Loss::None);
         match worst {
-            Loss::None => return,
+            Loss::None => {
+                let (clock, classes, diag) = (win.clock, &self.classes, &self.diag_classes);
+                win.snaps.guard_by(clock, self.cfg.decay, |mid, f| {
+                    mid.classes.len() == classes.len()
+                        && mid.diag_classes.len() == diag.len()
+                        && (classes.iter().zip(&mid.classes)).all(|(c, m)| moments_stay(c, m, f))
+                        && (diag.iter().zip(&mid.diag_classes)).all(|(c, m)| diag_stays(c, m, f))
+                });
+                return;
+            }
             Loss::Half => {
                 let Some(view) = self.view() else { return };
                 self.n_eff = self.n_eff();

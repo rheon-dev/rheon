@@ -345,6 +345,7 @@ impl WindowShadow {
                 ring: places,
                 decay: Products::default(),
                 limit: ring.limit.clone(),
+                guard: rebase::Guard::default(),
                 next: None,
                 emptied: ring.emptied,
                 newest_learned: ring.newest_learned,
@@ -900,6 +901,11 @@ pub struct Snapshots<S: Pack + Footprint + Clone> {
     /// state, and two rings that differ only here are equal.
     #[serde(skip)]
     limit: Limit,
+    /// How far the edge may move before the sums are tested again for what a
+    /// wild value took from them ([`rebase`]). Not state: it spares tests
+    /// that would find nothing, so a ring without it reads the same.
+    #[serde(skip)]
+    guard: rebase::Guard,
     /// The next learned row's stamp, which the caller hands before it steps
     /// the model ([`Self::stamp_next`]) and the step takes. Not state: the
     /// handed stamp is for one step, and a saved ring holds none.
@@ -1080,6 +1086,7 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
             ring: Ring::new(),
             decay: Products::default(),
             limit: Limit::default(),
+            guard: rebase::Guard::default(),
             next: None,
             emptied: false,
             newest_learned: None,
@@ -1249,6 +1256,7 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
             if let Some(bytes) = self.ring.pop_front() {
                 self.limit.held = self.limit.held.saturating_sub(bytes);
             }
+            self.guard.moved();
         }
     }
 
@@ -1367,6 +1375,7 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
         self.limit.held += snap.bytes();
         self.ring.push_offer(clock, now, self.decay, snap);
         self.emptied = true;
+        self.guard = rebase::Guard::default();
     }
 
     /// The ring a read at `now` reads, as one snapshot, for a copy of the
@@ -1390,6 +1399,7 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
             ring: Ring::new(),
             decay: self.decay,
             limit: Limit::default(),
+            guard: rebase::Guard::default(),
             next: None,
             emptied: self.emptied,
             newest_learned: self.newest_learned,
@@ -1432,6 +1442,7 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
             ring: _,
             decay,
             limit,
+            guard,
             next,
             emptied,
             newest_learned,
@@ -1443,6 +1454,7 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
         *since = self.since;
         *decay = self.decay;
         *limit = Limit::default();
+        *guard = rebase::Guard::default();
         *next = None;
         *emptied = self.emptied;
         *newest_learned = self.newest_learned;
@@ -1627,6 +1639,8 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
         }
         self.decay.take(lams);
         self.since = self.since.saturating_add(1);
+        // The row may be one the rows the guard stands on do not hold.
+        self.guard = rebase::Guard::default();
         if self.limit.over.is_some() {
             return false;
         }
@@ -1759,6 +1773,7 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
                     self.every = self.every.saturating_mul(2);
                     self.spacing *= 2.0;
                     self.limit.held = self.bytes();
+                    self.guard = rebase::Guard::default();
                 }
             }
         }

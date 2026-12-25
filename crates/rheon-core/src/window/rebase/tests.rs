@@ -232,3 +232,99 @@ fn a_window_starts_over_from_the_next_row() {
     assert!(!ring.is_emptied());
     assert_eq!(ring.iter().map(|b| b.0).collect::<Vec<_>>(), [50]);
 }
+
+/// Where a ring is guarded no edge it comes to loses digits, on ordinary
+/// rows, wild ones, a drifting level, a jump of scale and a column that
+/// stops moving; and on ordinary rows it is guarded on nearly all.
+#[test]
+fn a_guarded_ring_loses_nothing_at_any_edge() {
+    let stream = |kind: usize, i: usize, s: &mut u64| {
+        let e = lcg(s);
+        match kind {
+            0 => e,
+            1 if i % 90 == 40 => 1e6,
+            2 => e * 10f64.powi((i / 50 % 9) as i32 - 4),
+            3 => 100.0 * i as f64 + e,
+            4 if i / 60 % 2 == 1 => 0.25,
+            5 if i % 7 == 0 => e * 10f64.powf(12.0 * lcg(s)),
+            _ => e,
+        }
+    };
+    let mut losses = 0;
+    for kind in 0..6 {
+        for h in [f64::INFINITY, 12.0] {
+            let decay = Decay::Halflife(h);
+            let lam = decay.factor(1.0);
+            let (mut cov, mut s) = (EwCov::new(2), 11 + kind as u64);
+            let mut ring = Snapshots::<Moments>::new(40.0, 1).unwrap();
+            let (mut clock, mut guarded) = (0.0, 0);
+            for i in 0..1500 {
+                let x = [lcg(&mut s), stream(kind, i, &mut s)];
+                let w = 1.0 + 0.5 * lcg(&mut s);
+                ring.learn_decayed(&mut clock, 1.0, &[lam], || Moments::of(&cov, lam));
+                cov.update(&x, lam, w);
+                let (f, old) = ring.cut(clock, decay, 0).unwrap();
+                let l = moments_loss(&cov, old, f);
+                if ring.is_guarded() {
+                    guarded += 1;
+                    assert_eq!(l, Loss::None, "{kind} {h} row {i}");
+                } else if l == Loss::None {
+                    ring.guard_by(clock, decay, |mid, f| moments_stay(&cov, mid, f));
+                } else {
+                    losses += 1;
+                }
+            }
+            if kind == 0 {
+                assert!(guarded > 1350, "{h}: {guarded}");
+            }
+        }
+    }
+    assert!(losses > 100, "{losses}");
+}
+
+/// A guard is spent once the edge has passed the snapshot it stands on, and
+/// dropped where the ring's snapshots change.
+#[test]
+fn a_guard_holds_for_the_edges_it_was_found_for() {
+    let build = || {
+        let mut ring = Snapshots::<super::super::Bytes>::new(20.0, 1).unwrap();
+        let mut clock = 0.0;
+        for _ in 0..40 {
+            ring.learn(&mut clock, 1.0, || super::super::Bytes(8));
+        }
+        (ring, clock)
+    };
+    let flat = Decay::Halflife(f64::INFINITY);
+    let (mut ring, mut clock) = build();
+    ring.guard_by(clock, flat, |_, _| true);
+    let mut held = 0;
+    while ring.is_guarded() {
+        ring.learn(&mut clock, 1.0, || super::super::Bytes(8));
+        held += 1;
+    }
+    // The snapshot at 10 of 20 is the edge after 10 moves, and gone after 11.
+    assert_eq!((ring.len(), held), (20, 11));
+    ring.guard_by(clock, flat, |_, _| false);
+    assert!(!ring.is_guarded());
+    let mut asked = false;
+    ring.guard_by(clock, flat, |_, _| {
+        asked = true;
+        true
+    });
+    assert!(!asked, "asked again before the edge had moved");
+
+    let (mut ring, clock) = build();
+    ring.guard_by(clock, flat, |_, _| true);
+    ring.stamp_next(crate::Stamp::from(clock - 3.5));
+    ring.absorb_late(&[], |_, _| {});
+    assert!(!ring.is_guarded());
+    let (mut ring, clock) = build();
+    ring.guard_by(clock, flat, |_, _| true);
+    ring.rebase(&[], |_, _, _| {});
+    assert!(!ring.is_guarded());
+    ring.guard_by(clock, flat, |_, _| true);
+    ring.start_over(clock, super::super::Bytes(8));
+    assert!(!ring.is_guarded());
+    ring.guard_by(clock, flat, |_, _| true);
+    assert!(!ring.is_guarded(), "a ring of one is tested on every row");
+}

@@ -70,8 +70,8 @@ impl EwCovModel {
     /// cost the rest its digits ([`crate::window::rebase`]): on a learned
     /// row, once it has been read and before it is added.
     pub(super) fn mend_window(&mut self) {
-        use crate::window::rebase::{Loss, moments_loss};
-        let Some(win) = self.win.as_ref() else {
+        use crate::window::rebase::{Loss, moments_loss, moments_stay};
+        let Some(win) = self.win.as_mut().filter(|w| !w.snaps.is_guarded()) else {
             return;
         };
         let Some((f, old)) = win.snaps.cut(win.clock, self.cfg.decay, 0) else {
@@ -81,7 +81,11 @@ impl EwCovModel {
             return;
         }
         match moments_loss(&self.cov, old, f) {
-            Loss::None => {}
+            Loss::None => {
+                let (clock, cov) = (win.clock, &self.cov);
+                win.snaps
+                    .guard_by(clock, self.cfg.decay, |mid, f| moments_stay(cov, mid, f));
+            }
             Loss::Half => {
                 let view = self.view().into_owned();
                 self.cov.stand_on(&view);

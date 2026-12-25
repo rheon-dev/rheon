@@ -28,8 +28,24 @@
 //! On rows of one scale `B/L` is about the rows learned over the rows inside,
 //! so no ordinary stream meets either before some 67 million windows' worth.
 //!
-//! **The cost.** The test is `O(k)` where the edge moves. A rebase passes the
-//! ring once, `O(k²)` a snapshot. It leaves `B = L`, so another needs `L` to
+//! **When it is tested** ([`Guard`]). The test is `O(k)`, and is not made on
+//! every row: with `A` the sums' sum of squares about their mean `m`, and `a`
+//! that of the rows since the snapshot halfway along the ring, about `m_a`,
+//! any rows learned later add the same squares `N` to both, and by the
+//! pooling identity, `W` and `W_a` the weights,
+//!
+//! ```text
+//! B ≤ A + 2 W (m_a − m)² + N + 2 (W/W_a) L_b        L ≥ a + N + L_b
+//! ```
+//!
+//! at every edge up to that snapshot, `L_b ≥ 0` what lies between the later
+//! rows' mean and `m_a`. So where `A + 2 W (m_a − m)² ≤ q·a` and `2 W/W_a ≤
+//! q`, no edge up to it meets `B > q·L`. Tested at `q = 2²⁶/4`, for the
+//! roundings, once in half a window, and the rows between cost one compare.
+//! Where a column fails it, one that did not move over those rows say, each
+//! row is tested until the next snapshot halfway along.
+//!
+//! **The cost.** A rebase passes the ring once, `O(k²)` a snapshot. It leaves `B = L`, so another needs `L` to
 //! fall by `2²⁶` again: for one column the marks that fall inside a window's
 //! length are each `2²⁶` under the one before, and the doubles hold fewer
 //! than 80 of them. On a stream with one wild value a window it is one pass a
@@ -51,6 +67,43 @@ pub(crate) enum Loss {
     Half,
     /// None need be: what is left is no larger than its rounding can be.
     All,
+}
+
+/// Whether no edge the window comes to within the ring's next half can lose
+/// digits, and how many more edges that, or its failing, holds for (the
+/// module docs). It spares tests that find nothing, so it is no state: two
+/// rings that differ in it are equal, and a loaded one tests afresh.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Guard {
+    safe: bool,
+    left: usize,
+}
+
+impl PartialEq for Guard {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Guard {
+    /// The edge has moved by one snapshot.
+    pub(super) fn moved(&mut self) {
+        self.left = self.left.saturating_sub(1);
+    }
+}
+
+/// A ring shorter than this is tested on every row: finding its middle costs
+/// more than it spares.
+const SHORT: usize = 16;
+
+/// Whether one variance keeps every edge up to a snapshot from the mark, that
+/// snapshot's taken off by `shares` ([`Guard`]).
+#[inline]
+fn stays((ratio, g): (f64, f64), c: f64, c_old: f64, d: f64) -> bool {
+    let q = HALF_THE_DIGITS / 4.0;
+    let (before, left) = variance((ratio, g), c, c_old, d);
+    let apart = ratio * d;
+    before + 2.0 * g * apart * apart <= q * left && 2.0 * g <= q
 }
 
 /// The [`Loss`] of a sum of squares `before` the subtraction and `left` after
@@ -210,6 +263,31 @@ pub(crate) fn diag_loss(cov: &EwCovDiag, old: &DiagMoments, f: f64) -> Loss {
     )
 }
 
+/// Whether every feature of `cov` keeps every edge up to the snapshot `mid`
+/// from the mark ([`Guard`]).
+pub(crate) fn moments_stay(cov: &EwCov, mid: &Moments, f: f64) -> bool {
+    let (c, c_mid) = (cov.comoments().packed(), mid.c.packed());
+    let at = |i: usize| crate::ewcov::row_at(i) + i;
+    mid.holds_rows(cov)
+        && shares(cov.n_eff(), f * mid.w).is_some_and(|s| {
+            (0..cov.k()).all(|i| stays(s, c[at(i)], c_mid[at(i)], mid.m[i] - cov.means()[i]))
+        })
+}
+
+/// [`moments_stay`] of a diagonal accumulator.
+pub(crate) fn diag_stays(cov: &EwCovDiag, mid: &DiagMoments, f: f64) -> bool {
+    let c = cov.comoments();
+    mid.holds_rows(cov)
+        && shares(cov.n_eff(), f * mid.w).is_some_and(|s| {
+            (0..cov.k()).all(|i| stays(s, c[i], mid.v[i], mid.m[i] - cov.means()[i]))
+        })
+}
+
+/// [`moments_stay`] of one target's variance ([`crate::TargetMoments::against`]).
+pub(crate) fn target_stays(shares: (f64, f64), (c, c_mid, d): (f64, f64, f64)) -> bool {
+    stays(shares, c, c_mid, d)
+}
+
 fn rows_since(now: u64, then: Option<u64>) -> u64 {
     then.map_or(0, |r| now.saturating_sub(r))
 }
@@ -286,6 +364,39 @@ impl DiagMoments {
 }
 
 impl<S: Pack + Footprint + Clone> Snapshots<S> {
+    /// Whether the sums need no test at this edge ([`Guard`]).
+    #[inline]
+    pub(crate) fn is_guarded(&self) -> bool {
+        self.guard.safe && self.guard.left > 0
+    }
+
+    /// Look for a guard where the last has run out: `stays` says whether the
+    /// snapshot handed it, `f` the decay since, keeps every edge up to it
+    /// from the mark.
+    pub(crate) fn guard_by(
+        &mut self,
+        clock: f64,
+        decay: crate::Decay,
+        stays: impl FnOnce(&S, f64) -> bool,
+    ) {
+        if self.guard.left > 0 || self.ring.len() < SHORT {
+            return;
+        }
+        let half = self.ring.len() / 2;
+        let Some(mid) = self.ring.nth_entry(half) else {
+            return;
+        };
+        let f = match (mid.decay.get(0), self.decay.get(0)) {
+            (Some(then), Some(now)) => now.since(then),
+            _ => decay.factor(clock - mid.clock),
+        };
+        // Good at the edge halfway, and spent once that has left too.
+        self.guard = Guard {
+            safe: stays(&mid.snap, f),
+            left: half + 1,
+        };
+    }
+
     /// Subtract the snapshot at the edge from every snapshot, itself
     /// included, by `less`: handed that snapshot, the one to change and, per
     /// decay the model reads its window with, the decay from the one's row to
@@ -316,6 +427,7 @@ impl<S: Pack + Footprint + Clone> Snapshots<S> {
             self.ring.pop_front();
         }
         self.ring = ring;
+        self.guard = Guard::default();
         // Counted afresh only where the ring counts at all: past a refusing
         // budget it holds the size that would have crossed it.
         if self.limit.over.is_none() {

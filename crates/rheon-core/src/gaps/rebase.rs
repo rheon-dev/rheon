@@ -3,7 +3,9 @@
 //! moments, live and in each snapshot.
 
 use super::*;
-use crate::window::rebase::{Loss, loss, moments_loss, shares, variance, weight_left};
+use crate::window::rebase::{
+    Loss, loss, moments_loss, moments_stay, shares, target_stays, variance, weight_left,
+};
 
 impl Acc {
     /// The worst [`Loss`] over every Gram's features and every target's
@@ -50,6 +52,25 @@ impl Acc {
             });
         }
         worst
+    }
+
+    /// Whether every feature and target keeps every edge up to the snapshot
+    /// `mid` from the mark ([`crate::window::rebase::Guard`]).
+    pub(crate) fn stays(&self, mid: &AccSnap, f: f64) -> bool {
+        let Some(then) = mid.tm.as_ref() else {
+            return false;
+        };
+        !self.grams.has_pending()
+            && self.grams.grams.iter().enumerate().all(|(g, gram)| {
+                self.grams
+                    .ancestor(g, &mid.grams.of, &mid.grams.grams)
+                    .is_some_and(|m| moments_stay(gram, m, f))
+            })
+            && (0..self.wj.len()).all(|j| {
+                self.holds_rows_of(mid, j)
+                    && shares(self.wj[j], f * mid.wj[j])
+                        .is_some_and(|s| target_stays(s, self.tm.against(then, j)))
+            })
     }
 
     /// Whether some cross-moment of target `j` inside the window stands above

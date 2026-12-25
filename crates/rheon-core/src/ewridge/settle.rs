@@ -337,14 +337,21 @@ impl EwRidge {
     /// left, so its residual is held out of `σ²`.
     pub(super) fn mend_window(&mut self) {
         use crate::window::rebase::{Loss, weight_left};
-        let Some(win) = self.win.as_ref() else {
+        let Some(win) = self.win.as_ref().filter(|w| !w.snaps.is_guarded()) else {
             return;
         };
         let Some((f, old)) = win.snaps.cut(win.clock, self.cfg.decay, 0) else {
             return;
         };
         match self.acc.loss(&old.acc, f) {
-            Loss::None => {}
+            Loss::None => {
+                let acc = &self.acc;
+                if let Some(win) = self.win.as_mut() {
+                    let (clock, decay) = (win.clock, self.cfg.decay);
+                    win.snaps
+                        .guard_by(clock, decay, |mid, f| acc.stays(&mid.acc, f));
+                }
+            }
             Loss::Half => {
                 let mut view = RidgeView::default();
                 if !self.view_into(&mut view) {

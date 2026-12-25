@@ -94,14 +94,22 @@ impl Lasso {
     pub(super) fn mend_window(&mut self) -> bool {
         use crate::window::rebase::Loss;
         let decays = [self.cfg.decay, self.select_decay()];
-        let Some(win) = self.win.as_ref() else {
+        let Some(win) = self.win.as_ref().filter(|w| !w.snaps.is_guarded()) else {
             return false;
         };
         let Some((f, old)) = win.snaps.cut(win.clock, decays[0], 0) else {
             return false;
         };
         match self.acc.loss(&old.acc, f) {
-            Loss::None => false,
+            Loss::None => {
+                let acc = &self.acc;
+                if let Some(win) = self.win.as_mut() {
+                    let clock = win.clock;
+                    win.snaps
+                        .guard_by(clock, decays[0], |mid, f| acc.stays(&mid.acc, f));
+                }
+                false
+            }
             Loss::Half => {
                 let mut view = LassoView::default();
                 if !self.view_into(&mut view) {
