@@ -102,7 +102,7 @@ Enable `emit_metrics` to record exponentially weighted out-of-sample metrics dir
 |---|---|---|
 | `"mae"` | `mae_<t>` | `\|y − pred\|` |
 | `"pinball"` | `pinball_<t>` (on a quantile fit) or `pinball_q<τ>_<t>` (for each level in `metric_quantiles`) | `max(τ (y − pred), (τ − 1)(y − pred))` |
-| `"log_loss"` | `log_loss_<t>` (on a logistic fit) | `−y ln p − (1 − y) ln(1 − p)` |
+| `"log_loss"` | `log_loss_<t>` (on a logistic fit) | `−y ln p − (1 − y) ln(1 − p)`, a label `y` past 0 or 1 read as that end, as the fit learns it |
 | `"coverage"`, `"width"`, `"winkler"` | `coverage_<t>`, `width_<t>`, `winkler_<t>` (with `conformal`) | interval hit indicator, width `hi − lo`, and Winkler score |
 
 1. **Pass the desired metric names to `emit_metrics`** (such as `["mae", "pinball"]`) and add `metric_quantiles` when evaluating pinball loss on non-quantile specs.

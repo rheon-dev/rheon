@@ -4156,6 +4156,9 @@ mod readiness_settle_tests;
 mod damaged_file_tests;
 
 #[cfg(test)]
+mod own_scores_load_tests;
+
+#[cfg(test)]
 mod ring_restore_tests;
 
 #[cfg(test)]

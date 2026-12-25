@@ -2221,6 +2221,99 @@ functions or window operators, outside the `Moves:` grammar.
   cut as a known start's are. An older state is a long history and is read as
   one. Moves: `holt.pred_*`, `holt.resid_*`, `holt.coef`.
 
+- **`dcc`'s start no longer stops at constant correlation while its
+  likelihood still rises.** Where `a = 0` (and `g = 0`) the correlation does
+  not turn on `b`. At `b = 0` a step solved for both parameters then had no
+  solution and the fit broke off, though a larger `a` alone was better; at
+  `b > 0` rounding left `b` a trace of information, the step threw it to an
+  end of its range, and the fit stopped there. The step is now taken in the
+  parameters the rows say something of, and a parameter held at its bound of 0
+  is exactly 0. On 400 streams of 12 to 80 rows the fit stopped short on 68, by
+  up to 2.6 in the likelihood-ratio statistic. No start was wrong: such a fit
+  was withheld, so a start could only come late. A model saved before its
+  start may start on an earlier try; one saved after it continues within 1e-15
+  of a correlation. Moves: `dcc.corr_*`, `dcc.loglik`, `dcc.coef`.
+
+- **A `leaf_interval` coverage very near 1 is checked at once.** With
+  `leaf_interval_kind="conformal"` the shortest window that identifies the
+  coverage was found by stepping a row at a time over the rounding: about
+  10,000 steps at `1 - 1e-10` and hours at `1 - 1e-12`, so building the spec
+  seemed to hang. It is now formed in integers. Wherever the search ended, the
+  window is the same as before, so none accepted before is refused.
+
+- **`hoeffding_tree_classifier`: an outlier leaves the same mark in a leaf
+  whenever a feature's first zero comes** (PLAN 1035). The statistics a leaf
+  keeps of a mixed feature's nonzero values took each value clipped to the
+  span of those before it until the feature's first exact zero, and as it came
+  afterwards: with one value of 1000 among 40 rows a class's mean was 5.2 or
+  54.8 by the row the first zero came in. They are now clipped throughout,
+  to the span of the nonzero values alone, so many zeros do not make a rare
+  value an outlier. And a nonzero value clipped to exactly 0 no longer counts
+  as a zero, which hid the feature's first true zero. A saved state loads as
+  before; a value past the span that it has already learned stays in it.
+  Moves: `hoeffding_tree_classifier.class`, `hoeffding_tree_classifier.p_*`,
+  `online_*_classifier.class`, `online_*_classifier.p_*`, the last two with
+  that tree as `base`.
+
+- **`hoeffding_tree_classifier`: values near 1e-162 are clipped at the same
+  edge whichever path the row takes** (PLAN 1036). There a feature's pooled
+  sum of squares is a subnormal number of few bits, and the per-row short cut
+  could keep a value that the span itself cuts: there the two edges lay up to
+  a few percent of the span apart. The short cut is no longer taken there.
+  Moves: `hoeffding_tree_classifier.class`,
+  `hoeffding_tree_classifier.p_*`, for such values alone.
+
+- **`hoeffding_tree_regressor`, `hat_regressor` and `arf_regressor` try a
+  split on the row it is due, where the squared weights since the last attempt
+  are lost in rounding** (PLAN 1032). Many rows of a weight near 1e-8 beside
+  rows of weight 1 add to the sum of weights and not to the sum of squares.
+  The per-row short cut then read that nothing had come since the attempt, and
+  the next one could come a row late, or on time where the model had been
+  saved and loaded just before. Moves: `hoeffding_tree_regressor.pred_*`,
+  `hoeffding_tree_regressor.resid_*`, `hat_regressor.pred_*`,
+  `hat_regressor.resid_*`, `arf_regressor.pred_*`, `arf_regressor.resid_*`,
+  `online_bagging_regressor.pred_*`, `online_bagging_regressor.resid_*`.
+
+- **`half_space_trees` scores its second window where `window_rows` equals
+  `min_weight`** (PLAN 1038). Where the first window held more rows than the
+  warm-up buffer (7,513 at the defaults with two learned features), the
+  buffered sample was scaled up to the weight learned only to rounding: at
+  10,000 rows it came to 9999.999999998701, under a `min_weight` of 10,000,
+  and the whole second window was withheld. The profile's weight, which
+  `weight_sum` reports too, is now exactly the weight learned. Scores there
+  move in their last digits. Moves: `half_space_trees.score`,
+  `half_space_trees.weight_sum`.
+
+- **A bank loads every state it saves with these three diagnostics on** (PLAN
+  1055). Each could save a number its own load took for damage, and the state
+  was then refused.
+  - *`log_loss`, a label outside `[0, 1]`.* `sgd` and `ftrl` without
+    `strict_binary` learn a label of 2 as 1, but the running log loss scored
+    it as 2: its mean had no least value, and fell below 0 at a prediction
+    above 0.62. The label is now scored as it is learned. A state already
+    saved with a mean below 0 loads and goes on, the mean moving toward the
+    losses of the rows after it. `rp.eval.metrics(binary=True)` refuses such
+    a label, as before.
+  - *`emit_calibration` under `embargo` or `horizon_span`.* Rows of one
+    timestamp whose residuals cancel, such as 0.1, 0.1, 0.1 and -0.3, have a
+    long-run variance of 0, which rounding left at -3e-17. Such a state loads,
+    one already saved too, and the Wald is null there as before.
+  - *`emit_metrics`, a run of predictions past about 1e153.* Their squared
+    errors, each a finite number, summed past the largest. The row that would
+    take the mean there is no longer scored.
+
+  Moves: `sgd.log_loss_*`, `ftrl.log_loss_*`, on labels outside `[0, 1]`
+  alone.
+
+- **`rheon-core`: a windowed step's default floor counts the rows inside the
+  window at its row** (PLAN 1075). A step handed no stamp, as a caller of the
+  crate may leave it, read each target's Kish size and only then brought the
+  window to the row, so `lasso` and `ew_cov` could serve a row that `predict`
+  withheld: 30 rows a unit apart under a window of 10 and one 9.5 later was
+  served on one row. `ew_class` and `marginal` reported the size of the rows
+  before the cut. The bank hands every row its stamp, which brings the window
+  there first, so no output of Python or the CLI moves.
+
 - **`tobit` reads a row far from its fit to full precision** (PLAN 884). A
   censored row enters the fit by its log-likelihood's curvature, which tends
   to 1 as the row goes further past its limit. It was formed as `(1 − zR)/R²`
@@ -3155,6 +3248,17 @@ functions or window operators, outside the `Moves:` grammar.
   cloglog. `multinomial`, which read every pair already, costs 0.4% to 4.1%
   more. The classes' levels are read apart only at a row where a class's share
   can cap a pair's weight; read at every row they made it up to 34%.
+
+- **`hoeffding_tree_classifier`'s nonzero statistics are clipped** (PLAN
+  1035), which costs a leaf where a feature mixes zeros and nonzeros.
+  Instructions a row on x86-64 (Valgrind's count, `adaptive` leaves at the
+  defaults): 10,448 to 11,171 on 8 features half of them zero in 3 classes
+  (6.9%), and 15,651 to 16,617 in 5 (6.2%). Of 200 features with all but 4
+  always zero, each now read in every class for its first nonzero value,
+  181,735 to 187,304 in 5 classes (3.1%) and 305,010 to 314,048 in 10
+  (3.0%); with 98% of the values zero in 5 classes, 273,484 to 276,077 (0.9%).
+  A stream without zeros is where it was: 8,248 to 8,240 on 8 features. The
+  state does not grow.
 
 - **`fm`'s step in any units** (PLAN 902) reads every feature through its
   running mean and spread and divides each step by its curvature. On arm64

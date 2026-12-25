@@ -1215,6 +1215,32 @@ mod shape_tests;
 mod tests {
     use super::*;
 
+    /// Predictions near 5e153 against targets near 1: each row's weighted
+    /// squares are doubles, and their sum over seven or more is not. The row
+    /// that would take it there only ages the slot, as one whose own squares
+    /// pass does, so the mean stays the rows' own and the slot one a load
+    /// takes; the rows after them are scored again.
+    #[test]
+    fn a_run_of_errors_whose_squares_sum_past_the_doubles_is_not_scored() {
+        for (lam, w) in [(1.0, 1.0), (0.99, 1.0), (1.0, 0.25)] {
+            let mut m = SlotMetrics::new();
+            let mut scored = 0;
+            for i in 0..40 {
+                let before = m.n_eff();
+                m.update(5e153, 1.0, lam, w, false);
+                assert!(m.has_shape(), "row {i} at {lam}, {w}: {m:?}");
+                scored += usize::from(m.n_eff() == lam * before + w);
+                assert!((m.mse / 2.5e307 - 1.0).abs() < 1e-12, "the rows' own");
+            }
+            assert!((4..40).contains(&scored), "{scored} at {lam}, {w}");
+            for _ in 0..3 {
+                m.update(1.0, 2.0, 0.0, w, false);
+            }
+            assert_eq!(m.mse, 1.0, "rows it can hold");
+            assert_eq!(m.n_eff(), w);
+        }
+    }
+
     /// After a step that forgot the history (`lam = 0`) the autocorrelation's
     /// mean is the row: a mean at `1e18` took a row at 1 to 0 (review
     /// 2026-11-23, REG-7).

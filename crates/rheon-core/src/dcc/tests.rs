@@ -8,7 +8,7 @@ fn lcg(s: &mut u64) -> f64 {
     ((*s >> 11) as f64 + 0.5) / (1u64 << 53) as f64
 }
 
-fn normal(s: &mut u64) -> f64 {
+pub(super) fn normal(s: &mut u64) -> f64 {
     let (u, v) = (lcg(s), lcg(s));
     (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()
 }

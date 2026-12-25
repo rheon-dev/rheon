@@ -4766,8 +4766,10 @@ impl crate::OnlineModel for EwCovModel {
         }
         // The window cut at this row's stamp (PLAN 688), unless the stream
         // has brought it there.
-        if !std::mem::take(&mut self.settle_held) {
-            self.settle_for_step(d_clock);
+        // `step_into` read the sizes before the cut: where it moved, the
+        // report, and the floor that reads it, take those of the rows left.
+        if !std::mem::take(&mut self.settle_held) && self.settle_for_step(d_clock) {
+            self.target_kish_into(&mut out.target_kish);
         }
         // Statistics are read before this row is folded in, so an `ew_cov`
         // column is usable as a feature for the same row without leaking it.
