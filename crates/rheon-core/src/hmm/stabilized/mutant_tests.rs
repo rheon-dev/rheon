@@ -228,3 +228,176 @@ fn a_loaded_pooled_state_is_refused_where_any_one_part_is_damaged() {
     p.corr.clear();
     assert!(!built(p));
 }
+
+fn close(got: &[f64], want: &[f64], what: &str) {
+    assert_eq!(got.len(), want.len(), "{what}");
+    for (g, w) in got.iter().zip(want) {
+        assert!(
+            (g - w).abs() <= 1e-12 * w.abs(),
+            "{what}: {got:?} against {want:?}"
+        );
+    }
+}
+
+/// Under the pooled target each row moves `ŝ` and `Ŝ` its share `w/V` of the
+/// way to its own, a clipped coordinate's cross products scaled by both
+/// coordinates' `√(cψ/e)`; `V` decays at the slow rate, and the factor
+/// form's summed steps grow by each share.
+#[test]
+fn a_pooled_rows_products_move_the_scale_by_its_share() {
+    for factored in [false, true] {
+        let mut st = Stabilized::new(2.0, 3, Decay::Halflife(1.0), 1e-3, None).with_pooled();
+        st.seed_with(&[1.0, 2.0, 3.0], &[0.1, 0.2, 0.3], 4.0);
+        if factored {
+            st.hold_all();
+        }
+        let (mut scale, mut cross) = ([1.0, 2.0, 3.0], [0.1, 0.2, 0.3]);
+        let (mut v, mut drift) = (4.0, 0.0);
+        let mut targets = st.pooled_tri().unwrap().to_vec();
+        for (t, (e, eo, w, d_clock)) in [
+            ([0.5, 4.0, 2.0], [0.4, -0.2, 0.6], 1.0, 1.0),
+            // Two coordinates past `c ψ`, then all three.
+            ([50.0, 1.0, 90.0], [7.0, 60.0, 8.0], 2.0, 3.0),
+            ([80.0, 90.0, 99.0], [80.0, 85.0, 90.0], 1.0, 1.0),
+            ([1.0, 1.0, 1.0], [0.5, 0.5, 0.5], 0.0, 5.0),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let psi = scale;
+            st.eo = eo.to_vec();
+            st.observe(d_clock, w, &e);
+            let next = 0.5f64.powf(d_clock / 10.0) * v + w;
+            if w > 0.0 {
+                let b = w / next;
+                let mut r = [1.0; 3];
+                for i in 0..3 {
+                    let cap = CAP * psi[i];
+                    let mut taken = e[i];
+                    if taken > cap {
+                        r[i] = (cap / taken).sqrt();
+                        taken = cap;
+                    }
+                    scale[i] += b * (taken * INV_KAPPA - scale[i]);
+                }
+                for (at, (i, j)) in [(1, 0), (2, 0), (2, 1)].into_iter().enumerate() {
+                    cross[at] += b * (r[i] * r[j] * eo[at] * INV_KAPPA - cross[at]);
+                }
+                if factored {
+                    drift += b;
+                }
+            }
+            v = next;
+            let what = format!("row {t}, factored {factored}");
+            close(st.scale().0, &scale, &what);
+            close(st.cross(), &cross, &what);
+            assert!((st.scale().1 - v).abs() < 1e-12, "{what}");
+            assert!((st.drift() - drift).abs() < 1e-12, "{what}");
+            // The co-moments' target follows every learned row; the factor
+            // form's waits for a move.
+            let now = st.pooled_tri().unwrap();
+            if w > 0.0 {
+                assert_eq!(now == &targets[..], factored, "{what}");
+            } else {
+                assert_eq!(now, &targets[..], "{what}");
+            }
+            targets = now.to_vec();
+        }
+    }
+}
+
+/// A move is due once a factored coordinate is more than `τ` from its target,
+/// or their ratios are further apart than the correlation's condition allows.
+#[test]
+fn a_factored_prior_is_due_past_tau_from_its_target() {
+    let mut st = plain(3);
+    st.seed_with(&[1.0; 3], &[], 1.0);
+    st.hold_all();
+    assert_eq!(st.held, [2.0; 3]);
+    let (low, high) = ((1.0 - TAU) * 2.0, (1.0 + TAU) * 2.0);
+    for (h, due) in [
+        (low, false),
+        (low.next_down(), true),
+        (high, false),
+        (high.next_up(), true),
+    ] {
+        let mut st = st.clone();
+        st.held[1] = h;
+        assert_eq!(st.age(1.0, false), (false, due), "{h}");
+        assert_eq!(st.age(1.0, true), (true, true));
+    }
+    let mut aged = st.clone();
+    assert_eq!(aged.age(0.5, false), (false, true));
+    assert_eq!(aged.held, [1.0; 3]);
+    for (cut, held, due) in [
+        (0.0, [2.0, 2.0, 2.0], false),
+        (0.01, [2.0, 2.0, 2.0], false),
+        (0.01, [2.0, 1.96, 2.0], true),
+        (0.05, [2.0, 1.96, 2.0], false),
+    ] {
+        let mut st = st.clone();
+        st.spread_cut = cut;
+        st.held = held.to_vec();
+        assert_eq!(st.age(1.0, false), (false, due), "{cut} {held:?}");
+    }
+}
+
+/// A move takes every coordinate to its target, or `τ/2` above it, says what
+/// each moved by, and hands the matrix before and after under a shape or the
+/// pooled target; the stand a zero-weight row found is put back whole.
+#[test]
+fn a_move_takes_every_coordinate_to_its_target() {
+    for (all, lift) in [(true, 1.0), (false, 1.0 + 0.5 * TAU)] {
+        let mut kinds = vec![
+            ("plain", plain(3)),
+            ("pooled", plain(3).with_pooled()),
+            (
+                "shaped",
+                Stabilized::new(2.0, 3, Decay::Lam(1.0), 1e-3, Some(shaped())),
+            ),
+        ];
+        for (name, st) in &mut kinds {
+            st.seed_with(&[1.0, 4.0, 9.0], &[0.5, 0.25, 0.75], 4.0);
+            st.hold_all();
+            st.age(0.5, false);
+            let before = st.held.clone();
+            let was = st.held_corr.clone();
+            // The scale moves on, and the correlation with it.
+            st.eo = vec![3.0, -1.0, 2.0];
+            st.observe(1.0, 4.0, &[2.0, 3.0, 4.0]);
+            let goal: Vec<f64> = st.psi().iter().map(|p| 2.0 * p * lift).collect();
+            st.settle_all(all);
+            let what = format!("{name} {all}");
+            assert_eq!(st.held, goal, "{what}");
+            let moved: Vec<f64> = goal.iter().zip(&before).map(|(g, h)| g - h).collect();
+            assert_eq!(st.moves(), moved, "{what}");
+            assert_eq!(st.drift(), 0.0, "{what}");
+            let roots = |v: &[f64]| v.iter().map(|x| x.sqrt()).collect::<Vec<_>>();
+            match *name {
+                "plain" => {
+                    assert!(st.moved_tris(0).is_none(), "{what}");
+                    assert!(st.roots().0.is_empty() && st.roots().1.is_empty());
+                }
+                _ => {
+                    assert_eq!(st.roots().0, roots(&before), "{what}");
+                    assert_eq!(st.roots().1, roots(&goal), "{what}");
+                    let shape = st.shape().map(|g| g.tri(0).to_vec());
+                    let (old, new) = st.moved_tris(0).unwrap();
+                    match shape {
+                        Some(g) => assert!(old == g && new == g, "{what}"),
+                        None => {
+                            assert_eq!(old, was, "{what}");
+                            assert_ne!(new, was, "{what}");
+                            assert_eq!(new, st.held_corr, "{what}");
+                        }
+                    }
+                }
+            }
+            let cut = st.spread_cut;
+            st.put_back(vec![5.0; 3], was.clone(), 0.25);
+            assert_eq!((&st.held[..], &st.held_corr), (&[5.0; 3][..], &was));
+            assert_eq!(st.drift(), 0.25, "{what}");
+            assert_eq!(st.spread_cut != cut, *name == "pooled", "{what}");
+        }
+    }
+}

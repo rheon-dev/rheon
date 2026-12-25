@@ -56,10 +56,7 @@ crates/rheon-core/src/hmm/stabilized.rs:643:9: replace Stabilized::drift -> f64 
 crates/rheon-core/src/hmm/stabilized.rs:643:9: replace Stabilized::drift -> f64 with 1.0
 crates/rheon-core/src/hmm/stabilized.rs:643:9: replace Stabilized::drift -> f64 with -1.0
 crates/rheon-core/src/hmm/stabilized.rs:654:25: replace > with >= in Stabilized::refresh_target
-crates/rheon-core/src/hmm/stabilized.rs:688:25: replace > with == in Stabilized::refresh_corr
-crates/rheon-core/src/hmm/stabilized.rs:688:25: replace > with < in Stabilized::refresh_corr
 crates/rheon-core/src/hmm/stabilized.rs:688:25: replace > with >= in Stabilized::refresh_corr
-crates/rheon-core/src/hmm/stabilized.rs:689:20: replace + with * in Stabilized::refresh_corr
 crates/rheon-core/src/hmm/stabilized.rs:745:17: replace && with || in Stabilized::rebuild
 crates/rheon-core/src/hmm/stabilized.rs:744:17: replace && with || in Stabilized::rebuild
 crates/rheon-core/src/hmm/stabilized.rs:743:17: replace && with || in Stabilized::rebuild
@@ -83,7 +80,6 @@ crates/rheon-core/src/hmm/stabilized.rs:784:69: replace * with + in Stabilized::
 crates/rheon-core/src/hmm/stabilized.rs:784:69: replace * with / in Stabilized::set_spread_cut
 crates/rheon-core/src/hmm/stabilized.rs:784:81: replace / with % in Stabilized::set_spread_cut
 crates/rheon-core/src/hmm/stabilized.rs:784:81: replace / with * in Stabilized::set_spread_cut
-crates/rheon-core/src/hmm/stabilized.rs:853:21: replace match guard self.pooled with false in Stabilized::prior_tri
 crates/rheon-core/src/hmm/stabilized.rs:863:21: replace match guard self.pooled with true in Stabilized::held_tri
 crates/rheon-core/src/hmm/stabilized.rs:924:60: replace && with || in Stabilized::seed_with
 crates/rheon-core/src/hmm/stabilized.rs:924:20: replace && with || in Stabilized::seed_with
@@ -105,6 +101,5 @@ crates/rheon-core/src/hmm/stabilized.rs:1055:44: replace > with >= in Stabilized
 crates/rheon-core/src/hmm/stabilized.rs:1055:70: replace * with + in Stabilized::age
 crates/rheon-core/src/hmm/stabilized.rs:1065:46: replace + with - in Stabilized::settle_all
 crates/rheon-core/src/hmm/stabilized.rs:1098:21: replace match guard self.pooled with true in Stabilized::moved_tris
-crates/rheon-core/src/hmm/stabilized.rs:1098:21: replace match guard self.pooled with false in Stabilized::moved_tris
 crates/rheon-core/src/hmm/stabilized.rs:1122:9: replace Stabilized::moves -> &[f64] with Vec::leak(Vec::new())
 crates/rheon-core/src/hmm/stabilized.rs:1122:9: replace Stabilized::moves -> &[f64] with Vec::leak(vec![1.0])

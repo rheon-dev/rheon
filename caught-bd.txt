@@ -247,3 +247,8 @@ crates/rheon-core/src/hmm/spherical.rs:69:18: replace < with <= in EwCovSpherica
 crates/rheon-core/src/hmm/spherical.rs:75:22: replace || with && in EwCovSpherical::from_moments
 crates/rheon-core/src/hmm/spherical.rs:90:9: replace EwCovSpherical::k -> usize with 0
 crates/rheon-core/src/hmm/spherical.rs:90:9: replace EwCovSpherical::k -> usize with 1
+crates/rheon-core/src/hmm/stabilized.rs:688:25: replace > with == in Stabilized::refresh_corr
+crates/rheon-core/src/hmm/stabilized.rs:688:25: replace > with < in Stabilized::refresh_corr
+crates/rheon-core/src/hmm/stabilized.rs:689:20: replace + with * in Stabilized::refresh_corr
+crates/rheon-core/src/hmm/stabilized.rs:853:21: replace match guard self.pooled with false in Stabilized::prior_tri
+crates/rheon-core/src/hmm/stabilized.rs:1098:21: replace match guard self.pooled with false in Stabilized::moved_tris
