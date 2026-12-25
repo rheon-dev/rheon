@@ -200,6 +200,12 @@ pub struct OnlineBaggingClassifier<M> {
     detectors: Vec<Adwin>,
     w_sum: f64,
     labeled_weight: f64,
+    /// `Σw²` of the labelled rows, aged as the weight, by the square of the
+    /// decay: kept while the default `min_weight` floor reads Kish's size
+    /// ([`OnlineModel::min_weight_kish`](crate::OnlineModel::min_weight_kish)),
+    /// and empty, and not written, while it reads the weight.
+    #[serde(default, skip_serializing_if = "crate::sqsum::squares_off")]
+    kish: crate::sqsum::Squares,
     draw_row: u64,
     n_drifts: u64,
     /// The lean between the members' pooled class shares and pooled naive
@@ -268,6 +274,7 @@ impl<M: EnsembleMember> OnlineBaggingClassifier<M> {
             detectors,
             w_sum: 0.0,
             labeled_weight: 0.0,
+            kish: Default::default(),
             draw_row: 0,
             n_drifts: 0,
             pool_lean: PoolLean::default(),
@@ -371,6 +378,28 @@ impl<M: EnsembleMember> OnlineBaggingClassifier<M> {
         out.clear();
         out.push(self.labeled_weight);
         true
+    }
+
+    /// Whether the `min_weight` floor reads Kish's size of the labelled rows
+    /// ([`OnlineModel::min_weight_kish`](crate::OnlineModel::min_weight_kish)).
+    #[inline]
+    pub(crate) fn min_weight_kish(&self) -> bool {
+        self.kish.is_on()
+    }
+
+    /// Have the floor read Kish's size, or the weight. A model that has
+    /// learned under a floor that read the weight goes on reading it: the
+    /// squares of the rows it holds were not kept, and by any stand-in for
+    /// them rows it serves would come to be withheld.
+    pub(crate) fn set_min_weight_kish(&mut self, on: bool) {
+        if !on || self.kish.is_on() || self.w_sum <= 0.0 {
+            self.kish.set_on(on, &[self.labeled_weight]);
+        }
+    }
+
+    /// Kish's size of the labelled rows, where the floor reads it.
+    pub(crate) fn target_kish_into(&self, out: &mut Vec<f64>) -> bool {
+        self.kish.counts_into(&[self.labeled_weight], out)
     }
 
     /// Total concept-drift member replacements performed so far.
@@ -501,7 +530,8 @@ impl<M: EnsembleMember> OnlineBaggingClassifier<M> {
             && self.w_sum.is_finite()
             && self.w_sum >= 0.0
             && self.labeled_weight.is_finite()
-            && self.labeled_weight >= 0.0)
+            && self.labeled_weight >= 0.0
+            && self.kish.fits(1))
         {
             return false;
         }
@@ -650,7 +680,7 @@ impl<M: EnsembleMember> OnlineBaggingClassifier<M> {
         }
         let calibrated = finish_pool(
             self.cfg.calibration.then_some(&self.pool_calibrator),
-            self.labeled_weight < self.cfg.min_weight,
+            !self.kish.meets(0, self.labeled_weight, self.cfg.min_weight),
             out,
             tempered,
         );
@@ -751,6 +781,9 @@ impl<M: EnsembleMember> OnlineBaggingClassifier<M> {
         // `W <- f W + w`, the base's own recursion to the bit.
         let f = self.cfg.decay.factor(d_clock);
         self.labeled_weight *= f;
+        if self.kish.is_on() {
+            self.kish.decay(0, f);
+        }
         self.pool_lean.age(f);
         self.pool_calibrator.age(f);
         // A row no member learns from -- a weight of 0, or a value refused --
@@ -770,6 +803,9 @@ impl<M: EnsembleMember> OnlineBaggingClassifier<M> {
             return;
         };
         self.labeled_weight += weight;
+        if self.kish.is_on() {
+            self.kish.add_to(0, 1.0, weight);
+        }
         // The pool's lean learns the row at its own weight, from the pools
         // read before any member learns it.
         if pooled.pairs {
@@ -1051,6 +1087,13 @@ pub struct OnlineBaggingRegressor<M> {
     detectors: Vec<Adwin>,
     w_sum: f64,
     target_weights: Vec<f64>,
+    /// Each target's `Σw²` over its labelled rows, aged as its weight, by the
+    /// square of the decay: kept while the default `min_weight` floor reads
+    /// Kish's size
+    /// ([`OnlineModel::min_weight_kish`](crate::OnlineModel::min_weight_kish)),
+    /// and empty, and not written, while it reads the weight.
+    #[serde(default, skip_serializing_if = "crate::sqsum::squares_off")]
+    kish: crate::sqsum::Squares,
     draw_row: u64,
     n_drifts: u64,
     /// A late row's age, held for the next step
@@ -1132,6 +1175,7 @@ impl<M: EnsembleMember> OnlineBaggingRegressor<M> {
             pending_d_clock: vec![0.0; cfg.n_models],
             row_age: Default::default(),
             target_weights: vec![0.0; cfg.n_targets],
+            kish: Default::default(),
             cfg,
             template,
             members,
@@ -1183,6 +1227,28 @@ impl<M: EnsembleMember> OnlineBaggingRegressor<M> {
         out.clear();
         out.extend_from_slice(&self.target_weights);
         true
+    }
+
+    /// Whether the `min_weight` floor reads Kish's size of the labelled rows
+    /// ([`OnlineModel::min_weight_kish`](crate::OnlineModel::min_weight_kish)).
+    #[inline]
+    pub(crate) fn min_weight_kish(&self) -> bool {
+        self.kish.is_on()
+    }
+
+    /// Have the floor read Kish's size, or the weight. A model that has
+    /// learned under a floor that read the weight goes on reading it: the
+    /// squares of the rows it holds were not kept, and by any stand-in for
+    /// them rows it serves would come to be withheld.
+    pub(crate) fn set_min_weight_kish(&mut self, on: bool) {
+        if !on || self.kish.is_on() || self.w_sum <= 0.0 {
+            self.kish.set_on(on, &self.target_weights);
+        }
+    }
+
+    /// Kish's size of the labelled rows, where the floor reads it.
+    pub(crate) fn target_kish_into(&self, out: &mut Vec<f64>) -> bool {
+        self.kish.counts_into(&self.target_weights, out)
     }
 
     /// Total concept-drift member replacements performed so far.
@@ -1304,6 +1370,7 @@ impl<M: EnsembleMember> OnlineBaggingRegressor<M> {
             return false;
         }
         if self.target_weights.len() != self.cfg.n_targets
+            || !self.kish.fits(self.cfg.n_targets)
             || !self
                 .target_weights
                 .iter()
@@ -1412,7 +1479,10 @@ impl<M: EnsembleMember> OnlineBaggingRegressor<M> {
                 out.withhold(Reason::WarmRows);
                 continue;
             }
-            if self.target_weights[t] < self.cfg.min_weight {
+            if !self
+                .kish
+                .meets(t, self.target_weights[t], self.cfg.min_weight)
+            {
                 out.pred.push(f64::NAN);
                 continue;
             }
@@ -1494,6 +1564,7 @@ impl<M: EnsembleMember> OnlineBaggingRegressor<M> {
         for tw in &mut self.target_weights {
             *tw *= f;
         }
+        self.kish.age(|_| false, f, 0.0);
         // A row no member learns from -- a weight of 0, or a value refused --
         // ages the members by its clock step all the same, at their next
         // update, and touches no counter.
@@ -1514,6 +1585,9 @@ impl<M: EnsembleMember> OnlineBaggingRegressor<M> {
                 && usable(v)
             {
                 self.target_weights[ti] += weight;
+                if self.kish.is_on() {
+                    self.kish.add_to(ti, 1.0, weight);
+                }
                 y_clean.push(Some(v));
                 any_obs = true;
             } else {
