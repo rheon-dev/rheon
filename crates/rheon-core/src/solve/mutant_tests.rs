@@ -343,3 +343,144 @@ fn a_dot_with_the_intercept_is_the_sum_of_the_products() {
         }
     }
 }
+
+/// Where `A` needs a jitter, it is the first rung's `eps` times the mean of
+/// `A`'s diagonal, not of any other entries.
+#[test]
+fn a_factors_jitter_is_of_the_mean_diagonal() {
+    let f = SpdFactor::of(&[1.0, 2.0, 2.0, 4.0], 2).unwrap();
+    assert_eq!((f.attempts(), f.jitter()), (1, 1e-12 * 2.5));
+}
+
+/// Several right-hand sides are read column by column.
+#[test]
+fn a_solve_reads_every_column() {
+    let (k, m) = (3, 3);
+    let (a, b) = (spd(k, 11), rhs(k, m));
+    let (x, attempts) = solve_spd(&a, &b, k, m).unwrap();
+    assert_eq!(attempts, 0);
+    solves(&a, &b, &x, k, m);
+}
+
+/// A factor moved by a diagonal, or by a symmetric matrix, is the sum's, at
+/// orders that take the four columns at a time and the rest one at a time.
+#[test]
+fn a_shifted_factor_is_the_sums() {
+    let mut work = FactorWork::default();
+    for k in [1, 3, 4, 9, 12] {
+        let a = spd(k, 3 * k);
+        let b = rhs(k, 2);
+        let add: Vec<f64> = (0..k).map(|i| 0.5 + i as f64).collect();
+        let mut f = SpdFactor::of(&a, k).unwrap();
+        assert!(work.refactor_shifted(&mut f, &add));
+        let mut want = a.clone();
+        for i in 0..k {
+            want[i * k + i] += add[i];
+        }
+        solves(&want, &b, &f.solve(&b, k, 2), k, 2);
+        close(f.log_det(), oracle::log_det(&want), "log det");
+        let full = spd(k, 3 * k + 1);
+        let mut f = SpdFactor::of(&a, k).unwrap();
+        assert!(work.refactor_shifted_full(&mut f, &packed(&full, k)));
+        let want: Vec<f64> = a.iter().zip(&full).map(|(x, y)| x + y).collect();
+        solves(&want, &b, &f.solve(&b, k, 2), k, 2);
+        close(f.log_det(), oracle::log_det(&want), "log det");
+    }
+}
+
+/// A move is refused for a `c` of 0, a step of the wrong size or one not
+/// finite, and a factor left with a pivot of 0 is no factor; a step far
+/// larger than the pivots is still taken exactly.
+#[test]
+fn a_move_that_cannot_be_made_is_refused() {
+    let one = SpdFactor::of(&[1.0], 1).unwrap();
+    assert!(one.clone().updated(0.0, &mut [2.0]).is_none());
+    let k = 4;
+    let a = spd(k, 9);
+    let f = SpdFactor::of(&a, k).unwrap();
+    assert!(f.clone().updated(1.0, &mut [0.0; 5]).is_none());
+    assert!(f.clone().updated(1.0, &mut [0.0; 3]).is_none());
+    assert!(
+        f.clone()
+            .updated(1.0, &mut [0.0, f64::NAN, 0.0, 0.0])
+            .is_none()
+    );
+    let x = [300.0, -200.0, 100.0, 50.0];
+    let big = f.clone().updated(1.0, &mut x.clone()).unwrap();
+    let want: Vec<f64> = (0..k * k).map(|i| a[i] + x[i / k] * x[i % k]).collect();
+    let b = rhs(k, 2);
+    let got = big.solve(&b, k, 2);
+    for j in 0..2 {
+        let z = oracle::solve(&want, &b[j * k..(j + 1) * k]);
+        for i in 0..k {
+            assert!(
+                (got[j * k + i] - z[i]).abs() <= 1e-7 * (1.0 + z[i].abs()),
+                "{} against {}",
+                got[j * k + i],
+                z[i]
+            );
+        }
+    }
+    close(big.log_det(), oracle::log_det(&want), "log det");
+    let tiny = SpdFactor::of(&[1e-300], 1).unwrap();
+    assert!(tiny.congruent(&[1e-200]).is_none());
+}
+
+/// The quadratic form of the two solves is the oracle's.
+#[test]
+fn a_quad_form_is_the_solutions_dot() {
+    let mut quad = QuadWork::default();
+    for k in [1, 4, 7] {
+        let a = spd(k, 5 * k);
+        let f = SpdFactor::of(&a, k).unwrap();
+        let d = rhs(k, 1);
+        close(
+            f.quad_form(&d, &mut quad),
+            oracle::quad_form(&a, &d),
+            "form",
+        );
+    }
+}
+
+/// The 1-norm estimate is that of the matrix where its largest column is
+/// found by the iteration, and never above it.
+#[test]
+fn a_norm_estimate_is_the_largest_columns() {
+    let estimate = |b: &[f64], k: usize| {
+        let mut work = vec![0.0; 2 * k];
+        condition::norm1_estimate(k, &mut work, |x| {
+            let v = x.to_vec();
+            for i in 0..k {
+                x[i] = (0..k).map(|j| b[i * k + j] * v[j]).sum();
+            }
+        })
+    };
+    let diagonal = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 10.0];
+    close(estimate(&diagonal, 3), 10.0, "diagonal");
+    let identity = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+    close(estimate(&identity, 3), 1.0, "identity");
+}
+
+/// `‖H⁻¹‖₁` of the equilibrated matrix `H = D⁻¹ A D⁻¹`, on the stack and on
+/// the heap past 32. The estimate is a lower bound, usually exact; these are
+/// matrices where LAPACK's estimator (`dpocon`) finds the norm too.
+#[test]
+fn the_equilibrated_inverse_norm_is_the_oracles() {
+    for (k, seed) in [(2, 1), (4, 7), (7, 5), (12, 2), (50, 4)] {
+        let a = spd(k, seed);
+        let f = SpdFactor::of(&a, k).unwrap();
+        let inv = oracle::inverse(&a);
+        let norm = (0..k)
+            .map(|j| {
+                (0..k)
+                    .map(|i| (a[i * k + i].sqrt() * inv[i * k + j] * a[j * k + j].sqrt()).abs())
+                    .sum::<f64>()
+            })
+            .fold(0.0, f64::max);
+        close(
+            f.equilibrated_inverse_norm(&a),
+            norm,
+            &format!("order {k} seed {seed}"),
+        );
+    }
+}

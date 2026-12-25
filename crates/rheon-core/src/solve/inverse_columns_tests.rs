@@ -360,3 +360,35 @@ fn the_columns_are_no_farther_from_the_exact_diagonal_wide() {
         }
     });
 }
+
+/// A sum of squares keeps what plain addition rounds away, in the eight
+/// running sums, in their join and in the rest: `1 + n·2⁻⁵⁴`, each term
+/// after the 1 under half a last place of it, to within one last place.
+#[test]
+fn a_sum_of_squares_keeps_what_each_addition_rounds_away() {
+    let tiny = (-27.0f64).exp2();
+    let check = |v: &[f64]| {
+        let n = v.iter().filter(|&&x| x == tiny).count();
+        let want = 1.0 + n as f64 * (-54.0f64).exp2();
+        let got = sum_squares(v);
+        assert!(
+            (got - want).abs() <= f64::EPSILON,
+            "{} values: {got:e} against {want:e}",
+            v.len()
+        );
+    };
+    // Lane 0 of the eights holds the 1; the join adds the other lanes to it.
+    let mut v = vec![tiny; 8];
+    v[0] = 1.0;
+    check(&v);
+    // The rest, past the eights, added one at a time.
+    let mut v = vec![0.0; 15];
+    v[8] = 1.0;
+    v[9..].fill(tiny);
+    check(&v);
+    // Long lanes, each of which must carry its own.
+    let mut v = vec![tiny; 8 * 4000];
+    v[..8].fill(0.0);
+    v[0] = 1.0;
+    check(&v);
+}
