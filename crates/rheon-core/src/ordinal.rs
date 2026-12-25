@@ -2704,3 +2704,7 @@ mod equality_tests;
 #[cfg(test)]
 #[path = "ordinal/config_tests.rs"]
 mod config_tests;
+
+#[cfg(test)]
+#[path = "ordinal/accessor_tests.rs"]
+mod accessor_tests;

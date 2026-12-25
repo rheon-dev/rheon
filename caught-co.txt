@@ -99,3 +99,14 @@ crates/rheon-core/src/ordinal.rs:649:26: replace * with / in OrdinalCfg::validat
 crates/rheon-core/src/ordinal.rs:649:58: replace + with - in OrdinalCfg::validate
 crates/rheon-core/src/ordinal.rs:649:58: replace + with * in OrdinalCfg::validate
 crates/rheon-core/src/ordinal.rs:885:13: replace && with || in <impl PartialEq for Ordinal>::eq
+crates/rheon-core/src/ordinal.rs:964:9: replace Ordinal::thresholds -> Vec<f64> with vec![0.0]
+crates/rheon-core/src/ordinal.rs:964:9: replace Ordinal::thresholds -> Vec<f64> with vec![1.0]
+crates/rheon-core/src/ordinal.rs:964:9: replace Ordinal::thresholds -> Vec<f64> with vec![-1.0]
+crates/rheon-core/src/ordinal.rs:971:9: replace Ordinal::slopes -> &[f64] with Vec::leak(Vec::new())
+crates/rheon-core/src/ordinal.rs:971:9: replace Ordinal::slopes -> &[f64] with Vec::leak(vec![0.0])
+crates/rheon-core/src/ordinal.rs:971:9: replace Ordinal::slopes -> &[f64] with Vec::leak(vec![1.0])
+crates/rheon-core/src/ordinal.rs:971:9: replace Ordinal::slopes -> &[f64] with Vec::leak(vec![-1.0])
+crates/rheon-core/src/ordinal.rs:976:9: replace Ordinal::params -> &[f64] with Vec::leak(Vec::new())
+crates/rheon-core/src/ordinal.rs:976:9: replace Ordinal::params -> &[f64] with Vec::leak(vec![1.0])
+crates/rheon-core/src/ordinal.rs:976:9: replace Ordinal::params -> &[f64] with Vec::leak(vec![0.0])
+crates/rheon-core/src/ordinal.rs:976:9: replace Ordinal::params -> &[f64] with Vec::leak(vec![-1.0])
