@@ -1369,6 +1369,7 @@ ENUM_PROBES: list[
     ("ftrl.loss", "ftrl", {}, "model.loss", "word"),
     ("hmm.covariance_type", "hmm", {}, "model.covariance_type", "word"),
     ("hmm.init", "hmm", {}, "model.init", "word"),
+    ("hmm.init_metric", "hmm", {}, "model.init_metric", "word"),
     ("huber.norm", "huber", {}, "model.norm", "word"),
     ("huber.huber_scale", "huber", {}, "model.huber_scale", "word"),
     ("huber.ridge_scale", "huber", {}, "model.ridge_scale", "word"),

@@ -5557,6 +5557,7 @@
   ftrl.loss: logistic, squared
   hmm.covariance_type: diag, full, spherical, tied
   hmm.init: farthest, first, k-means++, lloyd
+  hmm.init_metric: raw, spread
   huber.norm: andrews, hampel, huber, ramsay, tukey
   huber.huber_scale: mad, rms
   huber.ridge_scale: mean, sum
