@@ -698,7 +698,7 @@ fn a_covariance_past_the_cap_keeps_its_bits() {
 fn a_factor_under_the_cap_in_every_direction_is_only_scaled() {
     let (d, cap) = (6.0_f64, 4.0);
     for half in [[3.0; 3], [3.0, 6.0, 12.0]] {
-        let f: Vec<f64> = half.iter().map(|h| (d / (2.0 * h)).exp2()).collect();
+        let f: Vec<f64> = half.iter().map(|h| libm::exp2(d / (2.0 * h))).collect();
         // `F P F` with every eigenvalue near 0.64 of the cap.
         let mu = rotated(&[2.5, 2.56, 2.62]);
         let p: Matrix = (0..3)
@@ -784,7 +784,7 @@ fn scaled(p: &Matrix, f: &[f64]) -> Matrix {
 fn a_covariance_under_the_cap_in_every_direction_is_only_scaled() {
     let (d, cap) = (6.0_f64, 4.0);
     for half in [[3.0; 3], [3.0, 6.0, 12.0]] {
-        let f: Vec<f64> = half.iter().map(|h| (d / (2.0 * h)).exp2()).collect();
+        let f: Vec<f64> = half.iter().map(|h| libm::exp2(d / (2.0 * h))).collect();
         // `F P F` with eigenvalues up to 0.9 of the cap: its row sums pass it.
         let mu = rotated(&[0.08, 0.2, 3.6]);
         let row_sum = mu
@@ -807,7 +807,7 @@ fn a_covariance_under_the_cap_in_every_direction_is_only_scaled() {
 fn row_sums_under_the_cap_need_no_decomposition() {
     let held = || crate::scratch::lend(&KAL_DISC_WORK, |w| w.evals.clone());
     for half in [[3.0, 3.0, 3.0], [3.0, 6.0, 12.0]] {
-        let f: Vec<f64> = half.iter().map(|h| (6.0_f64 / (2.0 * h)).exp2()).collect();
+        let f: Vec<f64> = half.iter().map(|h| libm::exp2(6.0 / (2.0 * h))).collect();
         let p = rotated(&[1.0, 1.1, 1.2]);
         let sums = (0..3)
             .map(|i| (0..3).map(|j| (f[i] * f[j] * p[i][j]).abs()).sum::<f64>())
@@ -949,5 +949,82 @@ fn a_binding_step_on_the_covariance_reuses_its_scratch() {
     for _ in 0..3 {
         run::<false>(&case, None);
         assert_eq!(buffers(), first);
+    }
+}
+
+/// A gap so long that a factor is infinite: every direction is past the cap,
+/// and the covariance returns to it, the zeros staying zeros.
+#[test]
+fn an_infinite_factor_fills_the_covariance_to_the_cap() {
+    let case = plain(vec![1.0, 2.0], diagonal(&[1.0, 1.0]), 3000.0, 4.0);
+    let (_, got) = run::<false>(&case, None);
+    for i in 0..2 {
+        for j in 0..2 {
+            let want = if i == j { 4.0 } else { 0.0 };
+            assert!(
+                (got[i][j] - want).abs() <= 1e-11,
+                "[{i}][{j}] {}",
+                got[i][j]
+            );
+        }
+    }
+}
+
+/// Variances of 1e200, as targets of 1e70 and more with an absolute noise
+/// give them: a long gap fills every direction to the cap, whatever the size
+/// of the clamp that keeps the product finite.
+#[test]
+fn huge_variances_are_filled_to_the_cap_over_a_long_gap() {
+    let p = vec![vec![1e200, 0.5e200], vec![0.5e200, 1e200]];
+    let case = plain(vec![1.0, 2.0], p, 800.0, 4e200);
+    let (_, got) = run::<false>(&case, None);
+    for i in 0..2 {
+        for j in 0..2 {
+            let want = if i == j { 4e200 } else { 0.0 };
+            assert!(
+                (got[i][j] - want).abs() <= 4e189,
+                "[{i}][{j}] {:e}",
+                got[i][j]
+            );
+        }
+    }
+    // The second slot's variance 1e60 times the first's: the clamp is set by
+    // the largest, wherever it sits. The first direction is under the
+    // decomposition's own error, so only the second slot and the
+    // off-diagonal are held.
+    let p = vec![vec![1e140, 0.5e170], vec![0.5e170, 1e200]];
+    let case = plain(vec![1.0, 2.0], p, 800.0, 4e200);
+    let (_, got) = run::<false>(&case, None);
+    assert!((got[1][1] - 4e200).abs() <= 4e189, "{:e}", got[1][1]);
+    assert!(got[0][1].abs() <= 4e189, "{:e}", got[0][1]);
+}
+
+/// A variance far under the cap after a gap past the clamp stays finite and
+/// no greater than the cap, on the covariance and on its factor. (Its value
+/// is not held here: it should be the cap.)
+#[test]
+fn a_tiny_variance_after_a_very_long_gap_stays_within_the_cap() {
+    // At `d = 3000` the first factor is infinite; at the shorter gap both are
+    // finite and past the clamp.
+    for (what, factor, v, d) in [
+        ("dense", false, 1e-150, 3000.0),
+        ("dense", false, 1e-150, 1000.0),
+        ("factor", true, 1e-300, 3000.0),
+        ("factor", true, 1e-300, 2000.0),
+    ] {
+        let case = plain(vec![1.0, 2.0], diagonal(&[v, v]), d, 4.0);
+        let (_, got) = if factor {
+            run::<true>(&case, None)
+        } else {
+            run::<false>(&case, None)
+        };
+        for row in &got {
+            for &x in row {
+                assert!(
+                    x.is_finite() && x.abs() <= 4.0 * (1.0 + 1e-12),
+                    "{what} {got:?}"
+                );
+            }
+        }
     }
 }

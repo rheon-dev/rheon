@@ -423,7 +423,7 @@ mod tests {
     fn no_platform_math_library_is_called() {
         let src = include_str!("innovation.rs");
         let code: String = src
-            .split("#[cfg(test)]")
+            .split("\n#[cfg(test)]")
             .next()
             .unwrap()
             .lines()

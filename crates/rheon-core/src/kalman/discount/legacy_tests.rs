@@ -259,9 +259,9 @@ fn a_state_with_a_refused_spec_is_left_as_saved() {
 }
 
 /// A transition too small to undo, its inverse's square past the doubles, is
-/// not undone: the covariance stays finite.
+/// not undone, while the other slot's is.
 #[test]
-fn a_transition_past_undoing_leaves_the_covariance_finite() {
+fn a_transition_past_undoing_is_not_undone() {
     let s = Setup {
         intercept: false,
         standardize: false,
@@ -273,7 +273,28 @@ fn a_transition_past_undoing_leaves_the_covariance_finite() {
         poisson: false,
         form: CovarianceForm::Covariance,
     };
-    let mut m = trained(&s);
+    let base = trained(&s);
+    let mut m = base.clone();
     m.apply_legacy_elapsed(&[600.0, 600.0]);
-    assert!(m.p.iter().flatten().all(|v| v.is_finite()), "{:?}", m.p);
+    // Slot 0, `Phi = 2^-600`, has `1 / Phi²` past the doubles: not undone,
+    // only discounted, so it stays within the cap of 2 over what it shares
+    // with slot 1. Slot 1, `Phi = 2^-300`, is undone: `P / Phi²`, past the cap.
+    let up = 2f64.powi(300);
+    for (before, after) in base.p.iter().zip(&m.p) {
+        let shared = before[1] * before[1] / before[3];
+        assert!(
+            after[0] >= before[0] && after[0] <= (2.0 + shared) * (1.0 + 1e-12),
+            "{} from {}",
+            after[0],
+            before[0]
+        );
+        for (i, factor) in [(1, up), (2, up), (3, up * up)] {
+            let want = before[i] * factor;
+            assert!(
+                (after[i] - want).abs() <= 1e-12 * want.abs(),
+                "[{i}] {} {want}",
+                after[i]
+            );
+        }
+    }
 }
