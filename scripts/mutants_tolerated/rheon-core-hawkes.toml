@@ -1,0 +1,8 @@
+[[tolerated]]
+file = "crates/rheon-core/src/hawkes.rs"
+function = "EventWindow::has_pending"
+mutation = "replace -= with /="
+line_has = "from -= 1;"
+kind = "loop"
+why = """`from /= 1` leaves `from` as it was, so the walk back over rows at the \
+read's clock repeats for ever"""

@@ -281,3 +281,211 @@ fn settings_out_of_range_are_refused() {
     assert!(no.finish().is_ok());
     assert_eq!(AlternateCfg::with_share(0.25).budget(1_000), 250);
 }
+
+/// The packed bytes a node's drift fields are counted at are the sizes of
+/// what they hold: the watch's nine sums and the tag of its alternate, an
+/// alternate's root beside its race's four sums, the three counters.
+#[test]
+fn the_counted_bytes_are_those_of_what_is_held() {
+    let size = |n: usize| u64::try_from(n).unwrap();
+    assert_eq!(WATCH_BYTES, size(std::mem::size_of::<ErrorRise>()) + 1);
+    assert_eq!(
+        ALT_BYTES,
+        size(std::mem::size_of::<i32>() + std::mem::size_of::<AltRace>())
+    );
+    assert_eq!(COUNTER_BYTES, size(std::mem::size_of::<DriftCounts>()));
+}
+
+/// The settings at a share take the default confidence and level, and the
+/// flag reads the confidence as `ln(1 / delta)`.
+#[test]
+fn the_flag_reads_its_confidence_as_a_log() {
+    let cfg = AlternateCfg::with_share(0.25);
+    assert_eq!(
+        (cfg.share, cfg.delta, cfg.switch_significance),
+        (0.25, 0.002, 0.05)
+    );
+    assert!((cfg.ln_inv_delta() - 500f64.ln()).abs() < 1e-14);
+}
+
+/// Sums read from a state are finite and at least 0, and the weight and its
+/// square are above 0 together.
+#[test]
+fn a_run_s_sums_are_valid_only_together() {
+    let sums = |w, w2, s| ErrSums { w, w2, s };
+    for good in [
+        sums(0.0, 0.0, 0.0),
+        sums(2.0, 4.0, 1.0),
+        sums(2.0, 4.0, 0.0),
+    ] {
+        assert!(good.is_valid(), "{good:?}");
+    }
+    for bad in [
+        sums(-1.0, 1.0, 0.0),
+        sums(1.0, -1.0, 0.0),
+        sums(1.0, 1.0, -1.0),
+        sums(f64::INFINITY, 1.0, 0.0),
+        sums(1.0, f64::NAN, 0.0),
+        sums(1.0, 1.0, f64::INFINITY),
+        sums(1.0, 0.0, 0.0),
+        sums(0.0, 1.0, 0.0),
+    ] {
+        assert!(!bad.is_valid(), "{bad:?}");
+    }
+}
+
+/// A part with no weight has no mean, so nothing is past it or past by it:
+/// a row's weight lost to rounding against the sum it was added to leaves a
+/// later part with errors and no weight.
+#[test]
+fn a_part_with_no_weight_parts_nothing() {
+    let filled = ErrSums {
+        w: 100.0,
+        w2: 100.0,
+        s: 1.0,
+    };
+    let lost = ErrSums {
+        w: 0.0,
+        w2: 1.0,
+        s: 1.0,
+    };
+    for up in [true, false] {
+        assert!(!parted(filled, lost, 1.0, up), "later, up {up}");
+        assert!(!parted(lost, filled, 1.0, up), "earlier, up {up}");
+    }
+}
+
+/// A fall found while the rise's earlier part reaches past the fall's: the
+/// rows the two share are forgotten from it and the rest of it is kept. That
+/// needs a weighted row after it, which shrinks the Kish size of the rows
+/// kept.
+#[test]
+fn a_fall_keeps_the_rest_of_the_rise_s_earlier_part() {
+    let runs = [
+        (0.75, 7, 1.0),
+        (0.5, 22, 1.0),
+        (0.0, 7, 1.0),
+        (0.25, 5, 16.0),
+        (0.75, 11, 1.0),
+    ];
+    let rows: Vec<(f64, f64)> = runs
+        .iter()
+        .flat_map(|&(e, n, w)| std::iter::repeat_n((e, w), n))
+        .collect();
+    let delta = 0.2;
+    let ln = -libm::log(delta);
+    let mut rise = ErrorRise::default();
+    let got: Vec<bool> = rows
+        .iter()
+        .map(|&(e, w)| rise.add(e, w, w * w, ln))
+        .collect();
+    let want = flags_longhand(&rows, delta);
+    assert_eq!(got, want);
+}
+
+/// Sums that can no longer be kept in a double start again from nothing, and
+/// flag nothing.
+#[test]
+fn sums_past_a_doubles_range_start_again() {
+    let mut rise = ErrorRise::default();
+    for _ in 0..4 {
+        assert!(!rise.add(1.0, 1.0, 1.0, 3.0));
+    }
+    assert!(!rise.add(1.0, 1.0, f64::INFINITY, 3.0));
+    assert_eq!(rise, ErrorRise::default());
+}
+
+/// A watch read from a state is valid where its three runs are and neither
+/// prefix outweighs the rows kept; the counters are zero only all together.
+#[test]
+fn a_restored_watch_and_its_counters_are_read_whole() {
+    let sums = |w: f64| ErrSums { w, w2: w, s: 0.0 };
+    let watch = |a, p, q| ErrorRise { a, p, q };
+    for good in [
+        watch(sums(0.0), sums(0.0), sums(0.0)),
+        watch(sums(5.0), sums(5.0), sums(2.0)),
+    ] {
+        assert!(good.is_valid(), "{good:?}");
+    }
+    let bad = ErrSums {
+        w: 1.0,
+        w2: 1.0,
+        s: -1.0,
+    };
+    for (what, w) in [
+        ("the rows kept", watch(bad, sums(0.0), sums(0.0))),
+        ("the rise's part", watch(sums(5.0), bad, sums(2.0))),
+        ("the fall's part", watch(sums(5.0), sums(2.0), bad)),
+        (
+            "a rise's part past the rows",
+            watch(sums(2.0), sums(3.0), sums(1.0)),
+        ),
+        (
+            "a fall's part past the rows",
+            watch(sums(2.0), sums(1.0), sums(3.0)),
+        ),
+    ] {
+        assert!(!w.is_valid(), "{what}");
+    }
+    assert!(DriftCounts::default().is_zero());
+    for i in 0..3 {
+        let mut c = DriftCounts::default();
+        *[&mut c.grown, &mut c.swapped, &mut c.pruned][i] += 1;
+        assert!(!c.is_zero(), "count {i}");
+    }
+}
+
+/// The alternate leads while it is right on more than half the discordant
+/// weight: not on none, nor on a tie. A row whose sums pass a double's range
+/// changes nothing.
+#[test]
+fn the_alternate_leads_on_more_than_half_the_discordant_weight() {
+    let race = |w, wins| AltRace {
+        w,
+        w2: w,
+        wins,
+        looks: w,
+    };
+    for (w, wins, leads) in [
+        (0.0, 0.0, false),
+        (2.0, 0.0, false),
+        (2.0, 1.0, false),
+        (2.0, 1.5, true),
+        (2.0, 2.0, true),
+        (8.0, 4.0, false),
+        (8.0, 5.0, true),
+    ] {
+        assert_eq!(race(w, wins).leads(), leads, "{wins} of {w}");
+    }
+    let mut r = race(4.0, 3.0);
+    assert_eq!(r.add(true, 1.0, f64::INFINITY, 0.05), Verdict::Wait);
+    assert_eq!(r, race(4.0, 3.0));
+}
+
+/// A race read from a state is valid where its sums are finite and at least
+/// 0, the wins within the weight, and the weight above 0 exactly where its
+/// square and the count of looks are.
+#[test]
+fn a_restored_race_is_read_whole() {
+    let race = |w, w2, wins, looks| AltRace { w, w2, wins, looks };
+    for good in [
+        race(0.0, 0.0, 0.0, 0.0),
+        race(2.0, 4.0, 2.0, 1.0),
+        race(2.0, 4.0, 0.0, 1.0),
+    ] {
+        assert!(good.is_valid(), "{good:?}");
+    }
+    for bad in [
+        race(f64::INFINITY, 4.0, 1.0, 1.0),
+        race(2.0, f64::NAN, 1.0, 1.0),
+        race(2.0, 4.0, -1.0, 1.0),
+        race(2.0, 4.0, 1.0, f64::INFINITY),
+        race(2.0, 4.0, 3.0, 1.0),
+        race(2.0, 0.0, 1.0, 1.0),
+        race(0.0, 4.0, 0.0, 0.0),
+        race(2.0, 4.0, 1.0, 0.0),
+        race(0.0, 0.0, 0.0, 1.0),
+    ] {
+        assert!(!bad.is_valid(), "{bad:?}");
+    }
+}

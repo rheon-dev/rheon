@@ -785,3 +785,6 @@ fn rotate_packed(r: usize, d: &[f64], g: &mut [f64]) {
         g[tri(i) + i] = diag;
     }
 }
+
+#[cfg(test)]
+mod av_tests;
