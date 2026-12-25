@@ -86,8 +86,7 @@ fn a_step_that_is_not_finite_is_undone_and_counted() {
     assert!(m.started());
     let before = m.params.clone();
     let failures = m.solve_failures();
-    for n in 1..=2 {
-        let (x, y) = &data[n];
+    for (n, (x, y)) in data.iter().enumerate().skip(1).take(2) {
         m.work.old = vec![f64::INFINITY; before.len()];
         m.step_fit(x, &[], *y, 1.0, 1.0, 0.0);
         assert_eq!(m.params, before, "step {n}");
