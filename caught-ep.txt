@@ -1,0 +1,91 @@
+crates/rheon-core/src/qp.rs:1294:30: replace < with == in solve_qp
+crates/rheon-core/src/qp.rs:1294:30: replace < with > in solve_qp
+crates/rheon-core/src/qp.rs:1573:49: replace * with + in sum_left
+crates/rheon-core/src/qp.rs:1573:49: replace * with / in sum_left
+crates/rheon-core/src/qp.rs:1573:21: replace * with + in sum_left
+crates/rheon-core/src/qp.rs:1573:21: replace * with / in sum_left
+crates/rheon-core/src/qp.rs:1573:37: replace + with - in sum_left
+crates/rheon-core/src/qp.rs:1574:45: replace + with - in sum_left
+crates/rheon-core/src/qp.rs:1574:45: replace + with * in sum_left
+crates/rheon-core/src/qp.rs:1590:5: replace reflection -> (Vec<f64>, f64) with (vec![], 0.0)
+crates/rheon-core/src/qp.rs:1590:5: replace reflection -> (Vec<f64>, f64) with (vec![], 1.0)
+crates/rheon-core/src/qp.rs:1590:5: replace reflection -> (Vec<f64>, f64) with (vec![], -1.0)
+crates/rheon-core/src/qp.rs:1590:5: replace reflection -> (Vec<f64>, f64) with (vec![0.0], 0.0)
+crates/rheon-core/src/qp.rs:1590:5: replace reflection -> (Vec<f64>, f64) with (vec![0.0], 1.0)
+crates/rheon-core/src/qp.rs:1590:5: replace reflection -> (Vec<f64>, f64) with (vec![0.0], -1.0)
+crates/rheon-core/src/qp.rs:1590:5: replace reflection -> (Vec<f64>, f64) with (vec![1.0], 0.0)
+crates/rheon-core/src/qp.rs:1590:5: replace reflection -> (Vec<f64>, f64) with (vec![1.0], 1.0)
+crates/rheon-core/src/qp.rs:1590:5: replace reflection -> (Vec<f64>, f64) with (vec![1.0], -1.0)
+crates/rheon-core/src/qp.rs:1590:5: replace reflection -> (Vec<f64>, f64) with (vec![-1.0], 0.0)
+crates/rheon-core/src/qp.rs:1590:5: replace reflection -> (Vec<f64>, f64) with (vec![-1.0], 1.0)
+crates/rheon-core/src/qp.rs:1590:5: replace reflection -> (Vec<f64>, f64) with (vec![-1.0], -1.0)
+crates/rheon-core/src/qp.rs:1590:47: replace / with % in reflection
+crates/rheon-core/src/qp.rs:1590:47: replace / with * in reflection
+crates/rheon-core/src/qp.rs:1591:25: replace >= with < in reflection
+crates/rheon-core/src/qp.rs:1591:47: delete - in reflection
+crates/rheon-core/src/qp.rs:1592:10: replace += with -= in reflection
+crates/rheon-core/src/qp.rs:1592:10: replace += with *= in reflection
+crates/rheon-core/src/qp.rs:1593:43: replace * with + in reflection
+crates/rheon-core/src/qp.rs:1593:43: replace * with / in reflection
+crates/rheon-core/src/qp.rs:1594:13: replace / with % in reflection
+crates/rheon-core/src/qp.rs:1594:13: replace / with * in reflection
+crates/rheon-core/src/qp.rs:1602:5: replace reflect_about_the_largest with ()
+crates/rheon-core/src/qp.rs:1604:30: replace > with == in reflect_about_the_largest
+crates/rheon-core/src/qp.rs:1604:30: replace > with < in reflect_about_the_largest
+crates/rheon-core/src/qp.rs:1611:11: replace == with != in reflect_about_the_largest
+crates/rheon-core/src/qp.rs:1616:57: replace * with / in reflect_about_the_largest
+crates/rheon-core/src/qp.rs:1617:40: replace * with / in reflect_about_the_largest
+crates/rheon-core/src/qp.rs:1618:43: replace / with % in reflect_about_the_largest
+crates/rheon-core/src/qp.rs:1620:45: replace + with - in reflect_about_the_largest
+crates/rheon-core/src/qp.rs:1620:45: replace + with * in reflect_about_the_largest
+crates/rheon-core/src/qp.rs:1620:65: replace * with + in reflect_about_the_largest
+crates/rheon-core/src/qp.rs:1620:65: replace * with / in reflect_about_the_largest
+crates/rheon-core/src/qp.rs:1621:29: replace <= with > in reflect_about_the_largest
+crates/rheon-core/src/qp.rs:1621:20: replace * with + in reflect_about_the_largest
+crates/rheon-core/src/qp.rs:1621:20: replace * with / in reflect_about_the_largest
+crates/rheon-core/src/qp.rs:1621:41: replace * with + in reflect_about_the_largest
+crates/rheon-core/src/qp.rs:1621:41: replace * with / in reflect_about_the_largest
+crates/rheon-core/src/qp.rs:1630:35: replace + with - in reflect_about_the_largest
+crates/rheon-core/src/qp.rs:1630:35: replace + with * in reflect_about_the_largest
+crates/rheon-core/src/qp.rs:1630:30: replace * with + in reflect_about_the_largest
+crates/rheon-core/src/qp.rs:1630:30: replace * with / in reflect_about_the_largest
+crates/rheon-core/src/qp.rs:1642:5: replace reflected_ray -> Vec<f64> with vec![]
+crates/rheon-core/src/qp.rs:1642:5: replace reflected_ray -> Vec<f64> with vec![0.0]
+crates/rheon-core/src/qp.rs:1642:5: replace reflected_ray -> Vec<f64> with vec![1.0]
+crates/rheon-core/src/qp.rs:1642:5: replace reflected_ray -> Vec<f64> with vec![-1.0]
+crates/rheon-core/src/qp.rs:1642:49: replace * with + in reflected_ray
+crates/rheon-core/src/qp.rs:1642:49: replace * with / in reflected_ray
+crates/rheon-core/src/qp.rs:1643:23: replace * with + in reflected_ray
+crates/rheon-core/src/qp.rs:1643:23: replace * with / in reflected_ray
+crates/rheon-core/src/qp.rs:1648:20: replace <= with > in reflected_ray
+crates/rheon-core/src/qp.rs:1648:48: replace + with - in reflected_ray
+crates/rheon-core/src/qp.rs:1648:48: replace + with * in reflected_ray
+crates/rheon-core/src/qp.rs:1648:58: replace * with + in reflected_ray
+crates/rheon-core/src/qp.rs:1648:58: replace * with / in reflected_ray
+crates/rheon-core/src/qp.rs:1661:5: replace lowest_along -> f64 with 0.0
+crates/rheon-core/src/qp.rs:1661:5: replace lowest_along -> f64 with 1.0
+crates/rheon-core/src/qp.rs:1661:5: replace lowest_along -> f64 with -1.0
+crates/rheon-core/src/qp.rs:1663:15: replace -= with += in lowest_along
+crates/rheon-core/src/qp.rs:1663:15: replace -= with /= in lowest_along
+crates/rheon-core/src/qp.rs:1663:21: replace * with + in lowest_along
+crates/rheon-core/src/qp.rs:1663:21: replace * with / in lowest_along
+crates/rheon-core/src/qp.rs:1665:28: replace * with + in lowest_along
+crates/rheon-core/src/qp.rs:1665:28: replace * with / in lowest_along
+crates/rheon-core/src/qp.rs:1665:24: replace * with + in lowest_along
+crates/rheon-core/src/qp.rs:1665:24: replace * with / in lowest_along
+crates/rheon-core/src/qp.rs:1666:23: replace += with -= in lowest_along
+crates/rheon-core/src/qp.rs:1666:23: replace += with *= in lowest_along
+crates/rheon-core/src/qp.rs:1667:18: replace += with -= in lowest_along
+crates/rheon-core/src/qp.rs:1667:18: replace += with *= in lowest_along
+crates/rheon-core/src/qp.rs:1670:32: replace && with || in lowest_along
+crates/rheon-core/src/qp.rs:1670:18: replace > with == in lowest_along
+crates/rheon-core/src/qp.rs:1670:18: replace > with < in lowest_along
+crates/rheon-core/src/qp.rs:1670:25: replace * with + in lowest_along
+crates/rheon-core/src/qp.rs:1670:25: replace * with / in lowest_along
+crates/rheon-core/src/qp.rs:1670:41: replace > with == in lowest_along
+crates/rheon-core/src/qp.rs:1670:41: replace > with < in lowest_along
+crates/rheon-core/src/qp.rs:1671:15: replace / with % in lowest_along
+crates/rheon-core/src/qp.rs:1671:15: replace / with * in lowest_along
+crates/rheon-core/src/qp.rs:2243:37: replace || with && in solve_subproblem_psd
+crates/rheon-core/src/qp.rs:2243:46: replace <= with > in solve_subproblem_psd
+crates/rheon-core/src/qp.rs:2243:63: replace + with - in solve_subproblem_psd
