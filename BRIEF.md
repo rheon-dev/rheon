@@ -83,3 +83,9 @@ value. Write that test first, prove it on a sample, and say how the rest follow.
   `cargo clippy --workspace --all-targets -- -D warnings` on the last commit. If restarts keep that from
   finishing, say so in a last commit message, with what did pass; the coordinator will run it.
 - Finish with a summary in the last commit message: settled, equivalent, timeouts, faults found, not checked.
+
+## Where it stands (19:48 UTC, wip; deleted with this file)
+
+All 126 settled and pushed (4d13371cc). fmt and clippy pass. quick.sh --extended stops at
+test_writing_ratchet_toml_holds[messages] (state_cap.rs), from the merged base; the stages after it
+are running by hand (rheon-core: 11,334 tests ok so far, none failed).
